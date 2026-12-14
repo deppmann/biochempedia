@@ -1,0 +1,1176 @@
+import React from "react";
+import {
+  CountdownRing,
+  EndCard,
+  Illustration,
+  SceneFrame,
+  easeInOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+const bg = "#111827",
+  panel = "#172334",
+  edge = "#334155",
+  muted = "#64748B";
+const white = "#F8FAFC",
+  teal = "#2DD4BF",
+  amber = "#F59E0B",
+  coral = "#FB7185";
+const sky = "#38BDF8",
+  violet = "#C084FC",
+  paper = "#202C3E";
+const move = (frame: number, cue: number, duration = 18) =>
+  easeInOutCubic(progress(frame, cue, duration));
+const pulse = (frame: number, cue: number, duration = 29) =>
+  Math.sin(Math.PI * progress(frame, cue, duration));
+const box = (left: number, top: number, width: number, height?: number): React.CSSProperties => ({
+  position: "absolute",
+  left,
+  top,
+  width,
+  height,
+  boxSizing: "border-box",
+});
+type WithChildren<P = {}> = P & { children?: React.ReactNode };
+const Stage: React.FC<WithChildren> = ({ children }) => (
+  <SceneFrame background={bg}>{children}</SceneFrame>
+);
+
+type LabelProps = WithChildren<{
+  x: number;
+  y: number;
+  w: number;
+  size?: number;
+  color?: string;
+  a?: number;
+  align?: "center" | "left" | "right";
+  style?: React.CSSProperties;
+}>;
+const Label: React.FC<LabelProps> = ({
+  x,
+  y,
+  w,
+  size = 44,
+  color = white,
+  a = 1,
+  align = "center",
+  style,
+  children,
+}) =>
+  a <= 0.001 ? null : (
+    <div
+      data-safe-check="true"
+      style={{
+        ...box(x, y, w),
+        fontSize: size,
+        textAlign: align,
+        lineHeight: 1.16,
+        letterSpacing: "-0.008em",
+        color,
+        fontWeight: 700,
+        opacity: a,
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
+const Tag: React.FC<LabelProps> = (props) => (
+  <Label
+    {...props}
+    size={38}
+    style={{
+      background: "#354256",
+      border: "2px solid " + muted,
+      padding: "9px 12px",
+      borderRadius: 16,
+      fontWeight: 600,
+    }}
+  />
+);
+const Art: React.FC<WithChildren<{ a?: number }>> = ({ a = 1, children }) =>
+  a <= 0.001 ? null : (
+    <svg
+      width={1920}
+      height={1080}
+      style={{ ...box(0, 0, 1920, 1080), opacity: a }}
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {children}
+    </svg>
+  );
+
+const groups = ["Group-focused", "Self-focused"];
+const poles = [teal, amber];
+const habits = [
+  "Consults family on big choices",
+  "Handles daily bills solo",
+  "Speaks bluntly in meetings",
+];
+const axes = [
+  ["Taking advice", "Deciding for yourself"],
+  ["Relying on others", "Managing on your own"],
+  ["Keeping harmony", "Speaking directly"],
+];
+
+// A printed globe with an equatorial axis. The same projection carries the two
+// regional study markers, without assigning a pole to any location.
+const Poster: React.FC<{
+  line?: number;
+  left?: number;
+  right?: number;
+  question?: number;
+  zoom?: number;
+  study?: number;
+  lens?: number;
+  america?: number;
+  asia?: number;
+  models?: number;
+}> = ({
+  line = 1,
+  left = 1,
+  right = 1,
+  question = 0,
+  zoom = 0,
+  study = 0,
+  lens = 0,
+  america = 0,
+  asia = 0,
+  models = 0,
+}) => {
+  const y = 528 + 74 * question - 114 * models - 51 * study;
+  const r = 331 + 25 * zoom - 51 * question - 94 * models - 55 * study;
+  const end = (619 + 30 * zoom) * line;
+  return (
+    <>
+      <div
+        style={{
+          ...box(108, 112 + 100 * question, 1704, 822 - 64 * question),
+          borderRadius: 38,
+          background: "#1C2739",
+          border: "3px solid #42516A",
+        }}
+      />
+      <Tag x={150} y={150 + 100 * question} w={354}>
+        Made-up poster
+      </Tag>
+      <Art>
+        <g transform={`translate(960 ${y}) scale(${r / 300})`}>
+          <circle r="300" fill="#243750" stroke="#8195AF" strokeWidth="4" />
+          <g stroke="#7790AA" strokeWidth="2.5" opacity=".62">
+            <ellipse rx="146" ry="300" />
+            <ellipse rx="246" ry="300" />
+            <path d="M0 -300V300 M-258 -150Q0 -94 258 -150 M-258 150Q0 94 258 150 M-180 -239Q0 -202 180 -239 M-180 239Q0 202 180 239" />
+          </g>
+          <g fill="#8599B0" stroke="#8599B0" strokeWidth="4">
+            <path d="M-252 -132L-214 -181 -164 -211 -134 -202 -109 -217 -83 -188 -98 -163 -69 -156 -75 -134 -107 -125 -138 -91 -139 -64 -155 -79 -181 -66 -154 -32 -125 -26 -135 -11 -163 -23 -191 -61 -218 -87 -222 -125Z" />
+            <path d="M-69 -233L-20 -261 16 -248 -5 -206 -43 -172Z" />
+            <path d="M-146 -7L-123 -15 -97 -3 -80 18 -48 34 -64 65 -90 88 -98 118 -123 149 -127 192 -144 171 -145 123 -139 88 -163 59 -173 26Z" />
+            <path d="M-10 -70L18 -98 51 -102 39 -129 58 -149 71 -124 109 -155 150 -163 169 -186 211 -163 239 -126 225 -103 196 -107 218 -83 196 -55 167 -53 181 -15 166 0 145 -39 123 -34 106 0 86 -44 57 -53 66 -26 44 -14 31 -51 1 -63 -20 -54Z" />
+            <path d="M-10 -43L27 -47 50 -25 67 2 92 10 71 42 67 85 36 124 21 94 20 51 0 30 -24 26 -36 -3 -20 -37Z" />
+            <path d="M164 93L191 76 210 50 229 69 244 104 227 134 200 121 165 135Z M166 22L187 40 220 37 189 51Z M224 -72L232 -62 218 -40Z" />
+          </g>
+          {[-175, 176].map((cx, i) => (
+            <g key={i} opacity={i ? asia : america} transform={`translate(${cx} ${i ? -79 : -116})`}>
+              <circle
+                r={16 + 22 * (i ? asia : america)}
+                stroke={white}
+                strokeWidth="5"
+                fill={bg}
+                fillOpacity=".45"
+              />
+              <circle r="12" fill={white} />
+            </g>
+          ))}
+        </g>
+        {line > 0 && (
+          <g stroke={white} strokeWidth={10} opacity={Math.min(1, line * 5)}>
+            <path d={`M${960 - end} ${y}h${2 * end}`} stroke={bg} strokeWidth={23} />
+            <path
+              d={`M${960 - end} ${y}h${2 * end} M${996 - end} ${y - 33}l-36 33 36 33 M${924 + end} ${y - 33}l36 33 -36 33`}
+            />
+          </g>
+        )}
+        <circle
+          cx={695 + 530 * lens}
+          cy={y}
+          r="99"
+          stroke={white}
+          strokeWidth="5"
+          strokeDasharray="13 13"
+          opacity={0.8 * Math.sin(lens * Math.PI)}
+        />
+      </Art>
+      {groups.map((name, i) => (
+        <Label
+          key={name}
+          x={i ? 1300 : 136}
+          w={484}
+          y={y - 112}
+          size={57}
+          a={i ? right : left}
+          color={poles[i]}
+        >
+          {name}
+        </Label>
+      ))}
+    </>
+  );
+};
+
+const s01_hook_and_topic: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const ask = move(f, at("Can one"), 20);
+  const topic = at("cultural self-construal");
+  const lift = move(f, topic - 13, 17);
+  return (
+    <Stage>
+      <div style={{ opacity: fadeOut(f, topic - 25, 12) }}>
+        <Poster
+          line={move(f, at("one straight line"), 31)}
+          left={fadeIn(f, at("group-focused"))}
+          right={fadeIn(f, at("self-focused"))}
+          question={ask}
+        />
+      </div>
+      <Label x={110} y={75 + 527 * lift} w={1700} size={82 - 9 * lift} a={ask}>
+        One line, or many?
+      </Label>
+      <Label
+        x={108}
+        y={399 + 20 * (1 - fadeIn(f, topic, 16))}
+        w={1704}
+        size={145}
+        a={fadeIn(f, topic, 16)}
+        style={{ letterSpacing: "-0.017em" }}
+      >
+        Cultural Self-Construal
+      </Label>
+    </Stage>
+  );
+};
+
+const s02_two_ends_and_early_studies: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const early = at("Early work"),
+    north = at("North American"),
+    east = at("East Asian");
+  const start = at("One model"),
+    models = move(f, start, 26);
+  const focus = [at("social roles"), at("inner traits")];
+  const second = [at("keep harmony"), at("personal choice")];
+  const name = [at("interdependent"), at("independent")];
+  return (
+    <Stage>
+      <Poster
+        zoom={move(f, 0, 114)}
+        study={move(f, early - 14, 16) * (1 - models)}
+        lens={progress(f, at("broad label"), 97)}
+        america={fadeIn(f, north, 18) * (1 - models)}
+        asia={fadeIn(f, east, 18) * (1 - models)}
+        models={models}
+      />
+      <div
+        style={{
+          opacity: fadeIn(f, early) * fadeOut(f, start),
+          ...box(141, 807, 1638, 106),
+          background: "#334155",
+          borderRadius: 20,
+          transform: `translateY(${26 * (1 - fadeIn(f, early))}px)`,
+        }}
+      >
+        <Label x={0} y={28} w={1638} size={40}>
+          Early work
+          {f >= at("largely") && " drew largely on"}
+          {f >= north && " North American"}
+          {f >= east && " and East Asian"}
+          {f >= at("university students") && " university students"}
+        </Label>
+      </div>
+      {groups.map((g, i) => {
+        const x = i ? 1252 : 144,
+          a = fadeIn(f, focus[i], 16),
+          b = fadeIn(f, second[i], 16);
+        const term = fadeIn(f, name[i], 12);
+        return (
+          <React.Fragment key={g}>
+            <Label
+              x={x}
+              w={524}
+              y={490 + 25 * (1 - a)}
+              a={a}
+              color={poles[i]}
+              size={46}
+              style={{ fontWeight: 600 }}
+            >
+              {i ? "Inner traits" : "Social roles"}
+              <span style={{ opacity: b }}>
+                ,<br />
+                {i ? "personal choice" : "keeping harmony"}
+              </span>
+            </Label>
+            <Label
+              x={x - 12}
+              w={548}
+              y={690 + 18 * (1 - term)}
+              size={61}
+              a={term}
+              color={poles[i]}
+              style={{
+                background: poles[i] + "13",
+                border: "3px solid " + poles[i],
+                borderRadius: 22,
+                padding: "24px 0",
+              }}
+            >
+              {i ? "Independent" : "Interdependent"}
+            </Label>
+          </React.Fragment>
+        );
+      })}
+    </Stage>
+  );
+};
+
+// The end of the prompt and both sides of the silent cut use identical geometry.
+const Student: React.FC<{
+  solo?: number;
+  compact?: number;
+  tag?: number;
+  offer?: number;
+  a?: number;
+}> = ({ solo = 0, compact = 1, tag = 1, offer = 1, a = 1 }) => {
+  const h = 808 - 230 * compact,
+    w = 960 - 268 * compact;
+  return (
+    <div style={{ ...box(368 * solo, 0, 1450, 980), opacity: a }}>
+      <Tag x={108} y={69} w={355} a={tag}>
+        Made-up profile
+      </Tag>
+      <Label x={483} w={w - 375} align="right" y={69} size={51} a={offer}>
+        Job offer
+      </Label>
+      <Illustration
+        poses={[{ src: "col2_grad_student_job_offer.png" }]}
+        x={108}
+        y={158}
+        width={w}
+        height={h}
+        fit="cover"
+        objectPosition="left center"
+        borderRadius={26}
+      />
+    </div>
+  );
+};
+
+const Habit: React.FC<{
+  i: number;
+  compact?: number;
+  a?: number;
+  focus?: number;
+  lost?: number;
+  flash?: number;
+  unknown?: number;
+  column?: number;
+  emphasis?: number;
+}> = ({
+  i,
+  compact = 1,
+  a = 1,
+  focus = 0,
+  lost = 0,
+  flash = 0,
+  unknown = 0,
+  column = 0,
+  emphasis = 0,
+}) => {
+  if (a <= 0.001) return null;
+  const color = i ? amber : teal,
+    neutral = unknown + lost;
+  const x = lerp(1110 - 260 * compact, 108, column) + 28 * (1 - a);
+  const w = lerp(674 + 260 * compact, 607, column),
+    h = lerp(205 - 31 * compact, 180, column);
+  const y = lerp(190 + 243 * i - (43 + 37 * i) * compact, 204 + 270 * i, column);
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        ...box(x, y, w, h),
+        opacity: a,
+        borderRadius: 22,
+        background: paper,
+        display: "flex",
+        alignItems: "center",
+        border: "3px solid " + edge,
+        overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          ...box(-3, -3, w, h),
+          borderRadius: 22,
+          border: "4px solid " + color,
+          background: color + "15",
+          opacity: Math.max(focus, emphasis),
+        }}
+      />
+      <div style={{ ...box(0, 0, 14, h), background: neutral > 0.5 ? muted : color }} />
+      <div
+        style={{
+          paddingLeft: 44,
+          width: w - 100 - 65 * unknown,
+          fontSize: lerp(50, 46, column),
+          fontWeight: 700,
+          letterSpacing: "-0.017em",
+          lineHeight: 1.18,
+          color: focus > 0.5 ? color : white,
+          opacity: 1 - 0.75 * lost - 0.3 * unknown,
+        }}
+      >
+        {habits[i]}
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          right: 34,
+          top: 36,
+          fontSize: 82,
+          color: coral,
+          fontWeight: 700,
+          opacity: unknown,
+        }}
+      >
+        ?
+      </div>
+      <div
+        style={{ ...box(-3, -3, w, h), borderRadius: 22, border: "6px solid " + coral, opacity: flash }}
+      />
+    </div>
+  );
+};
+
+const Cross: React.FC<{ x: number; y: number; a: number }> = ({ x, y, a }) => (
+  <g
+    transform={`translate(${x} ${y}) scale(${1 + 0.16 * Math.sin(a * Math.PI)})`}
+    opacity={a}
+    stroke={coral}
+    strokeWidth="19"
+  >
+    <path d="M-50 -50L50 50M-50 50L50 -50" />
+  </g>
+);
+
+const choices = [groups[0], "Somewhere in the middle", groups[1]];
+const choiceX = [385, 960, 1535],
+  baseY = 839;
+const ChoiceLine: React.FC<{
+  draw?: number;
+  pills?: number[];
+  dot?: number;
+  pos?: number;
+  cancel?: number;
+  a?: number;
+}> = ({ draw = 1, pills, dot = 0, pos = 0, cancel = 0, a = 1 }) => (
+  <div style={{ opacity: a }}>
+    {groups.map((g, i) => (
+      <Label key={g} x={choiceX[i * 2] - 265} y={755} w={530} size={46} color={poles[i]} a={draw}>
+        {g}
+      </Label>
+    ))}
+    <Art a={draw}>
+      <path d={`M385 ${baseY}h${1150 * draw}`} stroke={white} strokeWidth="9" />
+      {choiceX.map((x, i) => (
+        <circle
+          key={x}
+          cx={x}
+          cy={baseY}
+          r={pills ? 15 : 10}
+          opacity={draw * 2 + 0.02 >= i ? 1 : 0}
+          fill={pills ? white : bg}
+          stroke={white}
+          strokeWidth="6"
+        />
+      ))}
+      <circle cx={pos} cy={baseY} r="32" fill={white} stroke={bg} strokeWidth="6" opacity={dot} />
+      <Cross x={960} y={baseY} a={cancel} />
+    </Art>
+    {pills &&
+      choices.map((label, i) => (
+        <Label
+          key={label}
+          x={choiceX[i] - 274}
+          y={901}
+          w={548}
+          size={42}
+          a={pills[i]}
+          style={{ border: "4px solid " + white, borderRadius: 70, padding: "22px 0" }}
+        >
+          {label}
+        </Label>
+      ))}
+  </div>
+);
+
+const s03_student_case_prompt: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const compact = move(f, at("Which dot"), 30);
+  const cards = [at("consults his family"), at("handles daily bills"), at("speaks bluntly")];
+  const picks = [at("group-focused"), at("somewhere in the middle"), at("self-focused")];
+  return (
+    <Stage>
+      <Student
+        solo={1 - move(f, cards[0] - 25, 25)}
+        compact={compact}
+        tag={fadeIn(f, at("made-up"))}
+        offer={fadeIn(f, at("job offer"))}
+      />
+      {cards.map((cue, i) => (
+        <Habit key={i} i={i} compact={compact} a={fadeIn(f, cue, 14)} />
+      ))}
+      <ChoiceLine draw={move(f, at("one straight line"), 26)} pills={picks.map((c) => fadeIn(f, c))} />
+    </Stage>
+  );
+};
+const s04_hold_silent: React.FC = () => {
+  return (
+    <Stage>
+      <Student />
+      {habits.map((h, i) => (
+        <Habit key={h} i={i} />
+      ))}
+      <ChoiceLine pills={[1, 1, 1]} />
+      <CountdownRing x={1710} y={782} size={110} strokeWidth={9} color={white} opacity={1} />
+    </Stage>
+  );
+};
+
+const trackY = [307, 577, 847];
+const dotSide = [0.15, 0.86, 0.79];
+const Track: React.FC<{
+  x: number;
+  end: number;
+  y: number;
+  a?: number;
+  weight?: number;
+  dot?: number;
+  i?: number;
+}> = ({ x, end, y, a = 1, weight = 8, dot = 0, i = 0 }) => (
+  <g opacity={a}>
+    <path d={`M${x} ${y}H${end}`} stroke={white} strokeWidth={weight} />
+    {[x, end].map((cx, j) => (
+      <path key={j} d={`M${cx} ${y - 14}v28`} stroke={white} strokeWidth={weight} />
+    ))}
+    {dot > 0 && (
+      <circle
+        cx={lerp(x, end, dotSide[i])}
+        cy={y}
+        r={30 * dot}
+        fill={i ? amber : teal}
+        stroke={bg}
+        strokeWidth={6}
+      />
+    )}
+  </g>
+);
+
+const s05_payoff_and_sliders: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const group = at("group focused"),
+    self = at("self-focused"),
+    middle = at("somewhere in the middle");
+  const misses = [at("consults his family"), at("pays his bills"), at("speaks bluntly in meetings")];
+  const g = move(f, group, 21),
+    s = move(f, self, 25),
+    m = move(f, middle, 19);
+  const restore = move(f, at("yet it shows"), 15);
+  const exit = fadeOut(f, at("one straight line"), 16);
+  const cancel = fadeIn(f, at("breaks down"), 10);
+  const fan = at("Three separate sliders"),
+    column = move(f, fan - 16, 21);
+  const expand = move(f, fan, 38);
+  const labels = [
+    [at("taking advice"), at("deciding for yourself")],
+    [at("relying on others"), at("managing on your own")],
+    [at("keeping harmony"), at("speaking directly")],
+  ];
+  const land = [at("asks his family"), at("handles daily bills"), at("speaks directly")];
+  const finish = move(f, at("in project meetings") + 7, 22);
+  const x = lerp(769, 166, finish),
+    end = 1756;
+  return (
+    <Stage>
+      <Student a={exit} />
+      <ChoiceLine
+        pos={287 + 98 * g + 1150 * s - 575 * m}
+        dot={fadeIn(f, group) * (1 - cancel)}
+        cancel={cancel}
+        a={fadeOut(f, fan - 25, 9)}
+      />
+      <Tag x={108} y={71} w={445} a={fadeIn(f, fan)}>
+        Made-up illustration
+      </Tag>
+      {habits.map((h, i) => {
+        const fade = i ? move(f, misses[i], 13) * (1 - s) : move(f, at("leaves out how"), 14) * (1 - m);
+        const unknown = fadeIn(f, at("one dot hides") + i * 8, 14) * (1 - restore);
+        return (
+          <Habit
+            key={h}
+            i={i}
+            a={1 - fadeIn(f, at("in project meetings"), 9)}
+            focus={i ? s * (1 - m) : g * (1 - s)}
+            lost={fade}
+            unknown={unknown}
+            flash={pulse(f, misses[i], 34)}
+            column={column}
+            emphasis={Math.max(pulse(f, labels[i][0]), pulse(f, land[i], 24))}
+          />
+        );
+      })}
+      <Art a={fadeIn(f, fan + 5, 12)}>
+        {axes.map((pair, i) => (
+          <Track
+            key={i}
+            x={x}
+            end={end}
+            y={lerp(baseY, trackY[i] + 19, expand)}
+            i={i}
+            dot={fadeIn(f, land[i], 15)}
+            a={0.42 + 0.58 * fadeIn(f, labels[i][0])}
+            weight={8 + 5 * pulse(f, land[i])}
+          />
+        ))}
+      </Art>
+      {axes.map((pair, i) =>
+        pair.map((word, j) => (
+          <Label
+            key={word}
+            x={j ? end - 498 : x - 8}
+            w={506}
+            y={trackY[i] - 76}
+            size={44}
+            align={j ? "right" : "left"}
+            color={poles[j]}
+            a={fadeIn(f, labels[i][j], 12)}
+          >
+            {word}
+          </Label>
+        )),
+      )}
+    </Stage>
+  );
+};
+
+const SurveyPanel: React.FC<{ tile?: number }> = ({ tile = 0 }) => (
+  <div
+    style={{
+      ...box(106, 80 + 61 * tile, 1690 - 1140 * tile, 917 - 122 * tile),
+      background: panel,
+      border: "4px solid " + edge,
+      borderRadius: 32,
+    }}
+  />
+);
+const citation = "Vignoles et al. (2016)";
+const stats = ["33 nations", "55 groups", "7,279 adults"];
+
+const StudyHeader: React.FC<{ a?: number }> = ({ a = 1 }) => (
+  <div style={{ opacity: a }}>
+    <Label x={159} y={125} w={1100} align="left" size={51}>
+      {citation} · Analyzed sample
+    </Label>
+    <Label x={160} y={202} w={1100} align="left" size={42} style={{ fontWeight: 500 }}>
+      {stats.join("  ·  ")}
+    </Label>
+  </div>
+);
+
+const surveyY = [464, 674, 884];
+const axisL = 577,
+  axisR = 1240;
+
+// The traces stop at the horizontal axes. Direct labels sit outside the plot,
+// so even the intervening diagonals never pass through a word.
+const Examples: React.FC<{ draw: number; a: number }> = ({ draw, a }) => (
+  <>
+    <Tag x={155} y={287} w={552} a={a}>
+      Example profiles (schematic)
+    </Tag>
+    {[sky, violet].map((color, i) => {
+      const points = (i ? [0.19, 0.73, 0.29] : [0.78, 0.24, 0.83]).map((t, j) => [
+        lerp(axisL, axisR, t),
+        surveyY[j],
+      ]);
+      return (
+        <React.Fragment key={color}>
+          <Label x={990 + i * 367} y={294} w={350} color={color} size={44} a={a}>
+            Example {i ? "B" : "A"}
+          </Label>
+          <Art a={a}>
+            <polyline
+              points={points.map((p) => p.join(",")).join(" ")}
+              pathLength={1}
+              stroke={color}
+              strokeWidth="10"
+              strokeDasharray="1 1"
+              strokeDashoffset={1 - draw}
+            />
+            {points.map(([cx, cy], j) => (
+              <circle
+                key={j}
+                cx={cx}
+                cy={cy}
+                r={24 * progress(draw, j * 0.475, 0.05)}
+                fill={color}
+                stroke={panel}
+                strokeWidth={5}
+              />
+            ))}
+          </Art>
+        </React.Fragment>
+      );
+    })}
+  </>
+);
+
+const s06_vignoles_survey: React.FC = () => {
+  const { frame: f, at } = useScene();
+  // The aligner writes the spoken counts as digits, including ["7", ",279"].
+  const year = at("2016"),
+    author = at("Vivian Vignoles"),
+    analyzed = at("analyzed survey");
+  const adult = at("7,279"),
+    places = at("33 nations"),
+    cultural = at("55 cultural groups");
+  const widen = move(f, at("Those analyzed responses"), 31),
+    one = at("Instead of one scale");
+  const compact = move(f, one, 19),
+    cite = move(f, author, 22),
+    intro = move(f, analyzed, 25);
+  const seven = at("seven separate parts"),
+    dimension = at("a dimension");
+  const select = at("three sliders"),
+    three = at("three of those"),
+    ofSeven = at("seven dimensions");
+  const fan = move(f, seven, 41),
+    isolate = move(f, select, 27),
+    open = move(f, three, 28);
+  const example = at("Sampled groups"),
+    varied = at("varied profiles");
+  const western = at("Western sample averages"),
+    finding = move(f, western - 13, 19);
+  const note = at("not score uniformly"),
+    right = fadeIn(f, at("every independent dimension"), 20);
+  const bridge = fadeOut(f, year - 6, 10);
+  return (
+    <Stage>
+      <SurveyPanel />
+      {bridge > 0 && (
+        <div style={{ opacity: bridge, ...box(0, 0, 1920, 1080), background: bg }}>
+          <Tag x={108} y={71} w={445}>
+            Made-up illustration
+          </Tag>
+          <Art>
+            {axes.map((p, i) => (
+              <Track key={i} i={i} x={166} end={1756} y={trackY[i] + 19} dot={1} />
+            ))}
+          </Art>
+          {axes.map((pair, i) =>
+            pair.map((word, j) => (
+              <Label
+                key={word}
+                x={j ? 1258 : 158}
+                w={506}
+                y={trackY[i] - 76}
+                align={j ? "right" : "left"}
+                color={poles[j]}
+              >
+                {word}
+              </Label>
+            )),
+          )}
+        </div>
+      )}
+      {compact < 1 && (
+        <div style={{ opacity: fadeOut(f, one + 9, 10) }}>
+          <Label
+            x={156}
+            w={1590}
+            y={404 - 180 * cite - 70 * intro}
+            size={f < author ? 156 : 88 - 18 * intro}
+            a={fadeIn(f, year, 5) * fadeOut(f, one, 9)}
+          >
+            {f < author ? "2016" : citation}
+          </Label>
+          <Label
+            x={164}
+            w={1574}
+            y={269}
+            a={fadeIn(f, analyzed + 14, 14) * fadeOut(f, one, 9)}
+            size={55}
+            style={{ fontWeight: 500 }}
+          >
+            Analyzed sample
+          </Label>
+          {[places, cultural, adult].map((cue, i) => (
+            <Label
+              key={i}
+              x={i === 2 ? 166 + 1050 * widen : 166 + 525 * i}
+              y={467 + 50 * (1 - widen)}
+              w={i === 2 ? 1570 - 1050 * widen : 520}
+              size={i === 2 ? 122 - 54 * widen : 68}
+              a={fadeIn(f, cue, 10)}
+            >
+              {stats[i]}
+            </Label>
+          ))}
+          <Art>
+            {Array.from({ length: 23 }, (_, i) => (
+              <circle
+                key={i}
+                cx={261 + i * 63}
+                cy={743}
+                r={(12 + ((i * 7) % 10)) * fadeIn(f, cultural + i * 1.8, 12)}
+                fill={white}
+                opacity={0.4 + ((i * 13) % 7) * 0.095}
+              />
+            ))}
+          </Art>
+        </div>
+      )}
+      <StudyHeader a={fadeIn(f, one + 9, 10)} />
+      <Art a={fadeIn(f, one + 19, 12)}>
+        {Array.from({ length: 7 }, (_, i) => {
+          const keep = i % 3 === 0;
+          const y = lerp(644 + (i - 3) * 92 * fan, 464 + i * 70, open) - 46 * finding;
+          const x = lerp(298, axisL, open) + 290 * finding;
+          const end = lerp(1610, axisR, open) + 488 * finding;
+          return (
+            <Track
+              key={i}
+              x={x}
+              end={end}
+              y={y}
+              weight={8 + 4 * pulse(f, dimension + 3 * i)}
+              a={(keep ? 1 : 1 - isolate) * (1 - 0.52 * finding)}
+            />
+          );
+        })}
+      </Art>
+      <Label
+        x={1220}
+        w={500}
+        y={149}
+        size={54}
+        align="right"
+        a={fadeIn(f, dimension) * fadeOut(f, select)}
+      >
+        Dimension
+      </Label>
+      <Label
+        x={1230}
+        w={510}
+        y={142}
+        size={42}
+        a={fadeIn(f, three)}
+        style={{ border: "3px solid " + white, borderRadius: 52, padding: "15px 0" }}
+      >
+        {f < ofSeven ? "3" : "3 of 7 dimensions shown"}
+      </Label>
+      {axes.map((pair, i) =>
+        pair.map((word, j) => {
+          const x = j ? 1283 : 142;
+          const w = j ? 473 : 400;
+          const align = j ? "left" : "right";
+          return (
+            <React.Fragment key={word}>
+              <Label
+                x={x}
+                w={w}
+                y={surveyY[i] - 24}
+                a={fadeIn(f, three + 24, 12) * fadeOut(f, western - 22, 9)}
+                align={align}
+                size={42}
+                color={poles[j]}
+              >
+                {word}
+              </Label>
+              <Label
+                x={j ? 1230 : 846}
+                w={j ? 522 : 380}
+                y={surveyY[i] - 145}
+                align={j ? "right" : "left"}
+                size={38}
+                color={poles[j]}
+                a={fadeIn(f, western + 8, 14) * (0.58 + j * 0.42 * right)}
+              >
+                {word}
+              </Label>
+            </React.Fragment>
+          );
+        }),
+      )}
+      <Examples a={fadeIn(f, example) * fadeOut(f, western - 23, 11)} draw={progress(f, varied, 92)} />
+      <div
+        style={{
+          ...box(159, 319, 636, 583),
+          opacity: fadeIn(f, western + 4, 11),
+          borderRadius: 25,
+          border: "4px solid " + white,
+          background: bg,
+        }}
+      >
+        <Label x={26} y={54} w={576} size={45} style={{ fontWeight: 500 }}>
+          Survey finding
+        </Label>
+        <Label x={30} y={158} w={568} size={63} a={fadeIn(f, at("averages varied"), 12)}>
+          Western averages varied by dimension
+        </Label>
+        <Label
+          x={24}
+          w={580}
+          y={416}
+          size={43}
+          a={fadeIn(f, note, 16)}
+          style={{ borderTop: "3px solid " + muted, paddingTop: 25 }}
+        >
+          Not high on every dimension
+        </Label>
+      </div>
+    </Stage>
+  );
+};
+
+// Open outlines leave most of each region visibly unsampled. No countries,
+// national estimates or counts are encoded in this schematic.
+const regions = [
+  "M-125 -30L-90 -106 -20 -93 24 -124 94 -98 132 -32 85 31 87 89 9 132 -36 86 -108 94 -131 44Z",
+  "M-132 -60L-65 -124 10 -92 65 -119 117 -71 98 -19 139 30 72 89 10 65 -34 117 -117 78 -93 12Z",
+  "M-128 -64L-32 -109 38 -80 93 -93 136 -14 107 61 41 73 8 130 -75 94 -72 29 -135 4Z",
+];
+const s07_convenience_samples: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const tile = move(f, 0, 24),
+    reveal = fadeIn(f, at("more places"), 16);
+  const term = at("convenience samples"),
+    detail = at("adults the researchers");
+  const map = at("map the sampled"),
+    whole = at("whole nations");
+  const spread = move(f, at("representing every person"), 24);
+  return (
+    <Stage>
+      <SurveyPanel tile={tile} />
+      <StudyHeader a={fadeOut(f, 4, 10)} />
+      <div style={{ opacity: fadeIn(f, 6, 10) }}>
+        <Label x={125} w={512} y={224} a={fadeIn(f, 15, 9)} size={46}>
+          {citation}
+        </Label>
+        <Label x={123} w={516} y={308} size={44} style={{ fontWeight: 500 }}>
+          Analyzed sample
+        </Label>
+        <Art>
+          <path d="M172 414H590" stroke={muted} strokeWidth={3} />
+        </Art>
+        {stats.map((label, i) => (
+          <Label key={label} x={130} w={502} y={479 + i * 127} size={60}>
+            {label}
+          </Label>
+        ))}
+      </div>
+      <div style={{ opacity: reveal }}>
+        <div
+          style={{
+            ...box(710, 141, 1087, 795),
+            background: paper,
+            borderRadius: 30,
+            borderLeft: "15px solid " + coral,
+          }}
+        />
+        <Tag x={778} y={184} w={265}>
+          Schematic
+        </Tag>
+        <Art>
+          {regions.map((path, i) => (
+            <g
+              key={i}
+              transform={`translate(${925 + i * 337} ${505 - 94 * spread})`}
+              opacity={fadeIn(f, 22 + i * 10, 17)}
+            >
+              <path d={path} stroke="#A6B5C9" strokeWidth="5" />
+              <g transform={`translate(${[-53, 53, -7][i]} ${[-21, -38, 45][i]})`} fill={coral}>
+                {[
+                  [0, 0],
+                  [26, 5],
+                  [9, 26],
+                  [-13, -24],
+                  [15, -21],
+                ].map(([x, y], j) => (
+                  <circle
+                    key={j}
+                    cx={x}
+                    cy={y}
+                    r={
+                      10 +
+                      3 * pulse(f, term + 9 * i, 37) +
+                      3 * pulse(f, detail + 9 * i, 33) +
+                      3 * pulse(f, map + 7 * i, 27)
+                    }
+                  />
+                ))}
+              </g>
+            </g>
+          ))}
+        </Art>
+        <Label x={751} w={990} y={582} size={64} a={fadeIn(f, term)}>
+          Convenience samples
+        </Label>
+        <Label x={753} w={990} y={668} size={49} a={fadeIn(f, detail)} style={{ fontWeight: 500 }}>
+          Adults researchers could reach
+        </Label>
+        <Art a={fadeIn(f, map, 12)}>
+          <path d="M1250 744v53m-20 -20 20 20 20 -20" stroke={coral} strokeWidth={8} />
+        </Art>
+        <Label x={750} w={1000} y={830} size={49} a={fadeIn(f, map, 14)}>
+          Maps sampled groups
+          <span style={{ opacity: fadeIn(f, whole) }}>, not whole nations</span>
+        </Label>
+      </div>
+    </Stage>
+  );
+};
+
+const s08_return_and_close: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const cancel = fadeIn(f, at("cannot capture"), 13);
+  const names = [at("interdependent"), at("independent")];
+  const start = at("combine separate dimensions"),
+    expand = move(f, start, 29);
+  const checks = [at("Look across separate dimensions"), at("check who was sampled")];
+  return (
+    <Stage>
+      {["family_call", "project_table"].map((pose, i) => (
+        <Illustration
+          key={pose}
+          poses={[{ src: "col2_grad_student_" + pose + ".png" }]}
+          x={i ? 1171 : 96}
+          y={175}
+          width={653}
+          height={580}
+          fit="cover"
+          objectPosition={i ? "right center" : "left center"}
+          borderRadius={28}
+        />
+      ))}
+      <Art>
+        <g opacity={1 - expand}>
+          <path d="M791 446H1129" stroke={white} strokeWidth="9" />
+          <circle cx={791} cy={446} r="19" fill={teal} />
+          <circle cx={1129} cy={446} r="19" fill={amber} />
+          <Cross x={960} y={446} a={cancel} />
+        </g>
+        {axes.map((pair, i) => (
+          <Track
+            key={i}
+            x={791}
+            end={1129}
+            y={446 + (i - 1) * 195 * expand + 35 * expand}
+            i={i}
+            a={expand}
+            dot={fadeIn(f, start + 18 + i * 15, 15)}
+          />
+        ))}
+      </Art>
+      {names.map((cue, i) => (
+        <Label
+          key={cue}
+          x={756}
+          w={408}
+          y={i ? 315 : 529}
+          size={45}
+          color={poles[i]}
+          a={fadeIn(f, cue) * fadeOut(f, start - 10, 10)}
+        >
+          {i ? "Independent" : "Interdependent"}
+        </Label>
+      ))}
+      {axes.map((pair, i) => (
+        <Label
+          key={i}
+          x={756}
+          w={408}
+          y={388 + (i - 1) * 195}
+          size={38}
+          a={fadeIn(f, start + 18 + i * 15, 15)}
+          color={i ? amber : teal}
+        >
+          {pair[i ? 1 : 0]}
+        </Label>
+      ))}
+      {checks.map((cue, i) => (
+        <div key={cue} style={{ opacity: fadeIn(f, cue, 14) }}>
+          <Label
+            x={112 + i * 870}
+            y={845}
+            w={822}
+            size={50}
+            style={{ border: "4px solid " + white, borderRadius: 72, padding: "30px 0 30px 77px" }}
+          >
+            {i ? "Check who was sampled" : "Check separate dimensions"}
+          </Label>
+          <Art>
+            <path
+              d={`M${168 + i * 870} 901l17 17 34 -39`}
+              pathLength="1"
+              strokeDasharray="1 1"
+              strokeDashoffset={1 - progress(f, cue, 15)}
+              stroke={white}
+              strokeWidth="9"
+            />
+          </Art>
+        </div>
+      ))}
+    </Stage>
+  );
+};
+const s09_end_card: React.FC = () => {
+  return (
+    <Stage>
+      <EndCard
+        enterAtFrame={-12}
+        accentHex={teal}
+        initialHeadlineY={462}
+        headlineMaxWidth={1380}
+        headlineFontSize={65}
+        liftBeforeReveal
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        stripTop={303}
+        showLines={false}
+        otherLabelMuted
+        hereFontSize={57}
+        otherFontSize={48}
+        rowPadding="33px 40px 33px 40px"
+        rowGap={21}
+      />
+    </Stage>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_two_ends_and_early_studies,
+  s03_student_case_prompt,
+  s04_hold_silent,
+  s05_payoff_and_sliders,
+  s06_vignoles_survey,
+  s07_convenience_samples,
+  s08_return_and_close,
+  s09_end_card,
+};

@@ -1,0 +1,1411 @@
+import React from "react";
+import {
+  CountdownRing,
+  EndCard,
+  Img,
+  SceneFrame,
+  easeInOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+const bg = "#111827",
+  paper = "#1B2638",
+  slate = "#64748B",
+  light = "#C7D3E4";
+const white = "#F8FAFC",
+  sky = "#38BDF8",
+  teal = "#2DD4BF",
+  amber = "#F59E0B";
+const violet = "#A78BFA",
+  coral = "#FB7185";
+const rooms = ["Radio booth", "Grant panel"];
+const settings = ["Classes", "Clubs", "Meals", "Meetings", ...rooms];
+const icons = ["classroom_desk", "club_table", "dining_hall", "meeting_room", "radio_booth", "grant_panel"];
+const past = -5000,
+  never = 5000;
+const smooth = (f: number, cue: number, n = 18) => easeInOutCubic(progress(f, cue, n));
+const pulse = (f: number, cue: number, n = 24) => Math.sin(Math.PI * progress(f, cue, n));
+type Children = { children?: React.ReactNode };
+const Stage = ({ children }: Children) => <SceneFrame background={bg}>{children}</SceneFrame>;
+const Layer = ({ children, a = 1 }: Children & { a?: number }) =>
+  a > 0.001 ? <div style={{ position: "absolute", inset: 0, opacity: a }}>{children}</div> : null;
+const Ink = ({ children }: Children) => (
+  <svg
+    width={1920}
+    height={1080}
+    style={{ position: "absolute", inset: 0 }}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    fill="none"
+  >
+    {children}
+  </svg>
+);
+
+type Rect = { x: number; y: number; w: number; h: number; a?: number };
+const Box = ({
+  x,
+  y,
+  w,
+  h,
+  a = 1,
+  fill = paper,
+  edge = "transparent",
+  r = 22,
+  b = 3,
+  dashed = false,
+}: Rect & {
+  fill?: string;
+  edge?: string;
+  r?: number;
+  b?: number;
+  dashed?: boolean;
+}) => (
+  <div
+    style={{
+      position: "absolute",
+      left: x,
+      top: y,
+      width: w,
+      height: h,
+      opacity: a,
+      background: fill,
+      borderRadius: r,
+      border: b + "px " + (dashed ? "dashed " : "solid ") + edge,
+      boxSizing: "border-box",
+    }}
+  />
+);
+
+// Text positions are centers, including the multi-line labels.
+const T = ({
+  x,
+  y,
+  w,
+  s = 44,
+  c = white,
+  a = 1,
+  b = 700,
+  children,
+}: Children & {
+  x: number;
+  y: number;
+  w: number;
+  s?: number;
+  c?: string;
+  a?: number;
+  b?: number;
+}) =>
+  a > 0.001 ? (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y,
+        width: w,
+        transform: "translateY(-50%)",
+        color: c,
+        fontSize: s,
+        fontWeight: b,
+        lineHeight: 1.13,
+        whiteSpace: "pre-line",
+        textAlign: "center",
+        fontVariantNumeric: "tabular-nums",
+        opacity: a,
+      }}
+    >
+      {children}
+    </div>
+  ) : null;
+
+const Line = ({
+  x,
+  y,
+  u,
+  v,
+  c = white,
+  a = 1,
+  t = 1,
+  b = 6,
+  dash,
+}: {
+  x: number;
+  y: number;
+  u: number;
+  v: number;
+  c?: string;
+  a?: number;
+  t?: number;
+  b?: number;
+  dash?: string;
+}) =>
+  t > 0 ? (
+    <line
+      x1={x}
+      y1={y}
+      x2={lerp(x, u, t)}
+      y2={lerp(y, v, t)}
+      stroke={c}
+      strokeWidth={b}
+      strokeDasharray={dash}
+      opacity={a}
+    />
+  ) : null;
+const Dot = ({ x, y, c, r = 15, a = 1 }: { x: number; y: number; c: string; r?: number; a?: number }) => (
+  <circle cx={x} cy={y} r={r} fill={c} opacity={a} />
+);
+const Check = ({ x, y, t = 1, r = 22 }: { x: number; y: number; t?: number; r?: number }) =>
+  t > 0 ? (
+    <path
+      d={`M${x - r} ${y} l${r * 0.72} ${r * 0.72} l${r * 1.38} ${-r * 1.55}`}
+      stroke={teal}
+      strokeWidth={r * 0.34}
+      pathLength={1}
+      strokeDasharray="1"
+      strokeDashoffset={1 - t}
+    />
+  ) : null;
+const Arrow = ({
+  x,
+  u,
+  y,
+  t = 1,
+  c = violet,
+  b = 5,
+}: {
+  x: number;
+  u: number;
+  y: number;
+  t?: number;
+  c?: string;
+  b?: number;
+}) => (
+  <g>
+    <Line x={x} y={y} u={u - 9} v={y} t={t} c={c} b={b} dash="10 13" />
+    <path
+      d={`M${u - 17} ${y - 12} l15 12 -15 12`}
+      strokeWidth={b}
+      stroke={c}
+      opacity={progress(t, 0.8, 0.2)}
+    />
+  </g>
+);
+
+// Crop only the unused canvas. Separate gutters keep type off each picture.
+const Art = ({
+  src,
+  x,
+  y,
+  w,
+  h,
+  focus = 50,
+  a = 1,
+  round = 24,
+}: Rect & { src: string; focus?: number; round?: number }) => {
+  const { mediaSrc } = useScene();
+  return a > 0.001 ? (
+    <Img
+      src={mediaSrc(src + ".png")!}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        objectFit: "cover",
+        objectPosition: focus + "% center",
+        opacity: a,
+        borderRadius: round,
+      }}
+    />
+  ) : null;
+};
+const Room = ({ panel, student = "a", ...rect }: Rect & { panel: boolean; student?: string }) => (
+  <Art
+    {...rect}
+    src={"student_" + student + (panel ? "_panel" : "_radio")}
+    focus={panel ? (student === "a" ? 24 : 16) : 76}
+  />
+);
+
+const Diary = ({
+  year = never,
+  name = never,
+  shoda = never,
+  caps = never,
+}: {
+  year?: number;
+  name?: number;
+  shoda?: number;
+  caps?: number;
+}) => {
+  const { frame: f } = useScene();
+  return (
+    <>
+      <Box x={100} y={56} w={334} h={68} r={34} edge={slate} />
+      <T x={267} y={90} w={320} s={40} c={light}>
+        Made-up diary
+      </T>
+      <T x={582} y={90} w={190} s={40} a={fadeIn(f, name)}>
+        Mischel
+      </T>
+      <T x={769} y={90} w={194} s={40} a={fadeIn(f, shoda)}>
+        &amp; Shoda
+      </T>
+      <T x={937} y={90} w={146} s={40} a={fadeIn(f, year)}>
+        (1995)
+      </T>
+      <T x={1210} y={90} w={402} s={40} a={fadeIn(f, caps)}>
+        · CAPS framework
+      </T>
+    </>
+  );
+};
+const Source = () => <Diary year={past} name={past} shoda={past} caps={past} />;
+
+const s01_hook_and_topic: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const second = at("yet stay silent"),
+    title = at("if-then");
+  const split = smooth(f, second, 20),
+    show = f < title ? 1 : 0;
+  const x = lerp(346, 100, split),
+    y = lerp(84, 220, split);
+  const w = lerp(1228, 842, split),
+    h = lerp(788, 650, split);
+  return (
+    <Stage>
+      <Layer a={show}>
+        <Room panel={false} x={x} y={y} w={w} h={h} />
+        <Box x={x + w - 202} y={y + 30} w={172} h={62} edge={coral} fill="#431E2A" r={12} />
+        <T x={x + w - 116} y={y + 61} w={166} c={white} s={36}>
+          ON AIR
+        </T>
+        <T x={x + w / 2} y={y + h + 64} w={540} s={52}>
+          Radio booth
+        </T>
+        <Layer a={fadeIn(f, second + 18, 14)}>
+          <Room panel x={978} y={220} w={842} h={650} />
+          <T x={1399} y={934} w={540} s={52}>
+            Grant panel
+          </T>
+        </Layer>
+        <T x={960} y={128} w={1650} s={67} a={fadeIn(f, at("still have"), 12)}>
+          Speaks up here. Silent there. Still consistent?
+        </T>
+      </Layer>
+      <Layer a={f >= title ? 1 : 0}>
+        <T x={960} y={462} w={1720} s={182} b={700}>
+          If-Then Signatures
+        </T>
+        <T x={960} y={665} w={1700} s={68} b={500}>
+          Speaks up here. Silent there. Still consistent?
+        </T>
+      </Layer>
+    </Stage>
+  );
+};
+
+const Scale = ({
+  x,
+  u,
+  y,
+  marker,
+  t = 1,
+}: {
+  x: number;
+  u: number;
+  y: number;
+  marker: number;
+  t?: number;
+}) => (
+  <Ink>
+    <Line x={x} y={y} u={u} v={y} b={9} t={t} c={sky} />
+    {[x, u].map((i) => (
+      <Line key={i} x={i} u={i} y={y - 25} v={y + 25} b={8} c={sky} a={i === x ? 1 : t} />
+    ))}
+    {marker > 0 && <circle cx={(x + u) / 2} cy={y} r={marker * 32} fill={sky} stroke={bg} strokeWidth={6} />}
+  </Ink>
+);
+
+const s02_broad_trait: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const arrivals = [at("classes"), at("clubs"), at("meals"), at("meetings")];
+  const trait = at("broad trait"),
+    pool = at("summarizes");
+  const lift = smooth(f, at("speaking"), 23);
+  return (
+    <Stage>
+      <T x={960} y={lerp(466, 112, lift)} w={1160} s={lerp(100, 62, lift)}>
+        Speaking up
+      </T>
+      <Scale x={202} u={1718} y={789} marker={fadeIn(f, at("tendency"), 16)} t={smooth(f, 0, 34)} />
+      {arrivals.map((start, i) => {
+        const cx = 330 + 420 * i;
+        return (
+          <Layer key={i} a={fadeIn(f, start)}>
+            <Art x={cx - 150} y={194} w={300} h={300} src={icons[i] + "_icon"} />
+            <T x={cx} y={548} w={390} s={46}>
+              {settings[i]}
+            </T>
+            <Ink>
+              {[-1, 0, 1].map((k) => {
+                const drop = smooth(f, start + 6 + 8 * (k + 1), 33);
+                const gather = smooth(f, pool + i * 4 + 3 * (k + 1), 52);
+                return (
+                  <Dot
+                    key={k}
+                    x={lerp(cx + k * 58, 960, gather)}
+                    y={lerp(lerp(604, 704 - k * 16, drop), 789, gather)}
+                    a={drop * (1 - progress(gather, 0.94, 0.06))}
+                    r={15}
+                    c={sky}
+                  />
+                );
+              })}
+            </Ink>
+          </Layer>
+        );
+      })}
+      <T x={960} y={915} w={900} s={72} c={sky} a={fadeIn(f, trait)}>
+        Broad trait
+      </T>
+    </Stage>
+  );
+};
+
+// All diary views use the same affine score scale. Keep the mean at the
+// geometric crossing even as the plot moves to make room for the puzzle.
+type PlotProps = {
+  compact?: number;
+  lo?: number;
+  hi?: number;
+  weeks?: number[];
+  student?: number;
+  six?: number;
+  two?: number;
+  mean?: number;
+  repeat?: number;
+  signature?: number;
+  three?: number;
+  five?: number;
+  bName?: number;
+  bRepeat?: number[];
+  emphasis?: number;
+  compare?: number;
+};
+const Plot = ({
+  compact: q = 0,
+  lo = past,
+  hi = past,
+  weeks = [],
+  student = past,
+  six = past,
+  two = past,
+  mean = past,
+  repeat = past,
+  signature = never,
+  three = never,
+  five = never,
+  bName = never,
+  bRepeat = [never, never],
+  emphasis = never,
+  compare = never,
+}: PlotProps) => {
+  const { frame: f } = useScene();
+  const axis = lerp(465, 185, q),
+    left = lerp(756, 366, q),
+    right = lerp(1510, 793, q);
+  const y = (score: number) => 595 + (4 - score) * 94;
+  const avg = fadeIn(f, mean, 16),
+    pop = pulse(f, emphasis, 42);
+  const nameB = fadeIn(f, bName),
+    both = fadeIn(f, three);
+  const dotGap = lerp(42, 32, q);
+  const tracks = [
+    { values: [6, 2], on: [six, two], c: teal },
+    { values: [3, 5], on: [three, five], c: amber },
+  ];
+  return (
+    <>
+      <Art src="student_a_portrait" x={482} y={55} w={118} h={118} round={59} />
+      <T x={742} y={112} w={350} s={50} c={teal} a={fadeIn(f, student)}>
+        Student A
+      </T>
+      {weeks.map((start, i) => {
+        const cx = 1100 + 228 * i,
+          p = pulse(f, repeat + i * 25, 25);
+        return (
+          <Layer key={i} a={fadeIn(f, start) * Math.max(0, 1 - q * 3)}>
+            <Box
+              x={cx - 101}
+              y={73}
+              w={202}
+              h={74}
+              fill={p > 0.2 ? "#13433F" : paper}
+              edge={p > 0.2 ? teal : slate}
+            />
+            <T x={cx} y={110} w={200} s={41}>
+              Week {i + 1}
+            </T>
+          </Layer>
+        );
+      })}
+      <Ink>
+        <Line x={axis} y={y(1)} u={axis} v={y(7)} b={5} />
+        {[1, 7].map((v) => (
+          <Line key={v} x={axis - 12} y={y(v)} u={axis + 12} v={y(v)} b={5} />
+        ))}
+        {[left, right].map((x) => (
+          <Line key={x} x={x} u={x} y={y(1)} v={y(7)} b={4} c={slate} a={0.55} dash="7 14" />
+        ))}
+        <Line x={axis} y={y(4)} u={right + 94} v={y(4)} c={sky} b={7 + 6 * pop} dash="21 19" t={avg} />
+      </Ink>
+      {[1, 7].map((v, i) => (
+        <Layer key={v} a={fadeIn(f, i ? hi : lo, 6)}>
+          <T x={axis - 54} y={y(v)} w={68} s={55}>
+            {v}
+          </T>
+          {q < 0.09 && (
+            <T x={225} y={y(v)} w={246} s={40} b={600} a={1 - q / 0.09}>
+              {i ? "Speaking up\noften" : "Staying\nquiet"}
+            </T>
+          )}
+        </Layer>
+      ))}
+      {rooms.map((r, i) => (
+        <T key={r} x={i ? right : left} y={240} w={336} s={lerp(54, 46, q)}>
+          {r}
+        </T>
+      ))}
+      {tracks.map(({ values, on, c }, k) => {
+        const strength = pulse(f, compare + k * 18, 34);
+        return (
+          <React.Fragment key={c}>
+            <Ink>
+              <Line
+                x={left}
+                y={y(values[0])}
+                u={right}
+                v={y(values[1])}
+                b={13 + strength * 7}
+                t={smooth(f, on[1], 23)}
+                c={c}
+              />
+            </Ink>
+            {values.map((score, i) => {
+              const x = i ? right : left,
+                sy = y(score);
+              return (
+                <Layer key={i} a={fadeIn(f, on[i], 5)}>
+                  <Ink>
+                    {[-1, 0, 1].map((j) => {
+                      const arrive =
+                        k === 0 ? on[i] + (j + 1) * 6 : j === 0 ? on[i] : bRepeat[i] + (j + 1) * 5;
+                      const p = k === 0 ? pulse(f, repeat + 25 * (j + 1), 25) : 0;
+                      return (
+                        <circle
+                          key={j}
+                          cx={x + dotGap * j}
+                          cy={sy}
+                          r={fadeIn(f, arrive, 9) * (dotGap * 0.43 + 6 * p)}
+                          fill={c}
+                          stroke={p > 0.2 ? white : bg}
+                          strokeWidth={3}
+                        />
+                      );
+                    })}
+                  </Ink>
+                  <T x={x + (i ? 1 : -1) * (dotGap + 58)} y={sy} w={72} s={lerp(68, 57, q)} c={c} b={700}>
+                    {score}
+                  </T>
+                </Layer>
+              );
+            })}
+          </React.Fragment>
+        );
+      })}
+      <Layer a={fadeIn(f, signature, 9) * Math.max(0, 1 - q * 12) * (1 - both)}>
+        <T x={1255} y={390} w={470} s={48} c={teal}>
+          If-then signature
+        </T>
+        <Ink>
+          <path stroke={teal} strokeWidth={4} d="M1174 437 H1126 L1076 527" />
+        </Ink>
+      </Layer>
+      <Layer a={avg}>
+        <Ink>
+          <Line
+            x={lerp(515, 143, q)}
+            y={956}
+            u={lerp(635, 232, q)}
+            v={956}
+            c={sky}
+            dash="18 16"
+            b={8 + pop * 5}
+          />
+        </Ink>
+        <T x={lerp(1060, 573, q)} y={956} w={lerp(810, 660, q)} s={lerp(52, 45, q)} c={sky}>
+          Average speaking-up score: 4
+        </T>
+      </Layer>
+      <T x={610} y={843} w={300} s={48} c={amber} a={nameB * progress(q, 0.85, 0.15)}>
+        Student B
+      </T>
+      <T x={1330} y={112} w={300} s={48} c={amber} a={nameB * (1 - progress(q, 0, 0.3))}>
+        Student B
+      </T>
+    </>
+  );
+};
+
+const s03_student_a_diary: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <Stage>
+      <Diary />
+      <Plot
+        lo={at("1 for")}
+        hi={at("7")}
+        weeks={[at("1 week"), at("2 and"), at("3")]}
+        student={at("student A")}
+        six={at("6")}
+        two={at("2 at")}
+        mean={at("4")}
+        repeat={at("repeated")}
+        signature={at("if-then signature")}
+      />
+    </Stage>
+  );
+};
+
+const pairs = [
+  [4, 4],
+  [3, 5],
+  [4, 6],
+];
+const Choices = ({
+  times,
+  show = past,
+  prompt = past,
+  pick = past,
+  answer = never,
+  average = past,
+  higher = past,
+}: {
+  times?: number[][];
+  show?: number;
+  prompt?: number;
+  pick?: number;
+  answer?: number;
+  average?: number;
+  higher?: number;
+}) => {
+  const { frame: f } = useScene();
+  const rise = pulse(f, prompt, Math.max(1, pick - prompt));
+  return (
+    <Layer a={fadeIn(f, show, 12)}>
+      <Box x={960} y={168} w={4} h={798} fill={slate} a={0.55} />
+      <T x={1396} y={166} w={830} s={54}>
+        Equal visits to both rooms
+      </T>
+      <T x={1196} y={247} w={380} s={40} c={light} a={fadeIn(f, average)}>
+        Same average?
+      </T>
+      <T x={1585} y={247} w={423} s={40} c={light} a={fadeIn(f, higher)}>
+        Higher at panel?
+      </T>
+      {rooms.map((label, i) => (
+        <T key={label} x={1204 + 384 * i} y={335} w={374} s={48}>
+          {label}
+        </T>
+      ))}
+      {pairs.map((row, i) => {
+        const hot = i === 1 && f >= answer;
+        const cy = 466 + i * 159;
+        return (
+          <Layer key={i} a={fadeIn(f, times?.[i][0] ?? past, 5)}>
+            <Box
+              x={1012}
+              y={cy - 66}
+              w={768}
+              h={132}
+              b={hot ? 7 : 4 + 3 * rise}
+              edge={hot ? amber : white}
+              fill={hot ? "#44301E" : paper}
+            />
+            <Ink>
+              <Line x={1396} y={cy - 41} u={1396} v={cy + 41} b={3} c={hot ? amber : slate} />
+            </Ink>
+            {row.map((num, j) => (
+              <T
+                key={j}
+                x={1204 + j * 384}
+                y={cy}
+                w={180}
+                s={80}
+                c={hot ? amber : white}
+                a={fadeIn(f, times?.[i][j] ?? past, 4)}
+              >
+                {num}
+              </T>
+            ))}
+          </Layer>
+        );
+      })}
+    </Layer>
+  );
+};
+
+const s04_hold_setup: React.FC = () => {
+  const { at, frame: f } = useScene();
+  // Alignment joins "panel—4". The pause after "panel" ends at 6.800 s.
+  const times = [
+    [at("panel 4", { end: true, offsetSec: -0.2 }), at("4 3")],
+    [at("3"), at("5")],
+    [at("4 and 6"), at("6")],
+  ];
+  return (
+    <Stage>
+      <Diary />
+      <Plot compact={smooth(f, 0, 28)} weeks={[past, past, past]} signature={past} />
+      <Choices
+        show={at("equally")}
+        times={times}
+        prompt={at("which pair")}
+        average={at("averages 4")}
+        higher={at("panel than")}
+        pick={at("pick one")}
+      />
+    </Stage>
+  );
+};
+const s05_hold_silent: React.FC = () => {
+  return (
+    <Stage>
+      <Diary />
+      <Plot compact={1} />
+      <Choices />
+      <CountdownRing
+        x={1330}
+        y={876}
+        size={132}
+        strokeWidth={10}
+        color={white}
+        opacity={1}
+        direction="drain"
+      />
+    </Stage>
+  );
+};
+
+const Alternatives = ({
+  flat,
+  rise,
+  mean,
+  endpoints,
+}: {
+  flat: number;
+  rise: number;
+  mean: number;
+  endpoints: number[];
+}) => {
+  const { frame: f } = useScene();
+  return (
+    <>
+      {rooms.map((room, i) => (
+        <T key={room} x={1150 + i * 500} y={229} w={330} s={46}>
+          {room}
+        </T>
+      ))}
+      {[flat, rise].map((cue, i) => {
+        const y = 415 + i * 384,
+          v = y - i * 136,
+          draw = smooth(f, endpoints[i], 18);
+        return (
+          <Layer key={i} a={fadeIn(f, cue, 6)}>
+            <Box x={1002} y={y - (i ? 189 : 116)} w={796} h={i ? 340 : 260} edge={slate} />
+            <Ink>
+              <Line x={1098} u={1702} y={y} v={y} c={sky} b={5} dash="18 16" />
+              <Line x={1150} u={1650} y={y} v={v} c={slate} b={14} t={draw} />
+              <Dot x={1150} y={y} c={light} />
+              <Dot x={1650} y={v} c={light} a={draw} />
+              {i === 1 && (
+                <Line
+                  x={1098}
+                  u={1702}
+                  y={y - 68}
+                  v={y - 68}
+                  c={sky}
+                  b={5}
+                  dash="16 16"
+                  t={smooth(f, mean)}
+                />
+              )}
+            </Ink>
+            <T x={1080} y={y - 34} w={84} s={54} c={light}>
+              4
+            </T>
+            <T x={1720} y={v - 22} w={84} s={54} c={light} a={fadeIn(f, endpoints[i], 6)}>
+              {i ? 6 : 4}
+            </T>
+            <T x={1400} y={y + 83} w={670} s={46} c={i ? sky : light} a={fadeIn(f, i ? mean : cue + 25)}>
+              {i ? "Average: 5" : "No rise"}
+            </T>
+          </Layer>
+        );
+      })}
+    </>
+  );
+};
+
+const s06_hold_payoff: React.FC = () => {
+  const { at, frame: f } = useScene();
+  const three = at("3 and"),
+    five = at("5 you"),
+    student = at("student B");
+  const again = [at("3 in"), at("5 at")],
+    alt = at("otherwise"),
+    clear = at("one practice");
+  const expand = smooth(f, clear + 12, 32);
+  return (
+    <Stage>
+      <Diary />
+      <Plot
+        compact={1 - expand}
+        three={three}
+        five={five}
+        bName={student}
+        bRepeat={again}
+        emphasis={at("matching averages")}
+        compare={at("opposite shifts")}
+      />
+      <Layer a={fadeOut(f, student - 10, 10)}>
+        <Choices answer={three} />
+      </Layer>
+      <Layer a={fadeIn(f, student) * fadeOut(f, alt - 8, 8)}>
+        <T x={1396} y={248} w={650} s={56} c={amber}>
+          Student B
+        </T>
+        {rooms.map((r, i) => {
+          const x = 984 + 423 * i;
+          return (
+            <Layer key={r} a={fadeIn(f, i ? at("speaks up") : at("holds back"))}>
+              <Room x={x} y={330} w={408} h={374} student="b" panel={i === 1} />
+              <T x={x + 204} y={765} w={405} s={43}>
+                {r}
+              </T>
+              <T x={x + 204} y={857} w={210} s={74} c={amber} a={fadeIn(f, again[i], 5)}>
+                {i ? 5 : 3}
+              </T>
+            </Layer>
+          );
+        })}
+      </Layer>
+      <Layer a={fadeIn(f, alt) * fadeOut(f, clear, 12)}>
+        <Alternatives
+          flat={at("4 and 4")}
+          rise={at("4 and 6")}
+          mean={at("5 one")}
+          endpoints={[at("4 stays"), at("6 rises")]}
+        />
+      </Layer>
+    </Stage>
+  );
+};
+
+// The same two rows persist as the other student's account opens below.
+// The quote and the result have independent cues, including each numeral.
+const thoughts = [
+  "“They want rough ideas”",
+  "“They expect polished answers”",
+  "“Too disorganized to jump in”",
+  "“A clear turn to contribute”",
+];
+const actions = ["Speaks up", "Stays quiet", "Holds back", "Speaks up"];
+const scores = [6, 2, 3, 5];
+type PathTime = { cue: number; read: number; quote: number; act: number; score: number };
+
+const Pathways = ({
+  rows,
+  network = past,
+  expect = past,
+  feel = past,
+  stable = past,
+  encoding = past,
+  student,
+}: {
+  rows: [PathTime, PathTime];
+  network?: number;
+  expect?: number;
+  feel?: number;
+  stable?: number;
+  encoding?: number;
+  student: "A" | "B";
+}) => {
+  const { frame: f } = useScene();
+  const isB = student === "B";
+  const color = isB ? amber : teal;
+  const title = isB ? 1 : fadeIn(f, rows[0].read),
+    net = fadeIn(f, network, 14),
+    split = smooth(f, expect, 14);
+  const enc = fadeIn(f, encoding),
+    out = isB ? 1 : fadeIn(f, rows[0].act);
+  const networkY = 310;
+  return (
+    <>
+      <T x={310} y={193} w={410} s={48}>
+        Shared cue
+      </T>
+      <Layer a={title}>
+        <T x={986} y={178} w={790} s={48} c={violet}>
+          Imagined thoughts
+        </T>
+        <T x={986} y={235} w={790} s={38} c={light} b={500}>
+          Possible explanation
+        </T>
+      </Layer>
+      <T x={1636} y={193} w={360} s={48} c={isB ? white : teal} a={out}>
+        Diary scores
+      </T>
+      <Layer a={net}>
+        <Box
+          x={592}
+          y={networkY + 32}
+          w={790}
+          h={624}
+          fill="transparent"
+          edge={violet}
+          dashed
+        />
+        <Box x={730} y={networkY + 5} w={512} h={54} fill={bg} />
+        <T x={986} y={networkY + 30} w={500} s={38} c={violet}>
+          Possible CAPS network
+        </T>
+      </Layer>
+      {rows.map(({ cue, read, quote, act, score }, j) => {
+        const i = (isB ? 2 : 0) + j;
+        const y = 501 + 307 * j;
+        const h = 210;
+        const emphasis = isB ? pulse(f, cue, 34) : 0;
+        const active = fadeIn(f, read),
+          quoted = fadeIn(f, quote),
+          linked = fadeIn(f, act, 10);
+        const wave = [0, 49, 98].reduce((v, n) => v + pulse(f, stable + n + j * 9, 34), 0);
+        const wide = lerp(728, 447, split);
+        // Preserve the natural phrase breaks as the network narrows.
+        const reading =
+          split < 0.36
+            ? thoughts[i]
+            : [
+                "“They want\nrough ideas”",
+                "“They expect\npolished answers”",
+                "“Too disorganized\nto jump in”",
+                "“A clear turn\nto contribute”",
+              ][i];
+        const badge = isB ? 1 : enc * active;
+        return (
+          <React.Fragment key={i}>
+            <Art src={icons[4 + j] + "_icon"} x={100} y={y - h / 2} w={h} h={h} round={18} />
+            <T x={441} y={y - 47} w={245} s={38}>
+              {rooms[j]}
+            </T>
+            <Layer a={isB ? 1 : fadeIn(f, cue, 9)}>
+              {emphasis > 0 && (
+                <Box x={317} y={y - 12} w={248} h={87} fill={violet} r={28} a={emphasis} />
+              )}
+              <Box x={322} y={y - 7} w={238} h={77} fill={white} r={23} />
+              <Ink>
+                <path d={`M350 ${y + 51} l-8 31 48 -31 Z`} fill={white} />
+              </Ink>
+              <T x={441} y={y + 31} w={238} s={38} c={bg}>
+                “Any ideas?”
+              </T>
+            </Layer>
+            <Ink>
+              <Arrow x={564} u={616} y={y + 18} t={smooth(f, read, 15)} b={5 + 4 * wave} />
+              <Arrow x={1356} u={1451} y={y} t={smooth(f, act, 14)} b={5 + 4 * wave} />
+            </Ink>
+            <Layer a={active}>
+              <Box
+                x={622}
+                y={y - h / 2}
+                w={wide}
+                h={h}
+                fill="#28233F"
+                edge={violet}
+                r={18}
+                b={3 + wave * 3}
+              />
+              <Layer a={badge}>
+                <Box x={639} y={y - h / 2 + 6} w={198} h={43} r={12} fill={violet} />
+                <T x={738} y={y - h / 2 + 27} w={190} s={36} c={bg}>
+                  Encoding
+                </T>
+              </Layer>
+              <T
+                x={622 + wide / 2}
+                y={y + badge * 25}
+                w={wide - 18}
+                s={46}
+                a={quoted}
+                b={600}
+              >
+                {reading}
+              </T>
+              <Layer a={progress(split, 0.94, 0.06)}>
+                <Ink>
+                  <Line x={1076} u={1098} y={y} v={y} dash="4 9" c={violet} b={5 + wave * 3} />
+                </Ink>
+                <Box x={1105} y={y - h / 2} w={245} h={h} fill="#25223B" edge={violet} r={18} />
+                <T x={1227} y={y - 23} w={240} s={36} b={600}>
+                  Expectations
+                </T>
+                <T x={1227} y={y + 23} w={220} s={36} b={600} a={fadeIn(f, feel)}>
+                  &amp; feelings
+                </T>
+              </Layer>
+            </Layer>
+            <Layer a={linked}>
+              <Box x={1460} y={y - h / 2} w={358} h={h} fill={isB ? "#352A1B" : "#113137"} edge={color} />
+              <T x={1639} y={y - 31} w={348} s={43} c={color}>
+                Student {student}
+              </T>
+              <T x={1639} y={y + 29} w={348} s={45}>
+                {actions[i]}
+                {f >= score ? " (" + scores[i] + ")" : ""}
+              </T>
+            </Layer>
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
+};
+
+const s07_caps_student_a: React.FC = () => {
+  const { at } = useScene();
+  const cue = at("any ideas");
+  return (
+    <Stage>
+      <Diary year={at("1995")} name={at("Walter")} shoda={at("Yuichi")} caps={at("CAPS")} />
+      <Pathways
+        student="A"
+        rows={[
+          {
+            cue,
+            read: at("might think"),
+            quote: at("they want"),
+            act: at("speak up"),
+            score: at("six"),
+          },
+          {
+            cue,
+            read: at("might think they expect"),
+            quote: at("they expect"),
+            act: at("stay quiet"),
+            score: at("two"),
+          },
+        ]}
+        network={at("network")}
+        expect={at("expectations")}
+        feel={at("feelings")}
+        stable={at("stable links")}
+        encoding={at("encoding")}
+      />
+    </Stage>
+  );
+};
+const s08_caps_student_b: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <Stage>
+      <Source />
+      <Pathways
+        student="B"
+        rows={[
+          {
+            cue: at("any ideas"),
+            read: at("might think"),
+            quote: at("too disorganized"),
+            act: at("hold back"),
+            score: at("three"),
+          },
+          {
+            cue: at("at the panel"),
+            read: at("might think a clear"),
+            quote: at("a clear turn"),
+            act: at("speak up"),
+            score: at("five"),
+          },
+        ]}
+      />
+    </Stage>
+  );
+};
+
+const Slope = ({
+  x,
+  y,
+  w,
+  h,
+  c = teal,
+  t = 1,
+}: {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  c?: string;
+  t?: number;
+}) => (
+  <g>
+    <Line x={x} y={y} u={x + w} v={y + h} b={10} c={c} t={t} />
+    <Dot x={x} y={y} r={14} c={c} />
+    <Dot x={x + w} y={y + h} r={14} c={c} a={progress(t, 0.8, 0.2)} />
+  </g>
+);
+
+const Boundary = ({
+  theory,
+  diary,
+  illustrate,
+  test,
+}: {
+  theory: number;
+  diary: number;
+  illustrate: number;
+  test: number;
+}) => {
+  const { frame: f } = useScene();
+  return (
+    <>
+      <Box x={1158} y={309} w={654} h={489} edge={violet} />
+      <T x={1485} y={403} w={640} s={58}>
+        CAPS framework
+      </T>
+      <Ink>
+        <path
+          d="M1242 504 h82 q14 0 14 14 v45 q0 14 -14 14 h-42 l-28 21 4-21 h-16 q-14 0 -14-14 v-45 q0-14 14-14"
+          stroke={white}
+          strokeWidth={6}
+        />
+        <Arrow x={1358} u={1414} y={540} t={smooth(f, 0, 18)} />
+        <path d="M1485 481 l60 59 -60 59 -60-59 Z" stroke={violet} fill="#342C51" strokeWidth={6} />
+        <Arrow x={1560} u={1620} y={540} t={smooth(f, 18, 16)} />
+        <Slope x={1646} y={507} w={90} h={70} t={smooth(f, 34, 14)} />
+      </Ink>
+      {["Cue", "Reading", "Action"].map((label, i) => (
+        <T key={label} x={1282 + i * 203} y={642} w={191} s={38} c={light}>
+          {label}
+        </T>
+      ))}
+      <T x={1485} y={733} w={600} s={48} c={violet} a={fadeIn(f, theory)}>
+        Theory
+      </T>
+      <Layer a={fadeIn(f, diary)}>
+        <Box x={108} y={309} w={552} h={489} edge={slate} />
+        <T x={384} y={403} w={536} s={56}>
+          Made-up diary
+        </T>
+        <Ink>
+          <Slope x={235} y={502} w={298} h={122} t={smooth(f, diary, 22)} />
+        </Ink>
+        <T x={384} y={733} w={536} s={46} c={light} a={fadeIn(f, illustrate)}>
+          Illustration only
+        </T>
+      </Layer>
+      <Ink>
+        <Arrow x={692} u={1124} y={563} t={smooth(f, illustrate, 20)} b={7} />
+      </Ink>
+      <T x={909} y={487} w={485} s={48} c={violet} a={fadeIn(f, illustrate)}>
+        Illustrates,
+      </T>
+      <T x={909} y={645} w={485} s={48} a={fadeIn(f, test)}>
+        does not test
+      </T>
+    </>
+  );
+};
+
+const Tracking = ({
+  caution,
+  repeat,
+  later,
+  different,
+}: {
+  caution: number;
+  repeat: number;
+  later: number;
+  different: number;
+}) => {
+  const { frame: f } = useScene();
+  return (
+    <>
+      <Box x={103} y={328} w={421} h={461} edge={slate} />
+      <T x={314} y={404} w={410} s={52}>
+        One visit
+      </T>
+      <Ink>
+        <Slope x={207} y={484} w={212} h={110} c={light} />
+      </Ink>
+      <Layer a={fadeIn(f, caution)}>
+        <Box x={126} y={635} w={375} h={126} edge={coral} fill="#3B2234" />
+        <T x={314} y={698} w={365} s={41} c={coral}>
+          One visit is{"\n"}not enough
+        </T>
+      </Layer>
+      <Layer a={fadeIn(f, repeat)}>
+        <T x={1166} y={218} w={910} s={60} c={teal}>
+          Repeated tracking
+        </T>
+        <T x={810} y={389} w={500} s={47}>
+          Earlier visits
+        </T>
+        {[0, 1, 2].map((i) => {
+          const x = 554 + i * 176,
+            enter = repeat + i * 12;
+          return (
+            <Layer key={i} a={fadeIn(f, enter)}>
+              <Box x={x} y={462} w={158} h={214} r={18} />
+              <Ink>
+                <Slope x={x + 30} y={503} w={98} h={49} t={smooth(f, enter, 12)} />
+                <Check x={x + 79} y={620} t={smooth(f, enter + 10, 10)} />
+              </Ink>
+            </Layer>
+          );
+        })}
+      </Layer>
+      <T x={1520} y={318} w={522} s={46} a={fadeIn(f, later)}>
+        Later visits
+      </T>
+      {[later, different].map((start, i) => (
+        <Layer key={i} a={fadeIn(f, start)}>
+          <Ink>
+            <path
+              d={`M1088 572 C1165 572 1142 ${458 + i * 276} 1222 ${458 + i * 276}`}
+              stroke={slate}
+              strokeWidth={6}
+              strokeDasharray="7 12"
+            />
+          </Ink>
+          <Box x={1240} y={376 + 276 * i} w={573} h={242} edge={i ? slate : teal} />
+          <Ink>
+            <Slope
+              x={1389}
+              y={424 + 276 * i + (i ? 34 : 0)}
+              w={180}
+              h={i ? 0 : 64}
+              c={i ? slate : teal}
+              t={smooth(f, start, 15)}
+            />
+            {!i && <Check x={1644} y={458} t={smooth(f, start + 8, 12)} />}
+          </Ink>
+          {i === 1 && (
+            <T x={1644} y={728} w={100} s={78} c={coral}>
+              ?
+            </T>
+          )}
+          <T x={1526} y={555 + 276 * i} w={550} s={38} c={i ? light : teal}>
+            {i ? "Different shift:\nweakens pattern" : "Recurring shift:\nsupports pattern"}
+          </T>
+        </Layer>
+      ))}
+    </>
+  );
+};
+
+// Use copies of the very same observations. The last two groups travel
+// to a single marker on the left and to separate heights on the right.
+const Lenses = ({ sum, caps, recur }: { sum: number; caps: number; recur: number }) => {
+  const { frame: f } = useScene();
+  const separate = fadeIn(f, caps, 12);
+  return (
+    <>
+      <Box x={102} y={205} w={1716} h={208} edge={slate} />
+      <Scale x={155} u={852} y={745} marker={fadeIn(f, sum + 55, 15)} />
+      <T x={504} y={897} w={790} s={54} c={sky}>
+        Broad trait score
+      </T>
+      <Layer a={separate}>
+        <Box x={958} y={483} w={4} h={470} fill={slate} />
+        <Ink>
+          {[1165, 1620].map((x) => (
+            <Line key={x} x={x} u={x} y={559} v={812} dash="7 13" c={slate} b={4} />
+          ))}
+          <Line x={1165} y={611} u={1620} v={780} t={smooth(f, recur, 14)} c={teal} b={10} />
+        </Ink>
+        <T x={1392} y={897} w={850} s={54} c={teal}>
+          CAPS if-then profile
+        </T>
+      </Layer>
+      {settings.map((label, i) => {
+        const x = 252 + i * 283;
+        return (
+          <React.Fragment key={label}>
+            <T x={x} y={267} w={276} s={39}>
+              {label}
+            </T>
+            <Ink>
+              {[-1, 0, 1].map((j) => {
+                const pool = smooth(f, sum + i * 4 + j * 3, 47),
+                  divide = smooth(f, caps + 4 + j * 5, 37);
+                const origin = x + 43 * j;
+                return (
+                  <g key={j}>
+                    <Dot x={origin} y={350} r={14} c={i < 4 ? sky : teal} />
+                    <Dot
+                      x={lerp(origin, 504, pool)}
+                      y={lerp(350, 745, pool)}
+                      c={sky}
+                      r={14}
+                      a={pool > 0 ? 1 - progress(pool, 0.93, 0.07) : 0}
+                    />
+                    {i >= 4 && (
+                      <Dot
+                        x={lerp(origin, (i === 4 ? 1165 : 1620) + 41 * j, divide)}
+                        y={lerp(350, i === 4 ? 611 : 780, divide)}
+                        c={teal}
+                        r={17 + 3 * pulse(f, recur + 6 * j)}
+                        a={separate}
+                      />
+                    )}
+                  </g>
+                );
+              })}
+            </Ink>
+          </React.Fragment>
+        );
+      })}
+      {rooms.map((label, i) => (
+        <T key={i} x={1165 + 455 * i} y={517} w={365} s={43} a={fadeIn(f, caps + 39, 8)}>
+          {label}
+        </T>
+      ))}
+    </>
+  );
+};
+
+const s09_framework_and_test: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const one = at("one visit"),
+    broad = at("a broad");
+  return (
+    <Stage>
+      <Source />
+      {f < one ? (
+        <Boundary
+          theory={at("framework")}
+          diary={at("this made-up")}
+          illustrate={at("illustrates")}
+          test={at("without testing")}
+        />
+      ) : f < broad ? (
+        <Tracking
+          caution={at("not enough")}
+          repeat={at("real pattern")}
+          later={at("later visits")}
+          different={at("days")}
+        />
+      ) : (
+        <Lenses sum={at("sums")} caps={at("CAPS looks")} recur={at("recur")} />
+      )}
+    </Stage>
+  );
+};
+
+const s10_close: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const panel = at("staying silent"),
+    move = at("under caps"),
+    line = at("stable ways");
+  const track = at("track"),
+    repeat = at("repeat visits");
+  const shrink = smooth(f, move, 23),
+    h = lerp(750, 476, shrink);
+  const top = lerp(164, 143, shrink),
+    focus = smooth(f, panel, 16);
+  return (
+    <Stage>
+      {rooms.map((room, i) => {
+        const x = 100 + i * 878,
+          a = i === 1 ? 0.5 + 0.5 * focus : 1;
+        return (
+          <Layer key={room} a={a}>
+            <T x={x + 421} y={lerp(102, 92, shrink)} w={590} s={lerp(54, 48, shrink)}>
+              {room}
+            </T>
+            <Room x={x} y={top} w={842} h={h} panel={i === 1} />
+          </Layer>
+        );
+      })}
+      <Layer a={fadeIn(f, move + 22, 11)}>
+        <Ink>
+          <Line x={406} y={778} u={1504} v={778} c={sky} dash="21 18" t={smooth(f, move + 22, 21)} />
+          <Slope x={521} y={679} w={878} h={198} t={smooth(f, line, 40)} />
+          <Slope x={521} y={828} w={878} h={-100} c={amber} t={smooth(f, at("each room"), 41)} />
+        </Ink>
+        <T x={302} y={679} w={352} s={48} c={teal} a={fadeIn(f, line)}>
+          Student A
+        </T>
+        <T x={302} y={828} w={352} s={48} c={amber} a={fadeIn(f, at("each room"))}>
+          Student B
+        </T>
+        <T x={1666} y={778} w={308} s={42} c={sky}>
+          Average{"\n"}speaking-up{"\n"}score
+        </T>
+      </Layer>
+      <Layer a={fadeIn(f, track)}>
+        <T x={820} y={973} w={860} s={50}>
+          Repeat visits, same settings
+        </T>
+        <Ink>
+          {[0, 1, 2].map((i) => (
+            <Check key={i} x={1260 + i * 94} y={974} r={27} t={smooth(f, repeat + 15 * i, 13)} />
+          ))}
+        </Ink>
+      </Layer>
+    </Stage>
+  );
+};
+
+const s11_end_card: React.FC = () => {
+  return (
+    <Stage>
+      <EndCard
+        accentHex={teal}
+        enterAtFrame={-15}
+        initialHeadlineY={497}
+        headlineFontSize={56}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+        stripFadeFrames={0}
+        stripTop={214}
+        hereFontSize={41}
+        otherFontSize={40}
+        otherLabelMuted
+        rowPadding="21px 36px 21px 36px"
+        rowGap={18}
+      />
+    </Stage>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_broad_trait,
+  s03_student_a_diary,
+  s04_hold_setup,
+  s05_hold_silent,
+  s06_hold_payoff,
+  s07_caps_student_a,
+  s08_caps_student_b,
+  s09_framework_and_test,
+  s10_close,
+  s11_end_card,
+};
