@@ -1,0 +1,389 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, easeInOutCubic,
+  fadeIn, fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const BG = "#18202C", INK = "#F8FAFC", GREY = "#94A3B8";
+const PRESSURE = "#F59E0B", CLOCK = "#2EC4B6";
+const morning = "5:00 a.m.", afternoon = "1:00 p.m.";
+const move = (f: number, start: number, end: number) => {
+  const t = progress(f, start, end - start);
+  return t * t * (3 - 2 * t);
+};
+const pulse = (f: number, start: number, duration = 38) =>
+  Math.sin(Math.PI * progress(f, start, duration)) ** 2;
+const appear = (f: number, cue: number) => fadeIn(f + 1, cue, 9);
+
+const Drawing: React.FC<{children: React.ReactNode}> = ({children}) =>
+  <svg width={1920} height={1080} style={{position: "absolute", inset: 0}}>{children}</svg>;
+
+const Label: React.FC<{
+  x: number; y: number; children: string; size?: number; color?: string;
+  alpha?: number; align?: "start" | "middle" | "end"; weight?: number;
+}> = ({x, y, children, size = 46, color = INK, alpha = 1, align = "middle", weight = 700}) =>
+  alpha < 0.001 ? null : (
+    <text x={x} y={y} dy="0.34em" fontSize={size} fontWeight={weight}
+      textAnchor={align} fill={color} opacity={alpha}>{children}</text>
+  );
+
+const Badge: React.FC<{x: number; y: number; title: string; alpha: number; emphasis?: number}> =
+  ({x, y, title, alpha, emphasis = 0}) => (
+    <g opacity={alpha}>
+      <rect x={x-121} y={y-34} width={242} height={68} rx={34}
+        fill={INK} fillOpacity={0.07 + 0.18*emphasis} stroke={INK} strokeWidth={2+3*emphasis} />
+      <Label x={x} y={y} size={42}>{title}</Label>
+    </g>
+  );
+
+// Crop the unused right side of the coach. Each pose uses the very same source rectangle.
+const Portrait: React.FC<{
+  x: number; y: number; w: number; h: number; sourceHeight: number;
+  pose: "sleepy" | "alert" | "calm"; alertAt?: number; opacity?: number;
+}> = ({x,y,w,h,sourceHeight,pose,alertAt,opacity=1}) => {
+  const width = sourceHeight*16/9;
+  const poses = [{src: "traveler_"+pose+".png", atFrame: 0}];
+  if (alertAt !== undefined) poses.push({src: "traveler_alert.png", atFrame: alertAt});
+  return (
+    <div data-safe-check="true" style={{position:"absolute",left:x,top:y,width:w,height:h,
+      borderRadius:28,overflow:"hidden",opacity}}>
+      <Illustration fullBleed x={Math.min(0, w*0.44-width*0.253)} width={width}
+        height={sourceHeight} poses={poses} crossFadeFrames={10}/>
+    </div>
+  );
+};
+
+const s01_train_question_topic: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const split = easeInOutCubic(progress(f,at("By one")-18,18));
+  const second = appear(f,at("one in the afternoon"));
+  const ask = at("Why does she");
+  const poster = move(f,ask,ask+20);
+  const story = fadeOut(f,ask,10);
+  const x = lerp(540,100,split), y = lerp(151,301,poster);
+  return (
+    <SceneFrame background={BG}>
+      <Portrait x={x} y={y} w={840} h={663} sourceHeight={924} pose="sleepy"/>
+      <Portrait x={980} y={y} w={840} h={663} sourceHeight={924} pose="alert" opacity={second}/>
+      <Drawing>
+        <g opacity={story}>
+          <Label x={100} y={85} size={39} align="start" weight={500}>Made-up example</Label>
+          <Badge x={960} y={86} title="No sleep" alpha={appear(f,at("no sleep"))}/>
+          <Badge x={x+156} y={893} title={morning} alpha={appear(f,at("five in the morning"))}/>
+          <Label x={x+325} y={893} size={54} align="start" alpha={appear(f,at("sleepy"))}>Feels sleepy</Label>
+          <Badge x={1136} y={893} title={afternoon} alpha={second}/>
+          <Label x={1305} y={893} size={54} align="start" alpha={appear(f,at("feels more awake"))}>Feels more awake</Label>
+        </g>
+        <Label x={960} y={234} size={58} weight={500} alpha={appear(f,at("after staying"))}>Awake longer, yet sharper?</Label>
+        <Label x={960} y={126} size={108} alpha={appear(f,at("two timers"))}>Two Timers for Sleepiness</Label>
+      </Drawing>
+    </SceneFrame>
+  );
+};
+
+// Plot the actual visible interval only. The moving endpoint and the line use the
+// same function, so no hidden portion of a prediction can leak through the mask.
+type Curve = (u: number) => number;
+const Trace: React.FC<{
+  left: number; right: number; y: Curve; color: string; start?: number; end?: number;
+  emphasis?: number; dot?: boolean; alpha?: number;
+}> = ({left,right,y,color,start=0,end=1,emphasis=0,dot=true,alpha=1}) => {
+  const x = (u:number) => lerp(left,right,u);
+  const n = Math.max(1,Math.ceil((x(end)-x(start))/9));
+  const d = Array.from({length:n+1},(_,i)=>{
+    const u = lerp(start,end,i/n);
+    return (i ? "L":"M")+x(u).toFixed(2)+" "+y(u).toFixed(2);
+  }).join(" ");
+  return (
+    <g opacity={alpha}>
+      {emphasis > 0 && <path d={d} fill="none" stroke={color} strokeWidth={29}
+        strokeOpacity={0.15*emphasis} strokeLinecap="round"/>}
+      <path d={d} fill="none" stroke={color} strokeWidth={11+3*emphasis}
+        strokeLinecap="round" strokeLinejoin="round"/>
+      {dot && <Point x={x(end)} y={y(end)} color={color} emphasis={emphasis}/>}
+    </g>
+  );
+};
+
+const Point: React.FC<{x:number; y:number; color:string; emphasis?:number}> =
+  ({x,y,color,emphasis=0}) => (
+    <g>
+      {emphasis>0 && <circle cx={x} cy={y} r={20+16*emphasis} fill={color} fillOpacity={0.24*emphasis}/>}
+      <circle cx={x} cy={y} r={13+4*emphasis} stroke={BG} strokeWidth={5} fill={color}/>
+    </g>
+  );
+
+const Base: React.FC<{left:number; right:number; y:number}> = ({left,right,y}) =>
+  <path d={`M${left} ${y}H${right}`} stroke={GREY} strokeOpacity={0.6} strokeWidth={3} fill="none"/>;
+
+// A normal waking day occupies the first two thirds of a full cycle.
+// The sleep block belongs to the timeline, not to a second vertical scale.
+const rise = (t:number) => (1-Math.exp(-1.2*t))/(1-Math.exp(-1.2));
+const fall = (t:number) => 1-(1-Math.exp(-2.7*t))/(1-Math.exp(-2.7));
+const dawn = 144, dusk = 1232, next = 1776;
+const Day: React.FC<{
+  compact: number; build?: number; sleep?: number; block?: number; name?: number;
+}> = ({compact,build=1,sleep=1,block=1,name=1}) => {
+  const base = lerp(878,435,compact), high = lerp(344,247,compact);
+  const y = (t:number) => lerp(base-38,high,t<=2/3 ? rise(t*1.5) : fall(3*t-2));
+  const band = lerp(183,141,compact);
+  return (
+    <>
+      <Label x={108} y={83} size={38} weight={500} align="start">Schematic</Label>
+      <rect x={dusk} y={band-36} width={next-dusk} height={base-band+36+compact*407}
+        rx={18} fill={GREY} fillOpacity={0.17*block}/>
+      <Label x={(dawn+dusk)/2} y={band} size={44}>Awake</Label>
+      <Label x={(dusk+next)/2} y={band} alpha={block} size={44}>Sleep</Label>
+      <Base left={dawn} right={next} y={base}/>
+      <Trace left={dawn} right={next} y={y} end={(build*2+sleep)/3} color={PRESSURE}/>
+      <Label x={dawn} y={lerp(339,258,compact)} size={lerp(72,54,compact)}
+        align="start" color={PRESSURE} alpha={name}>Sleep pressure</Label>
+    </>
+  );
+};
+
+const s02_sleep_pressure: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const builds = at("builds smoothly"), sleep = at("eases");
+  const build = 0.2+0.24*progress(f,0,builds)+0.56*move(f,builds,at("awake",{end:true}));
+  const name = appear(f,at("sleep pressure"));
+  return (
+    <SceneFrame background={BG}>
+      <Drawing>
+        <Day compact={0} build={build} block={appear(f,sleep)}
+          sleep={move(f,sleep,at("you sleep",{end:true})+12)} name={name}/>
+      </Drawing>
+    </SceneFrame>
+  );
+};
+
+const s03_circadian_rhythm: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const compact = move(f,0,at("alongside"));
+  const lower = appear(f,at("alongside"));
+  const wave = move(f,at("body clock"),at("24 hours",{end:true}));
+  const bracket = move(f,at("about every"),at("24 hours",{end:true}));
+  const night = at("Late at night"), day = at("During the day");
+  const weak = fadeIn(f,night,22)*fadeOut(f,day,12);
+  const strong = fadeIn(f,day,28)*fadeOut(f,at("daily cycle is"),12);
+  const term = at("circadian rhythm");
+  const y = (u:number) => 701 + 100*Math.cos(2*Math.PI*(u-0.89));
+  return (
+    <SceneFrame background={BG}>
+      <Drawing>
+        <Day compact={compact}/>
+        <g opacity={lower}>
+          <Base left={dawn} right={next} y={842}/>
+          <Label x={dawn} y={525} align="start" color={CLOCK} size={54}
+            alpha={appear(f,at("body clock"))*fadeOut(f,term-8,8)}>Body clock</Label>
+          <Label x={dawn} y={525} align="start" color={CLOCK} size={54}
+            alpha={appear(f,term)}>Circadian rhythm: wake signal</Label>
+          {wave>0 && <Trace left={dawn} right={next} y={y} color={CLOCK} end={wave} dot={wave<1}/>}
+          {weak>0 && <Trace left={dawn} right={next} y={y} color={CLOCK} start={0.78}
+            end={lerp(0.78,0.89,move(f,night,at("weaker")))} emphasis={weak} alpha={weak}/>}
+          {strong>0 && <Trace left={dawn} right={next} y={y} color={CLOCK} start={0.16}
+            end={lerp(0.16,0.39,move(f,day,at("stronger")))} emphasis={strong} alpha={strong}/>}
+          <Label x={(dusk+next)/2} y={525} alpha={weak*appear(f,at("weaker signal"))}>Weaker wake signal</Label>
+          <Label x={840} y={525} alpha={strong*appear(f,at("stronger wake"))}>Stronger wake signal</Label>
+          <path d={`M${dawn} 870v32H${lerp(dawn,next,bracket)}v-32`}
+            stroke={CLOCK} strokeWidth={5} fill="none" opacity={bracket}/>
+          <Label x={960} y={965} size={52} color={CLOCK} alpha={appear(f,at("24 hours"))}>About 24 hours</Label>
+        </g>
+      </Drawing>
+    </SceneFrame>
+  );
+};
+
+// The same portion of the night and following day stays registered across
+// the question, the silent hold and both answers. Only the covers move.
+const left = 672, five = 1182, one = 1692;
+const pressureY = (t:number) => 461-126*rise(t);
+const signalY = (t:number) => 642+69*Math.cos((t-0.46)*4.19);
+
+const Cover: React.FC<{top:number; bottom:number; open:number; edge:number}> = ({
+  top,bottom,open,edge,
+}) => {
+  const x = lerp(five+18,one+20,open);
+  return open>=1 ? null : (
+    <rect x={x} y={top} width={one+20-x} height={bottom-top} rx={15}
+      fill="#394556" stroke={edge ? CLOCK : GREY} strokeWidth={edge ? 5:2}
+      strokeOpacity={0.35+0.65*edge}/>
+  );
+};
+
+const Choice: React.FC<{x:number; title:string; alpha:number; dim?:number; selected?:number}> =
+  ({x,title,alpha,dim=0,selected=0}) => (
+    <g opacity={alpha}>
+      <rect x={x-363} y={797} width={726} height={101} rx={51} fill="none"
+        stroke={dim>0 ? GREY:INK} strokeWidth={4}/>
+      <rect x={x-363} y={797} width={726} height={101} rx={51} fill={CLOCK}
+        stroke={CLOCK} strokeWidth={4} opacity={selected}/>
+      <Label x={x} y={846} size={50} alpha={1-dim*0.45} color={selected>0.45 ? BG:INK}>{title}</Label>
+    </g>
+  );
+
+type ComparisonProps = {
+  setup?: number; strip?: number; first?: number; last?: number; attention?: number;
+  switchAt?: number; poseMix?: number; shift?: number; focus?: number;
+  pulseFive?: number; pulseOne?: number; high?: number; weak?: number;
+  choices?: [number,number]; ring?: boolean; dim?: number; selected?: number;
+  pressure?: number; clock?: number; edge?: number;
+  guide?: number; rising?: number; stronger?: number;
+};
+const Comparison: React.FC<ComparisonProps> = ({
+  setup=1,strip=1,first=1,last=1,attention=0,switchAt,poseMix=1,shift=0,focus=1,
+  pulseFive=0,pulseOne=0, high=0,weak=0,choices,ring=false,dim=0,selected=0,
+  pressure=0,clock=0,edge=0,guide=0,rising=0,stronger=0,
+}) => {
+  const end = lerp(five,one,focus);
+  return (
+    <SceneFrame background={BG}>
+      <Portrait x={104} y={131+shift} w={504} h={536} sourceHeight={738}
+        pose={switchAt===undefined ? "alert":"sleepy"} alertAt={switchAt}/>
+      <Drawing>
+        <Label x={104} y={80} size={38} weight={500} align="start">Made-up example</Label>
+        <Label x={left} y={80} size={38} weight={500} align="start">Schematic</Label>
+        <g transform={`translate(0 ${shift})`}>
+          <Label x={356} y={720} size={46} alpha={Math.max(0,1-2*poseMix)}>Feels sleepy</Label>
+          <Label x={356} y={720} size={46} alpha={Math.max(0,2*poseMix-1)}>Feels more awake</Label>
+          <g opacity={strip}>
+            <rect x={left} y={123} width={one-left} height={70} rx={14}
+              strokeWidth={3} stroke={INK} strokeOpacity={0.18+0.81*attention}
+              fill={GREY} fillOpacity={0.27+0.22*attention}/>
+            <Label x={(left+one)/2} y={157} size={43}>No sleep</Label>
+          </g>
+          <Badge x={five} y={255} title={morning} alpha={first} emphasis={pulseFive}/>
+          <Badge x={one} y={255} title={afternoon} alpha={last} emphasis={pulseOne}/>
+          <path d={`M${end} 290V320`} stroke={GREY} strokeWidth={4} opacity={Math.max(first,last)}/>
+          <path d={`M${one} 290V${lerp(320,742,guide)}`} stroke={GREY} strokeWidth={3}
+            opacity={guide} fill="none"/>
+          <Label x={left} y={319} size={48} align="start" color={PRESSURE}>Sleep pressure</Label>
+          <Label x={left} y={538} size={46} align="start" color={CLOCK}>Body clock wake signal</Label>
+          <Base left={left} right={one} y={493}/>
+          <Base left={left} right={one} y={742}/>
+          <Cover top={316} bottom={490} open={pressure} edge={0}/>
+          <Cover top={580} bottom={739} open={clock} edge={edge}/>
+          <Trace left={left} right={one} y={pressureY} color={PRESSURE}
+            end={(setup+pressure)/2} emphasis={high}/>
+          <Trace left={left} right={one} y={signalY} color={CLOCK}
+            end={(setup+clock)/2} emphasis={weak}/>
+          {pressure>0 && <Trace left={left} right={one} y={pressureY} color={PRESSURE}
+            start={0.5} end={(1+pressure)/2} emphasis={rising}/>}
+          {clock>0 && <Trace left={left} right={one} y={signalY} color={CLOCK}
+            start={0.5} end={(1+clock)/2} emphasis={stronger}/>}
+        </g>
+        {choices && <>
+          <Choice x={573} title="Less sleep pressure" alpha={choices[0]} dim={dim}/>
+          <Choice x={1347} title="Stronger wake signal" alpha={choices[1]} selected={selected}/>
+        </>}
+      </Drawing>
+      {ring && <CountdownRing size={108} x={906} y={916} strokeWidth={9} color={INK} opacity={1}/>}
+    </SceneFrame>
+  );
+};
+
+const s04_all_nighter_setup: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const am = at("five in the morning"), pm = at("one in the afternoon");
+  const alert = at("she feels more awake");
+  const change = progress(f,alert-4,14);
+  return <Comparison setup={0.32+0.68*move(f,at("follow"),am)} strip={appear(f,at("no sleep"))}
+    first={appear(f,am)} last={appear(f,pm)} focus={move(f,pm,at("afternoon",{end:true}))}
+    high={pulse(f,at("sleep pressure"),45)} weak={pulse(f,at("wake signal"),54)}
+    attention={pulse(f,at("still has not slept"))} switchAt={alert}
+    poseMix={change} shift={110*fadeOut(f,alert,42)}/>;
+};
+
+const s05_predict_prompt: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <Comparison pulseFive={pulse(f,at("5 in the morning"))}
+    pulseOne={pulse(f,at("1 in the afternoon"))}
+    attention={pulse(f,at("stayed awake"),140)}
+    choices={[appear(f,at("ease")),appear(f,at("stronger signal"))]}/>;
+};
+
+const s06_predict_hold: React.FC = () => <Comparison choices={[1,1]} ring/>;
+
+const s07_reveal_pressure: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const start = at("five in the morning"), end = at("afternoon",{end:true});
+  return <Comparison choices={[1,1]} dim={fadeIn(f,at("less sleep pressure"),26)}
+    attention={Math.max(pulse(f,at("only sleep"),59),pulse(f,at("Without sleep"),46))}
+    pressure={move(f,start,end)} rising={pulse(f,start,end-start+16)}
+    pulseFive={pulse(f,start,30)} pulseOne={pulse(f,at("one in the afternoon"),33)}
+    selected={fadeIn(f,at("stronger wake signal"),15)} edge={fadeIn(f,at("her body clock"),31)}/>;
+};
+
+const s08_reveal_wake_signal: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const daytime = at("her body clock"), pm = at("one in the afternoon");
+  const sends = at("It sends");
+  return <Comparison first={0} pressure={1} shift={110*move(f,0,30)}
+    rising={pulse(f,at("In this example"),116)}
+    edge={fadeOut(f,daytime,24)} clock={move(f,daytime,at("cycle",{end:true}))}
+    stronger={pulse(f,sends,at("stay awake",{end:true})-sends)} pulseOne={pulse(f,pm,40)}
+    guide={move(f,pm,at("afternoon",{end:true}))}/>;
+};
+
+const s09_close_answer_limits: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const daytime = at("daytime clock"), pressure = at("sleep pressure keeps");
+  const limit = at("not that"), short = at("still short"), rest = at("only sleep");
+  const showSleep = appear(f,rest);
+  const finish = move(f,rest,at("eases sleep pressure",{end:true})+8);
+  const a = 893, b = 1510, c = 1790;
+  const high = Math.max(pulse(f,pressure,78),pulse(f,limit,67),pulse(f,short,52));
+  const wake = pulse(f,daytime,166);
+  const top = (t:number)=> 402-174*rise(t);
+  const bottom = (t:number)=> 644+80*Math.cos((t-0.46)*4.19);
+  return (
+    <SceneFrame background={BG}>
+      <Portrait x={100} y={111} w={726} h={864} sourceHeight={1030} pose="calm"/>
+      <Drawing>
+        <Label x={a} y={86} align="start" size={38} weight={500}>Schematic</Label>
+        <Label x={b} y={86} size={44}>Daytime</Label>
+        <path d={`M${b} 131V760`} stroke={GREY} strokeWidth={3} fill="none"/>
+        <Label x={a} y={179} align="start" size={48} color={PRESSURE}>Sleep pressure</Label>
+        <rect x={b+2} y={131} width={c-b} height={309} rx={15}
+          fill={GREY} fillOpacity={0.19*showSleep}/>
+        <Label x={(b+c)/2} y={178} alpha={showSleep}>Sleep</Label>
+        <Base left={a} right={c} y={440}/>
+        <Trace left={a} right={b} y={top} color={PRESSURE} emphasis={high} dot={!finish}/>
+        {finish>0 && <Trace left={b} right={c} y={t=>402-174*fall(t)}
+          end={finish} color={PRESSURE}/>}
+        <Label x={a} y={502} size={48} align="start" color={CLOCK}>Body clock wake signal</Label>
+        <Base left={a} right={c} y={760}/>
+        <Trace left={a} right={b} y={bottom} color={CLOCK} emphasis={wake}/>
+        <Label x={b-36} y={382} size={43} align="end" color={GREY}
+          alpha={appear(f,limit)}>Still short on sleep</Label>
+        <Label x={a} y={844} size={42} weight={500} align="start" color={GREY}
+          alpha={appear(f,at("made up"))}>Made-up example</Label>
+        <Label x={a} y={912} size={42} weight={500} align="start" color={GREY}
+          alpha={appear(f,at("timing varies"))}>Timing varies by person</Label>
+      </Drawing>
+    </SceneFrame>
+  );
+};
+
+const s10_end_card: React.FC = () => (
+  <SceneFrame background={BG}>
+    <EndCard enterAtFrame={-12} liftBeforeReveal revealStripAtFrame={90}
+      stripFadeFrames={0} accentHex={CLOCK} dividerHex={GREY}
+      initialHeadlineY={451} headlineFontSize={66} headlineMaxWidth={1580}
+      stripTop={300} hereFontSize={44} otherFontSize={40} otherLabelMuted
+      rowPadding="24px 30px 24px 36px" rowGap={20}/>
+  </SceneFrame>
+);
+
+export const scenes: SceneMap = {
+  s01_train_question_topic,
+  s02_sleep_pressure,
+  s03_circadian_rhythm,
+  s04_all_nighter_setup,
+  s05_predict_prompt,
+  s06_predict_hold,
+  s07_reveal_pressure,
+  s08_reveal_wake_signal,
+  s09_close_answer_limits,
+  s10_end_card,
+};

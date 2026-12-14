@@ -1,0 +1,490 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, useScene, easeInOutCubic, fadeIn, lerp,
+  COLORS, FONT, FRAME, progress, type SceneMap,
+} from "../../engine/src";
+
+const mint = "#2DD4BF", coral = "#FB7185", gold = "#F59E0B", gray = "#64748B";
+const white = "#F8FAFC", slate = "#29303C", light = "#C5CEDB", dark = "#202733";
+const MUTED = COLORS.inkMuted;
+const enter = (f:number, start:number, n=10) => fadeIn(f+1,start,n);
+const move = (f:number, start:number, n=18) => easeInOutCubic(progress(f,start,n));
+const pulse = (f:number, start:number, n=36) => Math.sin(Math.PI*progress(f,start,n))**2;
+
+const Layer:React.FC<{children?:React.ReactNode}> = ({children}) =>
+  <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0}}
+    strokeLinecap="round" strokeLinejoin="round" fill="none">{children}</svg>;
+
+const Text:React.FC<{children?:React.ReactNode;x?:number;y:number;size?:number;c?:string;
+  weight?:number;op?:number;align?:"middle"|"start"|"end"}> =
+  ({x=960,y,size=48,c=white,weight=700,op=1,align="middle",children}) =>
+  op<=0 ? null : <text x={x} y={y} dy=".34em" fontSize={size} fontWeight={weight}
+    textAnchor={align} fill={c} opacity={op}>{children}</text>;
+
+const Student:React.FC<{pose:"a"|"b"|"c";op?:number}> = ({pose,op=1}) => {
+  const {mediaSrc}=useScene();
+  const k = pose === "a" ? .895 : pose === "b" ? 1 : .94;
+  return op<=0 ? null : <Img src={mediaSrc("col_student_pose_"+pose+".png")!}
+    style={{position:"absolute",width:1920*k,height:1080*k,left:pose==="a"?-65:-90,
+      top:1080*(1-k),opacity:op}}/>;
+};
+const Coin:React.FC<{x:number;y:number;size:number;op?:number}> = ({x,y,size,op=1}) => {
+  const {mediaSrc}=useScene();
+  return op<=0 ? null : <Img src={mediaSrc("silver_coin.png")!}
+    style={{position:"absolute",width:size,height:size,left:x-size*.49,top:y-size*.515,opacity:op}}/>;
+};
+
+const Payoff:React.FC<{x:number;y:number;gain:boolean;op:number;focus?:number}> =
+({x,y,gain,op,focus=0}) => {
+  const color=gain?mint:coral;
+  return op<=0 ? null : <g transform={`translate(${x} ${y})`} opacity={op}>
+    <rect x={-163} y={-112} width={326} height={224} rx={29} fill={dark} stroke={color} strokeWidth={4+5*focus}/>
+    <rect x={-161} y={-110} width={322} height={220} rx={27} fill={color} fillOpacity={.06+.12*focus}/>
+    <Text x={0} y={-58} size={43} c={color}>{gain?"Heads":"Tails"}</Text>
+    <Text x={0} y={6} size={77} c={color}>{gain?"+$50":"−$50"}</Text>
+    <Text x={0} y={73} size={36} weight={500}>made-up</Text>
+  </g>;
+};
+
+// Enlarge the coin from its spot on the tabletop into the space between the outcomes.
+const Table:React.FC<{lift:number;tag:number;heads:number;tails:number;choices?:number;hold?:boolean;
+  question?:number;focus?:number;clear?:number;center?:number;balance?:number;zero?:number}> =
+({lift,tag,heads,tails,choices=0,hold=false,question=0,focus=0,clear=0,center=0,balance=0,zero=0}) => {
+  const x=lerp(lerp(954,1335,lift),960,center);
+  const y=lerp(lerp(871,476,lift),456,center)-145*balance;
+  const size=lerp(122,282,lift)+142*center;
+  const dx=312+56*center+174*balance;
+  return <SceneFrame>
+    <Student pose="a" op={1-clear}/>
+    <Coin x={x} y={y} size={size}/>
+    {hold && <CountdownRing x={1660} y={838} size={138} strokeWidth={10} color={white} opacity={1} direction="drain"/>}
+    <Layer>
+      <Text x={1221} y={838} size={40} op={tag*(1-move(lift,0,.12))}>made-up</Text>
+      {[false,true].map(gain=>{
+        const op=gain?heads:tails;
+        return <Payoff key={String(gain)} gain={gain} x={x+(gain?dx:-dx)}
+          y={lerp(476,456,center)+68*balance+22*(1-op)} op={op}
+          focus={4*op*(1-op)+focus*(1-center)}/>;
+      })}
+      {question>0 && <g opacity={question}>
+        <rect x={370} y={64} width={1180} height={126} rx={32} fill={white}/>
+        <Text y={127} size={65} c={slate}>Why do losses bend the choice?</Text>
+      </g>}
+      {choices>0 && [1155,1535].map((cx,i)=><g key={cx} opacity={choices}>
+        <rect x={cx-174} y={652} width={348} height={108} rx={54} fill={white} fillOpacity={.04+.19*focus}
+          stroke={white} strokeWidth={4+4*focus}/>
+        <Text x={cx} y={706} size={46}>{i?"Pass":"Take the flip"}</Text>
+      </g>)}
+      {balance>0 && <g opacity={balance}>
+        <path d={`M${960-720*balance} 662 H${960+720*balance}`} stroke={white} strokeWidth={12}/>
+        <path d="M960 672 L898 750 H1022 Z" fill={gold}/>
+        <g opacity={zero}>
+          <Text y={834} size={99} c={gold}>$0</Text>
+          <Text y={929} size={39} weight={500}>made-up</Text>
+        </g>
+      </g>}
+    </Layer>
+  </SceneFrame>;
+};
+
+const s01_coin_hook:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  return <Table tag={enter(f,at("made-up"))} lift={move(f,at("flip"),22)}
+    tails={enter(f,at("50 from"),16)} heads={enter(f,at("50 Why"),16)}
+    question={enter(f,at("Why"),15)}/>;
+};
+
+const s02_topic_prospect_theory:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const intro=move(f,at("prospect theory"),22);
+  const gains=move(f,at("gains"),21), losses=move(f,at("losses"),21);
+  return <SceneFrame><Layer>
+    <Text y={414} size={176} op={enter(f,at("prospect theory"),18)}>Prospect Theory</Text>
+    <Text y={lerp(562,673,intro)} size={68} weight={500}>Why do losses bend the choice?</Text>
+    <rect x={954-610*gains} y={547} width={610*gains} height={10} rx={5} fill={mint}/>
+    <rect x={966} y={547} width={610*losses} height={10} rx={5} fill={coral}/>
+  </Layer></SceneFrame>;
+};
+
+const s03_viewer_prompt:React.FC=()=>{
+  const {at,frame:f}=useScene();
+  return <Table lift={move(f,at("real cash"),42)} tag={1}
+    heads={enter(f,at("50 tails"),16)} tails={enter(f,at("50 would"),16)}
+    choices={enter(f,at("take the flip"),14)} focus={pulse(f,at("Pick one"),24)}/>;
+};
+const s04_viewer_hold:React.FC=()=>{
+  return <Table lift={1} tag={0} heads={1} tails={1} choices={1} hold/>;
+};
+const s05_payoff_breakeven:React.FC=()=>{
+  const {at,frame:f}=useScene();
+  const clear=move(f,at("One call"),14);
+  return <Table lift={1} tag={0} heads={1} tails={1} choices={1-clear}
+    focus={pulse(f,at("you flipped"),99)} clear={clear} center={move(f,at("proves"),38)}
+    balance={move(f,at("equally likely"),62)} zero={enter(f,at("zero"),9)}/>;
+};
+
+// Both branches share their horizontal money scale. Their heights are schematic.
+// A square root makes the smaller change over the second equal interval explicit.
+type Plot={x:number;y:number;w:number;up:number;down:number};
+const full:Plot={x:968,y:451,w:644,up:228,down:388};
+const beside:Plot={x:1240,y:492,w:510,up:216,down:369};
+const branch=(p:Plot,sign:number,to:number,from=0)=>{
+  const dy=sign>0?-p.up:p.down;
+  return Array.from({length:65},(_,i)=>{
+    const t=lerp(Math.sqrt(from),Math.sqrt(to),i/64);
+    return (i?"L":"M")+(p.x+sign*p.w*t*t).toFixed(2)+" "+(p.y+dy*t).toFixed(2);
+  }).join(" ");
+};
+const Axes:React.FC<{p:Plot;origin?:number;labels?:boolean}> = ({p,origin=1,labels=true}) => {
+  const {x,y,w,down,up}=p;
+  return <>
+    <path d={`M${x-w-46} ${y} H${x+w+46} m-18 -12 l18 12 -18 12 M${x} ${y+down+42} V${y-up-81} m-12 18 l12 -18 12 18`}
+      stroke={white} strokeWidth={4}/>
+    {labels && <>
+      <Text x={x} y={y-up-133} size={42}>How much it matters</Text>
+      <Text x={x+w+44} y={y+142} align="end" size={42}>Money gained or lost</Text>
+    </>}
+    <Text x={1756} y={971} align="end" size={37} c={light} weight={500}>schematic</Text>
+    <Text x={x+48} y={y+53} size={48} c={gold} op={origin}>0</Text>
+  </>;
+};
+const Dot:React.FC<{x:number;y:number;c?:string;op?:number;r?:number}> =
+({x,y,c=gold,op=1,r=15})=><circle cx={x} cy={y} r={r} stroke={slate} strokeWidth={4} fill={c} opacity={op}/>;
+
+const s06_reference_loss_aversion:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const {x,y,w}=full;
+  const origin=enter(f,at("zero")), reference=enter(f,at("reference point"));
+  const plot=at("Plot"), same=pulse(f,at("equally far"),51);
+  const gain=enter(f,at("50 gained")), loss=enter(f,at("50 lost"));
+  const fall=move(f,at("Below zero"),47), rise=move(f,at("above it"),38);
+  const deeper=pulse(f,at("bigger"),39)+pulse(f,at("steeper drop"),57);
+  return <SceneFrame><Layer>
+    <Axes p={full} origin={origin}/>
+    <g opacity={1-move(f,plot,12)}>
+      <Text x={x+47} y={y-77} align="start" c={gold} size={58} op={enter(f,at("no change"))*(1-move(f,at("reference point")-9,9))}>No change</Text>
+      <Text x={x+47} y={y-77} align="start" c={gold} size={58} op={reference}>Reference point</Text>
+    </g>
+    {[-1,1].map(s=>{
+      const plus=s>0, c=plus?mint:coral, dx=w*s, dy=plus?-full.up:full.down;
+      const op=plus?gain:loss,t=plus?rise:fall;
+      const bar=move(t,.55,.45);
+      return <g key={s}>
+        {bar===0 && <path d={`M${x+dx} ${y-20} v40`} stroke={c} strokeWidth={8} opacity={op}/>}
+        <path d={`M${x} ${y} h${dx}`} strokeWidth={9} stroke={c} opacity={same}/>
+        <Text x={x+dx} y={y+s*65} size={61} c={c} op={op}>{plus?"+$50":"−$50"}</Text>
+        {t>0 && <>
+          <path d={branch(full,s,t)} stroke={c} strokeWidth={14+(plus?0:11*deeper)}/>
+          <path d={`M${x+dx} ${y} v${dy*bar}`} stroke={c} strokeLinecap="butt" strokeWidth={31+(plus?0:14*deeper)}/>
+          <Dot x={x+dx*t} y={y+dy*Math.sqrt(t)} c={c}/>
+        </>}
+      </g>;
+    })}
+    <Dot x={x} y={y} op={origin} r={18+9*pulse(f,at("baseline"),43)}/>
+    <Text x={586} y={944} c={coral} size={69} op={enter(f,at("loss aversion"))}>Loss aversion</Text>
+  </Layer></SceneFrame>;
+};
+
+const s07_diminishing_sensitivity:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const {x,y,w}=beside;
+  const a=move(f,at("equal steps"),49), b=move(f,at("second rises"),55);
+  const d=move(f,at("losses"),33), e=move(f,at("second step"),59);
+  const emphasize=pulse(f,at("Extra dollars"),76);
+  return <SceneFrame>
+    <Student pose="b"/>
+    <Layer>
+      <Axes p={beside}/>
+      {[-1,1].map(s=>{
+        const first=s>0?a:d, second=s>0?b:e;
+        const c=s>0?mint:coral, dy=s>0?-beside.up:beside.down;
+        const step=s*w/2;
+        return <g key={s}>
+          <path d={branch(beside,s,.5+.5*second)} stroke={c} strokeWidth={12}/>
+          {[first,second].map((t,i)=>{
+            const start=dy*Math.sqrt(i/2),delta=dy*Math.sqrt((i+1)/2)-start;
+            return t>0 && <g key={i}>
+              <path d={`M${x+i*step} ${y+start} h${step*move(t,0,.5)}`}
+                stroke={i?light:c} strokeWidth={i?6:9} strokeDasharray="14 14"/>
+              {t>.45 && <path d={`M${x+(i+1)*step} ${y+start} v${delta*move(t,.45,.55)}`}
+                stroke={c} strokeWidth={26+(i?18*emphasize:0)}/>}
+              <Dot x={x+(i+1)*step} y={y+start+delta} c={c} op={move(t,.7,.3)}/>
+            </g>;
+          })}
+        </g>;
+      })}
+      <Dot x={x} y={y}/>
+      <Text x={1070} y={975} size={55} op={enter(f,at("diminishing sensitivity"))}>Diminishing sensitivity</Text>
+    </Layer>
+  </SceneFrame>;
+};
+
+// The dollar example is over. Keep the study's currency and the gamble's
+// possible payouts separate from the calculated average and the choice shares.
+const Header:React.FC<{intro?:number;year?:number;money?:number;people?:number;
+  dock?:number;reverse?:number;emphasis?:number}> =
+({intro=1,year=1,money=1,people=1,dock=1,reverse=0,emphasis=0})=>{
+  const y=lerp(380,103,dock);
+  return <>
+    <Text x={lerp(960,455,dock)} y={y} size={lerp(83,50,dock)} op={intro}>
+      Kahneman &amp; Tversky
+    </Text>
+    <Text x={lerp(960,825,dock)} y={lerp(506,103,dock*dock)} size={lerp(66,49,dock)} op={year}>(1979)</Text>
+    <Text x={1050} y={103} size={45} weight={500} op={move(people,.65,.35)}>· 95 people ·</Text>
+    <Text x={lerp(1300,1430,move(people,0,.65))} y={103} size={45} weight={500} op={money}>hypothetical money</Text>
+    <path d="M135 159 H1785" stroke={gray} strokeWidth={3} opacity={move(dock,.985,.015)}/>
+    <Text x={375} y={501} size={59+5*emphasis} c={gold} op={reverse}>Same odds,</Text>
+    <Text x={375} y={587} size={59+5*emphasis} c={gold} op={reverse}>opposite signs</Text>
+  </>;
+};
+
+type MoneyProps={sure?:number;gamble?:number;slots?:number;paid?:number;amount?:number;
+  empty?:number;zero?:number;level?:number;average?:number;flip?:number;
+  sign?:number;compare?:number;compress?:number;loss?:boolean};
+// Each slot is one tenth of the width. The two empty slots gain four times
+// what each paying slot gives up, so total area is conserved while leveling.
+const Money:React.FC<MoneyProps>=({sure=1,gamble=1,slots=1,paid=1,amount=1,empty=1,
+  zero=1,level=1,average=1,flip=0,sign=1,compare=0,compress=0,loss=false})=>{
+  const c=flip>.5?coral:mint, polarity=flip>.5?"−":"+";
+  const x=726,step=102, gap=12*(1-level), width=step*10;
+  const base=lerp(867,326,flip);
+  const span=526*(2*flip-1), peak=span*.8;
+  const bar=(left:number,w:number,h:number,color:string,r=10)=>
+    <rect x={left} y={base+Math.min(0,h)} width={w} height={Math.abs(h)} rx={r} fill={color}/>;
+  const y=lerp(957,239,move(compress,.23,.77));
+  const original=1-move(compress,0,.23);
+  return <>
+    <g opacity={original}>
+      <g opacity={sure}>
+        {bar(197,366,.75*span*sure,c)}
+        <path d="M145 0 H617" transform={`translate(0 ${base})`} stroke={white} strokeWidth={5}/>
+      </g>
+      <g opacity={gamble}>
+        <path d={`M${x-28} ${base} h${width+56}`} stroke={white} strokeWidth={5}/>
+        {Array.from({length:10},(_,i)=>{
+          const left=x+i*step+gap/2;
+          const t=i<8?paid:empty;
+          return <g key={i} opacity={slots}>
+            <g opacity={(1-level)*(.34+.3*(1-t))}>
+              <rect x={left} y={base+Math.min(0,span)} width={step-gap} height={Math.abs(span)}
+                rx={10} stroke={gray} strokeWidth={4}/>
+            </g>
+            {i<8?bar(left,step-gap,span*(1-.2*level)*paid,c,9*(1-level)):
+              <g opacity={empty}>
+                {bar(left,step-gap,peak*level,c,9*(1-level))}
+                <rect x={left} y={base-13} width={step-gap} height={26} rx={7}
+                  fill={gray} stroke={light} strokeWidth={3} opacity={1-level}/>
+              </g>}
+          </g>;
+        })}
+        {level>=1 && bar(x,width,peak,c,0)}
+      </g>
+      {average>0 && <g opacity={average*move(sure,.75,.25)}>
+        <path d={`M124 ${base+peak} H${x-8}`} stroke={white} strokeWidth={4} strokeDasharray="12 13"/>
+        <path d={`M584 ${base+.75*span} h40 v${span*.05} h-40`} stroke={gold} strokeWidth={6+compare*6}/>
+      </g>}
+    </g>
+    <Text x={381} y={y} size={lerp(62,48,compress)} c={c} op={sure}>Sure {polarity}3,000</Text>
+    <g opacity={gamble*original*(1-move(level,0,.4))}>
+      <Text x={1236} y={y} size={53} op={1-move(slots,0,.5)}>Gamble</Text>
+      <Text x={1236} y={y} size={53} op={move(slots,.5,.5)*(1-move(paid,0,.3))}>10 equal tiles</Text>
+      <Text x={1134} y={y} size={52} c={c} op={move(paid,.3,.7)*sign}>8 tiles{amount>0 ? ": "+polarity+"4,000":""}
+      </Text>
+      <Text x={1644} y={y} size={48} op={empty}>2 tiles{zero>0 ? ": 0":""}</Text>
+    </g>
+    <g opacity={move(level,.46,.54)}>
+      <Text x={1236} y={y} size={lerp(54,48,compress)} c={loss?coral:mint}>
+        Long-run money average{average>0 ? (loss?": −3,200":": +3,200"):""}
+      </Text>
+      <Text x={1236} y={244} op={original} size={46}>
+        Gamble · {loss?"−":"+"}4,000 or 0
+      </Text>
+    </g>
+  </>;
+};
+
+const s08_gain_study_average:React.FC=()=>{
+  const {at,frame:f}=useScene();
+  const name=at("Kahneman"), year=at("1979");
+  const currency=enter(f,at("Israeli pound")), people=move(f,at("Ninety-five"),18);
+  const lift=move(f,at("chose between"),28);
+  const sure=move(f,at("three thousand"),28);
+  const gamble=enter(f,at("gamble")),slots=enter(f,at("Ten tiles"),18);
+  const paid=move(f,at("Eight pay"),33), empty=enter(f,at("two gray"));
+  const level=move(f,at("level"),68);
+  return <SceneFrame>
+    <Coin x={960} y={535+116*move(f,at("coin"),25)} size={638} op={1-move(f,at("coin"),43)}/>
+    <Layer>
+      <Header intro={enter(f,name,18)} year={enter(f,year)} dock={move(f,at("hypothetical"),29)}
+        money={enter(f,at("hypothetical"))} people={people}/>
+      <Text y={lerp(526,249,lift)} c={gold} size={lerp(92,50,lift)} op={currency*(1-move(level,0,.4))}>Israeli pounds</Text>
+      <Money sure={sure} gamble={gamble} slots={slots} paid={paid} amount={enter(f,at("plus four thousand"))}
+        empty={empty} zero={enter(f,at("zero"))} level={level} average={enter(f,at("plus three thousand"))}
+        compare={pulse(f,at("beating"),40)}/>
+    </Layer>
+  </SceneFrame>;
+};
+
+// The two vote rows have the same scale. The small section at the right
+// accounts for the remaining people, independently of the money graphic.
+const Vote:React.FC<{loss?:boolean;y:number;major:number;minor:number;compact?:boolean;
+  focus?:number;op?:number}> = ({loss=false,y,major,minor,compact=false,focus=0,op=1})=>{
+  const c=loss?coral:mint, share=loss ? .92 : .8;
+  const a=loss?"92% gamble":"80% sure", b=loss?"8% sure":"20% gamble";
+  const h=compact?57:88;
+  return <g opacity={op}>
+    <Text x={149} y={y} size={compact?42:46} align="start" c={c} op={major}>
+      {a}{!compact && (loss?" (−4,000 or 0)":" (+3,000)")}</Text>
+    <Text x={1033} y={y} size={compact?42:40} align="end" op={minor}>
+      {b}{!compact && (loss?" (−3,000)":" (+4,000 or 0)")}</Text>
+    <rect x={149} y={y+47} width={884} height={h} fill={dark} rx={8} opacity={major}/>
+    <rect x={149} y={y+47} width={884*share*major} height={h} fill={c} rx={8}
+      stroke={white} strokeWidth={4} strokeOpacity={focus}/>
+    <rect x={149+884*share+4} y={y+47} width={(884*(1-share)-4)*minor} height={h} fill={gray} rx={8}/>
+  </g>;
+};
+
+const ChoiceCurve:React.FC<{loss?:boolean;show:number;sure:number;far:number;origin:number;gap:number}> =
+({loss=false,show,sure,far,origin,gap})=>{
+  const s=loss?-1:1, c=loss?coral:mint;
+  const x=loss?1710:1195,y=loss?408:902,w=510,h=390;
+  const p={x,y,w,up:h,down:h};
+  const sx=x+s*w*.75, sy=y-s*h*Math.sqrt(.75),fx=x+s*w,fy=y-s*h;
+  return show<=0?null:<g opacity={show} transform={`translate(${40*(1-show)} 0)`}>
+    <path d={`M${x+s*(w+56)} ${y} H${x} v${-s*(h+50)}`} stroke={light} strokeWidth={4}/>
+    <path d={branch(p,s,show)} stroke={c} strokeWidth={14}/>
+    <g opacity={sure}>
+      <path d={`M${sx} ${sy} H${x}`} stroke={light} strokeWidth={4} strokeDasharray="10 12"/>
+      <Dot x={sx} y={sy} c={c}/>
+      <Text x={loss?sx-36:sx} y={sy+s*77-(loss?32:0)} size={43} c={c}>Sure {loss?"−":"+"}3,000</Text>
+    </g>
+    <g opacity={far}>
+      <path d={`M${fx} ${fy} H${x} M${x+s*58} ${fy} v${sy-fy}`}
+        stroke={white} strokeWidth={4} strokeDasharray="10 12"/>
+      <path d={`M${x+s*59} ${fy} v${sy-fy}`} stroke={c} strokeWidth={13+gap*8}/>
+      <Dot x={fx} y={fy} c={c}/>
+      <Text x={fx} y={fy-s*61} size={48} c={c}>{loss?"−":"+"}4,000</Text>
+    </g>
+    <g opacity={origin}>
+      <path d={`M${x} ${sy} V${lerp(sy,y,origin)}`} stroke={gold} strokeWidth={10}/>
+      <Dot x={x} y={y} r={19}/>
+      <Text x={x-s*43} y={y+s*34} size={47} c={gold}>0</Text>
+    </g>
+    <Text x={1470} y={loss?924:972} size={36} weight={500} c={light}>schematic</Text>
+  </g>;
+};
+
+const s09_gain_votes_curve:React.FC=()=>{
+  const {at,frame:f}=useScene();
+  const major=move(f,at("80 percent"),28),minor=move(f,at("20 percent"),23);
+  const curve=move(f,at("flattening"),42);
+  return <SceneFrame><Layer>
+    <Header/>
+    <Money compress={move(f,0,17)}/>
+    <g opacity={enter(f,at("80 percent"))} transform={`translate(${369*(1-curve)} 0)`}>
+      <Text x={149} y={406} align="start" size={53}>1979 choices (% of people)</Text>
+      <Vote y={554} major={major} minor={minor}/>
+    </g>
+    <ChoiceCurve show={move(curve,.35,.65)} sure={enter(f,at("3000 sits"))} far={enter(f,at("4000"))}
+      origin={move(f,at("zero"),19)} gap={pulse(f,at("4000"),39)}/>
+  </Layer></SceneFrame>;
+};
+
+const s10_loss_tiles_flip:React.FC=()=>{
+  const {at,frame:f}=useScene();
+  const flip=move(f,at("tiles flip"),43);
+  const level=move(f,at("level"),43);
+  // Finish the sure bar 96 frames before the cut, as the tiles level out.
+  const sure=move(f,at("level")+30,30);
+  return <SceneFrame><Layer>
+    <Header reverse={enter(f,at("same odds"))*(1-move(level,0,.4))} emphasis={pulse(f,at("same odds"),44)}/>
+    <g opacity={1-move(f,at("flip every"),21)}>
+      <Text y={235} size={48} c={mint}>80% sure / 20% gamble</Text>
+    </g>
+    <Money loss sure={sure} level={level} average={enter(f,at("minus 3,200"))}
+      flip={flip} sign={1-move(f,at("tiles flip"),12)+enter(f,at("4,000"),12)}
+      compare={pulse(f,at("worse than"),25)}/>
+  </Layer></SceneFrame>;
+};
+
+const s11_loss_votes_replication:React.FC=()=>{
+  const {at,frame:f}=useScene();
+  const major=move(f,at("92"),30),minor=move(f,at("8"),23);
+  const retest=at("2020");
+  const study=move(f,retest,29),limit=pulse(f,at("19 countries"),69);
+  const wide=move(f,at("2020",{offsetSec:0.97}),22);
+  const returned=pulse(f,at("majorities"),59);
+  return <SceneFrame><Layer>
+    <Header/>
+    <g opacity={1-study}><Money loss flip={1} compress={move(f,0,15)}/></g>
+    <g opacity={enter(f,at("92"))} transform={`translate(${368*(1-move(f,at("upward"),24)+wide)} ${-84*wide})`}>
+      <Text x={149} y={371} align="start" size={53}>1979 choices (% of people)</Text>
+      <Vote y={482} compact major={1} minor={1} focus={returned}/>
+      <Vote y={676} major={major} minor={minor} loss focus={returned}/>
+    </g>
+    <ChoiceCurve loss show={move(f,at("upward")+10,36)*(1-study)} sure={enter(f,at("Minus 3,000"))}
+      far={enter(f,at("most of the drop"))} gap={pulse(f,at("drop"),37)}
+      origin={move(f,at("zero"),22)}/>
+    <g opacity={study}>
+      <path d="M145 786 H1775" stroke={gray} strokeWidth={3} opacity={move(wide,.6,.4)}/>
+      <Text x={610} y={840} size={44+4*limit} c={gold} op={enter(f,at("19-country"))}>19 countries</Text>
+      <Text x={1170} y={840} size={41+3*limit} op={enter(f,at("local amounts"))}>Local hypothetical amounts</Text>
+      <Text y={918} size={43} weight={500} op={enter(f,at("variation"))}>Effects varied{f>=at("smaller effects") ? " and were generally smaller.":""}
+      </Text>
+    </g>
+  </Layer>
+    {f>=retest && <div data-safe-check="true" style={{
+      position:"absolute",right:FRAME.safeMarginX,top:970,whiteSpace:"nowrap",
+      fontSize:FONT.size.label,fontWeight:FONT.weight.medium,color:MUTED,opacity:0.78,
+    }}>Ruggeri et al. (2020)</div>}
+  </SceneFrame>;
+};
+
+const s12_close_callback:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const steep=pulse(f,at("steeper"),71)+pulse(f,at("losses"),59);
+  const both=pulse(f,at("Flattening"),80), gain=pulse(f,at("sure gain"),35);
+  const loss=pulse(f,at("gambled"),71), flip=enter(f,at("50 flip"),20);
+  const zero=enter(f,at("zero average")),weight=pulse(f,at("losing"),42);
+  const p={x:1300,y:472,w:446,up:211,down:344};
+  return <SceneFrame>
+    <Student pose="c"/>
+    <Layer>
+      <Axes p={p} labels={false}/>
+      {[-1,1].map(s=>{
+        const c=s>0?mint:coral, focus=s>0?gain:loss;
+        return <g key={s}>
+          <path d={branch(p,s,1)} stroke={c} strokeWidth={14}/>
+          <path d={branch(p,s,1,.45)} stroke={c} strokeWidth={14+13*(both+focus)}/>
+          {s<0 && <path d={branch(p,s,.39)} stroke={c} strokeWidth={14+14*(steep+weight)}/>}
+        </g>;
+      })}
+      <Dot x={p.x} y={p.y} r={18}/>
+      <Text x={1530} y={590} size={49} c={mint} op={enter(f,at("sure gain"))*(1-flip)}>Sure gain</Text>
+      <Text x={1530} y={668} size={49} c={coral} op={enter(f,at("gambled"))*(1-flip)}>Gamble</Text>
+      <g opacity={flip}>
+        <Text x={990} y={161} size={39} weight={500}>made-up</Text>
+        {[-1,1].map(s=><g key={s} transform={`translate(${990+s*136} 280)`}>
+          <rect x={-118} y={-65} width={236} height={130} rx={22} fill={dark}
+            stroke={s>0?mint:coral} strokeWidth={s>0?4:4+7*weight}/>
+          <Text x={0} y={0} size={61} c={s>0?mint:coral}>{s>0?"+$50":"−$50"}</Text>
+        </g>)}
+        <Text x={1532} y={661} size={47} weight={500} op={zero}>Average</Text>
+        <Text x={1532} y={754} size={88} c={gold} op={zero}>$0</Text>
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+const s13_end_card:React.FC=()=>{
+  return <SceneFrame><EndCard accentHex={mint} dividerHex={gold}
+    initialHeadlineY={505} headlineFontSize={50} stripTop={213} rowGap={17}
+    hereFontSize={40} otherFontSize={38} otherLabelMuted rowPadding="24px 214px 24px 36px"
+    enterAtFrame={-12} liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}/></SceneFrame>;
+};
+
+export const scenes:SceneMap={
+  s01_coin_hook, s02_topic_prospect_theory, s03_viewer_prompt, s04_viewer_hold,
+  s05_payoff_breakeven, s06_reference_loss_aversion, s07_diminishing_sensitivity,
+  s08_gain_study_average, s09_gain_votes_curve, s10_loss_tiles_flip,
+  s11_loss_votes_replication, s12_close_callback, s13_end_card,
+};

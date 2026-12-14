@@ -1,0 +1,505 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, FONT, FRAME, Img, SceneFrame, useScene, easeInOutCubic,
+  fadeIn, lerp, progress, type SceneMap,
+} from "../../engine/src";
+
+const white = "#F8FAFC", ink = "#1F2530", muted = "#C5CEDB";
+const mint = "#2DD4BF", coral = "#FB7185", sky = "#38BDF8";
+const leaf = "#4ADE80", frost = "#94A3B8", gray = "#64748B";
+const show = (f: number, cue: number, length = 9) => fadeIn(f + 1, cue, length);
+const glide = (f: number, cue: number, length = 21) => easeInOutCubic(progress(f, cue, length));
+const pulse = (f: number, cue: number, length = 32) => Math.sin(Math.PI * progress(f, cue, length)) ** 2;
+
+const Stage: React.FC<{children?: React.ReactNode}> = ({children}) =>
+  <svg width={1920} height={1080} fill="none" strokeLinecap="round" strokeLinejoin="round"
+    style={{position:"absolute", left:0, top:0}}>{children}</svg>;
+
+const Type: React.FC<{x?: number; y: number; size?: number; color?: string; op?: number;
+  weight?: number; align?: "start" | "middle" | "end"; children?: React.ReactNode}> =
+  ({x=960,y,size=48,color=white,op=1,weight=700,align="middle",children}) =>
+    op<=0 ? null : <text x={x} y={y} dy=".34em" textAnchor={align}
+      fontWeight={weight} fontSize={size} fill={color} opacity={op}>{children}</text>;
+
+const Pill: React.FC<{x:number;y:number;w:number;text:string;color?:string;op?:number;
+  filled?:boolean;size?:number;h?:number}> =
+  ({x,y,w,text,color=white,op=1,filled=false,size=43,h=92}) =>
+  op<=0 ? null : <g opacity={op}>
+    <rect x={x-w/2} y={y-h/2} width={w} height={h} rx={h/2}
+      fill={filled?color:ink} stroke={color} strokeWidth={3}/>
+    <Type x={x} y={y} size={size} color={filled?ink:color}>{text}</Type>
+  </g>;
+
+const Organizer: React.FC<{pose:"a"|"b"|"c";op?:number}> = ({pose,op=1}) => {
+  const {mediaSrc}=useScene();
+  const h=pose==="a"?900:974;
+  return op<=0 ? null : <Img src={mediaSrc("hs_organizer_pose_"+pose+".png")!}
+    style={{position:"absolute",left:pose==="a"?29:52,top:54,width:h*746/1120,height:h,opacity:op}}/>;
+};
+
+const Question: React.FC<{x:number;y:number;op?:number}> = ({x,y,op=1}) =>
+  <g opacity={op}>
+    <rect x={x-550} y={y-56} width={1100} height={112} rx={25} fill={white}/>
+    <Type x={x} y={y} size={59} color={ink}>Can wording change the choice?</Type>
+  </g>;
+
+const s01_orchard_hook: React.FC = () => {
+  const {frame:f,at,mediaSrc}=useScene();
+  const warning=show(f,at("frost")), count=show(f,at("100 peach trees"));
+  const clear=1-glide(f,at("Can saying"),11);
+  const saved=show(f,at("trees saved"),14), lost=show(f,at("trees lost"),14);
+  const ask=show(f,at("change which"),14);
+  return <SceneFrame>
+    <Img src={mediaSrc("peach_orchard_frost.png")!}
+      style={{position:"absolute",width:2048,height:1152,left:-176,top:-57}}/>
+    <Organizer pose="a"/>
+    <Stage>
+      <g opacity={warning*clear} transform="translate(817 278)">
+        <path d="M0 -107 L118 91 H-118 Z" fill={ink} stroke={white} strokeWidth={7}/>
+        {[0,60,120].map(r=><path key={r} transform={`translate(0 18) rotate(${r})`}
+          d="M0 -49 V49 M-13 -39 L0 -26 L13 -39 M-13 39 L0 26 L13 39" stroke={white} strokeWidth={6}/>)}
+      </g>
+      <g opacity={count*clear}>
+        <Type x={1240} y={239} size={95}>100 trees</Type>
+        <Pill x={1240} y={337} w={230} text="made-up" size={39} h={68}/>
+      </g>
+      {[saved,lost].map((a,i)=><g key={i} opacity={a} transform={`translate(${(i?1:-1)*(1-a)*46} 0)`}>
+        <rect x={560+596*i} y={236} width={548} height={123} rx={21} fill={i?coral:mint}/>
+        <Type x={834+596*i} y={298} color={ink} size={70}>{i?"Trees lost":"Trees saved"}</Type>
+      </g>)}
+      <Question x={1132} y={122} op={ask}/>
+    </Stage>
+  </SceneFrame>;
+};
+
+const s02_topic_framing_effect: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const settle=glide(f,0,24), title=show(f,at("framing effect"),14);
+  return <SceneFrame>
+    <Stage>
+      <Question x={lerp(1132,960,settle)} y={lerp(122,370,settle)}/>
+      <Type y={594+16*(1-title)} size={205} op={title}>Framing Effect</Type>
+    </Stage>
+  </SceneFrame>;
+};
+
+// The same trees occupy the same ten rows throughout the comparison and prediction.
+// Only the outlines move. Each silhouette is a single member of the array.
+const trees = Array.from({length:100},(_,i)=>{
+  const x=735+(i%10)*50, y=104+Math.floor(i/10)*43, live=i%10<5;
+  return <g key={i} transform={`translate(${x} ${y})`}>
+    {live && <path fill={leaf} d="M-8 8 C-20 8 -23 -6 -13 -10 C-11 -23 9 -23 12 -11 C24 -9 20 8 9 8 Z"/>}
+    <path d="M0 17 V-9 M0 6 L-12 -4 M0 4 L11 -7" stroke={live?ink:frost} strokeWidth={3.7}/>
+    {live ? <path d="M-7 -9 h.1 M6 -12 h.1 M12 1 h.1" stroke={white} strokeWidth={4.3}/> :
+      <path d="M-15 -5 H-12 V-12 M11 -13 V-7 H16 M-6 -17 L0 -11 L6 -17 M-5 17 H5"
+        stroke={frost} strokeWidth={3.5}/>}
+    {live && <path d="M0 17 V10" stroke={leaf} strokeWidth={4}/>}
+  </g>;
+});
+
+type Reveal = {sure:number;gamble:number;left:number;right:number;bridge:number;odds:number;
+  all:number;zero:number;none:number;lost:number};
+const full:Reveal = {sure:1,gamble:1,left:1,right:1,bridge:1,odds:1,all:1,zero:1,none:1,lost:1};
+const Orchard: React.FC<{r?:Reveal;lift?:number;brief?:boolean;focus?:number;op?:number}> =
+({r=full,lift=1,brief=false,focus=0,op=1})=>{
+  const y=lerp(189,62,lift);
+  return <g transform={`translate(0 ${y})`} opacity={op}>
+    {[mint,coral].map((c,i)=>{
+      const x=i?1552:368;
+      const chance=r.odds;
+      return <g key={c}>
+        <rect x={x-252} y={4} width={504} height={665} rx={30} fill={ink} stroke={c} strokeWidth={4}/>
+        <path d={`M${x-251} 116 V34 Q${x-251} 5 ${x-222} 5 H${x+222} Q${x+251} 5 ${x+251} 34 V116 Z`} fill={c}/>
+        <Type x={x} y={60} size={65} color={ink}>{i?"Trees lost":"Trees saved"}</Type>
+        <Type x={x} y={184} size={46} color={muted} op={r.sure}>Sure plan</Type>
+        {!brief && <Type x={x} y={264} size={69} color={c} op={i?r.right:r.left}>{i?"50 lost":"50 survive"}</Type>}
+        <g opacity={r.gamble}>
+          <path d={`M${x-208} 336 h416`} stroke={gray} strokeWidth={3}/>
+          <Type x={x} y={397} size={46} color={muted}>Gamble</Type>
+        </g>
+        {!brief && <>
+          <Type x={x} y={468} size={55} color={c} op={chance}>50–50</Type>
+          <Type x={x} y={545} size={51} op={i?r.none:r.all}>{i?"None lost":"All 100 survive"}</Type>
+          <Type x={x} y={610} size={51} op={i?r.lost:r.zero}>{i?"or all 100 lost":"or 0 survive"}</Type>
+        </>}
+      </g>;
+    })}
+    <Pill x={960} y={31} w={219+26*focus} h={62} text="made-up" size={38+4*focus} filled={focus>.25}/>
+    <rect x={697} y={74} width={526} height={449} rx={18} fill={ink}/>
+    {trees}
+    {[mint,coral].map((c,i)=><rect key={c} x={698+i*262} y={75} width={262} height={447}
+      rx={16} stroke={c} strokeWidth={6} opacity={i?r.right*(1-r.bridge):r.left*(1-r.right)}/>)}
+    <rect x={698} y={75} width={524} height={447} rx={16} stroke={r.zero?frost:leaf} strokeWidth={6}
+      opacity={r.all*(1-r.none)}/>
+    {!brief && <g opacity={r.bridge}>
+      <rect x={670} y={540} width={580} height={64} rx={14} fill={white}/>
+      <Type y={572} size={44} color={ink}>Half survive either way</Type>
+      <Type y={636} size={37} weight={500} op={1-r.none}>Same ending, different words</Type>
+      <path d="M622 648 H908 M1012 648 H1298 M936 637 H984 M936 659 H984"
+        stroke={white} strokeWidth={7} opacity={r.lost}/>
+    </g>}
+  </g>;
+};
+
+const s03_orchard_same_math: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const r:Reveal={
+    sure:show(f,at("sure plan")),gamble:show(f,at("gamble")),
+    left:show(f,at("50 survive")),right:show(f,at("50 are lost")),
+    bridge:show(f,at("Half survive")),odds:show(f,at("50-50")),
+    all:show(f,at("100 survive")),zero:show(f,at("zero survive")),
+    none:show(f,at("none lost")),lost:show(f,at("100 lost")),
+  };
+  return <SceneFrame><Stage><Orchard r={r} lift={0}/></Stage></SceneFrame>;
+};
+
+const choices=["Saved wording","Lost wording","About the same"];
+const Predict:React.FC<{lift?:number;q?:number;pills?:number[];ring?:number;hold?:boolean}> =
+({lift=1,q=1,pills=[1,1,1],ring=1,hold=false})=>
+  <SceneFrame>
+    <Stage>
+      <Orchard lift={lift}/>
+      <Type y={815} size={57} op={q}>Which group picks the sure plan more often?</Type>
+      {choices.map((label,i)=><Pill key={label} text={label} x={389+511*i} y={945} w={468}
+        size={48} h={108} op={pills[i]}/>)}
+      {!hold && <circle cx={1745} cy={945} r={48} stroke={white} strokeOpacity={.32} strokeWidth={11} opacity={ring}/>}
+    </Stage>
+    {hold && <CountdownRing x={1686} y={886} size={118} strokeWidth={11} color={white}
+      trackColor="rgba(248,250,252,0.32)" direction="fill" opacity={1}/>}
+  </SceneFrame>;
+
+const s04_predict_prompt:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  return <Predict lift={glide(f,at("Imagine"),49)} q={show(f,at("Which group"),16)}
+    pills={[show(f,at("saved wording")),show(f,at("lost wording")),show(f,at("about the same"))]}
+    ring={show(f,at("Pick one"))}/>;
+};
+const s05_predict_hold:React.FC=()=> <Predict hold/>;
+
+const GridOutline:React.FC<{x:number;y:number;op?:number}>=({x,y,op=1})=>
+  <rect x={x-341} y={y-231} width={682} height={462} rx={25} stroke={gray} strokeWidth={4} fill={ink} opacity={op}/>;
+
+const s06_orchard_to_study:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const shrink=glide(f,at("Researchers"),16),change=glide(f,at("tried")+9,19);
+  const guess=show(f,at("nothing alone"),14),label=show(f,at("wording switch"));
+
+  const situation=show(f,at("imagined situation"));
+  return <SceneFrame><Stage>
+    <Orchard brief focus={pulse(f,at("made up"))} op={1-shrink}/>
+    <Type y={877} size={73} op={guess*(1-label)}>One guess proves nothing alone.</Type>
+    <GridOutline x={960} y={568} op={change}/>
+    <Type y={217} size={74} op={label}>{situation?"Imagined situation":"Wording switch"}</Type>
+  </Stage></SceneFrame>;
+};
+
+// Thirty columns by twenty rows, split at column ten. The outlines, text and
+// students' choices change independently of the people represented by these dots.
+function dotField(first:number, end:number) {
+  let d="";
+  for(let col=first;col<end;col++) for(let row=0;row<20;row++){
+    d+=`M${(col-14.5)*22-7.7} ${(row-9.5)*22}a7.7 7.7 0 1 0 15.4 0a7.7 7.7 0 1 0 -15.4 0Z`;
+  }
+  return d;
+}
+const savedDots=dotField(0,10), otherDots=dotField(10,30);
+const Dots:React.FC<{x:number;y:number;size?:number;op?:number;saved?:number;loss?:number}> =
+({x,y,size=1,op=1,saved=1,loss=0})=>op<=0 ? null :
+  <g transform={`translate(${x} ${y}) scale(${size})`} opacity={op}>
+    <path d={savedDots} fill={saved?mint:muted}/>
+    <path d={otherDots} fill={saved?gray:muted}/>
+    <rect x={-335} y={-225} width={225} height={450} rx={16} stroke={mint} strokeWidth={5} opacity={saved*(1-loss)}/>
+    <rect x={-110} y={-225} width={445} height={450} rx={16} stroke={coral} strokeWidth={5} opacity={loss}/>
+  </g>;
+
+const StudyHeading:React.FC<{label?:string;op?:number}>=({label="Tversky & Kahneman (1981) · Imagined outbreak",op=1})=>
+  <Type y={95} size={59} op={op}>{label}</Type>;
+
+const Odds: React.FC<{cx:number;gamble?:number;one?:number;two?:number;first?:string;second?:string;
+  nextOne?:number;nextTwo?:number}> =
+({cx,gamble=1,one=1,two=1,first="Save all 600",second="Save none",nextOne=0,nextTwo=0})=>
+  <g transform={`translate(${cx} 0)`} opacity={gamble}>
+    <rect x={-340} y={808} width={680} height={198} rx={23} stroke={gray} strokeWidth={3} fill={ink}/>
+    <Type x={-214} y={907} size={42}>Gamble</Type>
+    <path d="M-105 836 V978" stroke={gray} strokeWidth={3}/>
+    {[one,two].map((v,i)=><g key={i} opacity={v}>
+      <Type x={-38} y={866+84*i} size={46} color={i?nextTwo?coral:mint:nextOne?coral:mint}>{i?"2/3":"1/3"}</Type>
+      <Type x={33} y={866+84*i} size={43} align="start">{i?second:first}</Type>
+    </g>)}
+  </g>;
+
+// Both bars use one linear scale, with the sure choice always starting at the
+// same edge. The percentages sit below the segments, clear of the moving fills.
+const Bars: React.FC<{values?:number[];expand?:number;accent?:number[];minor?:number;
+  drop?:number;captions?:number[];op?:number}> =
+({values=[1,1,1,1],expand=0,accent=[0,0,0,0],minor=0,drop=0,captions=[1,1],op=1})=>{
+  const x=lerp(859,732,expand),w=1782-x;
+  const start=x+.72*w, end=x+.22*w;
+  return <g opacity={op}>
+    <Type x={x} y={208} size={48} align="start" op={values[0]}>Picked the sure plan</Type>
+    <Type x={1782} y={208} size={48} align="end" op={values[1]}>Gamble</Type>
+    {[72,22].map((n,i)=>{
+      const y=365+i*367,cut=w*n/100;
+      return <g key={n}>
+        <Type x={x} y={y-66} size={54} align="start" color={i?coral:mint}
+          op={captions[i]}>{i?"400 die":"200 saved"}</Type>
+        {values[i*2]>0 && <rect x={x} y={y} width={w} height={118} rx={12} fill={ink}/>}
+        {[n,100-n].map((v,j)=>{
+          const k=i*2+j,a=values[k],u=x+(j?cut:0),b=j?w-cut:cut;
+          const c=k===0?mint:k===3?coral:muted;
+          const highlight=Math.max(accent[k],i!==j?minor:0);
+          return a<=0 ? null : <g key={v}>
+            <rect x={u+2} y={y} width={Math.max(1,(b-4)*a)} height={118} rx={10} fill={c}/>
+            <Type x={u+b/2} y={y+177} size={68+7*highlight} color={i===j?c:white} op={a}>{v}%</Type>
+            {highlight>0 && <rect x={u-5} y={y-8} width={b+10} height={134} rx={17}
+              stroke={white} strokeWidth={6} opacity={highlight}/>}
+          </g>;
+        })}
+      </g>;
+    })}
+    {drop>0 && <g stroke={white} strokeWidth={7} opacity={drop}>
+      <path d={`M${start} 496 V582 Q${start} 605 ${start-23} 605 H${end+23} Q${end} 605 ${end} 628 V712`}
+        pathLength={1} strokeDasharray="1 1" strokeDashoffset={1-drop}/>
+      <path d={`M${end-17} 694 l17 18 17 -18`} opacity={progress(drop,.88,.12)}/>
+    </g>}
+  </g>;
+};
+
+const s07_outbreak_gain:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const year=show(f,at("1981")),author=f>=at("Tversky"),both=f>=at("Kahneman");
+  const outbreak=show(f,at("outbreak")),lift=glide(f,at("students"),46);
+  const total=show(f,at("600 people"),14),saved=show(f,at("200 for sure"));
+  const gamble=show(f,at("gamble")),one=show(f,at("1 in 3")),two=show(f,at("2 in 3"));
+  // The alignment gives “72” zero length at “percent”. The WAV starts the
+  // number at 19.90s, immediately after the pause following “none”.
+  const sure=show(f,at("72",{offsetSec:-0.56}),22),risk=show(f,at("28",{offsetSec:0.15}),18);
+  const results=glide(f,at("none",{end:true}),35);
+  const authorLine=both?"Tversky & Kahneman (1981)":author?"Tversky (1981)":"1981";
+  const cx=lerp(960,468,results),cy=lerp(568,448,lift);
+  return <SceneFrame><Stage>
+    <StudyHeading label={authorLine+(outbreak?" · Imagined outbreak":"")} op={year}/>
+    <Type y={217} size={74} op={1-progress(lift,0,.6)}>Imagined situation</Type>
+    <GridOutline x={cx} y={cy}/>
+    <Type x={cx} y={172} size={45} op={total}>600 people</Type>
+    <Dots x={cx} y={cy} op={total} saved={saved}/>
+    <Type x={cx-197} y={742} size={52} color={mint} op={saved}>200 saved</Type>
+    <Odds cx={cx} gamble={gamble} one={one} two={two}
+      first={f>=at("600 and")?"Save all 600":f>=at("save all")?"Save all":""}
+      second={f>=at("save none")?"Save none":""}/>
+    <Bars values={[sure,risk,0,0]} captions={[sure,0]}/>
+  </Stage></SceneFrame>;
+};
+
+const s08_outbreak_loss:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const focus=show(f,at("lives lost")),loss=show(f,at("400 die"));
+  const first=show(f,at("1 in 3")),second=show(f,at("2 in 3"));
+  const sure=show(f,at("22"),19),risk=show(f,at("78"),20);
+  return <SceneFrame><Stage>
+    <StudyHeading/>
+    <GridOutline x={468} y={448}/>
+    <Type x={468} y={172} size={45}>600 people</Type>
+    <Dots x={468} y={448} loss={loss}/>
+    <Type x={271} y={742} size={52} color={mint}>200 saved</Type>
+    <path d="M521 774 H753" stroke={coral} strokeWidth={6} opacity={focus*(1-loss)}/>
+    <Type x={637} y={742} size={52} color={coral} op={focus}>{loss?"400 die":"Lives lost"}</Type>
+    <Odds cx={468} nextOne={first} nextTwo={second}
+      first={f>=at("nobody dies")?"Nobody dies":"Save all 600"}
+      second={f>=at("600 die")?"All 600 die":"Save none"}/>
+    <Bars values={[1,1,sure,risk]} captions={[1,sure]}/>
+  </Stage></SceneFrame>;
+};
+
+const s09_predict_payoff:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const gain=show(f,at("saved wording")),tie=show(f,at("about the same")),loss=show(f,at("lost wording"));
+  const upper=show(f,at("most students"))*(1-tie);
+  const equal=show(f,at("equal math")),drop=glide(f,at("yet the group split"),37)*(1-loss);
+  const lower=pulse(f,at("22"),59), gamble=show(f,at("while most gambled"));
+  return <SceneFrame><Stage>
+    <StudyHeading/>
+    <Bars accent={[upper,0,lower,gamble]} drop={drop}/>
+    {[0,2,1].map((k,i)=>{
+      const active=[gain*(1-tie),tie*(1-loss),loss][i];
+      return <Pill key={k} text={choices[k]} x={400} y={[297,484,784][i]+[0,-53,118][i]*tie*(1-loss)} w={514} h={104} size={49}
+        color={active?[mint,white,coral][i]:white} filled={active>.5} op={.77+.23*active}/>;
+    })}
+    <Dots x={400} y={656} size={.62} op={equal*(1-progress(loss,0,.35))}/>
+  </Stage></SceneFrame>;
+};
+
+const s10_why_and_minorities:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const gain=show(f,at("locking in")),loss=show(f,at("Facing a sure loss"));
+  const gamble=show(f,at("gamble")),minor=show(f,at("22 to 28"),17);
+  const label=show(f,at("minority option"));
+  return <SceneFrame><Stage>
+    <StudyHeading/>
+    <Bars expand={glide(f,0,23)} minor={minor} accent={[gain*(1-loss),0,0,loss*(1-minor)]}/>
+    <g opacity={show(f,at("feel safe"))*(1-minor)}>
+      <Type x={385} y={389} size={54} color={mint}>Sure gains may</Type>
+      <Type x={385} y={459} size={54} color={mint}>feel safe</Type>
+    </g>
+    <g opacity={gamble*(1-minor)}>
+      <Type x={385} y={756} size={54} color={coral}>May gamble to</Type>
+      <Type x={385} y={826} size={54} color={coral}>avoid loss</Type>
+    </g>
+    <g opacity={minor}>
+      <path d="M611 596 H675 V258 H1635 V349 M675 596 V791 H717"
+        stroke={white} strokeWidth={5} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1-minor}/>
+      <Type x={355} y={596} size={55} op={label}>Minority choices</Type>
+    </g>
+  </Stage></SceneFrame>;
+};
+
+// The lesson gives relative sizes only. Both bars grow from the same right edge.
+const DropComparison:React.FC<{intro?:number;first?:number;second?:number;labels?:number;
+  year?:number;groups?:number;highlight?:number;recap?:boolean}> =
+({intro=1,first=1,second=1,labels=1,year=1,groups=1,highlight=0,recap=false})=>{
+  const right=1728, halfHeight=46+5*highlight;
+  return <>
+    <g opacity={intro}>
+      <Type y={121} size={80}>Drop in sure-plan choices</Type>
+      <Type y={222} size={48} color={muted} weight={500}>Loss wording vs. gain wording</Type>
+      <Type x={475} y={400} size={61}>1981 test</Type>
+    </g>
+    <Type x={lerp(402,475,first)} y={lerp(557,588,first)} size={58} op={year}>
+      {recap?"2014 replication":groups?"2014 · 36 groups":"2014"}
+    </Type>
+    {[first,second].map((draw,i)=>{
+      const width=i?420:840, y=i?588:400;
+      const tip=right-width*draw, shoulder=tip+Math.min(56,width*draw);
+      return <g key={i}>
+        <Type x={right-width/2} y={y-94} size={48} color={sky} op={labels}>
+          {i?"Smaller drop":"Larger drop"}
+        </Type>
+        {draw>0 && <path d={`M${tip} ${y} L${shoulder} ${y-halfHeight} H${right} V${y+halfHeight} H${shoulder} Z`}
+          fill={sky} opacity={progress(draw,0,.12)}/>}
+      </g>;
+    })}
+  </>;
+};
+
+const ReplicationSource:React.FC<{op:number}>=({op})=>op<=0?null:
+  <div data-safe-check="true" style={{position:"absolute",right:FRAME.safeMarginX,top:970,
+    fontSize:FONT.size.label,fontWeight:FONT.weight.medium,color:muted,opacity:.78*op,whiteSpace:"nowrap"}}>
+    Klein et al. (2014)
+  </div>;
+
+const s11_replication_and_limits:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const year=show(f,at("2014")),authors=show(f,at("Klein and colleagues")),retest=at("1981 task");
+  const first=glide(f,retest+12,32),erase=glide(f,retest,11),groups=show(f,at("36 groups"));
+  const define=show(f,at("fresh test")),term=show(f,at("replication"));
+  const second=glide(f,at("The same wording shift"),40),smaller=show(f,at("with a smaller difference"));
+  const limit=show(f,at("imagined choices")),exact=show(f,at("exact printed odds"));
+  const highlight=pulse(f,at("shifted group choices"),48),vary=show(f,at("individuals varied"));
+  const caveat=show(f,at("real decision"));
+  return <SceneFrame><Stage>
+    <g opacity={1-erase}>
+      <StudyHeading/>
+      <Bars expand={1}/>
+    </g>
+    <DropComparison intro={show(f,retest+12)} first={first} second={second} labels={smaller}
+      year={year} groups={groups} highlight={highlight}/>
+    <Pill x={475} y={687} w={412} text="Replication" color={sky} filled op={term} size={55} h={84}/>
+    <Type x={475} y={767} size={42} weight={500} op={define}>A repeat of the experiment</Type>
+    <g opacity={limit}>
+      <rect x={264} y={808} width={1392} height={145} rx={25} stroke={white} strokeWidth={4} fill={ink}/>
+      <Type y={880-31*vary} size={50}>{exact?"Imagined choices · exact odds":"Imagined choices"}</Type>
+      <Type y={915} size={41} color={muted} op={progress(vary,.53,.47)}>
+        {caveat?"Real decisions can differ":"Individuals varied"}
+      </Type>
+    </g>
+  </Stage><ReplicationSource op={authors}/></SceneFrame>;
+};
+
+const s12_orchard_close:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const recap=show(f,at("outbreak study")),answer=show(f,at("wording changed"));
+  const check=at("To check"),orchard=f>=check?1:0;
+  const exit=glide(f,check-12,12);
+  const merge=glide(f,at("write both versions"),34),join=progress(merge,.46,.54);
+  const headline=show(f,at("one card"),9);
+  // The aligner joined "card" and "fifty". Speech resumes at 9.80s after “card”.
+  const saved=show(f,at("card 50",{offsetSec:0.96})),lost=show(f,at("50 lost"));
+  const odds=show(f,at("50-50")),all=show(f,at("100 saved")),none=show(f,at("0 lost"));
+  const zero=show(f,at("0 saved")),every=show(f,at("100 lost"));
+  const relax=glide(f,at("Writing both ways"),11), trace=progress(f,at("both sides"),102);
+  const finish=show(f,at("chances"),18);
+  return <SceneFrame>
+    {exit<1 && <Stage>
+      <g opacity={1-exit}>
+        <DropComparison recap/>
+        <Type y={818} size={53} op={recap}>Imagined outbreak</Type>
+        <Type y={918} size={59} color={sky} op={answer}>Wording changed the majority choice.</Type>
+      </g>
+    </Stage>}
+    <ReplicationSource op={1-exit}/>
+    <Organizer pose="b" op={orchard*(1-relax)}/>
+    <Organizer pose="c" op={relax}/>
+    <Stage>
+      <g opacity={orchard}>
+        <Pill x={1175} y={118} text="made-up" w={255} size={41} h={70}/>
+        {[mint,coral].map((c,i)=>{
+          const x=1175+(i?1:-1)*lerp(319,300,merge);
+          return <g key={c} opacity={1-join}>
+            <rect x={x-293} y={lerp(345,199,merge)} width={586} height={lerp(365,717,merge)}
+              fill={ink} stroke={c} strokeWidth={5} rx={28}/>
+            <Type x={x} y={lerp(527,423,merge)} size={72} color={c}>{i?"Trees lost":"Trees saved"}</Type>
+          </g>;
+        })}
+        <g opacity={join}>
+          <rect x={569} y={199} width={1212} height={741} rx={34} fill={ink} stroke={sky} strokeWidth={5}/>
+          <Type x={1175} y={300} size={84} op={headline}>Write both versions</Type>
+          <path d="M627 395 H1723" opacity={headline} stroke={gray} strokeWidth={3}/>
+          <Type x={755} y={490} size={57} op={saved}>Sure</Type>
+          <Type x={1091} y={490} size={61} color={mint} op={saved}>50 saved</Type>
+          <Type x={1532} y={490} size={61} color={coral} op={lost}>50 lost</Type>
+          <g opacity={odds}>
+            <path d="M627 586 H1723" stroke={gray} strokeWidth={3}/>
+            <Type x={755} y={729} size={56}>50–50</Type>
+            <Type x={755} y={795} size={42} weight={500}>gamble</Type>
+          </g>
+          <Type x={1091} y={671} size={55} color={mint} op={all}>All 100 saved</Type>
+          <Type x={1532} y={671} size={55} color={coral} op={none}>0 lost</Type>
+          <Type x={1308} y={752} size={46} color={muted} op={zero}>or</Type>
+          <Type x={1091} y={834} size={55} color={mint} op={zero}>0 saved</Type>
+          <Type x={1532} y={834} size={55} color={coral} op={every}>All 100 lost</Type>
+          {trace>0 && <rect x={559} y={189} width={1232} height={761} rx={44}
+            pathLength={1} stroke={sky} strokeWidth={10} opacity={.82-.5*finish}
+            strokeDasharray="1 1" strokeDashoffset={1-trace}/>}
+        </g>
+      </g>
+    </Stage>
+  </SceneFrame>;
+};
+
+const s13_end_card:React.FC=()=>{
+  const {timeline}=useScene();
+  // Keep each sentence on its own line while using the shared ladder copy.
+  const takeaway=(timeline.ladder?.take ?? timeline.endLine).replace("Write both versions","Write\u00a0both\u00a0versions");
+  return <SceneFrame>
+    <EndCard endLine={takeaway} enterAtFrame={-12} initialHeadlineY={445} headlineFontSize={73} headlineMaxWidth={1450}
+      showLines={false} hereFontSize={57} otherFontSize={43} otherRowOpacity={.88} otherLabelMuted
+      rowPadding="29px 32px 29px 48px" rowGap={20} accentHex={sky} stripTop={316}
+      liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}/>
+  </SceneFrame>;
+};
+
+export const scenes:SceneMap={
+  s01_orchard_hook,
+  s02_topic_framing_effect,
+  s03_orchard_same_math,
+  s04_predict_prompt,
+  s05_predict_hold,
+  s06_orchard_to_study,
+  s07_outbreak_gain,
+  s08_outbreak_loss,
+  s09_predict_payoff,
+  s10_why_and_minorities,
+  s11_replication_and_limits,
+  s12_orchard_close,
+  s13_end_card,
+};
