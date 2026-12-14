@@ -1,0 +1,978 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, FONT, FRAME, Illustration, SceneFrame, useScene,
+  easeInOutCubic, fadeIn, lerp, progress, type SceneMap,
+} from "../../engine/src";
+
+const BG = "#111827", WHITE = "#F8FAFC", BLUE = "#38BDF8", GOLD = "#F59E0B";
+const TEAL = "#2DD4BF", CORAL = "#FB7185", SLATE = "#64748B", MUTED = COLORS.inkMuted;
+const SOFT = "#B2C1D6", PANEL = "#1C293D", TRACK = "#344359";
+const move = (f: number, t: number, d = 20) => easeInOutCubic(progress(f, t, d));
+const pulse = (f: number, t: number, d = 32) => Math.sin(Math.PI * progress(f,t,d));
+const range = (n: number) => Array.from({length:n}, (_,i) => i);
+const Stage: React.FC<React.PropsWithChildren> = ({children}) =>
+  <SceneFrame background={BG}>{children}</SceneFrame>;
+const Ink: React.FC<React.PropsWithChildren> = ({children}) =>
+  <svg width={1920} height={1080} style={{position:"absolute", inset:0}}>{children}</svg>;
+const Text: React.FC<React.PropsWithChildren<{
+  x:number; y:number; size?:number; color?:string; opacity?:number;
+  align?:"start"|"middle"|"end"; weight?:number;
+}>> = ({x,y,size=44,color=WHITE,opacity=1,align="middle",weight=700,children}) =>
+  opacity > 0 ? <text x={x} y={y} dy="0.34em" fontSize={size} textAnchor={align}
+    fontWeight={weight} fill={color} opacity={opacity}>{children}</text> : null;
+
+const Bracket = ({x, right, y, color, amount=1, height=20, thickness=5}:{
+  x:number; right:number; y:number; color:string; amount?:number; height?:number; thickness?:number;
+}) => <path d={`M${x} ${y-height} V${y} H${right} V${y-height}`} pathLength={1}
+  strokeDasharray="1" strokeDashoffset={1-amount} stroke={color} fill="none"
+  strokeWidth={thickness} strokeLinejoin="round" strokeLinecap="round"/>;
+
+// One clip motif, reused at the desk and inside each denominator.
+const Clip = ({x,y,w,h,seed=0,horn=0,wind=1}:{
+  x:number; y:number; w:number; h:number; seed?:number; horn?:number; wind?:number;
+}) => {
+  const count = Math.round(w/8);
+  return <g transform={`translate(${x} ${y})`}>
+    {range(count).map(i => {
+      const a = (i+seed*7)*1.43;
+      const r = h*(0.09 + 0.19*Math.abs(Math.cos(a*4.7)) + 0.17*Math.sin(a*0.34)**2);
+      const dx = w*((i+0.5)/count-0.5);
+      return <line key={i} x1={dx} x2={dx} y1={-r} y2={r} stroke={BLUE}
+        opacity={0.35+0.55*progress(wind*count,i,2)} strokeWidth={4.5} strokeLinecap="round"/>;
+    })}
+    {horn>0 && <path d={range(161).map(i=>{
+      const t = i/160;
+      const dy = Math.sin(t*Math.PI*(w>300 ? 26:12))*Math.sin(Math.PI*t)**2*h*0.39;
+      return (i?"L":"M")+((t-0.5)*w)+" "+dy;
+    }).join(" ")} pathLength="1" strokeDasharray="1" strokeDashoffset={1-horn}
+      strokeWidth={w>300?7:5} stroke={GOLD} strokeLinecap="round" fill="none"/>}
+  </g>;
+};
+
+const Desk = ({closing=false}) => {
+  const size = closing?544:630;
+  return <>
+    {[false,true].map(b => {
+      const cx = closing ? (b?1480:440) : (b?1500:420);
+      return <div key={cx} style={{position:"absolute", left:cx-size/2, top:closing?276:168,
+        width:size,height:size, transform:b?"scaleX(-1)":undefined}}>
+        <Illustration poses={[{src:`col2_listener_${b?"b":"a"}_${closing?"relaxed":"listening"}.png`}]}
+          width={size} height={size}/>
+      </div>;
+    })}
+    <div style={{position:"absolute", inset:0, maskImage:closing
+      ? "linear-gradient(black 0%, black 81%, transparent 86%)"
+      : "linear-gradient(black 0%, black 77%, transparent 83%)"}}>
+      <Illustration fullBleed poses={[{src:"coastal_audio_desk.png"}]}
+        width={1730} height={974} x={95} y={closing?134:75}/>
+    </div>
+  </>;
+};
+
+const question = "Hear more clearly, or say yes more easily?";
+const s01_hook_and_topic: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const wind = progress(f,at("check"),83);
+  const horn = progress(f,at("foghorn"),39);
+  const catchUp = move(f,at("catches"),42);
+  const ask = fadeIn(f,at("hear the horn"));
+  const clear = move(f,at("This is about"),10);
+  const settle = move(f,at("This is about")+10,14);
+  const title = fadeIn(f+1,at("signal detection theory"),15);
+  return <Stage>
+    {clear<1 && <div style={{position:"absolute",inset:0,opacity:1-clear}}>
+      <Desk/>
+      <Ink>
+        <Clip x={960} y={330} w={452} h={162} wind={wind} horn={horn}/>
+        {[420,1500].map((x,i)=>{
+          const cx=i?1090:830, h=(i?120:207)*catchUp;
+          return <g key={x}>
+            <Text x={x} y={948} size={51}>Listener {i?"B":"A"}</Text>
+            <g opacity={fadeIn(f,at("Listener A catches"))}>
+              <rect x={cx-61} y={427} width={122} height={233} rx={15} fill={PANEL}/>
+              <rect x={cx-61} y={660-h} width={122} height={h} rx={13} fill={GOLD}/>
+            </g>
+          </g>;
+        })}
+      </Ink>
+    </div>}
+    <Ink>
+      <Text x={960} y={lerp(99,632,settle)} size={62} opacity={ask}>
+        {f>=at("or say")?question:"Hear more clearly?"}
+      </Text>
+      <Text x={960} y={465} size={136} opacity={title}>Signal Detection Theory</Text>
+    </Ink>
+  </Stage>;
+};
+
+const Lane = ({upper,appear,yes,denominator,collect,name,mask}:{
+  upper:boolean; appear:number; yes:number; denominator:number;
+  collect:number; name:number; mask:number;
+}) => {
+  const y=upper?357:787, color=upper?GOLD:BLUE;
+  const chosen=upper?[0,1,3,4]:[1,4];
+  const width=520, start=1270;
+  return <g opacity={appear}>
+    <Text x={120} y={y-191} align="start" size={57} color={color}>{upper?"Foghorn + wind":"Wind only"}</Text>
+    {range(6).map(i=>{
+      const x=200+i*181;
+      const selected=chosen.includes(i);
+      const beat=selected?pulse(collect,chosen.indexOf(i)*0.2,0.38):0;
+      return <g key={i}>
+        <rect x={x-80} y={y-113} width={160} height={223} rx={20} fill={PANEL}
+          stroke={selected && yes>0?color:TRACK} strokeWidth={3+6*beat}/>
+        <Clip x={x} y={y-27*yes} w={128} h={96} seed={i} horn={upper?1:0}/>
+        {selected && <g opacity={yes}>
+          <rect x={x-56} y={y+30} width={112} height={58} rx={29} fill={WHITE}/>
+          <Text x={x} y={y+59} color={BG} size={40}>Yes</Text>
+        </g>}
+      </g>;
+    })}
+    <Bracket x={120} right={1185} y={y+152} color={color} amount={denominator}/>
+    <g opacity={denominator}>
+      <rect x={start} y={y-38} width={width} height={108} rx={14} fill={TRACK}/>
+      {chosen.map((n,i) => {
+        const w=width/6;
+        const t=progress(collect,i*0.2,0.36);
+        return <rect key={n} x={start+i*w} y={y-38}
+          width={w*t} height={108} fill={color} rx={5}/>;
+      })}
+      {range(5).map(i=><path key={i} d={`M${start+(i+1)*width/6} ${y-38}v108`}
+        stroke={BG} strokeWidth={4}/>)}
+      {!upper && <g opacity={mask}>
+        <rect x={start} y={y-38} width={width} height={108} rx={14} fill={SLATE}/>
+        <Text x={1530} y={y+14} size={70}>?</Text>
+      </g>}
+      {upper && <rect x={start-10} y={y-48} width={width+20} height={128} rx={20}
+        stroke={GOLD} strokeWidth={5} fill="none" opacity={mask}/>}
+    </g>
+    <Text x={1530} y={y-108} size={51} color={color} opacity={name}>
+      {upper?"Hit rate":"False-alarm rate"}
+    </Text>
+  </g>;
+};
+
+const s02_paired_rates: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const spread=move(f,at("tests mix"),23);
+  const yes=fadeIn(f,at("yes on either"),12);
+  const mask=fadeIn(f,at("Hits alone"),16);
+  return <Stage><Ink>
+    {f<at("foghorn and wind")+10 && <g opacity={1-fadeIn(f,at("foghorn and wind"),10)}>
+      <Clip x={lerp(960,200,spread)} y={lerp(524,357,spread)} w={lerp(1350,128,spread)} h={lerp(475,96,spread)} horn={1} wind={progress(f,0,at("tests mix"))}/>
+    </g>}
+    <Lane upper appear={fadeIn(f+1,at("foghorn and wind"))} yes={yes}
+      denominator={move(f,at("share of real"),32)} collect={move(f,at("answered yes"),38)}
+      name={fadeIn(f,at("hit rate"))} mask={mask}/>
+    <Lane upper={false} appear={fadeIn(f,at("wind-only clips"))} yes={yes}
+      denominator={move(f,at("share of wind"),32)} collect={move(f,at("answered yes is the false"),38)}
+      name={fadeIn(f,at("false alarm rate"))} mask={mask}/>
+  </Ink></Stage>;
+};
+
+
+// Evidence space never changes scale. The two normal densities differ only in their centers.
+const leftPeak=732, rightPeak=1188, sigma=216, axis=733, height=414;
+const middle=927, high=1102, low=814;
+const density = (x:number,mu:number) => Math.exp(-0.5*((x-mu)/sigma)**2);
+const ordinate = (x:number,mu:number) => axis-height*density(x,mu);
+const bell = (mu:number) => range(413).map(i=>{
+  const x=136+i*4;
+  return (i?"L":"M")+x+" "+ordinate(x,mu).toFixed(2);
+}).join(" ");
+const curves = [leftPeak,rightPeak].map((mu,i)=>({
+  mu,path:bell(mu),color:i?GOLD:BLUE,name:i?"Foghorn + wind":"Wind only",cx:i?1530:388
+}));
+const dots=[-1.92,-1.5,-1.17,-0.87,-0.62,-0.41,-0.21,0,0.24,0.47,0.73,0.94,1.24,1.62,1.98];
+const Stamp = ({x,y,scale=1}:{x:number;y:number;scale?:number}) =>
+  <g transform={`translate(${x} ${y}) scale(${scale})`}>
+    <path d="M-12 0v-11a12 12 0 0 1 24 0v11" stroke={TEAL} strokeWidth={6} fill="none"/>
+    <rect x={-20} y={-4} width={40} height={27} rx={6} fill={TEAL}/>
+    <circle cy={8} r={4} fill={BG}/>
+  </g>;
+
+type EvidenceProps = {
+  scatter?:number; wind?:number; signal?:number; dot?:number; guide?:number;
+  focusHorn?:number; focusWind?:number; gap?:number; width?:number; sensitivity?:number;
+  locked?:number; emphasis?:number; cut?:number; no?:number; yes?:number; criterion?:number;
+  arrow?:number; choices?:number; shift?:number; extraBlue?:number; extraGold?:number;
+  brightBlue?:number; brightBoth?:number; hypothesis?:number; tie?:number; cutoffEmphasis?:number;
+};
+const Evidence: React.FC<EvidenceProps> = ({
+  scatter=1,wind=1,signal=1,dot=1,guide=0,focusHorn=0,focusWind=0,
+  gap=1,width=0,sensitivity=1,locked=1,emphasis=0,cut=1,no=1,yes=1,criterion=1,
+  arrow=0,choices=0,shift=0,extraBlue=0,extraGold=0,brightBlue=0,brightBoth=0,
+  hypothesis=0,tie=0,cutoffEmphasis=0
+}) => {
+  const line = lerp(high,low,shift);
+  const passed = line<=middle;
+  const shade = 1-progress(hypothesis,0,0.5);
+  return <Ink>
+    <defs>
+      <clipPath id="added"><rect x={line} y={280} width={high-line} height={axis-280}/></clipPath>
+      <clipPath id="accepted"><rect x={high} y={280} width={1790-high} height={axis-280}/></clipPath>
+      {curves.map(({color},i)=><pattern key={i} id={"hatch"+i} width={19} height={19}
+        patternUnits="userSpaceOnUse" patternTransform={`rotate(${i?38:-38})`}>
+        <rect width={6} height={19} fill={color}/>
+      </pattern>)}
+    </defs>
+    <Text x={115} y={91} size={38} align="start" color={SOFT} weight={500}>Schematic model</Text>
+    {curves.map(({mu,path,color,cx,name},i)=>{
+      const rise=i?signal:wind;
+      const focus=i?focusHorn:focusWind;
+      const area=path+" V733 H136 Z";
+      return <g key={mu}>
+        <g transform={`translate(0 ${axis*(1-rise)}) scale(1 ${rise})`} opacity={rise}>
+          <path d={area} fill={color} opacity={0.10+focus*0.12}/>
+          <path d={area} clipPath="url(#accepted)" opacity={yes*0.18*shade} fill={color}/>
+          {shift>0 && <g clipPath="url(#added)" opacity={shade}>
+            <path d={area} fill={color} opacity={0.18+0.18*brightBoth+(i?0:0.23*brightBlue)}/>
+            <path d={area} fill={`url(#hatch${i})`} opacity={0.7+0.25*brightBoth+(i?0:0.25*brightBlue)}/>
+          </g>}
+          <path d={path} fill="none" stroke={color} strokeWidth={8+focus*5} strokeLinejoin="round"/>
+        </g>
+        <Text x={cx} y={327} color={color} opacity={Math.min(1,rise*4)} size={48}>{name}</Text>
+        {dot<1 && dots.map((z,j)=><circle key={j} cx={lerp(960,mu+sigma*z,scatter)}
+          cy={axis-25-i*37-(1-scatter)*(300+125*Math.sin(j*1.6+i))} fill={color} r={15} opacity={1-dot}/>)}
+        {width>0 && (() => {
+          const baseY = ordinate(mu+sigma, mu);
+          const wy = baseY + (i ? 24 : -22);
+          const x1 = mu - sigma, x2 = mu + sigma;
+          return <g opacity={width}>
+            <path d={`M${x1} ${baseY}V${wy+(i?10:-10)} M${x2} ${baseY}V${wy+(i?10:-10)}`}
+              stroke={TEAL} strokeWidth={4} opacity={0.75} strokeLinecap="round"/>
+            <path d={`M${x1+4} ${wy}H${x2-4}`} stroke={TEAL} strokeWidth={5} strokeLinecap="round"/>
+            <path d={`M${x1+19} ${wy-11}L${x1+3} ${wy}L${x1+19} ${wy+11} M${x2-19} ${wy-11}L${x2-3} ${wy}L${x2-19} ${wy+11}`}
+              stroke={TEAL} strokeWidth={5} fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+          </g>;
+        })()}
+      </g>;
+    })}
+    <path d={`M127 ${axis}H1793l-21 -14m21 14l-21 14`} stroke={WHITE} strokeWidth={6} fill="none" strokeLinejoin="round"/>
+    <Text x={127} y={803} size={40} weight={500} align="start">Less evidence</Text>
+    <Text x={1793} y={803} size={40} weight={500} align="end">More evidence</Text>
+
+    <g opacity={guide}>
+      <path d={`M${middle} ${axis}V384`} stroke={WHITE} strokeWidth={4} strokeDasharray="8 10"/>
+      {curves.map(({mu,color},i)=><circle key={mu} cx={middle} cy={ordinate(middle,mu)}
+        r={11+9*(i?focusHorn:focusWind)} fill={color} stroke={WHITE} strokeWidth={3}/>)}
+    </g>
+    <g opacity={gap}>
+      <Bracket x={leftPeak} right={rightPeak} y={146} height={-26} color={TEAL}
+        amount={gap} thickness={6+5*emphasis}/>
+      {curves.map(({mu})=><g key={mu}>
+        <path d={`M${mu} 180V318`} stroke={TEAL} strokeWidth={3} opacity={0.75} strokeDasharray="5 8"/>
+        <circle cx={mu} cy={319} r={10} fill={TEAL}/>
+      </g>)}
+      <Text x={960} y={92} color={TEAL} size={56} opacity={sensitivity}>Sensitivity</Text>
+      <g opacity={locked}><Stamp x={1155} y={90} scale={1+0.27*emphasis}/></g>
+    </g>
+    <g opacity={cut}>
+      <path d={`M${line} 283V${lerp(283,749,cut)}`} stroke={CORAL} strokeWidth={8+5*cutoffEmphasis}/>
+      <path d={`M${line-16} 277h32l-16 20z`} fill={CORAL}/>
+      {criterion*shade > 0 && <rect x={line-218} y={196} width={436} height={60} rx={12}
+        fill={BG} opacity={criterion*shade}/>}
+      <Text x={line} y={226} size={45} color={CORAL} opacity={criterion*shade}>Response criterion</Text>
+      <Text x={620} y={802} opacity={no*shade} size={47} color={SOFT}>No</Text>
+      <Text x={1310} y={802} opacity={yes*shade} size={47}>Yes</Text>
+      <g opacity={arrow}>
+        <path d={`M1070 320H${lerp(1070,833,arrow)}`} stroke={CORAL} strokeWidth={7}
+          strokeDasharray="3 15" strokeLinecap="round" fill="none"/>
+        <path d={`M${lerp(1070,833,arrow)+22} 301l-22 19 22 19`} stroke={CORAL} fill="none" strokeWidth={7}/>
+      </g>
+    </g>
+    <g opacity={dot*shade} transform={`translate(${middle} ${lerp(440,axis,dot)})`}>
+      <circle r={37} fill={CORAL} opacity={0.21}/>
+      <circle r={19} fill={CORAL} stroke={WHITE} strokeWidth={4}/>
+      <g opacity={no}>
+        <path d="M0 21v18" stroke={CORAL} strokeWidth={4}/>
+        <rect x={-65} y={39} width={130} height={61} rx={30} fill={passed?WHITE:TRACK}/>
+        <Text x={0} y={69} color={passed?BG:WHITE} size={40}>{passed?"Yes":"No"}</Text>
+      </g>
+    </g>
+    {choices>0 && <g opacity={choices}>
+      {["False alarms rise","False alarms fall"].map((label,i)=>{
+        const x=i?1340:580;
+        return <g key={label}>
+          <rect x={x-275} y={900} width={550} height={108} rx={54} stroke={WHITE} strokeWidth={4} fill={PANEL}/>
+          <Text x={x} y={953} size={48}>{label}</Text>
+        </g>;
+      })}
+    </g>}
+
+    {shift>0 && <g opacity={shade}>
+      <path d={`M${high} 327V733`} stroke={CORAL} strokeDasharray="10 9" strokeWidth={4} opacity={0.82}/>
+      {[extraBlue,extraGold].map((extra,i)=>{
+        const color=i?GOLD:BLUE, x=i?1056:838, tx=i?1310:610;
+        return <g key={color} opacity={extra}>
+          <path d={`M${x} 745V856Q${x} 877 ${x+(i?24:-24)} 877H${tx}v24`}
+            stroke={color} strokeWidth={5+brightBoth*4+(i?0:brightBlue*4)} fill="none"/>
+          <Text x={tx} y={951} color={color} size={50}>{i?"Extra hits":"Extra false alarms"}</Text>
+        </g>;
+      })}
+    </g>}
+    <g opacity={progress(hypothesis,0.5,0.5)}>
+      <Text x={960} y={226} size={46}>One possibility</Text>
+      <path d={`M${high} 283V749`} stroke={CORAL} strokeWidth={8}/>
+      {[low,high].map((x,i)=><g key={i}>
+        <Text x={x} y={812} size={45}>Listener {i?"B":"A"}</Text>
+        <path d={`M${x-16} 277h32l-16 20z`} fill={CORAL}/>
+      </g>)}
+      <path d={`M${low} 849h-158l20 -14m-20 14l20 14`} fill="none" opacity={tie} stroke={CORAL} strokeWidth={6}/>
+    </g>
+  </Ink>;
+};
+
+const s03_overlapping_curves: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <Stage><Evidence scatter={0.36+0.64*move(f,at("wind"),102)}
+    wind={move(f,at("wind only"),86)} signal={move(f,at("foghorn and wind"),106)}
+    dot={move(f,at("clip in the middle"),21)} guide={fadeIn(f,at("middle"),15)}
+    focusHorn={pulse(f,at("horn"),24)} focusWind={pulse(f,at("just wind"),27)}
+    gap={0} sensitivity={0} locked={0} cut={0} no={0} yes={0}/></Stage>;
+};
+
+const s04_sensitivity_and_criterion: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <Stage><Evidence guide={1-fadeIn(f,0,12)}
+    gap={move(f,at("far apart"),39)}
+    width={fadeIn(f,at("shared width"),19)*(1-fadeIn(f,at("curves stay"),20))}
+    sensitivity={fadeIn(f,at("sensitivity"))}
+    locked={fadeIn(f,at("stay locked"))} emphasis={pulse(f,at("locked"))}
+    cut={move(f,at("vertical"),69)} no={fadeIn(f,at("no"))} yes={fadeIn(f,at("yes"))}
+    cutoffEmphasis={pulse(f,at("cutoff for"),68)} criterion={fadeIn(f,at("response criterion"))}/>
+  </Stage>;
+};
+
+const s05a_hold_prompt: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <Stage>
+    <Evidence arrow={move(f,at("lowers"),at("more real")-at("lowers"))} choices={fadeIn(f,at("fall"),14)}/>
+  </Stage>;
+};
+const s05b_hold_silent: React.FC = () => {
+  return <Stage>
+    <Evidence arrow={1} choices={1}/>
+    <CountdownRing x={902} y={896} size={116} strokeWidth={9} color={WHITE} opacity={1}/>
+  </Stage>;
+};
+
+const s06_payoff_and_tieback: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const shift=move(f,at("false alarms rise"),74);
+  const both=pulse(f,at("raises hits"),86);
+  return <Stage><Evidence shift={shift}
+    extraBlue={fadeIn(f,at("rise")+36,13)} extraGold={fadeIn(f,at("trade"),14)}
+    brightBlue={pulse(f,at("lower cutoff sweeps"),108)}
+    brightBoth={both} emphasis={pulse(f,at("fixed sensitivity"),42)}
+    hypothesis={move(f,at("Listener A"),16)} tie={fadeIn(f,at("with a lower cutoff"))}/>
+  </Stage>;
+};
+
+
+const reveal = (f: number, cue: number, d = 12) =>
+  f < cue ? 0 : Math.min(1, (f - cue + 2) / (d + 2));
+const fillBar = (f: number, cue: number, d = 22) =>
+  f < cue ? 0 : easeInOutCubic(Math.min(1, (f - cue + 1) / (d + 1)));
+
+// Stylized small routine-scan folder icon for the upper screening stream in s07/s08.
+const RoutineScanIcon = ({x, y, opacity}: {x: number; y: number; opacity: number}) =>
+  opacity > 0.01 ? (
+    <g transform={`translate(${x} ${y})`} opacity={opacity}>
+      <path
+        d="M-26 -11 C-26 -15 -23 -18 -19 -18 H-6 L-1 -12 H21 C24 -12 27 -9 27 -6 V13 C27 16 24 19 21 19 H-21 C-24 19 -26 16 -26 13 Z"
+        fill="#1B283C"
+        stroke="#475569"
+        strokeWidth={2}
+        strokeLinejoin="round"
+      />
+      <line x1={-16} y1={2} x2={16} y2={2} stroke="#334155" strokeWidth={2.2} strokeLinecap="round" />
+      <line x1={-16} y1={9} x2={8} y2={9} stroke="#334155" strokeWidth={2.2} strokeLinecap="round" />
+    </g>
+  ) : null;
+
+// Separate observed-rates proportional horizontal bar chart (no bell curves, no shaded curve areas).
+type RatesChartProps = {
+  x: number;
+  title: string;
+  hitRate: number;
+  faRate: number;
+  panelOpacity: number;
+  hitLabelOpacity: number;
+  showHitNum: boolean;
+  hitFill: number;
+  faLabelOpacity: number;
+  showFaNum: boolean;
+  faFill: number;
+};
+const ObservedRatesChart: React.FC<RatesChartProps> = ({
+  x, title, hitRate, faRate, panelOpacity,
+  hitLabelOpacity, showHitNum, hitFill,
+  faLabelOpacity, showFaNum, faFill,
+}) => {
+  if (panelOpacity <= 0.01) return null;
+  const w = 824, y = 432, h = 548;
+  const barX = x + 42, barW = 740;
+  return (
+    <g opacity={panelOpacity}>
+      <rect x={x} y={y} width={w} height={h} rx={24} fill="#172234" stroke="#334155" strokeWidth={3} />
+      <Text x={barX} y={y + 60} size={44} align="start" weight={700} color={WHITE}>
+        {title}
+      </Text>
+      <line x1={barX} y1={y + 102} x2={barX + barW} y2={y + 102} stroke="#2B3B52" strokeWidth={2} />
+      {[0.25, 0.5, 0.75].map((frac) => (
+        <line
+          key={frac}
+          x1={barX + barW * frac}
+          y1={y + 198}
+          x2={barX + barW * frac}
+          y2={y + 486}
+          stroke="#26354C"
+          strokeWidth={2}
+          strokeDasharray="6 8"
+        />
+      ))}
+      <g opacity={hitLabelOpacity}>
+        <Text x={barX} y={y + 162} size={46} align="start" weight={700} color={GOLD}>
+          {showHitNum ? `Hits: ${hitRate}%` : "Hits"}
+        </Text>
+        <rect x={barX} y={y + 206} width={barW} height={78} rx={14} fill="#253348" />
+        {hitFill > 0 && (
+          <rect
+            x={barX}
+            y={y + 206}
+            width={Math.max(14, barW * (hitRate / 100) * hitFill)}
+            height={78}
+            rx={14}
+            fill={GOLD}
+          />
+        )}
+      </g>
+      <g opacity={faLabelOpacity}>
+        <Text x={barX} y={y + 354} size={46} align="start" weight={700} color={BLUE}>
+          {showFaNum ? `False alarms: ${faRate}%` : "False alarms"}
+        </Text>
+        <rect x={barX} y={y + 398} width={barW} height={78} rx={14} fill="#253348" />
+        {faFill > 0 && (
+          <rect
+            x={barX}
+            y={y + 398}
+            width={Math.max(14, barW * (faRate / 100) * faFill)}
+            height={78}
+            rx={14}
+            fill={BLUE}
+          />
+        )}
+      </g>
+    </g>
+  );
+};
+
+// Shared upper setup band for s07 and s08: Evans header + setting badge + 100 test scans folder in routine stream.
+type EvansSetupProps = {
+  sourceOpacity: number;
+  folderOpacity: number;
+  folderSize: number;
+  folderY: number;
+  folderLabelOpacity: number;
+  streamOpacity: number;
+  streamSweep?: number;
+  badgeText: string;
+  badgeWidth: number;
+  badgeOpacity: number;
+};
+const EvansSetupBand: React.FC<EvansSetupProps> = ({
+  sourceOpacity, folderOpacity, folderSize, folderY, folderLabelOpacity,
+  streamOpacity, streamSweep = 0, badgeText, badgeWidth, badgeOpacity,
+}) => {
+  const leftCols = range(9).map((i) => 148 + i * 76);
+  const rightCols = range(9).map((i) => 1164 + i * 76);
+  const rows = [250, 302];
+  return (
+    <>
+      <Ink>
+        <Text x={108} y={84} size={48} align="start" opacity={sourceOpacity}>
+          Evans et al. (2013)
+        </Text>
+        {badgeOpacity > 0.01 && (
+          <g opacity={badgeOpacity}>
+            <rect
+              x={960 - badgeWidth / 2}
+              y={132}
+              width={badgeWidth}
+              height={58}
+              rx={29}
+              fill={PANEL}
+              stroke="#475569"
+              strokeWidth={2.5}
+            />
+            <Text x={960} y={161} size={38} weight={700} color={WHITE}>
+              {badgeText}
+            </Text>
+          </g>
+        )}
+        {streamOpacity > 0.01 &&
+          rows.map((ry, rIdx) => (
+            <g key={ry}>
+              {leftCols.map((rx, cIdx) => {
+                const edgeFade = 0.34 + 0.24 * (cIdx / 8);
+                const lift = 0.28 * streamSweep;
+                return (
+                  <RoutineScanIcon
+                    key={`l-${rIdx}-${cIdx}`}
+                    x={rx}
+                    y={ry}
+                    opacity={streamOpacity * Math.min(0.95, edgeFade + lift)}
+                  />
+                );
+              })}
+              {rightCols.map((rx, cIdx) => {
+                const edgeFade = 0.34 + 0.24 * ((8 - cIdx) / 8);
+                const lift = 0.28 * streamSweep;
+                return (
+                  <RoutineScanIcon
+                    key={`r-${rIdx}-${cIdx}`}
+                    x={rx}
+                    y={ry}
+                    opacity={streamOpacity * Math.min(0.95, edgeFade + lift)}
+                  />
+                );
+              })}
+            </g>
+          ))}
+        <Text
+          x={960}
+          y={folderY + folderSize * 0.36}
+          size={38}
+          weight={700}
+          color={WHITE}
+          opacity={folderLabelOpacity}
+        >
+          100 test scans
+        </Text>
+      </Ink>
+      <Illustration
+        fullBleed
+        poses={[{src: "mammogram_folder_stack.png"}]}
+        opacity={folderOpacity}
+        x={960 - folderSize * 0.496}
+        y={folderY - folderSize * 0.323}
+        width={folderSize}
+        height={folderSize * 941 / 1671}
+      />
+    </>
+  );
+};
+
+const s07_evans_routine: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const c2013 = at("2013");
+  const cReported = at("reported");
+  const c100 = at("100");
+  const cRoutine = at("to routine");
+  const cCounting = at("Counting all");
+  const cAbout1 = at("about 1");
+  const c14 = at("14");
+  const cHitRate = at("hit rate");
+  const c70 = at("70");
+  const cFalseAlarm = at("false alarm");
+  const c20 = at("20");
+
+  const tuck = move(f, cRoutine, 28);
+  const folderSize = lerp(520, 265, tuck);
+  const folderY = lerp(475, 276, tuck);
+  const streamSweep = pulse(f, cCounting, 44);
+
+  return (
+    <Stage>
+      <EvansSetupBand
+        sourceOpacity={reveal(f, c2013, 12)}
+        folderOpacity={reveal(f, cReported, 18)}
+        folderSize={folderSize}
+        folderY={folderY}
+        folderLabelOpacity={reveal(f, c100, 12)}
+        streamOpacity={tuck}
+        streamSweep={streamSweep}
+        badgeText="Routine clinic · About 1% cancer"
+        badgeWidth={700}
+        badgeOpacity={reveal(f, cAbout1, 14)}
+      />
+      <Ink>
+        <ObservedRatesChart
+          x={108}
+          title="Routine clinic · 14 doctors"
+          hitRate={70}
+          faRate={20}
+          panelOpacity={reveal(f, c14, 14)}
+          hitLabelOpacity={reveal(f, cHitRate, 10)}
+          showHitNum={f >= c70}
+          hitFill={fillBar(f, c70, 24)}
+          faLabelOpacity={reveal(f, cFalseAlarm, 10)}
+          showFaNum={f >= c20}
+          faFill={fillBar(f, c20, 22)}
+        />
+      </Ink>
+    </Stage>
+  );
+};
+
+const s08_evans_lab: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const cLater = at("Later");
+  const cSix = at("six");
+  const cSame = at("same test scans");
+  const c50 = at("50");
+  const cInLab = at("In the lab");
+  const cHitRate = at("hit rate");
+  const c88 = at("88");
+  const cFalseAlarm = at("false alarm");
+  const c27 = at("27");
+
+  const dimClinic = move(f, cLater, 22);
+  const clearStream = move(f, cSame, 26);
+  const showLabBadge = f >= cSix;
+  const show50 = f >= c50;
+  const badgeText = !showLabBadge
+    ? "Routine clinic · About 1% cancer"
+    : show50
+      ? "Lab test · 6 doctors · 50% cancer"
+      : "Lab test · 6 doctors";
+  const badgeWidth = !showLabBadge ? 700 : show50 ? 690 : 420;
+  const folderSize = lerp(265, 290, clearStream);
+
+  return (
+    <Stage>
+      <EvansSetupBand
+        sourceOpacity={1}
+        folderOpacity={1}
+        folderSize={folderSize}
+        folderY={276}
+        folderLabelOpacity={1}
+        streamOpacity={1 - clearStream}
+        badgeText={badgeText}
+        badgeWidth={badgeWidth}
+        badgeOpacity={1}
+      />
+      <Ink>
+        <ObservedRatesChart
+          x={108}
+          title="Routine clinic · 14 doctors"
+          hitRate={70}
+          faRate={20}
+          panelOpacity={lerp(1, 0.58, dimClinic)}
+          hitLabelOpacity={1}
+          showHitNum
+          hitFill={1}
+          faLabelOpacity={1}
+          showFaNum
+          faFill={1}
+        />
+        <ObservedRatesChart
+          x={988}
+          title="Lab test · 6 doctors"
+          hitRate={88}
+          faRate={27}
+          panelOpacity={reveal(f, cInLab, 14)}
+          hitLabelOpacity={reveal(f, cHitRate, 10)}
+          showHitNum={f >= c88}
+          hitFill={fillBar(f, c88, 24)}
+          faLabelOpacity={reveal(f, cFalseAlarm, 10)}
+          showFaNum={f >= c27}
+          faFill={fillBar(f, c27, 22)}
+        />
+      </Ink>
+    </Stage>
+  );
+};
+
+// Unnumbered equal-width hypothesis bell curves for s09 (strictly separate from observed rates).
+const hAxis = 738;
+const hHeight = 310;
+const hBell = (mu: number) =>
+  range(413)
+    .map((i) => {
+      const x = 136 + i * 4;
+      const y = hAxis - hHeight * density(x, mu);
+      return (i ? "L" : "M") + x + " " + y.toFixed(2);
+    })
+    .join(" ");
+const hCurves = [leftPeak, rightPeak].map((mu, i) => ({
+  mu,
+  path: hBell(mu),
+  color: i ? GOLD : BLUE,
+  name: i ? "Cancer" : "No cancer",
+  cx: i ? 1520 : 380,
+}));
+
+const s09_evans_limits: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const cStricter = at("stricter");
+  const cOnlySix = at("Only six");
+  const cSix = at("six");
+  const cFaDiff = at("false alarm difference");
+  const cDiffered = at("differed");
+  const cStudyAlone = at("study alone");
+  const cVisual = at("Visual");
+  const cStricterCutoffs = at("stricter cutoffs");
+
+  const shiftRight = move(f, cStricter, 36);
+  const dimOut = move(f, cOnlySix, 22);
+  const reBright = move(f, cVisual, 22);
+  const curveOpacity = lerp(1, 0.36, dimOut) + 0.38 * reBright;
+  const arrowOpacity = lerp(1, 0.38, dimOut) + 0.62 * reBright;
+  const arrowPulse = pulse(f, cStricterCutoffs, 42);
+
+  const qMark = reveal(f, cFaDiff, 12);
+  const lim1 = reveal(f, cSix, 12);
+  const lim2 = reveal(f, cFaDiff, 12);
+  const lim3 = reveal(f, cDiffered, 12);
+  const limPulse = pulse(f, cStudyAlone, 92);
+  const search = reveal(f, cVisual, 18);
+
+  const lenientX = 860;
+  const strictX = lerp(lenientX, 1110, shiftRight);
+  const arrowTipX = lerp(lenientX + 18, 1094, shiftRight);
+
+  return (
+    <Stage>
+      <Ink>
+        <Text x={108} y={84} size={48} align="start">
+          Evans et al. (2013)
+        </Text>
+
+        {/* Separate compact upper observed-rates strip */}
+        <rect x={108} y={128} width={1704} height={116} rx={18} fill="#172234" stroke="#334155" strokeWidth={2.5} />
+        <line x1={960} y1={144} x2={960} y2={228} stroke="#334155" strokeWidth={2} />
+
+        <Text x={140} y={162} size={38} align="start" weight={700} color={WHITE}>
+          Routine clinic · 14 doctors
+        </Text>
+        <Text x={140} y={212} size={38} align="start" weight={700} color={GOLD}>
+          Hits 70%
+        </Text>
+        <Text x={324} y={212} size={38} align="start" weight={700} color={SOFT}>
+          ·
+        </Text>
+        <Text x={352} y={212} size={38} align="start" weight={700} color={BLUE}>
+          False alarms 20%
+        </Text>
+        {qMark > 0.01 && (
+          <g opacity={qMark}>
+            <circle cx={726} cy={212} r={24} fill={BG} stroke={SLATE} strokeWidth={3} />
+            <Text x={726} y={212} size={36} weight={700} color={WHITE}>
+              ?
+            </Text>
+          </g>
+        )}
+
+        <Text x={992} y={162} size={38} align="start" weight={700} color={WHITE}>
+          Lab test · 6 doctors
+        </Text>
+        <Text x={992} y={212} size={38} align="start" weight={700} color={GOLD}>
+          Hits 88%
+        </Text>
+        <Text x={1176} y={212} size={38} align="start" weight={700} color={SOFT}>
+          ·
+        </Text>
+        <Text x={1204} y={212} size={38} align="start" weight={700} color={BLUE}>
+          False alarms 27%
+        </Text>
+        {qMark > 0.01 && (
+          <g opacity={qMark}>
+            <circle cx={1578} cy={212} r={24} fill={BG} stroke={SLATE} strokeWidth={3} />
+            <Text x={1578} y={212} size={36} weight={700} color={WHITE}>
+              ?
+            </Text>
+          </g>
+        )}
+
+        {/* Unnumbered overlapping bell curves illustrating the cutoff hypothesis */}
+        <g opacity={curveOpacity}>
+          <Text x={115} y={296} size={38} align="start" color="#7B8CA3" weight={500}>
+            Schematic model
+          </Text>
+          {hCurves.map(({mu, path, color, cx, name}) => {
+            const area = `${path} V${hAxis} H136 Z`;
+            return (
+              <g key={mu}>
+                <path d={area} fill={color} opacity={0.09} />
+                <path d={path} fill="none" stroke={color} strokeWidth={8} strokeLinejoin="round" />
+                <Text x={cx} y={478} color={color} size={46} weight={700}>
+                  {name}
+                </Text>
+              </g>
+            );
+          })}
+          <path
+            d={`M127 ${hAxis}H1793l-21 -14m21 14l-21 14`}
+            stroke={WHITE}
+            strokeWidth={6}
+            fill="none"
+            strokeLinejoin="round"
+          />
+          <Text x={127} y={794} size={38} weight={500} align="start">
+            Less evidence
+          </Text>
+          <Text x={1793} y={794} size={38} weight={500} align="end">
+            More evidence
+          </Text>
+        </g>
+
+        {/* Two unnumbered soft-coral cutoff positions and rightward arrow */}
+        <g opacity={arrowOpacity}>
+          <path
+            d={`M${lenientX} 394V752`}
+            stroke={CORAL}
+            strokeWidth={6}
+            strokeDasharray="12 10"
+            opacity={0.85}
+          />
+          <path
+            d={`M${strictX} 394V752`}
+            stroke={CORAL}
+            strokeWidth={8 + 3 * arrowPulse}
+          />
+          <path d={`M${strictX - 15} 388h30l-15 18z`} fill={CORAL} />
+          {shiftRight > 0.08 && (
+            <g>
+              <path
+                d={`M${lenientX + 16} 372H${arrowTipX}`}
+                stroke={CORAL}
+                strokeWidth={7 + 3 * arrowPulse}
+                strokeLinecap="round"
+                fill="none"
+              />
+              <path
+                d={`M${arrowTipX - 20} 355l20 17-20 17`}
+                stroke={CORAL}
+                strokeWidth={7 + 3 * arrowPulse}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+            </g>
+          )}
+          <rect x={645} y={278} width={680} height={60} rx={12} fill={BG} opacity={reveal(f, cStricter, 10)} />
+          <Text x={985} y={308} size={44} color={CORAL} weight={700} opacity={reveal(f, cStricter, 10)}>
+            One possibility: stricter cutoff
+          </Text>
+        </g>
+      </Ink>
+
+      {/* Compact neutral limit bar centered cleanly beneath the evidence axis */}
+      {lim1 > 0.01 && (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 108,
+            top: 852,
+            width: 1704,
+            height: 80,
+            borderRadius: 18,
+            backgroundColor: "#172234",
+            border: `3px solid ${limPulse > 0.05 ? WHITE : SLATE}`,
+            boxShadow: limPulse > 0.05 ? `0 0 0 ${Math.round(3 * limPulse)}px rgba(248,250,252,0.28)` : "none",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 16,
+            padding: "0 28px",
+            boxSizing: "border-box",
+            opacity: lim1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span style={{fontSize: 36, fontWeight: 600, color: WHITE}}>
+            Limits: 6 lab doctors
+          </span>
+          {lim2 > 0.01 && (
+            <span style={{fontSize: 36, fontWeight: 600, color: WHITE, opacity: lim2}}>
+              · false-alarm difference uncertain
+            </span>
+          )}
+          {lim3 > 0.01 && (
+            <span style={{fontSize: 36, fontWeight: 600, color: WHITE, opacity: lim3}}>
+              · clinic differs from lab
+            </span>
+          )}
+        </div>
+      )}
+
+      {search > 0.01 && (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.safeMarginX,
+            top: 970,
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.medium,
+            color: SLATE,
+            opacity: 0.78 * search,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Horowitz (2017)
+        </div>
+      )}
+    </Stage>
+  );
+};
+
+const s10_return_and_close: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const expand=move(f,at("hits alone"),36);
+  const bracket=move(f,at("Compare"),29);
+  const light=pulse(f,at("hit rate"),62);
+  return <Stage>
+    <Desk closing/>
+    <Ink>
+      {["Listener A","Listener B"].map((label,i)=>{
+        const cx = i ? 1480 : 440;
+        const hitX = lerp(cx, cx - 145, expand);
+        const faX = cx + 125;
+        const barHeight = i ? 54 : 92;
+        return <g key={i}>
+          <Text x={cx} y={968} size={51}>{label}</Text>
+          <Text x={hitX} y={84} color={GOLD} size={38}>Hit rate</Text>
+          <rect x={hitX-75} y={116} width={150} height={108} rx={12} fill={TRACK}/>
+          <rect x={hitX-75} y={224-barHeight} width={150} height={barHeight} rx={10} fill={GOLD}/>
+          <g opacity={progress(expand,0.88,0.12)}>
+            <Text x={faX} y={84} color={BLUE} size={38}>False-alarm rate</Text>
+            <rect x={faX-75} y={116} width={150} height={108} rx={12} fill={PANEL} stroke={BLUE} strokeWidth={4}/>
+            <Text x={faX} y={170} size={66}>?</Text>
+          </g>
+          <Bracket x={cx-228} right={cx+208} y={248} height={12} color={WHITE} amount={bracket} thickness={4+5*light}/>
+        </g>;
+      })}
+    </Ink>
+  </Stage>;
+};
+
+const s11_end_card: React.FC = () => {
+  const {timeline}=useScene();
+  return <Stage>
+    <EndCard accentHex={TEAL} showLines={false} hereSuffix={` — ${timeline.ladder?.here_tag ?? "this level"}`}
+      hereFontSize={53} otherFontSize={45} otherLabelMuted otherRowOpacity={0.80}
+      rowPadding="34px 44px" rowGap={19} initialHeadlineY={454} headlineMaxWidth={1170}
+      headlineFontSize={68} stripTop={315} enterAtFrame={-12}
+      liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}/>
+  </Stage>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_paired_rates,
+  s03_overlapping_curves,
+  s04_sensitivity_and_criterion,
+  s05a_hold_prompt,
+  s05b_hold_silent,
+  s06_payoff_and_tieback,
+  s07_evans_routine,
+  s08_evans_lab,
+  s09_evans_limits,
+  s10_return_and_close,
+  s11_end_card,
+};
+
