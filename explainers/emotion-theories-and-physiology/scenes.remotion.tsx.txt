@@ -1,0 +1,594 @@
+import React from "react";
+import {
+  COLORS, FONT, FRAME, CountdownRing, EndCard, Img, SceneFrame, easeInOutCubic, fadeIn, lerp,
+  progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const bg = "#10141A", panel = "#1C232D", edge = "#394452";
+const coral = "#F87171", teal = "#2DD4BF", gold = "#F59E0B";
+const white = "#F8FAFC", gray = "#94A3B8";
+type Children = { children?: React.ReactNode };
+const Stage = ({children}: Children) => <SceneFrame background={bg}>{children}</SceneFrame>;
+const Layer = ({children, opacity=1}: Children & {opacity?:number}) =>
+  <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0,opacity}}>
+    {children}
+  </svg>;
+
+const move = (f:number, start:number, n=15) => easeInOutCubic(progress(f,start,n));
+const beat = (f:number, start:number, n=18) => Math.sin(Math.PI*progress(f,start,n))**2;
+const pulse = (f:number, period=17) => 1+.15*beat(f%period,0,period*.58);
+const pos = (x:number,y:number,width:number,height:number):React.CSSProperties =>
+  ({position:"absolute",left:x,top:y,width,height});
+
+function Text({x,y,size=44,c=white,a=1,wt=700,align="middle",children}:Children & {
+  x:number;y:number;size?:number;c?:string;a?:number;wt?:number;align?:string;
+}) {
+  if(a<=0) return null;
+  return <text x={x} y={y} dy=".34em" fontSize={size} fontWeight={wt} textAnchor={align}
+    fill={c} opacity={a}>{children}</text>;
+}
+function Box({x,y,w,h,c=edge,fill=panel,r=24,sw=3,a=1}:{
+  x:number;y:number;w:number;h:number;c?:string;fill?:string;r?:number;sw?:number;a?:number;
+}) {
+  return <rect x={x-w/2} y={y-h/2} width={w} height={h} rx={r} fill={fill}
+    stroke={c} strokeWidth={sw} opacity={a}/>;
+}
+function Tag({x,y,w,c=white,size=40,a=1,children}:Children & {
+  x:number;y:number;w:number;c?:string;size?:number;a?:number;
+}) {
+  return <g opacity={a}><Box x={x} y={y} w={w} h={size+40} r={18} c={c} fill={c+"10"}/>
+    <Text x={x} y={y} size={size} c={c}>{children}</Text></g>;
+}
+function Stroke({d,c=white,sw=6,a=1,dash}:{
+  d:string;c?:string;sw?:number;a?:number;dash?:string;
+}) {
+  return <path d={d} stroke={c} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round"
+    fill="none" opacity={a} strokeDasharray={dash}/>;
+}
+function Heart({x,y,s=1,a=1}:{x:number;y:number;s?:number;a?:number}) {
+  return <g transform={`translate(${x} ${y}) scale(${s})`} opacity={a}>
+    <path fill={coral} d="M0 44 C-17 30 -54 6 -54 -18 C-54 -48 -19 -57 0 -34 C19 -57 54 -48 54 -18 C54 6 17 30 0 44Z"/>
+    <Stroke d="M-36 -5 H-18 L-9 -22 L3 12 L13 -5 H34" sw={5} c={bg}/>
+  </g>;
+}
+function Drop({x,y,s=1}:{x:number;y:number;s?:number}) {
+  return <g transform={`translate(${x} ${y}) scale(${s})`}>
+    <path fill={gray} d="M0 -56 C-10 -37 -42 -7 -42 11 A42 42 0 0 0 42 11 C42 -7 10 -37 0 -56Z"/>
+    <Stroke d="M-24 9 Q-24 28 -6 32" c={bg} sw={6}/>
+  </g>;
+}
+function Info({x,y,misleading=false}:{x:number;y:number;misleading?:boolean}) {
+  return <g transform={`translate(${x} ${y}) rotate(${misleading?-20:0})`}>
+    <circle r={32} fill={teal}/><circle cy={-14} r={4.7} fill={bg}/>
+    <Stroke d="M-4 -2 H1 V15 M-5 15 H7" sw={7} c={bg}/>
+    {misleading && <Stroke d="M-28 28 L28 -28" sw={6} c={bg}/>}
+  </g>;
+}
+const source = "Schachter & Singer (1962)";
+const Credit = ({children=source,a=1}:Children & {a?:number}) =>
+  <Text x={1800} y={988} align="end" size={36} wt={500} c={gray} a={a}>{children}</Text>;
+const laterAuthors = "Marshall & Zimbardo · Maslach";
+const allAuthors = "Schachter & Singer · " + laterAuthors;
+function SourceLine({children,top=970,a=1}:Children & {top?:number;a?:number}){
+  return <div data-safe-check="true" style={{
+    position:"absolute",right:FRAME.safeMarginX,top,textAlign:"right",whiteSpace:"nowrap",
+    color:COLORS.inkMuted,fontSize:FONT.size.label,fontWeight:FONT.weight.medium,opacity:.78*a,
+  }}>{children}</div>;
+}
+
+// Crop only the empty right part of the illustrations. All bench positions
+// use the same coordinates in the 1920 px masters, including the disc landing.
+function Picture({src,x,y,w,h,a=1}:{src:string;x:number;y:number;w:number;h:number;a?:number}) {
+  const {mediaSrc}=useScene();
+  return <Img src={mediaSrc(src)!} style={{...pos(x,y,w,h),opacity:a}}/>;
+}
+function Room({x,y,w,a=1}:{x:number;y:number;w:number;a?:number}) {
+  const h=w*.925;
+  return <div style={{...pos(0,0,1920,1080),opacity:a}}>
+    <div style={{...pos(x-w/2,y-h/2,w,h),borderRadius:24,overflow:"hidden"}}>
+      <Picture src="col_actor_waiting_room.png" x={0} y={0} w={h*16/9} h={h}/>
+    </div>
+    <Layer>
+      <Box x={x} y={y} w={w} h={h} c={gold} sw={4} fill="none"/>
+      <Text x={x} y={y+h/2+37} c={gray} wt={500} size={36}>Illustration</Text>
+    </Layer>
+  </div>;
+}
+type BenchProps={
+  x:number;y:number;w:number;pose:"a"|"b";change?:number;
+  flight?:number;heart?:number;scale?:number;thought?:number;emphasis?:number;outline?:number;
+};
+function Bench({x,y,w,pose,change=0,flight,heart=0,scale=1,thought=0,emphasis=0,outline=0}:BenchProps){
+  const k=w/1360,h=1080*k;
+  const u=flight??0;
+  const discX=884+1350*(1-Math.min(1,u))**1.2;
+  const discY=621-315*(1-Math.min(1,u*u))-35*beat(u,1,.45);
+  return <>
+    <div style={{...pos(x,y,w,h),borderRadius:32,overflow:"hidden"}}>
+      {change<1&&<Picture src={`col_student_pose_${pose}.png`} x={0} y={0} w={1920*k} h={h}/>}
+      {change>0&&<Picture src={`col_student_pose_${pose==="a"?"b":"c"}.png`} x={0} y={0} w={1920*k} h={h} a={change}/>}
+    </div>
+    {flight!==undefined&&flight>0&&change<1&&<Picture src="frisbee.png"
+       x={x+(discX-103)*k} y={y+(discY-43)*k} w={208*k} h={82*k} a={1-change}/>}
+    <Layer>
+      <Box x={x+w/2} y={y+h/2} w={w} h={h} r={32} fill="none" sw={6} c={teal} a={outline}/>
+      <Heart x={x+746*k} y={y+254*k} a={heart} s={k*1.2*scale}/>
+      <Tag x={x+1030*k+Math.max(0,300-420*k)} y={y+134*k} w={Math.max(300,420*k)+emphasis*18}
+        size={Math.max(38,54*k)+emphasis*3} c={teal} a={thought}>Another disc?</Tag>
+    </Layer>
+  </>;
+}
+const q1="In a playful room,", q2="that made hearts race", q3="make people feel happier?";
+function s01_hook_and_question(){
+  const {at,frame:f}=useScene();
+  const start=at("frisbee"),hit=at("hits"),jolt=at("Your heart"),pounds=at("heart pounds");
+  const thought=at("another disc"), shift=move(f,at("another disc",{end:true}),18);
+  const room=fadeIn(f,at("In a playful"),10),shot=at("did"),race=at("made hearts race");
+  const heartScale=pulse(f-pounds);
+  const w=lerp(1210,876,shift);
+  return <Stage>
+    <Bench x={lerp(355,104,shift)} y={540-w*1080/2720} w={w} pose="a"
+      change={move(f,jolt,7)} flight={(f-start)/(hit-start)}
+      heart={fadeIn(f,pounds)} scale={heartScale}
+      thought={fadeIn(f,thought)} emphasis={beat(f,thought)}/>
+    <Room x={1400} y={405} w={535} a={room}/>
+    <Layer>
+      <Text x={542} y={104} size={72} a={progress(shift,.45,.55)}>Two-Factor Theory</Text>
+      <Text x={1400} y={104} size={62} c={gold} a={room}>Experiment</Text>
+      <g transform="translate(1503 246) rotate(45)" opacity={fadeIn(f,shot-1,5)}>
+        <Stroke d="M-14 -45 H14 M0 -45 V-27 M-22 -27 H22 M-13 -27 V23 H13 V-27
+          M-13 -12 H-3 M-13 0 H-3 M0 23 V48" sw={5}/>
+      </g>
+      <Heart x={1602} y={246} s={.72*heartScale} a={fadeIn(f,race,5)}/>
+      <Text x={1040} y={778} size={54} align="start" a={room}>{f<shot?q1:q1+" did a shot"}</Text>
+      <Text x={1400} y={850} size={54} a={fadeIn(f,at("that made"))}>{q2}</Text>
+      <Text x={1400} y={922} size={54} a={fadeIn(f,at("make people"))}>{q3}</Text>
+    </Layer>
+  </Stage>;
+}
+
+function s02_topic_and_tangle(){
+  const {at,frame:f}=useScene();
+  const title=fadeIn(f,at("two-factor theory"),11),ex=move(f,at("It says"),18);
+  const body=at("bodily arousal"),read=at("label from"),daily=at("Daily life");
+  const diagram=move(f,daily,14),mix=move(f,at("mixes"),16),label=move(f,at("that label"),13);
+  const apart=move(f,at("separate"),21);
+  const left=1040-apart*65,right=1495+apart*65;
+  return <Stage>
+    <Layer>
+      <Text x={960} y={lerp(396,150,ex)} size={lerp(164,100,ex)} a={title*(1-diagram)}>Two-Factor Theory</Text>
+      <g opacity={1-progress(ex,0,.5)}>
+        <Text x={960} y={580} size={67} wt={500}>In a playful room, did a shot that made</Text>
+        <Text x={960} y={664} size={67} wt={500}>hearts race make people feel happier?</Text>
+      </g>
+    </Layer>
+    <div style={{...pos(0,0,1920,1080),opacity:progress(ex,.86,.14)}}>
+      <Bench x={lerp(246,102,diagram)} y={lerp(250,288,diagram)} w={lerp(948,618,diagram)} pose="b"/>
+    </div>
+    <Layer>
+      <g opacity={1-diagram}>
+        <Heart x={1310} y={470} s={1.25+.25*beat(f,body)} a={fadeIn(f,body)}/>
+        <Text x={1560} y={470} size={46} c={coral} a={fadeIn(f,body)}>Bodily arousal</Text>
+        <Tag x={1492} y={698} w={480+20*beat(f,read)} size={55} c={teal} a={fadeIn(f,read)}>Another disc?</Tag>
+      </g>
+      <Text x={108} y={974} size={38} align="start" c={gray} wt={500} a={diagram}>Schematic</Text>
+      <g opacity={mix}>
+        <Box x={left} y={365} w={382} h={200} c={coral}/>
+        <Heart x={left} y={324} s={.76}/>
+        <Text x={left} y={410} c={coral} size={44}>Bodily arousal</Text>
+      </g>
+      <g opacity={label}>
+        <Box x={right} y={365} w={410} h={200} c={teal}/>
+        <Text x={right} y={335} c={teal} size={46}>Label from</Text>
+        <Text x={right} y={395} c={teal} size={46}>the situation</Text>
+        <g opacity={1-apart}>
+          <Stroke d="M1242 365 h36 M1260 347 v36"/>
+          <Stroke d="M1040 466 V536 Q1040 558 1062 558 H1268" c={coral}/>
+          <Stroke d="M1495 466 V536 Q1495 558 1473 558 H1268" c={teal}/>
+          <Stroke d="M1268 558 V645 M1248 625 L1268 645 L1288 625"/>
+        </g>
+        <Box x={1268} y={735} w={552} h={140} c={white} a={1-.7*apart}/>
+        <Text x={1268} y={735} size={62} a={1-.6*apart}>Emotion</Text>
+      </g>
+    </Layer>
+  </Stage>;
+}
+
+// The same seats, treatment icons and colors carry through both comparisons.
+const seats=[807,1208,1609];
+const names=["Epinephrine","Epinephrine","Saltwater"];
+const conditions=["(warned)","(unwarned)",""];
+function Bracket({x1,x2,y,c,t=1,below=false}:{x1:number;x2:number;y:number;c:string;t?:number;below?:boolean}){
+  const v=below?-26:26,m=(x1+x2)/2;
+  return <g opacity={t}>
+    <Stroke d={`M${x1} ${y+v} V${y} H${lerp(x1,m,t)} M${x2} ${y+v} V${y} H${lerp(x2,m,t)}`} c={c} sw={7}/>
+  </g>;
+}
+function Board({compact=1,groups=1,drug=1,salt=1,placebo=1,warn=1,sideEffects=1,unwarn=1,none=1,
+  fast=1,compare=0,constant=0,link=0,actor=1,playful=1,year=1,authors=1,credit=0}:{
+  compact?:number;groups?:number;drug?:number;salt?:number;placebo?:number;warn?:number;sideEffects?:number;
+  unwarn?:number;none?:number;fast?:number;compare?:number;constant?:number;link?:number;
+  actor?:number;playful?:number;year?:number;authors?:number;credit?:number;
+}){
+  const rx=lerp(575,345,compact), ry=lerp(492,447,compact);
+  return <>
+    <Room x={rx} y={ry} w={lerp(902,476,compact)}/>
+    <Layer>
+      <Text x={lerp(1410,960,compact)} y={lerp(409,116,compact)} size={lerp(85,72,compact)}
+        c={gold} a={playful}>Playful room</Text>
+      <Text x={1410} y={522} size={54} a={actor*(1-compact)}>Cheerful actor</Text>
+      <g opacity={credit}>
+        <Credit a={year}>{authors ? source : "1962"}</Credit>
+      </g>
+      <g opacity={link}>
+        <Stroke c={gold} d="M345 225 V192 H1609 V254 M1208 192 V254" sw={5}/>
+        {[1208,1609].map(x=><circle key={x} cx={x} cy={254} r={8} fill={gold}/>)}
+      </g>
+      {seats.map((x,i)=>{
+        const active=i!==2, t=active?groups:salt, accent=active?coral:gray;
+        return <g key={x} opacity={t*(1-.57*(i===2?compare:i===0?constant:0))}
+          transform={`translate(0 ${(1-t)*50})`}>
+          <Box x={x} y={490} w={376} h={454} c={accent} sw={4}/>
+          {active?<Heart x={x-(i===0?47*warn:0)} y={360} s={fast}/>:<Drop x={x} y={360}/>}
+          {i===0&&<g opacity={warn}><Info x={x+65} y={358}/></g>}
+          <Text x={x} y={478} size={47} c={accent} a={active?drug:1}>{names[i]}</Text>
+          <Text x={x} y={537} size={42} a={[warn,unwarn,placebo][i]}>{i===2?"(placebo)":conditions[i]}</Text>
+          <g opacity={i===0?sideEffects:none}>
+            <Stroke d={`M${x-150} 592 h300`} c={edge} sw={3}/>
+            <Text x={x} y={652} size={36} wt={600} c={i===0?teal:white}>
+              {i===0?"Side effects":"Told to expect none"}
+            </Text>
+          </g>
+        </g>;
+      })}
+    </Layer>
+  </>;
+}
+function s03_1962_three_groups(){
+  const {frame:f,at}=useScene();
+  const groups=at("Two got"),speed=at("speeds");
+  const warned=at("Warned students");
+  return <Stage>
+    <Board year={fadeIn(f,at("1962"))} authors={Number(f>=at("Schachter"))} credit={1}
+      playful={fadeIn(f,at("Playful Room"))} actor={fadeIn(f,at("cheerful"))}
+      compact={move(f,groups,19)} groups={move(f,groups+16,13)}
+      fast={f<speed?1:pulse(f-speed)} drug={fadeIn(f,at("epinephrine"))}
+      salt={move(f,at("saltwater shot"))} placebo={fadeIn(f,at("placebo"))}
+      warn={fadeIn(f,warned)} sideEffects={fadeIn(f,at("side effects"))} unwarn={fadeIn(f,at("unwarned"))}
+      none={fadeIn(f,at("told to expect none"))}/>
+  </Stage>;
+}
+function ScoreTitle({t=1,a=1}:{t?:number;a?:number}){
+  const y=lerp(876,94,t), layout=t<.5?0:1;
+  return <g opacity={a}>
+    <Box x={960} y={y} w={lerp(876,1020,t)} h={lerp(180,72,t)} c={gold} fill="#261F16"/>
+    <g opacity={Math.max(.8,Math.abs(2*t-1))}>
+    <Text x={lerp(960,707,layout)} y={y-36*(1-layout)} size={lerp(55,43,layout)} c={gold}>Average mood score</Text>
+    <Stroke d={`M948 ${y-20} v40`} sw={3} c={gold} a={layout}/>
+    <Text x={lerp(960,1200,layout)} y={y+37*(1-layout)} size={lerp(46,39,layout)} wt={500}>Happiness − irritation</Text>
+    </g>
+  </g>;
+}
+function s04_comparisons_and_score(){
+  const {frame:f,at}=useScene();
+  const salt=at("saltwater group"),rate=at("Students rated"),same=at("same shot");
+  const first=move(f,0,12)*(1-move(f,salt,9)),second=move(f,salt,14)*(1-move(f,rate,9));
+  const joined=move(f,at("counted against"),18),score=move(f,at("mood scores"),13);
+  const narrow=move(f,at("higher"),13);
+  return <Stage>
+    <Board compare={first} constant={second} link={fadeIn(f,at("shared"))*second}
+      fast={1+.21*beat(f,same,22)}/>
+    <Layer>
+      <Bracket x1={807} x2={1208} y={788} c={teal} below t={first*move(f,same)}/>
+      <Text x={1007} y={855} size={51} c={teal} a={first*fadeIn(f,at("testing"))}>Tests warning</Text>
+      <Bracket x1={1208} x2={1609} y={788} c={gray} below t={second}/>
+      <Text x={1408} y={855} size={49} c={gray} a={second*fadeIn(f,at("holding"))}>Holds room constant</Text>
+      <g opacity={1-narrow}>
+        <Tag x={lerp(656,739,joined)} y={864} w={378} size={48} c={gold} a={fadeIn(f,at("happiness"))}>Happiness</Tag>
+        <Tag x={lerp(1264,1181,joined)} y={864} w={378} size={48} c={gold} a={fadeIn(f,at("irritation"))}>Irritation</Tag>
+        <Text x={960} y={862} c={gold} size={61} a={joined}>−</Text>
+      </g>
+      <ScoreTitle t={0} a={score}/>
+    </Layer>
+  </Stage>;
+}
+
+// All results use the same pixels per mood point. The baseline travels with
+// all three bars when the choice tray retires, never with an individual value.
+const scores=[.98,1.78,1.61],unit=217;
+const choices=["Lower","About the same","Higher"];
+type PlotProps={
+  values?:number[];alpha?:number[];two?:number;raised?:number;question?:number;prompt?:number;
+  reference?:number;detail?:number;gap?:number;sig?:number;nullGap?:number;nullSig?:number;
+  side?:number;cover?:number;title?:number;intro?:number;sourceOpacity?:number;
+};
+function Plot({values=[1,1,1],alpha=[1,1,1],two=0,raised=0,question=0,prompt=0,reference=0,
+  detail=0,gap=0,sig=0,nullGap=0,nullSig=0,side=0,cover=0,title=1,intro=1,sourceOpacity=1}:PlotProps){
+  const base=lerp(749,630,raised),left=lerp(400,772,side),step=lerp(560,416,side);
+  const xs=[left-720*two,lerp(left+step,594,two),lerp(left+2*step,1326,two)];
+  const w=lerp(262,222,side)+126*two, a=xs[0],b=xs[1],c=xs[2],top=base-unit*scores[1];
+  const warnCenter=(a+b)/2-66, saltCenter=(b+c)/2+66;
+  return <Layer>
+    <ScoreTitle t={intro} a={title}/>
+    <g opacity={progress(intro,.75,.25)}>
+      <Stroke d={`M${lerp(160,577,side)+95*two} ${base} H${1760-95*two}`} sw={5} c={gray}/>
+      {xs.map((x,i)=>{
+        const ink=i===2?gray:coral, h=unit*scores[i]*values[i];
+        const visible=alpha[i]*(i===0?1-progress(two,0,.16):1);
+        if(visible<=0)return null;
+        return <g key={i} opacity={visible}>
+          {h>0&&<g>
+            <rect x={x-w/2} y={base-h} width={w} height={h} rx={Math.min(10,h/2)} fill={ink} fillOpacity={.8}/>
+            <rect x={x-w/2} y={base-h} width={w} height={Math.min(10,h)} rx={4} fill={ink}/>
+            <Text x={x} y={base-h-50} size={75} a={Math.min(1,values[i]*6)}>{scores[i].toFixed(2)}</Text>
+          </g>}
+          {i===2&&<Text x={x} y={base-159} size={122} a={question}>?</Text>}
+          <Text x={x} y={base+55} size={lerp(48,45,side)} c={ink}>{names[i]}</Text>
+          {i!==2&&<Text x={x} y={base+111} size={42} wt={500}>{conditions[i]}</Text>}
+        </g>;
+      })}
+      <Text x={c} y={base-286} size={40} a={prompt}>Compared with unwarned</Text>
+      {reference>0&&<Stroke d={`M${b+w/2} ${top} H${lerp(b+w/2,c-w/2+40,reference)}`} dash="12 14" sw={4}/>}
+      <g opacity={alpha[0]}>
+        <Bracket x1={a} x2={b-14} y={239} t={gap} c={teal}/>
+        <Text x={warnCenter} y={188} size={lerp(46,39,side)} c={teal} a={sig}>Statistically significant</Text>
+      </g>
+      <g opacity={alpha[2]}>
+        <Bracket x1={b+14} x2={c} y={239} t={nullGap} c={gray}/>
+        <Text x={saltCenter} y={188} size={lerp(43,36,side)} c={gray} a={nullSig}>Not statistically significant</Text>
+      </g>
+      <Text x={960} y={92} c={teal} size={43} wt={500} a={detail}>A gap this large is unlikely if warnings have no effect</Text>
+      {cover>0&&<g>
+        <rect x={1810-(1810-b-6)*cover} y={125} width={(1810-b-6)*cover} height={150} fill={bg} fillOpacity={.98}/>
+        <rect x={1810-(1810-saltCenter+65)*cover} y={275} width={(1810-saltCenter+65)*cover} height={640} fill={bg} fillOpacity={.98}/>
+      </g>}
+      <Credit a={sourceOpacity}/>
+    </g>
+  </Layer>;
+}
+function Tray({show=[1,1,1],lit=[0,0,0],ready=1}:{
+  show?:number[];lit?:number[];ready?:number;
+}){
+  const any=Math.max(...lit);
+  return <Layer>
+    <Box x={960} y={847} w={1620} h={130} r={26} c={edge} fill="#161B23" a={ready}/>
+    {choices.map((word,i)=>{
+      const x=430+i*530,y=847+12*(1-show[i]);
+      return <g key={word} opacity={show[i]*(1-.52*(any-lit[i]))}>
+        <Box x={x} y={y} w={492} h={94} c={white} r={20}/>
+        <Box x={x} y={y} w={492} h={94} c={white} fill={white} r={20} a={lit[i]}/>
+        <Text x={x} y={y} size={45} c={lit[i]>.48?bg:white}>{word}</Text>
+      </g>;
+    })}
+  </Layer>;
+}
+function s05_hold_setup(){
+  const {frame:f,at}=useScene();
+  const first=at("0.98"),second=at("1.78");
+  const start=move(f,0,17),tray=move(f,at("should the saltwater"),13);
+  return <Stage>
+    <Plot intro={start} values={[move(f,first,26),move(f,second,29),0]} raised={1}
+      prompt={fadeIn(f,at("than unwarned"))} question={fadeIn(f,second+19)} sourceOpacity={0}/>
+    <Tray ready={tray} show={[fadeIn(f,at("lower")),fadeIn(f,at("about the same")),fadeIn(f,at("higher"))]}/>
+  </Stage>;
+}
+function s06_hold_silent(){
+  return <Stage>
+    <Plot values={[1,1,0]} prompt={1} question={1} raised={1} sourceOpacity={0}/>
+    <Tray/>
+    <CountdownRing x={911} y={924} size={98} strokeWidth={8} color={white} direction="drain" opacity={1}/>
+  </Stage>;
+}
+function s07_payoff_and_reveal(){
+  const {frame:f,at}=useScene();
+  const lower=at("lower"),same=at("about the same"),higher=at("higher"),clear=at("see what happened");
+  const leave=move(f,at("The saltwater group"),25),result=at("1.61"),growing=move(f,result,29);
+  const chips=1-move(f,clear+30,14);
+  return <Stage>
+    <Plot prompt={chips} raised={1-leave} two={leave} values={[1,1,growing]} question={1-fadeIn(f,result,5)}
+      reference={move(f,at("slightly lower"),22)} sourceOpacity={leave}/>
+    <Tray show={[chips,chips,chips]} ready={chips} lit={[
+      move(f,lower,8)*(1-move(f,same-9,8)),move(f,same,7)*(1-move(f,higher,7)),
+      move(f,higher,7)*(1-move(f,clear,12))]}/>
+    <Layer><Text x={430} y={973} size={40} a={fadeIn(f,at("predicts"))*(1-move(f,same-10))}>Theory predicts</Text>
+      <Text x={960} y={243} size={52} a={fadeIn(f,at("reliable boost"))}>No reliable boost</Text>
+    </Layer>
+  </Stage>;
+}
+function s08_significance_contrast(){
+  const {frame:f,at}=useScene();
+  const enter=move(f,at("Warned"),22),first=at("That gap"),change=move(f,at("Between unwarned"),18);
+  const unlikely=at("unlikely"),condition=fadeIn(f,unlikely,9)*(1-change);
+  const premise=fadeIn(f,at("no difference"))*(1-move(f,unlikely-10,9));
+  return <Stage>
+    <Layer><Text x={960} y={92} c={teal} size={43} wt={500} a={premise}>If warnings have no effect…</Text></Layer>
+    <Plot two={1-enter} values={[move(f,at("0.98"),24),1,1]} title={1-move(f,first,10)}
+      alpha={[1-.52*change,1,1-.59*enter*(1-change)]}
+      gap={move(f,first,19)} sig={fadeIn(f,at("statistically significant"))} detail={condition}
+      nullGap={move(f,at("saltwater"),18)} nullSig={fadeIn(f,at("not statistically"))}/>
+  </Stage>;
+}
+function s09_caveat_and_missing_control(){
+  const {at,frame:f}=useScene();
+  const side=move(f,0,18)*(1-move(f,at("Either way"),22));
+  const room=move(f,at("playful room")+4,14)*(1-move(f,at("Either way"),9));
+  const hide=at("hiding"),cover=move(f,hide,16)*(1-move(f,hide+76,19));
+  return <Stage>
+    <Plot gap={1} sig={1} nullGap={1} nullSig={1} title={0} side={side} cover={cover}
+      alpha={[.48+.52*move(f,0,16),1,1]}/>
+    <Room x={332} y={452} w={456} a={room}/>
+    <Layer>
+      <Tag x={332} y={805} w={460} c={gold} size={38} a={room*fadeIn(f,at("might"))}>Possible room effect?</Tag>
+    </Layer>
+  </Stage>;
+}
+
+// Method on the left and outcome on the right. Only the second study has
+// a time arrow, since the order of its cues is the issue in the reply.
+type LaterProps={
+  past?:number;heading?:number;outcome?:number;year?:number;row?:number;info?:number;
+  flat?:number;maslach?:number;hypnosis?:number;forgot?:number;partner?:number;
+  negative?:number;compact?:number;timing?:number;focus?:number;
+};
+function Later({past=1,heading=1,outcome=1,year=1,row=1,info=1,flat=1,maslach=1,
+  hypnosis=1,forgot=1,partner=1,negative=1,compact=0,timing=0,focus=0}:LaterProps){
+  const y1=lerp(350,260,compact),y2=lerp(734,508,compact),h=lerp(350,236,compact);
+  const center=(y1+y2)/2,dx=lerp(0,11,compact);
+  return <Layer>
+    <g opacity={past}>
+      <Box x={288+70*(1-past)} y={center} w={360} h={y2-y1+h} c={gray} fill="#171E26" sw={3+4*focus}/>
+      <g transform={`translate(${288+70*(1-past)} ${center})`}>
+        <Text x={0} y={-134} size={68} c={focus>.3?white:gray}>1962</Text>
+        <Stroke d="M-75 -45 H75" sw={8} c={gray}/>
+        <Text x={0} y={48} size={48} c={focus>.3?white:gray}>No reliable</Text>
+        <Text x={0} y={107} size={48} c={focus>.3?white:gray}>boost</Text>
+      </g>
+    </g>
+    {year===0?<g opacity={heading}>
+      <Text x={1155} y={108} size={60}>Later tests</Text>
+      <Text x={1155} y={center} size={70} a={outcome}>No predicted boost</Text>
+    </g>:<Text x={1155} y={lerp(104,88,compact)} size={lerp(62,52,compact)} a={year}>1979 · Later tests</Text>}
+    <g opacity={row} transform={`translate(0 ${y1})`}>
+      <Box x={1154} y={0} w={1296} h={h}/>
+      <Text x={555} y={-h/2+49-8*compact} size={46} align="start">Marshall &amp; Zimbardo</Text>
+      <g opacity={1-compact}>
+        <Tag x={1604} y={-h/2+53} w={324} size={37} c={gold}>Playful room</Tag>
+      </g>
+      <g opacity={info}>
+        <Heart x={760} y={3+dx} s={.88}/>
+        <Info x={860} y={dx} misleading/>
+        <Drop x={1040} y={3+dx} s={.81}/>
+        <Info x={1136} y={dx} misleading/>
+        <Text x={936} y={lerp(106,79,compact)} size={39} c={teal}>Both got false info</Text>
+      </g>
+      <g opacity={flat}>
+        <Stroke d={`M1325 ${-h/2+110-66*compact} V${h/2-30}`} c={edge} sw={3}/>
+        <Stroke d={`M1460 ${dx} h200`} c={gray} sw={12}/>
+        <Text x={1560} y={lerp(106,79,compact)} size={41} c={gray}>No reliable boost</Text>
+      </g>
+    </g>
+    <g opacity={maslach} transform={`translate(0 ${y2})`}>
+      <Box x={1154} y={0} w={1296} h={h}/>
+      <Text x={555} y={-h/2+49-8*compact} size={46} align="start">Maslach</Text>
+      <g opacity={hypnosis}>
+        <Heart x={668} y={lerp(-11,14,compact)} s={.74}/>
+        <Stroke d={`M731 ${lerp(-11,14,compact)} q17 -48 34 0 t34 0 t34 0`} c={coral}/>
+        <Text x={740} y={lerp(68,79,compact)} c={coral} size={39}>Hypnosis arousal</Text>
+        <Text x={740} y={128} size={37} wt={500} c={gray} a={forgot*(1-progress(compact,0,.22))}>Source forgotten</Text>
+      </g>
+      <g opacity={partner}>
+        <Stroke d={`M870 ${dx} h100 m-20 -20 l20 20 -20 20`} sw={6+5*timing} c={timing>.4?gold:white}/>
+        <Box x={1145} y={dx} w={288} h={128} c={gold} fill="#302519" sw={3+3*timing}/>
+        <Text x={1145} y={dx-24} c={gold} size={41}>Cheerful</Text>
+        <Text x={1145} y={dx+25} c={gold} size={41}>partner</Text>
+      </g>
+      <g opacity={negative}>
+        <Stroke d={`M1325 ${-h/2+48} V${h/2-30}`} c={edge} sw={3}/>
+        <Stroke d={`M1560 ${lerp(-92,-81,compact)} v64 m-28 -28 l28 28 28 -28`} sw={10} c={coral}/>
+        <Text x={1560} y={lerp(49,26,compact)} size={41} c={coral}>Reports leaned</Text>
+        <Text x={1560} y={lerp(100,76,compact)} size={41} c={coral}>negative</Text>
+      </g>
+    </g>
+  </Layer>;
+}
+function s10_1979_replications(){
+  const {at,frame:f}=useScene();
+  const compress=move(f,0,12),leave=move(f,13,12),past=move(f,10,10),year=fadeIn(f,at("1979"));
+  const marshall=at("Marshall"),maslach=at("Maslek");
+  const row=fadeIn(f,marshall),second=fadeIn(f,maslach);
+  return <Stage>
+    {leave<1&&<div style={{...pos(0,0,1920,1080),opacity:1-leave}}>
+      <Plot gap={1} sig={1} nullGap={1} nullSig={1} title={0} side={compress} sourceOpacity={0}/>
+    </div>}
+    <Later past={past} heading={fadeIn(f,at("tests")+7)} outcome={fadeIn(f,at("predicted boost"))}
+      year={year} row={row} info={move(f,at("misleading instructions"),16)}
+      flat={fadeIn(f,at("no reliable boost"))} maslach={second} hypnosis={fadeIn(f,at("hypnosis"))}
+      forgot={fadeIn(f,at("forget"))} partner={fadeIn(f,at("cheerful partner"))}
+      negative={move(f,at("leaned negative"),12)}/>
+    <SourceLine>{f<marshall?laterAuthors:f<maslach?"Marshall & Zimbardo (1979)":"Marshall & Zimbardo (1979) · Maslach (1979)"}</SourceLine>
+  </Stage>;
+}
+function s11_methods_reply_and_limits(){
+  const {at,frame:f}=useScene();
+  const compact=move(f,0,16),reply=move(f,at("replied"),14);
+  const timing=fadeIn(f,at("playful cues"))*(1-move(f,at("Still")));
+  const year=at("1962"),sample=at("all-male");
+  return <Stage>
+    <Later compact={compact} timing={timing} focus={beat(f,year,116)}/>
+    <Layer>
+      <g opacity={reply}>
+        <Box x={1154} y={715} w={1296} h={130} c={white}/>
+        <Text x={560} y={715} size={47} align="start">Methods reply</Text>
+        <Text x={1373} y={715} size={48} c={gold} a={fadeIn(f,at("after arousal"))}>Playful cues came later</Text>
+      </g>
+      <Tag x={546} y={879} w={866} size={41} c={gray} a={fadeIn(f,year)}>1962 saltwater gap not significant</Tag>
+      <g opacity={fadeIn(f,sample)}>
+        <Box x={1410} y={879} w={780} h={82} c={gray} fill={gray+"10"} r={18}/>
+        <g transform="translate(1170 879)">
+          <Stroke d="M-27 -10 v-16 h16 M11 -26 h16 v16 M27 10 v16 h-16 M-11 26 h-16 v-16" sw={5} c={gray}/>
+          <circle r={9} fill={gray}/>
+        </g>
+        <Text x={1470} y={879} c={gray} size={42}>All-male US sample</Text>
+      </g>
+    </Layer>
+    <SourceLine>{f<year?"Schachter & Singer (1979)":source}</SourceLine>
+  </Stage>;
+}
+function s12_bench_return_and_close(){
+  const {at,frame:f}=useScene();
+  const sorry=at("sorry"),calm=at("calm"),ease=move(f,calm,10);
+  const original=at("The original"),later=at("later tests"),judgment=at("How you");
+  const side=move(f,original,18),border=move(f,judgment,18);
+  const w=lerp(1140,927,side),x=lerp(203,110,side),y=lerp(540,476,border)-w*1080/2720;
+  const facts=1-move(f,judgment,9),check=move(f,at("placebo comparison"),15);
+  const no=fadeIn(f,at("no reliable evidence")),action=fadeIn(f,at("compare"),8);
+  return <Stage>
+    <Bench x={x} y={y} w={w} pose="b" change={ease} heart={1-side}
+      scale={lerp(pulse(f),pulse(f,34),ease)} thought={1-move(f,at("someone"),11)} outline={border}/>
+    <Layer>
+      <g opacity={fadeIn(f,sorry,8)*(1-ease)}>
+        <Tag x={1578} y={305} w={364} size={66}>Sorry!</Tag>
+        <Stroke d="M1760 300 l43 -19 M1760 315 l43 7" sw={5}/>
+      </g>
+      <g opacity={facts*check}>
+        <circle cx={1440} cy={251} r={57} fill="none" stroke={gray} strokeWidth={7}/>
+        <Stroke d="M1410 249 l21 22 41 -45" sw={10} c={gray}/>
+        <Text x={1440} y={383} size={52} c={gray}>Saltwater placebo</Text>
+        <Text x={1440} y={446} size={52} c={gray}>comparison</Text>
+      </g>
+      <g opacity={facts*no}>
+        <Stroke d="M1440 687 V583 M1397 626 L1440 583 L1483 626" sw={11} c={gray}/>
+        <Stroke d="M1376 574 L1504 702" sw={12}/>
+        <Text x={1440} y={782} size={55} a={fadeIn(f,at("happiness boost"))}>No reliable</Text>
+        <Text x={1440} y={850} size={55} a={fadeIn(f,at("happiness boost"))}>happiness boost</Text>
+      </g>
+      <Text x={574} y={927} c={teal} size={53} a={fadeIn(f,at("the situation"))}>How you judge the situation</Text>
+      <g opacity={move(f,at("a shot"),14)}>
+        <Heart x={1260} y={421} s={1.2}/>
+        <g opacity={action}>
+          <Stroke d="M1366 421 H1514 M1388 399 L1366 421 L1388 443 M1492 399 L1514 421 L1492 443"/>
+          <Drop x={1620} y={421} s={1.2}/>
+          <Box x={1440} y={644} w={698} h={212} c={white}/>
+          <Text x={1440} y={607} size={60}>Compare with</Text>
+          <Text x={1440} y={681} size={60}>the placebo</Text>
+        </g>
+      </g>
+    </Layer>
+    {f>=original&&facts>0&&<SourceLine a={facts}>{f<later?"Schachter & Singer":allAuthors}</SourceLine>}
+  </Stage>;
+}
+function s13_end_card(){
+  return <Stage>
+    <EndCard accentHex={teal} enterAtFrame={-12} revealStripAtFrame={90} stripFadeFrames={0}
+      liftBeforeReveal initialHeadlineY={458} headlineFontSize={62} headlineMaxWidth={1360}
+      stripTop={282} otherLabelMuted otherFontSize={36} hereFontSize={40}
+      rowPadding="20px 24px 20px 32px" rowGap={18}/>
+    <SourceLine top={890}>{allAuthors}</SourceLine>
+  </Stage>;
+}
+export const scenes: SceneMap = {
+  s01_hook_and_question, s02_topic_and_tangle, s03_1962_three_groups,
+  s04_comparisons_and_score, s05_hold_setup, s06_hold_silent,
+  s07_payoff_and_reveal, s08_significance_contrast, s09_caveat_and_missing_control,
+  s10_1979_replications, s11_methods_reply_and_limits, s12_bench_return_and_close, s13_end_card,
+};

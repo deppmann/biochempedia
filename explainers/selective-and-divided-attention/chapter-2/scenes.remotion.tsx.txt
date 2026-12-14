@@ -1,0 +1,650 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, easeInOutCubic, fadeIn,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const slate = "#1E293B", ivory = "#F8FAFC", muted = "#94A3B8";
+const teal = "#2DD4BF", coral = "#FB7185", yellow = "#FFDA00";
+const move = (f: number, start: number, length = 16) => easeInOutCubic(progress(f, start, length));
+const pulse = (f: number, start: number, length = 32) => Math.sin(Math.PI * progress(f, start, length));
+const shift = (x: number, y: number) => "translate(" + x + " " + y + ")";
+
+const Layer = ({children}: {children: React.ReactNode}) => (
+  <svg width={1920} height={1080} style={{position:"absolute", inset:0}}>
+    {children}
+  </svg>
+);
+const Text = ({x, y, size, children, color=ivory, weight=700, opacity=1, left=false, outline=0}: {
+  x:number; y:number; size:number; children:React.ReactNode; color?:string;
+  weight?:number; opacity?:number; left?:boolean; outline?:number;
+}) => opacity > 0 ? (
+  <text x={x} y={y} textAnchor={left ? "start" : "middle"} fontSize={size}
+    fill={color} opacity={opacity} fontWeight={weight} stroke={outline ? slate : undefined}
+    strokeWidth={outline} strokeLinejoin="round" paintOrder="stroke">{children}</text>
+) : null;
+
+const Tag = () => <Text x={106} y={1002} left size={38} weight={500} color={muted}>Schematic</Text>;
+const Timer = () => <CountdownRing x={106} y={56} size={108} strokeWidth={10} opacity={1} color={ivory} direction="drain"/>;
+
+// The arrowhead is separate so it can rotate with the terminal tangent.
+const Tip = ({x,y,color,angle=0}: {x:number;y:number;color:string;angle?:number}) =>
+  <path d="M0 0 L-35 -21 L-35 21 Z" transform={shift(x,y)+" rotate("+angle+")"} fill={color}/>;
+
+const s01_hook_topic = () => {
+  const {frame:f, at} = useScene();
+  const rule1 = fadeIn(f, at("Name"));
+  const rule2 = fadeIn(f, at("not"));
+  const card = fadeIn(f, at("Here"));
+  const liftRule = move(f, at("Here"), 16);
+  const word = fadeIn(f, at("word blue"));
+  const ink = fadeIn(f, at("yellow ink"));
+  const link = move(f, at("so you"), 10);
+  const answer = fadeIn(f, at("yellow Why"));
+  const q = move(f, at("Why"), 18);
+  const second = fadeIn(f, at("when all"));
+  const clear = move(f, at("This is about"));
+  const title = fadeIn(f, at("automatic"));
+  const rest = fadeIn(f, at("controlled"));
+  const habitPulse = pulse(f, at("habits"), 34);
+  const focusPulse = pulse(f, at("focus"), 34);
+  return <SceneFrame background={slate}>
+    <Layer>
+      <g opacity={rule1 * (1 - q)} transform={shift(0, 304 * (1 - liftRule))}>
+        <Text x={960} y={176} size={76}>Name the ink color,</Text>
+        <Text x={960} y={262} size={76} opacity={rule2}>not the word.</Text>
+      </g>
+      <g opacity={q * (1 - clear)}>
+        <Text x={960} y={192} size={72}>Why can a printed word get in your way</Text>
+        <Text x={960} y={286} size={72} opacity={second}>when all you want to say is its ink color?</Text>
+      </g>
+      <Text x={960} y={186} size={118} opacity={title}>Automatic</Text>
+      <Text x={960} y={320} size={118} opacity={rest}>and Controlled Processing</Text>
+      <g transform={shift(0, 326 + 108 * q)} opacity={card}>
+        <rect x={152} width={826} height={460} rx={38} fill={ivory}/>
+        <Text x={565} y={252} size={244} color={ivory} outline={16} opacity={word}>BLUE</Text>
+        <Text x={565} y={252} size={244} color={yellow} opacity={ink}>BLUE</Text>
+        <path d="M196 309 H934" stroke={muted} strokeWidth={3}/>
+        <Text x={365} y={403} size={51 + 4 * habitPulse} color={slate} opacity={word}>Word: BLUE</Text>
+        <g opacity={ink}>
+          <Text x={715} y={403} size={51 + 4 * focusPulse} color={slate}>Ink: Yellow</Text>
+          <rect x={878} y={354} width={57} height={57} rx={10} fill={yellow} stroke={slate} strokeWidth={5}/>
+        </g>
+        <rect x={1272} y={120} width={494} height={220} rx={36} fill={answer ? ivory : "none"}
+          stroke={ivory} strokeWidth={6} strokeDasharray={answer ? undefined : "22 16"}/>
+        <g opacity={link}>
+          <path d="M944 382 H1030 C1122 382 1100 230 1194 230 H1229" fill="none"
+            stroke={yellow} strokeWidth={14} pathLength={1} strokeDasharray={link + " 2"}/>
+          <Tip x={1253} y={230} color={yellow}/>
+        </g>
+        <Text x={1519} y={268} size={110} color={slate} opacity={answer}>Yellow</Text>
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+
+// Fixed two-row grid of 8 stimuli: identical ink-color order across Round 1 and Round 2,
+// with zero words matching their ink color.
+const INK = {
+  BLUE: "#3897FF",
+  YELLOW: yellow,
+  PURPLE: "#DFABFF",
+  WHITE: "#FFFFFF",
+} as const;
+
+const trialRows: {ink: keyof typeof INK; color: string; word: keyof typeof INK}[][] = [
+  [
+    {ink: "BLUE", color: INK.BLUE, word: "PURPLE"},
+    {ink: "YELLOW", color: INK.YELLOW, word: "WHITE"},
+    {ink: "PURPLE", color: INK.PURPLE, word: "YELLOW"},
+    {ink: "WHITE", color: INK.WHITE, word: "BLUE"},
+  ],
+  [
+    {ink: "WHITE", color: INK.WHITE, word: "YELLOW"},
+    {ink: "PURPLE", color: INK.PURPLE, word: "BLUE"},
+    {ink: "YELLOW", color: INK.YELLOW, word: "PURPLE"},
+    {ink: "BLUE", color: INK.BLUE, word: "WHITE"},
+  ],
+];
+if (trialRows.flat().some(t => t.ink === t.word)) {
+  throw new Error("Each trial requires a conflicting word");
+}
+
+const Round = ({words=false, prompt=1, go=0, hold=false, noteOpacity=1}: {
+  words?:boolean; prompt?:number; go?:number; hold?:boolean; noteOpacity?:number;
+}) => <SceneFrame background={slate}>
+  <Layer>
+    <g opacity={prompt}>
+      {words
+        ? <Text x={960} y={196} size={66}>Name each ink color · Ignore the word →</Text>
+        : <Text x={960} y={196} size={76}>Name each patch color →</Text>}
+    </g>
+    {go > 0.01 && (
+      <g opacity={go}>
+        <rect x={872} y={228} width={176} height={74} rx={37} fill={ivory}/>
+        <Text x={960} y={283} size={52} color={slate}>Go</Text>
+      </g>
+    )}
+    {!words && trialRows.map((row, r) => row.map(({color}, c) => {
+      const cx = 465 + c * 330;
+      const cy = r === 0 ? 445 : 715;
+      return <rect key={r + "-" + c} x={cx - 110} y={cy - 110} width={220} height={220} rx={20} fill={color}/>;
+    }))}
+    <Text x={960} y={948} size={50} weight={500} color={muted} opacity={noteOpacity}>
+      If the colors look alike, you can watch this round.
+    </Text>
+  </Layer>
+  {words && (
+    <div style={{
+      position: "absolute", left: 0, right: 0, top: 345, height: 480,
+      display: "flex", flexDirection: "column", justifyContent: "space-between", alignItems: "center",
+    }}>
+      {trialRows.map((row, r) => (
+        <div key={r} style={{
+          display: "flex", flexDirection: "row", justifyContent: "center", alignItems: "center",
+          gap: 96, height: 190,
+        }}>
+          {row.map(({color, word}, c) => (
+            <span key={r + "-" + c} style={{
+              fontSize: 94, fontWeight: 800, color, letterSpacing: 1, lineHeight: 1,
+            }}>{word}</span>
+          ))}
+        </div>
+      ))}
+    </div>
+  )}
+  {hold && <Timer/>}
+</SceneFrame>;
+
+const s02a_round1_prompt = () => {
+  const {frame, at, durationInFrames} = useScene();
+  const go = at("Go");
+  return <Round prompt={fadeIn(frame, at("Name each"))}
+    noteOpacity={fadeIn(frame, at("If the colors"))}
+    go={fadeIn(frame, go, 4) * (1 - progress(frame, durationInFrames - 8, 8))}/>;
+};
+const s02b_round1_silent = () => <Round hold/>;
+const s03a_round2_prompt = () => {
+  const {frame, at, durationInFrames} = useScene();
+  const go = at("Go");
+  return <Round words prompt={fadeIn(frame, at("name each"))}
+    go={fadeIn(frame, go, 4) * (1 - progress(frame, durationInFrames - 8, 8))}/>;
+};
+const s03b_round2_silent = () => <Round words hold/>;
+
+// The same two paths compete for the same slot. Neither encodes elapsed time.
+// Selecting ink bends the reading path away, leaving the slot for Yellow.
+type ChoiceProps = {
+  read?:number; name?:number; auto?:number; controlled?:number; bracket?:number;
+  pick?:number; deflect?:number; answer?:number; tug?:number; focus?:number;
+  executive?:number; proof?:number; compress?:number;
+};
+const Choice = ({read=1, name=1, auto=0, controlled=0, bracket=1, pick=1, deflect=1,
+  answer=1, tug=0, focus=0, executive=0, proof=0, compress=0}: ChoiceProps) => {
+  const inset = lerp(0, 200, 1 - Math.max(read, name) * 4);
+  const showRead = progress(read, .25, .75);
+  const lift = deflect * (auto ? 175 : 128);
+  const endX = 1392 - 110 * deflect;
+  const topY = 480 - lift;
+  const bottomY = 668 - 97 * pick;
+  const dy = compress * 79;
+  return <g transform={shift(0, -dy) + " scale(" + (1 - .21 * compress) + ")"}>
+    <g transform={shift(inset, 0)}>
+      <rect x={163} y={277} width={570} height={522} rx={32} fill={ivory}/>
+      <Text x={448 + 26 * tug} y={468} size={168 + 8 * tug} color={yellow} outline={12}>BLUE</Text>
+      <path d="M205 520 H691" stroke={muted} strokeWidth={3}/>
+      <Text x={448} y={615} size={58} color={slate}>Word: BLUE</Text>
+      <Text x={400} y={735} size={58} color={slate}>Ink: Yellow</Text>
+      <rect x={584} y={687} width={54} height={54} rx={8} fill={yellow} stroke={slate} strokeWidth={4}/>
+      <g opacity={bracket}>
+        <path d="M219 248 H128 V828 H219 M677 248 H768 V828 H677"
+          fill="none" stroke={teal} strokeLinejoin="round" strokeWidth={10 + 7 * focus}/>
+        <Text x={448} y={lerp(195, 218, executive)} size={lerp(72, 54, executive) + 4 * focus} color={teal}>
+          Name the ink
+        </Text>
+        <Text x={448} y={140} size={70} opacity={executive} color={teal}>Executive control</Text>
+      </g>
+    </g>
+    <g opacity={showRead * (1 - .23 * deflect)}>
+      <path d={'M794 584 C847 584 836 472 932 472 H1084 Q1190 472 ' + (endX - 17) + ' ' + (topY + 18 * deflect)}
+        fill="none" stroke={coral} strokeWidth={13 + 6 * tug} strokeDasharray={showRead + " 2"} pathLength={1}/>
+      <Tip x={endX} y={topY} color={coral} angle={-49 * deflect}/>
+      <Text x={1080} y={416 - lift} size={58} color={coral}>Word reading</Text>
+      <Text x={1080} y={349 - lift} size={52} color={coral} opacity={auto}>Automatic processing</Text>
+    </g>
+    <g opacity={name}>
+      <path d={'M794 714 C866 714 856 668 942 668 H1090 Q1260 668 ' + (1373 + 32 * pick) + ' ' + (bottomY + 10 * pick)}
+        fill="none" stroke={teal} strokeWidth={13 + 7 * pick} strokeDasharray={name + " 2"} pathLength={1}/>
+      <Tip x={1392 + 32 * pick} y={bottomY} color={teal} angle={-26 * pick}/>
+      <Text x={1080} y={757} size={58} color={teal}>Ink naming</Text>
+      <Text x={1080} y={831} size={52} color={teal} opacity={controlled}>Controlled processing</Text>
+    </g>
+    <g transform={shift(-inset, 0)}>
+      <rect x={1448} y={421} width={352} height={306} rx={36} fill={answer ? "#153E43" : "none"}
+        stroke={answer ? teal : ivory} strokeWidth={7} strokeDasharray={answer ? undefined : "22 16"}/>
+      <Text x={1624} y={603} size={86} opacity={answer}>Yellow</Text>
+    </g>
+    <Text x={960} y={915} size={58} weight={500} opacity={proof} color={muted}>Demonstration, not proof</Text>
+  </g>;
+};
+
+const s04_auto_controlled = () => {
+  const {frame:f, at} = useScene();
+  const tug = pulse(f, at("slip out"), 44) + pulse(f, at("reading the word"), 51);
+  const proof = fadeIn(f, at("one try"), 16) * (1 - move(f, at("down"), 30));
+  return <SceneFrame background={slate}><Layer>
+    <Choice tug={tug} proof={proof} bracket={0} answer={0} pick={0} deflect={0}
+      read={move(f, at("familiar action"), 25)} name={move(f, at("deliberate decision"), 25)}
+      auto={fadeIn(f, at("automatic processing"))} controlled={fadeIn(f, at("controlled processing"))}/>
+    <Tag/>
+  </Layer></SceneFrame>;
+};
+const s05_goal_action = () => {
+  const {frame:f, at} = useScene();
+  const active = move(f, at("keep"), 24);
+  return <SceneFrame background={slate}><Layer>
+    <Choice auto={1} controlled={1} bracket={fadeIn(f, at("say yellow"))} pick={active}
+      answer={fadeIn(f, at("active"))} deflect={move(f, at("set reading"), 24)}/>
+    <Tag/>
+  </Layer></SceneFrame>;
+};
+
+// Both stopwatch hands and the common baseline are unnumbered. No interpolated
+// digits are shown while the columns grow to their reported means.
+const Watch = ({x, y, r, turn=0}: {x:number; y:number; r:number; turn?:number}) =>
+  <g transform={shift(x, y) + " scale(" + r / 100 + ")"}>
+    <path d="M0 -101 V-128 M-23 -128 H23 M72 -72 L89 -89" fill="none"
+      strokeWidth={13} stroke={ivory} strokeLinecap="round"/>
+    <circle r={100} fill="none" stroke={ivory} strokeWidth={9}/>
+    {[0, 90, 180, 270].map(a => <path key={a} d="M0 -86 V-74" stroke={ivory} strokeWidth={8} transform={"rotate(" + a + ")"}/>)}
+    <path d="M0 0 V-64" transform={"rotate(" + (42 + turn) + ")"} strokeWidth={10} stroke={ivory} strokeLinecap="round"/>
+    <circle r={10} fill={ivory}/>
+  </g>;
+
+type EvidenceProps = {
+  author?:number; group?:number; axis?:number; timing?:number; units?:number;
+  adjusted?:number; squares?:number; first?:number; words?:number; second?:number;
+  gap?:number; percent?:number; review?:number; hand?:number;
+};
+const Evidence = ({author=1, group=1, axis=1, timing=1, units=1, adjusted=1,
+  squares=1, first=1, words=1, second=1, gap=1, percent=1, review=0, hand=360}: EvidenceProps) => {
+  const base = 884 - 258 * review;
+  const unit = (base - 282 + 58 * review) / 110.3;
+  const y1 = base - unit * 63.3, y2 = base - unit * 110.3;
+  const cy = (y1 + y2) / 2;
+  const wy = lerp(603, 418 - 102 * review, axis);
+  return <>
+    <g transform={shift(132 + 230 * (1 - axis), 135 + 151 * (1 - axis) - 8 * review)}>
+      <Text x={0} y={0} size={72} left opacity={author}>Stroop (1935)</Text>
+      <Text x={484} y={0} size={72} left opacity={group}>· 100 college students</Text>
+    </g>
+    <Watch x={lerp(960, 305, axis)} y={wy} r={lerp(162, 89 - 25 * review, axis)} turn={hand}/>
+    <Text x={305} y={wy + 182 - 58 * review} size={45 - 4 * review} opacity={timing}>Average seconds</Text>
+    <Text x={305} y={wy + 248 - 64 * review} size={53 - 6 * review} opacity={units}>{adjusted ? "per 100 items," : "per 100 items"}</Text>
+    <Text x={305} y={wy + 314 - 72 * review} size={42 - 3 * review} opacity={adjusted} weight={500}>adjusted for errors</Text>
+    <path d={'M540 ' + (base - axis * (base - 193 + 38 * review)) + ' V' + base + ' H' + (540 + 1248 * axis)}
+      stroke={ivory} strokeWidth={6} opacity={axis} fill="none"/>
+    {[
+      {x: 800, p: first, label: "Solid squares", ink: teal, num: "63.3 s", height: unit * 63.3, alpha: squares},
+      {x: 1300, p: second, label: "Conflicting words", ink: coral, num: "110.3 s", height: unit * 110.3, alpha: words},
+    ].map(({x, p, label, ink, num, height, alpha}) =>
+      <g key={label}>
+        <Text x={x} y={base + 79 - review * 14} size={51 - 5 * review} opacity={alpha}>{label}</Text>
+        {p > 0 && <rect x={x - 158} y={base - height * p} width={316} height={height * p} fill={ink}/>}
+        <Text x={x} y={base - height * p - 29} size={74 - 12 * review} color={ink} opacity={Math.min(1, p * 5)}>{num}</Text>
+      </g>)}
+    <g opacity={gap}>
+      <path d={'M964 ' + y1 + ' H1132 M1466 ' + y1 + ' H1510 M1466 ' + y2 + ' H1510'}
+        fill="none" strokeWidth={4} stroke={ivory} strokeDasharray="10 10"/>
+      <path d={'M1490 ' + y2 + ' H1510 V' + y1 + ' H1490'} strokeWidth={7} stroke={ivory} fill="none"/>
+      <Text x={1668} y={cy - 28} size={59 - 6 * review}>+47.0 s</Text>
+      <Text x={1668} y={cy + 30} size={41} weight={500} opacity={percent}>(about 74%</Text>
+      <Text x={1668} y={cy + 78} size={41} weight={500} opacity={percent}>longer)</Text>
+    </g>
+  </>;
+};
+const s06a_stroop_squares = () => {
+  const {frame:f, at} = useScene();
+  const timed = at("timed");
+  return <SceneFrame background={slate}><Layer>
+    <Evidence author={fadeIn(f, at("Stroup"))}
+      group={fadeIn(f, at("100 college"))} hand={360 * move(f, timed, 112)}
+      axis={move(f, at("The chart"), 30)} timing={fadeIn(f, at("seconds per"))}
+      units={fadeIn(f, at("100 items"))} adjusted={fadeIn(f, at("penalties"))}
+      squares={fadeIn(f, at("solid squares"))} first={move(f, at("63.3"), 31)}
+      words={0} second={0} gap={0} percent={0}/>
+  </Layer></SceneFrame>;
+};
+const s06b_settle_1 = () => <SceneFrame background={slate}><Layer>
+  <Evidence words={0} second={0} gap={0} percent={0}/>
+</Layer></SceneFrame>;
+const s06c_stroop_words = () => {
+  const {frame, at} = useScene();
+  return <SceneFrame background={slate}><Layer>
+    <Evidence words={fadeIn(frame, at("conflicting words"))} second={move(frame, at("110.3"), 36)}
+      gap={0} percent={0}/>
+  </Layer></SceneFrame>;
+};
+const s06d_settle_2 = () => <SceneFrame background={slate}><Layer>
+  <Evidence gap={0} percent={0}/>
+</Layer></SceneFrame>;
+const s06e_stroop_diff = () => {
+  const {frame, at} = useScene();
+  return <SceneFrame background={slate}><Layer>
+    <Evidence gap={fadeIn(frame, at("47"))} percent={fadeIn(frame, at("74"))}/>
+  </Layer></SceneFrame>;
+};
+const s06f_settle_3 = () => <SceneFrame background={slate}><Layer><Evidence/></Layer></SceneFrame>;
+
+const s07_macleod_review = () => {
+  const {frame:f, at} = useScene();
+  const review = move(f, 0, 22);
+  const confirm = pulse(f, at("confirmed"), 75);
+  return <SceneFrame background={slate}><Layer>
+    <Evidence review={review}/>
+    <g opacity={progress(review, .78, .22)} transform={shift(0, 200 * (1 - review))}>
+      <path d="M112 742 H1808" stroke={muted} strokeWidth={3} opacity={.55}/>
+      <rect x={126} y={780} width={1668} height={222} fill="#253449"
+        rx={26} stroke={ivory} strokeWidth={3 + 5 * confirm}/>
+      <Text x={176} y={875} left size={54} opacity={fadeIn(f, at("Colin"))}>MacLeod (1991)</Text>
+      <Text x={598} y={875} left size={54} opacity={fadeIn(f, at("400"))}>· About 400 studies</Text>
+      <Text x={1138} y={875} left size={54} opacity={fadeIn(f, at("50"))}>· More than 50 years</Text>
+      <Text x={960} y={959} size={50} weight={500} opacity={fadeIn(f, at("same pattern"))}>Own repeat: same pattern</Text>
+    </g>
+  </Layer></SceneFrame>;
+};
+
+const scopeItems = trialRows.flat();
+
+// Change scale from a timed sheet to a single item. The dashed box stays
+// deliberately empty: these means cannot supply a time for an individual word.
+const s08_chart_scope = () => {
+  const {frame:f, at} = useScene();
+  const slide = move(f, at("Stroop"), 24);
+  const whole = fadeIn(f, at("whole"), 14);
+  const one = fadeIn(f, at("isolating"), 14);
+  return <SceneFrame background={slate}><Layer>
+    <g transform={shift(465 * (1 - slide), 0)}>
+      <Text x={480} y={183} size={61}>Stroop</Text>
+      <path d="M118 252 V765 H842" stroke={ivory} strokeWidth={6} fill="none"/>
+      <rect x={188} y={765 - 494 * 63.3 / 110.3} width={204} height={494 * 63.3 / 110.3} fill={teal}/>
+      <rect x={568} y={271} width={204} height={494} fill={coral}/>
+      <Text x={290} y={824} size={42}>Solid</Text>
+      <Text x={290} y={874} size={42}>squares</Text>
+      <Text x={670} y={824} size={42}>Conflicting</Text>
+      <Text x={670} y={874} size={42}>words</Text>
+    </g>
+    <g opacity={whole}>
+      <circle cx={784} cy={488} r={10} fill={coral}/>
+      <path d="M784 488 H982" stroke={ivory} strokeWidth={8}/>
+      <Tip x={1007} y={488} color={ivory}/>
+      <Watch x={1115} y={151} r={49}/>
+      <Text x={1439} y={177} size={62}>Whole card timed</Text>
+      <path d="M1056 285 V239 H1774 V285" fill="none" stroke={ivory} strokeWidth={7}/>
+      <rect x={1034} y={308} width={764} height={358} rx={24} fill={ivory}/>
+      {[0, 1, 2, 3].map(row => [0, 1, 2].map(col => {
+        const item = scopeItems[(row * 3 + col) % scopeItems.length];
+        return <Text key={row + "-" + col} x={1165 + col * 250} y={390 + 76 * row} size={49}
+          color={item.color} outline={5}>{item.word}</Text>;
+      }))}
+      <g opacity={one}>
+        <rect x={1302} y={564} width={226} height={68} rx={10} fill="none" stroke={coral} strokeWidth={8}/>
+        <path d="M1415 635 V727" stroke={coral} strokeWidth={6} strokeDasharray="10 9"/>
+        <rect x={1200} y={736} width={430} height={126} rx={22} strokeDasharray="18 12" stroke={ivory} strokeWidth={5} fill="none"/>
+        <Text x={1415} y={821} size={61}>One word: ?</Text>
+      </g>
+    </g>
+    <Tag/>
+  </Layer></SceneFrame>;
+};
+
+const s08b_executive_control = () => {
+  const {frame:f, at} = useScene();
+  return <SceneFrame background={slate}><Layer>
+    <Choice focus={pulse(f, at("goal"), 41)} pick={move(f, at("Keeping"), 30)}
+      deflect={move(f, at("setting aside"), 30)} executive={fadeIn(f, at("executive control"))}/>
+    <Tag/>
+  </Layer></SceneFrame>;
+};
+
+// Both illustrations use the identical crop. At height 552 the head ends at x=325.
+// In Pose B (reply), the desk speaker from Pose A is masked cleanly to the wall and desk plane,
+// and a crisp silver rim highlight reinforces the hands-free headset band and mic boom.
+const Panel = ({x, y, reply=false, opacity=1, details=1, condition=1, accent=0}:{
+  x:number; y:number; reply?:boolean; opacity?:number; details?:number; condition?:number; accent?:number;
+}) => opacity <= 0 ? null : <>
+  <Illustration poses={[{src: reply ? "mailroom_with_reply.png" : "mailroom_with_music.png"}]}
+    x={x} y={y} width={838} height={552} fit="cover" objectPosition="left center"
+    opacity={opacity} borderRadius={26}/>
+  <Layer>
+    <g transform={shift(x, y)} opacity={opacity}>
+      {reply && (
+        <g>
+          {/* Seamlessly remove the desk music speaker from Pose B */}
+          <polygon points="432,250 524,250 524,321 511,318 471,336 432,329" fill="#29303C"/>
+          <polygon points="432,329 471,336 471,349 434,343" fill="#854722"/>
+          <line x1={432} y1={329} x2={471} y2={336} stroke="#5B3A28" strokeWidth={2}/>
+          {/* Subtle crisp highlight tracing the hands-free headset band, earcup & mic boom */}
+          <path d="M193 121 C184 69 222 28 265 29" fill="none" stroke="#CBD5E1" strokeWidth={2.6} strokeLinecap="round" opacity={0.85}/>
+          <ellipse cx={202} cy={126} rx={11} ry={15} fill="none" stroke="#CBD5E1" strokeWidth={2.4} opacity={0.85}/>
+          <path d="M205 142 Q227 169 258 178" fill="none" stroke="#E2E8F0" strokeWidth={3} strokeLinecap="round" opacity={0.9}/>
+          <circle cx={261} cy={179} r={4.5} fill="#E2E8F0" stroke={slate} strokeWidth={1.5}/>
+        </g>
+      )}
+      <rect width={838} height={552} fill="none" stroke={accent ? ivory : "#59687C"} strokeWidth={3 + 7 * accent} rx={26}/>
+      <g opacity={condition}>
+        <Text x={588} y={73} size={54}>{reply ? "With a reply" : "With music"}</Text>
+        {reply ? <g transform={shift(344, 109)}>
+          <path d="M12 0 H90 Q102 0 102 12 V67 Q102 79 90 79 H34 L7 99 L12 79 Q0 79 0 67 V12 Q0 0 12 0Z"
+            fill="none" stroke={ivory} strokeWidth={5}/>
+          <path d="M18 19 H82 M18 38 H60" stroke={ivory} strokeWidth={5} strokeLinecap="round"/>
+          {[24, 43, 62].map(cx => <circle key={cx} cx={cx} cy={59} r={4} fill={ivory}/>)}
+        </g> : <g transform={shift(395, 125)}>
+          <path d="M-14 71 V8 L44 -5 V56 M-14 25 L44 12" fill="none" stroke={ivory} strokeWidth={9}/>
+          <ellipse cx={-27} cy={72} rx={18} ry={13} fill={ivory}/>
+          <ellipse cx={31} cy={57} rx={18} ry={13} fill={ivory}/>
+        </g>}
+      </g>
+      <g opacity={details}>
+        <rect x={463} y={98} width={354} height={133} fill={ivory} rx={18}/>
+        <Text x={640} y={152} size={41} color={slate}>Label: Oakridge</Text>
+        <Text x={640} y={207} size={41} color={slate}>List: Oakfield</Text>
+      </g>
+    </g>
+  </Layer>
+</>;
+
+const Options = ({prompt=1, selected=0, title=1, opacity=1, hideQuestion=0}:{
+  prompt?:number; selected?:number; title?:number; opacity?:number; hideQuestion?:number;
+}) => <Layer>
+  <g opacity={opacity}>
+    <Text x={960} y={138} size={84} opacity={title}>Divided attention</Text>
+    <g opacity={prompt}>
+      <Text x={960} y={829} size={62} opacity={1 - hideQuestion}>Which setup might bring more misses?</Text>
+      {["With music", "With a reply", "About the same"].map((v, i) =>
+        <g key={v} transform={shift(411 + 549 * i, 943)} opacity={i === 1 ? 1 : 1 - .65 * selected}>
+          {i === 1 && selected > 0.01 && (
+            <rect x={-262} y={-69} width={524} height={138} rx={69} fill="none"
+              stroke={ivory} strokeWidth={7} opacity={selected}/>
+          )}
+          <rect x={-251} y={-58} width={502} height={116} rx={58} fill={ivory}/>
+          <Text x={0} y={18} size={52} color={slate}>{v}</Text>
+        </g>)}
+    </g>
+  </g>
+</Layer>;
+
+const BothPanels = ({hold=false}:{hold?:boolean}) => <SceneFrame background={slate}>
+  <Panel x={104} y={186}/>
+  <Panel x={978} y={186} reply/>
+  <Options/>
+  {hold && <Timer/>}
+</SceneFrame>;
+
+const s09a_mailroom_setup = () => {
+  const {frame:f, at} = useScene();
+  const tug = move(f, at("one job"), 20);
+  const pull = move(f, at("against a habit"), 28);
+  const cut = at("On the left");
+  const leftIn = fadeIn(f, cut, 14);
+  const rightIn = fadeIn(f, at("On the right"), 16);
+  const lift = move(f, at("Splitting"), 24);
+  const title = fadeIn(f, at("divided attention"));
+  const prompt = fadeIn(f, at("Which setup"), 14);
+  const y = 264 - 78 * lift;
+  return <SceneFrame background={slate}>
+    {f < cut && <Layer>
+      <Choice executive={1 - tug} bracket={1 - tug} deflect={1 - tug} pick={1 - pull}
+        answer={1 - pull} tug={pulse(f, at("against a habit"), 36)} compress={pull}/>
+    </Layer>}
+    {f >= cut && <>
+      <Panel x={104} y={y} opacity={leftIn}
+        details={fadeIn(f, at("town names"))}
+        condition={fadeIn(f, at("soft music"))}/>
+      <Panel x={978} y={y} reply opacity={rightIn}
+        details={fadeIn(f, at("same names"))}
+        condition={fadeIn(f, at("planning a spoken"))}/>
+      <Options title={title} prompt={prompt}/>
+    </>}
+  </SceneFrame>;
+};
+const s09b_mailroom_scan = () => <BothPanels/>;
+const s10_hold2_silent = () => <BothPanels hold/>;
+
+// Two decision paths aim at one opening. On the closing instruction the
+// matching check and speech symbols travel through it one after the other.
+const Decision = ({reply, x, y}:{reply:boolean; x:number; y:number}) =>
+  <g transform={shift(x, y)}>
+    <circle r={43} fill={ivory} stroke={slate} strokeWidth={5}/>
+    {reply ? <>
+      <path d="M-24 -16 H24 V12 H-5 L-18 23 V12 H-24 Z" stroke={slate} strokeWidth={5} fill="none" strokeLinejoin="round"/>
+      {[-12, 0, 12].map(k => <circle key={k} cx={k} r={3} fill={slate}/>)}
+    </> : <path d="M-22 -1 L-6 16 L23 -18" fill="none" stroke={slate} strokeWidth={9} strokeLinecap="round" strokeLinejoin="round"/>}
+  </g>;
+
+const Flow = ({x, y, check=1, plan=1, join=1, limit=1, first=0, then=0, wait=0}:{
+  x:number; y:number; check?:number; plan?:number; join?:number; limit?:number;
+  first?:number; then?:number; wait?:number;
+}) => {
+  const arrowFade = 1 - 0.65 * Math.min(1, Math.sin(Math.PI * first) + Math.sin(Math.PI * then));
+  return <g transform={shift(x, y)}>
+    {[false, true].map(reply => {
+      const side = reply ? 1 : -1;
+      const position = lerp(213, 65, join);
+      const sx = side * 213, tx = side * position;
+      const emphasis = reply ? 1 - .64 * wait * (1 - then) : 1 - .64 * then;
+      return <g key={side} opacity={(reply ? plan : check) * emphasis}>
+        <Text x={sx} y={0} size={43}>{reply ? "Plan a reply" : "Check town names"}</Text>
+        <path d={'M' + sx + ' 64 V123 Q' + sx + ' 175 ' + tx + ' 233'}
+          stroke={ivory} strokeWidth={11} fill="none" strokeLinecap="round"/>
+        <Tip x={tx} y={248} color={ivory} angle={90 + side * 49 * join}/>
+      </g>;
+    })}
+    <g opacity={limit}>
+      <path d="M-346 266 H-65 V380 H-346 M346 266 H65 V380 H346" fill="none"
+        stroke={teal} strokeWidth={10} strokeLinejoin="round"/>
+      <g opacity={arrowFade}>
+        <path d="M0 268 V352" stroke={teal} strokeWidth={12}/>
+        <Tip x={0} y={376} color={teal} angle={90}/>
+      </g>
+      <Text x={0} y={462 + 178 * wait} size={53} color={teal}>Shared limited capacity</Text>
+    </g>
+    <g opacity={progress(then, .2, .5)}>
+      <path d="M-70 518 H48" strokeWidth={9} stroke={ivory}/>
+      <Tip x={71} y={518} color={ivory}/>
+    </g>
+    {[false, true].map(reply => {
+      const side = reply ? 1 : -1, t = reply ? then : first;
+      // Clear the bottleneck lip cleanly before shifting to the final exit row (y=518),
+      // leaving 96 px of open air beneath the teal downward arrowhead (y=376).
+      const approach = progress(t, 0, .22), release = progress(t, .75, .25);
+      const dx = side * (lerp(213, 144, join) * (1 - approach) + release * 140);
+      const dy = lerp(82 + 94 * join, 518, t);
+      return <g key={side} opacity={reply ? plan * (1 - .64 * wait * (1 - then)) : check}>
+        <Decision reply={reply} x={dx} y={dy}/>
+      </g>;
+    })}
+  </g>;
+};
+
+const s11_mailroom_reveal = () => {
+  const {frame:f, at} = useScene();
+  const pick = fadeIn(f, at("should bring"), 15);
+  const fold = move(f, at("Even with"), 32);
+  const check = fadeIn(f, at("checking names"));
+  const plan = fadeIn(f, at("planning a reply"));
+  const join = move(f, at("compete"), 24);
+  const limit = fadeIn(f, at("attention"), 16);
+  const badgeX = lerp(960, 692, fold);
+  const badgeY = lerp(822, 114, fold);
+  return <SceneFrame background={slate}>
+    <Panel x={104} y={186} opacity={(1 - .52 * pick) * (1 - Math.min(1, fold * 5))}/>
+    <Panel x={978 - 874 * progress(fold, .2, .8)} y={186 - 22 * fold} reply accent={pick}/>
+    <Options selected={pick} hideQuestion={pick} opacity={1 - fold}/>
+    <Layer>
+      {pick > 0.01 && (
+        <g transform={shift(badgeX, badgeY)} opacity={pick}>
+          <rect x={-148} y={-34} width={296} height={68} rx={34} fill={slate} stroke={ivory} strokeWidth={5}/>
+          <Text x={0} y={15} size={42} color={ivory}>Prediction</Text>
+        </g>
+      )}
+      {fold === 1 && <Tag/>}
+      <Flow x={1390} y={220} check={check} plan={plan} join={join} limit={limit}/>
+      <Text x={960} y={898} size={62} opacity={fadeIn(f, at("may check"))}>
+        May check more slowly
+      </Text>
+      <Text x={960} y={974} size={62} opacity={fadeIn(f, at("miss more"))}>
+        or miss more mismatches
+      </Text>
+    </Layer>
+  </SceneFrame>;
+};
+
+const SummaryCard = () => <g>
+  <Text x={520} y={168} size={68} color={teal}>Executive control</Text>
+  <path d="M235 214 H142 V588 H235 M805 214 H898 V588 H805" fill="none" stroke={teal} strokeWidth={9}/>
+  <rect x={172} y={240} width={696} height={322} rx={31} fill={ivory}/>
+  <Text x={520} y={422} size={184} color={yellow} outline={13}>BLUE</Text>
+  <Text x={520} y={520} size={58} color={slate}>Ink: Yellow</Text>
+  <Text x={312} y={686} size={54} color={coral}>Word reading</Text>
+  <Text x={728} y={686} size={54} color={teal}>Ink naming</Text>
+  <path d="M312 714 Q312 792 192 792" fill="none" strokeWidth={10} stroke={coral}/>
+  <Tip x={162} y={792} angle={180} color={coral}/>
+  <path d="M728 714 V776" strokeWidth={10} stroke={teal}/>
+  <Tip x={728} y={802} angle={90} color={teal}/>
+  <Text x={728} y={896} size={78}>Yellow</Text>
+</g>;
+
+const s12_close = () => {
+  const {frame:f, at} = useScene();
+  const split = at("Checking labels");
+  const sequence = move(f, at("careful check"), 20);
+  const first = move(f, at("finish checking"), 32);
+  const then = move(f, at("plan your reply"), 22);
+  return <SceneFrame background={slate}><Layer>
+    {f < split ? <Choice executive={1} tug={pulse(f, at("practiced reading"), 43)}
+        deflect={move(f, at("interfere"), 26)} pick={move(f, at("naming the ink"), 22)}/>
+    : <g>
+      <SummaryCard/>
+      <Flow x={1400} y={235} check={fadeIn(f, split, 16)} plan={fadeIn(f, at("planning a reply"), 16)}
+        join={move(f, at("compete"), 24)} limit={fadeIn(f, at("limited attention"))}
+        wait={sequence} first={first} then={then}/>
+    </g>}
+    <Tag/>
+  </Layer></SceneFrame>;
+};
+
+const s13_end_card = () => <SceneFrame background={slate}>
+  <EndCard enterAtFrame={-12} revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}
+    initialHeadlineY={451} headlineFontSize={67} headlineMaxWidth={1620}
+    accentHex={teal} stripTop={294} hereFontSize={43} otherFontSize={38}
+    otherLabelMuted rowGap={17} rowPadding="17px 28px 17px 34px"/>
+</SceneFrame>;
+
+export const scenes: SceneMap = {
+  s01_hook_topic, s02a_round1_prompt, s02b_round1_silent, s03a_round2_prompt, s03b_round2_silent,
+  s04_auto_controlled, s05_goal_action, s06a_stroop_squares, s06b_settle_1, s06c_stroop_words,
+  s06d_settle_2, s06e_stroop_diff, s06f_settle_3, s07_macleod_review, s08_chart_scope,
+  s08b_executive_control, s09a_mailroom_setup, s09b_mailroom_scan, s10_hold2_silent,
+  s11_mailroom_reveal, s12_close, s13_end_card,
+};

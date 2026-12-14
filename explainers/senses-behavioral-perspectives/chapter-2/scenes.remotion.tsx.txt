@@ -1,0 +1,470 @@
+import React from "react";
+import {
+  SceneFrame, Illustration, CountdownRing, EndCard, useScene, type SceneMap,
+  clamp, progress, fadeIn, fadeOut, easeInOutCubic, lerp,
+} from "../../engine/src";
+
+const white = "#F8FAFC", slate = "#94A3B8", dark = "#1E293B";
+const low = "#38BDF8", mid = "#F87171", high = "#F59E0B", green = "#34D399";
+const soft = "#C5CEDB";
+const plate = "col_listener_pose_a.png";
+const move = (f:number, start:number, len:number) => easeInOutCubic(progress(f,start,len));
+const pulse = (f:number, start:number, len=24) => Math.sin(Math.PI * progress(f,start,len)) ** 2;
+const place = (x:number,y:number,s=1) => `translate(${x} ${y}) scale(${s})`;
+const range = (n:number) => Array.from({length:n}, (_,i)=>i);
+
+const Drawing: React.FC<{children?:React.ReactNode}> = ({children}) => (
+  <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0}}
+       fill="none" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+);
+
+function label(text:string,x:number,y:number,size=54,color=white,opacity=1,weight=700) {
+  return opacity > 0 ? <text x={x} y={y} textAnchor="middle" fontSize={size}
+    fontWeight={weight} fill={color} opacity={opacity}>{text}</text> : null;
+}
+const tag = (text="Schematic") => label(text,text==="Schematic"?212:259,995,38,slate,1,500);
+
+// Overhead acoustic diagram. All views keep the nose pointing up and the
+// ear positions fixed, so the same paths can be read at different scales.
+function head(color=white,near=0,far=0,dim=0) {
+  return <g>
+    <path d="M-28 -168 L-10 -202 Q0 -218 10 -202 L28 -168"
+      fill="#445369" stroke={slate} strokeWidth={7}/>
+    <path d="M0 -175 C101 -175 155 -104 155 -7 C155 105 92 182 0 182
+      C-92 182 -155 105 -155 -7 C-155 -104 -101 -175 0 -175Z"
+      fill="#334155" stroke={slate} strokeWidth={7}/>
+    {[-1,1].map(side=>{
+      const lit = side===1 ? near : far;
+      return <g key={side} transform={`scale(${side} 1)`}>
+        <path d="M151 -34 C185 -69 208 -30 190 17 C179 52 162 54 150 34Z"
+          fill={dark} stroke={slate} strokeWidth={7} opacity={side===1?1:1-dim}/>
+        <path d="M151 -34 C185 -69 208 -30 190 17 C179 52 162 54 150 34Z"
+          fill={color} stroke={color} strokeWidth={8} opacity={lit}/>
+        <path d="M164 -12 Q184 -34 171 11 L164 20" stroke={lit>.48?dark:slate}
+          strokeWidth={6} opacity={side===1?1:1-dim*.75}/>
+      </g>
+    })}
+  </g>;
+}
+
+// The horn points left in its local frame.
+function source(x:number,y:number,color=white,rotation=0,s=1) {
+  return <g transform={`translate(${x} ${y}) rotate(${rotation}) scale(${s})`}>
+    <rect x={-6} y={-30} width={52} height={60} rx={10} fill={color}/>
+    <path d="M-49 -64 L-4 -30 V30 L-49 64Z" fill={color}/>
+    <path d="M-68 -29 Q-87 0 -68 29" stroke={color} strokeWidth={8}/>
+  </g>;
+}
+
+function sine(cycles:number, width:number, height:number, phase:number, reveal=1) {
+  const n=cycles*32;
+  return range(Math.ceil(n*reveal)+1).map(i=>{
+    const x=Math.min(i/n,reveal);
+    return `${i?"L":"M"}${(x*width).toFixed(2)} ${(height*Math.sin(2*Math.PI*(cycles*x+phase))).toFixed(2)}`;
+  }).join("");
+}
+
+function flash(x:number,y:number,f:number,scale=1) {
+  if(f<0 || f>35) return null;
+  return <g transform={place(x,y,scale)}>
+    <circle r={33} fill={white} opacity={.65*pulse(f,0,22)}/>
+    <circle r={18} fill={white} opacity={pulse(f,0,22)}/>
+    {[0,6,12].map(k=>{
+      const p=progress(f,k,23),r=40+62*p;
+      return <path key={k} d={`M${-r*.72} ${-r*.68} Q${-r*1.27} 0 ${-r*.72} ${r*.68}`}
+        stroke={white} strokeWidth={5} opacity={Math.sin(Math.PI*p)}/>;
+    })}
+  </g>;
+}
+
+const rad = Math.PI/180;
+function point(angle:number,r:number) {
+  return [r*Math.sin(angle*rad),-r*Math.cos(angle*rad)];
+}
+function arc(r:number,a:number,b:number) {
+  return `M${point(a,r)} A${r} ${r} 0 0 1 ${point(b,r)}`;
+}
+function dot(a:number,r:number,light:number,active=true) {
+  const [x,y]=point(a,r);
+  return <g transform={place(x,y)}>
+    <circle r={28+light*24} fill={white} opacity={.24*light}/>
+    <circle r={active?21:14} fill={active?dark:slate} stroke={active?white:slate} strokeWidth={6}/>
+    <circle r={18} fill={white} opacity={light}/>
+  </g>;
+}
+
+const s01_opening_question:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const title=at("two-ear sound localization"),ears=at("timing"),pitch=at("pitch");
+  const a=[at("tone"),ears,at("horizontal"),pitch+13],b=[at("two speakers"),ears+34,at("direction")+20,at("which side")];
+  const lit=(list:number[])=>Math.max(...list.map(t=>pulse(f,t,27)));
+  return <SceneFrame>
+    <div data-background="true" style={{position:"absolute",width:1808,height:1017,
+      WebkitMaskImage:"linear-gradient(to bottom, black 93%, transparent 100%)"}}>
+      <Illustration fullBleed width={1808} height={1017} poses={[{src:plate}]}/>
+    </div>
+    <Drawing>
+      <g transform="scale(.94166667)">
+      {a.map(t=><g key={t}>{flash(798,465,f-t)}</g>)}
+      {b.map(t=><g key={t}>{flash(965,468,f-t)}</g>)}
+      </g>
+      {label("Two-Ear Sound Localization",960,151,100,white,fadeIn(f,title,14))}
+      <g transform={place(1534,813)}>
+        <path d={arc(368,-44,44)} stroke={slate} strokeWidth={6}/>
+        {[-36,-18,0,18,36].map(angle=><g key={angle}>
+          {dot(angle,368,angle===0?lit(a):angle===18?lit(b):0,angle===0||angle===18)}
+        </g>)}
+        <g transform="scale(.72)">
+          {head(white,fadeIn(f,ears)*Math.max(lit(a),lit(b)),fadeIn(f,ears)*Math.max(lit(a),lit(b.map(t=>t+6))))}
+        </g>
+      </g>
+      <g opacity={fadeIn(f,pitch)}>
+        {[1,2,4].map((cycles,i)=><path key={cycles} transform={place(1270+185*i,302)}
+          d={sine(cycles,150,29,(f-pitch)/57)} stroke={white} strokeWidth={6}/>)}
+      </g>
+    </Drawing>
+  </SceneFrame>;
+};
+
+function trace(d:string,p:number,color:string,width=8,opacity=1) {
+  return p>0?<path d={d} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1-p}
+    strokeWidth={width} stroke={color} opacity={opacity}/>:null;
+}
+
+const s02_two_ear_bridge:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const side=at("one side"), reach=at("reach"), first=at("first"), wrap=at("your head"), quiet=at("quieter");
+  const straight=progress(f,side,reach-side+14), long=progress(f,wrap,quiet-wrap+13);
+  const near=fadeIn(f,reach+12)*(.72+.28*Math.max(pulse(f,first-7),pulse(f,wrap)));
+  return <SceneFrame><Drawing>
+    {tag()}
+    {label("Pure tone",960,153,88,white,fadeIn(f,at("pure tone")))}
+    <g transform={place(857,553)}>
+      <g opacity={fadeOut(f,side,11)}>
+        <path transform="translate(266 0)" d={sine(3,398,54,f/52)} stroke={white} strokeWidth={9}/>
+      </g>
+      <path d="M-232 -186 Q-397 0 -232 186 L-78 138 V-138Z" fill={dark} opacity={long}/>
+      {trace("M665 0 H237",straight,low,10)}
+      {trace("M665 -26 C386 -350 -160 -439 -227 -8",long,low,8,.52)}
+      <g transform="scale(1.23)">{head(low,near,.37*fadeIn(f,quiet+10),.4*long)}</g>
+      {source(777,0,white,0,1.26)}
+    </g>
+    {label("Nearer ear first",1333,870,58,low,fadeIn(f,first))}
+    {label("Quieter far ear",513,870,58,soft,fadeIn(f,at("far ear")))}
+  </Drawing></SceneFrame>;
+};
+
+// Expanding fronts from a speaker at (388, 0). Delay the middle of the
+// outgoing front as its two ends curl around the silhouette. The opaque
+// head is painted last, so no front runs through the head.
+function fronts(color:string,spacing:number,distance:number,bend:number,limit=750) {
+  return range(Math.ceil(limit/spacing)+1).map(i=>{
+    const r=75+i*spacing+distance%spacing;
+    if(r>limit || r>distance+76) return null;
+    const half=Math.min(1.01,Math.asin(Math.min(1,249/r)));
+    const curve=range(39).map(k=>{
+      const theta=half*(k/19-1),y=r*Math.sin(theta);
+      const lag=bend*clamp((r-380)/200)*Math.cos(Math.PI*y/498)**2*101;
+      const x=388-r*Math.cos(theta)+lag;
+      return `${k===0?"M":"L"}${x.toFixed(1)} ${y.toFixed(1)}`;
+    }).join("");
+    return <path key={i} d={curve} stroke={color} strokeWidth={spacing<55?5:7}
+      opacity={.86*clamp((r-75)/39)*clamp((limit-r)/75)}/>;
+  });
+}
+
+function repeating(f:number,from:number,period:number) {
+  return f<from?0:pulse((f-from)%period,0,period*.63);
+}
+
+const s03_low_vs_high_split:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const splitAt=at("above roughly"), split=move(f,splitAt,23);
+  const bend=move(f,at("bend"),34),timing=at("timing between cycles");
+  const delay=fadeIn(f,timing), stopLow=Math.min(f,splitAt+24);
+  const block=at("blocks"),shadow=move(f,block,47),far=move(f,at("far ear"),30);
+  const name=at("sound shadow"),right=at("2,000"), lowX=lerp(960,505,split);
+  const scale=lerp(1.19,.96,split);
+  return <SceneFrame><Drawing>
+    {tag()}
+    <path d="M960 163 V908" stroke={slate} strokeWidth={3} opacity={.42*split}/>
+    <g transform={place(lowX-73*scale,520,scale)}>
+      {fronts(low,128,stopLow*3.2,bend,405+365*bend)}
+      {trace("M308 0 H195",delay,low,8)}
+      {head(low,delay*lerp(.32+.68*repeating(stopLow,timing,40),.83,split),
+        delay*lerp(.32+.68*repeating(stopLow,timing+12,40),.83,split))}
+      {source(388,0,low)}
+    </g>
+    {label("Low",lowX,162,71,low,fadeOut(f,at("or Hertz"),3))}
+    {label("Low: below ~1,500 Hz",lowX,162,61,low,fadeIn(f,at("Hertz")))}
+    {label("Cycle timing clue",lowX,lerp(931,879,split),62,low,fadeIn(f,at("cycles is")))}
+    <g opacity={fadeIn(f,right,17)}>
+      <g transform={place(1346,520,.96)}>
+        {fronts(high,39,Math.max(0,f-right)*3.4,0,680)}
+        <g opacity={shadow}>
+          <path d="M-28 -171 L-309 -192 Q-358 0 -309 192 L-28 174Z" fill={dark}/>
+          <path d="M-28 -171 L-309 -192 M-28 174 L-309 192" stroke={high} strokeWidth={5} opacity={.75}/>
+        </g>
+        {head(high,shadow*(.79+.21*repeating(f,block,29)),.5*shadow*(1-far)+.1*far,far*.69)}
+        {source(388,0,high)}
+      </g>
+      {label("High: above ~2,000 to 3,000 Hz",1418,157,51,high,fadeIn(f,at("3,000 Hertz",{end:true})))}
+      {label("Sound shadow",1418,852,62,high,fadeIn(f,name))}
+      {label("Louder near, quieter far",1418,922,45,white,fadeIn(f,at("main clue for high")))}
+    </g>
+  </Drawing></SceneFrame>;
+};
+
+// The dots, sector and inner arc share a half-angle at the listener.
+function trial(angle:number,left:number,right:number,emphasis=0) {
+  const r=490;
+  return <g>
+    <path d={arc(r,-60,60)} stroke={slate} strokeWidth={6}/>
+    {[-54,-36,36,54].map(a=><g key={a}>{dot(a,r,0,false)}</g>)}
+    <path d={`M0 0 L${point(-angle,r)} A490 490 0 0 1 ${point(angle,r)}Z`}
+      fill={white} fillOpacity={.12+.18*emphasis} stroke={white} strokeWidth={6}/>
+    <path d={arc(313,-angle,angle)} stroke={white} strokeWidth={8+9*emphasis}/>
+    {dot(-angle,r,left)}{dot(angle,r,right)}
+    <g transform="scale(.77)">{head()}</g>
+  </g>;
+}
+
+const s04_minimum_audible_angle:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const close=at("two tones"), next=at("smallest"), detect=at("detect"), pair=at("successive");
+  const bigger=at("A bigger angle"),shift=at("shift farther"),wide=f>=next;
+  const spread=move(f,bigger,at("shift farther",{end:true})-bigger);
+  const check=fadeIn(f,detect,9), emphasis=move(f,bigger,20);
+  const hit=(offset:number)=>Math.max(...(wide?[next,pair,shift]:[close]).map(t=>pulse(f,t+offset,22)));
+  return <SceneFrame><Drawing>
+    {tag("Demonstration")}
+    {label("Minimum audible angle",960,147,81,white,fadeIn(f,at("minimum audible angle")))}
+    <g transform={place(960,721,1.03)}>
+      {trial(wide?lerp(18,27,spread):4.4,hit(0),hit(25),emphasis*(.55+.45*pulse(f,shift,64)))}
+    </g>
+    {!wide?<g opacity={fadeIn(f,at("nearby speakers")+15)}>
+      <circle cx={673} cy={960} r={38} stroke={slate} strokeWidth={4}/>
+      {label("?",673,979,55,soft)}{label("Too close to tell",1000,981,60,soft)}
+    </g>:<g opacity={check*fadeOut(f,bigger,9)}>
+      <circle cx={579} cy={960} r={37} fill={green}/>
+      <path d="M561 961 l13 13 24 -29" stroke={dark} strokeWidth={9}/>
+      {label("Smallest reliable angle",1010,981,60,green)}
+    </g>}
+    {label("Larger angle needed",960,981,60,white,fadeIn(f,bigger+10))}
+  </Drawing></SceneFrame>;
+};
+
+function pill(x:number,y:number,w:number,h:number,text:string,color:string,size:number,
+  opacity=1,solid=false) {
+  return <g opacity={opacity}>
+    <rect x={x-w/2} y={y-h/2} width={w} height={h} rx={h/2}
+      stroke={color} strokeWidth={4} fill={color} fillOpacity={solid?1:.055}/>
+    {label(text,x,y+.34*size,size,solid?dark:color)}
+  </g>;
+}
+
+type QuizProps = {
+  compact?:number; question?:number; options?:number[]; middle?:number; weak?:number;
+  strong?:number[]; hits?:number[]; hold?:boolean;
+};
+const Quiz:React.FC<QuizProps>=({compact=1,question=1,options=[1,1,1],middle=0,weak=0,strong=[0,0],hits=[0,0],hold})=>{
+  return <SceneFrame><Drawing>
+    {label("Demonstration",266,118,38,slate,1,500)}
+    <g transform={place(960,lerp(721,408,compact),lerp(1.03,.69,compact))}>{trial(18,hits[0],hits[1])}</g>
+    {label("Largest angle straight ahead?",960,631,68,white,question)}
+    {["Low","Middle","High"].map((text,i)=>{
+      const x=960+(i-1)*506;
+      return <g key={text}>
+        {pill(x,754,404,110,text,white,60,options[i]*(i===1?1-middle:1-.48*middle))}
+        {i===1&&pill(x,754,404,110,text,mid,60,middle,true)}
+      </g>
+    })}
+    {pill(960,869,370,76,"Cycle timing","#8FB7CB",41,weak*.85)}
+    {pill(960,965,370,76,"Sound shadow","#D3B488",41,weak*.85)}
+    {pill(454,869,370,76,"Cycle timing",low,41,strong[0],true)}
+    {pill(1466,965,370,76,"Sound shadow",high,41,strong[1],true)}
+  </Drawing>
+    {hold&&<CountdownRing size={110} strokeWidth={9} color={white} opacity={1}/>}
+  </SceneFrame>;
+};
+
+const s05_predict_prompt:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const test=at("selected"),direction=at("two directions");
+  return <Quiz compact={move(f,at("which pitch"),32)} question={fadeIn(f,at("largest angle"))}
+    hits={[0,25].map(d=>Math.max(pulse(f,test+d),pulse(f,direction+d)))}
+    options={[fadeIn(f,at("apart-low",{offsetSec:.38})),fadeIn(f,at("middle")),fadeIn(f,at("high"))]}/>;
+};
+const s06_predict_hold:React.FC=()=>{
+  return <Quiz hold/>;
+};
+const s07_conditional_payoff:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const end=at("each end");
+  return <Quiz middle={move(f,at("picked middle")+7,12)} weak={fadeIn(f,at("neither"))}
+    strong={[fadeIn(f,end),fadeIn(f,at("strong clue"))]}/>;
+};
+
+const s08_middle_pitch_mechanism:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const first=at("first"),repeat=at("repeat"),bend=at("bend"),weak=at("weaker");
+  const sweep=at("waves repeat"),pause=at("timing between cycles"),clear=at("those waves");
+  const period=(pause-sweep)/2, reveal=progress(f,sweep,pause-sweep);
+  const slow=move(f,bend,30);
+  const fade=move(f,at("loudness differences"),40);
+  const distance=f*3+Math.max(0,f-repeat)*3-Math.max(0,f-bend)*3;
+  const waves=move(f,at("partly"),35);
+  // The same eighth-cycle delay places the left peaks and times their flashes.
+  const blink=(lag:number)=>{
+    const delay=lag/8;
+    const beat=f<sweep?repeating(f,first+lag*8,35):
+      f<pause?pulse(((f-sweep)/period+1-delay)%1,0,.5):
+      repeating(f,repeat+lag*3,17);
+    return .44+.56*beat*(1-.83*slow);
+  };
+  return <SceneFrame><Drawing>
+    {tag()}
+    {label("~1,500 to 3,000 Hz",516,170,66,mid,fadeIn(f,at("3000 Hz",{end:true})))}
+    {label("Near-front source",1454,182,46,soft,fadeIn(f,at("straight ahead")))}
+    <g transform={place(960,604,1.16)}>
+      <path d="M-210 -20 Q-250 99 -143 192 L-84 138 L-144 -32Z" fill={dark} opacity={fade*.6}/>
+      <g transform="rotate(-77)">{fronts(mid,83,distance,.76*waves,493+169*waves)}</g>
+      {source(87,-378,mid,-77)}
+      <g opacity={fadeOut(f,repeat,16)}>
+        {trace("M91 -312 Q200 -176 186 -29",progress(f,at("nearer ear"),37),mid)}
+        {trace("M72 -312 Q-164 -241 -182 -29",progress(f,at("nearer ear"),46),mid,6,.65)}
+      </g>
+      {head(mid,fadeIn(f,first-3)*blink(0),fadeIn(f,first+5)*blink(1)*(1-.36*fade),fade*.23)}
+    </g>
+    {label("Nearer ear still first",960,987,61,white,fadeIn(f,first)*fadeOut(f,repeat))}
+    <g opacity={fadeIn(f,sweep,7)*fadeOut(f,clear,8)}>
+      {["Right ear","Left ear"].map((name,i)=>
+        <g key={name} transform={place(1320,467+252*i)}>
+          {label(name,228,-101,48,soft)}
+          <path d="M0 0 H456" stroke={slate} strokeWidth={3} opacity={.55}/>
+          <path d={sine(2,456,-61,-i/8,reveal)} stroke={mid} strokeWidth={9}/>
+        </g>
+      )}
+    </g>
+    {label("Cycle timing hard to use",960,987,61,white,fadeIn(f,at("hard to use"))*fadeOut(f,clear))}
+    {label("Weaker loudness clue",960,987,61,white,fadeIn(f,weak))}
+  </Drawing></SceneFrame>;
+};
+
+// Symbols exaggerate small angles consistently. The bars themselves use
+// one linear scale from zero, with a common baseline even during the move.
+function wedge(a:number,r:number,accent=white,width=6) {
+  return <g>
+    <path d={`M0 0 L${point(-a,r)} A${r} ${r} 0 0 1 ${point(a,r)}Z`}
+      stroke={accent} strokeWidth={width} fill={accent} fillOpacity={.15}/>
+    <path d={arc(.67*r,-a,a)} stroke={accent} strokeWidth={width}/>
+  </g>;
+}
+function note(y:number,h:number,opacity:number) {
+  return <rect x={1293} y={y} width={524} height={h} rx={28} stroke={soft}
+    strokeWidth={3} fill="#323B4A" opacity={opacity}/>;
+}
+
+const s09_mills_chart:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const small=at("smallest"), measure=at("distinguish"), settle=move(f,at("750"),42);
+  const scope=move(f,at("these numbers"),32),timing=at("Cycle-by-cycle timing");
+  const middle=at("At some middle pitches"),credit=fadeOut(f,timing-10,10);
+  const base=873,unit=176;
+  const bands=[
+    {name:"Low",amount:1,color:low,start:at("low tones"),value:at("1 degree")},
+    {name:"Middle",amount:3,color:mid,start:at("middle tones"),value:at("3 degrees")},
+    {name:"High",amount:2,color:high,start:at("high tones"),value:at("2 degrees")},
+  ];
+  return <SceneFrame><Drawing>
+    {label("Selected pure tones, straight ahead",960,138,73)}
+    {label("Mills, 1958",1645,224,45,soft,fadeIn(f,at("Mills"))*credit,500)}
+    <g transform={place(lerp(960,154,settle),lerp(602,234,settle),lerp(1,.213,settle))}>
+      {wedge(34-18*move(f,small,measure-small),320,white,lerp(9,20,settle))}
+    </g>
+    {label("Angular shift",lerp(960,358,settle),lerp(719,221,settle)+39*Math.sin(Math.PI*settle),lerp(62,43,settle),soft,fadeIn(f,at("angle")))}
+    <path d={`M${lerp(220,122,scope)} ${base} H${lerp(1700,1235,scope)}`} stroke={slate}
+      strokeWidth={6} opacity={fadeIn(f,at("successive tones"),22)}/>
+    {bands.map(({name,amount,color,start,value},i)=>{
+      const x=lerp(960+(i-1)*480,678+(i-1)*370,scope);
+      const grow=move(f,start+7,value-start+3),top=base-amount*unit*grow;
+      const number=fadeIn(f,value,7);
+      return <g key={name} opacity={fadeIn(f,start)}>
+        {grow>0&&<rect x={x-112} y={top} width={224} height={base-top} fill={color}/>}
+        <g transform={place(x,top-23)} opacity={grow}>{wedge(amount*12,110,color,7)}</g>
+        {label(name,x,961,52,white,fadeOut(f,value-6,6))}
+        {label(`${name}: ~${amount}°`,x,961,52,color,number)}
+      </g>;
+    })}
+    <g opacity={credit}>
+      {note(404,230,fadeIn(f,at("selected pure tones")))}
+      {label("Selected pure tones",1555,494,45,white,fadeIn(f,at("selected pure tones")))}
+      {label("Straight ahead, echo-free",1555,570,39,soft,fadeIn(f,at("echo-free")),500)}
+    </g>
+    <g opacity={fadeIn(f,timing)*fadeOut(f,middle-8,8)}>
+      {label("Low",1555,494,56,low)}
+      {label("Timing works best",1555,570,48)}
+    </g>
+    <g opacity={fadeIn(f,middle)}>
+      {label("Middle",1555,494,56,mid)}
+      {label("Neither clue is strong",1555,570,48)}
+    </g>
+  </Drawing></SceneFrame>;
+};
+
+const s10_close_answer:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const side=at("which side"),wide=at("larger angle"),x=1537;
+  const reveal=move(f,wide,37);
+  const badges=[
+    {name:"Low",line:"mainly timing",color:low,start:at("low pitches"),detail:at("timing")},
+    {name:"High",line:"shadow loudness",color:high,start:at("high pure tones"),detail:at("loudness")},
+    {name:"Some middle",line:"larger angle",color:mid,start:at("middle pitches"),detail:wide},
+  ];
+  return <SceneFrame>
+    <Illustration fullBleed crossFadeFrames={12} poses={[
+      {src:plate},{src:"col_listener_pose_b.png",atFrame:side},
+    ]}/>
+    <Drawing>
+      {flash(1136,477,f-side,1.15)}
+      {flash(1136,477,f-at("side-to-side pure tones"),1.15)}
+      {badges.map(({name,line,color,start,detail},i)=>{
+        const y=237+i*187,p=fadeIn(f,detail);
+        return <g key={name} opacity={fadeIn(f,start)}>
+          <rect x={x-278} y={y-79} width={556} height={158} rx={26}
+            stroke={color} strokeWidth={4} fill={color} fillOpacity={.09}/>
+          {label(name+(p>0?":":""),x,y+18-34*p,51,color)}
+          {label(line,x,y+44,47,white,fadeIn(f,detail+7))}
+        </g>;
+      })}
+      <g transform={place(x,996)} opacity={fadeIn(f,wide)}>
+        {wedge(9+29*reveal,245)}
+        <path d={arc(199,-38,38)} opacity={fadeIn(f,at("two directions"))} stroke={white} strokeWidth={8}/>
+      </g>
+    </Drawing>
+  </SceneFrame>;
+};
+
+const s11_end_card:React.FC=()=>{
+  return <SceneFrame>
+    <EndCard accentHex={green} dividerHex={slate} otherLabelMuted
+      enterAtFrame={-12} initialHeadlineY={480} headlineFontSize={48}
+      revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}
+      stripTop={231} rowGap={12} rowPadding="16px 25px 16px 32px"
+      hereFontSize={38} otherFontSize={36}/>
+  </SceneFrame>;
+};
+
+export const scenes:SceneMap={
+  s01_opening_question,
+  s02_two_ear_bridge,
+  s03_low_vs_high_split,
+  s04_minimum_audible_angle,
+  s05_predict_prompt,
+  s06_predict_hold,
+  s07_conditional_payoff,
+  s08_middle_pitch_mechanism,
+  s09_mills_chart,
+  s10_close_answer,
+  s11_end_card,
+};
