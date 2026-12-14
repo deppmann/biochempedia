@@ -1,0 +1,997 @@
+import React from "react";
+import babyBPoses from "./baby-b.png";
+import {
+  EndCard,
+  Img,
+  SceneFrame,
+  easeInOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+const BG = "#29303C",
+  TEAL = "#14B8A6",
+  GOLD = "#F59E0B",
+  RASPBERRY = "#9D174D",
+  SLATE = "#64748B";
+const WHITE = "#F8FAFC",
+  QUIET = "#C5CEDB",
+  INK = "#1E293B",
+  PAPER = "#FFF7E9";
+const saturday = "library_saturday.png",
+  later = "library_later_visit.png";
+const box = (left: number, top: number, width: number, height: number): React.CSSProperties => ({
+  position: "absolute",
+  left,
+  top,
+  width,
+  height,
+  boxSizing: "border-box",
+});
+const glide = (f: number, start: number, frames = 15) => easeInOutCubic(progress(f, start, frames));
+const pulse = (f: number, start: number, frames = 34) => Math.sin(Math.PI * progress(f, start, frames));
+
+type WithChildren<T> = T & { children?: React.ReactNode };
+const Text: React.FC<
+  WithChildren<{
+    x: number;
+    y: number;
+    size: number;
+    color?: string;
+    opacity?: number;
+    weight?: number;
+    align?: "left" | "center" | "right";
+    style?: React.CSSProperties;
+  }>
+> = ({ x, y, size, color = WHITE, opacity = 1, weight = 700, align = "center", style, children }) =>
+  opacity <= 0 ? null : (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        fontSize: size,
+        lineHeight: 1.15,
+        fontWeight: weight,
+        color,
+        opacity,
+        whiteSpace: "nowrap",
+        textAlign: align,
+        fontVariantNumeric: "tabular-nums",
+        transform:
+          "translate(" + (align === "center" ? "-50%" : align === "left" ? "0" : "-100%") + ", -50%)",
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
+
+const Art: React.FC<{ file: string; style: React.CSSProperties }> = ({ file, style }) => {
+  const { mediaSrc } = useScene();
+  return <Img src={mediaSrc(file)!} style={{ position: "absolute", ...style }} />;
+};
+
+const Arrow: React.FC<{
+  from: number;
+  to: number;
+  y: number;
+  amount: number;
+  color?: string;
+  stroke?: number;
+}> = ({ from, to, y, amount, color = TEAL, stroke = 9 }) => {
+  const length = (to - from) * amount;
+  if (length < 1) return null;
+  const h = Math.min(stroke * 2.1, length / 2);
+  return (
+    <svg
+      style={{ ...box(from, y - 32, to - from, 64), overflow: "visible" }}
+      opacity={Math.min(1, length / 30)}
+    >
+      <path
+        d={`M0 32H${length} M${length - h} ${32 - h} L${length} 32 l${-h} ${h}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={stroke}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+};
+
+// Same unnumbered day shape on the poster, the two study designs and the return visit.
+const Day: React.FC<
+  WithChildren<{
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    accent?: string;
+    opacity?: number;
+  }>
+> = ({ x, y, w, h, accent = TEAL, opacity = 1, children }) => {
+  const r = Math.min(28, w * 0.12),
+    cap = Math.min(h * 0.28, 96);
+  return (
+    <div style={{ ...box(x, y, w, h), opacity, background: WHITE, borderRadius: r }}>
+      <div style={{ ...box(0, 0, w, cap), borderRadius: r + "px " + r + "px 0 0", background: accent }} />
+      {[0.22, 0.78].map((p) => (
+        <div
+          key={p}
+          style={{
+            ...box(w * p - cap * 0.11, -cap * 0.23, cap * 0.22, cap * 0.62),
+            background: BG,
+            borderRadius: 30,
+            border: "2px solid " + WHITE,
+          }}
+        />
+      ))}
+      {children}
+    </div>
+  );
+};
+
+const s01_library_hook: React.FC = () => {
+  const { frame: f, at, timeline } = useScene();
+  const day = fadeIn(f, at("Saturday")),
+    game = fadeIn(f, at("tablet map game"));
+  const fast = fadeIn(f, at("faster")),
+    practice = at("or did the");
+  const switchToQuestion = at("different practice", { end: true, offsetSec: 0.55 }),
+    title = at("longitudinal studies");
+  const question = fadeIn(f, switchToQuestion + 8, 6),
+    move = glide(f, title - 16, 16);
+  const follow = at("following"),
+    change = at("each person changes");
+  const span = glide(f, follow, change - follow + 12);
+  return (
+    <SceneFrame>
+      {f < switchToQuestion + 13 && (
+        <div style={{ ...box(0, 0, 1920, 1080), background: PAPER, opacity: fadeOut(f, switchToQuestion, 13) }}>
+          <Art
+            file={saturday}
+            style={{
+              left: 0,
+              top: 0,
+              height: 955,
+              maskImage: "linear-gradient(to right, black 72%, transparent 81%)",
+            }}
+          />
+          <Text x={1580} y={214} size={80} color={INK} opacity={day}>
+            Saturday
+          </Text>
+          <Text x={1580} y={310} size={51} weight={500} color={INK} opacity={game}>
+            Tablet map game
+          </Text>
+          {f < practice ? (
+            <Text x={1580} y={510} size={52} color={INK} opacity={fast}>
+              Younger kids
+              <br />
+              finish faster
+            </Text>
+          ) : (
+            <>
+              <Art file="school_tablet.png" style={{ left: 1370, top: 408, width: 420 }} />
+              <Text x={1580} y={774} size={48} color={INK}>
+                Did younger kids
+                <br />
+                practice at school?
+              </Text>
+            </>
+          )}
+          <Text x={1810} y={992} align="right" size={38} weight={500} color={INK}>
+            Made-up example
+          </Text>
+        </div>
+      )}
+      <Text x={960} y={lerp(385, 563, move)} size={lerp(88, 74, move)} opacity={question} weight={500}>
+        Same day, or same children?
+      </Text>
+      <Text x={960} y={338} size={154} style={{ letterSpacing: -4 }} opacity={fadeIn(f, title, 15)}>
+        {timeline.title}
+      </Text>
+      <div style={{ ...box(482, 788, 956 * span, 12), background: TEAL }} />
+      {[0, 1, 2].map((i) => (
+        <Day
+          key={i}
+          x={420 + 478 * i}
+          y={737}
+          w={124}
+          h={114}
+          opacity={i === 0 ? fadeIn(f, follow) : progress(span, i * 0.5 - 0.06, 0.06)}
+        />
+      ))}
+    </SceneFrame>
+  );
+};
+
+// Use neutral portrait crops of the actual players as the group keys.
+const Player: React.FC<{ older?: boolean; x: number; y: number; size: number }> = ({ older, x, y, size }) => {
+  const k = size / (older ? 218 : 191);
+  return (
+    <div
+      style={{
+        ...box(x - size / 2, y - size / 2, size, size),
+        borderRadius: "50%",
+        overflow: "hidden",
+        filter: "grayscale(1)",
+      }}
+    >
+      <Art
+        file={saturday}
+        style={{
+          width: k * 810,
+          left: size / 2 - k * (older ? 382 : 182),
+          top: size / 2 - k * (older ? 116 : 152),
+        }}
+      />
+    </div>
+  );
+};
+
+const Snapshot: React.FC<{
+  game?: number;
+  younger?: number;
+  older?: number;
+  oneDay?: number;
+  compare?: number;
+  header?: number;
+  muted?: number;
+}> = ({ game = 0, younger = 1, older = 1, oneDay = 1, compare = 0, header = 1, muted = 0 }) => (
+  <div style={{ opacity: 1 - muted * 0.28 }}>
+    <Text x={507} y={159} size={69} opacity={header}>
+      Cross-sectional study
+    </Text>
+    <Day x={166} y={267} w={682} h={650} accent={SLATE}>
+      <Text x={341} y={55} size={49}>
+        Saturday
+      </Text>
+      {game > 0 && (
+        <div style={{ ...box(30, 135, 622, 482), borderRadius: 18, overflow: "hidden", opacity: game }}>
+          <Art file={saturday} style={{ left: 0, top: 0, height: 482 }} />
+        </div>
+      )}
+      {[younger, older].map((o, i) => (
+        <div key={i} style={{ opacity: o }}>
+          <Player older={!!i} x={134} y={232 + 240 * i} size={186} />
+          <Text x={262} y={232 + 240 * i} align="left" size={50} color={INK}>
+            {i ? "Older group" : "Younger group"}
+          </Text>
+        </div>
+      ))}
+      <div
+        style={{
+          ...box(52, 349, 578, 4 + compare * 5),
+          background: SLATE,
+          opacity: older * (0.4 + 0.6 * compare),
+        }}
+      />
+    </Day>
+    <Text x={507} y={981} size={52} opacity={oneDay}>
+      One day
+    </Text>
+  </div>
+);
+
+const s02_cross_sectional: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const young = at("6-year-olds");
+  return (
+    <SceneFrame>
+      <Snapshot
+        game={f < young ? 1 : 0}
+        younger={f >= young ? 1 : 0}
+        older={fadeIn(f, at("10-year-olds"))}
+        oneDay={fadeIn(f, at("one day"))}
+        compare={pulse(f, at("separate age groups"), 55)}
+        header={fadeIn(f, at("cross-sectional study"))}
+      />
+    </SceneFrame>
+  );
+};
+
+const Visits: React.FC<{ draw: number; focus?: number }> = ({ draw, focus = 0 }) => (
+  <>
+    {[0, 1, 2].map((i) => (
+      <React.Fragment key={i}>
+        {i > 0 && (
+          <Arrow
+            from={1196 + (i - 1) * 314}
+            to={1267 + (i - 1) * 314}
+            y={557}
+            stroke={8}
+            amount={progress(draw, i - 0.72, 0.5)}
+          />
+        )}
+        <Day x={971 + 314 * i} y={424} w={210} h={267} opacity={progress(draw, i - 0.18, 0.18)}>
+          <Player x={105} y={165} size={150} />
+        </Day>
+      </React.Fragment>
+    ))}
+    <div style={{ ...box(970, 735, 841 * focus, 8), background: TEAL, borderRadius: 8 }} />
+  </>
+);
+
+const s03_longitudinal: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const start = at("researchers"),
+    repeat = at("repeated visits"),
+    track = at("tracks change");
+  return (
+    <SceneFrame>
+      <Snapshot muted={glide(f, 0, 18)} compare={pulse(f, at("different birth groups"))} />
+      <Visits draw={lerp(-0.2, 2, progress(f, start, repeat + 22 - start))} focus={glide(f, track, 53)} />
+      <Text x={1390} y={159} size={69} color={TEAL} opacity={fadeIn(f, at("longitudinal study"))}>
+        Longitudinal study
+      </Text>
+      <Text x={1390} y={835} size={56} opacity={fadeIn(f, at("same children"))}>
+        Same children
+      </Text>
+      <Text x={1390} y={917} size={50} color={TEAL} opacity={fadeIn(f, repeat)}>
+        Repeated visits
+      </Text>
+    </SceneFrame>
+  );
+};
+
+// All measured ranges, the shared interval and both visit records use this mapping.
+// Compacting the chart changes only vertical spacing, never the age coordinate.
+const age = (months: number) => 640 + (months - 3.8) * 79;
+const source = "World Health Organization (2006)";
+const Sample: React.FC<{ count?: number; countries?: number; opacity?: number }> = ({
+  count = 1,
+  countries = 1,
+  opacity = 1,
+}) => (
+  <Text x={104} y={101} size={64} align="left" opacity={opacity}>
+    <span style={{ color: TEAL }}>Group ranges</span>
+    <span style={{ opacity: count }}> · 816 healthy infants</span>
+    <span style={{ opacity: countries }}>, 5 countries</span>
+  </Text>
+);
+
+const Axis: React.FC<{ amount?: number; compact?: number }> = ({ amount = 1, compact = 0 }) => {
+  const y = lerp(852, 519, compact);
+  return (
+    <>
+      <Arrow from={566} to={1802} y={y} amount={amount} stroke={6} color={QUIET} />
+      <Text x={310} y={y} size={44} weight={500} color={QUIET} opacity={amount}>
+        Age in months
+      </Text>
+    </>
+  );
+};
+
+const s04_who_study_intro: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const year = at("2006"),
+    who = at("World Health Organization"),
+    back = at("They came back");
+  const count = at("816"),
+    countries = at("five countries");
+  const shift = glide(f, back, 27);
+  return (
+    <SceneFrame>
+      <div style={{ opacity: fadeOut(f, countries + 18, 23) }}>
+        <Text x={960} y={686} size={67} color={TEAL}>
+          Repeated visits
+        </Text>
+        {[0, 1, 2].map((i) => (
+          <React.Fragment key={i}>
+            <Day
+              x={407 + i * 448}
+              y={335}
+              w={210}
+              h={194}
+              opacity={i === 0 ? 1 : 0.38 + 0.62 * glide(f, 13 + (i - 1) * 27, 25)}
+            />
+            {i > 0 && (
+              <Arrow
+                from={652 + (i - 1) * 448}
+                to={815 + (i - 1) * 448}
+                y={432}
+                amount={glide(f, 10 + (i - 1) * 27, 26)}
+              />
+            )}
+          </React.Fragment>
+        ))}
+      </div>
+      <Text x={104} y={131} size={78} align="left" opacity={fadeIn(f, year) * (1 - shift)}>
+        {f < who ? "2006" : source}
+      </Text>
+      <Text x={960} y={976} size={39} weight={500} color={QUIET} opacity={shift}>
+        {source}
+      </Text>
+      <Sample opacity={fadeIn(f, count)} count={fadeIn(f, count)} countries={fadeIn(f, countries)} />
+      <Axis amount={glide(f, at("healthy infants"), 66)} />
+    </SceneFrame>
+  );
+};
+
+const Baby: React.FC<{ walk: boolean; x: number; y: number; height: number; opacity?: number }> = ({
+  walk,
+  x,
+  y,
+  height,
+  opacity = 1,
+}) => (
+  <Art
+    file={walk ? "infant_walking.png" : "infant_sitting.png"}
+    style={{ left: x, top: y, height, transform: "translate(-50%,-50%)", opacity }}
+  />
+);
+
+type SpanProps = {
+  walk?: boolean;
+  show?: number;
+  start?: number;
+  end?: number;
+  draw?: number;
+  lit?: number;
+  first?: number;
+  last?: number;
+  compact?: number;
+  dim?: number;
+};
+const Range: React.FC<SpanProps> = ({
+  walk = false,
+  show = 1,
+  start = 1,
+  end = 1,
+  draw = 1,
+  lit = 0,
+  first = 0,
+  last = 0,
+  compact = 0,
+  dim = 0,
+}) => {
+  const low = walk ? 8.2 : 3.8,
+    high = walk ? 17.6 : 9.2;
+  const a = age(low),
+    b = age(high);
+  const y = walk ? lerp(632, 389, compact) + 14 * dim : lerp(328, 231, compact) + 45 * dim;
+  const thickness = lerp(86, 52, compact) + lit * 12;
+  const hue = walk ? GOLD : TEAL;
+  const endpoints = 1 - progress(dim, 0, 0.22);
+  const labelY = lerp(y + 116, y, progress(compact, 0.22, 0.78));
+  const numberY = y + (walk ? 1 : -1) * lerp(98, 67, compact);
+  return (
+    <div style={{ opacity: show }}>
+      {compact < 1 && (
+        <Baby x={310} y={y - 31} height={222} walk={walk} opacity={1 - progress(compact, 0, 0.21)} />
+      )}
+      <Text x={316} y={labelY} size={43} color={dim > 0.5 ? QUIET : WHITE}>
+        {walk ? "Walking alone" : "Sitting without help"}
+      </Text>
+      <div
+        style={{
+          ...box(a, y - thickness / 2, (b - a) * draw, thickness),
+          background: hue,
+          borderRadius: 5,
+          opacity: start,
+        }}
+      >
+        <div
+          style={{
+            ...box(0, 0, (b - a) * draw, thickness),
+            background: SLATE,
+            opacity: dim,
+            borderRadius: 5,
+          }}
+        />
+        <div style={{ ...box(0, 0, (b - a) * draw, thickness), background: WHITE, opacity: lit * 0.18 }} />
+      </div>
+      {[low, high].map((n, i) => {
+        const strength = i ? last : first;
+        const x = age(n),
+          h = thickness + 20 + 34 * strength;
+        return (
+          <div key={n} style={{ opacity: (i ? end : start) * endpoints }}>
+            <div style={{ ...box(x - 5, y - h / 2, 10, h), background: WHITE, borderRadius: 6 }} />
+            <Text x={x} y={numberY} size={lerp(62, 49, compact)} color={strength > 0.3 ? hue : WHITE}>
+              {n}
+            </Text>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+const s05_who_motor_windows: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const sit = at("sitting without help"),
+    a = at("3.8"),
+    b = at("9.2");
+  const walk = at("walking alone"),
+    c = at("8.2"),
+    d = at("17.6");
+  const both = at("Each bar"),
+    almost = at("almost all"),
+    first = at("first percentile");
+  const one = at("1%"),
+    last = at("99th percentile"),
+    most = at("99%");
+  const wide = at("Both normal age windows");
+  const left = pulse(f, first, 54) + pulse(f, one, 45) + pulse(f, wide, 68);
+  const right = pulse(f, last, 54) + pulse(f, most, 45) + pulse(f, wide, 68);
+  const emphasis = { first: left, last: right, lit: pulse(f, both, 66) + pulse(f, almost, 64) };
+  return (
+    <SceneFrame>
+      <Sample />
+      <Axis />
+      <Range
+        show={fadeIn(f, sit)}
+        start={fadeIn(f, a, 6)}
+        draw={glide(f, a, b - a + 12)}
+        end={fadeIn(f, b, 8)}
+        {...emphasis}
+      />
+      <Range
+        walk
+        show={fadeIn(f, walk)}
+        start={fadeIn(f, c, 6)}
+        draw={glide(f, c, d - c + 12)}
+        end={fadeIn(f, d, 8)}
+        {...emphasis}
+      />
+      <Text x={960} y={910} size={48} opacity={fadeIn(f, almost) * fadeOut(f, first - 12)}>
+        Almost all babies
+      </Text>
+      {[
+        [3.8, 8.2],
+        [9.2, 17.6],
+      ].map(([top, bottom], i) => {
+        const alpha = i ? fadeIn(f, last) * fadeOut(f, wide) : fadeIn(f, first) * fadeOut(f, last - 12);
+        return [top, bottom].map((n, k) => (
+          <Text key={n} x={age(n)} y={k ? 531 : 428} align={i ? "right" : "left"} size={42} opacity={alpha}>
+            {i ? "99th percentile" : "1st percentile"}
+          </Text>
+        ));
+      })}
+      <Text x={960} y={910} size={48} opacity={fadeIn(f, wide)}>
+        Wide age ranges
+      </Text>
+      <Text x={960} y={976} size={39} weight={500} color={QUIET}>
+        {source}
+        {f >= at("five-country sample") ? " · 5-country sample" : ""}
+        {f >= first ? (f >= last ? " · 1st to 99th percentile" : " · 1st percentile") : ""}
+      </Text>
+    </SceneFrame>
+  );
+};
+
+// The interval is the intersection of the two measured spans. The labels
+// stay outside the band so neither cap nor amount gets covered.
+const Comparison: React.FC<{
+  compact?: number;
+  band?: number;
+  low?: number;
+  high?: number;
+  flash?: number;
+  dim?: number;
+}> = ({ compact = 1, band = 1, low = 1, high = 1, flash = 0, dim = 0 }) => {
+  const x = age(8.2),
+    w = age(9.2) - x;
+  const overlapOpacity = band * (1 - progress(dim, 0, 0.22));
+  return (
+    <>
+      <div style={{ opacity: 1 - progress(compact, 0, 0.55) }}>
+        <Sample />
+        <Text x={960} y={976} size={39} color={QUIET} weight={500}>
+          {source} · 5-country sample · 1st to 99th percentile
+        </Text>
+      </div>
+      <div style={{ transform: `translateY(${-95 * dim}px)` }}>
+        <Range compact={compact} dim={dim} />
+        <Range walk compact={compact} dim={dim} />
+        <div
+          style={{
+            ...box(x, 194, w, 232 * band),
+            background: `rgba(255,255,255,${0.22 + flash * 0.28})`,
+            opacity: overlapOpacity,
+            border: "4px solid " + WHITE,
+            borderRadius: 5,
+          }}
+        />
+        <Axis compact={compact} />
+      </div>
+      <Text x={x + w / 2} y={90} size={55} opacity={overlapOpacity}>
+        Overlap{low > 0 ? "  8.2" : ""}
+        {high > 0 ? " to 9.2 months" : ""}
+      </Text>
+      <Text
+        x={960}
+        y={573}
+        size={38}
+        weight={500}
+        color={QUIET}
+        opacity={progress(compact, 0.96, 0.04) * (1 - dim)}
+      >
+        {source} · 5-country sample, 1st to 99th percentile
+      </Text>
+      <Text x={960} y={90} size={56} opacity={progress(dim, 0.3, 0.7)}>
+        Group ranges (many babies combined)
+      </Text>
+    </>
+  );
+};
+
+const Decision: React.FC<{
+  prompt?: number;
+  finish?: number;
+  yes?: number;
+  visits?: number;
+  feedback?: number;
+  correct?: number;
+}> = ({ prompt = 1, finish = 1, yes = 1, visits = 1, feedback = 0, correct = 0 }) => (
+  <>
+    <Text x={960} y={711} size={59} opacity={prompt}>
+      Can these bars show if one baby<span style={{ opacity: finish }}> walked before sitting?</span>
+    </Text>
+    {["Yes", "Need one baby’s visits"].map((choice, i) => (
+      <Text
+        key={i}
+        x={i ? 1386 : 534}
+        y={897}
+        size={50}
+        opacity={i ? visits : yes}
+        style={{
+          width: 622,
+          padding: "34px 0",
+          borderRadius: 100,
+          border: "4px solid " + (i && correct > 0.4 ? TEAL : WHITE),
+          background: i ? `rgba(20,184,166,${correct * 0.32})` : `rgba(100,116,139,${feedback * 0.85})`,
+        }}
+      >
+        {choice}
+      </Text>
+    ))}
+  </>
+);
+
+const s06_overlap_prompt: React.FC = () => {
+  const { frame: f, at } = useScene();
+  return (
+    <SceneFrame>
+      <Comparison
+        compact={glide(f, 0, 19)}
+        band={glide(f, at("overlap"), 21)}
+        low={fadeIn(f, at("8.2"))}
+        high={fadeIn(f, at("9.2"))}
+      />
+      <Decision
+        prompt={fadeIn(f, at("can you tell"), 13)}
+        finish={fadeIn(f, at("walked before sitting"))}
+        yes={fadeIn(f, at("yes"))}
+        visits={fadeIn(f, at("need one baby's visits"))}
+      />
+    </SceneFrame>
+  );
+};
+
+const s07_overlap_hold: React.FC = () => {
+  const { p } = useScene();
+  return (
+    <SceneFrame>
+      <Comparison />
+      <Decision />
+      <svg style={box(886, 823, 148, 148)} viewBox="0 0 148 148">
+        <circle cx="74" cy="74" r="60" fill="none" stroke={SLATE} strokeWidth="10" />
+        <circle
+          cx="74"
+          cy="74"
+          r="60"
+          fill="none"
+          stroke={WHITE}
+          strokeWidth="10"
+          pathLength="1"
+          strokeDasharray="1"
+          strokeDashoffset={1 - p}
+          strokeLinecap="round"
+          transform="rotate(-90 74 74)"
+        />
+      </svg>
+    </SceneFrame>
+  );
+};
+
+const visitBaselines = [700, 918];
+const Records: React.FC<WithChildren<{ opacity?: number; focus?: number; rows?: number }>> = ({
+  opacity = 1,
+  focus = 0,
+  rows = 0,
+  children,
+}) => (
+  <div style={{ opacity }}>
+    <div
+      style={{
+        ...box(100, 459, 1720, 559),
+        background: "#303B4B",
+        borderRadius: 26,
+        border: "3px solid " + SLATE,
+      }}
+    />
+    <div
+      style={{ ...box(100, 459, 1720, 559), borderRadius: 26, border: "4px solid " + TEAL, opacity: focus }}
+    />
+    <Text x={153} y={519} size={49} align="left">
+      Illustration: one baby’s visits
+    </Text>
+    <Text x={1765} y={519} size={38} align="right" color={QUIET} weight={500}>
+      Schematic
+    </Text>
+    {visitBaselines.map((y) => (
+      <div key={y} style={{ ...box(566, y - 2, 1209 * rows, 4), background: SLATE }} />
+    ))}
+    {children}
+  </div>
+);
+
+const s08_conditional_payoff: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const yes = at("yes"),
+    need = at("need one baby's visits"),
+    group = at("Group bars");
+  const dim = glide(f, group, 32),
+    panel = at("check that baby's visits");
+  return (
+    <SceneFrame>
+      <Comparison flash={pulse(f, at("overlapping bars"), 57)} dim={dim} />
+      <div style={{ opacity: fadeOut(f, at("limit", { end: true }), 18) }}>
+        <Decision feedback={fadeIn(f, yes) * fadeOut(f, need)} correct={fadeIn(f, need)} />
+      </div>
+      <Text x={960} y={688} size={66} opacity={fadeIn(f, at("cannot show")) * fadeOut(f, panel - 16, 14)}>
+        <span style={{ color: QUIET }}>One baby’s order?</span>
+        <br />
+        <span style={{ opacity: fadeIn(f, at("gained first")) }}>The bars can’t tell us.</span>
+      </Text>
+      <Records opacity={fadeIn(f, panel, 19)} />
+    </SceneFrame>
+  );
+};
+
+// Markers denote visits, not measured ages of onset. The arrow runs along
+// the baseline, separate from both the pose and its written observation.
+const RecordRow: React.FC<{
+  second?: boolean;
+  name: number;
+  sitting: number;
+  before: number;
+  arrow: number;
+  walking: number;
+}> = ({ second = false, name, sitting, before, arrow, walking }) => {
+  const y = visitBaselines[second ? 1 : 0];
+  const x1 = age(second ? 8 : 5),
+    x2 = age(second ? 16 : 12);
+  return (
+    <>
+      <Text x={316} y={y - 36} size={60} opacity={name}>
+        Baby {second ? "B" : "A"}
+      </Text>
+      <Arrow from={x1 + 42} to={x2 - 48} y={y} stroke={8} amount={arrow} color={WHITE} />
+      {[x1, x2].map((x, i) => (
+        <div key={i} style={{ opacity: i ? walking : sitting }}>
+          {second ? (
+            <div style={{ ...box(x - 55, y - 142, 110, 110), overflow: "hidden" }}>
+              <Img src={babyBPoses} style={{ position: "absolute", left: -110 * i, top: 0, height: 110 }} />
+            </div>
+          ) : (
+            <Baby walk={!!i} x={x} y={y - 87} height={115} />
+          )}
+          <div
+            style={{
+              ...box(x - 17, y - 17, 34, 34),
+              background: i ? GOLD : TEAL,
+              borderRadius: i ? 3 : 34,
+              transform: i ? "rotate(45deg)" : undefined,
+              border: "3px solid " + WHITE,
+            }}
+          />
+          <Text x={x} y={y + 49} size={41}>
+            {i ? "Walking" : before > 0 ? "Sitting, not walking yet" : "Sitting"}
+          </Text>
+        </div>
+      ))}
+    </>
+  );
+};
+
+const s09_individual_visits: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const arrowA = at("later visit recorded"),
+    arrowB = at("and walking later");
+  return (
+    <SceneFrame>
+      <Comparison dim={1} />
+      <Records focus={fadeIn(f, at("Visits can show"), 35)} rows={glide(f, at("one skill"), 69)}>
+        <RecordRow
+          name={fadeIn(f, at("first baby"))}
+          sitting={fadeIn(f, at("sitting before"))}
+          before={fadeIn(f, at("before walking"))}
+          arrow={glide(f, arrowA, 59)}
+          walking={fadeIn(f, at("walking a second"))}
+        />
+        <RecordRow
+          second
+          name={fadeIn(f, at("A second illustrated baby"))}
+          sitting={fadeIn(f, at("sitting on"))}
+          before={1}
+          arrow={glide(f, arrowB, 26)}
+          walking={fadeIn(f, at("walking later still"))}
+        />
+      </Records>
+    </SceneFrame>
+  );
+};
+
+// Duration grows to the right. The later outcome is unknown in the script,
+// so the matching slot stays open rather than implying improvement or decline.
+const Result: React.FC<{
+  x: number;
+  y: number;
+  label: string;
+  fill: number;
+  unknown?: boolean;
+  reveal?: number;
+}> = ({ x, y, label, fill, unknown = false, reveal = 1 }) => (
+  <div style={{ opacity: reveal }}>
+    <Text x={x} y={y} size={39} align="left" color={INK} weight={600}>
+      {label}
+    </Text>
+    <div
+      style={{
+        ...box(x + 218, y - 14, 310, 28),
+        background: "#DCE3E9",
+        borderRadius: 7,
+        border: unknown ? "3px dashed " + SLATE : undefined,
+      }}
+    />
+    {!unknown && (
+      <div style={{ ...box(x + 218, y - 14, 310 * fill, 28), background: SLATE, borderRadius: 7 }} />
+    )}
+    {unknown && (
+      <Text x={x + 562} y={y} size={45} color={INK}>
+        ?
+      </Text>
+    )}
+  </div>
+);
+
+const LibraryView: React.FC<{ returning?: boolean; dim?: number }> = ({ returning = false, dim = 0 }) => (
+  <div
+    style={{
+      ...box(returning ? 1050 : 100, 170, 770, 548),
+      borderRadius: 22,
+      overflow: "hidden",
+      background: SLATE,
+    }}
+  >
+    <Art
+      file={returning ? later : saturday}
+      style={{ height: 548, left: 0, top: 0, opacity: 1 - dim * 0.23 }}
+    />
+  </div>
+);
+
+const s10_library_close: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const day = at("Saturday"),
+    ageCue = at("slowing down"),
+    practice = at("earlier practice");
+  const same = at("same child"),
+    revisit = at("again later"),
+    change = at("tracks change");
+  const caution = at("shifting tools"),
+    shift = fadeIn(f, caution, 16);
+  return (
+    <SceneFrame background={PAPER}>
+      <LibraryView dim={glide(f, day, 33)} />
+      <Text x={485} y={104} size={62} color={INK} opacity={fadeIn(f, day)}>
+        Saturday
+      </Text>
+      <div style={{ opacity: fadeIn(f, ageCue) }}>
+        <Text x={114} align="left" y={758} size={37} color={INK}>
+          Time to finish
+        </Text>
+        <Result x={114} y={820} label="Younger" fill={0.52 * glide(f, ageCue, 19)} />
+        <Result x={114} y={878} label="Older" fill={0.87 * glide(f, ageCue, 32)} />
+        <Art
+          file="school_tablet.png"
+          style={{ width: 203, left: 668, top: 764, opacity: fadeIn(f, practice) }}
+        />
+      </div>
+      <Text x={485} y={960} size={50} color={INK} opacity={fadeIn(f, at("mixed together"))}>
+        Age and practice mixed
+      </Text>
+      <Day x={911} y={326} w={98} h={89} opacity={fadeIn(f, same)} />
+      <Arrow from={893} to={1024} y={465} amount={glide(f, same, 27)} />
+      <div style={{ opacity: fadeIn(f, revisit, 15) }}>
+        <LibraryView returning />
+        <Text x={1435} y={104} size={62} color={INK}>
+          Later visit
+        </Text>
+        <Text x={1435} y={758} size={46} color={INK} opacity={fadeIn(f, change)}>
+          Change within one child
+        </Text>
+        <Result
+          x={1120}
+          y={820}
+          label="Saturday"
+          fill={0.52 * glide(f, change, 28)}
+          reveal={fadeIn(f, change)}
+        />
+        <Result
+          x={1120}
+          y={878}
+          label="Later visit"
+          fill={0}
+          unknown
+          reveal={fadeIn(f, at("within that child"))}
+        />
+        <div style={{ opacity: shift }}>
+          <Text
+            x={1310}
+            y={962}
+            size={41}
+            color={WHITE}
+            style={{ background: RASPBERRY, borderRadius: 50, padding: "13px 32px" }}
+          >
+            Tools can still shift
+          </Text>
+          <div
+            style={{
+              ...box(1660, 857, 45, 43),
+              borderRadius: 14,
+              border: "4px solid " + RASPBERRY,
+              opacity: pulse(f, at("later score"), 39),
+            }}
+          />
+        </div>
+      </div>
+      <Text x={1810} y={987} align="right" color={INK} size={36} weight={500}>
+        Illustration
+      </Text>
+    </SceneFrame>
+  );
+};
+
+const s11_end_card: React.FC = () => (
+  <SceneFrame>
+    <EndCard
+      accentHex={TEAL}
+      enterAtFrame={-12}
+      initialHeadlineY={449}
+      headlineFontSize={74}
+      headlineMaxWidth={1660}
+      revealStripAtFrame={90}
+      liftBeforeReveal
+      stripFadeFrames={0}
+      stripTop={289}
+      hereFontSize={42}
+      otherFontSize={37}
+      otherLabelMuted
+      rowGap={15}
+      rowPadding="22px 26px 22px 36px"
+    />
+  </SceneFrame>
+);
+
+export const scenes: SceneMap = {
+  s01_library_hook,
+  s02_cross_sectional,
+  s03_longitudinal,
+  s04_who_study_intro,
+  s05_who_motor_windows,
+  s06_overlap_prompt,
+  s07_overlap_hold,
+  s08_conditional_payoff,
+  s09_individual_visits,
+  s10_library_close,
+  s11_end_card,
+};

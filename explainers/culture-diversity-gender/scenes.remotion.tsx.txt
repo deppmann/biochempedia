@@ -1,0 +1,3104 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed Role Color Map from input/sc-hs1/script.json
+// =============================================================================
+const BOARD_BG = "#1E2633"; // Carried dark-slate study board
+const DINNER_BG = "#282E3A"; // Exact uniform dark-slate ground of dinner_table_wide.png
+const CARD_BG = "#283244"; // Clean elevated dark-slate card surface
+const CARD_DEEP = "#18202C"; // Deep surface for pills & badges
+const CARD_BORDER = "#475569"; // Subtle slate border
+const TRACK_BG = "#334155"; // Identical full-width percentage tracks (s08-s09)
+
+const AMBER = "#F59E0B"; // One-campus sample tile, viral post highlight, U.S. sample bars (68%, 62%)
+const AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const CORAL = "#FB7185"; // Household A (made-up) and its connector line
+const CORAL_SOFT = "rgba(251, 113, 133, 0.15)";
+const SKY_BLUE = "#38BDF8"; // Strictly Household B (made-up) and its connector line (never any chart bar)
+const SKY_BLUE_SOFT = "rgba(56, 189, 248, 0.15)";
+const TEAL = "#2DD4BF"; // Culture frame, local-meaning question bar, Local researchers, teen settings
+const TEAL_SOFT = "rgba(45, 212, 191, 0.14)";
+const GOLD = "#FDE047"; // Strictly Sample bracket & W-E-I-R-D initials / badge (Scenes 6-7)
+const GOLD_SOFT = "rgba(253, 224, 71, 0.14)";
+const EMERALD = "#34D399"; // Checked-off survey card & High school rung on end card
+const EMERALD_SOFT = "rgba(52, 211, 153, 0.16)";
+const WHITE = "#F8FAFC"; // Titles, labels, neutral hold pills, unnumbered countdown ring, gap bracket, caveats
+const SILVER = "#CBD5E1"; // Cool Silver: 5% U.S. world-population bar & label, secondary readable text
+const MUTED = "#94A3B8"; // Subtitles, source footers, scope-limit caveat borders
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 30): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Soft elliptical edge mask so square plate PNGs (#2A323D) blend seamlessly onto #1E2633 without clipping fork tip. */
+const PLATE_FEATHER_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "radial-gradient(ellipse 50% 42% at 52% 51%, #000 78%, rgba(0,0,0,0.65) 90%, transparent 99%)",
+  maskImage:
+    "radial-gradient(ellipse 50% 42% at 52% 51%, #000 78%, rgba(0,0,0,0.65) 90%, transparent 99%)",
+};
+
+/** Renders a finished ceramic plate illustration with zero visible dark-square seam. */
+const PlateArt: React.FC<{
+  src: "plate_stew_one_bite.png" | "plate_stew_clean.png";
+  size: number;
+  scale?: number;
+}> = ({ src, size, scale = 1 }) => {
+  const { mediaSrc } = useScene();
+  const url = mediaSrc(src);
+  if (!url) return null;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        width: size,
+        height: size,
+        position: "relative",
+        overflow: "hidden",
+        flexShrink: 0,
+        ...PLATE_FEATHER_MASK,
+      }}
+    >
+      <Img
+        src={url}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          transform: scale !== 1 ? `scale(${scale})` : undefined,
+          transformOrigin: "50% 50%",
+        }}
+      />
+    </div>
+  );
+};
+
+/**
+ * Renders the 1920x1080 wide dinner table illustration with the guest's plate
+ * cleanly refined in-place to hold ONE small, neat spoonful of stew (matching
+ * plate_stew_one_bite.png rather than a heaped mound). Transforms cleanly with
+ * any zoom or vignette framing.
+ */
+const DinnerTableArt: React.FC<{
+  scale?: number;
+  origin?: string;
+  spotlightOpacity?: number;
+  ringPulse?: number;
+}> = ({ scale = 1, origin = "46% 46%", spotlightOpacity = 0, ringPulse = 0 }) => {
+  const { mediaSrc } = useScene();
+  const wideUrl = mediaSrc("dinner_table_wide.png");
+  const biteUrl = mediaSrc("plate_stew_one_bite.png");
+  if (!wideUrl) return null;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: FRAME.width,
+        height: FRAME.height,
+        transform: scale !== 1 ? `scale(${scale})` : undefined,
+        transformOrigin: origin,
+      }}
+    >
+      <Img
+        src={wideUrl}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+        }}
+      />
+
+      {/* Clean ceramic inner-well cover matching plate off-white tones (strictly inside plate rims) */}
+      <div
+        style={{
+          position: "absolute",
+          left: 753,
+          top: 469,
+          width: 124,
+          height: 39,
+          borderRadius: "50%",
+          background:
+            "radial-gradient(ellipse 68% 66% at 50% 54%, #F2E5CF 0%, #E7D6BC 64%, #D9C4A5 88%, rgba(217, 196, 165, 0) 100%)",
+          boxShadow: "inset 0 2px 5px rgba(138, 108, 76, 0.22)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* One small, neat spoonful of stew cropped from plate_stew_one_bite.png */}
+      {biteUrl ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 787,
+            top: 479,
+            width: 56,
+            height: 23,
+            overflow: "hidden",
+            borderRadius: "50%",
+            WebkitMaskImage:
+              "radial-gradient(ellipse 50% 48% at 50% 50%, #000 72%, rgba(0,0,0,0.65) 86%, transparent 98%)",
+            maskImage:
+              "radial-gradient(ellipse 50% 48% at 50% 50%, #000 72%, rgba(0,0,0,0.65) 86%, transparent 98%)",
+            pointerEvents: "none",
+          }}
+        >
+          <Img
+            src={biteUrl}
+            style={{
+              position: "absolute",
+              left: -69,
+              top: -57,
+              width: 194,
+              height: 132,
+              objectFit: "fill",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Warm spotlight glow + crisp elliptical highlight ring directly on the guest's plate */}
+      {spotlightOpacity > 0.005 ? (
+        <>
+          <div
+            style={{
+              position: "absolute",
+              left: 706,
+              top: 432,
+              width: 218,
+              height: 120,
+              borderRadius: "50%",
+              opacity: spotlightOpacity * 0.92,
+              background:
+                "radial-gradient(ellipse at center, rgba(248, 250, 252, 0.24) 0%, rgba(245, 158, 11, 0.16) 48%, transparent 76%)",
+              pointerEvents: "none",
+            }}
+          />
+          {ringPulse > 0.005 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 724,
+                top: 461,
+                width: 182,
+                height: 68,
+                borderRadius: "50%",
+                opacity: ringPulse * 0.88,
+                border: `3.5px solid rgba(248, 250, 252, 0.85)`,
+                boxShadow: "0 0 24px rgba(245, 158, 11, 0.38)",
+                pointerEvents: "none",
+                boxSizing: "border-box",
+              }}
+            />
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+};
+
+/** Subtle neutral role tag pill for Guest / Host (>= 36px, zero bias toward either choice). */
+const DinerRoleTag: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+}> = ({ text, x, y, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        backgroundColor: "rgba(24, 32, 44, 0.88)",
+        border: `2.5px solid ${MUTED}`,
+        borderRadius: 999,
+        padding: "8px 26px",
+        fontSize: 36,
+        fontWeight: FONT.weight.semibold,
+        color: WHITE,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Clean top-left tag pill (>= 36px, safe-margin compliant). */
+const TopLeftTag: React.FC<{
+  text: string;
+  opacity?: number;
+  x?: number;
+  y?: number;
+}> = ({ text, opacity = 1, x = FRAME.safeMarginX, y = 58 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        backgroundColor: "rgba(40, 50, 68, 0.92)",
+        border: `2px solid ${CARD_BORDER}`,
+        borderRadius: 999,
+        padding: "8px 26px",
+        fontSize: 36,
+        fontWeight: FONT.weight.semibold,
+        color: SILVER,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Shared Household A / B comparison card for s04_two_households & s05_define_culture. */
+const HouseholdCompareCard: React.FC<{
+  title: string;
+  accent: string;
+  accentSoft: string;
+  plateSrc: "plate_stew_clean.png" | "plate_stew_one_bite.png";
+  primaryLine: string;
+  primaryOpacity?: number;
+  secondaryLine?: string;
+  secondaryOpacity?: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  slideX?: number;
+  pulse?: number;
+}> = ({
+  title,
+  accent,
+  accentSoft,
+  plateSrc,
+  primaryLine,
+  primaryOpacity = 1,
+  secondaryLine,
+  secondaryOpacity = 1,
+  x,
+  y,
+  width,
+  height,
+  opacity = 1,
+  slideX = 0,
+  pulse = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: slideX !== 0 ? `translateX(${slideX}px)` : undefined,
+        backgroundColor: CARD_BG,
+        border: `${3.5 + pulse * 1.5}px solid ${accent}`,
+        borderRadius: 22,
+        padding: "26px 30px",
+        boxSizing: "border-box",
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(30 * pulse)}px ${accent}55`
+            : "0 14px 36px rgba(0, 0, 0, 0.30)",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+      }}
+    >
+      {/* Header row */}
+      <div
+        style={{
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: accent,
+          lineHeight: 1.15,
+        }}
+      >
+        {title}
+      </div>
+
+      {/* Middle row: plate illustration + main rule */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 18,
+          opacity: primaryOpacity,
+        }}
+      >
+        <PlateArt src={plateSrc} size={156} scale={1.12} />
+        <div
+          style={{
+            flex: 1,
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.24,
+          }}
+        >
+          {primaryLine}
+        </div>
+      </div>
+
+      {/* Optional bottom implication strip */}
+      {secondaryLine ? (
+        <div
+          style={{
+            opacity: secondaryOpacity,
+            backgroundColor: accentSoft,
+            border: `2px solid ${accent}`,
+            borderRadius: 14,
+            padding: "14px 20px",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+            textAlign: "center",
+          }}
+        >
+          {secondaryLine}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_topic (21.375 s)
+// Four timed moves:
+// (1) Made-up post tablet slides in; headline with "200" enters on speech.
+// (2) Fine print magnified in WARM AMBER: "One U.S. university".
+// (3) Crisp white question beneath: "Can one campus speak for all?".
+// (4) Clean documentary poster/title lockup: "Culture and WEIRD Samples" above
+//     "Can one campus speak for all?" held cleanly for thumbnail/poster (18.5s).
+// Bottom-left kept clear 0-3 s for STEMhop; top-right clear for Hex.
+// =============================================================================
+const s01_hook_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const twoHundredF = at("200 students");
+  const finePrintF = at("Its fine print");
+  const oneUnivF = at("one United States university");
+  const canOneF = at("Can one campus");
+  const thisIsAboutF = at("This is about");
+  const topicNameF = at("culture and weird samples");
+  const howSharedF = at("how shared");
+
+  // Move 1: Tablet card enters immediately at 0s (never empty on frame 0); headline appears right when "200" is spoken
+  const tabletSlide = easeOutCubic(progress(frame, 0, 10));
+  const tabletIn = lerp(0.92, 1, tabletSlide);
+  const headlineIn = fadeIn(frame, Math.max(0, twoHundredF - 4), 8);
+
+  // Move 2: Fine print strip + WARM AMBER magnified callout
+  const finePrintStripIn = fadeIn(frame, Math.max(0, finePrintF - 2), 8);
+  const amberCalloutIn = easeOutCubic(progress(frame, Math.max(0, oneUnivF - 3), 10));
+
+  // Move 3: Question beneath tablet
+  const questionIn = easeOutCubic(progress(frame, Math.max(0, canOneF - 3), 10));
+
+  // Move 4: Transition cleanly into high-contrast title/poster lockup on "This is about..."
+  const tabletOut = fadeOut(frame, Math.max(0, thisIsAboutF - 2), 12);
+  const titleIn = easeOutCubic(progress(frame, Math.max(0, topicNameF - 4), 12));
+  const lockupShift = easeInOutCubic(progress(frame, Math.max(0, thisIsAboutF), 14));
+  const accentRuleT = easeOutCubic(progress(frame, Math.max(0, howSharedF - 2), 14));
+
+  const questionY = lerp(804, 566, lockupShift);
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      {/* Top-left "Made-up post" tag (retires cleanly when title lockup takes over) */}
+      <TopLeftTag text="Made-up post" opacity={tabletIn * tabletOut} />
+
+      {/* Moves 1-3: Editorial tablet card with headline + magnified fine print */}
+      {tabletOut > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: tabletOut,
+          }}
+        >
+          {/* Tablet card */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 260,
+              top: 158,
+              width: 1400,
+              opacity: tabletIn,
+              transform: `translateY(${lerp(14, 0, tabletSlide)}px)`,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${CARD_BORDER}`,
+              borderRadius: 26,
+              padding: "36px 56px 32px",
+              boxSizing: "border-box",
+              boxShadow: "0 20px 52px rgba(0, 0, 0, 0.38)",
+            }}
+          >
+            {/* Subtle tablet header bar (zero numerals, zero unrequested labels) */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: 28,
+                paddingBottom: 18,
+                borderBottom: `2px solid rgba(248, 250, 252, 0.10)`,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div
+                  style={{
+                    width: 16,
+                    height: 16,
+                    borderRadius: 8,
+                    backgroundColor: AMBER,
+                  }}
+                />
+                <div
+                  style={{
+                    width: 196,
+                    height: 12,
+                    borderRadius: 6,
+                    backgroundColor: "rgba(248, 250, 252, 0.22)",
+                  }}
+                />
+              </div>
+              <div
+                style={{
+                  width: 140,
+                  height: 10,
+                  borderRadius: 5,
+                  backgroundColor: "rgba(248, 250, 252, 0.14)",
+                }}
+              />
+            </div>
+
+            {/* Bold headline (enters right when "200 students" is spoken) */}
+            <div
+              style={{
+                minHeight: 144,
+                opacity: headlineIn,
+                transform: `translateY(${lerp(10, 0, headlineIn)}px)`,
+                fontSize: 54,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.24,
+              }}
+            >
+              Study of <span style={{ color: AMBER }}>200 students</span> proves how teenagers
+              judge politeness
+            </div>
+
+            {/* Fine print row at bottom of tablet */}
+            <div
+              style={{
+                marginTop: 28,
+                paddingTop: 18,
+                borderTop: `2px solid rgba(248, 250, 252, 0.10)`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                opacity: finePrintStripIn,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.medium,
+                  color: MUTED,
+                  lineHeight: 1.15,
+                }}
+              >
+                Fine print: sample source
+              </div>
+              <div
+                style={{
+                  width: 240,
+                  height: 10,
+                  borderRadius: 5,
+                  backgroundColor: amberCalloutIn > 0.1 ? AMBER : "rgba(248, 250, 252, 0.18)",
+                }}
+              />
+            </div>
+          </div>
+
+          {/* Magnified WARM AMBER fine-print callout popping out below tablet */}
+          {amberCalloutIn > 0.005 ? (
+            <>
+              <svg
+                data-background="true"
+                width={FRAME.width}
+                height={FRAME.height}
+                viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+              >
+                <line
+                  x1={960}
+                  y1={554}
+                  x2={960}
+                  y2={lerp(554, 616, amberCalloutIn)}
+                  stroke={AMBER}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                />
+              </svg>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 580,
+                  top: 616,
+                  width: 760,
+                  opacity: amberCalloutIn,
+                  transform: `scale(${lerp(0.92, 1, amberCalloutIn)})`,
+                  transformOrigin: "50% 0%",
+                  backgroundColor: CARD_DEEP,
+                  backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+                  border: `3.5px solid ${AMBER}`,
+                  borderRadius: 18,
+                  padding: "20px 36px",
+                  boxSizing: "border-box",
+                  boxShadow: "0 14px 36px rgba(245, 158, 11, 0.22)",
+                  textAlign: "center",
+                  fontSize: 48,
+                  fontWeight: FONT.weight.bold,
+                  color: AMBER,
+                  lineHeight: 1.15,
+                }}
+              >
+                One U.S. university
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 4: Large crisp white topic title for clean poster & thumbnail framing */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 344,
+            width: FRAME.safeWidth,
+            opacity: titleIn,
+            transform: `translateY(${lerp(18, 0, titleIn)}px)`,
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 92,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: -1.2,
+              lineHeight: 1.1,
+            }}
+          >
+            Culture and WEIRD Samples
+          </div>
+          {/* Clean dual-role accent bar (TEAL for Culture + AMBER for WEIRD samples) */}
+          <div
+            style={{
+              margin: "34px auto 0",
+              width: Math.round(lerp(0, 520, Math.max(titleIn * 0.55, accentRuleT))),
+              height: 6,
+              borderRadius: 3,
+              background: `linear-gradient(90deg, ${TEAL} 0%, ${TEAL} 48%, ${AMBER} 52%, ${AMBER} 100%)`,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 3 -> Move 4: Short crisp white question smoothly glides into poster lockup */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: questionY,
+            width: 1400,
+            opacity: questionIn,
+            transform: `translateY(${lerp(14, 0, questionIn)}px)`,
+            textAlign: "center",
+            fontSize: lerp(52, 54, lockupShift),
+            fontWeight: FONT.weight.bold,
+            color: lockupShift > 0.5 ? SILVER : WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Can one campus speak for all?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_dinner_setup (15.3 s)
+// Full-bleed warm kitchen table illustration (dinner_table_wide.png) refined
+// in-place so the guest's plate holds ONE small, neat spoonful of stew.
+// Move 1: Establish scene tagged "Made-up example" + neutral "Guest" / "Host" tags.
+// Move 2: Visible gentle zoom-in, warm spotlight highlight ring on the plate, and
+//         crisp circular close-up inset of plate_stew_one_bite.png (showing the
+//         one neat spoonful + rim-resting matte silver fork) before easing cleanly
+//         back to full table framing.
+// Move 3: Reveal two identically styled, equally weighted neutral white choice
+//         pills ("Liked the meal" & "Did not like it") + unnumbered ring track
+//         ready at lower right on "Pick one.". ZERO hint toward either pill.
+// =============================================================================
+const s02_dinner_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pictureGuestF = at("Picture a guest");
+  const spoonfulF = at("leaves one neat spoonful");
+  const assumeF = at("What would you assume");
+  const likedF = at("liked the meal");
+  const didNotF = at("did not like it");
+  const pickOneF = at("Pick one");
+
+  const rolesIn = fadeIn(frame, 0, 8);
+
+  // Move 2 camera zoom-in toward plate on "Picture a guest..." then ease cleanly back before pills
+  const zoomInT = easeInOutCubic(progress(frame, Math.max(0, pictureGuestF), 40));
+  const zoomBackT = easeInOutCubic(progress(frame, Math.max(0, assumeF - 24), 24));
+  const tableScale = lerp(lerp(1, 1.05, zoomInT), 1.02, zoomBackT);
+
+  // Warm spotlight glow stays gently on the plate; crisp spotlight ring & plate close-up loupe play during Move 2
+  const spotIn = easeOutCubic(progress(frame, Math.max(0, spoonfulF - 6), 14));
+  const loupeIn = easeOutCubic(progress(frame, Math.max(0, spoonfulF - 4), 12));
+  const loupeOut = fadeOut(frame, Math.max(0, assumeF - 18), 14);
+  const loupeVis = loupeIn * loupeOut;
+
+  const pill1In = easeOutCubic(progress(frame, Math.max(0, likedF - 3), 10));
+  const pill2In = easeOutCubic(progress(frame, Math.max(0, didNotF - 3), 10));
+  const ringReadyIn = fadeIn(frame, Math.max(0, pickOneF - 2), 8);
+
+  return (
+    <SceneFrame background={DINNER_BG}>
+      {/* Wide table illustration with single neat spoonful + smooth zoom-in and spotlight */}
+      <DinnerTableArt
+        scale={tableScale}
+        origin="44% 46%"
+        spotlightOpacity={spotIn}
+        ringPulse={loupeVis}
+      />
+
+      {/* Move 2: Crisp circular close-up loupe showing plate_stew_one_bite.png (one neat bite + fork on rim) */}
+      {loupeVis > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: loupeVis }}
+          >
+            <line
+              x1={834}
+              y1={454}
+              x2={916}
+              y2={342}
+              stroke={WHITE}
+              strokeWidth={3.5}
+              strokeDasharray="8 6"
+              strokeLinecap="round"
+              opacity={0.78}
+            />
+            <circle cx={834} cy={454} r={6} fill={WHITE} opacity={0.9} />
+          </svg>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 822,
+              top: 76,
+              width: 276,
+              height: 276,
+              borderRadius: "50%",
+              opacity: loupeVis,
+              transform: `scale(${lerp(0.88, 1, loupeIn)})`,
+              backgroundColor: DINNER_BG,
+              border: `3.5px solid rgba(248, 250, 252, 0.85)`,
+              boxShadow: "0 18px 44px rgba(0, 0, 0, 0.44), 0 0 28px rgba(245, 158, 11, 0.20)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              overflow: "hidden",
+            }}
+          >
+            <PlateArt src="plate_stew_one_bite.png" size={268} scale={1.16} />
+          </div>
+        </>
+      ) : null}
+
+      {/* Top-left "Made-up example" tag */}
+      <TopLeftTag text="Made-up example" />
+
+      {/* Subtle neutral role tags well clear of both diners' heads and chairs */}
+      <DinerRoleTag text="Guest" x={132} y={194} opacity={rolesIn} />
+      <DinerRoleTag text="Host" x={1650} y={194} opacity={rolesIn} />
+
+      {/* Two identically styled, equally weighted neutral white choice pills in lower band */}
+      {pill1In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 224,
+            top: 856,
+            width: 620,
+            height: 108,
+            opacity: pill1In,
+            transform: `translateY(${lerp(12, 0, pill1In)}px)`,
+            backgroundColor: CARD_DEEP,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.34)",
+          }}
+        >
+          Liked the meal
+        </div>
+      ) : null}
+
+      {pill2In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 936,
+            top: 856,
+            width: 620,
+            height: 108,
+            opacity: pill2In,
+            transform: `translateY(${lerp(12, 0, pill2In)}px)`,
+            backgroundColor: CARD_DEEP,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.34)",
+          }}
+        >
+          Did not like it
+        </div>
+      ) : null}
+
+      {/* Subtle unnumbered circular ring track ready at lower right on "Pick one." */}
+      {ringReadyIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1712,
+            top: 856,
+            width: 108,
+            height: 108,
+            opacity: ringReadyIn * 0.92,
+            pointerEvents: "none",
+          }}
+        >
+          <svg width={108} height={108} viewBox="0 0 108 108">
+            <circle
+              cx={54}
+              cy={54}
+              r={47}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.28)"
+              strokeWidth={7}
+            />
+          </svg>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_dinner_hold (5.0 s silent — WITH unnumbered countdown ring)
+// Exact seamless hold from s02_dinner_setup; zero hint toward either choice.
+// =============================================================================
+const s03_dinner_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={DINNER_BG}>
+      {/* Exact settled zoom (1.02) and single-spoonful plate from s02_dinner_setup held rock-steady */}
+      <DinnerTableArt scale={1.02} origin="44% 46%" spotlightOpacity={0.85} />
+
+      <TopLeftTag text="Made-up example" />
+
+      {/* Identical neutral role tags held steady */}
+      <DinerRoleTag text="Guest" x={132} y={194} />
+      <DinerRoleTag text="Host" x={1650} y={194} />
+
+      {/* Both neutral CRISP WHITE pills completely steady, ZERO hint */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 224,
+          top: 856,
+          width: 620,
+          height: 108,
+          backgroundColor: CARD_DEEP,
+          border: `3.5px solid ${WHITE}`,
+          borderRadius: 999,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+          boxShadow: "0 10px 28px rgba(0, 0, 0, 0.34)",
+        }}
+      >
+        Liked the meal
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 936,
+          top: 856,
+          width: 620,
+          height: 108,
+          backgroundColor: CARD_DEEP,
+          border: `3.5px solid ${WHITE}`,
+          borderRadius: 999,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+          boxShadow: "0 10px 28px rgba(0, 0, 0, 0.34)",
+        }}
+      >
+        Did not like it
+      </div>
+
+      {/* Unnumbered CRISP WHITE circular countdown ring sweeping 5.0 seconds */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1712}
+        y={856}
+        size={108}
+        strokeWidth={7}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.28)"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_two_households (22.9 s)
+// Move 1 (0-9.76s): Centered stew plate alone as shared visual focus.
+// Move 2 (9.76s+): Left SOFT CORAL Household A card ("clean plate = thanks",
+//                  "Leftover bite -> looks like dislike").
+// Move 3 (17.2s+): Right SKY BLUE Household B card ("one bite left = there was
+//                  plenty of food").
+// =============================================================================
+const s04_two_households: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const assumedF = at("assumed that bite meant");
+  const oneGuessF = at("One guess");
+  const houseAF = at("In one made");
+  const cleanPlateF = at("clearing the plate");
+  const dislikeF = at("so leaving food");
+  const houseBF = at("in another made");
+  const oneBiteF = at("leaving one neat bite");
+
+  // Plate starts big & centered, smoothly settles to split-anchor size when Household A arrives
+  const plateShrinkT = easeInOutCubic(progress(frame, Math.max(0, houseAF - 8), 16));
+  const plateSize = lerp(560, 410, plateShrinkT);
+  const plateCenterY = lerp(520, 502, plateShrinkT);
+  const bitePulse = pulseWave(frame, assumedF, 36);
+  const subtleZoom = lerp(1.0, 1.04, easeInOutCubic(progress(frame, 0, Math.max(10, oneGuessF))));
+
+  const cardAIn = easeOutCubic(progress(frame, Math.max(0, houseAF - 2), 12));
+  const cleanIn = fadeIn(frame, Math.max(0, cleanPlateF - 2), 10);
+  const dislikeIn = fadeIn(frame, Math.max(0, dislikeF - 2), 10);
+
+  const cardBIn = easeOutCubic(progress(frame, Math.max(0, houseBF - 2), 12));
+  const plentyIn = fadeIn(frame, Math.max(0, oneBiteF - 2), 10);
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      {/* Connector arrows from centered stew plate to Household A (left) and Household B (right) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {cardAIn > 0.02 ? (
+          <g opacity={cardAIn}>
+            <line
+              x1={792}
+              y1={502}
+              x2={lerp(792, 706, cardAIn)}
+              y2={502}
+              stroke={CORAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {cardAIn > 0.75 ? <polygon points="694,502 716,490 716,514" fill={CORAL} /> : null}
+          </g>
+        ) : null}
+
+        {cardBIn > 0.02 ? (
+          <g opacity={cardBIn}>
+            <line
+              x1={1128}
+              y1={502}
+              x2={lerp(1128, 1214, cardBIn)}
+              y2={502}
+              stroke={SKY_BLUE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {cardBIn > 0.75 ? (
+              <polygon points="1226,502 1204,490 1204,514" fill={SKY_BLUE} />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Shared centered ceramic stew plate with subtle bite highlight pulse */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: (FRAME.width - plateSize) / 2,
+          top: plateCenterY - plateSize / 2,
+          width: plateSize,
+          height: plateSize,
+        }}
+      >
+        <PlateArt
+          src="plate_stew_one_bite.png"
+          size={plateSize}
+          scale={plateShrinkT < 0.05 ? subtleZoom : 1.0}
+        />
+        {bitePulse > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: "50%",
+              top: "50%",
+              width: plateSize * 0.36,
+              height: plateSize * 0.28,
+              transform: "translate(-50%, -48%)",
+              borderRadius: "50%",
+              border: `3.5px solid rgba(248, 250, 252, ${0.75 * bitePulse})`,
+              boxShadow: `0 0 ${Math.round(32 * bitePulse)}px rgba(248, 250, 252, 0.35)`,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Caption under centered plate once it holds */}
+      {plateShrinkT > 0.15 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 740,
+            top: 682,
+            width: 440,
+            opacity: plateShrinkT,
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: SILVER,
+            lineHeight: 1.2,
+          }}
+        >
+          Same leftover bite
+        </div>
+      ) : null}
+
+      {/* Left split card: Household A (made-up) in SOFT CORAL */}
+      <HouseholdCompareCard
+        title="Household A (made-up)"
+        accent={CORAL}
+        accentSoft={CORAL_SOFT}
+        plateSrc="plate_stew_clean.png"
+        primaryLine="Clean plate = thanks"
+        primaryOpacity={cleanIn}
+        secondaryLine="Leftover bite → looks like dislike"
+        secondaryOpacity={dislikeIn}
+        x={124}
+        y={268}
+        width={568}
+        height={468}
+        opacity={cardAIn}
+        slideX={lerp(-24, 0, cardAIn)}
+      />
+
+      {/* Right split card: Household B (made-up) in SKY BLUE */}
+      <HouseholdCompareCard
+        title="Household B (made-up)"
+        accent={SKY_BLUE}
+        accentSoft={SKY_BLUE_SOFT}
+        plateSrc="plate_stew_one_bite.png"
+        primaryLine="One neat bite left"
+        primaryOpacity={plentyIn}
+        secondaryLine="→ there was plenty of food"
+        secondaryOpacity={plentyIn}
+        x={1228}
+        y={268}
+        width={568}
+        height={468}
+        opacity={cardBIn}
+        slideX={lerp(24, 0, cardBIn)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_define_culture (13.875 s)
+// Exact geometry carry from s04_two_households (zero jump).
+// Move 1: Pulse CORAL & SKY BLUE household borders around the shared stew plate.
+// Move 2: Draw unifying BRIGHT TEAL frame + crisp "Culture" header & definition.
+// Move 3: Open clean BRIGHT TEAL question bar: "What does it mean in this setting?".
+// =============================================================================
+const s05_define_culture: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tableRulesF = at("different table rules");
+  const cultureF = at("Culture");
+  const sharedValuesF = at("shared values");
+  const understandF = at("To understand an action");
+  const askMeaningF = at("ask what it means");
+
+  const borderPulse = pulseWave(frame, Math.max(0, tableRulesF - 4), 34);
+  const frameIn = easeOutCubic(progress(frame, Math.max(0, cultureF - 2), 14));
+  const defIn = fadeIn(frame, Math.max(0, sharedValuesF - 2), 10);
+  const questionBarIn = easeOutCubic(progress(frame, Math.max(0, understandF - 2), 12));
+  const questionPulse = pulseWave(frame, askMeaningF, 26);
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      {/* Unifying BRIGHT TEAL frame linking both household cards and the centered plate */}
+      {frameIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 226,
+            width: FRAME.safeWidth,
+            height: 556,
+            opacity: frameIn,
+            backgroundColor: "rgba(45, 212, 191, 0.05)",
+            border: `4px solid ${TEAL}`,
+            borderRadius: 28,
+            boxSizing: "border-box",
+            boxShadow: "0 0 36px rgba(45, 212, 191, 0.14)",
+          }}
+        />
+      ) : null}
+
+      {/* Top Culture header & definition (left-anchored, keeping top-right Hex totally clear) */}
+      {frameIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 62,
+            width: 1580,
+            opacity: frameIn,
+            transform: `translateY(${lerp(12, 0, frameIn)}px)`,
+            display: "flex",
+            alignItems: "center",
+            gap: 28,
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: TEAL_SOFT,
+              border: `3.5px solid ${TEAL}`,
+              borderRadius: 16,
+              padding: "12px 32px",
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+              flexShrink: 0,
+            }}
+          >
+            Culture
+          </div>
+          <div
+            style={{
+              opacity: defIn,
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: SILVER,
+              lineHeight: 1.24,
+            }}
+          >
+            Shared values, rules, and practices passed across generations
+          </div>
+        </div>
+      ) : null}
+
+      {/* Connector arrows (exact coordinates from s04_two_households) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line x1={792} y1={502} x2={706} y2={502} stroke={CORAL} strokeWidth={5} strokeLinecap="round" />
+        <polygon points="694,502 716,490 716,514" fill={CORAL} />
+        <line x1={1128} y1={502} x2={1214} y2={502} stroke={SKY_BLUE} strokeWidth={5} strokeLinecap="round" />
+        <polygon points="1226,502 1204,490 1204,514" fill={SKY_BLUE} />
+      </svg>
+
+      {/* Centered stew plate at identical position from s04 */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: (FRAME.width - 410) / 2,
+          top: 502 - 205,
+          width: 410,
+          height: 410,
+        }}
+      >
+        <PlateArt src="plate_stew_one_bite.png" size={410} />
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 740,
+          top: 682,
+          width: 440,
+          textAlign: "center",
+          fontSize: 36,
+          fontWeight: FONT.weight.semibold,
+          color: SILVER,
+          lineHeight: 1.2,
+        }}
+      >
+        Same leftover bite
+      </div>
+
+      {/* Household A & B cards carried at identical geometry with gentle border pulse */}
+      <HouseholdCompareCard
+        title="Household A (made-up)"
+        accent={CORAL}
+        accentSoft={CORAL_SOFT}
+        plateSrc="plate_stew_clean.png"
+        primaryLine="Clean plate = thanks"
+        secondaryLine="Leftover bite → looks like dislike"
+        x={124}
+        y={268}
+        width={568}
+        height={468}
+        pulse={borderPulse}
+      />
+
+      <HouseholdCompareCard
+        title="Household B (made-up)"
+        accent={SKY_BLUE}
+        accentSoft={SKY_BLUE_SOFT}
+        plateSrc="plate_stew_one_bite.png"
+        primaryLine="One neat bite left"
+        secondaryLine="→ there was plenty of food"
+        x={1228}
+        y={268}
+        width={568}
+        height={468}
+        pulse={borderPulse}
+      />
+
+      {/* Move 3: Clean BRIGHT TEAL question bar across bottom */}
+      {questionBarIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 848,
+            width: 1400,
+            opacity: questionBarIn,
+            transform: `translateY(${lerp(16, 0, questionBarIn)}px)`,
+            backgroundColor: CARD_DEEP,
+            backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 20,
+            padding: "24px 40px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxShadow:
+              questionPulse > 0.02
+                ? `0 0 ${Math.round(30 * questionPulse)}px ${TEAL}66`
+                : "0 12px 32px rgba(0, 0, 0, 0.34)",
+          }}
+        >
+          What does it mean in this setting?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_define_sample (8.1 s)
+// ZERO numerals (no "200" here).
+// Move 1: WARM AMBER campus tile standing cleanly alone in upper center:
+//         "One U.S. university".
+// Move 2: CRISP GOLD bracket wraps around the campus tile + reveals bold label
+//         "Sample: the people a study included".
+// =============================================================================
+const s06_define_sample: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const univF = at("one United States university");
+  const sampleF = at("A sample");
+  const peopleF = at("the people");
+
+  const tileSlide = easeOutCubic(progress(frame, 0, 10));
+  const tileIn = lerp(0.9, 1, tileSlide);
+  const univPulse = pulseWave(frame, univF, 26);
+  const bracketT = easeOutCubic(progress(frame, Math.max(0, sampleF - 2), 14));
+  const defIn = fadeIn(frame, Math.max(0, peopleF - 2), 10);
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      {/* Move 1: WARM AMBER campus tile standing cleanly alone in upper center */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 520,
+          top: 204,
+          width: 880,
+          height: 210,
+          opacity: tileIn,
+          transform: `translateY(${lerp(12, 0, tileSlide)}px)`,
+          backgroundColor: CARD_BG,
+          backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+          border: `4px solid ${AMBER}`,
+          borderRadius: 24,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 14,
+          boxSizing: "border-box",
+          boxShadow:
+            univPulse > 0.02
+              ? `0 0 ${Math.round(36 * univPulse)}px rgba(245, 158, 11, 0.45)`
+              : "0 16px 40px rgba(0, 0, 0, 0.34)",
+        }}
+      >
+        {/* Simple geometric campus roof bar (not a person!) */}
+        <svg width={76} height={36} viewBox="0 0 76 36">
+          <polygon points="38,3 72,18 4,18" fill={AMBER} opacity={0.9} />
+          <rect x="12" y="22" width="52" height="5" rx="2.5" fill={AMBER} opacity={0.75} />
+          <rect x="6" y="30" width="64" height="5" rx="2.5" fill={AMBER} opacity={0.55} />
+        </svg>
+        <div
+          style={{
+            fontSize: 54,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.12,
+          }}
+        >
+          One U.S. university
+        </div>
+      </div>
+
+      {/* Move 2: CRISP GOLD bracket wrapping around the campus tile */}
+      {bracketT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <path
+            d="M 484 224 L 484 446 Q 484 468 506 468 L 1414 468 Q 1436 468 1436 446 L 1436 224"
+            fill="none"
+            stroke={GOLD}
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeDasharray={1480}
+            strokeDashoffset={lerp(1480, 0, bracketT)}
+          />
+          <line
+            x1={960}
+            y1={468}
+            x2={960}
+            y2={lerp(468, 536, bracketT)}
+            stroke={GOLD}
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+        </svg>
+      ) : null}
+
+      {/* Move 2: Bold definition card directly beneath the gold bracket */}
+      {bracketT > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 536,
+            width: 1400,
+            opacity: bracketT,
+            transform: `translateY(${lerp(14, 0, bracketT)}px)`,
+            backgroundColor: CARD_DEEP,
+            border: `3.5px solid ${GOLD}`,
+            borderRadius: 22,
+            padding: "32px 44px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            boxShadow: "0 16px 40px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          <span
+            style={{
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+            }}
+          >
+            Sample
+          </span>
+          <span
+            style={{
+              opacity: defIn,
+              fontSize: 50,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+            }}
+          >
+            : the people a study included
+          </span>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_define_weird (13.025 s)
+// Keep WARM AMBER "One U.S. university" campus tile inside CRISP GOLD "Sample"
+// bracket cleanly in upper third. NO world map, ZERO numerals.
+// Move 1: Build single horizontal word ribbon across center strictly one word
+//         at a time as spoken, highlighting initial letters in CRISP GOLD.
+// Move 2: Glide the 5 CRISP GOLD initials together into bold acronym badge
+//         "WEIRD" linked visually to the campus Sample bracket above.
+// =============================================================================
+const s07_define_weird: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const wF = at("Western");
+  const eF = at("educated");
+  const iF = at("industrialized");
+  const rF = at("rich");
+  const dF = at("democratic");
+  const firstLettersF = at("Those first letters");
+  const spellWeirdF = at("spell weird");
+  const labelF = at("a label for those samples");
+
+  const weirdWords = [
+    { initial: "W", rest: "estern", cue: wF, startX: 296, endX: 836 },
+    { initial: "E", rest: "ducated", cue: eF, startX: 562, endX: 898 },
+    { initial: "I", rest: "ndustrialized", cue: iF, startX: 860, endX: 956 },
+    { initial: "R", rest: "ich", cue: rF, startX: 1218, endX: 1012 },
+    { initial: "D", rest: "emocratic", cue: dF, startX: 1418, endX: 1076 },
+  ];
+
+  const lettersGlow = pulseWave(frame, Math.max(0, firstLettersF - 2), 34);
+  const glideT = easeInOutCubic(
+    progress(frame, Math.max(0, firstLettersF + 2), Math.max(12, spellWeirdF - firstLettersF - 4))
+  );
+  const badgeIn = easeOutCubic(progress(frame, Math.max(0, spellWeirdF - 4), 10));
+  const labelIn = fadeIn(frame, Math.max(0, labelF - 2), 10);
+  const restFade = lerp(1, 0.48, easeOutCubic(progress(frame, Math.max(0, firstLettersF), 12)));
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      {/* Upper third: Compact WARM AMBER campus tile inside CRISP GOLD Sample bracket */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 610,
+          top: 76,
+          width: 700,
+          height: 122,
+          backgroundColor: CARD_BG,
+          backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+          border: `3.5px solid ${AMBER}`,
+          borderRadius: 20,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.1,
+          }}
+        >
+          One U.S. university
+        </div>
+      </div>
+
+      {/* Gold bracket around upper campus tile + vertical link down to WEIRD badge */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <path
+          d="M 582 96 L 582 214 Q 582 232 600 232 L 1320 232 Q 1338 232 1338 214 L 1338 96"
+          fill="none"
+          stroke={GOLD}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        <line x1={960} y1={232} x2={960} y2={266} stroke={GOLD} strokeWidth={5} strokeLinecap="round" />
+
+        {/* Five subtle gold convergence threads gliding from each initial down into WEIRD badge */}
+        {glideT > 0.01 ? (
+          <g opacity={Math.min(1, glideT * 1.2)}>
+            <line
+              x1={960}
+              y1={340}
+              x2={960}
+              y2={lerp(340, 412, glideT)}
+              stroke={GOLD}
+              strokeWidth={4}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+            />
+            {weirdWords.map((w) => (
+              <path
+                key={w.initial}
+                d={`M ${w.startX} 538 C ${w.startX} 604, ${w.endX} 594, ${w.endX} 658`}
+                fill="none"
+                stroke={GOLD}
+                strokeWidth={3.5}
+                strokeOpacity={0.62}
+                strokeLinecap="round"
+                strokeDasharray={720}
+                strokeDashoffset={lerp(720, 0, glideT)}
+              />
+            ))}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* "Sample" tag right under the upper gold bracket */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 830,
+          top: 266,
+          width: 260,
+          textAlign: "center",
+          backgroundColor: CARD_DEEP,
+          border: `3px solid ${GOLD}`,
+          borderRadius: 999,
+          padding: "8px 24px",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: GOLD,
+          lineHeight: 1.1,
+          boxSizing: "border-box",
+        }}
+      >
+        Sample
+      </div>
+
+      {/* Move 1: Single horizontal word ribbon built strictly one word at a time on speech */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 416,
+          width: FRAME.safeWidth,
+          height: 122,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 18,
+          boxSizing: "border-box",
+        }}
+      >
+        {weirdWords.map((w, idx) => {
+          const wIn = easeOutCubic(progress(frame, Math.max(0, w.cue - 3), 9));
+          return (
+            <React.Fragment key={w.initial}>
+              {idx > 0 ? (
+                <div
+                  style={{
+                    opacity: wIn * 0.7,
+                    fontSize: 44,
+                    fontWeight: FONT.weight.bold,
+                    color: MUTED,
+                    lineHeight: 1,
+                  }}
+                >
+                  ·
+                </div>
+              ) : null}
+              <div
+                style={{
+                  opacity: wIn,
+                  transform: `translateY(${lerp(14, 0, wIn)}px)`,
+                  backgroundColor: CARD_BG,
+                  border: `3px solid ${
+                    lettersGlow > 0.1 || badgeIn > 0.1 ? GOLD : CARD_BORDER
+                  }`,
+                  borderRadius: 18,
+                  padding: "18px 24px",
+                  boxSizing: "border-box",
+                  whiteSpace: "nowrap",
+                  boxShadow:
+                    lettersGlow > 0.05
+                      ? `0 0 ${Math.round(24 * lettersGlow)}px rgba(253, 224, 71, 0.36)`
+                      : "0 8px 22px rgba(0, 0, 0, 0.25)",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 54,
+                    fontWeight: FONT.weight.bold,
+                    color: GOLD,
+                    lineHeight: 1.1,
+                  }}
+                >
+                  {w.initial}
+                </span>
+                <span
+                  style={{
+                    fontSize: 44,
+                    fontWeight: FONT.weight.semibold,
+                    color: WHITE,
+                    opacity: restFade,
+                    lineHeight: 1.1,
+                  }}
+                >
+                  {w.rest}
+                </span>
+              </div>
+            </React.Fragment>
+          );
+        })}
+      </div>
+
+      {/* Gliding CRISP GOLD initial letters traveling cleanly from word cards down to WEIRD badge top */}
+      {glideT > 0.02 && badgeIn < 0.15 ? (
+        <>
+          {weirdWords.map((w) => {
+            const curX = lerp(w.startX, w.endX, glideT);
+            const curY = lerp(476, 656, glideT);
+            return (
+              <div
+                key={`glide-${w.initial}`}
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: curX,
+                  top: curY,
+                  transform: "translate(-50%, -50%)",
+                  opacity: Math.min(1, glideT * 2.5) * (1 - badgeIn / 0.15),
+                  fontSize: lerp(54, 68, glideT),
+                  fontWeight: FONT.weight.bold,
+                  color: GOLD,
+                  lineHeight: 1,
+                  textShadow: "0 0 22px rgba(253, 224, 71, 0.5)",
+                  pointerEvents: "none",
+                }}
+              >
+                {w.initial}
+              </div>
+            );
+          })}
+        </>
+      ) : null}
+
+      {/* Move 2: Bold acronym badge "WEIRD" converging beneath the ribbon */}
+      {badgeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 660,
+            width: 800,
+            opacity: badgeIn,
+            transform: `translateY(${lerp(-24, 0, badgeIn)}px) scale(${lerp(0.9, 1, badgeIn)})`,
+            backgroundColor: CARD_DEEP,
+            backgroundImage: `linear-gradient(0deg, ${GOLD_SOFT}, ${GOLD_SOFT})`,
+            border: `4px solid ${GOLD}`,
+            borderRadius: 26,
+            padding: "28px 44px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            boxShadow: "0 18px 44px rgba(253, 224, 71, 0.18)",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 84,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+              letterSpacing: 14,
+              lineHeight: 1.05,
+              paddingLeft: 14,
+            }}
+          >
+            WEIRD
+          </div>
+          <div
+            style={{
+              marginTop: 16,
+              opacity: labelIn,
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.2,
+            }}
+          >
+            A label for those samples
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Horizontal Bar Row helper for s08_arnett_2008 & s09_thalmayer_2021
+// Full-width identical percentage tracks (#334155), ZERO extra 0%/100% digits.
+// =============================================================================
+const CHART_LEFT = FRAME.safeMarginX; // 96
+const CHART_TOP = 224;
+const CHART_WIDTH = FRAME.safeWidth; // 1728
+const CHART_HEIGHT = 654;
+const TRACK_WIDTH = 1632; // Inside 48px horizontal card padding
+const TRACK_HEIGHT = 76;
+
+const JournalBarRow: React.FC<{
+  top: number;
+  labelPrefix: string;
+  labelMetric?: string;
+  metricColor?: string;
+  percent: number; // 0..100
+  barColor: string;
+  rowOpacity?: number;
+  trackOpacity?: number;
+  barGrow?: number; // 0..1
+  metricOpacity?: number;
+  highlightPulse?: number;
+}> = ({
+  top,
+  labelPrefix,
+  labelMetric,
+  metricColor,
+  percent,
+  barColor,
+  rowOpacity = 1,
+  trackOpacity = 1,
+  barGrow = 1,
+  metricOpacity = 1,
+  highlightPulse = 0,
+}) => {
+  if (rowOpacity <= 0.005) return null;
+  const fillW = Math.max(0, (percent / 100) * TRACK_WIDTH * barGrow);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 48,
+        top,
+        width: TRACK_WIDTH,
+        opacity: rowOpacity,
+      }}
+    >
+      {/* Row label above bar */}
+      <div
+        style={{
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+          marginBottom: 14,
+        }}
+      >
+        <span>{labelPrefix}</span>
+        {labelMetric && metricOpacity > 0.005 ? (
+          <span style={{ opacity: metricOpacity }}>
+            <span style={{ color: metricColor ?? barColor }}>{labelMetric}</span>
+          </span>
+        ) : null}
+      </div>
+
+      {/* Full-width identical percentage track (#334155) */}
+      <div
+        style={{
+          position: "relative",
+          width: TRACK_WIDTH,
+          height: TRACK_HEIGHT,
+          opacity: trackOpacity,
+          backgroundColor: TRACK_BG,
+          borderRadius: 14,
+          overflow: "hidden",
+          boxShadow: "inset 0 2px 8px rgba(0, 0, 0, 0.28)",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: fillW,
+            backgroundColor: barColor,
+            borderRadius: 14,
+            boxShadow:
+              highlightPulse > 0.02
+                ? `0 0 ${Math.round(28 * highlightPulse)}px ${barColor}`
+                : undefined,
+          }}
+        />
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_arnett_2008 (21.05 s)
+// Large horizontal bar chart (>60% of frame height), identical full-width tracks
+// tagged "Same percentage scale" (fading in with the tracks in Move 2, never
+// alone in an empty box), ZERO unspoken numerals (no 0% or 100%).
+// Header matches speech: "6 flagship psychology journals".
+// 5% U.S. world-population bar is COOL SILVER (#CBD5E1), never sky blue.
+// =============================================================================
+const s08_arnett_2008: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const arnettF = at("Jeffrey Arnett");
+  const sixJournalsF = at("six flagship");
+  const y2003F = at("2003");
+  const countingF = at("Counting each sample");
+  const pct68F = at("68");
+  const usWorldF = at("Yet the United States");
+  const pct5F = at("5");
+
+  const boardIn = 1;
+  const footerIn = fadeIn(frame, Math.max(0, arnettF - 2), 10);
+  const headerIn = fadeIn(frame, Math.max(0, sixJournalsF - 2), 10);
+  const row1LabelIn = fadeIn(frame, Math.max(0, y2003F - 2), 10);
+  const subtitleIn = fadeIn(frame, Math.max(0, countingF - 2), 10);
+  const scaleAndTrackIn = fadeIn(frame, Math.max(0, countingF - 2), 10);
+  const bar1Grow = easeOutCubic(progress(frame, Math.max(0, pct68F - 2), 24));
+  const bar1MetricIn = fadeIn(frame, Math.max(0, pct68F - 2), 8);
+  const row3TrackIn = fadeIn(frame, Math.max(0, usWorldF - 2), 10);
+  const bar3Grow = easeOutCubic(progress(frame, Math.max(0, pct5F - 2), 18));
+  const bar3MetricIn = fadeIn(frame, Math.max(0, pct5F - 2), 8);
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      {/* Header block (kept well clear of top-right Hex) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: CHART_LEFT,
+          top: 58,
+          width: 1580,
+        }}
+      >
+        <div
+          style={{
+            opacity: headerIn,
+            fontSize: 56,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          6 flagship psychology journals
+        </div>
+        <div
+          style={{
+            marginTop: 10,
+            opacity: subtitleIn,
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: SILVER,
+            lineHeight: 1.2,
+          }}
+        >
+          Counting each sample country once per article
+        </div>
+      </div>
+
+      {/* Main horizontal bar chart card (>60% frame height) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: CHART_LEFT,
+          top: CHART_TOP,
+          width: CHART_WIDTH,
+          height: CHART_HEIGHT,
+          opacity: boardIn,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${CARD_BORDER}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+          boxShadow: "0 18px 44px rgba(0, 0, 0, 0.32)",
+        }}
+      >
+        {/* Top-right scale note fades in WITH the percentage tracks in Move 2 */}
+        {scaleAndTrackIn > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              right: 48,
+              top: 20,
+              opacity: scaleAndTrackIn,
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED,
+              lineHeight: 1.15,
+            }}
+          >
+            Same percentage scale
+          </div>
+        ) : null}
+
+        {/* Bar 1: 2003-2007 U.S. samples (68%, WARM AMBER) */}
+        <JournalBarRow
+          top={66}
+          labelPrefix="2003–2007"
+          labelMetric=" (U.S.): 68% of samples"
+          metricColor={AMBER}
+          percent={68}
+          barColor={AMBER}
+          rowOpacity={row1LabelIn}
+          trackOpacity={scaleAndTrackIn}
+          barGrow={bar1Grow}
+          metricOpacity={bar1MetricIn}
+        />
+
+        {/* Bottom Population Comparison Bar: U.S. share worldwide (about 5%, COOL SILVER) */}
+        <JournalBarRow
+          top={478}
+          labelPrefix="U.S. share"
+          labelMetric=": about 5% of people worldwide"
+          metricColor={SILVER}
+          percent={5}
+          barColor={SILVER}
+          rowOpacity={row3TrackIn}
+          trackOpacity={row3TrackIn}
+          barGrow={bar3Grow}
+          metricOpacity={bar3MetricIn}
+        />
+      </div>
+
+      {/* Compact source footer (appears when "Jeffrey Arnett" is spoken) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: CHART_LEFT,
+          top: 930,
+          opacity: footerIn,
+          fontSize: 36,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          lineHeight: 1.15,
+        }}
+      >
+        Arnett (2008)
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_thalmayer_2021 (32.375 s)
+// Exact geometry carry from s08_arnett_2008 (zero jump).
+// Header: "6 flagship psychology journals"; 5% bar: COOL SILVER (#CBD5E1).
+// Move 1: Reveal repeat-audit source at right + Row 2 window "2014-2018".
+// Move 2: Grow Bar 2 in WARM AMBER to 62% of the exact same full-width track.
+// Move 3: Clean unfilled CRISP WHITE horizontal dimension bracket/arrow in the
+//         open whitespace between the 62% track and the 5% track (spanning 5%
+//         to 62%), keeping the 5% track completely empty and stark.
+// Move 4: Caveat badge "Six-journal comparison" between sources in muted slate
+//         (#94A3B8) border + CRISP WHITE text (reserving CRISP GOLD strictly for
+//         Sample/WEIRD definitions in Scenes 6-7).
+// =============================================================================
+const s09_thalmayer_2021: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const amberF = at("Amber");
+  const y2014F = at("2014");
+  const pct62F = at("62");
+  const farAboveF = at("stayed far above");
+  const comparisonF = at("This comparison");
+
+  const repeatSourceIn = fadeIn(frame, Math.max(0, amberF - 2), 10);
+  const row2TrackIn = fadeIn(frame, Math.max(0, y2014F - 2), 12);
+  const bar2Grow = easeOutCubic(progress(frame, Math.max(0, pct62F - 2), 24));
+  const bar2MetricIn = fadeIn(frame, Math.max(0, pct62F - 2), 8);
+
+  const gapHighlightIn = easeOutCubic(progress(frame, Math.max(0, farAboveF - 4), 16));
+  const gapPulse = pulseWave(frame, farAboveF, 40);
+  const caveatIn = easeOutCubic(progress(frame, Math.max(0, comparisonF - 6), 12));
+
+  // X positions inside the 1632px track (offset 48px inside chart card)
+  const x5 = Math.round(0.05 * TRACK_WIDTH); // ~82px
+  const x62 = Math.round(0.62 * TRACK_WIDTH); // ~1012px
+  const bracketY = 427; // Centered inside the 102px open whitespace band (y=376..478)
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      {/* Identical header block */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: CHART_LEFT,
+          top: 58,
+          width: 1580,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 56,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          6 flagship psychology journals
+        </div>
+        <div
+          style={{
+            marginTop: 10,
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: SILVER,
+            lineHeight: 1.2,
+          }}
+        >
+          Counting each sample country once per article
+        </div>
+      </div>
+
+      {/* Identical main chart card */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: CHART_LEFT,
+          top: CHART_TOP,
+          width: CHART_WIDTH,
+          height: CHART_HEIGHT,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${CARD_BORDER}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+          boxShadow: "0 18px 44px rgba(0, 0, 0, 0.32)",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            right: 48,
+            top: 20,
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+            lineHeight: 1.15,
+          }}
+        >
+          Same percentage scale
+        </div>
+
+        {/* Bar 1: 2003-2007 U.S. samples (68%, WARM AMBER) */}
+        <JournalBarRow
+          top={66}
+          labelPrefix="2003–2007"
+          labelMetric=" (U.S.): 68% of samples"
+          metricColor={AMBER}
+          percent={68}
+          barColor={AMBER}
+          highlightPulse={gapPulse}
+        />
+
+        {/* Bar 2: 2014-2018 U.S. samples (62%, WARM AMBER) inserted cleanly between Bar 1 and 5% bar */}
+        <JournalBarRow
+          top={238}
+          labelPrefix="2014–2018"
+          labelMetric=" (U.S.): 62% of samples"
+          metricColor={AMBER}
+          percent={62}
+          barColor={AMBER}
+          rowOpacity={row2TrackIn}
+          barGrow={bar2Grow}
+          metricOpacity={bar2MetricIn}
+          highlightPulse={gapPulse}
+        />
+
+        {/* Bottom Population Bar: U.S. share worldwide (about 5%, COOL SILVER — track remains stark & empty) */}
+        <JournalBarRow
+          top={478}
+          labelPrefix="U.S. share"
+          labelMetric=": about 5% of people worldwide"
+          metricColor={SILVER}
+          percent={5}
+          barColor={SILVER}
+          highlightPulse={gapPulse}
+        />
+
+        {/* Move 3: Clean unfilled CRISP WHITE dimension bracket/arrow in open whitespace (y=386..464) */}
+        {gapHighlightIn > 0.01 ? (
+          <svg
+            data-background="true"
+            width={CHART_WIDTH}
+            height={CHART_HEIGHT}
+            viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: gapHighlightIn }}
+          >
+            {/* Left vertical tick aligned to 5% endpoint (strictly in open whitespace above Row 3 label) */}
+            <line
+              x1={48 + x5}
+              y1={402}
+              x2={48 + x5}
+              y2={452}
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            {/* Right vertical tick aligned to 62% bar endpoint (extending cleanly down from Bar 2 edge) */}
+            <line
+              x1={48 + x62}
+              y1={386}
+              x2={48 + x62}
+              y2={452}
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            {/* Clean unfilled CRISP WHITE horizontal dimension span line */}
+            <line
+              x1={48 + x5 + 22}
+              y1={bracketY}
+              x2={lerp(48 + x5 + 22, 48 + x62 - 22, gapHighlightIn)}
+              y2={bracketY}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            {gapHighlightIn > 0.8 ? (
+              <>
+                <polygon
+                  points={`${48 + x5 + 8},${bracketY} ${48 + x5 + 28},${bracketY - 11} ${48 + x5 + 28},${bracketY + 11}`}
+                  fill={WHITE}
+                />
+                <polygon
+                  points={`${48 + x62 - 8},${bracketY} ${48 + x62 - 28},${bracketY - 11} ${48 + x62 - 28},${bracketY + 11}`}
+                  fill={WHITE}
+                />
+              </>
+            ) : null}
+          </svg>
+        ) : null}
+      </div>
+
+      {/* Keep the original source in place across the cut from Scene 8. */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: CHART_LEFT,
+          top: 930,
+          fontSize: 36,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          lineHeight: 1.15,
+        }}
+      >
+        Arnett (2008)
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          right: FRAME.safeMarginX,
+          top: 930,
+          fontSize: FONT.size.label,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          opacity: 0.78 * repeatSourceIn,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Thalmayer, Toscanelli &amp; Arnett (2021)
+      </div>
+
+      {/* Move 4: Center the caveat in the gap between the two citations. */}
+      {caveatIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 534,
+            top: 912,
+            opacity: caveatIn,
+            transform: `translateY(${lerp(10, 0, caveatIn)}px)`,
+            backgroundColor: CARD_DEEP,
+            border: `3px solid ${MUTED}`,
+            borderRadius: 999,
+            padding: "12px 30px",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Six-journal comparison
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_narrow_claim (16.175 s)
+// Move 1: Bring back the made-up viral post tablet on left in softened contrast.
+// Move 2: Attach muted-slate bordered / CRISP WHITE scope tag "Still to test in
+//         other groups" (matching Scene 9's caveat style; zero CRISP GOLD).
+// Move 3: Bring in miniature Household A (CORAL, clean 2-line break with
+//         "Leftover looks like dislike" intact) & Household B (SKY BLUE) cards
+//         with matching plates beside tablet, then visibly cross-fade & rewrite
+//         the tablet banner to WARM AMBER "How this campus sample answered".
+// =============================================================================
+const s10_narrow_claim: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const widerClaimsF = at("They leave wider claims");
+  const stillToTestF = at("still to test");
+  const dinnerRulesF = at("As the two dinner");
+  const narrowedF = at("how this campus sample answered");
+
+  const tabletSlide = easeOutCubic(progress(frame, 0, 10));
+  const tabletIn = lerp(0.9, 1, tabletSlide);
+  const caveatTagIn = easeOutCubic(progress(frame, Math.max(0, widerClaimsF - 2), 12));
+  const caveatPulse = pulseWave(frame, stillToTestF, 24);
+  const miniCardsIn = easeOutCubic(progress(frame, Math.max(0, dinnerRulesF - 2), 14));
+  // Sequential fade-out then fade-in finished by narrowedF so zero ghost-overlap and zero empty tablet gap at cue
+  const oldHeadlineAlpha = fadeOut(frame, Math.max(0, narrowedF - 11), 6);
+  const rewriteT = easeOutCubic(progress(frame, Math.max(0, narrowedF - 5), 9));
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      {/* Muted-slate connector line between tablet and scope-limit tag */}
+      {caveatTagIn > 0.02 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={920}
+            y1={276}
+            x2={lerp(920, 996, caveatTagIn)}
+            y2={276}
+            stroke={MUTED}
+            strokeWidth={5}
+            strokeDasharray="10 8"
+            strokeLinecap="round"
+            opacity={caveatTagIn}
+          />
+        </svg>
+      ) : null}
+
+      {/* Left: Made-up viral post tablet (softened -> rewrites to narrowed WARM AMBER header) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 214,
+          width: 824,
+          height: 564,
+          opacity: tabletIn,
+          transform: `translateY(${lerp(12, 0, tabletSlide)}px)`,
+          backgroundColor: CARD_BG,
+          border: `4px solid ${rewriteT > 0.5 ? AMBER : CARD_BORDER}`,
+          borderRadius: 26,
+          padding: "32px 42px",
+          boxSizing: "border-box",
+          boxShadow:
+            rewriteT > 0.3
+              ? `0 18px 46px rgba(245, 158, 11, ${0.22 * rewriteT})`
+              : "0 16px 40px rgba(0, 0, 0, 0.34)",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+        }}
+      >
+        {/* Top bar of tablet */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingBottom: 18,
+            borderBottom: `2px solid rgba(248, 250, 252, 0.10)`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: rewriteT > 0.5 ? AMBER : MUTED,
+              lineHeight: 1.15,
+            }}
+          >
+            {rewriteT > 0.5 ? "Narrowed claim" : "Made-up post"}
+          </div>
+          <div
+            style={{
+              width: 96,
+              height: 10,
+              borderRadius: 5,
+              backgroundColor: rewriteT > 0.5 ? AMBER : "rgba(248, 250, 252, 0.14)",
+            }}
+          />
+        </div>
+
+        {/* Center banner area: clean sequential swap (zero text ghost-overlap) */}
+        <div
+          style={{
+            position: "relative",
+            flex: 1,
+            display: "flex",
+            alignItems: "center",
+          }}
+        >
+          {/* Original headline in softened contrast -> fades completely out before new text enters */}
+          {oldHeadlineAlpha > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                opacity: oldHeadlineAlpha * 0.78,
+                fontSize: 46,
+                fontWeight: FONT.weight.bold,
+                color: SILVER,
+                lineHeight: 1.25,
+              }}
+            >
+              Study of 200 students proves how teenagers judge politeness
+            </div>
+          ) : null}
+
+          {/* Narrowed WARM AMBER header -> fades in cleanly after old text clears */}
+          {rewriteT > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                opacity: rewriteT,
+                transform: `translateY(${lerp(12, 0, rewriteT)}px)`,
+                backgroundColor: CARD_DEEP,
+                backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+                border: `3.5px solid ${AMBER}`,
+                borderRadius: 18,
+                padding: "28px 32px",
+                fontSize: 50,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+                lineHeight: 1.2,
+              }}
+            >
+              How this campus sample answered
+            </div>
+          ) : null}
+        </div>
+
+        {/* Fine print footer inside tablet */}
+        <div
+          style={{
+            paddingTop: 18,
+            borderTop: `2px solid rgba(248, 250, 252, 0.10)`,
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.15,
+          }}
+        >
+          One U.S. university
+        </div>
+      </div>
+
+      {/* Move 2: Scope-limit caveat tag bordered in muted slate (#94A3B8) with CRISP WHITE text */}
+      {caveatTagIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 996,
+            top: 214,
+            width: 828,
+            opacity: caveatTagIn,
+            transform: `translateY(${lerp(12, 0, caveatTagIn)}px)`,
+            backgroundColor: CARD_DEEP,
+            border: `3.5px solid ${MUTED}`,
+            borderRadius: 20,
+            padding: "26px 34px",
+            boxSizing: "border-box",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+            textAlign: "center",
+            boxShadow:
+              caveatPulse > 0.02
+                ? `0 0 ${Math.round(28 * caveatPulse)}px rgba(248, 250, 252, 0.24)`
+                : "0 12px 30px rgba(0, 0, 0, 0.30)",
+          }}
+        >
+          Still to test in other groups
+        </div>
+      ) : null}
+
+      {/* Move 3: Miniature Household A (CORAL) & Household B (SKY BLUE) thumbnail cards */}
+      {miniCardsIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 996,
+              top: 368,
+              width: 828,
+              height: 196,
+              opacity: miniCardsIn,
+              transform: `translateY(${lerp(14, 0, miniCardsIn)}px)`,
+              backgroundColor: CARD_BG,
+              border: `3.5px solid ${CORAL}`,
+              borderRadius: 20,
+              padding: "16px 26px",
+              boxSizing: "border-box",
+              display: "flex",
+              alignItems: "center",
+              gap: 20,
+            }}
+          >
+            <PlateArt src="plate_stew_clean.png" size={140} scale={1.12} />
+            <div style={{ flex: 1 }}>
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: CORAL,
+                  lineHeight: 1.15,
+                }}
+              >
+                Household A
+              </div>
+              <div
+                style={{
+                  marginTop: 6,
+                  fontSize: 36,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.24,
+                }}
+              >
+                <div style={{ whiteSpace: "nowrap" }}>Clean plate = thanks</div>
+                <div style={{ whiteSpace: "nowrap" }}>Leftover looks like dislike</div>
+              </div>
+            </div>
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 996,
+              top: 584,
+              width: 828,
+              height: 194,
+              opacity: miniCardsIn,
+              transform: `translateY(${lerp(18, 0, miniCardsIn)}px)`,
+              backgroundColor: CARD_BG,
+              border: `3.5px solid ${SKY_BLUE}`,
+              borderRadius: 20,
+              padding: "16px 26px",
+              boxSizing: "border-box",
+              display: "flex",
+              alignItems: "center",
+              gap: 20,
+            }}
+          >
+            <PlateArt src="plate_stew_one_bite.png" size={140} scale={1.12} />
+            <div style={{ flex: 1 }}>
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: SKY_BLUE,
+                  lineHeight: 1.15,
+                }}
+              >
+                Household B
+              </div>
+              <div
+                style={{
+                  marginTop: 8,
+                  fontSize: 36,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.24,
+                }}
+              >
+                One bite left = plenty of food
+              </div>
+            </div>
+          </div>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_local_partner_close (23.075 s)
+// ZERO numerals anywhere (three additional teen setting tiles unnumbered).
+// Brings the illustrated dinner characters back in the final minute!
+// Move 1: Warm framed dinner-scene vignette on left reusing DinnerTableArt
+//         (guest & host across the wooden table with the single neat spoonful),
+//         paired directly beneath with compact Household A (CORAL) and
+//         Household B (SKY BLUE) rule chips; BRIGHT TEAL "Local researchers"
+//         checkpoint opens in center.
+// Move 2: Crisp white survey card ("Was it polite to leave that bite?") slides
+//         from the dinner vignette into checkpoint while CORAL & SKY BLUE
+//         connector lines feed in, opening "Same meaning in this setting?".
+// Move 3: Tag flips to "Adapt wording if needed" with EMERALD checkmark, then
+//         checked survey advances into 3 unnumbered BRIGHT TEAL teen setting
+//         tiles on right while the illustrated dinner vignette stays visible.
+// Move 4: Resolve bold CRISP WHITE portable question cleanly along bottom.
+// =============================================================================
+const s11_local_partner_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const localResF = at("Local researchers");
+  const tableRulesF = at("Because table rules");
+  const politeQ_F = at("was it polite");
+  const sameMeaningF = at("same meaning");
+  const adaptF = at("adapt the wording");
+  const moreSettingsF = at("more settings");
+  const closeQ_F = at("Would people in another");
+
+  const leftSlide = easeOutCubic(progress(frame, 0, 12));
+  const checkpointSlide = easeOutCubic(progress(frame, Math.max(0, localResF), 12));
+  const checkpointIn = lerp(0.35, 1, checkpointSlide);
+  const houseConnectorsT = easeOutCubic(progress(frame, Math.max(0, tableRulesF - 2), 14));
+  const surveyIn = easeOutCubic(progress(frame, Math.max(0, politeQ_F - 4), 14));
+  const sameTagIn = easeOutCubic(progress(frame, Math.max(0, sameMeaningF - 4), 10));
+  // Clean sequential flip finished before adaptF: zero ghost-overlap and zero empty box gap on cue
+  const sameTagOut = fadeOut(frame, Math.max(0, adaptF - 11), 5);
+  const adaptT = easeOutCubic(progress(frame, Math.max(0, adaptF - 6), 9));
+  const settingsIn = easeOutCubic(progress(frame, Math.max(0, moreSettingsF - 4), 16));
+  const closeQIn = easeOutCubic(progress(frame, Math.max(0, closeQ_F - 6), 10));
+
+  const settingYs = [164, 394, 624];
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      {/* Animated SVG flow connectors */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Crisp white survey arrow from illustrated dinner vignette into checkpoint */}
+        {surveyIn > 0.02 ? (
+          <g opacity={surveyIn}>
+            <line
+              x1={676}
+              y1={302}
+              x2={lerp(676, 730, surveyIn)}
+              y2={302}
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {surveyIn > 0.75 ? <polygon points="742,302 722,290 722,314" fill={WHITE} /> : null}
+          </g>
+        ) : null}
+
+        {/* SOFT CORAL connector from Household A chip into checkpoint */}
+        {houseConnectorsT > 0.02 ? (
+          <g opacity={houseConnectorsT}>
+            <line
+              x1={676}
+              y1={536}
+              x2={lerp(676, 730, houseConnectorsT)}
+              y2={536}
+              stroke={CORAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {houseConnectorsT > 0.75 ? (
+              <polygon points="742,536 722,524 722,548" fill={CORAL} />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* SKY BLUE connector from Household B chip into checkpoint */}
+        {houseConnectorsT > 0.02 ? (
+          <g opacity={houseConnectorsT}>
+            <line
+              x1={676}
+              y1={714}
+              x2={lerp(676, 730, houseConnectorsT)}
+              y2={714}
+              stroke={SKY_BLUE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {houseConnectorsT > 0.75 ? (
+              <polygon points="742,714 722,702 722,726" fill={SKY_BLUE} />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Branching EMERALD arrows from checkpoint into the 3 unnumbered teen setting tiles */}
+        {settingsIn > 0.02 ? (
+          <g opacity={settingsIn}>
+            {settingYs.map((ty, idx) => {
+              const midY = ty + 80;
+              const startX = 1322;
+              const endX = 1400;
+              const t = easeOutCubic(progress(frame, Math.max(0, moreSettingsF - 4 + idx * 3), 12));
+              return (
+                <g key={ty} opacity={t}>
+                  <path
+                    d={`M ${startX} 474 C ${startX + 42} 474, ${endX - 42} ${midY}, ${endX - 10} ${midY}`}
+                    fill="none"
+                    stroke={EMERALD}
+                    strokeWidth={4.5}
+                    strokeLinecap="round"
+                    strokeDasharray={340}
+                    strokeDashoffset={lerp(340, 0, t)}
+                  />
+                  {t > 0.8 ? (
+                    <polygon
+                      points={`${endX},${midY} ${endX - 18},${midY - 10} ${endX - 18},${midY + 10}`}
+                      fill={EMERALD}
+                    />
+                  ) : null}
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Left Column: Warm framed illustrated dinner-scene vignette (reusing DinnerTableArt) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 94,
+          width: 580,
+          height: 332,
+          transform: `translateY(${lerp(10, 0, leftSlide)}px)`,
+          backgroundColor: DINNER_BG,
+          border: `3.5px solid ${CARD_BORDER}`,
+          borderRadius: 22,
+          overflow: "hidden",
+          boxSizing: "border-box",
+          boxShadow: "0 16px 40px rgba(0, 0, 0, 0.36)",
+        }}
+      >
+        {/* Centered crop of the 1254x647 dinner characters + table with single-spoonful plate */}
+        <div
+          style={{
+            position: "absolute",
+            left: -139,
+            top: -27,
+            width: FRAME.width,
+            height: FRAME.height,
+            transform: "scale(0.445)",
+            transformOrigin: "0 0",
+            pointerEvents: "none",
+          }}
+        >
+          <DinnerTableArt scale={1.0} spotlightOpacity={0.65} />
+        </div>
+      </div>
+
+      {/* Directly beneath vignette: Compact SOFT CORAL Household A rule chip */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 444,
+          width: 580,
+          height: 184,
+          transform: `translateY(${lerp(12, 0, leftSlide)}px)`,
+          backgroundColor: CARD_BG,
+          border: `3.5px solid ${CORAL}`,
+          borderRadius: 18,
+          padding: "14px 22px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
+          gap: 4,
+        }}
+      >
+        <div style={{ fontSize: 36, fontWeight: FONT.weight.bold, color: CORAL, lineHeight: 1.12 }}>
+          Household A
+        </div>
+        <div
+          style={{
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.22,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Clean plate = thanks
+        </div>
+        <div
+          style={{
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.22,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Leftover looks like dislike
+        </div>
+      </div>
+
+      {/* Directly beneath Household A: Compact SKY BLUE Household B rule chip */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 644,
+          width: 580,
+          height: 140,
+          transform: `translateY(${lerp(14, 0, leftSlide)}px)`,
+          backgroundColor: CARD_BG,
+          border: `3.5px solid ${SKY_BLUE}`,
+          borderRadius: 18,
+          padding: "14px 22px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
+          gap: 6,
+        }}
+      >
+        <div
+          style={{ fontSize: 36, fontWeight: FONT.weight.bold, color: SKY_BLUE, lineHeight: 1.12 }}
+        >
+          Household B
+        </div>
+        <div
+          style={{
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.2,
+            whiteSpace: "nowrap",
+          }}
+        >
+          One bite left = plenty of food
+        </div>
+      </div>
+
+      {/* Center Column: BRIGHT TEAL "Local researchers" checkpoint node */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 742,
+          top: 164,
+          width: 580,
+          height: 620,
+          opacity: checkpointIn,
+          transform: `translateY(${lerp(12, 0, checkpointSlide)}px)`,
+          backgroundColor: "rgba(45, 212, 191, 0.08)",
+          border: `4px solid ${TEAL}`,
+          borderRadius: 24,
+          padding: "28px 28px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          boxShadow: "0 16px 40px rgba(0, 0, 0, 0.30)",
+        }}
+      >
+        {/* Checkpoint title */}
+        <div
+          style={{
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            textAlign: "center",
+          }}
+        >
+          Local researchers
+        </div>
+
+        {/* Crisp white Survey Card sliding in from left */}
+        <div
+          style={{
+            opacity: surveyIn,
+            transform: `translateX(${lerp(-36, 0, surveyIn)}px)`,
+            backgroundColor: CARD_DEEP,
+            border: `3.5px solid ${adaptT > 0.5 ? EMERALD : WHITE}`,
+            borderRadius: 18,
+            padding: "24px 24px",
+            boxSizing: "border-box",
+            boxShadow:
+              adaptT > 0.5
+                ? "0 10px 28px rgba(52, 211, 153, 0.24)"
+                : "0 10px 26px rgba(0, 0, 0, 0.32)",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.24,
+              textAlign: "center",
+            }}
+          >
+            “Was it polite to leave that bite?”
+          </div>
+        </div>
+
+        {/* Bottom tag inside checkpoint: sequential flip from BRIGHT TEAL check tag -> EMERALD adapted tag */}
+        <div style={{ position: "relative", height: 122 }}>
+          {/* Check tag: "Same meaning in this setting?" */}
+          {sameTagIn * sameTagOut > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                opacity: sameTagIn * sameTagOut,
+                backgroundColor: CARD_DEEP,
+                backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+                border: `3px solid ${TEAL}`,
+                borderRadius: 16,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "12px 18px",
+                boxSizing: "border-box",
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                textAlign: "center",
+                lineHeight: 1.2,
+              }}
+            >
+              Same meaning in this setting?
+            </div>
+          ) : null}
+
+          {/* Adapted tag with EMERALD checkmark */}
+          {adaptT > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                opacity: adaptT,
+                transform: `scale(${lerp(0.94, 1, adaptT)})`,
+                backgroundColor: CARD_DEEP,
+                backgroundImage: `linear-gradient(0deg, ${EMERALD_SOFT}, ${EMERALD_SOFT})`,
+                border: `3.5px solid ${EMERALD}`,
+                borderRadius: 16,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 14,
+                padding: "12px 18px",
+                boxSizing: "border-box",
+              }}
+            >
+              <svg width={38} height={38} viewBox="0 0 40 40" style={{ flexShrink: 0 }}>
+                <circle cx={20} cy={20} r={18} fill={EMERALD} />
+                <path
+                  d="M 11 20 L 17.5 26.5 L 29 14"
+                  fill="none"
+                  stroke={CARD_DEEP}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <div
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: EMERALD,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Adapt wording if needed
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Right Column: Three additional UNNUMBERED BRIGHT TEAL teen setting tiles */}
+      {settingYs.map((ty, idx) => {
+        const tileIn = easeOutCubic(progress(frame, Math.max(0, moreSettingsF - 4 + idx * 4), 12));
+        if (tileIn <= 0.005) return null;
+        return (
+          <div
+            key={ty}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1404,
+              top: ty,
+              width: 420,
+              height: 160,
+              opacity: tileIn,
+              transform: `translateY(${lerp(12, 0, tileIn)}px)`,
+              backgroundColor: CARD_BG,
+              backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+              border: `3.5px solid ${TEAL}`,
+              borderRadius: 20,
+              padding: "18px 24px",
+              boxSizing: "border-box",
+              display: "flex",
+              alignItems: "center",
+              gap: 16,
+            }}
+          >
+            <svg width={38} height={38} viewBox="0 0 38 38" style={{ flexShrink: 0 }}>
+              <circle cx={19} cy={19} r={17} fill="none" stroke={EMERALD} strokeWidth={3.5} />
+              <path
+                d="M 11 19.5 L 16.5 25 L 27 14"
+                fill="none"
+                stroke={EMERALD}
+                strokeWidth={3.8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Teen setting
+            </div>
+          </div>
+        );
+      })}
+
+      {/* Move 4: Bold CRISP WHITE portable question along bottom */}
+      {closeQIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 866,
+            width: FRAME.safeWidth,
+            opacity: closeQIn,
+            transform: `translateY(${lerp(16, 0, closeQIn)}px)`,
+            backgroundColor: CARD_DEEP,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 22,
+            padding: "24px 36px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.38)",
+          }}
+        >
+          Would people in another setting read this question the same way?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end_card (9.0 s silent — NO countdown ring, shared EndCard)
+// Beat 1 (0.0-3.0 s): Take-home line alone centered.
+// Beat 2 (3.0-9.0 s): Thin EMERALD divider + 4-rung level strip from ladder.json
+// held completely steady for full 6.0 s, High school highlighted in EMERALD
+// (#34D399) with "this level" tag + Hex on rung + STEMhop footer below.
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={BOARD_BG}>
+      <EndCard
+        accent="teal"
+        accentHex={EMERALD}
+        dividerHex={EMERALD}
+        headlineFontSize={50}
+        headlineMaxWidth={1120}
+        initialHeadlineY={420}
+        stripTop={238}
+        hereFontSize={36}
+        otherFontSize={36}
+        otherRowOpacity={0.78}
+        otherLabelMuted
+        rowPadding="18px 28px 18px 34px"
+        rowGap={14}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+        stripFadeFrames={0}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02_dinner_setup,
+  s03_dinner_hold,
+  s04_two_households,
+  s05_define_culture,
+  s06_define_sample,
+  s07_define_weird,
+  s08_arnett_2008,
+  s09_thalmayer_2021,
+  s10_narrow_claim,
+  s11_local_partner_close,
+  s12_end_card,
+};

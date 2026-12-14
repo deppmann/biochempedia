@@ -1,0 +1,511 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, fadeIn, fadeOut, lerp, progress,
+  useScene, type SceneMap,
+} from "../../engine/src";
+
+const slate = "#1E293B", white = "#F8FAFC", gold = "#F59E0B", blue = "#60A5FA";
+const coral = "#F87171", teal = "#2EC4B6", gray = "#64748B", silver = "#94A3B8";
+const panel = "#28374C", light = "#CBD5E1";
+const smooth = (n: number, start: number, length: number) => {
+  const v = progress(n, start, length);
+  return v * v * (3 - 2 * v);
+};
+const Stage: React.FC<{children: React.ReactNode}> = ({children}) =>
+  <SceneFrame background={slate}>{children}</SceneFrame>;
+const Layer: React.FC<{children: React.ReactNode}> = ({children}) =>
+  <svg style={{position:"absolute", left:0, top:0}} width={1920} height={1080}>{children}</svg>;
+
+const Label: React.FC<{
+  x:number; y:number; size:number; children: React.ReactNode; color?:string;
+  opacity?:number; weight?:number; anchor?:"start"|"middle"|"end";
+}> = ({x,y,size,children,color=white,opacity=1,weight=700,anchor="middle"}) =>
+  <text x={x} y={y} fill={color} fontSize={size} textAnchor={anchor}
+    fontWeight={weight} opacity={opacity}>{children}</text>;
+
+const Picture: React.FC<{
+  file:string; x:number; y:number; w:number; h:number; opacity?:number; mask?:string
+}> = ({file,x,y,w,h,opacity=1,mask}) => {
+  const {mediaSrc} = useScene();
+  return <Img src={mediaSrc(file)!} style={{position:"absolute",left:x,top:y,width:w,height:h,
+    opacity,maskImage:mask,maskComposite:mask?"intersect":undefined}}/>;
+};
+
+// The two illustrations share the same tabletop registration in 1920 x 1080 space.
+const Table: React.FC<{notice?:boolean; left:number}> = ({notice,left}) =>
+  <Picture file={notice?"student_art_table_notice.png":"student_art_table_search.png"}
+    x={left} y={notice?52:10} w={1920} h={1080}
+    mask="linear-gradient(to right,transparent,black 4%,black 61%,transparent 74%),linear-gradient(to bottom,transparent,black 1.5%,black 85%,transparent 96%)"/>;
+
+const s01_hook_and_topic: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const start=at("look right"), boat=at("bright paper boat"), title=at("inattentional blindness");
+  const shift=smooth(f,at("This is about"),24), left=lerp(320,18,shift);
+  const sweep=smooth(f,boat,52), x=lerp(526,824,sweep), y=lerp(666,677,sweep);
+  const rx=lerp(138,62,sweep), ry=lerp(90,34,sweep);
+  // Pivot at the pupil, skip the nose and mouth, and stop at the outline.
+  const dx=x-635, dy=y-307, rim=1/Math.hypot(dx/rx,dy/ry);
+  const line=fadeIn(f,start,12)*fadeOut(f,title-24,16);
+  return <Stage>
+    <Table left={left}/>
+    <Layer>
+      <g transform={`translate(${left} 10)`} opacity={line}>
+        <path d={`M635 307 l${dx*33/dy} 33 M${635+dx*134/dy} 441 L${x-dx*rim} ${y-dy*rim}`} fill="none" stroke={white} strokeOpacity={.88}
+          strokeWidth={5} strokeDasharray="10 14" strokeLinecap="round"/>
+        <ellipse cx={x} cy={y} rx={rx} ry={ry}
+          fill="none" stroke={white} strokeWidth={5}/>
+      </g>
+      <g opacity={fadeIn(f,title,13)}>
+        <Label x={1360} y={414} size={122}>Inattentional</Label>
+        <Label x={1360} y={550} size={132}>Blindness</Label>
+      </g>
+    </Layer>
+  </Stage>;
+};
+
+// The playfield's local origin is the inside of its white border. One path
+// definition drives the practice, the live round, the record and the replay.
+const W=1600, H=728, T=58;
+const contacts = [26,74,119,168,215,264];
+// Stagger the lateral phases so all six shapes clear the crescent's path.
+const triangleX=(i:number,f:number)=>[395,925,1410][i]+[105,105,68][i]*Math.sin(f/43+[4.5,3.4,2.55][i]);
+function triangleY(i:number,f:number) {
+  const a=contacts[i], b=contacts[i+3];
+  const first=i===1?H-T:T, second=H-first;
+  if(f<a) return lerp([220,255,580][i],first,f/a);
+  if(f<b) {
+    const run=progress(f,a+3,b-a-3);
+    return lerp(first,second,run)+(i===2?65*Math.sin(Math.PI*run):0);
+  }
+  return lerp(second,[162,549,514][i],(f-b-3)/(299-b-3));
+}
+const Triangle:React.FC<{x:number;y:number;scale?:number;glow?:number}>=({x,y,scale=1,glow=0})=>
+  <g transform={`translate(${x} ${y}) scale(${scale})`}>
+    {[34,22,11].map(w=><path key={w} d="M0 -58 L67 58 H-67 Z" fill="none"
+      strokeWidth={w} stroke={gold} strokeLinejoin="round" opacity={glow*.2}/>)}
+    <path d="M0 -58 L67 58 H-67 Z" fill={gold}/>
+  </g>;
+const Crescent:React.FC<{x:number;y:number;scale?:number}>=({x,y,scale=1})=>
+  <path transform={`translate(${x} ${y}) scale(${scale})`}
+    d="M42 -66 A76 76 0 1 0 42 66 A68 68 0 0 1 42 -66 Z" fill={coral}/>;
+
+type FieldProps = {
+  tick:number; practice?:number; glow?:number; marks?:number; live?:boolean;
+  moon?:number; practiceMark?:number;
+};
+const Field: React.FC<FieldProps>=({tick,practice=0,glow=0,marks=0,live=false,moon,practiceMark=0})=>{
+  return <g>
+    {[0,1,2].map(i=>{
+      const x=[133,660,1160][i]+49*Math.sin(tick/35+[2.52,3.06,2.7][i]);
+      const y=364+207*Math.cos(tick/32+[5.8,3.8,6.2][i]);
+      return <path key={i} transform={`translate(${x} ${y})`}
+        d="M-62 0 L-31 -54 H31 L62 0 L31 54 H-31 Z" fill={blue}/>;
+    })}
+    {moon!==undefined && <Crescent x={moon} y={H/2}/>}
+    {[0,1,2].map(i=><Triangle key={i} glow={glow} x={triangleX(i,tick)}
+      y={i===0?lerp(triangleY(i,tick),T,practice):triangleY(i,tick)}/>)}
+    {/* Crop the crossing at the opening, leaving the white edge uninterrupted. */}
+    <rect x={-152} y={210} width={152} height={300} fill={slate}/>
+    <rect x={W} y={210} width={152} height={300} fill={slate}/>
+    <rect x={-4} y={-4} width={W+8} height={H+8} rx={9} stroke={white} strokeWidth={8} fill="none"/>
+    {contacts.map((t,j)=>{
+      const x=triangleX(j%3,t), y=j%2===0?-4:H+4;
+      const hit=live && tick>=t?fadeOut(tick,t+3,10):0;
+      return <g key={t}>
+        <circle cx={x} cy={y} r={17} fill={white} stroke={slate} strokeWidth={5} opacity={marks}/>
+        <rect x={x-72} y={y-10} width={144} height={20} rx={10} fill={white} opacity={hit}/>
+      </g>;
+    })}
+    <rect x={triangleX(0,0)-72} y={-14} width={144} height={20} rx={10}
+      fill={white} opacity={practiceMark}/>
+  </g>;
+};
+
+const Round: React.FC<FieldProps & {
+  prompt?:string; ring?:number; memory?:number; count?:number
+}>=({prompt,ring=0,memory=0,count=0,...field})=>
+  <Stage>
+    <Layer>
+      {prompt && <Label x={960} y={216} size={58}>{prompt}</Label>}
+      <Label x={960} y={185} size={90} opacity={count}>6 taps</Label>
+      <g transform="translate(160 270)"><Field {...field}/></g>
+      <Label x={960} y={658} size={64} opacity={memory}>Did anything else cross the middle?</Label>
+    </Layer>
+    {ring>0 && <CountdownRing x={906} y={54} size={108} strokeWidth={9} direction="drain"
+      color={white} startFrame={field.live?0:999} opacity={ring}/>}
+  </Stage>;
+const countPrompt="Count gold triangle taps on the white edge";
+
+const s02_hold1_setup: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const watch=at("Watch only"), count=at("Count one"), tap=at("taps"), edge=at("white edge");
+  const practice=smooth(f,count+12,tap-count-12)*(1-smooth(f,tap+7,42));
+  const glow=Math.sin(Math.PI*progress(f,watch,71));
+  const prompt=f>=edge?countPrompt:f>=tap?"Count gold triangle taps":f>=at("gold triangles")?"Watch only the gold triangles":"";
+  return <Round tick={0} prompt={prompt} practice={practice} glow={glow}
+    practiceMark={fadeIn(f,tap-1,3)*fadeOut(f,tap+6,9)} ring={fadeIn(f,at("Start when"),9)}/>;
+};
+const s03_hold1_live: React.FC = () => {
+  const {frame:f}=useScene();
+  return <Round tick={f} live prompt={countPrompt} ring={1}
+    moon={f>=105 && f<=240?lerp(-50,W+90,(f-105)/135):undefined}/>;
+};
+const s04_count_and_memory: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const ask=at("Did anything else"), show=fadeOut(f,ask-9,9);
+  return <Round tick={299} marks={fadeIn(f,at("tapped"),9)*show}
+    count={f>=at("six times")?show:0} memory={fadeIn(f,ask,9)}/>;
+};
+const s04b_memory_beat: React.FC = () => <Round tick={299} memory={1}/>;
+
+const s05_replay_and_definition: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const replay=smooth(f,at("coral crescent"),78);
+  const split=smooth(f,at("If the crescent"),20);
+  const replayScale=lerp(1,.51,split), center=lerp(960,516,split);
+  const missed=fadeIn(f,at("slipped by")), saw=fadeIn(f,at("spotted the crescent"));
+  const linked=smooth(f,at("Your eyes"),65), focus=smooth(f,at("focus on"),24);
+  const define=at("Missing a clear"), term=at("inattentional blindness");
+  const cue=smooth(f,define,28);
+  return <Stage><Layer>
+    <Label x={center} y={164} size={62}>What was on screen</Label>
+    <Label x={1436} y={164} size={62} opacity={missed}>What you noticed</Label>
+    <g transform={`translate(${center-800*replayScale} ${lerp(236,312,split)}) scale(${replayScale})`}>
+      <Field tick={105+replay*86} moon={lerp(-50,-50+1740*86/135,replay)}/>
+    </g>
+    {[missed,saw].map((opacity,i)=>
+      <g key={i} opacity={opacity} transform={`translate(1070 ${230+292*i})`}>
+        <rect width={732} height={248} rx={26} fill={panel} stroke={i===0&&cue?coral:gray} strokeWidth={i===0?3+3*cue:3}/>
+        <Label x={366} y={74} size={50}>{i?"Spotted it":"Missed it"}</Label>
+        {[0,1,2].map(j=><Triangle key={j} x={(i?153:224)+j*142} y={162} scale={.78}
+          glow={i===0?Math.sin(Math.PI*progress(f,at("counting may"),52)):0}/>)}
+        {i===1 && <Crescent x={590} y={163} scale={.76}/>}
+      </g>)}
+    <g stroke={white} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity={linked}>
+      <path d={`M944 498 H${944+95*linked}`}/>
+      <path opacity={linked} d="M1019 478 L1040 498 L1019 518"/>
+    </g>
+    <rect x={1230} y={327} width={412} height={138} rx={22} stroke={gold} strokeWidth={4} fill="none" opacity={focus}/>
+    <g opacity={fadeIn(f,term,9)}>
+      <rect x={474} y={858} width={12} height={92} rx={6} fill={coral}/>
+      <Label x={520} y={930} anchor="start" size={81}>Inattentional blindness</Label>
+    </g>
+  </Layer></Stage>;
+};
+
+const study="Simons & Chabris", scanStudy="Drew, Võ & Wolfe";
+const Credit: React.FC<{scan?:boolean; names?:boolean; show?:boolean}>=({scan=false,names=true,show=true})=>
+  show?<Label x={108} y={110} anchor="start" size={45} weight={600}>
+    {names?(scan?scanStudy+" (2013) · Psychological Science":study+" (1999) · Perception"):scan?"2013":"1999"}
+  </Label>:null;
+
+// Two independent passing cycles. The highlighted team changes without
+// reversing the passing order or resetting the other ball.
+const Team: React.FC<{dark:boolean; mark:number; elapsed:number; opacity:number}>=({dark,mark,elapsed,opacity})=>{
+  const nodes=dark?[[1490,772],[964,890],[426,772]]:[[426,466],[964,350],[1490,466]];
+  const turn=Math.max(0,elapsed)/(dark?38:43), i=Math.floor(turn)%3;
+  const a=nodes[i], b=nodes[(i+1)%3], u=smooth(turn%1,.13,.85);
+  const x=lerp(a[0],b[0],u), y=lerp(a[1],b[1],u)+(dark?-1:1)*55*Math.sin(Math.PI*u);
+  return <g opacity={opacity}>
+    {nodes.map(([xx,yy])=><g key={xx}>
+      <circle cx={xx} cy={yy} r={71} stroke={gold} strokeWidth={14} fill="none" opacity={mark}/>
+      <circle cx={xx} cy={yy} r={54} stroke={dark?white:slate} strokeWidth={4} fill={dark?"#101521":white}/>
+    </g>)}
+    {elapsed>=0 && <g transform={`translate(${x} ${y}) rotate(${turn*220})`}>
+      <circle r={32} cx={0} cy={0} fill="#FF7929" stroke="#512414" strokeWidth={4}/>
+      <path d="M-31 0 H31 M0 -31 V31 M-20 -23 Q-4 0 -20 23 M20 -23 Q4 0 20 23"
+        fill="none" stroke="#512414" strokeWidth={3}/>
+    </g>}
+  </g>;
+};
+
+const s06_basketball_setup: React.FC = () => {
+  const {frame:f,at,durationInFrames}=useScene();
+  const year=at("1999"), elapsed=f-year;
+  const assign=at("Each viewer"), swap=smooth(f,at("team"),13);
+  const first=at("a woman",{offsetSec:-.32}), other=at("a person");
+  const opaque=f<other, version=f>=first, alpha=opaque?1:.46;
+  const walk=opaque?progress(f,first,other-first):progress(f,other,durationInFrames-1-other);
+  const height=opaque?502:484, width=height*(opaque?800:863)/1200;
+  const left=lerp(-width,1614,walk);
+  return <Stage>
+    <Layer>
+      <Credit show={elapsed>=0} names={f>=at("Simons")}/>
+      <Label x={150} y={217} anchor="start" size={54} opacity={fadeIn(f,assign)}>Count one team’s passes</Label>
+      {version && <Label x={1770} y={217} anchor="end" size={46} weight={600}>
+        {opaque?"Clear version":"Partly transparent version"}</Label>}
+      <rect x={150} y={258} width={1620} height={730} rx={22} fill="#BCCBD8" stroke={white} strokeWidth={6}/>
+      <g fill="none" stroke="#788EAA" strokeWidth={5}>
+        <path d="M960 260 V986"/>
+        <circle cx={960} cy={623} r={120}/>
+        {[0,1].map(i=><g key={i} transform={i?"translate(1920 0) scale(-1 1)":undefined}>
+          <path d="M151 510 H485 V736 H151 M151 316 H241 C644 316 644 930 241 930 H151"/>
+          <circle cx={485} cy={623} r={113}/>
+          <path d="M207 559 V687 M207 623 H228"/>
+          <circle cx={250} cy={623} r={22}/>
+        </g>)}
+      </g>
+      <Team dark={false} mark={fadeIn(f,assign)*(1-swap)} elapsed={elapsed} opacity={alpha}/>
+      <Team dark mark={swap} elapsed={elapsed} opacity={alpha}/>
+    </Layer>
+    {version && <div style={{position:"absolute",left:153,top:261,width:1614,height:724,overflow:"hidden"}}>
+      <Picture file={opaque?"umbrella_walker.png":"gorilla_silhouette.png"}
+        x={left} y={363-height/2} w={width} h={height} opacity={opaque?1:.55}/>
+    </div>}
+  </Stage>;
+};
+
+const s07_basketball_results: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const count=at("192"), main=at("in the main test");
+  const results=[
+    {x:150,share:.54,color:teal,label:"Noticed",cue:at("54"),word:at("noticed")},
+    {x:150+1620*.54,share:.46,color:coral,label:"Missed",cue:at("46"),word:at("missed")},
+  ];
+  return <Stage><Layer>
+    <Credit/>
+    {f>=count && <Label x={960} y={242} size={74}>{f>=main?"Main test · 192 people":"192 people"}</Label>}
+    <rect x={139} y={473} width={1642} height={350} rx={16} stroke={white} strokeWidth={5} fill="none"/>
+    {results.map(({x,share,color,label,cue,word})=>{
+      const w=1620*share;
+      return <g key={label}>
+        <rect x={x} y={484} width={w*smooth(f,cue,27)} height={328} fill={color}/>
+        {f>=cue && <Label x={x+w/2-145} y={399} size={114} color={color}>{Math.round(share*100)}%</Label>}
+        <Label x={x+w/2+145} y={393} size={68} color={white} opacity={fadeIn(f,word,9)}>{label}</Label>
+      </g>;
+    })}
+    <Label x={960} y={910} size={48} weight={600} color={light} opacity={fadeIn(f,at("Follow-up lab"))}>
+      Follow-up lab and workplace studies
+    </Label>
+    <Label x={960} y={975} size={48} weight={600} color={light} opacity={fadeIn(f,at("repeatedly confirmed"))}>
+      repeatedly confirmed inattentional blindness
+    </Label>
+  </Layer></Stage>;
+};
+
+// Constants in slice coordinates keep the gaze target registered to the
+// added picture through the zoom. The white search targets stay separate.
+const gx=182, gy=-28, gorillaHeight=158;
+const holes=[[-248,-44],[-151,105],[155,132],[273,-117]];
+const Scan: React.FC<{
+  x?:number; y?:number; scale?:number; added?:number; search?:number;
+  slice?:number; eye?:number; zoom?:number
+}>=({x=535,y=573,scale=1,added=1,search=0,slice=2,eye=0,zoom=0})=>{
+  const w=gorillaHeight*863/1200;
+  const move= Math.sin(Math.PI*slice);
+  const transform=`translate(${x} ${y}) scale(${scale})`;
+  return <>
+    <Layer>
+      <g transform={transform}>
+        <g opacity={1-zoom}>
+          {[3,2,1].map(i=><ellipse key={i} cx={0} cy={i*33} rx={400} ry={240}
+            fill={i===1?gray:"#465972"} stroke={silver} strokeWidth={5}/>)}
+        </g>
+        <ellipse cx={0} cy={0} rx={400} ry={240} fill={silver} stroke="#D0DAE7" strokeWidth={7}/>
+        <ellipse cx={0} cy={0} rx={376} ry={217} fill="#B8C4D1" stroke={gray} strokeWidth={4}/>
+        {[1,-1].map(side=><g key={side} transform={`scale(${side*(1+.025*move)} 1)`}>
+          <path d="M49 -137 C92 -211 256 -193 326 -74 C401 53 266 200 130 182
+            C62 174 28 102 81 48 Q119 6 67 -31 Q25 -78 49 -137Z"
+            fill={gray} stroke="#52627A" strokeWidth={5}/>
+          <path d="M78 -6 Q132 -12 164 -89 M106 -21 Q130 -40 189 -41 M87 25 Q139 37 190 95 M146 56 L214 41"
+            fill="none" stroke={silver} strokeWidth={8} strokeLinecap="round"/>
+          {[-56,-27,3,34,62].map(a=><path key={a} transform={`scale(1 .58) rotate(${a})`}
+            d="M349 -42 Q369 0 349 42" stroke="#E8EDF5" strokeWidth={12} fill="none" strokeLinecap="round"/>)}
+        </g>)}
+        <circle cx={0} cy={150} r={43} fill="#E0E7F0" stroke={silver} strokeWidth={8}/>
+        <circle cx={0} cy={164} r={13} fill={gray}/>
+        <ellipse cx={-5} cy={-82} rx={18} ry={24} fill={gray}/>
+        {holes.map(([sx,sy],i)=><g key={i} transform={`translate(${sx+10*(slice-2)} ${sy+Math.sin(i+slice)*18})`}>
+          <circle cx={0} cy={0} r={9} fill={white}/>
+          <circle cx={0} cy={0} r={29} fill="none" stroke={gold} strokeWidth={7} opacity={search}/>
+        </g>)}
+      </g>
+    </Layer>
+    {added>0 && <Picture file="gorilla_silhouette.png" x={x+(gx-w/2)*scale}
+      y={y+(gy-gorillaHeight/2)*scale} h={gorillaHeight*scale} w={w*scale} opacity={added}/>}
+    {eye>0 && <Layer><g transform={transform} opacity={eye}>
+      <circle cx={gx} cy={gy} r={98+46*(1-eye)} fill="none" stroke={slate} strokeWidth={15}/>
+      <circle cx={gx} cy={gy} r={98+46*(1-eye)} fill="none" stroke={white} strokeWidth={9}/>
+    </g></Layer>}
+  </>;
+};
+
+const scanRight=1405;
+const ScanLabel: React.FC<{x?:number}>=({x=535})=>
+  <Label x={x} y={242} size={55}>Chest scan set</Label>;
+const Choices: React.FC<{shown?:number; few?:number; half?:number; most?:number; ready?:number; live?:boolean;}>=
+  ({shown=3,few=0,half=0,most=0,ready=0,live=false})=>
+  <>
+    <Layer>
+      <Label x={scanRight} y={251} size={61}>How many missed it?</Label>
+      {["A few","About half","Most"].map((name,i)=>{
+        const level=[few,half,most][i];
+        const y=430+169*i;
+        return i<shown && <g key={name}>
+          <rect x={1090} y={y} width={630} height={130} rx={65}
+            fill={panel} stroke={i===2&&most?coral:white} strokeWidth={4+level*4}/>
+          <rect x={1090} y={y} width={630} height={130} rx={65}
+            fill={i===2?coral:white} opacity={level*(i===2?.23:.1)}/>
+          <Label x={scanRight} y={y+85} size={56} color={i===2&&most?coral:white}>{name}</Label>
+        </g>;
+      })}
+    </Layer>
+    {ready>0 && <CountdownRing x={1351} y={286} size={108} strokeWidth={9}
+      color={white} opacity={ready} startFrame={live?0:999} direction="drain"/>}
+  </>;
+const s08_radiologist_setup: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const year=at("2013"), n=at("24"), ask=at("Of these");
+  const check=at("They checked"), last=at("last set"), added=at("gorilla picture");
+  const slice=smooth(f,last,27)+smooth(f,last+33,27);
+  const x=880-264*smooth(f,at("tested"),22)-81*smooth(f,ask,24);
+  const question=at("did a few"), few=at("a few"), half=at("about half"), most=at("most");
+  return <Stage>
+    <Layer>
+      <Credit scan show={f>=year} names={f>=at("Drew")}/>
+      <ScanLabel x={x}/>
+      {f>=n && f<question && <g opacity={fadeOut(f,ask,17)}>
+        <Label x={1435} y={558} size={134}>24</Label>
+        <Label x={1435} y={649} size={70} opacity={fadeIn(f,at("radiologists"),8)}>radiologists</Label>
+      </g>}
+    </Layer>
+    <Scan x={x} slice={slice} added={fadeIn(f,added,13)}
+      search={fadeIn(f,check,27)*fadeOut(f,last,13)}/>
+    {f>=question && <Choices shown={Number(f>=few)+Number(f>=half)+Number(f>=most)}
+      ready={fadeIn(f,at("miss the gorilla"),10)}/>}
+  </Stage>;
+};
+
+const s09_hold2_predict: React.FC = () => <Stage>
+  <Layer><Credit scan/><ScanLabel/></Layer>
+  <Scan/><Choices ready={1} live/>
+</Stage>;
+
+const s10_radiologist_reveal: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const matched=at("picked most",{end:true}), most=at("most");
+  const grid=at("Twenty of"), full=at("twenty-four"), pct=at("eighty-three");
+  const fade=fadeOut(f,most,10);
+  return <Stage>
+    <Layer><Credit scan/><ScanLabel/></Layer><Scan/>
+    {f<grid && <Choices few={fade*fadeIn(f,at("a few"))}
+      half={fade*fadeIn(f,at("about half"))} most={fadeIn(f,most,matched-most+4)}/>}
+    {f>=grid && <Layer>
+      <Label x={scanRight} y={246} size={66} color={coral}>
+        {f<full?"20":"20 of 24 missed"}
+      </Label>
+      {f>=pct && <Label x={scanRight} y={323} size={57}>about 83%</Label>}
+      {Array.from({length:24},(_,i)=>{
+        const x=1039+(i%6)*124, y=370+Math.floor(i/6)*124;
+        const color=i<20?coral:teal;
+        return <g key={i}>
+          <rect x={x} y={y} width={110} height={110} rx={16} fill={panel} stroke={gray} strokeWidth={2}/>
+          <rect x={x} y={y} width={110} height={110} rx={16} fill={color}
+            opacity={fadeIn(f,grid+i*2.6,8)}/>
+        </g>;
+      })}
+      <g opacity={fadeIn(f,grid+54,14)}>
+        <rect x={1268} y={911} width={40} height={40} rx={7} fill={teal}/>
+        <Label x={1330} y={949} size={49} anchor="start">Reported</Label>
+      </g>
+    </Layer>}
+  </Stage>;
+};
+
+const Gaze:React.FC<{
+  zoom?:number; target?:number; tracking?:number; count?:number; outOf?:boolean; report?:number; split?:number;
+}>=({zoom=1,target=1,tracking=1,count=1,outOf=true,report=1,split=1})=>{
+  const x=lerp(907,524,split), y=lerp(561,474,zoom);
+  return <>
+    <Layer>
+      <Credit scan/>
+      <Label x={x} y={201} size={59}>Looking</Label>
+      <Label x={1415} y={201} size={59} opacity={count}>What they reported</Label>
+    </Layer>
+    <Scan x={x} y={y} scale={lerp(.74,.99,zoom)} eye={target} zoom={zoom}/>
+    <Layer>
+      <g opacity={tracking} transform={`translate(${x-524} 0)`}>
+        <path d="M799 410 L853 356 V296" stroke={white} strokeWidth={5} fill="none" strokeLinecap="round"/>
+        <Label x={883} y={259} size={42}>Eye tracking</Label>
+      </g>
+      <Label x={x} y={797} size={56} opacity={count}>{outOf?"12 of 20 who missed it":"12"}</Label>
+      <g opacity={count}>
+        <rect x={1032} y={259} width={766} height={435} rx={32} fill="#495B74" stroke={gray} strokeWidth={6}/>
+        <Label x={1415} y={506} size={83} opacity={report}>Not reported</Label>
+      </g>
+    </Layer>
+  </>;
+};
+const s11_eye_tracking_reveal: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <Stage><Gaze zoom={smooth(f,0,47)} split={smooth(f,at("looked"),29)} target={smooth(f,20,33)}
+    tracking={fadeIn(f,at("eye tracking"),18)} count={f>=at("Twelve")?1:0}
+    outOf={f>=at("twenty")} report={fadeIn(f,at("twenty"),9)}/></Stage>;
+};
+
+const s12_scan_scope: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const slide=smooth(f,at("That exact"),15), students=at("Students in");
+  const often=at("frequently"), miss=at("missed"), gorilla=at("gorilla");
+  return <Stage>
+    <Gaze/>
+    <Layer>
+      <g transform={`translate(0 ${(1-slide)*24})`} opacity={slide}>
+        <rect x={104} y={857} width={f<students?816:1712} height={153} rx={20} fill={panel}/>
+        <Label x={513} y={920} size={44}>Chest-scan miss rate</Label>
+        <Label x={513} y={978} size={42} color={light} weight={500} opacity={fadeIn(f,at("no documented direct repeat"))}>
+          No documented direct repeat
+        </Label>
+        {f>=students && <>
+          <path d="M920 883 V984" stroke={gray} strokeWidth={3}/>
+          <Label x={1365} y={920} size={44} opacity={fadeIn(f,at("pelvic"))}>Pelvic X-rays</Label>
+          <Label x={1365} y={978} size={42} color={light} weight={500}>
+            {f<often?"Students":f<miss?"Students often":f<gorilla?"Students often missed":"Students often missed the gorilla"}
+          </Label>
+        </>}
+      </g>
+    </Layer>
+  </Stage>;
+};
+
+const s13_close: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const clip=at("focusing"), boat=at("bright paper boat");
+  const look=at("Looking"), notice=at("noticing"), left=lerp(320,52,smooth(f,look-24,24));
+  const widen=smooth(f,at("look around"),59);
+  const x=lerp(531,621,widen), y=lerp(680,693,widen);
+  const rx=lerp(143,554,widen), ry=lerp(86,157,widen);
+  return <Stage>
+    <Table left={left} notice/>
+    <Layer>
+      <g transform={`translate(${left} 52)`} opacity={fadeIn(f,clip)*fadeOut(f,boat-12,12)}>
+        <ellipse cx={823} cy={678} rx={61} ry={31} fill="none" stroke="#512E11" strokeWidth={11} opacity={.68}/>
+        <ellipse cx={823} cy={678} rx={61} ry={31} fill="none" stroke={gold} strokeWidth={7}/>
+      </g>
+      <g transform={`translate(${left} 52)`} opacity={fadeIn(f,boat,12)}>
+        <ellipse cx={x} cy={y} rx={rx} ry={ry} fill="none" stroke={slate} strokeWidth={11} opacity={.68}/>
+        <ellipse cx={x} cy={y} rx={rx} ry={ry} fill="none" stroke={white} strokeWidth={7}/>
+      </g>
+      {[white,teal].map((c,i)=>
+        <g key={c} opacity={fadeIn(f,i?notice:look)}>
+          <rect x={1280} y={328+i*195} width={490} height={137} rx={68}
+            fill={panel} stroke={c} strokeWidth={5}/>
+          <Label x={1525} y={418+i*195} size={66} color={c}>{i?"Noticing":"Looking"}</Label>
+        </g>)}
+    </Layer>
+  </Stage>;
+};
+
+const s14_end: React.FC = () => <Stage>
+  <EndCard accentHex={teal} dividerHex={teal} enterAtFrame={-12} revealStripAtFrame={90}
+    liftBeforeReveal stripFadeFrames={0} initialHeadlineY={446} stripTop={303}
+    headlineFontSize={75} headlineMaxWidth={1300} hereFontSize={40} otherFontSize={38}
+    otherLabelMuted rowPadding="29px 28px 29px 36px" rowGap={17}/>
+</Stage>;
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic, s02_hold1_setup, s03_hold1_live, s04_count_and_memory,
+  s04b_memory_beat, s05_replay_and_definition, s06_basketball_setup,
+  s07_basketball_results, s08_radiologist_setup, s09_hold2_predict,
+  s10_radiologist_reveal, s11_eye_tracking_reveal, s12_scan_scope, s13_close, s14_end,
+};
