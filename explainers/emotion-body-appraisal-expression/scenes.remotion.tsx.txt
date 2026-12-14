@@ -1,0 +1,386 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, easeInOutCubic, fadeIn,
+  fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const slate = "#29303C", paper = "#F8FAFC", gray = "#CBD5E1", muted = "#94A3B8";
+const body = "#F87171", thought = "#2DD4BF", fear = "#F59E0B";
+const calm = "kitchen_dark_calm.png", startle = "kitchen_dark_startle.png";
+const afraid = "kitchen_dark_fear.png", light = "kitchen_light_on_pan.png";
+const question = "What comes first?";
+const never = 100000;
+const show = (f:number, cue:number, length=8) => fadeIn(f+1, cue, length);
+const glide = (f:number, cue:number, length=14) => easeInOutCubic(progress(f, cue, length));
+const pulse = (f:number, cue:number, length=22) => Math.sin(Math.PI*progress(f,cue,length))**2;
+
+function Canvas({children}: {children:React.ReactNode}) {
+  return <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0,fontFamily:"Arial, sans-serif"}}>
+    {children}
+  </svg>;
+}
+
+function label(x:number,y:number,text:string,size=48,color=paper,weight=700) {
+  return <text x={x} y={y+size*.34} fontSize={size} fill={color} fontWeight={weight}
+    textAnchor="middle">{text}</text>;
+}
+
+// A double beat with a short rest. Use the film clock so the heart never resets
+// between the question, the silent interval and the answer.
+function Heart({x,y,strength=0,beatFrame}: {x:number;y:number;strength?:number;beatFrame?:number}) {
+  const {globalFrame} = useScene();
+  const t = (beatFrame??globalFrame)%18;
+  const beat = pulse(t,0,6)+.45*pulse(t,6,5);
+  return <g transform={`translate(${x} ${y}) scale(${1+.22*beat+.17*strength})`}>
+    {[34,30,26,22,19].map(r=><circle key={r} r={r} fill={body} opacity={.05+.05*beat+.05*strength}/>)}
+    <path d="M0 16 C-3 13 -18 4 -18 -6 C-18 -16 -7 -20 0 -11 C7 -20 18 -16 18 -6 C18 4 3 13 0 16Z"
+      stroke="#581F33" strokeWidth={1.4} fill={body}/>
+    <path d="M-12 -7 Q-11 -12 -6 -11" stroke="#FFD9D9" strokeWidth={2.8} fill="none" strokeLinecap="round"/>
+  </g>;
+}
+
+// Soft edges follow the supplied paintings. Keep the light off the eyes and hands.
+function rim(d:string,color:string,opacity:number) {
+  return <g opacity={opacity}>
+    {[38,30,24,18,13,9,6,3].map((width,i)=>
+      <path key={width} d={d} fill="none" strokeLinecap="round" strokeLinejoin="round"
+        stroke={color} strokeWidth={width} opacity={[.05,.07,.08,.09,.12,.19,.26,.78][i]}/>)}
+  </g>;
+}
+
+function alarm(lit:boolean,amount:number,energy:number) {
+  const edge = lit
+    ? "M239 42 Q245 10 286 9 Q327 1 342 39 Q351 60 329 75 Q357 91 362 133 M245 66 Q258 99 278 97 L266 131"
+    : "M251 132 Q283 54 317 65 Q312 25 342 9 Q381 -5 395 40 Q429 61 393 93 L382 97 Q394 114 394 145";
+  const x=lit?285:357;
+  return <g opacity={amount}>
+    {rim(edge,fear,.91)}
+    {!lit&&<g transform={`translate(${x} 54) scale(${1+.1*energy})`}>
+      <path d="M-58 -18 l-13 -9 M-59 -5 l-18 1 M60 -21 l15 -12 M64 -6 l17 -2 M64 8 l14 6"
+        fill="none" stroke={fear} strokeWidth={4.5} strokeLinecap="round"/>
+    </g>}
+  </g>;
+}
+
+function sound(f:number,cue:number) {
+  return [0,4,8].map(delay=>{
+    const p=progress(f,cue+delay,18);
+    return <path key={delay} transform={`translate(108 470) scale(${.3+1.25*p})`}
+      d="M-28 -49 Q30 -82 65 -31" fill="none" stroke={paper} strokeLinecap="round"
+      strokeWidth={3.5} opacity={.88*Math.sin(p*Math.PI)}/>;
+  });
+}
+
+function spark(f:number,cue:number) {
+  const p=progress(f,cue,21);
+  return <g transform={`translate(300 36) scale(${.6+p*.65})`} opacity={Math.sin(Math.PI*p)}>
+    <path fill={paper} d="M0 -23 Q2 -2 17 0 Q2 2 0 23 Q-2 2 -17 0 Q-2 -2 0 -23Z"/>
+    <path d="M-15 -13 l-5 -5 M-18 11 l-6 4 M13 -13 l4 -6" stroke={paper} strokeWidth={2.5} strokeLinecap="round"/>
+  </g>;
+}
+
+type Thought = {kind:"interpret"|"judge"|"pan"; begin:number; words:number; emphasis:number};
+function bubble(f:number,cue:Thought) {
+  const long=cue.kind==="interpret", pan=cue.kind==="pan";
+  const x=pan?107:long?127:132, w=long?218:159, h=long?78:58;
+  const dot=pan?226:long?271:262;
+  const lit=cue.emphasis;
+  return <g>
+    {[0,1,2].map(i=><circle key={i} cx={dot-(long?10:14)*i} cy={long?39+i*5:71+i*3} r={3+i*.9}
+      fill={thought} opacity={show(f,cue.begin+i*3)}/>)}
+    <g opacity={show(f,cue.words)} transform={`translate(${x} ${long?48:59}) scale(${1+.048*lit})`}>
+      <rect x={-w/2} y={-h/2} width={w} height={h} rx={h*.46} fill="#102F38"
+        stroke={thought} strokeWidth={2.6+2*lit}/>
+      {long?<React.Fragment>
+        {label(0,-13,"Heart pounding",21,thought)}
+        {label(0,13,"because of danger?",21,thought)}
+      </React.Fragment>:label(0,0,pan?"Just a pan":"Danger!",25,thought)}
+    </g>
+  </g>;
+}
+
+type RoomProps = {
+  opening?:boolean; rewind?:boolean; crash?:number; jolt?:number; heart:number; scared:number;
+  tension?:number; brain?:number; rise?:number; idea?:Thought; strength?:number;
+  switchOn?:number; pan?:number; drains?:number; clear?:number;
+};
+function Room({opening=false,rewind=false,crash=never,jolt=never,heart,scared,tension=never,
+               brain=never,rise=never,idea,strength=0,switchOn=never,pan=never,drains=never,clear=never}:RoomProps) {
+  const {frame:f}=useScene();
+  const lit=f>=switchOn, startled=f>=jolt, simultaneous=heart===scared;
+  const changed=simultaneous?Number(f>=scared):glide(f,scared,6);
+  const glow=show(f,scared,7)*(1-glide(f,drains,Math.max(1,clear-drains)));
+  const spread=progress(f,rise,Math.max(1,scared-rise+10));
+  const gold=glide(f,scared,6);
+  const scale=opening?900/540:1.8;
+  const x=opening?134:96;
+  // Crop just the flat extension of the kitchen. All effect coordinates use
+  // the same 960 x 540 reference, including the change of stance at lights-on.
+  return <div style={{position:"absolute",left:x,top:54,width:580*scale,height:540*scale,
+      overflow:"hidden",borderRadius:26}}>
+      <Illustration fullBleed width={960*scale} height={540*scale} crossFadeFrames={idea?1.2:simultaneous?0:6}
+        poses={switchOn!==never?[{src:afraid},{src:light,atFrame:switchOn-1}]
+          :idea?[{src:calm},{src:startle,atFrame:jolt-1},{src:afraid,atFrame:scared-1}]
+          :[{src:startled?startle:calm},{src:afraid,atFrame:scared}]}/>
+      <Canvas>
+        <g transform={`scale(${scale})`}>
+          {rewind&&<rect width={580} height={540} fill={paper} opacity={.28*fadeOut(f,0,9)}/>}
+          {sound(f,crash)}
+          {f>=brain && f<brain+21 && spark(f,brain)}
+          {f>=tension&&rim("M270 101 Q298 57 323 64 M367 94 Q384 101 385 128",body,
+            show(f,tension,12)*(1-changed)*(.72+.26*pulse(f,tension,27)))}
+          {spread>0&&spread<1&&<circle cx={338} cy={126} r={22+115*spread} fill="none"
+            stroke={`rgb(${248-3*gold},${113+45*gold},${113-102*gold})`} strokeWidth={6-3*spread}
+            opacity={show(f,rise,10)*(1-glide(f,scared+3,7))*.5}/>}
+          {glow>0&&alarm(lit,glow,pulse(f,scared,19))}
+          {/* Start the lit pose at the peak of the first six-frame beat. */}
+          {lit ? <Heart x={301} y={126} strength={strength} beatFrame={f-switchOn+3}/>
+          : f>=heart&&<g opacity={show(f,heart,7)}>
+            <Heart x={lerp(339,310,changed)} y={lerp(123,128,changed)} strength={strength}/>
+          </g>}
+          {idea&&bubble(f,idea)}
+          {f>=pan&&<ellipse cx={136} cy={492} rx={92} ry={33} fill="none" stroke={thought}
+            strokeWidth={3.7} strokeDasharray={`${420*glide(f,pan,19)} 500`}/>}
+        </g>
+      </Canvas>
+    </div>;
+}
+
+function Opening() {
+  const {frame:f,at}=useScene();
+  const crash=at("crashes"), heart=at("heart starts"), ask=at("What comes first");
+  const scared=at("fear"), dim=at("This is about"), title=at("theories of emotion");
+  return <SceneFrame>
+    <Room opening crash={crash} jolt={crash} heart={heart} scared={scared}
+      strength={pulse(f,at("pounding and"),24)+pulse(f,at("together"),22)}/>
+    <Canvas>
+      <g opacity={show(f,ask,13)*fadeOut(f,dim,title-dim)}>
+        {label(1470,485,"What comes",91)}
+        {label(1470,591,"first?",91)}
+      </g>
+      <rect width={1920} height={1080} fill={slate} opacity={glide(f,dim,title-dim)}/>
+      <g opacity={show(f,title,14)}>
+        {label(960,473,"Theories of Emotion",154)}
+        {label(960,638,question,76,gray,500)}
+      </g>
+    </Canvas>
+  </SceneFrame>;
+}
+
+type ReplayProps = RoomProps & {
+  caption:string; captionAt:number; name:string; nameAt:number; summary:string;
+  bodyAt?:number; together?:number; raiseAt?:number;
+};
+function Replay({caption,captionAt,name,nameAt,summary,bodyAt,together=never,raiseAt=never,...room}:ReplayProps) {
+  const {frame:f}=useScene();
+  const cx=1480;
+  // Finish moving the replay caption before either outcome can appear.
+  const raised=glide(f,Math.min(raiseAt,room.heart-16,room.idea?.begin??never),14);
+  const paired=pulse(f,together,23);
+  return <SceneFrame>
+    <Room rewind {...room}/>
+    <Canvas>
+      <g opacity={fadeOut(f,nameAt-5,5)}>
+        <g opacity={show(f,captionAt)}>
+          {label(cx,lerp(540,350,raised),caption,lerp(58,45,raised),muted,600)}
+        </g>
+        <g opacity={show(f,bodyAt??room.heart)}>
+          {label(cx,508,bodyAt===undefined?"Heart pounds":"Body reacts",72+paired*5,body)}
+        </g>
+        <g opacity={show(f,room.scared)}>{label(cx,622,"Fear",72+paired*5,fear)}</g>
+      </g>
+      <g opacity={show(f,nameAt,6)}>
+        {label(cx,481,name,62)}
+        {summary.split("\n").map((line,i)=><g key={line}>{label(cx,589+56*i,line,45,gray,500)}</g>)}
+      </g>
+    </Canvas>
+  </SceneFrame>;
+}
+
+function JamesLange() {
+  const {at,frame:f}=useScene();
+  const jolt=at("Your heart"), tense=at("body tenses");
+  return <Replay caption="First replay" captionAt={at("Replay")} jolt={jolt} crash={jolt}
+    heart={at("heart pounds")} tension={tense} bodyAt={tense}
+    strength={pulse(f,at("sensing"),32)} rise={at("gives rise")} scared={at("fear")}
+    name="James-Lange theory" nameAt={at("James Lang")} summary="Body changes, then fear"/>;
+}
+
+function CannonBard() {
+  const {at}=useScene();
+  const brain=at("brain"), both=at("fear");
+  return <Replay caption="Second replay" captionAt={at("second replay")}
+    jolt={brain} brain={brain} raiseAt={at("heart pound")} heart={both} scared={both} together={at("same time")}
+    name="Cannon-Bard theory" nameAt={at("cannon barred")} summary="Heart and fear at once"/>;
+}
+
+function TwoFactor() {
+  const {at,frame:f}=useScene();
+  const heart=at("heart pounds first"), strength=pulse(f,at("give rise"),36);
+  return <Replay caption="Third replay" captionAt={at("third replay")}
+    crash={heart} jolt={heart} heart={heart} strength={strength+.4*pulse(f,at("The pounding"),20)}
+    idea={{kind:"interpret",begin:at("think"),words:at("heart is pounding"),
+      emphasis:strength+.4*pulse(f,at("interpretation"),20)}} scared={at("fear")}
+    name="Two-factor theory" nameAt={at("two factor")} summary={"Heart and interpretation,\nthen fear"}/>;
+}
+
+function Appraisal() {
+  const {at,frame:f}=useScene();
+  const both=at("fear"), judge=at("judgment comes");
+  return <Replay caption="Fourth replay" captionAt={at("fourth replay")} crash={judge-5}
+    idea={{kind:"judge",begin:judge,words:judge+7,
+      emphasis:pulse(f,at("judgment shapes"),36)+pulse(f,at("pounding heart"),27)}}
+    jolt={at("shapes")} heart={both} scared={both}
+    name="Cognitive appraisal" nameAt={at("cognitive appraisal")} summary="Judgment first"/>;
+}
+
+type RopeProps = {rest?:number;heart?:number;noFear?:number;strength?:number;thinking?:number};
+function Rope({rest=0,heart=0,noFear=0,strength=0,thinking=0}:RopeProps) {
+  const {frame:f}=useScene();
+  return <>
+    <Canvas>
+      {thinking>0&&<g opacity={thinking}>
+        <defs>
+          <radialGradient id="thoughtGlow">
+            <stop stopColor={thought} stopOpacity={.32}/>
+            <stop offset="45%" stopColor={thought} stopOpacity={.29}/>
+            <stop offset="100%" stopColor={thought} stopOpacity={0}/>
+          </radialGradient>
+        </defs>
+        <circle cx={452} cy={153} r={153} fill="url(#thoughtGlow)"/>
+      </g>}
+    </Canvas>
+    <Illustration poses={[{src:"teen_jumping_rope_active.png"},{src:"teen_jump_rope_pose_c.png",atFrame:rest}]}
+      crossFadeFrames={0} x={96} y={54} width={648} height={972}/>
+    <Canvas>
+      <g opacity={heart===0?1:show(f,heart)}>
+        <g transform="scale(1.8)"><Heart x={243} y={169} strength={strength}/></g>
+        {label(771,296,"Heart pounds",48,body)}
+      </g>
+      <g opacity={noFear===0?1:show(f,noFear)}>{label(771,374,"No fear",48)}</g>
+    </Canvas>
+  </>;
+}
+
+const choices=[
+  ["Simple James-Lange","pounding heart alone"],
+  ["Cannon-Bard","heart and fear at once"],
+  ["Two-factor","heart and interpretation"],
+  ["Cognitive appraisal","judgment first"],
+];
+const column=1380;
+function Choices({prompt=1,tail=1,options=1,selected=0,leave=0}:{
+  prompt?:number;tail?:number;options?:number;selected?:number;leave?:number;
+}) {
+  return <Canvas>
+    <g opacity={prompt*(1-leave)}>
+      {label(column,136,"Which has the hardest time",57)}
+      <g opacity={tail}>{label(column,207,"with a pounding heart alone?",57)}</g>
+    </g>
+    {choices.map(([name,detail],i)=>{
+      const y=332+i*143;
+      const underline=Math.max(0,2*selected-1);
+      return <g key={name} opacity={options*(i===0?1:(1-.65*selected)*(1-leave))}>
+        {label(column,y,name,i===0?49+selected*5:49)}
+        <g opacity={(1-leave)*(i===0?Math.max(0,1-2*selected):1)}>{label(column,y+54,detail,39,gray,400)}</g>
+        {i===0&&underline>0&&<rect x={column-275*underline} y={y+45} width={550*underline}
+          height={5} rx={2.5} fill={paper}/>}
+      </g>;
+    })}
+  </Canvas>;
+}
+
+function TryAlong() {
+  const {frame:f,at}=useScene();
+  return <SceneFrame>
+    <Rope rest={at("jumping rope",{end:true})} heart={at("heart is pounding")} noFear={at("no fear")}/>
+    <Choices prompt={show(f,at("Which explanation"))} tail={show(f,at("with a pounding"))}
+      options={show(f,at("alone"))}/>
+  </SceneFrame>;
+}
+
+function Hold() {
+  return <SceneFrame>
+    <Rope/>
+    <Choices/>
+    <CountdownRing x={column-54} y={886} size={108} strokeWidth={9} color={paper} opacity={1}/>
+  </SceneFrame>;
+}
+
+function Payoff() {
+  const {frame:f,at}=useScene();
+  const chosen=at("simple James Lang"), enough=at("enough"), answer=at("fear after");
+  const two=at("two factor"), explain=at("explaining");
+  const rope=at("jumping rope while"), appraisal=at("cognitive appraisal"), safe=at("judging the workout");
+  return <SceneFrame>
+    <Rope strength={pulse(f,at("pounding heart"),36)+pulse(f,answer,27)+pulse(f,at("heart pounds"),23)}
+      thinking={.65*show(f,explain,20)+.35*pulse(f,safe,40)}/>
+    <div style={{position:"absolute",inset:0,opacity:fadeOut(f,two,8)}}>
+      <Choices selected={glide(f,chosen,10)} leave={glide(f,at("If a pounding"),16)}/>
+      <Canvas>
+        <g opacity={show(f,enough)}>
+          {label(column,491,"Pounding heart alone",63)}
+          {label(column,568,"does not make fear",63)}
+        </g>
+        <g opacity={show(f,at("James Lang can"))}>
+          {label(column,702,"James-Lange can involve",45,muted,500)}
+          {label(column,760,"a wider body pattern",45,muted,500)}
+        </g>
+      </Canvas>
+    </div>
+    <Canvas>
+      <g opacity={show(f,two+8)}>
+        {label(column,337,"Two-factor",57,gray)}
+        <g opacity={show(f,rope)}>{label(column,416,"From jumping rope",56,thought)}</g>
+      </g>
+      <g opacity={show(f,appraisal)}>
+        {label(column,601,"Cognitive appraisal",57,gray)}
+        <g opacity={show(f,safe,5)}>{label(column,680,"Safe workout",56,thought)}</g>
+      </g>
+    </Canvas>
+  </SceneFrame>;
+}
+
+function Return() {
+  const {frame:f,at,durationInFrames}=useScene();
+  const realization=at("just a fallen pan");
+  const drains=at("the fear drains away"), clear=at("drains away",{end:true});
+  const lightOn=at("turn on the light"), pan=at("pan"), check=at("check");
+  return <SceneFrame>
+    <div style={{position:"absolute",inset:0,opacity:fadeOut(f,durationInFrames-13,13)}}>
+      <Room heart={-10} scared={-30} switchOn={lightOn} pan={pan} drains={drains} clear={clear}
+        strength={pulse(f,at("still pounding"),25)+pulse(f,at("heart pounds"),24)}
+        idea={{kind:"pan",begin:realization,words:realization,emphasis:pulse(f,check,39)}}/>
+      <Canvas>
+        <g opacity={show(f,at("Theories disagree"))}>
+          {label(1480,399,"Theories disagree",64)}
+          {label(1480,481,"about what comes first",54)}
+          {label(1480,563,"and what gives rise",54)}
+          {label(1480,638,"to fear.",54)}
+        </g>
+      </Canvas>
+    </div>
+  </SceneFrame>;
+}
+
+function Close() {
+  return <SceneFrame background={slate}>
+    <EndCard accentHex={thought} enterAtFrame={-12} initialHeadlineY={461}
+      headlineFontSize={62} headlineMaxWidth={1270} stripTop={266} liftBeforeReveal
+      revealStripAtFrame={90} stripFadeFrames={0} hereFontSize={38} otherFontSize={36}
+      otherLabelMuted rowGap={16} rowPadding="19px 28px 19px 34px"/>
+  </SceneFrame>;
+}
+
+export const scenes: SceneMap = {
+  s01_hook_question_topic: Opening,
+  s02_blocks_and_james_lange: JamesLange,
+  s03_cannon_bard: CannonBard,
+  s04_two_factor: TwoFactor,
+  s05_cognitive_appraisal: Appraisal,
+  s06_try_along_setup: TryAlong,
+  s07_silent_hold: Hold,
+  s08_conditional_payoff: Payoff,
+  s11_kitchen_return_close: Return,
+  s12_end_card: Close,
+};

@@ -1,0 +1,427 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, easeInOutCubic, fadeIn, fadeOut,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const slate = "#29303C", deep = "#111827", white = "#F8FAFC", light = "#CBD5E1";
+const muted = "#94A3B8", neutral = "#475569", ink = "#1E293B";
+const coral = "#FB7185", violet = "#A78BFA", amber = "#F59E0B";
+const dissolve = (frame: number, cue: number, length: number) =>
+  easeInOutCubic(progress(frame, cue, length));
+
+// At 30 fps the two intermediate frames keep only a trace of the other pose.
+const poseMix = (frame: number, cue: number) => easeInOutCubic(dissolve(frame,cue,3));
+
+const Layer: React.FC<{children?: React.ReactNode}> = ({ children }) => (
+  <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>{children}</svg>
+);
+
+const Type: React.FC<{
+  children?: React.ReactNode;
+  x?: number; y: number; size: number; color?: string; weight?: number;
+  opacity?: number; left?: boolean; length?: number;
+}> = ({ x = 960, y, size, color = white, weight = 700, opacity = 1, left, length, children }) =>
+  opacity <= 0 ? null : (
+    <text x={x} y={y} textAnchor={left ? "start" : "middle"} fontSize={size}
+      fontWeight={weight} fill={color} opacity={opacity} textLength={length}
+      lengthAdjust="spacingAndGlyphs">{children}</text>
+  );
+
+// The poses share registration points. Keep the outgoing image opaque beneath
+// the incoming one so the board, shelf and rack don't flicker on the dissolve.
+const Pose: React.FC<{ file: string; opacity?: number }> = ({ file, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  return opacity <= 0 ? null : (
+    <Img src={mediaSrc(file + ".png")!} style={{
+      position: "absolute", left: 0, top: 0, width: 1920, height: 1080, opacity,
+    }} />
+  );
+};
+
+const Credit: React.FC<{ opacity?: number }> = ({ opacity }) => (
+  <Type x={100} y={1011} size={36} color={muted} weight={500} opacity={opacity} left>
+    Pescosolido et al. (2021), JAMA Network Open
+  </Type>
+);
+
+const Echo: React.FC<{
+  x: number; y: number; opacity?: number; thought?: number; dots?: number;
+}> = ({ x, y, opacity = 1, thought = 0, dots = 0 }) => {
+  const tint = `rgb(${lerp(251,167,thought)},${lerp(113,139,thought)},${lerp(133,250,thought)})`;
+  return (
+    <g transform={`translate(${x} ${y})`} opacity={opacity}>
+      <path d="M65 34 Q72 57 101 67 Q54 67 32 34Z" fill={coral} opacity={dots===0 && thought===0 ? 1 : 0}/>
+      <rect x={-171} y={-46} width={342} height={92} rx={46} fill={tint}/>
+      <Type x={0} y={16} size={48} color={deep}>Not reliable</Type>
+      {[15, 10, 6].map((r, i) =>
+        <circle key={r} cx={-105-i*29} cy={61+i*22} r={r} fill={violet}
+          opacity={progress(dots, i/3, 1/3)}/>
+      )}
+    </g>
+  );
+};
+
+const names = ["M. Alvarez", "D. Kim", "A. Bennett", "T. Okafor", "J. Patel", "S. Brooks"];
+const Roster: React.FC<{
+  offset?: number; crossed?: number; strike?: number; alone?: number; note?: number;
+  heading?: number; focus?: number; speech?: number; label?: number; echo?: number; dots?: number;
+}> = ({ offset=298, crossed = 1, strike = 1, alone = 0, note = 1, heading = 1,
+  focus = 0, speech = 1, label = 0, echo = 0, dots = 0 }) => (
+  <>
+    <div style={{ position: "absolute", left: offset, top: -54, width: 1920, height: 1080 }}>
+      {crossed < 1 && <Pose file="peers_roster_before"/>}
+      {alone < 1 && <Pose file="peers_roster_crossed" opacity={crossed}/>}
+      <Pose file="print_student_pose1_roster" opacity={alone}/>
+      <Layer>
+        <Type x={645} y={201} size={46} opacity={heading}>Club list</Type>
+        {names.map((name,i) => (
+          <Type key={name} x={428} y={304+84*i} left size={39} weight={i===2 ? 700 : 500}
+            color={i===2 ? ink : neutral}>{name}</Type>
+        ))}
+        <g transform="rotate(3 779 470)" opacity={note}>
+          <rect x={682} y={408} width={206} height={132} rx={3} fill="#46392D" opacity={0.22}/>
+          <rect x={678} y={402} width={206} height={132} rx={3} fill="#FFF0A6"
+            stroke="#EACE65" strokeWidth={2+focus*6}/>
+          <circle cx={781} cy={414} r={8} fill="#727883" stroke={ink} strokeWidth={2}/>
+          <Type x={781} y={464} color={ink} size={36}>Out early:</Type>
+          <Type x={781} y={505} color={ink} size={38}>therapy</Type>
+        </g>
+        {strike > 0 && <path d={`M424 458 H${424+208*strike}`} stroke={ink}
+          strokeWidth={6} strokeLinecap="round"/>}
+      </Layer>
+    </div>
+    <div style={{ position:"absolute", left:offset, width:16, top:0, height:1080,
+      background:"linear-gradient(to right, #29303C, transparent)" }}/>
+    <div style={{ position:"absolute", left:0, width:1920, top:918, height:108,
+      background:"linear-gradient(to bottom, transparent, #29303C)" }}/>
+    <Layer>
+      <Echo x={offset+162} y={107} opacity={speech}/>
+      <Type x={offset+646} y={1003} size={62} color={coral} opacity={label}>Public stigma</Type>
+      <Echo x={1630} y={149} opacity={echo} thought={0.01+0.99*dots} dots={dots}/>
+    </Layer>
+  </>
+);
+
+const s01_hook_and_question: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const note = at("note"), therapy = at("therapy"), club = at("club list");
+  const whisper = at("whisper"), speech = at("not reliable"), strike = at("cross");
+  const poster = at("This is about"), ask = at("Can unfair judgment");
+  return (
+    <SceneFrame background={deep}>
+      {f < poster && <div style={{position:"absolute", width:1920,height:1080, backgroundColor:slate}}>
+        <Roster note={fadeIn(f,note)} heading={fadeIn(f,club)}
+          focus={fadeIn(f,therapy)*fadeOut(f,whisper,18)}
+          crossed={poseMix(f,whisper)} speech={fadeIn(f,speech)}
+          strike={progress(f,strike,20)}/>
+      </div>}
+      {f >= poster && <Layer>
+        <Type y={496} size={146}>Mental Health Stigma</Type>
+        <rect x={275} y={554} width={1370}
+          height={4} rx={2} fill={muted}/>
+        <Type y={692} size={64} weight={500} color={light} opacity={fadeIn(f,ask)}>
+          Can unfair judgment
+        </Type>
+        <Type y={776} size={64} weight={500} color={light} opacity={fadeIn(f,ask)}>keep someone from care?</Type>
+      </Layer>}
+    </SceneFrame>
+  );
+};
+
+const Hallway: React.FC<{
+  walk?: number; glance?: number; together?: number; self?: number; push?: number;
+  tracking?: number; thoughtOpacity?: number; thoughtScale?: number; lettering?: number;
+}> = ({walk=0, tracking=walk, glance=0, together=0, self=0, push=0, thoughtOpacity=1, thoughtScale=1, lettering=1}) => {
+  // A little headroom keeps the thought attached to the student through all
+  // poses, including the final two-shot where the classmate stands to her right.
+  const scale = 1 + push * 0.064;
+  const x = 1010 + 230*tracking;
+  return (
+    <>
+      <div style={{position:"absolute", width:1920, height:1080, left:216, top:0,
+        transform:`scale(${scale})`, transformOrigin:"730px 380px"}}>
+        {glance < 1 && walk < 1 && <Pose file="print_student_pose2_hallway"/>}
+        <Pose file="print_student_pose2b_walking_past" opacity={walk}/>
+        {together < 1 && <Pose file="print_student_pose3_hallway_glance" opacity={glance}/>}
+        {/* Keep the rack fixed and register the pair on the student's shoulders. */}
+        {together > 0 && <div style={{position:"absolute",inset:0,opacity:together}}>
+          <div style={{position:"absolute",inset:0,clipPath:"inset(0 1314px 0 0)"}}>
+            <Pose file="print_student_pose2b_walking_past"/>
+          </div>
+          <div style={{position:"absolute",inset:0,left:66,clipPath:"inset(0 0 0 539px)"}}>
+            <Pose file="hallway_classmate_walking"/>
+          </div>
+        </div>}
+        <Layer>
+          <g transform="rotate(4 375 323)">
+            <Type x={375} y={335} size={37} length={226} opacity={lettering}>Student Health Center</Type>
+          </g>
+        </Layer>
+      </div>
+      <div style={{position:"absolute",left:146,top:0,width:190,height:1080,
+        background:"linear-gradient(to right, #29303C, #29303C 40%, transparent)"}}/>
+      <Layer>
+        {thoughtOpacity > 0 && <g transform={`translate(${x+114} 109) scale(${thoughtScale})`}>
+          <Echo x={0} y={0} thought={1} dots={1} opacity={thoughtOpacity}/>
+        </g>}
+        <Type x={1564} y={833} size={70} color={violet} opacity={self}>Self-stigma</Type>
+      </Layer>
+    </>
+  );
+};
+
+const s02_public_and_self_stigma: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const unreliable = at("unreliable"), publicCue = at("public stigma");
+  const later = at("Later"), words = at("same words"), echo = at("echo");
+  const hall = at("She starts"), walk = at("walks past"), self = at("self-stigma");
+  const hallway = dissolve(f,hall,7);
+  return (
+    <SceneFrame>
+      {hallway < 1 && <Roster offset={112} alone={poseMix(f,later)}
+        focus={fadeIn(f,unreliable)*fadeOut(f,publicCue,18)}
+        speech={fadeOut(f,later)} label={fadeIn(f,publicCue)*fadeOut(f,later)}
+        echo={fadeIn(f,words)*fadeOut(f,hall-7,7)} dots={dissolve(f,echo,22)}/>}
+      {hallway > 0 && <div style={{position:"absolute",width:1920,height:1080,backgroundColor:slate,opacity:hallway}}>
+        <Hallway lettering={fadeIn(f,hall+13,6)} walk={poseMix(f,walk)}
+          tracking={dissolve(f,walk-9,21)} self={fadeIn(f,self-27,8)}/>
+      </div>}
+    </SceneFrame>
+  );
+};
+
+// Each survey gets its own response sheet. Both flank the same open story.
+const Desk: React.FC<{first: number; last: number; answers: number; story: number;
+  listen: number; push: number}> = ({ first,last,answers,story,listen,push }) => (
+  <div style={{position:"absolute",left:0,top:-68,width:1920,height:1080,
+    transform:`scale(${0.976+push*0.045})`,transformOrigin:"720px 470px"}}>
+    <Pose file="survey_story_desk"/>
+    <Layer>
+      {[[361,429,first],[1038,359,last]].map(([x,y,alpha],side) => (
+        <g key={x} transform={`translate(${x} ${y}) rotate(-8)`}>
+          <g transform={`skewX(${side ? 27 : 21})`} opacity={alpha}>
+            <rect x={-62} y={-21} width={124} height={44} rx={4} fill="#435464"/>
+            <Type x={0} y={14} size={38}>{side ? "2018" : "1996"}</Type>
+          </g>
+          {[0,1,2].map(i => {
+            const row = progress(answers,i/5,0.32);
+            return <path key={i} d={`M${-52+i*(side?24:16)} ${42+i*34} h${row*(134-((i+side)%3)*13)}`}
+              fill="none" stroke={neutral} strokeWidth={5} opacity={0.55*row} strokeLinecap="round"/>;
+          })}
+        </g>
+      ))}
+      <g opacity={story}>
+        <path d="M518 396 Q675 354 698 368 Q728 349 860 344 L991 529 Q869 539 815 560 Q768 550 627 592 Z"
+          fill="#FFF4C2" fillOpacity={0.25} stroke="#FFEDBC" strokeWidth={8} strokeLinejoin="round"/>
+      </g>
+      {listen>0 && listen<1 && [0,1,2].map(i=>{
+        const t = (listen*3+i/3)%1;
+        const d = 26+t*78;
+        return <path key={i} d={`M${760-d} ${478-d*0.65} q${d} ${-d*0.9} ${2*d} 0`}
+          fill="none" stroke={ink} strokeWidth={6} strokeLinecap="round"
+          opacity={Math.sin(Math.PI*t)*Math.min(1,listen*12,(1-listen)*12)*0.85}/>;
+      })}
+    </Layer>
+  </div>
+);
+
+const s03_survey_setup: React.FC = () => {
+  const { frame:f, at } = useScene();
+  const desk = at("beyond one hallway");
+  const source = at("2021"), first = at("1996"), last = at("2018");
+  const groups = at("different groups"), recorded = at("took the survey", {end:true}), both = at("both years"), heard = at("heard the same");
+  const story = at("short story"), voices = at("voices"), away = at("pulled away");
+  const condition = at("schizophrenia");
+  const ask = at("survey asked"), likely = at("likely");
+  const x = 1603, clear = fadeOut(f,ask,12);
+  return (
+    <SceneFrame>
+      {f < desk ? <Hallway walk={1} self={1}/> : <Desk first={fadeIn(f,first)} last={fadeIn(f,last)} answers={progress(f,groups,recorded-groups)}
+        story={fadeIn(f,both,38)*fadeOut(f,ask,24)} listen={progress(f,heard,away-heard)}
+        push={dissolve(f,story,condition-story)}/>}
+      <Layer>
+        <Credit opacity={fadeIn(f,source)}/>
+        <Type x={x} y={323} size={54} opacity={fadeIn(f,condition)}>Schizophrenia</Type>
+        <Type x={x} y={387} size={54} opacity={fadeIn(f,condition)}>story</Type>
+        <g opacity={clear}>
+          <Type x={x} y={498} size={48} weight={500} color={light} opacity={fadeIn(f,voices)}>Heard voices</Type>
+          <Type x={x} y={578} size={48} weight={500} color={light} opacity={fadeIn(f,away)}>Pulled away</Type>
+          <Type x={x} y={638} size={46} weight={500} color={light} opacity={fadeIn(f,away)}>from work</Type>
+          <Type x={x} y={698} size={46} weight={500} color={light} opacity={fadeIn(f,away)}>and family</Type>
+        </g>
+        <Type x={x} y={498} size={50} weight={500} color={light} opacity={fadeIn(f,likely)}>Likely to be</Type>
+        <Type x={x} y={561} size={50} weight={500} color={light} opacity={fadeIn(f,likely)}>violent</Type>
+        <Type x={x} y={624} size={50} weight={500} color={light} opacity={fadeIn(f,likely)}>toward others?</Type>
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+const Adult: React.FC<{x:number; y:number; opacity?:number}> = ({x,y,opacity=1}) => (
+  <g transform={`translate(${x} ${y})`} opacity={opacity}>
+    <circle cy={-22} r={8}/>
+    <path d="M-7 -11 H7 Q16 -11 16 -1 V9 A3 3 0 0 1 10 9 V0 H9 V27
+      A4 4 0 0 1 1 27 V12 H-1 V27 A4 4 0 0 1 -9 27 V0 H-10 V9
+      A3 3 0 0 1 -16 9 V-1 Q-16 -11 -7 -11Z"/>
+  </g>
+);
+
+const level = 394, leftYear = 650, rightYear = 1270;
+const columnX = (center:number, i:number) => center + (i%8-3.5)*52;
+
+// The lower edges disappear mid-crowd. Only the two extra rows are countable.
+const Crowd: React.FC<{center:number; rise:number}> = ({center,rise}) => (
+  <g mask="url(#crowdFade)" fill={light} opacity={rise}>
+    {Array.from({length:40},(_,i) =>
+      <Adult key={i} x={columnX(center,i)} y={level+46+Math.floor(i/8)*72+(1-rise)*280}/>
+    )}
+  </g>
+);
+
+type SurveyState = {
+  leave?: number; intro?: number; first?: number; prompt?: number; choices?: number;
+  higher?: number; match?: number; climb?: number; belief?: number; behavior?: number;
+  limit?: number; rose?: number;
+};
+const Survey: React.FC<SurveyState> = ({
+  leave=0, intro=1, first=1, prompt=1, choices=1, higher=0, match=0,
+  climb=0, belief=0, behavior=0, limit=0, rose=0,
+}) => (
+  <Layer>
+    <defs>
+      <linearGradient id="fadeDown" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="500" y2="690">
+        <stop stopColor="white"/>
+        <stop offset="1" stopColor="white" stopOpacity="0"/>
+      </linearGradient>
+      <mask id="crowdFade" maskUnits="userSpaceOnUse" x="0" y="0" width="1920" height="700">
+        <rect width="1920" height="700" fill="url(#fadeDown)"/>
+      </mask>
+    </defs>
+    <Credit opacity={1-leave}/>
+    <g opacity={intro*(1-leave)}>
+      <Type y={109} size={54}>Schizophrenia story · likely to be violent toward others</Type>
+      <g opacity={first}>
+        <path d={`M385 ${level} H1535`} stroke={light} strokeWidth={4} strokeDasharray="16 12"/>
+        <Type x={255} y={level+14} size={42} color={light}>1996 level</Type>
+        <Crowd center={leftYear} rise={1}/>
+        {match>0 && <Crowd center={rightYear} rise={match}/>}
+        <Type x={leftYear} y={746} size={58}>1996</Type>
+        <Type x={rightYear} y={746} size={58}>2018</Type>
+        <Type y={743} size={36} weight={500} color={muted}>Totals not shown</Type>
+      </g>
+      {climb>0 && <g fill={coral}>
+        <Type x={rightYear} y={210} size={55} color={coral} opacity={progress(climb,0,0.16)}>+16 in every 100</Type>
+        {Array.from({length:16},(_,i)=>{
+          const t = dissolve(climb,i*0.052,0.22);
+          return <Adult key={i} x={columnX(rightYear,i)} opacity={t}
+            y={level-46-Math.floor(i/8)*72+10*(1-t)}/>;
+        })}
+      </g>}
+      {limit>0 && <rect x={103} y={147} width={1714} height={639} rx={26} fill="none"
+        stroke={amber} strokeWidth={4} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1-limit}/>}
+      <Type y={850} size={40} weight={500} color={light} opacity={prompt}>In 2018, was the share…</Type>
+      <g opacity={choices}>
+        {["Lower","About the same","Higher"].map((word,i)=>{
+          const selected = i===2 && higher>0;
+          return <g key={word} transform={`translate(${520+440*i} 914)`}
+            opacity={i===2 ? 1 : 1-higher*0.56}>
+            <rect x={-204} y={-40} width={408} height={80} rx={40} fill={deep} stroke={white} strokeWidth={3}/>
+            {selected && <rect x={-204} y={-40} width={408} height={80} rx={40} fill={white} opacity={higher}/>}
+            {selected && <path d="M-128 0 l10 10 21 -23" stroke={deep} fill="none" strokeWidth={7}
+              strokeLinecap="round" strokeLinejoin="round" opacity={higher}/>}
+            <Type x={0} y={14} size={42} color={selected&&higher>0.5 ? deep:white}>{word}</Type>
+          </g>;
+        })}
+      </g>
+      <g opacity={1-progress(limit,0,0.35)}>
+        <Type y={886} size={52} color={light} opacity={belief}>What people believed</Type>
+        <Type y={946} size={44} weight={500} color={light} opacity={behavior}>Not how anyone behaved</Type>
+      </g>
+      <Type y={906} size={54} color={amber} opacity={rose}>
+        Shows the belief rose · not why
+      </Type>
+    </g>
+  </Layer>
+);
+
+const s07_predict_prompt: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const first = at("1996"), question = at("was the share"), options = at("lower");
+  return (
+    <SceneFrame background={deep}>
+      <Survey intro={fadeIn(f,-7,24)} first={fadeIn(f,first)}
+        prompt={fadeIn(f,question,14)} choices={fadeIn(f,options,12)}/>
+    </SceneFrame>
+  );
+};
+
+const s08_hold_silent: React.FC = () => {
+  return (
+    <SceneFrame background={deep}>
+      <Survey/>
+      <CountdownRing x={1660} y={864} size={100} strokeWidth={8} opacity={1} color={white}/>
+    </SceneFrame>
+  );
+};
+
+const s12_payoff_and_answer: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const answer=at("answer"), higher=at("higher"), hundred=at("hundred");
+  const sixteen=at("16");
+  const later=at("2018"), surveys=at("surveys"), believed=at("believed");
+  const behavior=at("not how"), show=at("show"), rose=at("rose"), why=at("why");
+  const limit = progress(f,show,why-show);
+  return (
+    <SceneFrame background={deep}>
+      <Survey prompt={fadeOut(f,answer)} choices={fadeOut(f,surveys)}
+        higher={dissolve(f,higher,12)} match={dissolve(f,higher,hundred-higher)}
+        climb={progress(f,sixteen,later-sixteen)}
+        belief={fadeIn(f,believed)} behavior={fadeIn(f,behavior)}
+        limit={limit} rose={fadeIn(f,rose,6)}/>
+    </SceneFrame>
+  );
+};
+
+const s13_brochure_close_and_cause: React.FC = () => {
+  const {frame:f,at,durationInFrames} = useScene();
+  const back=at("Back"), glance=at("It can settle"), peer=at("classmate offering");
+  const imagine=at("Now imagine"), walk=at("walk with her"), whole=at("whole person");
+  const shrink=dissolve(f,imagine,peer+3-imagine);
+  const thoughtOpacity=lerp(0.81,0.25,shrink)*(1-dissolve(f,walk,whole-walk));
+  const replay=fadeIn(f,back-2,14);
+  const leave=progress(f,back-10,9);
+  return (
+    <SceneFrame background={deep}>
+      {leave<1 && <Survey leave={leave} prompt={0} choices={0} higher={1} match={1} climb={1} belief={1} limit={1} rose={1}/>}
+      {replay>0 && <div style={{position:"absolute",width:1920,height:1080,backgroundColor:slate,opacity:replay}}>
+        <Hallway thoughtOpacity={thoughtOpacity} thoughtScale={lerp(1,0.8,shrink)}
+          glance={poseMix(f,glance)} together={poseMix(f,peer)}
+          push={dissolve(f,walk,durationInFrames-walk)}/>
+      </div>}
+    </SceneFrame>
+  );
+};
+
+const s14_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={deep}>
+      <EndCard accentHex="#2DD4BF" enterAtFrame={-12} headlineFontSize={62}
+        initialHeadlineY={464} headlineMaxWidth={1380} stripTop={255}
+        hereSuffix=" - this level" hereFontSize={38} otherFontSize={36}
+        otherRowOpacity={0.8} otherLabelMuted rowPadding="16px 28px 16px 34px"
+        rowGap={14} revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}/>
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_question,
+  s02_public_and_self_stigma,
+  s03_survey_setup,
+  s07_predict_prompt,
+  s08_hold_silent,
+  s12_payoff_and_answer,
+  s13_brochure_close_and_cause,
+  s14_end_card,
+};

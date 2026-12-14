@@ -1,0 +1,395 @@
+import React, {type ReactNode} from "react";
+import {
+  CountdownRing, EndCard, Illustration, Img, SceneFrame, easeInOutCubic, lerp, progress,
+  useScene, type SceneMap,
+} from "../../engine/src";
+
+const white="#F8FAFC", paper="#FFF9EE", ink="#202D39", muted="#94A3B8";
+const teal="#2DD4BF", amber="#F97316", gold="#FBBF24";
+const move=(frame:number,start:number,length=14)=>easeInOutCubic(progress(frame,start,length));
+const show=(frame:number,start:number,length=7)=>progress(frame,start,length);
+const pos=(x:number,y:number)=>`translate(${x} ${y})`;
+const Art=({children}:{children:ReactNode})=>
+  <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0,fontFamily:"Arial, sans-serif"}}>
+    {children}
+  </svg>;
+
+type LineProps={
+  x:number; y:number; size:number; children:string; color?:string; alpha?:number;
+  weight?:number; spacing?:number; italic?:boolean;
+};
+const Line=({x,y,size,children,color=white,alpha=1,weight=700,spacing=-.018,italic}:LineProps)=>{
+  if(alpha<=0)return null;
+  return <text x={x} y={y} textAnchor="middle" fontSize={size} fontWeight={weight}
+    style={{letterSpacing:spacing+"em"}} fontStyle={italic?"italic":"normal"} opacity={alpha} fill={color}>
+    {children}
+  </text>;
+};
+
+const opening="clinic_table_opening.png", question="clinic_table_question.png";
+const nod="clinic_table_assent.png", limits="clinic_table_limits.png";
+const desk="clinic_desk_therapist.png", action="clinic_desk_therapist_action.png";
+type Pose=[string,number?];
+const Clinic=({poses,opacity=1}:{poses:Pose[];opacity?:number})=>{
+  const single=poses[0][0]===desk || poses[0][0]===action;
+  const scale=single ? .86 : 1.05;
+  return <div style={{position:"absolute",left:single?-80:-116,top:single?76:-11,
+    width:1920*scale,height:1080*scale,opacity,
+    WebkitMaskImage:single
+      ? "linear-gradient(to right,black 54%,transparent 64%),linear-gradient(transparent,black 13%,black 88%,transparent),radial-gradient(ellipse 42% 74% at 25% 54%,black 69%,transparent)"
+      : "linear-gradient(to right,black 63%,transparent 79%),linear-gradient(transparent,black 11%,black 91%,transparent)",
+    maskComposite:"intersect"}}>
+    <Illustration fullBleed width={1920*scale} height={1080*scale} crossFadeFrames={1.2}
+      poses={poses.map(([src,atFrame])=>({src,atFrame}))}/>
+  </div>;
+};
+
+// The cover pivots about the bottom seam. Real sheets pass between the two faces.
+type FolderProps={
+  x?:number; y?:number; w?:number; h?:number; open?:number; alpha?:number;
+  label?:string; labelAlpha?:number; children?:ReactNode;
+};
+const Folder=({x=1480,y=575,w=474,h=330,open=0,alpha=1,label="Confidentiality",labelAlpha=0,children}:FolderProps)=>{
+  const l=x-w/2,r=x+w/2,b=y+h,edge=y+58+(h-58)*.68*open,flare=26*open;
+  return <>
+    <g opacity={alpha}>
+      <path fill="#16232C" opacity=".5" d={`M${l+4} ${b-30}H${r-4}v30q0 14-14 14H${l+18}q-14 0-14-14Z`}/>
+      <path fill="#10635F" stroke={teal} strokeWidth={5} strokeLinejoin="round"
+        d={`M${l} ${b-18}V${y+19}q0-19 19-19h${w*.28}q12 0 21 12l19 21q6 7 16 7H${r-18}q18 0 18 18V${b-18}q0 18-18 18H${l+18}q-18 0-18-18Z`}/>
+    </g>
+    {(open>0 || alpha<1) && children}
+    <g opacity={alpha}>
+      <path d={`M${l+17} ${b}Q${l} ${b} ${l} ${b-16}L${l-flare} ${edge+18}q-3-18 17-18H${r+flare-17}q20 0 17 18L${r} ${b-16}Q${r} ${b} ${r-17} ${b}Z`}
+        fill="#087B73" stroke={teal} strokeWidth={6} strokeLinejoin="round"/>
+      <path d={`M${l+20-flare} ${edge+10}H${r-20+flare}`} stroke="#39C7B5" strokeWidth={6} strokeLinecap="round"/>
+      <path d={`M${l+18} ${b-17}H${r-18}`} stroke="#065D59" strokeWidth={5} strokeLinecap="round"/>
+      <Line x={x} y={(edge+b)/2+17} alpha={labelAlpha} size={label==="Confidentiality"?54:41}>{label}</Line>
+    </g>
+  </>;
+};
+
+const s01_hook_topic:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const title=move(f,at("confidentiality"),16);
+  const file=move(f,at("in therapy"),29);
+  return <SceneFrame>
+    <Clinic poses={[[opening],[question,at("the teen asks")]]}/>
+    <Art>
+      <Line x={1480} y={281} size={99} spacing={-.047} alpha={title}>Confidentiality</Line>
+      <g opacity={show(f,at("could"))}>
+        <Line x={1480} y={403} size={55}>Could a therapist tell</Line>
+        <Line x={1480} y={472} size={55}>anyone what you say?</Line>
+      </g>
+      <Folder alpha={file} y={609-file*34}/>
+    </Art>
+  </SceneFrame>;
+};
+
+const s02_table_confidentiality:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const unfold=move(f,at("therapist answers"),37), sheet=move(f,at("plain words"),39);
+  const slide=move(f,at("generally"),16), close=move(f,at("stay private"),12);
+  const lines=["Family tension","Daily stress","Embarrassing moments"];
+  const cues=[at("family"),at("daily"),at("embarrassing")];
+  return <SceneFrame>
+    <Clinic poses={[[question],[opening,at("answers")],[nod,at("generally")]]}/>
+    <Art>
+      <Folder w={474+118*unfold} h={330+44*unfold} open={unfold-close} labelAlpha={move(f,at("private"),5)}>
+        <g opacity={sheet} transform={pos(1210,651-409*sheet*(1-slide))}>
+          <rect x={0} y={8} width={540} height={274} rx={6} fill="#171F29" opacity={.3}/>
+          <rect width={540} height={274} rx={6} fill={paper}/>
+          {lines.map((line,i)=><g key={line}>
+            <path d={`M31 ${90+79*i}H509`} stroke="#C8D6D9" strokeWidth={2}/>
+            <Line x={270} y={76+79*i} color={ink} weight={400} italic size={45} alpha={show(f,cues[i])}>{line}</Line>
+          </g>)}
+        </g>
+      </Folder>
+    </Art>
+  </SceneFrame>;
+};
+
+// The numbered sheets keep the same silhouettes through the choice, pause and answer.
+const noteX=(i:number)=>828+333*i, noteY=242, noteW=309, noteH=432;
+const blue="#315D74", pale="#C8E1EA";
+const Practice=({left}:{left:number})=>
+  <g strokeLinecap="round" strokeLinejoin="round">
+    <path d="M30 251H266M149 251L247 129" stroke="#AEC5CC" strokeWidth={6}/>
+    <ellipse cx={108} cy={251} rx={77} ry={10} fill="#D5E1DF"/>
+    <g transform="translate(108 183)" stroke={ink} strokeWidth={5}>
+      <circle r={68} fill={white}/>
+      <path d="M-7-19L19-5L13 23L-17 26L-30 0Z M-28-60L-4-67L17-64L-1-49Z M49-46L64-21L67-6L46-16Z
+        M57 36L32 59L22 56L40 36Z M-39 54L-60 30L-46 32L-30 51Z M-64-21L-46-48L-39-23L-53-9Z" fill={ink}/>
+      <path d="M-30 0L-52-10L-46 32M-17 26L-30 51L23 56M13 23L40 36L46-16L19-5M-7-19L-1-49L-39-23M-1-49L49-46" fill="none" strokeWidth={4}/>
+    </g>
+    {[[199,212],[245,179],[233,126],[272,95]].map(([x,y],i)=>
+      <g key={i} transform={`${pos(x,y)} rotate(32)`} opacity={progress(left,i*.2,.32)} fill={blue}>
+        <path d="M-9 0Q-14-24 0-24Q13-24 9 0ZM-8 5H8Q8 20 0 20Q-8 20-8 5Z"/>
+      </g>)}
+  </g>;
+
+const Silence=({turn}:{turn:number})=>
+  <g strokeLinejoin="round" strokeLinecap="round">
+    {[-1,1].map(side=>
+      <g key={side} transform={`${pos(154+side*(59+14*turn),185+side*14)} rotate(${side*12*turn}) scale(${-side} 1)`}>
+        <path d="M-55-24Q-55-50-30-50H31Q56-50 56-25V9Q56 36 31 36H-4L-44 66L-36 35Q-55 32-55 9Z"
+          stroke={blue} strokeWidth={7} fill={side<0?blue:pale}/>
+        <path d="M-26-16H27M-26 3H12" stroke={side<0?paper:blue} strokeWidth={7}/>
+      </g>)}
+  </g>;
+
+const Night=({alert}:{alert:number})=>
+  <g strokeLinecap="round" strokeLinejoin="round">
+    <path d="M196 84A47 47 0 1 0 254 144A53 53 0 0 1 196 84Z" fill={blue}/>
+    <path d="M234 81L239 96L254 101L239 106L234 121L229 106L214 101L229 96Z" fill={blue}/>
+    <circle cx={126} cy={182} r={78} fill={white} stroke={ink} strokeWidth={10}/>
+    <path d="M126 120v8M126 236v8M64 182h8M180 182h8" stroke={blue} strokeWidth={6}/>
+    <path d="M126 138V182L96 165" stroke={ink} strokeWidth={10} fill="none"/>
+    <circle cx={126} cy={182} r={8} fill={ink}/>
+    <g opacity={alert}>
+      <path d="M214 186L261 267H167Z" stroke={paper} strokeWidth={18} fill={amber}/>
+      <path d="M214 186L261 267H167Z" stroke={amber} strokeWidth={9} fill={amber}/>
+      <path d="M214 211V236" stroke={ink} strokeWidth={10}/>
+      <circle cx={214} cy={252} r={5.5} fill={ink}/>
+    </g>
+  </g>;
+
+// This is a physical part of sheet 3. Its text and background travel together.
+const Detail=({selected}:{selected:number})=>
+  <g>
+    <rect width={noteW} height={87} fill={paper}/>
+    <rect width={noteW} height={87} fill="#FFAD62" opacity={selected}/>
+    <path d={`M0 0H${noteW}`} stroke={amber} strokeWidth={5} opacity={selected}/>
+    <Line x={noteW/2} y={57} size={41} alpha={selected} color={ink}>Safety detail</Line>
+  </g>;
+
+type NoteProps={
+  i:number; enter?:number; drawing?:number; beat?:number; words?:number;
+  focus?:number; selected?:number; separate?:boolean;
+};
+const Note=({i,enter=1,drawing=1,beat=1,words=1,focus=0,selected=0,separate=false}:NoteProps)=>{
+  if(!enter)return null;
+  const h=separate?noteH-87:noteH;
+  const face=`M0 0H271L309 38V${h}H0Z`;
+  return <g opacity={enter} transform={pos(0,40*(1-enter))}>
+    <path d={face} transform="translate(2 7)" fill="#151D29" opacity={.45}/>
+    <path d={face} fill={paper}/>
+    <path d="M271 0V38H309Z" fill="#C9D8DA"/>
+    <Line x={noteW/2} y={63} size={52} color={ink}>{String(i+1)}</Line>
+    <g opacity={drawing}>
+      {i===0?<Practice left={beat}/>:i===1?<Silence turn={beat}/>:<Night alert={selected}/>}
+    </g>
+    {!separate && <g opacity={words*(1-selected)}>
+      <Line x={noteW/2} y={341} size={44} color={ink}>{["Lied about","Angry","Plan to"][i]}</Line>
+      <Line x={noteW/2} y={393} size={44} color={ink}>{["practice","silence","hurt self"][i]}</Line>
+    </g>}
+    {i===2 && !separate && selected>0 && <g transform={pos(0,noteH-87)}>
+      <Detail selected={selected}/>
+    </g>}
+    <path d={`M0 0H271L309 38V${separate?h:noteH}H0Z`} stroke={amber} strokeWidth={8}
+      strokeLinejoin="round" fill="none" opacity={focus}/>
+  </g>;
+};
+
+const Choice=({header=1,notes=[{i:0},{i:1},{i:2}],prompt=1}:{header?:number;notes?:NoteProps[];prompt?:number})=>
+  <Art>
+    <Line x={1315} y={160} size={56} color="#C0CDDC" alpha={header}>Three made-up clients’ notes</Line>
+    {notes.map(n=><g key={n.i} transform={pos(noteX(n.i),noteY)}><Note {...n}/></g>)}
+    <g opacity={prompt}>
+      <Line x={1315} y={797} size={52}>Which note has a detail the therapist</Line>
+      <Line x={1315} y={865} size={52}>might need to share to keep</Line>
+      <Line x={1315} y={933} size={52}>someone safe?</Line>
+    </g>
+  </Art>;
+const clock={x:101,y:55,size:107,strokeWidth:10,color:white,direction:"drain" as const};
+
+const s06_hold_setup:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const cut=move(f,0,5);
+  const notes=[
+    {i:0,enter:move(f,at("note one"),13),drawing:show(f,at("says the client skipped")),
+      words:show(f,at("lied")-5),beat:show(f,at("skipped"),40)},
+    {i:1,enter:move(f,at("note two"),13),drawing:show(f,at("angry")-14),
+      beat:move(f,at("friend"),32),words:show(f,at("never"))},
+    {i:2,enter:move(f,at("note three"),13),drawing:show(f,at("plans")-10),
+      words:show(f,at("tonight")-6)},
+  ];
+  return <SceneFrame>
+    {cut<1 && <Clinic poses={[[nod]]} opacity={1-cut}/>}
+    <Clinic poses={[[desk]]} opacity={cut}/>
+    <Art>
+      <Line x={1315} y={475} size={62} alpha={show(f,at("when"))*(1-show(f,at("look at")-10))}>When could a therapist share?</Line>
+    </Art>
+    <Choice header={show(f,at("three made"))} notes={notes} prompt={show(f,at("which"))}/>
+  </SceneFrame>;
+};
+
+const s07_hold_silent:React.FC=()=>
+  <SceneFrame>
+    <Clinic poses={[[desk]]}/>
+    <Choice/>
+    <CountdownRing {...clock} opacity={1}/>
+  </SceneFrame>;
+
+const Padlock=({seat}:{seat:number})=>
+  <g>
+    <path transform={pos(0,-30*(1-seat))} d="M-53 6V-54A53 53 0 0 1 53-54V-12"
+      stroke={white} strokeWidth={21} fill="none" strokeLinecap="round"/>
+    <rect x={-91} y={-21} width={182} height={130} rx={21} fill={white}/>
+    <circle cy={30} r={19} fill="#075B58"/>
+    <path d="M-8 33L-13 77H13L8 33Z" fill="#075B58"/>
+  </g>;
+
+// A distinct listener from the project's finished illustrations. Bundle it with
+// this scene so the source kit and its manifest stay untouched.
+const listener=new URL("../../input/ms-hs1/media/trusted_adult_listening.png",import.meta.url).href;
+const s08_hold_payoff:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const lift=move(f,at("note 3"),15);
+  const select=move(f,at("serious"),24);
+  const arrange=move(f,at("if the rules"),54);
+  const folder=move(f,at("therapist believes")-12,32);
+  const boundary=move(f,at("needed"),24);
+  const helper=show(f,at("someone")-4,6);
+  const detach=move(f,at("if they share"),30);
+  const pass=move(f,at("pass on"),65);
+  const arrival=at("for safety")+12;
+  const file=[move(f,at("notes 1"),30),move(f,at("and 2"),30)];
+  const dim=move(f,Math.max(arrival,at("pass on")+65),15);
+  const fade=move(f,at("no safety"),24);
+  const close=move(f,at("no safety"),37);
+  const lock=move(f,at("reason to share")+16,20);
+  const latch=move(f,at("a secret"),12);
+  const scale=lerp(1,.88,arrange);
+  const x=(i:number)=>lerp(noteX(i),i===2?761:117+293*i,arrange);
+  const y=(i:number)=>lerp(lerp(noteY,334,arrange),511,file[i]);
+  const thirdY=lerp(noteY-44*lift,220,arrange);
+  const split=detach>0;
+  // Take the strip below the listener's hands before it reaches them.
+  const slipX=lerp(x(2)+41*detach,1470-noteW*.65,pass);
+  const slipY=lerp(220+345*.88+33*detach,810,1-(1-pass)**3);
+  const settle=move(f,at("reason to share"),42);
+  return <SceneFrame>
+    {arrange<1 && <Clinic poses={[[desk],[action,at("immediate")]]} opacity={1-show(f,at("if the rules"),6)}/>}
+    {helper>0 && <Img src={listener} style={{position:"absolute",left:1190,top:201,width:560,height:560,
+      borderRadius:280,opacity:helper}}/>}
+    <Art>
+      <Line x={1315} y={160} size={56} color="#C0CDDC" alpha={1-lift}>Three made-up clients’ notes</Line>
+      <Line x={1315} y={821} size={55} alpha={show(f,at("safety concern"))*(1-arrange)}>Serious, immediate danger</Line>
+      <g opacity={boundary}>
+        <path d="M1091 93V987" stroke={muted} strokeWidth={5} strokeLinecap="round"/>
+        <Line x={562} y={142} size={67} color={teal}>Private</Line>
+      </g>
+      {f<arrival ?
+        <Line x={1470} y={142} size={56} alpha={helper*(1-show(f,arrival-5,5))}>Someone who can help</Line> :
+        <Line x={1470} y={142} size={62} color="#FFAD62" alpha={show(f,arrival)}>Shared for safety</Line>}
+      <g transform={pos(0,-130*settle)}>
+        <Folder x={400} y={436} w={640} h={490} alpha={folder} open={1-close}>
+          {[0,1].map(i=>
+            <g key={i} transform={`${pos(x(i),y(i))} scale(${scale})`}>
+              <Note i={i}/>
+            </g>)}
+        </Folder>
+        <g transform={pos(400,696)} opacity={lock}><Padlock seat={latch}/></g>
+      </g>
+      <g transform={`${pos(x(2),thirdY)} scale(${scale})`} opacity={1-fade}>
+        <g opacity={1-.58*dim}>
+          <Note i={2} focus={lift*(1-detach)} selected={select*(1-detach)} separate={split}/>
+        </g>
+        <g transform="translate(154 304) scale(.29)" opacity={dim}>
+          <Padlock seat={1}/>
+        </g>
+      </g>
+      {split && <g transform={`${pos(slipX,slipY)} scale(${lerp(.88,1.3,pass)})`}>
+        <Detail selected={1}/>
+      </g>}
+    </Art>
+  </SceneFrame>;
+};
+
+// One facade changes with the place of care. Both sites are examples, not extra terms.
+const Place=({school}:{school:number})=>
+  <g transform={pos(1475,633)}>
+    <path d="M-201 136H201" stroke={white} strokeWidth={7} strokeLinecap="round"/>
+    <rect x={-175} y={-48} width={350} height={178} rx={4} fill="#BDEEE6"/>
+    <path d="M-181-48H181" stroke={teal} strokeWidth={14} strokeLinecap="round"/>
+    {[-143,-96,69,116].map(x=><g key={x}>
+      <rect x={x} y={-13} width={27} height={42} fill="#255469"/>
+      <rect x={x} y={56} width={27} height={42} fill="#255469"/>
+    </g>)}
+    <path d="M-63 132V-105H63V132Z" fill={white}/>
+    <rect x={-39} y={41} width={78} height={91} fill="#195462"/>
+    <path d="M0 41V131" stroke={white} strokeWidth={4}/>
+    <g opacity={1-school}>
+      <path d="M-67-104H67" stroke={teal} strokeWidth={13} strokeLinecap="round"/>
+      <path d="M0-77V-8M-34-42H34" stroke="#087B73" strokeWidth={21}/>
+    </g>
+    <g opacity={school}>
+      <path d="M0-132V-212L68-192L0-171" fill={teal} stroke={teal} strokeWidth={6} strokeLinejoin="round"/>
+      <path d="M-90-81L0-155L90-81Z" fill={teal} stroke={white} strokeWidth={5} strokeLinejoin="round"/>
+      <circle cx={0} cy={-32} r={31} fill="#255469"/>
+      <path d="M0-52V-32L14-24" stroke={white} strokeWidth={6} strokeLinecap="round" fill="none"/>
+    </g>
+  </g>;
+
+const s10_other_limits:React.FC=()=>{
+  const {frame:f,at,durationInFrames}=useScene();
+  const laws=at("some laws"), state=at("in the united states");
+  const setting=at("and by where")-9, explain=at("the therapist explains");
+  const lines=[
+    {start:at("therapist can"),text:"Therapists can share with permission."},
+    {start:laws,text:"Some laws require sharing."},
+    {start:state,text:"U.S. rules vary by state."},
+    {start:setting,text:"The setting matters, too."},
+    {start:explain,text:"Therapists explain limits first."},
+  ];
+  // Retire the entire previous phrase before showing the next one.
+  const index=lines.filter(line=>line.start<=f).length-1;
+  const next=lines[index+1]?.start??durationInFrames;
+  const place=show(f,at("rules vary")-8)*(1-show(f,explain-7));
+  return <SceneFrame>
+    <Clinic poses={[[limits]]}/>
+    <Art>
+      {index>=0 && <Line x={1475} y={index===2||index===3?338:530}
+        size={index===0?38:index===4?45:49} color={index===4?gold:white}
+        alpha={show(f,lines[index].start,5)*(1-show(f,next-5,5))}>{lines[index].text}</Line>}
+      <g opacity={place}><Place school={move(f,setting,12)}/></g>
+    </Art>
+  </SceneFrame>;
+};
+
+const s11_close:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const ask=at("the teen asks"), answer=at("the therapist explains");
+  const relax=at("now she knows"), talk=at("she begins");
+  const zoom=1.49+.14*move(f,ask,talk-ask+28);
+  const w=1920*zoom,h=1080*zoom;
+  // All four plates register at the same table. Keep the folder on the table
+  // while the teen nods, looks up and leans in with her lips parted.
+  return <SceneFrame>
+    <div style={{position:"absolute",left:960-w*.353,top:385-h*.25,width:w,height:h}}>
+      <Illustration fullBleed width={w} height={h} crossFadeFrames={5}
+        poses={[{src:opening},{src:question,atFrame:ask},{src:limits,atFrame:answer}]}/>
+      {f<answer+5 && <div style={{position:"absolute",left:0,top:0,width:w,height:h,
+        clipPath:`polygon(${.304*w}px ${.447*h}px, ${.358*w}px ${.445*h}px, ${.392*w}px ${.483*h}px, ${.327*w}px ${.49*h}px)`}}>
+        <Illustration fullBleed width={w} height={h} poses={[{src:limits}]}/>
+      </div>}
+      {f>=relax && <div style={{position:"absolute",left:0,top:0,width:w,height:h,
+        WebkitMaskImage:"linear-gradient(to right,black 29%,transparent 31.5%)"}}>
+        <Illustration fullBleed width={w} height={h} poses={[{src:f<talk?nod:question}]}/>
+      </div>}
+    </div>
+  </SceneFrame>;
+};
+
+const s12_end_card:React.FC=()=>
+  <SceneFrame>
+    <EndCard accentHex={teal} enterAtFrame={-12} revealStripAtFrame={90}
+      liftBeforeReveal stripFadeFrames={0} initialHeadlineY={460} headlineFontSize={62}
+      headlineMaxWidth={1460} stripTop={258} rowGap={13} rowPadding="21px 28px 21px 36px"
+      otherFontSize={38} hereFontSize={39}/>
+  </SceneFrame>;
+
+export const scenes:SceneMap={
+  s01_hook_topic, s02_table_confidentiality, s06_hold_setup, s07_hold_silent,
+  s08_hold_payoff, s10_other_limits, s11_close, s12_end_card,
+};
