@@ -1,0 +1,655 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, useScene, type SceneMap,
+  easeInOutCubic, fadeIn, fadeOut, lerp, progress,
+} from "../../engine/src";
+
+const slate = "#29303C", white = "#F8FAFC", gold = "#F4B942";
+const teal = "#2DD4BF", violet = "#9B7EDE", gray = "#94A3B8";
+const panel = "#323B4A", panelAlt = "#374152";
+const glide = (f: number, cue: number, frames = 22) => easeInOutCubic(progress(f, cue, frames));
+const pulse = (f: number, cue: number, frames = 35) => Math.sin(Math.PI * progress(f, cue, frames));
+const pos = (left: number, top: number, width: number, height: number): React.CSSProperties =>
+  ({ position: "absolute", left, top, width, height, boxSizing: "border-box" });
+
+// Centered type keeps a fixed anchor as numbers and labels change.
+type Content = { children?: React.ReactNode };
+function Label({x,y,w,size=44,color=white,alpha=1,weight=600,children,style}: Content & {
+  x:number; y:number; w:number; size?:number; color?:string; alpha?:number;
+  weight?:number; style?:React.CSSProperties;
+}) {
+  if (alpha <= 0) return null;
+  return <div data-safe-check="true" style={{
+    position:"absolute", left:x-w/2, top:y, width:w, transform:"translateY(-50%)",
+    opacity:alpha, textAlign:"center", fontSize:size, fontWeight:weight,
+    color, lineHeight:1.14, whiteSpace:"pre-line", boxSizing:"border-box", ...style,
+  }}>{children}</div>;
+}
+function Badge({x,y,w,size=38,color=white,alpha=1,children,fill,bg}: Content & {
+  x:number; y:number; w:number; size?:number; color?:string; alpha?:number; fill?:string; bg?:string;
+}) {
+  return <Label {...{x,y,w,size,alpha}} weight={700} color={fill ? "#18212C" : color}
+    style={{borderRadius:60,border:"3px solid "+color,padding:"11px 8px",
+      background:fill ?? bg ?? color+"12"}}>{children}</Label>;
+}
+function Box({x,y,w,h,color=white,alpha=1,children,dashed=false,bg=panel}: Content & {
+  x:number; y:number; w:number; h:number; color?:string; alpha?:number; dashed?:boolean; bg?:string;
+}) {
+  return <div style={{...pos(x,y,w,h),opacity:alpha,background:bg,
+    borderRadius:32,boxShadow:dashed?undefined:'inset 0 0 0 4px '+color,
+    border:dashed?'4px dashed '+color:undefined}}>{children}</div>;
+}
+function Drawing({children}: Content) {
+  return <svg width={1920} height={1080} style={pos(0,0,1920,1080)}
+    fill="none" stroke={white} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+}
+
+// Both supplied table paintings have the timer and plate in identical places.
+// Color-lift matches the painting's #282F3A background seamlessly to #29303C.
+// When finishLeft > 0 (Scene 10 pull-back), smoothly curves the tabletop's left corner
+// to mirror the painted right corner so no straight vertical crop floats inside the frame.
+function Table({reward=false,scale,x,chime=0,finishLeft=0}: {
+  reward?:boolean; scale:number; x:number; chime?:number; finishLeft?:number;
+}) {
+  const filterId = reward ? "table-match-reward" : "table-match-wait";
+  const maskId = reward ? "table-mask-reward" : "table-mask-wait";
+  // Interpolate left corner curve from flush x=0 (finishLeft=0) to a finished rounded corner (finishLeft=1)
+  const cornerX = lerp(0, 128, finishLeft);
+  const ctrlX = lerp(0, 32, finishLeft);
+  const bottomX = lerp(0, 4, finishLeft);
+  return <div style={{...pos(x,1080-1080*scale,1920,1080),transformOrigin:"top left",
+    transform:'scale('+scale+')'}}>
+    <svg width={0} height={0} style={{position:"absolute"}}>
+      <defs>
+        <filter id={filterId} colorInterpolationFilters="sRGB">
+          <feColorMatrix type="matrix" values="1.025 0 0 0 0  0 1.021 0 0 0  0 0 1.034 0 0  0 0 0 1 0"/>
+        </filter>
+        <linearGradient id={maskId+"-r"} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="white"/>
+          <stop offset="82%" stopColor="white"/>
+          <stop offset="97%" stopColor="black"/>
+        </linearGradient>
+        <linearGradient id={maskId+"-t"} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="black"/>
+          <stop offset="9%" stopColor="white"/>
+          <stop offset="100%" stopColor="white"/>
+        </linearGradient>
+        <mask id={maskId}>
+          <rect x={0} y={0} width={1920} height={1080} fill={'url(#'+maskId+'-r)'}/>
+          <rect x={0} y={0} width={1920} height={1080} fill={'url(#'+maskId+'-t)'} style={{mixBlendMode:"multiply"}}/>
+          {finishLeft > 0.01 && <path d={
+            `M0 916 H${cornerX} Q${ctrlX} 922 ${ctrlX} 970 L${bottomX} 1080 H0 Z`
+          } fill="black"/>}
+        </mask>
+      </defs>
+    </svg>
+    <div style={{...pos(0,0,1920,1080), filter:`url(#${filterId})`, mask:`url(#${maskId})`, WebkitMask:`url(#${maskId})`}}>
+      <Illustration fullBleed poses={[{src:reward?"preschooler_reward.png":"preschooler_waiting.png"}]}/>
+    </div>
+    {finishLeft > 0.05 && <Drawing>
+      <path d={`M${cornerX} 919 Q${ctrlX+2} 925 ${ctrlX+2} 970 L${bottomX+3} 1080`}
+        stroke="#733915" strokeWidth={5} opacity={finishLeft * 0.55}/>
+    </Drawing>}
+    {chime>0 && <Drawing>
+      <g stroke={gold} opacity={chime} strokeWidth={9}>
+        <path d="M1004 754 Q1012 713 1053 694 M979 733 Q990 686 1034 667"/>
+        <path d="M1165 694 Q1206 713 1214 754 M1184 667 Q1228 686 1239 733"/>
+      </g>
+    </Drawing>}
+  </div>;
+}
+function ExampleTag() {
+  return <Badge x={1644} y={795} w={358} size={36} color={gray}>Made-up example</Badge>;
+}
+
+const s01_cookie_question_topic: React.FC = () => {
+  const {frame:f,at,timeline} = useScene();
+  const thought = fadeIn(f,at("two when"),16);
+  const question = at("Does waiting"), tests = at("scores on tests");
+  const title = at("delay of gratification"), settle = glide(f,title,32);
+  const ask = fadeIn(f,question)*fadeOut(f,title,10);
+  const reward = pulse(f,at("larger future reward"),54);
+  return <SceneFrame background={slate}>
+    <Table x={0} scale={lerp(1.0,.91,settle)}/>
+    <div style={{...pos(1080,104+settle*56,580,580),opacity:thought,
+      transform:'scale('+(0.93+thought*.07+reward*.036)+')'}}>
+      <Illustration poses={[{src:"two_cookie_thought_inset.png"}]} width={580} height={580} fullBleed/>
+    </div>
+    <Drawing>
+      <g opacity={ask}>
+        <path d="M1562 204 A272 272 0 1 0 1562 586" strokeDasharray="1300" strokeDashoffset={1300*(1-glide(f,question,56))} strokeWidth={5}/>
+      </g>
+    </Drawing>
+    <Label x={1716} y={395} w={180} size={148+16*pulse(f,tests,48)} weight={700} alpha={ask}>?</Label>
+    <Label x={960} y={118+12*(1-settle)} w={1650} size={112} weight={700}
+      alpha={fadeIn(f,title,20)}>{timeline.title}</Label>
+    <ExampleTag/>
+  </SceneFrame>;
+};
+
+// Shared pictograms let the timeline become a study comparison and observational echo without another cast.
+function Task({x,y,size,score=false,modified=false,turn=0}: {
+  x:number;y:number;size:number;score?:boolean;modified?:boolean;turn?:number;
+}) {
+  return <svg viewBox="0 0 220 180" style={pos(x-size/2,y-size*.41,size,size*.82)}
+    stroke={white} fill="none" strokeWidth={6} strokeLinecap="round" strokeLinejoin="round">
+    {score ? <g>
+      <path d="M53 12 H137 L168 43 V167 H53 Z M137 12 V43 H168"/>
+      {[62,99,136].map((dy,i)=><g key={dy} transform={'translate(73 '+dy+')'}>
+        {modified ? <circle r={8} cx={7} fill={i===1?white:"none"}/> : <path d="M-4 0 l8 8 13 -17"/>}
+        <path d="M34 0 H73"/>
+      </g>)}
+    </g> : <g stroke={gold}>
+      <path d="M121 10 H155 M138 11 V26"/>
+      <circle cx={138} cy={91} r={63} fill={slate}/>
+      <g transform={'rotate('+turn+' 138 91)'}><path d="M138 49 V91 L164 105"/></g>
+      <circle cx={138} cy={91} r={4} fill={gold}/>
+      <circle cx={61} cy={118} r={49} fill={slate}/>
+      <g fill={gold} stroke="none">
+        {[[38,100],[73,94],[62,119],[41,138],[83,137]].map(([cx,cy])=><circle key={cx} {...{cx,cy}} r={6}/>)}
+      </g>
+      {modified && <path d="M174 25 l12 -12 12 12 -12 12 Z" fill={gold}/>}
+    </g>}
+  </svg>;
+}
+
+// Concrete everyday home-and-learning vignettes for Scene 2 shared background factors.
+function FactorVignette({kind,x,y,alpha}: {kind:"resources"|"home"|"skills"; x:number; y:number; alpha:number}) {
+  if (alpha <= 0) return null;
+  return <svg viewBox="0 0 260 156" style={{...pos(x-130,y-78,260,156), opacity:alpha}}
+    fill="none" strokeLinecap="round" strokeLinejoin="round">
+    {kind === "resources" && <g>
+      {/* House outline holding a stocked bookshelf and learning supplies */}
+      <path d="M36 68 L130 14 L224 68" stroke={violet} strokeWidth={6}/>
+      <path d="M52 60 V142 H208 V60" stroke={violet} strokeWidth={5}/>
+      {/* Bookshelf frame inside house */}
+      <rect x={76} y={70} width={108} height={66} rx={4} stroke={white} strokeWidth={4} fill={slate}/>
+      <path d="M76 103 H184" stroke={white} strokeWidth={4}/>
+      {/* Top shelf books */}
+      <rect x={84} y={77} width={14} height={24} rx={2} fill={gold}/>
+      <rect x={102} y={74} width={14} height={27} rx={2} fill={white}/>
+      <rect x={120} y={79} width={13} height={22} rx={2} fill={violet}/>
+      <rect x={137} y={75} width={14} height={26} rx={2} fill={gold} opacity={0.85}/>
+      <path d="M158 100 L166 76 L176 79 L168 101 Z" fill={white} opacity={0.9}/>
+      {/* Bottom shelf books + pencil cup */}
+      <rect x={84} y={109} width={16} height={24} rx={2} fill={white} opacity={0.9}/>
+      <rect x={104} y={113} width={14} height={20} rx={2} fill={violet}/>
+      <rect x={122} y={108} width={15} height={25} rx={2} fill={gold}/>
+      {/* Supplies cup with pencils */}
+      <path d="M152 117 H174 L171 134 H155 Z" stroke={white} strokeWidth={3.5} fill={panel}/>
+      <path d="M158 117 L154 106 M165 117 V104 M170 117 L175 107" stroke={gold} strokeWidth={3.5}/>
+    </g>}
+    {kind === "home" && <g>
+      {/* Warm reading lamp beside steady home wall clock and table */}
+      <path d="M26 138 H234" stroke={violet} strokeWidth={5}/>
+      {/* Lamp warm light glow cone */}
+      <path d="M72 86 L46 135 H140 L114 86 Z" fill={gold} opacity={0.14}/>
+      {/* Lamp shade, stem, and base */}
+      <path d="M70 46 H116 L128 86 H58 Z" stroke={white} strokeWidth={4.5} fill={gold} fillOpacity={0.28}/>
+      <path d="M93 86 V134 M68 134 H118" stroke={white} strokeWidth={5}/>
+      {/* Steady home wall clock */}
+      <circle cx={182} cy={58} r={34} stroke={white} strokeWidth={4.5} fill={slate}/>
+      <path d="M182 32 V36 M182 80 V84 M156 58 H160 M204 58 H208" stroke={violet} strokeWidth={3.5}/>
+      <path d="M182 58 V41 M182 58 L196 66" stroke={gold} strokeWidth={4.5}/>
+      <circle cx={182} cy={58} r={3.5} fill={white}/>
+      {/* Small framed mug / stack on table */}
+      <rect x={156} y={114} width={44} height={22} rx={4} stroke={white} strokeWidth={3.5} fill={panel}/>
+      <path d="M200 119 C210 119 210 131 200 131" stroke={white} strokeWidth={3.5}/>
+    </g>}
+    {kind === "skills" && <g>
+      {/* Open picture book on left */}
+      <path d="M24 54 C54 44 80 48 96 60 C112 48 138 44 168 54 V130 C138 120 112 124 96 136 C80 124 54 120 24 130 Z"
+        stroke={white} strokeWidth={4.5} fill={slate}/>
+      <path d="M96 60 V136" stroke={violet} strokeWidth={4}/>
+      {/* Picture & lines inside open book */}
+      <rect x={39} y={67} width={42} height={28} rx={3} stroke={gold} strokeWidth={3.5} fill={gold} fillOpacity={0.2}/>
+      <path d="M39 107 H80 M111 72 H152 M111 88 H152 M111 104 H142" stroke={white} strokeWidth={3.5} opacity={0.85}/>
+      {/* Alphabet block ("A" drawn as clean vector strokes) */}
+      <rect x={182} y={84} width={52} height={52} rx={7} stroke={violet} strokeWidth={4.5} fill={panel}/>
+      <path d="M198 124 L208 97 L218 124 M201 116 H215" stroke={white} strokeWidth={4}/>
+      {/* Number block ("1" drawn as clean vector strokes) stacked above */}
+      <rect x={188} y={28} width={48} height={48} rx={7} stroke={gold} strokeWidth={4.5} fill={panel}/>
+      <path d="M206 44 L213 38 V64 M206 64 H220" stroke={gold} strokeWidth={4}/>
+    </g>}
+  </svg>;
+}
+
+const s02_same_children_confound: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const same = at("same children’s"), preschool = at("preschool waiting"), age = at("15");
+  const move = glide(f,at("What else"),32), y = lerp(520,796,move);
+  const left = fadeIn(f,preschool), right = fadeIn(f,age);
+  const travel = glide(f, preschool+10, age-preschool-10);
+  const bandIn = fadeIn(f,at("both measurements"),16);
+  const family = fadeIn(f,at("Family resources"),16);
+  const home = fadeIn(f,at("home life"),16);
+  const skills = fadeIn(f,at("early skills"),16);
+  const both = at("linked to both");
+  const association = glide(f,both,30);
+  const term = fadeIn(f,at("confound"),14);
+  const influence = pulse(f,at("influence both"),56);
+  const waitEcho = pulse(f,at("influence both",{offsetSec:0.74}),30);
+  const scoreEcho = pulse(f,at("influence both",{offsetSec:1.68}),30);
+  return <SceneFrame background={slate}>
+    <Label x={960} y={171} w={1600} size={76} weight={700} alpha={1-move}>
+      {f<same?"Researchers measured…":"Same children followed over time"}
+    </Label>
+    <Drawing>
+      {/* Direct horizontal timeline / association line stays intact and un-dimmed */}
+      <path d={'M410 '+y+' H1510'} strokeDasharray="1100"
+        strokeDashoffset={1100*(1-glide(f,0,54))}/>
+      <circle cx={lerp(410,1510,travel)} cy={y} r={20} fill={gold} stroke={slate} opacity={left*(1-move)}/>
+      {[410,1510].map(x=><circle key={x} cx={x} cy={y} r={11} fill={white}/>)}
+      {/* Neutral dotted WHITE association lines from open shared-context band down to both lower nodes */}
+      {[0,1].map(i=><path key={i} d={i?"M1340 434 L1510 622":"M580 434 L410 622"}
+        strokeDasharray="3 20" opacity={association} strokeWidth={7+4*influence}/>)}
+    </Drawing>
+    {/* Open VIOLET-accented shared-context band (soft open wash + subtle accent borders, not a bare gray box) */}
+    <div style={{...pos(148,166,1624,268), opacity:bandIn, borderRadius:28,
+      background:"linear-gradient(180deg, rgba(155,126,222,0.13), rgba(155,126,222,0.04))",
+      borderTop:"4px solid "+violet, borderBottom:"4px solid "+violet}}/>
+    <FactorVignette kind="resources" x={428} y={266} alpha={family}/>
+    <Label x={428} y={388} w={420} size={40} weight={700} alpha={family}>Family resources</Label>
+    <FactorVignette kind="home" x={960} y={266} alpha={home}/>
+    <Label x={960} y={388} w={360} size={40} weight={700} alpha={home}>Home life</Label>
+    <FactorVignette kind="skills" x={1492} y={266} alpha={skills}/>
+    <Label x={1492} y={388} w={380} size={40} weight={700} alpha={skills}>Early skills</Label>
+
+    {[false,true].map((score,i)=>{
+      const x = score?1510:410;
+      const echo = score ? scoreEcho : waitEcho;
+      return <div key={i} style={{opacity:score?right:left}}>
+        <Box x={x-304} y={y-174} w={608} h={348} alpha={move} color={echo>.1?violet:white}/>
+        <Task x={x} y={y-lerp(150,46,move)} size={lerp(280,224,move)} score={score} turn={travel*190}/>
+        <Label x={x} y={y+lerp(91,98,move)} w={596} size={lerp(61,50,move)} weight={700}>
+          {score?(move>.5?"Age-15 test scores":"Age 15"):(move>.5?"Preschool waiting":"Preschool")}
+        </Label>
+      </div>;
+    })}
+    <Label x={960} y={528} w={740} size={48} alpha={association}>Could be linked to both</Label>
+    <Badge x={960} y={100} w={420} color={violet} size={52} alpha={term} bg="rgba(155,126,222,0.16)">Confound</Badge>
+  </SceneFrame>;
+};
+
+const s03_conceptual_replication: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const stanford = fadeIn(f,at("Stanford")), wait = at("longer preschool");
+  const linked = at("linked"), scores = at("S-A-T");
+  const year = at("2018"), split = glide(f,year,24);
+  const names = fadeIn(f,at("Watts")), tested = fadeIn(f,at("tested a version"));
+  const group = fadeIn(f,at("another group")), retest = fadeIn(f,at("conceptual replication"));
+  const sample = fadeIn(f,at("918"),16), startAge = fadeIn(f,at("4.5")), endAge = fadeIn(f,at("15"));
+  const top = lerp(192,118,split);
+  return <SceneFrame background={slate}>
+    {/* Left panel: Stanford SAT subgroup */}
+    <Box x={lerp(546,100,split)} y={top} w={828} h={602} color={white} bg={panel}>
+      <Label x={414} y={52} w={795} size={50} weight={700} alpha={stanford}>
+        {f<scores?"Stanford Marshmallow Test":"Stanford SAT subgroup"}
+      </Label>
+      <Badge x={414} y={142} w={415} size={38} alpha={fadeIn(f,at("condition"))}>Earlier condition</Badge>
+      <div>
+        <Task x={198} y={266} size={196} turn={glide(f,wait,52)*186}/>
+        <Label x={198} y={398} w={370} size={40}>{f<wait?"Preschool\nwaiting":"Longer preschool\nwaits"}</Label>
+      </div>
+      <div style={{...pos(318,259,192*glide(f,linked,23),14),background:gold,borderRadius:9}}/>
+      <div>
+        <Task x={630} y={266} size={196} score/>
+        <Label x={630} y={398} w={360} size={40}>{f<scores?"Later test\nscores":"Higher teen\nSAT scores"}</Label>
+      </div>
+      {/* Clean lower band inside left panel so 'Schematic' is large and never cramped between icons */}
+      <div style={{...pos(46,472,736,2), background:"rgba(248,250,252,0.18)", opacity:fadeIn(f,linked)}}/>
+      <Label x={414} y={536} w={420} size={42} weight={600} color="#CBD5E1" alpha={fadeIn(f,linked)}>Schematic</Label>
+    </Box>
+
+    {/* Right panel: Watts, Duncan & Quan (2018) — ZERO violet, crisp neutral WHITE on slate-tint with double-line header accent */}
+    <Box x={lerp(1438,992,split)} y={118} w={lerp(382,828,split)} h={602} color={white} bg={panelAlt} alpha={fadeIn(f,year)}>
+      <Label x={lerp(191,414,split)} y={52} w={lerp(356,800,split)} size={50} weight={700}>
+        {names===0?"2018":<>Watts<span style={{opacity:fadeIn(f,at("Duncan"))}}>, Duncan</span>
+          <span style={{opacity:fadeIn(f,at("Quinn"))}}> &amp; Quan</span> (2018)</>}
+      </Label>
+      {/* Subtle double-line header accent distinguishing the new group without using violet */}
+      <div style={{...pos(64,92,lerp(254,700,split),2), background:"rgba(248,250,252,0.34)", opacity:split}}/>
+      <div style={{...pos(64,98,lerp(254,700,split),2), background:"rgba(248,250,252,0.16)", opacity:split}}/>
+      <Badge x={414} y={142} w={332} size={38} color={white} bg="rgba(248,250,252,0.14)" alpha={group}>New group</Badge>
+      <div style={{opacity:tested}}>
+        <Task x={198} y={266} size={196} modified turn={-72}/>
+        <Label x={198} y={398} w={370} size={40}>Modified{"\n"}waiting task</Label>
+      </div>
+      <div style={{opacity:group}}>
+        <Task x={630} y={266} size={196} modified score/>
+        <Label x={630} y={398} w={375} size={40}>Achievement{"\n"}test scores</Label>
+      </div>
+      {/* Sample details sit neatly in the right panel's lower band so the centered bridge badge never moves */}
+      <div style={{...pos(46,472,736,2), background:"rgba(248,250,252,0.22)", opacity:sample}}/>
+      <Label x={414} y={514} w={740} size={44} weight={700} alpha={sample}>918 children</Label>
+      <Label x={414} y={568} w={740} size={38} weight={500} color="#E2E8F0" alpha={startAge}>
+        Ages 4.5<span style={{opacity:endAge}}> to 15</span>
+      </Label>
+    </Box>
+
+    {/* Bridge connectors + COMPLETELY STATIONARY centered 'Conceptual replication' badge spanning both panels (ZERO violet) */}
+    <Drawing>
+      <g opacity={retest} stroke={white} strokeWidth={4}>
+        <path d="M514 720 V758 H1406 V720" opacity={0.55}/>
+        <path d="M960 758 V782" opacity={0.75}/>
+      </g>
+    </Drawing>
+    <Badge x={960} y={828} w={790} size={52} color={white} bg={panelAlt} alpha={retest}>Conceptual replication</Badge>
+    <Label x={960} y={924} w={820} size={42} alpha={retest}>Same question, modified test</Label>
+  </SceneFrame>;
+};
+
+// One coordinate system from the first empty scale through the observational limit.
+// Response outlines are hypotheses only. All three measured heights use the same unit.
+const centers = [650,1110,1570];
+const baseline = 790;
+const values = [0.24,0.08,0.05], colors = [gold,teal,gray];
+const source = "Watts, Duncan & Quan (2018)";
+const sourceDetail = "conceptual replication of Stanford follow-up";
+const title = "Preschool Waiting and Later Test Scores";
+type PlotProps = Content & {
+  intro?:number; group?:number; degree?:number; age?:number; axis?:number; axisLabel?:number;
+  axisPulse?:number; val0Pulse?:number; slots?:number;
+  zero?:number; guide?:number; stronger?:number; labels?:number[]; bars?:number[];
+  shine?:number; bracket?:number; matched?:number; adjusted?:number; control?:number;
+  secondLabel?:string; emphasis?:number; caution?:number; compact?:number; followed?:number; followPulse?:number;
+};
+function Plot({
+  intro=1,group=1,degree=1,age=1,axis=1,axisLabel=1,axisPulse=0,val0Pulse=0,slots=1,zero=1,guide=1,stronger=1,
+  labels=[1,0,0],bars=[1,0,0],shine=0,bracket=0,matched=0,adjusted=0,control=0,
+  secondLabel="+ family, home,\nearlier child", emphasis=0,caution=0,compact=0,followed=0,followPulse=0,children,
+}:PlotProps) {
+  const a = lerp(420,126,compact), b = lerp(1790,956,compact);
+  const y = lerp(baseline,724,compact), barW = lerp(232,158,compact);
+  const barUnit = lerp(1600,1220,compact);
+  const fade = 1 - Math.min(1, compact * 1.8);
+  const names = ["Waiting time alone",secondLabel,"+ age-4.5 cognitive,\nbehavioral"];
+  return <SceneFrame background={slate}>
+    {/* Title and source line glide smoothly with the chart instead of blinking off and on */}
+    <Label x={lerp(960,536,compact)} y={lerp(lerp(387,99,intro),124,compact)}
+      w={lerp(1674,850,compact)} size={lerp(lerp(78,69,intro),50,compact)} weight={700}>
+      {compact > 0.45 ? "Preschool Waiting and\nLater Test Scores" : title}
+    </Label>
+    <Label x={960} y={lerp(561,180,intro)} w={1690} size={lerp(56,41,intro)} alpha={group*fade} weight={500}>
+      <b>552 children</b>{degree>0 && <span style={{opacity:degree}}> whose mothers did not have a bachelor’s degree</span>}
+      {age>0 && <span style={{opacity:age}}> · age-15 test scores</span>}
+    </Label>
+    <Label x={lerp(1134,536,compact)} y={lerp(993,962,compact)}
+      w={lerp(1360,860,compact)} size={36} weight={500}>
+      {compact > 0.5 ? `${source}\n${sourceDetail}` : `${source} · ${sourceDetail}`}
+    </Label>
+    <Drawing>
+      <path d={'M'+a+' '+y+' V'+lerp(y,lerp(255,342,compact),axis)} opacity={axis} strokeWidth={5}/>
+      <path d={'M'+a+' '+y+' H'+lerp(a,b,slots)} opacity={slots} strokeWidth={5}/>
+      <g opacity={guide*fade}>
+        <path d={'M349 505 V'+lerp(505,292,guide)+' m-18 18 l18 -18 18 18'}/>
+      </g>
+    </Drawing>
+    <Label x={252} y={626} w={304} size={38+4*axisPulse} color={axisPulse>0.15?gold:white}
+      weight={axisPulse>0.15?700:600} alpha={axisLabel*fade}>
+      Standardized link{"\n"}(SD units)
+    </Label>
+    <Label x={204} y={386} w={214} size={43} weight={700} alpha={stronger*fade}>Stronger{"\n"}link</Label>
+    <Label x={255} y={baseline} w={298} size={44} weight={700} alpha={zero*fade}>0 (no link)</Label>
+    <Badge x={1340} y={288} w={660} size={52} color={teal} alpha={control*fade}>Statistical control</Badge>
+    {/* Centered cleanly above all three bars in Scene 9 with generous vertical clearance above 0.24 */}
+    <Badge x={536} y={238} w={580} size={39+2*followPulse} alpha={followed*Math.max(0,compact*1.5-0.5)}>
+      Same children followed
+    </Badge>
+    {centers.map((cx,i)=>{
+      const x = lerp(cx,260+i*276,compact);
+      const width = barW + (i===2?emphasis*12:0);
+      const h = values[i]*barUnit*bars[i];
+      const top = y-h;
+      const color = colors[i];
+      const name = compact>.43?["Waiting\ntime alone","+ family, home,\nearlier child","+ age-4.5\ncognitive,\nbehavioral"][i]:names[i];
+      const visible = i===1?adjusted:bars[i];
+      const valSize = lerp(70,56,compact) + (i===2?emphasis*8:0) + (i===0?val0Pulse*10:0);
+      return <React.Fragment key={cx}>
+        <div style={{...pos(x-width/2,y-7,width,7),background:white,opacity:slots*.53}}/>
+        <div style={{...pos(x-width/2,top,width,h),background:color,
+          borderRadius:"12px 12px 0 0",overflow:"hidden",opacity:i===1?matched:1,
+          boxShadow:i===2?'inset 0 0 0 '+emphasis*6+'px '+white:undefined}}>
+          {i===0 && shine>0 && shine<1 && <div style={{...pos(0,lerp(h,-158,shine),width,158),
+            background:"linear-gradient(transparent,rgba(255,255,255,0.65),transparent)"}}/>}
+        </div>
+        <Label x={x} y={top-lerp(54,44,compact)} w={250} size={valSize}
+          alpha={visible} color={color} weight={700}>{values[i].toFixed(2)}</Label>
+        <Label x={x} y={y+lerp(82,80,compact)} w={lerp(440,270,compact)} size={lerp(42,36,compact)}
+          alpha={labels[i]}>{name}</Label>
+      </React.Fragment>;
+    })}
+    <Drawing>
+      <path d="M786 406 H880 V662 H962" stroke={teal} strokeWidth={9} opacity={matched*fade}
+        strokeDasharray="432" strokeDashoffset={432*(1-bracket)}/>
+    </Drawing>
+    <Label x={1528} y={488} w={570} size={40} weight={700} color={gray} alpha={caution*fade}
+      style={{padding:"22px 10px",background:gray+"12",borderRadius:23,border:"3px solid "+gray}}>
+      Not statistically{"\n"}distinguishable from zero
+    </Label>
+    {children}
+  </SceneFrame>;
+}
+
+const s04_focal_group_axis: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <Plot intro={glide(f,at("Each bar"),34)}
+    group={fadeIn(f,at("552"))} degree={1}
+    age={fadeIn(f,at("age 15"))} axis={glide(f,at("Each bar"),40)}
+    axisLabel={fadeIn(f,at("standard deviation units"),16)}
+    slots={glide(f,at("standardized link"),38)} zero={fadeIn(f,at("Zero means"))}
+    guide={glide(f,at("taller bar"),36)} stronger={fadeIn(f,at("stronger link"))}
+    bars={[0,0,0]} labels={[0,0,0]}/>;
+};
+
+const s05_unadjusted_bar: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const rise = glide(f,at("0.24"),39);
+  const shineStart = at("longer"), shineEnd = at("higher") + 28;
+  const valPulse = pulse(f,at("about 0.24"),42);
+  const sdPulse = pulse(f,at("standard deviations"),42);
+  const smaller = fadeIn(f,at("smaller"),12);
+  return <Plot labels={[fadeIn(f,at("waiting time alone")),0,0]} bars={[rise,0,0]}
+    shine={progress(f,shineStart,shineEnd-shineStart)}
+    val0Pulse={valPulse} axisPulse={sdPulse}>
+    <Label x={1240} y={422} w={790} size={42} color={gray} alpha={smaller}
+      style={{borderRadius:24,border:"3px solid "+gray,padding:"17px 8px",background:gray+"12"}}>
+      Positive link, smaller than Stanford
+    </Label>
+  </Plot>;
+};
+
+const choices = ["Get smaller","Stay about the same","Get bigger"];
+function Choices({visible=[1,1,1],same=0,bigger=0,match=0}: {
+  visible?:number[];same?:number;bigger?:number;match?:number;
+}) {
+  return <>{choices.map((choice,i)=>{
+    const accent = i===0 && match>0;
+    const strength = [0,same,bigger][i];
+    return <Label key={choice} x={1543} y={468+i*111} w={525} size={41} weight={700}
+      color={accent?slate:white} alpha={visible[i]}
+      style={{background:accent?teal:'rgba(248,250,252,'+(.04+strength*.23)+')',
+        border:(3+strength*4)+'px solid '+(accent?teal:white),borderRadius:58,padding:"15px 5px"}}>
+      {choice}
+    </Label>;
+  })}</>;
+}
+function Prediction({context=1,skills=1,question=1,visible,hold=false}:{
+  context?:number;skills?:number;question?:number;visible?:number[];hold?:boolean;
+}) {
+  return <Plot>
+    <Drawing><path d="M852 351 H776 l22 -22 M776 351 l22 22" opacity={context}/></Drawing>
+    <Label x={1275} y={317} w={785} size={40} alpha={context}>
+      After accounting for family background
+      <span style={{opacity:skills}}>{"\n"}and earlier skills,</span>
+      <span style={{opacity:question}}>{"\n"}what happens to this link?</span>
+    </Label>
+    <Choices visible={visible}/>
+    {hold && <CountdownRing x={1690} y={240} size={112} strokeWidth={9} direction="drain" color={white}/>}
+  </Plot>;
+}
+const s06a_predict_prompt: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <Prediction context={fadeIn(f,at("family background"))} skills={fadeIn(f,at("earlier skills"))}
+    question={fadeIn(f,at("would this link"))} visible={[fadeIn(f,at("get smaller")),
+      fadeIn(f,at("stay about the same")),fadeIn(f,at("get bigger"))]}/>;
+};
+const s06b_predict_hold: React.FC = () => {
+  return <Prediction hold/>;
+};
+
+const s07_preview_first_control: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const same = at("Stay about the same"), higher = at("get bigger"), drop = at("dropped");
+  const ghost1 = pulse(f,same,93), ghost2 = pulse(f,higher,drop-higher-3);
+  const matched = fadeIn(f,drop,9), bracket = glide(f,drop,37);
+  const accounting = at("Accounting for");
+  const number = at("zero point zero eight"), settle = glide(f,number,26);
+  const control = fadeIn(f,at("statistical control"));
+  const label = fadeIn(f,at("family home"));
+  const secondLabel = f<at("home and")?"+ family":f<at("earlier child")?"+ family, home":undefined;
+  return <Plot labels={[1,label,0]} secondLabel={secondLabel} bars={[1,bracket*(1.06-.06*settle),0]}
+    adjusted={fadeIn(f,number,14)} bracket={bracket} matched={matched} control={control}>
+    <Drawing>
+      {[ghost1,ghost2].map((strength,i)=>{
+        const h = 384+i*113;
+        return <rect key={i} x={994} y={baseline-h} width={232} height={h} rx={12}
+          stroke={gray} strokeWidth={7} strokeDasharray="16 16" opacity={strength}/>;
+      })}
+    </Drawing>
+    <Choices visible={[fadeOut(f,accounting,16),1-matched,1-matched]}
+      same={ghost1} bigger={ghost2} match={matched}/>
+    <Label x={1543} y={588} w={524} size={43} color={teal}
+      alpha={fadeIn(f,at("the data"))*fadeOut(f,accounting)}>Matched the data</Label>
+    <Label x={1375} y={439} w={805} size={45}
+      alpha={fadeIn(f,at("measured background"))*fadeOut(f,at("adjusting"))}>
+      Accounting for measured{"\n"}background differences
+    </Label>
+  </Plot>;
+};
+
+const s08_second_control_zero: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <Plot labels={[1,1,fadeIn(f,at("4.5"))]} bars={[1,1,glide(f,at("0.05"),30)]}
+    matched={1} adjusted={1} control={1} bracket={1}
+    emphasis={pulse(f,at("not reliably"),82)}
+    caution={fadeIn(f,at("not statistically distinguishable"),21)}/>;
+};
+
+const s09_observational_limit: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const compact = glide(f,0,43);
+  const observed = fadeIn(f,at("observed")), assigned = fadeIn(f,at("not assigned"));
+  const ask = fadeIn(f,at("ask what else")), both = glide(f,at("shaped both"),28);
+  const unknown = fadeIn(f,at("unmeasured factors"),16), uncertain = fadeIn(f,at("causal effects"),18);
+  const qPulse = pulse(f,at("may remain"),48);
+  return <Plot bars={[1,1,1]} labels={[1,1,1]} adjusted={1} matched={1} control={1} caution={1}
+    compact={compact} bracket={1} followed={fadeIn(f,at("same children"))}
+    followPulse={pulse(f,at("later scores"),32)}>
+    {/* Open PALE GRAY-accented caution zone (no heavy stacked boxes or nested text pills) */}
+    <div style={{...pos(1015,118,805,890), opacity:observed, borderRadius:30,
+      background:"linear-gradient(180deg, rgba(148,163,184,0.10), rgba(148,163,184,0.03))",
+      borderTop:"4px solid "+gray, borderBottom:"4px solid "+gray}}>
+      <Label x={402} y={64} w={765} size={50} weight={700}>
+        Observed<span style={{opacity:assigned}}>, not assigned</span>
+      </Label>
+      <svg width={805} height={890} style={pos(0,0,805,890)}
+        fill="none" stroke={white} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round">
+        {/* Eye ('Observed') */}
+        <path d="M114 206 Q202 114 290 206 Q202 298 114 206 Z" strokeWidth={9}/>
+        <circle cx={202} cy={206} r={34} strokeWidth={8}/>
+        <circle cx={202} cy={206} r={14} fill={white}/>
+        {/* Crossed-out random split ('Not assigned') */}
+        <g opacity={assigned} strokeWidth={8}>
+          <path d="M604 152 V200 M604 200 H540 V250 M604 200 H668 V250"/>
+          <circle cx={604} cy={142} r={14} fill={white}/>
+          <circle cx={540} cy={264} r={14} fill={white}/>
+          <circle cx={668} cy={264} r={14} fill={white}/>
+          <path d="M512 288 L696 122" stroke="#2D3644" strokeWidth={26}/>
+          <path d="M512 288 L696 122" strokeWidth={11} stroke={gray}/>
+        </g>
+        {/* Dashed PALE GRAY mystery home-context silhouette (echoing Scene 2) */}
+        <g opacity={ask}>
+          <path d="M294 432 L402 364 L510 432 M320 416 V506 H484 V416"
+            stroke={gray} strokeWidth={5.5} strokeDasharray="13 11"/>
+        </g>
+        {/* Faint dotted WHITE paths down to cookie-timer ('Waiting') and test-sheet ('Scores') */}
+        <g opacity={both} strokeDasharray="3 16" strokeWidth={6}>
+          <path d="M294 486 L202 594 M510 486 L602 594"/>
+        </g>
+      </svg>
+      <Label x={202} y={310} w={320} size={38}>Observed</Label>
+      <Label x={604} y={310} w={340} size={38} alpha={assigned}>Not assigned</Label>
+      <Label x={402} y={456} w={120} size={64+14*qPulse} weight={700} alpha={ask}>?</Label>
+      <Label x={402} y={558} w={250} size={36} color="#CBD5E1" alpha={unknown}>Unmeasured{"\n"}factors</Label>
+      <div style={{opacity:both}}>
+        <Task x={202} y={662} size={136}/>
+        <Label x={202} y={750} w={280} size={38} weight={700}>Waiting</Label>
+        <Task x={602} y={662} size={136} score/>
+        <Label x={602} y={750} w={280} size={38} weight={700}>Scores</Label>
+      </div>
+      <Label x={402} y={836} w={775} size={43} alpha={uncertain} weight={700}>
+        Causal effects remain uncertain
+      </Label>
+    </div>
+  </Plot>;
+};
+
+const s10_cookie_close: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const pull = glide(f,at("In this group"),at("small")-at("In this group")+15);
+  const house = glide(f,at("accounting for"),36);
+  const neighbors = glide(f,at("family background"),28);
+  const windows = fadeIn(f,at("early skills"),14);
+  const finishLeft = Math.min(1, pull * 2.5);
+  return <SceneFrame background={slate}>
+    <Table reward scale={lerp(1.0,.81,pull)} x={lerp(0,342,pull)} finishLeft={finishLeft}
+      chime={pulse(f,0,33)+pulse(f,at("alone"),36)}/>
+    <Drawing>
+      {/* Central WHITE house outline draws symmetrically outward from the roof peak so it always reads as a house */}
+      <g stroke={white} strokeWidth={9} opacity={house>0?1:0}>
+        <path d="M960 72 L276 312 V1080" strokeDasharray="1520" strokeDashoffset={1520*(1-house)}/>
+        <path d="M960 72 L1644 312 V1080" strokeDasharray="1520" strokeDashoffset={1520*(1-house)}/>
+      </g>
+      {/* Complete flanking neighbor-house rooflines in soft VIOLET (complete pitched roofs + windows, zero stray bars) */}
+      <g stroke={violet} strokeWidth={8} opacity={neighbors}>
+        {/* Left neighbor home */}
+        <path d="M174 434 L68 510 V1080" strokeDasharray="720" strokeDashoffset={720*(1-neighbors)}/>
+        <path d="M174 434 L276 508" strokeDasharray="140" strokeDashoffset={140*(1-neighbors)}/>
+        <rect x={144} y={580} width={60} height={60} rx={5} strokeWidth={5} opacity={Math.max(neighbors*0.5, windows)}/>
+        <path d="M174 580 V640 M144 610 H204" strokeWidth={4} opacity={Math.max(neighbors*0.5, windows)}/>
+        {/* Right neighbor home */}
+        <path d="M1746 434 L1852 510 V1080" strokeDasharray="720" strokeDashoffset={720*(1-neighbors)}/>
+        <path d="M1746 434 L1644 508" strokeDasharray="140" strokeDashoffset={140*(1-neighbors)}/>
+        <rect x={1716} y={580} width={60} height={60} rx={5} strokeWidth={5} opacity={Math.max(neighbors*0.5, windows)}/>
+        <path d="M1746 580 V640 M1716 610 H1776" strokeWidth={4} opacity={Math.max(neighbors*0.5, windows)}/>
+      </g>
+    </Drawing>
+    <Badge x={lerp(1610,1418,pull)} y={lerp(546,588,pull)} w={380} size={36} color={gray}>Made-up example</Badge>
+  </SceneFrame>;
+};
+
+const s11_end_card: React.FC = () => {
+  return <SceneFrame background={slate}>
+    <EndCard enterAtFrame={-12} accentHex={teal} dividerHex={gold}
+      headlineFontSize={60} initialHeadlineY={460} headlineMaxWidth={1590}
+      stripTop={258} hereBadge hereBadgeSeparator=" " hereFontSize={40} otherFontSize={37}
+      rowPadding="22px 30px 22px 36px" rowGap={15}
+      liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_cookie_question_topic,
+  s02_same_children_confound,
+  s03_conceptual_replication,
+  s04_focal_group_axis,
+  s05_unadjusted_bar,
+  s06a_predict_prompt,
+  s06b_predict_hold,
+  s07_preview_first_control,
+  s08_second_control_zero,
+  s09_observational_limit,
+  s10_cookie_close,
+  s11_end_card,
+};

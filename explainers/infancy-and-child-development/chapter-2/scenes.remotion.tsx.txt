@@ -1,0 +1,1121 @@
+import React from "react";
+import {
+  CountdownRing,
+  EndCard,
+  Img,
+  SceneFrame,
+  easeInOutCubic,
+  fadeIn,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import toddlerAGoodbyeV2 from "./toddler_a_goodbye_v2.png";
+import woodenTrain from "./wooden_train.png";
+import studySecureHug from "./study_secure_hug.png";
+import studySecurePlay from "./study_secure_play.png";
+import studyAvoidantTurnAway from "./study_avoidant_turn_away.png";
+import studyResistantCling from "./study_resistant_cling.png";
+import studyResistantPush from "./study_resistant_push.png";
+
+// Strict one-color-one-meaning role palette:
+//   teal     -> Secure pattern, calm glow, reunion evidence, secure cross-cultural tiles & 65% bar, High school rung
+//   amber    -> Avoidant pattern ONLY
+//   coral    -> Resistant pattern ONLY
+//   slateBar -> Between countries variation bar (Scene 9)
+//   skyBlue  -> Within countries variation bar (Scene 9)
+const teal = "#14B8A6",
+  amber = "#F59E0B",
+  coral = "#F43F5E",
+  slateBar = "#94A3B8",
+  skyBlue = "#38BDF8";
+const white = "#F8FAFC",
+  muted = "#C5CEDB",
+  slate = "#64748B";
+const bg = "#29303C",
+  deep = "#1E2530",
+  panel = "#333E4F";
+
+const move = (f: number, start: number, length = 16) => easeInOutCubic(progress(f, start, length));
+const pulse = (f: number, start: number, length = 32) => Math.sin(Math.PI * progress(f, start, length));
+
+const LOCAL_ART: Record<string, string> = {
+  toddler_a_goodbye: toddlerAGoodbyeV2,
+  wooden_train: woodenTrain,
+  study_secure_hug: studySecureHug,
+  study_secure_play: studySecurePlay,
+  study_avoidant_turn_away: studyAvoidantTurnAway,
+  study_resistant_cling: studyResistantCling,
+  study_resistant_push: studyResistantPush,
+};
+
+const STUDY_PRELOAD = [
+  studySecureHug,
+  studySecurePlay,
+  studyAvoidantTurnAway,
+  studyResistantCling,
+  studyResistantPush,
+];
+
+function Stage({ children, art }: { children: React.ReactNode; art?: "room" | "study" }) {
+  const { timeline, mediaSrc } = useScene();
+  return (
+    <SceneFrame background={bg}>
+      {/* Wait for the same PNGs used by SVG, including the next pose on a dissolve. */}
+      {art === "room" && (
+        <>
+          {timeline.mediaFiles
+            .filter((name) => name.endsWith(".png") && !name.startsWith("schematic_"))
+            .map((name) => (
+              <Img key={name} src={mediaSrc(name)!} style={{ position: "absolute", width: 1, opacity: 0 }} />
+            ))}
+          <Img src={toddlerAGoodbyeV2} style={{ position: "absolute", width: 1, opacity: 0 }} />
+          <Img src={woodenTrain} style={{ position: "absolute", width: 1, opacity: 0 }} />
+        </>
+      )}
+      {art === "study" &&
+        STUDY_PRELOAD.map((src, i) => (
+          <Img key={i} src={src} style={{ position: "absolute", width: 1, opacity: 0 }} />
+        ))}
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080">
+        {children}
+      </svg>
+    </SceneFrame>
+  );
+}
+
+function label(
+  t: string,
+  x: number,
+  y: number,
+  size: number,
+  color = white,
+  opacity = 1,
+  weight = 700,
+  anchor: "start" | "middle" | "end" = "middle",
+) {
+  return (
+    <text
+      x={x}
+      y={y}
+      dy="0.34em"
+      fontSize={size}
+      fontWeight={weight}
+      textAnchor={anchor}
+      fill={color}
+      opacity={opacity}
+    >
+      {t}
+    </text>
+  );
+}
+
+function Artwork({
+  name,
+  x,
+  y,
+  h,
+  opacity = 1,
+}: {
+  name: string;
+  x: number;
+  y: number;
+  h: number;
+  opacity?: number;
+}) {
+  const { mediaSrc } = useScene();
+  const src = LOCAL_ART[name] ?? mediaSrc(name + ".png")!;
+  const ratio = name.startsWith("playroom")
+    ? 16 / 9
+    : name === "wooden_train"
+      ? 942 / 328
+      : name.startsWith("study_") || name === "caregiver_a_offering_arms"
+        ? 1.5
+        : name.startsWith("toddler_b") || name === "caregiver_b_offering_hand"
+          ? 1096 / 1200
+          : name === "toddler_a_smiling"
+            ? 998 / 1200
+            : 2 / 3;
+  return opacity > 0 ? (
+    <image href={src} x={x - (ratio * h) / 2} y={y} width={ratio * h} height={h} opacity={opacity} />
+  ) : null;
+}
+
+// All room shots share floor coordinates. Only the departure cutouts are clipped
+// to the glass, leaving the door frames, handle and sill in the foreground.
+// Toddler A / Caregiver A scenes ALWAYS keep the glass door hinged on the LEFT (left = -27).
+type RoomProps = {
+  x: number;
+  y: number;
+  w: number;
+  b?: boolean;
+  departing?: number;
+  open?: number;
+  smile?: boolean;
+  play?: boolean;
+  dim?: number;
+  edge?: string;
+};
+function Room({
+  x,
+  y,
+  w,
+  b = false,
+  departing = 0,
+  open = 0,
+  smile = false,
+  play = false,
+  dim = 0,
+  edge,
+}: RoomProps) {
+  const left = b ? -540 : -27,
+    center = left + 720,
+    scale = w / 900;
+  const withTrain = !b && (smile || play);
+  const childX = b ? 196 : withTrain ? 768 : 743,
+    childH = b ? 390 : withTrain ? 380 : 510;
+  const doorX = b ? 426 : 232,
+    doorY = b ? 137 : 115;
+  const caregiverPresent = play ? 1 : open;
+  const caregiverX = b ? 604 : withTrain ? 328 : 342;
+  const caregiverY = b ? 11 : withTrain ? 75 : 43;
+  const caregiverH = b ? 647 : withTrain ? 560 : 594;
+  return (
+    <g transform={`translate(${x} ${y}) scale(${scale})`}>
+      <svg width={900} height={720} overflow="hidden">
+        <Artwork name="playroom_closed" x={center} y={-50} h={810} />
+        {departing > 0 && (
+          <svg x={doorX} y={doorY} width={b ? 146 : 134} height={b ? 294 : 315} overflow="hidden">
+            <Artwork
+              name={b ? "caregiver_b_departing" : "caregiver_a_departing"}
+              x={b ? 72 : 68}
+              y={4}
+              h={b ? 288 : 307}
+              opacity={0.86 * departing}
+            />
+          </svg>
+        )}
+        <Artwork name="playroom_open" x={center} y={-50} h={810} opacity={open} />
+        {caregiverPresent > 0 && (
+          <>
+            <ellipse
+              cx={b ? 637 : caregiverX - 65}
+              cy={624}
+              rx={withTrain ? 208 : 223}
+              ry={19}
+              fill="#643712"
+              opacity={0.19 * caregiverPresent}
+            />
+            <Artwork
+              name={b ? "caregiver_b_offering_hand" : "caregiver_a_offering_arms"}
+              x={caregiverX}
+              y={caregiverY}
+              h={caregiverH}
+              opacity={caregiverPresent}
+            />
+          </>
+        )}
+        {withTrain && (
+          <>
+            <ellipse cx={548} cy={632} rx={96} ry={10} fill="#643712" opacity={0.19} />
+            <Artwork name="wooden_train" x={548} y={564} h={70} />
+          </>
+        )}
+        <ellipse
+          cx={childX - 8}
+          cy={657}
+          rx={b || withTrain ? 137 : 99}
+          ry={15}
+          fill="#643712"
+          opacity={0.23}
+        />
+        {play ? (
+          <Artwork name="toddler_a_smiling" x={childX} y={660 - childH} h={childH} />
+        ) : (
+          <>
+            <Artwork
+              name={b ? "toddler_b_goodbye" : "toddler_a_goodbye"}
+              x={childX}
+              y={660 - childH}
+              h={childH}
+              opacity={1 - open}
+            />
+            <Artwork
+              name={b ? "toddler_b_reunion" : smile ? "toddler_a_smiling" : "toddler_a_reunion"}
+              x={childX}
+              y={660 - childH}
+              h={childH}
+              opacity={open}
+            />
+          </>
+        )}
+        <rect width={900} height={720} fill="#334155" opacity={dim} />
+        {edge && <rect x={4} y={4} width={892} height={712} fill="none" stroke={edge} strokeWidth={8} />}
+      </svg>
+    </g>
+  );
+}
+
+const s01_playroom_hook: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const leave = fadeIn(f, at("a caregiver leaves"), 13);
+  const reveal = move(f, at("Another toddler"), 26);
+  const ask = move(f, at("Why watch"), 16);
+  const title = move(f, at("attachment"), 17);
+  const w = lerp(1060, 850, reveal) - 55 * title;
+  const y = 110 + 114 * ask + 91 * title;
+  return (
+    <Stage art="room">
+      <Room x={lerp(430, 98, reveal) + 27 * title} y={y} w={w} departing={leave} dim={ask * 0.08} />
+      <g opacity={reveal}>
+        <Room x={lerp(1530, 972, reveal) + 28 * title} y={y} w={w} b departing={1} dim={ask * 0.08} />
+      </g>
+      {label(
+        "Why watch the return?",
+        960,
+        129 + 116 * title,
+        83 - 19 * title,
+        white,
+        progress(ask, 0.65, 0.35),
+      )}
+      {label("Attachment", 960, 125, 146, white, progress(title, 0.87, 0.13))}
+      {label("Made-up example", 1818, 996, 38, muted, 1, 500, "end")}
+    </Stage>
+  );
+};
+
+// The same token travels both paths. Each trail is laid down as the child moves.
+const s02_attachment_loop: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const safe = fadeIn(f, at("safe place"));
+  const comfort = fadeIn(f, at("comfort"), 15) * (1 - move(f, at("trusted caregiver")));
+  const out = move(f, at("explore"), 44),
+    back = move(f, at("comes back"), 28);
+  const calm = fadeIn(f, at("calms down"));
+  const again = move(f, at("plays again"), 31);
+  // Crisp neutral-white radial startle emanata marks flash on "startled" and clear cleanly before "plays again".
+  const startledAt = at("startled");
+  const shock = (f >= startledAt ? 0.85 + 0.15 * fadeIn(f, startledAt, 4) : 0) * (1 - fadeIn(f, at("calms down"), 10));
+  const path = (t: number, lower: boolean) => ({
+    x: 595 + 745 * t,
+    y: 534 + (lower ? 1 : -1) * 239 * 4 * t * (1 - t),
+  });
+  const pos = back > 0 && again === 0 ? path(1 - back, true) : path(again || out, false);
+  const startleRays: [number, number, number, number][] = [
+    [1444, 388, 1408, 366],
+    [1484, 348, 1459, 311],
+    [1544, 330, 1538, 286],
+    [1616, 328, 1622, 284],
+    [1688, 342, 1710, 302],
+    [1752, 376, 1786, 350],
+  ];
+  return (
+    <Stage>
+      {label("Attachment", 960, 131, 82)}
+      <circle cx={337} cy={534} r={166} fill={deep} stroke={teal} strokeWidth={15} />
+      {label("Caregiver", 337, 534, 50)}
+      {[false, true].map((lower) => (
+        <g key={String(lower)}>
+          {Array.from({ length: 23 }, (_, i) => {
+            const t = (i + 1) / 24,
+              p = path(lower ? 1 - t : t, lower);
+            return (
+              <circle
+                key={i}
+                cx={p.x}
+                cy={p.y}
+                r={7}
+                fill={lower ? teal : muted}
+                opacity={(lower ? back : out) >= t ? 1 : 0}
+              />
+            );
+          })}
+        </g>
+      ))}
+      <g transform="translate(1460 377)">
+        <rect x={49} y={2} width={106} height={104} rx={9} fill={muted} />
+        <rect x={173} y={2} width={106} height={104} rx={9} fill={slate} />
+        <path d="M10 262 V191 H53 V144 H81 V191 H166 V132 H288 V262 Z" fill={white} />
+        <rect x={187} y={154} width={78} height={53} rx={6} fill={bg} />
+        {[70, 228].map((x) => (
+          <circle key={x} cx={x} cy={268} r={40} stroke={bg} strokeWidth={8} fill={muted} />
+        ))}
+      </g>
+      {shock > 0 && (
+        <g opacity={shock} stroke={white} strokeWidth={10} strokeLinecap="round">
+          {startleRays.map(([x1, y1, x2, y2], i) => (
+            <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} />
+          ))}
+        </g>
+      )}
+      <circle cx={pos.x} cy={pos.y} r={74} fill={white} stroke={bg} strokeWidth={7} />
+      {label("Child", pos.x, pos.y, 42, deep)}
+      {label(f >= at("return to") ? "Safe place to return to" : "Safe place", 395, 843, 48, teal, safe)}
+      {label("Explore", 1608, 843, 50, white, out * (1 - progress(again, 0, 0.42)))}
+      {label("Play again", 1608, 843, 50, white, progress(again, 0.42, 0.58))}
+      <ellipse
+        cx={415}
+        cy={534}
+        rx={270 + (calm + comfort) * 13}
+        ry={207 + (calm + comfort) * 10}
+        fill="none"
+        stroke={teal}
+        strokeWidth={10}
+        opacity={comfort + calm * (1 - progress(again, 0, 0.07))}
+      />
+    </Stage>
+  );
+};
+
+function Choices({
+  question,
+  options,
+  hold = false,
+}: {
+  question: number;
+  options: number[];
+  hold?: boolean;
+}) {
+  return (
+    <>
+      <Stage art="room">
+        <Room x={98} y={177} w={850} />
+        <Room x={972} y={177} w={850} b />
+        {label(
+          "Which child will take comfort when the caregiver comes back?",
+          960,
+          103,
+          53,
+          white,
+          question,
+        )}
+        {["Crying child", "Quiet child", "Wait for the return"].map((s, i) => (
+          <g key={s} opacity={options[i]}>
+            <rect
+              x={112 + i * 519}
+              y={901}
+              width={488}
+              height={107}
+              rx={54}
+              fill={deep}
+              stroke={white}
+              strokeWidth={4}
+            />
+            {label(s, 356 + i * 519, 954, 45)}
+          </g>
+        ))}
+      </Stage>
+      <CountdownRing
+        x={1690}
+        y={895}
+        size={120}
+        strokeWidth={10}
+        color={white}
+        trackColor="#8692A3"
+        opacity={options[2]}
+        startFrame={hold ? 0 : 10000}
+      />
+    </>
+  );
+}
+
+const s03_goodbye_hold_prompt: React.FC = () => {
+  const { frame: f, at } = useScene();
+  return (
+    <Choices
+      question={fadeIn(f, at("Which child"))}
+      options={[
+        fadeIn(f, at("crying child")),
+        fadeIn(f, at("quiet child")),
+        fadeIn(f, at("wait for the return")),
+      ]}
+    />
+  );
+};
+
+const s04_goodbye_hold_silent: React.FC = () => {
+  return <Choices question={1} options={[1, 1, 1]} hold />;
+};
+
+// Keep the EXACT same child and caregiver pair (hs2_toddler_a + hs2_caregiver_a)
+// across all three moments: Play (caregiver present beside rug & train), Separation, Reunion.
+function StudySteps({
+  play,
+  apart,
+  together,
+  title,
+  light,
+}: {
+  play: number;
+  apart: number;
+  together: number;
+  title: number;
+  light: number;
+}) {
+  return (
+    <>
+      {label("Strange Situation", 960, 153, 94, white, title)}
+      {label("Selected moments", 960, 285, 50, muted)}
+      {["Play", "Separation", "Reunion"].map((s, i) => {
+        const x = 100 + i * 615;
+        return (
+          <g key={s} opacity={[play, apart, together][i]}>
+            {i > 0 && (
+              <path
+                d={`M${x - 105} 577 h75 m-29 -30 30 30 -30 30`}
+                fill="none"
+                stroke={muted}
+                strokeWidth={10}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )}
+            <Room
+              x={x}
+              y={382}
+              w={490}
+              play={i === 0}
+              open={i === 2 ? 1 : 0}
+              dim={i === 1 ? 0.28 : 0}
+            />
+            {i === 2 && (
+              <rect
+                x={x - 6}
+                y={376}
+                width={502}
+                height={404}
+                fill="none"
+                stroke={teal}
+                strokeWidth={8 + light * 9}
+              />
+            )}
+            {label(s, x + 245, 862, 60, i === 2 ? teal : white)}
+          </g>
+        );
+      })}
+    </>
+  );
+}
+
+const s05_reunion_and_test: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const open = move(f, at("both caregivers"), 16);
+  const left = move(f, at("crying child"));
+  const right = move(f, at("quiet child"));
+  const firstTag = fadeIn(f, at("an observation")),
+    secondTag = fadeIn(f, at("observation too"));
+  const leftLive = move(f, at("Upset children"));
+  const rightLive = move(f, at("does not show"));
+  const wait = move(f, at("wait for the return"));
+  const evidence = fadeIn(f, at("reunion behavior"), 20);
+  const mary = fadeIn(f, at("Mary Ainsworth"));
+  const test = move(f, at("playroom test"), 13);
+  const play = fadeIn(f, at("playroom test"));
+  const apart = fadeIn(f, at("separations"));
+  const reunite = at("reunions");
+  const title = fadeIn(f, at("strange situation"));
+  return (
+    <Stage art="room">
+      {wait < 0.5 && (
+        <g opacity={1 - wait * 0.5}>
+          {[false, true].map((b) => {
+            const x = b ? 972 : 98,
+              show = b ? right : left,
+              active = b ? right : 1 - right;
+            const lit = b ? rightLive : leftLive,
+              tag = b ? secondTag : firstTag;
+            return (
+              <g key={String(b)}>
+                <Room
+                  x={x + 25 * left}
+                  y={177 + 164 * left}
+                  w={850 - 50 * left}
+                  b={b}
+                  open={open}
+                  dim={left * (0.53 - active * lit * 0.53)}
+                />
+                <g opacity={progress(left, 0.52, 0.48) * show * active}>
+                  <Room x={x + 25} y={66} w={219} b={b} dim={0.34} />
+                  {label("Goodbye observation", x + 532, 102, 45, muted, tag)}
+                  <rect x={x + 330} y={154} width={404} height={79} rx={40} fill={slate} />
+                  {label(b ? "Quiet child" : "Crying child", x + 532, 193, 44)}
+                  {label(
+                    b ? "Welcomes or avoids?" : "Calms or resists?",
+                    x + 425,
+                    286,
+                    53,
+                    white,
+                    b ? fadeIn(f, at("welcomes")) : fadeIn(f, at("respond differently")),
+                  )}
+                </g>
+              </g>
+            );
+          })}
+        </g>
+      )}
+      {wait >= 0.5 && test < 0.5 && (
+        <g>
+          <Room x={98} y={238} w={850} dim={0.46} />
+          <Room
+            x={972}
+            y={238}
+            w={850}
+            open={1}
+            dim={0.3 * (1 - evidence)}
+            edge={evidence > 0.25 ? teal : undefined}
+          />
+          {label("Goodbye observation", 523, 151, 59, muted, 1 - mary)}
+          {label("Reunion evidence", 1397, 151, 61, teal, evidence * (1 - mary))}
+        </g>
+      )}
+      {label(
+        "Mary Ainsworth and colleagues",
+        960,
+        151,
+        72,
+        white,
+        progress(mary, 0.98, 0.02) * (1 - progress(title, 0, 0.49)),
+      )}
+      {test >= 0.5 && (
+        <g>
+          <StudySteps
+            play={play}
+            apart={apart}
+            together={fadeIn(f, reunite)}
+            title={progress(title, 0.5, 0.5)}
+            light={pulse(f, reunite)}
+          />
+        </g>
+      )}
+    </Stage>
+  );
+};
+
+// Rounded full-color editorial illustration card inside each Strange Situation panel.
+function StudyCard({
+  id,
+  name,
+  cx,
+  y,
+  h,
+  opacity,
+}: {
+  id: string;
+  name: string;
+  cx: number;
+  y: number;
+  h: number;
+  opacity: number;
+}) {
+  if (opacity <= 0) return null;
+  const w = h * 1.5;
+  const x = cx - w / 2;
+  return (
+    <g opacity={opacity}>
+      <defs>
+        <clipPath id={id}>
+          <rect x={x} y={y} width={w} height={h} rx={14} />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${id})`}>
+        <Artwork name={name} x={cx} y={y} h={h} opacity={1} />
+      </g>
+      <rect x={x} y={y} width={w} height={h} rx={14} fill="none" stroke="rgba(248,250,252,0.16)" strokeWidth={2} />
+    </g>
+  );
+}
+
+// Reveal a percentage on the number and complete its caption on the pattern name.
+type Pattern = { frame: number; first: number; next?: number; value: number; name: number };
+const done: Pattern = { frame: 1, first: 1, next: 1, value: 1, name: 1 };
+function Patterns({
+  items,
+  year = 1,
+  sample = 1,
+  city = true,
+  families = 1,
+  limit = 0,
+  caution = 0,
+}: {
+  items: Pattern[];
+  year?: number;
+  sample?: number;
+  city?: boolean;
+  families?: number;
+  limit?: number;
+  caution?: number;
+}) {
+  const colors = [teal, amber, coral];
+  const intro = 1 - (items[0]?.frame ?? 0);
+  const extra = 90 * (1 - limit);
+  const pairH = lerp(218, 258, 1 - limit);
+  const arrowGap = lerp(38, 44, 1 - limit);
+  const pairTop = 304 + (extra > 0 ? 4 : 0);
+  const arrowTop = pairTop + pairH + 6;
+  const pairSecondTop = pairTop + pairH + arrowGap;
+  const singleH = lerp(318, 336, 1 - limit);
+  const singleTop = 289 + (518 + extra - singleH) / 2;
+
+  return (
+    <Stage art="study">
+      {label("Strange Situation · Illustrative reunion patterns", 960, 96 + 110 * intro, 61 + 5 * intro)}
+      {label(
+        "Ainsworth et al." +
+          (year > 0 ? " (1978)" : "") +
+          (sample > 0 ? (city ? " · 106 Baltimore-area infants" : " · 106 infants") : ""),
+        960,
+        174 + 153 * intro,
+        47 + 20 * intro,
+        white,
+      )}
+      {label("white, middle-class families", 960, 235 + 186 * intro, 40 + 10 * intro, muted, families, 500)}
+      {colors.map((c, i) => {
+        const x = 105 + i * 580,
+          cx = x + 275,
+          data = items[i];
+        const next = data?.next ?? 0;
+        return (
+          <g key={c}>
+            <rect
+              x={x}
+              y={289 + 215 * intro}
+              width={550}
+              height={606 - 215 * intro + extra}
+              rx={25}
+              fill={deep}
+              stroke="#485567"
+              strokeWidth={3}
+            />
+            {data && (
+              <>
+                <rect
+                  x={x}
+                  y={289 + 215 * intro}
+                  width={550}
+                  height={606 - 215 * intro + extra}
+                  rx={25}
+                  fill="none"
+                  stroke={c}
+                  strokeWidth={6}
+                  opacity={data.frame}
+                />
+                {i === 1 ? (
+                  <StudyCard
+                    id="clip-avoidant"
+                    name="study_avoidant_turn_away"
+                    cx={cx}
+                    y={singleTop}
+                    h={singleH}
+                    opacity={data.first}
+                  />
+                ) : (
+                  <>
+                    <StudyCard
+                      id={`clip-top-${i}`}
+                      name={i === 0 ? "study_secure_hug" : "study_resistant_cling"}
+                      cx={cx}
+                      y={pairTop}
+                      h={pairH}
+                      opacity={data.first}
+                    />
+                    <path
+                      d={`M${cx} ${arrowTop} v${arrowGap - 14} m-14 -14 14 14 14 -14`}
+                      stroke={c}
+                      strokeWidth={7}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      fill="none"
+                      opacity={next}
+                    />
+                    <StudyCard
+                      id={`clip-bot-${i}`}
+                      name={i === 0 ? "study_secure_play" : "study_resistant_push"}
+                      cx={cx}
+                      y={pairSecondTop}
+                      h={pairH}
+                      opacity={next}
+                    />
+                  </>
+                )}
+                <g opacity={data.value} transform={`translate(0 ${extra})`}>
+                  <rect x={x + 12} y={807} width={526} height={76} rx={14} fill={c} fillOpacity={0.16} />
+                  {label(
+                    (data.name > 0 ? ["Secure", "Avoidant", "Resistant"][i] + " · " : "") +
+                      ["66%", "22%", "12%"][i],
+                    cx,
+                    844,
+                    53,
+                    white,
+                  )}
+                </g>
+              </>
+            )}
+          </g>
+        );
+      })}
+      {label(
+        "One brief visit with one caregiver" + (caution > 0 ? ": not a fixed personality label" : ""),
+        960,
+        970,
+        46,
+        muted,
+        progress(limit, 0.65, 0.35),
+      )}
+    </Stage>
+  );
+}
+
+const s06_ainsworth_secure: React.FC = () => {
+  const { frame: f, at } = useScene();
+  return (
+    <Patterns
+      year={fadeIn(f, at("1978"))}
+      sample={fadeIn(f, at("106 infants"))}
+      city={f >= at("Baltimorea")}
+      families={fadeIn(f, at("white middle"))}
+      items={[
+        {
+          frame: move(f, at("one pattern"), 22),
+          first: fadeIn(f, at("greets the caregiver"), 16),
+          next: fadeIn(f, at("returns to play"), 11),
+          // The raw "66" token spans the 1.25 s pause. Speech resumes at 19.78 s.
+          value: fadeIn(f, at("66 percent", { offsetSec: 1.32 })),
+          name: fadeIn(f, at("secure")),
+        },
+      ]}
+    />
+  );
+};
+
+const s07_avoidant_resistant_limit: React.FC = () => {
+  const { frame: f, at } = useScene();
+  return (
+    <Patterns
+      items={[
+        done,
+        {
+          frame: fadeIn(f, at("second pattern")),
+          first: fadeIn(f, at("turns away"), 17),
+          value: fadeIn(f, at("22")),
+          name: fadeIn(f, at("avoidant")),
+        },
+        {
+          frame: fadeIn(f, at("third pattern")),
+          first: fadeIn(f, at("clings")),
+          next: fadeIn(f, at("pushing comfort away")),
+          value: fadeIn(f, at("12")),
+          name: fadeIn(f, at("resistant")),
+        },
+      ]}
+      limit={fadeIn(f, at("brief playroom visit"))}
+      caution={fadeIn(f, at("never a fixed"))}
+    />
+  );
+};
+
+// Reusable 8-tile checkmark + separate 65% combined summary bar display (used in s08 and faded out cleanly at s09 start).
+function CrossCulturalGraphic({
+  groupsFade,
+  captionStage,
+  tileFills,
+  divider,
+  barFill,
+  show65,
+  showSecureWord,
+  opacity = 1,
+}: {
+  groupsFade: number;
+  captionStage: 0 | 1 | 2 | 3;
+  tileFills: number[];
+  divider: number;
+  barFill: number;
+  show65: number;
+  showSecureWord: boolean;
+  opacity?: number;
+}) {
+  if (opacity <= 0) return null;
+  const tileLeft = 108,
+    tileW = 116,
+    tileH = 132,
+    tileStep = 138,
+    tileY = 446;
+  const rowRight = tileLeft + 7 * tileStep + tileW;
+  const rowCenter = (tileLeft + rowRight) / 2;
+  const captionText =
+    captionStage === 3
+      ? "Secure was most common in each group."
+      : captionStage === 2
+        ? "Secure was most common"
+        : captionStage === 1
+          ? "Secure"
+          : "";
+  const barX = 1448,
+    barW = 216,
+    barTop = 376,
+    barH = 424;
+  const barCenter = barX + barW / 2;
+  const fillH = barH * 0.65 * barFill;
+
+  return (
+    <g opacity={opacity}>
+      {captionStage > 0 && label(captionText, rowCenter, 368, 48, white)}
+      <g opacity={groupsFade}>
+        {tileFills.map((fillT, i) => {
+          const tx = tileLeft + i * tileStep;
+          return (
+            <g key={i}>
+              <rect
+                x={tx}
+                y={tileY}
+                width={tileW}
+                height={tileH}
+                rx={16}
+                fill={panel}
+                stroke={slate}
+                strokeWidth={3}
+              />
+              {fillT > 0 && (
+                <g opacity={fillT}>
+                  <rect x={tx} y={tileY} width={tileW} height={tileH} rx={16} fill={teal} />
+                  <path
+                    d={`M${tx + 33} ${tileY + 69} l18 19 34 -40`}
+                    fill="none"
+                    stroke={white}
+                    strokeWidth={11}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              )}
+            </g>
+          );
+        })}
+        {/* Clean bracket reading "8 country groups" underneath the 8 tiles */}
+        <path
+          d={`M${tileLeft + 10} 618 v22 H${rowRight - 10} v-22 M${rowCenter} 640 v22`}
+          fill="none"
+          stroke={muted}
+          strokeWidth={4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {label("8 country groups", rowCenter, 704, 42, muted, 1, 600)}
+      </g>
+
+      {/* Clean vertical divider keeping the 65% combined measure strictly separate (no shared baseline) */}
+      <g opacity={divider}>
+        <line x1={1282} y1={248} x2={1282} y2={900} stroke={slate} strokeWidth={4} />
+        <rect
+          x={barX}
+          y={barTop}
+          width={barW}
+          height={barH}
+          rx={14}
+          fill={deep}
+          stroke="#475569"
+          strokeWidth={3}
+        />
+        {fillH > 0 && (
+          <rect x={barX} y={barTop + barH - fillH} width={barW} height={fillH} rx={12} fill={teal} />
+        )}
+        {label(showSecureWord ? "65% secure" : "65%", barCenter, 316, 56, white, show65)}
+        {label("All infants in the study.", barCenter, 862, 38, muted, 1, 500)}
+      </g>
+    </g>
+  );
+}
+
+const s08_cross_cultural_support: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const year = fadeIn(f, at("1988"));
+  const hasAuthors = f >= at("Van");
+  const has32 = f >= at("32");
+  const has8 = f >= at("eight country");
+
+  const sourceLine = hasAuthors
+    ? "van IJzendoorn & Kroonenberg (1988)" +
+      (has32 ? " · 32 samples" : "") +
+      (has8 ? ", 8 country groups" : "")
+    : "1988";
+
+  const groupsFade = fadeIn(f, at("eight country"), 16);
+  const secureStart = at("secure pattern");
+  const mostStart = at("most common");
+  const eachStart = at("each of those");
+  const captionStage: 0 | 1 | 2 | 3 =
+    f >= eachStart ? 3 : f >= mostStart ? 2 : f >= secureStart ? 1 : 0;
+
+  const tileFills = Array.from({ length: 8 }, (_, i) => fadeIn(f, mostStart + i * 5, 10));
+  const divider = fadeIn(f, at("all infants"), 16);
+  const barFill = move(f, at("65"), 20);
+  const show65 = fadeIn(f, at("65"), 10);
+  const showSecureWord = f >= at("were secure");
+
+  return (
+    <Stage>
+      {label(sourceLine, 96, 104, 40, white, year, 600, "start")}
+      <CrossCulturalGraphic
+        groupsFade={groupsFade}
+        captionStage={captionStage}
+        tileFills={tileFills}
+        divider={divider}
+        barFill={barFill}
+        show65={show65}
+        showSecureWord={showSecureWord}
+      />
+    </Stage>
+  );
+};
+
+const s09_local_variation_limit: React.FC = () => {
+  const { frame: f, at } = useScene();
+  // Smoothly clear the s08 display right as Move 1 begins, keeping the quiet top-left source line.
+  const prevFade = 1 - fadeIn(f, 0, 18);
+  const heading = fadeIn(f, at("some samples"), 14);
+  const baseline = move(f, at("differed"), 30);
+
+  // Move 2: reveal BOTH horizontal bars and ALL bar labels TOGETHER on the shared vertical baseline.
+  // Exact Table 2 proportion: 102.4 (Between countries) vs 146.2 (Within countries) -> 1024 px vs 1462 px (~1.43:1).
+  const barsFade = fadeIn(f, at("Overall"), 12);
+  const barsGrow = move(f, at("Overall"), 36);
+  const withinFocus = pulse(f, at("within countries"), 32);
+  const betweenFocus = pulse(f, at("between"), 24);
+
+  const axisX = 160;
+  const barX = axisX + 3;
+  const betweenW = 1024 * barsGrow;
+  const withinW = 1462 * barsGrow;
+
+  return (
+    <Stage>
+      {label("van IJzendoorn & Kroonenberg (1988)", 96, 104, 40, muted, 1, 600, "start")}
+      <CrossCulturalGraphic
+        groupsFade={1}
+        captionStage={3}
+        tileFills={Array(8).fill(1)}
+        divider={1}
+        barFill={1}
+        show65={1}
+        showSecureWord
+        opacity={prevFade}
+      />
+      {label("How much attachment mixes varied", 960, 248, 58, white, heading)}
+      {baseline > 0 && (
+        <path
+          d={`M${axisX} 376 v${baseline * 498}`}
+          stroke={white}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+      )}
+      {barsFade > 0 && (
+        <g opacity={barsFade}>
+          {label("Between countries", 188, 430, 48, white, 1, 700, "start")}
+          <rect
+            x={barX}
+            y={472}
+            width={betweenW}
+            height={104}
+            rx={10}
+            fill={slateBar}
+            stroke={white}
+            strokeWidth={betweenFocus > 0.05 ? 4 : 0}
+            strokeOpacity={0.65 * betweenFocus}
+          />
+          {label("Within countries", 188, 654, 48, white, 1, 700, "start")}
+          <rect
+            x={barX}
+            y={696}
+            width={withinW}
+            height={104}
+            rx={10}
+            fill={skyBlue}
+            stroke={white}
+            strokeWidth={withinFocus > 0.05 ? 5 : 0}
+            strokeOpacity={0.7 * withinFocus}
+          />
+          {label("samples inside the same country", 188, 844, 40, muted, 1, 500, "start")}
+        </g>
+      )}
+    </Stage>
+  );
+};
+
+const s10_playroom_close: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const compare = move(f, at("strange situation"), 21);
+  const scopeOne = fadeIn(f, at("one visit"), 14) * (1 - fadeIn(f, at("Different groups"), 10));
+  const scopeGroups = fadeIn(f, at("Different groups"), 14) * (1 - fadeIn(f, at("caregiver comes back"), 10));
+  const light = move(f, at("caregiver comes back"), 18);
+  const look = fadeIn(f, at("watch how"));
+  return (
+    <Stage art="room">
+      <Room x={lerp(470, 98, compare)} y={lerp(185, 185, compare)} w={lerp(980, 850, compare)} dim={0.41} />
+      {label(
+        "Goodbye alone" + (f >= at("unclear") ? ": unclear" : ""),
+        lerp(960, 523, compare),
+        114,
+        54,
+        muted,
+      )}
+      <g opacity={progress(compare, 0.84, 0.16)}>
+        <Room
+          x={lerp(1490, 972, compare)}
+          y={185}
+          w={850}
+          smile
+          open={1}
+          dim={0.22 * (1 - light)}
+          edge={light > 0.2 ? teal : undefined}
+        />
+        {scopeOne > 0 && (
+          <g opacity={scopeOne}>
+            {label("Strange Situation: one visit gives", 1397, 926, 38, muted, 1, 500)}
+            {label("evidence with that caregiver", 1397, 974, 38, muted, 1, 500)}
+          </g>
+        )}
+        {scopeGroups > 0 &&
+          label("Different groups can show different mixes", 1397, 948, 38, muted, scopeGroups, 500)}
+        {label("Reunion" + (look > 0 ? ": watch response to comfort" : ""), 1397, 114, 46, white, light)}
+      </g>
+    </Stage>
+  );
+};
+
+const s11_end_card: React.FC = () => {
+  return (
+    <SceneFrame>
+      <EndCard
+        accentHex={teal}
+        enterAtFrame={-12}
+        liftBeforeReveal
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        initialHeadlineY={459}
+        headlineFontSize={61}
+        headlineMaxWidth={1640}
+        stripTop={266}
+        rowGap={14}
+        rowPadding="20px 24px 20px 34px"
+        hereFontSize={42}
+        otherFontSize={36}
+        otherLabelMuted
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_playroom_hook,
+  s02_attachment_loop,
+  s03_goodbye_hold_prompt,
+  s04_goodbye_hold_silent,
+  s05_reunion_and_test,
+  s06_ainsworth_secure,
+  s07_avoidant_resistant_limit,
+  s08_cross_cultural_support,
+  s09_local_variation_limit,
+  s10_playroom_close,
+  s11_end_card,
+};

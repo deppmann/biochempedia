@@ -1,0 +1,542 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, easeInOutCubic, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+// Strict non-overlapping film-wide color role map:
+// - navy: intact speech, titles, ear-to-brain outlines, countdown rings, 19 listener dots + labels
+// - gold / cream: STRICTLY outside masking noise bursts ONLY
+// - teal / mint: intact/restored speech sound clues, title underline, term pill, restored underlines
+// - plum / lavender: stored word knowledge ("Words you know") across Scenes 5 and 11
+// - slate / gray: removed 0.12 s slice, flat gray "quiet" gap, "_" break, 1 slate dot, frames/tags
+const paper = "#F8FAFC", navy = "#1B2A4A", teal = "#0F766E", gold = "#D97706";
+const plum = "#5B21B6", slate = "#64748B", gray = "#CBD5E1", mint = "#CCFBF1", cream = "#FEF3C7";
+const move = (f: number, start: number, length = 14) => easeInOutCubic(progress(f, start, length));
+const beat = (f: number, start: number, length = 34) => Math.sin(Math.PI * progress(f, start, length));
+type Child = {children?: React.ReactNode};
+
+const Page = ({ children, art }: Child & {art?: string}) => {
+  const {mediaSrc} = useScene();
+  // Leave the opening art table's left edge clear of the 0-3 s STEMhop bottom-left mark.
+  const opening = art === "opening";
+  return <SceneFrame background={paper}>
+    {art && <Img src={mediaSrc("art_table_" + art + ".png")!} style={{position:"absolute",
+      left:opening ? 160 : 0, top:opening ? 90 : 55,
+      width:opening ? 1760 : 1920, height:opening ? 990 : 1080}}/>}
+    <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0}}>
+      {children}
+    </svg>
+  </SceneFrame>;
+};
+
+const Text = ({x, y, size=52, ink=navy, align="middle", weight=700, children}: Child & {
+  x:number; y:number; size?:number; ink?:string; align?:string; weight?:number;
+}) => <text x={x} y={y} textAnchor={align} fontSize={size} fontWeight={weight} fill={ink}>{children}</text>;
+
+const Tag = ({x,y,w,h=70,fill="#E7EDF4",ink=navy,size=40,border="none",children}:Child & {
+  x:number; y:number; w:number; h?:number; fill?:string; ink?:string; size?:number; border?:string;
+}) => <g>
+  <rect x={x-w/2} y={y-h/2} width={w} height={h} rx={h/2} fill={fill} stroke={border} strokeWidth={4}/>
+  <Text x={x} y={y+size*.34} size={size} ink={ink}>{children}</Text>
+</g>;
+
+const Schematic = ({x=1756,y=116}:{x?:number;y?:number}) =>
+  <Text x={x} y={y} align="end" ink={slate} weight={500} size={38}>Schematic</Text>;
+
+const Stroke = ({d,color=navy,width=8,t=1,opacity=1}:{
+  d:string;color?:string;width?:number;t?:number;opacity?:number;
+}) =>
+  t<=0 ? null : <path d={d} fill="none" stroke={color} strokeWidth={width} opacity={opacity}
+    strokeLinecap="round" strokeLinejoin="round" pathLength={1}
+    strokeDasharray={t<1 ? t+" 1" : undefined} />;
+
+// All speech diagrams use the same stationary envelope. Editing a slice never
+// changes the surrounding sound. The only variation is the drawn extent.
+const Wave = ({x,y,w,h,t=1,cut=0,gap=0,ink=navy,step=15}:{
+  x:number;y:number;w:number;h:number;t?:number;cut?:number;gap?:number;ink?:string;step?:number;
+}) => {
+  const count = Math.floor(w/step);
+  let d = "";
+  for(let i=0;i<count && i<count*t;i++){
+    const u=(i+.5)/count, px=x+u*w;
+    if(gap && Math.abs(px-cut)<gap/2+step*.29) continue;
+    const env=.18+.82*Math.pow(Math.sin(u*15.7+.22),2);
+    const amp=h*.45*env*(.42+.58*Math.pow(Math.cos(i*1.72+.4),2)) + 2;
+    d+="M"+px+" "+(y-amp)+"v"+(amp*2);
+  }
+  return d ? <Stroke d={d} color={ink} width={step*.62}/> : null;
+};
+
+// An irregular, solid silhouette distinguishes outside noise from speech
+// even when the two are drawn at the same time.
+const Burst = ({x,y,w,h}:{x:number;y:number;w:number;h:number}) =>
+  <g transform={`translate(${x} ${y}) scale(${w/100} ${h/100})`}>
+    <path fill={gold} d="M-50 -4 L-45 -14 -40 -8 -34 -35 -27 -11 -22 -24 -16 -13 -9 -49 -3 -22 3 -37 10 -12 17 -28 22 -9 30 -42 36 -14 40 -23 45 -6 50 -4 50 5 43 14 39 7 33 32 27 12 19 48 13 14 8 28 1 8 -6 39 -12 9 -18 24 -23 12 -29 44 -35 8 -41 22 -45 7 -50 4Z"/>
+  </g>;
+
+const Example = () => <Tag x={320} y={102} w={426} size={38}>Everyday example</Tag>;
+
+const s01_hook_topic = () => {
+  const {at,frame:f}=useScene();
+  const clatter=at("clatters"), whole=at("word still sounds whole"), ask=at("When can");
+  const about=at("This is about"), title=move(f,at("phonemic restoration"),17);
+  const clearBeforeTitle=1-move(f,about,12);
+  const noise=move(f,clatter,7)*(1-move(f,whole,24));
+  return <Page art="opening">
+    <g opacity={clearBeforeTitle}><Example/></g>
+    <g opacity={move(f,clatter)*clearBeforeTitle}>
+      <Schematic x={1756} y={116}/>
+    </g>
+    <g opacity={noise}>
+      <Burst x={1090} y={534} w={142} h={184}/>
+    </g>
+    <Stroke d="M917 534H1264" width={8} t={move(f,clatter,36)}/>
+    <Wave x={919} y={534} w={344} h={94} step={12} t={move(f,clatter,36)}/>
+    <g opacity={move(f,at("sounds whole"),12)*clearBeforeTitle}>
+      <Tag x={1120} y={404} w={310} h={68} fill="#E7EDF4" ink={navy} size={38}>Sounds whole</Tag>
+    </g>
+    <g opacity={move(f,ask,12)*clearBeforeTitle}>
+      <Text x={960} y={236} size={74}>When can it sound whole?</Text>
+    </g>
+    <g opacity={title}>
+      <Text x={960} y={192} size={148}>Phonemic Restoration</Text>
+      <Stroke d="M242 241H1678" color={teal} width={12} t={title}/>
+    </g>
+  </Page>;
+};
+
+// The reference word and the recording use one coordinate system. This
+// places the first s, both cut edges, and the replacement at the same x.
+const slot=807, span=156;
+const letters="legislatures".split("");
+const Word = ({missing=0,clue=0,restore=0,size=137}:{
+  missing?:number;clue?:number;restore?:number;size?:number;
+}) =>
+  <g>
+    {letters.map((letter,i)=><g key={i} opacity={i===4 ? 1-missing : 1}>
+      <Text x={slot+(i-4)*(i===3||i===5 ? 84:102)} y={0} size={size}
+        ink={i===4 && restore ? teal : navy}>{letter}</Text>
+    </g>)}
+    {clue>0 && <g opacity={clue}>
+      <Stroke d="M346 46H727 M887 46H1570" color={teal} width={10}/>
+    </g>}
+  </g>;
+
+const Warren = ({year=true,name=true,settle=1,showSchematic=true}:{
+  year?:boolean;name?:boolean;settle?:number;showSchematic?:boolean;
+}) => <g>
+  <Text x={(name?460:774)*(1-settle)+120*settle} y={596-460*settle} size={152-78*settle} align="start">
+    {name ? "Warren, " : ""}{year ? "1970" : ""}
+  </Text>
+  <Tag x={960+230*move(settle,0,.65)} y={326-216*move(settle,0,.52)} w={386} size={39}>Study recording</Tag>
+  {showSchematic && <g opacity={settle}><Schematic/></g>}
+</g>;
+
+type RecordProps = {
+  draw?:number; word?:number; select?:number; duration?:boolean; pointer?:number;
+  lift?:number; cough?:number; rise?:number; quiet?:number; quietFocus?:number;
+  clue?:number; compact?:number;
+};
+const Recording = ({draw=1,word=1,select=0,duration=false,pointer=0,lift=1,
+  cough=0,rise=0,quiet=0,quietFocus=0,clue=0,compact=0}:RecordProps) => {
+  const waveY=quiet>0 ? 412 : 365, baseline=612;
+  const cutX=slot-span/2;
+  const track=<g>
+    <Wave x={202} w={1516} y={waveY} h={quiet>0 ? 186 : 226} t={draw}/>
+    <g transform={`translate(0 ${baseline})`} opacity={word}><Word clue={clue}/></g>
+  </g>;
+  return <g transform={`translate(${134.4*compact} ${-16*compact}) scale(${1-.14*compact})`}>
+    <defs>
+      <clipPath id="uncut"><rect x={150} y={200} width={cutX-150} height={495}/>
+        <rect x={cutX+span} y={200} width={1700-cutX-span} height={495}/></clipPath>
+      <clipPath id="splice"><rect x={cutX} y={207} width={span} height={460}/></clipPath>
+    </defs>
+    <rect x={158} y={222} width={1604} height={452} rx={38} fill="white" stroke="#DCE4ED" strokeWidth={4}/>
+    <g clipPath="url(#uncut)">{track}</g>
+    <g opacity={select}>
+      <rect x={cutX} y={237} width={span} height={416} rx={6} fill={gray} opacity={0.45}/>
+      <Stroke d="M729 634V231H885V634" color={slate} width={5}/>
+    </g>
+    {lift<1 && <g transform={`translate(0 ${-290*lift})`} opacity={1-move(lift,.65,.35)}>
+      {/* Neutral slate/gray tint for the removed 0.12 s slice (never teal/cyan) */}
+      <rect x={cutX} y={236} width={span} height={416} rx={10} fill={gray} opacity={select*0.6}/>
+      <g clipPath="url(#splice)">{track}</g>
+    </g>}
+    <g opacity={pointer}>
+      <Stroke d="M807 726V656M786 677L807 656L828 677" width={10}/>
+    </g>
+    {duration && <g>
+      <Stroke d="M729 672V688H885V672" width={5} color={slate}/>
+      <Text x={slot} y={748} size={54}>0.12 s</Text>
+    </g>}
+    {cough>0 && <g opacity={cough} transform={`translate(0 ${-rise})`}>
+      <rect x={cutX} y={244} width={span} height={242} rx={14} fill={cream}/>
+      <Burst x={slot} y={waveY} w={span} h={210}/>
+    </g>}
+    {quiet>0 && <g opacity={quiet}>
+      {/* 'quiet' placed cleanly ABOVE the waveform/flat-gray-bar layer */}
+      <Text x={slot} y={292} size={50} ink={slate}>quiet</Text>
+      <rect x={cutX+6-8*quietFocus} y={waveY-14-4*quietFocus} width={span-12+16*quietFocus}
+        height={28+8*quietFocus} rx={6} fill={gray} stroke={quietFocus>0.05 ? slate : "none"} strokeWidth={3}/>
+    </g>}
+  </g>;
+};
+
+// Re-created listening-demo UI shared cleanly across s02 Move 5, s03, s06 Move 2, and s07.
+// Shows ONLY "Listen: re-created example", an unmarked horizontal DARK NAVY sound bar
+// (zero spot marker), and the two equal unselected choice pills.
+const ListenDemo = ({
+  show=1, barProgress=0, active=false, optA=1, optB=1, pulseA=0, pulseB=0,
+}:{
+  show?:number; barProgress?:number; active?:boolean;
+  optA?:number; optB?:number; pulseA?:number; pulseB?:number;
+}) => {
+  const barX=340, barY=430, barW=1300, barH=26;
+  const fillW=Math.max(0, Math.min(1, barProgress)) * barW;
+  return <g opacity={show}>
+    <Tag x={378} y={102} w={560} h={70} size={38} fill="#E7EDF4" ink={navy}>Listen: re-created example</Tag>
+    {/* Clean unmarked audio playback bar card */}
+    <rect x={210} y={345} width={1500} height={170} rx={36} fill="white" stroke="#DCE4ED" strokeWidth={4}/>
+    {/* Minimalist speaker icon at left */}
+    <g transform="translate(262 430)">
+      <path d="M0 -14 H16 L34 -30 V30 L16 14 H0 Z" fill={navy}/>
+      {active && <>
+        <path d="M46 -14 Q56 0 46 14" fill="none" stroke={navy} strokeWidth={5} strokeLinecap="round" opacity={0.75}/>
+        <path d="M58 -24 Q74 0 58 24" fill="none" stroke={navy} strokeWidth={5} strokeLinecap="round" opacity={0.45}/>
+      </>}
+    </g>
+    {/* Track background + smooth DARK NAVY progress fill (ZERO spot mark or notch) */}
+    <rect x={barX} y={barY-barH/2} width={barW} height={barH} rx={barH/2} fill="#E2E8F0"/>
+    {fillW > 0 && <rect x={barX} y={barY-barH/2} width={Math.max(barH, fillW)} height={barH} rx={barH/2} fill={navy}/>}
+    <circle cx={barX + fillW} cy={barY} r={active ? 22 : 18} fill={navy}/>
+    {/* Two equal unselected choice pills */}
+    {[
+      { label: "Heard a break", a: optA, pulse: pulseA, x: 615 },
+      { label: "Sounded unbroken", a: optB, pulse: pulseB, x: 1305 },
+    ].map((opt, i) => <g key={i} opacity={opt.a} transform={`translate(0 ${18*(1-opt.a)})`}>
+      <Tag x={opt.x} y={662} w={540} h={110} size={50} fill="white" border={slate}>{opt.label}</Tag>
+      <rect x={opt.x-270} y={662-55} width={540} height={110} rx={55} fill="none" stroke={navy}
+        strokeWidth={8} opacity={opt.pulse}/>
+    </g>)}
+  </g>;
+};
+
+const s02_warren_setup_hold1 = () => {
+  const {frame:f,at}=useScene();
+  const cut=at("cut out"), lift=at("took the first"), cough=at("cough into");
+  const listen=at("Listen"), optA=at("a break"), optB=at("every speech sound");
+  const settle=move(f,at("recorded"),20);
+  const hideWarren=1-move(f,listen,12);
+  const showDemo=move(f,listen+8,12);
+  return <Page>
+    <g opacity={hideWarren}>
+      <Warren year={f>=at("1970")} name={f>=at("Warren")} settle={settle}/>
+      <g opacity={move(settle,.87,.13)}>
+        <Recording draw={move(f,at("recorded")+15,34)} word={move(f,at("legislatures"))}
+          pointer={move(f,at("legislatures")+15)*(1-move(f,cut))}
+          select={move(f,cut)*(1-move(f,cough))} duration={f>=at("twelve")}
+          lift={move(f,lift,70)} cough={move(f,cough,10)} rise={119*(1-move(f,cough,22))}/>
+      </g>
+    </g>
+    <ListenDemo show={showDemo} barProgress={0} active={false}
+      optA={move(f,optA,8)} optB={move(f,optB,8)}
+      pulseA={beat(f,optA,22)} pulseB={beat(f,optB,22)}/>
+  </Page>;
+};
+
+// Silent-narration listening Hold (7.0 s) shared by s03_hold1_cough and s07_hold2_quiet.
+// Sound bar runs smoothly from 0.8 s to 5.6 s (zero spot marker at 3.8 s).
+// Unnumbered DARK NAVY circular countdown ring sweeps smoothly through 7.0 s below the pills.
+const ListenHold = () => {
+  const {sec}=useScene();
+  const barProgress=Math.max(0, Math.min(1, (sec - 0.8) / (5.6 - 0.8)));
+  const active=sec >= 0.8 && sec <= 5.6;
+  return <SceneFrame background={paper}>
+    <svg width={1920} height={1080}>
+      <ListenDemo show={1} barProgress={barProgress} active={active} optA={1} optB={1}/>
+    </svg>
+    <CountdownRing x={894} y={818} size={132} strokeWidth={10} color={navy} trackColor={gray} opacity={1}/>
+  </SceneFrame>;
+};
+
+const s03_hold1_cough = () => <ListenHold/>;
+
+const s04_payoff1_cough = () => {
+  const {frame:f,at}=useScene();
+  const up=move(f,at("S sound"),22)*(1-move(f,at("remake"),22));
+  const toStudy=at("If the word");
+  const study=move(f,toStudy,18);
+  const shift=move(f,toStudy,38);
+  const group=at("19"), last=at("20 said");
+  const one=at("One of"), wrong=at("wrong sound"), nobody=at("Nobody");
+  return <Page>
+    <Schematic/>
+    <g opacity={1-study}>
+      <Tag x={330} y={102} w={450} h={70} size={38} fill="#E7EDF4" ink={navy}>Re-created example</Tag>
+    </g>
+    <g opacity={study}>
+      <Warren showSchematic={false}/>
+    </g>
+    <g transform={`translate(0 ${-10*shift})`}>
+      <Recording cough={1} duration={false} rise={130*up} select={up} compact={shift}/>
+    </g>
+    {f>=group && <g>
+      {/* 20-dot grid: 19 DARK NAVY dots (never orange) + 1 NEUTRAL SLATE dot at right */}
+      {Array.from({length:20},(_,i)=>{
+        const x=134+84*(i%10), y=682+74*Math.floor(i/10);
+        return <circle key={i} cx={x} cy={y} r={24} fill={i===19?slate:navy}
+          opacity={i===19?move(f,last,7):move(f,group+i*.83,5)}/>;
+      })}
+      <circle cx={890} cy={756} r={34+beat(f,one)*3} fill="none" stroke={slate} strokeWidth={6} opacity={move(f,one)}/>
+      {/* Left-aligned beneath the 19 navy dots */}
+      <Text x={110} y={874} size={58} ink={navy} align="start">{f>=last?"19 of 20":"19"}</Text>
+      <g opacity={move(f,at("all the speech"))}>
+        <Text x={110} y={934} size={38} ink={navy} align="start" weight={600}>Reported all sounds present</Text>
+        <rect x={1120} y={644} width={690} height={164} rx={36} fill="white" stroke={navy}
+          strokeWidth={4+beat(f,nobody)*6}/>
+        <Text x={1465} y={754} size={96} ink={navy}>legislatures</Text>
+      </g>
+      {/* Aligned farther right directly beneath the single slate dot (x=890), >= 90px gap from left callout */}
+      {f>=one && <Text x={890} y={874} size={56} ink={slate} align="middle">{f>=at("20 picked")?"1 of 20":"1"}</Text>}
+      <g opacity={move(f,wrong)}>
+        <Text x={890} y={934} size={38} ink={slate} align="middle" weight={600}>Wrong sound missing</Text>
+      </g>
+      <g opacity={move(f,at("placed the cough"),9)}>
+        <Tag x={1465} y={914} w={610} h={84} size={42}>Cough spot missed by all</Tag>
+      </g>
+    </g>}
+  </Page>;
+};
+
+// A large ear and a side view of the brain frame the two paths. The
+// incoming waveform stays edited even when the perceived letter returns.
+const Ear = () => <g transform="translate(193 226)">
+  <path d="M24 147C1 43 78 -8 162 8C252 23 283 126 230 199C198 241 178 236 165 290C149 363 51 341 62 273"
+    fill="#E7EDF4" stroke={navy} strokeWidth={13} strokeLinecap="round"/>
+  <Stroke d="M72 133C57 74 111 39 162 61C218 85 212 142 183 171M118 62C164 105 124 118 130 158C135 191 173 185 143 221C125 243 95 226 107 260" width={12}/>
+  <Stroke d="M34 179Q80 178 71 216" width={13}/>
+</g>;
+const Brain = () => <g transform="translate(1230 202)">
+  <path d="M247 247C241 281 268 326 301 351L338 339L310 277Q389 311 428 248
+    C507 243 520 158 472 128Q462 62 398 63Q373 10 304 28Q260 -8 205 24
+    Q137 2 106 56Q33 56 35 121C-20 165 17 246 85 232Q108 269 160 251Q201 282 247 247Z"
+    fill="#E7EDF4" stroke={navy} strokeWidth={13} strokeLinejoin="round"/>
+  <Stroke d="M35 121Q64 101 94 124M106 56Q105 95 149 96Q194 99 181 146M205 24Q234 68 204 89M304 28Q310 94 264 111Q225 124 242 161M398 63Q341 66 352 119Q359 157 316 165M472 128Q428 109 410 149M85 232Q70 181 137 172M160 251Q155 207 210 206C265 205 241 181 293 199Q331 212 376 189Q421 171 437 210M247 247Q265 223 307 241Q373 266 428 248" width={10}/>
+</g>;
+
+const s05_two_clues_term = () => {
+  const {frame:f,at}=useScene();
+  const sound=move(f,at("rest of the spoken"),65), memory=move(f,at("words you already"),80);
+  const meet=move(f,at("those clues"),26), fill=move(f,at("fill the gap"),21);
+  const cover=beat(f,at("outside noise"),64)+beat(f,at("noise could cover"),36);
+  const name=move(f,at("phonemic restoration"),14);
+  return <Page>
+    <Schematic/><Ear/><Brain/>
+    <Wave x={202} w={1516} y={718} h={184} cut={slot} gap={span}/>
+    <rect x={729} y={613} width={span} height={210} rx={15} fill={cream}/>
+    <Burst x={slot} y={718} w={span} h={172+32*cover}/>
+    <g transform="translate(0 968)"><Word missing={1-fill} restore={1} clue={beat(f,at("sound clues"),50)}/></g>
+    {/* Clean unbranched DEEP TEAL arrow from spoken word to brain */}
+    <Stroke d="M498 618Q568 326 1185 344" color={teal} width={14} t={sound}/>
+    <g opacity={move(sound,.87,.13)}>
+      <Stroke d="M1142 313L1185 344L1142 375" color={teal} width={14}/>
+      <Text x={852} y={292} size={54} ink={teal}>Sounds you hear</Text>
+    </g>
+    {/* Clean DEEP PLUM arrow for "Words you know" (distinct from gold noise) */}
+    <Stroke d="M1380 444Q1110 412 846 582" color={plum} width={14} t={memory}/>
+    <g opacity={move(f,at("know can"))}>
+      <Text x={1226} y={592} size={54} ink={plum}>Words you know</Text>
+    </g>
+    <g opacity={move(memory,.85,.15)}>
+      <Stroke d="M864 538L846 582L898 585" color={plum} width={14}/>
+    </g>
+    {/* Separate clean smooth DEEP TEAL connecting path from intact spoken word to gap (no mid-shaft Y-branch) */}
+    <Stroke d="M582 616Q664 504 768 582" color={teal} width={13} t={meet}/>
+    <g opacity={move(meet,.82,.18)}>
+      <Stroke d="M722 586L768 582L752 538" color={teal} width={13}/>
+    </g>
+    <Stroke d="M717 844H897" color={teal} t={fill} width={12}/>
+    {/* Formal term pill raised high with generous vertical breathing room above "Sounds you hear" */}
+    <g opacity={name}>
+      <Tag x={960} y={114} w={840} h={108} fill={teal} ink="white" size={66}>phonemic restoration</Tag>
+    </g>
+  </Page>;
+};
+
+const s06_quiet_setup_hold2 = () => {
+  const {frame:f,at}=useScene();
+  const listen=at("Listen"), optA=at("a break"), optB=at("every speech sound");
+  const hideWarren=1-move(f,listen,12);
+  const showDemo=move(f,listen+8,12);
+  return <Page>
+    <g opacity={hideWarren}>
+      <Warren/>
+      {/* Direct separate quiet version of the aligned track (no lifting cough burst) */}
+      <Recording cough={0} quiet={move(f,0,14)} quietFocus={beat(f,at("silence"),34)} duration={false}/>
+    </g>
+    <ListenDemo show={showDemo} barProgress={0} active={false}
+      optA={move(f,optA,8)} optB={move(f,optB,8)}
+      pulseA={beat(f,optA,22)} pulseB={beat(f,optB,22)}/>
+  </Page>;
+};
+
+const s07_hold2_quiet = () => <ListenHold/>;
+
+// The completed comparison carries through the s08 -> s09 scene cut.
+// The quiet card separates four distinct vertical layers top to bottom:
+// (1) "quiet" label cleanly above the gap, (2) visible flat gray bar inside the cut,
+// (3) uncrowded downward pointer arrow, (4) "legi_latures" with its "_" break mark.
+// All layers and the "quiet" label scale proportionally when framed left in s09.
+const Comparison = ({fold=1,box=0,slide=0,missing=1,breakAt=1,point=1,clue=0,focus=0}:{
+  fold?:number;box?:number;slide?:number;missing?:number;breakAt?:number;point?:number;clue?:number;focus?:number;
+}) => {
+  const scale=1-.37*slide; // 1.0 -> 0.63 (58 * 0.63 = 36.54px >= 36px)
+  const tx=22*slide, ty=145*slide;
+  // Interpolate quiet card cleanly from expanded (fold=0) to stacked below cough card (fold=1)
+  const qCardY=222 + 260*fold;       // 222 -> 482
+  const qCardH=560 - 130*fold;       // 560 -> 430
+  const quietTextY=qCardY + 72 - 6*fold; // 294 -> 548 (cleanly above wave top!)
+  const waveY=qCardY + 186 - 32*fold;    // 408 -> 636
+  const waveH=166 - 52*fold;             // 166 -> 114 (top = 325 -> 579, well below quietTextY descender!)
+  const arrowTop=waveY + 40 - 2*fold;    // 448 -> 674
+  const arrowBot=qCardY + 340 - 64*fold; // 562 -> 758
+  const wordY=qCardY + 474 - 88*fold;    // 696 -> 868
+  const wordSize=132 - 12*fold;          // 132 -> 120
+  return <g transform={`translate(${tx} ${ty}) scale(${scale})`}>
+    {/* Outer framing box in s09 */}
+    <rect x={125} y={168} width={1670} height={766} rx={42} fill="none" stroke={slate} strokeWidth={6} opacity={box}/>
+    {/* Compact faded WARM GOLD cough row cleanly above quiet row when fold -> 1 */}
+    <g opacity={move(fold,.82,.18)*.82}>
+      <rect x={158} y={188} width={1604} height={272} rx={32} fill="white" stroke="#DCE4ED" strokeWidth={4}/>
+      <Wave x={202} w={1516} y={266} h={112} cut={slot} gap={span}/>
+      <Burst x={slot} y={266} w={span} h={108}/>
+      <g transform="translate(0 424)"><Word size={116}/></g>
+    </g>
+    {/* Active quiet card with 4 cleanly separated vertical layers */}
+    <rect x={158} y={qCardY} width={1604} height={qCardH} rx={38} fill="white" stroke="#DCE4ED" strokeWidth={4}/>
+    {/* Layer 1: 'quiet' label cleanly above the gap (constant 58px scales proportionally with card) */}
+    <Text x={slot} y={quietTextY} size={58} ink={slate}>quiet</Text>
+    {/* Layer 2: waveform + clearly visible flat NEUTRAL GRAY bar inside the cut */}
+    <Wave x={202} w={1516} y={waveY} h={waveH} cut={slot} gap={span}/>
+    <rect x={slot-(span-12)/2-8*focus} y={waveY-14-4*focus} width={(span-12)+16*focus}
+      height={28+8*focus} rx={6} fill={gray} stroke={focus>0.05 ? slate : "none"} strokeWidth={3}/>
+    {/* Layer 3: uncrowded downward pointer arrow */}
+    <g opacity={point}>
+      <Stroke d={`M${slot} ${arrowTop}V${arrowBot} M${slot-22} ${arrowBot-22}L${slot} ${arrowBot}L${slot+22} ${arrowBot-22}`}
+        color={slate} width={9}/>
+    </g>
+    {/* Layer 4: perceived word 'legi_latures' with '_' break mark */}
+    <g transform={`translate(0 ${wordY})`}>
+      <Word missing={missing} clue={clue} size={wordSize}/>
+      <Stroke d="M743 4H871" width={14} color={slate} t={breakAt}/>
+    </g>
+  </g>;
+};
+
+const s08_payoff2_quiet = () => {
+  const {frame:f,at}=useScene();
+  const toStudy=at("In the study");
+  const study=move(f,toStudy,16);
+  const clue=move(f,at("sounds around"),18)*(1-move(f,toStudy,14));
+  const fold=move(f,at("Quiet leaves"),30);
+  const miss=move(f,at("missing sound"),16);
+  return <Page>
+    <Schematic/>
+    <g opacity={1-study}>
+      <Tag x={330} y={102} w={450} h={70} size={38} fill="#E7EDF4" ink={navy}>Re-created example</Tag>
+    </g>
+    <g opacity={study}>
+      <Warren showSchematic={false}/>
+    </g>
+    <Comparison fold={fold} clue={clue} missing={miss}
+      focus={beat(f,at("S itself"),44)+beat(f,at("silence"),44)}
+      breakAt={move(f,at("missing sound"),18)} point={move(f,at("location"),15)}/>
+  </Page>;
+};
+
+const s09_warren_limit_replication = () => {
+  const {frame:f,at}=useScene();
+  const box=move(f,at("this one"),22);
+  const slide=move(f,at("test alone"),58);
+  const still=at("Still");
+  const vary=move(f,at("vary"),26);
+  // Gently vary calm teal underline intensity across the three tracks during the final sentence
+  const trackWeights=[10, 7, 5];
+  const trackOpacities=[1, 0.72, 0.45];
+  return <Page>
+    <Warren/>
+    <Comparison fold={1} box={box} slide={slide}/>
+    <g opacity={move(f,at("this recording"))}>
+      <Text x={960-334*slide} y={1000-200*slide} size={56}>This recording</Text>
+    </g>
+    {/* Begin revealing "Later tests" and all three schematic tracks right at "Still, decades..." */}
+    <g opacity={move(f,still,14)}>
+      <Text x={1510} y={288} size={58}>Later tests</Text>
+    </g>
+    {[0,1,2].map(i=>{
+      const show=move(f,still+i*10,18);
+      const lineW=8 + (trackWeights[i]-8)*vary;
+      const lineOp=1 + (trackOpacities[i]-1)*vary;
+      return <g key={i} opacity={show} transform={`translate(${-30*(1-show)} ${410+154*i})`}>
+        <Wave x={1225} y={0} w={570} h={108} gap={92} cut={1425} step={11}/>
+        <Burst x={1425} y={0} w={92} h={102}/>
+        {vary>0 && i===0 && <Stroke d="M1238 62H1782" width={18} color={mint} t={show} opacity={0.75*vary}/>}
+        <Stroke d="M1238 62H1782" width={lineW} color={teal} t={show} opacity={lineOp}/>
+      </g>;
+    })}
+  </Page>;
+};
+
+const s11_close = () => {
+  const {frame:f,at}=useScene();
+  const clues=at("Word clues"), noise=at("noise could"), quiet=at("Quiet in");
+  const last=at("That is why"), fade=1-move(f,last,18), fill=move(f,at("covered it"),24);
+  const echo=move(f,quiet)*fade, info=move(f,clues)*fade;
+  const clatter=move(f,noise,10)*(1-move(f,at("while the word"),22));
+  const burstH=104 + beat(f,at("clattering"),34)*16; // Trimmed spikes: max +-60px around y=406 -> [346..466]
+  return <Page art="closing">
+    <Example/>
+    <g opacity={move(f,clues)}><Schematic/></g>
+    {/* Clue labels & arrows high in open upper margin (y=178..306), >=40px above trimmed burst top (346) */}
+    <g opacity={info}>
+      <Text x={765} y={178} size={50} ink={teal}>Sounds you hear</Text>
+      <Text x={1271} y={178} size={50} ink={plum}>Words you know</Text>
+      <Stroke d="M775 204Q915 218 964 306L925 291M964 306L974 268" t={move(f,clues,46)} width={11} color={teal}/>
+      <Stroke d="M1261 204Q1121 218 1072 306L1111 291M1072 306L1062 268" t={move(f,clues,46)} width={11} color={plum}/>
+    </g>
+    {/* Upper noise-masked speech track centered at y=406 (between heads x=793..1242) */}
+    <g opacity={clatter}>
+      <Burst x={1018} y={406} w={122} h={burstH}/>
+    </g>
+    <g opacity={move(f,clues)}>
+      <Wave x={830} y={406} w={376} h={74} step={12} gap={122} cut={1018} t={move(f,clues,30)}/>
+      <Stroke d="M830 406H957M1079 406H1206" t={move(f,clues,30)}/>
+      <Stroke d="M957 406H1079" t={fill} width={9}/>
+      <Wave x={957} y={406} w={122} h={76} step={12} t={fill}/>
+    </g>
+    {/* Lower contrasting quiet track at y=572 (>=72px clear below lowest burst spike 466) */}
+    <g opacity={echo}>
+      <Wave x={910} y={572} w={216} h={56} step={9} gap={86} cut={1018}/>
+      <rect x={975} y={562} width={86} height={20} rx={6} fill={gray}/>
+      <Text x={1018} y={640} size={42} ink={slate}>quiet</Text>
+    </g>
+    {/* Closing perception label near g7_listener matching Scene 1 */}
+    <g opacity={move(f,at("sounds whole"),11)}>
+      <Tag x={1115} y={310} w={330} h={74} fill={mint} ink={teal} size={42}>Sounds whole</Tag>
+    </g>
+  </Page>;
+};
+
+const s12_end = () => <SceneFrame background={navy}>
+  <EndCard accentHex="#2EC4B6" dividerHex="#91A5B9" enterAtFrame={-12}
+    revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0} initialHeadlineY={445}
+    headlineMaxWidth={1520} headlineFontSize={72} stripTop={282}
+    hereFontSize={42} otherFontSize={38} otherRowOpacity={.91} otherLabelMuted
+    rowGap={13} rowPadding="18px 28px 18px 34px"/>
+</SceneFrame>;
+
+export const scenes: SceneMap = {
+  s01_hook_topic, s02_warren_setup_hold1, s03_hold1_cough, s04_payoff1_cough,
+  s05_two_clues_term, s06_quiet_setup_hold2, s07_hold2_quiet, s08_payoff2_quiet,
+  s09_warren_limit_replication, s11_close, s12_end,
+};

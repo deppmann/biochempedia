@@ -1,0 +1,570 @@
+import React from "react";
+import benchRear from "./bench-rear.png";
+import {
+  SceneFrame, Illustration, Img, CountdownRing, EndCard, useScene, type SceneMap,
+  progress, easeInOutCubic, fadeIn, fadeOut, lerp, clamp,
+} from "../../engine/src";
+
+const slate = "#29303C", grey = "#94A3B8", white = "#F8FAFC";
+const cyan = "#38BDF8", amber = "#F59E0B", coral = "#F97316", green = "#34D399";
+const bone = "#FFE1BE", tissue = "#E6A18B", deep = "#192535";
+const range = (n: number) => Array.from({length:n}, (_,i)=>i);
+const move = (f:number, start:number, len=16) => easeInOutCubic(progress(f,start,len));
+const beat = (f:number, start:number, len=20) => Math.sin(Math.PI * progress(f,start,len));
+const phase = (f:number, period:number) => ((f % period) + period) % period;
+const Layer: React.FC<{children:React.ReactNode}> = ({children}) =>
+  <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0}}
+    fill="none" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+
+const Label: React.FC<{x:number;y:number;size?:number;alpha?:number;weight?:number;
+  align?:"middle"|"start"|"end";color?:string;children:React.ReactNode}> =
+  ({x,y,size=48,alpha=1,weight=600,align="middle",color=white,children}) =>
+  alpha<=0 ? null : <text x={x} y={y} fontSize={size} fontWeight={weight}
+    opacity={alpha} textAnchor={align} fill={color}>{children}</text>;
+
+const Simple = () => <Label x={1812} y={1000} size={38} weight={500} align="end">simple drawing</Label>;
+
+// A short packet rather than a continuous field. Its front travels from start to end.
+const Packet: React.FC<{start:number;end:number;y:number;age:number;duration:number;
+  h?:number;ink?:string;strength?:number;gap?:number}> =
+  ({start,end,y,age,duration,h=80,ink=cyan,strength=1,gap=4}) => {
+  const dir=Math.sign(end-start);
+  return <g>{range(3).map(i=>{
+    const p=progress(age,i*gap,duration);
+    if(p<=0 || p>=1) return null;
+    const r=h*(.55+.45*Math.sin(p*2.4));
+    return <path key={i} transform={`translate(${lerp(start,end,p)} ${y}) scale(${dir} 1)`}
+      d={`M${-.34*r} ${-r} Q${.34*r} 0 ${-.34*r} ${r}`}
+      opacity={strength*clamp(Math.min(p,1-p)*7)*(1-.16*i)} stroke={ink} strokeWidth={10-i}/>;
+  })}</g>;
+};
+
+const tapPeriod=60, travel=53;
+const Park: React.FC<{turn?:number;opacity?:number;arrival?:number}> = ({turn,opacity=1,arrival}) => {
+  const {frame,globalFrame}=useScene();
+  const turned=turn===undefined?1:move(frame,turn,5);
+  // Continue the opening tap through the title cut. The close shares its arrival with the inset.
+  const age=phase(arrival===undefined?globalFrame:arrival+travel,tapPeriod);
+  const p=progress(age,0,travel);
+  const x=lerp(1535,lerp(464,422,turned),p), radius=12+72*Math.sin(Math.PI*p);
+  return <div style={{position:"absolute",inset:0,opacity}}>
+    <div style={{position:"absolute",inset:0,clipPath:"inset(0 0 0 50%)"}}>
+      <Illustration fullBleed poses={[{src:"bench_pose_b.png"}]}/>
+    </div>
+    <div style={{position:"absolute",left:16,top:200,width:758,height:758,overflow:"hidden"}}>
+      <Img src={benchRear} style={{position:"absolute",left:-758,width:1516}}/>
+      {/* Cross-fade only the upper pose, keeping the bench and legs fixed. */}
+      {turned<1 && <div style={{position:"absolute",inset:0,height:350,overflow:"hidden",
+        background:slate,opacity:1-turned}}>
+        <Img src={benchRear} style={{position:"absolute",left:0,width:1516}}/>
+      </div>}
+    </div>
+    <Layer>
+      <path transform={`translate(${x} 347)`} stroke={grey} strokeWidth={10}
+        opacity={fadeOut(age,travel,5)}
+        d={`M${radius*.36} ${-radius} Q${-radius*.36} 0 ${radius*.36} ${radius}`}/>
+    </Layer>
+  </div>;
+};
+
+const s01_bench_question:React.FC = () => {
+  const {at}=useScene();
+  return <SceneFrame><Park turn={at("turns right")}/></SceneFrame>;
+};
+
+const s02_topic_title:React.FC = () => {
+  const {frame:f,at,timeline}=useScene();
+  const title=at("sound localization"), how=at("how you tell");
+  return <SceneFrame>
+    {f<title && <Park opacity={1-.3*move(f,title-8,8)}/>}
+    <Layer>
+      <g opacity={f<title?0:.8+.2*fadeIn(f,title,8)}>
+        <Label x={960} y={508} size={158} weight={700}>{timeline.title}</Label>
+        <g transform="translate(960 662)">
+          {[-1,1].map(side=><g key={side} transform={`scale(${side} 1)`}>
+            {[62,105].map((r,i)=><path key={r} d={`M${r} ${-46-i*24} q${38+i*18} ${46+i*24} 0 ${92+i*48}`}
+              stroke={grey} strokeWidth={9} opacity={1-.35*i}/>)}
+          </g>)}
+          <circle r={16} fill={white}/>
+        </g>
+      </g>
+      <g opacity={fadeIn(f,how)}>
+        <circle cx={1450} cy={662} r={18} fill={cyan}/>
+        {[0,1].map(i=>{
+          const p=phase(f-how-i*7,43)/43;
+          return <path key={i} transform={`translate(${1415-290*p} 662)`}
+            d="M24 -72 Q-24 0 24 72" stroke={cyan} strokeWidth={9} opacity={beat(p,0,1)}/>;
+        })}
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+
+// From the drum to the footplate. Movement crosses the air gap mechanically.
+// The cochlear tube has a separate wave, confined to its own spiral.
+const coil = "M1164 494 C1164 157 1628 110 1734 417 C1834 718 1487 907 1318 691 C1186 520 1344 290 1521 368 C1693 444 1590 696 1460 605 C1396 560 1433 479 1481 503";
+const Cochlea:React.FC<{age:number}> = ({age}) => <g>
+  <path d={coil} stroke="#D7B49F" strokeWidth={128}/>
+  <path d={coil} stroke="#795D58" strokeWidth={108}/>
+  <path d={coil} stroke="#214960" strokeWidth={91}/>
+  <path d={coil} stroke="#46768E" strokeWidth={62}/>
+  <path d={coil} stroke="#265774" strokeWidth={50}/>
+  {range(3).map(i=>{
+    const p=progress(phase(age-i*6,100),0,99);
+    return age>i*6 && <path key={i} d={coil} stroke={cyan} strokeWidth={33}
+      pathLength={1} strokeDasharray=".04 1" strokeDashoffset={-.95*p}
+      opacity={clamp(Math.min(p,1-p)*12)}/>;
+  })}
+</g>;
+
+const s03_ear_cochlea:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const drum=at("eardrum"), relay=at("movement travels"), fluid=at("moves fluid");
+  const wobble=Math.sin((f-drum)*.53)*13*fadeIn(f,drum,5);
+  const drive=wobble*fadeIn(f,relay,10);
+  const pan=move(f,at("That movement"),28), zoom=move(f,at("Next"),29);
+  const dx=430-220*pan-210*zoom;
+  return <SceneFrame><Layer>
+    <g transform={`translate(${dx} 0)`}>
+      {/* Curved pinna, concha and the open canal. */}
+      <path fill={tissue} stroke="#F7C5AC" strokeWidth={10}
+        d="M417 465 C439 362 356 292 412 201 C470 101 648 111 683 236 C708 317 624 390 664 439 L850 439 L884 646 L660 646 C567 671 650 845 514 865 C413 879 380 788 412 691 Q449 620 412 601Z"/>
+      <path d="M469 369 C393 150 648 143 629 280 C615 374 533 349 575 449 M480 759 Q479 687 535 638"
+        stroke="#AF655F" strokeWidth={38}/>
+      <path d="M456 320 C431 189 580 163 612 229 M508 355 Q555 318 558 269 M515 704 Q508 784 465 804"
+        stroke="#FFD6B7" strokeWidth={17}/>
+      <path d="M400 451 Q513 404 587 469 Q626 500 706 481 L852 481 L880 608 L689 608 C585 604 572 631 503 631 Q430 627 399 600Z"
+        fill="#824B50"/>
+      <path d="M369 470 Q445 462 538 507 C619 547 678 486 863 509 L880 588 C657 555 606 634 474 589 L369 598Z" fill={slate}/>
+      <path d="M410 447 Q469 442 520 473 M409 620 Q464 639 521 627" stroke="#FAC4A8" strokeWidth={20}/>
+      <g opacity={fadeIn(f,relay)}>
+        <path d="M852 439 C812 242 1080 232 1116 399 Q1146 457 1117 574 L1015 746 Q990 778 974 747 L1005 653 Q939 681 884 646Z"
+          stroke="#BC847A" strokeWidth={19} fill="#473F46"/>
+        <g transform={`translate(${drive*.7} 0)`}>
+          <path d="M873 547 L886 421 C846 399 876 337 913 361 Q942 379 920 418 L888 553Z"
+            fill={bone} stroke="#BF906D" strokeWidth={7}/>
+          <path d="M923 385 Q939 328 991 358 Q1029 366 1002 416 L1042 488 L1024 501 L966 425 Q925 427 923 385Z"
+            fill={bone} stroke="#BF906D" strokeWidth={7}/>
+          <path d="M1036 491 Q1084 426 1106 451 L1106 537 Q1082 556 1036 491Z M1109 441 L1109 548"
+            stroke={bone} strokeWidth={17}/>
+        </g>
+      </g>
+      <path d={`M844 436 Q${863+wobble*2} 534 891 646`} stroke="#733F44" strokeWidth={25}/>
+      <path d={`M844 436 Q${863+wobble*2} 534 891 646`} stroke="#FFECCA" strokeWidth={12}/>
+      <Packet start={100} end={839} y={544} age={phase(f+9,54)} duration={47} h={52}/>
+      <g opacity={fadeIn(f,at("outer ear"))}><Label x={518} y={102}>outer ear</Label></g>
+      <g opacity={fadeIn(f,drum)}>
+        <path d="M872 682 V774" stroke={grey} strokeWidth={5}/>
+        <Label x={872} y={838}>eardrum</Label>
+      </g>
+      <Label x={966} y={223} alpha={fadeIn(f,at("middle ear"))}>middle ear</Label>
+      <g opacity={fadeIn(f,fluid,12)}>
+        <Cochlea age={f-fluid}/>
+        <path d={`M${1109+drive*.7} 447 v97`} stroke={bone} strokeWidth={16}/>
+        <Label x={1480} y={924} size={62} alpha={fadeIn(f,at("cochlea"),6)}>cochlea</Label>
+      </g>
+    </g>
+    <Simple/>
+  </Layer></SceneFrame>;
+};
+
+// The wave sweeps across the bundles. Only the projections pivot at their roots.
+const Brain: React.FC = () => <g stroke={grey} strokeWidth={10}>
+  <path fill="#334155" d="M-130 90 C-232 110 -258 4 -206 -46 Q-213 -121 -124 -136 C-79 -212 31 -190 54 -162 Q155 -179 176 -92 C269 -51 248 80 190 95 Q193 174 85 160 L102 222 L43 222 Q20 146 -13 130 Q-84 161 -130 90Z"/>
+  <path d="M-206 -46 Q-144 -91 -110 -33 T-36 -34 M-124 -136 Q-55 -138 -67 -78 M54 -162 Q8 -133 31 -88 T5 -21 M176 -92 Q138 -120 116 -53 Q110 -29 61 -26 M190 95 Q113 42 55 94 Q31 120 -13 130 M-130 90 Q-161 19 -89 16 M-58 86 Q-30 26 24 38 M184 0 Q161 29 128 16 M86 159 Q88 104 145 121"/>
+</g>;
+
+const s04_hair_cells:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const zoom=move(f,0,46), bend=at("bends"), msg=at("message");
+  const brain=at("brain");
+  const pull=move(f,at("That bending"),37);
+  const flow=phase(f-bend+7,63);
+  return <SceneFrame><Layer>
+    {f<45 && <g transform={`translate(${1440-480*move(f,0,22)} 510) scale(${1+.93*zoom}) translate(-1440 -510)`}
+      opacity={fadeOut(f,21,23)}><Cochlea age={115+f}/></g>}
+    <g opacity={fadeIn(f,23,22)} transform={`translate(${960-365*pull} 487) scale(${.6+.61*zoom-.21*pull}) translate(-595 -494)`}>
+      <path fill="#253F55" d="M138 232 Q268 174 438 220 T779 218 Q971 174 1052 219 V471 H138Z"/>
+      <path stroke="#587C95" strokeWidth={7} d="M138 232 Q268 174 438 220 T779 218 Q971 174 1052 219"/>
+      <path d="M138 473H1052" stroke={grey} strokeWidth={18}/>
+      {[345,595,845].map((x,i)=>{
+        const tilt=fadeIn(f,bend+i*15,9)*(.28+.72*beat(flow,1+i*15,25));
+        const arrival=msg+i*4;
+        const path=`M${x} 674 V734 Q${x} 790 ${x+80} 790 H967 Q1095 790 1160 643 T1390 516`;
+        const p=progress(f,arrival,brain-arrival);
+        return <g key={x}>
+          <g opacity={fadeIn(f,arrival)}>
+            <path d={path} stroke="#976A37" strokeWidth={21}/>
+            <path d={path} stroke="#D9A458" strokeWidth={7}/>
+            <path d={path} stroke={amber} strokeWidth={25} pathLength={1}
+              strokeDasharray=".10 1" strokeDashoffset={-.96*p} opacity={fadeOut(f,brain,7)}/>
+          </g>
+          <g transform={`translate(${x} 470)`}>
+            <path d="M-76 0H76 Q59 45 68 114 C83 245 -83 245 -68 114 Q-59 45 -76 0Z"
+              fill={tissue} stroke="#FFD4B0" strokeWidth={8}/>
+            <ellipse cx={0} cy={133} rx={36} ry={41} fill="#A85F58"/>
+            <ellipse cx={-9} cy={121} rx={16} ry={19} fill="#CC8270"/>
+            {range(6).map(j=><path key={j} transform={`translate(${j*22-55} -9) rotate(${tilt*34})`}
+              d={`M0 0 v${-74-j*15}`} stroke={bone} strokeWidth={13}/>)}
+            <path d="M-75 0 H75" stroke="#FDE6CA" strokeWidth={19}/>
+            <path d="M-43 190 Q0 230 43 190" stroke={amber} strokeWidth={17} opacity={fadeIn(f,arrival)}/>
+          </g>
+        </g>;
+      })}
+      {range(3).map(j=><path key={j} d={`M168 ${278+39*j} q100 -45 214 0 t214 0 t214 0 t214 0`}
+        stroke={cyan} strokeWidth={12} strokeDasharray="95 890" strokeDashoffset={-flow*16}
+        opacity={.94-j*.16}/>)}
+      <g opacity={fadeIn(f,brain,9)} transform="translate(1530 480) scale(1.12)"><Brain/></g>
+      <circle cx={1300} cy={530} r={16+beat(f,brain,21)*16} fill={amber} opacity={fadeIn(f,brain,8)}/>
+      <path d="M345 818 v18 H845 v-18" stroke={grey} strokeWidth={5} opacity={fadeIn(f,at("hair cells"))}/>
+      <Label x={595} y={899} size={54} alpha={fadeIn(f,at("hair cells"),7)}>hair cells</Label>
+    </g>
+    <Simple/>
+  </Layer></SceneFrame>;
+};
+
+// Top-down cutaway used at both scales and kept stationary in the experiment.
+const earOutline="M247 -28 C285 -110 338 -68 329 0 L321 65 C304 144 250 101 248 57Z";
+const Head:React.FC<{plug:number;brain?:boolean}> = ({plug,brain=false}) => <g>
+  {[-1,1].map(s=><g key={s} transform={`scale(${s} 1)`}>
+    <path d={earOutline}
+      fill="#BD7D70" stroke="#F5BF9F" strokeWidth={10}/>
+    <path d="M277 42 Q314 -42 285 -25" stroke="#754D51" strokeWidth={17}/>
+  </g>)}
+  <path fill={brain?deep:"#435165"} stroke="#DDB197" strokeWidth={12}
+    d="M-41 -285 Q-12 -326 0 -346 Q13 -325 41 -285 C221 -262 286 -111 263 78 C245 228 148 309 0 309 C-148 309 -245 228 -263 78 C-286 -111 -221 -262 -41 -285Z"/>
+  {[-1,1].map(s=><g key={s} transform={`scale(${s} 1)`}>
+    {brain ? <>
+      <path fill="#334155" stroke={grey} strokeWidth={9}
+        d="M0 -187 C1 -274 112 -280 143 -210 Q200 -211 206 -137 Q253 -95 228 -37 Q254 14 225 57 Q232 133 186 150 Q166 212 121 208 C106 270 6 267 0 206Z"/>
+      <path stroke={grey} strokeWidth={8}
+        d="M143 -210 Q145 -166 101 -167 T53 -116 M206 -137 Q161 -101 170 -78 M186 150 Q113 154 135 105 M121 208 Q64 216 54 174 M0 130 Q55 139 73 104"/>
+    </> : <path d="M51 -241 Q187 -218 218 -90" stroke="#677890" strokeWidth={11}/>}
+  </g>)}
+  <g transform={`translate(${(1-plug)*94} 0) rotate(9 306 19)`} opacity={clamp(plug*4)}>
+    <path d="M286 -15 Q246 16 286 50 L368 63 Q394 16 368 -29Z" stroke="#FFB373" strokeWidth={7} fill={coral}/>
+    <ellipse cx={368} cy={17} rx={20} ry={46} fill="#D85517" stroke="#FF9F57" strokeWidth={7}/>
+  </g>
+</g>;
+
+// A common start line for two traces. Position of the first peak gives
+// relative arrival, peak height gives strength. No numerical time scale.
+const Traces:React.FC<{alpha:number;volume:number;plug:number;clock:number}> = ({alpha,volume,plug,clock}) =>
+  <g opacity={alpha*(1-.54*plug)}>
+    <path d="M-140 -92 V103 M-140 -48 H152 M-140 64 H152" stroke="#798DA4" strokeWidth={5}/>
+    {[-1,1].map(s=>{
+      const x=s===1?-66+plug*78:12, y=s===1?-48:64;
+      const h=s===1?(24+volume*23)*(1-.6*plug):24;
+      return <g key={s}>
+        <path transform={`translate(${x} ${y})`} stroke={white} strokeWidth={9}
+          d={`M-21 0 L-10 ${-.38*h} L0 ${h} L14 ${-h} L27 ${h*.8} L43 ${-h*.65} L58 ${h*.42} L70 0`}/>
+        <path d={`M${x+14} ${y-h-9} v-14`} stroke={amber} strokeWidth={7}/>
+        <path d={s===1?"M182 -67 l18 19 -18 19":"M-180 46 l-18 18 18 18"} stroke={white} strokeWidth={8}/>
+      </g>;
+    })}
+    <path transform={`translate(${-138+284*phase(clock,81)/81} 0)`} d="M0 -98 V100" stroke={amber} strokeWidth={5} opacity={.8}/>
+  </g>;
+
+const Compass:React.FC<{alpha:number;plug:number;f:number}> = ({alpha,plug,f}) =>
+  <g opacity={alpha} transform={`translate(0 -455) rotate(${plug*Math.sin(f*.14)*10})`}>
+    <path d={`M-99 0 H126 M77 -47 L126 0 L77 47`} stroke={white} strokeWidth={18} opacity={1-plug*.72}/>
+    <g opacity={plug}>
+      <path d={`M-99 0 L${126-22*plug} ${-plug*108} Q${126+50*plug} 0 ${126-22*plug} ${plug*108}Z`}
+        fill={white} fillOpacity={.12} stroke={white} strokeWidth={8} strokeDasharray="14 14"/>
+    </g>
+  </g>;
+
+const Compare:React.FC<{clock:number;volume:number;signal:number;trace:number;arrow:number;plug:number;inset?:boolean}> =
+  ({clock,volume,signal,trace,arrow,plug,inset=false}) => {
+    const loud=volume*(.55+.45*Math.cos(clock*Math.PI/81));
+    return <>
+      <Head plug={plug} brain/>
+      {[-1,1].map(s=>{
+        const right=s>0, delay=inset?(right?0:7):(right?plug*11:23);
+        const age=phase(clock-delay,inset?tapPeriod:81), strength=right?1-.7*plug:1;
+        const nerveAge=inset?age:age-27;
+        const p=progress(nerveAge,4,17);
+        return <g key={s} opacity={!inset && clock<delay?0:1}>
+          {!inset && (right ? <Packet start={608} end={326} y={12} duration={29} gap={4}
+            age={age} h={63+loud*52} strength={strength}/> :
+            // The far ear gets the same tap after it rounds the back of the head.
+            range(3).map(i=>{
+              const part=progress(age,i*3,30);
+              const angle=part*167;
+              return <path key={i} transform={`rotate(${angle}) translate(381 0)`}
+                d="M-37 -8 Q0 19 37 -8" stroke={cyan} strokeWidth={10-i}
+                opacity={clamp(Math.min(part,1-part)*6)*(.91-i*.12)}/>;
+            }))}
+
+          <g transform={`scale(${s} 1)`} opacity={strength}>
+            {inset ? <path d={earOutline} fill={grey} stroke={white} strokeWidth={13}
+              opacity={fadeOut(age,6,11)}/> :
+              <path d="M343 -74 Q380 15 338 99" stroke={cyan} strokeWidth={12}
+                opacity={beat(age,23,24)}/>}
+            <g opacity={signal}>
+              <path d={`M285 12 Q230 14 198 ${right?-48:64}`} stroke={amber} strokeWidth={8} opacity={.5}/>
+              <circle cx={285-87*p} cy={12+(right?-60:52)*p*p} r={13+(right?loud*7:0)}
+                fill={amber} opacity={beat(nerveAge,0,27)}/>
+            </g>
+          </g>
+        </g>;
+      })}
+      <Traces alpha={trace} volume={volume} plug={plug} clock={clock}/>
+      <Compass alpha={arrow} plug={plug} f={clock}/>
+    </>;
+};
+
+const s05_two_ear_comparison:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const tap=at("reaches"), volume=fadeIn(f,at("louder")), signal=fadeIn(f,at("brain compares"));
+  const plug=move(f,at("Blocking"),24);
+  return <SceneFrame>
+    <Illustration poses={[{src:"woodpecker_tapping.png"}]} x={1398} y={386} width={414} height={414}/>
+    <Layer>
+      <g transform="translate(900 601) scale(.94)">
+        <Compare clock={f-tap} volume={volume} signal={signal} trace={fadeIn(f,at("timing"),18)}
+          arrow={fadeIn(f,at("which side"),12)} plug={plug}/>
+      </g>
+      <g opacity={1-plug}>
+        <Label x={475} y={420} size={54} alpha={fadeIn(f,at("left"))}>later</Label>
+        <Label x={1317} y={420} size={54} alpha={fadeIn(f,at("sooner"))}>sooner</Label>
+        <Label x={1450} y={878} size={47} alpha={volume}>can be louder</Label>
+      </g>
+      <Simple/>
+    </Layer>
+  </SceneFrame>;
+};
+
+// One speaker array throughout the study. A halo marks the source.
+// A separate white pointer records the reported speaker, including misses.
+type Trial = {start:number;source:number;choice:number;length?:number};
+const Ring:React.FC<{close?:number;slide?:number;show?:number;plug?:number;trials?:Trial[];pulse?:number;leak?:number}> =
+  ({close=0,slide=1,show=1,plug=1,trials=[],pulse=0,leak=0})=>{
+    const {frame:f}=useScene();
+    const x=lerp(1284,418,slide), y=lerp(541,436,slide), r=lerp(382,295,slide);
+    return <g transform={`translate(${x} ${y})`}>
+      <g transform={`scale(${r/624+.41*close})`}>
+        <Head plug={plug}/>
+        {plug>0 && leak>0 && <g opacity={leak*.48}>
+          <Packet start={544} end={385} y={20} age={phase(f,58)} duration={22} h={69} gap={3}/>
+          <circle cx={265-170*progress(phase(f,58),26,26)} cy={18} r={22}
+            opacity={beat(phase(f,58),23,34)} fill={amber}/>
+        </g>}
+      </g>
+      <g opacity={show}>
+        <circle r={r} stroke="#486377" strokeWidth={4}/>
+        {range(12).map(i=><g key={i} transform={`rotate(${i*30}) translate(0 ${-r})`}>
+          <circle r={r*.064+pulse*7} fill={cyan}/>
+          {trials.map(({start,source,choice,length=75},j)=>{
+            const age=f-start, on=fadeIn(age,0,5)*fadeOut(age,length-7,7);
+            if(!on) return null;
+            return <g key={j} opacity={on}>
+              {source===i && <>
+                <circle r={r*.096+beat(age,0,19)*9} stroke={cyan} strokeWidth={6}/>
+                <circle r={r*.054} fill={white}/>
+                <path d={`M-26 ${r*.12+age*2} q26 19 52 0`} stroke={cyan} strokeWidth={7}
+                  opacity={beat(age,0,23)}/>
+              </>}
+              {choice===i && <path d="M0 -44 L-23 -71 H-9 V-97 H9 V-71 H23Z" fill={white}
+                opacity={fadeIn(age,Math.min(19,length*.42),6)}/>}
+            </g>;
+          })}
+        </g>)}
+      </g>
+    </g>;
+  };
+
+const Daylight:React.FC<{alpha:number;step:number;sun:number}> = ({alpha,step,sun})=>
+  <g opacity={alpha} transform="translate(193 880)">
+    <g opacity={sun}>
+      <circle r={23} stroke={white} strokeWidth={6}/>
+      {range(8).map(i=><path key={i} d="M0 -36 V-48" transform={`rotate(${i*45})`} stroke={white} strokeWidth={6}/>)}
+    </g>
+    {range(7).map(i=><g key={i} transform={`translate(${95+61*i} 0)`}>
+      <circle r={13} fill={white} opacity={.75}/>
+      <circle r={13+7*clamp(1-Math.abs(step-i))} fill={amber} opacity={clamp((step-i)+1)}/>
+    </g>)}
+  </g>;
+
+// Never interpolate the printed percentages. Bar height alone encodes the value.
+type PlotProps = {
+  baseline?:number; title?:number; first?:number; day?:number; second?:number;
+  week?:number; result?:number; value?:number; shine?:number; expand?:number;
+  gain?:number; gap?:number; gainAlpha?:number; gapAlpha?:number; attention?:number[];
+};
+const Plot:React.FC<PlotProps> = ({
+  baseline=1,title=1,first=1,day=1,second=1,week=1,result=0,value=0,shine=0,
+  expand=0,gain=0,gap=0,gainAlpha=1,gapAlpha=1,attention=[],
+})=>{
+  const floor=727, unit=5.5;
+  const centers=[0,1,2].map(i=>lerp(970+i*336,478+i*482,expand));
+  const [a,b,c]=centers, width=182+70*expand;
+  const scores=[88,47.3,67.5], colors=[cyan,coral,green];
+  const tops=scores.map(n=>floor-n*unit);
+  const [high,low,mid]=tops;
+  const pole=(b+c)/2;
+  return <g>
+    <g opacity={title}>
+      <Label x={b} y={106} size={57} weight={700}>% of guesses correct</Label>
+      <Label x={b} y={160} size={38} weight={500} color="#C4D2DF">Short, steady noise bursts</Label>
+    </g>
+    {centers.map((x,i)=>{
+      const amt=[first,second,result][i], h=scores[i]*unit*amt;
+      const w=width, top=floor-h;
+      return <g key={i}>
+        {i===2 && <rect x={x-w/2} y={floor-unit*100} width={w} height={unit*100}
+          rx={12} stroke={white} strokeWidth={5} strokeDasharray="15 16" opacity={week*(1-clamp(result*3))}/>}
+        {h>0 && <g>
+          <path fill={colors[i]} d={`M${x-w/2} ${floor} v${-h+Math.min(14,h)} q0 ${-Math.min(14,h)} 14 ${-Math.min(14,h)} h${w-28} q14 0 14 ${Math.min(14,h)} V${floor}Z`}/>
+          <path stroke={white} strokeWidth={7} opacity={attention[i]??0}
+            d={`M${x-w/2} ${top}h${w}`}/>
+          {i===0 && shine>0 && <path stroke={white} strokeWidth={9} opacity={beat(shine,0,1)}
+            d={`M${x-w/2+9} ${floor-9-(h-18)*shine} h${w-18}`}/>}
+        </g>}
+        <Label x={x} y={tops[i]-22} size={62} weight={700}
+          alpha={i===2?value:clamp(amt*6)}>{scores[i]}%</Label>
+        <Label x={x} y={792} size={42} alpha={[baseline,day,week][i]}>
+          {["Both ears open","Day 1","After 1 week"][i]}
+        </Label>
+        {i===2 && <Label x={x} y={841} alpha={week} size={38} weight={500}>(plug in)</Label>}
+      </g>;
+    })}
+    <path d={`M${a-160} ${floor} H${lerp(a-160,c+160,baseline)}`} stroke={white} opacity={baseline} strokeWidth={6}/>
+    {/* The caps meet actual tops. The stems stay in the whitespace between bars. */}
+    <g opacity={gainAlpha*clamp(gain*5)} stroke={white} strokeWidth={7}>
+      <path d={`M${b+width/2+12} ${low} H${pole} V${lerp(low,mid,gain)}`}/>
+      <path d={`M${pole-16} ${mid+22} l16 -22 16 22 M${pole} ${mid} H${c-width/2-12}`} opacity={clamp(5*gain-4)}/>
+    </g>
+    <g opacity={gapAlpha*clamp(gap*5)} stroke={white} strokeWidth={7}>
+      <path d={`M${c-width/2-12} ${mid} H${pole} V${lerp(mid,high,gap)}`}/>
+      <path d={`M${pole} ${high} H${a+width/2+12}`} opacity={clamp(5*gap-4)}/>
+    </g>
+  </g>;
+};
+
+const s06_kumpik_day1:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const year=at("2010"), names=[at("Kumpik"),at("Koselnik"),at("King")];
+  const speakers=at("12 speakers"), burst=at("played"), chart=at("With both ears open");
+  const slide=move(f,chart,33), correct=at("88"), explain=at("That means");
+  const count=at("88 times"), day=at("day one"), plug=at("ear plug"), dropped=at("47.3%");
+  return <SceneFrame><Layer>
+    <g opacity={fadeOut(f,chart,12)}>
+      <Label x={129} y={257} size={65} align="start" alpha={fadeIn(f,year,6)}>2010</Label>
+      <Label x={129} y={335} size={52} align="start" alpha={fadeIn(f,names[0])}>
+        {f<names[1]?"Kumpik":f<names[2]?"Kumpik, Kacelnik":"Kumpik, Kacelnik & King"}
+      </Label>
+      <Label x={129} y={434} size={48} align="start" alpha={fadeIn(f,at("15"),6)}>{f<at("daily")?"15":f<at("adults")?"15 daily-trained":"15 daily-trained adults"}</Label>
+      <Label x={129} y={611} size={46} align="start" alpha={fadeIn(f,at("quiet"))}>quiet lab</Label>
+      <Label x={129} y={682} size={46} align="start" alpha={fadeIn(f,speakers,6)}>12 speakers</Label>
+    </g>
+    <Ring close={1-move(f,at("Each person"),48)} slide={slide} show={fadeIn(f,speakers,11)} pulse={beat(f,speakers,30)} plug={move(f,plug,18)}
+      leak={fadeIn(f,plug+14)*fadeOut(f,dropped,18)}
+      trials={[{start:burst,source:2,choice:2,length:93},{start:at("picked the right speaker"),source:2,choice:2,length:112}]}/>
+    <Plot baseline={move(f,chart+22,24)} first={move(f,correct,24)} title={fadeIn(f,explain)}
+      shine={progress(f,count,46)} day={fadeIn(f,day,6)} second={move(f,dropped,22)} week={0}/>
+  </Layer></SceneFrame>;
+};
+
+const s07_week_practice:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const start=at("week"), practice=at("practiced"), week=at("one week"), test=at("test again");
+  return <SceneFrame><Layer>
+    <Ring trials={[
+      {start:practice,source:10,choice:11,length:31},
+      {start:practice+33,source:4,choice:4,length:31},
+      {start:practice+66,source:1,choice:2,length:31},
+      {start:test,source:7,choice:7,length:56},
+    ]}/>
+    <Daylight alpha={fadeIn(f,start)*fadeOut(f,week,16)} step={7*progress(f,start,week-start)-.6}
+      sun={fadeIn(f,at("day"))}/>
+    <Plot week={fadeIn(f,week,8)}/>
+  </Layer></SceneFrame>;
+};
+
+const Options:React.FC<{alpha:number[];correct?:number;low?:number}> = ({alpha,correct=0,low=0}) =>
+  <g>{["Stay low","Rise partway","Back to 88%"].map((text,i)=>
+    <g key={i} opacity={alpha[i]} transform={`translate(${466+i*452} 949)`}>
+      <rect x={-205} y={-57} width={410} height={114} rx={57}
+        stroke={white} strokeWidth={4+(i===0?low*5:0)}/>
+      {i===1 && <rect x={-205} y={-57} width={410} height={114} rx={57} fill={green}
+        stroke={green} strokeWidth={6} opacity={correct}/>}
+      <Label x={0} y={16} size={46} color={i===1 && correct>.45?deep:white}>{text}</Label>
+    </g>
+  )}</g>;
+
+const s08_predict_prompt:React.FC = () => {
+  const {frame:f,at}=useScene();
+  // The ready state has three neutral options. Only the silent hold runs a timer.
+  return <SceneFrame><Layer>
+    <Ring/><Plot/>
+    <Options alpha={[at("stay low"),at("rise partway"),at("88")].map(t=>fadeIn(f,t,7))}/>
+  </Layer></SceneFrame>;
+};
+const s09_predict_hold:React.FC = () => {
+  return <SceneFrame>
+    <Layer><Ring/><Plot/><Options alpha={[1,1,1]}/></Layer>
+    <CountdownRing x={1688} y={885} size={132} color={white} strokeWidth={10} opacity={1}/>
+  </SceneFrame>;
+};
+
+const s10_predict_payoff:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const rose=at("rose partway"), score=at("67.5 percent"), low=at("stay low");
+  const gain=at("more guesses"), back=at("back to 88"), gap=at("fewer right");
+  const later=at("A later study"), lab=at("quiet lab"), together=at("went together");
+  const expand=move(f,low+16,32), active=fadeIn(f,rose,9);
+  const notes=[{x:lerp(960,635,move(f,together-15,15)),w:302,t:lab,text:"Quiet lab"},
+    {x:1135,w:602,t:together,text:"Wear + practice together"}];
+  return <SceneFrame><Layer>
+    <g opacity={fadeOut(f,low,16)}><Ring/></g>
+    <Plot result={move(f,rose,score-rose+14)} value={fadeIn(f,score,6)} expand={expand}
+      gain={move(f,gain,26)} gainAlpha={fadeOut(f,back,12)}
+      gap={move(f,gap,28)} gapAlpha={fadeOut(f,later-10,10)}
+      attention={[beat(f,at("both ears were open"),36),0,beat(f,at("matched"),31)]}/>
+    <Options alpha={[fadeOut(f,low+28),fadeOut(f,low),fadeOut(f,low)]}
+      correct={active} low={beat(f,low,34)}/>
+    {notes.map(({x,w,t,text})=><g key={text} transform={`translate(${x} 910)`} opacity={fadeIn(f,t)}>
+      <rect x={-w/2} y={-37} width={w} height={74} rx={19} fill="#354152" stroke={grey} strokeWidth={3}/>
+      <Label x={0} y={14} size={40}>{text}</Label>
+    </g>)}
+  </Layer></SceneFrame>;
+};
+
+const s11_close_bench:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const compare=at("Her brain compared"), arrival=f-at("first");
+  return <SceneFrame>
+    <Park arrival={arrival}/>
+    <Layer>
+      <g transform="translate(1027 764)" opacity={fadeIn(f,compare,16)}>
+        <rect x={-256} y={-318} width={512} height={538} rx={38}
+          fill={deep} fillOpacity={.45} stroke={grey} strokeOpacity={.55} strokeWidth={4}/>
+        <g transform="scale(.586)">
+          <Compare inset clock={arrival} volume={fadeIn(f,at("loudness"))} signal={1}
+            trace={fadeIn(f,at("timing"))} arrow={fadeIn(f,at("uses that clue"))} plug={0}/>
+        </g>
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+
+const s12_end_card:React.FC = () => {
+  const {timeline}=useScene();
+  const ladder=timeline.ladder!;
+  return <SceneFrame>
+    <EndCard ladder={{...ladder,levels:ladder.levels.map(level=>
+      level.label===ladder.here?level:{...level,line:""})}}
+      accentHex={green} dividerHex={grey} enterAtFrame={-12}
+      headlineFontSize={72} headlineMaxWidth={1430} initialHeadlineY={449}
+      liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}
+      stripTop={325} rowPadding="26px 30px 26px 40px" rowGap={18}
+      hereFontSize={42} otherFontSize={39} otherLabelMuted/>
+  </SceneFrame>;
+};
+
+export const scenes:SceneMap = {
+  s01_bench_question, s02_topic_title, s03_ear_cochlea, s04_hair_cells,
+  s05_two_ear_comparison, s06_kumpik_day1, s07_week_practice, s08_predict_prompt,
+  s09_predict_hold, s10_predict_payoff, s11_close_bench, s12_end_card,
+};
