@@ -1,0 +1,454 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, easeInOutCubic, fadeIn,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const bg = "#111827", study = "#172334", white = "#F8FAFC";
+const teal = "#2DD4BF", amber = "#F59E0B", coral = "#FB7185", sky = "#38BDF8";
+const slate = "#64748B", light = "#C5CEDB";
+const enter = (f: number, start: number, n = 10) => fadeIn(f, start, n);
+const glide = (f: number, start: number, n = 16) => easeInOutCubic(progress(f, start, n));
+const pulse = (f: number, start: number, n = 36) => Math.sin(Math.PI * progress(f, start, n));
+
+function Layer({ children }: { children?: React.ReactNode }) {
+  return <svg style={{ position: "absolute", left: 0, top: 0 }} width={1920} height={1080}>{children}</svg>;
+}
+function Text({ x = 960, y, size = 44, weight = 600, color = white, align = "middle", show = 1, children }: {
+  x?: number; y: number; size?: number; weight?: number; color?: string; align?: "start" | "middle" | "end";
+  show?: number; children?: React.ReactNode
+}) {
+  return show <= 0 ? null : <text x={x} y={y} dy="0.34em" fontSize={size} fontWeight={weight}
+    fill={color} textAnchor={align} opacity={show}>{children}</text>;
+}
+function Chip({ x, y, w, h = 76, label, accent = white, show = 1, emphasis = 0, size = 42, round = 20, backdrop }: {
+  x: number; y: number; w: number; h?: number; label: string; accent?: string; show?: number; emphasis?: number; size?: number; round?: number; backdrop?: string;
+}) {
+  return show <= 0 ? null : <g opacity={show} transform={`translate(${x} ${y + 8 * (1 - show)})`}>
+    {backdrop && <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={round} fill={backdrop} />}
+    <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={round} fill={accent}
+      fillOpacity={(accent === white ? 0.035 : 0.105) + 0.22 * emphasis} stroke={accent} strokeWidth={3 + 3 * emphasis} />
+    <Text x={0} y={0} size={size}>{label}</Text>
+  </g>;
+}
+function Example() {
+  return <Text x={104} y={88} align="start" color={light} size={38} weight={500}>Made-up example</Text>;
+}
+
+// Register the back edge of the counter to waist height. Clip only the background
+// and the lower torso, so the reaching hand, glass and zipper sit on the worktop.
+function Counter({ deck, solo = false }: { deck: number; solo?: boolean }) {
+  const { mediaSrc } = useScene();
+  const edge = "19px 695px,141px 595px,164px 538px,162px 499px,213px 499px,220px 457px,275px 455px,282px 566px,302px 526px,301px 478px,353px 478px,354px 537px,372px 580px,1690px 580px,1700px 535px,1698px 478px,1751px 478px,1750px 534px,1775px 595px,1901px 695px,1901px 722px,19px 722px";
+  return <div style={{ position: "absolute", left: 0, top: deck - 580, width: solo ? 735 : 1920, height: 722, overflow: "hidden" }}>
+    <Img src={mediaSrc("lab_bench.png")!} style={{ position: "absolute", left: solo ? -1054 : 0, top: 0, width: 1920, height: 1080, clipPath: `polygon(${edge})` }} />
+  </div>;
+}
+const clips = {
+  a_flask: "0 0,100% 0,100% 100%,66% 100%,66% 89%,0 89%",
+  a_water_test: "0 0,100% 0,100% 89%,0 89%",
+  a_thoughtful: "0 0,100% 0,100% 100%,55% 100%,55% 89%,26.4% 89%,27.5% 90.3%,28.8% 94%,28.7% 95.8%,27.7% 96.2%,26.7% 95.7%,26.5% 96.7%,25.5% 97.2%,24.5% 97%,24.1% 96.6%,23.5% 97.3%,22.6% 97.3%,21.5% 96.7%,21.4% 96.1%,20.8% 96.9%,19.8% 96.9%,18.5% 96.1%,16% 92.6%,13.7% 90.7%,13% 89%,0 89%",
+  b_binder: "0 0,100% 0,100% 100%,54% 100%,51% 96%,45.5% 95.2%,44% 94%,43.8% 91.2%,45.7% 89%,0 89%",
+  b_glance: "0 0,100% 0,100% 100%,51% 100%,48% 97%,45% 96.3%,44.1% 95%,44.2% 92.8%,48% 90.9%,48% 89%,0 89%",
+};
+function Person({ pose, x, y, h, opacity = 1 }: { pose: keyof typeof clips; x: number; y: number; h: number; opacity?: number }) {
+  const { mediaSrc } = useScene();
+  return opacity <= 0 ? null : <Img src={mediaSrc(`student_${pose}.png`)!} style={{
+    position: "absolute", left: x, top: y, width: h * 1096 / 1200, height: h, opacity,
+    transform: pose.startsWith("b_") ? "scaleX(-1)" : undefined, clipPath: `polygon(${clips[pose]})`
+  }} />;
+}
+const positive = "Thinks he can finish on time", negative = "Doubts he can finish on time";
+type LabProps = {
+  top?: number; height?: number; test?: number; packed?: boolean; worth?: number;
+  thoughts?: number[]; worthPulse?: number; thoughtPulse?: number; focus?: number[]; dim?: number; tag?: boolean;
+};
+function Lab({ top = 236, height = 680, test = 0, packed = false, worth = 1, thoughts = [0, 0],
+  worthPulse = 0, thoughtPulse = 0, focus = [0, 0], dim = 0, tag = true }: LabProps) {
+  const deck = top + height * .89, left = 970 - height * .91, right = 982;
+  return <>
+    <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, opacity: 1 - dim }}>
+      <Counter deck={deck} />
+      <Person pose="a_flask" x={left} y={top} h={height} opacity={(1 - test) * (1 - .29 * focus[1])} />
+      <Person pose="a_water_test" x={left} y={top} h={height} opacity={test * (1 - .29 * focus[1])} />
+      <Person pose={packed ? "b_glance" : "b_binder"} x={right} y={top} h={height} opacity={1 - .29 * focus[0]} />
+    </div>
+    <Layer>
+      {tag && <Example />}
+      {[0, 1].map(i => <g key={i}>
+        <Chip x={i ? 1330 : 665} y={90} w={428} h={68} size={40} label="Overall worth: solid" accent={teal} show={worth} emphasis={worthPulse} />
+        <Chip x={i ? 1330 : 605} y={180} w={686} h={74} size={43} label={i ? negative : positive}
+          accent={i ? coral : amber} show={thoughts[i]} emphasis={thoughtPulse} />
+      </g>)}
+    </Layer>
+  </>;
+}
+
+function s01_hook_and_topic() {
+  const { frame: f, at } = useScene();
+  const redo = at("redo"), both = at("Both"), why = at("Why"), again = at("try again"), pack = at("packs up");
+  const clear = glide(f, at("This is about"), 14), title = at("self-concept"), second = at("self-efficacy");
+  const move = glide(f, title - 9, 24);
+  const focusA = pulse(f, again, 39), focusB = pulse(f, pack, 45);
+  const retest = enter(f, redo);
+  return <SceneFrame background={bg}>
+    <div style={{ opacity: 1 - clear }}>
+      <Lab top={152} height={720} worth={enter(f, both)} focus={[focusA, focusB]} />
+      <Layer>
+        {retest > 0 && <>
+          <g transform="translate(515 516) rotate(-3)" opacity={retest * (1 - .29 * focusB)}>
+            <Text x={0} y={0} size={36} color={bg} weight={700}>Retest</Text>
+          </g>
+          <g transform="translate(1442 508) rotate(3)" opacity={retest * (1 - .29 * focusA)}>
+            <Text x={0} y={0} size={36} color={bg} weight={700}>Retest</Text>
+          </g>
+        </>}
+      </Layer>
+    </div>
+    <Layer>
+      <Text y={lerp(988, 752, move)} size={lerp(54, 60, move)} show={enter(f, why)}>Same retest. Same sense of worth. Why try again?</Text>
+      <Text y={374} size={154} weight={700} show={enter(f, title)}>Self-Concept</Text>
+      <Text y={540} size={144} weight={700} show={enter(f, second)}>and Self-Efficacy</Text>
+    </Layer>
+  </SceneFrame>;
+}
+
+// The three examples are illustrations of beliefs. The worth band stays inside
+// their shared outline even as the separate test result arrives.
+function ProfileIcon({ index, x, show }: { index: number; x: number; show: number }) {
+  const examples = [["Trait", "staying calm"], ["Role", "college student"], ["Group", "lab class"]];
+  return <g transform={`translate(${x} ${420 + (1 - show) * 16})`} opacity={show}>
+    <g stroke={sky} strokeWidth={8} fill="none" strokeLinecap="round" strokeLinejoin="round">
+      {index === 0 ? <>{[-26, 6, 38].map(y => <path key={y} d={`M-74 ${y} q18 -16 37 0 t37 0 t37 0 t37 0`} />)}</> :
+        index === 1 ? <path d="M-86 -20 L0 -60 L86 -20 L0 20 Z M-56 -4 V32 Q0 72 56 32 V-4 M86 -20 V42" /> :
+          <><path d="M-62 -59 H-22 M-55 -58 V-18 L-86 39 Q-93 55 -76 55 H-8 Q7 55 2 39 L-29 -18 V-58 M-66 8 H-18" />
+            <path d="M23 -59 H63 M30 -58 V-18 L-1 39 Q-8 55 9 55 H24 M56 -58 V-18 L87 39 Q94 55 77 55 H24 M18 8 H69" /></>}
+    </g>
+    <Text x={0} y={123} size={40} color={sky}>{examples[index][0]}</Text>
+    <Text x={0} y={180} size={39} weight={500}>{examples[index][1]}</Text>
+  </g>;
+}
+function s02_self_concept_and_esteem() {
+  const { frame: f, at } = useScene();
+  const card = enter(f, at("many beliefs"), 18);
+  const cues = [at("staying calm"), at("college student"), at("lab class")];
+  const name = enter(f, at("self-concept")), worth = enter(f, at("overall judgment")), esteem = enter(f, at("self-esteem"));
+  const retest = enter(f, at("rough water quality test"), 15);
+  return <SceneFrame background={bg}>
+    <Counter deck={862} solo />
+    <Person pose="a_thoughtful" x={47} y={150} h={800} />
+    <Layer>
+      <Example />
+      <g opacity={card}>
+        <rect x={770} y={135} width={1028} height={810} rx={38} fill={sky} fillOpacity={.035} stroke={sky} strokeWidth={4} />
+        <Text x={1284} y={245} size={80} weight={700} color={sky} show={name}>Self-concept</Text>
+        {cues.map((cue, i) => <ProfileIcon key={i} index={i} x={958 + i * 326} show={enter(f, cue, 14)} />)}
+        <g opacity={worth}>
+          <rect x={815} y={690} width={938} height={202} rx={24} fill={teal} />
+          <Text x={1284} y={753} color={bg} size={64} weight={700} show={Math.max(0, esteem * 3 - 2)}>Self-esteem</Text>
+          <Text x={1284} y={lerp(791, 833, esteem)} color={bg} size={46}>Overall worth: solid</Text>
+        </g>
+      </g>
+      <g opacity={retest} transform={`translate(362 ${906 + 12 * retest})`}>
+        <polygon points="-66,-34 66,-34 78,40 -78,40" fill="#0B111C" fillOpacity={0.38} />
+        <polygon points="-66,-38 66,-38 78,36 -78,36" fill={coral} stroke="#D9536F" strokeWidth={2} />
+        <Text x={0} y={-2} color={bg} size={38} weight={700}>Retest</Text>
+      </g>
+    </Layer>
+  </SceneFrame>;
+}
+
+function Choices({ first = 1, second = 1, a = 0, b = 0 }: { first?: number; second?: number; a?: number; b?: number }) {
+  return <Layer>
+    <Chip x={550} y={865} w={768} h={94} round={47} label="Overall self-worth" show={first} emphasis={a} accent={a ? teal : white} />
+    <Chip x={1370} y={865} w={768} h={94} round={47} label={positive} show={second} emphasis={b} accent={b ? amber : white} />
+  </Layer>;
+}
+// One framing from the prompt through Bandura, with room for both rows of labels.
+const labView = { top: 228, height: 480 };
+function s03_lab_hold_prompt() {
+  const { frame: f, at } = useScene();
+  const reach = at("reaching"), ask = at("Which belief"), first = at("Feeling good"), second = at("thinking he"), pick = at("Pick one");
+  return <SceneFrame background={bg}>
+    <Lab {...labView} focus={[pulse(f, reach, 82), 0]} />
+    <Layer><Text y={878} size={54} show={enter(f, ask) * (1 - glide(f, first - 12, 12))}>Which belief better fits his choice?</Text></Layer>
+    <Choices first={enter(f, first)} second={enter(f, second)} />
+    <CountdownRing x={916} y={930} size={88} strokeWidth={8} startFrame={pick + 60} direction="drain" color={white} opacity={enter(f, pick)} />
+  </SceneFrame>;
+}
+function s04_viewer_hold() {
+  return <SceneFrame background={bg}>
+    <Lab {...labView} /><Choices />
+    <CountdownRing x={916} y={930} size={88} strokeWidth={8} direction="drain" color={white} />
+  </SceneFrame>;
+}
+function s05_lab_payoff() {
+  const { frame: f, at } = useScene();
+  const a = at("overall self-worth"), both = at("both students"), b = at("thinking he"), fits = at("fits"), test = at("made-up example");
+  const clear = 1 - glide(f, test - 12, 12);
+  return <SceneFrame background={bg}>
+    <Lab {...labView} worthPulse={pulse(f, both, 55)} test={f >= test ? 1 : 0}
+      thoughts={[enter(f, at("thinks he")), enter(f, at("doubts"))]} focus={[pulse(f, at("tries again"), 45), 0]} />
+    <Choices first={clear} second={clear} a={enter(f, a) * (1 - glide(f, b - 12, 12))} b={enter(f, b) * (.72 + .28 * pulse(f, fits))} />
+  </SceneFrame>;
+}
+function s06_bandura_efficacy() {
+  const { frame: f, at } = useScene();
+  const year = at("1977"), author = at("Albert Bandura"), theory = at("broad theory"), confidence = at("confidence"), word = at("self-efficacy");
+  const name = enter(f, word);
+  return <SceneFrame background={bg}>
+    <Lab {...labView} test={1} thoughts={[1, 1]} thoughtPulse={pulse(f, confidence, 86)} />
+    <Layer>
+      <Text y={924} size={42} color={amber} show={enter(f, year) * (1 - glide(f, author - 8, 8))}>1977</Text>
+      <Text y={924} size={42} color={amber} show={enter(f, author) * (1 - glide(f, theory - 8, 8))}>Bandura (1977)</Text>
+      <Text y={924} size={42} color={amber} show={enter(f, theory)}>Bandura (1977) · Self-efficacy theory</Text>
+      <Text y={989} size={62} color={amber} weight={700} show={name}>Self-efficacy</Text>
+    </Layer>
+  </SceneFrame>;
+}
+
+// Fixed two-column layout across s07-s13:
+// Left column: persistent evenly lit "Made-up lab example" reference with both students.
+// Right panel: visually distinct Study Navy chart panel lowered below y=120 so top-right
+// stays clean dark slate behind the engine-added Hex corner mark.
+const panelX = 608, panelY = 128, panelW = 1216, panelH = 894, panelCx = panelX + panelW / 2;
+const origin = 1112, span = 558;
+const values = [.09, .31, .59];
+const names = ["Overall self-worth", "Coursework confidence", "Specific grade confidence"];
+
+function TwoLineChip({ x, y, w, h, lines, accent, size = 36, round = 18 }: {
+  x: number; y: number; w: number; h: number; lines: [string, string]; accent: string; size?: number; round?: number;
+}) {
+  return <g transform={`translate(${x} ${y})`}>
+    <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={round} fill={accent} fillOpacity={0.11} stroke={accent} strokeWidth={3} />
+    <Text x={0} y={-20} size={size} weight={600}>{lines[0]}</Text>
+    <Text x={0} y={20} size={size} weight={600}>{lines[1]}</Text>
+  </g>;
+}
+
+function LabReferenceColumn({ subdue = 0 }: { subdue?: number }) {
+  const { mediaSrc } = useScene();
+  const colOpacity = 1 - 0.22 * subdue;
+  return <>
+    <Layer>
+      <Text x={104} y={88} align="start" color={light} size={36} weight={500}>Made-up lab example</Text>
+      <rect x={96} y={panelY} width={480} height={panelH} rx={28} fill="#141E2E" stroke="#34445A" strokeWidth={2.5} opacity={colOpacity} />
+    </Layer>
+    <div style={{
+      position: "absolute", left: 118, top: 212, width: 436, height: 280,
+      overflow: "hidden", opacity: colOpacity, borderRadius: 12,
+    }}>
+      <Img src={mediaSrc("student_a_water_test.png")!} style={{
+        position: "absolute", left: 96, top: -2, width: 320 * 1096 / 1200, height: 320,
+      }} />
+    </div>
+    <div style={{
+      position: "absolute", left: 118, top: 604, width: 436, height: 286,
+      overflow: "hidden", opacity: colOpacity, borderRadius: 12,
+    }}>
+      <Img src={mediaSrc("student_b_binder.png")!} style={{
+        position: "absolute", left: 78, top: -2, width: 288 * 1096 / 1200, height: 288,
+      }} />
+    </div>
+    <Layer>
+      <g opacity={colOpacity}>
+        <Chip x={336} y={173} w={436} h={62} size={36} label="Overall worth: solid" accent={teal} round={18} />
+        <rect x={122} y={488} width={428} height={10} rx={4} fill="#8C8078" />
+        <TwoLineChip x={336} y={552} w={436} h={88} lines={["Thinks he can", "finish on time"]} accent={amber} />
+        <rect x={122} y={886} width={428} height={10} rx={4} fill="#8C8078" />
+        <TwoLineChip x={336} y={950} w={436} h={88} lines={["Doubts he can", "finish on time"]} accent={coral} />
+      </g>
+    </Layer>
+  </>;
+}
+
+type ReviewProps = {
+  rows?: number;
+  title?: number; year?: number; source?: number; sets?: number; measures?: number;
+  outline?: number; positiveScale?: number; axis?: number; zero?: number; one?: number;
+  keyIn?: number; fills?: number[]; focus?: number[];
+  count?: number; countPulse?: number; lift?: number; subdueStudents?: number; timing?: React.ReactNode;
+};
+function Review({
+  rows = 1,
+  title = 1, year = 1, source = 1, sets = 1, measures = 1,
+  outline = 1, positiveScale = 1, axis = 1, zero = 1, one = 1, keyIn = 1,
+  fills = [0, 0, 0], focus = [0, 0, 0], count = 0, countPulse = 0, lift = 0, subdueStudents = 0, timing
+}: ReviewProps) {
+  const normal = Math.max(0, 1 - 4 * lift);
+  return <SceneFrame background={bg}>
+    <LabReferenceColumn subdue={subdueStudents} />
+    <Layer>
+      <rect x={panelX} y={panelY} width={panelW} height={panelH} rx={34} fill={study} stroke="#34445A" strokeWidth={3} />
+      <Text x={panelCx} y={186} size={54} weight={700} show={title}>Links with college grade averages</Text>
+      <g opacity={normal}>
+        {sets > 0 && (measures <= 0
+          ? <Text x={panelCx} y={248} size={40} weight={500} show={sets}>241 data sets</Text>
+          : <text x={panelCx + (1 - measures) * 132} y={248} dy="0.34em" fontSize={40} fontWeight={500}
+              fill={white} textAnchor="middle">
+              <tspan opacity={sets}>241 data sets</tspan>
+              <tspan opacity={measures}> · 50 measures</tspan>
+            </text>
+        )}
+        <rect x={640} y={294} width={1152} height={602} rx={22} stroke={white} strokeOpacity={.38 * outline} strokeWidth={3} fill="none" />
+        <Text x={668} align="start" y={342} size={36} show={positiveScale}>Positive correlations shown</Text>
+        <Text x={1764} align="end" y={342} size={36} show={keyIn}>Longer bar = stronger link</Text>
+        <g opacity={timing ? 0 : 1}>
+          <path d={`M${origin} 816 h${span * axis}`} fill="none" stroke={white} strokeWidth={4} opacity={axis} />
+          {[0, 1].map(i => <g key={i} transform={`translate(${origin + span * i} 816)`} opacity={i ? one : zero}>
+            <path d="M0 -13 V14" stroke={white} strokeWidth={5} />
+            <Text x={0} y={50} size={44} weight={700}>{i ? "+1" : "0"}</Text>
+          </g>)}
+        </g>
+      </g>
+      <g opacity={rows}>
+        {values.map((v, i) => {
+          const y = 444 + 130 * i - (i === 2 ? 404 * lift : 0);
+          const length = v * span * fills[i], accent = i ? amber : teal;
+          const emphasis = focus[i];
+          return <g key={i} transform={`translate(0 ${y})`} opacity={i === 2 ? 1 : normal}>
+            <Text x={662} y={i === 2 ? -32 : 0} size={i === 2 ? 36 : 38} align="start" color={emphasis > .1 ? accent : white}>{names[i]}</Text>
+            {i === 2 && <>
+              <Text x={662} y={14} size={36} color={light} weight={400} align="start">Target average across</Text>
+              <Text x={662} y={54} size={36} color={light} weight={400} align="start">college courses</Text>
+            </>}
+            <rect x={origin} y={-34} width={span} height={68} rx={9} fill={slate} fillOpacity={.36 + .28 * emphasis}
+              stroke={emphasis > .1 ? accent : white} strokeOpacity={.68 * emphasis} strokeWidth={3} />
+            {length > 0 && <rect x={origin} y={-34} width={length} height={68} rx={Math.min(length / 2, 8)} fill={accent} />}
+            <Text x={origin + length + 16} y={0} align="start" size={46} weight={700} show={Math.min(1, 4 * fills[i])}>{v.toFixed(2)}</Text>
+            {i === 2 && <Chip x={1682} y={0} w={188} h={66} label="4 results" accent={coral} show={count} size={36} emphasis={Math.min(1, lift + countPulse)} round={18} backdrop={study} />}
+          </g>;
+        })}
+      </g>
+      {timing}
+      <g opacity={year}>
+        <path d="M662 924 H1770" stroke={slate} strokeWidth={2} />
+        <Text x={panelCx} y={968} size={36} color={light} show={source ? 0 : 1}>2012</Text>
+        <Text x={panelCx} y={968} size={36} color={light} show={source}>Richardson et al. (2012) · Review of links with grades</Text>
+      </g>
+    </Layer>
+  </SceneFrame>;
+}
+const emptyScale = { outline: 0, positiveScale: 0, axis: 0, zero: 0, one: 0, keyIn: 0 };
+function s07_review_scope() {
+  const { frame: f, at } = useScene();
+  const sim = at("similar"), dist = at("distinction"), heading = at("college grades");
+  const worthPulse = pulse(f, sim, 48);
+  const taskPulse = pulse(f, dist, 56);
+  return <Review {...emptyScale}
+    rows={enter(f, 0, 12)} title={enter(f, heading, 14)}
+    focus={[worthPulse, taskPulse, taskPulse]}
+    year={enter(f, at("2012"))} source={enter(f, at("Richardson"))}
+    sets={enter(f, at("241"))} measures={enter(f, at("50"))} />;
+}
+function s09_bar_worth() {
+  const { frame: f, at } = useScene();
+  const eachBelief = at("each belief"), row = at("overall self-worth"), value = at("0.09");
+  return <Review
+    outline={enter(f, at("positive"), 16)}
+    positiveScale={enter(f, at("positive"), 14)}
+    axis={glide(f, at("runs"), 26)}
+    zero={enter(f, at("0"), 10)}
+    one={enter(f, at("plus 1"), 10)}
+    keyIn={enter(f, at("longer bars"), 16)}
+    fills={[glide(f, value, 24), 0, 0]}
+    focus={[0, 1, 2].map(i =>
+      pulse(f, i * 18, 42) * 0.45 +
+      pulse(f, eachBelief + i * 14, 46) * 0.45 +
+      (i === 0 ? pulse(f, row, 96) : 0)
+    )} />;
+}
+function s10_bar_coursework() {
+  const { frame: f, at } = useScene();
+  return <Review fills={[1, glide(f, at("0.31"), 24), 0]} focus={[0, pulse(f, 0, 120), 0]} />;
+}
+function s11_bar_target_average() {
+  const { frame: f, at } = useScene();
+  const value = at("0.59");
+  return <Review fills={[1, 1, glide(f, value, 28)]}
+    focus={[0, 0, pulse(f, at("Confidence"), 110) + pulse(f, at("topped"), 80) * .5]}
+    count={enter(f, at("four results"), 12)} />;
+}
+
+function Possibility({ y, reverse = false, show, qPulse = 0 }: { y: number; reverse?: boolean; show: number; qPulse?: number }) {
+  return <g opacity={Math.min(1, show * 3)} transform={`translate(${panelCx} ${y})`}>
+    <Text x={-196} y={0} size={48} weight={700} align="end" color={reverse ? white : amber}>{reverse ? "Earlier grades" : "Confidence"}</Text>
+    <path d={`M-168 0 h${122 * show} M46 0 h${122 * show}`} fill="none" stroke={coral} strokeWidth={9} strokeDasharray="20 14" />
+    <path d="M136 -24 L172 0 L136 24" stroke={coral} strokeWidth={9} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity={show} />
+    {qPulse > 0 && <circle cx={0} cy={0} r={38 + 8 * qPulse} fill={coral} fillOpacity={0.18 * qPulse} stroke={coral} strokeOpacity={0.55 * qPulse} strokeWidth={3.5} />}
+    <Text x={0} y={0} color={coral} size={76 + 12 * qPulse} weight={700}>?</Text>
+    <Text x={196} y={0} size={48} weight={700} align="start" color={reverse ? amber : white} show={show}>{reverse ? "Confidence" : "Grades"}</Text>
+  </g>;
+}
+function Timing({ lift = 1, countPulse = 0, caution = 1, first = 1, second = 1, qPulse = 0 }) {
+  return <Review fills={[1, 1, 1]} count={1} countPulse={countPulse} lift={lift} subdueStudents={lift}
+    timing={<g>
+      <g transform={`translate(0 ${(1 - lift) * 320})`}>
+        <Chip x={panelCx} y={452} w={880} h={86} size={40} label="Measured before grades? Unconfirmed" accent={coral} show={caution} round={20} />
+      </g>
+      <Possibility y={626} show={first} qPulse={qPulse} />
+      <Possibility y={796} reverse show={second} qPulse={qPulse} />
+    </g>} />;
+}
+function s12_timing_and_direction() {
+  const { frame: f, at } = useScene();
+  const lastBar = at("last bar");
+  const qPulse = Math.max(
+    pulse(f, at("controlled experiment"), 48),
+    pulse(f, at("raising confidence"), 56)
+  );
+  return <Timing
+    lift={glide(f, lastBar, 24)}
+    countPulse={pulse(f, at("four study results"), 42) * 0.5}
+    caution={enter(f, at("confidence was measured"), 14)}
+    second={glide(f, at("Earlier grades"), 36)}
+    first={glide(f, at("These correlations"), 36)}
+    qPulse={qPulse} />;
+}
+function s13_direction_pause() {
+  return <Timing />;
+}
+function s15_close_answer() {
+  const { frame: f, at } = useScene();
+  const note = at("one possible explanation"), worth = at("Matching self-worth"), belief = at("opposite task confidence");
+  const again = at("trying again"), pack = at("packing up");
+  return <SceneFrame background={bg}>
+    <Lab packed test={1} worth={enter(f, worth)} thoughts={[enter(f, belief), enter(f, belief)]}
+      focus={[pulse(f, again, 33), pulse(f, pack, 43)]} />
+    <Layer><Text y={95} size={48} color={light} show={enter(f, note) * (1 - glide(f, worth - 12, 12))}>One possible explanation</Text></Layer>
+  </SceneFrame>;
+}
+function s16_close_pause() {
+  return <SceneFrame background={bg}><Lab packed test={1} thoughts={[1, 1]} /></SceneFrame>;
+}
+function s17_portable_question() {
+  const { frame: f, at } = useScene();
+  const worth = at("broad"), task = at("task"), ask = at("Ask"), question = at("which belief"), when = at("and when");
+  const space = glide(f, ask - 18, 18), show = enter(f, question);
+  return <SceneFrame background={bg}>
+    <Lab packed test={1} thoughts={[1, 1]} worthPulse={pulse(f, worth, 32)} thoughtPulse={pulse(f, task, 48)}
+      height={lerp(680, 585, space)} dim={.23 * space} />
+    <Layer>
+      <g opacity={show} transform={`translate(0 ${(1 - show) * 16})`}>
+        <rect x={396} y={918} width={1128} height={100} rx={24} stroke={white} strokeWidth={4} fill={study} fillOpacity={0.94} />
+        <Text y={967} weight={700} size={52} show={f < when ? 1 : 0}>Which belief was measured …</Text>
+        <Text y={967} weight={700} size={52} show={f >= when ? 1 : 0}>Which belief was measured, and when?</Text>
+      </g>
+    </Layer>
+  </SceneFrame>;
+}
+function s18_end_card() {
+  return <SceneFrame background={bg}>
+    <EndCard enterAtFrame={-12} revealStripAtFrame={90} stripFadeFrames={0} liftBeforeReveal
+      initialHeadlineY={450} headlineMaxWidth={1480} headlineFontSize={66}
+      stripTop={288} rowPadding="20px 32px 20px 42px" rowGap={18} showLines={false}
+      hereFontSize={58} otherFontSize={50} otherLabelMuted accentHex={teal} />
+  </SceneFrame>;
+}
+export const scenes: SceneMap = {
+  s01_hook_and_topic, s02_self_concept_and_esteem, s03_lab_hold_prompt, s04_viewer_hold,
+  s05_lab_payoff, s06_bandura_efficacy, s07_review_scope,
+  s09_bar_worth, s10_bar_coursework, s11_bar_target_average, s12_timing_and_direction,
+  s13_direction_pause, s15_close_answer, s16_close_pause,
+  s17_portable_question, s18_end_card,
+};

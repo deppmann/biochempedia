@@ -1,0 +1,3140 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed one-color-one-meaning role color map from input/sd-hs2/script.json
+// - AMBER (#F59E0B): civil involuntary commitment ONLY
+// - TEAL (#14B8A6): protective legal barriers & present-time competency
+// - CORAL_ROSE (#FB7185): criminal offense-time / insanity defense & 1% square ONLY
+// - SKY_BLUE (#38BDF8): clinical context, diagnosis, and clinical evaluation ONLY
+// =============================================================================
+const STAGE_BG = "#29303C";
+const CARD_BG = "#1F2530";
+const SURFACE_BG = "#323B4A";
+const TEAL = "#14B8A6";
+const AMBER = "#F59E0B";
+const CORAL_ROSE = "#FB7185";
+const SKY_BLUE = "#38BDF8";
+const MUTED_SLATE = "#64748B";
+const WHITE = "#F8FAFC";
+const INK_MUTED = "#C5CEDB";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 28): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Places a full 1920x1080 illustration scaled & shifted cleanly with exact 0,0 origin on #29303C. */
+const PositionedArt: React.FC<{
+  src: string;
+  scale?: number;
+  dx?: number;
+  dy?: number;
+  opacity?: number;
+  pushIn?: number;
+  pushInOrigin?: string;
+}> = ({
+  src,
+  scale = 1,
+  dx = 0,
+  dy = 0,
+  opacity = 1,
+  pushIn = 0,
+  pushInOrigin = "30% 50%",
+}) => {
+  const { p } = useScene();
+  if (opacity <= 0.005) return null;
+  const pushScale = 1 + pushIn * p;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME.width,
+        height: FRAME.height,
+        opacity,
+        transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
+        transformOrigin: "0 0",
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          width: FRAME.width,
+          height: FRAME.height,
+          transform: pushIn > 0 ? `scale(${pushScale})` : undefined,
+          transformOrigin: pushInOrigin,
+        }}
+      >
+        <Illustration poses={[{ src, atFrame: 0 }]} fullBleed />
+      </div>
+    </div>
+  );
+};
+
+/** Clean pill badge (>= 36px, never overlapping illustrations). */
+const BadgePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  color: string;
+  bgTint?: string;
+  textColor?: string;
+  fontSize?: number;
+  width?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  pulse?: number;
+}> = ({
+  text,
+  x,
+  y,
+  color,
+  bgTint = "rgba(31, 37, 48, 0.94)",
+  textColor,
+  fontSize = 38,
+  width,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  pulse = 0,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 10) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity: eff,
+        transform: animateEnter ? `translateY(${lerp(10, 0, easeOutCubic(t))}px)` : undefined,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${color}`,
+        borderRadius: 999,
+        padding: "10px 26px",
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(28 * pulse)}px ${color}`
+            : "0 8px 22px rgba(0, 0, 0, 0.28)",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: textColor ?? color,
+        textAlign: "center",
+        lineHeight: 1.18,
+        whiteSpace: width ? "normal" : "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_opening_thresholds (23.625 s)
+// Five timed moves:
+// (1) hs2_adult_pose_a on left + courthouse_schematic on right across open gap
+// (2) 'Diagnosis' callout to folder + 'Could a diagnosis get someone locked up?'
+// (3) Large poster title 'Legal Thresholds' + TEAL 'Requirements courts must apply'
+// (4) Left split bridge: 'Clinician: names a condition' (SKY BLUE)
+// (5) Right split bridge: 'Court: answers a legal question' (TEAL)
+// Keep bottom-left clear 0-3s (STEMhop mark) & top-right 110x110 clear (Hex).
+// =============================================================================
+const s01_opening_thresholds: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const couldF = at("Could");
+  const diagnosisF = at("that diagnosis");
+  const thresholdsF = at("legal thresholds");
+  const reqF = at("Requirements");
+  const clinicianF = at("A clinician");
+  const courtF = at("A court");
+
+  const questionIn = fadeIn(frame, couldF, 10);
+  const diagT = easeOutCubic(progress(frame, diagnosisF, 12));
+  const titleIn = fadeIn(frame, thresholdsF, 12);
+  const reqIn = fadeIn(frame, reqF, 12);
+  const clinIn = fadeIn(frame, clinicianF, 10);
+  const courtIn = fadeIn(frame, courtF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left: Young adult woman outside clinic (bbox [188,168,740,976] -> scaled [134,101,598,780]) */}
+      <PositionedArt
+        src="hs2_adult_pose_a.png"
+        scale={0.84}
+        dx={-24}
+        dy={-40}
+        pushIn={0.015}
+        pushInOrigin="24% 46%"
+      />
+
+      {/* Right: Muted-slate schematic courthouse across a wide open center gap */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1336,
+          top: 230,
+          width: 470,
+          height: 470,
+          opacity: fadeIn(frame, 0, 12),
+        }}
+      >
+        <Illustration
+          poses={[{ src: "courthouse_schematic.png", atFrame: 0 }]}
+          x={0}
+          y={0}
+          width={470}
+          height={470}
+        />
+      </div>
+
+      {/* Beat 2: Crisp white opening question aligned on shared x=1010 center axis with title & sub-tag */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 510,
+            top: 62,
+            width: 1000,
+            opacity: questionIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(questionIn))}px)`,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.2,
+          }}
+        >
+          Could a diagnosis get someone locked up?
+        </div>
+      ) : null}
+
+      {/* Beat 3: Large crisp white poster title 'Legal Thresholds' centered on x=1010 */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 666,
+            top: 176,
+            width: 688,
+            opacity: titleIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(titleIn))}px)`,
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 80,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.08,
+              letterSpacing: -0.5,
+            }}
+          >
+            Legal Thresholds
+          </div>
+          <div
+            data-background="true"
+            style={{
+              width: Math.round(420 * easeOutCubic(titleIn)),
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: TEAL,
+              margin: "20px auto 0",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 3b: Clean TEAL sub-tag 'Requirements courts must apply' centered on x=1010 */}
+      {reqIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 690,
+            top: 324,
+            width: 640,
+            opacity: reqIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(reqIn))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(20, 184, 166, 0.14), rgba(20, 184, 166, 0.14))",
+            border: `3px solid ${TEAL}`,
+            borderRadius: 16,
+            padding: "16px 26px",
+            boxSizing: "border-box",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.2,
+          }}
+        >
+          Requirements courts must apply
+        </div>
+      ) : null}
+
+      {/* Beat 2: Crisp SKY BLUE 'Diagnosis' callout clearly outside figure (right edge 598), pointing to folder */}
+      {diagT > 0.01 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <line
+              x1={666}
+              y1={530}
+              x2={lerp(666, 548, diagT)}
+              y2={lerp(530, 412, diagT)}
+              stroke={SKY_BLUE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            {diagT > 0.7 ? <circle cx={548} cy={412} r={7} fill={SKY_BLUE} /> : null}
+          </svg>
+          <BadgePill
+            text="Diagnosis"
+            x={666}
+            y={496}
+            color={SKY_BLUE}
+            bgTint="rgba(56, 189, 248, 0.16)"
+            textColor={WHITE}
+            fontSize={38}
+            enterAtFrame={diagnosisF}
+          />
+        </>
+      ) : null}
+
+      {/* Beat 4: Left half of split bridge ('Clinician: names a condition' in SKY BLUE) */}
+      {clinIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 868,
+            width: 808,
+            opacity: clinIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(clinIn))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(56, 189, 248, 0.14), rgba(56, 189, 248, 0.14))",
+            border: `3px solid ${SKY_BLUE}`,
+            borderRadius: 16,
+            padding: "24px 32px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 40,
+            lineHeight: 1.2,
+          }}
+        >
+          <span style={{ fontWeight: FONT.weight.bold, color: SKY_BLUE }}>Clinician: </span>
+          <span style={{ fontWeight: FONT.weight.semibold, color: WHITE }}>
+            names a condition
+          </span>
+        </div>
+      ) : null}
+
+      {/* Center vertical TEAL divider between the two split-bridge cards */}
+      {courtIn > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 956,
+            top: 874,
+            width: 8,
+            height: Math.round(92 * easeOutCubic(courtIn)),
+            borderRadius: 4,
+            backgroundColor: TEAL,
+            opacity: courtIn,
+          }}
+        />
+      ) : null}
+
+      {/* Beat 5: Right half of split bridge ('Court: answers a legal question' in TEAL) */}
+      {courtIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1000,
+            top: 868,
+            width: 808,
+            opacity: courtIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(courtIn))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(20, 184, 166, 0.16), rgba(20, 184, 166, 0.16))",
+            border: `3px solid ${TEAL}`,
+            borderRadius: 16,
+            padding: "24px 32px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 40,
+            lineHeight: 1.2,
+          }}
+        >
+          <span style={{ fontWeight: FONT.weight.bold, color: TEAL }}>Court: </span>
+          <span style={{ fontWeight: FONT.weight.semibold, color: WHITE }}>
+            answers a legal question
+          </span>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_involuntary_commitment (31.30 s)
+// Key Graphic 1: Court-Ordered Care vs. Locked Diagnosis Gate (readable sound off)
+// Beats 1-2: AMBER court order -> Hospital & Clinic ('Without permission' -> 'Involuntary commitment')
+// Beats 3-5: Clear Clinic, focus on AMBER Hospital confinement; horizontal path from SKY BLUE
+// 'Diagnosis alone' folder blocked by closed, locked TEAL threshold gate + ONE concise TEAL label
+// 'No danger + safe alone or with help' (zero stacked text boxes; gate stays closed & locked).
+// =============================================================================
+const s02_involuntary_commitment: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const orderF = at("a court orders");
+  const permF = at("without permission");
+  const hospF = at("hospital");
+  const clinicF = at("clinic");
+  const termF = at("involuntary commitment");
+  const yearF = at("1975");
+  const scotusF = at("Supreme Court");
+  const oconnorF = at("O");
+  const needsMoreF = at("needs more");
+  const noDangerF = at("no danger");
+  const safelyF = at("safely");
+  const aloneF = at("alone");
+  const helpF = at("help");
+  const diagPulseF = at("diagnosis alone");
+  const neverF = at("never enough");
+
+  const orderIn = fadeIn(frame, orderF, 10);
+  const hospT = easeOutCubic(progress(frame, hospF, 12));
+  const clinicT = easeOutCubic(progress(frame, clinicF, 12));
+  const termIn = fadeIn(frame, termF, 10);
+
+  // Beat 3 transition: clear Clinic + settle Hospital into alignment with Court Order
+  const oconnorT = easeInOutCubic(progress(frame, yearF, 18));
+  const clinicOpacity = clinicT * (1 - oconnorT);
+  const hospTop = lerp(194, 246, oconnorT);
+  const hospArrowY1 = lerp(364, 384, oconnorT);
+  const hospArrowY2 = lerp(326, 384, oconnorT);
+
+  // Left path, Diagnosis alone folder, and closed/locked TEAL threshold gate
+  const diagCardIn = fadeIn(frame, yearF, 12);
+  const gateDrop = easeOutCubic(progress(frame, yearF + 4, 18));
+  const pathIn = easeOutCubic(progress(frame, yearF + 2, 16));
+  const sourceIn = fadeIn(frame, scotusF, 10);
+  const showOConnor = frame >= oconnorF;
+
+  // Beat 4: Slide 'Diagnosis alone' folder horizontally along path up to the locked gate, where it stops blocked
+  const slideT = easeInOutCubic(progress(frame, needsMoreF, 26));
+  // Beat 5: Single clean pulse on locked gate + single nudge of folder against the locked gate
+  const nudgePx = 16 * pulseWave(frame, diagPulseF + 4, 22);
+  const gatePulse = Math.max(
+    pulseWave(frame, diagPulseF + 4, 26),
+    pulseWave(frame, neverF, 28)
+  );
+
+  const folderX = lerp(108, 250, slideT) + nudgePx;
+  const PATH_Y = 404;
+  const GATE_X = 602;
+
+  // Single concise TEAL threshold label beside the locked gate (each part revealed only as spoken)
+  const labelBoxIn = fadeIn(frame, noDangerF, 10);
+  const safelyIn = fadeIn(frame, safelyF, 8);
+  const aloneIn = fadeIn(frame, aloneF, 8);
+  const helpIn = fadeIn(frame, helpF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Horizontal path + AMBER arrows + Closed & Locked TEAL Threshold Gate */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Horizontal path track from left folder toward AMBER court order */}
+        {pathIn > 0.01 ? (
+          <g opacity={pathIn}>
+            {/* Left path segment: folder -> locked gate (SKY BLUE) */}
+            <line
+              x1={140}
+              y1={PATH_Y}
+              x2={lerp(140, GATE_X - 46, pathIn)}
+              y2={PATH_Y}
+              stroke={SKY_BLUE}
+              strokeWidth={6}
+              strokeDasharray="12 10"
+              strokeLinecap="round"
+            />
+            {/* Right blocked path segment past the gate toward AMBER court order (muted/blocked) */}
+            <line
+              x1={GATE_X + 48}
+              y1={PATH_Y}
+              x2={lerp(GATE_X + 48, 1044, pathIn)}
+              y2={PATH_Y}
+              stroke={MUTED_SLATE}
+              strokeWidth={5}
+              strokeDasharray="10 10"
+              strokeLinecap="round"
+              opacity={0.55}
+            />
+            {pathIn > 0.85 ? (
+              <polygon
+                points={`1058,${PATH_Y} 1036,${PATH_Y - 10} 1036,${PATH_Y + 10}`}
+                fill={MUTED_SLATE}
+                opacity={0.55}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Beat 3-5: Closed vertical TEAL threshold gate with visible latch/lock (stays locked throughout) */}
+        {gateDrop > 0.01 ? (
+          <g>
+            {/* Gate pulse halo behind lock */}
+            {gatePulse > 0.02 ? (
+              <circle
+                cx={GATE_X}
+                cy={PATH_Y}
+                r={52 + 12 * gatePulse}
+                fill={TEAL}
+                opacity={0.28 * gatePulse}
+              />
+            ) : null}
+
+            {/* Top & bottom gate posts */}
+            <rect
+              x={GATE_X - 18}
+              y={184}
+              width={36}
+              height={16}
+              rx={5}
+              fill={TEAL}
+              opacity={gateDrop}
+            />
+            {gateDrop > 0.85 ? (
+              <rect
+                x={GATE_X - 18}
+                y={608}
+                width={36}
+                height={16}
+                rx={5}
+                fill={TEAL}
+                opacity={(gateDrop - 0.85) / 0.15}
+              />
+            ) : null}
+
+            {/* Solid vertical TEAL gate beam + secondary inner rail */}
+            <rect
+              x={GATE_X - 7}
+              y={196}
+              width={14}
+              height={Math.round(416 * gateDrop)}
+              rx={6}
+              fill={TEAL}
+            />
+            {/* Architectural cross-ribs on gate so it reads unmistakably as a physical gate */}
+            {gateDrop > 0.5 ? (
+              <g opacity={Math.min(1, (gateDrop - 0.5) * 2)}>
+                <rect x={GATE_X - 16} y={248} width={32} height={8} rx={4} fill={TEAL} />
+                <rect x={GATE_X - 16} y={310} width={32} height={8} rx={4} fill={TEAL} />
+                <rect x={GATE_X - 16} y={490} width={32} height={8} rx={4} fill={TEAL} />
+                <rect x={GATE_X - 16} y={552} width={32} height={8} rx={4} fill={TEAL} />
+              </g>
+            ) : null}
+
+            {/* Connector stem from gate rail to the single concise TEAL label */}
+            {labelBoxIn > 0.02 ? (
+              <line
+                x1={GATE_X + 10}
+                y1={252}
+                x2={642}
+                y2={252}
+                stroke={TEAL}
+                strokeWidth={4}
+                strokeLinecap="round"
+                opacity={labelBoxIn}
+              />
+            ) : null}
+
+            {/* Closed & Locked Padlock Housing mounted right across the horizontal path */}
+            {gateDrop > 0.45 ? (
+              <g
+                opacity={Math.min(1, (gateDrop - 0.45) / 0.35)}
+                transform={`translate(${GATE_X}, ${PATH_Y}) scale(${1 + 0.08 * gatePulse})`}
+              >
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={40}
+                  fill={CARD_BG}
+                  stroke={TEAL}
+                  strokeWidth={5}
+                />
+                {/* Closed padlock shackle */}
+                <path
+                  d="M -11 -4 L -11 -13 A 11 11 0 0 1 11 -13 L 11 -4"
+                  fill="none"
+                  stroke={TEAL}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                />
+                {/* Solid padlock body */}
+                <rect x={-17} y={-5} width={34} height={26} rx={5} fill={TEAL} />
+                {/* Keyhole */}
+                <circle cx={0} cy={6} r={3.8} fill={CARD_BG} />
+                <rect x={-2} y={8} width={4} height={8} rx={1.5} fill={CARD_BG} />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Beat 1-5: AMBER arrow from court order to Hospital */}
+        {hospT > 0.02 ? (
+          <g opacity={hospT}>
+            <line
+              x1={1312}
+              y1={hospArrowY1}
+              x2={lerp(1312, 1486, hospT)}
+              y2={lerp(hospArrowY1, hospArrowY2, hospT)}
+              stroke={AMBER}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {hospT > 0.8 ? (
+              <polygon
+                points={`1500,${hospArrowY2 - 2} 1476,${hospArrowY2 - 11} 1479,${hospArrowY2 + 11}`}
+                fill={AMBER}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Beat 1-2 ONLY: AMBER arrow from court order to Clinic (clears in Beat 3) */}
+        {clinicOpacity > 0.02 ? (
+          <g opacity={clinicOpacity}>
+            <line
+              x1={1312}
+              y1={426}
+              x2={lerp(1312, 1486, clinicT)}
+              y2={lerp(426, 600, clinicT)}
+              stroke={AMBER}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {clinicT > 0.8 ? (
+              <polygon points="1498,612 1488,588 1472,604" fill={AMBER} />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Beat 1: AMBER court-order document illustration on the right-center */}
+      {orderIn > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 1054,
+            top: 242,
+            width: 294,
+            height: 294,
+            opacity: orderIn,
+          }}
+        >
+          <Illustration
+            poses={[{ src: "court_order_document.png", atFrame: 0 }]}
+            x={0}
+            y={0}
+            width={294}
+            height={294}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 1-5: Hospital icon + label ('Hospital' -> 'Hospital confinement' in Beat 3) */}
+      {hospT > 0.01 ? (
+        <>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 1500,
+              top: hospTop,
+              width: 266,
+              height: 266,
+              opacity: hospT,
+            }}
+          >
+            <Illustration
+              poses={[{ src: "hospital_building.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={266}
+              height={266}
+            />
+          </div>
+          {oconnorT < 0.5 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1510,
+                top: lerp(416, 474, oconnorT),
+                width: 246,
+                opacity: hospT * (1 - oconnorT * 2),
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                textAlign: "center",
+              }}
+            >
+              Hospital
+            </div>
+          ) : (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1478,
+                top: 486,
+                width: 310,
+                opacity: (oconnorT - 0.5) * 2,
+                backgroundColor: CARD_BG,
+                backgroundImage:
+                  "linear-gradient(0deg, rgba(245, 158, 11, 0.16), rgba(245, 158, 11, 0.16))",
+                border: `2.5px solid ${AMBER}`,
+                borderRadius: 14,
+                padding: "10px 18px",
+                boxSizing: "border-box",
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                textAlign: "center",
+                lineHeight: 1.18,
+              }}
+            >
+              Hospital
+              <br />
+              confinement
+            </div>
+          )}
+        </>
+      ) : null}
+
+      {/* Beat 1-2 ONLY: Clinic icon + crisp label (clears on 1975 O'Connor ruling) */}
+      {clinicOpacity > 0.01 ? (
+        <>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 1500,
+              top: 484,
+              width: 266,
+              height: 266,
+              opacity: clinicOpacity,
+            }}
+          >
+            <Illustration
+              poses={[{ src: "outpatient_clinic.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={266}
+              height={266}
+            />
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1510,
+              top: 694,
+              width: 246,
+              opacity: clinicOpacity,
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+            }}
+          >
+            Clinic
+          </div>
+        </>
+      ) : null}
+
+      {/* Beat 2: Bold crisp white label 'Involuntary commitment' ABOVE court-order cluster */}
+      {termIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1030,
+            top: 72,
+            width: 710,
+            opacity: termIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(termIn))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(245, 158, 11, 0.16), rgba(245, 158, 11, 0.16))",
+            border: `3px solid ${AMBER}`,
+            borderRadius: 16,
+            padding: "14px 28px",
+            boxSizing: "border-box",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.15,
+          }}
+        >
+          Involuntary commitment
+        </div>
+      ) : null}
+
+      {/* Beat 1: 'Without permission' tag below court order */}
+      <BadgePill
+        text="Without permission"
+        x={1020}
+        y={566}
+        width={384}
+        color={AMBER}
+        bgTint="rgba(245, 158, 11, 0.16)"
+        textColor={AMBER}
+        fontSize={36}
+        enterAtFrame={permF}
+      />
+
+      {/* Beat 3-5: Gray SKY BLUE-accented 'Diagnosis alone' folder sliding along path and stopping blocked at locked gate */}
+      {diagCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: folderX,
+            top: 292,
+            width: 288,
+            opacity: diagCardIn,
+            transform: `translateX(${lerp(-28, 0, easeOutCubic(diagCardIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${SKY_BLUE}`,
+            borderRadius: 20,
+            padding: "24px 20px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 14,
+            boxShadow: "0 10px 26px rgba(0, 0, 0, 0.30)",
+          }}
+        >
+          {/* Clean stylized gray clinical folder SVG */}
+          <svg width={108} height={86} viewBox="0 0 116 92">
+            <path
+              d="M8 22 C8 15 13 10 20 10 L46 10 L56 22 L96 22 C103 22 108 27 108 34 L108 74 C108 81 103 86 96 86 L20 86 C13 86 8 81 8 74 Z"
+              fill="#CBD5E1"
+              stroke={SKY_BLUE}
+              strokeWidth={4}
+            />
+            <line x1={26} y1={48} x2={90} y2={48} stroke="#64748B" strokeWidth={5} strokeLinecap="round" />
+            <line x1={26} y1={64} x2={72} y2={64} stroke="#64748B" strokeWidth={5} strokeLinecap="round" />
+          </svg>
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.15,
+            }}
+          >
+            Diagnosis alone
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 4: ONE concise TEAL threshold label beside the locked gate (zero stacked text boxes) */}
+      {labelBoxIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 642,
+            top: 186,
+            width: 392,
+            opacity: labelBoxIn,
+            transform: `translateY(${lerp(8, 0, easeOutCubic(labelBoxIn))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(20, 184, 166, 0.20), rgba(20, 184, 166, 0.20))",
+            border: `3px solid ${TEAL}`,
+            borderRadius: 16,
+            padding: "16px 20px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.24,
+            boxShadow:
+              gatePulse > 0.02
+                ? `0 0 ${Math.round(24 * gatePulse)}px rgba(20, 184, 166, 0.55)`
+                : "0 8px 22px rgba(0, 0, 0, 0.26)",
+          }}
+        >
+          <span>No danger</span>
+          <span style={{ opacity: safelyIn }}>
+            {" "}
+            <span style={{ color: TEAL }}>+</span> safe
+          </span>
+          <br />
+          <span style={{ opacity: aloneIn }}>alone</span>
+          <span style={{ opacity: helpIn }}> or with help</span>
+        </div>
+      ) : null}
+
+      {/* Beat 3: Compact source credit along lower band (year 1975 spoken first, case named on cue) */}
+      {sourceIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 160,
+            top: 868,
+            width: 1600,
+            opacity: sourceIn,
+            backgroundColor: CARD_BG,
+            border: `2px solid ${MUTED_SLATE}`,
+            borderRadius: 14,
+            padding: "16px 32px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: INK_MUTED,
+            lineHeight: 1.2,
+          }}
+        >
+          {showOConnor
+            ? "O'Connor v. Donaldson (1975), U.S. Supreme Court"
+            : "U.S. Supreme Court (1975)"}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Timeline Layout Constants for s04_competency_today & s05_insanity_then
+// =============================================================================
+const TL_Y = 236;
+const TL_LEFT_X = 520;
+const TL_RIGHT_X = 1400;
+const TL_CARD_TOP = 294;
+const TL_CARD_W = 796;
+const TL_CARD_H = 486;
+const TL_LEFT_CARD_X = 122;
+const TL_RIGHT_CARD_X = 1002;
+const TL_FOOT_Y = 824;
+
+/** Reusable TEAL present-competency right column (used identically in s04 & s05).
+ *  All vertical card rows and horizontal footer slots use fixed reserved boxes so
+ *  existing labels NEVER jump vertically or horizontally as new items reveal.
+ */
+const CompetencyRightColumn: React.FC<{
+  nodeActive: boolean;
+  questionOpacity: number;
+  understandOpacity: number;
+  lawyerOpacity: number;
+  termOpacity: number;
+  clinicianOpacity: number;
+  courtOpacity: number;
+  overallOpacity?: number;
+}> = ({
+  nodeActive,
+  questionOpacity,
+  understandOpacity,
+  lawyerOpacity,
+  termOpacity,
+  clinicianOpacity,
+  courtOpacity,
+  overallOpacity = 1,
+}) => {
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity: overallOpacity }}>
+      {/* 'Today in court' centered dead-on above right node (x=1400) */}
+      {nodeActive ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: TL_RIGHT_CARD_X,
+            top: 126,
+            width: TL_CARD_W,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+          }}
+        >
+          Today in court
+        </div>
+      ) : null}
+
+      {/* Right TEAL card (strictly top-aligned flex-start with fixed reserved row slots) */}
+      {questionOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: TL_RIGHT_CARD_X,
+            top: TL_CARD_TOP,
+            width: TL_CARD_W,
+            height: TL_CARD_H,
+            opacity: questionOpacity,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              "linear-gradient(180deg, rgba(20, 184, 166, 0.14) 0%, rgba(20, 184, 166, 0.05) 100%)",
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 20,
+            padding: "24px 28px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "flex-start",
+            gap: 18,
+          }}
+        >
+          {/* Fixed reserved Slot 1: Term header (ONLY appears when 'competency to stand trial' is spoken) */}
+          <div style={{ height: 80, flexShrink: 0 }}>
+            {termOpacity > 0.005 ? (
+              <div
+                style={{
+                  height: 80,
+                  opacity: termOpacity,
+                  backgroundColor: "rgba(20, 184, 166, 0.24)",
+                  border: `2.5px solid ${TEAL}`,
+                  borderRadius: 12,
+                  padding: "0 18px",
+                  boxSizing: "border-box",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  textAlign: "center",
+                  lineHeight: 1.15,
+                }}
+              >
+                Competency to stand trial
+              </div>
+            ) : null}
+          </div>
+
+          {/* Fixed reserved Slot 2: Plain question */}
+          <div
+            style={{
+              height: 54,
+              flexShrink: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.2,
+            }}
+          >
+            Can they follow court today?
+          </div>
+
+          {/* Fixed reserved Slot 3: Detail item 1 */}
+          <div style={{ height: 84, flexShrink: 0, marginTop: 6 }}>
+            {understandOpacity > 0.005 ? (
+              <div
+                style={{
+                  height: 84,
+                  opacity: understandOpacity,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 18,
+                  backgroundColor: SURFACE_BG,
+                  borderLeft: `6px solid ${TEAL}`,
+                  borderRadius: 12,
+                  padding: "0 20px",
+                  boxSizing: "border-box",
+                }}
+              >
+                <svg width={40} height={40} viewBox="0 0 40 40" style={{ flexShrink: 0 }}>
+                  <circle cx={20} cy={20} r={16} fill="none" stroke={TEAL} strokeWidth={3.5} />
+                  <path
+                    d="M13 20 L18 25 L28 15"
+                    fill="none"
+                    stroke={TEAL}
+                    strokeWidth={3.5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span
+                  style={{
+                    fontSize: 38,
+                    fontWeight: FONT.weight.semibold,
+                    color: WHITE,
+                    lineHeight: 1.18,
+                  }}
+                >
+                  Factual &amp; rational understanding
+                </span>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Fixed reserved Slot 4: Detail item 2 */}
+          <div style={{ height: 84, flexShrink: 0 }}>
+            {lawyerOpacity > 0.005 ? (
+              <div
+                style={{
+                  height: 84,
+                  opacity: lawyerOpacity,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 18,
+                  backgroundColor: SURFACE_BG,
+                  borderLeft: `6px solid ${TEAL}`,
+                  borderRadius: 12,
+                  padding: "0 20px",
+                  boxSizing: "border-box",
+                }}
+              >
+                <svg width={40} height={40} viewBox="0 0 40 40" style={{ flexShrink: 0 }}>
+                  <rect
+                    x={5}
+                    y={8}
+                    width={22}
+                    height={16}
+                    rx={5}
+                    fill="none"
+                    stroke={TEAL}
+                    strokeWidth={3.2}
+                  />
+                  <rect
+                    x={15}
+                    y={18}
+                    width={20}
+                    height={14}
+                    rx={5}
+                    fill={CARD_BG}
+                    stroke={TEAL}
+                    strokeWidth={3.2}
+                  />
+                </svg>
+                <span
+                  style={{
+                    fontSize: 38,
+                    fontWeight: FONT.weight.semibold,
+                    color: WHITE,
+                    lineHeight: 1.18,
+                  }}
+                >
+                  Consult rationally with lawyer
+                </span>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Flow indicator beneath right card: fixed side-by-side slots reserved from the start */}
+      {clinicianOpacity > 0.005 || courtOpacity > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: TL_RIGHT_CARD_X,
+            top: TL_FOOT_Y,
+            width: TL_CARD_W,
+            height: 76,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Fixed left slot: 'Clinician evaluates' (never shifts horizontally) */}
+          <div style={{ width: 374, height: 76, flexShrink: 0 }}>
+            {clinicianOpacity > 0.005 ? (
+              <div
+                data-safe-check="true"
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  opacity: clinicianOpacity,
+                  backgroundColor: CARD_BG,
+                  border: `3px solid ${SKY_BLUE}`,
+                  borderRadius: 14,
+                  boxSizing: "border-box",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: SKY_BLUE,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Clinician evaluates
+              </div>
+            ) : null}
+          </div>
+
+          {/* Fixed center slot: arrow */}
+          <div
+            style={{
+              width: 56,
+              height: 76,
+              flexShrink: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            {courtOpacity > 0.005 ? (
+              <div
+                style={{
+                  opacity: courtOpacity,
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                }}
+              >
+                →
+              </div>
+            ) : null}
+          </div>
+
+          {/* Fixed right slot: 'Court decides' */}
+          <div style={{ width: 366, height: 76, flexShrink: 0 }}>
+            {courtOpacity > 0.005 ? (
+              <div
+                data-safe-check="true"
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  opacity: courtOpacity,
+                  backgroundColor: CARD_BG,
+                  border: `3px solid ${TEAL}`,
+                  borderRadius: 14,
+                  boxSizing: "border-box",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Court decides
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_competency_today (22.75 s)
+// Key Graphic 3, Part 1: Time-Split Criminal Timeline (Present Competency)
+// =============================================================================
+const s04_competency_today: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const firstF = at("First");
+  const followF = at("follow court today");
+  const understandF = at("understand");
+  const consultF = at("consult rationally");
+  const termF = at("competency to stand trial");
+  const clinF = at("clinician evaluates");
+  const courtF = at("court decides");
+
+  const barT = easeOutCubic(progress(frame, 0, 26));
+  const nodeRightActive = frame >= firstF;
+  const nodeRightIn = fadeIn(frame, firstF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Horizontal Timeline Bar with two nodes */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={220}
+          y1={TL_Y}
+          x2={lerp(220, 1700, barT)}
+          y2={TL_Y}
+          stroke={MUTED_SLATE}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+        {/* Left node (unmarked muted slate in s04) */}
+        {barT > 0.25 ? (
+          <circle
+            cx={TL_LEFT_X}
+            cy={TL_Y}
+            r={22}
+            fill={CARD_BG}
+            stroke={MUTED_SLATE}
+            strokeWidth={5}
+            opacity={barT}
+          />
+        ) : null}
+        {/* Right node (unmarked until 'First', then lights bright TEAL) */}
+        {barT > 0.75 ? (
+          <>
+            {nodeRightActive ? (
+              <circle
+                cx={TL_RIGHT_X}
+                cy={TL_Y}
+                r={36}
+                fill={TEAL}
+                opacity={0.22 * nodeRightIn}
+              />
+            ) : null}
+            <circle
+              cx={TL_RIGHT_X}
+              cy={TL_Y}
+              r={nodeRightActive ? 24 : 22}
+              fill={nodeRightActive ? TEAL : CARD_BG}
+              stroke={nodeRightActive ? WHITE : MUTED_SLATE}
+              strokeWidth={5}
+              opacity={barT}
+            />
+          </>
+        ) : null}
+      </svg>
+
+      <CompetencyRightColumn
+        nodeActive={nodeRightActive}
+        questionOpacity={fadeIn(frame, followF, 10)}
+        understandOpacity={fadeIn(frame, understandF, 10)}
+        lawyerOpacity={fadeIn(frame, consultF, 10)}
+        termOpacity={fadeIn(frame, termF, 10)}
+        clinicianOpacity={fadeIn(frame, clinF, 10)}
+        courtOpacity={fadeIn(frame, courtF, 10)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_insanity_then (17.525 s)
+// Key Graphic 3, Part 2: Time-Split Criminal Timeline (Offense-Time Insanity)
+// Exact same horizontal timeline & visible TEAL right column from s04.
+// =============================================================================
+const s05_insanity_then: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const looksBackF = at("looks back");
+  const offenseF = at("alleged offense");
+  const mentalQ_F = at("What was their mental state");
+  const legalTestF = at("legal test");
+  const insanityF = at("insanity defense");
+  const variesF = at("varies by state");
+
+  const arrowT = easeInOutCubic(progress(frame, looksBackF, 26));
+  const leftNodeIn = fadeIn(frame, offenseF, 10);
+  const questionIn = fadeIn(frame, mentalQ_F, 10);
+  const testIn = fadeIn(frame, legalTestF, 10);
+  const termIn = fadeIn(frame, insanityF, 10);
+  const variesIn = fadeIn(frame, variesF, 10);
+
+  // Right TEAL side stays clearly readable (0.82 opacity) while focus shifts left
+  const rightDim = lerp(1, 0.82, fadeIn(frame, looksBackF, 16));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Horizontal Timeline Bar + Leftward CORAL ROSE arrow */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={220}
+          y1={TL_Y}
+          x2={1700}
+          y2={TL_Y}
+          stroke={MUTED_SLATE}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+
+        {/* Animated CORAL ROSE arrow tracing leftward from Right Node toward Left Node */}
+        {arrowT > 0.01 ? (
+          <g>
+            <line
+              x1={TL_RIGHT_X - 30}
+              y1={TL_Y}
+              x2={lerp(TL_RIGHT_X - 30, TL_LEFT_X + 42, arrowT)}
+              y2={TL_Y}
+              stroke={CORAL_ROSE}
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+            {arrowT > 0.82 ? (
+              <polygon
+                points={`${TL_LEFT_X + 28},${TL_Y} ${TL_LEFT_X + 60},${TL_Y - 16} ${TL_LEFT_X + 60},${TL_Y + 16}`}
+                fill={CORAL_ROSE}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Left node lights up bright CORAL ROSE */}
+        {leftNodeIn > 0.01 ? (
+          <circle
+            cx={TL_LEFT_X}
+            cy={TL_Y}
+            r={36}
+            fill={CORAL_ROSE}
+            opacity={0.25 * leftNodeIn}
+          />
+        ) : null}
+        <circle
+          cx={TL_LEFT_X}
+          cy={TL_Y}
+          r={leftNodeIn > 0.1 ? 24 : 22}
+          fill={leftNodeIn > 0.1 ? CORAL_ROSE : CARD_BG}
+          stroke={leftNodeIn > 0.1 ? WHITE : MUTED_SLATE}
+          strokeWidth={5}
+        />
+
+        {/* Right TEAL node remains visibly lit */}
+        <circle cx={TL_RIGHT_X} cy={TL_Y} r={34} fill={TEAL} opacity={0.18 * rightDim} />
+        <circle
+          cx={TL_RIGHT_X}
+          cy={TL_Y}
+          r={24}
+          fill={TEAL}
+          stroke={WHITE}
+          strokeWidth={5}
+          opacity={rightDim}
+        />
+      </svg>
+
+      {/* Kept right TEAL column from s04 */}
+      <CompetencyRightColumn
+        nodeActive={true}
+        questionOpacity={1}
+        understandOpacity={1}
+        lawyerOpacity={1}
+        termOpacity={1}
+        clinicianOpacity={1}
+        courtOpacity={1}
+        overallOpacity={rightDim}
+      />
+
+      {/* Beat 1: 'Time of the alleged offense' above CORAL ROSE left node */}
+      {leftNodeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: TL_LEFT_CARD_X,
+            top: 126,
+            width: TL_CARD_W,
+            opacity: leftNodeIn,
+            transform: `translateY(${lerp(8, 0, easeOutCubic(leftNodeIn))}px)`,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: CORAL_ROSE,
+            lineHeight: 1.15,
+          }}
+        >
+          Time of the alleged offense
+        </div>
+      ) : null}
+
+      {/* Beat 2-4: CORAL ROSE Left Card (strictly top-aligned flex-start with fixed reserved slots) */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: TL_LEFT_CARD_X,
+            top: TL_CARD_TOP,
+            width: TL_CARD_W,
+            height: TL_CARD_H,
+            opacity: questionIn,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              "linear-gradient(180deg, rgba(251, 113, 133, 0.16) 0%, rgba(251, 113, 133, 0.05) 100%)",
+            border: `3.5px solid ${CORAL_ROSE}`,
+            borderRadius: 20,
+            padding: "24px 28px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "flex-start",
+            gap: 18,
+          }}
+        >
+          {/* Fixed reserved Slot 1: Term header (ONLY appears on 'insanity defense') */}
+          <div style={{ height: 80, flexShrink: 0 }}>
+            {termIn > 0.005 ? (
+              <div
+                style={{
+                  height: 80,
+                  opacity: termIn,
+                  backgroundColor: "rgba(251, 113, 133, 0.24)",
+                  border: `2.5px solid ${CORAL_ROSE}`,
+                  borderRadius: 12,
+                  padding: "0 18px",
+                  boxSizing: "border-box",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 46,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  textAlign: "center",
+                  lineHeight: 1.15,
+                }}
+              >
+                Insanity defense
+              </div>
+            ) : null}
+          </div>
+
+          {/* Fixed reserved Slot 2: Plain question */}
+          <div
+            style={{
+              height: 54,
+              flexShrink: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.2,
+            }}
+          >
+            What was their mental state then?
+          </div>
+
+          {/* Fixed reserved Slot 3: Beat 3 CORAL ROSE detail tag */}
+          <div style={{ height: 84, flexShrink: 0, marginTop: 6 }}>
+            {testIn > 0.005 ? (
+              <div
+                style={{
+                  height: 84,
+                  opacity: testIn,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 18,
+                  backgroundColor: SURFACE_BG,
+                  borderLeft: `6px solid ${CORAL_ROSE}`,
+                  borderRadius: 12,
+                  padding: "0 22px",
+                  boxSizing: "border-box",
+                }}
+              >
+                <svg width={40} height={40} viewBox="0 0 40 40" style={{ flexShrink: 0 }}>
+                  <path
+                    d="M20 6 L20 34 M10 14 L30 14 M10 14 L6 24 L14 24 Z M30 14 L26 24 L34 24 Z M13 34 L27 34"
+                    fill="none"
+                    stroke={CORAL_ROSE}
+                    strokeWidth={3}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span
+                  style={{
+                    fontSize: 38,
+                    fontWeight: FONT.weight.semibold,
+                    color: WHITE,
+                    lineHeight: 1.18,
+                  }}
+                >
+                  Defense argues test is met.
+                </span>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 4b: Crisp CORAL ROSE sub-tag 'Test varies by state' aligned with right footer */}
+      {variesIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: TL_LEFT_CARD_X,
+            top: TL_FOOT_Y,
+            width: TL_CARD_W,
+            opacity: variesIn,
+            display: "flex",
+            justifyContent: "center",
+          }}
+        >
+          <div
+            style={{
+              height: 76,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${CORAL_ROSE}`,
+              borderRadius: 14,
+              padding: "0 36px",
+              boxSizing: "border-box",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: CORAL_ROSE,
+            }}
+          >
+            Test varies by state
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Courtroom Case Timeline Stage for s06_hold_setup, s07_hold_silent, s08_hold_payoff
+// Exact fixed geometry so there is ZERO jump across the three scenes.
+// Defendant (scale=0.78, dx=-152, dy=-10) -> bbox [113, 165, 486, 669].
+// Timeline panel -> [532, 144, 1818, 674].
+// Lower band -> [96, 708, 1824, 1020].
+// =============================================================================
+const CASE_PANEL_X = 532;
+const CASE_PANEL_Y = 144;
+const CASE_PANEL_W = 1286;
+const CASE_PANEL_H = 530;
+const CASE_TRACK_Y = 204;
+const CASE_NX1 = 204; // Left node: Diagnosis: 3 years ago
+const CASE_NX2 = 582; // Center node: Alleged offense
+const CASE_NX3 = 1018; // Right node: Today in court
+
+const CaseTimelineStage: React.FC<{
+  promptOpacity: number;
+  fact1Opacity: number;
+  fact1NumOpacity: number;
+  fact2Opacity: number;
+  highlightTodayNode?: boolean;
+  highlightTodayClue?: boolean;
+  todayPulse?: number;
+  evalNoteOpacity?: number;
+  highlightOffense?: boolean;
+  offenseArrowT?: number;
+  barrierT?: number;
+}> = ({
+  promptOpacity,
+  fact1Opacity,
+  fact1NumOpacity,
+  fact2Opacity,
+  highlightTodayNode = false,
+  highlightTodayClue = false,
+  todayPulse = 0,
+  evalNoteOpacity = 0,
+  highlightOffense = false,
+  offenseArrowT = 0,
+  barrierT = 0,
+}) => {
+  const diagLit = fact1Opacity > 0.05;
+  const todayPresent = fact2Opacity > 0.05;
+
+  return (
+    <>
+      {/* Left: Defendant seated calmly at courtroom table (bbox [340,224,818,870] -> [113,165,486,669]) */}
+      <PositionedArt
+        src="hs2_defendant_courtroom.png"
+        scale={0.78}
+        dx={-152}
+        dy={-10}
+      />
+
+      {/* Top prompt (clear of top-right Hex at x=1780) */}
+      {promptOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 58,
+            width: 1650,
+            opacity: promptOpacity,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.18,
+          }}
+        >
+          Which legal question best fits these clues?
+        </div>
+      ) : null}
+
+      {/* Right: 'Made-up court case' horizontal case timeline panel (fixed-slot, zero vertical jump) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: CASE_PANEL_X,
+          top: CASE_PANEL_Y,
+          width: CASE_PANEL_W,
+          height: CASE_PANEL_H,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${MUTED_SLATE}`,
+          borderRadius: 20,
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Panel Title */}
+        <div
+          style={{
+            position: "absolute",
+            left: 28,
+            top: 18,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: INK_MUTED,
+            letterSpacing: 0.3,
+            lineHeight: 1.15,
+          }}
+        >
+          Made-up court case
+        </div>
+
+        {/* Horizontal Case Timeline SVG (track, 3 fixed nodes, offense pointer, TEAL barrier mark) */}
+        <svg
+          data-background="true"
+          width={CASE_PANEL_W}
+          height={CASE_PANEL_H}
+          viewBox={`0 0 ${CASE_PANEL_W} ${CASE_PANEL_H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Base timeline track */}
+          <line
+            x1={84}
+            y1={CASE_TRACK_Y}
+            x2={1202}
+            y2={CASE_TRACK_Y}
+            stroke={MUTED_SLATE}
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+
+          {/* Beat 4 (s08): Subtle CORAL ROSE pointer leftward from 'Today in court' back to 'Alleged offense' */}
+          {offenseArrowT > 0.01 ? (
+            <g opacity={0.95}>
+              <line
+                x1={CASE_NX3 - 26}
+                y1={CASE_TRACK_Y}
+                x2={lerp(CASE_NX3 - 26, CASE_NX2 + 34, offenseArrowT)}
+                y2={CASE_TRACK_Y}
+                stroke={CORAL_ROSE}
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+              {offenseArrowT > 0.8 ? (
+                <polygon
+                  points={`${CASE_NX2 + 22},${CASE_TRACK_Y} ${CASE_NX2 + 52},${CASE_TRACK_Y - 14} ${CASE_NX2 + 52},${CASE_TRACK_Y + 14}`}
+                  fill={CORAL_ROSE}
+                />
+              ) : null}
+            </g>
+          ) : null}
+
+          {/* Left node: Diagnosis: 3 years ago (SKY BLUE clinical dot once populated) */}
+          {diagLit ? (
+            <circle
+              cx={CASE_NX1}
+              cy={CASE_TRACK_Y}
+              r={30}
+              fill={SKY_BLUE}
+              opacity={0.24 * fact1Opacity}
+            />
+          ) : null}
+          <circle
+            cx={CASE_NX1}
+            cy={CASE_TRACK_Y}
+            r={diagLit ? 18 : 12}
+            fill={diagLit ? SKY_BLUE : CARD_BG}
+            stroke={diagLit ? WHITE : MUTED_SLATE}
+            strokeWidth={4}
+          />
+
+          {/* Center node: Alleged offense (subtle muted tick in s06/s07; CORAL ROSE node in s08 Beat 3) */}
+          {highlightOffense ? (
+            <>
+              <circle
+                cx={CASE_NX2}
+                cy={CASE_TRACK_Y}
+                r={30}
+                fill={CORAL_ROSE}
+                opacity={0.28}
+              />
+              <circle
+                cx={CASE_NX2}
+                cy={CASE_TRACK_Y}
+                r={18}
+                fill={CORAL_ROSE}
+                stroke={WHITE}
+                strokeWidth={4}
+              />
+            </>
+          ) : (
+            <line
+              x1={CASE_NX2}
+              y1={CASE_TRACK_Y - 15}
+              x2={CASE_NX2}
+              y2={CASE_TRACK_Y + 15}
+              stroke={MUTED_SLATE}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+          )}
+
+          {/* Right node: Today in court (neutral CRISP WHITE in s06/s07; bright TEAL in s08 Beat 1) */}
+          {highlightTodayNode ? (
+            <circle
+              cx={CASE_NX3}
+              cy={CASE_TRACK_Y}
+              r={32}
+              fill={TEAL}
+              opacity={0.28}
+            />
+          ) : null}
+          <circle
+            cx={CASE_NX3}
+            cy={CASE_TRACK_Y}
+            r={todayPresent ? (highlightTodayNode ? 20 : 18) : 12}
+            fill={
+              highlightTodayNode
+                ? TEAL
+                : todayPresent
+                  ? WHITE
+                  : CARD_BG
+            }
+            stroke={
+              highlightTodayNode
+                ? WHITE
+                : todayPresent
+                  ? WHITE
+                  : MUTED_SLATE
+            }
+            strokeWidth={4}
+          />
+
+          {/* Beat 6 (s08): Short dashed SKY BLUE path angling cleanly from 'Diagnosis: 3 years ago' toward lower-left AMBER card, terminated cleanly at a solid TEAL barrier bar with crisp TEAL 'X' (zero dangling vertical tail) */}
+          {barrierT > 0.02 ? (
+            <g opacity={barrierT}>
+              {/* Diagonal dashed SKY BLUE path aiming directly toward lower-left AMBER card */}
+              <line
+                x1={188}
+                y1={224}
+                x2={lerp(188, 108, barrierT)}
+                y2={lerp(224, 342, barrierT)}
+                stroke={SKY_BLUE}
+                strokeWidth={5.5}
+                strokeDasharray="10 8"
+                strokeLinecap="round"
+              />
+              {/* Solid perpendicular TEAL barrier bar across the path */}
+              {barrierT > 0.55 ? (
+                <g opacity={Math.min(1, (barrierT - 0.55) / 0.35)}>
+                  <line
+                    x1={56}
+                    y1={314}
+                    x2={156}
+                    y2={382}
+                    stroke={TEAL}
+                    strokeWidth={12}
+                    strokeLinecap="round"
+                  />
+                  {/* Crisp TEAL 'X' stop medallion centered cleanly on the barrier across the path */}
+                  <circle
+                    cx={106}
+                    cy={348}
+                    r={22}
+                    fill={CARD_BG}
+                    stroke={TEAL}
+                    strokeWidth={4}
+                  />
+                  <line
+                    x1={97}
+                    y1={339}
+                    x2={115}
+                    y2={357}
+                    stroke={TEAL}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={115}
+                    y1={339}
+                    x2={97}
+                    y2={357}
+                    stroke={TEAL}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                  />
+                </g>
+              ) : null}
+            </g>
+          ) : null}
+        </svg>
+
+        {/* Fixed Left Node Label: 'Diagnosis: 3 years ago' (lands immediately in locked position) */}
+        {fact1Opacity > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 24,
+              top: 76,
+              width: 360,
+              opacity: fact1Opacity,
+              textAlign: "center",
+              fontSize: 36,
+              lineHeight: 1.18,
+            }}
+          >
+            <div style={{ fontWeight: FONT.weight.bold, color: SKY_BLUE }}>Diagnosis:</div>
+            <div
+              style={{
+                fontWeight: FONT.weight.semibold,
+                color: WHITE,
+                opacity: fact1NumOpacity,
+              }}
+            >
+              3 years ago
+            </div>
+          </div>
+        ) : null}
+
+        {/* Fixed Center Node Label: 'Alleged offense' */}
+        <div
+          style={{
+            position: "absolute",
+            left: 408,
+            top: 120,
+            width: 348,
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: highlightOffense ? CORAL_ROSE : INK_MUTED,
+            lineHeight: 1.18,
+          }}
+        >
+          Alleged offense
+        </div>
+
+        {/* Fixed Right Node Label: 'Today in court' (neutral WHITE in s06/s07, TEAL in s08 Beat 1) */}
+        {fact2Opacity > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 782,
+              top: 118,
+              width: 472,
+              opacity: fact2Opacity,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: highlightTodayNode ? TEAL : WHITE,
+              lineHeight: 1.18,
+            }}
+          >
+            Today in court
+          </div>
+        ) : null}
+
+        {/* Fixed Right Node Fact Line beneath 'Today in court' */}
+        {fact2Opacity > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 696,
+              top: 242,
+              width: 562,
+              opacity: fact2Opacity,
+              backgroundColor: highlightTodayClue
+                ? "rgba(20, 184, 166, 0.18)"
+                : SURFACE_BG,
+              border: `3px solid ${highlightTodayClue ? TEAL : "rgba(248, 250, 252, 0.45)"}`,
+              borderRadius: 16,
+              padding: "16px 22px",
+              boxSizing: "border-box",
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.24,
+              boxShadow:
+                todayPulse > 0.02
+                  ? `0 0 ${Math.round(28 * todayPulse)}px ${TEAL}`
+                  : undefined,
+            }}
+          >
+            Cannot recognize judge&apos;s role or follow lawyer&apos;s questions
+          </div>
+        ) : null}
+
+        {/* Beat 2 (s08): Crisp TEAL note 'Court decides after evaluation' anchored directly beneath the Today clue */}
+        {evalNoteOpacity > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 696,
+              top: 422,
+              width: 562,
+              opacity: evalNoteOpacity,
+              backgroundColor: "rgba(20, 184, 166, 0.18)",
+              border: `2.5px solid ${TEAL}`,
+              borderRadius: 999,
+              padding: "12px 22px",
+              boxSizing: "border-box",
+              textAlign: "center",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.15,
+            }}
+          >
+            Court decides after evaluation
+          </div>
+        ) : null}
+      </div>
+    </>
+  );
+};
+
+// =============================================================================
+// Shared Choice Card Geometry & Countdown Ring Placement across s06, s07, s08
+// Exact fixed coordinates, width, height, and top-aligned flex-start slot layout
+// before, during, and after the silent pause (ZERO width snap, ZERO height jump,
+// ZERO text reflow). Countdown ring sits beside the top prompt (clear of Hex).
+// =============================================================================
+const CHOICE_CARD_TOP = 708;
+const CHOICE_CARD_W = 556;
+const CHOICE_CARD_H = 312;
+const CHOICE_CARD_XS = [96, 682, 1268] as const;
+const RING_TOP_X = 1524;
+const RING_TOP_Y = 54;
+const RING_TOP_SIZE = 70;
+
+const ChoiceCardShell: React.FC<{
+  left: number;
+  question: string;
+  opacity?: number;
+  translateY?: number;
+  borderColor?: string;
+  borderWidth?: number;
+  bgGradient?: string;
+  boxShadow?: string;
+  slot2?: React.ReactNode;
+  slot3?: React.ReactNode;
+}> = ({
+  left,
+  question,
+  opacity = 1,
+  translateY = 0,
+  borderColor = WHITE,
+  borderWidth = 3.5,
+  bgGradient,
+  boxShadow,
+  slot2 = null,
+  slot3 = null,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left,
+        top: CHOICE_CARD_TOP,
+        width: CHOICE_CARD_W,
+        height: CHOICE_CARD_H,
+        opacity,
+        transform: translateY !== 0 ? `translateY(${translateY}px)` : undefined,
+        backgroundColor: CARD_BG,
+        backgroundImage: bgGradient,
+        border: `${borderWidth}px solid ${borderColor}`,
+        borderRadius: 18,
+        padding: "16px 20px",
+        boxSizing: "border-box",
+        boxShadow,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "flex-start",
+        gap: 10,
+        textAlign: "center",
+      }}
+    >
+      {/* Fixed Slot 1: Choice question (identical across s06, s07, s08) */}
+      <div
+        style={{
+          height: 86,
+          flexShrink: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 36,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.18,
+        }}
+      >
+        {question}
+      </div>
+
+      {/* Fixed Slot 2: Pre-reserved for legal label pill in s08 */}
+      <div
+        style={{
+          height: 74,
+          flexShrink: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {slot2}
+      </div>
+
+      {/* Fixed Slot 3: Pre-reserved for sub-tag / badge in s08 */}
+      <div
+        style={{
+          height: 84,
+          flexShrink: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {slot3}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_hold_setup (23.45 s)
+// =============================================================================
+const s06_hold_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const diagF = at("diagnosis");
+  const threeF = at("three");
+  const todayF = at("Today");
+  const promptF = at("Which legal question");
+  const opt1F = at("Can the court order care");
+  const opt2F = at("Can they follow court today");
+  const opt3F = at("What was their mental state then");
+
+  const options = [
+    { text: "Can the court order care?", enterAt: opt1F, x: CHOICE_CARD_XS[0] },
+    { text: "Can they follow court today?", enterAt: opt2F, x: CHOICE_CARD_XS[1] },
+    { text: "What was their mental state then?", enterAt: opt3F, x: CHOICE_CARD_XS[2] },
+  ];
+
+  const promptIn = fadeIn(frame, promptF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CaseTimelineStage
+        promptOpacity={promptIn}
+        fact1Opacity={fadeIn(frame, diagF, 10)}
+        fact1NumOpacity={fadeIn(frame, threeF, 8)}
+        fact2Opacity={fadeIn(frame, todayF, 10)}
+      />
+
+      {/* Idle unnumbered CRISP WHITE countdown ring primed at 12 o'clock beside top prompt (clear of Hex) */}
+      {promptIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: RING_TOP_X,
+            top: RING_TOP_Y,
+            width: RING_TOP_SIZE,
+            height: RING_TOP_SIZE,
+            opacity: promptIn * 0.92,
+            pointerEvents: "none",
+          }}
+        >
+          <svg width={RING_TOP_SIZE} height={RING_TOP_SIZE} viewBox="0 0 70 70">
+            <circle
+              cx={35}
+              cy={35}
+              r={29}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.24)"
+              strokeWidth={6}
+            />
+            <circle cx={35} cy={6} r={3.8} fill={WHITE} />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Three identically styled neutral CRISP WHITE choice cards locked to final s08 dimensions */}
+      {options.map((opt) => {
+        const t = fadeIn(frame, opt.enterAt, 10);
+        return (
+          <ChoiceCardShell
+            key={opt.text}
+            left={opt.x}
+            question={opt.text}
+            opacity={t}
+            translateY={lerp(12, 0, easeOutCubic(t))}
+          />
+        );
+      })}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_hold_silent (6.0 s silent — WITH visible unnumbered countdown ring)
+// =============================================================================
+const s07_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  const options = [
+    { text: "Can the court order care?", x: CHOICE_CARD_XS[0] },
+    { text: "Can they follow court today?", x: CHOICE_CARD_XS[1] },
+    { text: "What was their mental state then?", x: CHOICE_CARD_XS[2] },
+  ];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CaseTimelineStage
+        promptOpacity={1}
+        fact1Opacity={1}
+        fact1NumOpacity={1}
+        fact2Opacity={1}
+      />
+
+      {/* Smooth 6.0-second unnumbered CRISP WHITE circular countdown ring beside top prompt (clear of Hex) */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={RING_TOP_X}
+        y={RING_TOP_Y}
+        size={RING_TOP_SIZE}
+        strokeWidth={6}
+        color={WHITE}
+        opacity={0.96}
+      />
+
+      {/* Exact same 3 neutral CRISP WHITE cards at exact same size & place (zero snap into s08) */}
+      {options.map((opt) => (
+        <ChoiceCardShell key={opt.text} left={opt.x} question={opt.text} />
+      ))}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_hold_payoff (34.80 s)
+// Conditional payoff for every pick anchored directly on the horizontal case
+// timeline across 6 timed beats (exact same choice-card geometry as s06 & s07).
+// =============================================================================
+const s08_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const b1FollowF = at("can they follow court today");
+  const b1CompF = at("competency to stand trial");
+  const b1BestFitF = at("best fit");
+  const b2DiffF = at("present difficulties");
+  const b2EvalF = at("evaluation");
+  const b3MentalF = at("what was their mental state then");
+  const b3InsanF = at("insanity defense");
+  const b4NoFactsF = at("no facts");
+  const b4OffenseF = at("alleged offense");
+  const b5CareF = at("can the court order care");
+  const b5CommitF = at("involuntary commitment");
+  const b6PastDiagF = at("past diagnosis alone");
+
+  const compActive = frame >= b1FollowF;
+  const compLabelIn = fadeIn(frame, b1CompF, 10);
+  const bestFitIn = fadeIn(frame, b1BestFitF, 10);
+  const todayClueLit = frame >= b2DiffF;
+  const evalNoteIn = fadeIn(frame, b2EvalF, 10);
+
+  const insanActive = frame >= b3MentalF;
+  const insanLabelIn = fadeIn(frame, b3InsanF, 10);
+  const offenseArrowT = easeInOutCubic(progress(frame, b4NoFactsF, 22));
+  const insanSubIn = fadeIn(frame, b4NoFactsF, 10);
+  const todayPulse = pulseWave(frame, b4OffenseF, 28);
+
+  const careActive = frame >= b5CareF;
+  const careLabelIn = fadeIn(frame, b5CommitF, 10);
+  const barrierT = easeOutCubic(progress(frame, b6PastDiagF, 16));
+  const careSubIn = fadeIn(frame, b6PastDiagF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CaseTimelineStage
+        promptOpacity={1}
+        fact1Opacity={1}
+        fact1NumOpacity={1}
+        fact2Opacity={1}
+        highlightTodayNode={compActive}
+        highlightTodayClue={todayClueLit}
+        todayPulse={todayPulse}
+        evalNoteOpacity={evalNoteIn}
+        highlightOffense={insanActive}
+        offenseArrowT={offenseArrowT}
+        barrierT={barrierT}
+      />
+
+      {/* Left card (AMBER — civil involuntary commitment ONLY, never clinical sky blue): Can the court order care? */}
+      <ChoiceCardShell
+        left={CHOICE_CARD_XS[0]}
+        question="Can the court order care?"
+        borderColor={careActive ? AMBER : WHITE}
+        bgGradient={
+          careActive
+            ? "linear-gradient(180deg, rgba(245, 158, 11, 0.16) 0%, rgba(245, 158, 11, 0.05) 100%)"
+            : undefined
+        }
+        slot2={
+          careLabelIn > 0.005 ? (
+            <div
+              style={{
+                opacity: careLabelIn,
+                backgroundColor: "rgba(245, 158, 11, 0.20)",
+                border: `2.5px solid ${AMBER}`,
+                borderRadius: 10,
+                padding: "8px 18px",
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+                lineHeight: 1.15,
+              }}
+            >
+              Involuntary commitment
+            </div>
+          ) : null
+        }
+        slot3={
+          careSubIn > 0.005 ? (
+            <div
+              style={{
+                opacity: careSubIn,
+                fontSize: 36,
+                fontWeight: FONT.weight.semibold,
+                color: AMBER,
+                lineHeight: 1.16,
+              }}
+            >
+              Past diagnosis is not enough
+            </div>
+          ) : null
+        }
+      />
+
+      {/* Middle card (PRIMARY TEAL HIGHLIGHT): Can they follow court today? -> Competency to stand trial */}
+      <ChoiceCardShell
+        left={CHOICE_CARD_XS[1]}
+        question="Can they follow court today?"
+        borderColor={compActive ? TEAL : WHITE}
+        borderWidth={compActive ? 4.5 : 3.5}
+        bgGradient={
+          compActive
+            ? "linear-gradient(180deg, rgba(20, 184, 166, 0.26) 0%, rgba(20, 184, 166, 0.10) 100%)"
+            : undefined
+        }
+        boxShadow={compActive ? "0 0 22px rgba(20, 184, 166, 0.44)" : undefined}
+        slot2={
+          compLabelIn > 0.005 ? (
+            <div
+              style={{
+                opacity: compLabelIn,
+                backgroundColor: "rgba(20, 184, 166, 0.28)",
+                border: `2.5px solid ${TEAL}`,
+                borderRadius: 10,
+                padding: "8px 18px",
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Competency to stand trial
+            </div>
+          ) : null
+        }
+        slot3={
+          bestFitIn > 0.005 ? (
+            <div
+              style={{
+                opacity: bestFitIn,
+                backgroundColor: "rgba(20, 184, 166, 0.18)",
+                border: `2px solid ${TEAL}`,
+                borderRadius: 999,
+                padding: "8px 20px",
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                lineHeight: 1.15,
+              }}
+            >
+              Best fit for these clues
+            </div>
+          ) : null
+        }
+      />
+
+      {/* Right card (CORAL ROSE — criminal offense-time / insanity defense ONLY): What was their mental state then? */}
+      <ChoiceCardShell
+        left={CHOICE_CARD_XS[2]}
+        question="What was their mental state then?"
+        borderColor={insanActive ? CORAL_ROSE : WHITE}
+        bgGradient={
+          insanActive
+            ? "linear-gradient(180deg, rgba(251, 113, 133, 0.16) 0%, rgba(251, 113, 133, 0.06) 100%)"
+            : undefined
+        }
+        slot2={
+          insanLabelIn > 0.005 ? (
+            <div
+              style={{
+                opacity: insanLabelIn,
+                backgroundColor: "rgba(251, 113, 133, 0.20)",
+                border: `2.5px solid ${CORAL_ROSE}`,
+                borderRadius: 10,
+                padding: "8px 20px",
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: CORAL_ROSE,
+                lineHeight: 1.15,
+              }}
+            >
+              Insanity defense
+            </div>
+          ) : null
+        }
+        slot3={
+          insanSubIn > 0.005 ? (
+            <div
+              style={{
+                opacity: insanSubIn,
+                fontSize: 36,
+                fontWeight: FONT.weight.semibold,
+                color: CORAL_ROSE,
+                lineHeight: 1.16,
+              }}
+            >
+              Mental state then unknown.
+            </div>
+          ) : null
+        }
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared 10x10 Felony Court-Record Grid Helper (s09_study_sample & s10_study_result)
+// No printed numerals on squares. 510 x 510 px (nearly half frame height).
+// Lit square uses CORAL ROSE (#FB7185) matching Insanity defense.
+// =============================================================================
+const RarityGrid: React.FC<{
+  x: number;
+  y: number;
+  rowsRevealed?: number;
+  litIndex?: number | null;
+  litProgress?: number;
+}> = ({ x, y, rowsRevealed = 10, litIndex = null, litProgress = 0 }) => {
+  const CELL = 42;
+  const GAP = 10;
+  const SIZE = 10 * CELL + 9 * GAP; // 510
+
+  return (
+    <svg
+      data-background="true"
+      width={SIZE}
+      height={SIZE}
+      viewBox={`0 0 ${SIZE} ${SIZE}`}
+      style={{ position: "absolute", left: x, top: y }}
+    >
+      {Array.from({ length: 100 }).map((_, i) => {
+        const row = Math.floor(i / 10);
+        const col = i % 10;
+        const rowVis = Math.max(0, Math.min(1, rowsRevealed - row));
+        if (rowVis <= 0.01) return null;
+
+        const isLit = litIndex === i && litProgress > 0.01;
+        const rx = col * (CELL + GAP);
+        const ry = row * (CELL + GAP);
+
+        return (
+          <g key={i} opacity={rowVis}>
+            {isLit ? (
+              <rect
+                x={rx - 4}
+                y={ry - 4}
+                width={CELL + 8}
+                height={CELL + 8}
+                rx={9}
+                fill={CORAL_ROSE}
+                opacity={0.34 * litProgress}
+              />
+            ) : null}
+            <rect
+              x={rx}
+              y={ry}
+              width={CELL}
+              height={CELL}
+              rx={6}
+              fill={isLit ? CORAL_ROSE : MUTED_SLATE}
+              fillOpacity={isLit ? 0.35 + 0.65 * litProgress : 0.42}
+              stroke={isLit ? WHITE : MUTED_SLATE}
+              strokeWidth={isLit ? 3 : 2}
+            />
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_study_sample (9.90 s)
+// Key Graphic 3, Part 1: 10x10 Felony Court-Record Rarity Grid (Sample Setup)
+// Fixed vertical slots (zero layout shift into s10):
+// (1) CORAL ROSE-accented lead-in question 'How often is an insanity defense raised?'
+// (2) Standing centered two-line header ('1991 study of felony records' / '49 counties, 8 states')
+// (3) Unshaded 10x10 MUTED SLATE grid centered beneath header
+// =============================================================================
+const STUDY_CARD_TOP = 78;
+const STUDY_CARD_H = 912;
+const STUDY_GRID_Y = 304;
+
+const s09_study_sample: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const howF = at("How");
+  const yearF = at("1991");
+  const felonyF = at("felony");
+  const eightF = at("eight");
+
+  const cardIn = fadeIn(frame, howF, 10);
+  const questionIn = fadeIn(frame, howF, 10);
+  const line1In = fadeIn(frame, yearF, 10);
+  const line2In = fadeIn(frame, eightF, 8);
+
+  // Build the 10 rows calmly across felony records -> counties/states
+  const rowsRevealed = lerp(0, 10, easeOutCubic(progress(frame, felonyF, 72)));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Clean centered Evidence Card (right edge 1720 -> clear of top-right Hex) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 160,
+          top: STUDY_CARD_TOP,
+          width: 1560,
+          height: STUDY_CARD_H,
+          opacity: cardIn,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${MUTED_SLATE}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+        }}
+      />
+
+      {/* Beat 1 (Slot 1): CORAL ROSE-accented lead-in question */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 200,
+            top: 104,
+            width: 1480,
+            opacity: questionIn,
+            transform: `translateY(${lerp(8, 0, easeOutCubic(questionIn))}px)`,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: CORAL_ROSE,
+            lineHeight: 1.18,
+          }}
+        >
+          How often is an insanity defense raised?
+        </div>
+      ) : null}
+
+      {/* Beat 2 (Slot 2): Standing centered two-line sample header */}
+      {line1In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 200,
+            top: 170,
+            width: 1480,
+            opacity: line1In,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          1991 study of felony records
+        </div>
+      ) : null}
+
+      {line2In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 200,
+            top: 228,
+            width: 1480,
+            opacity: line2In,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: INK_MUTED,
+            lineHeight: 1.18,
+          }}
+        >
+          49 counties, 8 states
+        </div>
+      ) : null}
+
+      {/* Beat 3 (Slot 3): Unshaded 10x10 grid of uniform MUTED SLATE squares centered inside card */}
+      <RarityGrid x={685} y={STUDY_GRID_Y} rowsRevealed={rowsRevealed} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_study_result (4.90 s)
+// Key Graphic 3, Part 2: Exact same card/question/header/grid from s09 + 1 lit
+// CORAL ROSE square + full label + concise credit 'Callahan et al. (1991)'
+// =============================================================================
+const s10_study_result: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const onePctF = at("about 1");
+
+  // Hold the grid centered across the cut, then finish the glide as the callout fades in.
+  const glideT = easeInOutCubic(progress(frame, onePctF - 15, 20));
+  const gridX = lerp(685, 228, glideT);
+  const gridY = STUDY_GRID_Y;
+
+  // Light up exactly ONE square (top-right of grid: row 0, col 9 -> index 9) on 'about 1%'
+  const litT = easeOutCubic(progress(frame, onePctF, 14));
+  const labelIn = fadeIn(frame, onePctF, 10);
+  const creditIn = fadeIn(frame, onePctF + 6, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Exact same Evidence Card from s09 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 160,
+          top: STUDY_CARD_TOP,
+          width: 1560,
+          height: STUDY_CARD_H,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${MUTED_SLATE}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+        }}
+      />
+
+      {/* Exact same CORAL ROSE-accented question line from s09 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 200,
+          top: 104,
+          width: 1480,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: CORAL_ROSE,
+          lineHeight: 1.18,
+        }}
+      >
+        How often is an insanity defense raised?
+      </div>
+
+      {/* Exact same centered two-line standing header from s09 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 200,
+          top: 170,
+          width: 1480,
+          textAlign: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.18,
+        }}
+      >
+        1991 study of felony records
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 200,
+          top: 228,
+          width: 1480,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: INK_MUTED,
+          lineHeight: 1.18,
+        }}
+      >
+        49 counties, 8 states
+      </div>
+
+      {/* Exact same 10x10 grid with exactly ONE square lit bright CORAL ROSE (index 9 = row 0, col 9) */}
+      <RarityGrid x={gridX} y={gridY} rowsRevealed={10} litIndex={9} litProgress={litT} />
+
+      {/* Crisp CORAL ROSE leader line from the 1 lit square directly to the callout box */}
+      {litT > 0.02 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={gridX + 516}
+            y1={gridY + 21}
+            x2={lerp(gridX + 516, 836, litT)}
+            y2={gridY + 126}
+            stroke={CORAL_ROSE}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <circle cx={gridX + 516} cy={gridY + 21} r={6} fill={CORAL_ROSE} />
+        </svg>
+      ) : null}
+
+      {/* Beat 1: Bold CORAL ROSE-accented label beside the grid */}
+      {labelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 836,
+            top: 356,
+            width: 820,
+            opacity: labelIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(labelIn))}px)`,
+            backgroundColor: SURFACE_BG,
+            backgroundImage:
+              "linear-gradient(180deg, rgba(251, 113, 133, 0.22) 0%, rgba(251, 113, 133, 0.08) 100%)",
+            border: `4px solid ${CORAL_ROSE}`,
+            borderRadius: 20,
+            padding: "36px 34px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.28,
+          }}
+        >
+          Insanity defense raised in{" "}
+          <span style={{ color: CORAL_ROSE }}>about 1%</span> of sampled felony cases.
+        </div>
+      ) : null}
+
+      {/* Concise muted source credit centered beneath grid */}
+      {creditIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 200,
+            top: 882,
+            width: 1480,
+            opacity: creditIn,
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: INK_MUTED,
+            lineHeight: 1.22,
+          }}
+        >
+          Callahan et al. (1991)
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_close_thresholds (18.30 s)
+// Return to carrying clinic-and-folder scene (hs2_adult_pose_b) + vertical TEAL divider
+// + 'Legal thresholds' + schematic courthouse + 3 color-coded sorting questions:
+//   'Care without consent?' (AMBER), 'Follow court today?' (TEAL), 'Mental state then?' (CORAL ROSE)
+// =============================================================================
+const s11_close_thresholds: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const cannotF = at("cannot get someone");
+  const askF = at("Ask what the court");
+  const careF = at("order care");
+  const followF = at("follow court today");
+  const mentalF = at("mental state");
+
+  const dividerDrop = easeOutCubic(progress(frame, cannotF, 16));
+  const askIn = fadeIn(frame, askF, 10);
+  const q1In = fadeIn(frame, careF, 10);
+  const q2In = fadeIn(frame, followF, 10);
+  const q3In = fadeIn(frame, mentalF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left: Calm composed young adult woman outside clinic (shifted slightly left so 'Diagnosis' pill has generous breathing room from divider) */}
+      <PositionedArt
+        src="hs2_adult_pose_b.png"
+        scale={0.85}
+        dx={-48}
+        dy={26}
+      />
+
+      {/* Left top header: 'Clinical diagnosis' in SKY BLUE */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 112,
+          top: 74,
+          width: 740,
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: SKY_BLUE,
+          lineHeight: 1.15,
+        }}
+      >
+        Clinical diagnosis
+      </div>
+
+      {/* Crisp SKY BLUE 'Diagnosis' callout: anchor dot squarely on upper-right face of gray folder above her hand, pill with generous breathing room left of TEAL divider */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={636}
+          y1={458}
+          x2={474}
+          y2={458}
+          stroke={SKY_BLUE}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        <circle cx={474} cy={458} r={7} fill={SKY_BLUE} />
+      </svg>
+      <BadgePill
+        text="Diagnosis"
+        x={636}
+        y={424}
+        color={SKY_BLUE}
+        bgTint="rgba(56, 189, 248, 0.16)"
+        textColor={WHITE}
+        fontSize={38}
+        animateEnter={false}
+      />
+
+      {/* Crisp bright vertical TEAL divider locking firmly down the center */}
+      {dividerDrop > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 928,
+            top: 74,
+            width: 12,
+            height: Math.round(926 * dividerDrop),
+            borderRadius: 6,
+            backgroundColor: TEAL,
+            boxShadow: `0 0 18px rgba(20, 184, 166, 0.50)`,
+          }}
+        />
+      ) : null}
+
+      {/* Right top header: bold crisp white 'Legal thresholds' (clear of top-right Hex) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 988,
+          top: 74,
+          width: 740,
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Legal thresholds
+      </div>
+
+      {/* Schematic courthouse on right (cleanly below 'Legal thresholds', clear of Hex) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1218,
+          top: 128,
+          width: 290,
+          height: 290,
+        }}
+      >
+        <Illustration
+          poses={[{ src: "courthouse_schematic.png", atFrame: 0 }]}
+          x={0}
+          y={0}
+          width={290}
+          height={290}
+        />
+      </div>
+
+      {/* Beat 2: 'Ask what court decides:' header beneath courthouse */}
+      {askIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 988,
+            top: 416,
+            width: 780,
+            opacity: askIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(askIn))}px)`,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: INK_MUTED,
+            lineHeight: 1.2,
+          }}
+        >
+          Ask what court decides:
+        </div>
+      ) : null}
+
+      {/* Beat 3a: Stacked question tag 1: 'Care without consent?' in AMBER (civil involuntary commitment) */}
+      {q1In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 988,
+            top: 500,
+            width: 780,
+            opacity: q1In,
+            transform: `translateX(${lerp(20, 0, easeOutCubic(q1In))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              "linear-gradient(90deg, rgba(245, 158, 11, 0.20) 0%, rgba(245, 158, 11, 0.06) 100%)",
+            border: `3px solid ${AMBER}`,
+            borderLeft: `12px solid ${AMBER}`,
+            borderRadius: 16,
+            padding: "24px 32px",
+            boxSizing: "border-box",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Care without consent?
+        </div>
+      ) : null}
+
+      {/* Beat 3b: Stacked question tag 2: 'Follow court today?' in TEAL (present competency) */}
+      {q2In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 988,
+            top: 638,
+            width: 780,
+            opacity: q2In,
+            transform: `translateX(${lerp(20, 0, easeOutCubic(q2In))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              "linear-gradient(90deg, rgba(20, 184, 166, 0.22) 0%, rgba(20, 184, 166, 0.06) 100%)",
+            border: `3px solid ${TEAL}`,
+            borderLeft: `12px solid ${TEAL}`,
+            borderRadius: 16,
+            padding: "24px 32px",
+            boxSizing: "border-box",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Follow court today?
+        </div>
+      ) : null}
+
+      {/* Beat 4: Stacked question tag 3: 'Mental state then?' in CORAL ROSE (offense-time insanity) */}
+      {q3In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 988,
+            top: 776,
+            width: 780,
+            opacity: q3In,
+            transform: `translateX(${lerp(20, 0, easeOutCubic(q3In))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage:
+              "linear-gradient(90deg, rgba(251, 113, 133, 0.22) 0%, rgba(251, 113, 133, 0.06) 100%)",
+            border: `3px solid ${CORAL_ROSE}`,
+            borderLeft: `12px solid ${CORAL_ROSE}`,
+            borderRadius: 16,
+            padding: "24px 32px",
+            boxSizing: "border-box",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Mental state then?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end_card (9.0 s silent — shared EndCard with Hex on High school)
+// 0.0-3.0 s: take-home line alone; 3.0-9.0 s: 4-rung level strip above y=980.
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  const { timeline } = useScene();
+  const hereTag = timeline.ladder?.here_tag ?? "this level";
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        ladder={timeline.ladder}
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={52}
+        headlineMaxWidth={1280}
+        initialHeadlineY={412}
+        stripTop={228}
+        hereSuffix={` — ${hereTag}`}
+        hereFontSize={38}
+        otherFontSize={36}
+        otherRowOpacity={0.76}
+        otherLabelMuted={true}
+        rowPadding="16px 32px 16px 36px"
+        rowGap={14}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        liftBeforeReveal={true}
+        stripFadeFrames={0}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_opening_thresholds,
+  s02_involuntary_commitment,
+  s04_competency_today,
+  s05_insanity_then,
+  s06_hold_setup,
+  s07_hold_silent,
+  s08_hold_payoff,
+  s09_study_sample,
+  s10_study_result,
+  s11_close_thresholds,
+  s12_end_card,
+};
