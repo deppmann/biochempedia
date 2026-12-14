@@ -1,0 +1,381 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, useScene,
+  easeInOutCubic, fadeIn, fadeOut, lerp, progress, type SceneMap,
+} from "../../engine/src";
+
+const BG = "#242B35", WHITE = "#F8FAFC", SLATE = "#94A3B8";
+const TEAL = "#2DD4BF", GOLD = "#F59E0B";
+const move = (f: number, start: number, duration = 16) => easeInOutCubic(progress(f, start, duration));
+const show = (f: number, start: number, duration = 9) => fadeIn(f, start, duration);
+const pulse = (f: number, start: number, duration = 24) => Math.sin(Math.PI * progress(f, start, duration));
+const Graphic: React.FC<{children: React.ReactNode}> = ({children}) => (
+  <svg width={1920} height={1080} style={{position:"absolute", inset:0}} fontFamily="Arial, sans-serif">
+    {children}
+  </svg>
+);
+
+function text(value: string, x: number, y: number, size = 50, color = WHITE,
+              alpha = 1, weight = 700, anchor: "start" | "middle" = "middle") {
+  return alpha > 0 && <text x={x} y={y} dy=".34em" textAnchor={anchor}
+    fill={color} fontWeight={weight} fontSize={size} opacity={alpha}>{value}</text>;
+}
+
+// Keep the original aspect ratio. The opaque illustrations have negative space
+// on one side, so crop the story area independently from its position on stage.
+function Picture({name, x, y, w, h, opacity=1, offset=0, radius=0}: {
+  name:string; x:number; y:number; w:number; h:number;
+  opacity?:number; offset?:number; radius?:number;
+}) {
+  const {mediaSrc} = useScene();
+  if (opacity <= 0) return null;
+  const width = h * (name.startsWith("col2") ? 2/3 : 1672/941);
+  return <div style={{position:"absolute", left:x, top:y, width:w, height:h,
+    overflow:"hidden", opacity, borderRadius:radius}}>
+    <Img src={mediaSrc(name+".png")!} style={{position:"absolute",left:-offset,top:0,width,height:h}}/>
+  </div>;
+}
+
+function clinic(t: number) {
+  const h = 1080 + 36*t;
+  return <Picture name="woman_told_fixed" x={0} y={-3*t} w={1920} h={h} offset={46*t}/>;
+}
+
+function opening(question:number, title:number) {
+  return <Graphic>
+    {text("Personality",115,315,132,WHITE,title,700,"start")}
+    {text("Disorders",115,453,132,WHITE,title,700,"start")}
+    {text("Can a pattern that has",120,637,57,WHITE,question,400,"start")}
+    {text("lasted for years still change?",120,714,57,WHITE,question,400,"start")}
+  </Graphic>;
+}
+
+const s01_opening_question: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <SceneFrame background={BG}>
+    {clinic(move(f,0,at("years still")))}
+    {opening(show(f,at("can a pattern")),show(f,at("personality")))}
+  </SceneFrame>;
+};
+
+const s02_personality_disorder: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const clinicOut = at("close friendship"), turn = at("strained"), feelings = at("feelings"),
+    choice = at("sudden"), definition = at("a personality disorder"), strip = move(f,definition,25);
+  const intro = fadeOut(f,0,11), dissolve = fadeOut(f,clinicOut-3,3);
+  const early = at("starts by"), culture = at("departs"), distress = at("real distress");
+  // Match the two cafe crops exactly, then pull the last picture back into
+  // the right panel, revealing the other two moments together.
+  const h = lerp(1000,490,strip), y = lerp(40,278,strip), w = lerp(1240,552,strip);
+  const sample = (name:string,index:number,opacity:number) => (
+    <Picture name={name} x={lerp(340,108+576*index,strip)} y={y} w={w} h={h}
+      offset={strip*[14,0,17][index]} radius={22} opacity={opacity}/>
+  );
+  // Fade through the background so two poses never share a frame.
+  const pose = (start:number, end:number) => show(f,start,4)*fadeOut(f,end-3,3);
+  const diagnosis = show(f,at("borderline"));
+  const bracket = move(f,at("lasting"),32);
+  return <SceneFrame background={BG}>
+    {dissolve>0 && <div style={{position:"absolute",inset:0,width:1920,height:1080,opacity:dissolve}}>
+      {clinic(1)}
+      {opening(intro,intro)}
+      <Graphic>
+        {text("Borderline",116,389,102,WHITE,diagnosis,700,"start")}
+        {text("personality",116,504,102,WHITE,diagnosis,700,"start")}
+        {text("disorder",116,619,102,WHITE,diagnosis,700,"start")}
+      </Graphic>
+    </div>}
+    {sample("woman_friendship_close",0,pose(clinicOut,turn))}
+    {sample("woman_friendship_broken",0,f<feelings ? pose(turn,feelings) : progress(strip,.52,.48))}
+    {sample("woman_feelings_shift",1,f<choice ? show(f,feelings,4) : progress(strip,.72,.28))}
+    {sample("woman_impulsive_choice",2,f>=choice ? 1 : 0)}
+    <Graphic>
+      {text("Personality disorder",960,132,84,WHITE,show(f,at("disorder is")))}
+      {bracket>0 && <path d={`M108 248V222H${108+1704*bracket}v${26*progress(bracket,.97,.03)}`}
+        fill="none" stroke={WHITE} strokeWidth={5} strokeLinecap="round"/>}
+      {text("Lasting, inflexible pattern",960,860,58,WHITE,show(f,at("lasting")))}
+      {text("Starts by early adulthood",960,954,48,WHITE,show(f,early)*fadeOut(f,culture-6,6),400)}
+      {text("Departs from what a person’s culture expects",960,954,46,WHITE,
+        show(f,culture)*fadeOut(f,distress-6,6),400)}
+      {text("Real distress or trouble in daily life",960,954,48,WHITE,show(f,distress),400)}
+    </Graphic>
+  </SceneFrame>;
+};
+
+// One monochrome print of the standing-person glyph (U+1F9CD), sampled
+// from its alpha contour. All counts use the same glyph, including unrevealed cells.
+const standing = "M-6 -78L0 -78L5 -77L10 -76L13 -73L16 -70L18 -66L18 -60L17 -55L16 -50L15 -45L13 -41L9 -39L8 -36L11 -33L16 -32L19 -29L21 -25L22 -20L22 -16L23 -11L24 -6L26 -2L26 4L26 10L26 16L25 21L24 26L20 28L20 24L18 24L19 19L20 14L19 9L18 4L17 7L17 13L17 19L17 25L17 31L17 37L17 43L17 49L16 54L16 60L18 64L20 68L21 73L18 76L13 77L9 75L7 71L6 66L6 62L5 57L4 52L3 47L3 41L2 36L2 30L1 25L1 19L-1 21L-1 27L-1 33L-2 38L-2 44L-3 49L-3 55L-4 60L-4 66L-5 71L-7 75L-11 77L-17 77L-20 74L-19 69L-17 65L-15 61L-16 56L-16 50L-17 45L-17 39L-16 34L-17 29L-17 23L-17 19L-16 14L-16 8L-16 4L-18 4L-19 9L-21 13L-20 18L-18 22L-21 23L-20 28L-25 27L-26 22L-27 17L-27 11L-26 6L-26 0L-25 -5L-24 -10L-23 -15L-23 -19L-22 -24L-20 -28L-18 -32L-13 -33L-9 -35L-8 -38L-12 -40L-16 -42L-16 -48L-17 -53L-18 -58L-18 -62L-18 -68L-15 -71L-12 -74L-9 -77Z";
+function unit(x:number,y:number,h:number,color:string,alpha=1) {
+  return <path transform={`translate(${x} ${y}) scale(${h/155})`} d={standing} fill={color} opacity={alpha}/>;
+}
+
+function participant(cx:number,older:boolean,opacity:number) {
+  const h=760,base=901;
+  return <div style={{position:"absolute",left:cx-h/3,top:base-h,opacity,width:2*h/3,height:h,
+    maskImage:"linear-gradient(to bottom, black 78%, transparent 100%)"}}>
+    <Picture name={older?"col2_adult_older":"col2_adult_relaxed"}
+      x={0} y={0} w={2*h/3} h={h}/>
+  </div>;
+}
+
+const s05_zanarini_cohort: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const study=at("2012"), olderView=fadeOut(f,study,10), start=at("interviews"), end=at("16 years",{end:true});
+  const span=progress(f,start,end-start), patients=at("hospital patients");
+  const settle=move(f,at("scheduled"),14);
+  const left=425, right=1920-left, lineY=930, labelY=986;
+  const age=move(span,.3,.4);
+  const center=1235, details=fadeOut(span,.1,.2);
+  return <SceneFrame background={BG}>
+    {participant(left,false,1-age)}
+    {participant(right,true,age)}
+    <Graphic>
+      <g opacity={olderView}>
+        {text("Older view",1235,321,60,SLATE,show(f,at("view")))}
+        {text("Borderline personality disorder",1235,425,66,WHITE,show(f,at("disorder")))}
+        <path d={`M731 555h${1004*move(f,at("fixed"),28)}`} fill="none"
+          stroke={SLATE} strokeWidth={9} strokeDasharray="24 18"/>
+        {text("Fixed for life",1235,659,78,WHITE,show(f,at("life")))}
+      </g>
+      {text("Mary Zanarini’s team · 2012",lerp(1235,960,settle),lerp(159,120,settle),61,WHITE,show(f,study+10))}
+      <g opacity={details}>
+        {text("290",center,314,122,WHITE,show(f,at("290")))}
+        {text("adults",center,421,60,WHITE,show(f,at("290")))}
+        {text("with borderline",center,511,48,WHITE,show(f,at("290")),400)}
+        {text("personality disorder",center,569,48,WHITE,show(f,at("290")),400)}
+        {text("Hospital patients",center,694,54,WHITE,show(f,patients+14))}
+      </g>
+      <path d={`M${left} ${lineY}H${lerp(left,right,span)}`} stroke={WHITE} strokeWidth={6} opacity={show(f,start)}/>
+      {Array.from({length:9},(_,i)=>{
+        const t=span*8-i;
+        return t>=0 && f>=start && <circle key={i} cx={lerp(left,right,i/8)} cy={lineY}
+          r={12+9*pulse(t,0,1.5)} stroke={WHITE} strokeWidth={5} fill={BG}/>;
+      })}
+      {text("Interviews",left,labelY,51,WHITE,show(f,start))}
+      {text("every 2 years",721,labelY,51,WHITE,show(f,start),400)}
+      {text("16 years",right,labelY,60,WHITE,show(f,at("16 years")))}
+    </Graphic>
+  </SceneFrame>;
+};
+
+// One stable reading order from the prediction through both estimates.
+// No membership is inferred between the two waves.
+function field({spread=1,centered=0,ripple=-2,count=0,fill=SLATE,wave=0,shrink=0}: {
+  spread?:number; centered?:number; ripple?:number; count?:number; fill?:string; wave?:number; shrink?:number;
+}={}) {
+  return <g transform={`translate(${lerp(609,465,shrink)+351*centered} ${lerp(598,583,shrink)}) scale(${lerp(1,.78,shrink)})`}>
+    {Array.from({length:100},(_,i)=>{
+      const col=i%10, row=Math.floor(i/10), x=(col-4.5)*94, y=(row-4.5)*73;
+      const lit=i<count && i<wave*count;
+      const p=pulse(ripple,row+col*.45,3.4);
+      return <g key={i}>{unit(x*lerp(.38,1,spread),y*lerp(.38,1,spread),
+        (63+5*p)*spread,lit?fill:SLATE,1-.4*p)}</g>;
+    })}
+  </g>;
+}
+
+function question(alpha=1) {
+  return <>
+    {text("By year 16, how many in 100",160,99,58,WHITE,alpha,700,"start")}
+    {text("had gone 8 straight years with too few symptoms for the diagnosis?",160,181,49,WHITE,alpha,400,"start")}
+  </>;
+}
+
+function choices(f:number,entry=[-100,-100,-100],focus=[Infinity,Infinity,Infinity]) {
+  return [20,50,80].map((value,i)=>{
+    const on=show(f,entry[i],8), active=f>=focus[i], correct=i===2 && active;
+    const edge=correct?TEAL:active?SLATE:WHITE;
+    const y=360+i*175, x=1450+28*(1-on);
+    const beat=pulse(f,entry[i],18)+pulse(f,focus[i],18);
+    return <g key={value} opacity={on}>
+      <rect x={x-267} y={y-65} width={534} height={130} rx={65} strokeWidth={4+6*beat}
+        stroke={edge} fill={correct?TEAL:"none"}/>
+      {text("About "+value,x,y,58,correct?BG:edge)}
+    </g>;
+  });
+}
+
+const s08_hold_setup: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const prediction=at("prediction"), year=at("16"), ripple=at("hundred");
+  return <SceneFrame background={BG}>
+    <Graphic>
+      {field({spread:lerp(.58,1,move(f,0,at("by year"))),
+        centered:fadeOut(f,at("was it"),21),ripple:(f-ripple)/7})}
+      {text("Make a prediction",960,124,75,WHITE,show(f,prediction)*fadeOut(f,year-10,10))}
+      {question(show(f,year))}
+      {choices(f,[at("20"),at("50"),at("80")])}
+    </Graphic>
+  </SceneFrame>;
+};
+
+const s09_hold_silent: React.FC = () => {
+  return <SceneFrame background={BG}>
+    <Graphic>{field()}{question()}{choices(0)}</Graphic>
+    <CountdownRing x={1664} y={866} size={148} strokeWidth={10} color={WHITE} direction="drain"/>
+  </SceneFrame>;
+};
+
+const cx = 1440;
+function result(number:number, color:string, estimate:number, alpha:number, compact=false) {
+  return <>
+    {text("Estimated",cx,compact?265:342,52,WHITE,estimate,400)}
+    <text x={cx} y={compact?427:511} textAnchor="middle" fill={color}
+      fontSize={92} fontWeight={700} opacity={alpha}><tspan fontSize={136}>{number}</tspan>{" in 100"}</text>
+  </>;
+}
+
+function credit(alpha=1) {
+  return text("Mary Zanarini’s team · Hospital patients",609,999,38,SLATE,alpha,400);
+}
+
+// The shared span makes "throughout" visible. The two tracks in recovery
+// cover the same years, with no additional years tacked onto remission.
+function years(y:number,amount:number,color:string) {
+  return <g>
+    {Array.from({length:8},(_,i)=><rect key={i} x={cx-312+i*79} y={y}
+      width={71} height={23} rx={5} fill={color} opacity={progress(amount*8,i,.75)}/>)}
+  </g>;
+}
+
+const s10_payoff_bars: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const answer=at("78"), clear=at("higher")+17, estimates=show(f,at("estimated"));
+  const span=at("eight straight"), symptoms=at("symptoms"), name=at("remission");
+  const guessed=[at("20"),at("50"),at("80")];
+  return <SceneFrame background={BG}>
+    <Graphic>
+      {field({count:78,fill:TEAL,wave:progress(f,answer,at("had gone")-answer+15)})}
+      <g opacity={fadeOut(f,clear,12)}>
+        {question()}
+        {choices(f,undefined,guessed)}
+      </g>
+      {text("By year 16",cx,198,62,WHITE,estimates)}
+      {credit(estimates)}
+      {result(78,TEAL,estimates,show(f,answer))}
+      {years(623,progress(f,span,symptoms-span),TEAL)}
+      {text("8 straight years",cx,721,55,WHITE,show(f,at("years")))}
+      {text("Too few symptoms",cx,807,48,WHITE,show(f,symptoms),400)}
+      {text("for the diagnosis",cx,868,48,WHITE,show(f,symptoms),400)}
+      {text("Remission",609,134,94,TEAL,show(f,name,7))}
+    </Graphic>
+  </SceneFrame>;
+};
+
+const s10b_recovery_turn: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const span=at("eight straight"), rem=at("remission"), social=at("social"),
+    both=at("throughout"), year=at("16"), answer=at("40");
+  const lift=move(f,at("by year"),26);
+  return <SceneFrame background={BG}>
+    <Graphic>
+      {field({count:40,fill:GOLD,wave:progress(f,answer,12)})}
+      {text("Recovery",609,134,94,GOLD,show(f,at("recovery")))}
+      {credit()}
+      <g transform={`translate(0 ${lerp(0,323,lift)})`}>
+        {text("8 straight years",cx,279,55,WHITE,show(f,at("years")))}
+        {years(343,progress(f,span,rem-span+6),WHITE)}
+        {text("Remission",cx,424,52,WHITE,show(f,rem))}
+        {text("+",cx,487,56,GOLD,show(f,at("with good")))}
+        {text("Good social and work life",cx,554,46,WHITE,show(f,social))}
+        {years(612,progress(f,social,both-social+14),GOLD)}
+      </g>
+      {text("By year 16",cx,162,62,WHITE,show(f,year))}
+      {result(40,GOLD,show(f,at("estimated")),show(f,answer),true)}
+    </Graphic>
+  </SceneFrame>;
+};
+
+const s11_inpatient_limit: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const shift=move(f,0,at("started")), hospital=at("hospital"), right=at("numbers");
+  const draw=move(f,hospital,32), open=move(f,right,10);
+  return <SceneFrame background={BG}>
+    <Graphic>
+      {field({shrink:shift})}
+      {text("This group",465,129,61,WHITE,show(f,at("this group"))*fadeOut(f,hospital-7,7))}
+      {text("Hospital patients",465,129,61,WHITE,show(f,hospital))}
+      {draw>0 && <g opacity={draw}>
+        <path d="M102 936V229H349V187H581V229H828V936Z" fill="none" stroke={WHITE}
+          strokeLinejoin="round" strokeWidth={6}/>
+        <path d="M465 202v55M437 230h56" strokeWidth={16} stroke={WHITE}/>
+      </g>}
+      {text("Numbers may differ",1328,129,61,WHITE,open)}
+      {open>0 && <g transform={`translate(${80*(1-open)} 0)`} opacity={open}>
+        {text("Other people",1328,231,48,WHITE,1,400)}
+        {Array.from({length:150},(_,i)=>{
+          const j=i%15,k=Math.floor(i/15);
+          return <g key={i}>{unit(898+60*j+26*(k%2),329+63*k,50,SLATE)}</g>;
+        })}
+      </g>}
+    </Graphic>
+  </SceneFrame>;
+};
+
+// Alternative faint traces keep these illustrative trajectories distinct
+// from the two numerical study estimates. Neither line has a fixed endpoint.
+function paths(daily:boolean,amount:number,focus:number) {
+  const color=daily?GOLD:TEAL;
+  const lines=daily ? [
+    "M0 91H100V70H176V75H238V40H350V51H442V49H557V25H673",
+    "M0 121H88V98H184V111H312V83H389V75H535V95H636V63H673",
+    "M0 113H64V84H147V98H222V68H331V79H408V40H513V53H592V14H673"
+  ] : [
+    "M0 89Q50 -15 102 69T204 73T301 81T403 82T518 89T673 97",
+    "M0 50Q45 161 109 54T227 60T322 78T439 72T551 73T673 82",
+    "M0 98C32 98 37 4 74 4S123 114 166 114S209 29 247 29S295 100 330 100S370 52 405 52S446 107 477 107S515 72 547 72S586 101 615 101S645 88 673 88"
+  ];
+  return amount>0 && <g transform={`translate(1100 ${daily?665:390})`}>
+    {lines.map((d,i)=><path key={i} d={d} pathLength={1} strokeDasharray="1 1"
+      strokeDashoffset={1-amount} fill="none" stroke={color} strokeWidth={i===2?9+4*focus:4}
+      strokeLinecap="round" strokeLinejoin="round" opacity={i===2?1:.27}/>)}
+  </g>;
+}
+
+const s12_dimensional_and_close: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const symptoms=at("symptoms often"), life=at("daily life can"), recover=at("recovered");
+  const ask=at("ask"), first=at("symptoms and"), second=at("and daily life");
+  const a=pulse(f,first), b=pulse(f,second+12);
+  return <SceneFrame background={BG}>
+    <Picture name="woman_steady_close" x={100} y={100} w={925} h={880} offset={85} radius={20}/>
+    <Graphic>
+      <rect x={100} y={100} width={925} height={880} rx={20} fill="none" stroke={SLATE} strokeOpacity={.4} strokeWidth={2}/>
+      {text("Borderline personality disorder",cx,163,49,WHITE,show(f,at("disorder")))}
+      {text("can change over time.",cx,234,62,WHITE,show(f,at("disorder")))}
+      {text("Symptoms often ease over years",cx,343,44+2*a,TEAL,show(f,at("years")))}
+      {paths(false,progress(f,symptoms,76),a)}
+      {text("Daily life can take longer",cx,570,45+2*b,GOLD,show(f,life))}
+      {text("to rebuild",cx,625,45+2*b,GOLD,show(f,life))}
+      {paths(true,progress(f,life,93),b)}
+      {text("Recovered?",cx,877,64,WHITE,show(f,recover))}
+      <text x={cx} y={976} textAnchor="middle" fontSize={42} fill={WHITE} opacity={show(f,ask)}>
+        {"Ask about "}<tspan fill={TEAL} fontWeight={700}>symptoms</tspan>{" and "}
+        <tspan fill={GOLD} fontWeight={700}>daily life.</tspan>
+      </text>
+    </Graphic>
+  </SceneFrame>;
+};
+
+const s13_end_card: React.FC = () => {
+  const {timeline}=useScene();
+  return <SceneFrame background={BG}>
+    <EndCard endLine={timeline.endLine} accentHex={TEAL} dividerHex={GOLD}
+      enterAtFrame={-12} initialHeadlineY={446} headlineFontSize={52} headlineMaxWidth={1650}
+      liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0} stripTop={294}
+      hereFontSize={38} otherFontSize={36} rowPadding="15px 26px 15px 34px" rowGap={14}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_opening_question,
+  s02_personality_disorder,
+  s05_zanarini_cohort,
+  s08_hold_setup,
+  s09_hold_silent,
+  s10_payoff_bars,
+  s10b_recovery_turn,
+  s11_inpatient_limit,
+  s12_dimensional_and_close,
+  s13_end_card,
+};
