@@ -1,0 +1,3664 @@
+import React from "react";
+import {
+  clamp,
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed role color map locked to input/at-col/script.json
+// ZERO drawn people anywhere; ZERO numerals on screen anywhere.
+// Ignored waveform is ALWAYS equal height to Followed waveform at input,
+// shrinking ONLY after the AMBER dimmer slider in Attenuation.
+// =============================================================================
+const STAGE_BG = "#29303C";
+const CARD_BG = "#1F2530";
+const PANEL_BG = "#242B38";
+const SURFACE_BG = "#323B4A";
+const SKY_BLUE = "#38BDF8";
+const SKY_SOFT = "rgba(56, 189, 248, 0.16)";
+const MUTED_VIOLET = "#94A3B8";
+const MUTED_VIOLET_SOFT = "rgba(148, 163, 184, 0.14)";
+const CORAL = "#FB7185";
+const CORAL_SOFT = "rgba(251, 113, 133, 0.16)";
+const AMBER = "#F59E0B";
+const AMBER_SOFT = "rgba(245, 158, 11, 0.18)";
+const TEAL = "#2DD4BF";
+const TEAL_SOFT = "rgba(45, 212, 191, 0.16)";
+const WHITE = "#F8FAFC";
+const MUTED_INK = "#CBD5E1";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 28): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Generate a smooth, speech-like travelling waveform SVG path between x1 and x2. */
+function buildSpeechWavePath(opts: {
+  x1: number;
+  x2: number;
+  cy: number;
+  amplitude: number;
+  phase: number;
+  seed?: number;
+  direction?: 1 | -1;
+  steps?: number;
+  dimmerX?: number;
+  dimmedScale?: number;
+  pulseCenterX?: number;
+  pulseWidth?: number;
+  pulseBoost?: number;
+}): string {
+  const {
+    x1,
+    x2,
+    cy,
+    amplitude,
+    phase,
+    seed = 0,
+    direction = 1,
+    steps = 90,
+    dimmerX,
+    dimmedScale = 0.24,
+    pulseCenterX,
+    pulseWidth = 75,
+    pulseBoost = 0,
+  } = opts;
+
+  const span = x2 - x1;
+  if (Math.abs(span) < 4) return "";
+  const pts: string[] = [];
+
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const x = x1 + span * u;
+
+    // Smooth taper only at the very tips (6% at each end) so wave height reads full & steady
+    const edge = Math.min(1, u / 0.06, (1 - u) / 0.06);
+    const smoothEdge = edge * edge * (3 - 2 * edge);
+
+    // Optional post-dimmer amplitude reduction (ONLY used in Attenuation)
+    let localScale = 1;
+    if (dimmerX !== undefined) {
+      const transition = clamp((x - (dimmerX - 18)) / 42);
+      const easeT = transition * transition * (3 - 2 * transition);
+      localScale = lerp(1, dimmedScale, easeT);
+    }
+
+    // Optional conditional meaning pulse boost (Attenuation AMBER breakthrough)
+    if (pulseCenterX !== undefined && pulseBoost > 0.01) {
+      const dist = (x - pulseCenterX) / pulseWidth;
+      const gauss = Math.exp(-dist * dist * 1.4);
+      localScale = Math.max(localScale, localScale + pulseBoost * gauss);
+    }
+
+    const k = (x - x1) * 0.042;
+    const t = phase * direction;
+    const w1 = Math.sin(k * 1.0 - t + seed);
+    const w2 = Math.sin(k * 1.73 - t * 1.28 + seed * 2.1 + 1.1);
+    const w3 = Math.sin(k * 2.61 - t * 0.85 + seed * 0.7 + 2.4);
+    // Gentle syllable-like envelope that stays well above 0.55 so wave is never flat
+    const env = 0.78 + 0.22 * Math.sin(k * 0.28 - t * 0.45 + seed * 1.4);
+
+    const y = cy + amplitude * smoothEdge * localScale * env * (0.56 * w1 + 0.29 * w2 + 0.15 * w3);
+    pts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+
+  return pts.join(" ");
+}
+
+/** Crisp lower-right "Schematic" tag (always >= 38px, within 5% safe margins). */
+const SchematicTag: React.FC<{ opacity?: number; y?: number }> = ({
+  opacity = 1,
+  y = 972,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: y,
+        opacity: opacity * 0.8,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: MUTED_VIOLET,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Schematic
+    </div>
+  );
+};
+
+/** Clean high-contrast pill tag (<= 5 words) for scene headers, badges, and status tags. */
+const PillTag: React.FC<{
+  text: string;
+  x?: number;
+  right?: number;
+  y: number;
+  centered?: boolean;
+  color: string;
+  bgTint: string;
+  textColor?: string;
+  fontSize?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  pulse?: number;
+  padding?: string;
+}> = ({
+  text,
+  x,
+  right,
+  y,
+  centered = false,
+  color,
+  bgTint,
+  textColor,
+  fontSize = FONT.size.label,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  pulse = 0,
+  padding = "10px 26px",
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  const shiftY = animateEnter ? lerp(-8, 0, easeOutCubic(t)) : 0;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        opacity: eff,
+        transform: centered
+          ? `translate(-50%, ${shiftY}px)`
+          : shiftY !== 0
+          ? `translateY(${shiftY}px)`
+          : undefined,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${color}`,
+        borderRadius: 999,
+        padding,
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(30 * pulse)}px ${color}`
+            : "0 8px 22px rgba(0, 0, 0, 0.28)",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: textColor ?? color,
+        textAlign: "center",
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Clean SVG Padlock / Focus-lock icon (used on left earcup & pipeline header). */
+const FocusLockSvg: React.FC<{
+  cx: number;
+  cy: number;
+  size?: number;
+  color?: string;
+  opacity?: number;
+  glow?: number;
+}> = ({ cx, cy, size = 56, color = SKY_BLUE, opacity = 1, glow = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const s = size / 56;
+  return (
+    <g transform={`translate(${cx}, ${cy}) scale(${s})`} opacity={opacity}>
+      {glow > 0.02 ? (
+        <circle cx={0} cy={0} r={38} fill={color} opacity={0.22 * glow} />
+      ) : null}
+      <circle
+        cx={0}
+        cy={0}
+        r={28}
+        fill={CARD_BG}
+        stroke={color}
+        strokeWidth={3.5}
+      />
+      {/* Shackle */}
+      <path
+        d="M -9,-2 L -9,-10 A 9,9 0 0 1 9,-10 L 9,-2"
+        fill="none"
+        stroke={color}
+        strokeWidth={4}
+        strokeLinecap="round"
+      />
+      {/* Lock body */}
+      <rect
+        x={-13}
+        y={-2}
+        width={26}
+        height={19}
+        rx={4}
+        fill={color}
+      />
+      {/* Keyhole */}
+      <circle cx={0} cy={6} r={3} fill={CARD_BG} />
+      <rect x={-1.6} y={7} width={3.2} height={5.5} rx={1.2} fill={CARD_BG} />
+    </g>
+  );
+};
+
+/** Small crisp voice/speaker icon placed outside each earcup. */
+const VoiceIconSvg: React.FC<{
+  cx: number;
+  cy: number;
+  side: "left" | "right";
+  color: string;
+  opacity?: number;
+}> = ({ cx, cy, side, color, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const flip = side === "left" ? 1 : -1;
+  return (
+    <g transform={`translate(${cx}, ${cy}) scale(${flip}, 1)`} opacity={opacity}>
+      {/* Clean speaker cone */}
+      <path
+        d="M -18,-9 L -8,-9 L 4,-19 L 4,19 L -8,9 L -18,9 Z"
+        fill={color}
+        fillOpacity={0.24}
+        stroke={color}
+        strokeWidth={3}
+        strokeLinejoin="round"
+      />
+      {/* Two gentle sound arcs */}
+      <path
+        d="M 12,-10 A 13,13 0 0 1 12,10"
+        fill="none"
+        stroke={color}
+        strokeWidth={3}
+        strokeLinecap="round"
+      />
+      <path
+        d="M 19,-17 A 22,22 0 0 1 19,17"
+        fill="none"
+        stroke={color}
+        strokeWidth={3}
+        strokeLinecap="round"
+        strokeOpacity={0.75}
+      />
+    </g>
+  );
+};
+
+// =============================================================================
+// Reusable Schematic Headphones + Equal-Height Dual Waveforms
+// Used across s01, s02, s03, s04, s05, s07, s08 for seamless visual continuity.
+// =============================================================================
+interface HeadphonesStageProps {
+  cx?: number;
+  cy?: number;
+  scale?: number;
+  leftGlow?: number;
+  rightDimOpacity?: number;
+  showVoiceIcons?: boolean;
+  showFollowedLabel?: number;
+  showIgnoredLabel?: number;
+  echoOpacity?: number;
+  overlapAmount?: number; // 0 = separate left/right, 1 = overlapped in center
+  highlightHeadphones?: number;
+  slipArcProgress?: number; // 0..1 dashed arc left->right
+  slipArcOpacity?: number;
+  slipArcCrossed?: number;
+  showFocusLock?: number;
+  waveAmp?: number;
+  leftWaveX1?: number;
+  rightWaveX2?: number;
+}
+
+const HeadphonesStage: React.FC<HeadphonesStageProps> = ({
+  cx = 960,
+  cy = 560,
+  scale = 1,
+  leftGlow = 0.6,
+  rightDimOpacity = 0.9,
+  showVoiceIcons = false,
+  showFollowedLabel = 0,
+  showIgnoredLabel = 0,
+  echoOpacity = 0,
+  overlapAmount = 0,
+  highlightHeadphones = 0,
+  slipArcProgress = 0,
+  slipArcOpacity = 0,
+  slipArcCrossed = 0,
+  showFocusLock = 0,
+  waveAmp = 42,
+  leftWaveX1 = 152,
+  rightWaveX2 = 1768,
+}) => {
+  const { globalFrame } = useScene();
+  const phase = globalFrame * 0.11;
+
+  // Earcup geometry relative to (cx, cy)
+  const cupDx = 192 * scale;
+  const cupCy = cy + 38 * scale;
+  const cupW = 68 * scale;
+  const cupH = 156 * scale;
+  const leftCupX = cx - cupDx;
+  const rightCupX = cx + cupDx;
+
+  // Waveform outer & inner endpoints (equal height ALWAYS at input!)
+  const leftStart = showVoiceIcons ? leftWaveX1 + 48 : leftWaveX1;
+  const rightEnd = showVoiceIcons ? rightWaveX2 - 48 : rightWaveX2;
+  const normalLeftEnd = leftCupX - cupW * 0.72;
+  const normalRightStart = rightCupX + cupW * 0.72;
+
+  // When overlapAmount > 0 (s05 "without headphones"), waveforms slide across center to overlap
+  const leftX1 = lerp(leftStart, cx - 340, overlapAmount);
+  const leftX2 = lerp(normalLeftEnd, cx + 340, overlapAmount);
+  const rightX1 = lerp(normalRightStart, cx - 340, overlapAmount);
+  const rightX2 = lerp(rightEnd, cx + 340, overlapAmount);
+
+  const leftWavePath = buildSpeechWavePath({
+    x1: leftX1,
+    x2: leftX2,
+    cy: cupCy,
+    amplitude: waveAmp,
+    phase,
+    seed: 0.4,
+    direction: 1,
+    steps: 160,
+  });
+
+  const rightWavePath = buildSpeechWavePath({
+    x1: rightX1,
+    x2: rightX2,
+    cy: cupCy,
+    amplitude: waveAmp, // STRICT INVARIANT: exact same input height as Followed
+    phase: phase * 0.96,
+    seed: 2.3,
+    direction: -1,
+    steps: 160,
+  });
+
+  // Gentle trailing echo wave beneath left track for s02 ("a moment behind")
+  const echoPath =
+    echoOpacity > 0.01
+      ? buildSpeechWavePath({
+          x1: leftStart + 90,
+          x2: normalLeftEnd - 12,
+          cy: cupCy + 86 * scale,
+          amplitude: waveAmp * 0.42,
+          phase: phase - 2.1,
+          seed: 0.4,
+          direction: 1,
+          steps: 120,
+        })
+      : "";
+
+  const labelY = Math.round(cupCy - waveAmp - 86);
+  const leftLabelCx = Math.round((leftStart + normalLeftEnd) / 2);
+  const rightLabelCx = Math.round((normalRightStart + rightEnd) / 2);
+
+  return (
+    <>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <radialGradient id="atcol-sky-glow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={SKY_BLUE} stopOpacity="0.34" />
+            <stop offset="55%" stopColor={SKY_BLUE} stopOpacity="0.11" />
+            <stop offset="100%" stopColor={SKY_BLUE} stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id="atcol-hp-glow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={WHITE} stopOpacity="0.16" />
+            <stop offset="100%" stopColor={WHITE} stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        {/* Soft SKY BLUE spotlight glow behind left earcup & left wave */}
+        {leftGlow > 0.01 ? (
+          <ellipse
+            cx={lerp(leftCupX - 95 * scale, cx, overlapAmount)}
+            cy={cupCy}
+            rx={310 * scale}
+            ry={195 * scale}
+            fill="url(#atcol-sky-glow)"
+            opacity={leftGlow}
+          />
+        ) : null}
+
+        {/* Optional subtle headphone highlight ring (s05 Move 3) */}
+        {highlightHeadphones > 0.01 ? (
+          <ellipse
+            cx={cx}
+            cy={cy}
+            rx={285 * scale}
+            ry={235 * scale}
+            fill="url(#atcol-hp-glow)"
+            opacity={highlightHeadphones}
+          />
+        ) : null}
+
+        {/* Subtle horizontal reference baselines for both tracks */}
+        <line
+          x1={leftX1}
+          y1={cupCy}
+          x2={leftX2}
+          y2={cupCy}
+          stroke={SKY_BLUE}
+          strokeOpacity={0.22}
+          strokeWidth={2}
+        />
+        <line
+          x1={rightX1}
+          y1={cupCy}
+          x2={rightX2}
+          y2={cupCy}
+          stroke={MUTED_VIOLET}
+          strokeOpacity={0.22 * rightDimOpacity}
+          strokeWidth={2}
+        />
+
+        {/* Optional small voice icons at outer edges of each track */}
+        {showVoiceIcons ? (
+          <>
+            <VoiceIconSvg
+              cx={leftWaveX1 + 6}
+              cy={cupCy}
+              side="left"
+              color={SKY_BLUE}
+              opacity={0.95}
+            />
+            <VoiceIconSvg
+              cx={rightWaveX2 - 6}
+              cy={cupCy}
+              side="right"
+              color={MUTED_VIOLET}
+              opacity={0.85 * rightDimOpacity}
+            />
+          </>
+        ) : null}
+
+        {/* Right (Ignored) waveform — equal height to Followed! */}
+        <path
+          d={rightWavePath}
+          fill="none"
+          stroke={MUTED_VIOLET}
+          strokeWidth={5.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={rightDimOpacity}
+        />
+
+        {/* Left (Followed) waveform with subtle glow stroke */}
+        <path
+          d={leftWavePath}
+          fill="none"
+          stroke={SKY_BLUE}
+          strokeWidth={11}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={0.18 * (0.4 + 0.6 * leftGlow)}
+        />
+        <path
+          d={leftWavePath}
+          fill="none"
+          stroke={SKY_BLUE}
+          strokeWidth={5.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={0.98}
+        />
+
+        {/* Gentle trailing echo wave on left output (s02 "a moment behind") */}
+        {echoOpacity > 0.01 ? (
+          <>
+            <path
+              d={echoPath}
+              fill="none"
+              stroke={SKY_BLUE}
+              strokeWidth={3.5}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+              opacity={echoOpacity * 0.72}
+            />
+            {/* Small trailing echo chevrons */}
+            <path
+              d={`M ${leftStart + 58},${cupCy + 86 * scale - 10} L ${leftStart + 74},${cupCy + 86 * scale} L ${leftStart + 58},${cupCy + 86 * scale + 10}`}
+              fill="none"
+              stroke={SKY_BLUE}
+              strokeWidth={3.2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={echoOpacity * 0.8}
+            />
+          </>
+        ) : null}
+
+        {/* ===== Schematic Headphones (pure hardware silhouette, ZERO person/head) ===== */}
+        <g opacity={lerp(1, 0.35, overlapAmount)}>
+          {/* Outer headband arc */}
+          <path
+            d={`M ${leftCupX - 8 * scale},${cupCy - cupH * 0.44} C ${leftCupX - 18 * scale},${cy - 210 * scale} ${rightCupX + 18 * scale},${cy - 210 * scale} ${rightCupX + 8 * scale},${cupCy - cupH * 0.44}`}
+            fill="none"
+            stroke="#59657B"
+            strokeWidth={22 * scale}
+            strokeLinecap="round"
+          />
+          {/* Inner headband highlight & top cushion */}
+          <path
+            d={`M ${leftCupX - 8 * scale},${cupCy - cupH * 0.44} C ${leftCupX - 18 * scale},${cy - 210 * scale} ${rightCupX + 18 * scale},${cy - 210 * scale} ${rightCupX + 8 * scale},${cupCy - cupH * 0.44}`}
+            fill="none"
+            stroke={highlightHeadphones > 0.05 ? WHITE : "#9AA8BE"}
+            strokeOpacity={0.55 + 0.35 * highlightHeadphones}
+            strokeWidth={5 * scale}
+            strokeLinecap="round"
+          />
+          {/* Top padded cushion arch */}
+          <path
+            d={`M ${cx - 108 * scale},${cy - 150 * scale} Q ${cx},${cy - 184 * scale} ${cx + 108 * scale},${cy - 150 * scale}`}
+            fill="none"
+            stroke="#3B4557"
+            strokeWidth={18 * scale}
+            strokeLinecap="round"
+          />
+
+          {/* Left yoke stem */}
+          <line
+            x1={leftCupX - 8 * scale}
+            y1={cupCy - cupH * 0.56}
+            x2={leftCupX - 8 * scale}
+            y2={cupCy - cupH * 0.35}
+            stroke={SKY_BLUE}
+            strokeWidth={7 * scale}
+            strokeLinecap="round"
+          />
+          {/* Right yoke stem */}
+          <line
+            x1={rightCupX + 8 * scale}
+            y1={cupCy - cupH * 0.56}
+            x2={rightCupX + 8 * scale}
+            y2={cupCy - cupH * 0.35}
+            stroke={MUTED_VIOLET}
+            strokeWidth={7 * scale}
+            strokeLinecap="round"
+          />
+
+          {/* Left earcup outer shell (SKY BLUE) */}
+          <rect
+            x={leftCupX - cupW * 0.62}
+            y={cupCy - cupH * 0.5}
+            width={cupW * 0.88}
+            height={cupH}
+            rx={26 * scale}
+            fill={CARD_BG}
+            stroke={SKY_BLUE}
+            strokeWidth={(5 + 2.5 * leftGlow) * scale}
+          />
+          {/* Left earcup inner cushion pad */}
+          <rect
+            x={leftCupX + cupW * 0.14}
+            y={cupCy - cupH * 0.45}
+            width={cupW * 0.38}
+            height={cupH * 0.9}
+            rx={14 * scale}
+            fill="#334155"
+            stroke={SKY_BLUE}
+            strokeOpacity={0.6}
+            strokeWidth={2.5 * scale}
+          />
+          {/* Left earcup acoustic driver accent bar */}
+          <line
+            x1={leftCupX - cupW * 0.22}
+            y1={cupCy - cupH * 0.24}
+            x2={leftCupX - cupW * 0.22}
+            y2={cupCy + cupH * 0.24}
+            stroke={SKY_BLUE}
+            strokeWidth={5 * scale}
+            strokeLinecap="round"
+          />
+
+          {/* Right earcup outer shell (MUTED SLATE-VIOLET) */}
+          <rect
+            x={rightCupX - cupW * 0.26}
+            y={cupCy - cupH * 0.5}
+            width={cupW * 0.88}
+            height={cupH}
+            rx={26 * scale}
+            fill={CARD_BG}
+            stroke={MUTED_VIOLET}
+            strokeWidth={4.5 * scale}
+          />
+          {/* Right earcup inner cushion pad */}
+          <rect
+            x={rightCupX - cupW * 0.52}
+            y={cupCy - cupH * 0.45}
+            width={cupW * 0.38}
+            height={cupH * 0.9}
+            rx={14 * scale}
+            fill="#334155"
+            stroke={MUTED_VIOLET}
+            strokeOpacity={0.5}
+            strokeWidth={2.5 * scale}
+          />
+          {/* Right earcup acoustic driver accent bar */}
+          <line
+            x1={rightCupX + cupW * 0.22}
+            y1={cupCy - cupH * 0.24}
+            x2={rightCupX + cupW * 0.22}
+            y2={cupCy + cupH * 0.24}
+            stroke={MUTED_VIOLET}
+            strokeWidth={5 * scale}
+            strokeLinecap="round"
+            strokeOpacity={0.8}
+          />
+        </g>
+
+        {/* Optional brief dashed SKY BLUE attention-slip arc (s05 Move 4 & s08 Move 1) */}
+        {slipArcOpacity > 0.01 ? (
+          <g opacity={slipArcOpacity}>
+            <path
+              d={`M ${leftCupX + 10},${cupCy - 6} Q ${cx},${cupCy - 125 * scale} ${rightCupX - 18},${cupCy - 10}`}
+              fill="none"
+              stroke={SKY_BLUE}
+              strokeWidth={5}
+              strokeDasharray="14 10"
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDashoffset={(1 - clamp(slipArcProgress)) * 100}
+            />
+            {slipArcProgress > 0.72 ? (
+              <path
+                d={`M ${rightCupX - 36},${cupCy - 26} L ${rightCupX - 16},${cupCy - 10} L ${rightCupX - 38},${cupCy + 4}`}
+                fill="none"
+                stroke={SKY_BLUE}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ) : null}
+            {/* CORAL X crossing out the slip arc in s08 */}
+            {slipArcCrossed > 0.01 ? (
+              <g opacity={slipArcCrossed}>
+                <line
+                  x1={cx - 34}
+                  y1={cupCy - 96 * scale}
+                  x2={cx + 34}
+                  y2={cupCy - 28 * scale}
+                  stroke={CORAL}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={cx + 34}
+                  y1={cupCy - 96 * scale}
+                  x2={cx - 34}
+                  y2={cupCy - 28 * scale}
+                  stroke={CORAL}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Optional SKY BLUE padlock focus-lock on left earcup (s08) */}
+        {showFocusLock > 0.01 ? (
+          <FocusLockSvg
+            cx={leftCupX - cupW * 0.16}
+            cy={cupCy + cupH * 0.44}
+            size={64 * scale}
+            color={SKY_BLUE}
+            opacity={showFocusLock}
+            glow={showFocusLock}
+          />
+        ) : null}
+      </svg>
+
+      {/* Crisp 'Followed' and 'Ignored' track labels */}
+      {showFollowedLabel > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: leftLabelCx,
+            top: labelY,
+            transform: "translateX(-50%)",
+            opacity: showFollowedLabel,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: SKY_BLUE,
+            letterSpacing: 0.4,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Followed
+        </div>
+      ) : null}
+      {showIgnoredLabel > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: rightLabelCx,
+            top: labelY,
+            transform: "translateX(-50%)",
+            opacity: showIgnoredLabel,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: MUTED_VIOLET,
+            letterSpacing: 0.4,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Ignored
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Reusable Stacked Three-Pipeline Schematic Workspace
+// Used across s06a, s06b, s06c, s06d, s06e, s09a, s09b, s10, s11.
+// =============================================================================
+interface PipelineProps {
+  /** Compact mode pushes pipelines down slightly so s09a/s09b have room for top prompt + question. */
+  compactTop?: boolean;
+  /** Visibility (0..1) of each stage column header left-to-right. */
+  headerPhys?: number;
+  headerMeaning?: number;
+  headerResponse?: number;
+  /** Highlight intensity (0..1) of the Meaning column across all three tracks (s10 Move 2). */
+  highlightMeaningCol?: number;
+  /** Visibility (0..1) of the Followed / Ignored stream legend at top-left. */
+  showStreamLegend?: number;
+
+  // Track 1: Early-selection filter
+  t1Visible?: number;
+  t1Wall?: number;
+  t1Label?: number;
+  t1Opacity?: number;
+  t1Highlight?: number;
+  t1CrossedOut?: number;
+  t1DolphinProgress?: number; // 0..1 travelling from input to wall and stopping dead
+
+  // Track 2: Attenuation
+  t2Visible?: number;
+  t2Dimmer?: number;
+  t2DimmerSlide?: number; // 0 = top, 1 = pulled down to dimmed position
+  t2AmberPulse?: number; // 0..1 conditional AMBER pulse crossing into Meaning
+  t2Label?: number;
+  t2Opacity?: number;
+  t2Highlight?: number;
+  t2StillPossible?: number;
+  t2BadgePulse?: number;
+  t2DolphinProgress?: number; // 0..1 travelling through dimmer -> Meaning -> Response
+
+  // Track 3: Late selection
+  t3Visible?: number;
+  t3BothMeaningHighlight?: number;
+  t3Gate?: number;
+  t3Label?: number;
+  t3Opacity?: number;
+  t3Highlight?: number;
+  t3StillPossible?: number;
+  t3BadgePulse?: number;
+  t3DolphinProgress?: number; // 0..1 travelling full-size through Meaning -> TEAL gate -> Response
+
+  /** Choice-pill mode for s09a/s09b: replaces left labels with equal crisp WHITE pills. */
+  choiceMode?: boolean;
+  choiceVisible?: number;
+  choicePulse?: [number, number, number];
+}
+
+const ThreePipelineWorkspace: React.FC<PipelineProps> = ({
+  compactTop = false,
+  headerPhys = 1,
+  headerMeaning = 1,
+  headerResponse = 1,
+  highlightMeaningCol = 0,
+  showStreamLegend = 0,
+  t1Visible = 0,
+  t1Wall = 0,
+  t1Label = 0,
+  t1Opacity = 1,
+  t1Highlight = 0,
+  t1CrossedOut = 0,
+  t1DolphinProgress = -1,
+  t2Visible = 0,
+  t2Dimmer = 0,
+  t2DimmerSlide = 1,
+  t2AmberPulse = 0,
+  t2Label = 0,
+  t2Opacity = 1,
+  t2Highlight = 0,
+  t2StillPossible = 0,
+  t2BadgePulse = 0,
+  t2DolphinProgress = -1,
+  t3Visible = 0,
+  t3BothMeaningHighlight = 0,
+  t3Gate = 0,
+  t3Label = 0,
+  t3Opacity = 1,
+  t3Highlight = 0,
+  t3StillPossible = 0,
+  t3BadgePulse = 0,
+  t3DolphinProgress = -1,
+  choiceMode = false,
+  choiceVisible = 0,
+  choicePulse = [0, 0, 0],
+}) => {
+  const { globalFrame } = useScene();
+  const phase = globalFrame * 0.115;
+
+  // Vertical layout coordinates
+  const headerY = compactTop ? 268 : 162;
+  const trackH = compactTop ? 190 : 210;
+  const trackGap = compactTop ? 20 : 26;
+  const trackY = [
+    compactTop ? 334 : 246,
+    compactTop ? 334 + trackH + trackGap : 246 + trackH + trackGap,
+    compactTop ? 334 + 2 * (trackH + trackGap) : 246 + 2 * (trackH + trackGap),
+  ];
+
+  // Horizontal coordinates (100% inside safe [96, 1824])
+  const leftColX = 96;
+  const leftColW = choiceMode ? 392 : 368;
+  const pipeX0 = choiceMode ? 508 : 484;
+  const pipeXEnd = 1824;
+  const pipeW = pipeXEnd - pipeX0;
+
+  // Stage boundaries proportional to pipeW
+  const physX1 = pipeX0;
+  const physX2 = Math.round(pipeX0 + pipeW * 0.3);
+  const earlySlotX = Math.round(pipeX0 + pipeW * 0.335);
+  const meanX1 = Math.round(pipeX0 + pipeW * 0.37);
+  const meanX2 = Math.round(pipeX0 + pipeW * 0.67);
+  const lateSlotX = Math.round(pipeX0 + pipeW * 0.705);
+  const respX1 = Math.round(pipeX0 + pipeW * 0.74);
+  const respX2 = pipeXEnd - 14;
+
+  const waveAmp = compactTop ? 19 : 22;
+
+  // Helper for each track's Followed (upper) and Ignored (lower) centerlines
+  const streamYs = (ty: number) => ({
+    followedY: ty + Math.round(trackH * 0.32),
+    ignoredY: ty + Math.round(trackH * 0.69),
+    midY: ty + Math.round(trackH * 0.5),
+  });
+
+  // Token coordinates for s10 animated "dolphin" demos
+  const t1Ys = streamYs(trackY[0]);
+  const t2Ys = streamYs(trackY[1]);
+  const t3Ys = streamYs(trackY[2]);
+
+  // Continuous gentle ambient AMBER pulse position inside Attenuation (s06c..s06e, s09, s11)
+  const ambientPulsePhase = ((globalFrame % 120) / 120);
+  const ambientPulseX = lerp(earlySlotX + 12, meanX2 - 26, ambientPulsePhase);
+
+  const renderDolphinToken = (
+    x: number,
+    y: number,
+    scaleAmt: number,
+    opacityAmt: number,
+    stoppedGlow = false
+  ) => {
+    if (opacityAmt <= 0.01) return null;
+    return (
+      <div
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translate(-50%, -50%) scale(${scaleAmt})`,
+          opacity: opacityAmt,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${stoppedGlow ? CORAL : AMBER}`,
+          borderRadius: 999,
+          padding: "5px 18px",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          boxShadow: stoppedGlow
+            ? `0 0 22px ${CORAL}`
+            : `0 0 20px rgba(245, 158, 11, 0.45)`,
+          whiteSpace: "nowrap",
+          lineHeight: 1.1,
+          pointerEvents: "none",
+        }}
+      >
+        “dolphin”
+      </div>
+    );
+  };
+
+  // Compute animated token positions in s10
+  let t1TokenEl: React.ReactNode = null;
+  if (t1DolphinProgress >= 0 && t1Visible > 0.01) {
+    const p = clamp(t1DolphinProgress);
+    const hitP = clamp(p / 0.85);
+    const tx = lerp(physX1 + 78, earlySlotX - 96, easeOutCubic(hitP));
+    const bounce = p > 0.85 ? -Math.sin(((p - 0.85) / 0.15) * Math.PI) * 10 : 0;
+    t1TokenEl = renderDolphinToken(
+      tx + bounce,
+      t1Ys.ignoredY,
+      1,
+      t1Visible * t1Opacity,
+      p >= 0.82
+    );
+  }
+
+  let t2TokenEl: React.ReactNode = null;
+  if (t2DolphinProgress >= 0 && t2Visible > 0.01) {
+    const p = clamp(t2DolphinProgress);
+    const tx = lerp(physX1 + 78, respX2 - 110, easeInOutCubic(p));
+    // Weakened signal after passing the dimmer (staying legible, scale >= 0.96 so font stays >= 36px!)
+    const afterDim = clamp((tx - earlySlotX) / 80);
+    const tokOp = lerp(1, 0.86, afterDim) * t2Visible * t2Opacity;
+    t2TokenEl = renderDolphinToken(tx, t2Ys.ignoredY, 1, tokOp, false);
+  }
+
+  let t3TokenEl: React.ReactNode = null;
+  if (t3DolphinProgress >= 0 && t3Visible > 0.01) {
+    const p = clamp(t3DolphinProgress);
+    const tx = lerp(physX1 + 78, respX2 - 110, easeInOutCubic(p));
+    // Smoothly routes into Response centerline through the TEAL gate
+    const gateRoute = clamp((tx - (lateSlotX - 24)) / 96);
+    const ty = lerp(t3Ys.ignoredY, t3Ys.midY, easeInOutCubic(gateRoute));
+    t3TokenEl = renderDolphinToken(tx, ty, 1, t3Visible * t3Opacity, false);
+  }
+
+  return (
+    <>
+      {/* Optional compact Followed / Ignored stream legend at top-left */}
+      {showStreamLegend > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: leftColX,
+            top: 76,
+            display: "flex",
+            alignItems: "center",
+            gap: 28,
+            opacity: showStreamLegend,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <span
+              style={{
+                display: "inline-block",
+                width: 34,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: SKY_BLUE,
+              }}
+            />
+            <span
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: SKY_BLUE,
+                lineHeight: 1.1,
+              }}
+            >
+              Followed
+            </span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <span
+              style={{
+                display: "inline-block",
+                width: 34,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: MUTED_VIOLET,
+              }}
+            />
+            <span
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: MUTED_VIOLET,
+                lineHeight: 1.1,
+              }}
+            >
+              Ignored
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Stage Column Headers */}
+      {headerPhys > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: physX1,
+            top: headerY,
+            width: physX2 - physX1,
+            textAlign: "center",
+            opacity: headerPhys,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Physical cues
+        </div>
+      ) : null}
+      {headerMeaning > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: meanX1,
+            top: headerY,
+            width: meanX2 - meanX1,
+            textAlign: "center",
+            opacity: headerMeaning,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: highlightMeaningCol > 0.2 ? AMBER : WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Meaning
+        </div>
+      ) : null}
+      {headerResponse > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: respX1,
+            top: headerY,
+            width: respX2 - respX1,
+            textAlign: "center",
+            opacity: headerResponse,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Response
+        </div>
+      ) : null}
+
+      {/* Main SVG Pipeline Tracks */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Subtle vertical stage column backdrops */}
+        {headerPhys > 0.01 ? (
+          <rect
+            x={physX1}
+            y={trackY[0] - 10}
+            width={physX2 - physX1}
+            height={trackY[2] + trackH - trackY[0] + 20}
+            rx={18}
+            fill={PANEL_BG}
+            fillOpacity={0.52 * headerPhys}
+            stroke="rgba(248, 250, 252, 0.07)"
+            strokeWidth={2}
+          />
+        ) : null}
+        {headerMeaning > 0.01 ? (
+          <>
+            <rect
+              x={meanX1}
+              y={trackY[0] - 10}
+              width={meanX2 - meanX1}
+              height={trackY[2] + trackH - trackY[0] + 20}
+              rx={18}
+              fill={PANEL_BG}
+              fillOpacity={0.52 * headerMeaning}
+              stroke="rgba(248, 250, 252, 0.07)"
+              strokeWidth={2}
+            />
+            {highlightMeaningCol > 0.02 ? (
+              <rect
+                x={meanX1}
+                y={trackY[0] - 10}
+                width={meanX2 - meanX1}
+                height={trackY[2] + trackH - trackY[0] + 20}
+                rx={18}
+                fill={AMBER}
+                fillOpacity={0.12 * highlightMeaningCol * headerMeaning}
+                stroke={AMBER}
+                strokeOpacity={0.85 * highlightMeaningCol * headerMeaning}
+                strokeWidth={4}
+              />
+            ) : null}
+          </>
+        ) : null}
+        {headerResponse > 0.01 ? (
+          <rect
+            x={respX1}
+            y={trackY[0] - 10}
+            width={respX2 - respX1}
+            height={trackY[2] + trackH - trackY[0] + 20}
+            rx={18}
+            fill={PANEL_BG}
+            fillOpacity={0.52 * headerResponse}
+            stroke="rgba(248, 250, 252, 0.07)"
+            strokeWidth={2}
+          />
+        ) : null}
+
+        {/* ==================== TRACK 1: Early-selection filter ==================== */}
+        {t1Visible > 0.01 ? (
+          <g opacity={t1Visible * t1Opacity}>
+            {/* Track row panel */}
+            <rect
+              x={pipeX0 - 6}
+              y={trackY[0]}
+              width={pipeW + 6}
+              height={trackH}
+              rx={16}
+              fill={CARD_BG}
+              fillOpacity={0.62}
+              stroke={t1Highlight > 0.1 ? CORAL : "rgba(248, 250, 252, 0.14)"}
+              strokeWidth={t1Highlight > 0.1 ? 3.5 : 2}
+            />
+            {/* Upper Followed stream (SKY BLUE): full height all the way to Response */}
+            <path
+              d={buildSpeechWavePath({
+                x1: physX1 + 14,
+                x2: respX2 - 20,
+                cy: t1Ys.followedY,
+                amplitude: waveAmp,
+                phase,
+                seed: 0.3,
+                direction: 1,
+                steps: 220,
+              })}
+              fill="none"
+              stroke={SKY_BLUE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            {/* Output arrow head for Followed stream */}
+            <path
+              d={`M ${respX2 - 30},${t1Ys.followedY - 10} L ${respX2 - 14},${t1Ys.followedY} L ${respX2 - 30},${t1Ys.followedY + 10}`}
+              fill="none"
+              stroke={SKY_BLUE}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+
+            {/* Lower Ignored stream (MUTED VIOLET): EQUAL height through Physical cues, stopped dead at CORAL wall */}
+            <path
+              d={buildSpeechWavePath({
+                x1: physX1 + 14,
+                x2: t1Wall > 0.05 ? earlySlotX - 10 : respX2 - 20,
+                cy: t1Ys.ignoredY,
+                amplitude: waveAmp,
+                phase: phase * 0.95,
+                seed: 2.1,
+                direction: 1,
+                steps: t1Wall > 0.05 ? 96 : 220,
+              })}
+              fill="none"
+              stroke={MUTED_VIOLET}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+
+            {/* Solid CORAL vertical wall blocking Ignored track before Meaning */}
+            {t1Wall > 0.01 ? (
+              <g opacity={t1Wall}>
+                <rect
+                  x={earlySlotX - 10}
+                  y={trackY[0] + Math.round(trackH * 0.48)}
+                  width={20}
+                  height={Math.round(trackH * 0.44)}
+                  rx={6}
+                  fill={CORAL}
+                />
+                {/* Crisp stop cap ticks */}
+                <line
+                  x1={earlySlotX - 20}
+                  y1={trackY[0] + Math.round(trackH * 0.48)}
+                  x2={earlySlotX + 20}
+                  y2={trackY[0] + Math.round(trackH * 0.48)}
+                  stroke={CORAL}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={earlySlotX - 20}
+                  y1={trackY[0] + Math.round(trackH * 0.92)}
+                  x2={earlySlotX + 20}
+                  y2={trackY[0] + Math.round(trackH * 0.92)}
+                  stroke={CORAL}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                />
+                {/* Empty dead-space dashed guide after wall in Meaning to show zero ignored signal */}
+                <line
+                  x1={earlySlotX + 24}
+                  y1={t1Ys.ignoredY}
+                  x2={meanX2 - 24}
+                  y2={t1Ys.ignoredY}
+                  stroke={CORAL}
+                  strokeOpacity={0.28}
+                  strokeWidth={3}
+                  strokeDasharray="8 10"
+                />
+              </g>
+            ) : null}
+
+            {/* Bold CORAL X stamp on wall/blocked zone when ruled out (s10/s11) */}
+            {t1CrossedOut > 0.01 ? (
+              <g opacity={t1CrossedOut}>
+                <line
+                  x1={earlySlotX - 38}
+                  y1={t1Ys.ignoredY - 38}
+                  x2={earlySlotX + 38}
+                  y2={t1Ys.ignoredY + 38}
+                  stroke={CORAL}
+                  strokeWidth={10}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={earlySlotX + 38}
+                  y1={t1Ys.ignoredY - 38}
+                  x2={earlySlotX - 38}
+                  y2={t1Ys.ignoredY + 38}
+                  stroke={CORAL}
+                  strokeWidth={10}
+                  strokeLinecap="round"
+                />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* ==================== TRACK 2: Attenuation ==================== */}
+        {t2Visible > 0.01 ? (
+          <g opacity={t2Visible * t2Opacity}>
+            <rect
+              x={pipeX0 - 6}
+              y={trackY[1]}
+              width={pipeW + 6}
+              height={trackH}
+              rx={16}
+              fill={CARD_BG}
+              fillOpacity={0.62}
+              stroke={t2Highlight > 0.1 ? AMBER : "rgba(248, 250, 252, 0.14)"}
+              strokeWidth={t2Highlight > 0.1 ? 3.5 : 2}
+            />
+            {/* Upper Followed stream (SKY BLUE): full height all the way to Response */}
+            <path
+              d={buildSpeechWavePath({
+                x1: physX1 + 14,
+                x2: respX2 - 20,
+                cy: t2Ys.followedY,
+                amplitude: waveAmp,
+                phase,
+                seed: 0.7,
+                direction: 1,
+                steps: 220,
+              })}
+              fill="none"
+              stroke={SKY_BLUE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <path
+              d={`M ${respX2 - 30},${t2Ys.followedY - 10} L ${respX2 - 14},${t2Ys.followedY} L ${respX2 - 30},${t2Ys.followedY + 10}`}
+              fill="none"
+              stroke={SKY_BLUE}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+
+            {/* Lower Ignored stream BEFORE dimmer: FULL equal height */}
+            <path
+              d={buildSpeechWavePath({
+                x1: physX1 + 14,
+                x2: earlySlotX - 6,
+                cy: t2Ys.ignoredY,
+                amplitude: waveAmp,
+                phase: phase * 0.95,
+                seed: 2.5,
+                direction: 1,
+                steps: 96,
+              })}
+              fill="none"
+              stroke={MUTED_VIOLET}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+
+            {/* Lower Ignored stream AFTER dimmer: ONLY place in film where height shrinks! */}
+            <path
+              d={buildSpeechWavePath({
+                x1: earlySlotX + 8,
+                x2: respX2 - 28,
+                cy: t2Ys.ignoredY,
+                amplitude: waveAmp * lerp(1, 0.24, t2Dimmer * t2DimmerSlide),
+                phase: phase * 0.95,
+                seed: 2.5,
+                direction: 1,
+                steps: 140,
+              })}
+              fill="none"
+              stroke={MUTED_VIOLET}
+              strokeWidth={lerp(4.5, 2.6, t2Dimmer * t2DimmerSlide)}
+              strokeOpacity={lerp(1, 0.56, t2Dimmer * t2DimmerSlide)}
+              strokeLinecap="round"
+            />
+
+            {/* Conditional AMBER breakthrough pulse in Meaning (expected/important word) */}
+            {t2AmberPulse > 0.01 ? (
+              <g opacity={t2AmberPulse}>
+                <path
+                  d={buildSpeechWavePath({
+                    x1: Math.max(earlySlotX + 16, ambientPulseX - 88),
+                    x2: Math.min(meanX2 - 10, ambientPulseX + 88),
+                    cy: t2Ys.ignoredY,
+                    amplitude: waveAmp * 0.72,
+                    phase: phase * 0.95,
+                    seed: 2.5,
+                    direction: 1,
+                    steps: 34,
+                  })}
+                  fill="none"
+                  stroke={AMBER}
+                  strokeWidth={5.2}
+                  strokeLinecap="round"
+                />
+                <circle
+                  cx={ambientPulseX}
+                  cy={t2Ys.ignoredY}
+                  r={11}
+                  fill={AMBER}
+                  opacity={0.92}
+                />
+              </g>
+            ) : null}
+
+            {/* AMBER dimmer slider widget right before Meaning */}
+            {t2Dimmer > 0.01 ? (
+              <g opacity={t2Dimmer}>
+                {/* Dimmer housing */}
+                <rect
+                  x={earlySlotX - 18}
+                  y={trackY[1] + Math.round(trackH * 0.46)}
+                  width={36}
+                  height={Math.round(trackH * 0.46)}
+                  rx={12}
+                  fill={SURFACE_BG}
+                  stroke={AMBER}
+                  strokeWidth={3}
+                />
+                {/* Vertical fader slot */}
+                <line
+                  x1={earlySlotX}
+                  y1={trackY[1] + Math.round(trackH * 0.53)}
+                  x2={earlySlotX}
+                  y2={trackY[1] + Math.round(trackH * 0.85)}
+                  stroke={CARD_BG}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                />
+                {/* Active lower fill showing level turned down (not zero!) */}
+                <line
+                  x1={earlySlotX}
+                  y1={lerp(
+                    trackY[1] + Math.round(trackH * 0.56),
+                    trackY[1] + Math.round(trackH * 0.78),
+                    t2DimmerSlide
+                  )}
+                  x2={earlySlotX}
+                  y2={trackY[1] + Math.round(trackH * 0.85)}
+                  stroke={AMBER}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                />
+                {/* AMBER slider knob */}
+                <rect
+                  x={earlySlotX - 13}
+                  y={
+                    lerp(
+                      trackY[1] + Math.round(trackH * 0.56),
+                      trackY[1] + Math.round(trackH * 0.78),
+                      t2DimmerSlide
+                    ) - 7
+                  }
+                  width={26}
+                  height={14}
+                  rx={5}
+                  fill={AMBER}
+                  stroke={WHITE}
+                  strokeWidth={2}
+                />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* ==================== TRACK 3: Late selection ==================== */}
+        {t3Visible > 0.01 ? (
+          <g opacity={t3Visible * t3Opacity}>
+            <rect
+              x={pipeX0 - 6}
+              y={trackY[2]}
+              width={pipeW + 6}
+              height={trackH}
+              rx={16}
+              fill={CARD_BG}
+              fillOpacity={0.62}
+              stroke={t3Highlight > 0.1 ? TEAL : "rgba(248, 250, 252, 0.14)"}
+              strokeWidth={t3Highlight > 0.1 ? 3.5 : 2}
+            />
+
+            {/* Optional subtle glow around Track 3's Meaning box when emphasizing BOTH streams analyzed */}
+            {t3BothMeaningHighlight > 0.01 ? (
+              <rect
+                x={meanX1 + 6}
+                y={trackY[2] + 10}
+                width={meanX2 - meanX1 - 12}
+                height={trackH - 20}
+                rx={12}
+                fill={TEAL}
+                fillOpacity={0.12 * t3BothMeaningHighlight}
+                stroke={TEAL}
+                strokeOpacity={0.65 * t3BothMeaningHighlight}
+                strokeWidth={3}
+              />
+            ) : null}
+
+            {/* Upper Followed stream (SKY BLUE): FULL height through Physical cues AND Meaning */}
+            <path
+              d={buildSpeechWavePath({
+                x1: physX1 + 14,
+                x2: lateSlotX - 18,
+                cy: t3Ys.followedY,
+                amplitude: waveAmp,
+                phase,
+                seed: 1.1,
+                direction: 1,
+                steps: 170,
+              })}
+              fill="none"
+              stroke={SKY_BLUE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            {/* Lower Ignored stream (MUTED VIOLET): FULL equal height through Physical cues AND Meaning */}
+            <path
+              d={buildSpeechWavePath({
+                x1: physX1 + 14,
+                x2: lateSlotX - 18,
+                cy: t3Ys.ignoredY,
+                amplitude: waveAmp,
+                phase: phase * 0.95,
+                seed: 2.9,
+                direction: 1,
+                steps: 170,
+              })}
+              fill="none"
+              stroke={MUTED_VIOLET}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+
+            {/* TEAL selection gate AFTER Meaning, choosing the fitting message to continue to Response */}
+            {t3Gate > 0.01 ? (
+              <g opacity={t3Gate}>
+                {/* Converging input paths into gate */}
+                <path
+                  d={`M ${lateSlotX - 18},${t3Ys.followedY} Q ${lateSlotX - 4},${t3Ys.followedY} ${lateSlotX},${t3Ys.midY}`}
+                  fill="none"
+                  stroke={SKY_BLUE}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M ${lateSlotX - 18},${t3Ys.ignoredY} Q ${lateSlotX - 4},${t3Ys.ignoredY} ${lateSlotX},${t3Ys.midY}`}
+                  fill="none"
+                  stroke={MUTED_VIOLET}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+                {/* TEAL gate housing */}
+                <rect
+                  x={lateSlotX - 20}
+                  y={trackY[2] + 20}
+                  width={40}
+                  height={trackH - 40}
+                  rx={12}
+                  fill={CARD_BG}
+                  stroke={TEAL}
+                  strokeWidth={4}
+                />
+                {/* Gate selector chevron */}
+                <path
+                  d={`M ${lateSlotX - 8},${t3Ys.midY - 16} L ${lateSlotX + 10},${t3Ys.midY} L ${lateSlotX - 8},${t3Ys.midY + 16}`}
+                  fill="none"
+                  stroke={TEAL}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {/* Selected output wave continuing into Response */}
+                <path
+                  d={buildSpeechWavePath({
+                    x1: lateSlotX + 24,
+                    x2: respX2 - 20,
+                    cy: t3Ys.midY,
+                    amplitude: waveAmp * 0.92,
+                    phase,
+                    seed: 1.1,
+                    direction: 1,
+                    steps: 84,
+                  })}
+                  fill="none"
+                  stroke={t3DolphinProgress > 0.72 ? AMBER : TEAL}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M ${respX2 - 30},${t3Ys.midY - 10} L ${respX2 - 14},${t3Ys.midY} L ${respX2 - 30},${t3Ys.midY + 10}`}
+                  fill="none"
+                  stroke={t3DolphinProgress > 0.72 ? AMBER : TEAL}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* ==================== LEFT COLUMN: Model Labels OR Equal Choice Pills ==================== */}
+      {choiceMode ? (
+        choiceVisible > 0.01 ? (
+          <>
+            {[
+              { name: "Early-selection filter", idx: 0 },
+              { name: "Attenuation", idx: 1 },
+              { name: "Late selection", idx: 2 },
+            ].map(({ name, idx }) => {
+              const p = choicePulse[idx];
+              return (
+                <div
+                  key={name}
+                  data-safe-check="true"
+                  style={{
+                    position: "absolute",
+                    left: leftColX,
+                    top: trackY[idx] + Math.round((trackH - 108) / 2),
+                    width: leftColW,
+                    height: 108,
+                    opacity: choiceVisible,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: CARD_BG,
+                    border: `${p > 0.05 ? 4 : 3}px solid ${WHITE}`,
+                    borderRadius: 18,
+                    boxShadow:
+                      p > 0.02
+                        ? `0 0 ${Math.round(28 * p)}px rgba(248, 250, 252, 0.75)`
+                        : "0 8px 22px rgba(0, 0, 0, 0.28)",
+                    padding: "10px 20px",
+                    fontSize: 38,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    textAlign: "center",
+                    lineHeight: 1.15,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  {name}
+                </div>
+              );
+            })}
+          </>
+        ) : null
+      ) : (
+        <>
+          {/* Track 1 Label Card */}
+          {t1Label > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: leftColX,
+                top: trackY[0],
+                width: leftColW,
+                height: trackH,
+                opacity: t1Label * t1Opacity,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                justifyContent: "center",
+                padding: "14px 20px",
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  position: "relative",
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: t1CrossedOut > 0.2 ? MUTED_INK : WHITE,
+                  lineHeight: 1.18,
+                }}
+              >
+                Early-selection filter
+                {t1CrossedOut > 0.01 ? (
+                  <svg
+                    width={320}
+                    height={110}
+                    viewBox="0 0 320 110"
+                    style={{
+                      position: "absolute",
+                      left: -6,
+                      top: -6,
+                      opacity: t1CrossedOut,
+                      pointerEvents: "none",
+                      overflow: "visible",
+                    }}
+                  >
+                    <line
+                      x1={8}
+                      y1={12}
+                      x2={292}
+                      y2={98}
+                      stroke={CORAL}
+                      strokeWidth={9}
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={292}
+                      y1={12}
+                      x2={8}
+                      y2={98}
+                      stroke={CORAL}
+                      strokeWidth={9}
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {/* Track 2 Label + Optional TEAL 'Still possible' badge */}
+          {t2Label > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: leftColX,
+                top: trackY[1],
+                width: leftColW,
+                height: trackH,
+                opacity: t2Label * t2Opacity,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                justifyContent: "center",
+                gap: 14,
+                padding: "14px 20px",
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                }}
+              >
+                Attenuation
+              </div>
+              {t2StillPossible > 0.01 ? (
+                <div
+                  style={{
+                    opacity: t2StillPossible,
+                    backgroundColor: CARD_BG,
+                    backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+                    border: `3px solid ${TEAL}`,
+                    borderRadius: 999,
+                    padding: "8px 22px",
+                    fontSize: 38,
+                    fontWeight: FONT.weight.bold,
+                    color: TEAL,
+                    lineHeight: 1.1,
+                    whiteSpace: "nowrap",
+                    boxShadow:
+                      t2BadgePulse > 0.02
+                        ? `0 0 ${Math.round(28 * t2BadgePulse)}px ${TEAL}`
+                        : "none",
+                  }}
+                >
+                  Still possible
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* Track 3 Label + Optional TEAL 'Still possible' badge */}
+          {t3Label > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: leftColX,
+                top: trackY[2],
+                width: leftColW,
+                height: trackH,
+                opacity: t3Label * t3Opacity,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-start",
+                justifyContent: "center",
+                gap: 14,
+                padding: "14px 20px",
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                }}
+              >
+                Late selection
+              </div>
+              {t3StillPossible > 0.01 ? (
+                <div
+                  style={{
+                    opacity: t3StillPossible,
+                    backgroundColor: CARD_BG,
+                    backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+                    border: `3px solid ${TEAL}`,
+                    borderRadius: 999,
+                    padding: "8px 22px",
+                    fontSize: 38,
+                    fontWeight: FONT.weight.bold,
+                    color: TEAL,
+                    lineHeight: 1.1,
+                    whiteSpace: "nowrap",
+                    boxShadow:
+                      t3BadgePulse > 0.02
+                        ? `0 0 ${Math.round(28 * t3BadgePulse)}px ${TEAL}`
+                        : "none",
+                  }}
+                >
+                  Still possible
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </>
+      )}
+
+      {/* Animated "dolphin" test tokens in s10 */}
+      {t1TokenEl}
+      {t2TokenEl}
+      {t3TokenEl}
+
+      <SchematicTag />
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (16.225s)
+// Bottom-left kept completely clear for first 3.0s for engine STEMhop mark.
+// Move 1: Headphones + voice icons + equal-height SKY BLUE & MUTED VIOLET waves.
+// Move 2: Opening question revealed above headphones.
+// Move 3: Headphones shift slightly lower; large WHITE title 'The Ignored Voice'
+//         at upper center with question beneath (serves as thumbnail/poster at 15.20s).
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const spotlightF = at("spotlight");
+  const dimsF = at("dims the rest");
+  const selectiveF = at("selective attention");
+  const questionF = at("Is an ignored voice");
+  const topicF = at("This is about");
+
+  // Spotlight blooms on "spotlight"; right wave dims gently in opacity (NEVER height!) on "dims the rest"
+  const leftGlow = lerp(0.38, 0.92, easeOutCubic(progress(frame, spotlightF, 24)));
+  const rightDim = lerp(0.95, 0.72, easeOutCubic(progress(frame, dimsF, 22)));
+
+  // Move 1 term badge "Selective attention" appears on cue and exits cleanly before question enters
+  const selIn = fadeIn(frame, selectiveF, 8);
+  const selOut = fadeOut(frame, Math.max(selectiveF + 14, questionF - 10), 8);
+  const selOpacity = selIn * selOut;
+
+  // Move 2 opening question enters on cue; shifts gently down when Title arrives in Move 3
+  const qIn = fadeIn(frame, questionF, 10);
+  const topicShift = easeInOutCubic(progress(frame, topicF, 18));
+
+  const titleIn = fadeIn(frame, topicF, 12);
+  const hpCy = lerp(558, 686, topicShift);
+  const hpScale = lerp(1.0, 0.94, topicShift);
+  const questionY = lerp(128, 224, topicShift);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <HeadphonesStage
+        cx={960}
+        cy={hpCy}
+        scale={hpScale}
+        leftGlow={leftGlow}
+        rightDimOpacity={rightDim}
+        showVoiceIcons
+        waveAmp={42}
+      />
+
+      {/* Move 1: "Selective attention" clean cue label (clears before question) */}
+      {selOpacity > 0.01 ? (
+        <PillTag
+          text="Selective attention"
+          x={960}
+          y={114}
+          centered
+          color={SKY_BLUE}
+          bgTint={SKY_SOFT}
+          textColor={WHITE}
+          fontSize={44}
+          animateEnter={false}
+          opacity={selOpacity}
+        />
+      ) : null}
+
+      {/* Move 3: Large brand-type topic title (poster/thumbnail frame at 15.20s) */}
+      {titleIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 84,
+            opacity: titleIn,
+            transform: `translateY(${lerp(-14, 0, easeOutCubic(titleIn))}px)`,
+            textAlign: "center",
+            fontSize: 88,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: -1,
+            lineHeight: 1.08,
+          }}
+        >
+          The Ignored Voice
+        </div>
+      ) : null}
+
+      {/* Move 2 -> Move 3: Opening question cleanly centered above headphones */}
+      {qIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 170,
+            width: 1580,
+            top: questionY,
+            opacity: qIn * lerp(1, 0.9, topicShift),
+            textAlign: "center",
+            fontSize: lerp(48, 40, topicShift),
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.28,
+          }}
+        >
+          Is an ignored voice blocked before you know what it said, or does some of its meaning get in?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_dichotic_setup (14.50s)
+// Enlarged headphones, equal-height waveforms, 'Dichotic listening' term above,
+// 'Followed' (with trailing echo pulse) and 'Ignored' labels on cues.
+// =============================================================================
+const s02_dichotic_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const dichoticF = at("dichotic listening");
+  const repeatF = at("repeat");
+  const behindF = at("moment behind");
+  const ignoreF = at("ignore");
+
+  const termIn = fadeIn(frame, dichoticF, 10);
+  const followedIn = fadeIn(frame, repeatF, 8);
+  const echoIn = fadeIn(frame, behindF, 10);
+  const ignoredIn = fadeIn(frame, ignoreF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <HeadphonesStage
+        cx={960}
+        cy={585}
+        scale={1.08}
+        leftGlow={0.68}
+        rightDimOpacity={0.86}
+        showVoiceIcons
+        showFollowedLabel={followedIn}
+        showIgnoredLabel={ignoredIn}
+        echoOpacity={echoIn}
+        waveAmp={44}
+      />
+
+      {/* Term arrives AFTER the two-ear setup is shown (example first, term second) */}
+      {termIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 96,
+            opacity: termIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(termIn))}px)`,
+            textAlign: "center",
+            fontSize: 64,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.12,
+          }}
+        >
+          Dichotic listening
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_try_along_intro (12.775s)
+// Enlarged headphones with left SKY BLUE earcup glow, two clean instruction lines
+// revealed on cues, and unnumbered crisp WHITE countdown ring primed upper-right.
+// =============================================================================
+const s03_try_along_intro: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const repeatLeftF = at("repeat the left");
+  const noHpF = at("No headphones");
+  const pitchF = at("pitch change");
+
+  const line1In = fadeIn(frame, 0, 10);
+  const leftBoost = lerp(0.65, 1.0, easeOutCubic(progress(frame, repeatLeftF, 16)));
+  const line2In = fadeIn(frame, noHpF, 10);
+  const ringPrimeIn = fadeIn(frame, Math.max(noHpF + 12, pitchF - 24), 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <HeadphonesStage
+        cx={960}
+        cy={624}
+        scale={1.06}
+        leftGlow={leftBoost}
+        rightDimOpacity={0.86}
+        showFollowedLabel={1}
+        showIgnoredLabel={1}
+        waveAmp={44}
+      />
+
+      {/* Instruction line 1 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 210,
+          width: 1500,
+          top: 92,
+          opacity: line1In,
+          textAlign: "center",
+          fontSize: 50,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        Headphones on: repeat the left voice
+      </div>
+
+      {/* Instruction line 2 */}
+      {line2In > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 210,
+            width: 1500,
+            top: 184,
+            opacity: line2In,
+            transform: `translateY(${lerp(8, 0, easeOutCubic(line2In))}px)`,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED_INK,
+            lineHeight: 1.24,
+          }}
+        >
+          No headphones? Listen for a pitch change.
+        </div>
+      ) : null}
+
+      {/* Primed unnumbered WHITE circular progress ring (static track ready to sweep in s04) */}
+      {ringPrimeIn > 0.01 ? (
+        <CountdownRing
+          durationSec={12}
+          startFrame={99999}
+          size={92}
+          strokeWidth={7}
+          x={FRAME.width - FRAME.safeMarginX - 92}
+          y={76}
+          color={WHITE}
+          trackColor="rgba(248, 250, 252, 0.34)"
+          opacity={ringPrimeIn * 0.92}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_hold1_stereo_demo (12.0s silent narration; stereo try-along hold)
+// Equal-height waves move steadily WITHOUT revealing any words and WITHOUT
+// changing color, height, or showing any marker at 6.0s.
+// Visible numberless crisp WHITE 12.0s circular progress ring sweeps cleanly.
+// =============================================================================
+const s04_hold1_stereo_demo: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <HeadphonesStage
+        cx={960}
+        cy={624}
+        scale={1.06}
+        leftGlow={0.85}
+        rightDimOpacity={0.86}
+        showFollowedLabel={1}
+        showIgnoredLabel={1}
+        waveAmp={44}
+      />
+
+      {/* Quiet steady reminder lines matching s03 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 210,
+          width: 1500,
+          top: 92,
+          opacity: 0.92,
+          textAlign: "center",
+          fontSize: 50,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        Headphones on: repeat the left voice
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 210,
+          width: 1500,
+          top: 184,
+          opacity: 0.82,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED_INK,
+          lineHeight: 1.24,
+        }}
+      >
+        No headphones? Listen for a pitch change.
+      </div>
+
+      {/* Smooth 12.0s numberless WHITE progress ring */}
+      <CountdownRing
+        durationSec={12.0}
+        startFrame={0}
+        size={92}
+        strokeWidth={7}
+        x={FRAME.width - FRAME.safeMarginX - 92}
+        y={76}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_payoff1_pattern (21.325s)
+// Move 1: Overlap demo (waveforms briefly come together then separate).
+// Move 2: Reveal ignored right-ear transcript + AMBER 'Voice shifts higher'
+//         marker, and lower separated 'Typical stereo pattern' summary bar.
+// Move 3: Highlight headphones and pulse both halves of summary bar.
+// Move 4: Brief faint dashed SKY BLUE glance arc tipping right & pulling back.
+// =============================================================================
+const s05_payoff1_pattern: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const ignoredVoiceF = at("ignored voice");
+  const inStereoF = at("In stereo");
+  const fewWordsF = at("few ignored words");
+  const soundChangeF = at("change in sound");
+  const useStereoF = at("If you use");
+  const matchesF = at("matches that pattern");
+  const caughtF = at("If you caught");
+  const slippedF = at("slipped");
+
+  // Move 1: Brief overlap in center during opening question, then separate cleanly before Move 2
+  const ovIn = easeInOutCubic(progress(frame, Math.max(8, ignoredVoiceF - 24), 22));
+  const ovOut = easeInOutCubic(progress(frame, ignoredVoiceF + 22, 24));
+  const overlapAmt = clamp(ovIn * (1 - ovOut));
+
+  // Move 1 brief question header (exits cleanly before Move 2 transcript arrives)
+  const q1Op = fadeIn(frame, 4, 8) * fadeOut(frame, Math.max(20, inStereoF - 12), 10);
+
+  // Move 2: Played transcript + AMBER pitch marker + lower summary bar
+  const transcriptIn = fadeIn(frame, inStereoF, 12);
+  const summaryTitleIn = fadeIn(frame, inStereoF + 10, 10);
+  const fewIn = fadeIn(frame, fewWordsF, 10);
+  const shiftIn = fadeIn(frame, soundChangeF, 10);
+
+  // Move 3: Highlight headphones + pulse both halves of 'Typical stereo pattern'
+  const hpGlow =
+    easeOutCubic(progress(frame, useStereoF, 16)) *
+    (1 - easeInOutCubic(progress(frame, caughtF - 8, 12)));
+  const summaryPulse = pulseWave(frame, matchesF, 34);
+
+  // Move 4: Faint dashed SKY BLUE glance arc tipping right and pulling back
+  const slipIn = fadeIn(frame, caughtF, 12);
+  const slipProg = easeInOutCubic(progress(frame, caughtF, 32));
+  const slipPullBack = easeInOutCubic(progress(frame, slippedF, 20));
+  const slipArcOpacity = slipIn * (1 - slipPullBack) * 0.82;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <HeadphonesStage
+        cx={960}
+        cy={508}
+        scale={0.82}
+        leftGlow={0.55 + 0.35 * hpGlow}
+        rightDimOpacity={0.88}
+        showFollowedLabel={1 - overlapAmt}
+        showIgnoredLabel={1 - overlapAmt}
+        overlapAmount={overlapAmt}
+        highlightHeadphones={hpGlow}
+        slipArcProgress={slipProg}
+        slipArcOpacity={slipArcOpacity}
+        waveAmp={36}
+      />
+
+      {/* Move 1 question header */}
+      {q1Op > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 96,
+            opacity: q1Op,
+            textAlign: "center",
+            fontSize: 50,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          What did you notice in the ignored voice?
+        </div>
+      ) : null}
+
+      {/* Move 2: Ignored track played transcript (top band) with AMBER vertical pitch marker */}
+      {transcriptIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 62,
+            width: 1696,
+            opacity: transcriptIn,
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Top metadata row: 'Ignored track played' left, AMBER 'Voice shifts higher' aligned directly over divider */}
+          <div
+            style={{
+              position: "relative",
+              height: 56,
+              display: "flex",
+              alignItems: "center",
+              marginBottom: 10,
+              padding: "0 8px",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: MUTED_VIOLET,
+                lineHeight: 1.1,
+              }}
+            >
+              Ignored track played
+            </div>
+            <div
+              style={{
+                position: "absolute",
+                left: "48.1%",
+                transform: "translateX(-50%)",
+                opacity: shiftIn,
+                backgroundColor: CARD_BG,
+                backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+                border: `2.5px solid ${AMBER}`,
+                borderRadius: 999,
+                padding: "4px 22px",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+                lineHeight: 1.1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Voice shifts higher
+            </div>
+          </div>
+
+          {/* Two-half transcript strip separated by vertical AMBER pitch-shift bar */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "stretch",
+              backgroundColor: CARD_BG,
+              border: `2px solid rgba(148, 163, 184, 0.35)`,
+              borderRadius: 16,
+              padding: "16px 24px",
+              gap: 22,
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                flex: 1,
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: MUTED_VIOLET,
+                lineHeight: 1.24,
+              }}
+            >
+              “A tall cedar tree stood beside the old stone bridge near
+            </div>
+            <div
+              style={{
+                width: 6,
+                borderRadius: 3,
+                backgroundColor: AMBER,
+                opacity: shiftIn > 0.01 ? shiftIn : 0.25,
+                boxShadow: shiftIn > 0.1 ? `0 0 18px ${AMBER}` : "none",
+              }}
+            />
+            <div
+              style={{
+                flex: 1.08,
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: shiftIn > 0.1 ? MUTED_INK : MUTED_VIOLET,
+                lineHeight: 1.24,
+              }}
+            >
+              the quiet square where bright yellow tulips opened every spring morning.”
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 2 -> 3: Clearly separated lower summary bar 'Typical stereo pattern' */}
+      {summaryTitleIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 726,
+            width: 1696,
+            opacity: summaryTitleIn,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${
+              summaryPulse > 0.05 ? WHITE : "rgba(248, 250, 252, 0.2)"
+            }`,
+            borderRadius: 20,
+            padding: "18px 28px 22px",
+            boxShadow:
+              summaryPulse > 0.02
+                ? `0 0 ${Math.round(30 * summaryPulse)}px rgba(248, 250, 252, 0.32)`
+                : "0 12px 30px rgba(0, 0, 0, 0.3)",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              marginBottom: 16,
+              lineHeight: 1.12,
+            }}
+          >
+            Typical stereo pattern
+          </div>
+          <div style={{ display: "flex", gap: 28 }}>
+            {/* Left contrast: ghosted almost-empty recall strip */}
+            <div
+              style={{
+                flex: 1,
+                opacity: fewIn,
+                backgroundColor: PANEL_BG,
+                border: `2.5px solid ${
+                  summaryPulse > 0.05 ? MUTED_INK : "rgba(148, 163, 184, 0.35)"
+                }`,
+                borderRadius: 14,
+                padding: "16px 24px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 14,
+              }}
+            >
+              {/* Almost-empty ghosted word slots */}
+              <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                {[92, 118, 86, 134, 96, 110].map((w, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      width: w,
+                      height: 18,
+                      borderRadius: 6,
+                      border: `2px dashed rgba(148, 163, 184, ${i === 1 ? 0.65 : 0.32})`,
+                      backgroundColor:
+                        i === 1 ? "rgba(148, 163, 184, 0.22)" : "transparent",
+                    }}
+                  />
+                ))}
+              </div>
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: MUTED_INK,
+                  lineHeight: 1.15,
+                }}
+              >
+                Few ignored words recalled
+              </div>
+            </div>
+
+            {/* Right contrast: glowing AMBER pitch-shift badge */}
+            <div
+              style={{
+                flex: 1,
+                opacity: shiftIn,
+                backgroundColor: PANEL_BG,
+                backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+                border: `3px solid ${AMBER}`,
+                borderRadius: 14,
+                padding: "16px 24px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 12,
+                boxShadow:
+                  summaryPulse > 0.02
+                    ? `0 0 ${Math.round(24 * summaryPulse)}px ${AMBER}`
+                    : "none",
+              }}
+            >
+              {/* Visual pitch-step graphic (low line stepping cleanly up to high line) */}
+              <svg width={210} height={24} viewBox="0 0 210 24">
+                <line
+                  x1={4}
+                  y1={19}
+                  x2={94}
+                  y2={19}
+                  stroke={MUTED_VIOLET}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 94,19 L 112,5 L 204,5"
+                  fill="none"
+                  stroke={AMBER}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <circle cx={112} cy={5} r={5} fill={AMBER} />
+              </svg>
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: AMBER,
+                  lineHeight: 1.15,
+                }}
+              >
+                Sound change noticed
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6a: s06a_early_filter (15.225s)
+// Reveal stage headers left-to-right on plain spoken phrases, then draw Track 1
+// with equal-height waves + CORAL wall blocking ignored wave before Meaning,
+// then label 'Early-selection filter'.
+// =============================================================================
+const s06a_early_filter: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const physF = at("how a voice sounds");
+  const meanF = at("what it means");
+  const respF = at("what you repeat");
+  const firstF = at("First");
+  const wallF = at("a wall");
+  const termF = at("early selection");
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ThreePipelineWorkspace
+        headerPhys={fadeIn(frame, physF, 8)}
+        headerMeaning={fadeIn(frame, meanF, 8)}
+        headerResponse={fadeIn(frame, respF, 8)}
+        showStreamLegend={fadeIn(frame, firstF, 10)}
+        t1Visible={fadeIn(frame, firstF, 10)}
+        t1Wall={fadeIn(frame, wallF, 8)}
+        t1Label={fadeIn(frame, termF, 10)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6b: s06b_pause_1 (1.0s silent hold — NO countdown ring)
+// =============================================================================
+const s06b_pause_1: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ThreePipelineWorkspace
+        headerPhys={1}
+        headerMeaning={1}
+        headerResponse={1}
+        showStreamLegend={1}
+        t1Visible={1}
+        t1Wall={1}
+        t1Label={1}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6c: s06c_attenuation (12.925s)
+// Keep Track 1 steady; build Track 2 with AMBER dimmer slider shrinking the
+// ignored wave, conditional AMBER pulse reaching Meaning, then label 'Attenuation'.
+// =============================================================================
+const s06c_attenuation: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const turnsF = at("turns");
+  const dimmerF = at("dimmer");
+  const expectedF = at("Expected");
+  const termF = at("attenuation");
+
+  const dimmerIn = fadeIn(frame, turnsF, 8);
+  const dimmerSlide = easeInOutCubic(progress(frame, turnsF, Math.max(24, dimmerF - turnsF + 14)));
+  const amberPulse = fadeIn(frame, expectedF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ThreePipelineWorkspace
+        headerPhys={1}
+        headerMeaning={1}
+        headerResponse={1}
+        showStreamLegend={1}
+        t1Visible={1}
+        t1Wall={1}
+        t1Label={1}
+        t2Visible={fadeIn(frame, 0, 10)}
+        t2Dimmer={dimmerIn}
+        t2DimmerSlide={dimmerSlide}
+        t2AmberPulse={amberPulse}
+        t2Label={fadeIn(frame, termF, 10)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6d: s06d_pause_2 (1.0s silent hold — NO countdown ring)
+// =============================================================================
+const s06d_pause_2: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ThreePipelineWorkspace
+        headerPhys={1}
+        headerMeaning={1}
+        headerResponse={1}
+        showStreamLegend={1}
+        t1Visible={1}
+        t1Wall={1}
+        t1Label={1}
+        t2Visible={1}
+        t2Dimmer={1}
+        t2DimmerSlide={1}
+        t2AmberPulse={1}
+        t2Label={1}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6e: s06e_late_selection (10.275s)
+// Keep Tracks 1 & 2 steady; build Track 3 sending BOTH equal-height waves
+// through Meaning, then TEAL post-meaning gate choosing before Response, then
+// label 'Late selection'.
+// =============================================================================
+const s06e_late_selection: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const bothMeanF = at("both voices mean");
+  const gateF = at("gate chooses");
+  const termF = at("late selection");
+
+  const bothGlow = pulseWave(frame, bothMeanF, 52);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ThreePipelineWorkspace
+        headerPhys={1}
+        headerMeaning={1}
+        headerResponse={1}
+        showStreamLegend={1}
+        t1Visible={1}
+        t1Wall={1}
+        t1Label={1}
+        t2Visible={1}
+        t2Dimmer={1}
+        t2DimmerSlide={1}
+        t2AmberPulse={1}
+        t2Label={1}
+        t3Visible={fadeIn(frame, 0, 10)}
+        t3BothMeaningHighlight={bothGlow}
+        t3Gate={fadeIn(frame, gateF, 10)}
+        t3Label={fadeIn(frame, termF, 10)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Imagined-Test Headphones Panel (used in s07 and carried seamlessly into s08)
+// =============================================================================
+const ImaginedTestStage: React.FC<{
+  topTagText: string;
+  topTagColor?: string;
+  showFocusLockInTopTag?: boolean;
+  leftStartOp: number;
+  leftCarpetOp: number;
+  rightDolphinOp: number;
+  rightPitchTagOp: number;
+  responseSlotOp: number;
+  slipArcProgress?: number;
+  slipArcOpacity?: number;
+  slipArcCrossed?: number;
+  guessQuestionOp?: number;
+  guessCrossedOp?: number;
+  earFocusLockOp?: number;
+}> = ({
+  topTagText,
+  topTagColor = WHITE,
+  showFocusLockInTopTag = false,
+  leftStartOp,
+  leftCarpetOp,
+  rightDolphinOp,
+  rightPitchTagOp,
+  responseSlotOp,
+  slipArcProgress = 0,
+  slipArcOpacity = 0,
+  slipArcCrossed = 0,
+  guessQuestionOp = 0,
+  guessCrossedOp = 0,
+  earFocusLockOp = 0,
+}) => {
+  return (
+    <>
+      <HeadphonesStage
+        cx={960}
+        cy={568}
+        scale={0.82}
+        leftGlow={0.76}
+        rightDimOpacity={0.88}
+        showFollowedLabel={0}
+        showIgnoredLabel={0}
+        slipArcProgress={slipArcProgress}
+        slipArcOpacity={slipArcOpacity}
+        slipArcCrossed={slipArcCrossed}
+        showFocusLock={earFocusLockOp}
+        waveAmp={34}
+      />
+
+      {/* Top banner pill ('Imagined test' in s07 -> 'No guessing · Focus stays left' in s08) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 960,
+          top: 62,
+          transform: "translateX(-50%)",
+          display: "flex",
+          alignItems: "center",
+          gap: 16,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${topTagColor}`,
+          borderRadius: 999,
+          padding: "10px 30px",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          whiteSpace: "nowrap",
+          boxShadow: "0 8px 22px rgba(0, 0, 0, 0.28)",
+        }}
+      >
+        {showFocusLockInTopTag ? (
+          <svg width={36} height={36} viewBox="-28 -28 56 56">
+            <FocusLockSvg cx={0} cy={0} size={52} color={SKY_BLUE} />
+          </svg>
+        ) : null}
+        <span>{topTagText}</span>
+      </div>
+
+      {/* Left track card (SKY BLUE Followed voice) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 170,
+          width: 740,
+          backgroundColor: CARD_BG,
+          border: `2.5px solid ${SKY_BLUE}`,
+          borderRadius: 18,
+          padding: "18px 26px",
+          boxSizing: "border-box",
+          minHeight: 194,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: SKY_BLUE,
+            marginBottom: 8,
+            lineHeight: 1.1,
+          }}
+        >
+          Followed (left)
+        </div>
+        {leftStartOp > 0.01 ? (
+          <div
+            style={{
+              opacity: leftStartOp,
+              fontSize: 40,
+              fontWeight: FONT.weight.medium,
+              color: WHITE,
+              lineHeight: 1.24,
+            }}
+          >
+            “The ship’s cook looked up and saw a…”{" "}
+            {leftCarpetOp > 0.01 ? (
+              <span
+                style={{
+                  opacity: leftCarpetOp,
+                  color: SKY_BLUE,
+                  fontWeight: FONT.weight.bold,
+                }}
+              >
+                “carpet”
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* Brief crossed-out '?' beside left-ear ending for s08 ("or if you guess") */}
+        {guessQuestionOp > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              right: 22,
+              bottom: 18,
+              width: 60,
+              height: 60,
+              borderRadius: 999,
+              backgroundColor: PANEL_BG,
+              border: `3px solid ${WHITE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              opacity: guessQuestionOp,
+            }}
+          >
+            ?
+            {guessCrossedOp > 0.01 ? (
+              <svg
+                width={66}
+                height={66}
+                viewBox="0 0 66 66"
+                style={{ position: "absolute", inset: -3, opacity: guessCrossedOp }}
+              >
+                <line
+                  x1={10}
+                  y1={10}
+                  x2={56}
+                  y2={56}
+                  stroke={CORAL}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={56}
+                  y1={10}
+                  x2={10}
+                  y2={56}
+                  stroke={CORAL}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                />
+              </svg>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Right track card (MUTED VIOLET Ignored voice — unchanged muted tone, same pitch/volume) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          right: 96,
+          top: 170,
+          width: 740,
+          backgroundColor: CARD_BG,
+          border: `2.5px solid ${MUTED_VIOLET}`,
+          borderRadius: 18,
+          padding: "18px 26px",
+          boxSizing: "border-box",
+          minHeight: 194,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: MUTED_VIOLET,
+            marginBottom: 8,
+            lineHeight: 1.1,
+          }}
+        >
+          Ignored (right)
+        </div>
+        {rightDolphinOp > 0.01 ? (
+          <div
+            style={{
+              opacity: rightDolphinOp,
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: MUTED_INK,
+              lineHeight: 1.2,
+              marginBottom: 10,
+            }}
+          >
+            “dolphin”
+          </div>
+        ) : null}
+        {rightPitchTagOp > 0.01 ? (
+          <div
+            style={{
+              opacity: rightPitchTagOp,
+              display: "inline-block",
+              backgroundColor: MUTED_VIOLET_SOFT,
+              border: `2px solid ${MUTED_VIOLET}`,
+              borderRadius: 999,
+              padding: "4px 20px",
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED_VIOLET,
+              lineHeight: 1.15,
+            }}
+          >
+            Same pitch, same volume
+          </div>
+        ) : null}
+      </div>
+
+      {/* Clean WHITE response slot below headphones */}
+      {responseSlotOp > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 630,
+            top: 816,
+            width: 660,
+            opacity: responseSlotOp,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(responseSlotOp))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "18px 32px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 24,
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.34)",
+            boxSizing: "border-box",
+          }}
+        >
+          <span
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+            }}
+          >
+            You repeat:
+          </span>
+          <span
+            style={{
+              fontSize: 50,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+            }}
+          >
+            “dolphin”
+          </span>
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_imagined_ship_test (23.675s)
+// Move 1: Minimal muted chatter ripples + crisp AMBER highlight pulse 'Your name'.
+// Move 2: Clear ripples; centered headphones with 'Imagined test' top tag.
+// Move 3: Left voice 'The ship's cook looked up and saw a...' + 'carpet'.
+// Move 4: Right voice 'dolphin' at unchanged muted color & height + 'Same pitch, same volume'.
+// Move 5: WHITE response slot below displaying 'dolphin' in AMBER.
+// =============================================================================
+const s07_imagined_ship_test: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+
+  const meaningInF = at("meaning");
+  const imaginedF = at("Here");
+  const shipsF = at("the ship's");
+  const carpetF = at("carpet");
+  const dolphinF = at("dolphin");
+  const pitchVolF = at("pitch and volume");
+  const repeatDolphinF = at("repeat dolphin");
+
+  // Move 1 ripples fade out cleanly as Move 2 enters
+  const rippleOp = fadeIn(frame, 0, 10) * fadeOut(frame, Math.max(20, imaginedF - 10), 10);
+  const nameGlow = 0.65 + 0.35 * Math.sin(globalFrame * 0.09);
+  const meaningPulse = pulseWave(frame, meaningInF, 34);
+
+  // Move 2..5 headphones & cards fade in cleanly after ripples clear
+  const testOp = fadeIn(frame, imaginedF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Soft muted chatter ripples + AMBER 'Your name' pulse (ZERO room/people) */}
+      {rippleOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: rippleOp }}>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {/* Soft muted chatter waves across background */}
+            {[260, 400, 680, 820].map((wy, idx) => (
+              <path
+                key={wy}
+                d={buildSpeechWavePath({
+                  x1: 140,
+                  x2: 1780,
+                  cy: wy,
+                  amplitude: 26,
+                  phase: globalFrame * (0.075 + idx * 0.012),
+                  seed: idx * 1.9,
+                  direction: idx % 2 === 0 ? 1 : -1,
+                  steps: 240,
+                })}
+                fill="none"
+                stroke={MUTED_VIOLET}
+                strokeWidth={3.5}
+                strokeOpacity={0.32}
+                strokeLinecap="round"
+              />
+            ))}
+
+            {/* Expanding subtle AMBER acoustic ripples around 'Your name' */}
+            {[0, 1, 2].map((i) => {
+              const cycle = ((globalFrame * 0.014 + i / 3) % 1);
+              const rx = lerp(120, 420, cycle);
+              const ry = lerp(64, 210, cycle);
+              const op = (1 - cycle) * 0.55;
+              return (
+                <ellipse
+                  key={i}
+                  cx={960}
+                  cy={540}
+                  rx={rx}
+                  ry={ry}
+                  fill="none"
+                  stroke={AMBER}
+                  strokeWidth={4}
+                  opacity={op}
+                />
+              );
+            })}
+          </svg>
+
+          <PillTag
+            text="Your name"
+            x={960}
+            y={496}
+            centered
+            color={AMBER}
+            bgTint={AMBER_SOFT}
+            textColor={AMBER}
+            fontSize={54}
+            animateEnter={false}
+            opacity={1}
+            pulse={0.45 * nameGlow + 0.55 * meaningPulse}
+            padding="18px 46px"
+          />
+        </div>
+      ) : null}
+
+      {/* Move 2..5: Imagined ship test on headphones */}
+      {testOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: testOp }}>
+          <ImaginedTestStage
+            topTagText="Imagined test"
+            leftStartOp={fadeIn(frame, shipsF, 8)}
+            leftCarpetOp={fadeIn(frame, carpetF, 8)}
+            rightDolphinOp={fadeIn(frame, dolphinF, 8)}
+            rightPitchTagOp={fadeIn(frame, pitchVolF, 8)}
+            responseSlotOp={fadeIn(frame, repeatDolphinF, 10)}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_attention_slip_caution (5.775s)
+// Stay on Imagined test headphones.
+// Move 1: Faint dashed arc left->right, immediately crossed out and faded away.
+// Move 2: Brief '?' beside left ending crossed out, then SKY BLUE focus lock
+//         snaps onto left earcup + crisp WHITE tag 'No guessing · Focus stays left'.
+// =============================================================================
+const s08_attention_slip_caution: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const slipsF = at("slips across");
+  const orF = at("or");
+  const guessF = at("guess");
+
+  // Move 1: Dashed slip arc appears on "slips across", crossed out, fades out cleanly before Move 2
+  const arcProg = easeOutCubic(progress(frame, Math.max(4, slipsF - 14), 22));
+  const arcCross = fadeIn(frame, slipsF + 14, 6);
+  const arcOp =
+    fadeIn(frame, Math.max(4, slipsF - 14), 6) *
+    fadeOut(frame, Math.max(slipsF + 26, orF - 10), 8);
+
+  // Move 2: Brief '?' flashes and is crossed out on "guess", then focus lock snaps in
+  const qOp = fadeIn(frame, orF, 5) * fadeOut(frame, guessF + 12, 6);
+  const qCross = fadeIn(frame, Math.max(orF + 4, guessF - 2), 5);
+  const lockIn = fadeIn(frame, guessF + 4, 6);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ImaginedTestStage
+        topTagText={lockIn > 0.5 ? "No guessing · Focus stays left" : "Imagined test"}
+        topTagColor={lockIn > 0.5 ? SKY_BLUE : WHITE}
+        showFocusLockInTopTag={lockIn > 0.5}
+        leftStartOp={1}
+        leftCarpetOp={1}
+        rightDolphinOp={1}
+        rightPitchTagOp={1}
+        responseSlotOp={1}
+        slipArcProgress={arcProg}
+        slipArcOpacity={arcOp}
+        slipArcCrossed={arcCross}
+        guessQuestionOp={qOp}
+        guessCrossedOp={qCross}
+        earFocusLockOp={lockIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Top Prompt Banner for s09a & s09b (keeps transition pixel-seamless)
+// =============================================================================
+const Hold2Header: React.FC<{
+  meaningLinkOp: number;
+  questionOp: number;
+  ringPrimeOp?: number;
+  ringSweep?: boolean;
+}> = ({ meaningLinkOp, questionOp, ringPrimeOp = 0, ringSweep = false }) => {
+  return (
+    <>
+      {/* Dotted AMBER meaning link from "dolphin" token down toward Meaning column */}
+      {meaningLinkOp > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: meaningLinkOp }}
+        >
+          <path
+            d="M 214,126 L 214,154 L 1190,154 L 1190,256"
+            fill="none"
+            stroke={AMBER}
+            strokeWidth={4}
+            strokeDasharray="10 8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeOpacity={0.75}
+          />
+          <circle cx={1190} cy={258} r={6} fill={AMBER} />
+        </svg>
+      ) : null}
+
+      {/* Top condition row: AMBER "dolphin" + muted pitch/volume + SKY BLUE focus lock */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 62,
+          width: 1596,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 18,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
+          <div
+            style={{
+              backgroundColor: CARD_BG,
+              backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+              border: `3px solid ${AMBER}`,
+              borderRadius: 999,
+              padding: "8px 26px",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            “dolphin”
+          </div>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: MUTED_VIOLET,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Same pitch, same volume
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${SKY_BLUE}`,
+            borderRadius: 999,
+            padding: "8px 24px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <svg width={32} height={32} viewBox="-28 -28 56 56">
+            <FocusLockSvg cx={0} cy={0} size={50} color={SKY_BLUE} />
+          </svg>
+          <span>No guessing · Focus stays left</span>
+        </div>
+      </div>
+
+      {/* Crisp WHITE question line beneath top strip */}
+      {questionOp > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            width: 1596,
+            top: 170,
+            opacity: questionOp,
+            textAlign: "left",
+            fontSize: 50,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Which model is ruled out?
+        </div>
+      ) : null}
+
+      {/* Upper-right unnumbered crisp WHITE progress ring */}
+      {ringSweep ? (
+        <CountdownRing
+          durationSec={10.0}
+          startFrame={0}
+          size={90}
+          strokeWidth={7}
+          x={FRAME.width - FRAME.safeMarginX - 90}
+          y={64}
+          color={WHITE}
+          trackColor="rgba(248, 250, 252, 0.24)"
+          opacity={0.96}
+        />
+      ) : ringPrimeOp > 0.01 ? (
+        <CountdownRing
+          durationSec={10.0}
+          startFrame={99999}
+          size={90}
+          strokeWidth={7}
+          x={FRAME.width - FRAME.safeMarginX - 90}
+          y={64}
+          color={WHITE}
+          trackColor="rgba(248, 250, 252, 0.34)"
+          opacity={ringPrimeOp * 0.92}
+        />
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 9a: s09a_hold2_prompt (13.275s)
+// Transition cleanly to three stacked pipelines with AMBER "dolphin" + focus lock
+// at top, 'Which model is ruled out?' + three equal WHITE choice pills pulsing
+// in turn as named, plus primed upper-right countdown ring.
+// =============================================================================
+const s09a_hold2_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const meaningF = at("meaning");
+  const whichF = at("Which model");
+  const earlyF = at("Early");
+  const attenF = at("Attenuation");
+  const lateF = at("Late");
+
+  const pipesIn = fadeIn(frame, 0, 12);
+  const linkIn = fadeIn(frame, meaningF, 10);
+  const qIn = fadeIn(frame, whichF, 10);
+  const pillsIn = fadeIn(frame, whichF + 4, 10);
+  const ringIn = fadeIn(frame, lateF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ThreePipelineWorkspace
+        compactTop
+        headerPhys={pipesIn}
+        headerMeaning={pipesIn}
+        headerResponse={pipesIn}
+        t1Visible={pipesIn}
+        t1Wall={1}
+        t2Visible={pipesIn}
+        t2Dimmer={1}
+        t2DimmerSlide={1}
+        t2AmberPulse={1}
+        t3Visible={pipesIn}
+        t3Gate={1}
+        choiceMode
+        choiceVisible={pillsIn}
+        choicePulse={[
+          pulseWave(frame, earlyF, 28),
+          pulseWave(frame, attenF, 28),
+          pulseWave(frame, lateF, 28),
+        ]}
+      />
+      <Hold2Header
+        meaningLinkOp={linkIn}
+        questionOp={qIn}
+        ringPrimeOp={ringIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9b: s09b_hold2_silent (10.0s silent hold — WITH 10.0s countdown ring!)
+// All three choice pills remain 100% equal in brightness and style; all three
+// pipelines remain clearly visible and smoothly animating.
+// =============================================================================
+const s09b_hold2_silent: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ThreePipelineWorkspace
+        compactTop
+        headerPhys={1}
+        headerMeaning={1}
+        headerResponse={1}
+        t1Visible={1}
+        t1Wall={1}
+        t2Visible={1}
+        t2Dimmer={1}
+        t2DimmerSlide={1}
+        t2AmberPulse={1}
+        t3Visible={1}
+        t3Gate={1}
+        choiceMode
+        choiceVisible={1}
+        choicePulse={[0, 0, 0]}
+      />
+      <Hold2Header meaningLinkOp={1} questionOp={1} ringSweep />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_model_reveal (29.725s)
+// Clear ring & choice pills; bring all three stacked pipelines to full focus.
+// Move 1: Spotlight Track 1; send AMBER 'dolphin' to CORAL wall where it stops dead.
+// Move 2: Highlight 'Meaning' column header across all three pipelines.
+// Move 3: Stamp bold CORAL X across 'Early-selection filter' and dim Track 1.
+// Move 4: Spotlight Track 2; send 'dolphin' through AMBER dimmer -> Meaning -> Response;
+//         attach TEAL 'Still possible' badge.
+// Move 5: Spotlight Track 3; send full-height 'dolphin' through Meaning -> TEAL gate ->
+//         Response; attach TEAL 'Still possible' badge.
+// Move 6: Pulse both TEAL 'Still possible' badges evenly beneath crossed-out Track 1.
+// =============================================================================
+const s10_model_reveal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const rulesOutF = at("rules out");
+  const meaningNeverF = at("meaning is never");
+  const wallBlocksF = at("wall blocks");
+  const attenF = at("Attenuation");
+  const wordFitsF = at("word fits");
+  const lateF = at("Late selection");
+  const pickFitF = at("pick a fitting");
+  const apartF = at("Telling them apart");
+
+  // Spotlight & track opacity envelopes across the 6 moves
+  const inMove1 = frame < meaningNeverF;
+  const inMove2 = frame >= meaningNeverF && frame < wallBlocksF;
+  const inMove3 = frame >= wallBlocksF && frame < attenF;
+  const inMove4 = frame >= attenF && frame < lateF;
+  const inMove5 = frame >= lateF && frame < apartF;
+
+  const t1Cross = fadeIn(frame, wallBlocksF, 10);
+  const t1Op = inMove1 || inMove2 ? 1 : inMove3 ? 0.85 : 0.56;
+  const t2Op = inMove1 || inMove3 || inMove5 ? 0.52 : 1;
+  const t3Op = inMove1 || inMove3 || inMove4 ? 0.52 : 1;
+
+  // Move 1: AMBER "dolphin" hits CORAL wall and stops dead
+  const t1DolphinP =
+    frame >= rulesOutF && frame < attenF
+      ? clamp(progress(frame, rulesOutF, 68))
+      : -1;
+
+  // Move 2: Highlight Meaning column across all three pipelines
+  const meanHighlight =
+    fadeIn(frame, meaningNeverF, 10) * fadeOut(frame, wallBlocksF - 4, 10);
+
+  // Move 4: Track 2 "dolphin" travels through dimmer -> Meaning -> Response
+  const t2DolphinP =
+    frame >= attenF && frame < lateF
+      ? clamp(progress(frame, attenF + 8, Math.max(60, wordFitsF - attenF + 18)))
+      : -1;
+  const t2Badge = fadeIn(frame, wordFitsF, 10);
+
+  // Move 5: Track 3 "dolphin" travels full-height through Meaning -> TEAL gate -> Response
+  const t3DolphinP =
+    frame >= lateF && frame < apartF
+      ? clamp(progress(frame, lateF + 8, Math.max(60, pickFitF - lateF + 20)))
+      : -1;
+  const t3Badge = fadeIn(frame, pickFitF, 10);
+
+  // Move 6: Pulse both TEAL 'Still possible' badges evenly
+  const bothBadgePulse = pulseWave(frame, apartF, 48);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ThreePipelineWorkspace
+        headerPhys={1}
+        headerMeaning={1}
+        headerResponse={1}
+        highlightMeaningCol={meanHighlight}
+        showStreamLegend={1}
+        t1Visible={1}
+        t1Wall={1}
+        t1Label={1}
+        t1Opacity={t1Op}
+        t1Highlight={inMove1 || inMove3 ? 1 : 0}
+        t1CrossedOut={t1Cross}
+        t1DolphinProgress={t1DolphinP}
+        t2Visible={1}
+        t2Dimmer={1}
+        t2DimmerSlide={1}
+        t2AmberPulse={1}
+        t2Label={1}
+        t2Opacity={t2Op}
+        t2Highlight={inMove4 ? 1 : 0}
+        t2StillPossible={t2Badge}
+        t2BadgePulse={Math.max(pulseWave(frame, wordFitsF, 26), bothBadgePulse)}
+        t2DolphinProgress={t2DolphinP}
+        t3Visible={1}
+        t3Gate={1}
+        t3Label={1}
+        t3Opacity={t3Op}
+        t3Highlight={inMove5 ? 1 : 0}
+        t3StillPossible={t3Badge}
+        t3BadgePulse={Math.max(pulseWave(frame, pickFitF, 26), bothBadgePulse)}
+        t3DolphinProgress={t3DolphinP}
+      />
+
+      {/* Quiet top-right reference pill reminding the viewer of the test word (clear of Hex) */}
+      <PillTag
+        text="Test word: “dolphin”"
+        right={124}
+        y={64}
+        color={AMBER}
+        bgTint={AMBER_SOFT}
+        textColor={AMBER}
+        fontSize={38}
+        animateEnter={false}
+        padding="8px 24px"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_close (14.275s)
+// Hold final comparison of the three schematic pipelines.
+// Move 1 (0–7.9s): Crisp WHITE 'Imagined test' tag at upper center, pulsing
+//         AMBER 'dolphin' cue + SKY BLUE left-ear focus lock, and highlight
+//         crossed-out CORAL wall on Track 1 ('Early-selection filter').
+// Move 2 (7.9–11.6s): Clear top tag; pulse Track 2 ('Attenuation' dimmer +
+//         TEAL 'Still possible' badge).
+// Move 3 (11.6–14.3s): Pulse Track 3 ('Late selection' post-meaning gate +
+//         TEAL 'Still possible' badge), then settle Track 1 crossed out beside
+//         both surviving pipelines until the cut to the end card.
+// =============================================================================
+const s11_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const imaginedF = at("imagined test");
+  const meaningF = at("meaning");
+  const focusF = at("focus");
+  const strictF = at("strict early");
+  const leavesOpenF = at("leaves open");
+  const turnsDownF = at("turns");
+  const checksBothF = at("or checks");
+
+  const topTagOp =
+    fadeIn(frame, Math.max(0, imaginedF - 16), 8) *
+    fadeOut(frame, Math.max(20, leavesOpenF - 10), 10);
+
+  const inStrict = frame >= strictF && frame < leavesOpenF;
+  const inT2 = frame >= leavesOpenF && frame < checksBothF;
+  const inT3 = frame >= checksBothF && frame < checksBothF + 56;
+
+  const dolphinIn = fadeIn(frame, meaningF, 8);
+  const focusIn = fadeIn(frame, focusF, 8);
+  const dolphinPulse = Math.max(
+    pulseWave(frame, meaningF + 2, 36),
+    pulseWave(frame, strictF, 34)
+  );
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ThreePipelineWorkspace
+        headerPhys={1}
+        headerMeaning={1}
+        headerResponse={1}
+        showStreamLegend={1}
+        t1Visible={1}
+        t1Wall={1}
+        t1Label={1}
+        t1Opacity={inStrict ? 0.96 : 0.56}
+        t1Highlight={inStrict ? 1 : 0}
+        t1CrossedOut={1}
+        t2Visible={1}
+        t2Dimmer={1}
+        t2DimmerSlide={1}
+        t2AmberPulse={1}
+        t2Label={1}
+        t2Opacity={inStrict ? 0.68 : inT3 ? 0.62 : 1}
+        t2Highlight={inT2 ? 1 : 0}
+        t2StillPossible={1}
+        t2BadgePulse={pulseWave(frame, turnsDownF, 42)}
+        t3Visible={1}
+        t3BothMeaningHighlight={pulseWave(frame, checksBothF + 8, 46)}
+        t3Gate={1}
+        t3Label={1}
+        t3Opacity={inStrict ? 0.68 : inT2 ? 0.62 : 1}
+        t3Highlight={inT3 ? 1 : 0}
+        t3StillPossible={1}
+        t3BadgePulse={pulseWave(frame, checksBothF + 6, 42)}
+      />
+
+      {/* Move 1: Crisp WHITE 'Imagined test' tag at upper center (clears before Move 2) */}
+      {topTagOp > 0.01 ? (
+        <PillTag
+          text="Imagined test"
+          x={960}
+          y={64}
+          centered
+          color={WHITE}
+          bgTint="rgba(248, 250, 252, 0.1)"
+          textColor={WHITE}
+          fontSize={38}
+          animateEnter={false}
+          opacity={topTagOp}
+          padding="8px 24px"
+        />
+      ) : null}
+
+      {/* Move 1 -> 3: Pulsing AMBER 'dolphin' cue + SKY BLUE left-ear focus lock (clear of top-right Hex) */}
+      {dolphinIn > 0.01 || focusIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: 124,
+            top: 64,
+            display: "flex",
+            alignItems: "center",
+            gap: 16,
+          }}
+        >
+          {dolphinIn > 0.01 ? (
+            <div
+              style={{
+                opacity: dolphinIn,
+                backgroundColor: CARD_BG,
+                backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+                border: `3px solid ${AMBER}`,
+                borderRadius: 999,
+                padding: "8px 22px",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+                lineHeight: 1.1,
+                whiteSpace: "nowrap",
+                boxShadow:
+                  dolphinPulse > 0.02
+                    ? `0 0 ${Math.round(28 * dolphinPulse)}px ${AMBER}`
+                    : "none",
+              }}
+            >
+              “dolphin”
+            </div>
+          ) : null}
+          {focusIn > 0.01 ? (
+            <div
+              style={{
+                opacity: focusIn,
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+                backgroundColor: CARD_BG,
+                border: `2.5px solid ${SKY_BLUE}`,
+                borderRadius: 999,
+                padding: "8px 20px",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              <svg width={32} height={32} viewBox="-28 -28 56 56">
+                <FocusLockSvg cx={0} cy={0} size={50} color={SKY_BLUE} />
+              </svg>
+              <span>Focus stays left</span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end_card (9.0s silent — NO countdown ring)
+// 0.0..3.0s: Centered crisp WHITE take-home line alone.
+// 3.0..9.0s: Take-home line lifts cleanly above shared 4-rung attention-ladder
+//            strip ('College — this level' visually prioritized at 40px bold,
+//            other rungs secondary at 36px muted). Bottom band kept completely
+//            clear above y=980 for engine-added 'STEMhop  stemhop.com'.
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accentHex={SKY_BLUE}
+        dividerHex={SKY_BLUE}
+        hereBadge
+        headlineFontSize={46}
+        initialHeadlineY={426}
+        hereFontSize={40}
+        otherFontSize={36}
+        rowPadding="15px 26px 15px 32px"
+        rowGap={14}
+        stripTop={192}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_dichotic_setup,
+  s03_try_along_intro,
+  s04_hold1_stereo_demo,
+  s05_payoff1_pattern,
+  s06a_early_filter,
+  s06b_pause_1,
+  s06c_attenuation,
+  s06d_pause_2,
+  s06e_late_selection,
+  s07_imagined_ship_test,
+  s08_attention_slip_caution,
+  s09a_hold2_prompt,
+  s09b_hold2_silent,
+  s10_model_reveal,
+  s11_close,
+  s12_end_card,
+};

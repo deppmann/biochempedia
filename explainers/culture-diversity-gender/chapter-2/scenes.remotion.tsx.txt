@@ -1,0 +1,2862 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed Role Color Map from input/sc-hs2/script.json
+// =============================================================================
+const BOARD_BG = "#1E2633"; // Carried dark-slate study board
+const CARD_BG = "#2D3748"; // Deep slate review cards & s10 left panel
+const CARD_BORDER = "#475569"; // Clean slate border
+const FROST_BG = "#475569"; // Frosted gray cover hiding individual scores (s01-s02)
+const ART_SLATE = "#272D39"; // Matches finished illustration backgrounds cleanly
+
+const SKY_BLUE = "#38BDF8"; // Cedar Club: dots, curve, average pin, dashed 72 line
+const SKY_BLUE_SOFT = "rgba(56, 189, 248, 0.16)";
+const CORAL = "#FB7185"; // Birch Club: dots, curve, average pin
+const CORAL_SOFT = "rgba(251, 113, 133, 0.16)";
+const LAVENDER = "#C4B5FD"; // Birch scores above 72 (s05)
+const LAVENDER_FILL = "rgba(196, 181, 253, 0.46)";
+const AMBER = "#F59E0B"; // Exceptions and large gaps (s08-s09)
+const TEAL_GRAY = "#4D9A9E"; // Shared middle 'Overlap' area under BOTH curves (s06, s07, s11)
+const TEAL_GRAY_FILL = "rgba(77, 154, 158, 0.56)";
+const GOLD = "#FDE047"; // Gap brackets & open cause-question panel (s10)
+const GOLD_SOFT = "rgba(253, 224, 71, 0.12)";
+const SILVER = "#CBD5E1"; // Standard deviation / spread brackets & muted light text
+const EMERALD = "#34D399"; // Small-gap bars (Hyde, Zell, s10) & High school end-card rung
+const EMERALD_SOFT = "rgba(52, 211, 153, 0.16)";
+const WHITE = "#F8FAFC"; // Titles, labels, neutral pills, unnumbered countdown ring
+const MUTED = "#94A3B8";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 30): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Standard normal height normalized to peak = 1 at mean `mu`, spread `sd`. */
+function gaussian(x: number, mu: number, sd: number): number {
+  const z = (x - mu) / sd;
+  return Math.exp(-0.5 * z * z);
+}
+
+/** Deterministic illustrative individual score dots for s02 (no randomness across renders). */
+interface ScoreDot {
+  val: number;
+  tier: number; // 0..1 normalized height beneath curve envelope
+  club: "birch" | "cedar";
+}
+
+function buildIllustrativeDots(): ScoreDot[] {
+  const dots: ScoreDot[] = [];
+  // Quantile-spaced illustrative values from -2.25 SD to +2.25 SD so cloud clearly reflects bell shape
+  const zVals = [
+    -2.2, -1.85, -1.55, -1.35, -1.15, -1.0, -0.85, -0.72, -0.6, -0.48, -0.38, -0.28, -0.18,
+    -0.1, -0.02, 0.06, 0.15, 0.24, 0.34, 0.45, 0.56, 0.68, 0.82, 0.96, 1.12, 1.32, 1.58, 1.9, 2.25,
+  ];
+  zVals.forEach((z, i) => {
+    // Birch (mean 70, sd 10)
+    const vb = 70 + z * 10 + ((i % 3) - 1) * 0.45;
+    const tb = 0.14 + ((i * 7 + 2) % 9) / 11.5;
+    dots.push({ val: vb, tier: tb, club: "birch" });
+
+    // Cedar (mean 72, sd 10)
+    const vc = 72 + z * 10 + (((i + 1) % 3) - 1) * 0.45;
+    const tc = 0.14 + ((i * 5 + 4) % 9) / 11.5;
+    dots.push({ val: vc, tier: tc, club: "cedar" });
+  });
+  return dots;
+}
+
+const ILLUSTRATIVE_DOTS = buildIllustrativeDots();
+
+/** Clean top-left "Made-up scores" tag (always >= 36px, safe-margin compliant). */
+const MadeUpTag: React.FC<{ opacity?: number; x?: number; y?: number }> = ({
+  opacity = 1,
+  x = FRAME.safeMarginX,
+  y = 58,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        backgroundColor: "rgba(45, 55, 72, 0.92)",
+        border: `2px solid ${CARD_BORDER}`,
+        borderRadius: 999,
+        padding: "8px 24px",
+        fontSize: 36,
+        fontWeight: FONT.weight.semibold,
+        color: SILVER,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Made-up scores
+    </div>
+  );
+};
+
+// =============================================================================
+// Reusable Exact-Gaussian Bell Curve Plot (s02, s03, s04, s05, s06, s07, s11)
+// =============================================================================
+interface BellCurvePlotProps {
+  /** Plot SVG bounding box in stage coordinates */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Baseline Y in local SVG coordinates */
+  baselineY: number;
+  /** Peak height in px */
+  peakHeight: number;
+  /** Score domain [minVal, maxVal] — keep identical width/span for equal horizontal scale! */
+  minVal?: number;
+  maxVal?: number;
+  /** Left curve (Birch / Group 1) */
+  mu1?: number;
+  color1?: string;
+  opacity1?: number;
+  draw1?: number;
+  /** Right curve (Cedar / Group 2) */
+  mu2?: number;
+  color2?: string;
+  opacity2?: number;
+  draw2?: number;
+  sd?: number;
+  /** Illustrative scattered score dots (s02) */
+  dotsOpacity?: number;
+  dotsReveal?: number;
+  /** Frosted gray cover lifting off (s02, 0 = covering, 1 = fully lifted away) */
+  frostedCoverLift?: number;
+  showFrostedCover?: boolean;
+  /** LAVENDER right tail strictly under curve 1 past threshold (s05 ONLY) */
+  birchTailThreshold?: number;
+  birchTailReveal?: number;
+  /** Shared middle TEAL-GRAY overlap under BOTH curves (s06, s07, s11) */
+  overlapOpacity?: number;
+  overlapPulse?: number;
+  overlapLabel?: string;
+  overlapFontSize?: number;
+  overlapLabelOffsetY?: number;
+  /** Vertical dashed line at Cedar's average (s03, s04, s05) */
+  dashedLineVal?: number;
+  dashedLineProgress?: number;
+  dashedLineColor?: string;
+  /** Neutral left/right arrows around dashed line (s03 Beat 3) */
+  sideArrowsOpacity?: number;
+  /** Average pins with leader lines (s02, s11) */
+  pin1Opacity?: number;
+  pin2Opacity?: number;
+  /** Gold gap bracket between peaks (s06, s07, s11) */
+  gapBracketProgress?: number;
+  gapLabel?: string;
+  gapLabelOpacity?: number;
+  gapPulse?: number;
+  /** Silver-white 1-SD spread bracket beneath baseline (s02, s06, s07, s11) */
+  spreadStartVal?: number;
+  spreadBracketProgress?: number;
+  spreadLabel?: string;
+  spreadLabelOpacity?: number;
+  spreadPulse?: number;
+  /** Reading arrows (s02 Beat 3) */
+  higherArrowOpacity?: number;
+  tallerArrowOpacity?: number;
+  /** Curve shoulder club labels (s03-s06) */
+  showClubLabels?: boolean;
+  club1Label?: string;
+  club2Label?: string;
+  clubLabelFontSize?: number;
+  /** Unique SVG clip id prefix so multiple panels on one screen never collide */
+  uid: string;
+}
+
+const BellCurvePlot: React.FC<BellCurvePlotProps> = ({
+  x,
+  y,
+  width,
+  height,
+  baselineY,
+  peakHeight,
+  minVal = 36,
+  maxVal = 106,
+  mu1 = 70,
+  color1 = CORAL,
+  opacity1 = 1,
+  draw1 = 1,
+  mu2 = 72,
+  color2 = SKY_BLUE,
+  opacity2 = 1,
+  draw2 = 1,
+  sd = 10,
+  dotsOpacity = 0,
+  dotsReveal = 1,
+  frostedCoverLift = 1,
+  showFrostedCover = false,
+  birchTailThreshold = 72,
+  birchTailReveal = 0,
+  overlapOpacity = 0,
+  overlapPulse = 0,
+  overlapLabel = "Overlap",
+  overlapFontSize = 42,
+  overlapLabelOffsetY = 0,
+  dashedLineVal = 72,
+  dashedLineProgress = 0,
+  dashedLineColor = SKY_BLUE,
+  sideArrowsOpacity = 0,
+  pin1Opacity = 0,
+  pin2Opacity = 0,
+  gapBracketProgress = 0,
+  gapLabel,
+  gapLabelOpacity = 0,
+  gapPulse = 0,
+  spreadStartVal = 72,
+  spreadBracketProgress = 0,
+  spreadLabel,
+  spreadLabelOpacity = 0,
+  spreadPulse = 0,
+  higherArrowOpacity = 0,
+  tallerArrowOpacity = 0,
+  showClubLabels = false,
+  club1Label = "Birch Club",
+  club2Label = "Cedar Club",
+  clubLabelFontSize = 38,
+  uid,
+}) => {
+  const padX = 28;
+  const innerW = width - padX * 2;
+  const valToX = (v: number) => padX + ((v - minVal) / (maxVal - minVal)) * innerW;
+  const yCurve = (v: number, mu: number) => baselineY - peakHeight * gaussian(v, mu, sd);
+
+  const steps = 150;
+  const buildStrokePath = (mu: number): string => {
+    const pts: string[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const v = minVal + (i / steps) * (maxVal - minVal);
+      const px = valToX(v);
+      const py = yCurve(v, mu);
+      pts.push(`${i === 0 ? "M" : "L"} ${px.toFixed(2)} ${py.toFixed(2)}`);
+    }
+    return pts.join(" ");
+  };
+
+  const buildBirchTailPath = (): string => {
+    const pts: string[] = [];
+    const startX = valToX(birchTailThreshold);
+    pts.push(`M ${startX.toFixed(2)} ${baselineY.toFixed(2)}`);
+    const tailSteps = 80;
+    for (let i = 0; i <= tailSteps; i++) {
+      const v = birchTailThreshold + (i / tailSteps) * (maxVal - birchTailThreshold);
+      pts.push(`L ${valToX(v).toFixed(2)} ${yCurve(v, mu1).toFixed(2)}`);
+    }
+    pts.push(`L ${valToX(maxVal).toFixed(2)} ${baselineY.toFixed(2)} Z`);
+    return pts.join(" ");
+  };
+
+  const buildOverlapPath = (): string => {
+    const pts: string[] = [];
+    pts.push(`M ${valToX(minVal).toFixed(2)} ${baselineY.toFixed(2)}`);
+    for (let i = 0; i <= steps; i++) {
+      const v = minVal + (i / steps) * (maxVal - minVal);
+      const h = Math.min(gaussian(v, mu1, sd), gaussian(v, mu2, sd));
+      const py = baselineY - peakHeight * h;
+      pts.push(`L ${valToX(v).toFixed(2)} ${py.toFixed(2)}`);
+    }
+    pts.push(`L ${valToX(maxVal).toFixed(2)} ${baselineY.toFixed(2)} Z`);
+    return pts.join(" ");
+  };
+
+  const path1 = buildStrokePath(mu1);
+  const path2 = buildStrokePath(mu2);
+  const overlapMidX = valToX((mu1 + mu2) / 2);
+  const overlapPeakH = peakHeight * gaussian((mu1 + mu2) / 2, mu1, sd);
+  const overlapLabelY =
+    baselineY - Math.min(overlapPeakH * 0.42, peakHeight * 0.38) + overlapLabelOffsetY;
+
+  const x1 = valToX(mu1);
+  const x2 = valToX(mu2);
+  const xDash = valToX(dashedLineVal);
+  const peakTopY = baselineY - peakHeight;
+
+  const spreadX1 = valToX(spreadStartVal);
+  const spreadX2 = valToX(spreadStartVal + sd);
+  const spreadY = baselineY + 42;
+  const gapY = peakTopY - 38;
+
+  const coverTop = peakTopY - 24;
+  const coverH = baselineY - coverTop + 6;
+  const coverShiftY = lerp(0, -(coverH + 80), easeInOutCubic(frostedCoverLift));
+  const coverAlpha = 1 - easeInOutCubic(Math.min(1, frostedCoverLift * 1.25));
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        <defs>
+          <clipPath id={`${uid}-draw1`}>
+            <rect x={0} y={0} width={padX + innerW * draw1 + 10} height={height} />
+          </clipPath>
+          <clipPath id={`${uid}-draw2`}>
+            <rect x={0} y={0} width={padX + innerW * draw2 + 10} height={height} />
+          </clipPath>
+          <clipPath id={`${uid}-birch-tail`}>
+            <rect
+              x={xDash}
+              y={0}
+              width={Math.max(0, (valToX(maxVal) - xDash + 10) * birchTailReveal)}
+              height={baselineY + 4}
+            />
+          </clipPath>
+        </defs>
+
+        {/* Subtle shared middle TEAL-GRAY overlap fill under BOTH curves */}
+        {overlapOpacity > 0.005 ? (
+          <path
+            d={buildOverlapPath()}
+            fill={TEAL_GRAY_FILL}
+            fillOpacity={Math.min(1, overlapOpacity * (0.9 + 0.18 * overlapPulse))}
+            stroke={TEAL_GRAY}
+            strokeWidth={overlapPulse > 0.05 ? 2.5 + overlapPulse * 2 : 1.5}
+            strokeOpacity={overlapOpacity * 0.7}
+          />
+        ) : null}
+
+        {/* LAVENDER right tail strictly under Birch's curve past 72 (s05 ONLY) */}
+        {birchTailReveal > 0.005 ? (
+          <g clipPath={`url(#${uid}-birch-tail)`}>
+            <path d={buildBirchTailPath()} fill={LAVENDER_FILL} />
+            <path
+              d={buildBirchTailPath()}
+              fill="none"
+              stroke={LAVENDER}
+              strokeWidth={3}
+              strokeOpacity={0.85}
+            />
+          </g>
+        ) : null}
+
+        {/* Illustrative scattered score dots (s02) */}
+        {dotsOpacity > 0.005 ? (
+          <g opacity={dotsOpacity}>
+            {ILLUSTRATIVE_DOTS.map((d, idx) => {
+              const dotProgress = Math.min(
+                1,
+                Math.max(0, dotsReveal * 1.4 - (idx / ILLUSTRATIVE_DOTS.length) * 0.4)
+              );
+              if (dotProgress <= 0.01) return null;
+              const cx = valToX(d.val);
+              const env = peakHeight * gaussian(d.val, d.club === "birch" ? mu1 : mu2, sd);
+              const cy = baselineY - 12 - d.tier * Math.max(16, env - 24);
+              return (
+                <circle
+                  key={`${d.club}-${idx}`}
+                  cx={cx}
+                  cy={cy}
+                  r={7.5 * easeOutCubic(dotProgress)}
+                  fill={d.club === "birch" ? CORAL : SKY_BLUE}
+                  fillOpacity={0.92}
+                  stroke={BOARD_BG}
+                  strokeWidth={1.5}
+                />
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Curve 1 (Birch / Soft Coral) */}
+        {draw1 > 0.005 && opacity1 > 0.005 ? (
+          <path
+            d={path1}
+            fill="none"
+            stroke={color1}
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={opacity1}
+            clipPath={`url(#${uid}-draw1)`}
+          />
+        ) : null}
+
+        {/* Curve 2 (Cedar / Sky Blue) */}
+        {draw2 > 0.005 && opacity2 > 0.005 ? (
+          <path
+            d={path2}
+            fill="none"
+            stroke={color2}
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={opacity2}
+            clipPath={`url(#${uid}-draw2)`}
+          />
+        ) : null}
+
+        {/* Horizontal score axis baseline (ZERO extra tick numerals) */}
+        <line
+          x1={padX}
+          y1={baselineY}
+          x2={width - padX}
+          y2={baselineY}
+          stroke={SILVER}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+          opacity={0.85}
+        />
+
+        {/* Carried average pins (s02, s11) — leader lines to exact mean positions */}
+        {pin1Opacity > 0.005 ? (
+          <g opacity={pin1Opacity}>
+            <line
+              x1={x1}
+              y1={peakTopY - 26}
+              x2={x1}
+              y2={baselineY}
+              stroke={color1}
+              strokeWidth={3}
+              strokeDasharray="7 7"
+              opacity={0.72}
+            />
+            <circle cx={x1} cy={baselineY} r={7} fill={color1} />
+          </g>
+        ) : null}
+
+        {pin2Opacity > 0.005 ? (
+          <g opacity={pin2Opacity}>
+            <line
+              x1={x2}
+              y1={peakTopY - 26}
+              x2={x2}
+              y2={baselineY}
+              stroke={color2}
+              strokeWidth={3}
+              strokeDasharray="7 7"
+              opacity={0.72}
+            />
+            <circle cx={x2} cy={baselineY} r={7} fill={color2} />
+          </g>
+        ) : null}
+
+        {/* Vertical dashed line at Cedar's average of 72 (s03, s04, s05) */}
+        {dashedLineProgress > 0.005 ? (
+          <g>
+            <line
+              x1={xDash}
+              y1={peakTopY - 34}
+              x2={xDash}
+              y2={lerp(peakTopY - 34, baselineY + 12, easeOutCubic(dashedLineProgress))}
+              stroke={dashedLineColor}
+              strokeWidth={4.5}
+              strokeDasharray="12 10"
+              strokeLinecap="round"
+            />
+            <circle
+              cx={xDash}
+              cy={lerp(peakTopY - 34, baselineY, easeOutCubic(dashedLineProgress))}
+              r={6}
+              fill={dashedLineColor}
+              opacity={dashedLineProgress > 0.9 ? 1 : 0}
+            />
+          </g>
+        ) : null}
+
+        {/* Neutral equal-weight left & right framing arrows from dashed 72 line (s03 Beat 3) */}
+        {sideArrowsOpacity > 0.005 ? (
+          <g opacity={sideArrowsOpacity}>
+            {/* Left arrow */}
+            <line
+              x1={xDash - 24}
+              y1={baselineY - peakHeight * 0.48}
+              x2={xDash - 168}
+              y2={baselineY - peakHeight * 0.48}
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <polyline
+              points={`${xDash - 148},${baselineY - peakHeight * 0.48 - 14} ${xDash - 170},${baselineY - peakHeight * 0.48} ${xDash - 148},${baselineY - peakHeight * 0.48 + 14}`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Right arrow (identical length & style) */}
+            <line
+              x1={xDash + 24}
+              y1={baselineY - peakHeight * 0.48}
+              x2={xDash + 168}
+              y2={baselineY - peakHeight * 0.48}
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <polyline
+              points={`${xDash + 148},${baselineY - peakHeight * 0.48 - 14} ${xDash + 170},${baselineY - peakHeight * 0.48} ${xDash + 148},${baselineY - peakHeight * 0.48 + 14}`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Reading arrows (s02 Beat 3): Higher scores -> & Taller = more scores */}
+        {higherArrowOpacity > 0.005 ? (
+          <g opacity={higherArrowOpacity}>
+            <line
+              x1={valToX(60)}
+              y1={baselineY + 56}
+              x2={lerp(valToX(60), valToX(88), easeOutCubic(higherArrowOpacity))}
+              y2={baselineY + 56}
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <polyline
+              points={`${valToX(88) - 18},${baselineY + 42} ${valToX(88)},${baselineY + 56} ${valToX(88) - 18},${baselineY + 70}`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={higherArrowOpacity > 0.6 ? 1 : 0}
+            />
+          </g>
+        ) : null}
+
+        {tallerArrowOpacity > 0.005 ? (
+          <g opacity={tallerArrowOpacity}>
+            <line
+              x1={valToX(92)}
+              y1={baselineY - 34}
+              x2={valToX(92)}
+              y2={lerp(baselineY - 34, peakTopY + 36, easeOutCubic(tallerArrowOpacity))}
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <polyline
+              points={`${valToX(92) - 14},${peakTopY + 54} ${valToX(92)},${peakTopY + 36} ${valToX(92) + 14},${peakTopY + 54}`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={tallerArrowOpacity > 0.6 ? 1 : 0}
+            />
+          </g>
+        ) : null}
+
+        {/* CRISP GOLD gap bracket between curve peaks (s06, s07, s11) */}
+        {gapBracketProgress > 0.005 ? (
+          <g opacity={gapBracketProgress}>
+            {/* Thin vertical drops to both peaks */}
+            <line
+              x1={x1}
+              y1={gapY}
+              x2={x1}
+              y2={peakTopY + 2}
+              stroke={GOLD}
+              strokeWidth={3.5 + gapPulse * 1.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={x2}
+              y1={gapY}
+              x2={x2}
+              y2={peakTopY + 2}
+              stroke={GOLD}
+              strokeWidth={3.5 + gapPulse * 1.5}
+              strokeLinecap="round"
+            />
+            {/* Horizontal gold bar spanning peak-to-peak gap */}
+            <line
+              x1={x1}
+              y1={gapY}
+              x2={lerp(x1, x2, easeOutCubic(gapBracketProgress))}
+              y2={gapY}
+              stroke={GOLD}
+              strokeWidth={6 + gapPulse * 2}
+              strokeLinecap="round"
+            />
+            {/* Crisp gold end ticks */}
+            <line
+              x1={x1}
+              y1={gapY - 12}
+              x2={x1}
+              y2={gapY + 12}
+              stroke={GOLD}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={x2}
+              y1={gapY - 12}
+              x2={x2}
+              y2={gapY + 12}
+              stroke={GOLD}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* SILVER-WHITE 1-SD spread bracket beneath baseline (s02, s06, s07, s11) */}
+        {spreadBracketProgress > 0.005 ? (
+          <g opacity={spreadBracketProgress}>
+            {/* Subtle dashed guide lines up to peak & +1 SD shoulder on the bell curve */}
+            <line
+              x1={spreadX1}
+              y1={peakTopY + 8}
+              x2={spreadX1}
+              y2={spreadY}
+              stroke={SILVER}
+              strokeWidth={2.5}
+              strokeDasharray="6 6"
+              opacity={0.45}
+            />
+            <line
+              x1={spreadX2}
+              y1={yCurve(spreadStartVal + sd, spreadStartVal) + 4}
+              x2={spreadX2}
+              y2={spreadY}
+              stroke={SILVER}
+              strokeWidth={2.5}
+              strokeDasharray="6 6"
+              opacity={0.45}
+            />
+            {/* Horizontal spread bracket bar */}
+            <line
+              x1={spreadX1}
+              y1={spreadY}
+              x2={lerp(spreadX1, spreadX2, easeOutCubic(spreadBracketProgress))}
+              y2={spreadY}
+              stroke={SILVER}
+              strokeWidth={5.5 + spreadPulse * 2}
+              strokeLinecap="round"
+            />
+            {/* End caps */}
+            <line
+              x1={spreadX1}
+              y1={spreadY - 14}
+              x2={spreadX1}
+              y2={spreadY + 14}
+              stroke={SILVER}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={lerp(spreadX1, spreadX2, easeOutCubic(spreadBracketProgress))}
+              y1={spreadY - 14}
+              x2={lerp(spreadX1, spreadX2, easeOutCubic(spreadBracketProgress))}
+              y2={spreadY + 14}
+              stroke={SILVER}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Frosted gray cover hiding individual scores (lifts off in s02 Beat 1) */}
+        {showFrostedCover && coverAlpha > 0.005 ? (
+          <g opacity={coverAlpha} transform={`translate(0 ${coverShiftY.toFixed(1)})`}>
+            <rect
+              x={padX}
+              y={coverTop}
+              width={innerW}
+              height={coverH}
+              rx={20}
+              fill={FROST_BG}
+              stroke="#64748B"
+              strokeWidth={3}
+            />
+            {[0.25, 0.5, 0.75].map((frac) => (
+              <line
+                key={frac}
+                x1={padX + 48}
+                y1={coverTop + coverH * frac}
+                x2={width - padX - 48}
+                y2={coverTop + coverH * frac}
+                stroke="rgba(248, 250, 252, 0.14)"
+                strokeWidth={3}
+                strokeDasharray="16 14"
+              />
+            ))}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* HTML Text Overlays (checked by DOM typography & safe-margin auditor) */}
+      {/* Centered TEAL-GRAY 'Overlap' label strictly inside shared region */}
+      {overlapOpacity > 0.05 && overlapLabel ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: overlapMidX - 110,
+            top: overlapLabelY - 26,
+            width: 220,
+            textAlign: "center",
+            opacity: overlapOpacity,
+            fontSize: overlapFontSize,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textShadow: "0 2px 10px rgba(15, 23, 42, 0.78)",
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {overlapLabel}
+        </div>
+      ) : null}
+
+      {/* Club curve labels (Birch left shoulder, Cedar right shoulder) */}
+      {showClubLabels ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: Math.max(8, x1 - 486),
+              top: peakTopY + 34,
+              width: 240,
+              textAlign: "right",
+              opacity: opacity1,
+              fontSize: clubLabelFontSize,
+              fontWeight: FONT.weight.bold,
+              color: color1,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {club1Label}
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: Math.min(width - 250, x2 + 244),
+              top: peakTopY + 34,
+              width: 240,
+              textAlign: "left",
+              opacity: opacity2,
+              fontSize: clubLabelFontSize,
+              fontWeight: FONT.weight.bold,
+              color: color2,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {club2Label}
+          </div>
+        </>
+      ) : null}
+
+      {/* Gap bracket label cleanly centered above gold gap bracket */}
+      {gapLabel && gapLabelOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: (x1 + x2) / 2 - 160,
+            top: gapY - 62,
+            width: 320,
+            textAlign: "center",
+            opacity: gapLabelOpacity,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {gapLabel}
+        </div>
+      ) : null}
+
+      {/* Spread bracket label cleanly centered beneath silver spread bracket */}
+      {spreadLabel && spreadLabelOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: Math.min(
+              width - 560,
+              Math.max(0, (spreadX1 + spreadX2) / 2 - 280)
+            ),
+            top: spreadY + 22,
+            width: 560,
+            textAlign: "center",
+            opacity: spreadLabelOpacity,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: SILVER,
+            lineHeight: 1.18,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {spreadLabel}
+        </div>
+      ) : null}
+
+      {/* Reading arrow labels (s02 Beat 3) */}
+      {higherArrowOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: valToX(60),
+            top: baselineY + 80,
+            width: valToX(88) - valToX(60),
+            textAlign: "center",
+            opacity: higherArrowOpacity,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Higher scores →
+        </div>
+      ) : null}
+
+      {tallerArrowOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: valToX(92) + 22,
+            top: peakTopY + peakHeight * 0.34,
+            width: 260,
+            textAlign: "left",
+            opacity: tallerArrowOpacity,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Taller = more scores
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_topic (23.45 s)
+// Beat 1: Subway-map challenge illustration + score banner on frosted cover
+// Beat 2: Fade table back, center frosted score banner + short question
+// Beat 3: Large crisp title 'Effect Size and Overlap' (poster frame @ 19.5 s)
+// =============================================================================
+const s01_hook_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const cedar72F = at("72");
+  const birch70F = at("70");
+  const ifCedarF = at("If Cedar");
+  const howWellF = at("how well");
+  const topicF = at("effect size and overlap");
+
+  const cedarIn = fadeIn(frame, cedar72F, 10);
+  const birchIn = fadeIn(frame, birch70F, 10);
+  const beat2T = easeInOutCubic(progress(frame, ifCedarF, 24));
+  const cardMoveFrames = 22;
+  const beat3T = easeInOutCubic(progress(frame, topicF, cardMoveFrames));
+
+  // Table illustration starts full visibility in Beat 1, fades softly back in Beat 2 & Beat 3
+  const artOpacity = lerp(1, 0.16, beat2T) * lerp(1, 0.45, beat3T);
+
+  // Frosted score banner geometry smoothly transitions:
+  // Beat 1: top-left (x=96, y=80, w=740) — completely clear of students/table & bottom-left STEMhop mark!
+  // Beat 2: centered (x=450, y=220, w=1020)
+  // Beat 3: lower-center beneath Title + Question (x=450, y=420, w=1020)
+  const cardX = lerp(96, 450, beat2T);
+  const cardW = lerp(740, 1020, beat2T);
+  const cardY = lerp(lerp(80, 220, beat2T), 426, beat3T);
+  const frostH = lerp(lerp(240, 260, beat2T), 220, beat3T);
+
+  // Hide the question while the card moves, then reveal it below the title.
+  const aboveCard = frame >= topicF + cardMoveFrames;
+  const questionOpacity = aboveCard
+    ? fadeIn(frame, topicF + cardMoveFrames, 12)
+    : fadeIn(frame, howWellF, 14) * fadeOut(frame, topicF - 10, 10);
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      {/* Full-bleed finished Scene 1 illustration (both students + wooden school table & subway map) */}
+      <div
+        data-background="true"
+        style={{ position: "absolute", inset: 0, opacity: artOpacity }}
+      >
+        <Illustration
+          poses={[{ src: "subway_challenge_scene_s01.png", atFrame: 0 }]}
+          fullBleed
+          pushIn={0.025}
+          pushInOrigin="70% 68%"
+        />
+      </div>
+
+      {/* Subtle dark study-board wash rising in Beat 2-3 so title & poster frame have crisp contrast */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          backgroundColor: BOARD_BG,
+          opacity: beat2T * 0.72 + beat3T * 0.2,
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Beat 3: Prominent Crisp White Topic Title (thumbnail/poster anchor) */}
+      {beat3T > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: lerp(104, 130, beat3T),
+            opacity: beat3T,
+            textAlign: "center",
+            fontSize: 88,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: -0.5,
+            lineHeight: 1.1,
+          }}
+        >
+          Effect Size and Overlap
+        </div>
+      ) : null}
+
+      {/* Beat 2 -> Beat 3: Short Question */}
+      {questionOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: aboveCard ? 274 : 770,
+            opacity: questionOpacity,
+            textAlign: "center",
+            fontSize: aboveCard ? 46 : 52,
+            fontWeight: FONT.weight.semibold,
+            color: aboveCard ? SILVER : WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Can an average predict one score?
+        </div>
+      ) : null}
+
+      {/* Carried Score Banner + Solid Frosted Gray Cover (#475569) hiding individual scores */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: cardX,
+          top: cardY,
+          width: cardW,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${CARD_BORDER}`,
+          borderRadius: 24,
+          padding: "24px 28px 28px 28px",
+          boxSizing: "border-box",
+          boxShadow: "0 18px 44px rgba(0, 0, 0, 0.36)",
+          display: "flex",
+          flexDirection: "column",
+          gap: 18,
+        }}
+      >
+        {/* Top row: 'Made-up scores' tag */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div
+            style={{
+              backgroundColor: "rgba(30, 38, 51, 0.88)",
+              border: `2px solid ${CARD_BORDER}`,
+              borderRadius: 999,
+              padding: "6px 22px",
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: SILVER,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Made-up scores
+          </div>
+        </div>
+
+        {/* Average pills synced to spoken numerals '72' and '70' */}
+        <div style={{ display: "flex", gap: 20 }}>
+          <div
+            style={{
+              flex: 1,
+              opacity: cedarIn,
+              transform: `translateY(${lerp(8, 0, cedarIn)}px)`,
+              backgroundColor: SKY_BLUE_SOFT,
+              border: `3px solid ${SKY_BLUE}`,
+              borderRadius: 16,
+              padding: "16px 20px",
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: SKY_BLUE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Cedar Club: 72
+          </div>
+          <div
+            style={{
+              flex: 1,
+              opacity: birchIn,
+              transform: `translateY(${lerp(8, 0, birchIn)}px)`,
+              backgroundColor: CORAL_SOFT,
+              border: `3px solid ${CORAL}`,
+              borderRadius: 16,
+              padding: "16px 20px",
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Birch Club: 70
+          </div>
+        </div>
+
+        {/* Solid Frosted Gray Cover (#475569) hiding all individual scores */}
+        <div
+          style={{
+            position: "relative",
+            width: "100%",
+            height: frostH,
+            borderRadius: 16,
+            backgroundColor: FROST_BG,
+            border: "2.5px solid #64748B",
+            overflow: "hidden",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-evenly",
+            padding: "0 36px",
+            boxSizing: "border-box",
+          }}
+        >
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              style={{
+                width: "100%",
+                height: 3,
+                borderBottom: "3px dashed rgba(248, 250, 252, 0.16)",
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_dots_curves_sd (26.45 s)
+// Beat 1: Lift frosted gray cover -> scattered score dots (SKY BLUE & SOFT CORAL)
+// Beat 2: Smooth modeled curves trace around 70 and 72; soften dots beneath
+// Beat 3: 'Higher scores ->' horizontal arrow, then 'Taller = more scores' vertical arrow
+// Beat 4: Clear reading arrows; SILVER-WHITE '10-point spread' -> 'Standard deviation = 10 points'
+// =============================================================================
+const s02_dots_curves_sd: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const scatterF = at("individual scores");
+  const curvesF = at("Smooth modeled curves");
+  const curve70F = at("70");
+  const curve72F = at("72");
+  const rightHigherF = at("Scores farther right");
+  const tallerF = at("A taller curve");
+  const spread10F = at("10 points");
+  const sdTermF = at("Standard deviation");
+
+  const coverLift = progress(frame, scatterF, 34);
+  const dotsReveal = progress(frame, scatterF + 6, 30);
+
+  // Smooth modeled curves trace out of dots; soften dots as curves settle
+  const birchDraw = easeInOutCubic(progress(frame, curvesF, 48));
+  const cedarDraw = easeInOutCubic(progress(frame, curvesF + 14, 48));
+  const dotsSoften = easeInOutCubic(progress(frame, curve70F, 24));
+  const dotsOpacity = lerp(1, 0.24, dotsSoften);
+
+  // Subtle peak highlight pulses synced to "70" and "72"
+  const pin70Pulse = pulseWave(frame, curve70F, 28);
+  const pin72Pulse = pulseWave(frame, curve72F, 28);
+
+  // Beat 3 reading arrows fade in on their cues and fade out cleanly before Beat 4
+  const arrowsExit = fadeOut(frame, spread10F - 18, 12);
+  const higherArrowOp = fadeIn(frame, rightHigherF, 14) * arrowsExit;
+  const tallerArrowOp = fadeIn(frame, tallerF, 14) * arrowsExit;
+
+  // Beat 4 spread bracket & label update
+  const spreadProg = progress(frame, spread10F, 22);
+  const spreadLabelIn = fadeIn(frame, spread10F, 12);
+  const isSdTerm = frame >= sdTermF;
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      <MadeUpTag />
+
+      {/* Carried Average Pins at 70 & 72 staggered cleanly left & right of peaks */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 556,
+          top: 136,
+          width: 340,
+          backgroundColor: CORAL_SOFT,
+          border: `3px solid ${CORAL}`,
+          borderRadius: 14,
+          padding: "10px 20px",
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: CORAL,
+          boxShadow:
+            pin70Pulse > 0.05 ? `0 0 ${Math.round(24 * pin70Pulse)}px ${CORAL}` : "none",
+          whiteSpace: "nowrap",
+        }}
+      >
+        Birch Club: 70
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 988,
+          top: 136,
+          width: 350,
+          backgroundColor: SKY_BLUE_SOFT,
+          border: `3px solid ${SKY_BLUE}`,
+          borderRadius: 14,
+          padding: "10px 20px",
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: SKY_BLUE,
+          boxShadow:
+            pin72Pulse > 0.05 ? `0 0 ${Math.round(24 * pin72Pulse)}px ${SKY_BLUE}` : "none",
+          whiteSpace: "nowrap",
+        }}
+      >
+        Cedar Club: 72
+      </div>
+
+      <BellCurvePlot
+        uid="s02"
+        x={140}
+        y={196}
+        width={1640}
+        height={780}
+        baselineY={560}
+        peakHeight={440}
+        mu1={70}
+        mu2={72}
+        sd={10}
+        draw1={birchDraw}
+        draw2={cedarDraw}
+        dotsOpacity={dotsOpacity}
+        dotsReveal={dotsReveal}
+        showFrostedCover
+        frostedCoverLift={coverLift}
+        pin1Opacity={1}
+        pin2Opacity={1}
+        higherArrowOpacity={higherArrowOp}
+        tallerArrowOpacity={tallerArrowOp}
+        spreadStartVal={72}
+        spreadBracketProgress={spreadProg}
+        spreadLabel={isSdTerm ? "Standard deviation = 10 points" : "10-point spread"}
+        spreadLabelOpacity={spreadLabelIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_hold_setup (19.75 s)
+// Beat 1: Drop SKY BLUE dashed vertical line at Cedar's peak ('Cedar average: 72')
+// Beat 2: Dim Cedar curve so focus shifts unmistakably to Birch's unshaded curve
+// Beat 3: Neutral equal-weight left & right framing arrows from dashed 72 line
+// Beat 4: Clear arrows; reveal two equal neutral choice pills + ready countdown ring
+// =============================================================================
+const s03_hold_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const dashedLineF = at("dashed line");
+  const num72F = at("72");
+  const lookBirchF = at("Look at Birch's");
+  const pickOneF = at("Pick one Birch");
+  const almostNeverF = at("Almost never");
+  const fourInTenF = at("about 4 in 10");
+
+  const dashedProg = progress(frame, dashedLineF, 22);
+  const label72In = fadeIn(frame, num72F, 10);
+  const cedarDimT = easeInOutCubic(progress(frame, lookBirchF, 20));
+  const cedarOp = lerp(1, 0.22, cedarDimT);
+
+  const arrowsExit = fadeOut(frame, almostNeverF - 14, 10);
+  const sideArrowsOp = fadeIn(frame, pickOneF, 14) * arrowsExit;
+
+  const pill1In = fadeIn(frame, almostNeverF, 10);
+  const pill2In = fadeIn(frame, fourInTenF, 10);
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      <MadeUpTag />
+
+      {/* Cedar average: 72 pill cleanly atop the dashed line */}
+      {label72In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 800,
+            top: 96,
+            width: 370,
+            opacity: label72In,
+            backgroundColor: SKY_BLUE_SOFT,
+            border: `3px solid ${SKY_BLUE}`,
+            borderRadius: 14,
+            padding: "10px 22px",
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: SKY_BLUE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Cedar average: 72
+        </div>
+      ) : null}
+
+      <BellCurvePlot
+        uid="s03"
+        x={140}
+        y={170}
+        width={1640}
+        height={640}
+        baselineY={540}
+        peakHeight={420}
+        mu1={70}
+        mu2={72}
+        sd={10}
+        opacity1={1}
+        opacity2={cedarOp}
+        dashedLineVal={72}
+        dashedLineProgress={dashedProg}
+        sideArrowsOpacity={sideArrowsOp}
+        showClubLabels
+      />
+
+      {/* Two identically styled, equally weighted neutral CRISP WHITE choice pills (ZERO hint) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 440,
+          top: 846,
+          width: 460,
+          opacity: pill1In,
+          transform: `translateY(${lerp(12, 0, pill1In)}px)`,
+          backgroundColor: CARD_BG,
+          border: `3.5px solid ${WHITE}`,
+          borderRadius: 999,
+          padding: "20px 32px",
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+          whiteSpace: "nowrap",
+        }}
+      >
+        Almost never
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1020,
+          top: 846,
+          width: 460,
+          opacity: pill2In,
+          transform: `translateY(${lerp(12, 0, pill2In)}px)`,
+          backgroundColor: CARD_BG,
+          border: `3.5px solid ${WHITE}`,
+          borderRadius: 999,
+          padding: "20px 32px",
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+          whiteSpace: "nowrap",
+        }}
+      >
+        About 4 in 10
+      </div>
+
+      {/* Unnumbered crisp white circular countdown ring ready (static at 0 sweep) at lower right */}
+      {pill2In > 0.005 ? (
+        <CountdownRing
+          durationSec={5.0}
+          startFrame={99999}
+          x={1716}
+          y={848}
+          size={88}
+          strokeWidth={7}
+          color={WHITE}
+          opacity={pill2In * 0.9}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_hold_pause (5.0 s silent — WITH visible unnumbered countdown ring)
+// Exact geometry carry from end of s03, completely steady, ZERO hint toward either pill
+// =============================================================================
+const s04_hold_pause: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      <MadeUpTag />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 800,
+          top: 96,
+          width: 370,
+          backgroundColor: SKY_BLUE_SOFT,
+          border: `3px solid ${SKY_BLUE}`,
+          borderRadius: 14,
+          padding: "10px 22px",
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: SKY_BLUE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Cedar average: 72
+      </div>
+
+      <BellCurvePlot
+        uid="s04"
+        x={140}
+        y={170}
+        width={1640}
+        height={640}
+        baselineY={540}
+        peakHeight={420}
+        mu1={70}
+        mu2={72}
+        sd={10}
+        opacity1={1}
+        opacity2={0.22}
+        dashedLineVal={72}
+        dashedLineProgress={1}
+        showClubLabels
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 440,
+          top: 846,
+          width: 460,
+          backgroundColor: CARD_BG,
+          border: `3.5px solid ${WHITE}`,
+          borderRadius: 999,
+          padding: "20px 32px",
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+          whiteSpace: "nowrap",
+        }}
+      >
+        Almost never
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1020,
+          top: 846,
+          width: 460,
+          backgroundColor: CARD_BG,
+          border: `3.5px solid ${WHITE}`,
+          borderRadius: 999,
+          padding: "20px 32px",
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+          whiteSpace: "nowrap",
+        }}
+      >
+        About 4 in 10
+      </div>
+
+      <CountdownRing
+        durationSec={durationSec}
+        x={1716}
+        y={848}
+        size={88}
+        strokeWidth={7}
+        color={WHITE}
+        opacity={0.95}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_hold_payoff (15.725 s)
+// Clear countdown ring; bring Cedar back gently;
+// Beat 1: Keep Birch UNSHADED until 'sits right', then sweep LAVENDER right tail past 72
+// Beat 2: Highlight 'About 4 in 10' in LAVENDER, dim 'Almost never'
+// Beat 3: Attach callout 'Birch scores above 72: about 42%' to LAVENDER tail
+// =============================================================================
+const s05_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sitsRightF = at("sits right");
+  const picked4in10F = at("about 4 in 10");
+  const pct42F = at("about 42");
+
+  const cedarBackOp = lerp(0.22, 0.88, easeOutCubic(progress(frame, 0, 24)));
+  const tailReveal = easeInOutCubic(progress(frame, sitsRightF, 34));
+  const pillHiT = easeOutCubic(progress(frame, picked4in10F, 16));
+  const calloutIn = fadeIn(frame, pct42F, 14);
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      <MadeUpTag />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 800,
+          top: 96,
+          width: 370,
+          backgroundColor: SKY_BLUE_SOFT,
+          border: `3px solid ${SKY_BLUE}`,
+          borderRadius: 14,
+          padding: "10px 22px",
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: SKY_BLUE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Cedar average: 72
+      </div>
+
+      <BellCurvePlot
+        uid="s05"
+        x={140}
+        y={170}
+        width={1640}
+        height={640}
+        baselineY={540}
+        peakHeight={420}
+        mu1={70}
+        mu2={72}
+        sd={10}
+        opacity1={1}
+        opacity2={cedarBackOp}
+        dashedLineVal={72}
+        dashedLineProgress={1}
+        birchTailThreshold={72}
+        birchTailReveal={tailReveal}
+        showClubLabels
+      />
+
+      {/* Callout attached cleanly to the LAVENDER right tail */}
+      {calloutIn > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: calloutIn }}
+          >
+            <line
+              x1={1156}
+              y1={568}
+              x2={1294}
+              y2={494}
+              stroke={LAVENDER}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <circle cx={1156} cy={568} r={8} fill={LAVENDER} />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1292,
+              top: 422,
+              width: 520,
+              opacity: calloutIn,
+              transform: `translateY(${lerp(8, 0, calloutIn)}px)`,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${LAVENDER}`,
+              borderRadius: 18,
+              padding: "18px 24px",
+              boxShadow: "0 12px 32px rgba(0, 0, 0, 0.36)",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.25,
+              }}
+            >
+              Birch scores above 72:{" "}
+              <span style={{ color: LAVENDER }}>about 42%</span>
+            </div>
+          </div>
+        </>
+      ) : null}
+
+      {/* Bottom choice pills: 'Almost never' dims, 'About 4 in 10' highlights in LAVENDER */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 440,
+          top: 846,
+          width: 460,
+          opacity: lerp(1, 0.36, pillHiT),
+          backgroundColor: CARD_BG,
+          border: `3.5px solid ${WHITE}`,
+          borderRadius: 999,
+          padding: "20px 32px",
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+          whiteSpace: "nowrap",
+        }}
+      >
+        Almost never
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1020,
+          top: 846,
+          width: 460,
+          backgroundColor: pillHiT > 0.1 ? "rgba(196, 181, 253, 0.18)" : CARD_BG,
+          border: `4px solid ${pillHiT > 0.1 ? LAVENDER : WHITE}`,
+          borderRadius: 999,
+          padding: "20px 32px",
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: pillHiT > 0.1 ? LAVENDER : WHITE,
+          boxShadow:
+            pillHiT > 0.1 ? `0 0 ${Math.round(24 * pillHiT)}px rgba(196, 181, 253, 0.35)` : "none",
+          boxSizing: "border-box",
+          whiteSpace: "nowrap",
+        }}
+      >
+        About 4 in 10
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_effect_size_overlap (23.1 s)
+// Clear lavender tail, pills, dashed 72 line at 0 s. NO division equation.
+// Beat 1: GOLD gap bracket between peaks + SILVER-WHITE spread bracket beneath
+// Beat 2: Header 'Effect size (d)' + subtle pulse on both brackets
+// Beat 3: '2-point gap' + '10-point spread' + header updates to 'Effect size (d) = 0.20'
+// Beat 4: Smoothly fill wide shared middle in TEAL-GRAY labeled 'Overlap'
+// =============================================================================
+const s06_effect_size_overlap: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const avgGapF = at("average gap");
+  const theirSpreadF = at("their spread");
+  const effectSizeF = at("effect size");
+  const twoPtGapF = at("two-point gap");
+  const tenPtSpreadF = at("ten-point spread");
+  const d020F = at("0.20");
+  const overlapF = at("wide shared middle");
+
+  const gapProg = progress(frame, avgGapF, 20);
+  const spreadProg = progress(frame, theirSpreadF, 22);
+  const headerIn = fadeIn(frame, effectSizeF, 14);
+  const bracketPulse = pulseWave(frame, effectSizeF + 14, 34);
+  const gapLabelIn = fadeIn(frame, twoPtGapF, 10);
+  const spreadLabelIn = fadeIn(frame, tenPtSpreadF, 10);
+  const showDVal = frame >= d020F;
+  const overlapOp = easeInOutCubic(progress(frame, overlapF, 28));
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      <MadeUpTag />
+
+      {/* Crisp white upper-center header: 'Effect size (d)' -> 'Effect size (d) = 0.20' */}
+      {headerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 520,
+            top: 66,
+            width: 880,
+            opacity: headerIn,
+            textAlign: "center",
+            fontSize: 56,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {showDVal ? (
+            <>
+              Effect size (d) = <span style={{ color: GOLD }}>0.20</span>
+            </>
+          ) : (
+            "Effect size (d)"
+          )}
+        </div>
+      ) : null}
+
+      <BellCurvePlot
+        uid="s06"
+        x={140}
+        y={220}
+        width={1640}
+        height={760}
+        baselineY={560}
+        peakHeight={420}
+        mu1={70}
+        mu2={72}
+        sd={10}
+        gapBracketProgress={gapProg}
+        gapLabel="2-point gap"
+        gapLabelOpacity={gapLabelIn}
+        gapPulse={bracketPulse}
+        spreadStartVal={72}
+        spreadBracketProgress={spreadProg}
+        spreadLabel="10-point spread"
+        spreadLabelOpacity={spreadLabelIn}
+        spreadPulse={bracketPulse}
+        overlapOpacity={overlapOp}
+        overlapLabel="Overlap"
+        overlapFontSize={46}
+        showClubLabels
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_large_effect_compare (18.2 s)
+// Two side-by-side panels on the EXACT SAME horizontal score scale & spread width!
+// Left: d = 0.20 with wide TEAL-GRAY 'Overlap'
+// Right: d = 1.00, GOLD '10-point gap' matching equal-width SILVER '10-point spread',
+//        then narrower TEAL-GRAY 'Overlap' shaded side by side
+// =============================================================================
+const s07_large_effect_compare: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const d020F = at("0.20");
+  const d100F = at("1.00");
+  const gap10F = at("10-point gap");
+  const spread10F = at("10-point spread");
+  const shrinksF = at("shrinks the shared middle");
+
+  const slideLeftT = easeInOutCubic(progress(frame, 0, 24));
+  const d020LabelIn = fadeIn(frame, d020F, 12);
+  const rightPanelIn = fadeIn(frame, d100F - 6, 16);
+  const rightDraw = easeInOutCubic(progress(frame, d100F, 30));
+  const gap10Prog = progress(frame, gap10F, 22);
+  const gap10LabelIn = fadeIn(frame, gap10F, 10);
+  const spread10Prog = progress(frame, spread10F, 22);
+  const spread10LabelIn = fadeIn(frame, spread10F, 10);
+  const rightOverlapOp = easeInOutCubic(progress(frame, shrinksF, 28));
+
+  // Identical panel width (820 px) & identical domain [36, 106] (70 pts) => IDENTICAL px/point scale!
+  // 10-point spread = exact same pixel width on BOTH left and right panels!
+  const leftPanelX = lerp(550, FRAME.safeMarginX, slideLeftT);
+  const rightPanelX = 1004;
+  const panelY = 176;
+  const panelW = 820;
+  const panelH = 770;
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      <MadeUpTag />
+
+      {/* Left Panel: d = 0.20 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: leftPanelX,
+          top: panelY,
+          width: panelW,
+          height: panelH,
+          backgroundColor: "rgba(45, 55, 72, 0.42)",
+          border: `2.5px solid ${CARD_BORDER}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            top: 26,
+            textAlign: "center",
+            opacity: d020LabelIn,
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          d = 0.20
+        </div>
+
+        <BellCurvePlot
+          uid="s07-left"
+          x={16}
+          y={110}
+          width={panelW - 32}
+          height={640}
+          baselineY={450}
+          peakHeight={320}
+          minVal={36}
+          maxVal={106}
+          mu1={70}
+          mu2={72}
+          sd={10}
+          overlapOpacity={1}
+          overlapLabel="Overlap"
+          overlapFontSize={40}
+        />
+      </div>
+
+      {/* Right Panel: d = 1.00 on EXACT SAME horizontal scale (10-pt gap == 10-pt spread) */}
+      {rightPanelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: rightPanelX,
+            top: panelY,
+            width: panelW,
+            height: panelH,
+            opacity: rightPanelIn,
+            backgroundColor: "rgba(45, 55, 72, 0.42)",
+            border: `2.5px solid ${CARD_BORDER}`,
+            borderRadius: 24,
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: 26,
+              textAlign: "center",
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            d = 1.00
+          </div>
+
+          <BellCurvePlot
+            uid="s07-right"
+            x={16}
+            y={110}
+            width={panelW - 32}
+            height={640}
+            baselineY={450}
+            peakHeight={320}
+            minVal={36}
+            maxVal={106}
+            mu1={66}
+            mu2={76}
+            sd={10}
+            draw1={rightDraw}
+            draw2={rightDraw}
+            gapBracketProgress={gap10Prog}
+            gapLabel="10-point gap"
+            gapLabelOpacity={gap10LabelIn}
+            spreadStartVal={66}
+            spreadBracketProgress={spread10Prog}
+            spreadLabel="10-point spread"
+            spreadLabelOpacity={spread10LabelIn}
+            overlapOpacity={rightOverlapOp}
+            overlapLabel="Overlap"
+            overlapFontSize={36}
+            overlapLabelOffsetY={38}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_hyde_2005 (33.25 s)
+// Review Card 1: 'Hyde, 2005', 78% EMERALD bar, 'Gender similarities hypothesis' badge,
+// lower WARM AMBER exception sub-row with minimal schematic ball-and-arc icon ONLY
+// ZERO summary/comparison counts (no 46, no 124), ZERO drawn people.
+// =============================================================================
+const s08_hyde_2005: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const yr2005F = at("2005");
+  const groupsF = at("male and female");
+  const pct78F = at("About 78 percent");
+  const classifiedF = at("classified gaps");
+  const proposedF = at("She proposed");
+  const hypothesisF = at("gender similarities hypothesis");
+  const exceptionF = at("big exceptions");
+  const throwingF = at("throwing speed");
+
+  const cardIn = easeOutCubic(progress(frame, yr2005F, 18));
+  const subtitleIn = fadeIn(frame, groupsF, 14);
+  const barTrackIn = fadeIn(frame, pct78F, 12);
+  const barFillT = easeInOutCubic(progress(frame, pct78F, 30));
+  const trackTitleIn = fadeIn(frame, classifiedF, 10);
+  const barGlow = pulseWave(frame, proposedF + 8, 42);
+  const badgeIn = fadeIn(frame, hypothesisF, 14);
+  const excRowIn = fadeIn(frame, exceptionF, 14);
+  const excTextIn = fadeIn(frame, throwingF, 12);
+  const arcUrl = mediaSrc("throwing_speed_arc.png");
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      {/* Centered Review Card 1 (deep slate #2D3748) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 220,
+          top: 108,
+          width: 1480,
+          minHeight: 828,
+          opacity: cardIn,
+          transform: `translateY(${lerp(24, 0, cardIn)}px)`,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${CARD_BORDER}`,
+          borderRadius: 28,
+          padding: "40px 52px",
+          boxSizing: "border-box",
+          boxShadow: "0 20px 50px rgba(0, 0, 0, 0.36)",
+          display: "flex",
+          flexDirection: "column",
+          gap: 34,
+        }}
+      >
+        {/* Header & Subtitle */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div
+            style={{
+              fontSize: 58,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.12,
+            }}
+          >
+            Hyde, 2005
+          </div>
+          <div
+            style={{
+              opacity: subtitleIn,
+              fontSize: 40,
+              fontWeight: FONT.weight.medium,
+              color: SILVER,
+              lineHeight: 1.2,
+            }}
+          >
+            Male &amp; female group comparisons
+          </div>
+        </div>
+
+        {/* Horizontal 78% EMERALD Bar Track */}
+        <div
+          style={{
+            opacity: barTrackIn,
+            display: "flex",
+            flexDirection: "column",
+            gap: 16,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: 20,
+            }}
+          >
+            <div
+              style={{
+                opacity: trackTitleIn,
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Classified gaps
+            </div>
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: EMERALD,
+                lineHeight: 1.15,
+              }}
+            >
+              About 78% near zero or small
+            </div>
+          </div>
+
+          <div
+            style={{
+              position: "relative",
+              width: "100%",
+              height: 82,
+              borderRadius: 16,
+              backgroundColor: BOARD_BG,
+              border: `2.5px solid ${CARD_BORDER}`,
+              overflow: "hidden",
+              boxShadow:
+                barGlow > 0.05
+                  ? `0 0 ${Math.round(32 * barGlow)}px rgba(52, 211, 153, 0.45)`
+                  : "none",
+            }}
+          >
+            <div
+              style={{
+                width: `${(78 * barFillT).toFixed(2)}%`,
+                height: "100%",
+                backgroundColor: EMERALD,
+                borderRadius: "13px 0 0 13px",
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Term Badge: Gender similarities hypothesis */}
+        <div
+          style={{
+            opacity: badgeIn,
+            transform: `translateY(${lerp(12, 0, badgeIn)}px)`,
+            alignSelf: "center",
+            backgroundColor: EMERALD_SOFT,
+            border: `3px solid ${EMERALD}`,
+            borderRadius: 18,
+            padding: "18px 40px",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.15,
+          }}
+        >
+          Gender similarities hypothesis
+        </div>
+
+        {/* Cleanly separated lower WARM AMBER Exception sub-row inside Hyde's card */}
+        <div
+          style={{
+            marginTop: "auto",
+            opacity: excRowIn,
+            transform: `translateY(${lerp(14, 0, excRowIn)}px)`,
+            backgroundColor: "rgba(30, 38, 51, 0.72)",
+            border: `2.5px solid ${AMBER}`,
+            borderLeft: `10px solid ${AMBER}`,
+            borderRadius: 18,
+            padding: "20px 28px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 28,
+          }}
+        >
+          <div style={{ flex: 1 }}>
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+                lineHeight: 1.2,
+              }}
+            >
+              {excTextIn > 0.05 ? (
+                <>
+                  Exception:{" "}
+                  <span style={{ color: WHITE, opacity: excTextIn }}>
+                    throwing speed after puberty
+                  </span>
+                </>
+              ) : (
+                "Big exceptions in physical skills"
+              )}
+            </div>
+          </div>
+
+          {/* Minimal schematic ball-and-arc trajectory icon ONLY (no person) */}
+          {excTextIn > 0.05 && arcUrl ? (
+            <div
+              style={{
+                width: 248,
+                height: 140,
+                borderRadius: 14,
+                backgroundColor: ART_SLATE,
+                border: `2px solid rgba(245, 158, 11, 0.55)`,
+                overflow: "hidden",
+                flexShrink: 0,
+                opacity: excTextIn,
+              }}
+            >
+              <Img
+                src={arcUrl}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  transform: "scale(1.42)",
+                  transformOrigin: "54% 48%",
+                }}
+              />
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_zell_2015 (16.625 s)
+// Beat 1: Shift Hyde card softly dimmed to left half; slide in Review Card 2 on right
+// Beat 2: 85% EMERALD bar ('About 85% very small or small')
+// Beat 3: Lower sub-row with short 3% WARM AMBER bar ('About 3% large or very large')
+// ZERO summary/participant counts (no 106, 386, 12.2M), ZERO 'd = 0.21'.
+// =============================================================================
+const s09_zell_2015: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yr2015F = at("2015");
+  const largerF = at("larger review");
+  const pct85F = at("About 85");
+  const psychGapsF = at("psychological gaps");
+  const pct3F = at("About 3");
+
+  const shiftT = easeInOutCubic(progress(frame, 0, 22));
+  const zellIn = easeOutCubic(progress(frame, yr2015F, 18));
+  const subtitleIn = fadeIn(frame, largerF, 12);
+  const bar85TrackIn = fadeIn(frame, pct85F, 10);
+  const bar85FillT = easeInOutCubic(progress(frame, pct85F, 26));
+  const psychTitleIn = fadeIn(frame, psychGapsF, 10);
+  const bar3In = fadeIn(frame, pct3F, 12);
+  const bar3FillT = easeOutCubic(progress(frame, pct3F, 18));
+
+  const cardW = 836;
+  const cardH = 812;
+  const cardY = 128;
+  const hydeX = lerp(220, FRAME.safeMarginX, shiftT);
+  const hydeW = lerp(1480, cardW, shiftT);
+  const hydeOp = lerp(1, 0.54, shiftT);
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      {/* Left Card: Hyde, 2005 (carried & softly dimmed; all text >= 36 px) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: hydeX,
+          top: cardY,
+          width: hydeW,
+          height: cardH,
+          opacity: hydeOp,
+          backgroundColor: CARD_BG,
+          border: `2.5px solid ${CARD_BORDER}`,
+          borderRadius: 24,
+          padding: "36px 38px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          gap: 28,
+          overflow: "hidden",
+        }}
+      >
+        <div>
+          <div
+            style={{
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Hyde, 2005
+          </div>
+          <div
+            style={{
+              marginTop: 8,
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: SILVER,
+              lineHeight: 1.2,
+            }}
+          >
+            Male &amp; female groups
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Classified gaps
+          </div>
+          <div
+            style={{
+              width: "100%",
+              height: 68,
+              borderRadius: 14,
+              backgroundColor: BOARD_BG,
+              border: `2px solid ${CARD_BORDER}`,
+              overflow: "hidden",
+            }}
+          >
+            <div style={{ width: "78%", height: "100%", backgroundColor: EMERALD }} />
+          </div>
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: EMERALD,
+              lineHeight: 1.2,
+            }}
+          >
+            About 78% near zero or small
+          </div>
+        </div>
+
+        <div
+          style={{
+            marginTop: "auto",
+            backgroundColor: "rgba(30, 38, 51, 0.65)",
+            border: `2px solid ${AMBER}`,
+            borderLeft: `8px solid ${AMBER}`,
+            borderRadius: 14,
+            padding: "16px 22px",
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.22,
+          }}
+        >
+          <span style={{ color: AMBER, fontWeight: FONT.weight.bold }}>Exception:</span> throwing
+          speed after puberty
+        </div>
+      </div>
+
+      {/* Right Card: Review Card 2 — Zell, Krizan & Teeter, 2015 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: lerp(1048, 988, zellIn),
+          top: cardY,
+          width: cardW,
+          height: cardH,
+          opacity: zellIn,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${EMERALD}`,
+          borderRadius: 24,
+          padding: "36px 38px",
+          boxSizing: "border-box",
+          boxShadow: "0 18px 44px rgba(0, 0, 0, 0.38)",
+          display: "flex",
+          flexDirection: "column",
+          gap: 28,
+        }}
+      >
+        <div>
+          <div
+            style={{
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Zell, Krizan &amp; Teeter, 2015
+          </div>
+          <div
+            style={{
+              marginTop: 10,
+              opacity: subtitleIn,
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: SILVER,
+              lineHeight: 1.2,
+            }}
+          >
+            Larger review · male &amp; female groups
+          </div>
+        </div>
+
+        {/* 85% EMERALD bar */}
+        <div
+          style={{
+            opacity: bar85TrackIn,
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+          }}
+        >
+          <div
+            style={{
+              opacity: psychTitleIn,
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Psychological gaps
+          </div>
+          <div
+            style={{
+              width: "100%",
+              height: 76,
+              borderRadius: 14,
+              backgroundColor: BOARD_BG,
+              border: `2.5px solid ${CARD_BORDER}`,
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                width: `${(85 * bar85FillT).toFixed(2)}%`,
+                height: "100%",
+                backgroundColor: EMERALD,
+              }}
+            />
+          </div>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: EMERALD,
+              lineHeight: 1.2,
+            }}
+          >
+            About 85% very small or small
+          </div>
+        </div>
+
+        {/* Lower sub-row: Short 3% WARM AMBER bar */}
+        <div
+          style={{
+            marginTop: "auto",
+            opacity: bar3In,
+            transform: `translateY(${lerp(12, 0, bar3In)}px)`,
+            backgroundColor: "rgba(30, 38, 51, 0.72)",
+            border: `2.5px solid ${AMBER}`,
+            borderLeft: `8px solid ${AMBER}`,
+            borderRadius: 16,
+            padding: "20px 24px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+          }}
+        >
+          <div
+            style={{
+              width: "100%",
+              height: 44,
+              borderRadius: 10,
+              backgroundColor: BOARD_BG,
+              border: `2px solid ${CARD_BORDER}`,
+              overflow: "hidden",
+            }}
+          >
+            {/* True 3% proportion on full track */}
+            <div
+              style={{
+                width: `${Math.max(0.5, 3 * bar3FillT).toFixed(2)}%`,
+                height: "100%",
+                backgroundColor: AMBER,
+              }}
+            />
+          </div>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.2,
+            }}
+          >
+            About 3%{" "}
+            <span style={{ color: WHITE, fontWeight: FONT.weight.semibold }}>
+              large or very large
+            </span>
+          </div>
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_causal_limit (9.825 s)
+// ZERO numerals anywhere in this scene!
+// Beat 1: Compact unnumbered Hyde & Zell EMERALD bars in solid left panel ('Measured average gaps')
+// Beat 2: Thin center vertical divider + dashed CRISP GOLD right panel ('?' + 'What caused the gap?')
+// =============================================================================
+const s10_causal_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const avgGapsF = at("Average gaps");
+  const withoutCauseF = at("without showing");
+
+  const leftIn = easeOutCubic(progress(frame, 0, 16));
+  const dividerT = easeOutCubic(progress(frame, avgGapsF, 16));
+  const rightIn = easeOutCubic(progress(frame, withoutCauseF, 18));
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      {/* Left Solid Deep-Slate Panel: Measured average gaps (ZERO numerals) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 168,
+          width: 816,
+          height: 704,
+          opacity: leftIn,
+          transform: `translateY(${lerp(14, 0, leftIn)}px)`,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${CARD_BORDER}`,
+          borderRadius: 24,
+          padding: "44px 44px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          gap: 44,
+        }}
+      >
+        <div>
+          <div
+            style={{
+              fontSize: 50,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Measured average gaps
+          </div>
+          <div
+            style={{
+              marginTop: 12,
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: SILVER,
+              lineHeight: 1.2,
+            }}
+          >
+            Male &amp; female groups
+          </div>
+          <div
+            style={{
+              marginTop: 20,
+              fontSize: FONT.size.label,
+              fontWeight: FONT.weight.semibold,
+              color: EMERALD,
+              lineHeight: 1.2,
+            }}
+          >
+            Share of gaps near zero or small
+          </div>
+        </div>
+
+        {/* Compact unnumbered Hyde bar (78% visual width) */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Hyde
+          </div>
+          <div
+            style={{
+              width: "100%",
+              height: 66,
+              borderRadius: 14,
+              backgroundColor: BOARD_BG,
+              border: `2px solid ${CARD_BORDER}`,
+              overflow: "hidden",
+            }}
+          >
+            <div style={{ width: "78%", height: "100%", backgroundColor: EMERALD }} />
+          </div>
+        </div>
+
+        {/* Compact unnumbered Zell et al. bar (85% visual width) */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Zell et al.
+          </div>
+          <div
+            style={{
+              width: "100%",
+              height: 66,
+              borderRadius: 14,
+              backgroundColor: BOARD_BG,
+              border: `2px solid ${CARD_BORDER}`,
+              overflow: "hidden",
+            }}
+          >
+            <div style={{ width: "85%", height: "100%", backgroundColor: EMERALD }} />
+          </div>
+        </div>
+      </div>
+
+      {/* Thin center vertical divider */}
+      {dividerT > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 958,
+            top: 168,
+            width: 4,
+            height: 704 * dividerT,
+            backgroundColor: CARD_BORDER,
+            borderRadius: 2,
+          }}
+        />
+      ) : null}
+
+      {/* Right Dashed-Outline CRISP GOLD Panel: Open & Unanswered Cause Question */}
+      {rightIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1008,
+            top: 168,
+            width: 816,
+            height: 704,
+            opacity: rightIn,
+            transform: `translateY(${lerp(18, 0, rightIn)}px)`,
+            backgroundColor: GOLD_SOFT,
+            border: `4px dashed ${GOLD}`,
+            borderRadius: 24,
+            padding: "48px 44px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 32,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 220,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+              lineHeight: 0.95,
+            }}
+          >
+            ?
+          </div>
+          <div
+            style={{
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.2,
+            }}
+          >
+            What caused the gap?
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_close (21.8 s)
+// Beat 1: Return to Cedar/Birch curves with TEAL-GRAY 'Overlap', reveal 'Cedar Club: 72',
+//         GOLD '2-point gap', 'Birch Club: 70'
+// Beat 2: SILVER-WHITE '10-point spread' bracket
+// Beat 3: Softly pulse TEAL-GRAY 'Overlap', glide plot left & bring in both smiling
+//         teammates (Pose B) facing each other comparing subway maps
+// Beat 4: Bottom high-contrast summary strip 'Small gap vs. wide spread -> weak predictor'
+// =============================================================================
+const s11_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const cedar72F = at("72 points");
+  const twoAboveF = at("two points above");
+  const birch70F = at("Birch's 70");
+  const spread10F = at("10 points");
+  const overlapWideF = at("overlap so widely");
+  const clubMemberF = at("club membership");
+  const checkSpreadF = at("Check spread");
+
+  const cedar72In = fadeIn(frame, cedar72F, 10);
+  const gapProg = progress(frame, twoAboveF, 18);
+  const gapLabelIn = fadeIn(frame, twoAboveF, 10);
+  const birch70In = fadeIn(frame, birch70F, 10);
+  const spreadProg = progress(frame, spread10F, 22);
+  const spreadLabelIn = fadeIn(frame, spread10F, 10);
+  const overlapPulse = pulseWave(frame, overlapWideF, 40);
+
+  // Beat 3: Smoothly glide plot slightly left as both Pose B teammates enter cleanly on right
+  const splitT = easeInOutCubic(progress(frame, clubMemberF - 4, 24));
+  const teammatesIn = fadeIn(frame, clubMemberF + 6, 16);
+  const stripIn = fadeIn(frame, checkSpreadF, 14);
+
+  const plotX = lerp(220, 96, splitT);
+  const plotW = lerp(1480, 1020, splitT);
+
+  // Pin pills track the plot's horizontal center cleanly across Beat 1-2 -> Beat 3
+  const plotCenterX = plotX + plotW / 2;
+  const birchPinX = plotCenterX - 364;
+  const cedarPinX = plotCenterX + 36;
+
+  return (
+    <SceneFrame background={BOARD_BG}>
+      <MadeUpTag />
+
+      {/* Birch Club: 70 & Cedar Club: 72 pins cleanly positioned above the plot */}
+      {birch70In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: birchPinX,
+            top: 132,
+            width: 320,
+            opacity: birch70In,
+            backgroundColor: CORAL_SOFT,
+            border: `3px solid ${CORAL}`,
+            borderRadius: 14,
+            padding: "10px 18px",
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Birch Club: 70
+        </div>
+      ) : null}
+
+      {cedar72In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cedarPinX,
+            top: 132,
+            width: 336,
+            opacity: cedar72In,
+            backgroundColor: SKY_BLUE_SOFT,
+            border: `3px solid ${SKY_BLUE}`,
+            borderRadius: 14,
+            padding: "10px 18px",
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: SKY_BLUE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Cedar Club: 72
+        </div>
+      ) : null}
+
+      {/* Main readable modeled bell curves with wide TEAL-GRAY 'Overlap' */}
+      <BellCurvePlot
+        uid="s11"
+        x={plotX}
+        y={236}
+        width={plotW}
+        height={640}
+        baselineY={490}
+        peakHeight={370}
+        mu1={70}
+        mu2={72}
+        sd={10}
+        pin1Opacity={birch70In}
+        pin2Opacity={cedar72In}
+        gapBracketProgress={gapProg}
+        gapLabel="2-point gap"
+        gapLabelOpacity={gapLabelIn}
+        spreadStartVal={72}
+        spreadBracketProgress={spreadProg}
+        spreadLabel="10-point spread"
+        spreadLabelOpacity={spreadLabelIn}
+        overlapOpacity={1}
+        overlapPulse={overlapPulse}
+        overlapLabel="Overlap"
+        overlapFontSize={42}
+      />
+
+      {/* Beat 3: Exact same two students from s01 in Pose B, facing each other comparing maps */}
+      {teammatesIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1152,
+            top: 236,
+            width: 672,
+            height: 492,
+            opacity: teammatesIn,
+            transform: `translateX(${lerp(24, 0, teammatesIn)}px)`,
+            display: "flex",
+            gap: 20,
+            alignItems: "center",
+          }}
+        >
+          {/* Student A (Pose B, facing right) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "relative",
+              width: 326,
+              height: 436,
+              borderRadius: 22,
+              backgroundColor: ART_SLATE,
+              border: `3px solid ${CARD_BORDER}`,
+              overflow: "hidden",
+              boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "hs2_route_student_a_pose_b.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={320}
+              height={430}
+              fit="cover"
+              objectPosition="50% 18%"
+            />
+          </div>
+
+          {/* Student B (Pose B, facing left) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "relative",
+              width: 326,
+              height: 436,
+              borderRadius: 22,
+              backgroundColor: ART_SLATE,
+              border: `3px solid ${CARD_BORDER}`,
+              overflow: "hidden",
+              boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "hs2_route_student_b_pose_b.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={320}
+              height={430}
+              fit="cover"
+              objectPosition="50% 18%"
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 4: Clean high-contrast bottom summary strip strictly beneath curves & teammates */}
+      {stripIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 904,
+            width: FRAME.safeWidth,
+            opacity: stripIn,
+            transform: `translateY(${lerp(12, 0, stripIn)}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${EMERALD}`,
+            borderRadius: 18,
+            padding: "20px 36px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Small gap vs. wide spread → weak predictor
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end_card (9.0 s silent — NO countdown ring, shared EndCard)
+// Beat 1 (0.0-3.0 s): Take-home line alone centered
+// Beat 2 (3.0-9.0 s): 4-rung level strip from ladder.json held steady full 6.0 s,
+// High school highlighted in EMERALD (#34D399) with 'this level' tag + Hex + STEMhop footer
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={BOARD_BG}>
+      <EndCard
+        accent="teal"
+        accentHex={EMERALD}
+        dividerHex={EMERALD}
+        headlineFontSize={52}
+        headlineMaxWidth={1240}
+        initialHeadlineY={420}
+        stripTop={224}
+        hereFontSize={36}
+        otherFontSize={36}
+        otherRowOpacity={0.78}
+        otherLabelMuted
+        rowPadding="18px 28px 18px 34px"
+        rowGap={14}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+        stripFadeFrames={0}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02_dots_curves_sd,
+  s03_hold_setup,
+  s04_hold_pause,
+  s05_hold_payoff,
+  s06_effect_size_overlap,
+  s07_large_effect_compare,
+  s08_hyde_2005,
+  s09_zell_2015,
+  s10_causal_limit,
+  s11_close,
+  s12_end_card,
+};

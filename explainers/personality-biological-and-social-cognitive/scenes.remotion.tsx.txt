@@ -1,0 +1,1187 @@
+import React from "react";
+import {
+  CountdownRing,
+  EndCard,
+  Img,
+  SceneFrame,
+  easeInOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+const slate = "#1E293B",
+  panel = "#29364A",
+  edge = "#516178";
+const white = "#F8FAFC",
+  muted = "#CAD5E2",
+  cobalt = "#3B82F6";
+const amber = "#D99B26",
+  teal = "#2E8B6E",
+  mixed = "#99D5C9",
+  coral = "#EF4444";
+const move = (f: number, cue: number, duration = 20) => easeInOutCubic(progress(f, cue, duration));
+const wave = (f: number, cue: number, duration = 36) => {
+  const t = progress(f, cue, duration);
+  return t === 1 ? 0 : Math.sin(Math.PI * t);
+};
+type Children = { children?: React.ReactNode };
+const Stage = ({ children }: Children) => <SceneFrame background={slate}>{children}</SceneFrame>;
+const Drawing = ({ children }: Children) => (
+  <svg
+    width={1920}
+    height={1080}
+    style={{ position: "absolute", inset: 0 }}
+    fill="none"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    {children}
+  </svg>
+);
+const Text = ({
+  x = 960,
+  y,
+  size = 46,
+  weight = 600,
+  color = white,
+  a = 1,
+  left = false,
+  children,
+}: Children & {
+  x?: number;
+  y: number;
+  size?: number;
+  weight?: number;
+  color?: string;
+  a?: number;
+  left?: boolean;
+}) =>
+  a > 0 ? (
+    <text
+      x={x}
+      y={y}
+      dy="0.34em"
+      fontSize={size}
+      fontWeight={weight}
+      fill={color}
+      textAnchor={left ? "start" : "middle"}
+      opacity={a}
+    >
+      {children}
+    </text>
+  ) : null;
+
+const Schematic = ({ name }: { name?: string }) => (
+  <>
+    {name && (
+      <Text x={110} y={86} color={muted} size={38} left>
+        {name}
+      </Text>
+    )}
+    <Text x={1660} y={86} color={muted} size={38} weight={500}>
+      Schematic
+    </Text>
+  </>
+);
+
+const House = ({ x = 960, y, w, a = 1 }: { x?: number; y: number; w: number; a?: number }) => (
+  <g transform={`translate(${x} ${y}) scale(${w / 100})`} opacity={a}>
+    <path d="M-49 -3 L0 -44 L49 -3 M-37 -12 V39 H-11 V10 H11 V39 H37 V-12" stroke={white} strokeWidth={7} />
+  </g>
+);
+
+// Use the same camera and the two supplied poses on either visit to the booth.
+// The final reframing leaves a separate column for the group estimate.
+const Market = ({
+  close = false,
+  focusA = 0,
+  focusB = 0,
+  compact = 0,
+  a = 1,
+  push = 0,
+}: {
+  close?: boolean;
+  focusA?: number;
+  focusB?: number;
+  compact?: number;
+  a?: number;
+  push?: number;
+}) => {
+  const { mediaSrc } = useScene();
+  const width = 1920 + push * 40;
+  const cx = 960;
+  const height = (width * 9) / 16;
+  const top = -push * 26;
+  const person = (right: boolean) => {
+    const h = (close ? 730 : 794) - (right ? 20 : 0) + push * 14;
+    const mid = cx + (right ? 1 : -1) * width * (close || right ? 0.344 : 0.264);
+    const src = right
+      ? close
+        ? "sibling_b_relaxed.png"
+        : "sibling_b_crate.png"
+      : close
+        ? "sibling_a_relaxed.png"
+        : "sibling_a_checklist.png";
+    return (
+      <Img
+        src={mediaSrc(src)!}
+        style={{
+          position: "absolute",
+          left: mid - h / 3,
+          top: top + height - h - 23,
+          width: (h * 2) / 3,
+          height: h,
+          opacity: 1 - 0.19 * (right ? focusA : focusB),
+        }}
+      />
+    );
+  };
+  // Scale the full market together. The card crops only the empty side margins.
+  const cardWidth = lerp(1920, 1056, compact);
+  const cardHeight = lerp(1080, 640, compact);
+  const scale = cardHeight / 1080;
+  const market = (
+    <div
+      style={{
+        position: "absolute",
+        left: (cardWidth - 1920 * scale) / 2,
+        top: 0,
+        width: 1920,
+        height: 1080,
+        opacity: a,
+        transformOrigin: "top left",
+        transform: compact ? `scale(${scale})` : undefined,
+      }}
+    >
+      <Img
+        src={mediaSrc("market_booth.png")!}
+        style={{
+          position: "absolute",
+          left: cx - width / 2,
+          top,
+          width,
+          height,
+          objectFit: "cover",
+          objectPosition: "50% 50%",
+        }}
+      />
+      {person(false)}
+      {person(true)}
+    </div>
+  );
+  if (!compact) return market;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 96 * compact,
+        top: 244 * compact,
+        width: cardWidth,
+        height: cardHeight,
+        borderRadius: 32 * compact,
+        overflow: "hidden",
+      }}
+    >
+      {market}
+    </div>
+  );
+};
+
+const Topic = ({ a = 1, emphasis = 0 }: { a?: number; emphasis?: number }) => (
+  <Text y={142} size={122 + emphasis * 4} weight={700} a={a}>
+    Personality Heritability
+  </Text>
+);
+
+const s01_hook_and_topic: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const home = at("They grew up together"),
+    question = at("what can genes"),
+    title = at("personality heritability");
+  return (
+    <Stage>
+      <Market
+        focusA={wave(f, at("one sibling"), 47)}
+        focusB={wave(f, at("the other"), 58)}
+        push={move(f, 0, home)}
+      />
+      <Drawing>
+        <g opacity={fadeOut(f, title - 11, 11)}>
+          <House y={236} w={134} a={fadeIn(f, home, 16)} />
+          <Text y={103} size={76} weight={700} a={fadeIn(f, question, 14)}>
+            Same home. Why so different?
+          </Text>
+        </g>
+        <Topic a={fadeIn(f, title, 16)} emphasis={wave(f, at("how much genes"), 78)} />
+      </Drawing>
+    </Stage>
+  );
+};
+
+// Each column is a location on a continuous score axis. Rows simply stack ties.
+const scores = [1, 0, 1, 1, 2, 1, 3, 2, 3, 4, 3, 5, 4, 5, 3, 4, 3, 2, 3, 1, 2, 1, 1];
+const Scale = ({
+  rise = 0,
+  draw = 1,
+  low = 1,
+  high = 1,
+  plan = 0,
+  highlight = 0,
+  trait = 1,
+  sweep = -1,
+  isolate = 0,
+}: {
+  rise?: number;
+  draw?: number;
+  low?: number;
+  high?: number;
+  plan?: number;
+  highlight?: number;
+  trait?: number;
+  sweep?: number;
+  isolate?: number;
+}) => {
+  const base = lerp(718, 358, rise),
+    x0 = 210,
+    w = 1500 - 355 * isolate;
+  const x = (i: number) => x0 + (w * (i + 1)) / 24;
+  const y = (r: number) => base - (r + 1) * (58 - 21 * rise);
+  const radius = 23 - 7 * rise;
+  return (
+    <>
+      <Text x={960 - 125 * trait - 140 * isolate} y={lerp(238, 98, rise)} size={82 - 20 * rise} weight={700}>
+        Organization
+      </Text>
+      <Text x={1325 - 140 * isolate - 144 * rise} y={lerp(238, 98, rise)} size={72 - 16 * rise} a={trait}>
+        Trait
+      </Text>
+      <path d={`M${x0} ${base} h${w * draw}`} stroke={cobalt} strokeWidth={10} />
+      {[0, 1].map((i) => (
+        <g key={i} opacity={i ? high : low}>
+          <path d={`M${x0 + w * i} ${base - 10} v20`} stroke={cobalt} strokeWidth={9} />
+          <Text x={x0 + w * i} y={base + 59} size={50 - 7 * rise}>
+            {i ? "High" : "Low"}
+          </Text>
+        </g>
+      ))}
+      {scores.map((count, i) =>
+        Array.from({ length: count }, (_, r) => {
+          const active = i === 20 && r === 1;
+          const light = Math.max(0, 1 - Math.abs(sweep - (i + 1) / 24) * 6);
+          return (
+            <circle
+              key={i + "-" + r}
+              cx={x(i)}
+              cy={y(r)}
+              r={radius + 3 * light}
+              fill={cobalt}
+              opacity={Math.min(1, Math.max(0, (draw * 25 - i - 1) / 2)) * (active ? 1 : 1 - 0.5 * highlight)}
+              stroke={white}
+              strokeWidth={active ? 6 * highlight : 3 * light}
+            />
+          );
+        })
+      )}
+      <g opacity={plan}>
+        <path d={`M${x(20)} ${y(1) - 37} V440`} stroke={white} strokeWidth={4} />
+        <Text x={1505} y={396} size={51}>
+          Usually plans ahead
+        </Text>
+      </g>
+    </>
+  );
+};
+
+const s02_trait_scale: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const start = at("organization scale"),
+    smooth = at("a steady tendency"),
+    trait = at("trait");
+  return (
+    <Stage>
+      {f < start && (
+        <>
+          <Market push={1} />
+          <Drawing>
+            <Topic />
+          </Drawing>
+        </>
+      )}
+      <Drawing>
+        <g opacity={f >= start ? 1 : 0}>
+          <Schematic name="Made-up scores" />
+          <Scale
+            draw={move(f, at("scale"), 54)}
+            low={fadeIn(f, at("low"))}
+            high={fadeIn(f, at("high"))}
+            highlight={fadeIn(f, at("someone near")) * fadeOut(f, smooth, 16)}
+            plan={fadeIn(f, at("usually plans ahead")) * fadeOut(f, smooth)}
+            sweep={lerp(-0.2, 1.2, move(f, at("along"), 54))}
+            trait={move(f, trait, 15)}
+          />
+        </g>
+      </Drawing>
+    </Stage>
+  );
+};
+
+const groupTitle = "Contributions to variation in organization scores";
+const NoSplit = ({
+  x,
+  y,
+  r,
+  split = 1,
+  cross = 1,
+  a = 1,
+}: {
+  x: number;
+  y: number;
+  r: number;
+  split?: number;
+  cross?: number;
+  a?: number;
+}) => (
+  <g transform={`translate(${x} ${y})`} opacity={a}>
+    <circle r={r} fill={cobalt} />
+    <g opacity={split}>
+      {[-1, 1].map((d) => (
+        <path
+          key={d}
+          d={`M0 ${-r} A${r} ${r} 0 0 ${d === 1 ? 1 : 0} 0 ${r}Z`}
+          fill={d === 1 ? teal : amber}
+        />
+      ))}
+    </g>
+    <circle r={r} stroke={white} strokeWidth={4} />
+    {[slate, coral].map((color, i) => (
+      <path
+        key={color}
+        d={`M${-r} ${-r} L${r} ${r} M${-r} ${r} L${r} ${-r}`}
+        stroke={color}
+        strokeWidth={i ? 17 : 27}
+        opacity={cross}
+      />
+    ))}
+  </g>
+);
+
+const s03_heritability_group_share: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const up = move(f, at("Across"), 28),
+    spread = at("scores vary");
+  const gene = at("Genetic differences"),
+    env = at("surroundings"),
+    other = at("and other sources");
+  const name = at("Heritability is"),
+    share = at("the share"),
+    link = at("linked to genetic");
+  const apart = move(f, at("Heritability never"), 45),
+    person = at("one person's"),
+    dna = at("from DNA");
+  const g = move(f, gene, 29),
+    t = move(f, env, 42),
+    bracket = move(f, share, 35);
+  const emphasis = wave(f, link, 63);
+  return (
+    <Stage>
+      <Drawing>
+        <Schematic name={up > 0.5 ? "Made-up group" : "Made-up scores"} />
+        <Scale rise={up} isolate={apart} sweep={lerp(-0.2, 1.2, move(f, spread, 52))} />
+        <NoSplit
+          x={1590}
+          y={240}
+          r={22 + apart * 67}
+          a={apart}
+          split={fadeIn(f, person, 5)}
+          cross={fadeIn(f, person + 5, 5)}
+        />
+        <Text x={1590} y={402} size={44 + 3 * wave(f, dna)} a={fadeIn(f, person)}>
+          One person
+        </Text>
+        <g opacity={fadeIn(f, spread + 10, 17)}>
+          <path d="M110 470 H1810" stroke={edge} strokeWidth={3} />
+          <Text y={534} size={55} weight={700}>
+            {groupTitle}
+          </Text>
+          <rect x={180} y={689} width={1560} height={135} rx={9} stroke={edge} strokeWidth={4} />
+          <rect x={180} y={689} width={655 * g} height={135} fill={amber} />
+          <rect x={835} y={689} width={905 * t} height={135} fill={teal} />
+          <Text x={508} y={632} size={45} a={fadeIn(f, gene)}>
+            Genetic differences
+          </Text>
+          <Text x={1288} y={632} size={45} a={fadeIn(f, env)}>
+            {f < other ? "Surroundings" : "Surroundings and other sources"}
+          </Text>
+          <rect
+            x={180}
+            y={689}
+            width={1560}
+            height={135}
+            rx={5}
+            stroke={white}
+            strokeWidth={4}
+            opacity={wave(f, at("that variation"), 50) + wave(f, at("one setting"), 34)}
+          />
+          <rect x={180} y={689} width={655} height={135} fill={white} opacity={0.23 * emphasis} />
+          <path
+            d={`M180 848 v29 H${180 + 655 * bracket} v-29`}
+            stroke={amber}
+            strokeWidth={7}
+            opacity={bracket}
+          />
+          <Text x={508} y={947} size={65 + 4 * emphasis} weight={700} a={fadeIn(f, name)}>
+            Heritability
+          </Text>
+        </g>
+      </Drawing>
+    </Stage>
+  );
+};
+
+// Prompt, silent hold and answer all use this geometry. The amber width is
+// constant in pixels, including while the total in B is growing.
+type TownState = {
+  ready?: number;
+  cards?: number[];
+  genes?: number[];
+  surroundings?: number;
+  extend?: number;
+  ticks?: number;
+  frameBars?: number;
+  ask?: number;
+  choices?: number[];
+  match?: number;
+  whole?: number;
+  answer?: number;
+  pulse?: number;
+  broader?: number;
+  again?: number;
+  turn?: number;
+  research?: number;
+  real?: number;
+};
+const Towns = ({
+  ready = 1,
+  cards = [1, 1],
+  genes = [1, 1],
+  surroundings = 1,
+  extend = 1,
+  ticks = 0,
+  frameBars = 1,
+  ask = 1,
+  choices = [1, 1, 1],
+  match = 0,
+  whole = 0,
+  answer = 0,
+  pulse = 0,
+  broader = 0,
+  again = 0,
+  turn = 0,
+  research = 0,
+  real = 0,
+}: TownState) => {
+  const options = ["Town A", "Town B", "Same in both"];
+  let question = "Where is heritability lower";
+  if (choices[0] > 0) question += ": Town A";
+  if (choices[1] > 0) question += ", Town B";
+  if (choices[2] > 0) question += ", or the same in both?";
+  return (
+    <Drawing>
+      <g opacity={1 - turn}>
+        <Schematic name={ready > 0 ? "Made-up groups" : undefined} />
+        <Text y={165} size={56} weight={700}>
+          {groupTitle}
+        </Text>
+        {[0, 1].map((i) => {
+          const x = 110 + i * 870,
+            bar = x + 54,
+            w = 248 * genes[i],
+            green = 146 * surroundings + i * 325 * extend;
+          const end = bar + w + green,
+            total = end - bar,
+            more = i * broader;
+          return (
+            <g key={i} opacity={cards[i]}>
+              <rect
+                x={x}
+                y={234}
+                width={830}
+                height={423}
+                rx={26}
+                fill={panel}
+                stroke={edge}
+                strokeWidth={3}
+              />
+              <Text x={x + 415} y={302} size={62} weight={700}>
+                {options[i]}
+              </Text>
+              <g opacity={genes[i]}>
+                <rect x={bar} y={352} width={30} height={30} rx={4} fill={amber} />
+                <Text x={bar + 49} y={367} size={39} left>
+                  Genetic differences
+                </Text>
+              </g>
+              <g opacity={surroundings}>
+                <rect x={bar} y={408} width={30} height={30} rx={4} fill={teal} />
+                <Text x={bar + 49} y={423} size={39} left>
+                  Differences in surroundings
+                </Text>
+              </g>
+              <rect x={bar} y={480} width={w} height={104} fill={amber} />
+              <rect x={bar + w} y={480} width={green} height={104} fill={teal} />
+              <rect x={bar} y={480} width={w} height={104} fill={white} opacity={pulse * 0.36} />
+              <rect
+                x={bar - 3}
+                y={477}
+                width={total + 6}
+                height={110}
+                rx={4}
+                stroke={white}
+                strokeWidth={4 + 5 * more}
+                opacity={frameBars}
+              />
+              <path d={`M${bar + w} 462 v140`} stroke={white} strokeWidth={7} opacity={ticks} />
+              <rect
+                x={bar - 10}
+                y={470}
+                width={w + 20}
+                height={124}
+                rx={6}
+                stroke={amber}
+                strokeWidth={6}
+                pathLength={1}
+                strokeDasharray="1"
+                strokeDashoffset={1 - match}
+                opacity={match}
+              />
+              <path
+                d={`M${bar} 605 v19 h${total * whole} v-19`}
+                stroke={white}
+                strokeWidth={5 + more * 4}
+                opacity={whole}
+              />
+            </g>
+          );
+        })}
+        <Text y={732} size={49} weight={700} a={ask * fadeOut(answer, 0, 0.48)}>
+          {question}
+        </Text>
+        <Text x={1395} y={732} size={52 + broader * 3} weight={700} a={fadeIn(answer, 0.52, 0.48)}>
+          Town B: lower heritability
+        </Text>
+        {options.map((label, i) => {
+          const cx = 482 + 478 * i,
+            selected = i === 1 ? answer : 0,
+            consider = i === 1 ? 0 : again;
+          return (
+            <g key={label} transform={`translate(0 ${18 * (1 - choices[i])})`} opacity={choices[i]}>
+              <rect
+                x={cx - 213}
+                y={814}
+                width={426}
+                height={105}
+                rx={53}
+                fill={panel}
+                stroke={white}
+                strokeWidth={3 + consider * 4}
+              />
+              <rect x={cx - 213} y={814} width={426} height={105} rx={53} fill={white} opacity={selected} />
+              <Text x={cx} y={866} size={49} weight={700} color={selected > 0.48 ? slate : white}>
+                {label}
+              </Text>
+            </g>
+          );
+        })}
+      </g>
+      <Text y={486} size={84} weight={700} a={research}>
+        Published research
+      </Text>
+      <Text y={603} size={64} color={muted} a={real}>
+        Real groups
+      </Text>
+    </Drawing>
+  );
+};
+
+const s04_towns_prompt: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const gene = at("Genetic differences"),
+    same = at("equal"),
+    wider = at("Wider differences");
+  const choices = [at("Town A Town B"), at("Town B or"), at("the same in both")];
+  return (
+    <Stage>
+      <Towns
+        ready={fadeIn(f, at("made-up groups"))}
+        cards={[fadeIn(f, at("Town A")), fadeIn(f, at("Town B"))]}
+        genes={[move(f, gene, 24), move(f, gene + 20, 24)]}
+        ticks={wave(f, same, 44)}
+        surroundings={move(f, at("people's surroundings"), 28)}
+        extend={move(f, wider, 70)}
+        frameBars={fadeIn(f, at("bar longer"), 16)}
+        ask={fadeIn(f, at("Where is heritability lower"))}
+        choices={choices.map((t) => fadeIn(f, t, 11))}
+      />
+    </Stage>
+  );
+};
+const s05_towns_hold: React.FC = () => {
+  return (
+    <Stage>
+      <Towns />
+      <CountdownRing x={918} y={940} size={84} strokeWidth={7} direction="drain" color={white} opacity={1} />
+    </Stage>
+  );
+};
+
+const s06_towns_payoff: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const picked = at("picked Town B"),
+    steady = at("held constant"),
+    wider = at("wider differences");
+  const answer = at("lower heritability"),
+    more = at("scores"),
+    published = at("research");
+  return (
+    <Stage>
+      <Towns
+        match={move(f, picked, 47) * fadeOut(f, steady, 34)}
+        pulse={
+          wave(f, at("genetic variation"), 58) +
+          wave(f, at("without changing DNA"), 63) +
+          wave(f, at("equal genetic pieces"), 65)
+        }
+        whole={move(f, wider, 40)}
+        answer={move(f, answer, 16)}
+        again={wave(f, at("picked Town A"), 64)}
+        broader={wave(f, more, 78)}
+        turn={move(f, published - 10, 10)}
+        research={f >= published ? 1 : 0}
+        real={fadeIn(f, at("real groups"))}
+      />
+    </Stage>
+  );
+};
+
+// One scale, in the same place and in the same units, for all three estimates.
+const origin = 408,
+  unit = 1330;
+const Source = ({
+  year = 1,
+  author = 1,
+  method = 1,
+  emphasis = 0,
+}: {
+  year?: number;
+  author?: number;
+  method?: number;
+  emphasis?: number;
+}) => (
+  <g opacity={year}>
+    <rect x={106} y={60} width={1660} height={113} rx={20} fill={panel} stroke={edge} strokeWidth={3} />
+    <Text x={150} left y={116} size={51 + emphasis * 2} weight={700}>
+      {author > 0 ? "Vukasović & Bratko (2015)" : "2015"}
+    </Text>
+    <Text x={839} left y={116} size={48} weight={500} a={method}>
+      · Meta-analysis of prior studies
+    </Text>
+  </g>
+);
+
+const Axis = ({
+  draw = 1,
+  zero = 1,
+  one = 1,
+  low = 0,
+  high = 0,
+}: {
+  draw?: number;
+  zero?: number;
+  one?: number;
+  low?: number;
+  high?: number;
+}) => (
+  <g opacity={Math.min(1, draw * 6)}>
+    <path d={`M${origin} 730 h${unit * draw}`} stroke={white} strokeWidth={5} />
+    {[0, 1].map((i) => (
+      <g key={i} opacity={i ? one : zero}>
+        <path d={`M${origin + i * unit} 716 v30`} stroke={white} strokeWidth={6} />
+        <Text x={origin + i * unit} y={797} size={66 + (i ? high : low) * 10} weight={700}>
+          {i}
+        </Text>
+      </g>
+    ))}
+    <Text x={origin + unit / 2} y={800} size={60} weight={700}>
+      Heritability
+    </Text>
+  </g>
+);
+
+const Papers = ({ show, merge, leave }: { show: number; merge: number; leave: number }) => (
+  <g opacity={1 - leave}>
+    {[0, 1, 2].map((i) => {
+      const x = lerp(260 + i * 300, 853, merge),
+        y = lerp(374 + (1 - i) * 52, 392, merge);
+      return (
+        <g key={i} opacity={progress(show, 0.18 * i, 0.64)} transform={`translate(${x} ${y})`}>
+          <path d="M0 0 H149 L214 65 V292 H0Z" fill={panel} stroke={muted} strokeWidth={6} />
+          <path d="M149 0 V65 H214" stroke={muted} strokeWidth={6} />
+        </g>
+      );
+    })}
+    <path d={`M${1073 - 665 * merge} 730 h${1330 * merge}`} stroke={muted} strokeWidth={6} opacity={merge} />
+  </g>
+);
+
+const Pooled = ({
+  scope = 1,
+  amount = 1,
+  number = 1,
+  sweep = 0,
+  rest = 1,
+  remain = 1,
+  pulse = 0,
+  highlight = 0,
+  a = 1,
+}: {
+  scope?: number;
+  amount?: number;
+  number?: number;
+  sweep?: number;
+  rest?: number;
+  remain?: number;
+  pulse?: number;
+  highlight?: number;
+  a?: number;
+}) => {
+  const w = unit * 0.39;
+  return (
+    <g opacity={a}>
+      <Text x={origin + unit / 2} y={294} size={62} weight={700} a={scope}>
+        Across three personality models
+      </Text>
+      <Text x={248} y={540} size={49}>
+        Genetic
+      </Text>
+      <Text x={248} y={600} size={49}>
+        share
+      </Text>
+      <rect x={origin} y={486} width={unit} height={172} rx={6} fill={panel} stroke={edge} strokeWidth={3} />
+      <rect x={origin} y={486} width={w * amount} height={172} fill={amber} />
+      <rect
+        x={origin}
+        y={486}
+        width={w * sweep}
+        height={172}
+        fill={white}
+        opacity={0.29 * Math.sin(Math.PI * sweep)}
+      />
+      <path d={`M${origin + w} 458 V676`} stroke={white} strokeWidth={5} opacity={number} />
+      <Text x={origin + w} y={408} size={76 + 5 * highlight} weight={700} a={number}>
+        0.39
+      </Text>
+      <rect x={origin + w + 2.5} y={486} width={(unit - w - 2.5) * rest} height={172} fill={mixed} />
+      <rect
+        x={origin + w + 2.5}
+        y={486}
+        width={unit - w - 2.5}
+        height={172}
+        fill={white}
+        opacity={0.37 * pulse}
+      />
+      <Text x={origin + (w + unit) / 2} y={408} size={49 + 2 * pulse} weight={600} a={remain}>
+        Remaining ~60%
+      </Text>
+    </g>
+  );
+};
+
+const s07_meta_analysis_combined: React.FC = () => {
+  const { frame: f, at } = useScene();
+  // The aligner transcribes the author's name phonetically and the decimals as two tokens.
+  const year = at("2015"),
+    author = at("Vukasovich"),
+    method = at("meta-analysis");
+  const papers = at("combined earlier studies"),
+    merge = at("summarizes"),
+    axis = at("This scale");
+  const zero = at("zero for none"),
+    one = at("one for all");
+  const est = at("0.39"),
+    remaining = at("60 percent");
+  return (
+    <Stage>
+      <Drawing>
+        <g opacity={fadeOut(f, year, 19)}>
+          <Text y={486} size={84} weight={700}>
+            Published research
+          </Text>
+          <Text y={603} size={64} color={muted}>
+            Real groups
+          </Text>
+        </g>
+        <Source
+          year={fadeIn(f, year)}
+          author={f >= author ? 1 : 0}
+          method={fadeIn(f, method)}
+          emphasis={wave(f, at("In the group studied"), 54)}
+        />
+        <Papers show={move(f, papers, 41)} merge={move(f, merge, 70)} leave={move(f, axis - 20, 20)} />
+        <Axis
+          draw={move(f, axis, 66)}
+          zero={fadeIn(f, zero)}
+          one={fadeIn(f, one)}
+          low={wave(f, zero, 29)}
+          high={wave(f, one, 34)}
+        />
+        <Pooled
+          scope={fadeIn(f, at("three personality models"))}
+          a={fadeIn(f, at("genetic share"), 24)}
+          amount={move(f, est, 39)}
+          number={fadeIn(f, at("39"), 14)}
+          sweep={move(f, at("about 39 percent"), 58)}
+          highlight={wave(f, at("linked to genetic"), 57)}
+          rest={move(f, remaining, 44)}
+          remain={fadeIn(f, remaining, 18)}
+          pulse={wave(f, at("different surroundings"), 35) + wave(f, at("questionnaires"), 70)}
+        />
+      </Drawing>
+    </Stage>
+  );
+};
+
+// Dots encode the comparisons described by the review. An adoptee has only
+// the one biological-parent link. Both lower examples belong to the same row.
+const Comparisons = ({
+  twin = 1,
+  family = 1,
+  adoption = 1,
+  together = 1,
+}: {
+  twin?: number;
+  family?: number;
+  adoption?: number;
+  together?: number;
+}) => (
+  <>
+    <g opacity={twin}>
+      {[-1, 1].map((i) => (
+        <circle key={i} cx={250 + 42 * i} cy={360} r={31} fill={white} />
+      ))}
+    </g>
+    <g opacity={family}>
+      <path d="M129 610 V568 H195 V610" stroke={muted} strokeWidth={7} />
+      {[129, 195].map((x) => (
+        <circle key={x} cx={x} cy={611} r={21} fill={white} />
+      ))}
+    </g>
+    <g opacity={adoption}>
+      <path d="M308 555 V624" stroke={muted} strokeWidth={7} />
+      <circle cx={308} cy={555} r={24} fill={white} />
+      <circle cx={308} cy={624} r={18} fill={white} />
+    </g>
+    <path d="M108 661 V679 H345 V661" stroke={white} strokeWidth={5} opacity={together} />
+  </>
+);
+const StudyRow = ({
+  top,
+  label,
+  value,
+  amount = 1,
+  name = 1,
+  number = 1,
+  pulse = 0,
+}: {
+  top: number;
+  label: string;
+  value: number;
+  amount?: number;
+  name?: number;
+  number?: number;
+  pulse?: number;
+}) => (
+  <g>
+    <Text x={origin} y={top - 61} left size={54} weight={700} a={name}>
+      {label}
+      {number > 0 ? ": " + value.toFixed(2) : ""}
+    </Text>
+    <rect x={origin} y={top} width={unit * value * amount} height={106} fill={amber} />
+    <rect x={origin} y={top} width={unit * value * amount} height={106} fill={white} opacity={pulse * 0.29} />
+  </g>
+);
+
+const s08_design_and_sample_limits: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const twins = at("twins are"),
+    first = at("0.47"),
+    relatives = at("biological relatives");
+  const adoptee = at("adoptees"),
+    parents = at("biological parents"),
+    joint = at("Together"),
+    second = at("0.22");
+  const us = at("United States"),
+    au = at("Australia"),
+    eu = at("Western Europe");
+  const regions =
+    f < au ? "Mostly US" : f < eu ? "Mostly US, Australia" : "Mostly US, Australia, Western Europe";
+  return (
+    <Stage>
+      <Drawing>
+        <Source emphasis={wave(f, at("this review"))} />
+        <Axis />
+        <Pooled a={fadeOut(f, at("Estimates"), 42)} />
+        <Comparisons
+          twin={fadeIn(f, twins, 15)}
+          family={fadeIn(f, relatives, 17)}
+          adoption={move(f, adoptee, parents - adoptee + 12)}
+          together={fadeIn(f, joint)}
+        />
+        <StudyRow
+          label="Twin studies"
+          top={307}
+          value={0.47}
+          name={fadeIn(f, at("Twin studies"))}
+          amount={move(f, first, 38)}
+          number={fadeIn(f, at("47"))}
+          pulse={wave(f, at("about 47"), 53)}
+        />
+        <StudyRow
+          label="Family &amp; adoption"
+          top={549}
+          value={0.22}
+          name={fadeIn(f, at("family and adoption"))}
+          amount={move(f, second, 36)}
+          number={fadeIn(f, at("22"))}
+          pulse={wave(f, at("about 22"), 39)}
+        />
+        <Text y={916} size={51} a={fadeIn(f, us)}>
+          {regions}
+        </Text>
+        <Text y={991} size={45} color={muted} a={fadeIn(f, at("Other groups"), 14)}>
+          Other groups may differ.
+        </Text>
+      </Drawing>
+    </Stage>
+  );
+};
+
+// The branches begin at one point but finish at separate destinations.
+const Paths = ({ small = false, t, focus = 0 }: { small?: boolean; t: number; focus?: number }) => (
+  <g opacity={Math.min(t * 6, 1)}>
+    {[-1, 1].map((side) => {
+      const d = small
+        ? `M960 126 C960 201 ${960 + side * 622} 164 ${960 + side * 622} 298`
+        : `M960 366 C960 598 ${960 + side * 496} 443 ${960 + side * 496} 737`;
+      return (
+        <g key={side}>
+          <path
+            d={d}
+            stroke={teal}
+            strokeWidth={small ? 13 : 24}
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - t}
+          />
+          {!small && side < 0 && (
+            <path
+              d={d}
+              stroke={mixed}
+              strokeWidth={12}
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - focus}
+              opacity={focus}
+            />
+          )}
+          <circle
+            cx={960 + side * (small ? 622 : 496)}
+            cy={small ? 298 : 737}
+            r={small ? 15 : 29}
+            fill={teal}
+            stroke={side < 0 && focus > 0 ? mixed : teal}
+            strokeWidth={6}
+            opacity={progress(t, 0.95, 0.05)}
+          />
+        </g>
+      );
+    })}
+  </g>
+);
+
+const s09_different_experiences: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const branch = at("different experiences"),
+    home = at("same home"),
+    job = at("solo summer job");
+  return (
+    <Stage>
+      <Drawing>
+        <Schematic />
+        <House y={240} w={236 + 12 * wave(f, home, 45)} />
+        <Paths t={move(f, branch, 98)} focus={move(f, job, 54)} />
+        <Text y={652} size={65} weight={700} a={fadeIn(f, branch)}>
+          Different experiences
+        </Text>
+        <g opacity={fadeIn(f, job, 15)}>
+          <rect
+            x={192}
+            y={811}
+            width={544}
+            height={116}
+            rx={58}
+            fill={panel}
+            stroke={mixed}
+            strokeWidth={4}
+          />
+          <Text x={464} y={869} size={52}>
+            Solo summer job
+          </Text>
+        </g>
+      </Drawing>
+    </Stage>
+  );
+};
+
+const Versions = ({ a }: { a: number }) => (
+  <g opacity={a}>
+    {[-1, 1].map((side) => {
+      const x = 960 + side * 619;
+      return (
+        <g key={side}>
+          <rect x={x - 108} y={98} width={216} height={58} rx={29} fill={amber} />
+          {(side < 0 ? [-61, -32, 41] : [-45, 21, 49]).map((dx) => (
+            <rect key={dx} x={x + dx} y={98} width={13} height={58} fill={slate} />
+          ))}
+        </g>
+      );
+    })}
+    <Text y={243} size={46} weight={700}>
+      Different gene versions
+    </Text>
+  </g>
+);
+
+const Inset = ({
+  a,
+  cross,
+  emphasis,
+  question,
+  setting,
+}: {
+  a: number;
+  cross: number;
+  emphasis: number;
+  question: number;
+  setting: number;
+}) => (
+  <g opacity={a}>
+    <rect
+      x={1188}
+      y={244}
+      width={626}
+      height={640}
+      rx={30}
+      fill={panel}
+      stroke={emphasis > 0.15 ? white : edge}
+      strokeWidth={4 + 4 * emphasis}
+    />
+    <Text x={1501} y={355} size={59} weight={700}>
+      Group estimate
+    </Text>
+    <rect x={1237} y={452} width={151} height={91} fill={amber} />
+    <rect x={1388} y={452} width={209} height={91} fill={teal} />
+    <NoSplit x={1703} y={497} r={53} a={cross} cross={cross} />
+    {[
+      ["Genetic differences", amber],
+      ["Surroundings and other sources", teal],
+    ].map(([name, color], i) => (
+      <g key={color}>
+        <rect x={1222} y={609 + i * 67} width={29} height={29} rx={4} fill={color} />
+        <Text x={1270} y={624 + i * 67} size={38} left>
+          {i === 0 ? name : "Surroundings and"}
+        </Text>
+        {i === 1 && (
+          <Text x={1270} y={738} size={38} left>
+            other sources
+          </Text>
+        )}
+      </g>
+    ))}
+    <Text x={1501} y={819} size={44} weight={700} a={question}>
+      {setting ? "Which group and setting?" : "Which group?"}
+    </Text>
+  </g>
+);
+
+const s10_booth_close: React.FC = () => {
+  const { frame: f, at, durationInFrames } = useScene();
+  const home = at("one home"),
+    gene = at("inherit different"),
+    path = at("and have different experiences");
+  const group = at("A group estimate"),
+    shift = move(f, group - 15, 31);
+  const exit = fadeOut(f, durationInFrames - 9, 12);
+  return (
+    <Stage>
+      <Market close compact={shift} a={exit} />
+      <Drawing>
+        <g opacity={fadeOut(f, group - 26, 11)}>
+          <House y={98} w={88} a={fadeIn(f, home)} />
+          <Versions a={fadeIn(f, gene, 16)} />
+          <Paths small t={move(f, path, 43)} />
+          <Text y={307} size={46} weight={700} a={fadeIn(f, at("different experiences"))}>
+            Different experiences
+          </Text>
+        </g>
+        <Inset
+          a={fadeIn(f, group + 13, 14) * exit}
+          cross={fadeIn(f, at("cannot tell"), 10)}
+          emphasis={wave(f, at("heritability estimate"), 88)}
+          question={fadeIn(f, at("which group"))}
+          setting={fadeIn(f, at("setting"))}
+        />
+      </Drawing>
+    </Stage>
+  );
+};
+
+const s11_end_card: React.FC = () => {
+  return (
+    <Stage>
+      <EndCard
+        enterAtFrame={-12}
+        initialHeadlineY={458}
+        headlineMaxWidth={1370}
+        headlineFontSize={64}
+        stripTop={269}
+        rowPadding="16px 28px 16px 32px"
+        rowGap={14}
+        otherFontSize={38}
+        hereFontSize={38}
+        accentHex={amber}
+        dividerHex={amber}
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        liftBeforeReveal
+      />
+    </Stage>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_trait_scale,
+  s03_heritability_group_share,
+  s04_towns_prompt,
+  s05_towns_hold,
+  s06_towns_payoff,
+  s07_meta_analysis_combined,
+  s08_design_and_sample_limits,
+  s09_different_experiences,
+  s10_booth_close,
+  s11_end_card,
+};

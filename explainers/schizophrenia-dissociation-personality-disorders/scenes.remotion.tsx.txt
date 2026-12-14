@@ -1,0 +1,474 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, useScene, easeInOutCubic, progress,
+  fadeIn, lerp, type SceneMap,
+} from "../../engine/src";
+
+const bg = "#242B35", white = "#F8FAFC", muted = "#94A3B8";
+const green = "#34D399", teal = "#2DD4BF", amber = "#F59E0B";
+const motion = (f: number, start: number, length = 18) => easeInOutCubic(progress(f, start, length));
+const pulse = (f: number, start: number, length = 36) => Math.sin(Math.PI * progress(f, start, length));
+const range = (n: number) => Array.from({length: n}, (_, i) => i);
+const Canvas = ({children}: {children?: React.ReactNode}) => (
+  <svg width={1920} height={1080} style={{position:"absolute", inset:0}}
+    strokeLinecap="round" strokeLinejoin="round" fill="none">{children}</svg>
+);
+
+// Coordinates are text baselines. Each line has its own cue and a fixed footprint.
+function line(text:string, x:number, y:number, size:number, opacity=1, color=white,
+              align:"start"|"middle"|"end"="middle", weight=700) {
+  return opacity > 0 ? <text x={x} y={y} dy="0em" fontWeight={weight} fontSize={size}
+    fill={color} opacity={opacity} textAnchor={align}>{text}</text> : null;
+}
+const tag = (opacity=1) => line("Schematic",108,1001,38,opacity,muted,"start",500);
+
+function Room({seated=false}: {seated?:boolean}) {
+  const {mediaSrc,frame} = useScene();
+  const cross = seated ? motion(frame,0,10) : 0;
+  const pose = (name:string, opacity:number) => opacity > 0 && (
+    <Img src={mediaSrc("col1_adult_a_pose_"+name+".png")!}
+      style={{position:"absolute",left:-155,top:0,width:1920,height:1080,opacity,
+        maskImage:"linear-gradient(to right,black 50%, transparent 65%)"}}/>
+  );
+  return <>{pose("a",cross===1?0:1)}{pose("b",cross)}</>;
+}
+
+// The voice has no source in the room. Contract the same waveform at each recall.
+const amplitudes = [2,4,7,14,25,44,29,14,7,18,52,85,108,76,42,15,24,48,71,51,28,10,6,16,28,16,8,5,2];
+function Wave({x,y,level,f,opacity=1,focus=0}:{
+  x:number;y:number;level:number;f:number;opacity?:number;focus?:number;
+}) {
+  return <g transform={`translate(${x} ${y})`} opacity={opacity}>
+    {amplitudes.map((a,i)=>{
+      const h = 2 + a * level * (1+.17*Math.sin(f*.19-i*.7));
+      const dx = (i-14)*(12+level*6);
+      const d = `M${dx} ${-h} V${h}`;
+      return <g key={i}>
+        {focus>0 && <path d={d} stroke={teal} strokeWidth={19} opacity={.16*focus}/>}
+        <path d={d} stroke={teal} strokeWidth={8+2*level}/>
+      </g>;
+    })}
+  </g>;
+}
+
+const s01_opening_question: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const sound=motion(f,at("voice"),20), hush=motion(f,at("quiets"),38);
+  return <SceneFrame background={bg}><Room/><Canvas>
+    <Wave x={1150} y={236} f={f} level={sound*(1-.86*hush)} opacity={sound*(1-.46*hush)}/>
+    {line("What does symptom relief prove?",855,419,56,fadeIn(f,at("what does")),white,"start",500)}
+    {line("Psychosis",850,596,144,fadeIn(f,at("psychosis")),white,"start")}
+    {line("and Dopamine",850,738,126,fadeIn(f,at("dopamine")),white,"start")}
+  </Canvas></SceneFrame>;
+};
+
+const s02_psychosis_added: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const restore=motion(f,at("false"),28), shift=motion(f,at("clinical"),78);
+  const focus=motion(f,at("add"),22);
+  return <SceneFrame background={bg}><Room/><Canvas>
+    <Wave x={1150+130*shift} y={236+357*shift} f={f} level={.14+.8*restore+.2*focus}
+      opacity={.54+.46*restore} focus={focus+.7*pulse(f,at("voice"))}/>
+    {line("Psychosis",904,243,108,fadeIn(f,at("psychosis")),white,"start")}
+    {line("Schizophrenia",906,358,76,fadeIn(f,at("Schizophrenia")),white,"start",600)}
+    {line("Added experiences",1280,818,64,fadeIn(f,at("experiences")))}
+  </Canvas></SceneFrame>;
+};
+
+const s03_reduced_and_myth: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const shift=motion(f,0,16), caution=fadeIn(f,at("Quiet posture")), myth=fadeIn(f,at("not multiple"));
+  return <SceneFrame background={bg}><Room seated/><Canvas>
+    {line("Schizophrenia",906-100*shift,358-137*shift,76+11*shift,1,white,"start")}
+    {line("Reduced expression",810,394,65,fadeIn(f,at("expression")),white,"start",600)}
+    {line("or drive",810,472,65,fadeIn(f,at("or drive")),white,"start",600)}
+    {line("Quiet posture alone",810,614,53,caution,muted,"start",500)}
+    {line("is not a diagnosis",810,680,53,fadeIn(f,at("never")),muted,"start",500)}
+    <g opacity={myth}>
+      <rect x={806} y={786} width={846} height={120} rx={60} fill="#303B49" stroke={white} strokeWidth={3}/>
+      {line("Not multiple personalities",1229,865,55)}
+    </g>
+  </Canvas></SceneFrame>;
+};
+
+// A lateral view shared by the scan, the comparison and the closing recall.
+// The striatal outline stays put. Loss is upstream, distributed activity is separate.
+type BrainProps = {
+  x:number; y:number; scale?:number; opacity?:number; hub?:number;
+  pool?:number; loss?:number; route?:number; network?:number; activity?:number; f?:number;
+};
+const cortex = "M84 293 C39 294 12 259 24 220 Q8 183 42 153 Q37 115 81 99 Q89 63 132 61 Q148 30 192 39 Q229 9 272 28 Q318 7 356 35 Q405 26 432 67 Q476 65 496 107 Q539 119 539 164 Q570 193 555 226 Q580 280 536 306 Q504 335 451 313 Q414 329 380 305 Q341 298 310 323 Q244 366 192 349 Q155 341 157 307 Q142 286 114 292 Z";
+const folds = [
+  "M81 99 Q78 147 125 143 Q153 138 154 107 M125 143 Q103 167 116 190",
+  "M42 153 Q76 155 73 188 M24 220 Q48 195 81 222 Q107 250 73 267",
+  "M132 61 Q165 57 171 82 Q185 114 216 102 M192 39 Q215 54 205 74",
+  "M272 28 Q285 61 256 84 Q226 104 239 132 M356 35 Q308 48 315 90 Q321 121 290 136",
+  "M432 67 Q379 52 373 93 Q363 128 339 136 M496 107 Q461 102 442 135 Q413 174 378 151",
+  "M539 164 Q491 140 475 187 Q465 215 440 220 M555 226 Q524 208 505 237 Q485 265 453 250",
+  "M536 306 Q541 272 517 269 M451 313 Q429 300 437 276",
+  "M157 307 Q177 264 216 273 M181 329 Q219 304 259 305 M114 292 Q149 278 140 250 Q136 219 174 212",
+];
+const neurons = [[312,276],[337,274],[361,286],[322,298],[346,304],[299,292]];
+const branches = [
+  "M249 196 Q180 109 98 179","M249 196 Q220 152 200 81","M249 196 Q283 109 350 85",
+  "M249 196 Q322 169 421 116","M249 196 Q373 255 497 201","M249 196 Q290 264 218 309",
+  "M98 179 Q110 94 200 81 Q263 52 350 85 Q401 81 421 116 Q489 122 497 201",
+  "M98 179 Q142 226 181 243 Q199 257 218 309 M497 201 Q444 275 384 263 L342 288",
+];
+function Brain({x,y,scale=1,opacity=1,hub=0,pool=0,loss=0,route=0,network=0,activity=0,f=0}:BrainProps){
+  return <g transform={`translate(${x} ${y}) scale(${scale})`} opacity={opacity}>
+    <path d="M285 299 Q322 340 332 414 L383 414 Q355 344 385 290" fill="#384656" stroke={white} strokeWidth={7}/>
+    <path d="M367 298 Q336 353 395 375 Q470 403 505 340 L495 284Z" fill="#374656" stroke={white} strokeWidth={7}/>
+    <path d="M378 335 Q425 361 490 328 M392 353 Q435 375 475 350" stroke={muted} strokeWidth={5}/>
+    <path d={cortex} fill="#303D4C" stroke={white} strokeWidth={8}/>
+    {folds.map((d,i)=><path key={i} d={d} stroke={muted} strokeWidth={5} opacity={.54-.3*network}/>)}
+    {network>0 && <g>
+      {branches.map((d,i)=><path key={i} d={d} stroke={white} strokeWidth={i<6?6:4}
+        strokeDasharray="720 720" strokeDashoffset={720*(1-progress(network,i*.06,.57))}/>)}
+      {[[98,179],[200,81],[350,85],[421,116],[497,201],[218,309],[181,243],[384,263],[342,288]].map(([cx,cy],i)=>
+        <circle key={i} cx={cx} cy={cy} r={10} fill={white} opacity={progress(network,.1+i*.08,.17)}/>)}
+    </g>}
+    {route>0 && <g>
+      <path d="M330 285 Q322 203 257 197" stroke={green} strokeWidth={8}
+        strokeDasharray="130 130" strokeDashoffset={130*(1-route)} opacity={1-.65*loss}/>
+      {range(3).map(i=>{
+        const t=((f/54+i/3)%1)*route;
+        return <circle key={i} cx={330-16*t-57*t*t} cy={285-164*t+76*t*t} r={8} fill={green} opacity={route*(1-.87*loss)}/>;
+      })}
+    </g>}
+    <g opacity={pool}>
+      {neurons.map(([cx,cy],i)=><g key={i}>
+        <circle cx={cx} cy={cy} r={9} stroke={amber} strokeWidth={4} opacity={1}/>
+        <circle cx={cx} cy={cy} r={9} fill={amber} opacity={1-progress(loss,i*.08,.6)}/>
+      </g>)}
+    </g>
+    <g opacity={hub}>
+      <path d="M185 198 C186 141 282 135 313 184 Q324 209 299 220 C277 225 268 211 247 221 Q193 249 185 198Z"
+        fill={network>0?"#435263":"#166553"} stroke={network>0?white:green} strokeWidth={6}/>
+      <path d="M253 155 Q280 187 261 217" stroke={network>0?muted:green} strokeWidth={4}/>
+      {network>0 && <g opacity={activity}>
+        <path d="M194 197 Q195 163 243 161 Q267 185 252 211 Q202 241 194 197" fill={green} opacity={.38}/>
+        {[[212,186],[237,177],[220,207],[243,198]].map(([cx,cy],i)=>
+          <circle key={i} cx={cx} cy={cy} r={7+Math.sin(f*.13+i)} fill={green} opacity={progress(activity,i*.18,.43)}/>)}
+      </g>}
+    </g>
+  </g>;
+}
+
+// The blocking plug occupies exactly the docking space used by a messenger.
+function Cup({cap=0,travel=128}: {cap?:number;travel?:number}) {
+  return <g>
+    <path d="M-54 -24 V4 Q-54 44 -18 56 L-18 94 H18 V56 Q54 44 54 4 V-24 H31 V0 A31 31 0 0 1 -31 0 V-24 Z"
+      fill="#12614F" stroke={green} strokeWidth={7}/>
+    {cap>0 && <g transform={`translate(0 ${-travel*(1-cap)})`} opacity={Math.min(1,cap*3)}>
+      <path d="M-61 -58 H61 Q71 -58 71 -48 V-31 H27 V0 A27 27 0 0 1 -27 0 V-31 H-71 V-48 Q-71 -58 -61 -58Z"
+        fill={muted} stroke="#D4DCE6" strokeWidth={4}/>
+    </g>}
+  </g>;
+}
+function DockRow({f,dock,caps,sites=1}: {f:number;dock:number;caps:number;sites?:number}) {
+  return <g>
+    <path d="M-558 76 Q-544 55 -510 55 H510 Q544 55 558 76 V142 H-558Z" fill="#354252"/>
+    <path d="M-558 76 Q-544 55 -510 55 H510 Q544 55 558 76 M-558 119 H558" stroke={muted} strokeWidth={6}/>
+    {range(5).map(i=>{
+      const cap=i===1||i===4?0:progress(caps,i*.09,.73);
+      const bound=progress(dock,i*.07,.72)*(1-Math.min(1,cap*3.5));
+      const t=f/30, drift=1-motion(f,0,115);
+      const dy=(-148-42*(i%2)-109*drift+10*Math.sin(2*t+i))*(1-bound)-40*cap;
+      const dx=(1-bound)*(Math.sin(t+i*2.1)*17+62*cap);
+      return <g key={i} transform={`translate(${(i-2)*211} 0)`}>
+        <g opacity={sites}><Cup cap={progress(cap,.4,.6)}/></g>
+        <circle cx={dx} cy={dy} r={33} fill={green} opacity={.14}/>
+        <circle cx={dx} cy={dy} r={24} fill={green}/>
+      </g>;
+    })}
+  </g>;
+}
+const denominator="Dopamine D2 receptors blocked in the striatum";
+const s04_dopamine_receptors: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const sites=motion(f,at("It binds"),19), dock=motion(f,at("binds"),53);
+  const zoom=motion(f,at("Researchers"),24), locate=motion(f,at("hub"),16);
+  const d2=fadeIn(f,at("D2")), block=motion(f,at("drug"),25);
+  return <SceneFrame background={bg}><Canvas>
+    <g opacity={1-zoom}>
+      <path d="M487 -10 V38 Q478 142 614 152 H1306 Q1442 142 1433 38 V-10" stroke={muted} strokeWidth={7} fill="#354252"/>
+      {range(5).map(i=><circle key={i} cx={538+i*211} cy={104} r={21} fill={green}/>)}
+      {line("Dopamine",960,253,73,fadeIn(f,at("dopamine")),green)}
+    </g>
+    <Brain x={88} y={254} scale={1.17} opacity={progress(zoom,.92,.08)} hub={locate}/>
+    <path d="M430 475 L662 356 H811 V492" stroke={green} strokeWidth={4} opacity={locate}/>
+    {line("Striatum",418,851,64,fadeIn(f,at("striatum")),green)}
+    <g transform={`translate(${960+352*zoom} ${609-60*zoom}) scale(${1.23-.39*zoom})`}>
+      <DockRow f={f} dock={dock} sites={sites} caps={block}/>
+    </g>
+    {line("Receptors",960+352*zoom,904-124*zoom,70,fadeIn(f,at("receptors"))*(1-motion(f,at("receptor type"),17)))}
+    {line("Dopamine D2 receptors",1312,766,61,d2)}
+    {line("blocked in the striatum",1312,840,53,fadeIn(f,at("blocked")),white,"middle",500)}
+    {tag()}
+  </Canvas></SceneFrame>;
+};
+
+// One shared linear scale. Both callouts point into the region above their
+// respective cutoff. The colored guides never imply an outcome is certain.
+const s05_scan_cutoffs: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const clear=1-motion(f,0,12), fold=motion(f,12,35), bar=motion(f,24,32);
+  const first=at("65"), second=at("78");
+  const a=fadeIn(f,first,8), b=fadeIn(f,second,8);
+  const setup=1-motion(f,at("schizophrenia")+32,16);
+  const improve=fadeIn(f,at("Symptom improvement")), adverse=fadeIn(f,at("movement"));
+  const credit=1-fadeIn(f,at("A pooled"),8), exact=at("Exact cutoffs");
+  const lower=fadeIn(f,at("a lower cutoff for relief")), motor=fadeIn(f,at("than for motor side effects"));
+  const comparison=lower*(1-fadeIn(f,exact-6,6)), vary=fadeIn(f,exact,8);
+  const caveat=fadeIn(f,at("neither"));
+  const start=160, span=1600, x1=start+span*.65, x2=start+span*.78;
+  const fill=.62*motion(f,at("improvement"),68)+.055*motion(f,first,24)
+    +.075*motion(f,at("Blocking these"),155)+.105*motion(f,second,36);
+  return <SceneFrame background={bg}><Canvas>
+    <g opacity={clear}>
+      <Brain x={88} y={254} scale={1.17} hub={1}/>
+      <path d="M430 475 L662 356 H811 V492" stroke={green} strokeWidth={4}/>
+      {line("Striatum",418,851,64,1,green)}
+      {line("Dopamine D2 receptors",1312,766,61)}
+      {line("blocked in the striatum",1312,840,53,1,white,"middle",500)}
+      {tag()}
+    </g>
+    <g opacity={1-bar} transform={`translate(${1312-352*fold} ${549-98*fold}) scale(${.84+.53*fold} ${.84-.75*fold})`}>
+      <DockRow f={569} dock={1} caps={1}/>
+    </g>
+    {line(denominator,960,147,65,fold)}
+    <g opacity={bar}>
+      <rect x={start} y={385} width={span} height={130} rx={22} fill="#1B222D" stroke={white} strokeWidth={6}/>
+      <rect x={start+10} y={395} width={Math.max(0,span*fill-10)} height={110} rx={13} fill={muted}/>
+      <g opacity={a}>
+        <path d={`M${x1} 525 V326 H1726 l-21 -16 M1726 326 l-21 16`} stroke={green} strokeWidth={10}/>
+        {line("Above 65%",x1,285,69,1,green,"start")}
+      </g>
+      <g opacity={b}>
+        <path d={`M${x2} 376 V589 H1726 l-21 -16 M1726 589 l-21 16`} stroke={amber} strokeWidth={10}/>
+        {line("Above 78%",x2,679,66,1,amber,"start")}
+      </g>
+    </g>
+    {line("Double-blind brain scan",960,294,63,setup*fadeIn(f,at("study")))}
+    {line("First episode of schizophrenia",960,686,60,setup*fadeIn(f,at("schizophrenia")))}
+    {line("Symptom relief",161,286,63,improve,white,"start")}
+    {line("more likely",643,286,63,fadeIn(f,at("more likely above 65")),white,"start",500)}
+    {line("Movement side effects",161,676,58,adverse,white,"start")}
+    {line("more likely",812,676,58,fadeIn(f,at("more likely above 78")),white,"start",500)}
+    <text x={164} y={794} fontSize={48} fontWeight={700} fill={muted} opacity={comparison}>
+      Lower cutoff for relief<tspan opacity={motor}> than for motor side effects</tspan>
+    </text>
+    {line("Cutoffs depend on how much improvement is required.",164,794,48,vary,muted,"start")}
+    {line("No guarantee",164,906,48,caveat,white,"start")}
+    {line("Kapur et al., 2000",164,906,39,credit*fadeIn(f,at("2000")),muted,"start",600)}
+    {line("First-episode haloperidol PET study",588,906,39,credit*fadeIn(f,at("first episode")),muted,"start",500)}
+  </Canvas></SceneFrame>;
+};
+
+function Signal({cap,hush,f,cy=260,small=false}:{
+  cap:number;hush:number;f:number;cy?:number;small?:boolean;
+}) {
+  return <g transform={`translate(960 ${cy}) scale(${small ? .65 : 1})`}>
+    <g transform="translate(-316 0) scale(1.9)">
+      <path d="M-117 69 H117 M-117 84 H117" stroke={muted} strokeWidth={6}/>
+      <Cup cap={cap} travel={45}/>
+    </g>
+    <path d="M-14 12 H110 L88 -10 M110 12 L88 34" stroke={white} strokeWidth={8} opacity={cap}/>
+    <Wave x={423} y={12} f={f} level={1-.87*hush} opacity={1-.27*hush}/>
+  </g>;
+}
+function Choice({right=false,top=false,lit=0,dim=0,correct=0,show=1,second=1}:{
+  right?:boolean;top?:boolean;lit?:number;dim?:number;correct?:number;show?:number;second?:number;
+}) {
+  const x=right?1394:526, y=top?148:764, w=top?796:816,h=top?162:222;
+  const color=dim>.5?muted:white;
+  return <g transform={`translate(${x} ${y+16*(1-show)})`} opacity={show}>
+    <rect x={-w/2} y={-h/2} width={w} height={h} rx={h/2}
+      fill={correct>.4?"#17453F":"#303A48"} stroke={correct>.4?green:color} strokeWidth={3+5*lit}/>
+    {line(right?"Excess dopamine":"Blocking these receptors",0,top?-10:-12,top?46:53,1,color)}
+    {line(right?"caused the illness":"can ease some symptoms",0,top?46:54,top?46:53,second,color)}
+  </g>;
+}
+const prompt = "What does that prove by itself?";
+const s06_hold_setup: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const left=at("blocking these receptors"), right=at("excess dopamine"), done=at("illness");
+  const hush=motion(f,at("quiets"),48);
+  return <SceneFrame background={bg}><Canvas>
+    <Signal cap={motion(f,at("blocking"),28)} hush={hush} f={Math.min(0,f-at("quiets")-48)}/>
+    {line(prompt,960,561,76,fadeIn(f,at("What does")))}
+    <Choice show={fadeIn(f,left)} second={fadeIn(f,at("can ease"))} lit={pulse(f,left,right-left)}/>
+    <Choice right show={fadeIn(f,right)} second={fadeIn(f,at("caused"))} lit={pulse(f,right,done-right+17)}/>
+  </Canvas></SceneFrame>;
+};
+const s07_hold_silent: React.FC = () => {
+  return <SceneFrame background={bg}><Canvas>
+    <Signal cap={1} hush={1} f={0}/>
+    {line(prompt,960,561,76)}
+    <Choice/><Choice right/>
+  </Canvas><CountdownRing size={116} strokeWidth={9} direction="drain" color={white}/></SceneFrame>;
+};
+
+// Flow upstream of the valve continues. Downstream, the time between drops
+// increases only after the handle turns. The break stays exactly as it was.
+function Pipe({f,turn,slow,question,accent=0,handle=0}:{
+  f:number;turn:number;slow:number;question:number;accent?:number;handle?:number;
+}) {
+  const time=f/30;
+  const flow=time*210-135*Math.max(0,time-1.9);
+  const period=slow>.5?2.45:.5;
+  const phase=((time-(slow>.5?2:0))%period+period)%period;
+  const fall=progress(phase,0,.49);
+  return <g>
+    <path d="M146 551 H1670 V674 H146 Z" fill="#304657" stroke={white} strokeWidth={8}/>
+    {range(2).map(i=><path key={i} d={`M${235+(flow+i*96)%185} 596 l21 17 -21 17`} stroke="#A5CEE4" strokeWidth={8}/>)}
+    {range(7).map(i=>{
+      const dx=(flow+i*140)%945;
+      return <path key={i} d={`M${570+dx} 600 l16 13 -16 13`} stroke="#A5CEE4" strokeWidth={7}
+        opacity={(1-.65*slow)*Math.min(1,dx/36,(945-dx)/36)}/>;
+    })}
+    {[170,768,1560].map(x=><rect key={x} x={x} y={535} width={42} height={155} rx={9} fill="#526273" stroke={white} strokeWidth={7}/>)}
+    <path d="M476 489 V566 H526 V489" fill="#485668" stroke={white} strokeWidth={8}/>
+    <rect x={443} y={521} width={116} height={49} rx={11} fill="#58697B" stroke={white} strokeWidth={7}/>
+    <path d={`M474 565 V${575+65*turn} H528 V565`} stroke={white} fill="#637488" strokeWidth={6}/>
+    <g transform={`translate(501 397) rotate(${135*turn})`}>
+      <circle r={109} fill={bg} stroke={white} strokeWidth={8}/>
+      {range(4).map(i=><path key={i} d="M0 0 V-97" transform={`rotate(${i*90})`} stroke={white} strokeWidth={15}/>)}
+      <circle r={101+3*handle} stroke="#F26A6A" strokeWidth={22+6*handle}/>
+      <circle cy={-101} r={10} fill={white}/>
+      <circle r={25} fill={white}/>
+      <circle r={12} fill={bg}/>
+    </g>
+    <path d="M1167 674 L1149 641 L1173 621 L1157 590 M1150 642 L1115 630" stroke={bg} strokeWidth={22}/>
+    <path d="M1167 674 L1149 641 L1173 621 L1157 590 M1150 642 L1115 630" stroke={white} strokeWidth={10+5*accent}/>
+    <g transform={`translate(1167 ${701+232*fall*fall})`} opacity={1-progress(fall,.75,.25)}>
+      <path d="M0 -25 Q-31 9 -13 22 Q0 32 13 22 Q31 9 0 -25" fill="#A5CEE4"/>
+    </g>
+    {slow>.5 && <path d="M1156 681 Q1167 712 1178 681Z" fill="#A5CEE4"/>}
+    {line("Slower leak",913,445,56,slow,white,"middle",600)}
+    <g opacity={question}>
+      <path d="M1171 507 V477 H1230" stroke={white} strokeWidth={6+4*accent}/>
+      {line("What cracked",1270,408,61,1,white,"start")}
+      {line("the pipe?",1270,482,61,1,white,"start")}
+    </g>
+    {tag()}
+  </g>;
+}
+const s08_payoff_valve: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const turnAt=at("Turning"), water=fadeIn(f,turnAt,10);
+  const answer=fadeIn(f,at("right")), turn=motion(f,at("main"),34);
+  return <SceneFrame background={bg}><Canvas>
+    <Choice top correct={1} lit={answer}/><Choice top right/>
+    {water<1 && <g opacity={1-progress(water,0,.55)}>
+      <Signal cy={538} cap={1} hush={.65+.35*motion(f,at("ease"),22)} f={f}/>
+      {line("That’s right.",960,893,76,answer,green)}
+    </g>}
+    {water>0 && <g opacity={progress(water,.42,.58)}>
+      <Pipe f={f-turnAt} turn={turn} slow={motion(f,at("slows"),12)}
+        handle={pulse(f,at("water valve"))} question={fadeIn(f,at("what cracked"))}
+        accent={pulse(f,at("what cracked"))}/>
+    </g>}
+  </Canvas></SceneFrame>;
+};
+const s09_payoff_other_pick: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const dim=motion(f,at("relief"),14), lesson=fadeIn(f,at("root cause"));
+  const book=fadeIn(f,at("Reduced")), response=fadeIn(f,at("poorly")), footer=fadeIn(f,at("checks"));
+  return <SceneFrame background={bg}><Canvas>
+    <Choice top correct={1-dim} show={1-dim}/>
+    <Choice top right dim={dim} lit={pulse(f,at("excess"),73)}/>
+    {line("Drug action",517,127,57,fadeIn(f,at("drug acts")))}
+    {line("is not the root cause",517,194,57,lesson)}
+    <Pipe f={f+169} turn={1} slow={1} question={1} accent={pulse(f,at("not the root"))}/>
+    <g opacity={book}>
+      <path d="M177 774 H289 V887 H177 Q157 887 157 872 V790 Q157 774 177 774Z" fill="#9A6449" stroke="#DEAA80" strokeWidth={5}/>
+      <path d="M285 860 H177 A12 12 0 0 0 177 884 H285Z" fill="#F8E4C4"/>
+      <path d="M184 778 V852" stroke="#563E35" strokeWidth={6}/>
+      {line("Reduced expression or drive",336,797,50,1,white,"start")}
+      {line("responds poorly",336,866,48,response,white,"start",500)}
+      {line("to blockade alone",724,866,48,fadeIn(f,at("blocking")),white,"start",500)}
+    </g>
+    {line("Checks causal reasoning,",478,1001,40,footer,muted,"start",500)}
+    {line("not a clinical study",997,1001,40,fadeIn(f,at("not a clinical")),muted,"start",500)}
+  </Canvas></SceneFrame>;
+};
+
+const patient = "col1_adult_b_pose_a.png";
+function Comparison({right=0,pool=1,loss=1,route=1,hub=1,network=0,activity=0,
+  title=1,subtitle=1,wide=0,detail=0,close=0,f=0}:{
+  right?:number;pool?:number;loss?:number;route?:number;hub?:number;network?:number;activity?:number;
+  title?:number;subtitle?:number;wide?:number;detail?:number;close?:number;f?:number;
+}) {
+  const {mediaSrc}=useScene();
+  const slide=progress(close,.10, .90);
+  const x1=lerp(940,591,slide), x2=lerp(1541,1329,slide), cy=lerp(270,554,slide);
+  const scale=lerp(.95,.78,slide);
+  return <>
+    {close<1 && <Img src={mediaSrc(patient)!} style={{position:"absolute",left:0,top:125,
+      width:661,height:728,opacity:1-progress(close,0,.1)}}/>}
+    <Canvas>
+      {line("Parkinson’s disease",x1,cy-55,54,title)}
+      {line("Schizophrenia",x2,cy-55,54,right)}
+      <Brain x={x1-290*scale} y={cy} scale={scale} pool={pool} loss={loss} route={route} hub={hub} f={f}/>
+      <Brain x={x2-290*scale} y={cy} scale={scale} opacity={.12+.88*right}
+        network={network} activity={activity} hub={network} f={f}/>
+      <g opacity={1-progress(close,0,.1)}>
+        {line("Localized",x1,757,51,subtitle,amber)}
+        {line("dopamine-cell loss",x1,821,51,subtitle)}
+        {line("Wide circuits",x2,757,51,wide,white)}
+        {line("Higher dopamine activity",x2,823,43,detail)}
+        {line("in parts of the striatum",x2,881,43,detail)}
+      </g>
+      {tag()}
+    </Canvas>
+  </>;
+}
+const s10_parkinsons_contrast: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const pool=fadeIn(f,at("Losing"),18), firstLoss=motion(f,at("pool"),68);
+  const normal=motion(f,at("normally"),22), route=motion(f,at("send"),44);
+  const loss=firstLoss*(1-normal)+motion(f,at("striatum")+28,64);
+  return <SceneFrame background={bg}>
+    <Comparison f={f} pool={pool} loss={loss} route={route} hub={fadeIn(f,at("striatum"),16)}
+      title={fadeIn(f,at("Parkinson's"))} subtitle={fadeIn(f,at("localized"))}/>
+  </SceneFrame>;
+};
+const s11_schizophrenia_circuits: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const network=motion(f,at("Instead"),97), activity=motion(f,at("more dopamine"),72);
+  return <SceneFrame background={bg}>
+    <Comparison f={634+f} right={fadeIn(f,at("Schizophrenia"),22)} network={network}
+      activity={activity} wide={fadeIn(f,at("circuits"))} detail={fadeIn(f,at("parts"))}/>
+  </SceneFrame>;
+};
+const s12_closing_answer: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const close=motion(f,0,32), quiet=motion(f,at("Quieting"),46);
+  return <SceneFrame background={bg}>
+    <Comparison f={1106+f} right={1} network={1} activity={1} wide={1} detail={1} close={close}/>
+    <Canvas>
+      <g opacity={fadeIn(f,at("empty room"),16)}>
+        <Signal cy={128} small cap={1} hush={.62+.38*quiet} f={f}/>
+      </g>
+      {line("Blocking dopamine receptors",960,319,61,fadeIn(f,at("blocking")))}
+      {line("can ease some symptoms.",960,395,61,fadeIn(f,at("eases")),green)}
+      {line("That doesn’t prove a single cause.",960,1000,53,fadeIn(f,at("not a single")))}
+    </Canvas>
+  </SceneFrame>;
+};
+const s13_end_card: React.FC = () => {
+  return <SceneFrame background={bg}>
+    <EndCard accentHex={teal} headlineFontSize={61} headlineMaxWidth={1410} initialHeadlineY={461}
+      enterAtFrame={-12} revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}
+      stripTop={260} rowGap={13} rowPadding="18px 30px 18px 36px"
+      hereFontSize={40} otherFontSize={38}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_opening_question, s02_psychosis_added, s03_reduced_and_myth, s04_dopamine_receptors,
+  s05_scan_cutoffs, s06_hold_setup, s07_hold_silent, s08_payoff_valve, s09_payoff_other_pick,
+  s10_parkinsons_contrast, s11_schizophrenia_circuits, s12_closing_answer, s13_end_card,
+};
