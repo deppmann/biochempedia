@@ -66,26 +66,34 @@ check('bold terms: folded, trailing punctuation and s dropped', () => {
   assert.ok(t.has('receptor') && t.has('signal molecule') && t.has('atp'), [...t].join(','));
   assert.ok(![...t].some((x) => x.length < 3));
 });
-check('relative test: shorter sentences and no new bold term pass; each failure is named', () => {
-  const lesson = 'The cell moves a very large number of different molecules across its outer boundary, and it does so by several routes that need careful study, so students should look at each route in turn.';
+check('relative test: grade, long words and term load pass or fail it, and each failure is named', () => {
+  const lesson = 'The cell moves a very large number of different molecules across its outer boundary, and it does so by several routes that need careful study, so students should look at each route in turn. '.repeat(3);
+  const plain = 'A cell moves things in and out through its edge. Some things slip through on their own. Others need a door, and a door is a protein called a channel. The channel opens, and the thing goes through. Then it closes again.';
   const terms = new Set(['channel', 'pump']);
-  const ok = relativeTest('A cell moves things in. It uses a channel.', lesson, { lessonTerms: terms, lowerTerms: new Set(['channel']) });
-  assert.ok(ok.simpler, JSON.stringify(ok));
-  const longer = relativeTest('A cell that wants to move a very large number of different things in will need a channel, and so it opens one up for them all at once in a single step that is very quick.', lesson, { lessonTerms: terms, lowerTerms: new Set(['channel']) });
-  assert.ok(!longer.simpler && longer.shortAvg >= longer.lessonAvg, JSON.stringify(longer));
-  const newTerm = relativeTest('A cell moves things in. It uses a pump.', lesson, { lessonTerms: terms, lowerTerms: new Set(['channel']) });
-  assert.ok(!newTerm.simpler && newTerm.newTerms.includes('pump'), JSON.stringify(newTerm));
-  const asked = relativeTest('A cell moves things in. It uses a pump to do it.', lesson, { lessonTerms: new Set(['pump']), lowerTerms: { has: (t) => t === 'pump' } });
-  assert.ok(asked.simpler, 'lowerTerms may be any object with has()');
-  const tiny = relativeTest('Cells move things.', lesson, { lessonTerms: new Set(), lowerTerms: new Set() });
-  assert.ok(tiny.simpler && tiny.shortAvg === undefined, 'too little text to measure keeps "Simpler"');
+  const ok = relativeTest(plain, lesson, { lessonTerms: terms, lowerTerms: new Set(['channel']), level: 'highschool' });
+  assert.ok(ok.simpler && ok.fails.length === 0, JSON.stringify(ok));
+  const hard = 'Transmembrane flux of heterogeneous macromolecular substrates necessitates conformationally regulated electrochemical gradients, and phosphorylation-dependent gating mechanisms accommodate heterogeneous physiological requirements throughout multicellular organisms. ' + 'Intracellular electrochemical compartmentalization necessitates extraordinarily sophisticated regulatory machinery.';
+  const harder = relativeTest(hard, lesson, { lessonTerms: terms, lowerTerms: new Set(), level: 'highschool' });
+  assert.ok(!harder.simpler && harder.fails.some((f) => /reading grade/.test(f)) && harder.fails.some((f) => /syllables/.test(f)), JSON.stringify(harder));
+  const termy = relativeTest(plain.replace('channel', 'pump') + ' The pump uses energy, and so does the channel.', lesson, { lessonTerms: new Set(['pump', 'channel', 'door']), lowerTerms: new Set(), level: 'highschool' });
+  assert.ok(!termy.simpler && termy.fails.some((f) => /new terms/.test(f)) && termy.newTerms.includes('pump'), JSON.stringify(termy));
+  const asked = relativeTest(plain, lesson, { lessonTerms: new Set(['channel']), lowerTerms: { has: (t) => t === 'channel' }, level: 'highschool' });
+  assert.ok(asked.simpler && asked.newTerms.length === 0, 'lowerTerms may be any object with has()');
+  const one = relativeTest(plain, lesson, { lessonTerms: new Set(['channel']), lowerTerms: new Set(), level: 'highschool' });
+  assert.ok(one.simpler, 'a version that introduces one term and defines it is still simpler: ' + JSON.stringify(one));
+  const tiny = relativeTest('Cells move things.', lesson, { lessonTerms: new Set(), lowerTerms: new Set(), level: 'highschool' });
+  assert.ok(!tiny.simpler && tiny.shortGrade === undefined, 'too little text to measure is a Short summary: when unsure, Short summary');
+  const g7 = relativeTest(plain, lesson, { lessonTerms: terms, lowerTerms: new Set(), level: 'grade7' });
+  assert.ok(g7.cap < ok.cap, 'a lower level has a lower grade cap');
 });
 check('short status: an up version passes gate 1 only; the down version gets gate 2', () => {
   const ctx = { names: NAMES, isDown: false, lessonBody: 'Water moves. '.repeat(30), lessonTerms: new Set(), lowerTerms: new Set() };
   assert.equal(shortStatus({ level: 'grad', text: 'Water moves across a membrane by osmosis in many very different ways that depend on the cell.' }, ctx).status, 'shown');
   assert.equal(shortStatus({ level: 'grad', text: 'This lesson is about water.' }, ctx).status, 'hide');
-  const long = 'Water moves across a membrane by osmosis in many very different ways that depend on the cell, its wall, its size, its age, and the salt on either side of it, and the same is true of every other small molecule.';
-  assert.equal(shortStatus({ level: 'highschool', text: long }, { ...ctx, isDown: true }).status, 'summary');
+  const dense = 'Transmembrane flux of heterogeneous macromolecular substrates necessitates conformationally regulated electrochemical gradients, and phosphorylation-dependent gating mechanisms accommodate heterogeneous physiological requirements throughout multicellular organisms.';
+  assert.equal(shortStatus({ level: 'highschool', text: dense }, { ...ctx, isDown: true, lessonBody: 'Water moves across a membrane by osmosis in many ways. '.repeat(30) }).status, 'summary');
+  const plain = 'Water moves across a membrane. It goes toward the side with more dissolved stuff. The cell swells when water comes in. The cell shrinks when water leaves. Cells keep the balance with pumps.';
+  assert.equal(shortStatus({ level: 'highschool', text: plain }, { ...ctx, isDown: true, lessonBody: 'Water moves across a membrane by osmosis in many ways. '.repeat(30) }).status, 'simpler');
 });
 
 // ------------------------------------------------------------------ the live lessons
@@ -118,6 +126,33 @@ check('at least 9 of the 11 "not simpler" ones come out as "Short summary"', () 
   console.log(`      gate 2 agreement with the 13 real ones: ${simpler.length} stay "Simpler", ${real.length - simpler.length} become "Short summary" (the test is mechanical)`);
   if (process.argv.includes('--print')) for (const s of Object.keys(fx)) console.log(`      ${s.padEnd(42)} ${fx[s].padEnd(11)} ${verdictOf(s)?.status}  ${(verdictOf(s)?.why ?? []).join(' | ').slice(0, 110)}`);
 }
+// ------------------------------------------------------------------ the hand-marked check set
+const cs = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/short-gate-checkset.json', import.meta.url)), 'utf8')).items;
+check('the check set: 40 or more hand-marked short versions, 8 or more courses, every level', () => {
+  assert.ok(cs.length >= 40, `${cs.length} items`);
+  assert.ok(new Set(cs.map((c) => c.course)).size >= 8);
+  for (const lv of ['grade7', 'highschool', 'college']) assert.ok(cs.some((c) => c.level === lv), lv);
+  for (const c of cs) { assert.ok(site.lessons.has(c.slug), `${c.slug} is not a live lesson`); assert.ok(c.reason, c.slug); }
+});
+check('the check set: the gate agrees with the hand marks (at least 80% overall, no more than one dense version called Simpler)', () => {
+  const t = { tp: 0, fp: 0, fn: 0, tn: 0 };
+  const miss = [];
+  for (const c of cs) {
+    const l = site.lessons.get(c.slug);
+    const v = gates.statuses(c.slug, levelsOf(l)).get(c.level);
+    assert.ok(v && v.status !== 'hide', `${c.slug}: hidden or missing: ${JSON.stringify(v)}`);
+    const said = v.status === 'simpler';
+    const truth = c.label === 'simpler';
+    t[said ? (truth ? 'tp' : 'fp') : truth ? 'fn' : 'tn']++;
+    if (said !== truth) miss.push(`${c.slug} (${c.label}; gate ${v.status}${v.why.length ? ': ' + v.why.join('; ') : ''})`);
+  }
+  const agree = (t.tp + t.tn) / cs.length;
+  console.log(`      check set ${cs.length}: gate Simpler & marked simpler ${t.tp}, gate Simpler & marked not ${t.fp}, gate Summary & marked simpler ${t.fn}, gate Summary & marked not ${t.tn}; agreement ${(agree * 100).toFixed(0)}%`);
+  for (const m of miss) console.log(`      disagrees: ${m}`);
+  assert.ok(agree >= 0.8, `agreement ${agree}`);
+  assert.ok(t.fp <= 1, `${t.fp} dense versions called Simpler: ${miss.join(' | ')}`);
+  assert.ok(t.tn >= 22, 'must keep calling the dense ones Short summary');
+});
 check('a hidden short version is in no list: not in the shown levels, and the hop sentence offers no quick link for it', () => {
   let hiddenDown = 0;
   for (const l of site.lessons.values()) {

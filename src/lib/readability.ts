@@ -174,3 +174,10 @@ export function avgSentenceWords(mdx: string, minWords = 30): number | undefined
   if (c.words < minWords || !c.sentences) return undefined;
   return c.words / c.sentences;
 }
+
+/** Reading grade and syllables per word of a short text (a short version is about 100 words, so the floor is 30). */
+export function readingStats(mdx: string, minWords = 30): { grade: number; sylPerWord: number; words: number } | undefined {
+  const c = textCounts(mdx);
+  if (c.words < minWords || !c.sentences) return undefined;
+  return { grade: 0.39 * (c.words / c.sentences) + 11.8 * (c.syllables / c.words) - 15.59, sylPerWord: c.syllables / c.words, words: c.words };
+}
