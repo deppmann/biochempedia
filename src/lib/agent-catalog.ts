@@ -3,21 +3,13 @@
    written after the build by scripts/agent-markdown.mjs). Feeds /catalog.json and /llms.txt. */
 import { getCollection } from './content';
 import { COURSES, unitsFor, courseHref } from '../data/courses';
+import { courseLevelLabel } from '../data/stages';
 import { wholeMinutes } from './reading-time';
 import REWRITTEN from '../data/recently-rewritten.json';
 import LINKS from '../data/lesson-links.json';
 import { SITE_ORIGIN } from './site-host.mjs';
 
 export const SITE = SITE_ORIGIN;
-
-const TIER_LEVEL: Record<string, string> = {
-  families: 'ages 5–10, with a parent or teacher',
-  highschool: 'grades 7–12',
-  foundation: 'first- and second-year university',
-  core: 'core university (third year)',
-  elective: 'university elective',
-  advanced: 'advanced university and graduate',
-};
 
 const rewritten = new Map((REWRITTEN as { slug: string; date: string }[]).map((r) => [r.slug, r.date]));
 /** "Before this" and "After this" from src/data/lesson-links.json (drafted offline by a model, then checked). */
@@ -41,7 +33,7 @@ export async function agentCatalog(): Promise<AgentCourse[]> {
   return COURSES.map((c) => {
     const mine = all.filter((l) => l.data.course === c.slug);
     return {
-      slug: c.slug, title: c.title, tagline: c.tagline, tier: c.tier, level: TIER_LEVEL[c.tier] ?? c.tier,
+      slug: c.slug, title: c.title, tagline: c.tagline, tier: c.tier, level: courseLevelLabel(c),
       mcat: !!c.mcat, url: SITE + courseHref(c.slug),
       units: unitsFor(c, mine).map((u) => ({
         name: u.name,

@@ -19,7 +19,7 @@
      opens on the reader's own rung with Hex on it, never on a deeper rung. One button shows the
      rest and stays in place.
    - A level with no lesson is one short line between two rungs, with the rails broken: honest and small. */
-import { LEVEL_KEYS, LEVEL_LABEL, LEVEL_SHORT, numWord, andList } from './hop-words.mjs';
+import { LEVEL_KEYS, levelLabel, levelShort, levelAt, rank1Subject, numWord, andList } from './hop-words.mjs';
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
@@ -52,13 +52,16 @@ const art = (kind, hex) => `<span class="hl-art" aria-hidden="true"><svg class="
  * @param {{ short?: string, name: string, rungs: Rung[] }} idea  rungs: { rank, slug, title, href, courseTitle, adds?, minutes?, time?, film?, questions?, sol? }
  */
 export function ladderRows(idea, also = []) {
+  // An idea taught only in psychology names its missing grade 7 rung "middle school" (see levelAt).
+  const allPsych = idea.rungs.length > 0 && idea.rungs.every((r) => r.subject === 'psychology') ? 'psychology' : undefined;
+  const at = (b) => (b === 1 ? levelAt(1, allPsych) : BAND_AT[b]);
   const ranks = [...new Set(idea.rungs.map((r) => r.rank))].sort((a, b) => a - b);
   const rows = [];
   ranks.forEach((rank, i) => {
     if (i > 0) {
       const missing = [];
       for (let b = BAND[ranks[i - 1]] + 1; b < BAND[rank]; b++) if (!also.includes(b)) missing.push(b);
-      if (missing.length) rows.push({ kind: 'gap', text: missing.length > 2 ? `No lesson on ${idea.short ?? 'this idea'} at the ${numWord(missing.length)} levels in between yet.` : `No lesson on ${idea.short ?? 'this idea'} ${andList(missing.map((b) => BAND_AT[b]), 'or')} yet.` });
+      if (missing.length) rows.push({ kind: 'gap', text: missing.length > 2 ? `No lesson on ${idea.short ?? 'this idea'} at the ${numWord(missing.length)} levels in between yet.` : `No lesson on ${idea.short ?? 'this idea'} ${andList(missing.map(at), 'or')} yet.` });
     }
     rows.push({ kind: 'level', rank, rungs: idea.rungs.filter((r) => r.rank === rank) });
   });
@@ -106,7 +109,7 @@ export function ladderHtml(idea, o = {}) {
     const href = from && !mine ? `/lessons/${r.slug}/?from=${from}` : r.href;
     const f = [];
     if (facts) {
-      if (r.courseTitle) f.push(esc(r.courseTitle));
+      if (r.courseTitle) f.push(esc(r.courseTitle) + (r.levelNote ? `, ${esc(r.levelNote)}` : ''));
       if (r.time) f.push(esc(r.time));
       else if (r.minutes) f.push(`about ${r.minutes} min in all`);
       if (r.film) f.push(`<a href="${esc(r.film.href)}" aria-label="film ${mmss(r.film.seconds)}: ${esc(r.film.title)}">film ${mmss(r.film.seconds)}</a>`);
@@ -125,11 +128,11 @@ export function ladderHtml(idea, o = {}) {
   const html = rows.map((row, i) => row.kind === 'gap'
     ? `<li class="hl-row hl-gap${gapFar(i) ? ' hl-far' : ''}">${art('gap')}<p class="hl-gap-t">${esc(row.text)}</p></li>`
     : `<li class="hl-row hl-level${row.rank === hereRank ? ' hl-here' : ''}${far(row.rank) ? ' hl-far' : ''}" data-hop-level="${LEVEL_KEYS[row.rank]}">${art(row.rank === hereRank ? 'here' : 'level', hex && row.rank === hereRank)}`
-      + `<div class="hl-text"><p class="hl-lvl">${esc(LEVEL_LABEL[row.rank])}${row.rank === hereRank && !here && hereLabel ? `<span class="hl-you"> · ${esc(hereLabel)}</span>` : ''}<span class="hl-you" data-hop-you hidden> · the level you chose</span></p>${row.rungs.map(lesson).join('')}</div></li>`).reverse().join('');
+      + `<div class="hl-text"><p class="hl-lvl">${esc(levelLabel(row.rank, rank1Subject(row.rungs)))}${row.rank === hereRank && !here && hereLabel ? `<span class="hl-you"> · ${esc(hereLabel)}</span>` : ''}<span class="hl-you" data-hop-you hidden> · the level you chose</span></p>${row.rungs.map(lesson).join('')}</div></li>`).reverse().join('');
 
   const n = numWord(levels.length);
   const all = windowed ? `<p class="hl-all"><button type="button" class="hl-all-btn" data-hl-all aria-expanded="false" data-more="Show all ${n} levels" data-fewer="Show fewer levels">Show all ${n} levels</button></p>` : '';
-  const playLink = play ? `<p class="hl-play"><a href="${esc(play.href)}">Play the ladder</a><span> · ${play.n} films, about ${play.minutes} min, from ${esc(LEVEL_SHORT[play.from])} to ${esc(LEVEL_SHORT[play.to])}. Each film waits for you to press play.</span></p>` : '';
+  const playLink = play ? `<p class="hl-play"><a href="${esc(play.href)}">Play the ladder</a><span> · ${play.n} films, about ${play.minutes} min, from ${esc(levelShort(play.from, rank1Subject(idea.rungs)))} to ${esc(levelShort(play.to, rank1Subject(idea.rungs)))}. Each film waits for you to press play.</span></p>` : '';
   return `<div class="hop-ladder hl-full${windowed ? ' hl-windowed' : ''}" data-hop-ladder="${esc(idea.id)}">${all}<ol class="hl-rows" aria-label="${esc(idea.name)}: lessons from the deepest level to the simplest">${html}</ol>${playLink}</div>`;
 }
 

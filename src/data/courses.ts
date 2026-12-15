@@ -49,8 +49,12 @@ export interface Course {
   /** Keep the framework visible while its lessons are being written. */
   keepEmptyUnits?: boolean;
   /** Grades 7–12 courses only: the step the course sits on in the depth ladder
-   *  (1 Life Science, grade 7; 2 Biology; 3 AP Biology). Defaults to 2. */
+   *  (1 Life Science, grade 7; 2 Biology; 3 AP Biology). Defaults to 2.
+   *  Psychology uses the same steps: 1 Brain and Behavior (middle school), 3 Psychology (AP level). */
   ladderStep?: 1 | 2 | 3;
+  /** A short level note shown after the band name, when the band alone undersells the course.
+   *  'AP level' on Psychology. Never an exam claim. */
+  levelNote?: string;
   /** One line under the title on the course page and on the homepage card. */
   tagline: string;
   /** A short paragraph for the course page. */
@@ -203,14 +207,16 @@ const COURSE_DEFINITIONS: Course[] = [
     subject: 'psychology',
     subjectStep: 3,
     tier: 'highschool',
+    ladderStep: 3,
+    levelNote: 'AP level',
     hidden: false,
     orderByUnits: true,
     keepEmptyUnits: true,
     mcat: false,
-    tagline: 'High school psychology, from research methods and cognition to social behavior and mental health.',
+    tagline: 'Psychology at AP level, from research methods and the brain to social behavior and mental health.',
     searchHint: 'Try “memory”, “conditioning”, “personality”…',
     blurb:
-      'A high school psychology course aligned to the APA national standards. It begins with evidence and research design, then studies biological bases, sensation, cognition, development, learning, motivation, personality, social psychology and mental health care.',
+      'A high school psychology course taught at AP level, aligned to the APA national standards. It begins with evidence and research design, then studies biological bases, sensation, cognition, development, learning, motivation, personality, social psychology and mental health care.',
     units: [
       { name: 'Scientific Inquiry and Research Methods', slugs: ['psychology-as-science', 'research-designs-in-psychology', 'distributions-significance-replication', 'psychological-research-ethics'] },
       { name: 'Biological Bases, Sensation and Consciousness', slugs: ['neurons-synapses-brain-organization', 'genes-environment-neuroplasticity', 'sensory-thresholds-and-systems', 'sleep-dreams-circadian-rhythms', 'altered-states-and-drugs'] },
