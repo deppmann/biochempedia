@@ -5,9 +5,8 @@ course: "ecology-evolution"
 courseChapter: "Ecology and Evolution · Unit 3: Environments and populations"
 order: 515
 summary: >-
-  A region can keep a species even though no patch keeps its population, as long as the
-  colonization rate c is greater than the extinction rate e: in the Levins model occupancy then
-  settles at p* = 1 − e/c, where patches refounded balance patches lost. This lesson builds that ledger, breaks dispersal into its stages, adds
+  In the Levins model, a species can persist regionally even if no local population lasts, provided the colonization rate c exceeds the local extinction rate e.
+  If any patches are occupied under those conditions, occupancy approaches p* = 1 − e/c, where patch gains balance losses. This lesson builds that ledger, breaks dispersal into its stages, adds
   Pulliam's sources and sinks and the rescue effect, reads corridor experiments at their own
   scale, and works through occupancy and mark-recapture estimates. Afterwards you can compute an
   equilibrium occupied fraction, a Lincoln-Petersen and Chapman abundance estimate, and the chance
@@ -363,15 +362,27 @@ import LessonFigure from '../../../components/LessonFigure.astro';
 import EquationCard from '../../../components/EquationCard.astro';
 import LessonFilm from '../../../components/LessonFilm.astro';
 
-The first film showed how a region outlasts its ponds. It left out three things: how fast a network is lost once the balance tips, what sets the two rates, and how to measure them on animals that hide. **Visit a pond three times, hear no toads, and you still cannot say it is empty.** [Population growth](/lessons/population-growth/) asked whether one population grows (its growth factor per time step, lambda, above or below 1) and [demography](/lessons/demography/) estimated its birth and survival rates; here the question moves up to a region of patches.
+**Visit a pond three times, hear no toads, and you still cannot say it is empty.** In [population growth](/lessons/population-growth/), a growth factor per time step (λ) above 1 means growth and below 1 means decline. [Demography](/lessons/demography/) estimated birth and survival rates. Can a region stay occupied?
 
-> **The one idea.** A region can keep a species even though no patch keeps its population, as long as colonization beats extinction: the **colonization rate c is greater than the extinction rate e**. Then the fraction of patches occupied, p, settles at **p\* = 1 − e/c**, the level where patches refounded balance patches lost.
+> **The one idea.** In the Levins model, a species can persist regionally even if no local population lasts, provided the colonization rate c exceeds the local extinction rate e.
 >
-> *Scope:* this is the deterministic Levins model: many identical, equally reachable patches, constant rates, no attention to how many animals each patch holds. There p\* is the long-run occupied fraction, not a fixed set of ponds. A real, finite network only wanders near p\* for a while: once every patch is empty it stays empty, so a small network can eventually lose every patch by chance even when c is greater than e.
+> What sets the rates of gain and loss?  
+> How fast does a network decline when losses take over?  
+> How can we measure both rates when animals hide?
+
+*Scope:* this is the deterministic Levins model: many identical, equally reachable patches, constant rates, no attention to how many animals each patch holds.
 
 ## The ledger: colonization against extinction
 
-For the first film's **metapopulation**, local populations linked by dispersal across hostile ground, Richard Levins (1969) wrote the occupied-or-empty bookkeeping as a ledger:
+**Colonization** occurs when arrivals establish a population in an empty patch. **Local extinction** is the loss of a patch’s population.
+
+**Occupancy** (p) is the fraction of patches occupied. If any patches are occupied and the colonization rate c exceeds the local extinction rate e, occupancy approaches **p\* = 1 − e/c**, where patch gains balance losses. Which ponds are occupied can change.
+
+A finite network may fluctuate near p\* for a while. But once every patch is empty it stays empty, so a small network can eventually lose every patch by chance even when c is greater than e.
+
+**Dispersal** is movement from a birthplace or previous breeding site to a new breeding site. A **metapopulation** consists of local populations of one species linked by dispersal, sometimes across hostile ground. In Levins’ model, each can die out and be refounded.
+
+Richard Levins (1969) modeled metapopulation occupancy:
 
 <EquationCard
   purpose="How fast the fraction of occupied patches changes: colonization adds patches, extinction removes them."
@@ -417,12 +428,12 @@ Occupancy stops changing, at its **equilibrium**, when the two terms balance:
   </Fragment>
 </EquationCard>
 
-**Predict.** A network sits at p\* = 0.75, with c = 0.4 and e = 0.1 per year. If e rises to 0.4, equal to c, the first film showed that no equilibrium above zero is left. Will the network be gone within two or three years?
+**Predict.** A network sits at p\* = 0.75, with c = 0.4 and e = 0.1 per year. If e rises to 0.4, equal to c, the equilibrium formula gives p\* = 0, so no equilibrium above zero is left. Will the network be gone within two or three years?
 
 <details>
 <summary>Check your prediction</summary>
 
-No. The ledger becomes dp/dt = −0.4 p², so occupancy falls at 0.4 × 0.75² = 0.225 per year at first, and the slide slows as fewer patches are left: about 0.47 is still occupied after 2 years, 0.39 after 3, and about one patch in five (0.19) after 10. Falling from 0.75 to 0.05 takes about 47 years here, against about 5.5 years if e were 0.8. Once e is at or above c, the closer e is to c, the slower the slide (working in Going deeper).
+No. The ledger becomes dp/dt = −0.4 p², so occupancy falls at 0.4 × 0.75² = 0.225 per year at first, and the slide slows as fewer patches are left: about 0.47 is still occupied after 2 years, 0.39 after 3, and about one patch in five (0.19) after 10. Falling from 0.75 to 0.05 takes about 47 years here, against about 5.5 years if e were 0.8. Once e is at or above c, the closer e is to c, the slower the slide.
 
 </details>
 
@@ -432,11 +443,11 @@ So a network at or just past its threshold can keep occupied patches for years: 
 
 ## What sets the rates: dispersal, sources and rescue
 
-**Dispersal** is movement from where an individual was born, or last bred, to where it breeds next. It is what c is made of, in three stages that can be measured separately: **departure**, **transfer** across the landscape, and **settlement**. They need not share causes: in the Glanville fritillary butterfly in the Åland Islands of Finland, the factors that explained departure explained little of the variation in how far butterflies went (DiLeo and colleagues, 2022). Dispersal is not **migration**, a seasonal round trip: a migrating warbler returns to the same areas each year; a dispersing one changes where it breeds, and it may move again later. Dispersal also carries genes, the gene flow of [drift, gene flow and competing explanations](/lessons/drift-gene-flow-explanations/), with the arithmetic in [population genetics](/lessons/population-genetics/).
+Dispersal contributes to c, but colonization also requires establishment. Dispersal has three stages that can be measured separately: departure, transfer across the landscape, and settlement. They need not share causes. In Åland’s Glanville fritillaries, factors predicting departure explained little variation in straight-line distance between patches. Dispersal is not **migration**, a seasonal round trip: a migrating warbler returns to the same areas each year; a dispersing one changes where it breeds, and it may move again later. Dispersal also carries genes, the gene flow of [drift, gene flow and competing explanations](/lessons/drift-gene-flow-explanations/), with the arithmetic in [population genetics](/lessons/population-genetics/).
 
 <LessonFigure src="/figures/spatial-populations/dispersal-three-stages.webp" width={1200} height={800} alt="AI-generated illustration: a butterfly leaves one of a string of ponds, crosses fields along a dashed path, and settles at another pond, numbered departure, transfer and settlement; two small insets contrast one-way dispersal with a two-way seasonal migration." caption="Dispersal has three stages that can be measured separately: departure, transfer and settlement. Migration is a seasonal round trip; dispersal changes where an animal breeds." />
 
-Levins treats every patch as equal. H. Ronald Pulliam (1988), in a different kind of model that follows births and deaths rather than occupied patches, let habitats differ. Each habitat keeps its own ledger: births and immigrants (arrivals) in, deaths and emigrants (departures) out. In a **source**, local births exceed local deaths, and the surplus emigrates. In a **sink**, local reproduction does not make up for local mortality, and the population persists only because immigrants keep arriving.
+Levins treats every patch as equal. H. Ronald Pulliam (1988), in a different kind of model that follows births and deaths rather than occupied patches, let habitats differ. Each habitat keeps its own ledger: births and immigrants (arrivals) in, deaths and emigrants (departures) out. In a **source**, local births exceed local deaths, and the surplus emigrates. In a sink, local reproduction does not make up for local mortality, and the population persists only because immigrants keep arriving.
 
 **Predict.** A meadow holds the most butterflies of any patch in the region, year after year. Is it a source?
 
@@ -449,14 +460,14 @@ You cannot tell from the count. A sink fed by a strong source can be full of ani
 
 <LessonFigure src="/figures/spatial-populations/source-sink-flow.webp" width={1200} height={800} alt="AI-generated illustration: a modest source patch sends a gold arrow of immigrants to a more crowded sink patch; two small balances show births outweighing deaths in the source and deaths outweighing births in the sink." caption="A source exports its surplus; a sink persists only because immigrants keep arriving, so it can be full of animals. Abundance does not label a source; birth and death rates do." />
 
-Two ways movement keeps patches occupied, often confused:
+Recolonization or rescue effect? Was the patch empty when immigrants arrived?
 
 | | What movement does | Where it enters the ledger |
 |---|---|---|
 | **Recolonization** | refounds a patch after its population has gone | the colonization term, c p (1 − p) |
 | **Rescue effect** (Brown and Kodric-Brown, 1977) | immigrants join a population that is still present and lower its chance of dying out | lowers e for patches that receive immigrants; the basic Levins model leaves it out |
 
-Linking patches with **corridors**, strips of habitat between them, can raise c; where immigrants rescue populations that are still present, it can also lower e. But a corridor adds habitat area as well as connection, so an experiment must pull the two apart (design problem below). Connectivity does not help in every model (Going deeper).
+Linking patches with **corridors**, strips of habitat between them, can raise c; where immigrants rescue populations that are still present, it can also lower e. But a corridor adds habitat area as well as connection, so an experiment must pull the two apart (design problem below). Connectivity does not help in every model.
 
 A sink, a rescued population, a corridor that raises c: each claim rests on knowing which patches are occupied, year by year, and that starts with whether the species was there at all.
 
@@ -464,14 +475,14 @@ A sink, a rescued population, a corridor that raises c: each claim rests on know
 
 ## Two kinds of zero: occupancy
 
-The second film's repeat visits estimate occupancy within one season: the same kind of quantity as p in the Levins model, now measured in the field. It left out time. Across years, colonization and extinction are read from which sites switch between occupied and empty, and there the same zeros do more damage.
+If each site stays occupied or empty all season, repeat visits help estimate occupancy and detection probability, the chance of detecting the species per visit if present. Between years, a site’s true shift from empty to occupied means colonization. The reverse means local extinction. What if observers miss the species?
 
 **Predict.** A survey team scores every 000 history (no detection on any of three visits) as an absence, year after year. Will the network look more or less occupied, and more or less changeable, than it is?
 
 <details>
 <summary>Check your prediction</summary>
 
-Less occupied and more changeable. A missed population is scored as a local extinction, and finding it again as a colonization, so both transitions look more frequent while occupancy looks lower than it is. An illustration in yearly probabilities: empty ponds are colonized with probability 0.3 and occupied ones lost with probability 0.1, keeping three ponds in four occupied. If detection is 0.3 on each of three visits a year, independently, an occupied pond is missed on all three with probability 0.7³ = 0.343. Apparent extinction is the true 0.1 plus surviving populations missed, 0.9 × 0.343: about 0.41, four times the truth. Apparent colonization comes out near 0.40, and only 0.75 × (1 − 0.343), about 0.49, of ponds show a detection. This is error in the record, not a measure of how near the network is to collapse. **Dynamic occupancy models**, which estimate detection alongside colonization and extinction, correct for this; their yearly probabilities are field counterparts of c and e, not the same numbers (Going deeper).
+Less occupied and more changeable. A missed population is scored as a local extinction, and finding it again as a colonization, so both transitions look more frequent while occupancy looks lower than it is. An illustration in yearly probabilities: empty ponds are colonized with probability 0.3 and occupied ones lost with probability 0.1, keeping three ponds in four occupied. If detection is 0.3 on each of three visits a year, independently, an occupied pond is missed on all three with probability 0.7³ = 0.343. Apparent extinction is the true 0.1 plus surviving populations missed, 0.9 × 0.343: about 0.41, four times the truth. Apparent colonization comes out near 0.40, and only 0.75 × (1 − 0.343), about 0.49, of ponds show a detection. This is error in the record, not a measure of how near the network is to collapse. **Dynamic occupancy models**, which estimate detection alongside colonization and extinction, correct for this; their yearly probabilities are field counterparts of c and e, not the same numbers.
 
 </details>
 
@@ -523,7 +534,7 @@ Too high: trap-shy marked animals are under-represented in the second catch, so 
 
 </details>
 
-Movement also breaks closure. Traditional live-encounter mark-recapture estimates **apparent survival**, the chance an animal is alive *and still in the study area*: one that emigrated permanently looks exactly like one that died, so the dispersal that keeps a metapopulation going blurs the death rates a source-sink claim needs.
+Movement also breaks closure. Traditional live-encounter mark-recapture estimates [apparent survival](/lessons/demography/), the chance of surviving an interval without permanently leaving the study area. Among marked animals, one that emigrated permanently looks exactly like one that died, so the dispersal that keeps a metapopulation going blurs the death rates a source-sink claim needs.
 
 ### Design problem
 
@@ -552,7 +563,7 @@ Gonzalez and colleagues (1998) worked with moss on limestone rocks in Derbyshire
 
 ### Dispersal stages and migration
 
-DiLeo and colleagues (2022) reconstructed Glanville fritillary dispersal by genetic assignment across five years and 232 habitat patches, and also found no effect of distance on survival after settling. Migration varies too: in some insects, such as painted lady butterflies, the cycle is completed over several generations.
+Over five years across 232 patches on Finland’s Åland Islands, DiLeo and colleagues (2022) genetically assigned only 20% to 44% of Glanville fritillary larval families to source patches annually. Factors that strongly predicted departure explained little variation in straight-line distance between patches. Distance did not predict overwinter survival of dispersers’ larval nests across four winters (2009 to 2012). Migration varies too: in some insects, such as painted lady butterflies, the cycle is completed over several generations.
 
 ### Small networks can be lost by chance
 
