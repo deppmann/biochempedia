@@ -8,6 +8,7 @@
 import type { APIRoute } from 'astro';
 import { getCollection } from '../../lib/content';
 import { courseOf } from '../../data/courses';
+import { shownLevels } from '../../lib/hop';
 import { helperAllowed, levelLabel, parseCers } from '../../lib/helper-lesson.mjs';
 
 export async function getStaticPaths() {
@@ -25,7 +26,7 @@ export const GET: APIRoute = async ({ props }) => {
     course: course.slug,
     courseTitle: course.title,
     level: levelLabel(course),
-    explainLevels: d.explainLevels.map((l) => ({ level: l.level, label: l.label, text: l.text })),
+    explainLevels: (await shownLevels(d.slug, d.explainLevels)).map((l) => ({ level: l.level, label: l.label, text: l.text })),
     cers: parseCers(entry.body ?? ''),
   };
   return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });

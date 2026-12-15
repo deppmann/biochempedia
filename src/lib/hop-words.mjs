@@ -174,11 +174,8 @@ export function edgeLines(mask, subject) {
 /* Every lesson carries short explanations of itself at other levels (frontmatter explainLevels,
    written once, offline). Which one is "one level simpler" and "one level deeper" for a lesson at
    each level; the simpler one opens in place under the hop sentence. */
-/* OFF: waits on Chris. When true, a short version that does not read at least two grades easier than
-   its lesson is offered as "Short version" instead of under "Simpler" (src/lib/hop.ts passes
-   quickNotSimpler to lessonSentence). On 2026-11-23 that was 337 of 349 lessons, so it is a
-   site-wide wording change; the list is production/short-versions-not-simpler.json. */
-export const RELABEL_NOT_SIMPLER = false;
+/* Which short versions are offered, and under which word, is decided by three gates (src/lib/short-gates.mjs):
+   a catalog-like text is hidden, the rest of the one-level-down versions are "Simpler" or "Short summary". */
 export const QUICK_DOWN = [null, null, 'grade7', 'highschool', 'highschool', 'highschool', 'college'];
 /** A course whose level sits above its stage's usual one: AP Biology is a high school course taught one
  *  step above high school Biology, so its short simpler version is the high school one, not grade 7. */
@@ -250,12 +247,13 @@ export function authoredLinks(slug, lessons) {
  *
  * @param {any[]} hops api.hops(slug): one entry per idea the lesson teaches, main idea first
  * @param {{ slug: string, title?: string, rank: number, courseTitle: string, explainLevels?: { level: string }[],
- *   authored?: { down: Near[], up: Near[] }, quickNotSimpler?: boolean, course?: string,
+ *   authored?: { down: Near[], up: Near[] }, quickStatus?: 'simpler' | 'summary', course?: string,
  *   subject?: string, levelNote?: string, subjectOf?: (slug: string) => string | undefined }} lesson
  *   subject, subjectOf: psychology lessons at grade 7 read "middle school" (see levelShort).
  *   levelNote: the course's level note ("AP level"); the teaches line then ends "(AP)".
- *   quickNotSimpler: the short version does not read at least two grades easier than the lesson
- *   (simplerCheck in src/lib/readability.ts). It is then offered as a "Short version", never under "Simpler".
+ *   quickStatus: what the relative test (relativeTest in src/lib/short-gates.mjs) says of the short version one
+ *   level down: 'simpler' (the default) or 'summary'. A summary is offered as "Short summary", never under "Simpler".
+ *   A short version that the catalog screen hides is not in explainLevels here at all (hop.ts removes it).
  */
 export function lessonSentence(hops, lesson) {
   const ideas = hops;
@@ -314,13 +312,13 @@ export function lessonSentence(hops, lesson) {
       : lesson.rank <= 2 ? `This lesson teaches ${what} at ${own} level${lesson.levelNote && lesson.rank === 2 ? ' (AP)' : ''}.`
       : tight >= 3 ? `This lesson teaches ${what} (${own}).` : `This lesson teaches ${what} in ${lesson.courseTitle}, ${COURSE_KIND[lesson.rank]}.` }];
     const QN = quickName(quickDown, mine) ?? [];
-    const plainShort = Boolean(lesson.quickNotSimpler);
+    const plainShort = lesson.quickStatus === 'summary';
     const quick = !quickDown ? undefined
       : plainShort ? { t: tight >= 5 ? 'read it here' : `read the ${QN[1]} version here`, quick: quickDown }
       : { t: tight >= 5 ? 'read a short version here' : `read a short ${QN[1]} version here`, quick: quickDown };
-    // A short version that is no easier to read than the lesson is short, not simpler: it gets its
-    // own label, after the simpler lesson when there is one.
-    const shortSegs = quick && plainShort ? [{ t: 'Short version:', k: 'dir', short: true }, { t: ' ' }, quick, { t: '.' }] : null;
+    // A short version that fails the relative test is a summary, not simpler: it gets its own label,
+    // after the simpler lesson when there is one.
+    const shortSegs = quick && plainShort ? [{ t: 'Short summary:', k: 'dir', short: true }, { t: ' ' }, quick, { t: '.' }] : null;
     // A college reader whose only simpler lesson is an activity for young children gets the short
     // version here; the activity is on the ladder.
     if (down && !(down.near.rank === 0 && lesson.rank >= 3 && quick)) {

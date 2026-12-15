@@ -231,14 +231,13 @@ check('the short version offered in place exists in that lesson', () => {
   }
 });
 /* The fault (antigen-receptors-and-checkpoints): "Simpler: … read a short college version here"
-   opened a short version as dense as the lesson. A short version that does not read easier is
-   offered as a "Short version", never under "Simpler". The page does this only when
-   RELABEL_NOT_SIMPLER (hop-words.mjs) is on; it is off, waiting on Chris. The wording is tested
-   here with the flag passed by hand, so it is ready either way. */
-check('with the flag passed, a short version that is not easier to read is a "Short version", never "Simpler"; without it the wording is unchanged', () => {
-  for (const x of sentences) assert.ok(!x.lines.some(([, , text]) => /Short version:/.test(text)), `${x.l.slug}: no relabel without the flag`);
+   opened a short version as dense as the lesson. The relative test (src/lib/short-gates.mjs) now decides
+   it per lesson; a short version that fails it is offered as a "Short summary", never under "Simpler".
+   The wording is tested here with the status passed by hand, for every lesson. */
+check('a short version that fails the relative test is a "Short summary", never "Simpler"; by default the wording is unchanged', () => {
+  for (const x of sentences) assert.ok(!x.lines.some(([, , text]) => /Short summary:/.test(text)), `${x.l.slug}: no relabel without the status`);
   for (const x of sentences) {
-    const s = lessonSentence(api.hops(x.l.slug), { slug: x.l.slug, title: x.l.title, rank: x.l.rank, course: x.l.course, courseTitle: x.l.courseTitle, explainLevels: x.l.fm.explainLevels, authored: x.authored, quickNotSimpler: true, ...facts(x.l) });
+    const s = lessonSentence(api.hops(x.l.slug), { slug: x.l.slug, title: x.l.title, rank: x.l.rank, course: x.l.course, courseTitle: x.l.courseTitle, explainLevels: x.l.fm.explainLevels, authored: x.authored, quickStatus: 'summary', ...facts(x.l) });
     assert.ok(s.length <= SENTENCE_MAX, `${x.l.slug}: ${s.length} characters`);
     const segs = s.lines.simpler ?? [];
     const at = segs.findIndex((g) => g.quick);
@@ -246,10 +245,10 @@ check('with the flag passed, a short version that is not easier to read is a "Sh
     const text = plain(segs);
     assert.deepEqual(faults(text), [], `${x.l.slug}: ${text}`);
     assert.ok(!/read a short|, or /.test(text), `${x.l.slug}: ${text}`);
-    assert.ok(segs[at - 2]?.t === 'Short version:' && segs[at - 2].k === 'dir', `${x.l.slug}: the short version has its own label: ${text}`);
+    assert.ok(segs[at - 2]?.t === 'Short summary:' && segs[at - 2].k === 'dir', `${x.l.slug}: the short summary has its own label: ${text}`);
     // "Simpler:" stays only when a simpler lesson is linked.
     assert.equal(text.startsWith('Simpler:'), segs.some((g) => g.href), `${x.l.slug}: ${text}`);
-    assert.ok(/^(Simpler: .+\. )?Short version: read (it|the [a-z0-9 ]+ version) here\.$/.test(text), `${x.l.slug}: ${text}`);
+    assert.ok(/^(Simpler: .+\. )?Short summary: read (it|the [a-z0-9 ]+ version) here\.$/.test(text), `${x.l.slug}: ${text}`);
   }
 });
 check('one idea is named: the lesson\u2019s main idea, the first in the graph\u2019s record, by its short name', () => {
