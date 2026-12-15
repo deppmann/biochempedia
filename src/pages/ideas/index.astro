@@ -9,7 +9,7 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import '../../styles/hop.css';
 import { allIdeas, areas } from '../../lib/hop';
-import { levelCount, ranksOf } from '../../lib/hop-words.mjs';
+import { levelCount, ranksOf, rank1Subject } from '../../lib/hop-words.mjs';
 import Ladder from '../../components/hop/Ladder.astro';
 import { graph } from '../../lib/topic-graph';
 
@@ -51,20 +51,20 @@ void graph;
           <summary>{g.name} <span class="ideas-area-n">{g.ideas.length} {g.ideas.length === 1 ? 'idea' : 'ideas'}{g.many.length > 0 && g.one.length > 0 && `, ${g.many.length} at two or more levels`}</span></summary>
           {g.many.length > 0 && (
             <ul class="ideas-list ideas-list-many">
-              {g.many.map((i) => <li><Ladder size="tiny" mask={i.mask} /><a href={`/ideas/${i.id}/`}>{i.name}</a><span>{levelCount(i.mask)}</span></li>)}
+              {g.many.map((i) => <li><Ladder size="tiny" mask={i.mask} /><a href={`/ideas/${i.id}/`}>{i.name}</a><span>{levelCount(i.mask, rank1Subject(i.rungs))}</span></li>)}
             </ul>
           )}
           {g.one.length > 0 && g.many.length > 0 && (
             <details class="ideas-one">
               <summary>Also in this area ({g.one.length} taught at one level so far)</summary>
               <ul class="ideas-list">
-                {g.one.map((i) => <li><a href={`/ideas/${i.id}/`}>{i.name}</a><span>{levelCount(i.mask)}</span></li>)}
+                {g.one.map((i) => <li><a href={`/ideas/${i.id}/`}>{i.name}</a><span>{levelCount(i.mask, rank1Subject(i.rungs))}</span></li>)}
               </ul>
             </details>
           )}
           {g.one.length > 0 && g.many.length === 0 && (
             <ul class="ideas-list">
-              {g.one.map((i) => <li><a href={`/ideas/${i.id}/`}>{i.name}</a><span>{levelCount(i.mask)}</span></li>)}
+              {g.one.map((i) => <li><a href={`/ideas/${i.id}/`}>{i.name}</a><span>{levelCount(i.mask, rank1Subject(i.rungs))}</span></li>)}
             </ul>
           )}
         </details>

@@ -10,7 +10,7 @@
  */
 import assert from 'node:assert/strict';
 import { loadGraphSite, coreSite, readGraph, makeTopicGraph } from './topic-graph/lib.mjs';
-import { inSentence, lessonSentence, authoredLinks, plain, stepNote, levelNote, gapLine, taughtAt, shownAt, levelCount, edgeLines, compactLine, maskOf, ranksOf, SENTENCE_MAX, LEVEL_SHORT, LEVEL_LABEL, QUICK_NAME, andList } from '../src/lib/hop-words.mjs';
+import { inSentence, lessonSentence, authoredLinks, plain, stepNote, levelNote, gapLine, taughtAt, shownAt, levelCount, edgeLines, compactLine, maskOf, ranksOf, SENTENCE_MAX, LEVEL_SHORT, LEVEL_LABEL, QUICK_NAME, andList, levelShort, levelLabel, levelAt, rank1Subject, quickName } from '../src/lib/hop-words.mjs';
 import { ladderHtml, ladderGlyph, ladderRows } from '../src/lib/hop-ladder.mjs';
 import { buildIndex, search, stem, oneSlip, solCode } from '../src/lib/hop-search.mjs';
 
@@ -21,6 +21,10 @@ const site = await loadGraphSite();
 const graph = readGraph();
 const api = makeTopicGraph(graph, coreSite(site));
 const lessons = [...site.lessons.values()];
+/* Psychology's grade 7 course reads "middle school"; Psychology carries the level note "AP level" (2026-12-14). */
+const courseBy = new Map(site.COURSES.map((c) => [c.slug, c]));
+const subjectOfSlug = (slug) => { const c = courseBy.get(site.lessons.get(slug)?.course); return c ? (c.subject ?? 'biology') : undefined; };
+const facts = (l) => ({ subject: subjectOfSlug(l.slug), levelNote: courseBy.get(l.course)?.levelNote, subjectOf: subjectOfSlug });
 
 /** What is wrong with a sentence a reader will see. [] when it reads cleanly. */
 function faults(text) {
@@ -42,7 +46,7 @@ function levelTwice(line) {
 
 const sentences = lessons.map((l) => {
   const authored = authoredLinks(l.slug, site.lessons);
-  const s = lessonSentence(api.hops(l.slug), { slug: l.slug, title: l.title, rank: l.rank, course: l.course, courseTitle: l.courseTitle, explainLevels: l.fm.explainLevels, authored });
+  const s = lessonSentence(api.hops(l.slug), { slug: l.slug, title: l.title, rank: l.rank, course: l.course, courseTitle: l.courseTitle, explainLevels: l.fm.explainLevels, authored, ...facts(l) });
   const lines = ['teaches', 'simpler', 'deeper', 'next'].filter((k) => s.lines[k]).map((k) => [k, s.lines[k], plain(s.lines[k])]);
   return { l, s, authored, lines, ideas: api.hops(l.slug).map((h) => h.id) };
 });
@@ -192,17 +196,17 @@ check('among hand-picked links at the nearest level, one on the named idea\u2019
   }
 });
 check('the level is always said: the lesson\u2019s own, and each linked lesson\u2019s in brackets (or first, when the linked lesson shares this page\u2019s title)', () => {
-  const lvl = new RegExp(`\\((${LEVEL_SHORT.join('|')}|a hands-on activity)[;,)]|: the [a-z0-9 -]+ (version|activity for ages 5 to 10)`);
+  const lvl = new RegExp(`\\((${LEVEL_SHORT.join('|')}|middle school|a hands-on activity)[;,)]|: the [a-z0-9 -]+ (version|activity for ages 5 to 10)`);
   for (const x of sentences) {
-    if (x.l.rank > 0) assert.match(x.lines[0][2], /grade 7|high school|college|graduate/, x.l.slug);
+    if (x.l.rank > 0) assert.match(x.lines[0][2], /grade 7|middle school|high school|college|graduate/, x.l.slug);
     for (const [k, segs, text] of x.lines) if (target(segs)) assert.match(text, lvl, `${x.l.slug} ${k}`);
   }
 });
 check('the sentence never says "nothing at a level" when the page links a lesson there', () => {
   for (const x of sentences) for (const [, , text] of x.lines) {
-    const m = /nothing (at grade 7|at high school|at college level) yet/.exec(text);
+    const m = /nothing (at grade 7|at middle school|at high school|at college level) yet/.exec(text);
     if (!m) continue;
-    const band = { 'at grade 7': [1], 'at high school': [2], 'at college level': [3, 4, 5] }[m[1]];
+    const band = { 'at grade 7': [1], 'at middle school': [1], 'at high school': [2], 'at college level': [3, 4, 5] }[m[1]];
     const there = [...api.hops(x.l.slug).flatMap((i) => [...i.downAll, ...i.upAll]), ...x.authored.down, ...x.authored.up].filter((r) => band.includes(r.rank));
     assert.deepEqual(there.map((r) => r.slug), [], `${x.l.slug}: ${text}`);
   }
@@ -211,7 +215,7 @@ check('ages 5 to 10: an activity, one next lesson, taken from the guide\u2019s o
   for (const x of sentences.filter((y) => y.l.rank === 0)) {
     assert.match(x.lines[0][2], /^An activity for ages 5 to 10 about .+\.$/);
     assert.ok(!x.s.lines.simpler && !x.s.lines.deeper, x.l.slug);
-    if (x.s.lines.next) assert.match(plain(x.s.lines.next), /^Next, for an older child: .+ \((grade 7|high school)\)\.$/);
+    if (x.s.lines.next) assert.match(plain(x.s.lines.next), /^Next, for an older child: .+ \((grade 7|middle school|high school)\)\.$/);
     const step = (x.l.activity?.stepUp ?? []).filter((s) => site.lessons.has(s));
     if (step.length) assert.ok(step.includes(target(x.s.lines.next)?.slug), `${x.l.slug}: the next lesson is not in its step up`);
   }
@@ -234,7 +238,7 @@ check('the short version offered in place exists in that lesson', () => {
 check('with the flag passed, a short version that is not easier to read is a "Short version", never "Simpler"; without it the wording is unchanged', () => {
   for (const x of sentences) assert.ok(!x.lines.some(([, , text]) => /Short version:/.test(text)), `${x.l.slug}: no relabel without the flag`);
   for (const x of sentences) {
-    const s = lessonSentence(api.hops(x.l.slug), { slug: x.l.slug, title: x.l.title, rank: x.l.rank, course: x.l.course, courseTitle: x.l.courseTitle, explainLevels: x.l.fm.explainLevels, authored: x.authored, quickNotSimpler: true });
+    const s = lessonSentence(api.hops(x.l.slug), { slug: x.l.slug, title: x.l.title, rank: x.l.rank, course: x.l.course, courseTitle: x.l.courseTitle, explainLevels: x.l.fm.explainLevels, authored: x.authored, quickNotSimpler: true, ...facts(x.l) });
     assert.ok(s.length <= SENTENCE_MAX, `${x.l.slug}: ${s.length} characters`);
     const segs = s.lines.simpler ?? [];
     const at = segs.findIndex((g) => g.quick);
@@ -259,7 +263,7 @@ check('one idea is named: the lesson\u2019s main idea, the first in the graph\u2
 check('school lessons name their level; college lessons name their course', () => {
   for (const x of sentences) {
     if (x.l.rank >= 3 && x.s.tight < 3) assert.ok(x.lines[0][2].includes(` in ${x.l.courseTitle}`), x.l.slug);
-    else if (x.l.rank > 0 && x.l.rank <= 2) assert.ok(x.lines[0][2].endsWith(`${LEVEL_SHORT[x.l.rank]} level.`), x.l.slug);
+    else if (x.l.rank > 0 && x.l.rank <= 2) assert.ok(x.lines[0][2].endsWith(`${levelShort(x.l.rank, subjectOfSlug(x.l.slug))} level${x.l.course === 'psychology' && x.s.tight < 4 ? ' (AP)' : ''}.`), x.l.slug);
   }
 });
 check(`the closed sentence fits four phone lines: at most ${SENTENCE_MAX} characters in all`, () => {
@@ -339,6 +343,45 @@ check('"Play the ladder" states its size and its end', () => {
 check('level labels: seven, none ranks a reader', () => {
   assert.equal(LEVEL_SHORT.length, 7); assert.equal(LEVEL_LABEL.length, 7);
   assert.equal(andList(['a']), 'a'); assert.equal(andList(['a', 'b', 'c']), 'a, b and c');
+});
+
+check('psychology: grade 7 reads "middle school", Psychology reads "AP level", and no other course changes (2026-12-14)', () => {
+  assert.equal(levelShort(1), 'grade 7'); assert.equal(levelShort(1, 'biology'), 'grade 7');
+  assert.equal(levelShort(1, 'psychology'), 'middle school'); assert.equal(levelShort(2, 'psychology'), 'high school');
+  assert.equal(levelLabel(1, 'psychology'), 'Middle school'); assert.equal(levelAt(1, 'psychology'), 'at middle school');
+  assert.equal(gapLine('x', [1], 'psychology'), 'No lesson on x at middle school yet.');
+  assert.equal(gapLine('x', [1]), 'No lesson on x at grade 7 yet.');
+  assert.equal(taughtAt(maskOf([1, 2]), 'psychology'), 'Taught at two levels: middle school and high school.');
+  assert.equal(stepNote(0, 2, 'psychology'), 'nothing at middle school yet');
+  assert.equal(compactLine({ name: 'Memory', mask: maskOf([1, 2]), here: 2, subject: 'psychology' }), 'Memory, high school. Also at: middle school.');
+  assert.equal(rank1Subject([{ rank: 1, subject: 'psychology' }, { rank: 2, subject: 'biology' }]), 'psychology');
+  assert.equal(rank1Subject([{ rank: 1, subject: 'psychology' }, { rank: 1, subject: 'biology' }]), undefined, 'a rung shared with Life Science keeps "grade 7"');
+  assert.deepEqual(quickName('grade7', 'psychology'), ['The middle school version', 'middle school']);
+  assert.deepEqual(quickName('grade7'), QUICK_NAME.grade7);
+  const sub = (slug) => subjectOfSlug(slug);
+  for (const x of sentences) {
+    const text = x.lines.map((l) => l[2]).join(' ');
+    if (sub(x.l.slug) === 'psychology' && /grade 7/.test(text)) {
+      // "grade 7" is right only beside a linked lesson from another subject (a Life Science lesson).
+      const linked = x.lines.flatMap(([, segs]) => segs.filter((g) => g.href).map((g) => /\/lessons\/([^/]+)\//.exec(g.href)[1]));
+      assert.ok(linked.some((l) => sub(l) !== 'psychology'), `${x.l.slug} says "grade 7" for a psychology lesson: ${text}`);
+    }
+    if (x.l.course === 'brain-and-behavior') assert.match(x.lines[0][2], /middle school/, x.l.slug);
+    if (x.l.course === 'life-science') assert.ok(/grade 7/.test(x.lines[0][2]) && !/middle school/.test(text), `${x.l.slug}: ${text}`);
+    if (x.l.course === 'ap-biology') assert.ok(!/\(AP\)/.test(text), x.l.slug);
+    if (x.l.course !== 'psychology') assert.ok(!/\(AP\)/.test(x.lines[0][2]), x.l.slug);
+  }
+  assert.ok(sentences.some((x) => x.l.course === 'psychology' && x.lines[0][2].endsWith('high school level (AP).')), 'Psychology lessons say (AP) where the sentence fits');
+  const idea = { id: 'm', name: 'Memory', short: 'memory', rungs: [
+    { rank: 1, slug: 'a', title: 'A', href: '/lessons/a/', courseTitle: 'Brain and Behavior', subject: 'psychology', questions: 0, sol: [] },
+    { rank: 2, slug: 'b', title: 'B', href: '/lessons/b/', courseTitle: 'Psychology', levelNote: 'AP level', subject: 'psychology', questions: 0, sol: [] },
+  ] };
+  const html = ladderHtml(idea, { here: 'b' });
+  assert.ok(html.includes('>Middle school<'), 'a psychology-only grade 7 rung is "Middle school"');
+  assert.ok(html.includes('Psychology, AP level'), 'the facts line adds the level note after the course title');
+  assert.ok(!html.includes('Grade 7'));
+  const shared = ladderHtml({ ...idea, rungs: [...idea.rungs, { rank: 1, slug: 'c', title: 'C', href: '/lessons/c/', courseTitle: 'Life Science', subject: 'biology', questions: 0, sol: [] }] }, { here: 'b' });
+  assert.ok(shared.includes('>Grade 7<'), 'a rung shared with Life Science keeps "Grade 7"');
 });
 
 console.log('search');

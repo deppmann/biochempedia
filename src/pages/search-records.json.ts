@@ -16,7 +16,7 @@ import { getCollection } from '../lib/content';
 import { filmCatalog, filmKey, kindBadge } from '../lib/film-catalog';
 import { METHODS, methodHref } from '../data/methods';
 import { COURSES, courseOf } from '../data/courses';
-import { STAGES, stageOf } from '../data/stages';
+import { stageOf, courseLevelLabel } from '../data/stages';
 import { KIND_LOOK, type SideHopsData } from '../lib/side-hops';
 import type { Deck } from '../lib/flashcards';
 import { lessonHop, allIdeas } from '../lib/hop';
@@ -46,12 +46,11 @@ function narration(captions: string | undefined): { id: string; h: string; text:
 export const GET: APIRoute = async () => {
   const lessons = await getCollection('lessons', ({ data }) => !data.draft);
   const live = new Map(lessons.map((l) => [l.data.slug, l.data]));
-  const stageTitle = (k: string) => STAGES.find((s) => s.key === k)?.title ?? k;
   const where = (slug: string) => {
     const d = live.get(slug)!;
     const c = courseOf(d.course);
     const stage = stageOf(c);
-    return { courses: [c.slug], courseTitle: c.title, level: stage, levelTitle: stageTitle(stage), lesson: d.title };
+    return { courses: [c.slug], courseTitle: c.title, level: stage, levelTitle: courseLevelLabel(c), lesson: d.title };
   };
   /* The idea (hop ladder) a lesson teaches first, when the graph knows it. */
   const ladders = new Map<string, string>();
