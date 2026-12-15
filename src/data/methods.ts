@@ -31,6 +31,9 @@ export const CATEGORY_LABELS: Record<MethodCategory, string> = {
   data: 'Data and inference',
 };
 
+/** The four levels a method page can speak to. Keys, not display words: a relabel of the stage bands never touches method data. */
+export type MethodLevel = 'grade-7' | 'high-school' | 'college' | 'graduate';
+
 export interface MethodFilm {
   src: string;
   captions: string;
@@ -50,6 +53,11 @@ export interface Method {
   /** One sentence: the problem the method solves. */
   summary: string;
   film?: MethodFilm;
+  /** "What to know at your level": one entry per level whose lessons link this method, simplest first.
+   *  line: what a student at that level can say or do after the film, 25 words or fewer (aim for 15).
+   *  card: the same point in 14 words or fewer, for the silent level card when the film is remade.
+   *  Levels are checked against `lessons` by scripts/check-method-levels.mjs. */
+  atLevel?: { level: MethodLevel; line: string; card: string }[];
   /** Lessons that teach or rely on the method, by slug. Order does not matter. */
   lessons: string[];
   /** Phrases in lesson prose that name the method. The first mention in each section of a
@@ -348,6 +356,9 @@ export const METHODS: Method[] = [
     lessons: ['dorsal-horn-touch', 'gut-brain-sensing', 'hacking-the-cell', 'hairy-skin-and-affective-touch', 'merkel-cells', 'spinal-pain-circuits', 'tools-for-development'],
     terms: ['chemogenetic', 'DREADD', 'DREADDs', 'tetanus toxin light chain'],
     film: libFilm('chemogenetics', "Switching One Cell Type On or Off", 237.5, KOKORO),
+    atLevel: [
+      { level: 'graduate', line: "Driving cells tests whether they are sufficient, quieting them whether necessary; dose animals without the receptor too.", card: "Driving cells tests if sufficient, quieting tests if necessary; dose controls too." },
+    ],
     unlocked: [{"text": "Vrontou and colleagues (2013) used a DREADD to activate MrgprB4 sensory neurons in male mice, producing conditioned place preference for the chamber paired with activation.", "lesson": "hairy-skin-and-affective-touch"}, {"text": "Duan and colleagues (2014) used intersectional mouse genetics and diphtheria toxin to ablate the mostly excitatory spinal somatostatin lineage, impairing acute and injury-associated mechanical nocifensive behaviour.", "lesson": "spinal-pain-circuits"}, {"text": "Christensen and colleagues (2016) showed that reversible chemogenetic inhibition of spinal somatostatin neurons raised mechanical withdrawal thresholds and lengthened thermal withdrawal latency in naive mice.", "lesson": "spinal-pain-circuits"}],
     sources: [{"label": "Vrontou S, Wong AM, Rau KK, Koerber HR, Anderson DJ. Genetic identification of C fibres that detect massage-like stroking of hairy skin in vivo. Nature 2013.", "url": "https://pubmed.ncbi.nlm.nih.gov/23364746/"}, {"label": "Duan B, Cheng L, Bourane S, Britz O, Padilla C, Garcia-Campmany L, et al. Identification of spinal circuits transmitting and gating mechanical pain. Cell 2014.", "url": "https://pubmed.ncbi.nlm.nih.gov/25467445/"}, {"label": "Christensen AJ, Iyer SM, François A, Vyas S, Ramakrishnan C, Vesuna S, et al. In vivo interrogation of spinal mechanosensory circuits. Cell Reports 2016.", "url": "https://pubmed.ncbi.nlm.nih.gov/27806306/"}],
   },
@@ -449,6 +460,11 @@ export const METHODS: Method[] = [
     lessons: ['complementation-and-pathways', 'cytokinesis', 'extending-mendel', 'mendels-peas', 'predicting-traits', 'probability-and-crosses', 'punnett-squares', 'sex-linkage-and-beyond', 'sleep-and-rhythms', 'speciation'],
     terms: ['test cross', 'testcross', 'reciprocal cross', 'dihybrid cross', 'monohybrid cross'],
     film: libFilm('controlled-genetic-crosses', "Reading Hidden Genes From Planned Crosses", 224.5, KOKORO),
+    atLevel: [
+      { level: 'grade-7', line: "A Punnett square shows the chance of each offspring, not what each one will be.", card: "A Punnett square shows chances, not what each offspring will be." },
+      { level: 'high-school', line: "Cross two hybrids and the hidden form returns in about one of four offspring.", card: "Cross two hybrids and the hidden form returns in about one of four." },
+      { level: 'college', line: "Predict a ratio before you count, then test the misses against chance with chi-square.", card: "Predict the ratio first, then test the misses against chance with chi-square." },
+    ],
     unlocked: [{"text": "Gregor Mendel counted 7,324 seeds from round-by-wrinkled pea hybrids (5,474 round and 1,850 wrinkled, 2.96 round per wrinkled), a result read today as each plant carrying two copies of a gene and putting one at random into each egg or pollen grain.", "lesson": "mendels-peas"}, {"text": "In the first years after Mendel's rules were taken up, Lucien Cuénot found the two-yellow class missing from his mouse crosses; he thought those gametes never paired, and later work showed that two-yellow embryos die, so every live yellow mouse is a heterozygote.", "lesson": "extending-mendel"}, {"text": "In Morgan's laboratory at Columbia University, a white-eyed Drosophila melanogaster male crossed to red-eyed females gave red-eyed offspring of both sexes, showing that white is recessive; the work was published in Science as \"Sex limited inheritance in Drosophila.\"", "lesson": "sex-linkage-and-beyond"}],
     sources: [{"label": "Morgan TH. Sex limited inheritance in Drosophila. Science 1910.", "url": "https://pubmed.ncbi.nlm.nih.gov/17759620/"}],
   },
@@ -761,6 +777,11 @@ export const METHODS: Method[] = [
     category: 'molecules',
     summary: 'Detecting one protein, or one phosphorylated form of it, in a whole-cell extract with an antibody after sorting by size.',
     film: libFilm('western-blot', 'One Protein Out of Thousands', 241.0),
+    atLevel: [
+      { level: 'high-school', line: "A protein test and a DNA test answer different questions about the same cell.", card: "A protein test and a DNA test answer different questions." },
+      { level: 'college', line: "Read the band's position against the standard to get size, and never call a band an identity.", card: "Read size from the standard, and never call a band an identity." },
+      { level: 'graduate', line: "Intensity means amount only inside the linear range, next to a loading control.", card: "Intensity means amount only inside the linear range, beside a loading control." },
+    ],
     lessons: ['blood-cells-and-hemostasis', 'cell-death', 'competition-for-targets', 'crispr-and-functional-genomics', 'detecting-a-signal', 'endocytosis', 'exosomes-and-extracellular-vesicles', 'experiments-that-distinguish', 'extending-mendel', 'genetic-engineering', 'jak-stat', 'membrane-organization-topology', 'mtor-and-ampk', 'phosphorylation-switch', 'population-genetics', 'protein-binding-allostery', 'protein-purification-techniques', 'quality-control-and-autophagy', 'recombinant-dna-and-pcr', 'reelin-and-reeler', 'signal-transduction', 'signaling-circuits', 'stress-signals', 'trk-and-p75'],
     terms: ['western blot', 'western blots', 'western blotting', 'immunoblot', 'SDS-PAGE', 'gel electrophoresis'],
     unlocked: [{"text": "Towbin, Staehelin and Gordon (1979) transferred proteins from gels to nitrocellulose and detected them with antibodies, keeping the band pattern.", "lesson": "detecting-a-signal"}, {"text": "Hoffman, Brown and Kunkel (1987) found dystrophin, a protein of roughly 400 kilodaltons, and saw none detectable in muscle from boys with Duchenne muscular dystrophy or from mdx mice."}, {"text": "Ferrell and Machleder (1998) blotted individual frog oocytes one by one and found an all-or-none MAP kinase switch that pooled eggs would hide.", "lesson": "signaling-circuits"}],
@@ -941,6 +962,10 @@ export const METHODS: Method[] = [
     lessons: ['action-potential', 'animal-development', 'cardiac-electrophysiology-ecg', 'circulation-and-heart', 'endocrine-system', 'gut-motility-secretion', 'hearing-and-balance', 'ion-channels-as-receptors', 'motor-units-reflexes', 'nervous-control', 'resting-membrane-passive', 'retina', 'synapse-elimination', 'synaptic-integration', 'synaptic-transmission'],
     terms: ['voltage clamp', 'voltage-clamp', 'two-electrode voltage clamp', 'sharp electrode', 'intracellular recording'],
     film: libFilm('voltage-clamp', "Reading a Cell's Voltage and Its Currents", 223.4, KOKORO),
+    atLevel: [
+      { level: 'college', line: "Hold the voltage fixed and the current you inject equals the current crossing the membrane.", card: "Hold voltage fixed and the injected current equals the membrane current." },
+      { level: 'graduate', line: "With voltage held, driving force is constant, so a current change is a channel change, and the clamp tests whether voltage causes an effect.", card: "Voltage held, driving force is constant, so a current change is a channel change." },
+    ],
     unlocked: [{"text": "In 1939, Alan Hodgkin and Andrew Huxley pushed a fine electrode down the inside of a squid giant axon and found that, at the peak of the action potential, the inside became positive.", "lesson": "action-potential"}, {"text": "Hudspeth and Corey (1977) moved single bundles of bullfrog sacculus hair cells in vitro while recording voltage inside with an intracellular electrode, showing graded depolarization toward the kinocilium and hyperpolarization the other way, up to about 15 mV.", "lesson": "hearing-and-balance"}, {"text": "In rabbit SA node tissue, Brown and DiFrancesco (1980) recorded a current active over the pacemaker voltage range that adrenaline increased.", "lesson": "circulation-and-heart"}],
     sources: [{"label": "Hudspeth AJ, Corey DP. Sensitivity, polarity, and conductance change in the response of vertebrate hair cells to controlled mechanical stimuli. Proc Natl Acad Sci U S A 1977.", "url": "https://pubmed.ncbi.nlm.nih.gov/329282/"}, {"label": "Brown H, Difrancesco D. Voltage-clamp investigations of membrane currents underlying pace-maker activity in rabbit sino-atrial node. J Physiol 1980.", "url": "https://pubmed.ncbi.nlm.nih.gov/7230019/"}],
   },
@@ -977,6 +1002,12 @@ export const METHODS: Method[] = [
     lessons: ['beyond-dominance', 'cancer-genetics', 'chromosome-changes', 'chromosomes-and-meiosis', 'linkage-and-mapping', 'nuclear-architecture-condensates', 'oncogenes', 'reproduction-and-meiosis', 'sex-linkage-and-beyond', 'stem-cells', 'three-point-mapping'],
     terms: ['karyotype', 'karyotyping', 'chromosome painting', 'G-banding'],
     film: libFilm('karyotyping-and-chromosome-fish', "Counting and Painting Chromosomes", 228.5, KOKORO),
+    atLevel: [
+      { level: 'grade-7', line: "Stained chromosomes can be counted; a human body cell usually has 46.", card: "Stained chromosomes can be counted; people usually have 46." },
+      { level: 'high-school', line: "A karyotype shows whole chromosomes and large changes, not single gene versions.", card: "A karyotype shows whole chromosomes and large changes, not gene versions." },
+      { level: 'college', line: "A normal count of 46 does not rule out extra chromosome 21 material or a swapped piece.", card: "A normal count of 46 can still hide extra chromosome 21 material." },
+      { level: 'graduate', line: "Painting maps territories, not whether their edges mix; probes trace breaks a count cannot see.", card: "Painting maps territories, not whether edges mix; probes trace breaks counts miss." },
+    ],
     unlocked: [{"text": "In 1959 Jérôme Lejeune, Marthe Gautier and Raymond Turpin counted 47 chromosomes, not the usual 46, in cultured cells from nine children with Down syndrome, linking an extra chromosome later numbered 21 to the condition.", "lesson": "chromosome-changes"}, {"text": "Peter Nowell and David Hungerford saw a small chromosome in the blood cells of people with chronic myeloid leukaemia in 1960, and in 1973 Janet Rowley showed that the missing piece of chromosome 22 was attached to chromosome 9, a join later tied to the fusion of BCR and ABL.", "lesson": "oncogenes"}, {"text": "In 1963 James Till, Ernest McCulloch and Andrew Becker used chromosome markers in marrow cells injected into irradiated mice to show that each spleen colony was a clone.", "lesson": "stem-cells"}],
     sources: [{"label": "Lejeune J, Gautier M, Turpin R. Les chromosomes humains en culture de tissus [Human chromosomes in tissue cultures]. C R Hebd Seances Acad Sci 1959.", "url": "https://pubmed.ncbi.nlm.nih.gov/13629913/"}, {"label": "Rowley JD. A new consistent chromosomal abnormality in chronic myelogenous leukaemia identified by quinacrine fluorescence and Giemsa staining. Nature 1973.", "url": "https://pubmed.ncbi.nlm.nih.gov/4126434/"}, {"label": "Becker AJ, McCulloch EA, Till JE. Cytological demonstration of the clonal nature of spleen colonies derived from transplanted mouse marrow cells. Nature 1963.", "url": "https://pubmed.ncbi.nlm.nih.gov/13970094/"}],
   },
@@ -1081,6 +1112,11 @@ export const METHODS: Method[] = [
     lessons: ['adaptations-for-survival', 'carrying-capacity', 'demography', 'drift-gene-flow-explanations', 'natural-selection-and-speciation', 'people-change-habitats', 'populations-rise-and-fall', 'predation', 'selection-in-ecological-context', 'spatial-populations', 'testing-evolutionary-explanations'],
     terms: ['mark-recapture', 'capture-recapture', 'Lincoln-Petersen', 'distance sampling'],
     film: libFilm('mark-recapture-and-abundance', "Estimating Populations You Cannot All See", 225.2, KOKORO),
+    atLevel: [
+      { level: 'grade-7', line: "Mark some animals, come back, and the share you recapture tells you how many there are.", card: "Mark some animals, recapture, and the marked share tells you how many." },
+      { level: 'high-school', line: "A survey gives an estimate, not a headcount, and the estimate can be wrong in a known direction.", card: "A survey gives an estimate, not a headcount, and its error has a direction." },
+      { level: 'college', line: "Compute Lincoln-Petersen, then Chapman's version, and say which assumption each result rests on.", card: "Compute Lincoln-Petersen, then Chapman's version, and name each result's assumption." },
+    ],
     unlocked: [{"text": "Boag and Grant (1981) banded and measured nearly every medium ground finch on Daphne Major and showed that after the 1977 drought, in which roughly 85 percent of the island's medium ground finches died, larger birds, especially males with larger beaks, survived best.", "lesson": "testing-evolutionary-explanations"}, {"text": "MacKenzie and colleagues (2002) used repeat-visit surveys of Maryland wetlands from 2000 to estimate detection and occupancy together, putting American toad occupancy at 0.49 where toads were detected at 10 of 29 wetlands analysed, about 0.34.", "lesson": "spatial-populations"}, {"text": "Olendorf and colleagues (2006) marked, released, and recaptured male guppies in three Trinidad stream populations with colour-pattern morphs set at about 3 common to 1 rare and reversed between pools, showing higher estimated survival for whichever morph was rare after 15 or 17 days.", "lesson": "selection-in-ecological-context"}],
     sources: [{"label": "Boag PT, Grant PR. Intense natural selection in a population of Darwin's finches (Geospizinae) in the Galapagos. Science 1981.", "url": "https://pubmed.ncbi.nlm.nih.gov/17802577/"}, {"label": "Grant PR, Grant BR. Unpredictable evolution in a 30-year study of Darwin's finches. Science 2002.", "url": "https://pubmed.ncbi.nlm.nih.gov/11976447/"}, {"label": "Olendorf R, Rodd FH, Punzalan D, Houde AE, Hurt C, Reznick DN, et al. Frequency-dependent survival in natural guppy populations. Nature 2006.", "url": "https://pubmed.ncbi.nlm.nih.gov/16738659/"}, {"label": "Gardner B, Sollmann R, Kumar NS, Jathanna D, Karanth KU. State space and movement specification in open population spatial capture-recapture models. Ecol Evol 2018.", "url": "https://pubmed.ncbi.nlm.nih.gov/30397470/"}, {"label": "Badia-Boher JA, Real J, Riera JL, Bartumeus F, Parés F, Bas JM, et al. Joint estimation of survival and dispersal effectively corrects the permanent emigration bias in mark-recapture analyses. Sci Rep 2023.", "url": "https://pubmed.ncbi.nlm.nih.gov/37117204/"}],
   },
