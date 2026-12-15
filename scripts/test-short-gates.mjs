@@ -153,6 +153,20 @@ check('the check set: the gate agrees with the hand marks (at least 80% overall,
   assert.ok(t.fp <= 1, `${t.fp} dense versions called Simpler: ${miss.join(' | ')}`);
   assert.ok(t.tn >= 22, 'must keep calling the dense ones Short summary');
 });
+const ho = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/short-gate-holdout.json', import.meta.url)), 'utf8')).items;
+check('the holdout (marked by a reader who never saw the rule): agreement of 75% or more', () => {
+  let agree = 0;
+  const miss = [];
+  for (const c of ho) {
+    assert.ok(site.lessons.has(c.slug), `${c.slug} is not a live lesson`);
+    const v = gates.statuses(c.slug, levelsOf(site.lessons.get(c.slug))).get(c.level);
+    assert.ok(v && v.status !== 'hide', `${c.slug}: hidden or missing`);
+    if ((v.status === 'simpler') === (c.label === 'simpler')) agree++; else miss.push(`${c.slug} (marked ${c.label}; gate ${v.status})`);
+  }
+  console.log(`      holdout ${ho.length}: agreement ${agree}/${ho.length} = ${((agree / ho.length) * 100).toFixed(0)}%`);
+  for (const m of miss) console.log(`      disagrees: ${m}`);
+  assert.ok(agree / ho.length >= 0.75, `agreement ${agree}/${ho.length}`);
+});
 check('a hidden short version is in no list: not in the shown levels, and the hop sentence offers no quick link for it', () => {
   let hiddenDown = 0;
   for (const l of site.lessons.values()) {
