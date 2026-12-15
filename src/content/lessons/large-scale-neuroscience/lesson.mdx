@@ -5,12 +5,8 @@ course: "neuroscience"
 courseChapter: "Neuroscience · Unit 7: Evidence and disease"
 order: 627
 summary: >-
-  Each big number in large-scale neuroscience is a proxy, one or more steps from your claim, to be trusted only as far as each step has been measured in conditions like yours. Modern neuroscience records hundreds of neurons at once, sorts millions of cells into types
-  and traces the wiring of whole volumes of brain, and you take each method
-  in turn: high-density probes, calcium imaging, the sample size of a recording dataset,
-  transcriptomic atlases and electron-microscopy connectomes. Afterwards you can compute a
-  neuropil-corrected ΔF/F0, count the real sample size in a recording dataset, and say what an
-  atlas or a connectome can and cannot tell you about a circuit.
+  For a claim about brain activity or wiring, check what the instrument measured and which samples were independent. Trust each step from measurement to claim only as far as someone has tested it under similar conditions.
+  Compare recordings from hundreds of neurons with maps of cell types and wiring. Calculate the fractional change in fluorescence (ΔF/F0) after subtracting estimated fluorescence from nearby tissue, and count the animals behind a recording.
 hook: "One mouse's visual cortex yielded around 75,000 imaged neurons and half a billion traced synapses. What can those numbers still not tell you?"
 
 estMinutes: 30
@@ -409,55 +405,53 @@ import LessonFigure from '../../../components/LessonFigure.astro';
 
 **In one awake mouse, the MICrONS Consortium (2025) filmed calcium signals from around 75,000 visual-cortex neurons over a week, then sliced and imaged the same cubic millimetre of tissue to trace more than 200,000 cells and half a billion synapses.**
 
-That study pairs two large-scale tools, and two more work at a matching scale: silicon probes catch spikes from hundreds of neurons across several regions, and transcriptomic atlases sort millions of cells into gene-expression clusters. Each method hands you a headline number that, taken at face value, can outrun what the data measured. This lesson asks what each number counts and what has checked each step from that number to a claim.
+> **One idea.** For a claim about brain activity or wiring, check what the instrument measured and which samples were independent. Trust each step from measurement to claim only as far as someone has tested it under similar conditions.
 
 ## Four big numbers, four questions
 
-The first film introduced the proxy ladder; here are four numbers from this lesson's studies and the question each hides.
+1. Two probes yielded over 700 well-isolated units (groups of spikes) across five mouse brain structures. Does each unit represent one neuron?
+2. A mouse brain atlas used RNA profiles from roughly four million cells, plus a few clusters from 1,687 nuclei, to define 5,322 clusters. What would show that a cluster is a cell type?
+3. What can 54.5 million chemical synapses in one fly tell us about strength or another fly?
+4. Hundreds of units, many trials, a few mice. Which count matters for a claim about mice?
 
-1. **Units.** Two probes yielded more than 700 well-isolated units across five mouse brain structures. How close is that to single neurons?
-2. **Clusters.** A mouse brain atlas sorted roughly four million sequenced cells into 5,322 clusters. What would show that a cluster is a cell type and not just a statistical group?
-3. **Synapses.** A fruit fly connectome traced 54.5 million chemical synapses in one brain. What does a count tell you about strength, or another fly?
-4. **Animals.** A study records hundreds of units across many trials from a few mice. Which number is *n* for a claim about mice?
-
-> **The one idea to carry through this lesson.** Every number here is a *proxy* for your claim, separated from it by steps of two kinds: steps of instruments (light to spikes, sites to neurons, count to strength) and steps of sampling (cells to "mice in general"). Name each step and ask what has checked it.
-
-Instrument checks and sampling checks cannot trade off: calibrating a sensor still leaves a small animal count unchecked, and adding mice never turns a synapse count into a strength. The rule governs observational datasets of activity and anatomy; as the first film noted, showing that a pathway is *needed* for behaviour still takes a manipulation, the subject of [designing a circuit experiment](/lessons/circuit-experiment-design/).
-
-Skim the table now; each section of the lesson fills in one row.
+In these observational studies, a measurement serves as a *proxy* when you use it to infer something else. Calibrating a sensor cannot add mice, and adding mice cannot turn a synapse count into a strength. Testing whether a pathway is needed for behavior takes a [manipulation](/lessons/circuit-experiment-design/).
 
 | Method | What it gives you | The step to your claim | What checks the step |
 | --- | --- | --- | --- |
 | High-density probe | sorted units | sites → channels → units → neurons | quality scores, only partly; a unit can still merge or split neurons |
-| Calcium imaging | ΔF/F0, a change in light | light → calcium → spikes | a simultaneous electrical recording, valid only for the conditions tested |
+| **Calcium imaging** tracks calcium concentration through changes in an indicator’s fluorescence. | ΔF/F0, the fractional change in brightness from baseline | light → calcium → spikes | a simultaneous electrical recording, valid only for the conditions tested |
 | Any recording | many units and trials | units → animals | analysis at the animal level; more units sharpen each animal's estimate, but only more animals add samples |
 | Transcriptomic atlas | clusters of cells | cluster → cell type | partly, by matching clusters to anatomy; the authors say some clusters may not be true types |
 | Connectome | synapse counts | count → strength and sign | not measured by the connectome; treating count as strength is an assumption |
 
 ## Probes: sites, channels and units
 
+**Single-unit recording** aims to isolate the spikes of one neuron. For probes outside cells, **spike sorting** detects spikes and groups them into units by waveform and recording site.
+
 **Predict.** A lab inserts a Neuropixels probe into mouse visual cortex and wants to report what fraction of nearby neurons stayed silent during a stimulus, plus their membrane potentials. Why can a list of sorted units deliver neither?
 
 <details>
 <summary>Check your prediction</summary>
 
-Two limits rule out both claims. First, the probe records from outside cells, so it cannot measure the membrane potential inside them. Second, spike sorting builds units only from detected spikes: neurons that rarely or never fire can be missed altogether, so a unit list cannot count how many nearby cells stayed quiet.
+The probe sits outside cells, so it misses the voltage across their membranes. Spike sorting depends on detected spikes, so it can miss neurons that rarely or never fire. The list gives no count of silent neighbors.
 
 </details>
 
-An **extracellular** electrode sits outside cells and picks up the small voltage changes that nearby spikes cause in the surrounding fluid, unlike the intracellular recordings in [the resting membrane and passive signals](/lessons/resting-membrane-passive/). It loses the membrane potential but keeps millisecond timing.
+An **extracellular** recording measures voltage between a site outside cells and a reference electrode. The recording site picks up small voltage changes that nearby spikes cause in the surrounding fluid. What does it miss compared with [intracellular recording](/lessons/resting-membrane-passive/)? It loses the membrane potential but keeps millisecond timing.
 
-The first film walked through sites, channels and units; here are the numbers behind them. The original Neuropixels shank, about 10 mm long with 960 sites, read out only 384 sites at once (chosen within wiring limits) and digitized the action-potential band at 30 kHz, a sampling rate rather than a firing rate (Jun and colleagues, 2017). Each site being read out is a **channel**. With two probes in an awake mouse (768 channels), Jun and colleagues recorded more than 700 well-isolated neurons across five brain structures, a yield set by sorting and probe placement.
+The low frequencies of the same recording give the local field potential (LFP). For single-unit recording with a probe, use the higher frequencies.
 
-Sites and channels are hardware; the next rung is inference. **Spike sorting** detects spikes and groups them into **units** by spike shape and the sites where each appears, and can find more units than channels or fewer. Because a unit can still merge two neurons or split one, as the first film showed, even a "well-isolated" unit is a judgment from quality scores rather than a confirmed single neuron. The Allen Institute's documentation for its own Neuropixels survey warns that spikes from different neurons can mix in one unit and does not separate single-unit from multi-unit activity.
+The original Neuropixels shank, about 10 mm long with 960 sites, read out only 384 sites at once (chosen within wiring limits) and digitized the action-potential band at 30 kHz, a sampling rate rather than a firing rate (Jun and colleagues, 2017). Each site being read out is a **channel**. With two probes in an awake mouse (768 channels), Jun and colleagues recorded more than 700 well-isolated neurons across five brain structures, a yield set by sorting and probe placement.
+
+In single-unit recording, spike sorting can yield more or fewer **units** than channels. One cell can register on several sites and one site can pick up several cells. Sorting can merge two neurons into one unit or split one across units, so even a "well-isolated" unit is a judgment based on quality scores, not a confirmed single neuron. The Allen Institute warns that units in its Neuropixels survey can mix neurons and does not separate single-unit from multi-unit activity.
 
 <LessonFigure src="/figures/large-scale-neuroscience/sites-channels-units.webp" width={1200} height={800} alt="AI-generated illustration: A probe shank with a column of recording sites, the upper ones read out as channels. One gold neuron is picked up on three neighbouring sites while one site picks up two neurons; an inset shows that a sorted unit may enclose two neurons as easily as one." caption="Sites and channels are hardware, but units are an inference: one neuron can show up on several sites, one site can hear several neurons, and spike sorting can merge two neurons into one unit." />
 
 ## Imaging: light, two steps from a spike
 
-When a neuron fires an [action potential](/lessons/action-potential/), voltage-gated calcium channels open and calcium in the cell body rises for a while after the spike. A genetically encoded sensor turns that rise into light. **GCaMP6** is one protein that joins a green fluorescent protein to calmodulin, the calcium-binding protein you met in [calcium signaling](/lessons/calcium-signaling/). Calcium-bound calmodulin grips a short peptide, M13, built into the same protein, and that change of shape makes the green barrel brighter. The structures panel shows the parts. How the sensor is delivered, by virus or by a transgenic mouse line, belongs to [hacking the cell](/lessons/hacking-the-cell/), and how a two-photon microscope collects the light belongs to [microscopy and images](/lessons/microscopy-and-images/).
+When a neuron fires an [action potential](/lessons/action-potential/), voltage-gated calcium channels open and calcium enters the cell body within milliseconds. A genetically encoded sensor turns that rise into light. **GCaMP6** is one protein that joins a green fluorescent protein to calmodulin, the calcium-binding protein you met in [calcium signaling](/lessons/calcium-signaling/). Calcium-bound calmodulin grips a short peptide, M13, built into the same protein, and that change of shape makes the green barrel brighter. The structures panel shows the parts. How the sensor is delivered, by virus or by a transgenic mouse line, belongs to [hacking the cell](/lessons/hacking-the-cell/), and how a two-photon microscope collects the light belongs to [microscopy and images](/lessons/microscopy-and-images/).
 
-As the first film showed, the glow lags the spike: a spike is over within a few milliseconds, but the calcium and the glow it causes rise and fade far more slowly.
+A spike lasts only a few milliseconds. GCaMP6 takes time to bind calcium and change shape, so its glow peaks later. The glow can fade over hundreds of milliseconds as the cell clears calcium and the sensor releases it.
 
 <LessonFigure src="/figures/large-scale-neuroscience/spike-calcium-glow.webp" width={1200} height={676} alt="AI-generated illustration: Three frames show a spike opening calcium channels, calcium rising in the cell body, and calcium-bound calmodulin gripping M13 so the green sensor brightens. An inset shows the soma region drawn on an image and the ring of glowing neuropil around it." caption="Imaging light is two steps from a spike: the spike lets calcium in, calcium makes the sensor brighten, and glowing neuropil around the cell leaks into any soma region drawn on the image." />
 
@@ -469,9 +463,9 @@ F is the fluorescence at one moment and F0 is the baseline. Dividing by the base
 
 ### The neuropil problem
 
-Around each cell body lies **neuropil**, the dense tangle of axons, dendrites and glial processes; its axons and dendrites carry the sensor too, so it also glows. Light from it leaks into any region you draw around a soma. The usual fix subtracts a scaled copy of the surrounding signal:
+Around each cell body lies **neuropil**, the dense tangle of axons, dendrites and glial processes; its axons and dendrites carry the sensor too, so it also glows. Its light leaks into any region you draw around a soma (cell body). The usual fix subtracts a scaled copy of the surrounding signal:
 
-> **F_corrected = F_soma − r × F_neuropil**
+**F_corrected = F_soma − r × F_neuropil**
 
 **Worked problem.** These numbers are invented for practice. A soma region reads 500 at baseline and 620 at the peak (arbitrary units). The ring of neuropil around it reads 300 and 330.
 
@@ -500,20 +494,24 @@ The rule: with r above zero and a corrected baseline that stays positive, the co
 
 ## How many spikes is a flash? Calibrate it
 
+If a cell fires once, how often will calcium imaging pick it up?
+
 <LessonFilm film={frontmatter.films[0]} />
 
-The film above showed how a loose-seal **cell-attached** recording (a fine glass pipette pressed against the outside of the cell without breaking in) provides the electrical answer key. Two details matter when you read a calibration paper. First, a calibration gives an estimate with error, not an exact lookup, because the spike-to-fluorescence relation varies across neurons. Second, keep the scores exact: the **detection rate** is the fraction of isolated single spikes the light reveals, while the **false-positive rate** is the fraction of designated spike-free test windows (of a length set by each analysis) in which the light reports a spike anyway, not the fraction of reported spikes that are wrong.
+A loose-seal **cell-attached** recording (a fine glass pipette pressed against the outside of the cell without breaking in) provides the electrical answer key, or ground truth. Calibrate by recording spikes and imaging the same cell at the same time. The result is an estimate because the same spike count can give different light signals in different neurons.
 
-Here are the study conditions behind the film's comparison, all scored at a 1% false-positive rate in anesthetized mouse primary visual cortex.
+For each calibration, the **detection rate** is the fraction of isolated single spikes the light reveals. By contrast, the **false-positive rate** is the fraction of designated spike-free test windows (of a length set by each analysis) in which the light reports a spike anyway, not the fraction of reported spikes that are wrong.
 
-| Calibration study and condition | Preparation and sample | Imaging regime | Single-spike detection (1% FPR) |
+Both studies recorded from primary visual cortex (V1) in anesthetized mice. Compare detection at a fixed 1% false-positive rate. Frame rate counts how often the microscope images the field each second.
+
+| Calibration study and condition | Preparation and sample | Imaging regime | Single-spike detection |
 | --- | --- | --- | --- |
 | Chen and colleagues (2013), best case | Layer 2/3 pyramidal neurons, lightly anesthetized mice, viral GCaMP6s, moderate firing (9 cells) | High magnification on the recorded cell | 99 ± 0.2% |
 | Huang and colleagues (2021), high magnification | Anesthetized transgenic GCaMP6s and GCaMP6f mice (48 neurons kept) | Small field centred on each soma at ~158 frames/s | ~40 to 80% on average (tuned detector, depending on mouse line) |
 | Huang and colleagues (2021), downsampled wide field | Same 48 transgenic neurons, spikes held fixed | Downsampled to mimic 412 × 412 µm at 30.3 frames/s | ~16 to 43% tuned (32 to 43% in GCaMP6s lines, less in faster GCaMP6f lines) |
 | Huang and colleagues (2021), blind inference | Same 48 transgenic neurons, without the answer key | Before downsampling (and only a little lower after) | Often under 10% |
 
-The film above gave weaker expression and more labelled neuropil as possible reasons for the first drop in that table, and **photons** lost per cell in a wider field as the explanation for the second. Huang and colleagues tested that second step by downsampling the same movies after recording. Because the electrical spike record stayed fixed, the neurons fired the exact same spikes, ruling out a change in activity. A slow, isolated GCaMP6s transient still spans several frames at 30 frames per second (Going deeper compares photons and frame rate). Frame rate matters most for spike timing, overlapping events and fast sensors.
+Compare the first three rows. Why was single-spike detection lower in Huang’s transgenic mice than in Chen’s mice, and why did it fall further after downsampling? Weaker expression and more labeled neuropil may explain the first drop. Huang and colleagues proposed photons lost per cell in a wider field as the explanation for the second. They downsampled the same movies after recording, so the electrical record rules out any change in spikes. A slow, isolated GCaMP6s transient still spans several frames at 30 frames per second. Frame rate matters most for spike timing, overlapping events and fast sensors.
 
 **Predict.** In an invented recording of a rarely firing neuron, there are 1,000 spike-free test windows and 5 isolated single spikes. A tuned detector runs at a 1% false-positive rate and a 40% detection rate. Roughly what fraction of its reported spikes are wrong?
 
@@ -526,19 +524,27 @@ About 83%, not 1%. The detector catches 0.40 × 5 = 2 true spikes and triggers 0
 
 <LessonFigure src="/figures/large-scale-neuroscience/calibration-setup.webp" width={1200} height={800} alt="AI-generated illustration: A side view of cortex shows a microscope objective imaging one gold neuron while a glass pipette pressed against the outside of the same cell records its spikes. Two insets compare a small field, filled by one cell, with a wide field holding many small cells." caption="Calibration records each spike with a cell-attached pipette while imaging the same cell; in a wide field each cell sends back fewer photons, which Huang and colleagues proposed as the reason fewer single spikes are detected." />
 
-Fast GCaMP6 variants such as GCaMP6f trade sensitivity for speed; in Huang's downsampled data the GCaMP6f lines scored lower than the GCaMP6s lines. Newer sensors such as jGCaMP8 respond more linearly than earlier GCaMPs, but none reports voltage and none removes the need for an answer key. As the film warned, a flat trace in population imaging does not prove a silent cell.
+Fast GCaMP6 variants such as GCaMP6f trade sensitivity for speed; in Huang's downsampled data the GCaMP6f lines scored lower than the GCaMP6s lines. Newer sensors such as jGCaMP8 respond more linearly than earlier GCaMPs, but none reports voltage and none removes the need for an answer key. A flat trace in population imaging does not prove a silent cell.
 
 ### Two methods, two ladders
 
-Imaging tells you which cell, where, and often its genetic type, but its light is slow and two steps from the spike. Probes give millisecond spike timing across many regions, as in the Allen Institute's survey of six cortical and two thalamic visual areas in mice (Siegle and colleagues, 2021), but the identity of each unit is uncertain. The codes these populations carry are the subject of [sensory coding](/lessons/sensory-coding/) and [the visual cortex](/lessons/visual-cortex/).
+Imaging tells you which cell, where, and often its genetic type, but its light is slow and two steps from the spike. Probes give millisecond spike timing across many regions, as in the Allen Institute's survey of six cortical and two thalamic visual areas in mice (Siegle and colleagues, 2021), but the identity of each unit is uncertain.
+
+What [spatial and temporal resolution](/lessons/brain-imaging-and-behavior/) do you need to tell where and when neurons fired? Electroencephalography (EEG) records scalp voltages and magnetoencephalography (MEG) records magnetic fields. Both mainly reflect summed postsynaptic currents across neurons and cannot resolve individual spikes. Functional magnetic resonance imaging (fMRI), used in [language studies](/lessons/language/), often tracks slower changes in blood oxygenation. This indirect signal cannot time individual spikes.
+
+How populations represent a stimulus is a question for [sensory coding](/lessons/sensory-coding/) and [the visual cortex](/lessons/visual-cortex/).
 
 ## How many samples do you really have?
 
+If you record twice as many units in the same mice, have you doubled your sample of mice?
+
 <LessonFilm film={frontmatter.films[1]} />
 
-The film above showed why units from one mouse or session tend to shift together: observations sharing those conditions are not independent, and counting them as if they were is **pseudoreplication** (Lazic, 2010). Recording datasets are nested: units inside sessions, sessions inside animals, with units in one session sharing the same stimulus presentations (each unit–trial pair is one observation). Analyse at the level of your claim: average within each animal (one approach Lazic describes) or fit a hierarchical (mixed-effects) model that separates variation between and within animals.
+A mouse-specific drug response helps explain why units from one mouse or session tend to shift together. **Pseudoreplication** means treating dependent observations as independent replicates (Lazic, 2010).
 
-**Worked problem.** This three-mouse dataset is invented for practice (a different case from the two-mouse example in the film). Mouse 1 has two sessions; Mouse 2 and Mouse 3 have one session each. In every session the same stimulus is shown five times, and spikes are counted in a 0.2 s window per presentation. Each unit appears in one session only.
+In the worked problem below, each unit is nested within one session and each session within one mouse. Units in a session share stimulus presentations, but each unit–trial pair counts as one observation. How can you avoid pseudoreplication? Analyse at the level of your claim: average within each animal (one approach Lazic describes) or fit a hierarchical (mixed-effects) model that separates variation between and within animals.
+
+**Worked problem.** This three-mouse dataset is invented for practice. Mouse 1 has two sessions; Mouse 2 and Mouse 3 have one session each. In every session the same stimulus is shown five times, and spikes are counted in a 0.2 s window per presentation. Each unit appears in one session only.
 
 - Mouse 1, session 1: U1 (2, 1, 2, 1, 2) and U2 (1, 1, 2, 1, 1)
 - Mouse 1, session 2: U3 (1, 2, 1, 1, 1) and U4 (1, 0, 1, 1, 1)
@@ -555,7 +561,7 @@ The film above showed why units from one mouse or session tend to shift together
 
 The pooled rate is higher because Mouse 1 supplied four of the six units. For a claim about mice, n = 3, not 30 unit-trials and not 6 units.
 
-**Predict.** In both the film's example and the worked problem above, weighting each animal equally lowered the mean firing rate. Does animal weighting always lower the mean? Suppose in a made-up two-mouse dataset (each unit watched for 1 s), Mouse 1 yields four units averaging 2 spikes/s, and Mouse 2 yields one unit firing 7 spikes/s. Which mean is higher, and why?
+**Predict.** In the worked problem, weighting each animal equally lowered the mean firing rate. Does animal weighting always lower the mean? Suppose in a made-up two-mouse dataset (each unit watched for 1 s), Mouse 1 yields four units averaging 2 spikes/s, and Mouse 2 yields one unit firing 7 spikes/s. Which mean is higher, and why?
 
 <details>
 <summary>Check your prediction</summary>
@@ -564,17 +570,19 @@ The animal-weighted mean is higher. Pooling gives (4 × 2 + 7) / 5 = 3 spikes/s,
 
 </details>
 
-The film's no-effect drug simulation showed how pooling 300 units from three mice inflates false alarms, and why extra units hit an error floor that only more mice lower. One limit belongs with those rates: they belong to that invented two-level model (detailed in Going deeper), not to every 3-mouse, 300-unit study. In that model, moving from 1 to 10 units per mouse sharpens the estimate far more than moving from 10 to 100, because the error already sits near the three-mouse floor.
+In an invented drug study with no true effect, treating 300 units from three mice as independent inflated false alarms. In that model, going from 1 to 10 units per mouse reduced error far more than going from 10 to 100 because the estimate was already near the three-mouse error floor. With the variances fixed, only more mice could lower that floor.
 
-Try the film's invented two-mouse dataset below: switch levels to watch n fall from 24 unit-trials to 2 animals, and copy mouse A's units to see the pooled rate drift while the animal mean stays at 3.75 spikes/s. In any study, report the hierarchy (animals, sessions, units, trials) and state which level your question is about.
+In a separate invented dataset, switch from 24 unit-trials to 2 mice. Copy mouse A’s units and watch the pooled rate shift while the animal mean holds at 3.75 spikes/s. Report animals, sessions, units and trials, and say which level your claim concerns.
 
 <NestedSampleCounter />
 
 ## Atlases and connectomes: steps the data do not fully check
 
-The last two rows of the table are anatomy, not activity. Here are the datasets behind the first film's caveats and the steps their data leave unmeasured.
+The atlas and wiring map below describe anatomy. Neither records activity.
 
-**An atlas turns gene expression into a list of clusters, and the step from cluster to cell type has not been fully tested.** A **transcriptomic atlas** sorts cells by the RNA they express; a cluster is a group of cells whose expressed genes are similar. Yao, Zeng and colleagues (2023) profiled around seven million cells from the adult mouse brain, kept the roughly four million that passed quality control, and sorted them into 5,322 clusters. A spatial dataset, a 500-gene panel measured by MERFISH in about 4.3 million cells from one male mouse brain, placed the clusters back in the anatomy, and transcriptomic identity and location matched to a high degree. The sequencing itself is taught in [sequencing and genomes](/lessons/sequencing-and-genomes/). The authors cautioned that not every cluster may be a true cell type, and that dissociation (separating tissue into single cells for sequencing) probably depletes large, fragile neurons. A cluster is a molecular category, not a measured function.
+A **transcriptomic atlas** catalogs RNA expression. In [single-cell RNA sequencing](/lessons/sequencing-and-genomes/), a cluster is a group of cells with similar overall gene expression profiles. Yao, Zeng and colleagues (2023) profiled around seven million adult mouse brain cells. Roughly four million cells passed quality control. The team supplemented that classification with clusters from 1,687 nuclei, for 5,322 clusters in all. A spatial map of one male mouse brain located most clusters and showed that subclasses have distinct regional patterns.
+
+The authors cautioned that not every cluster may be a true cell type, and that dissociation (separating tissue into single cells for sequencing) probably depletes large, fragile neurons. A cluster is a molecular category, not a measured function.
 
 **A connectome counts synapses; it does not measure strength or sign.** A **connectome** is a synapse-by-synapse wiring diagram. FlyWire (Dorkenwald and colleagues, 2024) reconstructed 139,255 neurons and 54.5 million chemical synapses from serial-section electron micrographs (the tissue cut into thin slices, each imaged) of one adult female Drosophila brain. A connection from neuron A to B is the set of A's synapses onto B. Electrical synapses (gap junctions) are absent from the map, and some connections of only a few synapses were missed.
 
@@ -591,11 +599,11 @@ The anatomy alone cannot say. Strength depends on release probability, receptor 
 
 In the MICrONS study from the opening (2025), the calcium imaging recorded excitatory neurons expressing GCaMP6s across primary and higher visual areas over a week of scans before the same tissue was reconstructed by electron microscopy. About 15,000 of the reconstructed neurons were matched by hand to their imaged responses.
 
-In the terms of this lesson's rule, MICrONS narrowed one gap: for the matched neurons, the imaged response and the reconstructed wiring can be assigned to the same cell, though the matching is itself a step that can err. The other steps remain. The light is still two steps from the spikes, a synapse count is still not a strength, and the whole dataset is still one mouse and about one cubic millimetre of cortex.
+Matching can introduce errors, but for the matched neurons, the imaged response and the reconstructed wiring can be assigned to the same cell. The light is still two steps from the spikes, a synapse count is still not a strength, and the whole dataset is still one mouse and about one cubic millimetre of cortex.
 
 ## What none shows alone
 
-Even that opening cubic millimetre of visual cortex, with around 75,000 imaged neurons and half a billion traced synapses, cannot answer every question on its own. Imaging says which cells changed their calcium; probes say when units spiked; atlases say what molecular kinds of cells exist and where; connectomes say who could talk to whom. None of the datasets here is human, none is a complete brain map with activity and strengths, and none shows that a pathway is needed for a behaviour; that still takes a manipulation.
+Calcium imaging tracks changes in a cell’s calcium, and probes record when units spike. Atlases locate molecular groups, and connectomes map possible paths. These studies used mice or flies. None supplies a complete brain map with activity and strengths, and none shows that a pathway is needed for a behaviour; that still takes a manipulation.
 
 ### Design problem
 
@@ -608,11 +616,15 @@ A lab images 400 neurons in mouse V1 in three mice with GCaMP6s at 30 frames per
 
 *The statistics.* The 400 neurons come from three mice, so n = 3 for any claim about mice. Report the fraction per mouse and add animals.
 
-*The anatomy.* The connectome is from one other animal, contains chemical synapses only, and counts synapses rather than measuring strength. Few synapses do not mean weak drive. Either register function and structure in the same tissue, imaging first and reconstructing afterward as MICrONS did, or test the input directly: stimulate the thalamic afferents, for example optogenetically, and record the V1 neurons' responses with calibrated imaging or a probe.
+*The anatomy.* The connectome is from one other animal, contains chemical synapses only, and counts synapses rather than measuring strength. Few synapses do not mean weak drive. Either register function and structure in the same tissue, imaging first and reconstructing afterward as MICrONS did, or test the incoming fibers directly. In [optogenetics](/lessons/circuit-experiment-design/), light controls neurons genetically engineered to express a light-sensitive protein. To test the input, stimulate the thalamic afferents, for example optogenetically, and record the V1 neurons' responses with calibrated imaging or a probe.
 
 </details>
 
 ## Going deeper
+
+### How the atlas placed the clusters
+
+To locate the clusters, Yao and colleagues measured a 500-gene panel in about 4.3 million cells from one male mouse brain. They used multiplexed error-robust fluorescence in situ hybridization (MERFISH), which locates RNA molecules in tissue sections.
 
 ### How GCaMP is built
 
@@ -620,8 +632,14 @@ The green fluorescent protein in GCaMP6, as in earlier GCaMPs, is circularly per
 
 ### Photons, not frames: a rough estimate
 
-This toy estimate assumes a fixed laser power sweeping the whole field evenly in the same total time, so the share of scan time spent on the soma equals the share of the field it covers. The sizes are illustrative, and it is not a reconstruction of Huang's experiment. A soma about 12 µm across fills about 12.6% of a 30 µm field but only about 0.067% of a 412 µm field, so it sends back roughly 190 times fewer photons. In a simple model of photon noise, the single-spike signal-to-noise ratio scales with the square root of the photons collected, so it falls by about 14 times; detection probability does not fall in the same proportion. The same model predicts almost no change from the frame rate alone, but only for slow, isolated transients (a decay time of 0.1 s or longer in the model): simulated at 158 and 30.3 frames per second with the same photons per second from the cell, the signal-to-noise ratio was about the same.
+Suppose a laser at fixed power scans each field evenly in the same total time. The soma’s share of scan time then equals its share of the field. These illustrative sizes do not reconstruct Huang’s experiment. A soma about 12 µm across fills about 12.6% of a 30 µm field but only about 0.067% of a 412 µm field, so it returns roughly 190 times fewer photons.
+
+The signal-to-noise ratio compares the single-spike signal with the size of noise fluctuations. In a simple photon noise model it scales with the square root of the photon count, so it falls by about 14 times; detection probability does not fall in the same proportion. At equal photons per second from the cell, simulations at 158 and 30.3 frames per second gave nearly equal ratios for slow, isolated transients (decay time at least 0.1 s in this model).
 
 ### How much do more units help?
 
-Here is the invented two-level model behind the simulation. Each unit's value (in the simulation, its before-after change) is a mouse effect plus a unit residual, all independent and normally distributed: mice differ with a standard deviation of 1, units within one mouse with a standard deviation of 2. The simulation used 3 mice with 100 units each, a true effect of zero, and two-sided one-sample t-tests against zero at 5%. Across 300,000 simulated experiments the false-positive rate was 67.8% with units as n and 5.0% with the three mouse means (NumPy default_rng seed 20261102, batches of 1,000, mouse shifts drawn before residuals). These rates belong to this model, not to every 3-mouse, 300-unit study. With 3 mice, the standard error of the grand mean is 1.29 with 1 unit per mouse, 0.68 with 10 and 0.59 with 100. With the variances held fixed it can never fall below 0.577 (the mouse SD divided by √3), however many units you add; with 12 mice the floor drops to 0.289.
+In this invented drug study, each unit’s before-after change combines a shared mouse effect and a unit residual. The effects and residuals are independent normal draws with standard deviations (SDs) of 1 and 2, respectively. The true effect is zero. For 3 mice with 100 units each, two-sided one-sample t-tests at 5% asked whether the mean change differed from zero in either direction.
+
+Across 300,000 simulated experiments the false-positive rate was 67.8% with units as n and 5.0% with the three mouse means (NumPy default_rng seed 20261102, batches of 1,000, mouse shifts drawn before residuals). Pseudoreplication inflated false alarms by treating units as independent. These rates apply only to this model.
+
+Here the standard error measures how much the grand mean varies across repeated experiments. It is the standard deviation of those means. With 3 mice, the standard error of the grand mean is 1.29 with 1 unit per mouse, 0.68 with 10 and 0.59 with 100. With the variances held fixed it can never fall below 0.577 (the mouse SD divided by √3), however many units you add; with 12 mice the floor drops to 0.289.
