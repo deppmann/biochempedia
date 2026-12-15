@@ -151,12 +151,12 @@ const COURSE_DEFINITIONS: Course[] = [
     blurb:
       'A middle school course on how the nervous system handles signals and how attention, memory, learning, habits, stress and groups shape behavior. Lessons use observable evidence, simple data and health-literacy skills without diagnosing disorders or making medical claims.',
     units: [
-      { name: 'Signals From World to Brain', slugs: ['stimulus-receptor-response', 'nervous-system-highway', 'sensors-versus-brains', 'touch-smell-taste-body-position', 'brain-fills-in-blanks'] },
+      { name: 'Signals From World to Brain', slugs: ['observation-versus-experiment', 'stimulus-receptor-response', 'nervous-system-highway', 'sensors-versus-brains', 'touch-smell-taste-body-position', 'brain-fills-in-blanks'] },
       { name: 'Attention, Memory and Study Science', slugs: ['limited-attention-multitasking', 'memories-built-and-rebuilt', 'forgetting-curves-and-practice', 'sleep-and-daily-clock', 'screens-algorithms-attention'] },
       { name: 'Learning, Habits and Choices', slugs: ['learning-pairing-consequences', 'learning-by-watching', 'habit-loops-and-goals', 'thinking-shortcuts-and-decisions'] },
       { name: 'Stress, Body Systems and Coping', slugs: ['body-alarm-system', 'emotion-signals-and-appraisals', 'everyday-stress-and-coping', 'reliable-health-information'] },
       { name: 'Peers, Groups and Communication', slugs: ['groups-shape-choices', 'boundaries-and-consent', 'conflict-and-perspectives', 'stereotypes-fairness-speaking-up'] },
-      { name: 'Testing Ideas About Behavior', slugs: ['observation-versus-experiment', 'correlation-is-not-cause', 'samples-averages-misleading-graphs', 'checking-brain-claims'] },
+      { name: 'Testing Ideas About Behavior', slugs: ['correlation-is-not-cause', 'samples-averages-misleading-graphs', 'checking-brain-claims'] },
     ],
   },
   {
