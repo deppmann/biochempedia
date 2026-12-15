@@ -79,8 +79,10 @@ Load `src/styles/hop.css` on any page that draws a ladder (the Astro components 
   1. Catalog screen: a short version that names a course or a lesson title, or uses a catalog phrase
      ("Building on", "this lesson", "goes on to"), is not offered anywhere (this line, the ladder, the
      lightbox, the study helpers) and goes on the rewrite queue.
-  2. Relative test: the version one level down is offered under "Simpler" only if its average sentence is
-     shorter than the lesson's and it uses no bold term the lower rungs lack; otherwise the line says
+  2. Relative test: the version one level down is offered under "Simpler" only if it reads at a grade the
+     rung can manage (cap per level, and at most 3 grades above the lesson) and its term load is light (at
+     most 1.6 syllables a word, at most 3 bold terms the lower rungs lack per 100 words; thresholds fitted to
+     `scripts/fixtures/short-gate-checkset.json`); otherwise the line says
      "Short summary: read the high school version here." Versions that go up are never called simpler.
   3. Rewrite queue: `node scripts/list-short-rewrites.mjs` lists every hidden or "summary" version, in the order
      Psychology, Introductory Psychology, the graduate courses, then the rest (`--write` saves
