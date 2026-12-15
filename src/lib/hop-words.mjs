@@ -23,6 +23,23 @@ const LEVEL_AT = ['for ages 5 to 10', 'at grade 7', 'at high school', 'in a firs
 /** The kind of course, after its name: "in Physiology, an upper-level college course". */
 const COURSE_KIND = [null, null, null, 'a first college course', 'a core college course', 'an upper-level college course', 'a graduate course'];
 
+/* Psychology's grade 7 rung is Brain and Behavior, a middle school course (2026-12-14). Where every
+   lesson on a rung is psychology, the rung is named "middle school"; a rung shared with Life Science
+   keeps "grade 7". `subject` below is 'psychology' for the first case and absent for the second. */
+const MID = (rank, subject) => rank === 1 && subject === 'psychology';
+/** In brackets after a lesson title: "(grade 7)", or "(middle school)" for psychology. */
+export const levelShort = (rank, subject) => (MID(rank, subject) ? 'middle school' : LEVEL_SHORT[rank]);
+/** As the label of a rung: "Grade 7", or "Middle school" for psychology. */
+export const levelLabel = (rank, subject) => (MID(rank, subject) ? 'Middle school' : LEVEL_LABEL[rank]);
+/** The level with its preposition: "at grade 7", or "at middle school" for psychology. */
+export const levelAt = (rank, subject) => (MID(rank, subject) ? 'at middle school' : LEVEL_AT[rank]);
+/** 'psychology' when every lesson on the grade 7 rung of these rungs is psychology (so the rung reads
+ *  "middle school"); undefined for any other ladder, including one that shares the rung with Life Science. */
+export const rank1Subject = (rungs) => {
+  const at = (rungs ?? []).filter((r) => r.rank === 1);
+  return at.length && at.every((r) => r.subject === 'psychology') ? 'psychology' : undefined;
+};
+
 const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'];
 export const numWord = (n) => NUM[n] ?? String(n);
 export const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -87,23 +104,23 @@ const BAND = [0, 1, 2, 3, 3, 3, 4];
 const BAND_AT = ['for ages 5 to 10', 'at grade 7', 'at high school', 'at college level', 'at graduate level'];
 
 /** The honest size of a step, for after a lesson's level. '' when nothing lies between. */
-export function stepNote(from, to) {
+export function stepNote(from, to, subject) {
   const gap = between(BAND[from], BAND[to]);
   if (!gap.length) return '';
-  if (gap.length === 1) return `nothing ${BAND_AT[gap[0]]} yet`;
+  if (gap.length === 1) return `nothing ${gap[0] === 1 ? levelAt(1, subject) : BAND_AT[gap[0]]} yet`;
   return 'a big step: nothing in between yet';
 }
 
 /** "(grade 7)", "(upper-level college, a big step: nothing in between yet)". */
-export function levelNote(from, to) {
-  const step = stepNote(from, to);
-  return `(${LEVEL_SHORT[to]}${step ? (step.startsWith('a big') ? ', ' : '; ') + step : ''})`;
+export function levelNote(from, to, subject) {
+  const step = stepNote(from, to, subject);
+  return `(${levelShort(to, subject)}${step ? (step.startsWith('a big') ? ', ' : '; ') + step : ''})`;
 }
 
 /** "No lesson on osmosis at high school yet." / "… at these three levels yet." */
-export function gapLine(idea, ranks) {
-  if (ranks.length === 1) return `No lesson on ${idea} ${LEVEL_AT[ranks[0]]} yet.`;
-  if (ranks.length === 2) return `No lesson on ${idea} ${LEVEL_AT[ranks[0]]} or ${LEVEL_AT[ranks[1]]} yet.`;
+export function gapLine(idea, ranks, subject) {
+  if (ranks.length === 1) return `No lesson on ${idea} ${levelAt(ranks[0], subject)} yet.`;
+  if (ranks.length === 2) return `No lesson on ${idea} ${levelAt(ranks[0], subject)} or ${levelAt(ranks[1], subject)} yet.`;
   return `No lesson on ${idea} at these ${numWord(ranks.length)} levels yet.`;
 }
 
@@ -112,11 +129,11 @@ export const ranksOf = (mask) => LEVEL_KEYS.map((_, i) => i).filter((i) => mask 
 export const maskOf = (ranks) => ranks.reduce((m, r) => m | (1 << r), 0);
 
 /** The sentence that stands for the picture: "Taught at four levels: grade 7, …". */
-export function taughtAt(mask) {
+export function taughtAt(mask, subject) {
   const ranks = ranksOf(mask);
   if (!ranks.length) return '';
-  if (ranks.length === 1) return `Taught at one level so far: ${LEVEL_SHORT[ranks[0]]}.`;
-  return `Taught at ${numWord(ranks.length)} levels: ${andList(ranks.map((r) => LEVEL_SHORT[r]))}.`;
+  if (ranks.length === 1) return `Taught at one level so far: ${levelShort(ranks[0], subject)}.`;
+  return `Taught at ${numWord(ranks.length)} levels: ${andList(ranks.map((r) => levelShort(r, subject)))}.`;
 }
 /**
  * The same sentence over a ladder drawn for one lesson. That ladder can carry a rung the idea's own
@@ -125,29 +142,30 @@ export function taughtAt(mask) {
  * levels" button, and says which rung was picked by hand. With nothing picked it is taughtAt(mask).
  * @param {number} mask levels where the idea is taught
  * @param {number[]} [picked] levels of the hand-picked rungs
+ * @param {string} [subject] 'psychology' when the grade 7 rung reads "middle school"
  */
-export function shownAt(mask, picked = []) {
+export function shownAt(mask, picked = [], subject) {
   const extra = [...new Set(picked)].filter((r) => r >= 0 && r < LEVEL_KEYS.length && !(mask & (1 << r))).sort((a, b) => a - b);
-  if (!extra.length) return taughtAt(mask);
+  if (!extra.length) return taughtAt(mask, subject);
   const ranks = ranksOf(mask | maskOf(extra));
   const one = extra.length === 1;
-  return `${cap(numWord(ranks.length))} levels here: ${andList(ranks.map((r) => LEVEL_SHORT[r]))}. `
-    + `The ${one ? 'lesson' : 'lessons'} ${andList(extra.map((r) => LEVEL_AT[r]))} ${one ? 'was' : 'were'} picked by hand for this lesson.`;
+  return `${cap(numWord(ranks.length))} levels here: ${andList(ranks.map((r) => levelShort(r, subject)))}. `
+    + `The ${one ? 'lesson' : 'lessons'} ${andList(extra.map((r) => levelAt(r, subject)))} ${one ? 'was' : 'were'} picked by hand for this lesson.`;
 }
 /** For a browse list: "Taught at 4 levels" in words, short. */
-export function levelCount(mask) {
+export function levelCount(mask, subject) {
   const ranks = ranksOf(mask);
-  return ranks.length === 1 ? `One level: ${LEVEL_SHORT[ranks[0]]}` : `${cap(numWord(ranks.length))} levels`;
+  return ranks.length === 1 ? `One level: ${levelShort(ranks[0], subject)}` : `${cap(numWord(ranks.length))} levels`;
 }
 
 /** Said once on an idea's page, about the ends of its ladder. '' when the ladder reaches the end. */
-export function edgeLines(mask) {
+export function edgeLines(mask, subject) {
   const ranks = ranksOf(mask);
   if (!ranks.length) return { below: '', above: '' };
   const lo = ranks[0], hi = ranks[ranks.length - 1];
   return {
-    below: lo > 0 ? `Nothing simpler on the site yet. The first place it is taught is ${LEVEL_SHORT[lo]}.` : '',
-    above: hi < 6 ? (ranks.length === 1 ? 'Nothing deeper on the site yet.' : `Nothing deeper on the site yet. The last place it is taught is ${LEVEL_SHORT[hi]}.`) : '',
+    below: lo > 0 ? `Nothing simpler on the site yet. The first place it is taught is ${levelShort(lo, subject)}.` : '',
+    above: hi < 6 ? (ranks.length === 1 ? 'Nothing deeper on the site yet.' : `Nothing deeper on the site yet. The last place it is taught is ${levelShort(hi, subject)}.`) : '',
   };
 }
 
@@ -174,6 +192,8 @@ export const QUICK_NAME = {
   college: ['The college version', 'college'],
   grad: ['The graduate version', 'graduate'],
 };
+/** The name of a short version for one subject: Psychology's "grade 7" short version is the middle school one. */
+export const quickName = (key, subject) => (key === 'grade7' && subject === 'psychology' ? ['The middle school version', 'middle school'] : QUICK_NAME[key]);
 export const readTime = (words) => { const m = Math.max(1, Math.round(words / 200)); return `about ${m} ${m === 1 ? 'minute' : 'minutes'} to read`; };
 
 // ------------------------------------------------------------------ the hop sentence, as segments
@@ -230,7 +250,10 @@ export function authoredLinks(slug, lessons) {
  *
  * @param {any[]} hops api.hops(slug): one entry per idea the lesson teaches, main idea first
  * @param {{ slug: string, title?: string, rank: number, courseTitle: string, explainLevels?: { level: string }[],
- *   authored?: { down: Near[], up: Near[] }, quickNotSimpler?: boolean, course?: string }} lesson
+ *   authored?: { down: Near[], up: Near[] }, quickNotSimpler?: boolean, course?: string,
+ *   subject?: string, levelNote?: string, subjectOf?: (slug: string) => string | undefined }} lesson
+ *   subject, subjectOf: psychology lessons at grade 7 read "middle school" (see levelShort).
+ *   levelNote: the course's level note ("AP level"); the teaches line then ends "(AP)".
  *   quickNotSimpler: the short version does not read at least two grades easier than the lesson
  *   (simplerCheck in src/lib/readability.ts). It is then offered as a "Short version", never under "Simpler".
  */
@@ -243,6 +266,9 @@ export function lessonSentence(hops, lesson) {
   const more = ideas.some((h) => h.down || h.up) || authored.down.length || authored.up.length ? 'See every level' : 'See nearby ideas';
   const href = (slug) => `/lessons/${slug}/?from=${lesson.slug}`;
   const dist = (r) => Math.abs(r.rank - lesson.rank);
+  const subj = (near) => lesson.subjectOf?.(near.slug) ?? lesson.subject;
+  const short = (near) => levelShort(near.rank, subj(near));
+  const mine = lesson.subject;
   const also = [];
 
   const pick = (dir) => {
@@ -272,41 +298,43 @@ export function lessonSentence(hops, lesson) {
     // Heartbeat 2026-12-10: a rung with this page's own title read as a link back to this page
     // ("Deeper: Operant Conditioning and Observational Learning" on that very lesson). Lead with the level.
     const same = (near) => near.title.trim().toLowerCase() === String(lesson.title ?? '').trim().toLowerCase();
-    const levelLink = (near) => (near.rank === 0 ? 'the hands-on activity for ages 5 to 10' : `the ${LEVEL_SHORT[near.rank].replace(/^a /, '').replace(/ level$/, '')} version`);
+    const levelLink = (near) => (near.rank === 0 ? 'the hands-on activity for ages 5 to 10' : `the ${short(near).replace(/^a /, '').replace(/ level$/, '')} version`);
     const what = main ? inSentence(main.id, main.label ?? main.name) : '';
     const out = {};
     if (!main) return out;
     if (lesson.rank === 0) {
       out.teaches = [{ t: `An activity for ages 5 to 10 about ${what}.` }];
       // Only a school lesson is offered from a guide for young children.
-      if (up && up.near.rank <= 2) out.next = [{ t: 'Next, for an older child:', k: 'dir' }, { t: ' ' }, { t: name(up.near), href: href(up.near.slug) }, { t: ' ' }, { t: `(${LEVEL_SHORT[up.near.rank]})`, k: 'note' }, { t: '.' }];
+      if (up && up.near.rank <= 2) out.next = [{ t: 'Next, for an older child:', k: 'dir' }, { t: ' ' }, { t: name(up.near), href: href(up.near.slug) }, { t: ' ' }, { t: `(${short(up.near)})`, k: 'note' }, { t: '.' }];
       return out;
     }
     // The level is never dropped; the course name goes first.
-    out.teaches = [{ t: tight >= 4 ? `${cap(what)}, ${LEVEL_SHORT[lesson.rank].replace(/^a /, '')}${lesson.rank <= 2 ? ' level' : ''}.`
-      : lesson.rank <= 2 ? `This lesson teaches ${what} at ${LEVEL_SHORT[lesson.rank]} level.`
-      : tight >= 3 ? `This lesson teaches ${what} (${LEVEL_SHORT[lesson.rank]}).` : `This lesson teaches ${what} in ${lesson.courseTitle}, ${COURSE_KIND[lesson.rank]}.` }];
+    const own = levelShort(lesson.rank, mine);
+    out.teaches = [{ t: tight >= 4 ? `${cap(what)}, ${own.replace(/^a /, '')}${lesson.rank <= 2 ? ' level' : ''}.`
+      : lesson.rank <= 2 ? `This lesson teaches ${what} at ${own} level${lesson.levelNote && lesson.rank === 2 ? ' (AP)' : ''}.`
+      : tight >= 3 ? `This lesson teaches ${what} (${own}).` : `This lesson teaches ${what} in ${lesson.courseTitle}, ${COURSE_KIND[lesson.rank]}.` }];
+    const QN = quickName(quickDown, mine) ?? [];
     const plainShort = Boolean(lesson.quickNotSimpler);
     const quick = !quickDown ? undefined
-      : plainShort ? { t: tight >= 5 ? 'read it here' : `read the ${QUICK_NAME[quickDown][1]} version here`, quick: quickDown }
-      : { t: tight >= 5 ? 'read a short version here' : `read a short ${QUICK_NAME[quickDown][1]} version here`, quick: quickDown };
+      : plainShort ? { t: tight >= 5 ? 'read it here' : `read the ${QN[1]} version here`, quick: quickDown }
+      : { t: tight >= 5 ? 'read a short version here' : `read a short ${QN[1]} version here`, quick: quickDown };
     // A short version that is no easier to read than the lesson is short, not simpler: it gets its
     // own label, after the simpler lesson when there is one.
     const shortSegs = quick && plainShort ? [{ t: 'Short version:', k: 'dir', short: true }, { t: ' ' }, quick, { t: '.' }] : null;
     // A college reader whose only simpler lesson is an activity for young children gets the short
     // version here; the activity is on the ladder.
     if (down && !(down.near.rank === 0 && lesson.rank >= 3 && quick)) {
-      const lvl = down.near.rank === 0 ? '(a hands-on activity)' : `(${LEVEL_SHORT[down.near.rank]})`;
+      const lvl = down.near.rank === 0 ? '(a hands-on activity)' : `(${short(down.near)})`;
       const downSegs = same(down.near) ? [{ t: levelLink(down.near), href: href(down.near.slug) }] : [{ t: name(down.near), href: href(down.near.slug) }, { t: ' ' }, { t: lvl, k: 'note' }];
       out.simpler = [{ t: 'Simpler:', k: 'dir' }, { t: ' ' }, ...downSegs, ...(quick && !shortSegs ? [{ t: ', or ' }, quick] : []), { t: '.' }, ...(shortSegs ? [{ t: ' ' }, ...shortSegs] : [])];
     } else if (quick) {
       out.simpler = shortSegs ?? [{ t: 'Simpler:', k: 'dir' }, { t: ' ' }, quick, { t: '.' }];
     }
     if (up) {
-      const step = !up.byHand && tight < 1 ? stepNote(lesson.rank, up.near.rank) : '';
+      const step = !up.byHand && tight < 1 ? stepNote(lesson.rank, up.near.rank, mine) : '';
       const upSegs = same(up.near)
         ? [{ t: levelLink(up.near), href: href(up.near.slug) }, ...(step ? [{ t: ' ' }, { t: `(${step})`, k: 'note' }] : [])]
-        : [{ t: name(up.near), href: href(up.near.slug) }, { t: ' ' }, { t: `(${LEVEL_SHORT[up.near.rank]}${step ? (step.startsWith('a big') ? ', ' : '; ') + step : ''})`, k: 'note' }];
+        : [{ t: name(up.near), href: href(up.near.slug) }, { t: ' ' }, { t: `(${short(up.near)}${step ? (step.startsWith('a big') ? ', ' : '; ') + step : ''})`, k: 'note' }];
       out.deeper = [{ t: 'Deeper:', k: 'dir' }, { t: ' ' }, ...upSegs, { t: '.' }];
     }
     return out;
@@ -324,10 +352,10 @@ export function lessonSentence(hops, lesson) {
 export const plain = (segs) => (segs ?? []).map((s) => s.t).join('');
 
 /** The one-line form for a film card or a search result: "Osmosis, high school. Also at: grade 7 and college core." */
-export function compactLine({ name, mask, here }) {
+export function compactLine({ name, mask, here, subject }) {
   const ranks = ranksOf(mask);
-  if (here === undefined || here === null) return `${name}. ${taughtAt(mask)}`;
+  if (here === undefined || here === null) return `${name}. ${taughtAt(mask, subject)}`;
   const others = ranks.filter((r) => r !== here);
-  if (!others.length) return `${name}, ${LEVEL_SHORT[here]}: the only level so far.`;
-  return `${name}, ${LEVEL_SHORT[here]}. Also at: ${andList(others.map((r) => LEVEL_SHORT[r]))}.`;
+  if (!others.length) return `${name}, ${levelShort(here, subject)}: the only level so far.`;
+  return `${name}, ${levelShort(here, subject)}. Also at: ${andList(others.map((r) => levelShort(r, subject)))}.`;
 }

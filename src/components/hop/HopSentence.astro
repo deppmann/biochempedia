@@ -27,7 +27,7 @@
    `variant="line"` prints the sentence alone (the skim page). */
 import '../../styles/hop.css';
 import { lessonHop } from '../../lib/hop';
-import { LEVEL_SHORT, numWord } from '../../lib/hop-words.mjs';
+import { levelShort, numWord, rank1Subject } from '../../lib/hop-words.mjs';
 import Ladder from './Ladder.astro';
 import { shownAt, maskOf } from '../../lib/hop-words.mjs';
 
@@ -82,7 +82,7 @@ const q = hop?.quickDown;
               <>
                 <p class="hop-idea-blurb">{i.blurb}</p>
                 {/* Counts the rungs drawn below, hand-picked ones included, so it agrees with "Show all … levels". */}
-                <p class="hop-idea-at">{shownAt(i.mask, i.rungs.filter((r) => r.also).map((r) => r.rank))}</p>
+                <p class="hop-idea-at">{shownAt(i.mask, i.rungs.filter((r) => r.also).map((r) => r.rank), rank1Subject(i.rungs))}</p>
                 <Ladder idea={i} here={slug} hex={n === 0} also={hop.also} />
                 {i.sideways.length > 0 && (
                   <div class="hop-near">
@@ -92,7 +92,7 @@ const q = hop?.quickDown;
                         <li>
                           <a class="hop-near-name" href={`/ideas/${x.id}/`}>{x.name}</a>
                           <span class="hop-why">{x.why}</span>
-                          {x.lesson && <span class="hop-near-lesson">Nearest lesson: <a href={x.lesson.href}>{x.lesson.title}</a> ({LEVEL_SHORT[x.lesson.rank]})</span>}
+                          {x.lesson && <span class="hop-near-lesson">Nearest lesson: <a href={x.lesson.href}>{x.lesson.title}</a> ({levelShort(x.lesson.rank, x.lesson.subject)})</span>}
                         </li>
                       ))}
                     </ul>

@@ -3,19 +3,20 @@
    subject has not built shows its gap line, so every subject shows the same levels (2026-12-05).
    Used by the homepage's "Or pick your level" and by each subject's front page. Styles: home.css. */
 import { courseHref } from '../../data/courses';
+import { courseCardNote } from '../../data/stages';
 
 interface Row {
   key: string;
   title: string;
   here: string;
-  cards: { c: { slug: string; title: string; tier?: string }; lessons: number }[];
+  cards: { c: { slug: string; title: string; tier: any; ladderStep?: any; subject?: any; levelNote?: string }; lessons: number }[];
   gap?: string;
   first?: { slug: string; title: string } | null;
   starts: { course: string; first: { slug: string; title: string } }[];
 }
 interface Props { rows: Row[]; subject: string; hidden?: boolean; label?: string }
 const { rows, subject, hidden = false, label } = Astro.props;
-const count = (k: Row['cards'][number]) => `${k.lessons} ${k.c.tier === 'families' ? (k.lessons === 1 ? 'activity' : 'activities') : (k.lessons === 1 ? 'lesson' : 'lessons')}`;
+const count = (k: Row['cards'][number]) => `${k.lessons} ${k.c.tier === 'families' ? (k.lessons === 1 ? 'activity' : 'activities') : (k.lessons === 1 ? 'lesson' : 'lessons')}${courseCardNote(k.c) ? ` · ${courseCardNote(k.c)}` : ''}`;
 ---
 
 <ul class="home-lv-list" role="list" data-subject-list={subject} hidden={hidden} aria-label={label}>

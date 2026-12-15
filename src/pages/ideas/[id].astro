@@ -10,18 +10,19 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import Ladder from '../../components/hop/Ladder.astro';
 import '../../styles/hop.css';
 import { allIdeas, type Idea } from '../../lib/hop';
-import { edgeLines, taughtAt, levelCount, LEVEL_SHORT, LEVEL_KEYS, andList } from '../../lib/hop-words.mjs';
+import { edgeLines, taughtAt, levelCount, levelShort, rank1Subject, LEVEL_KEYS, andList } from '../../lib/hop-words.mjs';
 
 export async function getStaticPaths() {
   return (await allIdeas()).map((idea) => ({ params: { id: idea.id }, props: { idea } }));
 }
 interface Props { idea: Idea }
 const { idea } = Astro.props;
+const rs = rank1Subject(idea.rungs);
 const oneLevel = new Set(idea.rungs.map((r) => r.rank)).size === 1;
-const edge = oneLevel ? { below: '', above: '' } : edgeLines(idea.mask);
+const edge = oneLevel ? { below: '', above: '' } : edgeLines(idea.mask, rs);
 const mmss = (s: number) => { const t = Math.round(s); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 const levels = [...new Set(idea.rungs.map((r) => r.rank))];
-const desc = `${idea.blurb} ${levels.length === 1 ? `One lesson level so far: ${LEVEL_SHORT[levels[0]]}.` : `Lessons at ${andList(levels.map((r) => LEVEL_SHORT[r]))}, simplest first, with what each level adds.`}`;
+const desc = `${idea.blurb} ${levels.length === 1 ? `One lesson level so far: ${levelShort(levels[0], rs)}.` : `Lessons at ${andList(levels.map((r) => levelShort(r, rs)))}, simplest first, with what each level adds.`}`;
 // For a reader who has told the site their level: the nearest lesson each way, by level.
 const nearest = LEVEL_KEYS.map((_, rank) => {
   const below = idea.rungs.filter((r) => r.rank < rank).pop();
@@ -44,7 +45,7 @@ const ld = {
       <p class="ideas-pref" data-idea-pref data-nearest={JSON.stringify(nearest)} data-short={idea.short} hidden></p>
 
       <h2 class="ideas-sec">The ladder</h2>
-      <p class="ideas-note">{taughtAt(idea.mask)} Each rung is a level; up is deeper.{edge.above && ` ${edge.above}`}</p>
+      <p class="ideas-note">{taughtAt(idea.mask, rs)} Each rung is a level; up is deeper.{edge.above && ` ${edge.above}`}</p>
       <Ladder idea={idea} />
       {edge.below && <p class="ideas-note" style="margin-top: var(--ddp-space-3)">{edge.below}</p>}
 
@@ -53,7 +54,7 @@ const ld = {
           <h2 class="ideas-sec">Films on {idea.short}</h2>
           <ul class="ideas-films">
             {idea.films.map((f) => (
-              <li><a href={f.href}>{f.title}</a><span>{f.kind === 'activity' ? 'activity film for the grown-up' : LEVEL_SHORT[f.rank]} · {mmss(f.durationSec)}</span></li>
+              <li><a href={f.href}>{f.title}</a><span>{f.kind === 'activity' ? 'activity film for the grown-up' : levelShort(f.rank, rs)} · {mmss(f.durationSec)}</span></li>
             ))}
           </ul>
         </>
@@ -78,7 +79,7 @@ const ld = {
           <h2 class="ideas-sec">Also comes up in</h2>
           <p class="ideas-note">These lessons lean on {idea.short} without teaching it.</p>
           <ul class="ideas-uses">
-            {idea.uses.map((r) => <li><a href={r.href}>{r.title}</a><span>{LEVEL_SHORT[r.rank]} · {r.courseTitle}</span></li>)}
+            {idea.uses.map((r) => <li><a href={r.href}>{r.title}</a><span>{levelShort(r.rank, r.subject)} · {r.courseTitle}</span></li>)}
           </ul>
         </>
       )}

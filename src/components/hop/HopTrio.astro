@@ -4,7 +4,7 @@
    (the idea's own page says it once). No practice links, no counts. */
 import '../../styles/hop.css';
 import { idea as loadIdea } from '../../lib/hop';
-import { LEVEL_SHORT, stepNote } from '../../lib/hop-words.mjs';
+import { levelShort, stepNote, rank1Subject } from '../../lib/hop-words.mjs';
 
 interface Props {
   /** The lesson of this step. */
@@ -20,10 +20,11 @@ const here = v?.rungs.find((r) => r.slug === slug);
 const below = v && here ? v.rungs.filter((r) => r.rank < here.rank) : [];
 const down = below.find((r) => r.rank === below[below.length - 1].rank);
 const up = v && here ? v.rungs.find((r) => r.rank > here.rank) : undefined;
+const subj = rank1Subject(v?.rungs);
 const parts = here ? [
-  down && { k: 'Simpler', r: down, step: stepNote(here.rank, down.rank) },
+  down && { k: 'Simpler', r: down, step: stepNote(here.rank, down.rank, subj) },
   { k: label, r: here, step: '' },
-  up && { k: 'Deeper', r: up, step: stepNote(here.rank, up.rank) },
+  up && { k: 'Deeper', r: up, step: stepNote(here.rank, up.rank, subj) },
 ].filter((p): p is { k: string; r: NonNullable<typeof here>; step: string } => Boolean(p)) : [];
 ---
 {v && here && (
@@ -33,7 +34,7 @@ const parts = here ? [
         <dt>{p.k}</dt>
         <dd>
           <a href={p.r.href}>{p.r.title}</a>
-          <span class="hop-trio-lvl">{LEVEL_SHORT[p.r.rank]}{p.step && `; ${p.step}`}</span>
+          <span class="hop-trio-lvl">{levelShort(p.r.rank, subj)}{p.step && `; ${p.step}`}</span>
           {p.r.adds && <span class="hop-trio-adds">{p.r.adds}</span>}
         </dd>
       </div>

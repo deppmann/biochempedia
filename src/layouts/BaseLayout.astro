@@ -7,6 +7,7 @@ import Wordmark from '../components/Wordmark.astro';
 import { wordmarkHtml } from '../lib/wordmark';
 import Footer from '../../brand/Footer.astro';
 import { feedbackUrl } from '../lib/feedback';
+import { courseOf } from '../data/courses';
 
 interface Props {
   title: string;
@@ -29,7 +30,7 @@ interface Props {
   noAnalytics?: boolean;
 }
 const { title, description, ogType = 'website', jsonLd, noindex = false, alternates = [], ogImage: ogImageProp, extraMeta = [], noAnalytics = false } = Astro.props;
-const apFooter = Astro.props.courseSlug === 'ap-biology';
+const apFooter = Boolean(Astro.props.courseSlug) && courseOf(Astro.props.courseSlug as string).ladderStep === 3;
 const SITE_NAME = 'STEMhop';
 const DEFAULT_DESC =
   'Free lessons, films and simulations, starting with biology. Ages 5 to graduate school. No account needed, no ads.';

@@ -12,9 +12,11 @@ interface Props {
   name: string;
   mask: number;
   here?: number | null;
+  /** 'psychology' when the grade 7 rung reads "middle school" (rank1Subject in hop-words.mjs). */
+  subject?: string;
 }
-const { id, name, mask, here = null } = Astro.props;
-const line = compactLine({ name, mask, here });
+const { id, name, mask, here = null, subject } = Astro.props;
+const line = compactLine({ name, mask, here, subject });
 const rest = line.slice(name.length);
 ---
 <p class="hop-compact"><Ladder size="compact" mask={mask} hereRank={here} /><span class="hop-compact-t"><a href={`/ideas/${id}/`}>{name}</a>{rest}</span></p>
