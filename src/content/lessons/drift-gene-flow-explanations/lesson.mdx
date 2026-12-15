@@ -373,17 +373,25 @@ import LessonFigure from '../../../components/LessonFigure.astro';
 import EquationCard from '../../../components/EquationCard.astro';
 import LessonFilm from '../../../components/LessonFilm.astro';
 
-The first film built the rule with bags of beads; this text adds its limits, the size of the scatter, and real populations. The key tool is **replicate populations**: populations started at the same allele frequency and kept alike, so chance shows up as a spread among them.
+An **allele** is a DNA variant at a particular site. Its **allele frequency** is its share of the population's copies of that site.
 
-> **The one idea.** Across replicate populations, drift spreads allele frequencies apart without pushing their average; gene flow and consistent selection push the average. So to tell the forces apart, compare the replicates' average with a **neutral null** (what chance alone predicts), then test selection with an independent fitness assay and gene flow with measures of immigration and ancestry.
->
-> *Scope:* one **locus** (a position or region in the genome), two alleles, replicates that start alike in one setting. "Without pushing" means the expected average stays put; a finite set of replicates still wobbles, with no trend. Gene flow moves each population a fraction m of its distance from the immigrants' frequency p_m, so with the same m and p_m, populations that start alike move alike and populations that have drifted apart do not. Consistent selection favours the same allele in every replicate. One population's frequency, on its own, cannot tell luck from cause, and an unchanged average does not exclude selection (Going deeper). This scope holds wherever the rule appears below.
+The key tool is **replicate populations**: populations started at the same allele frequency and kept alike, so chance shows up as a spread among them.
+
+> **The one idea.** **Genetic drift** from chance sampling can spread allele frequencies apart across replicates without shifting their expected average. **Gene flow** (alleles moving between populations) or consistent selection can shift it.
+
+With finitely many replicates, the observed average can still wobble. So compare the replicates' average with a **neutral null** (what chance alone predicts), then test selection with an independent fitness assay and gene flow with measures of immigration and ancestry. Use the predicted distribution for that replicate count.
+
+Throughout, the rule assumes two alleles at one **locus** (a genomic position or region). Replicates start alike in one setting. Consistent selection favors the same allele in each.
+
+Immigrants supply a fraction m of the mixed allele copies. Gene flow closes fraction m of the gap to their frequency p_m. For fixed m and p_m, populations starting alike shift alike. Divergent populations shift differently.
+
+One population's frequency, on its own, cannot tell luck from cause, and an unchanged average does not exclude selection (Going deeper).
 
 ## Drift is sampling error
 
-The first film's bead draw stands for two chance steps in a real population: which of a parent's two copies goes into each egg or sperm, and how many offspring each parent leaves. The resulting change in allele frequency is **genetic drift**. It needs no difference in **fitness** (the relative number of surviving offspring an individual leaves in a given environment), so it acts on all alleles alike and can carry a harmful allele up or a beneficial one to loss, especially in small populations.
+Genetic drift is change in allele frequency from random sampling of gene copies. In sexually reproducing diploids, chance affects which of a parent's two copies goes into each egg or sperm, and how many offspring each parent leaves. Drift needs no difference in fitness (the relative number of surviving offspring an individual leaves in a given environment), so it acts on all alleles alike and can carry a harmful allele up or a beneficial one to loss, especially in small populations.
 
-The textbook model of a closed, ideal population is the **Wright-Fisher model** (assumptions in Going deeper): N diploid individuals carry **2N gene copies**, and each generation's 2N copies are drawn at random from the parents' pool. A bigger sample is a closer copy of the pool, so the scatter shrinks as 2N grows:
+In the **Wright-Fisher model** (assumptions in Going deeper), a closed, ideal population of N diploid individuals carries **2N gene copies**, and each generation's 2N copies are drawn at random from the parents' pool. A bigger sample is a closer copy of the pool, so the scatter shrinks as 2N grows:
 
 <EquationCard
   purpose="If the same generation could be rerun many times: where its allele frequency would land on average, and how widely the reruns would scatter around that."
@@ -403,7 +411,7 @@ The textbook model of a closed, ideal population is the **Wright-Fisher model** 
 <details>
 <summary>Check your prediction</summary>
 
-60% of the time. Far enough in the future, every copy of the gene descends from a single copy alive now. Under neutrality that ancestor is a random pick, and 60% of today's copies carry this allele. So a neutral allele's chance of **fixing**, reaching frequency 1, equals its current frequency; at 0.60 it is lost 40% of the time. [Population genetics](/lessons/population-genetics/) in the Genetics course works through the algebra.
+60% of the time. Far enough in the future, every copy of the gene descends from a single copy alive now. Under neutrality that ancestor is a random pick, and 60% of today's copies carry this allele. So a neutral allele's chance of **fixing**, reaching frequency 1, equals its current frequency; at 0.60 it is lost 40% of the time (frequency 0). [Population genetics](/lessons/population-genetics/) in the Genetics course works through the algebra.
 
 </details>
 
@@ -411,7 +419,7 @@ Real populations drift faster than their **census size** N, the head count, sugg
 
 A **bottleneck** is a sharp drop in numbers that leaves a chance sample of the original gene pool. A **founder effect** occurs when a new population starts from a few individuals who carry an unrepresentative sample of their source population's variation.
 
-**Worked problem** (illustrative numbers). A neutral allele has frequency 0.60 in a resident population and 0.20 among immigrants. After migration, immigrants make up m = 0.10 of the breeding pool. The next generation is 100 diploid offspring, so 2N = 200 gene copies are sampled, with no selection, no mutation and no further migration during sampling.
+**Worked problem** (illustrative numbers). A neutral allele has frequency 0.60 in a resident population and 0.20 among immigrants. Immigrants supply m = 0.10 of the mixed allele copies. The next generation is 100 diploid offspring, so 2N = 200 gene copies are sampled, with no selection, no mutation and no further migration during sampling.
 
 1. *Migration.* The mixed frequency is a weighted average: p = 0.90 x 0.60 + 0.10 x 0.20 = 0.54 + 0.02 = 0.56. Gene flow shifted the frequency by 0.56 - 0.60 = -0.04, a deterministic shift, the same every time.
 2. *Drift's expected outcome.* 200 x 0.56 = 112 copies, a frequency of 0.56; drift adds no push.
@@ -434,7 +442,7 @@ One generation in one population gives a single draw from that scatter. To see t
 
 ## Buri's 107 fly lines: drift as a distribution
 
-Two things the second film left out: how firm its reading is, and why nine.
+In Buri's first series (16 parents per line each generation), eye-color allele frequencies spread from 0.5 toward 0 and 1 over 19 generations. The pooled frequency showed no systematic change.
 
 The pattern is consistent with drift rather than proof of it; Buri also compared the changes with what sampling alone predicts and found no evidence of selection. His Ne of 9.0, estimated from how fast the lines spread apart, is the mean for his first series. Buri said the cause of the gap was not known, but judged that variation in how many offspring each fly left, down to complete sterility, was certainly part of it, and thought crowding for egg-laying space in the small vials probably played a role.
 
@@ -459,7 +467,7 @@ Large populations drift too. Oskar Hallatschek and colleagues (2007, PNAS) mixed
 
 ## Gene flow: swamping or rescue
 
-**Gene flow** is the movement of alleles between populations by individuals or gametes, pollen included. Beyond the first film's matched bags, each population moves by m × (p_m − p), a fraction m of its distance from the immigrants' frequency p_m (step 1 of the worked problem). With m = 0.10 and p_m = 0.20, a population at 0.30 moves to 0.29 and one at 0.70 to 0.65: populations that had drifted apart move by different amounts, and the gap shrinks from 0.40 to 0.36. Two-way exchange also pulls populations together.
+Gene flow is the movement of alleles between populations by individuals or gametes, pollen included. Each population moves by m × (p_m − p), a fraction m of its distance from the immigrants' frequency p_m. With m = 0.10 and p_m = 0.20, a population at 0.30 moves to 0.29 and one at 0.70 to 0.65: populations that had drifted apart move by different amounts, and the gap shrinks from 0.40 to 0.36. Two-way exchange also pulls populations together.
 
 It can harm. **Migration load** is a drop in a population's mean fitness caused by immigrant alleles that suit somewhere else. Timema cristinae walking-sticks live on two host plants, and colour morphs differ in how well they are camouflaged on each. Daniel Bolnick and Patrik Nosil (2007, Evolution) compared 25 natural populations and found that those receiving more immigrants from the other host were more poorly matched, and that these showed larger within-generation shifts in morph frequency from selection. It is a correlation that fits the migration-load prediction, not a manipulation of migration.
 
@@ -480,7 +488,7 @@ Whether gene flow harms or helps depends on what the incoming alleles do in thei
 
 ## Three explanations for one pattern
 
-Back to the island allele. Drift spreads replicates without pushing their average; gene flow and consistent selection push it. Each leaves its own signature:
+Suppose an allele is common on an island but rare on the mainland. Drift spreads replicates without pushing their average; gene flow and consistent selection push it. Each leaves its own signature:
 
 | Explanation | Replicate populations in the same setting | Fitness assay |
 |---|---|---|
