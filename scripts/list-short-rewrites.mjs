@@ -3,8 +3,7 @@
 
    Every lesson's short versions pass two gates (src/lib/short-gates.mjs, the same code the page uses at build):
    gate 1 hides a catalog-like text (it names a course or a lesson, or uses a catalog phrase); gate 2 offers the
-   one-level-down version as "Simpler" only if its sentences are shorter than the lesson's and it brings in no
-   bold term the lower rungs lack, else as "Short summary". This script lists every entry that was hidden or
+   one-level-down version as "Simpler" only if its reading grade and term load are low enough, else as "Short summary". This script lists every entry that was hidden or
    is a summary, in the order to rewrite them: Psychology, Introductory Psychology, the graduate courses
    (Signaling, Developmental Neuroscience, Sensory Systems), then every other course, the one with most
    rows first; within a course, lesson order. An entry leaves the queue once it passes.
@@ -46,7 +45,7 @@ console.log(Object.entries(perCourse).sort((a, b) => rankOf(a[0]) - rankOf(b[0])
 
 if (args.includes('--write')) {
   const out = {
-    note: 'Short versions (frontmatter explainLevels) that the page hides (catalog) or offers as "Short summary". Rewrite the short version, then run: node scripts/list-short-rewrites.mjs --write. Rules: explain the idea at the lower level in that level\'s words; never name a course or a lesson; shorter sentences than the lesson; no term the lower rung lacks.',
+    note: 'Short versions (frontmatter explainLevels) that the page hides (catalog) or offers as "Short summary". Rewrite the short version, then run: node scripts/list-short-rewrites.mjs --write. Rules: explain the idea at the lower level in that level\'s words; never name a course or a lesson; a reading grade at that level and few terms the lower rung lacks (see SIMPLER in src/lib/short-gates.mjs).',
     entries,
     perCourse,
     rows: rows.map(({ slug, level, status, why }) => ({ slug, level, status, why })),

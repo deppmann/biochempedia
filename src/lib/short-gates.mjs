@@ -8,12 +8,16 @@
       ("this lesson", "Building on"), reads as a table of contents, not an explanation. It is not
       offered anywhere and goes on the rewrite queue (scripts/list-short-rewrites.mjs).
    2. Relative test (Simpler or Short summary). The short version one level down is offered as "Simpler"
-      only if its average sentence is shorter than the lesson's and it uses no bold term of the lesson
-      that the lower rungs lack. Otherwise it is offered as "Short summary". Versions that go up (or the
-      plainest one) are never called simpler: they pass gate 1 only.
+      only if it reads at a grade a student at that rung can manage (a cap per level, and no more than
+      3 grades above the lesson itself) and its term load is light (at most 1.6 syllables a word, and at
+      most 3 bold terms of the lesson that the lower rungs lack per 100 words). Otherwise it is offered as
+      "Short summary". The first version of this test compared sentence length, which a dense one-paragraph
+      summary almost never wins; the thresholds here were fitted to scripts/fixtures/short-gate-checkset.json
+      (50 short versions read by hand) and lean toward "Short summary" when unsure. Versions that go up (or
+      the plainest one) are never called simpler: they pass gate 1 only.
 
    Pure: no Astro and no file reads, so the pages, the tests and the queue script share it. */
-import { avgSentenceWords } from './readability.ts';
+import { readingStats, fleschKincaidGrade } from './readability.ts';
 
 /** Course titles of two or more words, matched exactly as written. */
 export const COURSE_PHRASES = [
@@ -65,11 +69,26 @@ export function boldTerms(body) {
   return out;
 }
 
-/** Gate 2. Returns { simpler, shortAvg, lessonAvg, newTerms: string[] }. Unmeasurable text keeps "Simpler". */
-export function relativeTest(shortText, lessonBody, { lessonTerms, lowerTerms } = {}) {
-  const shortAvg = avgSentenceWords(shortText);
-  const lessonAvg = avgSentenceWords(lessonBody);
-  const shorter = shortAvg === undefined || lessonAvg === undefined ? true : shortAvg < lessonAvg;
+/** Thresholds of gate 2, fitted to scripts/fixtures/short-gate-checkset.json. */
+export const SIMPLER = {
+  /** Highest reading grade a "Simpler" version may have, by the level it is written at. */
+  gradeCap: { grade7: 10.5, highschool: 12, college: 13 },
+  /** It may not read more than this many grades above the lesson it summarizes. */
+  aboveLesson: 3,
+  /** Syllables per word: a long-word load. */
+  maxSylPerWord: 1.6,
+  /** Bold terms the lower rungs lack, per 100 words: a term load. A short version may introduce a few, defining them. */
+  maxNewTermsPer100: 3,
+};
+
+/**
+ * Gate 2. Returns { simpler, shortGrade, lessonGrade, sylPerWord, newTerms: string[], newTermRate, cap, fails: string[] }.
+ * Unmeasurable text (under 30 words) is not called Simpler: when unsure, "Short summary".
+ */
+export function relativeTest(shortText, lessonBody, { lessonTerms, lowerTerms, level } = {}) {
+  const st = readingStats(shortText);
+  const lessonGrade = fleschKincaidGrade(lessonBody, 100);
+  const cap = SIMPLER.gradeCap[level] ?? SIMPLER.gradeCap.highschool;
   const folded = ` ${fold(String(shortText).replace(/[^A-Za-z0-9 ]+/g, ' '))} `;
   const seen = ` ${String(shortText).toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
   const newTerms = [];
@@ -79,8 +98,17 @@ export function relativeTest(shortText, lessonBody, { lessonTerms, lowerTerms } 
     if (!plain) continue;
     if (seen.includes(` ${plain} `) || seen.includes(` ${plain}s `) || folded.includes(` ${plain} `)) newTerms.push(t);
   }
+  const newTermRate = st ? (newTerms.length * 100) / st.words : undefined;
   const r = (n) => (n === undefined ? undefined : Math.round(n * 10) / 10);
-  return { simpler: shorter && newTerms.length === 0, shortAvg: r(shortAvg), lessonAvg: r(lessonAvg), newTerms };
+  const fails = [];
+  if (!st) fails.push('too short to measure');
+  else {
+    if (st.grade > cap) fails.push(`reading grade ${r(st.grade)} over the ${cap} cap`);
+    if (lessonGrade !== undefined && st.grade > lessonGrade + SIMPLER.aboveLesson) fails.push(`reading grade ${r(st.grade)} vs lesson ${r(lessonGrade)}`);
+    if (st.sylPerWord > SIMPLER.maxSylPerWord) fails.push(`${Math.round(st.sylPerWord * 100) / 100} syllables a word`);
+    if (newTermRate > SIMPLER.maxNewTermsPer100) fails.push(`new terms ${r(newTermRate)} per 100 words: ${newTerms.join(', ')}`);
+  }
+  return { simpler: fails.length === 0, shortGrade: r(st?.grade), lessonGrade: r(lessonGrade), sylPerWord: r(st?.sylPerWord), newTerms, newTermRate: r(newTermRate), cap, fails };
 }
 
 /**
@@ -94,12 +122,9 @@ export function shortStatus(entry, ctx) {
   const c = catalogScreen(entry.text, ctx.names);
   if (c.hide) return { status: 'hide', why: c.why };
   if (!ctx.isDown) return { status: 'shown', why: [] };
-  const t = relativeTest(entry.text, ctx.lessonBody, ctx);
+  const t = relativeTest(entry.text, ctx.lessonBody, { ...ctx, level: entry.level });
   if (t.simpler) return { status: 'simpler', why: [] };
-  const why = [];
-  if (t.shortAvg !== undefined && t.lessonAvg !== undefined && t.shortAvg >= t.lessonAvg) why.push(`short ${t.shortAvg} w/sentence vs lesson ${t.lessonAvg}`);
-  if (t.newTerms.length) why.push(`new terms: ${t.newTerms.join(', ')}`);
-  return { status: 'summary', why };
+  return { status: 'summary', why: t.fails };
 }
 
 /** The level a lesson's "one level simpler" short version has (kept in step with QUICK_DOWN in hop-words.mjs). */
