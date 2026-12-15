@@ -368,17 +368,19 @@ import EdnaDetectionLadder from '../../../components/EdnaDetectionLadder.astro';
 import LessonFigure from '../../../components/LessonFigure.astro';
 import LessonFilm from '../../../components/LessonFilm.astro';
 
-The first film counted ponds with round numbers. Here we run it on data, decide, test how firm the decision is, and ask who decides how data are used. Background: [spatial populations](/lessons/spatial-populations/), [conservation](/lessons/conservation/) and [global change](/lessons/global-change/).
+When can we stop sampling for newts? How firm is that decision, and who decides how the data are used? Background: [spatial populations](/lessons/spatial-populations/), [conservation](/lessons/conservation/) and [global change](/lessons/global-change/).
 
-> **The one idea.** A run of negatives never proves a species is absent. Each independent negative water sample multiplies the occupied ponds still hiding among the negatives by the chance that an occupied pond is missed, while the empty ponds stay put. So the share still occupied falls with every sample but never reaches zero. (This needs a prior between 0 and 1 and a sample that can both detect and miss.) Wells and extractions from one water sample all test that sample's water, so they cannot lift its detection above the chance the water holds DNA. Only new water is a new try at the scoop.
+> **The one idea.** Assume empty ponds always test negative. Among ponds with only negative results, each independent water sample multiplies the expected number of occupied ponds by the miss chance, while the empty ponds stay put. So the share still occupied falls with every sample but never reaches zero.
+
+(This needs a prior between 0 and 1 and a sample that can both detect and miss.) Wells and extractions from one water sample all test that sample's water, so they cannot lift its detection above the chance the water holds DNA. Only new water is a new try at the scoop.
 
 ## What eDNA detects and what it misses
 
 **Environmental DNA (eDNA)** is DNA collected from an environmental sample, such as water, soil or air, rather than from the organism itself; for animals, much of it is DNA they shed. A targeted survey filters water, extracts DNA and runs a quantitative PCR (qPCR) assay for one species ([recombinant DNA and PCR](/lessons/recombinant-dna-and-pcr/), [sequencing and genomes](/lessons/sequencing-and-genomes/)). Each qPCR run, in one well of a plate, either amplifies the target or does not.
 
-A site is **occupied** if the species uses it during the survey. A **false negative** is a miss: the organism or its DNA is present and nothing amplifies. A **false positive** is a report of the target when it is absent; contamination and a poorly specific assay are two routes.
+A site is occupied if the species uses it during the survey. A **false negative** is a miss: the organism or its DNA is present and nothing amplifies. A **false positive** is a report of the target when it is absent; contamination and a poorly specific assay are two routes.
 
-The first film's three nets get symbols, in its colours: **θ** (theta, blue), the chance that a water sample from an occupied pond holds the species' DNA in a form the assay can detect; **γ** (gamma, green), the chance that an extraction captures DNA that is in the sample; and **δ** (delta, gold), the chance that one qPCR run amplifies captured DNA. One reason θ is below 1 is decay: it can leave too few intact copies of the target sequence in the scoop, even when shorter fragments remain. In upland Welsh stream mesocosms (outdoor experimental stream channels), DNA from three species fell by more than 90% within three hours and was nondetectable within two days, faster in acidic water (Seymour and colleagues, 2018): one experimental system, not a universal eDNA lifetime.
+Three steps can each miss DNA: θ (theta, blue), the chance that a water sample from an occupied pond holds the species' DNA in a form the assay can detect; γ (gamma, green), the chance that an extraction captures DNA that is in the sample; and δ (delta, gold), the chance that one qPCR run amplifies captured DNA. One reason θ is below 1 is decay: it can leave too few intact copies of the target sequence in the scoop, even when shorter fragments remain. In upland Welsh stream mesocosms (outdoor experimental stream channels), DNA from three species fell by more than 90% within three hours and was nondetectable within two days, faster in acidic water (Seymour and colleagues, 2018): one experimental system, not a universal eDNA lifetime.
 
 ## Detection probability and an all-negative site
 
@@ -406,7 +408,7 @@ Assume no false positives (an empty pond always tests negative), S2 occupied or 
 1. *Wells.* One run misses with 1 − 0.38 = 0.62; all five miss with 0.62^5 = 0.092. So five wells catch captured DNA with **A = 0.908**.
 2. *Extractions.* One extraction finds the DNA only if it captures it *and* the wells catch it: 0.49 × 0.908 = 0.445, so it misses with 1 − 0.445 = 0.555. Both miss with 0.555² = 0.308, so the pair finds DNA in the water with **B = 0.692**.
 
-A sample detects only if its water holds DNA *and* the lab finds it, so **q**, the first film's chance that one water sample detects an occupied pond, is θ × B.
+A sample detects only if its water holds DNA *and* the lab finds it, so **q**, the chance that one water sample detects an occupied pond, is θ × B.
 
 **Predict.** The water holds DNA only 60% of the time. Will q be closer to 0.69 or to 0.40?
 
@@ -418,7 +420,7 @@ A sample detects only if its water holds DNA *and* the lab finds it, so **q**, t
 </details>
 
 4. *Two samples.* Each sample misses with 1 − 0.415 = 0.585, so two independent samples both miss an occupied pond with m = 0.585² = **0.342**.
-5. *Weigh against the prior.* Count as the first film did: of 100 ponds like S2, 20 are occupied and 20 × 0.342 = 6.8 of them stay hidden among 6.8 + 80 = 86.8 all-negative ponds. That share is the **posterior** (the probability after the data):
+5. *Weigh against the prior.* Count ponds: of 100 ponds like S2, 20 are occupied and 20 × 0.342 = 6.8 of them stay hidden among 6.8 + 80 = 86.8 all-negative ponds. That share is the **posterior** (the probability after the data):
 
 > **P(occupied | all negative) = prior × m / [(1 − prior) + prior × m]** = 0.068 / 0.868 = **7.9%**
 
@@ -439,7 +441,7 @@ A third sample means another field trip. Why not run more wells instead?
 
 ## Sampling design: field replicates versus PCR replicates
 
-The second film called the twenty-well shortcut **pseudoreplication** (counting repeated measurements of one unit as separate units). It left out two things. First, the ceiling is on one sample, not on the decision: with enough extractions, even two samples can cross the line (Going deeper). And how firm is 4.8%? Davis's γ has a standard error (SE, a measure of an estimate's uncertainty) of 0.07.
+Assuming each of S2's twenty wells had its own independent water sample and extraction would wrongly give a posterior of 2.3% instead of 7.9%. Treating observations that depend on one another as independent replicates for the question being tested is **pseudoreplication**. The ceiling is on one sample, not on the decision: with enough extractions, even two samples can cross the line. And how firm is 4.8%? Davis's γ has a standard error (SE, a measure of an estimate's uncertainty) of 0.07.
 
 **Predict.** Lower γ by one SE, to 0.42. After three negative samples, stop or continue?
 
@@ -512,7 +514,7 @@ Perfect lab work makes q = θ = 0.60: one negative sample leaves 0.20 × 0.40 / 
 
 ### The pseudoreplication arithmetic
 
-Treating each of S2's 20 wells as an independent try detecting with 0.60 × 0.49 × 0.38 = 0.112 gives a miss probability of 0.888^20 = 0.094 and the second film's 2.3%.
+Treating each of S2's 20 wells as an independent try detecting with 0.60 × 0.49 × 0.38 = 0.112 gives a miss probability of 0.888^20 = 0.094 and a posterior of 2.3%.
 
 ### Carrying the uncertainty through
 
