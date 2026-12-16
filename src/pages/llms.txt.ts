@@ -2,7 +2,7 @@
    and cite it, and every course with its lessons, each linked to a plain Markdown copy. */
 import { STAGES } from '../data/stages';
 import type { APIRoute } from 'astro';
-import { agentCatalog, SITE } from '../lib/agent-catalog';
+import { agentCatalog, agentSubjects, SITE } from '../lib/agent-catalog';
 import { PRIMARY_HOST } from '../lib/site-host.mjs';
 
 /** A lesson's summary cut to its first sentence (at most about 200 characters), so the index stays short. */
@@ -35,8 +35,13 @@ export const GET: APIRoute = async () => {
     `- Licence: lesson text, the site's own figures and its films are CC BY-NC-SA 4.0 (https://creativecommons.org/licenses/by-nc-sa/4.0/). Credit "STEMhop, Chris Deppmann, ${PRIMARY_HOST}" with a link to the lesson. Not covered: the scientist profiles from The Molecule Hunters (all rights reserved), the site's name and logo, the code (MIT), and third-party material. Details: ${SITE}/license/`,
     '',
   ];
+  const subjects = agentSubjects(courses);
+  out.push('## Subjects', '', 'Each subject has a front page with its courses by level.', '');
+  for (const s of subjects) out.push(`- [${s.name}](${s.url}): ${s.line} ${s.courses.length === 1 ? '1 course' : `${s.courses.length} courses`}.`);
+  out.push('');
+  const subjectName = new Map(subjects.map((s) => [s.key, s.name]));
   for (const c of courses) {
-    out.push(`## ${c.title}`, '', `${c.tagline} Level: ${c.level}.${c.mcat ? ' Covers MCAT material.' : ''} Course page: ${c.url}`, '');
+    out.push(`## ${c.title}`, '', `${c.tagline} Subject: ${subjectName.get(c.subject) ?? c.subject}. Level: ${c.level}.${c.mcat ? ' Covers MCAT material.' : ''} Course page: ${c.url}`, '');
     for (const u of c.units) {
       if (c.units.length > 1) out.push(`### ${u.name}`, '');
       for (const l of u.lessons) out.push(`- [${l.title}](${l.markdown}): ${firstSentence(l.summary)}`);

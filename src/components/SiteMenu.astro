@@ -13,10 +13,17 @@
  * should announce.
  */
 import { IDEAS_LINK } from '../data/site-flags';
+import type { NavSubject } from '../lib/nav-subjects';
 
-interface Item { label: string; href: string; note?: string; external?: boolean; main?: boolean; }
+interface MenuProps { subjects?: NavSubject[] }
+const { subjects = [] } = Astro.props as MenuProps;
+
+interface Item { label: string; href: string; note?: string; external?: boolean; main?: boolean; subject?: boolean; }
 
 const items: Item[] = [
+  /* The subjects lead the menu (2026-12-16): the whole menu on a phone, and the 901-1100px "More" menu,
+     where the bar has no room for them. From 1101px they are in the bar and hidden here. */
+  ...subjects.map((s): Item => ({ label: s.name, href: s.href, note: s.line, subject: true })),
   { label: 'Courses', href: '/courses/', note: 'Every course, from first steps to research', main: true },
   { label: 'Films', href: '/films/', note: 'Every film, to sort and browse', main: true },
   { label: 'Paths', href: '/paths/', note: 'An order to follow for your goal', main: true },
@@ -47,8 +54,9 @@ const items: Item[] = [
   </button>
 
   <ul class="sitemenu-list" id="sitemenu-list" aria-labelledby="sitemenu-btn" hidden>
-    {items.map((it) => (
-      <li class={it.main ? 'sitemenu-main' : undefined}>
+    {items.map((it, i) => (
+      <li class={[it.main && 'sitemenu-main', it.subject && 'sitemenu-subject', it.subject && !items[i + 1]?.subject && 'sitemenu-subject-last'].filter(Boolean).join(' ') || undefined}>
+        {it.subject && !items[i - 1]?.subject && <span class="sitemenu-heading" aria-hidden="true">Subjects</span>}
         <a
           href={it.href}
           {...(it.external ? { target: '_blank', rel: 'noopener' } : {})}
@@ -181,9 +189,24 @@ const items: Item[] = [
   }
   .sitemenu-ext { color: var(--ddp-color-muted); font-weight: 400; }
 
+  .sitemenu-heading {
+    display: block;
+    padding: var(--ddp-space-2) var(--ddp-space-3) 0;
+    font-family: var(--ddp-font-mono);
+    font-size: var(--ddp-text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ddp-color-muted);
+  }
+  /* A rule after the last subject, so the group reads apart from the five main links and the extras. */
+  .sitemenu-subject-last { border-bottom: 1px solid var(--ddp-color-line); margin-bottom: var(--ddp-space-1); padding-bottom: var(--ddp-space-1); }
   /* Wide: the main links are in the header bar, so only "More" and the extras show. */
   @media (min-width: 901px) {
     .sitemenu-main { display: none; }
+  }
+  /* From 1101px the subjects are in the bar too. */
+  @media (min-width: 1101px) {
+    .sitemenu-subject { display: none; }
   }
   /* Phone and tablet: the bar has no room for the main links; the button says "Menu". */
   @media (max-width: 900px) {

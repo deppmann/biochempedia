@@ -1,6 +1,6 @@
 /* /catalog.json: every course, unit and lesson, for AI agents and other programs. See src/lib/agent-catalog.ts. */
 import type { APIRoute } from 'astro';
-import { agentCatalog, SITE } from '../lib/agent-catalog';
+import { agentCatalog, agentSubjects, SITE } from '../lib/agent-catalog';
 import { PRIMARY_HOST } from '../lib/site-host.mjs';
 
 export const GET: APIRoute = async () => {
@@ -26,6 +26,8 @@ export const GET: APIRoute = async () => {
     licenseName: 'CC BY-NC-SA 4.0',
     licenseDetails: `${SITE}/license/`,
     attribution: `STEMhop, Chris Deppmann, ${PRIMARY_HOST}`,
+    // Each subject's front page and its course slugs; every course also names its subject.
+    subjects: agentSubjects(courses),
     generated: new Date().toISOString().slice(0, 10),
     courses,
   };
