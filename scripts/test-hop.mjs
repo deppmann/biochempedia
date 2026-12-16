@@ -262,7 +262,7 @@ check('one idea is named: the lesson\u2019s main idea, the first in the graph\u2
 check('school lessons name their level; college lessons name their course', () => {
   for (const x of sentences) {
     if (x.l.rank >= 3 && x.s.tight < 3) assert.ok(x.lines[0][2].includes(` in ${x.l.courseTitle}`), x.l.slug);
-    else if (x.l.rank > 0 && x.l.rank <= 2) assert.ok(x.lines[0][2].endsWith(`${levelShort(x.l.rank, subjectOfSlug(x.l.slug))} level${x.l.course === 'psychology' && x.s.tight < 4 ? ' (AP)' : ''}.`), x.l.slug);
+    else if (x.l.rank > 0 && x.l.rank <= 2) assert.ok(x.lines[0][2].endsWith(`${levelShort(x.l.rank, subjectOfSlug(x.l.slug))} level${courseBy.get(x.l.course)?.levelNote && x.s.tight < 4 ? ' (AP)' : ''}.`), x.l.slug);
   }
 });
 check(`the closed sentence fits four phone lines: at most ${SENTENCE_MAX} characters in all`, () => {
