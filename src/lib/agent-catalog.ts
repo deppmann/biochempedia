@@ -3,7 +3,7 @@
    written after the build by scripts/agent-markdown.mjs). Feeds /catalog.json and /llms.txt. */
 import { getCollection } from './content';
 import { COURSES, unitsFor, courseHref, subjectOf } from '../data/courses';
-import { SUBJECTS, SUBJECT_LINES, subjectHref } from '../data/subjects';
+import { SUBJECTS, lookOf, subjectHref } from '../data/subjects';
 import { courseLevelLabel } from '../data/stages';
 import { wholeMinutes } from './reading-time';
 import REWRITTEN from '../data/recently-rewritten.json';
@@ -34,7 +34,7 @@ export interface AgentSubject { key: string; name: string; url: string; line: st
 /** The subjects that have at least one course in `courses`, in the site's subject order, each with its course slugs. */
 export function agentSubjects(courses: AgentCourse[]): AgentSubject[] {
   return SUBJECTS.filter((s) => courses.some((c) => c.subject === s.key)).map((s) => ({
-    key: s.key, name: s.name, url: SITE + subjectHref(s.key), line: SUBJECT_LINES[s.key] ?? '',
+    key: s.key, name: s.name, url: SITE + subjectHref(s.key), line: lookOf(s.key).line,
     courses: courses.filter((c) => c.subject === s.key).map((c) => c.slug),
   }));
 }

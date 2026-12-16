@@ -14,11 +14,19 @@
  *  - on a subject's own page, its bar link is not marked aria-current="page";
  *  - the homepage address /?subject=<key> is redirected by the worker for exactly the subjects with a page: dist/subjects.json lists
  *    those keys and no others, and worker/index.js reads it (a run of the worker itself is in test-host.mjs);
+ *  - the per-subject table (src/data/subject-table.mjs, 2026-12-16) is incomplete: every subject with a page needs a row, and
+ *    every row needs its line (American spelling), light and dark colours (a hex or a site token, at least 3:1 against the
+ *    page), glyph, four depth names, hero ideas (each one shown as a pick on the built homepage), side hops rule, and, if
+ *    given, a lead idea, gap lines and a "beyond" line whose courses exist; a new subject without a colour therefore fails;
+ *  - a --subj-<key> colour is defined anywhere but the table's output (SubjectColours.astro, built into every page), or a
+ *    subject's hex colour is typed anywhere in src/ or in the built CSS outside it;
  *  - there are more than three subjects (the bar has room for three; a fourth needs the "Subjects" menu
  *    designed first, so this fails loudly rather than letting the bar wrap or overflow).
  */
 import { readFile, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { SUBJECT_LOOKS } from '../src/data/subject-table.mjs';
 
 const fails = [];
 const ok = (cond, msg) => { if (!cond) fails.push(msg); };
@@ -83,6 +91,76 @@ for (const c of catalog.courses) {
   if (!existsSync(file)) { fails.push(`course ${c.slug}: ${file} not built`); continue; }
   const main = (await read(file)).match(/<main[^>]*>([\s\S]*)<\/main>/)?.[1] ?? '';
   ok(new RegExp(`<a[^>]*href="/${c.subject}/"`).test(main), `course ${c.slug}: the page does not link its subject page /${c.subject}/`);
+}
+// The per-subject table: complete, spelled and coloured for every subject with a page, defined once.
+{
+  const TOKENS = { '--ddp-color-accent': { light: '#2a7b88', dark: '#4fb3c4' } }; // brand/tokens.css and src/styles/tokens.css
+  const PAGE = { light: ['#f8f6f2', '#ffffff'], dark: ['#0f1522', '#1a2233'] };
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  const lum = (h) => { const [r, g, b] = rgb(h); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const BRITISH = /\b(behaviour\w*|colour\w*|favour\w*|organis\w+|centre\w*|programme\w*|neighbour\w*|analyse\w*|recognis\w+|licence)\b/i;
+  const keys = Object.keys(SUBJECT_LOOKS);
+  const isStr = (v) => typeof v === 'string' && v.trim().length > 0;
+  for (const key of used) ok(keys.includes(key), `subject ${key} has a page but no row in src/data/subject-table.mjs (no colour, line or ideas: its pill would render empty)`);
+  for (const key of keys) ok(tableKeys.includes(key), `subject-table.mjs has a row "${key}" with no subject in src/data/subjects.ts`);
+  const home = await read('dist/index.html');
+  const hex = [];
+  for (const key of keys) {
+    const L = SUBJECT_LOOKS[key];
+    const bad = (what) => fails.push(`subject-table.mjs "${key}": ${what}`);
+    if (!isStr(L.line)) bad('no line'); else if (BRITISH.test(L.line)) bad(`the line "${L.line}" has a British spelling (the site is American)`);
+    for (const mode of ['light', 'dark']) {
+      const v = L.colour?.[mode];
+      if (!isStr(v)) { bad(`no ${mode} colour`); continue; }
+      const tok = v.match(/^var\((--[a-z-]+)\)$/)?.[1];
+      let h = null;
+      if (/^#[0-9a-f]{6}$/i.test(v)) { h = v.toLowerCase(); hex.push(h); }
+      else if (tok && TOKENS[tok]) h = TOKENS[tok][mode];
+      else { bad(`${mode} colour "${v}" must be a 6-digit hex or a known site token`); continue; }
+      for (const page of PAGE[mode]) ok(ratio(h, page) >= 3, `subject-table.mjs "${key}": ${mode} colour ${v} is ${ratio(h, page).toFixed(2)}:1 against ${page} (needs 3:1)`);
+    }
+    if (!(isStr(L.glyph) && /^<[a-z]/.test(L.glyph.trim()))) bad('no glyph (markup for a 56 x 56 box)');
+    if (!(Array.isArray(L.depthNames) && L.depthNames.length === 4 && L.depthNames.every(isStr))) bad('depthNames must be four names');
+    if (!(Array.isArray(L.heroIdeas) && L.heroIdeas.length >= 1 && L.heroIdeas.every(isStr))) bad('heroIdeas must list at least one idea');
+    else for (const id of L.heroIdeas) {
+      ok(existsSync(`dist/ideas/${id}/index.html`), `subject-table.mjs "${key}": hero idea "${id}" has no page /ideas/${id}/`);
+      ok(home.includes(`data-hh-pick="${id}"`), `subject-table.mjs "${key}": hero idea "${id}" is not a pick on the built homepage (it needs three levels in the idea graph)`);
+    }
+    if (L.leadIdea !== undefined) ok(isStr(L.leadIdea) && existsSync(`dist/ideas/${L.leadIdea}/index.html`), `subject-table.mjs "${key}": lead idea "${L.leadIdea}" has no page`);
+    if (!['subject', 'all'].includes(L.sideHops)) bad('sideHops must be "subject" or "all"');
+    for (const [stage, line] of Object.entries(L.gaps ?? {})) { if (!isStr(line) || BRITISH.test(line)) bad(`gap line for ${stage} is empty or British`); }
+    if (L.beyond) {
+      const b = L.beyond;
+      if (![b.lead, b.text, b.after].every(isStr) || !Array.isArray(b.links) || !b.links.length) bad('"beyond" needs lead, text, after and links');
+      else for (const l of b.links) ok(existsSync(`dist/courses/${l.slug}/index.html`) && isStr(l.name), `subject-table.mjs "${key}": "beyond" links course ${l.slug}, which has no page`);
+    }
+  }
+  // Every subject with a page: its colour reaches the built pages through the table's output, once.
+  for (const key of used) {
+    const out = home.match(/<style[^>]*data-subject-colours[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? '';
+    ok(new RegExp(`--subj-${key}:\\s*\\S`).test(out), `subject ${key}: the table's colour output on the homepage has no --subj-${key}`);
+  }
+  // No other file defines a subject's colour or repeats its hex.
+  const walk = async (dir) => (await Promise.all((await readdir(dir, { withFileTypes: true })).map(async (e) => {
+    const f = join(dir, e.name);
+    if (e.isDirectory()) return e.name === 'content' ? [] : walk(f);
+    return /\.(astro|ts|css|mjs|js)$/.test(e.name) ? [f] : [];
+  }))).flat();
+  for (const f of await walk('src')) {
+    if (f === 'src/data/subject-table.mjs') continue;
+    const t = await read(f);
+    for (const key of keys) ok(!new RegExp(`--subj-${key}\\s*:`).test(t), `${f}: defines --subj-${key}; subject colours are written only from the table (SubjectColours.astro)`);
+    for (const h of hex) ok(!t.toLowerCase().includes(h), `${f}: repeats the subject colour ${h}; read it from the table (var(--subj-<key>))`);
+  }
+  // The same in the built CSS and in the head styles of the pages checked above (the table's own <style> removed).
+  const css = (await readdir('dist/_astro')).filter((n) => n.endsWith('.css'));
+  const built = await Promise.all(css.map(async (n) => [`dist/_astro/${n}`, await read(`dist/_astro/${n}`)]));
+  for (const [url, file] of pages) if (existsSync(file)) built.push([file, (await read(file)).replace(/<style[^>]*data-subject-colours[^>]*>[\s\S]*?<\/style>/g, '')]);
+  for (const [f, t] of built) {
+    for (const key of keys) ok(!new RegExp(`--subj-${key}\\s*:`).test(t), `${f}: defines --subj-${key} outside the table's output`);
+    for (const h of hex) ok(!t.toLowerCase().includes(h), `${f}: repeats the subject colour ${h} outside the table's output`);
+  }
 }
 // The edge redirect for /?subject=<key> (worker/index.js) reads /subjects.json: exactly the subjects with a page.
 {

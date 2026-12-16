@@ -10,6 +10,7 @@ import Footer from '../../brand/Footer.astro';
 import { feedbackUrl } from '../lib/feedback';
 import { courseOf, subjectOf } from '../data/courses';
 import { navSubjects } from '../lib/nav-subjects';
+import SubjectColours from '../components/SubjectColours.astro';
 
 interface Props {
   title: string;
@@ -84,6 +85,7 @@ import { IDEAS_LINK } from '../data/site-flags';
         before first paint. */}
     <script is:inline>try{if(sessionStorage.getItem("hexSeen"))document.documentElement.setAttribute("data-hex-seen","");else sessionStorage.setItem("hexSeen","1")}catch(e){}</script>
     <title>{title}</title>
+    <SubjectColours />
     <meta name="description" content={desc} />
     <link rel="canonical" href={canonical} />
     {/* The licence page states CC BY-NC-SA 4.0 for lesson text, figures and films, and what it leaves out. */}
@@ -342,11 +344,9 @@ import { IDEAS_LINK } from '../data/site-flags';
       .nav-link-main:hover { background: color-mix(in srgb, var(--ddp-color-accent) 12%, transparent); }
       .nav-link-main[aria-current="page"] { background: color-mix(in srgb, var(--ddp-color-accent) 12%, transparent); }
       /* Subject links (2026-12-16): the same pill, with a 3px underline in the subject's own colour.
-         The colours repeat the homepage's --subj-* pair until the subject table (S6) holds them once. */
+         Each subject's own colour (--nav-subj) is written from the subject table (SubjectColours.astro). */
       .nav-subj-group { display: none; align-items: center; gap: var(--ddp-space-1); }
       .nav-subj { --nav-subj: var(--ddp-color-accent); text-decoration: underline 3px var(--nav-subj); text-underline-offset: 7px; text-decoration-skip-ink: none; }
-      .nav-subj[data-subject="psychology"] { --nav-subj: #b8492b; }
-      @media (prefers-color-scheme: dark) { .nav-subj[data-subject="psychology"] { --nav-subj: #ff8f70; } }
       .nav-div { display: none; align-self: center; width: 1px; height: 20px; margin: 0 var(--ddp-space-2); background: var(--ddp-color-line); }
       /* Subjects sit in the bar only from 1101px (below that they lead the menu). */
       @media (min-width: 1101px) {

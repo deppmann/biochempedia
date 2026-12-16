@@ -54,7 +54,8 @@ const SUBJECT_TILES = SUBJECTS.map((subject) => {
     ].filter(([n], i) => i < 2 || Number(n) > 0) as [number, string][],
   };
 }).filter((subject) => subject.cards.length > 0);
-const psychologyIsLive = SUBJECT_TILES.some((subject) => subject.key === 'psychology');
+/* "biology", "biology and psychology", "biology, psychology and sociology": the live subjects' names, from the table. */
+const subjectWords = SUBJECT_TILES.map((s) => s.name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' and $1');
 const methodFilms = listedMethods().length;
 
 /* The subject switch (SubjectSwitch.astro) is remembered on this device, not written into the address
@@ -96,9 +97,7 @@ const homeSubjectScript = `(function(){var K=${JSON.stringify(switchKeys)},L=${J
 
 <BaseLayout
   title="STEMhop — STEM, one short lesson at a time"
-  description={psychologyIsLive
-    ? 'Free biology and psychology lessons, films and simulations, from age 5 to graduate school. No account needed, no ads.'
-    : 'Free biology lessons, films and simulations, from age 5 to graduate school. No account needed, no ads.'}
+  description={`Free ${subjectWords} lessons, films and simulations, from age 5 to graduate school. No account needed, no ads.`}
 >
   <Drifters subject="stem" />
   <div class="wrap home">
@@ -110,7 +109,7 @@ const homeSubjectScript = `(function(){var K=${JSON.stringify(switchKeys)},L=${J
       </div>
       <div class="home-side">
         <p class="home-lede">
-          <strong>Free</strong> {psychologyIsLive ? 'biology and psychology' : 'biology'} lessons, films and simulations, from age 5 to graduate school, no account,
+          <strong>Free</strong> {subjectWords} lessons, films and simulations, from age 5 to graduate school, no account,
           no ads.
         </p>
         <div class="home-search"><SiteSearch label="Search every lesson" placeholder="Try “osmosis” or “DNA”" startLink={false} /></div>
