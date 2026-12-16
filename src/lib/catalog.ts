@@ -2,6 +2,7 @@
    A course appears only once it has a published lesson. */
 import { getCollection } from './content';
 import { COURSE_ICONS } from '../data/course-icons';
+import { PSYCH_ICONS } from '../data/lesson-icons/psych';
 import { COURSES, unitsFor, type Course } from '../data/courses';
 
 export interface CourseCard {
@@ -34,7 +35,7 @@ export async function courseCards(): Promise<{ cards: CourseCard[]; lessonCount:
       sims: mine.reduce((n, l) => n + l.data.simulations.length, 0),
       questions: mine.reduce((n, l) => n + l.data.practiceQuestions.length + l.data.mcatQuestions.length, 0),
       /* A course's own icon if it has one, else its first lesson's icon. */
-      icon: COURSE_ICONS[`course:${c.slug}`] ? `course:${c.slug}` : (units.flatMap((u) => u.entries)[0]?.l.data.slug ?? c.slug),
+      icon: COURSE_ICONS[`course:${c.slug}`] || PSYCH_ICONS[`course:${c.slug}`] ? `course:${c.slug}` : (units.flatMap((u) => u.entries)[0]?.l.data.slug ?? c.slug),
       unitNames: units.map((u) => u.name),
     };
   }).filter((k) => k.lessons > 0);

@@ -2,6 +2,7 @@
 import { SIGNALING_ICONS } from '../data/signaling-icons';
 import { COURSE_ICONS } from '../data/course-icons';
 import { LESSON_ICONS } from '../data/lesson-icons';
+import { PSYCH_ICONS } from '../data/lesson-icons/psych';
 /**
  * A small, fun topic icon for a lesson card on the home grid.
  * Engraving style: navy single-weight linework (currentColor) with gold accents
@@ -18,10 +19,20 @@ interface Props {
 const { slug, size = 46 } = Astro.props;
 /* The Cell Signaling icons are data (src/data/signaling-icons.ts), drawn in the
    same 56-box engraving style as the hand-written ones below. */
+const psy = PSYCH_ICONS[slug];
 const art = SIGNALING_ICONS[slug] ?? LESSON_ICONS[slug] ?? COURSE_ICONS[slug];
 ---
 
-{art ? (
+{psy ? (
+  /* Psychology (src/data/lesson-icons/psy-kit.ts): the same hand, a terracotta accent, and a faint
+     thought disc behind the drawing so a psychology card reads apart from a biology one. */
+  <svg viewBox="0 0 56 56" width={size} height={size} role="img" aria-label={psy.label} style="color:var(--ddp-color-primary)" data-icon-subject="psychology">
+    <circle cx="29" cy="27" r="25" style="fill:var(--psy-accent)" opacity="0.09" />
+    <circle cx="6" cy="50" r="2.6" style="fill:var(--psy-accent)" opacity="0.13" />
+    <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" set:html={psy.ink} />
+    <Fragment set:html={psy.gold} />
+  </svg>
+) : art ? (
   <svg viewBox="0 0 56 56" width={size} height={size} role="img" aria-label={art.label} style="color:var(--ddp-color-primary)">
     <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" set:html={art.ink} />
     <Fragment set:html={art.gold} />
