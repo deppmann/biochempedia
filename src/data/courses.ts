@@ -24,6 +24,8 @@ export interface Unit {
 }
 
 export type CourseSubject = 'biology' | 'psychology';
+/** The three columns ideas are compared in across subjects: neuroscience is a lane inside biology. */
+export type CourseLane = 'biology' | 'neuroscience' | 'psychology';
 
 export interface Course {
   slug: string;
@@ -32,6 +34,9 @@ export interface Course {
   subject?: CourseSubject;
   /** Position in a four-course subject spine: ages 5–10, middle school, high school, first college. */
   subjectStep?: 1 | 2 | 3 | 4;
+  /** Which of the three subjects a reader sees this course in when ideas cross subjects (biology,
+   *  neuroscience, psychology). Defaults to the course's subject; the neuroscience courses set it. */
+  lane?: CourseLane;
   /** Where the course sits academically; the homepage lists each tier separately.
    *  families: hands-on activities for ages 5–10, written for the parent or K–5 teacher (Virginia K–4 SOL).
    *  highschool: Virginia Standards of Learning courses for grades 7–12.
@@ -511,6 +516,7 @@ const COURSE_DEFINITIONS: Course[] = [
     slug: 'neuroscience',
     title: 'Neuroscience',
     tier: 'elective',
+    lane: 'neuroscience',
     mcat: true,
     tagline: 'How neurons signal, and how circuits of them sense, move, regulate the body, feel, remember and decide.',
     searchHint: 'Try “action potential”, “retina”, “basal ganglia”…',
@@ -647,6 +653,7 @@ const COURSE_DEFINITIONS: Course[] = [
     slug: 'developmental-neuroscience',
     title: 'Developmental Neuroscience',
     tier: 'advanced',
+    lane: 'neuroscience',
     tagline: 'How a nervous system builds itself, one local decision at a time.',
     searchHint: 'Try “netrin”, “Reelin”, “NGF”…',
     blurb:
@@ -703,6 +710,7 @@ const COURSE_DEFINITIONS: Course[] = [
     slug: 'sensory-systems',
     title: 'Sensory Systems',
     tier: 'advanced',
+    lane: 'neuroscience',
     tagline: 'How touch, pain, itch, the body, sight, sound, smell and taste are sensed, read through current research.',
     searchHint: 'Try “Piezo2”, “Merkel cell”, “TMC1”…',
     blurb:
@@ -754,6 +762,11 @@ export function courseVisible(slug: string): boolean {
 /** The subject a course belongs to. Older course records are biology by default. */
 export function subjectOf(course: Pick<Course, 'subject'>): CourseSubject {
   return course.subject ?? 'biology';
+}
+
+/** The subject lane a course sits in for links across subjects: its own `lane`, else its subject. */
+export function laneOf(course: Pick<Course, 'subject' | 'lane'>): CourseLane {
+  return course.lane ?? subjectOf(course);
 }
 
 /** True until a course's production gate is deliberately flipped. */
