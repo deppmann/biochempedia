@@ -8,6 +8,7 @@ import { wordmarkHtml } from '../lib/wordmark';
 import Footer from '../../brand/Footer.astro';
 import { feedbackUrl } from '../lib/feedback';
 import { courseOf } from '../data/courses';
+import { navSubjects } from '../lib/nav-subjects';
 
 interface Props {
   title: string;
@@ -31,6 +32,9 @@ interface Props {
 }
 const { title, description, ogType = 'website', jsonLd, noindex = false, alternates = [], ogImage: ogImageProp, extraMeta = [], noAnalytics = false } = Astro.props;
 const apFooter = Boolean(Astro.props.courseSlug) && courseOf(Astro.props.courseSlug as string).ladderStep === 3;
+const subjects = await navSubjects();
+/** aria-current for the one bar link that is this page. */
+const here = (href: string) => (Astro.url.pathname === href ? 'page' : undefined);
 const SITE_NAME = 'STEMhop';
 const DEFAULT_DESC =
   'Free lessons, films and simulations, starting with biology. Ages 5 to graduate school. No account needed, no ads.';
@@ -126,14 +130,26 @@ import { IDEAS_LINK } from '../data/site-flags';
         <a href="/" class="brand" aria-label="STEMhop home">
           <Wordmark label="" class="brand-wm" />
         </a>
-        {/* The five main links sit in the bar on wide screens; on a phone they are in
-            the Menu button (SiteMenu.astro), which has the same five. */}
+        {/* The subjects and the five main links sit in the bar on wide screens; on a phone they are in
+            the Menu button (SiteMenu.astro), which has the same links. Subjects come first (2026-12-16):
+            only those with a visible course, never a "coming" one. Below 1101px the subjects move
+            into the menu so the bar keeps its five links on one row. */}
         <div class="nav-main">
-          <a href="/courses/" class="nav-link-main">Courses</a>
-          <a href="/films/" class="nav-link-main">Films</a>
-          <a href="/paths/" class="nav-link-main">Paths</a>
-          <a href="/teachers/" class="nav-link-main">Teachers</a>
-          <a href="/about/" class="nav-link-main">About</a>
+          {subjects.length > 0 && (
+            <Fragment>
+              <div class="nav-subj-group" data-nav-subjects>
+                {subjects.map((s) => (
+                  <a href={s.href} class="nav-link-main nav-subj" data-subject={s.key} aria-current={here(s.href)}>{s.name}</a>
+                ))}
+              </div>
+              <span class="nav-div" aria-hidden="true"></span>
+            </Fragment>
+          )}
+          <a href="/courses/" class="nav-link-main" aria-current={here('/courses/')}>Courses</a>
+          <a href="/films/" class="nav-link-main" aria-current={here('/films/')}>Films</a>
+          <a href="/paths/" class="nav-link-main" aria-current={here('/paths/')}>Paths</a>
+          <a href="/teachers/" class="nav-link-main" aria-current={here('/teachers/')}>Teachers</a>
+          <a href="/about/" class="nav-link-main" aria-current={here('/about/')}>About</a>
         </div>
         <a href="/search/" class="nav-search" aria-label="Search the lessons">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5 L21 21" /></svg>
@@ -143,7 +159,7 @@ import { IDEAS_LINK } from '../data/site-flags';
           <span class="nav-progress-dot" data-nav-due hidden></span>
         </a>
         <AccountLink />
-        <SiteMenu />
+        <SiteMenu subjects={subjects} />
       </nav>
     </header>
 
@@ -319,6 +335,18 @@ import { IDEAS_LINK } from '../data/site-flags';
         text-decoration: none;
       }
       .nav-link-main:hover { background: color-mix(in srgb, var(--ddp-color-accent) 12%, transparent); }
+      .nav-link-main[aria-current="page"] { background: color-mix(in srgb, var(--ddp-color-accent) 12%, transparent); }
+      /* Subject links (2026-12-16): the same pill, with a 3px underline in the subject's own colour.
+         The colours repeat the homepage's --subj-* pair until the subject table (S6) holds them once. */
+      .nav-subj-group { display: none; align-items: center; gap: var(--ddp-space-1); }
+      .nav-subj { --nav-subj: var(--ddp-color-accent); text-decoration: underline 3px var(--nav-subj); text-underline-offset: 7px; text-decoration-skip-ink: none; }
+      .nav-subj[data-subject="psychology"] { --nav-subj: #b8492b; }
+      @media (prefers-color-scheme: dark) { .nav-subj[data-subject="psychology"] { --nav-subj: #ff8f70; } }
+      .nav-div { display: none; align-self: center; width: 1px; height: 20px; margin: 0 var(--ddp-space-2); background: var(--ddp-color-line); }
+      /* Subjects sit in the bar only from 1101px (below that they lead the menu). */
+      @media (min-width: 1101px) {
+        .nav-subj-group, .nav-div { display: flex; }
+      }
       @media (min-width: 901px) {
         .nav-main { display: flex; }
       }
