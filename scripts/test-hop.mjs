@@ -21,7 +21,7 @@ const site = await loadGraphSite();
 const graph = readGraph();
 const api = makeTopicGraph(graph, coreSite(site));
 const lessons = [...site.lessons.values()];
-/* Psychology's grade 7 course reads "middle school"; Psychology carries the level note "AP level" (2026-12-14). */
+/* Psychology's grade 7 course reads "middle school"; the high school course is titled AP Psychology and carries no level note (2026-12-14, renamed 2026-12-16). */
 const courseBy = new Map(site.COURSES.map((c) => [c.slug, c]));
 const subjectOfSlug = (slug) => { const c = courseBy.get(site.lessons.get(slug)?.course); return c ? (c.subject ?? 'biology') : undefined; };
 const facts = (l) => ({ subject: subjectOfSlug(l.slug), levelNote: courseBy.get(l.course)?.levelNote, subjectOf: subjectOfSlug });
@@ -262,7 +262,7 @@ check('one idea is named: the lesson\u2019s main idea, the first in the graph\u2
 check('school lessons name their level; college lessons name their course', () => {
   for (const x of sentences) {
     if (x.l.rank >= 3 && x.s.tight < 3) assert.ok(x.lines[0][2].includes(` in ${x.l.courseTitle}`), x.l.slug);
-    else if (x.l.rank > 0 && x.l.rank <= 2) assert.ok(x.lines[0][2].endsWith(`${levelShort(x.l.rank, subjectOfSlug(x.l.slug))} level${x.l.course === 'psychology' && x.s.tight < 4 ? ' (AP)' : ''}.`), x.l.slug);
+    else if (x.l.rank > 0 && x.l.rank <= 2) assert.ok(x.lines[0][2].endsWith(`${levelShort(x.l.rank, subjectOfSlug(x.l.slug))} level${courseBy.get(x.l.course)?.levelNote && x.s.tight < 4 ? ' (AP)' : ''}.`), x.l.slug);
   }
 });
 check(`the closed sentence fits four phone lines: at most ${SENTENCE_MAX} characters in all`, () => {
@@ -344,7 +344,7 @@ check('level labels: seven, none ranks a reader', () => {
   assert.equal(andList(['a']), 'a'); assert.equal(andList(['a', 'b', 'c']), 'a, b and c');
 });
 
-check('psychology: grade 7 reads "middle school", Psychology reads "AP level", and no other course changes (2026-12-14)', () => {
+check('psychology: grade 7 reads "middle school", AP Psychology adds no level note, and no other course changes (2026-12-14)', () => {
   assert.equal(levelShort(1), 'grade 7'); assert.equal(levelShort(1, 'biology'), 'grade 7');
   assert.equal(levelShort(1, 'psychology'), 'middle school'); assert.equal(levelShort(2, 'psychology'), 'high school');
   assert.equal(levelLabel(1, 'psychology'), 'Middle school'); assert.equal(levelAt(1, 'psychology'), 'at middle school');
@@ -370,14 +370,16 @@ check('psychology: grade 7 reads "middle school", Psychology reads "AP level", a
     if (x.l.course === 'ap-biology') assert.ok(!/\(AP\)/.test(text), x.l.slug);
     if (x.l.course !== 'psychology') assert.ok(!/\(AP\)/.test(x.lines[0][2]), x.l.slug);
   }
-  assert.ok(sentences.some((x) => x.l.course === 'psychology' && x.lines[0][2].endsWith('high school level (AP).')), 'Psychology lessons say (AP) where the sentence fits');
+  assert.ok(!courseBy.get('psychology').levelNote && courseBy.get('psychology').title === 'AP Psychology', 'AP Psychology says AP in its title, so it adds no level note');
+  assert.ok(!sentences.some((x) => /\(AP\)/.test(x.lines[0][2])), 'no sentence says (AP) after the course title already does');
   const idea = { id: 'm', name: 'Memory', short: 'memory', rungs: [
     { rank: 1, slug: 'a', title: 'A', href: '/lessons/a/', courseTitle: 'Brain and Behavior', subject: 'psychology', questions: 0, sol: [] },
-    { rank: 2, slug: 'b', title: 'B', href: '/lessons/b/', courseTitle: 'Psychology', levelNote: 'AP level', subject: 'psychology', questions: 0, sol: [] },
+    { rank: 2, slug: 'b', title: 'B', href: '/lessons/b/', courseTitle: 'AP Psychology', subject: 'psychology', questions: 0, sol: [] },
   ] };
   const html = ladderHtml(idea, { here: 'b' });
   assert.ok(html.includes('>Middle school<'), 'a psychology-only grade 7 rung is "Middle school"');
-  assert.ok(html.includes('Psychology, AP level'), 'the facts line adds the level note after the course title');
+  assert.ok(html.includes('AP Psychology') && !html.includes('AP Psychology, AP level'), 'the facts line names the course once, with no doubled level');
+  assert.ok(ladderHtml({ ...idea, rungs: [idea.rungs[0], { ...idea.rungs[1], courseTitle: 'Some course', levelNote: 'a note' }] }, { here: 'b' }).includes('Some course, a note'), 'a course that has a level note still gets it after the title');
   assert.ok(!html.includes('Grade 7'));
   const shared = ladderHtml({ ...idea, rungs: [...idea.rungs, { rank: 1, slug: 'c', title: 'C', href: '/lessons/c/', courseTitle: 'Life Science', subject: 'biology', questions: 0, sol: [] }] }, { here: 'b' });
   assert.ok(shared.includes('>Grade 7<'), 'a rung shared with Life Science keeps "Grade 7"');

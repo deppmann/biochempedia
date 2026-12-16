@@ -22,7 +22,7 @@ import { readingStats, fleschKincaidGrade } from './readability.ts';
 /** Course titles of two or more words, matched exactly as written. */
 export const COURSE_PHRASES = [
   'Brain and Behavior', 'Introductory Psychology', 'Minds Together', 'Biology Together', 'Life Science', 'Cell Biology',
-  'Organismal Biology', 'Ecology and Evolution', 'Developmental Neuroscience', 'Sensory Systems', 'AP Biology', 'AP® Biology',
+  'Organismal Biology', 'Ecology and Evolution', 'Developmental Neuroscience', 'Sensory Systems', 'AP Biology', 'AP® Biology', 'AP Psychology',
   'Cell Signaling', 'Genetics and Molecular Biology',
 ];
 /** Course titles of one word: a catalog sentence only when used as a course, not as a plain subject word. */
