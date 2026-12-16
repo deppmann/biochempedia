@@ -8,6 +8,11 @@
  * Under reduced motion the drawings stay but hold still. A screen with no side gutters
  * (under 1180px) shows three of the seven.
  *
+ * The seven sit in one band 46rem tall. A small script repeats the band down the whole page
+ * (2026-12-16, Chris: "all the way to the bottom", same density), every other copy mirrored so
+ * it does not read as tiles, and pauses the bands that are off screen. Without JavaScript only
+ * the first band shows.
+ *
  * Psychology pages (subject="psychology", 2026-12-16) get their own seven instead: things the
  * mind does to what it sees and says (a thought bubble, an eye, a Necker cube, the Muller-Lyer
  * arrows, Rubin's faces-or-vase, two speech bubbles, an impossible triangle), in the same places
@@ -28,6 +33,7 @@ const stem = subject === 'stem';
 
 {stem ? (
 <div class="drift stem" aria-hidden="true">
+<div class="band">
   {/* Chemistry: a flask */}
   <span class="d d1"><svg viewBox="0 0 56 56" class="wob">
     <path d="M22 6 H34 M24 6 V22 L12 44 Q10 50 16 50 H40 Q46 50 44 44 L32 22 V6" />
@@ -71,8 +77,10 @@ const stem = subject === 'stem';
     <circle class="psydot" cx="29" cy="23" r="3.4" />
   </svg></span>
 </div>
+</div>
 ) : psy ? (
 <div class="drift psy" aria-hidden="true">
+<div class="band">
   {/* Thought bubble */}
   <span class="d d1"><svg viewBox="0 0 56 56" class="wob">
     <path d="M14 24 C10 14 22 8 28 13 C33 6 46 10 44 19 C52 21 50 33 42 32 C40 39 28 40 25 34 C17 38 8 31 14 24 Z" />
@@ -116,8 +124,10 @@ const stem = subject === 'stem';
     <path class="goldline" d="M28 6 L22 16 M50 46 L38 46 M6 46 L12 36" />
   </svg></span>
 </div>
+</div>
 ) : (
 <div class="drift" aria-hidden="true">
+<div class="band">
   {/* Paramecium */}
   <span class="d d1"><svg viewBox="0 0 56 56" class="wob">
     <path class="fringe" d="M8 30 C8 18 20 12 34 14 C46 16 50 26 46 34 C42 42 28 44 18 42 C12 41 8 36 8 30 Z" />
@@ -163,19 +173,49 @@ const stem = subject === 'stem';
     <circle cx="21" cy="30" r="1.8" /><circle cx="36" cy="35" r="1.4" />
   </svg></span>
 </div>
+</div>
 )}
+
+<script>
+  /* Repeat the first band down the layer, mirror every other copy, pause what is off screen. */
+  const layer = document.querySelector<HTMLElement>('.drift');
+  const first = layer?.querySelector<HTMLElement>('.band');
+  if (layer && first) {
+    const io = 'IntersectionObserver' in window
+      ? new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle('off', !e.isIntersecting)), { rootMargin: '200px 0px' })
+      : null;
+    io?.observe(first);
+    const fill = () => {
+      const bands = layer.querySelectorAll('.band');
+      const need = Math.max(1, Math.ceil(layer.clientHeight / first.offsetHeight));
+      for (let i = bands.length; i < need; i++) {
+        const b = first.cloneNode(true) as HTMLElement;
+        if (i % 2) b.classList.add('flip');
+        layer.append(b);
+        io?.observe(b);
+      }
+      [...bands].slice(need).forEach((b) => { io?.unobserve(b); b.remove(); });
+    };
+    fill();
+    let t = 0;
+    new ResizeObserver(() => { clearTimeout(t); t = window.setTimeout(fill, 150); }).observe(layer);
+  }
+</script>
 
 <style>
   /* The layer sits behind everything in <main>. `main` becomes its positioning and stacking
      context only on pages that include this component. */
   :global(main:has(> .drift)) { position: relative; isolation: isolate; }
   .drift {
-    position: absolute; inset: 0 0 auto 0; height: min(46rem, 100%); z-index: -1;
+    position: absolute; inset: 0; z-index: -1;
     overflow: hidden; pointer-events: none;
     color: var(--ddp-color-primary);
-    -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
-    mask-image: linear-gradient(to bottom, #000 70%, transparent);
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 8rem), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 8rem), transparent);
   }
+  .band { position: relative; height: 46rem; }
+  .band.flip { transform: scaleX(-1); }
+  .band.off .d, .band.off svg, .band.off .tail { animation-play-state: paused; }
   .d { position: absolute; display: block; opacity: 0.17; will-change: transform; }
   .d svg { display: block; width: 100%; height: 100%; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   .gold { fill: var(--ddp-color-secondary); stroke: none; }
