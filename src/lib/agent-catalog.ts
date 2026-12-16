@@ -2,7 +2,8 @@
    summary and two links per lesson (the page, and its plain Markdown copy, /lessons/<slug>.md,
    written after the build by scripts/agent-markdown.mjs). Feeds /catalog.json and /llms.txt. */
 import { getCollection } from './content';
-import { COURSES, unitsFor, courseHref } from '../data/courses';
+import { COURSES, unitsFor, courseHref, subjectOf } from '../data/courses';
+import { SUBJECTS, SUBJECT_LINES, subjectHref } from '../data/subjects';
 import { courseLevelLabel } from '../data/stages';
 import { wholeMinutes } from './reading-time';
 import REWRITTEN from '../data/recently-rewritten.json';
@@ -23,7 +24,19 @@ export interface AgentLesson {
 }
 export interface AgentCourse {
   slug: string; title: string; tagline: string; tier: string; level: string; mcat: boolean; url: string;
+  /** The subject's key (see AgentSubject); its page is at /<subject>/. */
+  subject: string;
   units: { name: string; lessons: AgentLesson[] }[];
+}
+
+export interface AgentSubject { key: string; name: string; url: string; line: string; courses: string[] }
+
+/** The subjects that have at least one course in `courses`, in the site's subject order, each with its course slugs. */
+export function agentSubjects(courses: AgentCourse[]): AgentSubject[] {
+  return SUBJECTS.filter((s) => courses.some((c) => c.subject === s.key)).map((s) => ({
+    key: s.key, name: s.name, url: SITE + subjectHref(s.key), line: SUBJECT_LINES[s.key] ?? '',
+    courses: courses.filter((c) => c.subject === s.key).map((c) => c.slug),
+  }));
 }
 
 export async function agentCatalog(): Promise<AgentCourse[]> {
@@ -34,7 +47,7 @@ export async function agentCatalog(): Promise<AgentCourse[]> {
     const mine = all.filter((l) => l.data.course === c.slug);
     return {
       slug: c.slug, title: c.title, tagline: c.tagline, tier: c.tier, level: courseLevelLabel(c),
-      mcat: !!c.mcat, url: SITE + courseHref(c.slug),
+      mcat: !!c.mcat, url: SITE + courseHref(c.slug), subject: subjectOf(c),
       units: unitsFor(c, mine).map((u) => ({
         name: u.name,
         lessons: u.entries.map(({ l }) => ({
