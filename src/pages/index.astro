@@ -26,6 +26,7 @@ import ParentsDoor from '../components/home/ParentsDoor.astro';
 import TeachersDoor from '../components/home/TeachersDoor.astro';
 import HeroLadder from '../components/home/HeroLadder.astro';
 import SideHopDay from '../components/home/SideHopDay.astro';
+import SubjectSwitch from '../components/home/SubjectSwitch.astro';
 import { fmt, homeData } from '../components/home/data';
 import { listedMethods } from '../data/methods';
 import { subjectOf, courseOf } from '../data/courses';
@@ -62,11 +63,27 @@ const methodFilms = listedMethods().length;
    outside the first subject so that last step needs no fetch. The stylesheet draws the panes from
    <html data-home-subject>; SubjectSwitch.astro then takes over and removes it. */
 const switchKeys = d.subjects.map((s) => s.key);
-const homeSubjectCss = switchKeys.length > 1 ? switchKeys.slice(1).map((k) => [
-  `html[data-home-subject="${k}"] [data-subject-list]:not([data-subject-list="${k}"]) { display: none; }`,
-  `html[data-home-subject="${k}"] .hh-picks:not([data-hh-subject="${k}"]), html[data-home-subject="${k}"] [data-hh-idea]:not([data-hh-of="${k}"][data-hh-first]) { display: none; }`,
-  `html[data-home-subject="${k}"] [data-subject-scope] { --subj: var(--subj-${k}); }`,
-].join('\n')).join('\n') : '';
+/* The same rules serve two states (2026-12-16, the switch became radios above the ladder): before first paint
+   with scripts on (<html data-home-subject>), and with scripts off, where the checked radio itself decides
+   (`:has()`; a browser without it keeps the first subject and the switch's links). They are written as
+   separate rules because one selector the browser does not know drops the whole rule. Scripts on, after
+   start, each part uses the hidden attribute instead (html[data-subj-js]). */
+const paneHide = (k: string) => [
+  `[data-subject-list]:not([data-subject-list="${k}"])`,
+  `.hh-picks:not([data-hh-subject="${k}"])`,
+  `[data-hh-idea]:not([data-hh-of="${k}"][data-hh-first])`,
+  `[data-subj-pane]:not([data-subj-pane="${k}"])`,
+];
+const homeSubjectCss = switchKeys.length > 1 ? [
+  ...switchKeys.slice(1).flatMap((k) => [
+    `${paneHide(k).map((x) => `html[data-home-subject="${k}"] ${x}`).join(', ')} { display: none; }`,
+    `${paneHide(k).map((x) => `html:not([data-subj-js]):has(#home-subj-${k}:checked) ${x}`).join(', ')} { display: none; }`,
+  ]),
+  ...switchKeys.flatMap((k) => [
+    `html[data-home-subject="${k}"] :is([data-subject-scope], [data-subject-zone]) { --subj: var(--subj-${k}); }`,
+    `.home:has(#home-subj-${k}:checked) :is([data-subject-scope], [data-subject-zone]) { --subj: var(--subj-${k}); }`,
+  ]),
+].join('\n') : '';
 const lastOf: Record<string, string> = {};
 if (switchKeys.length > 1) {
   const live = await getCollection('lessons', ({ data }) => import.meta.env.DEV || !data.draft);
@@ -74,7 +91,7 @@ if (switchKeys.length > 1) {
     lastOf[k] = ' ' + live.filter((l) => subjectOf(courseOf(l.data.course)) === k).map((l) => l.data.slug).sort().join(' ') + ' ';
   }
 }
-const homeSubjectScript = `(function(){var K=${JSON.stringify(switchKeys)},L=${JSON.stringify(lastOf)},s=null;try{var q=new URLSearchParams(location.search).get('subject');if(q&&K.indexOf(q)>=0){location.replace('/'+q+'/');return}}catch(e){}try{var p=JSON.parse(localStorage.getItem('stemhop:prefs:v1')||'{}');if(p&&typeof p.subject==='string'&&K.indexOf(p.subject)>=0)s=p.subject}catch(e){}if(!s){try{var g=JSON.parse(localStorage.getItem('biochempedia:progress:v1')||'{}');if(g&&typeof g.last==='string')for(var k in L)if(L[k].indexOf(' '+g.last+' ')>=0)s=k}catch(e){}}if(s&&s!==K[0])document.documentElement.setAttribute('data-home-subject',s)})();`;
+const homeSubjectScript = `(function(){var K=${JSON.stringify(switchKeys)},L=${JSON.stringify(lastOf)},s=null;try{var q=new URLSearchParams(location.search).get('subject');if(q&&K.indexOf(q)>=0){location.replace('/'+q+'/');return}}catch(e){}try{var p=JSON.parse(localStorage.getItem('stemhop:prefs:v1')||'{}');if(p&&typeof p.subject==='string'&&K.indexOf(p.subject)>=0)s=p.subject}catch(e){}if(!s){try{var g=JSON.parse(localStorage.getItem('biochempedia:progress:v1')||'{}');if(g&&typeof g.last==='string')for(var k in L)if(L[k].indexOf(' '+g.last+' ')>=0)s=k}catch(e){}}document.documentElement.setAttribute('data-subj-js','');if(s&&s!==K[0])document.documentElement.setAttribute('data-home-subject',s)})();`;
 ---
 
 <BaseLayout
@@ -115,10 +132,17 @@ const homeSubjectScript = `(function(){var K=${JSON.stringify(switchKeys)},L=${J
         <script is:inline set:html={homeSubjectScript}></script>
       </>
     )}
-    <HeroLadder />
+    {/* The subject zone (2026-12-16): the subject switch right above the two things it changes first, the
+        live ladder and the Side Hops, so it sits in the first screen; the level rows in the students' door
+        follow it too and say so. The zone takes the chosen subject's colour (--subj). */}
+    <div class="home-zone" data-subject-zone>
+      <SubjectSwitch subjects={d.subjects} />
+      <HeroLadder />
 
-    {/* A taste of the Side Hops: a carousel of five cards, today's first (2026-12-03 one card; 2026-12-04 carousel). */}
-    <SideHopDay />
+      {/* A taste of the Side Hops: a carousel of five cards, today's first (2026-12-03 one card; 2026-12-04 carousel);
+          the chosen subject's cards since 2026-12-16. */}
+      <SideHopDay subjects={d.subjects} />
+    </div>
 
     {/* The one choice on the page. Student is checked when nothing is known; nothing asks. */}
     <fieldset class="home-roles">
