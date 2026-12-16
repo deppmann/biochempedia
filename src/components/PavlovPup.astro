@@ -1,0 +1,111 @@
+---
+/**
+ * Psychology's walker above the footer (2026-12-16), in place of the water bear on psychology pages.
+ * Pavlov's dog trots along the line. Tap it: a bell rings, it stops, and it drools. For the first
+ * three taps a bowl of food comes with the bell; after that the bell comes alone and the dog drools
+ * anyway, and the note says why: classical conditioning. Tap again and it walks on. The count of
+ * pairings lasts for the visit (sessionStorage), so the dog stays trained from page to page.
+ * Like the water bear: aria-hidden and out of the tab order, a small extra for whoever scrolls to
+ * the bottom. Under reduced motion it stands still and the bell does not swing.
+ */
+---
+
+<div class="pp-strip" aria-hidden="true">
+  <span class="pp-walk" data-pavlov-pup>
+    <span class="pp-note" data-pp-note></span>
+    <svg class="pp-bell" viewBox="0 0 20 22" width="18" height="20" focusable="false">
+      <path d="M10 2 v2 M4 15 C4 8 6 5 10 5 C14 5 16 8 16 15 L18 17 H2 Z" />
+      <circle class="pp-acc" cx="10" cy="19" r="1.8" />
+    </svg>
+    <svg class="pp" viewBox="0 0 70 36" width="64" height="33" focusable="false">
+      <g class="pp-bowl">
+        <path d="M58 30 H70 L68 34 H60 Z" />
+        <circle class="pp-acc" cx="62" cy="29" r="1.4" /><circle class="pp-acc" cx="65.5" cy="28.6" r="1.4" />
+      </g>
+      <g class="pp-legs">
+        <path class="leg a" d="M17 24 v7 M15.6 31.4 h2.8" />
+        <path class="leg b" d="M23 24.5 v6.5 M21.6 31.4 h2.8" />
+        <path class="leg a" d="M37 24.5 v6.5 M35.6 31.4 h2.8" />
+        <path class="leg b" d="M43 24 v7 M41.6 31.4 h2.8" />
+      </g>
+      <g class="pp-body">
+        <path class="pp-tail" d="M12 17 C8 15 7 11 9 7" />
+        <path class="skin" d="M12 19 C12 14 16 13 22 13 H39 C44 13 46 15 46 19 C46 23 43 25 39 25 H18 C14 25 12 23 12 19 Z" />
+        <path class="skin" d="M42 15 C42 9 45 5 50 5 C54 5 56 7 57 9 L61 10 C63 11 63 14 61 15 L55 16 C52 18 47 19 44 18" />
+        <path d="M48 6 C45 8 45 13 47 15" />
+        <circle class="eye" cx="53" cy="9" r="1.3" />
+        <path class="pp-drool pp-acc-fill" d="M59 16 C59 18 57.6 20.5 57.6 21.4 A1.4 1.4 0 0 0 60.4 21.4 C60.4 20.5 59 18 59 16 Z" />
+      </g>
+    </svg>
+  </span>
+</div>
+
+<script>
+  const pup = document.querySelector<HTMLElement>('[data-pavlov-pup]');
+  const note = pup?.querySelector<HTMLElement>('[data-pp-note]');
+  const KEY = 'stemhop:pavlov';
+  const PAIRINGS = 3;
+  const count = () => { try { return Number(sessionStorage.getItem(KEY)) || 0; } catch { return 0; } };
+  pup?.addEventListener('click', () => {
+    if (pup.classList.contains('is-stop')) { pup.classList.remove('is-stop', 'with-food'); return; }
+    const n = count() + 1;
+    try { sessionStorage.setItem(KEY, String(n)); } catch { /* not kept */ }
+    const food = n <= PAIRINGS;
+    pup.classList.toggle('with-food', food);
+    pup.classList.add('is-stop');
+    if (note) note.textContent = food
+      ? `Bell, then food. Pairing ${n} of ${PAIRINGS}.`
+      : 'Just the bell, and it drools anyway: classical conditioning. Tap to walk on.';
+  });
+</script>
+
+<style>
+  .pp-strip { position: relative; height: 52px; margin-top: var(--ddp-space-8); overflow: hidden; pointer-events: none; border-bottom: 1px solid var(--ddp-color-line); }
+  .pp-walk {
+    position: absolute; left: 0; bottom: -1px; display: block; padding: 18px 8px 0; cursor: pointer; pointer-events: auto;
+    color: var(--ddp-color-primary); -webkit-tap-highlight-color: transparent;
+    animation: ppCross 80s linear -14s infinite;
+  }
+  @keyframes ppCross { from { transform: translateX(-80px); } to { transform: translateX(100vw); } }
+  .pp, .pp-bell { display: block; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .pp { opacity: 0.75; }
+  .pp-walk:hover .pp { opacity: 1; }
+  .skin { fill: var(--ddp-color-bg); }
+  .eye { fill: currentColor; stroke: none; }
+  .pp-acc { fill: var(--psy-accent); stroke: none; }
+  .pp-acc-fill { fill: var(--psy-accent); stroke: none; }
+  .pp-body { animation: ppBob 0.4s ease-in-out infinite alternate; }
+  .leg { transform-box: fill-box; transform-origin: 50% 0; animation: ppStep 0.4s ease-in-out infinite alternate; }
+  .leg.b { animation-direction: alternate-reverse; }
+  .pp-tail { transform-box: fill-box; transform-origin: 100% 100%; animation: ppWag 0.5s ease-in-out infinite alternate; }
+  @keyframes ppStep { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }
+  @keyframes ppBob { from { transform: translateY(0); } to { transform: translateY(-1.2px); } }
+  @keyframes ppWag { from { transform: rotate(-12deg); } to { transform: rotate(14deg); } }
+
+  /* The bell and the bowl wait out of sight; the drool is not there yet. */
+  .pp-bell { position: absolute; left: 50px; top: 0; opacity: 0; transform-origin: 50% 10%; }
+  .pp-bowl { opacity: 0; transition: opacity 0.3s ease 0.35s; }
+  .pp-drool { opacity: 0; transform-box: fill-box; transform-origin: 50% 0; transform: scaleY(0.3); transition: opacity 0.3s ease 0.6s, transform 0.5s ease 0.6s; }
+
+  /* Stopped: walking pauses, the bell swings, the tail wags hard, the drool comes. */
+  .pp-walk.is-stop, .pp-walk.is-stop .leg, .pp-walk.is-stop .pp-body { animation-play-state: paused; }
+  .pp-walk.is-stop .pp-tail { animation-duration: 0.18s; }
+  .pp-walk.is-stop .pp-bell { opacity: 1; animation: ppRing 0.25s ease-in-out 4 alternate; }
+  .pp-walk.with-food .pp-bowl { opacity: 1; }
+  .pp-walk.is-stop .pp-drool { opacity: 1; transform: scaleY(1); }
+  @keyframes ppRing { from { transform: rotate(-22deg); } to { transform: rotate(22deg); } }
+
+  .pp-note {
+    position: absolute; left: calc(100% + 4px); bottom: 6px; white-space: nowrap; padding: 0.1rem 0.5rem;
+    font-family: var(--ddp-font-mono); font-size: 0.7rem; color: var(--ddp-color-muted);
+    opacity: 0; transition: opacity 0.25s ease;
+  }
+  .pp-walk.is-stop .pp-note { opacity: 1; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pp-walk { animation: none; left: var(--ddp-space-6); }
+    .pp-body, .leg, .pp-tail, .pp-walk.is-stop .pp-bell { animation: none; }
+    .pp-bowl, .pp-drool { transition: none; }
+  }
+  @media print { .pp-strip { display: none; } }
+</style>
