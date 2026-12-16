@@ -4,7 +4,7 @@
    is not built yet ("coming") never appears. Read once per build and shared by every page. */
 import { getCollection } from './content';
 import { COURSES, subjectOf } from '../data/courses';
-import { SUBJECTS, SUBJECT_LINES, subjectHref } from '../data/subjects';
+import { SUBJECTS, lookOf, subjectHref } from '../data/subjects';
 
 export interface NavSubject { key: string; name: string; href: string; line: string }
 
@@ -16,7 +16,7 @@ export function navSubjects(): Promise<NavSubject[]> {
     const withLessons = new Set(lessons.map((l) => l.data.course));
     const have = new Set(COURSES.filter((c) => withLessons.has(c.slug)).map((c) => subjectOf(c)));
     return SUBJECTS.filter((s) => have.has(s.key as never)).map((s) => ({
-      key: s.key, name: s.name, href: subjectHref(s.key), line: SUBJECT_LINES[s.key] ?? '',
+      key: s.key, name: s.name, href: subjectHref(s.key), line: lookOf(s.key).line,
     }));
   })();
   return cached;

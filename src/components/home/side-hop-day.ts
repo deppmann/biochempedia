@@ -22,6 +22,7 @@
    the picture's caption stays under the picture when the card is opened (2026-12-05). */
 import { getCollection } from '../../lib/content';
 import { courseOf, subjectOf } from '../../data/courses';
+import { lookOf } from '../../data/subjects';
 import { poolFor, dayNumber as dayNo } from './hop-pick';
 import { sideHopsFor, KIND_LOOK, type SideHopKind } from '../../lib/side-hops';
 import { mediaHref } from '../../lib/media-manifest';
@@ -127,6 +128,8 @@ export const THIN_POOL = 15;
 export async function subjectPools(keys: string[]): Promise<HopPool[]> {
   const every = await dayHops();
   return keys.map((key) => {
+    // The subject's pool rule is in the subject table: 'all' draws from every subject, 'subject' from its own.
+    if (lookOf(key).sideHops === 'all') return { key, all: true, hops: every };
     const p = poolFor(key, every);
     if (p.all) return { key, all: true, hops: every };
     if (p.hops.length < THIN_POOL) console.warn(`[side-hop-day] subject ${key} has only ${p.hops.length} Side Hops for the homepage (fewer than ${THIN_POOL})`);

@@ -7,15 +7,14 @@
 import { getCollection } from '../../lib/content';
 import { idea } from '../../lib/hop';
 import { courseOf } from '../../data/courses';
+import { LOOK_KEYS, lookOf } from '../../data/subjects';
 import { LEVEL_LABEL, LEVEL_SHORT } from '../../lib/hop-words.mjs';
 import { timeWords, filmCount } from '../../lib/time-words.mjs';
 
-/** Osmosis first: the students' story below names its grade 7 lesson. */
-export const HERO_IDEAS = ['osmosis', 'photosynthesis', 'inheritance', 'immunity', 'natural-selection', 'cellular-respiration'];
-
-/** Shown when the homepage's subject switch is on Psychology (heartbeat 2026-12-07): ideas the four
- *  psychology courses teach at every level, from Minds Together up, joined by the same hop graph. */
-export const PSY_HERO_IDEAS = ['reconstructive-memory', 'classical-conditioning', 'observational-learning'];
+/* The ideas come from each subject's row in the subject table (src/data/subject-table.mjs, `heroIdeas`):
+   the first subject's list first (osmosis leads: the students' story below names its grade 7 lesson), then
+   the next subject's, shown when the homepage's subject switch is on it (heartbeat 2026-12-07: for
+   psychology, ideas the four psychology courses teach at every level, from Minds Together up). */
 
 export interface HeroLevel {
   rank: number;
@@ -29,7 +28,7 @@ export interface HeroLevel {
   film?: { href: string; poster: string; seconds: number; title: string };
   sims: number;
 }
-export interface HeroIdea { id: string; subject: 'biology' | 'psychology'; name: string; short: string; blurb: string; /** "from grade 7 up": the idea's first step. */ from: string; levels: HeroLevel[] }
+export interface HeroIdea { id: string; subject: string; name: string; short: string; blurb: string; /** "from grade 7 up": the idea's first step. */ from: string; levels: HeroLevel[] }
 
 
 export async function heroIdeas(): Promise<HeroIdea[]> {
@@ -37,7 +36,7 @@ export async function heroIdeas(): Promise<HeroIdea[]> {
   const simsOf = new Map(lessons.map((l) => [l.data.slug, l.data.simulations.length]));
   const filmsOf = new Map(lessons.map((l) => [l.data.slug, filmCount(l.data)]));
   const out: HeroIdea[] = [];
-  const ids = [...HERO_IDEAS.map((id) => [id, 'biology'] as const), ...PSY_HERO_IDEAS.map((id) => [id, 'psychology'] as const)];
+  const ids = LOOK_KEYS.flatMap((key) => lookOf(key).heroIdeas.map((id) => [id, key] as const));
   for (const [id, subject] of ids) {
     const h = await idea(id);
     if (!h) continue;
