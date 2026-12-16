@@ -10,6 +10,7 @@
  *  - the header's subject links (on the homepage, a course page and a lesson page) are not exactly the
  *    subjects that have a visible course, in the site's subject order, each pointing at its page;
  *  - the Menu does not carry the same subjects, or the bar or the Menu says "Coming";
+ *  - a course page does not link its subject's page from the page body (the "Psychology ladder" label, or the subject name on a course with no ladder);
  *  - on a subject's own page, its bar link is not marked aria-current="page";
  *  - there are more than three subjects (the bar has room for three; a fourth needs the "Subjects" menu
  *    designed first, so this fails loudly rather than letting the bar wrap or overflow).
@@ -74,5 +75,12 @@ for (const [url, file] of pages) {
   ok(!/coming/i.test(header), `${url}: the header says "Coming"`);
   void here;
 }
+// Every built course page links its subject's page from the page body, not only from the header.
+for (const c of catalog.courses) {
+  const file = `dist/courses/${c.slug}/index.html`;
+  if (!existsSync(file)) { fails.push(`course ${c.slug}: ${file} not built`); continue; }
+  const main = (await read(file)).match(/<main[^>]*>([\s\S]*)<\/main>/)?.[1] ?? '';
+  ok(new RegExp(`<a[^>]*href="/${c.subject}/"`).test(main), `course ${c.slug}: the page does not link its subject page /${c.subject}/`);
+}
 if (fails.length) { console.error(`check-subjects: ${fails.length} problem${fails.length === 1 ? '' : 's'}`); for (const f of fails) console.error('  - ' + f); process.exit(1); }
-console.log(`check-subjects: ok (${used.join(', ')}; ${pages.length} pages checked)`);
+console.log(`check-subjects: ok (${used.join(', ')}; ${pages.length} pages and ${catalog.courses.length} course pages checked)`);
