@@ -24,6 +24,9 @@
    the hop graph when the site is built: no model, no fetch, no storage. Without JavaScript the
    sentence, the links and both folds still work; only the arrival line needs the script.
 
+   Under it, "Also seen as: …" names the same idea, or one next door, taught in another subject
+   (biology, neuroscience, psychology), from src/data/cross-links.json: at most one lesson per subject.
+
    `variant="line"` prints the sentence alone (the skim page). */
 import '../../styles/hop.css';
 import { lessonHop } from '../../lib/hop';
@@ -61,6 +64,14 @@ const q = hop?.quickDown;
           : s.t)}</span>
       ))}
     </p>
+    {/* The same idea, or one next door, in another subject: one plain line, links only, no script. */}
+    {full && hop.alsoSeen && (
+      <p class="hop-also">{hop.alsoSeen.map((s) =>
+        s.href ? <a href={s.href}>{s.t}</a>
+        : s.k === 'dir' ? <span class="hop-dir">{s.t}</span>
+        : s.k === 'note' ? <span class="hop-note">{s.t}</span>
+        : s.t)}</p>
+    )}
     {full && q && (
       <details class="hop-quick" id="hop-quick" data-hop-quick>
         <summary id="hop-quick-h">{q.label}<span class="hop-quick-time"> · {q.time}</span></summary>

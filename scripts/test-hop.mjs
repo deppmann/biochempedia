@@ -7,10 +7,12 @@
  *   node scripts/test-hop.mjs            the tests (also in CI)
  *   node scripts/test-hop.mjs --print    every generated hop sentence, for reading
  *   node scripts/test-hop.mjs --print osmosis touch   only lessons on those ideas
+ *   node scripts/test-hop.mjs --print-also   every "Also seen as" line (the same idea in another subject)
  */
 import assert from 'node:assert/strict';
 import { loadGraphSite, coreSite, readGraph, makeTopicGraph } from './topic-graph/lib.mjs';
-import { inSentence, lessonSentence, authoredLinks, plain, stepNote, levelNote, gapLine, taughtAt, shownAt, levelCount, edgeLines, compactLine, maskOf, ranksOf, SENTENCE_MAX, LEVEL_SHORT, LEVEL_LABEL, QUICK_NAME, andList, levelShort, levelLabel, levelAt, rank1Subject, quickName } from '../src/lib/hop-words.mjs';
+import { inSentence, lessonSentence, authoredLinks, plain, stepNote, levelNote, gapLine, taughtAt, shownAt, levelCount, edgeLines, compactLine, maskOf, ranksOf, SENTENCE_MAX, LEVEL_SHORT, LEVEL_LABEL, QUICK_NAME, andList, levelShort, levelLabel, levelAt, rank1Subject, quickName, alsoSeenLine } from '../src/lib/hop-words.mjs';
+import { readFileSync } from 'node:fs';
 import { ladderHtml, ladderGlyph, ladderRows } from '../src/lib/hop-ladder.mjs';
 import { buildIndex, search, stem, oneSlip, solCode } from '../src/lib/hop-search.mjs';
 
@@ -51,6 +53,18 @@ const sentences = lessons.map((l) => {
   return { l, s, authored, lines, ideas: api.hops(l.slug).map((h) => h.id) };
 });
 
+/* "Also seen as": the same idea in another subject, from src/data/cross-links.json (checked by check-cross-links.mjs). */
+const { laneOf } = await import('../src/data/courses.ts');
+const cross = JSON.parse(readFileSync(new URL('../src/data/cross-links.json', import.meta.url), 'utf8'));
+const laneOfSlug = (slug) => { const c = courseBy.get(site.lessons.get(slug)?.course); return c ? laneOf(c) : undefined; };
+const lessonOf = (slug) => { const l = site.lessons.get(slug); return l ? { title: l.title, rank: l.rank, lane: laneOfSlug(slug), subject: subjectOfSlug(slug) } : undefined; };
+const alsoLines = lessons.map((l) => ({ l, segs: alsoSeenLine(cross.lessons[l.slug], { rank: l.rank, lane: laneOfSlug(l.slug) }, lessonOf, (to) => `/lessons/${to}/?from=${l.slug}`) }));
+if (process.argv.includes('--print-also')) {
+  for (const { l, segs } of alsoLines) if (segs) console.log(`${l.slug}  [${l.stage}]\n  ${plain(segs)}`);
+  console.log(`\n${alsoLines.filter((x) => x.segs).length} lessons show the line`);
+  process.exit(0);
+}
+
 if (process.argv.includes('--print')) {
   const only = process.argv.slice(process.argv.indexOf('--print') + 1);
   for (const x of sentences) {
@@ -61,6 +75,32 @@ if (process.argv.includes('--print')) {
   }
   process.exit(0);
 }
+
+console.log('also seen as');
+check('every "Also seen as" line reads cleanly: no doubled word, no leak, a full stop, at most two parts', () => {
+  const bad = [];
+  let shown = 0;
+  for (const { l, segs } of alsoLines) {
+    if (!segs) continue;
+    shown++;
+    const text = plain(segs);
+    const f = faults(text);
+    if (f.length) bad.push(`${l.slug}: ${f.join(', ')}: "${text}"`);
+    if (segs.filter((x) => x.href).length > 2) bad.push(`${l.slug}: more than two lessons named`);
+    if (/\b(node|graph|lane|rung|concept)s?\b/i.test(plain(segs.filter((x) => !x.href)))) bad.push(`${l.slug}: a site word: "${text}"`);
+    if (l.rank === 0) bad.push(`${l.slug}: an ages 5 to 10 guide shows the line`);
+  }
+  assert.deepEqual(bad, []);
+  assert.ok(shown > 50, `only ${shown} lessons show the line`);
+});
+check('a lesson on the same idea comes first and is never called "next door"; a neighbor always is', () => {
+  const me = { rank: 4, lane: 'neuroscience' };
+  const fake = { a: { title: 'Sleep: Two Clocks', rank: 2, lane: 'psychology', subject: 'psychology' }, b: { title: 'Endocrine Axes', rank: 4, lane: 'biology' }, c: { title: 'Far Away', rank: 2, lane: 'biology' } };
+  const t = plain(alsoSeenLine([{ kind: 'near', to: 'b', name: 'hormone axes' }, { kind: 'same', to: 'a' }, { kind: 'near', to: 'c', name: 'x' }], me, (s) => fake[s], (s) => `/${s}/`));
+  assert.equal(t, 'Also seen as: in psychology, Sleep (high school); in biology, next door, hormone axes, taught in Endocrine Axes (college core).');
+  assert.equal(alsoSeenLine([], me, (s) => fake[s], (s) => s), null);
+  assert.equal(alsoSeenLine([{ kind: 'same', to: 'a' }], { rank: 0, lane: 'biology' }, (s) => fake[s], (s) => s), null, 'nothing on an ages 5 to 10 guide');
+});
 
 console.log('same-title rungs');
 check('a Simpler or Deeper link never reads as this page\'s own title (it leads with the level)', () => {
