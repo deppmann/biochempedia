@@ -139,7 +139,12 @@ for (const [re, what] of [[/min left/, '"min left"'], [/questions? to review/, '
     const panes = [...main.matchAll(/<[a-z0-9]+\s[^>]*(?:data-subject-list|data-hh-subject|data-hh-idea)="[^"]*"[^>]*>/g)].map((m) => m[0]);
     ok(panes.length > 0 && panes.every((t) => !/\shidden[\s>=]/.test(t)), 'no subject pane may use the hidden attribute in the built page (use data-pane-rest)');
     ok(!new RegExp(`data-subject-list="${lists[0]}"[^>]*data-pane-rest`).test(main) && new RegExp(`data-subject-list="${lists[1]}"[^>]*data-pane-rest`).test(main), 'only the other subjects start folded');
-    ok(/html:not\(\[data-home-subject\]\) \[data-pane-rest\]\s*\{\s*display:\s*none/.test(await readFile('src/components/home/home.css', 'utf8')), 'home.css must fold data-pane-rest panes when no subject is chosen');
+    {
+      // 2026-12-16: folded unless another subject's radio is checked (scripts off); a browser without :has() folds always.
+      const hc = await readFile('src/components/home/home.css', 'utf8');
+      ok(/html:not\(\[data-home-subject\]\):not\(:has\(\.subj-pick \.subj-other:checked\)\) \[data-pane-rest\]\s*\{\s*display:\s*none/.test(hc)
+        && /@supports not selector\(:has\(\*\)\)\s*\{\s*html:not\(\[data-home-subject\]\) \[data-pane-rest\]\s*\{\s*display:\s*none/.test(hc), 'home.css must fold data-pane-rest panes when no other subject is chosen');
+    }
     if (script) {
       // Run the script against a fake page: what does it pick?
       const slugs = JSON.parse(script.match(/L=(\{[^;]*?\}),s=/)?.[1] ?? '{}');
@@ -165,6 +170,66 @@ for (const [re, what] of [[/min left/, '"min left"'], [/questions? to review/, '
       ok(run({}, '?subject=chemistry').replaced === null, 'an unknown ?subject= value is left alone');
       ok(run({ 'stemhop:prefs:v1': '{broken' }).subject === null, 'damaged storage must not break the page');
     }
+  }
+}
+
+// 2026-12-16 (S4): the subject switch sits right above the live ladder, one native radio group, and works with
+// scripts off (the stylesheet shows the checked subject's panes); the pressed pill is right before any script runs.
+{
+  const vm = await import('node:vm');
+  const lists = [...students.matchAll(/data-subject-list="([a-z-]+)"/g)].map((m) => m[1]);
+  if (lists.length > 1) {
+    const fs = main.match(/<fieldset[^>]*data-subject-switch[^>]*>[\s\S]*?<\/fieldset>/)?.[0] ?? '';
+    ok(fs, 'the subject switch must be a <fieldset data-subject-switch>');
+    ok(count(/data-subject-switch/g) === 1 && !/class="subj-btn"|aria-pressed/.test(fs), 'there must be one subject control on the page, made of radios (no pressed buttons)');
+    const at = main.indexOf('data-subject-switch'), hhAt = main.indexOf('<section class="hh"');
+    ok(at > 0 && hhAt > at, 'the subject switch must come before the live ladder in the page');
+    ok(main.indexOf('id="home-h1"') < at, 'the subject switch must come after the hero');
+    ok(!students.includes('data-subject-switch'), 'the subject switch must no longer sit inside the students’ door');
+    // Nothing but scripts and the no-scripts links between the switch and the ladder: they read as one block.
+    const between = main.slice(main.indexOf('</fieldset>', at) + 11, hhAt).replace(/<script[\s\S]*?<\/script>/g, '').replace(/<p class="subj-nojs"[\s\S]*?<\/p>/, '').replace(/<!--[\s\S]*?-->/g, '').trim();
+    ok(between === '', `nothing may stand between the subject switch and the ladder (found: ${between.slice(0, 80)})`);
+    ok(/<legend[^>]*>Subject<\/legend>/.test(fs), 'the subject group must have the legend "Subject"');
+    const radios = [...fs.matchAll(/<input[^>]*>/g)].map((m) => m[0]);
+    ok(radios.length === lists.length && radios.every((r) => /type="radio"/.test(r) && /name="home-subject"/.test(r) && /autocomplete="off"/.test(r)), `the switch must be ${lists.length} radios named home-subject, not restored by the browser`);
+    ok(lists.every((k, i) => radios[i]?.includes(`id="home-subj-${k}"`) && radios[i].includes(`value="${k}"`)), 'one radio per subject, in the order of the course lists, with id home-subj-<key>');
+    ok(radios.filter((r) => /\schecked/.test(r)).length === 1 && /\schecked/.test(radios[0] ?? ''), 'the first subject must be the one checked in the HTML');
+    ok(radios.slice(1).every((r) => /class="subj-other"/.test(r)) && !/class="subj-other"/.test(radios[0] ?? ''), 'the other subjects carry subj-other (the fold rule reads it)');
+    // The inline script right after the switch presses the remembered subject before paint.
+    const after = main.slice(main.indexOf('</fieldset>', at)).match(/^<\/fieldset>\s*<script>([\s\S]*?)<\/script>/)?.[1];
+    ok(after && after.includes('data-home-subject') && after.includes('home-subj-'), 'an inline script right after the switch must check the remembered subject’s radio');
+    if (after) {
+      const press = (attr) => {
+        const els = Object.fromEntries(lists.map((k) => [`home-subj-${k}`, { checked: k === lists[0] }]));
+        vm.runInNewContext(after, { document: { documentElement: { getAttribute: (n) => (n === 'data-home-subject' ? attr : null) }, getElementById: (id) => els[id] ?? null } });
+        return lists.filter((k) => els[`home-subj-${k}`].checked);
+      };
+      ok(press(lists[1]).includes(lists[1]), `with <html data-home-subject="${lists[1]}"> the ${lists[1]} radio must be checked before paint`);
+      ok(JSON.stringify(press(null)) === JSON.stringify([lists[0]]), 'with nothing remembered the first subject stays checked');
+      ok(JSON.stringify(press('chemistry')) === JSON.stringify([lists[0]]), 'an unknown remembered subject changes nothing');
+    }
+    // Scripts off: the checked radio decides through :has(); the colour follows it in every state.
+    const css = [...main.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).find((t) => t.includes('data-home-subject')) ?? '';
+    for (const k of lists.slice(1)) {
+      for (const sel of ['[data-subject-list]', '.hh-picks', '[data-hh-idea]', '[data-subj-pane]']) {
+        ok(css.includes(`html:not([data-subj-js]):has(#home-subj-${k}:checked) ${sel}:not(`), `scripts off: no rule hides the other subjects’ ${sel} when ${k} is checked`);
+      }
+      // A selector the browser does not know drops its whole rule: the :has() rules stand apart from the pre-paint ones.
+      for (const rule of css.split('}')) ok(!(rule.includes(':has(') && rule.includes('html[data-home-subject')), 'the pre-paint rules and the :has() rules must be separate rules');
+    }
+    for (const k of lists) ok(css.includes(`.home:has(#home-subj-${k}:checked) :is([data-subject-scope], [data-subject-zone]) { --subj: var(--subj-${k}); }`), `the zone and the level rows must take ${k}’s colour when it is checked`);
+    // The pressed pill comes from the stylesheet (checked radio), not from a script placing it.
+    const hc = await readFile('src/components/home/home.css', 'utf8');
+    ok(/\.subj-opt input:checked \+ span \{[^}]*background: var\(--subj-own\)/.test(hc), 'the checked option must be filled by the stylesheet, before any script');
+    ok(/\.subj-pick:not\(\[data-pill\]\) \.subj-pill \{\s*display: none/.test(hc), 'the sliding pill must stay out of sight until its script has placed it');
+    ok(lists.every((k) => fs.includes(`--subj-own: var(--subj-${k})`)), 'each option must carry its own subject colour');
+    // The pre-paint script marks scripts as on, so the :has() rules give way to the parts' own scripts.
+    const pre = [...main.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((t) => t.includes('biochempedia:progress:v1')) ?? '';
+    ok(pre.includes("setAttribute('data-subj-js'"), 'the pre-paint script must set data-subj-js');
+    // Where the switch was: a line naming the subject and going back up to it.
+    const head = students.match(/<div class="home-lv-head">[\s\S]*?<\/div>/)?.[0] ?? '';
+    ok(lists.every((k) => new RegExp(`data-subj-pane="${k}"[^>]*>Showing ${k} courses<`).test(head)) && head.includes('href="#home-subject"') && /Change subject/.test(head),
+      'beside "Or pick your level" a line must say "Showing <subject> courses" with a "Change subject" link to #home-subject');
   }
 }
 

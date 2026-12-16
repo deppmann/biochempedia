@@ -228,12 +228,14 @@
    own highlight colours. Last in the file so the dark-mode fill above does not win over it. */
 @media (forced-colors: active) {
   .home-role input:checked + span { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
+  .subj-opt input:checked + span { background: Highlight !important; color: HighlightText !important; forced-color-adjust: none; }
+  .subj-pill { display: none; }
   .home-act-list li::before { background: CanvasText; }
 }
 
 /* On paper: the list a parent takes to the shop, without the page's controls. */
 @media print {
-  .home-roles, .home-search, .home-resume, .home-doors-nojs { display: none !important; }
+  .home-roles, .home-search, .home-resume, .home-doors-nojs, .subj-pick, .subj-showing { display: none !important; }
   .home-go, .home-role input:checked + span { background: none; color: #000; border: 1.5px solid #000; }
   .home-act-list li::before { background: #000; }
   .home-activity { break-inside: auto; }
@@ -253,24 +255,61 @@
 [data-subject-list] .home-bc:hover, [data-subject-list] .home-bc:focus-visible { border-color: var(--subj); }
 [data-subject-list] .home-lv-first b, [data-subject-list] .home-lv-start b { color: var(--subj); }
 .home-lv-gap { margin: 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); border: 1px dashed var(--ddp-color-line); border-radius: 22px; padding: 0.55rem 0.9rem; }
-.home-lv-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.6rem 1.5rem; }
+.home-lv-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.2rem 1.5rem; }
 /* The homepage's other subjects start folded by the stylesheet, not the hidden attribute (which the site-wide [hidden]
-   rule always wins), so the remembered subject can be drawn before first paint (index.astro). Scripts take over. */
-html:not([data-home-subject]) [data-pane-rest] { display: none; }
-.subj-switch { position: relative; display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--ddp-color-line); border-radius: 999px; background: var(--ddp-color-surface); }
-.subj-btn { position: relative; z-index: 1; min-height: 44px; padding: 0 1.1rem; border: 0; border-radius: 999px; background: none; font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); cursor: pointer; transition: color 0.25s ease; }
-.subj-btn[aria-pressed="true"] { color: #fff; }
-@media (prefers-color-scheme: dark) { .subj-btn[aria-pressed="true"] { color: #0f1522; } }
-.subj-btn:focus-visible { outline: 2px solid var(--subj); outline-offset: 2px; }
+   rule always wins), so the remembered subject can be drawn before first paint (index.astro). Scripts take over.
+   With scripts off and another subject's radio checked, nothing is folded: index.astro's :has() rules hide the
+   panes of every subject but the checked one. */
+html:not([data-home-subject]):not(:has(.subj-pick .subj-other:checked)) [data-pane-rest] { display: none; }
+@supports not selector(:has(*)) { html:not([data-home-subject]) [data-pane-rest] { display: none; } }
+
+/* The subject switch (2026-12-16): one radio group drawn as a pill row, right above the live ladder. Each option
+   is a native radio laid over its label; the chosen one is filled with its subject's colour by the stylesheet
+   (so it is right before any script runs), then a pill slides under it once the script has placed it. */
+.home-zone { margin-top: 1.6rem; }
+.subj-pick { border: 0; padding: 0; margin: 0; min-width: 0; scroll-margin-top: 5.5rem; }
+.subj-row { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+.subj-label { flex: none; font-family: var(--ddp-font-serif); font-size: var(--ddp-text-lg); color: var(--ddp-color-ink); }
+.subj-switch { position: relative; display: flex; gap: 4px; padding: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; border: 1.5px solid var(--ddp-color-muted); border-radius: 999px; background: var(--ddp-color-surface); }
+.subj-switch::-webkit-scrollbar { display: none; }
+/* More subjects than fit: the row scrolls, and its right edge fades so the cut-off option reads as "more". */
+.subj-switch[data-overflow='right'] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.2rem), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 2.2rem), transparent); }
+.subj-switch[data-overflow='left'] { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 2.2rem), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 2.2rem), transparent); }
+.subj-switch[data-overflow='both'] { -webkit-mask-image: linear-gradient(to right, transparent, #000 2.2rem, #000 calc(100% - 2.2rem), transparent); mask-image: linear-gradient(to right, transparent, #000 2.2rem, #000 calc(100% - 2.2rem), transparent); }
+.subj-opt { position: relative; z-index: 1; flex: none; display: block; cursor: pointer; }
+.subj-opt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.subj-opt span { display: flex; align-items: center; min-height: 44px; box-sizing: border-box; padding: 0 1.15rem; border-radius: 999px; font-size: var(--ddp-text-base); font-weight: 600; line-height: 1.2; white-space: nowrap; color: var(--ddp-color-ink); transition: color 0.25s ease; }
+.subj-opt:hover span { color: var(--subj-own); }
+.subj-opt input:checked + span { background: var(--subj-own); color: #fff; }
+.subj-pick[data-pill] .subj-opt input:checked + span { background: none; }
+.subj-opt input:focus-visible + span { outline: 2px solid var(--subj-own); outline-offset: 2px; }
+@media (prefers-color-scheme: dark) { .subj-opt input:checked + span, .subj-opt:hover input:checked + span { color: #0f1522; } }
 .subj-pill { position: absolute; top: 4px; bottom: 4px; left: 4px; width: 0; border-radius: 999px; background: var(--subj); transition: left 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.32s ease; }
-.subj-nojs { display: none; margin: 0; font-size: var(--ddp-text-sm); }
-html:not([data-home-js]):not([data-subj-js]) .subj-switch { display: none; }
-html:not([data-home-js]):not([data-subj-js]) .subj-nojs { display: block; }
+.subj-pick:not([data-pill]) .subj-pill { display: none; }
+/* The switch is tied to the card under it: the card's top edge takes the chosen subject's colour (HeroLadder.astro). */
+.home-zone .subj-pick ~ .hh { margin-top: 0.7rem; }
+.subj-nojs { display: none; margin: 0.4rem 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
+.subj-nojs a { font-weight: 600; }
+@supports not selector(:has(*)) {
+  html:not([data-subj-js]) .subj-pick { display: none; }
+  html:not([data-subj-js]) .subj-nojs { display: block; }
+}
+/* Where the switch used to be, beside "Or pick your level": a line saying whose courses these are. */
+.subj-showing { margin: 0 0 0.4rem; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
+.subj-showing [hidden] { display: none; }
+.subj-showing a { display: inline-flex; align-items: center; gap: 0.25em; min-height: 44px; margin: -0.6rem 0; font-weight: 600; color: var(--subj); }
+@media (max-width: 760px) {
+  .home-zone { margin-top: 1.1rem; }
+  .subj-row { gap: 0.55rem; }
+  .subj-label { font-size: var(--ddp-text-base); }
+  .subj-opt span { padding: 0 0.95rem; font-size: var(--ddp-text-sm); }
+  .home-zone .subj-pick ~ .hh { margin-top: 0.55rem; }
+}
 .home-lv { transition: opacity 0.17s ease, transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .home-lv.subj-out { opacity: 0; transform: translateX(var(--subj-dx, -24px)); }
 .home-lv.subj-instant { transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  .subj-pill, .home-lv { transition: none; }
+  .subj-pill, .subj-opt span, .home-lv { transition: none; }
   .home-lv.subj-out { transform: none; }
 }
 
