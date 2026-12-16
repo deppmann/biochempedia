@@ -12,6 +12,8 @@
  *  - the Menu does not carry the same subjects, or the bar or the Menu says "Coming";
  *  - a course page does not link its subject's page from the page body (the "Psychology ladder" label, or the subject name on a course with no ladder);
  *  - on a subject's own page, its bar link is not marked aria-current="page";
+ *  - the homepage address /?subject=<key> is redirected by the worker for exactly the subjects with a page: dist/subjects.json lists
+ *    those keys and no others, and worker/index.js reads it (a run of the worker itself is in test-host.mjs);
  *  - there are more than three subjects (the bar has room for three; a fourth needs the "Subjects" menu
  *    designed first, so this fails loudly rather than letting the bar wrap or overflow).
  */
@@ -81,6 +83,18 @@ for (const c of catalog.courses) {
   if (!existsSync(file)) { fails.push(`course ${c.slug}: ${file} not built`); continue; }
   const main = (await read(file)).match(/<main[^>]*>([\s\S]*)<\/main>/)?.[1] ?? '';
   ok(new RegExp(`<a[^>]*href="/${c.subject}/"`).test(main), `course ${c.slug}: the page does not link its subject page /${c.subject}/`);
+}
+// The edge redirect for /?subject=<key> (worker/index.js) reads /subjects.json: exactly the subjects with a page.
+{
+  const f = 'dist/subjects.json';
+  ok(existsSync(f), `${f} is missing (the worker redirects /?subject=<key> only for the subjects listed there)`);
+  if (existsSync(f)) {
+    const list = JSON.parse(await read(f)).subjects ?? [];
+    ok(JSON.stringify(list) === JSON.stringify(used), `${f} lists [${list}], not the subjects with a page [${used}]`);
+    for (const key of list) ok(existsSync(`dist/${key}/index.html`), `${f} lists ${key}, which has no page: its redirect would point at a 404`);
+  }
+  const w = await read('worker/index.js');
+  ok(/searchParams\.get\('subject'\)/.test(w) && w.includes('/subjects.json') && /\/\$\{want\}\//.test(w), 'worker/index.js no longer redirects /?subject=<key>');
 }
 if (fails.length) { console.error(`check-subjects: ${fails.length} problem${fails.length === 1 ? '' : 's'}`); for (const f of fails) console.error('  - ' + f); process.exit(1); }
 console.log(`check-subjects: ok (${used.join(', ')}; ${pages.length} pages and ${catalog.courses.length} course pages checked)`);

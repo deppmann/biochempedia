@@ -11,8 +11,8 @@
    On a phone the steps become a row to swipe. Data: hero-ladder.ts.
 
    Psychology ideas (heartbeat 2026-12-07): when the subject switch further down the page (SubjectSwitch,
-   in the students' door) is on Psychology, or the address says ?subject=psychology, the picks and steps
-   swap to ideas the psychology courses teach at every level. Without scripts the biology ideas show. */
+   in the students' door) is on Psychology (it tells this ladder through the stemhop:subject event; the
+   address no longer carries the subject, 2026-12-16), the picks and steps swap to ideas the psychology courses teach at every level. Without scripts the biology ideas show. */
 import Hex from '../Hex.astro';
 import { heroIdeas, clock, type HeroLevel } from './hero-ladder';
 
@@ -29,10 +29,10 @@ const facts = (l: HeroLevel) => [l.time, l.sims > 0 && (l.sims === 1 ? 'a simula
 <section class="hh" data-hh aria-labelledby="hh-h">
   <div class="hh-head">
     <h2 class="hh-h" id="hh-h">One idea, every level</h2>
-    {ideas.map((it, i) => <p class="hh-sub" data-hh-idea={it.id} hidden={i > 0}>The same idea, {it.from}. Start on any step.</p>)}
+    {ideas.map((it, i) => <p class="hh-sub" data-hh-idea={it.id} data-hh-of={it.subject} data-hh-first={firstOf.has(it.id) ? '' : undefined} data-pane-rest={i > 0 ? '' : undefined}>The same idea, {it.from}. Start on any step.</p>)}
   </div>
   {bySubject.map((list, k) => (
-    <p class="hh-picks" data-hh-subject={list[0].subject} hidden={k > 0}>
+    <p class="hh-picks" data-hh-subject={list[0].subject} data-pane-rest={k > 0 ? '' : undefined}>
       {list.map((it) => (
         <a href={`/ideas/${it.id}/`} data-hh-pick={it.id} aria-current={firstOf.has(it.id) ? 'true' : undefined}>{cap(it.short)}</a>
       ))}
@@ -40,7 +40,7 @@ const facts = (l: HeroLevel) => [l.time, l.sims > 0 && (l.sims === 1 ? 'a simula
   ))}
 
   {ideas.map((it, i) => (
-    <div class="hh-idea" data-hh-idea={it.id} hidden={i > 0}>
+    <div class="hh-idea" data-hh-idea={it.id} data-hh-of={it.subject} data-hh-first={firstOf.has(it.id) ? '' : undefined} data-pane-rest={i > 0 ? '' : undefined}>
       <p class="hh-blurb"><b>{it.name}.</b> {it.blurb}</p>
       <ol class="hh-stairs" style={`--n:${it.levels.length}`}>
         {it.levels.map((l, j) => (
@@ -87,7 +87,11 @@ const facts = (l: HeroLevel) => [l.time, l.sims > 0 && (l.sims === 1 ? 'a simula
       if (on) showIdea(on.dataset.hhPick!);
     };
     document.addEventListener('stemhop:subject', (e) => toSubject((e as CustomEvent<string>).detail));
-    try { const want = new URLSearchParams(location.search).get('subject'); if (want) toSubject(want); } catch { /* no URL API */ }
+    // Start on the subject the page was drawn for (index.astro put it on <html data-home-subject>, or none for the
+    // first subject), then hand the panes from the stylesheet (data-pane-rest) to the hidden attribute.
+    const first = root.querySelector<HTMLElement>('[data-hh-subject]')?.dataset.hhSubject;
+    toSubject(document.documentElement.getAttribute('data-home-subject') || first || '');
+    root.querySelectorAll('[data-pane-rest]').forEach((el) => el.removeAttribute('data-pane-rest'));
   });
 </script>
 
