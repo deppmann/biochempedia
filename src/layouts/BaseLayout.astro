@@ -3,11 +3,12 @@ import '../styles/global.css';
 import SiteMenu from '../components/SiteMenu.astro';
 import AccountLink from '../components/AccountLink.astro';
 import WaterBear from '../components/WaterBear.astro';
+import PavlovPup from '../components/PavlovPup.astro';
 import Wordmark from '../components/Wordmark.astro';
 import { wordmarkHtml } from '../lib/wordmark';
 import Footer from '../../brand/Footer.astro';
 import { feedbackUrl } from '../lib/feedback';
-import { courseOf } from '../data/courses';
+import { courseOf, subjectOf } from '../data/courses';
 import { navSubjects } from '../lib/nav-subjects';
 
 interface Props {
@@ -29,10 +30,14 @@ interface Props {
   extraMeta?: [('name' | 'property'), string, string][];
   /** Leave the analytics script off this page (the owner's /admin/ page, where a secret is typed: no third-party script runs there). */
   noAnalytics?: boolean;
+  /** The page's subject where it has no course (a subject's front page); else read from courseSlug. */
+  subject?: string;
 }
 const { title, description, ogType = 'website', jsonLd, noindex = false, alternates = [], ogImage: ogImageProp, extraMeta = [], noAnalytics = false } = Astro.props;
 const apFooter = Boolean(Astro.props.courseSlug) && courseOf(Astro.props.courseSlug as string).ladderStep === 3;
 const subjects = await navSubjects();
+/* Psychology pages get Pavlov's dog above the footer; every other page keeps the water bear. */
+const pageSubject = Astro.props.subject ?? (Astro.props.courseSlug ? subjectOf(courseOf(Astro.props.courseSlug)) : undefined);
 /** aria-current for the one bar link that is this page. */
 const here = (href: string) => (Astro.url.pathname === href ? 'page' : undefined);
 const SITE_NAME = 'STEMhop';
@@ -167,7 +172,7 @@ import { IDEAS_LINK } from '../data/site-flags';
       <slot />
     </main>
 
-    <WaterBear />
+    {pageSubject === 'psychology' ? <PavlovPup /> : <WaterBear />}
 
     {/* The shared deppmann-brand footer — this is the SEAM the old hand-rolled
         block was holding open. Columns carry the ecosystem links so the two
