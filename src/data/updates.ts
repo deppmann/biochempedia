@@ -42,14 +42,14 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
-  { date: '2026-12-15', kind: 'quality', title: 'Plainer Neuroscience and psychology lessons', prs: [652, 654, 655, 656, 657, 658],
-    text: 'All 28 Neuroscience lessons and the first five Introductory Psychology lessons now define each term where it first appears and state the idea instead of retelling a film. Study detail that interrupted the main line moves into Going deeper, and nothing that was checked is removed.' },
+  { date: '2026-12-15', kind: 'quality', title: 'Plainer lessons in seven courses', prs: [652, 654, 655, 656, 657, 658, 664, 665, 666, 667, 668, 669, 670, 671, 672, 673, 674, 675, 676, 677, 678, 679, 680, 681, 682, 683, 684, 685, 686],
+    text: 'Lessons in Neuroscience, Introductory Psychology, Psychology, Brain and Behavior, Organismal Biology, Ecology and Evolution and Physiology now define each term where it first appears and state the idea instead of retelling a film, without getting longer. Study detail that interrupted the main line moves into Going deeper, nothing that was checked is removed, and quiz explanations and captions that disagreed with the new text now match it.' },
   { date: '2026-12-15', kind: 'site', title: 'Psychology shown at AP level', prs: [651],
     text: 'The Psychology course is now labelled “High school, AP level” on course cards, ladders and search, and Brain and Behavior is labelled “Middle school”.' },
   { date: '2026-12-15', kind: 'tools', title: 'What to know at your level, on method pages', prs: [649],
     text: 'Six method pages, among them western blot, voltage clamp and mark-recapture, now show one short line under the film for each school level whose lessons use that method, simplest first.' },
-  { date: '2026-12-15', kind: 'quality', title: 'Short versions that really read simpler', prs: [653],
-    text: 'A short “explain at my level” version that only names another course is no longer offered, and one is marked “Simpler” only when its sentences are shorter and it adds no new terms.' },
+  { date: '2026-12-15', kind: 'quality', title: 'Short versions that really read simpler', prs: [653, 663],
+    text: 'A short “explain at my level” version that only names another course is no longer offered. One is marked “Simpler” when its reading grade suits the level and it brings in few new terms, so many more truly simpler versions now carry that label.' },
   { date: '2026-12-14', kind: 'media', title: '170 new psychology films', prs: [611, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 623, 625, 627, 628, 630, 632, 634, 635, 636, 637, 638, 639, 640, 641, 642, 643, 644, 645, 647, 648],
     text: 'Psychology lessons at grade 7, high school and college have 170 new films, from vision, memory, sleep and stress to language, therapies, research ethics, personality and bias between groups. Each film stands alone, and in one you experience the McGurk effect, where seeing a face speak changes the sound you hear. Hex sits in the corner of the first 39, and six lessons on learning and memory also read more clearly. Five more films, on personality disorders, emotion, confidentiality, stigma and mood disorder histories, are remade to teach one idea each.' },
   { date: '2026-12-13', kind: 'quality', title: 'Idea checks with a true statement in each', prs: [624, 633],
