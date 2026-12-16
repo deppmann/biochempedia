@@ -22,19 +22,38 @@
    Once open it stays open as the reader flips, since they chose to read; "Show less" folds it back. It
    never grows on its own. Without scripts the full card shows, as before. */
 import Hex from '../Hex.astro';
-import { dayHops, dayNumber, CAROUSEL_SIZE } from './side-hop-day';
+import { dayHops, dayNumber, subjectPools, CAROUSEL_SIZE } from './side-hop-day';
+import { dayPick, poolLabel } from './hop-pick';
 
+/* Follows the subject (2026-12-16): with two or more subjects, one pool per subject, each with that subject's
+   five for the build day; the subject switch (SubjectSwitch.astro) picks which one shows. Without scripts every
+   pool's first card is in the page and the stylesheet shows the checked subject's (data-subj-pane). */
+interface Props { subjects?: { key: string; name: string }[] }
+const subjects = Astro.props.subjects ?? [];
+const multi = subjects.length > 1;
 const all = await dayHops();
 const day = dayNumber(new Date());
-const five = all.length ? Array.from({ length: Math.min(CAROUSEL_SIZE, all.length) }, (_, k) => all[(day + k) % all.length]) : [];
-const h = five[0];
+const raw = multi
+  ? (await subjectPools(subjects.map((s) => s.key))).map((p) => ({ ...p, name: subjects.find((s) => s.key === p.key)!.name }))
+  : [{ key: '', all: true, hops: all, name: '' }];
+const pools = raw.map((p) => ({
+  key: p.key,
+  all: p.all,
+  name: p.name,
+  label: p.key ? poolLabel(p.name, p.all) : '',
+  n: p.hops.length,
+  base: p.all ? '/hop-of-the-day/' : `/hop-of-the-day/${p.key}/`,
+  hops: dayPick(day, p.hops.length, CAROUSEL_SIZE).map((i) => p.hops[i]),
+}));
+const h = pools[0].hops[0];
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const POSES = ['stand', 'wave', 'lean', 'think', 'cheer'] as const;
-const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
+const data = JSON.stringify({ day, pools }).replace(/</g, '\\u003c');
+const pane = (key: string, k: number) => (multi ? { 'data-subj-pane': key, 'data-pane-rest': k > 0 ? '' : undefined } : {});
 ---
 
 {h && (
-  <section class="shc" data-shc data-shc-n={all.length} data-shc-day={day} aria-roledescription="carousel" aria-label="Side Hops of the day">
+  <section class="shc" data-shc data-shc-day={day} aria-roledescription="carousel" aria-label="Side Hops of the day">
     <script type="application/json" data-shc-data set:html={data}></script>
     <div class="shc-top">
       <div class="shc-hexbox" data-shc-hexbox>
@@ -44,38 +63,40 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
         </div>
       </div>
       <div class="shc-head">
-        <p class="shc-kicker">Side Hops of the day <span data-shc-count class="shc-count">1 of {five.length}</span></p>
+        <p class="shc-kicker">Side Hops of the day{pools.map((p, k) => p.label && <span class="shc-subj" {...pane(p.key, k)}> · {p.label}</span>)} <span data-shc-count class="shc-count">1 of {pools[0].hops.length}</span></p>
         <p class="shc-sub">Short stories, myths and things to try from the lessons.</p>
       </div>
       <div class="shc-ctl" data-shc-ctl hidden>
         <button type="button" class="shc-btn" data-shc-prev aria-label="Previous Side Hop"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
         <button type="button" class="shc-btn" data-shc-next aria-label="Next Side Hop"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
-        <button type="button" class="shc-btn shc-surprise" data-shc-surprise aria-label="Surprise me: a Side Hop from anywhere in the library"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 1.5l1.6 4.4 4.4 1.6-4.4 1.6L8 13.5 6.4 9.1 2 7.5l4.4-1.6z" fill="currentColor" /></svg><span>Surprise me</span></button>
+        <button type="button" class="shc-btn shc-surprise" data-shc-surprise aria-label={multi ? 'Surprise me: a Side Hop from anywhere in this subject' : 'Surprise me: a Side Hop from anywhere in the library'}><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 1.5l1.6 4.4 4.4 1.6-4.4 1.6L8 13.5 6.4 9.1 2 7.5l4.4-1.6z" fill="currentColor" /></svg><span>Surprise me</span></button>
       </div>
     </div>
 
     <div class="shc-stage" data-shc-stage>
-      <article class="shc-card" data-shc-card aria-roledescription="slide" aria-label={`1 of ${five.length}: ${h.title}`}>
-        <figure class="shc-fig">
-          <img data-shc-img src={h.image.src} alt={h.image.alt} width={h.image.width} height={h.image.height} loading="lazy" decoding="async" />
-          <figcaption><span data-shc-cap>{h.image.caption}</span> <span class="shc-ai">AI-generated illustration</span></figcaption>
-        </figure>
-        <div class="shc-words">
-          <p class="shc-card-kicker"><span data-shc-kind>{h.kind}</span> <span class="shc-ai shc-ai-strip">AI-generated illustration</span></p>
-          <h3 class="shc-title" data-shc-title>{h.title}</h3>
-          <p class="shc-teaser" data-shc-teaser>{h.teaser}</p>
-          <p class="shc-text" id="shc-text" data-shc-text>{h.text}</p>
-          <p class="shc-do">
-            <button type="button" class="shc-more" data-shc-more aria-expanded="false" aria-controls="shc-text" hidden>Read the whole hop</button>
-            <a class="shc-listen" data-shc-listen href={h.audio.src} aria-label={`Listen to this Side Hop: ${h.title}`}>
-              <svg class="shc-play" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor" /></svg>
-              <svg class="shc-pause" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5h3v11H4zM9 2.5h3v11H9z" fill="currentColor" /></svg>
-              <span data-shc-say>Listen</span> <span class="shc-len" data-shc-len>{clock(h.audio.seconds)}</span>
-            </a>
-            <a class="shc-lesson" data-shc-lesson href={h.lesson.href}>From <span data-shc-lt>{h.lesson.title}</span><span class="shc-course" data-shc-course>{` (${h.lesson.course})`}</span> <span aria-hidden="true">→</span></a>
-          </p>
-        </div>
-      </article>
+      {pools.map((p, k) => { const h = p.hops[0]; return h && (
+        <article class="shc-card" data-shc-card {...pane(p.key, k)} aria-roledescription="slide" aria-label={`1 of ${p.hops.length}: ${h.title}`}>
+          <figure class="shc-fig">
+            <img data-shc-img src={h.image.src} alt={h.image.alt} width={h.image.width} height={h.image.height} loading="lazy" decoding="async" />
+            <figcaption><span data-shc-cap>{h.image.caption}</span> <span class="shc-ai">AI-generated illustration</span></figcaption>
+          </figure>
+          <div class="shc-words">
+            <p class="shc-card-kicker"><span data-shc-kind>{h.kind}</span> <span class="shc-ai shc-ai-strip">AI-generated illustration</span></p>
+            <h3 class="shc-title" data-shc-title>{h.title}</h3>
+            <p class="shc-teaser" data-shc-teaser>{h.teaser}</p>
+            <p class="shc-text" id={`shc-text${p.key ? `-${p.key}` : ''}`} data-shc-text>{h.text}</p>
+            <p class="shc-do">
+              <button type="button" class="shc-more" data-shc-more aria-expanded="false" aria-controls={`shc-text${p.key ? `-${p.key}` : ''}`} hidden>Read the whole hop</button>
+              <a class="shc-listen" data-shc-listen href={h.audio.src} aria-label={`Listen to this Side Hop: ${h.title}`}>
+                <svg class="shc-play" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor" /></svg>
+                <svg class="shc-pause" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5h3v11H4zM9 2.5h3v11H9z" fill="currentColor" /></svg>
+                <span data-shc-say>Listen</span> <span class="shc-len" data-shc-len>{clock(h.audio.seconds)}</span>
+              </a>
+              <a class="shc-lesson" data-shc-lesson href={h.lesson.href}>From <span data-shc-lt>{h.lesson.title}</span><span class="shc-course" data-shc-course>{` (${h.lesson.course})`}</span> <span aria-hidden="true">→</span></a>
+            </p>
+          </div>
+        </article>
+      ); })}
     </div>
 
     <div class="shc-dots" data-shc-dots role="group" aria-label="Choose a Side Hop" hidden></div>
@@ -84,27 +105,40 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
 )}
 
 <script>
-  type DayHop = { i: number; kind: string; pose: string; title: string; text: string; teaser?: string; image: { src: string; alt: string; caption: string; width: number; height: number }; audio: { src: string; seconds: number }; lesson: { title: string; href: string; course: string } };
+  import { dayNumber, dayPick } from './hop-pick';
+
+  type DayHop = { i: number; subject?: string; kind: string; pose: string; title: string; text: string; teaser?: string; image: { src: string; alt: string; caption: string; width: number; height: number }; audio: { src: string; seconds: number }; lesson: { title: string; href: string; course: string } };
   type Slot = { hop: DayHop; surprise: boolean };
+  type Pool = { key: string; all: boolean; name: string; label: string; n: number; base: string; hops: DayHop[] };
 
   const root = document.querySelector<HTMLElement>('[data-shc]');
   if (root) {
     const q = <T extends HTMLElement = HTMLElement>(k: string) => root.querySelector<T>(`[data-shc-${k}]`)!;
     const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const total = Number(root.dataset.shcN);
-    const built = JSON.parse(q('data').textContent || '{}') as { hops: DayHop[] };
-    let slots: Slot[] = built.hops.map((hop) => ({ hop, surprise: false }));
+    const built = JSON.parse(q('data').textContent || '{}') as { day: number; pools: Pool[] };
+    // The subject the page was drawn for: the switch's checked radio (checked before paint), else the first pool.
+    const chosen = document.querySelector<HTMLInputElement>('input[name="home-subject"]:checked')?.value;
+    let pool = built.pools.find((p) => p.key === chosen) ?? built.pools[0];
+    // One card is kept and refilled from here on: the other subjects' cards (there for scripts off) go.
+    const cards = [...root.querySelectorAll<HTMLElement>('[data-shc-card]')];
+    const keep = cards.find((c) => c.dataset.subjPane === pool.key) ?? cards[0];
+    cards.forEach((c) => { if (c !== keep) c.remove(); });
+    keep.removeAttribute('data-subj-pane');
+    keep.removeAttribute('data-pane-rest');
+    keep.hidden = false;
+    let slots: Slot[] = pool.hops.map((hop) => ({ hop, surprise: false }));
     let cur = 0;
     let busy = false;
 
-    const card = q('card');
+    const card = keep;
     const dots = q('dots');
     const listen = q<HTMLAnchorElement>('listen');
     const bubble = q('bubble');
     const hexbox = q('hexbox');
     const LINES: Record<string, string> = { lean: 'Real life!', cheer: 'A true story!', wave: 'Try this one!', think: 'Myth or fact?', stand: 'Picture this.' };
-    const bubbleFor = (h: DayHop, why: 'card' | 'surprise' | 'listen') => (why === 'surprise' ? 'Surprise!' : why === 'listen' ? 'Listen up!' : LINES[h.pose] || 'Hop on!');
+    type Why = 'card' | 'surprise' | 'listen' | 'subject';
+    const bubbleFor = (h: DayHop, why: Why) => (why === 'surprise' ? 'Surprise!' : why === 'listen' ? 'Listen up!' : why === 'subject' ? `${pool.name || 'Hop on'}!` : LINES[h.pose] || 'Hop on!');
 
     // ---- Hex ----
     let bubbleTimer: number | undefined;
@@ -175,7 +209,7 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
     /** The dots are rebuilt on every change, so a reader on a dot keeps their place. */
     const refocusDot = () => dots.querySelector<HTMLElement>('[aria-current]')?.focus();
 
-    function show(k: number, how: 'prev' | 'next' | 'flip', why: 'card' | 'surprise' = 'card') {
+    function show(k: number, how: 'prev' | 'next' | 'flip', why: Why = 'card') {
       const done = () => {
         const s = slots[cur];
         const onDot = dots.contains(document.activeElement);
@@ -213,17 +247,19 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
       busy = true;
       const have = new Set(slots.map((s) => s.hop.i));
       let pick: DayHop | null = null;
-      if (total > have.size) {
+      const from = pool;
+      if (from.n > have.size) {
         for (let tries = 0; tries < 6 && !pick; tries++) {
-          const i = Math.floor(Math.random() * total);
+          const i = Math.floor(Math.random() * from.n);
           if (have.has(i)) continue;
           try {
-            const r = await fetch(`/hop-of-the-day/${i}.json`);
+            const r = await fetch(`${from.base}${i}.json`);
             if (r.ok) pick = (await r.json()) as DayHop;
           } catch { /* try another */ }
         }
       }
       busy = false;
+      if (from !== pool) return;   // the subject changed while fetching
       if (!pick) { step(1); return; }
       const extra = slots.filter((s) => s.surprise);
       if (extra.length >= 4) {   // keep the row short: the oldest surprise goes
@@ -276,20 +312,35 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
     dots.hidden = false;
     drawDots();
 
-    // The reader's own day, when the page was built on another: fetch that day's five.
-    const t = new Date();
-    const day = Math.floor(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / 864e5);
-    if (total > 0 && day !== Number(root.dataset.shcDay)) {
-      const size = slots.length;
-      Promise.all(Array.from({ length: size }, (_, k) => fetch(`/hop-of-the-day/${(day + k) % total}.json`).then((r) => (r.ok ? (r.json() as Promise<DayHop>) : null)))).then((hs) => {
-        if (hs.some((x) => !x) || cur !== 0 || slots.some((x) => x.surprise)) return;   // the reader has already moved on: keep their place
+    // The reader's own day, when the page was built on another: fetch that day's five of the chosen subject.
+    const today = () => dayNumber(new Date());
+    function catchUp(p: Pool) {
+      const day = today();
+      if (p.n <= 0 || day === built.day) return;
+      Promise.all(dayPick(day, p.n, p.hops.length).map((i) => fetch(`${p.base}${i}.json`).then((r) => (r.ok ? (r.json() as Promise<DayHop>) : null)))).then((hs) => {
+        if (p !== pool || hs.some((x) => !x) || cur !== 0 || slots.some((x) => x.surprise)) return;   // moved on: keep their place
         stop();
-        slots = (hs as DayHop[]).map((hop) => ({ hop, surprise: false }));
+        p.hops = hs as DayHop[];
+        slots = p.hops.map((hop) => ({ hop, surprise: false }));
         cur = 0;
         fill(slots[0].hop, 1, slots.length);
         drawDots();
       }).catch(() => { /* keep the built cards */ });
     }
+
+    // Follow the subject switch (SubjectSwitch.astro): that subject's five, from card 1; open or folded as the reader left it.
+    document.addEventListener('stemhop:subject', (e) => {
+      const next = built.pools.find((p) => p.key === (e as CustomEvent<string>).detail);
+      if (!next || next === pool) return;
+      pool = next;
+      slots = pool.hops.map((hop) => ({ hop, surprise: false }));
+      busy = false;
+      show(0, 'flip', 'subject');
+      catchUp(pool);
+    });
+
+    if (pool !== built.pools[0]) { fill(slots[0].hop, 1, slots.length); drawDots(); }
+    catchUp(pool);
   }
 </script>
 
@@ -314,6 +365,9 @@ const data = JSON.stringify({ hops: five }).replace(/</g, '\\u003c');
   .shc-head { flex: 1; min-width: 12rem; }
   .shc-kicker { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ddp-color-accent); line-height: 1.4; }
   .shc-count { margin-left: 0.4rem; color: var(--ddp-color-muted); letter-spacing: 0.02em; }
+  /* The subject, in its own colour, set apart from the count (2026-12-16). */
+  .shc-subj { color: var(--subj, var(--ddp-color-accent)); font-weight: 700; }
+  .shc-kicker .shc-count { margin-left: 0.9rem; }
   .shc-sub { margin: 0.1rem 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
   .shc-ctl { display: flex; gap: 0.4rem; align-items: center; }
   .shc-ctl[hidden], .shc-dots[hidden] { display: none; }

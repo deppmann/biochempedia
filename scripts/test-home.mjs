@@ -233,5 +233,65 @@ for (const [re, what] of [[/min left/, '"min left"'], [/questions? to review/, '
   }
 }
 
+// 2026-12-16 (S5): "Side Hops of the day" follows the subject. The pick: day d shows card d mod N of the chosen
+// subject's own list (N = that subject's count) and the next four, the same for everyone that day; a subject with
+// no cards falls back to every subject's list and says so. The rule (hop-pick.ts) is run here in a VM.
+let hopCounts = '';
+{
+  const vm = await import('node:vm');
+  const { stripTypeScriptTypes } = await import('node:module');
+  const lists = [...students.matchAll(/data-subject-list="([a-z-]+)"/g)].map((m) => m[1]);
+  const src = stripTypeScriptTypes(await readFile('src/components/home/hop-pick.ts', 'utf8')).replace(/^export /gm, '');
+  const R = {};
+  vm.runInNewContext(`${src}\nR.dayNumber = dayNumber; R.dayPick = dayPick; R.poolFor = poolFor; R.poolLabel = poolLabel;`, { R, Date, Math, Array });
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // The day number: stable through the day, one more the next day.
+  ok(R.dayNumber(new Date(2026, 11, 16, 0, 0, 1)) === R.dayNumber(new Date(2026, 11, 16, 23, 59, 59)), 'the day number must not change during a day');
+  ok(R.dayNumber(new Date(2026, 11, 17, 0, 0, 1)) === R.dayNumber(new Date(2026, 11, 16, 12)) + 1, 'the day number must go up by one each day');
+  ok(same(R.dayPick(5, 0, 5), []) && same(R.dayPick(7, 3, 5), [1, 2, 0]), 'a list shorter than the carousel shows each card once');
+  const fake = [{ subject: 'biology', t: 1 }, { subject: 'psychology', t: 2 }, { subject: 'biology', t: 3 }];
+  const fb = R.poolFor('sociology', fake);
+  ok(fb.all === true && fb.hops.length === 3 && R.poolLabel('Sociology', true) === 'from every subject', 'a subject with no cards falls back to every subject’s cards and says "from every subject"');
+  const own = R.poolFor('psychology', fake);
+  ok(own.all === false && same(own.hops.map((h) => h.t), [2]) && R.poolLabel('Psychology', false) === 'psychology', 'a subject with cards uses only its own, named in the heading');
+
+  const shc = main.match(/<section class="shc"[\s\S]*?<\/section>/)?.[0] ?? '';
+  const json = shc.match(/<script type="application\/json" data-shc-data>([\s\S]*?)<\/script>/)?.[1];
+  ok(json, 'the Side Hops block must carry its cards as JSON');
+  const built = json ? JSON.parse(json) : { pools: [] };
+  if (lists.length > 1) {
+    ok(same(built.pools.map((p) => p.key), lists), `the Side Hops must have one pool per subject (${lists}), found ${built.pools.map((p) => p.key)}`);
+    const counts = [];
+    for (const [k, p] of built.pools.entries()) {
+      counts.push(`${p.key} ${p.n}`);
+      ok(!p.all && p.n > 0, `${p.key} has no Side Hops of its own on the homepage`);
+      ok(p.base === `/hop-of-the-day/${p.key}/`, `${p.key}'s cards must be fetched from /hop-of-the-day/${p.key}/`);
+      ok(p.hops.every((h) => h.subject === p.key), `every card shown for ${p.key} must be from ${p.key}`);
+      ok(same(p.hops.map((h) => h.i), R.dayPick(built.day, p.n, 5)), `${p.key}: the built five must be cards day mod ${p.n} onward`);
+      // Several days, both subjects: the pick is the day's card of that subject's own list and the next four.
+      for (const d of [0, 1, built.day, built.day + 1, built.day + p.n, 20000 + p.n - 1, 123456]) {
+        ok(same(R.dayPick(d, p.n, 5), Array.from({ length: Math.min(5, p.n) }, (_, j) => (d + j) % p.n)), `${p.key}, day ${d}: the pick must be card ${d} mod ${p.n} and the next four`);
+      }
+      const dir = `dist/hop-of-the-day/${p.key}`;
+      const files = existsSync(dir) ? (await readdir(dir)).filter((f) => /^\d+\.json$/.test(f)) : [];
+      ok(files.length === p.n, `${dir} must hold one file per ${p.key} card (${p.n}), found ${files.length}`);
+      for (const i of [0, p.n - 1, ...R.dayPick(built.day, p.n, 5)]) {
+        const f = `${dir}/${i}.json`;
+        const h = existsSync(f) ? JSON.parse(await readFile(f, 'utf8')) : null;
+        ok(h && h.i === i && h.subject === p.key, `${f} must be card ${i} of ${p.key}`);
+      }
+      // The heading names the subject; scripts off, the stylesheet shows the checked subject's card and label.
+      ok(new RegExp(`class="shc-subj"[^>]*data-subj-pane="${p.key}"${k > 0 ? '[^>]*data-pane-rest' : '(?![^>]*data-pane-rest)'}[^>]*> · ${p.key}<`).test(shc), `the Side Hops heading must name ${p.key} ("Side Hops of the day · ${p.key}")`);
+      ok(new RegExp(`<article class="shc-card"[^>]*data-subj-pane="${p.key}"`).test(shc), `the page must hold today's ${p.key} card for readers without scripts`);
+    }
+    const ids = [...shc.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+    ok(new Set(ids).size === ids.length, 'the Side Hops cards must not repeat an id');
+    hopCounts = ` Side Hops by subject: ${counts.join(', ')}.`;
+    const pool = [...(existsSync('dist/_astro') ? await Promise.all((await readdir('dist/_astro')).filter((f) => f.endsWith('.js')).map((f) => readFile(`dist/_astro/${f}`, 'utf8'))) : []), ...[...html.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)].map((m) => m[1])];
+    const shcJs = pool.filter((t) => t.includes('data-shc')).join('\n');
+    ok(/stemhop:subject/.test(shcJs) && /\.base/.test(shcJs) && !/["'`]\/hop-of-the-day\/\$\{/.test(shcJs), 'the carousel must follow stemhop:subject and fetch from the chosen subject’s files');
+  }
+}
+
 if (fails.length) { console.error(`test-home: ${fails.length} problem(s)\n - ${fails.join('\n - ')}`); process.exit(1); }
-console.log(`test-home: ok (3 doors, ${count(/<a\s/g)} links in the page body, old anchors in place).`);
+console.log(`test-home: ok (3 doors, ${count(/<a\s/g)} links in the page body, old anchors in place).${hopCounts}`);
