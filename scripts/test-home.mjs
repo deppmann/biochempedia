@@ -99,5 +99,74 @@ for (const [re, what] of [[/min left/, '"min left"'], [/questions? to review/, '
   ok(!re.test(main) && !re.test(scripts), `the homepage must not count what is left or due (${what})`);
 }
 
+// 2026-12-16: the subject switch is a remembered choice, not an address. Nothing on the page writes ?subject=,
+// the old address is redirected (worker/index.js; the page's own script does it where the worker is not in front),
+// and the choice is applied before first paint from the shared preferences.
+{
+  const vm = await import('node:vm');
+  const { readdir: ls } = await import('node:fs/promises');
+  ok(!/\?subject=/.test(main), 'no link or script in the homepage body may carry ?subject=');
+  const walkSrc = async (dir) => (await Promise.all((await ls(dir, { withFileTypes: true })).map((e) => (e.isDirectory() ? walkSrc(`${dir}/${e.name}`) : [`${dir}/${e.name}`])))).flat();
+  for (const f of (await walkSrc('src')).filter((f) => /\.(astro|ts|mjs|js)$/.test(f))) {
+    const t = await readFile(f, 'utf8');
+    for (const [i, line] of t.split('\n').entries()) {
+      if (/["'`(=]\/\?subject=/.test(line)) fails.push(`${f}:${i + 1} links /?subject= (a subject has its own page, /<key>/)`);
+    }
+  }
+  const built = await Promise.all((existsSync('dist/_astro') ? await readdir('dist/_astro') : []).filter((f) => f.endsWith('.js')).map(async (f) => [f, await readFile(`dist/_astro/${f}`, 'utf8')]));
+  const pool = [...built.map(([, t]) => t), ...[...html.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)].map((m) => m[1])];
+  const switchJs = pool.filter((t) => t.includes('data-subject-switch')).join('\n');
+  ok(switchJs, 'the subject switch script is not in the build');
+  ok(!/searchParams\.(set|append|delete)\(["'`]subject/.test(switchJs) && !/replaceState/.test(switchJs), 'the subject switch must not write the address');
+  ok(/stemhop:subject/.test(switchJs) && /data-subject-list/.test(switchJs) && /data-subject-only/.test(switchJs) && /data-home-subject/.test(switchJs),
+    'the switch must still swap the level lists (data-subject-list) and tell the ladder (stemhop:subject), starting from data-home-subject');
+  ok(pool.some((t) => t.includes('stemhop:prefs:v1') && /subject/.test(t)),
+    'the switch must save its choice in the shared preferences (stemhop:prefs:v1, field subject)');
+  const ladderJs = pool.filter((t) => t.includes('data-hh-subject')).join('\n');
+  ok(ladderJs, 'the hero ladder script is not in the build');
+  ok(/stemhop:subject/.test(ladderJs) && !/location\.search/.test(ladderJs) && !/URLSearchParams/.test(ladderJs), 'the hero ladder must follow the stemhop:subject event and not read the address');
+  const lists = [...students.matchAll(/data-subject-list="([a-z-]+)"/g)].map((m) => m[1]);
+  const rows = [...main.matchAll(/class="hh-picks"[^>]*data-hh-subject="([a-z-]+)"|data-hh-subject="([a-z-]+)"[^>]*class="hh-picks"/g)].map((m) => m[1] ?? m[2]);
+  if (lists.length > 1) {
+    ok(new Set(rows).size === lists.length && lists.every((k) => rows.includes(k)), `the ladder's idea picks (${rows}) and the course lists (${lists}) must cover the same subjects`);
+    const script = [...main.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((t) => t.includes('data-home-subject'));
+    const css = [...main.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).find((t) => t.includes('data-home-subject'));
+    ok(script && script.includes('stemhop:prefs:v1') && /\.subject/.test(script) && script.includes('biochempedia:progress:v1'), 'the pre-paint script must read the preference (stemhop:prefs:v1) and the last lesson');
+    ok(css, 'the pre-paint rules are missing');
+    for (const k of lists.slice(1)) ok(css && css.includes(`html[data-home-subject="${k}"]`), `no pre-paint rule for subject ${k}`);
+    // The other subjects start folded by the stylesheet (data-pane-rest), never by the hidden attribute: the site-wide
+    // [hidden] rule always wins, so a hidden pane could not be shown before first paint.
+    const panes = [...main.matchAll(/<[a-z0-9]+\s[^>]*(?:data-subject-list|data-hh-subject|data-hh-idea)="[^"]*"[^>]*>/g)].map((m) => m[0]);
+    ok(panes.length > 0 && panes.every((t) => !/\shidden[\s>=]/.test(t)), 'no subject pane may use the hidden attribute in the built page (use data-pane-rest)');
+    ok(!new RegExp(`data-subject-list="${lists[0]}"[^>]*data-pane-rest`).test(main) && new RegExp(`data-subject-list="${lists[1]}"[^>]*data-pane-rest`).test(main), 'only the other subjects start folded');
+    ok(/html:not\(\[data-home-subject\]\) \[data-pane-rest\]\s*\{\s*display:\s*none/.test(await readFile('src/components/home/home.css', 'utf8')), 'home.css must fold data-pane-rest panes when no subject is chosen');
+    if (script) {
+      // Run the script against a fake page: what does it pick?
+      const slugs = JSON.parse(script.match(/L=(\{[^;]*?\}),s=/)?.[1] ?? '{}');
+      const psy = lists[1];
+      const psyLesson = (slugs[psy] ?? '').trim().split(' ')[0];
+      ok(psyLesson, `the script carries no lesson of ${psy}`);
+      const run = (store, search = '') => {
+        const attrs = {}; let replaced = null;
+        const ctx = { localStorage: { getItem: (k) => store[k] ?? null }, location: { search, replace: (u) => { replaced = u; } }, URLSearchParams,
+          document: { documentElement: { setAttribute: (k, v) => { attrs[k] = v; } } } };
+        vm.runInNewContext(script, ctx);
+        return { subject: attrs['data-home-subject'] ?? null, replaced };
+      };
+      const prefs = (o) => ({ 'stemhop:prefs:v1': JSON.stringify(o) });
+      const last = (slug) => ({ 'biochempedia:progress:v1': JSON.stringify({ last: slug }) });
+      ok(run({}).subject === null, 'with nothing stored the page opens on the first subject');
+      ok(run(prefs({ subject: psy })).subject === psy, 'a stored subject must be applied before paint');
+      ok(run(prefs({ subject: lists[0] }), '').subject === null, 'a stored first subject opens on the first subject');
+      ok(run(prefs({ subject: 'chemistry' })).subject === null, 'a stored subject that has no page is ignored');
+      ok(run(last(psyLesson)).subject === psy, 'with nothing stored, the subject of the last lesson is the default');
+      ok(run({ ...last(psyLesson), ...prefs({ subject: lists[0] }) }).subject === null, 'a stored choice beats the last lesson');
+      ok(run({}, `?subject=${psy}`).replaced === `/${psy}/`, 'an old ?subject= address must go to the subject page where the worker is not in front');
+      ok(run({}, '?subject=chemistry').replaced === null, 'an unknown ?subject= value is left alone');
+      ok(run({ 'stemhop:prefs:v1': '{broken' }).subject === null, 'damaged storage must not break the page');
+    }
+  }
+}
+
 if (fails.length) { console.error(`test-home: ${fails.length} problem(s)\n - ${fails.join('\n - ')}`); process.exit(1); }
 console.log(`test-home: ok (3 doors, ${count(/<a\s/g)} links in the page body, old anchors in place).`);

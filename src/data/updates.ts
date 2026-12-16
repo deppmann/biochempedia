@@ -44,8 +44,8 @@ export const STEMHOP_SWITCH_DATE = '2026-11-16';
 export const MILESTONES: Milestone[] = [
   { date: '2026-12-15', kind: 'quality', title: 'Plainer lessons in seven courses', prs: [652, 654, 655, 656, 657, 658, 664, 665, 666, 667, 668, 669, 670, 671, 672, 673, 674, 675, 676, 677, 678, 679, 680, 681, 682, 683, 684, 685, 686],
     text: 'Lessons in Neuroscience, Introductory Psychology, Psychology, Brain and Behavior, Organismal Biology, Ecology and Evolution and Physiology now define each term where it first appears and state the idea instead of retelling a film, without getting longer. Study detail that interrupted the main line moves into Going deeper, nothing that was checked is removed, and quiz explanations and captions that disagreed with the new text now match it.' },
-  { date: '2026-12-16', kind: 'site', title: 'Subjects in the menu and the site index', prs: [692, 693],
-    text: 'Biology and Psychology now sit at the start of the menu bar, and in the sitemap and the files made for AI tools. Each course is labelled with its subject, and course pages link to it.' },
+  { date: '2026-12-16', kind: 'site', title: 'Subjects in the menu and the site index', prs: [692, 693, 694],
+    text: 'Biology and Psychology now sit at the start of the menu bar, and in the sitemap and the files made for AI tools. Each course is labelled with its subject, and course pages link to it. The homepage subject choice is now remembered on your device instead of being part of the address, and an old link such as /?subject=psychology goes to the Psychology page.' },
   { date: '2026-12-16', kind: 'site', title: 'The high school psychology course is now AP Psychology', prs: [689],
     text: 'The high school psychology course is now named AP Psychology. A unit-by-unit check against the AP course framework comes next.' },
   { date: '2026-12-15', kind: 'site', title: 'Psychology shown at AP level', prs: [651],

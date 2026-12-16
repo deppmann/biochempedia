@@ -1,7 +1,10 @@
 ---
 /* One subject's level rows: each level, its courses, and the first lesson of each course. A level the
    subject has not built shows its gap line, so every subject shows the same levels (2026-12-05).
-   Used by the homepage's "Or pick your level" and by each subject's front page. Styles: home.css. */
+   Used by the homepage's "Or pick your level" and by each subject's front page. Styles: home.css.
+   `hidden` (the homepage's other subjects) is drawn by the stylesheet as data-pane-rest, not the hidden attribute, so the
+   pre-paint subject (index.astro) can show a pane without fighting the site-wide [hidden] rule; SubjectSwitch.astro
+   then hands control to the hidden attribute. */
 import { courseHref } from '../../data/courses';
 import { courseCardNote } from '../../data/stages';
 
@@ -19,7 +22,7 @@ const { rows, subject, hidden = false, label } = Astro.props;
 const count = (k: Row['cards'][number]) => `${k.lessons} ${k.c.tier === 'families' ? (k.lessons === 1 ? 'activity' : 'activities') : (k.lessons === 1 ? 'lesson' : 'lessons')}${courseCardNote(k.c) ? ` · ${courseCardNote(k.c)}` : ''}`;
 ---
 
-<ul class="home-lv-list" role="list" data-subject-list={subject} hidden={hidden} aria-label={label}>
+<ul class="home-lv-list" role="list" data-subject-list={subject} data-pane-rest={hidden ? '' : undefined} aria-label={label}>
   {rows.map((b) => (
     <li class="home-lv" data-stage={b.key}>
       <div>

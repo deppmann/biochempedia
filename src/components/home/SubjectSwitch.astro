@@ -5,9 +5,13 @@
    the levels stay put. Going right along the switch slides left, going back slides right. With reduced
    motion it is a plain swap; without JavaScript the buttons are hidden and `nojs` links stand in.
 
-   The choice is kept in the address (?subject=) so a link can share it. It is not written to the
-   visitor's stored preferences: a subject says nothing about the reader, and prefs.ts keeps only role,
-   level and time. */
+   The choice is not written into the address (2026-12-16): a subject has its own page (/psychology/),
+   and an old /?subject=psychology link is redirected there (worker/index.js; index.astro does the same
+   when the worker is not in front). The choice is kept on this device as the `subject` field of the
+   stored preferences (src/lib/prefs.ts, set only by a click here) and applied before first paint by the
+   inline script in index.astro, which puts the subject on <html data-home-subject> for the stylesheet;
+   this script then takes the state over and removes that attribute. This reverses the 2026-12-05 note
+   that a subject was not stored: with no address to carry it, a viewing choice like `time` is kept. */
 import { subjectHref } from '../../data/subjects';
 
 interface Props { subjects: { key: string; name: string }[]; current?: string }
@@ -26,6 +30,8 @@ const { subjects, current = subjects[0]?.key } = Astro.props;
 )}
 
 <script>
+  import { writePrefs } from '../../lib/prefs';
+
   const OUT_MS = 170;
   const STAGGER = 40;
   const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -81,19 +87,18 @@ const { subjects, current = subjects[0]?.key } = Astro.props;
     if (!scope) return;
     const first = sw.querySelector<HTMLElement>('[data-subject]')?.dataset.subject;
     scope.dataset.subject = scope.dataset.subject || first || '';
-    let want: string | null = null;
-    try { want = new URLSearchParams(location.search).get('subject'); } catch { /* no URL API */ }
-    if (want) show(scope, sw, want, false);
+    // The pre-paint script (index.astro) has already drawn the remembered subject through the stylesheet;
+    // set the real state to match, then let the attribute go so later switches use `hidden` as before.
+    const want = document.documentElement.getAttribute('data-home-subject') || first || '';
+    scope.querySelectorAll<HTMLElement>('[data-subject-list]').forEach((l) => { l.hidden = l.dataset.subjectList !== want; l.removeAttribute('data-pane-rest'); });
+    if (want && want !== first) show(scope, sw, want, false);
+    document.documentElement.removeAttribute('data-home-subject');
     place(sw);
     sw.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-subject]');
       if (!b) return;
       show(scope, sw, b.dataset.subject!, true);
-      try {
-        const u = new URL(location.href);
-        if (b.dataset.subject === first) u.searchParams.delete('subject'); else u.searchParams.set('subject', b.dataset.subject!);
-        history.replaceState(history.state, '', u);
-      } catch { /* address unchanged */ }
+      writePrefs({ subject: b.dataset.subject! });
     });
     new ResizeObserver(() => place(sw)).observe(sw);
   });

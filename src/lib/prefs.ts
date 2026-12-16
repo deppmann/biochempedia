@@ -1,11 +1,14 @@
 /* What a visitor has told the site about themselves, on this device only.
 
-   One localStorage entry, `stemhop:prefs:v1`, a JSON object with up to three optional fields:
+   One localStorage entry, `stemhop:prefs:v1`, a JSON object with up to four optional fields:
 
      role    'student' | 'parent' | 'teacher'
      level   a stage key from src/data/stages.ts ('ages-5-10', 'grade-7', 'high-school',
              'starting-college', 'college-core', 'college-further', 'graduate')
      time    how much the reader wants from a lesson right now (the lesson page defines the values)
+     subject the subject last chosen on the homepage switch ('biology', 'psychology'), a viewing choice like
+             `time`. Added 2026-12-16 when the homepage stopped writing it into the address (?subject=);
+             before that a subject was deliberately not kept. A subject's own page and /courses/ never read it.
 
    Rules for every page that uses it:
    - It is a hint for picking a sensible default. Every page must work when it is missing, and
@@ -34,6 +37,7 @@ export interface Prefs {
   role?: Role;
   level?: string;
   time?: string;
+  subject?: string;
 }
 
 const KEYISH = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -55,6 +59,7 @@ export function readPrefs(): Prefs {
   if (isRole(o.role)) out.role = o.role;
   if (typeof o.level === 'string' && KEYISH.test(o.level)) out.level = o.level;
   if (typeof o.time === 'string' && KEYISH.test(o.time)) out.time = o.time;
+  if (typeof o.subject === 'string' && KEYISH.test(o.subject)) out.subject = o.subject;
   return out;
 }
 

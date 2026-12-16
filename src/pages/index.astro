@@ -28,7 +28,8 @@ import HeroLadder from '../components/home/HeroLadder.astro';
 import SideHopDay from '../components/home/SideHopDay.astro';
 import { fmt, homeData } from '../components/home/data';
 import { listedMethods } from '../data/methods';
-import { subjectOf } from '../data/courses';
+import { subjectOf, courseOf } from '../data/courses';
+import { getCollection } from '../lib/content';
 import Drifters from '../components/Drifters.astro';
 import { SUBJECTS, subjectHref } from '../data/subjects';
 import { feedbackUrl } from '../lib/feedback';
@@ -54,6 +55,26 @@ const SUBJECT_TILES = SUBJECTS.map((subject) => {
 }).filter((subject) => subject.cards.length > 0);
 const psychologyIsLive = SUBJECT_TILES.some((subject) => subject.key === 'psychology');
 const methodFilms = listedMethods().length;
+
+/* The subject switch (SubjectSwitch.astro) is remembered on this device, not written into the address
+   (2026-12-16). Before first paint the script below picks the subject: the one stored in the preferences,
+   else the subject of the reader's last lesson (progress.last), else the first. `lastOf` lists the lessons
+   outside the first subject so that last step needs no fetch. The stylesheet draws the panes from
+   <html data-home-subject>; SubjectSwitch.astro then takes over and removes it. */
+const switchKeys = d.subjects.map((s) => s.key);
+const homeSubjectCss = switchKeys.length > 1 ? switchKeys.slice(1).map((k) => [
+  `html[data-home-subject="${k}"] [data-subject-list]:not([data-subject-list="${k}"]) { display: none; }`,
+  `html[data-home-subject="${k}"] .hh-picks:not([data-hh-subject="${k}"]), html[data-home-subject="${k}"] [data-hh-idea]:not([data-hh-of="${k}"][data-hh-first]) { display: none; }`,
+  `html[data-home-subject="${k}"] [data-subject-scope] { --subj: var(--subj-${k}); }`,
+].join('\n')).join('\n') : '';
+const lastOf: Record<string, string> = {};
+if (switchKeys.length > 1) {
+  const live = await getCollection('lessons', ({ data }) => import.meta.env.DEV || !data.draft);
+  for (const k of switchKeys.slice(1)) {
+    lastOf[k] = ' ' + live.filter((l) => subjectOf(courseOf(l.data.course)) === k).map((l) => l.data.slug).sort().join(' ') + ' ';
+  }
+}
+const homeSubjectScript = `(function(){var K=${JSON.stringify(switchKeys)},L=${JSON.stringify(lastOf)},s=null;try{var q=new URLSearchParams(location.search).get('subject');if(q&&K.indexOf(q)>=0){location.replace('/'+q+'/');return}}catch(e){}try{var p=JSON.parse(localStorage.getItem('stemhop:prefs:v1')||'{}');if(p&&typeof p.subject==='string'&&K.indexOf(p.subject)>=0)s=p.subject}catch(e){}if(!s){try{var g=JSON.parse(localStorage.getItem('biochempedia:progress:v1')||'{}');if(g&&typeof g.last==='string')for(var k in L)if(L[k].indexOf(' '+g.last+' ')>=0)s=k}catch(e){}}if(s&&s!==K[0])document.documentElement.setAttribute('data-home-subject',s)})();`;
 ---
 
 <BaseLayout
@@ -88,6 +109,12 @@ const methodFilms = listedMethods().length;
     {/* The live ladder (2026-12-01): one idea at every level, as a staircase, in the first screen and
         under every door. Neon's review asked for the site's one unfair advantage to show in the first
         ten seconds; Chris chose the staircase. */}
+    {switchKeys.length > 1 && (
+      <>
+        <style is:inline set:html={homeSubjectCss}></style>
+        <script is:inline set:html={homeSubjectScript}></script>
+      </>
+    )}
     <HeroLadder />
 
     {/* A taste of the Side Hops: a carousel of five cards, today's first (2026-12-03 one card; 2026-12-04 carousel). */}
