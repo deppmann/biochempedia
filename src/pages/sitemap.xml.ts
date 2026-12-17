@@ -53,7 +53,8 @@ export async function GET(context: APIContext): Promise<Response> {
     '/calendar/', '/calendar/parent/', '/calendar/student/', '/calendar/student/mcat/', '/calendar/teacher/',
     ...(await learnerCourses()).flatMap((c) => [`/calendar/student/${c.s}/`, `/calendar/teacher/${c.s}/`]),
     // Find an idea, and one page per idea the hop graph holds.
-    '/ideas/', '/start/', ...(await allIdeas()).map((i) => `/ideas/${i.id}/`),
+    // The map: every subject, level and course on one page, and where the subjects meet (2026-12-17).
+    '/ideas/', '/ideas/map/', '/start/', ...(await allIdeas()).map((i) => `/ideas/${i.id}/`),
   ];
   const body =
     '<?xml version="1.0" encoding="UTF-8"?>\n' +

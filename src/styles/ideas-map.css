@@ -1,0 +1,142 @@
+/* The map (/ideas/map/). Every selector starts .im. Subject colours only through --subj, which
+   SubjectColours.astro sets from the subject table on [data-subject-scope][data-subject] and
+   [data-subject-list]; level colours through --lv (film-levels.css). No colour is typed here.
+   Wide screens draw one ladder per subject (rails and a rung per level); under 560px the same
+   markup reads as a list: each level a heading, each subject's courses under a chip. */
+
+.im { padding-top: var(--ddp-space-8, 2rem); padding-bottom: var(--ddp-space-12, 3rem); }
+.im h1 { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-3xl); line-height: 1.1; }
+.im-lede { margin: 0 0 var(--ddp-space-4); max-width: 46rem; font-size: var(--ddp-text-lg); line-height: 1.5; color: var(--ddp-color-ink-soft); }
+.im-counts { list-style: none; margin: 0 0 var(--ddp-space-4); padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); }
+.im-counts b { font-family: var(--ddp-font-serif); font-size: var(--ddp-text-xl); color: var(--ddp-color-primary); margin-right: 0.25em; }
+.im-jump { display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; font-size: var(--ddp-text-sm); font-weight: 600; }
+.im-jump a { display: inline-flex; align-items: center; min-height: 44px; }
+.im-here { margin: var(--ddp-space-4) 0 0; max-width: 52rem; padding: 0.8rem 1rem; border: 1px solid var(--ddp-color-line); border-left: 4px solid var(--ddp-color-secondary); border-radius: 10px; background: var(--ddp-color-surface); font-size: var(--ddp-text-sm); line-height: 1.6; }
+.im-here a { font-weight: 600; }
+.im-sec > h2, .im-pair, .im-idea, .im-here { scroll-margin-top: 6.5rem; }
+.im-sec { margin-top: var(--ddp-space-12, 3rem); }
+.im-sec > h2 { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-2xl); }
+.im-note { margin: 0 0 var(--ddp-space-4); max-width: 46rem; font-size: var(--ddp-text-sm); line-height: 1.55; color: var(--ddp-color-ink-soft); }
+
+/* ------------------------------------------------------------------ the ladders */
+.im-ladders { --im-label: 10.5rem; position: relative; }
+.im-colheads, .im-row { display: grid; grid-template-columns: var(--im-label) var(--im-tpl, repeat(2, minmax(0, 1fr))); column-gap: 1.6rem; }
+.im li { list-style: none; }
+.im-colhead { display: flex; align-items: center; gap: 0.5rem; padding: 0 0 0.6rem; color: var(--ddp-color-primary); }
+.im-colhead svg { color: var(--ddp-color-primary); flex: none; }
+.im-colhead b { font-family: var(--ddp-font-serif); font-size: var(--ddp-text-xl); font-weight: 600; color: var(--subj); }
+.im-rows { list-style: none; margin: 0; padding: 0; }
+.im-row { position: relative; }
+.im-level { margin: 0; align-self: center; padding: 0.5rem 0 0.5rem 0.75rem; border-left: 4px solid var(--lv, var(--ddp-color-line)); font-family: var(--ddp-font-serif); font-size: var(--ddp-text-base); font-weight: 600; line-height: 1.25; color: var(--ddp-color-primary); }
+/* Each subject column is a ladder: two rails in the subject's colour, a rung under the courses of each level. */
+.im-cell { position: relative; min-height: 3.8rem; padding: 0.55rem 0.8rem 1.15rem; border-left: 3px solid var(--subj); border-right: 3px solid var(--subj); }
+.im-cell::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0.35rem; height: 4px; border-radius: 2px; background: var(--subj); }
+.im-row:last-child .im-cell { border-bottom-left-radius: 0; }
+.im-gap { border-left-style: dashed; border-right-style: dashed; border-color: color-mix(in srgb, var(--subj) 55%, transparent); }
+.im-gap::after { display: none; }
+.im-gapline { margin: 0; font-size: var(--ddp-text-sm); font-style: italic; line-height: 1.45; color: var(--ddp-color-muted); }
+.im-chip { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.im-alt { display: block; margin: 0 0 0.3rem; font-size: var(--ddp-text-xs); font-weight: 600; color: var(--ddp-color-muted); }
+.im-courses { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.45rem 0.5rem; }
+.im-courses li { position: relative; }
+.im-course { position: relative; z-index: 1; display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; min-height: 44px; box-sizing: border-box; padding: 0.3rem 0.8rem 0.35rem; background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); border-left: 3px solid var(--subj); border-radius: 14px; text-decoration: none; color: inherit; transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.im-course:hover, .im-course:focus-visible { border-color: var(--subj); box-shadow: var(--ddp-shadow); text-decoration: none; transform: translateY(-2px) rotate(-1.2deg); }
+.im-courses li:nth-child(even) .im-course:hover, .im-courses li:nth-child(even) .im-course:focus-visible { transform: translateY(-2px) rotate(1.2deg); }
+.im-course:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+.im-course-t { font-weight: 700; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); line-height: 1.25; }
+.im-course-n { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); white-space: nowrap; }
+.im-lane { margin-left: 0.4em; font-size: var(--ddp-text-xs); font-weight: 600; color: var(--ddp-color-muted); border: 1px dashed var(--subj); border-radius: 10px; padding: 0 0.45rem; }
+.im-here-pill { border-width: 2px; border-color: var(--ddp-color-secondary); border-left: 3px solid var(--subj); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ddp-color-secondary) 30%, transparent); }
+
+/* Hex: at the foot of the ladders until the page knows where the reader is, then on that course. */
+.im-hex { position: relative; display: inline-block; width: 38px; height: 43px; flex: none; }
+.im-hex .hl-hex { left: 0; }
+.im-foot { display: flex; align-items: flex-end; gap: 0.6rem; margin: 0.4rem 0 0 calc(var(--im-label) + 1.6rem - 18px); font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); }
+.im-foot p { margin: 0 0 0.4rem; }
+.im-courses .im-hex { position: absolute; z-index: 2; left: -12px; top: -34px; }
+.im-is-here { padding-top: 1.9rem; }
+
+/* ------------------------------------------------------------------ where the subjects meet */
+.im-pairs, .im-ideas { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--ddp-color-line); }
+.im-pair, .im-idea { border-top: 1px solid var(--ddp-color-line); }
+.im-pair > summary, .im-idea > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.7rem; min-height: 48px; padding: 0.35rem 0; cursor: pointer; list-style: none; }
+.im-pair > summary::-webkit-details-marker, .im-idea > summary::-webkit-details-marker { display: none; }
+.im-pair > summary::before, .im-idea > summary::before { content: '▸' / ''; color: var(--ddp-color-accent); }
+.im-pair[open] > summary::before, .im-idea[open] > summary::before { content: '▾' / ''; }
+.im-pair > summary:focus-visible, .im-idea > summary:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; border-radius: 4px; }
+.im-pair-names { font-weight: 600; color: var(--ddp-color-primary); }
+.im-side::before { content: ''; display: inline-block; width: 0.62em; height: 0.62em; margin-right: 0.35em; border-radius: 2px; background: var(--subj); vertical-align: 0.05em; }
+.im-amp { font-weight: 400; color: var(--ddp-color-muted); }
+.im-pair-n, .im-idea-in { font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); }
+.im-links { list-style: none; margin: 0 0 var(--ddp-space-4); padding: 0 0 0 1.1rem; }
+.im-links li { padding: 0.45rem 0; border-top: 1px dashed var(--ddp-color-line); font-size: var(--ddp-text-sm); line-height: 1.55; }
+.im-links li:first-child { border-top: 0; }
+.im-links a { font-weight: 600; }
+.im-kind { margin: 0 0.35em; font-style: italic; color: var(--ddp-color-ink-soft); }
+.im-lv { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+.im-link-here { background: color-mix(in srgb, var(--ddp-color-secondary) 14%, transparent); border-radius: 6px; padding-left: 0.4rem !important; }
+
+/* ------------------------------------------------------------------ one idea, more than one subject */
+.im-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; margin: 0 0 var(--ddp-space-3); font-size: var(--ddp-text-sm); }
+.im-filter label { font-weight: 600; }
+.im-filter input { min-height: 44px; min-width: 14rem; box-sizing: border-box; padding: 0 0.8rem; border: 1px solid var(--ddp-color-line); border-radius: 22px; background: var(--ddp-color-surface); color: inherit; font: inherit; }
+.im-filter input:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+.im-filter-n { color: var(--ddp-color-muted); }
+.im-glyph { flex: none; overflow: visible; }
+.im-glyph line { stroke: var(--subj); stroke-width: 1.8; stroke-linecap: round; }
+.im-glyph .im-g-rung { stroke-width: 2.6; }
+.im-glyph .im-g-inner line:not(.im-g-rung) { stroke-dasharray: 2 2.5; }
+.im-glyph .im-g-off line { stroke: var(--ddp-color-line); }
+.im-idea-name { flex: 0 1 auto; min-width: 0; font-weight: 600; color: var(--ddp-color-primary); }
+.im-idea-blurb { margin: 0 0 var(--ddp-space-3); max-width: 46rem; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
+.im-grid { list-style: none; margin: 0 0 var(--ddp-space-2); padding: 0; }
+.im-grid-head, .im-grid-row { display: grid; grid-template-columns: 9.5rem repeat(var(--im-lanes, 2), minmax(0, 1fr)); column-gap: 1rem; }
+.im-grid-head span { padding-bottom: 0.3rem; font-size: var(--ddp-text-sm); font-weight: 700; color: var(--subj); }
+.im-grid-level { margin: 0; align-self: center; padding: 0.35rem 0 0.35rem 0.6rem; border-left: 4px solid var(--lv, var(--ddp-color-line)); font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-primary); }
+.im-grid-cell { padding: 0.35rem 0.7rem; border-left: 3px solid var(--subj); font-size: var(--ddp-text-sm); }
+.im-grid-cell.im-inner { border-left-style: dashed; }
+.im-grid-cell ul { list-style: none; margin: 0; padding: 0; }
+.im-grid-cell li { padding: 0.15rem 0; line-height: 1.4; }
+.im-grid-cell a { font-weight: 600; }
+.im-grid-cell .im-lv { display: block; }
+.im-empty { border-left-color: var(--ddp-color-line); color: var(--ddp-color-muted); }
+.im-idea-more { margin: 0 0 var(--ddp-space-4); font-size: var(--ddp-text-sm); font-weight: 600; }
+.im-idea-more a { display: inline-flex; align-items: center; min-height: 44px; }
+.im-none-found { font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); }
+
+/* ------------------------------------------------------------------ phones: the same markup, as a list */
+@media (max-width: 760px) {
+  .im-ladders { --im-label: 8rem; }
+  .im-colheads, .im-row { column-gap: 0.9rem; }
+  .im-cell { padding: 0.6rem 0.7rem 1.1rem; }
+}
+@media (max-width: 559px) {
+  .im-colheads { display: none; }
+  .im-row { display: block; padding: 0.4rem 0 0.8rem; }
+  .im-level { margin: 0.6rem 0 0.5rem; font-size: var(--ddp-text-lg); }
+  .im-cell { min-height: 0; margin: 0 0 0.5rem; padding: 0.3rem 0 0.4rem 0.8rem; border-right: 0; }
+  .im-cell::after { display: none; }
+  .im-chip { position: static; width: auto; height: auto; overflow: visible; clip-path: none; display: inline-block; margin: 0 0 0.3rem; font-size: var(--ddp-text-xs); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--subj); }
+  .im-alt { display: inline; margin-left: 0.4rem; }
+  .im-foot { margin-left: 0; }
+  .im-is-here { padding-top: 2.2rem; }
+  .im-idea > summary { flex-wrap: nowrap; align-items: flex-start; }
+  .im-idea > summary .im-glyph { margin-top: 0.1rem; }
+  .im-idea > summary > span { display: block; }
+  .im-idea-in { display: none !important; }
+  .im-grid-head { display: none; }
+  .im-grid-row { display: block; margin-bottom: 0.4rem; }
+  .im-grid-level { margin: 0.4rem 0 0.3rem; }
+  .im-grid-cell { margin: 0 0 0.3rem 0.2rem; }
+  .im-grid-cell .im-chip { margin-bottom: 0.1rem; }
+  .im-empty { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .im-course { transition: none; }
+  .im-course:hover, .im-course:focus-visible { transform: none !important; }
+}
+@media (forced-colors: active) {
+  .im-cell, .im-grid-cell, .im-course { border-color: CanvasText; }
+  .im-cell::after { background: CanvasText; }
+  .im-here-pill { outline: 3px solid Highlight; }
+}

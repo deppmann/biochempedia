@@ -1,0 +1,172 @@
+---
+/* The map (2026-12-17, SITE_PLAN D1, version one): how the site fits together on one page. Every subject
+   and level, every live course on its rung (once each), the lessons where two subjects meet, and the ideas
+   taught in more than one subject. A page of links first: everything below is plain HTML built from the
+   site's own data (src/lib/ideas-map.ts) and works with scripts off. The one script marks where the reader
+   is (from ?at=<lesson> or the last lesson opened on this device, read only), opens ?idea=<id>, and
+   filters the idea list as the reader types. Nothing is stored. Checked by scripts/check-map.mjs. */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import '../../styles/hop.css';
+import '../../styles/film-levels.css';
+import '../../styles/ideas-map.css';
+import { mapData, laneName, laneSubject, shortTitle } from '../../lib/ideas-map';
+import { courseHref } from '../../data/courses';
+import { subjectHref } from '../../data/subjects';
+import { HEX_STAND } from '../../lib/hop-ladder.mjs';
+import { LEVEL_KEYS } from '../../lib/hop-words.mjs';
+
+const m = await mapData();
+const fmt = (n: number) => n.toLocaleString('en-US');
+const lessonsOnMap = m.subjects.reduce((n, s) => n + s.lessons, 0);
+const three = m.ideas.filter((i) => i.lanes.length === 3).length;
+const pairWord = (n: number) => `${n} ${n === 1 ? 'pair' : 'pairs'} of lessons`;
+/* A subject with more courses on a level gets a wider ladder, so its courses sit side by side. */
+const widest = (key: string) => Math.max(...m.rows.map((r) => r.cells.find((c) => c.subject === key)?.courses.length ?? 0));
+const colTemplate = m.subjects.map((s) => `minmax(0, ${Math.max(1, Math.min(2, widest(s.key) / 1.6)).toFixed(2)}fr)`).join(' ');
+const desc = `Every subject and level on STEMhop, all ${m.liveCourses} courses on their rungs, and the ${m.ideas.length} ideas taught in more than one subject, each linked to its lessons.`;
+---
+<BaseLayout title="The map: every subject, level and course — STEMhop" description={desc}>
+  <article class="wrap im" data-map>
+    <header class="im-head">
+      <p class="ideas-crumb"><a href="/ideas/">Find an idea</a> / The map</p>
+      <h1>The map</h1>
+      <p class="im-lede">Every subject and level on STEMhop, every course on its rung, and the places where two subjects teach the same idea.</p>
+      <ul class="im-counts" role="list">
+        <li><b>{m.subjects.length}</b> subjects</li>
+        <li><b>{m.liveCourses}</b> courses</li>
+        <li><b>{fmt(lessonsOnMap)}</b> lessons</li>
+        <li><b>{m.ideas.length}</b> ideas taught in more than one subject</li>
+      </ul>
+      <nav class="im-jump" aria-label="On this page">
+        <a href="#ladders">The ladders</a>
+        <a href="#meet">Where the subjects meet</a>
+        <a href="#ideas">One idea, more than one subject</a>
+      </nav>
+      <p class="im-here" data-map-here role="status" hidden></p>
+    </header>
+
+    <section class="im-sec" aria-labelledby="ladders">
+      <h2 id="ladders">Every course, by level</h2>
+      <p class="im-note">One ladder for each subject. Each rung is a level, and up is deeper. Start on any rung: every course stands on its own.</p>
+
+      <div class="im-ladders" style={`--im-tpl: ${colTemplate}`}>
+        <div class="im-colheads" aria-hidden="true">
+          <span></span>
+          {m.subjects.map((s) => (
+            <span class="im-colhead" data-subject-scope data-subject={s.key}>
+              <svg viewBox="0 0 56 56" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" set:html={s.glyph} />
+              <b>{s.name}</b>
+            </span>
+          ))}
+        </div>
+        <ol class="im-rows" role="list">
+          {m.rows.map((r) => (
+            <li class="im-row" data-stage={r.key} style={`--lv: var(--lv-${r.key})`}>
+              <h3 class="im-level">{r.title}</h3>
+              {r.cells.map((cell) => {
+                const s = m.subjects.find((x) => x.key === cell.subject)!;
+                return (
+                  <div class={`im-cell${cell.gap ? ' im-gap' : ''}`} data-subject-scope data-subject={cell.subject} data-map-cell={`${r.key}|${cell.subject}`}>
+                    <span class="im-chip">{s.name}</span>
+                    {m.levelTitle(r.key, cell.subject) !== r.title && <span class="im-alt">{m.levelTitle(r.key, cell.subject)}</span>}
+                    {cell.gap ? (
+                      <p class="im-gapline">{cell.gap}</p>
+                    ) : (
+                      <ul class="im-courses" role="list">
+                        {cell.courses.map((c) => (
+                          <li>
+                            <a class="im-course" href={courseHref(c.slug)} data-map-course={c.slug} data-map-stage={r.key} data-map-subject={cell.subject} data-map-lane={c.laneKey}>
+                              <span class="im-course-t">{c.title}</span>
+                              <span class="im-course-n">{c.count}{c.note && c.note !== m.levelTitle(r.key, cell.subject) && ` · ${c.note}`}{c.lane && <span class="im-lane">{c.lane}</span>}</span>
+                              <span class="im-you hop-vh" hidden> (you are here)</span>
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                );
+              })}
+            </li>
+          ))}
+        </ol>
+        <div class="im-foot" data-map-foot>
+          <span class="im-hex hop-ladder" data-map-hex set:html={HEX_STAND} />
+          <p>Start on any rung. Up is deeper.</p>
+        </div>
+      </div>
+      <p class="im-note">Each subject's own page lists its levels with the first lesson of every course: {m.subjects.map((s, i) => <>{i > 0 && ' · '}<a href={subjectHref(s.key)}>{s.name}</a></>)} · <a href="/courses/">All courses, as cards</a></p>
+    </section>
+
+    <section class="im-sec" aria-labelledby="meet">
+      <h2 id="meet">Where the subjects meet</h2>
+      <p class="im-note">{pairWord(m.crossPairs)} in different subjects that teach the same idea, or an idea right next door, grouped by course. Each pair was read in both lessons. Neuroscience is part of Biology, and it counts as its own side here because it often meets psychology.</p>
+      <ul class="im-pairs" role="list">
+        {m.coursePairs.map((g) => (
+          <li>
+            <details class="im-pair" id={`meet-${g.id}`} data-map-pair={`${g.a.slug} ${g.b.slug}`}>
+              <summary>
+                <span class="im-pair-names"><span class="im-side" data-subject-list={laneSubject(g.pairs[0].a.lane)}>{g.a.title}</span> <span class="im-amp">and</span> <span class="im-side" data-subject-list={laneSubject(g.pairs[0].b.lane)}>{g.b.title}</span></span>
+                <span class="im-pair-n">{g.pairs.length} {g.pairs.length === 1 ? 'link' : 'links'}{g.same > 0 && `, ${g.same} on the same idea`}</span>
+              </summary>
+              <ul class="im-links" role="list">
+                {g.pairs.map((p) => (
+                  <li data-map-link={`${p.a.slug} ${p.b.slug}`}>
+                    <a href={`/lessons/${p.a.slug}/`}>{shortTitle(p.a.title)}</a> <span class="im-lv">({p.a.level})</span>
+                    <span class="im-kind">{p.kind === 'same' ? 'the same idea as' : <>next door, {p.name}:</>}</span>
+                    <a href={`/lessons/${p.b.slug}/`}>{shortTitle(p.b.title)}</a> <span class="im-lv">({p.b.level})</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section class="im-sec" aria-labelledby="ideas">
+      <h2 id="ideas">One idea, more than one subject</h2>
+      <p class="im-note">{m.ideas.length} ideas have lessons in more than one of {laneName('biology').toLowerCase()}, {laneName('neuroscience').toLowerCase()} and {laneName('psychology').toLowerCase()}; {three} have lessons in all three. Open one to see each level and subject side by side. Every other idea has its own page under <a href="/ideas/">Find an idea</a>.</p>
+      <div class="im-filter" data-map-filter hidden>
+        <label for="im-q">Show ideas with a word in their name</label>
+        <input id="im-q" type="search" autocomplete="off" spellcheck="false" placeholder="sleep, vision, memory" />
+        <span class="im-filter-n" aria-live="polite" data-map-filter-n></span>
+      </div>
+      <ul class="im-ideas" role="list" data-map-ideas>
+        {m.ideas.map((i) => (
+          <li data-map-idea-name={i.name.toLowerCase()}>
+            <details class="im-idea" id={`idea-${i.id}`} data-map-idea={i.id}>
+              <summary><Fragment set:html={i.glyph} /><span class="im-idea-name">{i.name}</span><span class="im-idea-in">{i.lanesText}</span></summary>
+              <p class="im-idea-blurb">{i.blurb}</p>
+              <ol class="im-grid" role="list" style={`--im-lanes: ${i.lanes.length}`}>
+                <li class="im-grid-head" aria-hidden="true"><span></span>{i.lanes.map((l) => <span data-subject-scope data-subject={laneSubject(l)} class={l !== laneSubject(l) ? 'im-inner' : ''}>{laneName(l)}</span>)}</li>
+                {i.rows.map((r) => (
+                  <li class="im-grid-row" style={`--lv: var(--lv-${LEVEL_KEYS[r.rank]})`}>
+                    <h4 class="im-grid-level">{r.label}</h4>
+                    {r.cells.map((c) => (
+                      <div class={`im-grid-cell${c.lessons.length ? '' : ' im-empty'}${c.lane !== laneSubject(c.lane) ? ' im-inner' : ''}`} data-subject-scope data-subject={laneSubject(c.lane)}>
+                        {c.lessons.length > 0 && <span class="im-chip">{laneName(c.lane)}</span>}
+                        {c.lessons.length > 0 ? (
+                          <ul role="list">{c.lessons.map((x) => <li><a href={x.href}>{shortTitle(x.title)}</a> <span class="im-lv">{x.courseTitle}</span></li>)}</ul>
+                        ) : null}
+                      </div>
+                    ))}
+                  </li>
+                ))}
+              </ol>
+              <p class="im-idea-more"><a href={`/ideas/${i.id}/`}>Every level of {i.name.toLowerCase().startsWith('the ') ? i.name.charAt(0).toLowerCase() + i.name.slice(1) : i.name} <span aria-hidden="true">→</span></a></p>
+            </details>
+          </li>
+        ))}
+      </ul>
+      <p class="im-none-found" data-map-none hidden>No idea on the map has that word in its name. <a href="/ideas/">Find an idea</a> searches every idea.</p>
+    </section>
+
+    <p class="ideas-foot">Which lessons teach each idea was worked out by AI models from the lessons themselves, then checked by a second one; a person has not yet read every one. The links where subjects meet were each read in both lessons. <a href="/about/#how-ai-is-used">How we use AI</a></p>
+  </article>
+
+  <script>
+    import { mapStart } from '../../lib/ideas-map-client';
+    mapStart();
+  </script>
+</BaseLayout>
