@@ -42,6 +42,8 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
+  { date: '2026-12-17', kind: 'site', title: 'Also seen as: the same idea in another subject', prs: [699],
+    text: 'Over a hundred lessons now say, under the Simpler and Deeper links, where the same idea, or a neighboring one, is taught in another subject: biology, neuroscience or psychology.' },
   { date: '2026-12-15', kind: 'quality', title: 'Plainer lessons in seven courses', prs: [652, 654, 655, 656, 657, 658, 664, 665, 666, 667, 668, 669, 670, 671, 672, 673, 674, 675, 676, 677, 678, 679, 680, 681, 682, 683, 684, 685, 686],
     text: 'Lessons in Neuroscience, Introductory Psychology, Psychology, Brain and Behavior, Organismal Biology, Ecology and Evolution and Physiology now define each term where it first appears and state the idea instead of retelling a film, without getting longer. Study detail that interrupted the main line moves into Going deeper, nothing that was checked is removed, and quiz explanations and captions that disagreed with the new text now match it.' },
   { date: '2026-12-16', kind: 'site', title: 'Subjects in the menu and the site index', prs: [692, 693, 694, 696],
