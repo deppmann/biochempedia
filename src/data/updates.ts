@@ -42,6 +42,8 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
+  { date: '2026-12-17', kind: 'site', title: 'Play several lessons in a row', prs: [707],
+    text: 'On a course page, tick up to five lessons and press Play. Whole lessons plays each one with the lesson player, narration, films and Side Hops, one after another on one page, with a short Up next card between them. Films only plays just their films. The ticks are kept on your device, and the playlist address can be shared with a class.' },
   { date: '2026-12-17', kind: 'site', title: 'The map: every subject, level and course on one page', prs: [704],
     text: 'A new map page draws one ladder for each subject with every course on its level, lists the lessons where biology, neuroscience and psychology teach the same idea or one next door, and shows each idea taught in more than one subject side by side. Arriving from a lesson, it shows where you are and what is one level simpler, one level deeper and beside you. Find it from Find an idea, the subject pages, the course list and the "Also seen as" line on lessons.' },
   { date: '2026-12-17', kind: 'site', title: 'Also seen as: the same idea in another subject', prs: [699],
