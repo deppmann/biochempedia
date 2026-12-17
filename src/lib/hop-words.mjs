@@ -357,3 +357,57 @@ export function compactLine({ name, mask, here, subject }) {
   if (!others.length) return `${name}, ${levelShort(here, subject)}: the only level so far.`;
   return `${name}, ${levelShort(here, subject)}. Also at: ${andList(others.map((r) => levelShort(r, subject)))}.`;
 }
+
+// ------------------------------------------------------------------ the same idea in another subject
+
+/** The three subjects ideas are compared across (Course.lane, src/data/courses.ts), in the order the line names them. */
+export const LANE_ORDER = ['biology', 'neuroscience', 'psychology'];
+/** The longest "Also seen as" line with two subjects in it (about five lines on a 390 px phone). */
+export const ALSO_MAX = 230;
+
+/**
+ * The "Also seen as" line under the hop sentence: the same idea, or one right next door, taught in another
+ * subject (src/data/cross-links.json). At most one lesson for each other subject, so at most two parts:
+ * a lesson on the same idea first, else the one nearest this lesson's level (the lower one on a tie).
+ * A lesson on the same idea is named plainly; a neighbor is named as one, with its idea first, so it
+ * never reads as the same idea (Chris, 2026-12-14). Parts go in that order (same first, then nearest
+ * level); a second part is dropped when the line would pass ALSO_MAX characters.
+ *
+ *   Also seen as: in psychology, Sleep, Dreams and Circadian Rhythms (high school).
+ *   Also seen as: in neuroscience, next door, threat conditioning in the brain, taught in Emotion and Stress (college core).
+ *
+ * @param {{ kind: 'same' | 'near', to: string, name?: string }[] | undefined} links this lesson's links
+ * @param {{ rank: number, lane: string }} me
+ * @param {(slug: string) => ({ title: string, rank: number, lane: string, subject?: string } | undefined)} lessonOf live lessons only
+ * @param {(to: string) => string} href
+ * @returns {{ t: string, href?: string, k?: string }[] | null} null when there is nothing to show
+ */
+export function alsoSeenLine(links, me, lessonOf, href) {
+  // [same first, distance in levels, the lower level, order in the file]: smaller is better.
+  const cmp = (a, b) => { const k = a.findIndex((v, i) => v !== b[i]); return k < 0 ? 0 : a[k] - b[k]; };
+  const best = new Map();
+  (links ?? []).forEach((x, i) => {
+    const l = lessonOf(x.to);
+    if (!l || l.lane === me.lane || me.rank === 0 || l.rank === 0) return;
+    const score = [x.kind === 'same' ? 0 : 1, Math.abs(l.rank - me.rank), l.rank, i];
+    const had = best.get(l.lane);
+    if (!had || cmp(score, had.score) < 0) best.set(l.lane, { x, l, score });
+  });
+  if (!best.size) return null;
+  const norm = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const parts = [...best.entries()]
+    .sort((a, b) => cmp(a[1].score, b[1].score))
+    .map(([lane, { x, l }]) => {
+      const title = l.title.split(/: | — /)[0];
+      const link = [{ t: title, href: href(x.to) }, { t: ' ' }, { t: `(${levelShort(l.rank, l.subject)})`, k: 'note' }];
+      if (x.kind === 'same') return [{ t: `in ${lane}, ` }, ...link];
+      // A neighbor whose name is already in the other lesson's title is named once, by the title.
+      return !x.name || norm(title).includes(norm(x.name))
+        ? [{ t: `in ${lane}, next door, ` }, ...link]
+        : [{ t: `in ${lane}, next door, ${x.name}, taught in ` }, ...link];
+    });
+  const line = (ps) => [{ t: 'Also seen as:', k: 'dir' }, { t: ' ' }, ...ps.flatMap((p, i) => (i ? [{ t: '; ' }, ...p] : p)), { t: '.' }];
+  // Two subjects only while the line stays about five phone lines; past that, the first one alone.
+  const both = line(parts);
+  return parts.length > 1 && plain(both).length > ALSO_MAX ? line(parts.slice(0, 1)) : both;
+}
