@@ -2,6 +2,7 @@
 import { getCollection } from '../../lib/content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import CourseUnits from '../../components/CourseUnits.astro';
+import CoursePlaylist from '../../components/CoursePlaylist.astro';
 import CourseMap from '../../components/CourseMap.astro';
 import CourseSubjectLadder from '../../components/CourseSubjectLadder.astro';
 import SiteSearch from '../../components/SiteSearch.astro';
@@ -46,6 +47,8 @@ const tierLabel = { families: 'activities for ages 5–10', highschool: course.l
     <p class="course-progress" data-course-progress hidden></p>
     <p class="hero-cta">
       {first && <a class="cta" href={`/lessons/${first.data.slug}/`} data-start-cta>{course.tier === 'families' ? 'Start with activity 1 →' : 'Start with lesson 1 →'}</a>}
+      {/* The lesson playlist (2026-12-12): shown by CoursePlaylist's script, so never without JavaScript. */}
+      <button type="button" class="cta-tick" data-tick-next hidden>Tick the next 5 unwatched</button>
       {course.slug === 'biochemistry' && <a class="cta-play" href="/play">▶ Play the Metabolism Arcade</a>}
     </p>
   </section>
@@ -135,6 +138,7 @@ const tierLabel = { families: 'activities for ages 5–10', highschool: course.l
       <p class="course-skim" data-plan-link hidden><a href={`/plan/?course=${course.slug}`}><span aria-hidden="true">▦</span> Make a study plan</a><span class="course-skim-note">: this course, or any goal, fitted to your weeks</span></p>
     )}
     <CourseUnits course={course} lessons={lessons} />
+    <CoursePlaylist course={course.slug} />
     <p style="margin: var(--ddp-space-8) 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft)">One idea at every level: <a href="/ideas/" style="font-weight: 600">Find an idea</a></p>
   </section>
 
@@ -187,6 +191,10 @@ const tierLabel = { families: 'activities for ages 5–10', highschool: course.l
     .cta:hover { transform: translateY(-2px); box-shadow: var(--ddp-shadow); text-decoration: none; color: var(--ddp-color-surface); }
     .cta-play { display: inline-flex; align-items: center; min-height: 44px; padding: 0.55em 1.3em; border-radius: 999px; font-weight: 700; text-decoration: none; color: var(--ddp-color-ink); background: color-mix(in srgb, var(--ddp-color-secondary, #e0b452) 28%, var(--ddp-color-surface)); border: 1.5px solid color-mix(in srgb, var(--ddp-color-secondary, #e0b452) 70%, transparent); transition: transform 0.14s ease, box-shadow 0.14s ease; }
     .cta-play:hover { transform: translateY(-2px); box-shadow: var(--ddp-shadow); text-decoration: none; }
+    .cta-tick { display: inline-flex; align-items: center; min-height: 44px; padding: 0.55em 1.2em; border-radius: 999px; font: inherit; font-weight: 700; color: var(--ddp-color-primary); background: var(--ddp-color-surface); border: 1.5px solid color-mix(in srgb, var(--ddp-color-primary) 35%, var(--ddp-color-line)); cursor: pointer; transition: transform 0.14s ease, box-shadow 0.14s ease; }
+    .cta-tick:hover { transform: translateY(-2px); box-shadow: var(--ddp-shadow); border-color: var(--ddp-color-accent); }
+    .cta-tick:focus-visible { outline: 3px solid var(--ddp-color-secondary); outline-offset: 2px; }
+    .cta-tick[hidden] { display: none; }
     .course-search { padding-block: var(--ddp-space-4) 0; }
     .bio-extras { padding-block: var(--ddp-space-6) 0; display: flex; flex-direction: column; gap: var(--ddp-space-4); }
     .register { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1px; background: var(--ddp-color-line); border-top: 1px solid var(--ddp-color-line); border-bottom: 1px solid var(--ddp-color-line); }
@@ -209,6 +217,6 @@ const tierLabel = { families: 'activities for ages 5–10', highschool: course.l
     .course-skim a { font-weight: 600; color: var(--ddp-color-accent); text-underline-offset: 3px; }
     .course-skim-note { color: var(--ddp-color-muted); }
     .course-skim[hidden] { display: none; }
-    @media (prefers-reduced-motion: reduce) { .cta, .cta-play, .funbar-link { transition: none; } }
+    @media (prefers-reduced-motion: reduce) { .cta, .cta-play, .cta-tick, .funbar-link { transition: none; } }
   </style>
 </BaseLayout>
