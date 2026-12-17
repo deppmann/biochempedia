@@ -220,15 +220,14 @@ const COURSE_DEFINITIONS: Course[] = [
     tagline: 'AP-level high school psychology, from research methods and the brain to social behavior and mental health.',
     searchHint: 'Try “memory”, “conditioning”, “personality”…',
     blurb:
-      'A high school psychology course taught at AP level, covering the ground of a first AP Psychology course and aligned to the APA national standards. It begins with evidence and research design, then studies biological bases, sensation, cognition, development, learning, motivation, personality, social psychology and mental health care.',
+      'A high school psychology course taught at AP level and aligned to the APA national standards. Its six units are one possible sequence: science practices first, then biological bases of behavior, cognition, development and learning, social psychology and personality, and mental and physical health.',
     units: [
-      { name: 'Scientific Inquiry and Research Methods', slugs: ['psychology-as-science', 'research-designs-in-psychology', 'distributions-significance-replication', 'psychological-research-ethics'] },
-      { name: 'Biological Bases, Sensation and Consciousness', slugs: ['neurons-synapses-brain-organization', 'genes-environment-neuroplasticity', 'sensory-thresholds-and-systems', 'sleep-dreams-circadian-rhythms', 'altered-states-and-drugs'] },
-      { name: 'Perception, Cognition, Memory and Intelligence', slugs: ['attention-and-perceptual-organization', 'encoding-storage-and-retrieval', 'eyewitness-memory-and-reconstruction', 'thinking-and-judgment-biases', 'intelligence-theories-tests-misuse'] },
-      { name: 'Development, Learning and Language', slugs: ['classical-conditioning', 'operant-and-observational-learning', 'language-acquisition-and-thought', 'infancy-and-child-development', 'adolescence-adulthood-aging'] },
-      { name: 'Motivation, Emotion and Personality', slugs: ['motivation-drives-incentives-goals', 'emotion-body-appraisal-expression', 'personality-traits-and-social-cognition', 'traits-situations-behavior'] },
-      { name: 'Social Psychology, Culture and Gender', slugs: ['attributions-and-attitudes', 'conformity-obedience-groups', 'prejudice-aggression-prosocial-behavior', 'culture-diversity-gender'] },
-      { name: 'Mental and Physical Health', slugs: ['stress-health-coping', 'disorders-and-stigma', 'categories-of-psychological-disorders', 'evidence-based-therapy-and-medication', 'mental-health-care-ethics-law'] },
+      { name: 'Unit 0 Science Practices', slugs: ['psychology-as-science', 'research-designs-in-psychology', 'distributions-significance-replication', 'psychological-research-ethics'] },
+      { name: 'Unit 1 Biological Bases of Behavior', slugs: ['neurons-synapses-brain-organization', 'genes-environment-neuroplasticity', 'sleep-dreams-circadian-rhythms', 'altered-states-and-drugs', 'sensory-thresholds-and-systems'] },
+      { name: 'Unit 2 Cognition', slugs: ['attention-and-perceptual-organization', 'encoding-storage-and-retrieval', 'eyewitness-memory-and-reconstruction', 'thinking-and-judgment-biases', 'intelligence-theories-tests-misuse'] },
+      { name: 'Unit 3 Development and Learning', slugs: ['infancy-and-child-development', 'adolescence-adulthood-aging', 'classical-conditioning', 'operant-and-observational-learning', 'language-acquisition-and-thought'] },
+      { name: 'Unit 4 Social Psychology and Personality', slugs: ['personality-traits-and-social-cognition', 'traits-situations-behavior', 'attributions-and-attitudes', 'conformity-obedience-groups', 'prejudice-aggression-prosocial-behavior', 'culture-diversity-gender', 'motivation-drives-incentives-goals', 'emotion-body-appraisal-expression'] },
+      { name: 'Unit 5 Mental and Physical Health', slugs: ['stress-health-coping', 'disorders-and-stigma', 'categories-of-psychological-disorders', 'evidence-based-therapy-and-medication', 'mental-health-care-ethics-law'] },
     ],
   },
   {
