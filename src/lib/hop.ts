@@ -7,7 +7,8 @@
 
    The words are in hop-words.mjs; this file only gathers facts. */
 import { getCollection } from './content';
-import { COURSES, courseOf, subjectOf } from '../data/courses';
+import { COURSES, courseOf, subjectOf, laneOf } from '../data/courses';
+import crossLinks from '../data/cross-links.json';
 import { SUBJECTS } from '../data/subjects';
 import { stageOf } from '../data/stages';
 import { SETS as MCAT_SETS } from './mcat';
@@ -15,7 +16,7 @@ import { wholeMinutes } from './reading-time';
 import { timeWords, filmCount } from './time-words.mjs';
 import { makeGates } from './short-gates.mjs';
 import { concept, concepts, hops, ladder, usedBy, filmsFor, areaName, areas, stageRank, type LadderRung, type JoinedFilm } from './topic-graph';
-import { lessonSentence, authoredLinks, inSentence, maskOf, QUICK_DOWN, QUICK_DOWN_BY_COURSE, QUICK_UP, QUICK_NAME, quickName, readTime } from './hop-words.mjs';
+import { alsoSeenLine, lessonSentence, authoredLinks, inSentence, maskOf, QUICK_DOWN, QUICK_DOWN_BY_COURSE, QUICK_UP, QUICK_NAME, quickName, readTime } from './hop-words.mjs';
 
 export interface Rung {
   slug: string;
@@ -190,6 +191,8 @@ export interface LessonHop {
   also: number[];
   /** Titles of the lessons a reader can hop here from, for the arrival line. */
   from: Record<string, string>;
+  /** "Also seen as: …": the same idea, or one next door, in another subject (src/data/cross-links.json). */
+  alsoSeen?: Seg[];
 }
 
 const paras = (t: string) => t.split(/\n\n+/).map((p) => p.trim()).filter(Boolean);
@@ -299,7 +302,17 @@ export function lessonHop(slug: string): Promise<LessonHop | undefined> {
       if (list.length) also.push(band);
       extra.push(...titled(`Also ${label}`, list.map((x) => x.slug)));
     }
-    return { slug, title: d.title, rank, ideas, lines, quickDown, quickRest: rest, more, extra, also, from };
+    // The same idea in another subject: read from src/data/cross-links.json, whose links were each read in both lessons.
+    const lessonOf = (s: string) => {
+      const f = facts.get(s);
+      if (!f) return undefined;
+      const c = courseOf(f.data.course);
+      return { title: f.data.title as string, rank: f.rank, lane: laneOf(c), subject: subjectOf(c) };
+    };
+    const crossOut = (crossLinks.lessons as Record<string, { kind: 'same' | 'near'; to: string; name?: string }[]>)[slug];
+    const alsoSeen = alsoSeenLine(crossOut, { rank, lane: laneOf(course) }, lessonOf, (to: string) => hopHref(to, slug)) ?? undefined;
+    for (const x of crossOut ?? []) { const l = lessonOf(x.to); if (l) from[x.to] = l.title; }
+    return { slug, title: d.title, rank, ideas, lines, quickDown, quickRest: rest, more, extra, also, from, alsoSeen };
   })());
   return hopCache.get(slug)!;
 }
