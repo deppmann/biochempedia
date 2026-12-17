@@ -42,6 +42,8 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
+  { date: '2026-12-17', kind: 'quality', title: 'More on research methods in AP Psychology', prs: [708],
+    text: 'The AP Psychology science practices lessons gained survey bias, regression toward the mean, sampling bias, percentile rank, the mode and range, peer review and the seven perspectives psychologists use, with six new practice questions on research design and data.' },
   { date: '2026-12-17', kind: 'site', title: 'The map: every subject, level and course on one page', prs: [704],
     text: 'A new map page draws one ladder for each subject with every course on its level, lists the lessons where biology, neuroscience and psychology teach the same idea or one next door, and shows each idea taught in more than one subject side by side. Arriving from a lesson, it shows where you are and what is one level simpler, one level deeper and beside you. Find it from Find an idea, the subject pages, the course list and the "Also seen as" line on lessons.' },
   { date: '2026-12-17', kind: 'site', title: 'Also seen as: the same idea in another subject', prs: [699],
