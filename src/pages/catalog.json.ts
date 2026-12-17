@@ -19,6 +19,8 @@ export const GET: APIRoute = async () => {
     // For people: search the ideas, and one page per idea at ideaPage with {id} from ideas (src/pages/ideas/).
     ideaSearch: `${SITE}/ideas/`,
     ideaPage: `${SITE}/ideas/{id}/`,
+    // For people: every subject, level and course on one page, and where the subjects meet (src/pages/ideas/map.astro).
+    map: `${SITE}/ideas/map/`,
     // Lesson titles, levels, Virginia standards codes and unit names, one row per lesson (src/pages/ideas/lessons.json.ts).
     ideaLessons: `${SITE}/ideas/lessons.json`,
     // Lesson text, the site's own figures and its films. The licence page lists what is not covered.
