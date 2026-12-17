@@ -7,7 +7,10 @@
  *   - a level is not one whose lessons link the method (a draft lesson or a lesson in a hidden course does not count);
  *   - the levels are not in order, Grade 7 first and Graduate last;
  *   - `line` or `card` is missing, or has more than 25 / 14 words;
- *   - a line or card has a four-digit year, "et al", "unlike", "simply", "just" or "basically".
+ *   - a line or card has a four-digit year, "et al", "unlike", "simply", "just" or "basically";
+ *   - a line or card is not one sentence starting with a capital and ending in a period, has a dash (— or –),
+ *     a doubled or edge space, an exam or test-prep name, or a British spelling from a short list;
+ *   - a card has more words than its line, two levels share a line, or an entry has a key other than level/line/card.
  * WARNS (never fails) on a long word, 8 letters or more, that is not in the method's film captions and
  * not in the text of that level's linked lessons. The warning matters when a film is remade: re-check the card then.
  *
@@ -27,6 +30,9 @@ const MAX_LINE = 25;
 const MAX_CARD = 14;
 const BANNED = /\b(simply|just|basically|unlike|et al)\b/i;
 const YEAR = /\b(1[5-9]\d\d|20\d\d)\b/;
+const EXAM = /\b(MCAT|AP|SAT|ACT|GRE|USMLE|Kaplan|Princeton Review)\b/;
+const BRITISH = /\b(\w+isations?|analys(e|ed|es|ing)|characteris\w*|organis(e|ed|es|ing|ation)|recognis\w*|normalis\w*|visualis\w*|randomis\w*|colour\w*|behaviour\w*|tumour\w*|leukaemia|haem\w*|oestrogen|foet\w*|sulphur|centre[sd]?|fibres?|grey|modelling|labelled|labelling|signalling|ageing|programme|anaemi\w*|oedema|favour\w*|odour\w*|neighbour\w*|defence|licence|catalogue|analogue)\b/i;
+const KEYS = new Set(['level', 'line', 'card']);
 const COMMON = new Set(['something', 'together', 'different', 'otherwise', 'whatever', 'everything', 'important', 'including', 'following', 'sometimes', 'possible', 'because', 'between', 'through', 'whether', 'although', 'example', 'results', 'instead']);
 
 const words = (s) => s.trim().split(/\s+/).filter(Boolean);
@@ -67,6 +73,7 @@ for (const m of METHODS) {
     seen.add(x.level);
     if (at < last) fail(m, `levels out of order at ${x.level} (Grade 7 first, Graduate last)`);
     last = at;
+    for (const k of Object.keys(x)) if (!KEYS.has(k)) fail(m, `${x.level}: unknown key "${k}"`);
     if (!live.includes(x.level)) fail(m, `${x.level} has no live lesson that links this method (levels met: ${live.join(', ') || 'none'})`);
     for (const key of ['line', 'card']) {
       const t = x[key];
@@ -76,7 +83,16 @@ for (const m of METHODS) {
       if (YEAR.test(t)) fail(m, `${x.level} ${key} has a year: "${t}"`);
       const b = t.match(BANNED);
       if (b) fail(m, `${x.level} ${key} uses "${b[0]}": "${t}"`);
+      if (!/^[A-Z0-9"']/.test(t) || !t.endsWith('.') || /[.!?]\s+[A-Z]/.test(t.slice(0, -1))) fail(m, `${x.level} ${key} is not one sentence (capital first, one period at the end): "${t}"`);
+      if (/[—–]/.test(t)) fail(m, `${x.level} ${key} has a dash: "${t}"`);
+      if (t !== t.trim() || /\s{2}/.test(t)) fail(m, `${x.level} ${key} has a doubled or edge space`);
+      const ex = t.match(EXAM);
+      if (ex) fail(m, `${x.level} ${key} names an exam or test-prep company ("${ex[0]}")`);
+      const br = t.match(BRITISH);
+      if (br) fail(m, `${x.level} ${key} has a British spelling ("${br[0]}"); use American spelling`);
     }
+    if (x.line && x.card && words(x.card).length > words(x.line).length) fail(m, `${x.level} card is longer than its line`);
+    if (m.atLevel.some((o) => o !== x && o.line === x.line)) fail(m, `${x.level} line repeats another level's line`);
     // Long words the film never says and that level's lessons never use.
     const capFile = m.film?.captions ? join(ROOT, 'public', m.film.captions) : null;
     const caps = capFile && existsSync(capFile)
@@ -94,5 +110,6 @@ for (const m of METHODS) {
   }
 }
 
-console.log(`${withLines} method(s) with atLevel lines; ${bad} failure(s), ${warned} warning(s)`);
+const anyLevel = METHODS.filter((m) => methodLevels(m, lessonLevel).length > 0).length;
+console.log(`${withLines} of ${anyLevel} method(s) met at any level have atLevel lines; ${bad} failure(s), ${warned} warning(s)`);
 process.exit(bad ? 1 : 0);
