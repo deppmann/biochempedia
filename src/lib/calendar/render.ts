@@ -233,11 +233,14 @@ ${today ? '' : `<noscript><div class="cal-noscript"><p>${NOSCRIPT}</p><ol>${acts
 </div>`;
 }
 
+/** A unit's heading: "Unit 2: Cells", or the name as it is when it already carries its number ("Unit 0 Science Practices"). */
+export const unitLabel = (name: string, i: number): string => (/^Unit \d/.test(name) ? name : `Unit ${i + 1}: ${name}`);
+
 /** Inside the "Choose a different one" dialog: every activity, by unit. */
 export function chooserList(acts: Activity[]): string {
   const units = [...new Set(acts.map((a) => a.unit))];
   return units
-    .map((u, i) => `<h3>Unit ${i + 1}: ${esc(u)}</h3><ul class="cal-choose">${acts
+    .map((u, i) => `<h3>${esc(unitLabel(u, i))}</h3><ul class="cal-choose">${acts
       .filter((a) => a.unit === u)
       .map((a) => `<li><button type="button" class="cal-choice" data-act="pick" data-s="${esc(a.s)}"><span class="cal-choice-t">${esc(a.t)}</span><span class="cal-meta">${a.min} minutes, ${WHERE_SHORT[a.setting]}</span></button></li>`)
       .join('')}</ul>`)
@@ -427,7 +430,7 @@ export function renderStudent(page: StudentPage, plan: StudentPlan, done: Readon
   <summary><h2>${mcat ? 'The whole path, in order' : 'The whole course, in order'}</h2></summary>
   ${today ? '' : `<noscript><p class="cal-sub">${NOSCRIPT}</p></noscript>`}
   ${unitNames
-    .map((u, ui2) => `<h3>${mcat || !course ? esc(u) : `Unit ${ui2 + 1}: ${esc(u)}`}</h3><ol class="cal-plain">${all
+    .map((u, ui2) => `<h3>${mcat || !course ? esc(u) : esc(unitLabel(u, ui2))}</h3><ol class="cal-plain">${all
       .filter((i) => i.unit === u)
       .map((i) => `<li${i.key === nextKey ? ' class="is-next"' : ''}><a href="${esc(i.href)}">${esc(i.t)}</a>${
         done.has(i.key)
@@ -497,7 +500,7 @@ export function renderTeacher(course: CourseData, choices: { s: string; t: strin
   <div class="cal-main"><section aria-labelledby="cal-order-h">
     <h2 id="cal-order-h">${esc(course.t)}, in order</h2>
     <noscript><p class="cal-sub">${NOSCRIPT}</p></noscript>
-    ${course.units.map((u, i) => `<h3>Unit ${i + 1}: ${esc(u)}</h3><ol class="cal-next cal-meet">${course.lessons
+    ${course.units.map((u, i) => `<h3>${esc(unitLabel(u, i))}</h3><ol class="cal-next cal-meet">${course.lessons
       .filter((l) => l.u === i)
       .map((l) => `<li><span class="cal-next-body"><a href="/lessons/${esc(l.s)}/">${esc(l.t)}</a><span class="cal-meta">${l.sol ? `SOL ${esc(l.sol)}` : 'No standard listed'}<span aria-hidden="true"> · </span>${l.m} min</span></span></li>`)
       .join('')}</ol>`).join('')}
@@ -545,7 +548,7 @@ export function renderTeacher(course: CourseData, choices: { s: string; t: strin
     card = `<section class="cal-card cal-noprint" aria-labelledby="cal-today-t">
   <p class="cal-when"><time datetime="${today}">Today <span aria-hidden="true">·</span> ${longDate(today)}</time></p>
   <h2 class="cal-card-t" id="cal-today-t">${m.lessons.map((x) => `<a href="/lessons/${esc(x.s)}/">${esc(x.t)}</a>`).join(' <span class="cal-meta">and</span> ')}</h2>
-  <p class="cal-hook">Unit ${l.u + 1}: ${esc(course.units[l.u] ?? '')}${m.part ? ` <span aria-hidden="true">·</span> ${m.part === 1 ? 'first' : 'second'} of two classes` : ''}</p>
+  <p class="cal-hook">${esc(unitLabel(course.units[l.u] ?? '', l.u))}${m.part ? ` <span aria-hidden="true">·</span> ${m.part === 1 ? 'first' : 'second'} of two classes` : ''}</p>
   <dl class="cal-facts">
     <div><dt>Class time</dt><dd>${two ? m.lessons.map((x) => `${esc(x.t)}: ${classTime(x).toLowerCase()}`).join('. ') : classTime(l)}</dd></div>
     <div><dt>Standard</dt><dd>${m.lessons.map((x) => (x.sol ? `SOL ${esc(x.sol)}` : 'No standard listed')).join('; ')}</dd></div>
