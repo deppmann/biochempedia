@@ -42,6 +42,8 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
+  { date: '2026-12-17', kind: 'site', title: 'Play several lessons in a row', prs: [707],
+    text: 'On a course page, tick up to five lessons and press Play. Whole lessons plays each one with the lesson player, narration, films and Side Hops, one after another on one page, with a short Up next card between them. Films only plays just their films. The ticks are kept on your device, and the playlist address can be shared with a class.' },
   { date: '2026-12-17', kind: 'quality', title: 'More on research methods in AP Psychology', prs: [708],
     text: 'The AP Psychology science practices lessons gained survey bias, regression toward the mean, sampling bias, percentile rank, the mode and range, peer review and the seven perspectives psychologists use, with six new practice questions on research design and data.' },
   { date: '2026-12-17', kind: 'site', title: 'The map: every subject, level and course on one page', prs: [704],
