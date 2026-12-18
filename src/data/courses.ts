@@ -128,7 +128,7 @@ const COURSE_DEFINITIONS: Course[] = [
     tagline: 'Grade 7 Life Science, aligned to the Virginia Standards of Learning, with supports for every reader.',
     searchHint: 'Try “osmosis”, “food web”, “Punnett square”…',
     blurb:
-      'A complete grade 7 Life Science course built on the Virginia Life Science Standards of Learning (LS.1 to LS.11). Every lesson opens with something you can see, runs a simulation, works with real data (much of it from Virginia and the Chesapeake Bay), and ends in claim, evidence and reasoning. A supports switch adds word banks, sentence frames and labelled diagrams without changing the task, and a depth ladder links each idea one step up to the matching high school Biology lesson.',
+      'A complete grade 7 Life Science course built on the Virginia Life Science Standards of Learning (LS.1 to LS.11). Every lesson opens with something you can see, runs a simulation, works with real data (much of it from Virginia and the Chesapeake Bay), and ends in claim, evidence and reasoning. A supports switch adds word banks, sentence frames and labeled diagrams without changing the task, and a depth ladder links each idea one step up to the matching high school Biology lesson.',
     units: [
       { name: 'Cells', slugs: ['cells-everywhere', 'inside-a-cell', 'plant-and-animal-cells', 'cells-divide', 'diffusion-and-osmosis'] },
       { name: 'Organizing and classifying life', slugs: ['levels-of-organization', 'sorting-living-things', 'domains-kingdoms-and-dna'] },
@@ -174,7 +174,7 @@ const COURSE_DEFINITIONS: Course[] = [
     tagline: 'High school Biology, aligned to the Virginia Standards of Learning, with supports for every reader.',
     searchHint: 'Try “osmosis”, “Punnett square”, “blue crab”…',
     blurb:
-      'A complete high school Biology course for grades 9 and 10, built on the Virginia Biology Standards of Learning (BIO.1 to BIO.8). Every lesson opens with a phenomenon, runs a simulation, works with real data (much of it from Virginia and the Chesapeake Bay), and ends in claim, evidence and reasoning. A supports switch adds word banks, sentence frames and labelled diagrams without changing the task, and a depth ladder links each idea one step down to grade 7 Life Science and one step up to Biology II and college.',
+      'A complete high school Biology course for grades 9 and 10, built on the Virginia Biology Standards of Learning (BIO.1 to BIO.8). Every lesson opens with a phenomenon, runs a simulation, works with real data (much of it from Virginia and the Chesapeake Bay), and ends in claim, evidence and reasoning. A supports switch adds word banks, sentence frames and labeled diagrams without changing the task, and a depth ladder links each idea one step down to grade 7 Life Science and one step up to Biology II and college.',
     units: [
       {
         name: 'The chemistry of life',
