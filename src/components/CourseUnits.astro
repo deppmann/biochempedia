@@ -14,6 +14,7 @@ import { sideHopsFor } from '../lib/side-hops';
 import { listenLengthFor } from '../lib/listen-length';
 import { filmKey } from '../lib/film-catalog';
 import listenManifest from '../data/listen-manifest.json';
+import { MAX_SHARED, playlistHref } from '../lib/course-ticks';
 
 interface Props {
   course: Course;
@@ -36,6 +37,25 @@ const tickData = new Map(await Promise.all(lessons.map(async (l: any) => {
     .map((f: any) => `${filmKey(f.src)}~${Math.round(f.durationSec || 0)}`);
   return [l.data.slug, { sec: Math.round(len?.totalSec || (wholeMinutes(l) ?? 0) * 60), films: films.join(' ') }] as const;
 })));
+
+/* "Play this unit" (heartbeat idea, 2026-12-18): a plain link under each unit heading to the playlist page
+   with that unit's live lessons in course order, so a reader or a class gets a ready set without ticking.
+   A shared /playlist/ link carries up to MAX_SHARED lessons; a longer unit plays its first MAX_SHARED. */
+const unitRun = (entries: { l: any }[]) => {
+  const live = entries.map(({ l }) => l).filter((l) => !l.data.draft);
+  const run = live.slice(0, MAX_SHARED);
+  const sec = run.reduce((t, l) => t + (tickData.get(l.data.slug)?.sec ?? 0), 0);
+  return { href: playlistHref(run.map((l) => l.data.slug)), n: run.length, all: live.length, min: Math.round(sec / 60) };
+};
+
+/* A card's chapter label, without what the page already says: the course name (the page title) and the unit
+   name (the heading the card sits under; heartbeat idea, 2026-12-18). "Unit 0: Science Practices" under the
+   "Unit 0 Science Practices" heading is dropped; a label that says something else is kept. */
+const bare = (t: string) => t.toLowerCase().replace(/^unit\s*\d+\s*[:·.\-–—]?\s*/, '').replace(/[^a-z0-9]+/g, '');
+const chapterLabel = (l: any, unit: string) => {
+  const label = String(l.data.courseChapter ?? '').replace(`${course.title} · `, '');
+  return bare(label) === bare(unit) ? '' : label;
+};
 
 /* An authored hook is printed whole. Only the fallback (the summary's first
    sentence) is clamped to two lines by CSS. */
@@ -68,6 +88,9 @@ const metaFor = (l: any) => {
 {units.map((u, ui) => (
   <section class="unit" data-unit-section={u.name}>
     <h2 class="unit-h">{u.name.startsWith('Unit ') ? u.name : `Unit ${ui + 1} · ${u.name}`}</h2>
+    {(() => { const r = unitRun(u.entries); return r.n > 1 && (
+      <p class="unit-run"><a href={r.href}><span class="unit-run-ico" aria-hidden="true">▶</span> {r.n < r.all ? `Play the first ${r.n} lessons of this unit` : 'Play this unit'}</a><span class="unit-run-len"> · {r.n} lessons{r.min > 0 && `, about ${r.min} min`}</span></p>
+    ); })()}
     {ARCADE_UNITS.has(u.name) && (
       <a class="unit-play" href="/play">
         <span class="unit-play-ico" aria-hidden="true">▶</span>
@@ -86,8 +109,8 @@ const metaFor = (l: any) => {
             <span class="lc-order" aria-hidden="true">{n}</span>
             <span class="lc-ico"><LessonIcon slug={l.data.slug} /></span>
             <span class="lc-body">
-              {/* The course name is the page's title; a chapter label that repeats it is trimmed. */}
-              <span class="lc-chapter">{l.data.courseChapter.replace(`${course.title} · `, '')}</span>
+              {/* The course name is the page's title and the unit name is the heading above; neither is repeated. */}
+              {chapterLabel(l, u.name) && <span class="lc-chapter">{chapterLabel(l, u.name)}</span>}
               <span class="lc-title">{l.data.title}{l.data.draft && <span class="lc-draft">draft</span>}<span class="lc-done" data-done-badge hidden>✓ done</span></span>
               <span class={`lc-summary${l.data.hook ? ' is-hook' : ''}`}>{hookFor(l)}</span>
               {/* Each figure is its own nowrap span, so a wrap falls between
@@ -144,6 +167,10 @@ const metaFor = (l: any) => {
   .lc-done { display: inline-block; margin-left: 0.6em; padding: 0.05em 0.5em; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ddp-color-verified-ink); border: 1.5px solid currentColor; border-radius: 4px; white-space: nowrap; vertical-align: 0.15em; transform: rotate(-5deg); animation: lcStamp 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
   @keyframes lcStamp { from { opacity: 0; transform: rotate(-14deg) scale(1.7); } to { opacity: 1; transform: rotate(-5deg) scale(1); } }
   .lc-done[hidden] { display: none; }
+  .unit-run { margin: calc(-1 * var(--ddp-space-1)) 0 var(--ddp-space-3); font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); }
+  .unit-run a { font-weight: 600; color: var(--ddp-color-accent); text-decoration: none; }
+  .unit-run a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .unit-run-ico { font-size: 0.8em; }
   .unit-play {
     display: flex;
     align-items: center;
