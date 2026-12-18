@@ -45,6 +45,7 @@ const levelGroups = [...METHOD_LEVELS, undefined]
   .filter((g) => g.courses.length > 0);
 const levelAnchor = (lv: string) => `taught-${lv}`;
 const hasGroup = new Set(levelGroups.map((g) => g.lv));
+const levelName = (lv?: string) => (lv ? (METHOD_LEVEL_LABEL as Record<string, string>)[lv] : 'Other');
 const related = listedMethods().filter((o) => o.slug !== m.slug && o.category === m.category).slice(0, 6);
 ---
 
@@ -118,7 +119,7 @@ const related = listedMethods().filter((o) => o.slug !== m.slug && o.category ==
       <p class="sub">{lessons.length === 1 ? 'One lesson uses' : `${lessons.length} lessons use`} this method.</p>
       {levelGroups.map(({ lv, courses }) => (
         <div class={`level-group${lv ? ` lv-${lv}` : ''}`} id={lv ? levelAnchor(lv) : 'taught-other'}>
-          {levelGroups.length > 1 && <h3 class="level-h">{lv ? (METHOD_LEVEL_LABEL as Record<string, string>)[lv] : 'Other'}</h3>}
+          {levelGroups.length > 1 && <h3 class="level-h">{levelName(lv)}</h3>}
           {courses.map(({ c, ls }) => (
             <div class="course-group">
               <h4 id={c.slug}><a href={courseHref(c.slug)}>{c.title}</a></h4>
