@@ -41,7 +41,7 @@ export const SIGNALING_ICONS: Record<string, IconArt> = {
     gold: gd(25, 24, 3.2),
   },
   'finding-a-signal': {
-    label: 'A cluster of nerve cells with a halo of fibres growing out of it',
+    label: 'A cluster of nerve cells with a halo of fibers growing out of it',
     ink: c(28, 28, 7) + p('M28 17 V7 M28 39 V49 M17 28 H7 M39 28 H49 M20.2 20.2 L13 13 M35.8 20.2 L43 13 M20.2 35.8 L13 43 M35.8 35.8 L43 43'),
     gold: gd(28, 28, 3.2),
   },
@@ -166,7 +166,7 @@ export const SIGNALING_ICONS: Record<string, IconArt> = {
     gold: gd(28, 14, 3) + gd(28, 24, 2.2),
   },
   'integrins-and-rho-gtpases': {
-    label: 'A cell gripping a surface, with fibres pulling between its footholds',
+    label: 'A cell gripping a surface, with fibers pulling between its footholds',
     ink: p('M6 44 H50 M9 48 L12 44 M17 48 L20 44 M25 48 L28 44 M33 48 L36 44 M41 48 L44 44') + p('M10 40 Q12 18 28 18 Q44 18 46 40') + p('M15 38 L26 24 M41 38 L30 24 M17 38 H39'),
     gold: `<rect x="10" y="39" width="8" height="5" ${GF} />` + `<rect x="38" y="39" width="8" height="5" ${GF} />`,
   },
