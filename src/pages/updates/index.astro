@@ -8,6 +8,7 @@ import NOTES from '../../data/updates-pr-notes.json';
 import { milestoneId } from '../../lib/updates-feed';
 import { getCollection } from '../../lib/content';
 import REWRITTEN from '../../data/recently-rewritten.json';
+import PLAINER from '../../data/made-plainer.json';
 
 /* Everything counted here comes from the live catalog at build time, so the numbers can't go stale. */
 const { cards, lessonCount } = await courseCards();
@@ -37,6 +38,20 @@ const recentRewrites = (REWRITTEN as { slug: string; date: string; new: string[]
     const l = liveBySlug.get(r.slug)!;
     return { href: `/lessons/${r.slug}/`, title: l.title, course: bySlug.get(l.course)!.c.title, date: r.date, what: r.new.map((x) => NEW_WORD[x] ?? x).join(' · ') };
   });
+/* "Made plainer" (heartbeat idea, 2026-12-16): lessons a clarity pass reworded, with their course and date,
+   from src/data/made-plainer.json (scripts/made-plainer.mjs). Live lessons only, newest first; the first few
+   show, the rest sit in a fold grouped by course. */
+const plainer = (PLAINER as { slug: string; date: string; moved: boolean }[])
+  .filter((r) => liveLessons.has(r.slug))
+  .map((r) => {
+    const l = liveBySlug.get(r.slug)!;
+    return { href: `/lessons/${r.slug}/`, title: l.title, course: bySlug.get(l.course)!.c.title, date: r.date, moved: r.moved };
+  });
+const plainerShown = plainer.slice(0, 6);
+const plainerGroups = new Map<string, typeof plainer>();
+for (const r of plainer.slice(6)) plainerGroups.set(r.course, [...(plainerGroups.get(r.course) ?? []), r]);
+const plainerByCourse = [...plainerGroups].sort((a, b) => b[1].length - a[1].length);
+const plainerCourses = new Set(plainer.map((r) => r.course)).size;
 const note = (n: number) => (NOTES as Record<string, string>)[String(n)] ?? prByN.get(n)?.t ?? '';
 
 for (const m of MILESTONES) {
@@ -204,6 +219,31 @@ const busiest = [...weeks].sort((a, b) => b.prs - a.prs)[0];
       </>
     )}
 
+    {plainer.length > 0 && (
+      <>
+        <h2 class="upd-h2" id="plainer">Made plainer</h2>
+        <p class="upd-muted">Lessons reworded in a clarity pass, without being rewritten: terms explained where they first appear, and extra study detail moved into Going deeper. Newest first; {fmt(plainer.length)} lessons in {plainerCourses} courses so far.</p>
+        <ul class="upd-rw">
+          {plainerShown.map((r) => (
+            <li><a href={r.href}>{r.title}</a> <span>{r.course} · <time datetime={r.date}>{fmtDay(r.date)}</time> · made plainer{r.moved && ', detail moved into Going deeper'}</span></li>
+          ))}
+        </ul>
+        {plainerByCourse.length > 0 && (
+          <details class="upd-plain-more">
+            <summary>and {fmt(plainer.length - plainerShown.length)} more, by course</summary>
+            {plainerByCourse.map(([course, rs]) => (
+              <>
+                <h3 class="upd-plain-h">{course} <span>· {rs.length}</span></h3>
+                <ul class="upd-rw">
+                  {rs.map((r) => <li><a href={r.href}>{r.title}</a> <span><time datetime={r.date}>{fmtDay(r.date)}</time></span></li>)}
+                </ul>
+              </>
+            ))}
+          </details>
+        )}
+      </>
+    )}
+
     <h2 class="upd-h2">The road so far</h2>
     <p class="upd-muted">Follow along: add <a href="/updates.xml">the updates feed</a> to any feed reader, or to a service that emails you new entries.</p>
     <div class="upd-filters" role="group" aria-label="Show only">
@@ -304,6 +344,10 @@ const busiest = [...weeks].sort((a, b) => b.prs - a.prs)[0];
   .upd-rw li { margin: 0; padding: .5rem 0; border-bottom: 1px solid var(--ddp-color-line); line-height: 1.4; }
   .upd-rw a { font-weight: 600; }
   .upd-rw span { display: block; color: var(--ddp-color-muted); font-size: .85rem; }
+  .upd-plain-more { margin-top: var(--ddp-space-3); }
+  .upd-plain-more summary { cursor: pointer; font-size: .9rem; color: var(--ddp-color-accent); }
+  .upd-plain-h { margin: var(--ddp-space-4) 0 0; font-size: .95rem; }
+  .upd-plain-h span { font-weight: 400; color: var(--ddp-color-muted); }
 
   .upd-stats { list-style: none; padding: 0; margin: var(--ddp-space-4) 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--ddp-space-3); }
   .upd-stats li { border: 1px solid var(--ddp-color-line); border-radius: 10px; padding: var(--ddp-space-3) var(--ddp-space-4); background: var(--ddp-color-surface); }
