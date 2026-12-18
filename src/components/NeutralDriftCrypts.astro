@@ -11,16 +11,16 @@
 ---
 
 <figure class="ndc card" data-ndc>
-  <figcaption class="ndc-head">Neutral drift in 100 labelled crypts — watch clones fix or vanish<span class="ndc-chip">⚙ original · interactive</span></figcaption>
+  <figcaption class="ndc-head">Neutral drift in 100 labeled crypts — watch clones fix or vanish<span class="ndc-chip">⚙ original · interactive</span></figcaption>
 
-  <svg class="ndc-svg" viewBox="0 0 340 250" role="img" aria-label="Twenty of the hundred labelled crypts drawn as rows of stem cells, labelled cells in teal, and a strip of all hundred crypts showing which clones were lost, are partial, or fill the crypt" data-plot></svg>
+  <svg class="ndc-svg" viewBox="0 0 340 250" role="img" aria-label="Twenty of the hundred labeled crypts drawn as rows of stem cells, labeled cells in teal, and a strip of all hundred crypts showing which clones were lost, are partial, or fill the crypt" data-plot></svg>
 
   <p class="ndc-key">
-    <span><i class="ndc-sw ndc-sw-lab"></i>labelled stem cell</span>
+    <span><i class="ndc-sw ndc-sw-lab"></i>labeled stem cell</span>
     <span><i class="ndc-sw ndc-sw-un"></i>unlabelled stem cell</span>
     <span><i class="ndc-sw ndc-sw-lost"></i>clone lost</span>
     <span><i class="ndc-sw ndc-sw-part"></i>clone survives, crypt mixed</span>
-    <span><i class="ndc-sw ndc-sw-full"></i>crypt fully labelled</span>
+    <span><i class="ndc-sw ndc-sw-full"></i>crypt fully labeled</span>
   </p>
 
   <div class="ndc-controls">
@@ -34,17 +34,17 @@
   </div>
 
   <table class="ndc-table">
-    <thead><tr><th scope="col">Of the 100 labelled crypts</th><th scope="col">Observed now</th><th scope="col">Expected</th></tr></thead>
+    <thead><tr><th scope="col">Of the 100 labeled crypts</th><th scope="col">Observed now</th><th scope="col">Expected</th></tr></thead>
     <tbody>
       <tr><th scope="row">Clones surviving</th><td data-o-surv></td><td data-e-surv></td></tr>
       <tr><th scope="row">Mean size of a surviving clone</th><td data-o-mean></td><td data-e-mean></td></tr>
-      <tr><th scope="row">Fully labelled crypts</th><td data-o-full></td><td data-e-full></td></tr>
-      <tr><th scope="row">Labelled stem cells in total</th><td data-o-cells></td><td data-e-cells></td></tr>
+      <tr><th scope="row">Fully labeled crypts</th><td data-o-full></td><td data-e-full></td></tr>
+      <tr><th scope="row">Labeled stem cells in total</th><td data-o-cells></td><td data-e-cells></td></tr>
     </tbody>
   </table>
   <p class="ndc-why" data-why role="status"></p>
 
-  <p class="ndc-foot">Rule to keep: with N equivalent stem cells, a labelled clone takes over its crypt with probability 1/N, so 100 labelled crypts give about 100/N fully labelled ones, and labelled stem cells are conserved on average (100). In this sketch each event replaces one randomly chosen stem cell with a copy of a randomly chosen one, and the time axis is in events, not days. N here is an effective number for the model, which the lesson puts below the roughly 14 Lgr5-high cells counted per crypt (the slider runs up to 14). The numbers are round and illustrative, as in the lesson.</p>
+  <p class="ndc-foot">Rule to keep: with N equivalent stem cells, a labeled clone takes over its crypt with probability 1/N, so 100 labeled crypts give about 100/N fully labeled ones, and labeled stem cells are conserved on average (100). In this sketch each event replaces one randomly chosen stem cell with a copy of a randomly chosen one, and the time axis is in events, not days. N here is an effective number for the model, which the lesson puts below the roughly 14 Lgr5-high cells counted per crypt (the slider runs up to 14). The numbers are round and illustrative, as in the lesson.</p>
 </figure>
 
 <script>
@@ -89,7 +89,7 @@
     function draw(t: number) {
       plot.replaceChildren();
       const full = (1 << N) - 1;
-      plot.appendChild(el('text', { x: 6, y: 12, 'font-size': 10, 'font-weight': 700, fill: INK }, `First ${SHOWN} of the 100 labelled crypts (one row each, ${N} stem cells)`));
+      plot.appendChild(el('text', { x: 6, y: 12, 'font-size': 10, 'font-weight': 700, fill: INK }, `First ${SHOWN} of the 100 labeled crypts (one row each, ${N} stem cells)`));
       const cw = Math.min(13, Math.floor(118 / N)), gap = N > 9 ? 1 : 2;
       for (let c = 0; c < SHOWN; c++) {
         const col = c < 10 ? 0 : 1, row = c % 10;
@@ -100,7 +100,7 @@
           plot.appendChild(el('rect', { x: x0 + 18 + k * (cw + gap), y: y0, width: cw, height: 11, rx: 2, fill: (m >> k) & 1 ? ACCENT : GREY }));
         }
       }
-      plot.appendChild(el('text', { x: 6, y: 186, 'font-size': 10, 'font-weight': 700, fill: INK }, 'All 100 labelled crypts, one box each'));
+      plot.appendChild(el('text', { x: 6, y: 186, 'font-size': 10, 'font-weight': 700, fill: INK }, 'All 100 labeled crypts, one box each'));
       for (let c = 0; c < CRYPTS; c++) {
         const m = states[c][t];
         const fill = m === 0 ? '#fff' : m === full ? ACCENT : PART;
@@ -130,13 +130,13 @@
       o('[data-e-cells]').textContent = '100 on average';
       let s: string;
       if (t === 0) {
-        s = `Day 2: each of the 100 labelled crypts holds one labelled stem cell among its ${N}, so 100 labelled cells in all. Move the time slider to let the stem cells replace one another at random.`;
+        s = `Day 2: each of the 100 labeled crypts holds one labeled stem cell among its ${N}, so 100 labeled cells in all. Move the time slider to let the stem cells replace one another at random.`;
       } else if (mixed === 0) {
-        s = `Every clone has now either taken over its crypt or been lost: ${fixed} crypts are fully labelled and ${lost} clones are gone. The expected number of fully labelled crypts is 100 × 1/${N} = ${f1(100 / N)}; any difference from that is chance. Resample to see the spread.`;
+        s = `Every clone has now either taken over its crypt or been lost: ${fixed} crypts are fully labeled and ${lost} clones are gone. The expected number of fully labeled crypts is 100 × 1/${N} = ${f1(100 / N)}; any difference from that is chance. Resample to see the spread.`;
       } else {
-        s = `${surv} ${surv === 1 ? 'clone survives' : 'clones survive'} and ${lost} ${lost === 1 ? 'has' : 'have'} been lost by chance. The ${cells} labelled cells are shared among the survivors, a mean of ${f1(cells / surv)} each${lost > 0 ? ', so surviving clones grow because others vanish' : ''}. ${mixed} crypts are still mixed and ${fixed} are fully labelled.`;
+        s = `${surv} ${surv === 1 ? 'clone survives' : 'clones survive'} and ${lost} ${lost === 1 ? 'has' : 'have'} been lost by chance. The ${cells} labeled cells are shared among the survivors, a mean of ${f1(cells / surv)} each${lost > 0 ? ', so surviving clones grow because others vanish' : ''}. ${mixed} crypts are still mixed and ${fixed} are fully labeled.`;
       }
-      if (N === 14) s += ' N = 14 is roughly the number of Lgr5-high cells counted per crypt; the lesson’s effective number is smaller than that. At N = 14, 100 ÷ 14 is about 7 crypts expected to end fully labelled.';
+      if (N === 14) s += ' N = 14 is roughly the number of Lgr5-high cells counted per crypt; the lesson’s effective number is smaller than that. At N = 14, 100 ÷ 14 is about 7 crypts expected to end fully labeled.';
       why.textContent = s;
     }
     function resample() { simulate(); render(); }

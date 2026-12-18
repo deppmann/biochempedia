@@ -29,7 +29,7 @@ export const FIELDS: Record<string, string> = {
   'ecology-evolution': 'ecology evolution',
   physiology: 'physiology',
   development: 'developmental biology development',
-  signaling: 'cell signaling signalling',
+  signaling: 'cell signaling signaling',
   immunology: 'immunology immune microbiology',
   plants: 'plant biology botany',
   biology: 'biology life science',
