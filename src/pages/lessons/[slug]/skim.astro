@@ -14,7 +14,7 @@ import { getCollection } from '../../../lib/content';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { COURSES, courseOf, courseHref, courseSkimHref } from '../../../data/courses';
 import { skimOf, guidingIdeaOf, filmTakeawaysOf, wordsIn } from '../../../lib/skim';
-import { rewrittenFor } from '../../../lib/rewritten';
+import { rewrittenFor, madePlainerFor } from '../../../lib/rewritten';
 import LessonLinks from '../../../components/LessonLinks.astro';
 import HopSentence from '../../../components/hop/HopSentence.astro';
 import PredictAgain from '../../../components/PredictAgain.astro';
@@ -39,6 +39,7 @@ const films = filmTakeawaysOf(lesson);
 const filmWords = films.reduce((n, f) => n + wordsIn(f.takeaways.join(' ')), 0);
 const minutes = Math.max(1, Math.round((skim.words + filmWords + wordsIn(idea)) / 200));
 const rewritten = rewrittenFor(lesson.slug);
+const plainer = madePlainerFor(lesson.slug);
 const full = `/lessons/${lesson.slug}/`;
 // The course Skim page (/courses/<slug>/skim/) exists for every listed course with a live lesson.
 const courseSkim = COURSES.some((c) => c.slug === course.slug) ? courseSkimHref(course.slug) : null;
@@ -51,6 +52,7 @@ const courseSkim = COURSES.some((c) => c.slug === course.slug) ? courseSkimHref(
     <p class="skim-meta">
       About {minutes} min to skim · {skim.figureCount} {skim.figureCount === 1 ? 'figure' : 'figures'}
       {rewritten && <> · Rewritten on <time datetime={rewritten.date}>{rewritten.label}</time></>}
+      {plainer && <> · Made plainer on <time datetime={plainer.date}>{plainer.label}</time></>}
     </p>
     <p class="skim-back"><a href={full}>Read the full lesson →</a>{courseSkim && <> <span aria-hidden="true">·</span> <a href={courseSkim}>Skim the whole course →</a></>}</p>
 
