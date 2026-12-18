@@ -1,0 +1,20 @@
+---
+/**
+ * The "what changed under your notes" sentences for a lesson (src/lib/rewritten.ts): "Rewritten on …" after
+ * a level-up, and "Made plainer on …" after a clarity pass (heartbeat idea, 2026-12-15). Used three times on
+ * the lesson page: under the title (shown by the page script only to a device with notes on this lesson),
+ * in "About this lesson", and at the foot. The words come here only, so the three places never drift.
+ */
+interface Props {
+  rewritten?: { date: string; label: string; note: string };
+  plainer?: { date: string; label: string; moved: boolean };
+  /** The id of the page's "Going deeper" section, when it has one. */
+  deeper?: string;
+  /** Under the title the sentence speaks to the reader ("Your notes"); elsewhere it is general. */
+  you?: boolean;
+}
+const { rewritten, plainer, deeper, you = false } = Astro.props;
+---
+{rewritten && <>Rewritten on <time datetime={rewritten.date}>{rewritten.label}</time>: {rewritten.note}. </>}
+{plainer && <>Made plainer on <time datetime={plainer.date}>{plainer.label}</time>: terms explained where they first appear{plainer.moved && <>, and some detail moved into {deeper ? <a href={`#${deeper}`}>Going deeper</a> : 'Going deeper'}</>}. </>}
+{(rewritten || plainer) && <>{you ? 'Your notes and highlights stay' : 'Notes and highlights stay'}, but the text around them may have moved.</>}
