@@ -43,7 +43,7 @@ export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
   { date: '2026-12-17', kind: 'quality', title: 'More on memory and thinking in AP Psychology', prs: [712],
-    text: 'The AP Psychology cognition lessons gained change blindness, apparent movement, mnemonics, the spacing and serial position effects, context-dependent and state-dependent memory, infantile amnesia, executive functions, the gambler\'s and sunk-cost fallacies, achievement and aptitude tests, stereotype threat and mindsets, with seven new practice questions and five new questions on research design.' },
+    text: 'The AP Psychology cognition lessons gained change blindness, apparent movement, mnemonics, the spacing and serial position effects, context-dependent and state-dependent memory, infantile amnesia, executive functions, the gambler’s and sunk-cost fallacies, achievement and aptitude tests, stereotype threat and mindsets, with seven new practice questions and five new questions on research design.' },
   { date: '2026-12-17', kind: 'quality', title: 'More on the brain and senses in AP Psychology', prs: [711],
     text: 'The AP Psychology biological bases lessons gained the refractory period, eight key chemical messengers, the reflex arc, more brain regions, family and adoption studies, five common sleep disorders, hypnotic age regression, theories of pitch, hearing loss, pain gating and more, with twelve new practice questions and five more on research design.' },
   { date: '2026-12-17', kind: 'site', title: 'Play several lessons in a row', prs: [707],
