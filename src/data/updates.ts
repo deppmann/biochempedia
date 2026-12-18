@@ -42,6 +42,8 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
+  { date: '2026-12-17', kind: 'quality', title: 'More on social psychology and personality in AP Psychology', prs: [717],
+    text: 'The AP Psychology social psychology and personality lessons gained rationalization, regression and projective tests, Rogers’s actualizing tendency, explanatory style, the self-fulfilling prophecy, social comparison and relative deprivation, mere exposure, the halo effect and two request tactics, the false consensus effect, implicit attitudes, the just-world phenomenon, superordinate goals and social traps, gender roles, instinct theory, the Yerkes-Dodson law, sensation seeking and approach-avoidance conflicts, with six new practice questions and eight new questions on research design.' },
   { date: '2026-12-17', kind: 'quality', title: 'More on memory and thinking in AP Psychology', prs: [712],
     text: 'The AP Psychology cognition lessons gained change blindness, apparent movement, mnemonics, the spacing and serial position effects, context-dependent and state-dependent memory, infantile amnesia, executive functions, the gambler’s and sunk-cost fallacies, achievement and aptitude tests, stereotype threat and mindsets, with seven new practice questions and five new questions on research design.' },
   { date: '2026-12-17', kind: 'quality', title: 'More on the brain and senses in AP Psychology', prs: [711],
