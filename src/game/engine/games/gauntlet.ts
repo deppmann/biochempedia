@@ -215,7 +215,12 @@ export function launchGauntlet(shell: Shell, allPathways: Pathway[], unitId?: st
         const done = hearts <= 0 || idx + 1 >= total;
         const next = el('button.arc-btn.is-primary', { type: 'button' }, hearts <= 0 ? 'See results →' : idx + 1 >= total ? 'Finish →' : 'Next →');
         next.addEventListener('click', () => { sfx.select(); if (done) finish(); else { idx++; renderQ(); } });
-        why.append(el('p.arc-why-head', null, right ? '✓ Correct' : ci == null ? 'Out of time' : '✗ Not quite'), el('p.arc-teach-text', null, q.rationale), next);
+        why.append(el('p.arc-why-head', null, right ? '✓ Correct' : ci == null ? 'Out of time' : '✗ Not quite'), el('p.arc-teach-text', null, q.rationale));
+        // Link back to this question's lesson (Nolan Rehrig's idea). Opens in a new tab so the
+        // run isn't lost; the clock is already stopped once the question is answered.
+        const lesson = lessonFor(q.pid);
+        if (lesson) why.append(el('a.arc-lesson-link', { href: lesson.href, target: '_blank', rel: 'noopener' }, `Review ${lesson.title} →`));
+        why.append(next);
         why.scrollIntoView?.({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
       }
 
