@@ -42,6 +42,8 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
+  { date: '2026-12-18', kind: 'quality', title: 'More on mental and physical health in AP Psychology', prs: [731],
+    text: 'The AP Psychology mental and physical health lessons gained eustress and distress, adverse childhood experiences, tend-and-befriend, a section on positive psychology and what helps people thrive, seven perspectives on distress, agoraphobia, culture-linked anxiety, hoarding and persistent depressive disorders, the dopamine hypothesis and its limits, tardive dyskinesia, therapy families in more detail, the move from asylums to community care and the ethics code’s general principles, with ten new practice questions and five new questions on research design.' },
   { date: '2026-12-17', kind: 'media', title: 'Immunoprecipitation film remade', prs: [701],
     text: 'In the methods library, the film on immunoprecipitation and binding assays is remade to teach the method more clearly.' },
   { date: '2026-12-17', kind: 'quality', title: 'More on social psychology and personality in AP Psychology', prs: [717],
