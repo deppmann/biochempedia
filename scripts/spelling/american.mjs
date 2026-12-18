@@ -81,7 +81,7 @@ function fixCardJson(src, hits) {
 }
 
 // ---- code files (.astro, .ts, .mjs): only visible words -----------------------------------------------------
-// Markup text between > and < (outside <script> and <style>), and quoted strings that contain a space
+// .astro: markup text between > and < (outside <script> and <style>), and quoted strings that contain a space
 // (sentences, labels, captions), never keys, identifiers, class names or CSS.
 function fixCode(src, hits) {
   let out = '';
@@ -140,13 +140,29 @@ export function targets() {
     const fc = `src/data/flashcards/${slug}.json`;
     try { readFileSync(join(ROOT, fc)); out.push({ file: fc, kind: 'cards', slug, course }); } catch { /* no deck */ }
   }
-  for (const g of ['src/components/**/*.astro', 'src/components/**/*.ts', 'src/pages/**/*.astro', 'src/lib/*.ts', 'src/data/methods.ts', 'src/data/subject-table.mjs', 'src/data/courses.ts', 'src/data/updates.ts']) {
-    for (const f of globSync(g, { cwd: ROOT })) out.push({ file: f, kind: 'code' });
+  for (const g of ['src/components/**/*.astro', 'src/components/**/*.ts', 'src/pages/**/*.astro', 'src/lib/*.ts', 'src/data/*.ts', 'src/data/subject-table.mjs']) {
+    for (const f of globSync(g, { cwd: ROOT })) out.push({ file: f, kind: f.endsWith('.astro') ? 'code' : 'script' });
   }
+  // Site data shown as text: idea names and blurbs on the map and lesson pages, "why read this next" lines.
+  // Only these display fields change; ids, anchors, aliases and search phrases (British readers search too) stay.
+  for (const f of ['src/data/topic-graph.json', 'src/data/lesson-links.json']) out.push({ file: f, kind: 'data' });
   return out;
 }
 
-const FIX = { mdx: fixMdx, cards: fixCardJson, code: fixCode };
+const DISPLAY = /^(\s*"(?:name|short|blurb|adds|why)"\s*:\s*)("(?:[^"\\]|\\.)*")(,?\s*)$/;
+function fixDataJson(src, hits) {
+  return src.split('\n').map((line) => {
+    const m = line.match(DISPLAY);
+    if (!m || !/\s/.test(m[2])) return line;
+    return m[1] + replaceIn(m[2], 0, lockedSpans(m[2]), hits) + m[3];
+  }).join('\n');
+}
+
+// Lines that hold match terms, not prose: method terms and aka lists are matched against lesson text,
+// and the held courses still spell the British way.
+const MATCH_LINE = /^\s*(?:terms|aka|aliases|search|keywords|match)\s*:/;
+const fixScript = (src, hits) => src.split('\n').map((l) => (MATCH_LINE.test(l) ? l : fixStrings(l, hits))).join('\n');
+const FIX = { mdx: fixMdx, cards: fixCardJson, code: fixCode, script: fixScript, data: fixDataJson };
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const mode = process.argv.includes('--apply') ? 'apply' : process.argv.includes('--check') ? 'check' : 'list';
