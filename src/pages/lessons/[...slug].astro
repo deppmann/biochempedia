@@ -1,4 +1,5 @@
 ---
+import { transcriptText } from '../../lib/film-transcript';
 import { SITE_ORIGIN } from '../../lib/site-host.mjs';
 import { filmUploadDate } from '../../lib/film-dates';
 import { render } from 'astro:content';
@@ -237,6 +238,7 @@ const videoLd = (film: { src: string; poster: string; captions?: string; duratio
   uploadDate: filmUploadDate(film, record?.levelUp?.shipped),
   creator: { '@type': 'Person', name: 'Christopher Deppmann', url: `${SITE_ORIGIN}/about/` },
   duration: filmIsoDuration(record?.films.find((f) => f.id === id)?.durationSec ?? film.durationSec),
+  transcript: transcriptText(film.captions),
 });
 const videosLd = [
   ...(ex ? [videoLd(ex, ex.title, filmDescription(ex, lesson.summary), 'explainer')] : []),

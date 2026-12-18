@@ -2,6 +2,10 @@
 import { getCollection } from '../lib/content';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import FilmTranscript from './FilmTranscript.astro';
+import { transcriptText } from '../lib/film-transcript';
+import { filmUploadDate } from '../lib/film-dates';
+import { filmIsoDuration } from '../lib/films';
+import { SITE_ORIGIN } from '../lib/site-host.mjs';
 import { COURSES, courseHref } from '../data/courses';
 import { stageOf } from '../data/stages';
 import { METHOD_LEVELS, METHOD_LEVEL_LABEL, levelOfStage, methodLevels } from '../lib/method-levels.mjs';
@@ -46,10 +50,31 @@ const levelGroups = [...METHOD_LEVELS, undefined]
 const levelAnchor = (lv: string) => `taught-${lv}`;
 const hasGroup = new Set(levelGroups.map((g) => g.lv));
 const levelName = (lv?: string) => (lv ? (METHOD_LEVEL_LABEL as Record<string, string>)[lv] : 'Other');
+/* The film as a schema.org VideoObject with its whole transcript, and a plain Markdown copy of the page
+   (scripts/agent-markdown.mjs), so search engines and AI agents can find and read the film (Chris, 2026-12-18). */
+const abs = (u: string) => new URL(u, SITE_ORIGIN).href;
+const pageUrl = abs(`/methods/${m.slug}/`);
+const videoLd = film ? {
+  '@context': 'https://schema.org',
+  '@type': 'VideoObject',
+  name: film.title,
+  description: `${m.name}: ${m.summary}`,
+  thumbnailUrl: abs(film.poster),
+  contentUrl: abs(film.src),
+  duration: filmIsoDuration(film.durationSec),
+  inLanguage: 'en',
+  isAccessibleForFree: true,
+  isPartOf: { '@type': 'WebPage', name: `${m.name} — Methods library`, url: pageUrl },
+  uploadDate: filmUploadDate(film),
+  creator: { '@type': 'Person', name: 'Christopher Deppmann', url: abs('/about/') },
+  transcript: transcriptText(film.captions),
+} : undefined;
 const related = listedMethods().filter((o) => o.slug !== m.slug && o.category === m.category).slice(0, 6);
 ---
 
-<BaseLayout title={`${m.name} — Methods — STEMhop`} description={m.summary}>
+<BaseLayout title={`${m.name} — Methods — STEMhop`} description={m.summary} jsonLd={videoLd}
+  ogImage={film?.poster}
+  alternates={film ? [{ type: 'text/markdown', href: `/methods/${m.slug}.md`, title: 'This method page as plain Markdown' }] : []}>
   <section class="wrap method-hero">
     <p class="eyebrow"><a href="/methods/">Methods library</a> · {CATEGORY_LABELS[m.category]}</p>
     <h1>{m.name}</h1>
