@@ -180,7 +180,7 @@ export type Outcome = { ok: true; name?: string } | { ok: false; error: string }
 
 function passkeyError(e: unknown): string {
   const name = (e as { name?: string })?.name;
-  if (name === 'NotAllowedError' || name === 'AbortError') return 'Cancelled, or the passkey prompt timed out.';
+  if (name === 'NotAllowedError' || name === 'AbortError') return 'Canceled, or the passkey prompt timed out.';
   if (name === 'InvalidStateError') return 'This device already has a passkey for this account.';
   if (name === 'NotSupportedError') return 'This browser cannot use passkeys.';
   return 'The passkey did not work. Please try again.';

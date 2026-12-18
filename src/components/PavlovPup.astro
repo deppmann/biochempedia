@@ -5,6 +5,10 @@
  * three taps a bowl of food comes with the bell; after that the bell comes alone and the dog drools
  * anyway, and the note says why: classical conditioning. Tap again and it walks on. The count of
  * pairings lasts for the visit (sessionStorage), so the dog stays trained from page to page.
+ * The rest of the lesson (heartbeat idea, 2026-12-17): keep ringing the bell alone and the drool
+ * shrinks to nothing (extinction). Ring too soon after that and nothing happens; ring after a rest
+ * (REST_MS) and the drool comes back once, smaller (spontaneous recovery), with a link to the part
+ * of the Classical Conditioning lesson that teaches it. The next tap starts the dog over.
  * Like the water bear: aria-hidden and out of the tab order, a small extra for whoever scrolls to
  * the bottom. Under reduced motion it stands still and the bell does not swing.
  */
@@ -44,18 +48,57 @@
   const pup = document.querySelector<HTMLElement>('[data-pavlov-pup]');
   const note = pup?.querySelector<HTMLElement>('[data-pp-note]');
   const KEY = 'stemhop:pavlov';
+  const REST_KEY = 'stemhop:pavlov-rest';
   const PAIRINGS = 3;
-  const count = () => { try { return Number(sessionStorage.getItem(KEY)) || 0; } catch { return 0; } };
+  /* After the pairings: the bell alone, the drool each time (1 = full). The last one is extinction. */
+  const FADE = [1, 0.7, 0.4, 0.15, 0];
+  const EXTINCT = PAIRINGS + FADE.length;
+  const REST_MS = 20000;
+  const LESSON = '/lessons/classical-conditioning/#elaborate-when-a-learned-response-fades';
+  const read = (k: string) => { try { return Number(sessionStorage.getItem(k)) || 0; } catch { return 0; } };
+  const save = (k: string, v: number) => { try { sessionStorage.setItem(k, String(v)); } catch { /* not kept */ } };
+  const say = (text: string, link = false) => {
+    if (!note) return;
+    note.textContent = text;
+    if (link) {
+      const a = document.createElement('a');
+      a.href = LESSON; a.tabIndex = -1; a.textContent = 'How a learned response fades →';
+      a.addEventListener('click', (e) => e.stopPropagation());
+      note.append(' ', a);
+    }
+  };
   pup?.addEventListener('click', () => {
     if (pup.classList.contains('is-stop')) { pup.classList.remove('is-stop', 'with-food'); return; }
-    const n = count() + 1;
-    try { sessionStorage.setItem(KEY, String(n)); } catch { /* not kept */ }
-    const food = n <= PAIRINGS;
-    pup.classList.toggle('with-food', food);
+    let n = read(KEY);
+    let drool = 1;
+    if (n >= EXTINCT) {
+      // Extinguished. Too soon: the bell does nothing. After a rest: the response comes back once, smaller.
+      if (Date.now() - read(REST_KEY) < REST_MS) {
+        drool = 0;
+        say('Still no drool. Let it rest a while, then ring again.');
+      } else {
+        drool = 0.5;
+        n = -1; // the next tap starts over with the bowl
+        say('After a rest, the bell works again, a little: spontaneous recovery.', true);
+      }
+    } else {
+      n += 1;
+      if (n <= PAIRINGS) say(`Bell, then food. Pairing ${n} of ${PAIRINGS}.`);
+      else {
+        drool = FADE[n - PAIRINGS - 1];
+        const k = n - PAIRINGS;
+        say(k === 1 ? 'Just the bell, and it drools anyway: classical conditioning. Tap to walk on.'
+          : drool > 0 ? 'Bell alone again, no food. Less drool each time.'
+          : 'Bell alone, no drool at all: extinction. Let it rest a while, then ring again.');
+        if (drool === 0) save(REST_KEY, Date.now());
+      }
+    }
+    save(KEY, n < 0 ? 0 : n);
+    pup.style.setProperty('--pp-drool', String(drool));
+    pup.classList.toggle('with-food', n > 0 && n <= PAIRINGS);
+    // A long note past the middle of the screen reads leftward, so it is not cut off at the edge.
+    pup.classList.toggle('note-left', pup.getBoundingClientRect().left > window.innerWidth / 2);
     pup.classList.add('is-stop');
-    if (note) note.textContent = food
-      ? `Bell, then food. Pairing ${n} of ${PAIRINGS}.`
-      : 'Just the bell, and it drools anyway: classical conditioning. Tap to walk on.';
   });
 </script>
 
@@ -92,7 +135,7 @@
   .pp-walk.is-stop .pp-tail { animation-duration: 0.18s; }
   .pp-walk.is-stop .pp-bell { opacity: 1; animation: ppRing 0.25s ease-in-out 4 alternate; }
   .pp-walk.with-food .pp-bowl { opacity: 1; }
-  .pp-walk.is-stop .pp-drool { opacity: 1; transform: scaleY(1); }
+  .pp-walk.is-stop .pp-drool { opacity: min(1, calc(var(--pp-drool, 1) * 4)); transform: scaleY(var(--pp-drool, 1)); }
   @keyframes ppRing { from { transform: rotate(-22deg); } to { transform: rotate(22deg); } }
 
   .pp-note {
@@ -101,6 +144,8 @@
     opacity: 0; transition: opacity 0.25s ease;
   }
   .pp-walk.is-stop .pp-note { opacity: 1; }
+  .pp-walk.note-left .pp-note { left: auto; right: calc(100% + 4px); }
+  .pp-note a { color: var(--psy-accent, var(--ddp-color-accent)); text-underline-offset: 2px; }
 
   @media (prefers-reduced-motion: reduce) {
     .pp-walk { animation: none; left: var(--ddp-space-6); }
