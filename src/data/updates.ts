@@ -42,6 +42,8 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
+  { date: '2026-12-18', kind: 'quality', title: 'New flashcards for AP Psychology', prs: [724, 725, 726, 727, 728],
+    text: 'Flashcards for 26 AP Psychology lessons now cover the terms those lessons gained this week, from the reflex arc and theory of mind to the halo effect, and older cards in rewritten sections were checked against the lessons as they now read. A few lessons that grew now show a slightly longer reading time.' },
   { date: '2026-12-17', kind: 'media', title: 'Immunoprecipitation film remade', prs: [701],
     text: 'In the methods library, the film on immunoprecipitation and binding assays is remade to teach the method more clearly.' },
   { date: '2026-12-17', kind: 'quality', title: 'More on social psychology and personality in AP Psychology', prs: [717],
