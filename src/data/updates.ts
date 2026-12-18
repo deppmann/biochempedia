@@ -42,6 +42,8 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
+  { date: '2026-12-17', kind: 'quality', title: 'More on development and learning in AP Psychology', prs: [716],
+    text: 'The AP Psychology development and learning lessons gained imprinting, the visual cliff, theory of mind, the zone of proximal development and scaffolding, the imaginary audience, identity statuses, menopause, higher-order conditioning and counterconditioning, superstitious behavior, instinctive drift, learned helplessness, latent learning and insight, telegraphic speech and the classic language areas, with seven new practice questions and five new questions on research design.' },
   { date: '2026-12-17', kind: 'quality', title: 'More on memory and thinking in AP Psychology', prs: [712],
     text: 'The AP Psychology cognition lessons gained change blindness, apparent movement, mnemonics, the spacing and serial position effects, context-dependent and state-dependent memory, infantile amnesia, executive functions, the gambler’s and sunk-cost fallacies, achievement and aptitude tests, stereotype threat and mindsets, with seven new practice questions and five new questions on research design.' },
   { date: '2026-12-17', kind: 'quality', title: 'More on the brain and senses in AP Psychology', prs: [711],
