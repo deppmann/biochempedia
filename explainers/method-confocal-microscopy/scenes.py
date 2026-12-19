@@ -1,922 +1,1576 @@
-"""Slicing Thick Tissue With Light. All diagrams are schematic.
+# =============================================================================
+# PLAN — "Confocal Microscopy, From Sharp Slices to Controls"
+#
+# COLOUR MAP (one colour per concept for the entire film):
+#   C_LASER  = #4A90FF  (cobalt blue)   -> laser excitation light only
+#   C_CELL   = #28C7A8  (teal)          -> the cell's label, outline, and glow
+#   C_SPECK  = #FF7A59  (coral)         -> the specks' label, glow, and blocks
+#   C_ACID   = #B47CFF  (purple)        -> outlines of digestive compartments
+#   C_TISSUE = #8B93A1  (neutral grey)  -> tissue block and apparatus
+#   C_GOLD   = #D4A843  (gold)          -> attention/selection outlines, depth
+#                                          line, level badge, answer highlight
+#   C_WARN   = #FF5C5C  (red)           -> warning tag / crossed-out knife
+#   C_OK     = #83C167  (green)         -> check mark on dark unstained control
+#
+# SHARED WORLD:
+#   A thick translucent GREY tissue block (schematic cross-section) holding a
+#   branched TEAL cell at middle depth and CORAL specks scattered above, inside,
+#   and below it. Optical scenes sit this block beneath a thin-lens + pinhole
+#   barrier + detector built from the thin-lens equation (1/f = 1/so + 1/si).
+#
+# PER-SCENE MOTION (what changes on screen and what drives it):
+#   s00_hook         : Ordinary lens lowers over tissue; out-of-focus TEAL/CORAL
+#                      glow swells across the cell; '?' pops beside block.
+#   s01_title        : Standard TitleCard (Methods Library).
+#   s02_g7_sheets    : Block slides left as clear sheets build; top-down inset
+#                      flattens them; GOLD rim steps sheet-by-sheet highlighting
+#                      one crisp layer at a time; 3D stack assembles beside it.
+#   s03_hs_laser     : Hex hops to High school; test BLUE patch lights one tag;
+#                      computed hourglass BLUE cone sweeps focal depth while tags
+#                      inside the cone glow inversely with distance from focus.
+#   s04_hs_pinhole   : Thin-lens ray bundles propagate from focused speck (hits
+#                      pinhole waist, passes to detector) vs. above/below specks
+#                      (converge before/after barrier, mostly blocked).
+#   s04b_hs_section  : Focal spot scans across layer filling pixel-by-pixel
+#                      optical section; knife icon crossed out; GOLD depth line
+#                      steps down through 4 depths stacking 4 finite slices.
+#   s05_hs_uses      : Slice stack feeds 3 schematic clause icons one by one:
+#                      nerve branch, layered leaf, cell with glowing dots.
+#   s06_col_stack    : Hex hops to College; zoom on TEAL cell; flat top-down
+#                      projection overlaps outer speck; GOLD depth bar sweeps
+#                      showing brightness peak per speck; 3D outline excludes
+#                      outer speck ('not counted') & highlights inner volume.
+#   s07_col_predict  : Two volume-scaled TEAL cells (B = 2^(1/3) linear scale of
+#                      A) with 4 and 6 equal CORAL blocks populate with volume
+#                      labels and the predict question card.
+#   s08_pause        : PredictPause holds both cells, labels, question, and ring.
+#   s09_col_ratio    : GOLD highlights Cell A; formula writes; '4 ÷ 100 = 4%' and
+#                      '6 ÷ 200 = 3%' build token by token; '4%' gets GOLD box.
+#   s10_grad_controls: Hex hops to Graduate; unstained GRAY tissue shows nearly
+#                      dark (check) then uneven tissue autofluorescence grows
+#                      ('background signal', warning tag).
+#   s10b_grad_acid   : Acid-sensitive dashed CORAL specks appear; speck inside
+#                      PURPLE acidic compartment brightens; dark inner speck
+#                      gets GOLD ring ('uptake uncertain').
+#   s11_grad_limits  : Fixed-tissue snapshot freezes with '?' beside inner speck;
+#                      zoom to cell edge shows finite GOLD depth band over soft
+#                      TEAL boundary with overlapping CORAL speck ('inside uncertain').
+#   s12_grad_enabled : Three schematic clause icons pop in: neuron branch with
+#                      two stimulation sites, cell with cargo, vessel junctions.
+#   s13_close        : Corner badge expands to full HopLadder (here=3) while s04
+#                      pinhole optics animate live at right; 4 rungs fill on cues.
+#   s14_end          : Standard EndCard with exact take-home line.
+# =============================================================================
 
-Color map (shared patch-clamp palette):
-BLUE   microscope glass and the second eye's fluorescence
-GREY   tissue support, barriers and reference lines
-GREEN  labelled cells and their optical sections
-RED    the first eye's fluorescence, including the out-of-plane speck
-YELLOW illumination, measured signal and stimulation
-PURPLE digestive compartments and junctions
-GOLD   study credits and the prediction cue
-"""
+import numpy as np
 from bp_parts import *
-from bp_style import EndCard
+from bp_ladder import HopLadder
 
-PURPLE = "#B58CD9"
-TISSUE_TOP = "#304555"
-TISSUE_FACE = "#263747"
-TISSUE_EDGE = "#566B80"
-QUESTION = "How does the stack show the speck is outside?"
+# ------------------------------------------------------------------ Palette
+C_LASER = "#4A90FF"
+C_CELL = "#28C7A8"
+C_SPECK = "#FF7A59"
+C_ACID = "#B47CFF"
+C_TISSUE = GREY
+C_GOLD = GOLD
+C_WARN = "#FF5C5C"
+C_OK = GREEN
 
-# All views share the same specimen coordinates. z is height within the specimen.
-OPEN = (0.0, -0.44, 1.14)
-OPTICAL = (-1.62, -1.28, 0.83)
-DETAIL = (0.0, 0.03, 1.0)
-PIN_X = OPTICAL[0]
-LENS_Y, PIN_Y, DETECTOR_Y = 1.73, 2.51, 3.25
-FOCUS_Z = -0.04
-SPECK = (0.08, 0.06, 0.56)
-BRANCHES = (
-    ((-0.36, 0.02, 0.02), (-1.33, 0.43, 0.13), (-2.43, 1.16, 0.37), (-3.19, 1.46, 0.78)),
-    ((-1.33, 0.43, 0.13), (-1.96, 1.46, 0.56), (-1.96, 2.02, 0.93)),
-    ((-2.43, 1.16, 0.37), (-2.84, 0.76, 0.53), (-3.47, 0.59, 0.69)),
-    ((-0.30, -0.30, -0.08), (-1.40, -0.92, -0.29), (-2.04, -1.75, -0.39), (-2.89, -1.90, -0.23)),
-    ((-1.40, -0.92, -0.29), (-2.22, -0.52, -0.80), (-3.40, -0.38, -0.96)),
-    ((0.36, 0.24, 0.03), (1.49, 0.71, 0.18), (2.18, 1.17, 0.41), (3.25, 1.75, 0.62)),
-    ((1.49, 0.71, 0.18), (1.94, 1.65, -0.45), (2.36, 1.95, -0.63)),
-    ((2.18, 1.17, 0.41), (2.96, 1.38, 0.93), (3.43, 1.24, 1.13)),
-    ((0.30, -0.35, -0.10), (1.24, -1.17, -0.39), (2.06, -1.66, -0.50), (3.28, -1.66, -0.22)),
-    ((1.24, -1.17, -0.39), (1.67, -1.99, -0.89), (2.30, -2.01, -1.07)),
-    ((2.06, -1.66, -0.50), (2.84, -1.26, -1.07), (3.48, -0.94, -1.14)),
-)
-OUTER = (
-    (SPECK, RED, 0.12), ((-3.6, -1.4, 1.12), BLUE, 0.11), ((-2.5, 1.6, 1.23), RED, 0.13),
-    ((-1.28, -1.35, 0.91), BLUE, 0.08), ((1.42, 1.69, 1.23), BLUE, 0.13),
-    ((2.68, -1.31, 1.19), RED, 0.12), ((3.37, 1.02, -0.02), BLUE, 0.11),
-    ((-3.50, 1.60, -0.68), BLUE, 0.08), ((-2.42, -1.47, -1.32), RED, 0.12),
-    ((-0.65, 1.49, -1.18), RED, 0.09), ((0.63, -1.70, -1.21), BLUE, 0.11),
-    ((2.43, 1.10, -1.24), RED, 0.12), ((3.42, -1.38, -1.02), BLUE, 0.09),
-    ((-2.86, 0.49, 0.01), RED, 0.08), ((2.90, 0.28, -0.10), BLUE, 0.09),
-)
-INNER = (
-    ((-0.42, 0.11, -0.09), RED, 0.08), ((-0.17, 0.28, 0.05), RED, 0.075),
-    ((-0.08, -0.17, -0.11), BLUE, 0.075), ((0.31, -0.24, 0.07), RED, 0.07),
-    ((0.57, -0.02, -0.04), RED, 0.075), ((0.39, 0.19, 0.17), BLUE, 0.07),
-)
+LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
 
 
-def xy(x, y):
-    return np.array([x, y, 0.0])
+# ------------------------------------------------------------------ Level badge
+def level_badge(level_index=0):
+    """Mini HopLadder in the top-left safe box (x -6.3..-3.6, y 1.7..3.5).
+
+    Same size, rails, rungs, Hex, and label position in every scene that shows it.
+    Returns a VGroup with attributes:
+      .rung_y(i), .stand(i), .hex, .gold, .label, .level_index
+    """
+    x_lad = -6.00
+    half = 0.21
+    y0 = 2.02
+    dy = 0.36
+    rung_y = lambda i: y0 + i * dy
+
+    rails = VGroup(*[
+        Line([x_lad + s * half, y0 - 0.14, 0], [x_lad + s * half, rung_y(3) + 0.34, 0],
+             color=TEXT, stroke_width=3.2)
+        for s in (-1, 1)
+    ])
+    rungs = VGroup(*[
+        Line([x_lad - half, rung_y(i), 0], [x_lad + half, rung_y(i), 0],
+             color=TEXT, stroke_width=4.2)
+        for i in range(4)
+    ])
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
+        m.layout_ok = True
+
+    gold = Line([x_lad - half * 0.85, rung_y(level_index), 0],
+                [x_lad + half * 0.85, rung_y(level_index), 0],
+                color=C_GOLD, stroke_width=4.8)
+    gold.layout_ok = True
+
+    hexm = hex_mascot(0.32)
+    hexm.layout_ok = True
+
+    def stand(i):
+        return np.array([x_lad, rung_y(i) + hexm.height / 2 + 0.03, 0.0])
+
+    hexm.move_to(stand(level_index))
+
+    label = T(LEVEL_NAMES[level_index], size=32, color=C_GOLD, weight=BOLD)
+    # Fit inside x <= -3.6 if wide (e.g. "High school")
+    if label.width > 1.95:
+        label.scale(1.95 / label.width)
+    label.move_to([-5.60, 2.58, 0], aligned_edge=LEFT)
+    label.layout_ok = True
+
+    g = VGroup(rails, rungs, gold, hexm, label)
+    g.rails = rails
+    g.rungs = rungs
+    g.gold = gold
+    g.hex = hexm
+    g.label = label
+    g.rung_y = rung_y
+    g.stand = stand
+    g.level_index = level_index
+    return g
 
 
-def project(point, view, angle=0.0, top=False):
-    x, y, z = point
-    c, s = np.cos(angle), np.sin(angle)
-    u, v = c * x - s * y, s * x + c * y
-    cx, cy, scale = view
-    return xy(cx + scale * (u + (0 if top else 0.37 * v)),
-              cy + scale * (v if top else 0.49 * v + z))
+def badge_hop(scene, badge, new_level, run_time=0.6):
+    """Hex hops up one rung in a short arc, gold moves up, level name swaps."""
+    up = new_level > badge.level_index
+    old_label = badge.label
+    new_label = T(LEVEL_NAMES[new_level], size=32, color=C_GOLD, weight=BOLD)
+    if new_label.width > 1.95:
+        new_label.scale(1.95 / new_label.width)
+    new_label.move_to([-5.60, 2.58, 0], aligned_edge=LEFT)
+    new_label.layout_ok = True
 
-
-def face(points, color, opacity=1, stroke=TISSUE_EDGE, width=1.7):
-    return Polygon(*points, stroke_color=stroke, stroke_width=width,
-                   fill_color=color, fill_opacity=opacity)
-
-
-def filament(points, color, width=4, opacity=1):
-    path = VMobject(stroke_color=color, stroke_width=width, stroke_opacity=opacity)
-    path.set_points_as_corners(points)
-    return path
-
-
-def light_path(points, color, width=3, opacity=1):
-    return VGroup(filament(points, color, width * 3.5, opacity * 0.16),
-                  filament(points, color, width, opacity))
-
-
-def speck(point, color, radius=0.10, power=1.0):
-    return VGroup(
-        Dot(point, radius=radius * 2.6, color=color, fill_opacity=power * 0.10),
-        Dot(point, radius=radius * 1.65, color=color, fill_opacity=power * 0.26),
-        Dot(point, radius=radius, color=color, fill_opacity=power),
+    scene.play(
+        badge.hex.animate(path_arc=(-0.9 if up else 0.9)).move_to(badge.stand(new_level)),
+        badge.gold.animate.move_to([badge.gold.get_center()[0], badge.rung_y(new_level), 0]),
+        swap(old_label, new_label, run_time=run_time),
+        run_time=run_time,
+        rate_func=smooth,
     )
+    scene.play(badge.hex.animate.shift(DOWN * 0.04), rate_func=there_and_back, run_time=0.14)
+    badge.remove(old_label)
+    badge.add(new_label)
+    badge.label = new_label
+    badge.level_index = new_level
 
 
-def plane_corners(view, z, angle=0):
-    return [project(p, view, angle) for p in
-            [(-4.0, -2.12, z), (4.0, -2.12, z), (4.0, 2.12, z), (-4.0, 2.12, z)]]
+# ------------------------------------------------------------------ Shared builders
+def set_cell_opacity(cell, op):
+    """Set cell opacity without accidentally filling open curved branch VMobjects."""
+    cell.soma.set_stroke(opacity=op).set_fill(opacity=0.20 * op)
+    for b in cell.branches:
+        b.set_stroke(opacity=op).set_fill(opacity=0.0)
+    return cell
 
 
-def tissue_shell(view):
-    a, b, c, d = plane_corners(view, 1.49)
-    e, f, g, h = plane_corners(view, -1.49)
-    return VGroup(
-        face([e, f, b, a], TISSUE_FACE, 0.90),
-        face([f, g, c, b], "#334b59", 0.9),
-        face([a, b, c, d], TISSUE_TOP, 0.75),
-        Line(e, h, color=TISSUE_EDGE, stroke_width=1.4),
-        Line(h, g, color=TISSUE_EDGE, stroke_width=1.4),
-        Line(d, h, color=TISSUE_EDGE, stroke_width=1.4),
-    )
-
-
-def cell(view, angle=0, top=False, intensity=1):
-    point = lambda p: project(p, view, angle, top)
-    scale = view[2]
-    body = Ellipse(width=1.65 * scale, height=(1.34 if top else 0.96) * scale,
-                   stroke_color=GREEN, stroke_width=2.5, stroke_opacity=intensity,
-                   fill_color=GREEN, fill_opacity=0.60 * intensity).move_to(point((0, 0, 0)))
-    body_glow = body.copy().scale(1.22).set_stroke(width=0).set_fill(GREEN, 0.15 * intensity)
+def branched_cell(center=ORIGIN, scale=1.0, stroke_width=4.5, fill_opacity=0.22, color=C_CELL):
+    """Schematic branched cell centered at `center` (not a molecular structure)."""
+    c = np.array(center, dtype=float)
+    soma = Ellipse(width=1.45 * scale, height=0.82 * scale,
+                   stroke_color=color, stroke_width=stroke_width,
+                   fill_color=color, fill_opacity=fill_opacity).move_to(c)
+    # Four organic curved branches extending outward
+    specs = [
+        ([0.55, 0.22], [1.15, 0.50], [1.58, 0.34]),
+        ([0.62, -0.14], [1.20, -0.35], [1.62, -0.58]),
+        ([-0.55, 0.20], [-1.12, 0.48], [-1.52, 0.70]),
+        ([-0.60, -0.16], [-1.18, -0.45], [-1.62, -0.30]),
+    ]
     branches = VGroup()
-    for branch in BRANCHES:
-        for index, (p, q) in enumerate(zip(branch, branch[1:])):
-            width = (13 if abs(branch[0][0]) < 0.5 else 7)
-            width = max(2.7, width * (0.64 ** index)) * scale
-            branches.add(light_path([point(p), point(q)], GREEN, width, 0.90 * intensity))
-    return VGroup(branches, body_glow, body)
+    for p0, p1, p2 in specs:
+        pts = [c + np.array([p[0], p[1], 0.0]) * scale for p in (p0, p1, p2)]
+        b = VMobject(stroke_color=color, stroke_width=stroke_width * 0.85, fill_opacity=0)
+        b.set_points_smoothly(pts)
+        branches.add(b)
+    # Small side twig on top-right branch
+    twig = VMobject(stroke_color=color, stroke_width=stroke_width * 0.65, fill_opacity=0)
+    twig.set_points_smoothly([
+        c + np.array([1.08, 0.45, 0.0]) * scale,
+        c + np.array([1.22, 0.74, 0.0]) * scale,
+        c + np.array([1.40, 0.88, 0.0]) * scale,
+    ])
+    branches.add(twig)
+    g = VGroup(soma, branches)
+    g.soma = soma
+    g.branches = branches
+    return g
 
 
-def emitters(view, items=OUTER, angle=0, top=False, power=1.0):
-    return VGroup(*(speck(project(p, view, angle, top), c, r * view[2], power)
-                    for p, c, r in items))
+def make_specks(center, width, height, seed=7):
+    """Fixed-seed CORAL specks scattered above, inside, and below the middle cell."""
+    rng = np.random.default_rng(seed)
+    c = np.array(center, dtype=float)
+    # Deterministic relative layout covering above, inside, and below
+    rel = [
+        (-0.34, 0.34), (0.04, 0.36), (0.33, 0.30),     # above
+        (-0.18, 0.02), (0.14, -0.02), (0.36, 0.08),    # middle / inside
+        (-0.30, -0.32), (0.02, -0.35), (0.28, -0.28),  # below
+    ]
+    dots = VGroup()
+    for rx, ry in rel:
+        jitter_x = rng.uniform(-0.02, 0.02)
+        jitter_y = rng.uniform(-0.02, 0.02)
+        pos = c + np.array([(rx + jitter_x) * width, (ry + jitter_y) * height, 0.0])
+        d = Dot(pos, radius=0.105, color=C_SPECK, stroke_width=0)
+        dots.add(d)
+    return dots
 
 
-def specimen(view):
-    return VGroup(tissue_shell(view), cell(view), emitters(view))
+def tissue_block(center=(0, -0.35, 0), width=6.6, height=4.1, cell_scale=1.05, seed=7):
+    """The carried-over schematic thick GREY tissue block with TEAL cell + CORAL specks."""
+    c = np.array(center, dtype=float)
+    box = RoundedRectangle(
+        corner_radius=0.18, width=width, height=height,
+        stroke_color=C_TISSUE, stroke_width=3.2,
+        fill_color=C_TISSUE, fill_opacity=0.14,
+    ).move_to(c)
+    cell = branched_cell(c, scale=cell_scale, stroke_width=4.5, fill_opacity=0.20)
+    specks = make_specks(c, width * 0.88, height * 0.84, seed=seed)
+    # Soft faint tissue texture lines (horizontal depth hints, static)
+    g = VGroup(box, cell, specks)
+    g.box = box
+    g.cell = cell
+    g.specks = specks
+    return g
 
 
-def label(text, x, y, color=TEXT, size=30):
-    return T(text, size, color).move_to(xy(x, y))
+def lens_icon(center, width=2.2, height=0.38, color=C_TISSUE):
+    """Simple biconvex schematic lens icon."""
+    c = np.array(center, dtype=float)
+    top_arc = ArcBetweenPoints(c + LEFT * width / 2, c + RIGHT * width / 2, angle=-0.38)
+    bot_arc = ArcBetweenPoints(c + LEFT * width / 2, c + RIGHT * width / 2, angle=0.38)
+    pts = list(top_arc.points) + list(reversed(bot_arc.points))
+    lens = Polygon(*[np.array([p[0], p[1], 0.0]) for p in pts[::4]],
+                   stroke_color=color, stroke_width=3.0,
+                   fill_color=color, fill_opacity=0.22)
+    lens.move_to(c)
+    return lens
 
 
-def haze(view, radius, strength):
-    """Defocus spreads each emitter's light across a wider disk."""
-    scatter = VGroup()
-    for p, color, r in OUTER[1:13]:
-        pos = project((p[0] * 0.85, p[1] * 0.55, p[2] * 0.55), view)
-        for factor, alpha in [(1.0, 0.044), (0.8, 0.047), (0.57, 0.059), (0.36, 0.079), (0.19, 0.13)]:
-            scatter.add(Dot(pos, radius=radius * factor * (0.92 + r), color=color,
-                            fill_opacity=alpha * strength))
-    return scatter
+def pinhole_apparatus(center_x=0.0, y_tissue=-1.85, tissue_w=5.8, tissue_h=2.15,
+                      y_lens=-0.05, y_barrier=1.65, y_det=2.65, gap=0.32):
+    """Grouped schematic confocal optical column: tissue, lens, barrier+pinhole, detector.
+
+    Thin-lens geometry: f = (y_lens - y_tissue) * (y_barrier - y_lens) / (y_barrier - y_tissue)
+    so an in-focus speck at y_tissue images EXACTLY onto y_barrier (the pinhole).
+    """
+    box = RoundedRectangle(
+        corner_radius=0.14, width=tissue_w, height=tissue_h,
+        stroke_color=C_TISSUE, stroke_width=2.8,
+        fill_color=C_TISSUE, fill_opacity=0.13,
+    ).move_to([center_x, y_tissue, 0])
+
+    lens = lens_icon([center_x, y_lens, 0], width=2.7, height=0.36, color=C_TISSUE)
+    bar_w = 1.9
+    left_bar = Line([center_x - bar_w, y_barrier, 0], [center_x - gap / 2, y_barrier, 0],
+                    color=C_TISSUE, stroke_width=10)
+    right_bar = Line([center_x + gap / 2, y_barrier, 0], [center_x + bar_w, y_barrier, 0],
+                     color=C_TISSUE, stroke_width=10)
+    barrier = VGroup(left_bar, right_bar)
+
+    det_box = RoundedRectangle(
+        corner_radius=0.1, width=1.6, height=0.62,
+        stroke_color=C_TISSUE, stroke_width=3.0,
+        fill_color=C_TISSUE, fill_opacity=0.18,
+    ).move_to([center_x, y_det, 0])
+    det_lbl = T("detector", size=24, color=TEXT).move_to(det_box)
+    detector = VGroup(det_box, det_lbl)
+
+    so = y_lens - y_tissue
+    si = y_barrier - y_lens
+    f = (so * si) / (so + si)
+
+    g = VGroup(box, lens, barrier, detector)
+    g.box = box
+    g.lens = lens
+    g.barrier = barrier
+    g.detector = detector
+    g.det_box = det_box
+    g.x = center_x
+    g.y_tissue = y_tissue
+    g.y_lens = y_lens
+    g.y_barrier = y_barrier
+    g.y_det = y_det
+    g.gap = gap
+    g.f = f
+    return g
 
 
-def objective(x, y):
-    return VGroup(
-        Ellipse(width=3.05, height=0.44, fill_color=BLUE, fill_opacity=0.29,
-                stroke_color=BLUE, stroke_width=2.6).move_to(xy(x, y)),
-        Line(xy(x - 1.24, y), xy(x + 1.24, y), stroke_color=BLUE,
-             stroke_width=1.4, stroke_opacity=0.5),
-    )
+def thin_lens_rays(app, y_source, x_source=None, n_rays=5, lens_half=1.05,
+                   color=C_SPECK, width=3.0, opacity=0.9):
+    """Compute rays from (x_source, y_source) through app's thin lens to barrier/detector.
 
+    Returns (rays_group, transmitted_fraction) computed geometrically from pinhole gap.
+    """
+    cx = app.x if x_source is None else x_source
+    so = app.y_lens - y_source
+    if so <= app.f + 0.05:
+        si = 100.0
+    else:
+        si = 1.0 / (1.0 / app.f - 1.0 / so)
+    y_img = app.y_lens + si
+    # Image x from magnification m = -si / so
+    dx = cx - app.x
+    x_img = app.x - (si / so) * dx
 
-def aperture():
-    bars = VGroup()
-    for sign in (-1, 1):
-        bars.add(RoundedRectangle(width=2.21, height=0.27, corner_radius=0.055,
-                                  stroke_color=GREY, stroke_width=1.8,
-                                  fill_color="#546579", fill_opacity=1)
-                 .move_to(xy(PIN_X + sign * 1.23, PIN_Y)))
-    detector = RoundedRectangle(width=1.22, height=0.36, corner_radius=0.08,
-                                stroke_color=BLUE, stroke_width=2,
-                                fill_color=BLUE, fill_opacity=0.20).move_to(xy(PIN_X, DETECTOR_Y))
-    return VGroup(bars, detector)
-
-
-def section(view, z, sharp=True):
-    """A plane and the labelled material that intersects this z slice."""
-    pane = face(plane_corners(view, z), "#34736b", 0.57,
-                stroke=TEAL, width=2.8)
-    if not sharp:
-        return pane
-    signal = VGroup()
-    step = 0.19
-    for branch in BRANCHES:
-        for a, b in zip(branch, branch[1:]):
-            a, b = np.array(a), np.array(b)
-            delta = b[2] - a[2]
-            if abs(delta) < 1e-6:
-                if abs(a[2] - z) <= step:
-                    signal.add(light_path([project(a, view), project(b, view)], GREEN, 5))
-                continue
-            lo, hi = sorted(((z - step - a[2]) / delta, (z + step - a[2]) / delta))
-            lo, hi = max(0, lo), min(1, hi)
-            if hi > lo:
-                a2, b2 = a + (b - a) * lo, a + (b - a) * hi
-                a2[2] = b2[2] = z
-                signal.add(light_path([project(a2, view), project(b2, view)], GREEN, 5))
-    if abs(z) < 0.48:
-        width = 1.47 * np.sqrt(1 - (z / 0.48) ** 2)
-        signal.add(Ellipse(width=width * view[2], height=width * 0.53 * view[2],
-                           stroke_color=GREEN, stroke_width=2, fill_color=GREEN,
-                           fill_opacity=0.78).move_to(project((0, 0, z), view)))
-    for point, color, radius in OUTER + INNER:
-        distance = abs(z - point[2])
-        if distance < 0.19:
-            signal.add(speck(project((*point[:2], z), view), color, radius * view[2],
-                             power=1 - 2.4 * distance))
-    return VGroup(pane, signal)
-
-
-def illumination(x, z):
-    focal = project((x, 0, z), OPTICAL)
-    left, right = xy(PIN_X - 0.65, LENS_Y), xy(PIN_X + 0.65, LENS_Y)
-    source = xy(-5.91, 2.18)
-    return VGroup(
-        light_path([source, xy(PIN_X - 0.22, LENS_Y + 0.07), focal], YELLOW, 2.5),
-        face([left, right, focal], YELLOW, 0.10, stroke=YELLOW, width=0.9),
-        speck(focal, YELLOW, 0.12),
-    )
-
-
-def focused_return(x, z):
-    focal = project((x, 0, z), OPTICAL)
-    pin = xy(PIN_X, PIN_Y)
-    rays = [light_path([focal, xy(PIN_X + dx, LENS_Y), pin,
-                        xy(PIN_X - 0.33 * dx, DETECTOR_Y)], GREEN, 2.2)
-            for dx in (-0.83, 0.83)]
-    return VGroup(*rays, speck(xy(PIN_X, DETECTOR_Y), GREEN, 0.10))
-
-
-def rejected_return():
     rays = VGroup()
-    for index, spread in [(2, -1), (10, 1)]:
-        point, color, _ = OUTER[index]
-        focal = project(point, OPTICAL)
-        launch = xy(PIN_X + spread * 0.93, LENS_Y)
-        near = xy(PIN_X + spread * 0.49, PIN_Y - 0.145)
-        far = xy(PIN_X + spread * 2.17, PIN_Y - 0.145)
-        rays.add(face([focal, launch, far, near], color, 0.10, stroke=color, width=1.15))
-        for k in (0.12, 0.49, 0.87):
-            rays.add(light_path([focal, launch + RIGHT * (k - 0.5) * 0.34,
-                                  interpolate(near, far, k)], color, 2, 0.67))
-    return rays
+    passed = 0
+    for u in np.linspace(-1.0, 1.0, n_rays):
+        xl = app.x + u * lens_half
+        p0 = np.array([cx, y_source, 0.0])
+        p1 = np.array([xl, app.y_lens, 0.0])
+        # Parametric line from p1 through (x_img, y_img) to y_barrier
+        t_bar = (app.y_barrier - app.y_lens) / (y_img - app.y_lens)
+        x_bar = xl + t_bar * (x_img - xl)
+        p2 = np.array([x_bar, app.y_barrier, 0.0])
+
+        is_in = abs(x_bar - app.x) <= app.gap / 2 + 0.015
+        if is_in:
+            passed += 1
+            t_det = (app.y_det - 0.31 - app.y_lens) / (y_img - app.y_lens)
+            x_det = xl + t_det * (x_img - xl)
+            p3 = np.array([x_det, app.y_det - 0.31, 0.0])
+            ray = VMobject(stroke_color=color, stroke_width=width, stroke_opacity=opacity, fill_opacity=0)
+            ray.set_points_as_corners([p0, p1, p2, p3])
+        else:
+            ray = VMobject(stroke_color=color, stroke_width=width * 0.85,
+                           stroke_opacity=opacity * 0.85, fill_opacity=0)
+            ray.set_points_as_corners([p0, p1, p2])
+        rays.add(ray)
+    return rays, passed / n_rays
 
 
-def optical_world():
-    return VGroup(specimen(OPTICAL), objective(PIN_X, LENS_Y), aperture())
+def flat_sheet(center, w=2.9, h=1.05, skew=0.55, stroke_color=C_TISSUE,
+               stroke_width=2.2, fill_opacity=0.09, fill_color=TEXT):
+    """Parallelogram representing a clear plastic sheet in perspective."""
+    c = np.array(center, dtype=float)
+    pts = [
+        c + np.array([-w / 2 - skew / 2, -h / 2, 0]),
+        c + np.array([w / 2 - skew / 2, -h / 2, 0]),
+        c + np.array([w / 2 + skew / 2, h / 2, 0]),
+        c + np.array([-w / 2 + skew / 2, h / 2, 0]),
+    ]
+    return Polygon(*pts, stroke_color=stroke_color, stroke_width=stroke_width,
+                   fill_color=fill_color, fill_opacity=fill_opacity)
 
 
-def return_labels():
-    return VGroup(label("Pinhole", 1.76, PIN_Y, BLUE),
-                  label("Detector", 0.42, DETECTOR_Y, BLUE),
-                  label("Out-of-focus light", 2.79, 1.60, RED))
+def simple_volume_cell(center, scale=1.0, n_blocks=4, seed=11, color=C_CELL, speck_color=C_SPECK):
+    """Rebuilt 3D-look cell model with equal-sized CORAL volume blocks inside."""
+    c = np.array(center, dtype=float)
+    # 3D-feeling layered rounded blob (outer shell + inner depth oval)
+    outer = Ellipse(width=2.15 * scale, height=1.65 * scale,
+                    stroke_color=color, stroke_width=4.0,
+                    fill_color=color, fill_opacity=0.18).move_to(c)
+    inner = Ellipse(width=1.65 * scale, height=1.18 * scale,
+                    stroke_color=color, stroke_width=1.8, stroke_opacity=0.45,
+                    fill_color=color, fill_opacity=0.10).move_to(c + np.array([0.08 * scale, 0.08 * scale, 0]))
+    lobe = Ellipse(width=1.0 * scale, height=0.82 * scale,
+                   stroke_color=color, stroke_width=3.2,
+                   fill_color=color, fill_opacity=0.15).move_to(c + np.array([0.62 * scale, 0.42 * scale, 0]))
+    # Equal-sized CORAL blocks (same world size regardless of cell scale!)
+    rng = np.random.default_rng(seed)
+    offsets = [
+        (-0.42, 0.16), (0.04, 0.24), (0.38, -0.10), (-0.18, -0.26),
+        (0.08, -0.02), (-0.48, -0.14), (0.48, 0.28),
+    ]
+    blocks = VGroup()
+    for i in range(n_blocks):
+        ox, oy = offsets[i]
+        jitter = np.array([rng.uniform(-0.02, 0.02), rng.uniform(-0.02, 0.02), 0.0])
+        b = RoundedRectangle(
+            corner_radius=0.05, width=0.28, height=0.28,
+            stroke_color=speck_color, stroke_width=2.0,
+            fill_color=speck_color, fill_opacity=0.88,
+        ).move_to(c + np.array([ox, oy, 0.0]) * scale + jitter)
+        blocks.add(b)
+    g = VGroup(outer, lobe, inner, blocks)
+    g.outer = outer
+    g.lobe = lobe
+    g.blocks = blocks
+    return g
 
 
-def reconstructed(view, angle=0, outer=True):
-    return VGroup(cell(view, angle), emitters(view, INNER, angle),
-                  emitters(view, OUTER if outer else (), angle, power=0.85))
+# ==================================================================
+# SCENES
+# ==================================================================
 
+class S00Hook(SpokenScene):
+    """Hook: hazy tissue block under an ordinary microscope, then '?'."""
 
-def prediction_world():
-    world = VGroup(tissue_shell(DETAIL), section(DETAIL, -1.26, False),
-                   section(DETAIL, FOCUS_Z, False), cell(DETAIL),
-                   emitters(DETAIL, OUTER[:1]))
-    return world
-
-
-def compartments(view, color=PURPLE, fill=0.58):
-    return VGroup(*(Ellipse(width=w * view[2], height=h * view[2], stroke_width=3,
-                             stroke_color=color, fill_color=color, fill_opacity=fill)
-                    .move_to(project(p, view)) for p, w, h in [
-        ((-0.27, 0.10, -0.045), 0.58, 0.37), ((0.43, -0.04, 0.025), 0.51, 0.34),
-    ]))
-
-
-class S01Hook(SpokenScene):
     def construct(self):
-        block = specimen(OPEN)
-        tag = scope_tag(size=28, color=TEXT)
-        self.add(block, tag)
-        self.at("glowing speck")
-        marker = Circle(radius=0.38, color=RED, stroke_width=3).move_to(project(SPECK, OPEN))
-        close_view = (0.43, -0.13, 1.21)
-        self.play(Create(marker), run_time=0.40)
-        self.play(Transform(block, specimen(close_view)),
-                  marker.animate.move_to(project(SPECK, close_view)), run_time=1.20)
-        self.at("just sitting behind")
-        self.play(Transform(block, specimen(OPEN)),
-                  marker.animate.scale(0.76).move_to(project(SPECK, OPEN)), run_time=1.66)
-        self.at("under an ordinary")
-        lens = objective(0, 3.12)
-        self.play(FadeOut(marker), FadeIn(lens, shift=DOWN * 0.18), run_time=0.72)
-        self.at("thick glowing tissue")
-        mist = haze(OPEN, 1.12, 1.22)
-        self.play(FadeIn(mist, scale=0.72), run_time=2.28)
-        self.at("from layers above")
-        rays = VGroup(*(light_path([project(p, OPEN), xy(end, 2.92)], c, 1.9, 0.66)
-                        for (p, c, _), end in zip([OUTER[i] for i in (2, 4, 8, 11)], (-0.9, 0.6, -0.52, 0.95))))
-        self.play(LaggedStart(*[Create(ray) for ray in rays], lag_ratio=0.20), run_time=2.12)
-        self.at("collapsing depth")
-        blur = haze(OPEN, 1.70, 1.5)
-        self.play(FadeOut(rays), Transform(mist, blur), run_time=1.58)
+        tb = tissue_block(center=(0.0, -0.35, 0), width=7.2, height=4.5, cell_scale=1.22, seed=7)
+        tag = scope_tag("schematic")
+        self.add(tag)
+
+        # Build tissue block & cell immediately so frame 0 is full & clear
+        self.play(FadeIn(tb.box), FadeIn(tb.cell), FadeIn(tb.specks), run_time=0.65)
+
+        # Ordinary microscope lens enters above on 'ordinary microscope'
+        lens = lens_icon([0.0, 2.55, 0], width=3.1, height=0.45, color=C_TISSUE)
+        lens_lbl = T("ordinary microscope", size=28, color=TEXT).next_to(lens, UP, buff=0.18)
+        self.at("ordinary microscope")
+        self.play(FadeIn(lens, shift=DOWN * 0.25), FadeIn(lens_lbl), run_time=0.7)
+
+        # Haze grows dynamically from out-of-focus specks & cell glow (smooth Gaussian field, no hard disks)
+        haze_t = ValueTracker(0.0)
+
+        # Build a continuous RGBA Gaussian haze image sized to the tissue block
+        img_w, img_h = 360, 225
+        bw, bh = 7.1, 4.4
+        cx0, cy0 = tb.box.get_center()[0], tb.box.get_center()[1]
+        xs = np.linspace(cx0 - bw / 2, cx0 + bw / 2, img_w)[None, :]
+        ys = np.linspace(cy0 + bh / 2, cy0 - bh / 2, img_h)[:, None]
+
+        # Diffuse teal haze field from cell soma + branches
+        cell_cx, cell_cy = tb.cell.soma.get_center()[0], tb.cell.soma.get_center()[1]
+        teal_field = 0.72 * np.exp(-(((xs - cell_cx) / 1.85) ** 2 + ((ys - cell_cy) / 1.05) ** 2))
+        for br in tb.cell.branches:
+            pts = br.get_points()[::max(1, len(br.get_points()) // 6)]
+            for p in pts:
+                teal_field += 0.14 * np.exp(-(((xs - p[0]) / 0.85) ** 2 + ((ys - p[1]) / 0.65) ** 2))
+        teal_field = np.clip(teal_field, 0.0, 1.0)
+
+        # Diffuse coral haze field from out-of-focus specks (above & below middle depth)
+        coral_field = np.zeros((img_h, img_w), dtype=float)
+        for i, sp in enumerate(tb.specks):
+            sx, sy = sp.get_center()[:2]
+            if i in (3, 4, 5):
+                # In-focus middle specks: tight subtle softness
+                coral_field += 0.25 * np.exp(-(((xs - sx) / 0.34) ** 2 + ((ys - sy) / 0.34) ** 2))
+            else:
+                # Out-of-focus specks: broad smooth Gaussian smear fading to 0
+                coral_field += 0.78 * np.exp(-(((xs - sx) / 0.82) ** 2 + ((ys - sy) / 0.72) ** 2))
+        coral_field = np.clip(coral_field, 0.0, 1.0)
+
+        # Soft vignette so haze never forms a hard cut at the tissue block edge
+        edge_x = np.clip(1.0 - np.maximum(0.0, (np.abs(xs - cx0) / (bw / 2) - 0.78) / 0.22), 0.0, 1.0)
+        edge_y = np.clip(1.0 - np.maximum(0.0, (np.abs(ys - cy0) / (bh / 2) - 0.78) / 0.22), 0.0, 1.0)
+        vignette = edge_x * edge_y
+
+        # Combine teal (#28C7A8) and coral (#FF7A59) weighted by intensity
+        teal_rgb = np.array([0x28, 0xC7, 0xA8], dtype=float)
+        coral_rgb = np.array([0xFF, 0x7A, 0x59], dtype=float)
+        w_t = teal_field * 0.55
+        w_c = coral_field * 0.70
+        w_sum = np.maximum(w_t + w_c, 1e-6)
+        rgb = (w_t[..., None] * teal_rgb + w_c[..., None] * coral_rgb) / w_sum[..., None]
+        alpha_base = np.clip((w_t + w_c) * vignette * 0.72, 0.0, 0.70)
+
+        haze_arr = np.zeros((img_h, img_w, 4), dtype=np.uint8)
+        haze_arr[..., :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+        haze_arr[..., 3] = np.clip(alpha_base * 255, 0, 255).astype(np.uint8)
+
+        haze_img = ImageMobject(haze_arr)
+        haze_img.set_resampling_algorithm(RESAMPLING_ALGORITHMS["linear"])
+        haze_img.scale_to_fit_width(bw)
+        haze_img.move_to([cx0, cy0, 0])
+        haze_img.set_opacity(0.0)
+        haze_img.set_z_index(1)
+        haze_img.layout_ok = True
+        self.add(haze_img)
+
+        # Blurred soft-stroke duplicate of the teal cell (so the cell itself looks hazy!)
+        cell_blur_specs = [(26, 0.14), (16, 0.22), (9, 0.30)]
+        cell_blur = VGroup()
+        for sw, op in cell_blur_specs:
+            cp = tb.cell.copy()
+            cp.soma.set_stroke(width=sw, opacity=0.0).set_fill(opacity=0.0)
+            for b in cp.branches:
+                b.set_stroke(width=sw * 0.85, opacity=0.0).set_fill(opacity=0.0)
+            cp.set_z_index(1)
+            cp.layout_ok = True
+            cell_blur.add(cp)
+        self.add(cell_blur)
+
+        # Keep cell & specks layered neatly; dim crisp edges as haze grows
+        tb.cell.set_z_index(2)
+        tb.specks.set_z_index(2)
+
+        def sync_blur(m, dt):
+            v = haze_t.get_value()
+            haze_img.set_opacity(v)
+            for cp, (_, op) in zip(cell_blur, cell_blur_specs):
+                cp.soma.set_stroke(opacity=op * v).set_fill(opacity=0.05 * v)
+                for b in cp.branches:
+                    b.set_stroke(opacity=op * v).set_fill(opacity=0.0)
+
+        blur_drv = Mobject()
+        blur_drv.add_updater(sync_blur)
+        self.add(blur_drv)
+
+        self.at("thick slice")
+        self.play(
+            haze_t.animate.set_value(1.0),
+            tb.cell.soma.animate.set_stroke(opacity=0.28).set_fill(opacity=0.08),
+            *[b.animate.set_stroke(opacity=0.28).set_fill(opacity=0.0) for b in tb.cell.branches],
+            *[tb.specks[i].animate.set_opacity(0.35) for i in (0, 1, 2, 6, 7, 8)],
+            run_time=2.4,
+            rate_func=smooth,
+        )
+        blur_drv.clear_updaters()
+
+        # '?' chip pops beside the hazy block on 'How can scientists see'
+        q_chip = chip("?", color=C_GOLD, size=56, pad=0.32, fill_opacity=0.22).move_to([4.65, 0.2, 0])
+        self.at("How can scientists see")
+        self.play(FadeIn(q_chip, scale=0.6), run_time=0.55)
+        self.play(q_chip.animate.scale(1.1), rate_func=there_and_back, run_time=0.6)
+
         self.finish()
 
 
-class S02Title(TitleCard):
-    LESSON = "Confocal Microscopy"
-    TITLE = "Slicing Thick Tissue With Light"
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "Confocal Microscopy, From Sharp Slices to Controls"
+
+
+class S02G7Sheets(SpokenScene):
+    """Grade 7: tissue block slides left, clear sheets stack, overlay mixes,
+    GOLD rim selects each layer, and a 3D stack builds beside it."""
 
     def construct(self):
-        backdrop = VGroup(specimen(OPEN), objective(0, 3.12), haze(OPEN, 1.70, 1.5))
-        dimmed = backdrop.copy().fade(0.65)
-        shade = Rectangle(width=11.5, height=1.83, stroke_width=0,
-                          fill_color=BG, fill_opacity=1).move_to(xy(0, 0.18))
-        title = T(self.TITLE, 49, font=TITLE_FONT).move_to(xy(0, 0.31))
-        rule = Line(xy(-0.61, -0.27), xy(0.61, -0.27), stroke_color=GOLD, stroke_width=3)
-        self.add(backdrop)
-        self.play(Transform(backdrop, dimmed), FadeIn(shade), run_time=0.27)
-        self.play(FadeIn(title), GrowFromCenter(rule), run_time=0.40)
-        self.wait(0.80)
-        self.play(FadeOut(title), FadeOut(rule), run_time=0.27)
-        self.play(FadeOut(shade), Transform(backdrop, VGroup(specimen(OPEN), objective(0, 3.12),
-                                                              haze(OPEN, 1.70, 1.5))),
-                  run_time=0.26)
+        badge = level_badge(0)
+        tag = scope_tag("schematic")
+        tb = tissue_block(center=(0.0, -0.35, 0), width=7.2, height=4.5, cell_scale=1.22, seed=7)
+        self.add(badge, tag, tb)
 
+        # Slide hazy block left and shrink slightly
+        self.play(tb.animate.scale(0.50).move_to([-4.35, -0.55, 0]), run_time=1.3, rate_func=smooth)
 
-class S03Pinhole(SpokenScene):
-    def construct(self):
-        block = specimen(OPEN)
-        mist = haze(OPEN, 1.70, 1.5)
-        lens = objective(0, 3.12)
-        self.add(block, mist, lens, scope_tag(size=28, color=TEXT))
-        self.at("a confocal microscope")
-        self.play(Transform(block, specimen(OPTICAL)), Transform(lens, objective(PIN_X, LENS_Y)),
-                  FadeOut(mist), run_time=1.53)
-        pin = aperture()
-        labels = return_labels()
-        self.at("clears that blur")
-        self.play(FadeIn(pin, shift=DOWN * 0.13), run_time=0.82)
-        self.at("with a pinhole")
-        self.play(FadeIn(labels[0]), run_time=0.48)
-        self.at("fluorescent dyes")
-        chosen = emitters(OPTICAL, OUTER[-2:], power=1)
-        self.play(FadeIn(chosen, scale=0.65), run_time=0.70)
-        self.play(Indicate(block[1], color=GREEN, scale_factor=1.025), run_time=2.15)
-        self.at("a focused laser")
-        x = ValueTracker(-2.8)
-        pane = section(OPTICAL, FOCUS_Z, False)
-        beam = always_redraw(lambda: illumination(x.get_value(), FOCUS_Z))
-        laser_label = label("Laser", -5.45, 2.61, YELLOW)
-        self.play(FadeIn(pane), FadeIn(beam), FadeIn(laser_label), run_time=0.65)
-        signal = always_redraw(lambda: VGroup(*(
-            speck(project(p, OPTICAL), color, 1.4 * radius,
-                  power=np.exp(-((p[0] - x.get_value()) / 0.56) ** 2))
-            for p, color, radius in [*OUTER[-2:], ((0, 0, FOCUS_Z), GREEN, 0.19)]
-        )))
-        self.add(beam, signal)
-        self.play(x.animate.set_value(2.36), FadeOut(chosen), run_time=2.77, rate_func=linear)
-        self.remove(signal)
-        self.at("light from the focal spot")
-        accepted = always_redraw(lambda: focused_return(x.get_value(), FOCUS_Z))
-        self.play(FadeIn(accepted), FadeOut(laser_label), run_time=0.72)
-        self.play(x.animate.set_value(0), run_time=1.49, rate_func=smooth)
-        self.at("right at the pinhole")
-        self.play(FadeIn(labels[1]), run_time=0.51)
-        self.at("light from other depths")
-        rejected = rejected_return()
-        self.play(LaggedStart(*[Create(ray) for ray in rejected], lag_ratio=0.12), run_time=2.40)
-        self.at("most hits the barrier")
-        self.play(FadeIn(labels[2]), Indicate(pin[0], color=GREY, scale_factor=1.035),
-                  run_time=1.1)
+        # Build 4 clear sheets at center with separate teal/coral drawings
+        n_sheets = 4
+        sy0 = -1.65
+        sdy = 0.88
+        cx = -0.2
+        sheets = VGroup()
+        drawings = VGroup()
+        for i in range(n_sheets):
+            yc = sy0 + i * sdy
+            sh = flat_sheet([cx, yc, 0], w=2.75, h=0.92, skew=0.45,
+                            stroke_color=C_TISSUE, stroke_width=2.0, fill_opacity=0.07)
+            dw = VGroup()
+            if i == 0:
+                dw.add(Dot([cx - 0.65, yc - 0.08, 0], radius=0.09, color=C_SPECK),
+                       Dot([cx + 0.55, yc + 0.12, 0], radius=0.09, color=C_SPECK))
+            elif i == 1:
+                dw.add(Ellipse(width=1.05, height=0.40, stroke_color=C_CELL, stroke_width=3.5,
+                               fill_color=C_CELL, fill_opacity=0.14).move_to([cx - 0.1, yc, 0]))
+                dw.add(Dot([cx + 0.15, yc - 0.05, 0], radius=0.08, color=C_SPECK))
+            elif i == 2:
+                br1 = Line([cx - 0.85, yc + 0.15, 0], [cx - 0.25, yc + 0.02, 0], color=C_CELL, stroke_width=3.5)
+                br2 = Line([cx + 0.25, yc - 0.02, 0], [cx + 0.88, yc + 0.18, 0], color=C_CELL, stroke_width=3.5)
+                dw.add(br1, br2, Dot([cx - 0.45, yc - 0.12, 0], radius=0.09, color=C_SPECK))
+            else:
+                dw.add(Dot([cx - 0.25, yc + 0.08, 0], radius=0.09, color=C_SPECK),
+                       Dot([cx + 0.72, yc - 0.08, 0], radius=0.09, color=C_SPECK))
+            sheets.add(sh)
+            drawings.add(dw)
+
+        self.at("Picture a stack")
+        self.play(
+            LaggedStart(*[FadeIn(VGroup(sheets[i], drawings[i]), shift=UP * 0.2) for i in range(n_sheets)],
+                        lag_ratio=0.18),
+            run_time=1.8,
+        )
+
+        # Top-down tangled overlay inset on 'Looking through them mixes'
+        inset_box = RoundedRectangle(corner_radius=0.12, width=2.85, height=2.25,
+                                     stroke_color=C_TISSUE, stroke_width=2.6,
+                                     fill_color=BG, fill_opacity=0.92).move_to([4.15, -0.35, 0])
+        inset_lbl = T("mixed view", size=24, color=TEXT).next_to(inset_box, UP, buff=0.15)
+        mixed = VGroup()
+        for i in range(n_sheets):
+            cp = drawings[i].copy().move_to(inset_box.get_center() + np.array([0, (i - 1.5) * 0.06, 0]))
+            cp.set_opacity(0.62)
+            mixed.add(cp)
+        inset = VGroup(inset_box, inset_lbl, mixed)
+
+        self.at("Looking through them mixes")
+        self.play(FadeIn(inset_box), FadeIn(inset_lbl),
+                  LaggedStart(*[TransformFromCopy(drawings[i], mixed[i]) for i in range(n_sheets)], lag_ratio=0.1),
+                  run_time=1.5)
+
+        # Step GOLD rim sheet by sheet, crisp/bright on selected, dim on others
+        gold_rim = flat_sheet([cx, sy0, 0], w=2.75, h=0.92, skew=0.45,
+                              stroke_color=C_GOLD, stroke_width=4.8, fill_opacity=0.0)
+        self.at("makes one layer clearer")
+        self.play(
+            FadeIn(gold_rim),
+            *[drawings[j].animate.set_opacity(1.0 if j == 0 else 0.22) for j in range(n_sheets)],
+            run_time=0.55,
+        )
+        for i in range(1, n_sheets):
+            self.play(
+                gold_rim.animate.move_to([cx, sy0 + i * sdy, 0]),
+                *[drawings[j].animate.set_opacity(1.0 if j == i else 0.22) for j in range(n_sheets)],
+                run_time=0.52,
+            )
+
+        # Reconstructed 3D picture replaces the overlay inset on 'build a picture with depth'
+        rx, ry = 4.15, -0.35
+        recon_lbl = T("3D picture", size=26, color=C_CELL, weight=BOLD).move_to([rx, 1.55, 0])
+
+        # Perspective 3D bounding cube (reconstructed volume, clearly distinct from flat sheets)
+        bw, bh, dx, dy = 2.45, 2.35, 0.50, 0.42
+        front_rect = Polygon(
+            [rx - bw / 2, ry - bh / 2, 0],
+            [rx + bw / 2, ry - bh / 2, 0],
+            [rx + bw / 2, ry + bh / 2, 0],
+            [rx - bw / 2, ry + bh / 2, 0],
+            stroke_color=C_TISSUE, stroke_width=2.0, stroke_opacity=0.65,
+            fill_color=C_CELL, fill_opacity=0.05,
+        )
+        back_rect = Polygon(
+            [rx - bw / 2 + dx, ry - bh / 2 + dy, 0],
+            [rx + bw / 2 + dx, ry - bh / 2 + dy, 0],
+            [rx + bw / 2 + dx, ry + bh / 2 + dy, 0],
+            [rx - bw / 2 + dx, ry + bh / 2 + dy, 0],
+            stroke_color=C_TISSUE, stroke_width=1.4, stroke_opacity=0.35,
+            fill_opacity=0.0,
+        )
+        cube_edges = VGroup(
+            back_rect,
+            *[Line(front_rect.get_vertices()[k], back_rect.get_vertices()[k],
+                   color=C_TISSUE, stroke_width=1.4, stroke_opacity=0.4) for k in range(4)],
+            front_rect,
+        )
+        for m in cube_edges:
+            m.layout_ok = True
+
+        # Reconstructed 3D branched cell (depth-shaded back shadow + crisp soma + front branches)
+        vol_c = np.array([rx + 0.15, ry - 0.02, 0.0])
+        cell_back = branched_cell(center=vol_c + np.array([0.22, 0.18, 0.0]), scale=0.66,
+                                  stroke_width=3.0, fill_opacity=0.14)
+        set_cell_opacity(cell_back, 0.35)
+        cell_front = branched_cell(center=vol_c, scale=0.70, stroke_width=4.2, fill_opacity=0.30)
+        # Reconstructed 3D depth rings connecting back & front soma
+        soma_mid = Ellipse(width=0.98, height=0.55, stroke_color=C_CELL, stroke_width=2.2,
+                           stroke_opacity=0.55, fill_color=C_CELL, fill_opacity=0.18).move_to(
+            vol_c + np.array([0.11, 0.09, 0.0])
+        )
+        recon_cell = VGroup(cell_back, soma_mid, cell_front)
+
+        # Reconstructed CORAL specks positioned in 3D depth (with subtle drop-stems to show depth)
+        speck_specs = [
+            # (x, y, z_depth_label_offset, radius)
+            (vol_c[0] - 0.55, vol_c[1] + 0.85, 0.12, 0.10),   # top layer
+            (vol_c[0] + 0.52, vol_c[1] + 0.72, 0.10, 0.095),
+            (vol_c[0] + 0.16, vol_c[1] + 0.02, 0.00, 0.105),  # inside cell
+            (vol_c[0] - 0.32, vol_c[1] - 0.05, 0.00, 0.095),
+            (vol_c[0] - 0.25, vol_c[1] - 0.82, -0.10, 0.095), # bottom layer
+            (vol_c[0] + 0.60, vol_c[1] - 0.74, -0.10, 0.09),
+        ]
+        recon_specks = VGroup()
+        stems = VGroup()
+        for sx, sy, _, sr in speck_specs:
+            d = Dot([sx, sy, 0], radius=sr, color=C_SPECK, stroke_width=1.2, stroke_color=TEXT)
+            recon_specks.add(d)
+            st = DashedLine([sx, sy - sr, 0], [sx, ry - bh / 2 + 0.18, 0],
+                            color=C_SPECK, stroke_width=1.1, stroke_opacity=0.28, dash_length=0.07)
+            st.layout_ok = True
+            stems.add(st)
+
+        # Clean in-place build (no sliding sheets crossing through the middle stack!)
+        self.at("build a picture with depth")
+        self.play(FadeOut(inset), FadeIn(recon_lbl), FadeIn(cube_edges), run_time=0.45)
+        self.play(
+            FadeIn(recon_specks[4:], shift=UP * 0.08),
+            FadeIn(stems[4:]),
+            run_time=0.35,
+        )
+        self.play(
+            FadeIn(cell_back, shift=UP * 0.08),
+            FadeIn(soma_mid, shift=UP * 0.08),
+            FadeIn(cell_front, shift=UP * 0.08),
+            FadeIn(recon_specks[2:4], shift=UP * 0.08),
+            run_time=0.55,
+        )
+        self.play(
+            FadeIn(recon_specks[:2], shift=UP * 0.08),
+            FadeIn(stems[:2]),
+            run_time=0.35,
+        )
+
         self.finish()
 
 
-class S04Stack(SpokenScene):
+class S03HsLaser(SpokenScene):
+    """High school: Hex hops up; dyes tag structures; test patch lights one tag;
+    computed BLUE hourglass cone focuses on one depth and lights tags in cone."""
+
     def construct(self):
-        world = optical_world()
-        tags = return_labels()
-        rejected = rejected_return()
-        beam = illumination(0, FOCUS_Z)
-        accepted = focused_return(0, FOCUS_Z)
-        pane = section(OPTICAL, FOCUS_Z, False)
-        self.add(world, pane, beam, accepted, rejected, tags, scope_tag(size=28, color=TEXT))
-        self.at("rejecting out of focus")
-        self.play(FadeOut(rejected), FadeOut(tags[2]),
-                  pane.animate.set_fill("#246c59", opacity=0.86), run_time=1.60)
-        sharp = section(OPTICAL, FOCUS_Z)
-        self.at("yields a sharp")
-        self.play(FadeIn(sharp), FadeOut(pane), run_time=0.96)
-        optical = label("Optical section", 3.95, 2.03, GREEN)
-        self.at("optical section")
-        self.play(FadeIn(optical), sharp[0].animate.set_fill("#4c9782", opacity=0.88),
-                  run_time=0.72)
-        self.play(sharp[0].animate.set_fill("#34736b", opacity=0.57), run_time=1.08)
+        badge = level_badge(0)
+        tag = scope_tag("schematic")
+        tb = tissue_block(center=(0.15, -0.55, 0), width=6.6, height=4.15, cell_scale=1.08, seed=7)
+        # Start tags dim until lit (keep branches unfilled!)
+        set_cell_opacity(tb.cell, 0.32)
+        tb.specks.set_opacity(0.32)
+        self.add(badge, tag, tb)
 
-        stack_view = (4.48, -0.50, 0.41)
-        slices = []
-        self.at("it slices thick tissue")
-        first_view = (stack_view[0], stack_view[1] + 1.63 * 0.64 - FOCUS_Z * stack_view[2], stack_view[2])
-        first = section(first_view, FOCUS_Z)
-        self.play(TransformFromCopy(sharp, first), run_time=2.7)
-        slices.append(first)
-        self.at("step the focus deeper")
-        stack = label("Optical stack", 3.95, 2.03, GREEN)
-        self.play(swap(optical, stack, 0.64), FadeOut(tags), FadeOut(accepted), run_time=0.64)
-        for depth, height in ((-0.43, 0.56), (-0.84, -0.51), (-1.27, -1.58)):
-            self.play(Transform(sharp, section(OPTICAL, depth)), Transform(beam, illumination(0, depth)),
-                      run_time=0.78)
-            # Move the actual fluorescent section into the reconstruction stack.
-            duplicate = sharp.copy()
-            target_view = (stack_view[0], stack_view[1] + height * 0.64 - depth * stack_view[2], stack_view[2])
-            self.play(Transform(duplicate, section(target_view, depth)), run_time=0.92)
-            slices.append(duplicate)
+        # Hop from Grade 7 to High school on FIRST spoken words
+        self.at("fluorescent dyes tag")
+        badge_hop(self, badge, 1, run_time=0.6)
 
-        self.at("software rebuilds")
-        model_label = label("3D reconstruction", 0, 2.95, GREEN)
-        right_view = (3.70, -0.43, 0.62)
-        model = reconstructed(right_view)
-        self.play(FadeOut(world), FadeOut(beam), FadeOut(sharp), FadeOut(stack),
-                  *[sheet.animate.move_to(xy(3.70, -0.43)).set_opacity(0)
-                    for sheet in slices], FadeIn(model), run_time=1.18)
-        theta = ValueTracker(0)
-        live = always_redraw(lambda: reconstructed((3.70 * (1 - theta.get_value() / 0.46),
-                                                     -0.43, 0.62 + 1.17 * theta.get_value()),
-                                                    angle=theta.get_value()))
-        self.remove(model, *slices)
-        self.add(live)
-        self.play(FadeIn(model_label), theta.animate.set_value(0.46), run_time=2.55)
+        dye_lbl = T("fluorescent dye", size=26, color=C_CELL).next_to(tb.box, RIGHT, buff=0.22).shift(UP * 1.1)
+        dye_lbl2 = T("tag chosen targets", size=24, color=C_SPECK).next_to(dye_lbl, DOWN, buff=0.18).align_to(dye_lbl, LEFT)
+        self.play(FadeIn(dye_lbl), FadeIn(dye_lbl2), run_time=0.55)
+
+        # Small test patch of BLUE light brightens one speck then leaves
+        test_sp = tb.specks[4]
+        patch = Circle(radius=0.38, stroke_color=C_LASER, stroke_width=2.5,
+                       fill_color=C_LASER, fill_opacity=0.32).move_to(test_sp.get_center() + LEFT * 0.9)
+        self.at("glow when lit")
+        self.play(FadeIn(patch), run_time=0.2)
+        self.play(patch.animate.move_to(test_sp.get_center()), test_sp.animate.set_opacity(1.0).scale(1.2), run_time=0.65)
+        self.play(patch.animate.shift(RIGHT * 1.1).set_opacity(0.0), test_sp.animate.set_opacity(0.32).scale(1 / 1.2), run_time=0.65)
+        self.remove(patch)
+
+        # Double-cone BLUE laser beam entering from above to a tight focal spot
+        self.at("focuses on a tiny spot")
+        self.play(FadeOut(dye_lbl), FadeOut(dye_lbl2), run_time=0.3)
+
+        # Focus the beam on a real focal speck inside the middle layer (speck 4 or center)
+        cx = tb.box.get_center()[0]
+        y_top = tb.box.get_top()[1] + 0.55
+        y_bot = tb.box.get_bottom()[1] - 0.1
+        y_foc = ValueTracker(tb.box.get_center()[1])
+        slope = 0.52
+
+        # Helper: sample polyline points and split into segments that lie inside the cone
+        def lit_cell_segments(yf):
+            seg_group = VGroup()
+
+            def add_curve_in_cone(pts, sw):
+                cur = []
+                for p in pts:
+                    px, py = p[0], p[1]
+                    cone_hw = max(0.08, abs(py - yf) * slope)
+                    if abs(px - cx) <= cone_hw and y_bot <= py <= y_top:
+                        cur.append([px, py, 0.0])
+                    else:
+                        if len(cur) >= 2:
+                            m = VMobject(stroke_color=C_CELL, stroke_width=sw,
+                                         stroke_opacity=0.98, fill_opacity=0.0)
+                            m.set_points_as_corners(cur)
+                            m.layout_ok = True
+                            seg_group.add(m)
+                        cur = []
+                if len(cur) >= 2:
+                    m = VMobject(stroke_color=C_CELL, stroke_width=sw,
+                                 stroke_opacity=0.98, fill_opacity=0.0)
+                    m.set_points_as_corners(cur)
+                    m.layout_ok = True
+                    seg_group.add(m)
+
+            # Sample soma ellipse densely
+            soma_pts = [tb.cell.soma.point_from_proportion(t) for t in np.linspace(0, 1, 80)]
+            add_curve_in_cone(soma_pts, 5.2)
+            for b in tb.cell.branches:
+                b_pts = [b.point_from_proportion(t) for t in np.linspace(0, 1, 40)]
+                add_curve_in_cone(b_pts, 4.4)
+            return seg_group
+
+        # Upper/lower cone polygons + depth line + focal spot + lit cell segments ONLY inside cone
+        def make_cone():
+            yf = y_foc.get_value()
+            w_top = max(0.08, (y_top - yf) * slope)
+            w_bot = max(0.08, (yf - y_bot) * slope)
+            upper = Polygon(
+                [cx - w_top, y_top, 0], [cx + w_top, y_top, 0],
+                [cx + 0.05, yf, 0], [cx - 0.05, yf, 0],
+                stroke_color=C_LASER, stroke_width=2.0,
+                fill_color=C_LASER, fill_opacity=0.22,
+            )
+            lower = Polygon(
+                [cx - 0.05, yf, 0], [cx + 0.05, yf, 0],
+                [cx + w_bot, y_bot, 0], [cx - w_bot, y_bot, 0],
+                stroke_color=C_LASER, stroke_width=1.6,
+                fill_color=C_LASER, fill_opacity=0.14,
+            )
+            depth_ln = DashedLine(
+                [tb.box.get_left()[0], yf, 0], [tb.box.get_right()[0], yf, 0],
+                color=C_GOLD, stroke_width=3.0, dash_length=0.14,
+            )
+            lit_segs = lit_cell_segments(yf)
+            spot = Dot([cx, yf, 0], radius=0.12, color=C_LASER, stroke_color=C_GOLD, stroke_width=3.0)
+            g = VGroup(upper, lower, depth_ln, lit_segs, spot)
+            for m in g:
+                m.layout_ok = True
+            return g
+
+        beam = always_redraw(make_cone)
+        laser_lbl = T("laser beam", size=26, color=C_LASER).move_to([cx + 2.55, y_top - 0.05, 0])
+        self.add(beam)
+        # Keep the base cell DIM everywhere outside the cone!
+        self.play(FadeIn(laser_lbl), run_time=0.8)
+
+        # Nearby layers glow inversely with distance from focus inside cone (spot stays on focus, NO snap!)
+        self.at("also crosses nearby layers")
+
+        def update_speck_glow():
+            yf = y_foc.get_value()
+            for sp in tb.specks:
+                sx, sy = sp.get_center()[:2]
+                cone_hw = max(0.08, abs(sy - yf) * slope) + 0.08
+                if abs(sx - cx) <= cone_hw:
+                    dist = abs(sy - yf)
+                    op = float(np.clip(1.0 - 0.34 * dist, 0.32, 1.0))
+                    sp.set_opacity(op)
+                else:
+                    sp.set_opacity(0.22)
+
+        update_speck_glow()
+        # Highlight the upper and lower specks inside the cone progressively (cone stays locked on focus!)
+        cone_sp_indices = []
+        for i, sp in enumerate(tb.specks):
+            sx, sy = sp.get_center()[:2]
+            if abs(sx - cx) <= max(0.08, abs(sy - y_foc.get_value()) * slope) + 0.08:
+                cone_sp_indices.append(i)
+
+        anims = []
+        for i in cone_sp_indices:
+            sp = tb.specks[i]
+            dist = abs(sp.get_center()[1] - y_foc.get_value())
+            target_op = float(np.clip(1.0 - 0.34 * dist, 0.42, 1.0))
+            anims.append(sp.animate.set_opacity(target_op))
+        if anims:
+            self.play(*anims, run_time=0.9, rate_func=smooth)
+            self.play(
+                *[tb.specks[i].animate.scale(1.22) for i in cone_sp_indices],
+                rate_func=there_and_back,
+                run_time=1.3,
+            )
+
         self.finish()
 
 
-class S05PredictQ(SpokenScene):
+class S04HsPinhole(SpokenScene):
+    """High school: thin-lens rays from in-focus speck pass pinhole to detector;
+    rays from above/below specks converge before/after barrier and mostly stop."""
+
     def construct(self):
-        model = reconstructed((0, -0.43, 1.1582), angle=0.46)
-        heading = label("3D reconstruction", 0, 2.95, GREEN)
-        tag = scope_tag(size=28, color=TEXT)
-        self.add(model, heading, tag)
-        world = prediction_world()
-        self.at("test that on")
-        self.play(FadeIn(world, shift=UP * 0.12), FadeOut(model), FadeOut(heading), run_time=1.80)
-        self.at("a red speck")
-        locator = Circle(radius=0.32, color=RED, stroke_width=2.8).move_to(project(SPECK, DETAIL))
-        halo = section(DETAIL, SPECK[2], False).set_fill("#385e72", opacity=0.70)
-        self.play(Create(locator), FadeIn(halo, shift=UP * 0.23), run_time=1.28)
-        self.bring_to_front(world[-1], locator)
-        self.at("touching its outside")
-        self.play(Indicate(world[-1], color=RED, scale_factor=1.20),
-                  halo.animate.set_fill("#5a3c53", opacity=0.42),
-                  locator.animate.scale(1.10), run_time=1.47)
-        self.at("in a flat image")
-        flat_view = (0, 0.05, 1.10)
-        flat = VGroup(
-            face([xy(-5.28, -2.48), xy(5.28, -2.48), xy(5.28, 2.48), xy(-5.28, 2.48)], TISSUE_FACE),
-            cell(flat_view, top=True), emitters(flat_view, OUTER[:1], top=True))
-        flat_label = label("Flat image", 0, 3.06)
-        self.play(FadeOut(locator), FadeOut(halo), FadeOut(world), FadeIn(flat, scale=0.94), run_time=1.04)
-        self.play(FadeIn(flat_label), Indicate(flat[-1], color=RED, scale_factor=1.23), run_time=1.1)
-        self.at("when you step")
-        self.play(FadeOut(flat), FadeOut(flat_label), FadeIn(world, scale=1.03), run_time=1.27)
-        self.at("how can you tell")
-        self.play(FadeOut(tag), FadeIn(question_card(QUESTION, size=33), shift=UP * 0.15),
-                  world[0][0].animate.set_fill("#547888", opacity=0.91), run_time=0.72)
-        self.play(world[0][0].animate.set_fill(TISSUE_FACE, opacity=0.90),
-                  run_time=2.08, rate_func=linear)
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        app = pinhole_apparatus(center_x=0.6, y_tissue=-1.85, tissue_w=5.8, tissue_h=2.15,
+                                y_lens=-0.05, y_barrier=1.65, y_det=2.65, gap=0.34)
+        self.add(badge, tag, app)
+
+        # Specks: in-focus at middle, above focus, below focus (kept near axis so rays stay well inside barrier)
+        sp_mid = Dot([app.x, app.y_tissue, 0], radius=0.11, color=C_SPECK)
+        sp_top = Dot([app.x - 0.18, app.y_tissue + 0.68, 0], radius=0.10, color=C_SPECK).set_opacity(0.65)
+        sp_bot = Dot([app.x + 0.18, app.y_tissue - 0.68, 0], radius=0.10, color=C_SPECK).set_opacity(0.65)
+        self.add(sp_mid, sp_top, sp_bot)
+
+        pin_lbl = T("pinhole", size=26, color=TEXT).move_to([app.x + 2.75, app.y_barrier, 0])
+        self.at("tiny opening")
+        self.play(FadeIn(pin_lbl, shift=LEFT * 0.2), run_time=0.55)
+
+        # In-focus ray bundle passes through pinhole into detector
+        rays_mid, _ = thin_lens_rays(app, y_source=app.y_tissue, x_source=app.x,
+                                     n_rays=5, lens_half=0.95, color=C_SPECK, width=3.4, opacity=0.95)
+        self.at("focus spot")
+        self.play(LaggedStart(*[Create(r) for r in rays_mid], lag_ratio=0.06), run_time=1.3)
+        self.play(app.det_box.animate.set_fill(C_SPECK, opacity=0.45), run_time=0.5)
+
+        # Shared focus gold rings & dashed line on 'shared focus names confocal'
+        r1 = Circle(radius=0.22, color=C_GOLD, stroke_width=3.8).move_to([app.x, app.y_tissue, 0])
+        r2 = Circle(radius=0.22, color=C_GOLD, stroke_width=3.8).move_to([app.x, app.y_barrier, 0])
+        conf_lbl = T("confocal = same focus", size=26, color=C_GOLD, weight=BOLD).move_to([app.x - 3.65, 0.25, 0])
+        conn = DashedLine(r1.get_left(), r2.get_left(), color=C_GOLD, stroke_width=2.8, dash_length=0.12)
+        conn.layout_ok = True
+
+        self.at("shared focus")
+        self.play(Create(r1), Create(r2), Create(conn), FadeIn(conf_lbl), run_time=0.95)
+
+        # Clear focused rays & rings cleanly so each out-of-focus beam is unmistakable
+        self.at("other depths")
+        self.play(
+            rays_mid.animate.set_stroke(opacity=0.12),
+            FadeOut(conf_lbl), FadeOut(conn), FadeOut(r1), FadeOut(r2),
+            app.det_box.animate.set_fill(C_SPECK, opacity=0.12),
+            run_time=0.40,
+        )
+
+        # Beam 1 (below focus): converges BEFORE the barrier, then spreads wide & mostly stops
+        rays_bot, _ = thin_lens_rays(app, y_source=app.y_tissue - 0.68, x_source=app.x + 0.18,
+                                     n_rays=5, lens_half=0.88, color=C_SPECK, width=3.0, opacity=0.88)
+        bot_lbl = T("below: converges early", size=24, color=C_SPECK).move_to([app.x - 3.65, app.y_barrier - 0.55, 0])
+        self.play(
+            sp_bot.animate.set_opacity(1.0),
+            sp_top.animate.set_opacity(0.28),
+            LaggedStart(*[Create(r) for r in rays_bot], lag_ratio=0.04),
+            FadeIn(bot_lbl),
+            run_time=1.35,
+        )
+
+        # Clear beam 1 before showing beam 2 (no tangled crossing web!)
+        rays_top, _ = thin_lens_rays(app, y_source=app.y_tissue + 0.68, x_source=app.x - 0.18,
+                                     n_rays=5, lens_half=0.82, color=C_SPECK, width=3.0, opacity=0.88)
+        top_lbl = T("above: not yet converged", size=24, color=C_SPECK).move_to([app.x - 3.65, app.y_barrier - 0.55, 0])
+        self.play(
+            FadeOut(rays_bot), FadeOut(bot_lbl),
+            sp_bot.animate.set_opacity(0.28),
+            run_time=0.35,
+        )
+        self.play(
+            sp_top.animate.set_opacity(1.0),
+            LaggedStart(*[Create(r) for r in rays_top], lag_ratio=0.04),
+            FadeIn(top_lbl),
+            run_time=1.35,
+        )
         self.finish()
 
 
-class S06PredictPause(PredictPause):
-    QUESTION = QUESTION
-    CARD = {"size": 33}
+class S04bHsSection(SpokenScene):
+    """High school: laser spot scans layer building one pixel-by-pixel optical
+    section; knife icon crossed out; GOLD depth line steps down stacking 4 slices."""
+
+    def construct(self):
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        tb = tissue_block(center=(-1.6, -0.55, 0), width=5.4, height=3.8, cell_scale=0.92, seed=7)
+        self.add(badge, tag, tb)
+
+        # Scanning focal spot moving across a GOLD depth line
+        scan_x = ValueTracker(tb.box.get_left()[0] + 0.25)
+        y_depth = ValueTracker(tb.box.get_center()[1] + 0.2)
+
+        def make_scanner():
+            yd = y_depth.get_value()
+            sx = scan_x.get_value()
+            ln = DashedLine([tb.box.get_left()[0], yd, 0], [tb.box.get_right()[0], yd, 0],
+                            color=C_GOLD, stroke_width=3.2, dash_length=0.14)
+            cone = Polygon(
+                [sx - 0.55, tb.box.get_top()[1] + 0.55, 0],
+                [sx + 0.55, tb.box.get_top()[1] + 0.55, 0],
+                [sx, yd, 0],
+                stroke_color=C_LASER, stroke_width=2.0,
+                fill_color=C_LASER, fill_opacity=0.25,
+            )
+            sp = Dot([sx, yd, 0], radius=0.12, color=C_LASER, stroke_color=C_GOLD, stroke_width=2.8)
+            g = VGroup(cone, ln, sp)
+            for m in g:
+                m.layout_ok = True
+            return g
+
+        scanner = always_redraw(make_scanner)
+        self.add(scanner)
+
+        # Pixel-by-pixel optical section at right
+        sec_frame = RoundedRectangle(corner_radius=0.1, width=3.5, height=2.2,
+                                     stroke_color=C_TISSUE, stroke_width=2.6,
+                                     fill_color=BG, fill_opacity=0.9).move_to([3.95, 0.25, 0])
+        sec_lbl = T("optical section", size=26, color=C_GOLD).next_to(sec_frame, UP, buff=0.18)
+        self.add(sec_frame, sec_lbl)
+
+        # Create 6x4 pixel grid inside sec_frame
+        cols, rows = 6, 4
+        pw, ph = 3.2 / cols, 1.9 / rows
+        rng = np.random.default_rng(13)
+        pixels = VGroup()
+        for r in range(rows):
+            for c in range(cols):
+                px = sec_frame.get_center()[0] - 1.6 + (c + 0.5) * pw
+                py = sec_frame.get_center()[1] + 0.95 - (r + 0.5) * ph
+                # Stylized cell + specks inside grid
+                if (c in (2, 3) and r in (1, 2)):
+                    col = C_CELL
+                    op = 0.72
+                elif (c, r) in ((1, 1), (4, 2)):
+                    col = C_SPECK
+                    op = 0.85
+                else:
+                    col = C_TISSUE
+                    op = 0.14 + float(rng.uniform(0, 0.06))
+                sq = Rectangle(width=pw * 0.92, height=ph * 0.90, stroke_width=0,
+                               fill_color=col, fill_opacity=op).move_to([px, py, 0])
+                pixels.add(sq)
+
+        self.at("Scanning that spot")
+        self.play(
+            scan_x.animate.set_value(tb.box.get_right()[0] - 0.25),
+            LaggedStart(*[FadeIn(p) for p in pixels], lag_ratio=0.045),
+            run_time=4.8,
+            rate_func=linear,
+        )
+
+        # Knife icon crossed out on 'not a blade'
+        knife = VGroup(
+            Polygon([-0.5, 0.0, 0], [0.45, 0.18, 0], [0.6, 0.0, 0], [0.45, -0.08, 0],
+                    stroke_color=C_TISSUE, stroke_width=2.5, fill_color=C_TISSUE, fill_opacity=0.35),
+            Rectangle(width=0.55, height=0.18, stroke_color=C_TISSUE, stroke_width=2.5,
+                      fill_color=C_TISSUE, fill_opacity=0.6).move_to([-0.75, 0.0, 0]),
+        ).move_to([-1.6, -2.95, 0])
+        cross = VGroup(
+            Line(knife.get_corner(DL) + LEFT * 0.1, knife.get_corner(UR) + RIGHT * 0.1, color=C_WARN, stroke_width=5),
+            Line(knife.get_corner(UL) + LEFT * 0.1, knife.get_corner(DR) + RIGHT * 0.1, color=C_WARN, stroke_width=5),
+        )
+        blade_lbl = T("not a blade", size=26, color=C_WARN).next_to(knife, RIGHT, buff=0.25)
+
+        self.at("not a blade")
+        self.play(FadeIn(knife), Create(cross), FadeIn(blade_lbl), run_time=0.75)
+
+        # Step deeper to build a stack of 4 finite-thickness slices
+        self.at("Stepping deeper")
+        self.play(FadeOut(sec_frame), FadeOut(pixels), FadeOut(sec_lbl), run_time=0.3)
+
+        stack_lbl = T("4-slice stack", size=26, color=C_GOLD).move_to([3.95, 1.85, 0])
+        slices = VGroup()
+        depths = [tb.box.get_top()[1] - 0.55 - i * 0.85 for i in range(4)]
+        for i in range(4):
+            sl = flat_sheet([3.95, 0.9 - i * 0.72, 0], w=2.7, h=0.68, skew=0.40,
+                            stroke_color=C_CELL if i in (1, 2) else C_SPECK,
+                            stroke_width=2.8, fill_opacity=0.18,
+                            fill_color=C_CELL if i in (1, 2) else C_SPECK)
+            slices.add(sl)
+
+        self.play(FadeIn(stack_lbl), run_time=0.25)
+        for i, yd in enumerate(depths):
+            self.play(
+                y_depth.animate.set_value(yd),
+                FadeIn(slices[i], shift=DOWN * 0.2),
+                run_time=0.42,
+            )
+
+        self.finish()
+
+
+class S05HsUses(SpokenScene):
+    """High school: stack of slices feeds three small labeled schematic objects."""
+
+    def construct(self):
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        # Small stack at top center
+        stack = VGroup(*[
+            flat_sheet([0, 2.3 - i * 0.28, 0], w=1.9, h=0.42, skew=0.28,
+                       stroke_color=C_CELL if i in (1, 2) else C_SPECK,
+                       stroke_width=2.2, fill_opacity=0.16,
+                       fill_color=C_CELL if i in (1, 2) else C_SPECK)
+            for i in range(4)
+        ])
+        self.add(badge, tag, stack)
+
+        # 1. Neuroscientist: branched nerve-cell outline
+        n_cell = branched_cell(center=[-4.0, -0.55, 0], scale=0.82, stroke_width=4.0, fill_opacity=0.18)
+        n_lbl = T("neuroscientist", size=26, color=C_CELL, weight=BOLD).move_to([-4.0, -2.05, 0])
+        n_arr = Arrow(stack.get_bottom() + LEFT * 0.5, n_cell.get_top() + UP * 0.15,
+                      color=C_TISSUE, stroke_width=3, buff=0.15)
+
+        # 2. Plant biologist: layered leaf cross-section
+        leaf_layers = VGroup(*[
+            RoundedRectangle(corner_radius=0.06, width=2.3, height=0.34,
+                             stroke_color=C_GOLD if i == 1 else C_TISSUE,
+                             stroke_width=3.2 if i == 1 else 2.2,
+                             fill_color=C_OK if i == 1 else C_TISSUE,
+                             fill_opacity=0.38 if i == 1 else 0.14).move_to([0.0, -0.05 - i * 0.44, 0])
+            for i in range(3)
+        ])
+        p_lbl = T("plant biologist", size=26, color=C_OK, weight=BOLD).move_to([0.0, -2.05, 0])
+        p_arr = Arrow(stack.get_bottom(), leaf_layers.get_top() + UP * 0.15,
+                      color=C_TISSUE, stroke_width=3, buff=0.15)
+
+        # 3. Cell biologist: single cell with small glowing dots
+        c_out = Circle(radius=0.88, stroke_color=C_CELL, stroke_width=3.8,
+                       fill_color=C_CELL, fill_opacity=0.14).move_to([4.0, -0.55, 0])
+        c_dots = VGroup(*[
+            Dot([4.0 + dx, -0.55 + dy, 0], radius=0.09, color=C_SPECK)
+            for dx, dy in ((-0.32, 0.24), (0.28, 0.18), (-0.12, -0.28), (0.35, -0.22), (0.05, 0.08))
+        ])
+        c_obj = VGroup(c_out, c_dots)
+        c_lbl = T("cell biologist", size=26, color=C_SPECK, weight=BOLD).move_to([4.0, -2.05, 0])
+        c_arr = Arrow(stack.get_bottom() + RIGHT * 0.5, c_out.get_top() + UP * 0.15,
+                      color=C_TISSUE, stroke_width=3, buff=0.15)
+
+        self.at("neuroscientists")
+        self.play(GrowArrow(n_arr), FadeIn(n_cell, scale=0.85), FadeIn(n_lbl), run_time=0.8)
+
+        self.at("plant biologists")
+        self.play(GrowArrow(p_arr), FadeIn(leaf_layers, scale=0.85), FadeIn(p_lbl), run_time=0.8)
+
+        self.at("cell biologists")
+        self.play(GrowArrow(c_arr), FadeIn(c_obj, scale=0.85), FadeIn(c_lbl), run_time=0.8)
+
+        # Subtle alive hold
+        self.play(
+            n_cell.animate.set_stroke(opacity=1.0),
+            c_dots.animate.scale(1.12),
+            rate_func=there_and_back,
+            run_time=1.0,
+        )
+        self.finish()
+
+
+class S06ColStack(SpokenScene):
+    """College: Hex hops up; zoom on cell with outer speck above + inner specks;
+    flat projection overlaps; GOLD depth line sweeps showing peak brightness;
+    3D outline excludes outer speck ('not counted') & highlights inner volume."""
+
+    def construct(self):
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        cell = branched_cell(center=(-0.6, -0.55, 0), scale=1.45, stroke_width=4.8, fill_opacity=0.18)
+        # Outer speck perched just above upper surface
+        sp_out = Dot([-0.35, 1.05, 0], radius=0.13, color=C_SPECK)
+        # Inner specks truly inside
+        sp_in = VGroup(
+            Dot([-0.98, -0.52, 0], radius=0.12, color=C_SPECK),
+            Dot([-0.22, -0.68, 0], radius=0.12, color=C_SPECK),
+            Dot([-0.52, -0.22, 0], radius=0.12, color=C_SPECK),
+        )
+        self.add(badge, tag, cell, sp_out, sp_in)
+
+        # Hop from High school to College on FIRST spoken words
+        self.at("a spec inside")
+        badge_hop(self, badge, 2, run_time=0.6)
+
+        # Flat top-down projection inset flashes outer speck overlapping squarely
+        proj_box = RoundedRectangle(corner_radius=0.12, width=2.85, height=2.1,
+                                    stroke_color=C_TISSUE, stroke_width=2.6,
+                                    fill_color=BG, fill_opacity=0.92).move_to([4.25, 0.25, 0])
+        proj_lbl = T("flat view", size=24, color=TEXT).next_to(proj_box, UP, buff=0.14)
+        proj_cell = Ellipse(width=1.7, height=1.05, stroke_color=C_CELL, stroke_width=3.2,
+                            fill_color=C_CELL, fill_opacity=0.22).move_to(proj_box.get_center())
+        proj_dots = VGroup(
+            Dot(proj_box.get_center() + np.array([0.12, 0.08, 0]), radius=0.11, color=C_SPECK),
+            Dot(proj_box.get_center() + np.array([-0.28, -0.02, 0]), radius=0.10, color=C_SPECK),
+            Dot(proj_box.get_center() + np.array([0.36, -0.14, 0]), radius=0.10, color=C_SPECK),
+        )
+        proj = VGroup(proj_box, proj_lbl, proj_cell, proj_dots)
+
+        self.at("flat image")
+        self.play(FadeIn(proj), run_time=0.65)
+        self.play(proj_dots[0].animate.scale(1.45), rate_func=there_and_back, run_time=0.85)
+        self.play(proj_cell.animate.set_stroke(width=5.0), rate_func=there_and_back, run_time=1.0)
+
+        # GOLD depth indicator sweeps down through slices; each speck peaks in brightness
+        y_d = ValueTracker(1.55)
+        dline = always_redraw(lambda: DashedLine(
+            [-3.45, y_d.get_value(), 0], [2.15, y_d.get_value(), 0],
+            color=C_GOLD, stroke_width=3.4, dash_length=0.14,
+        ))
+        self.at("each spec is brightest")
+        self.play(FadeOut(proj), run_time=0.35)
+        self.add(dline)
+
+        def update_brightness(m, dt):
+            yd = y_d.get_value()
+            for sp in (sp_out, *sp_in):
+                dist = abs(sp.get_center()[1] - yd)
+                op = float(np.clip(1.0 - 0.55 * dist, 0.28, 1.0))
+                sp.set_opacity(op)
+
+        drv = Mobject()
+        drv.add_updater(update_brightness)
+        self.add(drv)
+        self.play(y_d.animate.set_value(-1.65), run_time=3.2, rate_func=linear)
+        drv.clear_updaters()
+        self.remove(dline)
+        sp_out.set_opacity(0.35)
+        for sp in sp_in:
+            sp.set_opacity(1.0)
+
+        # Software outlines cell; outer speck gets 'not counted'; inner specks get GOLD highlight
+        outline = SurroundingRectangle(cell.soma, color=C_CELL, stroke_width=3.8, buff=0.22, corner_radius=0.35)
+        not_cnt = T("not counted", size=24, color=C_SPECK).next_to(sp_out, RIGHT, buff=0.22)
+        self.at("outlines the cell")
+        self.play(Create(outline), FadeIn(not_cnt), run_time=0.9)
+
+        hl = VGroup(*[Circle(radius=0.20, stroke_color=C_GOLD, stroke_width=4.0).move_to(sp.get_center())
+                      for sp in sp_in])
+        vol_lbl = T("speck volume inside", size=26, color=C_GOLD, weight=BOLD).move_to([-0.6, -2.25, 0])
+        self.at("measures the spec volume")
+        self.play(LaggedStart(*[Create(h) for h in hl], lag_ratio=0.12), FadeIn(vol_lbl), run_time=1.0)
+        self.finish()
+
+
+class S07ColPredict(SpokenScene):
+    """College: two volume-scaled TEAL cells (B = 2^(1/3) linear scale of A),
+    4 vs 6 equal-sized CORAL blocks, grouped labels, question card."""
+
+    def construct(self):
+        badge = level_badge(2)
+        tag = scope_tag("schematic")
+        # Cell B scaled to 2x volume -> 2^(1/3) ~= 1.26x linear size
+        cell_a = simple_volume_cell([-3.1, 0.35, 0], scale=1.0, n_blocks=4, seed=11)
+        cell_b = simple_volume_cell([3.0, 0.35, 0], scale=2 ** (1 / 3), n_blocks=6, seed=17)
+
+        self.add(badge, tag)
+        self.play(
+            FadeIn(cell_a.outer), FadeIn(cell_a.lobe), FadeIn(cell_a[2]),
+            FadeIn(cell_b.outer), FadeIn(cell_b.lobe), FadeIn(cell_b[2]),
+            run_time=0.9,
+        )
+
+        lbl_a = T("Cell A: cell volume 100,\nspeck volume 4", size=24, color=TEXT, line_spacing=0.9).move_to([-3.1, -1.35, 0])
+        lbl_b = T("Cell B: cell volume 200,\nspeck volume 6", size=24, color=TEXT, line_spacing=0.9).move_to([3.0, -1.35, 0])
+
+        self.at("Cell A's volume")
+        self.play(FadeIn(cell_a.blocks, scale=0.6), FadeIn(lbl_a), run_time=0.85)
+
+        self.at("Cell B's is 200")
+        self.play(FadeIn(cell_b.blocks, scale=0.6), FadeIn(lbl_b), run_time=0.85)
+
+        q = question_card("Which has a larger share filled with specks?", y=-2.85, color=C_GOLD, size=28)
+        self.at("Which has a larger share")
+        self.play(FadeIn(q.question, shift=UP * 0.15), run_time=0.65)
+        self.finish()
+
+
+class S08Pause(PredictPause):
+    QUESTION = "Which has a larger share filled with specks?"
+    CARD = {"y": -2.85, "size": 28}
+    RING_AT = (5.8, -2.05, 0)
     SECONDS = 4.5
 
     def backdrop(self):
-        return prediction_world()
-
-    def finish(self):
-        # The ring uses the exact silent track length.
-        pass
-
-
-def filled_cell(scale):
-    """Both cell volumes contain the same schematic label fraction."""
-    body = Ellipse(width=4.5 * scale, height=3.15 * scale,
-                   stroke_color=GREEN, stroke_width=3, fill_color=GREEN, fill_opacity=0.45)
-    labels = VGroup(*(speck(xy(x * scale, y * scale), RED, 0.16 * scale)
-                      for x, y in [(-0.98, 0.3), (-0.51, -0.53), (0.02, 0.56),
-                                   (0.27, -0.11), (0.95, 0.36), (0.85, -0.54)]))
-    return VGroup(body, labels)
+        cell_a = simple_volume_cell([-3.1, 0.35, 0], scale=1.0, n_blocks=4, seed=11)
+        cell_b = simple_volume_cell([3.0, 0.35, 0], scale=2 ** (1 / 3), n_blocks=6, seed=17)
+        lbl_a = T("Cell A: cell volume 100,\nspeck volume 4", size=24, color=TEXT, line_spacing=0.9).move_to([-3.1, -1.35, 0])
+        lbl_b = T("Cell B: cell volume 200,\nspeck volume 6", size=24, color=TEXT, line_spacing=0.9).move_to([3.0, -1.35, 0])
+        return VGroup(scope_tag("schematic"), cell_a, cell_b, lbl_a, lbl_b)
 
 
-class S07Controls(SpokenScene):
+class S09ColRatio(SpokenScene):
+    """College: GOLD highlights Cell A; formula writes at top center;
+    '4 ÷ 100 = 4%' and '6 ÷ 200 = 3%' build token by token; '4%' gets GOLD outline."""
+
     def construct(self):
-        shell, lower, base_plane, green_cell, outside = prediction_world()
-        q = question_card(QUESTION, size=33)
-        self.add(shell, lower, base_plane, green_cell, outside, q)
-        level = ValueTracker(FOCUS_Z)
-        scanning = always_redraw(lambda: section(DETAIL, level.get_value(), False)
-                                 .set_fill("#477e7b", opacity=0.82))
-        slice_label = label("Higher slice", 0, 3.12, RED)
-        self.at("the spec peaks")
-        self.remove(base_plane)
-        self.add(scanning, outside)
-        self.play(FadeOut(q), level.animate.set_value(SPECK[2]),
-                  Succession(Wait(0.78), FadeIn(slice_label, run_time=0.42), Wait(0.36)),
-                  run_time=1.56)
-        self.at("outside the rebuilt")
-        self.play(Indicate(outside, color=RED, scale_factor=1.32), run_time=0.92)
-        mask = label("3D cell mask", 0, 3.12, GREEN)
-        self.at("software removes")
-        keep = emitters(DETAIL, INNER)
-        self.play(FadeOut(outside, scale=0.40), FadeIn(keep), FadeOut(scanning),
-                  swap(slice_label, mask, 0.94), run_time=1.08)
+        badge = level_badge(2)
+        tag = scope_tag("schematic")
+        cell_a = simple_volume_cell([-3.1, 0.25, 0], scale=1.0, n_blocks=4, seed=11)
+        cell_b = simple_volume_cell([3.0, 0.25, 0], scale=2 ** (1 / 3), n_blocks=6, seed=17)
+        lbl_a = T("Cell A: cell volume 100,\nspeck volume 4", size=24, color=TEXT, line_spacing=0.9).move_to([-3.1, -1.45, 0])
+        lbl_b = T("Cell B: cell volume 200,\nspeck volume 6", size=24, color=TEXT, line_spacing=0.9).move_to([3.0, -1.45, 0])
+        self.add(badge, tag, cell_a, cell_b, lbl_a, lbl_b)
 
-        self.at("raw volume misleads")
-        panels = TwoPanel("Small cell", "Large cell", colors=(GREEN, GREEN),
-                          top=2.85, bottom=-2.36, width=12.35)
-        small, big = filled_cell(0.59), filled_cell(1)
-        panels.put(small, "left")
-        panels.put(big, "right")
-        panel_frames = VGroup(panels.left_frame, panels.right_frame)
-        panel_labels = VGroup(panels.left_head, panels.right_head)
-        self.play(FadeOut(mask), run_time=0.28)
-        self.play(FadeOut(shell), FadeOut(lower), FadeOut(green_cell), FadeOut(keep),
-                  FadeIn(panel_frames), FadeIn(small, scale=0.70), FadeIn(big, scale=0.70),
-                  run_time=1.31)
-        self.play(FadeIn(panel_labels), run_time=0.50)
-        self.at("large cells hold more")
-        self.play(Indicate(small[1], color=RED, scale_factor=1.10),
-                  Indicate(big[1], color=RED, scale_factor=1.10),
-                  small[0].animate.set_fill(GREEN, opacity=0.27),
-                  big[0].animate.set_fill(GREEN, opacity=0.27), run_time=1.85)
-        self.at("researchers divide")
-        formula = VGroup(T("Label volume inside", 32, RED), T("÷", 35), T("cell volume", 32, GREEN))
-        formula.arrange(RIGHT, buff=0.26).move_to(xy(0, -3.07))
-        self.play(FadeIn(formula[0]), run_time=0.82)
-        self.at("by cell volume")
-        self.play(FadeIn(formula[1]), FadeIn(formula[2]),
-                  small[0].animate.set_fill(GREEN, opacity=0.57),
-                  big[0].animate.set_fill(GREEN, opacity=0.57), run_time=0.50)
+        # Opening 'Cell A' gets GOLD outline
+        a_ring = SurroundingRectangle(VGroup(cell_a.outer, cell_a.lobe), color=C_GOLD,
+                                      stroke_width=4.5, buff=0.18, corner_radius=0.35)
+        self.at("Cell A")
+        self.play(Create(a_ring), run_time=0.6)
 
-        self.at("independent checks")
-        internal = reconstructed(DETAIL, outer=False)
-        shell = tissue_shell(DETAIL)
-        self.play(FadeOut(panel_labels), FadeOut(formula), run_time=0.30)
-        self.play(FadeOut(panel_frames), FadeOut(small), FadeOut(big), FadeIn(shell),
-                  FadeIn(internal, scale=0.88), run_time=1.18)
-        stained = compartments(DETAIL)
-        self.at("label overlaps")
-        self.play(LaggedStart(*[GrowFromCenter(a) for a in stained], lag_ratio=0.4),
-                  shell[0].animate.set_fill("#4b4260", opacity=0.92),
-                  run_time=1.10)
-        self.bring_to_front(internal[1])
-        compartment_label = label("Digestive compartments", 0, 3.10, PURPLE)
-        self.at("digestive compartments")
-        self.play(FadeIn(compartment_label), run_time=0.65)
-        self.at("dye that glows")
-        acid_label = label("Acid-activated dye", 0, 3.10, YELLOW)
-        glow = compartments(DETAIL, YELLOW, 0.78)
-        self.play(Transform(stained, glow), swap(compartment_label, acid_label, 1.30),
-                  shell[0].animate.set_fill(TISSUE_FACE, opacity=0.90), run_time=2.12)
+        # Formula writes across top center
+        formula = T("speck volume ÷ cell volume", size=30, color=C_GOLD, weight=BOLD).move_to([0.65, 2.35, 0])
+        self.at("divide spec volume")
+        self.play(Write(formula), run_time=1.0)
+
+        # Build '4 ÷ 100 = 4%' token by token under Cell A
+        eq_a = VGroup(M("4", 34, C_SPECK), M(" ÷ ", 34, TEXT), M("100", 34, C_CELL),
+                      M(" = ", 34, TEXT), M("4%", 38, C_GOLD)).arrange(RIGHT, buff=0.14).move_to([-3.1, -1.45, 0])
+        eq_a[-1].shift(RIGHT * 0.08)
+        self.at("Four divided by")
+        self.play(FadeOut(lbl_a), run_time=0.2)
+        self.play(LaggedStart(*[FadeIn(tok, shift=UP * 0.1) for tok in eq_a], lag_ratio=0.26), run_time=2.2)
+
+        # Build '6 ÷ 200 = 3%' token by token under Cell B
+        eq_b = VGroup(M("6", 34, C_SPECK), M(" ÷ ", 34, TEXT), M("200", 34, C_CELL),
+                      M(" = ", 34, TEXT), M("3%", 38, TEXT)).arrange(RIGHT, buff=0.14).move_to([3.0, -1.45, 0])
+        eq_b[-1].shift(RIGHT * 0.08)
+        self.at("Six divided by")
+        self.play(FadeOut(lbl_b), run_time=0.2)
+        self.play(LaggedStart(*[FadeIn(tok, shift=UP * 0.1) for tok in eq_b], lag_ratio=0.26), run_time=2.2)
+
+        # GOLD outline around 4%
+        pct_box = SurroundingRectangle(eq_a[-1], color=C_GOLD, stroke_width=4.0, buff=0.09, corner_radius=0.1)
+        self.play(Create(pct_box), run_time=0.55)
         self.finish()
 
 
-def follicle_scene():
-    """One continuous axon tree with three follicle contacts."""
-    shell = face([xy(-5.78, -2.71), xy(5.76, -2.71), xy(5.76, 2.35), xy(-5.78, 2.35)],
-                 TISSUE_FACE, 0.93)
-    roots, endings, follicles = VGroup(), VGroup(), VGroup()
-    trunk = light_path([xy(-4.89, -1.91), xy(-3.69, -1.69), xy(-2.20, -1.17),
-                        xy(-0.85, -0.95), xy(0.50, -0.57), xy(1.46, -0.45)], GREEN, 8)
-    for index, x in enumerate((-2.91, 0, 3.15)):
-        tube = Ellipse(width=0.95, height=2.27, stroke_width=3, stroke_color=GREY,
-                       fill_color=TISSUE_TOP, fill_opacity=0.95).rotate(-0.15)
-        tube.move_to(xy(x, 0.62))
-        shaft = Line(xy(x - 0.02, 0.01), xy(x + 0.28, 2.04), color=GREY, stroke_width=5)
-        follicles.add(VGroup(tube, shaft))
-        start = [xy(-3.69, -1.69), xy(-0.85, -0.95), xy(1.46, -0.45)][index]
-        roots.add(light_path([start, xy(x - 0.58, -0.55), xy(x - 0.54, 0.45)], GREEN, 5))
-        for j in range(2):
-            ends = [xy(x + 0.56 * np.cos(a), 0.48 + 0.39 * j + 0.18 * np.sin(a))
-                    for a in np.linspace(PI, -0.88 * PI, 34)]
-            endings.add(light_path(ends, GREEN, 4))
-    return VGroup(shell, follicles, trunk, roots, endings)
+class S10GradControls(SpokenScene):
+    """Graduate: Hex hops up; unstained GRAY tissue shows nearly dark (check),
+    then uneven tissue background signal glows with warning tag."""
 
-
-class S08Limits(SpokenScene):
     def construct(self):
-        shell = tissue_shell(DETAIL)
-        model = reconstructed(DETAIL, outer=False)
-        stained = compartments(DETAIL, YELLOW, 0.78)
-        prior = label("Acid-activated dye", 0, 3.10, YELLOW)
-        self.add(shell, model, stained, prior)
-        self.at("two limits remain")
-        self.play(FadeOut(prior), FadeOut(stained), FadeIn(emitters(DETAIL)),
-                  run_time=1.20)
-        self.at("fixed tissue")
-        snapshot = label("Fixed snapshot", 0, 3.10, GOLD)
-        expose = section(DETAIL, 1.45, False)
-        self.play(Create(expose), run_time=1.20)
-        self.at("one frozen moment")
-        self.play(FadeOut(expose), FadeIn(snapshot), run_time=0.81)
+        badge = level_badge(2)
+        tag = scope_tag("schematic")
+        # Helper: small identical laser + detector icon pair placed under each panel
+        def settings_icons(cx, y):
+            las = Polygon([cx - 0.68, y + 0.14, 0], [cx - 0.42, y, 0], [cx - 0.68, y - 0.14, 0],
+                          stroke_color=C_LASER, stroke_width=2.0, fill_color=C_LASER, fill_opacity=0.55)
+            beam = Line([cx - 0.42, y, 0], [cx - 0.16, y, 0], color=C_LASER, stroke_width=2.6)
+            det = RoundedRectangle(corner_radius=0.04, width=0.40, height=0.26,
+                                   stroke_color=C_TISSUE, stroke_width=2.0,
+                                   fill_color=C_TISSUE, fill_opacity=0.28).move_to([cx + 0.45, y, 0])
+            det_dot = Dot([cx + 0.45, y, 0], radius=0.04, color=TEXT)
+            g = VGroup(las, beam, det, det_dot)
+            for m in g:
+                m.layout_ok = True
+            return g
 
-        self.at("seeing a structure")
-        paths = VGroup(*(DashedVMobject(Arrow(xy(side * 2.68, 1.78), xy(side * 1.80, 1.40),
-                                              path_arc=side * 0.55, buff=0, color=YELLOW,
-                                              stroke_width=3, tip_length=0.16), num_dashes=6)
-                         for side in (-1, 1)))
-        self.play(Create(paths), shell[0].animate.set_fill("#393e58", opacity=0.93),
-                  run_time=1.24)
-        marks = VGroup(*(label("?", side * 1.80, 1.40, YELLOW, 38) for side in (-1, 1)))
-        self.at("how it works")
-        self.play(swap(paths, marks, 0.85),
-                  shell[0].animate.set_fill(TISSUE_FACE, opacity=0.90), run_time=0.85)
+        # Three side-by-side schematic panels: stained reference, unstained (expected), background signal
+        pw, ph = 3.55, 2.75
+        py = -0.35
+        x_ref, x_l, x_r = -4.05, 0.0, 4.05
 
-        skin, follicles, trunk, roots, endings = follicle_scene()
-        self.at("counting stained branches")
-        self.play(FadeOut(marks), run_time=0.27)
-        self.play(Transform(shell, skin), FadeOut(model), FadeOut(snapshot),
-                  *[FadeOut(m) for m in self.mobjects if m not in (shell, model, snapshot)],
-                  run_time=1.07)
-        self.play(FadeIn(follicles, shift=UP * 0.09), FadeIn(trunk), run_time=1.20)
-        self.at("one nerve cell")
-        self.play(LaggedStart(*[Create(r) for r in roots], lag_ratio=0.25), run_time=1.45)
-        self.at("counting endings")
-        self.play(LaggedStart(*[Create(r) for r in endings], lag_ratio=0.15), run_time=1.27)
-        one = label("One neuron", -4.52, -3.12, GREEN)
-        many = label("Multiple endings", 2.42, -3.12, GREEN)
-        self.play(FadeIn(one), FadeIn(many), Indicate(trunk, color=GREEN, scale_factor=1.045),
-                  run_time=1.13)
+        panel_ref = RoundedRectangle(corner_radius=0.14, width=pw, height=ph,
+                                     stroke_color=C_TISSUE, stroke_width=2.8,
+                                     fill_color=C_TISSUE, fill_opacity=0.08).move_to([x_ref, py, 0])
+        ref_cell = branched_cell([x_ref, py, 0], scale=0.68, stroke_width=3.2, fill_opacity=0.20)
+        ref_dots = VGroup(
+            Dot([x_ref - 0.35, py + 0.12, 0], radius=0.075, color=C_SPECK),
+            Dot([x_ref + 0.25, py - 0.18, 0], radius=0.075, color=C_SPECK),
+            Dot([x_ref + 0.62, py + 0.45, 0], radius=0.07, color=C_SPECK),
+        )
+        lbl_ref = T("stained sample", size=24, color=C_CELL, weight=BOLD).next_to(panel_ref, UP, buff=0.16)
+        icons_ref = settings_icons(x_ref, py - ph / 2 - 0.36)
+
+        panel_l = RoundedRectangle(corner_radius=0.14, width=pw, height=ph,
+                                   stroke_color=C_TISSUE, stroke_width=2.8,
+                                   fill_color=C_TISSUE, fill_opacity=0.08).move_to([x_l, py, 0])
+        lbl_l = T("unstained (expected)", size=24, color=TEXT).next_to(panel_l, UP, buff=0.16)
+        icons_l = settings_icons(x_l, py - ph / 2 - 0.36)
+
+        panel_r = RoundedRectangle(corner_radius=0.14, width=pw, height=ph,
+                                   stroke_color=C_TISSUE, stroke_width=2.8,
+                                   fill_color=C_TISSUE, fill_opacity=0.08).move_to([x_r, py, 0])
+        lbl_r = T("background signal", size=24, color=C_WARN, weight=BOLD).next_to(panel_r, UP, buff=0.16)
+        icons_r = settings_icons(x_r, py - ph / 2 - 0.36)
+
+        # Identical settings caption centered beneath all icon pairs
+        settings_lbl = T("same imaging settings  (laser + detector)", size=24, color=TEXT).move_to([0.0, -2.72, 0])
+        self.add(badge, tag, panel_ref, ref_cell, ref_dots, lbl_ref, icons_ref,
+                 panel_l, lbl_l, icons_l, settings_lbl)
+
+        # Hop from College to Graduate on FIRST spoken words
+        self.at("what could fool")
+        badge_hop(self, badge, 3, run_time=0.6)
+
+        # Nearly dark with check mark
+        check = T("✓  nearly dark", size=26, color=C_OK, weight=BOLD).move_to(panel_l.get_center())
+        self.at("nearly dark")
+        self.play(FadeIn(check, scale=0.85), run_time=0.65)
+
+        # Smooth, diffuse, uneven autofluorescence glow (continuous Gaussian field via ImageMobject, NO hard circles!)
+        iw, ih = 220, 170
+        gx = np.linspace(-pw / 2, pw / 2, iw)[None, :]
+        gy = np.linspace(ph / 2, -ph / 2, ih)[:, None]
+        rng = np.random.default_rng(23)
+        field = np.zeros((ih, iw), dtype=float)
+        for _ in range(10):
+            bx = rng.uniform(-0.95, 0.95)
+            by = rng.uniform(-0.62, 0.62)
+            sx = rng.uniform(0.45, 0.85)
+            sy = rng.uniform(0.38, 0.72)
+            amp = rng.uniform(0.28, 0.55)
+            field += amp * np.exp(-(((gx - bx) / sx) ** 2 + ((gy - by) / sy) ** 2))
+        field = np.clip(field / np.maximum(field.max(), 1e-6), 0.0, 1.0) ** 1.15
+        # Soft fade to zero at panel borders
+        ex = np.clip(1.0 - np.maximum(0.0, (np.abs(gx) / (pw / 2) - 0.72) / 0.28), 0.0, 1.0)
+        ey = np.clip(1.0 - np.maximum(0.0, (np.abs(gy) / (ph / 2) - 0.72) / 0.28), 0.0, 1.0)
+        alpha = np.clip(field * ex * ey * 0.78, 0.0, 0.78)
+
+        glow_arr = np.zeros((ih, iw, 4), dtype=np.uint8)
+        glow_arr[..., 0] = 0xC8
+        glow_arr[..., 1] = 0xD0
+        glow_arr[..., 2] = 0xDC
+        glow_arr[..., 3] = np.clip(alpha * 255, 0, 255).astype(np.uint8)
+
+        bg_glow_img = ImageMobject(glow_arr)
+        bg_glow_img.set_resampling_algorithm(RESAMPLING_ALGORITHMS["linear"])
+        bg_glow_img.scale_to_fit_width(pw - 0.10)
+        bg_glow_img.move_to(panel_r.get_center())
+        bg_glow_img.set_opacity(0.0)
+        bg_glow_img.layout_ok = True
+
+        warn_lbl = T("! not all signal is dye", size=22, color=C_WARN, weight=BOLD)
+        warn_box = RoundedRectangle(corner_radius=0.12, width=warn_lbl.width + 0.36, height=warn_lbl.height + 0.28,
+                                    stroke_color=C_WARN, stroke_width=2.5,
+                                    fill_color=BG, fill_opacity=0.92).move_to(panel_r.get_center())
+        warn_tag = VGroup(warn_box, warn_lbl.move_to(warn_box))
+
+        self.at("extra glow")
+        self.play(FadeIn(panel_r), FadeIn(lbl_r), FadeIn(icons_r), run_time=0.45)
+        self.add(bg_glow_img)
+        self.play(bg_glow_img.animate.set_opacity(1.0), run_time=1.2, rate_func=smooth)
+        self.play(FadeIn(warn_tag, scale=0.85), run_time=0.5)
         self.finish()
 
 
-def pyramidal_slice():
-    corners = [xy(-6.25, -1.67), xy(-1.22, -1.67), xy(-0.59, 1.93), xy(-5.62, 1.93)]
-    plane = face(corners, TISSUE_FACE, 0.95)
-    soma = face([xy(-3.46, 0.45), xy(-3.96, -0.61), xy(-2.91, -0.61)],
-                GREEN, 0.69, stroke=GREEN, width=2.5)
-    branches = (
-        ((-3.46, 0.29), (-3.32, 1.09), (-3.23, 1.65), (-3.39, 2.16)),
-        ((-3.31, 1.13), (-3.87, 1.48), (-4.68, 1.80)),
-        ((-3.23, 1.65), (-2.80, 1.84), (-2.41, 2.15)),
-        ((-3.83, -0.25), (-4.39, -0.15), (-5.10, 0.12), (-5.62, 0.47)),
-        ((-4.38, -0.15), (-4.99, -0.59), (-5.59, -0.82)),
-        ((-5.08, 0.12), (-5.21, 0.56), (-5.48, 0.92)),
-        ((-3.16, -0.36), (-2.60, -0.20), (-1.87, 0.23), (-1.27, 0.35)),
-        ((-1.87, 0.23), (-1.77, 0.60), (-1.36, 0.94)),
-        ((-2.60, -0.20), (-2.21, -0.62), (-1.67, -0.81)),
-        ((-3.44, -0.54), (-3.38, -1.16), (-3.44, -1.85)),
-    )
-    paths = VGroup(*(light_path([xy(*p) for p in path], GREEN, 5.2 if i in (0, 3, 6) else 3.4)
-                     for i, path in enumerate(branches)))
-    return VGroup(plane, paths, soma)
+class S10bGradAcid(SpokenScene):
+    """Graduate: TEAL cell with PURPLE acidic compartment; dashed unlit CORAL
+    specks; speck inside compartment brightens; dark inner speck gets GOLD ring."""
 
-
-def nearby_response(x):
-    """Schematic sigmoid anchored to the 3.3 mV threshold and 246% enhancement
-    reported by Polsky et al. (doi:10.1038/nn1253, pp. 622–623). The threshold
-    criterion is y/x = 1.25. A smooth step toward the response scale 3.46 × 3.3
-    illustrates saturation with the low-input linear limit.
-    """
-    threshold = 3.3
-    plateau = threshold * 3.46
-    fraction = (0.25 * threshold) / (plateau - threshold)
-    slope = 2.0 / threshold
-    decay = np.exp(slope * threshold)
-    threshold_odds = fraction * decay / (decay - 1 - fraction * decay)
-    midpoint = threshold - np.log(threshold_odds) / slope
-    fraction_at_zero = 1 / (1 + np.exp(slope * midpoint))
-    step = 1 / (1 + np.exp(-slope * (x - midpoint)))
-    blend = max(0, (step - fraction_at_zero) / (1 - fraction_at_zero))
-    return x + (plateau - x) * blend
-
-
-class S09Polsky(SpokenScene):
     def construct(self):
-        skin, follicles, trunk, roots, endings = follicle_scene()
-        snapshot = VGroup(skin, follicles, trunk, roots, endings)
-        self.add(snapshot, label("One neuron", -4.52, -3.12, GREEN),
-                 label("Multiple endings", 2.42, -3.12, GREEN))
-        sheet, dendrites, soma = pyramidal_slice()
-        self.at("confocal imaging open")
-        self.play(*[FadeOut(m) for m in self.mobjects],
-                  FadeIn(sheet, scale=1.08), run_time=1.63)
-        scan = Line(xy(-5.91, 1.87), xy(-1.05, 1.87), color=TEAL, stroke_width=4)
-        self.add(scan)
-        citation = label("Polsky, Mel & Schiller 2004", -3.15, 3.17, GOLD)
-        self.at("in 2004")
-        self.play(scan.animate.shift(DOWN * 3.33), FadeIn(citation),
-                  LaggedStart(FadeIn(soma), Create(dendrites), lag_ratio=0.25),
-                  run_time=2.48)
-        self.at("thin dendrites")
-        branch = light_path([xy(-3.16, -0.36), xy(-2.60, -0.20), xy(-1.87, 0.23),
-                             xy(-1.27, 0.35)], YELLOW, 4.4)
-        self.play(FadeOut(scan), Create(branch),
-                  sheet.animate.set_fill("#394f54", opacity=0.94), run_time=1.35)
-        self.at("in rat neocortex")
-        tissue = label("Rat neocortex slice", -3.50, -2.66)
-        self.play(FadeIn(tissue), sheet.animate.set_fill(TISSUE_TOP, 0.9), run_time=1.17)
+        badge = level_badge(3)
+        tag = scope_tag("schematic")
+        cell = branched_cell(center=(0.2, -0.45, 0), scale=1.55, stroke_width=4.8, fill_opacity=0.16)
+        comp = Circle(radius=0.62, stroke_color=C_ACID, stroke_width=4.8,
+                      fill_color=C_ACID, fill_opacity=0.12).move_to([-0.25, -0.42, 0])
+        comp_lbl = T("acidic compartment", size=24, color=C_ACID).next_to(comp, DOWN, buff=0.58)
+        self.add(badge, tag, cell, comp, comp_lbl)
 
-        self.at("stimulated two sites")
-        specimen_parts = VGroup(sheet, dendrites, soma, branch)
-        anchor = xy(-6.20, 0)
-        magnification = 1.27
-        offset = RIGHT * 0.30
-        original_sites = (xy(-2.45, -0.11), xy(-1.87, 0.23))
-        zoomed_sites = [anchor + (p - anchor) * magnification + offset for p in original_sites]
-        a, b = [speck(p, YELLOW, 0.12) for p in zoomed_sites]
-        self.play(specimen_parts.animate.scale(magnification, about_point=anchor).shift(offset),
-                  FadeIn(a), FadeIn(b), run_time=1.04)
-        self.at("sites alone")
-        self.play(Succession(Indicate(a, color=YELLOW, scale_factor=2.25),
-                             Indicate(b, color=YELLOW, scale_factor=2.25)), run_time=1.30)
-        self.at("then together")
-        self.play(Indicate(a, color=YELLOW, scale_factor=2.25),
-                  Indicate(b, color=YELLOW, scale_factor=2.25), run_time=0.83)
-        self.play(specimen_parts.animate.shift(-offset).scale(1 / magnification, about_point=anchor),
-                  a.animate.scale(1 / magnification).move_to(original_sites[0]),
-                  b.animate.scale(1 / magnification).move_to(original_sites[1]), run_time=0.64)
+        # Dashed CORAL outlines (unlit, emit no light)
+        sp_acid = DashedVMobject(Circle(radius=0.16, stroke_color=C_SPECK, stroke_width=3.2), num_dashes=10).move_to(comp.get_center())
+        sp_dark_in = DashedVMobject(Circle(radius=0.16, stroke_color=C_SPECK, stroke_width=3.2), num_dashes=10).move_to([0.92, -0.35, 0])
+        sp_out = DashedVMobject(Circle(radius=0.16, stroke_color=C_SPECK, stroke_width=3.2), num_dashes=10).move_to([3.45, 0.72, 0])
+        out_lbl = T("outside", size=24, color=C_TISSUE).next_to(sp_out, RIGHT, buff=0.18)
 
-        plot = Plot(box=(1.79, 6.02, -2.00, 2.23), xr=(0, 13), yr=(0, 13),
-                    xlabel="Sum of separate responses", label_size=28)
-        y_label = T("Response to both together", 28, TEXT).rotate(PI / 2)
-        y_label.move_to(xy(1.19, 0.13))
-        diagonal = DashedLine(plot.pt(0, 0), plot.pt(13, 13), color=GREY, stroke_width=3,
-                              dash_length=0.17)
-        tag = scope_tag(size=28, color=TEXT)
-        self.at("on one branch")
-        self.play(Create(plot.axes), FadeIn(plot.xlabel), FadeIn(y_label), FadeIn(tag), run_time=0.80)
-        self.play(Create(diagonal), run_time=0.62)
-        self.at("in an s shape")
-        t = ValueTracker(0.02)
-        trace = plot.live_curve(nearby_response, t, color=YELLOW, width=5)
-        dot = plot.dot(t.get_value, lambda: nearby_response(t.get_value()),
-                       color=YELLOW, ring=YELLOW, radius=0.08)
-        key = label("Nearby", 2.99, 2.82, YELLOW, 28)
-        self.add(trace, dot)
-        self.play(FadeIn(key), t.animate.set_value(3.3), run_time=1.28, rate_func=linear)
-        self.at("then steep")
-        self.play(t.animate.set_value(8.35), run_time=0.87, rate_func=linear)
-        self.play(t.animate.set_value(12.9), run_time=1.10, rate_func=linear)
-        self.at("distant inputs")
-        distant = label("Distant", 4.97, 2.82, BLUE, 28)
-        points = VGroup(*(Dot(plot.pt(v, v), color=BLUE, radius=0.095)
-                          for v in (2.2, 4.1, 6.0, 8.8, 11.4)))
-        self.play(FadeOut(dot), FadeOut(branch), b.animate.move_to(xy(-5.10, 0.12)),
-                  sheet.animate.set_fill("#385f64", opacity=0.95), FadeIn(distant),
-                  LaggedStart(*[FadeIn(p, scale=0.4) for p in points], lag_ratio=0.28),
-                  run_time=1.48)
-        self.at("thin branches as separate")
-        other = light_path([xy(-3.83, -0.25), xy(-4.39, -0.15), xy(-5.10, 0.12),
-                            xy(-5.62, 0.47)], BLUE, 4.2)
-        self.play(Create(other), Indicate(a, color=YELLOW, scale_factor=1.45), run_time=1.01)
+        self.at("brightens")
+        self.play(FadeIn(sp_acid), FadeIn(sp_dark_in), FadeIn(sp_out), FadeIn(out_lbl), run_time=0.8)
+
+        # Speck inside PURPLE compartment lights up solid bright coral
+        lit_acid = Dot(comp.get_center(), radius=0.18, color=C_SPECK, stroke_color=C_GOLD, stroke_width=3.0)
+        lit_lbl = T("bright in acid", size=24, color=C_SPECK).next_to(comp, UP, buff=0.62)
+        self.at("Bright specks")
+        self.play(Transform(sp_acid, lit_acid), FadeIn(lit_lbl), run_time=1.8)
+
+        # Dark speck inside cell gets GOLD ring + 'uptake uncertain'
+        u_ring = Circle(radius=0.30, stroke_color=C_GOLD, stroke_width=4.0).move_to(sp_dark_in.get_center())
+        u_lbl = T("uptake uncertain", size=24, color=C_GOLD, weight=BOLD).next_to(u_ring, RIGHT, buff=0.28)
+        self.at("Dark specks")
+        self.play(Create(u_ring), FadeIn(u_lbl), run_time=1.2)
         self.finish()
 
 
-def tracheal_mount():
-    sheet = face([xy(-6.15, -2.48), xy(5.40, -2.48), xy(6.12, 2.42), xy(-5.43, 2.42)],
-                 TISSUE_FACE, 0.94)
-    texture = VGroup()
-    for j, x in enumerate(np.linspace(-5.25, 4.95, 15)):
-        y = -1.72 + (j % 3) * 0.20
-        texture.add(Ellipse(width=0.62, height=0.30, stroke_color=TISSUE_EDGE, stroke_width=1.2,
-                            fill_color=TISSUE_TOP, fill_opacity=0.9).rotate(0.25).move_to(xy(x, y)))
-    return VGroup(sheet, texture)
+class S11GradLimits(SpokenScene):
+    """Graduate: fixed-tissue snapshot with '?' beside inner speck; zoom to
+    cell edge showing finite GOLD depth band over soft TEAL edge + speck."""
 
-
-def lymphatics():
-    left = [(-5.38, -0.28), (-5.30, 0.46), (-4.68, 0.94), (-3.79, 1.05),
-            (-2.97, 0.78), (-2.0, 0.72), (-0.35, 0.56), (0.19, 0.70),
-            (0.92, 1.18), (2.05, 1.50), (5.36, 1.47), (5.36, -0.62),
-            (2.05, -0.65), (0.92, -0.35), (0.19, 0.03), (-0.35, 0.10),
-            (-2.05, -0.30), (-2.96, -0.55), (-3.88, -0.95), (-4.79, -0.89)]
-    wall = face([xy(*p) for p in left], GREEN, 0.23, stroke=GREEN, width=2.7)
-    flaps, buttons = VGroup(), VGroup()
-    for x, y, height_scale in ((-4.72, -0.04, 1), (-3.84, 0.005, 1), (-2.96, 0.05, 0.87),
-                               (-2.08, 0.15, 0.62), (-1.20, 0.22, 0.40)):
-        def flap_point(dx, dy):
-            return xy(x + dx, y + height_scale * dy)
-
-        # Junction segments sit along flap sides, leaving the tips free.
-        flaps.add(face([flap_point(-.46, .25), flap_point(.10, .59), flap_point(.57, .27),
-                        flap_point(.29, -.08), flap_point(-.19, -.03)],
-                       GREEN, 0.31, stroke=GREEN, width=1.9))
-        flaps.add(face([flap_point(-.43, -.34), flap_point(-.07, .07), flap_point(.21, .03),
-                        flap_point(.45, -.35), flap_point(.01, -.59)],
-                       GREEN, 0.20, stroke=GREEN, width=1.9))
-        p, q = flap_point(-.40, -.30), flap_point(-.22, -.11)
-        buttons.add(light_path([p, q], PURPLE, 6.4))
-        p, q = flap_point(.31, .31), flap_point(.47, .43)
-        buttons.add(light_path([p, q], PURPLE, 6.4))
-    zipper_points = [(0.73, .40), (1.45, .57), (2.10, .44), (2.82, .57),
-                     (3.49, .44), (4.18, .57), (5.35, .46)]
-    zipper = light_path([xy(*p) for p in zipper_points], PURPLE, 6)
-    return wall, flaps, buttons, zipper
-
-
-class S10Baluk(SpokenScene):
     def construct(self):
-        mount = tracheal_mount()
-        tag = scope_tag(size=28, color=TEXT)
-        self.add(mount, tag)
-        self.at("in 2007")
-        scan = Line(xy(-5.24, 2.27), xy(-4.60, -2.29), color=TEAL, stroke_width=5)
-        self.add(scan)
-        cite = label("Baluk et al. 2007", -4.36, 3.13, GOLD)
-        self.play(FadeIn(cite), scan.animate.shift(RIGHT * 2.6), run_time=2.27)
-        site = label("Mouse trachea whole mount", 1.59, 3.13)
-        self.at("intact sheets")
-        self.play(FadeIn(site), scan.animate.shift(RIGHT * 4.6), run_time=2.40)
-        wall, flaps, buttons, zipper = lymphatics()
-        self.at("how fluid enters")
-        self.play(FadeIn(wall), scan.animate.shift(RIGHT * 2.65), run_time=1.9)
-        self.play(FadeOut(scan), run_time=0.49)
+        badge = level_badge(3)
+        tag = scope_tag("schematic")
+        snap_frame = RoundedRectangle(corner_radius=0.16, width=7.2, height=4.35,
+                                      stroke_color=C_TISSUE, stroke_width=3.2,
+                                      fill_color=BG, fill_opacity=0.0).move_to([0.4, -0.35, 0])
+        snap_lbl = T("fixed tissue", size=26, color=TEXT, weight=BOLD).next_to(snap_frame, UP, buff=0.15)
+        cell = branched_cell(center=(0.4, -0.35, 0), scale=1.35, stroke_width=4.8, fill_opacity=0.18)
+        sp_in = Dot([0.75, -0.28, 0], radius=0.13, color=C_SPECK)
+        self.add(badge, tag, snap_frame, snap_lbl, cell, sp_in)
 
-        self.at("in the first")
-        initial = label("Blind-ended vessel", -3.45, 1.91, GREEN)
-        self.play(FadeIn(initial), GrowFromCenter(flaps),
-                  wall.animate.set_fill(GREEN, opacity=0.37), run_time=1.37)
-        self.at("joined by short")
-        self.play(LaggedStart(*[Create(b) for b in buttons], lag_ratio=0.16),
-                  wall.animate.set_fill(GREEN, opacity=0.21), run_time=1.51)
-        length = label("About 3.2 µm", -3.48, -2.16, PURPLE)
-        self.at("about 3 .2 micrometers")
-        self.play(FadeIn(length), Indicate(buttons, color=PURPLE, scale_factor=1.02),
-                  mount[0].animate.set_fill("#374e59", opacity=0.94), run_time=1.46)
+        q_mark = T("?", size=42, color=C_GOLD, weight=BOLD).move_to([1.15, 0.85, 0])
+        arr_lbl = T("cannot show arrival", size=26, color=C_GOLD).move_to([0.4, -2.05, 0])
+        self.at("cannot show")
+        self.play(FadeIn(q_mark, scale=0.7), FadeIn(arr_lbl), run_time=0.75)
 
-        self.at("loose flaps")
-        loose = label("Loose flaps", -3.48, -2.16, GREEN)
-        self.play(swap(length, loose, 0.88), Indicate(flaps, color=GREEN, scale_factor=1.012),
-                  mount[0].animate.set_fill(TISSUE_FACE, opacity=0.94), run_time=1.46)
+        # Zoom to cell edge: soft finite-width TEAL boundary + finite GOLD depth band (simultaneous transition, no blank frame!)
+        edge_group = VGroup()
+        for w, op in ((34, 0.14), (20, 0.25), (10, 0.55)):
+            ln = Line([0.4, -1.75, 0], [0.4, 1.3, 0], color=C_CELL, stroke_width=w, stroke_opacity=op)
+            ln.layout_ok = True
+            edge_group.add(ln)
+        in_lbl = T("inside cell", size=24, color=C_CELL).move_to([-1.25, 1.00, 0])
+        out_lbl = T("outside cell", size=24, color=C_TISSUE).move_to([2.15, 1.00, 0])
 
-        self.at("larger collecting vessels")
-        collecting = label("Collecting vessel", 3.32, 1.93, GREEN)
-        self.play(FadeIn(collecting), run_time=0.62)
-        self.at("had continuous")
-        self.play(Create(zipper), wall.animate.set_fill(GREEN, opacity=0.37), run_time=1.45)
-        continuous = label("Continuous junction", 3.00, -2.16, PURPLE)
-        self.play(FadeIn(continuous), run_time=0.58)
+        band_y = ValueTracker(-0.25)
+        band = always_redraw(lambda: Rectangle(
+            width=6.6, height=1.15,
+            stroke_color=C_GOLD, stroke_width=3.0,
+            fill_color=C_GOLD, fill_opacity=0.14,
+        ).move_to([0.4, band_y.get_value(), 0]))
+        edge_sp = Dot([0.4, -0.25, 0], radius=0.22, color=C_SPECK)
+        edge_lbl = T("inside uncertain", size=26, color=C_GOLD, weight=BOLD).move_to([0.4, -2.12, 0])
 
-        self.at("from that structure alone")
-        inference = label("Inferred from structure", 0.04, -3.08, GOLD)
-        self.play(FadeOut(loose), FadeIn(inference),
-                  wall.animate.set_fill(GREEN, opacity=0.23), run_time=0.85)
-        arrows = VGroup()
-        for x in (-4.42, -3.54, -2.65):
-            arrow = Arrow(xy(x - .25, -1.48), xy(x, -.19), buff=0, color=YELLOW,
-                          stroke_width=4, tip_length=0.16)
-            arrows.add(DashedVMobject(arrow, num_dashes=8))
-        self.at("proposed fluid enters")
-        self.play(LaggedStart(*[Create(a) for a in arrows], lag_ratio=0.28), run_time=1.85)
+        self.at("Sections have thickness")
+        # Clear old beat completely first so '?' never overlaps 'outside cell'
+        self.play(FadeOut(q_mark), FadeOut(arr_lbl), FadeOut(cell), FadeOut(sp_in), run_time=0.35)
+        self.play(FadeIn(edge_group), FadeIn(in_lbl), FadeIn(out_lbl), FadeIn(edge_sp), run_time=0.45)
+        self.add(band)
+        self.play(band_y.animate.set_value(0.10), run_time=1.4, rate_func=smooth)
+        self.at("hard to place")
+        self.play(FadeIn(edge_lbl), band_y.animate.set_value(-0.42), run_time=1.5, rate_func=smooth)
         self.finish()
 
 
-class S11Schafer(SpokenScene):
+class S12GradEnabled(SpokenScene):
+    """Graduate: three small labeled schematic objects pop in one per clause."""
+
     def construct(self):
-        thalamus_view = (0, -0.05, 1.05)
-        shell = tissue_shell(thalamus_view)
-        colours = emitters(thalamus_view)
-        tag = scope_tag(size=28, color=TEXT)
-        credit = label("Schafer et al. 2012", -3.96, 3.16, GOLD)
-        thalamus = label("Mouse visual thalamus", 2.54, 3.16)
-        self.add(shell, tag)
-        self.at("in 2012")
-        self.play(LaggedStart(*[FadeIn(p, scale=0.5) for p in colours], lag_ratio=0.09),
-                  FadeIn(credit), shell[2].animate.set_fill("#4f435b", opacity=0.89),
-                  run_time=2.68)
-        self.at("nerve endings")
-        red = VGroup(*[p for p, entry in zip(colours, OUTER) if entry[1] == RED])
-        blue = VGroup(*[p for p, entry in zip(colours, OUTER) if entry[1] == BLUE])
-        left_eye = label("One eye", -4.46, -3.18, RED)
-        other_eye = label("Other eye", -1.54, -3.18, BLUE)
-        self.play(Indicate(red, color=RED, scale_factor=1.025), FadeIn(left_eye),
-                  shell[2].animate.set_fill("#614251", opacity=0.89), run_time=1.03)
-        self.play(Indicate(blue, color=BLUE, scale_factor=1.025), FadeIn(other_eye),
-                  shell[2].animate.set_fill(TISSUE_TOP, opacity=0.75), run_time=1.19)
+        badge = level_badge(3)
+        tag = scope_tag("schematic")
+        self.add(badge, tag)
 
-        self.at("they rebuilt green")
-        layers = VGroup(*(section(thalamus_view, height) for height in (-0.94, -0.41, 0.12, 0.76)))
-        model = reconstructed(thalamus_view, outer=False)
-        self.play(LaggedStart(*[FadeIn(p) for p in layers], lag_ratio=0.25), run_time=1.95)
-        self.play(FadeIn(model), FadeOut(layers),
-                  LaggedStart(*[FadeOut(p, scale=0.5) for p in colours], lag_ratio=0.09),
-                  run_time=1.46)
-        self.at("visual thalamus")
-        micro = label("Microglia", 0.28, 1.43, GREEN)
-        self.play(FadeIn(thalamus), FadeIn(micro), run_time=0.68)
+        # 1. Thin neuron branch with two marked sites
+        nb_line = VMobject(stroke_color=C_CELL, stroke_width=4.5, fill_opacity=0)
+        nb_line.set_points_smoothly([[-5.2, 0.15, 0], [-4.5, 0.55, 0], [-3.8, -0.05, 0], [-3.1, 0.35, 0]])
+        nb_s1 = Circle(radius=0.18, stroke_color=C_GOLD, stroke_width=3.5).move_to([-4.5, 0.55, 0])
+        nb_s2 = Circle(radius=0.18, stroke_color=C_GOLD, stroke_width=3.5).move_to([-3.8, -0.05, 0])
+        nb_obj = VGroup(nb_line, nb_s1, nb_s2)
+        nb_lbl = T("targeted stimulation", size=26, color=C_CELL, weight=BOLD).move_to([-4.1, -1.25, 0])
 
-        stained = compartments(thalamus_view)
-        self.at("pieces of those endings")
-        self.play(LaggedStart(*[GrowFromCenter(a) for a in stained], lag_ratio=0.5),
-                  shell[0].animate.set_fill("#4f465c", opacity=0.91), run_time=1.64)
-        model[1].set_z_index(1)
-        digestive = label("Digestive compartments", 3.20, -3.18, PURPLE)
-        self.at("inside digestive")
-        self.play(swap(tag, digestive, 1.04), Indicate(stained, color=PURPLE, scale_factor=1.04),
-                  shell[0].animate.set_fill(TISSUE_FACE, opacity=0.90), run_time=1.29)
-        self.at("relatively more")
-        quiet = label("Silenced eye", -4.46, -3.18, RED)
-        kept = [p for p, entry in zip(model[1], INNER) if entry[1] == RED]
-        self.play(swap(left_eye, quiet, 0.55), *[p.animate.scale(1.19) for p in kept],
-                  shell[0].animate.set_fill("#4d3a4d", opacity=0.91), run_time=0.80)
-        self.at("by rejecting blur")
-        restored = specimen(OPTICAL)
-        self.play(FadeOut(credit), FadeOut(thalamus), FadeOut(micro), FadeOut(digestive),
-                  FadeOut(other_eye), FadeOut(quiet), run_time=0.27)
-        self.play(FadeOut(stained), FadeOut(model), Transform(shell, restored[0]),
-                  FadeIn(restored[1]), FadeIn(restored[2]), run_time=0.85)
-        lens = objective(PIN_X, LENS_Y)
-        beam = illumination(0, FOCUS_Z)
-        accepted = focused_return(0, FOCUS_Z)
-        self.at("one pinhole")
-        self.play(FadeIn(lens), FadeIn(aperture()), FadeIn(beam), Create(accepted), run_time=1.14)
-        optical_slices = VGroup(*(section(OPTICAL, z) for z in (-1.02, -0.54, FOCUS_Z, 0.51)))
-        self.at("crowded tissue")
-        self.play(LaggedStart(*[FadeIn(p, shift=UP * 0.07) for p in optical_slices], lag_ratio=0.40),
-                  run_time=1.70)
-        self.at("space", lead=-0.86)
-        self.play(*[FadeOut(m) for m in self.mobjects], run_time=0.75)
+        # 2. Reconstructed cell containing coral cargo
+        up_obj = simple_volume_cell([0.0, 0.25, 0], scale=0.82, n_blocks=3, seed=5)
+        up_lbl = T("uptake measurements", size=26, color=C_SPECK, weight=BOLD).move_to([0.0, -1.25, 0])
+
+        # 3. Vessel segment with dotted cell junctions
+        v_top = Line([2.9, 0.65, 0], [5.4, 0.65, 0], color=C_TISSUE, stroke_width=4.0)
+        v_bot = Line([2.9, -0.15, 0], [5.4, -0.15, 0], color=C_TISSUE, stroke_width=4.0)
+        j1 = DashedLine([3.7, -0.15, 0], [3.7, 0.65, 0], color=C_GOLD, stroke_width=3.5, dash_length=0.1)
+        j2 = DashedLine([4.6, -0.15, 0], [4.6, 0.65, 0], color=C_GOLD, stroke_width=3.5, dash_length=0.1)
+        v_obj = VGroup(v_top, v_bot, j1, j2)
+        v_lbl = T("vessel junctions", size=26, color=C_GOLD, weight=BOLD).move_to([4.15, -1.25, 0])
+
+        # Start first icon faintly drawing immediately so frame 0 isn't empty
+        self.play(Create(nb_line), run_time=0.9)
+        self.at("also enabled")
+        self.play(Create(nb_s1), Create(nb_s2), FadeIn(nb_lbl), run_time=0.8)
+
+        self.at("uptake measurements")
+        self.play(FadeIn(up_obj, scale=0.85), FadeIn(up_lbl), run_time=0.85)
+
+        self.at("vessel junctions")
+        self.play(Create(v_top), Create(v_bot), Create(j1), Create(j2), FadeIn(v_lbl), run_time=0.85)
+
+        self.play(nb_s1.animate.scale(1.25), nb_s2.animate.scale(1.25),
+                  rate_func=there_and_back, run_time=0.75)
         self.finish()
 
 
-class S12End(EndCard):
-    LINE = "A pinhole rejects blur to slice thick tissue in three dimensions."
+class S13Close(SpokenScene):
+    """Close: corner badge expands to full HopLadder (here=3) while pinhole
+    optics animate live at right; four rungs fill on exact cues."""
+
+    def construct(self):
+        badge = level_badge(3)
+        self.add(badge)
+
+        rungs = [
+            dict(level="Grade 7"),
+            dict(level="High school"),
+            dict(level="College"),
+            dict(level="Graduate"),
+        ]
+        lad = HopLadder(rungs, here=3, x=-5.8, y_bottom=-2.65, spacing=1.50,
+                        text_w=5.85, hex_h=0.68, level_size=22, title_size=24, note_size=22)
+
+        app = pinhole_apparatus(center_x=3.85, y_tissue=-1.65, tissue_w=4.3, tissue_h=1.75,
+                                y_lens=0.0, y_barrier=1.55, y_det=2.45, gap=0.30)
+        sp_mid = Dot([app.x, app.y_tissue, 0], radius=0.10, color=C_SPECK)
+        sp_top = Dot([app.x - 0.45, app.y_tissue + 0.58, 0], radius=0.09, color=C_SPECK).set_opacity(0.65)
+        rays_mid, _ = thin_lens_rays(app, y_source=app.y_tissue, x_source=app.x,
+                                     n_rays=5, lens_half=0.85, color=C_SPECK, width=3.0, opacity=0.95)
+        rays_top, _ = thin_lens_rays(app, y_source=app.y_tissue + 0.58, x_source=app.x - 0.45,
+                                     n_rays=3, lens_half=0.80, color=C_SPECK, width=2.4, opacity=0.6)
+
+        self.play(ReplacementTransform(badge, lad), FadeIn(app), FadeIn(sp_mid), FadeIn(sp_top), run_time=0.85)
+
+        t0 = lad.fill(0, "See one layer more clearly")
+        t1 = lad.fill(1, "A pinhole reduces blurry light")
+        t2 = lad.fill(2, "Measure depth and relative volume")
+        t3 = lad.fill(3, "Controls test what images show")
+
+        self.at("confocal")
+        self.play(FadeIn(t0), Create(rays_mid), run_time=0.55)
+
+        self.at("uses")
+        self.play(FadeIn(t1), app.det_box.animate.set_fill(C_SPECK, opacity=0.4), run_time=0.55)
+
+        self.at("pinhole")
+        self.play(FadeIn(t2), Create(rays_top), run_time=0.55)
+
+        self.at("reduce")
+        self.play(FadeIn(t3), run_time=0.55)
+
+        self.finish()
+
+
+class S14End(EndCard):
+    LINE = "Confocal microscopy uses a pinhole to reduce blur and reveal sharp layers inside tissue."
