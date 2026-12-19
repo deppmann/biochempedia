@@ -1,684 +1,987 @@
-"""Mathematical and computational models: a model as an experiment on paper  (Biochemistrypedia methods film)
+# ==============================================================================
+# COLOUR MAP (one color per concept, kept across the entire film):
+#   WHITE  (#FFFFFF) - illustrative/observed counts and observed plot dots
+#   GRAY   (#9AA5B1) - schematic cells inside dishes
+#   TEAL   (#3FB8C0) - doubling model (Next count = 2 x current count)
+#   ORANGE (#E68A2E) - constant-gain model (Next count = current count + 4)
+#   GOLD   (#D4A843) - level badge active rung, Hex accents, questions, timer
+#   TEXT   (#ECEFF4) - rails, rungs, equations, neutral headings & labels
+#
+# ONE WORLD CARRIED:
+#   A schematic top-down culture dish of GRAY cells evolves from a single
+#   growing dish into a what-if calculator, then into competing TEAL (x2) and
+#   ORANGE (+4) equation strips and a day-vs-cells Plot, and finally returns
+#   beside the expanded four-rung HopLadder.
+#
+# WHAT CHANGES IN EACH SPOKEN SCENE (and what it is computed from):
+#   s00_g7_hook        - One GRAY cell pinches and splits into two daughters;
+#                        a dashed arrow leads to a future dish outline with "?".
+#   s02_g7_model       - Cells flow into a calculator's Input slot, an
+#                        unspecified rule tile slides into Rule, a progress bar
+#                        runs, and a "?" output tile moves beside "Later count".
+#   s03_hs_assumptions - Hex hops 0->1; Start (4) & Day 1 (8) snapshots appear;
+#                        4 cells divide into 8 inside the TEAL strip, then
+#                        simplify to identical dots.
+#   s04_hs_equation    - A dividing pair becomes "x 2"; WHITE 4 passes through
+#                        giving 4 x 2 = 8 (computed) with an 8-cell snapshot,
+#                        then 8 loops back to Input for repetition.
+#   s05_hs_careers     - Three live schematic sketches build one per clause:
+#                        connected infection nodes spreading, a voltage spike
+#                        trace, and a rising population curve.
+#   s06_col_alternate  - Hex hops 1->2; ORANGE (+4) strip enters with schematic
+#                        food icon; 4 + 4 = 8 builds; snapshots morph into the
+#                        count-vs-time Plot with coincident (0,4) & (1,8) dots.
+#   s07_col_predict    - Shared (1,8) ring pulses; vertical time cursor advances
+#                        from day 1 to day 2; question card asks which predicts
+#                        more with no day-2 mark shown.
+#   s09_col_answer     - TEAL strip computes 8 x 2 = 16 as 8 cells divide to 16
+#                        and dot travels to (2,16); ORANGE computes 8 + 4 = 12
+#                        with static 12-dot dish and dot traveling to (2,12).
+#   s10_grad_test      - Hex hops 2->3; 3 replicate 4-cell dishes appear; both
+#                        rules lock; seeded cluster of 5 WHITE day-2 dots
+#                        appears near 12 and gap to TEAL 16 is bracketed.
+#   s11_grad_limit     - Counter tracks live cell count from 8: 5 divisions (+5)
+#                        and 1 death (-1) reach 12; reset to 8 and 4 divisions
+#                        (+4) reach 12; GOLD ring tracks one dividing cell.
+#   s12_grad_enabled   - Three live schematic traces build one per clause:
+#                        nerve impulse spike, steep sigmoid response curve, and
+#                        two competing population traces.
+#   s13_close          - Corner badge expands into full 4-rung HopLadder filling
+#                        each rung on cue; compact model panel morphs into the
+#                        final comparison plot beside the opening dish.
+# ==============================================================================
+from bp_parts import *
+from bp_ladder import HopLadder
 
-Timed to the SPOKEN words: every self.at("...") cue waits for that phrase in audio/words.json.
-Every curve is computed in this file from the equation it is labelled with (numpy only).
+WHITE = "#FFFFFF"
+GRAY = "#9AA5B1"
+ORANGE = "#E68A2E"
 
-COLOR MAP (one color per concept, whole video)
-  BLUE   = the model: assumptions, equations, the "model" tag
-  YELLOW = what the model computes: populations, prey, aurelia, the action potential, the model's prediction
-  PURPLE = predators
-  PINK   = the second species and the losing neurons
-  GREEN  = measurement (data) and controls
-  RED    = the gap, the failure, the pitfall
-  ORANGE = an assumption that was changed
-  TEAL   = the fixed NGF supply
-  GREY   = structure, axes, de-emphasised text
-  GOLD   = dates and the closing rule
-"""
-import numpy as np
-from bp_style import *  # noqa: F401,F403
-
-PURPLE = "#B58CD9"
-ORANGE = "#F29E4C"
-PINK = "#E57AA8"
-
-
-# ---------------------------------------------------------------------------------------------
-# the mathematics (all curves on screen come from here)
-# ---------------------------------------------------------------------------------------------
-def rk4(f, y0, t1, n):
-    ts = np.linspace(0, t1, n + 1)
-    h = t1 / n
-    ys = np.zeros((n + 1, len(y0)))
-    ys[0] = y0
-    for i in range(n):
-        y, t = ys[i], ts[i]
-        k1 = f(t, y); k2 = f(t + h / 2, y + h / 2 * k1); k3 = f(t + h / 2, y + h / 2 * k2); k4 = f(t + h, y + h * k3)
-        ys[i + 1] = y + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
-    return ts, ys
-
-
-def predprey(K=None, t1=32.0, N0=30.0, P0=30.0, r=0.8, a=0.02, e=0.5, m=0.6):
-    """Lotka-Volterra: dN/dt = rN - aNP ; dP/dt = eaNP - mP. With K: logistic prey, rN(1-N/K) - aNP."""
-    def f(t, y):
-        N, P = y
-        g = r * N * (1 - N / K) if K else r * N
-        return np.array([g - a * N * P, e * a * N * P - m * P])
-    return rk4(f, [N0, P0], t1, 6000)
-
-
-def logistic(t, K=100.0, r=0.6, N0=5.0):
-    return K / (1 + (K - N0) / N0 * np.exp(-r * t))
-
-
-def hodgkin_huxley(t1=22.0, dt=0.005):
-    """Conductance model of the squid axon: I = g(V - E) for each ion, g_Na = gNa_max m^3 h, g_K = gK_max n^4.
-    Modern sign convention, standard 6.3 C parameters; a 1 ms current pulse starts the spike."""
-    gNa, gK, gL, ENa, EK, EL = 120.0, 36.0, 0.3, 50.0, -77.0, -54.387
-
-    def xo(v, c):
-        return np.where(np.abs(v) < 1e-7, c, v / (1 - np.exp(-v / c)))
-    an = lambda V: 0.01 * xo(V + 55, 10); bn = lambda V: 0.125 * np.exp(-(V + 65) / 80)
-    am = lambda V: 0.1 * xo(V + 40, 10); bm = lambda V: 4 * np.exp(-(V + 65) / 18)
-    ah = lambda V: 0.07 * np.exp(-(V + 65) / 20); bh = lambda V: 1 / (1 + np.exp(-(V + 35) / 10))
-    V = -65.0
-    n = an(V) / (an(V) + bn(V)); m = am(V) / (am(V) + bm(V)); h = ah(V) / (ah(V) + bh(V))
-    N = int(t1 / dt); ts = np.arange(N) * dt; out = np.zeros(N)
-    for i, t in enumerate(ts):
-        I = 15.0 if 3.0 <= t < 4.0 else 0.0
-        dV = I - gNa * m ** 3 * h * (V - ENa) - gK * n ** 4 * (V - EK) - gL * (V - EL)
-        m += dt * (am(V) * (1 - m) - bm(V) * m); h += dt * (ah(V) * (1 - h) - bh(V) * h)
-        n += dt * (an(V) * (1 - n) - bn(V) * n); V += dt * dV
-        out[i] = V
-    return ts, out
+LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
 
 
-def competition(alone, t1=40.0, K1=100.0, K2=60.0, a12=0.5, a21=1.5, r=0.4):
-    """Lotka-Volterra competition: r_i N_i [1 - (N_i + a_ij N_j)/K_i]; alone = a_ij set to zero."""
-    def f(t, y):
-        N1, N2 = y
-        x12, x21 = (0.0, 0.0) if alone else (a12, a21)
-        return np.array([r * N1 * (1 - (N1 + x12 * N2) / K1), r * N2 * (1 - (N2 + x21 * N1) / K2)])
-    return rk4(f, [2.0, 2.0], t1, 4000)
+# ------------------------------------------------------------------ shared helpers
+def level_badge(level_index, x=-5.88, y_bottom=2.08, spacing=0.38, hex_h=0.48):
+    """Mini hop ladder in the top-left safe zone (x -6.3..-3.6, y 1.9..3.5).
+    Exact same size and place in every spoken scene after the title card."""
+    half = 0.24
+    rung_y = lambda i: y_bottom + i * spacing
+    top = rung_y(3)
+    rails = VGroup(
+        Line([x - half, y_bottom - 0.14, 0], [x - half, top + 0.32, 0], color=TEXT, stroke_width=3),
+        Line([x + half, y_bottom - 0.14, 0], [x + half, top + 0.32, 0], color=TEXT, stroke_width=3),
+    )
+    rungs = VGroup(*[
+        Line([x - half, rung_y(i), 0], [x + half, rung_y(i), 0], color=TEXT, stroke_width=4)
+        for i in range(4)
+    ])
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
+    gold = Line([x - half * 0.85, rung_y(level_index), 0],
+                [x + half * 0.85, rung_y(level_index), 0], color=GOLD, stroke_width=4)
+    gold.set_cap_style(CapStyleType.ROUND)
+    gold.layout_ok = True
+    hx = hex_mascot(hex_h)
+    hx.move_to([x, rung_y(level_index) + hx.height / 2 + 0.03, 0])
+    hx.layout_ok = True
+    name = T(LEVEL_NAMES[level_index], size=32, color=GOLD, weight=BOLD)
+    name.move_to([x + half + 0.26, rung_y(level_index) + 0.02, 0], aligned_edge=LEFT)
+    g = VGroup(rails, rungs, gold, hx, name)
+    g.rails, g.rungs, g.gold, g.hex, g.name = rails, rungs, gold, hx, name
+    g.rung_y = rung_y
+    g.x = x
+    g.half = half
+    return g
 
 
-def hill(x, n):
-    return x ** n / (1 + x ** n)
+def hop_badge(scene, badge, new_level, run_time=0.6):
+    """Hop Hex up one rung on the badge, move gold, swap level name, single 1.3x pop."""
+    ry = badge.rung_y(new_level)
+    new_name = T(LEVEL_NAMES[new_level], size=32, color=GOLD, weight=BOLD)
+    new_name.move_to([badge.x + badge.half + 0.26, ry + 0.02, 0], aligned_edge=LEFT)
+    target_hex = np.array([badge.x, ry + badge.hex.height / 2 + 0.03, 0])
+    scene.play(
+        badge.hex.animate(path_arc=-1.0).move_to(target_hex),
+        badge.gold.animate.move_to([badge.x, ry, 0]),
+        swap(badge.name, new_name, run_time=run_time),
+        run_time=run_time,
+        rate_func=smooth,
+    )
+    badge.name = new_name
+    scene.play(badge.hex.animate.scale(1.3), run_time=0.14, rate_func=smooth)
+    scene.play(badge.hex.animate.scale(1 / 1.3), run_time=0.16, rate_func=smooth)
 
 
-# ---------------------------------------------------------------------------------------------
-# helpers
-# ---------------------------------------------------------------------------------------------
-def lab(text, size=24, color=GREY, **kw):
-    return T(text, size, color, **kw)
+def cell_positions(n, radius=0.95, seed=7):
+    """Deterministic positions of n cells neatly packed inside a circular dish."""
+    if n == 4:
+        return [np.array([dx, dy, 0]) * radius * 0.45 for dx, dy in [(-1, 0.7), (1, 0.8), (-0.8, -0.9), (1.0, -0.7)]]
+    if n == 8:
+        pts = [np.array([np.cos(a), np.sin(a), 0]) * radius * 0.62 for a in np.linspace(0.2, TAU + 0.2, 7, endpoint=False)]
+        pts.append(np.array([0.0, 0.0, 0.0]))
+        return pts
+    if n == 12:
+        pts = [np.array([np.cos(a), np.sin(a), 0]) * radius * 0.68 for a in np.linspace(0.1, TAU + 0.1, 9, endpoint=False)]
+        pts += [np.array([np.cos(a), np.sin(a), 0]) * radius * 0.28 for a in np.linspace(0.5, TAU + 0.5, 3, endpoint=False)]
+        return pts
+    if n == 16:
+        pts = [np.array([np.cos(a), np.sin(a), 0]) * radius * 0.72 for a in np.linspace(0.0, TAU, 11, endpoint=False)]
+        pts += [np.array([np.cos(a), np.sin(a), 0]) * radius * 0.34 for a in np.linspace(0.3, TAU + 0.3, 5, endpoint=False)]
+        return pts
+    rng = np.random.default_rng(seed)
+    pts = []
+    for _ in range(n):
+        r = radius * 0.68 * np.sqrt(rng.uniform(0.05, 1.0))
+        a = rng.uniform(0, TAU)
+        pts.append(np.array([r * np.cos(a), r * np.sin(a), 0]))
+    return pts
 
 
-def lines(*texts, size=24, color=TEXT, buff=0.12, align=LEFT, colors=None, **kw):
-    g = VGroup(*[T(t, size, (colors[i] if colors else color), **kw) for i, t in enumerate(texts)])
-    return g.arrange(DOWN, aligned_edge=align, buff=buff)
+def make_dish(n=4, radius=1.0, center=ORIGIN, rim_color=TEXT, cell_color=GRAY, cell_r=0.14,
+              varied=False, fill_opacity=0.06, dashed=False):
+    """Top-down schematic culture dish containing n GRAY cell dots."""
+    c = np.array(center, dtype=float)
+    outer = Circle(radius=radius, stroke_color=rim_color, stroke_width=3.5,
+                   fill_color=rim_color, fill_opacity=fill_opacity).move_to(c)
+    if dashed:
+        outer = DashedVMobject(outer, num_dashes=28, dashed_ratio=0.55)
+    cells = VGroup()
+    if n > 0:
+        rng = np.random.default_rng(11)
+        for p in cell_positions(n, radius=radius):
+            r = cell_r * (rng.uniform(0.82, 1.18) if varied else 1.0)
+            op = rng.uniform(0.75, 1.0) if varied else 0.92
+            d = Dot(c + p, radius=r, color=cell_color, fill_opacity=op)
+            cells.add(d)
+    g = VGroup(outer, cells)
+    g.rim = outer
+    g.cells = cells
+    return g
 
 
-def arr(a, b, color=GREY, w=5, tip=0.2):
-    return Arrow(np.array([a[0], a[1], 0.0]), np.array([b[0], b[1], 0.0]), buff=0.0, color=color, stroke_width=w,
-                 tip_length=tip, max_tip_length_to_length_ratio=0.45, max_stroke_width_to_length_ratio=12)
+def dish_tag(dish, text="schematic", size=22):
+    t = T(text, size=size, color=TEXT)
+    t.next_to(dish.rim, DOWN, buff=0.14)
+    return t
 
 
-def poly(pts, color=YELLOW, w=5):
-    m = VMobject()
-    m.set_points_as_corners([np.array([p[0], p[1], 0.0]) for p in pts])
-    m.set_stroke(color, w)
-    return m
+def eq_strip(text, color, center, width=4.6, height=0.72, size=24):
+    """Compact colored equation strip."""
+    box = RoundedRectangle(corner_radius=0.12, width=width, height=height,
+                           stroke_color=color, stroke_width=3,
+                           fill_color=color, fill_opacity=0.12).move_to(center)
+    lab = fit_text(text, max_w=width - 0.35, size=size, color=TEXT, min_size=22, max_lines=1, font=MONO)
+    lab.move_to(box)
+    g = VGroup(box, lab)
+    g.box = box
+    g.label = lab
+    return g
 
 
-def dashed(a, b, color=GREY, w=2):
-    return DashedLine(np.array([a[0], a[1], 0.0]), np.array([b[0], b[1], 0.0]), color=color, stroke_width=w)
+def make_model_plot(box=(-5.9, 0.85, -2.0, 1.15), size=22, label_size=24):
+    """Standard discrete day-vs-cells plot used in s06..s13."""
+    P = Plot(
+        box=box,
+        xr=(-0.15, 2.25),
+        yr=(0, 18.5),
+        xticks=[(0, "0"), (1, "1"), (2, "2")],
+        yticks=[(0, "0"), (4, "4"), (8, "8"), (12, "12"), (16, "16")],
+        xlabel="day",
+        ylabel="cells",
+        color=TEXT,
+        size=size,
+        label_size=label_size,
+    )
+    return P
 
 
-def sup(base, power, size=28, color=TEXT):
-    """base with a raised power, built from two pieces."""
-    a = T(base, size, color)
-    b = T(power, int(size * 0.65), color).next_to(a, UR, buff=0.02).shift(DOWN * 0.1)
-    return VGroup(a, b)
+def coincident_dots(P, show_day2=False):
+    """WHITE observed (schematic), TEAL doubling, and ORANGE +4 dots at exact coords."""
+    g = VGroup()
+    for d, y in [(0, 4), (1, 8)]:
+        pt = P.pt(d, y)
+        g.add(Circle(radius=0.22, color=TEAL, stroke_width=3.5).move_to(pt))
+        g.add(Circle(radius=0.15, color=ORANGE, stroke_width=3.5).move_to(pt))
+        g.add(Dot(pt, radius=0.075, color=WHITE))
+    if show_day2:
+        g.add(Dot(P.pt(2, 16), radius=0.11, color=TEAL, stroke_color=WHITE, stroke_width=2))
+        g.add(Dot(P.pt(2, 12), radius=0.11, color=ORANGE, stroke_color=WHITE, stroke_width=2))
+    return g
 
 
-def model_tag(pos, text="model"):
-    c = chip(text, BLUE, 22, pad=0.14)
-    return c.move_to([pos[0], pos[1], 0])
+def padlock(center, color=GOLD, scale=1.0):
+    shackle = Arc(radius=0.11 * scale, start_angle=0, angle=PI, stroke_color=color, stroke_width=3.5)
+    body = RoundedRectangle(corner_radius=0.04 * scale, width=0.30 * scale, height=0.24 * scale,
+                            fill_color=color, fill_opacity=0.95, stroke_color=color, stroke_width=1)
+    shackle.next_to(body, UP, buff=-0.03 * scale)
+    return VGroup(shackle, body).move_to(center)
 
 
-class Pl:
-    """A little plot: data box (l,r,b,t in frame units) mapped from x0..x1, y0..y1."""
-
-    def __init__(self, l, r, b, t, x0, x1, y0, y1):
-        self.l, self.r, self.b, self.t = l, r, b, t
-        self.x0, self.x1, self.y0, self.y1 = x0, x1, y0, y1
-
-    def P(self, x, y):
-        return [self.l + (x - self.x0) / (self.x1 - self.x0) * (self.r - self.l),
-                self.b + (y - self.y0) / (self.y1 - self.y0) * (self.t - self.b)]
-
-    def axes(self, color=GREY):
-        return VGroup(poly([self.P(self.x0, self.y1), self.P(self.x0, self.y0), self.P(self.x1, self.y0)], color, 3))
-
-    def curve(self, xs, ys, color=YELLOW, w=5):
-        pts = []
-        for x, y in zip(xs, ys):
-            if y > self.y1 or y < self.y0:
-                break
-            pts.append(self.P(x, y))
-        return poly(pts, color, w)
-
-    def dots(self, xs, ys, color=GREEN, r=0.09):
-        return VGroup(*[Dot(self.P(x, y) + [0.0], radius=r, color=color) for x, y in zip(xs, ys)])
-
-
-# ---------------------------------------------------------------------------------------------
-class S00Title(TitleCard):
-    LESSON = "Methods library"
-    TITLE = "Models Turn Assumptions Into Predictions"
-
-
-# ---------------------------------------------------------------------------------------------
-class S01Problem(SpokenScene):
-    """a tangle nobody can reason through; a curve that cannot say why; a model that makes a number to test."""
-
+# ------------------------------------------------------------------ s00 hook
+class S00G7Hook(SpokenScene):
     def construct(self):
-        rng = np.random.RandomState(4)
-        A = chip("A", GREY, 28).move_to([-5.2, 1.7, 0]); B = chip("B", GREY, 28).move_to([-2.4, 2.4, 0])
-        C = chip("C", GREY, 28).move_to([-4.6, -1.0, 0]); D = chip("D", GREY, 28).move_to([-1.6, -0.2, 0])
-        ab = CurvedArrow(A.get_top() + [0.25, 0.05, 0], B.get_left() + [-0.05, 0.1, 0], angle=-0.7, color=GREY, stroke_width=4)
-        ba = CurvedArrow(B.get_left() + [-0.05, -0.15, 0], A.get_right() + [0.05, 0.0, 0], angle=-0.7, color=GREY, stroke_width=4)
-        cd = CurvedArrow(C.get_right() + [0.05, 0.1, 0], D.get_left() + [-0.05, 0.0, 0], angle=-0.7, color=GREY, stroke_width=4)
-        dc = CurvedArrow(D.get_bottom() + [-0.2, -0.05, 0], C.get_bottom() + [0.2, -0.05, 0], angle=-0.7, color=GREY, stroke_width=4)
-        bd = arr(B.get_bottom() + [0.1, -0.05, 0], D.get_top() + [0, 0.05, 0], GREY, 4, 0.16)
-        ac = arr(A.get_bottom() + [0, -0.05, 0], C.get_top() + [0, 0.05, 0], GREY, 4, 0.16)
-        net = VGroup(A, B, C, D, ab, ba, cd, dc, bd, ac)
-        # delay: a clock beside the B-to-D arrow
-        clock = VGroup(Circle(radius=0.32, stroke_color=TEXT, stroke_width=3, fill_color=BG, fill_opacity=1),
-                       Line(ORIGIN, UP * 0.2, color=TEXT, stroke_width=3), Line(ORIGIN, RIGHT * 0.14, color=TEXT, stroke_width=3))
-        clock.move_to([-2.0, 1.1, 0])
-        dl = lab("delay", 26, TEXT).next_to(clock, RIGHT, buff=0.12)
-        # a crowd of competing cells
-        cells = VGroup()
-        pts = []
-        tries = 0
-        while len(pts) < 24 and tries < 5000:
-            tries += 1
-            p = rng.uniform(-1, 1, 2) * [2.3, 1.9]
-            if (p[0] / 2.3) ** 2 + (p[1] / 1.9) ** 2 < 1 and all(np.hypot(p[0] - q[0], p[1] - q[1]) > 0.62 for q in pts):
-                pts.append(p)
-        for p in pts:
-            cells.add(Circle(radius=0.27, stroke_color=GREY, stroke_width=3, fill_color=GREY, fill_opacity=0.18).move_to([4.0 + p[0], 0.3 + p[1], 0]))
-        crowd_l = lab("a crowd of competing cells", 26, GREY).move_to([4.0, -2.55, 0])
-        q = T("?", 110, YELLOW, weight=BOLD).move_to([0.1, -1.7, 0])
-        qchip = lab("what will it do?", 28, TEXT).move_to([-2.9, -2.9, 0])
+        dish = make_dish(n=4, radius=1.95, center=ORIGIN, rim_color=TEXT, cell_color=GRAY, cell_r=0.24, varied=True)
+        stag = T("schematic", size=24, color=TEXT).next_to(dish.rim, DOWN, buff=0.22)
+        self.play(FadeIn(dish), FadeIn(stag), run_time=self.beat(0.16))
 
-        self.at("Some systems")
-        self.play(FadeIn(net, lag_ratio=0.1), run_time=1.2)
-        self.at("Two feedback loops")
-        self.play(*[m.animate.set_color(BLUE) for m in (ab, ba, A[0], B[0])], run_time=0.5)
-        self.play(*[m.animate.set_color(BLUE) for m in (cd, dc, C[0], D[0])], run_time=0.5)
-        self.at("a delay")
-        self.play(FadeIn(clock), FadeIn(dl), run_time=0.5)
-        self.at("a crowd of competing cells")
-        self.play(FadeIn(cells, lag_ratio=0.05), FadeIn(crowd_l), run_time=1.2)
-        self.at("intuition does not predict")
-        self.play(FadeIn(q, scale=1.2), FadeIn(qchip), run_time=0.5)
+        # One cell pinches and separates into two daughters on "cells is growing"
+        self.at("cells is growing")
+        parent = dish.cells[0]
+        p_pos = parent.get_center().copy()
+        d_left = Dot(p_pos, radius=0.22, color=GRAY, fill_opacity=0.95)
+        d_right = Dot(p_pos, radius=0.22, color=GRAY, fill_opacity=0.95)
+        self.play(parent.animate.stretch(1.45, 0).stretch(0.82, 1), run_time=0.9, rate_func=smooth)
+        self.remove(parent)
+        self.add(d_left, d_right)
+        self.play(
+            d_left.animate.move_to(p_pos + LEFT * 0.27),
+            d_right.animate.move_to(p_pos + RIGHT * 0.27),
+            run_time=0.9,
+            rate_func=smooth,
+        )
 
-        # --- a measured curve
-        self.at("a measured curve")
-        self.play(FadeOut(VGroup(net, clock, dl, cells, crowd_l, q, qchip)), run_time=0.4)
-        pl = Pl(-6.0, 0.8, -2.6, 2.4, 0, 20, 0, 110)
-        ax = pl.axes()
-        xs = np.linspace(1, 19, 13)
-        ys = logistic(xs, 100, 0.55, 5) + rng.randn(13) * 3.0
-        data = pl.dots(xs, ys, GREEN, 0.1)
-        ex = lab("example data", 24, GREY).move_to([-1.6, -3.1, 0])
-        tl = lab("time", 24, GREY).move_to([-2.6, -3.1, 0]).shift(LEFT * 2.0)
-        self.play(FadeIn(ax), LaggedStart(*[FadeIn(d, scale=1.5) for d in data], lag_ratio=0.08), FadeIn(ex), run_time=1.1)
-        self.at("why it has its shape")
-        why = lab("why this shape?", 32, TEXT, weight=BOLD).move_to([-2.4, 3.1, 0])
-        qq = T("?", 80, YELLOW, weight=BOLD).move_to([-5.2, 1.4, 0])
-        self.play(FadeIn(why), FadeIn(qq, scale=1.2), run_time=0.5)
+        # Slide dish left and reveal empty future dish outline with WHITE "?"
+        self.at("how can scientists")
+        now_group = VGroup(dish, d_left, d_right, stag)
+        fut_center = np.array([2.95, 0.0, 0])
+        fut_rim = DashedVMobject(
+            Circle(radius=1.85, stroke_color=WHITE, stroke_width=3.5).move_to(fut_center),
+            num_dashes=32, dashed_ratio=0.55,
+        )
+        qmark = T("?", size=96, color=WHITE, weight=BOLD).move_to(fut_center)
+        later_lbl = T("later", size=28, color=WHITE).next_to(fut_rim, DOWN, buff=0.22)
+        arrow = Arrow([-0.9, 0.0, 0], [0.95, 0.0, 0], color=WHITE, stroke_width=4, buff=0.08)
 
-        self.at("A model proposes a cause")
-        mc = fit(chip("model: a proposed cause", BLUE, 26), max_w=4.8).move_to([4.0, 1.6, 0])
-        self.play(FadeOut(qq), FadeIn(mc, shift=LEFT * 0.2), run_time=0.5)
-        tt = np.linspace(0, 20, 200)
-        mod = pl.curve(tt, logistic(tt, 100, 0.55, 5), YELLOW, 5)
-        self.play(Create(mod, run_time=1.2, rate_func=linear))
-        self.at("a number")
-        px = pl.P(10, logistic(10, 100, 0.55, 5))
-        pd = Dot([px[0], px[1], 0], radius=0.15, color=YELLOW)
-        ring = Circle(radius=0.3, stroke_color=YELLOW, stroke_width=3).move_to(pd)
-        nl = lines("a number the cause", "must produce", size=26, color=YELLOW, buff=0.08, align=ORIGIN).move_to([4.0, -0.7, 0])
-        ln = poly([[px[0] + 0.3, px[1] - 0.1], [3.0, -0.2]], YELLOW, 3)
-        self.play(FadeIn(pd, scale=2.0), Create(ring), Create(ln), FadeIn(nl), run_time=0.8)
+        self.play(
+            now_group.animate.shift(LEFT * 2.95),
+            run_time=0.75,
+            rate_func=smooth,
+        )
+        self.play(Create(arrow), Create(fut_rim), FadeIn(qmark, scale=0.85), FadeIn(later_lbl), run_time=1.0)
+        self.play(qmark.animate.scale(1.08), run_time=0.6, rate_func=there_and_back)
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-class S02Assumptions(SpokenScene):
-    """step 1: an assumptions box fills while the predator-prey sketch builds."""
+# ------------------------------------------------------------------ s01 title
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "Mathematical and Computational Models"
 
+
+# ------------------------------------------------------------------ s02 model
+class S02G7Model(SpokenScene):
     def construct(self):
-        box = RoundedRectangle(corner_radius=0.2, width=6.9, height=5.6, stroke_color=BLUE, stroke_width=4,
-                               fill_color=BLUE, fill_opacity=0.08).move_to([-3.1, -0.1, 0])
-        title = lab("assumptions", 34, BLUE, weight=BOLD).move_to([-3.1, 2.2, 0])
-        sub = lab("and what is left out", 24, GREY).move_to([-3.1, 1.65, 0])
-        it1 = lab("prey grow exponentially", 28, TEXT).move_to([-3.1, 0.7, 0])
-        it2 = lab("consumption ∝ prey × predators", 28, TEXT).move_to([-3.1, -0.2, 0])
-        it3 = lab("no handling time", 28, TEXT).move_to([-3.1, -1.1, 0])
-        it4 = lab("each predator dies at a constant rate", 28, TEXT)
-        it4 = fit(it4, max_w=6.2).move_to([-3.1, -2.0, 0])
-        # sketch
-        prey = chip("prey", YELLOW, 30).move_to([2.6, 2.1, 0])
-        pred = chip("predators", PURPLE, 30).move_to([2.6, -2.2, 0])
-        g_in = arr([5.9, 2.1], [prey.get_right()[0] + 0.1, 2.1], GREY, 5, 0.2)
-        g_l = lab("growth", 24, GREY).move_to([5.0, 2.55, 0])
-        c_arr = arr([2.6, 1.5], [2.6, -1.55], GREY, 5, 0.2)
-        c_l = lab("consumption", 24, GREY).move_to([4.2, 0.9, 0])
-        h_chip = chip("handling time", GREY, 24, fill_opacity=0.05)
-        h_chip.move_to([4.6, -0.1, 0])
-        h_x = VGroup(Line(h_chip.get_corner(UL), h_chip.get_corner(DR), color=RED, stroke_width=5),
-                     Line(h_chip.get_corner(DL), h_chip.get_corner(UR), color=RED, stroke_width=5))
-        d_out = arr([pred.get_right()[0] + 0.1, -2.2], [5.9, -2.2], GREY, 5, 0.2)
-        d_l = lab("death", 24, GREY).move_to([5.1, -1.75, 0])
+        badge = level_badge(0)
+        dish = make_dish(n=4, radius=1.25, center=[-4.4, -0.35, 0], rim_color=TEXT, cell_color=GRAY, cell_r=0.16, varied=True)
+        stag = dish_tag(dish, "schematic", size=22)
+        self.add(badge, dish, stag)
 
-        self.at("state the assumptions")
-        self.play(FadeIn(box), FadeIn(title), run_time=0.6)
-        self.at("what is left out")
-        self.play(FadeIn(sub), run_time=0.4)
-        self.at("prey grow exponentially")
-        self.play(FadeIn(it1, shift=RIGHT * 0.2), FadeIn(prey), GrowArrow(g_in), FadeIn(g_l), run_time=0.7)
-        self.at("proportional to prey times predators")
-        self.play(FadeIn(it2, shift=RIGHT * 0.2), FadeIn(pred), GrowArrow(c_arr), FadeIn(c_l), run_time=0.7)
-        self.at("no handling time")
-        self.play(FadeIn(it3, shift=RIGHT * 0.2), FadeIn(h_chip), Create(h_x), run_time=0.7)
-        self.at("constant rate")
-        self.play(FadeIn(it4, shift=RIGHT * 0.2), GrowArrow(d_out), FadeIn(d_l), run_time=0.7)
+        # Calculator silhouette grows at center on "what if calculators"
+        self.at("what if calculators")
+        calc_body = RoundedRectangle(corner_radius=0.22, width=3.5, height=3.8,
+                                     stroke_color=TEXT, stroke_width=3.5,
+                                     fill_color=TEXT, fill_opacity=0.06).move_to([0.0, -0.35, 0])
+        in_slot = RoundedRectangle(corner_radius=0.10, width=2.85, height=0.82,
+                                   stroke_color=WHITE, stroke_width=2.5,
+                                   fill_color=BG, fill_opacity=0.95).move_to([0.0, 0.72, 0])
+        in_lbl = T("input", size=22, color=WHITE).move_to(in_slot)
+        rule_slot = DashedVMobject(
+            RoundedRectangle(corner_radius=0.10, width=2.85, height=0.82,
+                             stroke_color=GOLD, stroke_width=2.5).move_to([0.0, -0.35, 0]),
+            num_dashes=26,
+        )
+        rule_lbl = T("rule", size=22, color=GOLD).move_to([0.0, -0.35, 0])
+        out_slot = RoundedRectangle(corner_radius=0.10, width=2.85, height=0.82,
+                                    stroke_color=TEXT, stroke_width=2.5,
+                                    fill_color=BG, fill_opacity=0.95).move_to([0.0, -1.42, 0])
+        out_lbl = T("output", size=22, color=TEXT).move_to(out_slot)
+        calc_title = T("what-if calculator", size=26, color=GOLD, weight=BOLD).next_to(calc_body, UP, buff=0.18)
+        self.play(Create(calc_body), FadeIn(calc_title), FadeIn(in_slot), FadeIn(in_lbl),
+                  FadeIn(rule_slot), FadeIn(rule_lbl), FadeIn(out_slot), FadeIn(out_lbl), run_time=1.3)
+
+        # Starting count flows from dish into Input slot (no numeric digit 4 yet!)
+        self.at("enter a starting count")
+        flow_dots = dish.cells.copy()
+        flow_arrow = Arrow(dish.rim.get_right() + RIGHT * 0.08, in_slot.get_left() + LEFT * 0.08,
+                           color=WHITE, stroke_width=3.5, buff=0.05)
+        self.play(Create(flow_arrow), run_time=0.4)
+        self.play(
+            FadeOut(in_lbl),
+            flow_dots.animate.scale(0.55).move_to(in_slot.get_center() + LEFT * 0.45),
+            run_time=1.1,
+            rate_func=smooth,
+        )
+        start_txt = T("start", size=22, color=WHITE).next_to(flow_dots, RIGHT, buff=0.22)
+        self.play(FadeIn(start_txt), run_time=0.4)
+
+        # Selectable rule tile slides into Rule slot (unspecified)
+        self.at("choose rules")
+        rule_tile = RoundedRectangle(corner_radius=0.10, width=2.72, height=0.72,
+                                     stroke_color=GOLD, stroke_width=3,
+                                     fill_color=GOLD, fill_opacity=0.18).move_to([0.0, -3.1, 0])
+        tile_txt = T("rule: ?", size=24, color=GOLD, weight=BOLD).move_to(rule_tile)
+        tile_grp = VGroup(rule_tile, tile_txt)
+        self.play(FadeIn(tile_grp), FadeOut(rule_lbl), run_time=0.4)
+        self.play(tile_grp.animate.move_to([0.0, -0.35, 0]), run_time=1.0, rate_func=smooth)
+
+        # Model calculates: progress bar fills inside calculator, output "?" tile moves right
+        self.at("calculates")
+        bar_bg = Rectangle(width=2.4, height=0.16, stroke_color=TEXT, stroke_width=1.5,
+                           fill_opacity=0.15).move_to([0.0, -0.90, 0])
+        p = ValueTracker(0.01)
+        bar_fill = always_redraw(lambda: Rectangle(
+            width=max(0.02, 2.4 * p.get_value()), height=0.16,
+            fill_color=GOLD, fill_opacity=0.9, stroke_width=0,
+        ).align_to(bar_bg, LEFT).move_to([bar_bg.get_left()[0] + 1.2 * p.get_value(), -0.90, 0]))
+        self.add(bar_bg, bar_fill)
+        self.play(p.animate.set_value(1.0), run_time=1.3, rate_func=smooth)
+        self.play(FadeOut(bar_bg), FadeOut(bar_fill), FadeOut(out_lbl), run_time=0.25)
+
+        pred_tile = RoundedRectangle(corner_radius=0.12, width=1.1, height=0.72,
+                                     stroke_color=WHITE, stroke_width=3,
+                                     fill_color=WHITE, fill_opacity=0.14).move_to(out_slot)
+        pred_q = T("?", size=38, color=WHITE, weight=BOLD).move_to(pred_tile)
+        pred_grp = VGroup(pred_tile, pred_q)
+        self.play(FadeIn(pred_grp, scale=0.8), run_time=0.4)
+        self.play(pred_grp.animate.move_to([4.3, 0.95, 0]), run_time=0.9, rate_func=smooth)
+
+        # Empty outline becomes clearly labeled "later count" comparison target
+        self.at("check its answer")
+        fut_dish = make_dish(n=0, radius=1.22, center=[4.3, -1.0, 0], rim_color=WHITE, dashed=True)
+        fut_lbl = T("later count", size=26, color=WHITE).next_to(fut_dish.rim, DOWN, buff=0.16)
+        cmp_arrow = DoubleArrow(pred_grp.get_bottom() + DOWN * 0.08, fut_dish.rim.get_top() + UP * 0.08,
+                                color=GOLD, stroke_width=3.5, buff=0.04)
+        self.play(Create(fut_dish.rim), FadeIn(fut_lbl), Create(cmp_arrow), run_time=1.1)
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-class S03Rules(SpokenScene):
-    """step 2: the rules as equations; curves computed from them; per-individual and total growth; K."""
-
+# ------------------------------------------------------------------ s03 assumptions
+class S03HsAssumptions(SpokenScene):
     def construct(self):
-        K, r = 100.0, 0.6
-        e1 = M("dN/dt = rN", 38, BLUE).move_to([-4.0, 1.3, 0])
-        e1n = lab("exponential growth", 26, GREY).next_to(e1, DOWN, buff=0.15, aligned_edge=LEFT)
-        e2 = M("dN/dt = rN(1 − N/K)", 38, BLUE).move_to([-3.2, -1.0, 0])
-        e2n = lab("logistic growth", 26, GREY).next_to(e2, DOWN, buff=0.15, aligned_edge=LEFT)
-        pl = Pl(1.6, 6.3, -2.6, 2.7, 0, 14, 0, 130)
-        ax = pl.axes()
-        xl = lab("time", 24, GREY).move_to([4.0, -3.1, 0]); yl = lab("N", 24, GREY).move_to([1.0, 2.7, 0])
-        tt = np.linspace(0, 14, 300)
-        ex_c = pl.curve(tt, 5 * np.exp(r * tt), GREY, 5)
-        lg_c = pl.curve(tt, logistic(tt, K, r, 5), YELLOW, 6)
-        kline = dashed(pl.P(0, K), pl.P(14, K), GREY, 2)
-        kl = lab("K", 26, TEXT).move_to([pl.l - 0.35, pl.P(0, K)[1], 0])
-        tag = model_tag([-5.4, 3.2])
+        badge = level_badge(0)
+        self.add(badge)
 
-        self.at("write the rules")
-        self.play(FadeIn(tag), FadeIn(ax), FadeIn(xl), FadeIn(yl), run_time=0.6)
-        self.at("Exponential growth")
-        self.play(FadeIn(e1, shift=RIGHT * 0.2), FadeIn(e1n), Create(ex_c, run_time=1.4, rate_func=linear))
-        self.at("Logistic growth", lead=0.0)
-        leg = lines("N: population size", "r: growth rate", "K: carrying capacity", size=22, color=GREY, buff=0.06).move_to([-4.6, -2.7, 0]).align_to([-5.9, 0, 0], LEFT)
-        self.play(FadeIn(e2, shift=RIGHT * 0.2), FadeIn(e2n), FadeIn(kline), FadeIn(kl), FadeIn(leg), run_time=0.5)
-        self.play(Create(lg_c, run_time=1.8, rate_func=linear))
+        # Hex hops Grade 7 -> High school right on "imagine counting four"
+        self.at("imagine counting four")
+        hop_badge(self, badge, 1, run_time=0.6)
 
-        # --- per-individual and total growth
-        self.at("per individual")
-        keep = e2
-        self.play(FadeOut(VGroup(e1, e1n, e2n, leg, ax, xl, yl, ex_c, lg_c, kline, kl, tag)), e2.animate.move_to([0.0, 3.2, 0]).scale(0.8), run_time=0.5)
-        pa = Pl(-5.9, -0.9, -2.2, 1.7, 0, 1.3, -0.35, 1.05)   # per capita r(1-N/K), r=1, K=1
-        pb = Pl(0.9, 5.9, -2.2, 1.7, 0, 1.3, -0.45, 0.32)     # total N(1-N/K)
-        axa, axb = pa.axes(), pb.axes()
-        za = dashed(pa.P(0, 0), pa.P(1.3, 0), GREY, 2); zb = dashed(pb.P(0, 0), pb.P(1.3, 0), GREY, 2)
-        ta = lab("growth per individual", 26, TEXT, weight=BOLD).move_to([-3.4, 2.45, 0])
-        tb = lab("total growth", 26, TEXT, weight=BOLD).move_to([3.4, 2.45, 0])
-        xa = lab("N", 24, GREY).move_to([-3.4, -2.65, 0]); xb = lab("N", 24, GREY).move_to([3.4, -2.65, 0])
-        nn = np.linspace(0, 1.3, 200)
-        ca = pa.curve(nn, 1 - nn, YELLOW, 6)
-        cb = pb.curve(nn, nn * (1 - nn), YELLOW, 6)
-        tag1 = model_tag([-6.0, 3.2]); 
-        self.play(FadeIn(axa), FadeIn(za), FadeIn(ta), FadeIn(xa), FadeIn(tag1), run_time=0.5)
-        self.at("falls in a straight line")
-        self.play(Create(ca, run_time=1.2, rate_func=linear))
-        self.play(FadeIn(axb), FadeIn(zb), FadeIn(tb), FadeIn(xb), run_time=0.4)
-        self.at("Total growth peaks")
-        self.play(Create(cb, run_time=1.3, rate_func=linear))
-        pk = Dot(pb.P(0.5, 0.25) + [0.0], radius=0.13, color=GOLD)
-        pk_l = lab("K/2", 26, GOLD, weight=BOLD).move_to([pb.P(0.5, 0.25)[0], pb.P(0.5, 0.25)[1] + 0.4, 0])
-        pk_d = dashed(pb.P(0.5, 0.25), pb.P(0.5, 0.0), GOLD, 2)
-        self.play(FadeIn(pk, scale=1.6), FadeIn(pk_l), Create(pk_d), run_time=0.5)
-        self.at("equilibrium")
-        kd = Dot(pb.P(1.0, 0.0) + [0.0], radius=0.13, color=TEXT)
-        kdl = lab("K: growth is zero", 24, TEXT).move_to([pb.P(0.45, -0.1)[0], pb.P(0.45, -0.1)[1], 0])
-        kld = poly([[kdl.get_right()[0] + 0.08, kdl.get_right()[1]], [pb.P(1.0, 0.0)[0] - 0.12, pb.P(1.0, 0.0)[1] - 0.04]], TEXT, 2)
-        self.play(FadeIn(kd, scale=1.6), FadeIn(kdl), Create(kld), run_time=0.5)
-        self.at("not a ceiling")
-        below = lab("above K: shrinks", 24, TEXT).move_to([pb.P(0.45, -0.31)[0], pb.P(0.45, -0.31)[1], 0])
-        bld = poly([[below.get_right()[0] + 0.08, below.get_right()[1]], [pb.P(1.14, -0.16)[0] - 0.1, pb.P(1.14, -0.16)[1] - 0.05]], TEXT, 2)
-        self.play(FadeIn(below), Create(bld), run_time=0.5)
-        self.finish()
+        # Time track with two observed snapshots: Start (4) and After 1 day (8)
+        track = Line([-3.4, 0.55, 0], [5.2, 0.55, 0], color=TEXT, stroke_width=3)
+        t0_mark = Line([-1.65, 0.43, 0], [-1.65, 0.67, 0], color=WHITE, stroke_width=3.5)
+        t1_mark = Line([3.15, 0.43, 0], [3.15, 0.67, 0], color=WHITE, stroke_width=3.5)
+        self.play(Create(track), run_time=0.6)
 
+        self.at("start")
+        s_dish = make_dish(n=4, radius=0.86, center=[-1.65, 1.78, 0], rim_color=WHITE, cell_color=GRAY, cell_r=0.125, varied=True)
+        s_lbl = T("Start", size=26, color=WHITE).next_to(t0_mark, DOWN, buff=0.10)
+        s_num = M("4", size=34, color=WHITE, weight=BOLD).next_to(s_dish.rim, RIGHT, buff=0.22)
+        obs_tag = T("schematic", size=22, color=TEXT).move_to([5.55, 2.35, 0])
+        self.play(Create(t0_mark), FadeIn(s_dish), FadeIn(s_lbl), FadeIn(s_num), FadeIn(obs_tag), run_time=0.9)
 
-# ---------------------------------------------------------------------------------------------
-class S04Run(SpokenScene):
-    """step 3: run it; neutral cycles with a lag; change one assumption (logistic prey) and run again."""
+        self.at("after a day")
+        d1_dish = make_dish(n=8, radius=0.86, center=[3.15, 1.78, 0], rim_color=WHITE, cell_color=GRAY, cell_r=0.115, varied=True)
+        d1_lbl = T("After 1 day", size=26, color=WHITE).next_to(t1_mark, DOWN, buff=0.10)
+        d1_num = M("8", size=34, color=WHITE, weight=BOLD).next_to(d1_dish.rim, RIGHT, buff=0.22)
+        self.play(Create(t1_mark), FadeIn(d1_dish), FadeIn(d1_lbl), FadeIn(d1_num), run_time=1.0)
 
-    def construct(self):
-        ts, ys = predprey()
-        N, P = ys[:, 0], ys[:, 1]
-        ymax = 1.08 * max(N.max(), P.max())
-        big = Pl(-5.8, 5.4, -2.5, 2.5, 0, ts[-1], 0, ymax)
-        ax = big.axes()
-        cN = big.curve(ts, N, YELLOW, 5); cP = big.curve(ts, P, PURPLE, 5)
-        lN = lab("prey", 28, YELLOW, weight=BOLD).move_to([-5.0, 3.1, 0]); lP = lab("predators", 28, PURPLE, weight=BOLD).move_to([-3.2, 3.1, 0])
-        tag = model_tag([5.4, 3.1])
-        tl = lab("time", 24, GREY).move_to([-0.2, -3.0, 0])
-        # lag marks: first prey peak, next predator peak
-        def peaks(y):
-            return [i for i in range(1, len(y) - 1) if y[i] > y[i - 1] and y[i] >= y[i + 1]]
-        ip = peaks(N)[0]; iq = [i for i in peaks(P) if i > ip][0]
-        xp, xq = ts[ip], ts[iq]
-        v1 = dashed(big.P(xp, 0), big.P(xp, ymax), YELLOW, 2); v2 = dashed(big.P(xq, 0), big.P(xq, ymax), PURPLE, 2)
-        lag = poly([big.P(xp, ymax * 0.995), big.P(xq, ymax * 0.995)], TEXT, 5)
-        lag_l = lab("predator peak lags", 24, TEXT).move_to([big.P(xq, 0)[0] + 0.15 + 1.1, big.P(xp, ymax * 0.995)[1], 0])
-        neutral = lab("cycles neither grow nor shrink", 26, TEXT).move_to([3.0, -3.0, 0])
-        # rerun with logistic prey
-        ts2, ys2 = predprey(K=120.0)
-        cN2 = None
+        # TEAL model strip: 4 cells each divide into 2 in an imagined day
+        self.at("suppose")
+        strip = RoundedRectangle(corner_radius=0.16, width=10.8, height=2.25,
+                                 stroke_color=TEAL, stroke_width=3.5,
+                                 fill_color=TEAL, fill_opacity=0.08).move_to([0.0, -1.92, 0])
+        self.play(Create(strip), run_time=0.7)
 
-        self.at("run it")
-        self.play(FadeIn(ax), FadeIn(tag), FadeIn(tl), FadeIn(lN), FadeIn(lP), run_time=0.5)
-        self.play(Create(cN, run_time=2.0, rate_func=linear), Create(cP, run_time=2.0, rate_func=linear))
-        self.at("repeating cycles")
-        self.play(FadeIn(neutral), run_time=0.4)
-        self.at("predator peaks lagging")
-        self.play(Create(v1), Create(v2), run_time=0.4)
-        self.play(Create(lag), FadeIn(lag_l), run_time=0.5)
+        xs = [-3.6, -1.2, 1.2, 3.6]
+        rng = np.random.default_rng(19)
+        parents = VGroup(*[
+            Dot([x, -1.78, 0], radius=0.22 * rng.uniform(0.85, 1.15), color=GRAY,
+                fill_opacity=rng.uniform(0.75, 1.0))
+            for x in xs
+        ])
+        rule1 = T("Each divides daily", size=26, color=TEAL).move_to([-2.7, -2.65, 0])
+        self.play(FadeIn(parents), FadeIn(rule1), run_time=0.7)
 
-        # --- shrink to the top slot, rerun below
-        self.at("change one assumption")
-        top = Pl(-5.8, 5.4, 0.55, 3.0, 0, ts[-1], 0, ymax)
-        bot = Pl(-5.8, 5.4, -3.2, -0.65, 0, ts[-1], 0, ymax)
-        ax_t = top.axes(); cN_t = top.curve(ts, N, YELLOW, 4); cP_t = top.curve(ts, P, PURPLE, 4)
-        ax_b = bot.axes()
-        ymax2 = ymax
-        cN_b = bot.curve(ts2, ys2[:, 0], YELLOW, 4); cP_b = bot.curve(ts2, ys2[:, 1], PURPLE, 4)
-        old = VGroup(ax, cN, cP, v1, v2, lag, lag_l, neutral, lN, lP, tl, tag)
-        t_tag = lab("exponential prey", 24, GREY).move_to([-4.6, 3.35, 0])
-        self.play(FadeOut(old), run_time=0.4)
-        self.play(FadeIn(ax_t), FadeIn(cN_t), FadeIn(cP_t), FadeIn(t_tag), FadeIn(model_tag([5.4, 3.35])), run_time=0.5)
-        self.at("prey growth logistic")
-        b_tag = lab("logistic prey, example parameters", 26, ORANGE, weight=BOLD).move_to([-2.4, -0.2, 0])
-        leg_n = lab("prey", 22, YELLOW).move_to([4.0, -0.95, 0]); leg_p = lab("predators", 22, PURPLE).move_to([5.3, -0.95, 0])
-        self.play(FadeIn(ax_b), FadeIn(b_tag), FadeIn(leg_n), FadeIn(leg_p), run_time=0.5)
-        self.play(Create(cN_b, run_time=1.3, rate_func=linear), Create(cP_b, run_time=1.3, rate_func=linear))
-        self.at("the cycles change")
-        self.play(Indicate(VGroup(cN_b, cP_b), color=ORANGE, scale_factor=1.0), run_time=0.8)
-        self.at("which conclusions survive")
-        chk = chip("which conclusions survive?", ORANGE, 24).move_to([3.7, -0.2, 0])
-        self.play(FadeIn(chk, shift=UP * 0.15), run_time=0.5)
-        self.finish()
-
-
-# ---------------------------------------------------------------------------------------------
-class S05Reading(SpokenScene):
-    """compare with data the fit did not use: predicted 18.8 m/s vs measured 21.2 m/s; the gap is the lesson."""
-
-    def construct(self):
-        c1 = chip("separate current measurements", GREEN, 26).move_to([-3.6, 3.0, 0])
-        c2 = chip("fitted equations", BLUE, 26).move_to([2.2, 3.0, 0])
-        a12 = arr(c1.get_right() + [0.1, 0, 0], c2.get_left() + [-0.1, 0, 0], GREY, 5, 0.2)
-        fibre_y1, fibre_y2 = 0.9, -1.0
-        x0, x1 = -4.2, 5.2
-        D = x1 - x0
-        f1 = Line([x0, fibre_y1, 0], [x1, fibre_y1, 0], color=GREY, stroke_width=10).set_opacity(0.4)
-        f2 = Line([x0, fibre_y2, 0], [x1, fibre_y2, 0], color=GREY, stroke_width=10).set_opacity(0.4)
-        l1 = lines("model", "predicted", size=26, color=YELLOW, buff=0.06, align=RIGHT).move_to([-5.6, fibre_y1, 0])
-        l2 = lines("measured", "", size=26, color=GREEN, buff=0.06, align=RIGHT)
-        l2 = lab("measured", 26, GREEN).move_to([-5.4, fibre_y2, 0])
-        v1 = M("18.8 m/s", 32, YELLOW).move_to([5.6 - 0.2, fibre_y1 + 0.6, 0])
-        v2 = M("21.2 m/s", 32, GREEN).move_to([5.6 - 0.2, fibre_y2 + 0.6, 0])
-        v1.set_x(1.6); v2.set_x(1.8)
-        d1 = Dot([x0, fibre_y1, 0], radius=0.2, color=YELLOW); d2 = Dot([x0, fibre_y2, 0], radius=0.2, color=GREEN)
-        cond = lab("one fibre, 18.5 °C", 26, TEXT).move_to([0.2, 2.05, 0])
-        self.at("not fitted")
-        self.play(FadeIn(f1), FadeIn(f2), FadeIn(d1), FadeIn(d2), FadeIn(l1[0]), FadeIn(l2), run_time=0.8)
-        self.at("squid axon model")
-        self.play(FadeIn(c2, shift=DOWN * 0.15), run_time=0.5)
-        self.at("separate current measurements")
-        self.play(FadeIn(c1, shift=RIGHT * 0.2), GrowArrow(a12), run_time=0.6)
-        self.play(Indicate(c1, color=GREEN, scale_factor=1.1), run_time=0.6)
-        self.at("degrees Celsius")
-        self.play(FadeIn(cond), run_time=0.4)
-        self.at("predicted conduction")
-        self.play(FadeIn(l1[1]), run_time=0.2)
-        T1 = 2.3
-        self.play(d1.animate.move_to([x0 + D * 18.8 / 21.2, fibre_y1, 0]), run_time=T1, rate_func=linear)
-        self.play(FadeIn(v1, scale=1.1), run_time=0.3)
-        self.at("The measurement was")
-        self.play(d2.animate.move_to([x1, fibre_y2, 0]), run_time=T1, rate_func=linear)
-        self.play(FadeIn(v2, scale=1.1), run_time=0.3)
-        self.at("that gap")
-        xm = x0 + D * 18.8 / 21.2
-        gl = dashed([xm, fibre_y1 + 0.3], [xm, fibre_y2 - 0.3], YELLOW, 2)
-        br = DoubleArrow([xm, fibre_y2 - 0.55, 0], [x1, fibre_y2 - 0.55, 0], buff=0, color=RED, stroke_width=5, tip_length=0.16)
-        gap_l = lab("the gap: 2.4 m/s", 28, RED, weight=BOLD).move_to([(xm + x1) / 2, fibre_y2 - 1.05, 0])
-        self.play(Create(gl), GrowFromCenter(br), FadeIn(gap_l), run_time=0.8)
-        self.at("what to test next")
-        qs = VGroup(*[chip(t, ORANGE, 24) for t in ("test the assumptions", "test the parameters", "test the measurements")]).arrange(RIGHT, buff=0.3).move_to([0.0, -3.1, 0])
-        self.play(LaggedStart(*[FadeIn(c, shift=UP * 0.15) for c in qs], lag_ratio=0.3), run_time=1.0)
-        self.finish()
-
-
-# ---------------------------------------------------------------------------------------------
-class S06Pitfalls(SpokenScene):
-    """a fit is not a mechanism (two curves, same points); exclusion holds only under stated conditions."""
-
-    def construct(self):
-        rng = np.random.RandomState(3)
-        pl = Pl(-5.9, -0.9, -0.7, 2.4, 0, 20, 0, 110)
-        ax = pl.axes()
-        xs = np.linspace(1, 19, 12)
-        ys = logistic(xs, 100, 0.55, 5) + rng.randn(12) * 2.5
-        data = pl.dots(xs, ys, GREEN, 0.1)
-        tt = np.linspace(0, 20, 200)
-        # curve A: logistic. curve B: Gompertz y = K exp(-b exp(-c t)), grid-fitted to the same points
-        best = None
-        for K in np.linspace(90, 115, 26):
-            for b in np.linspace(1.0, 6.0, 51):
-                for c in np.linspace(0.15, 0.7, 56):
-                    err = np.sum((K * np.exp(-b * np.exp(-c * xs)) - ys) ** 2)
-                    if best is None or err < best[0]:
-                        best = (err, K, b, c)
-        _, K, b, c = best
-        ca = pl.curve(tt, logistic(tt, 100, 0.55, 5), YELLOW, 5)
-        cb = pl.curve(tt, K * np.exp(-b * np.exp(-c * tt)), ORANGE, 5)
-        h1 = lab("Pitfall: a fit is not a mechanism", 26, RED, weight=BOLD)
-        h1 = fit(h1, max_w=6.0).move_to([-3.4, 3.3, 0])
-        ex = lab("example data", 22, GREY).move_to([-3.4, -1.15, 0])
-        la = lab("assumption A", 22, YELLOW).move_to([-4.7, 0.2, 0]).shift(UP * 0.0)
-        lb = lab("assumption B", 22, ORANGE).move_to([-4.7, -0.3, 0])
-        la.move_to([-2.5, 0.35, 0]); lb.move_to([-2.5, -0.1, 0])
-        n4 = VGroup(sup("n", "4", 28, TEXT), lab(": a fit to data,", 26, TEXT), lab("not a count of channel parts", 26, TEXT))
-        n4 = VGroup(VGroup(n4[0], n4[1]).arrange(RIGHT, buff=0.05), n4[2]).arrange(DOWN, aligned_edge=LEFT, buff=0.08)
-        n4.move_to([-3.4, -2.15, 0])
-        n4.shift(RIGHT * (-3.4 - n4.get_center()[0]))
-        ctl1 = chip("test predictions and assumptions", GREEN, 24)
-        ctl1 = fit(ctl1, max_w=5.6).move_to([-3.4, -3.2, 0])
-
-        sep = Line([0.0, 3.4, 0], [0.0, -3.4, 0], color=GREY, stroke_width=1.5)
-        h2 = lab("Pitfall: unstated assumptions", 26, RED, weight=BOLD)
-        h2 = fit(h2, max_w=6.0).move_to([3.4, 3.3, 0])
-        st = lab("competitive exclusion is predicted with:", 26, TEXT)
-        st = fit(st, max_w=5.7).move_to([3.4, 2.4, 0])
-        k1 = chip("one limiting resource", BLUE, 28).move_to([3.4, 1.5, 0])
-        k2 = chip("a constant environment", BLUE, 28).move_to([3.4, 0.5, 0])
-        k3 = chip("no other check on the winner", BLUE, 28)
-        k3 = fit(k3, max_w=5.8).move_to([3.4, -0.5, 0])
-        ctl2 = chip("list the conditions with the conclusion", GREEN, 24)
-        ctl2 = fit(ctl2, max_w=5.8).move_to([3.4, -2.3, 0])
-
-        self.at("A fit is not")
-        self.play(FadeIn(h1), FadeIn(ax), FadeIn(data), FadeIn(ex), run_time=0.7)
-        self.at("Several curves")
-        self.play(Create(ca, run_time=1.0, rate_func=linear), FadeIn(la), run_time=1.0)
-        self.play(Create(cb, run_time=1.0, rate_func=linear), FadeIn(lb), run_time=1.0)
-        self.at("n to the fourth")
-        self.play(FadeIn(n4, shift=UP * 0.1), run_time=0.5)
-        self.at("test predictions")
-        self.play(FadeIn(ctl1, shift=UP * 0.15), run_time=0.5)
-        self.at("competitive exclusion")
-        self.play(FadeIn(sep), FadeIn(h2), FadeIn(st), run_time=0.5)
-        self.at("one limiting resource")
-        self.play(FadeIn(k1, shift=RIGHT * 0.2), run_time=0.4)
-        self.at("constant environment")
-        self.play(FadeIn(k2, shift=RIGHT * 0.2), run_time=0.4)
-        self.at("no other check")
-        self.play(FadeIn(k3, shift=RIGHT * 0.2), run_time=0.4)
-        self.at("List the conditions")
-        self.play(FadeIn(ctl2, shift=UP * 0.15), run_time=0.5)
-        self.finish()
-
-
-# ---------------------------------------------------------------------------------------------
-class S07Unlocked(SpokenScene):
-    """Hodgkin and Huxley 1952 (lead with: described, did not prove) and Gause 1930s (in his cultures)."""
-
-    def construct(self):
-        # left: Hodgkin and Huxley
-        sep = Line([0.0, 3.5, 0], [0.0, -3.5, 0], color=GREY, stroke_width=1.5)
-        y1 = lab("1952", 40, GOLD, weight=BOLD).move_to([-3.4, 3.15, 0])
-        s1 = lab("Hodgkin & Huxley", 26, GREY).move_to([-3.4, 2.5, 0])
-        pl = Pl(-5.9, -0.9, -0.55, 1.95, 0, 22, -80, 50)
-        ax = pl.axes()
-        ts, V = hodgkin_huxley()
-        sel = np.arange(0, len(ts), 8)
-        spike = pl.curve(ts[sel], V[sel], YELLOW, 5)
-        xl1 = lab("time", 22, GREY).move_to([-3.4, -0.95, 0]); yl1 = lab("voltage", 22, GREY).move_to([-5.0, 2.0, 0])
-        tag1 = model_tag([-1.3, 3.15])
-        ch1 = chip("equations described the currents", GREEN, 24)
-        ch1 = fit(ch1, max_w=5.8).move_to([-3.4, -1.65, 0])
-        ch2 = chip("not a proof of a gating mechanism", RED, 24)
-        ch2 = fit(ch2, max_w=5.8).move_to([-3.4, -2.45, 0])
-        cr = lines("a historical review credits it with", "predicting features of channel gating", size=22, color=GREY, buff=0.04, align=ORIGIN).move_to([-3.4, -3.25, 0])
-        # right: Gause
-        y2 = lab("1930s", 40, GOLD, weight=BOLD).move_to([3.4, 3.15, 0])
-        s2 = lab("Gause", 26, GREY).move_to([3.4, 2.5, 0])
-        pr = Pl(0.9, 5.9, -0.55, 1.95, 0, 40, 0, 110)
-        ax2 = pr.axes()
-        la = lab("P. aurelia", 22, YELLOW).move_to([2.2, 2.0, 0]); lc = lab("P. caudatum", 22, PINK).move_to([4.4, 2.0, 0])
-        ta, ya = competition(True); tm, ym = competition(False)
-        a1 = pr.curve(ta, ya[:, 0], YELLOW, 5); a2 = pr.curve(ta, ya[:, 1], PINK, 5)
-        m1 = pr.curve(tm, ym[:, 0], YELLOW, 5); m2 = pr.curve(tm, ym[:, 1], PINK, 5)
-        xl2 = lab("time", 22, GREY).move_to([3.4, -0.95, 0])
-        tag2 = model_tag([5.3, 3.15], "schematic")
-        alone = lab("alone", 26, TEXT, weight=BOLD).move_to([1.8, 1.45, 0])
-        mixed = lab("mixed", 26, TEXT, weight=BOLD).move_to([1.8, 1.45, 0])
-        ch3 = chip("aurelia persisted, caudatum declined", PINK, 24)
-        ch3 = fit(ch3, max_w=5.8).move_to([3.4, -1.65, 0])
-        ch3b = lab("in his cultures", 24, TEXT).move_to([3.4, -2.25, 0])
-        ch4 = chip("a test of Lotka-Volterra competition", BLUE, 24)
-        ch4 = fit(ch4, max_w=5.8).move_to([3.4, -3.0, 0])
-
-        self.add(sep)
-        self.at("described the currents")
-        self.play(FadeIn(y1), FadeIn(s1), FadeIn(ch1, shift=UP * 0.15), run_time=0.6)
-        self.at("did not prove")
-        self.play(FadeIn(ch2, shift=UP * 0.15), run_time=0.5)
-        self.at("computed the action potential")
-        self.play(FadeIn(ax), FadeIn(xl1), FadeIn(yl1), FadeIn(tag1), run_time=0.4)
-        self.play(Create(spike, run_time=1.8, rate_func=linear))
-        self.at("conduction speed")
-        self.play(Indicate(spike, color=YELLOW, scale_factor=1.0), run_time=0.6)
-        self.at("historical review")
-        self.play(FadeIn(cr), run_time=0.5)
-
-        self.at("grew two")
-        self.play(FadeIn(y2), FadeIn(s2), FadeIn(ax2), FadeIn(xl2), FadeIn(tag2), run_time=0.6)
-        self.at("Alone")
-        self.play(FadeIn(la), FadeIn(lc), FadeIn(alone), run_time=0.3)
-        self.play(Create(a1, run_time=1.6, rate_func=linear), Create(a2, run_time=1.6, rate_func=linear))
-        self.at("Mixed")
-        self.play(FadeOut(VGroup(a1, a2, alone)), run_time=0.3)
-        self.play(FadeIn(mixed), Create(m1, run_time=1.8, rate_func=linear), Create(m2, run_time=1.8, rate_func=linear))
-        self.at("in his cultures")
-        self.play(FadeIn(ch3, shift=UP * 0.15), FadeIn(ch3b), run_time=0.5)
-        self.at("laboratory test")
-        self.play(FadeIn(ch4, shift=UP * 0.15), run_time=0.5)
-        self.finish()
-
-
-# ---------------------------------------------------------------------------------------------
-class S08Rule(SpokenScene):
-    """Huang and Ferrell 1996, Deppmann and colleagues 2008, then the rule."""
-
-    def construct(self):
-        sep = Line([0.0, 3.5, 0], [0.0, -3.5, 0], color=GREY, stroke_width=1.5)
-        y1 = lab("1996", 40, GOLD, weight=BOLD).move_to([-3.4, 3.15, 0])
-        s1 = lab("Huang & Ferrell", 26, GREY).move_to([-3.4, 2.5, 0])
-        pl = Pl(-5.9, -0.9, -1.2, 1.9, 0, 3.0, 0, 1.0)
-        ax = pl.axes()
-        xx = np.linspace(0, 3.0, 200)
-        c4 = pl.curve(xx, hill(xx, 4), YELLOW, 5); c5 = pl.curve(xx, hill(xx, 5), YELLOW, 5)
-        c1 = pl.curve(xx, hill(xx, 1), GREY, 4)
-        xl = lab("stimulus", 22, GREY).move_to([-3.4, -1.55, 0]); yl = lab("response", 22, GREY).move_to([-5.1, 2.0, 0])
-        tg = model_tag([-1.3, 3.15])
-        n_l = lines("Hill coefficient", "n = 4 to 5", size=22, color=YELLOW, buff=0.12).move_to([-5.0, 1.5, 0]).align_to([-5.8, 0, 0], LEFT)
-        one_l = fit(lab("n = 1 (no cooperativity)", 22, GREY), max_w=3.8).move_to([-2.8, -0.75, 0])
-        ok1 = chip("oocyte extracts matched", GREEN, 24)
-        ok1 = fit(ok1, max_w=5.8).move_to([-3.4, -2.3, 0])
-        # right: neurons share a fixed supply
-        y2 = lab("2008", 40, GOLD, weight=BOLD).move_to([3.4, 3.15, 0])
-        s2 = lab("Deppmann & colleagues", 26, GREY)
-        s2 = fit(s2, max_w=5.8).move_to([3.4, 2.5, 0])
-        sup_bar = RoundedRectangle(corner_radius=0.12, width=4.8, height=0.5, stroke_color=TEAL, stroke_width=3,
-                                   fill_color=TEAL, fill_opacity=0.25).move_to([3.4, 1.7, 0])
-        sup_l = lab("NGF made at a constant rate", 24, TEAL).move_to(sup_bar)
-        xs = np.linspace(1.35, 5.45, 6)
-        neurons = VGroup(*[Circle(radius=0.3, stroke_color=YELLOW, stroke_width=3, fill_color=YELLOW, fill_opacity=0.25).move_to([x, 0.55, 0]) for x in xs])
-        feeds = [arr([x, 1.42], [x, 0.9], TEAL, 3, 0.12) for x in xs]
-        f1 = chip("feedback on TrkA level", BLUE, 24).move_to([3.4, -0.7, 0])
-        f2 = chip("feedback on signal duration", BLUE, 24)
-        f2 = fit(f2, max_w=5.8).move_to([3.4, -1.5, 0])
-        ok2 = chip("predictions tested in mouse ganglia", GREEN, 24)
-        ok2 = fit(ok2, max_w=5.8).move_to([3.4, -2.45, 0])
-        sc = lab("schematic", 22, GREY).move_to([5.7, 3.15, 0])
-        rule = T("A good fit does not show that the equation's mechanism is the one at work.", 40, TEXT, font=TITLE_FONT)
-        rule = VGroup(*[T(s, 42, TEXT, font=TITLE_FONT) for s in ("A good fit does not show", "that the equation's mechanism", "is the one at work.")]).arrange(DOWN, buff=0.3)
-        rb = RoundedRectangle(corner_radius=0.2, width=rule.width + 0.9, height=rule.height + 0.9, stroke_color=GOLD, stroke_width=4).move_to(rule)
-        rule_g = VGroup(rb, rule)
-
-        self.add(sep)
-        self.at("solved the")
-        self.play(FadeIn(y1), FadeIn(s1), FadeIn(ax), FadeIn(xl), FadeIn(yl), FadeIn(tg), run_time=0.6)
-        self.at("rate equations")
-        self.play(Create(c1, run_time=1.0, rate_func=linear), FadeIn(one_l), run_time=1.0)
-        self.at("coefficient of")
-        self.play(Create(c4, run_time=1.2, rate_func=linear), Create(c5, run_time=1.2, rate_func=linear), FadeIn(n_l))
-        self.at("no cooperative enzyme")
-        self.play(Indicate(c1, color=GREY, scale_factor=1.0), run_time=0.6)
-        self.at("Oocyte extracts matched")
-        self.play(FadeIn(ok1, shift=UP * 0.15), run_time=0.5)
-
-        self.at("In 2008")
-        self.play(FadeIn(y2), FadeIn(s2), FadeIn(sc), run_time=0.5)
-        self.at("for NGF")
-        self.play(FadeIn(sup_bar), FadeIn(sup_l), run_time=0.6)
-        self.at("constant rate")
-        self.play(FadeIn(neurons, lag_ratio=0.1), *[GrowArrow(a) for a in feeds], run_time=1.0)
-        nofb = lab("no feedback: no winners", 22, GREY).move_to([3.4, -0.1, 0])
-        self.play(FadeIn(nofb), run_time=0.4)
-        self.at("TrkA level")
-        self.play(FadeOut(nofb), FadeIn(f1, shift=RIGHT * 0.2), run_time=0.5)
-        self.at("signal duration")
-        self.play(FadeIn(f2, shift=RIGHT * 0.2), run_time=0.5)
-        rs = np.random.RandomState(7)
-        winners = sorted(rs.choice(6, 3, replace=False).tolist())
+        # Animate all 4 cells pinching and dividing into 8 daughters
+        daughters = VGroup()
+        self.play(*[p.animate.stretch(1.4, 0).stretch(0.82, 1) for p in parents], run_time=0.9)
+        for i, x in enumerate(xs):
+            p = parents[i]
+            r_base = p.height * 0.5
+            a = Dot([x, -1.78, 0], radius=r_base * 0.92, color=GRAY, fill_opacity=p.fill_opacity)
+            b = Dot([x, -1.78, 0], radius=r_base * 0.92, color=GRAY, fill_opacity=p.fill_opacity)
+            daughters.add(a, b)
+        self.remove(parents)
+        self.add(daughters)
         anims = []
-        for i, n in enumerate(neurons):
-            if i in winners:
-                anims.append(n.animate.scale(1.5))
-            else:
-                anims.append(n.animate.scale(0.55).set_color(PINK))
-        self.play(*anims, run_time=1.2)
-        self.at("tested in mouse ganglia")
-        self.play(FadeIn(ok2, shift=UP * 0.15), run_time=0.5)
+        for i, x in enumerate(xs):
+            anims.append(daughters[2 * i].animate.move_to([x - 0.34, -1.78, 0]))
+            anims.append(daughters[2 * i + 1].animate.move_to([x + 0.34, -1.78, 0]))
+        self.play(*anims, run_time=1.0, rate_func=smooth)
 
-        self.at("Keep this rule")
-        keepall = Group(*[m for m in self.mobjects])
-        self.play(FadeOut(keepall), run_time=0.6)
-        self.at("A good fit")
-        self.play(FadeIn(rule_g, scale=0.95), run_time=0.9)
+        # All cells survive
+        self.at("all cells survive")
+        rule2 = T("All survive", size=26, color=TEAL).move_to([2.9, -2.65, 0])
+        rings = VGroup(*[Circle(radius=0.28, stroke_color=TEAL, stroke_width=2.5).move_to(d) for d in daughters])
+        self.play(Create(rings), FadeIn(rule2), run_time=1.3)
+
+        # Label "Assumptions" ONLY on that word
+        self.at("assumptions")
+        assump_lbl = T("Assumptions", size=30, color=TEAL, weight=BOLD).next_to(strip, UP, buff=0.14)
+        self.play(FadeIn(assump_lbl, shift=UP * 0.1), run_time=0.9)
+
+        # Simplify cell outlines in TEAL strip to identical dots (snapshots stay unchanged)
+        self.at("ignore differences")
+        uniform = VGroup(*[
+            Dot(d.get_center(), radius=0.19, color=GRAY, fill_opacity=0.95)
+            for d in daughters
+        ])
+        self.play(Transform(daughters, uniform), FadeOut(rings), run_time=1.8, rate_func=smooth)
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-class S09End(EndCard):
-    LINE = "A good fit does not show the model's mechanism is at work."
+# ------------------------------------------------------------------ s04 equation
+class S04HsEquation(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        stag = T("schematic", size=22, color=TEXT).move_to([5.4, 2.35, 0])
+        self.add(badge, stag)
+
+        # TEAL model strip carried at center
+        strip = RoundedRectangle(corner_radius=0.18, width=11.0, height=3.2,
+                                 stroke_color=TEAL, stroke_width=3.5,
+                                 fill_color=TEAL, fill_opacity=0.07).move_to([0.0, 0.35, 0])
+        pair = VGroup(Dot([-0.8, 0.65, 0], radius=0.24, color=GRAY),
+                      Arrow([-0.42, 0.65, 0], [0.22, 0.65, 0], color=TEAL, stroke_width=3.5, buff=0.04),
+                      Dot([0.62, 0.92, 0], radius=0.20, color=GRAY),
+                      Dot([0.62, 0.38, 0], radius=0.20, color=GRAY))
+        self.add(strip, pair)
+
+        # Morph the single division pair into a TEAL "× 2" operator
+        self.at("equation")
+        op_box = RoundedRectangle(corner_radius=0.14, width=1.65, height=0.95,
+                                  stroke_color=TEAL, stroke_width=4,
+                                  fill_color=TEAL, fill_opacity=0.22).move_to([0.0, 0.55, 0])
+        op_txt = M("× 2", size=38, color=TEAL, weight=BOLD).move_to(op_box)
+        op_grp = VGroup(op_box, op_txt)
+        self.play(ReplacementTransform(pair, op_grp), run_time=0.9)
+
+        # Full equation rule builds on "doubles"
+        self.at("doubles")
+        eq_rule = VGroup(
+            T("Next count  =", size=28, color=TEXT),
+            M("2 ×", size=30, color=TEAL, weight=BOLD),
+            T("current count", size=28, color=TEXT),
+        ).arrange(RIGHT, buff=0.18).move_to([0.0, 1.42, 0])
+        self.play(Write(eq_rule), run_time=1.2)
+
+        # 4 × 2 = 8 part by part on spoken numbers
+        self.at("four times two")
+        n4 = M("4", size=46, color=WHITE, weight=BOLD).move_to([-2.4, 0.55, 0])
+        arr1 = Arrow(n4.get_right() + RIGHT * 0.12, op_box.get_left() + LEFT * 0.12,
+                     color=WHITE, stroke_width=3.5, buff=0.04)
+        self.play(FadeIn(n4, scale=1.15), Create(arr1), run_time=0.45)
+        self.play(op_box.animate.scale(1.12), run_time=0.25, rate_func=there_and_back)
+
+        self.at("gives eight")
+        arr2 = Arrow(op_box.get_right() + RIGHT * 0.12, [1.85, 0.55, 0],
+                     color=TEAL, stroke_width=3.5, buff=0.04)
+        n8 = M("8", size=46, color=WHITE, weight=BOLD).move_to([2.4, 0.55, 0])
+        snap8 = make_dish(n=8, radius=0.68, center=[4.1, 0.55, 0], rim_color=TEAL, cell_color=GRAY, cell_r=0.10)
+        self.play(Create(arr2), FadeIn(n8, scale=1.15), FadeIn(snap8), run_time=0.9)
+
+        # Feedback loop arrow carries output 8 back toward input slot ("simulation")
+        self.at("simulation")
+        loop_arc = CurvedArrow([2.4, -0.22, 0], [-2.4, -0.22, 0], angle=-0.65, color=TEAL, stroke_width=4)
+        token_path = ArcBetweenPoints([2.4, 0.08, 0], [-2.4, 0.08, 0], angle=-0.52)
+        repeat_lbl = T("repeat rule", size=24, color=TEAL).move_to([0.0, -0.92, 0])
+        token8 = M("8", size=32, color=TEAL, weight=BOLD).move_to([2.4, 0.08, 0])
+        self.play(Create(loop_arc), FadeIn(repeat_lbl), run_time=0.75)
+        self.play(MoveAlongPath(token8, token_path), run_time=1.45, rate_func=smooth)
+        self.play(FadeOut(token8), run_time=0.2)
+
+        # Small day 0 -> day 1 time cursor below
+        track = Line([-3.4, -2.25, 0], [3.4, -2.25, 0], color=TEXT, stroke_width=3)
+        t0 = T("day 0", size=24, color=TEXT).move_to([-2.4, -2.65, 0])
+        t1 = T("day 1", size=24, color=TEXT).move_to([0.8, -2.65, 0])
+        t2 = T("day 2", size=24, color=TEXT).move_to([3.0, -2.65, 0])
+        cursor = Dot([-2.4, -2.25, 0], radius=0.14, color=TEAL)
+        self.play(Create(track), FadeIn(t0), FadeIn(t1), FadeIn(t2), FadeIn(cursor), run_time=0.45)
+        self.play(cursor.animate.move_to([0.8, -2.25, 0]), run_time=0.9, rate_func=smooth)
+        self.finish()
+
+
+# ------------------------------------------------------------------ s05 careers
+class S05HsCareers(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        dish = make_dish(n=4, radius=0.82, center=[-4.9, -0.25, 0], rim_color=TEXT, cell_color=GRAY, cell_r=0.11)
+        rule = eq_strip("2 × current", TEAL, center=[-4.9, -1.75, 0], width=2.45, height=0.62, size=22)
+        stag = T("schematic", size=22, color=TEXT).move_to([5.4, -2.85, 0])
+        self.add(badge, dish, rule, stag)
+
+        # 1) Epidemiologist: connected dots with infection spreading
+        self.at("epidemiologists")
+        ec = np.array([-1.6, 0.0, 0])
+        pts = [ec + np.array([dx, dy, 0]) for dx, dy in [(-0.7, 0.45), (0.0, 0.7), (0.7, 0.35), (-0.45, -0.45), (0.45, -0.4), (0.0, 0.05)]]
+        edges = [(0, 5), (1, 5), (2, 5), (3, 5), (4, 5), (0, 1), (1, 2), (3, 4)]
+        lines = VGroup(*[Line(pts[a], pts[b], color=TEXT, stroke_width=2.5) for a, b in edges])
+        nodes = VGroup(*[Dot(p, radius=0.15, color=TEXT, fill_opacity=0.25, stroke_color=WHITE, stroke_width=2.5) for p in pts])
+        e_lbl = T("Epidemiologist", size=26, color=WHITE).move_to([ec[0], -1.35, 0])
+        self.play(Create(lines), FadeIn(nodes), FadeIn(e_lbl), run_time=0.5)
+        self.play(nodes[5].animate.set_fill(WHITE, opacity=1.0), run_time=0.35)
+        self.play(nodes[0].animate.set_fill(WHITE, opacity=1.0),
+                  nodes[1].animate.set_fill(WHITE, opacity=1.0),
+                  nodes[4].animate.set_fill(WHITE, opacity=1.0), run_time=0.55)
+        epi = VGroup(lines, nodes, e_lbl)
+
+        # 2) Neuroscientist: schematic voltage spike trace drawn live
+        self.at("neuroscientists")
+        nc = np.array([1.7, 0.0, 0])
+        n_xs = np.linspace(-1.05, 1.05, 120)
+        n_ys = 0.95 * np.exp(-((n_xs + 0.05) / 0.14) ** 2) - 0.30 * np.exp(-((n_xs - 0.18) / 0.22) ** 2) - 0.15
+        spike_pts = [nc + np.array([x, y, 0]) for x, y in zip(n_xs, n_ys)]
+        spike = VMobject(stroke_color=WHITE, stroke_width=4).set_points_as_corners(spike_pts)
+        n_axis = Line(nc + [-1.1, -0.55, 0], nc + [1.1, -0.55, 0], color=TEXT, stroke_width=2.5)
+        n_lbl = T("Neuroscientist", size=26, color=WHITE).move_to([nc[0], -1.35, 0])
+        self.play(Create(n_axis), Create(spike), FadeIn(n_lbl), run_time=1.2)
+        neuro = VGroup(n_axis, spike, n_lbl)
+
+        # 3) Ecologist: schematic rising population curve drawn live
+        self.at("ecologists")
+        oc = np.array([4.9, 0.0, 0])
+        o_xs = np.linspace(-1.0, 1.0, 80)
+        o_ys = 1.15 / (1 + np.exp(-3.2 * (o_xs + 0.1))) - 0.52
+        pop_pts = [oc + np.array([x, y, 0]) for x, y in zip(o_xs, o_ys)]
+        pop = VMobject(stroke_color=WHITE, stroke_width=4).set_points_as_corners(pop_pts)
+        o_axes = VGroup(
+            Line(oc + [-1.05, -0.55, 0], oc + [1.05, -0.55, 0], color=TEXT, stroke_width=2.5),
+            Line(oc + [-1.05, -0.55, 0], oc + [-1.05, 0.72, 0], color=TEXT, stroke_width=2.5),
+        )
+        o_lbl = T("Ecologist", size=26, color=WHITE).move_to([oc[0], -1.35, 0])
+        self.play(Create(o_axes), Create(pop), FadeIn(o_lbl), run_time=1.2)
+        eco = VGroup(o_axes, pop, o_lbl)
+
+        # Clear three objects together as dish grows back toward center
+        self.wait(0.35)
+        self.play(FadeOut(epi), FadeOut(neuro), FadeOut(eco), FadeOut(rule),
+                  dish.animate.scale(1.4).move_to([-2.0, -0.1, 0]), run_time=0.8)
+        self.finish()
+
+
+# ------------------------------------------------------------------ s06 alternate
+class S06ColAlternate(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        self.add(badge)
+
+        # Hex hops High school -> College on "a different model"
+        self.at("a different model")
+        hop_badge(self, badge, 2, run_time=0.6)
+
+        # Show TEAL strip above and bring in ORANGE strip underneath
+        teal_strip = eq_strip("Next = 2 × current", TEAL, center=[-0.2, 0.75, 0], width=5.6, height=0.82, size=26)
+        orange_strip = eq_strip("Next = current + 4", ORANGE, center=[-0.2, -0.75, 0], width=5.6, height=0.82, size=26)
+        s_dish = make_dish(n=4, radius=0.72, center=[4.2, 1.15, 0], rim_color=WHITE, cell_color=GRAY, cell_r=0.095)
+        s_num = M("4", size=28, color=WHITE, weight=BOLD).next_to(s_dish.rim, DOWN, buff=0.08)
+        d1_dish = make_dish(n=8, radius=0.72, center=[4.2, -0.75, 0], rim_color=WHITE, cell_color=GRAY, cell_r=0.09)
+        d1_num = M("8", size=28, color=WHITE, weight=BOLD).next_to(d1_dish.rim, DOWN, buff=0.08)
+        stag = T("schematic", size=22, color=TEXT).move_to([5.4, -2.55, 0])
+        self.play(FadeIn(teal_strip), FadeIn(s_dish), FadeIn(s_num), FadeIn(d1_dish), FadeIn(d1_num), FadeIn(stag), run_time=0.6)
+        self.play(FadeIn(orange_strip.box, shift=UP * 0.15), run_time=0.6)
+
+        # Schematic food-supply icon only while the assumption is stated
+        self.at("available food")
+        bowl = Arc(radius=0.38, start_angle=PI, angle=PI, stroke_color=ORANGE, stroke_width=3.5)
+        rim = Line([-0.38, 0, 0], [0.38, 0, 0], color=ORANGE, stroke_width=3)
+        pellets = VGroup(*[Dot([dx, dy, 0], radius=0.06, color=ORANGE) for dx, dy in [(-0.16, 0.08), (0.0, 0.12), (0.16, 0.08)]])
+        food_lbl = T("food", size=22, color=ORANGE).move_to([0, -0.58, 0])
+        food_icon = VGroup(bowl, rim, pellets, food_lbl).move_to([-4.3, -0.75, 0])
+        self.play(FadeIn(food_icon), run_time=0.6)
+
+        # Build equation label on "adds four"
+        self.at("adds four")
+        self.play(Write(orange_strip.label), run_time=0.9)
+
+        # Build 4 + 4 = 8 part by part
+        self.at("four plus four")
+        c4a = M("4", size=38, color=WHITE, weight=BOLD)
+        cplus = M("+", size=38, color=ORANGE, weight=BOLD)
+        c4b = M("4", size=38, color=ORANGE, weight=BOLD)
+        ceq = M("=", size=38, color=TEXT)
+        c8 = M("8", size=38, color=WHITE, weight=BOLD)
+        calc = VGroup(c4a, cplus, c4b, ceq, c8).arrange(RIGHT, buff=0.20).move_to([-0.2, -1.95, 0])
+        self.play(FadeIn(c4a), FadeIn(cplus), FadeIn(c4b), run_time=0.7)
+
+        self.at("gives eight")
+        self.play(FadeIn(ceq), FadeIn(c8, scale=1.15), run_time=0.55)
+
+        # Clear food icon & snapshots; morph into large count-vs-time Plot
+        self.at("both models match")
+        P = make_model_plot()
+        dots = coincident_dots(P, show_day2=False)
+        t_eq_side = eq_strip("2 × current", TEAL, center=[4.0, 0.45, 0], width=4.1, height=0.72, size=24)
+        o_eq_side = eq_strip("current + 4", ORANGE, center=[4.0, -0.55, 0], width=4.1, height=0.72, size=24)
+        self.play(
+            FadeOut(food_icon), FadeOut(s_dish), FadeOut(s_num), FadeOut(d1_dish), FadeOut(d1_num), FadeOut(calc),
+            ReplacementTransform(teal_strip, t_eq_side),
+            ReplacementTransform(orange_strip, o_eq_side),
+            Create(P),
+            FadeIn(dots),
+            run_time=1.35,
+            rate_func=smooth,
+        )
+        self.finish()
+
+
+# ------------------------------------------------------------------ s07 predict
+class S07ColPredict(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        P = make_model_plot()
+        dots = coincident_dots(P, show_day2=False)
+        t_eq = eq_strip("2 × current", TEAL, center=[4.0, 0.45, 0], width=4.1, height=0.72, size=24)
+        o_eq = eq_strip("current + 4", ORANGE, center=[4.0, -0.55, 0], width=4.1, height=0.72, size=24)
+        # Question card in bottom band
+        n8_lbl = M("8", size=28, color=WHITE, weight=BOLD).next_to(P.pt(1, 8), UL, buff=0.24)
+        stag = T("schematic", size=22, color=TEXT).move_to([5.4, -1.55, 0])
+        self.add(badge, P, dots, t_eq, o_eq, n8_lbl, stag)
+
+        # Pulse shared day-1 ring on "agree so far"
+        self.at("agree so far")
+        pulse_ring = Circle(radius=0.30, stroke_color=WHITE, stroke_width=4).move_to(P.pt(1, 8))
+        self.play(Create(pulse_ring), pulse_ring.animate.scale(1.55).set_stroke(opacity=0), run_time=1.2)
+        self.remove(pulse_ring)
+
+        # Advance vertical cursor from day 1 to day 2 (no day-2 mark!)
+        self.at("second day")
+        cx = ValueTracker(1.0)
+        cursor = always_redraw(lambda: DashedLine(
+            P.pt(cx.get_value(), 0), P.pt(cx.get_value(), 18.0),
+            color=GOLD, stroke_width=3, dash_length=0.14,
+        ))
+        self.add(cursor)
+        self.play(cx.animate.set_value(2.0), run_time=1.4, rate_func=smooth)
+
+        # Question card in bottom band
+        q = question_card("Which predicts more after day 2?",
+                          options=[], y=-3.28, color=GOLD, size=30, left=-5.8, max_w=10.5)
+        self.play(FadeIn(q.question), run_time=0.6)
+        self.finish()
+
+
+# ------------------------------------------------------------------ s08 pause
+class S08Pause(PredictPause):
+    QUESTION = "Which predicts more after day 2?"
+    OPTIONS = ()
+    CARD = {"y": -3.28, "color": GOLD, "size": 30, "left": -5.8, "max_w": 10.5}
+    RING_AT = (5.8, -3.05, 0)
+    SECONDS = 4.5
+
+    def backdrop(self):
+        badge = level_badge(2)
+        P = make_model_plot()
+        dots = coincident_dots(P, show_day2=False)
+        t_eq = eq_strip("2 × current", TEAL, center=[4.0, 0.45, 0], width=4.1, height=0.72, size=24)
+        o_eq = eq_strip("current + 4", ORANGE, center=[4.0, -0.55, 0], width=4.1, height=0.72, size=24)
+        n8_lbl = M("8", size=28, color=WHITE, weight=BOLD).next_to(P.pt(1, 8), UL, buff=0.24)
+        stag = T("schematic", size=22, color=TEXT).move_to([5.4, -1.55, 0])
+        cursor = DashedLine(P.pt(2.0, 0), P.pt(2.0, 18.0), color=GOLD, stroke_width=3, dash_length=0.14)
+        return VGroup(badge, P, dots, t_eq, o_eq, n8_lbl, stag, cursor)
+
+
+# ------------------------------------------------------------------ s09 answer
+class S09ColAnswer(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        P = make_model_plot()
+        dots = coincident_dots(P, show_day2=False)
+        t_eq = eq_strip("2 × current", TEAL, center=[4.05, 1.95, 0], width=4.1, height=0.66, size=24)
+        o_eq = eq_strip("current + 4", ORANGE, center=[4.05, -0.82, 0], width=4.1, height=0.66, size=24)
+        stag = T("schematic", size=22, color=TEXT).move_to([-2.8, 1.48, 0])
+        cursor = DashedLine(P.pt(2.0, 0), P.pt(2.0, 18.0), color=GOLD, stroke_width=2.5, dash_length=0.14)
+        self.add(badge, P, dots, t_eq, o_eq, stag, cursor)
+
+        # Highlight TEAL doubling model
+        self.at("doubling")
+        self.play(t_eq.box.animate.set_fill(TEAL, opacity=0.32), run_time=0.55)
+
+        # Reveal 8 × 2 = 16 and animate 8 dividing into 16 inside TEAL dish
+        self.at("eight times two")
+        t_dish = make_dish(n=8, radius=0.58, center=[2.65, 0.72, 0], rim_color=TEAL, cell_color=GRAY, cell_r=0.072)
+        t_pred_lbl = T("Predicted", size=22, color=TEAL).next_to(t_dish.rim, DOWN, buff=0.09)
+        t_calc = M("8 × 2 = 16", size=26, color=TEAL, weight=BOLD).move_to([4.72, 0.72, 0])
+        self.play(FadeIn(t_dish), FadeIn(t_pred_lbl), Write(t_calc), run_time=0.85)
+        t_dish16 = make_dish(n=16, radius=0.58, center=[2.65, 0.72, 0], rim_color=TEAL, cell_color=GRAY, cell_r=0.064)
+        self.play(Transform(t_dish.cells, t_dish16.cells), run_time=1.0)
+
+        # Dot travels from calculated 16 to exact coordinate (2, 16)
+        self.at("16")
+        d16 = Dot([5.0, 0.72, 0], radius=0.12, color=TEAL, stroke_color=WHITE, stroke_width=2)
+        self.add(d16)
+        self.play(d16.animate.move_to(P.pt(2, 16)), run_time=0.95, rate_func=smooth)
+        l16 = M("16", size=24, color=TEAL, weight=BOLD).next_to(P.pt(2, 16), RIGHT, buff=0.26)
+        self.play(FadeIn(l16), run_time=0.35)
+
+        # Highlight ORANGE model strip
+        self.at("other model")
+        self.play(t_eq.box.animate.set_fill(TEAL, opacity=0.12),
+                  o_eq.box.animate.set_fill(ORANGE, opacity=0.32), run_time=0.55)
+
+        # Build 8 + 4 = 12 with STILL 12-dot dish (no arrival/division animation!)
+        self.at("eight plus four")
+        o_dish = make_dish(n=12, radius=0.58, center=[2.65, -2.02, 0], rim_color=ORANGE, cell_color=GRAY, cell_r=0.068)
+        o_pred_lbl = T("Predicted", size=22, color=ORANGE).next_to(o_dish.rim, DOWN, buff=0.09)
+        o_calc = M("8 + 4 = 12", size=26, color=ORANGE, weight=BOLD).move_to([4.72, -2.02, 0])
+        self.play(Write(o_calc), FadeIn(o_dish), FadeIn(o_pred_lbl), run_time=1.0)
+
+        # Dot travels from calculated 12 to exact coordinate (2, 12)
+        self.at("12")
+        d12 = Dot([5.0, -2.02, 0], radius=0.12, color=ORANGE, stroke_color=WHITE, stroke_width=2)
+        self.add(d12)
+        self.play(d12.animate.move_to(P.pt(2, 12)), run_time=0.9, rate_func=smooth)
+        l12 = M("12", size=24, color=ORANGE, weight=BOLD).next_to(P.pt(2, 12), RIGHT, buff=0.26)
+        self.play(FadeIn(l12), run_time=0.35)
+
+        # Pulse both separated day-2 dots, then earlier coincident dots
+        self.at("changed the prediction")
+        gap = Brace(Line(P.pt(2, 12), P.pt(2, 16)), direction=RIGHT, color=GOLD).shift(RIGHT * 0.72)
+        self.play(d16.animate.scale(1.4), d12.animate.scale(1.4), Create(gap), run_time=0.85, rate_func=there_and_back)
+
+        self.at("earlier counts")
+        r0 = Circle(radius=0.28, stroke_color=WHITE, stroke_width=3.5).move_to(P.pt(0, 4))
+        r1 = Circle(radius=0.28, stroke_color=WHITE, stroke_width=3.5).move_to(P.pt(1, 8))
+        self.play(Create(r0), Create(r1), run_time=0.55)
+        self.play(r0.animate.scale(1.3).set_stroke(opacity=0), r1.animate.scale(1.3).set_stroke(opacity=0), run_time=0.75)
+        self.finish()
+
+
+# ------------------------------------------------------------------ s10 test
+class S10GradTest(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        P = make_model_plot()
+        dots = coincident_dots(P, show_day2=True)
+        l16 = M("16", size=24, color=TEAL, weight=BOLD).next_to(P.pt(2, 16), RIGHT, buff=0.28)
+        l12 = M("12", size=24, color=ORANGE, weight=BOLD).next_to(P.pt(2, 12), RIGHT, buff=0.28)
+        t_eq = eq_strip("2 × current", TEAL, center=[4.1, 1.35, 0], width=3.9, height=0.64, size=23)
+        o_eq = eq_strip("current + 4", ORANGE, center=[4.1, 0.50, 0], width=3.9, height=0.64, size=23)
+        self.add(badge, P, dots, l16, l12, t_eq, o_eq)
+
+        # Hex hops College -> Graduate on "how can we"
+        self.at("how can we")
+        hop_badge(self, badge, 3, run_time=0.6)
+
+        # Three replicate fresh dishes starting with 4 cells under matching conditions
+        self.at("fresh dishes")
+        reps = VGroup(*[
+            make_dish(n=4, radius=0.52, center=[2.85 + i * 1.28, -1.05, 0], rim_color=WHITE, cell_color=GRAY, cell_r=0.07)
+            for i in range(3)
+        ])
+        cond = T("same food, same time", size=22, color=TEXT).move_to([4.13, -1.85, 0])
+        self.play(FadeIn(reps, lag_ratio=0.35), FadeIn(cond), run_time=2.0)
+
+        # Lock both equation strips before any new counts are shown
+        self.at("rules fixed")
+        lock1 = padlock(t_eq.box.get_right() + LEFT * 0.30, color=GOLD, scale=0.85)
+        lock2 = padlock(o_eq.box.get_right() + LEFT * 0.30, color=GOLD, scale=0.85)
+        self.play(
+            t_eq.box.animate.set_stroke(width=4),
+            o_eq.box.animate.set_stroke(width=4),
+            FadeIn(lock1, scale=0.6), FadeIn(lock2, scale=0.6),
+            run_time=1.4,
+        )
+
+        # Hypothetical schematic test: seeded cluster of WHITE day-2 dots near 12 (kept clear of "12" label)
+        self.at("if")
+        test_lbl = T("schematic test", size=24, color=GOLD, weight=BOLD).move_to([-2.4, 1.55, 0])
+        rng = np.random.default_rng(7)
+        obs_pts = [P.pt(2.0 + rng.uniform(-0.18, -0.02), 12.0 + rng.uniform(-0.85, 0.85)) for _ in range(5)]
+        obs_dots = VGroup(*[Dot(p, radius=0.08, color=WHITE) for p in obs_pts])
+        self.play(FadeIn(test_lbl), FadeIn(obs_dots, lag_ratio=0.22), run_time=1.8)
+
+        # Highlight gap between the 12 cluster/orange point and TEAL 16 prediction
+        self.at("predicts too many")
+        bx = 1.68
+        gap_v = Line(P.pt(bx, 12.0), P.pt(bx, 16.0), color=GOLD, stroke_width=4)
+        gap_top = Line(P.pt(bx, 16.0), P.pt(1.94, 16.0), color=GOLD, stroke_width=3.5)
+        gap_bot = Line(P.pt(bx, 12.0), P.pt(1.80, 12.0), color=GOLD, stroke_width=3.5)
+        gap_line = VGroup(gap_v, gap_top, gap_bot)
+        gap_lbl = T("too high", size=24, color=GOLD).next_to(gap_v, LEFT, buff=0.14)
+        self.play(FadeIn(gap_line), FadeIn(gap_lbl), run_time=0.6)
+        self.finish()
+
+
+# ------------------------------------------------------------------ s11 limit
+class S11GradLimit(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        P = make_model_plot(box=(-6.0, -0.7, -2.0, 1.15), size=22, label_size=22)
+        dots = coincident_dots(P, show_day2=True)
+        d1_lbl = M("8", size=22, color=WHITE, weight=BOLD).next_to(P.pt(1, 8), UL, buff=0.28)
+        d2_lbl = M("12", size=22, color=ORANGE, weight=BOLD).next_to(P.pt(2, 12), RIGHT, buff=0.26)
+        self.add(badge, P, dots, d1_lbl, d2_lbl)
+
+        # ORANGE-rimmed day-1 dish at right with 8 GRAY cells
+        dish_c = np.array([3.3, 0.35, 0])
+        dish = make_dish(n=8, radius=1.55, center=dish_c, rim_color=ORANGE, cell_color=GRAY, cell_r=0.12)
+        count_val = ValueTracker(8)
+        cnt_lbl = counter("cells: {:.0f}", count_val, at=[3.3, 2.75, 0], size=32, color=WHITE)
+        sched_lbl = T("schematic possibility", size=22, color=TEXT).move_to([3.3, -1.55, 0])
+        self.play(FadeIn(dish), FadeIn(cnt_lbl), FadeIn(sched_lbl), run_time=0.8)
+
+        # Path A: 5 divisions then 1 death -> 8 + 5 - 1 = 12
+        self.at("five divisions")
+        new_cells = VGroup()
+        for i in range(5):
+            ang = 0.3 + i * 1.15
+            pos = dish_c + np.array([np.cos(ang), np.sin(ang), 0]) * 1.12
+            nd = Dot(pos, radius=0.11, color=GRAY)
+            new_cells.add(nd)
+            self.play(FadeIn(nd, scale=1.4), count_val.animate.set_value(9 + i), run_time=0.22)
+
+        self.at("one death")
+        dying = new_cells[-1]
+        self.play(dying.animate.set_color(RED).scale(0.3).set_opacity(0),
+                  count_val.animate.set_value(12), run_time=0.65)
+        self.remove(dying)
+
+        self.at("five minus one")
+        eq_a = M("5 − 1 = 4  (+4 gain)", size=28, color=WHITE, weight=BOLD).move_to([3.3, -2.35, 0])
+        self.play(Write(eq_a), run_time=1.0)
+
+        # Path B: reset to 8 cells, animate 4 divisions with no deaths -> 8 + 4 = 12
+        self.at("four divisions")
+        self.play(FadeOut(new_cells[:-1]), FadeOut(eq_a), run_time=0.45)
+        count_val.set_value(8)
+        new_cells2 = VGroup()
+        for i in range(4):
+            ang = 0.6 + i * 1.5
+            pos = dish_c + np.array([np.cos(ang), np.sin(ang), 0]) * 1.08
+            nd = Dot(pos, radius=0.11, color=GRAY)
+            new_cells2.add(nd)
+            self.play(FadeIn(nd, scale=1.4), count_val.animate.set_value(9 + i), run_time=0.38)
+
+        self.at("same gain")
+        eq_b = M("4 − 0 = 4  (+4 gain)", size=28, color=ORANGE, weight=BOLD).move_to([3.3, -2.35, 0])
+        self.play(Write(eq_b), run_time=0.9)
+
+        # Watch individual cells: GOLD ring outlines one cell and its daughter
+        self.at("watch individual cells")
+        target = dish.cells[0]
+        d_pair = Dot(target.get_center() + RIGHT * 0.24, radius=0.12, color=GRAY)
+        ring = Circle(radius=0.38, stroke_color=GOLD, stroke_width=4).move_to(target.get_center() + RIGHT * 0.12)
+        watch_lbl = T("watch each cell", size=24, color=GOLD).move_to([3.3, 2.18, 0])
+        self.play(Create(ring), FadeIn(d_pair, shift=RIGHT * 0.16), FadeIn(watch_lbl), run_time=1.0)
+        self.play(ring.animate.scale(1.12), run_time=0.6, rate_func=there_and_back)
+        self.finish()
+
+
+# ------------------------------------------------------------------ s12 enabled
+class S12GradEnabled(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        P = make_model_plot(box=(-6.0, -1.6, -2.0, 1.15), size=22, label_size=22)
+        dots = coincident_dots(P, show_day2=True)
+        stag = T("schematic", size=22, color=TEXT).move_to([5.4, -2.85, 0])
+        self.add(badge, P, dots, stag)
+
+        # 1) Nerve impulses
+        self.at("nerve impulses")
+        c1 = np.array([0.35, 0.0, 0])
+        xs1 = np.linspace(-0.9, 0.9, 100)
+        ys1 = 1.0 * np.exp(-((xs1 + 0.05) / 0.12) ** 2) - 0.30 * np.exp(-((xs1 - 0.18) / 0.18) ** 2) - 0.2
+        s1 = VMobject(stroke_color=WHITE, stroke_width=4).set_points_as_corners([c1 + [x, y, 0] for x, y in zip(xs1, ys1)])
+        a1 = Line(c1 + [-0.95, -0.5, 0], c1 + [0.95, -0.5, 0], color=TEXT, stroke_width=2.5)
+        l1 = fit_text("Nerve impulses", max_w=2.0, size=24, color=WHITE).move_to([c1[0], -1.15, 0])
+        self.play(Create(a1), Create(s1), FadeIn(l1), run_time=0.9)
+
+        # 2) Sharp signal responses (steep Hill/sigmoid curve)
+        self.at("sharp responses")
+        c2 = np.array([2.75, 0.0, 0])
+        xs2 = np.linspace(-0.85, 0.85, 80)
+        ys2 = 1.1 / (1 + np.exp(-8.5 * xs2)) - 0.5
+        s2 = VMobject(stroke_color=WHITE, stroke_width=4).set_points_as_corners([c2 + [x, y, 0] for x, y in zip(xs2, ys2)])
+        a2 = VGroup(Line(c2 + [-0.9, -0.52, 0], c2 + [0.9, -0.52, 0], color=TEXT, stroke_width=2.5),
+                    Line(c2 + [-0.9, -0.52, 0], c2 + [-0.9, 0.7, 0], color=TEXT, stroke_width=2.5))
+        l2 = fit_text("Sharp signal responses", max_w=2.1, size=24, color=WHITE, max_lines=2).move_to([c2[0], -1.25, 0])
+        self.play(Create(a2), Create(s2), FadeIn(l2), run_time=0.95)
+
+        # 3) Species competition (two opposing population traces)
+        self.at("competition")
+        c3 = np.array([5.15, 0.0, 0])
+        xs3 = np.linspace(-0.85, 0.85, 80)
+        y_up = 0.9 / (1 + np.exp(-4.0 * (xs3 + 0.1))) - 0.4
+        y_dn = 0.9 / (1 + np.exp(4.0 * (xs3 + 0.1))) - 0.4
+        s3a = VMobject(stroke_color=TEAL, stroke_width=3.5).set_points_as_corners([c3 + [x, y, 0] for x, y in zip(xs3, y_up)])
+        s3b = VMobject(stroke_color=ORANGE, stroke_width=3.5).set_points_as_corners([c3 + [x, y, 0] for x, y in zip(xs3, y_dn)])
+        a3 = VGroup(Line(c3 + [-0.9, -0.52, 0], c3 + [0.9, -0.52, 0], color=TEXT, stroke_width=2.5),
+                    Line(c3 + [-0.9, -0.52, 0], c3 + [-0.9, 0.7, 0], color=TEXT, stroke_width=2.5))
+        l3 = fit_text("Species competition", max_w=2.1, size=24, color=WHITE, max_lines=2).move_to([c3[0], -1.25, 0])
+        self.play(Create(a3), Create(s3a), Create(s3b), FadeIn(l3), run_time=1.0)
+
+        self.wait(0.25)
+        self.play(FadeOut(VGroup(a1, s1, l1, a2, s2, l2, a3, s3a, s3b, l3)), run_time=0.5)
+        self.finish()
+
+
+# ------------------------------------------------------------------ s13 close
+class S13Close(SpokenScene):
+    def construct(self):
+        # Corner badge expands into full 4-rung HopLadder at left (here=3)
+        badge = level_badge(3)
+        lad = HopLadder(
+            [
+                dict(level="Grade 7"),
+                dict(level="High school"),
+                dict(level="College"),
+                dict(level="Graduate"),
+            ],
+            here=3,
+            x=-5.65,
+            y_bottom=-2.45,
+            spacing=1.35,
+            text_w=5.35,
+            hex_h=0.68,
+            level_size=22,
+            title_size=24,
+        )
+        self.add(badge)
+
+        # Rung 0 on "models"
+        self.at("models")
+        dish = make_dish(n=4, radius=0.92, center=[3.6, 1.55, 0], rim_color=TEXT, cell_color=GRAY, cell_r=0.12)
+        stag = T("schematic", size=22, color=TEXT).next_to(dish.rim, DOWN, buff=0.12)
+        r0 = lad.fill(0, "Calculate what might happen")
+        self.play(ReplacementTransform(badge, lad), FadeIn(r0), FadeIn(dish), FadeIn(stag), run_time=0.75)
+
+        # Rung 1 on "ideas" + compact model panel (assumptions + equations)
+        self.at("ideas")
+        r1 = lad.fill(1, "Turn assumptions into math")
+        model_panel = VGroup(
+            eq_strip("Next = 2 × current", TEAL, center=[3.6, -0.55, 0], width=4.3, height=0.64, size=22),
+            eq_strip("Next = current + 4", ORANGE, center=[3.6, -1.45, 0], width=4.3, height=0.64, size=22),
+        )
+        self.play(FadeIn(r1), FadeIn(model_panel), run_time=0.6)
+
+        # Rung 2 on "how"
+        self.at("how")
+        r2 = lad.fill(2, "Compare the predictions")
+        self.play(FadeIn(r2), run_time=0.4)
+
+        # Rung 3 on "work"
+        self.at("work")
+        r3 = lad.fill(3, "Test against new measurements")
+        self.play(FadeIn(r3), run_time=0.4)
+
+        # Replace model panel cleanly with final comparison plot on "predictions"
+        self.at("predictions")
+        P = make_model_plot(box=(1.2, 5.9, -2.55, -0.15), size=22, label_size=22)
+        dots = coincident_dots(P, show_day2=True)
+        self.play(FadeOut(model_panel, shift=DOWN * 0.15), run_time=0.35)
+        self.play(Create(P), FadeIn(dots), run_time=0.65)
+        self.finish()
+
+
+# ------------------------------------------------------------------ s14 end
+class S14End(EndCard):
+    LINE = "Models turn ideas about how things work into predictions we can test."
