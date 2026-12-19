@@ -1,721 +1,1215 @@
-"""Microscope schematics for In Vitro Motility and Single-Molecule Imaging.
-
-Colour map: blue glass and anchors, teal fluid, grey population and links,
-yellow filaments, purple motors, orange ATP, green fluorescence, red loss
-of contact and trypsin, gold questions and study names.
-"""
-
-import os
-
+# ==============================================================================
+# COLOUR MAP (consistent across the whole film — one colour per concept)
+#   TEAL   (#3FB8C0) : track / microtubule / filament
+#   ORANGE (#F27438) : motor protein (and toy train analogy)
+#   GOLD   (#D4A843) : ATP / energy fuel, and current HopLadder rung highlight
+#   VIOLET (#A86EFF) : illuminating light / laser / evanescent TIRF wave
+#   CYAN   (#5CF2FF) : emitted glow of a fluorescent dye label & marked '−' end
+#   GRAY   (#7A8290) : cell outline, glass surface, rail yard tangle, unlit dye
+#   RED    (#E05252) : control warning / possible drift / stalled setup '?'
+#   TEXT   (#ECEFF4) : primary labels & ladder rails/rungs
+#
+# ONE WORLD CARRIED ACROSS SCENES:
+#   A crowded cell cross-section (hook) from which one motor + track are
+#   isolated into a clean glass microscope chamber; that same glass chamber
+#   persists (top view, side view, closer angled view) through setup, TIRF,
+#   uses, readout, predict, pause, answer, controls, limits, enabled, close.
+#
+# WHAT CHANGES IN EACH SPOKEN SCENE (and what drives it):
+#   s00_g7_hook       : 14 ORANGE motors step along 12 crisscrossing TEAL tracks
+#                       inside a GRAY cell (parametric updater); ring isolates 1.
+#   s02_g7_analogy    : Ringed motor+track slide from cell into glass chamber;
+#                       toy train moves onto clear track, GOLD spark powers it,
+#                       VIOLET beam lights its CYAN marker as it advances.
+#   s03_hs_setup      : Hex hops to High school; motor steps along pinned track
+#                       toward '+' with ATP; switches to pinned motors gliding
+#                       a loose middle-section track (no end labels).
+#   s04_hs_tirf       : Dye glows CYAN on motor; wide VIOLET flood lights free
+#                       dye haze; TIRF laser reflects at glass boundary leaving
+#                       an exponential exp(-y/d) evanescent layer & dim far dye.
+#   s05_hs_uses       : Chamber shifts left; 3 mini objects animate one by one:
+#                       gliding filament, stepping axon motor, enzyme on DNA.
+#   s06_col_readout   : Hex hops to College; motor dot leaves frame trail, then
+#                       gliding track ghosts earlier/later positions + speed
+#                       bracket; stops on uniform track, then marked '−' track.
+#   s07_col_predict   : Pinned ORANGE motor grips loose track (CYAN '−' left,
+#                       plain '+' right), ATP badge, 'walk toward +', question.
+#   s08_pause         : Silent 4.5 s PredictPause holding exact s07 frame.
+#   s09_col_answer    : Left arrow on '−' tip; pinned motor foot literally steps
+#                       right & pulls gripped track left; repeats with 3 motors;
+#                       then track pins down and CYAN motor walks toward '+'.
+#   s10_grad_controls : Hex hops to Graduate; 'no ATP' stops track then RED
+#                       drift arrow sweeps; 'known working motor' glides then
+#                       freezes with RED '?' over chamber.
+#   s11_grad_limits   : CYAN spot moves & fades; cutaway shows 'dye faded' vs
+#                       'let go'; cell outline shows 'crowds', 'load', 'capped end'.
+#   s12_grad_enabled  : 3 mini animations one by one: microtubule growth+shrink,
+#                       dark-field doublet sliding, stepped ATP synthase spin.
+#   s13_close         : Corner badge expands into full HopLadder (here=3); 4 rung
+#                       titles fill on cue while CYAN motor steps on TEAL track.
+# ==============================================================================
 from bp_parts import *
-from bp_style import EndCard
+from bp_ladder import HopLadder
+
+# Concept palette
+ORANGE = "#F27438"
+VIOLET = "#A86EFF"
+CYAN = "#5CF2FF"
+GRAY = "#7A8290"
+RED_WARN = "#E05252"
+
+# Level names (exact words required by TASK.md)
+LEVELS = ["Grade 7", "High school", "College", "Graduate"]
+RUNG_TITLES = [
+    "Separate parts to see motion",
+    "Light labels near the surface",
+    "Infer direction from track motion",
+    "Test motion and its limits",
+]
 
 
-PURPLE = "#B58CD9"
-ORANGE = "#F29E4C"
-LIQUID = "#203440"
-GLASS = "#355873"
-DARK_FIELD = "#17232D"
-TRACK_WIDTH = 9.6
-ACTIN_Y = 0.32
-TUBE_Y = -1.75
-PREDICT_UPPER = 1.20
-PREDICT_LOWER = -1.93
-QUESTION = "Could one myosin II molecule carry a vesicle along actin?"
-TITLE = "In Vitro Motility and Single-Molecule Imaging"
-LESSON = "In vitro motility and single-molecule fluorescence"
+# ------------------------------------------------------------------ shared helpers
+def level_badge(level_index=0):
+    """Consistent corner hop-ladder badge inside x -6.3..-3.6, y 1.7..3.5.
+    Four rungs (simplest at bottom). Current rung in GOLD, Hex standing on it,
+    level name to its right in GOLD, bold, size 28-32.
+    """
+    x = -5.85
+    half = 0.22
+    y_bot = 1.98
+    spacing = 0.39
+    rung_ys = [y_bot + i * spacing for i in range(4)]
 
-
-def point(x, y):
-    return np.array([x, y, 0.0])
-
-
-def label(text, x=0, y=2.65, color=TEXT, size=34):
-    return T(text, size, color).move_to(point(x, y))
-
-
-def bar(width, height, color, opacity=1):
-    return RoundedRectangle(
-        width=width, height=height, corner_radius=min(height / 2, .16),
-        stroke_width=0, fill_color=color, fill_opacity=opacity,
-    )
-
-
-def chamber():
-    """Shared glass field, with a visible bottom edge and no moving background."""
-    pane = RoundedRectangle(
-        width=12.88, height=6.78, corner_radius=.30, stroke_color=TEAL,
-        stroke_width=2, stroke_opacity=.57, fill_color=LIQUID, fill_opacity=1,
-    )
-    edge = bar(12.60, .27, GLASS).move_to(point(0, -3.16))
-    rim = Line(point(-6.11, -3.07), point(6.11, -3.07),
-               color=BLUE, stroke_opacity=.4, stroke_width=2)
-    return VGroup(pane, edge, rim)
-
-
-def actin(y=ACTIN_Y, x=0, width=TRACK_WIDTH):
-    # Chevrons encode polarity across the entire actin track.
-    core = bar(width, .32, YELLOW, .86).move_to(point(x, y))
-    marks = VGroup(*[
-        VMobject(stroke_color=LIQUID, stroke_width=2.7).set_points_as_corners(
-            [point(cx - .09, y - .085), point(cx + .03, y), point(cx - .09, y + .085)])
-        for cx in np.linspace(x - width / 2 + .32, x + width / 2 - .27, max(2, int(width * 2.35)))
-    ])
-    return VGroup(core, marks)
-
-
-def microtubule(y=TUBE_Y, x=0, width=TRACK_WIDTH, height=.44):
-    left, right = x - width / 2, x + width / 2
-    body = bar(width, height, YELLOW, .25).move_to(point(x, y))
     rails = VGroup(*[
-        Line(point(left + .07, y + sign * height / 2),
-             point(right, y + sign * height / 2), color=YELLOW, stroke_width=4)
-        for sign in (-1, 1)
+        Line([x + s * half, y_bot - 0.14, 0], [x + s * half, rung_ys[3] + 0.22, 0],
+             color=TEXT, stroke_width=3)
+        for s in (-1, 1)
     ])
-    tip = Ellipse(width=height * .65, height=height, stroke_width=3,
-                  stroke_color=YELLOW, fill_color=LIQUID, fill_opacity=1).move_to(point(right, y))
-    return VGroup(body, rails, tip)
+    rungs = VGroup(*[
+        Line([x - half, ry, 0], [x + half, ry, 0], color=TEXT, stroke_width=4.5)
+        for ry in rung_ys
+    ])
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
+        m.layout_ok = True
+
+    gold = Line([x - half * 0.85, rung_ys[level_index], 0],
+                [x + half * 0.85, rung_ys[level_index], 0],
+                color=GOLD, stroke_width=5)
+    gold.set_cap_style(CapStyleType.ROUND)
+    gold.layout_ok = True
+
+    hx = hex_mascot(0.32)
+    hx.move_to([x, rung_ys[level_index] + hx.height / 2 + 0.03, 0])
+    hx.layout_ok = True
+
+    label = T(LEVELS[level_index], size=30, color=GOLD, weight=BOLD)
+    label.next_to([x + half, 2.58, 0], RIGHT, buff=0.22)
+    label.layout_ok = True
+
+    g = VGroup(rails, rungs, gold, hx, label)
+    g.rails = rails
+    g.rungs = rungs
+    g.gold = gold
+    g.hex = hx
+    g.label = label
+    g.rung_ys = rung_ys
+    g.ladder_x = x
+    g.half = half
+    return g
 
 
-def ends(y, tube, below=True):
-    dy = -.53 if below else .60
-    minus, plus = ("−", "+") if tube else ("− pointed", "+ barbed")
-    return VGroup(label(minus, -4.45, y + dy, YELLOW, 29),
-                  label(plus, 4.45, y + dy, YELLOW, 29))
+def hop_badge(scene, badge, new_level, run_time=0.6):
+    """Animate Hex hopping up one rung, gold moving up, label swapping."""
+    old_lab = badge.label
+    new_lab = T(LEVELS[new_level], size=30, color=GOLD, weight=BOLD)
+    new_lab.next_to([badge.ladder_x + badge.half, 2.58, 0], RIGHT, buff=0.22)
+    new_lab.layout_ok = True
+    target_hex = np.array([badge.ladder_x, badge.rung_ys[new_level] + badge.hex.height / 2 + 0.03, 0])
+    target_gold = np.array([badge.ladder_x, badge.rung_ys[new_level], 0])
+
+    scene.play(
+        badge.hex.animate(path_arc=-1.0).move_to(target_hex),
+        badge.gold.animate.move_to(target_gold),
+        swap(old_lab, new_lab, run_time=run_time),
+        run_time=run_time,
+        rate_func=smooth,
+    )
+    badge.label = new_lab
+    badge.add(new_lab)
+    if old_lab in badge:
+        badge.remove(old_lab)
+    scene.play(badge.hex.animate.shift(DOWN * 0.04), rate_func=there_and_back, run_time=0.14)
 
 
-def motor(x, y, size=1, *, hip=0, feet=(-.61, .61), lifts=(0, 0), cargo=False):
-    """Two pads and a stalk. A planted pad stays at the same place on the track."""
-    pivot = point(x + size * hip, y + 1.03 * size)
-    body = bar(.94 * size, .49 * size, PURPLE).move_to(pivot)
-    legs = VGroup()
-    for sign, offset, lift in zip((-1, 1), feet, lifts):
-        toe = point(x + size * offset, y + size * (.12 + lift))
-        bend = (pivot + toe) / 2 + point(sign * .10 * size, .12 * size)
-        leg = VMobject(stroke_color=PURPLE, stroke_width=7 * size)
-        leg.set_points_as_corners([pivot, bend, toe])
-        colour = PURPLE if lift > .06 else "#DFC8F2"
-        pad = Ellipse(width=.41 * size, height=.24 * size, stroke_width=0,
-                      fill_color=colour, fill_opacity=1).move_to(toe)
-        legs.add(leg, pad)
-    picture = VGroup(legs, body)
-    if cargo:
-        center = pivot + UP * .87 * size
-        tether = Line(pivot, center, color=PURPLE, stroke_width=5)
-        vesicle = Circle(radius=.51 * size, color=BLUE, stroke_width=3.4,
-                         fill_color=GLASS, fill_opacity=.95).move_to(center)
-        picture.add_to_back(tether)
-        picture.add(vesicle)
-    return picture
+def make_motor(scale=1.0, dyed=False, dye_lit=True, tail_down=True):
+    """Two-footed schematic motor protein (ORANGE). No molecular structure."""
+    body = RoundedRectangle(corner_radius=0.09 * scale, width=0.46 * scale, height=0.24 * scale,
+                            fill_color=ORANGE, fill_opacity=0.95, stroke_color=ORANGE, stroke_width=2)
+    stalk_dir = DOWN if tail_down else UP
+    stalk = Line(ORIGIN, stalk_dir * 0.28 * scale, color=ORANGE, stroke_width=4.5 * scale)
+    stalk.move_to(body.get_center() + stalk_dir * 0.24 * scale)
+    foot_l = Line(body.get_center() + LEFT * 0.14 * scale + (UP if tail_down else DOWN) * 0.08 * scale,
+                  body.get_center() + LEFT * 0.20 * scale + (UP if tail_down else DOWN) * 0.30 * scale,
+                  color=ORANGE, stroke_width=4.0 * scale)
+    foot_r = Line(body.get_center() + RIGHT * 0.14 * scale + (UP if tail_down else DOWN) * 0.08 * scale,
+                  body.get_center() + RIGHT * 0.20 * scale + (UP if tail_down else DOWN) * 0.30 * scale,
+                  color=ORANGE, stroke_width=4.0 * scale)
+    for m in (stalk, foot_l, foot_r):
+        m.set_cap_style(CapStyleType.ROUND)
+    g = VGroup(stalk, foot_l, foot_r, body)
+    g.body, g.stalk, g.foot_l, g.foot_r = body, stalk, foot_l, foot_r
+    if dyed:
+        dye_col = CYAN if dye_lit else GRAY
+        halo = Dot(radius=0.15 * scale, color=dye_col).set_opacity(0.32 if dye_lit else 0.0)
+        core = Dot(radius=0.08 * scale, color=dye_col)
+        dye = VGroup(halo, core).move_to(body.get_center() + stalk_dir * 0.36 * scale)
+        g.add(dye)
+        g.dye = dye
+        g.halo = halo
+        g.core = core
+    return g
 
 
-def walking(progress, start, y, size, direction=1):
-    """Advance one contact at a time, with continuous positions at the handoff."""
-    index = int(progress)
-    fraction = progress - index
-    stride = .92
-    planted = index * stride
-    swinging = interpolate(planted - stride, planted + stride, smooth(fraction))
-    arch = .58 * np.sin(np.pi * fraction)
-    feet = (swinging, planted) if index % 2 == 0 else (planted, swinging)
-    lifts = (arch, 0) if index % 2 == 0 else (0, arch)
-    return motor(start, y, size, hip=direction * (planted + stride * (fraction - .5)),
-                 feet=tuple(direction * f for f in feet), lifts=lifts)
+def make_glass_chamber(width=9.2, height=3.6, center=(0.0, -0.3, 0), glass_h=0.38):
+    """Schematic glass microscope chamber cross-section."""
+    cx, cy, _ = center
+    chamber = RoundedRectangle(corner_radius=0.18, width=width, height=height,
+                               stroke_color=GRAY, stroke_width=2.5,
+                               fill_color="#121822", fill_opacity=0.65).move_to(center)
+    glass = Rectangle(width=width, height=glass_h, stroke_color=GRAY, stroke_width=2,
+                      fill_color="#2A3548", fill_opacity=0.75)
+    glass.move_to([cx, cy - height / 2 + glass_h / 2, 0])
+    surface_y = glass.get_top()[1]
+    surface = Line([cx - width / 2 + 0.08, surface_y, 0],
+                   [cx + width / 2 - 0.08, surface_y, 0],
+                   color=TEXT, stroke_width=2.5).set_opacity(0.55)
+    g = VGroup(chamber, glass, surface)
+    g.chamber, g.glass, g.surface = chamber, glass, surface
+    g.surface_y = surface_y
+    return g
 
 
-def hook_cell():
-    cell = Ellipse(width=12.18, height=6.40, color=GREY, stroke_width=2.8,
-                   fill_color="#2D4451", fill_opacity=1)
-    crowd = VGroup()
-    rng = np.random.default_rng(11)
-    for i in range(33):
-        theta = i * 2.39996
-        r = np.sqrt((i + .35) / 34)
-        x, y = 4.95 * r * np.cos(theta), 2.44 * r * np.sin(theta)
-        length = rng.uniform(1.08, 2.34)
-        rod = bar(length, rng.uniform(.12, .20), GREY, rng.uniform(.30, .73)).move_to(point(x, y))
-        walker = motor(x, y, .40).set_color(GREY).set_opacity(.56)
-        crowd.add(VGroup(rod, walker).rotate(rng.uniform(-1, 1), about_point=point(x, y)))
-    cell.stretch_to_fit_width(10.74).shift(LEFT * .80)
-    crowd.stretch_to_fit_width(crowd.width * .88).shift(LEFT * .80)
-    return cell, crowd
+def make_track(x0, x1, y, stroke_width=9, marked_minus=False, minus_frac=0.18):
+    """Horizontal TEAL track with optional bright CYAN pre-marked minus segment at left."""
+    main = Line([x0, y, 0], [x1, y, 0], color=TEAL, stroke_width=stroke_width)
+    main.set_cap_style(CapStyleType.ROUND)
+    g = VGroup(main)
+    g.main = main
+    if marked_minus:
+        xm = x0 + (x1 - x0) * minus_frac
+        seg = Line([x0, y, 0], [xm, y, 0], color=CYAN, stroke_width=stroke_width + 2)
+        seg.set_cap_style(CapStyleType.ROUND)
+        halo = Line([x0, y, 0], [xm, y, 0], color=CYAN, stroke_width=stroke_width + 10).set_opacity(0.28)
+        halo.set_cap_style(CapStyleType.ROUND)
+        g.add(halo, seg)
+        g.minus_seg = seg
+    return g
 
 
-class S01Hook(SpokenScene, TitleCard):
-    TITLE = TITLE
-    LESSON = LESSON
+def make_pin(x, y, height=0.22):
+    """Small plain anchor pin attaching a track or motor tail to glass."""
+    stem = Line([x, y, 0], [x, y + height, 0], color=GRAY, stroke_width=3.5)
+    cap = Line([x - 0.09, y, 0], [x + 0.09, y, 0], color=TEXT, stroke_width=3.5)
+    return VGroup(stem, cap)
 
+
+def make_atp_badge(size=24):
+    """GOLD ATP fuel badge."""
+    return boxed_label("ATP", color=GOLD, size=size, pad=0.11, stroke=2.5, fill_opacity=0.22)
+
+
+def make_toy_train(scale=1.0):
+    """Geometric ORANGE toy train (schematic, no people or animals)."""
+    body = RoundedRectangle(corner_radius=0.06 * scale, width=0.9 * scale, height=0.38 * scale,
+                            fill_color=ORANGE, fill_opacity=0.95, stroke_color=ORANGE, stroke_width=2)
+    cab = Rectangle(width=0.36 * scale, height=0.24 * scale,
+                    fill_color=ORANGE, fill_opacity=0.95, stroke_color=ORANGE, stroke_width=2)
+    cab.move_to(body.get_top() + LEFT * 0.22 * scale + UP * 0.12 * scale)
+    stack = Rectangle(width=0.14 * scale, height=0.20 * scale,
+                      fill_color=ORANGE, fill_opacity=0.95, stroke_color=ORANGE, stroke_width=2)
+    stack.move_to(body.get_top() + RIGHT * 0.24 * scale + UP * 0.10 * scale)
+    w1 = Dot(body.get_bottom() + LEFT * 0.26 * scale + DOWN * 0.04 * scale, radius=0.09 * scale, color=TEXT)
+    w2 = Dot(body.get_bottom() + RIGHT * 0.26 * scale + DOWN * 0.04 * scale, radius=0.09 * scale, color=TEXT)
+    g = VGroup(w1, w2, body, cab, stack)
+    g.body, g.cab, g.stack = body, cab, stack
+    return g
+
+
+def make_evanescent_layer(x0, x1, y_surf, height=1.55, strips=24, max_opacity=0.52):
+    """Smooth continuous VIOLET evanescent glow fading exponentially upward from y_surf."""
+    g = VGroup()
+    dy = height / strips
+    for i in range(strips):
+        frac = (i + 0.5) / strips
+        op = max_opacity * np.exp(-3.4 * frac)
+        r = Rectangle(width=x1 - x0, height=dy + 0.015,
+                      fill_color=VIOLET, fill_opacity=op, stroke_width=0)
+        r.move_to([(x0 + x1) / 2, y_surf + (i + 0.5) * dy, 0])
+        r.layout_ok = True
+        g.add(r)
+    return g
+
+
+def make_cell_outline(width=10.6, height=5.8, center=(0.0, -0.1, 0)):
+    """Simple schematic cross-section outline of a generic cell (GRAY)."""
+    outer = RoundedRectangle(corner_radius=1.6, width=width, height=height,
+                             stroke_color=GRAY, stroke_width=4,
+                             fill_color="#10151E", fill_opacity=0.75).move_to(center)
+    inner = RoundedRectangle(corner_radius=1.45, width=width - 0.35, height=height - 0.35,
+                             stroke_color=GRAY, stroke_width=1.5, stroke_opacity=0.45,
+                             fill_opacity=0).move_to(center)
+    return VGroup(outer, inner)
+
+
+def build_crowded_cell(seed=7, center=(0.0, -0.1, 0), width=10.6, height=5.8):
+    """Build the crowded cell with crisscrossing TEAL tracks and stepping ORANGE motors."""
+    rng = np.random.default_rng(seed)
+    cell = make_cell_outline(width=width, height=height, center=center)
+    cx, cy, _ = center
+
+    # 12 crisscrossing tracks inside the cell
+    track_defs = [
+        (-4.2, -1.8, 3.8, 1.5),
+        (-3.6, 1.8, 4.1, -1.3),
+        (-4.5, 0.2, 4.4, 0.4),
+        (-1.2, -2.3, 1.8, 2.2),
+        (-3.8, -0.8, 2.5, 2.0),
+        (-2.2, 2.2, 3.9, -0.4),
+        (-4.0, 1.1, 1.4, -2.1),
+        (0.2, -2.2, 3.6, 1.8),
+        (-1.8, -2.0, 4.2, -0.9),
+        (-3.2, -1.9, 0.4, 2.1),
+        (1.6, -2.1, 2.8, 2.0),
+        (-4.1, -0.2, 1.9, -1.9),
+    ]
+    tracks = VGroup()
+    endpoints = []
+    for x0, y0, x1, y1 in track_defs:
+        p0 = np.array([cx + x0, cy + y0, 0.0])
+        p1 = np.array([cx + x1, cy + y1, 0.0])
+        ln = Line(p0, p1, color=TEAL, stroke_width=4.5).set_opacity(0.72)
+        ln.set_cap_style(CapStyleType.ROUND)
+        tracks.add(ln)
+        endpoints.append((p0, p1))
+
+    # Hero track (index 2 — fairly horizontal near center)
+    hero_p0, hero_p1 = endpoints[2]
+    motors = VGroup()
+    motor_data = []
+    for i in range(14):
+        ti = i % len(endpoints)
+        if i == 0:
+            ti = 2
+            s0 = 0.22
+            spd = 0.08
+        else:
+            s0 = float(rng.uniform(0.08, 0.85))
+            spd = float(rng.uniform(0.07, 0.14)) * (1 if rng.random() > 0.35 else -1)
+        p0, p1 = endpoints[ti]
+        d = p1 - p0
+        ang = np.arctan2(d[1], d[0])
+        m = make_motor(scale=0.52, dyed=False, tail_down=True)
+        m.rotate(ang)
+        m.move_to(p0 + s0 * d)
+        m.layout_ok = True
+        motors.add(m)
+        motor_data.append([m, p0, p1, s0, spd])
+
+    def step_motors(mob, dt):
+        for rec in motor_data:
+            m, p0, p1, s, spd = rec
+            s += spd * dt
+            if s > 0.92:
+                s = 0.08
+            elif s < 0.08:
+                s = 0.92
+            rec[3] = s
+            m.move_to(p0 + s * (p1 - p0))
+
+    motors.add_updater(step_motors)
+    g = VGroup(cell, tracks, motors)
+    g.cell = cell
+    g.tracks = tracks
+    g.motors = motors
+    g.hero_motor = motor_data[0][0]
+    g.hero_track = tracks[2]
+    g.motor_data = motor_data
+    return g
+
+
+def build_predict_scene():
+    """Shared builder for s07_col_predict (end state) and s08_pause (exact frozen hold)."""
+    badge = level_badge(2)
+    chamber = make_glass_chamber(width=10.0, height=3.8, center=(0.0, -0.35, 0), glass_h=0.45)
+    sy = chamber.surface_y
+
+    # Pinned motor tail on glass surface
+    mx = 0.0
+    pin = make_pin(mx, sy, height=0.28)
+    motor = make_motor(scale=1.55, dyed=False, tail_down=True)
+    # Place tail right on top of the pin, feet reaching up to the loose track
+    motor.move_to([mx, sy + 0.92, 0])
+
+    # Loose track resting on motor's feet (marked CYAN minus end at LEFT, plain '+' at RIGHT)
+    ty = motor.foot_l.get_end()[1] + 0.06
+    track = make_track(-3.8, 3.8, ty, stroke_width=11, marked_minus=True, minus_frac=0.20)
+    lab_minus = T("−", size=34, color=CYAN, weight=BOLD).next_to([-3.8, ty, 0], LEFT, buff=0.2)
+    lab_plus = T("+", size=34, color=TEAL, weight=BOLD).next_to([3.8, ty, 0], RIGHT, buff=0.2)
+
+    # GOLD ATP badge beside motor
+    atp = make_atp_badge(size=26).move_to([mx + 1.15, sy + 0.72, 0])
+
+    # Reference arrow above: 'walk toward +'
+    ref_arrow = Arrow([-1.5, ty + 0.65, 0], [1.5, ty + 0.65, 0], color=ORANGE, stroke_width=5, buff=0)
+    ref_lab = T("walk toward +", size=28, color=ORANGE, weight=BOLD).next_to(ref_arrow, UP, buff=0.14)
+
+    # Pinned glass label
+    glass_lab = T("glass", size=24, color=TEXT).move_to([3.6, sy - 0.22, 0])
+
+    g = VGroup(badge, chamber, pin, motor, track, lab_minus, lab_plus, atp, ref_arrow, ref_lab, glass_lab)
+    g.badge = badge
+    g.chamber = chamber
+    g.pin = pin
+    g.motor = motor
+    g.track = track
+    g.lab_minus = lab_minus
+    g.lab_plus = lab_plus
+    g.atp = atp
+    g.ref_arrow = ref_arrow
+    g.ref_lab = ref_lab
+    g.glass_lab = glass_lab
+    g.ty = ty
+    g.sy = sy
+    return g
+
+
+# ------------------------------------------------------------------ s00_g7_hook
+class S00G7Hook(SpokenScene):
     def construct(self):
-        cell, crowd = hook_cell()
-        mark = label("?", 5.48, .13, GOLD, 136)
-        backing = Circle(radius=.86, color=GOLD, stroke_width=2,
-                         fill_color="#5C4C29", fill_opacity=1).move_to(mark)
-        prompt = VGroup(backing, mark)
-        self.at("how do you watch")
-        self.add(cell, crowd, prompt)
+        crowded = build_crowded_cell(seed=7, center=(0.0, -0.05, 0), width=11.0, height=6.0)
+        tag = scope_tag("schematic")
+        self.add(crowded, tag)
 
-        self.at("act at once", lead=.10)
-        self.play(FadeOut(prompt), run_time=.64)
-        self.at("blurs individual steps")
-        average = bar(9.18, .15, GREY).move_to(point(-.80, 0))
-        self.play(crowd.animate.set_opacity(.26), GrowFromCenter(average), run_time=1.27)
+        self.at("tiny moving")
+        # Emphasize the crowded motion briefly (motors are already stepping continuously)
+        self.wait(0.2)
 
-        self.at("to see one machine")
-        glass = chamber()
-        self.play(FadeOut(VGroup(cell, crowd, average)), FadeIn(glass), run_time=.66)
-        track = actin()
-        isolated = motor(-.6, ACTIN_Y + .12, 1.46)
-        self.at("put its purified parts")
-        self.play(GrowFromCenter(track), run_time=.67)
-        self.play(FadeIn(isolated, shift=DOWN * .44), run_time=.74)
+        self.at("watch just one")
+        hero = crowded.hero_motor
+        # Freeze hero's own position by reading it into a ring updater so the ring tracks the moving motor
+        ring = always_redraw(lambda: Circle(radius=0.52, color=GOLD, stroke_width=5).move_to(hero.get_center()))
+        qmark_bg = always_redraw(lambda: Circle(radius=0.38, fill_color=BG, fill_opacity=1.0,
+                                                stroke_color=GOLD, stroke_width=2.5).move_to(
+            hero.get_center() + np.array([-0.55, 0.72, 0])))
+        qmark = always_redraw(lambda: T("?", size=34, color=GOLD, weight=BOLD).move_to(
+            hero.get_center() + np.array([-0.55, 0.72, 0])))
+        self.play(Create(ring), FadeIn(qmark_bg), FadeIn(qmark), run_time=0.55)
         self.finish()
 
 
-class S02Title(TitleCard):
-    TITLE = TITLE
-    LESSON = LESSON
+# ------------------------------------------------------------------ s01_title
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "In Vitro Motility and Single-Molecule Fluorescence"
 
+
+# ------------------------------------------------------------------ s02_g7_analogy
+class S02G7Analogy(SpokenScene):
     def construct(self):
-        title = T(self.TITLE.replace(" and ", "\nand "), 53, font=TITLE_FONT, line_spacing=.95)
-        self.add(chamber(), title)
-        self.wait(self.narration_s)
+        badge = level_badge(0)
+        crowded = build_crowded_cell(seed=7, center=(0.0, -0.05, 0), width=11.0, height=6.0)
+        hero = crowded.hero_motor
+        ring = Circle(radius=0.52, color=GOLD, stroke_width=5).move_to(hero.get_center())
+        tag = scope_tag("schematic")
+        self.add(crowded, ring, badge, tag)
+
+        # Slide cell left and shrink, isolating one chamber at center-right
+        chamber = make_glass_chamber(width=7.6, height=3.4, center=(1.35, -0.45, 0), glass_h=0.38)
+        sy = chamber.surface_y
+        test_track = make_track(-1.8, 4.5, sy + 0.72, stroke_width=9)
+        train_x = ValueTracker(-0.8)
+        train = make_toy_train(scale=0.95)
+        train.add_updater(lambda m: m.move_to([train_x.get_value(), sy + 0.72 + 0.30, 0]))
+
+        self.at("in vitro motility")
+        crowded.motors.clear_updaters()
+        heading = T("in vitro motility & single-molecule fluorescence", size=28, color=TEXT, weight=BOLD).move_to([1.35, 2.35, 0])
+        subtag = boxed_label("in vitro: outside living cells", color=TEAL, size=24, pad=0.12).next_to(heading, DOWN, buff=0.16)
+        self.play(
+            crowded.animate.scale(0.24).move_to([-4.95, -0.45, 0]).set_opacity(0.55),
+            FadeOut(ring),
+            FadeIn(chamber),
+            Create(test_track),
+            FadeIn(heading),
+            run_time=1.0,
+        )
+
+        self.at("outside living")
+        self.play(FadeIn(subtag), run_time=0.5)
+
+        self.at("toy train")
+        self.play(FadeIn(train), run_time=0.6)
+
+        self.at("crowded rail yard")
+        # Schematic GRAY tangle of rail yard cars on the left, well clear of the glass chamber
+        yard_group = VGroup()
+        yard_box = RoundedRectangle(corner_radius=0.16, width=2.2, height=1.7,
+                                    stroke_color=GRAY, stroke_width=2.5,
+                                    fill_color="#121822", fill_opacity=0.85).move_to([-4.95, -0.45, 0])
+        yard_lines = VGroup(
+            Line([-5.8, -0.85, 0], [-4.1, -0.05, 0], color=GRAY, stroke_width=4),
+            Line([-5.7, -0.05, 0], [-4.2, -0.95, 0], color=GRAY, stroke_width=4),
+            Line([-5.8, -0.45, 0], [-4.1, -0.45, 0], color=GRAY, stroke_width=4),
+        )
+        yard_cars = VGroup(*[
+            RoundedRectangle(corner_radius=0.04, width=0.42, height=0.22,
+                             fill_color=GRAY, fill_opacity=0.85, stroke_color=GRAY, stroke_width=1.5)
+            .move_to(p) for p in [(-5.3, -0.67, 0), (-4.75, -0.23, 0), (-4.55, -0.71, 0), (-5.15, -0.20, 0)]
+        ])
+        yard_lab = T("crowded yard", size=24, color=TEXT).next_to(yard_box, DOWN, buff=0.22)
+        yard_group.add(yard_box, yard_lines, yard_cars, yard_lab)
+        self.play(FadeOut(crowded), FadeIn(yard_group), train_x.animate.set_value(0.2), run_time=0.9, rate_func=linear)
+
+        self.at("clear test track")
+        self.play(test_track.animate.set_stroke(width=11), train_x.animate.set_value(0.9), run_time=0.8, rate_func=linear)
+
+        self.at("power the train")
+        spark = Star(n=6, outer_radius=0.28, inner_radius=0.12,
+                     fill_color=GOLD, fill_opacity=1.0, stroke_color=GOLD, stroke_width=2)
+        spark.move_to([train_x.get_value() - 0.5, sy + 1.85, 0])
+        self.play(FadeIn(spark), run_time=0.2)
+        self.play(spark.animate.move_to(train.body.get_center()), run_time=0.4)
+        self.play(FadeOut(spark), train_x.animate.set_value(1.9), run_time=0.9, rate_func=linear)
+
+        self.at("light up its marker")
+        marker_halo = always_redraw(lambda: Dot(radius=0.20, color=CYAN).set_opacity(0.35).move_to(train.cab.get_top() + UP * 0.08))
+        marker_dot = always_redraw(lambda: Dot(radius=0.09, color=CYAN).move_to(train.cab.get_top() + UP * 0.08))
+        beam = always_redraw(lambda: Polygon(
+            [train.cab.get_top()[0] - 0.48, sy + 2.8, 0],
+            [train.cab.get_top()[0] + 0.48, sy + 2.8, 0],
+            train.cab.get_top() + np.array([0.12, 0.05, 0]),
+            train.cab.get_top() + np.array([-0.12, 0.05, 0]),
+            fill_color=VIOLET, fill_opacity=0.24, stroke_color=VIOLET, stroke_width=1.5,
+        ))
+        self.play(FadeIn(beam), FadeIn(marker_halo), FadeIn(marker_dot), run_time=0.45)
+        self.play(train_x.animate.set_value(3.5), run_time=1.3, rate_func=linear)
+        self.finish()
 
 
-class S03Setup(SpokenScene):
+# ------------------------------------------------------------------ s03_hs_setup
+class S03HsSetup(SpokenScene):
     def construct(self):
-        track = actin().shift(UP * .54)
-        self.add(chamber(), track)
-        glass_label = label("In vitro chamber", y=2.63, color=BLUE, size=37)
-        self.at("build an")
-        self.play(FadeIn(glass_label), run_time=.72)
-        self.at("on glass outside")
-        self.play(FadeIn(label("Glass", y=-2.70, x=-4.95, color=BLUE, size=29)), run_time=.64)
+        badge = level_badge(0)
+        chamber = make_glass_chamber(width=9.6, height=3.6, center=(0.0, -0.45, 0), glass_h=0.42)
+        sy = chamber.surface_y
+        tag = scope_tag("schematic")
 
-        self.at("lay down purified")
-        self.play(track.animate.shift(DOWN * .54), run_time=1.49)
-        self.at("with two different ends")
-        e1 = ends(ACTIN_Y, tube=False, below=False)
-        self.play(FadeIn(e1[0]), FadeIn(e1[1]), run_time=.58)
+        # Carry clear track into the glass chamber
+        ty = sy + 0.55
+        track = make_track(-3.6, 3.6, ty, stroke_width=10)
+        self.add(badge, chamber, track, tag)
 
-        self.at("actin has")
-        actin_name = boxed_label("Actin", YELLOW, size=36, pad=.28, fill_opacity=.37)
-        actin_name.move_to(point(0, 1.09))
-        self.play(FadeIn(actin_name), run_time=.62)
-        self.at("pointed minus ends")
-        tube = microtubule()
-        self.wait(.65)
-        self.play(FadeIn(tube, shift=DOWN * .45), run_time=1.03)
-        self.at("microtubules also")
-        tube_name = label("Microtubule", y=-1.10, color=YELLOW)
-        self.play(FadeIn(tube_name), run_time=.62)
+        # Hop immediately on "on glass scientists"
+        self.at("on glass scientists")
+        hop_badge(self, badge, 1, run_time=0.6)
+
+        self.at("tracks motors")
+        mx = ValueTracker(-2.1)
+        step_phase = ValueTracker(0.0)
+        motor = make_motor(scale=1.15, dyed=False, tail_down=False)
+        motor.add_updater(lambda m: m.move_to([mx.get_value(), ty + 0.44 + 0.04 * abs(np.sin(step_phase.get_value())), 0]))
+        self.play(FadeIn(motor), run_time=0.5)
+
+        self.at("atp fuel")
+        atp = make_atp_badge(size=26).move_to([-2.1, ty + 2.0, 0])
+        self.play(FadeIn(atp), run_time=0.35)
+        self.play(atp.animate.move_to([mx.get_value(), ty + 1.25, 0]), run_time=0.65)
+        self.play(FadeOut(atp), run_time=0.25)
+
         self.at("plus and minus")
-        self.play(FadeIn(ends(TUBE_Y, tube=True)), run_time=.60)
+        lab_minus = T("−", size=34, color=TEAL, weight=BOLD).next_to([-3.6, ty, 0], LEFT, buff=0.2)
+        lab_plus = T("+", size=34, color=TEAL, weight=BOLD).next_to([3.6, ty, 0], RIGHT, buff=0.2)
+        self.play(FadeIn(lab_minus), FadeIn(lab_plus), mx.animate.set_value(-1.2), run_time=0.8, rate_func=linear)
+
+        self.at("each kind of motor")
+        self.play(
+            mx.animate.set_value(0.5),
+            step_phase.animate.set_value(4 * PI),
+            run_time=2.5,
+            rate_func=linear,
+        )
+
+        self.at("fix tracks to glass")
+        pins = VGroup(*[make_pin(x, sy, height=ty - sy - 0.06) for x in (-2.6, 0.0, 2.6)])
+        fix_lab = T("fixed track", size=28, color=TEAL, weight=BOLD).move_to([0.0, 2.15, 0])
+        self.play(Create(pins), FadeIn(fix_lab), run_time=0.55)
+        self.play(
+            mx.animate.set_value(2.4),
+            step_phase.animate.set_value(8 * PI),
+            run_time=2.2,
+            rate_func=linear,
+        )
+
+        self.at("or fix motors")
+        motor.clear_updaters()
+        self.play(FadeOut(motor), FadeOut(pins), FadeOut(lab_minus), FadeOut(lab_plus), FadeOut(track),
+                  FadeOut(fix_lab), run_time=0.4)
+
+        # Gliding assay: 3 ORANGE motors pinned to glass by their tails, gripping a loose TEAL track
+        # Show only the middle section of the track inside the chamber width (both ends clipped by chamber edge)
+        m_pins = VGroup(*[make_pin(x, sy, height=0.26) for x in (-2.4, 0.0, 2.4)])
+        m_group = VGroup()
+        for x in (-2.4, 0.0, 2.4):
+            mm = make_motor(scale=1.1, dyed=False, tail_down=True)
+            mm.move_to([x, sy + 0.68, 0])
+            m_group.add(mm)
+        loose_y = sy + 1.04
+        # Draw a track segment spanning edge-to-edge of chamber interior (no end caps/labels)
+        gx = ValueTracker(0.0)
+        stripes = VGroup()
+        for k in range(-6, 7):
+            stripes.add(Line([0, loose_y - 0.05, 0], [0, loose_y + 0.05, 0], color=TEXT, stroke_width=2.5).set_opacity(0.55))
+
+        def build_gliding():
+            shift = gx.get_value()
+            x_left = chamber.chamber.get_left()[0] + 0.06
+            x_right = chamber.chamber.get_right()[0] - 0.06
+            ln = Line([x_left, loose_y, 0], [x_right, loose_y, 0], color=TEAL, stroke_width=10)
+            ticks = VGroup()
+            spacing = 0.75
+            start = x_left + ((shift % spacing) - spacing)
+            x = start
+            while x <= x_right:
+                if x >= x_left + 0.05:
+                    ticks.add(Line([x, loose_y - 0.06, 0], [x, loose_y + 0.06, 0], color=TEXT, stroke_width=2.5).set_opacity(0.6))
+                x += spacing
+            return VGroup(ln, ticks)
+
+        gliding_track = always_redraw(build_gliding)
+        self.play(Create(m_pins), FadeIn(m_group), FadeIn(gliding_track), run_time=0.55)
+
+        self.at("gliding assay")
+        glide_lab = T("gliding assay", size=28, color=TEAL, weight=BOLD).move_to([0.0, 2.15, 0])
+        self.play(FadeIn(glide_lab), gx.animate.set_value(-2.8), run_time=1.4, rate_func=linear)
         self.finish()
 
 
-class S04Cycle(SpokenScene):
+# ------------------------------------------------------------------ s04_hs_tirf
+class S04HsTirf(SpokenScene):
     def construct(self):
-        self.add(chamber(), microtubule())
-        x, y, size = -1.50, TUBE_Y + .22, 2.56
-        pose = motor(x, y, size, lifts=(0, .35))
-        self.at("add a purified")
-        self.play(FadeIn(pose, shift=DOWN * .33), run_time=1.12)
-        self.at("and a tp")
-        fuel = boxed_label("ATP", color=ORANGE, size=34)
-        fuel.move_to(point(4.66, 1.87))
-        self.play(FadeIn(fuel), run_time=.60)
+        badge = level_badge(1)
+        chamber = make_glass_chamber(width=9.6, height=4.0, center=(0.0, -0.55, 0), glass_h=0.95)
+        sy = chamber.surface_y
+        tag = scope_tag("schematic")
+        glass_lab = T("glass", size=24, color=TEXT).move_to([3.9, sy - 0.25, 0])
 
-        self.at("each foot")
-        stage = label("One foot’s cycle", y=2.78, color=PURPLE, size=36)
-        self.play(FadeIn(stage), run_time=.88)
+        ty = sy + 0.34
+        track = make_track(-3.6, 3.6, ty, stroke_width=9)
+        pins = VGroup(*[make_pin(x, sy, height=ty - sy - 0.05) for x in (-2.6, 2.6)])
+        mx = ValueTracker(-1.4)
+        motor = make_motor(scale=1.1, dyed=False, tail_down=False)
+        motor.move_to([mx.get_value(), ty + 0.42, 0])
+        motor.add_updater(lambda m: m.move_to([mx.get_value(), ty + 0.42, 0]))
+        self.add(badge, chamber, glass_lab, track, pins, motor, tag)
 
-        self.at("grip the track")
-        phase = label("Grip", 3.80, .18, size=36)
-        self.play(Transform(pose, motor(x, y, size)), FadeIn(phase), run_time=.68)
-        self.at("swing while gripping")
-        swing = label("Swing", 3.80, .18, size=36)
-        self.play(Transform(pose, motor(x, y, size, hip=.43)),
-                  swap(phase, swing, .52), run_time=.78)
+        # Free floating dye dots in liquid above surface (fixed seed)
+        rng = np.random.default_rng(14)
+        dye_coords = []
+        for _ in range(18):
+            dx = float(rng.uniform(-4.0, 4.0))
+            dy = float(rng.uniform(sy + 0.55, sy + 2.75))
+            dye_coords.append(np.array([dx, dy, 0.0]))
+        # Guarantee one nearby free dot close to the surface
+        dye_coords[0] = np.array([2.2, sy + 0.48, 0.0])
 
-        self.at("let go")
-        release = label("Let go", 3.80, .18, size=36)
-        self.play(Transform(pose, motor(x, y, size, hip=.43, lifts=(.35, 0))),
-                  swap(swing, release, .38), run_time=.43)
-        self.at("re cock", lead=0)
-        reset = label("Re-cock", 3.80, .18, size=36)
-        self.play(Transform(pose, motor(x, y, size, hip=.75, feet=(1.43, .61), lifts=(.54, 0))),
-                  swap(release, reset, .54), run_time=.80)
+        dye_dots = VGroup(*[Dot(p, radius=0.08, color=GRAY).set_opacity(0.6) for p in dye_coords])
+        self.add(dye_dots)
 
-        self.at("one steps work")
-        formula = label("work = force × step", y=2.78, size=41)
-        self.play(swap(stage, formula, .75), FadeOut(reset), run_time=.75)
-        self.at("force times step")
-        self.play(Transform(pose, motor(x, y, size, hip=1.02, feet=(1.68, .61))),
-                  run_time=1.15)
+        self.at("attach a dye")
+        # Motor gets its CYAN dye tag and a VIOLET beam illuminates it
+        dye_tag = always_redraw(lambda: VGroup(
+            Dot(radius=0.18, color=CYAN).set_opacity(0.35).move_to(motor.body.get_center() + UP * 0.34),
+            Dot(radius=0.09, color=CYAN).move_to(motor.body.get_center() + UP * 0.34),
+        ))
+        dye_lab = T("fluorescent dye", size=28, color=CYAN, weight=BOLD).move_to([0.9, 2.15, 0])
+        self.play(FadeIn(dye_tag), FadeIn(dye_lab), mx.animate.set_value(-0.6), run_time=1.0, rate_func=linear)
 
-        self.at("at low load")
-        context = label("1 ATP · kinesin at low load", y=-2.67, color=ORANGE, size=30)
-        self.play(FadeIn(context), run_time=.77)
-        self.at("one atp caps")
-        self.play(FadeOut(fuel), run_time=.60)
-        self.at("about 80 to 100")
-        cap = label("≤ ~80–100 pN·nm", y=2.78, color=ORANGE, size=43)
-        self.play(swap(formula, cap, .82))
-        self.finish()
-
-
-def predict_lower():
-    line = actin(PREDICT_LOWER)
-    lone = motor(-.95, PREDICT_LOWER + .16, .91, lifts=(0, .23), cargo=True)
-    name = label("Muscle myosin II", 3.13, -.77, PURPLE, 31)
-    return line, lone, name
-
-
-def predict_question():
-    return question_card(QUESTION, y=-2.62, size=33, max_w=11.45, left=-5.45)
-
-
-class S05Predict(SpokenScene):
-    def construct(self):
-        glass = chamber()
-        rail = bar(TRACK_WIDTH, .32, YELLOW, .86).move_to(point(0, PREDICT_UPPER))
-        divider = Line(point(-5.86, .60), point(5.86, .60), color=TEAL,
-                       stroke_opacity=.45, stroke_width=2)
-        progress = ValueTracker(0)
-        walker = always_redraw(lambda: walking(progress.get_value(), -3.7, PREDICT_UPPER + .16, .93))
-        self.add(glass, rail, divider, walker)
-        self.at("if one foot")
-        self.play(progress.animate.set_value(1.2), run_time=2.04, rate_func=linear)
-        self.at("or myosin 5", lead=.53)
-        processive = label("Kinesin-1 / myosin V", 2.10, 2.76, PURPLE, 34)
-        self.play(FadeIn(processive), progress.animate.set_value(2.0), run_time=1.1, rate_func=linear)
-        self.at("walks alone")
-        self.play(progress.animate.set_value(4.0), run_time=1.78, rate_func=linear)
-
-        self.at("muscle myosin 2")
-        track, lone, name = predict_lower()
-        self.play(GrowFromCenter(track), run_time=.75)
-        self.play(FadeIn(lone), run_time=.57)
-        self.at("yet spends most")
-        self.play(FadeIn(name), run_time=.65)
-        self.at("could one myosin")
-        self.play(FadeIn(predict_question()), run_time=.76)
-        self.at("along actin", lead=0)
-        walker.clear_updaters()
-        self.play(FadeOut(VGroup(rail, divider, processive, walker)),
-                  run_time=1.92, rate_func=linear)
-        self.finish()
-
-
-class S06Pause(Scene):
-    def construct(self):
-        self.camera.background_color = BG
-        self.add(chamber(), *predict_lower(), predict_question())
-        self.wait(float(os.environ.get("KX_DURATION", "4.5")))
-
-
-class S07Controls(SpokenScene):
-    def construct(self):
-        rail, lone, name = predict_lower()
-        question = predict_question()
-        self.add(chamber(), rail, lone, name, question)
-
-        self.at("now")
-        answer = caption("No", color=RED, y=-2.62, size=36)
-        self.play(swap(question, answer, .52), lone.animate.shift(UP * .69),
-                  run_time=.48, rate_func=linear)
-        self.at("with feet mostly")
-        self.play(lone.animate.shift(UP * .70), run_time=1.58)
-        self.at("lets go")
-        self.play(FadeOut(lone), run_time=.73)
-
-        self.at("must work in", lead=.45)
-        crowd = VGroup(*[
-            motor(x, PREDICT_LOWER + .16, .91, lifts=lifts)
-            for x, lifts in zip((-3.72, -1.86, 0, 1.86, 3.72),
-                                ((0, .49), (.31, .12), (.17, 0), (.36, .36), (0, .29)))
+        self.at("floating dye glow")
+        # Ordinary wide-field VIOLET flood lights up ALL free dye dots -> bright CYAN haze
+        flood = Rectangle(width=9.5, height=2.98,
+                          fill_color=VIOLET, fill_opacity=0.22, stroke_width=0)
+        flood.move_to([0.0, sy + 1.49, 0])
+        flood.layout_ok = True
+        bright_dyes = VGroup(*[
+            VGroup(Dot(p, radius=0.22, color=CYAN).set_opacity(0.38),
+                   Dot(p, radius=0.09, color=CYAN))
+            for p in dye_coords
         ])
-        self.play(FadeOut(answer), FadeOut(name), run_time=.25)
-        self.play(LaggedStart(*[FadeIn(m, shift=DOWN * .46) for m in crowd], lag_ratio=.12),
-                  run_time=.85)
+        haze_lab = T("wide-field haze", size=28, color=VIOLET, weight=BOLD).move_to([0.9, 2.15, 0])
+        self.play(
+            FadeIn(flood),
+            ReplacementTransform(dye_dots, bright_dyes),
+            swap(dye_lab, haze_lab, run_time=0.5),
+            mx.animate.set_value(0.4),
+            run_time=1.4,
+            rate_func=linear,
+        )
 
-        self.at("direction belongs")
-        self.play(FadeOut(crowd), FadeOut(rail), run_time=.43)
-        a_y, t_y = .66, -1.80
-        a_track, t_track = actin(a_y), microtubule(t_y)
-        self.play(GrowFromCenter(a_track), run_time=.66)
-        self.play(GrowFromCenter(t_track), run_time=.68)
-        self.at("measured motor by")
-        a_ends = ends(a_y, False)
-        t_ends = ends(t_y, True)
-        self.play(FadeIn(a_ends), FadeIn(t_ends), run_time=.74)
+        self.at("turf")
+        # Switch off wide-field haze
+        tirf_lab = T("TIRF", size=34, color=VIOLET, weight=BOLD).move_to([0.9, 2.15, 0])
+        # Unlit free dye dots (still present, dim GRAY; nearby one glows faintly)
+        tirf_dyes = VGroup()
+        for i, p in enumerate(dye_coords):
+            dist = p[1] - sy
+            if dist < 0.65:
+                # nearby free dot glows faintly
+                tirf_dyes.add(VGroup(Dot(p, radius=0.14, color=CYAN).set_opacity(0.22),
+                                     Dot(p, radius=0.08, color=CYAN).set_opacity(0.55)))
+            else:
+                tirf_dyes.add(Dot(p, radius=0.08, color=GRAY).set_opacity(0.45))
 
-        self.at("unlike most myosins")
-        normal_a = label("Most myosins → + barbed", y=.10, color=TEXT, size=28)
-        self.play(FadeIn(normal_a), run_time=.57)
-        a_step = ValueTracker(0)
-        a_motor = always_redraw(lambda: walking(a_step.get_value(), 2.05, a_y + .16, 1.02, -1))
-        self.play(FadeIn(a_motor), run_time=.52)
-        self.at("purified myosin 6")
-        a_name = label("Myosin VI", x=2.87, y=2.35, color=PURPLE)
-        self.play(FadeIn(a_name), a_step.animate.set_value(5.6),
-                  run_time=3.34, rate_func=linear)
+        self.play(
+            FadeOut(flood),
+            ReplacementTransform(bright_dyes, tirf_dyes),
+            swap(haze_lab, tirf_lab, run_time=0.5),
+            run_time=0.8,
+        )
 
-        self.at("fruit fly", lead=2.55)
-        normal_t = label("Most kinesins → +", y=-2.40, color=TEXT, size=28)
-        self.play(FadeIn(normal_t), run_time=.59)
-        t_step = ValueTracker(0)
-        t_motor = always_redraw(lambda: walking(t_step.get_value(), 2.05, t_y + .23, 1.12, -1))
-        self.play(FadeIn(t_motor), run_time=.70)
-        self.at("ncd moves to")
-        t_name = boxed_label("ncd", PURPLE, size=34, pad=.25, fill_opacity=.38)
-        t_name.move_to(point(3.67, -.76))
-        self.play(FadeIn(t_name), t_step.animate.set_value(2.3),
-                  run_time=1.95, rate_func=linear)
-        self.at("minus ends in")
-        toward_minus = Arrow(point(-.72, -2.80), point(-4.62, -2.80), buff=0,
-                             color=PURPLE, stroke_width=10, tip_length=.32)
-        self.play(GrowArrow(toward_minus), run_time=.48)
-        self.play(t_step.animate.set_value(5.4), run_time=1.61, rate_func=linear)
+        self.at("reflects a laser")
+        # VIOLET laser entering glass at a glancing angle from bottom-left, reflecting at (0, sy) back down-right
+        p_in = np.array([-4.4, sy - 0.90, 0.0])
+        p_hit = np.array([0.0, sy, 0.0])
+        p_out = np.array([4.4, sy - 0.90, 0.0])
+        beam_in = Line(p_in, p_hit, color=VIOLET, stroke_width=6)
+        beam_out = Line(p_hit, p_out, color=VIOLET, stroke_width=6)
+        self.play(Create(beam_in), run_time=0.55)
+        self.play(Create(beam_out), run_time=0.55)
+
+        self.at("lighting dyes")
+        evanescent = make_evanescent_layer(-4.72, 4.72, sy, height=1.35, strips=24, max_opacity=0.50)
+        self.play(FadeIn(evanescent), mx.animate.set_value(1.5), run_time=1.8, rate_func=linear)
         self.finish()
 
 
-class S08Limits(SpokenScene):
+# ------------------------------------------------------------------ s05_hs_uses
+class S05HsUses(SpokenScene):
     def construct(self):
-        self.add(chamber())
-        comparison = TwoPanel("In vitro", "In cells", colors=(BLUE, TEXT),
-                              top=3.03, bottom=-2.78, width=11.96, size=36)
-        self.at("still an in")
-        self.play(Create(comparison.left_frame), run_time=.80)
-        left = microtubule(y=.25, x=-3.09, width=4.24, height=.66)
-        self.at("chamber has limits")
-        self.play(GrowFromCenter(left), run_time=1.23)
-        self.play(FadeIn(comparison.left_head), run_time=.48)
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
 
-        self.at("single motor rules")
-        walker = motor(-3.25, .58, 1.22)
-        self.play(FadeIn(walker, shift=DOWN * .34), run_time=.79)
-        self.at("at low load")
-        free = boxed_label("Low load, free ends", BLUE, 32, pad=.28, fill_opacity=.34)
-        free.move_to(point(-3.09, -1.30))
-        end_marks = VGroup(label("−", -5.04, -.37, YELLOW, 32),
-                           label("+", -1.14, -.37, YELLOW, 32))
-        self.play(FadeIn(free), FadeIn(end_marks), run_time=1.01)
+        # Chamber shifts left with stepping motor
+        chamber = make_glass_chamber(width=5.6, height=3.4, center=(-2.9, -0.5, 0), glass_h=0.38)
+        sy = chamber.surface_y
+        ty = sy + 0.45
+        track = make_track(-5.2, -0.6, ty, stroke_width=9)
+        mx = ValueTracker(-4.2)
+        motor = make_motor(scale=0.95, dyed=True, dye_lit=True, tail_down=False)
+        motor.add_updater(lambda m: m.move_to([mx.get_value(), ty + 0.36, 0]))
+        self.add(badge, chamber, track, motor, tag)
 
-        self.at("in cells")
-        boundary = RoundedRectangle(width=5.07, height=4.10, corner_radius=.78,
-                                    color=GREY, stroke_width=2.5, fill_color=GLASS,
-                                    fill_opacity=.30).move_to(point(3.09, -.43))
-        self.play(Create(comparison.right_frame), FadeIn(boundary), run_time=.74)
-        self.play(FadeIn(comparison.right_head), run_time=.34)
+        # Clause 1: muscle researcher
+        self.at("muscle researchers")
+        vial_body = RoundedRectangle(corner_radius=0.08, width=0.55, height=0.85,
+                                     stroke_color=TEXT, stroke_width=2.5, fill_color=GOLD, fill_opacity=0.22)
+        vial_cap = Rectangle(width=0.45, height=0.20, fill_color=GRAY, fill_opacity=0.9, stroke_width=0)
+        vial_cap.next_to(vial_body, UP, buff=0)
+        vial = VGroup(vial_body, vial_cap).move_to([1.5, -0.35, 0])
+        mini1 = make_glass_chamber(width=2.8, height=1.4, center=(3.5, -0.35, 0), glass_h=0.22)
+        fx = ValueTracker(2.7)
+        fil = always_redraw(lambda: Line([fx.get_value(), mini1.surface_y + 0.42, 0],
+                                         [fx.get_value() + 1.4, mini1.surface_y + 0.42, 0],
+                                         color=TEAL, stroke_width=7).set_cap_style(CapStyleType.ROUND))
+        lab1 = T("muscle researcher", size=28, color=TEXT, weight=BOLD).move_to([2.9, -1.55, 0])
+        g1 = VGroup(vial, mini1, lab1)
+        self.play(FadeIn(g1), FadeIn(fil), fx.animate.set_value(3.3), mx.animate.set_value(-2.8), run_time=2.6, rate_func=linear)
 
-        self.at("minus ends are")
-        capped = microtubule(y=.60, x=3.36, width=3.12)
-        center = Dot(point(1.69, .60), radius=.29, color=BLUE)
-        self.play(GrowFromCenter(capped), run_time=.58)
-        self.play(GrowFromCenter(center), run_time=.43)
-        self.at("the centrosome")
-        self.play(FadeIn(label("Centrosome", 2.49, 1.21, BLUE, 28)), run_time=.55)
+        # Clause 2: neurobiologist
+        self.at("neurobiologists")
+        self.play(FadeOut(g1), FadeOut(fil), run_time=0.25)
+        mini2 = make_glass_chamber(width=3.8, height=1.8, center=(3.0, -0.3, 0), glass_h=0.25)
+        t2 = make_track(1.4, 4.6, mini2.surface_y + 0.35, stroke_width=7)
+        nx = ValueTracker(1.9)
+        nm = make_motor(scale=0.82, dyed=True, dye_lit=True, tail_down=False)
+        nm.add_updater(lambda m: m.move_to([nx.get_value(), mini2.surface_y + 0.66, 0]))
+        lab2 = T("neurobiologist", size=28, color=TEXT, weight=BOLD).move_to([3.0, -1.65, 0])
+        g2 = VGroup(mini2, t2, lab2)
+        self.play(FadeIn(g2), FadeIn(nm), nx.animate.set_value(3.9), mx.animate.set_value(-1.6), run_time=2.4, rate_func=linear)
 
-        self.at("intact bundles")
-        bundle = VGroup(*[
-            bar(3.90, .20, YELLOW, .78).move_to(point(3.07, y))
-            for y in (-.65, -1.04, -1.43)
-        ])
-        self.play(LaggedStart(*[GrowFromCenter(rod) for rod in bundle], lag_ratio=.28), run_time=1.65)
-        self.at("structures resisting")
-        links = VGroup(*[
-            Line(point(x, -.65), point(x, -1.43), color=GREY, stroke_width=4)
-            for x in (1.59, 2.25, 2.91, 3.57, 4.23, 4.66)
-        ])
-        resisting = label("Resisting structures", 3.09, -1.97, size=28)
-        self.play(LaggedStart(*[Create(link) for link in links], lag_ratio=.21, run_time=.83),
-                  FadeIn(resisting, run_time=.45))
+        # Clause 3: biochemist
+        self.at("biochemists")
+        nm.clear_updaters()
+        self.play(FadeOut(g2), FadeOut(nm), run_time=0.25)
+        mini3 = make_glass_chamber(width=3.8, height=1.8, center=(3.0, -0.3, 0), glass_h=0.25)
+        xs = np.linspace(1.5, 4.5, 40)
+        dy_c = mini3.surface_y + 0.72
+        s1 = VMobject(stroke_color=TEAL, stroke_width=4).set_points_as_corners(
+            [[x, dy_c + 0.14 * np.sin(3.8 * x), 0] for x in xs])
+        s2 = VMobject(stroke_color=TEAL, stroke_width=4).set_points_as_corners(
+            [[x, dy_c - 0.14 * np.sin(3.8 * x), 0] for x in xs])
+        ex = ValueTracker(1.9)
+        enz = always_redraw(lambda: VGroup(
+            Dot([ex.get_value(), dy_c, 0], radius=0.24, color=ORANGE).set_opacity(0.32),
+            Dot([ex.get_value(), dy_c, 0], radius=0.13, color=ORANGE),
+        ))
+        lab3 = T("biochemist", size=28, color=TEXT, weight=BOLD).move_to([3.0, -1.65, 0])
+        g3 = VGroup(mini3, s1, s2, lab3)
+        self.play(FadeIn(g3), FadeIn(enz), ex.animate.set_value(4.0), mx.animate.set_value(-1.0), run_time=2.4, rate_func=linear)
         self.finish()
 
 
-def purified_tube(length, x=-5.13, y=-.24):
-    """Magnified isolated tube with a visible end face and wall markings."""
-    height = .94
-    tube = microtubule(y, x + length / 2, length, height)
-    ribs = VGroup(*[
-        Line(point(i, y - .39), point(i, y + .39), color=YELLOW,
-             stroke_width=2.45, stroke_opacity=.42)
-        for i in np.arange(x + .37, x + length - .22, .39)
-    ])
-    return VGroup(*tube[:2], ribs, tube[2])
-
-
-class S09UnlockedMt(SpokenScene):
+# ------------------------------------------------------------------ s06_col_readout
+class S06ColReadout(SpokenScene):
     def construct(self):
-        rng = np.random.default_rng(32)
-        population = VGroup(*[
-            bar(width, .11, GREY, rng.uniform(.26, .50)).move_to(point(x, y))
-            for y in np.linspace(-1.85, 1.43, 21)
-            for width, x in [(rng.uniform(4.0, 8.80), rng.uniform(-.92, .92))]
-        ])
-        self.add(chamber(), population)
-        self.at("removing the crowd")
-        summary = VGroup(*[
-            bar(9.70 - i * .17, .76 - i * .055, GREY, .12).move_to(point(0, -.24))
-            for i in range(9)
-        ])
-        self.play(ReplacementTransform(population, summary), run_time=2.48)
-        self.at("single filaments behave")
-        bulk_label = label("Microtubule population", y=-1.24, size=29)
-        self.play(FadeIn(bulk_label), run_time=.65)
-        self.at("in 1984")
-        author = label("Mitchison & Kirschner, 1984", y=2.53, color=GOLD, size=36)
-        self.play(FadeIn(author), run_time=.65)
-        self.at("inferred from populations")
-        self.play(FadeOut(summary), FadeOut(bulk_label), run_time=.48)
-        length = ValueTracker(4.65)
-        specimen = always_redraw(lambda: purified_tube(length.get_value()))
-        self.play(FadeIn(specimen), run_time=.75)
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        # Top-down dark microscope view of the glass chamber
+        view = RoundedRectangle(corner_radius=0.18, width=10.2, height=4.4,
+                                stroke_color=GRAY, stroke_width=2.5,
+                                fill_color="#0D1118", fill_opacity=0.92).move_to([0.0, -0.45, 0])
+        self.add(badge, view, tag)
 
-        self.at("switch between steady")
-        growth = label("Steady growth", y=1.22, color=YELLOW, size=36)
-        self.play(FadeIn(growth), length.animate.set_value(9.12),
-                  run_time=1.94, rate_func=linear)
-        self.at("rapid shortening", lead=0)
-        shorter = label("Rapid shortening", y=1.22, color=YELLOW, size=36)
-        self.play(swap(growth, shorter, .54), length.animate.set_value(4.3),
-                  run_time=.63, rate_func=linear)
+        # Hop to College on "film ourselves motors" while track & motor spot are ALREADY visible
+        ty = -0.45
+        track = make_track(-3.8, 3.8, ty, stroke_width=9)
+        mx = ValueTracker(-2.8)
+        spot = always_redraw(lambda: VGroup(
+            Dot([mx.get_value(), ty, 0], radius=0.24, color=CYAN).set_opacity(0.32),
+            Dot([mx.get_value(), ty, 0], radius=0.11, color=CYAN),
+        ))
+        self.add(track, spot)
+        self.at("film ourselves motors")
+        hop_badge(self, badge, 2, run_time=0.6)
 
-        self.at("microscopy of single")
-        title = label("Dynamic instability", y=2.53, size=38)
-        self.play(swap(author, title, .85), FadeOut(shorter), run_time=.85)
-        self.at("purified ends")
-        self.play(FadeIn(growth), length.animate.set_value(9.65),
-                  run_time=3.38, rate_func=linear)
-        self.at("instability directly")
-        self.play(swap(growth, shorter, .54), length.animate.set_value(5.0),
-                  run_time=.65, rate_func=linear)
-        self.play(swap(shorter, growth, .65), length.animate.set_value(6.65),
-                  run_time=1.18, rate_func=linear)
+        self.at("follow one")
+        trail = VGroup()
+        for px in (-2.6, -1.7, -0.8, 0.1, 1.0):
+            trail.add(Dot([px, ty, 0], radius=0.07, color=CYAN).set_opacity(0.35))
+        self.play(mx.animate.set_value(1.8), FadeIn(trail, lag_ratio=0.35), run_time=1.8, rate_func=linear)
+
+        self.at("or a gliding")
+        self.play(FadeOut(track), FadeOut(spot), FadeOut(trail), run_time=0.3)
+        ghost_early = Line([-3.4, ty, 0], [-0.4, ty, 0], color=TEAL, stroke_width=10).set_opacity(0.28)
+        ghost_early.set_cap_style(CapStyleType.ROUND)
+        gx = ValueTracker(-3.4)
+        glide_now = always_redraw(lambda: Line([gx.get_value(), ty, 0], [gx.get_value() + 3.0, ty, 0],
+                                               color=TEAL, stroke_width=10).set_cap_style(CapStyleType.ROUND))
+        self.play(FadeIn(ghost_early), FadeIn(glide_now), run_time=0.35)
+        self.play(gx.animate.set_value(0.2), run_time=2.2, rate_func=linear)
+
+        self.at("distance divided")
+        # Bracket spanning distance between earlier right end (-0.4) and later right end (3.2)
+        p_e = np.array([-0.4, ty + 0.42, 0])
+        p_l = np.array([3.2, ty + 0.42, 0])
+        bracket = VGroup(
+            Line(p_e, p_l, color=GOLD, stroke_width=3.5),
+            Line(p_e + DOWN * 0.14, p_e + UP * 0.14, color=GOLD, stroke_width=3.5),
+            Line(p_l + DOWN * 0.14, p_l + UP * 0.14, color=GOLD, stroke_width=3.5),
+        )
+        dist_lab = T("distance", size=24, color=GOLD).next_to(bracket, UP, buff=0.1)
+        eq = T("speed = distance ÷ time", size=30, color=TEXT, weight=BOLD).move_to([0.0, -1.85, 0])
+        self.play(Create(bracket), FadeIn(dist_lab), FadeIn(eq), run_time=0.7)
+
+        self.at("track ends look alike")
+        self.play(FadeOut(ghost_early), FadeOut(glide_now), FadeOut(bracket), FadeOut(dist_lab), FadeOut(eq), run_time=0.4)
+        uni_track = make_track(-3.6, 3.6, ty, stroke_width=11, marked_minus=False)
+        uni_lab = T("ends look alike", size=28, color=TEXT).move_to([0.0, -1.65, 0])
+        self.play(FadeIn(uni_track), FadeIn(uni_lab), run_time=0.5)
+
+        self.at("brightly marked minus end")
+        marked_track = make_track(-3.6, 3.6, ty, stroke_width=11, marked_minus=True, minus_frac=0.20)
+        lab_minus = T("−", size=34, color=CYAN, weight=BOLD).next_to([-3.6, ty, 0], LEFT, buff=0.2)
+        lab_plus = T("+", size=34, color=TEAL, weight=BOLD).next_to([3.6, ty, 0], RIGHT, buff=0.2)
+        mark_lab = T("marked minus end", size=28, color=CYAN, weight=BOLD).move_to([0.0, -1.65, 0])
+        self.play(ReplacementTransform(uni_track, marked_track), FadeIn(lab_minus), FadeIn(lab_plus),
+                  swap(uni_lab, mark_lab, run_time=0.5), run_time=0.7)
         self.finish()
 
 
-def axoneme(x=-2.0, y=-.16, width=6.15, scale=1):
-    """Paired rods and removable bridges, with independent lengthwise translation."""
-    lanes = [y + scale * dy for dy in (-1.48, -.74, 0, .74, 1.48)]
-    doublets = VGroup()
-    for lane in lanes:
-        doublets.add(VGroup(*[
-            bar(width, .14 * scale, TEXT, .98).move_to(point(x, lane + dy * scale))
-            for dy in (-.10, .10)
-        ]))
-    bridges = VGroup(*[
-        VGroup(*[
-            bar(.18 * scale, b - a - .29 * scale, GREY)
-            .move_to(point(x + dx * width, (a + b) / 2))
-            for a, b in zip(lanes, lanes[1:])
-        ])
-        for dx in (-.41, -.27, -.13, .01, .15, .29, .43)
-    ])
-    return doublets, bridges
-
-
-class S10UnlockedAxoneme(SpokenScene):
+# ------------------------------------------------------------------ s07_col_predict
+class S07ColPredict(SpokenScene):
     def construct(self):
-        glass = chamber()
-        end = purified_tube(6.65)
-        self.add(glass, end)
-        self.at("earlier it had")
-        pairs, bridges = axoneme()
-        self.play(ReplacementTransform(end, pairs[2]), glass[0].animate.set_fill(DARK_FIELD),
-                  run_time=1.02)
-        self.play(LaggedStart(*[GrowFromCenter(pairs[i]) for i in (1, 3, 0, 4)], lag_ratio=.24),
-                  run_time=1.54)
-        self.at("does dienene shorten")
-        self.play(FadeIn(bridges), run_time=.49)
-        puzzle = boxed_label("Shorten?", GOLD, 34, pad=.30, fill_opacity=.36)
-        puzzle.move_to(point(3.78, .70))
-        self.play(FadeIn(puzzle), run_time=.53)
-        self.at("or slide them")
-        slide = boxed_label("Slide?", GOLD, 34, pad=.30, fill_opacity=.36)
-        slide.move_to(point(3.78, -.48))
-        self.play(FadeIn(slide), run_time=.62)
+        p = build_predict_scene()
+        # Keep cue objects out until their spoken words (avoids set_opacity turning ATP pill solid)
+        p.remove(p.ref_arrow, p.ref_lab, p.pin, p.atp)
+        q = question_card("Which end leads?", y=-3.0, color=GOLD, size=32)
+        self.add(p)
 
-        self.at("summers and gibbons")
-        credit = label("Summers & Gibbons", y=2.62, color=GOLD, size=36)
-        self.play(FadeOut(puzzle), FadeOut(slide), FadeIn(credit), run_time=.74)
-        self.at("sea urchin sperm")
-        sample = boxed_label("Sea-urchin sperm axoneme", TEXT, 30, pad=.22, fill_opacity=.22)
-        sample.move_to(point(0, -2.35))
-        self.play(FadeIn(sample), run_time=.67)
-        self.at("bundles of microtubule")
-        focus = pairs[2]
-        self.play(*(pair.animate.set_opacity(.48) for pair in pairs if pair is not focus),
-                  run_time=.61)
-        self.play(*(pair.animate.set_opacity(1) for pair in pairs if pair is not focus),
-                  run_time=.77)
+        self.at("walk toward the plus end")
+        self.play(FadeIn(p.ref_arrow), FadeIn(p.ref_lab), run_time=0.55)
 
-        self.at("with trypsin")
-        enzyme = boxed_label("Trypsin", RED, size=32).move_to(point(3.67, .26))
-        self.play(FadeIn(enzyme), FadeOut(sample), run_time=.72)
-        self.at("protein cutting enzyme")
-        self.play(bridges.animate.set_color(RED), run_time=.56)
-        self.play(LaggedStart(*[FadeOut(bridge) for bridge in bridges], lag_ratio=.51),
-                  run_time=2.72)
-        self.remove(bridges, *bridges)
-        self.at("resisting sliding")
-        self.play(FadeOut(enzyme), run_time=.53)
+        self.at("tails fixed to glass")
+        self.play(FadeIn(p.pin), run_time=0.45)
 
-        self.at("with 0")
-        fuel = boxed_label("0.1 mM ATP", ORANGE, size=32, fill_opacity=.36)
-        fuel.move_to(point(3.6, .26))
-        self.play(FadeIn(fuel), run_time=.93)
-        self.at("darkfield microscopy")
-        dark = label("Dark-field microscopy", y=2.62, color=GOLD, size=35)
-        self.play(swap(credit, dark, .78), FadeOut(fuel), run_time=.78)
-        self.at("groups of doublets")
-        self.play(*[pair.animate.shift(RIGHT * dx) for pair, dx in zip(pairs, (0, 0, 1.60, 2.85, 2.85))],
-                  run_time=2.37, rate_func=linear)
-        self.at("slides doublets")
-        result = caption("Dynein slides doublets", y=-2.63, size=34)
-        self.play(FadeIn(result), pairs[2].animate.shift(RIGHT * .89),
-                  pairs[3].animate.shift(RIGHT * 1.58), pairs[4].animate.shift(RIGHT * 1.58),
-                  run_time=2.13, rate_func=linear)
+        self.at("atp fueling")
+        self.play(FadeIn(p.atp), run_time=0.45)
+
+        self.at("which end")
+        self.play(FadeIn(q), run_time=0.5)
         self.finish()
 
 
-ROTOR = point(-2.63, -.19)
-TURN = TAU / 3
-ARM_LENGTH = 2.45
+# ------------------------------------------------------------------ s08_pause
+class S08Pause(PredictPause):
+    QUESTION = "Which end leads?"
+    CARD = {"y": -3.0, "color": GOLD, "size": 32}
+    SECONDS = 4.5
+
+    def backdrop(self):
+        return build_predict_scene()
 
 
-def fixed_head(center=ROTOR):
-    base = RoundedRectangle(width=3.04, height=2.18, corner_radius=.30,
-                            color=BLUE, stroke_width=3, fill_color="#457390",
-                            fill_opacity=.90).move_to(center)
-    bolts = VGroup(*[
-        Dot(center + point(dx, dy), radius=.094, color=BLUE)
-        for dx in (-1.24, 1.24) for dy in (-.83, .83)
-    ])
-    head = bar(1.84, 1.44, PURPLE).move_to(center)
-    return VGroup(base, bolts, head)
-
-
-def pointer(angle=0, center=ROTOR):
-    shaft = Dot(center, radius=.23, color=GREEN)
-    end = center + ARM_LENGTH * point(np.cos(angle), np.sin(angle))
-    glow = bar(ARM_LENGTH + .13, .49, GREEN, .30)
-    rod = bar(ARM_LENGTH, .29, "#B3F093")
-    for part in (glow, rod):
-        part.rotate(angle).move_to((center + end) / 2)
-    tip = Dot(end, radius=.145, color="#B3F093")
-    return VGroup(glow, rod, tip, shaft)
-
-
-def turn_arc(index):
-    return Arc(radius=2.58, start_angle=(index - 1) * TURN + .055,
-               angle=TURN - .11, arc_center=ROTOR, color=GREEN,
-               stroke_opacity=.55, stroke_width=3.4)
-
-
-class S11UnlockedAtp(SpokenScene):
+# ------------------------------------------------------------------ s09_col_answer
+class S09ColAnswer(SpokenScene):
     def construct(self):
-        glass = chamber()
-        glass[0].set_fill("#243D4B")
-        self.add(glass)
-        head = fixed_head()
-        head[0].set_fill(GLASS)
-        self.at("for one spinning")
-        self.play(FadeIn(head[0]), run_time=1.25)
-        self.at("noji and")
-        credit = label("Noji & Yoshida", y=2.72, color=GOLD, size=38)
-        self.play(FadeIn(credit), run_time=.64)
-        self.at("used fluorescence")
-        self.play(LaggedStart(*[GrowFromCenter(bolt) for bolt in head[1]], lag_ratio=.27),
-                  run_time=1.11)
-        self.at("they fixed")
-        self.play(FadeIn(head[2]), run_time=1.02)
-        self.at("alpha 3 beta")
-        fixed = boxed_label("Fixed to glass\nα₃β₃γ head", PURPLE, size=34, pad=.25, fill_opacity=.33)
-        fixed.move_to(point(3.22, 1.40))
-        fixed.label.set_color(TEXT)
-        self.play(FadeIn(fixed), run_time=.78)
-        self.at("synthase to glass")
-        enzyme = label("ATP synthase", y=2.72, color=PURPLE, size=38)
-        self.play(swap(credit, enzyme, .82), head[0].animate.set_fill("#457390"),
-                  run_time=.82)
+        p = build_predict_scene()
+        q = question_card("Which end leads?", y=-3.0, color=GOLD, size=32)
+        self.add(p, q)
 
-        self.at("they attached")
-        rod = pointer()
-        self.play(GrowFromPoint(rod, ROTOR), run_time=2.48, rate_func=linear)
-        self.at("rotating gamma shaft")
-        turns = boxed_label("Turns with γ\nFluorescent actin", GREEN, size=34, pad=.25, fill_opacity=.30)
-        turns.move_to(point(3.22, -.22))
-        turns.label.set_color(TEXT)
-        self.play(FadeIn(turns), run_time=.78)
+        self.at("minus end leads")
+        lead_arrow = Arrow([-3.88, p.ty, 0], [-4.32, p.ty, 0], color=CYAN, stroke_width=7, buff=0)
+        ans_lab = T("− end leads", size=30, color=CYAN, weight=BOLD).move_to([0.0, -2.95, 0])
+        self.play(FadeOut(q), Create(lead_arrow), FadeIn(ans_lab),
+                  p.lab_minus.animate.move_to([-3.50, p.ty + 0.36, 0]), run_time=0.55)
 
-        self.at("with no proton")
-        fuel_text = boxed_label("No proton gradient", TEXT, size=30, pad=.25, fill_opacity=.23)
-        fuel_text.move_to(point(3.22, -2.16))
-        self.play(FadeIn(fuel_text), run_time=.74)
-        self.at("splitting a t p")
-        hydrolysis = boxed_label("ATP hydrolysis", ORANGE, size=32, pad=.28, fill_opacity=.35)
-        hydrolysis.move_to(point(3.22, -2.16))
-        self.play(swap(fuel_text, hydrolysis, .76))
-        fuel = Dot(point(.69, .57), radius=.191, color=ORANGE)
-        self.play(FadeIn(fuel), run_time=.28)
-        self.play(fuel.animate.move_to(ROTOR + point(.31, .20)), run_time=1.20, rate_func=linear)
+        # Literal mechanism: tail pinned at (0, sy); track shifts left as feet reach right & swing back
+        self.at("each motor steps")
+        tx = ValueTracker(0.0)
 
-        self.at("gamma spins the")
-        for index, arrival, lead in ((1, None, 0), (2, "one per", .2), (3, "three steps", .6)):
-            if arrival:
-                self.at(arrival, lead=lead)
-                fuel = Dot(point(.69, .57), radius=.191, color=ORANGE)
-                self.play(FadeIn(fuel), run_time=.21)
-                self.play(fuel.animate.move_to(ROTOR + point(.31, .20)), run_time=.55, rate_func=linear)
-            self.play(Rotate(rod, angle=TURN, about_point=ROTOR),
-                      FadeOut(fuel), Create(turn_arc(index)), run_time=.39, rate_func=linear)
-            if index == 1:
-                self.at("in discrete 120")
-                per = label("120° per ATP", 3.17, -2.25, ORANGE, 34)
-                self.play(swap(hydrolysis, per, .65))
+        def mk_moving_track():
+            s = tx.get_value()
+            x0, x1 = -3.8 + s, 3.8 + s
+            tr = make_track(x0, x1, p.ty, stroke_width=11, marked_minus=True, minus_frac=0.20)
+            lm = T("−", size=32, color=CYAN, weight=BOLD).move_to([x0 + 0.30, p.ty + 0.36, 0])
+            lp = T("+", size=32, color=TEAL, weight=BOLD).next_to([x1, p.ty, 0], RIGHT, buff=0.16)
+            return VGroup(tr, lm, lp)
 
-        self.at("make one full", lead=.6)
-        total = label("3 × 120° = 360°\nOne full turn", 3.17, -2.20, ORANGE, 34)
-        self.play(swap(per, total, .45))
+        # Rebuild moving track & keep lead arrow inside chamber wall (x >= -5.0)
+        self.remove(p.track, p.lab_minus, p.lab_plus, lead_arrow)
+        mov_track = always_redraw(mk_moving_track)
+        lead_arrow = always_redraw(lambda: Arrow(
+            [-3.88 + tx.get_value(), p.ty, 0],
+            [-4.32 + tx.get_value(), p.ty, 0],
+            color=CYAN, stroke_width=7, buff=0,
+        ))
+        self.add(mov_track, lead_arrow)
+
+        # Animate feet stepping: right foot reaches toward '+' and left foot lifts back
+        base_fr = p.motor.foot_r.get_start()
+        base_fl = p.motor.foot_l.get_start()
+        self.play(
+            Rotate(p.motor.foot_r, angle=-0.38, about_point=base_fr),
+            Rotate(p.motor.foot_l, angle=0.22, about_point=base_fl),
+            run_time=0.5,
+        )
+
+        self.at("tail is fixed")
+        self.play(
+            p.pin.animate.set_color(GOLD),
+            run_time=0.4,
+        )
+
+        self.at("pushes the loose track")
+        self.play(
+            Rotate(p.motor.foot_r, angle=0.54, about_point=base_fr),
+            Rotate(p.motor.foot_l, angle=-0.46, about_point=base_fl),
+            tx.animate.set_value(-0.28),
+            run_time=0.85,
+            rate_func=smooth,
+        )
+        # Repeat with 2 matching-scale pinned motors; all 3 step together while track slides left
+        m_left = make_motor(scale=1.55, dyed=False, tail_down=True).move_to([-2.0, p.sy + 0.92, 0])
+        m_right = make_motor(scale=1.55, dyed=False, tail_down=True).move_to([2.0, p.sy + 0.92, 0])
+        pin_l = make_pin(-2.0, p.sy, height=0.28)
+        pin_r = make_pin(2.0, p.sy, height=0.28)
+        self.play(FadeIn(m_left), FadeIn(m_right), FadeIn(pin_l), FadeIn(pin_r), run_time=0.35)
+        self.play(
+            Rotate(p.motor.foot_r, angle=-0.42, about_point=base_fr),
+            Rotate(p.motor.foot_l, angle=0.38, about_point=base_fl),
+            Rotate(m_left.foot_r, angle=-0.36, about_point=m_left.foot_r.get_start()),
+            Rotate(m_left.foot_l, angle=0.28, about_point=m_left.foot_l.get_start()),
+            Rotate(m_right.foot_r, angle=-0.36, about_point=m_right.foot_r.get_start()),
+            Rotate(m_right.foot_l, angle=0.28, about_point=m_right.foot_l.get_start()),
+            run_time=0.45,
+            rate_func=smooth,
+        )
+        self.play(
+            Rotate(p.motor.foot_r, angle=0.46, about_point=base_fr),
+            Rotate(p.motor.foot_l, angle=-0.40, about_point=base_fl),
+            Rotate(m_left.foot_r, angle=0.44, about_point=m_left.foot_r.get_start()),
+            Rotate(m_left.foot_l, angle=-0.36, about_point=m_left.foot_l.get_start()),
+            Rotate(m_right.foot_r, angle=0.44, about_point=m_right.foot_r.get_start()),
+            Rotate(m_right.foot_l, angle=-0.36, about_point=m_right.foot_l.get_start()),
+            tx.animate.set_value(-0.52),
+            run_time=0.85,
+            rate_func=smooth,
+        )
+
+        self.at("leading end reveals")
+        # Transform: pin the track down and let ONE CYAN-labeled motor walk toward '+'
+        self.play(
+            FadeOut(m_left), FadeOut(m_right), FadeOut(pin_l), FadeOut(pin_r),
+            FadeOut(p.motor), FadeOut(p.pin), FadeOut(lead_arrow), FadeOut(ans_lab), FadeOut(p.atp),
+            run_time=0.45,
+        )
+        self.remove(mov_track)
+        fixed_track = make_track(-3.6, 3.6, p.sy + 0.52, stroke_width=10, marked_minus=True, minus_frac=0.18)
+        t_pins = VGroup(*[make_pin(x, p.sy, height=0.46) for x in (-2.5, 0.0, 2.5)])
+        lm_f = T("−", size=32, color=CYAN, weight=BOLD).next_to([-3.6, p.sy + 0.52, 0], LEFT, buff=0.18)
+        lp_f = T("+", size=32, color=TEAL, weight=BOLD).next_to([3.6, p.sy + 0.52, 0], RIGHT, buff=0.18)
+        wx = ValueTracker(-1.4)
+        walker = make_motor(scale=1.15, dyed=True, dye_lit=True, tail_down=False)
+        walker.add_updater(lambda m: m.move_to([wx.get_value(), p.sy + 0.94, 0]))
+        walk_lab = T("walks toward +", size=30, color=ORANGE, weight=BOLD).move_to([0.0, -2.95, 0])
+        self.play(Create(t_pins), FadeIn(fixed_track), FadeIn(lm_f), FadeIn(lp_f), FadeIn(walker), FadeIn(walk_lab), run_time=0.5)
+        self.play(wx.animate.set_value(2.1), run_time=1.8, rate_func=linear)
         self.finish()
 
 
-class S12Return(SpokenScene):
+# ------------------------------------------------------------------ s10_grad_controls
+class S10GradControls(SpokenScene):
     def construct(self):
-        glass = chamber()
-        glass[0].set_fill("#243D4B")
-        self.add(glass)
-        head, rod = fixed_head(), pointer()
-        rotary = VGroup(head, rod)
-        rotary.add(*[turn_arc(i) for i in (1, 2, 3)])
-        self.add(rotary)
-        self.at("escape the cellular")
-        self.play(rotary.animate.scale(.58).move_to(point(4.03, .29)), run_time=1.38)
+        badge = level_badge(2)
+        chamber = make_glass_chamber(width=9.6, height=3.8, center=(0.0, -0.45, 0), glass_h=0.44)
+        sy = chamber.surface_y
+        tag = scope_tag("schematic")
 
-        self.at("purify the parts")
-        filament = purified_tube(3.32, x=-5.63, y=.24)
-        self.play(FadeIn(filament, shift=DOWN * .22), run_time=.91)
-        self.at("anchor one piece")
-        doublets, _ = axoneme(x=-.34, y=.26, width=2.37, scale=.63)
-        for pair, dx in zip(doublets, (0, 0, .27, .62, .62)):
-            pair.shift(RIGHT * dx)
-        self.play(FadeIn(doublets, shift=DOWN * .28), run_time=.94)
-        self.at("and add fuel")
-        badge = boxed_label("ATP", ORANGE, size=28).move_to(point(4.00, 2.36))
-        self.play(FadeIn(badge), run_time=.72)
+        m_pins = VGroup(*[make_pin(x, sy, height=0.26) for x in (-2.4, 0.0, 2.4)])
+        motors = VGroup(*[make_motor(scale=1.05, dyed=False, tail_down=True).move_to([x, sy + 0.66, 0]) for x in (-2.4, 0.0, 2.4)])
+        ty = sy + 1.00
+        tx = ValueTracker(0.0)
+        track = always_redraw(lambda: make_track(-3.2 + tx.get_value(), 3.2 + tx.get_value(), ty, stroke_width=10))
+        self.add(badge, chamber, m_pins, motors, track, tag)
 
-        self.at("under the microscope")
-        names = VGroup(label("Microtubule end", -4.0, -1.67, YELLOW, 28),
-                       label("Axoneme doublets", 0, -1.67, TEXT, 28),
-                       label("ATP synthase", 4.0, -1.67, PURPLE, 28))
-        self.play(LaggedStart(*[FadeIn(name) for name in names], lag_ratio=.57), run_time=1.72)
-        self.at("single steps")
-        close = caption("Single steps you can watch", size=34, y=-2.50)
-        self.play(FadeOut(badge), FadeIn(close), run_time=.78)
+        # Hop to Graduate on "what could fool"
+        self.at("what could fool")
+        hop_badge(self, badge, 3, run_time=0.6)
+
+        self.at("without atp")
+        case1 = boxed_label("no ATP", color=GOLD, size=28, pad=0.14).move_to([0.0, 2.15, 0])
+        self.play(FadeIn(case1), run_time=0.45)
+        # Track holds completely still (expected when ATP is absent)
+        self.wait(0.8)
+
+        self.at("if tracks still move")
+        drift_shaft = DashedLine([-3.2, ty + 0.65, 0], [2.95, ty + 0.65, 0],
+                                 color=RED_WARN, stroke_width=5, dash_length=0.22)
+        drift_tip = Triangle(fill_color=RED_WARN, fill_opacity=1.0, stroke_width=0).scale(0.18).rotate(-PI / 2).move_to([3.08, ty + 0.65, 0])
+        drift_arrow = VGroup(drift_shaft, drift_tip)
+        drift_lab = T("possible drift", size=28, color=RED_WARN, weight=BOLD).next_to(drift_arrow, UP, buff=0.14)
+        self.play(Create(drift_arrow), FadeIn(drift_lab), tx.animate.set_value(0.75), run_time=1.8, rate_func=linear)
+
+        self.at("known working motor")
+        # Clear previous case completely and center track on all 3 motors before gliding LEFT
+        self.play(FadeOut(drift_arrow), FadeOut(drift_lab), run_time=0.3)
+        tx.set_value(0.55)
+        case2 = boxed_label("known working motor", color=TEAL, size=28, pad=0.14).move_to([0.0, 2.15, 0])
+        atp = make_atp_badge(size=26).move_to([2.8, sy + 2.05, 0])
+        self.play(swap(case1, case2, run_time=0.5), FadeIn(atp), run_time=0.5)
+        # Glide steadily LEFT (consistent with s09_col_answer), staying supported on all 3 motors
+        self.play(tx.animate.set_value(-0.65), run_time=2.3, rate_func=linear)
+
+        self.at("if it stalls")
+        # Track freezes and a RED '?' appears over the whole chamber
+        q_mark = T("?", size=96, color=RED_WARN, weight=BOLD).move_to(chamber.chamber.get_center() + UP * 0.45)
+        self.play(FadeIn(q_mark), run_time=0.5)
         self.finish()
 
 
-class S13End(EndCard):
-    LINE = "Purify filaments and motors on glass to watch single molecules work."
+# ------------------------------------------------------------------ s11_grad_limits
+class S11GradLimits(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag = scope_tag("schematic")
+
+        # Left side: microscope view at top
+        mview = RoundedRectangle(corner_radius=0.16, width=5.8, height=2.2,
+                                 stroke_color=GRAY, stroke_width=2.5,
+                                 fill_color="#0D1118", fill_opacity=0.92).move_to([-2.9, 0.35, 0])
+        tr = make_track(-5.2, -0.6, 0.35, stroke_width=8)
+        sx = ValueTracker(-4.8)
+        spot_op = ValueTracker(1.0)
+        spot = always_redraw(lambda: VGroup(
+            Dot([sx.get_value(), 0.35, 0], radius=0.22, color=CYAN).set_opacity(0.32 * spot_op.get_value()),
+            Dot([sx.get_value(), 0.35, 0], radius=0.11, color=CYAN).set_opacity(spot_op.get_value()),
+        ))
+        self.add(badge, mview, tr, spot, tag)
+        self.play(sx.animate.set_value(-2.8), run_time=1.0, rate_func=linear)
+
+        self.at("fade a die")
+        self.play(sx.animate.set_value(-1.6), spot_op.animate.set_value(0.0), run_time=1.0, rate_func=linear)
+
+        self.at("vanishing spot")
+        # Cutaway below labeled 'possible causes' with two side-by-side panels
+        causes_lab = T("possible causes", size=24, color=TEXT, weight=BOLD).move_to([-2.9, -1.02, 0])
+        box_a = RoundedRectangle(corner_radius=0.12, width=2.7, height=1.7,
+                                 stroke_color=GRAY, stroke_width=2, fill_color="#121822", fill_opacity=0.85).move_to([-4.35, -2.18, 0])
+        tr_a = make_track(-5.45, -3.25, -2.52, stroke_width=6)
+        m_a = make_motor(scale=0.75, dyed=True, dye_lit=False, tail_down=False).move_to([-4.35, -2.22, 0])
+        la = T("dye faded", size=24, color=TEXT).move_to([-4.35, -3.26, 0])
+
+        box_b = RoundedRectangle(corner_radius=0.12, width=2.7, height=1.7,
+                                 stroke_color=GRAY, stroke_width=2, fill_color="#121822", fill_opacity=0.85).move_to([-1.45, -2.18, 0])
+        ev_b = make_evanescent_layer(-2.75, -0.15, -2.72, height=0.55, strips=10, max_opacity=0.40)
+        tr_b = make_track(-2.55, -0.35, -2.52, stroke_width=6)
+        m_b = make_motor(scale=0.68, dyed=True, dye_lit=False, tail_down=False).move_to([-1.45, -1.96, 0])
+        lb = T("let go", size=24, color=TEXT).move_to([-1.45, -3.26, 0])
+
+        self.play(FadeIn(causes_lab), FadeIn(box_a), FadeIn(tr_a), FadeIn(m_a), FadeIn(la),
+                  FadeIn(box_b), FadeIn(ev_b), FadeIn(tr_b), FadeIn(m_b), FadeIn(lb), run_time=0.6)
+
+        self.at("cannot show")
+        self.play(m_b.animate.shift(UP * 0.14), run_time=0.8, rate_func=smooth)
+
+        # Right side: compact GRAY cell outline popping three tags one at a time
+        cell = make_cell_outline(width=4.6, height=4.0, center=(3.55, -0.45, 0))
+        self.at("cellular crowds")
+        self.play(FadeIn(cell), run_time=0.45)
+        crowds = VGroup(*[
+            make_motor(scale=0.65, dyed=False, tail_down=True).move_to(p)
+            for p in [(2.9, -0.1, 0), (3.6, 0.25, 0), (4.2, -0.25, 0), (3.3, -0.8, 0), (4.0, -0.9, 0)]
+        ])
+        crowds_lab = T("crowds", size=28, color=ORANGE, weight=BOLD).move_to([3.55, -2.95, 0])
+        self.play(FadeIn(crowds), FadeIn(crowds_lab), run_time=0.45)
+
+        self.at("heavy loads")
+        self.play(FadeOut(crowds), FadeOut(crowds_lab), run_time=0.25)
+        lt = make_track(2.0, 5.1, -0.95, stroke_width=7)
+        lm = make_motor(scale=0.85, dyed=False, tail_down=False).move_to([3.55, -0.6, 0])
+        block = RoundedRectangle(corner_radius=0.08, width=1.2, height=0.8,
+                                 fill_color=GRAY, fill_opacity=0.85, stroke_color=TEXT, stroke_width=2.5).move_to([3.55, 0.15, 0])
+        load_lab = T("load", size=28, color=TEXT, weight=BOLD).move_to([3.55, -2.95, 0])
+        self.play(FadeIn(lt), FadeIn(lm), FadeIn(block), FadeIn(load_lab), run_time=0.45)
+
+        self.at("capped ends")
+        self.play(FadeOut(lt), FadeOut(lm), FadeOut(block), FadeOut(load_lab), run_time=0.25)
+        ct = make_track(2.0, 4.9, -0.45, stroke_width=10)
+        cap = RoundedRectangle(corner_radius=0.08, width=0.38, height=0.68,
+                               fill_color=RED_WARN, fill_opacity=0.85, stroke_color=RED_WARN, stroke_width=2).move_to([4.95, -0.45, 0])
+        cap_lab = T("capped end", size=28, color=RED_WARN, weight=BOLD).move_to([3.55, -2.95, 0])
+        self.play(FadeIn(ct), FadeIn(cap), FadeIn(cap_lab), run_time=0.45)
+
+        self.at("checked in cells")
+        self.play(cell.animate.set_stroke(color=TEAL, width=4.5), run_time=0.6)
+        self.finish()
+
+
+# ------------------------------------------------------------------ s12_grad_enabled
+class S12GradEnabled(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag = scope_tag("schematic")
+
+        # Chamber shifts left
+        chamber = make_glass_chamber(width=5.0, height=3.4, center=(-3.2, -0.5, 0), glass_h=0.36)
+        sy = chamber.surface_y
+        tr = make_track(-5.2, -1.2, sy + 0.48, stroke_width=9)
+        mx = ValueTracker(-4.2)
+        motor = make_motor(scale=0.92, dyed=True, dye_lit=True, tail_down=False)
+        motor.move_to([mx.get_value(), sy + 0.84, 0])
+        motor.add_updater(lambda m: m.move_to([mx.get_value(), sy + 0.84, 0]))
+        self.add(badge, chamber, tr, motor, tag)
+
+        # Clause 1: dynamic instability (microtubule grows & shrinks from same right end)
+        self.at("microtubules switching")
+        mt_len = ValueTracker(1.2)
+        anchor = Line([0.8, -0.65, 0], [0.8, -0.05, 0], color=GRAY, stroke_width=6).set_cap_style(CapStyleType.ROUND)
+        mt = always_redraw(lambda: Line([0.8, -0.35, 0], [0.8 + mt_len.get_value(), -0.35, 0],
+                                        color=TEAL, stroke_width=14).set_cap_style(CapStyleType.ROUND))
+        lab1 = T("dynamic instability", size=28, color=TEAL, weight=BOLD).move_to([3.1, -1.75, 0])
+        self.play(FadeIn(anchor), FadeIn(mt), FadeIn(lab1), run_time=0.4)
+
+        self.at("growing and shrinking")
+        self.play(mt_len.animate.set_value(4.4), mx.animate.set_value(-2.8), run_time=1.0, rate_func=linear)
+        self.play(mt_len.animate.set_value(1.5), mx.animate.set_value(-2.2), run_time=0.65, rate_func=linear)
+
+        # Clause 2: dynein sliding microtubules (dark-field: bright white on dark, no CYAN tag)
+        self.at("dynein")
+        self.play(FadeOut(anchor), FadeOut(mt), FadeOut(lab1), run_time=0.25)
+        df_box = RoundedRectangle(corner_radius=0.14, width=5.2, height=2.2,
+                                  stroke_color=GRAY, stroke_width=2, fill_color="#07090D", fill_opacity=0.98).move_to([3.1, -0.35, 0])
+        slide = ValueTracker(0.0)
+        dbl1 = always_redraw(lambda: Line([1.1 + slide.get_value(), 0.0, 0], [3.6 + slide.get_value(), 0.0, 0],
+                                          color=TEXT, stroke_width=11).set_cap_style(CapStyleType.ROUND))
+        dbl2 = always_redraw(lambda: Line([2.3 - slide.get_value(), -0.7, 0], [4.8 - slide.get_value(), -0.7, 0],
+                                          color=TEXT, stroke_width=11).set_cap_style(CapStyleType.ROUND))
+        atp = make_atp_badge(size=24).move_to([3.1, 0.95, 0])
+        lab2 = T("dark-field", size=28, color=TEXT, weight=BOLD).move_to([3.1, -1.85, 0])
+        self.play(FadeIn(df_box), FadeIn(dbl1), FadeIn(dbl2), FadeIn(atp), FadeIn(lab2), run_time=0.35)
+        self.play(slide.animate.set_value(0.9), mx.animate.set_value(-1.6), run_time=1.4, rate_func=linear)
+
+        # Clause 3: ATP synthase spinning (fixed ORANGE head, shaft + CYAN filament turning in steps)
+        self.at("atp synthase")
+        self.play(FadeOut(df_box), FadeOut(dbl1), FadeOut(dbl2), FadeOut(atp), FadeOut(lab2), run_time=0.25)
+        center_s = np.array([3.1, -0.35, 0.0])
+        base_head = Circle(radius=0.52, fill_color=ORANGE, fill_opacity=0.92, stroke_color=ORANGE, stroke_width=3).move_to(center_s)
+        ang = ValueTracker(0.0)
+        rotor = always_redraw(lambda: VGroup(
+            Line(center_s, center_s + 1.15 * np.array([np.cos(ang.get_value()), np.sin(ang.get_value()), 0]),
+                 color=CYAN, stroke_width=8).set_cap_style(CapStyleType.ROUND),
+            Dot(center_s, radius=0.14, color=TEXT),
+        ))
+        atp2 = make_atp_badge(size=24).move_to([1.5, 0.75, 0])
+        lab3 = T("ATP synthase rotation", size=28, color=CYAN, weight=BOLD).move_to([3.1, -1.85, 0])
+        self.play(FadeIn(base_head), FadeIn(rotor), FadeIn(atp2), FadeIn(lab3), run_time=0.3)
+        for step in (TAU / 3, 2 * TAU / 3, TAU):
+            self.play(ang.animate.set_value(step), run_time=0.45, rate_func=smooth)
+        self.finish()
+
+
+# ------------------------------------------------------------------ s13_close
+class S13Close(SpokenScene):
+    def construct(self):
+        # Start with the full HopLadder at left (Graduate highlighted)
+        lad = HopLadder(
+            [{"level": l} for l in LEVELS],
+            here=3,
+            x=-5.65,
+            y_bottom=-2.45,
+            spacing=1.32,
+            text_w=5.1,
+            hex_h=0.68,
+            level_size=24,
+            title_size=24,
+            note_size=22,
+        )
+        # Right: clean glass chamber payoff with CYAN-labeled ORANGE motor stepping on TEAL track
+        chamber = make_glass_chamber(width=5.4, height=3.4, center=(3.3, -0.35, 0), glass_h=0.38)
+        sy = chamber.surface_y
+        ty = sy + 0.55
+        track = make_track(1.1, 5.5, ty, stroke_width=10)
+        pins = VGroup(*[make_pin(x, sy, height=ty - sy - 0.05) for x in (1.7, 4.9)])
+        mx = ValueTracker(1.8)
+        motor = make_motor(scale=1.1, dyed=True, dye_lit=True, tail_down=False)
+        motor.add_updater(lambda m: m.move_to([mx.get_value(), ty + 0.42, 0]))
+        tag = scope_tag("schematic")
+
+        # Subtle continuous stepping throughout the close scene
+        def walk(mob, dt):
+            mx.set_value(mx.get_value() + 0.65 * dt)
+            if mx.get_value() > 4.7:
+                mx.set_value(1.8)
+
+        self.add(lad, chamber, track, pins, motor, tag)
+        motor.add_updater(walk)
+
+        # Single-word cues specified by TASK.md (first occurrence in s13_close)
+        self.at("out")
+        self.play(FadeIn(lad.fill(0, RUNG_TITLES[0])), run_time=0.4)
+
+        self.at("the")
+        self.play(FadeIn(lad.fill(1, RUNG_TITLES[1])), run_time=0.4)
+
+        self.at("and")
+        self.play(FadeIn(lad.fill(2, RUNG_TITLES[2])), run_time=0.4)
+
+        self.at("up")
+        self.play(FadeIn(lad.fill(3, RUNG_TITLES[3])), run_time=0.4)
+
+        self.finish()
+
+
+# ------------------------------------------------------------------ s14_end
+class S14End(EndCard):
+    LINE = "Out of the crowded cell and lit up, molecular machines can be watched at work."

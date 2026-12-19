@@ -1,702 +1,1148 @@
-"""Putting a Gene in the Wrong Place.
+# ==============================================================================
+# Misexpression and Gain-of-Function Tests — Animation Plan
+# ==============================================================================
+# COLOUR MAP (one concept per colour across the entire film):
+#   DNA_TEAL      = "#3FB8C0"  chosen gene DNA segment (on strip or in plasmid loop)
+#   PROTEIN_AMBER = "#F29E38"  chosen gene's protein (dots, dimmer lamp glow, check dot)
+#   CELL_GRAY     = "#B8C0CE"  cells and membrane outlines (distinct from BG & muted chrome)
+#   OTHER_GENE    = "#5E6878"  other gene segments on the cell's own DNA strip
+#   PULSE_VIOLET  = "#A78BFA"  brief electric pulses during electroporation
+#   MSG_BLUE      = "#8ECAE6"  copied message (mRNA) strand in s04_hs_expression
+#   GOLD          = "#D4A843"  HopLadder/corner badge active rung & level name, predict ring
+#   TEXT / GREY   = house palette from bp_style (labels, rails, schematic tags)
+#
+# ONE WORLD CARRIED ACROSS SCENES:
+#   A schematic culture dish of PALE GRAY cells on dark slate (BG). We zoom into a
+#   single cell and its nucleus/DNA strip, deliver DNA loops across its membrane,
+#   step back out to paired dishes (Comparison/Control vs Added gene), and finally
+#   settle on the full HopLadder beside the single matched dish pair.
+#
+# WHAT CHANGES IN EACH SPOKEN SCENE (and what drives it):
+#   s00_hook           Dish appears, zooms into one cell; DNA segments highlight; TEAL gene outlined with "Gene off" and "?".
+#   s02_g7_add         Dimmer dial ValueTracker (0->1) turns up; lamp brightens, "Gene off"->"Gene active", AMBER dots spawn; second beat adds extra AMBER dots from existing level; clears back to off.
+#   s03_hs_delivery    Badge hops Grade 7->High school; pipette dispenses DNA loops; VIOLET pulse sweeps between electrodes; membrane gaps open so some loops cross in, then gaps close.
+#   s04_hs_expression  Delivered loop moves into nucleus beside DNA strip; PALE BLUE message copies off TEAL segment and exits; AMBER dots appear near message; inset adds external AMBER protein binding boundary.
+#   s05_hs_uses        Main dish shrinks left; three schematic field icons (plant sheet, clustered dish, nerve junction) appear one per clause and clear.
+#   s06_col_count      Badge hops High school->College; two identical dishes receive VIOLET pulses & loops (TEAL only on right); protein checks appear side-by-side; shared stopwatch sweeps & cell-counting ring sweeps both dishes.
+#   s07_col_predict    Same dishes reveal unequal endpoint cell counts (7 vs 13, no division animated) with "What can we conclude?" and shared label.
+#   s09_col_answer     Right cell group outlined, "Sufficiency" linked to TEAL gene; two small "Possible" schematic sequences step through survival then division, returning to endpoint.
+#   s10_grad_control   Badge hops College->Graduate; rewind to delivery with equal pulses & DNA ("Same DNA, minus gene" left); equal-count endpoint ("No effect detected") then second "Repeat" pair with seeded jitter.
+#   s11_grad_context   Paired dishes bracketed "These cells, this stage"; zooms into one cell showing AMBER among existing gray components; pulls back to excess-AMBER inset with "?" and "Amount matters".
+#   s12_grad_necessity Separate native "Gene normally active" pair: TEAL segment is excised from right DNA strip, AMBER fades over time, endpoint drops to fewer cells (12 vs 6), labeled "Necessity".
+#   s13_grad_enabled   Dish stays left; three schematic icons (organizer territories, nerve guidance cue, cell reprogramming arrow) appear one per clause and clear.
+#   s14_close          Corner badge grows into full HopLadder (here=3); four rung titles fill on word cues; paired endpoint dishes settle right and opening "?" resolves.
+# ==============================================================================
 
-Colour map: grey tissue, blue glass and electrical pulses, orange DNA,
-yellow added factors, purple p3/Nkx2.2, teal pMN/Pax6, green floor plate
-and induced floor-plate identity. Gold marks questions, dates, and existing
-cell machinery. Red marks cautions.
-"""
+from bp_parts import *  # noqa: F401,F403
+from bp_ladder import HopLadder
 
-from bp_parts import *  # noqa: F403
-from bp_style import EndCard
+# Film concept colours
+DNA_TEAL = "#3FB8C0"
+PROTEIN_AMBER = "#F29E38"
+CELL_GRAY = "#B8C0CE"
+OTHER_GENE = "#5E6878"
+PULSE_VIOLET = "#A78BFA"
+MSG_BLUE = "#8ECAE6"
 
-PURPLE = "#B58CD9"
-ORANGE = "#F29E4C"
-SLATE = "#354662"
-MEMBRANE = "#8294AE"
-FLOOR = "#527C51"
-P3 = "#745594"
-PMN = "#2D6E7A"
-INACTIVE = "#39434F"
-QUESTION = "What happens to Pax6 and the border?"
-OUTER = (0.65, 1.72, 2.46, 2.95, 3.24, 3.37, 3.29, 3.00, 2.50, 1.63, 0.65)
-INNER = (0.025, 0.29, 0.63, 0.86, 0.99, 1.03, 0.96, 0.83, 0.64, 0.31, 0.025)
-DNA_SEEDS = ((0, 0.47), (-0.29, -0.10), (0.34, -0.42), (-0.18, 0.94),
-             (0.45, 0.23), (-0.49, -0.57), (0.14, -0.93))
-
-
-def point(x, y):
-    return np.array([x, y, 0.0])
-
-
-def row_y(index, close=False):
-    return -2.55 + index * (0.716 if close else 0.505)
-
-
-def cell_tile(points, color, outline=MEMBRANE):
-    return Polygon(*points, stroke_color=outline, stroke_width=1.7,
-                   fill_color=color, fill_opacity=1).round_corners(0.085)
-
-
-def cell_color(index, side, stage):
-    if stage in ("hook", "moved"):
-        return P3 if index in (4, 5) and (side < 0 or stage == "moved") else SLATE
-    if stage == "pulsed":
-        return "#78682F" if side > 0 else SLATE
-    if stage in ("floor", "p3", "pMN", "shifted", "shh", "induced"):
-        if index == 0:
-            return FLOOR
-        if stage == "induced" and side > 0 and index in (6, 7):
-            return FLOOR
-        if stage in ("p3", "pMN", "shifted"):
-            border = 5 if stage == "shifted" and side > 0 else 3
-            if index < border:
-                return P3
-            if stage != "p3" and index <= 5:
-                return PMN
-    return SLATE
+LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
 
 
-def tube(stage="neutral", close=False):
-    """Build matching cell rows with a hollow lumen in both views."""
-    walls = VGroup()
-    for side in (-1, 1):
-        rows = VGroup()
-        for index in range(7 if close else 10):
-            factor = 1.08 if close else 1.0
+# ------------------------------------------------------------------ shared helpers
+def level_badge(level_index):
+    """Mini HopLadder badge fixed in top-left safe zone (x -6.3..-3.6, y 1.7..3.5).
+    Four rungs, simplest at bottom; current rung in GOLD with Hex standing on it.
+    Returns a VGroup with attributes: .rails, .rungs, .gold, .hex, .label, .ladder, .level_index.
+    """
+    x_c = -5.78
+    half = 0.22
+    y_bot = 1.98
+    sp = 0.38
+    rung_y = lambda i: y_bot + i * sp
 
-            def vertex(edge, fraction):
-                x = INNER[edge] + fraction * (OUTER[edge] - INNER[edge])
-                return point(side * factor * x, row_y(edge, close))
+    rails = VGroup(
+        Line([x_c - half, y_bot - 0.14, 0], [x_c - half, rung_y(3) + 0.36, 0], color=TEXT, stroke_width=2.6),
+        Line([x_c + half, y_bot - 0.14, 0], [x_c + half, rung_y(3) + 0.36, 0], color=TEXT, stroke_width=2.6),
+    )
+    rungs = VGroup(*[
+        Line([x_c - half, rung_y(i), 0], [x_c + half, rung_y(i), 0], color=TEXT, stroke_width=3.2)
+        for i in range(4)
+    ])
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
 
-            row = VGroup()
-            for a, b in ((0, 0.48), (0.48, 1)):
-                vertices = (vertex(index, a), vertex(index, b),
-                            vertex(index + 1, b), vertex(index + 1, a))
-                tile = cell_tile(vertices, cell_color(index, side, stage))
-                nucleus = Ellipse(width=0.20, height=0.12, stroke_width=0,
-                                  fill_color=TEXT, fill_opacity=0.31)
-                nucleus.move_to(np.mean(vertices, axis=0)).rotate(side * 0.19)
-                row.add(VGroup(tile, nucleus))
-            rows.add(row)
-        walls.add(rows)
-    return walls
+    gold = Line([x_c - half * 0.85, rung_y(level_index), 0],
+                [x_c + half * 0.85, rung_y(level_index), 0],
+                color=GOLD, stroke_width=4.0)
+    gold.layout_ok = True
 
+    hx = hex_mascot(0.32)
+    hx.move_to([x_c, rung_y(level_index) + hx.height / 2 + 0.03, 0])
+    hx.layout_ok = True
 
-def animate_tissue(walls, stage, sides=(0, 1), strength=0.065):
-    """A slow light ripple through the existing cell shapes."""
-    phase = [0.0]
-    tiles = [(column[0], ManimColor(cell_color(index, 2 * side - 1, stage)), index + col * 0.7)
-             for side in sides for index, row in enumerate(walls[side])
-             for col, column in enumerate(row)]
-    light = ManimColor(TEXT)
+    lab = T(LEVEL_NAMES[level_index], size=32, color=GOLD, weight=BOLD)
+    # Keep level label compact inside x <= -3.4
+    if lab.width > 1.95:
+        lab.scale(1.95 / lab.width)
+    lab.move_to([x_c + half + 0.22, rung_y(level_index), 0], aligned_edge=LEFT)
+    if lab.get_top()[1] > 3.55:
+        lab.shift(DOWN * (lab.get_top()[1] - 3.55))
+    lab.layout_ok = True
 
-    def update(_walls, dt):
-        phase[0] += dt
-        for tile, color, offset in tiles:
-            amount = strength * (1.15 + np.sin(2.35 * phase[0] - 0.63 * offset))
-            tile.set_fill(interpolate_color(color, light, amount))
-
-    walls.add_updater(update)
-
-
-def side_label(text, x, y, color=TEXT):
-    return fit_text(text, max_w=2.8, size=31, min_size=28, max_lines=3,
-                    color=color).move_to(point(x, y))
-
-
-def factor_dot(color=YELLOW, radius=0.115):
-    return VGroup(Dot(radius=radius * 1.7, color=color, fill_opacity=0.24),
-                  Dot(radius=radius, color=color))
-
-
-def dna_cloud():
-    return VGroup(*(factor_dot(ORANGE, 0.073).move_to(point(x, y)) for x, y in DNA_SEEDS))
+    g = VGroup(rails, rungs, gold, hx, lab)
+    g.rails = rails
+    g.rungs = rungs
+    g.gold = gold
+    g.hex = hx
+    g.label = lab
+    g.x_c = x_c
+    g.half = half
+    g.y_bot = y_bot
+    g.sp = sp
+    g.level_index = level_index
+    return g
 
 
-def drift_dna(cloud):
-    phase = [0.0]
+def hop_badge(scene, badge, new_level, run_time=0.6):
+    """Hop Hex up one rung on the corner badge, move gold, swap level label, pulse scale once."""
+    rung_y = lambda i: badge.y_bot + i * badge.sp
+    new_gold_pos = np.array([badge.x_c, rung_y(new_level), 0])
+    new_hex_pos = np.array([badge.x_c, rung_y(new_level) + badge.hex.height / 2 + 0.03, 0])
 
-    def update(group, dt):
-        phase[0] += dt
-        for i, (dot, (x, y)) in enumerate(zip(group, DNA_SEEDS)):
-            t = phase[0] * 1.4 + i * 1.1
-            dot.move_to(point(x + 0.14 * (np.sin(t) - np.sin(i * 1.1)),
-                              y + 0.19 * (np.cos(t) - np.cos(i * 1.1))))
+    new_lab = T(LEVEL_NAMES[new_level], size=32, color=GOLD, weight=BOLD)
+    if new_lab.width > 1.95:
+        new_lab.scale(1.95 / new_lab.width)
+    new_lab.move_to([badge.x_c + badge.half + 0.22, rung_y(new_level), 0], aligned_edge=LEFT)
+    if new_lab.get_top()[1] > 3.55:
+        new_lab.shift(DOWN * (new_lab.get_top()[1] - 3.55))
+    new_lab.layout_ok = True
 
-    cloud.add_updater(update)
-
-
-def pulse_arc(start, end):
-    return ParametricFunction(
-        lambda u: interpolate(start, end, u) + UP * 0.16 * np.sin(4 * PI * u),
-        t_range=(0, 1, 0.025), color=BLUE, stroke_width=4,
+    old_lab = badge.label
+    anchor = badge.get_center()
+    scene.play(
+        badge.hex.animate(path_arc=-1.0).move_to(new_hex_pos),
+        badge.gold.animate.move_to(new_gold_pos),
+        swap(old_lab, new_lab, run_time=run_time),
+        run_time=run_time,
+        rate_func=smooth,
+    )
+    badge.remove(old_lab)
+    badge.add(new_lab)
+    badge.label = new_lab
+    badge.level_index = new_level
+    scene.play(
+        badge.animate.scale(1.18, about_point=anchor),
+        run_time=0.14,
+        rate_func=there_and_back,
     )
 
 
-def sweep_pulses(scene, y, seconds=1.1):
-    arcs = [pulse_arc(point(-0.87, y + d), point(0.98, y + d)) for d in (-0.22, 0.22)]
-    scene.play(LaggedStart(*(Succession(Create(arc), FadeOut(arc)) for arc in arcs),
-                           lag_ratio=0.75), run_time=seconds)
+def make_dish_cells(n, radius=1.55, seed=7, cell_r=0.22, center=ORIGIN):
+    """Deterministic, non-overlapping schematic cells inside a dish circle."""
+    rng = np.random.default_rng(seed)
+    pts = []
+    max_r = radius - cell_r * 1.45
+    attempts = 0
+    while len(pts) < n and attempts < 4000:
+        attempts += 1
+        ang = rng.uniform(0, TAU)
+        rr = max_r * np.sqrt(rng.uniform(0.0, 1.0))
+        cand = np.array([rr * np.cos(ang), rr * np.sin(ang), 0.0])
+        if all(np.linalg.norm(cand - p) >= cell_r * 2.25 for p in pts):
+            pts.append(cand)
+    cells = VGroup()
+    c_arr = np.array(center, dtype=float)
+    for p in pts:
+        outer = Circle(radius=cell_r, color=CELL_GRAY, stroke_width=3.0,
+                       fill_color=CELL_GRAY, fill_opacity=0.26)
+        nuc = Circle(radius=cell_r * 0.36, color=GREY, stroke_width=1.8,
+                     fill_color=GREY, fill_opacity=0.34)
+        cells.add(VGroup(outer, nuc).move_to(c_arr + p))
+    return cells
 
 
-def repaint(scene, walls, stage, seconds, close=False):
-    walls.clear_updaters()
-    scene.play(Transform(walls, tube(stage, close)), run_time=seconds)
-    animate_tissue(walls, stage)
+def make_dish(n, radius=1.55, seed=7, cell_r=0.22, center=ORIGIN, rim_color=CELL_GRAY, label=None, label_pos=UP):
+    """A schematic culture dish with rim, faint base tint, deterministic cells, and optional label."""
+    c_arr = np.array(center, dtype=float)
+    rim = Circle(radius=radius, color=rim_color, stroke_width=3.8, fill_color="#1c2230", fill_opacity=0.95).move_to(c_arr)
+    inner_rim = Circle(radius=radius - 0.08, color=GREY, stroke_width=1.4, stroke_opacity=0.5).move_to(c_arr)
+    cells = make_dish_cells(n, radius=radius - 0.1, seed=seed, cell_r=cell_r, center=c_arr)
+    g = VGroup(rim, inner_rim, cells)
+    g.rim = rim
+    g.cells = cells
+    g.label_mob = None
+    if label:
+        lb = T(label, size=28, color=TEXT, weight=BOLD).next_to(rim, label_pos, buff=0.22)
+        g.add(lb)
+        g.label_mob = lb
+    return g
 
 
-def domain_border(side, index=3, color=TEXT):
-    scale = 1.08 * side
-    return Line(point(INNER[index] * scale, row_y(index, True)),
-                point(OUTER[index] * scale, row_y(index, True)),
-                color=color, stroke_width=4)
+def make_dna_strip(width=3.4, height=0.34, center=ORIGIN, teal_index=2, include_teal=True):
+    """Segmented schematic DNA strip: 5 segments, one is the TEAL chosen gene (optional)."""
+    n_seg = 5
+    gap = 0.08
+    seg_w = (width - gap * (n_seg - 1)) / n_seg
+    backbone = Line(LEFT * (width / 2 + 0.18), RIGHT * (width / 2 + 0.18), color=GREY, stroke_width=3.5)
+    segs = VGroup()
+    teal_seg = None
+    for i in range(n_seg):
+        x = -width / 2 + seg_w / 2 + i * (seg_w + gap)
+        if i == teal_index and include_teal:
+            col, op = DNA_TEAL, 0.35
+            s = RoundedRectangle(corner_radius=0.06, width=seg_w, height=height,
+                                 stroke_color=col, stroke_width=3.0, fill_color=col, fill_opacity=op)
+            teal_seg = s
+        elif i == teal_index and not include_teal:
+            # Empty gap placeholder when gene is excised
+            s = DashedVMobject(RoundedRectangle(corner_radius=0.06, width=seg_w, height=height,
+                                                stroke_color=GREY, stroke_width=1.8), num_dashes=10)
+        else:
+            col, op = OTHER_GENE, 0.28
+            s = RoundedRectangle(corner_radius=0.06, width=seg_w, height=height,
+                                 stroke_color=col, stroke_width=2.0, fill_color=col, fill_opacity=op)
+        s.move_to([x, 0, 0])
+        segs.add(s)
+    g = VGroup(backbone, segs).move_to(center)
+    g.backbone = backbone
+    g.segs = segs
+    g.teal_seg = teal_seg
+    return g
 
 
-def domain_labels():
-    return VGroup(side_label("Floor plate", -5.12, -2.17, GREEN),
-                  side_label("p3 · Nkx2.2", -5.12, -1.13, PURPLE),
-                  side_label("pMN · Pax6", -5.12, 0.75, TEAL))
+def make_zoomed_cell(center=ORIGIN, radius=2.15, nuc_radius=1.18, dna_width=2.0, include_teal=True):
+    """Large schematic cell with nucleus and segmented DNA strip inside."""
+    c_arr = np.array(center, dtype=float)
+    membrane = Circle(radius=radius, color=CELL_GRAY, stroke_width=4.4,
+                      fill_color=CELL_GRAY, fill_opacity=0.14).move_to(c_arr)
+    nucleus = Circle(radius=nuc_radius, color=GREY, stroke_width=2.8,
+                     fill_color="#1f2738", fill_opacity=0.92).move_to(c_arr + LEFT * 0.1 + UP * 0.05)
+    dna = make_dna_strip(width=dna_width, height=0.28, center=nucleus.get_center(), include_teal=include_teal)
+    g = VGroup(membrane, nucleus, dna)
+    g.membrane = membrane
+    g.nucleus = nucleus
+    g.dna = dna
+    return g
 
 
-def inhibition():
-    y = row_y(3, True)
-    arrows = VGroup()
-    for x, direction, color in ((-2.70, UP, PURPLE), (-1.67, DOWN, TEAL)):
-        end = point(x, y) + direction * 0.40
-        start = point(x, y) - direction * 0.40
-        arrows.add(VGroup(Line(start, end, color=color, stroke_width=4),
-                          Line(end + LEFT * 0.13, end + RIGHT * 0.13, color=color, stroke_width=4)))
-    return arrows
+def make_dna_loop(radius=0.22, has_teal=True, center=ORIGIN):
+    """Schematic plasmid DNA loop with optional TEAL chosen-gene arc."""
+    ring = Circle(radius=radius, color=GREY, stroke_width=3.2).move_to(center)
+    g = VGroup(ring)
+    if has_teal:
+        arc = Arc(radius=radius, start_angle=0.25, angle=1.45, color=DNA_TEAL, stroke_width=5.6).move_arc_center_to(center)
+        g.add(arc)
+        g.teal_arc = arc
+    else:
+        g.teal_arc = None
+    g.ring = ring
+    return g
 
 
-def right_factor():
-    return VGroup(*(factor_dot(PURPLE, 0.105).move_to(point(x, y))
-                    for x, y in ((1.58, 0.03), (2.12, 0.33), (1.84, 0.75), (2.72, 0.86))))
+def make_amber_dots(positions, radius=0.085):
+    """Small AMBER protein dots at given positions."""
+    return VGroup(*[
+        Dot(np.array(p, dtype=float), radius=radius, color=PROTEIN_AMBER)
+        for p in positions
+    ])
 
 
-def predict_card():
-    return question_card(QUESTION, y=3.15, size=36, max_w=10.4)
+def make_electrode(x, y_top=2.3, y_bot=-2.3, width=0.22):
+    bar = RoundedRectangle(corner_radius=0.06, width=width, height=y_top - y_bot,
+                           stroke_color=TEXT, stroke_width=2.2,
+                           fill_color="#2a3140", fill_opacity=0.95)
+    bar.move_to([x, (y_top + y_bot) / 2, 0])
+    return bar
 
 
-def tissue_patch(color=INACTIVE, receptor=False):
-    """Two adjacent membrane cartoons for a receptor-controlled response."""
-    tissue = VGroup()
-    for index in range(2):
-        x = (index - 0.5) * 1.56
-        cell = RoundedRectangle(width=1.49, height=1.65, corner_radius=0.32,
-                                stroke_color=MEMBRANE, stroke_width=2.4,
-                                fill_color=color, fill_opacity=1).move_to(point(x, 0))
-        nucleus = Ellipse(width=0.37, height=0.23, stroke_width=0,
-                          fill_color=TEXT, fill_opacity=0.3).move_to(point(x, -0.28))
-        nucleus.set_z_index(1)
-        body = VGroup(cell, nucleus)
-        if receptor:
-            notch = VMobject(stroke_color=BLUE, stroke_width=6)
-            notch.set_points_as_corners([point(x - 0.21, 0.99), point(x - 0.21, 0.74),
-                                        point(x + 0.21, 0.74), point(x + 0.21, 0.99)])
-            notch.set_z_index(2)
-            body.add(notch)
-        tissue.add(body)
-    return tissue
+def make_dimmer_dial(tracker, center, radius=0.78):
+    """Schematic rotary dimmer dial (0..1) paired with an AMBER lamp whose glow is driven by tracker."""
+    c = np.array(center, dtype=float)
+    base = Circle(radius=radius, color=GREY, stroke_width=3.0, fill_color="#181c26", fill_opacity=0.95).move_to(c)
+    track = Arc(radius=radius * 0.78, start_angle=PI * 1.25, angle=-PI * 1.5, arc_center=c,
+                stroke_color=OTHER_GENE, stroke_width=6.0)
+    arc = always_redraw(lambda: Arc(
+        radius=radius * 0.78,
+        start_angle=PI * 1.25,
+        angle=-PI * 1.5 * max(0.01, min(1.0, tracker.get_value())),
+        arc_center=c,
+        stroke_color=PROTEIN_AMBER,
+        stroke_width=6.5,
+    ))
+    knob = always_redraw(lambda: Line(
+        c,
+        c + radius * 0.62 * np.array([
+            np.cos(PI * 1.25 - PI * 1.5 * max(0.0, min(1.0, tracker.get_value()))),
+            np.sin(PI * 1.25 - PI * 1.5 * max(0.0, min(1.0, tracker.get_value()))),
+            0.0,
+        ]),
+        color=TEXT,
+        stroke_width=4.5,
+    ))
+    lamp_c = c + UP * (radius + 0.68)
+    lamp_ring = Circle(radius=0.34, color=GREY, stroke_width=2.5, fill_color="#181c26", fill_opacity=1.0).move_to(lamp_c)
+    lamp_fill = always_redraw(lambda: Circle(
+        radius=0.30,
+        stroke_width=0,
+        fill_color=PROTEIN_AMBER,
+        fill_opacity=0.05 + 0.90 * max(0.0, min(1.0, tracker.get_value())),
+    ).move_to(lamp_c))
+    lab_off = T("OFF", size=22, color=GREY).move_to(c + LEFT * 0.68 + DOWN * 1.04)
+    lab_on = T("ON", size=22, color=PROTEIN_AMBER).move_to(c + RIGHT * 0.68 + DOWN * 1.04)
+    g = VGroup(base, track, arc, knob, lamp_ring, lamp_fill, lab_off, lab_on)
+    return g
 
 
-class S01Hook(SpokenScene):
-    def construct(self):
-        walls = tube("hook")
-        stripe = VGroup(*(factor_dot(PURPLE, 0.09).move_to(point(-1.76 - 0.31 * i, -0.24 + 0.14 * i))
-                          for i in range(4)))
-        self.add(walls, stripe, scope_tag())
-        animate_tissue(walls, "hook")
-        for i, dot in enumerate(stripe):
-            bob(dot, amp=0.10, speed=2.1, seed=i)
-        self.at("Does it command")
-        mark = T("?", 88, GOLD).move_to(point(-4.85, 0.10))
-        self.play(FadeIn(mark, shift=UP * 0.22), run_time=0.65)
-        self.at("cannot separate")
-        cause = side_label("Cause?", -5.10, 0.64, GOLD)
-        marker = side_label("Label?", -5.10, -0.55)
-        self.play(FadeOut(mark), run_time=0.30)
-        self.play(FadeIn(cause, shift=UP * 0.22), FadeIn(marker, shift=DOWN * 0.22), run_time=0.65)
-        self.at("To test its power")
-        moving = factor_dot(PURPLE).move_to(stripe[2])
-        track = CubicBezier(moving.get_center(), point(-1.30, 1.37),
-                            point(1.22, 1.37), point(2.00, -0.02))
-        self.play(FadeOut(cause), FadeOut(marker), MoveAlongPath(moving, track), run_time=2.0)
-        self.finish()
-
-
-class S02Title(TitleCard):
-    LESSON = "Misexpression, electroporation and gain-of-function tests"
-    TITLE = "Putting a Gene in the Wrong Place"
-
-    def construct(self):
-        walls = tube("hook").set_opacity(0.10)
-        lesson = T(self.LESSON, 28, BLUE)
-        title = fit_text(self.TITLE, max_w=11.15, size=53, min_size=38, font=TITLE_FONT)
-        stack = VGroup(lesson, title).arrange(DOWN, buff=0.24)
-        self.add(walls, stack.shift(DOWN * 0.08))
-        animate_tissue(walls, "hook")
-        self.play(stack.animate.shift(UP * 0.08), run_time=0.40)
-        self.wait(1.60)
-
-
-class S03Misexpression(SpokenScene):
-    def construct(self):
-        walls = tube("hook")
-        signal = factor_dot(PURPLE).move_to(point(2, -0.02))
-        self.add(walls, signal)
-        bob(signal, amp=0.11)
-        self.at("Making a protein")
-        repaint(self, walls, "moved", 2.55)
-        self.at("is called misexpression")
-        term = side_label("Misexpression", 5.04, 0.48, PURPLE)
-        self.play(FadeIn(term), run_time=0.50)
-        self.at("To test a gene")
-        self.play(FadeOut(term), FadeOut(signal), run_time=0.52)
-        repaint(self, walls, "neutral", 0.84)
-        pipette = Polygon(point(-0.48, 3.48), point(0.03, 3.56), point(0.16, 1.32),
-                          point(0.08, 0.83), point(-0.04, 1.30), color=BLUE,
-                          stroke_width=2, fill_color=BLUE, fill_opacity=0.30)
-        self.at("researchers inject")
-        self.play(FadeIn(pipette, shift=DOWN * 0.37), run_time=0.65)
-        cloud = dna_cloud()
-        self.play(LaggedStart(*(GrowFromPoint(dot, point(0.08, 0.83)) for dot in cloud),
-                               lag_ratio=0.15), run_time=1.85)
-        self.add(cloud)
-        drift_dna(cloud)
-        self.at("At first")
-        self.play(FadeOut(pipette, shift=UP * 0.19), run_time=0.8)
-        label = side_label("DNA in\nthe canal", 5.0, 0.27, ORANGE)
-        self.play(FadeIn(label), run_time=0.6)
-        self.finish()
-
-
-class S04Electroporation(SpokenScene):
-    def construct(self):
-        walls, cloud = tube(), dna_cloud()
-        label = side_label("DNA in\nthe canal", 5.0, 0.27, ORANGE)
-        self.add(walls, cloud, label)
-        drift_dna(cloud)
-        animate_tissue(walls, "neutral")
-        self.at("brief electric pulses")
-        self.play(FadeOut(label), run_time=0.20)
-        sweep_pulses(self, -0.05, seconds=0.88)
-        self.at("push DNA into")
-        cloud.clear_updaters()
-        targets = (point(1.49, 0.44), point(1.75, -0.07), point(2.00, -0.45),
-                   point(2.04, 0.93), point(2.55, 0.24), point(2.06, -0.71), point(1.49, -0.92))
-        self.play(LaggedStart(*(dot.animate.move_to(dest) for dot, dest in zip(cloud, targets)),
-                               lag_ratio=0.14), run_time=2.32)
-        self.at("That is electroporation")
-        term = side_label("Electroporation", 5.03, 0.30, BLUE)
-        self.play(FadeIn(term), run_time=0.60)
-        self.at("makes the protein")
-        self.play(FadeOut(term), FadeOut(cloud), run_time=0.42)
-        repaint(self, walls, "pulsed", 1.25)
-        pulsed = side_label("Electroporated\nside", 5.14, 0.24, YELLOW)
-        control = side_label("Control side", -5.14, 0.24)
-        self.play(FadeIn(pulsed), run_time=0.45)
-        self.at("untouched control")
-        self.play(FadeIn(control), run_time=0.55)
-        self.at("Adding a factor elsewhere")
-        added = factor_dot().move_to(point(2.12, 0.23))
-        self.play(GrowFromCenter(added), run_time=0.62)
-        bob(added, amp=0.13)
-        self.at("tests sufficiency")
-        banner = caption("Tests sufficiency: what it can impose", 32, GOLD, y=-3.15)
-        self.play(FadeIn(banner, shift=UP * 0.10), run_time=0.78)
-        self.finish()
-
-
-class S05PredictQ(SpokenScene):
-    def construct(self):
-        walls = tube("pulsed")
-        animate_tissue(walls, "pulsed")
-        pulsed = side_label("Electroporated\nside", 5.14, 0.24, YELLOW)
-        control = side_label("Control side", -5.14, 0.24)
-        banner = caption("Tests sufficiency: what it can impose", 32, GOLD, y=-3.15)
-        added = factor_dot().move_to(point(2.12, 0.23))
-        self.add(walls, pulsed, control, banner, added)
-        self.at("Predict a result")
-        walls.clear_updaters()
-        self.play(FadeOut(VGroup(pulsed, control, banner, added)), run_time=0.42)
-        upper_rows = VGroup(*(row for side in walls for row in side[7:]))
-        self.play(FadeOut(upper_rows), run_time=0.52)
-        lower_rows = VGroup(*(VGroup(*side[:7]) for side in walls))
-        self.remove(walls)
-        self.add(lower_rows)
-        self.play(Transform(lower_rows, tube("floor", close=True)), run_time=1.42)
-        animate_tissue(lower_rows, "floor")
-        floor, p3, pmn = domain_labels()
-        self.at("the floor plate")
-        self.play(FadeIn(floor), run_time=0.5)
-        self.at("stripe p3 makes")
-        repaint(self, lower_rows, "p3", 1.10, close=True)
-        self.play(FadeIn(p3), run_time=0.52)
-        self.at("The stripe above")
-        repaint(self, lower_rows, "pMN", 1.40, close=True)
-        borders = VGroup(domain_border(-1), domain_border(1))
-        self.play(Create(borders), run_time=0.60)
-        self.at("a low level of")
-        self.play(FadeIn(pmn), run_time=0.60)
-        self.at("Each factor switches")
-        blunt = inhibition()
-        self.play(LaggedStart(*(GrowFromCenter(a) for a in blunt), lag_ratio=0.35), run_time=1.36)
-        self.at("Now pulse it into")
-        self.play(FadeOut(blunt), run_time=0.35)
-        sweep_pulses(self, 0.50)
-        dots = right_factor()
-        self.play(LaggedStart(*(GrowFromPoint(dot, point(0.76, 0.50)) for dot in dots),
-                               lag_ratio=0.16), run_time=1.52)
-        self.at("What happens to")
-        self.play(FadeIn(predict_card()), run_time=0.60)
-        self.finish()
-
-
-class S06PredictPause(Scene):
-    def construct(self):
-        self.camera.background_color = BG
-        self.add(tube("pMN", close=True), domain_labels(), domain_border(-1),
-                 domain_border(1), right_factor(), predict_card())
-        self.wait(float(os.environ["KX_DURATION"]))
-
-
-class S07PredictAnswer(SpokenScene):
-    def construct(self):
-        walls = tube("pMN", close=True)
-        left, right = domain_border(-1), domain_border(1)
-        dots, names, q = right_factor(), domain_labels(), predict_card()
-        self.add(walls, names, left, right, dots, q)
-        animate_tissue(walls, "pMN", sides=(1,), strength=0.13)
-        self.at("On the pulsed right")
-        self.play(FadeOut(q), run_time=0.68)
-        nk = side_label("Nkx2.2", 5.14, 0.46, PURPLE)
-        self.play(FadeIn(nk), run_time=0.55)
-        self.at("switches pac")
-        walls.clear_updaters()
-        muted = walls.copy()
-        for row in (3, 4):
-            for tile, nucleus in muted[1][row]:
-                tile.set_fill(INACTIVE)
-        self.play(Transform(walls, muted), FadeOut(dots), run_time=1.65)
-        self.at("The border shifts")
-        right_shifted = domain_border(1, index=5)
-        self.play(Transform(walls, tube("shifted", close=True)),
-                  Transform(right, right_shifted), run_time=2.46)
-        animate_tissue(walls, "shifted", sides=(1,), strength=0.145)
-        self.at("Meanwhile the untouched")
-        reference = DashedLine(left.get_start(), domain_border(1).get_end(),
-                               dash_length=0.15, color=TEXT, stroke_width=2.4)
-        self.play(Create(reference), run_time=1.75)
-        control = side_label("Same-embryo\ncontrol", -5.12, 1.70)
-        self.at("in the same embryo")
-        self.play(FadeIn(control), run_time=0.7)
-        self.at("Brisco and colleagues")
-        tag = caption("Chick neural tube", 29, GREY, y=-3.12)
-        self.play(FadeIn(tag), run_time=0.55)
-        pulse(right, base=4.3, amp=1.7, speed=2.5)
-        self.finish()
-
-
-def other_tissue():
-    return tissue_patch().scale(1.26).move_to(point(3.59, -0.13))
-
-
-def context_controls():
-    wall = tube("shifted", close=True).scale(0.73).move_to(point(-3.50, -0.12))
-    remote = other_tissue()
-    signal = factor_dot(PURPLE).move_to(point(4.26, 0.48))
-    name = side_label("Other tissue", 3.59, 1.47)
-    note = caption("Can impose ≠ normal need", 33, RED, y=-3.15)
-    return wall, remote, signal, name, note
-
-
-class S08LimitsContext(SpokenScene):
-    def construct(self):
-        walls = tube("shifted", close=True)
-        left, right = domain_border(-1), domain_border(1, 5)
-        reference = DashedLine(left.get_start(), domain_border(1).get_end(),
-                               dash_length=0.15, color=TEXT, stroke_width=2.4)
-        names = VGroup(domain_labels(), side_label("Same-embryo\ncontrol", -5.12, 1.70),
-                       side_label("Nkx2.2", 5.14, 0.46, PURPLE),
-                       caption("Chick neural tube", 29, GREY, y=-3.12))
-        inset, remote, transfer, other, note = context_controls()
-        self.add(walls, left, right, reference, names)
-        self.at("misexpression can mislead")
-        self.play(FadeOut(VGroup(names, reference)), run_time=0.55)
-        self.play(Transform(walls, inset), FadeOut(left), FadeOut(right), run_time=1.52)
-        animate_tissue(walls, "shifted", strength=0.14)
-        detail = RoundedRectangle(width=4.36, height=3.38, corner_radius=0.79,
-                                  stroke_color=MEMBRANE, stroke_width=3,
-                                  fill_color=SLATE, fill_opacity=1).move_to(point(3.59, -0.13))
-        helpers = VGroup(
-            RoundedRectangle(width=0.53, height=0.25, corner_radius=0.08, stroke_width=0,
-                             fill_color=GREY, fill_opacity=0.55).move_to(point(2.65, 0.21)),
-            Circle(radius=0.20, stroke_width=0, fill_color=GREY,
-                   fill_opacity=0.55).move_to(point(3.77, 0.61)),
-            RoundedRectangle(width=0.29, height=0.48, corner_radius=0.08, stroke_width=0,
-                             fill_color=GREY, fill_opacity=0.55).move_to(point(4.36, -0.62)),
+def make_stopwatch(tracker, center=ORIGIN, radius=0.46):
+    """Analog stopwatch with NO numbers; sweeping hand driven by tracker (0..1)."""
+    c = np.array(center, dtype=float)
+    face = Circle(radius=radius, color=TEXT, stroke_width=3.0, fill_color="#161b25", fill_opacity=0.95).move_to(c)
+    stem = Rectangle(width=0.14, height=0.14, color=TEXT, stroke_width=2.0, fill_color=TEXT, fill_opacity=0.8).next_to(face, UP, buff=0.0)
+    ticks = VGroup(*[
+        Line(
+            c + (radius - 0.11) * np.array([np.cos(a), np.sin(a), 0]),
+            c + (radius - 0.03) * np.array([np.cos(a), np.sin(a), 0]),
+            color=GREY, stroke_width=2.0,
         )
-        signal = factor_dot(PURPLE, 0.19).move_to(point(3.55, -0.30))
-        self.at("A factor is sufficient")
-        self.play(FadeIn(detail), FadeIn(helpers), run_time=0.84)
-        self.play(GrowFromCenter(signal), run_time=0.80)
-        bob(signal, amp=0.22, speed=1.65)
-        machinery = fit_text("Existing cell machinery", max_w=4.2, size=31,
-                             min_size=28, color=GOLD).move_to(point(3.59, 2.12))
-        self.at("using their existing")
-        self.play(LaggedStart(*(helper.animate.set_fill(GOLD, 1) for helper in helpers),
-                              lag_ratio=0.25, run_time=1.4),
-                  FadeIn(machinery, run_time=0.60))
-        self.at("Shifting a border")
-        self.play(FadeOut(machinery), FadeOut(helpers), FadeOut(signal), run_time=0.55)
-        self.play(ReplacementTransform(detail, remote), run_time=1.04)
-        self.play(FadeIn(other), run_time=0.53)
-        start = point(-2.22, 0.19)
-        path = CubicBezier(start, point(-0.85, 1.3), point(2.3, 1.14), transfer.get_center())
-        transfer.move_to(start)
-        self.play(MoveAlongPath(transfer, path), run_time=2.22)
-        bob(transfer, amp=0.19, speed=1.7)
-        self.at("Nor does it prove")
-        caution = T("!", 39, RED, weight=BOLD).move_to(point(-4.05, -3.15))
-        self.play(FadeIn(note), FadeIn(caution), run_time=0.7)
-        self.finish()
+        for a in np.linspace(0, TAU, 8, endpoint=False)
+    ])
+    hand = always_redraw(lambda: Line(
+        c,
+        c + (radius - 0.14) * np.array([
+            np.cos(PI / 2 - TAU * tracker.get_value()),
+            np.sin(PI / 2 - TAU * tracker.get_value()),
+            0.0,
+        ]),
+        color=GOLD, stroke_width=3.8,
+    ))
+    dot = Dot(c, radius=0.045, color=TEXT)
+    return VGroup(stem, face, ticks, hand, dot)
 
 
-def comparison():
-    panels = TwoPanel("Gain and loss", "Pathway test", colors=(GOLD, BLUE),
-                      top=2.85, bottom=-2.56, width=12.4)
-    x1, x2 = (panels.area(side)[0][0] for side in ("left", "right"))
-    gain = tissue_patch(receptor=True).move_to(point(x1 + 0.35, 0.73))
-    loss = tissue_patch(receptor=True).move_to(point(x1 + 0.35, -1.40))
-    pathway = tissue_patch().scale(1.30).move_to(point(x2, -0.02))
-    return panels, gain, loss, pathway
-
-
-class S09ControlsPathway(SpokenScene):
+# ------------------------------------------------------------------ scenes
+class S00Hook(SpokenScene):
     def construct(self):
-        walls, remote, signal, name, note = context_controls()
-        caution = T("!", 39, RED, weight=BOLD).move_to(point(-4.05, -3.15))
-        self.add(walls, remote, signal, name, note, caution)
-        self.at("Paired controls")
-        self.play(FadeOut(VGroup(name, note, caution, signal)), run_time=0.42)
-        panels, gain, loss, pathway = comparison()
-        self.play(ReplacementTransform(walls, VGroup(gain, loss)),
-                  ReplacementTransform(remote, pathway), FadeIn(panels), run_time=1.65)
-        self.at("To test necessity")
-        add = factor_dot().move_to(point(-3.0, 1.70))
-        self.play(FadeIn(add, shift=DOWN * 0.34), run_time=0.58)
-        self.play(LaggedStart(*(cell[0].animate.set_fill(FLOOR) for cell in gain),
-                               lag_ratio=0.36), run_time=1.10)
-        for index, cell in enumerate(gain):
-            surface_light(cell[0], rate=1.7 + 0.9 * index, strength=0.42, highlight=GREEN)
-        plus = T("+ Gain", 29, GREEN).move_to(point(-5.40, 0.73))
-        minus = T("− Loss", 29, RED).move_to(point(-5.36, -1.40))
-        self.at("pair gain with loss")
-        self.play(FadeIn(plus), FadeIn(minus), run_time=0.72)
-        self.at("or block its receptor")
-        cap = RoundedRectangle(width=0.64, height=0.22, corner_radius=0.10,
-                               fill_color=RED, fill_opacity=1, stroke_width=0)
-        cap.move_to(loss[0][2].get_center() + UP * 0.16)
-        cap.set_z_index(3)
-        self.play(FadeIn(cap, shift=DOWN * 0.45), run_time=0.82)
-        self.at("To verify the pathway")
-        receptors = tissue_patch(receptor=True).scale(1.30).move_to(pathway)
-        notches = VGroup(*(cell[2] for cell in receptors))
-        self.play(FadeIn(notches), run_time=0.60)
-        self.at("repeat delivery")
-        cue = factor_dot().move_to(point(1.37, 1.37))
-        travel = CubicBezier(cue.get_center(), point(2.19, 1.67),
-                             point(3.82, 1.55), point(4.70, 0.88))
-        self.play(FadeOut(notches, shift=UP * 0.18), run_time=0.65)
-        self.play(MoveAlongPath(cue, travel), run_time=2.65)
-        self.at("If nothing happens there")
-        result = T("No receptor, no effect", 31, BLUE).move_to(point(3.15, -1.83))
-        self.play(FadeIn(result), run_time=0.68)
-        bob(cue, amp=0.24, speed=1.8)
+        dish = make_dish(16, radius=2.65, seed=11, cell_r=0.30, center=ORIGIN)
+        tag = scope_tag("schematic")
+        self.add(dish, tag)
+
+        # Highlight several cells gently as "use many genes at once"
+        self.at("many genes")
+        zoom_cell = make_zoomed_cell(center=ORIGIN, radius=2.35, nuc_radius=1.38, dna_width=2.35)
+        self.play(
+            FadeOut(dish, scale=1.35),
+            FadeIn(zoom_cell, scale=0.72),
+            run_time=1.35,
+            rate_func=smooth,
+        )
+
+        # Briefly illuminate the non-chosen gene segments to show multiple genes in use
+        other_hl = VGroup(*[
+            s.copy().set_stroke(color=TEXT, width=3.5)
+            for i, s in enumerate(zoom_cell.dna.segs) if i != 2
+        ])
+        self.play(Create(other_hl), run_time=0.65)
+        self.play(FadeOut(other_hl), run_time=0.4)
+
+        self.at("single gene")
+        ts = zoom_cell.dna.teal_seg
+        outline = SurroundingRectangle(ts, color=DNA_TEAL, stroke_width=4.0, buff=0.07, corner_radius=0.08)
+        off_lab = T("Gene off", size=28, color=DNA_TEAL, weight=BOLD).next_to(ts, DOWN, buff=0.45)
+        self.play(Create(outline), FadeIn(off_lab, shift=UP * 0.1), run_time=0.65)
+
+        self.at("can do")
+        qmark = T("?", size=68, color=GOLD, weight=BOLD).next_to(zoom_cell.membrane, RIGHT, buff=0.55)
+        self.play(FadeIn(qmark, scale=0.8), run_time=0.45)
         self.finish()
 
 
-def silhouette(points, color, outline=MEMBRANE, width=3):
-    path = VMobject(fill_color=color, fill_opacity=1, stroke_color=outline, stroke_width=width)
-    path.set_points_smoothly([point(x, y) for x, y in [*points, points[0]]])
-    return path
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "Misexpression and Gain-of-Function Tests"
 
 
-def surface_light(surface, rate=2.0, strength=0.22, highlight=MEMBRANE):
-    """Gently vary the illumination on a tissue surface during the spoken hold."""
-    base = surface.get_fill_color()
-    highlight = ManimColor(highlight)
-    phase = [0.0]
-
-    def update(mob, dt):
-        phase[0] += dt
-        amount = strength * (1 - np.cos(rate * phase[0]))
-        mob.set_fill(interpolate_color(base, highlight, amount))
-
-    surface.add_updater(update)
-
-
-BRAIN_CONTOUR = ((-4.5, -0.62), (-4.35, 0.62), (-3.39, 1.51), (-2.3, 1.56),
-                 (-1.52, 0.92), (-0.76, 1.50), (0.43, 1.64), (1.51, 0.69),
-                 (2.55, 0.26), (4.65, -0.24), (4.73, -1.18), (2.52, -1.25),
-                 (0.80, -1.56), (-1.22, -1.40), (-3.05, -1.82), (-4.03, -1.39))
-FOLD_START = ((-0.80, 1.19), (-0.60, 1.54), (-0.20, 1.69), (0.27, 1.74),
-              (0.73, 1.50), (0.97, 1.24), (0.63, 0.97), (-0.15, 0.87))
-FOLD_END = ((-1.48, 0.99), (-1.62, 1.68), (-1.20, 2.16), (-0.70, 1.78),
-            (-0.44, 2.47), (0.03, 2.49), (0.40, 1.97), (0.74, 2.55),
-            (1.19, 2.37), (1.27, 1.69), (1.77, 1.96), (2.06, 1.40),
-            (1.70, 0.76), (0.80, 0.53), (-0.24, 0.51), (-0.98, 0.73))
-
-
-def brain_tube():
-    outline = silhouette(BRAIN_CONTOUR, SLATE)
-    inner = silhouette(BRAIN_CONTOUR, BG, MEMBRANE, 1.4).scale(0.79).stretch(0.51, 1)
-    inner.shift(point(0.05, -0.33))
-    return VGroup(outline, inner)
-
-
-def brain_fold(folded):
-    return silhouette(FOLD_END if folded else FOLD_START, "#8D6E30", YELLOW, 3)
-
-
-def brain_history():
-    return caption("2001 · Midbrain to cerebellum", 33, GOLD, y=-3.09)
-
-
-class S10UnlockedPattern(SpokenScene):
+class S02G7Add(SpokenScene):
     def construct(self):
-        walls = tube("shh")
-        self.add(walls, scope_tag())
-        animate_tissue(walls, "shh")
-        self.at("In 1993")
-        year = caption("1993", 33, GOLD, y=-3.12)
-        self.play(FadeIn(year), run_time=0.63)
-        self.at("forced sonic hedgehog")
-        shh = factor_dot(radius=0.14).move_to(point(2.09, 0.88))
-        shh_path = CubicBezier(point(0.05, 1.22), point(0.72, 1.81),
-                                 point(1.38, 1.44), shh.get_center())
-        shh.move_to(shh_path.get_start())
-        self.play(MoveAlongPath(shh, shh_path), run_time=1.42)
-        label = side_label("Shh", 5.0, 0.94, YELLOW)
-        self.play(FadeIn(label), run_time=0.54)
-        bob(shh, amp=0.17, speed=1.8)
-        self.at("floor plate genes")
-        repaint(self, walls, "induced", 1.36)
-        history = caption("1993 · Floor-plate genes", 33, GREEN, y=-3.12)
-        self.play(swap(year, history), run_time=0.82)
-        self.at("In 2001")
-        self.play(FadeOut(VGroup(label, shh)), run_time=0.45)
-        tag = caption("2001", 33, GOLD, y=-3.09)
-        body = brain_tube()
-        walls.clear_updaters()
-        self.play(ReplacementTransform(walls, body), swap(history, tag), run_time=2.16)
-        surface_light(body[0])
-        self.at("misexpressed fgf8b")
-        patch = brain_fold(False)
-        self.play(GrowFromCenter(patch), run_time=0.90)
-        fgf = side_label("FGF8b", 0, 2.55, YELLOW)
-        self.play(FadeIn(fgf), run_time=0.65)
-        pulse(patch, base=3.3, amp=1.7, speed=2.0)
-        self.at("That signal could")
-        self.play(FadeOut(fgf), run_time=0.43)
-        patch.clear_updaters()
-        self.play(Transform(patch, brain_fold(True)), swap(tag, brain_history()), run_time=2.50)
-        pulse(patch, base=3.1, amp=1.2, speed=1.8)
+        badge = level_badge(0)
+        tag = scope_tag("schematic")
+        cell = make_zoomed_cell(center=LEFT * 1.15 + DOWN * 0.25, radius=2.15, nuc_radius=1.18, dna_width=2.05)
+        ts = cell.dna.teal_seg
+        off_lab = T("Gene off", size=24, color=DNA_TEAL, weight=BOLD).next_to(ts, DOWN, buff=0.14)
+        self.add(badge, tag, cell, off_lab)
+
+        # Beat 1: Misexpression
+        self.at("misexpression")
+        mis_lab = T("Misexpression", size=34, color=TEXT, weight=BOLD).move_to([0.9, 2.85, 0])
+        gene_hl = SurroundingRectangle(ts, color=DNA_TEAL, stroke_width=3.8, buff=0.06, corner_radius=0.08)
+        self.play(FadeIn(mis_lab, shift=DOWN * 0.1), Create(gene_hl), run_time=0.8)
+
+        # Bring in dimmer dial (still OFF) and start turning up as narration reaches "produce" / "protein"
+        self.at("produce")
+        dial_val = ValueTracker(0.0)
+        dimmer = make_dimmer_dial(dial_val, center=RIGHT * 3.25 + DOWN * 0.55, radius=0.78)
+        dot_coords = [
+            cell.get_center() + np.array([1.28, 0.72, 0]),
+            cell.get_center() + np.array([1.58, 0.35, 0]),
+            cell.get_center() + np.array([1.45, -0.15, 0]),
+            cell.get_center() + np.array([1.68, -0.58, 0]),
+            cell.get_center() + np.array([1.22, -0.88, 0]),
+            cell.get_center() + np.array([0.85, -1.25, 0]),
+            cell.get_center() + np.array([1.52, -1.08, 0]),
+        ]
+        # Dots appear strictly according to dial_val
+        live_dots = VGroup(*[
+            always_redraw(lambda i=i, p=p: Dot(
+                p, radius=0.095, color=PROTEIN_AMBER,
+                fill_opacity=1.0 if dial_val.get_value() >= (i + 1) / (len(dot_coords) + 1) else 0.0,
+            ))
+            for i, p in enumerate(dot_coords)
+        ])
+        arrow = Arrow(ts.get_top() + UP * 0.04, dot_coords[0] + LEFT * 0.14 + DOWN * 0.04,
+                      color=PROTEIN_AMBER, stroke_width=4.0, buff=0.05)
+        self.play(FadeOut(gene_hl), FadeIn(dimmer), run_time=0.55)
+
+        self.at("protein")
+        active_lab = T("Gene active", size=24, color=PROTEIN_AMBER, weight=BOLD).move_to(off_lab)
+        self.add(live_dots)
+        self.play(
+            GrowArrow(arrow),
+            dial_val.animate.set_value(0.38),
+            swap(off_lab, active_lab, run_time=0.85),
+            run_time=1.8,
+            rate_func=smooth,
+        )
+
+        # Turn dimmer switch further up
+        self.at("dimmer switch")
+        self.play(
+            dial_val.animate.set_value(0.88),
+            run_time=2.0,
+            rate_func=smooth,
+        )
+
+        # Beat 2: Gain of function (existing protein -> extra protein)
+        self.at("gain")
+        self.play(FadeOut(mis_lab), FadeOut(dimmer), FadeOut(arrow), run_time=0.55)
+        live_dots.clear_updaters()
+        for d in live_dots:
+            d.clear_updaters()
+        self.remove(live_dots)
+
+        self.at("making extra")
+        base_dots = make_amber_dots(dot_coords[:3], radius=0.095)
+        gof_lab = T("Gain of function", size=34, color=PROTEIN_AMBER, weight=BOLD).move_to([0.9, 2.85, 0])
+        dial_val2 = ValueTracker(0.32)
+        dimmer2 = make_dimmer_dial(dial_val2, center=RIGHT * 3.25 + DOWN * 0.55, radius=0.78)
+        extra_coords = dot_coords[3:] + [
+            cell.get_center() + np.array([1.05, 1.18, 0]),
+            cell.get_center() + np.array([1.72, 0.02, 0]),
+            cell.get_center() + np.array([0.45, -1.52, 0]),
+        ]
+        extra_dots = VGroup(*[
+            always_redraw(lambda i=i, p=p: Dot(
+                p, radius=0.095, color=PROTEIN_AMBER,
+                fill_opacity=1.0 if dial_val2.get_value() >= 0.38 + i * 0.09 else 0.0,
+            ))
+            for i, p in enumerate(extra_coords)
+        ])
+        self.play(FadeIn(base_dots), FadeIn(gof_lab), FadeIn(dimmer2), run_time=0.6)
+        self.add(extra_dots)
+        self.play(dial_val2.animate.set_value(1.0), run_time=2.4, rate_func=smooth)
+
+        # Beat 3: Clear back to original Gene off cell before next scene
+        self.at("watch what changes")
+        off_lab2 = T("Gene off", size=24, color=DNA_TEAL, weight=BOLD).move_to(active_lab)
+        self.play(
+            FadeOut(dimmer2),
+            FadeOut(base_dots),
+            FadeOut(extra_dots),
+            FadeOut(gof_lab),
+            swap(active_lab, off_lab2, run_time=0.65),
+            run_time=1.1,
+        )
         self.finish()
 
 
-SMOOTH_CORTEX = ((-4.15, -0.12), (-3.74, 0.70), (-2.53, 1.43), (-1.27, 1.80),
-                 (0, 1.91), (1.27, 1.80), (2.53, 1.43), (3.74, 0.70), (4.15, -0.12),
-                 (3.59, -0.45), (2.51, 0.15), (1.26, 0.48), (0, 0.60), (-1.26, 0.48),
-                 (-2.51, 0.15), (-3.59, -0.45))
-FOLDED_CORTEX = ((-4.78, -0.19), (-4.25, 0.94), (-3.62, 1.30), (-3.34, 0.72),
-                 (-2.77, 0.95), (-2.51, 2.02), (-1.94, 2.40), (-1.36, 1.94),
-                 (-1.18, 1.04), (-0.53, 1.27), (-0.35, 2.32), (0.19, 2.58),
-                 (0.65, 2.11), (0.85, 1.34), (1.51, 1.28), (1.90, 2.07),
-                 (2.54, 2.10), (3.04, 1.63), (3.19, 0.78), (3.72, 0.92),
-                 (4.25, 0.79), (4.81, -0.17), (4.40, -0.63), (3.90, 0.08),
-                 (3.27, -0.02), (2.59, 0.24), (2.36, 1.38), (1.98, 1.34),
-                 (1.63, 0.47), (0.80, 0.40), (0.23, 0.69), (0.13, 1.64),
-                 (-0.06, 1.79), (-0.26, 0.72), (-0.80, 0.26), (-1.58, 0.25),
-                 (-1.95, 1.47), (-2.16, 1.55), (-2.43, 0.50), (-3.27, -0.12),
-                 (-3.91, 0.37), (-4.43, -0.64))
-
-
-def cortex(folded=False):
-    return silhouette(FOLDED_CORTEX if folded else SMOOTH_CORTEX, "#48627D", BLUE)
-
-
-def progenitor(x, y, radius=0.37):
-    cell = Ellipse(width=2 * radius, height=2.4 * radius, stroke_color=MEMBRANE,
-                   stroke_width=2.2, fill_color=SLATE, fill_opacity=1)
-    nucleus = Dot(radius=0.36 * radius, color=MEMBRANE)
-    return VGroup(cell, nucleus).move_to(point(x, y))
-
-
-class S11UnlockedGrowth(SpokenScene):
+class S03HsDelivery(SpokenScene):
     def construct(self):
-        brain, fold, history = brain_tube(), brain_fold(True), brain_history()
-        scope = scope_tag()
-        self.add(brain, fold, history, scope)
-        self.at("In 2002")
-        sheet = cortex()
-        row_curvature = 0.044
-        cells = VGroup(*(progenitor(x, -0.86 - row_curvature * x * x)
-                         for x in np.linspace(-3.4, 3.4, 7)))
-        caption_y = -3.26
-        year = caption("2002", 33, GOLD, y=caption_y)
-        self.play(ReplacementTransform(VGroup(brain, fold), sheet),
-                  FadeIn(cells, shift=UP * 0.22), swap(history, year), run_time=2.35)
-        surface_light(sheet)
-        self.at("expressed stabilized")
-        factor = VGroup(*(factor_dot(radius=0.086).move_to(cell.get_center() + UP * 0.17)
-                          for cell in cells[1::2]))
-        self.play(LaggedStart(*(GrowFromCenter(dot) for dot in factor), lag_ratio=0.44),
-                  run_time=1.7)
-        beta = side_label("β-catenin", 5.05, -1.12, YELLOW)
-        self.play(FadeIn(beta), run_time=0.5)
-        self.at("Stabilized means")
-        for i, dot in enumerate(factor):
-            bob(dot, amp=0.14, speed=1.7, seed=i)
-        stable = T("Stabilized", 30, YELLOW).move_to(point(0, -2.22))
-        self.play(FadeIn(stable), run_time=0.65)
-        self.at("More of those cells")
-        self.play(FadeOut(stable), FadeOut(beta), run_time=0.45)
-        daughters = VGroup(*(progenitor(x, -1.86 - row_curvature * x * x + 0.08 * (i % 2), radius=0.285)
-                             for i, x in enumerate(np.linspace(-3.80, 3.80, 12))))
-        self.play(LaggedStart(*(GrowFromPoint(daughter, cells[min(i // 2, 6)].get_center())
-                               for i, daughter in enumerate(daughters)), lag_ratio=0.13),
-                  run_time=1.92)
-        self.at("enlarging and folding")
-        sheet.clear_updaters()
-        self.play(Transform(sheet, cortex(True)), run_time=2.42)
-        surface_light(sheet, rate=1.7)
-        enlarged = caption("2002 · Enlarged, folded cortex", 33, GOLD, y=caption_y)
-        self.play(swap(year, enlarged), run_time=0.78)
-        pulse(sheet, base=3.3, amp=1.7, speed=1.8)
-        self.at("how primate cortex")
-        hedge = T("Not how primates grow", 30, RED).move_to(point(0, 3.10))
-        self.play(FadeIn(hedge), run_time=0.63)
-        self.at("Adding shows")
-        self.play(FadeOut(VGroup(enlarged, hedge)), run_time=0.37)
-        icons = TwoPanel("+ Add · command", "− Delete · require", colors=(GREEN, RED),
-                         top=2.68, bottom=-2.61, width=12.2)
-        left = tissue_patch(FLOOR).move_to(point(-3.15, -0.07))
-        right = tissue_patch().move_to(point(3.15, -0.07))
-        sheet.clear_updaters()
-        self.play(FadeOut(sheet, scale=0.68, shift=UP * 0.38),
-                  FadeOut(VGroup(cells, daughters, factor), shift=DOWN * 0.28),
-                  FadeIn(left, shift=UP * 0.12), FadeIn(right, shift=UP * 0.12),
-                  Create(icons.left_frame), Create(icons.right_frame), run_time=0.90)
-        add = factor_dot(radius=0.18).move_to(point(-3.15, 1.12))
-        self.play(FadeIn(icons.left_head), GrowFromCenter(add), run_time=0.66)
-        self.at("Deleting shows")
-        absent = DashedVMobject(Circle(radius=0.22).set_stroke(RED, width=2.5), num_dashes=12)
-        absent.move_to(point(3.15, 1.12))
-        self.play(FadeIn(icons.right_head), Create(absent), run_time=0.66)
+        badge = level_badge(0)
+        tag = scope_tag("schematic")
+        # Cell boundary centered slightly down/right to leave room for badge
+        cell_c = RIGHT * 0.55 + DOWN * 0.35
+        cell = make_zoomed_cell(center=cell_c, radius=2.1, nuc_radius=1.02, dna_width=1.78)
+        off_lab = T("Gene off", size=24, color=DNA_TEAL).next_to(cell.dna.teal_seg, DOWN, buff=0.22)
+        neighbor = Circle(radius=0.72, color=CELL_GRAY, stroke_width=2.8, fill_color=CELL_GRAY, fill_opacity=0.07).move_to(LEFT * 4.2 + DOWN * 1.65)
+        neighbor_n = Circle(radius=0.28, color=GREY, stroke_width=1.8).move_to(neighbor)
+        self.add(badge, tag, cell, off_lab, neighbor, neighbor_n)
+
+        # Hex hops Grade 7 -> High school on "to make the"
+        self.at("to make the")
+        hop_badge(self, badge, 1, run_time=0.6)
+
+        # Pipette tip dispenses DNA loops outside cell
+        self.at("place")
+        pipette = Polygon(
+            [-3.9, 1.55, 0], [-2.55, 1.05, 0], [-2.25, 0.72, 0], [-2.38, 0.60, 0], [-3.9, 1.10, 0],
+            color=TEXT, stroke_width=2.5, fill_color="#2a3140", fill_opacity=0.92,
+        )
+        self.play(FadeIn(pipette, shift=RIGHT * 0.35 + DOWN * 0.2), run_time=0.55)
+
+        loop_starts = [
+            [-2.15, 0.52, 0],
+            [-1.95, -0.15, 0],
+            [-2.18, -0.82, 0],
+            [-2.62, 0.05, 0],
+            [-2.85, -0.62, 0],
+        ]
+        loops = VGroup(*[make_dna_loop(radius=0.20, has_teal=True, center=p) for p in loop_starts])
+        self.play(LaggedStart(*[FadeIn(lp, scale=0.6) for lp in loops], lag_ratio=0.14), run_time=1.0)
+        self.play(FadeOut(pipette, shift=LEFT * 0.3 + UP * 0.15), run_time=0.45)
+
+        self.at("switched on")
+        seg_lab = T("Chosen gene, switched on", size=26, color=DNA_TEAL, weight=BOLD).move_to([0.9, 2.55, 0])
+        seg_arr = Arrow(seg_lab.get_bottom() + LEFT * 1.15, loops[0].get_top() + UP * 0.06,
+                        color=DNA_TEAL, stroke_width=2.8, buff=0.05)
+        self.play(FadeIn(seg_lab), GrowArrow(seg_arr), run_time=0.65)
+
+        # Flanking electrodes and VIOLET pulse
+        self.at("electric pulses")
+        el_l = make_electrode(-3.25, y_top=1.55, y_bot=-2.25)
+        el_r = make_electrode(3.85, y_top=1.55, y_bot=-2.25)
+        self.play(FadeIn(el_l), FadeIn(el_r), run_time=0.5)
+
+        # Sweep two brief violet pulse waves between electrodes
+        for _ in range(2):
+            wave = Rectangle(width=0.35, height=3.6, stroke_width=0, fill_color=PULSE_VIOLET, fill_opacity=0.28)
+            wave.move_to([-2.95, -0.35, 0])
+            self.play(wave.animate.move_to([3.55, -0.35, 0]), run_time=0.55, rate_func=linear)
+            self.play(FadeOut(wave), run_time=0.15)
+
+        # Temporary openings in cell membrane: swap solid rim for 3 arcs with clean rounded caps and subtle violet pore glows
+        self.at("temporary paths")
+        r_mem = 2.1
+        # Angles around the left side of the membrane (PI = left): two clean narrow pores
+        gap_spans = [(PI - 0.30, PI - 0.14), (PI + 0.16, PI + 0.32)]
+        mem_arcs = VGroup(
+            Arc(radius=r_mem, start_angle=gap_spans[0][1], angle=(gap_spans[1][0] - gap_spans[0][1]),
+                arc_center=cell_c, color=CELL_GRAY, stroke_width=4.4),
+            Arc(radius=r_mem, start_angle=gap_spans[1][1], angle=(TAU + gap_spans[0][0] - gap_spans[1][1]),
+                arc_center=cell_c, color=CELL_GRAY, stroke_width=4.4),
+        )
+        for a in mem_arcs:
+            a.set_cap_style(CapStyleType.ROUND)
+        pore_glows = VGroup(*[
+            Arc(radius=r_mem, start_angle=a0, angle=(a1 - a0), arc_center=cell_c,
+                color=PULSE_VIOLET, stroke_width=7.5, stroke_opacity=0.65)
+            for a0, a1 in gap_spans
+        ])
+        mem_arcs.set_z_index(1)
+        pore_glows.set_z_index(2)
+        loops.set_z_index(3)
+        pore_lab = T("Temporary openings", size=24, color=PULSE_VIOLET).move_to([-1.85, -2.55, 0])
+        self.play(
+            FadeOut(cell.membrane),
+            FadeIn(mem_arcs),
+            FadeIn(pore_glows),
+            FadeIn(pore_lab),
+            run_time=0.65,
+        )
+        # Drift the two entering loops cleanly up to the pore mouths while openings are active
+        p_top = cell_c + r_mem * np.array([np.cos(PI - 0.22), np.sin(PI - 0.22), 0]) + LEFT * 0.25
+        p_bot = cell_c + r_mem * np.array([np.cos(PI + 0.24), np.sin(PI + 0.24), 0]) + LEFT * 0.25
+        self.play(
+            loops[0].animate.move_to(p_top),
+            loops[2].animate.move_to(p_bot),
+            FadeOut(seg_lab),
+            FadeOut(seg_arr),
+            run_time=1.0,
+            rate_func=smooth,
+        )
+
+        # Some DNA loops cross into the cell; others remain outside
+        self.at("can enter")
+        self.play(
+            loops[0].animate.move_to(cell_c + np.array([-1.32, 0.32, 0])),
+            loops[2].animate.move_to(cell_c + np.array([-1.28, -0.58, 0])),
+            run_time=0.95,
+            rate_func=smooth,
+        )
+        # Openings close after pulses
+        self.play(
+            FadeOut(mem_arcs),
+            FadeOut(pore_glows),
+            FadeIn(cell.membrane),
+            FadeOut(pore_lab),
+            run_time=0.55,
+        )
         self.finish()
 
 
-class S12End(EndCard):
-    LINE = "Misexpression tests what a factor can impose, not what tissue needs."
+class S04HsExpression(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        cell_c = RIGHT * 0.1 + DOWN * 0.35
+        cell = make_zoomed_cell(center=cell_c, radius=2.1, nuc_radius=1.02, dna_width=1.78)
+        off_lab = T("Gene off", size=24, color=DNA_TEAL).next_to(cell.dna.teal_seg, DOWN, buff=0.22)
+        neighbor = Circle(radius=0.68, color=CELL_GRAY, stroke_width=2.8, fill_color=CELL_GRAY, fill_opacity=0.07).move_to(LEFT * 4.25 + DOWN * 1.65)
+        neighbor_n = Circle(radius=0.26, color=GREY, stroke_width=1.8).move_to(neighbor)
+        # Loops matching end of s03 (2 inside + 3 outside = 5 total)
+        lp_in1 = make_dna_loop(radius=0.20, has_teal=True, center=cell_c + np.array([-1.32, 0.32, 0]))
+        lp_in2 = make_dna_loop(radius=0.20, has_teal=True, center=cell_c + np.array([-1.28, -0.58, 0]))
+        lp_out = VGroup(
+            make_dna_loop(radius=0.20, has_teal=True, center=[-1.95, -0.15, 0]),
+            make_dna_loop(radius=0.20, has_teal=True, center=[-2.62, 0.05, 0]),
+            make_dna_loop(radius=0.20, has_teal=True, center=[-2.85, -0.62, 0]),
+        )
+        self.add(badge, tag, cell, off_lab, neighbor, neighbor_n, lp_in1, lp_in2, lp_out)
+
+        self.at("electroporation")
+        ep_lab = T("Electroporation", size=34, color=PULSE_VIOLET, weight=BOLD).move_to([0.6, 2.75, 0])
+        self.play(FadeIn(ep_lab, shift=DOWN * 0.1), run_time=0.55)
+
+        # Follow one delivered loop into the nucleus beside the cell's own DNA strip
+        self.at("inside")
+        self.play(
+            FadeOut(ep_lab),
+            lp_in1.animate.move_to(cell.nucleus.get_center() + UP * 0.56 + LEFT * 0.16),
+            run_time=1.0,
+            rate_func=smooth,
+        )
+
+        # Copy gene into a PALE BLUE message strand (kept well inside nucleus; label placed cleanly above cell)
+        self.at("copy")
+        msg_line = VMobject(color=MSG_BLUE, stroke_width=5.0)
+        msg_pts = [np.array([x, 0.06 * np.sin(x * 11.0), 0.0]) for x in np.linspace(0, 0.56, 14)]
+        msg_line.set_points_as_corners(msg_pts).move_to(cell.nucleus.get_center() + UP * 0.36 + RIGHT * 0.34)
+        msg_lab_target = cell_c + np.array([0.85, 2.35, 0])
+        msg_lab = T("Message", size=24, color=MSG_BLUE, weight=BOLD).move_to(msg_lab_target)
+        self.play(Create(msg_line), FadeIn(msg_lab), run_time=0.85)
+
+        # Message exits nucleus into open cytoplasm, clear of both nucleus and outer membrane
+        self.at("message")
+        cyto_msg_pos = cell_c + np.array([1.28, 0.12, 0])
+        self.play(
+            msg_line.animate.move_to(cyto_msg_pos),
+            run_time=1.2,
+            rate_func=smooth,
+        )
+
+        # AMBER protein dots appear near the message
+        self.at("make protein")
+        p_coords = [
+            cyto_msg_pos + np.array([-0.14, -0.34, 0]),
+            cyto_msg_pos + np.array([0.16, -0.44, 0]),
+            cyto_msg_pos + np.array([0.32, -0.18, 0]),
+            cyto_msg_pos + np.array([-0.04, -0.66, 0]),
+            cyto_msg_pos + np.array([0.24, -0.76, 0]),
+        ]
+        proteins = make_amber_dots(p_coords, radius=0.09)
+        p_lab = T("Protein", size=24, color=PROTEIN_AMBER, weight=BOLD).move_to(cell_c + np.array([2.65, -1.65, 0]))
+        self.play(LaggedStart(*[FadeIn(d, scale=0.5) for d in proteins], lag_ratio=0.22), FadeIn(p_lab), run_time=1.4)
+
+        # Separate inset: external AMBER protein binding boundary (no DNA, no electrodes)
+        self.at("some tests")
+        inset_box = RoundedRectangle(corner_radius=0.16, width=3.2, height=2.9,
+                                     stroke_color=GREY, stroke_width=2.4, fill_color="#141822", fill_opacity=0.95)
+        inset_box.move_to([4.55, -0.25, 0])
+        inset_title = T("Or add protein", size=24, color=PROTEIN_AMBER, weight=BOLD).next_to(inset_box.get_top(), DOWN, buff=0.18)
+        # Draw a filled schematic cell edge with small surface receptor docks
+        cell_edge_c = np.array([3.35, -0.52, 0])
+        cell_edge_r = 1.05
+        # Filled sector/circle clipped visually on the left side of the inset
+        cell_fill = Sector(radius=cell_edge_r, start_angle=-0.95, angle=1.9,
+                           arc_center=cell_edge_c, fill_color=CELL_GRAY, fill_opacity=0.20, stroke_width=0)
+        cell_edge = Arc(radius=cell_edge_r, start_angle=-0.95, angle=1.9,
+                        arc_center=cell_edge_c, color=CELL_GRAY, stroke_width=4.4)
+        cell_lbl = T("Cell", size=22, color=CELL_GRAY).move_to([3.65, -0.52, 0])
+        bind_angles = [0.42, 0.0, -0.42]
+        dot_r = 0.095
+        ext_dots = make_amber_dots([
+            [5.38, 0.08, 0],
+            [5.52, -0.48, 0],
+            [5.32, -1.04, 0],
+        ], radius=dot_r)
+        inset_g = VGroup(inset_box, inset_title, cell_fill, cell_edge, cell_lbl, ext_dots)
+        self.play(FadeIn(inset_g, shift=LEFT * 0.25), run_time=0.6)
+
+        self.at("outside")
+        bind_targets = [
+            cell_edge_c + (cell_edge_r + dot_r) * np.array([np.cos(a), np.sin(a), 0])
+            for a in bind_angles
+        ]
+        self.play(*[ext_dots[i].animate.move_to(bind_targets[i]) for i in range(3)], run_time=0.9, rate_func=smooth)
+        self.finish()
+
+
+class S05HsUses(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        dish = make_dish(12, radius=1.55, seed=11, cell_r=0.20, center=LEFT * 3.45 + DOWN * 0.45)
+        self.add(badge, dish)
+
+        # Icon 1: Plant-cell sheet
+        self.at("plant")
+        grid = VGroup()
+        for r in range(2):
+            for c in range(3):
+                cell_sq = RoundedRectangle(corner_radius=0.06, width=0.52, height=0.42,
+                                           stroke_color=CELL_GRAY, stroke_width=2.4,
+                                           fill_color=CELL_GRAY, fill_opacity=0.14)
+                cell_sq.move_to([c * 0.56 - 0.56, r * 0.46 - 0.23, 0])
+                grid.add(cell_sq)
+        l1 = T("Plant scientist", size=26, color=TEXT, weight=BOLD).next_to(grid, DOWN, buff=0.22)
+        g1 = VGroup(grid, l1).move_to([0.95, 1.35, 0])
+        self.play(FadeIn(g1, scale=0.85), run_time=0.55)
+
+        # Icon 2: Culture dish of clustered cells
+        self.at("cancer")
+        c_rim = Circle(radius=0.72, color=CELL_GRAY, stroke_width=2.8, fill_color="#171b24", fill_opacity=0.9)
+        rng = np.random.default_rng(21)
+        cluster = VGroup(*[
+            Circle(radius=0.14, color=CELL_GRAY, stroke_width=2.0, fill_color=CELL_GRAY, fill_opacity=0.22).move_to(
+                [rng.uniform(-0.28, 0.28), rng.uniform(-0.26, 0.26), 0]
+            )
+            for _ in range(7)
+        ])
+        l2 = T("Cancer researcher", size=26, color=TEXT, weight=BOLD).next_to(c_rim, DOWN, buff=0.20)
+        g2 = VGroup(c_rim, cluster, l2).move_to([4.15, 0.35, 0])
+        self.play(FadeIn(g2, scale=0.85), run_time=0.55)
+
+        # Icon 3: Junction between branching nerve-cell fibers
+        self.at("neuroscientists")
+        stem_l = Line([-0.85, 0.0, 0], [-0.12, 0.0, 0], color=CELL_GRAY, stroke_width=3.6)
+        fork1 = Line([-0.12, 0.0, 0], [0.22, 0.32, 0], color=CELL_GRAY, stroke_width=3.2)
+        fork2 = Line([-0.12, 0.0, 0], [0.22, -0.32, 0], color=CELL_GRAY, stroke_width=3.2)
+        recv_top = Circle(radius=0.14, color=CELL_GRAY, stroke_width=2.6, fill_color=CELL_GRAY, fill_opacity=0.18).move_to([0.48, 0.36, 0])
+        recv_bot = Circle(radius=0.14, color=CELL_GRAY, stroke_width=2.6, fill_color=CELL_GRAY, fill_opacity=0.18).move_to([0.48, -0.36, 0])
+        l3 = T("Neuroscientist", size=26, color=TEXT, weight=BOLD).next_to(VGroup(stem_l, recv_top, recv_bot), DOWN, buff=0.24)
+        g3 = VGroup(stem_l, fork1, fork2, recv_top, recv_bot, l3).move_to([1.15, -1.65, 0])
+        self.play(FadeIn(g3, scale=0.85), run_time=0.55)
+
+        self.wait(0.8)
+        self.play(FadeOut(g1), FadeOut(g2), FadeOut(g3), dish.animate.move_to(DOWN * 0.25).scale(1.15), run_time=0.75)
+        self.finish()
+
+
+class S06ColCount(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        left_c = LEFT * 2.85 + DOWN * 0.2
+        right_c = RIGHT * 2.85 + DOWN * 0.2
+        # Identical starting cell arrangements
+        dish_l = make_dish(7, radius=1.75, seed=42, cell_r=0.22, center=left_c, label="Comparison")
+        dish_r = make_dish(7, radius=1.75, seed=42, cell_r=0.22, center=right_c, label="Added gene")
+        self.add(badge, tag, dish_l, dish_r)
+
+        # Hex hops High school -> College on "start with two"
+        self.at("start with two")
+        hop_badge(self, badge, 2, run_time=0.6)
+
+        # Treat alike: violet pulses & matching loops
+        self.at("treat them alike")
+        wave_l = Circle(radius=1.72, stroke_color=PULSE_VIOLET, stroke_width=6.0, fill_color=PULSE_VIOLET, fill_opacity=0.18).move_to(left_c)
+        wave_r = Circle(radius=1.72, stroke_color=PULSE_VIOLET, stroke_width=6.0, fill_color=PULSE_VIOLET, fill_opacity=0.18).move_to(right_c)
+        loops_l = VGroup(*[make_dna_loop(radius=0.14, has_teal=False, center=left_c + p) for p in [[-0.95, 0.85, 0], [0.85, 0.72, 0]]])
+        loops_r = VGroup(*[make_dna_loop(radius=0.14, has_teal=False, center=right_c + p) for p in [[-0.95, 0.85, 0], [0.85, 0.72, 0]]])
+        self.play(FadeIn(wave_l), FadeIn(wave_r), FadeIn(loops_l), FadeIn(loops_r), run_time=0.45)
+        self.play(FadeOut(wave_l), FadeOut(wave_r), run_time=0.4)
+
+        # Only right dish's loops carry the TEAL chosen gene
+        self.at("chosen gene")
+        teal_arcs = VGroup(*[
+            Arc(radius=0.14, start_angle=0.25, angle=1.45, color=DNA_TEAL, stroke_width=5.2).move_arc_center_to(lp.get_center())
+            for lp in loops_r
+        ])
+        self.play(FadeIn(teal_arcs), run_time=0.55)
+
+        # Check both for the new protein side-by-side
+        self.at("check both")
+        chk_l_box = RoundedRectangle(corner_radius=0.1, width=2.3, height=0.62, stroke_color=GREY, stroke_width=2.2, fill_color="#161a24", fill_opacity=0.95).move_to(left_c + DOWN * 2.45)
+        chk_l_dot = Circle(radius=0.14, stroke_color=GREY, stroke_width=2.0).move_to(chk_l_box.get_left() + RIGHT * 0.42)
+        chk_l_txt = T("None", size=24, color=GREY).next_to(chk_l_dot, RIGHT, buff=0.22)
+        chk_l = VGroup(chk_l_box, chk_l_dot, chk_l_txt)
+
+        chk_r_box = RoundedRectangle(corner_radius=0.1, width=2.3, height=0.62, stroke_color=PROTEIN_AMBER, stroke_width=2.4, fill_color="#161a24", fill_opacity=0.95).move_to(right_c + DOWN * 2.45)
+        chk_r_dot = Dot(chk_r_box.get_left() + RIGHT * 0.42, radius=0.14, color=PROTEIN_AMBER)
+        chk_r_txt = T("Detected", size=24, color=PROTEIN_AMBER, weight=BOLD).next_to(chk_r_dot, RIGHT, buff=0.22)
+        chk_r = VGroup(chk_r_box, chk_r_dot, chk_r_txt)
+        self.play(FadeIn(chk_l), FadeIn(chk_r), run_time=0.6)
+
+        # Clear checks, run shared stopwatch & cell-counting sweep
+        self.at("count")
+        sw_t = ValueTracker(0.0)
+        sw = make_stopwatch(sw_t, center=DOWN * 0.2, radius=0.52)
+        cn_lab = T("Cell number", size=28, color=TEXT, weight=BOLD).move_to([0.0, -2.55, 0])
+        self.play(FadeOut(chk_l), FadeOut(chk_r), FadeOut(loops_l), FadeOut(loops_r), FadeOut(teal_arcs), FadeIn(sw), FadeIn(cn_lab), run_time=0.5)
+        self.play(sw_t.animate.set_value(1.0), run_time=1.3, rate_func=linear)
+
+        # Brief counting sweep outlining cells in each dish (neutral TEXT color, never amber/gold)
+        ring_l = VGroup(*[Circle(radius=0.28, color=TEXT, stroke_width=3.2).move_to(c) for c in dish_l.cells])
+        ring_r = VGroup(*[Circle(radius=0.28, color=TEXT, stroke_width=3.2).move_to(c) for c in dish_r.cells])
+        self.play(
+            LaggedStart(*[Create(r) for r in ring_l], lag_ratio=0.08),
+            LaggedStart(*[Create(r) for r in ring_r], lag_ratio=0.08),
+            run_time=1.1,
+        )
+        self.play(FadeOut(ring_l), FadeOut(ring_r), run_time=0.35)
+        self.finish()
+
+
+class S07ColPredict(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        tag = scope_tag("schematic")
+        left_c = LEFT * 2.85 + DOWN * 0.1
+        right_c = RIGHT * 2.85 + DOWN * 0.1
+        dish_l = make_dish(7, radius=1.75, seed=42, cell_r=0.21, center=left_c, label="Comparison")
+        dish_r_start = make_dish(7, radius=1.75, seed=42, cell_r=0.21, center=right_c, label="Added gene")
+        dish_r_end = make_dish(13, radius=1.75, seed=77, cell_r=0.21, center=right_c, label="Added gene")
+        # Small amber protein markers inside right dish cells (schematic indicator that it makes the protein)
+        amber_r = make_amber_dots([c.get_center() + RIGHT * 0.08 + UP * 0.07 for c in dish_r_end.cells[:5]], radius=0.055)
+
+        self.add(badge, tag, dish_l, dish_r_start)
+
+        self.at("new protein")
+        amber_start = make_amber_dots([c.get_center() + RIGHT * 0.08 + UP * 0.07 for c in dish_r_start.cells[:3]], radius=0.055)
+        self.play(FadeIn(amber_start), run_time=0.5)
+
+        # Reveal endpoint cell groups directly (no animated cell division/death)
+        self.at("more cells")
+        self.play(
+            FadeOut(dish_r_start.cells),
+            FadeOut(amber_start),
+            FadeIn(dish_r_end.cells),
+            FadeIn(amber_r),
+            run_time=0.75,
+        )
+
+        self.at("what can we conclude")
+        q = T("What can we conclude?", size=34, color=GOLD, weight=BOLD).move_to([0.9, 2.55, 0])
+        shared = T("Same start, treatment, time", size=26, color=TEXT).move_to([0.0, -2.55, 0])
+        self.play(FadeIn(q, shift=DOWN * 0.1), FadeIn(shared), run_time=0.6)
+        self.finish()
+
+
+class S08PredictPause(PredictPause):
+    QUESTION = "Same start, treatment, time"
+    CARD = {"y": -2.55, "size": 26, "color": TEXT}
+    RING_AT = (5.95, -1.95, 0)
+    SECONDS = 4.5
+
+    def backdrop(self):
+        left_c = LEFT * 2.85 + DOWN * 0.1
+        right_c = RIGHT * 2.85 + DOWN * 0.1
+        dish_l = make_dish(7, radius=1.75, seed=42, cell_r=0.21, center=left_c, label="Comparison")
+        dish_r = make_dish(13, radius=1.75, seed=77, cell_r=0.21, center=right_c, label="Added gene")
+        amber_r = make_amber_dots([c.get_center() + RIGHT * 0.08 + UP * 0.07 for c in dish_r.cells[:5]], radius=0.055)
+        q = T("What can we conclude?", size=34, color=GOLD, weight=BOLD).move_to([0.9, 2.55, 0])
+        tag = scope_tag("schematic")
+        return VGroup(dish_l, dish_r, amber_r, q, tag)
+
+
+class S09ColAnswer(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        tag = scope_tag("schematic")
+        left_c = LEFT * 2.85 + DOWN * 0.72
+        right_c = RIGHT * 2.85 + DOWN * 0.72
+        dish_l = make_dish(7, radius=1.52, seed=42, cell_r=0.19, center=left_c, label="Comparison")
+        dish_r = make_dish(13, radius=1.52, seed=77, cell_r=0.19, center=right_c, label="Added gene")
+        amber_r = make_amber_dots([c.get_center() + RIGHT * 0.08 + UP * 0.06 for c in dish_r.cells[:5]], radius=0.05)
+        self.add(badge, tag, dish_l, dish_r, amber_r)
+
+        self.at("adding the gene")
+        gene_tag = chip("Chosen gene", color=DNA_TEAL, size=24).move_to([0.0, 2.55, 0])
+        self.play(FadeIn(gene_tag, shift=DOWN * 0.08), run_time=0.55)
+
+        self.at("increase cell number")
+        outline = Circle(radius=1.65, color=DNA_TEAL, stroke_width=4.5).move_to(right_c)
+        self.play(Create(outline), run_time=0.75)
+        self.play(FadeOut(outline), run_time=0.4)
+
+        self.at("sufficiency")
+        suf = T("Sufficiency", size=34, color=TEXT, weight=BOLD).move_to([2.85, 2.55, 0])
+        link = Arrow(gene_tag.get_right() + RIGHT * 0.08, suf.get_left() + LEFT * 0.08,
+                     color=DNA_TEAL, stroke_width=3.0, buff=0.04)
+        self.play(GrowArrow(link), FadeIn(suf), run_time=0.7)
+
+        # Two side-by-side alternative schematic boxes so both can be read and compared without crossfade
+        self.at("counting")
+        pos_box1 = RoundedRectangle(corner_radius=0.12, width=4.05, height=1.22,
+                                    stroke_color=GREY, stroke_width=2.2, fill_color="#151923", fill_opacity=0.95).move_to([-0.95, 2.58, 0])
+        pos_lab1 = T("Possible: more survived", size=22, color=TEXT, weight=BOLD).next_to(pos_box1.get_top(), DOWN, buff=0.10)
+        s_cells = VGroup(*[Circle(radius=0.14, color=CELL_GRAY, stroke_width=2.4, fill_color=CELL_GRAY, fill_opacity=0.26) for _ in range(3)]).arrange(RIGHT, buff=0.20).move_to(pos_box1.get_center() + DOWN * 0.20 + LEFT * 0.98)
+        s_fade = VGroup(*[Circle(radius=0.14, color=CELL_GRAY, stroke_width=2.4, fill_color=CELL_GRAY, fill_opacity=0.26) for _ in range(3)]).arrange(RIGHT, buff=0.20).move_to(pos_box1.get_center() + DOWN * 0.20 + RIGHT * 0.98)
+        arr_s = Arrow(s_cells.get_right() + RIGHT * 0.08, s_fade.get_left() + LEFT * 0.08,
+                      color=TEXT, stroke_width=2.8, max_tip_length_to_length_ratio=0.35, buff=0.04)
+        alt1 = VGroup(pos_box1, pos_lab1, s_cells, arr_s, s_fade)
+        self.play(FadeOut(gene_tag), FadeOut(link), FadeOut(suf), FadeIn(alt1), run_time=0.55)
+
+        self.at("survived")
+        self.play(s_fade[0].animate.set_opacity(0.18), s_fade[2].animate.set_opacity(0.18), run_time=0.6)
+
+        self.at("or")
+        pos_box2 = RoundedRectangle(corner_radius=0.12, width=4.05, height=1.22,
+                                    stroke_color=GREY, stroke_width=2.2, fill_color="#151923", fill_opacity=0.95).move_to([3.45, 2.58, 0])
+        pos_lab2 = T("Possible: more divided", size=22, color=TEXT, weight=BOLD).next_to(pos_box2.get_top(), DOWN, buff=0.10)
+        d_one = Circle(radius=0.15, color=CELL_GRAY, stroke_width=2.4, fill_color=CELL_GRAY, fill_opacity=0.26).move_to(pos_box2.get_center() + DOWN * 0.20 + LEFT * 0.85)
+        d_two = VGroup(
+            Circle(radius=0.14, color=CELL_GRAY, stroke_width=2.4, fill_color=CELL_GRAY, fill_opacity=0.26),
+            Circle(radius=0.14, color=CELL_GRAY, stroke_width=2.4, fill_color=CELL_GRAY, fill_opacity=0.26),
+        ).arrange(RIGHT, buff=0.18).move_to(pos_box2.get_center() + DOWN * 0.20 + RIGHT * 0.85)
+        arr_d = Arrow(d_one.get_right() + RIGHT * 0.12, d_two.get_left() + LEFT * 0.12,
+                      color=TEXT, stroke_width=2.8, max_tip_length_to_length_ratio=0.35, buff=0.04)
+        alt2 = VGroup(pos_box2, pos_lab2, d_one, arr_d, d_two)
+        self.play(FadeIn(alt2), run_time=0.5)
+        self.finish()
+
+
+class S10GradControl(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        tag = scope_tag("schematic")
+        left_c = LEFT * 2.85 + DOWN * 0.25
+        right_c = RIGHT * 2.85 + DOWN * 0.25
+        dish_l = make_dish(8, radius=1.65, seed=31, cell_r=0.20, center=left_c, label="Control")
+        dish_r = make_dish(8, radius=1.65, seed=31, cell_r=0.20, center=right_c, label="Added gene")
+        self.add(badge, tag, dish_l, dish_r)
+
+        # Hex hops College -> Graduate on "electric pulses and"
+        self.at("electric pulses and")
+        hop_badge(self, badge, 3, run_time=0.6)
+
+        # Rewind to identical pulses & equal amounts of DNA
+        self.at("controls")
+        wave_l = Circle(radius=1.62, stroke_color=PULSE_VIOLET, stroke_width=5.5, fill_color=PULSE_VIOLET, fill_opacity=0.16).move_to(left_c)
+        wave_r = Circle(radius=1.62, stroke_color=PULSE_VIOLET, stroke_width=5.5, fill_color=PULSE_VIOLET, fill_opacity=0.16).move_to(right_c)
+        self.play(FadeIn(wave_l), FadeIn(wave_r), run_time=0.45)
+        self.play(FadeOut(wave_l), FadeOut(wave_r), run_time=0.4)
+
+        self.at("equal amounts")
+        loops_l = VGroup(*[make_dna_loop(radius=0.15, has_teal=False, center=left_c + p) for p in [[-0.85, 0.72, 0], [0.82, 0.65, 0]]])
+        loops_r = VGroup(*[make_dna_loop(radius=0.15, has_teal=True, center=right_c + p) for p in [[-0.85, 0.72, 0], [0.82, 0.65, 0]]])
+        self.play(FadeIn(loops_l), FadeIn(loops_r), run_time=0.65)
+
+        self.at("minus the chosen gene")
+        minus_lab = T("Same DNA, minus gene", size=26, color=GREY, weight=BOLD).move_to(left_c + DOWN * 2.25)
+        self.play(FadeIn(minus_lab), run_time=0.55)
+
+        # Equal counts endpoint -> No effect detected, AMBER still present on right
+        self.at("if counts match")
+        amber_r = make_amber_dots([c.get_center() + RIGHT * 0.08 + UP * 0.06 for c in dish_r.cells[:4]], radius=0.055)
+        no_eff = T("No effect detected", size=30, color=TEXT, weight=BOLD).move_to([0.9, 2.55, 0])
+        self.play(FadeOut(loops_l), FadeOut(loops_r), FadeIn(amber_r), FadeIn(no_eff), run_time=0.65)
+
+        # Repeat with second matched pair (fresh labels >= 24pt, zero overlap)
+        self.at("repeat")
+        top_l = make_dish(8, radius=1.02, seed=31, cell_r=0.135, center=LEFT * 1.6 + UP * 1.38, label="Control", label_pos=UP)
+        top_r = make_dish(8, radius=1.02, seed=31, cell_r=0.135, center=RIGHT * 1.6 + UP * 1.38, label="Added gene", label_pos=UP)
+        top_amber = make_amber_dots([c.get_center() + RIGHT * 0.05 + UP * 0.04 for c in top_r.cells[:4]], radius=0.045)
+        pair2_l = make_dish(8, radius=1.02, seed=91, cell_r=0.135, center=LEFT * 1.6 + DOWN * 1.48, label="Control", label_pos=DOWN)
+        pair2_r = make_dish(8, radius=1.02, seed=91, cell_r=0.135, center=RIGHT * 1.6 + DOWN * 1.48, label="Added gene", label_pos=DOWN)
+        pair2_amber = make_amber_dots([c.get_center() + RIGHT * 0.05 + UP * 0.04 for c in pair2_r.cells[:4]], radius=0.045)
+        no_eff2 = T("No effect detected", size=26, color=TEXT, weight=BOLD).move_to([4.55, 1.38, 0])
+        rep_lab = T("Repeat", size=28, color=GOLD, weight=BOLD).move_to([4.55, -1.48, 0])
+        self.play(
+            FadeOut(dish_l), FadeOut(dish_r), FadeOut(amber_r), FadeOut(minus_lab), FadeOut(no_eff),
+            run_time=0.4,
+        )
+        self.play(
+            FadeIn(top_l), FadeIn(top_r), FadeIn(top_amber), FadeIn(no_eff2),
+            FadeIn(pair2_l), FadeIn(pair2_r), FadeIn(pair2_amber), FadeIn(rep_lab),
+            run_time=0.75,
+        )
+        self.finish()
+
+
+class S11GradContext(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag = scope_tag("schematic")
+        left_c = LEFT * 2.85 + DOWN * 0.25
+        right_c = RIGHT * 2.85 + DOWN * 0.25
+        dish_l = make_dish(7, radius=1.65, seed=42, cell_r=0.20, center=left_c, label="Control")
+        dish_r = make_dish(13, radius=1.65, seed=77, cell_r=0.20, center=right_c, label="Added gene")
+        amber_r = make_amber_dots([c.get_center() + RIGHT * 0.08 + UP * 0.06 for c in dish_r.cells[:5]], radius=0.05)
+        self.add(badge, tag, dish_l, dish_r, amber_r)
+
+        # Bracket right dish
+        self.at("cells and stage")
+        bracket = Brace(dish_r.rim, DOWN, color=GOLD, buff=0.14)
+        b_lab = T("These cells, this stage", size=26, color=GOLD, weight=BOLD).next_to(bracket, DOWN, buff=0.12)
+        self.play(GrowFromCenter(bracket), FadeIn(b_lab), run_time=0.65)
+
+        # Zoom into one cell showing AMBER protein among existing gray components
+        # Separate delivered DNA loop with TEAL segment sits beside the cell's own DNA strip (consistent with s03/s04)
+        self.at("already contain")
+        z_cell = make_zoomed_cell(center=ORIGIN + DOWN * 0.2, radius=1.95, nuc_radius=0.88, dna_width=1.45, include_teal=True)
+        # Keep the cell's own DNA strip neutral grey (the added gene is on the separate delivered loop)
+        z_cell.dna.teal_seg.set_stroke(color=OTHER_GENE, width=2.0).set_fill(color=OTHER_GENE, opacity=0.28)
+        z_loop = make_dna_loop(radius=0.17, has_teal=True, center=z_cell.nucleus.get_center() + UP * 0.48 + RIGHT * 0.12)
+        z_amber = make_amber_dots([
+            [-1.35, 0.35, 0], [-1.15, -0.58, 0], [1.28, 0.22, 0], [1.08, -0.78, 0]
+        ], radius=0.095)
+        # Existing gray components (simple neutral shapes)
+        z_existing = VGroup(
+            RoundedRectangle(corner_radius=0.08, width=0.45, height=0.22, color=OTHER_GENE, stroke_width=2.2, fill_color=OTHER_GENE, fill_opacity=0.28).move_to([1.22, 0.72, 0]),
+            Circle(radius=0.14, color=OTHER_GENE, stroke_width=2.2, fill_color=OTHER_GENE, fill_opacity=0.28).move_to([-0.92, 1.05, 0]),
+            RoundedRectangle(corner_radius=0.08, width=0.38, height=0.24, color=OTHER_GENE, stroke_width=2.2, fill_color=OTHER_GENE, fill_opacity=0.28).move_to([0.35, -1.32, 0]),
+            Circle(radius=0.13, color=OTHER_GENE, stroke_width=2.2, fill_color=OTHER_GENE, fill_opacity=0.28).move_to([-1.25, -0.15, 0]),
+        )
+        z_lab = T("Existing cell components", size=26, color=TEXT).move_to([0.0, -2.55, 0])
+        zoom_group = VGroup(z_cell, z_loop, z_amber, z_existing, z_lab)
+        self.play(
+            FadeOut(dish_l), FadeOut(dish_r), FadeOut(amber_r), FadeOut(bracket), FadeOut(b_lab),
+            FadeIn(zoom_group, scale=0.75),
+            run_time=0.85,
+        )
+
+        # Pull back -> Too much protein inset cleanly to the right of shifted dishes (no dip to black)
+        self.at("too much")
+        dl2 = make_dish(7, radius=1.42, seed=42, cell_r=0.18, center=LEFT * 3.75 + DOWN * 0.35, label="Control")
+        dr2 = make_dish(13, radius=1.42, seed=77, cell_r=0.18, center=LEFT * 0.35 + DOWN * 0.35, label="Added gene")
+        am2 = make_amber_dots([c.get_center() + RIGHT * 0.06 + UP * 0.05 for c in dr2.cells[:5]], radius=0.045)
+        inset_box = RoundedRectangle(corner_radius=0.14, width=3.6, height=2.7, stroke_color=PROTEIN_AMBER, stroke_width=2.6, fill_color="#141822", fill_opacity=0.96).move_to([4.15, 0.05, 0])
+        inset_title = T("Amount matters", size=26, color=PROTEIN_AMBER, weight=BOLD).next_to(inset_box.get_top(), DOWN, buff=0.18)
+        rng = np.random.default_rng(55)
+        dense = make_amber_dots([[3.75 + rng.uniform(-0.65, 0.65), -0.15 + rng.uniform(-0.60, 0.50), 0] for _ in range(18)], radius=0.08)
+        qm = T("?", size=58, color=GOLD, weight=BOLD).move_to([5.15, -0.15, 0])
+        self.play(
+            FadeOut(zoom_group, scale=0.75),
+            FadeIn(dl2), FadeIn(dr2), FadeIn(am2),
+            FadeIn(inset_box), FadeIn(inset_title),
+            LaggedStart(*[FadeIn(d) for d in dense], lag_ratio=0.04),
+            FadeIn(qm),
+            run_time=1.1,
+        )
+        self.finish()
+
+
+class S12GradNecessity(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag = scope_tag("schematic")
+        hdr = T("Gene normally active", size=30, color=DNA_TEAL, weight=BOLD).move_to([0.9, 2.75, 0])
+        left_c = LEFT * 2.85 + DOWN * 0.25
+        right_c = RIGHT * 2.85 + DOWN * 0.25
+        dish_l = make_dish(12, radius=1.65, seed=61, cell_r=0.20, center=left_c, label="Normal control")
+        dish_r = make_dish(12, radius=1.65, seed=61, cell_r=0.20, center=right_c, label="Test dish")
+        amber_l = make_amber_dots([c.get_center() + RIGHT * 0.08 + UP * 0.06 for c in dish_l.cells[:6]], radius=0.055)
+        amber_r = make_amber_dots([c.get_center() + RIGHT * 0.08 + UP * 0.06 for c in dish_r.cells[:6]], radius=0.055)
+        # Small representative DNA strip under each dish
+        strip_l = make_dna_strip(width=1.8, height=0.22, center=left_c + DOWN * 2.65, include_teal=True)
+        strip_r = make_dna_strip(width=1.8, height=0.22, center=right_c + DOWN * 2.65, include_teal=True)
+        self.add(badge, tag, hdr, dish_l, dish_r, amber_l, amber_r, strip_l, strip_r)
+
+        self.at("necessity")
+        nec_hdr = T("Necessity test", size=30, color=GOLD, weight=BOLD).move_to([0.9, 2.75, 0])
+        hl_l = SurroundingRectangle(strip_l.teal_seg, color=DNA_TEAL, stroke_width=3.2, buff=0.06)
+        hl_r = SurroundingRectangle(strip_r.teal_seg, color=DNA_TEAL, stroke_width=3.2, buff=0.06)
+        self.play(swap(hdr, nec_hdr, run_time=0.6), Create(hl_l), Create(hl_r), run_time=0.8)
+        self.play(FadeOut(hl_l), FadeOut(hl_r), run_time=0.55)
+
+        # Remove TEAL segment from right dish's DNA strip and swap label to "Gene removed" simultaneously
+        self.at("remove or block")
+        teal_seg_r = strip_r.teal_seg
+        gap_dash = DashedVMobject(
+            RoundedRectangle(corner_radius=0.06, width=teal_seg_r.width, height=teal_seg_r.height,
+                             stroke_color=GREY, stroke_width=1.8),
+            num_dashes=10,
+        ).move_to(teal_seg_r)
+        removed_lab = T("Gene removed", size=28, color=TEXT, weight=BOLD).move_to(dish_r.label_mob)
+        self.play(
+            teal_seg_r.animate.shift(DOWN * 0.48).set_opacity(0.0),
+            FadeIn(gap_dash),
+            swap(dish_r.label_mob, removed_lab, run_time=0.65),
+            run_time=1.35,
+        )
+
+        # Fade AMBER protein dots in right dish over time
+        self.at("usually use it")
+        self.play(FadeOut(amber_r), run_time=1.8)
+
+        # Fewer cells in Gene removed dish at endpoint: fade 6 of the 12 existing cells in place
+        self.at("fewer")
+        fade_idx = [1, 3, 5, 7, 9, 11]
+        to_fade = VGroup(*[dish_r.cells[i] for i in fade_idx])
+        self.play(FadeOut(to_fade), run_time=1.1)
+
+        self.at("supports necessity")
+        nec_badge = chip("Necessity", color=GOLD, size=28).move_to([0.0, -0.25, 0])
+        self.play(FadeIn(nec_badge, scale=0.85), run_time=0.55)
+        self.finish()
+
+
+class S13GradEnabled(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        dish = make_dish(12, radius=1.55, seed=11, cell_r=0.20, center=LEFT * 3.45 + DOWN * 0.45)
+        amber_d = make_amber_dots([c.get_center() + RIGHT * 0.08 + UP * 0.06 for c in dish.cells[:4]], radius=0.05)
+        self.add(badge, dish, amber_d)
+
+        # 1: Organizer signals (tissue sheet of adjacent cell territories)
+        self.at("organizer")
+        t1 = Rectangle(width=0.78, height=0.68, color=CELL_GRAY, stroke_width=2.4, fill_color=CELL_GRAY, fill_opacity=0.14)
+        t2 = Rectangle(width=0.78, height=0.68, color=TEXT, stroke_width=2.4, fill_color=GREY, fill_opacity=0.28).next_to(t1, RIGHT, buff=0.02)
+        t_arr = Arrow(t1.get_center() + RIGHT * 0.15, t2.get_center() + LEFT * 0.15, color=TEXT, stroke_width=2.6, buff=0.02)
+        l1 = T("Organizer signals", size=26, color=TEXT, weight=BOLD).next_to(VGroup(t1, t2), DOWN, buff=0.2)
+        g1 = VGroup(t1, t2, t_arr, l1).move_to([1.25, 1.4, 0])
+        self.play(FadeIn(g1, scale=0.85), run_time=0.55)
+
+        # 2: Nerve guidance cues
+        self.at("nerve")
+        fiber = CurvedArrow([-0.65, -0.25, 0], [0.55, 0.25, 0], angle=-0.45, color=CELL_GRAY, stroke_width=3.6)
+        cue = Dot([0.78, 0.32, 0], radius=0.12, color=TEXT)
+        l2 = T("Nerve guidance cues", size=26, color=TEXT, weight=BOLD).next_to(VGroup(fiber, cue), DOWN, buff=0.22)
+        g2 = VGroup(fiber, cue, l2).move_to([4.15, 0.05, 0])
+        self.play(FadeIn(g2, scale=0.85), run_time=0.55)
+
+        # 3: Cell reprogramming
+        self.at("reprogramming")
+        c_a = Circle(radius=0.34, color=CELL_GRAY, stroke_width=2.8, fill_color=CELL_GRAY, fill_opacity=0.18).move_to(LEFT * 0.72)
+        c_b = RoundedRectangle(corner_radius=0.08, width=0.68, height=0.54, color=TEXT, stroke_width=2.8, fill_color=GREY, fill_opacity=0.26).move_to(RIGHT * 0.72)
+        r_arr = Arrow(c_a.get_right() + RIGHT * 0.08, c_b.get_left() + LEFT * 0.08, color=TEXT, stroke_width=3.0, buff=0.04)
+        l3 = T("Cell reprogramming", size=26, color=TEXT, weight=BOLD).next_to(VGroup(c_a, c_b), DOWN, buff=0.22)
+        g3 = VGroup(c_a, r_arr, c_b, l3).move_to([1.35, -1.75, 0])
+        self.play(FadeIn(g3, scale=0.85), run_time=0.55)
+
+        self.wait(0.45)
+        self.play(FadeOut(g1), FadeOut(g2), FadeOut(g3), run_time=0.45)
+        self.finish()
+
+
+class S14Close(SpokenScene):
+    def construct(self):
+        lad = HopLadder([
+            dict(level="Grade 7"),
+            dict(level="High school"),
+            dict(level="College"),
+            dict(level="Graduate"),
+        ], here=3, x=-5.85, y_bottom=-2.65, spacing=1.42, text_w=4.9, hex_h=0.68, level_size=22, title_size=24)
+
+        left_c = RIGHT * 1.45 + DOWN * 0.1
+        right_c = RIGHT * 4.55 + DOWN * 0.1
+        dish_l = make_dish(7, radius=1.25, seed=42, cell_r=0.15, center=left_c, label="Control")
+        dish_r = make_dish(13, radius=1.25, seed=77, cell_r=0.15, center=right_c, label="Added gene")
+        amber_r = make_amber_dots([c.get_center() + RIGHT * 0.06 + UP * 0.04 for c in dish_r.cells[:5]], radius=0.045)
+        tag = scope_tag("schematic")
+        q_old = T("?", size=54, color=GOLD, weight=BOLD).move_to([3.0, 2.25, 0])
+
+        self.add(lad, dish_l, dish_r, amber_r, tag, q_old)
+
+        self.at("misexpression")
+        self.play(FadeIn(lad.fill(0, "Add a gene's activity")), FadeOut(q_old, scale=0.5), run_time=0.45)
+
+        self.at("a")
+        self.play(FadeIn(lad.fill(1, "Deliver DNA to cells")), run_time=0.4)
+
+        self.at("show")
+        self.play(FadeIn(lad.fill(2, "Test what is sufficient")), run_time=0.35)
+
+        self.at("it")
+        self.play(FadeIn(lad.fill(3, "Check controls and test necessity")), run_time=0.45)
+        self.finish()
+
+
+class S15End(EndCard):
+    LINE = "Misexpression adds a gene to show what it can do, not whether cells need it."
