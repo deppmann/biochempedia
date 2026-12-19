@@ -1,955 +1,1479 @@
-"""Patch clamp: watching one channel open and shut  (Biochemistrypedia methods film)
-
-Timed to the SPOKEN words: every self.at("...") cue waits for that phrase in audio/words.json.
-
-COLOR MAP (one color per concept, whole video)
-  BLUE   = the glass pipette and the amplifier (the apparatus)
-  GREY   = membranes, cell outlines, structure, de-emphasised text
-  PURPLE = ion channels (pores in the membrane)
-  YELLOW = the current (arrows of current, the recorded trace, the unitary current i)
-  GREEN  = a good seal, a control, the open probability
-  RED    = leak, noise, the pitfall
-  ORANGE = a solution you add or put in the pipette (agonist, ATP, serotonin, the pipette recipe)
-  TEAL   = bath / chloride the cell owns
-  GOLD   = dates and the closing rule
 """
-import numpy as np
-from bp_style import *  # noqa: F401,F403
+Patch Clamp, From Single Channels to Controls  (method-patch-clamp-ladder)
 
-PURPLE = "#B58CD9"
-ORANGE = "#F29E4C"
+COLOUR MAP (one colour per concept, kept across every scene):
+    MEMBRANE  = "#5F7DA0"  (SLATE-BLUE)  cell membrane bilayer and cell outline
+    CHANNEL   = TEAL       (#3FB8C0)     ion channel pores and gates
+    CURRENT   = GOLD       (#D4A843)     charged particles (ions), current traces, step-height braces
+    PIPETTE   = "#D8E8F2"  (ICE-WHITE)   glass pipette, electrodes, glass dish, stethoscope bell
+    AMP       = "#E88B3A"  (ORANGE)      measuring box / amplifier
+    SEAL      = "#6EC96E"  (GREEN)       gigaseal ring and seal-resistance readout
+    LEAK      = "#FC6255"  (RED)         leak current arrows around rim
+    OPEN_TIME = "#A678E2"  (PURPLE)      open-time shading and open-probability ruler bars
+    TEXT      = "#E8EAF0"                primary labels, neutral vial/compound tags
+    GREY      = "#8B93A1"                axes, dashed zero line, "schematic" tag
+
+CARRIED WORLD:
+    A SLATE-BLUE cell membrane studded with TEAL ion channel pores that open and shut on
+    deterministic schedules, passing GOLD ion dots only while open. An ICE-WHITE glass pipette
+    lowers onto one pore, forms a GREEN gigaseal against the membrane, connects to an ORANGE
+    amplifier (plus bath reference electrode), and records a computed GOLD current trace below.
+
+WHAT CHANGES IN EACH SPOKEN SCENE (and what it is computed from):
+    s00_g7_hook       Seven TEAL pores open/shut on seeded schedules; GOLD ions cross only open
+                      pores and sum into a live combined GOLD current trace below.
+    s02_g7_analogy    Stethoscope bell morphs into an ICE-WHITE glass pipette sealed over one
+                      TEAL pore; wired ORANGE box draws the one-channel GOLD trace synced to it
+                      while outside pores keep opening/shutting.
+    s03_hs_seal       Pipette tip lowers; RED rim-leak arrows shrink as membrane domes and a GREEN
+                      gigaseal forms; computed seal resistance climbs past >1 GOhm and SNR rises.
+    s04_hs_clamp      Amplifier locks voltage (dial fixed), current meter runs; single channel
+                      steps draw, then stronger suction ruptures only the inner patch (gigaseal
+                      stays intact) to show the summed whole-cell GOLD trace.
+    s05_hs_uses       Pipette+trace shift left while three small schematic objects pop in one per
+                      clause (neuron, vial+plugged pore, heart-muscle cell) with live GOLD traces.
+    s06_col_readout   Large idealized downward step trace computed from one TEAL pore; vertical
+                      step-height brace, live ion-count ticker, brief 2-channel stacked inset,
+                      and PURPLE open-time shading with Po formula.
+    s07_col_predict   Two stacked computed traces on 1,000 ms axes: before (40+60+50+50 = 200 ms)
+                      and after compound (80+120+100+110+90 = 500 ms), both 2 pA, plus question card.
+    s09_col_answer    Matching 2 pA braces highlight; copies of PURPLE open intervals lift off and
+                      pack end-to-end on a 1,000 ms ruler, building 200/1000 = 0.2 then 500/1000 = 0.5.
+    s10_grad_controls High-resistance GREEN readout falls -> RED leak thickens & GOLD trace grows
+                      noisy with baseline drift; washout slides vial away as Po drops 0.5 -> 0.2,
+                      then alternative trace stays near 0.5 with neutral uncertainty tags.
+    s11_grad_limits   A raw trace with two brief closures feeds a real moving-average filter that
+                      erases the brief closures; apparent open time shades PURPLE, then pulls back
+                      to the single cell in its glass dish.
+    s12_grad_enabled  Pipette at left; three small schematic objects pop in one per clause (hair
+                      bundle+pore, glucose vial+cell granules, synapse gap with dots crossing).
+    s13_close         Corner badge expands into the full HopLadder at left; four rung titles fill
+                      on cue while cell at right switches intact single-channel -> whole-cell trace.
+"""
+
+from bp_parts import *  # noqa: F401,F403
+from bp_ladder import HopLadder
+
+# ------------------------------------------------------------------ colour map
+MEMBRANE = "#5F7DA0"   # SLATE-BLUE
+CHANNEL = TEAL         # #3FB8C0
+CURRENT = GOLD         # #D4A843
+PIPETTE = "#D8E8F2"    # ICE-WHITE
+AMP = "#E88B3A"        # ORANGE
+SEAL = "#6EC96E"       # GREEN
+LEAK = "#FC6255"       # RED
+OPEN_TIME = "#A678E2"  # PURPLE
+
+LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
+
+# Exact intervals (start_ms, end_ms) for s07 / s08 / s09
+BEFORE_INTERVALS = [(90, 130), (260, 320), (520, 570), (770, 820)]            # 40+60+50+50 = 200 ms
+AFTER_INTERVALS = [(50, 130), (220, 340), (430, 530), (610, 720), (810, 900)]  # 80+120+100+110+90 = 500 ms
 
 
-# ---------------------------------------------------------------------------------------------
-# helpers
-# ---------------------------------------------------------------------------------------------
-def lab(text, size=24, color=GREY, **kw):
-    return T(text, size, color, **kw)
+# ------------------------------------------------------------------ deterministic channel model
+def generate_events(seed, t_end, p_open=0.35, mean_open=0.65, min_dur=0.22):
+    """Fixed-seed alternating closed/open intervals [(t0, t1), ...] over [0, t_end]."""
+    rng = np.random.default_rng(seed)
+    mean_closed = mean_open * (1.0 - p_open) / max(p_open, 1e-3)
+    events = []
+    t = float(rng.uniform(0.05, 0.4))
+    is_open = bool(rng.random() < p_open)
+    while t < t_end:
+        mean = mean_open if is_open else mean_closed
+        dur = max(min_dur, float(rng.exponential(mean)))
+        t_next = min(t_end, t + dur)
+        if is_open and t_next - t > 0.08:
+            events.append((t, t_next))
+        t = t_next
+        is_open = not is_open
+    return events
 
 
-def lines(*texts, size=24, color=TEXT, buff=0.14, align=LEFT, colors=None):
-    g = VGroup(*[T(t, size, (colors[i] if colors else color)) for i, t in enumerate(texts)])
-    return g.arrange(DOWN, aligned_edge=align, buff=buff)
+def is_open_at(events, t):
+    for a, b in events:
+        if a <= t <= b:
+            return True
+    return False
 
 
-def arr(a, b, color=GREY, w=5, tip=0.2):
-    return Arrow(a, b, buff=0.0, color=color, stroke_width=w, tip_length=tip,
-                 max_tip_length_to_length_ratio=0.45, max_stroke_width_to_length_ratio=12)
+def open_frac_at(events, t, ramp=0.045):
+    """Smooth 0..1 opening state for visual gate motion (fast snap)."""
+    best = 0.0
+    for a, b in events:
+        if a - ramp <= t <= b + ramp:
+            if a <= t <= b:
+                return 1.0
+            if t < a:
+                best = max(best, (t - (a - ramp)) / ramp)
+            else:
+                best = max(best, ((b + ramp) - t) / ramp)
+    return float(np.clip(best, 0.0, 1.0))
 
 
-def poly(pts, color=YELLOW, w=5):
-    m = VMobject()
-    m.set_points_as_corners([np.array([p[0], p[1], 0.0]) for p in pts])
-    m.set_stroke(color, w)
+def step_current(events_list, t):
+    """Summed number of open channels at time t (0..N)."""
+    return sum(1.0 for evs in events_list if is_open_at(evs, t))
+
+
+def advance_to(scene, tracker, target_time, extra_anims=None):
+    """Advance scene clock AND tracker together so scenes never overrun narration_s."""
+    now = scene.elapsed()
+    dur = max(0.0, target_time - now)
+    if dur < 0.05:
+        if extra_anims:
+            scene.play(*extra_anims, run_time=0.25)
+            tracker.set_value(scene.elapsed())
+        return
+    anims = [tracker.animate(rate_func=linear).set_value(target_time)]
+    if extra_anims:
+        anims.extend(extra_anims)
+    scene.play(*anims, run_time=dur, rate_func=linear)
+
+
+def interval_trace_points(plot, intervals_ms, amp_pa=2.0, y_zero=0.0):
+    """Exact square downward steps on a Plot with x in ms and y in pA (0 at top, -amp_pa open)."""
+    pts = [plot.pt(0, y_zero)]
+    for a, b in intervals_ms:
+        pts.append(plot.pt(a, y_zero))
+        pts.append(plot.pt(a, y_zero - amp_pa))
+        pts.append(plot.pt(b, y_zero - amp_pa))
+        pts.append(plot.pt(b, y_zero))
+    pts.append(plot.pt(plot.xr[1], y_zero))
+    m = VMobject(stroke_color=CURRENT, stroke_width=5, fill_opacity=0)
+    m.set_points_as_corners(pts)
     return m
 
 
-def membrane(x0, x1, y, holes=(), h=0.3, hole_w=0.8, color=GREY):
-    """Membrane bar with gaps (for channels) at the x positions in `holes`."""
-    edges = [x0]
-    segs = []
-    for hx in sorted(holes):
-        segs.append((edges[-1], hx - hole_w / 2))
-        edges.append(hx + hole_w / 2)
-    segs.append((edges[-1], x1))
+# ------------------------------------------------------------------ level badge (shared helper)
+def level_badge(level_index):
+    """Mini hop ladder inside x -6.3..-3.6, y 1.7..3.5 with level name in GOLD bold size 32."""
+    x = -6.02
+    half = 0.19
+    y_bot = 1.92
+    spacing = 0.42
+    top = y_bot + 3 * spacing
+    rails = VGroup(*[
+        Line([x + s * half, y_bot - 0.12, 0], [x + s * half, top + 0.28, 0],
+             color=TEXT, stroke_width=3.5) for s in (-1, 1)
+    ])
+    rungs = VGroup(*[
+        Line([x - half, y_bot + i * spacing, 0], [x + half, y_bot + i * spacing, 0],
+             color=TEXT, stroke_width=4) for i in range(4)
+    ])
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
+    gold = Line([x - half * 0.85, y_bot + level_index * spacing, 0],
+                [x + half * 0.85, y_bot + level_index * spacing, 0],
+                color=GOLD, stroke_width=5)
+    gold.set_cap_style(CapStyleType.ROUND)
+    hx = hex_mascot(0.36)
+    hx.move_to([x, y_bot + level_index * spacing + hx.height / 2 + 0.03, 0])
+    gold.layout_ok = True
+    hx.layout_ok = True
+    ladder = VGroup(rails, rungs, gold, hx)
+    name = T(LEVEL_NAMES[level_index], size=32, color=GOLD, weight=BOLD)
+    if name.width > 2.05:
+        name.scale(2.05 / name.width)
+    name.move_to([-5.68, y_bot + 1.5 * spacing, 0], aligned_edge=LEFT)
+    g = VGroup(ladder, name)
+    g.ladder = ladder
+    g.rails = rails
+    g.rungs = rungs
+    g.gold = gold
+    g.hex = hx
+    g.name = name
+    g.x = x
+    g.y_bot = y_bot
+    g.spacing = spacing
+    g.level_index = level_index
+    return g
+
+
+def hop_badge(scene, badge, to_level, run_time=0.55):
+    """Hex hops up one rung in a short arc, gold slides up, level name swaps cleanly."""
+    target_y = badge.y_bot + to_level * badge.spacing
+    new_name = T(LEVEL_NAMES[to_level], size=32, color=GOLD, weight=BOLD)
+    if new_name.width > 2.05:
+        new_name.scale(2.05 / new_name.width)
+    new_name.move_to([-5.68, badge.y_bot + 1.5 * badge.spacing, 0], aligned_edge=LEFT)
+    hex_target = [badge.x, target_y + badge.hex.height / 2 + 0.03, 0]
+    scene.play(
+        badge.hex.animate(path_arc=-0.9).move_to(hex_target),
+        badge.gold.animate.move_to([badge.x, target_y, 0]),
+        FadeOut(badge.name, run_time=run_time * 0.45),
+        run_time=run_time,
+        rate_func=smooth,
+    )
+    scene.play(
+        FadeIn(new_name),
+        run_time=0.22,
+        rate_func=smooth,
+    )
+    scene.play(
+        badge.hex.animate.shift(DOWN * 0.045),
+        rate_func=there_and_back,
+        run_time=0.16,
+    )
+    badge.name = new_name
+    badge.level_index = to_level
+
+
+# ------------------------------------------------------------------ shared schematic builders
+def make_bilayer_segment(x0, x1, y, thickness=0.44):
+    """Flat SLATE-BLUE membrane bilayer bar segment."""
+    rect = Rectangle(width=max(0.02, x1 - x0), height=thickness,
+                     fill_color=MEMBRANE, fill_opacity=0.88,
+                     stroke_color=MEMBRANE, stroke_width=2)
+    rect.move_to([(x0 + x1) / 2, y, 0])
+    top = Line([x0, y + thickness / 2, 0], [x1, y + thickness / 2, 0],
+               color="#8FB0D4", stroke_width=3)
+    bot = Line([x0, y - thickness / 2, 0], [x1, y - thickness / 2, 0],
+               color="#8FB0D4", stroke_width=3)
+    return VGroup(rect, top, bot)
+
+
+def make_membrane_with_pores(x0, x1, y, pore_xs, pore_w=0.42, thickness=0.44):
+    """SLATE-BLUE membrane strip split cleanly at each pore_x."""
+    xs = sorted(pore_xs)
     g = VGroup()
-    for a, b in segs:
-        if b - a > 0.02:
-            g.add(RoundedRectangle(corner_radius=min(0.08, h / 2), width=b - a, height=h, stroke_color=color,
-                                   stroke_width=2.5, fill_color=color, fill_opacity=0.35).move_to([(a + b) / 2, y, 0]))
+    cur = x0
+    for px in xs:
+        left_edge = px - pore_w / 2
+        if left_edge > cur + 0.03:
+            g.add(make_bilayer_segment(cur, left_edge, y, thickness))
+        cur = px + pore_w / 2
+    if x1 > cur + 0.03:
+        g.add(make_bilayer_segment(cur, x1, y, thickness))
     return g
 
 
-class Chan(VGroup):
-    """A channel: two posts through the membrane and a plug. Plug visible = closed, hidden = open."""
-
-    def __init__(self, x, y, scale=1.0, closed=True):
-        pw, h, gap = 0.3 * scale, 0.5 * scale, 0.2 * scale
-        l = Rectangle(width=pw, height=h, stroke_color=PURPLE, stroke_width=2.5, fill_color=PURPLE, fill_opacity=0.55)
-        r = l.copy()
-        l.move_to([x - (gap + pw) / 2, y, 0])
-        r.move_to([x + (gap + pw) / 2, y, 0])
-        self.plug = Rectangle(width=gap + 0.02, height=h * 0.7, stroke_width=0, fill_color=PURPLE, fill_opacity=0.95)
-        self.plug.move_to([x, y, 0])
-        self.plug.set_opacity(1.0 if closed else 0.0)
-        self.w = 2 * pw + gap
-        self.cx, self.cy = x, y
-        super().__init__(l, r, self.plug)
-
-    def open(self):
-        return self.plug.animate.set_opacity(0.0)
-
-    def close(self):
-        return self.plug.animate.set_opacity(1.0)
+def make_pore_mob(px, py, open_f=0.0, pore_w=0.42, pore_h=0.62):
+    """Two TEAL gate halves that slide apart when open_f goes 0 -> 1."""
+    gap = 0.02 + 0.16 * open_f
+    half_w = max(0.06, (pore_w - gap) / 2)
+    l_bar = RoundedRectangle(corner_radius=0.04, width=half_w, height=pore_h,
+                             fill_color=CHANNEL, fill_opacity=0.94,
+                             stroke_color="#7FE0E6", stroke_width=1.8)
+    r_bar = l_bar.copy()
+    l_bar.move_to([px - gap / 2 - half_w / 2, py, 0])
+    r_bar.move_to([px + gap / 2 + half_w / 2, py, 0])
+    return VGroup(l_bar, r_bar)
 
 
-def pipette(tip, h=3.4, tip_w=1.1, top_w=2.2, solution=None):
-    """Glass pipette as a trapezoid with an open tip. `solution` is a colour for its fill."""
-    tx, ty = tip
-    L = np.array([tx - tip_w / 2, ty, 0]); R = np.array([tx + tip_w / 2, ty, 0])
-    UL = np.array([tx - top_w / 2, ty + h, 0]); UR = np.array([tx + top_w / 2, ty + h, 0])
-    fill = Polygon(L, R, UR, UL, stroke_width=0, fill_color=solution or BLUE, fill_opacity=0.33 if solution else 0.10)
-    wl = Line(UL, L, color=BLUE, stroke_width=5)
-    wr = Line(UR, R, color=BLUE, stroke_width=5)
-    g = VGroup(fill, wl, wr)
-    g.tip = np.array([tx, ty, 0.0])
+def make_live_pores(pore_xs, py, events_list, t_tracker, pore_w=0.42, pore_h=0.62):
+    """Always-redraw group of TEAL pores driven by their deterministic event schedules."""
+    def mk():
+        t = t_tracker.get_value()
+        g = VGroup()
+        for px, evs in zip(pore_xs, events_list):
+            g.add(make_pore_mob(px, py, open_frac_at(evs, t), pore_w, pore_h))
+        return g
+    return always_redraw(mk)
+
+
+def make_live_ions(pore_xs, py, events_list, t_tracker, direction=-1, travel=1.35,
+                   n_per_pore=3, radius=0.075, speed=1.45):
+    """GOLD charged particles crossing ONLY through pores that are open at time t."""
+    def mk():
+        t = t_tracker.get_value()
+        g = VGroup()
+        for idx, (px, evs) in enumerate(zip(pore_xs, events_list)):
+            of = open_frac_at(evs, t)
+            if of < 0.45:
+                continue
+            for k in range(n_per_pore):
+                phase = (t * speed + k / n_per_pore + idx * 0.23) % 1.0
+                y = py - direction * (travel * 0.55) + direction * phase * travel
+                dx = 0.04 * np.sin(phase * TAU + idx + k)
+                op = float(np.sin(phase * PI)) * of
+                if op > 0.15:
+                    d = Dot([px + dx, y, 0], radius=radius, color=CURRENT)
+                    d.set_opacity(min(1.0, op * 1.2))
+                    g.add(d)
+        return g
+    return always_redraw(mk)
+
+
+def make_pipette(tip_x, tip_y, tip_w=0.92, top_w=2.05, height=2.9, stroke_w=5.5):
+    """Hollow tapered ICE-WHITE glass pipette whose open rim sits at (tip_x, tip_y)."""
+    l_pts = [
+        [tip_x - tip_w / 2, tip_y, 0],
+        [tip_x - tip_w / 2 - 0.12, tip_y + 0.75, 0],
+        [tip_x - top_w / 2, tip_y + height, 0],
+    ]
+    r_pts = [
+        [tip_x + tip_w / 2, tip_y, 0],
+        [tip_x + tip_w / 2 + 0.12, tip_y + 0.75, 0],
+        [tip_x + top_w / 2, tip_y + height, 0],
+    ]
+    left_wall = VMobject(stroke_color=PIPETTE, stroke_width=stroke_w, fill_opacity=0)
+    left_wall.set_points_as_corners(l_pts)
+    right_wall = VMobject(stroke_color=PIPETTE, stroke_width=stroke_w, fill_opacity=0)
+    right_wall.set_points_as_corners(r_pts)
+    fill_poly = Polygon(
+        *l_pts, *reversed(r_pts),
+        fill_color=PIPETTE, fill_opacity=0.14, stroke_opacity=0
+    )
+    return VGroup(fill_poly, left_wall, right_wall)
+
+
+def make_amplifier_box(center, w=2.45, h=1.32, label="amplifier"):
+    box = RoundedRectangle(corner_radius=0.16, width=w, height=h,
+                           fill_color=AMP, fill_opacity=0.28,
+                           stroke_color=AMP, stroke_width=4).move_to(center)
+    txt = T(label, size=26, color=AMP, weight=BOLD).move_to(box)
+    g = VGroup(box, txt)
+    g.box = box
+    g.label = txt
     return g
 
 
-def cell_blob(c, r=0.9, color=GREY):
-    return Circle(radius=r, stroke_color=color, stroke_width=3, fill_color=color, fill_opacity=0.10).move_to([c[0], c[1], 0])
+def make_vial(center, label=None, color=TEXT, scale=1.0):
+    """Small neutral medicine/compound vial outline (no molecules drawn)."""
+    body = RoundedRectangle(corner_radius=0.08, width=0.52, height=0.72,
+                            stroke_color=color, stroke_width=3,
+                            fill_color=color, fill_opacity=0.16).move_to(center)
+    neck = Rectangle(width=0.26, height=0.18, stroke_color=color, stroke_width=2.6,
+                     fill_color=color, fill_opacity=0.22).next_to(body, UP, buff=0)
+    cap = Rectangle(width=0.34, height=0.1, stroke_color=color, stroke_width=2.2,
+                    fill_color=color, fill_opacity=0.52).next_to(neck, UP, buff=0)
+    liquid = Rectangle(width=0.42, height=0.34, stroke_opacity=0,
+                       fill_color=color, fill_opacity=0.3)
+    liquid.move_to([body.get_x(), body.get_bottom()[1] + 0.06 + 0.17, 0])
+    g = VGroup(liquid, body, neck, cap).scale(scale)
+    if label:
+        lab = T(label, size=24, color=color).next_to(g, DOWN, buff=0.14)
+        g.add(lab)
+        g.label = lab
+    return g
 
 
-def cur_arrows(x, y0, y1, n=1, color=YELLOW, spread=0.22):
-    return VGroup(*[arr([x + (i - (n - 1) / 2) * spread, y0, 0], [x + (i - (n - 1) / 2) * spread, y1, 0], color, w=4, tip=0.16)
-                    for i in range(n)])
+def make_scope(text="schematic", at=None):
+    t = scope_tag(text, size=22, color=GREY)
+    if at is not None:
+        t.move_to(at)
+    return t
 
 
-def tag(text, color=GREY, size=24):
-    return T(text, size, color)
+def make_s07_shared_traces(show_vial=True, show_totals=True):
+    """Exact shared builder for s07_col_predict, s08_pause, s09_col_answer."""
+    p_top = Plot(
+        box=(-4.1, 5.2, 0.35, 1.85),
+        xr=(0, 1000), yr=(-2.6, 0.5),
+        xticks=[], yticks=[],
+        color=GREY, stroke=2.8
+    )
+    p_bot = Plot(
+        box=(-4.1, 5.2, -1.75, -0.25),
+        xr=(0, 1000), yr=(-2.6, 0.5),
+        xticks=[0, 200, 400, 600, 800, 1000], yticks=[],
+        xlabel="time (ms)",
+        color=GREY, stroke=2.8, size=22, label_size=24
+    )
+    z_top = DashedLine(p_top.pt(0, 0), p_top.pt(1000, 0), color=GREY, stroke_width=2.2, dash_length=0.12)
+    z_bot = DashedLine(p_bot.pt(0, 0), p_bot.pt(1000, 0), color=GREY, stroke_width=2.2, dash_length=0.12)
+    z_top_lbl = M("0", 22, GREY).next_to(p_top.pt(0, 0), LEFT, buff=0.14)
+    z_bot_lbl = M("0", 22, GREY).next_to(p_bot.pt(0, 0), LEFT, buff=0.14)
+
+    lbl_before = T("before", 28, TEXT, weight=BOLD).move_to([-5.35, 1.35, 0])
+    lbl_after = T("after\ncompound", 26, TEXT, weight=BOLD, line_spacing=0.85).move_to([-5.35, -0.62, 0])
+
+    sh_top = VGroup(*[
+        Polygon(
+            p_top.pt(a, 0), p_top.pt(b, 0), p_top.pt(b, -2.0), p_top.pt(a, -2.0),
+            fill_color=OPEN_TIME, fill_opacity=0.45, stroke_opacity=0
+        ) for a, b in BEFORE_INTERVALS
+    ])
+    sh_bot = VGroup(*[
+        Polygon(
+            p_bot.pt(a, 0), p_bot.pt(b, 0), p_bot.pt(b, -2.0), p_bot.pt(a, -2.0),
+            fill_color=OPEN_TIME, fill_opacity=0.45, stroke_opacity=0
+        ) for a, b in AFTER_INTERVALS
+    ])
+
+    tr_top = interval_trace_points(p_top, BEFORE_INTERVALS, 2.0, 0.0)
+    tr_bot = interval_trace_points(p_bot, AFTER_INTERVALS, 2.0, 0.0)
+
+    b_top = Line(p_top.pt(965, 0), p_top.pt(965, -2.0), color=CURRENT, stroke_width=4.5)
+    b_top_caps = VGroup(
+        Line(p_top.pt(950, 0), p_top.pt(980, 0), color=CURRENT, stroke_width=3.8),
+        Line(p_top.pt(950, -2.0), p_top.pt(980, -2.0), color=CURRENT, stroke_width=3.8),
+    )
+    b_top_lbl = M("2 pA", 24, CURRENT).next_to(b_top, RIGHT, buff=0.14)
+
+    b_bot = Line(p_bot.pt(965, 0), p_bot.pt(965, -2.0), color=CURRENT, stroke_width=4.5)
+    b_bot_caps = VGroup(
+        Line(p_bot.pt(950, 0), p_bot.pt(980, 0), color=CURRENT, stroke_width=3.8),
+        Line(p_bot.pt(950, -2.0), p_bot.pt(980, -2.0), color=CURRENT, stroke_width=3.8),
+    )
+    b_bot_lbl = M("2 pA", 24, CURRENT).next_to(b_bot, RIGHT, buff=0.14)
+
+    tot_top = M("200 ms open / 1,000 ms", 24, OPEN_TIME).move_to([2.9, 2.05, 0])
+    tot_bot = M("500 ms open / 1,000 ms", 24, OPEN_TIME).move_to([2.9, -0.05, 0])
+
+    vial = make_vial([-5.35, -1.62, 0], color=TEXT, scale=0.64)
+
+    all_g = VGroup(
+        p_top, p_bot, z_top, z_bot, z_top_lbl, z_bot_lbl,
+        lbl_before, lbl_after,
+        sh_top, sh_bot, tr_top, tr_bot,
+        b_top, b_top_caps, b_top_lbl,
+        b_bot, b_bot_caps, b_bot_lbl,
+    )
+    if show_totals:
+        all_g.add(tot_top, tot_bot)
+    if show_vial:
+        all_g.add(vial)
+
+    return dict(
+        group=all_g,
+        p_top=p_top, p_bot=p_bot,
+        z_top=z_top, z_bot=z_bot, z_top_lbl=z_top_lbl, z_bot_lbl=z_bot_lbl,
+        lbl_before=lbl_before, lbl_after=lbl_after,
+        sh_top=sh_top, sh_bot=sh_bot, tr_top=tr_top, tr_bot=tr_bot,
+        brace_top=VGroup(b_top, b_top_caps, b_top_lbl),
+        brace_bot=VGroup(b_bot, b_bot_caps, b_bot_lbl),
+        tot_top=tot_top, tot_bot=tot_bot,
+        vial=vial,
+    )
 
 
-# ---------------------------------------------------------------------------------------------
-class S00Title(TitleCard):
-    LESSON = "Methods library"
-    TITLE = "Watching One Channel Open and Shut"
-
-
-# ---------------------------------------------------------------------------------------------
-class S01Problem(SpokenScene):
-    """whole-cell current = sum of many pores; one pore's step hides in noise; one channel is inferred, never seen."""
-
+# ------------------------------------------------------------------ S00: Hook
+class S00G7Hook(SpokenScene):
     def construct(self):
-        rng = np.random.RandomState(11)
-        n = 11
-        xs = np.linspace(-5.0, 5.0, n)
-        my = 2.75
-        mem = membrane(-6.3, 6.3, my, holes=xs, h=0.3, hole_w=0.46)
-        chans = [Chan(x, my, 0.6, closed=True) for x in xs]
-        mem_lbl = lab("many small pores", 26, PURPLE).move_to([0, 2.05, 0])
+        pore_xs = [-4.5, -3.0, -1.5, 0.0, 1.5, 3.0, 4.5]
+        mem_y = 0.6
+        evs = [generate_events(100 + i, 13.0, p_open=0.38, mean_open=0.72) for i in range(len(pore_xs))]
+        t = ValueTracker(0.0)
 
-        # whole-cell sum trace (inward current drawn downwards)
-        N = 140
-        state = rng.rand(n) < 0.35
-        counts = []
-        for _ in range(N):
-            flip = rng.rand(n) < 0.12
-            state = np.where(flip, ~state, state)
-            counts.append(int(state.sum()))
-        x0, x1, y0 = -6.0, 6.0, 1.0
-        pts = []
-        for i, c in enumerate(counts):
-            xa = x0 + (x1 - x0) * i / N
-            xb = x0 + (x1 - x0) * (i + 1) / N
-            pts += [[xa, y0 - 0.3 * c], [xb, y0 - 0.3 * c]]
-        total = poly(pts, YELLOW, 5)
-        base = DashedLine([x0, y0, 0], [x1, y0, 0], color=GREY, stroke_width=2)
-        total_lbl = lab("current across the whole cell", 26, YELLOW).move_to([0, -2.1, 0])
+        dish = VGroup(
+            Line([-6.1, -0.46, 0], [6.1, -0.46, 0], color=PIPETTE, stroke_width=3.5, stroke_opacity=0.45),
+            Line([-6.1, -0.46, 0], [-6.1, 2.0, 0], color=PIPETTE, stroke_width=3.5, stroke_opacity=0.45),
+            Line([6.1, -0.46, 0], [6.1, 2.0, 0], color=PIPETTE, stroke_width=3.5, stroke_opacity=0.45),
+        )
+        strip = make_membrane_with_pores(-5.9, 5.9, mem_y, pore_xs, pore_w=0.44, thickness=0.48)
+        pores = make_live_pores(pore_xs, mem_y, evs, t, pore_w=0.44, pore_h=0.68)
+        ions = make_live_ions(pore_xs, mem_y, evs, t, direction=-1, travel=1.8, n_per_pore=3, radius=0.08, speed=1.35)
 
-        self.at("Membrane current")
-        self.play(FadeIn(mem), *[FadeIn(c) for c in chans], FadeIn(mem_lbl), run_time=0.7)
-        self.play(FadeIn(base), Create(total, run_time=2.0, rate_func=linear), FadeIn(total_lbl))
-        # pores flicker
-        self.at("opening and closing")
-        flick = []
-        for k in (1, 3, 4, 6, 8, 9):
-            flick.append(chans[k].open())
-        self.play(*flick, run_time=0.4)
-        flick = [chans[k].close() for k in (1, 4, 8)] + [chans[k].open() for k in (0, 5, 10)]
-        self.play(*flick, run_time=0.4)
+        mem_lbl = T("cell membrane", 28, MEMBRANE, weight=BOLD).move_to([-4.2, 1.68, 0])
+        ch_lbl = T("ion channels", 28, CHANNEL, weight=BOLD).move_to([-0.85, 1.68, 0])
+        ion_lbl = T("charged particles", 26, CURRENT, weight=BOLD).move_to([3.9, 1.68, 0])
+        tag = make_scope("schematic")
 
-        # one pore's step vs noise
-        self.at("The steps of one pore")
-        noise_y = -0.5
-        tn = np.linspace(x0, x1, 260)
-        nz = rng.randn(260) * 0.16
-        step = np.where((tn > 1.2) & (tn < 3.0), -0.2, 0.0)
-        nlin = poly([[a, noise_y + b + c] for a, b, c in zip(tn, nz, step)], RED, 3)
-        nbase = DashedLine([x0, noise_y, 0], [x1, noise_y, 0], color=GREY, stroke_width=2)
-        self.play(FadeOut(total), FadeOut(base), FadeOut(total_lbl), run_time=0.4)
-        self.play(FadeIn(nbase), Create(nlin, run_time=1.2, rate_func=linear))
-        noise_lbl = lab("noise of a large membrane", 26, RED).move_to([-3.0, -1.5, 0])
-        box = DashedVMobject(Rectangle(width=1.8, height=0.9, stroke_color=YELLOW, stroke_width=3).move_to([2.1, noise_y - 0.1, 0]))
-        q = T("?", 40, YELLOW, weight=BOLD).next_to(box, UP, buff=0.08)
-        step_lbl = lab("one pore's step", 26, YELLOW).move_to([2.1, -1.5, 0])
-        self.play(FadeIn(noise_lbl), Create(box), FadeIn(q), FadeIn(step_lbl), run_time=0.7)
+        plot = Plot(
+            box=(-5.5, 5.5, -3.05, -0.95),
+            xr=(0, 12.2), yr=(-0.2, 6.2),
+            xticks=[], yticks=[],
+            color=GREY, stroke=2.8
+        )
+        tr_lbl = T("combined current", 26, CURRENT, weight=BOLD).move_to([-3.65, -0.78, 0])
 
-        self.at("One open channel")
-        self.play(FadeOut(noise_lbl), FadeOut(step_lbl), run_time=0.3)
-        v = M("a few pA", 40, YELLOW).move_to([-2.2, -2.15, 0])
-        v2 = lab("a few trillionths of an amp", 26, TEXT).move_to([2.6, -2.15, 0])
-        v3 = lab("current of one open channel", 24, GREY).move_to([0, -3.0, 0])
-        self.play(FadeIn(v, shift=UP * 0.15), run_time=0.4)
-        self.at("a few trillionths")
-        self.play(FadeIn(v2, shift=UP * 0.15), FadeIn(v3), run_time=0.5)
+        def trace_mk():
+            t_now = t.get_value()
+            if t_now < 0.05:
+                return VMobject()
+            xs = np.linspace(0, t_now, max(4, int(t_now * 28)))
+            pts = [plot.pt(x, step_current(evs, x)) for x in xs]
+            m = VMobject(stroke_color=CURRENT, stroke_width=5, fill_opacity=0)
+            m.set_points_as_corners(pts)
+            return m
 
-        self.at("Until single")
-        keep = 5
-        clear = VGroup(nlin, nbase, box, q, v, v2, v3)
-        self.play(FadeOut(clear), *[c.animate.set_opacity(0.25) for k, c in enumerate(chans) if k != keep],
-                  run_time=0.6)
-        thousands = chip("thousands acting at once", PURPLE, 32).move_to([-3.0, -0.7, 0])
-        one = chip("what one channel does", YELLOW, 32).move_to([3.6, -0.7, 0])
-        qq = T("?", 56, YELLOW, weight=BOLD).next_to(one, DOWN, buff=0.2)
-        inferred = lab("inferred, not seen", 28, GREY).move_to([0.3, -1.5, 0])
-        a = arr(thousands.get_right() + [0.1, 0, 0], one.get_left() + [-0.1, 0, 0], GREY)
-        self.at("had to be inferred")
-        self.play(FadeIn(thousands, shift=RIGHT * 0.2), run_time=0.5)
-        self.play(GrowArrow(a), FadeIn(one), FadeIn(qq), FadeIn(inferred), run_time=0.8)
+        live_tr = always_redraw(trace_mk)
+
+        focus_ring = Circle(radius=0.55, color=GOLD, stroke_width=5).move_to([0.0, mem_y, 0])
+        q_chip = chip("?", GOLD, size=34, pad=0.14).move_to([1.05, 1.32, 0])
+
+        self.add(dish, strip, pores, ions, tag)
+        self.play(FadeIn(mem_lbl), run_time=0.35)
+        advance_to(self, t, self.t_of("ion channels") - 0.15)
+        self.play(FadeIn(ch_lbl), run_time=0.3)
+
+        advance_to(self, t, self.t_of("charged particles") - 0.15)
+        self.play(FadeIn(ion_lbl), run_time=0.3)
+
+        advance_to(self, t, self.t_of("electric current") - 0.15)
+        self.play(Create(plot), FadeIn(tr_lbl), run_time=0.4)
+        self.add(live_tr)
+
+        advance_to(self, t, self.t_of("measure just one") - 0.15)
+        self.play(Create(focus_ring), FadeIn(q_chip), run_time=0.4)
+
+        advance_to(self, t, self.narration_s + 0.35)
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-def pow10(a, b, size=36, color=GREEN):
-    """'10^a – 10^b Ω' with raised exponents, built from separate pieces (Menlo has no good superscripts)."""
-    small = int(size * 0.58)
-    parts = []
-    x = M("10", size, color)
-    ea = M(str(a), small, color).next_to(x, UR, buff=0.02).shift(DOWN * 0.12)
-    dash = M("–", size, color).next_to(ea, RIGHT, buff=0.12).set_y(x.get_y())
-    y = M("10", size, color).next_to(dash, RIGHT, buff=0.12).set_y(x.get_y())
-    eb = M(str(b), small, color).next_to(y, UR, buff=0.02).shift(DOWN * 0.12)
-    om = M("Ω", size, color).next_to(eb, RIGHT, buff=0.18).set_y(x.get_y())
-    return VGroup(x, ea, dash, y, eb, om)
+# ------------------------------------------------------------------ S01: Title
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "Patch Clamp, From Single Channels to Controls"
 
 
-class S02Seal(SpokenScene):
-    """pipette on membrane; seal resistance RISES on touch (leak, noise), jumps on suction (giga-seal, clean trace)."""
-
+# ------------------------------------------------------------------ S02: Grade 7 Analogy
+class S02G7Analogy(SpokenScene):
     def construct(self):
-        my = -2.6
-        px = -1.6
-        tip0 = my + 0.15 + 0.22          # tip just above the membrane: leaky gap
-        LX = -4.7                         # left label column
-        mem = membrane(-6.3, 6.3, my, holes=[px], h=0.3, hole_w=0.8)
-        ch = Chan(px, my, 1.0, closed=False)
-        memlbl = lab("cell membrane", 24, GREY).move_to([-4.9, my - 0.55, 0])
-        pip = pipette([px, tip0 + 3.0], h=5.0, tip_w=1.2, top_w=2.2)
-        pip_lbl = lab("glass pipette", 26, BLUE).move_to([LX, 2.3, 0])
+        badge = level_badge(0)
+        tag = make_scope("schematic")
 
-        self.at("A glass pipette")
-        self.play(FadeIn(mem), FadeIn(ch), FadeIn(memlbl), FadeIn(pip), FadeIn(pip_lbl), run_time=0.5)
-        self.at("a tip about")
-        self.play(pip.animate.shift(DOWN * 3.0), FadeOut(pip_lbl), run_time=0.8)
-        tipline = DoubleArrow([px - 0.62, tip0 + 0.5, 0], [px + 0.62, tip0 + 0.5, 0], buff=0, color=YELLOW,
-                              stroke_width=3, tip_length=0.12)
-        tip_lbl = lines("tip about", "1 µm across", size=24, color=YELLOW, buff=0.08, align=RIGHT).move_to([LX, -1.6, 0])
-        self.play(Create(tipline), FadeIn(tip_lbl), run_time=0.4)
-
-        self.at("slight suction")
-        suc = arr([px, 0.2, 0], [px, 1.5, 0], BLUE, w=6, tip=0.25)
-        suc_lbl = lab("slight suction", 24, BLUE).move_to([LX, 0.9, 0])
-        self.play(GrowArrow(suc), FadeIn(suc_lbl), run_time=0.5)
-
-        # --- what a seal must do (the target, not yet a measurement)
-        self.at("The seal must resist")
-        read_title = lab("seal resistance", 24, GREY).move_to([3.6, 3.15, 0])
-        need = M("needed: above 1 GΩ", 28, GREEN).move_to([3.6, 2.5, 0])
-        self.play(FadeOut(tipline), FadeOut(tip_lbl), FadeIn(read_title), FadeIn(need, shift=UP * 0.1), run_time=0.5)
-        self.at("so current flows through the patch")
-        flow = cur_arrows(px, my - 0.9, my + 1.4, n=2, spread=0.3)
-        flow_lbl = lab("through the patch", 24, YELLOW).move_to([LX, -0.3, 0])
-        self.play(*[GrowArrow(a) for a in flow], FadeIn(flow_lbl), run_time=0.6)
-        self.at("and not around the rim")
-        cross = VGroup(*[T("✕", 34, RED, weight=BOLD).move_to([px + s * 1.15, my + 0.6, 0]) for s in (-1, 1)])
-        rim_lbl = lab("not around the rim", 24, RED).move_to([2.6, -1.5, 0])
-        self.play(FadeIn(cross), FadeIn(rim_lbl), run_time=0.4)
-
-        # --- early seals: the reading appears (rises from nothing) and leak is large
-        self.at("earliest seals were")
-        self.play(FadeOut(VGroup(suc, suc_lbl, flow, flow_lbl, cross, rim_lbl)), pip.animate.shift(DOWN * 0.12), run_time=0.5)
-        gap_y = my + 0.27
-        leak = VGroup(*[arr([px + s * 2.2, gap_y, 0], [px + s * 0.75, gap_y, 0], RED, w=6, tip=0.2) for s in (-1, 1)])
-        read_new = M("10–20 MΩ", 38, RED).move_to([3.6, 1.7, 0])
-        rng = np.random.RandomState(5)
-        tx0, tx1, ty = 0.9, 6.2, -0.4
-        tn = np.linspace(tx0, tx1, 200)
-        nz = rng.randn(200) * 0.20
-        step = np.where((tn > 3.0) & (tn < 4.3), -0.28, 0.0)
-        noisy = poly([[a, ty + b + c] for a, b, c in zip(tn, nz, step)], RED, 3)
-        trace_base = DashedLine([tx0, ty, 0], [tx1, ty, 0], color=GREY, stroke_width=2)
-        self.play(FadeIn(read_new, shift=UP * 0.2), *[GrowArrow(a) for a in leak], run_time=0.5)
-        leak_lbl = lab("leak around the rim", 24, RED).move_to([-4.7, my + 0.9, 0])
-        self.play(FadeIn(leak_lbl), run_time=0.3)
-        self.at("buried the signal")
-        noise_lbl = lab("leak buries the signal in noise", 24, RED).move_to([3.55, -1.4, 0])
-        self.play(FadeIn(trace_base), Create(noisy, run_time=0.9, rate_func=linear), FadeIn(noise_lbl))
-
-        # --- slight suction closes the seal: leak shrinks, reading rises into the gigohm range
-        self.at("describes seals of")
-        suc2 = arr([px, 0.2, 0], [px, 1.5, 0], BLUE, w=6, tip=0.25)
-        suc2_lbl = lab("slight suction", 24, BLUE).move_to([LX, 0.9, 0])
-        small = VGroup(*[arr([px + s * 1.25, gap_y, 0], [px + s * 0.75, gap_y, 0], RED, w=3, tip=0.1) for s in (-1, 1)])
-        self.play(pip.animate.shift(DOWN * 0.10), ReplacementTransform(leak, small), FadeOut(leak_lbl),
-                  GrowArrow(suc2), FadeIn(suc2_lbl), run_time=0.6)
-        rim2 = VGroup(Line([px - 0.6, my + 0.17, 0], [px - 1.0, my + 0.17, 0], color=GREEN, stroke_width=6),
-                      Line([px + 0.6, my + 0.17, 0], [px + 1.0, my + 0.17, 0], color=GREEN, stroke_width=6))
-        rng2 = np.random.RandomState(6)
-        nz2 = rng2.randn(200) * 0.015
-        step2 = np.where((tn > 2.2) & (tn < 3.3), -0.5, 0.0) + np.where((tn > 4.2) & (tn < 4.9), -0.5, 0.0)
-        clean = poly([[a, ty + b + c] for a, b, c in zip(tn, nz2, step2)], YELLOW, 4)
-        clean_lbl = lab("openings stand clear", 24, YELLOW).move_to([3.55, -1.4, 0])
-        read_gig = pow10(9, 11, 36, GREEN).move_to([3.6, 1.7, 0])
-        self.play(FadeOut(small), FadeIn(rim2), ReplacementTransform(noisy, clean), ReplacementTransform(noise_lbl, clean_lbl),
-                  ReplacementTransform(read_new, read_gig), FadeOut(need), run_time=1.0)
-        self.at("called")
-        gl = lab("giga-seal", 32, GREEN, weight=BOLD).move_to([3.6, 0.9, 0])
-        self.play(FadeIn(gl, scale=1.1), run_time=0.4)
-        self.finish()
-
-
-# ---------------------------------------------------------------------------------------------
-class S03Modes(SpokenScene):
-    """A cell-attached recording, followed by exposure of the cytoplasmic face."""
-
-    def construct(self):
-        px, my = -3.4, -2.35
-        tip_y = my + 0.16
-        pip = pipette([px, tip_y], h=4.45, tip_w=1.2, top_w=2.2)
-        mem = membrane(-6.3, 0.1, my, holes=[px], hole_w=1.15)
-        patch = membrane(px - 0.6, px + 0.6, my, holes=[px], hole_w=0.8)
-        ch = Chan(px, my)
-        amp = chip("Amplifier", BLUE, 28).move_to([px, 3.15, 0])
-        wire = Line([px, amp.get_bottom()[1], 0], [px, -0.55, 0], color=BLUE, stroke_width=4)
-        self.add(mem, patch, ch, pip, wire, amp)
-
-        self.at("a voltage you choose", lead=0.50)
-        volt = lab("Set voltage", 28, YELLOW).move_to([1.1, 3.15, 0])
-        va = arr(volt.get_left() + LEFT * 0.15, amp.get_right() + RIGHT * 0.15, YELLOW, w=4)
-        self.play(FadeIn(volt), GrowArrow(va), run_time=0.5)
-        self.at("records the current", lead=0.45)
-        read = lab("Record current", 28, YELLOW).move_to([1.15, 2.3, 0])
-        ra = arr(amp.get_right() + [0.15, -0.18, 0], read.get_left() + LEFT * 0.15, YELLOW, w=4)
-        vc = lab("Voltage clamp", 36, TEXT, weight=BOLD).move_to([1.3, 1.43, 0])
-        self.play(FadeIn(read), GrowArrow(ra), FadeIn(vc), run_time=0.55)
-        self.at("That is voltage clamp", lead=0.45)
-        self.play(Indicate(amp, color=BLUE, scale_factor=1.10), run_time=0.55)
-
-        self.at("the cell -attached", lead=0.50)
-        ca = lab("Cell-attached", 32, TEXT, weight=BOLD).move_to([px, -3.12, 0])
-        self.play(FadeIn(ca), run_time=0.4)
-
-        sol = pipette([px, tip_y], h=4.45, tip_w=1.2, top_w=2.2, solution=ORANGE)[0]
-        sol.set_z_index(-1)
-        agonist = Dot([px - 0.30, -0.85, 0], radius=0.11, color=ORANGE)
-        ag = lab("Agonist", 28, ORANGE).move_to([-5.45, -0.91, 0])
-        self.at("Put an agonist", lead=0.45)
-        self.play(FadeIn(sol), FadeIn(agonist, shift=DOWN * 0.3), FadeIn(ag),
-                  FadeOut(VGroup(volt, va, read, ra, vc)), run_time=0.5)
-        self.at("opens the channel", lead=0.70)
-        self.play(agonist.animate.move_to([px - 0.25, my + 0.30, 0]), run_time=0.45)
-        self.play(ch.open(), run_time=0.25)
-
-        tx0, tx1, ty = -0.05, 6.1, 0.6
-        base = DashedLine([tx0, ty, 0], [tx1, ty, 0], color=GREY, stroke_width=2)
-        steps = poly([[tx0, ty], [0.8, ty], [0.8, -0.7], [1.9, -0.7], [1.9, ty],
-                      [2.9, ty], [2.9, -0.7], [3.55, -0.7], [3.55, ty],
-                      [4.45, ty], [4.45, -0.7], [5.45, -0.7], [5.45, ty], [tx1, ty]], YELLOW)
-        trace_title = lab("Current through the patch", 28, YELLOW).move_to([3.0, 1.45, 0])
-        example = lab("Idealized example", 28, TEXT).move_to([3.0, -1.55, 0])
-        self.at("one channel's openings", lead=0.72)
-        self.play(FadeIn(base), FadeIn(trace_title), FadeIn(example), Create(steps, rate_func=linear),
-                  run_time=1.4)
-
-        # Lift the same patch off the cell. Its cytoplasmic face is now in the bath.
-        lift = UP * 1.28
-        bath = RoundedRectangle(corner_radius=0.1, width=5.8, height=2.7, stroke_color=TEAL,
-                                stroke_width=2, fill_color=TEAL, fill_opacity=0.12).move_to([px, -1.95, 0])
-        bath.set_z_index(-2)
-        bath_label = lab("Bath", 28, TEAL).move_to([-5.53, -2.65, 0])
-        raised = [px, tip_y + lift[1]]
-        inside_sol = pipette(raised, h=3.53, tip_w=1.2, top_w=2.0, solution=ORANGE)[0]
-        inside_sol.set_z_index(-1)
-        self.at("Pull the patch off", lead=0.45)
-        self.play(FadeOut(VGroup(wire, amp, ca, ag, base, steps, trace_title, example)), ch.close(), run_time=0.3)
-        self.play(Transform(pip, pipette(raised, h=3.53, tip_w=1.2, top_w=2.0)),
-                  Transform(sol, inside_sol), patch.animate.shift(lift), ch.animate.shift(lift),
-                  agonist.animate.shift(lift), FadeOut(mem), FadeIn(bath), FadeIn(bath_label), run_time=0.8)
-
-        face = lab("Cytoplasmic face", 30, GREEN).move_to([2.5, -1.5, 0])
-        pointer = arr(face.get_left() + LEFT * 0.18, [px + 0.31, my + lift[1] - 0.27, 0], GREEN, w=4)
-        self.at("cytoplasmic face", lead=0.48)
-        self.play(FadeIn(face), GrowArrow(pointer), run_time=0.45)
-        title = lab("Inside-out patch", 32, TEXT, weight=BOLD).move_to([2.5, 1.33, 0])
-        self.at("an inside -out patch", lead=0.50)
-        self.play(FadeIn(title), run_time=0.45)
-        fresh = lab("Change the bath solution", 28, ORANGE).move_to([2.5, -2.65, 0])
-        self.at("change the solution", lead=0.50)
-        self.play(bath.animate.set_fill(ORANGE, 0.20).set_stroke(ORANGE),
-                  bath_label.animate.set_color(ORANGE), FadeIn(fresh), run_time=0.8)
-        self.finish()
-
-
-# ---------------------------------------------------------------------------------------------
-class S04Inside(SpokenScene):
-    """Follow one seal through break-in and withdrawal, then revisit the intact patch."""
-
-    def construct(self):
-        cx, cy, r = -1.3, -1.49, 1.52
-        half_tip = 0.65
-        rim_angle = np.arccos(half_tip / r)
-        y = cy + r * np.sin(rim_angle)
-        center = np.array([cx, cy, 0])
-        h = 2.60
-
-        def point(dx, dy):
-            return np.array([cx + dx, y + dy, 0])
-
-        def edge(start, control_a, control_b, end, color=GREY, width=4):
-            return CubicBezier(point(*start), point(*control_a), point(*control_b), point(*end),
-                               color=color, stroke_width=width)
-
-        def patch_halves(bow):
-            return [edge((side * half_tip, 0), (side * 0.43, bow), (side * 0.21, bow), (0, bow))
-                    for side in (-1, 1)]
-
-        def particles(positions, color, radius=0.085):
-            return VGroup(*[Dot(point(dx, dy), radius=radius, color=color) for dx, dy in positions])
-
-        def heading(text):
-            return lab(text, 34, TEXT, weight=BOLD).move_to([3.5, 1.15, 0])
-
-        def detail(text, y_pos, color=TEXT):
-            return lab(text, 28, color).move_to([3.5, y_pos, 0])
-
-        body = cell_blob([cx, cy], r).set_stroke(opacity=0)
-        body.set_z_index(-2)
-        outline = Arc(radius=r, start_angle=np.pi - rim_angle, angle=np.pi + 2 * rim_angle,
-                      arc_center=center, color=GREY, stroke_width=3)
-        pipe = pipette([cx, y], h=h, tip_w=2 * half_tip, top_w=2.2, solution=ORANGE)
-        left_flap, right_flap = patch_halves(0.13)
-        seals = particles([(-half_tip, 0), (half_tip, 0)], GREEN, radius=0.095)
-        from_pipe = particles([(-0.29, 0.76), (0.24, 1.00), (-0.43, 1.7), (0.45, 1.78)], ORANGE)
-        from_cell = particles([(-0.17, -0.57), (0.29, -0.8), (-0.78, -1.38), (0.76, -1.56)], TEAL)
-        title = heading("Sealed patch")
-        self.add(body, outline, pipe, left_flap, right_flap, seals, from_pipe, from_cell, title)
-
-        suction = arr(point(0, 0.53), point(0, 2.02), YELLOW, w=9, tip=0.30)
-        suction_label = detail("Stronger suction", 0.44, YELLOW)
-        bowed_left, bowed_right = patch_halves(0.48)
-        self.at("a stronger pulse", lead=0.55)
-        self.play(GrowArrow(suction), FadeIn(suction_label), pipe[0].animate.set_fill(ORANGE, opacity=0.55),
-                  Transform(left_flap, bowed_left),
-                  Transform(right_flap, bowed_right), run_time=0.55)
-
-        torn = [edge((side * half_tip, 0), (side * 0.55, 0.18),
-                     (side * 0.51, 0.20), (side * 0.46, 0.25)) for side in (-1, 1)]
-        self.at("membrane breaks", lead=0.48)
-        self.play(Transform(left_flap, torn[0]), Transform(right_flap, torn[1]),
-                  pipe[0].animate.set_fill(ORANGE, opacity=0.33),
-                  FadeOut(suction, shift=UP * 0.30), FadeOut(suction_label), run_time=0.42)
-        opened = heading("Open patch")
-        self.play(ReplacementTransform(title, opened), run_time=0.32)
-
-        # Both colors pass through the new opening, then spread to either side.
-        pipe_ends = [(-0.63, -1.75), (0.58, -1.31), (0.09, -2.12)]
-        cell_ends = [(-0.36, 1.45), (0.33, 2.04)]
-        exchange = [
-            MoveAlongPath(dot, CubicBezier(dot.get_center(), point(0, middle), point(0, -middle), point(*end)))
-            for dots, ends, middle in ((from_pipe, pipe_ends, 0.22), (from_cell, cell_ends, -0.22))
-            for dot, end in zip(dots, ends)
+        pore_xs = [-4.2, -2.1, 0.0, 2.1, 4.2]
+        mem_y = -0.3
+        evs = [
+            generate_events(201, 17.5, 0.35, 0.8),
+            generate_events(202, 17.5, 0.35, 0.8),
+            [(0.5, 2.2), (3.4, 5.1), (6.5, 8.8), (10.2, 12.6), (13.4, 16.5)],
+            generate_events(204, 17.5, 0.35, 0.8),
+            generate_events(205, 17.5, 0.35, 0.8),
         ]
-        self.at("gains access", lead=0.35)
-        self.play(LaggedStart(*exchange[:2], lag_ratio=0.16),
-                  body.animate.set_fill(TEAL, opacity=0.28), run_time=1.5)
-        self.at("whole cell mode", lead=0.58)
-        whole = heading("Whole-cell mode")
-        self.play(ReplacementTransform(opened, whole), run_time=0.43)
-        source = detail("Pipette solution", 0.42, ORANGE)
-        interior = detail("Cytoplasm", -0.20, TEAL)
-        self.at("Ions and small molecules", lead=0.45)
-        self.play(LaggedStart(*exchange[2:], lag_ratio=0.28), FadeIn(source), FadeIn(interior),
-                  body.animate.set_fill(GREY, opacity=0.20), run_time=1.65)
-        self.at("the cytoplasm", lead=0.3)
-        self.play(from_pipe[0].animate.shift(LEFT * 0.21 + DOWN * 0.11),
-                  from_pipe[1].animate.shift(RIGHT * 0.20 + DOWN * 0.12),
-                  from_cell[0].animate.shift(UP * 0.22), run_time=0.7)
+        t = ValueTracker(0.0)
 
-        withdrawal = 0.76
-        pinch = 0.30
-        attached = [edge((side * half_tip, 0), (side * 0.43, 0.08),
-                         (side * 0.42, 0.61), (side * half_tip, withdrawal)) for side in (-1, 1)]
-        self.at("Pull away", lead=0.40)
-        self.play(pipe.animate.shift(UP * withdrawal), seals.animate.shift(UP * withdrawal),
-                  from_pipe[-1].animate.shift(UP * withdrawal),
-                  from_cell[0].animate.shift(UP * withdrawal), from_cell[1].animate.shift(UP * withdrawal),
-                  Transform(left_flap, attached[0]), Transform(right_flap, attached[1]),
-                  FadeOut(VGroup(whole, source, interior)), run_time=0.82)
+        strip = make_membrane_with_pores(-5.9, 5.9, mem_y, pore_xs, pore_w=0.46, thickness=0.48)
+        pores = make_live_pores(pore_xs, mem_y, evs, t, pore_w=0.46, pore_h=0.68)
 
-        # Each strand constricts at its midpoint. The top flaps join each other at the
-        # pipette, and the lower flaps join each other at the cell.
-        sides = (-1, 1)
-        lower = [edge((side * half_tip, 0), (side * 0.43, 0.02),
-                      (side * 0.31, 0.11), (side * 0.30, pinch)) for side in sides]
-        upper = [edge((side * 0.30, pinch), (side * 0.32, 0.55),
-                      (side * 0.52, 0.66), (side * half_tip, withdrawal)) for side in sides]
-        self.remove(left_flap, right_flap)
-        self.add(*lower, *upper)
-        closed_cell = [edge((side * half_tip, 0), (side * 0.47, 0.08),
-                            (side * 0.24, 0.14), (0, 0.14)) for side in sides]
-        closed_tip = [edge((0, withdrawal - 0.26), (side * 0.23, withdrawal - 0.26),
-                           (side * 0.46, withdrawal - 0.06), (side * half_tip, withdrawal))
-                      for side in sides]
-        self.at("the membrane reseals", lead=0.78)
-        self.play(*(Transform(old, new) for old, new in zip(lower + upper, closed_cell + closed_tip)),
-                  run_time=0.72)
+        def ions_mk():
+            tn = t.get_value()
+            g = VGroup()
+            for idx, (px, ev) in enumerate(zip(pore_xs, evs)):
+                if not is_open_at(ev, tn):
+                    continue
+                for k in range(3):
+                    phase = (tn * 1.4 + k / 3 + idx * 0.23) % 1.0
+                    y = mem_y + 1.45 * 0.55 - phase * 1.45
+                    dx = 0.04 * np.sin(phase * TAU + idx + k)
+                    op = float(np.sin(phase * PI))
+                    if op > 0.15:
+                        d = Dot([px + dx, y, 0], radius=0.08, color=CURRENT)
+                        d.set_opacity(min(1.0, op * 1.2))
+                        g.add(d)
+            return g
 
-        outside = VGroup(*[edge((0, withdrawal - 0.34), (side * 0.24, withdrawal - 0.34),
-                                (side * 0.48, withdrawal - 0.15), (side * 0.68, withdrawal - 0.04),
-                                TEAL, 3) for side in sides])
-        outside_label = detail("Extracellular face", 0.34, TEAL)
-        bath_label = detail("Facing the bath", -0.25, TEAL)
-        pointer = arr(outside_label.get_left() + LEFT * 0.16, point(0.71, withdrawal - 0.22),
-                      TEAL, w=4, tip=0.18)
-        self.at("extracellular face", lead=0.47)
-        self.play(Create(outside), GrowArrow(pointer), FadeIn(outside_label), FadeIn(bath_label), run_time=0.5)
-        outside_out = heading("Outside-out patch")
-        self.at("outside -out patch", lead=0.5)
-        self.play(FadeIn(outside_out), run_time=0.45)
+        ions = always_redraw(ions_mk)
 
-        # Return to an intact membrane for the perforated configuration.
-        perforated_pipe = pipette([cx, y], h=h, tip_w=2 * half_tip, top_w=2.2, solution=ORANGE)
-        retained = particles([(-0.29, -0.62), (0.31, -0.82), (-0.78, -1.38), (0.76, -1.56)], TEAL)
-        reservoir = particles([(-0.29, 0.76), (0.24, 1.0), (-0.43, 1.7), (0.45, 1.78)], ORANGE)
-        self.at("Perforated patch uses", lead=0.5)
-        self.play(FadeOut(VGroup(pipe, seals, from_cell, from_pipe, *lower, *upper, outside, pointer,
-                                 outside_label, bath_label, outside_out)),
-                  body.animate.set_fill(GREY, opacity=0.10), run_time=0.28)
-        intact_patch = VGroup(*patch_halves(0.13))
-        self.add(perforated_pipe, reservoir, retained, intact_patch)
-        perforated = heading("Perforated patch")
-        self.play(FadeIn(perforated), run_time=0.4)
+        bell = VGroup(
+            Arc(radius=0.62, start_angle=0, angle=PI, color=PIPETTE, stroke_width=6.5).move_to([0.0, mem_y + 0.45, 0]),
+            Line([-0.62, mem_y + 0.45, 0], [0.62, mem_y + 0.45, 0], color=PIPETTE, stroke_width=6.5),
+            Line([0.0, mem_y + 1.07, 0], [0.0, mem_y + 2.25, 0], color=PIPETTE, stroke_width=6.5),
+        )
+        pip = make_pipette(0.0, mem_y + 0.24, tip_w=1.1, top_w=1.95, height=2.65)
+        lbl_pc = T("patch clamp", 30, PIPETTE, weight=BOLD).move_to([-2.45, 1.85, 0])
 
-        pore_xs = [cx - 0.38, cx, cx + 0.38]
-        perforated_patch = membrane(cx - half_tip, cx + half_tip, y + 0.07, holes=pore_xs, h=0.18, hole_w=0.22)
-        pores = VGroup(*[Chan(x, y + 0.07, scale=0.28, closed=False) for x in pore_xs])
-        pore_names = detail("Gramicidin or nystatin", 0.42, PURPLE)
-        self.at("a pore former", lead=0.40)
-        self.play(FadeOut(intact_patch), FadeIn(perforated_patch), FadeIn(pores), FadeIn(pore_names),
-                  run_time=0.5)
-        pulse = cur_arrows(cx, y + 0.57, y - 0.52, n=3, spread=0.38)
-        access = detail("Electrical access", -0.22, YELLOW)
-        self.at("electrical access", lead=0.38)
-        self.play(LaggedStart(*(GrowArrow(arrow) for arrow in pulse), lag_ratio=0.18), FadeIn(access),
-                  body.animate.set_fill(TEAL, opacity=0.25), run_time=0.48)
-        keep = detail("Most cell contents stay", -0.91, TEAL)
-        self.at("while the cell keeps", lead=0.40)
-        self.play(FadeOut(pulse), body.animate.set_fill(GREY, opacity=0.10),
-                  Indicate(retained, color=TEAL, scale_factor=1.11), FadeIn(keep),
-                  run_time=0.65)
+        el_in = Line([0.0, mem_y + 2.45, 0], [0.0, mem_y + 1.1, 0], color=PIPETTE, stroke_width=3.8)
+        wire_in = VMobject(stroke_color=PIPETTE, stroke_width=3.2, fill_opacity=0)
+        wire_in.set_points_as_corners([[0.0, mem_y + 2.45, 0], [0.0, 2.55, 0], [3.55, 2.55, 0], [3.55, 1.9, 0]])
+        amp = make_amplifier_box([3.55, 1.25, 0], w=2.3, h=1.22, label="meter")
+        wire_ref = VMobject(stroke_color=PIPETTE, stroke_width=3.2, fill_opacity=0)
+        wire_ref.set_points_as_corners([[4.7, 1.25, 0], [5.45, 1.25, 0], [5.45, mem_y + 0.85, 0]])
+        # Clear of wire_ref: right below wire tip
+        ref_lbl = T("ref.", 22, PIPETTE).move_to([5.85, mem_y + 0.65, 0])
 
-        amplifier = chip("Amplifier", BLUE, 30).move_to([3.5, 2.33, 0])
-        wire = poly([[cx, y + h - 0.53], [cx, 2.86], [1.57, 2.86], [1.57, 2.33],
-                     [amplifier.get_left()[0], 2.33]], BLUE, 3)
-        mode = heading("Voltage clamp")
-        set_voltage = detail("Set voltage", 0.25, YELLOW)
-        record_current = detail("Record current", -0.42, YELLOW)
-        self.at("The amplifier can", lead=0.5)
-        self.play(FadeOut(VGroup(perforated, pore_names, access, keep)), FadeIn(amplifier), Create(wire),
-                  run_time=0.32)
-        self.play(FadeIn(VGroup(mode, set_voltage, record_current)), run_time=0.28)
-        current_clamp = heading("Current clamp")
-        set_current = detail("Set current", 0.25, YELLOW)
-        record_voltage = detail("Record voltage", -0.42, YELLOW)
-        self.at("do the reverse", lead=0.22)
-        self.play(FadeOut(VGroup(mode, set_voltage, record_current)), run_time=0.22)
-        self.play(FadeIn(VGroup(current_clamp, set_current, record_voltage)), run_time=0.26)
-        self.at("set the current", lead=0.40)
-        self.play(Indicate(set_current, color=YELLOW, scale_factor=1.16), run_time=0.46)
-        self.at("record the voltage", lead=0.38)
-        self.play(Indicate(record_voltage, color=YELLOW, scale_factor=1.16), run_time=0.46)
+        plot = Plot(box=(-5.2, 5.2, -3.1, -1.5), xr=(0, 16.5), yr=(-0.25, 1.35),
+                    xticks=[], yticks=[], color=GREY, stroke=2.8)
+        tr_lbl = T("one-channel current", 26, CURRENT, weight=BOLD).move_to([-3.25, -1.25, 0])
+        readout_amp = M("a few trillionths of an amp", 26, CURRENT).move_to([2.65, -1.25, 0])
+
+        def trace_mk():
+            tn = t.get_value()
+            if tn < 0.05:
+                return VMobject()
+            xs = list(np.linspace(0, tn, max(8, int(tn * 40))))
+            if xs[-1] != tn:
+                xs.append(tn)
+            pts = [plot.pt(x, 1.0 if is_open_at(evs[2], x) else 0.0) for x in xs]
+            m = VMobject(stroke_color=CURRENT, stroke_width=5, fill_opacity=0)
+            m.set_points_as_corners(pts)
+            return m
+
+        live_tr = always_redraw(trace_mk)
+
+        self.add(badge, strip, pores, ions, tag)
+        advance_to(self, t, self.t_of("patch clamp") - 0.15)
+        self.play(FadeIn(lbl_pc), run_time=0.35)
+
+        advance_to(self, t, self.t_of("microscopic stethoscope") - 0.15)
+        self.play(Create(bell), run_time=0.5)
+
+        advance_to(self, t, self.t_of("glass tube") - 0.15)
+        self.play(ReplacementTransform(bell, pip), run_time=0.6)
+
+        advance_to(self, t, self.t_of("records just its current") - 0.15)
+        self.play(Create(el_in), Create(wire_in), FadeIn(amp), Create(wire_ref), FadeIn(ref_lbl),
+                  Create(plot), FadeIn(tr_lbl), run_time=0.65)
+        self.add(live_tr)
+
+        advance_to(self, t, self.t_of("few trillionths") - 0.15)
+        self.play(FadeIn(readout_amp), run_time=0.35)
+
+        advance_to(self, t, self.narration_s + 0.35)
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-class S05Reading(SpokenScene):
-    """read an idealised single-channel trace: level, step height, open fraction; control vs drug."""
-
+# ------------------------------------------------------------------ S03: High school Gigaseal
+class S03HsSeal(SpokenScene):
     def construct(self):
-        x0, x1 = -4.4, 3.4
-        sx = x1 - x0
-        d = -1.0
-        RC = 5.0                      # right column centre
+        badge = level_badge(0)
+        tag = make_scope("schematic")
 
-        def X(t):
-            return x0 + t * sx
+        mem_y = -0.35
+        pore_xs = [-3.6, 0.0, 3.6]
+        evs = [
+            generate_events(301, 18.0, 0.35, 0.8),
+            [(1.2, 3.2), (5.0, 6.8), (8.2, 10.4), (11.8, 14.0), (14.6, 17.2)],
+            generate_events(303, 18.0, 0.35, 0.8),
+        ]
+        t = ValueTracker(0.0)
+        seal_p = ValueTracker(0.0)
 
-        y1 = 0.9
-        g1 = VGroup()
-        iv1 = [(0.08, 0.16), (0.37, 0.43), (0.71, 0.77)]
-        a = poly([[X(0), y1], [X(0.08), y1]])
-        b = poly([[X(0.08), y1], [X(0.08), y1 + d], [X(0.16), y1 + d]])
-        c = poly([[X(0.16), y1 + d], [X(0.16), y1], [X(0.37), y1]])
-        rest = poly([[X(0.37), y1], [X(0.37), y1 + d], [X(0.43), y1 + d], [X(0.43), y1], [X(0.71), y1], [X(0.71), y1 + d],
-                     [X(0.77), y1 + d], [X(0.77), y1], [X(1.0), y1]])
-        zero_l = lab("closed", 24, GREY).move_to([-5.45, y1, 0])
-        open_l = lab("open", 24, GREY).move_to([-5.45, y1 + d, 0])
-        zline = DashedLine([x0 - 0.1, y1, 0], [x1, y1, 0], color=GREY, stroke_width=2)
+        strip = make_membrane_with_pores(-5.9, 5.9, mem_y, pore_xs, pore_w=0.48, thickness=0.5)
+        pores = make_live_pores(pore_xs, mem_y, evs, t, pore_w=0.48, pore_h=0.72)
+        ions = make_live_ions(pore_xs, mem_y, evs, t, direction=-1, travel=1.45, n_per_pore=3, radius=0.08, speed=1.45)
 
-        self.at("The trace sits")
-        hdr = lab("Reading one record", 32, TEXT, weight=BOLD).move_to([-2.6, 3.2, 0])
-        self.play(FadeIn(zline), FadeIn(hdr), run_time=0.3)
-        self.at("sits at zero")
-        self.play(FadeIn(zero_l), Create(a, run_time=0.7, rate_func=linear))
-        self.at("steps to a fixed level")
-        self.play(FadeIn(open_l), Create(b, run_time=0.8, rate_func=linear))
-        self.at("and steps back")
-        self.play(Create(c, run_time=0.7, rate_func=linear))
-        g1.add(zline, zero_l, open_l, a, b, c, rest)
+        pip = make_pipette(0.0, mem_y + 0.78, tip_w=1.55, top_w=2.4, height=2.65, stroke_w=6)
 
-        self.at("The step height")
-        self.play(Create(rest, run_time=1.0, rate_func=linear))
-        brace = DoubleArrow([X(0.08) - 0.28, y1, 0], [X(0.08) - 0.28, y1 + d, 0], buff=0, color=YELLOW, stroke_width=4, tip_length=0.15)
-        i_l = lines("unitary", "current, i", size=26, color=YELLOW, buff=0.05, align=ORIGIN).move_to([X(0.57), y1 + d / 2, 0])
-        self.play(GrowFromCenter(brace), FadeIn(i_l), run_time=0.5)
-        g1.add(brace)
+        br_l = Line([-0.77, mem_y + 0.62, 0], [-0.77, mem_y + 0.46, 0], color=PIPETTE, stroke_width=3.2)
+        br_r = Line([0.77, mem_y + 0.62, 0], [0.77, mem_y + 0.46, 0], color=PIPETTE, stroke_width=3.2)
+        br_bar = Line([-0.77, mem_y + 0.54, 0], [0.77, mem_y + 0.54, 0], color=PIPETTE, stroke_width=3.2)
+        br_lbl = T("1 µm", 28, PIPETTE, weight=BOLD).next_to(br_bar, RIGHT, buff=0.25)
+        bracket = VGroup(br_l, br_r, br_bar, br_lbl)
 
-        self.at("The fraction of time")
-        shades = VGroup(*[Rectangle(width=(b2 - a2) * sx, height=-d, stroke_width=0, fill_color=GREEN, fill_opacity=0.35)
-                          .move_to([X((a2 + b2) / 2), y1 + d / 2, 0]) for a2, b2 in iv1])
-        po = lab("open probability: fraction of time open", 26, GREEN, weight=BOLD).move_to([X(0.5), y1 + d - 0.55, 0])
-        self.play(FadeOut(i_l), FadeIn(shades), FadeIn(po), run_time=0.6)
-        g1.add(shades)
+        suc_arrows = VGroup(
+            Arrow([-0.38, 0.72, 0], [-0.38, 1.62, 0], buff=0, color=PIPETTE, stroke_width=4.5, max_tip_length_to_length_ratio=0.35),
+            Arrow([0.38, 0.72, 0], [0.38, 1.62, 0], buff=0, color=PIPETTE, stroke_width=4.5, max_tip_length_to_length_ratio=0.35),
+        )
 
-        self.at("In this idealized example")
-        tagx = lab("IDEALIZED EXAMPLE", 24, GOLD, weight=BOLD).move_to([4.5, 3.2, 0])
-        lv = M("−2 pA", 28, YELLOW).move_to([-5.4, y1 + d - 0.55, 0])
-        self.play(FadeIn(tagx), FadeIn(lv), run_time=0.4)
-        g1.add(lv)
-        self.at("milliseconds of one second")
-        t200 = M("open 200 ms of 1 s", 26, GREEN).move_to([X(0.5), y1 + d - 0.55, 0])
-        self.play(ReplacementTransform(po, t200), run_time=0.4)
-        g1.add(t200)
-        self.at("Open probability is")
-        p1 = M("P_o = 0.2", 30, GREEN, weight=BOLD).move_to([RC, y1 + d / 2, 0])
-        self.play(FadeIn(p1, scale=1.1), run_time=0.4)
-        g1.add(p1)
+        seal_l = Line([-0.84, mem_y + 0.25, 0], [-0.66, mem_y + 0.25, 0], color=SEAL, stroke_width=10)
+        seal_r = Line([0.66, mem_y + 0.25, 0], [0.84, mem_y + 0.25, 0], color=SEAL, stroke_width=10)
+        seal_ring = VGroup(seal_l, seal_r)
+        seal_lbl = T("gigaseal", 28, SEAL, weight=BOLD).move_to([-2.2, 0.55, 0])
 
-        # --- after a drug
-        self.at("After a drug")
-        self.play(g1.animate.shift(UP * 1.0), run_time=0.5)
-        y2 = -1.0
-        iv2 = [(0.05, 0.20), (0.30, 0.45), (0.55, 0.70), (0.80, 0.85)]
-        pts = [[X(0), y2]]
-        for a2, b2 in iv2:
-            pts += [[X(a2), y2], [X(a2), y2 + d], [X(b2), y2 + d], [X(b2), y2]]
-        pts.append([X(1.0), y2])
-        tr2 = poly(pts)
-        zline2 = DashedLine([x0 - 0.1, y2, 0], [x1, y2, 0], color=GREY, stroke_width=2)
-        drug = lab("after a drug", 26, ORANGE, weight=BOLD).move_to([-4.6, y2 + 0.5, 0])
-        lv2 = M("−2 pA", 28, YELLOW).move_to([-5.4, y2 + d - 0.55, 0])
-        self.play(FadeIn(zline2), FadeIn(drug), FadeIn(lv2), Create(tr2, run_time=1.6, rate_func=linear))
-        shades2 = VGroup(*[Rectangle(width=(b2 - a2) * sx, height=-d, stroke_width=0, fill_color=GREEN, fill_opacity=0.35)
-                           .move_to([X((a2 + b2) / 2), y2 + d / 2, 0]) for a2, b2 in iv2])
-        self.play(FadeIn(shades2), run_time=0.3)
-        self.at("milliseconds a second")
-        t500 = M("open 500 ms of 1 s", 26, GREEN).move_to([X(0.5), y2 + d - 0.55, 0])
-        self.play(FadeIn(t500), run_time=0.4)
-        self.at("Open probability is", nth=1)
-        p2 = M("P_o = 0.5", 30, GREEN, weight=BOLD).move_to([RC, y2 + d / 2, 0])
-        self.play(FadeIn(p2, scale=1.1), run_time=0.4)
+        dome = ArcBetweenPoints([-0.74, mem_y + 0.25, 0], [0.74, mem_y + 0.25, 0], angle=-0.45,
+                                color=MEMBRANE, stroke_width=6)
 
-        self.at("The drug changed gating")
-        c1 = chip("gating changed", GREEN, 26).move_to([-2.4, -3.2, 0])
-        c2 = chip("level (i) unchanged", YELLOW, 26).move_to([2.3, -3.2, 0])
-        self.play(FadeIn(c1, shift=UP * 0.15), run_time=0.5)
-        self.at("not conduction")
-        self.play(FadeIn(c2, shift=UP * 0.15), run_time=0.5)
+        leak_l = DashedLine([-0.55, mem_y + 0.34, 0], [-1.75, mem_y + 0.34, 0], color=LEAK, stroke_width=7, dash_length=0.14)
+        leak_r = DashedLine([0.55, mem_y + 0.34, 0], [1.75, mem_y + 0.34, 0], color=LEAK, stroke_width=7, dash_length=0.14)
+        leak_l_tip = Arrow([-1.55, mem_y + 0.34, 0], [-1.95, mem_y + 0.34, 0], buff=0, color=LEAK, stroke_width=7, max_tip_length_to_length_ratio=0.55)
+        leak_r_tip = Arrow([1.55, mem_y + 0.34, 0], [1.95, mem_y + 0.34, 0], buff=0, color=LEAK, stroke_width=7, max_tip_length_to_length_ratio=0.55)
+        leak_grp = VGroup(leak_l, leak_r, leak_l_tip, leak_r_tip)
+        # Placed well above the SLATE-BLUE membrane bar
+        leak_lbl = T("leak", 24, LEAK, weight=BOLD).move_to([2.35, mem_y + 0.72, 0])
+
+        # Readout cleanly to the right of the pipette top wall (x > 1.25)
+        res_val = ValueTracker(0.05)
+
+        def res_box_mk():
+            v = res_val.get_value()
+            is_giga = v >= 1.0
+            col = SEAL if is_giga else TEXT
+            txt_s = "seal R > 1 GΩ" if is_giga else f"seal R = {v:.2f} GΩ"
+            lbl = M(txt_s, 26, col)
+            box = RoundedRectangle(corner_radius=0.14, width=4.05, height=0.86,
+                                   stroke_color=col, stroke_width=2.8,
+                                   fill_color=BG, fill_opacity=0.92).move_to([3.85, 1.85, 0])
+            lbl.move_to(box)
+            return VGroup(box, lbl)
+
+        res_box = always_redraw(res_box_mk)
+        gt1_lbl = T("> 1 billion ohms", 24, SEAL, weight=BOLD).move_to([3.85, 1.15, 0])
+
+        plot = Plot(box=(-5.3, 5.3, -3.15, -1.55), xr=(0, 17.4), yr=(-0.85, 1.75),
+                    xticks=[], yticks=[], color=GREY, stroke=2.8)
+        rng_n = np.random.default_rng(309)
+        noise_table = rng_n.normal(0.0, 1.0, size=600)
+
+        def trace_mk():
+            tn = t.get_value()
+            if tn < 0.05:
+                return VMobject()
+            n_pts = max(6, int(tn * 32))
+            xs = np.linspace(0, tn, n_pts)
+            sp = seal_p.get_value()
+            amp_n = 0.55 * (1.0 - 0.88 * sp)
+            pts = []
+            for i, x in enumerate(xs):
+                sig = 1.0 if is_open_at(evs[1], x) else 0.0
+                ns = noise_table[i % len(noise_table)] * amp_n
+                pts.append(plot.pt(x, float(np.clip(sig + ns, -0.8, 1.7))))
+            m = VMobject(stroke_color=CURRENT, stroke_width=4.5, fill_opacity=0)
+            m.set_points_as_corners(pts)
+            return m
+
+        live_tr = always_redraw(trace_mk)
+        tr_lbl = T("current trace", 24, CURRENT, weight=BOLD).move_to([-4.0, -1.3, 0])
+
+        self.add(badge, strip, pores, ions, pip, plot, tr_lbl, tag)
+        self.add(live_tr)
+
+        hop_badge(self, badge, 1, run_time=0.55)
+        t.set_value(self.elapsed())
+
+        advance_to(self, t, self.t_of("one micrometer") - 0.15)
+        self.play(FadeIn(bracket), run_time=0.4)
+
+        advance_to(self, t, self.t_of("touches the membrane") - 0.15)
+        self.play(pip.animate.shift(DOWN * 0.53), FadeOut(bracket), FadeIn(leak_grp), FadeIn(leak_lbl), run_time=0.55)
+
+        advance_to(self, t, self.t_of("gentle suction") - 0.15)
+        self.play(FadeIn(suc_arrows), Create(dome), run_time=0.45)
+
+        advance_to(self, t, self.t_of("gigaseal") - 0.15)
+        self.add(res_box)
+
+        advance_to(self, t, self.t_of("billion ohms") + 0.15,
+                   extra_anims=[res_val.animate.set_value(1.05), seal_p.animate.set_value(0.95)])
+        self.play(FadeIn(seal_ring), FadeIn(seal_lbl), FadeIn(gt1_lbl), FadeOut(suc_arrows), run_time=0.35)
+
+        advance_to(self, t, self.t_of("little current then leaks") - 0.15)
+        faint_leak = DashedLine([-0.78, mem_y + 0.3, 0], [-1.38, mem_y + 0.3, 0],
+                                color=LEAK, stroke_width=2.5, dash_length=0.1, stroke_opacity=0.45)
+        self.play(FadeOut(leak_grp), FadeOut(leak_lbl), FadeIn(faint_leak), run_time=0.45)
+
+        advance_to(self, t, self.narration_s + 0.35)
         self.finish()
 
-# ---------------------------------------------------------------------------------------------
-class S06Pitfalls(SpokenScene):
-    """A lost closure, then the GABA-A reversal and the effect of pipette chloride."""
 
+# ------------------------------------------------------------------ S04: High school Voltage Clamp
+class S04HsClamp(SpokenScene):
     def construct(self):
-        def caption(text, x, y, color=TEXT, size=28):
-            return lab(text, size, color).move_to([x, y, 0])
+        badge = level_badge(1)
+        tag = make_scope("schematic")
 
-        # One simulated channel record before and after the short closures are lost.
-        def trace_x(t):
-            return -5.3 + 10.6 * t
+        mem_y = -0.35
+        pore_xs = [-4.2, -2.1, 0.0, 2.1, 4.2]
+        evs = [generate_events(400 + i, 22.0, 0.36, 0.85) for i in range(5)]
+        evs[2] = [(1.5, 3.6), (5.2, 7.6), (8.4, 10.6), (12.0, 14.2), (15.5, 18.2), (19.0, 21.0)]
+        t = ValueTracker(0.0)
 
-        def trace(y, short_closures, color):
-            open_y = y - 0.78
-            start, stop = trace_x(0.08), trace_x(0.9)
-            points = [[trace_x(0), y], [start, y], [start, open_y]]
-            for t in short_closures:
-                x, end = trace_x(t), trace_x(t + 0.025)
-                points.extend([[x, open_y], [x, y], [end, y], [end, open_y]])
-            points.extend([[stop, open_y], [stop, y], [trace_x(1), y]])
-            return poly(points, color, 5)
+        strip = make_membrane_with_pores(-5.9, 5.9, mem_y, pore_xs, pore_w=0.46, thickness=0.48)
+        pores = make_live_pores(pore_xs, mem_y, evs, t, pore_w=0.46, pore_h=0.68)
 
-        raw = trace(1.5, (0.3, 0.5, 0.7), GREY)
-        raw_label = caption("What the channel did", 0, 2.12)
-        schematic = caption("Schematic", 0, 3.16)
-        filtered = trace(-0.82, (), YELLOW)
-        filtered_label = caption("What the recording shows", 0, -0.20, YELLOW)
-        report = chip("Report filter and sampling rate", GREEN, 28).move_to([0, -2.85, 0])
-        self.add(raw_label, schematic, raw)
-        closure_ticks = VGroup(*[
-            poly([[trace_x(t), 0.72], [trace_x(t), 1.5], [trace_x(t + 0.025), 1.5],
-                  [trace_x(t + 0.025), 0.72]], RED, 5)
-            for t in (0.3, 0.5, 0.7)
+        def ions_mk():
+            tn = t.get_value()
+            g = VGroup()
+            for idx, (px, ev) in enumerate(zip(pore_xs, evs)):
+                if not is_open_at(ev, tn):
+                    continue
+                for k in range(3):
+                    phase = (tn * 1.4 + k / 3 + idx * 0.23) % 1.0
+                    y = mem_y + 1.45 * 0.55 - phase * 1.45
+                    dx = 0.04 * np.sin(phase * TAU + idx + k)
+                    op = float(np.sin(phase * PI))
+                    if op > 0.15:
+                        d = Dot([px + dx, y, 0], radius=0.08, color=CURRENT)
+                        d.set_opacity(min(1.0, op * 1.2))
+                        g.add(d)
+            return g
+
+        ions = always_redraw(ions_mk)
+
+        pip = make_pipette(0.0, mem_y + 0.24, tip_w=1.28, top_w=2.12, height=2.55, stroke_w=5.5)
+        seal_l = Line([-0.72, mem_y + 0.24, 0], [-0.56, mem_y + 0.24, 0], color=SEAL, stroke_width=9)
+        seal_r = Line([0.56, mem_y + 0.24, 0], [0.72, mem_y + 0.24, 0], color=SEAL, stroke_width=9)
+        seal_ring = VGroup(seal_l, seal_r)
+
+        amp = make_amplifier_box([3.4, 1.35, 0], w=2.45, h=1.32, label="amplifier")
+        wire_in = VMobject(stroke_color=PIPETTE, stroke_width=3.2, fill_opacity=0)
+        wire_in.set_points_as_corners([[0.0, mem_y + 1.0, 0], [0.0, 2.55, 0], [3.4, 2.55, 0], [3.4, 2.02, 0]])
+        wire_ref = VMobject(stroke_color=PIPETTE, stroke_width=3.2, fill_opacity=0)
+        wire_ref.set_points_as_corners([[4.63, 1.35, 0], [5.48, 1.35, 0], [5.48, mem_y + 0.85, 0]])
+
+        v_chip = chip("pipette voltage: fixed", AMP, size=22, pad=0.14).move_to([3.4, 0.35, 0])
+        vc_lbl = T("voltage clamp", 28, AMP, weight=BOLD).move_to([-2.75, 1.55, 0])
+
+        plot = Plot(box=(-5.3, 5.3, -3.1, -1.5), xr=(0, 21.6), yr=(-0.25, 5.2),
+                    xticks=[], yticks=[], color=GREY, stroke=2.8)
+        tr_lbl = T("1 channel", 26, CURRENT, weight=BOLD).move_to([-4.15, -1.25, 0])
+        tr_lbl_wc = T("whole-cell current", 26, CURRENT, weight=BOLD).move_to([-3.45, -1.25, 0])
+
+        t_rupture = self.t_of("break the patch") - 0.15
+
+        def trace_mk():
+            tn = t.get_value()
+            if tn < 0.05:
+                return VMobject()
+            xs = np.linspace(0, tn, max(4, int(tn * 24)))
+            pts = []
+            for x in xs:
+                val = step_current(evs, x) if x > t_rupture else (1.0 if is_open_at(evs[2], x) else 0.0)
+                pts.append(plot.pt(x, val))
+            m = VMobject(stroke_color=CURRENT, stroke_width=4.6, fill_opacity=0)
+            m.set_points_as_corners(pts)
+            return m
+
+        live_tr = always_redraw(trace_mk)
+
+        or_tag = chip("or", TEXT, size=24, pad=0.12).move_to([-1.35, 0.85, 0])
+        strong_suc = VGroup(
+            Arrow([-0.34, 0.45, 0], [-0.34, 1.75, 0], buff=0, color=PIPETTE, stroke_width=6, max_tip_length_to_length_ratio=0.3),
+            Arrow([0.34, 0.45, 0], [0.34, 1.75, 0], buff=0, color=PIPETTE, stroke_width=6, max_tip_length_to_length_ratio=0.3),
+        )
+        rupture_bg = Rectangle(width=0.92, height=0.68, fill_color=BG, fill_opacity=1.0, stroke_opacity=0).move_to([0.0, mem_y, 0])
+        rupture_shards = VGroup(
+            Line([-0.46, mem_y, 0], [-0.26, mem_y + 0.16, 0], color=MEMBRANE, stroke_width=4),
+            Line([0.46, mem_y, 0], [0.26, mem_y + 0.16, 0], color=MEMBRANE, stroke_width=4),
+        )
+
+        self.add(badge, strip, pores, ions, pip, seal_ring, wire_in, amp, wire_ref, plot, tr_lbl, tag)
+        self.add(live_tr)
+
+        advance_to(self, t, self.t_of("holds the pipette voltage") - 0.15)
+        self.play(FadeIn(v_chip), run_time=0.4)
+
+        advance_to(self, t, self.t_of("voltage clamp") - 0.15)
+        self.play(FadeIn(vc_lbl), run_time=0.35)
+
+        advance_to(self, t, self.t_of("stronger suction") - 0.15)
+        self.play(FadeIn(or_tag), FadeIn(strong_suc), run_time=0.4)
+
+        advance_to(self, t, t_rupture)
+        self.play(FadeIn(rupture_bg), FadeIn(rupture_shards), FadeOut(strong_suc),
+                  swap(tr_lbl, tr_lbl_wc, run_time=0.45), run_time=0.45)
+
+        advance_to(self, t, self.narration_s + 0.35)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S05: High school Uses
+class S05HsUses(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        tag = make_scope("schematic")
+
+        t = ValueTracker(0.0)
+        evs_main = [(0.5, 2.3), (3.4, 5.2), (6.1, 8.0), (8.7, 10.2)]
+        pip = make_pipette(-4.5, -0.35, tip_w=1.0, top_w=1.65, height=1.8, stroke_w=5)
+        mem = make_membrane_with_pores(-5.75, -3.25, -0.58, [-4.5], pore_w=0.38, thickness=0.4)
+        pore = make_live_pores([-4.5], -0.58, [evs_main], t, pore_w=0.38, pore_h=0.56)
+        seal_l = Line([-5.06, -0.38, 0], [-4.9, -0.38, 0], color=SEAL, stroke_width=8)
+        seal_r = Line([-4.1, -0.38, 0], [-3.94, -0.38, 0], color=SEAL, stroke_width=8)
+        plot = Plot(box=(-5.85, -3.15, -2.55, -1.35), xr=(0, 10.6), yr=(-0.2, 1.35),
+                    xticks=[], yticks=[], color=GREY, stroke=2.5)
+
+        def trace_mk():
+            tn = t.get_value()
+            if tn < 0.05:
+                return VMobject()
+            xs = np.linspace(0, tn, max(4, int(tn * 22)))
+            pts = [plot.pt(x, 1.0 if is_open_at(evs_main, x) else 0.0) for x in xs]
+            m = VMobject(stroke_color=CURRENT, stroke_width=4.2, fill_opacity=0)
+            m.set_points_as_corners(pts)
+            return m
+
+        live_tr = always_redraw(trace_mk)
+
+        neuron = VGroup(
+            Circle(radius=0.42, color=MEMBRANE, stroke_width=4, fill_color=MEMBRANE, fill_opacity=0.25),
+            Line([-0.42, 0.14, 0], [-0.88, 0.46, 0], color=MEMBRANE, stroke_width=3.5),
+            Line([-0.36, -0.24, 0], [-0.78, -0.54, 0], color=MEMBRANE, stroke_width=3.5),
+            Line([0.42, 0, 0], [1.22, 0, 0], color=MEMBRANE, stroke_width=4),
+            Line([1.22, 0, 0], [1.55, 0.3, 0], color=MEMBRANE, stroke_width=3),
+            Line([1.22, 0, 0], [1.55, -0.3, 0], color=MEMBRANE, stroke_width=3),
+        ).move_to([0.2, 1.7, 0])
+        n_tr = VMobject(stroke_color=CURRENT, stroke_width=3.8, fill_opacity=0)
+        n_tr.set_points_as_corners([[1.9, 1.52, 0], [2.25, 1.52, 0], [2.25, 1.92, 0], [2.68, 1.92, 0], [2.68, 1.52, 0], [3.12, 1.52, 0]])
+        n_lbl = T("neuroscientist", 28, TEXT, weight=BOLD).move_to([3.35, 1.7, 0], aligned_edge=LEFT)
+        g_neuro = VGroup(neuron, n_tr, n_lbl)
+
+        vial = make_vial([-0.05, -0.1, 0], color=TEXT, scale=0.8)
+        plugged = make_pore_mob(1.5, -0.1, open_f=0.35, pore_w=0.48, pore_h=0.64)
+        plug = Circle(radius=0.11, color=TEXT, fill_color=TEXT, fill_opacity=0.95).move_to([1.5, -0.1, 0])
+        d_lbl = T("drug researcher", 28, TEXT, weight=BOLD).move_to([3.35, -0.1, 0], aligned_edge=LEFT)
+        g_drug = VGroup(vial, plugged, plug, d_lbl)
+
+        heart_cell = RoundedRectangle(corner_radius=0.14, width=1.6, height=0.62,
+                                      stroke_color=MEMBRANE, stroke_width=4,
+                                      fill_color=MEMBRANE, fill_opacity=0.25).move_to([0.25, -1.9, 0])
+        stripes = VGroup(*[Line([0.25 + dx, -2.18, 0], [0.25 + dx, -1.62, 0], color=MEMBRANE, stroke_width=2.2)
+                           for dx in (-0.44, -0.16, 0.12, 0.4)])
+        c_tr = VMobject(stroke_color=CURRENT, stroke_width=3.8, fill_opacity=0)
+        c_tr.set_points_as_corners([[1.9, -2.08, 0], [2.22, -2.08, 0], [2.22, -1.68, 0], [2.75, -1.68, 0], [2.75, -2.08, 0], [3.12, -2.08, 0]])
+        c_lbl = T("cardiac physiologist", 28, TEXT, weight=BOLD).move_to([3.35, -1.9, 0], aligned_edge=LEFT)
+        if c_lbl.get_right()[0] > 6.35:
+            c_lbl.scale((6.35 - 3.35) / c_lbl.width)
+            c_lbl.move_to([3.35, -1.9, 0], aligned_edge=LEFT)
+        g_card = VGroup(heart_cell, stripes, c_tr, c_lbl)
+
+        self.add(badge, mem, pip, seal_l, seal_r, pore, plot, live_tr, tag)
+
+        advance_to(self, t, self.t_of("neuroscientists") - 0.15)
+        self.play(FadeIn(g_neuro, shift=RIGHT * 0.18), run_time=0.4)
+
+        advance_to(self, t, self.t_of("drug researchers") - 0.15)
+        self.play(FadeIn(g_drug, shift=RIGHT * 0.18), run_time=0.4)
+
+        advance_to(self, t, self.t_of("cardiac physiologists") - 0.15)
+        self.play(FadeIn(g_card, shift=RIGHT * 0.18), run_time=0.4)
+
+        advance_to(self, t, self.narration_s + 0.35)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S06: College Readout
+class S06ColReadout(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        tag = make_scope("schematic")
+
+        t = ValueTracker(0.0)
+        evs = [(3.2, 5.8), (7.6, 11.2), (14.8, 17.8)]
+        mem = make_membrane_with_pores(-6.0, -3.9, 0.35, [-4.95], pore_w=0.42, thickness=0.38)
+        pip = make_pipette(-4.95, 0.56, tip_w=0.86, top_w=1.42, height=1.1, stroke_w=4.5)
+        pore = make_live_pores([-4.95], 0.35, [evs], t, pore_w=0.42, pore_h=0.56)
+        ions = make_live_ions([-4.95], 0.35, [evs], t, direction=-1, travel=1.0, n_per_pore=3, radius=0.065, speed=1.6)
+        seal_l = Line([-5.42, 0.55, 0], [-5.26, 0.55, 0], color=SEAL, stroke_width=7)
+        seal_r = Line([-4.64, 0.55, 0], [-4.48, 0.55, 0], color=SEAL, stroke_width=7)
+
+        plot = Plot(
+            box=(-2.85, 5.55, -2.15, 1.35),
+            xr=(0, 20.6), yr=(-2.6, 0.6),
+            xticks=[], yticks=[],
+            xlabel="time", ylabel="current",
+            color=GREY, stroke=3, label_size=26
+        )
+        ideal_lbl = T("idealized", 24, TEXT, weight=BOLD).move_to([4.6, 1.72, 0])
+        zero_ln = DashedLine(plot.pt(0, 0), plot.pt(20.6, 0), color=GREY, stroke_width=2.5, dash_length=0.14)
+        zero_lbl = M("0", 24, GREY).next_to(plot.pt(0, 0), LEFT, buff=0.16)
+        # Unit label placed cleanly beside ylabel at top of y-axis (no overlap with membrane!)
+        unit_lbl = M("(pA)", 24, CURRENT).next_to(plot.ylabel, RIGHT, buff=0.16)
+        dir_lbl = T("open steps\ndown", 22, CURRENT, line_spacing=0.9).move_to([-4.75, -1.05, 0])
+
+        shade = VGroup(*[
+            Polygon(
+                plot.pt(a, 0), plot.pt(b, 0), plot.pt(b, -2.0), plot.pt(a, -2.0),
+                fill_color=OPEN_TIME, fill_opacity=0.42, stroke_opacity=0
+            ) for a, b in evs
         ])
-        self.at("closures shorter", lead=0.45)
-        self.play(FadeIn(closure_ticks), run_time=0.45)
-        self.at("vanish from the trace", lead=0.45)
-        self.play(FadeIn(filtered_label), Create(filtered, rate_func=linear), run_time=0.95)
-        self.at("so report the filter", lead=0.35)
-        self.play(FadeIn(report), run_time=0.4)
+        open_lbl = T("open time", 24, OPEN_TIME, weight=BOLD).move_to([0.5, -2.88, 0])
+        po_lbl = T("open probability = fraction of time open", 26, OPEN_TIME, weight=BOLD).move_to([1.2, -3.22, 0])
 
-        radius, cell_y = 1.30, -0.68
-        cell_top = cell_y + radius
-        left_x, right_x = -3.23, 3.23
-        cell_a = cell_blob([left_x, cell_y], radius)
-        p_a = pipette([left_x, cell_top - 0.05], h=2.18, tip_w=0.82, top_w=1.64, solution=ORANGE)
-        open_tip = Line([left_x - 0.37, cell_top, 0], [left_x + 0.37, cell_top, 0],
-                        color=BG, stroke_width=7)
-        native = chip("Cl⁻", TEAL, 30).move_to([left_x, cell_y - 0.28, 0])
-        recipe = chip("Cl⁻", ORANGE, 30).move_to([left_x, cell_top + 1.1, 0])
-        whole_cell = caption("Whole-cell", left_x, 3.17, size=32)
-        whole_setup = VGroup(cell_a, open_tip, p_a, native, recipe, whole_cell)
-        preview = whole_setup.copy().shift(RIGHT * (right_x - left_x))
-        recipe_label = caption("Reversal follows the recipe", left_x, -2.68, ORANGE)
+        def trace_mk():
+            tn = t.get_value()
+            if tn < 0.05:
+                return VMobject()
+            xs = np.linspace(0, tn, max(6, int(tn * 24)))
+            pts = [plot.pt(x, -2.0 if is_open_at(evs, x) else 0.0) for x in xs]
+            m = VMobject(stroke_color=CURRENT, stroke_width=5.5, fill_opacity=0)
+            m.set_points_as_corners(pts)
+            return m
 
-        self.at("And a conventional", lead=0.35)
-        self.play(FadeOut(VGroup(raw, raw_label, schematic, closure_ticks, filtered, filtered_label, report)),
-                  run_time=0.27)
-        self.play(FadeIn(preview), run_time=0.4)
-        self.at("the cell's chloride", lead=0.46)
-        self.play(Indicate(preview[3], color=TEAL, scale_factor=1.13), run_time=0.51)
+        live_tr = always_redraw(trace_mk)
 
-        # Keep chloride motion and conventional current in separate, labeled regions.
-        receptor_x = -3.3
-        g_mem = membrane(-6.15, -0.55, 0, holes=[receptor_x], h=0.37, hole_w=1.65)
-        receptor = Chan(receptor_x, 0, scale=2.0)
-        outside = caption("Outside", -5.18, 0.78)
-        inside = caption("Inside", -5.18, -0.78)
-        receptor_title = caption("GABA-A receptor", receptor_x, 2.85, PURPLE, size=32)
-        gaba = chip("GABA", ORANGE, 28).move_to([-4.88, 1.95, 0])
-        ligand = Dot([-4.32, 1.46, 0], radius=0.12, color=ORANGE)
-        chloride = caption("Chloride (Cl⁻)", -1.72, -1.9, TEAL)
-        self.at("is the main inhibitory", lead=0.72)
-        self.play(FadeIn(g_mem), FadeIn(receptor), FadeIn(outside), FadeIn(inside), run_time=0.4)
-        self.play(FadeIn(gaba), FadeIn(ligand), run_time=0.33)
-        self.at("brain and the", lead=0.47)
-        self.play(FadeOut(preview), FadeIn(receptor_title),
-                  ligand.animate.move_to([receptor_x - 0.54, 0.64, 0]), run_time=0.5)
-        self.play(receptor.open(), FadeIn(chloride), run_time=0.28)
+        brace_ln = Line(plot.pt(4.5, 0), plot.pt(4.5, -2.0), color=CURRENT, stroke_width=4.5)
+        brace_caps = VGroup(
+            Line(plot.pt(4.1, 0), plot.pt(4.9, 0), color=CURRENT, stroke_width=3.8),
+            Line(plot.pt(4.1, -2.0), plot.pt(4.9, -2.0), color=CURRENT, stroke_width=3.8),
+        )
+        brace_lbl = T("step height", 26, CURRENT, weight=BOLD).move_to(plot.pt(4.5, -2.32))
 
-        rail_y = -0.77
-        rail = Line([1.10, rail_y, 0], [6, rail_y, 0], color=GREY, stroke_width=3)
-        tick = Line([3.55, rail_y - 0.18, 0], [3.55, rail_y + 0.18, 0], color=TEXT, stroke_width=3)
-        marker = Dot([1.84, rail_y, 0], radius=0.11, color=YELLOW)
-        scale = caption("Membrane voltage", 3.55, -0.27)
-        voltage_schematic = caption("Schematic", 3.55, 3.20)
-        below = caption("Below reversal", 3.55, -1.46)
-        at_reversal = caption("At reversal", 3.55, -1.46)
-        above = caption("Above reversal", 3.55, -1.46)
-        inward = caption("Inward current", 3.55, 0.47, YELLOW)
-        zero = caption("Zero net current", 3.55, 0.63, YELLOW, size=36)
-        outward = caption("Outward current", 3.55, 0.47, YELLOW)
-        down = arr([3.55, 2.64, 0], [3.55, 0.94, 0], YELLOW, w=9, tip=0.28)
-        up = arr([3.55, 0.94, 0], [3.55, 2.64, 0], YELLOW, w=9, tip=0.28)
+        def dot_count_at(tn):
+            total = 0.0
+            for a, b in evs:
+                if tn > a:
+                    total += min(tn, b) - a
+            return total * 4.0
 
-        def chloride_packet(start_y):
-            return VGroup(*[Dot([receptor_x + dx, start_y + dy, 0], radius=0.085, color=TEAL)
-                            for dx, dy in ((-0.075, -0.18), (0.076, 0.17))])
+        cnt_lbl = always_redraw(lambda: M(
+            f"schematic dots: {dot_count_at(t.get_value()):.0f}", 22, CURRENT
+        ).move_to([plot.pt(14.0, -2.3)[0], plot.pt(14.0, -2.3)[1], 0]))
 
-        going_out = chloride_packet(-1.17)
-        going_in = chloride_packet(1.17)
-        self.at("a chloride channel", lead=0.43)
-        self.play(FadeIn(going_out), FadeIn(VGroup(rail, tick, marker, scale, below, inward, voltage_schematic)),
-                  GrowArrow(down), run_time=0.45)
-        self.play(going_out.animate.shift(UP * 2.34), run_time=1.18, rate_func=linear)
+        inset_box = RoundedRectangle(corner_radius=0.14, width=3.2, height=1.52,
+                                     stroke_color=GREY, stroke_width=2.8,
+                                     fill_color=BG, fill_opacity=0.95).move_to([1.25, 2.55, 0])
+        inset_ttl = T("if 2 channels", 22, TEXT, weight=BOLD).move_to([1.25, 3.05, 0])
+        inset_tr = VMobject(stroke_color=CURRENT, stroke_width=4.2, fill_opacity=0)
+        inset_tr.set_points_as_corners([
+            [-0.1, 2.68, 0], [0.3, 2.68, 0], [0.3, 2.28, 0], [0.75, 2.28, 0],
+            [0.75, 1.92, 0], [1.6, 1.92, 0], [1.6, 2.28, 0], [2.1, 2.28, 0],
+            [2.1, 2.68, 0], [2.6, 2.68, 0],
+        ])
+        inset = VGroup(inset_box, inset_ttl, inset_tr)
 
-        self.at("the net current", lead=0.56)
-        self.play(marker.animate.move_to([3.55, rail_y, 0]), FadeOut(below), FadeOut(inward), FadeOut(down),
-                  FadeOut(going_out), run_time=0.27)
-        self.play(FadeIn(at_reversal), FadeIn(zero), run_time=0.28)
-        self.at("reverses direction", lead=0.62)
-        self.play(marker.animate.move_to([5.18, rail_y, 0]), FadeOut(at_reversal), FadeOut(zero), run_time=0.24)
-        self.play(FadeIn(above), FadeIn(outward), GrowArrow(up), FadeIn(going_in), run_time=0.35)
-        self.play(going_in.animate.shift(DOWN * 2.34), run_time=0.85, rate_func=linear)
+        self.add(badge, mem, pip, seal_l, seal_r, pore, ions, plot, ideal_lbl, dir_lbl, zero_ln, zero_lbl, tag)
+        self.add(live_tr)
 
-        # Return to the previewed cell and show where its chloride comes from.
-        self.at("now reflects", lead=0.68)
-        self.play(FadeOut(VGroup(g_mem, receptor, outside, inside, receptor_title, gaba, ligand, chloride,
-                                 rail, tick, marker, scale, above, outward, up, going_in, voltage_schematic)),
-                  run_time=0.26)
-        self.play(FadeIn(whole_setup), run_time=0.28)
-        incoming = Dot([left_x, cell_top + 0.54, 0], radius=0.12, color=ORANGE)
-        replaced = recipe.copy().move_to(native)
-        self.add(incoming)
-        self.play(FadeOut(native, shift=DOWN * 0.15), incoming.animate.move_to(replaced), run_time=0.60)
-        self.play(FadeOut(incoming), FadeIn(replaced), FadeIn(recipe_label), run_time=0.35)
+        hop_badge(self, badge, 2, run_time=0.55)
+        t.set_value(self.elapsed())
 
-        cell_b = cell_blob([right_x, cell_y], radius)
-        p_b = pipette([right_x, cell_top - 0.05], h=2.18, tip_w=0.82, top_w=1.64, solution=ORANGE)
-        channels = VGroup(*[Chan(right_x + dx, cell_top - 0.01, scale=0.25, closed=False)
-                            for dx in (-0.23, 0.0, 0.23)])
-        native_b = chip("Cl⁻", TEAL, 30).move_to([right_x, cell_y - 0.28, 0])
-        recipe_b = chip("Cl⁻", ORANGE, 30).move_to([right_x, cell_top + 1.1, 0])
-        perforated = caption("Gramicidin perforated patch", right_x, 3.17, size=30)
-        keeps = caption("Cell keeps its chloride", right_x, -2.68, TEAL)
-        self.at("Gramicidin", lead=0.35)
-        self.play(FadeIn(VGroup(cell_b, p_b, channels, native_b, recipe_b, perforated)), run_time=0.54)
-        self.at("leaves the cell's chloride", lead=0.42)
-        self.play(Indicate(native_b, color=TEAL, scale_factor=1.12), FadeIn(keeps), run_time=0.62)
+        advance_to(self, t, self.t_of("fixed step") - 0.15)
+        self.play(Create(brace_ln), Create(brace_caps), FadeIn(brace_lbl), run_time=0.45)
+
+        advance_to(self, t, self.t_of("trillionths of an amp") - 0.15)
+        self.play(FadeIn(unit_lbl), run_time=0.35)
+
+        advance_to(self, t, self.t_of("ions crossing") - 0.15)
+        self.add(cnt_lbl)
+        advance_to(self, t, t.get_value() + 1.8)
+
+        advance_to(self, t, self.t_of("steps would mean") - 0.15)
+        self.play(FadeIn(inset), run_time=0.35)
+
+        advance_to(self, t, self.t_of("fraction of time open") - 0.15)
+        self.play(FadeOut(inset), FadeOut(cnt_lbl), FadeIn(shade), FadeIn(open_lbl), run_time=0.45)
+
+        advance_to(self, t, self.t_of("open probability") - 0.15)
+        self.play(swap(open_lbl, po_lbl, run_time=0.45))
+
+        advance_to(self, t, self.narration_s + 0.35)
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-class S07Origin(SpokenScene):
-    """origin rows: 1976 and 1981."""
-
-    def row(self, year, text_lines, tagtext, icon, y):
-        yr = M(year, 44, GOLD, weight=BOLD).move_to([-5.0, y, 0])
-        icon.scale(1.5).move_to([-2.4, y, 0])
-        txt = lines(*text_lines, size=34, color=TEXT, buff=0.12)
-        tg = tag(tagtext, size=26)
-        grp = VGroup(txt, tg).arrange(DOWN, aligned_edge=LEFT, buff=0.16)
-        grp = fit(grp, max_w=8.0, max_h=2.2)
-        grp.move_to([-0.9 + grp.width / 2, y, 0])
-        return yr, icon, grp
-
+# ------------------------------------------------------------------ S07: College Predict
+class S07ColPredict(SpokenScene):
     def construct(self):
-        ic76 = poly([[-0.9, 0.0], [-0.5, 0.0], [-0.5, -0.5], [-0.05, -0.5], [-0.05, 0.0], [0.25, 0.0], [0.25, -0.5], [0.55, -0.5],
-                     [0.55, 0.0], [0.9, 0.0]], YELLOW, 4)
-        pm = pipette([0, -0.45], h=0.9, tip_w=0.5, top_w=0.9)
-        mm = membrane(-0.9, 0.9, -0.6, holes=[], h=0.2)
-        gr = VGroup(Line([-0.25, -0.5, 0], [-0.55, -0.5, 0], color=GREEN, stroke_width=5),
-                    Line([0.25, -0.5, 0], [0.55, -0.5, 0], color=GREEN, stroke_width=5))
-        ic81 = VGroup(pm, mm, gr)
-        ic81.shift(UP * 0.15)
-        r76 = self.row("1976", ["Single-channel currents from", "denervated frog muscle"], "Neher & Sakmann, 1976", ic76, 1.6)
-        r81 = self.row("1981", ["Gigaseal methods described, with", "excised patches and whole-cell recording"],
-                       "Hamill, Marty, Neher, Sakmann & Sigworth, 1981", ic81, -1.5)
+        badge = level_badge(2)
+        tag = make_scope("schematic")
+        d = make_s07_shared_traces(show_vial=True, show_totals=True)
 
-        self.at("recorded")
-        yr, ic, tx = r76
-        self.play(FadeIn(yr), FadeIn(tx[0]), run_time=0.6)
-        self.at("Their records showed")
-        self.play(Create(ic, run_time=1.2, rate_func=linear), FadeIn(tx[1]), run_time=1.2)
-        self.at("described the")
-        yr, ic, tx = r81
-        self.play(FadeIn(yr), FadeIn(ic), FadeIn(tx), run_time=0.8)
+        self.add(badge, tag, d["p_top"], d["p_bot"], d["z_top"], d["z_bot"],
+                 d["z_top_lbl"], d["z_bot_lbl"], d["lbl_before"])
+
+        t_200 = self.t_of("200 milliseconds")
+        self.play(Create(d["tr_top"]), run_time=max(1.2, t_200 - 0.2), rate_func=linear)
+        self.play(FadeIn(d["sh_top"]), FadeIn(d["brace_top"]), FadeIn(d["tot_top"]), run_time=0.45)
+
+        self.at("after")
+        self.play(FadeIn(d["lbl_after"]), FadeIn(d["vial"]), run_time=0.4)
+
+        t_500 = self.t_of("500 milliseconds")
+        self.play(Create(d["tr_bot"]), run_time=max(1.4, t_500 - self.elapsed()), rate_func=linear)
+        self.play(FadeIn(d["sh_bot"]), FadeIn(d["brace_bot"]), FadeIn(d["tot_bot"]), run_time=0.45)
+
+        self.at("did it change")
+        q = question_card("Flow through the open channel, or share of time open?", y=-3.05, size=28, max_w=10.6)
+        self.play(FadeIn(q), run_time=0.45)
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-class S08Unlocked(SpokenScene):
-    """three separate panels: cell-attached glucose, excised inside-out ATP, excised outside-out serotonin; then the rule."""
+# ------------------------------------------------------------------ S08: Predict Pause
+class S08Pause(PredictPause):
+    QUESTION = "Flow through the open channel, or share of time open?"
+    CARD = {"y": -3.05, "size": 28, "max_w": 10.6}
+    RING_AT = (6.05, -2.55, 0)
+    SECONDS = 4.5
 
+    def backdrop(self):
+        d = make_s07_shared_traces(show_vial=True, show_totals=True)
+        return VGroup(level_badge(2), make_scope("schematic"), d["group"])
+
+
+# ------------------------------------------------------------------ S09: College Answer
+class S09ColAnswer(SpokenScene):
     def construct(self):
-        CX = [-4.2, 0.0, 4.2]
-        tipy = 1.2
-        TY = -2.55
-        AMP = 0.6
+        badge = level_badge(2)
+        tag = make_scope("schematic")
+        d = make_s07_shared_traces(show_vial=True, show_totals=True)
+        q = question_card("Flow through the open channel, or share of time open?", y=-3.05, size=28, max_w=10.6)
 
-        def steps(x0, x1, ty, ivs, amp=AMP, color=YELLOW):
-            pts = [[x0, ty]]
-            for a, b in ivs:
-                pts += [[a, ty], [a, ty - amp], [b, ty - amp], [b, ty]]
-            pts.append([x1, ty])
-            return poly(pts, color, 5)
+        self.add(badge, tag, d["group"], q)
+        self.at("share of time open")
+        self.play(FadeOut(q), run_time=0.35)
 
-        def panel(cx, header, tag_lines, closed=True):
-            hd = fit(lab(header, 28, TEXT, weight=BOLD), max_w=3.95).move_to([cx, 3.35, 0])
-            tg = lines(*tag_lines, size=22, color=GREY, buff=0.03, align=ORIGIN)
-            tg.move_to([cx, 2.95 if len(tag_lines) == 1 else 2.82, 0])
-            box = RoundedRectangle(corner_radius=0.1, width=3.9, height=1.95, stroke_color=TEAL, stroke_width=2,
-                                   fill_color=TEAL, fill_opacity=0.12).move_to([cx, 0.225, 0])
-            pip = pipette([cx, tipy], h=1.15, tip_w=1.3, top_w=2.0)
-            ch = Chan(cx, tipy, 1.1, closed=closed)
-            mem = membrane(cx - 0.8, cx + 0.8, tipy, holes=[cx], h=0.3, hole_w=0.9)
-            return VGroup(hd, tg), box, pip, ch, mem
+        self.at("equal")
+        eq_lbl = T("2 pA = 2 pA  (open-channel current unchanged)", 25, CURRENT, weight=BOLD).move_to([0.2, 2.55, 0])
+        self.play(
+            d["brace_top"].animate.scale(1.18),
+            d["brace_bot"].animate.scale(1.18),
+            FadeIn(eq_lbl),
+            run_time=0.45,
+        )
+        self.play(
+            d["brace_top"].animate.scale(1 / 1.18),
+            d["brace_bot"].animate.scale(1 / 1.18),
+            run_time=0.35,
+        )
 
-        def two(a, b, color, pos):
-            return lines(a, b, size=22, color=color, buff=0.04, align=ORIGIN).move_to(pos)
+        r_x0, r_x1, r_y = -4.1, 5.2, -3.05
+        ruler = Line([r_x0, r_y, 0], [r_x1, r_y, 0], color=GREY, stroke_width=3.5)
+        r_ticks = VGroup(
+            Line([r_x0, r_y - 0.1, 0], [r_x0, r_y + 0.1, 0], color=GREY, stroke_width=3),
+            Line([r_x1, r_y - 0.1, 0], [r_x1, r_y + 0.1, 0], color=GREY, stroke_width=3),
+            M("0 ms", 22, GREY).move_to([r_x0, r_y - 0.28, 0]),
+            M("1,000 ms", 22, GREY).move_to([4.92, r_y - 0.28, 0], aligned_edge=RIGHT),
+        )
+        r_w = r_x1 - r_x0
 
-        W2 = 1.9   # half-width of each trace
-        # ---------------- column 1: cell-attached, glucose
-        c1 = CX[0]
-        hd1, box1, pip1, ch1, mem1 = panel(c1, "Cell-attached", ["Rorsman & Trube, 1985"], closed=False)
-        in1 = lab("cell", 22, TEAL).move_to([c1 - 1.5, -0.55, 0])
-        glu = chip("20 mM glucose", ORANGE, 24).move_to([c1, 0.15, 0])
-        t1a = steps(c1 - W2, c1, TY, [(c1 - 1.6, c1 - 1.35), (c1 - 1.05, c1 - 0.7), (c1 - 0.5, c1 - 0.2)])
-        t1b = steps(c1, c1 + W2, TY, [(c1 + 1.0, c1 + 1.12)])
-        b1 = DashedLine([c1 - W2, TY, 0], [c1 + W2, TY, 0], color=GREY, stroke_width=2)
-        l1a = lab("before glucose", 22, GREY).move_to([c1 - 0.95, -1.3, 0])
-        l1b = two("with glucose:", "suppressed", YELLOW, [c1 + 0.95, -2.0, 0])
-        ex1 = lab("example traces", 22, GREY).move_to([c1, -3.38, 0])
-        # ---------------- column 2: excised inside-out, ATP
-        c2 = CX[1]
-        hd2, box2, pip2, ch2, mem2 = panel(c2, "Excised, inside-out", ["Rorsman & Trube, 1985"], closed=False)
-        in2 = lab("bath", 22, TEAL).move_to([c2 - 1.5, -0.55, 0])
-        face2 = lab("cytoplasmic face", 24, GREEN).move_to([c2, 0.72, 0])
-        atp = chip("3 mM ATP", ORANGE, 24).move_to([c2, 0.15, 0])
-        x1, x2, x3_ = c2 - 0.9, c2 + 0.1, c2 + W2
-        t2a = steps(c2 - W2, x1, TY, [(c2 - 1.6, c2 - 1.3)])
-        t2b = poly([[x1, TY], [x2, TY]], YELLOW, 5)
-        t2c = steps(x2, x3_, TY, [(c2 + 0.4, c2 + 0.7), (c2 + 1.0, c2 + 1.3), (c2 + 1.55, c2 + 1.7)])
-        b2 = DashedLine([c2 - W2, TY, 0], [c2 + W2, TY, 0], color=GREY, stroke_width=2)
-        l2a = two("before", "ATP", GREY, [c2 - 1.4, -1.3, 0])
-        l2b = two("with", "ATP", YELLOW, [c2 - 0.4, -2.0, 0])
-        l2c = two("ATP washed out:", "openings return", GREEN, [c2 + 1.0, -1.3, 0])
-        ex2 = lab("example traces", 22, GREY).move_to([c2, -3.38, 0])
-        # ---------------- column 3: excised outside-out, serotonin
-        c3 = CX[2]
-        hd3, box3, pip3, ch3, mem3 = panel(c3, "Excised, outside-out", ["Derkach, Surprenant", "& North, 1989"], closed=True)
-        in3 = lab("bath", 22, TEAL).move_to([c3 - 1.5, -0.55, 0])
-        face3 = lab("extracellular face", 24, GREEN).move_to([c3, 0.72, 0])
-        ser = chip("serotonin", ORANGE, 24).move_to([c3, 0.15, 0])
-        t3 = steps(c3 - W2, c3 + W2, TY, [(c3 - 1.55, c3 - 1.25), (c3 - 0.8, c3 - 0.55), (c3 - 0.1, c3 + 0.45), (c3 + 0.95, c3 + 1.2)])
-        b3 = DashedLine([c3 - W2, TY, 0], [c3 + W2, TY, 0], color=GREY, stroke_width=2)
-        l3 = lab("5-HT3: unitary currents", 22, YELLOW).move_to([c3, -1.05, 0])
-        ex3 = lab("example traces", 22, GREY).move_to([c3, -3.38, 0])
-        x3 = lines("no cytoplasm in the patch:", "evidence that the receptor", "is itself a channel", size=22, color=TEXT, buff=0.04, align=ORIGIN)
-        x3 = x3.move_to([c3, -1.85, 0])
+        def pack_bars(intervals, src_rects):
+            copies = VGroup()
+            x_cur = r_x0
+            anims = []
+            for (a, b), src in zip(intervals, src_rects):
+                w = (b - a) / 1000.0 * r_w
+                cp = src.copy()
+                cp.set_z_index(-2)
+                cp.set_stroke(color=TEXT, width=1.2)
+                p0 = src.get_center()
+                p_end = np.array([x_cur + w / 2, r_y + 0.16, 0.0])
+                w0, h0 = src.width, src.height
+                h_end = 0.30
+                x_cur += w
+                margin_x = 6.08
 
-        # ---- scene
-        self.at("found that")
-        self.play(FadeIn(hd1), FadeIn(box1), FadeIn(pip1), FadeIn(mem1), FadeIn(ch1), FadeIn(in1), FadeIn(b1), FadeIn(ex1),
-                  FadeIn(t1a), FadeIn(l1a), run_time=0.7)
-        self.at("millimolar glucose")
-        self.play(FadeIn(glu, shift=UP * 0.1), run_time=0.4)
-        self.at("suppressed potassium channel activity")
-        self.play(Create(t1b, run_time=0.8, rate_func=linear), FadeIn(l1b), run_time=0.8)
-        self.at("millimolar ATP")
-        self.play(FadeIn(hd2), FadeIn(box2), FadeIn(pip2), FadeIn(mem2), FadeIn(ch2), FadeIn(in2), FadeIn(b2), FadeIn(ex2),
-                  FadeIn(t2a), FadeIn(l2a), run_time=0.7)
-        self.at("on the cytoplasmic face")
-        self.play(FadeIn(face2), FadeIn(atp, shift=UP * 0.2), run_time=0.6)
-        self.at("reversibly")
-        self.play(ch2.close(), Create(t2b, run_time=0.7, rate_func=linear), FadeIn(l2b), run_time=0.7)
-        self.at("The excised patch")
-        self.play(ch2.open(), FadeOut(atp), Create(t2c, run_time=0.8, rate_func=linear), FadeIn(l2c), run_time=0.8)
+                def make_updater(start_pt, end_pt, sw, sh, ew, eh, mx):
+                    wp1 = np.array([mx, start_pt[1], 0.0])
+                    wp2 = np.array([mx, end_pt[1], 0.0])
+                    def upd(mob, alpha):
+                        if alpha < 0.33:
+                            u = alpha / 0.33
+                            pos = (1 - u) * start_pt + u * wp1
+                        elif alpha < 0.66:
+                            u = (alpha - 0.33) / 0.33
+                            pos = (1 - u) * wp1 + u * wp2
+                        else:
+                            u = (alpha - 0.66) / 0.34
+                            pos = (1 - u) * wp2 + u * end_pt
+                        cur_w = (1 - alpha) * sw + alpha * ew
+                        cur_h = (1 - alpha) * sh + alpha * eh
+                        mob.stretch_to_fit_width(max(0.02, cur_w))
+                        mob.stretch_to_fit_height(max(0.02, cur_h))
+                        mob.move_to(pos)
+                        mob.set_fill(color=OPEN_TIME, opacity=0.45 + 0.43 * alpha)
+                    return upd
 
-        self.at("recorded")
-        self.play(FadeIn(hd3), FadeIn(box3), FadeIn(pip3), FadeIn(mem3), FadeIn(ch3), FadeIn(in3), FadeIn(b3), FadeIn(ex3),
-                  run_time=0.7)
-        self.at("unitary currents")
-        self.play(FadeIn(face3), FadeIn(ser, shift=UP * 0.2), run_time=0.6)
-        self.at("enteric neurons")
-        self.play(ch3.open(), Create(t3, run_time=1.2, rate_func=linear), FadeIn(l3), run_time=1.2)
-        self.at("Serotonin opening single channels")
-        self.play(FadeIn(x3), run_time=0.6)
+                copies.add(cp)
+                anims.append(UpdateFromAlphaFunc(cp, make_updater(p0, p_end, w0, h0, w, h_end, margin_x)))
+            return copies, anims
 
-        # --- the rule
-        self.at("Keep this rule")
-        self.play(*[FadeOut(m) for m in list(self.mobjects)], run_time=0.6)
-        rule = lines("A current from cultured cells, or", "from cells engineered to make the", "channel, belongs to that preparation", "and protocol, not to a living animal.",
-                     size=38, color=TEXT, buff=0.2, align=ORIGIN)
-        rule_box = SurroundingRectangle(rule, color=GOLD, stroke_width=3, buff=0.45, corner_radius=0.2)
-        head = lab("KEEP THIS RULE", 26, GOLD, weight=BOLD).next_to(rule_box, UP, buff=0.25)
-        grp = VGroup(rule, rule_box, head).move_to([0, 0, 0])
-        self.play(FadeIn(head), Create(rule_box), run_time=0.5)
-        self.at("A current from cultured")
-        self.play(FadeIn(rule, shift=UP * 0.15), run_time=1.0)
+        self.at("200 over")
+        self.play(Create(ruler), FadeIn(r_ticks), run_time=0.3)
+        c_top, a_top = pack_bars(BEFORE_INTERVALS, d["sh_top"])
+        self.add(c_top)
+        eq1 = M("200 / 1,000 = 0.2", 22, OPEN_TIME).move_to([1.42, -2.52, 0], aligned_edge=LEFT)
+        est1 = T("est. open prob.", 22, TEXT).next_to(eq1, RIGHT, buff=0.14)
+        self.play(*a_top, run_time=1.05, rate_func=smooth)
+        self.play(FadeIn(eq1), FadeIn(est1), run_time=0.35)
+
+        self.at("500 over")
+        c_bot, a_bot = pack_bars(AFTER_INTERVALS, d["sh_bot"])
+        self.add(c_bot)
+        eq2 = M("500 / 1,000 = 0.5", 22, OPEN_TIME).move_to([1.42, -2.52, 0], aligned_edge=LEFT)
+        self.play(FadeOut(c_top), FadeOut(eq1), *a_bot, run_time=1.05, rate_func=smooth)
+        self.play(FadeIn(eq2), run_time=0.35)
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-class S09End(EndCard):
-    LINE = "Currents from cultured or engineered cells belong to that preparation and protocol."
+# ------------------------------------------------------------------ S10: Graduate Controls
+class S10GradControls(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        tag = make_scope("schematic")
+
+        t = ValueTracker(0.0)
+        leak_lvl = ValueTracker(0.0)
+        po_target = ValueTracker(0.5)
+
+        mem_y = 0.05
+        pore_xs = [-2.6, 0.0, 2.6]
+        evs_recovery = [(0.5, 1.5), (2.2, 3.2), (4.0, 5.1), (5.9, 6.9), (7.5, 8.1), (9.2, 9.65), (11.2, 11.7)]
+        evs_persist = [(0.5, 1.5), (2.2, 3.2), (4.0, 5.1), (5.9, 6.9), (7.5, 8.1),
+                       (8.6, 9.7), (10.5, 11.5), (12.4, 13.4), (14.1, 15.1), (15.8, 16.9)]
+        alt_mode = ValueTracker(0.0)
+        evs = [
+            generate_events(1001, 18.5, 0.3, 0.7),
+            evs_recovery,
+            generate_events(1003, 18.5, 0.3, 0.7),
+        ]
+        strip = make_membrane_with_pores(-4.4, 4.4, mem_y, pore_xs, pore_w=0.44, thickness=0.44)
+        pores = always_redraw(lambda: VGroup(*[
+            make_pore_mob(
+                px, mem_y,
+                open_frac_at(evs_persist if (i == 1 and alt_mode.get_value() > 0.5) else ev, t.get_value()),
+                0.44, 0.64
+            ) for i, (px, ev) in enumerate(zip(pore_xs, evs))
+        ]))
+        pip = make_pipette(0.0, mem_y + 0.22, tip_w=1.1, top_w=1.8, height=1.85, stroke_w=5.5)
+        seal_l = Line([-0.62, mem_y + 0.22, 0], [-0.48, mem_y + 0.22, 0], color=SEAL, stroke_width=8)
+        seal_r = Line([0.48, mem_y + 0.22, 0], [0.62, mem_y + 0.22, 0], color=SEAL, stroke_width=8)
+        seal_ring = VGroup(seal_l, seal_r)
+
+        leak_arrows = VGroup(
+            Arrow([-0.45, mem_y + 0.3, 0], [-1.55, mem_y + 0.3, 0], buff=0, color=LEAK, stroke_width=7, max_tip_length_to_length_ratio=0.35),
+            Arrow([0.45, mem_y + 0.3, 0], [1.55, mem_y + 0.3, 0], buff=0, color=LEAK, stroke_width=7, max_tip_length_to_length_ratio=0.35),
+        )
+        leak_arrows.set_opacity(0.0)
+
+        # Readout cleanly to the right of the pipette wall
+        res_val = ValueTracker(1.25)
+        res_box = Readout(
+            [("seal R", lambda: res_val.get_value(), "{:.2f} GΩ", SEAL)],
+            at=[3.85, 1.85, 0], widest=[1.25], size=26, color=SEAL
+        )
+
+        # Vial kept clear of pipette left wall
+        vial = make_vial([-3.2, 1.35, 0], label="compound", color=TEXT, scale=0.68)
+        vial.set_opacity(0.0)
+
+        plot = Plot(box=(-5.3, 5.3, -2.7, -1.0), xr=(0, 18.0), yr=(-2.6, 0.8),
+                    xticks=[], yticks=[], color=GREY, stroke=2.8)
+        zero_ln = DashedLine(plot.pt(0, 0), plot.pt(18.0, 0), color=GREY, stroke_width=2.2, dash_length=0.12)
+        rng_n = np.random.default_rng(1010)
+        noise_arr = rng_n.normal(0.0, 1.0, size=600)
+
+        def trace_mk():
+            tn = t.get_value()
+            if tn < 0.05:
+                return VMobject()
+            xs = np.linspace(0, tn, max(6, int(tn * 30)))
+            lk = leak_lvl.get_value()
+            cur_evs = evs_persist if alt_mode.get_value() > 0.5 else evs_recovery
+            pts = []
+            for i, x in enumerate(xs):
+                sig = -1.75 if is_open_at(cur_evs, x) else 0.0
+                drift = -0.32 * lk * np.sin(x * 1.1)
+                ns = noise_arr[i % len(noise_arr)] * (0.04 + 0.42 * lk)
+                pts.append(plot.pt(x, float(np.clip(sig + drift + ns, -2.5, 0.7))))
+            m = VMobject(stroke_color=CURRENT, stroke_width=4.5, fill_opacity=0)
+            m.set_points_as_corners(pts)
+            return m
+
+        live_tr = always_redraw(trace_mk)
+
+        po_lbl = counter("open prob. ~ {:.1f}", po_target, at=[-3.3, -0.68, 0], size=24, color=OPEN_TIME)
+        recov_lbl = T("expected recovery", 24, OPEN_TIME, weight=BOLD).move_to([2.95, -0.68, 0])
+        uncert_lbl = T("cause uncertain", 26, TEXT, weight=BOLD).move_to([2.95, -0.68, 0])
+        # Chips placed cleanly left of bottom-right schematic tag
+        tag_linger = chip("compound lingers?", TEXT, size=22, pad=0.12).move_to([0.95, -3.15, 0])
+        tag_changed = chip("cell changed?", TEXT, size=22, pad=0.12).move_to([3.65, -3.15, 0])
+
+        self.add(badge, strip, pores, pip, seal_ring, leak_arrows, res_box, plot, zero_ln, tag)
+        self.add(live_tr)
+
+        hop_badge(self, badge, 3, run_time=0.55)
+        t.set_value(self.elapsed())
+
+        advance_to(self, t, self.t_of("if it falls") - 0.15)
+        advance_to(self, t, t.get_value() + 2.0, extra_anims=[
+            res_val.animate.set_value(0.22),
+            leak_lvl.animate.set_value(1.0),
+            leak_arrows.animate.set_opacity(1.0),
+        ])
+
+        advance_to(self, t, self.t_of("washing out") - 0.15)
+        self.add(vial, po_lbl)
+        self.play(
+            vial.animate.set_opacity(1.0),
+            leak_lvl.animate.set_value(0.05),
+            leak_arrows.animate.set_opacity(0.0),
+            res_val.animate.set_value(1.25),
+            run_time=0.45,
+        )
+        t.set_value(self.elapsed())
+        advance_to(self, t, self.t_of("if not") - 0.6, extra_anims=[
+            vial.animate.shift(LEFT * 1.4).set_opacity(0.22),
+            po_target.animate.set_value(0.2),
+            FadeIn(recov_lbl),
+        ])
+
+        advance_to(self, t, self.t_of("if not") - 0.15)
+        alt_mode.set_value(1.0)
+        po_target.set_value(0.5)
+        self.play(swap(recov_lbl, uncert_lbl, run_time=0.45))
+        t.set_value(self.elapsed())
+
+        advance_to(self, t, self.t_of("linger") - 0.15)
+        self.play(FadeIn(tag_linger), run_time=0.35)
+
+        advance_to(self, t, self.t_of("cell changed") - 0.15)
+        self.play(FadeIn(tag_changed), run_time=0.35)
+
+        advance_to(self, t, self.narration_s + 0.35)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S11: Graduate Limits
+class S11GradLimits(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag = make_scope("schematic")
+
+        xs = np.linspace(0, 10, 400)
+        raw = np.zeros_like(xs)
+        open_mask = (xs >= 1.5) & (xs <= 8.5)
+        raw[open_mask] = -2.0
+        c1 = (xs >= 3.85) & (xs <= 4.10)
+        c2 = (xs >= 6.15) & (xs <= 6.38)
+        raw[c1] = 0.0
+        raw[c2] = 0.0
+
+        win = 38
+        kernel = np.ones(win) / win
+        filt = np.convolve(raw, kernel, mode="same")
+
+        p_raw = Plot(box=(-4.9, 4.9, 0.35, 1.85), xr=(0, 10), yr=(-2.4, 0.4), xticks=[], yticks=[], color=GREY, stroke=2.8)
+        p_filt = Plot(box=(-4.9, 4.9, -2.1, -0.6), xr=(0, 10), yr=(-2.4, 0.4), xticks=[], yticks=[], color=GREY, stroke=2.8)
+        z_raw = DashedLine(p_raw.pt(0, 0), p_raw.pt(10, 0), color=GREY, stroke_width=2.2, dash_length=0.12)
+        z_filt = DashedLine(p_filt.pt(0, 0), p_filt.pt(10, 0), color=GREY, stroke_width=2.2, dash_length=0.12)
+
+        lbl_raw = T("raw trace", 26, CURRENT, weight=BOLD).move_to([3.75, 2.08, 0])
+        lbl_filt = T("filtered trace", 26, CURRENT, weight=BOLD).move_to([3.45, -0.35, 0])
+
+        raw_m = VMobject(stroke_color=CURRENT, stroke_width=4.5, fill_opacity=0)
+        raw_m.set_points_as_corners([p_raw.pt(x, y) for x, y in zip(xs, raw)])
+        filt_m = VMobject(stroke_color=CURRENT, stroke_width=5, fill_opacity=0)
+        filt_m.set_points_as_corners([p_filt.pt(x, y) for x, y in zip(xs, filt)])
+
+        bc1 = Arrow(p_raw.pt(3.97, 0.55), p_raw.pt(3.97, 0.05), buff=0, color=CHANNEL, stroke_width=3.8, max_tip_length_to_length_ratio=0.4)
+        bc2 = Arrow(p_raw.pt(6.26, 0.55), p_raw.pt(6.26, 0.05), buff=0, color=CHANNEL, stroke_width=3.8, max_tip_length_to_length_ratio=0.4)
+        bc_lbl = T("brief closures", 26, CHANNEL, weight=BOLD).move_to([0.2, 2.38, 0])
+
+        app_shade = Polygon(
+            p_filt.pt(1.5, 0), p_filt.pt(8.5, 0), p_filt.pt(8.5, -2.0), p_filt.pt(1.5, -2.0),
+            fill_color=OPEN_TIME, fill_opacity=0.4, stroke_opacity=0
+        )
+        app_lbl = T("apparent open time: too long", 25, OPEN_TIME, weight=BOLD).move_to([0.0, -2.48, 0])
+
+        ftag1 = chip("same filter", TEXT, size=22, pad=0.1).move_to([-2.4, -3.12, 0])
+        ftag2 = chip("same filter", TEXT, size=22, pad=0.1).move_to([0.8, -3.12, 0])
+
+        cell_body = Circle(radius=1.15, color=MEMBRANE, stroke_width=5.5, fill_color=MEMBRANE, fill_opacity=0.25).move_to([0, -0.35, 0])
+        dish = VGroup(
+            Line([-2.5, -1.65, 0], [2.5, -1.65, 0], color=PIPETTE, stroke_width=4.5),
+            Line([-2.5, -1.65, 0], [-2.5, 0.2, 0], color=PIPETTE, stroke_width=4.5),
+            Line([2.5, -1.65, 0], [2.5, 0.2, 0], color=PIPETTE, stroke_width=4.5),
+        )
+        pip_sm = make_pipette(0, 0.82, tip_w=0.48, top_w=1.0, height=1.85, stroke_w=5)
+        cond_lbl = T("this cell, these conditions", 30, TEXT, weight=BOLD).move_to([0, -2.35, 0])
+        pullback = VGroup(dish, cell_body, pip_sm, cond_lbl)
+
+        self.add(badge, p_raw, z_raw, lbl_raw, tag)
+        self.play(Create(raw_m), run_time=1.4, rate_func=linear)
+
+        self.at("brief closures")
+        self.play(FadeIn(bc1), FadeIn(bc2), FadeIn(bc_lbl), run_time=0.45)
+
+        self.at("making openings look")
+        self.play(Create(p_filt), FadeIn(z_filt), FadeIn(lbl_filt), run_time=0.45)
+        self.play(Create(filt_m), run_time=1.3, rate_func=linear)
+        self.play(FadeIn(app_shade), FadeIn(app_lbl), run_time=0.45)
+
+        self.at("filtered the same way")
+        self.play(FadeIn(ftag1), FadeIn(ftag2), run_time=0.4)
+
+        self.at("this cell")
+        main_grp = VGroup(p_raw, z_raw, lbl_raw, raw_m, bc1, bc2, bc_lbl,
+                          p_filt, z_filt, lbl_filt, filt_m, app_shade, app_lbl, ftag1, ftag2)
+        self.play(Succession(FadeOut(main_grp, run_time=0.3), FadeIn(pullback, run_time=0.35)))
+        self.finish()
+
+
+# ------------------------------------------------------------------ S12: Graduate Enabled
+class S12GradEnabled(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag = make_scope("schematic")
+
+        t = ValueTracker(0.0)
+        evs = [(0.5, 2.2), (3.1, 4.8), (5.7, 7.6), (8.2, 9.8)]
+        pip = make_pipette(-4.5, -0.35, tip_w=0.9, top_w=1.55, height=1.8, stroke_w=5)
+        mem = make_membrane_with_pores(-5.75, -3.25, -0.58, [-4.5], pore_w=0.38, thickness=0.4)
+        pore = make_live_pores([-4.5], -0.58, [evs], t, pore_w=0.38, pore_h=0.56)
+        seal_l = Line([-5.02, -0.38, 0], [-4.86, -0.38, 0], color=SEAL, stroke_width=8)
+        seal_r = Line([-4.14, -0.38, 0], [-3.98, -0.38, 0], color=SEAL, stroke_width=8)
+        self.add(badge, mem, pip, seal_l, seal_r, pore, tag)
+
+        hb = VGroup(
+            Line([-0.7, 1.35, 0], [-0.55, 1.9, 0], color=PIPETTE, stroke_width=4.5),
+            Line([-0.42, 1.35, 0], [-0.22, 2.08, 0], color=PIPETTE, stroke_width=4.5),
+            Line([-0.14, 1.35, 0], [0.1, 2.25, 0], color=PIPETTE, stroke_width=4.5),
+            make_pore_mob(0.68, 1.65, open_f=0.8, pore_w=0.42, pore_h=0.56),
+        )
+        hb_tr = VMobject(stroke_color=CURRENT, stroke_width=4, fill_opacity=0)
+        hb_tr.set_points_as_corners([[1.25, 1.48, 0], [1.55, 1.48, 0], [1.55, 1.92, 0], [2.05, 1.92, 0], [2.05, 1.48, 0], [2.35, 1.48, 0]])
+        hb_lbl = T("touch & hearing channels", 28, TEXT, weight=BOLD).move_to([2.65, 1.68, 0], aligned_edge=LEFT)
+        if hb_lbl.get_right()[0] > 6.35:
+            hb_lbl.scale((6.35 - 2.65) / hb_lbl.width).move_to([2.65, 1.68, 0], aligned_edge=LEFT)
+        g1 = VGroup(hb, hb_tr, hb_lbl)
+
+        gl_vial = make_vial([-0.35, -0.1, 0], label="glucose", color=TEXT, scale=0.72)
+        cell_i = Circle(radius=0.56, color=MEMBRANE, stroke_width=4, fill_color=MEMBRANE, fill_opacity=0.25).move_to([1.15, -0.05, 0])
+        grans = VGroup(*[Dot([1.15 + dx, -0.05 + dy, 0], radius=0.08, color="#C8D0DC")
+                         for dx, dy in [(-0.22, 0.14), (0.16, 0.22), (0.05, -0.18), (-0.18, -0.16), (0.26, -0.05)]])
+        gran_lbl = T("insulin granules", 22, "#C8D0DC").next_to(cell_i, DOWN, buff=0.14)
+        gl_lbl = T("glucose & insulin", 28, TEXT, weight=BOLD).move_to([2.65, -0.05, 0], aligned_edge=LEFT)
+        g2 = VGroup(gl_vial, cell_i, grans, gran_lbl, gl_lbl)
+
+        m_pre = make_bilayer_segment(-0.85, 0.2, -1.8, thickness=0.28)
+        m_post = make_membrane_with_pores(0.85, 2.0, -1.8, [1.42], pore_w=0.38, thickness=0.28)
+        pore_s = make_pore_mob(1.42, -1.8, open_f=0.9, pore_w=0.38, pore_h=0.46)
+        tx_dots = VGroup(*[Dot([0.52, -1.8 + dy, 0], radius=0.06, color=PIPETTE) for dy in (-0.16, 0.0, 0.16)])
+        gold_s = VGroup(*[Dot([1.42, -1.8 + dy, 0], radius=0.06, color=CURRENT) for dy in (-0.36, 0.02, 0.36)])
+        syn_lbl = T("synaptic currents", 28, TEXT, weight=BOLD).move_to([2.65, -1.8, 0], aligned_edge=LEFT)
+        g3 = VGroup(m_pre, m_post, pore_s, tx_dots, gold_s, syn_lbl)
+
+        advance_to(self, t, self.t_of("touch and hearing") - 0.15)
+        self.play(FadeIn(g1, shift=RIGHT * 0.18), run_time=0.4)
+
+        advance_to(self, t, self.t_of("glucose") - 0.15)
+        self.play(FadeIn(g2, shift=RIGHT * 0.18), run_time=0.4)
+
+        advance_to(self, t, self.t_of("synaptic currents") - 0.15)
+        self.play(FadeIn(g3, shift=RIGHT * 0.18), run_time=0.4)
+
+        advance_to(self, t, self.narration_s + 0.35)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S13: Close
+class S13Close(SpokenScene):
+    def construct(self):
+        tag = make_scope("schematic")
+        lad = HopLadder(
+            [
+                dict(level="Grade 7"),
+                dict(level="High school"),
+                dict(level="College"),
+                dict(level="Graduate"),
+            ],
+            here=3,
+            x=-5.75,
+            y_bottom=-2.45,
+            spacing=1.35,
+            text_w=6.2,
+            hex_h=0.68,
+            level_size=22,
+            title_size=24,
+            note_size=22,
+        )
+
+        mem_y = 0.0
+        pore_xs = [2.65, 3.95, 5.25]
+        strip = make_membrane_with_pores(1.9, 6.0, mem_y, pore_xs, pore_w=0.38, thickness=0.38)
+        pores = VGroup(*[make_pore_mob(px, mem_y, open_f=0.8 if i == 1 else 0.25, pore_w=0.38, pore_h=0.54)
+                         for i, px in enumerate(pore_xs)])
+        pip = make_pipette(3.95, mem_y + 0.2, tip_w=0.95, top_w=1.55, height=1.75, stroke_w=5)
+        seal_l = Line([3.42, mem_y + 0.19, 0], [3.58, mem_y + 0.19, 0], color=SEAL, stroke_width=8)
+        seal_r = Line([4.32, mem_y + 0.19, 0], [4.48, mem_y + 0.19, 0], color=SEAL, stroke_width=8)
+        plot = Plot(box=(2.05, 5.9, -2.35, -0.95), xr=(0, 6), yr=(-0.2, 2.8),
+                    xticks=[], yticks=[], color=GREY, stroke=2.8)
+        tr_1 = VMobject(stroke_color=CURRENT, stroke_width=4.5, fill_opacity=0)
+        tr_1.set_points_as_corners([
+            plot.pt(0, 0), plot.pt(1.1, 0), plot.pt(1.1, 1.0), plot.pt(2.5, 1.0),
+            plot.pt(2.5, 0), plot.pt(3.8, 0), plot.pt(3.8, 1.0), plot.pt(5.2, 1.0),
+            plot.pt(5.2, 0), plot.pt(6.0, 0),
+        ])
+        tr_many = VMobject(stroke_color=CURRENT, stroke_width=4.5, fill_opacity=0)
+        tr_many.set_points_as_corners([
+            plot.pt(0, 0), plot.pt(0.7, 0), plot.pt(0.7, 1.0), plot.pt(1.5, 1.0),
+            plot.pt(1.5, 2.0), plot.pt(2.8, 2.0), plot.pt(2.8, 1.0), plot.pt(3.6, 1.0),
+            plot.pt(3.6, 2.4), plot.pt(4.7, 2.4), plot.pt(4.7, 1.4), plot.pt(6.0, 1.4),
+        ])
+        rupt = Rectangle(width=0.72, height=0.48, fill_color=BG, fill_opacity=1.0, stroke_opacity=0).move_to([3.95, mem_y, 0])
+
+        self.add(lad, strip, pores, pip, seal_l, seal_r, plot, tr_1, tag)
+
+        self.at("patch")
+        self.play(FadeIn(lad.fill(0, "Isolate one tiny membrane patch")), run_time=0.4)
+
+        self.at("seals")
+        self.play(FadeIn(lad.fill(1, "Gigaseal and clamp the voltage")), run_time=0.4)
+
+        self.at("cell")
+        self.play(FadeIn(lad.fill(2, "Read step height and open probability")), run_time=0.4)
+
+        self.at("to")
+        self.play(FadeIn(lad.fill(3, "Check recording conditions and limits")), run_time=0.4)
+
+        self.at("or many")
+        self.play(FadeIn(rupt), Transform(tr_1, tr_many), run_time=0.55)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S14: End Card
+class S14End(EndCard):
+    LINE = "Patch clamp seals onto a cell membrane\nto measure currents from one channel or many."

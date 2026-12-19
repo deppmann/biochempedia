@@ -1,684 +1,1112 @@
-"""GWAS: from a continuous trait to a map of regions worth testing.
+# ==============================================================================
+# GWAS, From Genome Scan to Controls — scenes.py
+#
+# COLOUR MAP (one colour per concept for the entire film):
+#   TEAL      (#2DD4BF) = the "with trait" sample group (tubes, books, tallies, bars)
+#   BLUE_GRP  (#5B9BFF) = the "without trait" sample group (tubes, books, tallies, bars)
+#   SLATE     (#94A3B8) = neutral DNA tiles, chromosome strips, unclassified score dots
+#   GREEN_CUT (#63D471) = significance cutoff line (both 1 in 20 and 1 in 20,000,000)
+#   CORAL     (#FF6B6B) = false alarms, used ONLY in the "Suppose no real links" scan
+#   AMBER     (#FFB020) = the one currently selected spot / "?" marker
+#   PURPLE    (#B78BFA) = shared surroundings (confounder subset)
+#   TEXT      (#E8EAF0) = high-contrast labels, edited/control neutral comparison bars
+#   GOLD      (#D4A843) = level badge active rung, Hex feet/bonds, level name only
+#
+# CARRIED WORLD:
+#   Two sample groups (TEAL with-trait tubes, BLUE_GRP without-trait tubes) above
+#   a DNA strip that becomes the genome books, zooms to paired chromosomes, and
+#   unfolds into a computed Manhattan score plot (y = -log10 p, 6 chromosomes)
+#   carried from s04 through s13.
+#
+# SCENE-BY-SCENE MOTION PLAN (what changes & what it is computed from):
+#   s00_g7_hook       DNA tiles flip letters; AMBER '?' marker scans along the strip.
+#   s01_title         Standard TitleCard (silent, 2.0 s).
+#   s02_g7_analogy    Tubes morph into DNA book stacks; one pair opens; AMBER marker
+#                     steps across while counter runs 0 -> 1,000,000; 6/10 vs 3/10 column.
+#   s03_hs_alleles    Badge hops Grade 7->High school; A/A, A/G, G/G chromosome pairs
+#                     send both tiles into TEAL/BLUE_GRP tallies, which grow to share bars.
+#   s04_hs_score      Bars diverge from 0.45 expectation; live chi2 -log10(p) meter rises
+#                     and drops a dot that unfolds into the computed 140-dot GWAS scan.
+#   s05_hs_uses       Compact dot plot sits above; DNA vial, grain stalk, calipers pop in.
+#   s06_col_readout   Badge hops High school->College; dot drops score readout lines;
+#                     GREEN_CUT 1-in-20 line draws across; illustrative dot rings.
+#   s07_col_predict   Dots re-scatter to computed Uniform(0,1) null -log10(p) field;
+#                     question card asks 1,000,000 x 1/20 = ? false alarms.
+#   s08_pause         PredictPause holds null plot & question while 4.5 s ring empties.
+#   s09_col_threshold Dots above 1/20 turn CORAL (50,000); GREEN_CUT line rises 1.30->7.30
+#                     (1/20,000,000); trait scan returns; tubes multiply & weak dot rises.
+#   s10_grad_tags     Badge hops College->Graduate; peak expands to 2 linked allele blocks
+#                     under 'region ?'; clears to edited vs control bars (3 lines, then 1).
+#   s11_grad_confound Ancestry stripes split tubes & raise mimic dots; tubes regroup &
+#                     scores update; PURPLE marks shared surroundings; 1 tube steps out.
+#   s12_grad_enabled  Dots tick into live polygenic score dial; scissors; pathway graph.
+#   s13_close         Corner badge grows into full HopLadder beside trait scan; 4 rungs
+#                     fill on exact narration cues.
+#   s14_end           Standard EndCard (silent, 3.5 s).
+# ==============================================================================
 
-COLOR MAP: grey-blue = chromosome structure; teal = populations and controls;
-blue/purple = the two allele versions; yellow = scores and measurements;
-gold = tagged regions and study dates; green = follow-up tests.
-"""
+from math import erfc, sqrt
+import numpy as np
 from bp_parts import *
+from bp_ladder import HopLadder
 
-PURPLE = "#B58CD9"
-STRUCTURE = "#465C7E"
-FILL = "#385268"
-TRACK_Y = -2.42
-TRACK_W = 12.0
-TAG_X = 1.66
-SCAN_THRESHOLD = 11
-QUESTION = "Does this peak prove causation?"
-FINCH_SHARE = 0.45
+# ------------------------------------------------------------------------------
+# Film colour map (clearly distinct hues across all concepts)
+# ------------------------------------------------------------------------------
+TEAL = "#2DD4BF"      # with-trait group
+BLUE_GRP = "#5B9BFF"  # without-trait group
+SLATE = "#94A3B8"     # neutral DNA / unclassified dots
+GREEN_CUT = "#63D471" # cutoff line
+CORAL = "#FF6B6B"     # false alarms (null scan only)
+AMBER = "#FFB020"     # selected spot / '?' marker
+PURPLE = "#B78BFA"    # shared surroundings
 
-
-def label(words, x, y, color=TEXT, size=31):
-    return T(words, size, color, weight=BOLD).move_to([x, y, 0])
-
-
-def box(width, height, x, y, color, opacity=1, stroke=0):
-    return RoundedRectangle(
-        width=width, height=height, corner_radius=min(0.17, height / 3),
-        fill_color=color, fill_opacity=opacity, stroke_color=color, stroke_width=stroke,
-    ).move_to([x, y, 0])
+# ------------------------------------------------------------------------------
+# Level badge helper (exact zone: x -6.3..-3.6, y 1.7..3.5; never on hook/title/pause/end)
+# ------------------------------------------------------------------------------
+LEVELS = ["Grade 7", "High school", "College", "Graduate"]
 
 
-def person(height, color=TEAL):
-    head = Dot([0, 0.34, 0], radius=0.135, color=color)
-    body = Polygon(
-        [-0.20, 0.12, 0], [0.20, 0.12, 0], [0.30, -0.16, 0],
-        [0.19, -0.21, 0], [0.13, -0.05, 0], [0.13, -0.49, 0],
-        [0.04, -0.49, 0], [0, -0.25, 0], [-0.04, -0.49, 0],
-        [-0.13, -0.49, 0], [-0.13, -0.05, 0], [-0.19, -0.21, 0],
-        [-0.30, -0.16, 0], fill_color=color, fill_opacity=1, stroke_width=0,
+def level_badge(level_index):
+    """Mini hop ladder inside x [-6.3, -3.6], y [1.7, 3.5] with level name in GOLD 32 bold."""
+    lx = -6.02
+    half = 0.20
+    y0 = 1.98
+    sp = 0.36
+    top_y = y0 + 3 * sp
+    rails = VGroup(
+        Line([lx - half, y0 - 0.14, 0], [lx - half, top_y + 0.34, 0], color=TEXT, stroke_width=3.5),
+        Line([lx + half, y0 - 0.14, 0], [lx + half, top_y + 0.34, 0], color=TEXT, stroke_width=3.5),
     )
-    return VGroup(body, head).set_height(height)
-
-
-def bell(x):
-    return np.exp(-0.5 * (x / 1.15) ** 2)
-
-
-def height_world():
-    plot = Plot((-5.83, 5.83, 0.45, 2.92), (-3, 3), (0, 1), color=STRUCTURE)
-    curve = plot.curve(bell, color=TEAL, width=4)
-    xs = np.linspace(-3, 3, 71)
-    fill = Polygon(
-        plot.pt(-3, 0), *[plot.pt(x, bell(x)) for x in xs], plot.pt(3, 0),
-        fill_color=FILL, fill_opacity=1, stroke_width=0,
-    )
-    crowd = VGroup()
-    for i, x in enumerate(np.linspace(-2.8, 2.8, 17)):
-        count = max(1, round(3.6 * bell(x)))
-        for row in range(count):
-            h = 0.36 + 0.045 * (row + (i % 3))
-            p = person(h, (TEAL, BLUE, TEXT)[(i + row) % 3])
-            p.move_to(plot.pt(x, 0) + UP * (0.24 + 0.49 * row))
-            crowd.add(p)
-    return VGroup(fill, plot, curve, crowd)
-
-
-def crowd_drift(group, amplitude=0.14):
-    for i, p in enumerate(group):
-        bob(p, amp=amplitude, speed=1.9 + 0.2 * (i % 3), seed=i)
-    return group
-
-
-def chromosome():
-    strip = box(TRACK_W, 0.58, 0, TRACK_Y, STRUCTURE)
-    ticks = VGroup(*[
-        box(0.048, 0.33 if i % 5 else 0.43, x, TRACK_Y, BLUE, 0.78)
-        for i, x in enumerate(np.linspace(-5.77, 5.77, 81))
+    rungs = VGroup(*[
+        Line([lx - half, y0 + i * sp, 0], [lx + half, y0 + i * sp, 0], color=TEXT, stroke_width=4.2)
+        for i in range(4)
     ])
-    return VGroup(strip, ticks)
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
+    gold = Line([lx - half * 0.85, y0 + level_index * sp, 0],
+                [lx + half * 0.85, y0 + level_index * sp, 0], color=GOLD, stroke_width=4.8)
+    gold.layout_ok = True
+    hx = hex_mascot(0.32)
+    hx.layout_ok = True
+    hx.move_to([lx, y0 + level_index * sp + hx.height / 2 + 0.03, 0])
+    lbl = T(LEVELS[level_index], size=32, color=GOLD, weight=BOLD)
+    lbl.move_to([lx + half + 0.20, y0 + 1.5 * sp + 0.02, 0], aligned_edge=LEFT)
+    g = VGroup(rails, rungs, gold, hx, lbl)
+    g.rails, g.rungs, g.gold, g.hex, g.lbl = rails, rungs, gold, hx, lbl
+    g.lx, g.half, g.y0, g.sp = lx, half, y0, sp
+    g.level_index = level_index
+    return g
 
 
-def scope():
-    return scope_tag(size=28, color=TEXT)
-
-
-def locus_mark(x=TAG_X, color=GOLD):
-    return box(0.13, 0.54, x, TRACK_Y, color)
-
-
-def region(width=1.7):
-    body = box(width, 0.6, TAG_X, TRACK_Y, GOLD, 0.40)
-    marks = VGroup(*[box(0.055, 0.40, x, TRACK_Y, GOLD)
-                     for x in np.linspace(TAG_X - 0.39 * width, TAG_X + 0.39 * width, 7)])
-    return VGroup(body, marks, locus_mark())
-
-
-def scanner(tracker, bottom=TRACK_Y - 0.29, top=1.44):
-    beam = VGroup(
-        box(0.51, top - bottom, 0, (top + bottom) / 2, YELLOW, 0.26),
-        box(0.085, top - bottom, 0, (top + bottom) / 2, YELLOW, 0.92),
+def hop_badge(scene, badge, new_index, run_time=0.6):
+    """Hop Hex up one rung, move the gold bar, swap the level name."""
+    target_y = badge.y0 + new_index * badge.sp
+    hx_target = np.array([badge.lx, target_y + badge.hex.height / 2 + 0.03, 0])
+    new_lbl = T(LEVELS[new_index], size=32, color=GOLD, weight=BOLD)
+    new_lbl.move_to([badge.lx + badge.half + 0.20, badge.y0 + 1.5 * badge.sp + 0.02, 0], aligned_edge=LEFT)
+    scene.play(
+        badge.hex.animate(path_arc=-1.0).move_to(hx_target),
+        badge.gold.animate.move_to([badge.lx, target_y, 0]),
+        swap(badge.lbl, new_lbl, run_time=run_time),
+        run_time=run_time,
     )
-    return beam.add_updater(lambda m: m.set_x(tracker.get_value()))
+    badge.lbl = new_lbl
+    badge.level_index = new_index
+    scene.play(badge.hex.animate.shift(DOWN * 0.04), rate_func=there_and_back, run_time=0.14)
 
 
-def allele_pair(x, y, colors=(BLUE, PURPLE)):
-    tracks = VGroup(*[box(3.2, 0.27, x, y + dy, STRUCTURE) for dy in (0.34, -0.34)])
-    tokens = VGroup(*[box(0.55, 0.27, x, y + dy, c) for dy, c in zip((0.34, -0.34), colors)])
-    return tracks, tokens
+# ------------------------------------------------------------------------------
+# Shared visual & math helpers (fixed integer seeds)
+# ------------------------------------------------------------------------------
+def make_tube(color, h=0.72, w=0.26, fill_frac=0.70, pattern=None):
+    """Schematic sample tube with colored liquid; optional colorless ancestry stripe pattern."""
+    body = RoundedRectangle(corner_radius=0.09, width=w, height=h, stroke_color=TEXT, stroke_width=2.0,
+                            fill_opacity=0.12, fill_color=BG)
+    liq_h = max(0.08, (h - 0.14) * fill_frac)
+    liq = RoundedRectangle(corner_radius=0.06, width=w - 0.05, height=liq_h, stroke_width=0,
+                           fill_color=color, fill_opacity=0.95)
+    liq.align_to(body.get_bottom() + UP * 0.04, DOWN).set_x(body.get_x())
+    cap = Rectangle(width=w + 0.06, height=0.09, stroke_width=0, fill_color=TEXT, fill_opacity=0.90)
+    cap.next_to(body, UP, buff=0.0)
+    g = VGroup(body, liq, cap)
+    g.body, g.liq, g.cap = body, liq, cap
+    if pattern == "diag":
+        marks = VGroup(*[
+            Line(body.get_left() + RIGHT * 0.02 + UP * dy, body.get_right() + LEFT * 0.02 + UP * (dy + 0.11),
+                 color=TEXT, stroke_width=1.8, stroke_opacity=0.90)
+            for dy in np.linspace(-h * 0.30, h * 0.16, 4)
+        ])
+        marks.layout_ok = True
+        g.add(marks)
+        g.marks = marks
+    elif pattern == "dots":
+        marks = VGroup(*[
+            Dot(body.get_center() + RIGHT * dx + UP * dy, radius=0.026, color=TEXT)
+            for dy in np.linspace(-h * 0.28, h * 0.18, 4)
+            for dx in (-0.05, 0.05)
+        ])
+        marks.layout_ok = True
+        g.add(marks)
+        g.marks = marks
+    return g
 
 
-def disease_crowd():
-    groups = VGroup()
-    for x, color in [(-3.35, PURPLE), (3.35, TEAL)]:
-        group = VGroup(*[person(0.92 + 0.10 * (i % 3), color) for i in range(7)])
-        group.arrange(RIGHT, buff=0.19, aligned_edge=DOWN).move_to([x, 2.30, 0])
-        groups.add(group)
-    return groups
+def make_tube_row(n, color, h=0.68, w=0.25, buff=0.12, patterns=None):
+    return VGroup(*[
+        make_tube(color, h=h, w=w, pattern=(patterns[i] if patterns else None))
+        for i in range(n)
+    ]).arrange(RIGHT, buff=buff)
 
 
-def disease_heads():
-    return VGroup(label("With disease", -3.35, 1.43, PURPLE),
-                  label("Without disease", 3.35, 1.43, TEAL))
+def make_dna_tile(letter, w=0.60, h=0.66, stroke=SLATE, fill=BG, text_color=TEXT, size=26):
+    r = RoundedRectangle(corner_radius=0.08, width=w, height=h, stroke_color=stroke, stroke_width=2.6,
+                         fill_color=fill, fill_opacity=0.92 if fill != BG else 0.85)
+    t = M(letter, size=size, color=text_color)
+    t.move_to(r)
+    g = VGroup(r, t)
+    g.box, g.letter = r, t
+    return g
 
 
-def chi_square(case_a, control_a, total):
-    """Pearson chi-square on two equal-sized groups with two allele versions."""
-    expected_a = (case_a + control_a) / 2
-    expected_b = total - expected_a
-    return (case_a - control_a) ** 2 / 2 * (1 / expected_a + 1 / expected_b)
+def chi2_neg_log10_p(a_case, n_case, a_ctrl, n_ctrl):
+    """Exact 2x2 Pearson chi-square -log10(p) (1 df) for allele counts."""
+    b_case = n_case - a_case
+    b_ctrl = n_ctrl - a_ctrl
+    n = n_case + n_ctrl
+    a_tot = a_case + a_ctrl
+    b_tot = b_case + b_ctrl
+    if a_tot == 0 or b_tot == 0 or n_case == 0 or n_ctrl == 0:
+        return 0.0
+    ea1 = n_case * a_tot / n
+    eb1 = n_case * b_tot / n
+    ea2 = n_ctrl * a_tot / n
+    eb2 = n_ctrl * b_tot / n
+    chi2 = ((a_case - ea1) ** 2 / ea1 + (b_case - eb1) ** 2 / eb1 +
+            (a_ctrl - ea2) ** 2 / ea2 + (b_ctrl - eb2) ** 2 / eb2)
+    p = max(erfc(sqrt(chi2 / 2.0)), 1e-12)
+    v = -float(np.log10(p))
+    return 0.0 if abs(v) < 0.01 else v
 
 
-def scan_plot():
-    plot = Plot((-5.8, 5.8, -2.04, 1.19), (-5.8, 5.8), (0, 24), color=TEAL)
-    chart = box(11.6, 3.23, 0, -0.425, "#273A4C")
-    grid = VGroup(*[
-        Line(plot.pt(-5.8, y), plot.pt(5.8, y), color=FILL, stroke_width=1.4)
-        for y in (5, 17)
+def _trait_scan_data():
+    """Fixed computed trait scan (140 spots across 6 chromosomes, y = -log10 p)."""
+    rng = np.random.default_rng(7)
+    n = 140
+    xs = np.linspace(0.08, 5.92, n)
+    u = rng.uniform(0.002, 0.99, size=n)
+    ys = np.clip(-np.log10(u) * 1.15, 0.15, 3.8)
+    peak_idx = int(np.argmin(np.abs(xs - 2.55)))
+    for d, val in {0: 8.15, -1: 6.9, 1: 7.45, -2: 5.5, 2: 5.8, -3: 4.3, 3: 4.1}.items():
+        if 0 <= peak_idx + d < n:
+            ys[peak_idx + d] = val
+    weak_idx = int(np.argmin(np.abs(xs - 4.65)))
+    ys[weak_idx] = 6.10
+    if weak_idx - 1 >= 0:
+        ys[weak_idx - 1] = 4.35
+    if weak_idx + 1 < n:
+        ys[weak_idx + 1] = 4.05
+    mimic_idxs = [int(np.argmin(np.abs(xs - 1.35))), int(np.argmin(np.abs(xs - 3.72))), int(np.argmin(np.abs(xs - 5.38)))]
+    return xs, ys, peak_idx, weak_idx, mimic_idxs
+
+
+def _null_scan_data():
+    """Computed no-link scan: 180 draws from Uniform(0,1) p-values -> -log10(p).
+    ~1 in 20 cross 1.30 (-log10 0.05); none cross 7.30 (-log10 5e-8)."""
+    rng = np.random.default_rng(17)
+    n = 180
+    xs = np.linspace(0.06, 5.94, n)
+    u = rng.uniform(2e-4, 0.99, size=n)
+    ys = -np.log10(u)
+    return xs, ys
+
+
+CUT_LOW = float(-np.log10(0.05))        # 1.3010
+CUT_STRICT = float(-np.log10(5e-8))     # 7.3010
+
+
+def make_gwas_plot(box=(-5.4, 5.8, -2.25, 1.15), xlabel="Chromosome position", ylabel="Score (-log₁₀ p)",
+                   tick_size=22, label_size=24):
+    """Manhattan-style Plot axes with 6 alternating chromosome bands."""
+    P = Plot(box=box, xr=(0, 6), yr=(0, 9.2),
+             xticks=[(0.5, "1"), (1.5, "2"), (2.5, "3"), (3.5, "4"), (4.5, "5"), (5.5, "6")],
+             yticks=[(0, "0"), (2, "2"), (4, "4"), (6, "6"), (8, "8")],
+             xlabel=xlabel, ylabel=ylabel, color=SLATE, size=tick_size, label_size=label_size, stroke=2.8)
+    bands = VGroup()
+    for c in range(6):
+        if c % 2 == 1:
+            p0 = P.pt(c, 0)
+            p1 = P.pt(c + 1, 9.2)
+            r = Rectangle(width=p1[0] - p0[0], height=p1[1] - p0[1], stroke_width=0,
+                          fill_color=SLATE, fill_opacity=0.11)
+            r.move_to([(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, 0])
+            r.layout_ok = True
+            bands.add(r)
+    P.bands = bands
+    P.add_to_back(bands)
+    return P
+
+
+def plot_dots(P, xs, ys, color=SLATE, radius=0.070):
+    dots = VGroup(*[
+        Dot(P.pt(x, y), radius=radius, color=color, fill_opacity=0.95, stroke_width=0)
+        for x, y in zip(xs, ys)
     ])
-    plot.add_to_back(chart, grid)
-    return plot
+    dots.layout_ok = True
+    return dots
 
 
-def scan_points(plot, prediction=False):
-    rng = np.random.default_rng(128 if prediction else 43)
-    slots = np.linspace(-5.73, 5.73, 160)
-    case = rng.binomial(100, 0.5, len(slots))
-    control = rng.binomial(100, 0.5, len(slots))
-    hit = np.argmin(abs(slots - TAG_X))
-    slots[hit] = TAG_X
-    peaks = [(hit, (66, 34))] if prediction else [
-        (28, (63, 36)), (hit, (65, 35)), (135, (61, 37)),
-    ]
-    background = np.ones(len(slots), dtype=bool)
-    effects = (4, 6, 9, 11, 0, 11, 9, 6, 4)
-    for i, counts in peaks:
-        background[i - 4:i + 5] = False
-        for offset, effect in enumerate(effects, start=-4):
-            case[i + offset], control[i + offset] = 50 + effect, 50 - effect
-        case[i], control[i] = counts
-    scores = chi_square(case, control, 100)
-    dots = VGroup()
-    for x, score in zip(slots, scores):
-        dots.add(Dot(plot.pt(x, score), radius=0.043, color=TEAL if x < 0 else BLUE))
-    hits = [dot for dot, score in zip(dots, scores) if score >= SCAN_THRESHOLD]
-    chance_spikes = [dot for dot, score, is_background in zip(dots, scores, background)
-                     if is_background and 4.7 < score < SCAN_THRESHOLD]
-    if prediction:
-        for dot in hits:
-            dot.set_color(YELLOW).scale_to_fit_width(0.114)
-    return dots, plot.pt(TAG_X, scores[hit]), hits, chance_spikes
+def build_null_field_group(box=(-5.4, 5.8, -2.00, 1.25)):
+    """Shared builder for s07_col_predict and s08_pause so pause starts on exact same frame."""
+    xs, ys = _null_scan_data()
+    P = make_gwas_plot(box=box, xlabel="1,000,000 spots", ylabel="Score (-log₁₀ p)")
+    dots = plot_dots(P, xs, ys, color=SLATE, radius=0.066)
+    line_y = P.pt(0, CUT_LOW)[1]
+    cut = DashedLine([box[0], line_y, 0], [box[1], line_y, 0], color=GREEN_CUT, stroke_width=4.0, dash_length=0.14)
+    cut_lbl = T("1 in 20 cutoff", size=24, color=GREEN_CUT, weight=BOLD)
+    cut_lbl.move_to([box[1] - 0.12, line_y + 0.28, 0], aligned_edge=RIGHT)
+    banner = T("Suppose no real links", size=30, color=TEXT, weight=BOLD).move_to([0.2, box[3] + 0.55, 0])
+    g = VGroup(P, dots, cut, cut_lbl, banner)
+    g.P, g.dots, g.cut, g.cut_lbl, g.banner = P, dots, cut, cut_lbl, banner
+    return g
 
 
-def threshold(plot):
-    y = plot.pt(0, SCAN_THRESHOLD)[1]
-    line = DashedLine([-5.78, y, 0], [5.78, y, 0], color=TEXT, stroke_width=2, dash_length=0.13)
-    return VGroup(line, label("Threshold", -1.4, y + 0.34, TEXT, 28))
-
-
-def tag_halo(peak):
-    return Circle(radius=0.19, color=GOLD, stroke_width=4).move_to(peak)
-
-
-def prediction_world():
-    plot = scan_plot()
-    dots, peak, _, _ = scan_points(plot, prediction=True)
-    return VGroup(chromosome(), disease_crowd(), disease_heads(), plot, dots,
-                  threshold(plot), tag_halo(peak), locus_mark(), scope())
-
-
-def prediction_card():
-    return question_card(QUESTION, y=3.25, size=37)
-
-
-def arrows(start, end, color=GREEN, width=7):
-    return Arrow(start, end, buff=0, color=color, stroke_width=width,
-                 tip_length=0.44 if width > 20 else 0.22,
-                 max_tip_length_to_length_ratio=0.38, max_stroke_width_to_length_ratio=20)
-
-
-def mouse(x, y, color=TEAL):
-    tail = ArcBetweenPoints([-0.59, -0.03, 0], [-1.25, 0.10, 0], angle=-1.55, color=color, stroke_width=5)
-    body = Ellipse(width=1.35, height=0.78, fill_color=color, fill_opacity=1, stroke_width=0)
-    head = Ellipse(width=0.67, height=0.49, fill_color=color, fill_opacity=1, stroke_width=0).shift([0.61, 0.02, 0])
-    ear = Dot([0.46, 0.30, 0], radius=0.20, color=color)
-    eye = Dot([0.77, 0.10, 0], radius=0.044, color=BG)
-    return VGroup(tail, body, ear, head, eye).scale(1.28).move_to([x, y, 0])
-
-
-def finch(height, color, beak_length):
-    head = Ellipse(width=0.64, height=0.73, fill_color=color, fill_opacity=1, stroke_width=0)
-    bill = Polygon([0.22, 0.13, 0], [beak_length, -0.055, 0], [0.20, -0.20, 0],
-                   fill_color=GOLD, fill_opacity=1, stroke_width=0)
-    neck = Polygon([-0.30, -0.23, 0], [0.17, -0.22, 0], [0.06, -0.53, 0], [-0.58, -0.53, 0],
-                   fill_color=color, fill_opacity=1, stroke_width=0)
-    eye = Dot([0.12, 0.12, 0], radius=0.043, color=BG)
-    return VGroup(neck, head, bill, eye).set_height(height)
-
-
-class S01Hook(SpokenScene):
+# ------------------------------------------------------------------------------
+# SCENES
+# ------------------------------------------------------------------------------
+class S00G7Hook(SpokenScene):
     def construct(self):
-        track, world = chromosome(), height_world()
-        self.at("how can you")
-        self.add(track, world[0], world[1], scope())
-        query = VGroup(*[label("?", x, -1.65, YELLOW, 44) for x in (-4.65, -2.3, 0, 2.3, 4.65)])
-        crowd_drift(world[3])
-        self.play(LaggedStart(*[FadeIn(p, shift=UP * 0.17) for p in world[3]], lag_ratio=0.055),
-                  FadeIn(query), run_time=2.9)
-        for i, mark in enumerate(query):
-            bob(mark, amp=0.105, speed=2.5, seed=i)
-        self.at("adult height")
-        self.play(Create(world[2]), run_time=1.55)
-        height = label("Adult height", 0, -0.02, TEAL, 35)
-        self.play(FadeIn(height), run_time=0.45)
-        self.at("many chromosome positions")
-        query.clear_updaters(recursive=True)
-        pos = ValueTracker(-5.6)
-        beam = scanner(pos, top=-1.08)
-        self.play(FadeOut(query), FadeIn(beam), run_time=0.5)
-        self.play(pos.animate.set_value(5.6), rate_func=linear, run_time=3.6)
-        self.at("polygenic trait")
-        polygenic = label("Polygenic trait", 0, -0.02, TEAL, 35)
-        self.play(swap(height, polygenic), pos.animate.set_value(TAG_X), run_time=0.9)
-        self.at("each position")
-        self.play(FadeOut(polygenic), FadeOut(beam), run_time=0.35)
-        tracks, tokens = allele_pair(TAG_X, -0.78)
-        individual = person(0.98).move_to([-2.32, -0.78, 0])
-        self.play(FadeIn(individual, shift=DOWN * 0.25), run_time=0.42)
-        self.play(GrowFromPoint(tracks, individual.get_right()), FadeIn(locus_mark()), run_time=0.63)
-        loc = label("Locus", TAG_X, -1.79, GOLD)
-        self.play(FadeIn(loc), run_time=0.35)
-        self.at("alternative versions")
-        self.play(LaggedStart(*[GrowFromCenter(t) for t in tokens], lag_ratio=0.32), run_time=0.8)
-        self.play(FadeIn(label("Alleles", 4.35, -0.75, BLUE)), run_time=0.45)
-        self.finish()
+        # Upper zone: two neat rows of large sample tubes (no level badge on hook)
+        teal_tubes = make_tube_row(6, TEAL, h=1.45, w=0.46, buff=0.20).move_to([-3.15, 1.15, 0])
+        blue_tubes = make_tube_row(6, BLUE_GRP, h=1.45, w=0.46, buff=0.20).move_to([3.15, 1.15, 0])
+        t_lbl = T("with trait", size=32, color=TEAL, weight=BOLD).next_to(teal_tubes, UP, buff=0.24)
+        b_lbl = T("without trait", size=32, color=BLUE_GRP, weight=BOLD).next_to(blue_tubes, UP, buff=0.24)
+        divider = DashedLine([0, 0.25, 0], [0, 2.55, 0], color=SLATE, stroke_width=2.5, dash_length=0.14)
 
+        # Lower zone: wide horizontal SLATE strip of DNA letter tiles
+        seq = list("ATCGACGTATGCTAGCATCG")
+        tiles = VGroup(*[make_dna_tile(ch, w=0.58, h=0.88, stroke=SLATE, size=28) for ch in seq])
+        tiles.arrange(RIGHT, buff=0.05).move_to([0, -1.25, 0])
+        strip_bg = RoundedRectangle(corner_radius=0.14, width=tiles.width + 0.28, height=tiles.height + 0.30,
+                                    stroke_color=SLATE, stroke_width=2.5, fill_color=SLATE, fill_opacity=0.12)
+        strip_bg.move_to(tiles)
+        strip_bg.layout_ok = True
+        stag = scope_tag("schematic")
 
-class S02Title(TitleCard):
-    LESSON = "Genome-wide association studies (GWAS)"
-    TITLE = "Scanning Many Genomes for Trait Signals"
+        self.add(strip_bg, tiles, stag)
+        self.play(
+            LaggedStart(*[FadeIn(t, shift=DOWN * 0.18) for t in teal_tubes], lag_ratio=0.08),
+            LaggedStart(*[FadeIn(t, shift=DOWN * 0.18) for t in blue_tubes], lag_ratio=0.08),
+            FadeIn(t_lbl), FadeIn(b_lbl), Create(divider),
+            run_time=1.4,
+        )
 
-    def construct(self):
-        world, track = height_world(), chromosome()
-        crowd_drift(world[3])
-        self.add(world.fade(0.40), track.fade(0.40))
-        title = fit_text(self.TITLE, max_w=12.1, size=46, min_size=34, font=TITLE_FONT, max_lines=1)
-        title.move_to([0, -0.52, 0])
-        lesson = label(self.LESSON, 0, -1.23, TEAL, 28)
-        rule = Line([-1.15, -1.65, 0], [1.15, -1.65, 0], color=GOLD, stroke_width=4)
-        self.play(FadeIn(title), FadeIn(lesson), GrowFromCenter(rule), run_time=5 / 15)
-        self.wait(17 / 15)
-        self.play(FadeOut(title), FadeOut(lesson), FadeOut(rule), run_time=5 / 15)
-
-
-class S03Count(SpokenScene):
-    def construct(self):
-        world, track = height_world(), chromosome()
-        crowd_drift(world[3])
-        scope_label = scope()
-        self.add(world, track, scope_label)
-        self.at("genome wide association")
-        pos = ValueTracker(-5.6)
-        beam = scanner(pos, top=0.32)
-        self.play(FadeIn(beam), run_time=0.55)
-        self.play(pos.animate.set_value(TAG_X), run_time=4.45, rate_func=linear)
-        focus = locus_mark()
-        self.play(FadeIn(focus), run_time=0.38)
-        self.at("it counts alleles")
-        x_positions = (-3.65, 0, 3.65)
-        pairs = [allele_pair(x, -0.73, c) for x, c in zip(
-            x_positions, ((BLUE, PURPLE), (BLUE, BLUE), (PURPLE, BLUE)))]
-        people = VGroup(*[person(1.42).move_to([x, 1.43, 0]) for x in x_positions])
-        world[3].clear_updaters(recursive=True)
-        self.play(FadeOut(world), FadeOut(beam), FadeIn(people), run_time=0.7)
-        self.play(LaggedStart(*[GrowFromPoint(p[0], q.get_bottom()) for p, q in zip(pairs, people)],
-                              lag_ratio=0.55), run_time=1.65)
-        for token_pair in pairs:
-            self.add(token_pair[1])
-        self.at("two copies")
-        tokens = [token for _, copies in pairs for token in copies]
-        self.play(LaggedStart(*[t.animate.move_to([-1.69 + i * 0.67, -1.57, 0])
-                                for i, t in enumerate(tokens)], lag_ratio=0.14), run_time=1.75)
-
-        self.at("a chi square score")
-        self.play(*[FadeOut(x) for x in [people, *[p[0] for p in pairs]]], run_time=0.4)
-        groups = disease_heads().set_color(TEXT).shift(UP * 0.94)
-        centers = (-3.25, 0.65)
-        bottom, unit, total = -1.64, 0.29, 10
-        a = ValueTracker(5)
-        bar_h = unit * total
-        bars = VGroup()
-        for index, x in enumerate(centers):
-            count = (lambda: a.get_value()) if index == 0 else (lambda: total - a.get_value())
-
-            def stack(x=x, count=count):
-                h = count() * unit
-                return VGroup(box(2.14, h, x, bottom + h / 2, BLUE),
-                              box(2.14, bar_h - h, x, bottom + (bar_h + h) / 2, PURPLE))
-
-            bars.add(always_redraw(stack))
-        groups[0].set_x(centers[0])
-        groups[1].set_x(centers[1])
-        self.play(*[FadeOut(token) for token in tokens], FadeIn(bars), run_time=0.65)
-        self.at("with and without")
-        self.play(FadeIn(groups), run_time=0.43)
-        expected_y = bottom + 5 * unit
-        expected = DashedLine([-4.42, expected_y, 0], [2.15, expected_y, 0], color=TEXT, stroke_width=4)
-        self.at("counts expected")
-        expected_label = place_label(T("Expected,\nno link", 28, TEXT, weight=BOLD),
-                                     expected, dirs=(RIGHT,), buff=0.16)
-        self.play(Create(expected), FadeIn(expected_label), run_time=0.55)
-        self.at("the bigger the score")
-        meter = box(0.52, bar_h, 4.56, bottom + bar_h / 2, FILL)
-
-        maximum_score = chi_square(total, 0, total)
-
-        def score_fill():
-            fraction = chi_square(a.get_value(), total - a.get_value(), total) / maximum_score
-            h = max(0.04, (bar_h - 0.12) * fraction)
-            return box(0.39, h, 4.56, bottom + h / 2 + 0.06, YELLOW)
-
-        gauge = always_redraw(score_fill)
-        self.play(FadeIn(meter), FadeIn(gauge),
-                  FadeIn(label("Chi-square score", 4.47, 1.69, YELLOW, 29)), run_time=0.5)
-        self.play(a.animate.set_value(9.5), run_time=2.95, rate_func=smooth)
-        self.finish()
-
-
-class S04Scan(SpokenScene):
-    def construct(self):
-        plot = scan_plot()
-        dots, peak, hits, chance_spikes = scan_points(plot)
-        pos = ValueTracker(TAG_X)
-        beam = scanner(pos)
-        focus = locus_mark()
-        overview = height_world()
-        crowd = overview[3].copy()
-        crowd.scale(0.55).move_to([0, 2.37, 0])
-        crowd_drift(crowd)
-        self.add(chromosome(), focus, plot, beam, crowd, scope())
-        self.at("the scan repeats")
-        self.play(pos.animate.set_value(-5.75), FadeOut(focus), run_time=0.85)
-        self.play(pos.animate.set_value(5.76),
-                  LaggedStart(*[FadeIn(d, shift=UP * 0.19) for d in dots], lag_ratio=0.11),
-                  run_time=4.7, rate_func=linear)
-        self.play(FadeOut(beam), run_time=0.38)
-        self.at("some scores run high")
-        scatter = VGroup(*[Circle(radius=0.11, stroke_width=2.5, color=YELLOW).move_to(d)
-                           for d in chance_spikes])
-        self.play(LaggedStart(*[GrowFromCenter(m) for m in scatter], lag_ratio=0.18), run_time=2.45)
-        self.at("crossing a strict threshold")
-        rule = threshold(plot)
-        self.play(Create(rule[0]), FadeOut(scatter),
-                  *[dot.animate.set_color(YELLOW).scale_to_fit_width(0.114) for dot in hits],
+        # On 'DNA differences': flip letters sequentially across the strip
+        self.at("dna differences")
+        flips = [(2, "G"), (7, "T"), (11, "A"), (16, "G")]
+        for idx, new_ch in flips:
+            old_t = tiles[idx]
+            new_l = M(new_ch, size=28, color=AMBER).move_to(old_t.box)
+            self.play(old_t.box.animate.set_stroke(AMBER, 3.5), Transform(old_t.letter, new_l), run_time=0.42)
+        self.play(*[tiles[i].box.animate.set_stroke(SLATE, 2.6) for i, _ in flips],
+                  *[tiles[i].letter.animate.set_color(TEXT) for i, _ in flips],
                   run_time=0.8)
-        self.play(FadeIn(rule[1]), run_time=0.35)
-        self.at("because nearby variants")
-        band = region()
-        halo = tag_halo(peak)
-        band.stretch(0.46, 0, about_point=[TAG_X, TRACK_Y, 0])
-        self.play(FadeIn(band), Create(halo), run_time=0.60)
-        self.play(band.animate.stretch(1 / 0.46, 0, about_point=[TAG_X, TRACK_Y, 0]), run_time=2.55)
-        self.at("acts as a tag")
-        tag_label = place_label(label("Tag", 0, 0, GOLD), halo, dirs=(UP,), buff=0.16)
-        self.play(FadeIn(tag_label), run_time=0.45)
-        other_dots = VGroup(*[d for d in dots if abs(d.get_x() - TAG_X) > 0.48])
-        self.play(other_dots.animate.set_opacity(0.58), run_time=1.9)
-        pulse(halo, base=6, amp=3.5, speed=2.3)
-        self.at("genome wide signals")
-        linked = label("Linked region", TAG_X, -3.11, GOLD)
-        self.play(FadeIn(linked), run_time=0.65)
-        self.play(band.animate.stretch(1.25, 0, about_point=[TAG_X, TRACK_Y, 0]), run_time=2.15)
-        self.at("proven causal variants")
-        self.play(dots.animate.set_opacity(0.37), band.animate.scale([1.18, 1, 1]), run_time=1.45)
+
+        # On 'which dna spots': AMBER '?' marker glides smoothly along the strip
+        self.at("which dna spots")
+        q_ring = RoundedRectangle(corner_radius=0.10, width=0.70, height=1.02, stroke_color=AMBER, stroke_width=4.2, fill_opacity=0)
+        q_mark = T("?", size=44, color=AMBER, weight=BOLD)
+        q_grp = VGroup(q_ring, q_mark)
+        q_ring.move_to(tiles[1])
+        q_mark.next_to(q_ring, UP, buff=0.12)
+        self.play(FadeIn(q_grp, shift=DOWN * 0.1), run_time=0.35)
+        for target_idx in (6, 13, 18):
+            dx = tiles[target_idx].get_x() - q_ring.get_x()
+            self.play(q_grp.animate.shift(RIGHT * dx), run_time=0.68, rate_func=smooth)
         self.finish()
 
 
-class S05PredictQ(SpokenScene):
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "GWAS, From Genome Scan to Controls"
+
+
+class S02G7Analogy(SpokenScene):
     def construct(self):
-        track, groups, heads, plot, dots, rule, halo, mark, schematic = prediction_world()
-        overview = height_world()
-        people = overview[3].scale(0.55).move_to([0, 2.37, 0])
-        self.add(track, plot, people, schematic)
-        self.at("test that idea")
-        self.play(ReplacementTransform(people, VGroup(*[p for g in groups for p in g])),
-                  FadeIn(heads), run_time=1.9)
-        self.add(groups)
-        for g in groups:
-            crowd_drift(g, amplitude=0.105)
-        self.play(Create(rule[0]), FadeIn(rule[1]), run_time=0.85)
-        self.at("one tag variant")
-        nearby = VGroup(*[d for d in dots if d.get_y() > 0.20])
-        low = VGroup(*[d for d in dots if d.get_y() <= 0.20])
-        self.play(LaggedStart(*[FadeIn(d) for d in low], lag_ratio=0.06), run_time=1.35)
-        self.play(FadeIn(nearby, shift=UP * 0.36), FadeIn(mark), run_time=1.0)
-        pulse(halo, base=4, amp=2.1, speed=2.8)
-        self.play(Create(halo), run_time=0.58)
-        self.at("does that strong peak")
-        self.play(FadeIn(prediction_card()), run_time=0.55)
-        self.at("pause and predict")
-        halo.clear_updaters()
-        halo.set_stroke(width=4)
-        self.wait(0.75)
-        for live in groups:
-            live.clear_updaters(recursive=True)
-        self.play(Transform(groups, disease_crowd()), run_time=1.35, rate_func=linear)
+        badge = level_badge(0)
+        stag = scope_tag("schematic")
+
+        teal_tubes = make_tube_row(5, TEAL, h=1.05, w=0.34, buff=0.16).move_to([-2.4, 0.35, 0])
+        blue_tubes = make_tube_row(5, BLUE_GRP, h=1.05, w=0.34, buff=0.16).move_to([2.4, 0.35, 0])
+        t_lbl = T("with trait", size=30, color=TEAL, weight=BOLD).move_to([-2.4, 2.15, 0])
+        b_lbl = T("without trait", size=30, color=BLUE_GRP, weight=BOLD).move_to([2.4, 2.15, 0])
+        self.add(badge, teal_tubes, blue_tubes, t_lbl, b_lbl, stag)
+
+        def make_book_stack(color, n=10, x=0):
+            return VGroup(*[
+                RoundedRectangle(corner_radius=0.05, width=2.45, height=0.28, stroke_color=TEXT, stroke_width=1.4,
+                                 fill_color=color, fill_opacity=0.92 - 0.03 * (i % 3))
+                for i in range(n)
+            ]).arrange(UP, buff=0.05).move_to([x, 0.25, 0])
+
+        t_stack = make_book_stack(TEAL, n=10, x=-2.4)
+        b_stack = make_book_stack(BLUE_GRP, n=10, x=2.4)
+
+        self.at("genome wide")
+        gwas_lbl = T("GWAS = genome-wide association study", size=30, color=TEXT, weight=BOLD).move_to([0.9, 2.85, 0])
+        self.play(
+            ReplacementTransform(teal_tubes, t_stack),
+            ReplacementTransform(blue_tubes, b_stack),
+            FadeIn(gwas_lbl, shift=DOWN * 0.12),
+            run_time=1.8,
+        )
+        # Keep the stacks actively morphing/highlighting as 'thousands of DNA books' plays
+        self.at("thousands of dna")
+        self.play(
+            LaggedStart(*[b.animate.shift(LEFT * 0.08) for b in t_stack], lag_ratio=0.05),
+            LaggedStart(*[b.animate.shift(RIGHT * 0.08) for b in b_stack], lag_ratio=0.05),
+            rate_func=there_and_back, run_time=1.6,
+        )
+
+        # On 'each book': open one book from each stack to lines of A, T, C, G
+        self.at("each book")
+        open_row_t = VGroup(*[make_dna_tile(ch, w=0.52, h=0.56, stroke=TEAL, size=24) for ch in "ATGCA"])
+        open_row_t.arrange(RIGHT, buff=0.07).move_to([-2.4, -2.05, 0])
+        open_row_b = VGroup(*[make_dna_tile(ch, w=0.52, h=0.56, stroke=BLUE_GRP, size=24) for ch in "ATACA"])
+        open_row_b.arrange(RIGHT, buff=0.07).move_to([2.4, -2.05, 0])
+        g_tag_t = T("genome", size=26, color=TEAL, weight=BOLD).next_to(open_row_t, DOWN, buff=0.14)
+        g_tag_b = T("genome", size=26, color=BLUE_GRP, weight=BOLD).next_to(open_row_b, DOWN, buff=0.14)
+        self.play(
+            FadeIn(open_row_t, shift=DOWN * 0.25), FadeIn(open_row_b, shift=DOWN * 0.25),
+            FadeIn(g_tag_t), FadeIn(g_tag_b),
+            run_time=1.4,
+        )
+
+        # On 'imagine checking': align pages in center, step AMBER marker & tick counter to 1,000,000
+        self.at("imagine checking")
+        seq_t = "ATGCATGCA"
+        seq_b = "ATACATACA"
+        cols_t = VGroup(*[make_dna_tile(ch, w=0.66, h=0.76, stroke=TEAL, size=26) for ch in seq_t]).arrange(RIGHT, buff=0.09).move_to([0.75, 0.72, 0])
+        cols_b = VGroup(*[make_dna_tile(ch, w=0.66, h=0.76, stroke=BLUE_GRP, size=26) for ch in seq_b]).arrange(RIGHT, buff=0.09).move_to([0.75, -0.32, 0])
+        lbl_t2 = T("with trait", size=28, color=TEAL, weight=BOLD).next_to(cols_t, LEFT, buff=0.28)
+        lbl_b2 = T("without trait", size=28, color=BLUE_GRP, weight=BOLD).next_to(cols_b, LEFT, buff=0.28)
+        n_spots = ValueTracker(0)
+        cnt = counter("{:,.0f} spots", n_spots, at=[0.75, -1.65, 0], size=38, color=AMBER)
+
+        self.play(
+            FadeOut(g_tag_t), FadeOut(g_tag_b), FadeOut(t_stack), FadeOut(b_stack),
+            FadeOut(t_lbl), FadeOut(b_lbl),
+            ReplacementTransform(open_row_t, cols_t),
+            ReplacementTransform(open_row_b, cols_b),
+            FadeIn(lbl_t2), FadeIn(lbl_b2), FadeIn(cnt),
+            run_time=0.75,
+        )
+        scan_box = RoundedRectangle(corner_radius=0.10, width=0.80, height=2.04, stroke_color=AMBER, stroke_width=4.2, fill_opacity=0)
+        scan_box.move_to([cols_t[0].get_x(), 0.20, 0])
+        self.add(scan_box)
+        self.play(
+            scan_box.animate.move_to([cols_t[-1].get_x(), 0.20, 0]),
+            n_spots.animate.set_value(1_000_000),
+            run_time=2.2, rate_func=linear,
+        )
+        self.play(FadeOut(scan_box), run_time=0.25)
+
+        # On 'letters more common': show 10-book mini column mix (6 A / 4 G vs 3 A / 7 G)
+        self.at("letters more common")
+        mix_t_letters = ["A"] * 6 + ["G"] * 4
+        mix_b_letters = ["A"] * 3 + ["G"] * 7
+        mix_t = VGroup(*[
+            make_dna_tile(ch, w=0.46, h=0.62, stroke=AMBER if ch == "A" else SLATE,
+                          text_color=AMBER if ch == "A" else TEXT, size=24)
+            for ch in mix_t_letters
+        ]).arrange(RIGHT, buff=0.06).move_to([0.95, 0.72, 0])
+        mix_b = VGroup(*[
+            make_dna_tile(ch, w=0.46, h=0.62, stroke=AMBER if ch == "A" else SLATE,
+                          text_color=AMBER if ch == "A" else TEXT, size=24)
+            for ch in mix_b_letters
+        ]).arrange(RIGHT, buff=0.06).move_to([0.95, -0.32, 0])
+        cnt_t = T("6 A in 10", size=26, color=TEAL, weight=BOLD).next_to(mix_t, RIGHT, buff=0.24)
+        cnt_b = T("3 A in 10", size=26, color=BLUE_GRP, weight=BOLD).next_to(mix_b, RIGHT, buff=0.24)
+        frame = RoundedRectangle(corner_radius=0.14, width=mix_t.width + 0.28, height=2.04,
+                                 stroke_color=AMBER, stroke_width=3.8, fill_opacity=0).move_to([0.95, 0.20, 0])
+        self.play(
+            FadeOut(cols_t), FadeOut(cols_b),
+            LaggedStart(*[FadeIn(t, scale=0.8) for t in mix_t], lag_ratio=0.06),
+            LaggedStart(*[FadeIn(t, scale=0.8) for t in mix_b], lag_ratio=0.06),
+            Create(frame), FadeIn(cnt_t), FadeIn(cnt_b),
+            lbl_t2.animate.next_to(mix_t, LEFT, buff=0.28),
+            lbl_b2.animate.next_to(mix_b, LEFT, buff=0.28),
+            run_time=1.3,
+        )
         self.finish()
 
 
-class S06PredictPause(PredictPause):
-    QUESTION = QUESTION
-    CARD = {"y": 3.25, "size": 37}
+class S03HsAlleles(SpokenScene):
+    def construct(self):
+        badge = level_badge(0)
+        stag = scope_tag("schematic")
+        self.add(badge, stag)
+
+        # Two parallel SLATE chromosome strips marked at same AMBER spot
+        chr_top = RoundedRectangle(corner_radius=0.12, width=8.6, height=0.46, stroke_color=SLATE,
+                                   stroke_width=2.8, fill_color=SLATE, fill_opacity=0.28).move_to([0.7, 1.65, 0])
+        chr_bot = RoundedRectangle(corner_radius=0.12, width=8.6, height=0.46, stroke_color=SLATE,
+                                   stroke_width=2.8, fill_color=SLATE, fill_opacity=0.28).move_to([0.7, 0.85, 0])
+        spot_band = RoundedRectangle(corner_radius=0.08, width=1.10, height=1.58, stroke_color=AMBER,
+                                     stroke_width=3.8, fill_color=AMBER, fill_opacity=0.10).move_to([0.7, 1.25, 0])
+        spot_lbl = T("same spot", size=26, color=AMBER, weight=BOLD).next_to(spot_band, UP, buff=0.12)
+        self.add(chr_top, chr_bot, spot_band)
+
+        self.at("high school level")
+        hop_badge(self, badge, 1, run_time=0.6)
+
+        self.at("paired chromosomes")
+        self.play(FadeIn(spot_lbl), run_time=0.6)
+        self.play(spot_band.animate.scale(1.06), rate_func=there_and_back, run_time=0.8)
+
+        # Three sample pairs well below spot_band (top at ~ -0.05 < spot_band bottom 0.46!)
+        pair_specs = [
+            ("A", "A", -2.35, TEAL),
+            ("A", "G", 0.70, TEAL),
+            ("G", "G", 3.75, BLUE_GRP),
+        ]
+        pairs = VGroup()
+        for a, b, x, grp_c in pair_specs:
+            t1 = make_dna_tile(a, w=0.64, h=0.64, stroke=grp_c, size=28)
+            t2 = make_dna_tile(b, w=0.64, h=0.64, stroke=grp_c, size=28)
+            p = VGroup(t1, t2).arrange(DOWN, buff=0.14).move_to([x, -0.58, 0])
+            pairs.add(p)
+
+        self.at("copies may match")
+        self.play(FadeIn(pairs[0], shift=DOWN * 0.16), run_time=0.5)
+        self.play(FadeIn(pairs[1], shift=DOWN * 0.16), run_time=0.5)
+        self.play(FadeIn(pairs[2], shift=DOWN * 0.16), run_time=0.5)
+
+        self.at("are alleles")
+        # Place cleanly ABOVE pairs[1] or BELOW it so it never touches pairs[2]
+        alleles_lbl = T("alleles: A, G", size=30, color=AMBER, weight=BOLD).next_to(pairs[1], DOWN, buff=0.22)
+        self.play(FadeIn(alleles_lbl, shift=UP * 0.08), run_time=0.55)
+
+        # On 'count every copy': place tally labels BELOW boxes so pairs above stay clear
+        self.at("count every copy")
+        self.play(FadeOut(alleles_lbl), run_time=0.2)
+        t_box = RoundedRectangle(corner_radius=0.14, width=3.8, height=1.35, stroke_color=TEAL, stroke_width=3.0, fill_color=TEAL, fill_opacity=0.14).move_to([-2.0, -2.18, 0])
+        b_box = RoundedRectangle(corner_radius=0.14, width=3.8, height=1.35, stroke_color=BLUE_GRP, stroke_width=3.0, fill_color=BLUE_GRP, fill_opacity=0.14).move_to([2.6, -2.18, 0])
+        t_tally_lbl = T("with trait: 6 A of 10", size=24, color=TEAL, weight=BOLD).next_to(t_box, DOWN, buff=0.12)
+        b_tally_lbl = T("without trait: 3 A of 10", size=24, color=BLUE_GRP, weight=BOLD).next_to(b_box, DOWN, buff=0.12)
+        self.play(FadeIn(t_box), FadeIn(b_box), FadeIn(t_tally_lbl), FadeIn(b_tally_lbl), run_time=0.5)
+
+        t_mini = VGroup(*[
+            T(ch, size=26, color=AMBER if ch == "A" else TEXT, font=MONO, weight=BOLD)
+            for ch in (["A"] * 6 + ["G"] * 4)
+        ]).arrange_in_grid(rows=2, cols=5, buff=(0.30, 0.14)).move_to(t_box)
+        b_mini = VGroup(*[
+            T(ch, size=26, color=AMBER if ch == "A" else TEXT, font=MONO, weight=BOLD)
+            for ch in (["A"] * 3 + ["G"] * 7)
+        ]).arrange_in_grid(rows=2, cols=5, buff=(0.30, 0.14)).move_to(b_box)
+
+        # Fade pairs out while populating mini letters directly so no large tile boxes overlap
+        self.play(
+            FadeOut(pairs),
+            LaggedStart(*[FadeIn(m, shift=DOWN * 0.2) for m in t_mini], lag_ratio=0.06),
+            LaggedStart(*[FadeIn(m, shift=DOWN * 0.2) for m in b_mini], lag_ratio=0.06),
+            run_time=1.2,
+        )
+
+        # On 'share of A': chromosome strips clear, tallies grow smoothly into share bars
+        self.at("share of a")
+        base_y = -2.25
+        max_h = 3.85
+        f_t = ValueTracker(0.05)
+        f_b = ValueTracker(0.05)
+        bar_t = always_redraw(lambda: Rectangle(
+            width=1.85, height=max_h * f_t.get_value(), stroke_color=TEAL, stroke_width=3.2,
+            fill_color=TEAL, fill_opacity=0.90).move_to([-2.0, base_y + max_h * f_t.get_value() / 2, 0]))
+        bar_b = always_redraw(lambda: Rectangle(
+            width=1.85, height=max_h * f_b.get_value(), stroke_color=BLUE_GRP, stroke_width=3.2,
+            fill_color=BLUE_GRP, fill_opacity=0.90).move_to([2.6, base_y + max_h * f_b.get_value() / 2, 0]))
+        axis_line = Line([-3.7, base_y, 0], [4.3, base_y, 0], color=SLATE, stroke_width=3.0)
+        val_t = always_redraw(lambda: M(f"{f_t.get_value():.2f}", size=32, color=TEAL).move_to([-2.0, base_y + max_h * f_t.get_value() + 0.30, 0]))
+        val_b = always_redraw(lambda: M(f"{f_b.get_value():.2f}", size=32, color=BLUE_GRP).move_to([2.6, base_y + max_h * f_b.get_value() + 0.30, 0]))
+        lbl_t_fin = T("with trait", size=28, color=TEAL, weight=BOLD).next_to([-2.0, base_y, 0], DOWN, buff=0.16)
+        lbl_b_fin = T("without trait", size=28, color=BLUE_GRP, weight=BOLD).next_to([2.6, base_y, 0], DOWN, buff=0.16)
+        title_s = T("Share of allele A", size=32, color=TEXT, weight=BOLD).move_to([0.3, 2.35, 0])
+
+        self.play(
+            FadeOut(chr_top), FadeOut(chr_bot), FadeOut(spot_band), FadeOut(spot_lbl),
+            FadeOut(t_tally_lbl), FadeOut(b_tally_lbl),
+            FadeOut(t_box), FadeOut(b_box), FadeOut(t_mini), FadeOut(b_mini),
+            run_time=0.30,
+        )
+        self.play(
+            Create(axis_line), FadeIn(lbl_t_fin), FadeIn(lbl_b_fin), FadeIn(title_s),
+            run_time=0.35,
+        )
+        self.add(bar_t, bar_b, val_t, val_b)
+        self.play(f_t.animate.set_value(0.60), f_b.animate.set_value(0.30), run_time=1.4, rate_func=smooth)
+        self.finish()
+
+
+class S04HsScore(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        stag = scope_tag("schematic")
+        self.add(badge, stag)
+
+        base_y = -1.65
+        max_h = 3.85
+        bar_x_t, bar_x_b, meter_x = -2.35, 0.70, 3.95
+
+        gap = ValueTracker(0.0)   # 0.0 -> 0.15 (TEAL 0.45->0.60, BLUE_GRP 0.45->0.30)
+        p_t = lambda: 0.45 + gap.get_value()
+        p_b = lambda: 0.45 - gap.get_value()
+        score_val = lambda: chi2_neg_log10_p(int(round(p_t() * 50)), 50, int(round(p_b() * 50)), 50)
+
+        def mk_bar(x, frac_fn, color):
+            h = max(0.08, max_h * frac_fn())
+            return Rectangle(width=1.65, height=h, stroke_color=color, stroke_width=3.0,
+                             fill_color=color, fill_opacity=0.92).move_to([x, base_y + h / 2, 0])
+
+        bar_t = always_redraw(lambda: mk_bar(bar_x_t, p_t, TEAL))
+        bar_b = always_redraw(lambda: mk_bar(bar_x_b, p_b, BLUE_GRP))
+        val_t = always_redraw(lambda: M(f"{p_t():.2f}", size=28, color=TEAL).move_to([bar_x_t, base_y + max_h * max(p_t(), 0.45) + 0.30, 0]))
+        val_b = always_redraw(lambda: M(f"{p_b():.2f}", size=28, color=BLUE_GRP).move_to([bar_x_b, base_y + max_h * max(p_b(), 0.45) + 0.30, 0]))
+
+        exp_y = base_y + max_h * 0.45
+        exp_t = DashedLine([bar_x_t - 0.98, exp_y, 0], [bar_x_t + 0.98, exp_y, 0], color=SLATE, stroke_width=3.2)
+        exp_b = DashedLine([bar_x_b - 0.98, exp_y, 0], [bar_x_b + 0.98, exp_y, 0], color=SLATE, stroke_width=3.2)
+        exp_lbl = T("expected (no link)", size=24, color=SLATE, weight=BOLD).next_to(exp_t, LEFT, buff=0.14)
+
+        b_axis = Line([bar_x_t - 1.15, base_y, 0], [bar_x_b + 1.15, base_y, 0], color=SLATE, stroke_width=3.0)
+        n_t_lbl = T("with trait\n(50 copies)", size=22, color=TEAL, weight=BOLD).next_to([bar_x_t, base_y, 0], DOWN, buff=0.16)
+        n_b_lbl = T("without trait\n(50 copies)", size=22, color=BLUE_GRP, weight=BOLD).next_to([bar_x_b, base_y, 0], DOWN, buff=0.16)
+        s04_hdr = T("No-link expectation (n = 25 per group)", size=26, color=TEXT, weight=BOLD).move_to([0.25, 3.05, 0])
+
+        m_track = RoundedRectangle(corner_radius=0.12, width=0.72, height=max_h, stroke_color=SLATE,
+                                   stroke_width=2.8, fill_color=SLATE, fill_opacity=0.14)
+        m_track.move_to([meter_x, base_y + max_h / 2, 0])
+        max_score = 4.0
+
+        def mk_mfill():
+            sv = min(max_score, score_val())
+            h = max(0.08, max_h * (sv / max_score))
+            return RoundedRectangle(corner_radius=0.08, width=0.58, height=h, stroke_width=0,
+                                    fill_color=SLATE, fill_opacity=0.95).move_to([meter_x, base_y + h / 2, 0])
+
+        m_fill = always_redraw(mk_mfill)
+        m_num = always_redraw(lambda: M(f"{score_val():.1f}", size=32, color=TEXT).move_to([meter_x, base_y + max_h + 0.36, 0]))
+        m_lbl = T("score", size=28, color=SLATE, weight=BOLD).next_to([meter_x, base_y, 0], DOWN, buff=0.18)
+
+        self.add(b_axis, bar_t, bar_b, val_t, val_b, exp_t, exp_b, exp_lbl, n_t_lbl, n_b_lbl,
+                 m_track, m_fill, m_num, m_lbl, s04_hdr)
+
+        self.at("a score rises")
+        self.play(gap.animate.set_value(0.15), run_time=3.2, rate_func=smooth)
+
+        self.at("plotting the score")
+        final_score = score_val()
+        xs, ys, _, _, _ = _trait_scan_data()
+        P = make_gwas_plot(box=(-5.4, 5.8, -2.25, 1.15))
+        dots = plot_dots(P, xs, ys, color=SLATE, radius=0.070)
+        ex_x = 1.05
+        one_dot = Dot(P.pt(ex_x, final_score), radius=0.12, color=SLATE, stroke_color=TEXT, stroke_width=2.2)
+        one_dot_lbl = M(f"{final_score:.1f}", size=24, color=TEXT).next_to(one_dot, UP, buff=0.12)
+
+        bar_stage = VGroup(b_axis, bar_t, bar_b, val_t, val_b, exp_t, exp_b, exp_lbl, n_t_lbl, n_b_lbl,
+                           m_track, m_fill, m_num, m_lbl, s04_hdr)
+        self.play(FadeOut(bar_stage), run_time=0.30)
+        self.play(Create(P), FadeIn(one_dot), FadeIn(one_dot_lbl), run_time=0.55)
+
+        sweep_x = ValueTracker(0.0)
+        sweep_line = always_redraw(lambda: Line(P.pt(sweep_x.get_value(), 0), P.pt(sweep_x.get_value(), 9.2),
+                                                color=TEXT, stroke_width=2.5, stroke_opacity=0.70))
+        self.add(sweep_line)
+        self.play(
+            LaggedStart(*[FadeIn(d, scale=0.6) for d in dots], lag_ratio=0.012),
+            sweep_x.animate.set_value(6.0),
+            FadeOut(one_dot), FadeOut(one_dot_lbl),
+            run_time=3.0, rate_func=linear,
+        )
+        self.play(FadeOut(sweep_line), run_time=0.25)
+        self.finish()
+
+
+class S05HsUses(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        stag = scope_tag("schematic")
+        xs, ys, _, _, _ = _trait_scan_data()
+        # Native compact Plot (NOT scaled down) so every tick & label stays >= 22pt!
+        P = make_gwas_plot(box=(-3.6, 4.0, -0.45, 1.75), xlabel="Chromosome position", ylabel="Score (-log₁₀ p)",
+                           tick_size=22, label_size=22)
+        dots = plot_dots(P, xs, ys, color=SLATE, radius=0.056)
+        self.add(badge, stag, P, dots)
+
+        # 1. DNA vial + medical chart ('geneticist')
+        vial_body = RoundedRectangle(corner_radius=0.08, width=0.38, height=0.82, stroke_color=TEAL, stroke_width=2.8, fill_color=TEAL, fill_opacity=0.30)
+        vial_cap = Rectangle(width=0.44, height=0.13, stroke_width=0, fill_color=TEXT).next_to(vial_body, UP, buff=0)
+        chart_bg = RoundedRectangle(corner_radius=0.06, width=0.64, height=0.82, stroke_color=TEXT, stroke_width=2.4, fill_color=BG, fill_opacity=0.9)
+        chart_lines = VGroup(*[Line(LEFT * 0.20, RIGHT * 0.20, color=SLATE, stroke_width=2.2) for _ in range(3)]).arrange(DOWN, buff=0.13).move_to(chart_bg)
+        icon1_pic = VGroup(VGroup(vial_body, vial_cap), VGroup(chart_bg, chart_lines)).arrange(RIGHT, buff=0.16)
+        icon1_lbl = T("geneticist", size=24, color=TEXT, weight=BOLD).next_to(icon1_pic, DOWN, buff=0.12)
+        icon1 = VGroup(icon1_pic, icon1_lbl).move_to([-4.2, -2.25, 0])
+
+        # 2. Grain stalk + tiny barcode tag ('plant breeder')
+        stem = Line([0, -0.40, 0], [0, 0.46, 0], color=GREEN_CUT, stroke_width=3.8)
+        grains = VGroup(*[
+            Ellipse(width=0.18, height=0.28, stroke_width=0, fill_color=GREEN_CUT, fill_opacity=0.92).rotate(ang).move_to([dx, dy, 0])
+            for dx, dy, ang in ((-0.13, 0.20, 0.5), (0.13, 0.20, -0.5), (-0.13, -0.02, 0.5), (0.13, -0.02, -0.5), (0, 0.40, 0))
+        ])
+        bcode = RoundedRectangle(corner_radius=0.03, width=0.44, height=0.28, stroke_color=TEXT, stroke_width=2.0, fill_color=BG, fill_opacity=0.9)
+        b_bars = VGroup(*[Line([0, -0.09, 0], [0, 0.09, 0], color=TEXT, stroke_width=2.2) for _ in range(4)]).arrange(RIGHT, buff=0.05).move_to(bcode)
+        icon2_pic = VGroup(VGroup(stem, grains), VGroup(bcode, b_bars)).arrange(RIGHT, buff=0.14)
+        icon2_lbl = T("plant breeder", size=24, color=TEXT, weight=BOLD).next_to(icon2_pic, DOWN, buff=0.12)
+        icon2 = VGroup(icon2_pic, icon2_lbl).move_to([0.1, -2.25, 0])
+
+        # 3. Field calipers + notebook ('evolutionary biologist')
+        cal_bar = Line([-0.32, 0.28, 0], [0.32, 0.28, 0], color=AMBER, stroke_width=3.8)
+        jaw1 = Line([-0.22, 0.28, 0], [-0.22, -0.28, 0], color=AMBER, stroke_width=3.8)
+        jaw2 = Line([0.16, 0.28, 0], [0.16, -0.28, 0], color=AMBER, stroke_width=3.8)
+        nb = RoundedRectangle(corner_radius=0.05, width=0.56, height=0.72, stroke_color=TEXT, stroke_width=2.4, fill_color=BG, fill_opacity=0.9)
+        nb_lines = VGroup(*[Line(LEFT * 0.18, RIGHT * 0.18, color=SLATE, stroke_width=2.2) for _ in range(3)]).arrange(DOWN, buff=0.12).move_to(nb)
+        icon3_pic = VGroup(VGroup(cal_bar, jaw1, jaw2), VGroup(nb, nb_lines)).arrange(RIGHT, buff=0.16)
+        icon3_lbl = T("evolutionary biologist", size=24, color=TEXT, weight=BOLD).next_to(icon3_pic, DOWN, buff=0.12)
+        icon3 = VGroup(icon3_pic, icon3_lbl).move_to([4.35, -2.25, 0])
+
+        self.at("geneticists")
+        self.play(FadeIn(icon1, shift=UP * 0.18), run_time=0.8)
+        self.at("plant breeders")
+        self.play(FadeIn(icon2, shift=UP * 0.18), run_time=0.8)
+        self.at("evolutionary biologists")
+        self.play(FadeIn(icon3, shift=UP * 0.18), run_time=0.8)
+
+        self.wait(0.5)
+        self.play(FadeOut(icon1), FadeOut(icon2), FadeOut(icon3), run_time=0.45)
+        self.finish()
+
+
+class S06ColReadout(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        stag = scope_tag("schematic")
+        xs, ys, peak_idx, _, _ = _trait_scan_data()
+        P = make_gwas_plot(box=(-5.4, 5.8, -2.25, 1.15))
+        dots = plot_dots(P, xs, ys, color=SLATE, radius=0.070)
+        self.add(badge, stag, P, dots)
+
+        self.at("college level how")
+        hop_badge(self, badge, 2, run_time=0.6)
+
+        self.at("each dot")
+        px, py = xs[peak_idx], ys[peak_idx]
+        p_pt = P.pt(px, py)
+        p_x0 = P.pt(px, 0)
+        p_y0 = P.pt(0, py)
+        drop_v = DashedLine(p_pt, p_x0, color=AMBER, stroke_width=2.8, dash_length=0.10)
+        drop_h = DashedLine(p_pt, p_y0, color=AMBER, stroke_width=2.8, dash_length=0.10)
+        hi_ring = Circle(radius=0.17, stroke_color=AMBER, stroke_width=3.8).move_to(p_pt)
+        score_tag = M(f"score = {py:.1f}", size=26, color=AMBER).next_to(hi_ring, RIGHT, buff=0.28)
+        self.play(Create(hi_ring), run_time=0.5)
+        self.play(Create(drop_v), Create(drop_h), FadeIn(score_tag), run_time=1.4)
+
+        self.at("cut")
+        ly = P.pt(0, CUT_LOW)[1]
+        cut = DashedLine([-5.4, ly, 0], [5.8, ly, 0], color=GREEN_CUT, stroke_width=4.2, dash_length=0.14)
+        cut_lbl = T("1 in 20 cutoff", size=24, color=GREEN_CUT, weight=BOLD).move_to([5.65, ly + 0.28, 0], aligned_edge=RIGHT)
+        self.play(Create(cut), FadeIn(cut_lbl), run_time=1.8)
+
+        self.at("false alarms")
+        fa_idx = int(np.argmin(np.abs(ys - (CUT_LOW + 0.48))))
+        fa_ring = Circle(radius=0.18, stroke_color=TEXT, stroke_width=3.5).move_to(P.pt(xs[fa_idx], ys[fa_idx]))
+        self.play(FadeOut(hi_ring), FadeOut(drop_v), FadeOut(drop_h), FadeOut(score_tag),
+                  Create(fa_ring), run_time=0.6)
+        self.play(fa_ring.animate.scale(1.30), rate_func=there_and_back, run_time=0.8)
+        self.finish()
+
+
+class S07ColPredict(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        stag = scope_tag("schematic")
+        g = build_null_field_group()
+        self.add(badge, stag, g.P, g.cut, g.cut_lbl)
+
+        txs, tys, _, _, _ = _trait_scan_data()
+        t_dots = plot_dots(g.P, txs, tys, color=SLATE, radius=0.066)
+        self.add(t_dots)
+
+        self.at("now suppose")
+        self.play(
+            FadeIn(g.banner, shift=DOWN * 0.12),
+            ReplacementTransform(t_dots, g.dots),
+            run_time=2.2,
+        )
+
+        self.at("how many false alarms")
+        q = question_card("1,000,000 spots × 1/20 = ? false alarms", y=-3.28, color=GOLD, size=28, max_w=10.2)
+        self.play(FadeIn(q.question, shift=UP * 0.10), run_time=0.8)
+        self.finish()
+
+
+class S08Pause(PredictPause):
+    QUESTION = "1,000,000 spots × 1/20 = ? false alarms"
+    CARD = {"y": -3.28, "size": 28, "max_w": 10.0}
+    RING_AT = (5.85, -3.10, 0)
     SECONDS = 4.5
 
     def backdrop(self):
-        return prediction_world()
+        g = build_null_field_group()
+        stag = T("schematic", 24, GREY).move_to([5.95, -2.35, 0])
+        return VGroup(g, stag)
 
+
+class S09ColThreshold(SpokenScene):
     def construct(self):
-        # The scene duration is locked to the script's silent audio.
-        world = self.backdrop()
-        self.add(world, prediction_card())
-        stroke = Circle(radius=0.22, color=GOLD, stroke_width=6).move_to(world[6])
-        self.add(stroke)
-        self.play(stroke.animate.scale(2.7).set_opacity(0), rate_func=linear, run_time=self.SECONDS)
+        badge = level_badge(2)
+        stag = scope_tag("schematic")
+        xs_null, ys_null = _null_scan_data()
+        P = make_gwas_plot(box=(-5.4, 5.8, -2.00, 1.25), xlabel="1,000,000 spots", ylabel="Score (-log₁₀ p)")
+        dots = plot_dots(P, xs_null, ys_null, color=SLATE, radius=0.066)
+        ly_low = P.pt(0, CUT_LOW)[1]
+        cut = DashedLine([-5.4, ly_low, 0], [5.8, ly_low, 0], color=GREEN_CUT, stroke_width=4.2, dash_length=0.14)
+        cut_lbl = T("1 in 20 cutoff", size=24, color=GREEN_CUT, weight=BOLD).move_to([5.65, ly_low + 0.28, 0], aligned_edge=RIGHT)
+        banner = T("Suppose no real links", size=30, color=TEXT, weight=BOLD).move_to([0.2, 1.80, 0])
+        eq_q = T("1,000,000 spots × 1/20 = ? false alarms", size=28, color=GOLD, weight=BOLD).move_to([-0.5, -3.28, 0])
+        self.add(badge, stag, P, dots, cut, cut_lbl, banner, eq_q)
 
+        self.at("about")
+        eq_50k = T("1,000,000 ÷ 20 ≈ 50,000 false alarms", size=28, color=CORAL, weight=BOLD).move_to([-0.5, -3.28, 0])
+        above_anims = [dots[i].animate.set_color(CORAL) for i, y in enumerate(ys_null) if y > CUT_LOW]
+        self.play(swap(eq_q, eq_50k, run_time=0.7), *above_anims, run_time=1.4)
 
-class S07Limits(SpokenScene):
-    def construct(self):
-        track, groups, heads, plot, dots, rule, halo, mark, schematic = prediction_world()
-        question = prediction_card()
-        self.add(track, groups, heads, plot, dots, rule, halo, mark, schematic, question)
-        for g in groups:
-            crowd_drift(g, amplitude=0.06)
-        self.at("the peak flags")
-        linked = region()
-        linked.stretch(0.36, 0, about_point=[TAG_X, TRACK_Y, 0])
-        self.play(FadeOut(question), FadeOut(halo), FadeOut(mark), FadeIn(linked), run_time=0.46)
-        self.play(linked.animate.stretch(1 / 0.36, 0, about_point=[TAG_X, TRACK_Y, 0]), run_time=0.65)
-        linked_label = label("Linked region", TAG_X, -3.08, GOLD)
-        self.play(FadeIn(linked_label), run_time=0.42)
-        self.at("a shared environment")
-        tint = box(5.62, 1.42, -3.35, 2.41, FILL)
-        tint.set_z_index(-1)
-        env = label("Shared environment", -3.35, 3.40, TEAL, 31)
-        groups.clear_updaters(recursive=True)
-        self.play(GrowFromCenter(tint), groups.animate.shift(UP * 0.10), run_time=0.78)
-        for g in groups:
-            crowd_drift(g, amplitude=0.06)
-        self.play(FadeIn(env), run_time=0.5)
-        self.at("carriers of an allele")
-        torsos = [groups[0][i][0] for i in (1, 3, 5)]
-        copies = VGroup(*[box(0.23, 0.18, torso.get_x(), torso.get_y() + 0.12, BLUE)
-                          for torso in torsos])
-        for token, torso in zip(copies, torsos):
-            token.add_updater(lambda m, torso=torso: m.move_to(torso.get_center() + UP * 0.12))
-        self.play(LaggedStart(*[GrowFromCenter(c) for c in copies], lag_ratio=0.7), run_time=2.25)
-        self.at("population patterns")
-        copies.clear_updaters(recursive=True)
-        one = person(2.08, TEAL).move_to([0, 1.45, 0])
-        self.play(FadeOut(env), FadeOut(tint), FadeOut(copies), FadeOut(heads), FadeOut(groups),
-                  FadeOut(plot), FadeOut(rule), FadeOut(dots), FadeIn(one, scale=0.6), run_time=0.82)
-        bob(one, amp=0.12, speed=2.5)
-        personal_question = label("?", 1.28, 1.64, GOLD, 65)
-        self.play(FadeIn(personal_question), run_time=0.47)
-        self.at("to test mechanism")
-        panels = TwoPanel("Edited", "Unedited control", colors=(GREEN, TEAL),
-                          width=10.6, top=2.62, bottom=-1.36, size=34)
-        for frame in (panels.left_frame, panels.right_frame):
-            frame.set_fill("#273A4C", opacity=1)
-        mice = VGroup(*[mouse(x, 0.45, c).scale(1.36) for x, c in ((-2.75, GREEN), (2.75, TEAL))])
-        branch = VGroup(arrows([TAG_X, -2.04, 0], [2.75, -1.54, 0]),
-                        arrows([TAG_X - 0.35, -2.04, 0], [-2.15, -1.53, 0]))
-        self.play(FadeOut(one), FadeOut(personal_question), GrowFromCenter(branch), run_time=0.7)
-        self.play(FadeIn(panels), run_time=0.7)
-        self.at("edit a candidate gene")
-        self.play(FadeIn(mice[0], shift=RIGHT * 0.45), run_time=0.75)
-        bob(mice[0], amp=0.16, speed=2.4)
-        self.at("unedited controls")
-        self.play(FadeIn(mice[1], shift=LEFT * 0.45), run_time=0.72)
-        bob(mice[1], amp=0.16, speed=2.4, seed=3)
-        self.play(FadeOut(linked_label), run_time=0.45)
+        self.at("divide the cutoff")
+        eq_strict = T("(1/20) ÷ 1,000,000 = 1/20,000,000", size=28, color=GREEN_CUT, weight=BOLD).move_to([-0.5, -3.28, 0])
+        ly_strict = P.pt(0, CUT_STRICT)[1]
+        cut_lbl_new = T("1 in 20,000,000 cutoff", size=24, color=GREEN_CUT, weight=BOLD).move_to([-5.25, ly_strict + 0.28, 0], aligned_edge=LEFT)
+        illus = T("illustrative", size=22, color=SLATE).move_to([5.65, ly_strict - 0.28, 0], aligned_edge=RIGHT)
+        self.play(
+            swap(eq_50k, eq_strict, run_time=0.7),
+            cut.animate.set_y(ly_strict),
+            swap(cut_lbl, cut_lbl_new, run_time=0.7),
+            FadeIn(illus),
+            run_time=2.6, rate_func=smooth,
+        )
+
+        self.at("at most")
+        any_fa = T("any false alarm: at most 1 in 20", size=24, color=GREEN_CUT, weight=BOLD).move_to([0.2, ly_strict - 0.30, 0])
+        self.play(swap(illus, any_fa, run_time=0.6), run_time=0.6)
+
+        self.at("weak real links")
+        txs, tys, _, weak_idx, _ = _trait_scan_data()
+        t_dots = plot_dots(P, txs, tys, color=SLATE, radius=0.066)
+        weak_dot = t_dots[weak_idx]
+        weak_dot.set_color(AMBER).scale(1.45)
+        new_xlabel = T("Chromosome position", 24, SLATE).move_to(P.xlabel)
+        self.play(
+            FadeOut(banner), FadeOut(eq_strict), FadeOut(any_fa),
+            swap(P.xlabel, new_xlabel, run_time=0.6),
+            ReplacementTransform(dots, t_dots),
+            run_time=1.0,
+        )
+        P.xlabel = new_xlabel
+
+        self.at("huge samples")
+        t_row1 = make_tube_row(6, TEAL, h=0.60, w=0.22, buff=0.09).move_to([-1.2, 2.30, 0])
+        b_row1 = make_tube_row(6, BLUE_GRP, h=0.60, w=0.22, buff=0.09).move_to([2.4, 2.30, 0])
+        t_row2 = make_tube_row(10, TEAL, h=0.60, w=0.22, buff=0.07).move_to([-1.2, 2.30, 0])
+        b_row2 = make_tube_row(10, BLUE_GRP, h=0.60, w=0.22, buff=0.07).move_to([2.4, 2.30, 0])
+        self.play(FadeIn(t_row1), FadeIn(b_row1), run_time=0.35)
+        self.play(
+            ReplacementTransform(t_row1, t_row2),
+            ReplacementTransform(b_row1, b_row2),
+            weak_dot.animate.move_to(P.pt(txs[weak_idx], 8.15)),
+            run_time=1.4, rate_func=smooth,
+        )
         self.finish()
 
 
-class S08Polygenic(SpokenScene):
+class S10GradTags(SpokenScene):
     def construct(self):
-        track = chromosome()
-        schem = scope()
-        self.add(track, schem)
-        self.at("adding up small effects")
-        xs = np.linspace(-5.52, 5.52, 23)
-        effects = 0.10 + 0.13 * np.sin(np.arange(len(xs)) * 1.7) ** 2
-        ticks = VGroup(*[box(0.13, 4 * e, x, -2.1 + 2 * e, YELLOW) for x, e in zip(xs, effects)])
-        amount = ValueTracker(0)
-        gauge = dial(amount, center=[0, 0.37, 0], radius=2.07, color=YELLOW, fmt="{}", scale=1)
-        gauge.remove(gauge[3])
-        face = Sector(
-            radius=2.07, angle=PI, fill_color=FILL, fill_opacity=1, stroke_width=0,
-        ).shift(UP * 0.37)
-        gauge.add_to_back(face)
-        self.play(LaggedStart(*[GrowFromEdge(b, DOWN) for b in ticks], lag_ratio=0.085), run_time=1.4)
-        streams = VGroup(*[arrows([x, -1.13, 0], [0.49 * x, 0.08, 0], color=YELLOW, width=3)
-                           for x in xs[::2]])
-        self.play(FadeIn(gauge), LaggedStart(*[GrowArrow(a) for a in streams], lag_ratio=0.08),
-                  amount.animate.set_value(sum(effects) / (len(xs) * max(effects))), run_time=2.0)
-        self.at("polygenic score")
-        name = label("Polygenic score", 0, 2.94, YELLOW, 35)
-        self.play(FadeIn(name), run_time=0.55)
-        self.at("study cohort")
-        self.play(FadeOut(gauge), FadeOut(streams), FadeOut(name), FadeOut(ticks), run_time=0.65)
-        groups = disease_crowd().shift(DOWN * 0.16)
-        outside = VGroup(*[person(0.84 + 0.16 * (i % 4), (TEAL, BLUE, TEXT, PURPLE)[i % 4])
-                           for i in range(8)])
-        outside.arrange(RIGHT, buff=0.15, aligned_edge=DOWN).scale_to_fit_width(5.15)
-        outside.move_to([3.35, 2.05, 0])
-        groups[0].set_color(TEAL)
-        groups[1].become(outside)
-        backdrops = VGroup(*[box(5.55, 1.78, x, 2.03, "#273A4C") for x in (-3.35, 3.35)])
-        self.play(FadeIn(backdrops), FadeIn(groups), run_time=0.65)
-        for group in groups:
-            crowd_drift(group)
-        self.at("studied uk biobank")
-        cohort = label("UK Biobank", -3.35, 3.32, TEAL, 35)
-        public = label("General population", 3.35, 3.32, TEXT, 35)
-        self.play(FadeIn(cohort), run_time=0.56)
-        self.at("general population")
-        self.play(FadeIn(public), run_time=0.48)
-        self.at("their scores were less precise")
-        outside_label = label("Outside study ancestry groups", 3.35, 3.34, TEXT, 28)
-        self.play(swap(public, outside_label), run_time=0.62)
-        base = VGroup(*[box(4.9, 0.42, x, -0.05, FILL) for x in (-3.35, 3.35)])
-        self.play(FadeIn(base), run_time=0.55)
-        width = ValueTracker(0.46)
-        narrow = box(0.46, 0.48, -3.35, -0.05, YELLOW)
-        wide = always_redraw(lambda: VGroup(*[
-            box(width.get_value() * w, 0.48, 3.35, -0.05, YELLOW, alpha)
-            for w, alpha in ((1.0, 0.26), (0.71, 0.36), (0.37, 0.65))
-        ]))
-        self.play(GrowFromCenter(narrow), FadeIn(wide), run_time=0.63)
-        ancestry = label("Mostly European ancestry", -3.35, -0.91, TEAL, 29)
-        self.at("mostly european ancestry")
-        self.play(FadeIn(ancestry), width.animate.set_value(4.15), run_time=2.0)
+        badge = level_badge(2)
+        stag = scope_tag("schematic")
+        txs, tys, peak_idx, _, _ = _trait_scan_data()
+        # Start full plot, then swap to native compact plot (no scaling labels < 22pt!)
+        P_big = make_gwas_plot(box=(-5.4, 5.8, -2.15, 1.25))
+        dots_big = plot_dots(P_big, txs, tys, color=SLATE, radius=0.068)
+        dots_big[peak_idx].set_color(AMBER).scale(1.45)
+        ly_big = P_big.pt(0, CUT_STRICT)[1]
+        cut_big = DashedLine([-5.4, ly_big, 0], [5.8, ly_big, 0], color=GREEN_CUT, stroke_width=4.0, dash_length=0.14)
+        cut_lbl_big = T("1 in 20,000,000 cutoff", size=24, color=GREEN_CUT, weight=BOLD).move_to([5.65, ly_big + 0.28, 0], aligned_edge=RIGHT)
+        self.add(badge, stag, P_big, dots_big, cut_big, cut_lbl_big)
+
+        self.at("graduate level what")
+        hop_badge(self, badge, 3, run_time=0.6)
+
+        self.at("nearby alleles")
+        P_sm = make_gwas_plot(box=(-2.2, 5.2, 0.12, 2.15), xlabel="Chromosome position", ylabel="Score (-log₁₀ p)",
+                              tick_size=22, label_size=22)
+        dots_sm = plot_dots(P_sm, txs, tys, color=SLATE, radius=0.052)
+        dots_sm[peak_idx].set_color(AMBER).scale(1.45)
+        ly_sm = P_sm.pt(0, CUT_STRICT)[1]
+        cut_sm = DashedLine([-2.2, ly_sm, 0], [5.2, ly_sm, 0], color=GREEN_CUT, stroke_width=3.6, dash_length=0.12)
+        scan_big = VGroup(P_big, dots_big, cut_big, cut_lbl_big)
+        scan_sm = VGroup(P_sm, dots_sm, cut_sm)
+        self.play(FadeOut(scan_big), run_time=0.30)
+        self.play(FadeIn(scan_sm), run_time=0.45)
+
+        b1 = VGroup(*[make_dna_tile(ch, w=0.68, h=0.68, stroke=AMBER if i == 2 else SLATE, size=26) for i, ch in enumerate("ATCGA")]).arrange(RIGHT, buff=0.12)
+        b2 = VGroup(*[make_dna_tile(ch, w=0.68, h=0.68, stroke=AMBER if i == 2 else SLATE, size=26) for i, ch in enumerate("GCTAG")]).arrange(RIGHT, buff=0.12)
+        blocks = VGroup(b1, b2).arrange(DOWN, buff=0.20).move_to([0.4, -1.70, 0])
+        brk = Brace(blocks, DOWN, buff=0.10, color=AMBER)
+        reg_lbl = T("region", size=28, color=AMBER, weight=BOLD).next_to(brk, DOWN, buff=0.06)
+        self.play(
+            LaggedStart(*[FadeIn(t, shift=UP * 0.1) for t in b1], lag_ratio=0.08),
+            LaggedStart(*[FadeIn(t, shift=UP * 0.1) for t in b2], lag_ratio=0.08),
+            Create(brk), FadeIn(reg_lbl),
+            run_time=1.3,
+        )
+
+        self.at("not a proven cause")
+        q_reg = T("?", size=46, color=AMBER, weight=BOLD).next_to(blocks, RIGHT, buff=0.35)
+        self.play(FadeIn(q_reg, scale=0.8), run_time=0.45)
+
+        self.at("edit a candidate")
+        self.play(FadeOut(scan_sm), FadeOut(blocks), FadeOut(brk), FadeOut(reg_lbl), FadeOut(q_reg), run_time=0.55)
+
+        def make_bar_pair(x, h_edit, h_ctrl, base_y=-1.55, w=0.82):
+            ctrl = Rectangle(width=w, height=h_ctrl, stroke_color=TEXT, stroke_width=3.2, fill_opacity=0.0)
+            ctrl.move_to([x - w * 0.80, base_y + h_ctrl / 2, 0])
+            edit = Rectangle(width=w, height=h_edit, stroke_color=TEXT, stroke_width=3.2, fill_color=TEXT, fill_opacity=0.92)
+            edit.move_to([x + w * 0.80, base_y + h_edit / 2, 0])
+            return VGroup(ctrl, edit)
+
+        base_line = Line([-4.9, -1.55, 0], [4.9, -1.55, 0], color=SLATE, stroke_width=3.0)
+        pair_one = make_bar_pair(0.0, 1.75, 1.75)
+        lc_one = T("unedited\ncontrol", size=22, color=TEXT).next_to([pair_one[0].get_x(), -1.55, 0], DOWN, buff=0.18)
+        le_one = T("edited", size=22, color=TEXT).next_to([pair_one[1].get_x(), -1.55, 0], DOWN, buff=0.18)
+        pair_lbls = VGroup(lc_one, le_one)
+        leg_c = VGroup(Square(side_length=0.24, fill_opacity=0, stroke_color=TEXT, stroke_width=2.8),
+                       T("unedited control", size=26, color=TEXT)).arrange(RIGHT, buff=0.10)
+        leg_e = VGroup(Square(side_length=0.24, fill_color=TEXT, fill_opacity=0.92, stroke_width=0),
+                       T("edited", size=26, color=TEXT)).arrange(RIGHT, buff=0.10)
+        legend = VGroup(leg_c, leg_e).arrange(RIGHT, buff=0.60).move_to([0.4, 2.35, 0])
+        self.play(Create(base_line), FadeIn(pair_one), FadeIn(pair_lbls), FadeIn(legend), run_time=0.8)
+
+        self.at("several lines")
+        pair_left = make_bar_pair(-3.2, 1.75, 1.75)
+        pair_right = make_bar_pair(3.2, 1.75, 1.75)
+        self.play(
+            FadeOut(pair_lbls),
+            FadeIn(pair_left, shift=RIGHT * 0.25),
+            FadeIn(pair_right, shift=LEFT * 0.25),
+            run_time=0.85,
+        )
+        pairs3 = VGroup(pair_left, pair_one, pair_right)
+
+        self.at("repeatable shift")
+        pairs3_up = VGroup(
+            make_bar_pair(-3.2, 3.05, 1.75),
+            make_bar_pair(0.0, 2.95, 1.68),
+            make_bar_pair(3.2, 3.12, 1.78),
+        )
+        sup_lbl = T("Supports a cause", size=34, color=TEXT, weight=BOLD).move_to([0.0, -2.35, 0])
+        self.play(Transform(pairs3, pairs3_up), FadeIn(sup_lbl, shift=UP * 0.1), run_time=1.3)
+
+        self.at("no shift")
+        pair_eq = make_bar_pair(0.0, 1.75, 1.75)
+        inc_lbl = T("Inconclusive", size=34, color=TEXT, weight=BOLD).move_to([0.0, -2.35, 0])
+        self.play(
+            FadeOut(pairs3[0]),
+            FadeOut(pairs3[2]),
+            Transform(pairs3[1], pair_eq),
+            swap(sup_lbl, inc_lbl, run_time=0.6),
+            run_time=0.8,
+        )
         self.finish()
 
 
-def c4_region():
-    return VGroup(chromosome(), region(), label("C4A (2016)", TAG_X, -3.10, GOLD, 34))
-
-
-class S09UnlockedHuman(SpokenScene):
+class S11GradConfound(SpokenScene):
     def construct(self):
-        track = chromosome()
-        world = height_world()
-        crowd_drift(world[3])
-        self.add(track, scope())
-        self.at("used carefully")
-        self.play(FadeIn(world, scale=0.87), run_time=2.4)
-        self.at("study scanned up to")
-        extra = VGroup()
-        for i, x in enumerate(np.linspace(-5.54, 5.54, 33)):
-            extra.add(person(0.30 + 0.11 * bell(x * 0.5), (TEAL, BLUE, TEXT)[i % 3])
-                      .move_to([x, 0.65, 0]))
-        self.play(LaggedStart(*[FadeIn(p, shift=UP * 0.19) for p in extra], lag_ratio=0.07),
-                  run_time=2.3)
-        crowd_drift(extra)
-        self.at("million people")
-        study = label("Up to 5.4 million people · 2022", 0, -0.27, TEAL, 33)
-        self.play(FadeIn(study), run_time=0.62)
-        self.at("it listed")
-        variants = VGroup(*[box(0.044, 0.28 + 0.42 * abs(np.sin(i * 2.1)), x,
-                                TRACK_Y + 0.58, YELLOW)
-                            for i, x in enumerate(np.linspace(-5.78, 5.78, 101))])
-        self.play(LaggedStart(*[GrowFromEdge(v, DOWN) for v in variants], lag_ratio=0.08), run_time=1.24)
-        self.at("independent variants")
-        variants_label = label("12,111 height variants", 0, -3.1, YELLOW, 33)
-        self.play(FadeIn(variants_label), run_time=0.6)
-        self.at("in 2016")
-        c4 = c4_region()
-        self.play(FadeOut(world), FadeOut(extra), FadeOut(variants), FadeOut(study), FadeOut(variants_label),
-                  GrowFromCenter(c4[1]), run_time=1.05)
-        c4_context = box(8.9, 2.5, TAG_X - 0.30, 0.06, "#273A4C")
-        zoom = VGroup(*[box(0.08, 1.15, x, 0.06, GOLD if i == 4 else BLUE, 0.80)
-                        for i, x in enumerate(np.linspace(TAG_X - 3.25, TAG_X + 2.65, 9))])
-        tether = Line([TAG_X, -2.08, 0], [TAG_X, -1.19, 0], color=GOLD, stroke_width=5)
-        self.play(FadeIn(c4[2]), Create(tether), run_time=0.6)
-        self.play(FadeIn(c4_context), GrowFromPoint(zoom, [TAG_X, -1.18, 0]), run_time=2.75)
-        self.at("c for a gene")
-        self.play(zoom[4].animate.stretch(2.3, 0).set_opacity(1), run_time=1.2)
-        self.at("predicted to raise")
-        self.play(FadeOut(c4_context), FadeOut(zoom), FadeOut(tether), run_time=0.4)
-        headings = VGroup(label("Predicted C4A expression", -3.12, 2.74, BLUE, 34),
-                          label("Schizophrenia risk", 3.12, 2.74, YELLOW, 34))
-        expression = arrows([-3.12, -1.13, 0], [-3.12, 2.00, 0], BLUE, 47)
-        risk = arrows([3.12, -1.13, 0], [3.12, 0.85, 0], YELLOW, 47)
-        self.play(GrowArrow(expression), run_time=0.9)
-        self.play(FadeIn(headings[0]), run_time=0.45)
-        self.at("associated with higher")
-        self.play(GrowArrow(risk), run_time=0.85)
-        self.play(FadeIn(headings[1]), run_time=0.47)
+        badge = level_badge(3)
+        stag = scope_tag("schematic")
+        txs, tys, peak_idx, _, mimic_idxs = _trait_scan_data()
+        ys_bias = tys.copy()
+        for idx, h in zip(mimic_idxs, (7.85, 7.65, 7.55)):
+            ys_bias[idx] = h
+
+        P = make_gwas_plot(box=(-5.4, 5.8, -2.35, 1.00))
+        dots = plot_dots(P, txs, ys_bias, color=SLATE, radius=0.068)
+        dots[peak_idx].set_color(AMBER).scale(1.45)
+        ly_strict = P.pt(0, CUT_STRICT)[1]
+        cut = DashedLine([-5.4, ly_strict, 0], [5.8, ly_strict, 0], color=GREEN_CUT, stroke_width=4.0, dash_length=0.14)
+        # Put cutoff label UNDER left side of line, well clear of mimic dots above the line
+        cut_lbl = T("1 in 20,000,000 cutoff", size=22, color=GREEN_CUT, weight=BOLD).move_to([-5.25, ly_strict - 0.32, 0], aligned_edge=LEFT)
+
+        t_pats = ["diag", "diag", "diag", "diag", "diag", "dots"]
+        b_pats = ["dots", "dots", "dots", "dots", "dots", "diag"]
+        t_tubes = make_tube_row(6, TEAL, h=0.84, w=0.30, buff=0.14, patterns=None).move_to([-1.4, 2.25, 0])
+        b_tubes = make_tube_row(6, BLUE_GRP, h=0.84, w=0.30, buff=0.14, patterns=None).move_to([2.4, 2.25, 0])
+        t_lbl = T("with trait", size=24, color=TEAL, weight=BOLD).next_to(t_tubes, UP, buff=0.12)
+        b_lbl = T("without trait", size=24, color=BLUE_GRP, weight=BOLD).next_to(b_tubes, UP, buff=0.12)
+        self.add(badge, stag, P, dots, cut, cut_lbl, t_tubes, b_tubes, t_lbl, b_lbl)
+
+        self.at("differ in ancestry")
+        t_striped = make_tube_row(6, TEAL, h=0.84, w=0.30, buff=0.14, patterns=t_pats).move_to([-1.4, 2.25, 0])
+        b_striped = make_tube_row(6, BLUE_GRP, h=0.84, w=0.30, buff=0.14, patterns=b_pats).move_to([2.4, 2.25, 0])
+        self.play(ReplacementTransform(t_tubes, t_striped), ReplacementTransform(b_tubes, b_striped), run_time=1.0)
+
+        self.at("mimic trait links")
+        rings = VGroup(*[Circle(radius=0.15, stroke_color=TEXT, stroke_width=3.0).move_to(dots[i]) for i in mimic_idxs])
+        self.play(LaggedStart(*[Create(r) for r in rings], lag_ratio=0.18), run_time=1.0)
+
+        self.at("comparing within")
+        diag_grp = VGroup(*[t_striped[i] for i in range(5)], b_striped[5])
+        dots_grp = VGroup(t_striped[5], *[b_striped[i] for i in range(5)])
+        self.play(
+            FadeOut(t_lbl), FadeOut(b_lbl),
+            diag_grp.animate.arrange(RIGHT, buff=0.12).move_to([-1.4, 2.25, 0]),
+            dots_grp.animate.arrange(RIGHT, buff=0.12).move_to([2.4, 2.25, 0]),
+            run_time=1.6,
+        )
+        dot_anims = [dots[i].animate.move_to(P.pt(txs[i], tys[i])) for i in mimic_idxs]
+        self.play(FadeOut(rings), *dot_anims, run_time=1.6)
+
+        self.at("shared surroundings")
+        surr_box = RoundedRectangle(corner_radius=0.12, width=1.95, height=1.10, stroke_color=PURPLE,
+                                    stroke_width=3.5, fill_color=PURPLE, fill_opacity=0.28)
+        surr_box.move_to(VGroup(diag_grp[0], diag_grp[1], diag_grp[2], diag_grp[3]).get_center())
+        surr_lbl = T("shared surroundings", size=24, color=PURPLE, weight=BOLD).next_to(surr_box, UP, buff=0.10)
+        self.play(FadeIn(surr_box), FadeIn(surr_lbl), run_time=1.0)
+
+        self.at("never one")
+        single = make_tube(TEAL, h=1.05, w=0.38, pattern="diag").move_to([4.65, 2.05, 0])
+        q_ind = T("?", size=42, color=AMBER, weight=BOLD).next_to(single, RIGHT, buff=0.18)
+        self.play(FadeIn(single, shift=DOWN * 0.16), FadeIn(q_ind), run_time=0.8)
         self.finish()
 
 
-class S10UnlockedWild(SpokenScene):
+class S12GradEnabled(SpokenScene):
     def construct(self):
-        track, tagged, c4 = c4_region()
-        subject = mouse(-3.2, 0.67)
-        self.add(track, tagged, c4, scope())
-        self.at("losing c4")
-        self.play(FadeIn(subject, shift=UP * 0.25), run_time=0.78)
-        c4_loss = label("C4 loss in mice", TAG_X, -3.10, GOLD, 32)
-        self.play(swap(c4, c4_loss), run_time=0.63)
-        bob(subject, amp=0.17, speed=2.7)
-        self.at("reduced synapse pruning")
-        drop = arrows([3.12, 1.76, 0], [3.12, -0.77, 0], BLUE, 43)
-        self.play(GrowArrow(drop), run_time=1.0)
-        pruning = label("Less synapse pruning", 3.12, 2.52, BLUE, 34)
-        thalamus = label("Mouse visual thalamus", 3.12, -1.27, TEAL, 29)
-        self.play(FadeIn(pruning), FadeIn(thalamus), run_time=0.59)
-        self.at("testable hypothesis")
-        candidate = arrows([TAG_X, -2.0, 0], [2.5, -1.62, 0], GREEN, 6)
-        self.play(GrowArrow(candidate), run_time=1.12)
-        self.at("in 2023")
-        flock = VGroup(*[finch(1.65, (TEAL, BLUE)[i % 2], length)
-                         for i, length in enumerate((0.44, 0.72, 0.57, 0.91, 0.67, 0.83))])
-        flock.arrange(RIGHT, aligned_edge=DOWN, buff=0.30).scale_to_fit_width(11.75)
-        flock.move_to([0, 1.56, 0])
-        self.play(FadeOut(drop), FadeOut(pruning), FadeOut(thalamus), FadeOut(candidate),
-                  FadeOut(tagged), FadeOut(c4_loss), ReplacementTransform(subject, flock), run_time=1.3)
-        crowd_drift(flock, amplitude=0.22)
-        self.at("analyzed 3")
-        study = label("3,955 finch genomes · 2023", 0, 3.12, GOLD, 35)
-        self.play(FadeIn(study), run_time=0.65)
-        self.at("six large effect loci")
-        peaks = VGroup(*[box(0.21, h, x, -2.13 + h / 2, YELLOW)
-                         for x, h in zip((-5.02, -3.47, -1.68, 0.42, 2.28, 4.88),
-                                         (0.68, 0.81, 0.67, 0.93, 0.74, 0.60))])
-        self.play(LaggedStart(*[GrowFromEdge(p, DOWN) for p in peaks], lag_ratio=0.25), run_time=1.20)
-        self.at("explained 45")
-        width, center_y = 11.12, -0.29
-        left = -width / 2
-        frame = box(width, 0.63, 0, center_y, FILL, opacity=0.30, stroke=2)
-        part = Rectangle(width=width * FINCH_SHARE, height=0.57, stroke_width=0,
-                         fill_color=YELLOW, fill_opacity=1)
-        part.move_to([left + width * FINCH_SHARE / 2, center_y, 0])
-        self.play(FadeIn(frame), GrowFromEdge(part, LEFT), run_time=0.90)
-        share_label = label(f"{FINCH_SHARE:.0%}", part.get_x(), -0.89, YELLOW, 35)
-        self.play(FadeIn(share_label), run_time=0.35)
-        self.at("medium ground finch")
-        finch_label = label("Medium ground finch", 0, 3.12, TEAL, 35)
-        self.play(swap(study, finch_label), run_time=0.6)
-        self.at("leaving most unassigned")
-        rest = label("Unassigned", width * FINCH_SHARE / 2, -0.89, TEXT, 31)
-        self.play(FadeIn(rest), run_time=0.52)
-        self.at("genome scans turn traits")
-        self.play(FadeOut(frame), FadeOut(part), FadeOut(rest), FadeOut(share_label),
-                  FadeOut(finch_label), FadeOut(flock), run_time=0.60)
-        routes = VGroup(*[arrows([x, -1.08, 0], [target, 1.73, 0], GREEN, 9)
-                          for x, target in ((-3.47, -4.50), (0.42, 0), (2.28, 4.50))])
-        self.play(LaggedStart(*[GrowArrow(r) for r in routes], lag_ratio=0.34), run_time=2.0)
-        self.at("point experiments")
-        self.play(FadeIn(label("Follow-up experiments", 0, 2.48, GREEN, 38)), run_time=0.66)
+        badge = level_badge(3)
+        stag = scope_tag("schematic")
+        txs, tys, peak_idx, _, _ = _trait_scan_data()
+        # Native compact Plot (shifted clear of 'Graduate' badge, labels >= 22pt!)
+        P = make_gwas_plot(box=(-2.2, 5.2, -0.30, 1.90), xlabel="Chromosome position", ylabel="Score (-log₁₀ p)",
+                           tick_size=22, label_size=22)
+        dots = plot_dots(P, txs, tys, color=SLATE, radius=0.056)
+        dots[peak_idx].set_color(AMBER).scale(1.45)
+        ly_strict = P.pt(0, CUT_STRICT)[1]
+        cut = DashedLine([-2.2, ly_strict, 0], [5.2, ly_strict, 0], color=GREEN_CUT, stroke_width=3.6, dash_length=0.12)
+        self.add(badge, stag, P, dots, cut)
+
+        self.at("polygenic scores")
+        # Schematic polygenic score dial gauge (no percentage readout; neutral TEXT/SLATE)
+        g_center = np.array([-3.0, -2.55, 0])
+        g_r = 0.88
+        arc_bg = Arc(radius=g_r, start_angle=PI, angle=-PI, color=SLATE, stroke_width=9, stroke_opacity=0.35).move_arc_center_to(g_center)
+        arc_ticks = VGroup(*[
+            Line(
+                g_center + np.array([np.cos(a) * (g_r - 0.14), np.sin(a) * (g_r - 0.14), 0]),
+                g_center + np.array([np.cos(a) * (g_r + 0.10), np.sin(a) * (g_r + 0.10), 0]),
+                color=SLATE, stroke_width=2.6,
+            )
+            for a in np.linspace(PI, 0, 7)
+        ])
+        arc_ticks.layout_ok = True
+        p_val = ValueTracker(0.18)
+        needle = always_redraw(lambda: Line(
+            g_center,
+            g_center + np.array([
+                np.cos(PI * (1 - p_val.get_value())) * (g_r - 0.12),
+                np.sin(PI * (1 - p_val.get_value())) * (g_r - 0.12),
+                0,
+            ]),
+            color=TEXT, stroke_width=4.5,
+        ))
+        hub = Dot(g_center, radius=0.09, color=TEXT)
+        g_lbl = T("polygenic score", size=24, color=TEXT, weight=BOLD).next_to(g_center, DOWN, buff=0.22)
+        d = VGroup(arc_bg, arc_ticks, needle, hub, g_lbl)
+
+        # Animated SLATE tick-dots flowing from scan spots to the gauge (no static lines crossing x-axis text)
+        src_idxs = (10, 35, 70, 105, 125)
+        pulses = VGroup(*[Dot(dots[i].get_center(), radius=0.065, color=SLATE) for i in src_idxs])
+        tgt_angles = np.linspace(PI * 0.85, PI * 0.15, len(src_idxs))
+        targets = [g_center + np.array([np.cos(a) * g_r, np.sin(a) * g_r, 0]) for a in tgt_angles]
+        self.play(FadeIn(d), run_time=0.45)
+        self.add(pulses)
+        self.play(
+            *[pulses[k].animate(path_arc=0.35).move_to(targets[k]) for k in range(len(src_idxs))],
+            p_val.animate.set_value(0.66),
+            run_time=0.95,
+        )
+        self.play(FadeOut(pulses), run_time=0.2)
+
+        self.at("gene editing")
+        # Scissors right beside the AMBER candidate dot in neutral TEXT (never reusing AMBER)
+        sc_b1 = Line([-0.24, -0.16, 0], [0.24, 0.16, 0], color=TEXT, stroke_width=3.2)
+        sc_b2 = Line([-0.24, 0.16, 0], [0.24, -0.16, 0], color=TEXT, stroke_width=3.2)
+        sc_h1 = Circle(radius=0.10, stroke_color=TEXT, stroke_width=2.6).move_to([-0.31, -0.19, 0])
+        sc_h2 = Circle(radius=0.10, stroke_color=TEXT, stroke_width=2.6).move_to([-0.31, 0.19, 0])
+        sc_pic = VGroup(sc_b1, sc_b2, sc_h1, sc_h2).next_to(dots[peak_idx], RIGHT, buff=0.20)
+        sc_lbl = T("gene editing", size=24, color=TEXT, weight=BOLD).next_to(sc_pic, RIGHT, buff=0.14)
+        sc_grp = VGroup(sc_pic, sc_lbl)
+        self.play(FadeIn(sc_grp, shift=LEFT * 0.12), run_time=0.7)
+
+        self.at("biological pathways")
+        # Neutral TEXT/SLATE pathway network (never reusing reserved BLUE_GRP)
+        n_pos = [[-0.60, 0.16, 0], [0.0, 0.38, 0], [0.60, 0.12, 0], [-0.28, -0.26, 0], [0.32, -0.26, 0]]
+        nodes = VGroup(*[Dot(p, radius=0.11, color=TEXT) for p in n_pos])
+        edges = VGroup(*[
+            DashedLine(n_pos[a], n_pos[b], color=SLATE, stroke_width=2.2, dash_length=0.06)
+            for a, b in ((0, 1), (1, 2), (0, 3), (3, 4), (4, 2), (1, 4))
+        ])
+        pw_pic = VGroup(edges, nodes)
+        pw_lbl = T("candidate pathways", size=24, color=TEXT, weight=BOLD).next_to(pw_pic, DOWN, buff=0.14)
+        pw_grp = VGroup(pw_pic, pw_lbl).move_to([2.4, -2.25, 0])
+        self.play(FadeIn(pw_grp, shift=UP * 0.14), run_time=0.7)
+
+        self.wait(0.6)
+        self.play(FadeOut(d), FadeOut(sc_grp), FadeOut(pw_grp), run_time=0.4)
         self.finish()
 
 
-class S11End(EndCard):
-    LINE = "Genome scans flag regions linked to a trait, not proven causes."
+class S13Close(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        stag = scope_tag("schematic")
+        rungs = [
+            dict(level="Grade 7"),
+            dict(level="High school"),
+            dict(level="College"),
+            dict(level="Graduate"),
+        ]
+        # Give text_w=6.2 so every rung title fits at >= 22pt with zero shrinking!
+        lad = HopLadder(rungs, here=3, x=-5.85, y_bottom=-2.45, spacing=1.35, text_w=6.2, hex_h=0.68,
+                        level_size=22, title_size=22, note_size=22)
+
+        txs, tys, peak_idx, _, _ = _trait_scan_data()
+        P = make_gwas_plot(box=(1.6, 6.4, -1.65, 1.55), xlabel="Chromosome position", ylabel="Score (-log₁₀ p)",
+                           tick_size=22, label_size=22)
+        dots = plot_dots(P, txs, tys, color=SLATE, radius=0.052)
+        dots[peak_idx].set_color(AMBER).scale(1.45)
+        ly_strict = P.pt(0, CUT_STRICT)[1]
+        cut = DashedLine([1.6, ly_strict, 0], [6.4, ly_strict, 0], color=GREEN_CUT, stroke_width=3.5, dash_length=0.12)
+        q_peak = T("?", size=34, color=AMBER, weight=BOLD).next_to(dots[peak_idx], UP, buff=0.10)
+        scan = VGroup(P, dots, cut, q_peak)
+
+        self.add(badge, stag, scan)
+        self.play(ReplacementTransform(badge, lad), run_time=0.8)
+
+        self.at("gwas")
+        self.play(FadeIn(lad.fill(0, "Scan thousands of genomes for patterns")), run_time=0.55)
+        self.at("many")
+        self.play(FadeIn(lad.fill(1, "Count alleles across every chromosome")), run_time=0.55)
+        self.at("flag")
+        self.play(FadeIn(lad.fill(2, "Stricter cutoffs reduce false alarms")), run_time=0.55)
+        self.at("regions")
+        self.play(FadeIn(lad.fill(3, "Controls test candidate causes")), run_time=0.55)
+        self.finish()
+
+
+class S14End(EndCard):
+    LINE = "GWAS compares many genomes to flag DNA regions linked to a trait, not proven causes."
