@@ -1,0 +1,377 @@
+import React from "react";
+import { CountdownRing, EndCard, Illustration, SceneFrame, easeInOutCubic, progress, useScene, type SceneMap } from "../../engine/src";
+
+const bg="#29303C", white="#F8FAFC", gray="#CBD5E1", teal="#2DD4BF", gold="#FBBF24";
+const colors=["#93C5FD","#C4B5FD","#FDBA99"];
+const range=(n:number)=>Array.from({length:n},(_,i)=>i);
+const move=(f:number,start:number,len=16)=>easeInOutCubic(progress(f,start,len));
+const box=(left:number,top:number,width:number,height:number):React.CSSProperties=>({position:"absolute",left,top,width,height,boxSizing:"border-box"});
+function label(text:string,x:number,y:number,size=56,color=white,weight=700){
+  return <div data-safe-check="true" style={{position:"absolute",left:x,top:y,transform:"translate(-50%,-50%)",whiteSpace:"pre",textAlign:"center",lineHeight:1.15,fontSize:size,fontWeight:weight,color}}>{text}</div>;
+}
+const example=label("made-up example",960,93,40,gray,500);
+const canvas= (nodes:React.ReactNode)=><svg style={box(0,0,1920,1080)}>{nodes}</svg>;
+
+// Use a 480 × 270 coordinate system for the supplied landscape masters.
+function art(name:string,x:number,y:number,k:number,w:number,next?:string,cue=0){
+  const frame:React.CSSProperties=name==="open_book"
+    ? {WebkitMaskImage:"linear-gradient(to right,black 93%,transparent)"}
+    : {borderRadius:Math.min(42,14*k),boxShadow:"0 0 0 3px #94A3B8"};
+  return <div style={{...box(x,y,w,270*k),overflow:"hidden",...frame}}>
+    <Illustration fullBleed width={480*k} height={270*k} crossFadeFrames={6}
+      poses={[{src:name+".png"},...(next?[{src:next+".png",atFrame:cue}]:[])]}/>
+  </div>;
+}
+function phone(x:number,y:number,k:number,sent=-1,partner=true){
+  return <>
+    {art("rosa_phone_closeup",x,y,k,k*282)}
+    <div style={{...box(x+172*k,y+30*k,0,0),transform:"rotate(5.8deg)"}}>
+      {partner&&label("Partner",0,k*13,38)}
+      <div style={{...box(-27*k,89*k,54*k,k*11),borderRadius:50,border:"3px solid "+gray}}/>
+      {sent>=0&&<div style={{...box((-22+14*sent)*k,(90-36*sent)*k,35*k,(9+10*sent)*k),background:white,borderRadius:"26px 26px 4px 26px"}}/>}
+    </div>
+  </>;
+}
+function s01(){
+  const {frame:f,at}=useScene();
+  const adult=f>=at("rosa age 25"),close=f>=at("text"),ask=f>=at("is the first");
+  const zoom=move(f,at("after"),40), k=2.62+.12*zoom;
+  return <SceneFrame>
+    {art("rosa_baby_crawling",56-16*zoom,238,k,900+16*zoom,"rosa_baby_reaching",at("crawls"))}
+    {adult&&(close?phone(1100,238,2.74,-1,f>=at("partner")):art("rosa_adult_hover",1100,238,2.74,773))}
+    {example}
+    {ask?label("?",1030,600,162):<>
+      {label(f>=at("age 1")&&f<at("1",{end:true})?"Rosa, age 1":"Rosa",456,184,66)}
+      {adult&&label(f>=at("age 25")&&f<at("25",{end:true})?"Rosa, age 25":"Rosa",1470,151,62)}
+    </>}
+  </SceneFrame>;
+}
+
+function s02(){
+  const {frame:f,at}=useScene();
+  const lift=move(f,at("lasting"),13),draw=move(f,at("bond"),50);
+  if(f<at("researchers"))return <SceneFrame>
+    {lift===1&&<div style={{opacity:move(f,at("lasting")+13,7)}}>
+      {art("rosa_baby_reaching",404,184,3.04,1112)}
+      {label("made-up example",960,950,38,gray,500)}
+      {f>=at("bond")&&label("Lasting emotional\nbond",751,460,46)}
+      {canvas(<path d="M851 594 Q865 472 940 611" stroke={white} fill="none" strokeWidth={4} strokeLinecap="round" pathLength={1} strokeDasharray={1} strokeDashoffset={1-draw}/>)}
+    </div>}
+    {label("Attachment",960,540-431*lift,124-34*lift)}
+  </SceneFrame>;
+  const away=move(f,at("short separation"),24),back=move(f,at("reunion"),13);
+  const outcomes=f>=at("short separation"),second=f>=at("separation");
+  return <SceneFrame>
+    {label("Attachment to this caregiver",960,176,64,gray)}
+    {f>=at("secure")&&label("Secure",505,372,80)}
+    {f>=at("insecure")&&label("Insecure",1400,372,80)}
+    {f>=at("watching")&&<>
+      {canvas(<>
+        <path d="M960 320 V960" stroke={gray} opacity={.38} strokeWidth={3}/>
+        {[505,1400,1400].map((x,i)=>{
+          const y=i===2?833:578;
+          const baby=x-138+(i===0?42*back:i===2?45*back:-48*back);
+          const large=x+60+208*away*(1-back);
+          return <g key={i} opacity={i===2&&!second?0:1}>
+            <circle cx={large} cy={y} r={79} fill={gray}/>
+            <circle cx={baby} cy={y+34} r={41} fill={gray}/>
+            {i===2&&<path transform={`translate(${baby+Math.sin(f)*2} ${y+34})`} d="M-54 -22 q-12 11 -4 22 t-4 22 M54 -22 q12 11 4 22 t4 22" fill="none" stroke={white} strokeWidth={4} strokeLinecap="round"/>}
+          </g>;
+        })}
+      </>)}
+      {outcomes&&<>
+        {label("Calms",505,750,58)}
+        {label("Example",1068,578,36,gray)}
+        {label("May avoid or resist comfort",1400,712,44)}
+        {second&&label("Example",1068,833,36,gray)}
+      </>}
+    </>}
+  </SceneFrame>;
+}
+
+const descriptions=["Trust easily","Keep distance","Worry about\nbeing left"];
+function texture(i:number){
+  return i===1?"repeating-linear-gradient(120deg,transparent 0 12px,#29303C77 12px 18px)":i===2?"radial-gradient(#29303C99 3px, transparent 4px) 0 0 / 18px 18px":"none";
+}
+function band(y:number,baby=false,frame=false){
+  return <>
+    {frame&&<div style={{...box(174,y-85,1252,320),border:"5px solid "+white,borderRadius:24}}/>}
+    {label(baby?"Infants in U.S. studies":"Single-choice readers",800,y,52)}
+    {[470,336,232].map((width,i)=><div key={i} style={{...box([245,754,1128][i],y+64,width,118),borderRadius:["50% 39% 44% 38%","42% 55% 36% 48%","45% 35% 55% 45%"][i],background:texture(i),backgroundColor:colors[i]}}/>)}
+  </>;
+}
+function brace(){
+  return <>
+    {canvas(<path d="M1450 285 q45 0 45 55 v155 q0 45 38 45 q-38 0 -38 45 v155 q0 55 -45 55" stroke={gray} strokeWidth={5} fill="none"/>)}
+    {label("Similar\nmix",1680,540,58,gray)}
+  </>;
+}
+function paper(x:number,y:number,open:number,date=false){
+  const width=610+226*open;
+  return <div style={{...box(x-width/2,y-311,width,622),background:gray,borderRadius:10,boxShadow:"-10px 12px #8593a6,-20px 23px #586478"}}>
+    <div style={{...box(36,54,width-72,510),borderTop:"9px double "+bg,borderBottom:"5px solid "+bg}}/>
+    {date&&label("Hazan & Shaver · 1985 quiz",width/2,130,38,bg)}
+    <div style={{opacity:open}}>{label("Love quiz",width/2,218,93,bg,800)}</div>
+    {range(3).map(i=><div key={i} style={{...box(45+i*(width-72)/3,316,(width-130)/3,189),borderTop:"5px solid "+bg,borderBottom:"4px solid "+bg,background:"repeating-linear-gradient(0deg,transparent 0 28px,#29303C66 28px 31px)"}}/>)}
+    <div style={{...box(0,0,width,622),background:"linear-gradient(90deg,transparent 45%,#29303C24 49.9%,#ffffff66 50%,transparent 55%)"}}/>
+  </div>;
+}
+function s03(){
+  const {frame:f,at}=useScene();
+  const fold=move(f,at("love quiz"),17),shift=move(f,at("analyzed"),16),pick=move(f,at("fit"),26);
+  const slips=f>=at("three descriptions"),mix=f>=at("mix of answers"),infants=f>=at("babies");
+  if(mix)return <SceneFrame>
+    {band(459-227*move(f,at("looked"),24))}
+    {infants&&<>{band(691,true)}{brace()}</>}
+    {label("Schematic",960,966,38,gray)}
+  </SceneFrame>;
+  return <SceneFrame>
+    {!slips&&paper(960-423*shift,526,fold,f>=at("in 1985")&&f<at("researchers"))}
+    {slips&&descriptions.map((t,i)=><div key={i} style={{...box(108+i*580,122,544,405),background:white,borderRadius:14,overflow:"hidden"}}>
+      <div style={{...box(0,0,544,55),background:texture(i),backgroundColor:colors[i]}}/>
+      {label(t,272,215,54,bg)}
+    </div>)}
+    {f>=at("620")&&canvas(<>{range(620).map(i=>{
+      const t=move(f,at("620")+i%11,17),col=i%31,row=Math.floor(i/31);
+      const chosen=i===15&&slips;
+      return <circle key={i} cx={slips?960+(col-15)*19:950+t*(110+col*23)} cy={slips?594+row*19-(chosen?145*pick:0):550+(row-9.5)*25*t} r={chosen?8+13*pick:slips?7:9} fill={chosen&&pick>.6?bg:gray}/>;
+    })}</>)}
+    {f>=at("620")&&f<at("replies",{end:true})&&label("620 replies",1410,187,68)}
+    {f>=at("aged")&&f<at("82",{end:true})&&label("Ages 14 to 82",1410,187,64)}
+  </SceneFrame>;
+}
+function s04(){
+  const {frame:f,at}=useScene();
+  const pull=move(f,at("readers"),20),show=move(f,at("show a resemblance"),16),lift=move(f,at("it cant"),18);
+  const stream=f>=at("chose")&&f<at("describing");
+  return <SceneFrame>
+    {stream?<><div style={{...box(330,313,1220,470),border:"5px solid "+white,borderRadius:22}}/>
+      {canvas(<>
+        <path d="M130 350 H490 L550 706 H190Z" fill={gray}/><path d="M310 350 L370 706" stroke={bg} strokeWidth={4}/>
+        {range(48).map(i=>{
+          const t=move(f,at("chose")+i%18,24);
+          return <circle key={i} cx={355+(435+i%8*93)*t} cy={408+i%6*51+30*Math.sin(i*2+t*5)} r={14} fill={white}/>;
+        })}
+      </>)}</>:band(232+pull*224-show*224-41*lift,false,pull===1)}
+    {f<at("readers")&&<>{band(691,true)}{brace()}</>}
+    {f>=at("at one")&&f<at("it cant")&&label(f<at("snapshot")?"One moment":"Snapshot",800,287-193*show,47,gray)}
+    {show>.5&&<>{band(691+56*lift,true)}{!lift&&brace()}</>}
+    {f>=at("baby bond")&&<>
+      {canvas(<path d="M570 674 V462 l-24 30 M570 462 l24 30 M524 604 L616 534" fill="none" stroke={white} strokeWidth={8} strokeLinecap="round"/>)}
+      {label("Cannot show cause",1005,568,60)}
+    </>}
+    {!stream&&label("Schematic",1648,962,38,gray)}
+  </SceneFrame>;
+}
+
+function s05(){
+  const {frame:f,at}=useScene();
+  const study=f>=at("one team"),group=f>=at("60"),talk=f>=at("interviewed");
+  const travel=move(f,at("follow"),62),stretch=move(f,at("twenty years"),24);
+  const found=move(f,at("50"),29),crop=move(f,at("interviewed"),17);
+  const start=study?605-169*stretch:330,end=study?1315+169*stretch:1590;
+  let heading=f>=at("not what")?"Cannot show cause":f>=at("follow")?"Same people":"Does the pattern last?";
+  if(study)heading=f<at("60")?"":f<at("babies",{end:true})?"60 babies":
+    f>=at("12")&&f<at("old",{end:true})?"12 months":
+    f>=at("twenty years")&&f<at("twenty years later",{end:true})?"20 years later":
+    f>=at("50")&&f<at("again",{end:true})?"50 found again":
+    f>=at("21")&&f<at("21",{end:true})?"Around age 21":"";
+  return <SceneFrame>
+    {heading&&label(heading,960,192,76)}
+    {canvas(<>
+      {!talk&&<path d={`M${start} ${group?796:540} H${end}`} stroke={gray} strokeWidth={5}/>}
+      {group?range(60).map(i=>{
+        const dx=(i%10-4.5)*62,dy=(Math.floor(i/10)-2.5)*76;
+        const x=start+dx+(end-start)*(i<50?found:0);
+        return <g key={i}>
+          {!talk&&<circle cx={start+dx} cy={540+dy} r={23} stroke={gray} strokeWidth={3} fill={bg} opacity={.32}/>}
+          {(i<50||!found)&&<g transform={`translate(${x+(506-end+.24*dx)*crop} ${540+dy+crop*(45+.24*dy)})`} opacity={i<50?1:1-found}>
+            <circle r={23+6*crop} fill={gray}/>
+            {!i&&!talk&&<path d="M0 -24 V-4" stroke={white} strokeWidth={10}/>}
+          </g>}
+        </g>;
+      }):<>
+        <circle cx={start} cy={540} r={78} stroke={white} strokeWidth={6} fill={bg}/>
+        <path d={`M${start} 462 v36`} stroke={white} strokeWidth={10}/>
+        <g transform={`translate(${start+(end-start)*(study?0:travel)} 540)`}>
+          <circle r={80} fill={gray}/><path d="M0 -80 v40" stroke={white} strokeWidth={16}/>
+        </g>
+      </>}
+    </>)}
+    {!talk&&f>=at("what came")&&<>{label("Earlier",start,867,52,gray)}{label("Later",end,867,52,gray)}</>}
+    {talk&&crop===1&&<>
+      {f>=at("childhood")&&<>
+        {canvas(<path d="M1060 412 H1690 Q1770 412 1770 492 V610 Q1770 690 1690 690 H1180 L1030 782 L1068 690 Q980 690 980 610 V492 Q980 412 1060 412" fill={white}/>)}
+        {label("Childhood with parents",1375,551,53,bg)}
+      </>}
+    </>}
+  </SceneFrame>;
+}
+function prompt(options:boolean,answer=false,sub=true){
+  return <>
+    {label(answer?"If you picked most":"How many kept their category?",960,231,88)}
+    {sub&&label(answer?"That matches this group":"Secure or insecure",960,337,56,gray,500)}
+    {options&&["Most","About half","Few"].map((t,i)=><div key={i} style={{...box(161+i*550,492,498,182),border:"4px solid "+gray,borderRadius:38,opacity:answer&&i?.38:1}}>
+      {label(t,245,87,64)}
+      {answer&&!i&&<div style={{...box(156,140,178,8),background:teal}}/>}
+    </div>)}
+  </>;
+}
+function s06(){
+  const {frame,at}=useScene();
+  return <SceneFrame>{prompt(frame>=at("most"),false,frame>=at("secure"))}</SceneFrame>;
+}
+function s07_hold(){
+  return <SceneFrame>{prompt(true)}<div style={{transform:"scaleX(-1)",...box(0,0,1920,1080)}}>
+    <CountdownRing x={863} y={757} size={194} strokeWidth={8} direction="drain" color={white} trackColor="transparent"/>
+  </div></SceneFrame>;
+}
+
+// Each rim remembers the earlier reading. Soften the estimated divide with
+// a staggered transition through mixed centers instead of an exact cutoff.
+function field(cx:number,cy:number,step:number,other:boolean,reveal:number,focus=false){
+  const cols=other?12:10,rows=other?7:5;
+  return <g>{range(cols*rows).map(i=>{
+    const col=i%cols,row=Math.floor(i/cols);
+    const delta=col+.5-(other?6:7)+Math.sin(row*2)*.84;
+    const blend=progress(delta,-1,2);
+    const x=cx+(col-(cols-1)/2)*step,y=cy+(row-(rows-1)/2)*step;
+    return <g key={i} opacity={focus&&delta<-1?.32:1}>
+      <circle cx={x} cy={y} r={step*.39} fill={gray} stroke={gray} strokeWidth={step*.064}/>
+      {reveal>=0&&<g opacity={reveal}>
+        <circle cx={x} cy={y} r={step*.39} stroke={teal} strokeWidth={step*.064} fill={bg}/>
+        <circle cx={x} cy={y} r={step*.28} fill={teal}/>
+        <circle cx={x} cy={y} r={step*.28} fill={gold} opacity={blend}/>
+      </g>}
+    </g>;
+  })}</g>;
+}
+function s08(){
+  const {frame:f,at}=useScene();
+  const ratio=at("about seven"),change=at("change"),another=at("another study");
+  const across=at("across"),baby=at("a babys"),predict=at("did not"),adult=at("how the adult");
+  if(f<ratio)return <SceneFrame>{prompt(true,true)}</SceneFrame>;
+  if(f>=across){
+    const stack=move(f,at("like these"),29),slide=move(f,baby,21),line=move(f,predict,44);
+    return <SceneFrame>
+      {range(15).map(i=>{
+        const x=960+(i%5-2)*285*(1-stack)+(i-7)*4*stack-492*slide;
+        const y=540+(Math.floor(i/5)-1)*284*(1-stack)-(i-7)*6*stack+44*slide;
+        return <div key={i} style={{...box(x-116,y-118,232,236),background:gray,border:"4px solid "+bg,borderRadius:13}}>
+          {i<2&&stack<.7&&<svg width={224} height={226}>{field(112,113,i?16:19,!!i,1)}</svg>}
+        </div>;
+      })}
+      {f>=baby&&label("Baby’s category",468,281,60)}
+      {f>=predict&&<>
+        {label("No reliable prediction",1176,492,53,gray)}
+        {canvas(<path d={`M684 584 h${808*line+237*move(f,adult,30)}`} stroke={gray} strokeWidth={7} strokeLinecap="round" strokeDasharray="2 25"/>)}
+      </>}
+      {f>=adult&&label("Adult interview category",1428,281,56)}
+    </SceneFrame>;
+  }
+  const event=f>=change&&f<another,compare=f>=another;
+  const split=move(f,another,22),shift=move(f,change,23);
+  const half=f>=at("about half"),chance=f>=at("roughly");
+  const center=960-407*shift-71*split;
+  return <SceneFrame>
+    {!event&&!compare&&<>
+      {prompt(false,true)}
+      {f>=at("seven")&&f<at("ten",{end:true})&&label("About seven in ten",960,430,51)}
+    </>}
+    {canvas(<>
+      {field(center,657-114*shift,76+12*shift-16*split,false,move(f,ratio,21),event)}
+      {f>=at("84")&&field(1435,543,63,true,half?move(f,at("about half"),21):-1)}
+    </>)}
+    {!event&&<>
+      {label("Kept category",compare?686:802,compare?864:894,43,teal)}
+      {label("Changed category",compare?1180:1220,compare?864:894,43,gold)}
+    </>}
+    {event&&<>
+      {label("Change more common",960,177,75,gold)}
+      {f>=at("losing")&&<>
+        <Illustration poses={[{src:"empty_chair.png"}]} x={1020} y={336} width={355} height={345}/>
+        {label("Losing a parent",1197,753,43)}
+      </>}
+      {f>=at("divorce")&&<>
+        <Illustration poses={[{src:"separated_wedding_bands.png"}]} x={1439} y={336} width={340} height={345}/>
+        {label("Parents’ divorce",1609,753,43)}
+      </>}
+    </>}
+    {compare&&<>
+      {label("Most matched",482,184,70)}
+      {label(chance?"About chance":half?"About half":f>=at("84")?"84 people":"Another study",1435,184,70)}
+      <div style={{...box(958,294,4,488),background:gray,opacity:.5*split}}/>
+    </>}
+    {label("White, middle-class U.S. sample"+(compare?"s":""),960,979,39,gray,500)}
+  </SceneFrame>;
+}
+
+function s09(){
+  const {frame:f,at}=useScene();
+  const relax=at("forming"),early=at("early care");
+  if(f<early)return <SceneFrame>
+    {art("rosa_adult_hover",60,138,3.32,833,"rosa_adult_relaxed",relax)}
+    {label("made-up example",454,82,38,gray,500)}
+    {f>=at("eric")&&label("Erik Erikson",1332,219,66,gray)}
+    {f>=at("young")&&label(f>=at("intimacy")?"Intimacy versus isolation":"Young adulthood",1332,350,65)}
+    {f>=relax&&<div style={{...box(1155,458,354,502),borderRadius:46,border:"7px solid "+gray,background:"#202631"}}>
+      {label("Partner",170,61,43)}
+      <div style={{...box(24,399,292,59),border:"3px solid "+gray,borderRadius:32}}/>
+      <div style={{...box(42+87*move(f,relax,37),407-202*move(f,relax,37),181,44+39*move(f,relax,37)),borderRadius:"30px 30px 4px 30px",background:white}}/>
+    </div>}
+  </SceneFrame>;
+  const friend=move(f,at("childhood"),18),link=move(f,at("modestly"),34),later=move(f,at("later"),23);
+  return <SceneFrame>
+    {phone(632,32,2.34,1,false)}
+    {canvas(<>
+      <path d={`M154 860 H${345+490*friend+906*link}`} stroke={gray} strokeWidth={5}/>
+      {[262,738-123*later,1090,1565].map((x,i)=>
+        <circle key={i} cx={x} cy={860} r={15} fill={white} opacity={[1,friend,later,link][i]}/>)}
+      {link>0&&<path d={`M262 ${795-54*later} v-54 h${1303*link} v54`} fill="none" stroke={white} strokeWidth={5} strokeDasharray="5 14"/>}
+    </>)}
+    {label("Early care\nquality",262,956,44,gray)}
+    {f>=at("childhood")&&label("Childhood friendship\nquality",738-123*later,956,43,gray)}
+    {f>=at("modestly")&&label("Modest link",416,654-54*later,55)}
+    {f>=at("adult")&&label("Adult romantic\nattachment patterns",1565,956,45)}
+    {f>=at("later")&&label("Later\nexperiences",1090,956,45)}
+  </SceneFrame>;
+}
+
+function s10(){
+  const {frame:f,at}=useScene();
+  const open=move(f,at("no"),14),no=f>=at("no"),leaf=move(f,at("its"),22),fan=move(f,at("not"),23);
+  return <SceneFrame>
+    {no&&<div style={{opacity:open}}>
+      {art("open_book",50,218,3.3,1060)}
+      {fan>0&&canvas(<>{[1,2,3].map(i=>
+        <path key={i} transform={`rotate(${-i*2.5*fan} 558 950)`}
+          d="M558 360 Q733 322 974 357 V954 Q769 931 558 968Z"
+          fill={["#BEC3CA","#D8DCE0","#E6E7E9"][i-1]} stroke="#A3A7AB" strokeWidth={3}/>
+      )}</>)}
+    </div>}
+    {no?art("rosa_baby_resting",143-12*leaf,519-10*leaf,.94+.07*leaf,318+24*leaf)
+      :art("rosa_baby_resting",48,201,2.72,907)}
+    {art("rosa_adult_relaxed",1122,141,3.3,750)}
+    {example}
+    {no?label(f>=at("not")?"Not a script":"No.",574,191,80):label("?",1030,575,162)}
+  </SceneFrame>;
+}
+
+function s11_end_card(){
+  const {frame}=useScene();
+  return <SceneFrame>
+    <EndCard enterAtFrame={-12} initialHeadlineY={497} headlineFontSize={55}
+      revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0} stripTop={164}
+      rowPadding="10px 21px 10px 30px" rowGap={10} hereFontSize={36} otherFontSize={36}
+      accentHex={teal} hereBadge otherLabelMuted/>
+    {frame>=90&&<div data-safe-check="true" style={{...box(96,720,1728,233),borderTop:"2px solid #64748B",paddingTop:14,color:gray,fontSize:36,fontWeight:400,lineHeight:"43px",whiteSpace:"nowrap"}}>
+      Educational note and crisis support. STEMhop lessons are educational and do not<br/>
+      diagnose or treat any condition. If you or someone you know needs immediate support,<br/>
+      free, confidential help is available: in the US and Canada, call or text <b style={{color:white}}>988</b> for the<br/>
+      Suicide &amp; Crisis Lifeline; outside North America, visit <b style={{color:white}}>findahelpline.com</b>; in an<br/>
+      immediate emergency, call local emergency services.
+    </div>}
+  </SceneFrame>;
+}
+
+export const scenes:SceneMap={s01,s02,s03,s04,s05,s06,s07_hold,s08,s09,s10,s11_end_card};
