@@ -1,856 +1,1500 @@
-"""One hearing chain, from the sound in the canal to the brainstem response.
+"""
+Cochlear Function Tests: From Vibration to Nerve Signals
+Ladder film (Grade 7 -> High school -> College -> Graduate)
 
-COLOR MAP, shared with the patch-clamp film:
-GREY = anatomy; BLUE = apparatus and voltage; PURPLE = transduction channels;
-YELLOW = moving signal and current; GREEN = threshold pass and living control;
-RED = intense noise and contact loss; ORANGE = incoming cations; GOLD = questions.
-PINK = ribbon synapses and vesicles; MINT = prestin.
+COLOUR MAP (fixed across every scene; one colour per concept):
+  BLUE   (#58C4DD) = sound in air (incoming test sound and returning emission; direction arrows tell them apart)
+  TEAL   (#3FB8C0) = cochlear membrane motion
+  GOLD   (#D4A843) = electrical activity (hair-cell voltage meter, traveling nerve dots, stationary averaged ABR trace)
+  WHITE  (#FFFFFF) = laser beam only
+  GRAY   (#8A94A0) = neutral anatomy and equipment (canal, eardrum, linkage, cochlea, nerve, brainstem, probe, scalp)
+  CORAL  (#E86F5C) = recording errors, electrical interference, canal obstruction, and middle-ear fluid only
+  TEXT   (#ECEFF4) = neutral labels and question marks about uncertain biological sites
+
+WORLD PICTURE (carried from scene to scene):
+  One left-to-right schematic hearing route: GRAY ear canal -> eardrum and 3-bone middle-ear linkage ->
+  coiled GRAY cochlea with TEAL moving membrane -> GRAY nerve trunk with discrete GOLD traveling dots ->
+  GRAY 'brainstem' station.
+
+SCENE MOTION SUMMARY (what changes on screen and what computes it):
+  s00_hook           : BLUE sound wave propagates down canal, drives eardrum/linkage angle, excites TEAL spiral wave, triggers GOLD nerve dots, and a TEXT '?' walks the same route.
+  s01_title          : Standard TitleCard ('Methods Library').
+  s02_g7_steps       : Doorbell circuit closes and GOLD current dots circulate while button/wire/chime check in order; cochlea unrolls into a traveling-wave membrane; sensing hair-cell bundle bends with the wave, swings its GOLD meter, and launches GOLD nerve dots past the contact.
+  s03_hs_motion      : Hex hops to High school; WHITE laser reflects off vibrating membrane point with wave spacing shifting proportionally to displacement, driving a live TEAL motion trace.
+  s04_hs_emission    : Amplifying hair cells change length with their GOLD voltage meters and boost TEAL wave amplitude; probe emits BLUE click and records smaller returning BLUE emission with leftward arrow.
+  s05_hs_electrical  : Nerve/brainstem firing raises diffuse GOLD field toward scalp sensor pads; 4 seeded noisy single traces average progressively into one stationary GOLD ABR trace while CORAL noise shrinks.
+  s06_hs_uses        : Three small GRAY schematic icons (probe, hearing-test chart, vial + trace) appear on their spoken clauses over the active route.
+  s07_col_threshold  : Hex hops to College; BLUE click level steps from loud to soft to below threshold, shrinking computed GOLD ABR peaks into CORAL noise, then returns to threshold and lights route stages in order.
+  s08_col_predict    : Emission trace sits inside 'normal range' band while ABR shows no peak at 'usual threshold' and a clear peak louder; route stays gently active; question 'Where might the problem be?' stays across top.
+  s09_pause          : PredictPause holds the exact s08 world and question for 4.5 s with countdown ring.
+  s10_col_answer     : Emission replays and amplifying cells pulse; three neutral TEXT '?' marks appear on sensing cells, contacts, and nerve; fewer GOLD dots travel to brainstem while live motion continues to end.
+  s11_grad_recording : Hex hops to Graduate; probe measured-level bar hits intended mark then drops in CORAL; CORAL canal plug and middle-ear fluid each weaken incoming/returning BLUE waves; two ABR traces align then disagree with CORAL interference.
+  s12_grad_limits    : Fan of 7 nerve fibers responds to quiet vs loud sound; 4 scattered contacts fade out; quiet sound still reaches brainstem (threshold stays normal) while loud-sound early ABR peak shrinks below dashed reference.
+  s13_grad_enabled   : Two small schematic icons ('cochlear amplification' and 'hidden hearing loss') pop in over the active route.
+  s14_close          : Corner badge expands into full HopLadder filling all four rungs on their cues while three measuring points light on the simplified active route.
+  s15_end            : Standard EndCard with exact script endLine (two natural lines at full size).
 """
 from bp_parts import *
+from bp_ladder import HopLadder
 
-PURPLE = "#B58CD9"
-ORANGE = "#F29E4C"
-RIBBON = "#F3A7C4"
-PRESTIN = "#91DFBE"
-TISSUE = "#354454"
-DARK_TISSUE = "#263645"
-FLUID = "#193F4A"
-
-QUESTION = "Normal threshold = intact ribbon synapses?"
-CARD = dict(y=-2.92, size=36, color=TEXT, max_w=11.7)
+# Fixed film palette (distinct concepts, high contrast on dark slate)
+GRAY = "#8A94A0"
+CORAL = "#E86F5C"
+SOUND_BLUE = BLUE
+LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
 
 
-def xy(x, y):
-    return np.array([x, y, 0.0])
-
-
-def poly(points, color=YELLOW, width=5):
-    """Polyline helper from the patch-clamp film, also used for computed traces."""
-    return VMobject(stroke_color=color, stroke_width=width).set_points_as_corners(
-        [xy(x, y) for x, y in points]
-    )
-
-
-def contour(points, color=GREY, fill=TISSUE):
-    return VMobject(stroke_color=color, stroke_width=3.4, fill_color=fill, fill_opacity=1).set_points_smoothly(
-        [xy(x, y) for x, y in [*points, points[0]]]
-    )
-
-
-def capsule(w, h, x, y, edge=GREY, fill=TISSUE, stroke=3):
-    return RoundedRectangle(
-        width=w, height=h, corner_radius=min(w, h) * 0.36,
-        stroke_color=edge, stroke_width=stroke, fill_color=fill, fill_opacity=1,
-    ).move_to(xy(x, y))
-
-
-def label(text, x, y, color=TEXT, size=30):
-    return T(text, size, color).move_to(xy(x, y))
-
-
-def stage_scope():
-    return scope_tag("schematic", size=28, color=TEXT)
-
-
-def travelling_dots(path, color=YELLOW, count=5, speed=0.38, size=0.09):
-    """Carry signal markers through a fixed anatomy, with soft entrance and exit."""
-    dots = VGroup(*[Dot(radius=size, color=color) for _ in range(count)])
-    elapsed = 0.0
-
-    def move(group, dt):
-        nonlocal elapsed
-        elapsed += dt
-        for i, dot in enumerate(group):
-            f = (elapsed * speed - i * 0.065) % 1
-            dot.move_to(path(f)).set_opacity(min(1, f * 14, (1 - f) * 14))
-    move(dots, 0)
-    return dots.add_updater(move)
-
-
-def nerve_path(f):
-    return xy(3.22 + 2.37 * f, -0.18 + 0.71 * f + 0.20 * np.sin(f * np.pi))
-
-
-def hearing_chain():
-    """The same cutaway and landmarks at every full-chain return."""
-    canal = contour([
-        (-6.45, -1.92), (-6.3, -0.75), (-6.48, 0.95), (-6.06, 2.24),
-        (-5.12, 2.45), (-4.43, 1.45), (-3.66, 0.76), (-3.25, 0.47),
-        (-3.03, -0.24), (-3.74, -1.14), (-4.65, -1.02), (-5.46, -1.48),
+# ------------------------------------------------------------------ level badge (shared)
+def level_badge(level_index=0, x=-5.88, y_bottom=1.95, rung_h=0.40, hex_h=0.46):
+    """Mini corner hop ladder inside x [-6.3, -3.6], y [1.7, 3.5]."""
+    half = 0.20
+    n = 4
+    ys = [y_bottom + i * rung_h for i in range(n)]
+    top = ys[-1] + 0.22
+    bot = ys[0] - 0.14
+    rails = VGroup(*[
+        Line([x + s * half, bot, 0], [x + s * half, top, 0], color=TEXT, stroke_width=3.2)
+        for s in (-1, 1)
     ])
-    passage = contour([
-        (-6.39, -0.42), (-5.58, -0.36), (-4.8, 0.18), (-3.84, 0.3),
-        (-3.35, 0.16), (-3.44, -0.56), (-4.35, -0.47), (-5.31, -0.91),
-        (-6.32, -1.05),
-    ], color="#7E9EAE", fill=BG)
-    drum = Line(xy(-3.37, 0.27), xy(-3.57, -0.68), stroke_width=5, color=GREY)
-    canal = VGroup(canal, passage, drum)
+    rungs = VGroup(*[
+        Line([x - half, ys[i], 0], [x + half, ys[i], 0], color=TEXT, stroke_width=4.0)
+        for i in range(n)
+    ])
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
+    gold = Line([x - half * 0.85, ys[level_index], 0], [x + half * 0.85, ys[level_index], 0],
+                color=GOLD, stroke_width=5.2)
+    gold.set_cap_style(CapStyleType.ROUND)
+    gold.layout_ok = True
+    hm = hex_mascot(hex_h)
+    hm.move_to([x, ys[level_index] + hm.height / 2 + 0.03, 0])
+    hm.layout_ok = True
+    label = T(LEVEL_NAMES[level_index], size=30, color=GOLD, weight=BOLD)
+    label.move_to([x + half + 0.24, ys[level_index] + 0.02, 0], aligned_edge=LEFT)
+    g = VGroup(rails, rungs, gold, hm, label)
+    g.rails = rails
+    g.rungs = rungs
+    g.gold = gold
+    g.hex = hm
+    g.label = label
+    g.rungs_y = ys
+    g.bx = x
+    g.half = half
+    return g
 
-    coil = contour([
-        (-3.18, 0.05), (-2.99, 1.55), (-2.04, 2.48), (-0.78, 2.68),
-        (0.45, 2.08), (0.77, 0.91), (0.2, -0.16), (-1.12, -0.55),
-        (-2.25, -0.34), (-3.03, -0.81),
-    ], fill=FLUID)
-    angle = np.linspace(-2.65, -2.65 - 2.42 * np.pi, 135)
-    r = np.linspace(1.46, 0.23, len(angle))
-    spiral = poly(zip(-1.16 + r * np.cos(angle), 1.10 + 0.91 * r * np.sin(angle)),
-                  "#86A7B1", 4)
-    bed = contour([
-        (-3.22, -0.63), (-1.3, -0.55), (0.15, -0.28), (2.39, -0.52),
-        (2.73, -1.03), (1.34, -1.62), (-0.36, -1.74), (-2.32, -1.55),
-    ], color="#62808D", fill=DARK_TISSUE)
-    membrane = poly(zip(np.linspace(-3.03, 2.44, 96),
-                        -0.83 + 0.26 * np.sin(np.linspace(0, np.pi, 96))), TEAL, 5)
-    cochlea = VGroup(bed, coil, spiral, membrane)
 
-    fibres = VGroup(*[
-        VMobject(stroke_width=3.5, stroke_color="#7C94AA").set_points_smoothly(
-            [nerve_path(f) + UP * j * (0.55 + 0.45 * f) for f in np.linspace(0, 1, 22)]
+def hop_badge(scene, badge, to_level, run_time=0.6):
+    """Animate Hex hopping up one rung on the corner badge, cleanly removing the old label."""
+    y_to = badge.rungs_y[to_level]
+    old_label = badge.label
+    new_label = T(LEVEL_NAMES[to_level], size=30, color=GOLD, weight=BOLD)
+    new_label.move_to([badge.bx + badge.half + 0.24, y_to + 0.02, 0], aligned_edge=LEFT)
+    target_hex = np.array([badge.bx, y_to + badge.hex.height / 2 + 0.03, 0])
+
+    # Phase 1: Hex arcs up, gold slides up, old label fades out completely
+    scene.play(
+        badge.hex.animate(path_arc=-1.0).move_to(target_hex),
+        badge.gold.animate.move_to([badge.bx, y_to, 0]),
+        FadeOut(old_label),
+        run_time=run_time * 0.60,
+        rate_func=smooth,
+    )
+    badge.remove(old_label)
+    scene.remove(old_label)
+    badge.add(new_label)
+    badge.label = new_label
+    # Phase 2: new label fades in + gentle land pulse
+    scene.play(
+        FadeIn(new_label),
+        badge.animate.scale(1.08),
+        run_time=run_time * 0.40,
+        rate_func=there_and_back_with_pause,
+    )
+    # Restore exact scale/opacity cleanly (there_and_back_with_pause returns badge scale to 1, ensure label opacity = 1)
+    new_label.set_opacity(1.0)
+
+
+def make_clock(rate=1.0):
+    """Continuous scene clock ValueTracker driven by genuine subject motion."""
+    clk = ValueTracker(0.0)
+    clk.add_updater(lambda m, dt: m.increment_value(dt * rate))
+    return clk
+
+
+# ------------------------------------------------------------------ computed wave / ABR helpers
+def abr_waveform(xs, level=1.0, latency_shift=0.0):
+    """Schematic ABR wave (I, III, V-like peaks) scaled by stimulus level in [0, 1]."""
+    amp = max(0.0, float(level))
+    w1 = 0.55 * np.exp(-((xs - (0.20 + latency_shift)) / 0.045) ** 2)
+    w2 = -0.22 * np.exp(-((xs - (0.26 + latency_shift)) / 0.040) ** 2)
+    w3 = 0.72 * np.exp(-((xs - (0.39 + latency_shift)) / 0.052) ** 2)
+    w4 = -0.28 * np.exp(-((xs - (0.46 + latency_shift)) / 0.045) ** 2)
+    w5 = 1.00 * np.exp(-((xs - (0.60 + latency_shift)) / 0.062) ** 2)
+    w6 = -0.35 * np.exp(-((xs - (0.69 + latency_shift)) / 0.055) ** 2)
+    return amp * (w1 + w2 + w3 + w4 + w5 + w6)
+
+
+def make_noise(n, seed=7, amp=0.22):
+    rng = np.random.default_rng(seed)
+    raw = rng.normal(0.0, 1.0, n)
+    k = np.array([0.2, 0.6, 0.2])
+    smooth_raw = np.convolve(raw, k, mode="same")
+    return smooth_raw / max(np.std(smooth_raw), 1e-6) * amp
+
+
+def polyline_from(x0, x1, y_mid, y_scale, ys, color=GOLD, width=3.8, opacity=1.0):
+    xs = np.linspace(x0, x1, len(ys))
+    pts = [np.array([x, y_mid + y * y_scale, 0.0]) for x, y in zip(xs, ys)]
+    m = VMobject(stroke_color=color, stroke_width=width, stroke_opacity=opacity, fill_opacity=0)
+    m.set_points_as_corners(pts)
+    return m
+
+
+def spiral_points(center, r_inner=0.26, r_outer=1.22, turns=2.25, n=120):
+    thetas = np.linspace(0.0, turns * TAU, n)
+    rs = np.linspace(r_outer, r_inner, n)
+    cx, cy = center[0], center[1]
+    return [np.array([cx + r * np.cos(t - 0.15), cy + r * np.sin(t - 0.15), 0.0]) for r, t in zip(rs, thetas)]
+
+
+# ------------------------------------------------------------------ carried hearing route
+class HearingRoute(VGroup):
+    """Exact carried left-to-right schematic hearing route used across the film."""
+
+    def __init__(self, center=(0.0, -0.25, 0.0), scale=1.0, stroke_color=GRAY, label_color=TEXT,
+                 dim=False, show_brainstem_label=True):
+        super().__init__()
+        op = 0.44 if dim else 1.0
+        col = stroke_color
+
+        canal_top = Line([-5.6, 0.62, 0], [-3.45, 0.52, 0], color=col, stroke_width=5.5, stroke_opacity=op)
+        canal_bot = Line([-5.6, -0.62, 0], [-3.45, -0.52, 0], color=col, stroke_width=5.5, stroke_opacity=op)
+        canal_fill = Polygon(
+            [-5.6, 0.62, 0], [-3.45, 0.52, 0], [-3.45, -0.52, 0], [-5.6, -0.62, 0],
+            stroke_width=0, fill_color=col, fill_opacity=0.16 * op
         )
-        for j in (-0.37, -0.12, 0.12, 0.37)
-    ])
-    brain = contour([
-        (4.99, 0.69), (4.62, 1.18), (4.71, 2.04), (5.58, 2.48),
-        (6.27, 2.17), (6.53, 1.52), (6.19, 0.75), (5.96, 0.25),
-        (5.85, -0.88), (5.98, -1.89), (5.37, -2.04), (5.14, -1.15),
-        (5.22, -0.12),
-    ])
-    fold = VMobject(stroke_width=3, stroke_color="#71869A").set_points_smoothly(
-        [xy(5.19, 1.62), xy(5.65, 1.70), xy(5.92, 1.27), xy(5.64, 0.49), xy(5.58, -0.51)]
+
+        mid_cavity = RoundedRectangle(
+            corner_radius=0.22, width=1.45, height=1.28,
+            stroke_color=col, stroke_width=3.0, stroke_opacity=0.65 * op,
+            fill_color=col, fill_opacity=0.11 * op
+        ).move_to([-2.72, 0.0, 0])
+
+        eardrum = ArcBetweenPoints([-3.45, 0.52, 0], [-3.45, -0.52, 0], angle=-0.38,
+                                   color=col, stroke_width=6.0, stroke_opacity=op)
+
+        b1 = Line([-3.42, 0.02, 0], [-2.95, 0.30, 0], color=col, stroke_width=6.0, stroke_opacity=op)
+        b2 = Line([-2.95, 0.30, 0], [-2.45, 0.08, 0], color=col, stroke_width=6.0, stroke_opacity=op)
+        b3 = Line([-2.45, 0.08, 0], [-2.02, 0.02, 0], color=col, stroke_width=6.0, stroke_opacity=op)
+        j1 = Dot([-2.95, 0.30, 0], radius=0.06, color=col, fill_opacity=op)
+        j2 = Dot([-2.45, 0.08, 0], radius=0.06, color=col, fill_opacity=op)
+        linkage = VGroup(b1, b2, b3, j1, j2)
+
+        c_center = np.array([-0.85, 0.0, 0.0])
+        pts_outer = spiral_points(c_center, r_inner=0.24, r_outer=1.22, turns=2.25, n=130)
+        pts_mem = spiral_points(c_center, r_inner=0.20, r_outer=1.00, turns=2.2, n=130)
+        cochlea_bg = Circle(radius=1.22, stroke_width=0, fill_color=col, fill_opacity=0.10 * op).move_to(c_center)
+        cochlea_shell = VMobject(stroke_color=col, stroke_width=8.0, stroke_opacity=op, fill_opacity=0)
+        cochlea_shell.set_points_smoothly(pts_outer)
+        cochlea_inner = VMobject(stroke_color=TEAL, stroke_width=4.2, stroke_opacity=0.88 * op, fill_opacity=0)
+        cochlea_inner.set_points_smoothly(pts_mem)
+
+        neck = Line([-2.02, 0.02, 0], pts_outer[0], color=col, stroke_width=4.5, stroke_opacity=0.78 * op)
+
+        nerve_top = Line([0.32, 0.26, 0], [3.55, 0.26, 0], color=col, stroke_width=4.5, stroke_opacity=op)
+        nerve_bot = Line([0.32, -0.26, 0], [3.55, -0.26, 0], color=col, stroke_width=4.5, stroke_opacity=op)
+        nerve_fill = Rectangle(width=3.23, height=0.52, stroke_width=0,
+                               fill_color=col, fill_opacity=0.16 * op).move_to([1.935, 0.0, 0])
+
+        brainstem = RoundedRectangle(
+            corner_radius=0.28, width=2.08, height=1.48,
+            stroke_color=col, stroke_width=5.5, stroke_opacity=op,
+            fill_color=col, fill_opacity=0.18 * op
+        ).move_to([4.58, 0.0, 0])
+
+        self.add(cochlea_bg, canal_fill, mid_cavity, canal_top, canal_bot, eardrum, linkage,
+                 neck, cochlea_shell, cochlea_inner, nerve_fill, nerve_top, nerve_bot, brainstem)
+        self.canal_top = canal_top
+        self.canal_bot = canal_bot
+        self.mid_cavity = mid_cavity
+        self.eardrum = eardrum
+        self.linkage = linkage
+        self.cochlea_shell = cochlea_shell
+        self.cochlea_inner = cochlea_inner
+        self.nerve_top = nerve_top
+        self.nerve_bot = nerve_bot
+        self.brainstem = brainstem
+
+        if show_brainstem_label:
+            bs_lab = T("brainstem", size=28, color=label_color).move_to(brainstem.get_center())
+            bs_lab.set_opacity(0.65 if dim else 1.0)
+            bs_lab.layout_ok = True
+            self.add(bs_lab)
+            self.bs_label = bs_lab
+
+        self.scale(scale).move_to(center)
+        self.canal_left = (canal_top.get_start() + canal_bot.get_start()) / 2
+        self.canal_right = (canal_top.get_end() + canal_bot.get_end()) / 2
+        self.eardrum_mid = eardrum.get_center()
+        self.cochlea_mid = cochlea_shell.get_center()
+        self.nerve_start = (nerve_top.get_start() + nerve_bot.get_start()) / 2
+        self.nerve_end = (nerve_top.get_end() + nerve_bot.get_end()) / 2
+        self.bs_mid = brainstem.get_center()
+        self.route_scale = scale
+
+    def wave_in_canal(self, phase, amp=0.30, freq=2.6, color=SOUND_BLUE, width=4.5, opacity=1.0, x_end=None):
+        x0 = self.canal_left[0] + 0.12
+        x1 = (self.canal_right[0] - 0.18) if x_end is None else x_end
+        y0 = self.canal_left[1]
+        if x1 <= x0 + 0.05:
+            return VMobject()
+        xs = np.linspace(x0, x1, 56)
+        pts = [np.array([x, y0 + amp * self.route_scale * np.sin(freq * (x - x0) / self.route_scale - phase), 0.0]) for x in xs]
+        m = VMobject(stroke_color=color, stroke_width=width, stroke_opacity=opacity, fill_opacity=0)
+        m.set_points_as_corners(pts)
+        return m
+
+    def vibrating_cochlea(self, phase, amp=0.072, color=TEAL, width=4.8):
+        pts0 = self.cochlea_inner.get_points()
+        c = self.cochlea_shell.get_center()
+        n = 96
+        out = []
+        for i in range(n):
+            u = i / (n - 1)
+            idx = min(len(pts0) - 1, int(u * (len(pts0) - 1)))
+            p = pts0[idx]
+            d = p - c
+            dist = np.linalg.norm(d[:2])
+            if dist > 1e-5:
+                unit = d / dist
+                env = np.sin(np.pi * np.clip(u, 0.0, 1.0))
+                disp = amp * self.route_scale * env * np.sin(18.0 * u - phase)
+                out.append(p + unit * disp)
+            else:
+                out.append(p)
+        m = VMobject(stroke_color=color, stroke_width=width, fill_opacity=0)
+        m.set_points_as_corners(out)
+        return m
+
+    def nerve_dots(self, progress, count=4, active=True, color=GOLD, radius=0.09):
+        g = VGroup()
+        if not active or count <= 0:
+            return g
+        s = self.nerve_start
+        e = self.nerve_end
+        for k in range(count):
+            u = (progress - k * (1.0 / max(count, 1))) % 1.0
+            p = s + u * (e - s)
+            g.add(Dot(p, radius=radius * self.route_scale, color=color, fill_opacity=1.0))
+        return g
+
+
+def make_direction_arrow(start, end, color=SOUND_BLUE, stroke=4.2, tip_len=0.22):
+    return Arrow(start, end, buff=0, color=color, stroke_width=stroke,
+                 max_tip_length_to_length_ratio=0.35, tip_length=tip_len)
+
+
+def make_probe_icon(center, height=0.88, color=GRAY):
+    body = RoundedRectangle(corner_radius=0.14, width=height * 0.92, height=height,
+                            stroke_color=TEXT, stroke_width=3.2,
+                            fill_color=color, fill_opacity=0.52).move_to(center)
+    spk = Polygon(
+        center + np.array([-0.14, 0.16, 0]) * (height / 0.88),
+        center + np.array([0.08, 0.25, 0]) * (height / 0.88),
+        center + np.array([0.08, 0.05, 0]) * (height / 0.88),
+        center + np.array([-0.14, 0.14, 0]) * (height / 0.88),
+        stroke_color=SOUND_BLUE, stroke_width=2.8, fill_color=SOUND_BLUE, fill_opacity=0.42
     )
-    cells = VGroup(*[
-        VGroup(capsule(0.36, 1.14, x, -0.03 + 0.04 * i, fill="#45596B"),
-               *[Line(xy(x + dx, 0.52 + 0.04 * i), xy(x + dx, 0.68 + 0.04 * i + dx),
-                      color=GREY, stroke_width=2) for dx in (-0.11, 0, 0.11)])
-        for i, x in enumerate((2.18, 2.57, 2.96))
-    ])
-    ribbons = VGroup(*[Dot(xy(x, -0.65 + 0.04 * i), radius=0.11, color=RIBBON)
-                        for i, x in enumerate((2.18, 2.57, 2.96))])
-    terminal = VMobject(stroke_width=5, stroke_color="#7C94AA").set_points_smoothly(
-        [xy(2.15, -0.83), xy(2.72, -0.79), xy(3.02, -0.67), nerve_path(0)]
-    )
-    return VGroup(canal, cochlea, VGroup(cells, ribbons, terminal), VGroup(brain, fold, fibres))
+    mic = Circle(radius=0.11 * (height / 0.88), stroke_color=SOUND_BLUE, stroke_width=2.8,
+                 fill_color=BG, fill_opacity=1.0).move_to(center + np.array([0.0, -0.18, 0]) * (height / 0.88))
+    return VGroup(body, spk, mic)
 
 
-LANDMARKS = [xy(-5.15, -0.44), xy(-1.9, -0.63), xy(2.62, -0.63), xy(5.56, 0.55)]
+def make_voltage_meter(center, needle_val_fn, radius=0.30, color=GOLD):
+    c = np.array(center, dtype=float)
+    arc = Arc(radius=radius, start_angle=PI, angle=-PI, arc_center=c,
+              stroke_color=color, stroke_width=3.8)
+    base = Line(c + LEFT * radius, c + RIGHT * radius, stroke_color=color, stroke_width=2.8)
+
+    def _needle():
+        v = float(np.clip(needle_val_fn(), 0.05, 0.95))
+        ang = PI - v * PI
+        tip = c + 0.82 * radius * np.array([np.cos(ang), np.sin(ang), 0.0])
+        return Line(c, tip, stroke_color=color, stroke_width=3.8)
+
+    return VGroup(arc, base, always_redraw(_needle))
 
 
-def probes():
-    return VGroup(*[
-        Circle(radius=0.24, color=YELLOW, stroke_width=3, fill_color=YELLOW, fill_opacity=0.20).move_to(p)
-        for p in LANDMARKS
-    ])
-
-
-def signal_glow(path, color=YELLOW, speed=0.45, width=1.35, height=0.88):
-    """Move the visible emphasis with the signal, within the active part of the diagram."""
-    halo = VGroup(*[
-        Ellipse(width=width * scale, height=height * scale, stroke_width=0, fill_color=color)
-        for scale in (1.0, 0.78, 0.54)
-    ])
-    elapsed = 0.0
-
-    def move(group, dt):
-        nonlocal elapsed
-        elapsed += dt
-        f = (elapsed * speed) % 1
-        power = min(1, f * 7, (1 - f) * 7)
-        for oval in group:
-            oval.move_to(path(f)).set_fill(opacity=0.28 * power)
-
-    move(halo, 0)
-    return halo.add_updater(move)
-
-
-def sound_ripple(x0, x1, y, color, height=0.58, speed=0.45):
-    """A short train of pressure crests, travelling in the selected direction."""
-    crests = VGroup(*[
-        Arc(angle=0.96, radius=height, start_angle=-0.48, color=color, stroke_width=5)
-        for _ in range(5)
-    ])
-    elapsed = 0.0
-
-    def move(group, dt):
-        nonlocal elapsed
-        elapsed += dt
-        for i, arc in enumerate(group):
-            f = (elapsed * speed - 0.11 * i) % 1
-            arc.move_to(xy(x0 + f * (x1 - x0), y(f)))
-            arc.set_stroke(opacity=min(1, 8 * f, 8 * (1 - f)) * (1 - i * 0.10))
-    move(crests, 0)
-    if x1 < x0:
-        for arc in crests:
-            arc.rotate(PI)
-    return crests.add_updater(move)
-
-
-def responsive_tissue(shape, color, strength=0.38):
-    """Tint a responding structure as the pressure wave passes through it."""
-    base = shape.get_fill_color()
-    accent = ManimColor(color)
-    elapsed = 0.0
-
-    def respond(m, dt):
-        nonlocal elapsed
-        elapsed += dt
-        intensity = strength * (0.5 - 0.5 * np.cos(5.1 * elapsed))
-        m.set_fill(interpolate_color(base, accent, intensity))
-
-    return shape.add_updater(respond), base
-
-
-def canal_sound(color=YELLOW, reverse=False, height=0.60):
-    start, end = (-3.60, -6.15) if reverse else (-6.15, -3.60)
-    path = lambda f: xy(start + f * (end - start), -0.62 + 0.42 * (1 - f if reverse else f))
-    return VGroup(signal_glow(path, color, height=height * 1.45),
-                  sound_ripple(start, end, lambda f: path(f)[1], color, height))
-
-
-def membrane_envelope(x, peak, left, right):
-    """Schematic asymmetric spatial envelope for a single travelling tone."""
-    width = np.where(x < peak, left, right)
-    return np.exp(-((x - peak) / width) ** 2)
-
-
-def membrane_view(peak=0.30, compact=False):
-    """The unrolled cochlea, with a phase-advancing displacement under its envelope."""
-    x0, x1, y = (-6.42, -0.65, -0.65) if compact else (-6.42, 6.42, -0.76)
-    bed = capsule(x1 - x0, 3.35, (x0 + x1) / 2, y + 0.12, edge="#62808D", fill=FLUID)
-    rail = Line(xy(x0 + 0.20, y), xy(x1 - 0.20, y), color="#6C93A1", stroke_width=2)
-    gain = ValueTracker(0.64)
-    phase = ValueTracker(0)
-    phase.add_updater(lambda m, dt: m.increment_value(6 * dt))
-    xs = np.linspace(0, 1, 145)
-    pos = x0 + 0.21 + xs * (x1 - x0 - 0.42)
-    env = membrane_envelope(xs, peak, 0.25, 0.14)
-    wave = always_redraw(lambda: poly(zip(
-        pos, y + gain.get_value() * env * np.sin(2 * PI * 2.8 * xs - phase.get_value())
-    ), YELLOW, 6))
-    picture = VGroup(bed, rail, wave)
-    return picture, phase, gain, xy(x0 + 0.21 + peak * (x1 - x0 - 0.42), y)
-
-
-def plot_surface(box):
+def make_trace_panel(box, title=None, title_color=TEXT, border_color=GRAY):
+    """Clean framed waveform panel (no numerical axes; single corner scope_tag handles 'schematic')."""
     x0, x1, y0, y1 = box
-    return RoundedRectangle(width=x1 - x0 + 0.96, height=y1 - y0 + 1.46, corner_radius=0.15,
-                            stroke_color="#41566A", stroke_width=2, fill_color=DARK_TISSUE,
-                            fill_opacity=1).move_to(xy((x0 + x1) / 2 - 0.02, (y0 + y1) / 2 + 0.01))
+    frame = RoundedRectangle(corner_radius=0.12, width=x1 - x0, height=y1 - y0,
+                             stroke_color=border_color, stroke_width=2.8,
+                             fill_color=BG, fill_opacity=0.94).move_to([(x0 + x1) / 2, (y0 + y1) / 2, 0])
+    g = VGroup(frame)
+    if title:
+        t = T(title, size=26, color=title_color).next_to(frame.get_top(), UP, buff=0.12)
+        g.add(t)
+        g.title = t
+    g.frame = frame
+    g.box = box
+    return g
 
 
-def gated_fraction(x):
-    """Normalized two-state Boltzmann activation against displacement (schematic)."""
-    return 1 / (1 + np.exp(-9 * (x - 0.50)))
+# ================================================================== SCENES
+class S00Hook(SpokenScene):
+    def construct(self):
+        route = HearingRoute(center=(0.0, 0.05, 0.0), scale=1.08)
+        sc = scope_tag("schematic")
+        clk = make_clock(1.0)
+
+        q_prog = ValueTracker(0.0)
+        q_vis = ValueTracker(0.0)
+
+        l_canal = T("ear canal", size=28, color=TEXT).next_to(route.canal_bot, DOWN, buff=0.28)
+        l_coch = T("cochlea", size=28, color=TEXT).next_to(route.cochlea_shell, DOWN, buff=0.26)
+        l_nerve = T("nerve", size=28, color=TEXT).next_to(route.nerve_bot, DOWN, buff=0.28)
+
+        in_arrow = make_direction_arrow(
+            route.canal_left + UP * 0.92, route.canal_left + RIGHT * 1.55 + UP * 0.92, color=SOUND_BLUE
+        )
+        l_sound = T("sound", size=28, color=SOUND_BLUE).next_to(in_arrow, UP, buff=0.12)
+
+        def _wave():
+            return route.wave_in_canal(clk.get_value() * 5.2, amp=0.28, color=SOUND_BLUE, width=4.8)
+
+        def _spiral():
+            active = np.clip((clk.get_value() - 1.1) / 0.8, 0.18, 1.0)
+            return route.vibrating_cochlea(clk.get_value() * 6.0, amp=0.078 * active, color=TEAL, width=5.0)
+
+        def _dots():
+            if clk.get_value() < 1.9:
+                return VGroup()
+            return route.nerve_dots((clk.get_value() - 1.9) * 0.42, count=4, color=GOLD, radius=0.095)
+
+        def _qmark():
+            if q_vis.get_value() < 0.05:
+                return VGroup()
+            u = np.clip(q_prog.get_value(), 0.0, 1.0)
+            waypoints = [
+                route.canal_left + RIGHT * 0.5 + UP * 1.25,
+                route.eardrum_mid + UP * 1.25,
+                route.cochlea_mid + UP * 1.25,
+                (route.nerve_start + route.nerve_end) / 2 + UP * 1.25,
+                route.bs_mid + UP * 1.25,
+            ]
+            seg = u * (len(waypoints) - 1)
+            i = min(int(seg), len(waypoints) - 2)
+            f = seg - i
+            pos = waypoints[i] + f * (waypoints[i + 1] - waypoints[i])
+            q = T("?", size=50, color=TEXT, weight=BOLD).move_to(pos)
+            q.set_opacity(q_vis.get_value())
+            return q
+
+        self.add(clk, route, sc, l_canal, l_coch, l_nerve)
+        self.add(always_redraw(_wave), always_redraw(_spiral), always_redraw(_dots), always_redraw(_qmark))
+        self.play(FadeIn(in_arrow), FadeIn(l_sound), run_time=0.8)
+
+        self.at("How can scientists")
+        q_title = T("How can we check each step without asking?", size=34, color=GOLD, weight=BOLD).move_to([0.0, 2.75, 0])
+        self.play(FadeIn(q_title, shift=UP * 0.1), q_vis.animate.set_value(1.0), run_time=0.6)
+        self.play(q_prog.animate.set_value(1.0), run_time=3.4, rate_func=linear)
+        self.finish()
 
 
-def bundle_view(displacement, activation, speed=1.0):
-    """Cell body, swaying membrane, staircase, tip links and transduction pores."""
-    x = -3.68
-    body = contour([
-        (x - 1.65, -0.35), (x - 1.29, 0.10), (x + 1.38, 0.10),
-        (x + 1.69, -0.36), (x + 1.46, -1.86), (x + 0.78, -2.48),
-        (x - 0.84, -2.47), (x - 1.43, -1.78),
-    ], color="#9BAFBC", fill=TISSUE)
-    root_y = 0.12
-    heights = np.array([1.01, 1.49, 1.98])
-    roots = np.array([x - 0.91, x - 0.10, x + 0.70])
-    phase = ValueTracker(0).add_updater(lambda m, dt: m.increment_value(3.7 * speed * dt))
-
-    def top(i, fraction=1):
-        h = heights[i] * fraction
-        tilt = 0.06 + 0.28 * displacement.get_value() + 0.045 * np.sin(phase.get_value())
-        return xy(roots[i] + h * tilt, root_y + h)
-
-    rods = always_redraw(lambda: VGroup(*[
-        Line(top(i, 0), top(i), color="#AEC0CE", stroke_width=28) for i in range(3)
-    ]))
-    links = always_redraw(lambda: VGroup(*[
-        Line(top(i), top(i + 1, (heights[i] + 0.21) / heights[i + 1]),
-             stroke_width=4.5, color=GREY) for i in range(2)
-    ]))
-    pores = always_redraw(lambda: VGroup(*[
-        VGroup(
-            Line(top(i) + LEFT * 0.10, top(i) + RIGHT * 0.10, color=BG, stroke_width=8),
-            Line(top(i) + LEFT * 0.25, top(i) + LEFT * 0.10, color=PURPLE, stroke_width=9),
-            Line(top(i) + RIGHT * 0.10, top(i) + RIGHT * 0.25, color=PURPLE, stroke_width=9),
-            Line(top(i) + LEFT * 0.105, top(i) + RIGHT * 0.105, color=PURPLE,
-                 stroke_width=8, stroke_opacity=1 - activation.get_value()),
-        ) for i in range(2)
-    ]))
-    xs = np.linspace(-6.45, -0.63, 85)
-    membrane = always_redraw(lambda: poly(zip(xs, -2.49 + 0.10 * np.sin(1.7 * xs - phase.get_value())),
-                                          TEAL, 10))
-    ions = VGroup(*[Dot(radius=0.083, color=ORANGE) for _ in range(8)])
-
-    def stream(group):
-        for index, dot in enumerate(group):
-            point = top(index % 2)
-            f = (phase.get_value() * 0.18 - (index // 2) * 0.23) % 1
-            dot.move_to(point + DOWN * (f * 1.35 - 0.33))
-            dot.set_opacity(activation.get_value() * min(1, 7 * f, (1 - f) * 7))
-    stream(ions)
-    ions.add_updater(stream)
-    return VGroup(body, membrane, rods, links, pores, ions), phase, top
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "Cochlear Function Tests: From Vibration to Nerve Signals"
 
 
-def ribbon_view(loss=None):
-    """A local group of ribbon contacts. Six markers denote a schematic count."""
-    body = contour([
-        (-6.05, 2.07), (-5.69, 2.64), (-1.67, 2.70), (-1.19, 1.92),
-        (-1.35, 0.72), (-2.36, 0.14), (-5.12, 0.11), (-5.92, 0.72),
-    ], color="#9BAFBC", fill=TISSUE)
-    terminals, contacts, signals, flow = VGroup(), VGroup(), VGroup(), VGroup()
-    for i, x in enumerate(np.linspace(-5.58, -1.90, 6)):
-        ribbon = Ellipse(width=0.25, height=0.36, fill_color=BG, fill_opacity=1,
-                         stroke_color=RIBBON, stroke_width=3).move_to(xy(x, 0.66))
-        vesicles = VGroup(*[
-            Dot(xy(x + dx, 0.66 + dy), radius=0.051, color=RIBBON)
-            for dx, dy in [(-0.19, 0.09), (0.19, 0.09), (-0.17, -0.07), (0.17, -0.07), (0, 0.24)]
+class S02G7Steps(SpokenScene):
+    def construct(self):
+        badge = level_badge(0)
+        sc = scope_tag("schematic")
+        route = HearingRoute(center=(0.0, -1.65, 0.0), scale=0.82, dim=True)
+        self.add(badge, sc, route)
+
+        # ---- Beat 1: Doorbell circuit above dimmed route
+        batt = VGroup(
+            Rectangle(width=0.58, height=0.88, stroke_color=GRAY, stroke_width=3.8, fill_color=GRAY, fill_opacity=0.28),
+            Line([-0.16, 0.18, 0], [0.16, 0.18, 0], stroke_color=GOLD, stroke_width=4.2),
+            Line([-0.10, -0.02, 0], [0.10, -0.02, 0], stroke_color=TEXT, stroke_width=3.8),
+        ).move_to([-2.4, 0.95, 0])
+        btn_box = RoundedRectangle(corner_radius=0.08, width=0.88, height=0.52,
+                                   stroke_color=GRAY, stroke_width=3.8, fill_color=GRAY, fill_opacity=0.28).move_to([0.0, 1.55, 0])
+        btn_lab = T("button", size=28, color=TEXT).next_to(btn_box, UP, buff=0.16)
+        chime = VGroup(
+            Circle(radius=0.40, stroke_color=GRAY, stroke_width=4.2, fill_color=GRAY, fill_opacity=0.28),
+            Dot(ORIGIN, radius=0.075, color=GRAY),
+        ).move_to([2.55, 0.95, 0])
+        chime_lab = T("chime", size=28, color=TEXT).next_to(chime, RIGHT, buff=0.44)
+        wire_pts = [
+            np.array([-2.4, 1.39, 0]), np.array([-2.4, 1.55, 0]), np.array([2.55, 1.55, 0]),
+            np.array([2.55, 0.35, 0]), np.array([-2.4, 0.35, 0]), np.array([-2.4, 0.51, 0]),
+        ]
+        wire_loop = VMobject(stroke_color=GRAY, stroke_width=4.2, fill_opacity=0)
+        wire_loop.set_points_as_corners(wire_pts + [wire_pts[0]])
+        wire_lab = T("wire", size=28, color=TEXT).next_to([0.0, 0.35, 0], DOWN, buff=0.20)
+
+        circuit = VGroup(wire_loop, batt, btn_box, chime, btn_lab, chime_lab, wire_lab)
+        flow_t = make_clock(1.0)
+        flowing = ValueTracker(0.0)
+        loop_path = Polygon(
+            [-2.4, 1.55, 0], [2.55, 1.55, 0], [2.55, 0.35, 0], [-2.4, 0.35, 0],
+            stroke_opacity=0
+        )
+
+        def _current_dots():
+            if flowing.get_value() < 0.5:
+                return VGroup()
+            g = VGroup()
+            for k in range(6):
+                u = (flow_t.get_value() * 0.42 + k / 6.0) % 1.0
+                g.add(Dot(loop_path.point_from_proportion(u), radius=0.08, color=GOLD))
+            return g
+
+        ring_arcs = VGroup(*[
+            Arc(radius=0.52 + i * 0.14, start_angle=-0.42, angle=0.84, arc_center=chime.get_center(),
+                stroke_color=GRAY, stroke_width=3.2)
+            for i in range(2)
         ])
-        contacts.add(VGroup(ribbon, vesicles))
-        terminal = contour([
-            (x - 0.25, -0.18), (x + 0.21, -0.18), (x + 0.15, -0.65),
-            (x + 0.28, -1.29), (x + 0.08, -1.39), (x - 0.13, -0.97),
-            (x - 0.18, -0.55),
-        ], color="#7C94AA", fill=FLUID)
-        terminals.add(terminal)
-        signals.add(travelling_dots(lambda f, x=x: xy(x + 0.18 * f, -0.30 - 1.01 * f),
-                                     count=3, speed=0.59 + i * 0.052, size=0.044))
-        flow.add(travelling_dots(lambda f, x=x: xy(x, 0.45 - 0.59 * f),
-                                  color=RIBBON, count=3, speed=0.62 + i * 0.06, size=0.055))
 
-    if loss is not None:
-        for i in (1, 3, 4):
-            for group in (contacts[i], terminals[i]):
-                group.add_updater(lambda m: m.set_opacity(1 - loss.get_value()))
-            for group in (signals[i], flow[i]):
-                def dim(m):
-                    for dot in m:
-                        dot.set_opacity(dot.get_fill_opacity() * (1 - loss.get_value()))
-                group.add_updater(dim)
-    return VGroup(body, terminals, contacts, flow, signals)
+        cur_dots_mob = always_redraw(_current_dots)
+        self.add(flow_t, cur_dots_mob)
+        self.play(FadeIn(circuit), run_time=0.6)
 
+        self.at("button")
+        c_btn = SurroundingRectangle(btn_box, color=GOLD, stroke_width=4, buff=0.08, corner_radius=0.10)
+        c_btn.layout_ok = True
+        self.play(Create(c_btn), flowing.animate.set_value(1.0), run_time=0.5)
 
-def normal_threshold():
-    return boxed_label("Normal threshold", color=GREEN, size=30, fill_opacity=0.22).move_to(xy(3.27, -1.93))
+        self.at("wire")
+        c_wire = SurroundingRectangle(wire_lab, color=GOLD, stroke_width=4, buff=0.10, corner_radius=0.10)
+        c_wire.layout_ok = True
+        self.play(FadeOut(c_btn), Create(c_wire), run_time=0.5)
 
+        self.at("chime")
+        c_chime = SurroundingRectangle(chime, color=GOLD, stroke_width=4, buff=0.10, corner_radius=0.10)
+        c_chime.layout_ok = True
+        self.play(FadeOut(c_wire), Create(c_chime), FadeIn(ring_arcs), run_time=0.6)
 
-def synapse_ring():
-    return Ellipse(width=1.55, height=0.85, color=GOLD, stroke_width=4).move_to(xy(2.59, -0.66))
+        # ---- Beat 2: Fade doorbell, bring cochlea forward and unroll into tube with traveling wave
+        self.at("cochlea")
+        self.remove(cur_dots_mob)
+        self.play(FadeOut(VGroup(circuit, c_chime, ring_arcs, route)), run_time=0.45)
 
+        coch_pts = spiral_points(ORIGIN, r_inner=0.26, r_outer=1.28, turns=2.2, n=120)
+        coch_coil = VMobject(stroke_color=TEAL, stroke_width=6.0, fill_opacity=0)
+        coch_coil.set_points_smoothly(coch_pts).move_to([0.0, -0.35, 0])
+        coch_lab = T("cochlea", size=32, color=TEXT, weight=BOLD).move_to([0.0, 1.55, 0])
+        self.play(FadeIn(coch_coil), FadeIn(coch_lab), run_time=0.55)
 
-def prediction_backdrop():
-    return VGroup(hearing_chain(), normal_threshold(), synapse_ring(), stage_scope())
+        flat_pts = [np.array([x, -0.35, 0.0]) for x in np.linspace(-5.4, 5.4, 120)]
+        flat_mem = VMobject(stroke_color=TEAL, stroke_width=6.0, fill_opacity=0)
+        flat_mem.set_points_as_corners(flat_pts)
+        tube_top = Line([-5.5, 0.45, 0], [5.5, 0.45, 0], stroke_color=GRAY, stroke_width=4.0)
+        tube_bot = Line([-5.5, -1.15, 0], [5.5, -1.15, 0], stroke_color=GRAY, stroke_width=4.0)
+        self.play(Transform(coch_coil, flat_mem), FadeIn(tube_top), FadeIn(tube_bot), run_time=0.8)
 
+        def _unrolled_wave():
+            xs = np.linspace(-5.4, 5.4, 100)
+            ph = flow_t.get_value() * 5.2
+            ys = [
+                -0.35 + 0.36 * np.exp(-((x - 0.0) / 3.6) ** 2) * np.sin(1.45 * x - ph)
+                for x in xs
+            ]
+            m = VMobject(stroke_color=TEAL, stroke_width=6.0, fill_opacity=0)
+            m.set_points_as_corners([np.array([x, y, 0.0]) for x, y in zip(xs, ys)])
+            return m
 
-def comparison_plot():
-    box = (-5.97, 5.96, -2.13, 1.85)
-    plot = Plot(box, (0, 1), (0, 1.07), xlabel="Position along the basilar membrane",
-                ylabel="Wave amplitude", label_size=30)
-    return plot, plot_surface(box)
+        self.remove(coch_coil)
+        mem_live = always_redraw(_unrolled_wave)
+        self.add(mem_live)
 
+        # ---- Beat 3: Zoom into hair-cell cross-section
+        self.at("Some sensing")
+        self.remove(mem_live)
+        self.play(FadeOut(VGroup(coch_lab, tube_top, tube_bot)), run_time=0.25)
 
-def passive_envelope(x):
-    return 0.31 * membrane_envelope(x, 0.54, 0.31, 0.24)
+        mem_base_y = -0.75
+        xs_c = np.linspace(-5.6, 5.6, 90)
+        sens_x = -2.2
+        amp_xs = [0.85, 1.85, 2.85]
 
+        def _local_y(x):
+            return mem_base_y + 0.16 * np.sin(0.85 * x - flow_t.get_value() * 5.2)
 
-def living_envelope(x):
-    return 0.94 * membrane_envelope(x, 0.38, 0.18, 0.12)
+        def _mem_cs():
+            m = VMobject(stroke_color=TEAL, stroke_width=6.5, fill_opacity=0)
+            m.set_points_as_corners([np.array([x, _local_y(x), 0.0]) for x in xs_c])
+            return m
 
+        def _sensing_cell():
+            by = _local_y(sens_x)
+            bend = 0.20 * np.cos(0.85 * sens_x - flow_t.get_value() * 5.2)
+            body = RoundedRectangle(corner_radius=0.38, width=1.02, height=1.42,
+                                    stroke_color=GRAY, stroke_width=4.2,
+                                    fill_color=GRAY, fill_opacity=0.34).move_to([sens_x, by + 0.71, 0])
+            hairs = VGroup(*[
+                Line([sens_x - 0.18 + i * 0.18, by + 1.40, 0],
+                     [sens_x - 0.18 + i * 0.18 + bend, by + 1.90, 0],
+                     stroke_color=TEAL, stroke_width=4.2)
+                for i in range(3)
+            ])
+            return VGroup(body, hairs)
 
-class S01Hook(SpokenScene):
-    def construct(self):
-        world = hearing_chain()
-        incoming = canal_sound()
-        canal, canal_base = responsive_tissue(world[0][0], YELLOW, 0.29)
-        q = label("?", -5.25, 3.26, GOLD, 62)
-        self.add(world, incoming, stage_scope())
-        self.at("when hearing fails")
-        self.play(FadeIn(q), run_time=0.35)
-        self.play(q.animate.shift(RIGHT * 8.0), run_time=3.15)
-        self.at("sound enters the ear canal")
-        self.play(FadeOut(q), run_time=0.45)
-        self.at("the coiled cochlea")
-        winding = travelling_dots(lambda f: world[1][2].point_from_proportion(f), speed=0.67)
-        self.add(winding)
-        self.at("reach the brainstem")
-        nerve = travelling_dots(nerve_path, speed=0.49)
-        self.add(nerve)
-        self.at("a healthy cochlea even")
-        self.remove(incoming, winding)
-        canal.clear_updaters().set_fill(canal_base)
-        responsive_tissue(canal, TEAL, 0.45)
-        return_wave = canal_sound(TEAL, reverse=True, height=0.43)
-        self.add(return_wave)
-        self.at("to test hearing")
-        self.remove(return_wave, nerve)
-        canal.clear_updaters().set_fill(canal_base)
-        points = probes()
-        scan = signal_glow(lambda f: xy(-5.18 + 10.78 * f, -0.64 + 1.19 * f**4), speed=0.25)
-        self.add(scan)
-        self.play(LaggedStart(*[GrowFromCenter(dot) for dot in points], lag_ratio=0.62), run_time=4.0)
-        self.remove(scan)
-        self.finish()
-
-
-class S02Title(TitleCard):
-    LESSON = "Cochlear Function Tests"
-    TITLE = "Measuring Hearing from Ear Canal to Brainstem"
-
-    def construct(self):
-        world = hearing_chain()
-        for part in world.family_members_with_points():
-            part.set_stroke(opacity=0.32)
-            if part.get_fill_opacity() > 0:
-                part.set_fill(opacity=0.11)
-        shimmer = sound_ripple(-3.60, -6.15, lambda f: -0.20 - 0.42 * f, TEAL, height=0.39)
-        self.add(world, shimmer)
-        title = T(self.TITLE.replace(" from ", " from\n"), 49, TEXT, font=TITLE_FONT,
-                  line_spacing=0.82).move_to(xy(0, 0.47))
-        title_plate = capsule(title.width + 0.86, title.height + 0.50, 0, 0.47, edge=BG, fill=BG, stroke=0)
-        self.add(title_plate)
-        self.play(FadeIn(title), run_time=0.25)
-        self.wait(1.45)
-        self.play(FadeOut(title), run_time=0.25)
-
-
-class S03Mechanics(SpokenScene):
-    def construct(self):
-        world = hearing_chain()
-        mic = VGroup(
-            capsule(1.17, 0.82, -5.77, -0.55, edge=BLUE, fill="#24495D"),
-            capsule(0.37, 0.65, -5.06, -0.51, edge=BLUE, fill="#24495D"),
-            Line(xy(-4.88, -0.16), xy(-4.88, -0.83), color=GREEN, stroke_width=6),
-        )
-        return_wave = sound_ripple(-3.60, -5.0, lambda f: -0.21 - 0.25 * f,
-                                   TEAL, height=0.37)
-        mic_label = label("Sealed microphone", -4.72, -2.46, BLUE)
-        self.add(world, stage_scope())
-        self.at("start at the ear canal")
-        self.play(FadeIn(mic, shift=RIGHT * 0.40), run_time=0.7)
-        self.at("a sealed microphone")
-        self.play(FadeIn(mic_label), run_time=0.4)
-        self.add(return_wave)
-        scope_box = (0.86, 5.77, -1.60, 0.89)
-        osc = Plot(scope_box, (0, 1), (-1, 1), label_size=30)
-        osc_phase = ValueTracker(0).add_updater(lambda m, dt: m.increment_value(4.3 * dt))
-        trace = always_redraw(lambda: osc.curve(
-            lambda x: 0.58 * np.sin(PI * x) * np.sin(2 * PI * 4 * x - osc_phase.get_value()),
-            color=TEAL, width=5, n=90))
-        emission = label("Otoacoustic emission", 3.31, 1.18, TEAL)
-        display = VGroup(plot_surface(scope_box), osc)
-        self.at("microphone records faint")
-        self.play(FadeIn(display), run_time=0.55)
-        self.add(osc_phase, trace)
-        self.at("emission screens newborns")
-        self.play(FadeIn(emission), run_time=0.45)
-        unrolled, phase, gain, _ = membrane_view()
-        self.at("inside sound sets")
-        self.remove(trace, return_wave)
-        self.play(FadeOut(mic_label), FadeOut(emission), run_time=0.20)
-        self.play(FadeOut(world, shift=LEFT * 0.33), FadeOut(mic), FadeOut(display),
-                  FadeIn(unrolled, shift=LEFT * 0.33), run_time=0.58)
-        self.add(phase)
-        base = label("Base", -5.50, -1.74, TEXT)
-        apex = label("Apex", 5.44, -1.74, TEXT)
-        title = label("Basilar membrane", -3.95, 1.64, TEAL)
-        self.at("along the basilar membrane")
-        self.play(FadeIn(title), run_time=0.55)
-        self.at("each place moves most")
-        self.play(FadeIn(base), FadeIn(apex), run_time=0.55)
-        high_tone = label("High tone", -3.24, 0.53, YELLOW)
-        self.at("high ones near")
-        self.play(FadeIn(high_tone), gain.animate.set_value(0.98), run_time=0.60)
-        mini, mini_phase, mini_gain, spot = membrane_view(compact=True)
-        mini_phase.set_value(phase.get_value())
-        marker = Circle(radius=0.17, color=YELLOW, stroke_width=4).move_to(spot)
-        box = (0.10, 6.02, -2.26, 2.04)
-        plot = Plot(box, (0, 1), (0, 1), xlabel="Sound level (dB)",
-                    ylabel="Membrane motion (dB)", label_size=29)
-        slots = VGroup(label("Alive", 4.72, 1.20, GREEN), label("After death", 4.72, 0.56))
-        tone = ValueTracker(0.12)
-        step = Dot(radius=0.11, color=YELLOW).add_updater(
-            lambda m: m.move_to(plot.pt(tone.get_value(), 0) + UP * 0.02)
-        )
-        self.at("scientists measure one")
-        self.play(FadeOut(unrolled), FadeOut(base), FadeOut(apex), FadeOut(high_tone), run_time=0.35)
-        self.play(FadeIn(mini), FadeIn(marker), FadeIn(VGroup(plot_surface(box), plot)), run_time=0.5)
-        self.add(mini_phase, step)
-        self.at("a tone gets louder")
-        self.play(tone.animate.set_value(0.42), mini_gain.animate.set_value(0.88), run_time=0.40)
-        self.play(tone.animate.set_value(0.76), mini_gain.animate.set_value(1.17), run_time=0.40)
-        self.at("alive and after death")
-        self.play(FadeIn(slots), run_time=0.37)
-        self.finish()
-
-
-class S04Bundle(SpokenScene):
-    def construct(self):
-        displacement = ValueTracker(0)
-        opened = ValueTracker(0)
-        view, phase, top = bundle_view(displacement, opened)
-        stereocilia = label("Stereocilia", -0.27, 1.94, TEXT, 34)
-        tip_links = label("Tip links", -5.80, 1.48, TEXT, 34)
-        rod_leader = always_redraw(lambda: Line(
-            stereocilia.get_left() + LEFT * 0.15, top(2, 0.91), color=GREY, stroke_width=3,
-        ))
-        tip_link_leader = always_redraw(lambda: Line(
-            tip_links.get_right() + RIGHT * 0.15, view[3][0].get_center(), color=GREY, stroke_width=3,
-        ))
-        base_label = label("Basilar membrane", -3.55, -3.06, TEAL)
-        self.add(view, phase, stage_scope())
-        self.at("membrane motion pushes")
-        self.play(FadeIn(base_label), run_time=0.50)
-        self.at("a staircase of stereocilia")
-        self.play(FadeIn(stereocilia), Create(rod_leader), run_time=0.45)
-        self.at("linked by tip links")
-        self.play(FadeIn(tip_links), Create(tip_link_leader), run_time=0.45)
-        self.at("holding the cell")
-        clamp = boxed_label("Negative voltage (held)", color=BLUE, size=29).move_to(xy(3.05, -0.37))
-        self.play(FadeIn(clamp), run_time=0.52)
-        probe = capsule(1.37, 0.23, 0, 0, edge=BLUE, fill="#31556C")
-        probe.add_updater(lambda m: m.move_to(top(0, 0.65) + LEFT * 0.84))
-        self.at("scientists push the bundle")
-        push = 0.62
-        self.play(FadeIn(probe), displacement.animate.set_value(push), run_time=1.8)
-        self.at("tip links are thought")
-        self.play(opened.animate.set_value(gated_fraction(push)), run_time=0.7)
-        gating = label("Proposed direct gating", 2.92, 1.72, PURPLE, 33)
-        self.play(FadeOut(stereocilia), FadeOut(tip_links),
-                  FadeOut(rod_leader), FadeOut(tip_link_leader), run_time=0.28)
-        self.play(FadeIn(gating), run_time=0.35)
-        ions = label("Positive ions flow in", 2.94, 0.81, ORANGE)
-        self.at("positive ions flow")
-        self.play(FadeIn(ions), run_time=0.45)
-        box = (0.43, 6.02, -2.25, 2.19)
-        plot = Plot(box, (0, 1), (0, 1.06), xlabel="Bundle displacement",
-                    ylabel="Peak inward current", label_size=29)
-        cursor = plot.dot(displacement.get_value, lambda: gated_fraction(displacement.get_value()), color=YELLOW)
-        live = plot.live_curve(gated_fraction, displacement, color=YELLOW)
-        opened.add_updater(lambda m: m.set_value(gated_fraction(displacement.get_value())))
-        self.at("more push opens")
-        self.play(FadeOut(gating), FadeOut(ions), FadeOut(clamp), run_time=0.45)
-        self.play(FadeIn(VGroup(plot_surface(box), plot)), run_time=0.50)
-        self.add(live, cursor, opened)
-        self.at("peak current traces")
-        self.play(displacement.animate.set_value(1), run_time=3.70, rate_func=linear)
-        self.finish()
-
-
-def threshold_plot():
-    box = (0.51, 6.02, -2.25, 1.99)
-    plot = Plot(box, (0, 1), (0, 1), xlabel="Tone level", ylabel="Evoked response", label_size=29)
-    return plot, plot_surface(box)
-
-
-def electrical_trace(x):
-    # A schematic summed response with a small early deflection and later peaks.
-    return (0.20 * np.exp(-((x - 0.27) / 0.032) ** 2)
-            - 0.13 * np.exp(-((x - 0.34) / 0.040) ** 2)
-            + 0.42 * np.exp(-((x - 0.49) / 0.036) ** 2)
-            - 0.27 * np.exp(-((x - 0.56) / 0.038) ** 2)
-            + 0.25 * np.exp(-((x - 0.66) / 0.055) ** 2))
-
-
-class S05Thresholds(SpokenScene):
-    def construct(self):
-        ribbon = ribbon_view()
-        haircell = label("Inner hair cell", -3.68, 1.99)
-        contact_name = label("Ribbon synapses", -3.68, 1.40, RIBBON, 34)
-        contact_point = ribbon[2][3].get_top()
-        contact_leader = Line(xy(contact_point[0], contact_name.get_bottom()[1] - 0.09),
-                              contact_point, color=RIBBON, stroke_width=3)
-        nerve_name = label("Auditory nerve", -3.72, -1.94, TEXT)
-        brain = hearing_chain()[3]
-        ending = travelling_dots(nerve_path)
-        self.add(ribbon, brain, stage_scope())
-        self.at("inner hair cells")
-        self.play(FadeIn(haircell), run_time=0.4)
-        self.at("signals to nerve fibers")
-        self.add(ending)
-        self.play(FadeIn(nerve_name), run_time=0.4)
-        self.at("called ribbon synapses")
-        self.play(FadeIn(contact_name), Create(contact_leader), run_time=0.45)
-        plot, surface = threshold_plot()
-        criterion = plot.hline(0.46, color=GREEN)
-        criterion_text = label("Response criterion", 2.54, 0.62, GREEN, 28)
-        tone = ValueTracker(0.92)
-        record = plot.dot(tone.get_value, lambda: tone.get_value() * 0.84 + 0.03, color=YELLOW)
-        slider = plot.dot(tone.get_value, lambda: 0.012, color=BLUE, radius=0.10)
-        self.at("threshold tests then")
-        self.remove(ending)
-        self.play(FadeOut(brain), FadeOut(contact_name), FadeOut(contact_leader), run_time=0.40)
-        panel = VGroup(surface, plot, criterion, criterion_text)
-        self.play(FadeIn(panel), run_time=0.52)
-        self.add(record, slider)
-        self.at("the quietest sound")
-        self.play(tone.animate.set_value(0.518), run_time=2.40)
-        wide_a = (-5.92, -0.60, -2.20, 1.58)
-        wide_b = (0.51, 6.02, -2.20, 1.58)
-        audio = Plot(wide_a, (0, 1), (0, 1), xlabel="Frequency", ylabel="Behavioral threshold", label_size=29)
-        electric = Plot(wide_b, (0, 1), (-0.40, 0.60), xlabel="Time",
-                        ylabel="Nerve + brainstem signal", label_size=29)
-        # Audiograms conventionally put the quieter threshold toward the top.
-        audiogram = audio.curve(lambda x: 0.68 - 1.45 * (x - 0.58) ** 2, color=YELLOW)
-        self.at("an audiogram plots")
-        self.remove(record, slider)
-        self.play(FadeOut(panel), FadeOut(ribbon), FadeOut(haircell), FadeOut(nerve_name), run_time=0.35)
-        audio_panel = VGroup(plot_surface(wide_a), audio)
-        electric_panel = VGroup(plot_surface(wide_b), electric)
-        self.play(FadeIn(audio_panel), run_time=0.44)
-        self.play(Create(audiogram), run_time=1.4)
-        self.at("electrical tests record")
-        self.play(FadeIn(electric_panel), run_time=0.48)
-        signal = electric.curve(electrical_trace, color=YELLOW)
-        self.play(Create(signal), run_time=1.65)
-        self.at("so different tests")
-        world = hearing_chain()
-        self.play(FadeOut(audio_panel), FadeOut(electric_panel), FadeOut(audiogram),
-                  FadeOut(signal), run_time=0.31)
-        self.play(FadeIn(world), run_time=0.42)
-        points = probes()
-        scan = signal_glow(lambda f: xy(-5.18 + 10.78 * f, -0.64 + 1.19 * f**4), speed=0.29)
-        self.add(scan)
-        self.play(LaggedStart(*[GrowFromCenter(dot) for dot in points], lag_ratio=0.64), run_time=3.40)
-        self.finish()
-
-
-class S06Predict(SpokenScene):
-    def construct(self):
-        world, badge, ring, tag = prediction_backdrop()
-        points = probes()
-        self.add(world, tag, points)
-        self.at("now test that idea")
-        self.play(FadeOut(points), run_time=0.7)
-        self.at("faces loud noise")
-        noise = canal_sound(RED, height=0.90)
-        in_coil = travelling_dots(lambda f: world[1][2].point_from_proportion(f),
-                                  color=RED, speed=0.80, size=0.14)
-        self.add(noise, in_coil)
-        self.at("yet later passes")
-        self.remove(noise, in_coil)
-        nerve = travelling_dots(nerve_path, speed=0.45, size=0.13)
-        response = signal_glow(nerve_path, speed=0.45, width=1.70, height=1.26)
-        self.add(response, nerve)
-        self.play(FadeIn(badge), run_time=0.62)
-        self.at("does a normal threshold")
-        self.play(Create(ring), run_time=0.66)
-        card = question_card(QUESTION, **CARD)
-        self.at("prove its ribbon synapses")
-        self.play(FadeIn(card), run_time=0.52)
-        self.at("pause and decide")
-        pulse(ring, base=5, amp=3.2, speed=3.0)
-        self.finish()
-
-
-class S07Pause(PredictPause):
-    QUESTION = QUESTION
-    CARD = CARD
-    SECONDS = 4.5
-
-    def construct(self):
-        backdrop = prediction_backdrop()
-        pulse(backdrop[2], base=5, amp=3.2, speed=3.0)
-        bar = capsule(8.5, 0.25, -0.5, -3.47, edge="#41566A", fill="#263645", stroke=1)
-        progress = Rectangle(width=8.34, height=0.15, stroke_width=0,
-                             fill_color=GOLD, fill_opacity=0.86).move_to(bar)
-        self.add(backdrop, question_card(self.QUESTION, **self.CARD), bar)
-        self.play(GrowFromEdge(progress, LEFT, rate_func=linear), run_time=self.SECONDS)
-
-
-class S08Controls(SpokenScene):
-    def construct(self):
-        world, badge, ring, tag = prediction_backdrop()
-        loss = ValueTracker(0)
-        contact = ribbon_view(loss)
-        self.add(world, badge, ring, tag)
-        self.at("a mouse can pass")
-        pulse(ring, base=4, amp=2.2, speed=3.0)
-        nerve = travelling_dots(nerve_path, size=0.12)
-        response = signal_glow(nerve_path, speed=0.43, width=1.70, height=1.26)
-        self.add(response, nerve)
-        self.at("yet it can lose")
-        self.remove(nerve, response)
-        ring.clear_updaters()
-        self.play(FadeOut(world), FadeOut(ring), FadeIn(contact, shift=RIGHT * 0.3), run_time=0.78)
-        locus = label("One cochlear place", -3.69, 1.64)
-        self.at("about half the ribbon")
-        self.play(loss.animate.set_value(1), run_time=1.40)
-        self.play(FadeIn(locus), run_time=0.45)
-        quiet = label("Quietest response", 3.15, -0.92, TEXT)
-        self.at("only tests the quietest")
-        response = signal_glow(nerve_path, GREEN, speed=0.43, width=1.66, height=1.18)
-        brain = hearing_chain()[3]
-        self.play(FadeIn(brain), run_time=0.33)
-        self.add(response)
-        self.play(FadeIn(quiet), run_time=0.45)
-        p, surface = comparison_plot()
-        alive = label("Alive", 3.63, 1.31, GREEN)
-        dead = label("After death", 3.63, 0.70, YELLOW)
-        shape_t = ValueTracker(0.10)
-        # Two matched readings of the same membrane position and axes.
-        focus = p.vline(0.38, color=GOLD)
-        pulse(focus[0], base=3, amp=1.4, speed=3.2)
-        self.at("comparing each cochlea")
-        self.remove(response)
-        self.play(FadeOut(contact), FadeOut(locus), FadeOut(quiet), FadeOut(badge), FadeOut(brain), run_time=0.38)
-        self.play(FadeIn(VGroup(surface, p)), FadeIn(focus), run_time=0.62)
-        self.add(p.live_curve(living_envelope, shape_t, color=GREEN))
-        self.play(FadeIn(alive), run_time=0.35)
-        self.at("after death separates")
-        bare = ValueTracker(0.01)
-        self.add(p.live_curve(passive_envelope, bare, color=YELLOW))
-        self.play(FadeIn(dead), shape_t.animate.set_value(1), bare.animate.set_value(1),
-                  run_time=3.02, rate_func=linear)
-        self.finish()
-
-
-def outer_hair_cells(voltage, motor):
-    rows = VGroup()
-    for row in reversed(range(3)):
-        cells = VGroup()
-        y = -2.42 + row * 1.86
-        for column in range(4):
-            x = -5.28 + column * 1.32 + row * 0.44
-            emphasized = row == 2 and column == 2
-
-            def cell(x=x, y=y, emphasized=emphasized):
-                h = 1.25 - 0.17 * voltage.get_value()
-                body = capsule(0.56, h, x, y + h / 2, edge="#9FB2C2", fill="#45596B")
-                top = y + h
-                bundle = VGroup(*[
-                    Line(xy(x + dx, top - 0.02), xy(x + dx * 1.19, top + 0.18 + 0.23 * dx),
-                         color=GREY, stroke_width=4) for dx in (-0.16, 0, 0.16)
+        def _amp_cells():
+            g = VGroup()
+            for ax in amp_xs:
+                by = _local_y(ax)
+                body = RoundedRectangle(corner_radius=0.14, width=0.62, height=1.86,
+                                        stroke_color=GRAY, stroke_width=3.8,
+                                        fill_color=GRAY, fill_opacity=0.22).move_to([ax, by + 0.93, 0])
+                hairs = VGroup(*[
+                    Line([ax - 0.11 + i * 0.11, by + 1.84, 0],
+                         [ax - 0.11 + i * 0.11, by + 2.22, 0],
+                         stroke_color=GRAY, stroke_width=3.4)
+                    for i in range(3)
                 ])
-                wall = Line(xy(x + 0.238, y + 0.26), xy(x + 0.238, top - 0.27),
-                            color=PRESTIN, stroke_width=7, stroke_opacity=motor.get_value() if emphasized else 0)
-                return VGroup(body, bundle, wall)
-            cells.add(always_redraw(cell))
-        rail = capsule(5.78, 0.23, -3.31 + row * 0.44, y - 0.05,
-                       edge=TEAL, fill=FLUID)
-        rows.add(VGroup(rail, cells))
-    return rows
+                g.add(body, hairs)
+            return g
 
-
-class S09Unlocked1(SpokenScene):
-    def construct(self):
-        p, surface = comparison_plot()
-        alive = label("Alive", 3.63, 1.31, GREEN)
-        dead = label("After death", 3.63, 0.70, YELLOW)
-        passive = p.curve(passive_envelope, color=YELLOW)
-        living = p.curve(living_envelope, color=GREEN)
-        focus = p.vline(0.38, color=GOLD)
-        self.add(surface, p, alive, dead, passive, living, focus, stage_scope())
-        self.at("together these methods")
-        world = hearing_chain()
-        self.play(FadeOut(VGroup(surface, p, alive, dead, passive, living, focus)),
-                  run_time=0.32)
-        self.play(FadeIn(world), run_time=0.50)
-        points = probes()
-        self.play(LaggedStart(*[GrowFromCenter(dot) for dot in points], lag_ratio=0.28), run_time=1.1)
-        self.at("a dead cochlea still")
-        self.play(FadeOut(world), FadeOut(points), run_time=0.31)
-        self.play(FadeIn(VGroup(surface, p, focus)), run_time=0.45)
-        living.set_stroke(opacity=0.48)
-        self.play(Create(passive), FadeIn(dead), FadeIn(living), FadeIn(alive), run_time=2.20)
-        self.at("broadly tuned and")
-        shift = Arrow(p.pt(0.38, 1.015), p.pt(0.54, 1.015), buff=0, color=GOLD,
-                      stroke_width=4, tip_length=0.18)
-        peak = p.dot(lambda: 0.54, lambda: passive_envelope(0.54), color=YELLOW, ring=GOLD)
-        self.play(GrowArrow(shift), FadeIn(peak), run_time=0.70)
-        pulse(passive, base=6, amp=1.7, speed=3.5)
-        self.at("the living cochlea adds")
-        overlap = [x for x in np.linspace(0, 1, 121) if living_envelope(x) > passive_envelope(x)]
-        amplification = Polygon(
-            *[p.pt(x, living_envelope(x)) for x in overlap],
-            *[p.pt(x, passive_envelope(x)) for x in reversed(overlap)],
-            stroke_width=0, fill_color=GREEN, fill_opacity=0.30,
+        contact_pt = np.array([sens_x, -1.08, 0.0])
+        nerve_line = VMobject(stroke_color=GRAY, stroke_width=5.2, fill_opacity=0)
+        nerve_line.set_points_as_corners([
+            np.array([sens_x, -1.16, 0.0]),
+            np.array([sens_x, -1.95, 0.0]),
+            np.array([5.4, -1.95, 0.0]),
+        ])
+        contact_dot = Dot(contact_pt, radius=0.08, color=GOLD, fill_opacity=0.95)
+        meter_on = ValueTracker(0.0)
+        meter = make_voltage_meter(
+            [-3.55, 0.45, 0],
+            lambda: 0.18 + meter_on.get_value() * (0.45 + 0.35 * np.cos(0.85 * sens_x - flow_t.get_value() * 5.2)),
+            radius=0.38, color=GOLD
         )
-        amplified = p.curve(living_envelope, color=GREEN, width=7)
-        self.play(FadeOut(peak), FadeOut(shift), run_time=0.30)
-        self.play(FadeIn(amplification), Create(amplified), run_time=1.90)
-        self.remove(living)
-        self.bring_to_front(focus, passive)
-        voltage = ValueTracker(0)
-        phase = ValueTracker(0)
-        phase.add_updater(lambda m, dt: m.increment_value(2.9 * dt))
-        voltage.add_updater(lambda m: m.set_value(np.sin(phase.get_value())))
-        motor = ValueTracker(0)
-        cells = outer_hair_cells(voltage, motor)
-        row_label = label("Three outer hair cell rows", 3.24, 1.66, TEXT, 31)
-        track = Line(xy(1.92, 0.06), xy(4.56, 0.06), color=GREY, stroke_width=4)
-        indicator = Dot(track.get_center(), radius=0.13, color=BLUE, stroke_color=BG, stroke_width=3)
-        indicator.add_updater(lambda m: m.move_to(track.point_from_proportion((1 + voltage.get_value()) / 2)))
-        meter = VGroup(track, indicator, label("Voltage", 3.24, 0.66, BLUE),
-                       label("−", 1.53, 0.06, BLUE), label("+", 4.95, 0.06, BLUE))
-        self.at("three rows of outer")
-        self.remove(surface, p, focus, alive, dead, passive, amplification, amplified)
-        self.add(cells[0])
-        self.play(LaggedStart(*[FadeIn(row, shift=UP * 0.1) for row in cells[1:]], lag_ratio=0.40),
-                  run_time=1.08)
-        self.play(FadeIn(row_label), run_time=0.35)
-        self.at("shorten and lengthen")
-        self.add(phase, voltage)
-        self.play(FadeIn(meter), run_time=0.52)
-        self.at("side wall protein")
-        prestin = label("Prestin", 3.24, -0.89, PRESTIN, 35)
-        self.play(motor.animate.set_value(1), FadeIn(prestin), run_time=0.63)
+        pulse_on = ValueTracker(0.0)
+
+        def _cs_nerve_dots():
+            if pulse_on.get_value() < 0.5:
+                return VGroup()
+            g = VGroup()
+            for k in range(3):
+                u = (flow_t.get_value() * 0.38 + k / 3.0) % 1.0
+                g.add(Dot(nerve_line.point_from_proportion(u), radius=0.095, color=GOLD))
+            return g
+
+        self.add(
+            always_redraw(_mem_cs),
+            always_redraw(_sensing_cell),
+            always_redraw(_amp_cells),
+            nerve_line, contact_dot, meter,
+            always_redraw(_cs_nerve_dots),
+        )
+        hc_lab = T("hair cells", size=28, color=TEXT, weight=BOLD).move_to([sens_x, 2.02, 0])
+        nf_lab = T("nerve fiber", size=28, color=TEXT).move_to([2.4, -2.38, 0])
+
+        self.at("hair cells")
+        self.play(FadeIn(hc_lab), FadeIn(nf_lab), run_time=0.6)
+
+        self.at("electrical change")
+        self.play(meter_on.animate.set_value(1.0), run_time=0.8)
+
+        self.at("nerve signals")
+        self.play(pulse_on.animate.set_value(1.0), run_time=0.6)
         self.finish()
 
 
-class S10Unlocked2(SpokenScene):
+class S03HsMotion(SpokenScene):
     def construct(self):
-        shift = ValueTracker(0)
-        opened = ValueTracker(0)
-        cell, phase, _ = bundle_view(shift, opened)
-        box = (0.42, 6.02, -2.19, 2.22)
-        plot = Plot(box, (0, 8), (0, 1.07), xlabel="Time after push",
-                    ylabel="Inward current", label_size=29)
-        surface = plot_surface(box)
-        self.add(cell, phase, stage_scope())
-        self.at("turtle hair cell channels")
-        self.play(FadeIn(VGroup(surface, plot)), run_time=0.62)
-        cursor = ValueTracker(0)
-        # Normalized exponential activation. Time is in units of the fast time
-        # constant; the slower comparator is illustrative and has no time label.
-        fast = lambda t: 0.90 * (1 - np.exp(-t))
-        slow = lambda t: 0.90 * (1 - np.exp(-t / 5) * (1 + t / 5))
-        live = plot.live_curve(fast, cursor, color=YELLOW)
-        self.at("switch on with")
-        self.add(live)
-        self.play(shift.animate.set_value(0.86), opened.animate.set_value(0.97),
-                  cursor.animate.set_value(8), run_time=3.35, rate_func=linear)
-        tau = label("About 50 microseconds", 4.02, 0.54, TEXT, 31)
-        self.at("about 50 microseconds")
-        self.play(FadeIn(tau), run_time=0.48)
-        self.at("too fast for a chain")
-        comparison = plot.curve(slow, color=GREY)
-        enzyme = label("Enzyme chain", 2.55, -0.97, TEXT, 28)
-        self.play(Create(comparison), FadeIn(enzyme), run_time=1.0)
-        self.at("force is thought to")
-        pulse(live, base=6, amp=2.1, speed=3.8)
-        loss = ValueTracker(0)
-        contacts = ribbon_view(loss)
-        badge = normal_threshold()
-        locus = label("One cochlear place", -3.69, 1.64)
-        self.at("third in mice")
-        self.remove(cell, surface, plot, tau, live, phase, comparison, enzyme)
-        self.add(contacts)
-        ring = Ellipse(width=4.58, height=0.94, color=GOLD, stroke_width=3.5).move_to(xy(-3.75, 0.57))
-        self.play(Create(ring), run_time=0.46)
-        self.at("about half the ribbon")
-        self.play(loss.animate.set_value(1), FadeOut(ring), FadeIn(locus), run_time=1.55)
-        self.at("while thresholds stay normal")
-        self.play(FadeIn(badge), run_time=0.48)
-        self.at("testing several stages")
-        world = hearing_chain()
-        self.play(FadeOut(contacts), FadeOut(locus), FadeOut(badge), run_time=0.28)
-        self.play(FadeIn(world), run_time=0.40)
-        points = probes()
-        self.play(*[GrowFromCenter(dot) for dot in points], run_time=0.70)
-        for dot in points:
-            pulse(dot, base=3, amp=2.3, speed=4.5)
+        badge = level_badge(0)
+        sc = scope_tag("schematic")
+        clk = make_clock(1.0)
+        mem_y0 = -1.65
+
+        wall_left = Line([-5.8, 0.25, 0], [-1.75, 0.25, 0], stroke_color=GRAY, stroke_width=6.5)
+        wall_right = Line([-0.55, 0.25, 0], [0.85, 0.25, 0], stroke_color=GRAY, stroke_width=6.5)
+        # Place 'opening' clear of the white laser beams
+        opening_lab = T("opening", size=26, color=TEXT).move_to([-2.75, 0.62, 0])
+
+        def _mem_y(x):
+            return mem_y0 + 0.36 * np.exp(-((x + 1.15) / 2.2) ** 2) * np.sin(1.4 * x - clk.get_value() * 4.5)
+
+        def _membrane():
+            xs = np.linspace(-5.8, 0.85, 80)
+            m = VMobject(stroke_color=TEAL, stroke_width=6.5, fill_opacity=0)
+            m.set_points_as_corners([np.array([x, _mem_y(x), 0.0]) for x in xs])
+            return m
+
+        def _pt_marker():
+            return Dot([-1.15, _mem_y(-1.15), 0.0], radius=0.12, color=TEAL, stroke_color=TEXT, stroke_width=2.5)
+
+        self.add(clk, badge, sc, always_redraw(_membrane), always_redraw(_pt_marker))
+
+        self.at("in the lab")
+        hop_badge(self, badge, 1, run_time=0.6)
+
+        inst = RoundedRectangle(corner_radius=0.14, width=1.95, height=0.88,
+                                stroke_color=TEXT, stroke_width=3.2,
+                                fill_color=GRAY, fill_opacity=0.45).move_to([-1.15, 2.05, 0])
+        lens = Line([-1.55, 1.61, 0], [-0.75, 1.61, 0], stroke_color=WHITE, stroke_width=5.2)
+
+        self.at("vibration directly")
+        self.play(FadeIn(wall_left), FadeIn(wall_right), FadeIn(inst), FadeIn(lens), run_time=0.8)
+
+        beam_on = ValueTracker(0.0)
+        refl_on = ValueTracker(0.0)
+
+        def _beams():
+            g = VGroup()
+            if beam_on.get_value() < 0.05:
+                return g
+            my = _mem_y(-1.15)
+            top_in = np.array([-1.32, 1.61, 0.0])
+            hit = np.array([-1.15, my, 0.0])
+            top_out = np.array([-0.98, 1.61, 0.0])
+            cur_hit = top_in + beam_on.get_value() * (hit - top_in)
+            g.add(Line(top_in, cur_hit, stroke_color=WHITE, stroke_width=3.6))
+            if refl_on.get_value() > 0.05:
+                disp = my - mem_y0
+                freq = 10.5 - 3.6 * (disp / 0.36)
+                us = np.linspace(0.0, refl_on.get_value(), 60)
+                base_dir = top_out - hit
+                perp = np.array([base_dir[1], -base_dir[0], 0.0])
+                perp = perp / np.linalg.norm(perp)
+                pts = [hit + u * base_dir + perp * (0.068 * np.sin(freq * u * np.pi)) for u in us]
+                rw = VMobject(stroke_color=WHITE, stroke_width=3.4, fill_opacity=0)
+                rw.set_points_as_corners(pts)
+                g.add(rw)
+            return g
+
+        self.add(always_redraw(_beams))
+
+        self.at("laser beam")
+        self.play(FadeIn(opening_lab), beam_on.animate.set_value(1.0), run_time=0.9)
+
+        self.at("reflects")
+        self.play(refl_on.animate.set_value(1.0), run_time=0.9)
+
+        panel = make_trace_panel((1.35, 6.05, -1.65, 1.15), title="motion", title_color=TEAL, border_color=TEAL)
+        trace_p = ValueTracker(0.0)
+        t_start = ValueTracker(0.0)
+
+        def _live_trace():
+            p = trace_p.get_value()
+            if p < 0.02:
+                return VGroup()
+            x0, x1, y0, y1 = panel.box
+            yc = (y0 + y1) / 2
+            n = max(4, int(90 * p))
+            us = np.linspace(0.0, p, n)
+            ts = t_start.get_value() + us * 3.2
+            pts = [
+                np.array([
+                    x0 + 0.2 + u * (x1 - x0 - 0.4),
+                    yc + 0.88 * np.sin(1.4 * -1.15 - tv * 4.5),
+                    0.0
+                ])
+                for u, tv in zip(us, ts)
+            ]
+            m = VMobject(stroke_color=TEAL, stroke_width=4.4, fill_opacity=0)
+            m.set_points_as_corners(pts)
+            dot = Dot(pts[-1], radius=0.09, color=TEAL, stroke_color=TEXT, stroke_width=2.0)
+            return VGroup(m, dot)
+
+        self.at("Laser vibrometry")
+        lv_lab = T("laser vibrometry", size=28, color=TEXT, weight=BOLD).next_to(inst, UP, buff=0.14)
+        t_start.set_value(clk.get_value())
+        self.play(FadeIn(lv_lab), FadeIn(panel), run_time=0.6)
+        self.add(always_redraw(_live_trace))
+
+        self.at("reads the membrane")
+        self.play(trace_p.animate.set_value(1.0), run_time=3.2, rate_func=linear)
         self.finish()
 
 
-class S11End(EndCard):
-    LINE = "Read hearing at each stage; a normal threshold can hide damage."
+class S04HsEmission(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        sc = scope_tag("schematic")
+        clk = make_clock(1.0)
+        self.add(clk, badge, sc)
+
+        # ---- Beat 1: Cross-section focusing on amplifying hair cells
+        boost = ValueTracker(0.0)
+        mem_y0 = -1.25
+        amp_xs = [-1.2, 0.0, 1.2]
+
+        def _ly(x):
+            a = 0.16 + 0.26 * boost.get_value() * np.exp(-((x - 0.0) / 2.2) ** 2)
+            return mem_y0 + a * np.sin(1.1 * x - clk.get_value() * 4.8)
+
+        def _mem():
+            xs = np.linspace(-5.4, 5.4, 90)
+            m = VMobject(stroke_color=TEAL, stroke_width=6.5, fill_opacity=0)
+            m.set_points_as_corners([np.array([x, _ly(x), 0.0]) for x in xs])
+            return m
+
+        def _amp_group():
+            g = VGroup()
+            for ax in amp_xs:
+                by = _ly(ax)
+                v = 0.5 + 0.42 * np.sin(1.1 * ax - clk.get_value() * 4.8)
+                h = 1.72 - 0.40 * boost.get_value() * (v - 0.5)
+                body = RoundedRectangle(corner_radius=0.14, width=0.68, height=h,
+                                        stroke_color=GOLD if boost.get_value() > 0.2 else GRAY,
+                                        stroke_width=4.2,
+                                        fill_color=GRAY, fill_opacity=0.34).move_to([ax, by + h / 2, 0])
+                hairs = VGroup(*[
+                    Line([ax - 0.14 + i * 0.14, by + h - 0.02, 0],
+                         [ax - 0.14 + i * 0.14 + 0.12 * (v - 0.5), by + h + 0.40, 0],
+                         stroke_color=TEAL, stroke_width=3.8)
+                    for i in range(3)
+                ])
+                g.add(body, hairs)
+            return g
+
+        meter_a = make_voltage_meter([2.85, 0.25, 0], lambda: 0.5 + 0.40 * np.sin(-clk.get_value() * 4.8), radius=0.38, color=GOLD)
+        cs_lab = T("amplifying hair cells", size=28, color=TEXT, weight=BOLD).move_to([0.0, 2.05, 0])
+        cs_group = VGroup(always_redraw(_mem), always_redraw(_amp_group), meter_a, cs_lab)
+        self.add(cs_group)
+
+        self.at("change length")
+        self.play(boost.animate.set_value(0.55), run_time=1.0)
+
+        self.at("boosting the vibrations")
+        self.play(boost.animate.set_value(1.0), run_time=1.0)
+
+        # ---- Beat 2: Pull back to carried route with probe in ear canal
+        self.at("faint sound back out")
+        self.play(FadeOut(cs_group), run_time=0.4)
+
+        route = HearingRoute(center=(0.45, 0.25, 0.0), scale=0.90)
+        probe = make_probe_icon(route.canal_left + RIGHT * 0.22, height=0.96, color=GRAY)
+        probe_lab = T("probe", size=28, color=TEXT).next_to(probe, UP, buff=0.22)
+        ro_panel = make_trace_panel((-5.75, -1.15, -2.95, -1.35), title="microphone readout",
+                                    title_color=SOUND_BLUE, border_color=SOUND_BLUE)
+        oae_lab = T("otoacoustic emissions (OAEs)", size=28, color=SOUND_BLUE, weight=BOLD).move_to([2.45, -2.15, 0])
+
+        click_p = ValueTracker(-0.2)
+        emit_p = ValueTracker(-0.2)
+        trace_p = ValueTracker(0.0)
+
+        def _click_wave():
+            u = click_p.get_value()
+            if u < 0.0 or u > 0.99:
+                return VGroup()
+            x0 = route.canal_left[0] + 0.65
+            x1 = route.cochlea_mid[0] - 0.1
+            cx = x0 + u * (x1 - x0)
+            y0 = route.canal_left[1]
+            xs = np.linspace(max(x0, cx - 0.58), min(x1, cx + 0.58), 36)
+            if len(xs) < 2:
+                return VGroup()
+            ys = [y0 + 0.30 * np.exp(-((x - cx) / 0.23) ** 2) * np.sin(10.0 * (x - cx)) for x in xs]
+            m = VMobject(stroke_color=SOUND_BLUE, stroke_width=5.2, fill_opacity=0)
+            m.set_points_as_corners([np.array([x, y, 0.0]) for x, y in zip(xs, ys)])
+            arr = make_direction_arrow([cx - 0.38, y0 + 0.62, 0], [cx + 0.48, y0 + 0.62, 0], color=SOUND_BLUE, stroke=3.8, tip_len=0.20)
+            return VGroup(m, arr)
+
+        def _emit_wave():
+            u = emit_p.get_value()
+            if u < 0.0 or u > 0.99:
+                return VGroup()
+            x0 = route.cochlea_mid[0] - 0.1
+            x1 = route.canal_left[0] + 0.65
+            cx = x0 + u * (x1 - x0)
+            y0 = route.canal_left[1]
+            xs = np.linspace(max(x1, cx - 0.48), min(x0, cx + 0.48), 32)
+            if len(xs) < 2:
+                return VGroup()
+            ys = [y0 + 0.16 * np.exp(-((x - cx) / 0.22) ** 2) * np.sin(11.0 * (x - cx)) for x in xs]
+            m = VMobject(stroke_color=SOUND_BLUE, stroke_width=3.8, fill_opacity=0)
+            m.set_points_as_corners([np.array([x, y, 0.0]) for x, y in zip(xs, ys)])
+            arr = make_direction_arrow([cx + 0.38, y0 - 0.58, 0], [cx - 0.38, y0 - 0.58, 0], color=SOUND_BLUE, stroke=3.4, tip_len=0.16)
+            return VGroup(m, arr)
+
+        def _oae_trace():
+            p = trace_p.get_value()
+            if p < 0.02:
+                return VGroup()
+            x0, x1, y0, y1 = ro_panel.box
+            yc = (y0 + y1) / 2
+            xs = np.linspace(x0 + 0.25, x0 + 0.25 + p * (x1 - x0 - 0.5), 70)
+            us = (xs - (x0 + 0.25)) / (x1 - x0 - 0.5)
+            ys = [
+                yc + 0.42 * np.exp(-((u - 0.18) / 0.06) ** 2) * np.sin(42 * u)
+                + 0.22 * np.exp(-((u - 0.62) / 0.14) ** 2) * np.sin(36 * u)
+                for u in us
+            ]
+            m = VMobject(stroke_color=SOUND_BLUE, stroke_width=4.0, fill_opacity=0)
+            m.set_points_as_corners([np.array([x, y, 0.0]) for x, y in zip(xs, ys)])
+            return m
+
+        def _coch_vib():
+            return route.vibrating_cochlea(clk.get_value() * 5.2, amp=0.055, color=TEAL, width=4.6)
+
+        self.play(FadeIn(route), FadeIn(probe), FadeIn(probe_lab), FadeIn(ro_panel), run_time=0.65)
+        self.add(always_redraw(_coch_vib), always_redraw(_click_wave), always_redraw(_emit_wave), always_redraw(_oae_trace))
+
+        self.at("probe plays")
+        click_p.set_value(0.0)
+        self.play(click_p.animate.set_value(1.0), run_time=1.15, rate_func=linear)
+        click_p.set_value(-0.2)
+
+        self.at("microphone records")
+        emit_p.set_value(0.0)
+        self.play(emit_p.animate.set_value(1.0), run_time=1.15, rate_func=linear)
+        emit_p.set_value(-0.2)
+
+        self.at("otoacoustic emissions")
+        self.play(trace_p.animate.set_value(1.0), FadeIn(oae_lab), run_time=1.5, rate_func=linear)
+        self.finish()
+
+
+class S05HsElectrical(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        sc = scope_tag("schematic")
+        clk = make_clock(1.0)
+        route = HearingRoute(center=(-0.45, 0.58, 0.0), scale=0.80)
+        self.add(clk, badge, sc, route)
+
+        scalp = ArcBetweenPoints([0.1, 1.58, 0], [3.9, 1.58, 0], angle=-0.38,
+                                 stroke_color=GRAY, stroke_width=5.2)
+        pad1 = Rectangle(width=0.40, height=0.15, stroke_color=TEXT, stroke_width=2.6,
+                         fill_color=GRAY, fill_opacity=0.85).move_to([1.35, 1.93, 0])
+        pad2 = Rectangle(width=0.40, height=0.15, stroke_color=TEXT, stroke_width=2.6,
+                         fill_color=GRAY, fill_opacity=0.85).move_to([2.85, 1.91, 0])
+        rec = RoundedRectangle(corner_radius=0.10, width=1.18, height=0.70,
+                               stroke_color=TEXT, stroke_width=3.0,
+                               fill_color=GRAY, fill_opacity=0.42).move_to([5.25, 1.58, 0])
+        rec_lab = T("ABR", size=24, color=GOLD, weight=BOLD).move_to(rec.get_center())
+        wire1 = VMobject(stroke_color=GRAY, stroke_width=3.2, fill_opacity=0).set_points_as_corners([
+            pad1.get_top(), [1.35, 2.25, 0], [5.25, 2.25, 0], rec.get_top()
+        ])
+        wire2 = VMobject(stroke_color=GRAY, stroke_width=3.2, fill_opacity=0).set_points_as_corners([
+            pad2.get_top(), [2.85, 2.10, 0], [4.95, 2.10, 0], [4.95, 1.93, 0]
+        ])
+        scalp_lab = T("scalp", size=28, color=TEXT).next_to(scalp.get_left(), LEFT, buff=0.18)
+
+        def _field_and_dots():
+            g = VGroup()
+            g.add(route.nerve_dots(clk.get_value() * 0.45, count=4, color=GOLD, radius=0.085))
+            pulse = 0.5 + 0.5 * np.sin(clk.get_value() * 4.5)
+            origin = (route.nerve_end + route.bs_mid) / 2
+            for k in range(3):
+                r = 0.35 + k * 0.38 + 0.14 * pulse
+                ring = Arc(radius=r, start_angle=0.25, angle=PI - 0.5, arc_center=origin,
+                           stroke_color=GOLD, stroke_width=3.8, stroke_opacity=0.48 - k * 0.12)
+                g.add(ring)
+            return g
+
+        self.add(always_redraw(_field_and_dots))
+        self.play(FadeIn(VGroup(scalp, pad1, pad2, wire1, wire2, rec, rec_lab, scalp_lab)), run_time=0.8)
+
+        panel = make_trace_panel((-5.6, 5.6, -2.95, -0.75),
+                                 title="auditory brainstem response (ABR)",
+                                 title_color=GOLD, border_color=GOLD)
+        n_pts = 96
+        xs = np.linspace(0.0, 1.0, n_pts)
+        clean = abr_waveform(xs, level=0.88)
+        noises = [make_noise(n_pts, seed=10 + i, amp=0.34) for i in range(4)]
+
+        merge_p = ValueTracker(0.0)
+        x0, x1, y0, y1 = panel.box
+        # Shift blue click mark rightward so 'click' label sits comfortably inside panel
+        tx0, tx1 = x0 + 1.15, x1 - 0.45
+        yc = (y0 + y1) / 2
+        click_mark = Line([tx0, y0 + 0.18, 0], [tx0, y1 - 0.18, 0], stroke_color=SOUND_BLUE, stroke_width=4.0)
+        click_lab = T("click", size=24, color=SOUND_BLUE).move_to([(x0 + tx0) / 2, yc, 0])
+
+        def _traces():
+            m = merge_p.get_value()
+            g = VGroup()
+            if m < 0.99:
+                for i in range(4):
+                    offset = (1.5 - i) * 0.32 * (1.0 - m)
+                    noise_scale = 1.0 - m * 0.92
+                    ys = clean * 0.48 + noises[i] * noise_scale
+                    col = interpolate_color(ManimColor(CORAL), ManimColor(GOLD), m)
+                    g.add(polyline_from(tx0, tx1, yc + offset, 0.34, ys,
+                                        color=col, width=2.8 if m < 0.8 else 4.4,
+                                        opacity=0.88 * (1.0 - 0.55 * m if i > 0 else 1.0)))
+            else:
+                ys = clean * 0.58 + noises[0] * 0.05
+                g.add(polyline_from(tx0, tx1, yc, 0.68, ys, color=GOLD, width=4.8, opacity=1.0))
+            return g
+
+        self.at("auditory brainstem response")
+        self.play(FadeIn(panel), FadeIn(click_mark), FadeIn(click_lab), run_time=0.7)
+        self.add(always_redraw(_traces))
+
+        self.at("Averaging")
+        self.play(merge_p.animate.set_value(1.0), run_time=3.2, rate_func=smooth)
+        self.finish()
+
+
+class S06HsUses(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        sc = scope_tag("schematic")
+        clk = make_clock(1.0)
+        route = HearingRoute(center=(0.0, 0.45, 0.0), scale=0.88)
+        self.add(clk, badge, sc, route)
+        self.add(always_redraw(lambda: route.wave_in_canal(clk.get_value() * 4.8, amp=0.24)))
+        self.add(always_redraw(lambda: route.vibrating_cochlea(clk.get_value() * 5.2, amp=0.06)))
+        self.add(always_redraw(lambda: route.nerve_dots(clk.get_value() * 0.42, count=4)))
+
+        ic1 = VGroup(
+            make_probe_icon([-3.9, -1.75, 0], height=0.88, color=GRAY),
+            T("newborn screener", size=26, color=TEXT).move_to([-3.9, -2.58, 0]),
+        )
+        chart_frame = RoundedRectangle(corner_radius=0.08, width=1.18, height=0.88,
+                                       stroke_color=TEXT, stroke_width=3.0, fill_color=GRAY, fill_opacity=0.32).move_to([0.0, -1.75, 0])
+        chart_line = VMobject(stroke_color=SOUND_BLUE, stroke_width=3.8, fill_opacity=0).set_points_as_corners([
+            [-0.45, -1.55, 0], [-0.15, -1.62, 0], [0.12, -1.85, 0], [0.42, -1.78, 0]
+        ])
+        ic2 = VGroup(chart_frame, chart_line, T("audiologist", size=26, color=TEXT).move_to([0.0, -2.58, 0]))
+        vial = VGroup(
+            RoundedRectangle(corner_radius=0.08, width=0.44, height=0.80, stroke_color=TEXT, stroke_width=3.0, fill_color=GRAY, fill_opacity=0.42),
+            Rectangle(width=0.32, height=0.14, stroke_color=TEXT, stroke_width=2.4, fill_color=GRAY, fill_opacity=0.68).shift(UP * 0.47),
+        ).move_to([3.45, -1.78, 0])
+        mini_trace = polyline_from(3.85, 4.75, -1.78, 0.34, abr_waveform(np.linspace(0, 1, 45), 0.9), color=GOLD, width=3.4)
+        ic3 = VGroup(vial, mini_trace, T("biomedical researcher", size=26, color=TEXT).move_to([4.0, -2.58, 0]))
+
+        self.at("Newborn")
+        self.play(FadeIn(ic1, shift=UP * 0.12), run_time=0.55)
+        self.at("audiologists")
+        self.play(FadeIn(ic2, shift=UP * 0.12), run_time=0.55)
+        self.at("biomedical")
+        self.play(FadeIn(ic3, shift=UP * 0.12), run_time=0.55)
+        self.finish()
+
+
+class S07ColThreshold(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        sc = scope_tag("schematic")
+        clk = make_clock(1.0)
+        route = HearingRoute(center=(-0.2, 0.55, 0.0), scale=0.82)
+        self.add(clk, badge, sc, route)
+        self.add(always_redraw(lambda: route.vibrating_cochlea(clk.get_value() * 4.8, amp=0.048)))
+
+        self.at("for the brainstem")
+        hop_badge(self, badge, 2, run_time=0.6)
+
+        oae_p = make_trace_panel((-5.8, -2.4, -2.85, -1.25), title="emission (fixed level)",
+                                 title_color=SOUND_BLUE, border_color=SOUND_BLUE)
+        oae_xs = np.linspace(0, 1, 60)
+        oae_ys = 0.35 * np.exp(-((oae_xs - 0.55) / 0.14) ** 2) * np.sin(34 * oae_xs)
+        oae_line = polyline_from(-5.55, -2.65, -2.05, 0.9, oae_ys, color=SOUND_BLUE, width=4.0)
+
+        abr_p = make_trace_panel((-1.75, 4.15, -2.85, -1.25), title="averaged ABR",
+                                 title_color=GOLD, border_color=GOLD)
+        trk_x = 4.95
+        trk_line = Line([trk_x, -2.75, 0], [trk_x, -1.35, 0], stroke_color=GRAY, stroke_width=6.0)
+        l_loud = T("loud", size=24, color=TEXT).next_to([trk_x, -1.35, 0], RIGHT, buff=0.18)
+        l_soft = T("soft", size=24, color=TEXT).next_to([trk_x, -2.75, 0], RIGHT, buff=0.18)
+
+        lvl = ValueTracker(1.0)
+        n_pts = 80
+        xs = np.linspace(0, 1, n_pts)
+        bg_noise = make_noise(n_pts, seed=42, amp=0.13)
+
+        def _abr_live():
+            lv = lvl.get_value()
+            sig = abr_waveform(xs, level=0.0 if lv < 0.20 else lv)
+            g = VGroup()
+            g.add(polyline_from(-1.45, 3.85, -2.05, 0.62, bg_noise, color=CORAL, width=2.4, opacity=0.78))
+            if lv >= 0.20:
+                g.add(polyline_from(-1.45, 3.85, -2.05, 0.62, sig + bg_noise * 0.4, color=GOLD, width=4.4))
+            return g
+
+        def _marker():
+            lv = np.clip(lvl.get_value(), 0.05, 1.0)
+            y = -2.75 + lv * 1.40
+            return Dot([trk_x, y, 0], radius=0.12, color=SOUND_BLUE, stroke_color=TEXT, stroke_width=2.5)
+
+        self.play(FadeIn(oae_p), FadeIn(oae_line), FadeIn(abr_p), FadeIn(trk_line), FadeIn(l_loud), FadeIn(l_soft), run_time=0.6)
+        self.add(always_redraw(_abr_live), always_redraw(_marker))
+
+        self.at("lower the sound")
+        self.play(lvl.animate.set_value(0.65), run_time=0.9)
+        self.play(lvl.animate.set_value(0.32), run_time=0.9)
+
+        self.at("threshold")
+        self.play(lvl.animate.set_value(0.10), run_time=0.8)
+        self.play(lvl.animate.set_value(0.30), run_time=0.7)
+        th_lab = T("threshold", size=26, color=GOLD, weight=BOLD).move_to([trk_x - 0.1, -0.92, 0])
+        self.play(FadeIn(th_lab), run_time=0.4)
+
+        self.at("Later responses")
+        hl1 = route.wave_in_canal(2.0, amp=0.25, color=SOUND_BLUE, width=5.0)
+        hl3 = Dot(route.nerve_start, radius=0.15, color=GOLD)
+        hl4 = route.nerve_dots(0.55, count=4, color=GOLD, radius=0.10)
+        for m in (hl1, hl3, hl4):
+            self.play(FadeIn(m), run_time=0.45)
+        self.finish()
+
+
+# ------------------------------------------------------------------ shared predict world
+def build_predict_world():
+    """Shared exact frame for S08ColPredict, S09Pause, and S10ColAnswer."""
+    badge = level_badge(2)
+    sc = scope_tag("schematic")
+    route = HearingRoute(center=(-0.1, 0.45, 0.0), scale=0.82)
+
+    oae_p = make_trace_panel((-5.85, -2.05, -2.85, -1.15), title="normal emission",
+                             title_color=SOUND_BLUE, border_color=SOUND_BLUE)
+    band = Rectangle(width=3.4, height=0.68, stroke_width=0, fill_color=SOUND_BLUE, fill_opacity=0.20).move_to([-3.95, -2.0, 0])
+    band_lab = T("normal range", size=22, color=TEXT).move_to([-3.95, -2.56, 0])
+    oxs = np.linspace(0, 1, 65)
+    oys = 0.28 * np.exp(-((oxs - 0.55) / 0.14) ** 2) * np.sin(32 * oxs)
+    oae_trace = polyline_from(-5.6, -2.3, -2.0, 0.85, oys, color=SOUND_BLUE, width=4.2)
+
+    # Widen ABR panel slightly left and start traces after left label column (zero overlap!)
+    abr_p = make_trace_panel((-1.55, 4.15, -2.85, -1.15), title="ABR",
+                             title_color=GOLD, border_color=GOLD)
+    axs = np.linspace(0, 1, 75)
+    loud_t = polyline_from(0.25, 3.85, -1.62, 0.44, abr_waveform(axs, 0.92), color=GOLD, width=4.2)
+    usual_t = polyline_from(0.25, 3.85, -2.42, 0.26, make_noise(75, seed=9, amp=0.16), color=CORAL, width=3.2)
+    l_loud_t = T("loud", size=22, color=GOLD).move_to([-0.68, -1.60, 0])
+    l_usual_t = T("usual\nthreshold", size=22, color=TEXT, line_spacing=0.85).move_to([-0.68, -2.38, 0])
+
+    # Sound-level track raised cleanly above bottom-right safe zone
+    tx = 4.95
+    trk = Line([tx, -2.45, 0], [tx, -1.15, 0], stroke_color=GRAY, stroke_width=6.0)
+    dash = DashedLine([tx - 0.28, -2.02, 0], [tx + 0.28, -2.02, 0], stroke_color=TEXT, stroke_width=3.0)
+    obs = Dot([tx, -1.42, 0], radius=0.13, color=GOLD, stroke_color=TEXT, stroke_width=2.5)
+    trk_loud = T("loud", size=22, color=TEXT).next_to([tx, -1.15, 0], RIGHT, buff=0.14)
+    trk_soft = T("soft", size=22, color=TEXT).next_to([tx, -2.45, 0], RIGHT, buff=0.14)
+
+    q_top = fit_text("Where might the problem be?", max_w=7.4, size=34, color=GOLD, weight=BOLD).move_to([0.45, 2.55, 0])
+
+    world = VGroup(badge, sc, route, oae_p, band, band_lab, oae_trace,
+                   abr_p, loud_t, usual_t, l_loud_t, l_usual_t, trk, dash, obs, trk_loud, trk_soft)
+    world.route = route
+    world.q_top = q_top
+    world.obs = obs
+    return world
+
+
+class S08ColPredict(SpokenScene):
+    def construct(self):
+        world = build_predict_world()
+        clk = make_clock(1.0)
+        self.add(clk, world)
+        # Keep the route gently active so no freeze while setting up the puzzle
+        self.add(always_redraw(lambda: world.route.vibrating_cochlea(clk.get_value() * 4.2, amp=0.045, color=TEAL, width=4.6)))
+        self.at("normal for its test sound")
+        self.play(Indicate(world.route.cochlea_inner, color=TEAL, scale_factor=1.05), run_time=0.7)
+        self.at("unusually loud")
+        self.play(Indicate(world.obs, color=GOLD, scale_factor=1.25), run_time=0.7)
+        self.at("Where might")
+        self.play(FadeIn(world.q_top, shift=UP * 0.1), run_time=0.55)
+        self.finish()
+
+
+class S09Pause(PredictPause):
+    SECONDS = 4.5
+    QUESTION = "Where might the problem be?"
+    RING_AT = (-6.12, -3.28, 0)
+
+    def backdrop(self):
+        return build_predict_world()
+
+    def construct(self):
+        world = self.backdrop()
+        self.add(world, world.q_top)
+        ring, run = countdown(self.SECONDS, center=self.RING_AT, radius=0.26)
+        self.add(ring)
+        self.play(run)
+        self.finish()
+
+
+class S10ColAnswer(SpokenScene):
+    def construct(self):
+        world = build_predict_world()
+        clk = make_clock(1.0)
+        self.add(clk, world, world.q_top)
+
+        route = world.route
+        dot_count = ValueTracker(4.0)
+
+        self.play(FadeOut(world.q_top), run_time=0.4)
+
+        def _ret_wave():
+            return route.wave_in_canal(clk.get_value() * 4.5, amp=0.16, color=SOUND_BLUE, width=3.6)
+
+        def _vib():
+            return route.vibrating_cochlea(clk.get_value() * 4.6, amp=0.052, color=TEAL, width=4.6)
+
+        def _dots():
+            return route.nerve_dots(clk.get_value() * 0.42, count=int(round(dot_count.get_value())), color=GOLD, radius=0.088)
+
+        self.add(always_redraw(_ret_wave), always_redraw(_vib), always_redraw(_dots))
+
+        q1 = T("?", size=44, color=TEXT, weight=BOLD).move_to(route.cochlea_mid + UP * 1.38)
+        q2 = T("?", size=44, color=TEXT, weight=BOLD).move_to(route.nerve_start + UP * 0.90)
+        q3 = T("?", size=44, color=TEXT, weight=BOLD).move_to((route.nerve_start + route.nerve_end) / 2 + UP * 0.90)
+
+        self.at("sensing hair cells")
+        self.play(FadeIn(q1, shift=UP * 0.12), run_time=0.55)
+
+        self.at("nerve contacts")
+        self.play(FadeIn(q2, shift=UP * 0.12), run_time=0.55)
+
+        self.at("nerve pathway")
+        self.play(FadeIn(q3, shift=UP * 0.12), run_time=0.55)
+
+        self.at("raise the brainstem threshold")
+        self.play(dot_count.animate.set_value(1.0), run_time=1.4)
+        self.finish()
+
+
+class S11GradRecording(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        sc = scope_tag("schematic")
+        clk = make_clock(1.0)
+        self.add(clk, badge, sc)
+
+        self.at("check the probe")
+        hop_badge(self, badge, 3, run_time=0.6)
+
+        y_mid = 0.25
+        canal_top = Line([-5.4, y_mid + 0.66, 0], [-0.8, y_mid + 0.56, 0], stroke_color=GRAY, stroke_width=5.6)
+        canal_bot = Line([-5.4, y_mid - 0.66, 0], [-0.8, y_mid - 0.56, 0], stroke_color=GRAY, stroke_width=5.6)
+        eardrum = ArcBetweenPoints([-0.8, y_mid + 0.56, 0], [-0.8, y_mid - 0.56, 0], angle=-0.35, stroke_color=GRAY, stroke_width=5.6)
+        probe = make_probe_icon([-4.85, y_mid, 0], height=1.18, color=GRAY)
+        mid_cavity = RoundedRectangle(corner_radius=0.16, width=1.24, height=1.24,
+                                      stroke_color=GRAY, stroke_width=3.6, fill_color=GRAY, fill_opacity=0.10).move_to([-0.18, y_mid, 0])
+
+        c_center = np.array([1.60, y_mid, 0.0])
+        pts_outer = spiral_points(c_center, r_inner=0.20, r_outer=0.92, turns=2.25, n=120)
+        pts_mem = spiral_points(c_center, r_inner=0.16, r_outer=0.74, turns=2.2, n=120)
+        cochlea_bg = Circle(radius=0.92, stroke_width=0, fill_color=GRAY, fill_opacity=0.10).move_to(c_center)
+        cochlea_shell = VMobject(stroke_color=GRAY, stroke_width=6.4, fill_opacity=0)
+        cochlea_shell.set_points_smoothly(pts_outer)
+        cochlea_mem_base = VMobject(stroke_color=TEAL, stroke_width=3.6, stroke_opacity=0.85, fill_opacity=0)
+        cochlea_mem_base.set_points_smoothly(pts_mem)
+        neck = Line([0.44, y_mid, 0], pts_outer[0], stroke_color=GRAY, stroke_width=4.0, stroke_opacity=0.80)
+
+        in_arr = make_direction_arrow([-4.05, y_mid + 0.88, 0], [-3.05, y_mid + 0.88, 0], color=SOUND_BLUE, stroke=3.4, tip_len=0.16)
+        out_arr = make_direction_arrow([-3.05, y_mid - 0.88, 0], [-4.05, y_mid - 0.88, 0], color=SOUND_BLUE, stroke=3.0, tip_len=0.15)
+
+        ro_panel = make_trace_panel((-5.4, 0.8, -2.92, -1.60), title="microphone readout",
+                                    title_color=SOUND_BLUE, border_color=SOUND_BLUE)
+
+        bar_x = 3.55
+        bar_bot = -0.95
+        bar_max_h = 2.25
+        intended_y = bar_bot + 0.78 * bar_max_h
+        bar_bg = Rectangle(width=0.62, height=bar_max_h, stroke_color=GRAY, stroke_width=3.0,
+                           fill_color=BG, fill_opacity=0.85).move_to([bar_x, bar_bot + bar_max_h / 2, 0])
+        intended_line = DashedLine([bar_x - 0.58, intended_y, 0], [bar_x + 0.58, intended_y, 0],
+                                   stroke_color=TEXT, stroke_width=3.2)
+        intended_lab = T("intended level", size=24, color=TEXT).next_to(intended_line, RIGHT, buff=0.14)
+
+        lvl = ValueTracker(0.15)
+        lvl_bad = ValueTracker(0.0)
+        plug_in = ValueTracker(0.0)
+        fluid_in = ValueTracker(0.0)
+        plug_x = -2.65
+        plug_half_w = 0.42
+
+        def _atten():
+            return 1.0 - 0.72 * max(plug_in.get_value(), fluid_in.get_value())
+
+        def _bar_fill():
+            h = max(0.08, lvl.get_value() * bar_max_h)
+            col = CORAL if lvl_bad.get_value() > 0.5 else SOUND_BLUE
+            r = Rectangle(width=0.54, height=h, stroke_width=0, fill_color=col, fill_opacity=0.88)
+            r.move_to([bar_x, bar_bot + h / 2, 0])
+            return r
+
+        def _in_wave():
+            atten = _atten()
+            plug_v = plug_in.get_value()
+            xs = np.linspace(-4.25, -0.92, 68)
+            pts = []
+            for x in xs:
+                # Full amplitude before the obstruction; visibly weakened past it
+                if x > plug_x:
+                    local_a = 1.0 - 0.74 * plug_v
+                else:
+                    local_a = 1.0
+                y = y_mid + 0.17 + 0.24 * local_a * np.sin(2.9 * (x + 4.25) - clk.get_value() * 5.0)
+                pts.append(np.array([x, y, 0.0]))
+            m_before = VMobject(stroke_color=SOUND_BLUE, stroke_width=4.4, stroke_opacity=0.95, fill_opacity=0)
+            m_after = VMobject(stroke_color=SOUND_BLUE, stroke_width=4.4 - 1.2 * plug_v,
+                               stroke_opacity=0.45 + 0.50 * (1.0 - plug_v), fill_opacity=0)
+            pts_b = [p for p in pts if p[0] <= plug_x]
+            pts_a = [p for p in pts if p[0] >= plug_x]
+            if plug_v > 0.05 and len(pts_b) >= 2 and len(pts_a) >= 2:
+                m_before.set_points_as_corners(pts_b)
+                m_after.set_points_as_corners(pts_a)
+                return VGroup(m_before, m_after)
+            # No plug: fluid weakens the wave inside the middle ear, returning wave & readout
+            m_all = VMobject(stroke_color=SOUND_BLUE, stroke_width=4.4, stroke_opacity=0.48 + 0.48 * atten, fill_opacity=0)
+            m_all.set_points_as_corners(pts)
+            return m_all
+
+        def _emit_wave():
+            atten = _atten()
+            xs = np.linspace(-4.25, -0.92, 64)
+            pts = [
+                np.array([x, y_mid - 0.20 + 0.15 * atten * np.sin(3.4 * (x + 4.25) + clk.get_value() * 5.0), 0.0])
+                for x in xs
+            ]
+            m = VMobject(stroke_color=SOUND_BLUE, stroke_width=3.2 * (0.6 + 0.4 * atten),
+                         stroke_opacity=0.38 + 0.52 * atten, fill_opacity=0)
+            m.set_points_as_corners(pts)
+            return m
+
+        def _coch_vib():
+            atten = _atten()
+            pts0 = cochlea_mem_base.get_points()
+            n = 80
+            out = []
+            for i in range(n):
+                u = i / (n - 1)
+                idx = min(len(pts0) - 1, int(u * (len(pts0) - 1)))
+                p = pts0[idx]
+                d = p - c_center
+                dist = np.linalg.norm(d[:2])
+                if dist > 1e-5:
+                    unit = d / dist
+                    env = np.sin(np.pi * np.clip(u, 0.0, 1.0))
+                    disp = (0.018 + 0.036 * atten) * env * np.sin(18.0 * u - clk.get_value() * 5.2)
+                    out.append(p + unit * disp)
+                else:
+                    out.append(p)
+            m = VMobject(stroke_color=TEAL, stroke_width=4.0, fill_opacity=0)
+            m.set_points_as_corners(out)
+            return m
+
+        def _oae_trace():
+            atten = _atten()
+            x0, x1, y0, y1 = ro_panel.box
+            yc = (y0 + y1) / 2
+            xs = np.linspace(x0 + 0.25, x1 - 0.25, 80)
+            us = (xs - (x0 + 0.25)) / (x1 - x0 - 0.5)
+            ys = [
+                yc + atten * (
+                    0.42 * np.exp(-((u - 0.20) / 0.06) ** 2) * np.sin(42 * u)
+                    + 0.25 * np.exp(-((u - 0.62) / 0.14) ** 2) * np.sin(36 * u)
+                )
+                for u in us
+            ]
+            m = VMobject(stroke_color=SOUND_BLUE, stroke_width=3.8, stroke_opacity=0.45 + 0.55 * atten, fill_opacity=0)
+            m.set_points_as_corners([np.array([x, y, 0.0]) for x, y in zip(xs, ys)])
+            return m
+
+        def _obstruction():
+            g = VGroup()
+            pv = plug_in.get_value()
+            if pv > 0.03:
+                plug = RoundedRectangle(corner_radius=0.18, width=plug_half_w * 2, height=1.08,
+                                        stroke_color=CORAL, stroke_width=3.2,
+                                        stroke_opacity=pv, fill_color=CORAL, fill_opacity=0.72 * pv)
+                plug.move_to([plug_x, y_mid, 0])
+                g.add(plug)
+            fv = fluid_in.get_value()
+            if fv > 0.03:
+                fh = 1.14 * fv
+                fl = Rectangle(width=1.12, height=fh, stroke_color=CORAL, stroke_width=2.5,
+                               fill_color=CORAL, fill_opacity=0.60)
+                fl.move_to([-0.18, y_mid - 0.58 + fh / 2, 0])
+                g.add(fl)
+            return g
+
+        probe_group = VGroup(
+            cochlea_bg, canal_top, canal_bot, eardrum, mid_cavity, neck, cochlea_shell,
+            probe, in_arr, out_arr, ro_panel, bar_bg, intended_line, intended_lab
+        )
+        self.play(FadeIn(probe_group), run_time=0.45)
+        w_in_mob = always_redraw(_in_wave)
+        w_em_mob = always_redraw(_emit_wave)
+        c_mob = always_redraw(_coch_vib)
+        ro_mob = always_redraw(_oae_trace)
+        b_mob = always_redraw(_bar_fill)
+        o_mob = always_redraw(_obstruction)
+        self.add(c_mob, w_in_mob, w_em_mob, ro_mob, b_mob, o_mob)
+
+        self.play(lvl.animate.set_value(0.78), run_time=1.0, rate_func=linear)
+        chk_lab = T("check sound level", size=24, color=CORAL, weight=BOLD).move_to([bar_x + 0.15, -1.55, 0])
+
+        self.at("weak sound")
+        self.play(lvl.animate.set_value(0.42), lvl_bad.animate.set_value(1.0), FadeIn(chk_lab), run_time=0.9)
+        self.play(lvl.animate.set_value(0.78), lvl_bad.animate.set_value(0.0), FadeOut(chk_lab), run_time=0.7)
+
+        self.at("blocked canal")
+        self.play(plug_in.animate.set_value(1.0), run_time=0.35)
+
+        self.at("middle ear fluid")
+        self.play(plug_in.animate.set_value(0.0), fluid_in.animate.set_value(1.0), run_time=0.65)
+
+        # ---- Beat 2: Two stacked stationary GOLD ABR traces aligning, then disagreeing
+        self.at("Repeated brainstem")
+        self.remove(c_mob, w_in_mob, w_em_mob, ro_mob, b_mob, o_mob)
+        self.play(FadeOut(probe_group), run_time=0.35)
+
+        p1 = make_trace_panel((-5.6, 5.6, -2.25, 1.35), title="repeat ABR recordings",
+                              title_color=GOLD, border_color=GOLD)
+        axs = np.linspace(0, 1, 90)
+        t_good1 = polyline_from(-5.1, 5.1, 0.38, 0.62, abr_waveform(axs, 0.90), color=GOLD, width=4.6)
+        t_good2 = polyline_from(-5.1, 5.1, -1.05, 0.62, abr_waveform(axs, 0.88), color=GOLD, width=4.6)
+        cm = Line([-5.1, -1.95, 0], [-5.1, 1.05, 0], stroke_color=SOUND_BLUE, stroke_width=4.0)
+        align_lines = VGroup(*[
+            DashedLine([-5.1 + p * 10.2, -1.6, 0], [-5.1 + p * 10.2, 0.95, 0], stroke_color=TEXT, stroke_width=2.2, stroke_opacity=0.6)
+            for p in (0.20, 0.39, 0.60)
+        ])
+        self.play(FadeIn(p1), FadeIn(cm), FadeIn(t_good1), FadeIn(t_good2), FadeIn(align_lines), run_time=0.75)
+
+        self.at("If they disagree")
+        t_bad2 = polyline_from(-5.1, 5.1, -1.05, 0.62, abr_waveform(axs, 0.82, latency_shift=0.14), color=GOLD, width=4.2)
+        t_corr = polyline_from(-5.1, 5.1, -1.05, 0.62, make_noise(90, seed=19, amp=0.32), color=CORAL, width=3.4)
+        noise_lab = T("check for electrical noise", size=28, color=CORAL, weight=BOLD).move_to([0.0, -2.75, 0])
+        self.play(FadeOut(align_lines), Transform(t_good2, t_bad2), FadeIn(t_corr), FadeIn(noise_lab), run_time=0.8)
+        self.finish()
+
+
+class S12GradLimits(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        sc = scope_tag("schematic")
+        clk = make_clock(1.0)
+        self.add(clk, badge, sc)
+
+        n_fib = 7
+        ys_top = np.linspace(-1.75, 1.35, n_fib)
+        lost_idx = {1, 3, 4, 6}
+        fibers = VGroup()
+        contacts = VGroup()
+        for yt in ys_top:
+            fibers.add(Line([-4.45, yt, 0], [-1.05, -0.20, 0], stroke_color=GRAY, stroke_width=4.4))
+            contacts.add(Dot([-4.45, yt, 0], radius=0.13, color=GOLD, stroke_color=TEXT, stroke_width=2.0))
+        fan_lab = T("nerve fibers", size=28, color=TEXT).move_to([-2.75, -2.35, 0])
+
+        abr_p = make_trace_panel((0.35, 5.85, -2.05, 1.45), title="nerve response",
+                                 title_color=GOLD, border_color=GOLD)
+        axs = np.linspace(0, 1, 80)
+        ref_curve = polyline_from(0.75, 5.45, -0.35, 1.0, abr_waveform(axs, 0.92), color=GOLD, width=2.8, opacity=0.45)
+        ref_dash = DashedVMobject(ref_curve, num_dashes=26, color=GOLD)
+        peak_scale = ValueTracker(1.0)
+
+        def _live_abr():
+            ys = abr_waveform(axs, 0.92)
+            early_env = np.exp(-((axs - 0.20) / 0.08) ** 2)
+            ys_mod = ys * (1.0 - (1.0 - peak_scale.get_value()) * early_env)
+            return polyline_from(0.75, 5.45, -0.35, 1.0, ys_mod, color=GOLD, width=4.8)
+
+        th_note = T("threshold: normal range", size=24, color=TEXT).move_to([3.1, -2.52, 0])
+        active_set = [True] * n_fib
+        loud_mode = ValueTracker(0.0)
+
+        def _dots():
+            g = VGroup()
+            for i in range(n_fib):
+                if not active_set[i]:
+                    continue
+                if loud_mode.get_value() < 0.5 and i not in (0, 2, 5):
+                    continue
+                u = (clk.get_value() * 0.62 + i * 0.11) % 1.0
+                g.add(Dot(fibers[i].point_from_proportion(u), radius=0.095, color=GOLD))
+            return g
+
+        self.add(fibers, contacts, fan_lab, abr_p, ref_dash, th_note)
+        self.add(always_redraw(_live_abr), always_redraw(_dots))
+
+        self.at("lost")
+        anims = []
+        for i in lost_idx:
+            active_set[i] = False
+            anims.extend([fibers[i].animate.set_opacity(0.16), contacts[i].animate.set_opacity(0.16)])
+        self.play(*anims, run_time=1.0)
+
+        self.at("louder sounds")
+        self.play(loud_mode.animate.set_value(1.0), peak_scale.animate.set_value(0.42), run_time=1.6, rate_func=smooth)
+        self.finish()
+
+
+class S13GradEnabled(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        sc = scope_tag("schematic")
+        clk = make_clock(1.0)
+        route = HearingRoute(center=(0.0, 0.45, 0.0), scale=0.88)
+        self.add(clk, badge, sc, route)
+        self.add(always_redraw(lambda: route.wave_in_canal(clk.get_value() * 4.8, amp=0.24)))
+        self.add(always_redraw(lambda: route.vibrating_cochlea(clk.get_value() * 5.2, amp=0.062)))
+        self.add(always_redraw(lambda: route.nerve_dots(clk.get_value() * 0.42, count=4)))
+
+        xs = np.linspace(-3.8, -1.8, 40)
+        amp_wave = VMobject(stroke_color=TEAL, stroke_width=4.8, fill_opacity=0).set_points_as_corners(
+            [np.array([x, -1.75 + 0.32 * np.sin(5.0 * x), 0.0]) for x in xs]
+        )
+        ic1 = VGroup(amp_wave, T("cochlear amplification", size=28, color=TEAL, weight=BOLD).move_to([-2.8, -2.52, 0]))
+
+        axs = np.linspace(0, 1, 50)
+        ref = DashedVMobject(polyline_from(1.8, 3.8, -1.75, 0.58, abr_waveform(axs, 0.92), color=GOLD, width=2.8), num_dashes=18, color=GOLD)
+        shrunk = polyline_from(1.8, 3.8, -1.75, 0.58, abr_waveform(axs, 0.48), color=GOLD, width=4.2)
+        ic2 = VGroup(ref, shrunk, T("hidden hearing loss", size=28, color=GOLD, weight=BOLD).move_to([2.8, -2.52, 0]))
+
+        self.at("cochlear amplification")
+        self.play(FadeIn(ic1, shift=UP * 0.12), run_time=0.55)
+
+        self.at("hidden hearing loss")
+        self.play(FadeIn(ic2, shift=UP * 0.12), run_time=0.55)
+        self.finish()
+
+
+class S14Close(SpokenScene):
+    def construct(self):
+        sc = scope_tag("schematic")
+        badge = level_badge(3)
+        clk = make_clock(1.0)
+        route = HearingRoute(center=(3.95, -0.30, 0.0), scale=0.44, show_brainstem_label=False)
+        self.add(clk, sc, badge, route)
+        self.add(always_redraw(lambda: route.wave_in_canal(clk.get_value() * 4.5, amp=0.22)))
+        self.add(always_redraw(lambda: route.vibrating_cochlea(clk.get_value() * 5.0, amp=0.06)))
+        self.add(always_redraw(lambda: route.nerve_dots(clk.get_value() * 0.42, count=4)))
+
+        # Wider text_w=5.65 so every rung title fits natively at >= 22 pt without shrinking!
+        lad = HopLadder([
+            dict(level="Grade 7"),
+            dict(level="High school"),
+            dict(level="College"),
+            dict(level="Graduate"),
+        ], here=3, x=-5.92, y_bottom=-2.45, spacing=1.35, text_w=5.65, hex_h=0.60,
+           level_size=22, title_size=22, note_size=22)
+
+        self.at("cochlear")
+        self.play(ReplacementTransform(badge, lad), run_time=0.55)
+        self.play(FadeIn(lad.fill(0, "Check the steps of hearing")), run_time=0.4)
+
+        self.at("tests")
+        self.play(FadeIn(lad.fill(1, "Measure motion, sound, and electricity")), run_time=0.4)
+
+        self.at("at")
+        self.play(FadeIn(lad.fill(2, "Compare tests to locate a problem")), run_time=0.4)
+
+        self.at("stages")
+        self.play(FadeIn(lad.fill(3, "Check recordings and their limits")), run_time=0.4)
+
+        p_probe = Dot(route.canal_left + RIGHT * 0.16, radius=0.13, color=SOUND_BLUE)
+        l_probe = T("emission", size=24, color=SOUND_BLUE).next_to(p_probe, UP, buff=0.38)
+        p_laser = Dot(route.cochlea_mid + UP * 0.78, radius=0.13, color=WHITE)
+        l_laser = T("motion", size=24, color=TEAL).next_to(p_laser, UP, buff=0.12)
+        p_abr = Dot(route.bs_mid + UP * 0.58, radius=0.13, color=GOLD)
+        l_abr = T("ABR", size=24, color=GOLD).next_to(p_abr, UP, buff=0.12)
+
+        self.play(FadeIn(p_laser), FadeIn(l_laser), FadeIn(p_probe), FadeIn(l_probe), FadeIn(p_abr), FadeIn(l_abr),
+                  run_time=0.6)
+        self.finish()
+
+
+class S15End(EndCard):
+    LINE = "Cochlear function tests check hearing at several stages,\nbecause no single response shows every step."

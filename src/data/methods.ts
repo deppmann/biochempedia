@@ -117,7 +117,7 @@ export const METHODS: Method[] = [
     summary: 'Giving a lasting genetic label to neurons that were active during a chosen experience, so they can be reactivated or silenced.',
     lessons: ['chronic-pain', 'gut-brain-sensing', 'memory-consolidation', 'memory-systems'],
     terms: ['activity-dependent tagging', 'engram tagging', 'TRAP mice', 'TRAP2'],
-    film: libFilm('activity-dependent-tagging', "Activity-Dependent Genetic Tagging", 195.9, KOKORO),
+    film: libFilm('activity-dependent-tagging', "Activity-Dependent Genetic Tagging", 189.9, KOKORO),
     atLevel: [
       { level: 'college', line: "Turning tagged cells on tests whether they are enough; silencing them during natural recall tests whether they are needed.", card: "Driving tagged cells tests enough; silencing them tests needed." },
       { level: 'graduate', line: "If silencing tagged cells impairs recall, they are needed then; that does not show a memory was erased.", card: "A silencing deficit shows the cells are needed then, not erasure." },
@@ -133,7 +133,7 @@ export const METHODS: Method[] = [
     summary: 'Screening chemicals for mutagenicity by counting reversions in histidine-requiring bacteria, with liver extract added.',
     lessons: ['mutation'],
     terms: ['Ames test'],
-    film: libFilm('ames-test', "Catching Mutagens on a Bacterial Plate", 233.7, KOKORO),
+    film: libFilm('ames-test', "The Ames Test, From Broken Genes to Controls", 212.3, KOKORO),
     atLevel: [
       { level: 'college', line: "Count revertants against background with and without liver enzymes; a positive flags bacterial mutation, not cancer risk in people.", card: "A positive flags bacterial mutation, not cancer risk in people." },
     ],
@@ -161,7 +161,7 @@ export const METHODS: Method[] = [
     summary: 'Measuring sensation, pain, preference, learning and memory in animals with standard tests and conditioning paradigms, and their controls.',
     lessons: ['cerebellum', 'chronic-pain', 'direction-selectivity', 'dorsal-horn-touch', 'emotion-and-stress', 'gut-brain-sensing', 'hairy-skin-and-affective-touch', 'iprgcs', 'itch', 'memory-consolidation', 'memory-systems', 'motivation-and-reward', 'multisensory-and-prediction', 'nociceptors-and-sodium-channels', 'signaling-circuits', 'smell-and-taste', 'spinal-pain-circuits', 'synapse-disorders', 'taste-coding', 'thermosensation', 'touch-in-autism-models'],
     terms: ['von Frey', 'place preference', 'water maze', 'fear conditioning', 'eyeblink conditioning'],
-    film: libFilm('rodent-behavioural-assays', "Pavlovian Threat Conditioning", 214.2, KOKORO),
+    film: libFilm('rodent-behavioural-assays', "Animal Behavioral Assays, From Test Track to Controls", 194.1, KOKORO),
     atLevel: [
       { level: 'college', line: "Check the baseline before the tone, since freezing that is already high leaves little room to show a rise.", card: "Check the baseline first; high freezing before the tone can hide a rise." },
       { level: 'graduate', line: "A paw lift or a place preference measures what an animal does, not whether it feels pain or pleasure.", card: "A lab test shows what an animal does, not what it feels." },
@@ -285,7 +285,7 @@ export const METHODS: Method[] = [
       { level: 'college', line: "A short EdU pulse marks cells copying DNA in S phase; a chase shows what the labeled daughters become.", card: "A short EdU pulse marks S phase; a chase shows daughter fates." },
       { level: 'graduate', line: "Heavy label marks an approximate last S phase; repair can add label too, and cell identity needs its own check.", card: "Heavy label dates a last S phase; repair adds label, and identity needs proof." },
     ],
-    unlocked: [{"text": "Joseph Altman (1960s) found tritiated-thymidine-labelled cells in the rat dentate gyrus and in cells moving from the wall of the lateral ventricle to the olfactory bulb, and Michael Kaplan and James Hinds (1977) used electron microscopy to show that labeled cells in the adult dentate gyrus and olfactory bulb were neurons.", "lesson": "adult-neurogenesis"}, {"text": "Goldman and Nottebohm (1983) tracked labeled dividing cells in adult canaries from the ventricular zone to neurons of the song nucleus HVC, confirming by electron microscopy that new neurons were born at the ventricle and migrated in.", "lesson": "adult-neurogenesis"}, {"text": "Abby and colleagues (2023) found that mouse clones lacking one or both copies of Notch1 expanded without a higher division rate, and EdU tracking was consistent with more progenitor and fewer differentiating daughters per division: fate, not speed.", "lesson": "cell-state-and-disease"}],
+    unlocked: [{"text": "Joseph Altman (1960s) found tritiated-thymidine-labeled cells in the rat dentate gyrus and in cells moving from the wall of the lateral ventricle to the olfactory bulb, and Michael Kaplan and James Hinds (1977) used electron microscopy to show that labeled cells in the adult dentate gyrus and olfactory bulb were neurons.", "lesson": "adult-neurogenesis"}, {"text": "Goldman and Nottebohm (1983) tracked labeled dividing cells in adult canaries from the ventricular zone to neurons of the song nucleus HVC, confirming by electron microscopy that new neurons were born at the ventricle and migrated in.", "lesson": "adult-neurogenesis"}, {"text": "Abby and colleagues (2023) found that mouse clones lacking one or both copies of Notch1 expanded without a higher division rate, and EdU tracking was consistent with more progenitor and fewer differentiating daughters per division: fate, not speed.", "lesson": "cell-state-and-disease"}],
     sources: [{"label": "Altman J, Das GD. Autoradiographic and histological evidence of postnatal hippocampal neurogenesis in rats. J Comp Neurol 1965.", "url": "https://pubmed.ncbi.nlm.nih.gov/5861717/"}, {"label": "Altman J. Autoradiographic and histological studies of postnatal neurogenesis. IV. Cell proliferation and migration in the anterior forebrain, with special reference to persisting neurogenesis in the olfactory bulb. J Comp Neurol 1969.", "url": "https://pubmed.ncbi.nlm.nih.gov/5361244/"}, {"label": "Kaplan MS, Hinds JW. Neurogenesis in the adult rat: electron microscopic analysis of light radioautographs. Science 1977.", "url": "https://pubmed.ncbi.nlm.nih.gov/887941/"}, {"label": "Goldman SA, Nottebohm F. Neuronal production, migration, and differentiation in a vocal control nucleus of the adult female canary brain. Proc Natl Acad Sci U S A 1983.", "url": "https://pubmed.ncbi.nlm.nih.gov/6572982/"}, {"label": "Abby E, Dentro SC, Hall MWJ, Fowler JC, Ong SH, Sood R, et al. Notch1 mutations drive clonal expansion in normal esophageal epithelium but impair tumor growth. Nat Genet 2023.", "url": "https://pubmed.ncbi.nlm.nih.gov/36658434/"}],
   },
   {
@@ -309,7 +309,7 @@ export const METHODS: Method[] = [
     summary: 'Recording synaptic responses and plasticity such as LTP in living brain slices with field and whole-cell electrodes.',
     lessons: ['cerebellum', 'emotion-and-stress', 'long-distance-signaling-in-neurons', 'neurons-and-glia-at-work', 'synapse-disorders', 'synaptic-integration', 'synaptic-plasticity', 'transmitter-systems'],
     terms: ['brain slice', 'hippocampal slice', 'slice recording', 'field EPSP'],
-    film: libFilm('brain-slice-electrophysiology', "Recording Living Synapses in a Brain Slice", 230.9, KOKORO),
+    film: libFilm('brain-slice-electrophysiology', "Brain Slice Electrophysiology, From Test Bench to Controls", 202.5, KOKORO),
     atLevel: [
       { level: 'college', line: "Read synaptic strength from the field EPSP slope, and a lasting larger response as long-term potentiation.", card: "Field EPSP slope measures strength; a lasting rise marks potentiation." },
       { level: 'graduate', line: "Block protein synthesis to ask whether a lasting change needs new protein; cut slices to ask whether synapses make it.", card: "Block protein synthesis, then cut slices to ask where protein is made." },
@@ -325,7 +325,7 @@ export const METHODS: Method[] = [
     summary: 'Inferring evolutionary relationships from shared derived characters and sequence differences, and reading the trees.',
     lessons: ['animal-body-plans', 'building-a-tree-of-life', 'classification-changes', 'digestive-systems', 'domains-and-kingdoms', 'domains-kingdoms-and-dna', 'genetic-code-and-translation', 'history-of-life', 'how-signaling-evolved', 'life-histories', 'microbes-protists-fungi', 'mitosis', 'molecular-evolution', 'organelles-as-environments', 'plant-diversity-life-cycles', 'reading-phylogenetic-trees', 'size-and-scaling', 'speciation'],
     terms: ['phylogenetic tree', 'phylogenetic trees', 'phylogeny', 'maximum likelihood', 'parsimony'],
-    film: libFilm('phylogenetic-inference', "How Phylogenetic Trees Map Relatedness", 244.9, KOKORO),
+    film: libFilm('phylogenetic-inference', "Building and Reading Phylogenetic Trees", 198.3, KOKORO),
     atLevel: [
       { level: 'grade-7', line: "A closer match in the same protein hints at a more recent common ancestor, but one protein is a clue, not proof.", card: "A closer protein match is a clue to closer family, not proof." },
       { level: 'high-school', line: "The pair that meets at the more recent branch point is closer, and spinning a branch never changes that.", card: "The more recent branch point marks the closer pair, however branches spin." },
@@ -343,7 +343,7 @@ export const METHODS: Method[] = [
     summary: 'Watching neural activity as fluorescence or light changes, from single cells to fiber photometry and cortical maps.',
     lessons: ['axon-pruning', 'basal-ganglia', 'calcium-signaling', 'chronic-pain', 'cns-synapses', 'cortical-areas', 'direction-selectivity', 'gut-brain-sensing', 'hacking-the-cell', 'hairy-skin-and-affective-touch', 'hearing-and-balance', 'hypothalamus-autonomic', 'injury-and-regeneration', 'ion-channels-as-receptors', 'itch', 'large-scale-neuroscience', 'motivation-and-reward', 'multisensory-and-prediction', 'neurons-and-glia-at-work', 'olfactory-bulb-and-cortex', 'olfactory-receptor-choice', 'retinal-cell-types', 'sensory-coding', 'sensory-neuron-atlas', 'shape-of-a-signal', 'smell-and-taste', 'spontaneous-activity', 'taste-coding', 'thermosensation', 'tissues-and-homeostasis', 'tools-for-development', 'vagal-sensory-neurons'],
     terms: ['calcium imaging', 'GCaMP', 'fura-2', 'fiber photometry', 'fibre photometry', 'miniscope', 'voltage-sensitive dye', 'intrinsic signal imaging'],
-    film: libFilm('calcium-imaging', "Calcium Imaging: Watching Neurons Fire", 204.5, KOKORO),
+    film: libFilm('calcium-imaging', "Calcium Imaging, Reading the Glow", 190.7, KOKORO),
     atLevel: [
       { level: 'college', line: "The glow tracks calcium, not spikes; slow fades let nearby spikes overlap, so one swell gives no exact spike count.", card: "Glow tracks calcium; one bright swell gives no exact spike count." },
       { level: 'graduate', line: "Blue light that excites GCaMP also opens channelrhodopsin-2, so use a red reporter and test that imaging light drives no current.", card: "Imaging GCaMP also drives channelrhodopsin; test the imaging light alone." },
@@ -359,7 +359,7 @@ export const METHODS: Method[] = [
     summary: 'Measuring how cells stick, sort, move and pull, from reaggregation to traction-force microscopy.',
     lessons: ['adhesion-and-ecm', 'cell-state-and-disease', 'cellbio-experimental-design', 'migration-and-cilia', 'neural-induction', 'notch-signaling', 'tangential-migration'],
     terms: ['reaggregation', 'traction force', 'transwell'],
-    film: libFilm('cell-adhesion-migration-mechanics-assays', "Measuring How Cells Stick, Pull, and Travel", 233.0, KOKORO),
+    film: libFilm('cell-adhesion-migration-mechanics-assays', "Cell Adhesion, Migration, and Mechanics Assays", 189.1, KOKORO),
     atLevel: [
       { level: 'college', line: "Block one link, watch re-clumping change, then restore it; reaggregation tests clumping, not force on one contact.", card: "Block a link, watch clumping change, restore it." },
       { level: 'graduate', line: "When mutant cells stop migrating, graft them into normal slices to ask whether the gene acts in the cells or the tissue.", card: "Graft cells into normal tissue to place the gene's action." },
@@ -387,7 +387,7 @@ export const METHODS: Method[] = [
     aka: ['tissue culture', 'co-culture', 'primary culture', 'Explant culture'],
     category: 'cells-imaging',
     summary: 'Growing cells and pieces of tissue outside the body, alone or with chosen partners, under controlled conditions.',
-    film: libFilm('cell-culture', 'Keeping Living Tissue Alive in a Dish', 237.8),
+    film: libFilm('cell-culture', "Cell Culture: Keeping Cells Alive Outside the Body", 185.8, KOKORO),
     atLevel: [
       { level: 'college', line: "Grow patient and normal cells the same way side by side, so a difference in the dish points to the patient's cells.", card: "Grow patient and normal cells side by side under the same conditions." },
       { level: 'graduate', line: "Culture shows what cells can do, not what the animal needs; confirm the line's identity and that it is free of mycoplasma.", card: "A dish shows what cells can do, not what the animal needs." },
@@ -436,7 +436,7 @@ export const METHODS: Method[] = [
     summary: 'Turning chosen neurons on or off for hours with designer receptors activated by an inert drug, or silencing them genetically.',
     lessons: ['dorsal-horn-touch', 'gut-brain-sensing', 'hacking-the-cell', 'hairy-skin-and-affective-touch', 'merkel-cells', 'spinal-pain-circuits', 'tools-for-development'],
     terms: ['chemogenetic', 'DREADD', 'DREADDs', 'tetanus toxin light chain'],
-    film: libFilm('chemogenetics', "Switching One Cell Type On or Off", 237.5, KOKORO),
+    film: libFilm('chemogenetics', "Chemogenetics, From Remote Switch to Controls", 195.4, KOKORO),
     atLevel: [
       { level: 'graduate', line: "Driving cells tests whether they are sufficient, quieting them whether necessary; dose animals without the receptor too.", card: "Driving cells tests if sufficient, quieting tests if necessary; dose controls too." },
     ],
@@ -477,7 +477,7 @@ export const METHODS: Method[] = [
     summary: 'Testing treatments in people by randomization and blinding, and learning about causes from cohorts and natural experiments when assignment is impossible.',
     lessons: ['adrenal-glands', 'body-fluid-compartments', 'germs-vaccines-antibiotics', 'hearing-loss-and-repair', 'hox-and-hindbrain', 'lung-mechanics-surfactant', 'microcephaly-and-malformations', 'neurodegeneration', 'neurulation-and-tube-defects', 'nociceptors-and-sodium-channels', 'oncogenes', 'photoreceptor-adaptation-and-degeneration', 'population-genetics', 'receptor-tyrosine-kinases', 'reverse-signaling', 'sensitive-periods-behavior', 'sensory-prostheses', 'stress-signals', 'synapse-disorders', 'transmitter-systems', 'vagal-sensory-neurons', 'vestibular-system'],
     terms: ['randomized controlled trial', 'randomized trial', 'clinical trial', 'clinical trials', 'placebo-controlled', 'cohort study'],
-    film: libFilm('randomized-controlled-trials', "Testing Treatments and Tracing Causes", 242.2, KOKORO),
+    film: libFilm('randomized-controlled-trials', "Randomized Controlled Trials, From Coin Flip to Limits", 188.1, KOKORO),
     atLevel: [
       { level: 'high-school', line: "Judge a treatment by the gap between its group and a placebo group picked by chance, not by whether treated people got sick.", card: "Judge a treatment by its gap from the placebo group." },
       { level: 'college', line: "A buildup or a study without controls only suggests a cause; randomized trials test whether changing it helps patients.", card: "Randomized trials test whether changing a cause helps patients." },
@@ -494,7 +494,7 @@ export const METHODS: Method[] = [
     summary: 'Testing what one cell can produce, or whether cells are transformed, by growing colonies from single cells.',
     lessons: ['birth-order-and-layers', 'neural-crest', 'oncogenes', 'organoids', 'origins-of-glia', 'protein-interaction-modules', 'radial-glia-progenitors', 'ras-to-mapk', 'stem-cells', 'tgf-beta-and-smads'],
     terms: ['colony-forming', 'colony assay', 'soft agar', 'focus formation', 'focus assay', 'clonal culture'],
-    film: libFilm('clonal-and-colony-assays', "Growing One Cell into a Colony", 222.7, KOKORO),
+    film: libFilm('clonal-and-colony-assays', "Clonal and Colony Assays, From One Cell to Controls", 187.2, KOKORO),
     atLevel: [
       { level: 'college', line: "Show each colony grew from one cell, then find new colony-forming cells inside it as evidence of self-renewal.", card: "One cell per colony, then new colony-forming cells inside, shows self-renewal." },
       { level: 'graduate', line: "Count mixed clones out of clones that grew, not cells plated, and read them as potential in culture, not fate in the embryo.", card: "A clone shows potential in culture, not fate in the embryo." },
@@ -514,7 +514,7 @@ export const METHODS: Method[] = [
     atLevel: [
       { level: 'college', line: "A difference that persists in a common garden supports inheritance, but heritability within one population does not show two populations differ genetically.", card: "A difference that persists in a common garden supports inheritance." },
     ],
-    unlocked: [{"text": "Amy Angert and Douglas Schemske grew two California monkeyflowers, Mimulus cardinalis of low elevations and M. lewisii of high ones, in gardens inside and beyond each species' elevation range, finding zero or near-zero fitness beyond each species' limits, which fits niche limits.", "lesson": "niches-and-distributions"}, {"text": "In 2014 Anna Hargreaves, Karen Samis and Christopher Eckert meta-analysed 111 transplant tests beyond the range and found performance fell beyond the edge in three quarters; the range limit sat at a niche limit in 46% of tests, transplants sustained themselves beyond the range in 26% (consistent with dispersal limitation), and in 23%, all at elevation limits, the range ran past the niche limit.", "lesson": "niches-and-distributions"}],
+    unlocked: [{"text": "Amy Angert and Douglas Schemske grew two California monkeyflowers, Mimulus cardinalis of low elevations and M. lewisii of high ones, in gardens inside and beyond each species' elevation range, finding zero or near-zero fitness beyond each species' limits, which fits niche limits.", "lesson": "niches-and-distributions"}, {"text": "In 2014 Anna Hargreaves, Karen Samis and Christopher Eckert meta-analyzed 111 transplant tests beyond the range and found performance fell beyond the edge in three quarters; the range limit sat at a niche limit in 46% of tests, transplants sustained themselves beyond the range in 26% (consistent with dispersal limitation), and in 23%, all at elevation limits, the range ran past the niche limit.", "lesson": "niches-and-distributions"}],
     sources: [{"label": "Angert AL, Schemske DW. The evolution of species' distributions: reciprocal transplants across the elevation ranges of Mimulus cardinalis and M. lewisii. Evolution 2005.", "url": "https://pubmed.ncbi.nlm.nih.gov/16329239/"}, {"label": "Hargreaves AL, Samis KE, Eckert CG. Are species' range limits simply niche limits writ large? A review of transplant experiments beyond the range. Am Nat 2014.", "url": "https://pubmed.ncbi.nlm.nih.gov/24464192/"}],
   },
   {
@@ -525,7 +525,7 @@ export const METHODS: Method[] = [
     summary: 'Separating axons from cell bodies in different chambers to ask where a signal acts and how it travels.',
     lessons: ['axon-pruning', 'injury-and-regeneration', 'long-distance-signaling-in-neurons', 'retrograde-signal', 'reverse-signaling', 'synapse-elimination'],
     terms: ['Campenot', 'compartmented culture', 'microfluidic chamber'],
-    film: libFilm('compartmented-culture', "One Neuron in Separate Chambers", 218.6, KOKORO),
+    film: libFilm('compartmented-culture', "Compartmented Culture", 189.8, KOKORO),
     atLevel: [
       { level: 'graduate', line: "If cell bodies survive with NGF only at the axon tips, a signal traveled home, provided the seal held and fluids never mixed.", card: "Survival with NGF only at axon tips means a signal traveled home." },
     ],
@@ -554,7 +554,7 @@ export const METHODS: Method[] = [
     summary: 'Rejecting out-of-focus light with a pinhole to get sharp optical sections and 3D reconstructions.',
     lessons: ['blood-and-vessels', 'ltmr-classes', 'microglia-complement-pruning', 'plant-body-and-growth', 'synaptic-integration'],
     terms: ['confocal'],
-    film: libFilm('confocal-microscopy', "Slicing Thick Tissue With Light", 222.0, KOKORO),
+    film: libFilm('confocal-microscopy', "Confocal Microscopy, From Sharp Slices to Controls", 190.9, KOKORO),
     atLevel: [
       { level: 'college', line: "Step through the stack to find the depth where each signal peaks; colors that overlap in a flat image may sit apart.", card: "Find each signal's depth in the stack before calling overlap contact." },
       { level: 'graduate', line: "To claim a cell took something in, count only label inside its rebuilt volume, divide by cell volume, and confirm with an acid marker.", card: "Count only label inside the rebuilt cell, scaled to its volume." },
@@ -570,7 +570,7 @@ export const METHODS: Method[] = [
     summary: 'Inferring how traits are inherited from the ratios of offspring classes in planned crosses.',
     lessons: ['complementation-and-pathways', 'cytokinesis', 'extending-mendel', 'mendels-peas', 'predicting-traits', 'probability-and-crosses', 'punnett-squares', 'sex-linkage-and-beyond', 'sleep-and-rhythms', 'speciation'],
     terms: ['test cross', 'testcross', 'reciprocal cross', 'dihybrid cross', 'monohybrid cross'],
-    film: libFilm('controlled-genetic-crosses', "Reading Hidden Genes From Planned Crosses", 224.5, KOKORO),
+    film: libFilm('controlled-genetic-crosses', "Controlled Genetic Crosses, From Coin Toss to Controls", 193.9, KOKORO),
     atLevel: [
       { level: 'grade-7', line: "A Punnett square shows the chance of each offspring, not what each one will be.", card: "A Punnett square shows chances, not what each offspring will be." },
       { level: 'high-school', line: "Cross two hybrids and the hidden form returns in about one of four offspring.", card: "Cross two hybrids and the hidden form returns in about one of four." },
@@ -587,7 +587,7 @@ export const METHODS: Method[] = [
     summary: 'Getting unbiased cell numbers from sections (stereology) or from dissolved, stained nuclei (isotropic fractionator).',
     lessons: ['cerebellum', 'competition-for-targets', 'death-machinery-in-neurons', 'glia-metabolic-partners', 'human-brain-expansion', 'naturally-occurring-death', 'nervous-system-map', 'neurotrophic-hypothesis', 'retina', 'wiring-problem'],
     terms: ['stereology', 'isotropic fractionator', 'pyknotic'],
-    film: libFilm('cell-counting-in-tissue', "Counting Cells Without Being Fooled", 236.8, KOKORO),
+    film: libFilm('cell-counting-in-tissue', "Counting Cells in Tissue: Stereology and the Isotropic Fractionator", 202.0, KOKORO),
     atLevel: [
       { level: 'college', line: "Dissolve tissue into an even mix of nuclei and small samples give totals for the whole brain; density is not total number.", card: "Count from an even mix; density is not total number." },
       { level: 'graduate', line: "Count at several ages and count survivors directly; pyknotic nuclei alone miss deaths that do not look apoptotic.", card: "Count across ages and count survivors, not only dying nuclei." },
@@ -601,7 +601,7 @@ export const METHODS: Method[] = [
     aka: ['conditional knockout', 'floxed', 'Flp-FRT', 'GAL4-UAS'],
     category: 'genes',
     summary: 'Deleting or switching on a gene only in chosen cells, or at a chosen time, using a recombinase and its target sites.',
-    film: libFilm('cre-lox', "Cre-lox: Deleting a Gene in Chosen Cells", 214.0, KOKORO),
+    film: libFilm('cre-lox', "Cre-lox, From DNA Tags to Controls", 187.4, KOKORO),
     atLevel: [
       { level: 'college', line: "Compare against floxed-only mice and confirm the deletion in sorted cells before trusting a result showing no change.", card: "Confirm the deletion against a floxed-only control before trusting no change." },
       { level: 'graduate', line: "Map where and when your Cre driver recombined; a label records expression history and can reach cells beyond your target.", card: "Check where Cre acted; a label records history, not fixed identity." },
@@ -617,7 +617,7 @@ export const METHODS: Method[] = [
     aka: ['Cas9', 'CRISPR screen', 'CRISPRi'],
     category: 'genes',
     summary: 'Cutting a chosen DNA sequence with a guide RNA and Cas9, then reading what the cell\'s repair leaves behind.',
-    film: libFilm('crispr', "CRISPR-Cas9 Gene Knockout", 185.8, KOKORO),
+    film: libFilm('crispr', "CRISPR-Cas9 Gene Knockout", 188.4, KOKORO),
     atLevel: [
       { level: 'high-school', line: "Cas9 cuts where a guide RNA matches the DNA, and the change must be tested because other sites may change too.", card: "Test the final change; unintended sites may also be changed." },
       { level: 'college', line: "Check both gene copies for frameshifts, then test protein and function; an edited gene is not yet a lost function.", card: "A frameshift in both copies still needs protein and function checks." },
@@ -632,7 +632,7 @@ export const METHODS: Method[] = [
     aka: ['cryo-EM', 'single-particle analysis', 'cryo-electron tomography'],
     category: 'molecules',
     summary: 'Solving the structure of large or flexible molecules by averaging thousands of electron images of frozen particles.',
-    film: libFilm('cryo-em', 'Freezing Molecules to See Them', 246.1),
+    film: libFilm('cryo-em', "Single-Particle Cryo-Electron Microscopy", 199.4, KOKORO),
     atLevel: [
       { level: 'college', line: "A cryo-EM map is an average of thousands of frozen particle images, so it shows large assemblies without needing a crystal.", card: "Averaging thousands of frozen particle images shows shape without a crystal." },
       { level: 'graduate', line: "A map is a static average of purified protein, so its classes need not be steps in gating; pair it with function.", card: "A map is a static average, not a time course of function." },
@@ -678,7 +678,7 @@ export const METHODS: Method[] = [
     summary: 'Measuring an ecosystem\'s carbon and water exchange with the air from fast wind and gas measurements on a tower.',
     lessons: ['energy-flow'],
     terms: ['eddy covariance', 'flux tower'],
-    film: libFilm('eddy-covariance', "Measuring a Forest's Breath", 228.4, KOKORO),
+    film: libFilm('eddy-covariance', "Eddy Covariance, From Gusts to Models", 198.2, KOKORO),
     atLevel: [
       { level: 'college', line: "A tower measures net exchange; check the sign, and name the model behind any photosynthesis estimate.", card: "Towers measure net exchange; photosynthesis is always a modeled estimate." },
     ],
@@ -693,7 +693,7 @@ export const METHODS: Method[] = [
     summary: 'Recording summed electrical activity of brain or retina from surface electrodes, including sleep stages and evoked responses.',
     lessons: ['nervous-system-map', 'photoreceptor-adaptation-and-degeneration', 'retina', 'sensitive-periods-behavior', 'sleep-and-rhythms'],
     terms: ['EEG', 'electroencephalogram', 'electroretinogram', 'ERG', 'evoked potential', 'evoked potentials', 'polysomnography'],
-    film: libFilm('eeg-and-evoked-potentials', "Reading Brain and Retina from the Surface", 216.9, KOKORO),
+    film: libFilm('eeg-and-evoked-potentials', "EEG, ERG, and Evoked Potentials", 192.6, KOKORO),
     atLevel: [
       { level: 'college', line: "The ERG sums the whole retina: a normal a-wave with no b-wave puts the defect at or after the photoreceptor synapse.", card: "Normal a-wave, absent b-wave: the defect lies at or past the photoreceptor synapse." },
       { level: 'graduate', line: "Block downstream synapses so the ERG reports photoreceptors alone, and compare acuity values only within one method.", card: "Block synapses to isolate photoreceptors; compare acuity within one method." },
@@ -709,7 +709,7 @@ export const METHODS: Method[] = [
     summary: 'Activating neurons with small currents or magnetic pulses to test what their activity causes in perception and behavior.',
     lessons: ['attention-and-decisions', 'basal-ganglia', 'memory-consolidation', 'nervous-system-map', 'sensory-coding', 'sensory-prostheses'],
     terms: ['microstimulation', 'TMS', 'transcranial magnetic stimulation', 'deep brain stimulation'],
-    film: libFilm('electrical-microstimulation', "Driving Neurons to Test What They Cause", 224.3, KOKORO),
+    film: libFilm('electrical-microstimulation', "Electrical and Magnetic Brain Stimulation", 193.5, KOKORO),
     atLevel: [
       { level: 'college', line: "If stimulation biases a choice, the area can sway it; silencing or a lesion tests whether the choice requires that area.", card: "Stimulation shows an area can sway a choice, not that it is required." },
       { level: 'graduate', line: "Count usable channels by what the user can tell apart, since current spread makes nearby contacts excite overlapping neurons.", card: "Contacts are not channels; measure what the user can tell apart." },
@@ -723,7 +723,7 @@ export const METHODS: Method[] = [
     aka: ['TEM', 'SEM', 'immunogold', 'freeze-fracture'],
     category: 'cells-imaging',
     summary: 'Imaging cell ultrastructure at nanometer scale with electrons, from thin sections to freeze-fracture and immunogold.',
-    film: libFilm('electron-microscopy', 'Seeing Below the Limit of Light', 253.9),
+    film: libFilm('electron-microscopy', "Transmission Electron Microscopy: Seeing Inside Cells", 197.1, KOKORO),
     atLevel: [
       { level: 'grade-7', line: "An electron microscope uses a beam of electrons instead of light, so it shows cell parts too small for a school microscope.", card: "Electrons show cell parts too small for a school microscope." },
       { level: 'high-school', line: "An electron microscope picture shows parts too small for light, like ribosomes, but as one frozen moment of a dead cell, never motion.", card: "Electron pictures show ribosomes, but frozen in time, never moving." },
@@ -743,7 +743,7 @@ export const METHODS: Method[] = [
     summary: 'Measuring how much of a molecule is in a sample with an antibody linked to an enzyme color reaction (or to agglutination).',
     lessons: ['adaptive-immunity', 'beyond-dominance', 'emotion-and-stress', 'endocrine-axes-and-testing', 'extending-mendel', 'protein-purification-techniques'],
     terms: ['ELISA', 'immunoassay'],
-    film: libFilm('elisa-and-immunoassays', "Catching One Molecule With an Antibody", 217.6, KOKORO),
+    film: libFilm('elisa-and-immunoassays', "ELISA and Immunoassays, From Custom Hook to Controls", 194.1, KOKORO),
     atLevel: [
       { level: 'high-school', line: "Antibodies that stick to the A or B marker make red cells clump, and the clumping shows the blood type.", card: "Which antibodies make red cells clump shows the blood type." },
       { level: 'college', line: "An immunoassay reports what the antibody recognizes, not what a receptor responds to, so a cutoff belongs to its assay.", card: "An immunoassay counts what the antibody sees; each cutoff belongs to its assay." },
@@ -775,7 +775,7 @@ export const METHODS: Method[] = [
     summary: 'Ordering genes in a pathway from the phenotype of double mutants.',
     lessons: ['adaptors-and-scaffolds', 'cell-death', 'crossing-the-midline', 'death-machinery-in-neurons', 'death-receptors-bcl2-caspases', 'hedgehog-and-cilium', 'synapse-disorders', 'vesicle-traffic'],
     terms: ['epistasis analysis', 'double mutant', 'double mutants'],
-    film: libFilm('epistasis-analysis', "Ordering Genes with Double Mutants", 221.3, KOKORO),
+    film: libFilm('epistasis-analysis', "Epistasis Analysis: Ordering Genes with Double Mutants", 187.3, KOKORO),
     atLevel: [
       { level: 'college', line: "When two losses have opposite effects, the double mutant usually shows the later gene's effect; compare it with both single mutants.", card: "With opposite single mutants, the double shows the later gene's effect." },
       { level: 'graduate', line: "Epistasis orders genes only along one shared route, and it says nothing about which proteins touch.", card: "Double mutants suggest order along one pathway, not which proteins touch." },
@@ -791,7 +791,7 @@ export const METHODS: Method[] = [
     summary: 'Watching evolution happen in replicated populations, and comparing past and present with frozen or resurrected ancestors.',
     lessons: ['history-of-life', 'mutualism-parasitism-coevolution', 'plant-reproduction'],
     terms: ['experimental evolution', 'evolve-and-resequence', 'long-term evolution experiment'],
-    film: libFilm('experimental-evolution', "Replaying Evolution in Real Time", 249.9, KOKORO),
+    film: libFilm('experimental-evolution', "Experimental Evolution, From Replays to Controls", 198.1, KOKORO),
     atLevel: [
       { level: 'college', line: "Replicate lines separate selection from drift, and a short time-shift record can mistake one slope of a wave for an arms race.", card: "Replicates separate selection from drift; short records can fake an arms race." },
     ],
@@ -819,7 +819,7 @@ export const METHODS: Method[] = [
     summary: 'Finding a gene by its function: express pools of cDNAs in cells or oocytes and split the pool that gives the activity.',
     lessons: ['absorption-and-liver', 'adaptors-and-scaffolds', 'gpcrs-and-g-proteins', 'ion-channels-as-receptors', 'mechanotransduction-channels', 'neural-induction', 'photoreceptor-adaptation-and-degeneration', 'semaphorins', 'thermosensation', 'thyroid-hormone', 'touch-and-pain', 'tubular-transport-diuretics'],
     terms: ['expression cloning', 'sib selection'],
-    film: libFilm('expression-cloning', "Finding a Gene by What It Does", 221.4, KOKORO),
+    film: libFilm('expression-cloning', "Expression Cloning, From Sorting Pools to Controls", 188.8, KOKORO),
     atLevel: [
       { level: 'college', line: "Cloning shows a gene is enough to give a foreign cell the response; showing the animal needs it takes blocking the gene in the animal.", card: "A cloned gene is sufficient in a foreign cell, not proven necessary." },
       { level: 'graduate', line: "Pore identity needs its own evidence: a clone that makes a foreign cell pass current does not show it lines the pore.", card: "A cloned current does not prove the protein lines the pore." },
@@ -835,7 +835,7 @@ export const METHODS: Method[] = [
     summary: 'Finding a gland\'s signal by removing it, restoring function with a graft or hormone, and joining circulations to test blood-borne factors.',
     lessons: ['adaptive-immunity', 'animal-reproduction', 'endocrine-system', 'hypothalamus-autonomic', 'motivation-and-reward', 'origins-of-glia', 'pi3k-akt-insulin', 'plant-nutrition', 'plant-reproduction', 'plant-signals', 'shape-of-a-signal', 'turning-signals-off'],
     terms: ['parabiosis', 'extirpation', 'castration'],
-    film: libFilm('extirpation-and-replacement', "Take Out the Gland, Put Back the Signal", 223.1, KOKORO),
+    film: libFilm('extirpation-and-replacement', "Extirpation, Replacement and Parabiosis", 196.8, KOKORO),
     atLevel: [
       { level: 'college', line: "Remove the gland to test need, restore the signal to bring function back, and join bloodstreams to test blood transport.", card: "Remove to test need, restore to recover, join blood to test transport." },
       { level: 'graduate', line: "Irradiation can itself let blood cells into the brain, so parabiosis is the cleaner test of a blood origin.", card: "Irradiation can let blood cells in; parabiosis is the cleaner test." },
@@ -849,7 +849,7 @@ export const METHODS: Method[] = [
     aka: ['single-unit', 'microneurography', 'skin-nerve preparation', 'tuning curve'],
     category: 'physiology',
     summary: 'Recording the spikes of single neurons or fibers from outside the cell, in animals, explants and human nerves.',
-    film: libFilm('extracellular-single-unit-recording', 'Listening to One Neuron Fire', 240.5),
+    film: libFilm('extracellular-single-unit-recording', "Extracellular Single-Unit Recording", 192.8, KOKORO),
     atLevel: [
       { level: 'college', line: "Read a tuning curve against the spontaneous rate, and treat firing that tracks an event as correlation, not cause.", card: "Compare tuning with spontaneous firing; tracking an event is not causing it." },
       { level: 'graduate', line: "Electrodes favor large, active cells, and spikes closer than the refractory period mean the unit is not one clean neuron.", card: "Recordings favor large active cells; spikes too close together flag mixed units." },
@@ -883,7 +883,7 @@ export const METHODS: Method[] = [
     summary: 'Testing ecological causes by removing, excluding or adding species, resources or conditions in the field, with controls and randomization.',
     lessons: ['biodiversity-ecosystem-function', 'climate-and-biomes', 'competition', 'conservation', 'diversity-and-succession', 'global-change', 'island-biogeography', 'life-histories', 'mutualism-parasitism-coevolution', 'niches-and-distributions', 'nitrogen-for-life', 'nutrient-cycling', 'population-growth', 'predation', 'selection-in-ecological-context', 'spatial-populations', 'thermoregulation'],
     terms: ['exclosure', 'exclosures', 'removal experiment', 'removal experiments'],
-    film: libFilm('field-manipulation-experiments', "Testing Ecological Cause in the Field", 221.4, KOKORO),
+    film: libFilm('field-manipulation-experiments', "Field Manipulation Experiments", 191.4, KOKORO),
     atLevel: [
       { level: 'grade-7', line: "Grow matched plants side by side in one field, change one thing, and the difference shows that thing's effect.", card: "Change one thing in matched plants and compare." },
       { level: 'college', line: "Pick treatment plots at random beside untouched controls, and check that the cage or roof itself did not cause the effect.", card: "Assign plots at random, keep controls, and check the cage itself did nothing." },
@@ -929,7 +929,7 @@ export const METHODS: Method[] = [
     summary: 'Fusing GFP and engineered fluorescent sensors to proteins to watch where they go and what signals they report in living cells.',
     lessons: ['axon-pruning', 'calcium-signaling', 'camp-and-pka', 'crossing-the-midline', 'cytokinesis', 'endocytosis-and-signaling-endosomes', 'glia-metabolic-partners', 'hacking-the-cell', 'hedgehog-and-cilium', 'lipid-anchors-and-addresses', 'long-distance-signaling-in-neurons', 'measured-eukaryotic-cell', 'organelles-as-environments', 'pi3k-akt-insulin', 'plant-signals', 'protein-sorting', 'shape-of-a-signal', 'stress-signals', 'tools-for-development'],
     terms: ['GFP', 'green fluorescent protein', 'fluorescent protein', 'FRET'],
-    film: libFilm('fluorescent-protein-tagging', "What a Fluorescent Tag Can Tell You", 211.2, KOKORO),
+    film: libFilm('fluorescent-protein-tagging', "Fluorescent Protein Tagging, From Reflector to Controls", 189.7, KOKORO),
     atLevel: [
       { level: 'college', line: "Place the tag where it hides no address signal, then check the tagged protein lights the same spots as a compartment marker.", card: "Keep address signals exposed, then check the tag against a marker." },
       { level: 'graduate', line: "A recruitment reporter shows where it goes, so a mutated binding pocket and an enzyme inhibitor test whether its glow means signaling.", card: "A mutated pocket and an inhibitor test what a recruitment reporter's glow means." },
@@ -943,7 +943,7 @@ export const METHODS: Method[] = [
     aka: ['mutagenesis screen', 'enhancer screen', 'EMS screen'],
     category: 'genes',
     summary: 'Finding the genes for a process by mutagenizing at random and picking out the mutants that break it.',
-    film: libFilm('forward-genetic-screen', 'Start From What Goes Wrong', 247.3),
+    film: libFilm('forward-genetic-screen', "Forward Genetic Screens, From Trait to Gene", 203.6, KOKORO),
     atLevel: [
       { level: 'college', line: "Start from a phenotype you can score, break genes at random, and sort the mutants into genes by crossing them.", card: "Score a phenotype, break genes at random, then sort mutants into genes." },
       { level: 'graduate', line: "A screen finds only what its assay can see; backcross away background mutations, then confirm the gene by rescue.", card: "A screen finds only what its assay can see." },
@@ -961,7 +961,7 @@ export const METHODS: Method[] = [
     summary: 'Measuring how fast molecules move and exchange by bleaching a spot and timing the return of fluorescence.',
     lessons: ['cytoskeleton-dynamics', 'epithelia', 'hacking-the-cell', 'membrane-organization-topology', 'membrane-structure-function', 'microscopy-and-images', 'mitosis', 'nuclear-architecture-condensates', 'nuclear-transport', 'shape-of-a-signal'],
     terms: ['FRAP', 'photobleaching'],
-    film: libFilm('frap', "Watching Molecules Move by Bleaching a Spot", 219.0, KOKORO),
+    film: libFilm('frap', "FRAP, From Dark Spot to Exchange", 192.6, KOKORO),
     atLevel: [
       { level: 'college', line: "Recovery height gives the mobile fraction and, with a model, recovery speed gives diffusion; a stall at half means half did not exchange.", card: "Recovery height gives the mobile fraction; a stall at half means half are mobile." },
       { level: 'graduate', line: "Recovery measures exchange, which proteins binding and leaving a fixed scaffold also give, so FRAP alone cannot prove a liquid droplet.", card: "Binding and unbinding recover like a droplet, so FRAP cannot prove a phase." },
@@ -977,7 +977,7 @@ export const METHODS: Method[] = [
     summary: 'Neutralizing a secreted factor or receptor with antibodies or soluble receptor-Fc decoys to test whether it is needed.',
     lessons: ['adhesion-and-ecm', 'antigen-receptors-and-checkpoints', 'cortical-areas', 'finding-a-signal', 'injury-and-regeneration', 'integrins-and-rho-gtpases', 'netrin-and-dcc', 'neurotrophic-hypothesis', 'reelin-and-reeler', 'reverse-signaling'],
     terms: ['function-blocking antibody', 'function-blocking antibodies', 'neutralizing antibody', 'neutralizing antibodies', 'blocking antibody', 'blocking antibodies'],
-    film: libFilm('function-blocking-antibodies', "Stopping a Signal Outside the Cell", 220.3, KOKORO),
+    film: libFilm('function-blocking-antibodies', "Function-Blocking Antibodies and Decoy Receptors", 190.0, KOKORO),
     atLevel: [
       { level: 'college', line: "Compare the blocking antibody with an isotype control, not with no antibody, after you subtract the background well.", card: "Compare against an isotype control antibody, not against no antibody." },
       { level: 'graduate', line: "A blocker that does nothing may have come at the wrong age or dose, or missed a second receptor sharing the job.", card: "No effect can mean wrong age, wrong dose or a shared job." },
@@ -991,7 +991,7 @@ export const METHODS: Method[] = [
     aka: ['immunoblot', 'Gel electrophoresis and SDS-PAGE', 'PAGE', '2D gel'],
     category: 'molecules',
     summary: 'Detecting one protein, or one phosphorylated form of it, in a whole-cell extract with an antibody after sorting by size.',
-    film: libFilm('western-blot', 'One Protein Out of Thousands', 241.0),
+    film: libFilm('western-blot', "Western Blot, From Sieve to Controls", 189.4, KOKORO),
     atLevel: [
       { level: 'high-school', line: "A protein test and a DNA test answer different questions about the same cell.", card: "A protein test and a DNA test answer different questions." },
       { level: 'college', line: "Read the band's position against the standard to get size, and never call a band an identity.", card: "Read size from the standard, and never call a band an identity." },
@@ -1025,7 +1025,7 @@ export const METHODS: Method[] = [
     aka: ['knockout mouse', 'knock-in mouse', 'homologous recombination in ES cells'],
     category: 'genes',
     summary: 'Deleting or replacing a gene in the mouse germ line by homologous recombination in embryonic stem cells.',
-    film: libFilm('gene-targeting-mice', 'Deleting One Gene in a Whole Mouse', 252.9),
+    film: libFilm('gene-targeting-mice', "Gene Targeting: Knockout and Knock-in Mice", 185.7, KOKORO),
     atLevel: [
       { level: 'college', line: "Compare null mice with wild type; a knockout shows a gene is needed, not that it is enough.", card: "A knockout shows a gene is needed, not that it is enough." },
       { level: 'graduate', line: "Compare with wild-type mice of the same background, and delete related genes together, since compensation can hide a phenotype.", card: "Match the background strain, and delete related genes to beat compensation." },
@@ -1043,12 +1043,12 @@ export const METHODS: Method[] = [
     summary: 'Making patches of mutant cells in an otherwise normal animal to ask where a gene must act.',
     lessons: ['axon-pruning', 'notch-signaling', 'plant-body-and-growth', 'proneural-and-lateral-inhibition', 'wnt-signaling'],
     terms: ['genetic mosaic', 'mosaic analysis', 'MARCM', 'mitotic recombination'],
-    film: libFilm('genetic-mosaics', "Testing a Gene One Patch at a Time", 212.3, KOKORO),
+    film: libFilm('genetic-mosaics', "Genetic Mosaic Analysis", 177.0, KOKORO),
     atLevel: [
       { level: 'college', line: "Use a permanent mark every descendant inherits, and mark few cells so two nearby marks do not pass for one clone.", card: "Use a permanent mark, and mark few cells to avoid fake clones." },
       { level: 'graduate', line: "If only the patch changes, the gene likely acts inside those cells; if normal cells beside it change too, its effect reaches beyond the patch.", card: "Changed normal cells beside a patch mean the effect reaches beyond it." },
     ],
-    unlocked: [{"text": "Charles Vinson and Paul Adler (1987) made patches of frizzled-null cells in normal fly wings and showed that normal cells on the tip side grew misdirected hairs, while those on the other side did not.", "lesson": "wnt-signaling"}, {"text": "Pascal Heitzler and Pat Simpson (1991) made fly mosaics in which patches of mutant cells, or cells with a different level of Notch activity, lay beside normal cells and showed that a cell's neural-versus-epidermis fate follows how its Notch activity compares with its neighbors.", "lesson": "proneural-and-lateral-inhibition"}, {"text": "Tzumin Lee, Liqun Luo and colleagues (2000) used MARCM to label and mutate one or a few neurons in an otherwise unlabelled brain, showing that a gamma neuron needs the steroid receptor EcR-B1, working with its partner USP (Ultraspiracle), inside itself to remodel.", "lesson": "axon-pruning"}],
+    unlocked: [{"text": "Charles Vinson and Paul Adler (1987) made patches of frizzled-null cells in normal fly wings and showed that normal cells on the tip side grew misdirected hairs, while those on the other side did not.", "lesson": "wnt-signaling"}, {"text": "Pascal Heitzler and Pat Simpson (1991) made fly mosaics in which patches of mutant cells, or cells with a different level of Notch activity, lay beside normal cells and showed that a cell's neural-versus-epidermis fate follows how its Notch activity compares with its neighbors.", "lesson": "proneural-and-lateral-inhibition"}, {"text": "Tzumin Lee, Liqun Luo and colleagues (2000) used MARCM to label and mutate one or a few neurons in an otherwise unlabeled brain, showing that a gamma neuron needs the steroid receptor EcR-B1, working with its partner USP (Ultraspiracle), inside itself to remodel.", "lesson": "axon-pruning"}],
     sources: [{"label": "Vinson CR, Adler PN. Directional non-cell autonomy and the transmission of polarity information by the frizzled gene of Drosophila. Nature 1987.", "url": "https://pubmed.ncbi.nlm.nih.gov/3116434/"}, {"label": "Heitzler P, Simpson P. The choice of cell fate in the epidermis of Drosophila. Cell 1991.", "url": "https://pubmed.ncbi.nlm.nih.gov/2004417/"}, {"label": "Lee T, Marticke S, Sung C, Robinow S, Luo L. Cell-autonomous requirement of the USP/EcR-B ecdysone receptor for mushroom body neuronal remodeling in Drosophila. Neuron 2000.", "url": "https://pubmed.ncbi.nlm.nih.gov/11163268/"}, {"label": "Shi D, Lebovka I, López-Salmerón V, Sanchez P, Greb T. Bifacial cambium stem cells generate xylem and phloem during radial plant growth. Development 2019.", "url": "https://pubmed.ncbi.nlm.nih.gov/30626594/"}],
   },
   {
@@ -1059,7 +1059,7 @@ export const METHODS: Method[] = [
     summary: 'Scanning many genomes for variants that are more common in people with a trait or disease.',
     lessons: ['complex-traits-and-gwas', 'evolution-of-development', 'extending-mendel', 'microglia-complement-pruning', 'population-genetics', 'synapse-disorders', 'testing-evolutionary-explanations', 'variation-and-survival'],
     terms: ['GWAS', 'genome-wide association'],
-    film: libFilm('gwas', "Scanning Many Genomes for Trait Signals", 221.4, KOKORO),
+    film: libFilm('gwas', "GWAS, From Genome Scan to Controls", 193.6, KOKORO),
     atLevel: [
       { level: 'high-school', line: "A region that differs between animals with and without a trait is a candidate, not a proven cause.", card: "A region that stands out is a candidate, not a proven cause." },
       { level: 'college', line: "A peak marks a region of variants that travel together, not the causal one; fine-map, then edit to test it.", card: "A peak flags a region of linked variants, not the causal one." },
@@ -1076,7 +1076,7 @@ export const METHODS: Method[] = [
     summary: 'Typing microsatellites and SNPs to assign parentage, follow inheritance and track individuals or populations.',
     lessons: ['chromosome-changes', 'conservation', 'sex-linkage-and-beyond', 'spatial-populations', 'testing-evolutionary-explanations', 'three-point-mapping', 'touch-and-pain'],
     terms: ['microsatellite', 'microsatellites', 'SNP genotyping', 'parentage analysis'],
-    film: libFilm('dna-marker-genotyping', "Tracing Inheritance with DNA Markers", 223.0, KOKORO),
+    film: libFilm('dna-marker-genotyping', "Genotyping with DNA Markers, From Barcodes to Controls", 194.7, KOKORO),
     atLevel: [
       { level: 'college', line: "Use informative markers whose parental alleles differ, and assign fathers by DNA, not by who feeds the chick.", card: "Assign parents by distinguishable alleles, not by who feeds the chick." },
     ],
@@ -1091,7 +1091,7 @@ export const METHODS: Method[] = [
     summary: 'Revealing the complete shape of a few scattered neurons with silver chromate.',
     lessons: ['growth-cone', 'human-brain-expansion', 'naturally-occurring-death', 'neuron-doctrine', 'origins-of-glia', 'radial-glia-progenitors', 'radial-migration', 'tools-for-development'],
     terms: ['Golgi stain', 'Golgi method', 'Golgi staining', 'black reaction', 'silver impregnation'],
-    film: libFilm('golgi-stain', "Staining a Few Neurons to See Them Whole", 219.0, KOKORO),
+    film: libFilm('golgi-stain', "Golgi Stain, From Sparse Ink to Limits", 189.7, KOKORO),
     atLevel: [
       { level: 'graduate', line: "The stain fills a few neurons whole but cannot resolve the synaptic gap or show motion; pair it with electron microscopy.", card: "Golgi shows whole shapes, not gaps or motion; pair it with electron microscopy." },
     ],
@@ -1106,7 +1106,7 @@ export const METHODS: Method[] = [
     summary: 'Predicting genotype frequencies under random mating and the random wandering of allele frequencies in small populations.',
     lessons: ['conservation', 'drift-gene-flow-explanations', 'population-genetics', 'stem-cells'],
     terms: ['Hardy-Weinberg', 'Wright-Fisher', 'effective population size'],
-    film: libFilm('population-genetic-models', "Telling Luck From Cause in Populations", 221.6, KOKORO),
+    film: libFilm('population-genetic-models', "Hardy-Weinberg and Genetic Drift", 213.4, KOKORO),
     atLevel: [
       { level: 'college', line: "One population's frequency cannot tell drift from selection, so compare the average of replicates with the neutral null.", card: "Compare the replicates' average with the neutral null." },
     ],
@@ -1134,7 +1134,7 @@ export const METHODS: Method[] = [
     summary: 'Expressing a gene in cells that normally lack it (cell lines, frog oocytes) to test what that one protein can do.',
     lessons: ['adhesion-and-ecm', 'cochlear-amplifier', 'epithelia', 'extending-mendel', 'hair-cell-transduction-channel', 'itch', 'membrane-transport', 'molecular-motors', 'nociceptors-and-sodium-channels', 'olfactory-receptor-choice', 'rna-processing', 'smell-and-taste', 'synaptic-integration', 'synaptic-transmission', 'taste-coding', 'thermosensation', 'touch-and-pain', 'trk-and-p75'],
     terms: ['Xenopus oocyte', 'Xenopus oocytes', 'HEK cells', 'HEK293', 'heterologous expression'],
-    film: libFilm('heterologous-expression', "Testing One Protein in a Foreign Cell", 218.7, KOKORO),
+    film: libFilm('heterologous-expression', "Heterologous Expression", 178.2, KOKORO),
     atLevel: [
       { level: 'college', line: "Compare with water-injected or untransfected cells, because the host's own channels can make a new current appear.", card: "Run water-injected controls; the host's own channels can make a current." },
       { level: 'graduate', line: "A normal current in a host cell cannot clear a variant that changes native transcript processing or expression in the patient.", card: "A normal current in a host cell cannot rule out the variant." },
@@ -1150,7 +1150,7 @@ export const METHODS: Method[] = [
     summary: 'Fixing, sectioning and staining tissue to see its cells and layers, from Nissl to cytochrome oxidase.',
     lessons: ['axon-pruning', 'cell-cycle-and-mitosis', 'cell-theory-evidence', 'cells-divide', 'cortical-areas', 'living-together-symbiosis', 'microbes-protists-fungi', 'microcephaly-and-malformations', 'muscle-and-movement', 'nervous-control', 'neural-crest', 'neuron-doctrine', 'organism-problems', 'ovarian-cycle-fertility', 'plant-body-and-growth', 'plant-diversity-life-cycles', 'plant-reproduction', 'retinal-cell-types', 'tangential-migration', 'the-organizer', 'tissues-and-homeostasis', 'tools-for-development', 'wiring-problem'],
     terms: ['Nissl stain', 'Nissl', 'histology', 'hematoxylin'],
-    film: libFilm('histology-and-stains', "Making Cells Stand Out in Tissue", 215.2, KOKORO),
+    film: libFilm('histology-and-stains', "Histology and Tissue Stains, From Contrast to Controls", 181.7, KOKORO),
     atLevel: [
       { level: 'grade-7', line: "A dye colors some parts, like chromosomes in a root tip or fungus in a root, so you can see and count them.", card: "A dye colors chosen parts so you can see and count them." },
       { level: 'high-school', line: "A stained slide is a still picture; a cell without visible chromosomes is usually between divisions, in interphase.", card: "Cells without visible chromosomes are usually between divisions, in interphase." },
@@ -1184,7 +1184,7 @@ export const METHODS: Method[] = [
     summary: 'Seeing where a gene is expressed in a tissue or embryo with a labeled probe for its RNA.',
     lessons: ['animal-reproduction', 'competition-for-targets', 'cortical-areas', 'evolution-of-development', 'hox-and-hindbrain', 'iprgcs', 'local-organizers', 'microbes-protists-fungi', 'motor-neuron-code', 'muscle-and-movement', 'neuromuscular-junction', 'olfactory-receptor-choice', 'osmoregulation', 'partners-layers-self-avoidance', 'proneural-and-lateral-inhibition', 'retinal-cell-types', 'sensory-neuron-atlas', 'shh-bmp-neural-tube', 'sleep-and-rhythms', 'smell-and-taste'],
     terms: ['in situ hybridization', 'in situ hybridisation', 'RNA FISH'],
-    film: libFilm('in-situ-hybridization', "Finding a Gene\u2019s Message in Tissue", 180.5, KOKORO),
+    film: libFilm('in-situ-hybridization', "In Situ Hybridization", 178.0, KOKORO),
     atLevel: [
       { level: 'college', line: "The marks show where a gene's RNA sits in tissue, and only if the probe matches the message you mean.", card: "Marks show where RNA sits, if the probe matches the right message." },
       { level: 'graduate', line: "A transcript shows location, not function: marker borders can move without changing connections, so test function separately.", card: "A transcript map shows location, not what the cells can do." },
@@ -1200,7 +1200,7 @@ export const METHODS: Method[] = [
     summary: 'Showing that a kinase phosphorylates a substrate by incubating them with labeled ATP and detecting the transferred phosphate.',
     lessons: ['calcium-signaling', 'detecting-a-signal', 'drugs-against-a-part', 'finding-a-signal', 'how-signaling-evolved', 'oncogenes', 'phosphorylation-switch', 'pi3k-akt-insulin', 'plc-ip3-dag-pkc', 'protein-interaction-modules', 'ras-to-mapk', 'receptor-field-guide', 'receptor-tyrosine-kinases', 'turning-signals-off'],
     terms: ['kinase assay', 'in vitro kinase'],
-    film: libFilm('in-vitro-kinase-assay', "Testing One Kinase Outside the Cell", 222.3, KOKORO),
+    film: libFilm('in-vitro-kinase-assay', "In Vitro Kinase Assay, From Glowing Stamp to Controls", 192.0, KOKORO),
     atLevel: [
       { level: 'graduate', line: "A purified kinase shows what it can phosphorylate, not what it reaches in cells, and a darker band needs a blot for total protein.", card: "Purified kinase shows what it can tag; blot total protein too." },
     ],
@@ -1215,7 +1215,7 @@ export const METHODS: Method[] = [
     summary: 'Watching purified motors move filaments, and single fluorescent molecules move and bind, in a chamber on the microscope.',
     lessons: ['cytoskeleton-dynamics', 'migration-and-cilia', 'molecular-motors', 'nuclear-architecture-condensates', 'nuclear-transport', 'proton-motive-force', 'transcription'],
     terms: ['gliding assay', 'motility assay', 'TIRF', 'single-molecule'],
-    film: libFilm('in-vitro-motility-and-single-molecule-imaging', "Watching Single Motors and Filaments Move", 221.4, KOKORO),
+    film: libFilm('in-vitro-motility-and-single-molecule-imaging', "In Vitro Motility and Single-Molecule Fluorescence", 179.9, KOKORO),
     atLevel: [
       { level: 'college', line: "With motors stuck to glass the filament moves instead, opposite to the motor's walk, and movement should need ATP.", card: "Fixed motors push the filament the opposite way; movement needs ATP." },
     ],
@@ -1257,12 +1257,12 @@ export const METHODS: Method[] = [
   {
     slug: 'isolated-organ-preparations',
     name: 'Isolated organ and muscle preparations',
-    aka: ['organ bath', 'Langendorff', 'skinned fibre'],
+    aka: ['organ bath', 'Langendorff', 'skinned fiber'],
     category: 'physiology',
     summary: 'Studying hearts, muscles, tubules and vessels removed from the body, where filling, load and drugs can be controlled.',
     lessons: ['absorption-and-liver', 'acid-base-balance', 'adrenal-glands', 'blood-and-vessels', 'calcium-phosphate-bone', 'capillary-exchange-and-lymph', 'cardiac-electrophysiology-ecg', 'circulation-and-heart', 'gut-motility-secretion', 'kidney', 'lung-mechanics-surfactant', 'molecular-motors', 'muscle-and-movement', 'nervous-control', 'pressure-volume-loops', 'resistance-compliance-local-flow', 'senses-and-cgmp', 'sexual-differentiation-testis', 'signals-and-distance', 'skeletal-muscle-mechanics', 'smooth-muscle', 'synapse-elimination', 'tubular-transport-diuretics', 'ventilation-perfusion'],
     terms: ['organ bath', 'Langendorff', 'skinned fibre', 'skinned fiber', 'skinned fibers'],
-    film: libFilm('isolated-organ-preparations', "Testing an Organ Outside the Body", 218.8, KOKORO),
+    film: libFilm('isolated-organ-preparations', "Isolated Organ and Muscle Preparations", 167.7, KOKORO),
     atLevel: [
       { level: 'college', line: "Change one part in the same bath, such as rubbing off the lining or blocking nerves, and compare with the intact tissue.", card: "Change one part in the bath and compare with intact tissue." },
       { level: 'graduate', line: "A bath result holds for that tissue, temperature and species; check each before calling it the body's value.", card: "Bath results hold for that tissue, temperature and species only." },
@@ -1278,7 +1278,7 @@ export const METHODS: Method[] = [
     summary: 'Counting and identifying chromosomes, and finding changes in them, from stained spreads and fluorescent DNA probes.',
     lessons: ['beyond-dominance', 'cancer-genetics', 'chromosome-changes', 'chromosomes-and-meiosis', 'linkage-and-mapping', 'nuclear-architecture-condensates', 'oncogenes', 'reproduction-and-meiosis', 'sex-linkage-and-beyond', 'stem-cells', 'three-point-mapping'],
     terms: ['karyotype', 'karyotyping', 'chromosome painting', 'G-banding'],
-    film: libFilm('karyotyping-and-chromosome-fish', "Counting and Painting Chromosomes", 228.5, KOKORO),
+    film: libFilm('karyotyping-and-chromosome-fish', "Karyotyping and Chromosome FISH", 197.9, KOKORO),
     atLevel: [
       { level: 'grade-7', line: "Stained chromosomes can be counted; a human body cell usually has 46.", card: "Stained chromosomes can be counted; people usually have 46." },
       { level: 'high-school', line: "A karyotype shows whole chromosomes and large changes, not single gene versions.", card: "A karyotype shows whole chromosomes and large changes, not gene versions." },
@@ -1311,7 +1311,7 @@ export const METHODS: Method[] = [
     summary: 'Testing ecological theory in small, replicated laboratory communities where every variable can be controlled.',
     lessons: ['biodiversity-ecosystem-function', 'competition', 'competition-and-cooperation', 'diversity-and-succession', 'mutualism-parasitism-coevolution', 'spatial-populations'],
     terms: ['microcosm', 'microcosms', 'chemostat', 'chemostats'],
-    film: libFilm('microcosm-experiments', "Ecosystems in a Flask", 234.1, KOKORO),
+    film: libFilm('microcosm-experiments', "Laboratory Microcosms", 199.4, KOKORO),
     atLevel: [
       { level: 'grade-7', line: "Grow each kind alone and together in the same tubes, then compare the counts to see how living together changed them.", card: "Compare each kind alone and together to see how each affects the other." },
       { level: 'college', line: "Replicate and cross factors, and ask whether a treatment changed more than one thing, as fresh medium also brings nutrients.", card: "Cross factors and check a treatment changed only one thing." },
@@ -1327,7 +1327,7 @@ export const METHODS: Method[] = [
     summary: 'Inferring what a brain region does from what is lost when it is damaged, in animals and in patients.',
     lessons: ['attention-and-decisions', 'basal-ganglia', 'cerebellum', 'emotion-and-stress', 'hairy-skin-and-affective-touch', 'hypothalamus-autonomic', 'language', 'memory-systems', 'motivation-and-reward', 'motor-units-reflexes', 'nervous-system-map', 'proprioception', 'sleep-and-rhythms', 'touch-and-pain', 'visual-cortex'],
     terms: ['lesion study', 'lesion studies', 'double dissociation'],
-    film: libFilm('lesion-studies', "Mapping Function From What Breaks", 212.7, KOKORO),
+    film: libFilm('lesion-studies', "Lesion Studies and Patient Case Studies", 185.2, KOKORO),
     atLevel: [
       { level: 'college', line: "When one lesion impairs task A and spares B, and another does the reverse, that double dissociation shows the tasks rely on different parts.", card: "Crossed deficits, a double dissociation, show tasks rely on different parts." },
       { level: 'graduate', line: "A patient missing large fibers shows what the spared fibers can do alone, not that the lost fibers were needed.", card: "Missing fibers show what spared fibers can do alone, not need." },
@@ -1356,7 +1356,7 @@ export const METHODS: Method[] = [
     summary: 'How lenses form images, why resolution has a limit, and how phase contrast and DIC make transparent cells visible.',
     lessons: ['cell-cycle-and-mitosis', 'cell-theory-evidence', 'cells-divide', 'cells-everywhere', 'cytoskeleton-dynamics', 'how-microbes-multiply', 'levels-of-organization', 'microscopy-and-images', 'migration-and-cilia', 'mitosis', 'molecular-motors', 'one-cell-or-many', 'organelles-as-a-system', 'plant-and-animal-cells'],
     terms: ['phase contrast', 'phase-contrast', 'Nomarski', 'DIC microscopy', 'light microscope', 'light microscopy', 'Abbe'],
-    film: libFilm('light-microscopy', "Seeing Tiny Motion at the Limit of Light", 232.9, KOKORO),
+    film: libFilm('light-microscopy', "Light Microscopy, Contrast and Resolution", 197.9, KOKORO),
     atLevel: [
       { level: 'grade-7', line: "Multiply the eyepiece by the objective to get total magnification, so a 10x eyepiece and 40x objective give 400x.", card: "Total magnification is eyepiece times objective, such as 10 × 40 = 400x." },
       { level: 'high-school', line: "In an ordinary light microscope, more magnification cannot show parts closer than about 0.2 micrometers; seeing ribosomes took an electron microscope.", card: "Zooming in cannot beat an ordinary light microscope's limit of about 0.2 micrometers." },
@@ -1371,7 +1371,7 @@ export const METHODS: Method[] = [
     aka: ['fate mapping', 'clonal analysis', 'Brainbow', 'barcoding'],
     category: 'genes',
     summary: 'Following all the descendants of a marked cell to learn what it gives rise to.',
-    film: libFilm('lineage-tracing', 'Mark One Cell, Read Its Family', 257.7),
+    film: libFilm('lineage-tracing', "Lineage Tracing", 180.2, KOKORO),
     atLevel: [
       { level: 'college', line: "A fate map shows what marked cells normally become, not what makes them become it.", card: "A fate map records what cells become, not what causes it." },
       { level: 'graduate', line: "A Cre fate map is only as early as its promoter, and a cluster read as one family is a sampling argument.", card: "A Cre fate map is only as early as its promoter." },
@@ -1400,7 +1400,7 @@ export const METHODS: Method[] = [
     aka: ['time-lapse', 'intravital imaging', 'FUCCI', 'light-sheet'],
     category: 'cells-imaging',
     summary: 'Filming living cells and tissues over time to see events in order, track single cells and measure rates.',
-    film: libFilm('live-cell-imaging', 'Filming What One Cell Does Next', 240.7),
+    film: libFilm('live-cell-imaging', "Live-Cell Time-Lapse Imaging", 194.2, KOKORO),
     atLevel: [
       { level: 'high-school', line: "A movie of living cells shows organelles moving and touching, which one frozen diagram or picture cannot show.", card: "Film living cells to see parts move; one picture freezes them." },
       { level: 'college', line: "Track each cell until its fate is clear; one frame, or a green cell alone, does not show a completed cycle.", card: "Follow each cell to the end; one frame does not show its fate." },
@@ -1408,7 +1408,7 @@ export const METHODS: Method[] = [
     ],
     lessons: ['animal-body-plans', 'antigen-receptors-and-checkpoints', 'asymmetric-division', 'blood-and-vessels', 'cell-cycle-control', 'cellbio-experimental-design', 'checkpoints', 'chromosomes-and-meiosis', 'cns-synapses', 'cytokinesis', 'endocytosis', 'growth-cone', 'guidance-cues-and-pioneers', 'human-brain-expansion', 'innate-immunity', 'migration-and-cilia', 'mitosis', 'myelination', 'neural-crest', 'neurulation-and-tube-defects', 'nuclear-architecture-condensates', 'organelles-as-a-system', 'plant-reproduction', 'radial-migration', 'reelin-and-reeler', 'secretory-pathway', 'sensitive-periods-behavior', 'shape-of-a-signal', 'stress-signals', 'synapse-elimination', 'vesicle-traffic'],
     terms: ['time-lapse', 'time lapse', 'live imaging', 'live-cell imaging', 'intravital', 'light-sheet', 'FUCCI'],
-    unlocked: [{"text": "Noctor, Kriegstein and colleagues (2001) filmed GFP-labelled clones in embryonic rat cortex and saw proliferative radial glia generate neurons.", "lesson": "human-brain-expansion"}, {"text": "Rink, Ghigo, Kalaidzidis and Zerial (2005) watched single endosomes convert from Rab5 to Rab7, something fixed cells could not separate from the alternative model.", "lesson": "endocytosis"}, {"text": "Hines, Appel and colleagues (2015) filmed zebrafish myelination: about 75% of early wrapping attempts disappeared within 90 minutes.", "lesson": "myelination"}],
+    unlocked: [{"text": "Noctor, Kriegstein and colleagues (2001) filmed GFP-labeled clones in embryonic rat cortex and saw proliferative radial glia generate neurons.", "lesson": "human-brain-expansion"}, {"text": "Rink, Ghigo, Kalaidzidis and Zerial (2005) watched single endosomes convert from Rab5 to Rab7, something fixed cells could not separate from the alternative model.", "lesson": "endocytosis"}, {"text": "Hines, Appel and colleagues (2015) filmed zebrafish myelination: about 75% of early wrapping attempts disappeared within 90 minutes.", "lesson": "myelination"}],
     sources: [{"label": "Noctor SC, et al. Neurons derived from radial glial cells establish radial units in neocortex. Nature 2001.", "url": "https://doi.org/10.1038/35055553"}, {"label": "Rink J, Ghigo E, Kalaidzidis Y, Zerial M. Rab conversion as a mechanism of progression from early to late endosomes. Cell 2005.", "url": "https://doi.org/10.1016/j.cell.2005.06.043"}, {"label": "Hines JH, et al. Neuronal activity biases axon selection for myelination in vivo. Nat Neurosci 2015.", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4414883/"}],
   },
   {
@@ -1419,7 +1419,7 @@ export const METHODS: Method[] = [
     summary: 'Estimating population size and survival from marked individuals and transects when not every animal can be seen.',
     lessons: ['adaptations-for-survival', 'carrying-capacity', 'demography', 'drift-gene-flow-explanations', 'natural-selection-and-speciation', 'people-change-habitats', 'populations-rise-and-fall', 'predation', 'selection-in-ecological-context', 'spatial-populations', 'testing-evolutionary-explanations'],
     terms: ['mark-recapture', 'capture-recapture', 'Lincoln-Petersen', 'distance sampling'],
-    film: libFilm('mark-recapture-and-abundance', "Estimating Populations You Cannot All See", 225.2, KOKORO),
+    film: libFilm('mark-recapture-and-abundance', "Mark-Recapture, From Bead Jar to Field Checks", 197.6, KOKORO),
     atLevel: [
       { level: 'grade-7', line: "Mark some animals, come back, and the share you recapture tells you how many there are.", card: "Mark some animals, recapture, and the marked share tells you how many." },
       { level: 'high-school', line: "A survey gives an estimate, not a headcount, and the estimate can be wrong in a known direction.", card: "A survey gives an estimate, not a headcount, and its error has a direction." },
@@ -1436,7 +1436,7 @@ export const METHODS: Method[] = [
     summary: 'Identifying and quantifying molecules (and reading protein sequence) from the masses of their ions and fragments.',
     lessons: ['antigen-receptors-and-checkpoints', 'calvin-cycle', 'detecting-a-signal', 'drugs-against-a-part', 'endocrine-axes-and-testing', 'fatty-acid-degradation', 'gpcrs-and-g-proteins', 'human-evolution', 'membrane-organization-topology', 'organelles-as-environments', 'phosphorylation-switch', 'plant-nutrition', 'protein-purification-techniques', 'protein-turnover-amino-acid-catabolism', 'touch-in-autism-models'],
     terms: ['mass spectrometry', 'mass spectrometer', 'MALDI', 'tandem MS', 'proteomics', 'Edman'],
-    film: libFilm('mass-spectrometry', "Weighing Molecules to Name Them", 220.2, KOKORO),
+    film: libFilm('mass-spectrometry', "Mass Spectrometry: From Molecular Races to Protein Identity", 200.1, KOKORO),
     atLevel: [
       { level: 'college', line: "Read sequence from the gaps in a fragment ladder; each gap is one amino acid, but leucine and isoleucine weigh the same.", card: "Each ladder gap names one amino acid, but leucine matches isoleucine." },
       { level: 'graduate', line: "Not detected means no signal met the method's limit, not that the molecule is absent.", card: "Not detected does not mean absent." },
@@ -1447,17 +1447,17 @@ export const METHODS: Method[] = [
   {
     slug: 'mathematical-modelling',
     name: 'Mathematical and computational models',
-    aka: ['modelling', 'simulation', 'Lotka-Volterra', 'logistic growth'],
+    aka: ['modeling', 'simulation', 'Lotka-Volterra', 'logistic growth'],
     category: 'data',
     summary: 'Turning a hypothesis into equations or simulations that make quantitative predictions you can test.',
-    film: libFilm('mathematical-modelling', 'Models Turn Assumptions Into Predictions', 240.1),
+    film: libFilm('mathematical-modelling', "Mathematical and Computational Models", 173.8, KOKORO),
     atLevel: [
       { level: 'grade-7', line: "A model, like the Bay model or a jar of algae, shows what should happen, and you name what it leaves out.", card: "A model shows what should happen; name what it leaves out." },
       { level: 'college', line: "List a model's assumptions with its conclusion, then change one assumption and see which conclusions survive.", card: "Change one assumption and see which conclusions survive." },
       { level: 'graduate', line: "A good fit does not show the model's mechanism; test predictions on data it was not fitted to, and study where it fails.", card: "A fit is not a mechanism; test predictions on new data." },
     ],
     lessons: ['action-potential', 'adaptive-immunity', 'attention-and-decisions', 'cell-cycle-control', 'circuit-experiment-design', 'cochlear-amplifier', 'competition', 'competition-for-targets', 'conservation', 'ecoevo-evidence-workshop', 'eutrophication-and-big-changes', 'gas-exchange', 'island-biogeography', 'life-histories', 'measured-eukaryotic-cell', 'mechanotransduction-channels', 'memory-consolidation', 'molecular-evolution', 'motivation-and-reward', 'multisensory-and-prediction', 'mutualism-parasitism-coevolution', 'nuclear-architecture-condensates', 'nutrient-cycling', 'olfactory-bulb-and-cortex', 'photoreceptor-adaptation-and-degeneration', 'population-growth', 'predation', 'proneural-and-lateral-inhibition', 'retrograde-signal', 'sensory-prostheses', 'shape-of-a-signal', 'signaling-circuits', 'spatial-populations', 'stress-signals', 'synaptic-integration', 'thermosensation', 'vestibular-system'],
-    terms: ['Lotka-Volterra', 'mathematical model', 'computational model', 'logistic growth'],
+    terms: ['Lotka-Volterra', 'modeling', 'modelling', 'mathematical model', 'computational model', 'logistic growth'],
     unlocked: [{"text": "Hodgkin and Huxley's 1952 equations described the squid axon currents and computed the action potential and its speed; a historical review credits them with predicting features of channel gating before channels could be seen.", "lesson": "action-potential"}, {"text": "Gause (1930s) grew two Paramecium species alone and mixed; in his cultures one persisted and the other declined, a laboratory test of Lotka-Volterra competition.", "lesson": "competition"}, {"text": "Huang and Ferrell (1996) solved the MAP kinase cascade's rate equations and predicted ultrasensitivity with no cooperative enzyme assumed; frog oocyte extracts matched.", "lesson": "signaling-circuits"}, {"text": "Deppmann and colleagues (2008) simulated neurons competing for NGF and found that winners and losers emerged only with feedback on TrkA level and on signal duration; the predictions were tested in mouse ganglia.", "lesson": "competition-for-targets"}],
     sources: [{"label": "Schwiening CJ. A brief historical perspective: Hodgkin and Huxley. J Physiol 2012.", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3424716/"}, {"label": "Huang CY, Ferrell JE. Ultrasensitivity in the mitogen-activated protein kinase cascade. PNAS 1996.", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC38339/"}, {"label": "Deppmann CD, et al. A model for neuronal competition during development. Science 2008.", "url": "https://europepmc.org/article/MED/18323418"}],
   },
@@ -1508,7 +1508,7 @@ export const METHODS: Method[] = [
     summary: 'Testing the cochlea and auditory nerve from hair-bundle motion and basilar-membrane vibration to brainstem responses.',
     lessons: ['cochlear-amplifier', 'hair-cell-transduction-channel', 'hearing-and-balance', 'hearing-loss-and-repair', 'transduction-strategies'],
     terms: ['auditory brainstem response', 'ABR', 'otoacoustic emission', 'otoacoustic emissions', 'laser vibrometry'],
-    film: libFilm('cochlear-function-tests', "Measuring Hearing from Ear Canal to Brainstem", 209.3, KOKORO),
+    film: libFilm('cochlear-function-tests', "Cochlear Function Tests: From Vibration to Nerve Signals", 191.9, KOKORO),
     atLevel: [
       { level: 'college', line: "A dead cochlea still carries a broad wave, so sharper tuning in a living ear shows living cells add energy.", card: "Dead cochleas tune broadly; living cells add the sharp tuning." },
       { level: 'graduate', line: "A passed emission or threshold test leaves later stages untested; lost ribbon synapses can hide behind normal thresholds.", card: "A pass leaves later stages untested; synapse loss can hide." },
@@ -1524,7 +1524,7 @@ export const METHODS: Method[] = [
     summary: 'Measuring xylem tension and phloem pressure and sap with the pressure chamber, pressure probes and aphid stylets.',
     lessons: ['plant-transport'],
     terms: ['pressure bomb', 'pressure chamber', 'stylectomy', 'Scholander'],
-    film: libFilm('plant-water-and-phloem-measurements', "Measuring Pull and Push in Plants", 227.7, KOKORO),
+    film: libFilm('plant-water-and-phloem-measurements', "Measuring Plant Water Potential and Phloem Pressure", 196.8, KOKORO),
     atLevel: [
       { level: 'college', line: "The chamber pressure that brings sap to a cut leaf reads xylem tension, and sap oozing from a cut stylet shows phloem pressure is positive.", card: "Chamber pressure reads xylem tension; an oozing stylet shows positive phloem pressure." },
     ],
@@ -1539,7 +1539,7 @@ export const METHODS: Method[] = [
     summary: 'Telling peripheral from integral membrane proteins and finding which side of the membrane each part faces.',
     lessons: ['endocytosis', 'exosomes-and-extracellular-vesicles', 'lipids', 'membrane-organization-topology', 'membrane-structure-function', 'protein-sorting'],
     terms: ['carbonate extraction', 'protease protection'],
-    film: libFilm('membrane-protein-assays', "Mapping How Proteins Sit in Membranes", 227.0, KOKORO),
+    film: libFilm('membrane-protein-assays', "Membrane Protein Extraction and Topology Assays", 196.4, KOKORO),
     atLevel: [
       { level: 'college', line: "A tag that survives protease but vanishes once detergent opens the vesicles sat inside the lumen.", card: "Survives protease, lost with detergent: that tag faced the lumen." },
       { level: 'graduate', line: "Cargo lost to protease while a lumen marker survives was exposed outside the membrane; with detergent both should vanish.", card: "Lost to protease while the lumen marker survives means exposed cargo." },
@@ -1571,7 +1571,7 @@ export const METHODS: Method[] = [
     summary: 'Combining results across many studies, weighted by precision, instead of counting votes.',
     lessons: ['biodiversity-ecosystem-function', 'conservation', 'global-change', 'niches-and-distributions', 'nutrient-cycling', 'predation', 'transmitter-systems'],
     terms: ['meta-analysis', 'systematic review', 'forest plot'],
-    film: libFilm('meta-analysis', "Weighing Evidence Across Studies", 221.5, KOKORO),
+    film: libFilm('meta-analysis', "Meta-analysis and Systematic Review", 196.1, KOKORO),
     atLevel: [
       { level: 'college', line: "Weight studies by precision, not a vote count, and a trend across studies is a correlation that biased inputs can tilt.", card: "Weight studies by precision; a cross-study trend is still a correlation." },
     ],
@@ -1586,11 +1586,11 @@ export const METHODS: Method[] = [
     summary: 'Isolating microbes with a chosen ability by giving them conditions only they can exploit.',
     lessons: ['digestive-systems', 'microbes-protists-fungi', 'nutrient-cycling'],
     terms: ['enrichment culture', 'Winogradsky'],
-    film: libFilm('microbial-enrichment-culture', "Sorting Microbes by How They Live", 212.4, KOKORO),
+    film: libFilm('microbial-enrichment-culture', "Microbial Enrichment and Isolation", 194.0, KOKORO),
     atLevel: [
       { level: 'college', line: "Count doublings, not hours, before calling a microbe absent, and never name its domain from how it looks.", card: "Count doublings before calling a microbe absent; looks cannot name its domain." },
     ],
-    unlocked: [{"text": "Könneke and colleagues (2005) reported a marine isolate showing that archaea, as well as bacteria, oxidise ammonia during nitrification.", "lesson": "nutrient-cycling"}, {"text": "Cultures of the slow-growing microbe MK-D1 showed a 20-day doubling time (180 days for 9 doublings, or about 210 to 240 days with a reported 30- to 60-day lag phase), compared with 3 hours for the same 9 doublings in Escherichia coli.", "lesson": "microbes-protists-fungi"}],
+    unlocked: [{"text": "Könneke and colleagues (2005) reported a marine isolate showing that archaea, as well as bacteria, oxidize ammonia during nitrification.", "lesson": "nutrient-cycling"}, {"text": "Cultures of the slow-growing microbe MK-D1 showed a 20-day doubling time (180 days for 9 doublings, or about 210 to 240 days with a reported 30- to 60-day lag phase), compared with 3 hours for the same 9 doublings in Escherichia coli.", "lesson": "microbes-protists-fungi"}],
     sources: [{"label": "Könneke M, Bernhard AE, de la Torre JR, Walker CB, Waterbury JB, Stahl DA. Isolation of an autotrophic ammonia-oxidizing marine archaeon. Nature 2005.", "url": "https://pubmed.ncbi.nlm.nih.gov/16177789/"}, {"label": "Imachi H, Nobu MK, Nakahara N, Morono Y, Ogawara M, Takaki Y, et al. Isolation of an archaeon at the prokaryote-eukaryote interface. Nature 2020.", "url": "https://pubmed.ncbi.nlm.nih.gov/31942073/"}],
   },
   {
@@ -1601,7 +1601,7 @@ export const METHODS: Method[] = [
     summary: 'Moving molecules, nuclei or cytoplasm into single cells and eggs to test what they do and what the cytoplasm tells the nucleus.',
     lessons: ['adaptors-and-scaffolds', 'calcium-signaling', 'cell-cycle-control', 'checkpoints', 'cytokinesis', 'death-machinery-in-neurons', 'gtpase-switches', 'integrins-and-rho-gtpases', 'membrane-organization-topology', 'mitosis', 'neurulation-and-tube-defects', 'nuclear-receptors', 'nuclear-transport', 'organoids', 'sex-linkage-and-beyond', 'stem-cells', 'the-organizer'],
     terms: ['microinjection', 'microinjected', 'nuclear transfer', 'cell fusion', 'heterokaryon'],
-    film: libFilm('microinjection', "Reaching Inside One Living Cell", 225.5, KOKORO),
+    film: libFilm('microinjection', "Microinjection, Nuclear Transfer, and Cell Fusion", 194.2, KOKORO),
     atLevel: [
       { level: 'college', line: "Failed transfers prove nothing about lost genes; each normal tadpole shows the specialized nucleus kept the needed instructions.", card: "Failures prove nothing; one normal tadpole shows the nucleus kept its instructions." },
       { level: 'graduate', line: "Inject a marker dye with every molecule, and control proteins in matched cells, so an effect traces to the molecule, not the injection.", card: "Mark every injected cell and inject a control protein too." },
@@ -1617,7 +1617,7 @@ export const METHODS: Method[] = [
     summary: 'Testing sufficiency by supplying a gene, mRNA or protein where or when it is normally absent.',
     lessons: ['cortical-areas', 'critical-period-control', 'human-brain-expansion', 'injury-and-regeneration', 'local-organizers', 'microcephaly-and-malformations', 'motivation-and-reward', 'motor-neuron-code', 'netrin-and-dcc', 'neural-induction', 'neurotrophic-hypothesis', 'organism-problems', 'organoids', 'partners-layers-self-avoidance', 'plant-signals', 'reelin-and-reeler', 'shh-bmp-neural-tube', 'signaling-to-the-nucleus', 'wnt-signaling'],
     terms: ['misexpression', 'ectopic expression', 'electroporation', 'electroporated', 'in ovo electroporation', 'in utero electroporation'],
-    film: libFilm('misexpression-gain-of-function', "Putting a Gene in the Wrong Place", 213.9, KOKORO),
+    film: libFilm('misexpression-gain-of-function', "Misexpression and Gain-of-Function Tests", 189.3, KOKORO),
     atLevel: [
       { level: 'college', line: "Compare plants that overexpress a gene with controls, and claim only the conditions tested, not the field.", card: "Compare with controls, and claim only the conditions tested." },
       { level: 'graduate', line: "Misexpression shows sufficiency only in the cells and stage tested; pair it with deletion to show what tissue requires.", card: "Adding shows sufficiency in tested cells; deleting shows what tissue requires." },
@@ -1646,7 +1646,7 @@ export const METHODS: Method[] = [
     summary: 'Imaging brain structure with MRI and activity with the BOLD signal, and the limits of what a blood signal can say.',
     lessons: ['chronic-pain', 'circuit-experiment-design', 'emotion-and-stress', 'glia-metabolic-partners', 'hairy-skin-and-affective-touch', 'language', 'memory-systems', 'microcephaly-and-malformations', 'multisensory-and-prediction', 'myelination', 'nervous-system-map', 'protein-binding-allostery', 'visual-cortex'],
     terms: ['fMRI', 'functional MRI', 'BOLD signal', 'MRI'],
-    film: libFilm('mri-and-fmri', "Seeing Structure, Reading Blood", 243.8, KOKORO),
+    film: libFilm('mri-and-fmri', "MRI and Functional MRI: Seeing Structure, Reading Blood", 206.1, KOKORO),
     atLevel: [
       { level: 'college', line: "A bright fMRI patch shows blood oxygenation changing with a task, not spikes and not that the region is needed.", card: "An fMRI patch shows blood oxygenation, not spikes or need." },
       { level: 'graduate', line: "A baseline scan can predict who stays in pain, but prediction is not cause; test it on people kept out of training.", card: "Scans can predict, not cause; test on people kept out of training." },
@@ -1662,7 +1662,7 @@ export const METHODS: Method[] = [
     summary: 'Recording hundreds of neurons at once with electrode arrays or Neuropixels probes, and sorting spikes into units.',
     lessons: ['attention-and-decisions', 'large-scale-neuroscience', 'memory-consolidation', 'olfactory-bulb-and-cortex', 'organoids', 'photoreceptor-adaptation-and-degeneration', 'spontaneous-activity'],
     terms: ['multielectrode array', 'multi-electrode array', 'Neuropixels', 'spike sorting'],
-    film: libFilm('multielectrode-array-recording', "Hearing Hundreds of Neurons at Once", 214.9, KOKORO),
+    film: libFilm('multielectrode-array-recording', "Multielectrode Arrays and High-Density Recording", 182.4, KOKORO),
     atLevel: [
       { level: 'college', line: "Sites are not neurons and units are not animals; 300 sorted units from three mice is three samples.", card: "Units are not animals; 300 units from three mice is three samples." },
       { level: 'graduate', line: "Confirm dish waves in live animals, and read organoid rhythms that resemble EEG as coordinated firing, not a working brain.", card: "Confirm dish waves in living animals; organoid rhythms are not a brain." },
@@ -1678,7 +1678,7 @@ export const METHODS: Method[] = [
     summary: 'Learning causes from events nature imposes and from following the same populations for years, with comparison sites.',
     lessons: ['climate-and-biomes', 'competition', 'daily-and-seasonal-rhythms', 'diversity-and-succession', 'drift-gene-flow-explanations', 'energy-flow', 'extinction-and-survival', 'global-change', 'natural-selection-and-speciation', 'natural-selection-in-action', 'population-growth', 'predation', 'predators-and-prey', 'selection-in-ecological-context', 'speciation', 'succession-in-virginia', 'variation-and-survival'],
     terms: ['natural experiment', 'long-term study', 'space-for-time'],
-    film: libFilm('natural-experiments-and-long-term-studies', "Finding Causes Across Sites and Years", 229.5, KOKORO),
+    film: libFilm('natural-experiments-and-long-term-studies', "Natural Experiments and Long-Term Field Studies", 190.0, KOKORO),
     atLevel: [
       { level: 'grade-7', line: "Measure the same thing the same way every year, and a long record shows a change one year cannot.", card: "Measure the same way every year to see long changes." },
       { level: 'high-school', line: "Following the same birds through a drought shows which ones survived and bred, not that any bird's beak changed.", card: "A drought changes which birds survive, not any one beak." },
@@ -1695,7 +1695,7 @@ export const METHODS: Method[] = [
     summary: 'Timing impulses between two points on a nerve and recording muscle action potentials to test nerves and motor units.',
     lessons: ['action-potential', 'motor-units-reflexes', 'muscle-and-movement', 'myelination', 'nervous-control', 'touch-and-pain'],
     terms: ['nerve conduction', 'electromyography', 'EMG'],
-    film: libFilm('nerve-conduction-and-emg', "Timing Nerve Impulses and Muscle Spikes", 214.3, KOKORO),
+    film: libFilm('nerve-conduction-and-emg', "Nerve Conduction Velocity and EMG", 205.3, KOKORO),
     atLevel: [
       { level: 'college', line: "Stimulate at two points and divide the distance by the difference in arrival times, so shared end delays cancel.", card: "Divide the distance by the latency difference so end delays cancel." },
       { level: 'graduate', line: "Speed climbs with diameter far faster in myelinated axons, yet speed alone cannot tell you what a fiber reports.", card: "Myelin makes speed climb with diameter; speed alone cannot name a fiber's job." },
@@ -1711,7 +1711,7 @@ export const METHODS: Method[] = [
     summary: 'Mapping connections by tracers carried along axons, degeneration after cuts, single-cell fills and transsynaptic viruses.',
     lessons: ['basal-ganglia', 'guidance-cues-and-pioneers', 'gut-brain-sensing', 'hox-and-hindbrain', 'injury-and-regeneration', 'iprgcs', 'ltmr-classes', 'microglia-complement-pruning', 'neural-crest', 'neuron-doctrine', 'ocular-dominance', 'olfactory-bulb-and-cortex', 'sensitive-periods-behavior', 'spinal-pain-circuits', 'spontaneous-activity', 'tangential-migration', 'taste-coding', 'tools-for-development', 'topographic-maps', 'vagal-sensory-neurons'],
     terms: ['tract tracing', 'retrograde tracer', 'anterograde tracer', 'rabies tracing', 'horseradish peroxidase', 'DiI'],
-    film: libFilm('neuronal-tract-tracing', "Following Tracers Along Axons", 228.5, KOKORO),
+    film: libFilm('neuronal-tract-tracing', "Neuronal Tract Tracing, From Delivery Traffic to Controls", 196.2, KOKORO),
     atLevel: [
       { level: 'college', line: "Inject a retrograde tracer into a target and it labels the cell bodies whose axons reach that target.", card: "A retrograde tracer labels the cell bodies whose axons reach the target." },
       { level: 'graduate', line: "Dye shows population wiring, not one cell's synapses, and even one-step rabies tracing shows a link, not its role.", card: "Dye shows population wiring; one-step rabies shows a link, not its role." },
@@ -1727,7 +1727,7 @@ export const METHODS: Method[] = [
     summary: 'Reading millions of short DNA fragments in parallel, then placing them by alignment to a reference or by assembling them from their overlaps.',
     lessons: ['cancer-genetics', 'cell-state-and-disease', 'chromosome-changes', 'chromosomes-and-meiosis', 'discovering-dna-structure', 'diversity-and-succession', 'drugs-against-a-part', 'human-evolution', 'linkage-and-mapping', 'meiosis-and-variation', 'molecular-evolution', 'mutation', 'notch-signaling', 'oncogenes', 'organelles-as-environments', 'pedigrees', 'population-genetics', 'ras-to-mapk', 'receptor-tyrosine-kinases', 'sequencing-and-genomes', 'three-point-mapping'],
     terms: ['next-generation sequencing', 'high-throughput sequencing', 'whole-genome sequencing', 'exome sequencing', 'ancient DNA', 'metagenomics', 'Illumina'],
-    film: libFilm('next-generation-sequencing', "How Short-Read DNA Sequencing Works", 227.4, KOKORO),
+    film: libFilm('next-generation-sequencing', "Short-Read Next-Generation Sequencing", 191.7, KOKORO),
     atLevel: [
       { level: 'high-school', line: "New reads are lined up against a reference genome, and the real differences, not reading errors, are what you report.", card: "Reads are lined up against a reference; real differences are the result." },
       { level: 'college', line: "A variant gains support when enough reads from independent molecules show the same difference from the reference.", card: "Call a variant only when enough independent reads show it." },
@@ -1787,7 +1787,7 @@ export const METHODS: Method[] = [
     summary: 'Switching genetically chosen neurons on or off with light through engineered opsins, with the controls that make it causal.',
     lessons: ['animal-reproduction', 'attention-and-decisions', 'basal-ganglia', 'cerebellum', 'chronic-pain', 'circuit-experiment-design', 'dorsal-horn-touch', 'emotion-and-stress', 'gut-brain-sensing', 'hacking-the-cell', 'hairy-skin-and-affective-touch', 'hypothalamus-autonomic', 'itch', 'large-scale-neuroscience', 'memory-consolidation', 'merkel-cells', 'motivation-and-reward', 'motor-units-reflexes', 'multisensory-and-prediction', 'myelination', 'nuclear-architecture-condensates', 'olfactory-bulb-and-cortex', 'plant-transport', 'sensory-prostheses', 'sleep-and-rhythms', 'spinal-pain-circuits', 'synaptic-integration', 'synaptic-plasticity', 'taste-coding', 'thermosensation', 'tools-for-development', 'touch-and-pain', 'touch-in-autism-models', 'vagal-sensory-neurons', 'vestibular-system', 'vibration-corpuscles'],
     terms: ['optogenetics', 'optogenetic', 'channelrhodopsin', 'halorhodopsin', 'ChR2'],
-    film: libFilm('optogenetics', "What Can a Flash Make a Neuron Do?", 210.5, KOKORO),
+    film: libFilm('optogenetics', "Optogenetics, From Light Switches to Controls", 184.1, KOKORO),
     atLevel: [
       { level: 'college', line: "Light on versus light off is not enough; give animals without the opsin the same light, since light alone can change firing.", card: "Give animals without the opsin the same light; light alone can change firing." },
       { level: 'graduate', line: "Record during and after the light, and check which cells your driver actually reached before naming a cell type.", card: "Record during and after light, and check which cells the driver reached." },
@@ -1801,7 +1801,7 @@ export const METHODS: Method[] = [
     aka: ['whole-cell recording', 'single-channel', 'perforated patch', 'suction pipette'],
     category: 'physiology',
     summary: 'Recording currents through single channels or a whole cell by sealing a glass pipette onto the membrane.',
-    film: libFilm('patch-clamp', 'Watching One Channel Open and Shut', 274.2),
+    film: libFilm('patch-clamp', "Patch Clamp, From Single Channels to Controls", 192.6, KOKORO),
     atLevel: [
       { level: 'college', line: "Step height is one channel's current and the fraction of time open is its open probability, so a drug can change gating without conduction.", card: "Step height is current; fraction of time open is open probability." },
       { level: 'graduate', line: "A current belongs to its preparation; track leak and time since dissection, since a dying cell can mimic a real change.", card: "Track leak and time since dissection; a dying cell can mimic a change." },
@@ -1848,7 +1848,7 @@ export const METHODS: Method[] = [
     summary: 'Imaging metabolism, receptors or protein deposits in living people with positron-emitting tracers.',
     lessons: ['glia-metabolic-partners', 'glycolysis', 'metabolism-basic-concepts', 'neurodegeneration', 'proton-motive-force', 'skin-and-human-heat', 'transmitter-systems', 'visual-cortex'],
     terms: ['PET', 'positron emission tomography', '2-deoxyglucose'],
-    film: libFilm('pet-imaging', "Lighting Up Living Chemistry With PET", 230.3, KOKORO),
+    film: libFilm('pet-imaging', "PET Imaging, From Beacons to Controls", 202.6, KOKORO),
     atLevel: [
       { level: 'college', line: "A bright FDG spot means fast glucose uptake, not cancer; inflamed tissue can light up too.", card: "A bright FDG spot means fast glucose uptake, not cancer." },
       { level: 'graduate', line: "Glucose analog uptake in cultured cells shows a possible mechanism, not that it happens in the brain.", card: "Analog uptake in culture shows a mechanism, not what the brain does." },
@@ -1862,7 +1862,7 @@ export const METHODS: Method[] = [
     aka: ['inhibitors', 'TTX', 'muscimol', 'toxins as probes'],
     category: 'physiology',
     summary: 'Testing what a channel, receptor or enzyme does by blocking it with drugs and toxins, with controls for specificity.',
-    film: libFilm('pharmacological-perturbation', 'Switching One Part Off to Test It', 249.7),
+    film: libFilm('pharmacological-perturbation', "Pharmacological Blockade, From Custom Plug to Controls", 195.0, KOKORO),
     atLevel: [
       { level: 'college', line: "A block points to the target only if the drug is specific at that dose; a null counts only if the drug acted.", card: "A null block counts only if a control shows the drug acted." },
       { level: 'graduate', line: "Removing a signal shows it is needed, not whether its pattern instructs; that test means changing where or when it arrives.", card: "A block shows need, not instruction; test instruction by moving the signal." },
@@ -1880,7 +1880,7 @@ export const METHODS: Method[] = [
     summary: 'Reading past population sizes, splits and natural selection from patterns of variation in genomes.',
     lessons: ['human-evolution', 'molecular-evolution', 'speciation', 'testing-evolutionary-explanations'],
     terms: ['dN/dS', 'McDonald-Kreitman', 'selective sweep'],
-    film: libFilm('population-genomic-inference', "Reading History and Selection from Genomes", 223.5, KOKORO),
+    film: libFilm('population-genomic-inference', "Population Genomic Inference: Reading History and Selection", 207.2, KOKORO),
     atLevel: [
       { level: 'college', line: "A departure from the neutral baseline is a clue to selection, not proof, since a change in population size can mimic it.", card: "A departure from neutral is a clue, not proof of selection." },
     ],
@@ -1921,7 +1921,7 @@ export const METHODS: Method[] = [
   },
   {
     slug: 'pulse-chase',
-    name: 'Pulse-chase labelling',
+    name: 'Pulse-chase labeling',
     aka: ['cycloheximide chase', 'Endo H'],
     category: 'molecules',
     summary: 'Labeling a cohort of molecules made in a short window and following where they go and how fast they turn over.',
@@ -1951,10 +1951,10 @@ export const METHODS: Method[] = [
   {
     slug: 'isotope-tracers',
     name: 'Radioactive and stable isotope tracers',
-    aka: ['radiolabelling', 'autoradiography', '14C', '32P'],
+    aka: ['radiolabeling', 'autoradiography', '14C', '32P'],
     category: 'molecules',
     summary: 'Following atoms through pathways and organisms by labeling them with radioactive or heavy isotopes and detecting the label.',
-    film: libFilm('isotope-tracers', 'Following One Atom Through the Cell', 243.1),
+    film: libFilm('isotope-tracers', "Isotope Tracers, From Tagged Atoms to Controls", 193.6, KOKORO),
     atLevel: [
       { level: 'grade-7', line: "Comparing two natural forms of nitrogen atoms shows how much of a plant's nitrogen came from the air.", card: "Two forms of nitrogen atoms show how much came from the air." },
       { level: 'high-school', line: "Isotopes give an estimate of fixed nitrogen, and it can be larger than the gap between plants with and without nodules.", card: "The isotope estimate can beat the simple gap between plant groups." },
@@ -1962,7 +1962,7 @@ export const METHODS: Method[] = [
       { level: 'graduate', line: "Autoradiography locates radioactivity alone, not whether the labeled molecule arrived intact, arrived active, or mattered.", card: "Label shows arrival, not that the molecule was intact or active." },
     ],
     lessons: ['absorption-and-liver', 'adrenal-glands', 'adult-neurogenesis', 'animal-reproduction', 'binding-and-dose-response', 'body-fluid-compartments', 'calvin-cycle', 'cell-cycle-control', 'citric-acid-cycle', 'detecting-a-signal', 'dna-replication', 'dna-the-genetic-material', 'exercise-physiology', 'fatty-acid-degradation', 'fatty-acid-synthesis', 'gluconeogenesis', 'glycolysis', 'how-signaling-evolved', 'intro-biochemistry-cell-biology', 'lipid-anchors-and-addresses', 'lipid-synthesis', 'lymphoid-organs-immune-traffic', 'metabolism-basic-concepts', 'microbes-in-ecosystems', 'nitrogen-for-life', 'nutrient-cycling', 'organism-problems', 'pentose-phosphate-pathway', 'phosphorylation-switch', 'pi3k-akt-insulin', 'plant-nutrition', 'plant-transport', 'plc-ip3-dag-pkc', 'pregnancy-birth-lactation', 'protein-turnover-amino-acid-catabolism', 'pyruvate-dehydrogenase', 'retrograde-signal', 'sexual-differentiation-testis', 'thyroid-hormone', 'ventilation-perfusion'],
-    terms: ['autoradiography', 'radiolabelled', 'radiolabeled', 'radioactive tracer', 'isotope tracer', 'stable isotope', 'stable isotopes'],
+    terms: ['autoradiography', 'radiolabelled', 'radiolabeled', 'radiolabelling', 'radiolabeling', 'radioactive tracer', 'isotope tracer', 'stable isotope', 'stable isotopes'],
     unlocked: [{"text": "Shemin took nitrogen-15 glycine for three days; the label in heme rose, stayed nearly level for months, then fell, giving a red-cell life span of about 127 days."}, {"text": "Calvin, Benson and Bassham fed algae carbon dioxide containing carbon-14: within a fraction of a second most of the label was in 3-phosphoglyceric acid, the first stable product of fixation.", "lesson": "calvin-cycle"}, {"text": "Schoenheimer and Rittenberg, from 1935, found that many body constituents are in constant renewal.", "lesson": "protein-turnover-amino-acid-catabolism"}, {"text": "Hershey and Chase (1952) labeled phage protein with sulfur-35 and DNA with phosphorus-32: most phage DNA entered the bacterium and most of the coat stayed outside.", "lesson": "dna-the-genetic-material"}],
     sources: [{"label": "Calvin M. The path of carbon in photosynthesis. Nobel Lecture, 1961.", "url": "https://www.nobelprize.org/uploads/2018/06/calvin-lecture.pdf"}, {"label": "Benson AA. Biographical memoir (National Academy of Sciences).", "url": "https://www.nasonline.org/wp-content/uploads/2024/06/benson-andrew.pdf"}, {"label": "Rittenberg D. Biographical memoir (National Academy of Sciences).", "url": "https://www.nasonline.org/wp-content/uploads/2024/06/rittenberg-david.pdf"}, {"label": "Hershey AD, Chase M. Independent functions of viral protein and nucleic acid in growth of bacteriophage. J Gen Physiol 1952.", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC2147348/"}],
   },
@@ -1971,7 +1971,7 @@ export const METHODS: Method[] = [
     name: 'Radioimmunoassay',
     aka: ['RIA'],
     category: 'molecules',
-    summary: 'Measuring picomolar hormone by competition between labeled and unlabelled hormone for a limited amount of antibody.',
+    summary: 'Measuring picomolar hormone by competition between labeled and unlabeled hormone for a limited amount of antibody.',
     film: openingFilm('detecting-a-signal', 'More Hormone, Less Label', 211.6),
     atLevel: [
       { level: 'college', line: "In a competitive assay more sample hormone means less bound label, so read unknowns off a falling standard curve.", card: "More sample hormone, less bound label; read it off falling standards." },
@@ -2064,7 +2064,7 @@ export const METHODS: Method[] = [
     summary: 'Measuring which genes have messages, and how much, by sequencing a cell population\'s RNA; companion assays measure transcription and translation.',
     lessons: ['cell-state-and-disease', 'competition-for-targets', 'crispr-and-functional-genomics', 'evolution-of-development', 'genetic-code-and-translation', 'human-brain-expansion', 'protein-sorting', 'rna-processing', 'sex-linkage-and-beyond', 'signaling-to-the-nucleus', 'transcription'],
     terms: ['RNA-seq', 'microarray', 'microarrays', 'ribosome profiling', 'transcriptomics'],
-    film: libFilm('rna-seq', "Reading Which Genes a Cell Population Uses", 241.0, KOKORO),
+    film: libFilm('rna-seq', "Bulk RNA-seq, From Messages to Counts", 199.8, KOKORO),
     atLevel: [
       { level: 'college', line: "More reads for a gene suggest more message has piled up, not faster transcription; slower breakdown does the same.", card: "More reads means more message, not faster transcription." },
       { level: 'graduate', line: "When an experiment kills cells, a fall in tissue RNA can reflect lost cells, not changed expression; block death before comparing.", card: "Dead cells lower tissue RNA too; block death before comparing." },
@@ -2096,7 +2096,7 @@ export const METHODS: Method[] = [
     summary: 'Reading DNA base by base from chain-terminating nucleotides that stop copying at each position.',
     lessons: ['discovering-dna-structure', 'extending-mendel', 'sequencing-and-genomes'],
     terms: ['Sanger sequencing', 'dideoxy', 'chain termination'],
-    film: libFilm('sanger-sequencing', "Reading DNA by Stopping the Copy", 225.5, KOKORO),
+    film: libFilm('sanger-sequencing', "Sanger Sequencing, From Stopped Copies to Limits", 191.1, KOKORO),
     atLevel: [
       { level: 'high-school', line: "Sanger sequencing reads the order of bases, and the Human Genome Project used it to build a reference sequence for comparison.", card: "Sanger reads base order; it built the human reference sequence." },
       { level: 'college', line: "The shortest fragment holds the first new base; to read the template, complement and reverse that order.", card: "Shortest fragment, first base; complement and reverse for the template." },
@@ -2197,7 +2197,7 @@ export const METHODS: Method[] = [
     atLevel: [
       { level: 'college', line: "A distribution model is built from where the species was recorded, so it reflects occupied conditions, not every place it could persist.", card: "Distribution models learn from occupied places, not the fundamental niche." },
     ],
-    unlocked: [{"text": "Hylke Beck and colleagues (2018, 2023) produced Köppen-Geiger climate maps at about 1 km resolution with cell-level confidence, estimating that about 5% of land outside Antarctica changed major class between 1901 to 1930 and 1991 to 2020 and projecting 5% to 13% by 2071 to 2099 across emission scenarios.", "lesson": "climate-and-biomes"}, {"text": "I-Ching Chen, Chris D. Thomas and colleagues (2011) pooled terrestrial range shifts across studies and found medians of 16.9 km per decade poleward and 11.0 m per decade uphill, largest where warming was greatest, with most uphill shifts falling short of what regional warming predicted.", "lesson": "global-change"}, {"text": "Anna Hargreaves, Karen Samis and Christopher Eckert (2014) meta-analysed 111 transplant tests beyond species' range limits and found that while performance fell in 75% of tests, only 46% placed the range limit at a niche limit, with 26% consistent with dispersal limitation and 23% running past the niche limit as sinks.", "lesson": "niches-and-distributions"}],
+    unlocked: [{"text": "Hylke Beck and colleagues (2018, 2023) produced Köppen-Geiger climate maps at about 1 km resolution with cell-level confidence, estimating that about 5% of land outside Antarctica changed major class between 1901 to 1930 and 1991 to 2020 and projecting 5% to 13% by 2071 to 2099 across emission scenarios.", "lesson": "climate-and-biomes"}, {"text": "I-Ching Chen, Chris D. Thomas and colleagues (2011) pooled terrestrial range shifts across studies and found medians of 16.9 km per decade poleward and 11.0 m per decade uphill, largest where warming was greatest, with most uphill shifts falling short of what regional warming predicted.", "lesson": "global-change"}, {"text": "Anna Hargreaves, Karen Samis and Christopher Eckert (2014) meta-analyzed 111 transplant tests beyond species' range limits and found that while performance fell in 75% of tests, only 46% placed the range limit at a niche limit, with 26% consistent with dispersal limitation and 23% running past the niche limit as sinks.", "lesson": "niches-and-distributions"}],
     sources: [{"label": "Beck HE, Zimmermann NE, McVicar TR, Vergopolan N, Berg A, Wood EF. Present and future Köppen-Geiger climate classification maps at 1-km resolution. Scientific Data 2018.", "url": "https://pubmed.ncbi.nlm.nih.gov/30375988/"}, {"label": "Beck HE, McVicar TR, Vergopolan N, Berg A, Lutsko NJ, Dufour A, et al. High-resolution (1 km) Köppen-Geiger maps for 1901-2099 based on constrained CMIP6 projections. Scientific Data 2023.", "url": "https://pubmed.ncbi.nlm.nih.gov/37872197/"}, {"label": "Chen IC, Hill JK, Ohlemüller R, Roy DB, Thomas CD. Rapid range shifts of species associated with high levels of climate warming. Science 2011.", "url": "https://pubmed.ncbi.nlm.nih.gov/21852500/"}, {"label": "Hargreaves AL, Samis KE, Eckert CG. Are species' range limits simply niche limits writ large? A review of transplant experiments beyond the range. American Naturalist 2014.", "url": "https://pubmed.ncbi.nlm.nih.gov/24464192/"}],
   },
   {
@@ -2206,7 +2206,7 @@ export const METHODS: Method[] = [
     aka: ['Michaelis-Menten', 'Lineweaver-Burk', 'initial velocity', 'Spectrophotometry and absorption spectra'],
     category: 'molecules',
     summary: 'Measuring concentrations and reaction rates from light absorbance, and turning initial rates into Km, Vmax and inhibition type.',
-    film: libFilm('enzyme-assays-and-kinetics', 'Timing an Enzyme with a Beam of Light', 257.4),
+    film: libFilm('enzyme-assays-and-kinetics', "Spectrophotometry and Enzyme Kinetics", 201.8, KOKORO),
     atLevel: [
       { level: 'high-school', line: "How much light the sample absorbs over time tracks the colored product, and the rate levels off once every active site is busy.", card: "Light the sample absorbs tracks product; the rate levels off when sites are busy." },
       { level: 'college', line: "Take the slope of the early straight stretch at many substrate levels, then fit the curve for Km and Vmax.", card: "Use the early straight slope at each substrate level, then fit Km and Vmax." },
@@ -2214,7 +2214,7 @@ export const METHODS: Method[] = [
     ],
     lessons: ['amino-acids', 'calvin-cycle', 'cancer-genetics', 'carbohydrates', 'digestion', 'enzyme-action-basics', 'enzyme-kinetics', 'enzymes-at-work', 'fatty-acid-synthesis', 'gluconeogenesis', 'glycolysis', 'gpcrs-and-g-proteins', 'gtpase-switches', 'light-reactions', 'membrane-transport', 'muscle-and-movement', 'oxidative-phosphorylation', 'oxygen-transport', 'pentose-phosphate-pathway', 'protein-purification-techniques', 'pyruvate-dehydrogenase', 'senses-and-cgmp'],
     terms: ['Michaelis-Menten', 'Lineweaver-Burk', 'initial velocity', 'spectrophotometer', 'absorbance'],
-    unlocked: [{"text": "Michaelis and Menten (1913) built their equation from initial velocities of invertase at several sucrose concentrations, read by optical rotation.", "lesson": "enzyme-kinetics"}, {"text": "Warburg and Christian (1930s) showed that NAD and NADP absorb differently when reduced and oxidised, which made the optical test for dehydrogenases."}, {"text": "The red-cell G6PD test reads the rise in absorbance at 340 nm as NADP+ becomes NADPH, guarding against hemolysis from oxidative drugs such as primaquine.", "lesson": "pentose-phosphate-pathway"}, {"text": "Chacko, Conti and Adelstein (1977) found smooth-muscle myosin had a higher actin-activated ATPase once its light chain was phosphorylated."}],
+    unlocked: [{"text": "Michaelis and Menten (1913) built their equation from initial velocities of invertase at several sucrose concentrations, read by optical rotation.", "lesson": "enzyme-kinetics"}, {"text": "Warburg and Christian (1930s) showed that NAD and NADP absorb differently when reduced and oxidized, which made the optical test for dehydrogenases."}, {"text": "The red-cell G6PD test reads the rise in absorbance at 340 nm as NADP+ becomes NADPH, guarding against hemolysis from oxidative drugs such as primaquine.", "lesson": "pentose-phosphate-pathway"}, {"text": "Chacko, Conti and Adelstein (1977) found smooth-muscle myosin had a higher actin-activated ATPase once its light chain was phosphorylated."}],
     sources: [{"label": "Johnson KA, Goody RS. The original Michaelis constant: translation of the 1913 Michaelis-Menten paper. Biochemistry 2011.", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3381512/"}, {"label": "Warburg effect(s): a biographical sketch of Otto Warburg and his impacts on tumor metabolism. Cancer Metab 2016.", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4784299/"}, {"label": "Performance evaluation of an automated method for G6PD deficiency on the BS-2800M analyzer. Malar J 2026.", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13072469/"}, {"label": "Chacko S, Conti MA, Adelstein RS. Effect of phosphorylation of smooth muscle myosin on actin activation and Ca2+ regulation. PNAS 1977.", "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC393211/"}],
   },
   {
@@ -2344,17 +2344,17 @@ export const METHODS: Method[] = [
   {
     slug: 'x-ray-crystallography',
     name: 'X-ray crystallography',
-    aka: ['protein crystallography', 'fibre diffraction'],
+    aka: ['protein crystallography', 'fiber diffraction'],
     category: 'molecules',
     summary: 'Working out a molecule\'s atomic structure from the pattern of X-rays diffracted by a crystal of it.',
-    film: libFilm('x-ray-crystallography', 'Finding a Protein\'s Shape in Spots', 246.0),
+    film: libFilm('x-ray-crystallography', "X-ray Crystallography, From Spots to Structure", 207.3, KOKORO),
     atLevel: [
       { level: 'high-school', line: "The spacing of X-ray spots points to a shape, like a helix, but the pattern is not a photograph.", card: "X-ray spot spacing gives shape clues, not a photograph." },
       { level: 'college', line: "A crystal's diffraction pattern becomes an electron-density map; wide-angle spots carry the fine detail that sets resolution.", card: "Spots become a density map; wide-angle spots set the resolution." },
       { level: 'graduate', line: "A crystal shape is a clue: guard against over-fitting with R-free, then test the structure in cells.", card: "Check R-free, then test a crystal shape in cells." },
     ],
     lessons: ['adaptors-and-scaffolds', 'adhesion-and-ecm', 'antigen-receptors-and-checkpoints', 'calcium-signaling', 'calvin-cycle', 'camp-and-pka', 'digestion', 'discovering-dna-structure', 'dna-the-genetic-material', 'drugs-against-a-part', 'endocytosis', 'enzyme-kinetics', 'epithelia', 'eukaryotic-regulation', 'genetic-code-and-translation', 'gpcrs-and-g-proteins', 'gtpase-switches', 'hacking-the-cell', 'hair-cell-transduction-channel', 'hearing-and-balance', 'hedgehog-and-cilium', 'ion-channels-as-receptors', 'jak-stat', 'light-reactions', 'membrane-structure-function', 'membrane-transport', 'mtor-and-ampk', 'netrin-and-dcc', 'notch-signaling', 'nuclear-receptors', 'oncogenes', 'oxidative-phosphorylation', 'phosphorylation-switch', 'pi3k-akt-insulin', 'plc-ip3-dag-pkc', 'protein-3d-structure', 'protein-binding-allostery', 'protein-interaction-modules', 'proton-motive-force', 'ras-to-mapk', 'receptor-field-guide', 'receptor-tyrosine-kinases', 'reverse-signaling', 'signal-transduction', 'transcription', 'transmitter-systems', 'ubiquitin-and-proteolysis', 'vesicle-traffic', 'wnt-signaling'],
-    terms: ['X-ray crystallography', 'crystallography', 'crystal structure', 'crystal structures', 'X-ray diffraction'],
+    terms: ['X-ray crystallography', 'crystallography', 'crystal structure', 'crystal structures', 'X-ray diffraction', 'fiber diffraction', 'fibre diffraction'],
     unlocked: [{"text": "Kendrew and colleagues built the first protein structure, myoglobin, in the late 1950s; a 2 Å map was published in 1960.", "lesson": "protein-3d-structure"}, {"text": "Perutz compared oxygen-carrying and oxygen-free hemoglobin at 5.5 Å: two beta subunits rearranged, so the two forms differ in quaternary structure.", "lesson": "protein-binding-allostery"}, {"text": "Knighton, Taylor, Sowadski and colleagues (1991) solved the first protein kinase structure, PKA, at 2.7 Å: two lobes with a cleft.", "lesson": "phosphorylation-switch"}, {"text": "MacKinnon's lab (1998) solved the KcsA potassium channel at 3.2 Å, with a selectivity filter about 12 Å long.", "lesson": "ion-channels-as-receptors"}],
     sources: [{"label": "Kendrew JC. Myoglobin and the structure of proteins. Nobel Lecture, 1962.", "url": "https://www.nobelprize.org/uploads/2025/08/kendrew-lecture-2.pdf"}, {"label": "Perutz MF. X-ray analysis of hemoglobin. Nobel Lecture, 1962.", "url": "https://www.nobelprize.org/uploads/2018/06/perutz-lecture.pdf"}, {"label": "Knighton DR, et al. Crystal structure of the catalytic subunit of cyclic adenosine monophosphate-dependent protein kinase. Science 1991.", "url": "https://europepmc.org/article/MED/1862342"}, {"label": "Doyle DA, et al. The structure of the potassium channel: molecular basis of K+ conduction and selectivity. Science 1998.", "url": "https://europepmc.org/article/MED/9525859"}],
   },
