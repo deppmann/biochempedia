@@ -37,6 +37,11 @@ const find = (n, pred) => {
   for (const c of n.children || []) { const r = find(c, pred); if (r) return r; }
   return null;
 };
+const all = (n, pred, out = []) => {
+  if (pred(n)) out.push(n);
+  for (const c of n.children || []) all(c, pred, out);
+  return out;
+};
 const SKIP = new Set(['script', 'style', 'svg', 'button', 'input', 'select', 'textarea', 'nav', 'form', 'video', 'audio', 'canvas', 'noscript', 'template', 'dialog']);
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
 
@@ -267,6 +272,7 @@ for (const slug of existsSync(mdir) ? readdirSync(mdir) : []) {
   const filmTitle = filmH ? squash(text(filmH)).replace(/^Watch\s*/, '') : '';
   const transcript = find(tree, (x) => x.tagName === 'details' && has(x, 'film-transcript'));
   const src = find(tree, (x) => has(x, 'film-src'));
+  const notes = find(tree, (x) => has(x, 'film-notes'));
   const body = find(tree, (x) => x.tagName === 'div' && has(x, 'method-body'));
   const url = `${SITE}/methods/${slug}/`;
   const md = [
@@ -276,6 +282,7 @@ for (const slug of existsSync(mdir) ? readdirSync(mdir) : []) {
     `Methods library page (link this one when citing): ${url}`, '',
     `## Film: ${filmTitle}`, '',
     'A narrated film on the page above, with captions.', '',
+    ...(notes ? ['**Film notes**', '', ...all(notes, (x) => x.tagName === 'li').map((li) => `- ${para(li).trim()}`), ''] : []),
     ...(transcript ? [details(transcript).trim(), ''] : []),
     ...(src ? [para(src), ''] : []),
     body ? blocks(body) : '',
