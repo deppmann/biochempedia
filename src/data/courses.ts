@@ -222,7 +222,7 @@ const COURSE_DEFINITIONS: Course[] = [
     blurb:
       'A high school psychology course taught at AP level and aligned to the APA national standards. Its six units are one possible sequence: science practices first, then biological bases of behavior, cognition, development and learning, social psychology and personality, and mental and physical health.',
     units: [
-      { name: 'Unit 0 Science Practices', slugs: ['psychology-as-science', 'research-designs-in-psychology', 'distributions-significance-replication', 'psychological-research-ethics'] },
+      { name: 'Unit 0 Science Practices', slugs: ['psychology-as-science', 'research-designs-in-psychology', 'distributions-significance-replication', 'psychological-research-ethics', 'reading-a-study-and-arguing-from-evidence'] },
       { name: 'Unit 1 Biological Bases of Behavior', slugs: ['neurons-synapses-brain-organization', 'genes-environment-neuroplasticity', 'sleep-dreams-circadian-rhythms', 'altered-states-and-drugs', 'sensory-thresholds-and-systems'] },
       { name: 'Unit 2 Cognition', slugs: ['attention-and-perceptual-organization', 'encoding-storage-and-retrieval', 'eyewitness-memory-and-reconstruction', 'thinking-and-judgment-biases', 'intelligence-theories-tests-misuse'] },
       { name: 'Unit 3 Development and Learning', slugs: ['infancy-and-child-development', 'adolescence-adulthood-aging', 'classical-conditioning', 'operant-and-observational-learning', 'language-acquisition-and-thought'] },
