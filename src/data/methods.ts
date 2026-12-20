@@ -43,6 +43,9 @@ export interface MethodFilm {
   narration: string;
   /** Set when the film was made for a lesson and is reused here: that lesson's slug. */
   from?: string;
+  /** Film notes shown under the film (and in its YouTube description): a short pointer for viewers
+   *  who want more on something the narration only touches, never more narration. */
+  notes?: { text: string; href: string; label: string }[];
 }
 
 export interface Method {
@@ -1059,7 +1062,10 @@ export const METHODS: Method[] = [
     summary: 'Scanning many genomes for variants that are more common in people with a trait or disease.',
     lessons: ['complex-traits-and-gwas', 'evolution-of-development', 'extending-mendel', 'microglia-complement-pruning', 'population-genetics', 'synapse-disorders', 'testing-evolutionary-explanations', 'variation-and-survival'],
     terms: ['GWAS', 'genome-wide association'],
-    film: libFilm('gwas', "GWAS, From Genome Scan to Controls", 193.6, KOKORO),
+    film: {
+      ...libFilm('gwas', "GWAS, From Genome Scan to Controls", 205.4, KOKORO),
+      notes: [{ text: 'The score axis is −log₁₀ p, so each step up means a chance ten times smaller. More on log scales:', href: '/math-toolkit/#log-scales', label: 'Math toolkit: log scales' }],
+    },
     atLevel: [
       { level: 'high-school', line: "A region that differs between animals with and without a trait is a candidate, not a proven cause.", card: "A region that stands out is a candidate, not a proven cause." },
       { level: 'college', line: "A peak marks a region of variants that travel together, not the causal one; fine-map, then edit to test it.", card: "A peak flags a region of linked variants, not the causal one." },
