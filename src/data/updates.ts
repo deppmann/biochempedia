@@ -42,6 +42,8 @@ export interface Milestone {
 export const STEMHOP_SWITCH_DATE = '2026-11-16';
 
 export const MILESTONES: Milestone[] = [
+  { date: '2026-12-19', kind: 'quality', title: 'Six numbers now match the original research', prs: [751],
+    text: 'Numbers in two lessons and three Side Hop cards now state what the original study reports, with that study as the source: the share of people with Rh-negative blood, the length of muscle cells, how fast nerve impulses travel, how fast oxygen spreads in air and the normal hearing range. The card on fat-cell turnover keeps its number and now names the paper behind it.' },
   { date: '2026-12-18', kind: 'site', title: 'Play a whole unit, and see which lessons were made plainer', prs: [720],
     text: 'Each unit on a course page has a Play this unit link that plays its lessons in order. Lessons show a Made plainer on line after a clarity pass, and this page lists them. Method pages group where each method is taught by level, and Pavlov’s dog now shows a learned response fading and coming back.' },
   { date: '2026-12-18', kind: 'site', title: 'American spelling across the site', prs: [721, 735],
