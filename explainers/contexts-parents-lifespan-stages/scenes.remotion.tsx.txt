@@ -1,0 +1,345 @@
+import React from "react";
+import {CountdownRing, EndCard, Illustration, SceneFrame, useScene, type SceneMap} from "../../engine/src";
+
+const bg="#29303C", white="#F8FAFC", gray="#CBD5E1", slate="#94A3B8";
+const teal="#2DD4BF", gold="#FBBF24", violet="#C4B5FD";
+const abs="absolute" as const;
+const ramp=(f:number,start:number,len=10)=>Math.min(1,Math.max(0,(f-start)/len));
+const ease=(t:number)=>t*t*(3-2*t);
+const layer=(opacity:number,children:React.ReactNode)=>opacity>0 &&
+  <div style={{position:abs,inset:0,opacity}}>{children}</div>;
+const label=(text:string,x:number,y:number,fontSize=60,color=white,fontWeight=700)=>
+  <div data-safe-check="true" style={{position:abs,left:x,top:y,transform:"translate(-50%,-50%)",
+    fontSize,color,fontWeight,textAlign:"center",lineHeight:1.16,whiteSpace:"pre"}}>{text}</div>;
+
+function art(src:string,x:number,y:number,h:number,aspect=16/9,mask=false) {
+  const width=h*aspect;
+  return <div style={{position:abs,left:x-width/2,top:y-h/2,width,height:h,
+    maskImage:mask?"radial-gradient(ellipse 73% 76%,black 63%,transparent 96%)":undefined}}>
+    <Illustration fullBleed poses={[{src:src+".png"}]} x={0} y={0} width={width} height={h}/>
+  </div>;
+}
+const dad=(x:number,y:number,h:number)=>art("father_work",x,y,h,2/3,true);
+const gran=(x:number,y:number,h:number)=>art("grandmother_reading",x,y,h,2/3,true);
+const bed=(x:number,y:number,h:number)=>art("theo_bed_cutout",x,y,h,1,true);
+
+const svg=(children:React.ReactNode)=><svg width={1920} height={1080} style={{position:abs,inset:0}}
+  fill="none" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+function rim(x:number,y:number,r:number,color=slate,p=1,w=5,ry=r){
+  return p>0 && svg(<ellipse cx={x} cy={y} rx={r} ry={ry} stroke={color} strokeWidth={w}
+    pathLength={1} strokeDasharray={p+" 1"} transform={r===ry?"rotate(-90 "+x+" "+y+")":undefined}/>);
+}
+const theo=(x:number,y:number)=><>{svg(<circle cx={x} cy={y} r={25} fill={teal}/>)}{label("Theo",x,y+65,46,teal)}</>;
+function line(d:string,p=1,c=gold,w=10){
+  return p>0 && svg(<path d={d} stroke={c} strokeWidth={w} pathLength={1} strokeDasharray={p+" 1"}/>);
+}
+function arrow(x:number,y:number,to:number,p:number){
+  const sign=Math.sign(to-x),end=x+(to-x)*p;
+  return p>0 && svg(<g stroke={gold} strokeWidth={10}>
+    <path d={`M${x} ${y}H${end}`}/>
+    <path d="M-23 -19L0 0L-23 19" transform={`translate(${end} ${y}) scale(${sign*Math.min(1,p*4)} ${Math.min(1,p*4)})`}/>
+  </g>);
+}
+
+// A common 100-unit grid keeps the settings recognizable at each map scale.
+const paths={
+  home:"M6 48L50 10L94 48 M17 40V91H83V40 M42 91V62H58V91 M65 22V12H76V31",
+  school:"M5 89H95 M11 89V40H89V89 M6 40L50 17L94 40 M50 17V3H69V12H50 M40 89V59H60V89 M23 54V60 M77 54V60 M23 71V77 M77 71V77",
+  factory:"M5 90V41L32 24V41L59 24V41H71L74 7H86L89 41H95V90Z M14 52H23 M34 52H43 M54 52H63 M74 52H83 M27 90V65H73V90 M38 66V89 M50 66V89 M62 66V89",
+  gate:"M5 90V23H16V90H5 M84 90V23H95V90H84 M16 33Q50 11 84 33 M16 81H84 M27 28V81 M38 24V81 M50 22V81 M62 24V81 M73 28V81",
+  banner:"M12 92V9 M88 92V9 M12 15Q50 24 88 15V57Q50 66 12 57Z M50 50C18 32 43 23 50 34C57 23 82 32 50 50Z",
+  law:"M22 77V17Q22 9 31 9H80V74H31Q15 77 27 90H81 M74 75V89 M51 23V58 M40 58H62 M32 32H70 M36 32L28 47Q36 55 44 47Z M66 32L58 47Q66 55 74 47Z",
+  market:"M6 38L19 12H81L94 38Z M6 38q11 25 22 0q11 25 22 0q11 25 22 0q11 25 22 0 M28 38L35 12 M50 38V12 M72 38L65 12 M16 51V90H84V51 M16 67H84 M25 67Q30 49 39 67Q46 49 54 67",
+  calendar:"M9 17H91V90H9Z M9 37H91 M31 6V25 M69 6V25",
+  moon:"M68 12A41 41 0 1 0 90 72A40 40 0 0 1 68 12Z",
+  leaf:"M50 88V42 M50 67Q14 67 14 31Q50 31 50 67 M50 45Q50 10 86 10Q86 45 50 45",
+  video:"M9 5H91Q97 5 97 11V89Q97 95 91 95H9Q3 95 3 89V11Q3 5 9 5 M22 34H57V64H22Z M57 45L78 33V65L57 54 M46 84H54",
+};
+function icon(name:keyof typeof paths|"ball",x:number,y:number,s:number,c=white){
+  return svg(<g transform={`translate(${x-s/2} ${y-s/2}) scale(${s/100})`} stroke={c} strokeWidth={s>300?2.6:4}>
+    {name==="ball"?<>
+      <circle cx={50} cy={50} r={45}/>
+      <path d="M50 32L68 45L61 65H39L32 45Z" fill={c}/>
+      {[0,72,144,216,288].map(a=><path key={a} transform={`rotate(${a} 50 50)`} d="M50 32V15L37 8H63L50 15"/>)}
+    </>:<path d={paths[name]}/>}
+  </g>);
+}
+function clock(x:number,y:number,r:number,late=1){
+  const minutes=540+67*late;
+  return svg(<g transform={`translate(${x} ${y}) scale(${r/100})`} stroke={white}>
+    <circle r={97} fill={bg} strokeWidth={6}/>
+    {Array.from({length:12},(_,i)=><path key={i} d="M0 -79V-87" stroke={gray} strokeWidth={4} transform={`rotate(${30*i})`}/>)}
+    <path d="M0 0V-49" strokeWidth={10} transform={`rotate(${minutes/2})`}/>
+    <path d="M0 0V-71" strokeWidth={6} transform={`rotate(${6*minutes})`}/>
+    <circle r={6} fill={white}/>
+  </g>);
+}
+
+const s01:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const wide=at("On Saturday"), ten=at("past ten"), read=at("his grandmother"), empty=at("His father");
+  const zoom=ease(ramp(f,wide,18));
+  return <SceneFrame>
+    {f<ten?<>{art("theo_awake",1270-310*zoom,525+15*zoom,1460-380*zoom)}
+      {f<wide&&<>{label("Theo",1490,507,115,teal)}
+        {layer(ramp(f,at("he's made up")) ,label("a made-up example",1490,620,54,gray,500))}</>}
+      {f<100&&<div style={{position:abs,inset:0,background:"radial-gradient(ellipse 490px 200px at bottom left,#29303C 35%,transparent)",opacity:1-ramp(f,90)}}/>}
+    </>:f<read?clock(960,540,354):<>
+      {art("bedtime_reading",f<empty?960:112,540,1080)}
+      {f>=empty&&label("How Can a Parent’s Job\nReach a Child’s Bedtime?",1220,515,78)}
+    </>}
+  </SceneFrame>;
+};
+
+const s02:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const rings=at("a set"), title=at("ecological"), back=at("Each ring"), sweep=at("very near");
+  const shift=ease(ramp(f,rings,19)),x=565+395*shift;
+  const lift=ease(ramp(f,back,15));
+  return <SceneFrame>
+    {f<title?<>{layer(1-ramp(f,rings,5),label("Urie Bronfenbrenner",1330,540,76,gray))}
+      {rim(x,540,354-230*shift)}
+      {layer(ramp(f,at("a child's life")),theo(x,540))}
+      {[1,2,3,4].map(i=><React.Fragment key={i}>{rim(x,540,124+87*i,slate,ease(ramp(f,rings+12*i,23)))}</React.Fragment>)}
+    </>:<>
+      {label("Ecological systems theory",960,540-434*lift,126-46*lift)}
+      {layer(ramp(f,back+13),<>
+        {[0,1,2,3,4].map(i=><React.Fragment key={i}>
+          {rim(960,606,114+74*i)}
+          {layer(Math.max(0,1-Math.abs((f-sweep)/6-i)),rim(960,606,114+74*i,white,1,10))}
+        </React.Fragment>)}{theo(960,606)}
+      </>)}
+    </>}
+  </SceneFrame>;
+};
+
+const s03:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const micro=at("microsystem"), connect=at("When those"), pickup=at("his teacher"), link=at("link");
+  const pull=ease(ramp(f,connect,20));
+  const r=114+310*ease(ramp(f,0,25))-112*pull;
+  const y=606-22*ease(ramp(f,0,25));
+  return <SceneFrame>
+    {f>=pickup&&f<link?<>{art("school_pickup",1410,540,1080)}
+      {line("M1014 370Q1056 324 1104 370",ramp(f,at("chatting"),15),gold,8)}</>:<>
+      {rim(960,y,r,f>=micro&&f<connect?white:slate)}
+      {layer(pull,rim(960,584,470))}
+      {theo(960,y)}
+      {layer(ramp(f,at("home",{end:true})-11),icon("home",960-r*.53,y-r*.4,173-36*pull))}
+      {layer(ramp(f,at("school")),icon("school",960+r*.53,y-r*.4,173-36*pull))}
+      {layer(ramp(f,at("soccer"))*(1-pull),icon("ball",960,817,158))}
+      {layer(ramp(f,micro)*(1-pull),label("Microsystem",960,105,74))}
+      {line("M1125 373C1125 174 795 174 795 373",ease(ramp(f,at("connect"),22)))}
+      {f>=at("link")+15&&label("Mesosystem",960,181,49)}
+    </>}
+  </SceneFrame>;
+};
+
+const s04:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const gate=at("nobody"), spring=at("this spring"), father=at("moved his father"),
+    night=at("weekend"), grandmother=at("his grandmother"), late=at("Saturday");
+  const shift=ease(ramp(f,spring,15));
+  return <SceneFrame>
+    {f<gate?<>{icon("factory",431,534,605)}
+      {layer(ramp(f,at("Theo")),bed(1450,532,766))}</>:f<father?<>
+      {icon("gate",960-387*shift,540,820-shift*134)}
+      {layer(shift,<>{icon("calendar",1350,535,470)}{icon("leaf",1350,598,198)}</>)}
+    </>:<>
+      {icon("factory",357,465,439)}
+      {dad(930,528,859)}
+      {f<night?<>{icon("calendar",357,827,242)}{icon("leaf",357,860,101)}</>:<>
+        {icon("moon",357,773,123,gray)}
+        {label("Weekend night shifts",357,899,48,gray,500)}
+        {arrow(586,520,753,ease(ramp(f,night,22)))}
+      </>}
+      {layer(ramp(f,grandmother),gran(1570,511,661))}
+      {f>=late&&<>{clock(1258,830,119,ease(ramp(f,at("moved too"),20)))}
+        {line("M1088 685Q1095 767 1125 803M1097 799L1125 803L1129 775",ramp(f,late,18))}</>}
+    </>}
+  </SceneFrame>;
+};
+
+function quiz(show=true,answer=false){
+  return <>
+    {label("The factory",960,show?158:540,100)}
+    {show&&<>
+      {label("Which ring is it in?",960,284,69)}
+      {["Inner ring (microsystem)","Second ring (mesosystem)","A ring further out"].map((choice,i)=>
+        <div key={choice} data-safe-check="true" style={{position:abs,left:462,width:996,top:382+142*i,height:120,
+          background:"#394354",borderRadius:26,display:"grid",placeItems:"center",fontSize:48,fontWeight:500,color:gray}}>
+          <span style={{textDecoration:answer&&i===2?"underline":"none",textDecorationColor:white,textUnderlineOffset:10}}>{choice}</span>
+        </div>)}
+    </>}
+  </>;
+}
+const s05:React.FC=()=>{
+  const {frame,at}=useScene();
+  return <SceneFrame>{quiz(frame>=at("which ring"))}</SceneFrame>;
+};
+const s06_hold:React.FC=()=><SceneFrame>{quiz()}
+  <CountdownRing x={884} y={844} size={152} strokeWidth={10} color={gray} direction="drain" durationSec={4}/>
+</SceneFrame>;
+
+const s07:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const start=at("settings")-19, change=at("still change"), review=at("If you"),
+    again=at("It reaches"), outside=ease(ramp(f,at("Theo is never"),45));
+  const path=f<review?change:again;
+  const active=f>=review&&f<again;
+  return <SceneFrame>
+    {f<start?quiz(true,true):<div style={{position:abs,inset:0,transform:`scale(${1-.065*outside})`}}>
+      {rim(960,540,831,slate,1,5,493)}
+      {rim(715,540,412)}
+      {rim(715,540,331,active?white:slate,1,active?9:5)}
+      {icon("factory",1414,528,357)}
+      {label("Exosystem",1414,781,64)}
+      {theo(715,540)}
+      {icon("home",707,368,159)}
+      {active&&f>=review+7&&label("Microsystem",715,737,54)}
+      {layer((active?1-ramp(f,review,7):1)*ramp(f,path,7),<>
+        {dad(931,535,334)}
+        {clock(528,539,87)}
+        {arrow(1220,492,1002,ease(ramp(f,path,18)))}
+        {line("M863 492Q739 412 621 506M632 476L621 506L652 505",ease(ramp(f,path+19,19)))}
+      </>)}
+    </div>}
+  </SceneFrame>;
+};
+
+function town(x:number,y:number){
+  return <>
+    {line(`M${x-674} ${y+250}q674 -560 1348 0`,1,slate,5)}
+    {[-1,1].map(i=><React.Fragment key={i}>{icon("home",x+i*545,y+330,214,gray)}</React.Fragment>)}
+    {label("Families help families",x,y+76,65)}
+  </>;
+}
+
+function timeMap(progress:number,complete=false){
+  return <>
+    {[112,193,272,356].map(r=><React.Fragment key={r}>{rim(587,540,r)}</React.Fragment>)}
+    {theo(587,540)}
+    {rim(587,540,455,violet,progress,10)}
+    {complete&&<>
+      {line("M552 61L596 85L556 115",1,violet,10)}
+      {label("Chronosystem",1416,540,88)}
+    </>}
+  </>;
+}
+const s08:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const shared=at("shared"),law=at("laws"),market=at("economy"),roofs=at("Theo lives"),
+    help=at("families"),read=at("a grandmother"),time=at("all of it"),drought=at("drought"),
+    video=at("video call"),grow=at("Theo himself"),chrono=at("chronosystem");
+  const arc=.81*ease(ramp(f,time,62))+.19*ease(ramp(f,at("That's"),24));
+  return <SceneFrame>
+    {f<roofs?<>{[111,183,258].map(r=><React.Fragment key={r}>{rim(600,540,r)}</React.Fragment>)}
+      {theo(600,540)}
+      {rim(960,540,828,slate,ease(ramp(f,0,48)),8,476)}
+      {layer(ramp(f,at("macrosystem")),label("Macrosystem",1310,329,76))}
+      {f>=shared&&icon(f<law?"banner":f<market?"law":"market",1310,626,358)}
+    </>:f<time?<>
+      {f<help?<>{line("M140 815Q960 -310 1780 815",1,slate,7)}
+        {[-1,0,1].map(i=><React.Fragment key={i}>{icon("home",960+502*i,552+187*Math.abs(i),380)}</React.Fragment>)}</>:<>
+        {town(960,109)}
+        <div style={{position:abs,left:582,top:291,width:756,height:694,overflow:"hidden",borderRadius:38}}>
+          {art("doorstep_dish",602,347,694)}
+          {layer(ramp(f,read),art("bedtime_reading",638,321,770))}
+        </div>
+      </>}
+    </>:f>=at("That's")?<>{timeMap(arc,f>=chrono)}</>:<>
+      {timeMap(arc)}
+      {f<drought?<>{icon("calendar",1414,540,442,violet)}{svg(<circle cx={587+455*Math.sin(arc*2*Math.PI)} cy={540-455*Math.cos(arc*2*Math.PI)} r={14} fill={violet}/>)}</>:f<video?<>
+        <div style={{position:abs,left:1115,top:185,width:651,height:541,borderRadius:28,overflow:"hidden"}}>
+          {art("drought_field",494,270,560)}
+        </div>
+        {label("Drought year",1440,825,72)}
+      </>:f<grow?<>
+        {rim(1414,425,232,gray)}
+        {rim(1414,425,106,gray,1,5,232)}
+        {line("M1184 425H1644M1214 309Q1414 373 1614 309",1,gray,5)}
+        {svg(<path d="M1210 434Q1405 71 1620 468" stroke={violet} strokeWidth={12} strokeDasharray="4 24"
+          style={{clipPath:`inset(0 ${1920-1200-447*ramp(f,video,36)}px 0 0)`}}/>)}
+        <div style={{position:abs,left:1238,top:592,width:352,height:352,background:bg}}/>
+        {icon("video",1414,768,336)}
+      </>:<>
+        <div style={{position:abs,left:1110,top:103,width:700,height:891,overflow:"hidden"}}>
+          {art("theo_growing",709,446,892)}
+          {line("M192 149H227",1,white,7)}
+          {line("M192 46H227",ramp(f,at("growing older"),12),violet,8)}
+        </div>
+      </>}
+    </>}
+  </SceneFrame>;
+};
+
+const s09:React.FC=()=>{
+  const {frame:f,at,durationInFrames,fps}=useScene();
+  const limit=at("not a test"),back=at("Theo pushes"),choices=at("his own choices"),
+    question=at("So how"), father=at("a father"),grandma=at("a grandmother");
+  const hold=durationInFrames-Math.ceil(1.5*fps);
+  const open=ease(ramp(f,back,47));
+  const wide=ease(ramp(f,hold-13,13));
+  const beat=Math.floor(f/18);
+  // Open the band being reviewed, keeping the earlier settings inside it.
+  const focus=[0,1,2,3].map(i=>ramp(f,18*i,3)*(1-ramp(f,18*i+14,3)));
+  const radii=[300,426,449,472,495].map((r,i)=>{
+    const factory=[233,256,449,472,495][i];
+    const town=[222,244,266,472,495][i];
+    const rest=[230,288,347,406,465][i];
+    return r+(factory-r)*ease(ramp(f,33,5))+(town-factory)*ease(ramp(f,51,5))
+      +(rest-town)*ease(ramp(f,69,14))+open*(199-i*40);
+  });
+  return <SceneFrame>
+    {f<question?<>
+      {radii.map((r,i)=><React.Fragment key={i}>
+        {rim(960,540,r,i===4?violet:slate,1,i===4?8:4)}
+      </React.Fragment>)}
+      {rim(960,540,181,teal,1,8)}
+      <div style={{position:abs,left:782,top:362,width:356,height:356,borderRadius:"50%",overflow:"hidden",background:bg}}>
+        {art("theo_smiling",178,503,978,2/3)}
+      </div>
+      {f<limit?<>
+        {layer(focus[0],icon("home",960,299,94))}
+        {layer(focus[1],<>
+          {icon("home",806,360,92)}{icon("school",1114,360,92)}
+          {line("M806 300C806 98 1114 98 1114 300",ramp(f,21,9))}
+        </>)}
+        {layer(focus[2],icon("factory",1321,540,159))}
+        {layer(focus[3],icon("banner",1335,540,155))}
+        {beat>=4&&rim(960,540,radii[4],violet,ramp(f,72,17),15)}
+      </>:f<back?label("A map,\nnot a test",1660,540,60):null}
+      {f>=choices&&<>{icon("ball",1309,540,127)}{arrow(1156,540,1230,ramp(f,choices,17))}</>}
+    </>:<>
+      {layer(wide,line("M106 400C106 -48 1814 -48 1814 400",1,slate,7))}
+      {layer(ease(ramp(f,hold-8,8)),label("Families help families",960,156,65))}
+      <div style={{position:abs,inset:0,transform:`translateY(${wide*94}px) scale(${1-wide*.077})`}}>
+        {icon("factory",274,548,362)}
+        {bed(1651,547,476)}
+        {clock(1471,319,91)}
+        {layer(ramp(f,father,7),dad(713,540,726))}
+        {arrow(467,540,559,ease(ramp(f,father,13)))}
+        {layer(ramp(f,grandma,7),gran(1151,547,560))}
+        {arrow(864,540,984,ease(ramp(f,grandma,10)))}
+        {line("M1290 445Q1310 360 1364 342M1333 331L1364 342L1351 373",ramp(f,hold-6,6))}
+      </div>
+    </>}
+  </SceneFrame>;
+};
+
+const s10_end_card:React.FC=()=>{
+  const {frame}=useScene();
+  const strip=frame>=90;
+  return <SceneFrame>
+    <EndCard accentHex={teal} initialHeadlineY={strip?66:501} headlineFontSize={strip?51:54}
+      revealStripAtFrame={strip?90:120} liftBeforeReveal stripFadeFrames={0} enterAtFrame={-12}
+      hereFontSize={36} otherFontSize={36} rowGap={10} rowPadding="27px 18px 27px 29px"
+      stripTop={166} otherLabelMuted hereBadge hereBadgeSeparator=""/>
+    {strip&&<div data-safe-check="true" style={{position:abs,left:100,top:668,width:1720,color:gray,
+      fontSize:36,lineHeight:1.27,borderTop:"3px solid #566271",paddingTop:21}}>
+      Educational note and crisis support. STEMhop lessons are educational and do not diagnose or treat any condition. If you or someone you know needs immediate support, free, confidential help is available: in the US and Canada, call or text <b style={{color:white}}>988</b> for the Suicide &amp; Crisis Lifeline; outside North America, visit <b style={{color:white}}>findahelpline.com</b>; in an immediate emergency, call local emergency services.
+    </div>}
+  </SceneFrame>;
+};
+
+export const scenes:SceneMap={s01,s02,s03,s04,s05,s06_hold,s07,s08,s09,s10_end_card};
