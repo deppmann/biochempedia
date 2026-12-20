@@ -227,7 +227,7 @@ const COURSE_DEFINITIONS: Course[] = [
       { name: 'Unit 2 Cognition', slugs: ['attention-and-perceptual-organization', 'encoding-storage-and-retrieval', 'eyewitness-memory-and-reconstruction', 'thinking-and-judgment-biases', 'intelligence-theories-tests-misuse'] },
       { name: 'Unit 3 Development and Learning', slugs: ['infancy-and-child-development', 'contexts-parents-lifespan-stages', 'adolescence-adulthood-aging', 'classical-conditioning', 'operant-and-observational-learning', 'language-acquisition-and-thought'] },
       { name: 'Unit 4 Social Psychology and Personality', slugs: ['personality-traits-and-social-cognition', 'traits-situations-behavior', 'attributions-and-attitudes', 'conformity-obedience-groups', 'prejudice-aggression-prosocial-behavior', 'culture-diversity-gender', 'motivation-drives-incentives-goals', 'emotion-body-appraisal-expression'] },
-      { name: 'Unit 5 Mental and Physical Health', slugs: ['stress-health-coping', 'disorders-and-stigma', 'categories-of-psychological-disorders', 'evidence-based-therapy-and-medication', 'mental-health-care-ethics-law'] },
+      { name: 'Unit 5 Mental and Physical Health', slugs: ['stress-health-coping', 'disorders-and-stigma', 'categories-of-psychological-disorders', 'dissociative-eating-personality-disorders', 'evidence-based-therapy-and-medication', 'mental-health-care-ethics-law'] },
     ],
   },
   {
