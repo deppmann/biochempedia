@@ -709,7 +709,12 @@ class S06ColReadout(SpokenScene):
         self.play(Create(hi_ring), run_time=0.5)
         self.play(Create(drop_v), Create(drop_h), FadeIn(score_tag), run_time=1.4)
 
-        self.at("cut")
+        self.at("minus log 10")
+        self.play(P.ylabel.animate.set_color(AMBER).scale(1.10, about_edge=DL), run_time=0.45)
+        self.wait(0.8)
+        self.play(P.ylabel.animate.set_color(SLATE).scale(1 / 1.10, about_edge=DL), run_time=0.55)
+
+        self.at("cutoff")
         ly = P.pt(0, CUT_LOW)[1]
         cut = DashedLine([-5.4, ly, 0], [5.8, ly, 0], color=GREEN_CUT, stroke_width=4.2, dash_length=0.14)
         cut_lbl = T("1 in 20 cutoff", size=24, color=GREEN_CUT, weight=BOLD).move_to([5.65, ly + 0.28, 0], aligned_edge=RIGHT)
