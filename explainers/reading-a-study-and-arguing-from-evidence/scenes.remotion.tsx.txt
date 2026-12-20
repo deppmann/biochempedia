@@ -1,0 +1,389 @@
+import React from "react";
+import {SceneFrame, Illustration, EndCard, useScene, type SceneMap} from "../../engine/src";
+
+const bg="#29303C", white="#F8FAFC", gray="#CBD5E1", muted="#A8B6CA", teal="#2DD4BF", amber="#FBBF24", lavender="#C4B5FD";
+const colors=["#7DD3FC","#86EFAC"], groups=["Typists","Handwriters"];
+const checks=["Method","Measure","Numbers","Reach"];
+const range=(n:number)=>Array.from({length:n},(_,i)=>i);
+const ramp=(f:number,start:number,d=14)=>Math.max(0,Math.min(1,(f-start)/d));
+const move=(f:number,start:number,d=14)=>1-(1-ramp(f,start,d))**3;
+const place=(x:number,y:number,s=1)=>`translate(${x} ${y}) scale(${s})`;
+const label=(str:string,x:number,y:number,size=64,color=white,weight=700)=>
+  <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={size} fontWeight={weight} fill={color}>{str}</text>;
+const box=(x:number,y:number,w:number,h:number,c=white,r=20,edge="none",sw=5)=>
+  <rect x={x-w/2} y={y-h/2} width={w} height={h} fill={c} rx={r} stroke={edge} strokeWidth={sw}/>;
+const line=(d:string,c=teal,w=10,p=1)=><path d={d} stroke={c} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" fill="none" pathLength={1} strokeDasharray={`${p} 2`} opacity={p?1:0}/>;
+const stage=(content:React.ReactNode,back?:React.ReactNode)=><SceneFrame background={bg}>{back}<svg width="1920" height="1080" style={{position:"absolute"}}>{content}</svg></SceneFrame>;
+const heading=(str:string,y=122)=>label(str,960,y,86,teal);
+const clip=(y:number,x=960)=><g transform={place(x,y)}>
+  {box(0,0,1140,194,amber,6)}
+  {[-76,76].map(a=><g key={a}>{line(`M-539 ${a}h1078`,bg,4)}</g>)}
+  <g fontFamily="Georgia,serif">{label("Laptops hurt learning",0,-3,88,bg)}</g>
+</g>;
+
+function desks(relaxed=false,exit=0){
+  return <div style={{position:"absolute",inset:0,opacity:1-exit}}>
+    <div style={{position:"absolute",inset:0,maskImage:"linear-gradient(transparent 20%, black 53%, transparent 96%)"}}>
+      <Illustration fullBleed poses={[{src:"lecture_hall.png"}]} opacity={.44}/>
+    </div>
+    {["typist","handwriter"].map((name,i)=><Illustration fullBleed key={name}
+      poses={[{src:name+(relaxed?"_relaxed":"_working")+".png"}]}
+      x={relaxed?(i?1230+720*exit:-10-720*exit):(i?1020:255)}
+      y={relaxed?235:310} width={relaxed?700:720} height={relaxed?746:765}/>)}
+  </div>
+}
+function s01(){
+  const {frame:f,at}=useScene();
+  const news=at("laptops"),typing=at("Typing"),writing=at("writing");
+  return stage(<>
+    {f>=typing ? <>
+      {label("Did Typing Your Notes",960,127,116)}
+      {label("Cost You Learning?",960,250,116)}
+      {/* Screen and paper coordinates in the supplied cutouts at 400px wide. */}
+      <g transform="translate(255 310) scale(1.8) translate(297 117) matrix(1 -.06 -.35 1 0 0)">
+        {range(6).map(i=><g key={i}>{line("M0 "+i*8+"h"+(i%3===2?28:40),"#2584AE",3,ramp(f,typing+i*8,7))}</g>)}
+        {line("M1 56l39 11",colors[0],3,ramp(f,typing,55))}
+      </g>
+      <g transform="translate(1020 310) scale(1.8)">
+        {line("M141 185q7 -2 14 0t15 0","#209760",2.2,ramp(f,writing,14))}
+        {line("M134 188l23 1","#209760",2,ramp(f,writing+15,12))}
+      </g>
+    </> : f>=news && clip(154,960-220*(1-move(f,news)))}
+  </>,desks());
+}
+
+function s02(){
+  const {frame:f,at}=useScene();
+  const check=at("check"),list=at("four"),steps=[at("Method"),at("measure"),at("numbers"),at("reach")];
+  const t=move(f,check,23);
+  return stage(f<list?<g transform={place(960,540,1-.13*move(f,at("This film")))}>
+    {box(0,0,990,640)}
+    {range(5).map(i=><g key={i}>{line("M-385 "+(-210+i*100)+"h"+(i===4?470:750),gray,27)}</g>)}
+    {t<1 && <g opacity={1-ramp(t,.08,.16)}>{clip(0,-1000*t)}</g>}
+    {f>=check && <g opacity={t} transform={place(530*(1-move(f,check,47)),-30)}>
+      {line("M140 140l182 182",teal,58)}
+      <circle r="217" fill={white} stroke={teal} strokeWidth="30"/>
+      {label("How?",0,0,96+38*t,bg)}
+    </g>}
+  </g>:<>
+    {label("Study checks",960,340,116)}
+    {checks.map((name,i)=><g key={name} transform={place(330+i*420,584)}>
+      {f>=steps[i] && <>{label(name,0,24*(1-move(f,steps[i])),70,gray)}{line("M-105 72h210",teal,10,move(f,steps[i]))}</>}
+    </g>)}
+  </>);
+}
+
+// A recording is represented by a faceless lecture slide with playback controls.
+function slide(x:number,y:number,s=1,index=0){
+  return <g transform={place(x,y,s)}>
+    {box(0,0,320,224,white,12)}
+    {line("M-120 -72h174",bg,15)}
+    {range(3).map(i=><g key={i}>{line("M-120 "+(-28+i*28)+"h"+(75+(i+index*2)%3*32),muted,12)}</g>)}
+    <circle cx="83" cy="-6" r="37" fill={["#438597","#956F50","#556CAA","#638951","#8A6AA1"][index]}/>
+    <path d="M-135 63v32l28 -16Z" fill={bg}/>{line("M-86 79h215",muted,8)}
+  </g>
+}
+function tool(i:number,x:number,y:number,s=1){
+  const c=colors[i];
+  return <g transform={place(x,y,s)}>
+    {i===0?<>{box(0,-14,326,210,c,15)}{box(0,-14,296,180,bg,6)}
+      {line("M-192 110h384",c,23)}{line("M-93 -54h169m-169 41h189m-189 41h113",c,12)}</>:
+      <>{box(-24,0,244,258,c,14)}{line("M-105 -62h157m-157 52h133m-133 52h103",bg,10)}
+        <path d="M61 110l9 -49 92 -163 36 20 -92 162Z" fill={c} stroke={bg} strokeWidth="8"/></>}
+  </g>
+}
+function cloud(x:number,y:number,i=0,s=1,step=2.4){
+  return <g transform={place(x,y,s)}>{range(27).map(j=>{
+    const a=j*step+i*1.7,r=Math.sqrt(j+.3);
+    return <circle key={j} cx={r*Math.cos(a)*43} cy={r*Math.sin(a)*20} r={15} fill={gray}/>
+  })}</g>
+}
+function coin(f:number,y:number){
+  return <g transform={place(960,y)}>
+    <ellipse rx={10+83*Math.abs(Math.cos(f*.18))} ry="93" fill={teal} stroke="#198E85" strokeWidth="10"/>
+  </g>
+}
+function s03(){
+  const {frame:f,at}=useScene();
+  const card=at("Tufts"),tested=at("tested"),analyzed=at("142"),loose=at("analyzed",{end:true});
+  const chance=at("Chance decided"),branches=[at("who typed"),at("who wrote")],talks=at("which"),five=at("five"),each=at("each student"),again=at("Chance doesn't");
+  const balance=at("on average"),focus=at("a big difference");
+  const caption=f>=at("2017") && f<at("2017",{end:true})?"Tested in 2017":
+    f>=at("145") && f<at("part",{end:true})?"145 took part":f>=analyzed && f<loose?"142 analyzed":"";
+  const zoom=move(f,focus,24);
+  return stage(<>
+    {f<talks && heading("Method",520-404*move(f,card-14))}
+    {f<tested ? f>=card && <>
+      {box(960,505,1170,381)}
+      {label("Tufts University",960,505,112,bg)}
+      {f>=at("2021") && f<at("2021",{end:true}) && label("Urry et al. (2021)",960,767,44,gray)}
+    </>: f<loose ? <>
+      {label(caption,960,254,68)}
+      {range(f<analyzed?145:142).map(j=><circle key={j} cx={960+(j%15-(j<135?7:f<analyzed?4.5:3))*84} cy={370+64*Math.floor(j/15)} r="21" fill={gray}/>)}
+    </>: f<talks ? <>
+      {cloud(960,593-91*move(f,chance))}
+      {f>=chance && coin(f-chance,273)}
+      {branches.map((start,i)=>{
+        const x=i?1500:420,t=move(f,start,21);
+        return f>=start && <g key={i}>
+          {line(i?"M1130 529Q1230 680 1500 689":"M790 529Q690 680 420 689",muted,6,t)}
+          {range(5).map(j=>{const p=ramp(f,start+j*4,18);return <circle key={j} cx={960+(x-960)*p} cy={535+154*(2*p-p*p)} r="16" fill={colors[i]}/>})}
+          {tool(i,x,463)}{label(groups[i],x,854,62,colors[i])}
+        </g>
+      })}
+    </>: f<again ? f<each ? <>
+      {coin(f-talks,310)}
+      {f>=five && <>{box(960,612,1680,338,"#19212D",14)}
+      {range(5).map(i=><g key={i}>{slide(312+i*324,612,.89,i)}</g>)}
+      {box(312+[0,3,1,4,2][Math.min(4,Math.floor((f-five)/8))]*324,612,307,222,"none",9,teal,10)}</>}
+    </>:<g transform={place(0,18*(1-move(f,each+25)))}>
+      <circle cx={513-82*(1-move(f,each+25))*(f>=each+25?1:0)} cy="540" r="82" fill={gray}/>
+      {line("M673 540h130m-43 -43l43 43 -43 43",teal,13)}
+      {slide(1250,540,2.1,f<each+25?2:4)}
+    </g>:<>
+      {label(f>=focus?"Does note-taking method matter?":f>=balance?"Balanced on average":"Not identical",960,141,83,f>=balance && f<focus?teal:white)}
+      {groups.map((g,i)=>{
+        const x=510+i*900;
+        return <g key={g}>{tool(i,x,397+115*zoom,1.1+.45*zoom)}
+          {label(g,x,613+196*zoom,58,colors[i])}
+          <g opacity={1-zoom}>{cloud(x,826,i,1,i?1.74:2.4)}
+            {f>=balance && <ellipse cx={x} cy="826" rx="287" ry="146" stroke={teal} fill="none" strokeWidth="8" pathLength="1" strokeDasharray={move(f,balance,28)+" 2"}/>}
+          </g>
+        </g>
+      })}
+    </>}
+  </>);
+}
+
+function quiz(x:number,y:number,s=1){
+  return <g transform={place(x,y,s)}>
+    {box(0,0,310,360)}
+    {label("Quiz",0,-105,58,bg)}
+    {range(3).map(i=><g key={i}>{box(-100,-22+62*i,28,28,"none",5,bg,5)}{line("M-55 "+(-22+62*i)+"h162",muted,9)}</g>)}
+  </g>
+}
+function folder(x:number,y:number,open=false){
+  return <g transform={place(x,y)}>
+    <path d="M-216 145V-158H-58L-20 -115H216V145Z" fill={muted}/>
+    {open && <g transform="rotate(8)">{box(0,-26,360,283)}{line("M-136 -106h254m-254 40h206",muted,14)}</g>}
+    <path d={open?"M-216 145l-43 -154h438l37 154Z":"M-216 145V-90H216V145Z"} fill={gray}/>
+  </g>
+}
+function s04(){
+  const {frame:f,at}=useScene();
+  const learning=at("Learning"),arrow=at("something"),score=at("a quiz score"),timeline=at("After the talk"),tasks=at("about 24"),test=at("Then"),span=at("about 30"),close=at("no chance");
+  const p=move(f,arrow,score-arrow);
+  return stage(<>
+    {heading("Measure",530-420*move(f,learning-14))}
+    {f<timeline ? f>=learning && <>
+      {label("Learning?",960,263,84)}
+      {f>=arrow && <>{line("M960 339v110",teal,12,p)}{p>.95 && line("M926 415l34 34 34 -34",teal,12)}</>}
+      {box(960,735,988,470)}
+      {f>=score && label("Quiz score",960,602,84,bg)}
+      {["Facts","Ideas"].map((name,i)=>f>=[at("facts"),at("ideas")][i] && <g key={name}>
+        {label(name,670,738+i*118,59,bg)}{line("M830 "+(754+i*118)+"h509",muted,8)}
+      </g>)}
+    </> : f<close ? <>
+      {slide(327,622,1.16)}{label("Talk",327,887,59)}
+      {f>=tasks && <>
+        {line("M539 622h243",gray,10,move(f,tasks,24))}
+        {f<test && label("About 24 minutes",655,356,60,gray)}
+      </>}
+      {f>=tasks && <>
+        {box(961,622,287,315)}
+        {range(3).map(i=><g key={i} transform={place(961,544+i*78)}>
+          {line("M-97 0l16 16 26 -35","#157F73",10)}{line("M-19 0h112",bg,12)}
+        </g>)}{label("Other tasks",961,887,59)}
+      </>}
+      {f>=test && <>{line("M1140 622h259",gray,10,move(f,test,19))}{quiz(1593,622)}{label("Quiz",1593,887,59)}</>}
+      {f>=span && f<at("30 minutes after the talk",{end:true}) && <>
+        {line("M327 391v-54h1266v54",teal,10,move(f,span,17))}
+        {label("About 30 minutes",960,262,66,teal)}
+      </>}
+    </>:<>
+      {quiz(556,564,1.56)}{folder(1324,516)}{label("No notes review",1324,802,60,gray)}
+    </>}
+  </>);
+}
+
+const chip=(name:string,x:number,y:number)=> <g key={name}>
+  {box(x,y,477,152,bg,26,gray,4)}{label(name,x,y,58)}
+</g>;
+function prompt(show:boolean,remaining?:number){
+  return stage(<>
+    {label("Who scored reliably higher?",960,310,98)}
+    {show && [...groups,"Neither"].map((name,i)=>chip(name,426+534*i,552))}
+    {remaining!==undefined && <circle cx="960" cy="833" r="95" stroke={gray} fill="none" strokeWidth="10"
+      transform="rotate(-90 960 833)" pathLength="1" strokeDasharray={remaining+" 2"} strokeDashoffset={remaining-1}/>}
+  </>);
+}
+function s05(){
+  const {frame,at}=useScene();
+  return prompt(frame>=at("Typists"));
+}
+function s06_hold(){
+  return prompt(true,1-useScene().p);
+}
+
+// The same three-word run recurs on the recording and in the notes.
+function ink(x:number,y:number,pattern:number,p:number,copy=0){
+  const lengths=[[104,51,149],[68,156,80],[138,92,74],[89,84,131]][pattern];
+  return <g transform={place(x,y)}>{lengths.map((w,j)=>{
+    const left=lengths.slice(0,j).reduce((a,b)=>a+b+27,0);
+    const d="M"+left+" 0h"+w;
+    return <g key={j}>{line(d,bg,19,ramp(p*3,j,1))}{copy>0 && <>{line(d,lavender,36,ramp(copy*3,j,1))}{line(d,bg,13,ramp(copy*3,j,1))}</>}</g>
+  })}</g>
+}
+function notes(i:number,y:number,s:number,filled:number,copied:number){
+  const rows=i?[2,0,3]:[0,1,0,2,3,0,1];
+  return <g key={i} transform={place(540+840*i,y,s)}>
+    {box(0,0,646,574,white,18)}
+    {box(0,-214,556,95,colors[i],12)}{label(groups[i],0,-214,68,bg)}
+    {rows.map((pattern,j)=><g key={j}>{ink(-179,-105+54*j,pattern,ramp(filled*rows.length,j,1),pattern===0?copied:0)}</g>)}
+  </g>
+}
+function chart(p:number,band=0){
+  return <>
+    {colors.map((color,i)=>{
+      const h=(443-i*12)*p;
+      return <g key={color}>{box(540+840*i,865-h/2,423,h,color,6)}
+        {p>0 && label(groups[i],540+840*i,928,48,color)}
+      </g>
+    })}
+    {line("M220 865H1700",gray,7)}
+    {band>0 && box(960,428,1350*band,46,"#2DD4BF88",8)}
+    {label("Schematic",960,928,44,muted,500)}
+  </>
+}
+function s07(){
+  const {frame:f,at}=useScene();
+  const write=at("wrote"),speaker=at("more of those"),copy=at("copied"),scores=at("But the quiz"),rise=at("about the same"),pick=at("If you picked"),past=at("an earlier"),here=at("Here"),result=at("not statistically");
+  const tuck=move(f,scores,26);
+  const earlier=f>=past && f<here;
+  return stage(<>
+    {f<speaker?heading("Numbers"):f<scores?<>{label("Speaker",960,94,65)}
+      {box(960,193,539,90)}{ink(781,193,0,1,ramp(f,copy,17))}
+      {f>=copy && label("Copied word for word",960,963,61,lavender)}
+    </>:<>
+      {f<pick || f>=here ? label("Quiz scores",960,106,68):
+        f<past?<>{label("If you picked",960,100,59)}{chip("Handwriters",960,248)}</>:
+        <>{box(960,179,1460,240,"#19212D",20)}
+          {label("Earlier study",960,120,56,muted)}
+          {f>=at("higher") && label(f>=at("concept")?"Handwriting ahead on concepts":"Handwriting ahead",960,222,73,gray)}</>}
+      {earlier && label("This study",960,360,54,teal)}
+      {chart(move(f,rise,29),move(f,here,25))}
+      {f>=result && label("Not a reliable difference",960,247,70)}
+    </>}
+    {f<pick && groups.map((_,i)=>notes(i,582-332*tuck,1-.46*tuck,ramp(f,write,40),ramp(f,copy+18,26)))}
+  </>);
+}
+
+function campus(pin:number){
+  return <g transform={place(0,105)}>
+    <g opacity={pin}>
+      {box(0,0,393,230,"#445168",12)}
+      {line("M-191 -58h106l130 164m-236 -45h149l123 -120h112",gray,13)}
+      {box(123,53,82,58,muted,5)}{box(-132,3,65,38,muted,5)}
+      <g transform={place(0,15-75*(1-pin))}>
+        <path d="M0 40Q-63 -30 -63 -70A63 63 0 1 1 63 -70Q63 -30 0 40" fill={teal}/>
+        <circle cy="-70" r="24" fill={bg}/>
+      </g>
+    </g>
+  </g>
+}
+function s08(){
+  const {frame:f,at}=useScene();
+  const ask=at("Whom"),college=at("College"),pin=at("one campus"),test=at("quizzed"),minutes=at("about 30"),talk=at("one short"),outside=at("It can't"),semester=at("semester"),later=at("studying"),pool=at("Pooling"),seven=at("seven"),merge=at("gave"),zero=at("near zero");
+  const shrink=move(f,outside,23),join=move(f,merge,zero-merge);
+  return stage(f<pool?<>{heading("Reach")}
+    {box(960-377*shrink,586,1660-733*shrink,749,"none",36,teal,8)}
+    {f<ask?<g transform="translate(163 93) scale(.83)">{chart(1)}</g>:
+      f<college?label("Whom does this describe?",960,570,93):
+      <g transform={place(960-377*shrink,574,1-.4*shrink)}>
+        <g transform={place(-490*move(f,test,21),0)}>
+          {label("College students",0,-260,61)}
+          {cloud(0,-113,1,.76)}{campus(move(f,pin,17))}
+        </g>
+        {f>=test && <g transform={place(512,0)}>
+          {quiz(0,65,1.1)}
+          <circle cy="-240" r="73" stroke={gray} strokeWidth="8" fill="none"/>
+          {line("M-30 -258L0 -240l"+(52*Math.sin(Math.PI*move(f,minutes,22)))+" "+(-52*Math.cos(Math.PI*move(f,minutes,22))),gray,9)}
+          <circle cy="-240" r="10" fill={teal}/>
+          {f>=minutes && f<at("30 minutes",{end:true}) && label("About 30 minutes",-390,-238,61,teal)}
+        </g>}
+        {f>=talk && <g transform={place(0,44*(1-move(f,talk,18)))}>
+          {slide(0,59,.94)}{line("M190 59h110m-35 -35l35 35 -35 35",teal,11,move(f,talk,22))}
+        </g>}
+      </g>}
+    {f>=outside && <g opacity={ramp(shrink,.8,.2)}>
+      {label("Outside this study",1440,303,64,gray)}
+      {f>=semester && <>{folder(f<later?1440:1340,593,f>=later)}
+        {f>=later && <g transform={place(1699,589)}>
+          {box(0,0,216,234,gray,13)}{line("M-105 -61h210",bg,9)}
+          {range(12).map(i=><g key={i}>{box(-66+i%4*44,-21+45*Math.floor(i/4),24,24,bg,4)}</g>)}
+        </g>}
+        {label(f<later?"Semester of notes":"Later review",1440,847,63)}
+      </>}
+    </g>}
+  </>: f<zero ? range(f<seven?1:8).map(i=><g key={i} transform={place(960+(i%4-1.5)*374*(1-join),540+(i<4?-164:164)*(1-join))}>
+    {box(0,0,274,263,i?gray:teal,14)}
+    <g opacity={1-ramp(join,0,.18)}>{line("M-87 -63h113m-113 64h174m-174 60h148",bg,16)}</g>
+  </g>):label("Combined gap near zero",960,540,104));
+}
+
+function finding(x:number,y:number,p:number,tab:boolean,outline:number){
+  return <g transform={place(x,y)}>
+    {box(0,0,589,765,white,18,outline?teal:"none",10*outline)}
+    {tab && <>{box(0,-290,466,104,teal,12)}{label("Same-day quiz",0,-290,53,bg)}</>}
+    {p>0 && <>
+      {colors.map((c,i)=>{
+        const h=(300-i*9)*p;
+        return <g key={c}>{box(-116+i*232,107-h/2,172,h,c,5)}{label(groups[i],-116+i*232,139,35,bg)}</g>
+      })}
+      {line("M-239 107h478",bg,7)}
+      {label("Not a reliable",0,207,51,bg)}{label("difference",0,262,51,bg)}
+      {label("Schematic",0,328,38,"#53647D",500)}
+    </>}
+  </g>
+}
+function s09(){
+  const {frame:f,at}=useScene();
+  const sheet=at("This study"),rise=at("no reliable"),tab=at("same"),limit=at("That doesn't"),four=at("Four checks"),claim=at("scary"),flip=at("a claim"),reset=at("Next time"),six=at("six checks"),sweep=at("before");
+  const exit=move(f,limit,19),turn=ramp(f,flip,19);
+  if(f<four) return stage(<>
+    {f<sheet?label("Is handwriting better?",960,137,111):finding(960-414*move(f,limit+9,17),538,move(f,rise,28),f>=tab,move(f,limit+24,19))}
+    {f>=limit+25 && <g opacity={move(f,limit+25,15)}>
+      {label("What about later review?",1370,306,62,gray)}
+      <g transform={place(1370,657)}>
+        <path d="M0 -151Q-131 -211 -333 -164V187Q-138 146 0 203Q142 146 333 187V-164Q131 -211 0 -151" fill={gray}/>
+        {line("M0 -148V197",muted,7)}
+        {range(5).map(j=><g key={j}>{line("M-280 "+(-93+j*52)+"h220m120 0h220",muted,9)}</g>)}
+      </g>
+    </g>}
+  </>,desks(true,exit));
+  const all=f>=six,items=all?["Method","Measure","Numbers","Ethics","Reach","Verdict"]:checks;
+  return stage(<>
+    {f>=claim && f<reset && <g opacity={Math.min(1,Math.abs(.5-turn)*6)} transform={place(960,342)+" scale(1 "+(.77+.23*Math.abs(Math.cos(Math.PI*turn)))+")"}>
+      {turn<.5?clip(0,0):<>
+        {box(0,0,1460,283)}
+        {label("No reliable handwriting advantage",0,-39,76,bg)}
+        {box(0,77,480,88,teal,12)}{label("Same-day quiz",0,77,50,bg)}
+      </>}
+    </g>}
+    {items.map((word,i)=>{
+      const x=all?260+280*i:330+420*i;
+      return <g key={word} transform={place(x,f>=reset?520:757)}>
+        {label(word,0,0,all?51:68,gray)}
+        {f<reset && line("M-40 -134l30 31 58 -67",teal,14,ramp(f,four+i*5,8))}
+        {all && line("M-93 65h186",teal,10,ramp(f,sweep+i*7,8))}
+      </g>
+    })}
+  </>);
+}
+function s10_end_card(){
+  return <SceneFrame><EndCard accentHex={teal} revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}
+    enterAtFrame={-12} initialHeadlineY={472} stripTop={239} hereBadge otherLabelMuted hereFontSize={40} otherFontSize={38}
+    rowPadding="25px 32px 25px 38px" rowGap={17}/></SceneFrame>
+}
+
+export const scenes:SceneMap={s01,s02,s03,s04,s05,s06_hold,s07,s08,s09,s10_end_card};
