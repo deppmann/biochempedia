@@ -1,804 +1,1359 @@
-"""Sequence alignment and homology search, timed to the supplied Kokoro audio."""
+# =============================================================================
+# COLOUR MAP (one colour per concept for the whole film)
+#   TEAL   (#3FB8C0) — unknown protein / query sequence
+#   BLUE   (#5B8DEF) — related / homologous protein sequence (distinct from TEAL)
+#   GREEN  (#83C167) — matching columns / strong evidence
+#   CORAL  (#F45B69) — sequence differences / substitutions / shifts / mutations
+#   ORANGE (#FF7A1A) — gaps ('-') inserted in alignments
+#   AMBER  (#FACC15) — caution / warnings / chance hit / repetitive / clue-not-proof
+#   PURPLE (#B07CFF) — random short-stretch match / convergence
+#   GREY   (#8A94A6) — unrelated / database background tracks / schematic tags
+#   GOLD   (#D4A843) — level ladder current rung and level name
+#   TEXT             — rails, rungs, outlines, primary high-contrast labels
+#
+# ONE WORLD CARRIED ACROSS SCENES:
+#   An unknown protein string of single-letter tiles pulled from a cell dish,
+#   compared side-by-side against other sequence tracks, scored, weighed by
+#   E-value, stress-tested with controls, and framed as clues for experiments.
+#
+# WHAT CHANGES IN EACH SPOKEN SCENE (and what computes it):
+#   s00_g7_hook      : Cell dish emits TEAL 12-letter ribbon that slides to centre;
+#                      letters step into focus; bold '?' chip appears.
+#   s02_g7_analogy   : Recipe pages highlight shared words then morph into two 20-letter
+#                      tracks; alphabet strip ticks 20 letters; unrelated GRAY matches
+#                      literally 1/20 (computed); related BLUE matches literally 12/20.
+#   s03_hs_gaps      : 12-letter TEAL vs BLUE: pos 3 mutates to CORAL, pos 5 drops so
+#                      pos 6–12 slide left and mismatch (computed), then ORANGE '-' gap
+#                      inserts and pos 6–12 slide right restoring GREEN matches.
+#   s04_hs_search    : Live ValueTracker score counts +1 per GREEN match and -3 per
+#                      ORANGE gap (computed); over-gapped GRAY drops below zero; TEAL
+#                      scans 5 GRAY DB tracks and locks the top-scoring BLUE hit.
+#   s05_hs_uses      : TEAL+BLUE pair shrinks left and feeds three small icons popping
+#                      in per clause (tree, DNA strip w/ CORAL mutation, Petri dish).
+#   s06_col_readout  : 100-letter TEAL vs BLUE bar builds percent-identity formula;
+#                      DB rows flash two 10-letter PURPLE luck patches; log-scale E-value
+#                      gauge pointer slides from 10 down to 10^-6.
+#   s07_col_predict  : 100-letter TEAL bar with Hit A (10% width, 8 GREEN ticks) and
+#                      Hit B (100% width, 35 GREEN ticks); question card enters.
+#   s09_col_answer   : Hit B fills BLUE; Hit A computes 8/10=80% + AMBER E=2 badge and
+#                      dims; Hit B computes 35/100=35% + 5-tick GRAY chance row + GREEN
+#                      E<10^-6 badge.
+#   s10_grad_controls: Three panels: TEAL shuffles (fixed seed) + Q-run triggers AMBER
+#                      spike; BLUE relative bar drops to dashed AMBER; Gene 1 vs Gene 2
+#                      trees highlight one swapped AMBER branch.
+#   s11_grad_limits  : Dish + TEAL stamped AMBER 'clue, not proof'; convergence PURPLE
+#                      branches, BLUE relatives splitting into Job 1/Job 2, test-tube assay.
+#   s12_grad_enabled : TEAL strip shrinks left and feeds three icons per clause (genome
+#                      bars, 7-bar receptor across membrane, 3-branch domain tree).
+#   s13_close        : Corner badge morphs into full HopLadder (here=3) and fills each
+#                      rung title in order on the spoken cues.
+# =============================================================================
 
-from base64 import b64decode
-from io import BytesIO
-
-from PIL import Image
-
+import numpy as np
 from bp_parts import *
-from bp_style import EndCard
+from bp_ladder import HopLadder
 
-# COLOR MAP (from the earlier film)
-# Blue: main sequence or apparatus. Teal: comparison. Grey: scaffold.
-# Yellow: shared feature or candidate. Green: experimental confirmation.
-# Red: rejected inference or independent gains. Gold: dates and questions.
-BOARD = "#273642"
-TILE = "#385361"
-EDGE = "#506577"
-WELL = "#1B2732"
-TOP = 1.95
-SECOND = 0.25
-TRACK_LEFT = -3.25
-TRACK_WIDTH = 7.2
-IDENTITY_COLUMNS = 50
-# Schematic full-length alignment. Each listed position represents one match.
-MATCHES = (0, 3, 6, 8, 11, 13, 17, 19, 20, 22, 25, 27, 29, 31, 33, 36, 38, 40, 43, 46, 49)
-MATCH_PCT = 100 * len(MATCHES) / IDENTITY_COLUMNS
-QUESTION = "Does a sequence match prove phosphorylation in cells?"
-QUESTION_STYLE = dict(y=2.42, size=36, max_w=11.35)
+# Concept palette
+UNKNOWN_COL = TEAL
+REL_COL = "#5B8DEF"
+MATCH_COL = GREEN
+CORAL = "#F45B69"
+ORANGE = "#FF7A1A"
+AMBER = "#FACC15"
+PURPLE = "#B07CFF"
+DB_GREY = "#7A8496"
+NEUTRAL = "#C8D0DC"
 
-# The illustrated brain inset is embedded so the scene file is self-contained.
-BRAIN_IMAGE = (
-    b"UklGRpYXAABXRUJQVlA4WAoAAAAQAAAAxwAAhAAAQUxQSJIKAAABDAVt2zANf9w9G4KIUNi2bZO9k/YMGRJQGb22UT0j"
-    b"HQErgTqOHGpp1GZOpBvoG7T6tP8mfu2ykTyHir2jl26EJNt24zbCt1197SGzmvW1/43lGG8iigBByOOImABftLYZkrZt"
-    b"237EEY3TuGzbtm3btm3btm3buO/Ltm3r7IqII2pf6O6qzKzqXo6ICbAtZSbJhiIoVvp34pxzIuhXBMVK/3a1Oo6kGECc"
-    b"+g7v0KfzXqUPlIIBelSwOK/o2w0bNWq4R2/xTiAigIg0BaAsqS8zJYkqAMgkS+xy+m3PvfvV999/9cHT1x+68sQApMOr"
-    b"c853dHh1zjn1XgWAoHxJI6kBaU6WKeodgI65drvhzT/Z7O/PHruwoFj1rg8pT7ImA1Fx6hW9R6154buZJFMIMSYzsxRj"
-    b"SCT56okrTz1qzHTLbHPMRXc8+uQj91xy+LZLTgIAqoKSdV5OtUQVfU6w2L53fUsyh5gsN2sxGMn/fvixh43/+crlG08K"
-    b"wLty7EzqIFlUAcj0ax92w2u/kGQKKReeQiLJFEKIvUOIiSR/v2PD4YC6UmwbVREFMNFGV71VY+8UouWSzcxy45ZCJPnZ"
-    b"abMBXsqwgdWXaigga976C8l6DDFZblWLkRx3ybSASmlSDc1YRRV0bf4iyRiS5VZPtcw/TpwEUCnMzHSsVlDUAZu9Q6Zo"
-    b"uT1aIL/btRNQKc4OUoW6oh7A0o+SMeU2aoF8ffMuQIszM5nUhlMAXSvfTcaU26xF8u2thkBuKRqYWROiAIaueMYHpMXc"
-    b"hlMg39kI9kjRiakDBbDoBZ+STDFXG4rknCL56JvdFTuXmbSbE3Su/xzJFFKuPFTJOQV+vzlEyrDNRIFN3yYtpNzuA3mW"
-    b"wBW1vwMWeIqMKbdv6CenwLuGwBWk3Ty6To6MKbdN3Ak59V71nHMOfHwoXDGbi2KBF2gxtyZJeOIo13POOfCxIdC2Iw67"
-    b"RAbL7cQPHJgIBj40HFqcJDNTQDKTljjIWcwxt2zWcZAf+MJk8EUpx2SLHbrvZLTcYL0wcHcS9g38ajGoFGaZ0hrFmKcY"
-    b"clXBNyQtR/ZsDZFCTFI5xQSvsJar472mzHMcXFFKWOsx+Zus5XZPWrbIO7vhijCTVMpjpo8YcovDuqWBT48WV4jZQDWc"
-    b"YLkfGXPLeUHIyzU+5FSKOaqEKOTgyJgH+hqvhBYkWUkFFniGlvLAH7g5tCCrKB4jzooMlgeByX6ayLlCSjpgxffp7z7J"
-    b"hfk7r4G2iKLzFDI83R1G1x7rK0NbQjH5s0wp7wjNcMLn4VrBY5EvWcuticeBWgTOU14cWhVNeCz3L0Mun5zUPHLICnyq"
-    b"OpMeK4+rx1w+i5hZywGYyI/cDb5iigXH1VPuXV/k7s5+lDEbNzO0lMOU3zDmAXNQNNXfnwb3QqIdLzB4SXooHfnBWGh1"
-    b"FEewlutCA2SRkAP/PyFcVRxmryUrjIQWK+XA14bDVUUeYswF01XtwPs7VCqhWJkxV5ETCJBHF7nGa+GrIY/V21OjgbtC"
-    b"K6BYiilXlYNHGgRWWUoLQyvgnmasTNfrcuL7w1VWeezEmAdyfJqsHHg6fEkO0/1mVjVaIZBvKSwMV4po98uMuXlCMDdL"
-    b"KZLKJr7TrVKGxxkMuYWLwU45cH/4EhTrMOTBsaV/ZoErzGGG3y2VxouQI59SLUpUn2PIbZiecuCu8AUpjmDIg+dkP00i"
-    b"rhCVeUOyYqAEbVDGI++DFuLwIGMuEdydBdSAVnLkatACFMvklMtlOxyvSpX6y94V4HAfY3klWdBw4nrQphxm6MllvyCx"
-    b"/pKXpjx2ZyjrFU1cFBpR3NAuKEAjNZ4EHxG8wNQGKEEnkU/DBQRDPm8LNVsxfj8Sioz9kVYUMEcIioG3mmbFLTLR78WF"
-    b"IXLticvgPucwp+WyOHktI9drxmMbhtzGaavG3fGYU1w3EEEHFzUh6PiAqZ21bZFvqqYcpvy3buVQjKvIZjav3WYUC9Ny"
-    b"088BW+C51KFQrvEQe8wtydTc+KQ45PQcea/dZhzmyVbUq5v46SfT1JT/1K0NUIZKwBrjf292mxB0vMvUBloGX20/p+Bx"
-    b"MWs2uIAD66z+b06xNFMeZOIOvtyM/+fg3AuMzXFt7o67AzMQy+FHQLEKU3OXj8ccQvzmu2kKirsYC6IM/VS0wMfsZgFZ"
-    b"lqnFahOAfWo8xh4BwcR/0op5ac3SfHYP+XeZBl2RLzlZVHFtPVQJJ48LCdwFj5DHlozVcnIAbxfOiFj9p/FEIcHYH7NV"
-    b"yAcQwltl5A6jcOAJ8BZXHMpQuTi7EWBZyn9NIS5B3LAPGBpj1cWSEXgsFJkOC9XqsVqwDtrItPpfE4orBIo1xrFmDRSs"
-    b"4NBX4JVQFOyx+CdkNKuMu7Os81Sfvzgoxhz3C+MA8twp8C44FO+Ayc5mtArtvpOlcTNLGRAPHMFgA8XONe4LRbnO43Ra"
-    b"sEFOjTdApSSI4qAe5lqI1rbYLgXe1eUE5TvMfce/JJliyz2TdrdAXtEBQRUVmG6HK/7/PWnRWqtfSyGSX20LEVTTOQAY"
-    b"vcadJENMZmYpRmuCctYWSPKrw8fACSrrvAqA5e/4m402ccn2y8uXrz8KUFRc1AHT7Hnvhz//9cfXr9z/wN9mFaIQhSK3"
-    b"BAAVtKA6AB0TTDnZCAAbMbalyjWehG4VtKjzDn1qBx5gqM48bQTehrvtLOJEACcz/GOpJYpbH5ZT43Ut1r9iA8bU9kqt"
-    b"cW88WoBiT1ocuMzSbLj1AI9tAms2AFmvwDuglq5i8FjyE+ZgA5LZv7OIyxtqQloFj9En/UemEK1NWUG9Y317KMoWgAKz"
-    b"XvgdSaaQ2lGJqf6OOKmApENJUWDM6me+8AfJaBWxVIBZP9acFRW4BzyqoSqAUwCYbLmTviBDKsDMmrCQaVaYmVlTVkzk"
-    b"x8OcVMFkazUHiHoBMGrf78gYUgMWQ7Q6cwwxWe8UQyLDN2RqpsFeZg0VnCwuDkV7FvXABAd9RjLH0Dsae9f+DOyzXmfv"
-    b"L4+dY+Rqf+ZUVJ/lhTo3g6JgRZQnmZQCQBQYvu41H2X2+8OjJ222yPSTzrjy4be99du4WPvny0dPXnEEAKycgrWOBf61"
-    b"ATwqmidJpmMGIAqga54N9zr6pGP33XCBsWhQJpp+1pmnGAYA6qQTB7JWRslW50OzQlF5SXPjg1IAUUWjznt14tR79O28"
-    b"CgDpwD3sacaqkvLfGwCKamukBBsoBYA49b3VCRoV55wT9OvcyGdYs4bMrBoxcy2oQytKUoLJdMwp6jD0JuZgjeRKph7+"
-    b"tz460KqydEn7wAF7/kmG1E8FLYVEfrgEPNrvXhCH6S/6nYxWkVAn+d5+I+DRjmxDTQAKTHXYx2SsgkX2PH/ysp2Aw6BS"
-    b"fcB5YOQeXzJYaSnx8lkAQAWDSA17AeKBCW9lsAYsJmsukHsA4lUwuJRNiwdOZbB+kpGM0RqxGPnzuvAObVlSllQh7DyO"
-    b"Yw4pZ0s15uf+9wfJFGJMKYYQSd4+NTzasyx/C4jHrv+QORn53ZrA5Ns/+Acb/OX25QHFACjN7aqY6cxPe5i+uGgyOAEw"
-    b"yYoHX/X0Ky8+eesJq04EOIdBswJDZ150juGAAuIdGlbFYNopequgT1GvAoh6FQy2xakTtE1WUDgg3gwAAHBJAJ0BKsgA"
-    b"hQA+gTqYSSUjIiEntSsIoBAJQbdvEAfwAZ5uKBmy6JCeOfOAfM/ynqW20P7h+oD9e/Ww9FP+E9QD9nfWo9Qz9uvYA/ZL"
-    b"rKv7H/0vYN/YL//+wB6AG2AeaP+//HfG00FeiKhi78fWkVhvLfUq/xnou5/Pzj/T+wP/Mv7f6YvsZ/Yv2R/1sZxGye+K"
-    b"CNgurlFLd+jd3ptHfdWp/8Y1Xc5QU/p5z6O/ZJOY21zqqxY3kVZpDZMFLdu+LS18UskG9kj5FU3XQkI/NSOHpjw0pTZf"
-    b"Oztz31GVm6Ur3vpmBW+NUrlzKiAbvwIl5JCLvl51NsXe9uVbxCC/6wxSqibJQGnVq7yKQEd8MO08io38tJWUox9jXUAG"
-    b"WZV6afQNGnbHkKpZP/OqlMsiQwj/CPJGzhroOdZxA6GbLK1zhB0zNyiWlg2VeJZfap8XRvzmoNbty1vXcxpywoeuTPV1"
-    b"FmIjRtG+DkjKqxCxRTEmjZulAeLTbPo6M6BqBto27Ovq26vpecDYuWW0YPcmaUWeYyWL8THEjmvXFY43PUrMhA6slMI0"
-    b"Z004/LJWuktUbpX3EI1H4DDoeu9+u9QlDikZlAWYrdA/n455FGs0r6LY/usrY+KGsrWWHsc9ADpTeI4jUylfgE4wLn5B"
-    b"Fp3OXPLzNA/cMWOM3wBU+ceKQrHBC5hZmA9I0ew3vZ75MJSWNEuhhWcYd2lrzpgd/CAb0/r7BcDehnJhpcllzodiUTO4"
-    b"AaUI9E6c/hKRktfUZf78273Pmx5taFMCVS6ZF2e9Z7gkNCAAAP3bYPfPzvH3w8YlP6vtov7AYHGgt1FeIYKNBMTDajVe"
-    b"z/d37zN698/LyObIP+X39QQhvILQmixfJx/eMOv4PIJ3kmKdP5jLgtFujktMjYXv/wPE7Vue+DbkfyQ7BE/bI2oilxXP"
-    b"eeLsokoAc+9yd/YRV664YA2MCvJwtHts3HZtOGW4wVTwtwqo75XPMWpx8ktZb0nelZAnTDzSt+EW+FmFwZTBTMW0Nt2l"
-    b"I9YYuXYc+VuT5cjb5BgRfFarEK36YsNM0camyDU7b35C26p7hLoS+mbumEkKXFsqjkkdUTXltHX7PWrwHOnGY4ZwbFbl"
-    b"NPLfl7mCjgLE8mnIqnKt8kM21H48dajVHSWtxvv0ncVvy0tqmzUR/K2iMu4YSC6hvVRVpw/xT/R+LE7ksoOk7lVO9rVu"
-    b"3KKqRAkWA+xMW+eZz+3OjdQJUHuhAMOdcw7BQI5JN/Nw3qpi5NRlcWJERoSNZZMWznCVg5Hx9ldFXBePNq+mZyPnGOab"
-    b"9LTRKWQzE9x6zNXJsMySY9vZ845Y9vu9ts6/+fLJLw3Gf+iKcVP/D5u004hdxmigRFa+qmrElz505pGQ3CySD+5cycIJ"
-    b"Y2LlXVWIUWVhW/B6oODNw2wswA6/XcQE9zkf0hyipBwZRgfDvfO5k7sbyLOfPvcfozEoX48OtNPV5ymVvc44VRSl49y3"
-    b"zuL8W+5wbbOyyLMNVHz2BjU80QlzVCDwpC5dExnNZsqbPoSsjP/dCcpCUFrGtCw5HQnjq5cMCE7OFiSmGqM665U6F+CQ"
-    b"b59N8eEkJ/XQ5gBNakr/A2fnxqcVDaTfSl0EH+OEaL+yiwamz1FQjGGwLx/6+zZwRbvK5CKkHWkB6pYr6IjUVcJYJNvJ"
-    b"/AQtuvLTaUr0eTKwVnU/vlxMXNNfmQeiDAFwDO8PDMzPrZ5ZN79MuXVL5Y6d8sV/OpC+5XfOuDZcEmGweNW8q3IPMQMs"
-    b"/xmjzuybZ75pVtRxR19pGPJl+3c0b9Vh3PgIWP/w6a9OJw5kbhuLBOK/WCu7pR0nruoLtIhzAUkDcOROhG/VuJ24aH8x"
-    b"FeZ3+/4vd86pCm89WQSsfG1KIWwkYGRctI5O931232n2l2NHoQKezRmpVDXobtq1TN1bkdFfIMbYhrKausGF8BTyCepN"
-    b"P7o5xU2r4scRep0EMEN4ONqTD2dAb1mPkyDDa5wwYtXw2qw7VepH3mWJI+TBcCzAqBIM7KN2p8r4fIubUJ+nprbRU+Ms"
-    b"ohFbq0kmvBs81dHGa0WkHiqME5RmwfAshjj//5g9vu0/eRxdVmuOcmf3z1uchixVL9MaKEGVneG74FGcgVKfGWk4t+dn"
-    b"UPClNDgrbP7eK2pdPFwA8J6lUiUdn5CMN3oTo9J89sO3Y3ml35zO8T/OtWcRHVi1B6qeX00IF6mX4o8VNzB8lofNMDms"
-    b"r79+YDgTFDesCLszqRMI5GuEB9VA7nm/zTYwQMO3SfSgSlwbXyHGFc48aJYQNulk25iZCsAvWcXi5k//ZuWqIUVpI2Bt"
-    b"5FClnWy+XgvmYs2EvVR66w48YcNiIDy8lF3Ww3OvaYSRbmBosaqcWuBexMEWoGOMsjkRVAUuTE7C3sW+7QsfjfvbAhDR"
-    b"Ztg/+LAGrlMBYhuCkN058yozjDRtEEFDBIZfPZbkoAN89mnLh3W9Gg1RiKywzrcWhuC1Ll1JTd565wvuLa9ZgoBvNhLZ"
-    b"BNr/4e8+oom4M3qd+ZM+SQqLR0hHkA5dtvxqg0hheZNs20OAhPjvnuT+4DPHXUsG61CRYuV8zpWcviHoqCTmdER81e/2"
-    b"HdMnrqfqU6jFQUnt0jclU9rgz1LBOQoAPxQIBpHn0lUX0+1WcyceWzPYRT93Oi+fzrneQnZAy2r/JS7F2qwc/ygdvNm4"
-    b"dzTAbHDb8kOHm5m/hC0A6Iyl1esc/YQ9smmx9meMTmgbqXlILbT3yHdGBFf+NZa2i8tQbZbwwKlxfrnC0xQapeXwVwg8"
-    b"hmzvn/vw9NmUU2Sw2Odjn9zm3tdnDcqNpjrIH5+6FRLqPUR12BB3yduotpSt943yUCGSe1k9BhDA6PoIXKL4fCHl+ybP"
-    b"Cbale7tFuAmtVRU4pBHw6RJmJGCXoXNUgwNK4NORo2n25fjpF9D6LpDfNrck8ckIhkzduTBhbsJFDQMp/O1e4y8Od/3B"
-    b"eAFzVdpBuqEglnB/qI4jEi6z0GR2OCShhepkyFDS1RV7LXRIIq4A+GIG8+vx+07yYoRQPnHWkWDcvcF/7Qkq/QJjQ6le"
-    b"tCni4BrMWKoGphV2bxkalthrfQbKQ9Vxhb6c2UyvCgT94iSbdsJIXM8G8c0nIw1i9M1DrUfe+7uUA7u2MNyB+yvj7bF0"
-    b"jFL0R2BiqzbsUlDjb94N3pc6+5ZVYblBlW9AzWzc0NTMmCms6Mz6i2t8vJoKRlGS3WLoa4FikaNf2Oux1yXiOCWzzXtd"
-    b"SvPxmsLhvJTBxI7k8bFXnFY0SelHDNKfVlOYoBXn+Mau114/Ve7xAq46mjPhO3o11j6P03CnY3AX+pkJ2YKZoTmH9t3X"
-    b"RJaAvY1wNgeausEqVJL3hunXSzB+3I0bNXPpkPveKLf9RQ7y9Sfs5RdTo1M13uZh6pK3Jm1yX2jVEk6c3imFFyGMV9Ec"
-    b"x+nX5aROfyjUBSZePlLSRZ3I6WDfq9t9SrHj+R2VJAT0wfZXYZ1vF4/uY49aX0LyddUoHOA9GRt9VWonqSYfXHerdJR7"
-    b"JkHi+BY8o8pMbDW9aVCuDz0PTVp/JTEA61Q1TR6TZFK0MDoTJL37IW/CdmZ7y36BjArUmXqtdCN3p+JMO39rB3ZX/0gC"
-    b"6FHDoDkdIYc+bazTDiC/XqHQyduvbHApe1xypRTxbK22+ryYwodqK2RD5txVKASTrAzHBtrXcanyXYYoysynCYl3r78P"
-    b"tm9WoYe5o8hnYs+sw3Y80adcfsGiG4jyo66REX4vRQzNDgkOzOklhjCj6Cg8lYSj/aQbzdXpzDgjK1FfpU/0r2UTHTGU"
-    b"+ZhPwjRd7FGHdssI3/Dwx0gs8HYFJDk4YS8j2ncewzVuuPiOOoA5v8JwGHApu8DX2qehvX3/002kSHk7mfYUhhOszLGJ"
-    b"XTPwsFXAC3fzJ2W12+zwLLtMlb/rgzGfyWblAfgRd+Yo6YOdhPLE2bNpJA9TbrXxkGZScMKTSCxPDP+QHblRgpPKNGNw"
-    b"KT/O2fBCj0/Syn8jT/XN3fBTU2dL52atZLOw9jDgQstOi9Tj6frd8YojPcPorbWf18kDaN5HcXbaXfOGYRLhKbdDN4j0"
-    b"Mn2hIdWzAjD2mXFmjklEHwKPM9iPTtam4B5jHHkQnVMX1KXHMRa4v6Xo4lAPJpqaHak3HOETBPvnugrHzkGgsunOvbrE"
-    b"dQysp9/yhMFEb8JxTlvnUAyJITTpCsvq1gGNkfcs/6ekz0rpbgAAAA45FLfA69ZoItUjy0imjfqT5pHgRFXqDXGdy0wt"
-    b"zMQFd7PLCoYnQM+dCv3j7KMGpPxbFz88KimfG9Lvvb6IbO2UqY9jEPh4DHfp9iFCq6h0tmwU1CKzxw9rZqcW1umZD8+k"
-    b"k1bXq7mLJ5RpbOO27DJxwfPg08bIK/W2kXGZ4pgpFua4gWHD/9IlDs4AAA=="
-)
+LEVELS = ["Grade 7", "High school", "College", "Graduate"]
+
+# Fixed schematic sequences (no letter repeats its neighbor in SEQ_12)
+SEQ_12 = list("MKTLVAGPRSDF")
+# 20-letter sequences for s02
+SEQ_20 = list("MKTLVAGPRSDFWYHNEQIC")
+# Unrelated 20-letter chain matching literally 1 of 20 spots (index 6 == 'G')
+UNREL_20 = list("ACDEFHGTQWIKLMNRSTVY")
+# Verify exactly 1 match
+assert sum(a == b for a, b in zip(SEQ_20, UNREL_20)) == 1
+# Related 20-letter chain matching literally 12 of 20 spots
+REL_20 = list("MKTLIAGPYSDNRYCKEQVR")
+assert sum(a == b for a, b in zip(SEQ_20, REL_20)) == 12
+AA_20 = list("ACDEFGHIKLMNPQRSTVWY")
 
 
-def pt(x, y):
-    return np.array([x, y, 0.0])
-
-
-def label(text, x, y, color=TEXT, size=30, **kwargs):
-    return T(text, size, color, **kwargs).move_to(pt(x, y))
-
-
-def panel(w, h, x, y, fill=WELL, edge=EDGE, stroke=2):
-    return RoundedRectangle(
-        width=w, height=h, corner_radius=0.16,
-        stroke_color=edge, stroke_width=stroke,
-        fill_color=fill, fill_opacity=1,
-    ).move_to(pt(x, y))
-
-
-def workbench():
-    return panel(12.95, 6.95, 0, 0, BOARD)
-
-
-def filled_label(text, x, y, color, size=30, pad=0.20):
-    badge = boxed_label(text, color, size=size, pad=pad, fill_opacity=1, stroke=0)
-    badge.label.set_color(BG)
-    return badge.move_to(pt(x, y))
-
-
-def path(points, color=GREY, width=5):
-    line = VMobject(stroke_color=color, stroke_width=width)
-    return line.set_points_as_corners([pt(x, y) for x, y in points])
-
-
-def bracket(left, right, y, caps, color=YELLOW):
-    return path([(left, y + caps), (left, y), (right, y), (right, y + caps)], color, 4)
-
-
-def position(i, left=TRACK_LEFT, width=TRACK_WIDTH, count=IDENTITY_COLUMNS):
-    return left + (i + 0.5) * width / count
-
-
-def sequence_track(y, color, *, left=TRACK_LEFT, width=TRACK_WIDTH, count=IDENTITY_COLUMNS,
-                   height=0.60, empty=False):
-    rail = panel(width + 0.13, height + 0.18, left + width / 2, y, WELL, EDGE, 1.5)
-    cells = VGroup(*[
-        Rectangle(
-            width=width / count * 0.76, height=height * (0.84 + (i * 7 % 5) * 0.035),
-            fill_color=color, fill_opacity=0.66 + (i * 13 % 7) * 0.045, stroke_width=0,
-        ).move_to(pt(position(i, left, width, count), y))
-        for i in range(count)
-    ]) if not empty else VGroup()
-    return rail, cells
-
-
-def aligned_pair():
-    human = sequence_track(TOP, BLUE)
-    mould = sequence_track(SECOND, TEAL)
-    names = VGroup(filled_label("Human LIS1", -4.83, TOP, BLUE, pad=0.16),
-                   label("Mould nudF", -4.8, SECOND, TEAL))
-    return human, mould, names
-
-
-def match_ticks():
-    return VGroup(*[
-        Line(pt(position(i), SECOND + 0.30), pt(position(i), TOP - 0.30),
-             color=YELLOW, stroke_width=4) for i in MATCHES
-    ])
-
-
-def filament(x, y, width):
-    """Cross section of one mould filament with its nuclei clustered together."""
-    shell = panel(width, 0.86, x, y, "#22545B", TEAL, 3)
-    nuclei = VGroup(*[
-        Dot(pt(x + width * dx, y + dy), radius=0.115, color=YELLOW)
-        for dx, dy in ((0.04, -0.11), (0.10, 0.16), (0.17, -0.04), (0.24, 0.13), (0.29, -0.14))
-    ])
-    return VGroup(shell, nuclei)
-
-
-def hook_picture():
-    human, _, names = aligned_pair()
-    empty, _ = sequence_track(SECOND, GREY, empty=True)
-    brain = ImageMobject(np.array(Image.open(BytesIO(b64decode(BRAIN_IMAGE))).convert("RGBA")))
-    brain.set_width(2.22).move_to(pt(5.23, 1.88))
-    brain_name = label("smooth\nhuman brain", 5.25, 0.67, BLUE, 28)
-    culture = filament(3.98, -1.83, 3.94)
-    culture_name = filled_label("Aspergillus nidulans", 3.98, -2.79, TEAL, 29, 0.16)
-    query = label("?", 0.35, 1.10, YELLOW, 48)
-    link = VGroup(
-        Line(pt(0.35, 1.56), pt(0.35, 1.43), color=YELLOW, stroke_width=4),
-        Line(pt(0.35, 0.77), pt(0.35, 0.64), color=YELLOW, stroke_width=4),
+# ------------------------------------------------------------------
+# Shared helpers
+# ------------------------------------------------------------------
+def level_badge(level_index=0):
+    """Mini HopLadder in the top-left corner inside x -6.3..-3.6, y 1.7..3.5.
+    Four rungs (Grade 7 at bottom, Graduate at top). Current rung in GOLD with Hex on top.
+    """
+    x_lad = -5.92
+    y_bot = 2.02
+    spacing = 0.42
+    half = 0.22
+    top = y_bot + 3 * spacing
+    rails = VGroup(
+        Line([x_lad - half, y_bot - 0.14, 0], [x_lad - half, top + 0.14, 0], color=TEXT, stroke_width=2.6),
+        Line([x_lad + half, y_bot - 0.14, 0], [x_lad + half, top + 0.14, 0], color=TEXT, stroke_width=2.6),
     )
-    unknown = label("?", -4.8, SECOND, TEAL, 40)
-    return (*human, names[0], empty, brain, brain_name, culture, culture_name, query, link, unknown)
+    rungs = VGroup(*[
+        Line([x_lad - half, y_bot + i * spacing, 0], [x_lad + half, y_bot + i * spacing, 0],
+             color=TEXT, stroke_width=3.2)
+        for i in range(4)
+    ])
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
+    gold_rung = Line(
+        [x_lad - half * 0.85, y_bot + level_index * spacing, 0],
+        [x_lad + half * 0.85, y_bot + level_index * spacing, 0],
+        color=GOLD, stroke_width=5.0,
+    )
+    gold_rung.set_cap_style(CapStyleType.ROUND)
+    gold_rung.layout_ok = True
+    hex_m = hex_mascot(0.40)
+    hex_m.move_to([x_lad, y_bot + level_index * spacing + hex_m.height / 2 + 0.03, 0])
+    hex_m.layout_ok = True
+    label = T(LEVELS[level_index], size=32, color=GOLD, weight=BOLD)
+    label.move_to([x_lad + half + 0.18, y_bot + 1.5 * spacing, 0], aligned_edge=LEFT)
+    g = VGroup(rails, rungs, gold_rung, hex_m, label)
+    g.rails = rails
+    g.rungs = rungs
+    g.gold = gold_rung
+    g.hex = hex_m
+    g.label = label
+    g.x_lad = x_lad
+    g.y_bot = y_bot
+    g.spacing = spacing
+    g.half = half
+    return g
 
 
-class S01Hook(SpokenScene):
+def hop_badge(scene, badge, new_index, run_time=0.6):
+    """Hex hops up one rung on the level badge; gold moves; label cleanly swaps (no stacking); brief pop."""
+    target_y = badge.y_bot + new_index * badge.spacing
+    old_label = badge.label
+    new_label = T(LEVELS[new_index], size=32, color=GOLD, weight=BOLD)
+    new_label.move_to([badge.x_lad + badge.half + 0.18, badge.y_bot + 1.5 * badge.spacing, 0], aligned_edge=LEFT)
+    target_hex = np.array([badge.x_lad, target_y + badge.hex.height / 2 + 0.03, 0])
+    target_gold = np.array([badge.x_lad, target_y, 0])
+    # First move Hex & gold while fading out old label completely
+    scene.play(
+        badge.hex.animate(path_arc=-1.1).move_to(target_hex),
+        badge.gold.animate.move_to(target_gold),
+        FadeOut(old_label, run_time=run_time * 0.45),
+        run_time=run_time * 0.65,
+        rate_func=smooth,
+    )
+    badge.remove(old_label)
+    scene.remove(old_label)
+    badge.add(new_label)
+    badge.label = new_label
+    scene.play(FadeIn(new_label, run_time=run_time * 0.35))
+    badge.hex.layout_ok = True
+    badge.gold.layout_ok = True
+    # Single subtle scale pop back to 1.0
+    anchor = badge.get_center().copy()
+    scene.play(
+        badge.animate.scale(1.16, about_point=anchor),
+        run_time=0.14,
+        rate_func=there_and_back,
+    )
+
+
+def seq_tiles(letters, color=UNKNOWN_COL, tile_w=0.56, tile_h=0.56, gap=0.06, font_size=26, fill_opacity=0.18):
+    """Horizontal ribbon of single-letter tiles with exact slot spacing."""
+    row = VGroup()
+    for ch in letters:
+        box = RoundedRectangle(
+            corner_radius=0.08, width=tile_w, height=tile_h,
+            stroke_color=color, stroke_width=2.2,
+            fill_color=color, fill_opacity=fill_opacity,
+        )
+        txt = M(ch, size=font_size, color=TEXT if ch != "-" else color)
+        txt.move_to(box)
+        tile = VGroup(box, txt)
+        tile.box = box
+        tile.txt = txt
+        tile.letter = ch
+        row.add(tile)
+    row.arrange(RIGHT, buff=gap)
+    return row
+
+
+def make_cell_dish(radius=1.05):
+    """Schematic flat round cell-culture dish with glowing cell ovals (no hands or people)."""
+    outer = Circle(radius=radius, color=TEXT, stroke_width=3.2, fill_color="#102028", fill_opacity=0.85)
+    inner = Circle(radius=radius * 0.88, color=UNKNOWN_COL, stroke_width=1.8, fill_color=UNKNOWN_COL, fill_opacity=0.08)
+    rng = np.random.default_rng(7)
+    cells = VGroup()
+    coords = [(-0.36, 0.25), (0.30, 0.34), (-0.12, -0.35), (0.42, -0.18), (-0.48, -0.12), (0.04, 0.06)]
+    for cx, cy in coords:
+        c = Ellipse(
+            width=rng.uniform(0.28, 0.42), height=rng.uniform(0.18, 0.26),
+            color=UNKNOWN_COL, stroke_width=2.0,
+            fill_color=UNKNOWN_COL, fill_opacity=0.35,
+        ).rotate(rng.uniform(-0.8, 0.8)).move_to([cx * radius, cy * radius, 0])
+        nuc = Dot(c.get_center(), radius=0.035, color=TEXT)
+        cells.add(VGroup(c, nuc))
+    dish = VGroup(outer, inner, cells)
+    dish.cells = cells
+    return dish
+
+
+def make_match_bars(top_row, bot_row, color=MATCH_COL, stroke_width=4.0):
+    """Vertical match indicator bars placed between two aligned tile rows."""
+    bars = VGroup()
+    for t_tile, b_tile in zip(top_row, bot_row):
+        x = (t_tile.get_x() + b_tile.get_x()) / 2
+        y_top = t_tile.get_bottom()[1] - 0.03
+        y_bot = b_tile.get_top()[1] + 0.03
+        if t_tile.letter == b_tile.letter and t_tile.letter != "-":
+            ln = Line([x, y_top, 0], [x, y_bot, 0], color=color, stroke_width=stroke_width)
+            ln.layout_ok = True
+        else:
+            ln = Line([x, y_top, 0], [x, y_bot, 0], color=BG, stroke_width=0.01, stroke_opacity=0.0)
+            ln.layout_ok = True
+        bars.add(ln)
+    return bars
+
+
+def make_predict_world(with_badge=True, fill_hit_b=False, show_dims=False):
+    """Shared builder for s07_col_predict, s08_pause, and s09_col_answer."""
+    g = VGroup()
+    if with_badge:
+        badge = level_badge(2)
+        g.add(badge)
+    else:
+        badge = None
+
+    bar_w = 10.6
+    bar_h = 0.68
+    bar_x = 0.0
+    teal_y = 0.22
+
+    # Full 100-letter TEAL unknown protein bar
+    teal_rect = RoundedRectangle(
+        corner_radius=0.08, width=bar_w, height=bar_h,
+        stroke_color=UNKNOWN_COL, stroke_width=3.0,
+        fill_color=UNKNOWN_COL, fill_opacity=0.22,
+    ).move_to([bar_x, teal_y, 0])
+    teal_lab = T("Unknown protein: 100 letters", size=28, color=UNKNOWN_COL, weight=BOLD)
+    teal_lab.next_to(teal_rect, UP, buff=0.14).align_to(teal_rect, RIGHT)
+
+    left_x = teal_rect.get_left()[0]
+    unit = bar_w / 100.0
+
+    # Subtle 10-letter ruler ticks along bottom edge of TEAL
+    ruler = VGroup()
+    for k in range(0, 101, 10):
+        tx = left_x + k * unit
+        tk = Line([tx, teal_rect.get_bottom()[1], 0], [tx, teal_rect.get_bottom()[1] - 0.08, 0],
+                  color=TEXT, stroke_width=1.8)
+        tk.layout_ok = True
+        ruler.add(tk)
+
+    # Hit A: literally 10% width (10 letters), 8 distinct GREEN match ticks
+    a_start = 18
+    a_w = 10 * unit
+    a_y = 1.48
+    a_rect = RoundedRectangle(
+        corner_radius=0.06, width=a_w, height=bar_h,
+        stroke_color=NEUTRAL, stroke_width=2.8,
+        fill_color=NEUTRAL, fill_opacity=0.14,
+    ).move_to([left_x + (a_start + 5) * unit, a_y, 0])
+    a_tick_idx = [0, 1, 2, 4, 5, 6, 8, 9]  # exactly 8 of 10
+    a_ticks = VGroup(*[
+        Line(
+            [left_x + (a_start + i + 0.5) * unit, a_rect.get_bottom()[1] - 0.02, 0],
+            [left_x + (a_start + i + 0.5) * unit, teal_rect.get_top()[1] + 0.02, 0],
+            color=MATCH_COL, stroke_width=3.2,
+        )
+        for i in a_tick_idx
+    ])
+    for ln in a_ticks:
+        ln.layout_ok = True
+    a_lab = VGroup(
+        T("Hit A: 8 / 10", size=26, color=TEXT, weight=BOLD),
+        M("E-value = 2", size=24, color=TEXT),
+    ).arrange(DOWN, buff=0.06, aligned_edge=LEFT).next_to(a_rect, RIGHT, buff=0.28)
+
+    # Hit B: literally 100% width (100 letters), 35 distinct GREEN match ticks
+    b_y = -1.08
+    b_rect = RoundedRectangle(
+        corner_radius=0.08, width=bar_w, height=bar_h,
+        stroke_color=(REL_COL if fill_hit_b else NEUTRAL),
+        stroke_width=2.8,
+        fill_color=(REL_COL if fill_hit_b else NEUTRAL),
+        fill_opacity=(0.30 if fill_hit_b else 0.14),
+    ).move_to([bar_x, b_y, 0])
+    rng = np.random.default_rng(42)
+    b_tick_idx = sorted(rng.choice(100, size=35, replace=False).tolist())
+    b_ticks = VGroup(*[
+        Line(
+            [left_x + (i + 0.5) * unit, b_rect.get_top()[1] + 0.02, 0],
+            [left_x + (i + 0.5) * unit, teal_rect.get_bottom()[1] - 0.10, 0],
+            color=MATCH_COL, stroke_width=2.8,
+        )
+        for i in b_tick_idx
+    ])
+    for ln in b_ticks:
+        ln.layout_ok = True
+    b_lab = VGroup(
+        T("Hit B: 35 / 100", size=26, color=TEXT, weight=BOLD),
+        M("E-value < 10⁻⁶", size=24, color=TEXT),
+    ).arrange(DOWN, buff=0.06, aligned_edge=LEFT).next_to(b_rect, DOWN, buff=0.16).align_to(b_rect, LEFT)
+
+    tag = scope_tag("schematic example", size=24, color=DB_GREY)
+
+    g.add(teal_rect, teal_lab, ruler, a_rect, a_ticks, a_lab, b_rect, b_ticks, b_lab, tag)
+    g.badge = badge
+    g.teal_rect = teal_rect
+    g.teal_lab = teal_lab
+    g.a_rect = a_rect
+    g.a_ticks = a_ticks
+    g.a_lab = a_lab
+    g.b_rect = b_rect
+    g.b_ticks = b_ticks
+    g.b_lab = b_lab
+    g.tag = tag
+    g.left_x = left_x
+    g.unit = unit
+    g.b_y = b_y
+    return g
+
+
+# =============================================================================
+# s00_g7_hook (8.925 s) — NO level badge
+# =============================================================================
+class S00G7Hook(SpokenScene):
     def construct(self):
-        rail, cells, name, empty, brain, brain_name, culture, culture_name, query, link, unknown = hook_picture()
-        brain.scale(0.72)
-        self.add(workbench(), rail, empty, culture[0])
-        self.at("how can a mold")
-        self.play(FadeIn(culture[1]), run_time=0.7)
-        self.at("reveal what an")
-        self.play(FadeIn(cells), FadeIn(brain), run_time=1.15)
-        self.at("human brain protein")
-        self.play(FadeIn(query), Create(link), FadeIn(unknown), run_time=1.3)
-        self.at("a gene called")
-        self.play(FadeIn(name), run_time=1.1)
-        self.at("children with smooth brains")
-        self.play(brain.animate.scale(1 / 0.72), run_time=0.94)
-        self.play(FadeIn(brain_name), run_time=1.15)
-        self.at("reading its amino acid")
-        full_track = bracket(TRACK_LEFT, TRACK_LEFT + TRACK_WIDTH, 2.49, -0.12, BLUE)
-        letters = VGroup(*[
-            filled_label(letter, -5.5 + i * 0.78, -1.83, BLUE, 32, 0.19)
-            for i, letter in enumerate("VLNAQFTG")
-        ])
-        self.play(Create(full_track), LaggedStart(*(FadeIn(tile) for tile in letters), lag_ratio=0.14),
-                  run_time=2.10)
-        self.at("reveal its job")
-        self.play(FadeOut(full_track), FadeOut(letters), run_time=0.7)
-        self.at("the clue came from")
-        self.play(FadeIn(culture_name), empty.animate.set_stroke(TEAL, width=2.5).set_fill("#27535B"),
-                  run_time=1.6)
+        dish = make_cell_dish(1.15).move_to([-4.6, 0.0, 0])
+        dish_lab = T("cell sample", size=28, color=UNKNOWN_COL).next_to(dish, DOWN, buff=0.25)
+        self.play(FadeIn(dish, scale=0.92), FadeIn(dish_lab), run_time=0.8)
+
+        # Pull-out lifts one long TEAL horizontal ribbon of 12 single-letter tiles to center
+        self.at("unknown protein")
+        ribbon = seq_tiles(SEQ_12, color=UNKNOWN_COL, tile_w=0.68, tile_h=0.68, gap=0.08, font_size=30)
+        ribbon.move_to([0.45, 0.3, 0])
+        # Horizontal connector from the shrunk dish's right rim to the ribbon's left edge
+        dish_end_right = np.array([-5.3 + 1.15 * 0.68, 0.3, 0])
+        connector = Line(dish_end_right, ribbon.get_left(), color=UNKNOWN_COL, stroke_width=3.0)
+        connector.layout_ok = True
+        self.play(
+            dish.animate.scale(0.68).move_to([-5.3, 0.3, 0]),
+            dish_lab.animate.scale(0.85).move_to([-5.3, -0.78, 0]),
+            Create(connector),
+            LaggedStart(*[FadeIn(t, shift=RIGHT * 0.3) for t in ribbon], lag_ratio=0.07),
+            run_time=1.3,
+        )
+
+        # Letters step into focus on "string of letters"
+        self.at("string of letters")
+        unknown_lab = T("unknown protein (schematic)", size=28, color=UNKNOWN_COL).next_to(ribbon, UP, buff=0.28)
+        self.play(
+            FadeIn(unknown_lab),
+            LaggedStart(*[t.box.animate.set_fill(opacity=0.35) for t in ribbon], lag_ratio=0.05),
+            run_time=1.0,
+        )
+
+        # Bold '?' chip appears beside the TEAL ribbon on the question
+        self.at("how can scientists")
+        q_chip = RoundedRectangle(
+            corner_radius=0.18, width=1.1, height=1.1,
+            stroke_color=AMBER, stroke_width=4.0,
+            fill_color=AMBER, fill_opacity=0.20,
+        ).next_to(ribbon, DOWN, buff=0.55).shift(LEFT * 1.6)
+        q_mark = T("?", size=56, color=AMBER, weight=BOLD).move_to(q_chip)
+        q_group = VGroup(q_chip, q_mark)
+        q_text = T("relatives?  job?", size=34, color=TEXT, weight=BOLD).next_to(q_chip, RIGHT, buff=0.38)
+        self.play(FadeIn(q_group, scale=0.8), FadeIn(q_text, shift=RIGHT * 0.15), run_time=0.7)
+        # Keep gentle tile focus highlight sweeping across once during question
+        self.play(
+            LaggedStart(*[t.animate.shift(UP * 0.08) for t in ribbon], lag_ratio=0.05),
+            run_time=0.7,
+        )
+        self.play(
+            LaggedStart(*[t.animate.shift(DOWN * 0.08) for t in ribbon], lag_ratio=0.05),
+            run_time=0.7,
+        )
         self.finish()
 
 
-class S02Title(TitleCard):
+# =============================================================================
+# s01_title (2.0 s) — Standard TitleCard
+# =============================================================================
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
     TITLE = "Sequence Alignment and Homology Search"
-    LESSON = "Sequence alignment and homology search"
 
+
+# =============================================================================
+# s02_g7_analogy (20.425 s) — Level badge: Grade 7
+# =============================================================================
+class S02G7Analogy(SpokenScene):
     def construct(self):
-        bench = workbench()
-        picture = Group(*hook_picture())
-        picture[3].set_stroke(TEAL, width=2.5).set_fill("#27535B")
-        self.add(bench, picture)
-        title = fit_text(self.TITLE, max_w=11.4, size=49, min_size=34, font=TITLE_FONT)
-        title.move_to(pt(0, -0.02))
-        self.play(FadeOut(picture), bench.animate.set_fill(WELL), run_time=0.20)
-        self.play(FadeIn(title), run_time=0.28)
-        self.wait(1.04)
-        self.play(FadeOut(title), run_time=0.28)
-        self.play(FadeIn(picture), bench.animate.set_fill(BOARD), run_time=0.20)
+        badge = level_badge(0)
+        self.add(badge)
+
+        ribbon = seq_tiles(SEQ_12, color=UNKNOWN_COL, tile_w=0.62, tile_h=0.62, gap=0.07, font_size=28)
+        ribbon.move_to([1.0, 2.35, 0])
+        title = T("sequence alignment & homology search", size=30, color=TEXT, weight=BOLD)
+        title.move_to([0.9, 1.55, 0])
+        self.play(FadeIn(ribbon), FadeIn(title), run_time=0.6)
+
+        self.at("hunt for shared ancestry")
+        sub = T("shared ancestry", size=26, color=REL_COL, weight=BOLD).next_to(title, DOWN, buff=0.14)
+        self.play(FadeIn(sub, shift=UP * 0.08), run_time=0.5)
+
+        # Two flat text pages (TEAL and BLUE) slide side by side and highlight shared words GREEN
+        self.at("hand")
+        p1_box = RoundedRectangle(corner_radius=0.10, width=3.9, height=2.2,
+                                  stroke_color=UNKNOWN_COL, stroke_width=2.8, fill_color=UNKNOWN_COL, fill_opacity=0.12)
+        p1_lines = VGroup(
+            T("2 cups flour", size=26, color=MATCH_COL, weight=BOLD),
+            T("1 tsp salt", size=26, color=TEXT),
+            T("bake 30 min", size=26, color=MATCH_COL, weight=BOLD),
+        ).arrange(DOWN, buff=0.22, aligned_edge=LEFT).move_to(p1_box)
+        p1 = VGroup(p1_box, p1_lines).move_to([-2.4, -0.55, 0])
+
+        p2_box = RoundedRectangle(corner_radius=0.10, width=3.9, height=2.2,
+                                  stroke_color=REL_COL, stroke_width=2.8, fill_color=REL_COL, fill_opacity=0.12)
+        p2_lines = VGroup(
+            T("2 cups flour", size=26, color=MATCH_COL, weight=BOLD),
+            T("1 tsp sea salt", size=26, color=TEXT),
+            T("bake 30 min", size=26, color=MATCH_COL, weight=BOLD),
+        ).arrange(DOWN, buff=0.22, aligned_edge=LEFT).move_to(p2_box)
+        p2 = VGroup(p2_box, p2_lines).move_to([2.4, -0.55, 0])
+
+        p_tag = T("hand-copied recipes (analogy)", size=24, color=DB_GREY).move_to([0.0, -2.05, 0])
+        self.play(FadeIn(p1, shift=RIGHT * 0.25), FadeIn(p2, shift=LEFT * 0.25), FadeIn(p_tag), run_time=0.9)
+
+        # Morph into two 20-letter schematic protein tracks + compact 20-letter alphabet strip
+        self.at("20 amino")
+        teal_20 = seq_tiles(SEQ_20, color=UNKNOWN_COL, tile_w=0.47, tile_h=0.52, gap=0.04, font_size=22)
+        teal_20.move_to([0.0, 0.35, 0])
+        aa_strip = seq_tiles(AA_20, color=TEXT, tile_w=0.44, tile_h=0.42, gap=0.04, font_size=22, fill_opacity=0.08)
+        aa_strip.move_to([0.0, -1.65, 0])
+        aa_lab = T("20 amino-acid letters", size=24, color=TEXT).next_to(aa_strip, DOWN, buff=0.14)
+        self.play(
+            FadeOut(p1), FadeOut(p2), FadeOut(p_tag), FadeOut(ribbon), FadeOut(sub),
+            FadeIn(teal_20),
+            LaggedStart(*[FadeIn(t, shift=UP * 0.08) for t in aa_strip], lag_ratio=0.04),
+            FadeIn(aa_lab),
+            run_time=1.3,
+        )
+
+        # Random unrelated GRAY track aligns under TEAL: literally 1 of 20 GREEN
+        self.at("random chains match")
+        unrel_20 = seq_tiles(UNREL_20, color=DB_GREY, tile_w=0.47, tile_h=0.52, gap=0.04, font_size=22)
+        unrel_20.move_to([0.0, -0.58, 0])
+        unrel_bars = make_match_bars(teal_20, unrel_20, color=MATCH_COL, stroke_width=4.5)
+        unrel_tag = T("1 in 20, schematic", size=26, color=MATCH_COL, weight=BOLD).next_to(unrel_20, DOWN, buff=0.22)
+        self.play(
+            FadeOut(aa_strip), FadeOut(aa_lab),
+            FadeIn(unrel_20, shift=UP * 0.15),
+            run_time=0.6,
+        )
+        # Highlight the single matching column (index 6, letter 'G')
+        self.play(
+            Create(unrel_bars),
+            teal_20[6].box.animate.set_stroke(MATCH_COL, 3.2),
+            unrel_20[6].box.animate.set_stroke(MATCH_COL, 3.2).set_fill(MATCH_COL, 0.30),
+            FadeIn(unrel_tag),
+            run_time=0.7,
+        )
+
+        # Swap GRAY for BLUE related track: literally 12 of 20 GREEN + shared ancestor branch
+        self.at("far more matches")
+        rel_20 = seq_tiles(REL_20, color=REL_COL, tile_w=0.47, tile_h=0.52, gap=0.04, font_size=22)
+        rel_20.move_to([0.0, -0.58, 0])
+        rel_bars = make_match_bars(teal_20, rel_20, color=MATCH_COL, stroke_width=4.5)
+        rel_tag = T("many matches, schematic (12 / 20)", size=26, color=MATCH_COL, weight=BOLD).move_to([0.0, -1.42, 0])
+        # Branching link connecting TEAL and BLUE on the right side
+        rx = teal_20.get_right()[0] + 0.18
+        yt = teal_20.get_y()
+        yb = rel_20.get_y()
+        ym = (yt + yb) / 2
+        branch = VGroup(
+            Line([rx, yt, 0], [rx + 0.35, yt, 0], color=MATCH_COL, stroke_width=3.0),
+            Line([rx, yb, 0], [rx + 0.35, yb, 0], color=MATCH_COL, stroke_width=3.0),
+            Line([rx + 0.35, yt, 0], [rx + 0.35, yb, 0], color=MATCH_COL, stroke_width=3.0),
+            Line([rx + 0.35, ym, 0], [rx + 0.58, ym, 0], color=MATCH_COL, stroke_width=3.0),
+        )
+        anc_lab = T("shared\nancestor", size=24, color=MATCH_COL, weight=BOLD).next_to(branch, RIGHT, buff=0.14)
+        # Keep right side inside frame
+        if anc_lab.get_right()[0] > 6.35:
+            shift_x = anc_lab.get_right()[0] - 6.25
+            for mob in (teal_20, rel_20, rel_bars, branch, anc_lab, unrel_20, unrel_bars):
+                mob.shift(LEFT * shift_x)
+
+        match_anims = []
+        for i, (a, b) in enumerate(zip(SEQ_20, REL_20)):
+            if a == b:
+                match_anims.append(teal_20[i].box.animate.set_stroke(MATCH_COL, 3.0).set_fill(MATCH_COL, 0.25))
+                match_anims.append(rel_20[i].box.animate.set_stroke(MATCH_COL, 3.0).set_fill(MATCH_COL, 0.28))
+            else:
+                match_anims.append(teal_20[i].box.animate.set_stroke(UNKNOWN_COL, 2.2).set_fill(UNKNOWN_COL, 0.18))
+        self.play(
+            FadeOut(unrel_20), FadeOut(unrel_bars), FadeOut(unrel_tag),
+            FadeIn(rel_20), Create(rel_bars),
+            *match_anims,
+            FadeIn(rel_tag), Create(branch), FadeIn(anc_lab),
+            run_time=1.0,
+        )
+        self.finish()
 
 
-def motor(x, y, scale=1.0, cargo=True):
-    """A schematic motor with two feet and a tethered nucleus."""
-    body = panel(0.87, 0.44, 0, 0, "#235063", BLUE, 2.5)
-    feet = VGroup(
-        path([(-0.26, -0.19), (-0.39, -0.37), (-0.55, -0.37)], BLUE, 5),
-        path([(0.25, -0.19), (0.35, -0.37), (0.51, -0.37)], BLUE, 5),
-    )
-    tether = Line(pt(0, 0.22), pt(0, 0.47), color=GREY, stroke_width=4)
-    nucleus = Circle(
-        radius=0.31, fill_color="#9A7828", fill_opacity=1, stroke_color=YELLOW, stroke_width=3,
-    ).move_to(pt(0, 0.76))
-    contents = (feet, tether, nucleus, body) if cargo else (feet, body)
-    return VGroup(*contents).scale(scale, about_point=ORIGIN).shift(pt(x, y))
-
-
-def motor_stage():
-    mould = filament(-3.89, -1.85, 3.58)
-    mutant = label("nud mutant: nuclei bunched", -3.69, -2.54, TEAL, 28)
-    parts = label("other nud genes = dynein parts", -3.42, -3.02, TEXT, 28)
-    rail = VGroup(
-        Line(pt(-0.72, -2.18), pt(5.65, -2.18), color=TEAL, stroke_width=5),
-        Line(pt(-0.72, -2.34), pt(5.65, -2.34), color=TEAL, stroke_width=5),
-    )
-    rail_name = label("microtubule", 4.48, -2.63, TEAL, 28)
-    drive_name = label("cytoplasmic dynein motor", 2.85, -3.07, BLUE, 28)
-    return mould, mutant, parts, rail, rail_name, drive_name
-
-
-def partner_arrow():
-    route = path([(4.11, TOP), (5.83, TOP), (5.83, -1.81)], YELLOW, 4)
-    tip = Arrow(pt(5.84, -1.81), pt(4.60, -1.81), buff=0, color=YELLOW, stroke_width=4,
-                max_tip_length_to_length_ratio=0.18)
-    note = label("inferred partner (to be tested)", 0.84, -0.62, YELLOW, 29)
-    return VGroup(route, tip), note
-
-
-class S03Align(SpokenScene):
+# =============================================================================
+# s03_hs_gaps (16.1 s) — Badge hops Grade 7 -> High school
+# =============================================================================
+class S03HsGaps(SpokenScene):
     def construct(self):
-        human, mould, names = aligned_pair()
-        hook = hook_picture()
-        hook[3].set_stroke(TEAL, width=2.5).set_fill("#27535B")
-        carry = Group(*hook[3:])
-        self.add(workbench(), *human, names[0], carry)
-        self.play(FadeOut(carry), run_time=0.48)
-        self.at("align two protein")
-        lower = VGroup(*mould).shift(RIGHT * 0.95)
-        self.play(FadeIn(lower), run_time=1.1)
-        self.at("position by position")
-        self.play(lower.animate.shift(LEFT * 0.95), run_time=1.55)
+        badge = level_badge(0)
+        self.add(badge)
+
+        tile_w, tile_h, gap = 0.72, 0.72, 0.10
+        step = tile_w + gap
+        top_row = seq_tiles(SEQ_12, color=UNKNOWN_COL, tile_w=tile_w, tile_h=tile_h, gap=gap, font_size=30)
+        top_row.move_to([0.0, 0.70, 0])
+        bot_row = seq_tiles(SEQ_12, color=REL_COL, tile_w=tile_w, tile_h=tile_h, gap=gap, font_size=30)
+        bot_row.move_to([0.0, -0.58, 0])
+        bars = make_match_bars(top_row, bot_row, color=MATCH_COL, stroke_width=5.0)
+        top_lab = T("original", size=24, color=UNKNOWN_COL, weight=BOLD).next_to(top_row, LEFT, buff=0.22)
+        bot_lab = T("copy", size=24, color=REL_COL, weight=BOLD).next_to(bot_row, LEFT, buff=0.22)
+        # Shift group slightly right so left labels stay well inside frame
+        grp = VGroup(top_row, bot_row, bars, top_lab, bot_lab).shift(RIGHT * 0.45)
+        self.add(grp)
+
+        self.at("copying errors in")
+        hop_badge(self, badge, 1, run_time=0.6)
+
+        # Swap position 3 (index 2: T -> W) in BLUE, turns CORAL
+        self.at("swap letters")
+        old_tile = bot_row[2]
+        new_tile_box = RoundedRectangle(
+            corner_radius=0.08, width=tile_w, height=tile_h,
+            stroke_color=CORAL, stroke_width=3.2, fill_color=CORAL, fill_opacity=0.26,
+        ).move_to(old_tile)
+        new_tile_txt = M("W", size=30, color=TEXT).move_to(new_tile_box)
+        new_tile = VGroup(new_tile_box, new_tile_txt)
+        new_tile.box = new_tile_box
+        new_tile.txt = new_tile_txt
+        new_tile.letter = "W"
+        status_lab = T("substitution", size=26, color=CORAL, weight=BOLD).move_to([0.45, -1.65, 0])
+        self.play(
+            bars[2].animate.set_color(CORAL),
+            FadeOut(old_tile), FadeIn(new_tile),
+            FadeIn(status_lab),
+            run_time=0.6,
+        )
+
+        def shift_and_style(tile, dx, stroke_col, stroke_w, fill_col, fill_op):
+            tgt = tile.copy().shift(RIGHT * dx)
+            tgt.box.set_stroke(stroke_col, stroke_w).set_fill(fill_col, fill_op)
+            return Transform(tile, tgt)
+
+        # Drop position 5 (index 4: V); positions 6..12 (indices 5..11) slide one slot left
+        self.at("add and drop them")
+        dropped = bot_row[4]
+        shifted_tiles = [bot_row[i] for i in range(5, 12)]
+        bar_updates = []
+        for i in range(4, 11):
+            bar_updates.append(bars[i].animate.set_color(CORAL))
+        bar_updates.append(bars[11].animate.set_opacity(0.0))
+        shift_lab = T("1 missing letter shifts columns 5–11", size=26, color=CORAL, weight=BOLD).move_to([0.45, -1.65, 0])
+        self.play(
+            FadeOut(dropped, shift=DOWN * 0.45),
+            *[shift_and_style(t, -step, CORAL, 2.8, CORAL, 0.20) for t in shifted_tiles],
+            *bar_updates,
+            swap(status_lab, shift_lab, run_time=0.5),
+            run_time=1.0,
+        )
+        # Highlight overhanging TEAL tile 12 and step mismatch highlights along columns 5..11
+        overhang_lab = T("overhang", size=22, color=CORAL).next_to(top_row[11], UP, buff=0.14)
+        self.play(
+            top_row[11].box.animate.set_stroke(CORAL, 3.0),
+            FadeIn(overhang_lab),
+            run_time=0.5,
+        )
+        self.play(
+            LaggedStart(*[bars[i].animate.set_stroke(width=8.0) for i in range(4, 11)], lag_ratio=0.18),
+            run_time=1.8,
+        )
+        self.play(
+            LaggedStart(*[bars[i].animate.set_stroke(width=5.0) for i in range(4, 11)], lag_ratio=0.12),
+            run_time=1.0,
+        )
+
+        # Insert ORANGE '-' gap at position 5; positions 6..12 slide one slot right, restoring GREEN
+        self.at("insert gaps")
+        gap_pos = np.array([top_row[4].get_x(), bot_row.get_y(), 0])
+        gap_box = RoundedRectangle(
+            corner_radius=0.08, width=tile_w, height=tile_h,
+            stroke_color=ORANGE, stroke_width=3.6, fill_color=ORANGE, fill_opacity=0.25,
+        ).move_to(gap_pos)
+        gap_txt = M("-", size=36, color=ORANGE).move_to(gap_box)
+        gap_tile = VGroup(gap_box, gap_txt)
+        gap_lab = T("gap", size=26, color=ORANGE, weight=BOLD).next_to(gap_tile, DOWN, buff=0.22)
+        restore_lab = T("gap restores matching columns 6–12", size=26, color=MATCH_COL, weight=BOLD).move_to([0.45, -2.28, 0])
+        self.play(
+            *[shift_and_style(t, step, REL_COL, 2.4, REL_COL, 0.20) for t in shifted_tiles],
+            top_row[11].box.animate.set_stroke(UNKNOWN_COL, 2.2),
+            FadeOut(overhang_lab),
+            FadeIn(gap_tile, shift=DOWN * 0.35),
+            FadeIn(gap_lab),
+            bars[4].animate.set_color(ORANGE),
+            LaggedStart(*[bars[i].animate.set_color(MATCH_COL).set_opacity(1.0) for i in range(5, 12)], lag_ratio=0.10),
+            swap(shift_lab, restore_lab, run_time=0.5),
+            run_time=1.4,
+        )
+        self.finish()
+
+
+# =============================================================================
+# s04_hs_search (16.125 s) — Level badge: High school
+# =============================================================================
+class S04HsSearch(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        self.add(badge)
+
+        # Build aligned TEAL and BLUE (with substitution W at pos 3 and ORANGE gap at pos 5)
+        tile_w, tile_h, gap = 0.56, 0.56, 0.07
+        top_letters = SEQ_12
+        bot_letters = list("MKWLVAGPRSDF")
+        bot_letters[4] = "-"  # gap at index 4 (pos 5)
+        top_row = seq_tiles(top_letters, color=UNKNOWN_COL, tile_w=tile_w, tile_h=tile_h, gap=gap, font_size=26)
+        bot_row = seq_tiles(bot_letters, color=REL_COL, tile_w=tile_w, tile_h=tile_h, gap=gap, font_size=26)
+        # Style mismatch and gap
+        bot_row[2].box.set_stroke(CORAL, 3.0).set_fill(CORAL, 0.26)
+        bot_row[4].box.set_stroke(ORANGE, 3.2).set_fill(ORANGE, 0.25)
+        bot_row[4].txt.set_color(ORANGE)
+
+        top_row.move_to([-1.2, 0.85, 0])
+        bot_row.move_to([-1.2, -0.25, 0])
+        bars = make_match_bars(top_row, bot_row, color=MATCH_COL, stroke_width=4.0)
+        bars[2].set_color(CORAL)
+        bars[4].set_color(ORANGE)
+        self.add(top_row, bot_row, bars)
+
+        # Live score readout at right driven by ValueTracker
+        score = ValueTracker(0)
+        score_box = RoundedRectangle(corner_radius=0.14, width=2.8, height=1.8,
+                                     stroke_color=TEXT, stroke_width=2.6, fill_color="#121A24", fill_opacity=0.8)
+        score_box.move_to([4.6, 0.30, 0])
+        score_title = T("score (schematic)", size=24, color=DB_GREY).move_to([4.6, 0.85, 0])
+        score_num = always_redraw(lambda: M(
+            f"{score.get_value():+.0f}", size=48,
+            color=(MATCH_COL if score.get_value() >= 0 else CORAL),
+        ).move_to([4.6, 0.15, 0]))
+        self.add(score_box, score_title, score_num)
+
+        # Matches earn points (+1 each schematic -> 10 matches)
+        self.at("matches earn points")
+        m_note = T("match: + points", size=24, color=MATCH_COL, weight=BOLD).move_to([4.6, -0.95, 0])
+        self.play(FadeIn(m_note), run_time=0.25)
+        self.play(
+            score.animate.set_value(10),
+            LaggedStart(*[bars[i].animate.set_stroke(width=7.5) for i in [0, 1, 3, 5, 6, 7, 8, 9, 10, 11]], lag_ratio=0.06),
+            run_time=1.0,
+        )
+
+        # Gap costs points (-3 schematic -> 10 - 3 = +7)
+        self.at("each gap costs points")
+        g_note = T("gap penalty", size=24, color=ORANGE, weight=BOLD).move_to([4.6, -0.95, 0])
+        self.play(
+            swap(m_note, g_note, run_time=0.35),
+            bars[4].animate.set_stroke(width=7.5),
+            score.animate.set_value(7),
+            run_time=0.8,
+        )
+
+        # Free gaps demo: unrelated GRAY string with 4 ORANGE dashes -> score drops below zero (2 - 12 = -10)
+        self.at("free gaps")
+        unrel_letters = list("A-T-C-G-QNHY")
+        unrel_row = seq_tiles(unrel_letters, color=DB_GREY, tile_w=tile_w, tile_h=tile_h, gap=gap, font_size=26)
+        for idx in (1, 3, 5, 7):
+            unrel_row[idx].box.set_stroke(ORANGE, 3.2).set_fill(ORANGE, 0.25)
+            unrel_row[idx].txt.set_color(ORANGE)
+        for idx in (2, 6):
+            unrel_row[idx].box.set_stroke(MATCH_COL, 3.0).set_fill(MATCH_COL, 0.22)
+        unrel_row.move_to([-1.2, -0.25, 0])
+        unrel_bars = make_match_bars(top_row, unrel_row, color=MATCH_COL, stroke_width=5.0)
+        unrel_tag = T("4 gaps outweigh 2 matches", size=24, color=ORANGE, weight=BOLD).move_to([-1.2, -1.10, 0])
+        self.play(
+            FadeOut(bot_row), FadeOut(bars),
+            FadeIn(unrel_row), Create(unrel_bars), FadeIn(unrel_tag),
+            score.animate.set_value(-10),
+            run_time=1.1,
+        )
+
+        # Database scan: TEAL query sweeps down past stack of 5 GRAY database tracks; only best hit turns BLUE
+        self.at("scans protein databases")
+        db_tracks = VGroup()
+        db_y = [1.05, 0.35, -0.35, -1.05, -1.75]
+        db_labels = ["DB 1", "DB 2", "DB 3", "DB 4", "DB 5"]
+        hit_idx = 2
+        for i, y in enumerate(db_y):
+            bar = RoundedRectangle(
+                corner_radius=0.06, width=5.6, height=0.44,
+                stroke_color=DB_GREY, stroke_width=2.2,
+                fill_color=DB_GREY, fill_opacity=0.14,
+            ).move_to([-0.8, y, 0])
+            lab = M(db_labels[i], size=22, color=DB_GREY).next_to(bar, LEFT, buff=0.16)
+            db_tracks.add(VGroup(bar, lab))
+        db_title = T("protein database, schematic", size=24, color=DB_GREY).move_to([-0.8, -2.35, 0])
+
+        query_bar = RoundedRectangle(
+            corner_radius=0.06, width=5.6, height=0.44,
+            stroke_color=UNKNOWN_COL, stroke_width=3.2,
+            fill_color=UNKNOWN_COL, fill_opacity=0.30,
+        ).move_to([-0.8, 1.80, 0])
+        query_lab = T("query", size=24, color=TEXT, weight=BOLD).move_to(query_bar)
+
+        self.play(
+            FadeOut(top_row), FadeOut(unrel_row), FadeOut(unrel_bars), FadeOut(unrel_tag), FadeOut(g_note),
+            FadeOut(score_box), FadeOut(score_title), FadeOut(score_num),
+            FadeIn(db_tracks), FadeIn(db_title),
+            FadeIn(query_bar), FadeIn(query_lab),
+            run_time=0.7,
+        )
+
+        # Live score bar on right during scan
+        sb_bg = RoundedRectangle(corner_radius=0.06, width=0.65, height=3.0,
+                                 stroke_color=TEXT, stroke_width=2.0, fill_color="#121A24", fill_opacity=0.7).move_to([3.5, -0.35, 0])
+        sb_lab = T("score", size=24, color=TEXT).next_to(sb_bg, UP, buff=0.14)
+        sb_val = ValueTracker(0.15)
+        sb_fill = always_redraw(lambda: Rectangle(
+            width=0.53, height=max(0.08, 2.86 * sb_val.get_value()),
+            stroke_width=0, fill_color=(MATCH_COL if sb_val.get_value() > 0.6 else DB_GREY), fill_opacity=0.85,
+        ).move_to([3.5, -1.80 + max(0.08, 2.86 * sb_val.get_value()) / 2, 0]))
+        self.add(sb_bg, sb_lab, sb_fill)
+
+        # Sweep scan highlight across DB tracks; lock best hit (DB 3) cleanly beneath query with zero overlap
+        scan_box = RoundedRectangle(
+            corner_radius=0.07, width=5.76, height=0.56,
+            stroke_color=UNKNOWN_COL, stroke_width=3.2, fill_opacity=0.0,
+        ).move_to([-0.8, 1.05, 0])
+        self.play(FadeIn(scan_box), sb_val.animate.set_value(0.22), run_time=0.45)
+        self.play(scan_box.animate.move_to([-0.8, 0.35, 0]), sb_val.animate.set_value(0.30), run_time=0.50)
+        self.play(
+            scan_box.animate.move_to([-0.8, -0.35, 0]).set_stroke(MATCH_COL, 3.6),
+            db_tracks[hit_idx][0].animate.set_stroke(REL_COL, 3.4).set_fill(REL_COL, 0.32),
+            db_tracks[hit_idx][1].animate.set_color(REL_COL),
+            sb_val.animate.set_value(0.92),
+            run_time=0.65,
+        )
+        other_tracks = VGroup(*[db_tracks[i] for i in range(len(db_tracks)) if i != hit_idx])
+        win_ticks = VGroup(*[
+            Line([x, 1.80 - 0.24, 0], [x, 0.85 + 0.24, 0], color=MATCH_COL, stroke_width=3.0)
+            for x in np.linspace(-3.3, 1.7, 14)
+        ])
+        for wt in win_ticks:
+            wt.layout_ok = True
+        self.play(
+            FadeOut(other_tracks), FadeOut(scan_box),
+            db_tracks[hit_idx].animate.shift(UP * 1.20),
+            run_time=0.65,
+        )
+        self.play(Create(win_ticks), run_time=0.5)
+
+        # Homology label
+        self.at("homology")
+        hom_lab = T("homology (shared ancestor)", size=28, color=MATCH_COL, weight=BOLD).move_to([0.2, 2.60, 0])
+        self.play(FadeIn(hom_lab, shift=UP * 0.1), run_time=0.5)
+
+        # Dashed job badge with '?' beside TEAL track
+        self.at("suggesting a similar job")
+        job_rect = DashedVMobject(
+            RoundedRectangle(corner_radius=0.12, width=2.2, height=0.80, stroke_color=AMBER, stroke_width=3.0),
+            num_dashes=16,
+        ).move_to([5.0, 0.21, 0])
+        job_txt = T("similar job?", size=24, color=AMBER, weight=BOLD).move_to(job_rect)
+        job_badge = VGroup(job_rect, job_txt)
+        self.play(FadeIn(job_badge, shift=LEFT * 0.15), run_time=0.6)
+        self.finish()
+
+
+# =============================================================================
+# s05_hs_uses (12.225 s) — Level badge: High school
+# =============================================================================
+class S05HsUses(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        self.add(badge)
+
+        # Aligned TEAL and BLUE pair shrinks neatly to left center
+        pair = VGroup(
+            RoundedRectangle(corner_radius=0.07, width=3.4, height=0.42,
+                             stroke_color=UNKNOWN_COL, stroke_width=2.6, fill_color=UNKNOWN_COL, fill_opacity=0.22),
+            RoundedRectangle(corner_radius=0.07, width=3.4, height=0.42,
+                             stroke_color=REL_COL, stroke_width=2.6, fill_color=REL_COL, fill_opacity=0.22),
+        ).arrange(DOWN, buff=0.28).move_to([-3.8, -0.35, 0])
+        ticks = VGroup(*[
+            Line([x, pair[0].get_bottom()[1] - 0.02, 0], [x, pair[1].get_top()[1] + 0.02, 0],
+                 color=MATCH_COL, stroke_width=3.0)
+            for x in np.linspace(-5.1, -2.5, 8)
+        ])
+        for t in ticks:
+            t.layout_ok = True
+        self.add(pair, ticks)
+
+        # Three small labeled objects popping in one per spoken clause (no people, no big cards)
+        # 1. Evolutionary biologist — branching species tree icon
+        self.at("evolutionary biologists")
+        tree_icon = VGroup(
+            Line([-0.9, 1.55, 0], [-0.3, 1.55, 0], color=TEXT, stroke_width=3.0),
+            Line([-0.3, 1.55, 0], [-0.3, 2.05, 0], color=TEXT, stroke_width=3.0),
+            Line([-0.3, 1.55, 0], [-0.3, 1.05, 0], color=TEXT, stroke_width=3.0),
+            Line([-0.3, 2.05, 0], [0.35, 2.05, 0], color=MATCH_COL, stroke_width=3.0),
+            Line([-0.3, 1.05, 0], [0.15, 1.05, 0], color=TEXT, stroke_width=3.0),
+            Line([0.15, 1.32, 0], [0.15, 0.78, 0], color=TEXT, stroke_width=3.0),
+            Line([0.15, 1.32, 0], [0.55, 1.32, 0], color=REL_COL, stroke_width=3.0),
+            Line([0.15, 0.78, 0], [0.55, 0.78, 0], color=UNKNOWN_COL, stroke_width=3.0),
+        )
+        lab1 = T("evolutionary biologist", size=28, color=TEXT, weight=BOLD).move_to([1.35, 1.55, 0], aligned_edge=LEFT)
+        arr1 = Arrow(pair.get_right() + RIGHT * 0.1, [-1.10, 1.55, 0], color=TEAL, stroke_width=2.6, buff=0.08)
+        self.play(Create(arr1), FadeIn(tree_icon, scale=0.85), FadeIn(lab1, shift=RIGHT * 0.1), run_time=0.7)
+
+        # 2. Clinical geneticist — short DNA strip with one CORAL-flagged letter
+        self.at("clinical geneticists")
+        dna_strip = seq_tiles(list("ATGCCG"), color=TEXT, tile_w=0.38, tile_h=0.46, gap=0.04, font_size=22, fill_opacity=0.10)
+        dna_strip[3].box.set_stroke(CORAL, 3.4).set_fill(CORAL, 0.35)
+        dna_strip.move_to([-0.25, -0.35, 0])
+        lab2 = T("clinical geneticist", size=28, color=TEXT, weight=BOLD).move_to([1.35, -0.35, 0], aligned_edge=LEFT)
+        arr2 = Arrow(pair.get_right() + RIGHT * 0.1, [-1.62, -0.35, 0], color=TEAL, stroke_width=2.6, buff=0.08)
+        self.play(Create(arr2), FadeIn(dna_strip, scale=0.85), FadeIn(lab2, shift=RIGHT * 0.1), run_time=0.7)
+
+        # 3. Microbiologist — Petri dish icon with microbe dot and sequence tag
+        self.at("microbiologists")
+        petri = VGroup(
+            Circle(radius=0.52, color=TEXT, stroke_width=2.8, fill_color=UNKNOWN_COL, fill_opacity=0.12),
+            Dot([0.12, 0.10, 0], radius=0.14, color=MATCH_COL),
+            M("ATG", size=22, color=TEXT).move_to([-0.06, -0.18, 0]),
+        ).move_to([-0.25, -2.15, 0])
+        lab3 = T("microbiologist", size=28, color=TEXT, weight=BOLD).move_to([1.35, -2.15, 0], aligned_edge=LEFT)
+        arr3 = Arrow(pair.get_right() + RIGHT * 0.1, [-0.95, -2.15, 0], color=TEAL, stroke_width=2.6, buff=0.08)
+        self.play(Create(arr3), FadeIn(petri, scale=0.85), FadeIn(lab3, shift=RIGHT * 0.1), run_time=0.7)
+        self.finish()
+
+
+# =============================================================================
+# s06_col_readout (19.825 s) — Badge hops High school -> College
+# =============================================================================
+class S06ColReadout(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        self.add(badge)
+
+        bar_w = 8.4
+        teal_bar = RoundedRectangle(
+            corner_radius=0.08, width=bar_w, height=0.52,
+            stroke_color=UNKNOWN_COL, stroke_width=2.8, fill_color=UNKNOWN_COL, fill_opacity=0.22,
+        ).move_to([0.2, 0.90, 0])
+        blue_bar = RoundedRectangle(
+            corner_radius=0.08, width=bar_w, height=0.52,
+            stroke_color=REL_COL, stroke_width=2.8, fill_color=REL_COL, fill_opacity=0.22,
+        ).move_to([0.2, -0.15, 0])
+        ticks = VGroup(*[
+            Line([x, teal_bar.get_bottom()[1] - 0.02, 0], [x, blue_bar.get_top()[1] + 0.02, 0],
+                 color=MATCH_COL, stroke_width=3.2)
+            for x in np.linspace(-3.7, 4.1, 20)
+        ])
+        for t in ticks:
+            t.layout_ok = True
+        self.add(teal_bar, blue_bar, ticks)
+
         self.at("percent identity divides")
-        heading = label("Percent identity", -3.5, -0.84, TEXT, 33)
-        matching = label("matches", 0.94, -0.62, YELLOW, 30)
-        span = label("full aligned span", 0.94, -1.27, TEXT, 30)
-        fraction = Line(pt(-0.44, -0.95), pt(2.33, -0.95), color=GREY, stroke_width=3)
-        equals = label("=", -1.02, -0.94, TEXT, 33)
-        self.play(FadeIn(heading), FadeIn(equals), run_time=0.8)
-        self.at("matching positions")
-        self.play(FadeIn(matching), Create(fraction), run_time=0.75)
-        self.at("the full span compared")
-        extent = bracket(TRACK_LEFT, TRACK_LEFT + TRACK_WIDTH, -0.32, 0.11, BLUE)
-        self.play(Create(extent), FadeIn(span),
-                  human[0].animate.set_fill("#41596B"), mould[0].animate.set_fill("#41596B"), run_time=1.3)
-        self.at("in 1995")
-        date = label("1995", 4.97, 1.10, GOLD, 36)
-        self.play(FadeIn(date), run_time=0.65)
-        self.at("the mold gene")
-        ticks = match_ticks()
-        self.play(FadeIn(names[1]), run_time=0.55)
-        self.play(LaggedStart(*(GrowFromCenter(tick) for tick in ticks), lag_ratio=0.075), run_time=2.65)
-        self.at("42 percent identical")
-        numbers = filled_label(f"= {len(MATCHES)}/{IDENTITY_COLUMNS} = {MATCH_PCT:.0f}%",
-                               4.40, -0.94, YELLOW, 32, 0.17)
-        scope = label("Whole protein · schematic", 2.9, -1.82, TEXT, 28)
-        self.play(FadeIn(numbers), run_time=1.1)
-        self.at("across the whole protein")
-        self.play(FadeIn(scope), run_time=0.85)
-        self.at("other nud mutants")
-        self.play(FadeOut(VGroup(heading, equals, matching, span, fraction, extent, numbers, date, scope)),
-                  human[0].animate.set_fill(WELL), mould[0].animate.set_fill(WELL),
-                  run_time=0.65)
-        mould_picture, mutant, parts, rail, rail_name, drive_name = motor_stage()
-        self.play(FadeIn(mould_picture[0]), run_time=0.65)
-        self.at("leave nuclei bunched")
-        self.play(FadeIn(mould_picture[1]), FadeIn(mutant), run_time=0.95)
-        self.at("their genes encode")
-        self.play(FadeIn(parts), run_time=1.0)
-        mover = motor(0.36, -1.79)
-        self.at("parts of dining")
-        self.play(FadeIn(mover), FadeIn(drive_name), run_time=0.85)
-        self.at("a microtubule motor")
-        self.play(Create(rail), FadeIn(rail_name), run_time=0.85)
-        cargo_name = label("nucleus", 0.36, -0.45, YELLOW, 28)
-        self.at("that moves nuclei", lead=0.18)
-        self.add(cargo_name)
-        cargo_train = VGroup(mover, cargo_name)
-        for _ in range(3):
-            self.play(cargo_train.animate.shift(RIGHT * 1.24), run_time=0.58, rate_func=smooth)
-        arrow, note = partner_arrow()
-        self.at("likely works with")
-        self.play(FadeOut(cargo_name), run_time=0.32)
-        self.play(Create(arrow), run_time=0.65)
-        self.play(FadeIn(note), run_time=0.6)
-        self.finish()
+        hop_badge(self, badge, 2, run_time=0.6)
+        formula = T("percent identity = (matches / aligned span) × 100%", size=28, color=TEXT, weight=BOLD)
+        formula.move_to([0.0, -1.25, 0])
+        self.play(FadeIn(formula, shift=UP * 0.12), run_time=0.8)
 
-
-# Each tree uses the same branch geometry and tip order. The root is at the left.
-TREE_VERTICES = {
-    "root": (0.0, 0.08), "J": (0.18, 0.08), "shark_joint": (0.18, 0.79),
-    "Shark": (0.78, 0.79), "B": (0.48, -0.43), "J_down": (0.18, -0.43),
-    "B_up": (0.48, -0.08), "B_down": (0.48, -0.84),
-    "Trout": (0.87, -0.08), "Human": (0.98, -0.84),
-}
-TREE_PATHS = (
-    ("root", "J"), ("J", "shark_joint", "Shark"), ("J", "J_down", "B"),
-    ("B", "B_up", "Trout"), ("B", "B_down", "Human"),
-)
-
-
-def phylogram(x, y, w, h, size=30, tip_order=("Shark", "Trout", "Human")):
-    coords = {name: pt(x + w * vx, y + h * vy) for name, (vx, vy) in TREE_VERTICES.items()}
-    branches = VGroup(*[
-        path([coords[key][:2] for key in keys], color, 7 if size > 30 else 5)
-        for keys, color in zip(TREE_PATHS, (GREY, TEAL, GREY, TEAL, BLUE))
-    ])
-    labels = VGroup(*[
-        T(name, size, BLUE if name == "Human" else TEAL).next_to(coords[slot], RIGHT, buff=0.17)
-        for name, slot in zip(tip_order, ("Shark", "Trout", "Human"))
-    ])
-    return coords, branches, labels
-
-
-class S04Homology(SpokenScene):
-    def construct(self):
-        human, mould, names = aligned_pair()
-        ticks = match_ticks()
-        arrow, inference = partner_arrow()
-        lower = VGroup(*motor_stage(), motor(4.08, -1.79), arrow, inference)
-        self.add(workbench(), *human, *mould, names, ticks, lower)
-        self.at("both proteins share")
-        self.play(FadeOut(lower), run_time=0.55)
-        # Branches leave from the right of each track, clear of the sequence labels.
-        fork = VGroup(
-            path([(4.13, TOP), (5.95, TOP), (5.95, -1.85), (0, -1.85), (0, -1.53)], BLUE, 5),
-            path([(4.13, SECOND), (5.28, SECOND), (5.28, -1.38), (0.13, -1.38)], TEAL, 5),
+        # Short stretches match easily by luck in huge databases
+        self.at("short stretches match")
+        db_rows = VGroup()
+        for k, y in enumerate([1.00, 0.45, -0.10, -0.65]):
+            r = RoundedRectangle(
+                corner_radius=0.06, width=9.6, height=0.36,
+                stroke_color=DB_GREY, stroke_width=2.0, fill_color=DB_GREY, fill_opacity=0.14,
+            ).move_to([0.2, y, 0])
+            db_rows.add(r)
+        patch1 = RoundedRectangle(
+            corner_radius=0.05, width=0.96, height=0.36,
+            stroke_color=PURPLE, stroke_width=3.0, fill_color=PURPLE, fill_opacity=0.45,
+        ).move_to([-2.0, 0.45, 0])
+        patch2 = RoundedRectangle(
+            corner_radius=0.05, width=0.96, height=0.36,
+            stroke_color=PURPLE, stroke_width=3.0, fill_color=PURPLE, fill_opacity=0.45,
+        ).move_to([2.4, -0.10, 0])
+        p_ticks1 = VGroup(*[
+            Line([x, 0.45 + 0.16, 0], [x, 0.45 - 0.16, 0], color=TEXT, stroke_width=2.0)
+            for x in np.linspace(-2.35, -1.65, 5)
+        ])
+        p_ticks2 = VGroup(*[
+            Line([x, -0.10 + 0.16, 0], [x, -0.10 - 0.16, 0], color=TEXT, stroke_width=2.0)
+            for x in np.linspace(2.05, 2.75, 5)
+        ])
+        for ln in (*p_ticks1, *p_ticks2):
+            ln.layout_ok = True
+        luck_lab = T("random 10-letter matches", size=26, color=PURPLE, weight=BOLD).move_to([0.2, -1.28, 0])
+        self.play(
+            FadeOut(formula), FadeOut(blue_bar), FadeOut(ticks),
+            teal_bar.animate.move_to([0.2, 1.65, 0]),
+            FadeIn(db_rows),
+            run_time=0.7,
         )
-        origin = Dot(pt(0, -1.38), radius=0.14, color=YELLOW)
-        self.play(Create(fork), GrowFromCenter(origin), run_time=1.62)
-        self.at("a link called homology")
-        homology = label("Homology · shared ancestor", 0, -2.56, YELLOW, 37)
-        self.play(FadeIn(homology), run_time=0.9)
-        self.at("shared sequences point")
-        proof = filled_label("Shared ancestry and function", -1.0, -0.64, YELLOW, 31, 0.16)
-        self.play(FadeIn(proof), run_time=1.35)
-        self.at("but experiments must")
-        test = filled_label("Experiments test the inference", -1.0, -0.64, GREEN, 31, 0.16)
-        self.play(swap(proof, test, 1.3))
-        self.at("comparing sequences across species")
-        coords, tree, tips = phylogram(-5.40, -0.47, 8.1, 2.25, size=34)
-        self.play(FadeOut(VGroup(*human, *mould, names, ticks, homology, test, fork, origin)), run_time=0.65)
-        folds = VGroup(
-            Line(pt(TRACK_LEFT, TOP), pt(TRACK_LEFT + TRACK_WIDTH, TOP), color=BLUE, stroke_width=7),
-            Line(pt(TRACK_LEFT, SECOND), pt(TRACK_LEFT + TRACK_WIDTH, SECOND), color=TEAL, stroke_width=7),
+        self.play(
+            FadeIn(patch1, scale=1.12), FadeIn(patch2, scale=1.12),
+            Create(p_ticks1), Create(p_ticks2),
+            FadeIn(luck_lab),
+            run_time=0.7,
         )
-        self.add(folds)
-        self.play(ReplacementTransform(folds[0], tree[4]), ReplacementTransform(folds[1], tree[1]),
-                  Create(tree[0]), Create(tree[2]), Create(tree[3]), run_time=2.25)
-        self.at("whose branch lengths")
-        self.play(LaggedStart(*(FadeIn(tip) for tip in tips), lag_ratio=0.35), run_time=1.05)
-        self.at("estimated sequence change")
-        span_label = filled_label("Estimated sequence change", -0.10, 2.62, TEXT, 32)
-        ruler = bracket(coords["shark_joint"][0], coords["Shark"][0], 2.04, -0.13, GREY)
-        tag = scope_tag("Schematic phylogram", size=28, color=TEXT).move_to(pt(4.25, 1.95))
-        self.play(Create(ruler), FadeIn(span_label), FadeIn(tag), run_time=1.3)
-        self.at("relatedness lives at the nodes")
-        older = Dot(coords["J"], radius=0.23, color=GOLD)
-        older_name = filled_label("older ancestor\n(node J)", -4.80, -2.27, GOLD, 28, 0.16)
-        older_lead = path([(-4.81, -1.78), (-4.81, -0.63), (-4.05, -0.46)], GOLD, 3)
-        self.play(GrowFromCenter(older), Create(older_lead), FadeIn(older_name), run_time=1.03)
-        self.at("trout and human share")
-        recent = Dot(coords["B"], radius=0.24, color=YELLOW)
-        recent_name = filled_label("more recent ancestor (node B)", 0.76, -2.98, YELLOW, 28, 0.16)
-        leader = path([(-1.72, coords["B"][1] - 0.16), (-1.98, -1.84), (-1.98, -2.59)], YELLOW, 3)
-        self.play(GrowFromCenter(recent), Create(leader), run_time=1.05)
-        self.play(FadeIn(recent_name), run_time=0.8)
-        self.at("than trout and shark")
-        self.play(older.animate.set_color(TEXT), run_time=0.68)
+
+        # Check the E-value: horizontal log-scale gauge from 10^-6 (left) to 10 (right)
+        self.at("check the e")
+        gx0, gx1, gy = -4.6, 4.6, -2.18
+        axis_ln = Line([gx0, gy, 0], [gx1, gy, 0], color=TEXT, stroke_width=3.5)
+        e_ticks_data = [("10⁻⁶", 0), ("10⁻⁵", 1), ("10⁻⁴", 2), ("10⁻³", 3), ("10⁻²", 4), ("10⁻¹", 5), ("1", 6), ("10", 7)]
+        e_ticks = VGroup()
+        e_labs = VGroup()
+        for txt, idx in e_ticks_data:
+            px = gx0 + (gx1 - gx0) * idx / 7.0
+            tk = Line([px, gy - 0.10, 0], [px, gy + 0.10, 0], color=TEXT, stroke_width=2.6)
+            tk.layout_ok = True
+            e_ticks.add(tk)
+            if idx in (0, 2, 4, 6, 7):
+                lb = M(txt, size=24, color=TEXT).move_to([px, gy - 0.42, 0])
+                e_labs.add(lb)
+        g_title = T("E-value (expected chance hits)", size=26, color=TEXT, weight=BOLD).move_to([0.0, gy + 0.65, 0])
+        sc_tag = scope_tag("schematic", size=24, color=DB_GREY)
+        self.play(
+            db_rows.animate.set_opacity(0.35),
+            patch1.animate.set_opacity(0.35),
+            patch2.animate.set_opacity(0.35),
+            p_ticks1.animate.set_opacity(0.35),
+            p_ticks2.animate.set_opacity(0.35),
+            FadeOut(luck_lab),
+            Create(axis_ln), FadeIn(e_ticks), FadeIn(e_labs), FadeIn(g_title), FadeIn(sc_tag),
+            run_time=0.9,
+        )
+
+        # Pointer slides left from 10 toward 10^-6 as GREEN 'stronger evidence' lights up
+        self.at("lower e")
+        ptr_x = ValueTracker(gx1)
+        pointer = always_redraw(lambda: Triangle(color=MATCH_COL, fill_color=MATCH_COL, fill_opacity=0.95)
+                                .scale(0.20).rotate(PI).move_to([ptr_x.get_value(), gy + 0.25, 0]))
+        strong_lab = T("stronger evidence", size=26, color=MATCH_COL, weight=BOLD).move_to([gx0 + 1.35, gy - 0.92, 0])
+        self.add(pointer)
+        self.play(
+            ptr_x.animate.set_value(gx0 + 0.15),
+            FadeIn(strong_lab, shift=LEFT * 0.2),
+            run_time=1.3,
+            rate_func=smooth,
+        )
         self.finish()
 
 
-PRED_LEFT = -5.55
-PRED_WIDTH = 11.10
-PRED_COUNT = 28
-PRED_Y = -0.28
-SITE_INDEX = 17
-
-
-def candidate():
-    rail, cells = sequence_track(PRED_Y, BLUE, left=PRED_LEFT, width=PRED_WIDTH, count=PRED_COUNT, height=1.22)
-    name = label("Candidate protein (schematic)", 0, -1.49, BLUE, 34)
-    site = position(SITE_INDEX, PRED_LEFT, PRED_WIDTH, PRED_COUNT)
-    motif = bracket(site - 0.95, site + 0.95, 0.77, -0.2)
-    flag = label("kinase-preferred pattern (schematic)", 1.15, 1.36, YELLOW, 30)
-    return rail, cells, name, motif, flag
-
-
-def predict_card():
-    q = question_card(QUESTION, color=BG, **QUESTION_STYLE)
-    backdrop = panel(q.width + 0.52, q.height + 0.38, -0.5, QUESTION_STYLE["y"], GOLD, GOLD, 0)
-    return VGroup(backdrop, q)
-
-
-class S05PredictQ(SpokenScene):
+# =============================================================================
+# s07_col_predict (15.775 s) — Level badge: College
+# =============================================================================
+class S07ColPredict(SpokenScene):
     def construct(self):
-        rail, cells, name, motif, flag = candidate()
-        q = predict_card()
-        self.add(workbench())
-        self.at("now pause and test")
-        self.play(FadeIn(rail), LaggedStart(*(FadeIn(cell) for cell in cells), lag_ratio=0.06), run_time=2.6)
-        self.play(FadeIn(name), run_time=0.85)
-        self.at("scans a protein sequence")
-        self.play(LaggedStart(*(
-            cells[i].animate.set_fill(YELLOW, opacity=1) for i in range(SITE_INDEX - 2, SITE_INDEX + 3)
-        ), lag_ratio=0.16), run_time=1.7)
-        self.at("flags a pattern")
-        self.play(Create(motif), run_time=0.75)
-        self.at("known kinases prefer")
-        self.play(FadeIn(flag), run_time=0.95)
-        self.at("does that match prove", lead=0.26)
-        self.play(FadeIn(q), run_time=0.75)
+        w = make_predict_world(with_badge=True, fill_hit_b=False)
+        self.add(w.badge, w.teal_rect, w.teal_lab, w.tag)
+
+        self.at("hit a")
+        self.play(FadeIn(w.a_rect), Create(w.a_ticks), FadeIn(w.a_lab), run_time=0.8)
+
+        self.at("hit b")
+        self.play(FadeIn(w.b_rect), Create(w.b_ticks), FadeIn(w.b_lab), run_time=0.9)
+
+        self.at("which better supports")
+        q = question_card("Which better supports homology?", y=-3.05, size=30, max_w=9.2)
+        self.play(FadeIn(q, shift=UP * 0.1), run_time=0.6)
         self.finish()
 
 
-def marked_candidate():
-    rail, cells, name, motif, flag = candidate()
-    for i in range(SITE_INDEX - 2, SITE_INDEX + 3):
-        cells[i].set_fill(YELLOW, opacity=1)
-    return VGroup(rail, cells, name, motif, flag)
-
-
-class S06PredictPause(PredictPause):
-    QUESTION = QUESTION
-    CARD = QUESTION_STYLE
+# =============================================================================
+# s08_pause (4.5 s) — Silent PredictPause, NO level badge per TASK.md
+# =============================================================================
+class S08Pause(PredictPause):
+    QUESTION = "Which better supports homology?"
+    CARD = {"y": -3.05, "size": 30, "max_w": 9.2}
+    RING_AT = (5.70, -2.35, 0)
     SECONDS = 4.5
 
     def backdrop(self):
-        return VGroup(workbench(), marked_candidate())
+        return make_predict_world(with_badge=False, fill_hit_b=False)
 
+
+# =============================================================================
+# s09_col_answer (18.6 s) — Level badge: College
+# =============================================================================
+class S09ColAnswer(SpokenScene):
     def construct(self):
-        self.add(self.backdrop(), predict_card())
-        baseline = panel(9.8, 0.29, 0, -2.93, BG, EDGE)
-        progress = Rectangle(width=9.52, height=0.14, color=GOLD, fill_color=GOLD, fill_opacity=1,
-                             stroke_width=0).move_to(baseline)
-        self.add(baseline)
-        self.play(GrowFromEdge(progress, LEFT), run_time=self.SECONDS, rate_func=linear)
+        w = make_predict_world(with_badge=True, fill_hit_b=False)
+        q = question_card("Which better supports homology?", y=-3.05, size=30, max_w=9.2)
+        self.add(w, q)
 
-
-class S07Limits(SpokenScene):
-    def construct(self):
-        previous = marked_candidate()
-        q = predict_card()
-        self.add(workbench(), previous, q)
-        self.at("now")
-        self.play(FadeOut(q), FadeOut(previous[4]), FadeOut(previous[3]), run_time=0.55)
-        track, cells, name = previous[:3]
-        self.play(VGroup(track, cells, name).animate.shift(UP * 2.34), run_time=0.85)
-        self.at("predicted site is a guess")
-        panels = TwoPanel("Bench test", "Reading the tree", colors=(GREEN, TEAL), top=0.24, bottom=-3.17, width=12)
-        panels.left_frame.set_fill(WELL, opacity=1)
-        panels.right_frame.set_fill(WELL, opacity=1)
-        self.play(FadeIn(VGroup(panels.left_frame, panels.left_head)), run_time=0.65)
-        self.at("experiments find the phosphate")
-        site = position(SITE_INDEX, PRED_LEFT, PRED_WIDTH, PRED_COUNT)
-        check = boxed_label("✓  phosphate found", GREEN, size=30).move_to(pt(-3.1, -1.08))
-        confirmed = RoundedRectangle(width=0.39, height=1.43, corner_radius=0.1,
-                                     stroke_color=GREEN, stroke_width=4).move_to(pt(site, PRED_Y + 2.34))
-        self.play(Create(confirmed), cells[SITE_INDEX].animate.set_fill(GREEN, opacity=1), run_time=0.95)
-        self.play(FadeIn(check), run_time=0.6)
-        self.at("mammalian cell tests")
-        self.play(FadeOut(check), run_time=0.5)
-        drive = motor(-2.80, -2.19, scale=0.82, cargo=False)
-        drive_lab = label("cytoplasmic dynein motor", -2.76, -2.83, BLUE, 28)
-        lis1 = boxed_label("Human LIS1", BLUE, size=28, pad=0.15).move_to(pt(-4.60, -1.18))
-        self.play(FadeIn(drive), FadeIn(drive_lab), run_time=1.04)
-        self.play(FadeIn(lis1), run_time=0.66)
-        self.at("binds dining")
-        dock = pt(drive[-1].get_left()[0] - lis1.width / 2 - 0.15, -2.19)
-        self.play(lis1.animate.move_to(dock), run_time=0.94)
-        tether = Line(lis1.get_right() + RIGHT * 0.05, drive[-1].get_left() + LEFT * 0.03,
-                      color=GREEN, stroke_width=5)
-        self.play(Create(tether), run_time=0.32)
-        self.play(FadeIn(VGroup(panels.right_frame, panels.right_head)), run_time=0.35)
-        tree_area = (0.90, -1.52, 3.13, 0.84)
-        coords, tree, tips = phylogram(*tree_area, size=28)
-        self.play(Create(tree), FadeIn(tips), run_time=0.55)
-        shared_gain = Dot((coords["J_down"] + coords["B"]) / 2, radius=0.13, color=YELLOW)
-        shared_note = filled_label("homology (one gain)", 2.97, -2.79, YELLOW, 28, 0.15)
-        self.at("similarity also misleads")
-        self.play(GrowFromCenter(shared_gain), FadeIn(shared_note), run_time=0.45)
-        self.at("separate branches gain", lead=0)
-        self.play(FadeOut(shared_gain), FadeOut(shared_note), run_time=0.45)
-        separate = VGroup(*[
-            Line(p + DOWN * 0.16, p + UP * 0.16, color=RED, stroke_width=7)
-            for p in ((coords["shark_joint"] + coords["Shark"]) / 2, (coords["B_down"] + coords["Human"]) / 2)
-        ])
-        separate_note = filled_label("convergence (separate gains)", 3.09, -2.79, RED, 28, 0.14)
-        self.play(Create(separate[0]), Create(separate[1]), run_time=1.22)
-        self.at("by convergence")
-        self.play(FadeIn(separate_note), run_time=0.74)
-        self.at("one gene's tree")
-        self.play(FadeOut(VGroup(separate, separate_note)), run_time=0.55)
-        _, _, gene_tips = phylogram(*tree_area, size=28, tip_order=("Trout", "Shark", "Human"))
-        gene_note = filled_label("Gene tree can differ", 3.03, -2.79, GOLD, 28, 0.15)
-        self.play(FadeOut(tips), run_time=0.45)
-        self.play(tree.animate.set_stroke(GOLD), FadeIn(gene_tips), FadeIn(gene_note), run_time=1.1)
-        self.at("older traits from newer")
-        self.play(FadeOut(gene_tips), FadeOut(gene_note), run_time=0.58)
-        self.play(Transform(tree, phylogram(*tree_area, size=28)[1]), FadeIn(tips), run_time=0.58)
-        self.at("several outside relatives")
-        # Make room above the scaffold for a distinct outgroup branch and tip.
-        right_picture = VGroup(tree, tips)
-        self.play(right_picture.animate.shift(DOWN * 0.48), run_time=0.62)
-        root = coords["root"] + DOWN * 0.48
-        outside = VGroup(
-            path([root[:2], (0.70, root[1]), (0.70, -0.78), (3.05, -0.78)], GREY, 5),
-            path([(0.70, -0.97), (2.73, -0.97)], GREY, 4),
+        # On "hit b", Hit B fills BLUE with crisp highlight, question card fades out
+        self.at("hit b")
+        self.play(
+            FadeOut(q),
+            w.b_rect.animate.set_stroke(MATCH_COL, 3.6).set_fill(REL_COL, 0.34),
+            run_time=0.7,
         )
-        outgroups = filled_label("Outgroups", 4.22, -0.79, TEXT, 28, 0.15)
-        self.play(Create(outside), run_time=0.72)
-        self.play(FadeIn(outgroups), run_time=0.6)
+
+        # Hit A arithmetic: 8 / 10 = 80%
+        self.at("8 over 10")
+        a_pct = M("8 / 10 = 80%", size=26, color=TEXT).move_to([2.6, 1.48, 0], aligned_edge=LEFT)
+        self.play(FadeIn(a_pct, shift=RIGHT * 0.1), run_time=0.5)
+
+        # AMBER caution badge on E-value = 2 as Hit A dims
+        self.at("e value of 2")
+        a_warn = chip("E-value = 2 (chance hit)", AMBER, size=24, pad=0.14).move_to([0.2, 2.28, 0])
+        self.play(
+            FadeIn(a_warn),
+            w.a_rect.animate.set_opacity(0.40),
+            w.a_ticks.animate.set_opacity(0.40),
+            w.a_lab.animate.set_opacity(0.55),
+            a_pct.animate.set_opacity(0.55),
+            run_time=0.7,
+        )
+
+        # Hit B arithmetic: 35 / 100 = 35%
+        self.at("35 over 100")
+        b_pct = M("35 / 100 = 35%", size=26, color=TEXT).move_to([-0.85, -1.90, 0])
+        self.play(
+            FadeIn(b_pct, shift=RIGHT * 0.1),
+            LaggedStart(*[t.animate.set_stroke(width=4.6) for t in w.b_ticks], lag_ratio=0.03),
+            run_time=1.4,
+        )
+
+        # Faint GRAY row of 5 scattered ticks under 100-letter span
+        self.at("random chains would match")
+        chance_idx = [9, 28, 52, 71, 88]
+        chance_ticks = VGroup(*[
+            Line(
+                [w.left_x + (i + 0.5) * w.unit, w.b_rect.get_bottom()[1] - 0.04, 0],
+                [w.left_x + (i + 0.5) * w.unit, w.b_rect.get_bottom()[1] - 0.22, 0],
+                color=DB_GREY, stroke_width=3.6,
+            )
+            for i in chance_idx
+        ])
+        for ln in chance_ticks:
+            ln.layout_ok = True
+        chance_lab = T("chance: about 5 / 100", size=24, color=DB_GREY).move_to([0.0, -2.62, 0])
+        self.play(
+            LaggedStart(*[Create(ln) for ln in chance_ticks], lag_ratio=0.14),
+            FadeIn(chance_lab),
+            run_time=1.1,
+        )
+
+        # GREEN badge E-value < 10^-6 (unlikely)
+        self.at("tiny e value")
+        b_good = chip("E-value < 10⁻⁶ (unlikely)", MATCH_COL, size=24, pad=0.14).move_to([3.55, -1.90, 0])
+        self.play(FadeIn(b_good, scale=1.06), run_time=0.6)
         self.finish()
 
 
-RECEPTOR_LEFT = -5.53
-RECEPTOR_WIDTH = 11.06
-RECEPTOR_CELLS = 22
-MEMBRANE_SPANS = (1, 4, 7, 10, 13, 16, 19)
-
-
-def receptor_track(y, color):
-    return sequence_track(y, color, left=RECEPTOR_LEFT, width=RECEPTOR_WIDTH,
-                          count=RECEPTOR_CELLS, height=0.86)
-
-
-class S08Unlocked1(SpokenScene):
+# =============================================================================
+# s10_grad_controls (18.675 s) — Badge hops College -> Graduate
+# =============================================================================
+class S10GradControls(SpokenScene):
     def construct(self):
-        top_rail, rhodopsin = receptor_track(1.89, BLUE)
-        lower_rail, adrenergic = receptor_track(-0.01, TEAL)
-        self.add(workbench(), top_rail, *rhodopsin[:5])
-        self.at("alignment has overturned")
-        self.play(LaggedStart(*(GrowFromCenter(cell) for cell in rhodopsin[5:]), lag_ratio=0.075), run_time=2.72)
-        self.at("by 1983")
-        cow = label("Cow rhodopsin (1983)", 0, 2.85, BLUE, 36)
-        self.play(FadeIn(cow), run_time=1.05)
-        self.at("showed seven water")
-        self.play(LaggedStart(*(rhodopsin[i].animate.set_fill(YELLOW, opacity=1)
-                               for i in MEMBRANE_SPANS), lag_ratio=0.25), run_time=2.17)
-        self.at("thought to mark light")
-        light = boxed_label("Light only?", GOLD, size=35, pad=0.18).move_to(pt(0, -2.35))
-        self.play(FadeIn(light), run_time=1.05)
-        self.at("in 1986")
-        self.play(FadeIn(lower_rail), run_time=1.5)
-        self.at("duke lab and a", lead=0.52)
-        self.play(LaggedStart(*(GrowFromCenter(cell) for cell in adrenergic), lag_ratio=0.09), run_time=2.0)
-        self.at("cloned a beta")
-        beta = label("Beta-adrenergic receptor (1986)", 0, -0.96, TEAL, 34)
-        self.play(FadeIn(beta), run_time=1.05)
-        self.at("this adrenaline receptor")
-        self.play(LaggedStart(*(adrenergic[i].animate.set_fill(YELLOW, opacity=1)
-                               for i in MEMBRANE_SPANS), lag_ratio=0.23), run_time=2.62)
-        spans = label("7 membrane spans (schematic)", 0, 0.93, YELLOW, 30)
-        self.at("seven spans")
-        self.play(FadeIn(spans), run_time=0.83)
-        self.at("showing the plan")
-        signal = boxed_label("Signals through G proteins", GREEN, size=34, pad=0.23).move_to(light)
-        self.play(swap(light, signal, 1.85))
+        badge = level_badge(2)
+        self.add(badge)
+
+        # Initial placeholder bar carried in so frame isn't empty on entry
+        q_row = seq_tiles(list("MKTLVA"), color=UNKNOWN_COL, tile_w=0.44, tile_h=0.44, gap=0.05, font_size=22)
+        q_row.move_to([-4.2, 0.58, 0])
+        self.add(q_row)
+
+        self.at("what could fool")
+        hop_badge(self, badge, 3, run_time=0.6)
+
+        # Panel 1: Shuffled query control + repetitive letters warning
+        self.at("shuffled")
+        p1_lab = T("shuffled query", size=24, color=TEXT, weight=BOLD).move_to([-4.2, 1.25, 0])
+        rng = np.random.default_rng(11)
+        shuf = list("MKTLVA")
+        rng.shuffle(shuf)
+        shuf_row = seq_tiles(shuf, color=UNKNOWN_COL, tile_w=0.44, tile_h=0.44, gap=0.05, font_size=22)
+        shuf_row.move_to([-4.2, 0.58, 0])
+        base_y = -1.95
+        baseline = Line([-5.1, base_y, 0], [-3.3, base_y, 0], color=DB_GREY, stroke_width=2.2)
+        low_bar = RoundedRectangle(corner_radius=0.04, width=0.70, height=0.30,
+                                   stroke_color=DB_GREY, stroke_width=2.0, fill_color=DB_GREY, fill_opacity=0.45)
+        low_bar.move_to([-4.2, base_y + 0.15, 0])
+        low_lab = T("expected: weak", size=22, color=DB_GREY).move_to([-4.2, -2.35, 0])
+        self.play(
+            FadeIn(p1_lab),
+            Transform(q_row, shuf_row),
+            Create(baseline), FadeIn(low_bar), FadeIn(low_lab),
+            run_time=0.8,
+        )
+
+        self.at("repetitive letters")
+        p1_rep_lab = T("repetitive letters", size=24, color=AMBER, weight=BOLD).move_to([-4.2, 1.25, 0])
+        q_run = seq_tiles(list("QQQQQQ"), color=AMBER, tile_w=0.44, tile_h=0.44, gap=0.05, font_size=22)
+        q_run.move_to([-4.2, 0.58, 0])
+        q_db = seq_tiles(list("QQQQQQ"), color=DB_GREY, tile_w=0.44, tile_h=0.44, gap=0.05, font_size=22)
+        q_db.move_to([-4.2, -0.02, 0])
+        q_db_lab = T("Q-rich DB", size=22, color=DB_GREY).move_to([-4.2, -0.52, 0])
+        spike_h = 1.10
+        spike = DashedVMobject(
+            RoundedRectangle(corner_radius=0.05, width=0.70, height=spike_h, stroke_color=AMBER, stroke_width=3.2),
+            num_dashes=16,
+        ).move_to([-4.2, base_y + spike_h / 2, 0])
+        rep_score_lab = T("fake high score", size=22, color=AMBER, weight=BOLD).move_to([-4.2, -2.35, 0])
+        self.play(
+            swap(p1_lab, p1_rep_lab, run_time=0.4),
+            Transform(q_row, q_run),
+            FadeIn(q_db, shift=UP * 0.08), FadeIn(q_db_lab),
+            FadeOut(low_bar),
+            swap(low_lab, rep_score_lab, run_time=0.4),
+            Create(spike),
+            run_time=0.8,
+        )
+        p1_group = VGroup(p1_rep_lab, q_row, q_db, q_db_lab, baseline, spike, rep_score_lab)
+
+        # Panel 2: Known relative control
+        self.at("a known relative")
+        p2_lab = T("known relative", size=24, color=TEXT, weight=BOLD).move_to([0.0, 1.05, 0])
+        rel_pair = VGroup(
+            RoundedRectangle(corner_radius=0.06, width=2.8, height=0.38, stroke_color=UNKNOWN_COL, stroke_width=2.4,
+                             fill_color=UNKNOWN_COL, fill_opacity=0.22),
+            RoundedRectangle(corner_radius=0.06, width=2.8, height=0.38, stroke_color=REL_COL, stroke_width=2.4,
+                             fill_color=REL_COL, fill_opacity=0.22),
+        ).arrange(DOWN, buff=0.14).move_to([0.0, 0.25, 0])
+        tall_bar = RoundedRectangle(corner_radius=0.06, width=0.80, height=1.45,
+                                    stroke_color=MATCH_COL, stroke_width=2.6, fill_color=MATCH_COL, fill_opacity=0.55)
+        tall_bar.move_to([0.0, -0.85, 0])
+        p2_note = T("should score high", size=22, color=MATCH_COL, weight=BOLD).move_to([0.0, -1.85, 0])
+        self.play(
+            p1_group.animate.set_opacity(0.45),
+            FadeIn(p2_lab), FadeIn(rel_pair), FadeIn(tall_bar), FadeIn(p2_note),
+            run_time=0.8,
+        )
+
+        self.at("missing it")
+        empty_bar = DashedVMobject(
+            RoundedRectangle(corner_radius=0.06, width=0.80, height=1.45, stroke_color=AMBER, stroke_width=3.2),
+            num_dashes=16,
+        ).move_to([0.0, -0.85, 0])
+        strict_lab = T("too strict?", size=24, color=AMBER, weight=BOLD).move_to([0.0, -1.85, 0])
+        self.play(
+            FadeOut(tall_bar), Create(empty_bar),
+            swap(p2_note, strict_lab, run_time=0.4),
+            run_time=0.7,
+        )
+        p2_group = VGroup(p2_lab, rel_pair, empty_bar, strict_lab)
+
+        # Panel 3: Second gene tree check
+        self.at("a second gene")
+        def mini_tree_3(cx, cy, leaves, highlight_mid=False):
+            stem = Line([cx - 0.85, cy, 0], [cx - 0.45, cy, 0], color=TEXT, stroke_width=2.6)
+            v_out = Line([cx - 0.45, cy - 0.42, 0], [cx - 0.45, cy + 0.30, 0], color=TEXT, stroke_width=2.6)
+            b_bot = Line([cx - 0.45, cy - 0.42, 0], [cx + 0.45, cy - 0.42, 0], color=TEXT, stroke_width=2.6)
+            stem_in = Line([cx - 0.45, cy + 0.30, 0], [cx - 0.05, cy + 0.30, 0], color=TEXT, stroke_width=2.6)
+            v_in = Line([cx - 0.05, cy + 0.06, 0], [cx - 0.05, cy + 0.54, 0], color=TEXT, stroke_width=2.6)
+            b_top = Line([cx - 0.05, cy + 0.54, 0], [cx + 0.45, cy + 0.54, 0], color=TEXT, stroke_width=2.6)
+            b_mid = Line(
+                [cx - 0.05, cy + 0.06, 0], [cx + 0.45, cy + 0.06, 0],
+                color=(AMBER if highlight_mid else TEXT),
+                stroke_width=(3.8 if highlight_mid else 2.6),
+            )
+            l_top = M(leaves[0], size=22, color=TEXT).move_to([cx + 0.68, cy + 0.54, 0])
+            l_mid = M(leaves[1], size=22, color=(AMBER if highlight_mid else TEXT)).move_to([cx + 0.68, cy + 0.06, 0])
+            l_bot = M(leaves[2], size=22, color=TEXT).move_to([cx + 0.68, cy - 0.42, 0])
+            return VGroup(stem, v_out, b_bot, stem_in, v_in, b_top, b_mid, l_top, l_mid, l_bot)
+
+        t1 = mini_tree_3(3.9, 0.72, leaves=("A", "C", "B"), highlight_mid=False)
+        t1_lab = T("Gene 1 tree", size=22, color=TEXT, weight=BOLD).move_to([3.9, 1.55, 0])
+        t2 = mini_tree_3(3.9, -1.62, leaves=("A", "B", "C"), highlight_mid=False)
+        t2_lab = T("Gene 2 tree", size=22, color=TEXT, weight=BOLD).move_to([3.9, -0.78, 0])
+        self.play(
+            p2_group.animate.set_opacity(0.45),
+            FadeIn(t1), FadeIn(t1_lab), FadeIn(t2), FadeIn(t2_lab),
+            run_time=0.8,
+        )
+
+        self.at("misleads")
+        t1_warn = mini_tree_3(3.9, 0.72, leaves=("A", "C", "B"), highlight_mid=True)
+        mis_lab = T("swapped branch!", size=22, color=AMBER, weight=BOLD).move_to([3.9, -0.10, 0])
+        self.play(Transform(t1, t1_warn), FadeIn(mis_lab), run_time=0.6)
         self.finish()
 
 
-TAIL_LABELS = ("T-cell zeta", "CD3 gamma & delta", "B-cell Ig-alpha", "Mast-cell IgE chains")
-TAILS = ("AYSELEWRQPAYTLL", "GYKDLSEVRPDYTII", "NYSHLRTAQESYVLL", "DYKDLQPKTRGYEII")
-TAIL_LEVELS = (1.93, 0.74, -0.45, -1.64)
-TAIL_LEFT = -2.08
-TAIL_WIDTH = 7.39
-TYROSINES = (1, 11)
-
-
-def tail_strips():
-    rows, names = [], []
-    for i, (sequence, name, y) in enumerate(zip(TAILS, TAIL_LABELS, TAIL_LEVELS)):
-        color = BLUE if i == 0 else TEAL
-        rail = panel(TAIL_WIDTH + 0.12, 0.88, TAIL_LEFT + TAIL_WIDTH / 2, y, WELL, EDGE)
-        cells = VGroup()
-        for j, letter in enumerate(sequence):
-            x = position(j, TAIL_LEFT, TAIL_WIDTH, len(sequence))
-            tile = panel(0.42, 0.63, x, y, TILE, color, 1.3)
-            cells.add(VGroup(tile, M(letter, 28, TEXT).move_to(tile)))
-        rows.append(VGroup(rail, cells))
-        names.append(label(name, -5.95, y, color, 28).align_to(pt(-5.95, y), LEFT))
-    return rows, names
-
-
-def shared_motif():
-    left, right = (position(i, TAIL_LEFT, TAIL_WIDTH, len(TAILS[0])) for i in TYROSINES)
-    spacing = bracket(left, right, -2.33, 0.13)
-    motif = label("Shared motif · two spaced tyrosines (schematic)", 0.7, -2.90, YELLOW, 31)
-    return spacing, motif
-
-
-def reth_credit():
-    return label("Michael Reth · Nature, 1989", 0, 2.89, GOLD, 31)
-
-
-class S09Unlocked2(SpokenScene):
+# =============================================================================
+# s11_grad_limits (18.825 s) — Level badge: Graduate
+# =============================================================================
+class S11GradLimits(SpokenScene):
     def construct(self):
-        tails, names = tail_strips()
-        self.add(workbench())
-        offsets = (0.63, 0.13, 0.79, 0.29)
-        for tail, offset in zip(tails, offsets):
-            tail.shift(RIGHT * offset)
-        self.at("alignment also works")
-        self.play(FadeIn(tails[0], shift=RIGHT * 0.20), run_time=1.65)
-        self.at("share only a short pattern")
-        focus = filled_label("Short shared pattern", 0.66, 0.70, YELLOW, 36, 0.21)
-        self.play(FadeIn(focus), run_time=1.35)
-        self.at("in 1989")
-        date = reth_credit()
-        self.play(FadeIn(date), run_time=1.10)
-        self.at("michael reath published")
-        published = filled_label("Published tail sequences", 0.66, 0.70, TEXT, 34, 0.21)
-        self.play(swap(focus, published, 1.6))
-        self.at("he lined up")
-        self.play(FadeOut(published), run_time=0.45)
-        self.at("from t cell")
-        self.play(FadeIn(names[0]), FadeIn(tails[1]), run_time=0.80)
-        self.play(FadeIn(names[1]), run_time=0.40)
-        self.at("b cell and")
-        self.play(FadeIn(tails[2]), run_time=0.58)
-        self.play(FadeIn(names[2]), run_time=0.45)
-        self.at("mass cell ige")
-        self.play(FadeIn(tails[3]), run_time=0.68)
-        self.play(FadeIn(names[3]), run_time=0.50)
-        self.at("across every chain")
-        self.play(*(tail.animate.shift(LEFT * offset) for tail, offset in zip(tails, offsets)), run_time=1.40)
-        self.at("one conserved motif", lead=0.15)
-        self.play(*(row[1][col][0].animate.set_fill("#745C22").set_stroke(YELLOW, width=2.8)
-                    for row in tails for col in TYROSINES), run_time=1.16)
-        self.at("two tyrosines")
-        spacing, motif = shared_motif()
-        self.play(Create(spacing), run_time=0.9)
-        self.at("a characteristic spacing")
-        self.play(FadeIn(motif), run_time=0.9)
+        badge = level_badge(3)
+        self.add(badge)
+
+        dish = make_cell_dish(0.62).move_to([-1.6, 2.25, 0])
+        teal_bar = RoundedRectangle(
+            corner_radius=0.07, width=4.6, height=0.46,
+            stroke_color=UNKNOWN_COL, stroke_width=2.8, fill_color=UNKNOWN_COL, fill_opacity=0.22,
+        ).move_to([1.6, 2.25, 0])
+        conn = Line(dish.get_right(), teal_bar.get_left(), color=UNKNOWN_COL, stroke_width=2.6)
+        conn.layout_ok = True
+        clue_badge = chip("clue, not proof", AMBER, size=26, pad=0.16).move_to([1.6, 1.35, 0])
+        self.add(dish, conn, teal_bar)
+        self.play(FadeIn(clue_badge, scale=1.08), run_time=0.55)
+
+        # (1) Convergence: two distant PURPLE tree branches independently gain same short stretch
+        self.at("convergence")
+        c_left = VGroup(
+            Line([-5.3, -1.35, 0], [-4.5, -0.35, 0], color=PURPLE, stroke_width=3.0),
+            RoundedRectangle(corner_radius=0.04, width=0.55, height=0.24, stroke_color=PURPLE, stroke_width=2.2,
+                             fill_color=PURPLE, fill_opacity=0.55).move_to([-4.5, -0.10, 0]),
+        )
+        c_right = VGroup(
+            Line([-2.9, -1.35, 0], [-3.7, -0.35, 0], color=PURPLE, stroke_width=3.0),
+            RoundedRectangle(corner_radius=0.04, width=0.55, height=0.24, stroke_color=PURPLE, stroke_width=2.2,
+                             fill_color=PURPLE, fill_opacity=0.55).move_to([-3.7, -0.10, 0]),
+        )
+        c_lab = T("convergence", size=24, color=PURPLE, weight=BOLD).move_to([-4.1, -1.85, 0])
+        p1 = VGroup(c_left, c_right, c_lab)
+        self.play(Create(c_left[0]), Create(c_right[0]), FadeIn(c_left[1]), FadeIn(c_right[1]), FadeIn(c_lab), run_time=0.9)
+
+        # (2) Switch jobs over time: two BLUE relatives split from one ancestor carrying different shapes
+        self.at("switch jobs")
+        stem = Line([0.0, -1.35, 0], [0.0, -0.75, 0], color=REL_COL, stroke_width=3.0)
+        b_l = Line([0.0, -0.75, 0], [-0.85, -0.15, 0], color=REL_COL, stroke_width=3.0)
+        b_r = Line([0.0, -0.75, 0], [0.85, -0.15, 0], color=REL_COL, stroke_width=3.0)
+        j1 = Square(side_length=0.38, color=REL_COL, stroke_width=2.6, fill_color=REL_COL, fill_opacity=0.35).move_to([-0.85, 0.14, 0])
+        j2 = Circle(radius=0.20, color=REL_COL, stroke_width=2.6, fill_color=REL_COL, fill_opacity=0.35).move_to([0.85, 0.14, 0])
+        j1_lab = T("Job 1", size=22, color=TEXT).move_to([-0.85, -1.60, 0])
+        j2_lab = T("Job 2", size=22, color=TEXT).move_to([0.85, -1.60, 0])
+        p2 = VGroup(stem, b_l, b_r, j1, j2, j1_lab, j2_lab)
+        self.play(
+            p1.animate.set_opacity(0.45),
+            Create(stem), Create(b_l), Create(b_r),
+            FadeIn(j1, scale=0.85), FadeIn(j2, scale=0.85),
+            FadeIn(j1_lab), FadeIn(j2_lab),
+            run_time=1.3,
+        )
+
+        # (3) Experiments confirm: dashed arrow to clean test-tube assay icon (no checkmark on unknown protein)
+        self.at("experiments confirm")
+        liquid = RoundedRectangle(corner_radius=0.12, width=0.40, height=0.20, stroke_width=0,
+                                  fill_color=MATCH_COL, fill_opacity=0.55).move_to([4.1, -1.00, 0])
+        tube_outline = RoundedRectangle(corner_radius=0.18, width=0.52, height=1.35, stroke_color=TEXT, stroke_width=3.0,
+                                        fill_color=UNKNOWN_COL, fill_opacity=0.12).move_to([4.1, -0.55, 0])
+        dash_arr = DashedVMobject(
+            Line([3.4, 2.00, 0], [4.1, 0.25, 0], color=TEXT, stroke_width=3.0),
+            num_dashes=10,
+        )
+        lab_exp = T("test function\nin lab", size=24, color=TEXT, weight=BOLD).move_to([4.1, -1.85, 0])
+        self.play(
+            p2.animate.set_opacity(0.45),
+            Create(dash_arr), FadeIn(tube_outline), FadeIn(liquid), FadeIn(lab_exp),
+            run_time=0.8,
+        )
+        self.play(
+            liquid.animate.stretch_to_fit_height(0.68, about_edge=DOWN),
+            run_time=0.9,
+        )
         self.finish()
 
 
-def genome_plot():
-    return Plot(box=(-4.96, 5.64, -1.67, 2.14), xr=(0, 3), yr=(0, 3),
-                yticks=[(0, "0"), (1, "1×"), (2, "2×"), (3, "3×")],
-                size=28, color=TEXT, stroke=3)
-
-
-def genome_bar(plot, x, color, ratio):
-    base, top = plot.pt(x, 0), plot.pt(x, ratio)
-    return Rectangle(width=2.78, height=top[1] - base[1], stroke_width=0,
-                     fill_color=color, fill_opacity=0.81).move_to((base + top) / 2)
-
-
-def genome_sample(x, y, color):
-    rail, strips = sequence_track(y, color, left=x - 1.94, width=3.88, count=12, height=0.51)
-    return VGroup(rail, strips)
-
-
-class S10Unlocked3(SpokenScene):
+# =============================================================================
+# s12_grad_enabled (9.625 s) — Level badge: Graduate
+# =============================================================================
+class S12GradEnabled(SpokenScene):
     def construct(self):
-        plot = genome_plot()
-        tails, names = tail_strips()
-        for row in tails:
-            for i in TYROSINES:
-                row[1][i][0].set_fill("#745C22").set_stroke(YELLOW, width=2.8)
-        tail_comparison = VGroup(*tails, *names, *shared_motif(), reth_credit())
-        self.add(workbench(), tail_comparison)
-        self.at("scaling homology search")
-        self.play(FadeOut(tail_comparison, scale=0.78, shift=UP * 0.29), run_time=1.05)
-        human = genome_sample(-2.99, 0.15, BLUE)
-        others = VGroup(*[genome_sample(2.67, y, TEAL) for y in (1.62, 0.66, -0.30, -1.26)])
-        self.play(FadeIn(human), run_time=1.22)
-        self.at("tracks family growth")
-        self.play(LaggedStart(*(FadeIn(row) for row in others), lag_ratio=0.24), run_time=1.65)
-        self.at("in 2007")
-        study = filled_label("Amit, Wides & Yarden · 2007", 0, 2.73, GOLD, 34, 0.18)
-        self.play(FadeIn(study), run_time=0.95)
-        self.at("compared human and")
-        compared = filled_label("Human vs 4 invertebrates", 0, 2.73, TEXT, 34, 0.18)
-        human_name = label("Human", -2.99, 0.89, BLUE, 32)
-        others_name = label("4 invertebrates", 2.67, -2.04, TEAL, 32)
-        self.play(swap(study, compared, 1.25), FadeIn(human_name), FadeIn(others_name))
-        self.at("adjusting for gene count", lead=0.58)
-        adjusted = label("Human vs 4 invertebrates · gene-count adjusted (2007)", 0, 2.82, TEXT, 31)
-        base = DashedLine(plot.pt(0, 1), plot.pt(3, 1), color=GREY, stroke_width=4, dash_length=0.15)
-        ref_range = Rectangle(width=plot.x1 - plot.x0, height=plot.pt(0, 1)[1] - plot.y0,
-                              stroke_width=0, fill_color=WELL, fill_opacity=1)
-        ref_range.move_to((plot.pt(0, 0) + plot.pt(3, 1)) / 2)
-        self.play(FadeOut(VGroup(human, others, human_name, others_name)),
-                  swap(compared, adjusted, 0.78), run_time=0.78)
-        self.play(FadeIn(ref_range), Create(plot.axes), Create(plot.ticks), FadeIn(plot.tick_labels),
-                  Create(base), run_time=1.46)
-        self.at("human receptor tyrosine kinases", lead=0.58)
-        rtk = genome_bar(plot, 0.85, BLUE, 2.9)
-        rtk_name = label("Receptor tyrosine kinases\n(RTKs)", plot.pt(0.85, 0)[0], -2.16, BLUE, 30)
-        self.play(FadeIn(rtk_name), run_time=0.58)
-        self.play(GrowFromEdge(rtk, DOWN), run_time=1.80)
-        self.at("expanded about")
-        rtk_ratio = label("≈ 2.9×", plot.pt(0.85, 0)[0], 1.62, BG, 42, weight=BOLD)
-        self.play(FadeIn(rtk_ratio), run_time=1.06)
-        self.at("total protein kinases", lead=0.48)
-        total = genome_bar(plot, 2.19, TEAL, 1.2)
-        total_name = label("Total protein kinases", plot.pt(2.19, 0)[0], -2.16, TEAL, 30)
-        self.play(FadeIn(total_name), run_time=0.54)
-        self.play(GrowFromEdge(total, DOWN), run_time=1.2)
-        self.at("rose only about")
-        total_ratio = label("≈ 1.2×", plot.pt(2.19, 0)[0], 0.12, TEAL, 39, weight=BOLD)
-        self.play(FadeIn(total_ratio), run_time=1.05)
-        self.at("too small to be significant")
-        significance = label("Not significant", plot.pt(2.19, 0)[0], 0.72, TEXT, 30)
-        self.play(FadeIn(significance), run_time=0.88)
-        self.at("aligned sequences turn")
-        clue = filled_label("Sequence match", -3.10, -3.02, YELLOW, 30, 0.15)
-        test = filled_label("A clue experiments can test", 2.62, -3.02, GREEN, 30, 0.15)
-        arrow = Arrow(clue.get_right() + RIGHT * 0.15, test.get_left() + LEFT * 0.15,
-                      buff=0, color=GREY, stroke_width=5)
-        self.play(FadeIn(clue), run_time=1.26)
-        self.at("into clues experiments")
-        self.play(GrowArrow(arrow), run_time=0.62)
-        self.play(FadeIn(test), run_time=0.88)
+        badge = level_badge(3)
+        self.add(badge)
+
+        strip = RoundedRectangle(
+            corner_radius=0.07, width=3.2, height=0.48,
+            stroke_color=UNKNOWN_COL, stroke_width=2.8, fill_color=UNKNOWN_COL, fill_opacity=0.22,
+        ).move_to([-4.0, -0.35, 0])
+        strip_lab = T("aligned sequence", size=24, color=UNKNOWN_COL, weight=BOLD).next_to(strip, DOWN, buff=0.18)
+        self.add(strip, strip_lab)
+
+        # 1. Comparative genomics — stacked multi-species genome bars
+        self.at("comparative genomics")
+        g_bars = VGroup(
+            RoundedRectangle(corner_radius=0.04, width=1.6, height=0.20, stroke_color=UNKNOWN_COL, fill_color=UNKNOWN_COL, fill_opacity=0.55),
+            RoundedRectangle(corner_radius=0.04, width=1.45, height=0.20, stroke_color=REL_COL, fill_color=REL_COL, fill_opacity=0.55),
+            RoundedRectangle(corner_radius=0.04, width=1.25, height=0.20, stroke_color=MATCH_COL, fill_color=MATCH_COL, fill_opacity=0.55),
+        ).arrange(DOWN, buff=0.12, aligned_edge=LEFT).move_to([0.0, 1.45, 0])
+        l1 = T("comparative genomics", size=28, color=TEXT, weight=BOLD).move_to([1.6, 1.45, 0], aligned_edge=LEFT)
+        a1 = Arrow(strip.get_right() + RIGHT * 0.1, [-0.95, 1.45, 0], color=TEAL, stroke_width=2.6, buff=0.08)
+        self.play(Create(a1), FadeIn(g_bars, scale=0.9), FadeIn(l1), run_time=0.65)
+
+        # 2. Protein receptor families — flat 7-bar block crossing a horizontal membrane line
+        self.at("protein receptor families")
+        mem = Line([-0.8, -0.35, 0], [0.85, -0.35, 0], color=DB_GREY, stroke_width=3.0)
+        bars7 = VGroup(*[
+            RoundedRectangle(corner_radius=0.03, width=0.13, height=0.72,
+                             stroke_color=REL_COL, stroke_width=1.8, fill_color=REL_COL, fill_opacity=0.55)
+            for _ in range(7)
+        ]).arrange(RIGHT, buff=0.08).move_to([0.02, -0.35, 0])
+        rec = VGroup(mem, bars7)
+        l2 = T("protein receptor families", size=28, color=TEXT, weight=BOLD).move_to([1.6, -0.35, 0], aligned_edge=LEFT)
+        a2 = Arrow(strip.get_right() + RIGHT * 0.1, [-0.95, -0.35, 0], color=TEAL, stroke_width=2.6, buff=0.08)
+        self.play(Create(a2), FadeIn(rec, scale=0.9), FadeIn(l2), run_time=0.65)
+
+        # 3. Third domain of life — 3-branch domain tree with one branch highlighted GREEN
+        self.at("third domain of life")
+        dt = VGroup(
+            Line([-0.6, -2.10, 0], [-0.15, -2.10, 0], color=TEXT, stroke_width=3.0),
+            Line([-0.15, -2.10, 0], [0.55, -1.60, 0], color=TEXT, stroke_width=3.0),
+            Line([-0.15, -2.10, 0], [0.55, -2.10, 0], color=MATCH_COL, stroke_width=4.0),
+            Line([-0.15, -2.10, 0], [0.55, -2.60, 0], color=TEXT, stroke_width=3.0),
+        )
+        l3 = T("third domain of life", size=28, color=MATCH_COL, weight=BOLD).move_to([1.6, -2.10, 0], aligned_edge=LEFT)
+        a3 = Arrow(strip.get_right() + RIGHT * 0.1, [-0.75, -2.10, 0], color=TEAL, stroke_width=2.6, buff=0.08)
+        self.play(Create(a3), Create(dt), FadeIn(l3), run_time=0.65)
         self.finish()
 
 
-class S11End(EndCard):
-    LINE = "Shared sequences point to ancestry and function; experiments prove them."
+# =============================================================================
+# s13_close (6.525 s) — Corner badge grows into full HopLadder (here=3)
+# =============================================================================
+class S13Close(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        self.add(badge)
+
+        rungs = [
+            dict(level="Grade 7"),
+            dict(level="High school"),
+            dict(level="College"),
+            dict(level="Graduate"),
+        ]
+        lad = HopLadder(rungs, here=3, x=-5.1, y_bottom=-2.4, spacing=1.35, text_w=8.4, hex_h=0.62,
+                        level_size=24, title_size=28, note_size=22)
+
+        self.at("sequence")
+        self.play(ReplacementTransform(badge, lad), run_time=0.45)
+        r0 = lad.fill(0, "Line up letters to spot relatives")
+        self.play(FadeIn(r0, shift=RIGHT * 0.12), run_time=0.35)
+
+        self.at("finds")
+        r1 = lad.fill(1, "Gaps and scores find homology")
+        self.play(FadeIn(r1, shift=RIGHT * 0.12), run_time=0.35)
+
+        self.at("protein's")
+        r2 = lad.fill(2, "Trust low E-values, not just percent")
+        self.play(FadeIn(r2, shift=RIGHT * 0.12), run_time=0.35)
+
+        self.at("and")
+        r3 = lad.fill(3, "Controls catch fakes; experiments test clues")
+        self.play(FadeIn(r3, shift=RIGHT * 0.12), run_time=0.40)
+        self.finish()
+
+
+# =============================================================================
+# s14_end (3.5 s) — Standard EndCard, no construct override
+# =============================================================================
+class S14End(EndCard):
+    LINE = "Sequence alignment finds a protein's relatives,\nand their jobs are clues experiments must test."

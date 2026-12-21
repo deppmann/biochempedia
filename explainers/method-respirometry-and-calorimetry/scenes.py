@@ -1,776 +1,1212 @@
-"""Measuring Metabolism From the Outside.
+# ==============================================================================
+# Respirometry and Calorimetry — Ladder Film (method-respirometry-and-calorimetry-ladder)
+#
+# COLOUR MAP (one colour per concept, kept constant across the entire film):
+#   TEAL        (#3FB8C0)  Oxygen / respirometry (O2 dots, inlet/outlet bars, drop, uptake readout)
+#   ORANGE_C    (#FF6B35)  Heat / calorimetry (heat-ripple arrows, heat-loss gauge)
+#   CELLS_AMBER (#B08044)  Living cells fill inside the uncapped glass flask (distinct from GOLD & ORANGE_C)
+#   GOLD        (#D4A843)  Level badge highlight & tagged fuel / tagged product
+#   GREEN       (#83C167)  Steady temperature, expected target line, zero mark, Chamber B highlight
+#   RED         (#FC6255)  Error offset, shortfall/leak, warming temperature rise
+#   AIR_GRAY    (#9AA3B2)  Neutral airflow arrows & chamber outlines
+#   TEXT        (#E8EAF0)  Primary labels, ladder rails/rungs
+#
+# ONE WORLD CARRIED:
+#   A transparent leak-tight flow-through chamber with left inlet port/pipe, right outlet port/pipe,
+#   and an uncapped glass flask containing living cells (static amber fill). Neutral airflow arrows
+#   move steadily left to right. Teal O2 dots ride the air in; some vanish into the flask mouth; fewer
+#   leave through the outlet. Orange heat-ripple arrows cross the chamber walls into a heat-loss gauge.
+#
+# WHAT CHANGES IN EACH SPOKEN SCENE (computed from the lesson's model/values):
+#   s00_g7_hook         Airflow arrows move continuously through the chamber; '?' appears over flask & pulses.
+#   s02_g7_analogy      Chamber morphs to stove-in-a-box; flame grows, O2 outflow drops, heat ripples speed up; morphs back.
+#   s03_hs_respirometry O2 dots flow in, fraction absorbed into flask, fewer exit; inlet/outlet bars rise + drop bracket + uptake readout.
+#   s04_hs_calorimetry  Orange heat-ripple arrows cross walls + outlet air into rising heat-loss gauge; flat green thermometer; dashed estimate link.
+#   s04b_hs_indirect    TEAL uptake links to metabolic rate via dashed arrow labeled '× energy per liter O2'; fuel A/B chips toggle beside arrow.
+#   s05_hs_uses         Chamber shrinks to left icon; 3 labeled lab objects (no people) pop in per clause with gentle pulse on each.
+#   s06_col_readout     Formula builds; airflow speed tracker rises, arrow widths grow, outlet bar rises toward inlet while uptake stays constant.
+#   s07_col_predict     Two side-by-side schematic chambers: A (21%→16%, 20 mL/min) and B (21%→20%, 400 mL/min), bars scaled to exact ratios.
+#   s09_col_answer      Panel B highlights green; equations step through exact drops and rates; uptake bars grow to 1 and 4 mL O2/min (4x ratio); airflow moves at slow vs fast speed.
+#   s10_grad_controls   Flask slides out -> zero readouts -> RED error offset; alcohol lamp enters -> expected green line -> shortfall & leak seam.
+#   s10b_grad_steady    Flask returns; flat TEAL gas & GREEN temp traces; cells warm -> RED dashed temp trace rises, amber tint warms, heat-loss gauge lags.
+#   s11_grad_limits     Zoomed flask: two gray internal route patterns alternate while both readouts stay fixed; GOLD-tagged fuel dot enters & exits in product dot.
+#   s12_grad_enabled    Compact chamber at left; citric acid cycle loop and oxygen-electrode + ATP badge appear one per clause.
+#   s13_close           Corner badge grows into full HopLadder at left; chamber runs calmly at right; all 4 rung lines fill on cues.
+# ==============================================================================
 
-Color map follows the patch-clamp film: blue apparatus, grey structure,
-yellow recorded oxygen signal, green controls, red heat loss, orange
-additions, teal exchanged gas (CO₂), purple cellular machinery, gold rule.
-"""
-from bp_parts import *
-from bp_style import EndCard
+import numpy as np
+from bp_parts import *  # noqa: F401,F403
+from bp_ladder import HopLadder
 
-PURPLE = "#B58CD9"
-ORANGE = "#F29E4C"
-HEAT = RED
-OXYGEN = YELLOW
-CARBON = TEAL
-LEFT_X = -3.4
-RIGHT_X = 3.35
-SAMPLE_SCALE = 0.73
-INHALED, EXHALED = 21, 16
-UPTAKE = (INHALED - EXHALED) / 100
-QUESTION = "Does this raise the body's CO₂/O₂ ratio?"
-QUESTION_STYLE = dict(y=3.45, size=36, max_w=12.2)
+# Film-specific concept colours (clearly distinct on dark BG #0f1117)
+ORANGE_C = "#FF6B35"     # heat / calorimetry
+CELLS_AMBER = "#B08044"  # living cells fill (earthy, distinct from ORANGE_C and GOLD)
+CELLS_WARM = "#D46E3A"   # warmed cells tint (s10b_grad_steady only)
+AIR_GRAY = "#9AA3B2"     # neutral airflow arrows & chamber walls
+PANEL_TINT = "#181d29"   # subtle chamber/panel glass backing
 
-
-def p(x, y):
-    return np.array([x, y, 0.0])
-
-
-def label(text, x, y, color=TEXT, size=32):
-    return T(text, size, color).move_to(p(x, y))
-
-
-def number(text, x, y, color=TEXT, size=36):
-    return M(text, size, color).move_to(p(x, y))
-
-
-def heading(text, color=TEXT):
-    return label(text, LEFT_X, 3.25, color, 34)
-
-
-def arrow(a, b, color=TEXT, width=5, tip=0.19):
-    return Arrow(a, b, color=color, stroke_width=width, buff=0, tip_length=tip)
-
-
-def vessel():
-    glass = RoundedRectangle(width=6.0, height=5.48, corner_radius=0.40,
-                             stroke_color=BLUE, stroke_width=4,
-                             fill_color=BLUE, fill_opacity=0.32)
-    rail = Line(p(-2.54, -2.28), p(2.54, -2.28), color=BLUE, stroke_width=3)
-    return VGroup(glass, rail).shift(RIGHT * LEFT_X)
-
-
-def mammal():
-    """A resting mouse silhouette, without anatomical or molecular detail."""
-    body = Ellipse(width=2.95, height=2.05, color=GREY, fill_color=GREY,
-                   fill_opacity=1, stroke_width=2).move_to(p(-0.24, -0.48))
-    haunch = Ellipse(width=1.71, height=1.47, stroke_width=0, fill_color="#A6ABB6",
-                    fill_opacity=1).move_to(p(-0.83, -0.72))
-    head = Ellipse(width=1.44, height=1.16, stroke_width=0, fill_color=GREY,
-                   fill_opacity=1).rotate(-0.24).move_to(p(1.05, -0.57))
-    ear = Circle(radius=0.34, color="#B4B9C4", fill_color=GREY,
-                 fill_opacity=1, stroke_width=3).move_to(p(0.83, -0.02))
-    foot = Ellipse(width=0.86, height=0.26, stroke_width=0, fill_color="#A6ABB6",
-                   fill_opacity=1).move_to(p(0.72, -1.42))
-    tail = CubicBezier(p(-1.45, -0.89), p(-2.7, -1.0), p(-2.45, -2.02), p(-0.97, -1.72))
-    tail.set_stroke(GREY, 7)
-    eye = Dot(p(1.42, -0.42), radius=0.064, color=BG)
-    nose = Dot(p(1.74, -0.77), radius=0.073, color=BG)
-    return VGroup(tail, foot, body, haunch, head, ear, eye, nose).shift(RIGHT * LEFT_X)
+LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
 
 
-def lungs():
-    parts = VGroup()
-    for side in (-1, 1):
-        part = Ellipse(width=0.52, height=0.90, stroke_width=2, stroke_color=TEXT,
-                       fill_color=PURPLE, fill_opacity=0.97)
-        parts.add(part.rotate(-side * 0.18).move_to(p(LEFT_X + side * 0.29, -0.37)))
-    stem = Line(p(LEFT_X, 0.43), p(LEFT_X, -0.1), stroke_width=8, color=PURPLE)
-    return VGroup(stem, parts)
-
-
-def gas_path(incoming):
-    if incoming:
-        return CubicBezier(p(-6.67, 1.33), p(-5.05, 1.33), p(-3.50, 1.25), p(LEFT_X, 0.37))
-    return CubicBezier(p(LEFT_X + 0.24, 0.31), p(-2.48, 0.93), p(-1.6, 1.57), p(-0.18, 1.59))
-
-
-def flow(path, color, count=6, period=3.2, radius=0.115, strength=1.0):
-    """Move a continuous stream of schematic markers along a physical flow path."""
-    particles = VGroup(*[Dot(radius=radius, color=color) for _ in range(count)])
-    elapsed = 0.0
-
-    def advance(group, dt):
-        nonlocal elapsed
-        elapsed += dt
-        for index, marker in enumerate(group):
-            phase = (elapsed / period + index / count) % 1
-            marker.move_to(path.point_from_proportion(phase))
-            marker.set_opacity(strength * min(1.0, phase * 10, (1 - phase) * 10))
-
-    advance(particles, 0.0)
-    return particles.add_updater(advance)
-
-
-def gas(incoming, color, strength=1.0):
-    path = gas_path(incoming)
-    path.set_stroke(color, width=16, opacity=0.34 * strength)
-    return VGroup(path, flow(path, color, strength=strength))
-
-
-def heat_ripples():
-    """Arcs travel from the animal's back to the wall."""
-    arcs = VGroup()
-    for index in range(3):
-        arc = Arc(radius=1, start_angle=PI / 4, angle=PI / 2, stroke_color=HEAT, stroke_width=7)
-        elapsed = [index * 1.02]
-
-        def spread(mob, dt, time=elapsed):
-            time[0] += dt
-            q = (time[0] % 3.06) / 3.06
-            mob.become(Arc(radius=1.04 + 1.38 * q, start_angle=PI / 4, angle=PI / 2,
-                           arc_center=p(LEFT_X - 0.22, -0.21), stroke_color=HEAT,
-                           stroke_width=7, stroke_opacity=0.92 * np.sin(PI * q)))
-
-        spread(arc, 0)
-        arcs.add(arc.add_updater(spread))
-    return arcs
-
-
-def oxygen_amount(t):
-    # Constant schematic ventilation, in arbitrary volume units per model time.
-    return UPTAKE * t
-
-
-def oxygen_monitor(tracker):
-    box = (0.83, 6.16, 0.77, 2.34)
-    plot = Plot(box, (0, 10), (0, 0.53), label_size=28)
-    title = label("Oxygen used", RIGHT_X, box[3] + 0.44, OXYGEN, 33)
-    return VGroup(plot, title, plot.live_curve(oxygen_amount, tracker, OXYGEN, width=8),
-                  plot.dot(tracker.get_value, lambda: oxygen_amount(tracker.get_value()),
-                           color=OXYGEN, ring=OXYGEN, radius=0.105))
-
-
-def heat_monitor(tracker, center=p(RIGHT_X, -1.14), radius=1.08, title="Heat loss"):
-    return dial(tracker, center=center, radius=radius, label=title, color=HEAT, fmt=" ", size=28)
-
-
-def percentage_bar(text, percent, y):
-    track = RoundedRectangle(width=4.65, height=0.60, corner_radius=0.18,
-                             stroke_color=GREY, stroke_width=2, fill_color=BLUE,
-                             fill_opacity=0.14).move_to(p(RIGHT_X, y))
-    length = (track.width - 0.18) * percent / 100
-    fill = RoundedRectangle(width=length, height=0.42, corner_radius=0.11,
-                            stroke_width=0, fill_color=OXYGEN, fill_opacity=1)
-    fill.align_to(track, LEFT).shift(RIGHT * 0.09)
-    fill.set_y(y)
-    title = label(text, RIGHT_X, y + 0.66, TEXT, 29).align_to(track, LEFT)
-    value = number(f"{percent}% O₂", RIGHT_X, y + 0.66, OXYGEN, 31).align_to(track, RIGHT)
-    return VGroup(track, title), fill, value
-
-
-def thermometer(x, y, tracker, color, height=1.45):
-    stem = RoundedRectangle(width=0.35, height=height, corner_radius=0.17,
-                            stroke_color=TEXT, stroke_width=2.5).move_to(p(x, y))
-    bulb = Circle(radius=0.22, stroke_color=TEXT, stroke_width=2.5, fill_color=color,
-                  fill_opacity=1).move_to(stem.get_bottom())
-    base = stem.get_bottom() + UP * 0.08
-
-    def level():
-        length = (height - 0.23) * tracker.get_value()
-        return RoundedRectangle(width=0.19, height=length, corner_radius=0.085,
-                                stroke_width=0, fill_color=color, fill_opacity=1).move_to(base + UP * length / 2)
-
-    return VGroup(stem, always_redraw(level), bulb)
-
-
-def balance(gain="G"):
-    """The steady-state balance, with each symbol aligned to its meaning."""
-    made = VGroup(number("M", 1.38, 0.71, HEAT),
-                  label("Heat made", 1.38, 0.13, size=28))
-    gained = VGroup(number(gain, 4.99, 0.71, BLUE),
-                    label("Heat gained", 4.99, 0.13, size=28))
-    dry = VGroup(number("C × (Tb − Ta)", 2.36, -1.04, HEAT, 32),
-                 label("Dry leak", 2.36, -1.63, size=28))
-    evap = VGroup(number("E", 5.48, -1.04, TEAL),
-                  label("Evaporation", 5.48, -1.63, size=28))
-    return made, number("+", 3.24, 0.71), gained, number("=", 0.39, -1.04), dry, number("+", 4.48, -1.04), evap
-
-
-def heat_routes():
-    return (
-        (arrow(p(-4.66, 0.19), p(-5.44, 1.28), HEAT), label("Radiation", -5.17, 2.25, HEAT, 28)),
-        (arrow(p(-3.22, -1.25), p(-3.22, -2.18), HEAT), label("Contact", -2.19, -1.92, HEAT, 28)),
-        (arrow(p(-2.19, 0.11), p(-1.37, 1.12), HEAT), label("Moving air", -1.97, 2.25, HEAT, 28)),
+# ------------------------------------------------------------------------------
+# Level badge helper (same size and position in every spoken scene after title)
+# Box: x in [-6.3, -3.6], y in [1.7, 3.5]
+# ------------------------------------------------------------------------------
+def level_badge(level_index):
+    """Mini 4-rung HopLadder in top-left safe box with Hex on rung level_index."""
+    x = -5.95
+    y_bot = 1.92
+    spacing = 0.36
+    half = 0.24
+    top_y = y_bot + 3 * spacing
+    rails = VGroup(
+        Line([x - half, y_bot - 0.14, 0], [x - half, top_y + 0.34, 0], color=TEXT, stroke_width=3.2),
+        Line([x + half, y_bot - 0.14, 0], [x + half, top_y + 0.34, 0], color=TEXT, stroke_width=3.2),
     )
+    rungs = VGroup(*[
+        Line([x - half, y_bot + i * spacing, 0], [x + half, y_bot + i * spacing, 0],
+             color=TEXT, stroke_width=4.2)
+        for i in range(4)
+    ])
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
+    gold = Line(
+        [x - half * 0.85, y_bot + level_index * spacing, 0],
+        [x + half * 0.85, y_bot + level_index * spacing, 0],
+        color=GOLD, stroke_width=4.8,
+    )
+    gold.layout_ok = True
+    hexm = hex_mascot(0.44)
+    hexm.move_to([x, y_bot + level_index * spacing + hexm.height / 2 + 0.03, 0])
+    hexm.layout_ok = True
+    label = T(LEVEL_NAMES[level_index], size=32, color=GOLD, weight=BOLD)
+    label.move_to([x + half + 0.22, (y_bot + top_y) / 2, 0], aligned_edge=LEFT)
+    g = VGroup(rails, rungs, gold, hexm, label)
+    g.rails = rails
+    g.rungs = rungs
+    g.gold = gold
+    g.hex = hexm
+    g.label = label
+    g.x = x
+    g.y_bot = y_bot
+    g.spacing = spacing
+    g.half = half
+    return g
 
 
-def ratio_meter(tracker):
-    return dial(tracker, p(RIGHT_X, -0.92), radius=1.46, label="CO₂/O₂ ratio", color=CARBON,
-                fmt=" ", size=28)
+def hop_badge(scene, badge, to_level, run_time=0.6):
+    """Hex hops up one rung in a short arc, gold moves up, label swaps cleanly (no overlap)."""
+    target_y = badge.y_bot + to_level * badge.spacing
+    hex_target = np.array([badge.x, target_y + badge.hex.height / 2 + 0.03, 0])
+    new_lab = T(LEVEL_NAMES[to_level], size=32, color=GOLD, weight=BOLD)
+    new_lab.move_to([badge.x + badge.half + 0.22, (badge.y_bot + badge.y_bot + 3 * badge.spacing) / 2, 0],
+                    aligned_edge=LEFT)
+    old_lab = badge.label
+    scene.play(
+        badge.hex.animate(path_arc=-1.0).move_to(hex_target),
+        badge.gold.animate.move_to([badge.x, target_y, 0]),
+        FadeOut(old_lab, run_time=run_time * 0.4),
+        run_time=run_time * 0.75,
+        rate_func=smooth,
+    )
+    scene.remove(old_lab)
+    badge.remove(old_lab)
+    badge.add(new_lab)
+    badge.label = new_lab
+    scene.play(
+        FadeIn(new_lab, run_time=run_time * 0.4),
+        badge.animate.scale(1.10),
+        rate_func=there_and_back,
+        run_time=0.25,
+    )
+    new_lab.set_opacity(1.0)
 
 
-def pathway():
-    branch = CubicBezier(p(-4.72, -0.64), p(-3.72, -0.67), p(-3.49, -0.40), p(-3.22, 0.12))
-    branch.set_stroke(PURPLE, width=12)
-    junction = Dot(p(-3.22, 0.12), radius=0.17, color=PURPLE)
-    title = label("Pentose phosphate\npathway", LEFT_X, 1.87, PURPLE, 30)
-    return VGroup(branch, junction, title)
+# ------------------------------------------------------------------------------
+# Shared chamber world builders
+# ------------------------------------------------------------------------------
+def make_flask(center, scale=1.0, fill_color=CELLS_AMBER, label_text="living\ncells", show_label=True):
+    """Uncapped glass flask with static amber living-cells fill. Wider body so label fits inside."""
+    c = np.array(center, dtype=float)
+    w = 2.05 * scale
+    h_body = 1.62 * scale
+    neck_w = 0.68 * scale
+    neck_h = 0.65 * scale
+    bot_y = c[1] - h_body * 0.55
+    shoulder_y = bot_y + h_body * 0.72
+    neck_bot_y = bot_y + h_body
+    top_y = neck_bot_y + neck_h
+
+    pts = [
+        [c[0] - neck_w / 2, top_y, 0],
+        [c[0] - neck_w / 2, neck_bot_y, 0],
+        [c[0] - w / 2, shoulder_y, 0],
+        [c[0] - w / 2, bot_y + 0.16 * scale, 0],
+        [c[0] - w / 2 + 0.16 * scale, bot_y, 0],
+        [c[0] + w / 2 - 0.16 * scale, bot_y, 0],
+        [c[0] + w / 2, bot_y + 0.16 * scale, 0],
+        [c[0] + w / 2, shoulder_y, 0],
+        [c[0] + neck_w / 2, neck_bot_y, 0],
+        [c[0] + neck_w / 2, top_y, 0],
+    ]
+    glass = VMobject(stroke_color=TEXT, stroke_width=3.6 * max(0.75, scale), fill_color=TEAL, fill_opacity=0.08)
+    glass.set_points_as_corners(pts)
+
+    lip_l = Line([c[0] - neck_w / 2 - 0.09 * scale, top_y, 0], [c[0] - neck_w / 2 + 0.02 * scale, top_y, 0],
+                 color=TEXT, stroke_width=3.4 * max(0.75, scale))
+    lip_r = Line([c[0] + neck_w / 2 - 0.02 * scale, top_y, 0], [c[0] + neck_w / 2 + 0.09 * scale, top_y, 0],
+                 color=TEXT, stroke_width=3.4 * max(0.75, scale))
+
+    fill_h = h_body * 0.62
+    fill_pts = [
+        [c[0] - w / 2 + 0.07 * scale, bot_y + fill_h, 0],
+        [c[0] - w / 2 + 0.07 * scale, bot_y + 0.16 * scale, 0],
+        [c[0] - w / 2 + 0.18 * scale, bot_y + 0.06 * scale, 0],
+        [c[0] + w / 2 - 0.18 * scale, bot_y + 0.06 * scale, 0],
+        [c[0] + w / 2 - 0.07 * scale, bot_y + 0.16 * scale, 0],
+        [c[0] + w / 2 - 0.07 * scale, bot_y + fill_h, 0],
+    ]
+    fill = Polygon(*fill_pts, stroke_color=fill_color, stroke_width=1.8, fill_color=fill_color, fill_opacity=0.88)
+
+    g = VGroup(fill, glass, lip_l, lip_r)
+    g.glass = glass
+    g.fill = fill
+    g.mouth = np.array([c[0], top_y, 0])
+    g.fill_center = np.array([c[0], bot_y + fill_h * 0.50, 0])
+    if show_label and label_text:
+        lab = T(label_text, size=max(22, int(23 * min(scale, 1.05))), color=TEXT, weight=BOLD, line_spacing=0.85)
+        lab.move_to(g.fill_center)
+        lab.layout_ok = True  # intentionally sits inside the flask fill polygon
+        g.add(lab)
+        g.label = lab
+    else:
+        g.label = None
+    return g
 
 
-def co2_bubble():
-    return chip("CO₂", CARBON, 29, fill_opacity=0.23).move_to(p(-2.18, 1.05))
+def make_chamber(center=(0.0, -0.25, 0), w=5.6, h=3.6, port_len=0.95, port_h=0.62,
+                 with_flask=True, flask_label="living\ncells", flask_scale=1.05):
+    """Transparent leak-tight chamber with left inlet port and right outlet port."""
+    c = np.array(center, dtype=float)
+    x0, x1 = c[0] - w / 2, c[0] + w / 2
+    y0, y1 = c[1] - h / 2, c[1] + h / 2
+    py = c[1] + h * 0.19
+    pt, pb = py + port_h / 2, py - port_h / 2
+
+    walls = VGroup(
+        Line([x0, pt, 0], [x0, y1, 0]),
+        Line([x0, y1, 0], [x1, y1, 0]),
+        Line([x1, y1, 0], [x1, pt, 0]),
+        Line([x1, pb, 0], [x1, y0, 0]),
+        Line([x1, y0, 0], [x0, y0, 0]),
+        Line([x0, y0, 0], [x0, pb, 0]),
+    ).set_stroke(AIR_GRAY, 4.6)
+    bg = Rectangle(width=w, height=h, stroke_width=0, fill_color=PANEL_TINT, fill_opacity=0.92).move_to(c)
+
+    in_pipe = VGroup(
+        Line([x0 - port_len, pt, 0], [x0, pt, 0]),
+        Line([x0 - port_len, pb, 0], [x0, pb, 0]),
+    ).set_stroke(AIR_GRAY, 4.6)
+    out_pipe = VGroup(
+        Line([x1, pt, 0], [x1 + port_len, pt, 0]),
+        Line([x1, pb, 0], [x1 + port_len, pb, 0]),
+    ).set_stroke(AIR_GRAY, 4.6)
+
+    g = VGroup(bg, walls, in_pipe, out_pipe)
+    g.bg = bg
+    g.walls = walls
+    g.in_pipe = in_pipe
+    g.out_pipe = out_pipe
+    g.in_x = x0 - port_len
+    g.wall_x0 = x0
+    g.wall_x1 = x1
+    g.out_x = x1 + port_len
+    g.y0 = y0
+    g.y1 = y1
+    g.port_y = py
+    g.port_h = port_h
+    g.center_pt = c
+
+    if with_flask:
+        flask = make_flask([c[0], y0 + 1.05 * flask_scale, 0], scale=flask_scale,
+                           label_text=flask_label, show_label=bool(flask_label))
+        g.add(flask)
+        g.flask = flask
+    else:
+        g.flask = None
+    return g
 
 
-def prediction_parts(dimmed=True):
-    glass = vessel()
-    if dimmed:
-        glass[0].set_fill(opacity=0.21)
-    return (glass, mammal(), pathway(), co2_bubble(),
-            label("Step uses 0 O₂", LEFT_X + 0.66, -2.00, OXYGEN, 28))
+def make_airflow_stream(chamber, speed_tracker=None, width_tracker=None, count=6, color=AIR_GRAY):
+    """Neutral gray airflow arrows moving steadily left-to-right through the chamber."""
+    x_start = chamber.in_x - 0.15
+    x_end = chamber.out_x + 0.15
+    span = x_end - x_start
+    py = chamber.port_y
+    arrows = VGroup()
+    base_speed = 1.4
+
+    for i in range(count):
+        arr = Arrow(LEFT * 0.30, RIGHT * 0.30, buff=0, color=color, stroke_width=3.8,
+                    max_tip_length_to_length_ratio=0.36)
+        arr.layout_ok = True
+        phase = i / count
+        arr._x = x_start + phase * span
+        arr.move_to([arr._x, py, 0])
+
+        def make_updater(start=x_start, end=x_end, y0=py):
+            def upd(mob, dt):
+                sp = base_speed * (speed_tracker.get_value() if speed_tracker is not None else 1.0)
+                mob._x += sp * dt
+                if mob._x > end:
+                    mob._x -= (end - start)
+                sw = 3.8 * (width_tracker.get_value() if width_tracker is not None else 1.0)
+                mob.set_stroke(width=sw)
+                mob.move_to([mob._x, y0, 0])
+            return upd
+
+        arr.add_updater(make_updater())
+        arrows.add(arr)
+    return arrows
 
 
-def prediction_meter(ratio):
-    return (oxygen_monitor(ValueTracker(8)), ratio_meter(ratio),
-            label("?", RIGHT_X + 1.83, 0.01, GOLD, 39), scope_tag(size=26))
+def make_o2_dots(chamber, absorb_ratio=0.45, n_dots=14, speed_tracker=None, seed=7,
+                 radius=0.095, color=TEAL):
+    """Computed O2 dots riding airflow left->right; fixed fraction drop into flask mouth and vanish."""
+    rng = np.random.default_rng(seed)
+    x_start = chamber.in_x - 0.1
+    x_end = chamber.out_x + 0.1
+    span = x_end - x_start
+    py = chamber.port_y
+    mouth_x = chamber.flask.mouth[0] if chamber.flask is not None else chamber.center_pt[0]
+    mouth_y = chamber.flask.mouth[1] if chamber.flask is not None else chamber.center_pt[1] - 0.4
+    fill_y = chamber.flask.fill_center[1] if chamber.flask is not None else chamber.y0 + 0.5
+
+    dots = VGroup()
+    base_speed = 1.6
+    for i in range(n_dots):
+        d = Dot(radius=radius, color=color, fill_opacity=0.95)
+        d.layout_ok = True
+        d._phase = i / n_dots
+        d._y_off = float(rng.uniform(-0.16, 0.16))
+        d._absorbed = (rng.random() < absorb_ratio) if absorb_ratio > 0 else False
+        if absorb_ratio > 0:
+            if i % 3 == 0:
+                d._absorbed = True
+            elif i % 3 == 1:
+                d._absorbed = False
+        d._x = x_start + d._phase * span
+        d.move_to([d._x, py + d._y_off, 0])
+
+        def make_upd(dot_y_off=d._y_off, is_abs=d._absorbed, sx=x_start, ex=x_end,
+                     mx=mouth_x, my=mouth_y, fy=fill_y, base_y=py):
+            def upd(mob, dt):
+                sp = base_speed * (speed_tracker.get_value() if speed_tracker is not None else 1.0)
+                mob._x += sp * dt
+                if mob._x > ex:
+                    mob._x -= (ex - sx)
+                if is_abs and mx - 0.35 <= mob._x <= mx + 0.35:
+                    u = (mob._x - (mx - 0.35)) / 0.70
+                    yy = (base_y + dot_y_off) * (1 - u) + fy * u
+                    mob.move_to([mob._x, yy, 0])
+                    mob.set_opacity(max(0.0, 1.0 - max(0.0, (u - 0.45) / 0.55)))
+                elif is_abs and mob._x > mx + 0.35:
+                    mob.move_to([mob._x, base_y + dot_y_off, 0])
+                    mob.set_opacity(0.0)
+                else:
+                    mob.move_to([mob._x, base_y + dot_y_off, 0])
+                    mob.set_opacity(0.95)
+            return upd
+
+        d.add_updater(make_upd())
+        dots.add(d)
+    return dots
 
 
-def sample_vessel():
-    return vessel().scale(SAMPLE_SCALE).move_to(p(LEFT_X, -0.32))
+def make_heat_ripples(chamber, speed_tracker=None, color=ORANGE_C, n_per_side=3):
+    """Orange heat-ripple arrows leaving outward through chamber walls."""
+    x0, x1 = chamber.wall_x0, chamber.wall_x1
+    y0, y1 = chamber.y0, chamber.y1
+    cy = chamber.center_pt[1]
+    ripples = VGroup()
+
+    specs = []
+    for i in range(n_per_side):
+        xx = x0 + (i + 0.5) * (x1 - x0) / n_per_side
+        specs.append((np.array([xx, y1 - 0.05, 0]), UP, i / n_per_side))
+    for i in range(n_per_side):
+        xx = x0 + (i + 0.5) * (x1 - x0) / n_per_side
+        specs.append((np.array([xx, y0 + 0.05, 0]), DOWN, (i + 0.33) / n_per_side))
+    specs.append((np.array([x1 - 0.05, cy - 0.55, 0]), RIGHT, 0.2))
+    specs.append((np.array([x0 + 0.05, cy - 0.55, 0]), LEFT, 0.6))
+
+    for base_pt, direction, phase0 in specs:
+        arr = Arrow(ORIGIN, direction * 0.46, buff=0, color=color, stroke_width=4.0,
+                    max_tip_length_to_length_ratio=0.45)
+        arr.layout_ok = True
+        arr._t = phase0
+
+        def make_upd(bp=base_pt, d=direction):
+            def upd(mob, dt):
+                sp = 0.85 * (speed_tracker.get_value() if speed_tracker is not None else 1.0)
+                mob._t = (mob._t + dt * sp) % 1.0
+                mob.move_to(bp + d * (0.14 + 0.48 * mob._t))
+                mob.set_opacity(np.sin(mob._t * np.pi) * 0.95)
+            return upd
+
+        arr.add_updater(make_upd())
+        ripples.add(arr)
+    return ripples
 
 
-def sample_dish():
-    rim = Ellipse(width=3.39, height=1.47, stroke_color=BLUE, stroke_width=4,
-                  fill_color=BLUE, fill_opacity=0.18).move_to(p(LEFT_X, -0.63))
-    base = Ellipse(width=3.39, height=1.47, stroke_color=BLUE, stroke_width=3)
-    base.move_to(rim).shift(DOWN * 0.18)
-    return VGroup(base, rim)
+def make_sensor_box(point, color=TEXT):
+    """Small rectangular sensor mounted on an inlet/outlet port."""
+    box = RoundedRectangle(corner_radius=0.06, width=0.56, height=0.46,
+                           stroke_color=color, stroke_width=2.8, fill_color=BG, fill_opacity=0.95)
+    box.move_to(point)
+    led = Dot(point, radius=0.07, color=TEAL)
+    led.layout_ok = True
+    return VGroup(box, led)
 
 
-def sample_muscle():
-    grains = VGroup()
-    for x, y, angle in [(-1.04, -0.13, 23), (-0.51, 0.19, -12), (-0.46, -0.31, 35),
-                         (0.03, -0.09, -42), (0.36, 0.23, 19), (0.57, -0.29, 25),
-                         (1.05, -0.08, -17)]:
-        grain = RoundedRectangle(width=0.52, height=0.24, corner_radius=0.10,
-                                 stroke_color=TEXT, stroke_width=1.8,
-                                 fill_color=PURPLE, fill_opacity=1)
-        grains.add(grain.rotate(angle * DEGREES).move_to(p(LEFT_X + x, -0.62 + y)))
-    return grains
+def make_bar_meter(x, y_base, width, height_tracker, max_h=2.4, color=TEAL, label="", label_size=24):
+    """Vertical bar anchored at y_base, height driven by height_tracker (0..1)."""
+    track = Rectangle(width=width, height=max_h, stroke_color=GREY, stroke_width=2.2,
+                      fill_opacity=0.10, fill_color=GREY)
+    track.move_to([x, y_base + max_h / 2, 0])
+
+    def build_bar():
+        f = float(np.clip(height_tracker.get_value(), 0.01, 1.05))
+        hh = max(0.03, f * max_h)
+        r = Rectangle(width=width - 0.06, height=hh, stroke_width=0, fill_color=color, fill_opacity=0.95)
+        r.move_to([x, y_base + hh / 2, 0])
+        return r
+
+    bar = always_redraw(build_bar)
+    g = VGroup(track, bar)
+    g.track = track
+    g.bar = bar
+    if label:
+        lab = T(label, size=label_size, color=color, weight=BOLD)
+        lab.move_to([x, y_base - 0.34, 0])
+        g.add(lab)
+        g.label = lab
+    return g
 
 
-def mito_sample():
-    organelles = VGroup()
-    for x, y, angle in [(-1.04, -0.05, 25), (-0.34, 0.17, -22),
-                         (-0.43, -0.37, 17), (0.34, -0.10, -24), (0.99, -0.02, 22)]:
-        blob = Ellipse(width=0.68, height=0.35, stroke_color=PURPLE, stroke_width=3,
-                       fill_color=PURPLE, fill_opacity=0.5)
-        inner = Ellipse(width=0.47, height=0.19, stroke_color=TEXT, stroke_width=2)
-        organelles.add(VGroup(blob, inner).rotate(angle * DEGREES).move_to(p(LEFT_X + x, -0.59 + y)))
-    return organelles
-
-
-def probe():
-    stem = RoundedRectangle(width=0.28, height=1.56, corner_radius=0.11,
-                            color=BLUE, stroke_width=3, fill_color=BLUE, fill_opacity=0.57)
-    stem.move_to(p(LEFT_X, 0.39))
-    tip = Dot(stem.get_bottom(), color=OXYGEN, radius=0.105)
-    cable = VMobject(stroke_color=BLUE, stroke_width=4)
-    cable.set_points_as_corners([stem.get_top(), p(LEFT_X, 2.02), p(0.46, 2.02)])
-    return VGroup(stem, tip, cable)
-
-
-def manometer():
-    tube = VMobject(stroke_color=BLUE, stroke_width=6)
-    tube.set_points_as_corners([p(-1.30, 0.52), p(-0.89, 0.52), p(-0.89, -0.55),
-                               p(-0.25, -0.55), p(-0.25, 1.80), p(0.46, 1.80)])
-    liquid = VMobject(stroke_color=OXYGEN, stroke_width=5)
-    liquid.set_points_as_corners([p(-0.89, -0.05), p(-0.89, -0.55),
-                                  p(-0.25, -0.55), p(-0.25, -0.05)])
-    return VGroup(tube, liquid)
-
-
-def sample_plot():
-    return Plot((0.79, 6.23, -2.02, 2.12), (0, 10), (0, 1), xlabel="Time",
-                ylabel="Oxygen remaining", label_size=32, color=TEXT)
-
-
-def cycle_oxygen(t):
-    # Normalized oxygen balance: baseline consumption + extra consumption after the pinch.
-    return 0.9 - 0.031 * t - 0.079 * max(0, t - 3.2)
-
-
-def fuel_only_oxygen(t):
-    # The orange reference isolates the small oxygen demand of the added acid as fuel.
-    return 0.9 - 0.031 * t - 0.014 * max(0, t - 3.2)
-
-
-def mito_oxygen(t):
-    # Integrate a shallow basal rate, a faster ADP-stimulated rate, then basal again.
-    stimulated = np.clip(t - 2.8, 0, 3.8)
-    return 0.9 - 0.023 * t - 0.124 * stimulated
-
-
-def sample_trace(plot, fn, tracker):
-    def shaded_trace():
-        t = tracker.get_value()
-        top = [plot.pt(x, fn(x)) for x in np.linspace(0, t, 50)]
-        return Polygon(plot.pt(0, 0), *top, plot.pt(t, 0), stroke_width=0,
-                       fill_color=OXYGEN, fill_opacity=0.34)
-
-    return VGroup(always_redraw(shaded_trace), plot.live_curve(fn, tracker, color=OXYGEN, width=9),
-                  plot.dot(tracker.get_value, lambda: fn(tracker.get_value()), color=OXYGEN,
-                           ring=OXYGEN, radius=0.11))
-
-
-def machinery():
-    return (boxed_label("Respiratory\nchain", OXYGEN, size=29, box=(2.49, 1.13),
-                        fill_opacity=0.25).move_to(p(-4.89, 0.12)),
-            boxed_label("ATP\nsynthase", PURPLE, size=29, box=(2.21, 1.13),
-                        fill_opacity=0.08).move_to(p(-2.02, 0.12)))
-
-
-class S01Hook(SpokenScene):
+# ------------------------------------------------------------------------------
+# S00: Grade 7 Hook (no level badge per TASK.md ladder override)
+# ------------------------------------------------------------------------------
+class S00G7Hook(SpokenScene):
     def construct(self):
-        animal, glass = mammal(), vessel()
-        unknown = label("?", LEFT_X - 0.15, -0.46, GOLD, 72)
-        self.add(glass, animal, unknown)
-        bob(animal, amp=0.11, speed=2.2)
-        bob(unknown, amp=0.11, speed=2.2)
-        self.at("every living system", lead=0.45)
-        inlet = gas(True, OXYGEN)
-        self.play(FadeIn(inlet), run_time=0.65)
-        self.at("trades oxygen")
-        self.play(FadeIn(label("O₂", -5.82, 1.87, OXYGEN, 31)), run_time=0.37)
-        self.at("carbon dioxide", lead=0.5)
-        self.play(FadeIn(gas(False, CARBON)), run_time=0.48)
-        self.play(FadeIn(label("CO₂", -1.51, 2.09, CARBON, 31)), run_time=0.32)
-        self.at("and heat", lead=0.14)
-        self.add(heat_ripples())
-        self.at("seal it in")
-        self.play(Indicate(glass[0], color=BLUE, scale_factor=1), run_time=0.82)
-        self.at("those flows expose", lead=0.35)
-        oxygen, heat = ValueTracker(0.1), ValueTracker(0.32)
-        self.add(oxygen_monitor(oxygen), heat_monitor(heat, title="Heat flow"), scope_tag(size=26))
-        self.play(oxygen.animate.set_value(7.6), heat.animate.set_value(0.65), run_time=2.35, rate_func=linear)
+        chamber = make_chamber(center=(0.0, -0.2, 0), w=7.0, h=4.5, port_len=1.35,
+                               flask_label="living\ncells", flask_scale=1.25)
+        airflow = make_airflow_stream(chamber, count=7, color=AIR_GRAY)
+        tag = scope_tag("schematic")
+        self.add(chamber, airflow, tag)
+
+        self.at("you can't see it")
+        q_chip = chip("?", GOLD, size=50, pad=0.28, fill_opacity=0.25)
+        q_chip.move_to(chamber.flask.mouth + UP * 0.62)
+        self.play(FadeIn(q_chip, scale=0.85), run_time=0.45)
+
+        self.at("measure how fast")
+        self.play(q_chip.animate.scale(1.22), rate_func=there_and_back, run_time=0.55)
+        self.play(q_chip.animate.scale(1.15), rate_func=there_and_back, run_time=0.45)
         self.finish()
 
 
-class S02Title(TitleCard):
-    TITLE = "Measuring Metabolism From the Outside"
-    LESSON = "Respirometry and Calorimetry"
+# ------------------------------------------------------------------------------
+# S01: Title Card (standard)
+# ------------------------------------------------------------------------------
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "Respirometry and Calorimetry"
 
+
+# ------------------------------------------------------------------------------
+# S02: Grade 7 Analogy (stove in a box -> cells give the same two clues)
+# ------------------------------------------------------------------------------
+class S02G7Analogy(SpokenScene):
     def construct(self):
-        glass, animal = vessel(), mammal()
-        self.add(glass, animal)
-        self.play(glass.animate.set_opacity(0.15), animal.animate.set_opacity(0.10), run_time=0.36)
-        self.add(gas(True, OXYGEN, strength=0.19), gas(False, CARBON, strength=0.19))
-        title = fit_text(self.TITLE, max_w=12.2, size=51, min_size=39, font=TITLE_FONT)
-        self.play(FadeIn(title), run_time=0.40)
-        self.wait(1.20)
+        badge = level_badge(0)
+        chamber = make_chamber(center=(0.0, -0.35, 0), w=6.1, h=3.8, port_len=1.2,
+                               flask_label="living\ncells", flask_scale=1.08)
+        speed_t = ValueTracker(1.0)
+        heat_sp = ValueTracker(0.75)
+        airflow = make_airflow_stream(chamber, speed_tracker=speed_t, count=6, color=AIR_GRAY)
+        tag = scope_tag("schematic")
 
+        q_chip = chip("?", GOLD, size=44, pad=0.22, fill_opacity=0.22)
+        q_chip.move_to(chamber.flask.mouth + UP * 0.54)
 
-class S03Respirometry(SpokenScene):
-    def construct(self):
-        animal = mammal()
-        self.add(vessel(), animal, lungs(), gas(True, OXYGEN), scope_tag(size=26))
-        bob(animal, amp=0.09, speed=2.1)
-        self.at("a method called", lead=0.18)
-        self.play(FadeIn(heading("Respirometry", OXYGEN)), run_time=0.55)
-        self.at("compare air entering", lead=0.5)
-        self.play(FadeIn(gas(False, OXYGEN)), run_time=0.66)
-        incoming = percentage_bar("Air in", INHALED, 1.26)
-        outgoing = percentage_bar("Air out", EXHALED, -0.24)
-        self.play(FadeIn(incoming[0]), FadeIn(outgoing[0]), run_time=0.74)
-        self.at("21 % oxygen")
-        self.play(GrowFromEdge(incoming[1], LEFT), FadeIn(incoming[2]), run_time=0.58)
-        self.at("16%")
-        self.play(GrowFromEdge(outgoing[1], LEFT), FadeIn(outgoing[2]), run_time=0.58)
-        terms = [number(content, x, -1.48, OXYGEN, 34) for content, x in
-                 [(f"{INHALED}%", 1.51), ("−", 2.35), (f"{EXHALED}%", 3.26),
-                  ("=", 4.15), (f"{INHALED - EXHALED}%", 5.07)]]
-        for cue, term in zip(("21 minus", "minus 16", "16 leaves", "leaves about", "5 % of"), terms):
-            self.at(cue, lead=0.15)
-            self.play(FadeIn(term), run_time=0.26)
-        self.at("multiply that drop", lead=0.42)
-        self.play(FadeOut(VGroup(*incoming, *outgoing, *terms)), run_time=0.37)
-        factor = label(f"{INHALED - EXHALED}% × air breathed", RIGHT_X, -1.70, OXYGEN, 35)
-        self.add(factor)
-        tracker = ValueTracker(0.14)
-        # Use the same monitor convention as the hook, leaving the arithmetic below.
-        self.add(oxygen_monitor(tracker))
-        self.play(tracker.animate.set_value(9.5), run_time=3.95, rate_func=linear)
+        self.add(badge, chamber, airflow, q_chip, tag)
+
+        self.at("respiratory")
+        o2_icon = Dot(radius=0.15, color=TEAL)
+        o2_lbl = T("respirometry", size=30, color=TEAL, weight=BOLD)
+        o2_tag = VGroup(o2_icon, o2_lbl).arrange(RIGHT, buff=0.16).move_to([-0.8, 2.55, 0])
+        self.play(FadeIn(o2_tag, shift=RIGHT * 0.15), run_time=0.45)
+
+        self.at("calorimetry")
+        ht_icon = Arrow(DOWN * 0.18, UP * 0.18, buff=0, color=ORANGE_C, stroke_width=4.2,
+                        max_tip_length_to_length_ratio=0.5)
+        ht_lbl = T("calorimetry", size=30, color=ORANGE_C, weight=BOLD)
+        ht_tag = VGroup(ht_icon, ht_lbl).arrange(RIGHT, buff=0.16).move_to([2.9, 2.55, 0])
+        self.play(FadeIn(ht_tag, shift=LEFT * 0.15), run_time=0.45)
+
+        self.at("stove in a box")
+        stove_body = RoundedRectangle(corner_radius=0.12, width=2.1, height=1.35,
+                                      stroke_color=TEXT, stroke_width=3.5,
+                                      fill_color=GREY, fill_opacity=0.45).move_to([0.0, chamber.y0 + 0.78, 0])
+        stove_lbl = T("stove", size=26, color=TEXT, weight=BOLD).move_to(stove_body)
+        flame = Polygon(
+            [-0.32, 0, 0], [0.32, 0, 0], [0.0, 0.64, 0],
+            stroke_color=ORANGE_C, stroke_width=2, fill_color=ORANGE_C, fill_opacity=0.95
+        ).next_to(stove_body, UP, buff=0.04)
+        stove_group = VGroup(stove_body, stove_lbl, flame)
+
+        o2_dots = make_o2_dots(chamber, absorb_ratio=0.4, n_dots=12, color=TEAL)
+        heat_ripples = make_heat_ripples(chamber, speed_tracker=heat_sp, color=ORANGE_C, n_per_side=3)
+
+        self.play(
+            FadeOut(q_chip, run_time=0.25),
+            FadeOut(chamber.flask, scale=0.92, run_time=0.35),
+            FadeIn(o2_dots, run_time=0.4),
+            FadeIn(heat_ripples, run_time=0.4),
+            run_time=0.4,
+        )
+        self.play(FadeIn(stove_group, scale=0.92), run_time=0.35)
+
+        self.at("burning faster")
+        self.play(
+            stove_group[2].animate.scale(1.65, about_edge=DOWN),
+            heat_sp.animate.set_value(1.9),
+            run_time=0.9,
+        )
+
+        self.at("cells give")
+        new_flask = make_flask([0.0, chamber.y0 + 1.05 * 1.08, 0], scale=1.08, label_text="living\ncells")
+        self.play(
+            FadeOut(stove_group, scale=0.92, run_time=0.35),
+            heat_sp.animate.set_value(1.0),
+            run_time=0.35,
+        )
+        self.play(FadeIn(new_flask, scale=0.92), run_time=0.4)
+        chamber.flask = new_flask
         self.finish()
 
 
-class S04Calorimetry(SpokenScene):
+# ------------------------------------------------------------------------------
+# S03: High school — Respirometry (Hex hops Grade 7 -> High school on "air flows steadily")
+# ------------------------------------------------------------------------------
+class S03HsRespirometry(SpokenScene):
     def construct(self):
-        animal = mammal()
-        heat = ValueTracker(0.28)
-        monitor = heat_monitor(heat, center=p(RIGHT_X, 2.15), radius=0.73, title="")
-        heat_title = label("Heat flow", RIGHT_X, 1.72, HEAT, 30)
-        self.add(vessel(), animal, heat_ripples(), monitor, scope_tag(size=26))
-        bob(animal, amp=0.09, speed=2.1)
-        self.at("follow heat", lead=0.25)
-        self.play(FadeIn(heading("Calorimetry", HEAT)), FadeIn(heat_title),
-                  heat.animate.set_value(0.67), run_time=1.45)
-        self.at("metabolic rate is")
-        units = caption("Metabolic rate = energy used / time", size=32)
-        self.play(FadeIn(units), run_time=0.6)
-        self.at("in watts")
-        watts = caption("Metabolic rate = energy used / time  (W)", size=32)
-        self.play(swap(units, watts, 0.66))
-        self.at("at steady state", lead=0.43)
-        temp = thermometer(-5.42, 0.55, ValueTracker(0.69), GREEN)
-        self.play(FadeIn(temp), run_time=0.63)
-        self.at("body temperature holds")
-        temp_text = label("Body temperature", -3.63, 2.35, GREEN, 28)
-        self.play(FadeIn(temp_text), run_time=0.49)
-        self.at("no heat is stored")
-        steady = caption("Steady state: no heat stored", size=31, color=GREEN)
-        self.play(swap(watts, steady, 0.65))
-        equation = balance()
-        for cue, group in [
-            ("heat made plus", (equation[0],)), ("plus heat gained", equation[1:3]),
-            ("equals dry leak", equation[3:5]), ("plus evaporation", equation[5:]),
-        ]:
-            self.at(cue, lead=0.16)
-            self.play(*(FadeIn(part) for part in group), run_time=0.41)
-        self.at("dry leak means", lead=0.34)
-        self.play(FadeOut(temp_text), FadeOut(temp), run_time=0.4)
-        for cue, (route, name) in zip(("means radiation", "contact and", "and moving air"), heat_routes()):
-            self.at(cue, lead=0.20)
-            self.add(route)
-            self.play(FadeIn(name), run_time=0.36)
+        badge = level_badge(0)  # Start on Grade 7 so the hop is seen
+        chamber = make_chamber(center=(-1.05, -0.35, 0), w=5.2, h=3.6, port_len=1.05,
+                               flask_label="living\ncells", flask_scale=1.0)
+        airflow = make_airflow_stream(chamber, count=6, color=AIR_GRAY)
+        o2_dots = make_o2_dots(chamber, absorb_ratio=0.45, n_dots=14, color=TEAL)
+        tag = scope_tag("schematic")
+
+        s_in = make_sensor_box([chamber.wall_x0 - 0.52, chamber.port_y, 0])
+        s_out = make_sensor_box([chamber.wall_x1 + 0.52, chamber.port_y, 0])
+        af_lbl = T("airflow", size=24, color=AIR_GRAY, weight=BOLD).move_to(
+            [chamber.wall_x0 - 0.72, chamber.port_y + 0.62, 0])
+
+        self.add(badge, chamber, airflow, o2_dots, tag)
+
+        # Exact hop cue from TASK.md
+        self.at("air flows steadily")
+        hop_badge(self, badge, 1, run_time=0.6)
+
+        self.at("all gas passes")
+        self.play(FadeIn(s_in), FadeIn(s_out), FadeIn(af_lbl), run_time=0.55)
+
+        self.at("cells use oxygen")
+        in_bar_h = ValueTracker(0.05)
+        out_bar_h = ValueTracker(0.05)
+        in_bar = make_bar_meter(3.45, -1.65, 0.78, in_bar_h, max_h=2.7, color=TEAL, label="in")
+        out_bar = make_bar_meter(4.55, -1.65, 0.78, out_bar_h, max_h=2.7, color=TEAL, label="out")
+        self.play(FadeIn(in_bar), FadeIn(out_bar), run_time=0.45)
+
+        self.at("less leaves than enters")
+        self.play(
+            in_bar_h.animate.set_value(0.92),
+            out_bar_h.animate.set_value(0.62),
+            run_time=1.0,
+        )
+        y_top_in = -1.65 + 0.92 * 2.7
+        y_top_out = -1.65 + 0.62 * 2.7
+        drop_brace = VGroup(
+            Line([5.02, y_top_in, 0], [5.22, y_top_in, 0], color=TEAL, stroke_width=3.5),
+            Line([5.22, y_top_in, 0], [5.22, y_top_out, 0], color=TEAL, stroke_width=3.5),
+            Line([5.22, y_top_out, 0], [5.02, y_top_out, 0], color=TEAL, stroke_width=3.5),
+        )
+        drop_lbl = T("oxygen\ndrop", size=24, color=TEAL, weight=BOLD).next_to(drop_brace, RIGHT, buff=0.14)
+        self.play(Create(drop_brace), FadeIn(drop_lbl), run_time=0.55)
+
+        self.at("oxygen uptake")
+        uptake_box = boxed_label("oxygen uptake (per minute)", TEAL, size=24, pad=0.20)
+        uptake_box.move_to([2.45, -2.88, 0])
+        self.play(FadeIn(uptake_box, shift=UP * 0.15), run_time=0.5)
         self.finish()
 
 
-class S04bRate(SpokenScene):
+# ------------------------------------------------------------------------------
+# S04: High school — Calorimetry
+# ------------------------------------------------------------------------------
+class S04HsCalorimetry(SpokenScene):
     def construct(self):
-        animal = mammal()
-        heat = ValueTracker(0.67)
-        parts = balance()
-        monitor = heat_monitor(heat, center=p(RIGHT_X, 2.15), radius=0.73, title="")
-        heat_title = label("Heat flow", RIGHT_X, 1.72, HEAT, 30)
-        routes = VGroup(*(m for pair in heat_routes() for m in pair))
-        steady = caption("Steady state: no heat stored", size=31, color=GREEN)
-        calorimetry = heading("Calorimetry", HEAT)
-        self.add(vessel(), animal, heat_ripples(), calorimetry, monitor, heat_title,
-                 routes, steady, *parts, scope_tag(size=26))
-        bob(animal, amp=0.09, speed=2.1)
-        self.at("with nothing heating", lead=0)
-        zero = balance("0")[2]
-        self.play(swap(parts[2], zero, 0.87), FadeOut(routes), run_time=0.87)
-        self.at("heat made equals", lead=0.17)
-        equality = label("M = heat lost", RIGHT_X, -0.28, HEAT, 39)
-        self.play(*(FadeOut(item) for item in (*parts[:2], *parts[3:], zero)), run_time=0.51)
-        self.play(FadeIn(equality), run_time=0.53)
-        self.at("burning fuel also", lead=0.54)
-        self.play(FadeOut(calorimetry), FadeOut(monitor), FadeOut(heat_title), FadeOut(steady), run_time=0.54)
-        oxygen = ValueTracker(0.1)
-        self.add(oxygen_monitor(oxygen), gas(True, OXYGEN))
-        self.play(oxygen.animate.set_value(6.8), run_time=4.75, rate_func=linear)
-        self.at("so at steady", lead=0.25)
-        self.play(FadeOut(equality), run_time=0.34)
-        self.add(heat_monitor(heat))
-        self.play(oxygen.animate.set_value(9.9), heat.animate.set_value(0.72), run_time=2.72, rate_func=linear)
-        self.at("reveal metabolic rate", lead=0.32)
-        bracket = VGroup(Line(p(0.1, 2.19), p(0.1, -1.78), color=GOLD, stroke_width=4),
-                         Line(p(0.1, 2.19), p(0.44, 2.19), color=GOLD, stroke_width=4),
-                         Line(p(0.1, -1.78), p(0.44, -1.78), color=GOLD, stroke_width=4))
-        rule = label("Metabolic rate", RIGHT_X, -2.80, GOLD, 38)
-        self.play(Create(bracket), FadeIn(rule), run_time=0.56)
+        badge = level_badge(1)
+        chamber = make_chamber(center=(-0.85, -0.35, 0), w=5.2, h=3.6, port_len=1.05,
+                               flask_label="living\ncells", flask_scale=1.0)
+        airflow = make_airflow_stream(chamber, count=6, color=AIR_GRAY)
+        tag = scope_tag("schematic")
+
+        heat_h = ValueTracker(0.10)
+        heat_ripples = make_heat_ripples(chamber, color=ORANGE_C, n_per_side=3)
+        heat_gauge = make_bar_meter(4.15, -1.65, 0.90, heat_h, max_h=2.85, color=ORANGE_C, label="heat loss")
+
+        air_heat = Arrow(
+            [chamber.wall_x1 + 0.1, chamber.port_y - 0.52, 0],
+            [chamber.wall_x1 + 1.05, chamber.port_y - 0.52, 0],
+            buff=0, color=ORANGE_C, stroke_width=4.0, max_tip_length_to_length_ratio=0.38
+        )
+
+        self.add(badge, chamber, airflow, tag)
+
+        self.at("calorimetry measures heat")
+        self.play(
+            FadeIn(heat_ripples),
+            FadeIn(air_heat),
+            FadeIn(heat_gauge),
+            heat_h.animate.set_value(0.76),
+            run_time=1.0,
+        )
+
+        self.at("metabolic rate")
+        meta_lbl = chip("metabolic rate", TEXT, size=26, pad=0.18, fill_opacity=0.16)
+        meta_lbl.move_to([chamber.center_pt[0], chamber.y1 + 0.95, 0])
+        self.play(FadeIn(meta_lbl, shift=DOWN * 0.12), run_time=0.5)
+
+        self.at("steady temperature")
+        # Place thermometer cleanly INSIDE chamber right of flask so label touches no wall
+        tx = chamber.center_pt[0] + 1.72
+        therm_stem = Line([tx, -1.45, 0], [tx, -0.45, 0], color=TEXT, stroke_width=4.2)
+        therm_bulb = Dot([tx, -1.54, 0], radius=0.16, color=GREEN)
+        therm_mark = Line([tx - 0.22, -0.82, 0], [tx + 0.22, -0.82, 0], color=GREEN, stroke_width=5)
+        therm_lbl = T("steady T", size=22, color=GREEN, weight=BOLD).next_to(therm_mark, UP, buff=0.45)
+        therm_lbl.layout_ok = True
+        therm = VGroup(therm_stem, therm_bulb, therm_mark, therm_lbl)
+        self.play(FadeIn(therm), run_time=0.5)
+
+        self.at("heat lost equals")
+        est_arrow = DashedLine(
+            heat_gauge.track.get_top() + UP * 0.10,
+            meta_lbl.get_right() + RIGHT * 0.12,
+            color=ORANGE_C, stroke_width=3.8, dash_length=0.14
+        )
+        est_tag = T("≈ estimate", size=24, color=ORANGE_C, weight=BOLD).move_to([2.65, 2.18, 0])
+        self.play(Create(est_arrow), FadeIn(est_tag), run_time=0.6)
         self.finish()
 
 
-class S05Predict(SpokenScene):
+# ------------------------------------------------------------------------------
+# S04b: High school — Indirect calorimetry
+# ------------------------------------------------------------------------------
+class S04bHsIndirect(SpokenScene):
     def construct(self):
-        glass, animal, branch, bubble, zero = prediction_parts(dimmed=False)
-        ratio = ValueTracker(0.36)
-        oxygen, meter, unknown, tag = prediction_meter(ratio)
-        self.add(glass, animal, oxygen, tag)
-        bob(animal, amp=0.10, speed=2.15)
-        self.at("carbon dioxide adds", lead=0)
-        self.play(FadeIn(meter), ratio.animate.set_value(0.5), run_time=1.7)
-        self.at("one pathway tests", lead=0.2)
-        self.play(Create(branch[0]), FadeIn(branch[1]), run_time=1.24)
-        self.at("pentose phosphate pathway", lead=0.25)
-        self.play(FadeIn(branch[2]), run_time=0.56)
-        self.at("one step releases", lead=0.12)
-        self.play(FadeIn(bubble, shift=RIGHT * 0.38 + DOWN * 0.10), run_time=1.1)
-        self.at("without using any", lead=0.12)
-        self.play(FadeIn(zero), run_time=0.62)
-        self.at("predict does running", lead=0.33)
-        self.play(FadeIn(question_card(QUESTION, **QUESTION_STYLE)), FadeIn(unknown), run_time=0.72)
-        animal.clear_updaters()
-        self.play(animal.animate.move_to(mammal()), glass[0].animate.set_fill(opacity=0.21),
-                  run_time=5.04, rate_func=linear)
+        badge = level_badge(1)
+        chamber = make_chamber(center=(-2.35, -0.35, 0), w=4.4, h=3.3, port_len=0.85,
+                               flask_label="living\ncells", flask_scale=0.92)
+        airflow = make_airflow_stream(chamber, count=5, color=AIR_GRAY)
+        o2_dots = make_o2_dots(chamber, absorb_ratio=0.45, n_dots=12, color=TEAL)
+        tag = scope_tag("schematic")
+
+        meta_lbl = chip("metabolic rate", TEXT, size=26, pad=0.18, fill_opacity=0.16)
+        meta_lbl.move_to([3.55, 1.35, 0])
+
+        heat_h = ValueTracker(0.68)
+        heat_gauge = make_bar_meter(5.65, -1.65, 0.62, heat_h, max_h=2.1, color=ORANGE_C, label="heat")
+        heat_gauge.set_opacity(0.32)
+
+        uptake_box = boxed_label("oxygen uptake", TEAL, size=26, pad=0.22)
+        uptake_box.move_to([3.55, -1.65, 0])
+
+        self.add(badge, chamber, airflow, o2_dots, meta_lbl, heat_gauge, tag)
+
+        self.at("indirect calorimetry")
+        self.play(FadeIn(uptake_box, scale=0.95), run_time=0.5)
+        ind_tag = T("indirect calorimetry", size=24, color=TEAL, weight=BOLD).move_to([3.55, 2.25, 0])
+        self.play(FadeIn(ind_tag), run_time=0.4)
+
+        self.at("converts oxygen uptake")
+        arr = DashedLine(
+            uptake_box.get_top() + UP * 0.10,
+            meta_lbl.get_bottom() + DOWN * 0.22,
+            color=TEAL, stroke_width=4.2, dash_length=0.14
+        )
+        tip = Triangle(fill_color=TEAL, fill_opacity=1, stroke_width=0).scale(0.14).move_to(meta_lbl.get_bottom() + DOWN * 0.15)
+        factor_lbl = T("× energy / L O₂\n≈ estimate", size=22, color=TEAL, weight=BOLD).next_to(arr, LEFT, buff=0.22)
+        self.play(Create(arr), FadeIn(tip), FadeIn(factor_lbl), run_time=0.6)
+
+        self.at("each fuel")
+        fuel_a = chip("fuel A", GOLD, size=24, pad=0.14)
+        fuel_b = chip("fuel B", GREEN, size=24, pad=0.14)
+        fuel_a.next_to(arr, RIGHT, buff=0.20).shift(UP * 0.36)
+        fuel_b.next_to(arr, RIGHT, buff=0.20).shift(DOWN * 0.36)
+        self.play(FadeIn(fuel_a), run_time=0.45)
+        self.play(FadeIn(fuel_b), run_time=0.45)
+        self.play(fuel_a.animate.scale(1.12), rate_func=there_and_back, run_time=0.35)
+        self.play(fuel_b.animate.scale(1.12), rate_func=there_and_back, run_time=0.35)
         self.finish()
 
 
-class S06Pause(PredictPause):
-    QUESTION = QUESTION
-    CARD = QUESTION_STYLE
+# ------------------------------------------------------------------------------
+# S05: High school — Uses (3 labeled objects, no people, no big cards)
+# ------------------------------------------------------------------------------
+class S05HsUses(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        chamber = make_chamber(center=(-4.3, -0.4, 0), w=2.3, h=1.65, port_len=0.55, port_h=0.34,
+                               flask_label="", flask_scale=0.48)
+        airflow = make_airflow_stream(chamber, count=3, color=AIR_GRAY)
+        tag = scope_tag("schematic")
+        self.add(badge, chamber, airflow, tag)
+
+        tube = RoundedRectangle(corner_radius=0.1, width=1.15, height=0.40, stroke_color=TEAL, stroke_width=3.5,
+                                fill_color=TEAL, fill_opacity=0.28)
+        sw = Circle(radius=0.42, stroke_color=TEXT, stroke_width=3.5, fill_color=PANEL_TINT, fill_opacity=0.95)
+        sw_hand = Line(sw.get_center(), sw.get_center() + UP * 0.26, color=GOLD, stroke_width=3.5)
+        icon1 = VGroup(tube, VGroup(sw, sw_hand)).arrange(RIGHT, buff=0.22)
+        lab1 = T("exercise\nphysiologist", size=24, color=TEXT, weight=BOLD).next_to(icon1, DOWN, buff=0.24)
+        g1 = VGroup(icon1, lab1).move_to([-0.85, -0.25, 0])
+
+        meter_box = RoundedRectangle(corner_radius=0.12, width=1.6, height=1.12, stroke_color=TEAL, stroke_width=3.5,
+                                     fill_color=TEAL, fill_opacity=0.24)
+        meter_txt = M("O₂", 30, TEAL).move_to(meter_box)
+        icon2 = VGroup(meter_box, meter_txt)
+        lab2 = T("dietitian", size=24, color=TEXT, weight=BOLD).next_to(icon2, DOWN, buff=0.24)
+        g2 = VGroup(icon2, lab2).move_to([2.05, -0.25, 0])
+
+        p_box = Rectangle(width=1.6, height=1.08, stroke_color=AIR_GRAY, stroke_width=3.5,
+                          fill_color=PANEL_TINT, fill_opacity=0.95)
+        p_arr = Arrow(p_box.get_left() + LEFT * 0.35, p_box.get_right() + RIGHT * 0.35,
+                      buff=0, color=AIR_GRAY, stroke_width=3.5, max_tip_length_to_length_ratio=0.22)
+        p_sens = Dot(p_box.get_right() + RIGHT * 0.12, radius=0.10, color=TEAL)
+        icon3 = VGroup(p_box, p_arr, p_sens)
+        lab3 = T("ecologist", size=24, color=TEXT, weight=BOLD).next_to(icon3, DOWN, buff=0.24)
+        g3 = VGroup(icon3, lab3).move_to([4.85, -0.25, 0])
+
+        self.at("exercise physiologists")
+        self.play(FadeIn(g1, scale=0.85), run_time=0.45)
+        self.play(g1.animate.scale(1.08), rate_func=there_and_back, run_time=0.35)
+
+        self.at("dieticians")
+        self.play(FadeIn(g2, scale=0.85), run_time=0.45)
+        self.play(g2.animate.scale(1.08), rate_func=there_and_back, run_time=0.35)
+
+        self.at("ecologists")
+        self.play(FadeIn(g3, scale=0.85), run_time=0.45)
+        self.play(g3.animate.scale(1.08), rate_func=there_and_back, run_time=0.35)
+        self.finish()
+
+
+# ------------------------------------------------------------------------------
+# S06: College — Readout formula (Hex hops High school -> College on "air enters at")
+# ------------------------------------------------------------------------------
+class S06ColReadout(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)  # Start on High school so hop is seen
+        chamber = make_chamber(center=(-2.65, -0.35, 0), w=4.5, h=3.2, port_len=0.88,
+                               flask_label="living\ncells", flask_scale=0.92)
+        speed_t = ValueTracker(1.0)
+        width_t = ValueTracker(1.0)
+        airflow = make_airflow_stream(chamber, speed_tracker=speed_t, width_tracker=width_t, count=6, color=AIR_GRAY)
+        o2_dots = make_o2_dots(chamber, absorb_ratio=0.38, n_dots=12, speed_tracker=speed_t, color=TEAL)
+        tag = scope_tag("schematic")
+
+        in_h = ValueTracker(0.92)
+        out_h = ValueTracker(0.55)
+        in_bar = make_bar_meter(2.05, -1.65, 0.72, in_h, max_h=2.3, color=TEAL, label="21% O₂")
+        out_bar = make_bar_meter(3.35, -1.65, 0.72, out_h, max_h=2.3, color=TEAL, label="out")
+
+        self.add(badge, chamber, airflow, o2_dots, in_bar, out_bar, tag)
+
+        # Exact hop cue from TASK.md
+        self.at("air enters at")
+        hop_badge(self, badge, 2, run_time=0.6)
+
+        self.at("leaves lower")
+        eq1 = M("oxygen drop = in − out", 26, TEAL).move_to([3.25, 1.85, 0])
+
+        self.at("subtracting")
+        self.play(FadeIn(eq1, shift=UP * 0.12), run_time=0.5)
+
+        self.at("multiply by airflow")
+        eq2 = M("uptake ≈ drop × airflow", 26, TEXT).move_to([3.25, 1.25, 0])
+        self.play(FadeIn(eq2, shift=UP * 0.12), run_time=0.5)
+
+        self.at("faster air")
+        fixed_note = T("same uptake", size=24, color=GOLD, weight=BOLD).move_to([2.7, -2.58, 0])
+        self.play(
+            speed_t.animate.set_value(2.4),
+            width_t.animate.set_value(1.9),
+            out_h.animate.set_value(0.83),
+            FadeIn(fixed_note),
+            run_time=1.3,
+        )
+
+        self.at("equal dry airflow")
+        eq_in = T("=", size=34, color=TEXT, weight=BOLD).move_to([chamber.wall_x0 - 0.45, chamber.port_y + 0.56, 0])
+        eq_out = T("=", size=34, color=TEXT, weight=BOLD).move_to([chamber.wall_x1 + 0.45, chamber.port_y + 0.56, 0])
+        dry_lbl = T("equal dry airflow in = out", size=24, color=AIR_GRAY).move_to([2.7, -3.05, 0])
+        self.play(FadeIn(eq_in), FadeIn(eq_out), FadeIn(dry_lbl), run_time=0.55)
+        self.finish()
+
+
+# ------------------------------------------------------------------------------
+# Helper: side-by-side comparison panels A & B (reused across s07, s08, s09)
+# ------------------------------------------------------------------------------
+def make_ab_panels(highlight_b=False, moving_air=False):
+    badge = level_badge(2)
+    formula = M("uptake ≈ drop × airflow", 28, GOLD).move_to([1.0, 2.45, 0])
+    tag = scope_tag("schematic")
+
+    tp = TwoPanel("Chamber A", "Chamber B", colors=(TEAL, GREEN if highlight_b else TEAL),
+                  top=1.58, bottom=-2.30, gap=0.45, width=11.8, size=30)
+    tp.left_frame.set_fill(PANEL_TINT, opacity=0.88)
+    tp.right_frame.set_fill(PANEL_TINT, opacity=0.88)
+    if highlight_b:
+        tp.right_frame.set_stroke(GREEN, width=5)
+
+    # Panel A: 21% in, 16% out (exact height 16/21 of inlet), 20 mL/min narrow arrow
+    ax = tp.left_frame.get_center()[0]
+    a_in = make_bar_meter(ax - 1.95, -1.25, 0.62, ValueTracker(1.0), max_h=1.75, color=TEAL, label="21%")
+    a_out = make_bar_meter(ax - 0.95, -1.25, 0.62, ValueTracker(16 / 21), max_h=1.75, color=TEAL, label="16%")
+    a_arr = Arrow([ax - 0.25, -0.20, 0], [ax + 1.05, -0.20, 0], buff=0, color=AIR_GRAY, stroke_width=3.5,
+                  max_tip_length_to_length_ratio=0.35)
+    a_flow = M("20 mL/min", 23, AIR_GRAY).next_to(a_arr, UP, buff=0.22)
+    a_flask = make_flask([ax + 0.42, -1.15, 0], scale=0.42, label_text="", show_label=False)
+
+    # Panel B: 21% in, 20% out (exact height 20/21 of inlet), 400 mL/min wide arrow
+    bx = tp.right_frame.get_center()[0]
+    b_in = make_bar_meter(bx - 1.95, -1.25, 0.62, ValueTracker(1.0), max_h=1.75, color=TEAL, label="21%")
+    b_out = make_bar_meter(bx - 0.95, -1.25, 0.62, ValueTracker(20 / 21), max_h=1.75, color=TEAL, label="20%")
+    b_arr = Arrow([bx - 0.25, -0.20, 0], [bx + 1.15, -0.20, 0], buff=0, color=AIR_GRAY, stroke_width=8.5,
+                  max_tip_length_to_length_ratio=0.30)
+    b_flow = M("400 mL/min", 23, AIR_GRAY).next_to(b_arr, UP, buff=0.22)
+    b_flask = make_flask([bx + 0.42, -1.15, 0], scale=0.42, label_text="", show_label=False)
+
+    panel_a = VGroup(a_in, a_out, a_arr, a_flow, a_flask)
+    panel_b = VGroup(b_in, b_out, b_arr, b_flow, b_flask)
+
+    if moving_air:
+        # Visible streaming O2 dots showing slow (20 mL/min) vs fast (400 mL/min) airflow
+        for idx in range(4):
+            da = Dot(radius=0.095, color=TEAL, fill_opacity=0.95)
+            da.layout_ok = True
+            da._x = ax - 0.25 + (idx / 4) * 1.3
+            da.move_to([da._x, -0.20, 0])
+            def mk_ua(x0=ax - 0.25, x1=ax + 1.05):
+                def u(m, dt):
+                    m._x += 0.65 * dt
+                    if m._x > x1:
+                        m._x -= (x1 - x0)
+                    m.move_to([m._x, -0.20, 0])
+                return u
+            da.add_updater(mk_ua())
+            panel_a.add(da)
+
+        for idx in range(6):
+            db = Dot(radius=0.105, color=TEAL, fill_opacity=0.95)
+            db.layout_ok = True
+            db._x = bx - 0.25 + (idx / 6) * 1.4
+            db.move_to([db._x, -0.20, 0])
+            def mk_ub(x0=bx - 0.25, x1=bx + 1.15):
+                def u(m, dt):
+                    m._x += 2.6 * dt
+                    if m._x > x1:
+                        m._x -= (x1 - x0)
+                    m.move_to([m._x, -0.20, 0])
+                return u
+            db.add_updater(mk_ub())
+            panel_b.add(db)
+
+    return VGroup(badge, formula, tp, panel_a, panel_b, tag), tp
+
+
+# ------------------------------------------------------------------------------
+# S07: College — Predict setup
+# ------------------------------------------------------------------------------
+class S07ColPredict(SpokenScene):
+    def construct(self):
+        world, tp = make_ab_panels(highlight_b=False, moving_air=True)
+        badge, formula, _tp, panel_a, panel_b, tag = world
+        a_in, a_out, a_arr, a_flow, a_flask = panel_a[:5]
+        b_in, b_out, b_arr, b_flow, b_flask = panel_b[:5]
+
+        self.add(badge, formula, tp, tag)
+
+        self.at("air enters at")
+        self.play(FadeIn(a_in), FadeIn(b_in), FadeIn(a_flask), FadeIn(b_flask), run_time=0.55)
+
+        self.at("a's leaves at")
+        self.play(FadeIn(a_out), GrowArrow(a_arr), FadeIn(a_flow), *[FadeIn(d) for d in panel_a[5:]], run_time=0.65)
+
+        self.at("b's leaves at")
+        self.play(FadeIn(b_out), GrowArrow(b_arr), FadeIn(b_flow), *[FadeIn(d) for d in panel_b[5:]], run_time=0.65)
+
+        self.at("which sample")
+        q = question_card("Which sample uses oxygen faster?", y=-2.95, size=30, color=GOLD)
+        self.play(FadeIn(q, shift=UP * 0.12), run_time=0.5)
+        self.finish()
+
+
+# ------------------------------------------------------------------------------
+# S08: Silent Predict Pause (4.5 s)
+# ------------------------------------------------------------------------------
+class S08Pause(PredictPause):
+    QUESTION = "Which sample uses oxygen faster?"
     SECONDS = 4.5
+    CARD = {"y": -2.95, "size": 30}
+    RING_AT = (4.3, -2.95, 0)  # well clear of "schematic" at bottom-right and question card
 
+    def backdrop(self):
+        world, _ = make_ab_panels(highlight_b=False, moving_air=False)
+        return world
+
+
+# ------------------------------------------------------------------------------
+# S09: College — Answer (exact arithmetic + 1 vs 4 uptake bars + live airflow)
+# ------------------------------------------------------------------------------
+class S09ColAnswer(SpokenScene):
     def construct(self):
-        ratio = ValueTracker(0.5)
-        glass, *body = prediction_parts()
-        self.add(glass, *body, *prediction_meter(ratio), question_card(self.QUESTION, **self.CARD))
-        self.play(ratio.animate.set_value(0.53), glass[0].animate.set_fill(opacity=0.245),
-                  rate_func=there_and_back, run_time=self.SECONDS)
+        world, tp = make_ab_panels(highlight_b=False, moving_air=True)
+        badge, formula, _tp, panel_a, panel_b, tag = world
+        ax = tp.left_frame.get_center()[0]
+        bx = tp.right_frame.get_center()[0]
+        self.add(world)
 
+        self.at("chamber b")
+        self.play(tp.right_frame.animate.set_stroke(GREEN, width=5.5),
+                  tp.right_head.animate.set_color(GREEN), run_time=0.5)
 
-class S07RevealLimit(SpokenScene):
-    def construct(self):
-        glass, animal, branch, bubble, zero = prediction_parts()
-        ratio = ValueTracker(0.5)
-        oxygen, meter, unknown, tag = prediction_meter(ratio)
-        question = question_card(QUESTION, **QUESTION_STYLE)
-        self.add(glass, animal, branch, bubble, zero, oxygen, meter, unknown, tag, question)
-        bob(animal, amp=0.09, speed=2.1)
-        self.at("surprisingly no", lead=0)
-        self.play(FadeOut(question), FadeOut(unknown), glass[0].animate.set_fill(opacity=0.32),
-                  run_time=1.0)
-        self.at("that step also", lead=0.18)
-        self.play(FadeOut(zero), FadeOut(bubble), run_time=0.46)
-        nadph = chip("NADPH", PURPLE, 31, fill_opacity=0.15).move_to(p(-2.20, 1.06))
-        self.at("also makes nadph")
-        self.play(FadeIn(nadph, shift=RIGHT * 0.4), run_time=0.7)
-        self.at("an electron carrier")
-        carrier = caption("NADPH carries electrons", size=32, color=PURPLE)
-        self.play(FadeIn(carrier), run_time=0.58)
-        self.at("cells later spend", lead=0.22)
-        self.play(FadeOut(oxygen), FadeOut(carrier), run_time=0.48)
-        junction = p(0.81, 1.06)
-        connector = Line(nadph.get_right() + RIGHT * 0.16, junction, color=PURPLE, stroke_width=6)
-        self.play(Create(connector), run_time=0.43)
-        self.add(flow(connector, PURPLE, count=4, period=2.2))
-        destinations = [(junction, p(3.69, 2.33), "O₂-using reactions"),
-                        (junction, p(3.69, 1.34), "Making fat")]
-        for cue, (start, end, words) in zip(("oxygen using reactions", "or on making fat"), destinations):
-            self.at(cue, lead=0.32)
-            target = chip(words, PURPLE, 29).move_to(end + RIGHT * 0.61)
-            shaft = arrow(start, target.get_left() + LEFT * 0.17, PURPLE, 6)
-            self.play(GrowArrow(shaft), FadeIn(target), run_time=0.78)
-            self.add(flow(shaft, PURPLE, count=2, period=2.12, radius=0.105))
-        self.at("so the pathway alone", lead=0.28)
-        baseline = Plot((1.48, 5.48, -2.67, -2.13), (0, 1), (0, 1), stroke=0)
-        steady = label("Ratio holds steady", RIGHT_X - 0.25, -2.95, GREEN, 31)
-        self.at("does not raise", lead=0.25)
-        self.play(FadeIn(steady), run_time=0.48)
-        self.at("carbon dioxide to", lead=0.24)
-        self.play(Create(baseline.curve(lambda _: 0.5, color=GREEN, width=9)), run_time=2.9,
-                  rate_func=linear)
-        self.at("to measure that pathway", lead=0.28)
-        right_objects = [m for m in self.mobjects if m not in (glass, animal, branch, tag)]
-        self.play(*(FadeOut(item) for item in right_objects), run_time=0.50)
-        glucose = Circle(radius=1.11, fill_color=PURPLE, fill_opacity=0.38,
-                         stroke_color=PURPLE, stroke_width=5).move_to(p(RIGHT_X, -0.15))
-        self.play(GrowFromCenter(glucose), run_time=1.05)
-        sugar_name = label("Glucose", RIGHT_X, -1.83, PURPLE, 34)
-        self.play(FadeIn(sugar_name), run_time=0.50)
-        self.at("use tracers that", lead=0.20)
-        marker = Dot(p(2.62, 0.67), radius=0.2, color=GOLD)
-        tracer = label("C1 tracer", 2.57, 1.48, GOLD, 32)
-        self.play(GrowFromCenter(marker), FadeIn(tracer), run_time=0.58)
-        self.at("first carbon")
-        released = chip("CO₂", CARBON, 29).move_to(p(5.94, 0.67))
-        exit_path = arrow(p(4.27, 0.67), released.get_left() + LEFT * 0.14, GOLD)
-        self.play(GrowArrow(exit_path), marker.animate.move_to(p(4.70, 1.08)),
-                  tracer.animate.move_to(p(4.70, 1.68)), run_time=0.65)
-        self.play(FadeIn(released), run_time=0.35)
+        self.at("a drops")
+        a_eq1 = M("21% − 16% = 5 pp", 26, TEAL).move_to([ax, -1.98, 0])
+        self.play(FadeIn(a_eq1), run_time=0.5)
+
+        self.at("five percent of")
+        a_eq2 = M("5% × 20 = 1 mL/min", 26, TEAL).move_to([ax, -1.98, 0])
+        self.play(swap(a_eq1, a_eq2, run_time=0.55))
+
+        a_up_h = ValueTracker(0.05)
+        a_up_bar = make_bar_meter(ax + 2.05, -1.25, 0.56, a_up_h, max_h=1.75, color=TEAL)
+        a_up_lbl = M("1", 26, TEXT).move_to([ax + 2.05, -1.25 + 0.25 * 1.75 + 0.26, 0])
+        self.play(FadeIn(a_up_bar), a_up_h.animate.set_value(0.25), FadeIn(a_up_lbl), run_time=0.6)
+
+        self.at("b drops")
+        b_eq1 = M("21% − 20% = 1 pp", 26, GREEN).move_to([bx, -1.98, 0])
+        self.play(FadeIn(b_eq1), run_time=0.5)
+
+        self.at("one percent of")
+        b_eq2 = M("1% × 400 = 4 mL/min", 26, GREEN).move_to([bx, -1.98, 0])
+        self.play(swap(b_eq1, b_eq2, run_time=0.55))
+
+        b_up_h = ValueTracker(0.05)
+        b_up_bar = make_bar_meter(bx + 2.05, -1.25, 0.56, b_up_h, max_h=1.75, color=GREEN)
+        b_up_lbl = M("4", 26, TEXT).move_to([bx + 2.05, -1.25 + 1.0 * 1.75 + 0.26, 0])
+        self.play(FadeIn(b_up_bar), b_up_h.animate.set_value(1.0), FadeIn(b_up_lbl), run_time=0.7)
+
+        self.at("four times as much")
+        four_x = chip("B = 4× A (4 vs 1 mL O₂/min)", GREEN, size=28, pad=0.2, fill_opacity=0.22)
+        four_x.move_to([0.0, -2.95, 0])
+        self.play(FadeIn(four_x, scale=0.9), run_time=0.55)
         self.finish()
 
 
-class S08Controls(SpokenScene):
+# ------------------------------------------------------------------------------
+# S10: Graduate — Controls (Hex hops College -> Graduate on "what could fool")
+# ------------------------------------------------------------------------------
+class S10GradControls(SpokenScene):
     def construct(self):
-        animal = mammal()
-        glass = vessel()
-        self.add(glass, animal, heat_ripples(), scope_tag(size=26))
-        bob(animal, amp=0.10, speed=2)
-        self.at("chambers need controls", lead=0)
-        self.play(FadeIn(heading("Chamber controls", GREEN)), run_time=0.63)
-        temp_plot = Plot((0.79, 6.2, -1.74, 2.27), (0, 8), (0, 1), xlabel="Time",
-                         ylabel="Body temperature", color=TEXT, label_size=30)
-        clock = ValueTracker(0.07)
+        badge = level_badge(2)  # Start on College so hop is seen
+        chamber = make_chamber(center=(-1.45, -0.35, 0), w=4.8, h=3.3, port_len=0.95,
+                               flask_label="living\ncells", flask_scale=0.95)
+        airflow = make_airflow_stream(chamber, count=6, color=AIR_GRAY)
+        tag = scope_tag("schematic")
 
-        def temperature(t):
-            return 0.62 + 0.3 * max(0, 1 - t / 3.6) ** 2
+        o2_h = ValueTracker(0.02)
+        ht_h = ValueTracker(0.02)
+        o2_bar = make_bar_meter(3.05, -1.65, 0.72, o2_h, max_h=2.5, color=TEAL, label="O₂ uptake", label_size=22)
+        ht_bar = make_bar_meter(5.05, -1.65, 0.72, ht_h, max_h=2.5, color=ORANGE_C, label="heat loss", label_size=22)
+        zero_lbl = M("0", 28, GREEN).move_to([4.05, -1.65, 0])
 
-        self.at("wait for steady", lead=0.42)
-        curve = temp_plot.live_curve(temperature, clock, color=GREEN, width=8)
-        dot = temp_plot.dot(clock.get_value, lambda: temperature(clock.get_value()), color=GREEN, ring=GREEN)
-        self.add(temp_plot, curve, dot)
-        self.play(clock.animate.set_value(4.65), run_time=3.17, rate_func=linear)
-        self.at("hold constant", lead=0.17)
-        steady = caption("Steady state", size=35, color=GREEN)
-        self.play(FadeIn(steady), clock.animate.set_value(8), run_time=2.54, rate_func=linear)
-        self.at("second hold air", lead=0.45)
-        self.play(FadeOut(VGroup(temp_plot, curve, dot, steady)), run_time=0.44)
-        wall, air = ValueTracker(0.88), ValueTracker(0.52)
-        temps = VGroup(thermometer(2.18, 0.59, wall, HEAT, height=2.36),
-                       thermometer(4.55, 0.59, air, BLUE, height=2.36))
-        names = VGroup(label("Wall", 2.18, -1.04, HEAT), label("Air", 4.55, -1.04, BLUE))
-        self.add(temps)
-        self.play(FadeIn(names), wall.animate.set_value(0.52), run_time=2.16)
-        self.at("so dry heat leaks", lead=0.25)
-        same = label("Same Ta", RIGHT_X, -1.90, GREEN, 36)
-        dry = arrow(p(-3.65, 0.40), p(-0.70, 1.68), HEAT, 7)
-        self.play(GrowArrow(dry), FadeIn(same), run_time=1.0)
-        self.add(flow(dry, HEAT, count=4, period=2.15))
+        self.add(badge, chamber, airflow, o2_bar, ht_bar, zero_lbl, tag)
+
+        # Exact hop cue from TASK.md
+        self.at("what could fool")
+        hop_badge(self, badge, 3, run_time=0.6)
+
+        self.at("empty chamber")
+        self.play(chamber.flask.animate.shift(DOWN * 0.9).set_opacity(0), run_time=0.65)
+        self.remove(chamber.flask)
+
+        self.at("any reading there")
+        err_bar = Rectangle(width=0.66, height=0.65, stroke_width=0, fill_color=RED, fill_opacity=0.95)
+        err_bar.move_to([3.05, -1.65 + 0.325, 0])
+        # Put label cleanly ABOVE the bar track so no line cuts through it
+        err_lbl = T("error", size=26, color=RED, weight=BOLD).next_to(o2_bar.track, UP, buff=0.18)
+        self.play(FadeIn(err_bar), FadeIn(err_lbl), run_time=0.55)
+
+        self.at("burning a known")
+        lamp_body = RoundedRectangle(corner_radius=0.1, width=1.15, height=0.75,
+                                     stroke_color=TEXT, stroke_width=3.2, fill_color=GOLD, fill_opacity=0.55)
+        lamp_body.move_to([chamber.center_pt[0], chamber.y0 + 0.48, 0])
+        lamp_flame = Polygon([-0.20, 0, 0], [0.20, 0, 0], [0, 0.46, 0],
+                             stroke_color=ORANGE_C, stroke_width=2, fill_color=ORANGE_C, fill_opacity=0.95)
+        lamp_flame.next_to(lamp_body, UP, buff=0.05)
+        lamp_lbl = T("known\nalcohol", size=24, color=TEXT, weight=BOLD).next_to(lamp_body, RIGHT, buff=0.22)
+        lamp = VGroup(lamp_body, lamp_flame, lamp_lbl)
+        self.play(FadeOut(err_bar), FadeOut(err_lbl), FadeIn(lamp), run_time=0.55)
+
+        self.at("expected oxygen")
+        exp_y = -1.65 + 0.78 * 2.5
+        exp_line = DashedLine([2.45, exp_y, 0], [3.65, exp_y, 0], color=GREEN, stroke_width=4.2, dash_length=0.12)
+        exp_lbl = T("expected", size=24, color=GREEN, weight=BOLD).next_to(o2_bar.track, UP, buff=0.18)
+        self.play(Create(exp_line), FadeIn(exp_lbl), o2_h.animate.set_value(0.78), run_time=0.75)
+
+        self.at("a shortfall flags")
+        short_bar = Rectangle(width=0.66, height=0.52 * 2.5, stroke_width=0, fill_color=RED, fill_opacity=0.95)
+        short_bar.move_to([3.05, -1.65 + 0.26 * 2.5, 0])
+        leak_arr = Arrow([chamber.center_pt[0] + 0.9, chamber.y1 - 0.08, 0],
+                         [chamber.center_pt[0] + 1.45, chamber.y1 + 0.75, 0],
+                         buff=0, color=RED, stroke_width=4.2, max_tip_length_to_length_ratio=0.38)
+        leak_lbl = T("leak", size=26, color=RED, weight=BOLD).next_to(leak_arr, RIGHT, buff=0.12)
+        self.play(
+            o2_h.animate.set_value(0.02),
+            FadeIn(short_bar),
+            GrowArrow(leak_arr),
+            FadeIn(leak_lbl),
+            run_time=0.65,
+        )
         self.finish()
 
 
-class S09UnlockedCycle(SpokenScene):
+# ------------------------------------------------------------------------------
+# S10b: Graduate — Steady state
+# ------------------------------------------------------------------------------
+class S10bGradSteady(SpokenScene):
     def construct(self):
-        large = vessel()
-        animal = mammal()
-        self.add(large, animal)
-        self.at("oxygen records unlocked", lead=0)
-        self.play(Transform(large, sample_vessel()), FadeOut(animal), run_time=1.2)
-        small = sample_vessel()
-        self.remove(large)
-        self.add(small)
-        dish, muscle, gauge = sample_dish(), sample_muscle(), manometer()
-        plot = sample_plot()
-        t = ValueTracker(0.1)
-        self.play(FadeIn(dish), FadeIn(muscle), Create(gauge), FadeIn(plot), run_time=1.66)
-        self.add(sample_trace(plot, cycle_oxygen, t), scope_tag(size=26))
-        self.at("then krebs measured", lead=1.5)
-        names = heading("Szent-Györgyi & Krebs", GOLD)
-        self.play(FadeIn(names), t.animate.set_value(1.04), run_time=1.15, rate_func=linear)
-        self.at("oxygen use in", lead=0.16)
-        muscle_name = label("Minced pigeon muscle", LEFT_X, -2.75, TEXT, 28)
-        self.play(FadeIn(muscle_name), t.animate.set_value(3.2), run_time=3.35, rate_func=linear)
-        self.at("a pinch of", lead=0.22)
-        pinch = Dot(p(LEFT_X - 0.98, 1.04), color=ORANGE, radius=0.16)
-        acid = label("Four-carbon acid", LEFT_X, 2.55, ORANGE, 30)
-        self.add(pinch)
-        self.play(FadeIn(acid), pinch.animate.move_to(p(LEFT_X - 0.98, -0.51)), run_time=1.25)
-        self.at("made the muscle", lead=0.12)
-        self.play(t.animate.set_value(6.8), run_time=2.65, rate_func=linear)
-        self.at("than oxidizing it", lead=0.22)
-        reference = DashedVMobject(plot.curve(fuel_only_oxygen, x0=3.2, color=ORANGE, width=5),
-                                   num_dashes=16)
-        ref_label = label("Added acid as fuel", 4.42, 1.64, ORANGE, 29)
-        self.play(Create(reference), t.animate.set_value(8.15), run_time=1.05, rate_func=linear)
-        self.play(FadeIn(ref_label), t.animate.set_value(9.08), run_time=1.3, rate_func=linear)
-        self.at("the acid was", lead=0.20)
-        self.play(FadeOut(acid), t.animate.set_value(10), run_time=1.98, rate_func=linear)
-        self.at("it was reused", lead=0.22)
-        loop = CurvedArrow(p(-3.77, 0.21), p(-4.57, -0.13), angle=-PI * 1.56,
-                           color=ORANGE, stroke_width=8)
-        self.play(Create(loop), FadeOut(pinch), run_time=0.9)
-        self.add(flow(loop, ORANGE, count=4, period=1.8, radius=0.13))
-        self.at("revealing the citric", lead=0.18)
-        self.play(swap(muscle_name, label("Citric acid cycle", LEFT_X, -2.75, GOLD, 32), 0.8))
+        badge = level_badge(3)
+        chamber = make_chamber(center=(-2.6, -0.35, 0), w=4.3, h=3.2, port_len=0.85,
+                               flask_label="living\ncells", flask_scale=0.90)
+        airflow = make_airflow_stream(chamber, count=5, color=AIR_GRAY)
+        heat_ripples = make_heat_ripples(chamber, color=ORANGE_C, n_per_side=2)
+        tag = scope_tag("schematic")
+
+        p_gas = Plot(box=(0.8, 3.3, 0.35, 1.85), xr=(0, 10), yr=(0, 1),
+                     xticks=(), yticks=(), xlabel="time", ylabel="gas (O₂)", color=GREY, size=22, label_size=24)
+        p_tmp = Plot(box=(3.85, 6.2, 0.35, 1.85), xr=(0, 10), yr=(0, 1),
+                     xticks=(), yticks=(), xlabel="time", ylabel="temp (T)", color=GREY, size=22, label_size=24)
+
+        t_tr = ValueTracker(0.1)
+        gas_curve = p_gas.live_curve(lambda x: 0.55, t_tr, color=TEAL, width=5.5)
+        tmp_flat = p_tmp.live_curve(lambda x: 0.42, t_tr, color=GREEN, width=5.5)
+
+        heat_h = ValueTracker(0.75)
+        heat_gauge = make_bar_meter(3.05, -2.25, 0.80, heat_h, max_h=1.70, color=ORANGE_C, label="heat loss")
+        ref_y = -2.25 + 0.80 * 1.70
+        ref_line = DashedLine([2.35, ref_y, 0], [3.75, ref_y, 0], color=AIR_GRAY, stroke_width=3.8, dash_length=0.12)
+        ref_lbl = T("heat made\n(schematic)", size=22, color=AIR_GRAY, line_spacing=0.85).next_to(ref_line, RIGHT, buff=0.18)
+
+        self.add(badge, chamber, airflow, heat_ripples, p_gas, p_tmp, gas_curve, tmp_flat, tag)
+
+        self.at("steady state")
+        ss_lbl = T("steady state", size=26, color=GREEN, weight=BOLD).move_to([3.5, 2.55, 0])
+        self.play(t_tr.animate.set_value(5.5), FadeIn(ss_lbl), run_time=1.8, rate_func=linear)
+
+        self.at("while cells warm")
+        tmp_warm = p_tmp.curve(lambda x: 0.42 + 0.46 * (x - 5.5) / 4.5, x0=5.5, x1=10.0,
+                               color=RED, width=5.5)
+        tmp_warm_d = DashedVMobject(tmp_warm, num_dashes=10)
+        not_ss_lbl = T("not steady state", size=26, color=RED, weight=BOLD).move_to([3.5, 2.55, 0])
+        self.play(
+            swap(ss_lbl, not_ss_lbl, run_time=0.45),
+            Create(tmp_warm_d),
+            chamber.flask.fill.animate.set_fill(CELLS_WARM, opacity=0.90),
+            t_tr.animate.set_value(10.0),
+            run_time=1.2,
+        )
+
+        self.at("heat loss reads low")
+        self.play(
+            FadeIn(heat_gauge),
+            Create(ref_line),
+            FadeIn(ref_lbl),
+            heat_h.animate.set_value(0.46),
+            run_time=0.85,
+        )
         self.finish()
 
 
-class S10UnlockedMito(SpokenScene):
+# ------------------------------------------------------------------------------
+# S11: Graduate — Limits (whole-sample sum, tagged fuel -> tagged product)
+# ------------------------------------------------------------------------------
+class S11GradLimits(SpokenScene):
     def construct(self):
-        dish, sample = sample_dish(), mito_sample()
-        electrode = probe()
-        electrode_start = electrode.copy().shift(UP * 0.26)
-        plot = sample_plot()
-        t = ValueTracker(0.09)
-        glass = sample_vessel()
-        self.add(glass, dish, sample, plot, electrode_start,
-                 sample_trace(plot, mito_oxygen, t), scope_tag(size=26))
-        self.at("an oxygen electrode", lead=0)
-        self.play(Transform(electrode_start, electrode), t.animate.set_value(0.77), run_time=1.42)
-        self.at("tracks the oxygen")
-        x_label = label("Isolated mitochondria", LEFT_X, -2.75, TEXT, 29)
-        self.play(t.animate.set_value(1.44), run_time=1.75, rate_func=linear)
-        self.at("around isolated", lead=0.22)
-        self.play(FadeIn(x_label), t.animate.set_value(2.8), run_time=3.35, rate_func=linear)
-        self.at("adding a dp", lead=0.18)
-        added = chip("ADP", ORANGE, 30).move_to(p(-4.78, 0.83))
-        self.play(FadeIn(added, shift=DOWN * 0.39), run_time=0.63)
-        self.at("steepen the slow", lead=0.22)
-        self.play(t.animate.set_value(5.2), run_time=2.33, rate_func=linear)
-        self.at("state 3", lead=0.18)
-        state3 = label("State 3", 4.07, 0.86, OXYGEN, 31)
-        self.play(FadeIn(state3), t.animate.set_value(5.84), run_time=1.38, rate_func=linear)
-        self.at("once the adp", lead=0.15)
-        atp = chip("ATP", GREEN, 30).move_to(added)
-        self.play(swap(added, atp, 1.70), t.animate.set_value(6.6), run_time=1.70, rate_func=linear)
-        self.at("it flattened state", lead=0.18)
-        self.play(t.animate.set_value(8.13), run_time=0.9, rate_func=linear)
-        self.at("state 4", lead=0.22)
-        state4 = label("State 4", 5.39, -0.46, OXYGEN, 31)
-        self.play(FadeIn(state4), t.animate.set_value(9.3), run_time=1.4, rate_func=linear)
-        self.at("the respiratory chain", lead=0.59)
-        chain, synthase = machinery()
-        self.play(FadeOut(VGroup(dish, sample, x_label, electrode_start, atp)),
-                  Transform(glass, vessel()), run_time=0.52)
-        chain_feed = arrow(p(-4.89, 1.55), p(-4.89, 0.86), OXYGEN)
-        self.play(FadeIn(chain), GrowArrow(chain_feed), t.animate.set_value(10), run_time=1.16)
-        self.add(flow(chain_feed, OXYGEN, count=3, period=1.25, radius=0.093))
-        self.play(FadeIn(label("O₂", -4.89, 1.84, OXYGEN, 31)),
-                  glass[0].animate.set_fill(opacity=0.25), run_time=0.88)
-        self.at("but never touches", lead=0.16)
-        self.play(glass[0].animate.set_fill(opacity=0.15), run_time=1.26, rate_func=linear)
-        self.at("tp synthase does", lead=0.82)
-        adp_feed = arrow(p(-2.02, 1.55), p(-2.02, 0.86), ORANGE)
-        self.play(FadeIn(synthase), GrowArrow(adp_feed),
-                  glass[0].animate.set_fill(opacity=0.24), run_time=0.84)
-        self.add(flow(adp_feed, ORANGE, count=3, period=1.25, radius=0.093))
-        self.play(FadeIn(label("ADP", -2.02, 1.84, ORANGE, 31)),
-                  glass[0].animate.set_fill(opacity=0.32), run_time=1.04)
+        badge = level_badge(3)
+        flask = make_flask([-1.45, -0.35, 0], scale=1.75, label_text="", show_label=False)
+        tag = scope_tag("schematic")
+
+        o2_h = ValueTracker(0.70)
+        ht_h = ValueTracker(0.70)
+        o2_bar = make_bar_meter(3.15, -1.65, 0.78, o2_h, max_h=2.5, color=TEAL, label="O₂ uptake", label_size=22)
+        ht_bar = make_bar_meter(5.05, -1.65, 0.78, ht_h, max_h=2.5, color=ORANGE_C, label="heat loss", label_size=22)
+
+        # Two alternative simple GRAY route patterns inside the flask (bold for clear readability)
+        route_a = VGroup(
+            Arrow([-2.55, -0.6, 0], [-1.45, 0.05, 0], buff=0, color=TEXT, stroke_width=7.0),
+            Arrow([-1.45, 0.05, 0], [-0.35, -0.6, 0], buff=0, color=TEXT, stroke_width=7.0),
+        )
+        route_b = VGroup(
+            Arrow([-2.55, -0.6, 0], [-1.45, -1.25, 0], buff=0, color=AIR_GRAY, stroke_width=7.0),
+            Arrow([-1.45, -1.25, 0], [-0.35, -0.6, 0], buff=0, color=AIR_GRAY, stroke_width=7.0),
+        )
+
+        # Live dot moving along upper route while readouts remain unchanged
+        runner = Dot([-2.55, -0.6, 0], radius=0.11, color=GOLD)
+        runner.layout_ok = True
+        runner._t = 0.0
+        def run_upd(mob, dt):
+            mob._t = (mob._t + dt * 0.85) % 2.0
+            if mob._t < 1.0:
+                u = mob._t
+                x = -2.55 + u * 2.2
+                y = -0.6 + 0.65 * np.sin(u * np.pi)
+            else:
+                u = mob._t - 1.0
+                x = -2.55 + u * 2.2
+                y = -0.6 - 0.65 * np.sin(u * np.pi)
+            mob.move_to([x, y, 0])
+        runner.add_updater(run_upd)
+
+        self.add(badge, flask, o2_bar, ht_bar, route_a, runner, tag)
+
+        # Gentle continuous alternation right from start so student sees two routes giving same totals
+        self.play(swap(route_a, route_b, run_time=0.65))
+        self.play(swap(route_b, route_a, run_time=0.65))
+
+        self.at("different reactions")
+        self.play(swap(route_a, route_b, run_time=0.65))
+        self.play(swap(route_b, route_a, run_time=0.65))
+
+        self.at("same totals")
+        same_lbl = chip("same totals", TEXT, size=26, pad=0.18, fill_opacity=0.16)
+        same_lbl.move_to([4.1, 1.50, 0])
+        self.play(FadeIn(same_lbl), swap(route_a, route_b, run_time=0.65))
+        self.play(swap(route_b, route_a, run_time=0.65))
+
+        self.at("tag fuel molecules")
+        runner.clear_updaters()
+        self.play(FadeOut(runner), run_time=0.25)
+        fuel_dot = Dot([-4.55, -0.5, 0], radius=0.18, color=GOLD)
+        fuel_lbl = T("tagged fuel", size=24, color=GOLD, weight=BOLD).next_to(fuel_dot, UP, buff=0.20)
+        self.play(FadeIn(fuel_dot), FadeIn(fuel_lbl), run_time=0.45)
+        self.play(fuel_dot.animate.move_to([-1.45, -0.55, 0]), FadeOut(fuel_lbl), run_time=1.0)
+
+        self.at("find the tags")
+        prod_dot = Dot([-1.45, -0.55, 0], radius=0.17, color=GOLD)
+        prod_lbl = T("tagged\nproduct", size=24, color=GOLD, weight=BOLD, line_spacing=0.85).move_to([1.50, 0.12, 0])
+        self.remove(fuel_dot)
+        self.add(prod_dot)
+        self.play(prod_dot.animate.move_to([1.50, -0.60, 0]), FadeIn(prod_lbl), run_time=0.85)
         self.finish()
 
 
-class S11Return(SpokenScene):
+# ------------------------------------------------------------------------------
+# S12: Graduate — Enabled (citric acid cycle loop + O2 electrode & ATP badge)
+# ------------------------------------------------------------------------------
+class S12GradEnabled(SpokenScene):
     def construct(self):
-        chain, synthase = machinery()
-        plot = sample_plot()
-        leftover = VGroup(plot, sample_trace(plot, mito_oxygen, ValueTracker(10)),
-                          label("State 3", 4.07, 0.86, OXYGEN, 31),
-                          label("State 4", 5.39, -0.46, OXYGEN, 31),
-                          label("O₂", -4.89, 1.84, OXYGEN, 31), label("ADP", -2.02, 1.84, ORANGE, 31),
-                          arrow(p(-4.89, 1.55), p(-4.89, 0.86), OXYGEN),
-                          arrow(p(-2.02, 1.55), p(-2.02, 0.86), ORANGE))
-        closeup = vessel()
-        self.add(closeup, chain, synthase, leftover, scope_tag(size=26))
-        self.at("in 1961", lead=0)
-        self.play(FadeOut(leftover), run_time=0.98)
-        # Short rails end outside the blocks; the proteins span the membrane.
-        membrane = VGroup(*(Line(p(a, y), p(b, y), color=GREY, stroke_width=5)
-                            for a, b in [(-6.28, -6.15), (-3.59, -3.17), (-0.86, -0.52)]
-                            for y in (-0.14, 0.38)))
-        self.play(Create(membrane), run_time=0.68)
-        self.at("mitchell proposed that", lead=0.29)
-        proposed = label("Mitchell 1961 (proposed)", RIGHT_X, 1.08, GOLD, 33)
-        self.play(FadeIn(proposed), run_time=0.67)
-        self.at("a proton gradient", lead=0.24)
-        proton_path = CubicBezier(p(-4.89, 0.83), p(-4.7, 1.51), p(-3.1, 1.54), p(-2.02, 0.82))
-        proton_path.set_stroke(TEAL, width=7)
-        up = arrow(p(-4.89, -1.35), p(-4.89, -0.58), TEAL)
-        down = arrow(p(-2.02, 0.92), p(-2.02, 0.83), TEAL, tip=0.10)
-        out = arrow(p(-2.02, -0.57), p(-2.02, -1.35), TEAL)
-        proton_text = label("H⁺ gradient", LEFT_X, 1.79, TEAL, 30)
-        self.play(Create(proton_path), GrowArrow(up), GrowArrow(out), FadeIn(down), run_time=0.75)
-        self.play(FadeIn(proton_text), run_time=0.39)
-        proton_flow = flow(proton_path, TEAL, count=5, period=1.75)
-        self.add(proton_flow)
-        self.at("from whole mammals", lead=0.62)
-        self.play(FadeOut(VGroup(membrane, chain, synthase, up, down, out, proton_text, proton_path,
-                                 proton_flow, proposed)), run_time=0.33)
-        animal = mammal()
-        self.play(FadeIn(animal), run_time=0.33)
-        self.at("to isolated mitochondria", lead=0)
-        sample = VGroup(sample_dish(), mito_sample())
-        self.play(FadeOut(animal), run_time=0.13)
-        self.play(Transform(closeup, sample_vessel()), FadeIn(sample), run_time=0.40)
-        self.at("measure what crosses", lead=0.20)
-        unknown = label("?", LEFT_X - 0.15, -0.46, GOLD, 72)
-        self.play(FadeOut(sample), run_time=0.13)
-        self.play(Transform(closeup, vessel()), FadeIn(animal), FadeIn(unknown), run_time=0.40)
-        bob(animal, amp=0.11, speed=2.15)
-        self.add(gas(True, OXYGEN), heat_ripples())
-        oxygen, heat = ValueTracker(0.8), ValueTracker(0.35)
-        self.add(oxygen_monitor(oxygen), heat_monitor(heat, title="Heat balance"))
-        self.play(oxygen.animate.set_value(6.3), heat.animate.set_value(0.62), run_time=2.27, rate_func=linear)
-        self.at("hidden metabolism comes", lead=0.25)
-        revealed = label("Metabolic rate", RIGHT_X, -2.82, GOLD, 33)
-        core = Circle(radius=0.37, stroke_color=GOLD, stroke_width=4,
-                      fill_color=BG, fill_opacity=0.96).move_to(unknown)
-        pointer = Line(core.get_center(), core.get_center() + p(0.17, 0.17), color=GOLD, stroke_width=5)
-        self.play(swap(unknown, VGroup(core, pointer), 0.78), FadeIn(revealed),
-                  oxygen.animate.set_value(8.9), heat.animate.set_value(0.71), run_time=1.93, rate_func=linear)
+        badge = level_badge(3)
+        chamber = make_chamber(center=(-4.25, -0.4, 0), w=2.3, h=1.65, port_len=0.55, port_h=0.34,
+                               flask_label="", flask_scale=0.48)
+        airflow = make_airflow_stream(chamber, count=3, color=AIR_GRAY)
+        tag = scope_tag("schematic")
+        self.add(badge, chamber, airflow, tag)
+
+        # Object 1: larger circular reaction loop so label fits comfortably inside
+        cyc_ring = Circle(radius=1.18, stroke_color=TEAL, stroke_width=4.5, fill_color=TEAL, fill_opacity=0.08)
+        cyc_arr = Arrow(
+            cyc_ring.point_at_angle(0.25), cyc_ring.point_at_angle(0.68),
+            buff=0, color=TEAL, stroke_width=4.5, max_tip_length_to_length_ratio=0.55
+        )
+        cyc_lbl = T("citric acid\ncycle", size=26, color=TEXT, weight=BOLD, line_spacing=0.9).move_to(cyc_ring)
+        cyc_lbl.layout_ok = True
+        g1 = VGroup(cyc_ring, cyc_arr, cyc_lbl).move_to([-0.2, -0.35, 0])
+
+        # Object 2: oxygen-electrode probe beside ATP badge
+        probe = Rectangle(width=0.36, height=1.45, stroke_color=AIR_GRAY, stroke_width=3.5,
+                          fill_color=TEAL, fill_opacity=0.35)
+        probe_tip = Triangle(fill_color=TEAL, fill_opacity=0.95, stroke_width=0).scale(0.18).rotate(PI).next_to(probe, DOWN, buff=0)
+        atp_badge = chip("ATP", GOLD, size=36, pad=0.26, fill_opacity=0.24)
+        icon2 = VGroup(VGroup(probe, probe_tip), atp_badge).arrange(RIGHT, buff=0.35)
+        lbl2 = T("ATP production", size=26, color=TEXT, weight=BOLD).next_to(icon2, DOWN, buff=0.24)
+        g2 = VGroup(icon2, lbl2).move_to([3.65, -0.35, 0])
+
+        self.at("citric acid cycle")
+        self.play(FadeIn(g1, scale=0.88), run_time=0.55)
+
+        self.at("mitochondria tie")
+        self.play(FadeIn(g2, scale=0.88), run_time=0.55)
         self.finish()
 
 
-class S12End(EndCard):
-    LINE = "At steady state, oxygen used and heat lost reveal metabolic rate."
+# ------------------------------------------------------------------------------
+# S13: Close — Full HopLadder + calm chamber running at right
+# Exact rung fill cues from TASK.md
+# ------------------------------------------------------------------------------
+class S13Close(SpokenScene):
+    def construct(self):
+        # Full HopLadder at frame left, current rung = Graduate (3), wide text_w so nothing shrinks < 22pt
+        rungs = [
+            dict(level="Grade 7"),
+            dict(level="High school"),
+            dict(level="College"),
+            dict(level="Graduate"),
+        ]
+        lad = HopLadder(rungs, here=3, x=-5.85, y_bottom=-2.45, spacing=1.35, text_w=6.2,
+                        hex_h=0.66, level_size=24, title_size=23, note_size=22)
+
+        # Calm chamber running at frame right, clear of ladder text
+        chamber = make_chamber(center=(4.25, -0.35, 0), w=3.25, h=2.75, port_len=0.58,
+                               flask_label="living\ncells", flask_scale=0.78)
+        airflow = make_airflow_stream(chamber, count=5, color=AIR_GRAY)
+        o2_dots = make_o2_dots(chamber, absorb_ratio=0.4, n_dots=10, color=TEAL)
+        heat_ripples = make_heat_ripples(chamber, color=ORANGE_C, n_per_side=2)
+        tag = scope_tag("schematic")
+
+        self.add(lad, chamber, airflow, o2_dots, heat_ripples, tag)
+
+        # Exact single-word cues from TASK.md
+        self.at("at")
+        self.play(FadeIn(lad.fill(0, "Oxygen used, heat released")), run_time=0.4)
+
+        self.at("state")
+        self.play(FadeIn(lad.fill(1, "Oxygen and heat estimate rate")), run_time=0.4)
+
+        self.at("used")
+        self.play(FadeIn(lad.fill(2, "Oxygen drop × airflow gives uptake")), run_time=0.4)
+
+        self.at("heat")
+        self.play(FadeIn(lad.fill(3, "Controls catch errors; tags trace reactions")), run_time=0.4)
+        self.finish()
+
+
+# ------------------------------------------------------------------------------
+# S14: Standard End Card (no construct override)
+# ------------------------------------------------------------------------------
+class S14End(EndCard):
+    LINE = "At steady state, oxygen used and heat lost estimate how fast cells use energy."
