@@ -1,678 +1,1351 @@
-"""Serial-section EM connectomics, timed to the supplied narration.
+"""Serial-Section Electron Microscopy and Connectomics (ladder film, 15 scenes).
 
-Color map from the methods films: grey = tissue and micrographs, blue =
-ganglion cells, purple = amacrine cells, yellow = contacts and active
-highlights, green = functional readout, red = pathway perturbation, gold =
-questions and study credits.
+COLOUR MAP (one colour per concept for the whole film; never reused):
+  BG          dark background (from bp_style)
+  TEXT        #F1F5F9  primary ink, labels, ladder rails/rungs, contact rings, manual check outlines
+  TISSUE_GRAY #8C96A5  schematic brain tissue cube, pale background branches, neutral EM slices
+  TEAL        #3FB8C0  neuron A / primary highlighted branch
+  AMBER       #E68A3E  neuron B / second highlighted branch (distinct from GOLD)
+  PURPLE      #A678E2  neuron C / third highlighted branch
+  GOLD        #D4A843  ONLY: (a) level badge/HopLadder current rung & label, (b) vesicles & chemical synapses (s06+)
+  GREEN       #4ADE80  ONLY: live neural activity pulses & waveforms (s11 only; never s10)
+  RED         #F87171  ONLY: error flags (split/merge/flag for review) in s10 (never s09 X, never s11 blocker)
+  SLATE       #475569  blocking bar ('block path') in s11
+  NEUTRAL_BLU #7CA4C7  neutral non-neuron structures in s05 embryo cluster & s12 nanoscale cell map (never TEAL/AMBER)
+  DARK_EM     #1A2129  grayscale EM slice background
+
+WORLD Picture (carried across scenes):
+  A 3D schematic cube of brain tissue at center-left packed with pale GRAY branches around three
+  distinct mathematically defined 3D nerve branches: A (TEAL), B (AMBER), and C (PURPLE).
+  Cross-sections on every slice are computed analytically by intersecting the exact 3D branch curves
+  with the slice plane z = z_s.
+
+WHAT CHANGES (spoken scenes):
+  s00_g7_hook       Schematic 3D tissue cube slowly rotates in perspective so tangled TEAL/AMBER/PURPLE
+                    branches shift in depth; '?' chip arrives on the question.
+  s02_g7_analogy    Parallel cut planes sweep down the cube; one thin slice slides out showing computed
+                    oval cross-sections; consecutive slices stream into an aligned stack while counter
+                    ticks up to 'thousands of slices' and 3D branches fuse back from the stack.
+  s03_hs_slicing    Hex hops G7->HS. Computed sine-wave zoom contrasts broad light wave blurring two
+                    lines vs tight electron wave resolving them. Beam scans top face producing grayscale
+                    digital slice at right; blade shaves top layer away; cycle repeats 3x in register.
+  s04_hs_connectome Aligned EM slice stack at left. Single TEAL contour traces slice 1 then slice 2;
+                    automated segmentation fills all profiles in parallel across stack; 2D profiles
+                    extrude smoothly into 3D trees A/B/C among gray neighbors; dashed contact rings appear.
+  s05_hs_uses       Small slice stack feeds three compact labeled objects popping in per clause:
+                    neuroscientist circuit, dividing cell (gray/white vesicles), embryo cluster (gray/blue).
+  s06_col_readout   Hex hops HS->Col. Zoom into A-B grayscale slice: bare contact stays dashed white,
+                    GOLD vesicle cluster at thickened patch becomes chemical synapse; A-C inset briefly.
+                    Slice marker scrolls through stack, grouping multi-slice synapses so tally ticks once each.
+  s07_col_predict   Pull back to 3D A/B/C branches: 20 GOLD synapse dots populate A->B and 5 along A->C
+                    with tally rows filling to 20 and 5; question card asks '20 vs 5 synapses: 4x stronger drive?'.
+  s09_col_answer    3D branches shrink to upper-left reference inset; comparison panel builds 20 / 5 = 4,
+                    dims '4x drive?' with GRAY 'not proven' tag, reveals dimmed 'strength ?' and
+                    'sign: excite / inhibit ?' gauges under GOLD 'synapse count', underlines 'assumption'.
+  s10_grad_errors   Hex hops Col->Grad. Side-by-side TEAL/AMBER slice stack develops a RED split error
+                    (upper left) and RED merge error (lower right). White manual-check sweep outlines
+                    continuous segments, bridges split with dashed uncertain line, flags both errors RED.
+  s11_grad_function Tissue block rewinds intact: GREEN activity pulses flash along A and B locking
+                    schematic waveform badges; same block slices & rebuilds carrying waveforms over;
+                    separate live test copy uses SLATE 'block path' bar, dropping AMBER waveform (not to 0).
+  s12_grad_enabled  Small slice stack feeds three compact labeled objects per clause: whole-brain
+                    network cube, 3 distinct neuron silhouettes (cell-type catalogs), nanoscale cell cutaway.
+  s13_close         Corner badge expands into full HopLadder at left while 3D tissue block rotates at right;
+                    each rung fills on its spoken cue.
 """
 
 from bp_parts import *
+from bp_ladder import HopLadder
 
-PURPLE = "#B58CD9"
-BAR = GREEN
-BLOCK_X = -2.75
-TOP = 1.04
-BOTTOM = -2.64
-STEP = 0.27
-SLICES = 4
-ASK = "More contacts = stronger synapse?"
-END_LINE = "Serial slices map every contact; proving synapses and function takes more."
+# ------------------------------------------------------------------ film palette
+TISSUE_GRAY = "#8C96A5"
+DARK_EM = "#1B222C"
+AMBER = "#E68A3E"
+PURPLE = "#A678E2"
+GREEN_ACT = "#4ADE80"
+RED_ERR = "#F87171"
+SLATE_BLK = "#475569"
+NEUTRAL_BLU = "#7CA4C7"
+MEMB_DARK = "#0F141B"
+MEMB_LINE = "#CBD5E1"
 
-# Coordinates are shared by the projected block, its exposed face, and the
-# scan. The same depth-indexed face becomes a detached micrograph.
-def point(x, y):
-    return np.array([x, y, 0.0])
+LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
+RUNG_TITLES = [
+    "Stack slices to rebuild 3D branches",
+    "Scan, shave, and outline every cell",
+    "Count synapses, not strength or sign",
+    "Check errors, record activity, test need",
+]
 
-
-def face(u, v, x=BLOCK_X, y=TOP, scale=1):
-    return point(x + scale * (5.7 * (u - 0.5) + 1.25 * v), y + scale * 1.76 * v)
-
-
-def polygon(vertices, fill, outline=GREY, opacity=1, width=1.8):
-    return Polygon(*vertices, fill_color=fill, fill_opacity=opacity,
-                   stroke_color=outline, stroke_width=width)
-
-
-def face_corners(x=BLOCK_X, y=TOP, scale=1):
-    return [face(u, v, x, y, scale) for u, v in [(0, 0), (1, 0), (1, 1), (0, 1)]]
-
-
-def stroke(coords, color, width, opacity=1):
-    path = VMobject(stroke_color=color, stroke_width=width, stroke_opacity=opacity)
-    path.set_points_smoothly([point(*xy) for xy in coords])
-    return path
+# Badge box: x -6.3..-3.6, y 1.7..3.5 (per TASK.md)
+BADGE_X = -6.08
+BADGE_Y0 = 2.02
+BADGE_SPACING = 0.36
+BADGE_HALF = 0.16
 
 
-def arbor(color, root, branches):
-    # Each line starts on its parent branch. Dark outer strokes distinguish
-    # crossing processes without claiming that each crossing is a contact.
-    shadows = [stroke(coords, BG, width + 3, 0.8) for width, coords in branches]
-    lines = [stroke(coords, color, width) for width, coords in branches]
-    if root is not None:
-        soma = Ellipse(width=0.51, height=0.34, color=color, stroke_width=2.5,
-                       fill_color=color, fill_opacity=0.75).move_to(point(*root))
-        lines.append(soma)
-    return VGroup(*shadows, *lines)
+def _badge_rung_y(idx):
+    return BADGE_Y0 + idx * BADGE_SPACING
 
 
-LEFT_RUN = [(-0.65, 0.05), (-1.35, 0.48), (-2.1, 0.53), (-2.88, 0.34)]
-RIGHT_RUN = [(0.05, 0.03), (0.75, 0.44), (1.55, 0.47), (2.75, 0.27)]
-MANY = [(-2.68, 0.42), (-2.40, 0.52), (-2.11, 0.59), (-1.83, 0.60),
-        (-1.56, 0.57), (-1.3, 0.49)]
-FEW = [(1.0, 0.53), (2.07, 0.46)]
-
-
-def circuit():
-    amacrine = arbor(PURPLE, (-0.32, -0.14), [
-        (8, [(-0.32, -0.14), *LEFT_RUN]),
-        (7, [(-0.32, -0.14), *RIGHT_RUN]),
-        (6, [(-0.32, -0.14), (-0.94, -0.54), (-1.9, -0.71), (-2.66, -0.48)]),
-        (6, [(-0.32, -0.14), (0.1, -0.65), (0.92, -1.06), (1.96, -0.9)]),
-        (4, [(-1.35, 0.48), (-2.01, 0.04), (-2.81, -0.05)]),
-        (4, [(-1.9, -0.71), (-2.14, -1.03), (-2.66, -1.13)]),
-        (4, [(1.55, 0.47), (2.03, -0.04), (2.8, -0.24)]),
-        (4, [(0.92, -1.06), (1.29, -1.44), (2.18, -1.48)]),
+def level_badge(level_index, label_text=None):
+    """Mini HopLadder badge at top-left, identical size and place in every scene."""
+    if label_text is None:
+        label_text = LEVEL_NAMES[level_index]
+    top_y = _badge_rung_y(3) + 0.24
+    bot_y = _badge_rung_y(0) - 0.16
+    rails = VGroup(
+        Line([BADGE_X - BADGE_HALF, bot_y, 0], [BADGE_X - BADGE_HALF, top_y, 0], color=TEXT, stroke_width=2.5),
+        Line([BADGE_X + BADGE_HALF, bot_y, 0], [BADGE_X + BADGE_HALF, top_y, 0], color=TEXT, stroke_width=2.5),
+    )
+    rungs = VGroup(*[
+        Line([BADGE_X - BADGE_HALF, _badge_rung_y(i), 0], [BADGE_X + BADGE_HALF, _badge_rung_y(i), 0],
+             color=TEXT, stroke_width=3)
+        for i in range(4)
     ])
-    left = arbor(BLUE, (-2.12, -1.82), [
-        (11, [(-2.12, -1.82), (-2.08, -1.23), (-1.79, -0.62), (-1.83, 0.62)]),
-        (8, [(-2.95, 0.33), *MANY, (-0.87, 0.38)]),
-        (5, [(-2.4, 0.52), (-2.57, 0.89), (-2.9, 1.03)]),
-        (4, [(-1.56, 0.57), (-1.27, 0.87), (-0.73, 0.99)]),
-        (6, [(-2.12, -1.82), (-2.33, -2.20)]),
-    ])
-    right = arbor(BLUE, (1.93, -1.76), [
-        (11, [(1.93, -1.76), (1.84, -1.13), (1.62, -0.53), (1.7, 0.66)]),
-        (8, [(0.58, 0.66), (1.0, 0.54), (1.7, 0.66), (2.07, 0.46), (2.78, 0.68)]),
-        (5, [(1.7, 0.66), (2.2, 0.89), (2.69, 1.02)]),
-        (4, [(1.62, -0.53), (1.22, -0.2), (0.65, -0.25)]),
-        (6, [(1.93, -1.76), (2.10, -2.17)]),
-    ])
-    return VGroup(amacrine, left, right)
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
+        m.layout_ok = True
+    gold_rung = Line(
+        [BADGE_X - BADGE_HALF * 0.85, _badge_rung_y(level_index), 0],
+        [BADGE_X + BADGE_HALF * 0.85, _badge_rung_y(level_index), 0],
+        color=GOLD, stroke_width=4.5,
+    )
+    gold_rung.layout_ok = True
+    hx = hex_mascot(0.36)
+    hx.move_to([BADGE_X, _badge_rung_y(level_index) + hx.height / 2 + 0.03, 0])
+    hx.layout_ok = True
+    lbl = T(label_text, size=32, color=GOLD, weight=BOLD)
+    lbl.move_to([BADGE_X + BADGE_HALF + 0.20, _badge_rung_y(level_index) + 0.04, 0], aligned_edge=LEFT)
+    g = VGroup(rails, rungs, gold_rung, hx, lbl)
+    g.rails = rails
+    g.rungs = rungs
+    g.gold = gold_rung
+    g.hex = hx
+    g.label = lbl
+    return g
 
 
-def retinal_block(x=BLOCK_X, cut=0):
-    y = TOP - cut * STEP
-    a, b, c, d = face_corners(x, y)
-    drop = DOWN * (y - BOTTOM)
-    front = polygon([a, b, b + drop, a + drop], "#293D54", TEAL, 0.91)
-    side = polygon([b, c, c + drop, b + drop], "#354965", TEAL, 0.88)
-    surface = polygon([a, b, c, d], "#445A70", BLUE, 0.83)
-    bands = VGroup()
-    for f in (0.20, 0.41, 0.64, 0.82):
-        offset = drop * f
-        bands.add(VMobject(stroke_color=BLUE, stroke_width=1.0, stroke_opacity=0.23)
-                  .set_points_as_corners([a + offset, b + offset, c + offset]))
-    return VGroup(front, side, surface, bands)
-
-
-def dense_arbors(x=BLOCK_X):
-    """Additional profiles within the same schematic volume."""
-    layers = VGroup()
-    for index, (dx, dy) in enumerate([(-0.95, 0.36), (0.9, 0.10), (2.0, 0.35),
-                                      (-0.80, -0.13), (0.30, 0.55), (1.48, -0.25),
-                                      (-1.05, 0.05), (1.34, 0.73), (0.25, -0.33)]):
-        cell = circuit()[index % 3].scale(0.43 + 0.08 * (index % 3))
-        if index % 2:
-            cell.flip()
-        cell.move_to(point(x + dx, dy))
-        layers.add(cell)
-    return layers
-
-
-def volume(x=BLOCK_X, dense=False):
-    block = retinal_block(x)
-    branches = circuit().scale(0.87).shift(point(x, -0.25))
-    background = dense_arbors(x) if dense else VGroup(*dense_arbors(x)[:3]).fade(0.55)
-    return VGroup(block, background, branches)
-
-
-def drift(mob):
-    return bob(mob, amp=0.13, speed=1.6)
-
-
-def diagram_tag():
-    return scope_tag(size=28, color=TEXT)
-
-
-def head(words, color=TEXT, x=0):
-    return fit_text(words, max_w=10.8, size=34, min_size=30, color=color).move_to(point(x, 3.32))
-
-
-def side_text(words, color=TEXT, x=3.9, y=0.25):
-    return T(words, 34, color).move_to(point(x, y))
-
-
-def profile_data(index, count=38):
-    rng = np.random.default_rng(782)
-    for n in range(count):
-        u = rng.uniform(0.10, 0.90)
-        # Put the traced profiles on the exposed band of each stacked plate.
-        v = rng.uniform(0.17, 0.40) if n < 12 else rng.uniform(0.14, 0.86)
-        radius = rng.uniform(0.022, 0.052)
-        phase = rng.uniform(0, TAU)
-        yield (u + 0.025 * np.sin(index * 0.72 + phase),
-               v + 0.04 * np.cos(index * 0.75 + phase), radius, phase)
-
-
-def profile(spec, x, y, scale, color, fill, width):
-    u, v, radius, phase = spec
-    vertices = []
-    for theta in np.linspace(0, TAU, 16, endpoint=False):
-        r = radius * (1 + 0.15 * np.sin(3 * theta + phase))
-        vertices.append(face(u + r * np.cos(theta), v + 2.3 * r * np.sin(theta), x, y, scale))
-    outline = VMobject(stroke_color=color, stroke_width=width, fill_color=color, fill_opacity=fill)
-    return outline.set_points_smoothly([*vertices, vertices[0]])
-
-
-def micrograph(index, x, y, scale=1):
-    sheet = polygon(face_corners(x, y, scale), "#747E88", TEXT)
-    rng = np.random.default_rng(140 + index)
-    textures = []
-    for _ in range(46):
-        u, v = rng.uniform(0.02, 0.98), rng.uniform(0.06, 0.94)
-        textures.append(Dot(face(u, v, x, y, scale), radius=rng.uniform(0.015, 0.039) * scale,
-                            color=rng.choice(["#B1BAC1", "#505B66", "#636D79"])))
-    profiles = [profile(spec, x, y, scale, c, 0.28, 1.3)
-                for spec, c in zip(profile_data(index), ["#303941", "#A8B1BA", "#CFD4D9"] * 13)]
-    return VGroup(sheet, *textures, *profiles)
-
-
-def stack_position(index, x=3.75):
-    return x - 0.18 * index, -1.70 + 0.66 * index
-
-
-def stack(x=3.75):
-    return VGroup(*(micrograph(i, *stack_position(i, x), scale=0.70) for i in range(SLICES)))
-
-
-def scan(scene, index, seconds):
-    y = TOP - index * STEP
-    line = Line(face(0.02, 0, y=y), face(0.02, 1, y=y), color=YELLOW, stroke_width=6)
-    scene.add(line)
-    scene.play(line.animate.shift(RIGHT * 5.45), run_time=seconds, rate_func=linear)
-    scene.remove(line)
-
-
-def contacts(center=ORIGIN, zoom=1, points=(*MANY, *FEW), rings=()):
-    marks = VGroup()
-    for n, xy in enumerate(points):
-        position = center + zoom * point(*xy)
-        if n in rings:
-            shape = DashedVMobject(Circle(radius=0.109 * zoom, color=YELLOW, stroke_width=2.8),
-                                  num_dashes=7, dashed_ratio=0.58)
-            marks.add(shape.move_to(position))
-        else:
-            marks.add(VGroup(
-                Dot(position, radius=0.132 * zoom, color=YELLOW, fill_opacity=0.22),
-                Dot(position, radius=0.055 * zoom, color=YELLOW),
-            ))
-    return marks
-
-
-FOCUS_CENTER = point(0, 0.48)
-FOCUS_ZOOM = 1.53
-
-
-def focus_tissue():
-    # The tangential view behind the enlarged arbors, held during prediction.
-    return Polygon(point(-5.59, -2.87), point(4.77, -2.87),
-                   point(5.66, 2.46), point(-4.70, 2.46),
-                   color=TEAL, stroke_width=2, fill_color="#28374A", fill_opacity=0.92)
-
-
-def focus_cells():
-    return circuit().scale(FOCUS_ZOOM, about_point=ORIGIN).shift(FOCUS_CENTER)
-
-
-def contact_labels():
-    return VGroup(T("many contacts", 34, YELLOW).move_to(point(-3.1, -3.37)),
-                  T("few contacts", 34, YELLOW).move_to(point(3.1, -3.37)))
-
-
-def predict_question():
-    return question_card(ASK, size=40, y=3.26).shift(RIGHT * 0.5)
-
-
-def direction_arrows(x=BLOCK_X):
-    return VGroup(
-        Arrow(point(x - 2.06, -1.86), point(x - 1.05, -1.86), buff=0, color=BAR, stroke_width=7),
-        Arrow(point(x + 1.24, -1.79), point(x + 0.24, -1.81), buff=0, color=BAR, stroke_width=7),
+def animate_badge_hop(scene, badge, new_level, run_time=0.6):
+    """Hex hops up one rung on the badge with gold moving up and label cleanly replaced."""
+    old_lbl = badge.label
+    new_y = _badge_rung_y(new_level)
+    new_hx_pos = np.array([BADGE_X, new_y + badge.hex.height / 2 + 0.03, 0])
+    new_lbl = T(LEVEL_NAMES[new_level], size=32, color=GOLD, weight=BOLD)
+    new_lbl.move_to([BADGE_X + BADGE_HALF + 0.20, new_y + 0.04, 0], aligned_edge=LEFT)
+    badge.remove(old_lbl)
+    scene.play(
+        badge.hex.animate(path_arc=-0.9).move_to(new_hx_pos),
+        badge.gold.animate.move_to([BADGE_X, new_y, 0]),
+        FadeOut(old_lbl, run_time=run_time * 0.45),
+        run_time=run_time * 0.75,
+    )
+    scene.remove(old_lbl)
+    scene.play(FadeIn(new_lbl, run_time=0.22))
+    badge.add(new_lbl)
+    badge.label = new_lbl
+    scene.play(
+        badge.animate.scale(1.12),
+        rate_func=there_and_back,
+        run_time=0.22,
     )
 
 
-def light_sweep(scene, seconds=2.1, reverse=False, flashes=True):
-    start, end = (0.39, -5.48) if reverse else (-5.48, 0.39)
-    bar = RoundedRectangle(width=0.39, height=3.17, corner_radius=0.11, color=BAR,
-                           fill_color=BAR, fill_opacity=0.83, stroke_width=4).move_to(point(start, -0.22))
-    active_soma = point(BLOCK_X + (1.68 if reverse else -1.84), -1.80)
-    glow = Circle(radius=0.29, color=BAR, fill_color=BAR, stroke_width=3).move_to(active_soma)
-    glow.add_updater(lambda m: m.set_opacity(0.83 * np.exp(-((bar.get_x() - m.get_x()) / 0.82) ** 2)))
-    scene.add(bar)
-    if flashes:
-        glow.update()
-        scene.add(glow)
-    scene.play(bar.animate.set_x(end), run_time=seconds, rate_func=linear)
-    scene.remove(bar, glow)
+# ------------------------------------------------------------------ 3D schematic tissue cube model
+# All branches are defined parametrically in local cube coordinates u, v, w in [-1, 1].
+# Projection: rotate around Y by yaw, tilt around X by pitch, orthographic projection.
+def _rot_proj(pts, center, scale, yaw=0.45, pitch=0.32):
+    """Project (N, 3) points in local coords [-1,1]^3 to 2D scene coordinates."""
+    cy, sy = np.cos(yaw), np.sin(yaw)
+    cp, sp = np.cos(pitch), np.sin(pitch)
+    # Rotate around Y then X
+    x = pts[:, 0] * cy + pts[:, 2] * sy
+    z1 = -pts[:, 0] * sy + pts[:, 2] * cy
+    y = pts[:, 1] * cp - z1 * sp
+    z = pts[:, 1] * sp + z1 * cp
+    # Slight perspective
+    persp = 1.0 / (1.0 - 0.14 * z)
+    out = np.zeros((len(pts), 3))
+    out[:, 0] = center[0] + scale * x * persp
+    out[:, 1] = center[1] + scale * y * persp
+    out[:, 2] = 0.0
+    return out, z
 
 
-class S01Hook(SpokenScene):
+def _branch_A(t):
+    """Primary TEAL branch (with a fork near t=0.55) in [-1,1]^3, parameterized by w (vertical/depth)."""
+    u = -0.35 + 0.55 * np.sin(t * PI * 1.15 - 0.4) + 0.12 * t
+    v = -0.25 + 0.45 * np.cos(t * PI * 1.3)
+    w = -0.92 + 1.84 * t
+    return np.stack([u, w, v], axis=1)
+
+
+def _branch_A_fork(t):
+    """Forked side branch off A (starts near t=0.48 of main A)."""
+    base = _branch_A(np.array([0.48]))[0]
+    u = base[0] + 0.52 * t + 0.08 * np.sin(t * PI)
+    w = base[1] + 0.38 * t
+    v = base[2] + 0.28 * np.sin(t * PI * 0.8)
+    return np.stack([u, w, v], axis=1)
+
+
+def _branch_B(t):
+    """AMBER branch curving close to A near middle."""
+    u = 0.36 - 0.48 * np.sin(t * PI * 1.05 + 0.25)
+    v = 0.22 - 0.38 * np.sin(t * PI * 1.4 - 0.3)
+    w = -0.92 + 1.84 * t
+    return np.stack([u, w, v], axis=1)
+
+
+def _branch_C(t):
+    """PURPLE branch winding across the back-left side."""
+    u = -0.58 + 0.42 * np.cos(t * PI * 1.2 + 0.5)
+    v = 0.45 - 0.72 * t + 0.18 * np.sin(t * PI * 2.0)
+    w = -0.90 + 1.80 * t
+    return np.stack([u, w, v], axis=1)
+
+
+def _bg_branches(seed=7, count=14):
+    """Deterministic pale GRAY background branches inside [-0.92, 0.92]^3."""
+    rng = np.random.default_rng(seed)
+    ts = np.linspace(0, 1, 24)
+    paths = []
+    for _ in range(count):
+        u0, v0 = rng.uniform(-0.82, 0.82, 2)
+        au, av = rng.uniform(0.15, 0.42, 2)
+        pu, pv = rng.uniform(0, TAU, 2)
+        fu, fv = rng.uniform(0.6, 1.4, 2)
+        w0 = rng.uniform(-0.92, -0.45)
+        w1 = rng.uniform(0.45, 0.92)
+        u = np.clip(u0 + au * np.sin(ts * PI * fu + pu), -0.9, 0.9)
+        v = np.clip(v0 + av * np.cos(ts * PI * fv + pv), -0.9, 0.9)
+        w = w0 + (w1 - w0) * ts
+        paths.append(np.stack([u, w, v], axis=1))
+    return paths
+
+
+CUBE_VERTS = np.array([
+    [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+    [-1, -1, 1],  [1, -1, 1],  [1, 1, 1],  [-1, 1, 1],
+], dtype=float)
+
+CUBE_EDGES = [
+    (0, 1), (1, 2), (2, 3), (3, 0),
+    (4, 5), (5, 6), (6, 7), (7, 4),
+    (0, 4), (1, 5), (2, 6), (3, 7),
+]
+
+CUBE_FACES = [
+    (0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4),
+    (2, 3, 7, 6), (1, 2, 6, 5), (0, 3, 7, 4),
+]
+
+TS_MAIN = np.linspace(0, 1, 44)
+TS_FORK = np.linspace(0, 1, 24)
+BG_PATHS = _bg_branches(seed=7, count=14)
+PATH_A = _branch_A(TS_MAIN)
+PATH_AF = _branch_A_fork(TS_FORK)
+PATH_B = _branch_B(TS_MAIN)
+PATH_C = _branch_C(TS_MAIN)
+
+
+def build_tissue_cube(center, scale=2.05, yaw=0.45, pitch=0.30, fill_op=0.07,
+                      show_bg=True, highlight_op=1.0, stroke_scale=1.0):
+    """Build a schematic 3D brain tissue cube with tangled gray + TEAL/AMBER/PURPLE branches."""
+    cv, cz = _rot_proj(CUBE_VERTS, center, scale, yaw, pitch)
+    faces = VGroup()
+    for fi in sorted(CUBE_FACES, key=lambda f: np.mean(cz[list(f)])):
+        poly = Polygon(*[cv[i] for i in fi], stroke_width=0, fill_color=TISSUE_GRAY, fill_opacity=fill_op)
+        faces.add(poly)
+    edges = VGroup()
+    for a, b in CUBE_EDGES:
+        em = 0.5 * (cz[a] + cz[b])
+        op = 0.35 + 0.5 * np.clip((em + 1.0) / 2.0, 0, 1)
+        ln = Line(cv[a], cv[b], color=TISSUE_GRAY, stroke_width=2.0 * stroke_scale, stroke_opacity=op)
+        edges.add(ln)
+    bg_g = VGroup()
+    if show_bg:
+        for p in BG_PATHS:
+            pp, _ = _rot_proj(p, center, scale, yaw, pitch)
+            vm = VMobject(stroke_color=TISSUE_GRAY, stroke_width=2.2 * stroke_scale, stroke_opacity=0.32, fill_opacity=0)
+            vm.set_points_smoothly(pp)
+            bg_g.add(vm)
+
+    def _mk_branch(path, col, w):
+        pp, _ = _rot_proj(path, center, scale, yaw, pitch)
+        vm = VMobject(stroke_color=col, stroke_width=w * stroke_scale, stroke_opacity=highlight_op, fill_opacity=0)
+        vm.set_points_smoothly(pp)
+        return vm
+
+    b_c = _mk_branch(PATH_C, PURPLE, 8.5)
+    b_b = _mk_branch(PATH_B, AMBER, 9.0)
+    b_a = _mk_branch(PATH_A, TEAL, 10.5)
+    b_af = _mk_branch(PATH_AF, TEAL, 8.0)
+
+    g = VGroup(faces, bg_g, b_c, b_b, b_a, b_af, edges)
+    g.faces, g.edges, g.bg = faces, edges, bg_g
+    g.branch_a, g.branch_af, g.branch_b, g.branch_c = b_a, b_af, b_b, b_c
+    return g
+
+
+def _cross_sections_at_y(y_val):
+    """Return exact (u, v) intersection points of A, A_fork, B, C, and bg branches at local y = y_val."""
+    def _interp(path, yv):
+        ys = path[:, 1]
+        if yv < ys.min() or yv > ys.max():
+            return None
+        idx = int(np.searchsorted(ys, yv))
+        if idx == 0:
+            return path[0, [0, 2]]
+        if idx >= len(ys):
+            return path[-1, [0, 2]]
+        y0, y1 = ys[idx - 1], ys[idx]
+        f = 0.0 if abs(y1 - y0) < 1e-9 else (yv - y0) / (y1 - y0)
+        p = path[idx - 1] * (1 - f) + path[idx] * f
+        return np.array([p[0], p[2]])
+
+    out = {"A": [], "B": [], "C": [], "bg": []}
+    pa = _interp(PATH_A, y_val)
+    if pa is not None:
+        out["A"].append(pa)
+    paf = _interp(PATH_AF, y_val)
+    if paf is not None:
+        out["A"].append(paf)
+    pb = _interp(PATH_B, y_val)
+    if pb is not None:
+        out["B"].append(pb)
+    pc = _interp(PATH_C, y_val)
+    if pc is not None:
+        out["C"].append(pc)
+    for bp in BG_PATHS:
+        q = _interp(bp, y_val)
+        if q is not None:
+            out["bg"].append(q)
+    return out
+
+
+def make_em_slice_card(y_val, center, w=2.2, h=1.8, show_color=False, color_alpha=1.0,
+                       skew=0.18, outline_only=False, highlight_a=False):
+    """Build one schematic grayscale EM slice card showing exact branch intersections at local y_val."""
+    c = np.array(center, dtype=float)
+    # Slight parallelogram perspective for stacked feel
+    corners = [
+        c + np.array([-w / 2 + skew, h / 2, 0]),
+        c + np.array([w / 2 + skew, h / 2, 0]),
+        c + np.array([w / 2 - skew, -h / 2, 0]),
+        c + np.array([-w / 2 - skew, -h / 2, 0]),
+    ]
+    plate = Polygon(*corners, stroke_color=TISSUE_GRAY, stroke_width=2.0,
+                    fill_color=DARK_EM, fill_opacity=0.92)
+    plate.layout_ok = True
+
+    def _to_plate(uv):
+        # uv in [-1, 1] x [-1, 1] -> skewed plate coords
+        fx, fy = uv[0] * 0.45, uv[1] * 0.42
+        return c + np.array([fx * w + fy * (2 * skew), fy * h, 0])
+
+    cs = _cross_sections_at_y(y_val)
+    shapes = VGroup()
+    for q in cs["bg"]:
+        e = Ellipse(width=0.16, height=0.12, stroke_color=MEMB_LINE, stroke_width=1.4,
+                    fill_color=TISSUE_GRAY if show_color else "#4A5568",
+                    fill_opacity=0.35 * color_alpha if show_color else 0.45)
+        e.move_to(_to_plate(q))
+        e.layout_ok = True
+        shapes.add(e)
+
+    for key, col, rx, ry in [("C", PURPLE, 0.24, 0.17), ("B", AMBER, 0.26, 0.19), ("A", TEAL, 0.28, 0.20)]:
+        for q in cs[key]:
+            if show_color:
+                fill_c = col
+                fill_op = 0.0 if outline_only else 0.55 * color_alpha
+                str_c = col
+                str_w = 2.6
+            elif highlight_a and key == "A":
+                fill_c = "#5C6878"
+                fill_op = 0.55
+                str_c = TEAL
+                str_w = 3.2
+            else:
+                fill_c = "#5C6878"
+                fill_op = 0.58
+                str_c = MEMB_LINE
+                str_w = 2.0
+            e = Ellipse(width=rx * w / 2.2, height=ry * h / 1.8, stroke_color=str_c,
+                        stroke_width=str_w, fill_color=fill_c, fill_opacity=fill_op)
+            e.move_to(_to_plate(q))
+            e.layout_ok = True
+            shapes.add(e)
+
+    g = VGroup(plate, shapes)
+    g.plate = plate
+    g.shapes = shapes
+    return g
+
+
+def build_mini_slice_stack(center, n=5, w=1.45, h=1.15, dy=0.22):
+    """Compact schematic stack of grayscale EM slices for s05 and s12."""
+    g = VGroup()
+    ys = np.linspace(-0.75, 0.75, n)
+    for i, yv in enumerate(ys):
+        c = np.array(center) + UP * ((i - (n - 1) / 2) * dy) + RIGHT * ((i - (n - 1) / 2) * 0.06)
+        s = make_em_slice_card(yv, c, w=w, h=h, skew=0.14)
+        g.add(s)
+    return g
+
+
+def build_reconstructed_trees(x0=-1.6, x1=4.2, y_center=-0.25, y_scale=2.05, show_contacts=False):
+    """3D branching trees A (TEAL), B (AMBER), C (PURPLE) extruded horizontally from stack axis."""
+    def _map_pts(path):
+        # map local y in [-1, 1] -> x0..x1, local u -> y, subtle v offset
+        xs = x0 + (path[:, 1] + 1.0) / 2.0 * (x1 - x0)
+        ys = y_center + (path[:, 0] * 0.85 + path[:, 2] * 0.25) * y_scale
+        return np.stack([xs, ys, np.zeros_like(xs)], axis=1)
+
+    bg_g = VGroup()
+    for bp in BG_PATHS[:8]:
+        vm = VMobject(stroke_color=TISSUE_GRAY, stroke_width=2.5, stroke_opacity=0.25, fill_opacity=0)
+        vm.set_points_smoothly(_map_pts(bp))
+        vm.layout_ok = True
+        bg_g.add(vm)
+
+    t_c = VMobject(stroke_color=PURPLE, stroke_width=8.5, fill_opacity=0)
+    t_c.set_points_smoothly(_map_pts(PATH_C))
+    t_b = VMobject(stroke_color=AMBER, stroke_width=9.5, fill_opacity=0)
+    t_b.set_points_smoothly(_map_pts(PATH_B))
+    t_a = VMobject(stroke_color=TEAL, stroke_width=10.5, fill_opacity=0)
+    t_a.set_points_smoothly(_map_pts(PATH_A))
+    t_af = VMobject(stroke_color=TEAL, stroke_width=8.0, fill_opacity=0)
+    t_af.set_points_smoothly(_map_pts(PATH_AF))
+
+    contacts = VGroup()
+    if show_contacts:
+        for t_idx in (16, 26, 33):
+            pa = _map_pts(PATH_A)[t_idx]
+            pb = _map_pts(PATH_B)[t_idx]
+            mid = 0.5 * (pa + pb)
+            ring = DashedVMobject(Circle(radius=0.26, color=TEXT, stroke_width=2.5).move_to(mid), num_dashes=10)
+            q = T("?", size=22, color=TEXT, weight=BOLD).move_to(mid)
+            q.layout_ok = True
+            ring.layout_ok = True
+            contacts.add(VGroup(ring, q))
+
+    g = VGroup(bg_g, t_c, t_b, t_a, t_af, contacts)
+    g.bg, g.a, g.af, g.b, g.c, g.contacts = bg_g, t_a, t_af, t_b, t_c, contacts
+    return g
+
+
+# ------------------------------------------------------------------ shared helpers for s07/s08
+def build_abc_synapse_view(y_shift=-0.2):
+    """Build the clean A->B (20) and A->C (5) schematic neuron branches for s07 and s08."""
+    # Distinct clean curves meeting along A->B and A->C so all 20 and 5 gold dots read clearly
+    a_pts = [np.array([-5.8, -0.3 + y_shift, 0]), np.array([-3.0, -0.15 + y_shift, 0]),
+             np.array([-0.5, -0.05 + y_shift, 0]), np.array([1.2, -0.1 + y_shift, 0])]
+    b_pts = [np.array([-5.1, 1.05 + y_shift, 0]), np.array([-2.6, 0.8 + y_shift, 0]),
+             np.array([-0.4, 0.65 + y_shift, 0]), np.array([1.3, 0.55 + y_shift, 0])]
+    c_pts = [np.array([-4.5, -1.55 + y_shift, 0]), np.array([-2.3, -1.25 + y_shift, 0]),
+             np.array([-0.5, -1.05 + y_shift, 0]), np.array([1.0, -1.0 + y_shift, 0])]
+
+    la = VMobject(stroke_color=TEAL, stroke_width=10).set_points_smoothly(a_pts)
+    lb = VMobject(stroke_color=AMBER, stroke_width=9).set_points_smoothly(b_pts)
+    lc = VMobject(stroke_color=PURPLE, stroke_width=8).set_points_smoothly(c_pts)
+
+    lab_a = T("A", size=32, color=TEAL, weight=BOLD).next_to(la.get_left(), LEFT, buff=0.22)
+    lab_b = T("B", size=32, color=AMBER, weight=BOLD).next_to(lb.get_left(), LEFT, buff=0.22)
+    lab_c = T("C", size=32, color=PURPLE, weight=BOLD).next_to(lc.get_left(), LEFT, buff=0.22)
+
+    # 20 GOLD synapses spaced distinctly between A and B (two staggered rows of 10 along contact zone)
+    dots_ab = VGroup()
+    for i in range(20):
+        u = 0.08 + 0.84 * (i / 19.0)
+        pa = la.point_from_proportion(u)
+        pb = lb.point_from_proportion(u)
+        frac = 0.36 if i % 2 == 0 else 0.64
+        p = pa * (1 - frac) + pb * frac
+        d = Dot(p, radius=0.095, color=GOLD, stroke_color=TEXT, stroke_width=1.0)
+        d.layout_ok = True
+        dots_ab.add(d)
+
+    # 5 GOLD synapses spaced distinctly between A and C
+    dots_ac = VGroup()
+    for i in range(5):
+        u = 0.16 + 0.68 * (i / 4.0)
+        pa = la.point_from_proportion(u)
+        pc = lc.point_from_proportion(u)
+        p = 0.5 * (pa + pc)
+        d = Dot(p, radius=0.105, color=GOLD, stroke_color=TEXT, stroke_width=1.0)
+        d.layout_ok = True
+        dots_ac.add(d)
+
+    g = VGroup(lc, lb, la, lab_a, lab_b, lab_c)
+    g.la, g.lb, g.lc = la, lb, lc
+    g.dots_ab, g.dots_ac = dots_ab, dots_ac
+    return g
+
+
+def build_tally_panel(ab_text="—", ac_text="—", center=(4.2, -0.35, 0)):
+    box = RoundedRectangle(corner_radius=0.16, width=4.0, height=2.5,
+                           stroke_color=TISSUE_GRAY, stroke_width=2.5,
+                           fill_color=DARK_EM, fill_opacity=0.92).move_to(center)
+    ttl = T("synapse tally", size=28, color=GOLD, weight=BOLD).move_to([box.get_center()[0], box.get_top()[1] - 0.42, 0])
+    rule = Line([box.get_left()[0] + 0.25, ttl.get_bottom()[1] - 0.14, 0],
+                [box.get_right()[0] - 0.25, ttl.get_bottom()[1] - 0.14, 0], color=TISSUE_GRAY, stroke_width=1.8)
+    r_ab = M(f"A → B: {ab_text}", size=30, color=AMBER).move_to([box.get_left()[0] + 0.45, box.get_center()[1] - 0.12, 0], aligned_edge=LEFT)
+    r_ac = M(f"A → C: {ac_text}", size=30, color=PURPLE).move_to([box.get_left()[0] + 0.45, box.get_center()[1] - 0.78, 0], aligned_edge=LEFT)
+    g = VGroup(box, ttl, rule, r_ab, r_ac)
+    g.box, g.r_ab, g.r_ac = box, r_ab, r_ac
+    return g
+
+
+# ================================================================== SCENES
+class S00G7Hook(SpokenScene):
     def construct(self):
-        block, depth, branches = volume()
-        self.add(block, diagram_tag())
-        self.at("how do you map")
-        self.play(LaggedStart(*(Create(neuron) for neuron in branches), lag_ratio=0.18),
-                  FadeIn(depth), run_time=3.5)
-        full = VGroup(block, depth, branches)
-        self.add(drift(full))
-        self.at("in the inner retina")
-        tissue = side_text("Mouse inner retina", y=1.54)
-        self.play(FadeIn(tissue), run_time=0.65)
-        self.at("amacrine cells tangle")
-        amacrine = side_text("Amacrine cells", PURPLE, y=0.55)
-        self.play(FadeIn(amacrine), run_time=0.64)
-        self.at("ganglion cells")
-        ganglion = side_text("Ganglion cells", BLUE, y=-0.43)
-        self.play(FadeIn(ganglion), run_time=0.65)
-        self.at("a single slice")
-        full.clear_updaters()
-        full.move_to(volume().get_center())
-        plane = polygon(face_corners(y=-1.0), BLUE, BLUE, 0.23, 3)
-        peeled = micrograph(0, 3.82, -0.48, 0.72)
-        self.play(FadeOut(VGroup(amacrine, ganglion, tissue)), FadeIn(plane), run_time=0.45)
-        self.play(plane.animate.shift(UP * 1.98), run_time=1.08)
-        self.play(Transform(plane, peeled, replace_mobject_with_target_in_scene=True), run_time=1.15)
-        self.at("where branches cross")
-        flat = side_text("One flat slice", y=-1.14)
-        self.play(FadeIn(flat), run_time=0.55)
-        self.at("to trace who meets")
-        self.play(FadeOut(flat), FadeOut(peeled, shift=point(-5.9, 1.38)), run_time=2.28)
-        self.add(drift(full))
+        badge = level_badge(0)
+        tag = scope_tag("schematic")
+        yaw = ValueTracker(0.35)
+        cube_center = np.array([0.0, -0.15, 0.0])
+
+        cube = always_redraw(lambda: build_tissue_cube(
+            cube_center, scale=2.15, yaw=yaw.get_value(), pitch=0.30, fill_op=0.07
+        ))
+        self.add(cube, tag)
+        self.play(FadeIn(badge), yaw.animate.set_value(0.55), run_time=0.6, rate_func=linear)
+        # Rotate cube slowly throughout the hook so tangled branches shift in real 3D depth
+        t_q = self.t_of("how can scientists") - 0.2
+        rem_pre = t_q - self.elapsed()
+        if rem_pre > 0.1:
+            self.play(yaw.animate.set_value(1.15), run_time=rem_pre, rate_func=linear)
+        q_chip = RoundedRectangle(corner_radius=0.18, width=1.25, height=1.25,
+                                  stroke_color=GOLD, stroke_width=4, fill_color=DARK_EM, fill_opacity=0.95)
+        q_mark = T("?", size=56, color=GOLD, weight=BOLD).move_to(q_chip)
+        q_g = VGroup(q_chip, q_mark).move_to([4.15, 0.25, 0])
+        self.play(
+            FadeIn(q_g, shift=LEFT * 0.25),
+            yaw.animate.set_value(1.40),
+            run_time=0.8,
+            rate_func=linear,
+        )
+        self.play(yaw.animate.set_value(1.90), run_time=max(0.4, self.narration_s - self.elapsed() - 0.1), rate_func=linear)
         self.finish()
 
 
-class S02Title(TitleCard):
-    LESSON = "Serial-section electron microscopy connectomics"
-    TITLE = "Mapping Every Contact, Slice by Slice"
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "Serial-Section Electron Microscopy and Connectomics"
 
+
+class S02G7Analogy(SpokenScene):
     def construct(self):
-        block = volume()
-        self.add(block, diagram_tag())
-        lesson = fit_text(self.LESSON, 11.4, size=29, min_size=28, color=BLUE).move_to(point(0, -3.18))
-        title = fit_text(self.TITLE, 12.0, size=46, min_size=38,
-                         font=TITLE_FONT).move_to(point(0, 3.38))
-        pivot = point(BLOCK_X, 0)
-        center = RIGHT * 2.1
-        self.play(block.animate.rotate(-0.08, about_point=pivot).shift(center),
-                  FadeIn(title), FadeIn(lesson), run_time=0.46)
-        self.wait(1.04)
-        self.play(block.animate.shift(-center).rotate(0.08, about_point=pivot),
-                  FadeOut(title), FadeOut(lesson), run_time=0.46)
+        badge = level_badge(0)
+        tag = scope_tag("schematic")
+        cube_center = np.array([-3.0, -0.35, 0.0])
+        cube = build_tissue_cube(cube_center, scale=1.78, yaw=0.45, pitch=0.28, fill_op=0.08)
+        self.add(badge, tag, cube)
+
+        self.at("serial section em")
+        title_lbl = T("serial-section EM", size=32, color=TEXT, weight=BOLD).move_to([0.2, 2.7, 0])
+        self.play(FadeIn(title_lbl, shift=DOWN * 0.1), run_time=0.5)
+
+        self.at("slicing a loaf")
+        # Sweep parallel cut planes down the cube
+        cuts = VGroup()
+        for y_off in np.linspace(1.35, -1.35, 7):
+            p1 = cube_center + np.array([-1.65, y_off, 0])
+            p2 = cube_center + np.array([1.65, y_off, 0])
+            ln = DashedLine(p1, p2, color=GOLD, stroke_width=2.5, dash_length=0.14)
+            ln.layout_ok = True
+            cuts.add(ln)
+        self.play(LaggedStart(*[Create(c) for c in cuts], lag_ratio=0.12), run_time=1.3)
+
+        self.at("on one slice")
+        # Slide one thin slice out to the right showing exact oval cross-sections at y = 0.0
+        one_slice = make_em_slice_card(0.0, cube_center, w=2.3, h=1.85, show_color=True, skew=0.16)
+        self.play(one_slice.animate.move_to([2.4, -0.35, 0]), run_time=1.1)
+        flat_lbl = T("flat spot on 1 slice", size=26, color=TEXT).next_to(one_slice, UP, buff=0.25)
+        self.play(FadeIn(flat_lbl, shift=UP * 0.1), run_time=0.45)
+
+        self.at("stacking thousands")
+        self.play(FadeOut(flat_lbl), FadeOut(one_slice), run_time=0.35)
+        # Stream consecutive slices into an aligned stack at right + counter ticking up
+        stack_center = np.array([2.7, -0.35, 0])
+        ys = np.linspace(-0.85, 0.85, 9)
+        slices = VGroup()
+        for i, yv in enumerate(ys):
+            dest = stack_center + UP * ((i - 4) * 0.24) + RIGHT * ((i - 4) * 0.04)
+            s = make_em_slice_card(yv, cube_center, w=2.1, h=1.4, show_color=True, skew=0.14)
+            s.dest = dest
+            slices.add(s)
+
+        n_tr = ValueTracker(1)
+        slice_cnt = counter("{:,.0f} slices", n_tr, at=[2.7, 2.15, 0], size=28, color=TEAL)
+        self.add(slice_cnt)
+        self.play(
+            LaggedStart(*[s.animate.move_to(s.dest) for s in slices], lag_ratio=0.12),
+            n_tr.animate.set_value(2000),
+            run_time=2.3,
+            rate_func=linear,
+        )
+        # Replace exact number with honest qualitative label
+        many_lbl = T("thousands of slices", size=28, color=TEAL, weight=BOLD).move_to([2.7, 2.15, 0])
+        self.play(swap(slice_cnt, many_lbl, run_time=0.4))
+
+        self.at("rebuilds the full")
+        rebuilt = build_tissue_cube(stack_center, scale=1.65, yaw=0.45, pitch=0.28, fill_op=0.04, show_bg=False)
+        self.play(FadeOut(slices, run_time=0.5), Create(rebuilt.branch_c), Create(rebuilt.branch_b),
+                  Create(rebuilt.branch_a), Create(rebuilt.branch_af), FadeIn(rebuilt.edges), run_time=1.3)
+        self.finish()
 
 
-class S03Slicing(SpokenScene):
+class S03HsSlicing(SpokenScene):
     def construct(self):
-        block, depth, branches = volume()
-        self.add(block, depth, branches, diagram_tag())
+        badge = level_badge(0)  # start on Grade 7 so hop is visible!
+        tag = scope_tag("schematic")
+        cube_center = np.array([-3.3, -0.45, 0.0])
+        cube = build_tissue_cube(cube_center, scale=1.65, yaw=0.42, pitch=0.28, fill_op=0.09)
+        self.add(badge, tag, cube)
+
+        self.at("why electrons fine")
+        animate_badge_hop(self, badge, 1, run_time=0.6)
+
+        # Zoom inset at right showing light wave blurring two closely spaced dark lines vs electron wave
+        inset_bg = RoundedRectangle(corner_radius=0.16, width=6.2, height=4.0,
+                                    stroke_color=TISSUE_GRAY, stroke_width=2.5,
+                                    fill_color=DARK_EM, fill_opacity=0.96).move_to([2.6, 0.1, 0])
+        # Two closely spaced dark vertical lines (no 'membrane' label!)
+        line_l = Line([2.25, 1.55, 0], [2.25, -0.95, 0], color=TEXT, stroke_width=6)
+        line_r = Line([2.95, 1.55, 0], [2.95, -0.95, 0], color=TEXT, stroke_width=6)
+        line_l.layout_ok = True
+        line_r.layout_ok = True
+
+        # Computed broad light wave
+        phase = ValueTracker(0.0)
+        xs = np.linspace(-0.2, 5.4, 160)
+        def _mk_wave(amp, wl, y_off, col, sw=4):
+            def _fn():
+                ph = phase.get_value()
+                pts = [[inset_bg.get_left()[0] + 0.4 + x, y_off + amp * np.sin(TAU * x / wl - ph), 0] for x in xs]
+                vm = VMobject(stroke_color=col, stroke_width=sw)
+                vm.set_points_as_corners(pts)
+                vm.layout_ok = True
+                return vm
+            return always_redraw(_fn)
+
+        light_wave = _mk_wave(0.38, 2.7, 0.85, AMBER, sw=5)
+        light_lbl = T("light wave: blurs pair", size=26, color=AMBER).move_to([2.6, -1.4, 0])
+        self.play(FadeIn(inset_bg), FadeIn(line_l), FadeIn(line_r), FadeIn(light_lbl), run_time=0.45)
+        self.add(light_wave)
+
+        # Blurred single smear replacing the two crisp lines so they visibly blur and merge
+        blur_band = VGroup(*[
+            Rectangle(width=w, height=2.55, stroke_width=0, fill_color=TEXT, fill_opacity=op).move_to([2.6, 0.3, 0])
+            for w, op in [
+                (1.85, 0.05), (1.55, 0.07), (1.28, 0.09), (1.02, 0.11),
+                (0.78, 0.12), (0.56, 0.11), (0.38, 0.09),
+            ]
+        ])
+        for b in blur_band:
+            b.layout_ok = True
+        self.at("light blurs them")
+        self.play(
+            line_l.animate.set_stroke(opacity=0.08).shift(RIGHT * 0.22),
+            line_r.animate.set_stroke(opacity=0.08).shift(LEFT * 0.22),
+            FadeIn(blur_band),
+            phase.animate.set_value(TAU * 0.9),
+            run_time=1.0,
+            rate_func=linear,
+        )
+
+        self.at("far shorter electron")
+        elec_wave = _mk_wave(0.24, 0.48, -0.15, TEAL, sw=4)
+        elec_lbl = T("shorter wavelength", size=26, color=TEAL).move_to([2.6, -1.4, 0])
+        self.play(
+            FadeOut(blur_band),
+            FadeOut(light_wave),
+            line_l.animate.set_stroke(opacity=1.0).shift(LEFT * 0.22),
+            line_r.animate.set_stroke(opacity=1.0).shift(RIGHT * 0.22),
+            swap(light_lbl, elec_lbl, run_time=0.45),
+            run_time=0.5,
+        )
+        self.add(elec_wave)
+        self.play(phase.animate.set_value(TAU * 2.2), run_time=1.3, rate_func=linear)
+
         self.at("serial block face")
-        title = head("Serial block-face electron microscopy")
-        self.play(FadeIn(title), run_time=0.66)
-        self.play(depth.animate.fade(0.60), branches.animate.fade(0.70), run_time=3.0)
-        self.at("start with a small")
-        name = side_text("Mouse retina", BLUE, y=0.10)
-        self.play(swap(title, name), run_time=0.8)
-        self.play(branches.animate.fade(0.60), block[2].animate.set_fill("#536D84"),
-                  run_time=1.56)
-        self.at("the microscope captures")
-        self.play(FadeOut(name), run_time=0.35)
-        scan(self, 0, 1.55)
-        images = stack()
-        image = images[0]
-        self.play(TransformFromCopy(micrograph(0, BLOCK_X, TOP), image), run_time=1.24)
-        self.at("then a thin slice")
-        self.cut(block, 0, seconds=1.7)
-        self.at("exposing a fresh face")
-        scan(self, 1, 1.75)
-        self.play(TransformFromCopy(micrograph(1, BLOCK_X, TOP - STEP), images[1]), run_time=0.92)
-        self.at("repeating this cycle")
-        for i in (2, 3):
-            self.cut(block, i - 1, seconds=0.53)
-            scan(self, i, 0.55)
-            self.play(TransformFromCopy(micrograph(i, BLOCK_X, TOP - i * STEP), images[i]), run_time=0.60)
-        self.finish()
+        self.play(FadeOut(inset_bg), FadeOut(line_l), FadeOut(line_r), FadeOut(elec_wave), FadeOut(elec_lbl), run_time=0.4)
+        sbf_lbl = T("serial block-face", size=30, color=TEXT, weight=BOLD).move_to([0.2, 2.75, 0])
+        self.play(FadeIn(sbf_lbl), run_time=0.35)
 
-    def cut(self, block, step, seconds):
-        y = TOP - step * STEP
-        a, b, c, d = face_corners(y=y)
-        layer = VGroup(polygon([a, b, b + DOWN * STEP, a + DOWN * STEP], "#627991", BLUE),
-                       polygon([b, c, c + DOWN * STEP, b + DOWN * STEP], "#71889E", BLUE),
-                       polygon([a, b, c, d], "#586E86", BLUE))
-        self.add(layer)
-        self.play(Transform(block, retinal_block(cut=step + 1)),
-                  FadeOut(layer, shift=point(1.4, 0.78)), run_time=seconds)
+        # Replace cube with flat-topped schematic block fixed on stage
+        block_x = -2.8
+        block_base_y = -2.2
+        block_w = 2.9
+        block_h = 2.35
+        block_box = Rectangle(width=block_w, height=block_h, stroke_color=TISSUE_GRAY, stroke_width=3,
+                              fill_color="#2D3748", fill_opacity=0.88)
+        block_box.move_to([block_x, block_base_y + block_h / 2, 0])
+        stage = Line([block_x - 1.9, block_base_y, 0], [block_x + 1.9, block_base_y, 0], color=TEXT, stroke_width=5)
+        self.play(ReplacementTransform(cube, block_box), Create(stage), run_time=0.6)
 
+        beam_src = Polygon([block_x - 0.35, 2.05, 0], [block_x + 0.35, 2.05, 0], [block_x, 1.55, 0],
+                           stroke_color=TEAL, stroke_width=2.5, fill_color=TEAL, fill_opacity=0.3)
+        self.play(FadeIn(beam_src), run_time=0.3)
 
-class S04Tracing(SpokenScene):
-    def construct(self):
-        block = retinal_block(cut=3)
-        _, depth, branches = volume()
-        image_stack = stack()
-        self.add(block, depth.fade(0.60), branches.fade(0.88), image_stack, diagram_tag())
-        self.at("those flat images")
-        self.play(FadeOut(VGroup(block, depth, branches)),
-                  image_stack.animate.shift(LEFT * 7.1), run_time=3.55)
-        self.at("researchers trace each")
-        spread = 0.13
-        self.play(*(sheet.animate.shift(UP * i * spread) for i, sheet in enumerate(image_stack)),
-                  run_time=1.08, rate_func=linear)
-        layers = [list(profile_data(i)) for i in range(SLICES)]
-        outlines = VGroup()
-        for i, specs in enumerate(layers):
-            x, y = stack_position(i, -3.35)
-            y += i * spread
-            spec = specs[4]
-            outlines.add(profile(spec, x, y, 0.70, PURPLE, 0.4, 3.5).set_z_index(2))
-        self.play(Succession(*(Create(outline) for outline in outlines)), run_time=3.28)
-        manual = head("Manual tracing", PURPLE)
-        self.at("manual tracing with")
-        self.play(FadeIn(manual), run_time=0.53)
-        self.at("machine learning segmentation", lead=0.52)
-        segments = VGroup()
-        for i, specs in enumerate(layers):
-            x, y = stack_position(i, -3.35)
-            y += i * spread
-            for n, spec in enumerate(specs[:12]):
-                if n != 4:
-                    color = [BLUE, PURPLE, TEAL][n % 3]
-                    segments.add(profile(spec, x, y, 0.70, color, 0.51, 2.2).set_z_index(2))
-        auto = head("Machine-learning segmentation", BLUE)
-        self.play(swap(manual, auto, run_time=0.67),
-                  FadeIn(segments, lag_ratio=0.033, run_time=1.83))
-        self.at("software that outlines")
-        self.play(VGroup(image_stack, outlines, segments).animate.shift(LEFT * 0.65),
-                  run_time=3.55, rate_func=linear)
-        self.at("stacking those outlines")
-        rebuilt = volume(x=2.50)
-        self.play(FadeOut(auto), FadeIn(rebuilt[0], shift=RIGHT * 0.35),
-                  FadeIn(rebuilt[1], shift=RIGHT * 0.55),
-                  LaggedStart(*(Create(tree) for tree in rebuilt[2]), lag_ratio=0.22),
-                  FadeOut(outlines, shift=RIGHT * 1.4), FadeOut(segments, shift=RIGHT * 1.4),
-                  run_time=2.82)
-        self.at("its arbor")
-        arbor_label = head("Arbor", BLUE)
-        self.play(FadeIn(arbor_label), run_time=0.55)
-        self.at("where reconstructed membranes")
-        marks = contacts(point(2.50, -0.25), 0.87)
-        # Bring the meeting membranes forward before naming the contact.
-        self.play(FadeOut(arbor_label), rebuilt.animate.shift(LEFT * 0.5),
-                  run_time=1.42)
-        marks.shift(LEFT * 0.5)
-        self.play(LaggedStart(*(GrowFromCenter(m) for m in marks), lag_ratio=0.28), run_time=1.02)
-        self.at("marks a contact")
-        contact = head("Contact", YELLOW)
-        self.play(FadeIn(contact), run_time=0.60)
-        self.at("the reconstructed neurons")
-        self.play(FadeOut(image_stack), FadeOut(contact),
-                  VGroup(rebuilt, marks).animate.shift(LEFT * 2.25), run_time=2.2)
-        self.at("form a connectome")
-        self.play(FadeIn(head("Connectome")), run_time=0.66)
+        stack_x = 3.0
+        stack_imgs = VGroup()
+        slice_ys = [-0.6, 0.0, 0.6]
+
+        def _scan_and_shave(i, scan_rt=0.8, shave_rt=0.75):
+            top_y = block_box.get_top()[1]
+            # Electron beam scans across top face
+            beam = Line([block_x, 1.55, 0], [block_x - block_w / 2 + 0.1, top_y, 0], color=TEAL, stroke_width=3.5)
+            beam.layout_ok = True
+            self.add(beam)
+            self.play(beam.animate.put_start_and_end_on([block_x, 1.55, 0], [block_x + block_w / 2 - 0.1, top_y, 0]),
+                      run_time=scan_rt, rate_func=linear)
+            self.remove(beam)
+            # Digital image appears in stack at right in register
+            img = make_em_slice_card(slice_ys[i], [stack_x, -1.05 + i * 0.68, 0], w=2.2, h=1.25, skew=0.14)
+            stack_imgs.add(img)
+            self.play(FadeIn(img, shift=LEFT * 0.25), run_time=0.35)
+            # Blade shaves thin layer off the top
+            if i == 0:
+                self.at("blade shaves off")
+            layer_h = 0.28
+            shaved = Rectangle(width=block_w, height=layer_h, stroke_color=GOLD, stroke_width=1.8,
+                               fill_color=TISSUE_GRAY, fill_opacity=0.75)
+            shaved.move_to([block_x, top_y - layer_h / 2, 0])
+            shaved.layout_ok = True
+            blade = Polygon([block_x - 2.3, top_y - layer_h + 0.08, 0],
+                            [block_x - 1.55, top_y - layer_h - 0.06, 0],
+                            [block_x - 1.55, top_y - layer_h + 0.08, 0],
+                            stroke_color=TEXT, stroke_width=2, fill_color=TEXT, fill_opacity=0.9)
+            blade.layout_ok = True
+            new_h = block_box.height - layer_h
+            self.add(shaved, blade)
+            self.play(
+                blade.animate.shift(RIGHT * 3.8),
+                shaved.animate.shift(RIGHT * 2.55 + UP * 0.24).rotate(-0.18).set_opacity(0.0),
+                block_box.animate.stretch_to_fit_height(new_h).move_to([block_x, block_base_y + new_h / 2, 0]),
+                run_time=shave_rt,
+            )
+            self.remove(shaved, blade)
+
+        self.at("electrons scan")
+        _scan_and_shave(0, scan_rt=0.9, shave_rt=0.85)
+        self.at("block stays put")
+        _scan_and_shave(1, scan_rt=0.65, shave_rt=0.6)
+        _scan_and_shave(2, scan_rt=0.65, shave_rt=0.6)
+        reg_lbl = T("images in register", size=26, color=TEAL).move_to([stack_x, 1.55, 0])
+        self.play(FadeIn(reg_lbl), run_time=0.4)
         self.finish()
 
 
-def traced_volume():
-    tissue = volume(x=-0.25)
-    marks = contacts(point(-0.25, -0.25), 0.87)
-    return tissue, marks
-
-
-class S05Predict(SpokenScene):
+class S04HsConnectome(SpokenScene):
     def construct(self):
-        tissue, all_marks = traced_volume()
-        self.add(tissue, all_marks, diagram_tag())
-        connected = head("Connectome")
-        self.add(connected)
-        self.at("pause and look at")
-        glass = focus_tissue()
-        focus = focus_cells()
-        self.play(FadeOut(connected), ReplacementTransform(tissue[0], glass), FadeOut(tissue[1]), FadeOut(all_marks),
-                  ReplacementTransform(tissue[2], focus), run_time=4.05)
-        labels = contact_labels()
-        marks = contacts(FOCUS_CENTER, FOCUS_ZOOM)
-        self.at("one partner gets")
-        self.play(LaggedStart(*(GrowFromCenter(m) for m in marks[:6]), lag_ratio=0.20), run_time=1.24)
-        self.play(FadeIn(labels[0]), run_time=0.53)
-        self.at("while the neighbor")
-        self.play(LaggedStart(*(GrowFromCenter(m) for m in marks[6:]), lag_ratio=0.25), run_time=1.14)
-        self.play(FadeIn(labels[1]), run_time=0.52)
-        self.at("does a larger count")
-        detail = VGroup(glass, focus, *marks)
-        self.play(FadeIn(predict_question()), detail.animate.scale(0.91, about_point=ORIGIN),
-                  run_time=2.53)
-        self.at("or even prove")
-        # Close in on the appositions as the question shifts to individual contacts.
-        self.play(detail.animate.scale(1 / 0.91, about_point=ORIGIN), run_time=3.66, rate_func=linear)
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        self.add(badge, tag)
+
+        # Left aligned slice stack matching s03 + faint 3D volume space on right
+        stack_x = -3.8
+        ys = [-0.75, -0.35, 0.0, 0.35, 0.75]
+        slices = VGroup()
+        for i, yv in enumerate(ys):
+            s = make_em_slice_card(yv, [stack_x, -0.95 + i * 0.56, 0], w=2.2, h=1.25, skew=0.14)
+            slices.add(s)
+        vol_box = DashedVMobject(
+            Rectangle(width=6.9, height=4.1, stroke_color=TISSUE_GRAY, stroke_width=1.8).move_to([1.45, -0.2, 0]),
+            num_dashes=36,
+        )
+        vol_box.layout_ok = True
+        self.add(vol_box)
+        self.play(LaggedStart(*[FadeIn(s, shift=UP * 0.1) for s in slices], lag_ratio=0.1), run_time=0.8)
+
+        self.at("hand tracing is slow")
+        hand_lbl = T("hand tracing", size=26, color=TEAL).move_to([stack_x, -2.35, 0])
+        self.play(FadeIn(hand_lbl), run_time=0.3)
+        # Trace TEAL contour slowly around slice 0 then slice 1
+        c0 = slices[0].shapes[-1].copy().set_stroke(TEAL, 4.5).set_fill(opacity=0)
+        c1 = slices[1].shapes[-1].copy().set_stroke(TEAL, 4.5).set_fill(opacity=0)
+        self.play(Create(c0), run_time=0.9, rate_func=linear)
+        self.play(Create(c1), run_time=0.9, rate_func=linear)
+
+        self.at("segmentation")
+        seg_lbl = T("segmentation", size=30, color=TEXT, weight=BOLD).move_to([stack_x, -2.35, 0])
+        color_slices = VGroup(*[
+            make_em_slice_card(yv, [stack_x, -0.95 + i * 0.56, 0], w=2.2, h=1.25, show_color=True, skew=0.14)
+            for i, yv in enumerate(ys)
+        ])
+        self.play(
+            swap(hand_lbl, seg_lbl, run_time=0.4),
+            FadeOut(c0), FadeOut(c1),
+            LaggedStart(*[ReplacementTransform(slices[i], color_slices[i]) for i in range(len(ys))], lag_ratio=0.06),
+            run_time=1.3,
+        )
+
+        self.at("stacking matching outlines")
+        trees = build_reconstructed_trees(x0=-2.0, x1=4.8, y_center=-0.2, y_scale=1.9, show_contacts=True)
+        # Extrude branches smoothly from stack axis to right
+        self.play(
+            Create(trees.bg, run_time=1.4),
+            Create(trees.c, run_time=1.8),
+            Create(trees.b, run_time=1.8),
+            Create(trees.a, run_time=1.8),
+            Create(trees.af, run_time=1.8),
+        )
+        label_x = vol_box.get_right()[0] + 0.34
+        lab_a = T("A", size=30, color=TEAL, weight=BOLD).move_to([label_x, trees.a.get_end()[1], 0])
+        lab_b = T("B", size=30, color=AMBER, weight=BOLD).move_to([label_x, trees.b.get_end()[1], 0])
+        lab_c = T("C", size=30, color=PURPLE, weight=BOLD).move_to([label_x, trees.c.get_end()[1], 0])
+        self.play(FadeIn(lab_a), FadeIn(lab_b), FadeIn(lab_c), run_time=0.45)
+
+        self.at("adding their connections")
+        contact_lbl = T("contacts", size=26, color=TEXT).move_to([1.3, -2.55, 0])
+        self.play(LaggedStart(*[FadeIn(c, scale=0.6) for c in trees.contacts], lag_ratio=0.18),
+                  FadeIn(contact_lbl), run_time=0.9)
+
+        self.at("connectome")
+        conn_lbl = T("connectome", size=34, color=TEXT, weight=BOLD).move_to([1.4, 2.75, 0])
+        self.play(FadeIn(conn_lbl, shift=DOWN * 0.1), run_time=0.5)
         self.finish()
 
 
-class S06Pause(Scene):
+class S05HsUses(SpokenScene):
     def construct(self):
-        self.camera.background_color = BG
-        self.add(focus_tissue(), focus_cells(), contacts(FOCUS_CENTER, FOCUS_ZOOM), contact_labels(),
-                 predict_question(), diagram_tag())
-        self.wait(float(os.environ["KX_DURATION"]))
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        stack = build_mini_slice_stack([-4.3, -0.35, 0], n=5, w=1.55, h=1.2, dy=0.26)
+        self.add(badge, tag, stack)
 
+        # Three compact labeled objects (NO people, NO big cards, NO GOLD)
+        xs = [-0.8, 2.1, 4.9]
+        arrs = [
+            Arrow([-3.25, -0.35, 0], [xs[0] - 1.0, -0.35, 0], color=TISSUE_GRAY, stroke_width=2.5, buff=0.1),
+        ]
 
-def unknown_gauge(title, center):
-    # A scale without a needle leaves the unmeasured value unknown.
-    track = Arc(radius=0.89, start_angle=0, angle=PI, arc_center=center,
-                color=GREY, stroke_width=8, stroke_opacity=0.65)
-    symbol = T("?", 50, TEXT).move_to(center + UP * 0.28)
-    label = T(title, 32).move_to(center + DOWN * 0.65)
-    return VGroup(track, symbol, label)
+        # 1. neuroscientist: compact circuit of TEAL and AMBER branches
+        n_a = VMobject(stroke_color=TEAL, stroke_width=6).set_points_smoothly(
+            [[xs[0] - 0.8, -0.5, 0], [xs[0], 0.25, 0], [xs[0] + 0.8, -0.1, 0]])
+        n_b = VMobject(stroke_color=AMBER, stroke_width=6).set_points_smoothly(
+            [[xs[0] - 0.65, 0.55, 0], [xs[0] + 0.05, -0.35, 0], [xs[0] + 0.75, 0.5, 0]])
+        n_dots = VGroup(*[Dot([xs[0] - 0.25 + 0.25 * i, 0.05, 0], radius=0.07, color=TEXT) for i in range(3)])
+        obj1 = VGroup(n_a, n_b, n_dots)
+        lbl1 = T("neuroscientist", size=24, color=TEAL).move_to([xs[0], -1.45, 0])
 
+        # 2. cell biologist: cutaway dividing cell with pale GRAY/WHITE vesicles (never GOLD)
+        cell_l = Circle(radius=0.58, stroke_color=TEXT, stroke_width=2.5, fill_color=DARK_EM, fill_opacity=0.85).move_to([xs[1] - 0.42, 0.0, 0])
+        cell_r = Circle(radius=0.58, stroke_color=TEXT, stroke_width=2.5, fill_color=DARK_EM, fill_opacity=0.85).move_to([xs[1] + 0.42, 0.0, 0])
+        ves_line = VGroup(*[Dot([xs[1], -0.32 + 0.16 * i, 0], radius=0.055, color=TEXT, fill_opacity=0.85) for i in range(5)])
+        obj2 = VGroup(cell_l, cell_r, ves_line)
+        lbl2 = T("cell biologist", size=24, color=TEXT).move_to([xs[1], -1.45, 0])
 
-class S07Limits(SpokenScene):
-    def construct(self):
-        trees = focus_cells()
-        solid = contacts(FOCUS_CENTER, FOCUS_ZOOM)
-        question = predict_question()
-        labels = contact_labels()
-        glass = focus_tissue()
-        self.add(glass, trees, solid, labels, question, diagram_tag())
-        self.at("now", lead=0)
-        self.play(FadeOut(question), FadeOut(labels), FadeOut(glass), run_time=0.63)
-        self.at("serial slices reconstruct")
-        self.play(VGroup(trees, solid).animate.shift(UP * 0.36), run_time=2.75)
-        self.at("yet a contact alone")
-        hollow = contacts(FOCUS_CENTER + UP * 0.36, FOCUS_ZOOM, rings=(0, 2, 3, 5, 7))
-        self.play(LaggedStart(*(Transform(a, b) for a, b in zip(solid, hollow)), lag_ratio=0.10),
-                  run_time=2.04)
-        limit = head("Contact ≠ proven synapse", YELLOW)
-        model = VGroup(trees, solid)
-        self.play(FadeIn(limit), model.animate.shift(DOWN * 0.36), run_time=1.75)
-        self.at("packed branches can touch")
-        self.play(model.animate.scale(1.12).shift(point(-0.30, -0.06)), run_time=2.72)
-        self.at("contact map proposes")
-        self.play(model.animate.scale(0.60).move_to(point(-3.58, -0.19)), run_time=3.93)
-        self.at("also counts synapses")
-        tally = Ledger([("Synapse count", "|||", YELLOW)], top_left=(0.18, 1.0),
-                       width=5.9, key_w=3.20, size=34)
-        self.play(FadeOut(limit), tally.reveal(0), run_time=0.75)
-        strength = unknown_gauge("Strength", point(1.45, -0.82))
-        sign = unknown_gauge("Sign", point(4.72, -0.82))
-        self.at("without measuring strength")
-        self.play(FadeIn(strength, shift=UP * 0.28), run_time=1.02)
-        self.at("meaning excitation or inhibition")
-        self.play(FadeIn(sign, shift=UP * 0.28), run_time=0.9)
-        kinds = T("Excite / inhibit", 28).move_to(point(4.72, -2.02))
-        self.play(FadeIn(kinds), run_time=0.57)
-        self.at("treating count as strength")
-        contact_field = focus_tissue().scale(0.59).move_to(model)
-        contact_field.set_z_index(-1)
-        self.play(FadeIn(caption("Count as strength is an assumption", color=YELLOW)),
-                  FadeIn(contact_field), run_time=1.18)
-        self.play(contact_field.animate.set_fill(opacity=0.62), run_time=1.44)
+        # 3. developmental biologist: 3D cluster of embryo cells in neutral pale GRAY/BLUE (never TEAL/AMBER)
+        emb = VGroup()
+        offsets = [(-0.36, 0.24), (0.32, 0.26), (-0.42, -0.32), (0.28, -0.30), (0.0, 0.02)]
+        for dx, dy in offsets:
+            c = Circle(radius=0.38, stroke_color=MEMB_LINE, stroke_width=2,
+                       fill_color=NEUTRAL_BLU, fill_opacity=0.45).move_to([xs[2] + dx, dy, 0])
+            emb.add(c)
+        lbl3 = T("developmental biologist", size=22, color=NEUTRAL_BLU).move_to([xs[2], -1.45, 0])
+
+        self.at("neuroscientists")
+        self.play(GrowArrow(arrs[0]), FadeIn(obj1, scale=0.85), FadeIn(lbl1), run_time=0.7)
+
+        self.at("cell biologists")
+        self.play(FadeIn(obj2, scale=0.85), FadeIn(lbl2), run_time=0.7)
+
+        self.at("developmental biologists")
+        self.play(FadeIn(emb, scale=0.85), FadeIn(lbl3), run_time=0.7)
+
+        # Hold briefly then clear all three cleanly at the end of the scene (per visual note)
+        rest = self.narration_s - self.elapsed() - 0.6
+        if rest > 0.2:
+            self.wait(rest)
+        self.play(FadeOut(VGroup(arrs[0], obj1, lbl1, obj2, lbl2, emb, lbl3)), run_time=0.45)
         self.finish()
 
 
-class S08Controls(SpokenScene):
+class S06ColReadout(SpokenScene):
     def construct(self):
-        tissue = volume()
-        arrows = direction_arrows()
-        self.add(tissue, diagram_tag())
-        self.at("wiring diagram alone")
-        self.play(tissue[2].animate.fade(0.56), tissue[1].animate.fade(0.45), run_time=3.05)
-        self.at("to guard against")
-        self.play(Transform(tissue[2], volume()[2]), tissue[0][2].animate.set_fill(opacity=0.56), run_time=2.10)
-        functional = side_text("Read function first", BAR, y=1.06)
-        self.at("read function first")
-        self.play(FadeIn(functional), run_time=0.64)
-        self.at("they image calcium")
-        calcium = side_text("Calcium imaging", BAR, y=0.08)
-        self.play(FadeIn(calcium), run_time=0.51)
-        light_sweep(self, seconds=1.81)
-        self.at("using moving bars")
-        light_sweep(self, seconds=1.51)
-        self.play(GrowArrow(arrows[0]), run_time=0.47)
-        light_sweep(self, seconds=1.44, reverse=True)
-        self.play(GrowArrow(arrows[1]), run_time=0.49)
-        self.at("then they cut")
-        slices = stack()
-        self.play(FadeOut(functional), FadeOut(calcium), run_time=0.34)
-        self.play(Transform(tissue[0], retinal_block(cut=3)),
-                  LaggedStart(*(FadeIn(m, shift=RIGHT * 1.4) for m in slices), lag_ratio=0.21),
-                  run_time=1.65)
-        self.play(Transform(tissue[0], retinal_block()), FadeOut(slices, shift=LEFT * 1.4),
-                  Transform(tissue[1], volume()[1]), run_time=1.45)
-        self.at("anatomy only observes")
-        note = side_text("Observational", y=0.55)
-        self.play(FadeIn(note), run_time=0.58)
-        self.at("proving a pathway")
-        summary = side_text("Observational:\nNeed takes\nmanipulation", x=4.22, y=0.52)
-        # Block the left amacrine pathway before showing its paired readout drop.
-        site = point(BLOCK_X, -0.25) + 0.87 * point(*LEFT_RUN[0])
-        block_mark = VGroup(*(Line(site - offset, site + offset, color=RED, stroke_width=7)
-                              for offset in (point(0.20, 0.20), point(0.20, -0.20))))
-        left_response = arrows[0]
-        self.play(swap(note, summary, run_time=0.97),
-                  Succession(Create(block_mark, run_time=0.65),
-                             left_response.animate(run_time=1.25)
-                             .scale(0.46, about_point=left_response.get_start()).set_opacity(0.60)))
+        badge = level_badge(1)  # start on High school for hop
+        tag = scope_tag("schematic")
+        trees = build_reconstructed_trees(x0=-5.4, x1=0.6, y_center=-0.25, y_scale=1.65, show_contacts=True)
+        self.add(badge, tag, trees)
+
+        self.at("how do you")
+        animate_badge_hop(self, badge, 2, run_time=0.6)
+
+        self.at("packed branches")
+        # Zoom into a grayscale slice view of TEAL A pressing against AMBER B in two places
+        zbox = RoundedRectangle(corner_radius=0.16, width=6.6, height=4.5,
+                                stroke_color=TISSUE_GRAY, stroke_width=2.5,
+                                fill_color=DARK_EM, fill_opacity=0.96).move_to([-1.2, -0.25, 0])
+        # TEAL A region on left, AMBER B region on right, touching at upper spot & flat apposed lower synapse
+        a_pts = [
+            [-4.1, 1.75, 0], [-1.75, 1.75, 0], [-1.25, 1.05, 0], [-1.65, -0.25, 0],
+            [-1.27, -0.82, 0], [-1.27, -1.58, 0], [-1.75, -2.25, 0], [-4.1, -2.25, 0],
+        ]
+        b_pts = [
+            [1.7, 1.75, 0], [-0.7, 1.75, 0], [-1.18, 1.05, 0], [-0.75, -0.25, 0],
+            [-1.13, -0.82, 0], [-1.13, -1.58, 0], [-0.7, -2.25, 0], [1.7, -2.25, 0],
+        ]
+        poly_a = Polygon(*a_pts, stroke_color=TEAL, stroke_width=3.5, fill_color=TEAL, fill_opacity=0.22)
+        poly_b = Polygon(*b_pts, stroke_color=AMBER, stroke_width=3.5, fill_color=AMBER, fill_opacity=0.22)
+        la = T("A", size=30, color=TEAL, weight=BOLD).move_to([-3.25, -0.25, 0])
+        lb = T("B", size=30, color=AMBER, weight=BOLD).move_to([0.85, -0.25, 0])
+
+        upper_ring = DashedVMobject(Circle(radius=0.42, color=TEXT, stroke_width=3).move_to([-1.22, 1.05, 0]), num_dashes=12)
+        upper_ring.layout_ok = True
+        self.play(ReplacementTransform(trees, zbox), FadeIn(poly_a), FadeIn(poly_b), FadeIn(la), FadeIn(lb),
+                  FadeIn(upper_ring), run_time=0.8)
+
+        self.at("contact alone")
+        contact_lbl = T("contact", size=26, color=TEXT).move_to([-2.9, 1.1, 0])
+        self.play(FadeIn(contact_lbl), run_time=0.4)
+
+        self.at("tiny signal vesicles")
+        # Cluster of GOLD dots inside TEAL at lower contact spot
+        rng = np.random.default_rng(11)
+        ves = VGroup()
+        for _ in range(9):
+            vx = rng.uniform(-1.90, -1.46)
+            vy = rng.uniform(-1.46, -0.94)
+            d = Dot([vx, vy, 0], radius=0.072, color=GOLD)
+            d.layout_ok = True
+            ves.add(d)
+        ves_lbl = T("vesicles", size=26, color=GOLD).move_to([-3.0, -1.2, 0])
+        self.play(LaggedStart(*[FadeIn(d, scale=0.4) for d in ves], lag_ratio=0.08), FadeIn(ves_lbl), run_time=0.9)
+
+        self.at("thickened membrane")
+        thick_pre = Rectangle(width=0.10, height=0.68, stroke_color="#0A0E14", stroke_width=2,
+                              fill_color="#11161F", fill_opacity=1.0).move_to([-1.32, -1.20, 0])
+        thick_post = Rectangle(width=0.10, height=0.68, stroke_color="#0A0E14", stroke_width=2,
+                               fill_color="#11161F", fill_opacity=1.0).move_to([-1.08, -1.20, 0])
+        thick_pre.layout_ok = True
+        thick_post.layout_ok = True
+        self.play(FadeIn(thick_pre), FadeIn(thick_post), run_time=0.6)
+
+        self.at("chemical synapse")
+        syn_ring = RoundedRectangle(corner_radius=0.35, width=1.28, height=1.04,
+                                    color=GOLD, stroke_width=4).move_to([-1.50, -1.20, 0])
+        syn_ring.layout_ok = True
+        syn_lbl = T("chemical synapse", size=26, color=GOLD, weight=BOLD).move_to([-1.22, -2.92, 0])
+        self.play(Create(syn_ring), FadeIn(syn_lbl), run_time=0.6)
+
+        # Build tally table at right
+        tally = build_tally_panel("—", "—", center=(4.35, -0.55, 0))
+        self.at("tallying synapses")
+        self.play(FadeIn(tally), run_time=0.45)
+
+        # Mini stack strip above tally showing multi-slice bracket ticking tally by +1 once per synapse
+        mini_bars = VGroup(*[
+            Rectangle(width=0.22, height=0.82, stroke_color=TISSUE_GRAY, stroke_width=1.5,
+                      fill_color=GOLD if i in (2, 3, 4) else DARK_EM, fill_opacity=0.8)
+            for i in range(7)
+        ]).arrange(RIGHT, buff=0.08).move_to([4.35, 2.35, 0])
+        marker_x = ValueTracker(mini_bars[0].get_center()[0])
+        marker = always_redraw(lambda: Line(
+            [marker_x.get_value(), mini_bars.get_top()[1] + 0.14, 0],
+            [marker_x.get_value(), mini_bars.get_bottom()[1] - 0.14, 0],
+            color=TEAL, stroke_width=4,
+        ))
+        grp_br = BraceBetweenPoints(mini_bars[2].get_corner(DL) + DOWN * 0.05, mini_bars[4].get_corner(DR) + DOWN * 0.05, color=GOLD)
+        grp_lbl = T("1 synapse", size=22, color=GOLD).next_to(grp_br, DOWN, buff=0.06)
+        self.play(FadeIn(mini_bars), run_time=0.35)
+        self.add(marker)
+        self.play(marker_x.animate.set_value(mini_bars[-1].get_center()[0]), run_time=1.8, rate_func=linear)
+        self.play(FadeIn(grp_br), FadeIn(grp_lbl), run_time=0.4)
         self.finish()
 
 
-class S09UnlockedA(SpokenScene):
+class S07ColPredict(SpokenScene):
     def construct(self):
-        tissue = volume()
-        arrows = direction_arrows()
-        self.add(tissue, arrows, diagram_tag())
-        self.at("this approach unlocked")
-        self.play(tissue[1].animate.fade(0.58), tissue[2][0].animate.fade(0.72),
-                  tissue[2][2].animate.fade(0.68), FadeOut(arrows[1]), run_time=2.45)
-        first = head("Briggman, Helmstaedter & Denk", GOLD)
-        self.at("bregman")
-        self.play(FadeIn(first), run_time=0.62)
-        self.at("imaged calcium using")
-        light_sweep(self, seconds=4.66)
-        self.at("they then cut")
-        exposed = micrograph(0, 3.78, 0.25, 0.73)
-        self.play(TransformFromCopy(micrograph(0, BLOCK_X, TOP), exposed), run_time=1.6)
-        self.at("direction selective ganglion")
-        marks = contacts(point(BLOCK_X, -0.25), 0.87, points=(MANY[2], MANY[4]))
-        self.play(LaggedStart(*(GrowFromCenter(m) for m in marks), lag_ratio=0.42),
-                  FadeOut(exposed, shift=LEFT * 1.65), run_time=2.35)
-        self.at("in 2013")
-        second = head("Helmstaedter and colleagues, 2013", GOLD)
-        self.play(FadeOut(arrows[0]), FadeOut(marks), FadeOut(first), run_time=0.48)
-        wider = volume(x=-0.25, dense=True)
-        self.play(Transform(tissue[0], wider[0]), Transform(tissue[2], wider[2]), FadeOut(tissue[1]),
-                  FadeIn(second), run_time=2.03)
-        self.at("paired manual tracing")
-        growth = wider[1]
-        self.play(LaggedStart(*(Create(cell) for cell in growth), lag_ratio=0.24), run_time=3.53)
-        self.at("they reconstructed", lead=0.35)
-        number = ValueTracker(0)
-        tally = counter("{:.0f} neurons", number, point(0, -3.23), size=34, color=YELLOW)
-        self.add(tally)
-        self.play(number.animate.set_value(950), tissue[0][2].animate(rate_func=there_and_back).set_fill(opacity=0.5),
-                  run_time=0.9)
-        tally.update(0)
-        tally.clear_updaters()
-        self.at("mutual contacts")
-        more = contacts(point(-0.25, -0.25), 0.87)
-        self.play(LaggedStart(*(GrowFromCenter(m) for m in more), lag_ratio=0.28),
-                  tissue[0][2].animate(rate_func=there_and_back).set_fill(opacity=0.56),
-                  run_time=2.75)
+        badge = level_badge(2)
+        tag = scope_tag("schematic")
+        abc = build_abc_synapse_view(y_shift=-0.25)
+        tally = build_tally_panel("—", "—", center=(4.2, -0.35, 0))
+        self.add(badge, tag, abc, tally)
+
+        self.at("20 chemical synapses")
+        new_ab = M("A → B: 20", size=30, color=AMBER).move_to(tally.r_ab, aligned_edge=LEFT)
+        self.play(
+            LaggedStart(*[FadeIn(d, scale=0.4) for d in abc.dots_ab], lag_ratio=0.05),
+            ReplacementTransform(tally.r_ab, new_ab),
+            run_time=1.6,
+        )
+        tally.r_ab = new_ab
+
+        self.at("5 onto neuron")
+        new_ac = M("A → C: 5", size=30, color=PURPLE).move_to(tally.r_ac, aligned_edge=LEFT)
+        self.play(
+            LaggedStart(*[FadeIn(d, scale=0.4) for d in abc.dots_ac], lag_ratio=0.09),
+            ReplacementTransform(tally.r_ac, new_ac),
+            run_time=1.0,
+        )
+        tally.r_ac = new_ac
+
+        self.at("does a drive")
+        q_box = RoundedRectangle(corner_radius=0.16, width=7.9, height=1.05,
+                                 stroke_color=GOLD, stroke_width=3.5,
+                                 fill_color=DARK_EM, fill_opacity=0.96).move_to([1.2, 2.35, 0])
+        q_txt = T("20 vs 5 synapses: 4× stronger drive?", size=30, color=GOLD, weight=BOLD).move_to(q_box)
+        self.play(FadeIn(q_box), FadeIn(q_txt), run_time=0.5)
         self.finish()
 
 
-def light_response(t, onset, amplitude):
-    # Bae et al. (2018), equation 5. Illustrative parameters in arbitrary
-    # units, so the curves are labelled schematic and carry no data ticks.
-    gap = max(0, t - onset)
-    return amplitude * (np.exp(-gap / 1.22) - np.exp(-gap / 0.24))
+class S08Pause(PredictPause):
+    QUESTION = ""
+    OPTIONS = ()
+    RING_AT = (5.9, -2.35, 0)
+    SECONDS = 4.5
 
+    def backdrop(self):
+        abc = build_abc_synapse_view(y_shift=-0.25)
+        tally = build_tally_panel("20", "5", center=(4.2, -0.35, 0))
+        q_box = RoundedRectangle(corner_radius=0.16, width=7.9, height=1.05,
+                                 stroke_color=GOLD, stroke_width=3.5,
+                                 fill_color=DARK_EM, fill_opacity=0.96).move_to([1.2, 2.35, 0])
+        q_txt = T("20 vs 5 synapses: 4× stronger drive?", size=30, color=GOLD, weight=BOLD).move_to(q_box)
+        return VGroup(scope_tag("schematic"), abc, abc.dots_ab, abc.dots_ac, tally, q_box, q_txt)
 
-class S10UnlockedB(SpokenScene):
     def construct(self):
-        wide = volume(x=-0.25, dense=True)
-        marks = contacts(point(-0.25, -0.25), 0.87)
-        self.add(wide, marks, diagram_tag())
-        self.at("in 2018")
-        title = head("Bae and colleagues, 2018", GOLD)
-        self.play(FadeIn(title), run_time=0.65)
-        self.at("used electron microscopy")
-        scene_volume = volume()
-        self.play(Transform(wide, scene_volume), FadeOut(marks), run_time=2.25)
-        self.at("whose light responses")
-        light_sweep(self, seconds=3.14)
-        self.at("grouping cells by arbor shape")
-        panels = TwoPanel("Arbor shape and depth", "Light responses", colors=(BLUE, GREEN),
-                          width=12.4, top=2.76, bottom=-2.54)
-        forms = VGroup()
-        for i, (x, y) in enumerate([(-4.45, 0.69), (-3.60, -0.13), (-2.55, -0.97)]):
-            cell = circuit()[1 + i % 2].scale(0.37 + 0.06 * i).move_to(point(x, y))
-            forms.add(cell)
-        panels.put(forms, "left")
-        traces = VGroup()
-        for row, amplitude in enumerate((1.0, 0.63, 0.90)):
-            y = -1.27 + row * 0.94
-            plot = Plot(box=(1.00, 5.69, y, y + 0.78), xr=(0, 6), yr=(0, 0.95), color=GREY, stroke=1.8)
-            traces.add(VGroup(plot, plot.curve(lambda t, a=amplitude, r=row:
-                                               light_response(t, 0.65 + r * 0.17, a)
-                                               + light_response(t, 3.30, a * (0.36 + r * 0.23)),
-                                               color=GREEN, width=4.6)))
-        self.play(FadeOut(wide), run_time=0.50)
-        self.play(FadeIn(panels),
-                  LaggedStart(*(FadeIn(c, shift=LEFT * 1.2) for c in forms), lag_ratio=0.21),
-                  LaggedStart(*(Create(t) for t in traces), lag_ratio=0.22), run_time=2.53)
-        self.at("47 anatomical clusters")
-        clusters = T("47 clusters", 35, YELLOW).move_to(point(-3.12, -2.93))
-        depth_planes = VGroup()
-        for arbor_shape in forms:
-            center = arbor_shape.get_center() + DOWN * 0.14
-            depth_planes.add(polygon([center + point(-1.18, -0.22), center + point(0.86, -0.22),
-                                      center + point(1.18, 0.22), center + point(-0.86, 0.22)],
-                                     "#344F62", BLUE, 0.76))
-        forms.set_z_index(1)
-        self.play(FadeIn(clusters), LaggedStart(*(FadeIn(plane, shift=UP * 0.31)
-                                                 for plane in depth_planes), lag_ratio=0.48),
-                  run_time=2.33)
-        self.at("at least 35 types")
-        types = T("At least 35 types", 35, YELLOW).move_to(point(2.15, -2.93))
-        self.play(FadeIn(types), run_time=0.64)
-        self.at("a stack of slices")
-        slices = stack()
-        returned = volume()
-        self.play(FadeOut(VGroup(panels, traces, title, clusters, types, depth_planes)), run_time=0.60)
-        self.play(FadeIn(returned[0]), FadeIn(slices),
-                  FadeOut(forms, shift=RIGHT * 0.50),
-                  FadeIn(returned[1]), FadeIn(returned[2]), run_time=1.72)
-        self.at("while activity and manipulations")
-        self.play(FadeOut(slices, shift=LEFT * 2.4), run_time=0.52)
-        light_sweep(self, seconds=1.7)
-        self.play(GrowArrow(direction_arrows()[0]), run_time=0.48)
+        self.add(self.backdrop())
+        ring, run = countdown(self.SECONDS, center=self.RING_AT)
+        self.add(ring)
+        self.play(run)
         self.finish()
 
 
-class S11End(EndCard):
-    LINE = END_LINE
+class S09ColAnswer(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        tag = scope_tag("schematic")
+        # Compact reference inset of A/B/C branches at upper left (labels added AFTER scaling so >= 22 pt)
+        abc_small = build_abc_synapse_view(y_shift=0.0)
+        lines_only = VGroup(abc_small.lc, abc_small.lb, abc_small.la, abc_small.dots_ab, abc_small.dots_ac)
+        lines_only.scale(0.42).move_to([-4.0, 0.2, 0])
+        lines_only.set_opacity(0.68)
+        small_la = T("A", size=22, color=TEAL, weight=BOLD).next_to(abc_small.la.get_left(), LEFT, buff=0.14)
+        small_lb = T("B", size=22, color=AMBER, weight=BOLD).next_to(abc_small.lb.get_left(), LEFT, buff=0.14)
+        small_lc = T("C", size=22, color=PURPLE, weight=BOLD).next_to(abc_small.lc.get_left(), LEFT, buff=0.14)
+        inset_content = VGroup(lines_only, small_la, small_lb, small_lc)
+        inset_frame = SurroundingRectangle(inset_content, color=TISSUE_GRAY, stroke_width=2, buff=0.2, corner_radius=0.12)
+        self.add(badge, tag, inset_frame, inset_content)
+
+        self.at("not necessarily")
+        q_lbl = T("4× drive?", size=36, color=GOLD, weight=BOLD).move_to([0.45, 2.05, 0])
+        self.play(FadeIn(q_lbl), run_time=0.4)
+
+        self.at("20 divided by 5")
+        eq_lbl = M("20 ÷ 5 = 4", size=34, color=TEXT).move_to([3.85, 2.05, 0])
+        # Visual computed ratio bars (20 vs 5) beneath equation
+        bar_ab = Rectangle(width=3.2, height=0.24, stroke_color=AMBER, stroke_width=2, fill_color=AMBER, fill_opacity=0.65)
+        bar_ab.move_to([3.85, 1.38, 0])
+        bar_ac = Rectangle(width=0.8, height=0.24, stroke_color=PURPLE, stroke_width=2, fill_color=PURPLE, fill_opacity=0.65)
+        bar_ac.move_to([bar_ab.get_left()[0] + 0.4, 1.00, 0])
+        self.play(FadeIn(eq_lbl, shift=RIGHT * 0.15), GrowFromEdge(bar_ab, LEFT), GrowFromEdge(bar_ac, LEFT), run_time=0.85)
+
+        self.at("anatomy cannot prove")
+        np_box = RoundedRectangle(corner_radius=0.12, width=2.2, height=0.62,
+                                  stroke_color=TISSUE_GRAY, stroke_width=2.5,
+                                  fill_color=DARK_EM, fill_opacity=0.92).move_to([0.45, 1.15, 0])
+        np_txt = T("not proven", size=24, color=TISSUE_GRAY, weight=BOLD).move_to(np_box)
+        self.play(q_lbl.animate.set_opacity(0.45), FadeIn(np_box), FadeIn(np_txt), run_time=0.55)
+
+        self.at("synapse count")
+        sc_chip = boxed_label("synapse count", color=GOLD, size=28, fill_opacity=0.2).move_to([2.15, 0.15, 0])
+        self.play(FadeIn(sc_chip), run_time=0.45)
+
+        self.at("strength")
+        g1_box = RoundedRectangle(corner_radius=0.14, width=3.1, height=1.25,
+                                  stroke_color=TISSUE_GRAY, stroke_width=2,
+                                  fill_color=DARK_EM, fill_opacity=0.65).move_to([0.3, -1.25, 0])
+        g1_lbl = T("strength ?", size=28, color=TISSUE_GRAY).move_to(g1_box)
+        self.play(FadeIn(g1_box), FadeIn(g1_lbl), run_time=0.45)
+
+        self.at("excites or inhibits")
+        g2_box = RoundedRectangle(corner_radius=0.14, width=4.0, height=1.25,
+                                  stroke_color=TISSUE_GRAY, stroke_width=2,
+                                  fill_color=DARK_EM, fill_opacity=0.65).move_to([4.1, -1.25, 0])
+        g2_lbl = T("sign: excite / inhibit ?", size=26, color=TISSUE_GRAY).move_to(g2_box)
+        self.play(FadeIn(g2_box), FadeIn(g2_lbl), run_time=0.5)
+
+        self.at("treating count")
+        assump = T("assumption", size=30, color=GOLD, weight=BOLD).move_to([2.2, -2.45, 0])
+        uline = Line(assump.get_corner(DL) + DOWN * 0.08, assump.get_corner(DR) + DOWN * 0.08, color=GOLD, stroke_width=4)
+        self.play(FadeIn(assump), Create(uline), run_time=0.55)
+        self.finish()
+
+
+class S10GradErrors(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)  # start on College for hop
+        tag = scope_tag("schematic")
+        self.add(badge, tag)
+
+        # Horizontal stack of 7 vertical schematic slices showing TEAL A (top) and AMBER B (bottom)
+        xs = np.linspace(-4.2, 4.2, 7)
+        slices = VGroup()
+        for x in xs:
+            plate = Rectangle(width=0.95, height=3.6, stroke_color=TISSUE_GRAY, stroke_width=2,
+                              fill_color=DARK_EM, fill_opacity=0.88).move_to([x, -0.35, 0])
+            plate.layout_ok = True
+            slices.add(plate)
+        a_segs = VGroup(*[
+            RoundedRectangle(corner_radius=0.16, width=0.82, height=0.62,
+                             stroke_color=TEAL, stroke_width=3, fill_color=TEAL, fill_opacity=0.38).move_to([x, 0.55, 0])
+            for x in xs
+        ])
+        b_segs = VGroup(*[
+            RoundedRectangle(corner_radius=0.16, width=0.82, height=0.62,
+                             stroke_color=AMBER, stroke_width=3, fill_color=AMBER, fill_opacity=0.38).move_to([x, -1.05, 0])
+            for x in xs
+        ])
+        la = T("A", size=30, color=TEAL, weight=BOLD).next_to(a_segs[0], LEFT, buff=0.3)
+        lb = T("B", size=30, color=AMBER, weight=BOLD).next_to(b_segs[0], LEFT, buff=0.3)
+        self.add(slices, a_segs, b_segs, la, lb)
+
+        self.at("what else can")
+        animate_badge_hop(self, badge, 3, run_time=0.6)
+
+        self.at("split one branch")
+        # Upper left: middle-left slice (index 1) blurs and TEAL snaps into two pieces with RED break icon
+        blur_rect = Rectangle(width=0.98, height=1.15, stroke_color=RED_ERR, stroke_width=2.5,
+                              fill_color=TISSUE_GRAY, fill_opacity=0.55).move_to([xs[1], 0.55, 0])
+        blur_rect.layout_ok = True
+        split_x = VGroup(
+            Line([xs[1] - 0.18, 0.37, 0], [xs[1] + 0.18, 0.73, 0], color=RED_ERR, stroke_width=5),
+            Line([xs[1] - 0.18, 0.73, 0], [xs[1] + 0.18, 0.37, 0], color=RED_ERR, stroke_width=5),
+        )
+        split_x.layout_ok = True
+        split_lbl = T("split error", size=26, color=RED_ERR, weight=BOLD).move_to([xs[1], 1.85, 0])
+        self.play(FadeOut(a_segs[1]), FadeIn(blur_rect), Create(split_x), FadeIn(split_lbl), run_time=0.65)
+
+        self.at("merge two neighbors")
+        # Lower right: slice 5 TEAL spills down across membrane into AMBER
+        spill = RoundedRectangle(corner_radius=0.18, width=0.86, height=2.25,
+                                 stroke_color=RED_ERR, stroke_width=4,
+                                 fill_color=TEAL, fill_opacity=0.45).move_to([xs[5], -0.25, 0])
+        spill.layout_ok = True
+        merge_lbl = T("merge error", size=26, color=RED_ERR, weight=BOLD).move_to([xs[5], -2.6, 0])
+        self.play(ReplacementTransform(VGroup(a_segs[5], b_segs[5]), spill), FadeIn(merge_lbl), run_time=0.65)
+
+        self.at("checking outlines")
+        check_bar = Line([xs[0] - 0.65, 1.55, 0], [xs[0] - 0.65, -2.25, 0], color=TEXT, stroke_width=5)
+        check_bar.layout_ok = True
+        check_lbl = T("manual check", size=26, color=TEXT, weight=BOLD).move_to([0.0, 2.55, 0])
+        self.add(check_bar)
+        self.play(FadeIn(check_lbl), check_bar.animate.shift(RIGHT * 9.7), run_time=1.4, rate_func=linear)
+        self.remove(check_bar)
+
+        self.at("real branches stay")
+        # Crisp WHITE outlines on continuous segments (0, 2, 3, 4, 6)
+        cont_outlines = VGroup(*[
+            RoundedRectangle(corner_radius=0.18, width=0.86, height=0.66, stroke_color=TEXT, stroke_width=3.5, fill_opacity=0)
+            .move_to(a_segs[i])
+            for i in (0, 2, 3, 4, 6)
+        ])
+        self.play(LaggedStart(*[Create(o) for o in cont_outlines], lag_ratio=0.1), run_time=0.9)
+
+        # NOTE: words.json transcribes "breaks" as "brakes"
+        self.at("brakes or jumps")
+        dashed_bridge = DashedLine([xs[0] + 0.42, 0.55, 0], [xs[2] - 0.42, 0.55, 0], color=TEXT, stroke_width=3, dash_length=0.14)
+        dashed_bridge.layout_ok = True
+        flag1 = boxed_label("flag for review", color=RED_ERR, size=22, pad=0.12).move_to([xs[1], -2.6, 0])
+        flag2 = boxed_label("flag for review", color=RED_ERR, size=22, pad=0.12).move_to([xs[5], 1.85, 0])
+        self.play(Create(dashed_bridge), FadeIn(flag1), FadeIn(flag2), run_time=0.65)
+        self.finish()
+
+
+def _make_waveform(origin, width=2.4, height=0.8, amp=0.35, color=GREEN_ACT, dashed=False, phase=0.0):
+    xs = np.linspace(0, width, 70)
+    ys = amp * (np.exp(-((xs - width * 0.30) / 0.16) ** 2) + 0.75 * np.exp(-((xs - width * 0.68) / 0.18) ** 2))
+    pts = [origin + np.array([x, y, 0]) for x, y in zip(xs, ys)]
+    vm = VMobject(stroke_color=color, stroke_width=3.5 if not dashed else 2.5)
+    vm.set_points_as_corners(pts)
+    if dashed:
+        vm = DashedVMobject(vm, num_dashes=18)
+    vm.layout_ok = True
+    return vm
+
+
+class S11GradFunction(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag = scope_tag("schematic")
+        self.add(badge, tag)
+
+        # Clean A -> B schematic circuit
+        a_line = Line([-4.6, 0.8, 0], [0.8, 0.8, 0], color=TEAL, stroke_width=10)
+        b_line = Line([-4.6, -0.8, 0], [0.8, -0.8, 0], color=AMBER, stroke_width=10)
+        la = T("A", size=30, color=TEAL, weight=BOLD).next_to(a_line, LEFT, buff=0.22)
+        lb = T("B", size=30, color=AMBER, weight=BOLD).next_to(b_line, LEFT, buff=0.22)
+        syns = VGroup(*[Dot([x, 0.0, 0], radius=0.11, color=GOLD) for x in (-2.5, -1.6, -0.7)])
+        for s in syns:
+            s.layout_ok = True
+        conns = VGroup(*[Line([x, 0.72, 0], [x, -0.72, 0], color=GOLD, stroke_width=2.5) for x in (-2.5, -1.6, -0.7)])
+        circuit = VGroup(conns, a_line, b_line, syns, la, lb)
+        self.add(circuit)
+
+        self.at("dead snapshot")
+        no_act = T("no activity ?", size=28, color=TISSUE_GRAY).move_to([3.3, 0.0, 0])
+        self.play(circuit.animate.set_opacity(0.45), FadeIn(no_act), run_time=0.55)
+
+        self.at("measuring live activity")
+        self.play(FadeOut(no_act), circuit.animate.set_opacity(1.0), run_time=0.35)
+        rec_lbl = T("record activity first", size=26, color=GREEN_ACT, weight=BOLD).move_to([0.0, 2.35, 0])
+        wf_a = _make_waveform(np.array([1.3, 0.48, 0]), width=2.4, amp=0.55, color=GREEN_ACT)
+        wf_b = _make_waveform(np.array([1.3, -1.12, 0]), width=2.4, amp=0.52, color=GREEN_ACT)
+        pulse_a = Dot([-4.6, 0.8, 0], radius=0.16, color=GREEN_ACT)
+        pulse_b = Dot([-4.6, -0.8, 0], radius=0.16, color=GREEN_ACT)
+        pulse_a.layout_ok = True
+        pulse_b.layout_ok = True
+        self.play(FadeIn(rec_lbl), run_time=0.3)
+        self.add(pulse_a, pulse_b)
+        self.play(
+            pulse_a.animate.move_to([0.8, 0.8, 0]),
+            pulse_b.animate.move_to([0.8, -0.8, 0]),
+            Create(wf_a), Create(wf_b),
+            run_time=1.8,
+            rate_func=linear,
+        )
+        self.remove(pulse_a, pulse_b)
+
+        self.at("reconstructing that same")
+        same_lbl = T("same tissue", size=26, color=TEAL, weight=BOLD).move_to([0.0, 2.35, 0])
+        slice_bars = VGroup(*[
+            Line([x, 1.35, 0], [x, -1.35, 0], color=TISSUE_GRAY, stroke_width=2.5, stroke_opacity=0.65)
+            for x in np.linspace(-4.1, 0.4, 7)
+        ])
+        scan_line = Line([-4.4, 1.4, 0], [-4.4, -1.4, 0], color=TEAL, stroke_width=4)
+        scan_line.layout_ok = True
+        self.add(scan_line)
+        self.play(swap(rec_lbl, same_lbl, run_time=0.4),
+                  LaggedStart(*[Create(sb) for sb in slice_bars], lag_ratio=0.14),
+                  scan_line.animate.shift(RIGHT * 5.0),
+                  run_time=2.8,
+                  rate_func=linear)
+        self.remove(scan_line)
+
+        self.at("testing whether a path")
+        live_lbl = T("separate live test", size=28, color=TEXT, weight=BOLD).move_to([0.0, 2.35, 0])
+        self.play(FadeOut(slice_bars), swap(same_lbl, live_lbl, run_time=0.4), run_time=0.5)
+
+        self.at("blocking it")
+        # Dark SLATE bar with crisp white text (never RED!) — opaque plate hiding connectors behind
+        blk_bar = RoundedRectangle(corner_radius=0.12, width=3.1, height=0.68,
+                                   stroke_color=TEXT, stroke_width=2.5,
+                                   fill_color=SLATE_BLK, fill_opacity=1.0).move_to([-1.6, 0.0, 0])
+        blk_bar.set_z_index(10)
+        blk_txt = T("block path", size=26, color=TEXT, weight=BOLD).move_to(blk_bar)
+        blk_txt.set_z_index(11)
+        self.play(FadeIn(blk_bar), FadeIn(blk_txt), syns.animate.set_opacity(0.0), conns.animate.set_opacity(0.18), run_time=0.6)
+
+        self.at("see if that response")
+        wf_orig = _make_waveform(np.array([1.3, -1.12, 0]), width=2.4, amp=0.52, color=TISSUE_GRAY, dashed=True)
+        wf_drop = _make_waveform(np.array([1.3, -1.12, 0]), width=2.4, amp=0.20, color=GREEN_ACT)
+        drop_lbl = T("if needed: drops", size=24, color=GREEN_ACT).move_to([4.85, -1.1, 0])
+        unblk_lbl = T("no effect (unblocked)", size=22, color=TISSUE_GRAY).move_to([4.85, -0.5, 0])
+        self.play(
+            ReplacementTransform(wf_b, wf_drop),
+            FadeIn(wf_orig),
+            FadeIn(drop_lbl),
+            FadeIn(unblk_lbl),
+            run_time=0.9,
+        )
+        self.finish()
+
+
+class S12GradEnabled(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag = scope_tag("schematic")
+        stack = build_mini_slice_stack([-4.3, -0.35, 0], n=5, w=1.55, h=1.2, dy=0.26)
+        self.add(badge, tag, stack)
+
+        xs = [-0.9, 2.0, 4.9]
+        arr = Arrow([-3.25, -0.35, 0], [xs[0] - 1.0, -0.35, 0], color=TISSUE_GRAY, stroke_width=2.5, buff=0.1)
+
+        # 1. whole-brain wiring maps: compact node-and-edge cube
+        nodes = VGroup(*[
+            Dot([xs[0] + dx, dy, 0], radius=0.11, color=TEAL if i % 2 == 0 else AMBER)
+            for i, (dx, dy) in enumerate([(-0.68, 0.56), (0.58, 0.66), (-0.58, -0.56), (0.68, -0.45), (0.0, 0.06)])
+        ])
+        edges = VGroup(*[
+            Line(nodes[a].get_center(), nodes[b].get_center(), color=TISSUE_GRAY, stroke_width=2.5)
+            for a, b in [(0, 1), (0, 2), (0, 4), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4)]
+        ])
+        obj1 = VGroup(edges, nodes)
+        lbl1 = T("whole-brain\nwiring maps", size=24, color=TEAL).move_to([xs[0], -1.6, 0])
+
+        # 2. cell-type catalogs: three distinct branching neuron silhouettes
+        n1 = VGroup(Line([xs[1] - 0.72, -0.68, 0], [xs[1] - 0.72, 0.58, 0], color=TEAL, stroke_width=5),
+                    Line([xs[1] - 0.72, 0.12, 0], [xs[1] - 1.0, 0.50, 0], color=TEAL, stroke_width=3.5),
+                    Line([xs[1] - 0.72, 0.12, 0], [xs[1] - 0.44, 0.50, 0], color=TEAL, stroke_width=3.5))
+        n2 = VGroup(Line([xs[1], -0.68, 0], [xs[1], 0.42, 0], color=AMBER, stroke_width=5),
+                    Circle(radius=0.22, stroke_color=AMBER, stroke_width=3.5).move_to([xs[1], 0.52, 0]))
+        n3 = VGroup(Line([xs[1] + 0.72, -0.68, 0], [xs[1] + 0.72, 0.48, 0], color=PURPLE, stroke_width=5),
+                    Line([xs[1] + 0.72, 0.30, 0], [xs[1] + 0.44, 0.64, 0], color=PURPLE, stroke_width=3.5),
+                    Line([xs[1] + 0.72, 0.30, 0], [xs[1] + 1.0, 0.64, 0], color=PURPLE, stroke_width=3.5),
+                    Line([xs[1] + 0.72, -0.06, 0], [xs[1] + 0.44, 0.14, 0], color=PURPLE, stroke_width=3.5),
+                    Line([xs[1] + 0.72, -0.06, 0], [xs[1] + 1.0, 0.14, 0], color=PURPLE, stroke_width=3.5))
+        obj2 = VGroup(n1, n2, n3)
+        lbl2 = T("cell-type\ncatalogs", size=24, color=TEXT).move_to([xs[1], -1.6, 0])
+
+        # 3. nanoscale cell maps: cutaway cell with internal membranes/vesicles in pale GRAY/BLUE (never GOLD)
+        outer = Circle(radius=0.82, stroke_color=MEMB_LINE, stroke_width=3, fill_color=DARK_EM, fill_opacity=0.88).move_to([xs[2], 0.0, 0])
+        inner = VGroup(
+            Arc(radius=0.44, start_angle=0.2, angle=2.4, color=NEUTRAL_BLU, stroke_width=3.5).move_to([xs[2] - 0.06, 0.10, 0]),
+            Arc(radius=0.28, start_angle=-2.5, angle=2.2, color=NEUTRAL_BLU, stroke_width=3.5).move_to([xs[2] + 0.10, -0.12, 0]),
+            Dot([xs[2] + 0.32, 0.34, 0], radius=0.075, color=TEXT),
+            Dot([xs[2] - 0.34, -0.30, 0], radius=0.065, color=TEXT),
+            Dot([xs[2] + 0.14, 0.42, 0], radius=0.065, color=NEUTRAL_BLU),
+        )
+        obj3 = VGroup(outer, inner)
+        lbl3 = T("nanoscale\ncell maps", size=24, color=NEUTRAL_BLU).move_to([xs[2], -1.6, 0])
+
+        self.at("whole brain")
+        self.play(GrowArrow(arr), Create(edges), LaggedStart(*[FadeIn(n, scale=0.5) for n in nodes], lag_ratio=0.1), FadeIn(lbl1), run_time=1.0)
+        self.at("cell type")
+        self.play(Create(n1), Create(n2), Create(n3), FadeIn(lbl2), run_time=1.1)
+        self.at("nanoscale")
+        self.play(Create(outer), Create(inner), FadeIn(lbl3), run_time=1.1)
+        self.finish()
+
+
+class S13Close(SpokenScene):
+    def construct(self):
+        tag = scope_tag("schematic")
+        badge = level_badge(3)
+        lad = HopLadder(
+            [{"level": lv} for lv in LEVEL_NAMES],
+            here=3, x=-5.6, y_bottom=-2.65, spacing=1.35, text_w=6.6, hex_h=0.68,
+            level_size=22, title_size=22,
+        )
+        yaw = ValueTracker(0.42)
+        cube_center = np.array([4.15, -0.25, 0.0])
+        cube = always_redraw(lambda: build_tissue_cube(
+            cube_center, scale=1.78, yaw=yaw.get_value(), pitch=0.30, fill_op=0.08
+        ))
+        self.add(badge, tag, cube)
+        self.play(ReplacementTransform(badge, lad), run_time=0.6)
+
+        self.at("serial")
+        self.play(FadeIn(lad.fill(0, RUNG_TITLES[0]), shift=RIGHT * 0.12), yaw.animate.set_value(0.75), run_time=0.55)
+
+        self.at("em")
+        self.play(FadeIn(lad.fill(1, RUNG_TITLES[1]), shift=RIGHT * 0.12), yaw.animate.set_value(1.05), run_time=0.55)
+
+        self.at("thin")
+        self.play(FadeIn(lad.fill(2, RUNG_TITLES[2]), shift=RIGHT * 0.12), yaw.animate.set_value(1.35), run_time=0.55)
+
+        self.at("to")
+        self.play(FadeIn(lad.fill(3, RUNG_TITLES[3]), shift=RIGHT * 0.12), yaw.animate.set_value(1.75), run_time=0.65)
+
+        rest = self.narration_s - self.elapsed() - 0.1
+        if rest > 0.2:
+            self.play(yaw.animate.set_value(2.2), run_time=rest, rate_func=linear)
+        self.finish()
+
+
+class S14End(EndCard):
+    LINE = "Serial-section EM stacks thin slices to rebuild tangled cells and map their wiring."
