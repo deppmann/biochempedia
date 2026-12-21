@@ -1029,7 +1029,7 @@ class S10ColAnswer(SpokenScene):
         gmap = linear_map(map_x0, map_x1, 1.35, tile_size=0.50, text_size=24)
         self.add(badge, tag, gmap)
 
-        self.at("gene b")
+        self.at("gen b")
         hl_a = SurroundingRectangle(gmap.tiles["A"], color=DONOR_DNA, stroke_width=5.5, buff=0.07)
         hl_b = SurroundingRectangle(gmap.tiles["B"], color=GROWTH_COL, stroke_width=5.5, buff=0.07)
         hl_a.layout_ok = True

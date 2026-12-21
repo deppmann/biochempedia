@@ -757,7 +757,7 @@ class S04HsTrans(SpokenScene):
             run_time=0.85,
         )
 
-        self.at("putting their brakes")
+        self.at("putting their breaks")
         m1 = chromosome_bar(a_broken=True, b_broken=False, width=3.1, label="mutant 1").move_to([cell.chrom_x - 0.15, cell.chrom_y1, 0])
         m2 = chromosome_bar(a_broken=False, b_broken=True, width=3.1, label="mutant 2").move_to([cell.chrom_x - 0.15, cell.chrom_y2, 0])
         self.play(FadeOut(mini1), FadeOut(mini2), FadeIn(m1), FadeIn(m2), run_time=0.65)
