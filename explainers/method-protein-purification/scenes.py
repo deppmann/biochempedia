@@ -1,720 +1,1588 @@
-"""Protein purification: trading yield for purity  (Biochemistrypedia methods film)
+# =============================================================================
+# PLAN & COLOUR MAP — "Protein Purification and Column Chromatography"
+# =============================================================================
+# COLOUR MAP (one colour per concept, strictly kept across every scene):
+#   C_TARGET  = TEAL (#3FB8C0)    — target protein molecules (fixed notched bean shape)
+#   C_OTHER   = GREY (#9AA0A6)    — other (contaminating) proteins of varied sizes
+#   C_BEAD    = WHITE (#FFFFFF)   — bead bodies in chromatography columns
+#   C_LIQUID  = BLUE (#58C4DD)    — aqueous liquid / column buffer flow
+#   C_CHARGE  = ORANGE (#F48C06)  — charge marks (+ or −) and free salt ions
+#   C_BAIT    = GOLD (#D4A843)    — bait sites on beads and free competing bait
+#   C_ASSAY   = MAGENTA (#E84393) — assay product dots, traces, and activity readouts
+#   C_SA      = GREEN (#5CD68D)   — specific activity ONLY (ratio units ÷ mg)
+#   C_HELPER  = PURPLE (#8E6CEF)  — helper protein required for the real effect
+#   C_WARN    = RED (#EF5350)     — warnings, unexpected signals/retention
+#
+# ONE WORLD CARRIED:
+#   A crowded schematic human cell (hook) opens and spills its mixture into a
+#   single tall glass column at center (ion exchange → gel filtration → affinity
+#   chromatography). Drops collect in tubes that feed the colorless-tube assay,
+#   then the quantitative specific-activity panel and two-row calculation table,
+#   then control experiments (no-protein tube, bare-bead column) and purification
+#   limits (co-purifying contaminant, stripped helper protein), closing with the
+#   full HopLadder beside the crowded cell pouring into a purified tube.
+#
+# WHAT CHANGES IN EACH SPOKEN SCENE (and what computes it):
+#   s00_g7_hook       : Mixed GRAY/TEAL proteins drift inside cell (fixed-seed velocities);
+#                       TEAL targets pulse together while a '?' tube slides in.
+#   s02_g7_sort       : Fixed-seed buttons pour from jar through Chute 1 (feature 1) into
+#                       keep/discard cups, then keep cup pours through Chute 2 (feature 2),
+#                       progressively enriching TEAL share (tracked numerically by counts).
+#   s03_hs_charge     : Cell splits open and spills into BLUE flask, pours into tall bead
+#                       column with fixed ORANGE '−' beads; '+' proteins bind while uncharged
+#                       GRAY flow out; free '+' salt ions crowd '−' sites and release targets.
+#   s04_hs_size       : Same column with porous beads; small GRAY proteins actually detour
+#                       in and out of bead pores (multi-waypoint paths), delaying them, while
+#                       large TEAL/GRAY skip straight through gaps into the early tube.
+#   s05_hs_affinity   : Same column with GOLD cup bait; TEAL targets lock onto bait cups,
+#                       GRAY wash past into waste (one lingers briefly then washes off), then
+#                       free GOLD bait enters and displaces TEAL into the collection tube.
+#   s06_hs_assay      : Four clear tubes receive reagent from a dropper; a live timer runs
+#                       while computed MAGENTA product dots accumulate inside the target tube
+#                       (and faintly in one neighbour) driving a live MAGENTA activity meter.
+#   s07_hs_uses       : Three independent neutral icons (medicine vial, antibody test strip,
+#                       cheese wedge) pop in one per clause and pulse as named.
+#   s08_col_readout   : Live bars driven by ValueTrackers: total activity (units), total
+#                       protein (mg, GRAY+TEAL), and computed ratio specific activity = u/mg
+#                       driving a live GREEN gauge as the TEAL share grows.
+#   s09_col_predict   : Two-row schematic table fills live from narration (1,000 u / 100 mg,
+#                       500 u / 5 mg) with proportional MAGENTA/GRAY bars; question card appears.
+#   s11_col_answer    : Same table computes 1,000 ÷ 100 = 10 and 500 ÷ 5 = 100 live in GREEN,
+#                       then 100 ÷ 10 = 10× tag; MAGENTA 1,000→500 highlights with '½' tag.
+#   s12_grad_controls : Control 1: live MAGENTA trace stays flat at background, then dashed
+#                       RED trace rises above it. Control 2: TEAL targets flow straight past
+#                       bare beads, then dashed RED retention outline holds one on a bead.
+#   s13_grad_limits   : Limit 1: GREEN specific-activity curve climbs 3 steps then plateaus
+#                       while a GRAY contaminant clings to a TEAL target. Limit 2: column strips
+#                       PURPLE helper from TEAL target and live WHITE effect gauge drops low.
+#   s14_grad_enabled  : Three independent icons pop in per clause: crystal with reaction arrow,
+#                       signal dot docking on receptor cup, test tube with interlocking gears
+#                       actively rotating.
+#   s15_close         : Corner badge expands into full HopLadder (filling all 4 rungs on cues)
+#                       while mixed proteins pour through a column into a TEAL-rich tube and
+#                       a small MAGENTA activity meter rises in sync.
+# =============================================================================
 
-Timed to the SPOKEN words: every self.at("...") cue waits for that phrase in audio/words.json.
-
-COLOR MAP (one color per concept, whole video)
-  YELLOW = the target protein / the activity you follow
-  GREY   = the other proteins (contaminants), structure, de-emphasised text
-  BLUE   = apparatus (tubes, columns, beakers, beads, the cuvette) and the enzyme in the assay
-  GREEN  = specific activity / purity rising, a control that passes
-  RED    = yield / total activity falling, the pitfall
-  TEAL   = salt
-  ORANGE = a ligand or bait only the target recognizes (and its free competitor)
-  PURPLE = the partner protein (arrestin)
-  GOLD   = dates and the closing rule
-"""
 import numpy as np
-from bp_style import *  # noqa: F401,F403
+from bp_parts import *
+from bp_ladder import HopLadder
 
-PURPLE = "#B58CD9"
-ORANGE = "#F29E4C"
-TEALS = "#3FB8C0"
-GREYS = ["#8B93A1", "#6F7787", "#A3AAB6", "#5E6676"]
+# Concept colour constants (strictly following the COLOUR MAP above)
+C_TARGET = "#3FB8C0"   # TEAL
+C_OTHER  = "#9AA0A6"   # GRAY
+C_BEAD   = "#F2F4F7"   # WHITE
+C_LIQUID = "#58C4DD"   # BLUE
+C_CHARGE = "#F48C06"   # ORANGE
+C_BAIT   = "#D4A843"   # GOLD
+C_ASSAY  = "#E84393"   # MAGENTA
+C_SA     = "#5CD68D"   # GREEN
+C_HELPER = "#8E6CEF"   # PURPLE
+C_WARN   = "#EF5350"   # RED
 
-
-# ---------------------------------------------------------------------------------------------
-# helpers
-# ---------------------------------------------------------------------------------------------
-def lab(text, size=24, color=GREY, **kw):
-    return T(text, size, color, **kw)
-
-
-def arr(a, b, color=GREY, w=5, tip=0.2):
-    return Arrow([a[0], a[1], 0], [b[0], b[1], 0], buff=0.0, color=color, stroke_width=w, tip_length=tip,
-                 max_tip_length_to_length_ratio=0.45, max_stroke_width_to_length_ratio=12)
+LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
 
 
-def poly(pts, color=YELLOW, w=5):
-    m = VMobject()
-    m.set_points_as_corners([np.array([p[0], p[1], 0.0]) for p in pts])
-    m.set_stroke(color, w)
+# ------------------------------------------------------------------ shared helpers
+def target_protein(height=0.28, color=C_TARGET, stroke_width=1.8):
+    """Fixed rounded bean/notched shape representing one target protein molecule."""
+    pts = [
+        (-0.55,  0.10), (-0.42,  0.32), (-0.08,  0.36), ( 0.25,  0.32),
+        ( 0.52,  0.18), ( 0.58, -0.04), ( 0.44, -0.26), ( 0.22, -0.32),
+        ( 0.14, -0.16), ( 0.00, -0.12), (-0.14, -0.16), (-0.22, -0.32),
+        (-0.46, -0.24), (-0.58, -0.06),
+    ]
+    p = Polygon(*[[x, y, 0] for x, y in pts],
+                color=color, fill_color=color, fill_opacity=0.92,
+                stroke_color=WHITE, stroke_width=stroke_width)
+    p.round_corners(radius=0.08)
+    p.set_height(height)
+    p.layout_ok = True
+    return p
+
+
+def other_protein(radius=0.12, seed=0, shape=None, color=C_OTHER):
+    """Generic other protein shape of varied neutral silhouette."""
+    if shape is None:
+        shape = seed % 3
+    if shape == 0:
+        m = Circle(radius=radius, fill_color=color, fill_opacity=0.80,
+                   stroke_color="#C5CBD1", stroke_width=1.2)
+    elif shape == 1:
+        m = RoundedRectangle(width=radius * 2.1, height=radius * 1.45,
+                             corner_radius=radius * 0.45,
+                             fill_color=color, fill_opacity=0.80,
+                             stroke_color="#C5CBD1", stroke_width=1.2)
+    else:
+        m = RegularPolygon(n=5, radius=radius * 1.08,
+                           fill_color=color, fill_opacity=0.80,
+                           stroke_color="#C5CBD1", stroke_width=1.2)
+    m.layout_ok = True
     return m
 
 
-def dot(x, y, r=0.1, color=GREY, op=0.9):
-    return Circle(radius=r, stroke_width=0, fill_color=color, fill_opacity=op).move_to([x, y, 0])
+def charge_badge(sign="+", radius=0.095, color=C_CHARGE):
+    """Small circular ORANGE charge mark ('+' or '−')."""
+    c = Circle(radius=radius, fill_color=color, fill_opacity=1.0,
+               stroke_color=BG, stroke_width=1.0)
+    if sign == "+":
+        sym = VGroup(
+            Line(LEFT * radius * 0.55, RIGHT * radius * 0.55, color=BG, stroke_width=2.2),
+            Line(DOWN * radius * 0.55, UP * radius * 0.55, color=BG, stroke_width=2.2),
+        )
+    else:
+        sym = Line(LEFT * radius * 0.55, RIGHT * radius * 0.55, color=BG, stroke_width=2.2)
+    g = VGroup(c, sym)
+    g.layout_ok = True
+    return g
 
 
-def crowd(n, x0, x1, y0, y1, seed, r=0.1):
-    """n grey dots in a box (a mixture of many kinds: several greys)."""
-    rng = np.random.RandomState(seed)
-    return VGroup(*[dot(rng.uniform(x0, x1), rng.uniform(y0, y1), r, GREYS[i % 4], 0.85) for i in range(n)])
+def salt_ion(radius=0.068):
+    """Tiny free-floating ORANGE dot carrying '+' for salt ions."""
+    c = Circle(radius=radius, fill_color=C_CHARGE, fill_opacity=0.95,
+               stroke_color="#FFD166", stroke_width=1.0)
+    plus = VGroup(
+        Line(LEFT * radius * 0.52, RIGHT * radius * 0.52, color=BG, stroke_width=1.8),
+        Line(DOWN * radius * 0.52, UP * radius * 0.52, color=BG, stroke_width=1.8),
+    )
+    g = VGroup(c, plus)
+    g.layout_ok = True
+    return g
 
 
-def tube(cx, cy, w=1.0, h=2.2, fill=GREY, level=0.75, fop=0.18):
-    """Open-top tube: outline + liquid. Returns VGroup(outline, liquid)."""
-    out = VGroup(Line([cx - w / 2, cy + h / 2, 0], [cx - w / 2, cy - h / 2, 0], color=BLUE, stroke_width=4),
-                 Line([cx - w / 2, cy - h / 2, 0], [cx + w / 2, cy - h / 2, 0], color=BLUE, stroke_width=4),
-                 Line([cx + w / 2, cy - h / 2, 0], [cx + w / 2, cy + h / 2, 0], color=BLUE, stroke_width=4))
-    liq = Rectangle(width=w - 0.08, height=h * level, stroke_width=0, fill_color=fill, fill_opacity=fop)
-    liq.move_to([cx, cy - h / 2 + h * level / 2 + 0.02, 0])
-    return VGroup(out, liq)
+def bait_cup(size=0.14, color=C_BAIT):
+    """Small GOLD cup-shaped bait site attached to a bead."""
+    arc = Arc(radius=size, start_angle=PI * 0.15, angle=PI * 0.7,
+              color=color, stroke_width=4.0)
+    arc.rotate(PI)
+    arc.layout_ok = True
+    return arc
 
 
-def panel_title(text, color=TEXT, size=26):
-    return T(text, size, color, weight=BOLD)
+def free_bait(size=0.10, color=C_BAIT):
+    """Loose GOLD bait piece flowing in solution."""
+    d = Dot(radius=size, color=color, stroke_color="#FFF3B0", stroke_width=1.4)
+    d.layout_ok = True
+    return d
 
 
-def bar(x, y, w, h, frac, color, outline=GREY):
-    """Horizontal bar: dashed outline (full) + fill to frac. Returns (outline, fill)."""
-    o = Rectangle(width=w, height=h, stroke_color=outline, stroke_width=2, fill_opacity=0)
-    o.move_to([x + w / 2, y, 0])
-    f = Rectangle(width=max(w * frac, 0.02), height=h, stroke_width=0, fill_color=color, fill_opacity=0.9)
-    f.move_to([x + max(w * frac, 0.02) / 2, y, 0])
-    return o, f
+def glass_column(center=ORIGIN, width=2.3, height=4.4):
+    """Tall glass chromatography column centered at `center`."""
+    cx, cy = center[0], center[1]
+    hw, hh = width / 2, height / 2
+    neck_w = 0.28
+    neck_h = 0.42
+    # Main liquid fill slightly inset
+    liq = Rectangle(width=width - 0.10, height=height - 0.20,
+                    fill_color=C_LIQUID, fill_opacity=0.28, stroke_width=0)
+    liq.move_to([cx, cy + 0.02, 0])
+    # Glass outline with tapered funnel bottom
+    pts = [
+        [cx - hw - 0.14, cy + hh + 0.14, 0],
+        [cx - hw,        cy + hh,        0],
+        [cx - hw,        cy - hh + 0.35, 0],
+        [cx - neck_w / 2, cy - hh,       0],
+        [cx - neck_w / 2, cy - hh - neck_h, 0],
+    ]
+    pts_r = [
+        [cx + hw + 0.14, cy + hh + 0.14, 0],
+        [cx + hw,        cy + hh,        0],
+        [cx + hw,        cy - hh + 0.35, 0],
+        [cx + neck_w / 2, cy - hh,       0],
+        [cx + neck_w / 2, cy - hh - neck_h, 0],
+    ]
+    left_wall = VMobject(stroke_color=TEXT, stroke_width=3.2).set_points_as_corners(pts)
+    right_wall = VMobject(stroke_color=TEXT, stroke_width=3.2).set_points_as_corners(pts_r)
+    frit = Line([cx - hw + 0.08, cy - hh + 0.36, 0], [cx + hw - 0.08, cy - hh + 0.36, 0],
+                color=C_BEAD, stroke_width=3.0, stroke_opacity=0.55)
+    g = VGroup(liq, frit, left_wall, right_wall)
+    g.liq = liq
+    g.nozzle = np.array([cx, cy - hh - neck_h, 0])
+    g.top_y = cy + hh
+    g.bot_y = cy - hh + 0.38
+    g.inner_w = width - 0.25
+    g.layout_ok = True
+    return g
 
 
-class Score(VGroup):
-    """Scoreboard of two vertical bars: specific activity (green, rises) and total activity (red, falls)."""
+def make_beads(center=ORIGIN, col_w=2.1, col_h=3.6, rows=4, cols=3, radius=0.29,
+               mode="plain", seed=7):
+    """Packed WHITE beads inside the column.
+    mode: 'plain' | 'charge_neg' | 'porous' | 'bait'
+    """
+    cx, cy = center[0], center[1]
+    beads = VGroup()
+    centers = []
+    ys = np.linspace(cy - col_h / 2 + 0.55, cy + col_h / 2 - 0.55, rows)
+    for r, y in enumerate(ys):
+        n_c = cols if r % 2 == 0 else cols - 1
+        span = col_w - 0.65 if r % 2 == 0 else (col_w - 1.05)
+        xs = np.linspace(cx - span / 2, cx + span / 2, n_c) if n_c > 1 else [cx]
+        for x in xs:
+            pos = np.array([x, y, 0.0])
+            centers.append(pos)
+            body = Circle(radius=radius, fill_color=C_BEAD, fill_opacity=0.36,
+                          stroke_color=C_BEAD, stroke_width=2.6).move_to(pos)
+            b = VGroup(body)
+            if mode == "charge_neg":
+                for ang in (0.35, PI - 0.35, PI + 0.5, -0.5):
+                    m = charge_badge("−", radius=0.075).move_to(
+                        pos + radius * 0.92 * np.array([np.cos(ang), np.sin(ang), 0]))
+                    b.add(m)
+            elif mode == "porous":
+                # Open pores around the rim (curved channels inside the bead)
+                p1 = RoundedRectangle(width=radius * 0.72, height=radius * 0.32,
+                                      corner_radius=0.06, fill_color=C_LIQUID, fill_opacity=0.22,
+                                      stroke_color=C_BEAD, stroke_width=1.4).move_to(pos + LEFT * 0.06 + UP * 0.07)
+                p2 = RoundedRectangle(width=radius * 0.68, height=radius * 0.30,
+                                      corner_radius=0.06, fill_color=C_LIQUID, fill_opacity=0.22,
+                                      stroke_color=C_BEAD, stroke_width=1.4).move_to(pos + RIGHT * 0.07 + DOWN * 0.08)
+                b.add(p1, p2)
+            elif mode == "bait":
+                for ang in (PI * 0.15, PI * 0.85, -PI * 0.35):
+                    cup = bait_cup(size=0.105).move_to(
+                        pos + (radius + 0.05) * np.array([np.cos(ang), np.sin(ang), 0]))
+                    cup.rotate(ang - PI / 2)
+                    b.add(cup)
+            b.pos = pos
+            b.layout_ok = True
+            beads.add(b)
+    beads.centers = centers
+    beads.layout_ok = True
+    return beads
 
-    def __init__(self, cx, cy, h=3.0):
-        self.H = h
-        self.cx, self.cy = cx, cy
-        self.bw = 0.7
-        self.ox = [cx - 0.75, cx + 0.75]
-        base = cy - h / 2
-        self.base = base
-        self.outs = [Rectangle(width=self.bw, height=h, stroke_color=GREY, stroke_width=2, fill_opacity=0)
-                     .move_to([x, cy, 0]) for x in self.ox]
-        self.fs = [Rectangle(width=self.bw, height=0.1, stroke_width=0, fill_color=c, fill_opacity=0.9)
-                   for c in (GREEN, RED)]
-        self.l1 = T("specific", 22, GREEN).move_to([self.ox[0], base - 0.35, 0])
-        self.l1b = T("activity", 22, GREEN).move_to([self.ox[0], base - 0.65, 0])
-        self.l2 = T("total", 22, RED).move_to([self.ox[1], base - 0.35, 0])
-        self.l2b = T("activity", 22, RED).move_to([self.ox[1], base - 0.65, 0])
-        self.vals = [0.12, 1.0]
-        for f, x, v in zip(self.fs, self.ox, self.vals):
-            f.stretch_to_fit_height(h * v)
-            f.move_to([x, base + h * v / 2, 0])
-        super().__init__(*self.outs, *self.fs, self.l1, self.l1b, self.l2, self.l2b)
 
-    def to(self, sa, ta, rt=0.8):
-        """Animation setting specific / total activity heights (fractions of full)."""
-        anims = []
-        for f, x, v in zip(self.fs, self.ox, (sa, ta)):
-            g = Rectangle(width=self.bw, height=self.H * v, stroke_width=0, fill_color=f.get_fill_color(),
-                          fill_opacity=0.9).move_to([x, self.base + self.H * v / 2, 0])
-            anims.append(Transform(f, g))
-        return AnimationGroup(*anims, run_time=rt)
+def small_tube(width=0.58, height=1.18, liquid_frac=0.0, liquid_color=C_LIQUID,
+               stroke_color=TEXT, stroke_width=2.4):
+    """Small rounded-bottom test tube."""
+    hw = width / 2
+    r = hw
+    body_h = height - r
+    # U-shaped outline
+    arc = Arc(radius=r, start_angle=PI, angle=PI, stroke_color=stroke_color, stroke_width=stroke_width)
+    arc.move_to([0, -body_h / 2 - r / 2, 0])
+    l_line = Line(arc.get_start(), arc.get_start() + UP * body_h, color=stroke_color, stroke_width=stroke_width)
+    r_line = Line(arc.get_end(), arc.get_end() + UP * body_h, color=stroke_color, stroke_width=stroke_width)
+    rim = Line(l_line.get_end() + LEFT * 0.06, r_line.get_end() + RIGHT * 0.06,
+               color=stroke_color, stroke_width=stroke_width * 1.15)
+    g = VGroup(arc, l_line, r_line, rim)
+    if liquid_frac > 0:
+        fh = max(0.06, (height - 0.12) * liquid_frac)
+        liq = RoundedRectangle(width=width - 0.08, height=fh, corner_radius=min(hw - 0.04, fh / 2),
+                               fill_color=liquid_color, fill_opacity=0.42, stroke_width=0)
+        liq.move_to([0, arc.get_bottom()[1] + fh / 2 + 0.04, 0])
+        g.add(liq)
+        g.liq = liq
+    g.layout_ok = True
+    return g
 
 
-# ---------------------------------------------------------------------------------------------
-class S00Title(TitleCard):
-    LESSON = "Methods library"
-    TITLE = "Trading Yield for Purity"
+def level_badge(level_index, x=-5.88, y_bottom=1.88, spacing=0.36):
+    """Standard mini hop ladder badge inside x [-6.3, -3.6], y [1.7, 3.5].
+    Four rungs: Grade 7 (0, bottom), High school (1), College (2), Graduate (3, top).
+    """
+    half = 0.24
+    top_y = y_bottom + 3 * spacing
+    rails = VGroup(
+        Line([x - half, y_bottom - 0.12, 0], [x - half, top_y + 0.32, 0], color=TEXT, stroke_width=3.2),
+        Line([x + half, y_bottom - 0.12, 0], [x + half, top_y + 0.32, 0], color=TEXT, stroke_width=3.2),
+    )
+    rungs = VGroup(*[
+        Line([x - half, y_bottom + i * spacing, 0], [x + half, y_bottom + i * spacing, 0],
+             color=TEXT, stroke_width=4.0)
+        for i in range(4)
+    ])
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
+    gold = Line([x - half * 0.85, y_bottom + level_index * spacing, 0],
+                [x + half * 0.85, y_bottom + level_index * spacing, 0],
+                color=GOLD, stroke_width=5.5)
+    hm = hex_mascot(0.42)
+    hm.move_to([x, y_bottom + level_index * spacing + hm.height / 2 + 0.02, 0])
+    label = T(LEVEL_NAMES[level_index], size=28, color=GOLD, weight=BOLD)
+    label.move_to([x + half + 0.20, y_bottom + level_index * spacing + 0.02, 0], aligned_edge=LEFT)
+    for m in (rails, rungs, gold, hm, label):
+        m.layout_ok = True
+    g = VGroup(rails, rungs, gold, hm, label)
+    g.rails = rails
+    g.rungs = rungs
+    g.gold = gold
+    g.hex = hm
+    g.label = label
+    g.x = x
+    g.y_bottom = y_bottom
+    g.spacing = spacing
+    g.level_index = level_index
+    return g
 
 
-# ---------------------------------------------------------------------------------------------
-class S01Problem(SpokenScene):
-    """a cell's crowd of proteins pours into a tube; which one does the job; can it be held alone?"""
+def fill_tube_anim(tube, liquid_frac, liquid_color=C_LIQUID, stroke_color=None, stroke_width=None,
+                   opacity=0.42):
+    """Animate filling a small_tube without morphing its glass outline."""
+    arc = tube[0]
+    rim = tube[3]
+    width = arc.width
+    hw = width / 2
+    bottom_y = arc.get_bottom()[1]
+    top_y = rim.get_center()[1]
+    height = top_y - bottom_y
+    cx = arc.get_center()[0]
+    anims = []
+    if hasattr(tube, "liq") and tube.liq is not None:
+        anims.append(tube.liq.animate.set_fill(liquid_color, opacity=opacity))
+    else:
+        fh = max(0.06, (height - 0.12) * liquid_frac)
+        liq = RoundedRectangle(
+            width=width - 0.08,
+            height=fh,
+            corner_radius=min(hw - 0.04, fh / 2),
+            fill_color=liquid_color,
+            fill_opacity=opacity,
+            stroke_width=0,
+        )
+        liq.move_to([cx, bottom_y + fh / 2 + 0.04, 0])
+        liq.layout_ok = True
+        tube.liq = liq
+        anims.append(GrowFromEdge(liq, DOWN))
+    if stroke_color is not None:
+        for i in range(4):
+            sw = stroke_width if stroke_width is not None else tube[i].get_stroke_width()
+            if i == 3 and stroke_width is not None:
+                sw = stroke_width * 1.15
+            anims.append(tube[i].animate.set_stroke(color=stroke_color, width=sw))
+    return anims
 
+
+def hop_badge(scene, badge, new_index, run_time=0.60):
+    """Animate Hex hopping up one rung on the mini level badge and swap the level name."""
+    y_new = badge.y_bottom + new_index * badge.spacing
+    new_pos = np.array([badge.x, y_new + badge.hex.height / 2 + 0.02, 0])
+    new_lab = T(LEVEL_NAMES[new_index], size=28, color=GOLD, weight=BOLD)
+    new_lab.move_to([badge.x + 0.24 + 0.20, y_new + 0.02, 0], aligned_edge=LEFT)
+    new_lab.layout_ok = True
+    scene.play(
+        badge.hex.animate(path_arc=-0.9).move_to(new_pos),
+        badge.gold.animate.move_to([badge.x, y_new, 0]),
+        FadeOut(badge.label, run_time=run_time * 0.4),
+        run_time=run_time,
+        rate_func=smooth,
+    )
+    scene.play(FadeIn(new_lab), run_time=0.22, rate_func=smooth)
+    scene.play(
+        badge.hex.animate.shift(DOWN * 0.04),
+        run_time=0.18,
+        rate_func=there_and_back,
+    )
+    badge.label = new_lab
+    badge.level_index = new_index
+
+
+def scene_title(text, y=3.18, x=0.65, color=TEXT, size=32):
+    """Clear heading aligned right of the level badge area."""
+    t = T(text, size=size, color=color, weight=BOLD).move_to([x, y, 0])
+    return t
+
+
+def schematic_cell(center=ORIGIN, radius=2.65, stroke_color=TEXT):
+    """Rounded schematic cell membrane outline."""
+    cell = Ellipse(width=radius * 2.25, height=radius * 1.72,
+                   fill_color=C_LIQUID, fill_opacity=0.08,
+                   stroke_color=stroke_color, stroke_width=3.5).move_to(center)
+    cell.layout_ok = True
+    return cell
+
+
+def populate_cell(cell, n_other=44, n_target=8, seed=7):
+    """Create drifting GRAY proteins and TEAL targets inside `cell`."""
+    rng = np.random.default_rng(seed)
+    rx = cell.width * 0.42
+    ry = cell.height * 0.39
+    cx, cy = cell.get_center()[:2]
+    others = VGroup()
+    targets = VGroup()
+    for i in range(n_other):
+        ang = rng.uniform(0, TAU)
+        rad = np.sqrt(rng.uniform(0.05, 0.95))
+        p = other_protein(radius=rng.uniform(0.08, 0.16), seed=i)
+        p.move_to([cx + np.cos(ang) * rx * rad, cy + np.sin(ang) * ry * rad, 0])
+        p._vel = np.array([rng.uniform(-0.28, 0.28), rng.uniform(-0.22, 0.22), 0.0])
+        p._base_r = (rx, ry, cx, cy)
+        others.add(p)
+    for i in range(n_target):
+        ang = i * (TAU / n_target) + rng.uniform(-0.25, 0.25)
+        rad = rng.uniform(0.25, 0.78)
+        t = target_protein(height=0.28)
+        t.move_to([cx + np.cos(ang) * rx * rad, cy + np.sin(ang) * ry * rad, 0])
+        t._vel = np.array([rng.uniform(-0.22, 0.22), rng.uniform(-0.18, 0.18), 0.0])
+        t._base_r = (rx, ry, cx, cy)
+        targets.add(t)
+    return others, targets
+
+
+def attach_cell_drift(group):
+    """Attach bounded intracellular drift updater to proteins inside a cell."""
+    for m in group:
+        def drift(mob, dt):
+            rx, ry, cx, cy = mob._base_r
+            pos = mob.get_center() + mob._vel * dt
+            dx, dy = (pos[0] - cx) / rx, (pos[1] - cy) / ry
+            if dx * dx + dy * dy > 0.92:
+                mob._vel = -mob._vel
+                pos = mob.get_center() + mob._vel * dt
+            mob.move_to(pos)
+        m.add_updater(drift)
+
+
+# =============================================================================
+# S00: HOOK (Grade 7, no level badge per TASK.md override)
+# =============================================================================
+class S00G7Hook(SpokenScene):
     def construct(self):
-        rng = np.random.RandomState(4)
-        cell = Circle(radius=1.9, stroke_color=GREY, stroke_width=3, fill_color=GREY, fill_opacity=0.08).move_to([-4.3, 0.4, 0])
-        cell_lbl = lab("one cell", 26, GREY).next_to(cell, UP, buff=0.15)
-        n = 70
-        pos = []
-        for i in range(n):
-            while True:
-                x, y = rng.uniform(-1.5, 1.5), rng.uniform(-1.5, 1.5)
-                if x * x + y * y < 1.55 ** 2:
-                    break
-            pos.append((x, y))
-        cd = VGroup(*[dot(-4.3 + x, 0.4 + y, 0.1, GREYS[i % 4], 0.85) for i, (x, y) in enumerate(pos)])
+        cell = schematic_cell(center=[-0.55, -0.15, 0], radius=2.55)
+        others, targets = populate_cell(cell, n_other=48, n_target=8, seed=11)
+        attach_cell_drift(others)
+        attach_cell_drift(targets)
+        tag = scope_tag("schematic")
 
-        self.at("One human cell")
-        self.play(FadeIn(cell), FadeIn(cell_lbl), LaggedStart(*[FadeIn(d, scale=0.5) for d in cd], lag_ratio=0.02),
-                  run_time=1.6)
-        kinds = chip("about 10,000 kinds", GREY, 28).move_to([-4.3, -2.35, 0])
-        self.at("protein molecules")
-        self.play(FadeIn(kinds, shift=UP * 0.15), run_time=0.5)
+        # Start immediately with crowded cell visible and alive
+        self.add(cell, others, targets, tag)
 
-        # pour into the tube
-        t1 = tube(0.4, 0.0, w=1.9, h=3.2, level=0.8)
-        tl = lab("a tube", 26, BLUE).move_to([0.4, -2.35, 0])
-        self.at("You want one")
-        target = cd[17]
-        self.play(target.animate.set_color(YELLOW).scale(1.8).set_opacity(1.0), run_time=0.5)
-        self.play(Indicate(target, color=YELLOW, scale_factor=1.6), run_time=0.5)
-        self.at("Which molecule")
-        q = T("which molecule does this job?", 32, YELLOW, weight=BOLD).move_to([0.6, 3.25, 0])
-        self.play(FadeIn(q, shift=DOWN * 0.1), run_time=0.5)
-        # move the crowd into the tube (target loses its colour: it cannot be told apart)
-        new_pos = [(0.4 + rng.uniform(-0.8, 0.8), rng.uniform(-1.45, 0.9)) for _ in range(n)]
-        moves = []
-        for d, (x, y) in zip(cd, new_pos):
-            moves.append(d.animate.move_to([x, y, 0]))
-        moves[17] = target.animate.move_to([new_pos[17][0], new_pos[17][1], 0]).set_color(GREYS[1]).scale(1 / 1.8)
-        self.play(FadeIn(t1), FadeIn(tl), FadeOut(cell), FadeOut(cell_lbl), FadeOut(kinds),
-                  *moves, run_time=1.6)
-        tq = T("?", 54, YELLOW, weight=BOLD).move_to([2.0, 0.2, 0])
-        self.play(FadeIn(tq), run_time=0.3)
+        # Cue: "about" (10,000 kinds of protein)
+        self.at("about")
+        lab_count = T("about 10,000 kinds", size=34, color=TEXT, weight=BOLD)
+        lab_count.move_to([-0.55, 2.75, 0])
+        self.play(FadeIn(lab_count, shift=DOWN * 0.12), run_time=0.55)
 
-        self.at("hold it in a tube")
-        t2 = DashedVMobject(Rectangle(width=1.9, height=3.2, stroke_color=BLUE, stroke_width=4).move_to([4.9, 0.0, 0]), num_dashes=40)
-        free = T("alone, free of\neverything else?", 26, YELLOW).move_to([4.9, -2.6, 0])
-        arrow = arr([2.6, 0.0], [3.7, 0.0], GREY, 5, 0.2)
-        self.play(GrowArrow(arrow), Create(t2), FadeIn(free), run_time=0.9)
-
-        self.at("leading chemists")
-        self.play(FadeOut(q), run_time=0.3)
-        c1 = chip("1920s: enzymes are not proteins", RED, 26).move_to([-3.0, 3.25, 0])
-        self.play(FadeIn(c1, shift=DOWN * 0.15), run_time=0.6)
+        # Cue: "just one kind"
+        self.at("just one kind")
+        # Pause drift gently on targets while pulsing them together, slide in '?' tube
+        tube = small_tube(width=1.05, height=2.25, liquid_frac=0.0, stroke_color=TEXT, stroke_width=3.2)
+        qmark = T("?", size=56, color=C_TARGET, weight=BOLD).move_to(tube.get_center() + UP * 0.05)
+        q_grp = VGroup(tube, qmark).move_to([4.55, -0.15, 0])
+        q_arrow = Arrow(cell.get_right() + RIGHT * 0.15, q_grp.get_left() + LEFT * 0.15,
+                        color=C_TARGET, stroke_width=4.0, buff=0.08)
+        self.play(
+            FadeIn(q_grp, shift=LEFT * 0.45),
+            GrowArrow(q_arrow),
+            *[t.animate.scale(1.28) for t in targets],
+            run_time=0.55,
+        )
+        self.play(*[t.animate.scale(1 / 1.28) for t in targets], run_time=0.4)
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-class S02Assay(SpokenScene):
-    """the assay first (absorbance at 340 falls as the enzyme eats NADH), then homogenate spun at three speeds."""
+# =============================================================================
+# S01: TITLE CARD (2.0 s silent)
+# =============================================================================
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "Protein Purification and Column Chromatography"
 
+
+# =============================================================================
+# S02: GRADE 7 — SORTING MIXED BUTTONS (LEVEL BADGE: Grade 7)
+# =============================================================================
+class S02G7Sort(SpokenScene):
     def construct(self):
-        # ---------- assay
-        self.at("Start with an assay")
-        head = T("an assay: a way to detect it", 34, TEXT, weight=BOLD).move_to([0, 3.2, 0])
+        badge = level_badge(0)
+        tag = scope_tag("schematic")
+        self.add(badge, tag)
+
+        # Mixed jar of buttons at center
+        jar = RoundedRectangle(width=2.6, height=1.55, corner_radius=0.18,
+                               stroke_color=TEXT, stroke_width=3.0,
+                               fill_color=C_LIQUID, fill_opacity=0.10).move_to([-0.2, 1.35, 0])
+        jar_cap = Line(jar.get_top() + LEFT * 1.15, jar.get_top() + RIGHT * 1.15,
+                       color=BG, stroke_width=5.0)
+        rng = np.random.default_rng(21)
+        # 24 gray buttons + 8 teal buttons inside jar
+        buttons_g = VGroup()
+        buttons_t = VGroup()
+        for i in range(24):
+            b = other_protein(radius=0.115, seed=i)
+            b.move_to(jar.get_center() + np.array([rng.uniform(-1.05, 1.05), rng.uniform(-0.55, 0.55), 0]))
+            buttons_g.add(b)
+        for i in range(8):
+            t = target_protein(height=0.22)
+            t.move_to(jar.get_center() + np.array([rng.uniform(-0.95, 0.95), rng.uniform(-0.48, 0.48), 0]))
+            buttons_t.add(t)
+
+        # Subtle idle settling in jar while waiting
+        self.play(FadeIn(jar), FadeIn(jar_cap), FadeIn(buttons_g), FadeIn(buttons_t), run_time=0.6)
+
+        # Cue: "column chromatography"
+        self.at("column chromatography")
+        head = scene_title("column chromatography", y=3.12, x=0.95, color=C_TARGET, size=34)
         self.play(FadeIn(head, shift=DOWN * 0.1), run_time=0.5)
 
-        cuv = tube(-4.2, -0.2, w=1.3, h=2.6, fill=YELLOW, level=0.8, fop=0.35)
-        lamp = chip("light", GREY, 24).move_to([-6.0 + 0.0, -0.25, 0]).shift(LEFT * 0.0)
-        # lamp left of the cuvette, detector right
-        lamp.move_to([-6.1, -0.2, 0])
-        det = chip("detector", GREY, 24).move_to([-2.0, -0.2, 0])
-        beam1 = Line([-5.45, -0.2, 0], [-4.85, -0.2, 0], color=YELLOW, stroke_width=4)
-        beam2 = Line([-3.55, -0.2, 0], [-3.05, -0.2, 0], color=YELLOW, stroke_width=4)
-        cuv_lbl = lab("tube of extract", 24, BLUE).move_to([-4.2, -2.1, 0])
-        self.play(FadeIn(cuv), FadeIn(lamp), FadeIn(det), FadeIn(beam1), FadeIn(beam2), FadeIn(cuv_lbl), run_time=0.8)
+        # Cue: "one feature at a time"
+        self.at("one feature at a time")
+        chute1_l = Line([-0.65, 0.52, 0], [-1.35, -0.45, 0], color=TEXT, stroke_width=3.2)
+        chute1_r = Line([ 0.25, 0.52, 0], [ 0.95, -0.45, 0], color=TEXT, stroke_width=3.2)
+        chute1_m = Line([-0.20, 0.20, 0], [-0.20, -0.45, 0], color=GOLD, stroke_width=3.0)
+        chute1_lab = T("feature 1", size=26, color=GOLD, weight=BOLD).move_to([1.68, 0.30, 0])
+        keep_cup = small_tube(width=2.05, height=1.55, liquid_frac=0.0, stroke_color=C_TARGET, stroke_width=3.2)
+        keep_cup.move_to([-1.65, -1.65, 0])
+        disc_cup = small_tube(width=2.05, height=1.55, liquid_frac=0.0, stroke_color=C_OTHER, stroke_width=2.8)
+        disc_cup.move_to([1.25, -1.65, 0])
+        keep_lab = T("keep", size=26, color=C_TARGET, weight=BOLD).next_to(keep_cup, DOWN, buff=0.14)
+        disc_lab = T("discard", size=26, color=C_OTHER).next_to(disc_cup, DOWN, buff=0.14)
+        self.play(
+            Create(chute1_l), Create(chute1_r), Create(chute1_m),
+            FadeIn(chute1_lab),
+            FadeIn(keep_cup), FadeIn(disc_cup),
+            FadeIn(keep_lab), FadeIn(disc_lab),
+            run_time=0.8,
+        )
 
-        # axes for the trace
-        ax_o = np.array([0.0, -1.7])
-        ax_w, ax_h = 5.6, 3.4
-        xa = Line([ax_o[0], ax_o[1], 0], [ax_o[0] + ax_w, ax_o[1], 0], color=GREY, stroke_width=3)
-        ya = Line([ax_o[0], ax_o[1], 0], [ax_o[0], ax_o[1] + ax_h, 0], color=GREY, stroke_width=3)
-        xl = lab("time", 24, GREY).next_to(xa, DOWN, buff=0.12)
-        yl = lab("absorbance at 340 nm", 24, YELLOW).move_to([ax_o[0] + 2.9, ax_o[1] + ax_h + 0.35, 0])
-        ts = np.linspace(0, 1, 60)
-        curve = poly([[ax_o[0] + 0.15 + ax_w * 0.92 * t, ax_o[1] + 0.2 + (ax_h - 0.4) * np.exp(-3.0 * t)] for t in ts], YELLOW, 5)
+        # Cue: "each pass keeps most"
+        self.at("each pass keeps most")
+        # Pass 1: 16 GRAY -> discard, 8 GRAY -> keep; 1 TEAL -> discard, 7 TEAL -> keep
+        anims1 = []
+        keep_g1, keep_t1 = [], []
+        disc_g1, disc_t1 = [], []
+        for idx, b in enumerate(buttons_g):
+            if idx < 16:
+                dest = disc_cup.get_center() + np.array([rng.uniform(-0.68, 0.68), rng.uniform(-0.48, 0.28), 0])
+                disc_g1.append(b)
+            else:
+                dest = keep_cup.get_center() + np.array([rng.uniform(-0.62, 0.62), rng.uniform(-0.45, 0.28), 0])
+                keep_g1.append(b)
+            anims1.append(b.animate.move_to(dest))
+        for idx, t in enumerate(buttons_t):
+            if idx == 0:
+                dest = disc_cup.get_center() + np.array([0.18, 0.05, 0])
+                disc_t1.append(t)
+            else:
+                dest = keep_cup.get_center() + np.array([rng.uniform(-0.58, 0.58), rng.uniform(-0.42, 0.28), 0])
+                keep_t1.append(t)
+            anims1.append(t.animate.move_to(dest))
+        self.play(LaggedStart(*anims1, lag_ratio=0.04), run_time=1.85)
 
-        self.at("Lactate dehydrogenase")
-        ldh = chip("lactate dehydrogenase", BLUE, 24).move_to([-4.2, 2.6, 0])
-        self.play(FadeIn(ldh, shift=DOWN * 0.1), run_time=0.5)
-        self.at("consumes")
-        nadh = chip("NADH", YELLOW, 26).move_to([-4.2, 1.75, 0])
-        self.play(FadeIn(nadh, shift=DOWN * 0.1), run_time=0.5)
-        self.at("which absorbs light")
-        tag340 = lab("NADH absorbs light at 340 nm", 24, YELLOW).move_to([-3.9, -2.65, 0])
-        self.play(FadeOut(cuv_lbl), FadeIn(tag340), run_time=0.4)
-        self.at("at 340")
-        self.play(Create(xa), Create(ya), FadeIn(xl), FadeIn(yl), run_time=0.7)
-        self.at("does not")
-        nad = chip("NAD+", GREY, 26)
-        nad.move_to([-4.2, 1.75, 0])
-        self.play(Transform(nadh, nad), FadeIn(lab("NAD+ does not", 24, GREY).move_to([-1.9, 1.75, 0])), run_time=0.5)
-        self.at("so absorbance falls")
-        liq = cuv[1]
-        faded = liq.copy().set_fill(opacity=0.04)
-        self.play(Create(curve, run_time=1.6, rate_func=linear), Transform(liq, faded, run_time=1.6, rate_func=linear))
+        # Second pass: clear chute 1 completely before introducing chute 2
+        self.play(
+            FadeOut(chute1_l), FadeOut(chute1_r), FadeOut(chute1_m), FadeOut(chute1_lab),
+            FadeOut(jar), FadeOut(jar_cap), FadeOut(keep_lab),
+            run_time=0.35,
+        )
 
-        # ---------- homogenate and spins
-        self.at("Then break the cells")
-        self.play(*[FadeOut(m) for m in self.mobjects], run_time=0.5)
-        head2 = T("break the cells, then spin", 34, TEXT, weight=BOLD).move_to([0, 3.2, 0])
-        xs = [-5.1, -1.7, 1.7, 5.1]
-        h = 2.6
-        base_y = -0.4
-        tubes = []
-        lblx = []
-        spec = [("homogenate", None), ("gentle spin", "nuclei"), ("harder", "mitochondria"), ("harder still", "smallest vesicles")]
-        t0 = tube(xs[0], base_y, w=1.3, h=h, level=0.8, fop=0.2)
-        d0 = crowd(30, xs[0] - 0.5, xs[0] + 0.5, base_y - 1.0, base_y + 0.7, 9, 0.09)
-        l0 = lab("homogenate", 24, GREY).move_to([xs[0], base_y - h / 2 - 0.4, 0])
-        self.play(FadeIn(head2), FadeIn(t0), FadeIn(d0), FadeIn(l0), run_time=0.7)
+        # Lift keep_cup (with its buttons) up to become the new jar above chute 2
+        keep_shift = np.array([1.75, 1.35, 0]) - keep_cup.get_center()
+        disc_shift = np.array([0.30, -1.65, 0]) - disc_cup.get_center()
+        chute2_l = Line([1.30, 0.52, 0], [0.55, -0.45, 0], color=TEXT, stroke_width=3.2)
+        chute2_r = Line([2.20, 0.52, 0], [2.95, -0.45, 0], color=TEXT, stroke_width=3.2)
+        chute2_m = Line([1.75, 0.20, 0], [1.75, -0.45, 0], color=GOLD, stroke_width=3.0)
+        chute2_lab = T("feature 2", size=26, color=GOLD, weight=BOLD).move_to([3.65, 0.30, 0])
+        final_cup = small_tube(width=2.05, height=1.55, liquid_frac=0.0, stroke_color=C_TARGET, stroke_width=3.2)
+        final_cup.move_to([3.20, -1.65, 0])
+        final_lab = T("final cup", size=26, color=C_TARGET, weight=BOLD).next_to(final_cup, DOWN, buff=0.14)
+        self.play(
+            keep_cup.animate.shift(keep_shift),
+            *[b.animate.shift(keep_shift) for b in keep_g1],
+            *[t.animate.shift(keep_shift) for t in keep_t1],
+            disc_cup.animate.shift(disc_shift),
+            disc_lab.animate.shift(disc_shift),
+            *[b.animate.shift(disc_shift) for b in disc_g1],
+            *[t.animate.shift(disc_shift) for t in disc_t1],
+            run_time=0.65,
+        )
+        self.play(
+            Create(chute2_l), Create(chute2_r), Create(chute2_m),
+            FadeIn(chute2_lab),
+            FadeIn(final_cup), FadeIn(final_lab),
+            run_time=0.45,
+        )
 
-        def stage(i, pellet_name, dots_left):
-            tb = tube(xs[i], base_y, w=1.3, h=h, level=0.8, fop=0.2)
-            pel = Rectangle(width=1.2, height=0.28 + 0.0, stroke_width=0, fill_color=GREYS[1], fill_opacity=0.95)
-            pel.move_to([xs[i], base_y - h / 2 + 0.17, 0])
-            dd = crowd(dots_left, xs[i] - 0.5, xs[i] + 0.5, base_y - 0.7, base_y + 0.8, 20 + i, 0.09)
-            return tb, pel, dd
-
-        prev = (t0, d0, l0)
-        for i, (sp, nm) in enumerate(spec[1:], start=1):
-            phrase = {1: "A gentle spin", 2: "a harder one mitochondria", 3: "the smallest vesicles"}[i]
-            self.at(phrase)
-            tb, pel, dd = stage(i, nm, [22, 14, 8][i - 1])
-            a = arr([xs[i - 1] + 0.95, base_y], [xs[i] - 0.95, base_y], BLUE, 5, 0.2)
-            spl = lab(sp, 24, BLUE).move_to([(xs[i - 1] + xs[i]) / 2, base_y + 0.45, 0])
-            pl = lab(nm, 22, GREY)
-            pl.move_to([xs[i], base_y - h / 2 - 0.4, 0])
-            self.play(GrowArrow(a), FadeIn(spl), FadeIn(tb), FadeIn(dd), run_time=0.6)
-            self.play(FadeIn(pel, shift=DOWN * 0.1), FadeIn(pl), run_time=0.5)
-        self.wait(0.1)
+        # Pass 2: pour down through chute 2: 6 GRAY + 1 TEAL -> discard, 2 GRAY + 6 TEAL -> final cup
+        anims2 = []
+        for idx, b in enumerate(keep_g1):
+            if idx < 6:
+                dest = disc_cup.get_center() + np.array([rng.uniform(-0.62, 0.62), rng.uniform(-0.38, 0.35), 0])
+                mid = np.array([1.22, -0.15, 0])
+            else:
+                dest = final_cup.get_center() + np.array([rng.uniform(-0.52, 0.52), rng.uniform(-0.38, 0.22), 0])
+                mid = np.array([2.28, -0.15, 0])
+            p = VMobject().set_points_smoothly([b.get_center(), mid, dest])
+            anims2.append(MoveAlongPath(b, p, rate_func=smooth))
+        for idx, t in enumerate(keep_t1):
+            if idx == 0:
+                dest = disc_cup.get_center() + np.array([-0.22, 0.22, 0])
+                mid = np.array([1.22, -0.15, 0])
+            else:
+                dest = final_cup.get_center() + np.array([rng.uniform(-0.55, 0.55), rng.uniform(-0.42, 0.26), 0])
+                mid = np.array([2.28, -0.15, 0])
+            p = VMobject().set_points_smoothly([t.get_center(), mid, dest])
+            anims2.append(MoveAlongPath(t, p, rate_func=smooth))
+        self.play(LaggedStart(*anims2, lag_ratio=0.05), run_time=1.35)
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-class S03Size(SpokenScene):
-    """re-assay after each step; scoreboard; salt cut + dialysis; gel filtration (large first)."""
-
+# =============================================================================
+# S03: HIGH SCHOOL — ION EXCHANGE (LEVEL BADGE hops 0 → 1)
+# =============================================================================
+class S03HsCharge(SpokenScene):
     def construct(self):
-        sc = Score(5.4, -0.2, 3.2)
-        sc_head = lab("after each step", 24, TEXT).move_to([5.4, 2.1, 0])
-        CX = -2.3
+        badge = level_badge(0)  # Start at Grade 7, hop up on first words
+        tag = scope_tag("schematic")
+        self.add(badge, tag)
 
-        self.at("After each step")
-        self.play(FadeIn(sc), FadeIn(sc_head), run_time=0.7)
-        self.at("Specific activity is")
-        f_top = chip("units of activity", GREEN, 34)
-        f_bar = Line(LEFT * 2.6, RIGHT * 2.6, color=TEXT, stroke_width=4)
-        f_bot = chip("milligrams of total protein", GREY, 34)
-        frac = VGroup(f_top, f_bar, f_bot).arrange(DOWN, buff=0.3).move_to([-1.4, 0.2, 0])
-        f_lbl = lab("specific activity =", 30, GREEN).next_to(frac, UP, buff=0.35)
-        self.play(FadeIn(f_lbl), FadeIn(f_top, shift=DOWN * 0.1), Create(f_bar), run_time=0.7)
-        self.at("milligrams of total")
-        self.play(FadeIn(f_bot, shift=UP * 0.1), run_time=0.5)
-        self.at("It rises when")
-        self.play(sc.to(0.30, 0.82, 1.0))
-        # ----- salting out
-        self.at("Salting out uses solubility")
-        self.play(FadeOut(f_lbl), FadeOut(frac), run_time=0.3)
-        t = lab("salting out: solubility", 28, TEXT, weight=BOLD).move_to([CX, 2.3, 0])
-        bk = tube(CX, -0.3, w=3.0, h=2.9, level=0.82, fop=0.16)
-        rng = np.random.RandomState(31)
-        greys = [dot(CX + rng.uniform(-1.2, 1.2), -0.2 + rng.uniform(-0.9, 1.0), 0.1, GREYS[i % 4], 0.85) for i in range(26)]
-        targets = [dot(CX + rng.uniform(-1.0, 1.0), -0.2 + rng.uniform(-0.7, 0.9), 0.12, YELLOW, 1.0) for _ in range(4)]
-        self.play(FadeIn(t), FadeIn(bk), *[FadeIn(d) for d in greys + targets], run_time=0.7)
-        self.at("ammonium sulfate")
-        salt = VGroup(*[dot(CX + rng.uniform(-1.3, 1.3), 0.9 + rng.uniform(0.0, 0.8), 0.06, TEALS, 1.0) for _ in range(14)])
-        slab = lab("ammonium sulfate", 24, TEALS).move_to([CX + 3.0, 1.3, 0])
-        self.play(FadeIn(salt, shift=DOWN * 0.3), FadeIn(slab), run_time=0.6)
-        self.at("at different salt concentrations")
-        # target + a few greys sink and pack at the bottom (the cut)
-        drops = []
-        floor = -1.55
-        for k, d in enumerate(targets + greys[:5]):
-            drops.append(d.animate.move_to([CX - 0.7 + 0.3 * (k % 5), floor + 0.18 * (k // 5), 0]))
-        self.play(*drops, salt.animate.set_opacity(0.0), FadeOut(slab), run_time=1.2)
-        self.at("leaving many contaminants")
-        stay = lab("contaminants left behind", 24, GREY).move_to([CX, 1.75, 0])
-        self.play(FadeIn(stay), *[d.animate.shift(UP * 0.0) for d in greys[5:]], run_time=0.5)
-        self.play(sc.to(0.45, 0.70, 0.8))
-        self.play(*[FadeOut(m) for m in [t, bk, stay] + greys + targets], run_time=0.5)
-        # ----- gel filtration
-        self.at("Gel filtration uses size")
-        t_g = lab("gel filtration: size", 28, TEXT, weight=BOLD).move_to([CX, 2.3, 0])
-        col_w, col_h = 1.5, 3.3
-        col = Rectangle(width=col_w, height=col_h, stroke_color=BLUE, stroke_width=4, fill_color=BLUE, fill_opacity=0.07)
-        col.move_to([CX, -0.2, 0])
-        beads = VGroup()
-        for r in range(7):
-            for c in range(3):
-                bx = CX - 0.5 + c * 0.5 + (0.25 if r % 2 else 0.0)
-                if bx > CX + 0.72:
-                    continue
-                beads.add(Circle(radius=0.19, stroke_color=BLUE, stroke_width=2, fill_opacity=0).move_to([bx, 1.15 - r * 0.42, 0]))
-        top = -0.2 + col_h / 2
-        big = VGroup(*[dot(CX - 0.4 + 0.4 * i, top + 0.22, 0.17, YELLOW, 1.0) for i in range(3)])
-        small = VGroup(*[dot(CX - 0.4 + 0.4 * i, top + 0.22 + 0.4, 0.07, GREYS[0], 1.0) for i in range(3)])
-        self.play(FadeIn(t_g), FadeIn(col), FadeIn(beads), run_time=0.7)
-        self.at("Large proteins cannot enter")
-        lg_l = lab("large", 24, YELLOW).move_to([CX - 2.0, 1.2, 0])
-        sm_l = lab("small", 24, GREY).move_to([CX - 2.0, 0.65, 0])
-        self.play(FadeIn(big), FadeIn(small), FadeIn(lg_l), FadeIn(sm_l), run_time=0.5)
-        self.play(big.animate.shift(DOWN * 0.3), small.animate.shift(DOWN * 0.3), run_time=0.3)
-        self.at("so take the short path")
-        bottom = -0.2 - col_h / 2
-        pore_note = lab("pores: only small ones fit in", 22, GREY).move_to([CX + 3.0, 1.4, 0])
-        self.play(FadeIn(pore_note), big.animate.move_to([CX, bottom - 0.45, 0]), run_time=0.9)
-        first = lab("elute first", 24, YELLOW).move_to([CX + 2.0, bottom - 0.45, 0])
-        self.play(FadeIn(first), run_time=0.3)
-        self.at("Small ones come last")
-        self.play(small.animate.move_to([CX, bottom - 0.45, 0]), run_time=1.2)
-        lastl = lab("last", 24, GREY).move_to([CX - 1.5, bottom - 0.45, 0])
-        self.play(FadeIn(lastl), sc.to(0.65, 0.55, 0.8))
+        # Cue: "break open cells" — Hex hops from Grade 7 to High school
+        self.at("break open cells")
+        # Show cell on left splitting open while badge hops
+        cell_l = Arc(radius=1.05, start_angle=PI * 0.55, angle=PI * 0.9,
+                     color=TEXT, stroke_width=3.5).move_to([-4.6, -0.3, 0])
+        cell_r = Arc(radius=1.05, start_angle=-PI * 0.45, angle=PI * 0.9,
+                     color=TEXT, stroke_width=3.5).move_to([-4.2, -0.3, 0])
+        flask = RoundedRectangle(width=1.8, height=1.25, corner_radius=0.22,
+                                 fill_color=C_LIQUID, fill_opacity=0.28,
+                                 stroke_color=TEXT, stroke_width=2.8).move_to([-4.1, -1.7, 0])
+        spill_t = VGroup(*[target_protein(height=0.22).move_to([-4.35 + i * 0.26, -0.25 + (i % 2) * 0.2, 0])
+                           for i in range(4)])
+        spill_g = VGroup(*[other_protein(radius=0.09, seed=i).move_to([-4.6 + (i % 3) * 0.35, -0.45 + (i // 3) * 0.3, 0])
+                           for i in range(6)])
+        self.add(cell_l, cell_r, flask, spill_t, spill_g)
+        hop_badge(self, badge, 1, run_time=0.6)
+
+        # Split cell halves apart and spill proteins down into BLUE flask
+        self.play(
+            cell_l.animate.shift(LEFT * 0.35 + UP * 0.2).rotate(0.28),
+            cell_r.animate.shift(RIGHT * 0.35 + UP * 0.2).rotate(-0.28),
+            *[t.animate.move_to(flask.get_center() + np.array([-0.48 + i * 0.32, 0.05, 0]))
+              for i, t in enumerate(spill_t)],
+            *[g.animate.move_to(flask.get_center() + np.array([-0.55 + (i % 3) * 0.52, -0.25 + (i // 3) * 0.25, 0]))
+              for i, g in enumerate(spill_g)],
+            run_time=1.35,
+        )
+
+        # Cue: "pour it through a column"
+        self.at("pour it through a column")
+        col = glass_column(center=[0.1, 0.35, 0], width=2.45, height=4.4)
+        beads = make_beads(center=[0.1, 0.35, 0], col_w=2.25, col_h=3.6, rows=4, cols=3,
+                           radius=0.30, mode="plain")
+        self.play(
+            FadeOut(cell_l), FadeOut(cell_r),
+            FadeIn(col), FadeIn(beads),
+            flask.animate.move_to([-2.05, 2.75, 0]).rotate(-0.65),
+            spill_t.animate.move_to([0.1, 2.25, 0]),
+            spill_g.animate.move_to([0.1, 1.98, 0]),
+            run_time=1.35,
+        )
+
+        # Cue: "collecting drips in tubes"
+        self.at("collecting drips in tubes")
+        tube_xs = [-1.15, 0.1, 1.35]
+        tubes = VGroup(*[small_tube(width=0.62, height=1.18, liquid_frac=0.0).move_to([x, -2.65, 0])
+                         for x in tube_xs])
+        self.play(FadeIn(tubes), run_time=0.4)
+        for _ in range(2):
+            drop = Dot(radius=0.085, color=C_LIQUID).move_to(col.nozzle)
+            self.play(drop.animate.move_to([0.1, -2.35, 0]), run_time=0.65, rate_func=linear)
+            self.remove(drop)
+
+        # Cue: "ion exchange"
+        self.at("ion exchange")
+        head = scene_title("ion exchange", y=3.15, x=0.1, color=C_CHARGE, size=34)
+        neg_beads = make_beads(center=[0.1, 0.35, 0], col_w=2.25, col_h=3.6, rows=4, cols=3,
+                               radius=0.30, mode="charge_neg")
+        self.play(
+            FadeOut(flask),
+            FadeIn(head, shift=DOWN * 0.1),
+            Transform(beads, neg_beads),
+            run_time=0.7,
+        )
+
+        # Cue: "proteins stick"
+        self.at("proteins stick")
+        # Create (+) badges on TEAL targets and 2 GRAY proteins; remaining 4 GRAY wash out into tube 0
+        plus_targets = VGroup()
+        stick_pts = [
+            beads.centers[1] + UP * 0.34,
+            beads.centers[4] + RIGHT * 0.34,
+            beads.centers[6] + LEFT * 0.34,
+            beads.centers[8] + UP * 0.34,
+        ]
+        for i, t in enumerate(spill_t):
+            p = charge_badge("+", radius=0.07).move_to(t.get_center() + RIGHT * 0.14 + UP * 0.10)
+            plus_targets.add(p)
+        plus_grays = VGroup(
+            charge_badge("+", radius=0.07).move_to(spill_g[0].get_center() + UP * 0.10),
+            charge_badge("+", radius=0.07).move_to(spill_g[1].get_center() + UP * 0.10),
+        )
+        gray_stick_pts = [
+            beads.centers[2] + LEFT * 0.33,
+            beads.centers[7] + RIGHT * 0.33,
+        ]
+        # Attach charge badges for movement
+        t_charged = [VGroup(spill_t[i], plus_targets[i]) for i in range(4)]
+        g_charged = [VGroup(spill_g[0], plus_grays[0]), VGroup(spill_g[1], plus_grays[1])]
+        self.play(
+            *[FadeIn(pt) for pt in plus_targets],
+            *[FadeIn(pg) for pg in plus_grays],
+            run_time=0.35,
+        )
+        self.play(
+            *[tc.animate.move_to(stick_pts[i]) for i, tc in enumerate(t_charged)],
+            *[gc.animate.move_to(gray_stick_pts[i]) for i, gc in enumerate(g_charged)],
+            *[spill_g[i].animate.move_to([tube_xs[0] + (i - 3.5) * 0.10, -2.75 + (i % 2) * 0.15, 0])
+              for i in range(2, 6)],
+            *fill_tube_anim(tubes[0], 0.55, liquid_color=C_LIQUID),
+            run_time=1.35,
+        )
+
+        # Cue: "salt ions"
+        self.at("salt ions")
+        ions = VGroup(*[salt_ion(radius=0.064).move_to([0.1 + (i - 4.5) * 0.20, 2.35 + (i % 2) * 0.18, 0])
+                        for i in range(10)])
+        salt_lab = T("salt ions (+)", size=26, color=C_CHARGE, weight=BOLD).move_to([2.95, 1.55, 0])
+        self.play(FadeIn(ions, shift=DOWN * 0.2), FadeIn(salt_lab), run_time=0.45)
+
+        # Crowd onto beads and release stuck targets/gray into later tube (tube 2)
+        self.play(
+            *[ions[i].animate.move_to(beads.centers[i % len(beads.centers)] +
+                                      np.array([np.cos(i * 1.1), np.sin(i * 1.1), 0]) * 0.30)
+              for i in range(10)],
+            run_time=0.95,
+        )
+
+        # Cue: "releasing them"
+        self.at("releasing them")
+        enr_lab = T("partly enriched", size=26, color=C_TARGET, weight=BOLD).next_to(tubes[2], RIGHT, buff=0.22)
+        self.play(
+            *fill_tube_anim(tubes[2], 0.62, liquid_color=C_TARGET, stroke_color=C_TARGET, stroke_width=3.2),
+            *[tc.animate.move_to([tube_xs[2] + (i - 1.5) * 0.12, -2.78 + (i % 2) * 0.18, 0])
+              for i, tc in enumerate(t_charged)],
+            *[gc.animate.move_to([tube_xs[2] + (i - 0.5) * 0.16, -2.55, 0])
+              for i, gc in enumerate(g_charged)],
+            FadeIn(enr_lab, shift=LEFT * 0.15),
+            run_time=0.95,
+        )
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-class S04Charge(SpokenScene):
-    """ion exchange (opposites stick, salt releases), affinity (bait beads), then which column first."""
-
+# =============================================================================
+# S04: HIGH SCHOOL — GEL FILTRATION (carried column world)
+# =============================================================================
+class S04HsSize(SpokenScene):
     def construct(self):
-        # restore the scoreboard where S03 left it
-        sc2 = Score(5.6, 0.0, 3.2)
-        sc2.fs[0].stretch_to_fit_height(3.2 * 0.65).move_to([sc2.ox[0], sc2.base + 3.2 * 0.65 / 2, 0])
-        sc2.fs[1].stretch_to_fit_height(3.2 * 0.55).move_to([sc2.ox[1], sc2.base + 3.2 * 0.55 / 2, 0])
-        self.add(sc2)
-        sc = sc2
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        col = glass_column(center=[0.1, 0.35, 0], width=2.45, height=4.4)
+        beads = make_beads(center=[0.1, 0.35, 0], col_w=2.25, col_h=3.6, rows=4, cols=3,
+                           radius=0.31, mode="porous")
+        head = scene_title("gel filtration", y=3.15, x=0.1, color=C_LIQUID, size=34)
+        tube_xs = [-1.15, 0.1, 1.35]
+        tubes = VGroup(*[small_tube(width=0.62, height=1.18, liquid_frac=0.0).move_to([x, -2.65, 0])
+                         for x in tube_xs])
+        self.add(badge, tag, col, beads, head, tubes)
 
-        # ----- ion exchange: two small panels
-        self.at("Ion exchange uses charge")
-        h1 = lab("ion exchange: charge", 28, TEXT, weight=BOLD).move_to([-2.0, 3.2, 0])
-        self.play(FadeIn(h1), run_time=0.4)
+        # Large TEAL targets, 2 large GRAY, 4 small GRAY
+        big_t = VGroup(*[target_protein(height=0.32).move_to([-0.55 + i * 0.35, 2.35, 0]) for i in range(4)])
+        big_g = VGroup(*[other_protein(radius=0.15, seed=i).move_to([-0.35 + i * 0.7, 2.05, 0]) for i in range(2)])
+        small_g = VGroup(*[other_protein(radius=0.075, seed=i + 4).move_to([-0.6 + i * 0.4, 2.22, 0]) for i in range(4)])
+        self.add(big_t, big_g, small_g)
 
-        def bead_row(cx, cy, sign, color, n=5):
-            g = VGroup()
-            for i in range(n):
-                b = Circle(radius=0.26, stroke_color=BLUE, stroke_width=3, fill_color=BLUE, fill_opacity=0.12)
-                b.move_to([cx + (i - (n - 1) / 2) * 0.62, cy, 0])
-                s = T(sign, 26, color, weight=BOLD).move_to(b)
-                g.add(VGroup(b, s))
-            return g
+        # Labels on right side clear of column
+        lab_small = T("small: enters pores", size=26, color=C_OTHER).move_to([3.55, 0.85, 0])
+        lab_large = T("large: skips pores", size=26, color=C_TARGET, weight=BOLD).move_to([3.55, -0.05, 0])
 
-        PX = -4.2
-        QX = 0.1
-        beadsA = bead_row(PX, -1.6, "−", RED)
-        beadsB = bead_row(QX, -1.6, "+", GREEN)
-        self.play(FadeIn(beadsA), FadeIn(beadsB), run_time=0.6)
-        la = lab("negative beads", 22, BLUE).move_to([PX, -2.35, 0])
-        lb = lab("positive beads", 22, BLUE).move_to([QX, -2.35, 0])
-        self.play(FadeIn(la), FadeIn(lb), run_time=0.4)
-        self.at("opposite charges stick")
-        # a yellow net-positive protein flies to negative beads
-        pa = VGroup(dot(PX, 1.3, 0.24, YELLOW, 1.0), T("+", 26, BG, weight=BOLD).move_to([PX, 1.3, 0]))
-        self.play(FadeIn(pa), run_time=0.3)
-        self.play(pa.animate.move_to([PX + 0.0, -0.9, 0]), run_time=0.9)
-        self.at("Below its")
-        cA = chip("below pI: net positive", YELLOW, 22).move_to([PX, 2.2, 0])
-        exA = chip("cation exchanger", BLUE, 22).move_to([PX, -3.0, 0])
-        self.play(FadeIn(cA, shift=DOWN * 0.1), FadeIn(exA), run_time=0.5)
-        self.at("Above it")
-        pb = VGroup(dot(QX, 1.3, 0.24, YELLOW, 1.0), T("−", 26, BG, weight=BOLD).move_to([QX, 1.3, 0]))
-        self.play(FadeIn(pb), run_time=0.3)
-        self.play(pb.animate.move_to([QX, -0.9, 0]), run_time=0.9)
-        cB = chip("above pI: net negative", YELLOW, 22).move_to([QX, 2.2, 0])
-        exB = chip("anion exchanger", BLUE, 22).move_to([QX, -3.0, 0])
-        self.play(FadeIn(cB, shift=DOWN * 0.1), FadeIn(exB), run_time=0.5)
-        self.at("Raise the salt")
-        salt = VGroup(*[dot(PX - 1.2 + 0.5 * i, 0.4 + 0.15 * (i % 2), 0.07, TEALS, 1.0) for i in range(6)])
-        salt2 = salt.copy().shift(RIGHT * (QX - PX))
-        sl = lab("salt up, or shift the pH", 24, TEALS).move_to([-2.0, -0.2, 0])
-        self.play(FadeIn(salt), FadeIn(salt2), FadeIn(sl), run_time=0.5)
-        self.play(pa.animate.move_to([PX, 0.7, 0]), pb.animate.move_to([QX, 0.7, 0]), run_time=1.0)
-        self.play(sc.to(0.80, 0.42, 0.8))
+        # Cue: "wander in and out"
+        self.at("wander in and out")
+        self.play(FadeIn(lab_small), run_time=0.4)
+        # First phase: small proteins wander in and out of upper bead pores (staying inside column)
+        # Note: make_beads orders centers bottom-to-top: row0=[0,1,2], row1=[3,4], row2=[5,6,7], row3=[8,9]
+        top_row = [beads.centers[8], beads.centers[9]]
+        mid_hi_row = [beads.centers[5], beads.centers[6], beads.centers[7]]
+        mid_lo_row = [beads.centers[3], beads.centers[4]]
+        bot_row = [beads.centers[0], beads.centers[1], beads.centers[2]]
+        wander_mid_pts = []
+        upper_detours = []
+        for i, sg in enumerate(small_g):
+            b0 = top_row[i % len(top_row)]
+            b1 = mid_hi_row[i % len(mid_hi_row)]
+            p_in = b1 + LEFT * 0.06
+            p_out = b1 + RIGHT * 0.16 + DOWN * 0.18
+            upper_path = VMobject().set_points_smoothly([
+                sg.get_center(),
+                b0 + LEFT * 0.24 + UP * 0.18,
+                b0 + RIGHT * 0.04,
+                b0 + LEFT * 0.20 + DOWN * 0.16,
+                b1 + UP * 0.18,
+                p_in,
+                p_out,
+            ])
+            wander_mid_pts.append(p_out)
+            upper_detours.append(MoveAlongPath(sg, upper_path, rate_func=linear))
+        self.play(*upper_detours, run_time=2.2)
 
-        # ----- affinity
-        self.at("Affinity uses beads")
-        self.play(*[FadeOut(m) for m in [h1, beadsA, beadsB, la, lb, pa, pb, cA, cB, exA, exB, salt, salt2, sl]], run_time=0.5)
-        h2 = lab("affinity: what only the target recognizes", 28, TEXT, weight=BOLD).move_to([-1.0, 3.2, 0])
-        col = Rectangle(width=1.7, height=3.4, stroke_color=BLUE, stroke_width=4, fill_color=BLUE, fill_opacity=0.07).move_to([-1.0, -0.1, 0])
-        bait = VGroup()
-        for r in range(6):
-            for c in range(3):
-                bx = -1.5 + c * 0.5 + (0.22 if r % 2 else 0.0)
-                by = 1.2 - r * 0.5
-                b = Circle(radius=0.2, stroke_color=BLUE, stroke_width=2, fill_opacity=0).move_to([bx, by, 0])
-                k = Square(side_length=0.12, stroke_width=0, fill_color=ORANGE, fill_opacity=1.0).move_to([bx, by + 0.24, 0])
-                bait.add(VGroup(b, k))
-        self.play(FadeIn(h2), FadeIn(col), FadeIn(bait), run_time=0.7)
-        bl = lab("bait", 24, ORANGE).move_to([-3.2, 1.0, 0])
-        self.play(FadeIn(bl))
-        self.at("The target binds")
-        tgt = VGroup(*[dot(-1.5 + 0.5 * i, 2.35, 0.14, YELLOW, 1.0) for i in range(3)])
-        gry = VGroup(*[dot(-1.5 + 0.5 * i + 0.25, 2.75, 0.1, GREYS[i % 4], 0.9) for i in range(3)] +
-                     [dot(-1.5 + 0.5 * i, 2.75, 0.1, GREYS[(i + 2) % 4], 0.9) for i in range(3)])
-        self.play(FadeIn(tgt), FadeIn(gry), run_time=0.4)
-        self.play(tgt.animate.move_to([-1.0, 0.45, 0]).arrange(RIGHT, buff=0.5).move_to([-1.0, 0.45, 0]), run_time=0.7)
-        self.at("the rest flows through")
-        self.play(gry.animate.move_to([-1.0, -3.3, 0]).arrange(RIGHT, buff=0.12).move_to([-1.0, -3.35, 0]), run_time=0.9)
-        thru = lab("flows through", 24, GREY).move_to([2.2, -3.0, 0])
-        self.play(FadeIn(thru), run_time=0.3)
-        self.at("free ligand displaces it")
-        free = VGroup(*[Square(side_length=0.14, stroke_width=0, fill_color=ORANGE, fill_opacity=1.0).move_to([-1.0 - 0.6 + 0.4 * i, 2.5, 0])
-                        for i in range(4)])
-        fl = lab("free ligand", 24, ORANGE).move_to([2.2, 2.3, 0])
-        self.play(FadeIn(free), FadeIn(fl), run_time=0.4)
-        self.play(free.animate.move_to([-1.0, 0.5, 0]), run_time=0.5)
-        self.play(tgt.animate.move_to([-1.0, -2.1, 0]), FadeOut(free), run_time=0.7)
-        self.play(sc.to(0.92, 0.30, 0.8))
+        # Cue: "large ones skip"
+        self.at("large ones skip")
+        self.play(FadeIn(lab_large), run_time=0.3)
+        fast_anims = []
+        for i, bt in enumerate(big_t):
+            path = VMobject().set_points_smoothly([
+                bt.get_center(),
+                [0.1 + (-0.85 if i % 2 == 0 else 0.85), 1.0, 0],
+                [0.1 + (-0.85 if i % 2 == 0 else 0.85), -0.5, 0],
+                [tube_xs[0] + (i - 1.5) * 0.10, -2.65 + (i % 2) * 0.14, 0],
+            ])
+            fast_anims.append(MoveAlongPath(bt, path, rate_func=smooth))
+        for i, bg in enumerate(big_g):
+            path = VMobject().set_points_smoothly([
+                bg.get_center(),
+                [0.1 + (-0.78 if i == 0 else 0.78), 0.8, 0],
+                [0.1 + (-0.78 if i == 0 else 0.78), -0.7, 0],
+                [tube_xs[0] + (i - 0.5) * 0.16, -2.42, 0],
+            ])
+            fast_anims.append(MoveAlongPath(bg, path, rate_func=smooth))
+        # Large ones exit FIRST into tubes[0]
+        early_lab = T("exits first", size=26, color=C_TARGET, weight=BOLD).next_to(tubes[0], LEFT, buff=0.22)
+        self.play(
+            *fast_anims,
+            *fill_tube_anim(tubes[0], 0.62, liquid_color=C_TARGET, stroke_color=C_TARGET, stroke_width=3.2),
+            run_time=1.35,
+        )
+        self.play(FadeIn(early_lab, shift=RIGHT * 0.12), run_time=0.35)
 
-        # ----- which column first
-        self.at("If you know a binding partner")
-        self.play(*[FadeOut(m) for m in [h2, col, bait, bl, tgt, gry, thru, fl, sc]], run_time=0.6)
-        hh = lab("which column first?", 34, TEXT, weight=BOLD).move_to([0, 1.8, 0])
-        rows = [("you know a binding partner", "affinity", ORANGE)]
-        grp = []
-        for i, (know, col_, c) in enumerate(rows):
-            k = chip(know, GREY, 28)
-            a = arr([0, 0], [1.2, 0], GREY, 5, 0.2)
-            r = chip(col_, c, 30)
-            row = VGroup(k, a, r).arrange(RIGHT, buff=0.35)
-            row.move_to([0, 1.3 - i * 1.5, 0])
-            grp.append(row)
-        grp[0].move_to([0, 0.3, 0])
-        self.play(FadeIn(hh), FadeIn(grp[0], shift=RIGHT * 0.2), run_time=0.8)
+        # Small proteins finally exit LATER into tubes[2]
+        late_detours = []
+        for i, sg in enumerate(small_g):
+            b2 = mid_lo_row[i % len(mid_lo_row)]
+            b3 = bot_row[i % len(bot_row)]
+            late_path = VMobject().set_points_smoothly([
+                wander_mid_pts[i],
+                b2 + RIGHT * 0.04,
+                b2 + LEFT * 0.18 + DOWN * 0.16,
+                b3 + RIGHT * 0.02,
+                b3 + DOWN * 0.22,
+                [tube_xs[2] + (i - 1.5) * 0.10, -2.65, 0],
+            ])
+            late_detours.append(MoveAlongPath(sg, late_path, rate_func=linear))
+        self.play(
+            *late_detours,
+            *fill_tube_anim(tubes[2], 0.48, liquid_color=C_LIQUID),
+            run_time=1.25,
+        )
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-class S05Table(SpokenScene):
-    """an idealised purification table, then the real Benovic run."""
-
+# =============================================================================
+# S05: HIGH SCHOOL — AFFINITY CHROMATOGRAPHY (carried column world)
+# =============================================================================
+class S05HsAffinity(SpokenScene):
     def construct(self):
-        self.at("Read the purification table")
-        head = T("the purification table", 34, TEXT, weight=BOLD).move_to([0, 3.25, 0])
-        tag = chip("Idealised example", GOLD, 24).move_to([4.7, 3.25, 0])
-        self.play(FadeIn(head), FadeIn(tag), run_time=0.5)
-        cx = [-2.4, 1.2, 4.4]
-        colh = ["total protein", "total activity", "specific activity"]
-        colc = [GREY, RED, GREEN]
-        hdrs = [lab(t, 24, c).move_to([x, 2.4, 0]) for t, c, x in zip(colh, colc, cx)]
-        ry = [1.3, -0.1, -1.5]
-        rl = [lab("crude extract", 24, TEXT), lab("later steps", 24, TEXT), lab("final step", 24, TEXT)]
-        for r, y in zip(rl, ry):
-            r.move_to([-5.7 + r.width / 2, y, 0])
-        hl = Line([-6.3, 2.0, 0], [6.3, 2.0, 0], color=GREY, stroke_width=2)
-        self.play(Create(hl), *[FadeIn(h) for h in hdrs], FadeIn(rl[0]), FadeIn(rl[1]), FadeIn(rl[2]), run_time=0.8)
-        # total protein / total activity bars; specific activity numbers
-        Wb = 2.2
-        fr_p = [1.0, 0.45, 0.12]
-        fr_a = [1.0, 0.62, 0.33]
-        bp, ba = [], []
-        for i, y in enumerate(ry):
-            o1, f1 = bar(cx[0] - Wb / 2, y, Wb, 0.34, fr_p[i], GREY)
-            o2, f2 = bar(cx[1] - Wb / 2, y, Wb, 0.34, fr_a[i], RED)
-            bp.append(VGroup(o1, f1))
-            ba.append(VGroup(o2, f2))
-        self.at("both fall")
-        self.play(FadeIn(bp[0]), FadeIn(ba[0]), run_time=0.4)
-        self.play(FadeIn(bp[1]), FadeIn(ba[1]), FadeIn(bp[2]), FadeIn(ba[2]), run_time=0.7)
-        pct = M("100%", 24, BG, weight=BOLD).move_to([cx[1], ry[0], 0])
-        self.play(FadeIn(pct), run_time=0.2)
-        self.at("some enzyme with it")
-        lost = lab("protein lost, and some enzyme with it", 24, RED).move_to([0.0, -2.35, 0])
-        self.play(FadeIn(lost, shift=UP * 0.1), run_time=0.5)
-        self.at("Specific activity should rise")
-        s0 = M("10 units/mg", 26, GREEN).move_to([cx[2], ry[0], 0])
-        s1 = M("···", 30, GREEN).move_to([cx[2], ry[1], 0])
-        s2 = M("30,000 units/mg", 26, GREEN).move_to([cx[2], ry[2], 0])
-        self.play(FadeOut(lost), FadeIn(s0), run_time=0.4)
-        self.play(FadeIn(s1), FadeIn(s2), run_time=0.5)
-        self.at("fold purification")
-        ex1 = chip("10 → 30,000 units/mg: 3,000-fold", GREEN, 26).move_to([0, -3.0, 0])
-        self.play(FadeIn(ex1, shift=UP * 0.1), run_time=0.6)
-        self.at("roughly a third")
-        ex2 = chip("last row: yield about a third", RED, 24).move_to([1.2, -2.2, 0])
-        self.play(FadeOut(ex1), FadeIn(ex2), run_time=0.5)
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        col = glass_column(center=[0.1, 0.35, 0], width=2.45, height=4.4)
+        beads = make_beads(center=[0.1, 0.35, 0], col_w=2.25, col_h=3.6, rows=4, cols=3,
+                           radius=0.30, mode="bait")
+        head = scene_title("affinity chromatography", y=3.15, x=0.45, color=C_BAIT, size=32)
+        waste = small_tube(width=1.05, height=1.12, liquid_frac=0.0, stroke_color=C_OTHER).move_to([-1.45, -2.65, 0])
+        waste_lab = T("waste", size=24, color=C_OTHER).next_to(waste, LEFT, buff=0.18)
+        coll = small_tube(width=0.72, height=1.18, liquid_frac=0.0, stroke_color=C_TARGET, stroke_width=3.0).move_to([1.35, -2.65, 0])
+        coll_lab = T("target tube", size=24, color=C_TARGET, weight=BOLD).next_to(coll, RIGHT, buff=0.18)
+        self.add(badge, tag, col, beads, head, waste, waste_lab, coll, coll_lab)
 
-        # ----- real case
-        self.at("real run")
-        self.play(*[FadeOut(m) for m in self.mobjects], run_time=0.6)
-        h2 = T("the real case", 34, TEXT, weight=BOLD).move_to([-3.8, 3.25, 0])
-        src = chip("Benovic 1987", GOLD, 24).move_to([3.0, 3.25, 0])
-        self.play(FadeIn(h2), FadeIn(src), run_time=0.5)
-        names = ["gel filtration", "DEAE-Sephacel", "CM-Fractogel", "hydroxylapatite"]
-        chips = [chip(n, BLUE, 24) for n in names]
-        row = VGroup(*chips).arrange(RIGHT, buff=0.35).move_to([0, 1.6, 0])
-        fit(row, 12.4)
-        self.at("four columns gave")
-        self.play(LaggedStart(*[FadeIn(c, shift=DOWN * 0.1) for c in chips], lag_ratio=0.2), run_time=0.45)
-        # bars: fold and recovery
-        fo, ff = bar(-2.6, -0.2, 5.2, 0.45, 0.02, GREEN)
-        ro, rf = bar(-2.6, -1.55, 5.2, 0.45, 1.0, RED)
-        fl = lab("fold purification", 24, GREEN).move_to([0, 0.4, 0])
-        rl2 = lab("activity recovered", 24, RED).move_to([0, -0.95, 0])
-        self.play(FadeIn(fo), FadeIn(ff), FadeIn(ro), FadeIn(rf), FadeIn(fl), FadeIn(rl2), run_time=0.2)
-        self.at("columns gave about")
-        f_new = Rectangle(width=5.2, height=0.45, stroke_width=0, fill_color=GREEN, fill_opacity=0.9).move_to([0, -0.2, 0])
-        self.play(Transform(ff, f_new), run_time=0.6)
-        f_lab2 = M("~20,000-fold", 30, BG, weight=BOLD).move_to([0, -0.2, 0])
-        self.play(FadeIn(f_lab2), run_time=0.3)
-        self.at("with 12")
-        r_new = Rectangle(width=5.2 * 0.12, height=0.45, stroke_width=0, fill_color=RED, fill_opacity=0.9).move_to([-2.6 + 5.2 * 0.06, -1.55, 0])
-        r_lab = M("12%", 30, RED).move_to([0, -2.2, 0])
-        self.play(Transform(rf, r_new), FadeIn(r_lab), run_time=1.0)
+        targets = VGroup(*[target_protein(height=0.28).move_to([-0.45 + i * 0.34, 2.35, 0]) for i in range(4)])
+        grays = VGroup(*[other_protein(radius=0.12, seed=i).move_to([-0.5 + i * 0.36, 2.08, 0]) for i in range(4)])
+        self.add(targets, grays)
+
+        # Cue: "grips better"
+        self.at("grips better")
+        grip_pts = [
+            beads.centers[1] + UP * 0.36,
+            beads.centers[4] + RIGHT * 0.36,
+            beads.centers[6] + LEFT * 0.36,
+            beads.centers[8] + UP * 0.36,
+        ]
+        # One gray lingers loosely on bead 2
+        linger_pt = beads.centers[2] + RIGHT * 0.36
+        self.play(
+            *[targets[i].animate.move_to(grip_pts[i]) for i in range(4)],
+            grays[0].animate.move_to(linger_pt),
+            run_time=1.0,
+        )
+
+        # Cue: "others wash past"
+        self.at("others wash past")
+        self.play(
+            *[grays[i].animate.move_to([-1.45 + (i - 2) * 0.22, -2.72, 0]) for i in range(1, 4)],
+            *fill_tube_anim(waste, 0.58, liquid_color=C_LIQUID, stroke_color=C_OTHER),
+            run_time=1.0,
+        )
+        # Lingering gray washes off too
+        self.play(grays[0].animate.move_to([-1.25, -2.48, 0]), run_time=0.65)
+
+        # Cue: "free bait"
+        self.at("free bait")
+        baits = VGroup(*[free_bait(size=0.095).move_to([-0.4 + i * 0.32, 2.40, 0]) for i in range(4)])
+        bait_lab = T("free bait", size=26, color=C_BAIT, weight=BOLD).move_to([3.05, 1.45, 0])
+        self.play(FadeIn(baits, shift=DOWN * 0.2), FadeIn(bait_lab), run_time=0.4)
+        self.play(*[baits[i].animate.move_to(grip_pts[i] + DOWN * 0.08) for i in range(4)], run_time=0.85)
+
+        # Cue: "releasing it"
+        self.at("releasing it")
+        self.play(
+            *fill_tube_anim(coll, 0.64, liquid_color=C_TARGET, stroke_color=C_TARGET, stroke_width=3.2),
+            *[VGroup(targets[i], baits[i]).animate.move_to([1.35 + (i - 1.5) * 0.13, -2.72 + (i % 2) * 0.16, 0])
+              for i in range(4)],
+            run_time=1.1,
+        )
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-class S06Pitfall(SpokenScene):
-    """purer is not safer: arrestin goes missing; the cure is to test the effect and track total activity."""
-
+# =============================================================================
+# S06: HIGH SCHOOL — ASSAY TESTS EVERY TUBE
+# =============================================================================
+class S06HsAssay(SpokenScene):
     def construct(self):
-        self.at("Purity can strip away")
-        head = T("purer fraction, missing partner", 34, TEXT, weight=BOLD).move_to([0, 3.3, 0])
-        self.play(FadeIn(head), run_time=0.5)
-        LX = -4.0
-        BX0 = 0.9
-        BW = 4.6
-        # row A
-        yA, yB = 1.25, -1.25
-        kA = chip("kinase", BLUE, 28).move_to([LX - 1.2, yA, 0])
-        aA = chip("arrestin (inferred)", PURPLE, 26).move_to([LX + 1.3, yA, 0])
-        tA = lab("purified only 350-fold", 24, GREY).move_to([LX - 0.2, yA + 0.9, 0])
-        oA, fA = bar(BX0, yA, BW, 0.5, 1.0, GREEN)
-        gA = lab("G-protein activation", 22, GREEN).move_to([BX0 + BW / 2, yA + 0.62, 0])
-        self.at("kinase batch")
-        self.play(FadeIn(kA), FadeIn(aA), FadeIn(tA), FadeIn(oA), FadeIn(fA), FadeIn(gA), run_time=0.8)
-        self.at("by up to")
-        nA = Rectangle(width=BW * 0.2, height=0.5, stroke_width=0, fill_color=GREEN, fill_opacity=0.9).move_to([BX0 + BW * 0.1, yA, 0])
-        cutA = lab("up to 80%", 24, RED).move_to([BX0 + BW / 2 + 0.9, yA - 0.62, 0])
-        self.play(Transform(fA, nA), FadeIn(cutA), run_time=0.9)
-        # row B
-        kB = chip("kinase", BLUE, 28).move_to([LX - 1.2, yB, 0])
-        aB = DashedVMobject(RoundedRectangle(corner_radius=0.14, width=aA.width, height=aA.height, stroke_color=PURPLE, stroke_width=2.5)
-                            .move_to([LX + 1.3, yB, 0]), num_dashes=30)
-        aBl = T("arrestin", 26, PURPLE).move_to([LX + 1.3, yB, 0]).set_opacity(0.35)
-        tB = lab("purified 20,000-fold", 24, GREY).move_to([LX - 0.2, yB + 0.9, 0])
-        oB, fB = bar(BX0, yB, BW, 0.5, 1.0, GREEN)
-        gB = lab("G-protein activation", 22, GREEN).move_to([BX0 + BW / 2, yB + 0.62, 0])
-        self.at("pure enzyme cut")
-        self.play(FadeIn(kB), FadeIn(tB), FadeIn(oB), FadeIn(fB), FadeIn(gB), run_time=0.7)
-        self.at("far less")
-        nB = Rectangle(width=BW * 0.96, height=0.5, stroke_width=0, fill_color=GREEN, fill_opacity=0.9).move_to([BX0 + BW * 0.48, yB, 0])
-        cutB = lab("cut much less", 24, GREEN).move_to([BX0 + BW / 2 + 0.7, yB - 0.62, 0])
-        self.play(Transform(fB, nB), FadeIn(cutB), run_time=0.9)
-        self.at("because a second protein")
-        gone = VGroup(aB, aBl)
-        self.play(FadeIn(gone), run_time=0.5)
-        why = lab("arrestin: apparently removed", 24, PURPLE).move_to([LX + 1.0, yB - 0.65, 0])
-        self.play(FadeIn(why), run_time=0.4)
-        # controls
-        self.at("So test the pure fraction")
-        self.play(*[FadeOut(m) for m in self.mobjects if m is not head], run_time=0.6)
-        c1 = chip("test the pure fraction on the effect", GREEN, 32).move_to([0, 0.2, 0])
-        self.play(FadeIn(c1, shift=UP * 0.15), run_time=0.7)
+        badge = level_badge(1)
+        tag = scope_tag("schematic example")
+        head = scene_title("assay", y=3.15, x=0.1, color=C_ASSAY, size=34)
+        xs = [-2.45, -0.75, 0.95, 2.65]
+        tubes = VGroup(*[small_tube(width=1.02, height=2.45, liquid_frac=0.60, liquid_color="#D8F3FA",
+                                    stroke_color=TEXT, stroke_width=2.8).move_to([x, -0.45, 0])
+                         for x in xs])
+        tube_nums = VGroup(*[M(str(i + 1), size=26, color=TEXT).next_to(tubes[i], DOWN, buff=0.18)
+                             for i in range(4)])
+        # Hidden TEAL targets inside tube 3 (index 2) — NOT shown while tubes "look clear"
+        inner_t = VGroup(*[target_protein(height=0.22).move_to([xs[2] + (i - 1.5) * 0.15, -0.95 + (i % 2) * 0.28, 0]).set_opacity(0.45)
+                           for i in range(4)])
+        self.add(badge, tag, head, tubes, tube_nums)
+
+        # Cue: "look clear"
+        self.at("look clear")
+        clear_lab = T("all look clear", size=28, color=TEXT, weight=BOLD).move_to([0.1, 1.45, 0])
+        self.play(FadeIn(clear_lab), run_time=0.35)
+
+        # Cue: "an assay tests"
+        self.at("an assay tests")
+        dropper = VGroup(
+            RoundedRectangle(width=0.28, height=0.85, corner_radius=0.08,
+                             fill_color=C_LIQUID, fill_opacity=0.25, stroke_color=TEXT, stroke_width=2.2),
+            Polygon([-0.14, -0.42, 0], [0.14, -0.42, 0], [0, -0.72, 0],
+                    fill_color=TEXT, fill_opacity=0.85, stroke_width=0),
+        ).move_to([xs[0], 1.75, 0])
+        self.play(FadeOut(clear_lab), FadeIn(dropper), run_time=0.3)
+        for i, x in enumerate(xs):
+            drop = Dot(radius=0.075, color=C_LIQUID).move_to([x, 1.0, 0])
+            self.play(dropper.animate.move_to([x, 1.75, 0]), run_time=0.22)
+            self.play(drop.animate.move_to([x, -0.25, 0]), run_time=0.22)
+            self.remove(drop)
+        self.play(FadeOut(dropper), run_time=0.25)
+
+        # Live timer + product dots + activity meter
+        timer_v = ValueTracker(0.0)
+        timer_lab = counter("t = {:.1f} s", timer_v, at=[-4.95, 0.8, 0], size=28, color=TEXT)
+        rng = np.random.default_rng(42)
+        dots_strong = VGroup(*[Dot(radius=0.055, color=C_ASSAY).move_to(
+            [xs[2] + rng.uniform(-0.30, 0.30), rng.uniform(-1.35, -0.05), 0])
+            for _ in range(28)])
+        dots_faint = VGroup(*[Dot(radius=0.048, color=C_ASSAY).set_opacity(0.65).move_to(
+            [xs[1] + rng.uniform(-0.28, 0.28), rng.uniform(-1.35, -0.10), 0])
+            for _ in range(7)])
+
+        # Activity meter beside brightest tube (tube 3)
+        act = ValueTracker(0.0)
+        meter_bg = Rectangle(width=0.42, height=2.25, stroke_color=TEXT, stroke_width=2.4,
+                             fill_opacity=0.0).move_to([4.55, -0.45, 0])
+        meter_fill = always_redraw(lambda: Rectangle(
+            width=0.34, height=max(0.02, 2.15 * act.get_value()),
+            fill_color=C_ASSAY, fill_opacity=0.9, stroke_width=0
+        ).move_to([4.55, -1.52 + max(0.02, 2.15 * act.get_value()) / 2, 0]))
+        meter_lab = T("activity", size=26, color=C_ASSAY, weight=BOLD).next_to(meter_bg, UP, buff=0.18)
+
+        # Cue: "its signal"
+        self.at("its signal")
+        self.add(timer_lab, meter_bg, meter_fill, meter_lab)
+        self.play(
+            timer_v.animate.set_value(10.0),
+            act.animate.set_value(0.92),
+            FadeIn(inner_t),
+            *fill_tube_anim(tubes[2], 0.60, liquid_color=C_ASSAY, stroke_color=C_ASSAY, stroke_width=3.2),
+            *fill_tube_anim(tubes[1], 0.60, liquid_color="#804065", stroke_color=TEXT, stroke_width=2.8),
+            LaggedStart(*[FadeIn(d) for d in dots_strong], lag_ratio=0.03),
+            LaggedStart(*[FadeIn(d) for d in dots_faint], lag_ratio=0.08),
+            run_time=2.4,
+            rate_func=linear,
+        )
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-class S07Origins(SpokenScene):
-    """Sumner's crystals (1926) and Collip's alcohol steps (1922)."""
-
+# =============================================================================
+# S07: HIGH SCHOOL — COMMON USES (3 quick independent icons, no people)
+# =============================================================================
+class S07HsUses(SpokenScene):
     def construct(self):
-        LX, RX = -3.4, 3.4
-        # ---------- Sumner
-        self.at("In 1926")
-        hs = T("Sumner, 1926", 30, GOLD, weight=BOLD).move_to([LX, 3.2, 0])
-        bean = tube(LX - 2.0, 0.6, w=1.2, h=1.9, fill=GREY, level=0.8, fop=0.3)
-        bean_l = T("jack bean\nextract", 22, GREY).move_to([LX - 2.0, 2.0, 0])
-        self.play(FadeIn(hs), FadeIn(bean), FadeIn(bean_l), run_time=0.7)
-        self.at("Sumner crystallized urease")
-        cr = tube(LX + 0.4, 0.6, w=1.2, h=1.9, fill=GREY, level=0.55, fop=0.1)
-        crys = VGroup(*[Square(side_length=0.2, stroke_color=YELLOW, stroke_width=2, fill_color=YELLOW, fill_opacity=0.5)
-                        .rotate(0.5 * i).move_to([LX + 0.4 + (i % 3 - 1) * 0.3, -0.25 + (i // 3) * 0.28, 0]) for i in range(6)])
-        cr_l = lab("urease crystals", 22, YELLOW).move_to([LX + 0.4, 1.9, 0])
-        ar = arr([LX - 1.25, 0.6], [LX - 0.4, 0.6], GREY, 4, 0.18)
-        self.play(GrowArrow(ar), FadeIn(cr), FadeIn(crys), FadeIn(cr_l), run_time=1.0)
-        self.at("Dissolved")
-        dis = tube(LX + 2.4, 0.6, w=1.2, h=1.9, fill=YELLOW, level=0.55, fop=0.25)
-        dis_l = lab("in water", 22, BLUE).move_to([LX + 2.4, 1.9, 0])
-        ar2 = arr([LX + 1.05, 0.6], [LX + 1.8, 0.6], GREY, 4, 0.18)
-        self.play(GrowArrow(ar2), FadeIn(dis), FadeIn(dis_l), run_time=0.8)
-        r1 = chip("protein tests: positive", GREEN, 22).move_to([LX + 0.2, -1.5, 0])
-        r2 = chip("urease activity: very high", YELLOW, 22).move_to([LX + 0.2, -2.35, 0])
-        self.at("tests for protein")
-        self.play(FadeIn(r1, shift=UP * 0.1), run_time=0.5)
-        self.at("very high urease activity")
-        self.play(FadeIn(r2, shift=UP * 0.1), run_time=0.5)
-        self.at("Enzymes can be proteins")
-        r3 = chip("enzymes can be proteins", TEXT, 22).move_to([LX, -3.2, 0])
-        fit(r3, 6.0)
-        self.play(FadeIn(r3, shift=UP * 0.1), run_time=0.6)
-        # ---------- Collip
-        self.at("In January")
-        div = Line([0, 3.4, 0], [0, -3.4, 0], color=GREY, stroke_width=1.5)
-        hc = T("Collip, 1922", 30, GOLD, weight=BOLD).move_to([RX, 3.2, 0])
-        self.play(Create(div), FadeIn(hc), run_time=0.5)
-        self.at("raised alcohol")
-        lvls = [0.25, 0.5, 0.8]
-        bks = VGroup()
-        for i, lv in enumerate(lvls):
-            b = tube(RX - 2.0 + i * 1.3, 0.6, w=1.0, h=1.9, fill=TEALS, level=lv, fop=0.35)
-            bks.add(b)
-        al = lab("alcohol, in steps up", 22, TEALS).move_to([RX - 0.7, 1.9, 0])
-        self.play(LaggedStart(*[FadeIn(b, shift=UP * 0.1) for b in bks], lag_ratio=0.3), FadeIn(al), run_time=1.2)
-        self.at("pure form")
-        vial = tube(RX + 2.1, 0.6, w=1.0, h=1.9, fill=YELLOW, level=0.5, fop=0.35)
-        ar3 = arr([RX + 0.8, 0.6], [RX + 1.45, 0.6], GREY, 4, 0.18)
-        vl = lab("insulin, semipure", 22, YELLOW).move_to([RX + 2.1, 1.9, 0])
-        self.play(GrowArrow(ar3), FadeIn(vial), FadeIn(vl), run_time=0.8)
-        self.at("Leonard Thompson")
-        worked = chip("his extract worked in Leonard Thompson", GREEN, 22).move_to([RX, -2.35, 0])
-        fit(worked, 6.0)
-        self.play(FadeIn(worked, shift=UP * 0.1), run_time=0.5)
-        self.at("Purification made insulin")
-        drug = chip("purification made it a drug", GOLD, 24).move_to([RX, -3.2, 0])
-        self.play(FadeIn(drug, shift=UP * 0.1), run_time=0.5)
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        self.add(badge, tag)
+
+        # 1. Medicine vial
+        vial = VGroup(
+            RoundedRectangle(width=1.05, height=1.55, corner_radius=0.14,
+                             stroke_color=TEXT, stroke_width=3.0, fill_color=C_LIQUID, fill_opacity=0.20),
+            Rectangle(width=0.62, height=0.28, stroke_color=TEXT, stroke_width=2.6, fill_color=GOLD, fill_opacity=0.8),
+            T("insulin", size=24, color=TEXT),
+        )
+        vial[1].next_to(vial[0], UP, buff=0.0)
+        vial[2].move_to(vial[0].get_center())
+        vial_lab = T("pharmaceutical\nchemist", size=26, color=TEXT, line_spacing=0.9).next_to(vial, DOWN, buff=0.28)
+        g1 = VGroup(vial, vial_lab).move_to([-4.0, -0.35, 0])
+
+        # 2. Antibody test strip with small Y-shape
+        strip = RoundedRectangle(width=2.3, height=0.72, corner_radius=0.12,
+                                 stroke_color=TEXT, stroke_width=3.0, fill_color=WHITE, fill_opacity=0.10)
+        y_icon = VGroup(
+            Line([0, -0.18, 0], [0, 0.02, 0], color=C_ASSAY, stroke_width=4.0),
+            Line([0, 0.02, 0], [-0.16, 0.20, 0], color=C_ASSAY, stroke_width=4.0),
+            Line([0, 0.02, 0], [ 0.16, 0.20, 0], color=C_ASSAY, stroke_width=4.0),
+        ).move_to(strip.get_center() + LEFT * 0.45)
+        band = Line(strip.get_center() + RIGHT * 0.35 + DOWN * 0.22,
+                    strip.get_center() + RIGHT * 0.35 + UP * 0.22,
+                    color=C_ASSAY, stroke_width=5.0)
+        strip_grp = VGroup(strip, y_icon, band)
+        strip_lab = T("biotech\nengineer", size=26, color=TEXT, line_spacing=0.9).next_to(strip_grp, DOWN, buff=0.35)
+        g2 = VGroup(strip_grp, strip_lab).move_to([0.0, -0.35, 0])
+
+        # 3. Schematic cheese wedge
+        cheese = VGroup(
+            Polygon([-0.95, -0.45, 0], [0.95, -0.45, 0], [0.85, 0.55, 0], [-0.95, -0.05, 0],
+                    stroke_color=GOLD, stroke_width=3.0, fill_color=GOLD, fill_opacity=0.28),
+            Circle(radius=0.13, color=GOLD, fill_color=BG, fill_opacity=0.75, stroke_width=2.0).move_to([-0.15, -0.12, 0]),
+            Circle(radius=0.09, color=GOLD, fill_color=BG, fill_opacity=0.75, stroke_width=2.0).move_to([0.38, 0.08, 0]),
+        )
+        cheese_lab = T("food\nscientist", size=26, color=TEXT, line_spacing=0.9).next_to(cheese, DOWN, buff=0.32)
+        g3 = VGroup(cheese, cheese_lab).move_to([4.0, -0.35, 0])
+
+        # Cue: "pharmaceutical chemists"
+        self.at("pharmaceutical chemists")
+        self.play(FadeIn(g1, shift=UP * 0.2), run_time=0.45)
+        self.play(g1[0].animate.scale(1.08), run_time=0.35, rate_func=there_and_back)
+
+        # Cue: "biotech engineers"
+        self.at("biotech engineers")
+        self.play(FadeIn(g2, shift=UP * 0.2), run_time=0.45)
+        self.play(g2[0].animate.scale(1.08), run_time=0.35, rate_func=there_and_back)
+
+        # Cue: "food scientists"
+        self.at("food scientists")
+        self.play(FadeIn(g3, shift=UP * 0.2), run_time=0.45)
+        self.play(g3[0].animate.scale(1.08), run_time=0.35, rate_func=there_and_back)
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-class S08Unlocked(SpokenScene):
-    """Cohen's EGF column (the receptor is an enzyme); PDK1 needs its lipid; the rule."""
-
+# =============================================================================
+# S08: COLLEGE — SPECIFIC ACTIVITY READOUT (LEVEL BADGE hops 1 → 2)
+# =============================================================================
+class S08ColReadout(SpokenScene):
     def construct(self):
-        LX, RX = -3.5, 3.5
-        self.at("Stanley Cohen's group")
-        hc = T("Cohen's group, Nobel lecture 1986", 24, GOLD, weight=BOLD).move_to([-3.4, 3.3, 0])
-        col = Rectangle(width=1.2, height=2.6, stroke_color=BLUE, stroke_width=4, fill_color=BLUE, fill_opacity=0.07).move_to([-5.4, 0.9, 0])
-        bait = VGroup(*[Square(side_length=0.13, stroke_width=0, fill_color=ORANGE, fill_opacity=1.0)
-                        .move_to([-5.4 - 0.35 + (i % 3) * 0.35, 0.2 + (i // 3) * 0.5, 0]) for i in range(9)])
-        col_l = lab("EGF on the beads", 22, ORANGE).move_to([-5.0, 2.45, 0])
-        self.play(FadeIn(hc), FadeIn(col), FadeIn(bait), FadeIn(col_l), run_time=0.8)
-        self.at("Receptor, kinase")
-        ar = arr([-4.6, 1.0], [-4.05, 1.0], GREY, 4, 0.16)
-        gel = Rectangle(width=1.3, height=2.2, stroke_color=GREY, stroke_width=3, fill_color=GREY, fill_opacity=0.08).move_to([-3.3, 1.0, 0])
-        faint = VGroup(*[Rectangle(width=0.9, height=0.06, stroke_width=0, fill_color=GREY, fill_opacity=0.35).move_to([-3.3, y, 0])
-                         for y in (1.6, 1.35, 0.6, 0.4)])
-        strong = Rectangle(width=0.9, height=0.2, stroke_width=0, fill_color=YELLOW, fill_opacity=1.0).move_to([-3.3, 1.0, 0])
-        kd = lab("150 kDa", 22, YELLOW).move_to([-2.0, 1.0, 0])
-        tog = T("receptor, kinase,\nsubstrate together", 22, YELLOW).move_to([-3.3, -0.6, 0])
-        self.play(GrowArrow(ar), FadeIn(gel), FadeIn(faint), FadeIn(strong, scale=1.4), FadeIn(kd), FadeIn(tog), run_time=0.9)
-        self.at("the kinase phosphorylated tyrosine")
-        tyr = chip("tyrosine", GREY, 24).move_to([-0.9, -0.5, 0])
-        badge = Circle(radius=0.2, stroke_width=0, fill_color=GREEN, fill_opacity=1.0).next_to(tyr, UR, buff=-0.12)
-        bt = T("P", 22, BG, weight=BOLD).move_to(badge)
-        self.play(FadeIn(tyr), run_time=0.3)
-        self.play(FadeIn(badge, scale=0.4), FadeIn(bt), run_time=0.4)
-        self.at("later showed")
-        rc = chip("receptor", BLUE, 24)
-        kc = chip("kinase", BLUE, 24)
-        link = Line(LEFT * 0.3, RIGHT * 0.3, color=ORANGE, stroke_width=5)
-        joined = VGroup(rc, link, kc).arrange(RIGHT, buff=0.1).move_to([-3.2, -1.8, 0])
-        atp = chip("ATP analogue label, later", ORANGE, 22).move_to([-3.2, -2.8, 0])
-        self.play(FadeIn(joined, shift=UP * 0.1), FadeIn(atp), run_time=0.7)
-        self.at("is the kinase")
-        self.play(link.animate.set_color(GREEN).set_stroke(width=8), run_time=0.4)
+        badge = level_badge(1)  # Start at High school, hop to College
+        tag = scope_tag("schematic")
+        self.add(badge, tag)
 
-        self.at("In 1997")
-        div = Line([0.3, 3.5, 0], [0.3, -2.9, 0], color=GREY, stroke_width=1.5)
-        ha = T("Alessi et al., 1997", 24, GOLD, weight=BOLD).move_to([3.4, 3.3, 0])
-        self.play(Create(div), FadeIn(ha), run_time=0.4)
-        self.at("Alessi, Cohen and colleagues")
-        k = chip("kinase, 500,000-fold", BLUE, 22).move_to([2.0, 2.3, 0])
-        self.play(FadeIn(k, shift=DOWN * 0.1), run_time=0.5)
-        self.at("colleagues purified")
-        self.at("It activates Akt")
-        akt = chip("Akt", GREY, 28).move_to([5.5, 2.3, 0])
-        a2 = arr([3.85, 2.3], [4.7, 2.3], GREY, 4, 0.18)
-        self.play(GrowArrow(a2), FadeIn(akt), run_time=0.6)
-        self.at("only with certain lipids")
-        lip1 = chip("lipid", ORANGE, 22)
-        lip2 = chip("lipid", ORANGE, 22)
-        lip = VGroup(lip1, lip2).arrange(RIGHT, buff=0.3).move_to([3.5, 0.9, 0])
-        self.play(FadeIn(lip, shift=DOWN * 0.1), run_time=0.5)
-        on = chip("Akt activated", GREEN, 24).move_to([3.5, -0.4, 0])
-        self.play(Transform(akt, chip("Akt", GREEN, 28).move_to([5.5, 2.3, 0])), FadeIn(on), run_time=0.7)
-        self.at("which a purified system")
-        pur = lab("a purified system can test it", 22, TEXT).move_to([3.5, -1.6, 0])
-        self.play(FadeIn(pur), run_time=0.5)
-        self.at("A pure fraction")
-        self.play(*[FadeOut(m) for m in self.mobjects], run_time=0.6)
-        rule = Text("A pure fraction speaks only\nfor the assay you followed.\nTest it on the biological effect.",
-                    font=FONT, font_size=40, color=GOLD, line_spacing=0.9)
-        box = SurroundingRectangle(rule, color=GOLD, buff=0.45, corner_radius=0.2, stroke_width=3)
-        self.play(Create(box), FadeIn(rule, shift=UP * 0.1), run_time=1.0)
+        # Live trackers: activity (units), protein (mg), target fraction inside protein
+        act_t = ValueTracker(1.0)    # normalized 1.0 → 0.55
+        prot_t = ValueTracker(1.0)   # normalized 1.0 → 0.20 (target stays ~0.55 of initial)
+        targ_m = ValueTracker(0.14)  # target band height proportion
+
+        bar_base_y = -1.65
+        max_h = 3.1
+        # Total activity bar (MAGENTA)
+        act_bg = Line([-4.6, bar_base_y, 0], [-3.3, bar_base_y, 0], color=TEXT, stroke_width=2.5)
+        act_bar = always_redraw(lambda: Rectangle(
+            width=1.05, height=max(0.08, max_h * act_t.get_value()),
+            fill_color=C_ASSAY, fill_opacity=0.88, stroke_color=WHITE, stroke_width=1.5
+        ).move_to([-3.95, bar_base_y + max(0.08, max_h * act_t.get_value()) / 2, 0]))
+        act_lab = T("total activity\n(units)", size=24, color=C_ASSAY, line_spacing=0.9).move_to([-3.95, -2.35, 0])
+
+        # Total protein bar (GRAY with TEAL target band inside)
+        prot_bg = Line([-2.2, bar_base_y, 0], [-0.9, bar_base_y, 0], color=TEXT, stroke_width=2.5)
+        prot_bar = always_redraw(lambda: Rectangle(
+            width=1.05, height=max(0.10, max_h * prot_t.get_value()),
+            fill_color=C_OTHER, fill_opacity=0.82, stroke_color=WHITE, stroke_width=1.5
+        ).move_to([-1.55, bar_base_y + max(0.10, max_h * prot_t.get_value()) / 2, 0]))
+        teal_band = always_redraw(lambda: Rectangle(
+            width=1.02, height=max(0.06, max_h * min(targ_m.get_value(), prot_t.get_value())),
+            fill_color=C_TARGET, fill_opacity=0.95, stroke_width=0
+        ).move_to([-1.55, bar_base_y + max(0.06, max_h * min(targ_m.get_value(), prot_t.get_value())) / 2, 0]))
+        prot_lab = T("total protein\n(mg)", size=24, color=C_OTHER, line_spacing=0.9).move_to([-1.55, -2.35, 0])
+
+        # Specific activity gauge (GREEN) driven by act_t / prot_t normalized
+        sa_val = ValueTracker(0.18)
+        sa_dial = dial(sa_val, center=[3.25, -0.85, 0], radius=1.35,
+                       label="specific activity", color=C_SA, fmt="{:.1f}×", scale=5.55, size=34)
+
+        self.add(act_bg, act_bar, act_lab, prot_bg, prot_bar, teal_band, prot_lab)
+
+        # Cue: "how do you" — Hex hops from High school to College
+        self.at("how do you")
+        hop_badge(self, badge, 2, run_time=0.6)
+
+        # Cue: "total activity falls"
+        self.at("total activity falls")
+        self.play(
+            act_t.animate.set_value(0.65),
+            prot_t.animate.set_value(0.28),
+            targ_m.animate.set_value(0.12),
+            run_time=2.6,
+        )
+
+        # Cue: "divided by milligrams"
+        self.at("divided by milligrams")
+        formula = M("specific activity = units ÷ mg", size=28, color=C_SA).move_to([1.95, 2.25, 0])
+        self.play(FadeIn(formula, shift=UP * 0.12), run_time=0.8)
+
+        # Cue: "equally active"
+        self.at("equally active")
+        note = T("same assay, same activity per molecule", size=24, color=TEXT).move_to([1.95, 1.55, 0])
+        self.play(FadeIn(note), run_time=0.7)
+
+        # Cue: "rises as"
+        self.at("rises as")
+        self.play(FadeIn(sa_dial), run_time=0.45)
+        self.play(
+            prot_t.animate.set_value(0.16),
+            targ_m.animate.set_value(0.115),
+            sa_val.animate.set_value(0.73),
+            run_time=2.2,
+        )
         self.finish()
 
 
-# ---------------------------------------------------------------------------------------------
-class S09End(EndCard):
-    LINE = "A pure fraction speaks only for the assay you followed."
+# =============================================================================
+# S09: COLLEGE — PREDICT TABLE (numbers kept on screen through s10_pause)
+# =============================================================================
+def build_predict_table():
+    """Shared table builder so S09, S10Pause, and S11 match pixel-for-pixel."""
+    formula = M("specific activity = units ÷ mg", size=28, color=C_SA).move_to([0.95, 2.38, 0])
+    # Header row
+    col_xs = [-4.2, -1.6, 1.15, 4.15]
+    hy = 1.42
+    headers = VGroup(
+        T("Step", size=25, color=TEXT, weight=BOLD).move_to([col_xs[0], hy, 0]),
+        T("Activity\n(units)", size=24, color=C_ASSAY, weight=BOLD, line_spacing=0.85).move_to([col_xs[1], hy, 0]),
+        T("Protein\n(mg)", size=24, color=C_OTHER, weight=BOLD, line_spacing=0.85).move_to([col_xs[2], hy, 0]),
+        T("Specific activity\n(units/mg)", size=24, color=C_SA, weight=BOLD, line_spacing=0.85).move_to([col_xs[3], hy, 0]),
+    )
+    h_line = Line([-5.6, 0.85, 0], [5.85, 0.85, 0], color=GREY, stroke_width=2.5)
+    m_line = Line([-5.6, -0.35, 0], [5.85, -0.35, 0], color=GREY, stroke_width=2.0)
+    b_line = Line([-5.6, -1.55, 0], [5.85, -1.55, 0], color=GREY, stroke_width=2.0)
+
+    r1y, r2y = 0.25, -0.95
+    r1_name = T("Start", size=28, color=TEXT, weight=BOLD).move_to([col_xs[0], r1y, 0])
+    r2_name = T("After column", size=26, color=TEXT, weight=BOLD).move_to([col_xs[0], r2y, 0])
+
+    r1_act = M("1,000", size=30, color=C_ASSAY).move_to([col_xs[1], r1y + 0.14, 0])
+    r1_act_bar = Rectangle(width=1.4, height=0.22, fill_color=C_ASSAY, fill_opacity=0.85, stroke_width=0).move_to([col_xs[1], r1y - 0.28, 0])
+    r1_prot = M("100", size=30, color=C_OTHER).move_to([col_xs[2], r1y + 0.14, 0])
+    r1_prot_bar = Rectangle(width=1.4, height=0.22, fill_color=C_OTHER, fill_opacity=0.85, stroke_width=0).move_to([col_xs[2], r1y - 0.28, 0])
+    r1_q = M("?", size=34, color=GOLD).move_to([col_xs[3], r1y, 0])
+
+    r2_act = M("500", size=30, color=C_ASSAY).move_to([col_xs[1], r2y + 0.14, 0])
+    r2_act_bar = Rectangle(width=0.70, height=0.22, fill_color=C_ASSAY, fill_opacity=0.85, stroke_width=0).move_to([col_xs[1] - 0.35, r2y - 0.28, 0])
+    r2_prot = M("5", size=30, color=C_OTHER).move_to([col_xs[2], r2y + 0.14, 0])
+    r2_prot_bar = Rectangle(width=0.07, height=0.22, fill_color=C_OTHER, fill_opacity=0.90, stroke_width=0).move_to([col_xs[2] - 0.665, r2y - 0.28, 0])
+    r2_q = M("?", size=34, color=GOLD).move_to([col_xs[3], r2y, 0])
+
+    g = VGroup(formula, headers, h_line, m_line, b_line, r1_name, r2_name,
+               r1_act, r1_act_bar, r1_prot, r1_prot_bar, r1_q,
+               r2_act, r2_act_bar, r2_prot, r2_prot_bar, r2_q)
+    g.formula = formula
+    g.r1_act, g.r1_prot, g.r1_q = r1_act, r1_prot, r1_q
+    g.r2_act, g.r2_prot, g.r2_q = r2_act, r2_prot, r2_q
+    g.r1_act_bar, g.r1_prot_bar = r1_act_bar, r1_prot_bar
+    g.r2_act_bar, g.r2_prot_bar = r2_act_bar, r2_prot_bar
+    g.col_xs, g.r1y, g.r2y = col_xs, r1y, r2y
+    return g
+
+
+class S09ColPredict(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        tag = scope_tag("schematic example")
+        tbl = build_predict_table()
+        # Show frame immediately; values fill on spoken cues
+        self.add(badge, tag, tbl.formula, tbl[1], tbl[2], tbl[3], tbl[4], tbl[5], tbl[6])
+
+        # Cue: "extract has" (1,000 units)
+        self.at("extract has")
+        self.play(FadeIn(tbl.r1_act), GrowFromEdge(tbl.r1_act_bar, LEFT), run_time=1.0)
+
+        # Cue: "100" (100 milligrams)
+        self.at("100")
+        self.play(FadeIn(tbl.r1_prot), GrowFromEdge(tbl.r1_prot_bar, LEFT), FadeIn(tbl.r1_q), run_time=1.0)
+
+        # Cue: "500" (500 units remain)
+        self.at("500")
+        self.play(FadeIn(tbl.r2_act), GrowFromEdge(tbl.r2_act_bar, LEFT), run_time=0.9)
+
+        # Cue: "5 milligrams"
+        self.at("5 milligrams")
+        self.play(FadeIn(tbl.r2_prot), GrowFromEdge(tbl.r2_prot_bar, LEFT), FadeIn(tbl.r2_q), run_time=0.9)
+
+        # Cue: "how much purer"
+        self.at("how much purer")
+        q = question_card("How much purer is the sample?", y=-2.85, color=GOLD, size=32)
+        self.play(FadeIn(q.question, shift=UP * 0.12), run_time=0.55)
+        self.finish()
+
+
+# =============================================================================
+# S10: SILENT PREDICT PAUSE (4.5 s, no level badge)
+# =============================================================================
+class S10Pause(PredictPause):
+    QUESTION = "How much purer is the sample?"
+    CARD = {"y": -2.85, "size": 32}
+    RING_AT = (5.8, -2.35, 0)
+    SECONDS = 4.5
+
+    def backdrop(self):
+        return VGroup(build_predict_table(), scope_tag("schematic example"))
+
+
+# =============================================================================
+# S11: COLLEGE — ANSWER (same table, fills answers live)
+# =============================================================================
+class S11ColAnswer(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        tag = scope_tag("schematic example")
+        tbl = build_predict_table()
+        self.add(badge, tag, tbl)
+
+        # Cue: "1000 divided"
+        self.at("1000 divided")
+        calc1 = M("1,000 ÷ 100 = 10", size=28, color=C_SA).move_to([0.95, 2.38, 0])
+        # Replace formula briefly? No, keep formula clear; show calculation directly in cell 1 then swap
+        self.play(tbl.r1_q.animate.set_color(C_SA), run_time=0.35)
+
+        # Cue: "is 10"
+        self.at("is 10")
+        ans1 = M("10", size=34, color=C_SA).move_to(tbl.r1_q.get_center())
+        self.play(swap(tbl.r1_q, ans1, run_time=0.45))
+
+        # Cue: "500 divided"
+        self.at("500 divided")
+        self.play(tbl.r2_q.animate.set_color(C_SA), run_time=0.35)
+
+        # Cue: "is 100"
+        self.at("is 100")
+        ans2 = M("100", size=34, color=C_SA).move_to(tbl.r2_q.get_center())
+        self.play(swap(tbl.r2_q, ans2, run_time=0.45))
+
+        # Cue: "10 times higher"
+        self.at("10 times higher")
+        calc = M("100 ÷ 10 = 10", size=30, color=C_SA).move_to([-0.8, -2.55, 0])
+        tag_10x = chip("10× specific activity", color=C_SA, size=28).move_to([3.1, -2.55, 0])
+        self.play(FadeIn(calc, shift=UP * 0.1), run_time=0.45)
+        self.play(FadeIn(tag_10x, shift=LEFT * 0.12), run_time=0.45)
+
+        # Cue: "kept half"
+        self.at("kept half")
+        half_arrow = Arrow([-0.68, tbl.r1y + 0.08, 0], [-0.68, tbl.r2y + 0.08, 0],
+                           color=C_ASSAY, stroke_width=3.2, buff=0, max_tip_length_to_length_ratio=0.22)
+        half_tag = chip("× ½", color=C_ASSAY, size=24).move_to([-0.14, (tbl.r1y + tbl.r2y) / 2, 0])
+        half_tag.set_z_index(10)
+        # The opaque '× ½' chip intentionally sits over the table divider line between rows 1 and 2
+        tbl[3].layout_ok = True
+        self.play(
+            tbl.r1_act.animate.scale(1.12),
+            tbl.r2_act.animate.scale(1.12),
+            Create(half_arrow),
+            FadeIn(half_tag),
+            run_time=0.65,
+        )
+
+        # Cue: "tenfold purer"
+        self.at("tenfold purer")
+        self.play(tag_10x.animate.scale(1.12), run_time=0.35, rate_func=there_and_back)
+        self.finish()
+
+
+# =============================================================================
+# S12: GRADUATE — CONTROLS (LEVEL BADGE hops 2 → 3)
+# =============================================================================
+class S12GradControls(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)  # Start at College, hop to Graduate
+        tag = scope_tag("schematic")
+        self.add(badge, tag)
+
+        # Panel 1: no-protein control
+        p1_head = scene_title("no-protein control", y=3.12, x=0.25, color=C_ASSAY, size=34)
+        ctrl_tube = small_tube(width=1.25, height=2.65, liquid_frac=0.60, liquid_color="#D8F3FA",
+                               stroke_color=TEXT, stroke_width=3.0).move_to([-3.6, -0.35, 0])
+        no_prot_lab = T("no protein\nreagents only", size=24, color=TEXT, line_spacing=0.9).next_to(ctrl_tube, DOWN, buff=0.22)
+        P = Plot(box=(-1.1, 5.2, -1.65, 1.85), xr=(0, 10), yr=(0, 1.0),
+                 xticks=[0, 5, 10], yticks=[(0.15, "bg"), (0.8, "high")],
+                 xlabel="time", ylabel="signal", color=GREY, size=22, label_size=24)
+        bg_line = P.hline(0.15, "background", color=GREY, size=22, dashed=True)
+
+        self.add(p1_head, ctrl_tube, no_prot_lab, P, bg_line)
+
+        # Cue: "what could fool" — Hex hops from College to Graduate
+        self.at("what could fool")
+        hop_badge(self, badge, 3, run_time=0.6)
+
+        # Cue: "no activity above background"
+        self.at("no activity above background")
+        tx = ValueTracker(0.0)
+        flat_curve = P.live_curve(lambda t: 0.15 + 0.015 * np.sin(2.5 * t), tx, color=C_ASSAY, width=5)
+        self.add(flat_curve)
+        self.play(tx.animate.set_value(10.0), run_time=2.8, rate_func=linear)
+
+        # Cue: "extra signal"
+        self.at("extra signal")
+        tx2 = ValueTracker(0.0)
+        rise_fn = lambda t: 0.15 + 0.68 * (1 - np.exp(-0.35 * t))
+        bad_curve = always_redraw(lambda: DashedVMobject(
+            P.curve(rise_fn, x0=0, x1=max(0.05, tx2.get_value()), color=C_WARN, width=5),
+            num_dashes=18
+        ) if tx2.get_value() > 0.1 else VMobject())
+        bad_lab = T("unexpected signal", size=26, color=C_WARN, weight=BOLD).move_to([2.95, 1.45, 0])
+        self.add(bad_curve)
+        self.play(tx2.animate.set_value(10.0), FadeIn(bad_lab), run_time=2.6, rate_func=linear)
+
+        # Clear panel 1, show panel 2: no-bait control
+        self.at("beads without bait")
+        p2_head = scene_title("no-bait control", y=3.12, x=0.25, color=C_BEAD, size=34)
+        col = glass_column(center=[0.1, 0.25, 0], width=2.45, height=4.15)
+        bare_beads = make_beads(center=[0.1, 0.25, 0], col_w=2.25, col_h=3.35, rows=4, cols=3,
+                                radius=0.29, mode="plain")
+        coll = small_tube(width=0.78, height=1.18, liquid_frac=0.0, stroke_color=C_TARGET, stroke_width=3.0).move_to([0.1, -2.65, 0])
+        t_flow = VGroup(*[target_protein(height=0.26).move_to([-0.35 + i * 0.35, 2.25, 0]) for i in range(3)])
+        self.play(
+            FadeOut(p1_head), FadeOut(ctrl_tube), FadeOut(no_prot_lab),
+            FadeOut(P), FadeOut(bg_line), FadeOut(flat_curve), FadeOut(bad_curve), FadeOut(bad_lab),
+            run_time=0.35,
+        )
+        self.play(
+            FadeIn(p2_head), FadeIn(col), FadeIn(bare_beads), FadeIn(coll), FadeIn(t_flow),
+            run_time=0.5,
+        )
+
+        # Cue: "let your target pass"
+        self.at("let your target pass")
+        path_line = Line([0.1, 2.2, 0], [0.1, -2.1, 0], color=WHITE, stroke_width=2.5, stroke_opacity=0.6)
+        self.play(
+            Create(path_line),
+            *[t_flow[i].animate.move_to([0.1 + (i - 1) * 0.16, -2.75 + (i % 2) * 0.15, 0]) for i in range(3)],
+            *fill_tube_anim(coll, 0.58, liquid_color=C_TARGET, stroke_color=C_TARGET, stroke_width=3.0),
+            run_time=1.35,
+        )
+
+        # Cue: "if it stays"
+        self.at("if it stays")
+        stuck_pt = bare_beads.centers[4] + RIGHT * 0.34
+        stuck_outline = DashedVMobject(
+            target_protein(height=0.30, color=C_WARN, stroke_width=2.5).set_fill(opacity=0.18).move_to(stuck_pt),
+            num_dashes=12
+        )
+        ret_lab = T("unexpected retention", size=26, color=C_WARN, weight=BOLD).move_to([3.55, 0.25, 0])
+        self.play(FadeIn(stuck_outline), FadeIn(ret_lab, shift=LEFT * 0.15), run_time=0.65)
+        self.finish()
+
+
+# =============================================================================
+# S13: GRADUATE — LIMITS (plateau + co-purifying contaminant + helper stripped)
+# =============================================================================
+class S13GradLimits(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag = scope_tag("schematic")
+        self.add(badge, tag)
+
+        # Part 1: specific activity climbs 3 steps and plateaus
+        P = Plot(box=(-4.5, 0.8, -1.65, 1.85), xr=(0, 4), yr=(0, 1.0),
+                 xticks=[(1, "1"), (2, "2"), (3, "3"), (4, "4")],
+                 yticks=[(0.2, "low"), (0.85, "flat")],
+                 xlabel="purification step", ylabel="specific activity", color=GREY, size=22, label_size=24)
+        sa_fn = lambda x: 0.18 + 0.67 * (1 - np.exp(-1.15 * x))
+        tx = ValueTracker(0.08)
+        curve = P.live_curve(sa_fn, tx, color=C_SA, width=6)
+        dot = P.dot(lambda: tx.get_value(), lambda: sa_fn(tx.get_value()), color=C_SA, ring=WHITE)
+
+        tube = small_tube(width=1.45, height=2.55, liquid_frac=0.58, liquid_color=C_LIQUID,
+                          stroke_color=C_TARGET, stroke_width=3.0).move_to([3.35, -0.15, 0])
+        t_pair = target_protein(height=0.34).move_to([3.18, -0.25, 0])
+        g_cling = other_protein(radius=0.14, seed=2).move_to([3.58, -0.25, 0])
+        q_warn = T("?", size=38, color=C_WARN, weight=BOLD).move_to([3.35, 0.55, 0])
+        self.add(P, curve, dot, tube)
+
+        # Cue: "stops rising"
+        self.at("stops rising")
+        self.play(tx.animate.set_value(4.0), run_time=3.2, rate_func=linear)
+
+        # Cue: "travel with your target"
+        self.at("travel with your target")
+        self.play(FadeIn(t_pair), FadeIn(g_cling), FadeIn(q_warn), run_time=0.55)
+        self.play(VGroup(t_pair, g_cling).animate.shift(UP * 0.22), run_time=0.75, rate_func=there_and_back)
+
+        # Part 2: helper stripped away, real effect gauge drops
+        self.at("helper your target needs")
+        pair_t = target_protein(height=0.46).move_to([-3.65, 0.35, 0])
+        pair_h = other_protein(radius=0.22, shape=0, color=C_HELPER).move_to([-1.35, 0.35, 0])
+        h_lab = T("helper protein", size=24, color=C_HELPER, weight=BOLD).move_to([-1.35, -0.45, 0])
+        t_lab = T("target", size=24, color=C_TARGET, weight=BOLD).move_to([-3.65, -0.45, 0])
+
+        eff = ValueTracker(0.92)
+        eff_bg = Rectangle(width=0.68, height=3.15, stroke_color=WHITE, stroke_width=3.0,
+                           fill_opacity=0.0).move_to([3.55, -0.15, 0])
+        eff_fill = always_redraw(lambda: Rectangle(
+            width=0.56, height=max(0.06, 3.0 * eff.get_value()),
+            fill_color=WHITE, fill_opacity=0.88, stroke_width=0
+        ).move_to([3.55, -1.68 + max(0.06, 3.0 * eff.get_value()) / 2, 0]))
+        eff_lab = T("effect", size=28, color=WHITE, weight=BOLD).next_to(eff_bg, UP, buff=0.18)
+
+        # Clear part 1 completely before bringing in part 2 to prevent text/graph overlap
+        self.play(
+            FadeOut(P), FadeOut(curve), FadeOut(dot), FadeOut(tube),
+            FadeOut(t_pair), FadeOut(g_cling), FadeOut(q_warn),
+            run_time=0.35,
+        )
+        self.play(
+            FadeIn(pair_t), FadeIn(pair_h), FadeIn(h_lab), FadeIn(t_lab),
+            FadeIn(eff_bg), FadeIn(eff_fill), FadeIn(eff_lab),
+            run_time=0.45,
+        )
+        # Strip helper aside, drop effect gauge low with RED warning mark
+        warn_tri = Polygon([-0.34, -0.28, 0], [0.34, -0.28, 0], [0, 0.36, 0],
+                           stroke_color=C_WARN, stroke_width=3.2, fill_color=C_WARN, fill_opacity=0.25)
+        warn_x = T("!", size=26, color=C_WARN, weight=BOLD).move_to(warn_tri.get_center() + DOWN * 0.08)
+        warn_m = VGroup(warn_tri, warn_x).move_to([4.65, -0.15, 0])
+        self.play(
+            pair_h.animate.shift(RIGHT * 2.15 + DOWN * 0.95),
+            h_lab.animate.shift(RIGHT * 2.15 + DOWN * 0.95),
+            eff.animate.set_value(0.18),
+            FadeIn(warn_m),
+            run_time=2.0,
+        )
+
+        # Cue: "test it on the real effect"
+        self.at("test it on the real effect")
+        self.play(eff_bg.animate.set_stroke(color=GOLD, width=5.5), run_time=0.5)
+        self.play(eff_bg.animate.set_stroke(color=WHITE, width=3.5), run_time=0.45)
+        self.finish()
+
+
+# =============================================================================
+# S14: GRADUATE — WHAT PURIFICATION ENABLED (3 independent icons)
+# =============================================================================
+class S14GradEnabled(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag = scope_tag("schematic")
+        self.add(badge, tag)
+
+        # 1. Faceted crystal + reaction arrow
+        crystal = Polygon([-0.65, -0.1, 0], [-0.2, 0.65, 0], [0.35, 0.52, 0],
+                          [0.68, -0.05, 0], [0.15, -0.62, 0], [-0.45, -0.52, 0],
+                          stroke_color=C_TARGET, stroke_width=3.0, fill_color=C_TARGET, fill_opacity=0.20)
+        rx_arrow = Arrow([-0.35, 0.0, 0], [0.38, 0.0, 0], color=GOLD, stroke_width=3.2, buff=0)
+        c_lab = T("enzymes can\nbe proteins", size=26, color=TEXT, line_spacing=0.9).next_to(crystal, DOWN, buff=0.35)
+        g1 = VGroup(crystal, rx_arrow, c_lab).move_to([-4.05, -0.35, 0])
+
+        # 2. Signal dot docking on receptor cup
+        cup = Arc(radius=0.48, start_angle=PI, angle=PI, color=TEXT, stroke_width=4.0)
+        sig_dot = Dot(radius=0.17, color=C_BAIT).move_to(cup.get_top() + UP * 0.68)
+        g_lab = T("growth\nfactors", size=26, color=TEXT, line_spacing=0.9).next_to(cup, DOWN, buff=0.42)
+        g2 = VGroup(cup, sig_dot, g_lab).move_to([0.0, -0.35, 0])
+
+        # 3. Glass test tube with interlocking turning gears
+        tube = small_tube(width=1.45, height=2.25, liquid_frac=0.52, liquid_color=C_LIQUID,
+                          stroke_color=TEXT, stroke_width=2.8)
+        gear1 = RegularPolygon(n=8, radius=0.26, stroke_color=GOLD, stroke_width=3.0,
+                               fill_color=GOLD, fill_opacity=0.28).move_to(tube.get_center() + LEFT * 0.22 + UP * 0.05)
+        gear2 = RegularPolygon(n=8, radius=0.22, stroke_color=C_TARGET, stroke_width=3.0,
+                               fill_color=C_TARGET, fill_opacity=0.28).move_to(tube.get_center() + RIGHT * 0.22 + DOWN * 0.16)
+        r_lab = T("rebuilt cell\nreactions", size=26, color=TEXT, line_spacing=0.9).next_to(tube, DOWN, buff=0.30)
+        g3 = VGroup(tube, gear1, gear2, r_lab).move_to([4.05, -0.35, 0])
+
+        # Cue: "enzymes can be proteins"
+        self.at("enzymes can be proteins")
+        self.play(FadeIn(g1, shift=UP * 0.18), run_time=0.55)
+
+        # Cue: "growth factors"
+        self.at("growth factors")
+        self.play(FadeIn(g2, shift=UP * 0.18), run_time=0.4)
+        self.play(sig_dot.animate.move_to(cup.get_center() + UP * 0.06), run_time=0.65)
+
+        # Cue: "rebuilding cell reactions"
+        self.at("rebuilding cell reactions")
+        self.play(FadeIn(g3, shift=UP * 0.18), run_time=0.45)
+        gear1.add_updater(lambda m, dt: m.rotate(1.6 * dt))
+        gear2.add_updater(lambda m, dt: m.rotate(-1.9 * dt))
+        self.wait(1.6)
+        self.finish()
+
+
+# =============================================================================
+# S15: CLOSE — FULL HOP LADDER + PURIFIED TUBE & ACTIVITY METER
+# =============================================================================
+class S15Close(SpokenScene):
+    def construct(self):
+        tag = scope_tag("schematic")
+        lad = HopLadder(
+            [
+                {"level": "Grade 7"},
+                {"level": "High school"},
+                {"level": "College"},
+                {"level": "Graduate"},
+            ],
+            here=3,
+            x=-5.65,
+            y_bottom=-2.45,
+            spacing=1.32,
+            text_w=5.1,
+            hex_h=0.68,
+            level_size=22,
+            title_size=24,
+            note_size=22,
+        )
+        # Visual picture on the right: crowded cell pouring through compact column into purified tube
+        cell = schematic_cell(center=[3.35, 2.15, 0], radius=0.62)
+        col = glass_column(center=[3.35, 0.25, 0], width=1.18, height=1.85)
+        tube = small_tube(width=1.05, height=1.45, liquid_frac=0.60, liquid_color=C_TARGET,
+                          stroke_color=C_TARGET, stroke_width=3.0).move_to([3.35, -1.78, 0])
+        act_v = ValueTracker(0.15)
+        m_bg = Rectangle(width=0.34, height=1.45, stroke_color=TEXT, stroke_width=2.2,
+                         fill_opacity=0.0).move_to([4.55, -1.78, 0])
+        m_fill = always_redraw(lambda: Rectangle(
+            width=0.26, height=max(0.04, 1.38 * act_v.get_value()),
+            fill_color=C_ASSAY, fill_opacity=0.90, stroke_width=0
+        ).move_to([4.55, -2.47 + max(0.04, 1.38 * act_v.get_value()) / 2, 0]))
+        m_lab = T("activity", size=22, color=C_ASSAY, weight=BOLD).next_to(m_bg, UP, buff=0.12)
+
+        t_mols = VGroup(*[target_protein(height=0.20).move_to([3.35 + (i - 2) * 0.16, 2.15 + (i % 2) * 0.16, 0])
+                          for i in range(5)])
+        g_mols = VGroup(*[other_protein(radius=0.075, seed=i).move_to([3.35 + (i - 2.5) * 0.15, 2.02, 0])
+                          for i in range(5)])
+
+        self.add(lad, tag, cell, col, tube, m_bg, m_fill, m_lab, t_mols, g_mols)
+
+        # Single-word cues required by TASK.md
+        self.at("scientists")
+        self.play(FadeIn(lad.fill(0, "Sort one kind, trait by trait")), run_time=0.45)
+
+        self.at("one")
+        self.play(FadeIn(lad.fill(1, "Columns sort by charge, size, bait")), run_time=0.45)
+
+        self.at("thousands")
+        self.play(
+            FadeIn(lad.fill(2, "Specific activity estimates purity")),
+            *[t_mols[i].animate.move_to([3.35 + (i - 2) * 0.15, -1.92 + (i % 2) * 0.24, 0]) for i in range(5)],
+            *[g_mols[i].animate.move_to([3.35 + (i - 0.5) * 0.24, -1.78, 0]) for i in range(2)],
+            *[g_mols[i].animate.move_to([3.35 + (i - 3) * 0.20, 0.35, 0]) for i in range(2, 5)],
+            act_v.animate.set_value(0.92),
+            run_time=0.95,
+        )
+
+        self.at("sorting")
+        self.play(FadeIn(lad.fill(3, "Check what the assay misses")), run_time=0.45)
+        self.finish()
+
+
+# =============================================================================
+# S16: STANDARD END CARD (word-for-word endLine from script.json)
+# =============================================================================
+class S16End(EndCard):
+    LINE = "Scientists pull one protein from thousands\nby sorting step by step and following its activity."
