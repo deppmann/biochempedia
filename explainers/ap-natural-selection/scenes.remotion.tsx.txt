@@ -1523,12 +1523,13 @@ import {
   CountdownRing,
   easeInOutCubic,
   easeOutCubic,
-  EndCard,
+  BrandEnd,
+  BrandLadder,
+  BrandTitle,
   fadeIn,
   fadeOut,
   lerp,
   progress,
-  SceneFrame,
   useScene,
   type SceneMap,
 } from "../../engine/src";
@@ -1553,15 +1554,15 @@ import {
 } from "./ui";
 
 // ---------------------------------------------------------------------------
-// s01: Opening hook + plate close-up + title ("Natural selection")
+// s01: Opening hook + plate close-up (no words on the picture; the title card follows)
 // ---------------------------------------------------------------------------
 const s01: React.FC = () => {
   const { frame, fps, durationInFrames, at } = useScene();
 
   const platesCue = at("bony plates", { offsetSec: -0.25 });
   const spreadCue = at("began to spread", { offsetSec: -0.35 });
-  const questionCue = at("how did one version", { offsetSec: -0.2 });
-  const termCue = at("natural selection", { offsetSec: -0.35 });
+  at("how did one version");
+  at("natural selection");
 
   // Hero plated fish glides in from left and settles near center.
   const swimInT = easeOutCubic(progress(frame, 0, Math.round(fps * 3.8)));
@@ -1572,8 +1573,6 @@ const s01: React.FC = () => {
   const hero2T = easeOutCubic(progress(frame, Math.round(fps * 0.5), Math.round(fps * 4.4)));
   const hero2X = lerp(-320, 420, hero2T) + Math.max(0, (frame - fps * 5) * 0.35);
   const hero2Y = 300;
-  // Softly ease out upper background fish during close-up so it stays uncluttered.
-  const othersOpacity = 1 - 0.65 * easeInOutCubic(progress(frame, platesCue - 8, 24));
 
   // Two smaller fully plated fish entering far left/lower middle (stay clear of Hex top-right & title fish).
   const small1T = easeOutCubic(progress(frame, Math.round(fps * 1.4), Math.round(fps * 4.8)));
@@ -1582,19 +1581,17 @@ const s01: React.FC = () => {
   const small2T = easeOutCubic(progress(frame, Math.round(fps * 2.9), Math.round(fps * 5.0)));
   const small2X = lerp(-200, 1520, small2T);
   const small2Y = 890;
-  // Fade background smaller fish completely away once the title frames the two hero fish cleanly.
-  const bgSchoolOp =
-    othersOpacity * (1 - fadeIn(frame, questionCue - 12, 24));
-
   // Low-plated fish swims smoothly into view beside/below the hero on "began to spread".
   const lowInT = easeOutCubic(progress(frame, spreadCue - 12, Math.round(fps * 2.8)));
   const lowX = lerp(-280, 1140, lowInT);
   const lowY = 720;
 
-  // Camera glides smoothly into the hero's bony plates, holds, then pulls gently back for title.
+  // Camera glides smoothly into the hero's bony plates, holds, then pulls gently back.
   const camIn = easeInOutCubic(progress(frame, platesCue - 20, Math.round(fps * 1.6)));
   const camOut = easeInOutCubic(progress(frame, spreadCue + 18, Math.round(fps * 2.4)));
   const camZoomFactor = camIn * (1 - camOut);
+  // The rest of the school dims while the camera is close on the plates and comes back with the wide view.
+  const bgSchoolOp = 1 - 0.65 * camZoomFactor;
   const camScale = lerp(1.0, 1.92, camZoomFactor);
   const camX = lerp(960, heroX - 35, camZoomFactor);
   const camY = lerp(540, heroY + 8, camZoomFactor);
@@ -1604,11 +1601,6 @@ const s01: React.FC = () => {
   const p2 = progress(frame, platesCue + Math.round(fps * 2.0), Math.round(fps * 1.6));
   const plateLight = p1 > 0 && p1 < 1 ? p1 : p2 > 0 && p2 < 1 ? p2 : undefined;
 
-  // Title & soft scrim over the fish so it reads crisp as a thumbnail.
-  const titleT = fadeIn(frame, questionCue, 18);
-  const termAccentT = fadeIn(frame, termCue, 14);
-  const scrimAlpha = titleT * 0.62;
-
   // At the very end of s01, keep fish gentle so s02 can inherit the water seamlessly.
   const titleHoldXShift = Math.sin((frame / Math.max(1, durationInFrames)) * Math.PI) * 18;
 
@@ -1617,69 +1609,9 @@ const s01: React.FC = () => {
       camX={camX}
       camY={camY}
       camScale={camScale}
-      darken={0.08 + titleT * 0.16}
-      overlay={
-        <>
-          {/* Soft full-frame radial scrim for crisp thumbnail title contrast (zero seam!) */}
-          {scrimAlpha > 0.01 ? (
-            <div
-              data-background="true"
-              style={{
-                position: "absolute",
-                inset: 0,
-                background: `radial-gradient(ellipse 68% 46% at 50% 24%, rgba(5, 19, 25, ${scrimAlpha.toFixed(3)}) 0%, rgba(5, 19, 25, ${(scrimAlpha * 0.42).toFixed(3)}) 52%, rgba(5, 19, 25, 0) 100%)`,
-                pointerEvents: "none",
-              }}
-            />
-          ) : null}
-
-          {/* Large title + question beneath */}
-          {titleT > 0.01 ? (
-            <div
-              style={{
-                position: "absolute",
-                left: 140,
-                right: 140,
-                top: 120,
-                opacity: titleT,
-                transform: `translateY(${lerp(18, 0, titleT).toFixed(1)}px)`,
-                textAlign: "center",
-                fontFamily: FONT_STACK,
-              }}
-            >
-              <div
-                data-safe-check="true"
-                style={{
-                  fontSize: 124,
-                  fontWeight: 800,
-                  lineHeight: 1.04,
-                  letterSpacing: -1.5,
-                  color: PALETTE.ink,
-                  textShadow: "0 6px 26px rgba(3, 14, 19, 0.92)",
-                  transform: `scale(${lerp(0.985, 1.0, termAccentT).toFixed(4)})`,
-                }}
-              >
-                Natural selection
-              </div>
-              <div
-                data-safe-check="true"
-                style={{
-                  marginTop: 22,
-                  fontSize: 52,
-                  fontWeight: 600,
-                  lineHeight: 1.2,
-                  color: PALETTE.full,
-                  textShadow: "0 4px 18px rgba(3, 14, 19, 0.92)",
-                }}
-              >
-                How did one version take over a lake?
-              </div>
-            </div>
-          ) : null}
-        </>
-      }
+      darken={0.08}
     >
-      {/* Background smaller plated fish (clear of Hex mark & cleared on title frame) */}
+      {/* Background smaller plated fish (clear of Hex mark) */}
       <Stickleback
         kind="full"
         x={small1X}
@@ -1709,7 +1641,7 @@ const s01: React.FC = () => {
       <Stickleback
         kind="full"
         x={heroX}
-        y={heroY + lerp(0, 28, titleT)}
+        y={heroY}
         width={640}
         seed={104}
         highRes
@@ -1721,7 +1653,7 @@ const s01: React.FC = () => {
       <Stickleback
         kind="low"
         x={lowX}
-        y={lowY + lerp(0, 96, titleT)}
+        y={lowY}
         width={560}
         seed={105}
         highRes
@@ -4050,7 +3982,7 @@ const s10: React.FC = () => {
 // ---------------------------------------------------------------------------
 // s11: Three made-up generations stacked (6+6, 6+12, 6+24), plated column aligned
 // ---------------------------------------------------------------------------
-const s11: React.FC = () => {
+const S11: React.FC<{ quiet?: boolean }> = ({ quiet = false }) => {
   const { frame, at } = useScene();
 
   const moreCue = at("leave more", { offsetSec: -0.5 });
@@ -4100,9 +4032,9 @@ const s11: React.FC = () => {
             />
           ) : null}
 
-          <CornerTag text="Made-up numbers" opacity={fadeIn(frame, 6, 16)} />
+          {quiet ? null : <CornerTag text="Made-up numbers" opacity={fadeIn(frame, 6, 16)} />}
 
-          {rows.map((row, idx) => (
+          {quiet ? null : rows.map((row, idx) => (
             <ShareBar
               key={`sb-${idx}`}
               fullCount={row.full}
@@ -4189,30 +4121,19 @@ const s11: React.FC = () => {
   );
 };
 
-// ---------------------------------------------------------------------------
-// s12_end_card: Shared engine EndCard only
-// ---------------------------------------------------------------------------
-const s12_end_card: React.FC = () => {
-  return (
-    <SceneFrame>
-      <EndCard
-        liftBeforeReveal
-        revealStripAtFrame={90}
-        stripFadeFrames={0}
-        headlineFontSize={48}
-        headlineMaxWidth={1680}
-        stripTop={268}
-        rowPadding="18px 28px 18px 34px"
-        rowGap={14}
-        dividerHex="rgba(46, 196, 182, 0.55)"
-        accentHex="#2EC4B6"
-      />
-    </SceneFrame>
-  );
-};
+const s11: React.FC = () => <S11 />;
+const s11_clean: React.FC = () => <S11 quiet />;
+
+// STEMhop cards (shared)
+const title_card: React.FC = () => <BrandTitle />;
+const ladder_card: React.FC = () => (
+  <BrandLadder closing={s11} closingScene="s11" clean={s11_clean} focus={{ x: 70, y: 110, w: 1440, h: 860 }} tag="illustration, made-up numbers" />
+);
+const s12_end_card: React.FC = () => <BrandEnd />;
 
 export const scenes: SceneMap = {
   s01,
+  title_card,
   s02,
   s03,
   s04,
@@ -4223,5 +4144,6 @@ export const scenes: SceneMap = {
   s09,
   s10,
   s11,
+  ladder_card,
   s12_end_card,
 };

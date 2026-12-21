@@ -2070,7 +2070,9 @@ export const SharedScoreStage: React.FC<SharedScoreStageProps> = ({
 import React from "react";
 import {
   CountdownRing,
-  EndCard,
+  BrandEnd,
+  BrandLadder,
+  BrandTitle,
   Img,
   SceneFrame,
   clamp,
@@ -2086,82 +2088,18 @@ import { COLORS_FILM } from "./math";
 import { FamilyPredictionStage, SharedScoreStage } from "./scoreStage";
 import { ComparisonBoard, Figure, SlateStage, SplitHomesPanel } from "./world";
 
-/** Shared scene_test title overlay used at the end of s01 and faded out at start of s02. */
-const TitleOverlay: React.FC<{ opacity: number; questionOpacity: number }> = ({
-  opacity,
-  questionOpacity,
-}) => {
-  if (opacity <= 0.005) return null;
-  return (
-    <div
-      data-background="true"
-      style={{
-        position: "absolute",
-        left: 604,
-        top: 10,
-        width: 712,
-        height: 356,
-        opacity,
-        background:
-          "radial-gradient(ellipse 52% 52% at 50% 48%, rgba(16, 22, 22, 0.72) 0%, rgba(16, 22, 22, 0.52) 62%, rgba(16, 22, 22, 0) 100%)",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "18px 20px 10px",
-        boxSizing: "border-box",
-        pointerEvents: "none",
-      }}
-    >
-      <div
-        data-safe-check="true"
-        style={{
-          fontSize: 104,
-          fontWeight: 800,
-          lineHeight: 0.96,
-          letterSpacing: -2.2,
-          color: COLORS_FILM.white,
-          textAlign: "center",
-          textShadow: "0 4px 26px rgba(0,0,0,0.6)",
-        }}
-      >
-        Nature and
-        <br />
-        nurture
-      </div>
-      <div
-        data-safe-check="true"
-        style={{
-          marginTop: 20,
-          fontSize: 44,
-          fontWeight: 600,
-          lineHeight: 1.15,
-          letterSpacing: -0.4,
-          color: "rgba(245, 247, 250, 0.98)",
-          textAlign: "center",
-          opacity: questionOpacity,
-          textShadow: "0 2px 18px rgba(0,0,0,0.65)",
-          whiteSpace: "nowrap",
-        }}
-      >
-        Can a home change a score?
-      </div>
-    </div>
-  );
-};
-
 /**
  * s01: Opens from frame 0 on split screen (left scene_stay.jpg, right scene_adopt.jpg; all three people whole).
  * On "same birth parents" thin light line runs from birth parents to both boys with "Same birth parents" pill.
  * On "different homes" lines fade and each house glows softly.
- * On "intelligence test" cross-dissolve to scene_test.jpg + Title overlay.
+ * On "intelligence test" cross-dissolve to scene_test.jpg. No words over it; the title card follows.
  */
 const s01: React.FC = () => {
   const { frame, durationInFrames, at, mediaSrc } = useScene();
   const sameParentsAt = at("same birth parents");
   const diffHomesAt = at("different homes");
   const testAt = at("intelligence test");
-  const titleAt = at("nature and nurture");
+  at("nature and nurture");
 
   const parentLinesT = progress(frame, sameParentsAt, 24);
   const parentLinesOpacity = clamp(
@@ -2170,8 +2108,6 @@ const s01: React.FC = () => {
 
   const splitPushT = progress(frame, 0, testAt + 18);
   const testAlpha = easeInOutCubic(progress(frame, testAt, 22));
-  const titleAlpha = fadeIn(frame, titleAt, 16);
-  const questionAlpha = fadeIn(frame, titleAt + 14, 16);
   const testScale = lerp(1.05, 1.0, easeOutCubic(progress(frame, testAt, durationInFrames - testAt)));
 
   const testUrl = mediaSrc("scene_test.jpg");
@@ -2199,7 +2135,6 @@ const s01: React.FC = () => {
         </div>
       ) : null}
 
-      <TitleOverlay opacity={titleAlpha} questionOpacity={questionAlpha} />
     </SceneFrame>
   );
 };
@@ -2211,11 +2146,10 @@ const s01: React.FC = () => {
  */
 const s02: React.FC = () => {
   const { frame, at, mediaSrc } = useScene();
-  const stayAt = at("One brother stayed");
+  at("One brother stayed");
   const adoptAt = at("The other was adopted");
   const bothAt = at("both took");
 
-  const introFadeOut = clamp(1 - progress(frame, stayAt, 14));
   const focusSwitch = easeInOutCubic(progress(frame, adoptAt, 18));
   const leftDim = focusSwitch;
   const rightDim = 1 - focusSwitch;
@@ -2234,14 +2168,6 @@ const s02: React.FC = () => {
           rightDim={rightDim}
           pushT={progress(frame, 0, bothAt + 16)}
         />
-
-        {/* Carry-over intro from end of s01 */}
-        {introFadeOut > 0.005 && testUrl ? (
-          <div data-background="true" style={{ position: "absolute", inset: 0, opacity: introFadeOut }}>
-            <Img src={testUrl} style={{ width: 1920, height: 1080, objectFit: "cover" }} />
-            <TitleOverlay opacity={introFadeOut} questionOpacity={1} />
-          </div>
-        ) : null}
 
         {/* Full scene_test on "both took" */}
         {backToTestAlpha > 0.005 && testUrl ? (
@@ -2864,26 +2790,14 @@ const s10: React.FC = () => {
   );
 };
 
-/**
- * s11_end_card: Shared EndCard ONLY with liftBeforeReveal, revealStripAtFrame={90}, stripFadeFrames={0}.
- */
-const s11_end_card: React.FC = () => {
-  return (
-    <SceneFrame>
-      <EndCard
-        liftBeforeReveal
-        revealStripAtFrame={90}
-        stripFadeFrames={0}
-        headlineFontSize={52}
-        headlineMaxWidth={1380}
-        stripTop={252}
-      />
-    </SceneFrame>
-  );
-};
+/** STEMhop cards (shared). */
+const title_card: React.FC = () => <BrandTitle />;
+const ladder_card: React.FC = () => <BrandLadder closing={s10} closingScene="s10" focus={{ x: 150, y: 20, w: 1620, h: 1050 }} />;
+const s11_end_card: React.FC = () => <BrandEnd />;
 
 export const scenes: SceneMap = {
   s01,
+  title_card,
   s02,
   s03,
   s04,
@@ -2893,5 +2807,6 @@ export const scenes: SceneMap = {
   s08,
   s09,
   s10,
+  ladder_card,
   s11_end_card,
 };

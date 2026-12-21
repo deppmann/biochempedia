@@ -2801,11 +2801,12 @@ export const ScreenLabel: React.FC<ScreenLabelProps> = ({
 import React from "react";
 import {
   CountdownRing,
-  EndCard,
+  BrandEnd,
+  BrandLadder,
+  BrandTitle,
   fadeIn,
   fadeOut,
   fadeWindow,
-  SceneFrame,
   useScene,
   type SceneMap,
 } from "../../engine/src";
@@ -2944,63 +2945,13 @@ const WallKeyRow: React.FC<{
 };
 
 const s01: React.FC = () => {
-  const { frame, at } = useScene();
-  const fNephrons = at("nephrons");
+  const { at } = useScene();
+  at("nephrons");
   at("pushes fluid");
   at("reaches the end");
   at("goes back into the blood");
   at("Where along the tube");
-  // Hold title clearly for ~2.8 s (poster_time.txt = 3.8 s sits cleanly past the 3.2 s STEMhop opening mark)
-  const titleOp = fadeWindow(frame, fNephrons - 2, fNephrons + 92, 10, 16);
-
-  return (
-    <NephronWorld>
-      {titleOp > 0.01 ? (
-        <div
-          data-background="true"
-          style={{
-            position: "absolute",
-            inset: 0,
-            opacity: titleOp,
-            background:
-              "radial-gradient(ellipse 68% 48% at 50% 48%, rgba(28, 35, 46, 0.68) 0%, rgba(28, 35, 46, 0.34) 68%, rgba(28, 35, 46, 0.14) 100%)",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            pointerEvents: "none",
-          }}
-        >
-          <div
-            data-safe-check="true"
-            style={{
-              fontSize: 124,
-              fontWeight: 800,
-              lineHeight: 1.02,
-              letterSpacing: -2,
-              color: "#ffffff",
-              textShadow: "0 4px 24px rgba(15, 23, 36, 0.65)",
-            }}
-          >
-            Nephron
-          </div>
-          <div
-            data-safe-check="true"
-            style={{
-              marginTop: 18,
-              fontSize: 52,
-              fontWeight: 600,
-              lineHeight: 1.2,
-              color: "#e6f2ff",
-              textShadow: "0 2px 16px rgba(15, 23, 36, 0.72)",
-            }}
-          >
-            Where does the water go back?
-          </div>
-        </div>
-      ) : null}
-    </NephronWorld>
-  );
+  return <NephronWorld />;
 };
 
 const s02: React.FC = () => {
@@ -3350,27 +3301,13 @@ const s11: React.FC = () => {
   );
 };
 
-const s12_end_card: React.FC = () => {
-  return (
-    <SceneFrame>
-      <EndCard
-        liftBeforeReveal
-        revealStripAtFrame={90}
-        stripFadeFrames={0}
-        headlineFontSize={52}
-        headlineMaxWidth={1620}
-        stripTop={248}
-        hereFontSize={36}
-        otherFontSize={36}
-        rowPadding="18px 28px 18px 34px"
-        rowGap={14}
-      />
-    </SceneFrame>
-  );
-};
+const title_card: React.FC = () => <BrandTitle />;
+const ladder_card: React.FC = () => <BrandLadder closing={s11} closingScene="s11" clean={NephronWorld} />;
+const s12_end_card: React.FC = () => <BrandEnd />;
 
 export const scenes: SceneMap = {
   s01,
+  title_card,
   s02,
   s03,
   s04,
@@ -3381,5 +3318,6 @@ export const scenes: SceneMap = {
   s09,
   s10,
   s11,
+  ladder_card,
   s12_end_card,
 };
