@@ -461,15 +461,13 @@ import PcrCyclePlotter from '../../../components/PcrCyclePlotter.astro';
 import LessonFigure from '../../../components/LessonFigure.astro';
 import LessonFilm from '../../../components/LessonFilm.astro';
 
-The first film took one insert from cut ends to a sequenced clone; here is what it skipped.
-
-> **The one idea.** Amplification solves scarcity, not identity: cut sites and primers set what can be joined or copied, while readouts and controls test what actually was.
+> **The one idea.** Making more DNA solves scarcity, not identity or amount. Cut sites and primers set what can be joined or copied; readouts and controls test what you got.
 >
-> *Scope:* this lesson's methods. A restriction site or primer pair can still admit an unintended product, and not every readout establishes sequence. Nor does making more DNA report the starting amount; only qPCR timing estimates that, under stated assumptions.
+> *Scope:* Within this lesson's methods, a restriction site or primer pair can still allow an unintended product, and not every readout establishes sequence. For PCR, only real-time quantitative PCR timing estimates starting amount, under stated assumptions.
 
 ## Cut at a known site, then seal the join
 
-Many bacteria fight phages, viruses that inject their DNA into bacterial cells, with a restriction enzyme that cuts unmodified copies of a short recognition sequence and a methylase that marks those sites in their own DNA. Host DNA is usually spared; matching sites in incoming unmarked phage DNA can be cut.
+Many bacteria fight phages, viruses that inject their DNA into bacterial cells, with a **restriction enzyme** that cuts a short recognition sequence.
 
 Laboratory **type II restriction enzymes** recognize defined sequences and cut at fixed positions in or near them. Many sites are palindromes of four to eight base pairs: they read the same 5' to 3' on both strands. EcoRI, from *E. coli*, recognizes 5'-GAATTC-3' and cuts each strand between G and A. The cuts sit four bases apart, leaving single-stranded 5' AATT overhangs that let EcoRI ends pair, so they are called **sticky**, or cohesive. SmaI cuts both strands at the same point in CCCGGG and leaves **blunt ends**.
 
@@ -484,7 +482,7 @@ No. “Sticky” means single-stranded, not universally compatible; AATT and GAT
 
 <LessonFigure src="/figures/recombinant-dna-and-pcr/sticky-ends-and-ligase.webp" width={1200} height={430} alt="AI-generated illustration: a three-step strip. EcoRI cuts a double rail of beads at two points four beads apart, leaving staggered ends. Two such ends from different pieces pair through short single-stranded overhangs. DNA ligase then seals the join into one continuous double rail." caption="Compatible overhangs let DNA pieces pair, and DNA ligase seals the backbone to make the join permanent." />
 
-Like matching jigsaw tabs, compatible ends fit but only loosely. **DNA ligase** forms the missing phosphodiester bond between a 3'-OH and a 5'-phosphate on each strand. T4 DNA ligase can also join blunt ends in vitro.
+Like matching jigsaw tabs, compatible ends fit but only loosely. DNA ligase forms the missing phosphodiester bond between a 3'-OH and a 5'-phosphate on each strand. DNA ligase also seals nicks during [DNA replication](/lessons/dna-replication/).
 
 ## Into bacteria: retain, screen, confirm
 
@@ -492,7 +490,7 @@ A **plasmid** is a small DNA circle copied separately from the bacterial chromos
 
 Bacterial uptake of naked DNA is **transformation**: cold calcium chloride and a brief heat shock, or an electric pulse (**electroporation**), let a fraction of cells take it up. It differs from **transfection** (DNA entry into animal cells) and **oncogenic transformation** (a cell becoming cancer-like).
 
-**Selection** on ampicillin kills plasmid-free cells but spares empty vectors, so **screening** asks which plasmid survived. In blue-white screening, the cloning site lies inside **lacZ-alpha**, a short part of the beta-galactosidase gene from the [lac operon](/lessons/lac-operon/). The host makes the rest of the enzyme; together the parts turn colorless X-gal blue. An insert usually disrupts lacZ-alpha, so recombinant colonies stay white, but some white colonies carry no insert.
+**Selection** on ampicillin kills plasmid-free cells but spares empty vectors, so **screening** asks which plasmid survived. In blue-white screening, the cloning site lies inside **lacZ-alpha**, a short part of the beta-galactosidase gene from the [lac operon](/lessons/lac-operon/). The host makes the rest of the enzyme; together the parts turn colorless X-gal blue. An insert usually disrupts lacZ-alpha, so recombinant colonies stay white, but some white colonies carry no insert. Two tests check for an insert: cutting plasmid DNA with restriction enzymes, or copying DNA from a colony by PCR, explained below. Sequencing across both junctions and through the insert verifies the construct.
 
 <LessonFigure src="/figures/recombinant-dna-and-pcr/blue-white-screening.webp" width={1200} height={839} alt="AI-generated illustration: two plasmid rings. The left ring has an origin of replication, an ampicillin resistance block and an intact lacZ-alpha block, and gives a blue colony. The right ring has an insert splitting lacZ-alpha and gives a white colony. A small inset shows an ampicillin plate with blue and white colonies." caption="Blue-white screening changes the odds that a colony carries an insert, but restriction analysis or colony PCR and sequencing must test the construct." />
 
@@ -501,25 +499,25 @@ Bacterial uptake of naked DNA is **transformation**: cold calcium chloride and a
 <details>
 <summary>Check your prediction</summary>
 
-A vector that closed up without an insert, leaving lacZ-alpha intact. Pick white colonies, but white is a strong hint, not proof: check each as the first film did.
+A vector that closed up without an insert, leaving lacZ-alpha intact. Pick white colonies, but white is a strong hint, not proof: check each white colony for the insert.
 
 </details>
 
 Expressing the insert needs a promoter and other expression parts (see [hacking the cell](/lessons/hacking-the-cell/)).
 
-Before PCR, cloning in bacteria was the usual way to make many copies of a DNA fragment; both routes remain routine. PCR copies DNA in a tube, with no living cell involved; the second film follows one bounded region as it grows.
+**Polymerase chain reaction (PCR)** copies one bounded DNA region in a tube, without a living cell. Cloning in bacteria and PCR remain routine.
 
 <LessonFilm film={frontmatter.films[0]} />
 
 ## PCR: copying one bounded region
 
-PCR needs a template, two primers, four dNTPs (see [nucleotide metabolism](/lessons/nucleotide-metabolism/)) and a DNA polymerase, which adds nucleotides only to the 3'-OH of a primer paired with a template, as in [DNA replication](/lessons/dna-replication/). Each cycle has three steps:
+PCR needs a template, two primers, four dNTPs (see [nucleotide metabolism](/lessons/nucleotide-metabolism/)) and a DNA polymerase, which adds nucleotides only to the 3'-OH of a primer paired with a template, as in [DNA replication](/lessons/dna-replication/). The four dNTPs are deoxynucleoside triphosphates. Each cycle has three steps:
 
 1. **Denature** at about 94 to 98 °C to separate the strands.
-2. **Anneal** a few degrees below the primers' melting temperature so each primer pairs with its site.
+2. **Anneal** typically a few degrees below the primers' **melting temperature**, Tm, so each primer pairs with its site. Tm is the temperature at which half the complementary template sites are paired with primer under specified solution conditions.
 3. **Extend**, typically at 72 °C for Taq polymerase, which lengthens each primer 5' to 3'.
 
-Primers are commonly 15 to 30 nucleotides, with matched melting temperatures and no self-pairing or hairpins. Primer-BLAST can check a pair against a sequence database for unintended targets.
+Primers are commonly 15 to 30 nucleotides, with matched melting temperatures and no self-pairing or hairpins.
 
 **Predict.** After two ideal cycles from one long genomic duplex, are any double-stranded molecules bounded by both primers?
 
@@ -530,7 +528,7 @@ No. The first copies start at one primer but run past the other site. Exact-leng
 
 </details>
 
-After *n* ideal cycles, exact-length duplexes number 2^n - 2n per starting genomic duplex. By cycle 30, they are nearly all the product.
+Early products run longer than the target. After 30 ideal cycles from a long genomic duplex, exact-length duplexes are nearly all the product.
 
 <PcrCyclePlotter />
 
@@ -541,11 +539,13 @@ After *n* ideal cycles, exact-length duplexes number 2^n - 2n per starting genom
 1. Each cycle multiplies by 2, so 30 cycles multiply by 2^30 = 1,073,741,824.
 2. N = 10 x 1,073,741,824 = 10,737,418,240, or about 1.07 x 10^10.
 
-Amplification is exponential only early; in one model system, reactions with different starting amounts converged on the same plateau. Making more DNA neither identifies nor quantifies it.
+Amplification is exponential only early; later cycles level off at a plateau. Reactions with different starting amounts can reach the same plateau. Making more DNA neither identifies the target nor shows the starting amount.
 
 ### Counting from when the signal appears
 
-The **threshold cycle, Ct**, from the second film, is the cycle at which fluorescence crosses a set threshold during exponential amplification. **Real-time quantitative PCR (qPCR)** reads fluorescence each cycle with a double-stranded-DNA dye or a sequence-specific probe. **RT-PCR** (reverse-transcription PCR) first copies RNA into complementary DNA (cDNA); **RT-qPCR** combines them to measure mRNA. With matched, near-perfect efficiency and the same threshold, a lower Ct means more starting template; at 100% efficiency, one cycle earlier means twice the starting template.
+**Real-time quantitative PCR (qPCR)** reads fluorescence each cycle with a double-stranded-DNA dye or a sequence-specific probe. The **threshold cycle, Ct**, is the cycle at which fluorescence crosses a set threshold during exponential amplification. Amplification efficiency is the fractional increase in target per cycle. With matched efficiency and the same threshold, a lower Ct means more starting template; at 100% efficiency, one cycle earlier means twice the starting template.
+
+**RT-PCR** (reverse-transcription PCR) first copies RNA into complementary DNA (cDNA). **RT-qPCR** combines reverse transcription and qPCR to measure RNA.
 
 **Predict.** Target and reference Ct values both move one cycle earlier in a treated sample. Has target abundance changed relative to the reference?
 
@@ -569,9 +569,9 @@ The method assumes equal efficiencies near 100% for both assays and a reference 
 
 ## Reading the result: size, identity and controls
 
-In an agarose gel, DNA's negatively charged backbone moves toward the positive electrode, and smaller linear fragments move faster through the mesh. A **size ladder** of known fragments in a neighboring lane turns position into an estimated length. Uncut circular plasmid runs differently from the same plasmid cut into a line. A right-sized band is evidence about size, not identity.
+In **gel electrophoresis** on an agarose gel, DNA's negatively charged backbone moves toward the positive electrode, and smaller linear fragments move faster through the mesh. A **size ladder** of known fragments in a neighboring lane turns position into an estimated length. Uncut circular plasmid runs differently from the same plasmid cut into a line. A right-sized band is evidence about size, not identity.
 
-Blots add identity: in Southern's 1975 method, gel-separated DNA fragments are denatured, transferred to a membrane and paired with a labeled probe. Only complementary fragments light up. A Northern blot does the same for RNA. A Western blot transfers proteins separated by SDS-PAGE and detects one with an antibody (see [protein purification techniques](/lessons/protein-purification-techniques/)).
+Blots add identity: in a **Southern blot**, gel-separated DNA fragments are denatured, transferred to a membrane and paired with a labeled probe. Only complementary fragments light up. A **Northern blot** does the same for RNA. A Western blot transfers proteins separated by SDS-PAGE and detects one with an antibody (see [protein purification techniques](/lessons/protein-purification-techniques/)).
 
 **Predict.** In an RT-qPCR run, the no-reverse-transcriptase control crosses the threshold ten cycles after the matched full reaction. Does genomic DNA explain much of the signal?
 
@@ -615,8 +615,30 @@ In 1972 David Jackson, Robert Symons and Paul Berg joined lambda phage genes and
 
 In 1973 Stanley Cohen, Annie Chang, Herbert Boyer and Robert Helling joined restriction fragments from separate plasmids, transformed *E. coli* and recovered plasmids with properties of both parents. Berg's group made recombinant DNA first; the Cohen and Boyer collaboration first showed a recombinant plasmid replicating in a cell.
 
+In 1975, Edwin Southern published the DNA blot method, which separates fragments on a gel and transfers them to a membrane for probe detection.
+
 ### Why PCR no longer needs fresh enzyme each cycle
 
-The first published PCR, in 1985, used the Klenow fragment of *E. coli* DNA polymerase I. Heating destroyed it, so fresh enzyme was added every cycle. That Cetus team amplified a short beta-globin region about 220,000-fold.
+Before PCR, cloning in bacteria was the usual way to make many copies of a DNA fragment. The first published PCR, in 1985, used the Klenow fragment of *E. coli* DNA polymerase I. Heating destroyed it, so fresh enzyme was added every cycle. That Cetus team amplified a short beta-globin region about 220,000-fold.
 
 In 1988 the group reported PCR with polymerase from *Thermus aquaticus*, which survives denaturation. Taq lacks a 3' to 5' proofreading exonuclease, so its copies carry more errors. In one 1991 reporter assay, products made with Pfu polymerase carried fewer than a tenth as many mutations. Kary Mullis shared the 1993 Nobel Prize in Chemistry for conceiving PCR.
+
+### Bacterial defense and T4 DNA ligase
+
+In bacteria, a restriction enzyme works alongside a methylase, an enzyme that marks the recognition sites in the host's own DNA with methyl groups. Host DNA is usually spared, and matching sites in incoming unmarked phage DNA can be cut.
+
+In the laboratory, T4 DNA ligase can also join blunt ends, even though they lack single-stranded overhangs.
+
+### Primer checks, exact-length counts and the PCR plateau
+
+Primer-BLAST can check a primer pair against a sequence database for unintended targets.
+
+A primer's melting temperature (Tm) depends on solution conditions such as salt and strand concentration.
+
+When PCR starts from one long genomic duplex, the first exact-length duplexes appear in cycle 3. After *n* ideal cycles, exact-length duplexes number 2^n - 2n per starting genomic duplex. By cycle 30, those 2n non-exact duplexes total only 60, which is negligible beside more than a billion exact-length copies.
+
+Amplification is exponential only early; in one model system, reactions with different starting amounts converged on the same plateau. That is why the brightness of a final gel band after many cycles cannot reveal how much template was present at the start.
+
+### Genomic and cDNA libraries
+
+A **genomic library** is a collection of cloned DNA fragments representing an organism's genome, including both coding and non-coding regions. A **cDNA library** holds cloned DNA copies of RNA expressed in the sampled cells, made using reverse transcriptase, the enzyme that copies RNA into complementary DNA.
