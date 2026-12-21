@@ -238,7 +238,7 @@ export const METHODS: Method[] = [
     aka: ['conjugation', 'transduction', 'Hfr'],
     category: 'genes',
     summary: 'Mapping genes in organisms without meiosis by timing DNA transfer, cotransduction and selecting rare recombinants.',
-    film: openingFilm('bacterial-and-phage-genetics', 'Time of Entry Becomes the Map', 213.8),
+    film: libFilm('bacterial-and-phage-genetic-mapping', "Bacterial and Phage Genetic Mapping", 197.0, KOKORO),
     atLevel: [
       { level: 'college', line: "Break Hfr pairs apart at set times; the order markers arrive maps gene order, and the time gaps map distance.", card: "Arrival order maps gene order; time gaps, not start times, map distance." },
     ],
@@ -541,7 +541,7 @@ export const METHODS: Method[] = [
     aka: ['cis-trans test'],
     category: 'genes',
     summary: 'Telling whether two mutations with the same phenotype hit the same gene by combining them in one cell.',
-    film: openingFilm('complementation-and-pathways', 'One Phenotype Can Hide Many Genes', 207.5),
+    film: libFilm('complementation-test', "Complementation Test, From Spare Parts to Controls", 195.3, KOKORO),
     atLevel: [
       { level: 'college', line: "Put two recessive mutations in one cell; rescue usually means different genes, and no rescue usually means the same gene.", card: "In one cell, rescue usually means different genes; no rescue, usually one gene." },
       { level: 'graduate', line: "Normal DNA that restores the response points to the likely broken gene, which you then confirm in the mutant.", card: "DNA that restores the response points to the likely broken gene." },
@@ -664,7 +664,7 @@ export const METHODS: Method[] = [
     aka: ['watershed budget', 'primary production', 'Ecopath'],
     category: 'organisms-fields',
     summary: 'Keeping accounts of carbon, nutrients and energy through pools and fluxes, from watersheds to food webs.',
-    film: openingFilm('nutrient-cycling', 'Nitrogen Leaves When Trees Go', 181.6),
+    film: libFilm('ecosystem-budgets', "Ecosystem Mass and Energy Budgets", 189.6, KOKORO),
     atLevel: [
       { level: 'grade-7', line: "Measure the energy at each feeding level, and only about a tenth of it reaches the next level.", card: "Only about a tenth of each level's energy reaches the next." },
       { level: 'high-school', line: "Compare two feeding levels only with the same kind of measurement over the same area and time; ten percent is a rough model.", card: "Compare levels with the same measurement, area and time; ten percent is rough." },
