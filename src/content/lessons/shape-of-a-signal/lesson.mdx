@@ -392,7 +392,7 @@ import SignalLengthDecoder from '../../../components/SignalLengthDecoder.astro';
 import LessonFigure from '../../../components/LessonFigure.astro';
 import Support from '../../../components/Support.astro';
 
-**A cell reads four things in a signal besides which molecule it is: how much, how long, how often and where.** In PC12 cells—a line of rat adrenal tumor cells that grow nerve-like processes with nerve growth factor—one growth factor orders division and another orders differentiation, both through the same kinase, ERK. The first film introduced how a downstream clock decodes duration and spike rate; here are the wiring, proteins and evidence behind it.
+**A cell reads four things in a signal besides which molecule it is: how much, how long, how often and where.** In PC12 cells—a line of rat adrenal tumor cells that grow nerve-like processes with nerve growth factor—one growth factor orders division and another orders differentiation, both through the same kinase, ERK. Producing distinct responses from shared molecules is called signaling specificity. Cells can achieve it by varying signal duration or spike rate.
 
 ## The idea: a signal has a shape, and the cell reads it
 
@@ -403,7 +403,7 @@ Calcium, cyclic AMP, ERK and NF-κB recur across pathways with different outcome
 - **How often.** Repeated spikes with varying gaps.
 - **Where.** Cell surface, internal membrane, or beside one target rather than another.
 
-Reading the last three takes a **decoder**: a downstream part whose own timing or position makes it answer one pattern and ignore another.
+In **temporal coding**, a signal carries information in how it changes over time, such as its duration or frequency. A **decoder** is a downstream part whose sensitivity or timing makes it favor some patterns over others. Its position can also limit which local signals reach it.
 
 <Support>**The one idea.** Cells read duration and frequency against the timing of a decoder; delayed negative feedback makes pulses, and location restricts which targets answer. **Scope:** This covers how cells decode and shape signals beyond molecule identity and dose. Delayed negative feedback oscillates only when feedback is strong enough and turnover is fast enough; liquid-like protein clusters are established in reconstituted membranes and still debated in living cells.</Support>
 
@@ -411,7 +411,7 @@ Reading the last three takes a **decoder**: a downstream part whose own timing o
 
 [The lesson on Ras and MAPK](/lessons/ras-to-mapk/) gave the PC12 result: epidermal growth factor (EGF) activates ERK briefly and cells divide, whereas nerve growth factor (NGF) keeps ERK active much longer and cells stop dividing and grow processes. Wiring sets that length: in PC12 cells, NGF engages a positive feedback loop that EGF does not. As a direct test, PC12 cells engineered to carry extra EGF receptors keep ERK active longer with EGF and differentiate.
 
-PC12 cells proved that ERK duration changes cell fate; the clearest molecular mechanism was worked out for **c-Fos** in fibroblasts. ERK turns on immediate early genes from [signaling to the nucleus](/lessons/signaling-to-the-nucleus/), including *c-fos*. As the first film showed, ERK reaches c-Fos by a slow route (transcribing and translating short-lived c-Fos protein) and a fast route (ERK and an ERK-activated kinase phosphorylating near c-Fos's C-terminal end to protect it from breakdown). Picture a clinic calling your name twenty minutes after sign-in: only people still waiting are seen. After a brief signal ERK is off when c-Fos arrives, so c-Fos is made and lost; after a long signal c-Fos builds up and, as a transcription factor, activates later genes.
+PC12 cells proved that ERK duration changes cell fate; the clearest molecular mechanism was worked out for **c-Fos** in fibroblasts. ERK turns on immediate early genes from [signaling to the nucleus](/lessons/signaling-to-the-nucleus/), including *c-fos*. ERK reaches c-Fos by a slow route (transcribing and translating short-lived c-Fos protein) and a fast route (ERK and an ERK-activated kinase phosphorylating near c-Fos's C-terminal end to protect it from breakdown). Picture a clinic calling your name twenty minutes after sign-in: only people still waiting are seen. After a brief signal ERK is off when c-Fos arrives, so c-Fos is made and lost; after a long signal c-Fos builds up and, as a transcription factor, activates later genes.
 
 <SignalLengthDecoder />
 
@@ -424,11 +424,11 @@ c-Fos fails to build up. ERK is already off when the new protein appears, so new
 
 </details>
 
-Leon Murphy, John Blenis and colleagues showed this for c-Fos in fibroblasts in 2002, and later for several other early gene products. Do not assume every long signal is read this way.
+Do not assume every long signal is read this way.
 
 ## How often: a decoder that holds on between spikes can count
 
-[Calcium signaling](/lessons/calcium-signaling/) showed that calcium often arrives as brief spikes; in many cell types a stronger stimulus gives more frequent spikes of about the same height. Building on the first film's leaky-bucket picture, a fast-on decoder that loses activity with a fixed half-time multiplies its remaining activity by 1/2 each half-time, so decay is exponential:
+[Calcium signaling](/lessons/calcium-signaling/) showed that calcium often arrives as brief spikes; in many cell types a stronger stimulus gives more frequent spikes of about the same height. Like a leaky bucket, a fast-on decoder that loses activity with a fixed half-time multiplies its remaining activity by 1/2 each half-time, so decay is exponential:
 
 > **fraction left at the next spike = (1/2) ^ (gap between spikes ÷ half-time of the decoder)**
 
@@ -458,19 +458,17 @@ NFAT would answer widely spaced spikes too: slower export lengthens its nuclear 
 
 Not every frequency-sensitive system peaks under continuous stimulation; some need quiet gaps to recover. The brain releases gonadotropin-releasing hormone (**GnRH**) in pulses. In rhesus monkeys whose hypothalamic lesions cut off their own GnRH, one pulse an hour restored pituitary release of LH and FSH, whereas continuous GnRH shut release down via pituitary desensitization (down-regulation). Medicine uses this inversion: **leuprolide**, a slow-release GnRH relative, holds levels steady so that after an initial surge the pituitary goes quiet and testosterone falls, which is the aim in prostate cancer. A drug can change a signal's shape as well as its size.
 
-Having seen how cells read timing, turn to the second film to see how a steady stimulus makes repeating pulses and how place restricts which targets answer.
-
 <LessonFilm film={frontmatter.films[0]} />
 
 ## Pulses from feedback: a loop with a delay keeps its own time
 
-In [signaling circuits](/lessons/signaling-circuits/) negative feedback pulled pathways back to baseline. As the second film showed, adding a delay makes the correction land late so activity overshoots, and it can oscillate when feedback is strong and switch-like enough and proteins are short-lived enough.
+In [signaling circuits](/lessons/signaling-circuits/) negative feedback pulled pathways back to baseline. In contrast, adding a delay makes the correction land late so activity overshoots, and it can oscillate when feedback is strong and switch-like enough and proteins are short-lived enough. A system that produces repeating changes in activity or concentration is a biochemical **oscillator**.
 
-The same **NF-κB** that bridges widely spaced calcium spikes drives its own pulses under a steady inflammatory cue. Once IκB is destroyed, as in [Toll-like receptors and NF-κB](/lessons/tlr-and-nf-kb/), nuclear NF-κB induces IκBα, which after a delay exports NF-κB back out; while the stimulus persists, new IκBα is destroyed and the cycle repeats, as single-cell films of fluorescent NF-κB showed in some cell lines (Nelson and colleagues, 2004). Knockout cells with a computer model showed that IκBα drives the oscillation while IκBβ and IκBε damp it (see Going deeper).
+The same **NF-κB** that bridges widely spaced calcium spikes drives its own pulses under a steady inflammatory cue. Once IκB is destroyed, as in [Toll-like receptors and NF-κB](/lessons/tlr-and-nf-kb/), nuclear NF-κB induces IκBα, which after a delay exports NF-κB back out; while the stimulus persists, new IκBα is destroyed and the cycle repeats, as time-lapse fluorescence imaging of NF-κB in single cells showed in some cell lines. Knockout cells with a computer model showed that IκBα drives the oscillation while IκBβ and IκBε damp it (see Going deeper).
 
 <LessonFigure src="/figures/shape-of-a-signal/nfkb-ikba-delay-loop.webp" width={1200} height={792} alt="AI-generated illustration: a cell with a nucleus showing a four-step loop. The inhibitor IκB is destroyed so NF-κB is free, NF-κB enters the nucleus and switches on the IκBα gene after a delay, and new IκBα carries NF-κB back out, after which the round can repeat. A small inset marks IκBα driving the oscillation and two other IκB proteins damping it." caption="Delayed transcription of IκBα turns a steady stimulus into repeating nuclear NF-κB pulses, while IκBβ and IκBε damp the oscillation." />
 
-**p53** and **MDM2** also form a negative feedback loop. [Stress signals](/lessons/stress-signals/) covered Galit Lahav's 2004 single-cell films in Uri Alon's lab: p53 arrives in pulses of similar size, with larger radiation doses giving more pulses on average. MDM2 alone is not enough: a 2008 study from Lahav's lab found the pulses are driven by repeated restarts from upstream kinases ATM and Chk2 and kept uniform by a second feedback loop through Wip1.
+**p53** and **MDM2** also form a negative feedback loop. [Stress signals](/lessons/stress-signals/) covered Galit Lahav's 2004 single-cell time-lapse imaging in Uri Alon's lab: p53 arrives in pulses of similar size, with larger radiation doses giving more pulses on average. MDM2 alone is not enough: a 2008 study from Lahav's lab found the pulses are driven by repeated restarts from upstream kinases ATM and Chk2 and kept uniform by a second feedback loop through Wip1.
 
 **Predict.** After moderate radiation, human cancer cells left to pulse p53 recovered and resumed dividing. Lahav's lab then used **nutlin-3** (which blocks MDM2) on a schedule to hold p53 steady at the height of one pulse. Should steady-p53 cells recover the same way, or choose a different fate?
 
@@ -485,9 +483,9 @@ Is a delayed negative-feedback ring enough on its own to make a clock? Michael E
 
 ## Where: the same kinase means something else in another place
 
-By our guiding rule, timing is half the story: **location also restricts which targets answer.** As the second film showed for [cAMP and PKA](/lessons/camp-and-pka/) and [adaptors and scaffolds](/lessons/adaptors-and-scaffolds/), **A-kinase anchoring proteins (AKAPs)** park PKA beside specific targets so a local rise in cAMP reaches the PKA parked nearby and may never reach PKA parked elsewhere. A receptor can likewise signal from the cell surface and again from an endosome after internalization, the subject of the next lesson.
+By our guiding rule, timing is half the story: **location also restricts which targets answer.** Compartmentalization keeps signals local, as in [cAMP and PKA](/lessons/camp-and-pka/) and [adaptors and scaffolds](/lessons/adaptors-and-scaffolds/). **A-kinase anchoring proteins (AKAPs)** park PKA beside specific targets so a local rise in cAMP reaches the PKA parked nearby and may never reach PKA parked elsewhere. A receptor can likewise signal from the cell surface and again from an endosome after internalization, the subject of the next lesson.
 
-A cell can also build a place on demand—on a slide. In 2016 Michael Rosen's and Ronald Vale's laboratories placed twelve purified components from early T-cell signaling ([antigen receptors and checkpoints](/lessons/antigen-receptors-and-checkpoints/)) on an artificial membrane with no cell. Once a kinase phosphorylated the receptor tail, membrane-bound **LAT** and its partners gathered into liquid-like clusters via many weak contacts between repeated binding sites ([protein interaction modules](/lessons/protein-interaction-modules/)). Inside, kinases such as ZAP70 were concentrated and phosphatases such as CD45 excluded, favoring a signal that stays on.
+A cell can also build a place on demand—on a slide. In 2016 Michael Rosen's and Ronald Vale's laboratories placed twelve purified components from early T-cell signaling ([antigen receptors and checkpoints](/lessons/antigen-receptors-and-checkpoints/)) on an artificial membrane with no cell. Once a kinase phosphorylated the receptor tail, membrane-bound **LAT** and its partners gathered into liquid-like clusters via many weak contacts between repeated binding sites ([protein interaction modules](/lessons/protein-interaction-modules/)). Inside, kinases such as ZAP70 were concentrated and phosphatases such as CD45 excluded, favoring a signal that stays on. In liquid-liquid **phase separation**, molecules separate into two liquid phases: one enriched in them and one dilute. No membrane is needed between the phases.
 
 <LessonFigure src="/figures/shape-of-a-signal/tcell-droplets-on-a-slide.webp" width={1200} height={639} alt="AI-generated illustration: a flat membrane on a glass slide with a receptor tail carrying a phosphate and a kinase, and a soft droplet of clustered downstream proteins with the kinase inside and two phosphatases kept outside. A dashed inset shows a living cell with a bright spot and a question mark." caption="On an artificial membrane with no cell, LAT clusters concentrate ZAP70 and exclude CD45; whether bright spots in living T cells are liquid droplets remains debated." />
 
@@ -523,13 +521,17 @@ Dolmetsch, Lewis and their colleagues saw this split in B cells in 1997. A large
 
 ## Going deeper
 
+### Who worked out c-Fos timing
+
+In 2002 Leon Murphy, John Blenis and colleagues showed that sustained ERK stabilizes c-Fos in fibroblasts, and they later extended that finding to several other immediate early gene products.
+
 ### The GnRH experiment
 
 The rhesus monkey pulse-versus-continuous experiment was done in 1978 by Ernst Knobil's laboratory (Belchetz, Plant, Nakai, Keogh and Knobil, *Science* 202:631–633), showing pituitary desensitization and down-regulation under continuous infusion.
 
 ### Who modelled NF-κB oscillations
 
-In 2002 Alexander Hoffmann, Andre Levchenko, Martin Scott and David Baltimore paired a computer model with IκB-knockout cells, concluding that IκBα drives the oscillation while IκBβ and IκBε damp it.
+In 2002 Alexander Hoffmann, Andre Levchenko, Martin Scott and David Baltimore paired a computer model with IκB-knockout cells, concluding that IκBα drives the oscillation while IκBβ and IκBε damp it. In 2004 Nelson and colleagues used time-lapse fluorescence imaging of single cells to show NF-κB oscillations in some cell lines under a steady inflammatory cue.
 
 ### Testing whether a bright spot is a liquid
 
