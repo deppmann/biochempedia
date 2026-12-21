@@ -186,7 +186,8 @@ const ex = lesson.explainer;
 const exLen = ex ? `${Math.floor(ex.durationSec / 60)}:${String(Math.round(ex.durationSec % 60)).padStart(2, '0')}` : '';
 
 // Thumbnail helpers for the rail.
-const rcsbThumb = (id: string) => `https://cdn.rcsb.org/images/structures/${id.toLowerCase()}_assembly-1.jpeg`;
+// RCSB files its previews under the extended PDB ID (pdb_0000 + the four characters). A preview that will not load falls back to a plain hexagon (script below).
+const rcsbThumb = (id: string) => `https://cdn.rcsb.org/images/structures/pdb/pdb_0000${id.toLowerCase()}_assembly-1.jpeg`;
 const pubchemThumb = (id: string) => `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/${id}/PNG`;
 const ytThumb = (id: string) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 const structId = (s: { source: string; id: string }) => `lb-struct-${s.source}-${s.id}`.replace(/[^a-zA-Z0-9-]/g, '');
