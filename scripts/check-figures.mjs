@@ -1,7 +1,7 @@
 /**
  * check-figures: every <LessonFigure> and <ScaffoldFigure> in a lesson must point at a file
  * that exists under public/, and its alt text must disclose that it is AI-generated
- * (IMAGE_POLICY.md rule 8). A LessonFigure that is a graph drawn by code starts "Graph:" instead. A ScaffoldFigure must also carry its keyItems.
+ * (IMAGE_POLICY.md rule 8). A LessonFigure drawn by code starts "Graph:" or "Drawn by code:" instead. A ScaffoldFigure must also carry its keyItems.
  */
 import { readdir, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -20,13 +20,13 @@ for (const dir of (await readdir(LESSONS, { withFileTypes: true })).filter((d) =
     const src = /src="([^"]+)"/.exec(m[0])?.[1];
     const alt = /alt="([^"]+)"/.exec(m[0])?.[1];
     if (!src || !existsSync(join('public', src))) failures.push(`${dir.name}: figure file missing (${src})`);
-    const graph = m[1] === 'LessonFigure' && alt?.startsWith('Graph:');
+    const graph = m[1] === 'LessonFigure' && /^(Graph|Drawn by code):/.test(alt ?? '');
     if (graph) graphs++;
-    if (!graph && !alt?.startsWith('AI-generated illustration:')) failures.push(`${dir.name}: alt must start "AI-generated illustration:", or "Graph:" for a graph drawn by code (${src})`);
+    if (!graph && !alt?.startsWith('AI-generated illustration:')) failures.push(`${dir.name}: alt must start "AI-generated illustration:", or "Graph:" / "Drawn by code:" for a figure drawn by code (${src})`);
     if (!/caption="[^"]+"/.test(m[0])) failures.push(`${dir.name}: figure has no caption (${src})`);
     if (m[1] === 'ScaffoldFigure' && !/keyItems=\{\[/.test(m[0])) failures.push(`${dir.name}: ScaffoldFigure needs keyItems (${src})`);
   }
 }
 for (const f of failures) console.error(`✗ check-figures: ${f}`);
 if (failures.length) process.exit(1);
-console.log(`✓ check-figures: ${count} lesson figure(s), ${graphs} of them graphs drawn by code, all present and disclosed.`);
+console.log(`✓ check-figures: ${count} lesson figure(s), ${graphs} of them drawn by code, all present and disclosed.`);

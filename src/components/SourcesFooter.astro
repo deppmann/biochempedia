@@ -9,8 +9,8 @@ interface Props {
   figures?: { src: string; alt: string }[];
 }
 const { lesson, figures = [] } = Astro.props;
-const graphs = figures.filter((f) => f.alt.startsWith('Graph:'));
-const drawn = figures.filter((f) => !f.alt.startsWith('Graph:'));
+const coded = figures.filter((f) => /^(Graph|Drawn by code):/.test(f.alt));
+const drawn = figures.filter((f) => !/^(Graph|Drawn by code):/.test(f.alt));
 const hasSideHopsAudio = sideHopsFor(lesson.slug)?.hops.some((hop) => hop.audio);
 
 const rcsb = lesson.structures.filter((s) => s.source === 'rcsb');
@@ -199,14 +199,14 @@ const pubchemNote = idEcho('CID');
           </ul>
         </>
       )}
-      {graphs.length > 0 && (
+      {coded.length > 0 && (
         <>
           <p class="src-meta">
-            {graphs.length} graph{graphs.length === 1 ? '' : 's'} in this lesson
-            {graphs.length === 1 ? ' was' : ' were'} drawn by code from numbers given in the lesson, not by an image model.
+            {coded.length} figure{coded.length === 1 ? '' : 's'} in this lesson
+            {coded.length === 1 ? ' was' : ' were'} drawn by code from the lesson's own numbers or a checked layout, not by an image model.
           </p>
           <ul>
-            {graphs.map((f) => <li><span class="src-meta">{f.alt.replace(/^Graph:\s*/, '')}</span></li>)}
+            {coded.map((f) => <li><span class="src-meta">{f.alt.replace(/^(Graph|Drawn by code):\s*/, '')}</span></li>)}
           </ul>
         </>
       )}
