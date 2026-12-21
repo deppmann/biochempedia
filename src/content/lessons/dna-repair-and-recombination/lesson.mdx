@@ -426,7 +426,7 @@ import RepairPathwayChooser from '../../../components/RepairPathwayChooser.astro
 import LessonFigure from '../../../components/LessonFigure.astro';
 import LessonFilm from '../../../components/LessonFilm.astro';
 
-This page adds the lesions, proteins and strand signals behind the first film's sorting of one-strand problems.
+Cells use different repair pathways for damaged bases, errors in base pairing, and broken chromosomes.
 
 > **The one idea.** Repair outcomes depend on what is damaged and what intact information remains.
 >
@@ -450,22 +450,20 @@ The main kinds:
 
 **Direct reversal** undoes the chemistry in place, without cutting the backbone. Photolyases use blue and near-UV light to split pyrimidine dimers back into separate bases. They work in bacteria, yeast and plants, but humans lack the photolyases that reverse UV dimers, so your skin cannot use this route. **O6-methylguanine methyltransferase** (MGMT) moves the methyl group from the guanine to a cysteine in its own active site, which restores the base and inactivates the protein for good. One molecule repairs one lesion, so it is called a suicide enzyme.
 
-**Base excision repair** (BER) handles most small, non-bulky base lesions that direct reversal does not: uracil, 8-oxoguanine, some alkylated bases and AP sites. Each **DNA glycosylase** recognizes one damaged base or a few related ones, flips it out and cuts its bond to the sugar, leaving an AP site. **AP endonuclease** cuts the backbone there. Polymerase beta (in human cells) inserts the correct nucleotide from the partner strand and removes the leftover sugar fragment; a ligase seals the nick. This short-patch route replaces one nucleotide; a long-patch route replaces several.
-
-Some glycosylases, including the one that removes 8-oxoguanine, also cut the backbone; AP endonuclease then trims the cut end.
+**Base excision repair** (BER) handles most small, non-bulky base lesions that direct reversal does not: uracil, 8-oxoguanine, some alkylated bases and AP sites. Each **DNA glycosylase** recognizes one damaged base or a few related ones, flips it out and cuts its bond to the sugar, leaving an AP site. **AP endonuclease** cuts the backbone there. Polymerase beta (in human cells) inserts the correct nucleotide from the partner strand and removes the leftover sugar fragment; a ligase seals the nick.
 
 **Predict.** A cell has working uracil-DNA glycosylase but no working AP endonuclease. After cytosine deamination, which intermediate should accumulate: uracil in DNA, AP sites with an intact backbone, or sealed repaired DNA?
 
 <details>
 <summary>Check your prediction</summary>
 
-AP sites with an intact backbone should accumulate. Glycosylase removes uracil, but AP endonuclease cannot make the next cut. The glycosylase exception means this result does not fit every BER substrate.
+AP sites with an intact backbone should accumulate. Glycosylase removes uracil, but AP endonuclease cannot make the next cut. Some glycosylases also cut the backbone, so this result does not fit every BER substrate.
 
 </details>
 
-**Nucleotide excision repair** (NER) handles bulky, helix-distorting lesions: UV dimers, 6-4 photoproducts and adducts from drugs such as cisplatin. Because it recognizes distortion rather than one chemical group, one pathway handles many lesions. TFIIH, a complex with helicase activity, opens the DNA and helps verify the lesion before the dual cut and refill shown in the first film.
+**Nucleotide excision repair** (NER) handles bulky, helix-distorting lesions: UV dimers, 6-4 photoproducts and adducts from drugs such as cisplatin. Because it recognizes distortion rather than one chemical group, one pathway handles many lesions. TFIIH, a protein complex with helicase activity, opens DNA and helps verify the lesion. Other enzymes cut out the damaged stretch, fill the gap and seal the strand.
 
-Human NER has two entry routes. XPC surveys the genome for distorted DNA, helped by UV-DDB at weakly distorting cyclobutane dimers. In a transcribed gene, RNA polymerase stalled at a lesion flags the damage. XPF-ERCC1 makes the 5′ cut and XPG the 3′ cut.
+Human NER has two entry routes. XPC surveys the genome for distorted DNA. In a transcribed gene, RNA polymerase stalled at a lesion flags the damage. XPF-ERCC1 makes the 5′ cut and XPG the 3′ cut.
 
 **Predict.** A lesion barely distorts the helix but strongly stalls RNA polymerase in an active gene. Which recognition route gives NER its clearest starting signal?
 
@@ -478,9 +476,9 @@ The transcription-coupled route: the stalled polymerase supplies the signal. Bot
 
 ## Fixing the copier's mistakes: mismatch repair
 
-A **mismatch** is two normal bases paired wrongly, such as G with T. The first film showed why the new strand's base is the one replaced; cells must mark that strand.
+A **mismatch** is two normal bases paired wrongly, such as G with T. **Mismatch repair** corrects a mismatch or small loop. To avoid making an error permanent, cells must identify the new strand and replace the stretch with the error.
 
-In *E. coli* the new strand carries a mark of absence: Dam methylase methylates adenine in GATC sequences only after the fork has passed, so for a window DNA is **hemimethylated**, methylated on the template strand only. **MutS** binds the mismatch, **MutL** joins it and they activate **MutH**, which nicks the unmethylated strand at GATC. From the nick, UvrD helicase and exonucleases remove the strand past the mismatch; polymerase resynthesizes the tract and ligase seals it. In Paul Modrich's purified system, a GATC site about 1 kilobase away still directed repair.
+In *E. coli* the new strand carries a mark of absence: Dam methylase methylates adenine in GATC sequences only after the fork has passed, so for a window DNA is **hemimethylated**, methylated on the template strand only. **MutS** binds the mismatch, **MutL** joins it and they activate **MutH**, which nicks the unmethylated strand at GATC. From the nick, UvrD helicase and exonucleases remove the strand past the mismatch; polymerase resynthesizes the tract and ligase seals it.
 
 That GATC signal is limited to E. coli and its relatives. Eukaryotes keep MutS and MutL relatives (MSH2 paired with MSH6, and MLH1 paired with PMS2 in humans) but have no MutH. They appear to read **strand breaks** instead: new DNA has free ends, at the tip of the growing strand and between Okazaki fragments. Human mismatch repair also corrects small loops left when the polymerase slips on a repeat.
 
@@ -518,7 +516,7 @@ So with these numbers, losing mismatch repair raises the error rate a thousandfo
 
 </details>
 
-Every route so far worked on one strand while its partner stayed whole. The second film asks what a cell can use when a break cuts both strands.
+Every route so far worked on one strand while its partner stayed whole. What can a cell use when a break cuts both strands?
 
 <LessonFilm film={frontmatter.films[0]} />
 
@@ -528,19 +526,19 @@ A **double-strand break** cuts both strands and can split a chromosome. The one 
 
 **Non-homologous end joining** (NHEJ) works with the ends it has. Ring-shaped **Ku** binds each end and recruits the kinase DNA-PKcs. If the ends do not fit, nucleases such as Artemis and polymerases trim or fill them, and XRCC4 with DNA ligase IV joins the result. NHEJ uses no template, so if the ends had to be processed, a few bases may be gained or lost at the joint. Calling it simply error-prone overstates the case: clean, compatible ends are often rejoined exactly.
 
-**Homologous recombination** (HR) copies matching DNA. The second film's 3′ single-stranded tails come from **resection**: nucleases trim the 5′ ends. The recombinase (**RecA** in *E. coli*, **Rad51** in eukaryotes) invades the matching duplex, making a displacement loop (**D-loop**) where the 3′ end primes synthesis. The best template is the **sister chromatid**, made during replication, so HR acts mainly in S and G2; in meiosis, breaks are repaired from the homologous chromosome.
+**Homologous recombination** (HR) exchanges or copies DNA between matching molecules. In break repair, nucleases trim the 5′ ends by **resection**, leaving 3′ single-stranded tails. The recombinase (**RecA** in *E. coli*, **Rad51** in eukaryotes) invades the matching duplex, making a displacement loop (**D-loop**) where the 3′ end primes synthesis. The best template is the **sister chromatid**, made during replication, so HR acts mainly in S and G2; in meiosis, breaks are repaired from the homologous chromosome.
 
-The second film's usual finish, in which the extended strand leaves the D-loop and pairs with the other end, is **synthesis-dependent strand annealing** (SDSA); it forms no crossover. In another branch, second-end capture links the two duplexes through two **Holliday junctions**, four-stranded crossings. Before chromosome separation, these junctions are dissolved (no crossover) or cut by resolvases, giving a crossover or not depending on which strands are cut.
+A common finish, in which the extended strand leaves the D-loop and pairs with the other end, is **synthesis-dependent strand annealing** (SDSA); it forms no crossover. In another branch, second-end capture links the two duplexes through two **Holliday junctions**, four-stranded crossings. Before chromosome separation, these junctions are dissolved (no crossover) or cut by resolvases, giving a crossover or not depending on which strands are cut.
 
-This double-junction branch makes most meiotic crossovers. Related machinery, started by programmed breaks and using meiosis-specific proteins, makes the crossovers that [chromosomes and meiosis](/lessons/chromosomes-and-meiosis/) introduces and [linkage mapping](/lessons/linkage-and-mapping/) measures. Repair of a CRISPR cut appears in [forward and reverse genetics](/lessons/crispr-and-functional-genomics/).
+In meiosis, programmed breaks and meiosis-specific proteins drive a related double-junction pathway that makes most crossovers; see [chromosomes and meiosis](/lessons/chromosomes-and-meiosis/) and [linkage mapping](/lessons/linkage-and-mapping/). Repair of a CRISPR cut appears in [forward and reverse genetics](/lessons/crispr-and-functional-genomics/).
 
-NHEJ and HR are the two main routes. Single-strand annealing and alternative end joining by polymerase theta use short matching sequences on resected ends and usually delete DNA.
+NHEJ and HR are the two main routes. Going deeper covers alternative routes.
 
 <RepairPathwayChooser />
 
 ## When repair fails: three human conditions
 
-Unrepaired damage also triggers checkpoints, signaled by the kinases ATM and ATR and enforced partly by p53 (see [stress signals](/lessons/stress-signals/)). Three inherited conditions show what happens when a repair pathway is lost.
+DNA damage also triggers checkpoints that can pause the cell cycle. ATM and ATR are kinases that signal these checkpoints by transferring phosphate groups from ATP to proteins. p53 helps enforce these checkpoints (see [stress signals](/lessons/stress-signals/)). Three inherited conditions show what happens when a repair pathway is lost. An inherited germline variant is usually present throughout the body. A somatic variant is confined to the cell lineage where it arose (see [mutation](/lessons/mutation/)).
 
 **Predict.** Compare an affected person with two nonworking XP alleles to a Lynch syndrome carrier with one working MSH2 allele. Whose normal cells should already lack the relevant repair pathway?
 
@@ -554,6 +552,8 @@ The person with XP: every cell has two nonworking copies of one XP gene (an NER 
 **Xeroderma pigmentosum** (XP) is autosomal recessive: affected people have two nonworking alleles of one gene. Most forms disrupt NER, so UV dimers in skin cells go unrepaired, and the condition is associated with sunlight-induced skin cancers. Cell fusion sorted patients into several complementation groups, each a different NER gene. One form, the **XP variant**, has normal excision. Its cells cannot replicate efficiently past UV damage, and in 1999 two groups, Masutani and colleagues and Johnson, Prakash and colleagues, found mutations in the gene for DNA polymerase eta, a bypass polymerase, in XP variant cell lines.
 
 **Lynch syndrome** is a dominantly inherited predisposition to colorectal, endometrial and other cancers, with risks that vary by gene. Carriers are heterozygous for a germline variant in **MLH1, MSH2, MSH6 or PMS2**, or have a deletion at the 3′ end of EPCAM that silences the neighboring MSH2. One working allele is usually enough for repair, so their normal cells repair mismatches. Typically a tumor arises in a cell lineage that loses or inactivates the second allele and with it mismatch repair, though some cancers in carriers keep mismatch repair. The link was made in 1993, when Fishel and colleagues and Leach and colleagues each reported MSH2 mutations in such families. The two-hit logic belongs to [cancer genetics](/lessons/cancer-genetics/).
+
+The BRCA example below illustrates **synthetic lethality**. Disrupting either of two functions alone allows survival, while disrupting both kills the cell.
 
 **BRCA1 and BRCA2** were cloned by Miki and colleagues (1994) and Wooster and colleagues (1995). Both are needed for efficient HR: Brca1-deficient mouse stem cells repaired chromosome breaks poorly by HR, and BRCA2-mutant human and mouse cell lines showed 6-fold to more than 100-fold less homology-directed repair, depending on the line. Carriers inherit one nonworking allele in an autosomal dominant pattern of risk for breast and ovarian cancers, and tumors typically lose the remaining allele. HR-deficient cells are unusually sensitive to PARP inhibitors, an example of synthetic lethality.
 
@@ -581,3 +581,23 @@ To identify them, transfect cells of each group with cloned candidate NER genes,
 Tomas Lindahl's 1974 *E. coli* uracil-releasing activity left the backbone uncut; his group's 1996 human system of four purified proteins filled a one-nucleotide patch.
 
 Aziz Sancar and Dean Rupp showed NER's dual incision in 1983 with purified *E. coli* UvrA, UvrB and UvrC. The removed *E. coli* fragment is about 12 to 13 nucleotides long; in a human cell-free system it was 27 to 29 nucleotides.
+
+### Short-patch and long-patch base excision repair
+
+In base excision repair, the short-patch route replaces one nucleotide. The long-patch route replaces several nucleotides.
+
+### Bifunctional glycosylases in base excision repair
+
+Some glycosylases, called bifunctional glycosylases, can both remove a damaged base and cut the backbone. One example is OGG1, which removes 8-oxoguanine. After OGG1 cuts the backbone, AP endonuclease can prepare the cut end for DNA synthesis. Other bifunctional glycosylases leave cut ends that require a different processing enzyme.
+
+### Damage recognition in nucleotide excision repair
+
+In human nucleotide excision repair, the UV-damaged DNA-binding protein complex (UV-DDB) helps XPC recognize cyclobutane pyrimidine dimers. These dimers distort the DNA helix only weakly, which makes them harder for XPC to spot on its own.
+
+### Distance signaling in mismatch repair
+
+In *E. coli* mismatch repair, the GATC methylation signal does not have to sit right next to the mismatch. In Paul Modrich's purified system, a GATC site about 1 kilobase away still directed repair.
+
+### Alternative break-repair pathways
+
+In single-strand annealing, resection exposes complementary strands of repeated sequences oriented in the same direction. These strands pair, deleting one copy of the repeat and the DNA between them. Alternative end joining by polymerase theta uses short matching sequences on resected ends, called microhomologies, and often deletes bases. Polymerase theta can also insert bases copied from nearby DNA.
