@@ -848,18 +848,114 @@ class S05HsUses(SpokenScene):
 class S06ColReadout(SpokenScene):
     def construct(self):
         badge = level_badge(1)
-        tag = scope_tag("schematic")
+        tag = scope_tag("illustration")
 
-        # Simple GRAY microscope-lens circle framing detached TEAL piece (visible during hop)
-        lens_c = [1.1, 0.55, 0]
-        lens = Circle(radius=1.75, stroke_color=GRAY, stroke_width=6,
-                      fill_color=BG, fill_opacity=0.6).move_to(lens_c)
-        inner_ring = Circle(radius=1.60, stroke_color=GRAY, stroke_width=1.8,
-                            fill_opacity=0).move_to(lens_c)
-        nerve_tag = T("living mouse nerve", size=26, color=TEAL).next_to(lens, UP, buff=0.18)
-        detached = Line([lens_c[0] - 1.35, lens_c[1], 0], [lens_c[0] + 1.35, lens_c[1], 0],
-                        color=TEAL, stroke_width=12).set_cap_style(CapStyleType.ROUND)
-        sw = make_stopwatch([-3.4, 0.55, 0], radius=0.72, running=True, speed=2.0, color=GRAY)
+        # Large GRAY microscope-lens circle (>55% of frame height = 4.44 / 8.0)
+        lens_c = np.array([-0.15, 0.78, 0.0])
+        r_outer = 2.22
+        r_inner = 2.08
+        lens_bg = Circle(radius=r_outer, stroke_width=0,
+                         fill_color="#07090D", fill_opacity=1.0).move_to(lens_c)
+        lens = Circle(radius=r_outer, stroke_color=GRAY, stroke_width=7,
+                      fill_opacity=0).move_to(lens_c)
+        inner_ring = Circle(radius=r_inner, stroke_color=GRAY, stroke_width=1.8,
+                            stroke_opacity=0.65, fill_opacity=0).move_to(lens_c)
+        nerve_tag = T("living mouse nerve", size=24, color=TEAL).next_to(lens, UP, buff=0.14)
+
+        # Faint fluorescence-micrograph speckle inside the circular viewport
+        rng = np.random.default_rng(106)
+        speckle = VGroup()
+        for _ in range(160):
+            ang = rng.uniform(0, TAU)
+            rad = (r_inner - 0.10) * np.sqrt(rng.uniform(0, 1))
+            pt = lens_c + np.array([rad * np.cos(ang), rad * np.sin(ang), 0.0])
+            col = TEAL if rng.random() < 0.55 else GRAY
+            d = Dot(pt, radius=rng.uniform(0.012, 0.028), color=col,
+                    fill_opacity=rng.uniform(0.06, 0.20))
+            d.layout_ok = True
+            speckle.add(d)
+
+        # 14 roughly parallel, slightly wavy, thin TEAL glowing axons of uneven brightness/thickness
+        n_axons = 14
+        dy_list = np.linspace(-1.58, 1.58, n_axons) + rng.uniform(-0.04, 0.04, n_axons)
+        dy_list = np.clip(dy_list, -1.62, 1.62)
+
+        axon_whole_groups = []
+        axon_frag_groups = []
+        for dy in dy_list:
+            half_chord = np.sqrt(max(0.16, (r_inner - 0.10) ** 2 - dy ** 2))
+            x0 = lens_c[0] - half_chord
+            x1 = lens_c[0] + half_chord
+            amp = rng.uniform(0.03, 0.085)
+            freq = rng.uniform(1.1, 2.2)
+            phase = rng.uniform(0, TAU)
+            core_w = rng.uniform(2.2, 4.6)
+            core_op = rng.uniform(0.55, 0.96)
+
+            xs = np.linspace(x0, x1, 44)
+            ys = lens_c[1] + dy + amp * np.sin(freq * (xs - lens_c[0]) + phase)
+            pts = np.column_stack([xs, ys, np.zeros_like(xs)])
+
+            glow = VMobject(stroke_color=TEAL, stroke_width=core_w * 2.8,
+                            stroke_opacity=core_op * 0.22)
+            glow.set_points_smoothly(pts)
+            glow.set_cap_style(CapStyleType.ROUND)
+            glow.layout_ok = True
+
+            core = VMobject(stroke_color=TEAL, stroke_width=core_w,
+                            stroke_opacity=core_op)
+            core.set_points_smoothly(pts)
+            core.set_cap_style(CapStyleType.ROUND)
+            core.layout_ok = True
+
+            whole_g = VGroup(glow, core)
+            axon_whole_groups.append(whole_g)
+
+            # Corresponding fragmented row of CORAL ovoids and dots with dark gaps
+            frag_g = VGroup()
+            xc = x0 + rng.uniform(0.04, 0.14)
+            while xc < x1 - 0.08:
+                seg_w = rng.uniform(0.09, 0.26)
+                gap_w = rng.uniform(0.10, 0.28)
+                xm = xc + seg_w * 0.5
+                if xm > x1 - 0.06:
+                    break
+                ym = lens_c[1] + dy + amp * np.sin(freq * (xm - lens_c[0]) + phase)
+                slope = amp * freq * np.cos(freq * (xm - lens_c[0]) + phase)
+                ang = np.arctan(slope)
+                f_op = rng.uniform(0.68, 0.98)
+
+                if rng.random() < 0.26:
+                    rd = rng.uniform(0.032, 0.055)
+                    fg_halo = Dot([xm, ym, 0], radius=rd * 1.9, color=CORAL,
+                                  fill_opacity=f_op * 0.20)
+                    fg_core = Dot([xm, ym, 0], radius=rd, color=CORAL,
+                                  fill_opacity=f_op)
+                else:
+                    oh = rng.uniform(0.055, 0.095)
+                    ow = max(oh * 1.45, seg_w * rng.uniform(0.85, 1.15))
+                    fg_halo = Ellipse(width=ow * 1.55, height=oh * 1.9,
+                                      stroke_width=0, fill_color=CORAL,
+                                      fill_opacity=f_op * 0.20).rotate(ang).move_to([xm, ym, 0])
+                    fg_core = Ellipse(width=ow, height=oh,
+                                      stroke_width=0, fill_color=CORAL,
+                                      fill_opacity=f_op).rotate(ang).move_to([xm, ym, 0])
+                fg_halo.layout_ok = True
+                fg_core.layout_ok = True
+                frag_g.add(fg_halo, fg_core)
+                xc += seg_w + gap_w
+            axon_frag_groups.append(frag_g)
+
+        micrograph = VGroup(speckle, *axon_whole_groups)
+
+        # Small state labels next to the lens (each shown only while its state is shown)
+        state_pos = np.array([lens_c[0] + r_outer + 0.34, lens_c[1], 0.0])
+        whole_state = T("smooth:\nstill whole", size=26, color=TEAL, weight=BOLD)
+        whole_state.move_to(state_pos, aligned_edge=LEFT)
+        frag_state = T("beads and gaps:\nbroken down", size=26, color=CORAL, weight=BOLD)
+        frag_state.move_to(state_pos, aligned_edge=LEFT)
+
+        sw = make_stopwatch([-4.15, 0.22, 0], radius=0.60, running=True, speed=2.0, color=GRAY)
         tl = make_living_timeline(y=-2.0, x0=-4.6, x1=4.6, compact=False)
         tl_prog = always_redraw(lambda: Line(
             [tl.xs[0], tl.y, 0],
@@ -867,15 +963,16 @@ class S06ColReadout(SpokenScene):
             color=TEAL, stroke_width=6.5,
         ).set_cap_style(CapStyleType.ROUND))
 
-        self.add(badge, tag, lens, inner_ring, detached, nerve_tag, sw, tl, tl_prog)
+        self.add(badge, tag, lens_bg, micrograph, lens, inner_ring,
+                 nerve_tag, whole_state, sw, tl, tl_prog)
 
         # TASK.md cue: Hex hops High school -> College on "to read the"
         self.at("to read the")
         hop_badge(self, badge, 1, 2)
 
-        # On "cut": AMBER mark appears on left of lens and timeline marker sits at station 0
+        # On "cut": AMBER mark appears on left edge of lens and timeline marker sits at station 0
         self.at("cut")
-        cut_mark = make_cut_mark(lens_c[0] - 1.55, lens_c[1], h=0.95, color=AMBER)
+        cut_mark = make_cut_mark(lens_c[0] - r_outer - 0.28, lens_c[1], h=1.25, color=AMBER)
         self.play(FadeIn(cut_mark), tl.marker_x.animate.set_value(tl.xs[0]), run_time=0.45)
 
         # On "living mouse nerve": slide stopwatch marker slowly along timeline to 36-44 h station
@@ -887,15 +984,22 @@ class S06ColReadout(SpokenScene):
         lat_ring = Circle(radius=0.22, stroke_color=TEAL, stroke_width=3.5).move_to(tl.dots[1].get_center())
         self.play(FadeIn(lat_ring, scale=1.4), run_time=0.4)
 
-        # On "rapidly break apart": marker glides to Wallerian degeneration; piece turns CORAL & fragments
+        # On "rapidly break apart": axons bead & fragment asynchronously into CORAL ovoids/dots
         self.at("rapidly break apart")
-        frags = make_fragments(lens_c[0] - 1.35, lens_c[0] + 1.35, lens_c[1],
-                               n=6, width=12, color=CORAL, seed=42)
+        order = rng.permutation(n_axons)
+        break_anims = [
+            ReplacementTransform(axon_whole_groups[i], axon_frag_groups[i], run_time=0.45)
+            for i in order
+        ]
         self.play(
             tl.marker_x.animate.set_value(tl.xs[2]),
-            ReplacementTransform(detached, frags),
-            FadeOut(lat_ring),
-            run_time=0.9,
+            FadeOut(lat_ring, run_time=0.35),
+            Succession(
+                FadeOut(whole_state, run_time=0.28),
+                FadeIn(frag_state, run_time=0.38),
+            ),
+            LaggedStart(*break_anims, lag_ratio=0.10, run_time=1.95),
+            run_time=2.2,
         )
 
         self.finish()
@@ -1143,64 +1247,128 @@ class S10GradControls(SpokenScene):
 class S11GradLimits(SpokenScene):
     def construct(self):
         badge = level_badge(3)
-        tag = scope_tag("schematic")
-        y = -0.15
-        cut_x = -0.45
+        tag = scope_tag("illustration")
+        y = -0.85
+        cut_x = -0.55
 
-        soma = make_soma([-4.65, y, 0], radius=0.66, color=TEAL)
-        ax_l = Line([-4.0, y, 0], [cut_x - 0.48, y, 0], color=TEAL, stroke_width=11).set_cap_style(CapStyleType.ROUND)
-        cut_mark = make_cut_mark(cut_x, y, h=1.15, color=AMBER)
-        detached = Line([cut_x + 0.55, y, 0], [4.55, y, 0], color=TEAL, stroke_width=11).set_cap_style(CapStyleType.ROUND)
-        pulses = make_pulse_stream(-3.92, lambda: cut_x - 0.58, y, n_pulses=4, speed=2.1, radius=0.11, color=WHITE)
+        soma = make_soma([-4.65, y, 0], radius=0.62, color=TEAL)
+        ax_l = Line([-4.03, y, 0], [cut_x - 0.48, y, 0], color=TEAL, stroke_width=11).set_cap_style(CapStyleType.ROUND)
+        cut_mark = make_cut_mark(cut_x, y, h=1.08, color=AMBER)
+        detached = Line([cut_x + 0.52, y, 0], [4.55, y, 0], color=TEAL, stroke_width=11).set_cap_style(CapStyleType.ROUND)
+        pulses = make_pulse_stream(-3.95, lambda: cut_x - 0.58, y, n_pulses=4, speed=2.1, radius=0.11, color=WHITE)
 
-        lens = Circle(radius=1.85, stroke_color=GRAY, stroke_width=5,
-                      fill_color=GRAY, fill_opacity=0.06).move_to([2.35, y, 0])
+        lens = Circle(radius=1.42, stroke_color=GRAY, stroke_width=5,
+                      fill_color=GRAY, fill_opacity=0.06).move_to([2.25, y, 0])
         whole_lab = T("looks whole", size=28, color=TEAL, weight=BOLD).next_to(lens, UP, buff=0.18)
 
         self.add(badge, tag, soma, ax_l, cut_mark, detached, pulses, lens, whole_lab)
 
-        # On "record whether": lens replaced by 2 GRAY electrode tips + unnumbered trace box "signal?"
+        # On "record whether": lens replaced by 2 GRAY electrode tips feeding a 2-trace recording box
         self.at("record whether")
-        e1 = Line([1.55, y + 1.0, 0], [1.55, y + 0.14, 0], color=GRAY, stroke_width=5)
-        e2 = Line([3.15, y + 1.0, 0], [3.15, y + 0.14, 0], color=GRAY, stroke_width=5)
-        tip1 = Dot([1.55, y + 0.14, 0], radius=0.08, color=GRAY)
-        tip2 = Dot([3.15, y + 0.14, 0], radius=0.08, color=GRAY)
+        box_w, box_h = 5.75, 2.48
+        box_cx, box_cy = 2.25, 1.02
+        box_bot = box_cy - box_h / 2
+
+        e1 = Line([1.45, box_bot, 0], [1.45, y + 0.14, 0], color=GRAY, stroke_width=5)
+        e2 = Line([3.05, box_bot, 0], [3.05, y + 0.14, 0], color=GRAY, stroke_width=5)
+        tip1 = Dot([1.45, y + 0.14, 0], radius=0.085, color=GRAY)
+        tip2 = Dot([3.05, y + 0.14, 0], radius=0.085, color=GRAY)
         electrodes = VGroup(e1, e2, tip1, tip2)
 
-        trace_box = RoundedRectangle(corner_radius=0.12, width=3.1, height=1.25,
+        trace_box = RoundedRectangle(corner_radius=0.14, width=box_w, height=box_h,
                                      stroke_color=GRAY, stroke_width=3,
-                                     fill_color=BG, fill_opacity=0.92).move_to([2.35, y + 1.65, 0])
-        sig_lab = T("signal?", size=26, color=WHITE, weight=BOLD).next_to(trace_box, UP, buff=0.12)
-        tx0 = trace_box.get_left()[0] + 0.22
-        tx1 = trace_box.get_right()[0] - 0.22
-        tcy = trace_box.get_center()[1]
-        base_l = DashedLine([tx0, tcy, 0], [trace_box.get_center()[0] - 0.32, tcy, 0],
-                            dash_length=0.12, dashed_ratio=0.55,
-                            color=GRAY, stroke_width=2.5, stroke_opacity=0.55)
-        base_r = DashedLine([trace_box.get_center()[0] + 0.32, tcy, 0], [tx1, tcy, 0],
-                            dash_length=0.12, dashed_ratio=0.55,
-                            color=GRAY, stroke_width=2.5, stroke_opacity=0.55)
-        q_mark = T("?", size=42, color=WHITE, weight=BOLD).move_to(trace_box.get_center())
+                                     fill_color="#07090D", fill_opacity=0.96).move_to([box_cx, box_cy, 0])
+        divider = Line([box_cx - box_w / 2 + 0.18, box_cy, 0],
+                       [box_cx + box_w / 2 - 0.18, box_cy, 0],
+                       color=GRAY, stroke_width=1.4, stroke_opacity=0.35)
+        divider.layout_ok = True
+
+        y_top = box_cy + 0.56
+        y_bot = box_cy - 0.58
+
+        lab_conducts = T("conducts", size=24, color=TEAL, weight=BOLD)
+        lab_conducts.move_to([box_cx - box_w / 2 + 0.24, y_top, 0], aligned_edge=LEFT)
+        lab_silent = T("silent", size=24, color=GRAY, weight=BOLD)
+        lab_silent.move_to([box_cx - box_w / 2 + 0.24, y_bot, 0], aligned_edge=LEFT)
+
+        tx0 = 1.40
+        tx1 = box_cx + box_w / 2 - 0.28
+        span = tx1 - tx0
+        u_stim = 0.10
+        x_stim = tx0 + u_stim * span
+
+        base_top = Line([tx0, y_top, 0], [tx1, y_top, 0],
+                        color=GRAY, stroke_width=1.4, stroke_opacity=0.38)
+        base_bot = Line([tx0, y_bot, 0], [tx1, y_bot, 0],
+                        color=GRAY, stroke_width=1.4, stroke_opacity=0.38)
+        base_top.layout_ok = True
+        base_bot.layout_ok = True
+
+        # Subtle vertical stimulus-alignment tick line (no numbers/units)
+        stim_guide = DashedLine([x_stim, box_cy - box_h / 2 + 0.16, 0],
+                                [x_stim, box_cy + box_h / 2 - 0.16, 0],
+                                dash_length=0.08, dashed_ratio=0.5,
+                                color=AMBER, stroke_width=1.6, stroke_opacity=0.5)
+        stim_guide.layout_ok = True
+
+        # Compute realistic unnumbered compound response and silent noisy baseline
+        rng = np.random.default_rng(111)
+        n_pts = 160
+        us = np.linspace(0.0, 1.0, n_pts)
+        xs = tx0 + us * span
+
+        def stim_tick(u):
+            # Sharp brief vertical artifact tick at u_stim
+            return 0.17 * np.exp(-((u - u_stim) / 0.008) ** 2) - 0.12 * np.exp(-((u - (u_stim + 0.011)) / 0.008) ** 2)
+
+        def cap_wave(u):
+            # Smooth biphasic compound response after a short delay
+            z = (u - 0.34) / 0.068
+            return -0.92 * z * np.exp(-(z ** 2))
+
+        noise_top = rng.normal(0.0, 0.014, n_pts)
+        noise_bot = rng.normal(0.0, 0.016, n_pts)
+
+        ys_top = y_top + stim_tick(us) + cap_wave(us) + noise_top
+        ys_bot = y_bot + stim_tick(us) + noise_bot
+
+        trace_conducts = VMobject(stroke_color=TEAL, stroke_width=3.6)
+        trace_conducts.set_points_as_corners(np.column_stack([xs, ys_top, np.zeros(n_pts)]))
+        trace_conducts.layout_ok = True
+
+        trace_silent = VMobject(stroke_color=GRAY, stroke_width=3.0)
+        trace_silent.set_points_as_corners(np.column_stack([xs, ys_bot, np.zeros(n_pts)]))
+        trace_silent.layout_ok = True
+
         sweep_t = ValueTracker(0.0)
         scan_bar = always_redraw(lambda: Line(
-            [tx0 + (tx1 - tx0) * (sweep_t.get_value() % 1.0), tcy - 0.44, 0],
-            [tx0 + (tx1 - tx0) * (sweep_t.get_value() % 1.0), tcy + 0.44, 0],
-            color=WHITE, stroke_width=2.5, stroke_opacity=0.35,
+            [tx0 + span * min(1.0, sweep_t.get_value()), box_cy - box_h / 2 + 0.16, 0],
+            [tx0 + span * min(1.0, sweep_t.get_value()), box_cy + box_h / 2 - 0.16, 0],
+            color=WHITE, stroke_width=2.2, stroke_opacity=0.35,
         ))
         scan_bar.layout_ok = True
+
+        self.play(FadeOut(lens), FadeOut(whole_lab), run_time=0.22)
         self.play(
-            FadeOut(lens),
-            FadeOut(whole_lab),
             FadeIn(electrodes),
             FadeIn(trace_box),
-            FadeIn(sig_lab),
-            FadeIn(base_l),
-            FadeIn(base_r),
-            FadeIn(q_mark),
-            run_time=0.55,
+            FadeIn(divider),
+            FadeIn(base_top),
+            FadeIn(base_bot),
+            FadeIn(stim_guide),
+            FadeIn(lab_conducts),
+            FadeIn(lab_silent),
+            run_time=0.42,
         )
         self.add(scan_bar)
-        self.play(sweep_t.animate.set_value(0.95), run_time=2.5, rate_func=linear)
+        self.play(
+            Create(trace_conducts, rate_func=linear),
+            Create(trace_silent, rate_func=linear),
+            sweep_t.animate.set_value(1.0),
+            run_time=2.6,
+            rate_func=linear,
+        )
+        self.play(FadeOut(scan_bar), run_time=0.25)
 
         # On "structure and function": two chips
         self.at("structure and function")
