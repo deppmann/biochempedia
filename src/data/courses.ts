@@ -430,11 +430,11 @@ const COURSE_DEFINITIONS: Course[] = [
     units: [
       {
         name: 'Inheritance',
-        slugs: ['mendels-peas', 'chromosomes-and-meiosis', 'probability-and-crosses', 'extending-mendel', 'pedigrees', 'sex-linkage-and-beyond', 'chromosome-changes'],
+        slugs: ['mendels-peas', 'chromosomes-and-meiosis', 'probability-and-crosses', 'extending-mendel', 'pedigrees', 'sex-linkage-and-beyond'],
       },
       {
         name: 'Mapping and gene function',
-        slugs: ['linkage-and-mapping', 'three-point-mapping', 'complementation-and-pathways', 'bacterial-and-phage-genetics'],
+        slugs: ['linkage-and-mapping', 'three-point-mapping', 'complementation-and-pathways', 'chromosome-changes', 'bacterial-and-phage-genetics'],
       },
       {
         name: 'DNA: copying, changing, repairing',
@@ -502,12 +502,12 @@ const COURSE_DEFINITIONS: Course[] = [
     units: [
       { name: 'Foundations', slugs: ['vitalism', 'intro-biochemistry-cell-biology', 'water-weak-bonds'] },
       { name: 'Proteins', slugs: ['amino-acids', 'protein-3d-structure', 'protein-purification-techniques'] },
-      { name: 'Enzymes & Binding', slugs: ['enzyme-action-basics', 'enzyme-kinetics', 'protein-binding-allostery'] },
+      { name: 'Enzymes & Binding', slugs: ['protein-binding-allostery', 'enzyme-action-basics', 'enzyme-kinetics'] },
       { name: 'Sugars, Lipids & Membranes', slugs: ['carbohydrates', 'lipids', 'membrane-structure-function'] },
       { name: 'Signaling & Digestion', slugs: ['signal-transduction', 'digestion'] },
-      { name: 'Central Metabolism', slugs: ['metabolism-basic-concepts', 'glycolysis', 'gluconeogenesis', 'citric-acid-cycle', 'pyruvate-dehydrogenase', 'oxidative-phosphorylation', 'proton-motive-force'] },
+      { name: 'Central Metabolism', slugs: ['metabolism-basic-concepts', 'glycolysis', 'gluconeogenesis', 'pentose-phosphate-pathway', 'pyruvate-dehydrogenase', 'citric-acid-cycle', 'oxidative-phosphorylation', 'proton-motive-force'] },
       { name: 'Photosynthesis', slugs: ['light-reactions', 'calvin-cycle'] },
-      { name: 'Fuels, Fat & Nitrogen', slugs: ['pentose-phosphate-pathway', 'fatty-acid-degradation', 'fatty-acid-synthesis', 'lipid-synthesis', 'protein-turnover-amino-acid-catabolism'] },
+      { name: 'Fuels, Fat & Nitrogen', slugs: ['fatty-acid-degradation', 'fatty-acid-synthesis', 'lipid-synthesis', 'protein-turnover-amino-acid-catabolism'] },
       { name: 'Supplements', slugs: ['nucleotide-metabolism', 'integration-of-metabolism'] },
     ],
   },
@@ -661,7 +661,7 @@ const COURSE_DEFINITIONS: Course[] = [
     units: [
       {
         name: 'The problem and the tools',
-        slugs: ['wiring-problem', 'neuron-doctrine', 'growth-cone', 'tools-for-development'],
+        slugs: ['wiring-problem', 'neuron-doctrine', 'tools-for-development'],
       },
       {
         name: 'Becoming neural',
@@ -681,7 +681,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Axons find their way',
-        slugs: ['neuronal-polarity', 'guidance-cues-and-pioneers', 'netrin-and-dcc', 'crossing-the-midline', 'semaphorins', 'topographic-maps', 'partners-layers-self-avoidance'],
+        slugs: ['neuronal-polarity', 'growth-cone', 'guidance-cues-and-pioneers', 'netrin-and-dcc', 'crossing-the-midline', 'semaphorins', 'topographic-maps', 'partners-layers-self-avoidance'],
       },
       {
         name: 'Survival and competition',
@@ -734,7 +734,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Vision',
-        slugs: ['retinal-cell-types', 'direction-selectivity', 'iprgcs', 'photoreceptor-adaptation-and-degeneration'],
+        slugs: ['photoreceptor-adaptation-and-degeneration', 'retinal-cell-types', 'direction-selectivity', 'iprgcs'],
       },
       {
         name: 'Hearing and balance',
