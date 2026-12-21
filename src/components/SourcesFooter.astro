@@ -2,6 +2,7 @@
 import type { Lesson } from '../schema';
 import { sideHopsFor } from '../lib/side-hops';
 import { filmCredit, animationWords } from '../lib/film-credit';
+import { figureKind, figureAltText } from '../lib/figure-kind.mjs';
 
 interface Props {
   lesson: Lesson;
@@ -9,8 +10,9 @@ interface Props {
   figures?: { src: string; alt: string }[];
 }
 const { lesson, figures = [] } = Astro.props;
-const coded = figures.filter((f) => /^(Graph|Drawn by code):/.test(f.alt));
-const drawn = figures.filter((f) => !/^(Graph|Drawn by code):/.test(f.alt));
+const coded = figures.filter((f) => figureKind(f.alt) === 'code');
+const painted = figures.filter((f) => figureKind(f.alt) === 'painted');
+const drawn = figures.filter((f) => !coded.includes(f) && !painted.includes(f));
 const hasSideHopsAudio = sideHopsFor(lesson.slug)?.hops.some((hop) => hop.audio);
 
 const rcsb = lesson.structures.filter((s) => s.source === 'rcsb');
@@ -195,7 +197,19 @@ const pubchemNote = idEcho('CID');
             text. None shows a chemical structure or data.
           </p>
           <ul>
-            {drawn.map((f) => <li><span class="src-meta">{f.alt.replace(/^AI-generated illustration:\s*/, '')}</span></li>)}
+            {drawn.map((f) => <li><span class="src-meta">{figureAltText(f.alt)}</span></li>)}
+          </ul>
+        </>
+      )}
+      {painted.length > 0 && (
+        <>
+          <p class="src-meta">
+            {painted.length} illustration{painted.length === 1 ? '' : 's'} in this lesson
+            {painted.length === 1 ? ' is' : ' are'} <span class="ai-flag">AI-painted</span> over a layout drawn by code:
+            code set where each part and label goes, then an image model painted over it.
+          </p>
+          <ul>
+            {painted.map((f) => <li><span class="src-meta">{figureAltText(f.alt)}</span></li>)}
           </ul>
         </>
       )}
@@ -206,7 +220,7 @@ const pubchemNote = idEcho('CID');
             {coded.length === 1 ? ' was' : ' were'} drawn by code from the lesson's own numbers or a checked layout, not by an image model.
           </p>
           <ul>
-            {coded.map((f) => <li><span class="src-meta">{f.alt.replace(/^(Graph|Drawn by code):\s*/, '')}</span></li>)}
+            {coded.map((f) => <li><span class="src-meta">{figureAltText(f.alt)}</span></li>)}
           </ul>
         </>
       )}

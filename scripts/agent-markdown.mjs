@@ -25,6 +25,7 @@ import { fromHtml } from 'hast-util-from-html';
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { SITE_ORIGIN } from '../src/lib/site-host.mjs';
+import { figureLabel, figureAltText } from '../src/lib/figure-kind.mjs';
 
 const dist = process.argv[2] || 'dist';
 const SITE = SITE_ORIGIN;
@@ -153,9 +154,9 @@ function figure(f) {
     const img = find(f, (n) => n.tagName === 'img');
     const cap = find(f, (n) => n.tagName === 'figcaption');
     const rawAlt = squash(String(img?.properties?.alt || ''));
-    const kind = /^(Graph|Drawn by code):/.test(rawAlt) ? 'drawn by code' : 'AI-generated illustration';
-    const alt = rawAlt.replace(/^(AI-generated illustration|Graph|Drawn by code):\s*/i, '');
-    const capText = cap ? para(cap).replace(/\s*(AI-generated illustration|Drawn by code)\.?\s*$/i, '') : '';
+    const kind = figureLabel(rawAlt).replace(/^Drawn/, 'drawn');
+    const alt = figureAltText(rawAlt);
+    const capText = cap ? para(cap).replace(/\s*(AI-generated illustration|AI-painted over a layout drawn by code|Drawn by code)\.?\s*$/i, '') : '';
     return `*Figure (${kind}).* ${capText}${alt ? ` Image: ${alt}` : ''}`.trim() + '\n\n';
   }
   if (has(f, 'eqc')) return equationCard(f);
