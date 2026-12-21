@@ -1,0 +1,384 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, Illustration, Img, SceneFrame,
+  easeInOutCubic, fadeIn, fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const bg = "#1F2937", white = "#F8FAFC", grey = "#D6DFE9";
+const teal = "#43D6C6", amber = "#FFCA59", blue = "#9BBBF3", coral = "#FF887D", lavender = "#D8B4FE";
+const move = (f: number, start: number, frames: number) =>
+  easeInOutCubic(progress(f, start, frames));
+
+const Stage: React.FC<React.PropsWithChildren> = ({children}) =>
+  <SceneFrame background={bg}>{children}</SceneFrame>;
+
+// All type is anchored by its center. Fade label changes at the turn of a badge.
+const Label: React.FC<React.PropsWithChildren<{
+  x: number; y: number; size: number; color?: string; alpha?: number;
+  style?: React.CSSProperties;
+}>> = ({x, y, size, color=white, alpha=1, style, children}) => alpha <= 0 ? null :
+  <div data-safe-check="true" style={{position:"absolute", left:x, top:y,
+    transform:"translate(-50%,-50%)", fontSize:size, fontWeight:700,
+    color, opacity:alpha, lineHeight:1.15, whiteSpace:"nowrap", textAlign:"center",
+    letterSpacing:size >= 75 ? "-0.035em" : "-0.012em", ...style}}>{children}</div>;
+
+const Drawing: React.FC<React.PropsWithChildren<{alpha?:number}>> = ({alpha=1, children}) =>
+  <svg width={1920} height={1080} style={{position:"absolute", inset:0, opacity:alpha}}
+    fill="none" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+
+const ScoreTag = ({schematic=false}:{schematic?:boolean}) => <Label x={114} y={98} size={38} color={grey}
+  style={{background:"#344153", padding:"12px 25px", borderRadius:18, transform:"translateY(-50%)"}}>
+  Made-up scores{schematic && <span style={{fontWeight:500}}> · Schematic</span>}
+</Label>;
+
+// Bring the slate matte down to the stage tone, preserving the highlights.
+const Plate: React.FC<{file:string; x:number; y:number; scale:number}> =
+  ({file,x,y,scale}) => <div data-background="true" style={{
+    position:"absolute", left:x, top:y, width:1920, height:1080,
+    transformOrigin:"top left", transform:"scale("+scale+")",
+    filter:"contrast(1.075) brightness(1.02)",
+    maskImage:"linear-gradient(90deg, transparent, black 1.3%, black 61%, transparent 72%), linear-gradient(transparent, black 4.5%, black 96%, transparent)",
+    maskComposite:"intersect",
+  }}><Illustration poses={[{src:file}]} fullBleed /></div>;
+
+const Phone: React.FC<{x:number; y:number; outgoing:boolean; compact?:boolean;
+  alpha?:number; turn?:number}> = ({x,y,outgoing,compact=false,alpha=1,turn=0}) => {
+  const w=compact?364:510, h=compact?233:286;
+  const flipStyle=turn?{transform:"translate(-50%,-50%) rotateY("+turn+"deg)"}:undefined;
+  return <div data-safe-check="true" style={{position:"absolute", left:x-w/2, top:y-h/2,
+    width:w, height:h, boxSizing:"border-box", background:"#2D394B", opacity:alpha,
+    border:"4px solid #8492A7", borderRadius:40}}>
+    <div style={{width:75,height:8,margin:"16px auto",borderRadius:5,background:"#8696AD"}}/>
+    <Label x={w/2-4} y={h*.32} size={compact?46:56} style={flipStyle}>{outgoing?"November":"September"}</Label>
+    <Label x={w/2-4} y={h*.69} size={compact?48:66} color={bg} style={{
+      background:outgoing?coral:blue, borderRadius:80, width:w*.82, padding:"10px 0",
+      ...flipStyle,
+    }}>{outgoing?"Outgoing":"Quiet"}</Label>
+  </div>;
+};
+
+const s01_hook: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const flip = progress(f,at("flip"),22);
+  const q = fadeIn(f,at("opposite"),14);
+  const lower = move(f,at("This is about"),21);
+  const title = fadeIn(f,at("personality traits"),16);
+  const axis = fadeIn(f,at("continuous scales"),18);
+  return <Stage>
+    <Plate file="student_pose_a.png" scale={.865} x={37} y={42}/>
+    <Phone x={1430} y={lerp(508,692,lower)+78*q} outgoing={flip>=.5}
+      turn={180*(flip<.5?flip:flip-1)}/>
+    <Label x={1430} y={lerp(311,506,lower)} size={50} alpha={q}>
+      Same person.<br/>Opposite label. Why?
+    </Label>
+    <Label x={1430} y={239} size={128} alpha={title} style={{lineHeight:1}}>
+      Personality<br/><span style={{color:teal}}>Traits</span>
+    </Label>
+    <Drawing alpha={axis}>
+      <path d="M1180 973 H1680" stroke={teal} strokeWidth={12}
+        pathLength={1} strokeDasharray="1" strokeDashoffset={1-axis}/>
+      <circle cx={1180+500*move(f,at("continuous scales"),82)} cy={973} r={20}
+        stroke={bg} strokeWidth={5} fill={teal}/>
+    </Drawing>
+  </Stage>;
+};
+
+const s02_personality: React.FC = () => {
+  const {frame:f, at, mediaSrc}=useScene();
+  const slide=move(f,at("book club"),60);
+  const band=move(f,at("at home",{end:true,offsetSec:.48}),28);
+  const cards=[
+    ["class","In class",at("in class")],
+    ["friends","With friends",at("with friends")],
+    ["home","At home",at("at home")],
+  ] as const;
+  const cx=lerp(960,397,slide);
+  const scale=lerp(.94,.59,slide);
+  return <Stage>
+    <Plate file="book_club_table.png" x={cx-600*scale} y={lerp(-34,250,slide)} scale={scale}/>
+    <Label x={cx} y={lerp(125,245,slide)} size={80} alpha={fadeIn(f,at("book club"))}>Book club</Label>
+    <Label x={cx} y={336} size={51} color={grey} alpha={fadeIn(f,at("one routine"))}>One routine</Label>
+    <Drawing alpha={band}>
+      <path d="M1250 540 V230 Q1250 210 1270 210 H1320 M1250 540 H1320 M1250 540 V850 Q1250 870 1270 870 H1320"
+        stroke={teal} strokeWidth={10} pathLength={1} strokeDasharray="1" strokeDashoffset={1-band}/>
+      <rect x={775} y={437} width={479*band} height={206} rx={26} fill={teal}/>
+    </Drawing>
+    <Label x={1015} y={502} size={66} color={bg} alpha={fadeIn(f,at("Personality"))}>Personality</Label>
+    <Label x={1015} y={580} size={41} color={bg} alpha={fadeIn(f,at("across many settings"))}>Across many settings</Label>
+    {cards.map(([id,label,start],i)=>{
+      const t=fadeIn(f,start,13);
+      return <div key={id} data-safe-check="true" style={{position:"absolute",left:1314,
+        top:64+i*330+16*(1-t), width:478,height:292,opacity:t, borderRadius:26,
+        background:"#2D3949",border:"3px solid "+(band>.8?teal:COLORS.border)}}>
+        <Img src={mediaSrc("setting_"+id+".png")!}
+          style={{position:"absolute",left:67,top:0,width:344,height:229}}/>
+        <Label x={239} y={250} size={44}>{label}</Label>
+      </div>;
+    })}
+  </Stage>;
+};
+
+const Rail: React.FC<{y:number; left?:number; right?:number; t?:number; weight?:number}> =
+  ({y,left=160,right=1760,t=1,weight=14}) =>
+    <line x1={left} x2={lerp(left,right,t)} y1={y} y2={y} stroke={teal} strokeWidth={weight}/>;
+
+const s03_trait_scale: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const boxes=fadeIn(f,at("two boxes"))*fadeOut(f,at("runs smoothly"),14);
+  const glide=at("runs smoothly");
+  const x=960-749*move(f,glide,90)+1498*move(f,at("less sociable"),57)
+    -1070*move(f,at("steady tendency"),82)+135*move(f,at("is called"),55);
+  return <Stage>
+    <Label x={960} y={lerp(310,115,move(f,at("how much"),34))} size={86}>Sociability</Label>
+    <Label x={960} y={365} size={62} color={grey}
+      alpha={fadeIn(f,at("seeks company"))*fadeOut(f,at("Instead"),8)}>Seeking company</Label>
+    {["Quiet","Outgoing"].map((word,i)=><Label key={word} x={620+i*680} y={365} size={74}
+      alpha={boxes} color={i?coral:blue} style={{width:590,padding:"56px 0",
+        border:"6px solid "+(i?coral:blue),borderRadius:12}}>{word}</Label>)}
+    <Drawing>
+      <Rail y={636} t={.08+.92*move(f,at("Sociability"),55)}/>
+      <circle cx={x} cy={636} r={36} fill={teal} stroke={bg} strokeWidth={7} opacity={fadeIn(f,glide)}/>
+    </Drawing>
+    <Label x={324} y={755} size={60} alpha={fadeIn(f,at("less sociable"))}>Less sociable</Label>
+    <Label x={1596} y={755} size={60} alpha={fadeIn(f,at("more sociable"))}>More sociable</Label>
+    <Label x={x} y={517} size={80} color={teal} alpha={fadeIn(f,at("is called"),8)}>Trait</Label>
+  </Stage>;
+};
+
+// The curve and both moving records use the same coordinates in all four scenes.
+const X = (score:number) => 160+16*score;
+const Y = (score:number) => 636-360*Math.exp(-.5*((score-50)/22)**2);
+const curve = (lo:number,hi:number) => Array.from({length:hi-lo+1},(_,i)=>
+  (i?"L":"M")+X(lo+i)+" "+Y(lo+i).toFixed(2)).join(" ");
+const area = (lo:number,hi:number) => curve(lo,hi)+" V636 H"+X(lo)+" Z";
+const full=area(0,100), leftHalf=area(0,50), rightHalf=area(50,100);
+const ScorePlot: React.FC<{
+  zero?:number; hundred?:number; fifty?:number; line?:number;
+  quiet?:number; outgoing?:number; tintLeft?:number; tintRight?:number; lift?:number;
+  dividerPulse?:number;
+}> = ({zero=1,hundred=1,fifty=1,line=1,quiet=1,outgoing=1,tintLeft=1,tintRight=1,lift=0,dividerPulse=0}) => (
+  <>
+    <ScoreTag schematic/>
+    <Label x={960} y={115} size={86}>Sociability</Label>
+    <Drawing>
+      <path d={full} fill={teal} opacity={hundred*.19}/>
+      <g opacity={1-lift} transform={"translate(0 "+(-62*lift)+")"}>
+        <path d={leftHalf} fill={blue} opacity={tintLeft*.31}/>
+        <path d={rightHalf} fill={coral} opacity={tintRight*.34}/>
+      </g>
+      <path d={curve(0,100)} stroke={teal} strokeWidth={8} opacity={hundred}/>
+      <Rail y={636}/>
+      {[zero,fifty,hundred].map((alpha,i)=>
+        <path key={i} d={"M"+X(i*50)+" 636 v21"} stroke={white} strokeWidth={7} opacity={alpha}/>)}
+      <path d={"M960 193 V"+lerp(193,633,line*(1-lift))} stroke={coral} strokeWidth={9+5*dividerPulse}
+        strokeDasharray="17 16" opacity={line*(1-lift)} strokeDashoffset={165*lift}/>
+    </Drawing>
+    {[zero,fifty,hundred].map((alpha,i)=>
+      <Label key={i} x={X(50*i)} y={704} size={54} alpha={alpha}>{50*i}</Label>)}
+    <Label x={750} y={540} size={58} alpha={quiet*(1-lift)}>Quiet</Label>
+    <Label x={1170} y={540} size={58} alpha={outgoing*(1-lift)}>Outgoing</Label>
+  </>
+);
+
+const s04_cutoff_rule: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <Stage>
+    <ScorePlot zero={fadeIn(f,at("0"),6)} hundred={fadeIn(f,at("100"),10)}
+      fifty={fadeIn(f,at("50"),6)} line={move(f,at("cutoff line"),27)}
+      tintLeft={fadeIn(f,at("below"),20)} quiet={fadeIn(f,at("quiet"))}
+      tintRight={fadeIn(f,at("above 50"),20)} outgoing={fadeIn(f,at("outgoing"))}/>
+  </Stage>;
+};
+
+type RecordProps = {
+  other?:boolean; alpha?:number; badge?:number; ring?:number; shift?:number;
+  landed?:boolean; flip?:number; arrow?:number; pulse?:number;
+};
+const RecordDot: React.FC<RecordProps> = ({
+  other=false,alpha=1,badge=1,ring=0,shift=0,landed=false,flip=0,arrow=0,pulse=0,
+}) => {
+  const initial=other?92:48;
+  const score=initial+4*shift;
+  const color=other?lavender:amber, cx=other?1500:425;
+  const outgoing=other||flip>=.5;
+  const ax=X(initial), ay=other?470:208;
+  const x=X(score), y=Y(score);
+  const elbow=lerp(324,409,badge);
+  const leader=other
+    ? `M1587 ${elbow} H${x-29} Q${x} ${elbow} ${x} ${elbow+29} V${y-25}`
+    : `M670 277 H${x-24}`;
+  return <div style={{opacity:alpha}}>
+    <Drawing>
+      <path d={leader} stroke={color} strokeWidth={4} opacity={.84*(1-arrow)}/>
+      <g opacity={arrow}>
+        <path d={"M"+ax+" "+ay+" h64 m-15 -14 l15 14 -15 14"} stroke={color} strokeWidth={7}/>
+        <circle cx={ax} cy={Y(initial)} r={12} stroke={color} strokeWidth={4} opacity={shift}/>
+        <line x1={ax} y1={Y(initial)} x2={x} y2={y} stroke={color} strokeWidth={7}/>
+      </g>
+      <circle cx={x} cy={y} r={31+4*ring} stroke={color} strokeWidth={4} opacity={ring}/>
+      <circle cx={x} cy={y} r={22} fill={color} stroke={bg} strokeWidth={6}/>
+    </Drawing>
+    <Label x={other?ax-51:ax+119} y={ay} size={47} color={color} alpha={arrow}>+4</Label>
+    <Label x={cx} y={277} size={46}>
+      {other?"Other student":"Book-club student"}: <span style={{color}}>{initial+(landed?4:0)}</span>
+    </Label>
+    <Label x={cx} y={360} size={43} color={bg} alpha={badge}
+      style={{background:outgoing?coral:blue, width:264, padding:"10px 0", borderRadius:80,
+        transform:"translate(-50%,-50%) rotateY("+180*(flip<.5?flip:flip-1)+"deg) scale("+(1+pulse*.09)+")"}}>
+      {outgoing?"Outgoing":"Quiet"}
+    </Label>
+  </div>;
+};
+
+const Prompt: React.FC<{increase?:number; question?:number; choices?:number}> =
+  ({increase=1,question=1,choices=1}) => <>
+    <Label x={960} y={818} size={56} alpha={increase}>Both scores go up 4.{" "}
+      <span style={{opacity:question}}>Whose label flips?</span>
+    </Label>
+    {["Book-club student (48)","Other student (92)","Both"].map((label,i)=>
+      <Label key={label} x={388+572*i} y={949} size={42} color={bg} alpha={choices}
+        style={{width:546, borderRadius:80, padding:"25px 0", background:grey}}>{label}</Label>)}
+  </>;
+
+const s05_retest_prompt: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <Stage>
+    <ScorePlot/>
+    <RecordDot alpha={fadeIn(f,at("48"),7)} badge={fadeIn(f,at("quiet"))}/>
+    <RecordDot other alpha={fadeIn(f,at("92"),7)} badge={fadeIn(f,at("outgoing"))}/>
+    <Prompt increase={fadeIn(f,at("four points"),7)} question={fadeIn(f,at("whose label"))}
+      choices={fadeIn(f,at("flips"),14)}/>
+  </Stage>;
+};
+
+const s06_hold: React.FC = () => {
+  return <Stage>
+    <ScorePlot/>
+    <RecordDot/><RecordDot other/>
+    <Prompt/>
+    <CountdownRing x={1590} y={774} size={88} strokeWidth={8} color={white}/>
+  </Stage>;
+};
+
+const s07_payoff: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const first=at("crosses"), next=at("other score");
+  const cutStart=at("Cutting one mound"), cutEnd=at("half",{end:true});
+  const shiftNoteStart=at("small score shift"), flipNoteStart=at("flip the label"), labelEnd=at("flip the label",{end:true});
+  const dividerPulse=Math.sin(Math.PI*progress(f,cutStart,cutEnd-cutStart));
+  const shiftHighlight=Math.sin(Math.PI*progress(f,shiftNoteStart,labelEnd-shiftNoteStart));
+  const flipPulse=Math.sin(Math.PI*progress(f,flipNoteStart,labelEnd-flipNoteStart));
+  const lift=move(f,labelEnd,18);
+  const a=at("52"), b=at("96");
+  const flipStart=at("quiet",{end:true});
+  const shiftA=move(f,first,a-first);
+  const shiftB=move(f,next,b-next);
+  return <Stage>
+    <ScorePlot lift={lift} dividerPulse={dividerPulse}/>
+    <RecordDot ring={Math.max(fadeIn(f,at("48"))*fadeOut(f,first), shiftHighlight)}
+      arrow={fadeIn(f,first)*(1-lift)} shift={shiftA} landed={f>=a}
+      flip={progress(f,flipStart,2*(at("outgoing")-flipStart))}
+      pulse={flipPulse}/>
+    <RecordDot other ring={fadeIn(f,at("92"))*fadeOut(f,next)}
+      arrow={fadeIn(f,next)*(1-lift)} shift={shiftB} landed={f>=b}
+      pulse={Math.sin(Math.PI*progress(f,at("stays outgoing"),32))}/>
+    <Label x={960} y={871} size={61} color={amber}
+      alpha={fadeIn(f,at("cutoff trap"))*fadeOut(f,first)}>Cutoff trap</Label>
+    <Label x={960} y={871} size={61} alpha={fadeIn(f,shiftNoteStart)}>
+      Small shift. <span style={{color:coral, opacity:fadeIn(f,flipNoteStart)}}>Opposite label.</span>
+    </Label>
+  </Stage>;
+};
+
+const traits=["Curiosity","Organization","Sociability","Warmth","Worry sensitivity"];
+const levels=[.86,.77,.52,.81,.19];
+const sliderX=(i:number)=>lerp(928,1778,levels[i]);
+const sliderY=(i:number)=>302+i*157;
+
+const Profile: React.FC<{
+  starts?:number[]; title?:number; dim?:number; high?:number; middle?:number;
+  link?:number; sample?:number; sampleScore?:number;
+}> = ({starts,title=1,dim=0,high=0,middle=0,link=0,sample=0,sampleScore=1}) => {
+  const {frame:f}=useScene();
+  return <Stage>
+    <Plate file="student_pose_b.png" scale={.87} x={38} y={111}/>
+    <ScoreTag/>
+    <Label x={1353} y={116} size={86} alpha={title}>Big Five</Label>
+    {traits.map((name,i)=>{
+      const start=starts?.[i]??-100;
+      const reveal=fadeIn(f,start,12);
+      const settle=move(f,start,20);
+      const ring=i===0?high:i===2?middle:0;
+      const y=sliderY(i);
+      const opacity=Math.max(i===2?sample:0,reveal)*(i===0||i===2?1:1-.65*dim);
+      const preview=i===2&&sample>0;
+      const x=lerp(928,sliderX(i),preview?1:settle);
+      return <div key={name} style={{opacity}}>
+        <Label x={928} y={y-60} size={49} style={{transform:"translateY(-50%)"}}>{name}</Label>
+        <Drawing>
+          <Rail left={928} right={1778} y={y} t={preview?sample:reveal}/>
+          <circle cx={x} cy={y} r={36} stroke={amber} strokeWidth={5} opacity={ring}/>
+          <circle cx={x} cy={y} r={25} stroke={bg} strokeWidth={6} fill={amber}
+            opacity={preview?sampleScore:1}/>
+        </Drawing>
+      </div>;
+    })}
+    {link>0 && <Drawing>
+      {[bg,amber].map((color,i)=><path key={color}
+        d={"M"+sliderX(0)+" 339 C1660 481 1370 432 1370 579"}
+        stroke={color} strokeWidth={i?7:18} pathLength={1}
+        strokeDasharray="1" strokeDashoffset={1-link}/>)}
+    </Drawing>}
+  </Stage>;
+};
+const s08_big_five: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const sample=fadeIn(f,at("One scale"),19)*fadeOut(f,at("five continuous scales"),25);
+  return <Profile sample={sample} sampleScore={fadeIn(f,at("made-up profile"),14)*fadeOut(f,at("five continuous scales"))} starts={[
+    at("curiosity"),at("organization"),at("sociability"),at("warmth"),at("worry sensitivity"),
+  ]} title={fadeIn(f,at("Big Five"),11)}/>;
+};
+
+const s09_profile_compare: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const back=fadeOut(f,at("sociability",{offsetSec:.42}),18);
+  return <Profile dim={move(f,at("high score"),40)*back}
+    high={fadeIn(f,at("high on curiosity"))*back}
+    middle={fadeIn(f,at("middle on sociability"))*back}
+    link={move(f,at("right in the middle"),35)*back}/>;
+};
+
+const s10_close: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const clear=move(f,at("even when"),27);
+  const t=move(f,at("small shift"),at("opposite badge")-at("small shift"));
+  const line=fadeIn(f,at("forced cutoff"));
+  const quiet=fadeIn(f,at("score crosses"));
+  const outgoing=fadeIn(f,at("cutoff"));
+  return <Stage>
+    <Plate file="student_pose_c.png" scale={.84} x={12} y={87}/>
+    <div style={{opacity:1-clear}}>
+      <Phone x={1224} y={416} compact outgoing={false} alpha={quiet*(1-.46*t)}/>
+      <Phone x={1621} y={416} compact outgoing alpha={outgoing*(.54+.46*t)}/>
+      <Drawing alpha={fadeIn(f,at("quiz label"),19)}>
+        <Rail left={1078} right={1767} y={701}/>
+        <path d="M1422 584 V817" stroke={coral} strokeWidth={8} strokeDasharray="15 15" opacity={line}/>
+        <circle cx={lerp(1384,1460,t)} cy={701} r={26} fill={amber} stroke={bg} strokeWidth={6}/>
+      </Drawing>
+    </div>
+  </Stage>;
+};
+
+const s11_end: React.FC = () => {
+  return <Stage>
+    <EndCard enterAtFrame={-12} liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}
+      initialHeadlineY={450} headlineFontSize={70} headlineMaxWidth={1160}
+      dividerAccent="teal" hereBadge colonBeforeBadge stripTop={293}
+      hereFontSize={39} otherFontSize={36} rowPadding="22px 32px 22px 32px" rowGap={16}/>
+  </Stage>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook, s02_personality, s03_trait_scale, s04_cutoff_rule, s05_retest_prompt,
+  s06_hold, s07_payoff, s08_big_five, s09_profile_compare, s10_close, s11_end,
+};

@@ -1,0 +1,497 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, FONT, FRAME, Illustration, Img, SceneFrame, useScene,
+  fadeIn, fadeOut, easeInOutCubic, progress, lerp, type SceneMap,
+} from "../../engine/src";
+
+const BG = "#29303C", WHITE = "#F8FAFC", MUTED = "#94A3B8", CREAM = "#F5EFE2";
+const GOLD = "#F59E0B", BLUE = "#60A5FA", CORAL = "#F87171", TEAL = "#2EC4B6";
+const GRAY = "#D1D5DB";
+const move = (f: number, start: number, duration: number) => easeInOutCubic(progress(f, start, duration));
+const pos = (left: number, top: number, width: number, height?: number): React.CSSProperties =>
+  ({position: "absolute", left, top, width, height, boxSizing: "border-box"});
+const Label: React.FC<{
+  x: number; y: number; w: number; size?: number; color?: string; alpha?: number;
+  align?: "left" | "right" | "center"; weight?: number; children?: React.ReactNode;
+}> = ({x,y,w,size=48,color=WHITE,alpha=1,align="center",weight=650,children}) =>
+  alpha <= 0 ? null : <div data-safe-check="true" style={{...pos(x,y,w), opacity:alpha,
+    fontSize:size, color, fontWeight:weight, lineHeight:1.15, textAlign:align,
+    letterSpacing:size >= 66 ? "-0.025em" : 0, whiteSpace:"nowrap"}}>{children}</div>;
+
+const Source: React.FC<{alpha?:number; children:React.ReactNode}> = ({alpha=1,children}) =>
+  <div data-safe-check="true" style={{position:"absolute", right:FRAME.safeMarginX, top:970,
+    display:"flex", gap:48, fontSize:FONT.size.label, fontWeight:FONT.weight.medium,
+    color:MUTED, opacity:.78*alpha, whiteSpace:"nowrap"}}>{children}</div>;
+
+const Ink: React.FC<{children?:React.ReactNode}> = ({children}) =>
+  <svg width={1920} height={1080} style={pos(0,0,1920,1080)} fill="none"
+    strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+
+const Stroke: React.FC<{d:string; t?:number; color?:string; width?:number; alpha?:number}> =
+  ({d,t=1,color=WHITE,width=5,alpha=1}) => t <= 0 ? null :
+    <path d={d} pathLength={1} stroke={color} strokeWidth={width}
+      strokeDasharray="1 1" strokeDashoffset={1-t} opacity={alpha}/>;
+
+// Exact source rectangles on the supplied sheet. Each piece turns on its own
+// vertical axis, with the reverse taking over only when the face is edge-on.
+const Leaves: React.FC<{x:number;y:number;w:number;turn?:number;alpha?:number}> =
+  ({x,y,w,turn=-1000,alpha=1}) => {
+    const {frame,mediaSrc} = useScene();
+    const src = mediaSrc("leaf_cards.png");
+    if (!src || alpha<=0) return null;
+    const cw=w/5.48, ch=cw*1.24, gap=cw*.12;
+    return <div style={{...pos(x,y,w), opacity:alpha}}>
+      {[0,1,2,3,4,5,6,7,8,9].map(i=>{
+        const c=i%5, r=Math.floor(i/5), left=[162,490,819,1149,1477][c];
+        const t=[0,3,7].includes(i) ? 0 : move(frame,turn+i*2,15);
+        return <div key={i} style={{...pos(c*(cw+gap),r*(ch+gap),cw,ch),
+          overflow:"hidden",borderRadius:cw*.085,transform:`scaleX(${Math.abs(Math.cos(t*Math.PI))})`,
+          background:t<.5?CREAM:MUTED,opacity:1-.36*t}}>
+          {t<.5 && <Img src={src} style={pos(-left*cw/286,-(r?560:160)*ch/(r?360:352),
+            1920*cw/286,1080*ch/(r?360:352))}/>}
+        </div>;
+      })}
+    </div>;
+  };
+
+const question = "Fade evenly or fastest early?";
+const s01_hook_question: React.FC = () => {
+  const {at,frame:f}=useScene();
+  const ten=at("10"), week=at("week later"), few=at("only a few"), ask=at("Does a new");
+  const even=at("fade evenly"), fast=at("fastest early");
+  const flip=move(f,week,16), soften=move(f,ask,20);
+  const hide=fadeOut(f,ask,10);
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:"student_naming.png"}]} opacity={1-.37*soften}/>
+    <Leaves x={106} y={334} w={866} turn={week+5} alpha={1-.42*soften}/>
+    <Label x={106} y={820} w={510} size={38} weight={500} align="left" color={MUTED} alpha={hide}>made-up example</Label>
+    <Label x={106} y={182} w={440} align="left" size={57} alpha={fadeOut(f,week-8,8)}>After studying</Label>
+    <div style={{...pos(108,135,420,141),opacity:hide*fadeIn(f,week,7),
+      transform:`perspective(900px) rotateX(${80*(1-flip)}deg)`,transformOrigin:"top",
+      background:CREAM, borderRadius:18,borderTop:"25px solid #94A3B8"}}>
+      {[58,346].map(a=><div key={a} style={{...pos(a,-39,14,36),borderRadius:8,background:WHITE}}/>)}
+    </div>
+    <Label x={108} y={188} w={420} size={49} color={BG} alpha={fadeIn(f,week+14,6)*hide}>one week later</Label>
+    <Label x={553} y={181} w={420} size={62} alpha={fadeIn(f,ten,8)*fadeOut(f,week,9)}>10 named</Label>
+    <Label x={546} y={181} w={432} size={60} alpha={fadeIn(f,few,9)*hide}>a few named</Label>
+    <Label x={106} y={106} w={1000} align="left" size={77} alpha={fadeIn(f,even)}>
+      Fade evenly<br/><span style={{opacity:fadeIn(f,fast)}}>or fastest early?</span>
+    </Label>
+  </SceneFrame>;
+};
+
+const s02_topic_title: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const title=at("forgetting curve"), line=at("curve");
+  const out=fadeOut(f,6,17), shift=move(f,18,11);
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:"student_naming.png"}]} opacity={.63*out}/>
+    <Leaves x={106} y={334} w={866} alpha={.58*out}/>
+    <Label x={106} y={106} w={1000} align="left" size={77} alpha={1-shift}>Fade evenly<br/>or fastest early?</Label>
+    <Label x={110} y={628} w={1700} size={70} weight={500} alpha={fadeIn(f,23,8)}>{question}</Label>
+    <Label x={100} y={348} w={1720} size={181} weight={750} alpha={fadeIn(f,title,10)}>Forgetting curve</Label>
+    <Ink><Stroke d="M 286 580 H 1634" color={GOLD} width={13} t={move(f,line,19)}/></Ink>
+  </SceneFrame>;
+};
+
+const s03_ebbinghaus_test: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const shift=move(f,at("from memory"),85), year=at("1885"), author=at("Herman"),
+    test=at("test based"), again=at("relearning"), syllables=at("made-up syllables"),
+    start=at("meaning"), wait=at("waited"), repeat=at("relearned");
+  const card=fadeIn(f,year,14), steps=[start,wait,repeat];
+  return <SceneFrame>
+    <Leaves x={lerp(244,103,shift)} y={lerp(164,326,shift)} w={lerp(1432,810,shift)} turn={9999}/>
+    <div style={{...pos(976,160,824,722),opacity:card,background:CREAM,borderRadius:44}}>
+      <Label x={lerp(50,622,move(f,author,12))} y={lerp(235,44,move(f,author,12))} w={lerp(724,152,move(f,author,12))} size={lerp(138,53,move(f,author,12))} color={BG}>1885</Label>
+      <Label x={42} y={141} w={740} size={62} color={BG} alpha={fadeIn(f,author+10)}>Hermann Ebbinghaus</Label>
+      <Label x={44} y={253} w={736} size={64} color={BG} alpha={fadeIn(f,test)*fadeOut(f,syllables,6)}>
+        A test<span style={{opacity:fadeIn(f,again)}}> of relearning</span>
+      </Label>
+      <Label x={44} y={247} w={736} size={57} color={BG} alpha={fadeIn(f,syllables+6)}>made-up syllables</Label>
+      <Label x={34} y={368} w={756} size={92} color={BG} alpha={fadeIn(f,at("syllables"))}>ZEB　DAK　VUP</Label>
+      <div style={{...pos(28,548,768,146),borderRadius:25,background:BG,opacity:fadeIn(f,start,7)}}>
+        {["learn","wait","learn again"].map((s,i)=><div key={s} style={{opacity:fadeIn(f,steps[i],6)}}>
+          <Label x={[22,245,459][i]} y={45} w={[160,154,278][i]} size={47}>{s}</Label>
+          {i>0 && <Label x={i===1?180:391} y={43} w={70} size={48}>→</Label>}
+        </div>)}
+      </div>
+    </div>
+    <Label x={106} y={934} w={650} size={38} weight={500} align="left" alpha={fadeIn(f,author)}>Ebbinghaus (1885)</Label>
+  </SceneFrame>;
+};
+
+const s04_savings_worked_example: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const first=at("first learning"), ten=at("10 minutes"), second=at("re-learning"),
+    four=at("4"), six=at("6"), saved=at("saved"), pct=at("60 percent"),
+    share=at("share"), effort=at("first effort"), final=at("savings");
+  return <SceneFrame>
+    <div style={{...pos(565,490,790,249),borderRadius:31,background:CREAM,
+      opacity:fadeOut(f,ten+4,19)}}>
+      <Label x={0} y={65} w={790} size={92} color={BG}>ZEB　DAK　VUP</Label>
+    </div>
+    <Label x={1240} y={72} w={546} size={38} color={MUTED} align="right" weight={500}>made-up example</Label>
+    <Label x={164} y={137} w={1240} size={67} align="left" alpha={fadeIn(f,first,7)}>
+      First learning<span style={{color:GRAY,opacity:fadeIn(f,ten)}}>　10 min</span>
+    </Label>
+    <Label x={164} y={433} w={1240} size={67} align="left" alpha={fadeIn(f,second,7)}>
+      Relearning<span style={{color:GRAY,opacity:fadeIn(f,four)}}>　4 min</span>
+    </Label>
+    <Ink>
+      <rect x={164} y={245} width={1590*move(f,ten,25)} height={143} fill={GRAY} rx={13}/>
+      <rect x={164} y={542} width={636*move(f,four,22)} height={143} fill={GRAY} rx={13}/>
+      <rect x={800} y={542} width={954*move(f,six,30)} height={143} fill={GOLD} rx={13}/>
+      <Stroke d="M800 716 v34 H1754 v-34" color={GOLD} t={move(f,six+16,22)} width={7}/>
+      <Stroke d="M164 399 H1754" color={WHITE} alpha={fadeOut(f,final)}
+        t={move(f,effort,26)} width={5}/>
+    </Ink>
+    <Label x={806} y={795} w={942} size={78} color={GOLD} alpha={fadeIn(f,six)*fadeOut(f,share,6)}>
+      6 min<span style={{opacity:fadeIn(f,saved)}}> saved</span><span style={{opacity:fadeIn(f,pct)}}> · 60%</span>
+    </Label>
+    <Label x={806} y={795} w={942} size={62} alpha={fadeIn(f,share+6)*fadeOut(f,final-6,6)}>
+      Share of the first effort
+    </Label>
+    <Label x={806} y={786} w={942} size={92} color={GOLD} alpha={fadeIn(f,final,8)}>60% savings</Label>
+  </SceneFrame>;
+};
+
+// One plot persists from the first delay through the replication. As the
+// time window opens, all displayed delays share a linear scale. At one
+// month the early points get separate leaders so their labels stay legible.
+type PlotProps = {
+  axes?:number; yTitle?:number; xTitle?:number; heading?:number; citation?:number;
+  hour?:number; original?:number; target?:number; guess?:number; guide?:number;
+  day?:number; twoZoom?:number; two?:number; twoTime?:number;
+  monthZoom?:number; month?:number; monthTime?:number;
+  early?:number; slow?:number; repeat?:number; trace?:number;
+  comparison?:boolean; adult?:number; limits?:number;
+};
+const Plot: React.FC<PlotProps> = ({
+  axes=1,yTitle=1,xTitle=1,heading=1,citation=1,hour=1,original=1,
+  target=1,guess=0,guide=0,day=0,twoZoom=0,two=0,twoTime=0,
+  monthZoom=0,month=0,monthTime=0,early=0,slow=0,comparison=false,repeat=0,trace=0,adult=0,limits=0,
+})=>{
+  const bottom=805, base=212, h=302, end=1684;
+  // Only the time axis expands. Gridlines and both studies use the same 100% height.
+  const y=(pct:number)=>bottom-600*pct/100;
+  const a=y(44.2), b=y(33.7), c=y(27.8), d=y(21.1);
+  const pxDay=lerp(lerp(1250,635,twoZoom),(end-h)/(31-1/24),monthZoom);
+  const x=(days:number)=>h+(days-1/24)*pxDay;
+  const x1=x(1), x2=x(2);
+  const right=lerp(1420,1764,target);
+  const lineOne=`M${h} ${a} C${h+pxDay*.22} ${a+67} ${x1-pxDay*.33} ${b-13} ${x1} ${b}`;
+  const lineTwo=`M${x1} ${b} C${x1+pxDay*.32} ${b+13} ${x2-pxDay*.33} ${c-10} ${x2} ${c}`;
+  const tail=`M${x2} ${c} C${x2+106} ${c+32} ${end-750} ${d-10} ${end} ${d}`;
+  const detail=1-progress(monthZoom,0,.23);
+  const leaders=progress(monthZoom,.9,.1)*(1-progress(repeat,0,.8));
+  // Raw nominal delays from Murre & Dros, Table 3, beginning at the
+  // same first hour as the gold line. Retain the small rise at one day.
+  const rep=[[1/24,37.3],[9/24,27.6],[1,31.7],[2,23],[6,16.8],[31,4.1]];
+  const sampled=rep.map(([t,v],i)=>(i?"L":"M")+x(t)+" "+y(v)).join(" ");
+  const points=[[h,a,original],[x1,b,day],[x2,c,two],[end,d,monthTime]];
+  // Leave a gap between the two studies' closely spaced one-day marks.
+  const goldWidth=10-2*repeat;
+  return <>
+    <Label x={106} y={73} w={720} size={72} align="left" alpha={heading}>Forgetting curve</Label>
+    <Ink>
+      <path d={`M${base} ${bottom} V${bottom-612*axes} M${base} ${bottom} H${base+(right-base)*axes}`}
+        stroke={WHITE} strokeWidth={6} opacity={axes}/>
+      {[25,50,75,100].map(p=><path key={p} d={`M${base+3} ${y(p)} H${right}`}
+        stroke={WHITE} strokeWidth={2} opacity={.115*axes}/>)}
+      {[[h,hour],[x1,target],[x2,twoTime],[end,monthTime]].map(([xx,t],i)=>
+        <path key={i} d={`M${xx} 805 v16`} stroke={WHITE} strokeWidth={5} opacity={t}/>)}
+      <rect x={x1-28} y={a} width={56} height={bottom-a} stroke={WHITE}
+        strokeWidth={4} strokeDasharray="10 12" opacity={.46*guess}/>
+      {guide>0 && <g>
+        <defs><clipPath id="forecast"><rect x={h} y={a} width={(x1-h+5)*guide} height={bottom-a}/></clipPath></defs>
+        <path d={`M${h} ${a} Q${h+65} ${a+60} ${x1} 767`}
+          stroke={GRAY} strokeWidth={7} strokeDasharray="18 15"
+          opacity={.72} clipPath="url(#forecast)"/>
+      </g>}
+      <Stroke d={lineOne} color={GOLD} width={goldWidth} t={day}/>
+      <Stroke d={lineTwo} color={GOLD} width={goldWidth} t={twoTime}/>
+      <Stroke d={tail} color={GOLD} width={goldWidth} t={monthTime}/>
+      <Stroke d={lineOne} color={WHITE} width={4} t={early} alpha={1-slow}/>
+      <Stroke d={lineTwo} color={WHITE} width={4} t={early} alpha={1-slow}/>
+      <Stroke d={tail} color={WHITE} width={4} t={slow}/>
+      {points.map(([xx,yy,t],i)=><circle key={i} cx={xx} cy={yy} r={t*(17-12*repeat)}
+        fill={GOLD} stroke={BG} strokeWidth={t*(4-3*repeat)}/>)}
+      {points.slice(0,3).map(([xx,yy],i)=><path key={i} opacity={leaders}
+        d={`M${xx+26} ${yy-8} L${xx+75} ${[253,360,447][i]} H${[462,560,662][i]}`}
+        stroke={MUTED} strokeWidth={4}/>)}
+      {trace>0 && <g>
+        <defs><clipPath id="replay"><rect x={h-15} y={200} height={605}
+          width={lerp(0,214,trace*2)+lerp(0,1200,trace*2-1)}/></clipPath></defs>
+        <g clipPath="url(#replay)">
+          <path d={sampled} stroke={BLUE} strokeWidth={7.5} strokeDasharray="1 17"/>
+          {rep.map(([t,v])=><circle key={t} cx={x(t)} cy={y(v)} r={5} fill={BLUE}/>)}
+        </g>
+      </g>}
+    </Ink>
+    <div style={{...pos(135,505,0),transform:"rotate(-90deg)"}}>
+      <Label x={-302} y={-27} w={604} size={44} alpha={yTitle}>Savings (% of first effort)</Label>
+    </div>
+    <Label x={212} y={931} w={660} align="left" size={45} alpha={xTitle}>Time after learning</Label>
+    <Source alpha={citation}>
+      {comparison && <span>Murre &amp; Dros (2015)</span>}
+      <span>Ebbinghaus (1885) · rounded</span>
+    </Source>
+    <Label x={157} y={844} w={290} size={43} alpha={hour*detail}>about 1 hour</Label>
+    <Label x={x1-134} y={844} w={268} size={43} alpha={target*detail}>1 day</Label>
+    <Label x={x2-115} y={844} w={230} size={43} alpha={twoTime*detail}>2 days</Label>
+    <Label x={1561} y={844} w={246} size={43} alpha={monthTime}>31 days</Label>
+    {points.slice(0,3).map(([xx,yy,t],i)=>
+      <Label key={i} x={xx-85} y={yy-98} w={228} size={62} color={GOLD}
+        alpha={detail*(i===2?two:t)}>{["~44%","~34%","~28%"][i]}</Label>)}
+    {["about 1 hour","1 day","2 days"].map((text,i)=>
+      <Label key={text} x={[489,588,690][i]} y={[225,332,419][i]} w={496}
+        size={46} align="left" alpha={leaders}>{text}　<span style={{color:GOLD}}>{["~44%","~34%","~28%"][i]}</span></Label>)}
+    <Label x={1508} y={d-111} w={278} size={65} color={GOLD} alpha={month*(1-repeat)}>~21%</Label>
+    <Ink>
+      <Stroke d="M 414 708 L 286 616 l7 34 M286 616 l35 -2" width={5} t={early}/>
+      <Stroke d="M 1265 502 V624 l-21 -25 M1265 624 l21 -25" width={5} t={slow}/>
+    </Ink>
+    <Label x={310} y={718} w={460} size={60} alpha={early}>Steep early</Label>
+    <Label x={1070} y={404} w={390} size={60} alpha={slow}>Slow later</Label>
+    <Label x={362} y={440} w={570} align="left" size={51} color={GOLD} alpha={progress(repeat,.8,.2)}>1885</Label>
+    <Label x={250} y={727} w={600} align="left" size={50} color={BLUE} alpha={repeat}>2015 (schematic)</Label>
+    <Label x={943} y={250} w={818} size={55} alpha={adult}>One adult per study</Label>
+    <Label x={943} y={345} w={818} size={50} weight={500} alpha={limits}>Made-up syllables</Label>
+  </>;
+};
+
+const s05_first_hour_drop: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const morph=move(f,0,28);
+  return <SceneFrame>
+    {morph<1 && <div style={{...pos(lerp(800,212,morph),lerp(542,802,morph),
+      lerp(954,1208,morph),lerp(143,6,morph)),borderRadius:12,background:GOLD}}/>}
+    <Label x={106} y={73} w={750} align="left" size={72} color={GOLD}
+      alpha={fadeOut(f,at("starts"),16)}>Savings</Label>
+    <Plot axes={move(f,9,30)} yTitle={fadeIn(f,at("savings"))} xTitle={fadeIn(f,at("time"))}
+      heading={fadeIn(f,at("forgetting curve"))} citation={fadeIn(f,at("Ebbinghaus's"))}
+      hour={fadeIn(f,at("an hour"))} original={fadeIn(f,at("44"),11)} target={0}/>
+  </SceneFrame>;
+};
+
+const Choices: React.FC<{left?:number;right?:number;pulseL?:number;pulseR?:number}> =
+  ({left=1,right=1,pulseL=0,pulseR=0})=><>
+    {["under twenty","over thirty"].map((s,i)=>{
+      const t=i?pulseR:pulseL;
+      return <div key={s} data-safe-check="true" style={{...pos(831+i*369,71,340,103),
+        borderRadius:55,border:"4px solid "+WHITE,opacity:i?right:left,
+        background:`rgba(248,250,252,${.035+.23*t})`,transform:`scale(${1+.052*t})`,
+        fontSize:46,fontWeight:650,display:"grid",placeItems:"center",color:WHITE}}>{s}</div>;
+    })}
+  </>;
+
+const s06_predict_prompt: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <SceneFrame>
+    <Plot target={move(f,at("one day"),30)} guess={fadeIn(f,at("after learning"),18)}/>
+    <Choices left={fadeIn(f,at("20"))} right={fadeIn(f,at("30"))}/>
+    <Label x={1534} y={95} w={285} size={45} alpha={fadeIn(f,at("Pick one"))}>Pick one</Label>
+  </SceneFrame>;
+};
+
+const s07_predict_hold: React.FC = () => {
+  return <SceneFrame>
+    <Plot guess={1}/><Choices/>
+    <CountdownRing x={1630} y={60} size={123} strokeWidth={10} color={WHITE} opacity={1}/>
+  </SceneFrame>;
+};
+
+const s08_predict_payoff: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const pulse=(start:number)=>Math.sin(Math.PI*progress(f,start,43));
+  const clear=fadeOut(f,at("slow"),17);
+  const actual=at("34"), verdict=at("did slow");
+  return <SceneFrame>
+    <Plot guess={fadeOut(f,at("The drop did slow"),22)} guide={move(f,at("drop to stay"),43)}
+      day={fadeIn(f,actual,21)}/>
+    <Choices left={clear} right={clear} pulseL={pulse(at("under 20"))} pulseR={pulse(at("over 30"))}/>
+    <Label x={854} y={79} w={920} size={61} color={GOLD} alpha={fadeIn(f,verdict)*fadeOut(f,actual,14)}>
+      The drop slowed
+    </Label>
+  </SceneFrame>;
+};
+
+const s09_full_curve_definition: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const hourToDays=move(f,at("Next")+9,34);
+  const month=at("21"), widen=move(f,at("about 21"),39);
+  return <SceneFrame>
+    <Plot day={1} guide={fadeOut(f,0,14)} twoZoom={hourToDays} two={fadeIn(f,at("28"))}
+      twoTime={move(f,at("two days"),26)} monthZoom={widen}
+      month={fadeIn(f,month+8)} monthTime={move(f,at("31"),47)}
+      heading={1-.25*hourToDays+.25*fadeIn(f,at("forgetting curve"))}
+      early={move(f,at("drops sharply"),29)} slow={move(f,at("fades slowly"),29)}/>
+  </SceneFrame>;
+};
+
+const s10_2015_repeat_limits: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <SceneFrame>
+    <Plot comparison day={1} twoZoom={1} two={1} twoTime={1} monthZoom={1} month={1} monthTime={1}
+      repeat={fadeIn(f,at("2015"),14)} trace={progress(f,at("found"),73)}
+      adult={fadeIn(f,at("one adult"))} limits={fadeIn(f,at("made-up syllables"))}/>
+  </SceneFrame>;
+};
+
+// Width always encodes study minutes. Short stems connect the bars to
+// dates, so a single long sitting still lands on just one day.
+const dayX = (i:number) => 462+173*i;
+const sessions = [0,2,4,6];
+const testX = dayX(7);
+const block = 148;
+const Plans: React.FC<{
+  tracks?:number; packed?:number; packedName?:number; split?:number;
+  minutes?:number; spread?:number; spacedName?:number; test?:number;
+  result?:number;
+}> = ({tracks=1,packed=1,packedName=1,split=1,minutes=1,spread=1,spacedName=1,
+  test=0,result=0})=>{
+  const left=dayX(2)-block*2;
+  const sessionX=(i:number)=>lerp(left+i*block,dayX(sessions[i])-block/2,spread);
+  return <>
+    <Label x={1380} y={79} w={422} size={38} align="right" weight={500} color={MUTED}
+      alpha={tracks}>schematic</Label>
+    <Ink>
+      {[459,819].map((yy,i)=><g key={i} opacity={tracks}>
+        <Stroke d={`M422 ${yy} H1737`} color={MUTED} width={5} t={tracks}/>
+        {[0,1,2,3,4,5,6,7].map(j=><path key={j} d={`M${dayX(j)} ${yy-15} v30`}
+          stroke={MUTED} strokeWidth={5} opacity={progress(tracks,j*.12,.16)}/>)}
+      </g>)}
+      <g opacity={packed}>
+        <rect x={left} y={281} width={block*4*packed} height={119} rx={12} fill={CORAL}/>
+        <path d={`M${dayX(2)} 400 V459`} stroke={CORAL} strokeWidth={6}/>
+        <circle cx={dayX(2)} cy={459} r={13} fill={CORAL}/>
+      </g>
+      {split>0 && sessions.map((_,i)=>{
+        const xx=sessionX(i);
+        return <g key={i} opacity={split}>
+          <rect x={xx} y={641} width={block} height={119} rx={5+spread*7} fill={TEAL}/>
+          {i>0 && <path d={`M${xx} 641 V760`} stroke={BG} strokeWidth={4} opacity={1-spread}/>}
+          <g opacity={spread}>
+            <path d={`M${xx+block/2} 761 V819`} stroke={TEAL} strokeWidth={6}/>
+            <circle cx={xx+block/2} cy={819} r={13} fill={TEAL}/>
+          </g>
+        </g>;
+      })}
+      <g opacity={test}>
+        <Stroke d={`M${testX} 295 V854`} t={test} width={6}/>
+        {[459,819].map(yy=><circle key={yy} cx={testX} cy={yy} r={14} fill={WHITE}/>)}
+      </g>
+      <g opacity={result}>
+        <Stroke d="M 1280 905 H 1663 l-27 -25 M1663 905 l-27 25" color={TEAL} width={9} t={result}/>
+      </g>
+    </Ink>
+    <Label x={101} y={309} w={336} size={56} align="left" color={CORAL} alpha={packedName}>Cramming</Label>
+    <Label x={left} y={199} w={4*block} size={56} alpha={packed}>60 min</Label>
+    {sessions.map((_,i)=><Label key={i} x={sessionX(i)}
+      y={569} w={block} size={41} alpha={minutes}>15 min</Label>)}
+    <Label x={101} y={638} w={270} size={56} align="left" color={TEAL} alpha={spacedName}>
+      Spaced<br/>practice
+    </Label>
+    <Label x={testX-148} y={208} w={296} size={49} alpha={test}>Later test</Label>
+    <Label x={595} y={873} w={657} size={50} color={TEAL} align="right" alpha={result}>Spaced ahead (generally)</Label>
+  </>;
+};
+
+const CurveMark: React.FC<{x:number;y:number;w:number;h:number;t?:number;alpha?:number}> =
+  ({x,y,w,h,t=1,alpha=1})=><Ink>
+    <Stroke color={GOLD} width={w>600?13:9} alpha={alpha} t={t}
+      d={`M${x} ${y} C${x+w*.036} ${y+h*.85} ${x+w*.128} ${y+h*.96} ${x+w} ${y+h}`}/>
+  </Ink>;
+
+const s11_cramming_vs_spaced: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const shrink=move(f,at("steep",{end:true}),38);
+  const compare=at("60 study"), packed=at("60 minutes"), pieces=at("four");
+  return <SceneFrame>
+    <Label x={106} y={73} w={720} size={72} align="left" alpha={1-progress(shrink,0,.42)}>Forgetting curve</Label>
+    <CurveMark x={lerp(302,112,shrink)} y={lerp(540,70,shrink)} w={lerp(1382,222,shrink)}
+      h={lerp(139,104,shrink)} alpha={fadeOut(f,packed)}/>
+    <Label x={390} y={62} w={980} size={78} align="left" alpha={fadeIn(f,compare,8)}>
+      60 study minutes<span style={{opacity:fadeIn(f,at("two ways"))}}>, two ways</span>
+    </Label>
+    <Plans tracks={fadeIn(f,at("compare"),40)} packed={move(f,packed,23)}
+      packedName={fadeIn(f,at("cramming"))} split={fadeIn(f,pieces,9)}
+      minutes={fadeIn(f,at("15-minute"))} spread={move(f,at("across days"),48)}
+      spacedName={fadeIn(f,at("spaced practice"))}/>
+  </SceneFrame>;
+};
+
+const s12_spacing_evidence: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const review=at("317"), what=at("experiments"), scope=at("words and facts");
+  const outcome=at("generally beat"), test=at("later tests");
+  return <SceneFrame>
+    <Plans test={move(f,test,19)} result={move(f,outcome,27)}/>
+    <Label x={105} y={60} w={1240} align="left" size={77} alpha={fadeIn(f,review)}>
+      317 <span style={{opacity:fadeIn(f,what)}}>spacing experiments</span>
+    </Label>
+    <Label x={106} y={166} w={650} align="left" size={46} weight={500} alpha={fadeIn(f,scope)}>
+      Words and facts
+    </Label>
+    <Source>Cepeda et al. (2006)</Source>
+    <Label x={106} y={946} w={970} align="left" size={51} alpha={fadeIn(f,at("scores vary"))}>Scores vary by person</Label>
+  </SceneFrame>;
+};
+
+const s13_close_leaves: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const week=at("week"), settle=move(f,at("slows"),48), open=fadeIn(f,at("When"),15), cards=fadeIn(f,at("ten")+2,14);
+  const spread=move(f,at("spreading"),55), close=fadeIn(f,at("minutes",{offsetSec:-.13}),24);
+  return <SceneFrame>
+    {f<12 && <div style={{opacity:fadeOut(f,0,12)}}><Plans test={1} result={1}/></div>}
+    <Illustration fullBleed poses={[{src:"student_reviewing.png"}]} opacity={open}/>
+    <CurveMark x={lerp(449,190,settle)} y={lerp(138,213,settle)}
+      w={lerp(1010,606,settle)} h={lerp(318,254,settle)} t={.12+.88*move(f,0,88)}
+      alpha={fadeOut(f,at("When"),6)}/>
+    <Ink>
+      {sessions.map((j,i)=><rect key={j}
+        x={lerp(dayX(j)-block/2,273+i*83,settle)} y={641}
+        width={lerp(block,82,settle)} height={lerp(119,94,settle)}
+        rx={12} fill={TEAL} opacity={f<week?1:0}/>)}
+    </Ink>
+    <Leaves x={106} y={174} w={831} turn={9999} alpha={cards}/>
+    <Label x={106} y={80} w={819} align="left" size={57} alpha={cards}>10 tree leaves</Label>
+    <Ink>
+      <g opacity={f<week?0:1}>
+        <path d="M119 790 H840" stroke={MUTED} strokeWidth={5}/>
+        {Array.from({length:7},(_,i)=><path key={i} d={`M${135+115*i} 775 v30`} stroke={MUTED} strokeWidth={5}/>)}
+        {sessions.map((j,i)=>{
+          const xx=lerp(314+83*i,135+115*j,spread);
+          return <g key={i}>
+            <rect x={xx-41} y={641} width={82} height={94} rx={8} fill={TEAL}/>
+            <path d={`M${xx} 735 V790`} stroke={TEAL} strokeWidth={5} opacity={spread}/>
+            <circle cx={xx} cy={790} r={10} fill={TEAL} opacity={spread}/>
+          </g>;
+        })}
+      </g>
+    </Ink>
+    <Label x={106} y={839} w={542} size={55} color={TEAL} align="left" alpha={close}>Spaced practice</Label>
+  </SceneFrame>;
+};
+
+const s14_end_card: React.FC = () => {
+  const {frame,timeline}=useScene();
+  const takeaway=timeline.endLine.split(/(?<=\.) /).map(sentence=>sentence.replace(/ /g,"\u00a0")).join(" ");
+  // Two held states. No partially faded ladder or moving text during the
+  // six seconds allocated for reading it. Keep the engine's own footer.
+  return <SceneFrame>
+    <EndCard endLine={takeaway}
+      enterAtFrame={-45} revealStripAtFrame={frame<90?150:0} liftBeforeReveal
+      initialHeadlineY={457} headlineFontSize={65} headlineMaxWidth={1650}
+      stripTop={299} hereBadge hereFontSize={42} otherFontSize={39}
+      rowGap={18} rowPadding="21px 26px 21px 36px" accentHex={TEAL} dividerHex={TEAL}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question, s02_topic_title, s03_ebbinghaus_test, s04_savings_worked_example,
+  s05_first_hour_drop, s06_predict_prompt, s07_predict_hold, s08_predict_payoff,
+  s09_full_curve_definition, s10_2015_repeat_limits, s11_cramming_vs_spaced,
+  s12_spacing_evidence, s13_close_leaves, s14_end_card,
+};

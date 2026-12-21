@@ -1,0 +1,2655 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared palette (strictly non-colliding role color map from script.json)
+// =============================================================================
+const BG = "#111827"; // Deep Slate canvas & end card
+const ELEVATED_BG = "#1E293B"; // Elevated dark slate for choice pills & sleeves
+const ART_BG = "#28303B"; // Editorial portrait card backdrop
+const BLUE = "#60A5FA"; // SKY BLUE: genetic effects / starting vulnerability (diathesis)
+const STEEL_BLUE = "#4F78A8"; // Softer steel-blue: other starting factors layer
+const CORAL = "#FB7185"; // SOFT CORAL: life stress inflows, rising stress liquid, overwhelmed trim
+const CORAL_BRIGHT = "#FDA4AF"; // Clean crest luminance above threshold line (below glass rim)
+const TEAL = "#2DD4BF"; // COOL TEAL: protective support ring, calm portrait trim, College end-card rung
+const AMBER = "#F59E0B"; // WARM AMBER: dashed "Symptom threshold" line ONLY
+const WHITE = "#F8FAFC"; // CRISP WHITE: titles, glass rims, question, choice pills, countdown ring, sleeve outline
+const SLATE = "#94A3B8"; // MUTED SLATE: hypothetical badge outline, Simple model caption, dimmed pills
+const SLATE_TEXT = "#CBD5E1"; // High-contrast muted slate text
+const BORDER_NEUTRAL = "rgba(148, 163, 184, 0.42)";
+
+// =============================================================================
+// Unified Twin-Container Stage Geometry (pixel-identical across s02..s11)
+// Safe margins: x in [96..1824], y in [54..1026]
+// Top-right 110x110 px clear for engine Hex corner mark on s01..s11
+// =============================================================================
+const STAGE = {
+  // Outer portraits (420 x 450, symmetric)
+  leftPortraitX: 96,
+  rightPortraitX: 1404,
+  portraitW: 420,
+  portraitH: 450,
+  stageTopY: 320,
+
+  // Twin glass cylinders (216 x 450, symmetric, 44 px gap from portraits, 368 px center gutter)
+  leftVesselX: 560,
+  rightVesselX: 1144,
+  vesselW: 216,
+  vesselH: 450,
+  leftVesselCX: 668,
+  rightVesselCX: 1252,
+
+  // Center gutter between containers (x = 776..1144, width = 368)
+  gutterLeft: 776,
+  gutterRight: 1144,
+  gutterW: 368,
+
+  // Glass interior metrics
+  glassPadX: 10,
+  glassPadTop: 10,
+  glassPadBottom: 10,
+  innerH: 430, // 450 - 20
+
+  // Overhead spouts
+  spoutTopY: 226,
+  spoutNozzleY: 284,
+
+  // Liquid fraction constants (0 = empty inner bottom, 1 = inner top rim)
+  levelThreshold: 0.8, // 4/5 height
+  levelPeak: 11 / 12, // ~0.9167 (cleanly above threshold, 36 px below glass rim)
+  levelTwoThirds: 2 / 3, // ~0.6667 (higher start)
+  levelTwoFifths: 0.4, // 2/5 (equal starting vulnerability)
+  levelOneFifth: 0.2, // 1/5 (lower start)
+  levelLightEnd: 0.52, // s03 calm classmate after light trickle
+  pourEqualDelta: 0.25, // s09 identical 1/4-height coral pour
+} as const;
+
+function innerYForLevel(level: number): number {
+  const clamped = Math.max(0, Math.min(1, level));
+  const innerBottom = STAGE.stageTopY + STAGE.vesselH - STAGE.glassPadBottom;
+  return innerBottom - clamped * STAGE.innerH;
+}
+
+function move(frame: number, start: number, dur = 16): number {
+  return easeInOutCubic(progress(frame, start, dur));
+}
+
+function pulseWave(frame: number, start: number, dur = 28): number {
+  const d = frame - start;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+// =============================================================================
+// Deterministic 36-dot field for "Many small genetic effects" inside each vessel
+// Normalized coordinates in [0.10..0.90] x [0.08..0.92] + phase offset
+// =============================================================================
+const GENETIC_DOTS: ReadonlyArray<[number, number, number]> = [
+  [0.14, 0.14, 0.2], [0.30, 0.11, 1.1], [0.48, 0.16, 2.3], [0.66, 0.12, 3.4], [0.84, 0.18, 4.5],
+  [0.21, 0.27, 0.8], [0.39, 0.25, 1.9], [0.57, 0.29, 2.7], [0.75, 0.24, 3.9], [0.88, 0.31, 5.1],
+  [0.12, 0.39, 1.4], [0.29, 0.37, 2.5], [0.46, 0.42, 3.1], [0.63, 0.38, 4.2], [0.80, 0.43, 5.4],
+  [0.19, 0.51, 0.4], [0.36, 0.49, 1.7], [0.53, 0.54, 2.9], [0.71, 0.50, 4.0], [0.87, 0.55, 5.8],
+  [0.14, 0.64, 1.2], [0.31, 0.62, 2.1], [0.49, 0.66, 3.5], [0.67, 0.63, 4.7], [0.83, 0.68, 0.6],
+  [0.22, 0.75, 1.8], [0.40, 0.74, 2.8], [0.58, 0.78, 3.8], [0.76, 0.74, 4.9], [0.89, 0.80, 5.6],
+  [0.15, 0.87, 0.9], [0.33, 0.86, 2.2], [0.51, 0.89, 3.3], [0.68, 0.86, 4.4], [0.82, 0.90, 5.2],
+  [0.44, 0.33, 1.5],
+];
+
+// =============================================================================
+// Shared UI Primitives
+// =============================================================================
+
+/** Quiet neutral MUTED SLATE "Hypothetical illustration" badge at upper left (s01-s11). */
+const HypotheticalBadge: React.FC<{
+  x?: number;
+  y?: number;
+  opacity?: number;
+}> = ({ x = 96, y = 54, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        backgroundColor: "rgba(17, 24, 39, 0.86)",
+        border: `2.5px solid ${SLATE}`,
+        borderRadius: 999,
+        padding: "7px 24px",
+        fontSize: 36,
+        fontWeight: FONT.weight.semibold,
+        color: SLATE_TEXT,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      Hypothetical illustration
+    </div>
+  );
+};
+
+/**
+ * Framed editorial portrait card supporting pose cross-fades via engine <Illustration>
+ * and smooth accent trim transitions (neutral -> TEAL calm or CORAL overwhelmed).
+ */
+const PortraitCard: React.FC<{
+  poses: Array<{ src: string; atFrame?: number }>;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  accentColor?: string;
+  targetAccentColor?: string;
+  accentTransition?: number;
+  opacity?: number;
+  borderWidth?: number;
+  glow?: number;
+  objectPosition?: string;
+}> = ({
+  poses,
+  x,
+  y,
+  width,
+  height,
+  accentColor = BORDER_NEUTRAL,
+  targetAccentColor,
+  accentTransition = 0,
+  opacity = 1,
+  borderWidth = 4,
+  glow = 0,
+  objectPosition = "50% 34%",
+}) => {
+  if (opacity <= 0.005) return null;
+  const activeAccent =
+    targetAccentColor && accentTransition > 0.5 ? targetAccentColor : accentColor;
+  const baseBorderOpacity = targetAccentColor ? 1 - accentTransition : 1;
+  const targetBorderOpacity = targetAccentColor ? accentTransition : 0;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        borderRadius: 24,
+        backgroundColor: ART_BG,
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(30 * glow)}px ${activeAccent}66, 0 14px 34px rgba(0, 0, 0, 0.40)`
+            : "0 14px 34px rgba(0, 0, 0, 0.36)",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Clipped portrait + bottom trim inside rounded frame */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: borderWidth,
+          borderRadius: Math.max(8, 24 - borderWidth),
+          overflow: "hidden",
+          backgroundColor: ART_BG,
+        }}
+      >
+        <Illustration
+          poses={poses}
+          x={0}
+          y={0}
+          width={width - borderWidth * 2}
+          height={height - borderWidth * 2}
+          fit="cover"
+          objectPosition={objectPosition}
+          crossFadeFrames={14}
+        />
+
+        {/* Base bottom trim strip */}
+        {baseBorderOpacity > 0.01 ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 8,
+              backgroundColor: accentColor,
+              opacity: 0.92 * baseBorderOpacity,
+            }}
+          />
+        ) : null}
+
+        {/* Target bottom trim strip */}
+        {targetAccentColor && targetBorderOpacity > 0.01 ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 8,
+              backgroundColor: targetAccentColor,
+              opacity: 0.96 * targetBorderOpacity,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Base outer border */}
+      {baseBorderOpacity > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            borderRadius: 24,
+            border: `${borderWidth}px solid ${accentColor}`,
+            opacity: baseBorderOpacity,
+            pointerEvents: "none",
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+
+      {/* Target outer border (never clipped!) */}
+      {targetAccentColor && targetBorderOpacity > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            borderRadius: 24,
+            border: `${borderWidth}px solid ${targetAccentColor}`,
+            opacity: targetBorderOpacity,
+            pointerEvents: "none",
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Twin-Container Visual Primitives (GlassContainer, StressSpout, Threshold)
+// =============================================================================
+
+interface GlassContainerProps {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  clipId: string;
+  frame: number;
+  /** Fraction (0..1) of inner height occupied by lower SKY BLUE genetic dots layer. */
+  geneticLevel: number;
+  /** Fraction (0..1) of inner height occupied by softer steel-blue other starting factors layer. */
+  otherStartLevel: number;
+  /** Fraction (0..1) of inner height occupied by SOFT CORAL life stress layer. */
+  coralLevel: number;
+  /** 0..1 progressive dot-shower entrance (s02); use 1 for steady drifting dots. */
+  dotsShowerProgress?: number;
+  /** 0..1 visibility of the entire container. */
+  opacity?: number;
+  /** Vertical entrance offset (px). */
+  translateY?: number;
+  /** 0..1 dashed threshold line visibility inside vessel. */
+  thresholdOpacity?: number;
+  /** 0..1 pulse highlight on the dashed threshold line. */
+  thresholdPulse?: number;
+  /** Optional vertical shift (px) for "real thresholds are hard to measure" in s11. */
+  thresholdOffsetPx?: number;
+  /** 0..1 soft vertical blur/halo intensity on the dashed threshold line in s11. */
+  thresholdBlur?: number;
+  /** 0..1 fixed baseline wall tick mark opacity (s03). */
+  baselineTickOpacity?: number;
+  baselineTickSide?: "left" | "right";
+  /** 0..1 surface ripple amplitude on top coral meniscus. */
+  rippleAmp?: number;
+  /** 0..1 subtle highlight on blue-vs-coral proportions (s11 move 2). */
+  layerPulse?: number;
+  /** 0..1 slide-up progress of the "Severe anxiety symptoms" sleeve (s11). */
+  sleeveProgress?: number;
+  /** 0..1 opacity of the sleeve (1 = opaque, ~0.18 = translucent in s11 move 4). */
+  sleeveOpacity?: number;
+  /** Optional separate opacity for sleeve text (fades to 0 when translucent so dots stay crisp). */
+  sleeveTextOpacity?: number;
+  /** 0..1 CRISP WHITE outline pulse on sleeve (s11 move 3). */
+  sleeveOutlinePulse?: number;
+  /** 0..1 subtle headroom highlight below threshold (s09 move 3). */
+  headroomGlow?: number;
+  /** 0..1 clean outer height bracket proving equal coral pour thicknesses (s09 move 3). */
+  equalBracketOpacity?: number;
+  equalBracketSide?: "left" | "right";
+}
+
+const GlassContainer: React.FC<GlassContainerProps> = ({
+  x,
+  y,
+  width,
+  height,
+  clipId,
+  frame,
+  geneticLevel,
+  otherStartLevel,
+  coralLevel,
+  dotsShowerProgress = 1,
+  opacity = 1,
+  translateY = 0,
+  thresholdOpacity = 1,
+  thresholdPulse = 0,
+  thresholdOffsetPx = 0,
+  thresholdBlur = 0,
+  baselineTickOpacity = 0,
+  baselineTickSide = "left",
+  rippleAmp = 0,
+  layerPulse = 0,
+  sleeveProgress = 0,
+  sleeveOpacity = 1,
+  sleeveTextOpacity,
+  sleeveOutlinePulse = 0,
+  headroomGlow = 0,
+  equalBracketOpacity = 0,
+  equalBracketSide = "left",
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const padX = STAGE.glassPadX;
+  const padTop = STAGE.glassPadTop;
+  const padBottom = STAGE.glassPadBottom;
+  const innerX = x + padX;
+  const innerW = width - padX * 2;
+  const innerTop = y + padTop;
+  const innerBottom = y + height - padBottom;
+  const innerH = height - padTop - padBottom;
+
+  const blueTotal = Math.max(0, Math.min(1, geneticLevel + otherStartLevel));
+  const totalLevel = Math.max(0, Math.min(0.97, blueTotal + coralLevel));
+
+  const genH = Math.max(0, geneticLevel) * innerH;
+  const otherH = Math.max(0, otherStartLevel) * innerH;
+  const blueTopY = innerBottom - blueTotal * innerH;
+  const coralTopY = innerBottom - totalLevel * innerH;
+  const coralH = Math.max(0, coralLevel) * innerH;
+
+  const threshY = innerBottom - STAGE.levelThreshold * innerH + thresholdOffsetPx;
+  const aboveThreshH = Math.max(0, threshY - coralTopY);
+
+  // Build smooth top surface wave path for coral liquid (when pouring or rippling)
+  const waveAmp = rippleAmp * 5.5;
+  const phase = frame * 0.16;
+  const buildWavePath = (topY: number, bottomY: number): string => {
+    if (waveAmp < 0.25) {
+      return `M ${innerX} ${topY} L ${innerX + innerW} ${topY} L ${innerX + innerW} ${bottomY} L ${innerX} ${bottomY} Z`;
+    }
+    const steps = 16;
+    let d = `M ${innerX} ${topY + Math.sin(phase) * waveAmp}`;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const px = innerX + t * innerW;
+      const py = topY + Math.sin(phase + t * Math.PI * 2.4) * waveAmp;
+      d += ` L ${px.toFixed(1)} ${py.toFixed(1)}`;
+    }
+    d += ` L ${innerX + innerW} ${bottomY} L ${innerX} ${bottomY} Z`;
+    return d;
+  };
+
+  // Sleeve geometry (covers lower body from container bottom right up to threshold line)
+  const sleeveFullH = y + height - threshY;
+  const sleeveCurH = sleeveFullH * sleeveProgress;
+  const sleeveTopY = y + height - sleeveCurH;
+  const sleeveVisible = sleeveProgress > 0.01 && sleeveOpacity > 0.01;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        transform: translateY !== 0 ? `translateY(${translateY}px)` : undefined,
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          <clipPath id={clipId}>
+            <rect
+              x={innerX}
+              y={innerTop}
+              width={innerW}
+              height={innerH}
+              rx={12}
+              ry={12}
+            />
+          </clipPath>
+          <linearGradient id={`${clipId}-blue-merge`} x1="0" y1="1" x2="0" y2="0">
+            <stop offset="0%" stopColor={BLUE} stopOpacity="0.46" />
+            <stop offset="55%" stopColor={BLUE} stopOpacity="0.38" />
+            <stop offset="100%" stopColor={STEEL_BLUE} stopOpacity="0.88" />
+          </linearGradient>
+          <linearGradient id={`${clipId}-coral-glow`} x1="0" y1="1" x2="0" y2="0">
+            <stop offset="0%" stopColor={CORAL} stopOpacity="0.96" />
+            <stop offset="100%" stopColor={CORAL_BRIGHT} stopOpacity="1" />
+          </linearGradient>
+        </defs>
+
+        {/* Subtle dark translucent glass body */}
+        <rect
+          x={x}
+          y={y}
+          width={width}
+          height={height}
+          rx={18}
+          fill="rgba(30, 41, 59, 0.44)"
+        />
+
+        {/* Subtle clear-glass headroom highlight below threshold (s09 move 3) */}
+        {headroomGlow > 0.01 && coralTopY > threshY ? (
+          <rect
+            x={innerX + 2}
+            y={threshY + 4}
+            width={innerW - 4}
+            height={Math.max(0, coralTopY - threshY - 8)}
+            rx={6}
+            fill={TEAL}
+            fillOpacity={0.14 * headroomGlow}
+            stroke={TEAL}
+            strokeWidth={2}
+            strokeOpacity={0.45 * headroomGlow}
+            strokeDasharray="6 6"
+          />
+        ) : null}
+
+        {/* Clipped interior liquids & genetic dots */}
+        <g clipPath={`url(#${clipId})`}>
+          {/* Lower SKY BLUE genetic-effects liquid layer */}
+          {genH > 0.5 ? (
+            <rect
+              x={innerX}
+              y={innerBottom - genH}
+              width={innerW}
+              height={genH}
+              fill={BLUE}
+              fillOpacity={0.34 + 0.14 * layerPulse}
+            />
+          ) : null}
+
+          {/* Softer steel-blue "Other starting factors" layer seamlessly merging on top */}
+          {otherH > 0.5 ? (
+            <rect
+              x={innerX}
+              y={blueTopY}
+              width={innerW}
+              height={otherH + 2}
+              fill={STEEL_BLUE}
+              fillOpacity={0.78 + 0.14 * layerPulse}
+            />
+          ) : null}
+
+          {/* Soft seam blend between lower genetic layer and steel-blue upper baseline */}
+          {genH > 4 && otherH > 4 ? (
+            <rect
+              x={innerX}
+              y={innerBottom - genH - 12}
+              width={innerW}
+              height={24}
+              fill={`url(#${clipId}-blue-merge)`}
+              opacity={0.7}
+            />
+          ) : null}
+
+          {/* 36 shimmering SKY BLUE genetic-effect dots */}
+          {dotsShowerProgress > 0.005 && genH > 2 ? (
+            <g>
+              {GENETIC_DOTS.map(([nx, ny, ph], idx) => {
+                const startT = (idx / GENETIC_DOTS.length) * 0.55;
+                const localT = easeOutCubic(
+                  Math.max(0, Math.min(1, (dotsShowerProgress - startT) / 0.45))
+                );
+                if (localT <= 0.01) return null;
+                const driftX = Math.sin(frame * 0.045 + ph) * 3.5;
+                const driftY = Math.cos(frame * 0.038 + ph * 1.3) * 2.5;
+                const targetX = innerX + nx * innerW + driftX;
+                const targetY = innerBottom - ny * Math.max(24, genH - 10) - 5 + driftY;
+                const startY = innerTop + 18;
+                const curY = lerp(startY, targetY, localT);
+                const shimmer = 0.72 + 0.28 * Math.sin(frame * 0.09 + ph);
+                return (
+                  <circle
+                    key={idx}
+                    cx={targetX}
+                    cy={curY}
+                    r={4.2}
+                    fill={BLUE}
+                    opacity={localT * shimmer}
+                  />
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Clean meniscus highlight atop starting vulnerability baseline */}
+          {blueTotal > 0.01 ? (
+            <line
+              x1={innerX}
+              y1={blueTopY}
+              x2={innerX + innerW}
+              y2={blueTopY}
+              stroke="#93C5FD"
+              strokeWidth={layerPulse > 0.05 ? 4 : 2.5}
+              opacity={0.85 + 0.15 * layerPulse}
+            />
+          ) : null}
+
+          {/* SOFT CORAL life stress liquid layer rising atop blue baseline */}
+          {coralH > 0.5 ? (
+            <>
+              <path
+                d={buildWavePath(coralTopY, blueTopY + 1)}
+                fill={CORAL}
+                fillOpacity={0.88 + 0.1 * layerPulse}
+              />
+              {/* Glowing crest band cleanly ABOVE the threshold line (and below glass rim) */}
+              {aboveThreshH > 1 ? (
+                <path
+                  d={buildWavePath(coralTopY, threshY)}
+                  fill={`url(#${clipId}-coral-glow)`}
+                  opacity={0.96}
+                />
+              ) : null}
+              {/* Subtle top meniscus highlight */}
+              <line
+                x1={innerX}
+                y1={coralTopY + (waveAmp > 0.2 ? 0 : 1)}
+                x2={innerX + innerW}
+                y2={coralTopY + (waveAmp > 0.2 ? 0 : 1)}
+                stroke="#FFE4E6"
+                strokeWidth={3}
+                opacity={0.85}
+              />
+            </>
+          ) : null}
+        </g>
+
+        {/* Clean outer glow ONLY around the glowing band above threshold (never above glass rim!) */}
+        {aboveThreshH > 4 ? (
+          <rect
+            x={x - 3}
+            y={coralTopY - 2}
+            width={width + 6}
+            height={aboveThreshH + 2}
+            rx={8}
+            fill="none"
+            stroke={CORAL_BRIGHT}
+            strokeWidth={3}
+            opacity={0.75}
+          />
+        ) : null}
+
+        {/* Glass specular vertical highlight on left inner edge */}
+        <rect
+          x={x + 14}
+          y={y + 18}
+          width={8}
+          height={height - 36}
+          rx={4}
+          fill={WHITE}
+          opacity={0.13}
+        />
+
+        {/* Crisp glass vessel walls & open top rim (CRISP WHITE) */}
+        <rect
+          x={x}
+          y={y}
+          width={width}
+          height={height}
+          rx={18}
+          fill="none"
+          stroke={WHITE}
+          strokeWidth={3.5}
+          opacity={0.92}
+        />
+        {/* Subtle top rim lip */}
+        <line
+          x1={x - 5}
+          y1={y + 1}
+          x2={x + width + 5}
+          y2={y + 1}
+          stroke={WHITE}
+          strokeWidth={5}
+          strokeLinecap="round"
+          opacity={0.95}
+        />
+
+        {/* Fixed starting-level baseline tick mark on outer glass wall (s03) */}
+        {baselineTickOpacity > 0.01 ? (
+          <g opacity={baselineTickOpacity}>
+            <line
+              x1={baselineTickSide === "left" ? x - 18 : x + width + 2}
+              y1={blueTopY}
+              x2={baselineTickSide === "left" ? x - 2 : x + width + 18}
+              y2={blueTopY}
+              stroke={BLUE}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Equal coral-height proof bracket on outer edge (s09 move 3) */}
+        {equalBracketOpacity > 0.01 && coralH > 8 ? (
+          <g opacity={equalBracketOpacity}>
+            {equalBracketSide === "left" ? (
+              <path
+                d={`M ${x - 8} ${coralTopY} L ${x - 22} ${coralTopY} L ${x - 22} ${blueTopY} L ${x - 8} ${blueTopY}`}
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={4}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ) : (
+              <path
+                d={`M ${x + width + 8} ${coralTopY} L ${x + width + 22} ${coralTopY} L ${x + width + 22} ${blueTopY} L ${x + width + 8} ${blueTopY}`}
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={4}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )}
+          </g>
+        ) : null}
+
+        {/* Opaque -> translucent dark-slate cover sleeve up to dashed threshold line (s11) */}
+        {sleeveVisible ? (
+          <g opacity={sleeveOpacity}>
+            <rect
+              x={x - 6}
+              y={sleeveTopY}
+              width={width + 12}
+              height={sleeveCurH + 4}
+              rx={16}
+              fill={ELEVATED_BG}
+              stroke={WHITE}
+              strokeWidth={3.5 + 3 * sleeveOutlinePulse}
+            />
+            {sleeveOutlinePulse > 0.02 ? (
+              <rect
+                x={x - 10}
+                y={sleeveTopY - 4}
+                width={width + 20}
+                height={sleeveCurH + 12}
+                rx={19}
+                fill="none"
+                stroke={WHITE}
+                strokeWidth={3}
+                opacity={sleeveOutlinePulse * 0.65}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Dashed WARM AMBER "Symptom threshold" line across vessel */}
+        {thresholdOpacity > 0.01 ? (
+          <g opacity={thresholdOpacity}>
+            {(thresholdPulse > 0.02 || thresholdBlur > 0.02) ? (
+              <line
+                x1={x - 10}
+                y1={threshY}
+                x2={x + width + 10}
+                y2={threshY}
+                stroke={AMBER}
+                strokeWidth={14 + 8 * thresholdBlur}
+                strokeLinecap="round"
+                opacity={0.22 * Math.max(thresholdPulse, thresholdBlur)}
+              />
+            ) : null}
+            <line
+              x1={x - 10}
+              y1={threshY}
+              x2={x + width + 10}
+              y2={threshY}
+              stroke={AMBER}
+              strokeWidth={4.5 + 1.5 * thresholdPulse}
+              strokeDasharray="12 8"
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Sleeve HTML text ("Severe anxiety symptoms", 36 px bold CRISP WHITE) */}
+      {sleeveVisible &&
+      sleeveProgress > 0.65 &&
+      (sleeveTextOpacity ?? sleeveOpacity) > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: x + 4,
+            top: threshY + Math.max(24, Math.round((sleeveFullH - 144) / 2)),
+            width: width - 8,
+            opacity:
+              (sleeveTextOpacity ?? sleeveOpacity) *
+              Math.min(1, (sleeveProgress - 0.65) / 0.35),
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.22,
+          }}
+        >
+          Severe
+          <br />
+          anxiety
+          <br />
+          symptoms
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Shared dashed WARM AMBER "Symptom threshold" connector & label centered between both vessels.
+ */
+const ThresholdCenterLabel: React.FC<{
+  opacity: number;
+  pulse?: number;
+  offsetPx?: number;
+  blur?: number;
+}> = ({ opacity, pulse = 0, offsetPx = 0, blur = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const threshY = innerYForLevel(STAGE.levelThreshold) + offsetPx;
+
+  return (
+    <>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+      >
+        {/* Left dashed connector into gutter (clears text by 20 px) */}
+        <line
+          x1={STAGE.leftVesselX + STAGE.vesselW + 10}
+          y1={threshY}
+          x2={846}
+          y2={threshY}
+          stroke={AMBER}
+          strokeWidth={4 + 1.5 * pulse}
+          strokeDasharray="10 8"
+          strokeLinecap="round"
+        />
+        {/* Right dashed connector into gutter */}
+        <line
+          x1={1074}
+          y1={threshY}
+          x2={STAGE.rightVesselX - 10}
+          y2={threshY}
+          stroke={AMBER}
+          strokeWidth={4 + 1.5 * pulse}
+          strokeDasharray="10 8"
+          strokeLinecap="round"
+        />
+        {blur > 0.02 ? (
+          <line
+            x1={STAGE.leftVesselX + STAGE.vesselW + 10}
+            y1={threshY}
+            x2={STAGE.rightVesselX - 10}
+            y2={threshY}
+            stroke={AMBER}
+            strokeWidth={16}
+            opacity={0.14 * blur}
+          />
+        ) : null}
+      </svg>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 850,
+          top: Math.round(threshY - 46),
+          width: 220,
+          opacity,
+          textAlign: "center",
+          fontSize: 36,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          lineHeight: 1.12,
+          textShadow:
+            pulse > 0.05
+              ? `0 0 ${Math.round(18 * pulse)}px rgba(245, 158, 11, 0.55)`
+              : undefined,
+        }}
+      >
+        Symptom
+        <br />
+        threshold
+      </div>
+    </>
+  );
+};
+
+/**
+ * Overhead stress spout + animated pouring coral stream into one container.
+ * When open === 0, valve bar sits horizontally CLOSED with ZERO drops falling.
+ */
+const StressSpout: React.FC<{
+  cx: number;
+  frame: number;
+  opacity?: number;
+  translateY?: number;
+  /** 0 = closed valve, 1 = open pouring stream. */
+  open: number;
+  /** Stream width in px (e.g. 9 for light trickle, 22 for heavy stream, 16 for equal pours). */
+  streamWidth: number;
+  /** Current Y coordinate of the liquid surface inside the container. */
+  targetLiquidY: number;
+  /** Optional COOL TEAL protective ring around left spout (s03). */
+  protectiveRingOpacity?: number;
+  /** Accent outline color for the spout collar. */
+  accentColor?: string;
+}> = ({
+  cx,
+  frame,
+  opacity = 1,
+  translateY = 0,
+  open,
+  streamWidth,
+  targetLiquidY,
+  protectiveRingOpacity = 0,
+  accentColor = CORAL,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const topY = STAGE.spoutTopY + translateY;
+  const nozzleY = STAGE.spoutNozzleY + translateY;
+  const streamTop = nozzleY - 2;
+  const streamLen = Math.max(0, targetLiquidY - streamTop + 6);
+  const curStreamW = streamWidth * Math.max(0, Math.min(1, open));
+  const dashOffset = -(frame * 9) % 36;
+
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      {/* Animated falling SOFT CORAL liquid stream (strictly zero when open <= 0.01) */}
+      {open > 0.01 && streamLen > 4 ? (
+        <g>
+          <rect
+            x={cx - curStreamW / 2}
+            y={streamTop}
+            width={curStreamW}
+            height={streamLen}
+            rx={curStreamW / 2}
+            fill={CORAL}
+            opacity={0.92}
+          />
+          {/* Subtle moving vertical sheen inside falling stream */}
+          <line
+            x1={cx - curStreamW * 0.18}
+            y1={streamTop + 6}
+            x2={cx - curStreamW * 0.18}
+            y2={streamTop + streamLen - 6}
+            stroke="#FFE4E6"
+            strokeWidth={Math.max(2, curStreamW * 0.22)}
+            strokeDasharray="16 20"
+            strokeDashoffset={dashOffset}
+            strokeLinecap="round"
+            opacity={0.62}
+          />
+          {/* Small splash meniscus ring where stream meets liquid surface */}
+          <ellipse
+            cx={cx}
+            cy={targetLiquidY + 1}
+            rx={curStreamW * 1.15 + Math.sin(frame * 0.3) * 2}
+            ry={4}
+            fill={CORAL_BRIGHT}
+            opacity={0.75 * open}
+          />
+        </g>
+      ) : null}
+
+      {/* Upper pipe body */}
+      <rect
+        x={cx - 22}
+        y={topY}
+        width={44}
+        height={32}
+        rx={8}
+        fill={ELEVATED_BG}
+        stroke={accentColor}
+        strokeWidth={3}
+      />
+
+      {/* Tapered spout nozzle */}
+      <path
+        d={`M ${cx - 18} ${topY + 32} L ${cx + 18} ${topY + 32} L ${cx + 12} ${nozzleY} L ${cx - 12} ${nozzleY} Z`}
+        fill="#334155"
+        stroke={SLATE_TEXT}
+        strokeWidth={2.5}
+      />
+
+      {/* Valve indicator: horizontal shut-off bar when closed, vertical open channel when open */}
+      <g transform={`rotate(${lerp(0, 90, open)} ${cx} ${topY + 16})`}>
+        <line
+          x1={cx - 16}
+          y1={topY + 16}
+          x2={cx + 16}
+          y2={topY + 16}
+          stroke={open > 0.5 ? CORAL_BRIGHT : CORAL}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+      </g>
+
+      {/* Closed cap line at nozzle tip when strictly closed */}
+      {open <= 0.01 ? (
+        <line
+          x1={cx - 16}
+          y1={nozzleY + 2}
+          x2={cx + 16}
+          y2={nozzleY + 2}
+          stroke={CORAL}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+        />
+      ) : null}
+
+      {/* COOL TEAL protective ring around left spout (s03) */}
+      {protectiveRingOpacity > 0.01 ? (
+        <g opacity={protectiveRingOpacity}>
+          <ellipse
+            cx={cx}
+            cy={topY + 42}
+            rx={38}
+            ry={14}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={5.5}
+          />
+          <ellipse
+            cx={cx}
+            cy={topY + 42}
+            rx={45}
+            ry={19}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={2.5}
+            opacity={0.42}
+          />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+// =============================================================================
+// Shared Case 2 Prediction Layout (identical geometry across s07, s08, s09)
+// =============================================================================
+interface PredictionChoiceRowProps {
+  questionOpacity: number;
+  pill1Opacity: number;
+  pill2Opacity: number;
+  pill3Opacity: number;
+  /** 0..1 highlight of "Started higher" with double-weight CRISP WHITE border (s09). */
+  highlightHigher?: number;
+  /** 0..1 dim of "Started lower" and "Either one" to MUTED SLATE (s09). */
+  dimOthers?: number;
+}
+
+const PredictionChoiceRow: React.FC<PredictionChoiceRowProps> = ({
+  questionOpacity,
+  pill1Opacity,
+  pill2Opacity,
+  pill3Opacity,
+  highlightHigher = 0,
+  dimOthers = 0,
+}) => {
+  const pills = [
+    { label: "Started higher", x: 356, op: pill1Opacity, isHigher: true },
+    { label: "Started lower", x: 720, op: pill2Opacity, isHigher: false },
+    { label: "Either one", x: 1084, op: pill3Opacity, isHigher: false },
+  ];
+
+  return (
+    <>
+      {questionOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 340,
+            top: 792,
+            width: 1240,
+            opacity: questionOpacity,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          If just one crosses the line, which one?
+        </div>
+      ) : null}
+
+      {pills.map((pill) => {
+        if (pill.op <= 0.005) return null;
+        const isDimmed = !pill.isHigher && dimOthers > 0.01;
+        const isLit = pill.isHigher && highlightHigher > 0.01;
+        const finalOpacity = isDimmed ? pill.op * lerp(1, 0.46, dimOthers) : pill.op;
+        const borderWidth = isLit ? lerp(3, 6, highlightHigher) : 3;
+        const borderColor = isDimmed && dimOthers > 0.4 ? SLATE : WHITE;
+        const textColor = isDimmed && dimOthers > 0.4 ? SLATE : WHITE;
+
+        return (
+          <div
+            key={pill.label}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: pill.x,
+              top: 870,
+              width: 336,
+              height: 84,
+              opacity: finalOpacity,
+              backgroundColor: ELEVATED_BG,
+              border: `${borderWidth}px solid ${borderColor}`,
+              borderRadius: 18,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: textColor,
+              lineHeight: 1.1,
+              boxSizing: "border-box",
+              boxShadow: isLit
+                ? `0 0 ${Math.round(28 * highlightHigher)}px rgba(248, 250, 252, 0.34), 0 8px 20px rgba(0, 0, 0, 0.35)`
+                : "0 6px 16px rgba(0, 0, 0, 0.28)",
+            }}
+          >
+            {pill.label}
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (19.70 s)
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const hypoF = at("hypothetical illustration");
+  const onlyOneF = at("yet only one");
+  const questionF = at("does that tell you");
+  const topicF = at("This is about");
+  const titleF = at("diathesis stress model");
+  const vulnF = at("existing vulnerability");
+
+  const roomAlpha = fadeOut(frame, onlyOneF - 2, 10);
+  const splitT = move(frame, onlyOneF + 2, 12);
+  // Keep Hypothetical illustration badge from its spoken cue until title banner takes upper band
+  const badgeAlpha = fadeIn(frame, hypoF, 8) * fadeOut(frame, topicF - 2, 10);
+  const questionAlpha = fadeIn(frame, questionF, 10);
+  const titleShiftT = move(frame, topicF, 14);
+  const titleAlpha = fadeIn(frame, titleF, 10);
+  const underlineT = move(frame, vulnF, 16);
+  const borderPulse = pulseWave(frame, vulnF, 34);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Move 1: Full-bleed campus geology study room (bottom-left clear 0-3 s; top-right clear) */}
+      {roomAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: 0, opacity: roomAlpha }}
+        >
+          <Illustration
+            poses={[{ src: "study_room_classmates_wide.png", atFrame: 0 }]}
+            fullBleed
+            pushIn={0.03}
+            pushInOrigin="50% 62%"
+          />
+        </div>
+      ) : null}
+
+      {/* Moves 2 & 3: Clean vertical split contrasting grounded lab bench vs overwhelmed desk */}
+      {splitT > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: splitT }}>
+          <PortraitCard
+            poses={[{ src: "student_a_pose_b_grounded.png", atFrame: 0 }]}
+            x={140}
+            y={268}
+            width={764}
+            height={720}
+            accentColor={TEAL}
+            glow={0.35 + 0.5 * borderPulse}
+            objectPosition="50% 44%"
+          />
+          <PortraitCard
+            poses={[{ src: "student_b_pose_b.png", atFrame: 0 }]}
+            x={1016}
+            y={268}
+            width={764}
+            height={720}
+            accentColor={CORAL}
+            glow={0.35 + 0.5 * borderPulse}
+            objectPosition="50% 34%"
+          />
+        </div>
+      ) : null}
+
+      {/* Quiet MUTED SLATE "Hypothetical illustration" badge at upper left */}
+      <HypotheticalBadge x={96} y={56} opacity={badgeAlpha} />
+
+      {/* Move 3: Large CRISP WHITE topic title cleanly above the split (poster frame target) */}
+      {titleAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 160,
+            top: 62,
+            width: 1600,
+            opacity: titleAlpha,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(titleAlpha))}px)`,
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 78,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.12,
+              letterSpacing: -0.5,
+            }}
+          >
+            The Diathesis-Stress Model
+          </div>
+          <div
+            data-background="true"
+            style={{
+              margin: "12px auto 0",
+              height: 5,
+              width: `${Math.round(700 * underlineT)}px`,
+              borderRadius: 3,
+              backgroundColor: "rgba(226, 232, 240, 0.72)",
+              opacity: underlineT,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 2 -> 3: Short CRISP WHITE question cleanly beneath the title */}
+      {questionAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: lerp(144, 188, titleShiftT),
+            width: 1400,
+            opacity: questionAlpha,
+            textAlign: "center",
+            fontSize: lerp(52, 44, titleShiftT),
+            fontWeight: FONT.weight.semibold,
+            color: titleShiftT > 0.5 ? SLATE_TEXT : WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          Does a diagnosis name one cause?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_interacting_and_vulnerability (31.25 s)
+// =============================================================================
+const s02_interacting_and_vulnerability: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const containerF = at("simple container");
+  const thresholdF = at("symptom threshold");
+  const crossingF = at("Crossing that threshold");
+  const geneticF = at("many small genetic effects");
+  const otherF = at("other starting factors");
+  const sameVulnF = at("same starting vulnerability");
+  const diathesisF = at("a diathesis");
+  const diathesisEndF = at("diathesis", { end: true });
+
+  const portraitIn = fadeIn(frame, 0, 12);
+  const vesselIn = move(frame, containerF, 18);
+  const thresholdIn = fadeIn(frame, thresholdF, 12);
+  const thresholdPulse =
+    pulseWave(frame, crossingF, 36) + pulseWave(frame, crossingF + 42, 36);
+
+  // Move 2: Shower dozens of SKY BLUE genetic dots + lower SKY BLUE liquid layer (0 -> 0.24)
+  const dotsT = move(frame, geneticF, 68);
+  const geneticLevel = 0.24 * move(frame, geneticF + 14, 58);
+  const geneticKeyAlpha = fadeIn(frame, geneticF, 12);
+
+  // Move 3: Pour softer steel-blue "Other starting factors" layer (0 -> 0.16, total = 0.40 = 2/5)
+  const otherStartLevel = 0.16 * move(frame, otherF, 48);
+  const otherKeyAlpha = fadeIn(frame, otherF, 12);
+  const alignGuideT = move(frame, sameVulnF, 18);
+
+  // Move 4: Reveal "Starting vulnerability (diathesis)" bracket strictly on "a diathesis"
+  const diathesisAlpha = fadeIn(frame, diathesisF, 10);
+  const diathesisGlow = pulseWave(frame, diathesisEndF, 24);
+
+  const baselineY = innerYForLevel(STAGE.levelTwoFifths);
+
+  return (
+    <SceneFrame background={BG}>
+      <HypotheticalBadge x={96} y={54} opacity={1} />
+
+      {/* Outer portraits in neutral calm Pose A */}
+      <PortraitCard
+        poses={[{ src: "student_a_pose_a.png", atFrame: 0 }]}
+        x={STAGE.leftPortraitX}
+        y={STAGE.stageTopY}
+        width={STAGE.portraitW}
+        height={STAGE.portraitH}
+        accentColor={BORDER_NEUTRAL}
+        borderWidth={3}
+        opacity={portraitIn}
+        objectPosition="50% 30%"
+      />
+      <PortraitCard
+        poses={[{ src: "student_b_pose_a.png", atFrame: 0 }]}
+        x={STAGE.rightPortraitX}
+        y={STAGE.stageTopY}
+        width={STAGE.portraitW}
+        height={STAGE.portraitH}
+        accentColor={BORDER_NEUTRAL}
+        borderWidth={3}
+        opacity={portraitIn}
+        objectPosition="50% 30%"
+      />
+
+      {/* Twin clear glass containers gliding smoothly up beside each classmate */}
+      <GlassContainer
+        x={STAGE.leftVesselX}
+        y={STAGE.stageTopY}
+        width={STAGE.vesselW}
+        height={STAGE.vesselH}
+        clipId="s02-left"
+        frame={frame}
+        geneticLevel={geneticLevel}
+        otherStartLevel={otherStartLevel}
+        coralLevel={0}
+        dotsShowerProgress={dotsT}
+        opacity={vesselIn}
+        translateY={lerp(28, 0, vesselIn)}
+        thresholdOpacity={thresholdIn}
+        thresholdPulse={Math.min(1, thresholdPulse)}
+      />
+      <GlassContainer
+        x={STAGE.rightVesselX}
+        y={STAGE.stageTopY}
+        width={STAGE.vesselW}
+        height={STAGE.vesselH}
+        clipId="s02-right"
+        frame={frame}
+        geneticLevel={geneticLevel}
+        otherStartLevel={otherStartLevel}
+        coralLevel={0}
+        dotsShowerProgress={dotsT}
+        opacity={vesselIn}
+        translateY={lerp(28, 0, vesselIn)}
+        thresholdOpacity={thresholdIn}
+        thresholdPulse={Math.min(1, thresholdPulse)}
+      />
+
+      {/* Centered dashed WARM AMBER "Symptom threshold" label */}
+      <ThresholdCenterLabel
+        opacity={thresholdIn}
+        pulse={Math.min(1, thresholdPulse)}
+      />
+
+      {/* Horizontal alignment guide connecting identical 2/5 starting levels */}
+      {alignGuideT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={STAGE.leftVesselX + STAGE.vesselW + 8}
+            y1={baselineY}
+            x2={lerp(
+              STAGE.leftVesselX + STAGE.vesselW + 8,
+              STAGE.rightVesselX - 8,
+              alignGuideT
+            )}
+            y2={baselineY}
+            stroke={WHITE}
+            strokeWidth={3}
+            strokeDasharray="10 8"
+            opacity={0.85 * alignGuideT}
+          />
+        </svg>
+      ) : null}
+
+      {/* Move 3 key: "Other starting factors" aligned above the 2/5 guide */}
+      {otherKeyAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: STAGE.gutterLeft + 20,
+            top: 482,
+            width: STAGE.gutterW - 40,
+            opacity: otherKeyAlpha,
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: "#93C5FD",
+            lineHeight: 1.16,
+          }}
+        >
+          Other starting
+          <br />
+          factors
+        </div>
+      ) : null}
+
+      {/* Move 2 key: "Many small genetic effects" aligned with lower SKY BLUE dots */}
+      {geneticKeyAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: STAGE.gutterLeft + 18,
+            top: 618,
+            width: STAGE.gutterW - 36,
+            opacity: geneticKeyAlpha,
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: BLUE,
+            lineHeight: 1.16,
+          }}
+        >
+          Many small
+          <br />
+          genetic effects
+        </div>
+      ) : null}
+
+      {/* Move 4: CRISP WHITE bracket spanning shared baseline reading "Starting vulnerability (diathesis)" */}
+      {diathesisAlpha > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              opacity: diathesisAlpha,
+            }}
+          >
+            <path
+              d={`M ${STAGE.leftVesselCX} 782 L ${STAGE.leftVesselCX} 804 L ${STAGE.rightVesselCX} 804 L ${STAGE.rightVesselCX} 782`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <line
+              x1={960}
+              y1={804}
+              x2={960}
+              y2={822}
+              stroke={WHITE}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 460,
+              top: 830,
+              width: 1000,
+              opacity: diathesisAlpha,
+              textAlign: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              textShadow:
+                diathesisGlow > 0.05
+                  ? `0 0 ${Math.round(16 * diathesisGlow)}px rgba(248, 250, 252, 0.35)`
+                  : undefined,
+            }}
+          >
+            Starting vulnerability (diathesis)
+          </div>
+        </>
+      ) : null}
+
+      {/* Subtle MUTED SLATE "Simple model" caption cleanly below containers */}
+      {vesselIn > 0.05 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 720,
+            top: 960,
+            width: 480,
+            opacity: vesselIn * 0.9,
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: SLATE,
+            lineHeight: 1.15,
+          }}
+        >
+          Simple model
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_diathesis_stress (28.85 s)
+// =============================================================================
+const s03_diathesis_stress: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fixedF = at("starting level fixed");
+  const flowsInF = at("stress flows in");
+  const steadyF = at("Steady housing");
+  const lightF = at("keep stress light");
+  const staysBelowF = at("stays below");
+  const belowThreshF = at("below the threshold");
+  const uncertaintyF = at("housing uncertainty");
+  const crossThreshF = at("cross the threshold");
+  const modelF = at("diathesis stress model");
+  const startVulnF = at("Starting vulnerability");
+  const lifeStressF = at("life stress");
+
+  // Move 1: Baseline ticks + overhead spouts glide in
+  const tickAlpha = fadeIn(frame, fixedF, 12);
+  const spoutsT = move(frame, flowsInF, 18);
+
+  // Move 2: Left spout protective COOL TEAL ring + light trickle (0.40 -> 0.52)
+  const leftLabelAlpha = fadeIn(frame, steadyF, 12);
+  const leftRingAlpha = fadeIn(frame, steadyF, 14);
+  const leftPourStart = lightF;
+  const leftPourEnd = belowThreshF + 10;
+  const leftPourProgress = easeInOutCubic(
+    progress(frame, leftPourStart, Math.max(24, leftPourEnd - leftPourStart))
+  );
+  const leftOpen =
+    fadeIn(frame, leftPourStart, 8) * fadeOut(frame, leftPourEnd - 4, 10);
+  const leftCoral = (STAGE.levelLightEnd - STAGE.levelTwoFifths) * leftPourProgress;
+  const leftAccentT = move(frame, staysBelowF, 16);
+
+  // Move 3: Right spout wide open SOFT CORAL heavy stream (0.40 -> 11/12 = 0.9167)
+  // Crosses 0.80 threshold right on "cross the threshold" (18.66 s) and peaks cleanly below rim
+  const rightLabelAlpha = fadeIn(frame, uncertaintyF, 12);
+  const rightPourStart = uncertaintyF;
+  const rightPourEnd = crossThreshF + 32;
+  const rightPourDur = Math.max(40, rightPourEnd - rightPourStart);
+  const rightPourProgress = easeInOutCubic(
+    progress(frame, rightPourStart, rightPourDur)
+  );
+  const rightOpen =
+    fadeIn(frame, rightPourStart, 8) * fadeOut(frame, rightPourEnd - 4, 10);
+  const rightCoral = (STAGE.levelPeak - STAGE.levelTwoFifths) * rightPourProgress;
+  const rightAccentT = move(frame, crossThreshF, 16);
+
+  // Move 4: Header "Diathesis-stress model" strictly on spoken cue + subtle layer pulse
+  const headerAlpha = fadeIn(frame, modelF, 12);
+  const layerPulse =
+    pulseWave(frame, startVulnF, 32) + pulseWave(frame, lifeStressF, 32);
+
+  const leftLiquidY = innerYForLevel(STAGE.levelTwoFifths + leftCoral);
+  const rightLiquidY = innerYForLevel(STAGE.levelTwoFifths + rightCoral);
+
+  return (
+    <SceneFrame background={BG}>
+      <HypotheticalBadge x={96} y={54} opacity={1} />
+
+      {/* Move 4: Bold CRISP WHITE header cleanly in upper-center band (clears badge & Hex) */}
+      {headerAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 580,
+            top: 56,
+            width: 760,
+            opacity: headerAlpha,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(headerAlpha))}px)`,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Diathesis-stress model
+        </div>
+      ) : null}
+
+      {/* Spout Labels cleanly above left and right spouts (zero overlap with badge or Hex) */}
+      {leftLabelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 448,
+            top: 130,
+            width: 440,
+            opacity: leftLabelAlpha,
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.14,
+          }}
+        >
+          Steady housing
+          <br />
+          and study group
+        </div>
+      ) : null}
+
+      {rightLabelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1032,
+            top: 130,
+            width: 440,
+            opacity: rightLabelAlpha,
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            lineHeight: 1.14,
+          }}
+        >
+          Housing uncertainty
+          <br />
+          and isolation
+        </div>
+      ) : null}
+
+      {/* Overhead stress spouts & animated pouring streams */}
+      <StressSpout
+        cx={STAGE.leftVesselCX}
+        frame={frame}
+        opacity={spoutsT}
+        translateY={lerp(-22, 0, spoutsT)}
+        open={leftOpen}
+        streamWidth={9}
+        targetLiquidY={leftLiquidY}
+        protectiveRingOpacity={leftRingAlpha}
+        accentColor={leftRingAlpha > 0.5 ? TEAL : CORAL}
+      />
+      <StressSpout
+        cx={STAGE.rightVesselCX}
+        frame={frame}
+        opacity={spoutsT}
+        translateY={lerp(-22, 0, spoutsT)}
+        open={rightOpen}
+        streamWidth={22}
+        targetLiquidY={rightLiquidY}
+        accentColor={CORAL}
+      />
+
+      {/* Outer portraits transitioning on outcomes */}
+      <PortraitCard
+        poses={[
+          { src: "student_a_pose_a.png", atFrame: 0 },
+          { src: "student_a_pose_b_grounded.png", atFrame: staysBelowF },
+        ]}
+        x={STAGE.leftPortraitX}
+        y={STAGE.stageTopY}
+        width={STAGE.portraitW}
+        height={STAGE.portraitH}
+        accentColor={BORDER_NEUTRAL}
+        targetAccentColor={TEAL}
+        accentTransition={leftAccentT}
+        glow={0.35 * leftAccentT}
+        objectPosition="50% 34%"
+      />
+      <PortraitCard
+        poses={[
+          { src: "student_b_pose_a.png", atFrame: 0 },
+          { src: "student_b_pose_b.png", atFrame: crossThreshF },
+        ]}
+        x={STAGE.rightPortraitX}
+        y={STAGE.stageTopY}
+        width={STAGE.portraitW}
+        height={STAGE.portraitH}
+        accentColor={BORDER_NEUTRAL}
+        targetAccentColor={CORAL}
+        accentTransition={rightAccentT}
+        glow={0.4 * rightAccentT}
+        objectPosition="50% 32%"
+      />
+
+      {/* Twin glass containers with fixed 2/5 blue baseline & diverging coral stress inflows */}
+      <GlassContainer
+        x={STAGE.leftVesselX}
+        y={STAGE.stageTopY}
+        width={STAGE.vesselW}
+        height={STAGE.vesselH}
+        clipId="s03-left"
+        frame={frame}
+        geneticLevel={0.24}
+        otherStartLevel={0.16}
+        coralLevel={leftCoral}
+        baselineTickOpacity={tickAlpha}
+        baselineTickSide="left"
+        rippleAmp={leftOpen * 0.45}
+        layerPulse={Math.min(1, layerPulse)}
+      />
+      <GlassContainer
+        x={STAGE.rightVesselX}
+        y={STAGE.stageTopY}
+        width={STAGE.vesselW}
+        height={STAGE.vesselH}
+        clipId="s03-right"
+        frame={frame}
+        geneticLevel={0.24}
+        otherStartLevel={0.16}
+        coralLevel={rightCoral}
+        baselineTickOpacity={tickAlpha}
+        baselineTickSide="right"
+        rippleAmp={rightOpen * 0.85}
+        layerPulse={Math.min(1, layerPulse)}
+      />
+
+      {/* Shared dashed WARM AMBER "Symptom threshold" center label */}
+      <ThresholdCenterLabel opacity={1} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s07_survey_limit_and_prompt (24.55 s) — Case 2 Reset & Prediction Prompt
+// =============================================================================
+const s07_survey_limit_and_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const resetF = at("reset both containers");
+  const higherF = at("starts higher");
+  const lowerF = at("starts lower");
+  const sameStressF = at("same amount");
+  const questionF = at("If just one");
+  const pill1F = at("started higher");
+  const pill2F = at("started lower");
+  const pill3F = at("either one");
+  const pickOneF = at("Pick one");
+
+  // Move 1: Drain coral layers smoothly out of both vessels & return portraits to neutral Pose A
+  const drainT = move(frame, resetF, 36);
+  const leftCoral = lerp(STAGE.levelLightEnd - STAGE.levelTwoFifths, 0, drainT);
+  const rightCoral = lerp(STAGE.levelPeak - STAGE.levelTwoFifths, 0, drainT);
+
+  // Move 2: Raise left blue level to 2/3 ("Higher start"), lower right to 1/5 ("Lower start")
+  const higherT = move(frame, higherF, 34);
+  const lowerT = move(frame, lowerF, 34);
+  const leftBlueTotal = lerp(STAGE.levelTwoFifths, STAGE.levelTwoThirds, higherT);
+  const rightBlueTotal = lerp(STAGE.levelTwoFifths, STAGE.levelOneFifth, lowerT);
+  const higherLabelAlpha = fadeIn(frame, higherF + 8, 12);
+  const lowerLabelAlpha = fadeIn(frame, lowerF + 8, 12);
+
+  // Move 3: Two identical CLOSED SOFT CORAL spouts bridged by "Same added stress"
+  const spoutsT = move(frame, sameStressF - 10, 18);
+  const sameLabelAlpha = fadeIn(frame, sameStressF, 12);
+
+  // Move 4: Question + 3 equal-brightness choice pills on exact spoken cues + primed ring
+  const questionAlpha = fadeIn(frame, questionF, 10);
+  const pill1Alpha = fadeIn(frame, pill1F, 8);
+  const pill2Alpha = fadeIn(frame, pill2F, 8);
+  const pill3Alpha = fadeIn(frame, pill3F, 8);
+  const ringAlpha = fadeIn(frame, pickOneF, 8);
+
+  const highMeniscusY = innerYForLevel(STAGE.levelTwoThirds);
+  const lowMeniscusY = innerYForLevel(STAGE.levelOneFifth);
+
+  return (
+    <SceneFrame background={BG}>
+      <HypotheticalBadge x={96} y={54} opacity={1} />
+
+      {/* Bridged CLOSED spouts header: "Same added stress" */}
+      {sameLabelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 640,
+            top: 138,
+            width: 640,
+            opacity: sameLabelAlpha,
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            lineHeight: 1.15,
+          }}
+        >
+          Same added stress
+        </div>
+      ) : null}
+
+      {/* Clean horizontal pipe bridge linking the two identical CLOSED spouts */}
+      {spoutsT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: spoutsT }}
+        >
+          <path
+            d={`M ${STAGE.leftVesselCX} ${STAGE.spoutTopY} L ${STAGE.leftVesselCX} 202 L ${STAGE.rightVesselCX} 202 L ${STAGE.rightVesselCX} ${STAGE.spoutTopY}`}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : null}
+
+      {/* Two identical CLOSED overhead spouts (open = 0 -> ZERO flow, answer hidden!) */}
+      <StressSpout
+        cx={STAGE.leftVesselCX}
+        frame={frame}
+        opacity={spoutsT}
+        open={0}
+        streamWidth={16}
+        targetLiquidY={highMeniscusY}
+        accentColor={CORAL}
+      />
+      <StressSpout
+        cx={STAGE.rightVesselCX}
+        frame={frame}
+        opacity={spoutsT}
+        open={0}
+        streamWidth={16}
+        targetLiquidY={lowMeniscusY}
+        accentColor={CORAL}
+      />
+
+      {/* Portraits return cleanly to neutral Pose A during reset */}
+      <PortraitCard
+        poses={[
+          { src: "student_a_pose_b_grounded.png", atFrame: 0 },
+          { src: "student_a_pose_a.png", atFrame: resetF + 4 },
+        ]}
+        x={STAGE.leftPortraitX}
+        y={STAGE.stageTopY}
+        width={STAGE.portraitW}
+        height={STAGE.portraitH}
+        accentColor={TEAL}
+        targetAccentColor={BORDER_NEUTRAL}
+        accentTransition={drainT}
+        objectPosition="50% 30%"
+      />
+      <PortraitCard
+        poses={[
+          { src: "student_b_pose_b.png", atFrame: 0 },
+          { src: "student_b_pose_a.png", atFrame: resetF + 4 },
+        ]}
+        x={STAGE.rightPortraitX}
+        y={STAGE.stageTopY}
+        width={STAGE.portraitW}
+        height={STAGE.portraitH}
+        accentColor={CORAL}
+        targetAccentColor={BORDER_NEUTRAL}
+        accentTransition={drainT}
+        objectPosition="50% 30%"
+      />
+
+      {/* Twin glass containers resetting -> Higher start (2/3) left, Lower start (1/5) right */}
+      <GlassContainer
+        x={STAGE.leftVesselX}
+        y={STAGE.stageTopY}
+        width={STAGE.vesselW}
+        height={STAGE.vesselH}
+        clipId="s07-left"
+        frame={frame}
+        geneticLevel={leftBlueTotal * 0.6}
+        otherStartLevel={leftBlueTotal * 0.4}
+        coralLevel={leftCoral}
+      />
+      <GlassContainer
+        x={STAGE.rightVesselX}
+        y={STAGE.stageTopY}
+        width={STAGE.vesselW}
+        height={STAGE.vesselH}
+        clipId="s07-right"
+        frame={frame}
+        geneticLevel={rightBlueTotal * 0.6}
+        otherStartLevel={rightBlueTotal * 0.4}
+        coralLevel={rightCoral}
+      />
+
+      <ThresholdCenterLabel opacity={1} />
+
+      {/* Center-gutter level callouts ("Higher start" left-aligned, "Lower start" right-aligned) */}
+      {higherLabelAlpha > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: higherLabelAlpha }}
+          >
+            <path
+              d={`M ${STAGE.leftVesselX + STAGE.vesselW + 6} ${highMeniscusY} L ${STAGE.leftVesselX + STAGE.vesselW + 18} ${highMeniscusY + 22} L ${STAGE.leftVesselX + STAGE.vesselW + 26} ${highMeniscusY + 22}`}
+              fill="none"
+              stroke={BLUE}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: STAGE.gutterLeft + 32,
+              top: Math.round(highMeniscusY + 2),
+              width: 240,
+              opacity: higherLabelAlpha,
+              textAlign: "left",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Higher start
+          </div>
+        </>
+      ) : null}
+
+      {lowerLabelAlpha > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: lowerLabelAlpha }}
+          >
+            <line
+              x1={STAGE.rightVesselX - 24}
+              y1={lowMeniscusY}
+              x2={STAGE.rightVesselX - 6}
+              y2={lowMeniscusY}
+              stroke={BLUE}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: STAGE.gutterRight - 270,
+              top: Math.round(lowMeniscusY - 22),
+              width: 240,
+              opacity: lowerLabelAlpha,
+              textAlign: "right",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Lower start
+          </div>
+        </>
+      ) : null}
+
+      {/* Question + 3 equal-brightness choice pills */}
+      <PredictionChoiceRow
+        questionOpacity={questionAlpha}
+        pill1Opacity={pill1Alpha}
+        pill2Opacity={pill2Alpha}
+        pill3Opacity={pill3Alpha}
+      />
+
+      {/* Primed unnumbered CRISP WHITE radial countdown ring beside the pills on "Pick one." */}
+      {ringAlpha > 0.005 ? (
+        <CountdownRing
+          durationSec={5.0}
+          startFrame={10000} // Held at 0% primed until s08 begins sweeping
+          x={1468}
+          y={868}
+          size={88}
+          strokeWidth={7}
+          color={WHITE}
+          trackColor="rgba(248, 250, 252, 0.24)"
+          opacity={ringAlpha}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s08_hold_silent (5.00 s silent viewer commit hold)
+// =============================================================================
+const s08_hold_silent: React.FC = () => {
+  const { frame } = useScene();
+
+  const highMeniscusY = innerYForLevel(STAGE.levelTwoThirds);
+  const lowMeniscusY = innerYForLevel(STAGE.levelOneFifth);
+
+  return (
+    <SceneFrame background={BG}>
+      <HypotheticalBadge x={96} y={54} opacity={1} />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 640,
+          top: 138,
+          width: 640,
+          textAlign: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: CORAL,
+          lineHeight: 1.15,
+        }}
+      >
+        Same added stress
+      </div>
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <path
+          d={`M ${STAGE.leftVesselCX} ${STAGE.spoutTopY} L ${STAGE.leftVesselCX} 202 L ${STAGE.rightVesselCX} 202 L ${STAGE.rightVesselCX} ${STAGE.spoutTopY}`}
+          fill="none"
+          stroke={CORAL}
+          strokeWidth={4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d={`M ${STAGE.leftVesselX + STAGE.vesselW + 6} ${highMeniscusY} L ${STAGE.leftVesselX + STAGE.vesselW + 18} ${highMeniscusY + 22} L ${STAGE.leftVesselX + STAGE.vesselW + 26} ${highMeniscusY + 22}`}
+          fill="none"
+          stroke={BLUE}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <line
+          x1={STAGE.rightVesselX - 24}
+          y1={lowMeniscusY}
+          x2={STAGE.rightVesselX - 6}
+          y2={lowMeniscusY}
+          stroke={BLUE}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+      </svg>
+
+      {/* Identical CLOSED spouts — ZERO flow */}
+      <StressSpout
+        cx={STAGE.leftVesselCX}
+        frame={0}
+        open={0}
+        streamWidth={16}
+        targetLiquidY={highMeniscusY}
+        accentColor={CORAL}
+      />
+      <StressSpout
+        cx={STAGE.rightVesselCX}
+        frame={0}
+        open={0}
+        streamWidth={16}
+        targetLiquidY={lowMeniscusY}
+        accentColor={CORAL}
+      />
+
+      {/* Both classmates 100% still in neutral Pose A */}
+      <PortraitCard
+        poses={[{ src: "student_a_pose_a.png", atFrame: 0 }]}
+        x={STAGE.leftPortraitX}
+        y={STAGE.stageTopY}
+        width={STAGE.portraitW}
+        height={STAGE.portraitH}
+        accentColor={BORDER_NEUTRAL}
+        objectPosition="50% 30%"
+      />
+      <PortraitCard
+        poses={[{ src: "student_b_pose_a.png", atFrame: 0 }]}
+        x={STAGE.rightPortraitX}
+        y={STAGE.stageTopY}
+        width={STAGE.portraitW}
+        height={STAGE.portraitH}
+        accentColor={BORDER_NEUTRAL}
+        objectPosition="50% 30%"
+      />
+
+      {/* Reset vessels 100% still (frame=0 freezes even tiny dot drift so hold is 100% still) */}
+      <GlassContainer
+        x={STAGE.leftVesselX}
+        y={STAGE.stageTopY}
+        width={STAGE.vesselW}
+        height={STAGE.vesselH}
+        clipId="s08-left"
+        frame={0}
+        geneticLevel={STAGE.levelTwoThirds * 0.6}
+        otherStartLevel={STAGE.levelTwoThirds * 0.4}
+        coralLevel={0}
+      />
+      <GlassContainer
+        x={STAGE.rightVesselX}
+        y={STAGE.stageTopY}
+        width={STAGE.vesselW}
+        height={STAGE.vesselH}
+        clipId="s08-right"
+        frame={0}
+        geneticLevel={STAGE.levelOneFifth * 0.6}
+        otherStartLevel={STAGE.levelOneFifth * 0.4}
+        coralLevel={0}
+      />
+
+      <ThresholdCenterLabel opacity={1} />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: STAGE.gutterLeft + 32,
+          top: Math.round(highMeniscusY + 2),
+          width: 240,
+          textAlign: "left",
+          fontSize: 36,
+          fontWeight: FONT.weight.bold,
+          color: BLUE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Higher start
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: STAGE.gutterRight - 270,
+          top: Math.round(lowMeniscusY - 22),
+          width: 240,
+          textAlign: "right",
+          fontSize: 36,
+          fontWeight: FONT.weight.bold,
+          color: BLUE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Lower start
+      </div>
+
+      <PredictionChoiceRow
+        questionOpacity={1}
+        pill1Opacity={1}
+        pill2Opacity={1}
+        pill3Opacity={1}
+      />
+
+      {/* Smooth 5.0-second unnumbered CRISP WHITE radial countdown sweep */}
+      <CountdownRing
+        durationSec={5.0}
+        startFrame={0}
+        x={1468}
+        y={868}
+        size={88}
+        strokeWidth={7}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+      />
+      {/* Suppress unused frame lint while keeping CountdownRing driven by useScene() */}
+      {frame < 0 ? null : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s09_choice_feedback (26.55 s) — Identical Pour Reveal & Payoff
+// =============================================================================
+const s09_choice_feedback: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pourF = at("pour into both");
+  const matchesF = at("matches the model");
+  const pastLineF = at("past the line");
+  const severeF = at("severe anxiety");
+  const lowerOptF = at("started lower");
+  const equalPoursF = at("equal pours");
+  const hisLowerF = at("his lower level");
+
+  // Move 1 & 2: Both valves open simultaneously; two IDENTICAL coral streams pour equally
+  // Adds exact 1/4 height (0.25) to both vessels:
+  //   Left:  2/3 + 1/4 = 11/12 (0.9167) -> crosses 0.80 right around "past the line"
+  //   Right: 1/5 + 1/4 = 9/20  (0.4500) -> cleanly below halfway, wide clear glass below threshold
+  const pourStart = pourF;
+  const pourEnd = severeF + 14;
+  const pourDur = Math.max(60, pourEnd - pourStart);
+  const pourT = easeInOutCubic(progress(frame, pourStart, pourDur));
+  const valvesOpen =
+    fadeIn(frame, pourStart, 8) * fadeOut(frame, pourEnd - 4, 10);
+
+  const addedCoral = STAGE.pourEqualDelta * pourT;
+
+  // Student A portrait shifts to overwhelmed right as her liquid crosses threshold
+  const leftAccentT = move(frame, pastLineF, 16);
+  const highlightHigherT = move(frame, matchesF, 14);
+
+  // Move 3: Dim other pills, highlight equal pour brackets & Student B steady headroom
+  const dimOthersT = move(frame, lowerOptF, 14);
+  const equalBracketT = move(frame, equalPoursF, 16);
+  const rightAccentT = move(frame, equalPoursF + 18, 18);
+  const headroomGlowT = move(frame, hisLowerF - 12, 20);
+
+  const highMeniscusY = innerYForLevel(STAGE.levelTwoThirds);
+  const lowMeniscusY = innerYForLevel(STAGE.levelOneFifth);
+  const leftSurfaceY = innerYForLevel(STAGE.levelTwoThirds + addedCoral);
+  const rightSurfaceY = innerYForLevel(STAGE.levelOneFifth + addedCoral);
+
+  return (
+    <SceneFrame background={BG}>
+      <HypotheticalBadge x={96} y={54} opacity={1} />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 640,
+          top: 138,
+          width: 640,
+          textAlign: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: CORAL,
+          lineHeight: 1.15,
+        }}
+      >
+        Same added stress
+      </div>
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <path
+          d={`M ${STAGE.leftVesselCX} ${STAGE.spoutTopY} L ${STAGE.leftVesselCX} 202 L ${STAGE.rightVesselCX} 202 L ${STAGE.rightVesselCX} ${STAGE.spoutTopY}`}
+          fill="none"
+          stroke={CORAL}
+          strokeWidth={4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d={`M ${STAGE.leftVesselX + STAGE.vesselW + 6} ${highMeniscusY} L ${STAGE.leftVesselX + STAGE.vesselW + 18} ${highMeniscusY + 22} L ${STAGE.leftVesselX + STAGE.vesselW + 26} ${highMeniscusY + 22}`}
+          fill="none"
+          stroke={BLUE}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <line
+          x1={STAGE.rightVesselX - 24}
+          y1={lowMeniscusY}
+          x2={STAGE.rightVesselX - 6}
+          y2={lowMeniscusY}
+          stroke={BLUE}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+      </svg>
+
+      {/* Two IDENTICAL, equal-width, equal-speed pouring SOFT CORAL streams */}
+      <StressSpout
+        cx={STAGE.leftVesselCX}
+        frame={frame}
+        open={valvesOpen}
+        streamWidth={16}
+        targetLiquidY={leftSurfaceY}
+        accentColor={CORAL}
+      />
+      <StressSpout
+        cx={STAGE.rightVesselCX}
+        frame={frame}
+        open={valvesOpen}
+        streamWidth={16}
+        targetLiquidY={rightSurfaceY}
+        accentColor={CORAL}
+      />
+
+      {/* Swapped classmate outcomes: Student A -> overwhelmed (CORAL), Student B -> steady (TEAL) */}
+      <PortraitCard
+        poses={[
+          { src: "student_a_pose_a.png", atFrame: 0 },
+          { src: "student_a_overwhelmed.png", atFrame: pastLineF },
+        ]}
+        x={STAGE.leftPortraitX}
+        y={STAGE.stageTopY}
+        width={STAGE.portraitW}
+        height={STAGE.portraitH}
+        accentColor={BORDER_NEUTRAL}
+        targetAccentColor={CORAL}
+        accentTransition={leftAccentT}
+        glow={0.42 * leftAccentT}
+        objectPosition="50% 34%"
+      />
+      <PortraitCard
+        poses={[
+          { src: "student_b_pose_a.png", atFrame: 0 },
+          { src: "student_b_steady.png", atFrame: equalPoursF + 18 },
+        ]}
+        x={STAGE.rightPortraitX}
+        y={STAGE.stageTopY}
+        width={STAGE.portraitW}
+        height={STAGE.portraitH}
+        accentColor={BORDER_NEUTRAL}
+        targetAccentColor={TEAL}
+        accentTransition={rightAccentT}
+        glow={0.38 * rightAccentT}
+        objectPosition="50% 34%"
+      />
+
+      {/* Twin glass containers receiving identical 1/4-height coral pours */}
+      <GlassContainer
+        x={STAGE.leftVesselX}
+        y={STAGE.stageTopY}
+        width={STAGE.vesselW}
+        height={STAGE.vesselH}
+        clipId="s09-left"
+        frame={frame}
+        geneticLevel={STAGE.levelTwoThirds * 0.6}
+        otherStartLevel={STAGE.levelTwoThirds * 0.4}
+        coralLevel={addedCoral}
+        rippleAmp={valvesOpen * 0.65}
+        equalBracketOpacity={equalBracketT}
+        equalBracketSide="left"
+      />
+      <GlassContainer
+        x={STAGE.rightVesselX}
+        y={STAGE.stageTopY}
+        width={STAGE.vesselW}
+        height={STAGE.vesselH}
+        clipId="s09-right"
+        frame={frame}
+        geneticLevel={STAGE.levelOneFifth * 0.6}
+        otherStartLevel={STAGE.levelOneFifth * 0.4}
+        coralLevel={addedCoral}
+        rippleAmp={valvesOpen * 0.65}
+        headroomGlow={headroomGlowT}
+        equalBracketOpacity={equalBracketT}
+        equalBracketSide="right"
+      />
+
+      <ThresholdCenterLabel opacity={1} />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: STAGE.gutterLeft + 32,
+          top: Math.round(highMeniscusY + 2),
+          width: 240,
+          textAlign: "left",
+          fontSize: 36,
+          fontWeight: FONT.weight.bold,
+          color: BLUE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Higher start
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: STAGE.gutterRight - 270,
+          top: Math.round(lowMeniscusY - 22),
+          width: 240,
+          textAlign: "right",
+          fontSize: 36,
+          fontWeight: FONT.weight.bold,
+          color: BLUE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Lower start
+      </div>
+
+      {/* Choice pills: "Started higher" lit with double-weight CRISP WHITE border, others softly dimmed */}
+      <PredictionChoiceRow
+        questionOpacity={1}
+        pill1Opacity={1}
+        pill2Opacity={1}
+        pill3Opacity={1}
+        highlightHigher={highlightHigherT}
+        dimOthers={dimOthersT}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s11_close (36.80 s) — Side-by-Side Overwhelmed Synthesis & Model Limit
+// =============================================================================
+const s11_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sideBySideF = at("side by side");
+  const diffMixesF = at("different mixes");
+  const stressEndF = at("vulnerability and stress", { end: true });
+  const sameDiagF = at("same diagnosis");
+  const labelAloneF = at("that label alone");
+  const containerLimitF = at("A container");
+  const copeF = at("interpret and cope");
+  const realThreshF = at("real thresholds");
+  const answerF = at("a diagnosis describes");
+  const patternF = at("symptom pattern");
+
+  // Move 1: Glide Case 1 Student B (left) & Case 2 Student A (right) side by side
+  const enterT = move(frame, 0, Math.min(28, Math.max(14, sideBySideF)));
+
+  // Move 2: Pulse contrasting blue-vs-coral proportions while visible, then slide opaque sleeves up
+  const mixesPulse =
+    pulseWave(frame, diffMixesF, 34) + pulseWave(frame, diffMixesF + 38, 34);
+  const sleeveUpT = move(frame, stressEndF + 4, 30);
+
+  // Move 3: Pulse CRISP WHITE sleeve outlines + quiet caption below vessels
+  const sleeveOutlinePulse =
+    pulseWave(frame, sameDiagF, 32) + pulseWave(frame, labelAloneF, 34);
+  const caption1Alpha =
+    fadeIn(frame, labelAloneF, 12) * fadeOut(frame, containerLimitF - 4, 10);
+
+  // Move 4: Turn sleeves smoothly translucent (fade sleeve text cleanly to 0 so dots stay sharp)
+  const translucentT = move(frame, containerLimitF, 26);
+  const sleeveOpacity = lerp(1, 0.18, translucentT);
+  const sleeveTextOpacity = lerp(1, 0, easeOutCubic(translucentT));
+
+  const rippleActive =
+    fadeIn(frame, copeF, 14) * fadeOut(frame, answerF - 6, 16);
+  const threshWobbleActive =
+    fadeIn(frame, realThreshF, 14) * fadeOut(frame, answerF - 6, 18);
+  const threshOffsetPx =
+    Math.sin((frame - realThreshF) * 0.14) * 12 * threshWobbleActive;
+
+  const caption2Alpha = fadeIn(frame, realThreshF, 12);
+
+  // Move 5: Reveal CRISP WHITE closing answer across upper-center band
+  const closingAnswerAlpha = fadeIn(frame, answerF, 12);
+  const answerGlow = pulseWave(frame, patternF, 28);
+
+  return (
+    <SceneFrame background={BG}>
+      <HypotheticalBadge x={96} y={54} opacity={1} />
+
+      {/* Move 5: Clean CRISP WHITE closing answer across upper-center band */}
+      {closingAnswerAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 180,
+            top: 174,
+            width: 1560,
+            opacity: closingAnswerAlpha,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(closingAnswerAlpha))}px)`,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.16,
+            textShadow:
+              answerGlow > 0.05
+                ? `0 0 ${Math.round(18 * answerGlow)}px rgba(248, 250, 252, 0.34)`
+                : undefined,
+          }}
+        >
+          A diagnosis usually describes a symptom pattern
+        </div>
+      ) : null}
+
+      {/* Left: Case 1 Student B (overwhelmed, SOFT CORAL trim) */}
+      <PortraitCard
+        poses={[{ src: "student_b_pose_b.png", atFrame: 0 }]}
+        x={Math.round(lerp(STAGE.leftPortraitX - 36, STAGE.leftPortraitX, enterT))}
+        y={STAGE.stageTopY}
+        width={STAGE.portraitW}
+        height={STAGE.portraitH}
+        accentColor={CORAL}
+        glow={0.38}
+        opacity={enterT}
+        objectPosition="50% 32%"
+      />
+
+      {/* Right: Case 2 Student A (overwhelmed, SOFT CORAL trim) */}
+      <PortraitCard
+        poses={[{ src: "student_a_overwhelmed.png", atFrame: 0 }]}
+        x={Math.round(lerp(STAGE.rightPortraitX + 36, STAGE.rightPortraitX, enterT))}
+        y={STAGE.stageTopY}
+        width={STAGE.portraitW}
+        height={STAGE.portraitH}
+        accentColor={CORAL}
+        glow={0.38}
+        opacity={enterT}
+        objectPosition="50% 34%"
+      />
+
+      {/* Left vessel: Case 1 Student B — 2/5 blue base + TALL coral column -> 11/12 peak */}
+      <GlassContainer
+        x={STAGE.leftVesselX}
+        y={STAGE.stageTopY}
+        width={STAGE.vesselW}
+        height={STAGE.vesselH}
+        clipId="s11-left"
+        frame={frame}
+        geneticLevel={STAGE.levelTwoFifths * 0.6}
+        otherStartLevel={STAGE.levelTwoFifths * 0.4}
+        coralLevel={STAGE.levelPeak - STAGE.levelTwoFifths}
+        opacity={enterT}
+        layerPulse={Math.min(1, mixesPulse)}
+        sleeveProgress={sleeveUpT}
+        sleeveOpacity={sleeveOpacity}
+        sleeveTextOpacity={sleeveTextOpacity}
+        sleeveOutlinePulse={Math.min(1, sleeveOutlinePulse)}
+        rippleAmp={rippleActive * 0.85}
+        thresholdOffsetPx={threshOffsetPx}
+        thresholdBlur={threshWobbleActive}
+      />
+
+      {/* Right vessel: Case 2 Student A — 2/3 blue base + SHORTER coral column -> EXACT SAME 11/12 peak */}
+      <GlassContainer
+        x={STAGE.rightVesselX}
+        y={STAGE.stageTopY}
+        width={STAGE.vesselW}
+        height={STAGE.vesselH}
+        clipId="s11-right"
+        frame={frame}
+        geneticLevel={STAGE.levelTwoThirds * 0.6}
+        otherStartLevel={STAGE.levelTwoThirds * 0.4}
+        coralLevel={STAGE.levelPeak - STAGE.levelTwoThirds}
+        opacity={enterT}
+        layerPulse={Math.min(1, mixesPulse)}
+        sleeveProgress={sleeveUpT}
+        sleeveOpacity={sleeveOpacity}
+        sleeveTextOpacity={sleeveTextOpacity}
+        sleeveOutlinePulse={Math.min(1, sleeveOutlinePulse)}
+        rippleAmp={rippleActive * 0.85}
+        thresholdOffsetPx={threshOffsetPx}
+        thresholdBlur={threshWobbleActive}
+      />
+
+      {/* Shared dashed WARM AMBER "Symptom threshold" center label */}
+      <ThresholdCenterLabel
+        opacity={enterT}
+        offsetPx={threshOffsetPx}
+        blur={threshWobbleActive}
+      />
+
+      {/* Move 3 quiet MUTED SLATE caption below vessels */}
+      {caption1Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 180,
+            top: 834,
+            width: 1560,
+            opacity: caption1Alpha,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: SLATE_TEXT,
+            lineHeight: 1.2,
+          }}
+        >
+          Same symptoms, different mixes of vulnerability and stress
+        </div>
+      ) : null}
+
+      {/* Move 4 quiet MUTED SLATE model-limit caption below vessels */}
+      {caption2Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 220,
+            top: 834,
+            width: 1480,
+            opacity: caption2Alpha,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: SLATE,
+            lineHeight: 1.2,
+          }}
+        >
+          Simple model: real thresholds are hard to measure
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s12_end_card (9.00 s silent — shared engine EndCard, Hex on College)
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={BG}>
+      <div style={{ textWrap: "balance" }}>
+        <EndCard
+          accentHex={TEAL}
+          dividerHex={SLATE}
+          hereSuffix=" - this level"
+          otherLabelMuted
+          otherRowOpacity={0.82}
+          enterAtFrame={0}
+          initialHeadlineY={418}
+          headlineFontSize={46}
+          headlineMaxWidth={1680}
+          hereFontSize={38}
+          otherFontSize={36}
+          rowPadding="16px 28px 16px 34px"
+          rowGap={14}
+          stripTop={234}
+          revealStripAtFrame={90}
+          liftBeforeReveal
+          stripFadeFrames={0}
+        />
+      </div>
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_interacting_and_vulnerability,
+  s03_diathesis_stress,
+  s07_survey_limit_and_prompt,
+  s08_hold_silent,
+  s09_choice_feedback,
+  s11_close,
+  s12_end_card,
+};

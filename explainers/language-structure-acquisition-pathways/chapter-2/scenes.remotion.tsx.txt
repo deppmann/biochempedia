@@ -1,0 +1,3806 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  type IllustrationPose,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Role color map (matches input/ap-col2/script.json + #29303C illustration ground)
+// ZERO numerals anywhere on screen across the entire film.
+// Top-right 110x110 px corner clear on s01..s10 for engine Hex mark.
+// Bottom-left corner clear for first 3.0 s of s01 for engine STEMhop mark.
+// =============================================================================
+const STAGE_BG = "#29303C";
+const CARD_BG = "#1D2430";
+const CARD_SURFACE = "#232B38";
+const BORDER_SUBTLE = "rgba(148, 163, 184, 0.34)";
+
+const TEAL = "#2DD4BF";
+const TEAL_SOFT = "rgba(45, 212, 191, 0.16)";
+const GOLD = "#F59E0B";
+const GOLD_SOFT = "rgba(245, 158, 11, 0.17)";
+const CORAL = "#FB7185";
+const CORAL_SOFT = "rgba(251, 113, 133, 0.17)";
+const NEUTRAL_INJURY = "#94A3B8";
+const WHITE = "#F8FAFC";
+const MUTED = "#94A3B8";
+const MUTED_INK = "#CBD5E1";
+const MUTED_DIM = "#64748B";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 28): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Calm editorial corner tag (>= 38px, strictly inside 5% safe margins). */
+const CornerTag: React.FC<{
+  text: string;
+  x?: number;
+  y?: number;
+  color?: string;
+  opacity?: number;
+}> = ({ text, x = FRAME.safeMarginX, y = 58, color = MUTED_INK, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        backgroundColor: "rgba(29, 36, 48, 0.88)",
+        border: `2px solid ${BORDER_SUBTLE}`,
+        borderRadius: 999,
+        padding: "8px 24px",
+        fontSize: 38,
+        fontWeight: FONT.weight.medium,
+        color,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Clean top-left scene heading (>= 46px, bold crisp white). */
+const SceneHeader: React.FC<{
+  text: string;
+  x?: number;
+  y?: number;
+  fontSize?: number;
+  opacity?: number;
+}> = ({ text, x = FRAME.safeMarginX, y = 56, fontSize = 48, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Framed editorial portrait card for finished 3:4 illustrations on #29303C.
+ * Keeps every face, hand, and brass key 100% unobstructed by placing any name
+ * badge cleanly outside the portrait container.
+ */
+const PortraitCard: React.FC<{
+  poses: IllustrationPose[];
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  borderColor?: string;
+  pushIn?: number;
+  pushInOrigin?: string;
+  crossFadeFrames?: number;
+}> = ({
+  poses,
+  x,
+  y,
+  width,
+  height,
+  opacity = 1,
+  borderColor = "rgba(148, 163, 184, 0.30)",
+  pushIn = 0,
+  pushInOrigin = "50% 44%",
+  crossFadeFrames = 8,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <Illustration
+      poses={poses}
+      x={x}
+      y={y}
+      width={width}
+      height={height}
+      fit="cover"
+      objectPosition="50% 42%"
+      opacity={opacity}
+      pushIn={pushIn}
+      pushInOrigin={pushInOrigin}
+      crossFadeFrames={crossFadeFrames}
+      borderRadius={22}
+      border={`2.5px solid ${borderColor}`}
+      boxShadow="0 14px 36px rgba(0, 0, 0, 0.34)"
+    />
+  );
+};
+
+/** Crisp spoken-audio speech bubble with optional directional teal sound arcs. */
+const SpeechBubble: React.FC<{
+  text: React.ReactNode;
+  x: number;
+  y: number;
+  width: number;
+  fontSize?: number;
+  borderColor?: string;
+  opacity?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  soundSide?: "left" | "right" | "none";
+  soundPulse?: number;
+}> = ({
+  text,
+  x,
+  y,
+  width,
+  fontSize = 40,
+  borderColor = WHITE,
+  opacity = 1,
+  enterAtFrame = 0,
+  animateEnter = true,
+  soundSide = "none",
+  soundPulse = 0,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 9) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity: eff,
+        transform: animateEnter ? `translateY(${lerp(10, 0, easeOutCubic(t))}px)` : undefined,
+        backgroundColor: CARD_BG,
+        border: `3px solid ${borderColor}`,
+        borderRadius: 20,
+        padding: "20px 26px",
+        boxShadow:
+          soundPulse > 0.04
+            ? `0 0 ${Math.round(24 * soundPulse)}px rgba(45, 212, 191, 0.45), 0 12px 28px rgba(0, 0, 0, 0.35)`
+            : "0 12px 28px rgba(0, 0, 0, 0.35)",
+        display: "flex",
+        alignItems: "center",
+        gap: 18,
+        boxSizing: "border-box",
+      }}
+    >
+      {soundSide === "left" ? (
+        <svg width={38} height={44} viewBox="0 0 38 44" style={{ flexShrink: 0 }}>
+          <path
+            d="M8 14 C14 18, 14 26, 8 30"
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={4}
+            strokeLinecap="round"
+            opacity={0.7 + 0.3 * soundPulse}
+          />
+          <path
+            d="M17 9 C26 16, 26 28, 17 35"
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={4}
+            strokeLinecap="round"
+            opacity={0.55 + 0.45 * soundPulse}
+          />
+          <path
+            d="M26 4 C37 14, 37 30, 26 40"
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={3.5}
+            strokeLinecap="round"
+            opacity={0.35 + 0.65 * soundPulse}
+          />
+        </svg>
+      ) : null}
+      <div
+        style={{
+          flex: 1,
+          fontSize,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.22,
+          textAlign: soundSide === "none" ? "center" : "left",
+        }}
+      >
+        {text}
+      </div>
+      {soundSide === "right" ? (
+        <svg width={38} height={44} viewBox="0 0 38 44" style={{ flexShrink: 0 }}>
+          <path
+            d="M8 14 C14 18, 14 26, 8 30"
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={4}
+            strokeLinecap="round"
+            opacity={0.7 + 0.3 * soundPulse}
+          />
+          <path
+            d="M17 9 C26 16, 26 28, 17 35"
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={4}
+            strokeLinecap="round"
+            opacity={0.55 + 0.45 * soundPulse}
+          />
+          <path
+            d="M26 4 C37 14, 37 30, 26 40"
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={3.5}
+            strokeLinecap="round"
+            opacity={0.35 + 0.65 * soundPulse}
+          />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+/** Quiet dashed+hatched legend tag identifying an approximate injury zone. */
+const DamageAreaTag: React.FC<{
+  x: number;
+  y: number;
+  color: string;
+  opacity: number;
+  patternId: string;
+}> = ({ x, y, color, opacity, patternId }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        backgroundColor: CARD_BG,
+        border: `2.5px dashed ${color}`,
+        borderRadius: 999,
+        padding: "10px 24px",
+        display: "flex",
+        alignItems: "center",
+        gap: 14,
+        fontSize: 38,
+        fontWeight: FONT.weight.medium,
+        color: MUTED_INK,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      <svg width={28} height={28} viewBox="0 0 28 28" style={{ flexShrink: 0 }}>
+        <defs>
+          <pattern
+            id={patternId}
+            width="8"
+            height="8"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <line x1="0" y1="0" x2="0" y2="8" stroke={color} strokeWidth="2.2" strokeOpacity="0.65" />
+          </pattern>
+        </defs>
+        <rect x={2} y={2} width={24} height={24} rx={6} fill={color} fillOpacity={0.16} />
+        <rect x={2} y={2} width={24} height={24} rx={6} fill={`url(#${patternId})`} />
+        <rect
+          x={2}
+          y={2}
+          width={24}
+          height={24}
+          rx={6}
+          fill="none"
+          stroke={color}
+          strokeWidth={2.2}
+          strokeDasharray="5 4"
+        />
+      </svg>
+      <span>Damage area</span>
+    </div>
+  );
+};
+
+/** Clean bedside outcome card with simple minimalist vector icon. */
+const OutcomeCard: React.FC<{
+  label: string;
+  icon: "check" | "strain" | "smooth" | "question";
+  x: number;
+  y: number;
+  width: number;
+  accentColor: string;
+  borderColor?: string;
+  bgTint: string;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  compact?: boolean;
+}> = ({
+  label,
+  icon,
+  x,
+  y,
+  width,
+  accentColor,
+  borderColor,
+  bgTint,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  compact = false,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 9) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  const iconSize = compact ? 42 : 48;
+  const resolvedBorder = borderColor ?? accentColor;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity: eff,
+        transform: animateEnter ? `translateY(${lerp(10, 0, easeOutCubic(t))}px)` : undefined,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `2.5px solid ${resolvedBorder}`,
+        borderRadius: 16,
+        padding: compact ? "14px 20px" : "18px 24px",
+        display: "flex",
+        alignItems: "center",
+        gap: compact ? 14 : 18,
+        boxSizing: "border-box",
+      }}
+    >
+      <svg width={iconSize} height={iconSize} viewBox="0 0 48 48" style={{ flexShrink: 0 }}>
+        <circle
+          cx={24}
+          cy={24}
+          r={21}
+          fill="rgba(29, 36, 48, 0.8)"
+          stroke={accentColor}
+          strokeWidth={3}
+        />
+        {icon === "check" ? (
+          <path
+            d="M14 25 L21 32 L35 16"
+            fill="none"
+            stroke={accentColor}
+            strokeWidth={4.2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : icon === "strain" ? (
+          <>
+            <line
+              x1={13}
+              y1={24}
+              x2={19}
+              y2={24}
+              stroke={accentColor}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={24}
+              y1={24}
+              x2={27}
+              y2={24}
+              stroke={accentColor}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={32}
+              y1={24}
+              x2={35}
+              y2={24}
+              stroke={accentColor}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+          </>
+        ) : icon === "smooth" ? (
+          <path
+            d="M11 24 C15 16, 20 16, 24 24 C28 32, 33 32, 37 24"
+            fill="none"
+            stroke={accentColor}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+        ) : (
+          <>
+            <path
+              d="M18 19 C18 14.5, 21 12.5, 24.5 12.5 C28.5 12.5, 31 15, 31 18.2 C31 21.5, 27.5 22.5, 25.5 24.5 C24.5 25.5, 24 26.5, 24 28"
+              fill="none"
+              stroke={accentColor}
+              strokeWidth={3.8}
+              strokeLinecap="round"
+            />
+            <circle cx={24} cy={34.5} r={2.5} fill={accentColor} />
+          </>
+        )}
+      </svg>
+      <div
+        style={{
+          fontSize: compact ? 38 : 40,
+          fontWeight: FONT.weight.semibold,
+          color: WHITE,
+          lineHeight: 1.18,
+        }}
+      >
+        {label}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Key Graphic 2: Reusable Dual-Stream Schematic Brain (used in s04, s05, s09, s10)
+// Flat, non-graphic editorial silhouette showing:
+//   - Left hemisphere lateral view (front on LEFT, back on RIGHT)
+//   - Optional paired top-back both-hemispheres outline (Left & Right labeled >= 38px)
+//   - Bilateral TEAL speech-sound processing regions near the back (NOT a single hub)
+//   - Lower WARM GOLD ventral stream (both sides) -> brass-key meaning icon
+//   - Upper SOFT CORAL dorsal stream (mostly left) -> speaking-wave icon
+//   - Broad translucent shaded zones (GOLD back in s04, CORAL front in s05,
+//     NEUTRAL SLATE-GREY border-crossing sweep in s09)
+// =============================================================================
+interface DualStreamBrainProps {
+  x: number;
+  y: number;
+  sideWidth?: number;
+  sideHeight?: number;
+  showTopBack?: boolean;
+  topBackX?: number;
+  topBackY?: number;
+  topBackWidth?: number;
+  topBackHeight?: number;
+  /** 0..1 visibility of TEAL speech-sound regions */
+  soundAlpha?: number;
+  /** 0..1 gentle pulse on TEAL speech-sound regions */
+  soundPulse?: number;
+  /** 0..1 path draw progress of lower WARM GOLD ventral route */
+  ventralDraw?: number;
+  /** 0..1 opacity / prominence of lower WARM GOLD ventral route */
+  ventralOpacity?: number;
+  /** 0..1 traveling pulse position along ventral path (undefined = hidden) */
+  ventralSignalT?: number;
+  /** 0..1 visibility of WARM GOLD key meaning icon at ventral endpoint */
+  keyIconAlpha?: number;
+  /** 0..1 path draw progress of upper SOFT CORAL dorsal route */
+  dorsalDraw?: number;
+  /** 0..1 opacity / prominence of upper SOFT CORAL dorsal route */
+  dorsalOpacity?: number;
+  /** 0..1 traveling pulse position along dorsal path (undefined = hidden) */
+  dorsalSignalT?: number;
+  /** 0..1 visibility of SOFT CORAL speaking icon at dorsal endpoint */
+  speakIconAlpha?: number;
+  /** 0..1 broad translucent WARM GOLD back shaded zone (s04) */
+  backDamageAlpha?: number;
+  /** 0..1 broad translucent SOFT CORAL front shaded zone (s05) */
+  frontDamageAlpha?: number;
+  /** 0..1 single neutral translucent SLATE-GREY border-crossing injury sweep (s09) */
+  neutralInjuryT?: number;
+  /** Show compact Left/Right HTML labels below top-back view */
+  showSideLabels?: boolean;
+  /** Show Front / Back orientation hints under left hemisphere view */
+  showFrontBack?: boolean;
+}
+
+/** Cubic bezier point helper for smooth signal beads along routes. */
+function cubicPoint(
+  t: number,
+  p0: [number, number],
+  p1: [number, number],
+  p2: [number, number],
+  p3: [number, number]
+): [number, number] {
+  const u = 1 - t;
+  const x =
+    u * u * u * p0[0] +
+    3 * u * u * t * p1[0] +
+    3 * u * t * t * p2[0] +
+    t * t * t * p3[0];
+  const y =
+    u * u * u * p0[1] +
+    3 * u * u * t * p1[1] +
+    3 * u * t * t * p2[1] +
+    t * t * t * p3[1];
+  return [x, y];
+}
+
+const DualStreamBrain: React.FC<DualStreamBrainProps> = ({
+  x,
+  y,
+  sideWidth = 780,
+  sideHeight = 540,
+  showTopBack = true,
+  topBackX,
+  topBackY,
+  topBackWidth = 370,
+  topBackHeight = 360,
+  soundAlpha = 1,
+  soundPulse = 0,
+  ventralDraw = 0,
+  ventralOpacity = 1,
+  ventralSignalT,
+  keyIconAlpha = 0,
+  dorsalDraw = 0,
+  dorsalOpacity = 1,
+  dorsalSignalT,
+  speakIconAlpha = 0,
+  backDamageAlpha = 0,
+  frontDamageAlpha = 0,
+  neutralInjuryT = 0,
+  showSideLabels = true,
+  showFrontBack = true,
+}) => {
+  // Left-hemisphere lateral view coordinates in 780x540 viewBox:
+  // Front (frontal pole) on LEFT (x~95..270), Back (occipital/posterior temporal) on RIGHT (x~480..685).
+  // Ventral path (lower): starts at back auditory region (506, 312), moves forward along lower temporal to (252, 360).
+  const vP0: [number, number] = [506, 312];
+  const vP1: [number, number] = [444, 388];
+  const vP2: [number, number] = [344, 398];
+  const vP3: [number, number] = [254, 360];
+  const ventralPath = `M ${vP0[0]} ${vP0[1]} C ${vP1[0]} ${vP1[1]}, ${vP2[0]} ${vP2[1]}, ${vP3[0]} ${vP3[1]}`;
+  const ventralLen = 320;
+
+  // Dorsal path (upper): starts at back auditory region (506, 294), arcs up & forward to frontal speech-motor (215, 226).
+  const dP0: [number, number] = [506, 294];
+  const dP1: [number, number] = [500, 152];
+  const dP2: [number, number] = [330, 128];
+  const dP3: [number, number] = [212, 224];
+  const dorsalPath = `M ${dP0[0]} ${dP0[1]} C ${dP1[0]} ${dP1[1]}, ${dP2[0]} ${dP2[1]}, ${dP3[0]} ${dP3[1]}`;
+  const dorsalLen = 430;
+
+  const vDot =
+    ventralSignalT !== undefined && ventralSignalT > 0 && ventralSignalT < 1
+      ? cubicPoint(ventralSignalT, vP0, vP1, vP2, vP3)
+      : null;
+
+  const dDot =
+    dorsalSignalT !== undefined && dorsalSignalT > 0 && dorsalSignalT < 1
+      ? cubicPoint(dorsalSignalT, dP0, dP1, dP2, dP3)
+      : null;
+
+  const tbX = topBackX ?? x + sideWidth + 32;
+  const tbY = topBackY ?? y + 40;
+
+  return (
+    <>
+      {/* Left Hemisphere Side View */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          width: sideWidth,
+          height: sideHeight,
+          boxSizing: "border-box",
+        }}
+      >
+        <svg
+          width={sideWidth}
+          height={sideHeight}
+          viewBox="0 0 780 540"
+          style={{ overflow: "visible" }}
+        >
+          <defs>
+            <pattern
+              id="ap-col2-hatch-gold"
+              width="14"
+              height="14"
+              patternUnits="userSpaceOnUse"
+              patternTransform="rotate(45)"
+            >
+              <line x1="0" y1="0" x2="0" y2="14" stroke={GOLD} strokeWidth="2.6" strokeOpacity="0.46" />
+            </pattern>
+            <pattern
+              id="ap-col2-hatch-coral"
+              width="14"
+              height="14"
+              patternUnits="userSpaceOnUse"
+              patternTransform="rotate(45)"
+            >
+              <line x1="0" y1="0" x2="0" y2="14" stroke={CORAL} strokeWidth="2.6" strokeOpacity="0.46" />
+            </pattern>
+            <radialGradient id="ap-col2-neutral-injury" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor={NEUTRAL_INJURY} stopOpacity="0.56" />
+              <stop offset="62%" stopColor={NEUTRAL_INJURY} stopOpacity="0.34" />
+              <stop offset="100%" stopColor={NEUTRAL_INJURY} stopOpacity="0" />
+            </radialGradient>
+            <clipPath id="ap-col2-cortex-clip">
+              <path d="M 122 288 C 102 222, 148 124, 256 88 C 366 50, 520 66, 616 142 C 686 198, 704 282, 666 346 C 636 396, 566 410, 492 406 C 430 434, 316 446, 232 414 C 176 392, 138 344, 122 288 Z" />
+            </clipPath>
+          </defs>
+
+          {/* Subtle cerebellum + brainstem base silhouette (quiet background context) */}
+          <path
+            d="M 526 396 C 594 398, 650 426, 628 468 C 608 504, 520 502, 482 466 C 464 448, 466 418, 486 402 Z"
+            fill="#222A37"
+            stroke="rgba(148, 163, 184, 0.32)"
+            strokeWidth={3}
+          />
+          <path
+            d="M 426 420 L 456 518 L 502 518 L 486 416 Z"
+            fill="#202733"
+            stroke="rgba(148, 163, 184, 0.25)"
+            strokeWidth={2.5}
+          />
+
+          {/* Clean flat left-hemisphere cortex silhouette (facing LEFT) */}
+          <path
+            d="M 122 288 C 102 222, 148 124, 256 88 C 366 50, 520 66, 616 142 C 686 198, 704 282, 666 346 C 636 396, 566 410, 492 406 C 430 434, 316 446, 232 414 C 176 392, 138 344, 122 288 Z"
+            fill={CARD_SURFACE}
+            stroke="rgba(226, 232, 240, 0.56)"
+            strokeWidth={4.5}
+          />
+
+          {/* Minimalist landmark curves: Sylvian fissure + gentle central groove */}
+          <path
+            d="M 244 316 C 318 308, 412 292, 498 258"
+            fill="none"
+            stroke="rgba(148, 163, 184, 0.28)"
+            strokeWidth={3.5}
+            strokeLinecap="round"
+          />
+          <path
+            d="M 382 88 C 374 148, 358 206, 336 262"
+            fill="none"
+            stroke="rgba(148, 163, 184, 0.22)"
+            strokeWidth={3}
+            strokeLinecap="round"
+          />
+
+          {/* Broad translucent hatched+dashed injury zones (clipped softly to cortex) */}
+          <g clipPath="url(#ap-col2-cortex-clip)">
+            {backDamageAlpha > 0.005 ? (
+              <g opacity={backDamageAlpha}>
+                <ellipse
+                  cx={504}
+                  cy={326}
+                  rx={122}
+                  ry={74}
+                  transform="rotate(-10 504 326)"
+                  fill={GOLD}
+                  fillOpacity={0.13}
+                />
+                <ellipse
+                  cx={504}
+                  cy={326}
+                  rx={122}
+                  ry={74}
+                  transform="rotate(-10 504 326)"
+                  fill="url(#ap-col2-hatch-gold)"
+                />
+                <ellipse
+                  cx={504}
+                  cy={326}
+                  rx={122}
+                  ry={74}
+                  transform="rotate(-10 504 326)"
+                  fill="none"
+                  stroke={GOLD}
+                  strokeWidth={3.6}
+                  strokeDasharray="10 8"
+                  strokeOpacity={0.85}
+                />
+              </g>
+            ) : null}
+
+            {frontDamageAlpha > 0.005 ? (
+              <g opacity={frontDamageAlpha}>
+                <ellipse
+                  cx={236}
+                  cy={212}
+                  rx={110}
+                  ry={80}
+                  transform="rotate(-14 236 212)"
+                  fill={CORAL}
+                  fillOpacity={0.13}
+                />
+                <ellipse
+                  cx={236}
+                  cy={212}
+                  rx={110}
+                  ry={80}
+                  transform="rotate(-14 236 212)"
+                  fill="url(#ap-col2-hatch-coral)"
+                />
+                <ellipse
+                  cx={236}
+                  cy={212}
+                  rx={110}
+                  ry={80}
+                  transform="rotate(-14 236 212)"
+                  fill="none"
+                  stroke={CORAL}
+                  strokeWidth={3.6}
+                  strokeDasharray="10 8"
+                  strokeOpacity={0.85}
+                />
+              </g>
+            ) : null}
+
+            {neutralInjuryT > 0.005 ? (
+              <g opacity={neutralInjuryT}>
+                <ellipse
+                  cx={lerp(340, 396, easeInOutCubic(neutralInjuryT))}
+                  cy={278}
+                  rx={lerp(90, 210, easeInOutCubic(neutralInjuryT))}
+                  ry={lerp(70, 150, easeInOutCubic(neutralInjuryT))}
+                  transform="rotate(-14 396 278)"
+                  fill="url(#ap-col2-neutral-injury)"
+                />
+                <ellipse
+                  cx={lerp(340, 396, easeInOutCubic(neutralInjuryT))}
+                  cy={278}
+                  rx={lerp(60, 164, easeInOutCubic(neutralInjuryT))}
+                  ry={lerp(45, 110, easeInOutCubic(neutralInjuryT))}
+                  transform="rotate(-14 396 278)"
+                  fill="none"
+                  stroke={NEUTRAL_INJURY}
+                  strokeWidth={3}
+                  strokeDasharray="10 10"
+                  strokeOpacity={0.62}
+                />
+              </g>
+            ) : null}
+          </g>
+
+          {/* Lower WARM GOLD Ventral Stream route */}
+          {ventralDraw > 0.005 && ventralOpacity > 0.005 ? (
+            <g opacity={ventralOpacity}>
+              {/* Subtle glow under-stroke */}
+              <path
+                d={ventralPath}
+                fill="none"
+                stroke={GOLD}
+                strokeWidth={22}
+                strokeLinecap="round"
+                strokeOpacity={0.18}
+                strokeDasharray={ventralLen}
+                strokeDashoffset={ventralLen * (1 - ventralDraw)}
+              />
+              {/* Main crisp ventral path */}
+              <path
+                d={ventralPath}
+                fill="none"
+                stroke={GOLD}
+                strokeWidth={10}
+                strokeLinecap="round"
+                strokeDasharray={ventralLen}
+                strokeDashoffset={ventralLen * (1 - ventralDraw)}
+              />
+              {/* Directional arrowhead near front end */}
+              {ventralDraw > 0.86 ? (
+                <path
+                  d="M 274 342 L 246 357 L 268 380"
+                  fill="none"
+                  stroke={GOLD}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  opacity={Math.min(1, (ventralDraw - 0.86) / 0.14)}
+                />
+              ) : null}
+              {vDot ? (
+                <g>
+                  <circle cx={vDot[0]} cy={vDot[1]} r={16} fill={GOLD} opacity={0.32} />
+                  <circle cx={vDot[0]} cy={vDot[1]} r={9} fill={WHITE} stroke={GOLD} strokeWidth={4} />
+                </g>
+              ) : null}
+            </g>
+          ) : null}
+
+          {/* Upper SOFT CORAL Dorsal Stream route */}
+          {dorsalDraw > 0.005 && dorsalOpacity > 0.005 ? (
+            <g opacity={dorsalOpacity}>
+              <path
+                d={dorsalPath}
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={22}
+                strokeLinecap="round"
+                strokeOpacity={0.18}
+                strokeDasharray={dorsalLen}
+                strokeDashoffset={dorsalLen * (1 - dorsalDraw)}
+              />
+              <path
+                d={dorsalPath}
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={10}
+                strokeLinecap="round"
+                strokeDasharray={dorsalLen}
+                strokeDashoffset={dorsalLen * (1 - dorsalDraw)}
+              />
+              {dorsalDraw > 0.86 ? (
+                <path
+                  d="M 218 197 L 206 228 L 238 228"
+                  fill="none"
+                  stroke={CORAL}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  opacity={Math.min(1, (dorsalDraw - 0.86) / 0.14)}
+                />
+              ) : null}
+              {dDot ? (
+                <g>
+                  <circle cx={dDot[0]} cy={dDot[1]} r={16} fill={CORAL} opacity={0.32} />
+                  <circle cx={dDot[0]} cy={dDot[1]} r={9} fill={WHITE} stroke={CORAL} strokeWidth={4} />
+                </g>
+              ) : null}
+            </g>
+          ) : null}
+
+          {/* TEAL speech-sound processing region near the back */}
+          {soundAlpha > 0.005 ? (
+            <g opacity={soundAlpha}>
+              <circle
+                cx={522}
+                cy={304}
+                r={42 + 12 * soundPulse}
+                fill={TEAL}
+                opacity={0.18 + 0.18 * soundPulse}
+              />
+              <ellipse
+                cx={522}
+                cy={304}
+                rx={36}
+                ry={28}
+                transform="rotate(-12 522 304)"
+                fill={TEAL_SOFT}
+                stroke={TEAL}
+                strokeWidth={5}
+              />
+              {/* Clean sound wave icon inside back auditory region */}
+              <path
+                d="M 510 296 C 516 300, 516 308, 510 312"
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={3.5}
+                strokeLinecap="round"
+              />
+              <path
+                d="M 521 290 C 531 297, 531 311, 521 318"
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={3.5}
+                strokeLinecap="round"
+              />
+            </g>
+          ) : null}
+
+          {/* WARM GOLD Brass-Key Meaning Icon at Ventral Endpoint (seated cleanly inside temporal cortex) */}
+          {keyIconAlpha > 0.005 ? (
+            <g opacity={keyIconAlpha} transform="translate(174, 326)">
+              <circle
+                cx={34}
+                cy={34}
+                r={36}
+                fill={CARD_BG}
+                stroke={GOLD}
+                strokeWidth={4}
+              />
+              {/* Clean flat brass key icon */}
+              <circle cx={24} cy={34} r={10} fill="none" stroke={GOLD} strokeWidth={4.2} />
+              <line
+                x1={34}
+                y1={34}
+                x2={55}
+                y2={34}
+                stroke={GOLD}
+                strokeWidth={4.2}
+                strokeLinecap="round"
+              />
+              <line
+                x1={46}
+                y1={34}
+                x2={46}
+                y2={43}
+                stroke={GOLD}
+                strokeWidth={4}
+                strokeLinecap="round"
+              />
+              <line
+                x1={53}
+                y1={34}
+                x2={53}
+                y2={42}
+                stroke={GOLD}
+                strokeWidth={4}
+                strokeLinecap="round"
+              />
+            </g>
+          ) : null}
+
+          {/* SOFT CORAL Speaking-Wave Icon at Dorsal Endpoint */}
+          {speakIconAlpha > 0.005 ? (
+            <g opacity={speakIconAlpha} transform="translate(132, 198)">
+              <circle
+                cx={34}
+                cy={34}
+                r={36}
+                fill={CARD_BG}
+                stroke={CORAL}
+                strokeWidth={4}
+              />
+              {/* Clean minimalist speaking-wave mouth/wave icon */}
+              <path
+                d="M 16 28 L 25 28 L 35 20 L 35 48 L 25 40 L 16 40 Z"
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={3.6}
+                strokeLinejoin="round"
+              />
+              <path
+                d="M 42 26 C 47 30, 47 38, 42 42"
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={3.6}
+                strokeLinecap="round"
+              />
+              <path
+                d="M 48 21 C 55 27, 55 41, 48 47"
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={3.4}
+                strokeLinecap="round"
+              />
+            </g>
+          ) : null}
+        </svg>
+
+        {/* Crisp Front / Back orientation labels cleanly below cortex */}
+        {showFrontBack ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 118,
+              right: 110,
+              bottom: -26,
+              display: "flex",
+              justifyContent: "space-between",
+              pointerEvents: "none",
+            }}
+          >
+            <span
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+              }}
+            >
+              Front
+            </span>
+            <span
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+              }}
+            >
+              Back
+            </span>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Paired Top-Back Both-Sides Outline (shows Left & Right hemispheres clearly) */}
+      {showTopBack ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: tbX,
+            top: tbY,
+            width: topBackWidth,
+            height: topBackHeight,
+            boxSizing: "border-box",
+          }}
+        >
+          <svg
+            width={topBackWidth}
+            height={topBackHeight}
+            viewBox="0 0 360 350"
+            style={{ overflow: "visible" }}
+          >
+            {/* Left hemisphere top outline */}
+            <path
+              d="M 174 36 C 110 38, 52 102, 52 184 C 52 264, 102 316, 174 314 Z"
+              fill={CARD_SURFACE}
+              stroke="rgba(226, 232, 240, 0.56)"
+              strokeWidth={4}
+            />
+            {/* Right hemisphere top outline */}
+            <path
+              d="M 186 36 C 250 38, 308 102, 308 184 C 308 264, 258 316, 186 314 Z"
+              fill={CARD_SURFACE}
+              stroke="rgba(226, 232, 240, 0.56)"
+              strokeWidth={4}
+            />
+
+            {/* Lower ventral stream shown on BOTH Left and Right hemispheres */}
+            {ventralDraw > 0.005 && ventralOpacity > 0.005 ? (
+              <g opacity={ventralOpacity}>
+                <path
+                  d="M 108 228 C 90 184, 96 138, 126 98"
+                  fill="none"
+                  stroke={GOLD}
+                  strokeWidth={9}
+                  strokeLinecap="round"
+                  strokeDasharray={160}
+                  strokeDashoffset={160 * (1 - ventralDraw)}
+                />
+                <path
+                  d="M 252 228 C 270 184, 264 138, 234 98"
+                  fill="none"
+                  stroke={GOLD}
+                  strokeWidth={7.5}
+                  strokeLinecap="round"
+                  strokeOpacity={0.92}
+                  strokeDasharray={160}
+                  strokeDashoffset={160 * (1 - ventralDraw)}
+                />
+              </g>
+            ) : null}
+
+            {/* Upper dorsal stream shown MOSTLY ON LEFT (right stays unhighlighted) */}
+            {dorsalDraw > 0.005 && dorsalOpacity > 0.005 ? (
+              <g opacity={dorsalOpacity}>
+                <path
+                  d="M 122 224 C 116 172, 122 128, 146 84"
+                  fill="none"
+                  stroke={CORAL}
+                  strokeWidth={9}
+                  strokeLinecap="round"
+                  strokeDasharray={160}
+                  strokeDashoffset={160 * (1 - dorsalDraw)}
+                />
+              </g>
+            ) : null}
+
+            {/* Matching PAIR of TEAL speech-sound processing regions (one Left, one Right) */}
+            {soundAlpha > 0.005 ? (
+              <g opacity={soundAlpha}>
+                <circle
+                  cx={112}
+                  cy={236}
+                  r={26 + 7 * soundPulse}
+                  fill={TEAL}
+                  opacity={0.2 + 0.18 * soundPulse}
+                />
+                <ellipse
+                  cx={112}
+                  cy={236}
+                  rx={22}
+                  ry={18}
+                  fill={TEAL_SOFT}
+                  stroke={TEAL}
+                  strokeWidth={4.5}
+                />
+                <circle
+                  cx={248}
+                  cy={236}
+                  r={26 + 7 * soundPulse}
+                  fill={TEAL}
+                  opacity={0.2 + 0.18 * soundPulse}
+                />
+                <ellipse
+                  cx={248}
+                  cy={236}
+                  rx={22}
+                  ry={18}
+                  fill={TEAL_SOFT}
+                  stroke={TEAL}
+                  strokeWidth={4.5}
+                />
+              </g>
+            ) : null}
+
+            {/* Broad neutral overlay on left hemisphere in s09 */}
+            {neutralInjuryT > 0.005 ? (
+              <ellipse
+                cx={124}
+                cy={186}
+                rx={lerp(24, 54, easeInOutCubic(neutralInjuryT))}
+                ry={lerp(28, 70, easeInOutCubic(neutralInjuryT))}
+                fill={NEUTRAL_INJURY}
+                opacity={0.34 * neutralInjuryT}
+              />
+            ) : null}
+          </svg>
+
+          {showSideLabels ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 24,
+                right: 24,
+                bottom: -36,
+                display: "flex",
+                justifyContent: "space-between",
+                pointerEvents: "none",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.semibold,
+                  color: MUTED_INK,
+                }}
+              >
+                Left
+              </span>
+              <span
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.semibold,
+                  color: MUTED_INK,
+                }}
+              >
+                Right
+              </span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Key Graphic 3: Compact Route-Colored Two-Step Echo Strip (s06a..s08b)
+// ZERO numerals anywhere.
+// - Shared TEAL entry node: "Process incoming sounds"
+// - Visibly separate downward WARM GOLD branch: "Meaning"
+// - Horizontal SOFT CORAL arrow -> SOFT CORAL node: "Turn into speech movements"
+// Never marks a single broken step for Person B.
+// =============================================================================
+const EchoTwoStepStrip: React.FC<{
+  step1Alpha?: number;
+  meaningAlpha?: number;
+  arrowDraw?: number;
+  step2Alpha?: number;
+  step1Pulse?: number;
+  step2Pulse?: number;
+}> = ({
+  step1Alpha = 1,
+  meaningAlpha = 1,
+  arrowDraw = 1,
+  step2Alpha = 1,
+  step1Pulse = 0,
+  step2Pulse = 0,
+}) => {
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: FRAME.safeMarginX,
+        top: 136,
+        width: FRAME.safeWidth,
+        height: 236,
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Connector SVGs (SOFT CORAL horizontal arrow + distinct downward WARM GOLD meaning branch) */}
+      <svg
+        width={FRAME.safeWidth}
+        height={236}
+        viewBox="0 0 1728 236"
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        {/* Visibly separate downward WARM GOLD meaning branch from shared TEAL sound entry */}
+        {meaningAlpha > 0.005 ? (
+          <g opacity={meaningAlpha}>
+            <path
+              d="M 310 108 C 310 148, 310 158, 310 174"
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeDasharray="8 7"
+            />
+            <path
+              d="M 298 164 L 310 177 L 322 164"
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Horizontal SOFT CORAL arrow from shared TEAL entry to SOFT CORAL movement node */}
+        {arrowDraw > 0.005 ? (
+          <g>
+            <line
+              x1={648}
+              y1={56}
+              x2={lerp(648, 1020, arrowDraw)}
+              y2={56}
+              stroke={CORAL}
+              strokeWidth={9}
+              strokeLinecap="round"
+            />
+            {arrowDraw > 0.85 ? (
+              <path
+                d="M 998 38 L 1024 56 L 998 74"
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={Math.min(1, (arrowDraw - 0.85) / 0.15)}
+              />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Shared TEAL entry node: "Process incoming sounds" */}
+      {step1Alpha > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 4,
+            width: 636,
+            height: 104,
+            opacity: step1Alpha,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 18,
+            padding: "0 28px",
+            display: "flex",
+            alignItems: "center",
+            gap: 18,
+            boxShadow:
+              step1Pulse > 0.03
+                ? `0 0 ${Math.round(32 * step1Pulse)}px ${TEAL}`
+                : "0 10px 26px rgba(0, 0, 0, 0.28)",
+            boxSizing: "border-box",
+          }}
+        >
+          <svg width={40} height={40} viewBox="0 0 40 40" style={{ flexShrink: 0 }}>
+            <circle cx={10} cy={20} r={5} fill={TEAL} />
+            <path
+              d="M 19 12 C 25 16, 25 24, 19 28"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <path
+              d="M 27 7 C 36 14, 36 26, 27 33"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+          </svg>
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Process incoming sounds
+          </div>
+        </div>
+      ) : null}
+
+      {/* Visibly separate downward WARM GOLD branch pill: "Meaning (ventral)" */}
+      {meaningAlpha > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 176,
+            width: 396,
+            height: 58,
+            opacity: meaningAlpha,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${GOLD_SOFT}, ${GOLD_SOFT})`,
+            border: `2.5px solid ${GOLD}`,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 14,
+            boxSizing: "border-box",
+          }}
+        >
+          <svg width={34} height={24} viewBox="0 0 34 24" style={{ flexShrink: 0 }}>
+            <circle cx={9} cy={12} r={6} fill="none" stroke={GOLD} strokeWidth={3} />
+            <line x1={15} y1={12} x2={31} y2={12} stroke={GOLD} strokeWidth={3} strokeLinecap="round" />
+            <line x1={25} y1={12} x2={25} y2={18} stroke={GOLD} strokeWidth={3} strokeLinecap="round" />
+            <line x1={30} y1={12} x2={30} y2={17} stroke={GOLD} strokeWidth={3} strokeLinecap="round" />
+          </svg>
+          <span
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: GOLD,
+              lineHeight: 1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Meaning branch
+          </span>
+        </div>
+      ) : null}
+
+      {/* SOFT CORAL node: "Turn into speech movements" */}
+      {step2Alpha > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1036,
+            top: 4,
+            width: 692,
+            height: 104,
+            opacity: step2Alpha,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${CORAL_SOFT}, ${CORAL_SOFT})`,
+            border: `3.5px solid ${CORAL}`,
+            borderRadius: 18,
+            padding: "0 28px",
+            display: "flex",
+            alignItems: "center",
+            gap: 18,
+            boxShadow:
+              step2Pulse > 0.03
+                ? `0 0 ${Math.round(32 * step2Pulse)}px ${CORAL}`
+                : "0 10px 26px rgba(0, 0, 0, 0.28)",
+            boxSizing: "border-box",
+          }}
+        >
+          <svg width={40} height={40} viewBox="0 0 40 40" style={{ flexShrink: 0 }}>
+            <path
+              d="M 7 15 L 15 15 L 24 8 L 24 32 L 15 25 L 7 25 Z"
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={3.5}
+              strokeLinejoin="round"
+            />
+            <path
+              d="M 30 13 C 35 17, 35 23, 30 27"
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+          </svg>
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Turn into speech movements
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (16.525 s)
+// Move 1 (0.0..5.6s): Hospital rehab bedside desk with clinician + brass key
+//   flanked by Person A (Pose A) and Person B (Pose A); bottom-left clear 3.0s.
+// Move 2 (5.6..10.76s): Dim bedside desk behind centered question
+//   "Talk smoothly, yet miss words?".
+// Move 3 (10.76..16.5s): Reveal bold "Aphasia Pathways" above question (clean
+//   poster frame at 12.4s!), then reveal compact gloss at 13.28s.
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const someoneF = at("Someone can even"); // ~5.60s (f=168)
+  const thisIsF = at("This is about"); // ~10.14s (f=304)
+  const topicF = at("aphasia pathways"); // ~10.76s (f=323)
+  const glossF = at("Aphasia is language"); // ~13.28s (f=398)
+
+  // Dim desk portraits smoothly when the opening question enters, and dim further for crisp poster readability
+  const deskDim1 = easeInOutCubic(progress(frame, someoneF - 4, 16));
+  const deskDim2 = easeInOutCubic(progress(frame, thisIsF - 4, 16));
+  const portraitsOpacity = lerp(1, 0.24, deskDim1) * lerp(1, 0.58, deskDim2);
+  const tagOpacity = fadeOut(frame, thisIsF - 6, 12);
+
+  const qAlpha = fadeIn(frame, someoneF, 12);
+  const titleAlpha = fadeIn(frame, topicF, 12);
+  const glossAlpha = fadeIn(frame, glossF, 12);
+
+  // Smoothly shift question down slightly when title enters above it so poster frame (12.4s) is centered
+  const qShift = easeInOutCubic(progress(frame, topicF - 6, 14));
+  const questionY = lerp(474, 526, qShift);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Subtle studio tonal depth (keeps focus crisp on the three portraits and single centered brass key) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "radial-gradient(ellipse 80% 70% at 50% 42%, rgba(56, 68, 86, 0.34) 0%, rgba(41, 48, 60, 0) 72%)",
+        }}
+      />
+
+      {/* Compact upper-left tag (clears before poster frame so thumbnail is ultra-clean) */}
+      <CornerTag text="Illustrative clinical profiles" opacity={tagOpacity} />
+
+      {/* Three finished adult portraits flanking the clinician + brass key tray */}
+      <PortraitCard
+        poses={[{ src: "rehab_person_a_pointing.png", atFrame: 0 }]}
+        x={126}
+        y={162}
+        width={480}
+        height={640}
+        opacity={portraitsOpacity}
+        pushIn={0.025}
+      />
+      <PortraitCard
+        poses={[{ src: "clinician_seated.png", atFrame: 0 }]}
+        x={720}
+        y={144}
+        width={480}
+        height={640}
+        opacity={portraitsOpacity}
+        pushIn={0.025}
+      />
+      <PortraitCard
+        poses={[{ src: "rehab_person_b_talking.png", atFrame: 0 }]}
+        x={1314}
+        y={162}
+        width={480}
+        height={640}
+        opacity={portraitsOpacity}
+        pushIn={0.025}
+      />
+
+      {/* Brass key on tray cleanly centered below clinician (bottom-left STEMhop area 100% clear) */}
+      <Illustration
+        poses={[{ src: "brass_key_tray.png", atFrame: 0 }]}
+        x={826}
+        y={804}
+        width={268}
+        height={201}
+        fit="cover"
+        opacity={portraitsOpacity}
+        borderRadius={20}
+        border="2px solid rgba(245, 158, 11, 0.42)"
+        boxShadow="0 10px 28px rgba(0, 0, 0, 0.34)"
+      />
+
+      {/* Soft dark scrim behind title & question so poster/thumbnail contrast is ultra-crisp */}
+      {qAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "radial-gradient(ellipse 72% 58% at 50% 48%, rgba(25, 31, 43, 0.90) 0%, rgba(25, 31, 43, 0.56) 65%, rgba(25, 31, 43, 0.25) 100%)",
+            opacity: qAlpha,
+          }}
+        />
+      ) : null}
+
+      {/* Move 3a: Large bold CRISP WHITE title revealed strictly on "aphasia pathways" */}
+      {titleAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 344,
+            opacity: titleAlpha,
+            transform: `translateY(${lerp(18, 0, easeOutCubic(titleAlpha))}px)`,
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 102,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: -1.2,
+              lineHeight: 1.08,
+            }}
+          >
+            Aphasia Pathways
+          </div>
+          <div
+            data-background="true"
+            style={{
+              width: 220,
+              height: 6,
+              borderRadius: 3,
+              background: `linear-gradient(90deg, ${GOLD} 0%, ${TEAL} 50%, ${CORAL} 100%)`,
+              margin: "24px auto 0",
+              opacity: titleAlpha,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 2: Short crisp white question centered mid-frame */}
+      {qAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: questionY,
+            opacity: qAlpha,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(qAlpha))}px)`,
+            textAlign: "center",
+            fontSize: 56,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.22,
+          }}
+        >
+          Talk smoothly, yet miss words?
+        </div>
+      ) : null}
+
+      {/* Move 3b: Compact muted gloss revealed strictly on "Aphasia is language..." (after poster moment) */}
+      {glossAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 360,
+            width: 1200,
+            top: 636,
+            opacity: glossAlpha,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(glossAlpha))}px)`,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.medium,
+            color: MUTED_INK,
+            lineHeight: 1.25,
+            backgroundColor: "rgba(29, 36, 48, 0.84)",
+            border: `2px solid ${BORDER_SUBTLE}`,
+            borderRadius: 16,
+            padding: "16px 32px",
+            boxSizing: "border-box",
+          }}
+        >
+          Language trouble after brain damage
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02a_person_a (15.725 s)
+// Focus on Person A (left/center-left) with Clinician making spoken request.
+// Move 1: Clinician asks "Point to the brass key" with TEAL sound arcs.
+// Move 2: Person A (Pose A) points cleanly -> "Understanding speech" + check.
+// Move 3: Person A -> Pose B (straining) + halting bubble "Key... on... table."
+//         + "Saying your own words".
+// =============================================================================
+const s02a_person_a: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const clinicianF = at("clinician");
+  const personAF = at("Person A");
+  const requestF = at("point to the brass key");
+  const understandsF = at("Person A understands");
+  const strainsF = at("strains to say");
+  const keySayF = at("strains to say", { end: true, offsetSec: 0.25 });
+  const tableSayF = at("Table");
+  const onSayF = Math.round((keySayF + tableSayF) / 2);
+
+  const reqPulse = pulseWave(frame, requestF, 34);
+  const keyWordAlpha = fadeIn(frame, keySayF, 6);
+  const onWordAlpha = fadeIn(frame, onSayF, 6);
+  const tableWordAlpha = fadeIn(frame, tableSayF, 6);
+  const strainBubbleAlpha = fadeIn(frame, strainsF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerTag text="Illustrative clinical profiles" />
+
+      {/* Clinician seated on far left facing right toward Person A */}
+      <PortraitCard
+        poses={[{ src: "clinician_seated.png", atFrame: 0 }]}
+        x={96}
+        y={316}
+        width={346}
+        height={462}
+        borderColor={BORDER_SUBTLE}
+      />
+      {fadeIn(frame, clinicianF, 8) > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 794,
+            width: 346,
+            textAlign: "center",
+            opacity: fadeIn(frame, clinicianF, 8),
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED_INK,
+          }}
+        >
+          Clinician
+        </div>
+      ) : null}
+
+      {/* Spoken request bubble with TEAL sound arcs */}
+      <SpeechBubble
+        text="Point to the brass key"
+        x={96}
+        y={156}
+        width={510}
+        fontSize={38}
+        borderColor={WHITE}
+        enterAtFrame={requestF}
+        soundSide="right"
+        soundPulse={reqPulse}
+        opacity={frame >= strainsF ? 0.55 : 1}
+      />
+
+      {/* Hero Person A portrait (Pose A pointing -> Pose B straining) */}
+      <PortraitCard
+        poses={[
+          { src: "rehab_person_a_pointing.png", atFrame: 0 },
+          { src: "rehab_person_a_straining.png", atFrame: strainsF },
+        ]}
+        x={510}
+        y={254}
+        width={504}
+        height={672}
+        borderColor={BORDER_SUBTLE}
+        pushIn={0.02}
+      />
+      {fadeIn(frame, personAF, 8) > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 510,
+            top: 942,
+            width: 504,
+            textAlign: "center",
+            opacity: fadeIn(frame, personAF, 8),
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Person A
+        </div>
+      ) : null}
+
+      {/* Right lane: neutral bedside outcome cards appear strictly as narrated */}
+      <OutcomeCard
+        label="Understanding speech"
+        icon="check"
+        x={1084}
+        y={292}
+        width={684}
+        accentColor={WHITE}
+        bgTint="rgba(248, 250, 252, 0.08)"
+        enterAtFrame={understandsF}
+      />
+
+      {/* Move 3: Halting CRISP WHITE speech bubble built beat-by-beat with speech */}
+      {strainBubbleAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1084,
+            top: 472,
+            width: 684,
+            opacity: strainBubbleAlpha,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 20,
+            padding: "24px 30px",
+            boxSizing: "border-box",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            minHeight: 108,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 18,
+          }}
+        >
+          <span style={{ opacity: keyWordAlpha }}>Key…</span>
+          <span style={{ opacity: onWordAlpha }}>on…</span>
+          <span style={{ opacity: tableWordAlpha }}>table.</span>
+        </div>
+      ) : null}
+
+      <OutcomeCard
+        label="Saying your own words"
+        icon="strain"
+        x={1084}
+        y={640}
+        width={684}
+        accentColor={MUTED}
+        borderColor={MUTED_DIM}
+        bgTint="rgba(100, 116, 139, 0.10)"
+        enterAtFrame={strainsF}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s02b_person_b (15.225 s)
+// Left column: Person A summary softly settled for instant visual contrast.
+// Right focus: Clinician makes same request to Person B (Pose A smooth talking ->
+//   Pose B puzzled at the brass key without pointing).
+// =============================================================================
+const s02b_person_b: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const personBF = at("Person B");
+  const requestF = at("point to the brass key");
+  const smoothF = at("speaks smoothly");
+  const warmFolderF = at("the warm folder turns");
+  const puzzledF = at("looks puzzled");
+
+  const reqPulse = pulseWave(frame, requestF, 32);
+  // Finish clearing Clinician & request bubble completely BEFORE Person B's capability pill enters at smoothF
+  const clinicianFade = fadeOut(frame, Math.max(0, smoothF - 24), 14);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerTag text="Illustrative clinical profiles" />
+
+      {/* Left Column: Person A softly settled as calm side-by-side reference */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 146,
+          width: 522,
+          textAlign: "left",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: MUTED_INK,
+          opacity: 0.85,
+        }}
+      >
+        Person A
+      </div>
+      <PortraitCard
+        poses={[{ src: "rehab_person_a_pointing.png", atFrame: 0 }]}
+        x={96}
+        y={210}
+        width={318}
+        height={424}
+        opacity={0.78}
+        borderColor={BORDER_SUBTLE}
+      />
+      <OutcomeCard
+        label="Understanding speech"
+        icon="check"
+        x={96}
+        y={664}
+        width={522}
+        accentColor={WHITE}
+        bgTint="rgba(248, 250, 252, 0.08)"
+        animateEnter={false}
+        opacity={0.74}
+        compact
+      />
+      <OutcomeCard
+        label="Saying your own words"
+        icon="strain"
+        x={96}
+        y={780}
+        width={522}
+        accentColor={MUTED}
+        borderColor={MUTED_DIM}
+        bgTint="rgba(100, 116, 139, 0.10)"
+        animateEnter={false}
+        opacity={0.74}
+        compact
+      />
+
+      {/* Clean vertical divider between Person A reference and Person B focus */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 642,
+          top: 152,
+          width: 2,
+          height: 790,
+          backgroundColor: BORDER_SUBTLE,
+        }}
+      />
+
+      {/* Center lane Beat 1: Clinician making the same spoken request */}
+      {clinicianFade > 0.005 ? (
+        <>
+          <SpeechBubble
+            text="Point to the brass key"
+            x={672}
+            y={156}
+            width={560}
+            fontSize={38}
+            borderColor={WHITE}
+            enterAtFrame={requestF}
+            soundSide="right"
+            soundPulse={reqPulse}
+            opacity={clinicianFade}
+          />
+          <PortraitCard
+            poses={[{ src: "clinician_seated.png", atFrame: 0 }]}
+            x={700}
+            y={308}
+            width={346}
+            height={462}
+            opacity={clinicianFade}
+            borderColor={BORDER_SUBTLE}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 700,
+              top: 786,
+              width: 346,
+              textAlign: "center",
+              opacity: clinicianFade,
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED_INK,
+            }}
+          >
+            Clinician
+          </div>
+        </>
+      ) : null}
+
+      {/* Center lane Beats 2 & 3: Person B's flowing jumbled speech + neutral contrast outcome cards */}
+      <SpeechBubble
+        text="The warm folder turns…"
+        x={672}
+        y={254}
+        width={596}
+        fontSize={42}
+        borderColor={WHITE}
+        enterAtFrame={warmFolderF}
+      />
+
+      <OutcomeCard
+        label="Saying your own words"
+        icon="smooth"
+        x={672}
+        y={446}
+        width={596}
+        accentColor={WHITE}
+        bgTint="rgba(248, 250, 252, 0.08)"
+        enterAtFrame={smoothF}
+      />
+
+      <OutcomeCard
+        label="Understanding speech"
+        icon="question"
+        x={672}
+        y={624}
+        width={596}
+        accentColor={MUTED}
+        borderColor={MUTED_DIM}
+        bgTint="rgba(100, 116, 139, 0.10)"
+        enterAtFrame={puzzledF}
+      />
+
+      {/* Hero Person B portrait on the right (facing left toward clinician) */}
+      <PortraitCard
+        poses={[
+          { src: "rehab_person_b_talking.png", atFrame: 0 },
+          { src: "rehab_person_b_puzzled.png", atFrame: puzzledF },
+        ]}
+        x={1308}
+        y={254}
+        width={504}
+        height={672}
+        borderColor={BORDER_SUBTLE}
+        pushIn={0.02}
+      />
+      {fadeIn(frame, personBF, 8) > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1308,
+            top: 942,
+            width: 504,
+            textAlign: "center",
+            opacity: fadeIn(frame, personBF, 8),
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Person B
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s03_define_aphasia (21.425 s)
+// Move 1: Softly dim bedside portraits, then strictly on "aphasia" (~6.58s)
+//   reveal bold CRISP WHITE term "aphasia".
+// Move 2: Reveal "Targets language, not general intelligence" + clean minimalist
+//   separation graphic (speech bubble distinct from calm thinking icon).
+// Move 3: Reveal quiet note "Injury can affect other skills".
+// =============================================================================
+const s03_define_aphasia: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const aphasiaF = at("aphasia"); // ~6.58s
+  const targetsF = at("Aphasia targets language"); // ~8.60s
+  const troubleF = at("Trouble speaking alone"); // ~13.48s
+  const stillF = at("Still"); // ~18.20s
+
+  const introDim = easeInOutCubic(progress(frame, 0, 120));
+  const sepDim = easeInOutCubic(progress(frame, targetsF - 6, 18));
+  const bgPortraitOpacity = lerp(0.56, 0.24, introDim) * lerp(1, 0.48, sepDim);
+
+  const termAlpha = fadeIn(frame, aphasiaF, 12);
+  const subAlpha = fadeIn(frame, targetsF, 12);
+  const graphicAlpha = fadeIn(frame, targetsF + 18, 14);
+  const thinkFocus = easeInOutCubic(progress(frame, troubleF, 22));
+  const noteAlpha = fadeIn(frame, stillF, 12);
+
+  // Reveal the thin divider rule together with "aphasia" (never hold a bare rule in empty space)
+  const bandGrow = easeOutCubic(progress(frame, aphasiaF, 16));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Dimmed split bedside desk portraits flanking the clean empty center band */}
+      <PortraitCard
+        poses={[{ src: "rehab_person_a_pointing.png", atFrame: 0 }]}
+        x={96}
+        y={210}
+        width={420}
+        height={560}
+        opacity={bgPortraitOpacity}
+        borderColor={BORDER_SUBTLE}
+      />
+      <PortraitCard
+        poses={[{ src: "rehab_person_b_puzzled.png", atFrame: 0 }]}
+        x={1404}
+        y={210}
+        width={420}
+        height={560}
+        opacity={bgPortraitOpacity}
+        borderColor={BORDER_SUBTLE}
+      />
+
+      {/* Thin horizontal rule revealed strictly together with "aphasia" */}
+      {termAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: (FRAME.width - 740 * bandGrow) / 2,
+            top: 320,
+            width: 740 * bandGrow,
+            height: 3,
+            borderRadius: 2,
+            backgroundColor: "rgba(248, 250, 252, 0.26)",
+            opacity: 0.7 * termAlpha,
+          }}
+        />
+      ) : null}
+
+      {/* Move 1: Bold CRISP WHITE term revealed strictly as "aphasia" is spoken */}
+      {termAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 172,
+            opacity: termAlpha,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(termAlpha))}px)`,
+            textAlign: "center",
+            fontSize: 98,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: -1,
+            lineHeight: 1.08,
+          }}
+        >
+          aphasia
+        </div>
+      ) : null}
+
+      {/* Move 2a: Subtitle directly beneath "aphasia" */}
+      {subAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 356,
+            opacity: subAlpha,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(subAlpha))}px)`,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.22,
+          }}
+        >
+          Targets language, not general intelligence
+        </div>
+      ) : null}
+
+      {/* Move 2b: Minimalist separation graphic (Speech bubble distinct from calm Thinking icon) */}
+      {graphicAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 340,
+            top: 472,
+            width: 1240,
+            height: 274,
+            opacity: graphicAlpha,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Left card: Language (neutral crisp white / muted slate palette) */}
+          <div
+            style={{
+              width: 530,
+              height: 260,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${MUTED_DIM}`,
+              borderRadius: 22,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 20,
+              boxSizing: "border-box",
+            }}
+          >
+            <svg width={108} height={92} viewBox="0 0 108 92">
+              <path
+                d="M 18 14 H 90 C 96 14, 100 18, 100 24 V 60 C 100 66, 96 70, 90 70 H 44 L 24 84 V 70 H 18 C 12 70, 8 66, 8 60 V 24 C 8 18, 12 14, 18 14 Z"
+                fill="rgba(100, 116, 139, 0.16)"
+                stroke={MUTED}
+                strokeWidth={4.2}
+                strokeLinejoin="round"
+              />
+              {/* Simple language rhythm lines in neutral palette */}
+              <line x1={28} y1={36} x2={78} y2={36} stroke={WHITE} strokeWidth={4.5} strokeLinecap="round" />
+              <line x1={28} y1={50} x2={60} y2={50} stroke={MUTED} strokeWidth={4.5} strokeLinecap="round" />
+            </svg>
+            <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: WHITE }}>
+              Language
+            </div>
+          </div>
+
+          {/* Crisp separation gap */}
+          <div
+            style={{
+              width: 120,
+              height: 200,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <svg width={90} height={190} viewBox="0 0 90 190">
+              <line
+                x1={35}
+                y1={16}
+                x2={35}
+                y2={174}
+                stroke={MUTED}
+                strokeWidth={4}
+                strokeDasharray="10 10"
+                strokeLinecap="round"
+              />
+              <line
+                x1={55}
+                y1={16}
+                x2={55}
+                y2={174}
+                stroke={MUTED}
+                strokeWidth={4}
+                strokeDasharray="10 10"
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+
+          {/* Right card: Calm Thinking icon in neutral crisp white / muted slate palette */}
+          <div
+            style={{
+              width: 530,
+              height: 260,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${thinkFocus > 0.2 ? WHITE : MUTED_DIM}`,
+              borderRadius: 22,
+              boxShadow:
+                thinkFocus > 0.05
+                  ? `0 0 ${Math.round(24 * thinkFocus)}px rgba(248, 250, 252, 0.22)`
+                  : undefined,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 20,
+              boxSizing: "border-box",
+            }}
+          >
+            <svg width={108} height={92} viewBox="0 0 108 92">
+              <circle
+                cx={54}
+                cy={46}
+                r={36}
+                fill="rgba(248, 250, 252, 0.07)"
+                stroke={thinkFocus > 0.2 ? WHITE : MUTED}
+                strokeWidth={3.5}
+                strokeOpacity={0.55 + 0.45 * thinkFocus}
+              />
+              <circle
+                cx={54}
+                cy={46}
+                r={22}
+                fill="none"
+                stroke={WHITE}
+                strokeWidth={3.8}
+              />
+              <circle cx={54} cy={46} r={8} fill={WHITE} />
+            </svg>
+            <div style={{ fontSize: 44, fontWeight: FONT.weight.bold, color: WHITE }}>
+              Thinking
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 3: Quiet muted slate note beneath */}
+      {noteAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 520,
+            width: 880,
+            top: 814,
+            opacity: noteAlpha,
+            transform: `translateY(${lerp(8, 0, easeOutCubic(noteAlpha))}px)`,
+            textAlign: "center",
+            backgroundColor: "rgba(29, 36, 48, 0.85)",
+            border: `2px solid ${BORDER_SUBTLE}`,
+            borderRadius: 14,
+            padding: "16px 28px",
+            fontSize: 40,
+            fontWeight: FONT.weight.medium,
+            color: MUTED_INK,
+            boxSizing: "border-box",
+          }}
+        >
+          Injury can affect other skills
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s04_ventral_stream (21.10 s) — Key Graphic 2 (Part 1)
+// Move 1 (0..8.84s): Highlight TEAL speech-sound regions on BOTH sides, then fork
+//   into TWO UNNAMED PATHS (lower GOLD, upper CORAL) before either is named.
+// Move 2 (8.84..14.58s): Illuminate lower WARM GOLD route on both sides carrying
+//   "key" to WARM GOLD key-meaning icon.
+// Move 3 (14.58..16.82s): Strictly on "ventral stream", reveal bold GOLD label.
+// Move 4 (16.82..21.10s): Overlay broad translucent GOLD back shaded zone +
+//   compact return inset of Person B (Pose B, puzzled).
+// =============================================================================
+const s04_ventral_stream: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const soundF = at("process speech sounds"); // ~3.58s
+  const branchF = at("Two routes branch"); // ~6.06s
+  const lowerF = at("The lower route"); // ~8.84s
+  const meaningF = at("link speech sounds to meaning"); // ~11.02s
+  const ventralF = at("ventral stream"); // ~14.58s
+  const damageF = at("Damage in this back area"); // ~16.82s
+  const personBF = at("person be missing"); // ~18.68s
+
+  const soundAlpha = fadeIn(frame, Math.max(0, soundF - 10), 14);
+  const soundPulse = pulseWave(frame, soundF, 40);
+
+  // Two unnamed forks draw partially at branchF, then ventral completes cleanly on lowerF
+  const forkT = easeOutCubic(progress(frame, branchF, 26));
+  const ventralFullT = easeInOutCubic(progress(frame, lowerF, 34));
+  const ventralDraw = Math.max(forkT * 0.36, ventralFullT);
+
+  const dorsalDraw = forkT * 0.34;
+  const dorsalOpacity = lerp(0.85, 0.22, easeInOutCubic(progress(frame, lowerF, 16)));
+
+  // Traveling signal bead along ventral route on "link speech sounds to meaning"
+  const signalT = progress(frame, meaningF, 42);
+  const keyIconAlpha = fadeIn(frame, meaningF + 14, 14);
+  const wordKeyAlpha = fadeIn(frame, meaningF, 12);
+
+  const ventralCardAlpha = fadeIn(frame, ventralF, 10);
+  const backDamageAlpha = fadeIn(frame, damageF, 22);
+  const personBAlpha = fadeIn(frame, Math.max(0, personBF - 6), 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerTag text="Schematic · Working model" />
+
+      <DualStreamBrain
+        x={96}
+        y={170}
+        sideWidth={760}
+        sideHeight={530}
+        showTopBack
+        topBackX={880}
+        topBackY={190}
+        topBackWidth={360}
+        topBackHeight={340}
+        soundAlpha={soundAlpha}
+        soundPulse={soundPulse}
+        ventralDraw={ventralDraw}
+        ventralOpacity={1}
+        ventralSignalT={signalT > 0 && signalT < 1 ? signalT : undefined}
+        keyIconAlpha={keyIconAlpha}
+        dorsalDraw={dorsalDraw}
+        dorsalOpacity={dorsalOpacity}
+        backDamageAlpha={backDamageAlpha}
+      />
+
+      {/* TEAL label for bilateral speech-sound processing regions (clean intentional two-line balance) */}
+      {soundAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 880,
+            top: 604,
+            width: 360,
+            opacity: soundAlpha,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+            border: `2.5px solid ${TEAL}`,
+            borderRadius: 16,
+            padding: "14px 18px",
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: TEAL,
+            lineHeight: 1.22,
+            boxSizing: "border-box",
+          }}
+        >
+          <div>Speech sounds</div>
+          <div style={{ color: MUTED_INK, fontWeight: FONT.weight.medium }}>both sides</div>
+        </div>
+      ) : null}
+
+      {/* Heard word "key" cue beside the WARM GOLD key-meaning icon */}
+      {wordKeyAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 110,
+            top: 794,
+            opacity: wordKeyAlpha,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${GOLD_SOFT}, ${GOLD_SOFT})`,
+            border: `2.5px solid ${GOLD}`,
+            borderRadius: 999,
+            padding: "10px 26px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+            whiteSpace: "nowrap",
+          }}
+        >
+          “key” → meaning
+        </div>
+      ) : null}
+
+      {/* Quiet dashed+hatched legend tag for the back approximate damage zone */}
+      <DamageAreaTag
+        x={504}
+        y={794}
+        color={GOLD}
+        opacity={backDamageAlpha}
+        patternId="ap-col2-tag-hatch-gold"
+      />
+
+      {/* Move 3: Bold WARM GOLD label revealed strictly on "ventral stream" (clear of Hex at y>=146) */}
+      {ventralCardAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1316,
+            top: 146,
+            width: 508,
+            opacity: ventralCardAlpha,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(ventralCardAlpha))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${GOLD_SOFT}, ${GOLD_SOFT})`,
+            border: `3px solid ${GOLD}`,
+            borderRadius: 20,
+            padding: "20px 26px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ fontSize: 48, fontWeight: FONT.weight.bold, color: GOLD, lineHeight: 1.15 }}>
+            ventral stream
+          </div>
+          <div style={{ fontSize: 38, fontWeight: FONT.weight.medium, color: WHITE, marginTop: 8, lineHeight: 1.24 }}>
+            <div>Sound to meaning</div>
+            <div style={{ color: MUTED_INK }}>both sides</div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 4: Compact return inset of Person B (Pose B, puzzled) */}
+      {personBAlpha > 0.005 ? (
+        <>
+          <PortraitCard
+            poses={[{ src: "rehab_person_b_puzzled.png", atFrame: 0 }]}
+            x={1404}
+            y={404}
+            width={408}
+            height={544}
+            opacity={personBAlpha}
+            borderColor={GOLD}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1404,
+              top: 960,
+              width: 408,
+              textAlign: "center",
+              opacity: personBAlpha,
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: GOLD,
+            }}
+          >
+            Person B
+          </div>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s05_dorsal_stream (18.375 s) — Key Graphic 2 (Part 2)
+// Exact continuity on schematic brain with ventral stream softly visible.
+// Move 1: Pulse TEAL back region + trace upper SOFT CORAL path forward mostly
+//   on left hemisphere to SOFT CORAL speaking icon.
+// Move 2: Strictly on "dorsal stream", reveal bold SOFT CORAL label.
+// Move 3: Broad translucent SOFT CORAL front shaded zone + Person A (Pose B) inset.
+// =============================================================================
+const s05_dorsal_stream: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const upperF = at("upper root arcs forward"); // ~1.90s
+  const mapsF = at("This root maps"); // ~5.60s
+  const vocalF = at("vocal movements for speaking"); // ~7.66s
+  const dorsalF = at("dorsal stream"); // ~11.28s
+  const damageF = at("Damage in this front area"); // ~13.50s
+  const personAF = at("person A straining"); // ~15.42s
+
+  const soundPulse = pulseWave(frame, 8, 36);
+  const dorsalDraw = easeInOutCubic(progress(frame, upperF, 48));
+  const signalT = progress(frame, mapsF, 48);
+  const speakIconAlpha = fadeIn(frame, vocalF - 6, 14);
+
+  const dorsalCardAlpha = fadeIn(frame, dorsalF, 10);
+  const frontDamageAlpha = fadeIn(frame, damageF, 22);
+  const personAAlpha = fadeIn(frame, Math.max(0, personAF - 6), 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerTag text="Schematic · Working model" />
+
+      <DualStreamBrain
+        x={96}
+        y={170}
+        sideWidth={760}
+        sideHeight={530}
+        showTopBack
+        topBackX={880}
+        topBackY={190}
+        topBackWidth={360}
+        topBackHeight={340}
+        soundAlpha={1}
+        soundPulse={soundPulse}
+        ventralDraw={1}
+        ventralOpacity={0.42}
+        keyIconAlpha={0.36}
+        dorsalDraw={dorsalDraw}
+        dorsalOpacity={1}
+        dorsalSignalT={signalT > 0 && signalT < 1 ? signalT : undefined}
+        speakIconAlpha={speakIconAlpha}
+        frontDamageAlpha={frontDamageAlpha}
+      />
+
+      {/* Compact soft tag retaining the ventral stream label on the same schematic brain */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 112,
+          top: 794,
+          backgroundColor: "rgba(29, 36, 48, 0.85)",
+          border: `2px solid rgba(245, 158, 11, 0.55)`,
+          borderRadius: 999,
+          padding: "8px 24px",
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: GOLD,
+          opacity: 0.78,
+          whiteSpace: "nowrap",
+        }}
+      >
+        ventral stream
+      </div>
+
+      {/* Quiet dashed+hatched legend tag for the front approximate damage zone */}
+      <DamageAreaTag
+        x={480}
+        y={794}
+        color={CORAL}
+        opacity={frontDamageAlpha}
+        patternId="ap-col2-tag-hatch-coral"
+      />
+
+      {/* Mostly-left visual note under top-back view (clean intentional two-line balance) */}
+      {fadeIn(frame, upperF + 14, 12) > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 880,
+            top: 604,
+            width: 360,
+            opacity: fadeIn(frame, upperF + 14, 12),
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${CORAL_SOFT}, ${CORAL_SOFT})`,
+            border: `2.5px solid ${CORAL}`,
+            borderRadius: 16,
+            padding: "14px 18px",
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: CORAL,
+            lineHeight: 1.22,
+            boxSizing: "border-box",
+          }}
+        >
+          <div>Upper route</div>
+          <div style={{ color: MUTED_INK, fontWeight: FONT.weight.medium }}>mostly left</div>
+        </div>
+      ) : null}
+
+      {/* Move 2: Bold SOFT CORAL label revealed strictly on "dorsal stream" */}
+      {dorsalCardAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1316,
+            top: 146,
+            width: 508,
+            opacity: dorsalCardAlpha,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(dorsalCardAlpha))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${CORAL_SOFT}, ${CORAL_SOFT})`,
+            border: `3px solid ${CORAL}`,
+            borderRadius: 20,
+            padding: "20px 26px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ fontSize: 48, fontWeight: FONT.weight.bold, color: CORAL, lineHeight: 1.15 }}>
+            dorsal stream
+          </div>
+          <div style={{ fontSize: 38, fontWeight: FONT.weight.medium, color: WHITE, marginTop: 8, lineHeight: 1.2 }}>
+            Sound to speech movements · mostly left
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 3: Compact return inset of Person A (Pose B, straining) */}
+      {personAAlpha > 0.005 ? (
+        <>
+          <PortraitCard
+            poses={[{ src: "rehab_person_a_straining.png", atFrame: 0 }]}
+            x={1412}
+            y={426}
+            width={392}
+            height={522}
+            opacity={personAAlpha}
+            borderColor={CORAL}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1412,
+              top: 960,
+              width: 392,
+              textAlign: "center",
+              opacity: personAAlpha,
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+            }}
+          >
+            Person A
+          </div>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s06a_echo_setup (11.80 s) — Key Graphic 3 (Setup)
+// Build compact route-colored two-step strip (ZERO numerals) + bedside encounter
+// with Clinician saying "Clear green hills" to Person B (Pose A).
+// =============================================================================
+const s06a_echo_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const step1F = at("processing incoming sounds"); // ~3.08s
+  const step2F = at("turning them into speech movements"); // ~5.04s
+  const clinicianF = at("The clinician says"); // ~7.76s
+  const phraseF = at("clear green hills"); // ~10.26s
+
+  const step1Alpha = fadeIn(frame, Math.max(0, step1F - 8), 12);
+  const meaningAlpha = fadeIn(frame, step1F + 8, 12);
+  const arrowDraw = easeInOutCubic(progress(frame, step2F - 4, 20));
+  const step2Alpha = fadeIn(frame, step2F + 6, 12);
+  const encounterAlpha = fadeIn(frame, clinicianF, 12);
+  const phrasePulse = pulseWave(frame, phraseF, 28);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SceneHeader text="Echoing a new phrase aloud" />
+
+      <EchoTwoStepStrip
+        step1Alpha={step1Alpha}
+        meaningAlpha={meaningAlpha}
+        arrowDraw={arrowDraw}
+        step2Alpha={step2Alpha}
+        step1Pulse={pulseWave(frame, step1F, 30)}
+        step2Pulse={pulseWave(frame, step2F + 8, 30)}
+      />
+
+      {/* Lower bedside encounter (exact coordinates carried across s06a -> s06b -> s06c -> s07) */}
+      <PortraitCard
+        poses={[{ src: "clinician_seated.png", atFrame: 0 }]}
+        x={110}
+        y={396}
+        width={345}
+        height={460}
+        opacity={encounterAlpha}
+        borderColor={frame >= phraseF ? TEAL : BORDER_SUBTLE}
+      />
+
+      <SpeechBubble
+        text="Clear green hills"
+        x={504}
+        y={462}
+        width={474}
+        fontSize={44}
+        borderColor={WHITE}
+        enterAtFrame={phraseF}
+        soundSide="right"
+        soundPulse={phrasePulse}
+      />
+
+      <PortraitCard
+        poses={[{ src: "rehab_person_b_talking.png", atFrame: 0 }]}
+        x={1465}
+        y={396}
+        width={345}
+        height={460}
+        opacity={encounterAlpha}
+        borderColor={BORDER_SUBTLE}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s06b_phrase_landing (1.50 s silent — NO countdown ring!)
+// Calm steady hold so "Clear green hills" lands cleanly before the question.
+// =============================================================================
+const s06b_phrase_landing: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SceneHeader text="Echoing a new phrase aloud" />
+      <EchoTwoStepStrip />
+
+      <PortraitCard
+        poses={[{ src: "clinician_seated.png", atFrame: 0 }]}
+        x={110}
+        y={396}
+        width={345}
+        height={460}
+        borderColor={TEAL}
+      />
+      <SpeechBubble
+        text="Clear green hills"
+        x={504}
+        y={462}
+        width={474}
+        fontSize={44}
+        borderColor={WHITE}
+        animateEnter={false}
+        soundSide="right"
+      />
+      <PortraitCard
+        poses={[{ src: "rehab_person_b_talking.png", atFrame: 0 }]}
+        x={1465}
+        y={396}
+        width={345}
+        height={460}
+        borderColor={BORDER_SUBTLE}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s06c_echo_prompt (9.70 s)
+// Move 1: Two small MUTED SLATE reminder chips beside Person B ("Smooth own speech",
+//   "Missed key request").
+// Move 2: Reveal two equal-weight CRISP WHITE choice pills ("Easy to repeat" /
+//   "Hard to repeat") + prime unnumbered circular countdown ring between them.
+// =============================================================================
+const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  borderColor?: string;
+  textColor?: string;
+  bgTint?: string;
+  opacity?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  pulse?: number;
+  pulseColor?: string;
+}> = ({
+  text,
+  x,
+  y,
+  width,
+  borderColor = WHITE,
+  textColor = WHITE,
+  bgTint = "rgba(248, 250, 252, 0.06)",
+  opacity = 1,
+  enterAtFrame = 0,
+  animateEnter = true,
+  pulse = 0,
+  pulseColor = WHITE,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height: 102,
+        opacity: eff,
+        transform: animateEnter ? `translateY(${lerp(10, 0, easeOutCubic(t))}px)` : undefined,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3.5px solid ${pulse > 0.05 ? pulseColor : borderColor}`,
+        borderRadius: 999,
+        boxShadow:
+          pulse > 0.04
+            ? `0 0 ${Math.round(30 * pulse)}px ${pulseColor}`
+            : "0 10px 24px rgba(0, 0, 0, 0.30)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: 44,
+        fontWeight: FONT.weight.bold,
+        color: textColor,
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+const s06c_echo_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const smoothF = at("speaks smoothly"); // ~0.92s
+  const missedF = at("missed the request"); // ~2.90s
+  const easyF = at("easy"); // ~7.12s
+  const hardF = at("hard"); // ~8.72s
+
+  const chip1Alpha = fadeIn(frame, smoothF, 10);
+  const chip2Alpha = fadeIn(frame, missedF, 10);
+  const ringPrimeAlpha = fadeIn(frame, Math.max(0, hardF - 6), 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SceneHeader text="Echoing a new phrase aloud" />
+      <EchoTwoStepStrip />
+
+      <PortraitCard
+        poses={[{ src: "clinician_seated.png", atFrame: 0 }]}
+        x={110}
+        y={396}
+        width={345}
+        height={460}
+        borderColor={BORDER_SUBTLE}
+      />
+      <SpeechBubble
+        text="Clear green hills"
+        x={504}
+        y={462}
+        width={474}
+        fontSize={44}
+        borderColor={WHITE}
+        animateEnter={false}
+        soundSide="right"
+      />
+      <PortraitCard
+        poses={[{ src: "rehab_person_b_talking.png", atFrame: 0 }]}
+        x={1465}
+        y={396}
+        width={345}
+        height={460}
+        borderColor={BORDER_SUBTLE}
+      />
+
+      {/* Two compact MUTED SLATE reminder chips beside Person B */}
+      {chip1Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1004,
+            top: 620,
+            width: 432,
+            opacity: chip1Alpha,
+            backgroundColor: CARD_BG,
+            border: `2px solid ${MUTED_DIM}`,
+            borderRadius: 14,
+            padding: "12px 22px",
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: MUTED_INK,
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          Smooth own speech
+        </div>
+      ) : null}
+
+      {chip2Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1004,
+            top: 710,
+            width: 432,
+            opacity: chip2Alpha,
+            backgroundColor: CARD_BG,
+            border: `2px solid ${MUTED_DIM}`,
+            borderRadius: 14,
+            padding: "12px 22px",
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: MUTED_INK,
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          Missed key request
+        </div>
+      ) : null}
+
+      {/* Two equal-weight CRISP WHITE choice pills along bottom band */}
+      <ChoicePill text="Easy to repeat" x={330} y={896} width={520} enterAtFrame={easyF} />
+      <ChoicePill text="Hard to repeat" x={1070} y={896} width={520} enterAtFrame={Math.max(0, hardF - 6)} />
+
+      {/* Primed unnumbered circular countdown ring track centered between pills */}
+      {ringPrimeAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 916,
+            top: 903,
+            width: 88,
+            height: 88,
+            opacity: ringPrimeAlpha,
+          }}
+        >
+          <svg width={88} height={88} viewBox="0 0 88 88">
+            <circle
+              cx={44}
+              cy={44}
+              r={38}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.28)"
+              strokeWidth={6}
+            />
+          </svg>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s07_hold1_silent (5.00 s silent viewer commit hold)
+// 100% STILL frame with identical visual weight on both choice pills while the
+// unnumbered CRISP WHITE circular countdown ring sweeps one full circle.
+// =============================================================================
+const s07_hold1_silent: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SceneHeader text="Echoing a new phrase aloud" />
+      <EchoTwoStepStrip />
+
+      <PortraitCard
+        poses={[{ src: "clinician_seated.png", atFrame: 0 }]}
+        x={110}
+        y={396}
+        width={345}
+        height={460}
+        borderColor={BORDER_SUBTLE}
+      />
+      <SpeechBubble
+        text="Clear green hills"
+        x={504}
+        y={462}
+        width={474}
+        fontSize={44}
+        borderColor={WHITE}
+        animateEnter={false}
+        soundSide="right"
+      />
+      <PortraitCard
+        poses={[{ src: "rehab_person_b_talking.png", atFrame: 0 }]}
+        x={1465}
+        y={396}
+        width={345}
+        height={460}
+        borderColor={BORDER_SUBTLE}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1004,
+          top: 620,
+          width: 432,
+          backgroundColor: CARD_BG,
+          border: `2px solid ${MUTED_DIM}`,
+          borderRadius: 14,
+          padding: "12px 22px",
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: MUTED_INK,
+          textAlign: "center",
+          boxSizing: "border-box",
+        }}
+      >
+        Smooth own speech
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1004,
+          top: 710,
+          width: 432,
+          backgroundColor: CARD_BG,
+          border: `2px solid ${MUTED_DIM}`,
+          borderRadius: 14,
+          padding: "12px 22px",
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: MUTED_INK,
+          textAlign: "center",
+          boxSizing: "border-box",
+        }}
+      >
+        Missed key request
+      </div>
+
+      <ChoicePill text="Easy to repeat" x={330} y={896} width={520} animateEnter={false} />
+      <ChoicePill text="Hard to repeat" x={1070} y={896} width={520} animateEnter={false} />
+
+      <CountdownRing
+        durationSec={5.0}
+        startFrame={0}
+        x={916}
+        y={903}
+        size={88}
+        strokeWidth={6}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.28)"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s08a_echo_attempt (18.65 s)
+// Countdown ring clears at 0.0s; two-step strip remains 100% intact.
+// Move 1: Person B -> Pose B (puzzled) + halting bubble "Clean... gray... near halls."
+//   Highlight "Hard to repeat" in SOFT CORAL, dim "Easy to repeat".
+// Move 2: Respectful white outline pulse on "Easy to repeat" without un-highlighting Hard.
+// Move 3: Emphasize "Hard to repeat" and clear bedside portraits downward for s08b grid.
+// =============================================================================
+const s08a_echo_attempt: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const cleanF = at("clean"); // ~4.54s
+  const grayF = at("gray"); // ~6.22s
+  const nearF = at("near halls"); // ~7.72s
+  const ifEasyF = at("If you picked easy"); // ~9.28s
+  const ifHardF = at("If you picked hard"); // ~14.44s
+
+  const revealT = easeInOutCubic(progress(frame, nearF, 14));
+  const easyRespectPulse = pulseWave(frame, ifEasyF, 48);
+  const hardConfirmPulse = pulseWave(frame, ifHardF, 44);
+
+  // Clear bedside encounter smoothly in final ~1.4s to open stage for s08b comparison grid
+  const clearStart = Math.max(ifHardF + 56, durationInFrames - 44);
+  const clearOut = fadeOut(frame, clearStart, 22);
+
+  const attemptBubbleAlpha = fadeIn(frame, Math.max(0, cleanF - 14), 10) * clearOut;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SceneHeader text="Echoing a new phrase aloud" />
+      <EchoTwoStepStrip />
+
+      {/* Clinician + original phrase softly dimmed as bedside context */}
+      <PortraitCard
+        poses={[{ src: "clinician_seated.png", atFrame: 0 }]}
+        x={110}
+        y={396}
+        width={345}
+        height={460}
+        opacity={0.55 * clearOut}
+        borderColor={BORDER_SUBTLE}
+      />
+      <SpeechBubble
+        text="Clear green hills"
+        x={504}
+        y={434}
+        width={474}
+        fontSize={42}
+        borderColor={MUTED}
+        animateEnter={false}
+        opacity={0.55 * clearOut}
+      />
+
+      {/* Person B transitions immediately to Pose B (puzzled / struggling to echo) */}
+      <PortraitCard
+        poses={[
+          { src: "rehab_person_b_talking.png", atFrame: 0 },
+          { src: "rehab_person_b_puzzled.png", atFrame: 4 },
+        ]}
+        x={1465}
+        y={396}
+        width={345}
+        height={460}
+        opacity={clearOut}
+        borderColor={revealT > 0.2 ? CORAL : BORDER_SUBTLE}
+      />
+
+      {/* Person B's halting jumbled echo bubble built word-by-word on cues */}
+      {attemptBubbleAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 856,
+            top: 618,
+            width: 576,
+            opacity: attemptBubbleAlpha,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${revealT > 0.2 ? CORAL : WHITE}`,
+            borderRadius: 20,
+            padding: "22px 26px",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            display: "flex",
+            justifyContent: "center",
+            gap: 14,
+            boxSizing: "border-box",
+          }}
+        >
+          <span style={{ opacity: fadeIn(frame, cleanF, 6) }}>Clean…</span>
+          <span style={{ opacity: fadeIn(frame, grayF, 6) }}>gray…</span>
+          <span style={{ opacity: fadeIn(frame, nearF, 6) }}>near halls.</span>
+        </div>
+      ) : null}
+
+      {/* Bottom choice pills: Easy dims (with respectful white outline pulse), Hard highlights in CORAL */}
+      <ChoicePill
+        text="Easy to repeat"
+        x={330}
+        y={896}
+        width={520}
+        animateEnter={false}
+        borderColor={revealT > 0.2 ? MUTED_DIM : WHITE}
+        textColor={revealT > 0.2 ? MUTED : WHITE}
+        bgTint="rgba(100, 116, 139, 0.08)"
+        opacity={lerp(1, 0.62, revealT) + 0.34 * easyRespectPulse}
+        pulse={easyRespectPulse}
+        pulseColor={WHITE}
+      />
+
+      <ChoicePill
+        text="Hard to repeat"
+        x={1070}
+        y={896}
+        width={520}
+        animateEnter={false}
+        borderColor={revealT > 0.1 ? CORAL : WHITE}
+        textColor={revealT > 0.1 ? WHITE : WHITE}
+        bgTint={revealT > 0.1 ? CORAL_SOFT : "rgba(248, 250, 252, 0.06)"}
+        pulse={Math.max(revealT * 0.45, hardConfirmPulse)}
+        pulseColor={CORAL}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s08b_profile_payoff (16.55 s) — Key Graphic 3 (Payoff Grid)
+// Intact two-step strip across upper band (NEVER marking a broken step).
+// Move 1 (0..6.46s): Pulse TEAL step then CORAL step while compact two-column
+//   comparison grid appears ALL AT ONCE below with rows 1-2 in quiet MUTED SLATE.
+// Move 2 (6.46..16.55s, ~10.1s steady hold): Illuminate BOTH Row 3 cells
+//   ("Struggles to echo" under Person B AND Person A) TOGETHER in paired CORAL.
+// =============================================================================
+const s08b_profile_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const step1F = at("processing incoming sounds"); // ~1.46s
+  const step2F = at("turning them into speech movements"); // ~3.68s
+  const bothF = at("In both clinical profiles"); // ~6.46s
+
+  const gridAlpha = fadeIn(frame, 4, 14);
+  const pairedT = easeOutCubic(progress(frame, bothF, 14));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SceneHeader text="Echoing a new phrase aloud" />
+      <EchoTwoStepStrip
+        step1Pulse={pulseWave(frame, step1F, 34)}
+        step2Pulse={pulseWave(frame, step2F, 34)}
+      />
+
+      {/* Two-column comparison grid entering ALL AT ONCE below the intact two-step strip */}
+      {gridAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 414,
+            width: FRAME.safeWidth,
+            opacity: gridAlpha,
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Header row */}
+          <div style={{ display: "grid", gridTemplateColumns: "560px 1fr 1fr", gap: 18 }}>
+            <div />
+            <div
+              style={{
+                textAlign: "center",
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                paddingBottom: 6,
+              }}
+            >
+              Person B
+            </div>
+            <div
+              style={{
+                textAlign: "center",
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                paddingBottom: 6,
+              }}
+            >
+              Person A
+            </div>
+          </div>
+
+          {/* Row 1: Quiet muted slate context */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "560px 1fr 1fr",
+              gap: 18,
+              alignItems: "stretch",
+            }}
+          >
+            <div
+              style={{
+                backgroundColor: CARD_SURFACE,
+                border: `2px solid ${BORDER_SUBTLE}`,
+                borderRadius: 16,
+                padding: "24px 26px",
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: MUTED_INK,
+                display: "flex",
+                alignItems: "center",
+              }}
+            >
+              Saying your own words
+            </div>
+            <div
+              style={{
+                backgroundColor: CARD_BG,
+                border: `2px solid ${BORDER_SUBTLE}`,
+                borderRadius: 16,
+                padding: "24px 22px",
+                fontSize: 40,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                textAlign: "center",
+              }}
+            >
+              Smooth
+            </div>
+            <div
+              style={{
+                backgroundColor: CARD_BG,
+                border: `2px solid ${BORDER_SUBTLE}`,
+                borderRadius: 16,
+                padding: "24px 22px",
+                fontSize: 40,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                textAlign: "center",
+              }}
+            >
+              Halting
+            </div>
+          </div>
+
+          {/* Row 2: Quiet muted slate context */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "560px 1fr 1fr",
+              gap: 18,
+              alignItems: "stretch",
+            }}
+          >
+            <div
+              style={{
+                backgroundColor: CARD_SURFACE,
+                border: `2px solid ${BORDER_SUBTLE}`,
+                borderRadius: 16,
+                padding: "24px 26px",
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: MUTED_INK,
+                display: "flex",
+                alignItems: "center",
+              }}
+            >
+              Understanding speech
+            </div>
+            <div
+              style={{
+                backgroundColor: CARD_BG,
+                border: `2px solid ${BORDER_SUBTLE}`,
+                borderRadius: 16,
+                padding: "24px 22px",
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                textAlign: "center",
+              }}
+            >
+              Trouble understanding
+            </div>
+            <div
+              style={{
+                backgroundColor: CARD_BG,
+                border: `2px solid ${BORDER_SUBTLE}`,
+                borderRadius: 16,
+                padding: "24px 22px",
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                textAlign: "center",
+              }}
+            >
+              Understands simple request
+            </div>
+          </div>
+
+          {/* Row 3: Shared payoff illuminated TOGETHER in crisp paired SOFT CORAL highlight */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "560px 1fr 1fr",
+              gap: 18,
+              alignItems: "stretch",
+            }}
+          >
+            <div
+              style={{
+                backgroundColor: CARD_SURFACE,
+                border: `2.5px solid ${pairedT > 0.1 ? CORAL : BORDER_SUBTLE}`,
+                borderRadius: 16,
+                padding: "28px 26px",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                display: "flex",
+                alignItems: "center",
+              }}
+            >
+              Echoing a new phrase aloud
+            </div>
+
+            {[0, 1].map((col) => (
+              <div
+                key={col}
+                style={{
+                  backgroundColor: CARD_BG,
+                  backgroundImage:
+                    pairedT > 0.05
+                      ? `linear-gradient(0deg, rgba(251, 113, 133, ${(0.24 * pairedT).toFixed(3)}), rgba(251, 113, 133, ${(0.24 * pairedT).toFixed(3)}))`
+                      : undefined,
+                  border: `3.5px solid ${pairedT > 0.05 ? CORAL : BORDER_SUBTLE}`,
+                  borderRadius: 16,
+                  padding: "28px 22px",
+                  boxShadow:
+                    pairedT > 0.1
+                      ? `0 0 ${Math.round(24 * pairedT)}px rgba(251, 113, 133, 0.36)`
+                      : undefined,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  textAlign: "center",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 44,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    opacity: pairedT,
+                    transform: `scale(${lerp(0.95, 1, pairedT)})`,
+                  }}
+                >
+                  Struggles to echo
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s09_honest_limit (13.35 s)
+// Return to flat schematic brain with distinct WARM GOLD ventral and SOFT CORAL
+// dorsal traces kept cleanly separate.
+// Move 1: Caption line 1 "Working model · illustrative profiles".
+// Move 2: Single soft translucent NEUTRAL SLATE-GREY (#94A3B8) injury overlay
+//   sweeping across the schematic border while gold & coral traces stay distinct,
+//   plus caption line 2 "Real strokes can cross borders".
+// =============================================================================
+const s09_honest_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const workingF = at("this diagram is a working model"); // ~4.30s
+  const realStrokesF = at("Real strokes can cross"); // ~7.40s
+
+  const cap1Alpha = fadeIn(frame, 10, 12);
+  const cap1Pulse = pulseWave(frame, workingF, 28);
+  const injuryT = easeInOutCubic(progress(frame, realStrokesF, 34));
+  const cap2Alpha = fadeIn(frame, realStrokesF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerTag text="Schematic · Working model" />
+
+      <DualStreamBrain
+        x={96}
+        y={144}
+        sideWidth={740}
+        sideHeight={505}
+        showTopBack
+        topBackX={876}
+        topBackY={174}
+        topBackWidth={350}
+        topBackHeight={332}
+        soundAlpha={1}
+        ventralDraw={1}
+        ventralOpacity={1}
+        keyIconAlpha={0.92}
+        dorsalDraw={1}
+        dorsalOpacity={1}
+        speakIconAlpha={0.92}
+        neutralInjuryT={injuryT}
+      />
+
+      {/* Separate stacked two-row route legend cleanly decoupled from Left/Right labels */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1278,
+          top: 248,
+          width: 546,
+          display: "flex",
+          flexDirection: "column",
+          gap: 22,
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${GOLD_SOFT}, ${GOLD_SOFT})`,
+            border: `2.5px solid ${GOLD}`,
+            borderRadius: 18,
+            padding: "16px 24px",
+            textAlign: "left",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: GOLD,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          <span>Ventral</span>
+          <span style={{ color: MUTED_INK, fontWeight: FONT.weight.medium }}> · both sides</span>
+        </div>
+        <div
+          style={{
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${CORAL_SOFT}, ${CORAL_SOFT})`,
+            border: `2.5px solid ${CORAL}`,
+            borderRadius: 18,
+            padding: "16px 24px",
+            textAlign: "left",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          <span>Dorsal</span>
+          <span style={{ color: MUTED_INK, fontWeight: FONT.weight.medium }}> · mostly left</span>
+        </div>
+      </div>
+
+      {/* Caption line 1 along lower band */}
+      {cap1Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 360,
+            width: 1200,
+            top: 760,
+            opacity: cap1Alpha,
+            textAlign: "center",
+            backgroundColor: CARD_BG,
+            border: `2.5px solid ${cap1Pulse > 0.1 ? WHITE : BORDER_SUBTLE}`,
+            borderRadius: 16,
+            padding: "16px 32px",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Working model · illustrative profiles
+        </div>
+      ) : null}
+
+      {/* Caption line 2 directly below line 1 */}
+      {cap2Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 360,
+            width: 1200,
+            top: 866,
+            opacity: cap2Alpha,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(cap2Alpha))}px)`,
+            textAlign: "center",
+            backgroundColor: "rgba(148, 163, 184, 0.18)",
+            border: `3px solid ${NEUTRAL_INJURY}`,
+            borderRadius: 16,
+            padding: "16px 32px",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Real strokes can cross borders
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 14: s10_close (13.075 s)
+// Left two-thirds: Clean split bedside desk portraits (Person A Pose A + Person B Pose A).
+// Right third: Compact two-route schematic brain icon ("Working model").
+// Move 2: Brightly illuminate WARM GOLD ventral path + card.
+// Move 3: Keep ventral softly lit while brightly illuminating SOFT CORAL dorsal path + card.
+// =============================================================================
+const s10_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const divideF = at("two roots divide"); // ~4.14s
+  const ventralF = at("The ventral stream"); // ~6.68s
+  const dorsalF = at("while the dorsal stream"); // ~9.60s
+
+  const baseRoutesDraw = easeInOutCubic(progress(frame, divideF, 24));
+  const ventralBright = easeOutCubic(progress(frame, ventralF, 14));
+  const dorsalBright = easeOutCubic(progress(frame, dorsalF, 14));
+
+  const ventralOpacity =
+    dorsalBright > 0.05
+      ? lerp(1, 0.56, dorsalBright)
+      : lerp(0.45, 1, ventralBright);
+  const dorsalOpacity =
+    dorsalBright > 0.05
+      ? lerp(0.32, 1, dorsalBright)
+      : lerp(0.45, 0.28, ventralBright);
+
+  const ventralCardAlpha = fadeIn(frame, ventralF, 10);
+  const dorsalCardAlpha = fadeIn(frame, dorsalF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerTag text="Illustrative clinical profiles" />
+
+      {/* Left two-thirds: Split bedside desk portraits in neutral borders throughout */}
+      <PortraitCard
+        poses={[{ src: "rehab_person_a_pointing.png", atFrame: 0 }]}
+        x={96}
+        y={170}
+        width={468}
+        height={624}
+        borderColor={BORDER_SUBTLE}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 814,
+          width: 468,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        Person A
+      </div>
+
+      <PortraitCard
+        poses={[{ src: "rehab_person_b_talking.png", atFrame: 0 }]}
+        x={608}
+        y={170}
+        width={468}
+        height={624}
+        borderColor={BORDER_SUBTLE}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 608,
+          top: 814,
+          width: 468,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        Person B
+      </div>
+
+      {/* Subtle divider separating bedside case from right-third schematic model */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1118,
+          top: 148,
+          width: 2,
+          height: 820,
+          backgroundColor: BORDER_SUBTLE,
+        }}
+      />
+
+      {/* Right third: Compact schematic two-route brain icon tagged "Working model" (below Hex) */}
+      <CornerTag text="Working model" x={1156} y={136} />
+
+      <DualStreamBrain
+        x={1164}
+        y={216}
+        sideWidth={636}
+        sideHeight={404}
+        showTopBack={false}
+        showFrontBack={false}
+        soundAlpha={1}
+        ventralDraw={Math.max(baseRoutesDraw, ventralBright)}
+        ventralOpacity={ventralOpacity}
+        keyIconAlpha={ventralBright * (dorsalBright > 0.1 ? 0.65 : 1)}
+        dorsalDraw={Math.max(baseRoutesDraw, dorsalBright)}
+        dorsalOpacity={dorsalOpacity}
+        speakIconAlpha={dorsalBright}
+      />
+
+      {/* Compact WARM GOLD Ventral card */}
+      {ventralCardAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1156,
+            top: 630,
+            width: 668,
+            opacity: ventralCardAlpha * (dorsalBright > 0.1 ? 0.72 : 1),
+            transform: `translateY(${lerp(10, 0, easeOutCubic(ventralCardAlpha))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${GOLD_SOFT}, ${GOLD_SOFT})`,
+            border: `3px solid ${GOLD}`,
+            borderRadius: 18,
+            padding: "16px 24px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: GOLD, lineHeight: 1.15 }}>
+            Ventral
+          </div>
+          <div style={{ fontSize: 38, fontWeight: FONT.weight.medium, color: WHITE, marginTop: 4, lineHeight: 1.2 }}>
+            Sound to meaning · both sides
+          </div>
+        </div>
+      ) : null}
+
+      {/* Compact SOFT CORAL Dorsal card */}
+      {dorsalCardAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1156,
+            top: 794,
+            width: 668,
+            opacity: dorsalCardAlpha,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(dorsalCardAlpha))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${CORAL_SOFT}, ${CORAL_SOFT})`,
+            border: `3px solid ${CORAL}`,
+            borderRadius: 18,
+            padding: "16px 24px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: CORAL, lineHeight: 1.15 }}>
+            Dorsal
+          </div>
+          <div style={{ fontSize: 38, fontWeight: FONT.weight.medium, color: WHITE, marginTop: 4, lineHeight: 1.2 }}>
+            Sound to speech movements · mostly left
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 15: s11_end_card (9.00 s silent — NO countdown ring)
+// Uses shared engine EndCard verbatim so Hex stands on College ("this level")
+// and "STEMhop stemhop.com" sits cleanly in the bottom margin.
+// Phase 1 (0.0..3.0s): Take-home line alone centered.
+// Phase 2 (3.0..9.0s): Exact 6.0s steady hold of 4-rung level strip in TEAL.
+// =============================================================================
+const s11_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        otherLabelMuted
+        initialHeadlineY={400}
+        headlineFontSize={52}
+        headlineMaxWidth={1560}
+        hereFontSize={40}
+        otherFontSize={38}
+        rowPadding="18px 28px 18px 34px"
+        rowGap={16}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+        stripFadeFrames={0}
+        stripTop={240}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02a_person_a,
+  s02b_person_b,
+  s03_define_aphasia,
+  s04_ventral_stream,
+  s05_dorsal_stream,
+  s06a_echo_setup,
+  s06b_phrase_landing,
+  s06c_echo_prompt,
+  s07_hold1_silent,
+  s08a_echo_attempt,
+  s08b_profile_payoff,
+  s09_honest_limit,
+  s10_close,
+  s11_end_card,
+};

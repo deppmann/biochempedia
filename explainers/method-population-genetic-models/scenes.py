@@ -1,938 +1,1696 @@
-"""Population genetics teaching film.
+# =============================================================================
+# COLOUR MAP (one colour per concept for the whole film; no coral/green)
+#   AMBER          = "#F58220"   allele A (warm orange-amber, distinct from GOLD)
+#   TEAL           = "#3FB8C0"   allele a (from bp_style)
+#   WHITE          = "#FFFFFF"   frequency summaries (dashed = predicted, solid = measured)
+#   OFFSPRING_GRAY = "#9AA5B1"   offspring counts & neutral arrows
+#   GOLD           = "#D4A843"   ONLY for level badge active rung, Hex, and level name
+#   TEXT           = bp_style.TEXT  general labels and axes
+#   NO CORAL/RED OR GREEN ANYWHERE.
+#
+# ONE WORLD CARRIED ACROSS THE FILM
+#   A schematic population of AMBER (A) and TEAL (a) beads paired with a
+#   frequency plot (y from 0 / none to 1 / all). The allele bar, Hardy-Weinberg
+#   square, Wright-Fisher replicates, and opening rising AMBER trace carry from
+#   scene to scene in matching colours and positions.
+#
+# PER-SCENE CHANGE & COMPUTATION
+#   s00_g7_hook        Seeded pool of 40 beads updates across 12 generations as
+#                      AMBER rises; computed AMBER trace climbs vertical track;
+#                      '?' chip pops on "or was it luck".
+#   s01_title          Standard TitleCard (silent).
+#   s02_g7_jar         60-bead 50/50 jar; wide scoop (30 beads, seeded draw) and
+#                      two tiny scoops (6 beads each, seeded draws) fill jars;
+#                      share bars computed from the exact beads drawn.
+#   s03_hs_alleles     Hex hops 0->1; jar opens into allele bar (p=0.6, q=0.4);
+#                      labels 'allele', 'p', 'q', 'allele frequency', 'p+q=1',
+#                      and assumptions tag appear on cue.
+#   s04_hs_square      Allele bar copies to top/left edges of HW square; four
+#                      area-proportional tiles fill (p², q², pq, qp -> 2pq).
+#   s05_hs_recount     'aa' dims; white algebra builds step by step; AMBER area
+#                      (AA + halves of Aa, aA) slides into one width-p strip
+#                      matching the reappearing allele bar above.
+#   s06_hs_drift       Square shrinks to 6 diploid pairs (6A, 6a); random gamete
+#                      flashes drop down; unequal parents form next generation;
+#                      computed Wright-Fisher TEAL trace drops to 'none'.
+#   s07_hs_uses        Central A/a bar feeds 3 object icons popping in one per
+#                      clause (pedigree card, map pin, seed packet), then clears.
+#   s08_col_replicates Hex hops 1->2; 6 identical pools become 6 computed WF
+#                      AMBER traces; dashed 'chance prediction' (0.5) & live
+#                      solid 'measured average'; brief selection inset.
+#   s09_col_predict    4 computed WF-bridge paths from 0.5 land at 0.8, 0.2,
+#                      0.6, 0.4 on cue; question card appears.
+#   s10_pause          PredictPause holding s09's exact plot, dots, and question.
+#   s11_col_answer     Arithmetic builds (sum=2, 2/4=0.5); solid white dot at
+#                      0.5; dashed neutral null line; computed ±1 SD binomial
+#                      drift envelope widens; 'not proof' tag appears.
+#   s12_grad_controls  Hex hops 2->3; corner rising trace stays; Beat 1: GRAY
+#                      surviving-offspring bars diverge then level; Beat 2:
+#                      resident + dashed 'migrants' pools mix, bar shifts.
+#   s13_grad_ne        Corner trace stays; left 10-pair head-count pool with
+#                      skewed GRAY arrows & wide WF traces; right smaller ideal
+#                      4-pair pool with equal arrows & matching WF spread.
+#   s14_grad_hw        Corner trace stays; small HW square; dashed predicted vs
+#                      solid measured bars shift uniquely for each of 3 causes.
+#   s15_grad_enabled   Corner trace stays; dashed neutral-null icon feeds 3
+#                      object icons (genetic rescue, stem-cell renewal, genome
+#                      scans for selection), then clears.
+#   s16_close          Corner badge grows into full HopLadder (here=3) beside
+#                      opening rising AMBER trace; rungs fill on cue.
+#   s17_end            Standard EndCard with script.json endLine word for word.
+# =============================================================================
+from bp_parts import *
+from bp_ladder import HopLadder
 
-Gold and teal are A and a. Grey is structure and the neutral reference, white
-is the measured mean, blue is a directional change, and red rejects a hypothesis.
-Purple and green complete the four-color palette for the cell lineage example.
-"""
-from bp_parts import *  # noqa: F403
-from bp_style import EndCard
+# -----------------------------------------------------------------------------
+# Palette & shared constants
+# -----------------------------------------------------------------------------
+AMBER = "#F58220"          # allele A (distinct from GOLD #D4A843)
+OFFSPRING_GRAY = "#9AA5B1" # neutral gray for offspring counts & arrows
+BADGE_LEVELS = ["Grade 7", "High school", "College", "Graduate"]
+P_HW = 0.60                # schematic allele A frequency for HW square (p != q)
+Q_HW = 1.0 - P_HW
 
 
-AMBER = GOLD
-PURPLE = "#B58CD9"
-PANEL = "#273444"
-DARK_AMBER = "#644622"
-DARK_TEAL = "#23565B"
-START = 0.5
-GENERATIONS = 20
+# -----------------------------------------------------------------------------
+# Deterministic population-genetic computations
+# -----------------------------------------------------------------------------
+def hook_trace():
+    """Computed 13-point (gen 0..12) rising AMBER frequency path (fixed seed)."""
+    rng = np.random.default_rng(7)
+    n2 = 30
+    for _ in range(50):
+        k = 8  # start ~0.27
+        vals = [k / n2]
+        for _ in range(12):
+            # Mild upward bias illustrating an allele growing common (drift or selection?)
+            p_eff = min(0.98, vals[-1] * 1.24 / (vals[-1] * 1.24 + (1.0 - vals[-1])))
+            k = int(rng.binomial(n2, p_eff))
+            vals.append(k / n2)
+        if vals[-1] >= 0.78 and vals[6] > vals[0] + 0.12:
+            return np.array(vals, dtype=float)
+    return np.linspace(0.27, 0.83, 13)
 
 
-def point(x, y):
-    return np.array([x, y, 0.0])
-
-
-def plate(w, h, x, y, color=PANEL, stroke=0, opacity=1):
-    return RoundedRectangle(width=w, height=h, corner_radius=0.22,
-                            stroke_color=GREY, stroke_width=stroke,
-                            fill_color=color, fill_opacity=opacity).move_to(point(x, y))
-
-
-def bead(x, y, color, radius=0.24):
-    return Dot(point(x, y), radius=radius, color=color, stroke_color=BG, stroke_width=1.5)
-
-
-def heading(words, x=0, y=3.22, color=TEXT, size=38, width=10):
-    return fit_text(words, max_w=width, size=size, min_size=28,
-                    color=color, weight=BOLD).move_to(point(x, y))
-
-
-def label(words, x, y, color=TEXT, size=32):
-    return T(words, size, color).move_to(point(x, y))
-
-
-def sway(dots, amp=0.14, speed=2.0):
-    for i, dot in enumerate(dots):
-        bob(dot, amp=amp, speed=speed, seed=i)
-
-
-def paths(seed, n=8, gene_flow=0):
-    """Wright–Fisher sampling of 2N copies, optionally after mixing in migrants."""
+def wf_traces(n_rep=6, n_gens=20, two_n=24, p0=0.5, sel=0.0, seed=7):
+    """Exact Wright-Fisher binomial simulation. Returns shape (n_rep, n_gens + 1)."""
     rng = np.random.default_rng(seed)
-    samples = np.full((n, GENERATIONS + 1), START)
-    for g in range(GENERATIONS):
-        probability = samples[:, g] * (1 - gene_flow) + 0.90 * gene_flow
-        samples[:, g + 1] = rng.binomial(24, probability) / 24
-    return samples
+    out = np.zeros((n_rep, n_gens + 1), dtype=float)
+    out[:, 0] = p0
+    for g in range(1, n_gens + 1):
+        p = out[:, g - 1]
+        if sel != 0.0:
+            w_p = p * (1.0 + sel)
+            p = np.clip(w_p / (w_p + (1.0 - p)), 0.0, 1.0)
+        out[:, g] = rng.binomial(two_n, p) / two_n
+    return out
 
 
-# Seed 23 supplies the neutral ensemble used throughout the film.
-NEUTRAL = paths(23)
-FLOW = paths(23, gene_flow=0.22)
-RISING = int(np.argmax(NEUTRAL[:, -1]))
-
-# Each row is a chosen, possible history under the same sampling rule. The
-# two-example ending of the sampling scene pairs an increase with a loss.
-def small_pool_history():
-    rng = np.random.default_rng(5899)
-    copies = [6]
-    for _ in range(8):
-        copies.append(rng.binomial(12, copies[-1] / 12))
-    return np.array(copies) / 12
+def wf_vanish_trace(n_gens=12, two_n=12, p0=0.5):
+    """Find a deterministic Wright-Fisher path where TEAL frequency hits 0 ('none')."""
+    for seed in range(1, 200):
+        tr = wf_traces(n_rep=1, n_gens=n_gens, two_n=two_n, p0=p0, seed=seed)[0]
+        if tr[-1] == 0.0 and tr[1] > 0.0 and tr[n_gens // 2] > 0.0 and tr[n_gens - 2] > 0.0:
+            return tr
+    return np.linspace(p0, 0.0, n_gens + 1)
 
 
-SMALL_POOL = small_pool_history()
+def bridge_path(start, end, n_gens=12, seed=42, spread=0.08):
+    """Seeded random walk constrained to start at `start` and end at `end` in [0, 1]."""
+    rng = np.random.default_rng(seed)
+    steps = rng.normal(0.0, spread, size=n_gens)
+    walk = np.concatenate([[0.0], np.cumsum(steps)])
+    t = np.linspace(0.0, 1.0, n_gens + 1)
+    path = start + t * (end - start) + (walk - t * walk[-1])
+    path = np.clip(path, 0.04, 0.96)
+    path[0] = start
+    path[-1] = end
+    return path
 
 
-def curve(plot, series, color, width, opacity=1):
-    x = np.arange(len(series))
-    return plot.curve(lambda t: np.interp(t, x, series), x0=0, x1=x[-1],
-                      n=len(x), color=color, width=width, opacity=opacity)
+def predict_paths():
+    """The four illustrative AMBER paths for s09, s10, s11."""
+    specs = [(0.8, 101), (0.2, 202), (0.6, 303), (0.4, 404)]
+    return [(end, bridge_path(0.5, end, n_gens=12, seed=sd, spread=0.065)) for end, sd in specs]
 
 
-def frequency_axis():
-    return Plot(box=(0.7, 6.05, -2.05, 2.33), xr=(0, GENERATIONS), yr=(0, 1),
-                yticks=[0, 1], xlabel="Generations", size=29, label_size=29,
-                color=TEXT)
+def wf_sd_band(p0=0.5, two_n=16, n_gens=12):
+    """Computed theoretical Wright-Fisher ±1 SD envelope around p0."""
+    ts = np.arange(n_gens + 1, dtype=float)
+    var = p0 * (1.0 - p0) * (1.0 - (1.0 - 1.0 / two_n) ** ts)
+    return np.sqrt(var)
 
 
-def frequency_stage():
-    return VGroup(plate(6.25, 5.7, 3.35, 0.03),
-                  heading("A frequency", 3.36, 2.66, AMBER, size=30))
+# -----------------------------------------------------------------------------
+# Level badge helper (TASK.md: inside x -6.3..-3.6, y 1.7..3.5, GOLD name 32pt)
+# -----------------------------------------------------------------------------
+def level_badge(level_index):
+    """Mini hop ladder at top-left: 4 rungs, current rung in GOLD, Hex standing on it."""
+    x_mid = -6.02
+    half = 0.20
+    y_bot = 1.98
+    spacing = 0.30
+    y_top = y_bot + 3 * spacing
+    rung_y = lambda i: y_bot + i * spacing
+
+    rails = VGroup(
+        Line([x_mid - half, y_bot - 0.16, 0], [x_mid - half, y_top + 0.42, 0], color=TEXT, stroke_width=3.2),
+        Line([x_mid + half, y_bot - 0.16, 0], [x_mid + half, y_top + 0.42, 0], color=TEXT, stroke_width=3.2),
+    )
+    rungs = VGroup(*[
+        Line([x_mid - half, rung_y(i), 0], [x_mid + half, rung_y(i), 0], color=TEXT, stroke_width=4.0)
+        for i in range(4)
+    ])
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
+        m.layout_ok = True
+
+    gold_bar = Line([x_mid - half * 0.85, rung_y(level_index), 0],
+                    [x_mid + half * 0.85, rung_y(level_index), 0],
+                    color=GOLD, stroke_width=5.0)
+    gold_bar.layout_ok = True
+
+    hx = hex_mascot(0.36)
+    hx.move_to([x_mid, rung_y(level_index) + hx.height / 2 + 0.03, 0])
+    hx.layout_ok = True
+
+    label = T(BADGE_LEVELS[level_index], size=32, color=GOLD, weight=BOLD)
+    label.move_to([x_mid + half + 0.18, (y_bot + y_top) / 2 + 0.05, 0], aligned_edge=LEFT)
+
+    g = VGroup(rails, rungs, gold_bar, hx, label)
+    g.rails = rails
+    g.rungs = rungs
+    g.gold = gold_bar
+    g.hex = hx
+    g.label = label
+    g.rung_y = rung_y
+    g.x_mid = x_mid
+    g.half = half
+    return g
 
 
-def large_pool(frequency):
-    rng = np.random.default_rng(20)
+def hop_badge(scene, badge, to_index, run_time=0.6):
+    """Hop Hex up one rung, move the gold bar, swap the level name, subtle pulse."""
+    target_y = badge.rung_y(to_index)
+    target_hex = np.array([badge.x_mid, target_y + badge.hex.height / 2 + 0.03, 0.0])
+    new_lab = T(BADGE_LEVELS[to_index], size=32, color=GOLD, weight=BOLD)
+    new_lab.move_to(badge.label.get_left(), aligned_edge=LEFT)
+
+    scene.play(
+        badge.hex.animate(path_arc=-1.0).move_to(target_hex),
+        badge.gold.animate.move_to([badge.x_mid, target_y, 0]),
+        swap(badge.label, new_lab, run_time=run_time),
+        run_time=run_time,
+    )
+    badge.label = new_lab
+    badge.submobjects[4] = new_lab
+    scene.play(
+        badge.animate.scale(1.12, about_point=badge.get_left()),
+        rate_func=there_and_back,
+        run_time=0.22,
+    )
+
+
+# -----------------------------------------------------------------------------
+# Shared visual builders
+# -----------------------------------------------------------------------------
+def bead_grid(n_amber, n_total, cols=8, radius=0.14, buff=0.08, seed=7, center=ORIGIN):
+    """Return a VGroup of shuffled AMBER and TEAL beads (fixed seed)."""
+    rng = np.random.default_rng(seed)
+    colors = [AMBER] * n_amber + [TEAL] * (n_total - n_amber)
+    rng.shuffle(colors)
+    beads = VGroup(*[
+        Dot(radius=radius, color=c, stroke_color=BG, stroke_width=1.2)
+        for c in colors
+    ])
+    rows = int(np.ceil(n_total / cols))
+    beads.arrange_in_grid(rows=rows, cols=cols, buff=buff).move_to(center)
+    return beads
+
+
+def jar_outline(width, height, center=ORIGIN):
+    """Simple open-topped glass jar outline with rim."""
+    cx, cy = center[0], center[1]
+    hw, hh = width / 2.0, height / 2.0
+    body = VMobject(stroke_color=TEXT, stroke_width=3.2, fill_color=BG, fill_opacity=0.25)
+    body.set_points_as_corners([
+        [cx - hw, cy + hh, 0],
+        [cx - hw, cy - hh + 0.18, 0],
+        [cx - hw + 0.16, cy - hh, 0],
+        [cx + hw - 0.16, cy - hh, 0],
+        [cx + hw, cy - hh + 0.18, 0],
+        [cx + hw, cy + hh, 0],
+    ])
+    rim = Line([cx - hw - 0.1, cy + hh, 0], [cx + hw + 0.1, cy + hh, 0], color=TEXT, stroke_width=4.0)
+    return VGroup(body, rim)
+
+
+def share_bar(frac_amber, width=2.4, height=0.34, center=ORIGIN, show_mid=True):
+    """Horizontal share bar whose AMBER segment width exactly equals frac_amber * width."""
+    bg = Rectangle(width=width, height=height, stroke_color=TEXT, stroke_width=2.0, fill_opacity=0.0).move_to(center)
+    w_a = max(0.02, width * frac_amber)
+    w_t = max(0.02, width * (1.0 - frac_amber))
+    seg_a = Rectangle(width=w_a, height=height, stroke_width=0, fill_color=AMBER, fill_opacity=0.95)
+    seg_t = Rectangle(width=w_t, height=height, stroke_width=0, fill_color=TEAL, fill_opacity=0.95)
+    seg_a.move_to([bg.get_left()[0] + w_a / 2, center[1], 0])
+    seg_t.move_to([bg.get_right()[0] - w_t / 2, center[1], 0])
+    g = VGroup(seg_a, seg_t, bg)
+    if show_mid:
+        mid = DashedLine([center[0], center[1] - height * 0.72, 0],
+                         [center[0], center[1] + height * 0.72, 0],
+                         color=WHITE, stroke_width=2.5, dash_length=0.08)
+        g.add(mid)
+    return g
+
+
+def hw_square(side=3.6, center=ORIGIN, p=P_HW):
+    """Build the area-proportional Hardy-Weinberg square with striped Aa/aA tiles."""
+    q = 1.0 - p
+    cx, cy = center[0], center[1]
+    x0, y0 = cx - side / 2, cy - side / 2
+    wp, wq = side * p, side * q
+
+    # AA (top-left): p x p
+    aa_big = Rectangle(width=wp, height=wp, fill_color=AMBER, fill_opacity=0.88,
+                       stroke_color=TEXT, stroke_width=2.5)
+    aa_big.move_to([x0 + wp / 2, y0 + wq + wp / 2, 0])
+
+    # aa (bottom-right): q x q
+    aa_sml = Rectangle(width=wq, height=wq, fill_color=TEAL, fill_opacity=0.88,
+                       stroke_color=TEXT, stroke_width=2.5)
+    aa_sml.move_to([x0 + wp + wq / 2, y0 + wq / 2, 0])
+
+    def striped_tile(w, h, pos):
+        """Alternating AMBER and TEAL diagonal/vertical stripes inside a tile."""
+        n_stripes = 6
+        sw = w / n_stripes
+        strips = VGroup()
+        for i in range(n_stripes):
+            c = AMBER if i % 2 == 0 else TEAL
+            r = Rectangle(width=sw, height=h, stroke_width=0, fill_color=c, fill_opacity=0.86)
+            r.move_to([pos[0] - w / 2 + (i + 0.5) * sw, pos[1], 0])
+            strips.add(r)
+        border = Rectangle(width=w, height=h, stroke_color=TEXT, stroke_width=2.5, fill_opacity=0.0).move_to(pos)
+        return VGroup(strips, border)
+
+    # Aa (top-right): width q, height p
+    het_tr = striped_tile(wq, wp, [x0 + wp + wq / 2, y0 + wq + wp / 2, 0])
+    # aA (bottom-left): width p, height q
+    het_bl = striped_tile(wp, wq, [x0 + wp / 2, y0 + wq / 2, 0])
+
+    # Top bar (sperm) and Left bar (eggs)
+    bar_t = 0.38 if side >= 3.0 else 0.34
+    gap = 0.14
+    top_a = Rectangle(width=wp, height=bar_t, fill_color=AMBER, fill_opacity=0.95, stroke_color=TEXT, stroke_width=2)
+    top_a.move_to([x0 + wp / 2, y0 + side + gap + bar_t / 2, 0])
+    top_q = Rectangle(width=wq, height=bar_t, fill_color=TEAL, fill_opacity=0.95, stroke_color=TEXT, stroke_width=2)
+    top_q.move_to([x0 + wp + wq / 2, y0 + side + gap + bar_t / 2, 0])
+
+    left_a = Rectangle(width=bar_t, height=wp, fill_color=AMBER, fill_opacity=0.95, stroke_color=TEXT, stroke_width=2)
+    left_a.move_to([x0 - gap - bar_t / 2, y0 + wq + wp / 2, 0])
+    left_q = Rectangle(width=bar_t, height=wq, fill_color=TEAL, fill_opacity=0.95, stroke_color=TEXT, stroke_width=2)
+    left_q.move_to([x0 - gap - bar_t / 2, y0 + wq / 2, 0])
+
+    lbl_sz = 24 if side >= 3.0 else 22
+    top_labels = VGroup(
+        T("A", lbl_sz, BG, weight=BOLD).move_to(top_a),
+        T("a", lbl_sz, BG, weight=BOLD).move_to(top_q),
+    )
+    left_labels = VGroup(
+        T("A", lbl_sz, BG, weight=BOLD).move_to(left_a),
+        T("a", lbl_sz, BG, weight=BOLD).move_to(left_q),
+    )
+
+    g = VGroup()
+    g.aa_big = aa_big
+    g.aa_sml = aa_sml
+    g.het_tr = het_tr
+    g.het_bl = het_bl
+    g.top_bar = VGroup(top_a, top_q, top_labels)
+    g.left_bar = VGroup(left_a, left_q, left_labels)
+    g.top_a, g.top_q = top_a, top_q
+    g.left_a, g.left_q = left_a, left_q
+    g.x0, g.y0, g.side, g.wp, g.wq = x0, y0, side, wp, wq
+    return g
+
+
+def grad_corner_trace():
+    """Small copy of the opening rising AMBER trace under the Graduate badge."""
+    vals = hook_trace()
+    box = RoundedRectangle(corner_radius=0.1, width=2.05, height=1.08,
+                           stroke_color=OFFSPRING_GRAY, stroke_width=1.8,
+                           fill_color=BG, fill_opacity=0.85)
+    box.move_to([-5.25, 0.90, 0])
+    xs = np.linspace(box.get_left()[0] + 0.16, box.get_right()[0] - 0.16, len(vals))
+    ys = box.get_bottom()[1] + 0.15 + vals * (box.height - 0.30)
+    line = VMobject(stroke_color=AMBER, stroke_width=3.2)
+    line.set_points_as_corners([[x, y, 0] for x, y in zip(xs, ys)])
+    dot = Dot([xs[-1], ys[-1], 0], radius=0.06, color=AMBER)
+    tag = T("drift or selection?", size=22, color=TEXT).next_to(box, DOWN, buff=0.09)
+    tag.move_to([box.get_center()[0], tag.get_center()[1], 0])
+    g = VGroup(box, line, dot, tag)
+    return g
+
+
+def allele_bar(p=P_HW, width=8.4, height=0.72, center=ORIGIN):
+    """Full-width horizontal bar split into AMBER (A) and TEAL (a) segments."""
+    w_a = width * p
+    w_t = width * (1.0 - p)
+    seg_a = Rectangle(width=w_a, height=height, stroke_width=0, fill_color=AMBER, fill_opacity=0.92)
+    seg_t = Rectangle(width=w_t, height=height, stroke_width=0, fill_color=TEAL, fill_opacity=0.92)
+    frame = Rectangle(width=width, height=height, stroke_color=TEXT, stroke_width=2.8, fill_opacity=0.0).move_to(center)
+    seg_a.move_to([frame.get_left()[0] + w_a / 2, center[1], 0])
+    seg_t.move_to([frame.get_right()[0] - w_t / 2, center[1], 0])
+    g = VGroup(seg_a, seg_t, frame)
+    g.seg_a, g.seg_t, g.frame = seg_a, seg_t, frame
+    return g
+
+
+def diploid_pair(c1, c2, radius=0.14, gap=0.05):
+    """Two touching beads representing a diploid genotype pair."""
+    d1 = Dot(radius=radius, color=c1, stroke_color=BG, stroke_width=1.2)
+    d2 = Dot(radius=radius, color=c2, stroke_color=BG, stroke_width=1.2)
+    g = VGroup(d1, d2).arrange(RIGHT, buff=gap)
+    return g
+
+
+def predict_plot_group():
+    """Exact shared Plot + 4 computed bridge paths for s09, s10, s11."""
+    P = Plot(box=(-3.7, 1.85, -2.0, 1.55), xr=(0, 12), yr=(0, 1),
+             xticks=[0, 4, 8, 12],
+             yticks=[(0, "0"), (0.5, "0.5"), (1, "1")],
+             xlabel="generation", ylabel="frequency of A")
+    paths = predict_paths()
+    curves = VGroup()
     dots = VGroup()
-    order = rng.permutation(48)
-    for i in range(48):
-        row, col = divmod(i, 8)
-        x = -3.38 + (col - 3.5) * 0.61 + rng.uniform(-0.09, 0.09)
-        y = 0.1 + (row - 2.5) * 0.72 + rng.uniform(-0.12, 0.12)
-        color = AMBER if order[i] < round(frequency * 48) else TEAL
-        dots.add(bead(x, y, color, 0.22))
-    return dots, order
+    labels = VGroup()
+    for end, vals in paths:
+        pts = [P.pt(g, v) for g, v in enumerate(vals)]
+        c = VMobject(stroke_color=AMBER, stroke_width=4.8)
+        c.set_points_as_corners(pts)
+        curves.add(c)
+        d = Dot(P.pt(12, end), radius=0.11, color=AMBER, stroke_color=TEXT, stroke_width=1.8)
+        dots.add(d)
+        lb = M(f"{end:.1f}", size=26, color=TEXT).next_to(d, RIGHT, buff=0.18)
+        labels.add(lb)
+    return P, paths, curves, dots, labels
 
 
-def pool_stage():
-    return plate(5.63, 5.7, -3.39, 0.03)
-
-
-class S01Hook(SpokenScene):
+# =============================================================================
+# S00: Hook (Grade 7, NO level badge per TASK.md)
+# =============================================================================
+class S00G7Hook(SpokenScene):
     def construct(self):
-        plot = frequency_axis()
-        t = ValueTracker(0)
-        series = NEUTRAL[RISING]
-        sample = lambda: np.interp(t.get_value(), np.arange(len(series)), series)
-        dots, order = large_pool(START)
-        sway(dots)
-        for i, dot in enumerate(dots):
-            def color_copy(mob, rank=order[i]):
-                mob.set_fill(AMBER if rank < round(sample() * 48) else TEAL)
-            dot.add_updater(color_copy)
-        line = plot.live_curve(lambda x: np.interp(x, np.arange(len(series)), series), t, AMBER, 6)
-        marker = plot.dot(t.get_value, sample, color=AMBER, ring=TEXT)
-        question = heading("Selection or luck?", -2.95, 3.25, AMBER, size=42)
+        vals = hook_trace()
+        n_beads = 40
+        rng = np.random.default_rng(19)
 
-        self.at("when one version")
-        self.add(pool_stage(), frequency_stage(), plot, dots, line, marker)
-        self.play(t.animate(rate_func=linear).set_value(7),
-                  run_time=2.45)
-        self.at("did selection")
-        self.play(FadeIn(question), run_time=0.42)
-        self.at("population genetic models")
-        self.play(t.animate.set_value(GENERATIONS), run_time=3.5, rate_func=linear)
+        # Left: bead pool inside a circular boundary
+        pool_center = np.array([-3.0, 0.25, 0.0])
+        pool_frame = RoundedRectangle(corner_radius=0.32, width=4.6, height=4.6,
+                                      stroke_color=TEXT, stroke_width=3.0,
+                                      fill_color=BG, fill_opacity=0.25).move_to(pool_center)
+        n_start = int(round(vals[0] * n_beads))
+        beads = bead_grid(n_start, n_beads, cols=8, radius=0.20, buff=0.14, seed=7, center=pool_center)
+        pool_tag = T("population (A and a)", size=28, color=TEXT).next_to(pool_frame, UP, buff=0.22)
+
+        # Right: vertical frequency track / plot
+        P = Plot(box=(0.4, 5.4, -2.0, 2.4), xr=(0, 12), yr=(0, 1),
+                 xticks=[0, 4, 8, 12],
+                 yticks=[(0, "none"), (1, "all")],
+                 xlabel="generation", ylabel="AMBER share")
+        tag_sch = scope_tag("schematic")
+
+        gen = ValueTracker(0.0)
+        # Live rising curve computed from vals
+        def mk_curve():
+            g_now = gen.get_value()
+            idx_max = int(np.floor(g_now))
+            pts = [P.pt(i, vals[i]) for i in range(idx_max + 1)]
+            if idx_max < len(vals) - 1:
+                frac = g_now - idx_max
+                v_interp = vals[idx_max] + frac * (vals[idx_max + 1] - vals[idx_max])
+                pts.append(P.pt(g_now, v_interp))
+            m = VMobject(stroke_color=AMBER, stroke_width=6.0)
+            if len(pts) >= 2:
+                m.set_points_as_corners(pts)
+            return m
+
+        def mk_dot():
+            g_now = gen.get_value()
+            idx_lo = min(int(np.floor(g_now)), len(vals) - 1)
+            idx_hi = min(idx_lo + 1, len(vals) - 1)
+            frac = g_now - idx_lo
+            v_now = vals[idx_lo] + frac * (vals[idx_hi] - vals[idx_lo])
+            return Dot(P.pt(g_now, v_now), radius=0.13, color=AMBER, stroke_color=TEXT, stroke_width=2.0)
+
+        # Precompute bead colour state for each generation
+        state_order = rng.permutation(n_beads)
+        gen_colors = []
+        for g in range(len(vals)):
+            n_a = int(round(vals[g] * n_beads))
+            c_arr = [TEAL] * n_beads
+            for j in range(n_a):
+                c_arr[state_order[j]] = AMBER
+            gen_colors.append(c_arr)
+
+        def sync_beads(mob):
+            gi = int(np.clip(round(gen.get_value()), 0, len(vals) - 1))
+            cols = gen_colors[gi]
+            for b, c in zip(mob, cols):
+                b.set_fill(c, opacity=1.0)
+
+        beads.add_updater(sync_beads)
+        live = always_redraw(mk_curve)
+        dot = always_redraw(mk_dot)
+
+        self.add(pool_frame, beads, pool_tag, P, tag_sch, live, dot)
+
+        # Animate AMBER growing common across generations
+        self.play(gen.animate.set_value(12.0), run_time=3.9, rate_func=linear)
+
+        # Question chip on "or was it luck"
+        self.at("or was it luck", lead=0.25)
+        q_chip = boxed_label("?  Advantage or luck?", color=WHITE, size=28, fill_opacity=0.22)
+        q_chip.move_to([3.0, -0.75, 0])
+        self.play(FadeIn(q_chip, scale=0.9), run_time=0.55)
         self.finish()
 
 
-class S02Title(TitleCard):
-    LESSON = "Population Genetics: Hardy-Weinberg and Evolutionary Forces"
-    TITLE = "Telling Luck From Cause in Populations"
+# =============================================================================
+# S01: Title Card (silent)
+# =============================================================================
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "Hardy-Weinberg and Genetic Drift"
 
+
+# =============================================================================
+# S02: Grade 7 — Scooping beads from a half-amber jar
+# =============================================================================
+class S02G7Jar(SpokenScene):
     def construct(self):
-        pool, _ = large_pool(NEUTRAL[RISING, -1])
-        for i, dot in enumerate(pool):
-            row, col = divmod(i, 12)
-            y = (2.24, 2.95, -2.24, -2.95)[row]
-            dot.move_to(point(-5.86 + 1.06 * col, y + 0.10 * np.sin(i * 1.8)))
-            dot.set_opacity(0.27)
-        sway(pool, amp=0.14)
-        self.add(pool)
-        super().construct()
+        badge = level_badge(0)
+        tag_sch = scope_tag("schematic")
 
+        # Main central jar: 60 beads, exact 30 AMBER / 30 TEAL
+        center_pos = np.array([0.0, 0.35, 0.0])
+        big_jar = jar_outline(3.3, 3.0, center=center_pos)
+        jar_beads = bead_grid(30, 60, cols=10, radius=0.125, buff=0.075, seed=3,
+                              center=center_pos + DOWN * 0.32)
+        jar_tag = T("half amber", size=28, color=TEXT).next_to(big_jar, DOWN, buff=0.22)
 
-def chromosome_pair(x, y, colors):
-    rails = VGroup(*[plate(0.43, 1.76, x + dx, y, "#35485C")
-                     for dx in (-0.31, 0.31)])
-    copies = VGroup(*[bead(x + dx, y + 0.16, color, 0.24)
-                      for dx, color in zip((-0.31, 0.31), colors)])
-    return VGroup(rails, copies)
+        # Left jar: big scoop (30 beads, seeded draw -> close to 50%)
+        left_pos = np.array([-4.1, -0.55, 0.0])
+        left_jar = jar_outline(2.6, 2.2, center=left_pos)
+        rng_big = np.random.default_rng(14)
+        big_draw = rng_big.choice([1] * 30 + [0] * 30, size=30, replace=False)
+        n_a_big = int(big_draw.sum())  # 16/30 = 0.533 (just off halfway!)
+        left_beads = bead_grid(n_a_big, 30, cols=6, radius=0.125, buff=0.07, seed=14,
+                               center=left_pos + DOWN * 0.25)
+        left_bar = share_bar(n_a_big / 30.0, width=2.4, height=0.34,
+                             center=left_pos + DOWN * 1.55, show_mid=True)
+        left_lab = T("big scoop", size=28, color=TEXT).next_to(left_bar, DOWN, buff=0.18)
 
+        # Right jars: two tiny scoops (6 beads each, leaning opposite ways)
+        r1_pos = np.array([3.3, -0.85, 0.0])
+        r2_pos = np.array([5.3, -0.85, 0.0])
+        r1_jar = jar_outline(1.5, 1.5, center=r1_pos)
+        r2_jar = jar_outline(1.5, 1.5, center=r2_pos)
+        # Seeded hypergeometric draws from 30A/30T that demonstrate leaning either way
+        r1_beads = bead_grid(5, 6, cols=3, radius=0.14, buff=0.08, seed=21,
+                             center=r1_pos + DOWN * 0.18)
+        r2_beads = bead_grid(1, 6, cols=3, radius=0.14, buff=0.08, seed=22,
+                             center=r2_pos + DOWN * 0.18)
+        r1_bar = share_bar(5.0 / 6.0, width=1.55, height=0.30,
+                           center=r1_pos + DOWN * 1.25, show_mid=True)
+        r2_bar = share_bar(1.0 / 6.0, width=1.55, height=0.30,
+                           center=r2_pos + DOWN * 1.25, show_mid=True)
+        tiny_lab = T("tiny scoops", size=28, color=TEXT).move_to([4.3, 0.22, 0])
 
-def allele_strip(x=0, y=-1.85, w=10.8, h=0.64):
-    segs = VGroup(*[Rectangle(width=w / 2, height=h, stroke_width=0,
-                              fill_color=c, fill_opacity=1).move_to(point(x + d * w / 4, y))
-                    for d, c in ((-1, DARK_AMBER), (1, DARK_TEAL))])
-    letters = VGroup(label("p", x - w / 4, y, AMBER, 32),
-                     label("q", x + w / 4, y, TEAL, 32))
-    return VGroup(segs, letters)
+        self.add(badge, tag_sch)
+        self.play(Create(big_jar), FadeIn(jar_beads), run_time=1.0)
+        self.play(FadeIn(jar_tag), run_time=0.5)
 
+        # Gentle stirring motion while narrator introduces the model
+        stir_phase = ValueTracker(0.0)
+        base_centers = [b.get_center().copy() for b in jar_beads]
+        def stir(mob):
+            t = stir_phase.get_value()
+            for idx, (b, bc) in enumerate(zip(mob, base_centers)):
+                b.move_to(bc + np.array([
+                    0.04 * np.sin(t * 2.2 + idx * 0.7),
+                    0.04 * np.cos(t * 1.8 + idx * 0.5),
+                    0.0,
+                ]))
+        jar_beads.add_updater(stir)
+        self.play(stir_phase.animate.set_value(2.6 * PI), run_time=self.t_of("a big scoop") - self.elapsed() - 0.2, rate_func=linear)
+        jar_beads.remove_updater(stir)
 
-class S03Alleles(SpokenScene):
-    def construct(self):
-        pairs = VGroup(*[chromosome_pair(x, y, (AMBER, TEAL) if i % 2 else (TEAL, AMBER))
-                         for i, (x, y) in enumerate((x, y) for y in (1.6, -0.50)
-                                                     for x in (-3.9, -1.95, 0, 1.95, 3.9))])
-        locus = heading("One locus", -3.75, 3.22, TEXT)
-        legend = heading("Alleles", 2.95, 3.22, TEXT)
-        letters = VGroup(chip("A", AMBER, size=35), chip("a", TEAL, size=35))
-        letters.arrange(DOWN, buff=0.34).move_to(point(5.28, 0.65))
-        strip = allele_strip(y=-2.05)
-        total = caption("p + q = 1", size=40)
+        # Big scoop fills left jar
+        self.at("a big scoop", lead=0.2)
+        scoop_arc_l = ArcBetweenPoints(center_pos + UP * 1.6, left_pos + UP * 1.2, angle=0.5, color=WHITE, stroke_width=3.5)
+        self.play(Create(left_jar), FadeIn(left_lab), Create(scoop_arc_l), run_time=0.55)
+        self.play(TransformFromCopy(VGroup(*jar_beads[:30]), left_beads), run_time=0.95)
+        self.play(FadeOut(scoop_arc_l), GrowFromEdge(left_bar, LEFT), run_time=0.5)
 
-        self.at("at one locus")
-        self.add(plate(11.75, 4.6, 0, 0.53))
-        self.play(LaggedStart(*[FadeIn(pair, shift=UP * 0.16) for pair in pairs],
-                              lag_ratio=0.12), run_time=1.4)
-        self.play(FadeIn(locus), run_time=0.4)
-        for i, pair in enumerate(pairs):
-            sway(pair[1], amp=0.10, speed=2.6 + 0.10 * i)
-        self.at("called alleles")
-        self.play(FadeIn(legend), run_time=0.36)
-        self.at("two alleles")
-        self.play(FadeIn(letters[0]), run_time=0.48)
-        self.at("and little")
-        self.play(FadeIn(letters[1]), run_time=0.42)
-        self.at("allele frequencies")
-        self.play(GrowFromCenter(strip[0]), run_time=0.6)
-        self.play(FadeIn(strip[1]), run_time=0.4)
-        self.at("together")
-        self.play(FadeIn(total), run_time=0.65)
+        # First tiny scoop (leans AMBER)
+        self.at("a tiny scoop", lead=0.2)
+        scoop_arc_r1 = ArcBetweenPoints(center_pos + UP * 1.6, r1_pos + UP * 0.9, angle=-0.45, color=WHITE, stroke_width=3.5)
+        self.play(Create(r1_jar), FadeIn(tiny_lab), Create(scoop_arc_r1), run_time=0.45)
+        self.play(TransformFromCopy(VGroup(*jar_beads[30:36]), r1_beads), run_time=0.65)
+        self.play(FadeOut(scoop_arc_r1), GrowFromEdge(r1_bar, LEFT), run_time=0.4)
+
+        # Second tiny scoop (leans TEAL) on "either way"
+        self.at("either way", lead=0.2)
+        self.play(Create(r2_jar), TransformFromCopy(VGroup(*jar_beads[36:42]), r2_beads), run_time=0.55)
+        self.play(GrowFromEdge(r2_bar, LEFT), run_time=0.35)
         self.finish()
 
 
-SQUARE_X = -2.48
-SQUARE_Y = -0.35
-TILE = 2.28
-STEP = 2.43
-TILE_DATA = (
-    ("AA = p × p", DARK_AMBER, AMBER, -1, 1),
-    ("Aa = p × q", DARK_AMBER, TEXT, 1, 1),
-    ("Aa = q × p", DARK_TEAL, TEXT, -1, -1),
-    ("aa = q × q", DARK_TEAL, TEAL, 1, -1),
-)
+# =============================================================================
+# S03: High school — Alleles p and q (HOP 0 -> 1)
+# =============================================================================
+class S03HsAlleles(SpokenScene):
+    def construct(self):
+        badge = level_badge(0)  # Start on Grade 7 so hop is visible!
+        tag_sch = scope_tag("schematic")
+
+        # Initial jar-like bead row that opens into the allele bar
+        bar = allele_bar(p=P_HW, width=9.2, height=1.25, center=np.array([0.0, 0.25, 0.0]))
+        beads_pre = bead_grid(12, 20, cols=10, radius=0.18, buff=0.12, seed=5, center=np.array([0.0, 0.25, 0.0]))
+
+        self.add(badge, tag_sch, beads_pre)
+
+        # Hop from Grade 7 to High school on "gene versions are"
+        self.at("gene versions are", lead=0.1)
+        hop_badge(self, badge, 1, run_time=0.6)
+
+        # Transform beads into full-width split bar labeled 'allele'
+        allele_tag = T("allele", size=30, color=TEXT).next_to(bar.frame, UP, buff=0.26)
+        self.play(ReplacementTransform(beads_pre, bar), FadeIn(allele_tag), run_time=0.8)
+
+        # Labels A and a
+        self.at("big a", lead=0.15)
+        lab_A = T("A", size=40, color=BG, weight=BOLD).move_to(bar.seg_a)
+        self.play(FadeIn(lab_A, scale=0.8), run_time=0.35)
+
+        self.at("little a", lead=0.15)
+        lab_a = T("a", size=40, color=BG, weight=BOLD).move_to(bar.seg_t)
+        self.play(FadeIn(lab_a, scale=0.8), run_time=0.35)
+
+        # Segment labels p and q
+        self.at("p and q", lead=0.2)
+        p_brace = Line([bar.seg_a.get_left()[0], -0.45, 0], [bar.seg_a.get_right()[0], -0.45, 0],
+                       color=AMBER, stroke_width=4.0)
+        q_brace = Line([bar.seg_t.get_left()[0], -0.45, 0], [bar.seg_t.get_right()[0], -0.45, 0],
+                       color=TEAL, stroke_width=4.0)
+        p_lab = M("p", size=34, color=AMBER).next_to(p_brace, DOWN, buff=0.14)
+        q_lab = M("q", size=34, color=TEAL).next_to(q_brace, DOWN, buff=0.14)
+        self.play(Create(p_brace), FadeIn(p_lab), Create(q_brace), FadeIn(q_lab), run_time=0.7)
+
+        # Allele frequency tag & p + q = 1
+        self.at("allele frequencies", lead=0.2)
+        freq_tag = T("allele frequency", size=30, color=WHITE)
+        freq_tag.move_to(allele_tag.get_center())
+        eq_pq = M("p + q = 1", size=32, color=WHITE).move_to([0.0, -1.55, 0])
+        self.play(swap(allele_tag, freq_tag, run_time=0.6), FadeIn(eq_pq), run_time=0.7)
+
+        # Assumptions tag
+        self.at("assume", lead=0.2)
+        assump = boxed_label("large population · random mating · no selection, mutation, migration",
+                             color=WHITE, size=24, fill_opacity=0.10, pad=0.24)
+        assump.move_to([0.0, -2.55, 0])
+        self.play(FadeIn(assump, shift=UP * 0.15), run_time=0.65)
+        self.finish()
 
 
-def tile_halves(x, y, size=TILE, first=DARK_AMBER, second=DARK_TEAL):
-    return VGroup(*[Rectangle(width=size / 2, height=size, stroke_width=0,
-                              fill_color=color, fill_opacity=1)
-                    .move_to(point(x + sign * size / 4, y))
-                    for sign, color in ((-1, first), (1, second))])
+# =============================================================================
+# S04: High school — Hardy-Weinberg square
+# =============================================================================
+class S04HsSquare(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        tag_sch = scope_tag("schematic")
 
+        sq_center = np.array([0.2, -0.35, 0.0])
+        sq = hw_square(side=4.1, center=sq_center, p=P_HW)
+        title_sq = T("Hardy-Weinberg", size=32, color=WHITE, weight=BOLD).move_to([0.2, 2.95, 0])
+        sperm_lab = T("sperm", size=26, color=TEXT).next_to(sq.top_bar, UP, buff=0.16)
+        eggs_lab = T("eggs", size=26, color=TEXT).next_to(sq.left_bar, LEFT, buff=0.18)
 
-def hardy_square():
-    grid, fills, formulas, copies = VGroup(), VGroup(), VGroup(), VGroup()
-    for i, (formula, tint, color, dx, dy) in enumerate(TILE_DATA):
-        x, y = SQUARE_X + dx * STEP / 2, SQUARE_Y + dy * STEP / 2
-        grid.add(Rectangle(width=TILE, height=TILE, stroke_width=1.5, stroke_color=GREY,
-                           fill_color=PANEL, fill_opacity=1).move_to(point(x, y)))
-        fill = tile_halves(x, y, first=tint, second=tint if i in (0, 3)
-                           else (DARK_TEAL if i == 1 else DARK_AMBER))
-        fills.add(fill)
-        formulas.add(label(formula, x, y + 0.51, color, 30).set_z_index(3))
-        a, b = ((AMBER, AMBER), (AMBER, TEAL), (TEAL, AMBER), (TEAL, TEAL))[i]
-        copies.add(VGroup(bead(x - 0.36, y - 0.43, a, 0.25),
-                          bead(x + 0.36, y - 0.43, b, 0.25)))
-    top = VGroup(*[plate(TILE, 0.39, SQUARE_X + s * STEP / 2, 2.27, c)
-                   for s, c in ((-1, DARK_AMBER), (1, DARK_TEAL))])
-    left = VGroup(*[plate(0.45, TILE, -5.27, SQUARE_Y + s * STEP / 2, c)
-                    for s, c in ((1, DARK_AMBER), (-1, DARK_TEAL))])
-    marks = VGroup(*[
-        label(letter, x, y, color, 29)
-        for letter, color, x, y in (
-            ("p", AMBER, SQUARE_X - STEP / 2, 2.28),
-            ("q", TEAL, SQUARE_X + STEP / 2, 2.28),
-            ("p", AMBER, -5.27, SQUARE_Y + STEP / 2),
-            ("q", TEAL, -5.27, SQUARE_Y - STEP / 2),
-            ("Sperm", TEXT, SQUARE_X, 2.76),
-            ("Eggs", TEXT, -5.73, -0.35),
+        # Empty outline grid first
+        grid_outline = Rectangle(width=sq.side, height=sq.side, stroke_color=TEXT, stroke_width=2.5).move_to(sq_center)
+        v_div = Line([sq.x0 + sq.wp, sq.y0, 0], [sq.x0 + sq.wp, sq.y0 + sq.side, 0], color=TEXT, stroke_width=2.0)
+        h_div = Line([sq.x0, sq.y0 + sq.wq, 0], [sq.x0 + sq.side, sq.y0 + sq.wq, 0], color=TEXT, stroke_width=2.0)
+
+        self.add(badge, tag_sch)
+        self.play(
+            FadeIn(title_sq),
+            FadeIn(sq.top_bar), FadeIn(sperm_lab),
+            FadeIn(sq.left_bar), FadeIn(eggs_lab),
+            Create(grid_outline), Create(v_div), Create(h_div),
+            run_time=1.0,
         )
-    ])
-    marks[-1].rotate(PI / 2)
-    return grid, fills, formulas, copies, top, left, marks
 
+        # Genotype label on "genotype"
+        self.at("genotype", lead=0.2)
+        geno_lab = T("genotype", size=28, color=TEXT).next_to(sq.top_bar, RIGHT, buff=0.55)
+        self.play(FadeIn(geno_lab), run_time=0.4)
 
-def hardy_heading():
-    return heading("Hardy-Weinberg proportions", -0.80, 3.32, size=39)
+        # AA = p²
+        self.at("p squared", lead=0.25)
+        aa_lab = M("AA = p²", size=30, color=BG).move_to(sq.aa_big)
+        self.play(FadeIn(sq.aa_big), FadeIn(aa_lab), run_time=0.7)
 
+        # aa = q²
+        self.at("q squared", lead=0.25)
+        aa_s_lab = M("aa = q²", size=26, color=BG).move_to(sq.aa_sml)
+        self.play(FadeIn(sq.aa_sml), FadeIn(aa_s_lab), run_time=0.7)
 
-def parent_row(x, y, colors, radius=0.26):
-    tray = plate(3.8, 0.75, x, y, PANEL)
-    dots = VGroup(*[bead(x + (i - (len(colors) - 1) / 2) * 0.62, y, color, radius)
-                    for i, color in enumerate(colors)])
-    return VGroup(tray, dots)
+        # Aa = pq and aA = qp
+        self.at("forms two ways", lead=0.25)
+        het_tr_lab = boxed_label("Aa = pq", color=TEXT, size=24, fill_opacity=0.82, pad=0.14, stroke=1.5)
+        het_tr_lab.box.set_fill(BG, opacity=0.84).set_stroke(TEXT, width=1.5)
+        het_tr_lab.move_to(sq.het_tr)
 
+        het_bl_lab = boxed_label("aA = qp", color=TEXT, size=24, fill_opacity=0.82, pad=0.14, stroke=1.5)
+        het_bl_lab.box.set_fill(BG, opacity=0.84).set_stroke(TEXT, width=1.5)
+        het_bl_lab.move_to(sq.het_bl)
 
-class S04HwSquare(SpokenScene):
-    def construct(self):
-        grid, fills, formulas, copies, top, left, marks = hardy_square()
-        panels = VGroup(*(parent_row(3.22, 1.52 - i * 1.12, colors)
-                          for i, colors in enumerate(((AMBER, TEAL, TEAL, AMBER),
-                                                       (TEAL, AMBER, AMBER, TEAL),
-                                                       (TEAL, AMBER, TEAL, AMBER)))))
-        strip = allele_strip(3.22, -2.18, 4.24, 0.54)
-        random_label = heading("Random mating", 3.22, 2.22, size=32)
-        conditions = label("No selection, mutation, or migration", 3.22, -3.01, TEXT, 28)
-        pair_label = heading("Pair by chance", 3.22, 2.22, size=33)
+        self.play(FadeIn(sq.het_tr), FadeIn(het_tr_lab), FadeIn(sq.het_bl), FadeIn(het_bl_lab), run_time=0.75)
 
-        first_strip = allele_strip(y=-2.05)
-        strip_total = caption("p + q = 1", size=40)
-        self.at("for hardy")
-        self.add(first_strip, strip_total)
-        self.play(ReplacementTransform(first_strip, strip), FadeOut(strip_total), run_time=0.66)
-        self.play(FadeIn(grid), FadeIn(hardy_heading()), run_time=0.65)
-        self.at("large population")
-        self.play(LaggedStart(*[FadeIn(row) for row in panels], lag_ratio=0.25),
-                  FadeIn(random_label), run_time=1.45)
-        for i, row in enumerate(panels):
-            sway(row[1], amp=0.12, speed=2.2 + i * 0.3)
-        self.at("with no selection")
-        self.play(FadeIn(conditions), run_time=0.45)
-        self.at("eggs and sperm")
-        strip[1].set_z_index(3)
-        self.play(swap(random_label, pair_label), FadeOut(conditions),
-                  TransformFromCopy(strip[0], top), run_time=0.72)
-        self.play(TransformFromCopy(strip[0], left), run_time=0.65)
-        self.play(FadeIn(marks), run_time=0.57)
-        self.at("multiply their frequencies")
-        parent_draws = VGroup(*[row[1][j].copy().clear_updaters()
-                                for row, j in ((panels[0], 0), (panels[1], 1))])
-        self.add(parent_draws)
-        self.play(*[dot.animate.move_to(target.get_center())
-                    for dot, target in zip(parent_draws, copies[0])], run_time=2.25)
-        self.remove(parent_draws)
-        self.add(copies[0])
-        self.at("big a big a")
-        self.play(FadeIn(fills[0]), FadeIn(formulas[0]), run_time=0.62)
-        self.bring_to_front(copies[0])
-        self.at("q times q")
-        self.play(FadeIn(fills[3]), run_time=0.38)
-        self.play(FadeIn(copies[3]), FadeIn(formulas[3]), run_time=0.52)
-        self.at("forms both ways")
-        self.play(FadeIn(fills[1]), FadeIn(copies[1]), run_time=0.55)
-        self.play(FadeIn(fills[2]), FadeIn(copies[2]), run_time=0.55)
-        self.at("p times q plus")
-        self.play(FadeIn(formulas[1]), run_time=0.52)
-        self.at("plus q times")
-        self.play(FadeIn(formulas[2]), run_time=0.55)
-        self.play(FadeOut(VGroup(panels, pair_label, strip)), run_time=0.48)
-        self.finish()
-
-
-class S05Recount(SpokenScene):
-    def construct(self):
-        grid, fills, formulas, copies, top, left, marks = hardy_square()
-        hw = hardy_heading()
-        count = heading("Count the A copies", 3.35, 2.13, AMBER, size=34)
-        all_a = label("All A", 3.35, 1.58, AMBER, 31)
-        two_pq = label("2pq", 3.35, -1.18, TEXT, 36)
-        half_a = label("Half A → pq", 3.35, -1.18, AMBER, 36)
-        edge = allele_strip(3.32, -2.30, 5.3, 0.61)
-        edge_total = label("p + q = 1", 3.32, -3.03, TEXT, 31)
-        capacity = plate(5.69, 5.05, 3.32, 0, PANEL)
-        # Equal-sized heterozygote tiles meet edge to edge with their A halves
-        # in the middle. Their joint left-to-right amber share is one half.
-        a = tile_halves(2.41, -0.05, size=1.62, first=DARK_TEAL, second=DARK_AMBER)
-        b = tile_halves(4.08, -0.05, size=1.62, first=DARK_AMBER, second=DARK_TEAL)
-        contributions = VGroup(*[
-            Rectangle(width=1.325, height=0.61, stroke_width=0, fill_color=color,
-                      fill_opacity=1).move_to(point(x, -0.05))
-            for x, color in ((1.33, DARK_AMBER), (2.655, AMBER))
+        # Merge to 2pq (elbow routes cleanly outside aa = q²)
+        self.at("2pq", lead=0.2)
+        two_pq = boxed_label("Aa + aA = 2pq", color=WHITE, size=28, fill_opacity=0.14, pad=0.18)
+        two_pq.move_to([4.6, -0.35, 0])
+        line_tr = Line(sq.het_tr.get_right(), two_pq.get_top() + LEFT * 0.35, color=WHITE, stroke_width=2.5)
+        b_y = sq.y0 - 0.32
+        elbow = VMobject(stroke_color=WHITE, stroke_width=2.5)
+        elbow.set_points_as_corners([
+            [sq.het_bl.get_center()[0], sq.y0, 0],
+            [sq.het_bl.get_center()[0], b_y, 0],
+            [4.6, b_y, 0],
+            [4.6, two_pq.get_bottom()[1], 0],
         ])
-        words = [label(s, 3.30, 1.22, AMBER, 40) for s in
-                 ("p × p + p × q", "p × (p + q)", "p × 1", "p")]
-        shuffle = VGroup(bead(1.68, 0.1, AMBER), bead(2.44, 0.10, TEAL),
-                         bead(4.21, 0.1, TEAL), bead(4.97, 0.10, AMBER))
-        rule = label("Same allele frequency", 3.32, 1.26, AMBER, 32)
-
-        self.add(grid, fills, formulas, copies, top, left, marks, hw)
-        light = ValueTracker(0)
-        for i, fill in enumerate(fills[:3]):
-            fill.add_updater(lambda mob, i=i: mob.set_fill(
-                opacity=0.84 + 0.16 * np.sin(2.45 * light.get_value() + i)))
-        self.add_updater(lambda dt: light.increment_value(dt))
-        self.at("recount big")
-        self.play(FadeIn(capacity), FadeIn(count), FadeOut(VGroup(formulas[3], copies[3])),
-                  fills[3].animate.set_opacity(0.18), run_time=0.85)
-        self.at("is all a")
-        self.play(FadeIn(all_a), TransformFromCopy(fills[0], contributions[0]),
-                  run_time=1.27)
-        self.at("the two big")
-        self.play(FadeOut(all_a), contributions[0].animate.shift(DOWN * 1.34),
-                  TransformFromCopy(fills[1], b), TransformFromCopy(fills[2], a),
-                  run_time=1.6)
-        self.play(FadeIn(two_pq), run_time=0.48)
-        self.at("half their copies")
-        self.play(a[0].animate.set_opacity(0.22), b[1].animate.set_opacity(0.22),
-                  swap(two_pq, half_a), run_time=1.05)
-        self.at("that sums to")
-        self.play(FadeOut(VGroup(half_a, a[0], b[1])), run_time=0.45)
-        self.play(ReplacementTransform(VGroup(a[1], b[0]), contributions[1]),
-                  contributions[0].animate.shift(UP * 1.34), run_time=0.7)
-        self.play(FadeIn(words[0]), FadeIn(edge), run_time=0.52)
-        self.play(swap(words[0], words[1]), run_time=0.70)
-        self.at("since p plus q")
-        self.play(FadeIn(edge_total), swap(words[1], words[2]), run_time=0.85)
-        self.at("that stays p")
-        self.play(swap(words[2], words[3]),
-                  contributions.animate.set_color(AMBER).move_to(point(2, -1.34)),
-                  run_time=1.05)
-        self.at("mating reshuffles")
-        self.play(swap(words[3], rule), FadeIn(shuffle), run_time=0.58)
-        self.play(Swap(shuffle[1], shuffle[3], path_arc=PI / 2), run_time=1.2)
-        self.play(Swap(shuffle[0], shuffle[2], path_arc=-PI / 2), run_time=1.15)
+        self.play(Create(line_tr), Create(elbow), FadeIn(two_pq), run_time=0.6)
         self.finish()
 
 
-def bag(x, y, count, amber, scale=1):
-    shell = plate(5.0 * scale, 2.05 * scale, x, y, "#34475A", stroke=1.5)
-    dots = VGroup()
-    columns = (count + 1) // 2
-    order = np.random.default_rng(7).permutation(count)
-    for i in range(count):
-        row, col = divmod(i, columns)
-        dx = (col - (columns - 1) / 2) * min(0.67, 4.2 / columns)
-        dots.add(bead(x + dx * scale, y + (0.37 - row * 0.74) * scale,
-                      AMBER if order[i] < amber else TEAL, 0.24 * scale))
-    return VGroup(shell, dots)
-
-
-def small_pool_start():
-    return bag(-3.40, 0.12, 12, 6)
-
-
-class S06Drift(SpokenScene):
+# =============================================================================
+# S05: High school — Recount A
+# =============================================================================
+class S05HsRecount(SpokenScene):
     def construct(self):
-        plot = frequency_axis()
-        left = pool_stage()
-        square = hardy_square()
-        tile_group = VGroup(square[0], square[1], square[3], square[4], square[5])
-        tile_group.scale(0.82).move_to(point(-3.38, 0.03))
-        current = small_pool_start()
-        stage = frequency_stage()
-        drift = heading("Genetic drift", -3.35, 3.20, AMBER, size=42)
-        first = label("Which copy enters a gamete?", -3.39, 2.15, TEXT, 29)
-        second = label("How many offspring?", -3.39, 2.15, TEXT, 30)
-        equal = label("No fitness difference needed", -3.37, 2.12, TEXT, 28)
-        parents = VGroup(parent_row(-3.38, 1.38, (AMBER, TEAL)),
-                         parent_row(-3.38, -0.25, (TEAL, AMBER)),
-                         parent_row(-3.38, -1.86, (AMBER, TEAL)))
-        t = ValueTracker(0)
-        series = SMALL_POOL
-        interpolate = lambda x: np.interp(x, np.arange(len(series)), series)
-        line = plot.live_curve(interpolate, t, AMBER, 5.5)
-        marker = plot.dot(t.get_value, lambda: interpolate(t.get_value()), AMBER, TEXT)
+        badge = level_badge(1)
+        tag_sch = scope_tag("schematic")
 
-        self.add(left, stage, plot, tile_group)
-        self.at("in a small population")
-        self.play(ReplacementTransform(tile_group, current), run_time=1.7)
-        self.add(line, marker)
-        self.at("chance sampling moves")
-        self.play(t.animate.set_value(2), run_time=2.72, rate_func=linear)
-        self.at("genetic drift")
-        self.play(FadeIn(drift), run_time=0.52)
-        sway(current[1], amp=0.14, speed=3)
-        self.at("two chance steps")
-        current[1].clear_updaters(recursive=True)
-        self.play(FadeOut(current), LaggedStart(*[FadeIn(p) for p in parents], lag_ratio=0.2),
-                  run_time=1.45)
-        self.at("which parental copy")
-        gametes = VGroup(*[p[1][i].copy() for p, i in zip(parents, (0, 0, 1))])
-        self.add(gametes)
-        self.play(*[dot.animate.move_to(point(-1.56, parent.get_y() - 0.51))
-                    for dot, parent in zip(gametes, parents)], FadeIn(first), run_time=2.12)
-        self.at("how many offspring")
-        offspring = VGroup()
-        for p, color, n in zip(parents, (AMBER, TEAL, TEAL), (3, 1, 0)):
-            offspring.add(VGroup(*[bead(-4.04 + 0.64 * i, p.get_y() - 0.50,
-                                        color, 0.18) for i in range(n)]))
-        self.play(swap(first, second), run_time=0.55)
-        self.play(LaggedStart(*[TransformFromCopy(gametes[i], offspring[i])
-                                for i in (0, 1)], lag_ratio=0.65),
-                  t.animate.set_value(3), run_time=2.32)
-        self.at("drift needs no")
-        current = bag(-3.40, 0.12, 12, 8)
-        self.play(FadeOut(VGroup(parents, gametes, offspring)), FadeIn(current),
-                  swap(second, equal), run_time=1.6)
-        self.at("relative number")
-        def recount(mob):
-            order = np.random.default_rng(7).permutation(12)
-            for rank, dot in zip(order, mob):
-                dot.set_fill(AMBER if rank < round(12 * interpolate(t.get_value())) else TEAL)
-        current[1].add_updater(recount)
-        sway(current[1], amp=0.17, speed=2.8)
-        self.play(t.animate.set_value(3.12), run_time=2.2)
-        self.at("harmful alleles")
-        rise = label("A harmful allele can rise", -3.40, -1.70, AMBER, 29)
-        loss = label("A beneficial allele can vanish", -3.40, -1.70, AMBER, 28)
-        self.play(FadeOut(equal), FadeIn(rise), t.animate.set_value(4), run_time=1.20)
-        self.at("or beneficial")
-        self.play(swap(rise, loss), t.animate(rate_func=linear).set_value(8), run_time=1.81)
+        # Carry HW square cleanly right of badge to make room for white algebra on right
+        sq_center = np.array([-1.05, -0.35, 0.0])
+        sq = hw_square(side=3.6, center=sq_center, p=P_HW)
+        aa_lab = M("AA = p²", size=28, color=BG).move_to(sq.aa_big)
+        aa_s_lab = M("aa = q²", size=24, color=BG).move_to(sq.aa_sml)
+
+        het_tr_lab = boxed_label("Aa = pq", color=TEXT, size=22, fill_opacity=0.80, pad=0.10, stroke=1.2)
+        het_tr_lab.box.set_fill(BG, opacity=0.84)
+        het_tr_lab.move_to(sq.het_tr)
+        het_bl_lab = boxed_label("aA = qp", color=TEXT, size=22, fill_opacity=0.80, pad=0.10, stroke=1.2)
+        het_bl_lab.box.set_fill(BG, opacity=0.84)
+        het_bl_lab.move_to(sq.het_bl)
+
+        sq_all = VGroup(sq.aa_big, sq.aa_sml, sq.het_tr, sq.het_bl, sq.top_bar, sq.left_bar,
+                        aa_lab, aa_s_lab, het_tr_lab, het_bl_lab)
+        self.add(badge, tag_sch, sq_all)
+
+        # Recount big A: dim aa
+        self.at("recount big a", lead=0.15)
+        self.play(sq.aa_sml.animate.set_fill(opacity=0.18), aa_s_lab.animate.set_opacity(0.25), run_time=0.55)
+
+        # White algebra builds beside the square
+        ax = 1.65
+        self.at("p squared plus", lead=0.2)
+        eq1 = M("p² + ½ × 2pq", size=30, color=WHITE).move_to([ax, 0.75, 0], aligned_edge=LEFT)
+        self.play(FadeIn(eq1, shift=RIGHT * 0.12), run_time=0.55)
+
+        # Slide gathered AMBER strip of width p cleanly BELOW the square
+        strip_y = -2.68
+        strip_x0 = sq.x0
+        amber_strip = Rectangle(width=sq.wp, height=0.52, fill_color=AMBER, fill_opacity=0.95,
+                                stroke_color=TEXT, stroke_width=2.2)
+        amber_strip.move_to([strip_x0 + sq.wp / 2, strip_y, 0])
+
+        # Copy AMBER parts (AA + halves of Aa, aA) sliding down into strip
+        copy_aa = sq.aa_big.copy()
+        half_tr = Rectangle(width=sq.wq / 2, height=sq.wp, fill_color=AMBER, fill_opacity=0.9, stroke_width=0).move_to(sq.het_tr)
+        half_bl = Rectangle(width=sq.wp / 2, height=sq.wq, fill_color=AMBER, fill_opacity=0.9, stroke_width=0).move_to(sq.het_bl)
+
+        self.at("gives p", lead=0.2)
+        eq2 = M("= p² + pq = p(p + q)", size=26, color=WHITE).move_to([ax, 0.05, 0], aligned_edge=LEFT)
+        self.play(
+            FadeIn(eq2, shift=RIGHT * 0.12),
+            Transform(VGroup(copy_aa, half_tr, half_bl), amber_strip),
+            run_time=0.85,
+        )
+        strip_lab = M("p", size=28, color=BG, weight=BOLD).move_to(amber_strip)
+        self.play(FadeIn(strip_lab), run_time=0.3)
+
+        self.at("since p plus", lead=0.2)
+        eq3 = M("p + q = 1, so = p", size=28, color=WHITE).move_to([ax, -0.65, 0], aligned_edge=LEFT)
+        self.play(FadeIn(eq3, shift=RIGHT * 0.12), run_time=0.55)
+
+        # Original allele bar reappears above, cleanly right of the badge
+        self.at("without changing their frequency", lead=0.2)
+        top_ref = allele_bar(p=P_HW, width=sq.side, height=0.45,
+                             center=[sq_center[0], 2.48, 0])
+        ref_lab = T("same p", size=26, color=AMBER).next_to(top_ref.seg_a, UP, buff=0.10)
+        # Vertical dashed alignment guide from strip right edge to top bar p/q split
+        guide = DashedLine(
+            [sq.x0 + sq.wp, strip_y + 0.26, 0],
+            [sq.x0 + sq.wp, 2.48 - 0.22, 0],
+            color=WHITE, stroke_width=2.2, dash_length=0.10,
+        )
+        self.play(FadeIn(top_ref), FadeIn(ref_lab), Create(guide), run_time=0.7)
         self.finish()
 
 
-def replicate_pools():
-    pools = VGroup(*[bag(-3.4, 1.65 - i * 1.59, 12, 6, 0.72) for i in range(3)])
-    return pools
-
-
-def starting_dots(plot):
-    return VGroup(*[Circle(radius=0.115 + i * 0.069, color=color, stroke_width=3,
-                           fill_opacity=0).move_to(plot.pt(0, START))
-                    for i, color in enumerate((AMBER, TEAL, PURPLE))])
-
-
-def predict_world():
-    plot = frequency_axis()
-    pools = replicate_pools()
-    rings = starting_dots(plot)
-    label_text = heading("Same starting frequency", -3.38, 3.23, TEXT, size=33)
-    return VGroup(pool_stage(), frequency_stage(), plot, pools, rings, label_text), pools, rings, plot
-
-
-def predict_question():
-    return question_card("Spread? Average?", y=3.22, left=1.05, size=36, max_w=4.9)
-
-
-class S07Predict(SpokenScene):
+# =============================================================================
+# S06: High school — Genetic drift (diploid pairs -> gametes -> next gen + TEAL track)
+# =============================================================================
+class S06HsDrift(SpokenScene):
     def construct(self):
-        world, pools, rings, plot = predict_world()
-        self.add(*world[:3])
-        current = small_pool_start()
-        self.add(current)
-        self.at("now start replicate")
-        self.play(ReplacementTransform(current, pools[1]), run_time=0.88)
-        self.play(TransformFromCopy(pools[1], pools[0]),
-                  TransformFromCopy(pools[1], pools[2]), run_time=1.34)
-        self.at("the same frequency")
-        self.play(FadeIn(world[-1]), LaggedStart(*[Create(r) for r in rings],
-                                               lag_ratio=0.25), run_time=1.15)
-        settle = ValueTracker(1)
-        for i, pool in enumerate(pools):
-            for j, dot in enumerate(pool[1]):
-                center = dot.get_center().copy()
-                dot.add_updater(lambda m, dt, i=i, j=j, center=center: m.move_to(
-                    center + UP * settle.get_value() * 0.14
-                    * np.sin((2.6 + 0.20 * i) * self.elapsed() + 0.77 * j)))
-        self.at("let only chance act")
-        guide = plot.hline(START, color=GREY)
-        self.play(Create(guide), run_time=2.65)
-        self.play(FadeOut(guide), run_time=0.53)
-        self.at("what happens to")
-        self.play(FadeIn(predict_question()), run_time=0.52)
-        # The centered question stays fixed as the beads settle into the pause frame.
-        self.wait(max(0.01, self.narration_s - self.elapsed() - 0.34))
-        self.play(settle.animate.set_value(0), rate_func=linear, run_time=0.69)
-        self.finish()
+        badge = level_badge(1)
+        tag_sch = scope_tag("schematic")
 
+        title = T("genetic drift", size=32, color=WHITE, weight=BOLD).move_to([-1.2, 2.85, 0])
 
-class S08Pause(Scene):
-    def construct(self):
-        self.camera.background_color = BG
-        world, _, _, _ = predict_world()
-        self.add(world, predict_question())
-        self.wait(4.5)
+        def make_capsule(c1, c2, radius=0.15, gap=0.05):
+            d1 = Dot(radius=radius, color=c1, stroke_color=BG, stroke_width=1.0)
+            d2 = Dot(radius=radius, color=c2, stroke_color=BG, stroke_width=1.0)
+            dots = VGroup(d1, d2).arrange(RIGHT, buff=gap)
+            cap = RoundedRectangle(
+                corner_radius=radius + 0.08,
+                width=dots.width + 0.16,
+                height=2 * radius + 0.16,
+                stroke_color=OFFSPRING_GRAY,
+                stroke_width=1.8,
+                fill_color=BG,
+                fill_opacity=0.65,
+            )
+            dots.move_to(cap.get_center())
+            return VGroup(cap, dots)
 
-
-REPLICATE_COLORS = (TEAL, PURPLE, AMBER, BLUE, TEAL, PURPLE, AMBER, GREEN)
-
-
-def model_lines(plot, data, directional=False):
-    return VGroup(*[curve(plot, row, BLUE if directional else color, 3.3,
-                          opacity=0.68 if directional else 0.83)
-                    for color, row in zip(REPLICATE_COLORS, data)])
-
-
-def revealed_lines(lines, amount):
-    """Reveal all precomputed paths to the same fractional generation."""
-    visible = VGroup(*[line.copy() for line in lines])
-    for partial, full in zip(visible, lines):
-        partial.pointwise_become_partial(full, 0, 0.00001)
-
-        def reveal(mob, ref=full):
-            mob.pointwise_become_partial(ref, 0, max(0.00001, amount.get_value()))
-        partial.add_updater(reveal)
-    return visible
-
-
-def plot_key(words, color):
-    return boxed_label(words, color, size=29, fill_opacity=0.08).move_to(point(-3.39, -2.05))
-
-
-class S09Replicates(SpokenScene):
-    def construct(self):
-        world, pools, rings, plot = predict_world()
-        question = predict_question()
-        amount = ValueTracker(0)
-        neutral = model_lines(plot, NEUTRAL)
-        growing = revealed_lines(neutral, amount)
-        average = curve(plot, NEUTRAL.mean(axis=0), TEXT, 6)
-        live_average = revealed_lines(VGroup(average), amount)
-        expected = plot.hline(START, color=GREY)
-        null = plot_key("Neutral null", TEXT)
-        fan = heading("Spread grows", -3.38, 3.23, TEAL, size=36)
-        mean = heading("Expected average stays put", -3.37, 3.23, TEXT, size=31)
-        force = heading("Selection or gene flow", -3.37, 3.23, BLUE, size=34)
-        flow_key = plot_key("Average shifts", BLUE)
-        direction = model_lines(plot, FLOW, directional=True)
-        directional_mean = curve(plot, FLOW.mean(axis=0), TEXT, 6)
-        flow_progress = ValueTracker(0)
-        flow_visible = revealed_lines(direction, flow_progress)
-        flow_average = revealed_lines(VGroup(directional_mean), flow_progress)
-        self.add(world, question)
-        self.at("across replicates")
-        self.add(growing)
-        order = np.random.default_rng(7).permutation(12)
-
-        def show_sample(group, row, tracker):
-            generation = tracker.get_value() * GENERATIONS
-            count = round(12 * np.interp(generation, np.arange(len(row)), row))
-            for dot, rank in zip(group, order):
-                dot.set_fill(AMBER if rank < count else TEAL)
-
-        neutral_updates = []
-        for i, pool in enumerate(pools):
-            def show_neutral(group, i=i):
-                show_sample(group, NEUTRAL[i], amount)
-            neutral_updates.append(show_neutral)
-            pool[1].add_updater(show_neutral)
-            sway(pool[1], amp=0.093, speed=2.7 + i * 0.34)
-        self.play(FadeOut(question), FadeOut(rings), run_time=0.28)
-        self.play(swap(world[-1], fan), amount.animate.set_value(0.11),
-                  run_time=1.30, rate_func=linear)
-        self.at("drift spreads allele")
-        self.play(amount.animate.set_value(0.35), run_time=1.72, rate_func=linear)
-        self.at("without pushing")
-        self.add(live_average)
-        self.play(amount.animate.set_value(0.53), run_time=2.22, rate_func=linear)
-        self.at("chance favors no")
-        self.play(swap(fan, mean), Create(expected), amount.animate.set_value(0.75),
-                  run_time=3.5, rate_func=linear)
-        self.at("that is the neutral")
-        self.play(Succession(FadeOut(pools[2], run_time=0.36), FadeIn(null, run_time=0.36)),
-                  amount.animate(run_time=3.63, rate_func=linear).set_value(1))
-        self.at("consistent selection")
-        growing.clear_updaters(recursive=True)
-        live_average.clear_updaters(recursive=True)
-        self.play(*[line.animate.set_stroke(opacity=0.22) for line in growing],
-                  FadeOut(live_average), swap(mean, force), swap(null, flow_key),
-                  run_time=0.84)
-        for i, pool in enumerate(pools[:2]):
-            def show_flow(group, i=i):
-                show_sample(group, FLOW[i], flow_progress)
-            pool[1].remove_updater(neutral_updates[i])
-            pool[1].add_updater(show_flow)
-        self.add(flow_visible, flow_average)
-        self.play(flow_progress.animate.set_value(1), run_time=3.55, rate_func=linear)
-        self.finish()
-
-
-def comparison_chart():
-    plot = frequency_axis()
-    paths_group = model_lines(plot, NEUTRAL)
-    average = curve(plot, NEUTRAL.mean(axis=0), TEXT, 6)
-    expected = plot.hline(START, color=GREY)
-    return plot, paths_group, average, expected
-
-
-class S10Limits(SpokenScene):
-    def construct(self):
-        plot, traces, average, expected = comparison_chart()
-        flow = model_lines(plot, FLOW, directional=True)
-        flow_average = curve(plot, FLOW.mean(axis=0), TEXT, 6)
-        single = traces[RISING]
-        rest = VGroup(*[line for i, line in enumerate(traces) if i != RISING])
-        for line in traces:
-            line.set_stroke(opacity=0.22)
-        question = heading("One population:\nluck or cause?", -3.36, 2.00, AMBER, size=38)
-        drift = label("Drift", -4.66, 0.36, TEAL, 32)
-        selection = label("Selection", -2.08, 0.36, BLUE, 32)
-        drift_arrow = Arrow(point(-4.67, -0.06), point(-3.64, -1.10),
-                            color=TEAL, stroke_opacity=0.7, buff=0.08)
-        selection_arrow = Arrow(point(-2.08, -0.06), point(-3.11, -1.10),
-                                color=BLUE, stroke_opacity=0.7, buff=0.08)
-        target = bead(-3.38, -1.36, AMBER)
-        compare = heading("Neutral null", -3.38, 2.09, TEXT, size=36)
-        checks = VGroup(*[
-            boxed_label(words, color, size=29, min_size=28, pad=0.23, fill_opacity=0.10)
-            .move_to(point(-3.38, y))
-            for words, color, y in (("✓ Average vs neutral null", TEXT, 1.07),
-                                    ("✓ Fitness assay", AMBER, -0.12),
-                                    ("✓ Ancestry", BLUE, -1.32))
+        # 6 parent diploid pairs: AA, Aa, Aa, Aa, aa, aa (6 AMBER, 6 TEAL = 0.5)
+        parent_genos = [(AMBER, AMBER), (AMBER, TEAL), (AMBER, TEAL),
+                        (AMBER, TEAL), (TEAL, TEAL), (TEAL, TEAL)]
+        pxs = np.linspace(-4.2, 0.7, 6)
+        parents = VGroup(*[
+            make_capsule(c1, c2).move_to([x, 1.45, 0])
+            for x, (c1, c2) in zip(pxs, parent_genos)
         ])
-        tracker = ValueTracker(0)
-        mean_at = lambda: np.interp(tracker.get_value(), np.arange(GENERATIONS + 1), NEUTRAL.mean(axis=0))
-        marker = plot.dot(tracker.get_value, mean_at, TEXT, AMBER, radius=0.115)
-        example_t = ValueTracker(0)
-        example = lambda x: np.interp(x, np.arange(GENERATIONS + 1), NEUTRAL[RISING])
-        highlight = plot.live_curve(example, example_t, AMBER, 6.8)
-        dot = plot.dot(example_t.get_value, lambda: example(example_t.get_value()),
-                       AMBER, TEXT, radius=0.15)
-        self.add(pool_stage(), frequency_stage(), plot, expected, traces, flow, flow_average)
-        self.at("one trap")
-        self.play(FadeOut(VGroup(flow, flow_average, expected, rest)),
-                  single.animate.set_stroke(AMBER, width=3, opacity=0.32), run_time=1.17)
-        self.at("a single population's")
-        self.add(highlight, dot)
-        self.play(FadeIn(question), FadeIn(target), example_t.animate.set_value(8),
-                  run_time=3.32, rate_func=linear)
-        self.at("since drift")
-        self.play(FadeIn(drift), GrowArrow(drift_arrow), example_t.animate.set_value(12),
-                  run_time=1.37, rate_func=linear)
-        self.play(FadeIn(selection), GrowArrow(selection_arrow), example_t.animate.set_value(19),
-                  run_time=1.72, rate_func=linear)
-        self.at("so compare")
-        highlight.clear_updaters()
-        dot.clear_updaters()
-        self.play(FadeOut(VGroup(question, target, drift, selection, drift_arrow, selection_arrow,
-                                 highlight, dot)), run_time=0.44)
-        single.set_stroke(width=3.3, opacity=0.83)
-        for line in rest:
-            line.set_stroke(opacity=0.73)
-        self.play(FadeIn(rest), FadeIn(expected), Create(average), FadeIn(compare),
-                  run_time=1.03)
-        self.add(marker)
-        self.play(FadeIn(checks[0]), tracker.animate(rate_func=linear).set_value(7), run_time=1.85)
-        self.at("test selection")
-        self.play(FadeIn(checks[1]), tracker.animate(rate_func=linear).set_value(14), run_time=1.65)
-        self.at("gene flow with")
-        self.play(FadeIn(checks[2]), tracker.animate(rate_func=linear).set_value(20), run_time=1.36)
-        self.finish()
+        p_lab = T("parents", size=22, color=TEXT).move_to([-5.45, 1.45, 0])
 
+        # Right: vertical frequency track for TEAL allele
+        tr_vals = wf_vanish_trace(n_gens=12, two_n=12, p0=0.5)
+        P = Plot(box=(2.3, 6.0, -1.9, 2.2), xr=(0, 12), yr=(0, 1),
+                 xticks=[0, 6, 12], yticks=[(0, "none"), (1, "all")],
+                 xlabel="generation", ylabel="TEAL share")
+        gen = ValueTracker(0.0)
+        def mk_curve():
+            g = gen.get_value()
+            imax = int(np.floor(g))
+            pts = [P.pt(i, tr_vals[i]) for i in range(imax + 1)]
+            if imax < len(tr_vals) - 1:
+                pts.append(P.pt(g, tr_vals[imax] + (g - imax) * (tr_vals[imax + 1] - tr_vals[imax])))
+            m = VMobject(stroke_color=TEAL, stroke_width=5.5)
+            if len(pts) >= 2:
+                m.set_points_as_corners(pts)
+            return m
+        def mk_dot():
+            g = gen.get_value()
+            il = min(int(np.floor(g)), len(tr_vals) - 1)
+            ih = min(il + 1, len(tr_vals) - 1)
+            v = tr_vals[il] + (g - il) * (tr_vals[ih] - tr_vals[il])
+            return Dot(P.pt(g, v), radius=0.12, color=TEAL, stroke_color=TEXT, stroke_width=1.8)
 
-def outline(points, fill):
-    return Polygon(*[point(x, y) for x, y in points], stroke_color=GREY,
-                   stroke_width=2.5, fill_color=fill, fill_opacity=1)
+        live_tr = always_redraw(mk_curve)
+        dot_tr = always_redraw(mk_dot)
 
+        self.add(badge, tag_sch)
+        self.play(FadeIn(title), FadeIn(parents), FadeIn(p_lab), Create(P), run_time=0.8)
+        self.add(live_tr, dot_tr)
+        # Hold plot at gen 0 until gametes form gen 1
+        self.wait(max(0.2, self.t_of("which copy") - self.elapsed() - 0.2))
 
-def panther_cluster():
-    coords = [(0.05, -1.77), (-0.16, -1.57), (-0.32, -1.37),
-              (-0.57, -1.18), (-0.07, -1.32), (-0.40, -1.65)]
-    return VGroup(*[bead(x, y, TEAL if i == 4 else AMBER, 0.096)
-                    for i, (x, y) in enumerate(coords)])
+        # Beat: which copy enters each egg or sperm
+        self.at("which copy", lead=0.2)
+        rng = np.random.default_rng(31)
 
+        # Deterministic selection of 12 gametes (6 eggs + 6 sperm) from parents
+        # matching tr_vals[1] exactly, with unequal parent contributions (some 0, some several).
+        target_teal_g1 = int(round(tr_vals[1] * 12))
+        picks = [int(rng.integers(0, 2)) for _ in range(6)]
+        # Ensure we can hit target_teal_g1 cleanly with unequal counts summing to 12
+        best = None
+        for _ in range(500):
+            cand_picks = [int(rng.integers(0, 2)) for _ in range(6)]
+            cand_counts = [0, 0, 0, 0, 0, 0]
+            # Guarantee at least one parent leaves 0 and at least one leaves >= 3
+            zero_p = int(rng.integers(0, 6))
+            active = [i for i in range(6) if i != zero_p]
+            for _g in range(12):
+                cand_counts[int(rng.choice(active))] += 1
+            if max(cand_counts) < 3:
+                continue
+            n_t = sum(
+                cand_counts[pi] for pi in range(6)
+                if parent_genos[pi][cand_picks[pi]] == TEAL
+            )
+            if n_t == target_teal_g1:
+                best = (cand_picks, cand_counts)
+                break
+        if best is not None:
+            picks, counts = best
+        else:
+            # Fallback: exact allele counts from any parent slot
+            counts = [3, 0, 2, 1, 3, 3]
+            picks = [0, 0, 0, 1, 0, 0]
 
-def outcome_bars():
-    """A before/after comparison, normalized independently to each baseline."""
-    levels = (3, 2)
-    xs = (2.8, 5.18)
-    base, unit = -1.84, 1.12
-    tracks, before = VGroup(), VGroup()
-    for x in xs:
-        tracks.add(plate(1.14, 3 * unit, x, base + 1.5 * unit, "#34475A"))
-        before.add(Line(point(x - 0.78, base + unit), point(x + 0.78, base + unit),
-                        color=TEXT, stroke_width=3))
-    return xs, levels, base, unit, tracks, before
+        flashed_dots = [parents[pi][1][picks[pi]] for pi in range(6) if counts[pi] > 0]
+        self.play(*[d.animate.scale(1.4) for d in flashed_dots], rate_func=there_and_back, run_time=0.65)
 
+        # Build 12 gamete dots (matching parent dot styling so no outline/color shift occurs)
+        gamete_sources = []
+        for pi in range(6):
+            c = parent_genos[pi][picks[pi]]
+            for _ in range(counts[pi]):
+                gamete_sources.append((pi, c))
+        rng.shuffle(gamete_sources)
 
-class S11UnlockedPanthers(SpokenScene):
-    def construct(self):
-        map_plate = plate(7.05, 5.65, -2.9, 0.01)
-        land = outline([(-6.17, 1.56), (-4.80, 1.55), (-4.64, 0.66),
-                        (-3.90, 0.68), (-3.57, 0.38), (-3.44, -0.16),
-                        (-2.91, -0.29), (-2.57, 0.05), (-1.67, 0.21),
-                        (-1.35, 0.57), (-0.82, 0.68), (-0.43, 1.03),
-                        (0.32, 1.41), (0.39, 0.74), (-0.14, 0.23),
-                        (-0.36, -0.44), (-0.11, -0.83), (0.14, -1.29),
-                        (0.11, -1.97), (-0.22, -2.16), (-0.60, -1.70),
-                        (-0.75, -1.06), (-1.18, -0.62), (-1.86, -0.61),
-                        (-2.34, -0.47), (-2.73, -0.69), (-3.30, -0.88),
-                        (-3.61, -1.64), (-4.14, -1.24), (-4.40, -0.61),
-                        (-4.91, -0.54), (-5.57, 0.22), (-6.16, 0.22)],
-                       "#405469")
-        texas = label("Texas", -4.87, 2.20, TEAL, 31)
-        florida = label("Florida panthers", -1.78, -2.50, AMBER, 30)
-        source = heading("1995: eight Texas pumas", -2.91, 3.22, TEAL, size=35)
-        year = heading("By 2010", 3.96, 2.54, TEXT, size=34)
-        results_plate = plate(5.49, 5.65, 3.75, 0.01)
-        destination = panther_cluster()
-        starts = [point(-4.85 + 0.23 * (i % 4), 0.42 - 0.245 * (i // 4))
-                  for i in range(8)]
-        ends = [point(-0.70 + 0.26 * (i % 4), -1.82 + 0.26 * (i // 4))
-                for i in range(8)]
-        arcs = VGroup(*[ArcBetweenPoints(a, b, angle=-0.85 - i * 0.065,
-                                        color=TEAL, stroke_width=6.0, stroke_opacity=0.87)
-                        for i, (a, b) in enumerate(zip(starts, ends))])
-        immigrants = VGroup(*[Dot(start, radius=0.138, color=TEAL, stroke_color=BG, stroke_width=2) for start in starts])
-        xs, levels, base, unit, tracks, before = outcome_bars()
-        factors = [ValueTracker(1) for _ in levels]
-        bars = VGroup(*[
-            always_redraw(lambda x=x, f=f, col=col: Rectangle(
-                width=1.08, height=f.get_value() * unit, stroke_width=0,
-                fill_color=col, fill_opacity=1).move_to(point(x, base + f.get_value() * unit / 2)))
-            for x, f, col in zip(xs, factors, (AMBER, TEAL))
+        # Split into 6 eggs (left) and 6 sperm (right), paired so no parent supplies both copies of a child
+        eggs_src = gamete_sources[:6]
+        sperm_src = gamete_sources[6:]
+        for _ in range(200):
+            if all(eggs_src[k][0] != sperm_src[k][0] for k in range(6)):
+                break
+            rng.shuffle(sperm_src)
+
+        egg_xs = np.linspace(-4.2, -2.0, 6)
+        sperm_xs = np.linspace(-0.9, 1.0, 6)
+        egg_dots = VGroup(*[
+            Dot(radius=0.15, color=c, stroke_color=BG, stroke_width=1.0).move_to(parents[pi][1][picks[pi]].get_center())
+            for pi, c in eggs_src
         ])
-        outcomes = VGroup(label("Numbers", xs[0], -2.13, AMBER, 29),
-                          label("about tripled", xs[0], -2.60, TEXT, 28),
-                          label("Heterozygosity", xs[1] - 0.05, -2.13, TEAL, 28),
-                          label("doubled", xs[1], -2.60, TEXT, 28))
-        starting_count = label("Before", 1.71, base + unit, TEXT, 28)
-        before[0].put_start_and_end_on(starting_count.get_right() + RIGHT * 0.13,
-                                       before[0].get_end())
+        sperm_dots = VGroup(*[
+            Dot(radius=0.15, color=c, stroke_color=BG, stroke_width=1.0).move_to(parents[pi][1][picks[pi]].get_center())
+            for pi, c in sperm_src
+        ])
 
-        self.at("in conservation")
-        self.add(map_plate)
-        self.play(DrawBorderThenFill(land), run_time=1.37)
-        self.play(LaggedStart(*[GrowFromCenter(dot) for dot in destination], lag_ratio=0.25),
-                  run_time=1.71)
-        self.play(FadeIn(florida), run_time=0.43)
-        sway(destination, amp=0.047, speed=3.4)
-        self.at("in 1995")
-        self.play(FadeIn(texas), FadeIn(source), run_time=0.71)
-        self.play(LaggedStart(*[GrowFromCenter(dot) for dot in immigrants], lag_ratio=0.10),
-                  run_time=1.26)
-        self.at("released eight")
-        transfers = [AnimationGroup(Create(arc), MoveAlongPath(dot, arc.copy()),
-                                    rate_func=smooth)
-                     for arc, dot in zip(arcs, immigrants)]
-        self.play(LaggedStart(*transfers, lag_ratio=0.20), run_time=5.0)
-        self.at("inbred panther")
-        destination.clear_updaters(recursive=True)
-        florida_focal_point = point(-0.26, -1.44)
-        self.play(FadeOut(arcs),
-                  VGroup(land, destination, immigrants).animate.scale(0.87,
-                      about_point=florida_focal_point), run_time=2.12)
-        for i, dot in enumerate(immigrants):
-            bob(dot, amp=0.055, speed=3.2, seed=i)
-        self.at("by 2010")
-        self.play(FadeIn(results_plate), FadeIn(year), FadeIn(tracks), run_time=0.75)
-        self.add(bars, before, starting_count)
-        self.at("panther numbers")
-        self.play(FadeIn(outcomes[0]), factors[0].animate.set_value(levels[0]), run_time=1.52)
-        self.play(FadeIn(outcomes[1]), run_time=0.43)
-        self.at("and heterozygosity")
-        self.play(FadeIn(outcomes[2]), factors[1].animate.set_value(levels[1]),
-                  run_time=3.20, rate_func=smooth)
-        self.at("had doubled")
-        self.play(FadeIn(outcomes[3]), run_time=0.48)
+        # Drop gametes down into unequal parent-to-gamete paths
+        self.at("how many offspring", lead=0.2)
+        g_arrows = VGroup()
+        drop_anims = []
+        for idx, (gm, (pi, _)) in enumerate(zip(egg_dots, eggs_src)):
+            target = np.array([egg_xs[idx], -0.10, 0.0])
+            drop_anims.append(gm.animate.move_to(target))
+            g_arrows.add(Line(parents[pi][0].get_bottom(), target + UP * 0.16, color=OFFSPRING_GRAY, stroke_width=1.8))
+        for idx, (gm, (pi, _)) in enumerate(zip(sperm_dots, sperm_src)):
+            target = np.array([sperm_xs[idx], -0.10, 0.0])
+            drop_anims.append(gm.animate.move_to(target))
+            g_arrows.add(Line(parents[pi][0].get_bottom(), target + UP * 0.16, color=OFFSPRING_GRAY, stroke_width=1.8))
+
+        eggs_lab = T("eggs", size=22, color=TEXT).move_to([-3.1, -0.52, 0])
+        sperm_lab = T("sperm", size=22, color=TEXT).move_to([0.05, -0.52, 0])
+        self.add(egg_dots, sperm_dots)
+        self.play(*drop_anims, Create(g_arrows), FadeIn(eggs_lab), FadeIn(sperm_lab), run_time=0.95)
+
+        # Pair each egg bead with one sperm bead from a different parent into 6 diploid capsules
+        next_caps = VGroup()
+        join_anims = []
+        next_dots = VGroup()
+        for ni in range(6):
+            ce = eggs_src[ni][1]
+            cs = sperm_src[ni][1]
+            cap_grp = make_capsule(ce, cs).move_to([pxs[ni], -1.65, 0])
+            next_caps.add(cap_grp[0])
+            join_anims.append(egg_dots[ni].animate.move_to(cap_grp[1][0].get_center()))
+            join_anims.append(sperm_dots[ni].animate.move_to(cap_grp[1][1].get_center()))
+            next_dots.add(VGroup(egg_dots[ni], sperm_dots[ni]))
+
+        n_lab = T("next gen", size=22, color=TEXT).move_to([-5.45, -1.65, 0])
+        self.play(
+            *join_anims,
+            FadeIn(next_caps),
+            FadeIn(n_lab),
+            FadeOut(g_arrows),
+            FadeOut(eggs_lab),
+            FadeOut(sperm_lab),
+            gen.animate.set_value(1.0),
+            run_time=1.0,
+        )
+
+        # TEAL trace wanders down; update bottom row to match graph so there is zero contradiction
+        def row_for_teal(n_teal, seed):
+            r = np.random.default_rng(seed)
+            alleles = [TEAL] * n_teal + [AMBER] * (12 - n_teal)
+            r.shuffle(alleles)
+            grp = VGroup()
+            for ni in range(6):
+                grp.add(make_capsule(alleles[2 * ni], alleles[2 * ni + 1]).move_to([pxs[ni], -1.65, 0]))
+            return grp
+
+        mid_gen = 6
+        mid_teal = int(round(tr_vals[mid_gen] * 12))
+        mid_row = row_for_teal(mid_teal, seed=55)
+        mid_lab = T("later gen", size=22, color=TEXT).move_to([-5.45, -1.65, 0])
+        final_row = row_for_teal(0, seed=56)  # 0 TEAL, 12 AMBER — exact match to 'none'
+        final_lab = T("final gen", size=22, color=TEXT).move_to([-5.45, -1.65, 0])
+        start_lab = T("start", size=22, color=OFFSPRING_GRAY).move_to([-5.45, 1.45, 0])
+
+        self.at("drift needs", lead=0.2)
+        t_to_vanish = max(1.2, self.t_of("vanish") - self.elapsed() - 0.15)
+        self.play(
+            gen.animate.set_value(float(mid_gen)),
+            parents.animate.set_opacity(0.35),
+            swap(p_lab, start_lab, run_time=0.35),
+            FadeOut(VGroup(next_caps, next_dots)),
+            FadeIn(mid_row),
+            swap(n_lab, mid_lab, run_time=0.35),
+            run_time=t_to_vanish * 0.55,
+            rate_func=linear,
+        )
+        p_lab = start_lab
+        n_lab = mid_lab
+        self.play(gen.animate.set_value(10.5), run_time=t_to_vanish * 0.45, rate_func=linear)
+
+        self.at("vanish", lead=0.2)
+        vanish_lab = T("vanished", size=24, color=TEAL).move_to(P.pt(4.0, 0.22))
+        self.play(
+            gen.animate.set_value(12.0),
+            FadeOut(mid_row),
+            FadeIn(final_row),
+            swap(n_lab, final_lab, run_time=0.35),
+            run_time=0.7,
+            rate_func=linear,
+        )
+        n_lab = final_lab
+        self.play(FadeIn(vanish_lab), run_time=0.4)
         self.finish()
 
 
-CELL_COLORS = (AMBER, TEAL, PURPLE, GREEN)
-NUM_CELLS = 16
-CRYPT_X = -2.82
-CRYPT_Y = -0.02
-
-
-def cell_history():
-    """Neutral ring model: a random site inherits one random neighbor's clone."""
-    rng = np.random.default_rng(44)
-    state = np.repeat(np.arange(4), NUM_CELLS // 4)
-    history = [state.copy()]
-    for _ in range(3000):
-        site = rng.integers(NUM_CELLS)
-        neighbor = (site + rng.choice((-1, 1))) % NUM_CELLS
-        if state[site] != state[neighbor]:
-            state[site] = state[neighbor]
-            history.append(state.copy())
-        if len(set(state)) == 1:
-            break
-    return history
-
-
-def crypt_cells(colors):
-    angles = np.arange(NUM_CELLS) * TAU / NUM_CELLS + PI / 16
-    return VGroup(*[bead(CRYPT_X + 1.94 * np.cos(a), CRYPT_Y + 1.94 * np.sin(a), c, 0.333)
-                    for a, c in zip(angles, colors)])
-
-
-def crypt_board():
-    tray = plate(7.08, 5.67, CRYPT_X, 0.03)
-    ring = Annulus(inner_radius=1.48, outer_radius=2.37,
-                   fill_color="#394C60", fill_opacity=1, stroke_width=0)
-    ring.move_to(point(CRYPT_X, CRYPT_Y))
-    return VGroup(tray, ring)
-
-
-def division_diagram():
-    parent = bead(3.54, 1.16, TEXT, 0.33)
-    stem = bead(2.36, -0.40, TEXT, 0.30)
-    progenitor = bead(4.72, -0.40, GREY, 0.24)
-    daughters = VGroup(stem, progenitor)
-    branches = VGroup(*[
-        Arrow(parent.get_center() + DOWN * 0.33, d.get_center() + UP * 0.31,
-              color=GREY, stroke_width=3.5, buff=0.08, tip_length=0.16)
-        for d in daughters
-    ])
-    return parent, daughters, branches
-
-
-class S12UnlockedStem(SpokenScene):
+# =============================================================================
+# S07: High school — Common uses (3 quick object icons)
+# =============================================================================
+class S07HsUses(SpokenScene):
     def construct(self):
-        board = crypt_board()
-        history = cell_history()
-        limit = next(i for i, state in enumerate(history) if len(set(state)) == 2)
-        fractions = np.array([np.bincount(state, minlength=len(CELL_COLORS))
-                              for state in history[:limit + 1]]) / NUM_CELLS
-        cells = crypt_cells([TEXT] * NUM_CELLS).set_z_index(2)
-        source = heading("2010: Snippert, Clevers and colleagues", -1.40, 3.22,
-                         TEXT, size=34, width=9.9)
-        stem_label = label("Small-intestinal stem cells", CRYPT_X, -2.59, TEXT, 29).set_z_index(3)
-        right = plate(5.48, 5.67, 3.68, 0.03)
-        parent, daughters, branches = division_diagram()
-        question = label("One of each?", 3.56, 2.15, TEXT, 35)
-        stem = label("Stem cell", 2.32, -1.11, TEXT, 28)
-        progenitor = label("Short-lived\nprogenitor", 4.90, -1.21, TEXT, 28)
-        # Rejection crosses the picture, with the labels below it.
-        strike = Line(point(1.94, 1.47), point(5.13, -0.63), color=RED, stroke_width=7)
-        symmetric = heading("Most divisions symmetric", 3.54, 2.15, TEXT, size=30)
-        clock = label("1 to 6 months", 3.65, 2.14, TEXT, 35)
-        progress = ValueTracker(0)
-        span = Line(point(1.77, 1.36), point(5.54, 1.36), color=GREY, stroke_width=4)
-        moving = always_redraw(lambda: bead(1.77 + 3.77 * progress.get_value(),
-                                            1.36, AMBER, 0.11))
-        plot = Plot(box=(1.43, 5.96, -1.92, 0.83), xr=(0, limit), yr=(0, 1),
-                    color=GREY)
-        traces = VGroup(*[curve(plot, row, col, 3.7, opacity=0.62)
-                          for row, col in zip(fractions.T, CELL_COLORS)])
-        drift = label("Neutral drift", 3.59, -2.29, TEXT, 32)
-        old_pool = panther_cluster().move_to(point(CRYPT_X, CRYPT_Y)).set_z_index(2)
+        badge = level_badge(1)
+        tag_sch = scope_tag("schematic")
 
-        self.at("in 2010")
-        self.add(board[0], old_pool)
-        self.play(FadeIn(source), Create(board[1]), run_time=1.12)
-        self.play(ReplacementTransform(old_pool, cells), run_time=1.8)
-        sway(cells, amp=0.03, speed=2.6)
-        self.at("does each division")
-        self.play(FadeIn(right), FadeIn(parent), FadeIn(question), run_time=0.68)
-        self.play(Create(branches), run_time=0.60)
-        self.play(GrowFromCenter(daughters[0]), FadeIn(stem), run_time=0.65)
-        self.at("short lived progenitor")
-        self.play(GrowFromCenter(daughters[1]), FadeIn(progenitor), run_time=0.67)
-        self.at("they gave mouse")
-        self.play(FadeIn(stem_label), run_time=0.45)
-        self.at("one of four")
-        self.play(LaggedStart(*[cell.animate.set_fill(CELL_COLORS[c])
-                                for cell, c in zip(cells, history[0])], lag_ratio=0.046),
-                  run_time=1.29)
-        self.at("most divisions were")
-        self.play(Create(strike), run_time=0.51)
-        self.play(FadeOut(VGroup(daughters[1], progenitor, strike)), swap(question, symmetric),
-                  run_time=0.58)
-        other = daughters[0].copy().move_to(point(4.72, -0.40))
-        other_label = label("Stem cell", 4.77, -1.11, TEXT, 28)
-        self.play(TransformFromCopy(daughters[0], other), FadeIn(other_label), run_time=0.70)
-        self.at("to six months")
-        self.play(FadeOut(VGroup(parent, branches, daughters[0], stem, other, other_label)),
-                  swap(symmetric, clock), run_time=0.60)
-        self.play(Create(span), run_time=0.44)
-        self.add(moving)
-        self.at("some color patches")
-        # Choose chronological snapshots that show an expanding and a
-        # disappearing clone, with the last contrast held as the rule lands.
-        last = history[0]
-        for step in np.linspace(1, limit, 7, dtype=int):
-            state = history[step]
-            self.play(*[cell.animate.set_fill(CELL_COLORS[c])
-                        for cell, a, c in zip(cells, last, state) if a != c],
-                      progress.animate.set_value(step / limit), run_time=0.77)
-            last = state
-        self.at("stem cell positions")
-        self.play(LaggedStart(*[Create(line) for line in traces], lag_ratio=0.19),
-                  run_time=2.2)
-        self.at("neutral drift")
-        self.play(FadeIn(drift), run_time=0.46)
+        # Central A/a frequency bar
+        bar = allele_bar(p=P_HW, width=5.6, height=0.62, center=np.array([0.0, 1.35, 0.0]))
+        a_lab = T("A", 30, BG, weight=BOLD).move_to(bar.seg_a)
+        q_lab = T("a", 30, BG, weight=BOLD).move_to(bar.seg_t)
+        bar_grp = VGroup(bar, a_lab, q_lab)
+
+        self.add(badge, tag_sch, bar_grp)
+
+        # Icon 1: pedigree diagram card ('genetic counselor')
+        ped_pos = np.array([-4.1, -1.25, 0.0])
+        ped_card = RoundedRectangle(corner_radius=0.16, width=2.8, height=2.2,
+                                    stroke_color=TEXT, stroke_width=2.5, fill_color=BG, fill_opacity=0.8).move_to(ped_pos)
+        sq_p = Square(side_length=0.38, stroke_color=TEXT, stroke_width=2.2).move_to(ped_pos + [-0.55, 0.45, 0])
+        ci_p = Circle(radius=0.19, stroke_color=TEAL, stroke_width=2.5, fill_color=TEAL, fill_opacity=0.45).move_to(ped_pos + [0.55, 0.45, 0])
+        l_top = Line(sq_p.get_right(), ci_p.get_left(), color=TEXT, stroke_width=2)
+        l_mid = Line(ped_pos + [0, 0.45, 0], ped_pos + [0, -0.05, 0], color=TEXT, stroke_width=2)
+        l_bar = Line(ped_pos + [-0.65, -0.05, 0], ped_pos + [0.65, -0.05, 0], color=TEXT, stroke_width=2)
+        c1 = Circle(radius=0.18, stroke_color=AMBER, stroke_width=2.5, fill_color=AMBER, fill_opacity=0.8).move_to(ped_pos + [-0.65, -0.45, 0])
+        c2 = Square(side_length=0.36, stroke_color=TEXT, stroke_width=2.2).move_to(ped_pos + [0.0, -0.45, 0])
+        c3 = Circle(radius=0.18, stroke_color=TEXT, stroke_width=2.2).move_to(ped_pos + [0.65, -0.45, 0])
+        ped_drop = VGroup(
+            Line(ped_pos + [-0.65, -0.05, 0], c1.get_top(), color=TEXT, stroke_width=2),
+            Line(ped_pos + [0.0, -0.05, 0], c2.get_top(), color=TEXT, stroke_width=2),
+            Line(ped_pos + [0.65, -0.05, 0], c3.get_top(), color=TEXT, stroke_width=2),
+        )
+        ped_lab = T("genetic counselor", size=24, color=TEXT).next_to(ped_card, DOWN, buff=0.18)
+        ped_grp = VGroup(ped_card, sq_p, ci_p, l_top, l_mid, l_bar, ped_drop, c1, c2, c3, ped_lab)
+        arr1 = Arrow(bar.get_bottom() + LEFT * 1.4, ped_card.get_top() + UP * 0.08, buff=0.05, color=OFFSPRING_GRAY, stroke_width=3)
+
+        # Icon 2: habitat map pin ('wildlife biologist')
+        pin_pos = np.array([0.0, -1.25, 0.0])
+        pin_card = RoundedRectangle(corner_radius=0.16, width=2.8, height=2.2,
+                                    stroke_color=TEXT, stroke_width=2.5, fill_color=BG, fill_opacity=0.8).move_to(pin_pos)
+        pin_circ = Circle(radius=0.42, stroke_color=TEAL, stroke_width=3.2, fill_color=TEAL, fill_opacity=0.28).move_to(pin_pos + UP * 0.28)
+        pin_dot = Dot(pin_pos + UP * 0.28, radius=0.12, color=AMBER)
+        pin_tip = Polygon(pin_pos + [-0.30, 0.0, 0], pin_pos + [0.30, 0.0, 0], pin_pos + [0.0, -0.68, 0],
+                          stroke_color=TEAL, stroke_width=2.8, fill_color=TEAL, fill_opacity=0.28)
+        pin_lab = T("wildlife biologist", size=24, color=TEXT).next_to(pin_card, DOWN, buff=0.18)
+        pin_grp = VGroup(pin_card, pin_tip, pin_circ, pin_dot, pin_lab)
+        arr2 = Arrow(bar.get_bottom(), pin_card.get_top() + UP * 0.08, buff=0.05, color=OFFSPRING_GRAY, stroke_width=3)
+
+        # Icon 3: seed packet with tiny A/a bar ('crop breeder')
+        seed_pos = np.array([4.1, -1.25, 0.0])
+        seed_card = RoundedRectangle(corner_radius=0.16, width=2.8, height=2.2,
+                                     stroke_color=TEXT, stroke_width=2.5, fill_color=BG, fill_opacity=0.8).move_to(seed_pos)
+        pkt = Rectangle(width=1.15, height=1.35, stroke_color=TEXT, stroke_width=2.6, fill_color=BG, fill_opacity=0.9).move_to(seed_pos + UP * 0.05)
+        pkt_flap = Polygon(pkt.get_corner(UL), pkt.get_corner(UR), pkt.get_top() + DOWN * 0.30,
+                           stroke_color=TEXT, stroke_width=2.0)
+        mini_bar = share_bar(P_HW, width=0.85, height=0.22, center=seed_pos + DOWN * 0.22, show_mid=False)
+        seed_lab = T("crop breeder", size=24, color=TEXT).next_to(seed_card, DOWN, buff=0.18)
+        seed_grp = VGroup(seed_card, pkt, pkt_flap, mini_bar, seed_lab)
+        arr3 = Arrow(bar.get_bottom() + RIGHT * 1.4, seed_card.get_top() + UP * 0.08, buff=0.05, color=OFFSPRING_GRAY, stroke_width=3)
+
+        # Pop in one per spoken clause
+        self.at("genetic counselors", lead=0.2)
+        self.play(GrowArrow(arr1), FadeIn(ped_grp, scale=0.9), run_time=0.65)
+
+        self.at("wildlife biologists", lead=0.2)
+        self.play(GrowArrow(arr2), FadeIn(pin_grp, scale=0.9), run_time=0.65)
+
+        self.at("crop breeders", lead=0.2)
+        self.play(GrowArrow(arr3), FadeIn(seed_grp, scale=0.9), run_time=0.65)
+
+        self.wait(max(0.2, self.narration_s - self.elapsed() - 0.55))
+        self.play(FadeOut(VGroup(arr1, ped_grp, arr2, pin_grp, arr3, seed_grp)), run_time=0.45)
         self.finish()
 
 
-class S13End(EndCard):
-    LINE = "Model random mating and chance drift to tell luck from cause."
+# =============================================================================
+# S08: College — Replicates (HOP 1 -> 2)
+# =============================================================================
+class S08ColReplicates(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)  # Start at High school so hop shows!
+        tag_sch = scope_tag("schematic")
+
+        # 6 identical starting bead pools
+        pools = VGroup(*[
+            VGroup(
+                Circle(radius=0.38, stroke_color=TEXT, stroke_width=2.4, fill_color=BG, fill_opacity=0.8),
+                bead_grid(4, 8, cols=4, radius=0.075, buff=0.04, seed=10 + i),
+            )
+            for i in range(6)
+        ]).arrange(RIGHT, buff=0.45).move_to([0.0, 0.25, 0.0])
+
+        self.add(badge, tag_sch, pools)
+
+        # Hop High school -> College on "start several identical"
+        self.at("start several identical", lead=0.1)
+        hop_badge(self, badge, 2, run_time=0.6)
+
+        # Large replicate plot (cleanly right of College badge)
+        P = Plot(box=(-3.7, 2.5, -2.0, 1.55), xr=(0, 20), yr=(0, 1),
+                 xticks=[0, 5, 10, 15, 20],
+                 yticks=[(0, "0"), (0.5, "0.5"), (1, "1")],
+                 xlabel="generation", ylabel="frequency of A")
+
+        traces = wf_traces(n_rep=6, n_gens=20, two_n=24, p0=0.5, sel=0.0, seed=42)
+        mean_tr = traces.mean(axis=0)
+        gen = ValueTracker(0.0)
+
+        def mk_rep(idx):
+            def fn():
+                g = gen.get_value()
+                im = int(np.floor(g))
+                pts = [P.pt(i, traces[idx, i]) for i in range(im + 1)]
+                if im < 20:
+                    pts.append(P.pt(g, traces[idx, im] + (g - im) * (traces[idx, im + 1] - traces[idx, im])))
+                m = VMobject(stroke_color=AMBER, stroke_width=3.2, stroke_opacity=0.85)
+                if len(pts) >= 2:
+                    m.set_points_as_corners(pts)
+                return m
+            return always_redraw(fn)
+
+        def mk_mean():
+            g = gen.get_value()
+            im = int(np.floor(g))
+            pts = [P.pt(i, mean_tr[i]) for i in range(im + 1)]
+            if im < 20:
+                pts.append(P.pt(g, mean_tr[im] + (g - im) * (mean_tr[im + 1] - mean_tr[im])))
+            m = VMobject(stroke_color=WHITE, stroke_width=4.0)
+            if len(pts) >= 2:
+                m.set_points_as_corners(pts)
+            return m
+
+        rep_lines = VGroup(*[mk_rep(i) for i in range(6)])
+        start_pt = P.pt(0, 0.5)
+
+        self.at("plot each", lead=0.2)
+        self.play(
+            Create(P),
+            *[p.animate.scale(0.32).move_to(start_pt) for p in pools],
+            run_time=0.95,
+        )
+        self.play(FadeOut(pools), run_time=0.25)
+        self.add(rep_lines)
+
+        # Drift spreads them apart
+        self.at("drift spreads", lead=0.2)
+        self.play(gen.animate.set_value(20.0), run_time=3.2, rate_func=linear)
+
+        # Expected average dashed + measured average solid
+        self.at("expected average", lead=0.2)
+        chance_line = P.hline(0.5, color=WHITE, dashed=True)
+        chance_lab = T("chance prediction", size=22, color=WHITE).next_to(P.pt(20, 0.5), RIGHT, buff=0.16)
+        mean_line = always_redraw(mk_mean)
+        mean_lab = T("measured average", size=22, color=WHITE).next_to(P.pt(20, mean_tr[-1]), RIGHT, buff=0.16)
+        self.play(Create(chance_line[0]), FadeIn(chance_lab), run_time=0.6)
+        self.add(mean_line)
+        self.play(FadeIn(mean_lab), run_time=0.5)
+
+        # Brief selection inset (fade labels out completely BEFORE inset enters so nothing overlaps)
+        self.at("consistent selection", lead=0.2)
+        inset_box = RoundedRectangle(corner_radius=0.16, width=3.2, height=2.35,
+                                     stroke_color=WHITE, stroke_width=2.4, fill_color=BG, fill_opacity=0.96)
+        inset_box.move_to([4.65, 0.15, 0])
+        Pi = Plot(box=(3.45, 5.95, -0.65, 0.90), xr=(0, 14), yr=(0, 1),
+                  xticks=[], yticks=[(0, "0"), (1, "1")], stroke=2.0)
+        sel_tr = wf_traces(n_rep=5, n_gens=14, two_n=28, p0=0.45, sel=0.22, seed=9)
+        sel_mean = sel_tr.mean(axis=0)
+        sel_curves = VGroup()
+        for r in range(5):
+            c = VMobject(stroke_color=AMBER, stroke_width=2.6, stroke_opacity=0.8)
+            c.set_points_as_corners([Pi.pt(g, sel_tr[r, g]) for g in range(15)])
+            sel_curves.add(c)
+        sm_c = VMobject(stroke_color=WHITE, stroke_width=3.8)
+        sm_c.set_points_as_corners([Pi.pt(g, sel_mean[g]) for g in range(15)])
+        sel_tag = T("selection favors A", size=22, color=AMBER).next_to(inset_box, UP, buff=0.12)
+        inset = VGroup(inset_box, Pi, sel_tag)
+        self.play(FadeOut(VGroup(chance_lab, mean_lab)), run_time=0.25)
+        self.play(FadeIn(inset), run_time=0.35)
+        self.play(Create(sel_curves), Create(sm_c), run_time=1.25)
+        self.play(FadeOut(VGroup(inset, sel_curves, sm_c)), run_time=0.25)
+        self.play(FadeIn(VGroup(chance_lab, mean_lab)), run_time=0.3)
+        self.finish()
+
+
+# =============================================================================
+# S09: College — Predict question
+# =============================================================================
+class S09ColPredict(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        tag_sch = scope_tag("schematic")
+        P, paths, curves, dots, labels = predict_plot_group()
+
+        self.add(badge, tag_sch, P)
+
+        # Start dot at 0.5
+        s_dot = Dot(P.pt(0, 0.5), radius=0.12, color=AMBER, stroke_color=TEXT, stroke_width=2.0)
+        self.play(FadeIn(s_dot), run_time=0.4)
+
+        # Reveal the four paths & endpoint dots as spoken
+        cues = [("0", 1), ("0", 2), ("0", 3), ("and 0", 0)]
+        for i, (ph, nth) in enumerate(cues):
+            self.at(ph, lead=0.15, nth=nth)
+            self.play(Create(curves[i]), FadeIn(dots[i]), FadeIn(labels[i]), run_time=0.75)
+
+        # Question card
+        self.at("does that fit chance", lead=0.2)
+        qc = question_card("Does that fit chance?", y=-3.05, color=GOLD, size=32)
+        self.play(FadeIn(qc.question), run_time=0.5)
+        self.finish()
+
+
+# =============================================================================
+# S10: Predict Pause (silent 4.5s)
+# =============================================================================
+class S10Pause(PredictPause):
+    QUESTION = "Does that fit chance?"
+    CARD = {"y": -3.05, "size": 32}
+    RING_AT = (5.65, -2.05, 0)
+    SECONDS = 4.5
+
+    def backdrop(self):
+        tag_sch = scope_tag("schematic")
+        P, _, curves, dots, labels = predict_plot_group()
+        return VGroup(tag_sch, P, curves, dots, labels)
+
+
+# =============================================================================
+# S11: College — Answer (arithmetic, neutral null, widening ±1 SD band)
+# =============================================================================
+class S11ColAnswer(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        tag_sch = scope_tag("schematic")
+        P, paths, curves, dots, labels = predict_plot_group()
+
+        self.add(badge, tag_sch, P, curves, dots, labels)
+
+        # White arithmetic cleanly right of endpoint labels (x ~ 2.6)
+        ax = 3.25
+        self.at("values total two", lead=0.2)
+        eq1 = M("0.8+0.2+0.6+0.4 = 2", size=22, color=WHITE).move_to([ax, 1.05, 0], aligned_edge=LEFT)
+        eq1.move_to([min(eq1.get_left()[0], 6.45 - eq1.width), 1.05, 0], aligned_edge=LEFT)
+        self.play(FadeIn(eq1, shift=RIGHT * 0.1), run_time=0.7)
+
+        self.at("divided by four", lead=0.2)
+        eq2 = M("2 ÷ 4 = 0.5", size=28, color=WHITE).move_to([eq1.get_left()[0], 0.25, 0], aligned_edge=LEFT)
+        mean_dot = Dot(P.pt(12, 0.5), radius=0.14, color=WHITE, stroke_color=BG, stroke_width=2.0)
+        mean_lab = T("measured average", size=22, color=WHITE).move_to([eq1.get_left()[0], -0.48, 0], aligned_edge=LEFT)
+        self.play(FadeIn(eq2, shift=RIGHT * 0.1), FadeIn(mean_dot, scale=1.3), FadeIn(mean_lab), run_time=0.9)
+
+        # Neutral null dashed line (arithmetic clears; label placed cleanly right)
+        self.at("neutral null", lead=0.2)
+        null_line = P.hline(0.5, color=WHITE, dashed=True)
+        null_lab = T("neutral null", size=24, color=WHITE).move_to([eq1.get_left()[0], 0.35, 0], aligned_edge=LEFT)
+        self.play(FadeOut(VGroup(eq1, eq2)), Create(null_line[0]), FadeIn(null_lab), run_time=0.8)
+
+        # Widening spread envelope (±1 SD computed binomial drift)
+        self.at("widening spread", lead=0.2)
+        sds = wf_sd_band(p0=0.5, two_n=16, n_gens=12)
+        upper_pts = [P.pt(g, min(0.98, 0.5 + 1.2 * sds[g])) for g in range(13)]
+        lower_pts = [P.pt(g, max(0.02, 0.5 - 1.2 * sds[g])) for g in range(13)]
+        env_up = VMobject(stroke_color=WHITE, stroke_width=2.2, stroke_opacity=0.55).set_points_as_corners(upper_pts)
+        env_dn = VMobject(stroke_color=WHITE, stroke_width=2.2, stroke_opacity=0.55).set_points_as_corners(lower_pts)
+        band_fill = Polygon(*upper_pts, *reversed(lower_pts), fill_color=WHITE, fill_opacity=0.10, stroke_width=0)
+        self.play(FadeIn(band_fill), Create(env_up), Create(env_dn), run_time=1.4)
+
+        # 'not proof' tag
+        self.at("cannot rule out", lead=0.2)
+        np_tag = boxed_label("not proof", color=WHITE, size=26, fill_opacity=0.16, pad=0.16)
+        np_tag.move_to([4.5, -1.35, 0])
+        self.play(FadeIn(np_tag, scale=0.9), run_time=0.5)
+        self.finish()
+
+
+# =============================================================================
+# S12: Graduate — Controls: offspring counts & ancestry/migrants (HOP 2 -> 3)
+# =============================================================================
+class S12GradControls(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)  # Start on College so hop shows!
+        tag_sch = scope_tag("schematic")
+        corner = grad_corner_trace()
+
+        self.add(badge, tag_sch)
+
+        # Hop College -> Graduate on "one rising allele"
+        self.at("one rising allele", lead=0.1)
+        hop_badge(self, badge, 3, run_time=0.6)
+        self.play(FadeIn(corner), run_time=0.45)
+
+        # Beat 1: surviving offspring bars for AA, Aa, aa
+        bx = [0.2, 2.2, 4.2]
+        y_base = -1.6
+        pairs = VGroup(
+            diploid_pair(AMBER, AMBER, radius=0.15).move_to([bx[0], y_base - 0.45, 0]),
+            diploid_pair(AMBER, TEAL, radius=0.15).move_to([bx[1], y_base - 0.45, 0]),
+            diploid_pair(TEAL, TEAL, radius=0.15).move_to([bx[2], y_base - 0.45, 0]),
+        )
+        g_labs = VGroup(
+            M("AA", 26, AMBER).move_to([bx[0], y_base - 0.90, 0]),
+            M("Aa", 26, TEXT).move_to([bx[1], y_base - 0.90, 0]),
+            M("aa", 26, TEAL).move_to([bx[2], y_base - 0.90, 0]),
+        )
+        baseline = Line([-0.6, y_base, 0], [5.0, y_base, 0], color=TEXT, stroke_width=2.5)
+        y_title = T("surviving offspring", size=28, color=OFFSPRING_GRAY).move_to([2.2, 1.95, 0])
+
+        h_t = [ValueTracker(1.5), ValueTracker(1.5), ValueTracker(1.5)]
+        def mk_bar(i):
+            return always_redraw(lambda: Rectangle(
+                width=1.05, height=max(0.08, h_t[i].get_value()),
+                fill_color=OFFSPRING_GRAY, fill_opacity=0.88,
+                stroke_color=TEXT, stroke_width=2.0,
+            ).move_to([bx[i], y_base + max(0.08, h_t[i].get_value()) / 2, 0]))
+
+        bars = VGroup(*[mk_bar(i) for i in range(3)])
+        beat1 = VGroup(baseline, pairs, g_labs, y_title, bars)
+
+        self.at("surviving offspring", lead=0.25)
+        self.play(FadeIn(beat1), run_time=0.6)
+
+        self.at("clear difference", lead=0.2)
+        tag_sel = boxed_label("supports selection", color=AMBER, size=26, fill_opacity=0.16, pad=0.16)
+        tag_sel.move_to([2.2, 1.25, 0])
+        self.play(
+            h_t[0].animate.set_value(2.65),
+            h_t[1].animate.set_value(1.55),
+            h_t[2].animate.set_value(0.60),
+            FadeIn(tag_sel),
+            run_time=0.75,
+        )
+
+        self.at("none weakens it", lead=0.2)
+        tag_wk = boxed_label("weaker evidence", color=WHITE, size=26, fill_opacity=0.14, pad=0.16)
+        tag_wk.move_to([2.2, 1.25, 0])
+        self.play(
+            h_t[0].animate.set_value(1.55),
+            h_t[1].animate.set_value(1.55),
+            h_t[2].animate.set_value(1.55),
+            swap(tag_sel, tag_wk, run_time=0.55),
+            run_time=0.75,
+        )
+
+        # Beat 2: Ancestry checks reveal immigrant copies
+        self.at("ancestry checks", lead=0.2)
+        self.play(FadeOut(VGroup(beat1, tag_wk)), run_time=0.4)
+
+        res_box = RoundedRectangle(corner_radius=0.2, width=3.8, height=2.25,
+                                   stroke_color=TEXT, stroke_width=2.6, fill_color=BG, fill_opacity=0.7).move_to([0.05, 0.35, 0])
+        res_beads = bead_grid(5, 20, cols=5, radius=0.125, buff=0.10, seed=71, center=res_box.get_center())
+        res_lab = T("resident", size=24, color=TEXT).next_to(res_box, UP, buff=0.16)
+
+        mig_box = DashedVMobject(
+            RoundedRectangle(corner_radius=0.2, width=2.2, height=1.8, stroke_color=WHITE, stroke_width=2.6),
+            num_dashes=22,
+        ).move_to([4.6, 0.35, 0])
+        mig_beads = bead_grid(10, 12, cols=4, radius=0.125, buff=0.10, seed=72, center=mig_box.get_center())
+        mig_lab = T("migrants", size=24, color=WHITE).next_to(mig_box, UP, buff=0.16)
+
+        # Share bar below resident pool moving from 5/20 = 0.25 to (5+10)/(20+12) = 15/32 = 0.469
+        mix_f = ValueTracker(0.25)
+        mix_bar_frame = Rectangle(width=4.6, height=0.40, stroke_color=TEXT, stroke_width=2.2).move_to([2.1, -1.75, 0])
+        mix_a = always_redraw(lambda: Rectangle(
+            width=max(0.05, 4.6 * mix_f.get_value()), height=0.40,
+            fill_color=AMBER, fill_opacity=0.95, stroke_width=0,
+        ).move_to([mix_bar_frame.get_left()[0] + 4.6 * mix_f.get_value() / 2, -1.75, 0]))
+        mix_t = always_redraw(lambda: Rectangle(
+            width=max(0.05, 4.6 * (1.0 - mix_f.get_value())), height=0.40,
+            fill_color=TEAL, fill_opacity=0.95, stroke_width=0,
+        ).move_to([mix_bar_frame.get_right()[0] - 4.6 * (1.0 - mix_f.get_value()) / 2, -1.75, 0]))
+        mix_lab = T("mixed pool share", size=24, color=TEXT).next_to(mix_bar_frame, DOWN, buff=0.14)
+
+        self.play(
+            Create(res_box), FadeIn(res_beads), FadeIn(res_lab),
+            Create(mig_box), FadeIn(mig_beads), FadeIn(mig_lab),
+            FadeIn(mix_a), FadeIn(mix_t), Create(mix_bar_frame), FadeIn(mix_lab),
+            run_time=0.65,
+        )
+
+        self.at("immigrant copies", lead=0.2)
+        arr = Arrow(mig_box.get_left() + LEFT * 0.1, res_box.get_right() + RIGHT * 0.1, color=AMBER, stroke_width=4.0)
+        # Non-overlapping 8x4 combined pool inside res_box: resident in cols 0..4, migrants in cols 5..7
+        step = 2 * 0.125 + 0.10
+        gx0 = res_box.get_center()[0] - 3.5 * step
+        gy0 = res_box.get_center()[1] + 1.5 * step
+        res_targets = [
+            np.array([gx0 + c * step, gy0 - r * step, 0.0])
+            for r in range(4) for c in range(5)
+        ]
+        mig_targets = [
+            np.array([gx0 + (5 + c) * step, gy0 - r * step, 0.0])
+            for r in range(4) for c in range(3)
+        ]
+        self.play(
+            GrowArrow(arr),
+            *[b.animate.move_to(p) for b, p in zip(res_beads, res_targets)],
+            *[b.animate.move_to(p) for b, p in zip(mig_beads, mig_targets)],
+            mix_f.animate.set_value(15.0 / 32.0),
+            run_time=1.0,
+        )
+        self.finish()
+
+
+# =============================================================================
+# S13: Graduate — Effective population size (Ne)
+# =============================================================================
+class S13GradNe(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag_sch = scope_tag("schematic")
+        corner = grad_corner_trace()
+
+        self.add(badge, tag_sch, corner)
+
+        # Left side: head count (10 pairs, only 2 leave most offspring)
+        lx = np.linspace(-3.3, 1.3, 10)
+        adults = VGroup(*[
+            diploid_pair(AMBER if i % 2 == 0 else TEAL, TEAL if i % 3 == 0 else AMBER, radius=0.11, gap=0.04)
+            .move_to([lx[i], 1.55, 0])
+            for i in range(10)
+        ])
+        hc_lab = T("head count", size=26, color=TEXT).move_to([-1.0, 2.25, 0])
+
+        # Skewed offspring arrows: thick from indices 2 and 7, thin/none from rest
+        skew_arrows = VGroup()
+        for i in range(10):
+            start = adults[i].get_bottom() + DOWN * 0.04
+            if i in (2, 7):
+                skew_arrows.add(Arrow(start, start + DOWN * 0.85, buff=0, color=OFFSPRING_GRAY, stroke_width=8.0, max_tip_length_to_length_ratio=0.35))
+            elif i in (0, 5):
+                skew_arrows.add(Arrow(start, start + DOWN * 0.65, buff=0, color=OFFSPRING_GRAY, stroke_width=2.0, max_tip_length_to_length_ratio=0.30))
+
+        # Left wide-fanning AMBER traces (small Ne = 4 pairs -> two_n = 8)
+        Pl = Plot(box=(-3.4, 1.3, -2.0, 0.25), xr=(0, 14), yr=(0, 1),
+                  xticks=[], yticks=[(0, "0"), (1, "1")], stroke=2.2)
+        tr_wide = wf_traces(n_rep=6, n_gens=14, two_n=8, p0=0.5, seed=55)
+        gen_l = ValueTracker(0.0)
+        def mk_l(r):
+            return always_redraw(lambda: VMobject(stroke_color=AMBER, stroke_width=2.8, stroke_opacity=0.85)
+                                 .set_points_as_corners([Pl.pt(i, tr_wide[r, i]) for i in range(max(2, int(gen_l.get_value()) + 1))]))
+        left_curves = VGroup(*[mk_l(r) for r in range(6)])
+        obs_tag = T("observed spread", size=24, color=AMBER).next_to(Pl, DOWN, buff=0.14)
+
+        self.play(FadeIn(adults), FadeIn(hc_lab), Create(Pl), run_time=0.7)
+        self.add(left_curves)
+        self.play(gen_l.animate.set_value(14.0), run_time=2.5, rate_func=linear)
+
+        self.at("few parents", lead=0.2)
+        self.play(Create(skew_arrows), FadeIn(obs_tag), run_time=0.75)
+
+        # Right side: smaller WHITE-outlined ideal pool (4 pairs contributing evenly)
+        self.at("effective population size", lead=0.2)
+        ideal_box = RoundedRectangle(corner_radius=0.18, width=3.5, height=1.1,
+                                     stroke_color=WHITE, stroke_width=2.6, fill_color=BG, fill_opacity=0.6)
+        ideal_box.move_to([4.15, 1.55, 0])
+        ix = np.linspace(3.05, 5.25, 4)
+        ideal_pairs = VGroup(*[
+            diploid_pair(AMBER if i % 2 == 0 else TEAL, TEAL if i % 2 == 0 else AMBER, radius=0.11, gap=0.04)
+            .move_to([ix[i], 1.55, 0])
+            for i in range(4)
+        ])
+        ideal_arrows = VGroup(*[
+            Arrow(ideal_pairs[i].get_bottom() + DOWN * 0.14, ideal_pairs[i].get_bottom() + DOWN * 0.85,
+                  buff=0, color=OFFSPRING_GRAY, stroke_width=3.8, max_tip_length_to_length_ratio=0.35)
+            for i in range(4)
+        ])
+        Pr = Plot(box=(2.4, 5.9, -2.0, 0.25), xr=(0, 14), yr=(0, 1),
+                  xticks=[], yticks=[], stroke=2.2)
+        tr_ideal = wf_traces(n_rep=6, n_gens=14, two_n=8, p0=0.5, seed=88)
+        gen_r = ValueTracker(0.0)
+        def mk_r(r):
+            return always_redraw(lambda: VMobject(stroke_color=AMBER, stroke_width=2.8, stroke_opacity=0.85)
+                                 .set_points_as_corners([Pr.pt(i, tr_ideal[r, i]) for i in range(max(2, int(gen_r.get_value()) + 1))]))
+        right_curves = VGroup(*[mk_r(r) for r in range(6)])
+        ne_tag = T("effective population size", size=24, color=WHITE).move_to([4.15, 2.38, 0])
+        eq_spread = T("same spread", size=24, color=AMBER).next_to(Pr, DOWN, buff=0.14)
+
+        self.play(Create(ideal_box), FadeIn(ideal_pairs), FadeIn(ne_tag), Create(ideal_arrows), Create(Pr), run_time=0.85)
+        self.add(right_curves)
+        self.play(gen_r.animate.set_value(14.0), FadeIn(eq_spread), run_time=2.0, rate_func=linear)
+        self.finish()
+
+
+# =============================================================================
+# S14: Graduate — Hardy-Weinberg mismatch causes
+# =============================================================================
+class S14GradHw(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag_sch = scope_tag("schematic")
+        corner = grad_corner_trace()
+
+        # Small HW square at center-left
+        sq = hw_square(side=2.3, center=np.array([-1.95, -0.35, 0.0]), p=P_HW)
+        sq_grp = VGroup(sq.aa_big, sq.aa_sml, sq.het_tr, sq.het_bl, sq.top_bar, sq.left_bar)
+        sq_lab = T("Hardy-Weinberg", size=24, color=WHITE).next_to(sq.top_bar, UP, buff=0.16)
+
+        # Bar chart: dashed WHITE predicted (0.36, 0.48, 0.16) vs solid WHITE measured
+        pred = [0.36, 0.48, 0.16]
+        bxs = [1.4, 3.2, 5.0]
+        y_base = -1.75
+        scale_h = 5.4  # max height ~2.7 units
+        baseline = Line([0.55, y_base, 0], [5.85, y_base, 0], color=TEXT, stroke_width=2.5)
+        g_labs = VGroup(
+            M("AA", 26, AMBER).move_to([bxs[0], y_base - 0.35, 0]),
+            M("Aa", 26, TEXT).move_to([bxs[1], y_base - 0.35, 0]),
+            M("aa", 26, TEAL).move_to([bxs[2], y_base - 0.35, 0]),
+        )
+
+        # Dashed predicted outlines
+        pred_boxes = VGroup(*[
+            DashedVMobject(
+                Rectangle(width=1.05, height=pred[i] * scale_h, stroke_color=WHITE, stroke_width=2.8)
+                .move_to([bxs[i], y_base + pred[i] * scale_h / 2, 0]),
+                num_dashes=18,
+            )
+            for i in range(3)
+        ])
+
+        # Solid measured bars driven by trackers
+        m_t = [ValueTracker(0.46), ValueTracker(0.28), ValueTracker(0.26)]
+        def mk_mbar(i):
+            return always_redraw(lambda: Rectangle(
+                width=0.72, height=max(0.08, m_t[i].get_value() * scale_h),
+                fill_color=WHITE, fill_opacity=0.88, stroke_width=0,
+            ).move_to([bxs[i], y_base + max(0.08, m_t[i].get_value() * scale_h) / 2, 0]))
+        meas_bars = VGroup(*[mk_mbar(i) for i in range(3)])
+
+        leg_pred = T("dashed = predicted", size=22, color=WHITE).move_to([3.2, 2.55, 0])
+        leg_meas = T("solid = measured", size=22, color=WHITE).move_to([3.2, 2.15, 0])
+
+        self.add(badge, tag_sch, corner)
+        self.play(FadeIn(sq_grp), FadeIn(sq_lab), Create(baseline), FadeIn(g_labs),
+                  Create(pred_boxes), FadeIn(meas_bars), FadeIn(leg_pred), FadeIn(leg_meas), run_time=0.8)
+
+        mm_tag = boxed_label("mismatch", color=WHITE, size=26, fill_opacity=0.14, pad=0.14).move_to([3.2, 1.45, 0])
+        self.at("mismatch", lead=0.2)
+        self.play(FadeIn(mm_tag), run_time=0.4)
+
+        # Cause 1: mating among relatives (heterozygote deficit)
+        self.at("mating among relatives", lead=0.2)
+        c1 = boxed_label("mating among relatives", color=WHITE, size=24, fill_opacity=0.14, pad=0.14).move_to([3.2, 1.45, 0])
+        self.play(swap(mm_tag, c1, run_time=0.5),
+                  m_t[0].animate.set_value(0.46), m_t[1].animate.set_value(0.28), m_t[2].animate.set_value(0.26),
+                  run_time=0.7)
+
+        # Cause 2: mixed samples (Wahlund-like stronger homozygote excess)
+        self.at("mixed samples", lead=0.2)
+        c2 = boxed_label("mixed samples", color=WHITE, size=24, fill_opacity=0.14, pad=0.14).move_to([3.2, 1.45, 0])
+        self.play(swap(c1, c2, run_time=0.5),
+                  m_t[0].animate.set_value(0.50), m_t[1].animate.set_value(0.20), m_t[2].animate.set_value(0.30),
+                  run_time=0.7)
+
+        # Cause 3: genotyping errors (asymmetric shift)
+        self.at("genotyping errors", lead=0.2)
+        c3 = boxed_label("genotyping errors", color=WHITE, size=24, fill_opacity=0.14, pad=0.14).move_to([3.2, 1.45, 0])
+        self.play(swap(c2, c3, run_time=0.5),
+                  m_t[0].animate.set_value(0.54), m_t[1].animate.set_value(0.34), m_t[2].animate.set_value(0.12),
+                  run_time=0.7)
+        self.finish()
+
+
+# =============================================================================
+# S15: Graduate — What the method enabled (3 quick object icons)
+# =============================================================================
+class S15GradEnabled(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag_sch = scope_tag("schematic")
+        corner = grad_corner_trace()
+
+        # Dashed neutral-null icon at left-center
+        null_box = RoundedRectangle(corner_radius=0.14, width=1.8, height=1.2,
+                                    stroke_color=WHITE, stroke_width=2.2, fill_color=BG, fill_opacity=0.8)
+        null_box.move_to([-2.4, -0.35, 0])
+        null_dash = DashedLine(null_box.get_left() + RIGHT * 0.2, null_box.get_right() + LEFT * 0.2,
+                               color=WHITE, stroke_width=3.5, dash_length=0.14)
+        null_lab = T("neutral null", size=22, color=WHITE).next_to(null_box, DOWN, buff=0.14)
+        null_icon = VGroup(null_box, null_dash, null_lab)
+
+        self.add(badge, tag_sch, corner, null_icon)
+
+        # 1. Genetic rescue: mixed-bead flow arrow into a bead cluster
+        p1 = np.array([2.85, 1.65, 0.0])
+        c1_card = RoundedRectangle(corner_radius=0.14, width=4.9, height=1.45,
+                                   stroke_color=TEXT, stroke_width=2.2, fill_color=BG, fill_opacity=0.8).move_to(p1)
+        rescue_cluster = bead_grid(5, 10, cols=5, radius=0.095, buff=0.055, seed=91, center=p1 + LEFT * 1.15)
+        rescue_arr = Arrow(p1 + LEFT * 2.25, p1 + LEFT * 1.72, buff=0, color=AMBER, stroke_width=4.0)
+        rescue_lab = T("genetic rescue", size=26, color=TEXT).move_to(p1 + RIGHT * 1.05)
+        g1 = VGroup(c1_card, rescue_arr, rescue_cluster, rescue_lab)
+        l1 = Arrow(null_box.get_right() + UP * 0.2, c1_card.get_left(), buff=0.1, color=OFFSPRING_GRAY, stroke_width=3.0)
+
+        # 2. Stem-cell renewal: small ring of cell dots with neutral-gray clone patches
+        p2 = np.array([2.8, -0.35, 0.0])
+        c2_card = RoundedRectangle(corner_radius=0.14, width=4.6, height=1.45,
+                                   stroke_color=TEXT, stroke_width=2.2, fill_color=BG, fill_opacity=0.8).move_to(p2)
+        ring_center = p2 + LEFT * 1.35
+        ring_dots = VGroup(*[
+            Dot(ring_center + 0.42 * np.array([np.cos(a), np.sin(a), 0]),
+                radius=0.10, color=(OFFSPRING_GRAY if i in (0, 1, 2, 7) else TEXT),
+                stroke_color=BG, stroke_width=1.0)
+            for i, a in enumerate(np.linspace(0, TAU, 8, endpoint=False))
+        ])
+        stem_lab = T("stem-cell renewal", size=26, color=TEXT).move_to(p2 + RIGHT * 0.72)
+        g2 = VGroup(c2_card, ring_dots, stem_lab)
+        l2 = Arrow(null_box.get_right(), c2_card.get_left(), buff=0.1, color=OFFSPRING_GRAY, stroke_width=3.0)
+
+        # 3. Genome scans for selection: schematic chromosome strip with candidate region bracket
+        p3 = np.array([3.20, -2.35, 0.0])
+        c3_card = RoundedRectangle(corner_radius=0.14, width=5.6, height=1.55,
+                                   stroke_color=TEXT, stroke_width=2.2, fill_color=BG, fill_opacity=0.8).move_to(p3)
+        chrom = RoundedRectangle(corner_radius=0.12, width=1.60, height=0.26,
+                                 stroke_color=TEXT, stroke_width=2.0, fill_color=OFFSPRING_GRAY, fill_opacity=0.35).move_to(p3 + [-1.45, 0.25, 0])
+        cand = Rectangle(width=0.42, height=0.26, fill_color=AMBER, fill_opacity=0.95, stroke_width=0).move_to(p3 + [-1.35, 0.25, 0])
+        cand_tag = T("candidate region", size=22, color=AMBER).next_to(chrom, DOWN, buff=0.14)
+        scan_lab = VGroup(
+            T("genome scans", size=24, color=TEXT),
+            T("for selection", size=24, color=TEXT),
+        ).arrange(DOWN, buff=0.06).move_to(p3 + RIGHT * 1.45)
+        g3 = VGroup(c3_card, chrom, cand, cand_tag, scan_lab)
+        l3 = Arrow(null_box.get_right() + DOWN * 0.2, c3_card.get_left(), buff=0.1, color=OFFSPRING_GRAY, stroke_width=3.0)
+
+        self.at("genetic rescue", lead=0.2)
+        self.play(GrowArrow(l1), FadeIn(g1, shift=RIGHT * 0.15), run_time=0.6)
+
+        self.at("stem cell renewal", lead=0.2)
+        self.play(GrowArrow(l2), FadeIn(g2, shift=RIGHT * 0.15), run_time=0.6)
+
+        self.at("genome scans", lead=0.2)
+        self.play(GrowArrow(l3), FadeIn(g3, shift=RIGHT * 0.15), run_time=0.6)
+
+        self.wait(max(0.2, self.narration_s - self.elapsed() - 0.5))
+        self.play(FadeOut(VGroup(l1, g1, l2, g2, l3, g3)), run_time=0.4)
+        self.finish()
+
+
+# =============================================================================
+# S16: Close — Corner badge grows into full HopLadder beside opening trace
+# =============================================================================
+class S16Close(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        lad = HopLadder(
+            [
+                dict(level="Grade 7"),
+                dict(level="High school"),
+                dict(level="College"),
+                dict(level="Graduate"),
+            ],
+            here=3,
+            x=-5.90,
+            y_bottom=-2.45,
+            spacing=1.28,
+            text_w=6.8,
+            hex_h=0.62,
+            level_size=22,
+            title_size=23,
+        )
+
+        # Opening rising AMBER trace returns on the right
+        vals = hook_trace()
+        P = Plot(box=(2.4, 6.2, -1.6, 1.5), xr=(0, 12), yr=(0, 1),
+                 xticks=[0, 6, 12], yticks=[(0, "none"), (1, "all")],
+                 xlabel="generation", ylabel="AMBER share")
+        c = VMobject(stroke_color=AMBER, stroke_width=5.0)
+        c.set_points_as_corners([P.pt(i, vals[i]) for i in range(len(vals))])
+        dot = Dot(P.pt(12, vals[-1]), radius=0.11, color=AMBER, stroke_color=TEXT, stroke_width=1.8)
+        tag_sch = scope_tag("schematic")
+
+        self.add(badge, tag_sch)
+        self.play(ReplacementTransform(badge, lad), FadeIn(P), Create(c), FadeIn(dot), run_time=0.65)
+
+        # Rung fills on exact TASK.md cues (single-word cues: first occurrence)
+        self.at("knowing", lead=0.1)
+        r0 = lad.fill(0, "Small scoops vary by chance")
+        self.play(FadeIn(r0, shift=RIGHT * 0.1), run_time=0.45)
+
+        self.at("chance", lead=0.1)
+        r1 = lad.fill(1, "Predict genotypes; small populations drift")
+        self.play(FadeIn(r1, shift=RIGHT * 0.1), run_time=0.45)
+
+        self.at("do", lead=0.1)
+        r2 = lad.fill(2, "Compare replicates with chance's prediction")
+        self.play(FadeIn(r2, shift=RIGHT * 0.1), run_time=0.45)
+
+        self.at("you", lead=0.1)
+        r3 = lad.fill(3, "Test competing explanations")
+        self.play(FadeIn(r3, shift=RIGHT * 0.1), run_time=0.45)
+        self.finish()
+
+
+# =============================================================================
+# S17: End Card (silent, word-for-word endLine from script.json)
+# =============================================================================
+class S17End(EndCard):
+    LINE = "Knowing what chance alone would do lets you test whether something more is at work."

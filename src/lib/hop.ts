@@ -7,15 +7,16 @@
 
    The words are in hop-words.mjs; this file only gathers facts. */
 import { getCollection } from './content';
-import { COURSES, courseOf, subjectOf } from '../data/courses';
+import { COURSES, courseOf, subjectOf, laneOf } from '../data/courses';
+import crossLinks from '../data/cross-links.json';
 import { SUBJECTS } from '../data/subjects';
 import { stageOf } from '../data/stages';
 import { SETS as MCAT_SETS } from './mcat';
 import { wholeMinutes } from './reading-time';
 import { timeWords, filmCount } from './time-words.mjs';
-import { simplerCheck } from './readability';
+import { makeGates } from './short-gates.mjs';
 import { concept, concepts, hops, ladder, usedBy, filmsFor, areaName, areas, stageRank, type LadderRung, type JoinedFilm } from './topic-graph';
-import { lessonSentence, authoredLinks, inSentence, maskOf, QUICK_DOWN, QUICK_UP, RELABEL_NOT_SIMPLER, QUICK_NAME, readTime } from './hop-words.mjs';
+import { alsoSeenLine, lessonSentence, authoredLinks, inSentence, maskOf, QUICK_DOWN, QUICK_DOWN_BY_COURSE, QUICK_UP, QUICK_NAME, quickName, readTime } from './hop-words.mjs';
 
 export interface Rung {
   slug: string;
@@ -24,6 +25,8 @@ export interface Rung {
   href: string;
   course: string;
   courseTitle: string;
+  /** The course's level note ("AP level"), when it has one: the ladder's facts line prints it after the course title. */
+  levelNote?: string;
   /** The course's subject, and its name, so a ladder that crosses subjects can say so. */
   subject: string;
   subjectName: string;
@@ -97,7 +100,7 @@ async function toRung(r: Pick<LadderRung, 'slug' | 'title' | 'href' | 'course' |
   const f = (await lessonFacts()).get(r.slug);
   const film = r.films?.[0];
   return {
-    slug: r.slug, title: r.title, href: r.href, course: r.course, courseTitle: r.courseTitle, rank: r.rank, adds: r.adds,
+    slug: r.slug, title: r.title, href: r.href, course: r.course, courseTitle: r.courseTitle, rank: r.rank, adds: r.adds, ...(courseOf(r.course).levelNote ? { levelNote: courseOf(r.course).levelNote } : {}),
     subject: subjectOf(courseOf(r.course)), subjectName: SUBJECTS.find((s) => s.key === subjectOf(courseOf(r.course)))?.name ?? 'Biology',
     minutes: f?.minutes, time: f?.time, questions: f?.questions ?? 0, sol: f?.sol ?? [],
     ...(film ? { film: { href: film.href, seconds: Math.round(film.durationSec), title: film.title } } : {}),
@@ -173,7 +176,7 @@ export interface LessonHop {
   slug: string;
   title: string;
   rank: number;
-  ideas: (Idea & { sideways: { id: string; name: string; why: string; lesson?: { title: string; href: string; rank: number } }[] })[];
+  ideas: (Idea & { sideways: { id: string; name: string; why: string; lesson?: { title: string; href: string; rank: number; subject?: string } }[] })[];
   lines: { teaches: Seg[]; simpler?: Seg[]; deeper?: Seg[]; next?: Seg[] };
   /** The short version that opens under the sentence. */
   quickDown?: Quick;
@@ -188,17 +191,45 @@ export interface LessonHop {
   also: number[];
   /** Titles of the lessons a reader can hop here from, for the arrival line. */
   from: Record<string, string>;
+  /** "Also seen as: …": the same idea, or one next door, in another subject (src/data/cross-links.json). */
+  alsoSeen?: Seg[];
 }
 
 const paras = (t: string) => t.split(/\n\n+/).map((p) => p.trim()).filter(Boolean);
-function quick(levels: { level: string; text: string }[] | undefined, key: string | null | undefined): Quick | undefined {
+function quick(levels: { level: string; text: string }[] | undefined, key: string | null | undefined, subject?: string): Quick | undefined {
   const l = key ? levels?.find((x) => x.level === key) : undefined;
   if (!l || !key) return undefined;
-  return { key, label: (QUICK_NAME as Record<string, string[]>)[key]?.[0] ?? l.level, time: readTime(l.text.split(/\s+/).length), paras: paras(l.text) };
+  return { key, label: (quickName(key, subject) as string[] | undefined)?.[0] ?? l.level, time: readTime(l.text.split(/\s+/).length), paras: paras(l.text) };
 }
 
 /** A hop link from one lesson to another: the top of the lesson, carrying where the reader came from. */
 export const hopHref = (to: string, from: string) => `/lessons/${to}/?from=${from}`;
+
+/* The gates on short versions (src/lib/short-gates.mjs), built once for all lessons: the live lessons' bold terms
+   and each lesson's ladder decide which short versions are offered and under which word. */
+type ShortLevel = { level: string; label?: string; text: string };
+let gatesCache: Promise<ReturnType<typeof makeGates>> | undefined;
+function shortGates() {
+  gatesCache ??= (async () => {
+    const facts = await lessonFacts();
+    const ladders = new Map<string, string[]>();
+    for (const slug of facts.keys()) {
+      const id = (await hops(slug))[0]?.id;
+      ladders.set(slug, id ? (await ladder(id)).map((r) => r.slug) : []);
+    }
+    return makeGates({
+      lessons: new Map([...facts.entries()].map(([s, f]) => [s, { title: f.data.title as string, rank: f.rank, subject: subjectOf(courseOf(f.data.course)), body: f.body }])),
+      courses: COURSES.map((c) => c.title),
+      ladderSlugs: (s: string) => ladders.get(s) ?? [],
+      downKey: (s: string) => { const f = facts.get(s)!; return QUICK_DOWN_BY_COURSE[f.data.course as keyof typeof QUICK_DOWN_BY_COURSE] ?? QUICK_DOWN[f.rank]; },
+    });
+  })();
+  return gatesCache;
+}
+/** A lesson's short versions without the ones gate 1 (the catalog screen) hides. Every page that lists them uses this. */
+export async function shownLevels<T extends ShortLevel>(slug: string, levels: T[] | undefined): Promise<T[]> {
+  return (await shortGates()).shown(slug, levels ?? []) as T[];
+}
 
 const hopCache = new Map<string, Promise<LessonHop | undefined>>();
 /** Everything the hop sentence and its panel show on one lesson. undefined for a lesson that is not live. */
@@ -212,12 +243,12 @@ export function lessonHop(slug: string): Promise<LessonHop | undefined> {
     const rank = stageRank(stageOf(course));
     const lessons = new Map([...facts.entries()].map(([s, f]) => [s, { title: f.data.title as string, rank: f.rank, order: f.data.order as number | undefined, ladder: f.data.ladder, activity: f.data.activity }]));
     const authored = authoredLinks(slug, lessons);
-    // Is the short version one level down really easier to read than this lesson? Two short texts
-    // scored once per lesson, when its page is built. Unmeasurable (too little text) keeps "Simpler".
-    const downText = (d.explainLevels as { level: string; text: string }[] | undefined)?.find((x) => x.level === QUICK_DOWN[rank])?.text;
-    // Switched off (RELABEL_NOT_SIMPLER in hop-words.mjs): nothing is scored and the wording is unchanged.
-    const check = RELABEL_NOT_SIMPLER && downText ? simplerCheck(downText, me.body) : undefined;
-    const said = lessonSentence(await hops(slug), { slug, title: d.title, rank, course: course.slug, courseTitle: course.title, explainLevels: d.explainLevels, authored, quickNotSimpler: check ? !check.simpler : false });
+    // The gates on short versions: a catalog-like one is dropped, and the one a level down is "Simpler" or "Short summary".
+    const gates = await shortGates();
+    const levels = gates.shown(slug, d.explainLevels) as ShortLevel[];
+    const downKey = QUICK_DOWN_BY_COURSE[d.course as keyof typeof QUICK_DOWN_BY_COURSE] ?? QUICK_DOWN[rank];
+    const quickStatus = gates.statuses(slug, d.explainLevels).get(downKey ?? '')?.status === 'summary' ? 'summary' : 'simpler';
+    const said = lessonSentence(await hops(slug), { slug, title: d.title, rank, course: course.slug, courseTitle: course.title, explainLevels: levels, authored, subject: subjectOf(course), levelNote: course.levelNote, subjectOf: (s: string) => { const f = facts.get(s); return f ? subjectOf(courseOf(f.data.course)) : undefined; }, quickStatus });
     const mine = said.ideas as Awaited<ReturnType<typeof hops>>;
     const ideas: LessonHop['ideas'] = [];
     const from: Record<string, string> = {};
@@ -227,7 +258,7 @@ export function lessonHop(slug: string): Promise<LessonHop | undefined> {
       for (const r of v.rungs) if (r.slug !== slug) from[r.slug] = r.title;
       const sideways = h.sideways.map((s) => {
         if (s.to) from[s.to.slug] = s.to.title;
-        return { id: s.id, name: s.name, why: s.why, ...(s.to ? { lesson: { title: s.to.title, href: hopHref(s.to.slug, slug), rank: s.to.rank } } : {}) };
+        return { id: s.id, name: s.name, why: s.why, ...(s.to ? { lesson: { title: s.to.title, href: hopHref(s.to.slug, slug), rank: s.to.rank, subject: facts.get(s.to.slug) ? subjectOf(courseOf(facts.get(s.to.slug)!.data.course)) : undefined } } : {}) };
       });
       ideas.push({ ...v, sideways });
     }
@@ -244,13 +275,14 @@ export function lessonHop(slug: string): Promise<LessonHop | undefined> {
       }
       ideas[0] = { ...ideas[0], rungs: [...ideas[0].rungs, ...added].sort((a, b) => a.rank - b.rank) };
     }
-    const quickDown = quick(d.explainLevels, said.quickDown);
+    const mySubject = subjectOf(course);
+    const quickDown = quick(levels, said.quickDown, mySubject);
     const more = said.more;
     const lines = said.lines as LessonHop['lines'];
 
     const rest = [QUICK_UP[rank], rank === 1 ? 'bio2' : null, 'eli5']
       .filter((k, i, a) => k && k !== quickDown?.key && a.indexOf(k) === i)
-      .map((k) => quick(d.explainLevels, k))
+      .map((k) => quick(levels, k, mySubject))
       .filter((q): q is Quick => Boolean(q));
 
     const shown = new Set([slug, ...ideas.flatMap((i) => i.rungs.map((r) => r.slug))]);
@@ -270,7 +302,17 @@ export function lessonHop(slug: string): Promise<LessonHop | undefined> {
       if (list.length) also.push(band);
       extra.push(...titled(`Also ${label}`, list.map((x) => x.slug)));
     }
-    return { slug, title: d.title, rank, ideas, lines, quickDown, quickRest: rest, more, extra, also, from };
+    // The same idea in another subject: read from src/data/cross-links.json, whose links were each read in both lessons.
+    const lessonOf = (s: string) => {
+      const f = facts.get(s);
+      if (!f) return undefined;
+      const c = courseOf(f.data.course);
+      return { title: f.data.title as string, rank: f.rank, lane: laneOf(c), subject: subjectOf(c) };
+    };
+    const crossOut = (crossLinks.lessons as Record<string, { kind: 'same' | 'near'; to: string; name?: string }[]>)[slug];
+    const alsoSeen = alsoSeenLine(crossOut, { rank, lane: laneOf(course) }, lessonOf, (to: string) => hopHref(to, slug)) ?? undefined;
+    for (const x of crossOut ?? []) { const l = lessonOf(x.to); if (l) from[x.to] = l.title; }
+    return { slug, title: d.title, rank, ideas, lines, quickDown, quickRest: rest, more, extra, also, from, alsoSeen };
   })());
   return hopCache.get(slug)!;
 }

@@ -1,0 +1,562 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, useScene, clamp, fadeIn, fadeOut,
+  lerp, progress, type SceneMap,
+} from "../../engine/src";
+
+const bg = "#29303C", ink = "#F8FAFC", slate = "#94A3B8", body = "#475569";
+const chime = "#38BDF8", bass = "#FACC15", nerve = "#F59E0B", correct = "#34D399";
+const tau = Math.PI * 2;
+const {sin, cos, exp} = Math;
+const ease = (f:number, a:number, d:number) => (1 - cos(Math.PI * progress(f,a,d))) / 2;
+const pulse = (f:number, a:number, d:number) => sin(Math.PI * progress(f,a,d)) ** 2;
+const seq = (n:number) => Array.from({length:n}, (_,i)=>i);
+type Point = [number, number];
+const coords = (p:Point) => p.map(v=>v.toFixed(2)).join(" ");
+const line = (points:Point[]) => "M" + points.map(coords).join("L");
+const trace = (n:number, point:(u:number)=>Point) => line(seq(n+1).map(i=>point(i/n)));
+
+const Board: React.FC<{children:React.ReactNode; tag?:number}> = ({children,tag=1}) => (
+  <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0}}
+    strokeLinecap="round" strokeLinejoin="round" fill="none">
+    {children}
+    {tag>0 && <text x={1818} y={1004} fill={ink} fontSize={38} fontWeight={500}
+      textAnchor="end" opacity={tag}>simple drawing</text>}
+  </svg>
+);
+function label(text:string,x:number,y:number,size=52,opacity=1,color=ink,weight=700){
+  return opacity>0 && <text x={x} y={y} fontSize={size} fontWeight={weight}
+    textAnchor="middle" fill={color} opacity={opacity}>{text}</text>;
+}
+
+// Crop only the room panel. The two source paintings share the same camera.
+const Player:React.FC<{low?:boolean;x:number;y:number;w:number;h:number;alpha?:number}> =
+({low,x,y,w,h,alpha=1})=>{
+  const {mediaSrc}=useScene();
+  const scale=Math.max(w/770,h/896);
+  const center=low?504:540;
+  const left=clamp(center-w/scale/2,155,924-w/scale);
+  return <div style={{position:"absolute",left:x,top:y,width:w,height:h,overflow:"hidden",
+    borderRadius:18,opacity:alpha}}>
+    <Img src={mediaSrc(low?"hs_player_bass.png":"hs_player_chime.png")!}
+      style={{position:"absolute",left:-left*scale,top:-21*scale,width:1672*scale,height:941*scale}}/>
+  </div>;
+};
+
+// Phase is measured in pixels so the two traces advance at the same speed.
+function air(x:number,y:number,end:number,dy:number,period:number,amp:number,phase:number,
+             color:string,amount=1,weight=9){
+  const length=Math.abs(end-x);
+  if(amount<=0) return null;
+  return <path d={trace(Math.ceil(length/3),u=>{
+    const t=amount*u;
+    return [lerp(x,end,t), y+dy*(1-cos(t*Math.PI))/2 -
+      amp*sin(tau*(length*t-phase)/period)*clamp(Math.min(t,1-t)*11)];
+  })} stroke={color} strokeWidth={weight}/>;
+}
+
+// A membrane fixed at its rim, with the same flexing profile in the cutaway.
+function drum(x:number,y:number,scale:number,bend:number){
+  return <g transform={`translate(${x} ${y}) scale(${scale})`}>
+    <ellipse cx={0} cy={0} rx={91} ry={207} transform="rotate(9)" fill={body} stroke={slate} strokeWidth={17}/>
+    <path d={`M32 -202 Q${112+bend*2} 0 -32 202 Q${-118+bend} 0 32 -202Z`} fill="#B6C7DD" fillOpacity={.68}/>
+    <path d={`M32 -202 Q${80+2*bend} 0 -32 202`} stroke={ink} strokeWidth={11}/>
+    <ellipse cx={40+bend} cy={0} rx={10} ry={16} fill={ink}/>
+  </g>;
+}
+
+const s01_hook_question_topic:React.FC=()=>{
+  const {frame:f,at,sec,timeline}=useScene();
+  const high=at("chime"), low=at("bass"), flex=at("shake"), question=at("How does"),
+    title=at("auditory transduction");
+  const room=fadeOut(f,title-5,5), power=ease(f,question,32);
+  return <SceneFrame>
+    {room>0 && <>
+      <Player x={108} y={56} w={686} h={448} alpha={room}/>
+      <Player low x={108} y={524} w={686} h={436} alpha={room}/>
+    </>}
+    <Board tag={room}>
+      <g opacity={room}>
+        {air(822,344,1563,90,114,54+power*18,sec*152,chime,progress(f,high,44))}
+        {air(822,802,1540,-188,278,54+power*18,sec*152,bass,progress(f,low,44))}
+        {drum(1656,516,1.08,(17+12*power)*(sin(sec*8.38)+.55*sin(sec*3.44))*ease(f,flex,22))}
+        {label("eardrum",1638,835,50,fadeIn(f,at("eardrum")))}
+      </g>
+      {label(timeline.title,960,585,146,fadeIn(f,title-1,10))}
+    </Board>
+  </SceneFrame>;
+};
+
+function rangeCue(f:number,alpha:number){
+  return <g opacity={alpha}>
+    {label("heard by humans",960,321,59,clamp((alpha-.88)/.12))}
+    <path d="M626 453V388H1294V453" stroke={ink} strokeWidth={7}/>
+    {air(110,590,587,0,448,95,f*2.5,slate,1,8)}
+    {air(640,590,953,0,183,95,f*2.5,bass)}
+    {air(967,590,1280,0,80,95,f*2.5,chime)}
+    {air(1333,590,1810,0,38,95,f*2.5,slate,1,6)}
+  </g>;
+}
+
+const s02_transduction_frequency:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  // The aligner transcribed the instrument as "base". Use the rest of the clause.
+  const second=at("makes it vibrate"), term=at("frequency"), both=at("both waves"),
+    start=at("the tops of the chime"), switchRow=at("the tops of the base"), end=at("human ears");
+  const zoom=ease(f,end,18), travel=term+10, stop=end-12;
+  const left=480, right=1792, gate=1480;
+  const speed=(gate-left)/(start-travel);
+  const front=left+speed*clamp(f-travel,0,stop-travel);
+  const edge=Math.min(gate,front), limit=Math.min(right,front);
+  const preview=1-ease(f,term,21), elapsed=progress(f,start,stop-start);
+  const focus=ease(f,second-12,15)-ease(f,term,12)+ease(f,switchRow,12);
+  const counting=fadeIn(f,start,10);
+  return <SceneFrame><Board>
+    {label("frequency",960,140,82,fadeIn(f,term))}
+    <g opacity={1-zoom} transform={`translate(960 540) scale(${1-.1*zoom}) translate(-960 -540)`}>
+      {[chime,bass].map((color,i)=>{
+        const y=349+352*i, period=i?320:128, a=99;
+        const active=i?focus:1-focus;
+        // A crest trails the leading zero by a quarter wavelength. Use its
+        // exact crossing frame for the tick, even between integer video frames.
+        const path=(xMax:number,head:number)=>trace(388,u=>{
+          const x=lerp(left,xMax,u);
+          return [x,y-a*sin(tau*(head-x)/period)];
+        });
+        const previewHead=right+((left+speed*(f-travel)-right)%period+period)%period;
+        const head=preview>.5?previewHead:front;
+        const peaks=seq(22).map(k=>head-(k+.25)*period).filter(x=>x>=left&&x<=right);
+        const focusT=active*(preview+counting);
+        const guide=preview+(1-preview)*.23*(1-ease(f,both,22));
+        return <g key={color}>
+          <path d={`M${left} ${y}H${right}`} stroke={body} strokeWidth={4}/>
+          <path d={path(right,previewHead)} stroke={color} opacity={guide*(.6+.4*active)} strokeWidth={9}/>
+          {limit>left && <path d={path(limit,front)} stroke={color} strokeWidth={9}/>}
+          {peaks.map((x,k)=><circle key={k} cx={x} cy={y-a} r={11+4*focusT} fill={color}
+            stroke={ink} strokeWidth={4} opacity={.15+.85*focusT}/>)}
+          {label(i?"bass":"chime",266,y+17-56*counting,62,1,color)}
+          {seq(14).map(k=>{
+            const cross=start+(k+.25)*period/speed;
+            if(f<cross||cross>stop)return null;
+            const x=129+k*28, h=47+14*pulse(f,cross,10);
+            return <path key={k} d={`M${x} ${y+75}v${-h}`} stroke={color} strokeWidth={13}
+              opacity={fadeIn(f,cross-1,4)}/>;
+          })}
+        </g>;
+      })}
+      <path d={`M${edge} 197V855`} stroke={ink} strokeWidth={6}/>
+      {[349,701].map(y=><circle key={y} cx={edge} cy={y} r={11} fill={ink} opacity={1-counting}/>)}
+      <g opacity={counting}>
+        <path d={`M${left} 912H${gate}`} stroke={body} strokeWidth={12}/>
+        <path d={`M${left} 912H${lerp(left,gate,elapsed)}`} stroke={ink} strokeWidth={12}/>
+      </g>
+      {label("same speed",960,934,49,fadeIn(f,at("same speed"))*fadeOut(f,start-12,12))}
+    </g>
+    {rangeCue(f,zoom)}
+  </Board></SceneFrame>;
+};
+
+// Centerline of a single coiled tube. Record arc length once so the moving
+// water, internal ribbon and straightened version all use the same coordinates.
+const arc = (() => {
+  const samples=seq(301).map(i=>{
+    const theta=Math.max(0,i-40)/260*tau*1.8, r=270-215*theta/(tau*1.8);
+    const x=i<40?(i-40)*8.75:r*sin(theta);
+    const y=i<40?270:r*cos(theta);
+    return {x,y,r,theta,s:0};
+  });
+  let length=0;
+  samples.forEach((pt,i)=>{
+    if(i)length+=Math.hypot(pt.x-samples[i-1].x,pt.y-samples[i-1].y);
+    pt.s=length;
+  });
+  return samples.map(pt=>({...pt,t:pt.s/length}));
+})();
+const coilPath=line(arc.map(p=>[p.x,p.y]));
+const stripLeft=275, stripWidth=1450, centerY=475;
+const spot=[.124,.875];
+const atX=(t:number)=>stripLeft+t*stripWidth;
+const half=(t:number)=>32+70*t;
+
+// Offset both edges along the local normal. The widening is independent of
+// displacement, so a peak can't be mistaken for a change in ribbon width.
+function ribbon(points:Point[],width:(i:number)=>number,fill:string,outline:string,stroke=4){
+  const side=(sign:number):Point[]=>points.map(([x,y],i)=>{
+    const [a,b]=points[Math.max(0,i-1)], [c,d]=points[Math.min(points.length-1,i+1)];
+    const k=sign*width(i)/Math.hypot(c-a,d-b);
+    return [x-(d-b)*k,y+(c-a)*k];
+  });
+  return <path d={line([...side(1),...side(-1).reverse()])+"Z"} fill={fill} stroke={outline} strokeWidth={stroke}/>;
+}
+function shell(f:number,water:number,alpha=1){
+  return <g opacity={alpha}>
+    <path d={coilPath} stroke={slate} strokeWidth={106}/>
+    <path d={coilPath} stroke="#344459" strokeWidth={94}/>
+    <path d={coilPath} stroke={chime} strokeWidth={87} strokeOpacity={.17*water}/>
+    {seq(10).map(i=>{
+      const t=((i+f/54)%10)/10;
+      const points=arc.filter(p=>p.t>=t&&p.t<t+.031);
+      return points.length>1&&<path key={i} d={line(points.map(p=>[p.x,p.y]))} stroke={chime}
+        strokeWidth={74} opacity={water*.6*clamp(t*40)*clamp((1-t)*25)}/>;
+    })}
+  </g>;
+}
+function rolled(f:number,opening:number,water:number){
+  // The released segment lies flat. The remaining turns roll to the right
+  // with their tangent continuous at the point of release.
+  const roll=ease(opening,0,.78);
+  const widen=ease(opening,.78,.22);
+  const fraction=40+roll*(arc.length-41);
+  const p=arc[Math.floor(fraction)], q=arc[Math.ceil(fraction)], u=fraction%1;
+  const theta=lerp(p.theta,q.theta,u), radius=lerp(p.r,q.r,u), released=lerp(p.s,q.s,u);
+  const pts:Point[]=arc.map(({s,r,theta:a,t})=>{
+    const wave=water*5*sin(tau*(f/44-t*5));
+    if(s<=released||a===0)return [s,wave];
+    return [released+(r+wave)*sin(a-theta),(r+wave)*cos(a-theta)-radius];
+  });
+  const xs=pts.map(p=>p[0]), ys=pts.map(p=>p[1]);
+  const l=Math.min(...xs), right=Math.max(...xs), top=Math.min(...ys), bottom=Math.max(...ys);
+  const scale=Math.min(1,stripWidth/(right-l));
+  const dx=-(l+right)/2-55*(1-roll),dy=-(top+bottom)/2+30*(1-roll);
+  const out:Point[]=pts.map(([x,y])=>[(x+dx)*scale,(y+dy)*scale]);
+  return ribbon(out,i=>lerp(10+13*arc[i].t,half(arc[i].t),widen),
+    body,"#D4E1EE",4);
+}
+function coil(f:number,x:number,y:number,scale:number,water:number,opening=0){
+  return <g transform={`translate(${x} ${y}) scale(${scale})`}>
+    {shell(f,water,1-.92*clamp(opening*3))}
+    {rolled(f,opening,water)}
+  </g>;
+}
+
+const s03_middle_ear_cochlea:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const flex=at("flex"), rocks=at("motion rocks"), enter=at("those bones"), fluid=at("fluid");
+  const pull=ease(f,rocks-12,37), full=ease(f,enter-12,37);
+  const cx=lerp(950,733,pull)-340*full, mag=1+.38*(1-pull)+.14*(1-full);
+  const push=sin((f-flex)*tau/32)*ease(f,flex,9);
+  const b=push*ease(f,rocks,12);
+  return <SceneFrame><Board>
+    <g transform={`translate(${cx} ${lerp(478,577,pull)}) scale(${mag}) translate(-393 -577)`}>
+    {/* Canal walls stop precisely at the two edges of the membrane. */}
+    <path d="M128 362 Q240 459 405 441 T672 421 M128 847 Q265 761 411 791 T608 819"
+      stroke={body} strokeWidth={68}/>
+    <path d="M116 391 Q234 493 409 475 T672 455 M116 814 Q265 727 413 758 T608 785"
+      stroke={slate} strokeWidth={8}/>
+    {air(117,618,640,0,118,83,(f-flex)*118/32,chime,clamp(.22+f/65))}
+    <path d={`M672 421Q${742+push*46} 620 608 819`} stroke={ink} strokeWidth={15}/>
+    <g opacity={fadeIn(f,fluid,14)}>
+      {coil(f,1500,383,1,fadeIn(f,fluid,24))}
+    </g>
+    <g opacity={fadeIn(f,rocks,16)}>
+      <g transform={`rotate(${-b*6.5} 730 421)`}>
+        <path d="M678 627Q662 618 679 587L703 487C716 460 672 446 682 406C696 350 782 358 785 413C786 441 755 454 746 477L701 613Q696 632 678 627Z"
+          fill="#E7ECF5" stroke={slate} strokeWidth={6}/>
+        <path d="M705 412Q710 394 732 394" stroke={ink} strokeWidth={8}/>
+      </g>
+      <g transform={`rotate(${-b*3.6} 819 421)`}>
+        <path d="M777 431C771 396 786 376 828 381L917 400Q948 411 909 423L860 437Q845 440 863 473L959 625L977 636L967 662Q937 660 921 629L816 477C798 456 780 455 777 431Z"
+          fill="#CAD6E6" stroke={slate} strokeWidth={6}/>
+        <path d="M798 413Q810 394 833 404" stroke={ink} strokeWidth={8}/>
+      </g>
+      <g transform={`translate(${b*15} 0)`}>
+        <path d="M972 653C1003 650 1019 598 1100 609V696C1019 704 1003 656 972 653Z"
+          stroke="#E3EAF4" strokeWidth={19}/>
+        <path d="M1100 595V711" stroke={ink} strokeWidth={22}/>
+      </g>
+    </g>
+    </g>
+    {label("eardrum",cx+210*mag,lerp(1000,970,pull),55,fadeIn(f,at("eardrum")))}
+    {label("three middle-ear bones",cx+390*mag,213,54,fadeIn(f,at("three tiny")))}
+    {label("fluid",1256,814,49,fadeIn(f,fluid))}
+    {label("cochlea",1530,852,65,fadeIn(f,at("cochlea")))}
+  </Board></SceneFrame>;
+};
+
+// The same moving surface is used for the test, payoff and magnified views.
+type Motion=(u:number)=>number;
+const still:Motion=()=>0;
+const bump=(t:number,m:number,w=.112)=>exp(-(((t-m)/w)**2));
+function strip(move:Motion,paint=[0,0],height=1){
+  const points:Point[]=seq(181).map(i=>[atX(i/180),centerY+move(i/180)]);
+  return <>
+    {ribbon(points,i=>half(i/180)*height,body,"#BFCDDF",6)}
+    <path d={line(points)} stroke={slate} strokeWidth={3} opacity={.68}/>
+    {spot.map((t,i)=>{
+      const tone=i?bass:chime;
+      return <g key={t} opacity={paint[i]}>
+        <path d={trace(32,u=>[atX(t+(u-.5)*.147),centerY+move(t+(u-.5)*.147)])}
+          stroke={tone} strokeWidth={16}/>
+        <circle cx={atX(t)} cy={centerY+move(t)} r={23} fill={tone} stroke={bg} strokeWidth={6}/>
+      </g>;
+    })}
+  </>;
+}
+function ends(left=1,right=1){
+  return <>
+    {label("stiff entrance",atX(spot[0]),141,55,left)}
+    {label("flexible tip",atX(spot[1]),141,55,right)}
+  </>;
+}
+
+const s04_unrolled_strip:React.FC=()=>{
+  const {frame:f,at,durationInFrames}=useScene();
+  const zoom=ease(f,0,49), unwind=at("unrolled"), open=ease(f,unwind,105);
+  const left=at("stiff entrance"),right=at("flexible tip"),watch=at("watch"),most=at("moves the most");
+  const force=spot.map((_,i)=>pulse(f,(i?right:left)+3,46));
+  const motion=(t:number)=>force[0]*29*bump(t,spot[0])+force[1]*111*bump(t,spot[1]);
+  const braceX=lerp(705,1295,ease(f,watch,durationInFrames-watch));
+  const center=lerp(1500,1000,zoom);
+  return <SceneFrame><Board>
+    {open<1?coil(f,center,lerp(383,480,zoom)-5*open,
+      1+.24*zoom*(1-clamp(open*3)),1-clamp(open*3),open):strip(motion)}
+    {label("cochlea",lerp(1530,973,zoom),lerp(852,990,zoom),60,fadeOut(f,unwind-18,15))}
+    {label("internal strip",960,180,63,fadeIn(f,unwind+84,15)*fadeOut(f,left-22,18))}
+    {ends(fadeIn(f,left),fadeIn(f,right))}
+    {spot.map((t,i)=>{
+      const v=force[i];
+      return <g key={t} transform={`translate(${atX(t)} ${249+96*v})`} opacity={clamp(v*6)}>
+        <path d="M0 -12V52M-24 29L0 54L24 29" stroke={ink} strokeWidth={10}/>
+      </g>;
+    })}
+    <g transform={`translate(${braceX} 0)`} opacity={fadeIn(f,watch)*fadeOut(f,durationInFrames-11,10)}>
+      <path d="M-135 640V659Q-135 676 -118 676H-22Q0 676 0 697Q0 676 22 676H118Q135 676 135 659V640"
+        stroke={ink} strokeWidth={6}/>
+      {label("moves the most",0,777,50,fadeIn(f,most))}
+    </g>
+  </Board></SceneFrame>;
+};
+
+function ripples(color:string,clock:number,arrival=1){
+  return seq(3).map(i=>{
+    const phase=((clock/43+i/3)%1+1)%1;
+    const x=92+145*phase-118*(1-arrival);
+    return <path key={i} d={`M${x} 398q46 77 0 154`} stroke={color} strokeWidth={10}
+      opacity={clamp(phase*7)*clamp((1-phase)*6)*arrival}/>;
+  });
+}
+function choices(opacity:number[],answer=0){
+  return ["Near the entrance","Near the tip","All along it"].map((text,i)=>{
+    const x=394+i*566;
+    return <g key={text} opacity={opacity[i]}>
+      <rect x={x-264} y={818} width={528} height={112} rx={56} stroke={ink} strokeWidth={4}/>
+      {i===0&&<rect x={x-264} y={818} width={528} height={112} rx={56}
+        stroke={correct} strokeWidth={5} fill={correct} opacity={answer}/>}
+      {label(text,x,890,47,1,i===0&&answer>.5?bg:ink)}
+    </g>;
+  });
+}
+function question(amount:number){
+  return label("Where will it move most?",960,731,58,amount);
+}
+const s05_predict_prompt:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const arrive=ease(f,0,at("reach the strip")+12);
+  return <SceneFrame><Board>
+    {ends()}{strip(still)}{ripples(chime,arrive*32,arrive)}
+    {question(fadeIn(f,at("move most")))}
+    {choices([fadeIn(f,at("near the entrance")),fadeIn(f,at("near the tip")),fadeIn(f,at("all along it"))])}
+  </Board></SceneFrame>;
+};
+
+const s06_predict_hold:React.FC=()=>(
+  <SceneFrame>
+    <Board>{ends()}{strip(still)}{ripples(chime,32)}{question(1)}{choices([1,1,1])}</Board>
+    <CountdownRing x={1694} y={654} size={118} strokeWidth={10} color={ink} direction="drain"/>
+  </SceneFrame>
+);
+
+// Both responses include a small traveling displacement across the whole strip.
+// These are qualitative animations. The two colors identify the place of maximum motion.
+function displacement(f:number,high:number,low:number):Motion{
+  return t=> high*(13*sin(tau*(f/38-.65*t))+116*bump(t,spot[0])*sin(tau*(f/38-.08)))+
+    low*(13*sin(tau*(f/54-.62*t))+111*bump(t,spot[1],.138)*sin(tau*(f/54-.54)));
+}
+function names(a:number,b:number,lower=false){
+  return <>
+    {label("chime (higher frequency)",atX(spot[0]),214,47,a,chime)}
+    {label(lower?"bass (lower frequency)":"bass",atX(spot[1]),214,47,b,bass)}
+  </>;
+}
+function maximum(i:number,opacity:number){
+  const color=i?bass:chime;
+  return <g opacity={opacity} transform={`translate(${atX(spot[i])} ${i?790:738})`}>
+    <rect x={-234} y={-42} width={468} height={84} rx={42} fill={color} fillOpacity={.105}
+      stroke={color} strokeWidth={4}/>
+    {label("moves the most",0,16,48,1,color)}
+  </g>;
+}
+
+const s07_chime_reveal:React.FC=()=>{
+  const {frame:f,at,durationInFrames}=useScene();
+  const pick=at("near the entrance"), drive=at("the narrow"), most=at("responds most"),
+    named=at("this chime"), dim=at("near the tip");
+  const move=displacement(f-drive,ease(f,drive,47)*fadeOut(f,durationInFrames-12,11),0), mark=fadeIn(f,named);
+  const shade=1-.54*ease(f,dim,22);
+  return <SceneFrame><Board>
+    {ends()}{strip(move,[mark,0])}
+    {ripples(chime,32+Math.max(0,f-drive))}
+    {question(fadeOut(f,drive,14))}
+    {choices([shade,shade,shade],ease(f,pick,13))}
+    {maximum(0,fadeIn(f,most))}
+    {names(mark,0)}
+  </Board></SceneFrame>;
+};
+const s08_bass_reveal:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const begin=at("low bass"), wide=at("the wider"), max=at("responds most");
+  const drive=ease(f,begin,42), mark=fadeIn(f,wide,19);
+  const move=displacement(f,0,drive);
+  return <SceneFrame><Board>
+    {ends()}{strip(move,[1,mark])}{names(1,mark,f>=at("lower frequencies"))}
+    {ripples(bass,f,drive)}
+    {maximum(1,fadeIn(f,max))}
+  </Board></SceneFrame>;
+};
+
+// A magnified cell is attached to a short span of the ribbon. The fan pivots
+// about the top of the cell. The nerve terminal is separate from its base.
+function cell(x:number,y:number,scale:number,bend:number,color:string,light:number){
+  return <g transform={`translate(${x} ${y}) scale(${scale})`}>
+    <path d="M-64 -168 Q-47 -133 -59 -87C-78 26 80 29 59 -87Q48 -131 64 -168Z"
+      fill="#ADC0D4" stroke="#DBE8F4" strokeWidth={6}/>
+    <ellipse cx={-4} cy={-61} rx={30} ry={33} stroke="#647A93" strokeWidth={5} fill={body}/>
+    <path d="M-57 -162Q-22 -155 59 -162" stroke={ink} strokeWidth={12}/>
+    {seq(6).map(i=>{
+      const a=i*18-45,h=53+i*10;
+      return <path key={i} d={`M${a} -172l${bend*h*.54} ${-h*(1-.14*bend*bend)}`}
+        stroke={color} strokeWidth={11}/>;
+    })}
+    <path d="M-29 -10Q5 8 37 -19" stroke={ink} strokeWidth={9} opacity={light}/>
+  </g>;
+}
+
+// Sample the same cubic Bézier for the nerve and the moving pulse.
+function fiber(x:number,y:number,dx:number,dy:number,phase:number,strength:number){
+  const point=(u:number):Point=>[x+dx*u,y+dy*u*u*(3-2*u)];
+  const a=clamp(phase*1.24-.24), b=clamp(phase*1.24);
+  return <g>
+    <path d={trace(65,point)} stroke="#A2B1C6" strokeWidth={18}/>
+    <path d={trace(65,point)} stroke={bg} strokeWidth={8}/>
+    <circle cx={x} cy={y} r={17} fill={slate}/>
+    <circle cx={x} cy={y} r={14} fill={nerve} opacity={strength*clamp(1-phase*4)}/>
+    <path d={trace(18,u=>point(lerp(a,b,u)))} stroke={nerve} strokeWidth={16}
+      opacity={strength*clamp((1-phase)*7)}/>
+  </g>;
+}
+function closeUp(i:number,t:number,show:number,signal:number,brain:number,accent:number){
+  const color=i?bass:chime, x=i?1400:520;
+  const bend=sin(tau*t), lift=31*bend, foot=748+lift;
+  const phase=(t+100-.24)%1;
+  return <g opacity={show}>
+    <rect x={x-404} y={374} width={808} height={544} rx={35} stroke={color}
+      fill="#252D39" strokeWidth={6+6*accent}/>
+    <path d={`M${x-234} ${foot+46}l20 -88h88l17 88Z`} fill={body} stroke={slate} strokeWidth={4}/>
+    {ribbon(seq(81).map(k=>{
+      const u=k/80;
+      return [x-365+730*u,816+lift*bump(u,.265,.234)];
+    }),()=>23,body,slate,4)}
+    {cell(x-172,foot,1.04,bend,color,signal*clamp(bend))}
+    <g opacity={signal}>
+      <path d={`M${x-171} ${foot+19}q32 4 56 -19`} stroke={slate} strokeWidth={14}/>
+      {fiber(x-113,foot,439,659-foot,phase,1)}
+    </g>
+    {label("to the brain",x+160,576,47,brain)}
+  </g>;
+}
+
+const s09_hair_cells_transduction:React.FC=()=>{
+  const {frame:f,at,timeline}=useScene();
+  const tiny=at("tiny projections"), hair=at("hair cells"), trigger=at("trigger signals"),
+    brain=at("to your brain"), title=at("auditory transduction"), high=at("higher"), low=at("lower");
+  const shrink=ease(f,0,52), show=fadeIn(f,tiny,16), signal=fadeIn(f,trigger,11);
+  const clock=(f-trigger+14)/57;
+  const continued=displacement(f+timeline.scenes[7].durationInFrames,0,1);
+  const move:Motion=t=>lerp(continued(t),sin(tau*clock)*(9+83*bump(t,spot[0])+83*bump(t,spot[1])),shrink);
+  const zoom=1-.54*shrink;
+  const top=lerp(centerY,245,shrink);
+  return <SceneFrame><Board>
+    <g transform={`translate(0 ${top}) scale(1 ${zoom}) translate(0 ${-centerY})`}>
+      {strip(move,[1,1])}
+    </g>
+    {spot.map((t,i)=>{
+      const color=i?bass:chime, x=atX(t), yy=top+move(t)*zoom;
+      const emphasis=i?pulse(f,low,88):pulse(f,high,60);
+      return <g key={t}>
+        {label(i?"bass":"chime",x,lerp(214,117,shrink),51,1,color)}
+        <path d={`M${x} ${yy+16}V374`} stroke={color} strokeWidth={5} opacity={show}/>
+        {closeUp(i,clock,show,signal,fadeIn(f,brain),emphasis)}
+      </g>;
+    })}
+    {label("hair cells",960,991,54,fadeIn(f,hair))}
+    {label("Auditory Transduction",961,112,64,fadeIn(f,title))}
+  </Board></SceneFrame>;
+};
+
+const s10_close_answer:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const sound=at("both notes"), inside=at("inside the cochlea"), cellCue=at("tiny projections"),
+    brain=at("that helps"), high=at("higher frequencies"),low=at("lower frequencies");
+  const raise=ease(f,inside,38), w=lerp(572,540,raise), h=lerp(670,406,raise);
+  const x=960-293-w, y=lerp(192,58,raise), middle=y+h*.51;
+  const t=(f-brain)/56+.25, bend=sin(tau*t);
+  const painted=[fadeIn(f,high,14),fadeIn(f,low,14)];
+  const move:Motion=u=>bend*(8+(20+24*painted[0]-32*painted[1])*bump(u,spot[0])+(20+24*painted[1])*bump(u,spot[1]));
+  const wave=progress(f,sound,30), signal=fadeIn(f,brain);
+  return <SceneFrame>
+    <Player x={x} y={y} w={w} h={h}/>
+    <Player low x={1253} y={y} w={w} h={h}/>
+    <Board tag={0}>
+      {air(687,middle,883,0,55,31,2.4*f,chime,wave,7)}
+      {air(1233,middle,1037,0,128,31,2.4*f,bass,wave,7)}
+      {drum(960,middle,.49,wave*28*sin(tau*f/23))}
+      {label("eardrum",960,middle+178,45,fadeIn(f,at("eardrum")))}
+      <g opacity={ease(f,inside+21,18)}>
+        <g transform="translate(0 257)">{strip(move,painted,.35)}</g>
+        {spot.map((u,i)=>{
+          const x=atX(u), yy=732+move(u), s=i?-1:1;
+          return <g key={u}>
+            <g opacity={fadeIn(f,cellCue)}>
+              {cell(x,yy-half(u)*.35-4,.61,bend,i?bass:chime,clamp(bend)*signal)}
+            </g>
+            <g opacity={signal}>
+              {fiber(x,yy+half(u)*.35+23,328*s,882-yy-half(u)*.35-23,(t+100-.24)%1,1)}
+            </g>
+            {label(i?"bass":"chime",x+205*s,621,55,painted[i],i?bass:chime)}
+          </g>;
+        })}
+        {label("to the brain",960,896,45,fadeIn(f,at("your brain")))}
+        {label("stiff entrance",atX(spot[0]),982,49,fadeIn(f,at("stiff entrance")))}
+        {label("flexible tip",atX(spot[1]),982,49,fadeIn(f,at("flexible tip")))}
+      </g>
+    </Board>
+  </SceneFrame>;
+};
+
+const s11_end_card:React.FC=()=>{
+  const {timeline}=useScene();
+  const ladder=timeline.ladder!;
+  return <SceneFrame>
+    <EndCard ladder={{...ladder,levels:ladder.levels.map(level=>
+      level.label===ladder.here?level:{...level,line:""})}}
+      accentHex={correct} dividerHex={slate} otherLabelMuted
+      headlineMaxWidth={1510} headlineFontSize={72} initialHeadlineY={444}
+      hereFontSize={42} otherFontSize={40} rowPadding="26px 32px 26px 38px"
+      rowGap={18} stripTop={300} enterAtFrame={-12} liftBeforeReveal
+      revealStripAtFrame={90} stripFadeFrames={0}/>
+  </SceneFrame>;
+};
+
+export const scenes:SceneMap={
+  s01_hook_question_topic,
+  s02_transduction_frequency,
+  s03_middle_ear_cochlea,
+  s04_unrolled_strip,
+  s05_predict_prompt,
+  s06_predict_hold,
+  s07_chime_reveal,
+  s08_bass_reveal,
+  s09_hair_cells_transduction,
+  s10_close_answer,
+  s11_end_card,
+};

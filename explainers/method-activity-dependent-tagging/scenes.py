@@ -1,650 +1,1256 @@
-"""Activity-dependent tagging, timed to the supplied Kokoro alignment.
+"""Activity-Dependent Genetic Tagging — STEMhop ladder film.
 
-Color map
-  Slate / grey   quiet tissue and structural links
-  Yellow         neural activity and the incoming signal
-  Blue           lasting genetic tags
-  Purple         a second memory and reorganized links
-  Green / red    activating / silencing and their contrasting outcomes
-  Gold           evidence ladder and the prediction
+COLOUR MAP (one colour per concept, kept identical in every scene):
+- GRAY_CELL (#8B93A1)  : nerve cells at rest, neutral structural lines, inactive gene bar
+- AMBER     (#F5A623)  : firing / electrical activity pulses
+- CYAN      (#38D9E6)  : lasting genetic tag, name tag, ring, label gene, marker protein
+- INPUT_W   (#F2F4F8)  : outside input arrows, neutral "Tagging window" outlines, "gene on"
+- LIGHT_G   (#63D471)  : applied light beams ("Viewing light" and "Switch light")
+- OUTPUT_P  (#B57EDC)  : measured output spike traces and recording electrode signal
+- GOLD      (#D4A843)  : hop ladder active rung and level label ONLY
+
+ONE WORLD:
+A schematic 9-neuron connected cluster (cells 0..8, cell 8 = output cell) with synaptic edges,
+paired with an equal-duration PURPLE output spike trace when recording.
+
+WHAT CHANGES ON SCREEN (per spoken scene):
+- s00_g7_hook          : AMBER firing pulses shift from subset A ("Now") to subset B ("Tomorrow") as the time marker slides.
+- s02_g7_tag           : Firing cells receive CYAN name tags that settle into CYAN rings; moving to "Tomorrow", rings persist while new cells fire.
+- s03_hs_genes         : Push into one neuron; AMBER pulse triggers WHITE "gene on" -> CYAN "label gene" (stays on) -> CYAN protein dots accumulate -> GREEN beam makes them glow.
+- s04_hs_window        : Timeline cursor sweeps across Drug-controlled Closed/Open/Closed window; only AMBER firing inside Open adds CYAN rings.
+- s05_hs_uses          : Network shrinks left; 3 small object icons (cue card, electrode trace, solution bottles) pop in on each clause.
+- s06_col_readout      : GREEN viewing light reveals rings; switch icons attach; WHITE input drives AMBER pulses and a live PURPLE spike trace; brief slow-vs-fast trace comparison.
+- s07_col_sufficiency  : Usual input dimmed; GREEN switch light drives AMBER pulses in tagged cells and a live PURPLE spike trace, then drops to sparse baseline spikes.
+- s08_col_predict      : Quieting version: usual input produces normal PURPLE trace; repeat with GREEN quieting light silences tagged cells and flattens trace.
+- s10_col_necessity    : Highlights unchanged WHITE input and missing PURPLE spikes between the two traces; labels "May be needed" / "Necessity test".
+- s11_grad_light       : Marker-only control: usual input with and without GREEN light produces two matching PURPLE traces, then lit trace swaps to dotted flat "If control fails".
+- s12_grad_specificity : "Other activity" tags cell 2 inside open window; then control network tags a different 4-cell set; light-on trace matches, then swaps to dotted flat "If control fails".
+- s13_grad_limit       : Open window tags 4 firing cells but leaves 1 firing cell unringed ("Missed"); marker shifts to "Tomorrow" with traces and "Time of test" clock.
+- s14_grad_methods     : Network glides left; 3 schematic object icons (cell-cluster map, pain-circuit trace, gut-brain diagram) pop in per clause.
+- s15_close            : Corner badge grows into full HopLadder; 4 rung titles fill bottom-to-top on cues; network and traces run usual input then quieting test at right.
 """
 from bp_parts import *
+from bp_ladder import HopLadder
 
-SLATE = "#556F8D"
-TISSUE = "#26364C"
-LINK = "#49617B"
-PURPLE = "#B58CD9"
-QUESTION = "Recall failed. Was the memory erased?"
-CARD = {"y": 3.29, "size": 36}
-ACTIVE = (1, 5, 8, 11, 14)
-SHARED = (3, 8, 10, 14, 17)
-ACTIVE_EDGES = ((1, 5), (5, 8), (8, 11), (8, 14))
-POINTS = np.array([
-    [-2.55, 1.78, 0], [-1.0, 2.03, 0], [0.78, 2.08, 0], [2.27, 1.86, 0],
-    [-2.98, 0.62, 0], [-1.73, 0.85, 0], [-0.32, 0.95, 0], [2.55, 0.64, 0],
-    [1.02, 0.71, 0], [-2.25, -0.56, 0], [-0.89, -0.40, 0], [2.67, -0.63, 0],
-    [-2.72, -1.81, 0], [-1.46, -1.94, 0], [0.64, -0.61, 0], [2.29, -1.95, 0],
-    [0.06, -2.04, 0], [1.19, -1.87, 0],
-])
-RARE_CELL = 56
-GUT_CENTER = np.array([-0.68, -1.15, 0])
-BRAIN_SHIFT = np.array([-0.68, 1.30, 0])
+# ------------------------------------------------------------------ Film colour map
+GRAY_CELL = "#8B93A1"
+AMBER = "#F5A623"
+CYAN = "#38D9E6"
+INPUT_W = "#F2F4F8"
+LIGHT_G = "#63D471"
+OUTPUT_P = "#B57EDC"
+GOLD = "#D4A843"
 
+LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
 
-def point(x, y):
-    return np.array([x, y, 0.0])
+# Fixed schematic network geometry (local coordinates centred near ORIGIN)
+NODE_POS = [
+    np.array([-2.55, 1.05, 0.0]),   # 0: input-upper
+    np.array([-2.45, -0.30, 0.0]),  # 1: input-lower
+    np.array([-2.05, -1.55, 0.0]),  # 2: other-activity entry
+    np.array([-0.75, 1.35, 0.0]),   # 3: upper-mid
+    np.array([-0.55, 0.10, 0.0]),   # 4: centre
+    np.array([-0.65, -1.15, 0.0]),  # 5: lower-mid
+    np.array([0.95, 0.85, 0.0]),    # 6: downstream-upper
+    np.array([1.05, -0.65, 0.0]),   # 7: downstream-lower
+    np.array([2.55, 0.10, 0.0]),    # 8: output cell
+]
+EDGES = [
+    (0, 3), (0, 4), (1, 4), (1, 5), (2, 5),
+    (3, 6), (4, 6), (4, 7), (5, 7), (6, 8), (7, 8),
+]
+MAIN_TAGGED = [0, 3, 4, 6]
+TOMORROW_FIRE = [1, 4, 5, 7]
+OTHER_TAGGED = [1, 2, 5, 7]
+OUT_IDX = 8
 
-
-def soft_outline(vertices, color, stroke, fill, opacity=1):
-    return VMobject().set_points_smoothly([*vertices, vertices[0]]).set_stroke(
-        color, stroke
-    ).set_fill(fill, opacity)
-
-
-def neural_body(p, seed, scale=1):
-    angles = np.linspace(0, TAU, 8, endpoint=False) + 0.24 * seed
-    radii = (0.36 + 0.08 * np.sin(angles * 3 + seed)) * scale
-    rim = [p + r * point(np.cos(a), np.sin(a)) for a, r in zip(angles, radii)]
-    soma = soft_outline(rim, GREY, 1.7, SLATE)
-    core = Dot(p + point(0.035, 0.02) * scale, radius=0.125 * scale, color=LINK)
-    return VGroup(soma, core)
-
-
-def branches(a, b, seed, color=LINK, width=3, opacity=0.85):
-    d = b - a
-    normal = normalize(np.cross(OUT, d))
-    bend = normal * (0.12 if seed % 2 else -0.15)
-    path = CubicBezier(a, a + 0.36 * d + bend, a + 0.66 * d - bend, b)
-    return path.set_stroke(color, width, opacity=opacity)
+# Deterministic spike times in [0, 1] (equal-height spikes, equal duration)
+SPIKES_NORMAL = [0.06, 0.15, 0.24, 0.33, 0.42, 0.51, 0.60, 0.69, 0.78, 0.87, 0.95]
+SPIKES_SLOW = [0.16, 0.48, 0.80]
+SPIKES_FAST = [0.05, 0.12, 0.20, 0.28, 0.35, 0.43, 0.51, 0.59, 0.67, 0.75, 0.83, 0.91]
+SPIKES_SUFF_ON = [0.07, 0.16, 0.25, 0.34, 0.43, 0.52, 0.61]
+SPIKES_SUFF_BG = [0.78, 0.93]
+SPIKES_FLAT = []
 
 
-def tissue_light(surface, strength=1):
-    """Drifting light across the tissue, independent of yellow firing and blue tags."""
-    clock = 0.0
-    dark = ManimColor(TISSUE)
-    light = ManimColor("#3C5572")
+# ------------------------------------------------------------------ Shared level badge
+def level_badge(level_index):
+    """Consistent mini HopLadder in the top-left box x in [-6.3, -3.6], y in [1.7, 3.5]."""
+    x_rail = -6.02
+    half = 0.20
+    y_bot = 1.98
+    step = 0.35
+    y_top = y_bot + 3 * step
 
-    def illuminate(mob, dt):
-        nonlocal clock
-        clock += dt
-        phase = 0.5 - 0.5 * np.cos(TAU * clock / 4.25)
-        mob.set_fill(interpolate_color(dark, light, strength * phase), 1)
-
-    surface.add_updater(illuminate)
-
-
-class NeuralField(VGroup):
-    """Fixed cell centers and wiring, with separate layers for firing and identity."""
-
-    def __init__(self, points=POINTS, scale=1, activity=0, tagged=False, quiet=False,
-                 strengthened=False):
-        self.coords = points
-        self.cell_scale = scale
-        x, y = np.mean(points, axis=0)[:2]
-        w, h = np.ptp(points, axis=0)[:2] / 2 + 0.62 * scale
-        boundary = [
-            point(x - w, y + 0.12 * h), point(x - 0.78 * w, y + 0.79 * h),
-            point(x - 0.24 * w, y + h), point(x + 0.43 * w, y + 0.96 * h),
-            point(x + 0.88 * w, y + 0.69 * h), point(x + w, y - 0.08 * h),
-            point(x + 0.82 * w, y - 0.73 * h), point(x + 0.24 * w, y - h),
-            point(x - 0.46 * w, y - 0.92 * h), point(x - 0.86 * w, y - 0.65 * h),
-        ]
-        self.tissue = soft_outline(boundary, LINK, 2, TISSUE)
-        edges = [
-            (0, 1), (0, 4), (0, 5), (1, 2), (2, 6), (2, 8), (2, 3), (3, 7),
-            (4, 5), (4, 9), (5, 6), (5, 9), (5, 10), (6, 8), (7, 8), (7, 11),
-            (9, 10), (9, 12), (9, 13), (10, 14), (10, 13), (10, 16), (11, 15),
-            (12, 13), (13, 16), (14, 16), (14, 17), (15, 17), (16, 17),
-        ]
-        self.wiring = VGroup(*[branches(points[i], points[j], i + j) for i, j in edges])
-        for i, p in enumerate(points):
-            for direction in (0.48, 2.6, 4.85):
-                a = direction + 0.31 * i
-                v = point(np.cos(a), np.sin(a)) * scale
-                self.wiring.add(branches(p, p + 0.61 * v, i, width=2.6))
-        self.paths = VGroup(*[
-            branches(points[i], points[j], i + j, YELLOW if activity else SLATE,
-                     4.8 if strengthened or activity else 3, opacity=1)
-            for i, j in ACTIVE_EDGES
-        ])
-        self.cells = VGroup(*[neural_body(p, i, scale) for i, p in enumerate(points)])
-        if activity:
-            for cell in (self.cells[i] for i in ACTIVE):
-                cell[0].set_fill(YELLOW, 0.9).set_stroke(YELLOW, 2.5)
-                cell[1].set_color(GOLD)
-        self.tags = VGroup(*[
-            Circle(radius=0.51 * scale, stroke_color=BLUE, stroke_width=3.6,
-                   stroke_opacity=(0.48 if quiet else 1) if tagged else 0).move_to(points[i])
-            for i in ACTIVE
-        ])
-        super().__init__(self.tissue, self.wiring, self.paths, self.cells, self.tags)
-
-    def breathe(self):
-        tissue_light(self.tissue)
-        for i, cell in enumerate(self.cells):
-            bob(cell[1], amp=0.11 * self.cell_scale, speed=2.2, seed=i)
-        return self
-
-    def firing(self, on, members=ACTIVE, edges=True):
-        color = YELLOW if on else SLATE
-        changes = [
-            self.cells[i][0].animate.set_fill(color, 0.90 if on else 1).set_stroke(
-                color if on else GREY, 2.5 if on else 1.7
-            )
-            for i in members
-        ]
-        if edges:
-            changes.extend(path.animate.set_stroke(color, 5 if on else 3) for path in self.paths)
-        return AnimationGroup(*changes)
-
-    def mark(self, opacity=1):
-        return LaggedStart(*[ring.animate.set_stroke(opacity=opacity) for ring in self.tags],
-                           lag_ratio=0.16)
-
-
-def scope():
-    return scope_tag(size=28, color=TEXT)
-
-
-def moving_signal(path, color=YELLOW, radius=0.13):
-    head = Dot(path.get_start(), radius=radius, color=color)
-    return Succession(FadeIn(head, run_time=0.12),
-                      MoveAlongPath(head, path, rate_func=linear, run_time=0.76),
-                      FadeOut(head, run_time=0.12))
-
-
-def incoming(world, name="Recall cue"):
-    origin = point(0, 2.94)
-    edge = world.coords[1] + point(0.04, 0.28)
-    path = branches(origin, edge, 1, color=YELLOW, width=4)
-    label = T(name, 29, YELLOW).move_to(point(0, 3.31))
-    return path, label
-
-
-def evidence_ladder():
-    rows = []
-    for i, name in enumerate(("Correlation", "Sufficiency", "Necessity")):
-        y = -1.44 + i * 1.23
-        center = point(-5.13, y)
-        rung = Line(center + LEFT * 1.12, center + RIGHT * 1.12, stroke_width=4, color=GOLD)
-        label = T(name, 30, TEXT).next_to(rung, UP, buff=0.19)
-        rows.append(VGroup(rung, label))
-    return VGroup(*rows)
-
-
-def intervention_switches():
-    return VGroup(
-        boxed_label("ON", GREEN, 30, box=(1.12, 0.59)).move_to(point(4.41, 1.49)),
-        boxed_label("OFF", RED, 30, box=(1.18, 0.59)).move_to(point(5.88, 1.49)),
+    rails = VGroup(
+        Line([x_rail - half, y_bot - 0.12, 0], [x_rail - half, y_top + 0.36, 0], color=TEXT, stroke_width=3.5),
+        Line([x_rail + half, y_bot - 0.12, 0], [x_rail + half, y_top + 0.36, 0], color=TEXT, stroke_width=3.5),
     )
+    rungs = VGroup(*[
+        Line([x_rail - half, y_bot + i * step, 0], [x_rail + half, y_bot + i * step, 0], color=TEXT, stroke_width=4.5)
+        for i in range(4)
+    ])
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
 
-
-def switch_on(switch, color, active):
-    return switch.box.animate.set_fill(color, 0.47 if active else 0.16).set_stroke(
-        width=4 if active else 2.5
+    gold_bar = Line(
+        [x_rail - half * 0.85, y_bot + level_index * step, 0],
+        [x_rail + half * 0.85, y_bot + level_index * step, 0],
+        color=GOLD, stroke_width=5,
     )
+    gold_bar.layout_ok = True
+
+    hx = hex_mascot(0.42)
+    hx.layout_ok = True
+    hx.move_to([x_rail, y_bot + level_index * step + hx.height / 2 + 0.03, 0])
+
+    lab = T(LEVEL_NAMES[level_index], size=32, color=GOLD, weight=BOLD)
+    if lab.width > 2.02:
+        lab.scale(2.02 / lab.width)
+    lab.move_to([x_rail + half + 0.18, y_bot + 1.5 * step, 0], aligned_edge=LEFT)
+
+    g = VGroup(rails, rungs, gold_bar, hx, lab)
+    g.rails, g.rungs, g.gold_bar, g.hex, g.label = rails, rungs, gold_bar, hx, lab
+    g.x_rail, g.y_bot, g.step, g.half = x_rail, y_bot, step, half
+    g.level_index = level_index
+    return g
 
 
-def behaviour_meter(level):
-    x, low, high = 5.15, -1.80, 0.53
-    frame = RoundedRectangle(width=1.50, height=high - low, corner_radius=0.15,
-                             stroke_color=GREY, stroke_width=2.4).move_to(point(x, (low + high) / 2))
-    title = T("Behaviour", 30, TEXT).move_to(point(x, -2.20))
-    meter = VGroup(frame, title)
-
-    def fill(value):
-        height = 0.055 + 1.94 * value
-        ink = interpolate_color(ManimColor(RED), ManimColor(GREEN), value)
-        return RoundedRectangle(width=1.16, height=height, corner_radius=min(0.09, height / 2),
-                                fill_color=ink, fill_opacity=0.83, stroke_width=0).move_to(
-                                    point(x, low + 0.16 + height / 2)
-                                )
-
-    return meter, fill(level), fill
-
-
-def recall_world(level=0, drift=True):
-    field = NeuralField(tagged=True, quiet=True)
-    if drift:
-        field.breathe()
-    switches = intervention_switches()
-    switches[1].box.set_fill(RED, 0.47).set_stroke(width=4)
-    meter, bar, fill = behaviour_meter(level)
-    return field, switches, meter, bar, fill
-
-
-def gut_tube():
-    vertices = [
-        point(-3.0, -0.60), point(-1.66, -0.49), point(-0.78, -0.81), point(0.25, -0.64),
-        point(1.42, -0.83), point(1.76, -1.48), point(0.98, -2.18), point(-0.22, -1.95),
-        point(-1.22, -2.15), point(-2.63, -1.96), point(-3.23, -1.40),
-    ]
-    wall = soft_outline(vertices, GREY, 3.2, SLATE)
-    lumen = soft_outline(
-        [GUT_CENTER + (p - GUT_CENTER) * np.array([0.87, 0.51, 1]) + DOWN * 0.09
-         for p in vertices], LINK, 2.5, TISSUE
+def badge_hop(scene, badge, new_level, run_time=0.6):
+    """Hop Hex up one rung, move the gold rung bar, and swap the level name."""
+    y_new = badge.y_bot + new_level * badge.step
+    new_lab = T(LEVEL_NAMES[new_level], size=32, color=GOLD, weight=BOLD)
+    if new_lab.width > 2.02:
+        new_lab.scale(2.02 / new_lab.width)
+    new_lab.move_to(badge.label.get_left(), aligned_edge=LEFT)
+    old_lab = badge.label
+    badge.label = new_lab
+    badge.level_index = new_level
+    scene.play(
+        badge.hex.animate(path_arc=-1.0).move_to([badge.x_rail, y_new + badge.hex.height / 2 + 0.03, 0]),
+        badge.gold_bar.animate.move_to([badge.x_rail, y_new, 0]),
+        swap(old_lab, new_lab, run_time=run_time),
+        run_time=run_time,
     )
-    return VGroup(wall, lumen)
+    scene.play(badge.hex.animate.shift(DOWN * 0.04), rate_func=there_and_back, run_time=0.14)
 
 
-def comparison_bar(name, y, color, amount, x=4.62, width=3.55):
-    label = T(name, 30, TEXT).move_to(point(x, y + 0.58))
-    track = RoundedRectangle(width=width, height=0.33, corner_radius=0.13,
-                             fill_color=TISSUE, fill_opacity=1, stroke_width=0).move_to(point(x, y))
-    extent = width * amount
-    fill = Rectangle(width=extent, height=0.25, stroke_width=0, fill_color=color,
-                     fill_opacity=0.82).move_to(track.get_left() + RIGHT * extent / 2)
-    return VGroup(track, label), fill
+# ------------------------------------------------------------------ Schematic neuron cluster
+def build_network(center=ORIGIN, scale=1.0, tagged=(), switch_mode=None, with_electrode=False, cell_radius=0.33):
+    """Build the 9-cell schematic cluster.
 
+    switch_mode: None | "activate" | "quiet"
+    """
+    edges = VGroup()
+    edge_map = {}
+    for a, b in EDGES:
+        pa, pb = NODE_POS[a], NODE_POS[b]
+        v = pb - pa
+        d = v / np.linalg.norm(v)
+        ln = Line(pa + d * cell_radius, pb - d * cell_radius, color=GRAY_CELL, stroke_width=3.6)
+        edges.add(ln)
+        edge_map[(a, b)] = ln
 
-def gut_study_bars():
-    learned, acquired = comparison_bar("Learned preference", 0.45, GREEN, 0.90)
-    innate, attraction = comparison_bar("Innate attraction", -1.08, GREEN, 0.90)
-    return learned, acquired, innate, attraction
-
-
-def epithelial_wall(native=False):
-    """One marked cell in 120 schematic epithelial cells, with cultured and native contours."""
     cells = VGroup()
-    for i in range(120):
-        row, col = divmod(i, 24)
-        if native:
-            x = (col - 11.5) * 0.34
-            y = (row - 2) * 0.34 + 0.72 * np.cos(x * 0.75)
-            heading = 0.08 * np.sin(x)
-            width = 0.34
-        else:
-            angle = TAU * (col + 0.48 * (row % 2)) / 24
-            rx, ry = 2.40 + row * 0.33, 0.86 + row * 0.32
-            x, y = rx * np.cos(angle), ry * np.sin(angle)
-            tx, ty = -rx * np.sin(angle), ry * np.cos(angle)
-            heading = np.arctan2(ty, tx)
-            width = np.hypot(tx, ty) * TAU / 24 + 0.024
-        tile = RoundedRectangle(width=width, height=0.37, corner_radius=0.10,
-                                stroke_color=GREY, stroke_width=1.2,
-                                fill_color=SLATE, fill_opacity=1).rotate(heading).move_to(point(x, y - 0.32))
-        cells.add(tile)
-    ring = Circle(radius=0.26, stroke_width=4, color=BLUE).move_to(cells[RARE_CELL])
-    return cells, ring
+    rings = {}
+    switches = {}
+    for i, p in enumerate(NODE_POS):
+        stroke_c = TEXT if i == OUT_IDX else GRAY_CELL
+        c = Circle(radius=cell_radius, stroke_color=stroke_c, stroke_width=3.6,
+                   fill_color=GRAY_CELL, fill_opacity=0.34).move_to(p)
+        cells.add(c)
+        if i in tagged:
+            r = Circle(radius=cell_radius + 0.11, stroke_color=CYAN, stroke_width=4.5, fill_opacity=0).move_to(p)
+            r.layout_ok = True
+            rings[i] = r
+            if switch_mode is not None:
+                sw = _switch_icon(switch_mode).move_to(p + np.array([0.0, cell_radius + 0.24, 0.0]))
+                switches[i] = sw
+
+    net = VGroup(edges, cells)
+    for r in rings.values():
+        net.add(r)
+    for sw in switches.values():
+        net.add(sw)
+
+    electrode = None
+    if with_electrode:
+        op = NODE_POS[OUT_IDX]
+        tip = op + np.array([cell_radius + 0.04, 0.0, 0.0])
+        shaft = Line(tip, tip + np.array([0.65, 0.0, 0.0]), color=OUTPUT_P, stroke_width=4)
+        cap = Dot(tip, radius=0.07, color=OUTPUT_P)
+        electrode = VGroup(shaft, cap)
+        net.add(electrode)
+
+    net.scale(scale).move_to(center)
+    net.edges = edges
+    net.edge_map = edge_map
+    net.cells = cells
+    net.rings = rings
+    net.switches = switches
+    net.electrode = electrode
+    net.cell_radius = cell_radius * scale
+    return net
 
 
-def bound_bar(name, y, color, fraction, greater):
-    """The fill reaches the stated bound. The wedge shows the allowed direction."""
-    track, fill = comparison_bar(name, y, color, fraction, x=0, width=4.8)
-    bound = track[0].get_left() + RIGHT * 4.8 * fraction
-    tick = Line(bound + DOWN * 0.22, bound + UP * 0.22, color=TEXT, stroke_width=2)
-    x = bound[0]
-    tail, tip = (0.08, 0.43) if greater else (0.43, 0.01)
-    arrow = Arrow(point(x + tail, y - 0.37), point(x + tip, y - 0.37),
-                  buff=0, tip_length=0.11, color=color, stroke_width=3)
-    return track, VGroup(fill, tick, arrow)
+def _switch_icon(mode="activate"):
+    """Small schematic light-switch icon (no molecular structure)."""
+    box = RoundedRectangle(corner_radius=0.06, width=0.34, height=0.18,
+                           stroke_color=LIGHT_G, stroke_width=2.2, fill_color=BG, fill_opacity=0.95)
+    if mode == "activate":
+        sym = Line(LEFT * 0.08, RIGHT * 0.08, color=AMBER, stroke_width=2.5)
+        sym2 = Line(DOWN * 0.06, UP * 0.06, color=AMBER, stroke_width=2.5)
+        g = VGroup(box, sym, sym2)
+    else:
+        sym = Line(LEFT * 0.09, RIGHT * 0.09, color=LIGHT_G, stroke_width=2.8)
+        g = VGroup(box, sym)
+    g.layout_ok = True
+    return g
 
 
-class S01Hook(SpokenScene):
+def add_ring(net, idx):
+    c = net.cells[idx]
+    r = Circle(radius=net.cell_radius + 0.11 * (net.cell_radius / 0.33), stroke_color=CYAN, stroke_width=4.5, fill_opacity=0)
+    r.move_to(c.get_center())
+    r.layout_ok = True
+    net.rings[idx] = r
+    return r
+
+
+def make_pulse_anims(net, active_indices, color=AMBER, run_time=0.9):
+    """Return animations that briefly light active cells and send amber dots down their outgoing edges."""
+    anims = []
+    dots = VGroup()
+    for i in active_indices:
+        c = net.cells[i]
+        anims.append(c.animate.set_fill(color, opacity=0.78).set_stroke(color, width=4.0))
+        for (a, b), ln in net.edge_map.items():
+            if a == i:
+                d = Dot(ln.get_start(), radius=0.075, color=color)
+                d.layout_ok = True
+                dots.add(d)
+                anims.append(MoveAlongPath(d, ln, run_time=run_time))
+    return anims, dots
+
+
+def reset_cells(net, indices=None):
+    idxs = range(len(net.cells)) if indices is None else indices
+    return [
+        net.cells[i].animate.set_fill(GRAY_CELL, opacity=0.34).set_stroke(TEXT if i == OUT_IDX else GRAY_CELL, width=3.6)
+        for i in idxs
+    ]
+
+
+def flash_network(scene, net, active_indices, run_time=1.0, stay_lit=False, color=AMBER):
+    """Play one firing pulse across active_indices and optionally reset back to gray."""
+    anims, dots = make_pulse_anims(net, active_indices, color=color, run_time=run_time * 0.68)
+    scene.add(dots)
+    scene.play(*anims, run_time=run_time * 0.68)
+    scene.remove(dots)
+    if not stay_lit:
+        scene.play(*reset_cells(net, active_indices), run_time=run_time * 0.32)
+
+
+def input_arrow(net, label_text="Usual input", color=INPUT_W, size=24, y_shift=0.0, targets=(0, 1)):
+    """Input arrow pointing toward the left side of the network, cleanly wrapped beside it."""
+    left_pt = np.mean([net.cells[i].get_left() for i in targets], axis=0) + UP * y_shift
+    end = left_pt + LEFT * 0.14
+    start = end + LEFT * 0.65
+    arr = Arrow(start, end, buff=0, color=color, stroke_width=5, max_tip_length_to_length_ratio=0.32)
+    wrapped = label_text.replace(" ", "\n") if " " in label_text else label_text
+    lab = T(wrapped, size=size, color=color, line_spacing=0.85).next_to(arr, LEFT, buff=0.14)
+    g = VGroup(arr, lab)
+    g.arr, g.lab = arr, lab
+    return g
+
+
+def light_beam(target_mob, label_text="Switch light", direction="top", size=24, height=0.85, angle=0.0):
+    """Schematic GREEN beam aimed at target_mob (never claiming wavelength)."""
+    c = target_mob.get_center()
+    if direction == "top":
+        w_top = 0.55
+        w_bot = target_mob.width * 0.85
+        y_bot = target_mob.get_top()[1] + 0.08
+        y_top = y_bot + height
+        poly = Polygon(
+            [c[0] - w_top / 2, y_top, 0],
+            [c[0] + w_top / 2, y_top, 0],
+            [c[0] + w_bot / 2, y_bot, 0],
+            [c[0] - w_bot / 2, y_bot, 0],
+            stroke_color=LIGHT_G, stroke_width=2.0, fill_color=LIGHT_G, fill_opacity=0.24,
+        )
+        lab = T(label_text, size=size, color=LIGHT_G, weight=BOLD).next_to(poly, UP, buff=0.10)
+    else:
+        poly = Polygon(
+            [c[0] - 0.35, target_mob.get_top()[1] + height, 0],
+            [c[0] + 0.35, target_mob.get_top()[1] + height, 0],
+            [c[0] + target_mob.width * 0.42, target_mob.get_top()[1] + 0.08, 0],
+            [c[0] - target_mob.width * 0.42, target_mob.get_top()[1] + 0.08, 0],
+            stroke_color=LIGHT_G, stroke_width=2.0, fill_color=LIGHT_G, fill_opacity=0.24,
+        )
+        lab = T(label_text, size=size, color=LIGHT_G, weight=BOLD).next_to(poly, UP, buff=0.10)
+    poly.layout_ok = True
+    g = VGroup(poly, lab)
+    g.poly, g.lab = poly, lab
+    return g
+
+
+# ------------------------------------------------------------------ Spike trace builder
+def build_trace_frame(center, width=4.4, height=1.35, label="Usual input", color=OUTPUT_P, label_size=24):
+    """Framed equal-duration spike trace box."""
+    box = RoundedRectangle(corner_radius=0.12, width=width, height=height,
+                           stroke_color=GRAY_CELL, stroke_width=2.2, fill_color=BG, fill_opacity=0.92).move_to(center)
+    y_base = box.get_bottom()[1] + 0.32
+    x0 = box.get_left()[0] + 0.25
+    x1 = box.get_right()[0] - 0.25
+    base = Line([x0, y_base, 0], [x1, y_base, 0], color=color, stroke_width=2.6, stroke_opacity=0.55)
+    lab = T(label, size=label_size, color=color, weight=BOLD).next_to(box, UP, buff=0.10)
+    lab.align_to(box, LEFT)
+    g = VGroup(box, base, lab)
+    g.box, g.base, g.lab = box, base, lab
+    g.x0, g.x1, g.y_base = x0, x1, y_base
+    g.spike_h = height - 0.60
+    return g
+
+
+def static_trace_curve(frame, spike_times, color=OUTPUT_P, dashed=False):
+    """Equal-height spikes drawn from spike_times in [0, 1] inside frame."""
+    x0, x1, yb, sh = frame.x0, frame.x1, frame.y_base, frame.spike_h
+    if dashed and not spike_times:
+        return DashedLine([x0, yb, 0], [x1, yb, 0], color=color, stroke_width=4.0, dash_length=0.14)
+    pts = [[x0, yb, 0]]
+    hw = 0.012
+    for t in spike_times:
+        px = x0 + (t - hw) * (x1 - x0)
+        cx = x0 + t * (x1 - x0)
+        qx = x0 + (t + hw) * (x1 - x0)
+        pts.append([max(x0, px), yb, 0])
+        pts.append([cx, yb + sh, 0])
+        pts.append([min(x1, qx), yb, 0])
+    pts.append([x1, yb, 0])
+    m = VMobject(stroke_color=color, stroke_width=3.6, fill_opacity=0)
+    m.set_points_as_corners(pts)
+    m.layout_ok = True
+    return m
+
+
+def live_trace_curve(frame, spike_times, tracker, color=OUTPUT_P):
+    """Trace drawn progressively as tracker goes 0 -> 1."""
+    x0, x1, yb, sh = frame.x0, frame.x1, frame.y_base, frame.spike_h
+
+    def mk():
+        prog = float(np.clip(tracker.get_value(), 0.0, 1.0))
+        if prog <= 0.005:
+            m = VMobject(stroke_color=color, stroke_width=3.6, fill_opacity=0)
+            m.set_points_as_corners([[x0, yb, 0], [x0 + 0.01, yb, 0]])
+            return m
+        pts = [[x0, yb, 0]]
+        hw = 0.012
+        for t in spike_times:
+            if t <= prog:
+                px = x0 + max(0.0, t - hw) * (x1 - x0)
+                cx = x0 + t * (x1 - x0)
+                qx = x0 + min(prog, t + hw) * (x1 - x0)
+                pts.append([px, yb, 0])
+                pts.append([cx, yb + sh, 0])
+                pts.append([qx, yb, 0])
+        pts.append([x0 + prog * (x1 - x0), yb, 0])
+        m = VMobject(stroke_color=color, stroke_width=3.6, fill_opacity=0)
+        m.set_points_as_corners(pts)
+        m.layout_ok = True
+        return m
+
+    return always_redraw(mk)
+
+
+# ------------------------------------------------------------------ Time marker
+def build_time_marker(center, left_label="Now", right_label="Tomorrow", width=4.6, initial=0.0):
+    """Horizontal time bar with sliding GOLD marker dot."""
+    t_val = ValueTracker(initial)
+    x0, x1 = center[0] - width / 2, center[0] + width / 2
+    y = center[1]
+    line = Line([x0, y, 0], [x1, y, 0], color=TEXT, stroke_width=3.5)
+    t_left = Line([x0, y - 0.12, 0], [x0, y + 0.12, 0], color=TEXT, stroke_width=3.5)
+    t_right = Line([x1, y - 0.12, 0], [x1, y + 0.12, 0], color=TEXT, stroke_width=3.5)
+    l_lab = T(left_label, size=24, color=TEXT, weight=BOLD).next_to(t_left, LEFT, buff=0.26)
+    r_lab = T(right_label, size=24, color=TEXT, weight=BOLD).next_to(t_right, RIGHT, buff=0.26)
+    dot = always_redraw(lambda: Dot(
+        [x0 + float(np.clip(t_val.get_value(), 0.0, 1.0)) * width, y, 0],
+        radius=0.13, color=GOLD, stroke_color=TEXT, stroke_width=2.0,
+    ))
+    dot.layout_ok = True
+    g = VGroup(line, t_left, t_right, l_lab, r_lab, dot)
+    g.tracker = t_val
+    g.left_lab, g.right_lab, g.dot = l_lab, r_lab, dot
+    g.x0, g.x1, g.y = x0, x1, y
+    return g
+
+
+# ------------------------------------------------------------------ Tagging window bar + vial
+def _lock_icon(open_lock=False, color=INPUT_W):
+    body = RoundedRectangle(corner_radius=0.04, width=0.26, height=0.22,
+                            stroke_color=color, stroke_width=2.5, fill_color=BG, fill_opacity=0.95)
+    if open_lock:
+        shackle = Arc(radius=0.085, start_angle=0.25 * PI, angle=0.95 * PI, color=color, stroke_width=2.5)
+        shackle.next_to(body, UP, buff=-0.02).shift(LEFT * 0.05)
+    else:
+        shackle = Arc(radius=0.085, start_angle=0, angle=PI, color=color, stroke_width=2.5)
+        shackle.next_to(body, UP, buff=-0.02)
+    return VGroup(shackle, body)
+
+
+def build_window_bar(center, width=9.0, height=0.62, with_drug=True):
+    """Three neutral WHITE-outline intervals: Closed | Open | Closed (no cyan/gray fills)."""
+    seg_w = width / 3.0
+    segs = VGroup()
+    labs = VGroup()
+    locks = VGroup()
+    labels_txt = ["Closed", "Open", "Closed"]
+    for i, name in enumerate(labels_txt):
+        sx = center[0] + (i - 1) * seg_w
+        rect = Rectangle(width=seg_w, height=height, stroke_color=INPUT_W, stroke_width=2.8, fill_opacity=0)
+        rect.move_to([sx, center[1], 0])
+        lk = _lock_icon(open_lock=(i == 1), color=INPUT_W)
+        lb = T(name, size=24, color=INPUT_W, weight=BOLD)
+        inner = VGroup(lk, lb).arrange(RIGHT, buff=0.14).move_to(rect)
+        segs.add(rect)
+        locks.add(lk)
+        labs.add(lb)
+
+    title = T("Tagging window", size=24, color=INPUT_W, weight=BOLD)
+    title.next_to(segs, LEFT, buff=0.26)
+    g = VGroup(segs, locks, labs, title)
+
+    drug = None
+    if with_drug:
+        vial_body = RoundedRectangle(corner_radius=0.07, width=0.38, height=0.48,
+                                     stroke_color=INPUT_W, stroke_width=2.5, fill_color=INPUT_W, fill_opacity=0.14)
+        cap = Rectangle(width=0.26, height=0.10, stroke_color=INPUT_W, stroke_width=2.2,
+                        fill_color=INPUT_W, fill_opacity=0.45).next_to(vial_body, UP, buff=0)
+        v_lab = T("Drug", size=24, color=INPUT_W, weight=BOLD)
+        drug = VGroup(VGroup(vial_body, cap), v_lab).arrange(RIGHT, buff=0.12)
+        drug.next_to(segs[1], UP, buff=0.38)
+        arr = Arrow(drug.get_bottom() + DOWN * 0.03, segs[1].get_top() + UP * 0.04,
+                    buff=0, color=INPUT_W, stroke_width=2.8, max_tip_length_to_length_ratio=0.3)
+        drug.add(arr)
+        g.add(drug)
+
+    g.segs = segs
+    g.drug = drug
+    g.x0 = segs[0].get_left()[0]
+    g.x1 = segs[2].get_right()[0]
+    g.y_center = center[1]
+    g.bar_h = height
+    return g
+
+
+# ------------------------------------------------------------------ Small object icons (s05 & s14)
+def _cue_card_icon():
+    card = RoundedRectangle(corner_radius=0.10, width=1.25, height=0.82,
+                            stroke_color=CYAN, stroke_width=3, fill_color=BG, fill_opacity=0.9)
+    l1 = Line(LEFT * 0.38, RIGHT * 0.38, color=AMBER, stroke_width=4).move_to(card.get_center() + UP * 0.14)
+    l2 = Line(LEFT * 0.38, RIGHT * 0.18, color=TEXT, stroke_width=3).move_to(card.get_center() + DOWN * 0.06)
+    l3 = Line(LEFT * 0.38, RIGHT * 0.28, color=TEXT, stroke_width=3).move_to(card.get_center() + DOWN * 0.22)
+    return VGroup(card, l1, l2, l3)
+
+
+def _electrode_icon():
+    box = RoundedRectangle(corner_radius=0.10, width=1.35, height=0.82,
+                           stroke_color=OUTPUT_P, stroke_width=3, fill_color=BG, fill_opacity=0.9)
+    pts = [[-0.50, -0.18, 0], [-0.30, -0.18, 0], [-0.24, 0.22, 0], [-0.18, -0.18, 0],
+           [0.02, -0.18, 0], [0.08, 0.22, 0], [0.14, -0.18, 0], [0.34, -0.18, 0],
+           [0.40, 0.22, 0], [0.46, -0.18, 0], [0.54, -0.18, 0]]
+    tr = VMobject(stroke_color=OUTPUT_P, stroke_width=3.2)
+    tr.set_points_as_corners([np.array(p) + box.get_center() for p in pts])
+    return VGroup(box, tr)
+
+
+def _bottles_icon():
+    b1 = VGroup(
+        RoundedRectangle(corner_radius=0.08, width=0.44, height=0.66, stroke_color=TEXT, stroke_width=2.8, fill_color=CYAN, fill_opacity=0.22),
+        Rectangle(width=0.24, height=0.14, stroke_color=TEXT, stroke_width=2.5, fill_color=TEXT, fill_opacity=0.3).shift(UP * 0.40),
+    )
+    b2 = VGroup(
+        RoundedRectangle(corner_radius=0.08, width=0.44, height=0.66, stroke_color=TEXT, stroke_width=2.8, fill_color=AMBER, fill_opacity=0.22),
+        Rectangle(width=0.24, height=0.14, stroke_color=TEXT, stroke_width=2.5, fill_color=TEXT, fill_opacity=0.3).shift(UP * 0.40),
+    )
+    return VGroup(b1, b2).arrange(RIGHT, buff=0.24)
+
+
+def _brain_map_icon():
+    frame = RoundedRectangle(corner_radius=0.18, width=1.45, height=0.88,
+                             stroke_color=GRAY_CELL, stroke_width=2.5, fill_color=BG, fill_opacity=0.9)
+    rng = np.random.default_rng(7)
+    dots = VGroup()
+    links = VGroup()
+    pts = [[-0.45, 0.16, 0], [-0.12, 0.24, 0], [0.22, 0.10, 0], [0.46, -0.12, 0], [-0.28, -0.18, 0], [0.06, -0.20, 0]]
+    for a, b in [(0, 1), (1, 2), (2, 3), (0, 4), (4, 5), (5, 2)]:
+        links.add(Line(pts[a], pts[b], color=GRAY_CELL, stroke_width=2.0))
+    for i, p in enumerate(pts):
+        col = CYAN if i in (0, 2, 5) else GRAY_CELL
+        dots.add(Dot(p, radius=0.07 + 0.01 * rng.uniform(-1, 1), color=col))
+    return VGroup(frame, links, dots)
+
+
+def _pain_trace_icon():
+    frame = RoundedRectangle(corner_radius=0.12, width=1.45, height=0.88,
+                             stroke_color=AMBER, stroke_width=2.6, fill_color=BG, fill_opacity=0.9)
+    pts = [[-0.55, 0.0, 0], [-0.30, 0.0, 0], [-0.20, 0.24, 0], [-0.10, -0.20, 0], [0.0, 0.0, 0],
+           [0.20, 0.0, 0], [0.30, 0.24, 0], [0.40, -0.20, 0], [0.55, 0.0, 0]]
+    tr = VMobject(stroke_color=OUTPUT_P, stroke_width=3.2)
+    tr.set_points_as_corners([np.array(p) for p in pts])
+    return VGroup(frame, tr)
+
+
+def _gut_brain_icon():
+    top = RoundedRectangle(corner_radius=0.12, width=0.52, height=0.38,
+                           stroke_color=CYAN, stroke_width=2.6, fill_color=CYAN, fill_opacity=0.15).shift(LEFT * 0.45)
+    bot = RoundedRectangle(corner_radius=0.12, width=0.52, height=0.38,
+                           stroke_color=AMBER, stroke_width=2.6, fill_color=AMBER, fill_opacity=0.15).shift(RIGHT * 0.45)
+    a1 = Arrow(top.get_right() + UP * 0.08, bot.get_left() + UP * 0.08, buff=0.04, color=TEXT, stroke_width=2.4, max_tip_length_to_length_ratio=0.35)
+    a2 = Arrow(bot.get_left() + DOWN * 0.08, top.get_right() + DOWN * 0.08, buff=0.04, color=TEXT, stroke_width=2.4, max_tip_length_to_length_ratio=0.35)
+    return VGroup(top, bot, a1, a2)
+
+
+def _clock_icon(radius=0.40):
+    face = Circle(radius=radius, stroke_color=GOLD, stroke_width=3.5, fill_color=BG, fill_opacity=0.95)
+    h = Line(face.get_center(), face.get_center() + np.array([0.14, 0.16, 0]), color=GOLD, stroke_width=3.5)
+    m = Line(face.get_center(), face.get_center() + np.array([0.0, 0.27, 0]), color=TEXT, stroke_width=2.8)
+    d = Dot(face.get_center(), radius=0.04, color=GOLD)
+    return VGroup(face, h, m, d)
+
+
+# ------------------------------------------------------------------ Scene classes
+class S00G7Hook(SpokenScene):
     def construct(self):
-        field = NeuralField().breathe()
-        self.add(field, scope())
-        banner = T("Experience", 34, YELLOW).move_to(point(0, 3.28))
-        sweep = Line(point(-3.22, 2.91), point(3.22, 2.91), stroke_width=2, color=GOLD)
-        self.at("During that moment", lead=0.65)
-        self.play(Create(sweep), moving_signal(sweep), run_time=0.86)
-        self.play(FadeIn(banner), field.firing(True), run_time=0.72)
-        self.at("then fades back")
-        self.play(field.firing(False), FadeOut(sweep), FadeOut(banner), run_time=1.06)
-        rung = evidence_ladder()[0]
-        self.at("Watching them fire")
-        self.play(GrowFromCenter(rung[0]), run_time=1.0)
-        self.play(FadeIn(rung[1], shift=UP * 0.1), run_time=0.54)
-        self.at("carry information", lead=0.6)
-        arrow = Arrow(point(4.36, -0.55), point(5.91, -0.55), buff=0,
-                      color=GREY, stroke_width=4)
-        unknown = T("?", 64, GREY).move_to(point(5.16, 0.29))
-        self.play(GrowArrow(arrow), run_time=0.64)
-        self.at("whether they drive")
-        self.play(FadeIn(unknown), run_time=0.55)
+        net = build_network(center=[0.0, 0.35, 0.0], scale=1.22)
+        tm = build_time_marker([0.0, -2.60, 0.0], left_label="Now", right_label="Tomorrow", width=4.6, initial=0.0)
+        tag = scope_tag("schematic", size=22)
+        self.add(net, tm, tag)
+
+        # Send signals: firing subset A right away
+        self.at("nerve cells")
+        flash_network(self, net, MAIN_TAGGED, run_time=1.35)
+        flash_network(self, net, [1, 4, 6], run_time=1.15)
+
+        self.at("right now")
+        flash_network(self, net, MAIN_TAGGED, run_time=1.15, stay_lit=True)
+
+        self.at("how could")
+        q = T("How could you find them tomorrow?", size=30, color=GOLD, weight=BOLD).move_to([0.0, 3.05, 0.0])
+        self.play(
+            tm.tracker.animate.set_value(1.0),
+            *reset_cells(net, MAIN_TAGGED),
+            FadeIn(q, shift=DOWN * 0.1),
+            run_time=0.9,
+        )
+        flash_network(self, net, TOMORROW_FIRE, run_time=1.2)
         self.finish()
 
 
-class S02Title(TitleCard):
-    LESSON = "Activity-dependent tagging"
-    TITLE = "Tagging the Neurons Behind an Experience"
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "Activity-Dependent Genetic Tagging"
 
+
+class S02G7Tag(SpokenScene):
     def construct(self):
-        field = NeuralField().breathe()
-        self.add(field)
-        plate = RoundedRectangle(width=11.6, height=2.50, corner_radius=0.23,
-                                 fill_color=BG, fill_opacity=1, stroke_color=LINK, stroke_width=2.2)
-        title = T(self.TITLE, 42, TEXT, font=TITLE_FONT).move_to(point(0, -0.19))
-        title = fit(title, max_w=10.65)
-        lesson = T(self.LESSON, 29, BLUE).move_to(point(0, 0.58))
-        self.add(plate)
-        self.play(FadeIn(lesson), FadeIn(title), run_time=0.52)
-        self.wait(0.83)
-        self.play(FadeOut(lesson), FadeOut(title), run_time=0.39)
-        self.play(FadeOut(plate), run_time=0.22)
+        badge = level_badge(0)
+        net = build_network(center=[0.35, 0.10, 0.0], scale=1.10)
+        tm = build_time_marker([0.35, -2.70, 0.0], left_label="Today", right_label="Tomorrow", width=4.6, initial=0.0)
+        title = T("Activity-Dependent Genetic Tagging", size=30, color=TEXT, weight=BOLD).move_to([0.65, 3.10, 0.0])
+        tag = scope_tag("schematic", size=22)
+        self.add(badge, net, tm, title, tag)
 
+        self.at("activity")
+        flash_network(self, net, MAIN_TAGGED, run_time=1.4, stay_lit=True)
 
-class S03Tagging(SpokenScene):
-    def construct(self):
-        field = NeuralField().breathe()
-        self.add(field, scope())
-        tag = T("Genetic tag", 34, BLUE).move_to(point(0, -3.16))
-        experience = boxed_label("Experience", YELLOW, 31).move_to(point(0, 3.29))
-        self.at("labels cells", lead=0.85)
-        self.play(field.firing(True), run_time=1.15)
-        self.at("as they fire")
-        self.play(LaggedStart(*[moving_signal(path) for path in field.paths], lag_ratio=0.5),
-                  run_time=1.95)
-        self.at("During a chosen")
-        self.play(FadeIn(experience), run_time=0.72)
-        self.at("a specific group", lead=0.48)
-        self.play(LaggedStart(*[moving_signal(path) for path in field.paths], lag_ratio=0.67),
-                  run_time=3.5)
-        self.at("the firing itself", lead=0.3)
-        self.play(LaggedStart(*[moving_signal(path) for path in field.paths], lag_ratio=0.5),
-                  run_time=2.2)
-        self.at("lasting genetic label", lead=0.73)
-        self.play(field.mark(), run_time=1.27)
-        self.play(FadeIn(tag), run_time=0.48)
-        self.at("Quiet neighbors")
-        self.play(FadeOut(experience), field.firing(False), run_time=1.62)
-        for ring in field.tags:
-            pulse(ring, base=3.6, amp=1.05, speed=2.15)
-        self.at("firing ends")
-        self.play(FadeOut(tag), run_time=0.50)
+        self.at("named tags")
+        chips = VGroup()
+        rings = VGroup()
+        for idx in MAIN_TAGGED:
+            ch = RoundedRectangle(corner_radius=0.08, width=0.80, height=0.40,
+                                  stroke_color=CYAN, stroke_width=2.5, fill_color=CYAN, fill_opacity=0.35)
+            lb = T("tag", size=22, color=TEXT)
+            tg = VGroup(ch, lb).next_to(net.cells[idx], UP, buff=0.10)
+            chips.add(tg)
+            rings.add(add_ring(net, idx))
+        self.play(FadeIn(chips, shift=DOWN * 0.08), run_time=0.6)
+        self.play(*reset_cells(net, MAIN_TAGGED), run_time=0.45)
+
+        self.at("tags last")
+        self.play(FadeOut(chips, run_time=0.35), Create(rings, run_time=0.65))
+
+        self.at("found again")
+        self.play(tm.tracker.animate.set_value(1.0), run_time=0.85)
+        flash_network(self, net, TOMORROW_FIRE, run_time=1.35)
         self.finish()
 
 
-class S04Interventions(SpokenScene):
+class S03HsGenes(SpokenScene):
     def construct(self):
-        field = NeuralField(tagged=True).breathe()
-        ladder = evidence_ladder()
-        switches = intervention_switches()
-        meter, bar, fill = behaviour_meter(0)
-        self.add(field, scope())
-        self.at("lets you switch", lead=0.45)
-        self.play(FadeIn(switches[0]), run_time=0.64)
-        self.play(FadeIn(switches[1]), run_time=0.62)
-        self.at("climb above correlation")
-        self.play(FadeIn(ladder[0], shift=UP * 0.22), run_time=0.64)
-        self.play(LaggedStart(*[GrowFromCenter(row[0]) for row in ladder[1:]], lag_ratio=0.38),
-                  run_time=1.35)
-        self.at("two direct interventions", lead=0)
-        self.play(FadeIn(meter), FadeIn(bar), run_time=0.64)
-        self.at("Turning tagged cells")
-        self.play(switch_on(switches[0], GREEN, True), field.firing(True), run_time=1.06)
-        self.play(FadeIn(ladder[1][1]), ladder[1][0].animate.set_color(GREEN), run_time=0.55)
-        self.at("enough to drive", lead=0.40)
-        self.play(Transform(bar, fill(0.95)), run_time=1.42)
-        self.at("Turning them off", lead=0.54)
-        self.play(switch_on(switches[0], GREEN, False), switch_on(switches[1], RED, True),
-                  field.firing(False), field.mark(0.48), run_time=0.82)
-        path, cue = incoming(field)
-        self.at("the animal remembers", lead=0.50)
-        self.play(FadeIn(cue), Create(path), moving_signal(path), run_time=0.85)
-        self.play(FadeOut(cue), FadeOut(path), Transform(bar, fill(0)),
-                  run_time=1.12)
-        self.at("tests necessity")
-        self.play(FadeIn(ladder[2][1]), ladder[2][0].animate.set_color(RED), run_time=0.54)
+        badge = level_badge(0)
+        tag = scope_tag("schematic", size=22)
+        self.add(badge, tag)
+
+        # Big single neuron schematic
+        soma = Circle(radius=2.18, stroke_color=GRAY_CELL, stroke_width=4.0, fill_color=GRAY_CELL, fill_opacity=0.14).move_to([-0.15, -0.22, 0.0])
+        dend_l1 = Line(soma.get_left() + UP * 0.85, soma.get_left() + LEFT * 1.35 + UP * 1.35, color=GRAY_CELL, stroke_width=4.0)
+        dend_l2 = Line(soma.get_left() + DOWN * 0.05, soma.get_left() + LEFT * 1.55 + DOWN * 0.05, color=GRAY_CELL, stroke_width=4.0)
+        dend_l3 = Line(soma.get_left() + DOWN * 0.90, soma.get_left() + LEFT * 1.35 + DOWN * 1.35, color=GRAY_CELL, stroke_width=4.0)
+        axon = Line(soma.get_right(), soma.get_right() + RIGHT * 2.4, color=GRAY_CELL, stroke_width=5.0)
+        nuc = RoundedRectangle(corner_radius=0.32, width=3.75, height=2.20,
+                               stroke_color=TEXT, stroke_width=3.0, fill_color=BG, fill_opacity=0.88).move_to([-0.15, -0.22, 0.0])
+        nuc_lab = T("nucleus", size=24, color=TEXT).move_to([-0.15, 0.62, 0.0])
+        neuron = VGroup(dend_l1, dend_l2, dend_l3, axon, soma, nuc, nuc_lab)
+        self.add(neuron)
+
+        # Hex hops G7 -> High school on "nerve cells called"
+        self.at("nerve cells called")
+        badge_hop(self, badge, 1, run_time=0.6)
+
+        self.at("turn on certain")
+        # AMBER firing pulse crosses the neuron
+        pulse_dot = Dot(dend_l2.get_start(), radius=0.13, color=AMBER)
+        pulse_dot.layout_ok = True
+        self.add(pulse_dot)
+        self.play(
+            MoveAlongPath(pulse_dot, Line(dend_l2.get_start(), axon.get_end())),
+            soma.animate.set_stroke(AMBER, width=5.5),
+            run_time=1.35,
+        )
+        self.remove(pulse_dot)
+        self.play(soma.animate.set_stroke(GRAY_CELL, width=4.0), run_time=0.35)
+
+        act_gene = RoundedRectangle(corner_radius=0.10, width=1.95, height=0.50,
+                                    stroke_color=GRAY_CELL, stroke_width=3.0, fill_color=GRAY_CELL, fill_opacity=0.25).move_to([-0.86, 0.06, 0.0])
+        act_lab = T("activity gene", size=22, color=TEXT).move_to(act_gene)
+        gene_on = SurroundingRectangle(act_gene, color=INPUT_W, stroke_width=3.5, buff=0.06, corner_radius=0.12)
+        on_txt = T("gene on", size=22, color=INPUT_W, weight=BOLD).move_to([1.02, 0.06, 0.0])
+        self.play(FadeIn(act_gene), FadeIn(act_lab), Create(gene_on), FadeIn(on_txt), run_time=0.75)
+
+        self.at("at a chosen time")
+        allowed = boxed_label("Tagging allowed", color=INPUT_W, size=24, pad=0.16).move_to([-0.15, 2.55, 0.0])
+        lbl_gene = RoundedRectangle(corner_radius=0.10, width=1.95, height=0.50,
+                                    stroke_color=GRAY_CELL, stroke_width=3.0, fill_color=GRAY_CELL, fill_opacity=0.20).move_to([-0.86, -0.82, 0.0])
+        lbl_txt = T("label gene", size=22, color=TEXT).move_to(lbl_gene)
+        sig_arr = Arrow(act_gene.get_bottom() + DOWN * 0.06, lbl_gene.get_top() + UP * 0.06,
+                        buff=0, color=INPUT_W, stroke_width=3.5, max_tip_length_to_length_ratio=0.35)
+        self.play(FadeIn(allowed), FadeIn(lbl_gene), FadeIn(lbl_txt), Create(sig_arr), run_time=0.8)
+
+        self.at("lasting label")
+        self.play(
+            lbl_gene.animate.set_stroke(CYAN, width=4.0).set_fill(CYAN, opacity=0.35),
+            FadeOut(gene_on), FadeOut(on_txt), FadeOut(sig_arr),
+            run_time=0.85,
+        )
+        lasting_txt = T("stays on", size=22, color=CYAN, weight=BOLD).move_to([1.02, -0.82, 0.0])
+        self.play(FadeIn(lasting_txt), run_time=0.5)
+
+        self.at("keep making")
+        rng = np.random.default_rng(11)
+        prot_dots = VGroup()
+        placed = 0
+        while placed < 18:
+            ang = rng.uniform(0, TAU)
+            rad = rng.uniform(1.38, 1.98)
+            dx, dy = rad * np.cos(ang), rad * np.sin(ang)
+            if abs(dx) < 2.02 and abs(dy) < 1.24:
+                continue
+            p = soma.get_center() + np.array([dx, dy, 0.0])
+            d = Dot(p, radius=0.075, color=CYAN)
+            d.layout_ok = True
+            prot_dots.add(d)
+            placed += 1
+        self.play(LaggedStart(*[FadeIn(d, scale=0.6) for d in prot_dots], lag_ratio=0.07), run_time=1.35)
+
+        self.at("glows under special")
+        beam = light_beam(soma, label_text="Viewing light", direction="top", size=24, height=0.65)
+        beam.move_to([-0.15, soma.get_top()[1] + 0.40, 0.0])
+        beam.lab.next_to(beam.poly, UP, buff=0.08)
+        # Fluorescent glow halos behind each marker dot
+        glow_halos = VGroup()
+        for d in prot_dots:
+            outer = Circle(radius=0.26, stroke_width=0, fill_color=CYAN, fill_opacity=0.26).move_to(d.get_center())
+            inner = Circle(radius=0.16, stroke_width=0, fill_color="#C8FBFF", fill_opacity=0.55).move_to(d.get_center())
+            outer.layout_ok = True
+            inner.layout_ok = True
+            glow_halos.add(outer, inner)
+        glow_halos.set_z_index(-1)
+        glow_halos.set_opacity(0)
+        self.add(glow_halos)
+        self.play(
+            FadeOut(allowed),
+            FadeIn(beam),
+            glow_halos.animate.set_opacity(1),
+            *[d.animate.set_color("#E6FFFF").scale(1.55) for d in prot_dots],
+            run_time=0.75,
+        )
         self.finish()
 
 
-class S05Predict(SpokenScene):
+class S04HsWindow(SpokenScene):
     def construct(self):
-        field, switches, meter, bar, fill = recall_world()
-        self.add(field, switches, meter, bar, scope())
-        self.at("Suppose you tag")
-        self.play(field.firing(True), switch_on(switches[1], RED, False),
-                  FadeOut(meter), FadeOut(bar), run_time=0.86)
-        self.play(field.mark(), run_time=1.05)
-        self.at("then turn them")
-        self.play(field.firing(False), field.mark(0.48), switch_on(switches[1], RED, True),
-                  run_time=0.80)
-        path, cue = incoming(field)
-        self.at("the animal remembers")
-        self.play(Create(path), moving_signal(path), FadeIn(cue), run_time=0.94)
-        self.play(FadeOut(path), FadeOut(cue), run_time=0.43)
-        self.play(FadeIn(meter), run_time=0.74)
-        self.at("Recall fails")
-        self.play(GrowFromEdge(bar, LEFT), run_time=0.7)
-        self.at("Does that prove", lead=0.42)
-        self.play(FadeIn(question_card(QUESTION, **CARD), shift=DOWN * 0.10), run_time=0.57)
+        badge = level_badge(1)
+        net = build_network(center=[0.45, 0.70, 0.0], scale=0.86)
+        wbar = build_window_bar([0.55, -2.55, 0.0], width=7.5, height=0.62, with_drug=True)
+        tag = scope_tag("schematic", size=22)
+        self.add(badge, net, wbar, tag)
+
+        cursor = Triangle(color=GOLD, fill_color=GOLD, fill_opacity=1.0).scale(0.14)
+        cursor.move_to([wbar.x0, wbar.y_center - 0.48, 0])
+        cursor.layout_ok = True
+        self.add(cursor)
+
+        self.at("a drug")
+        # First Closed interval: firing yields NO rings
+        self.play(cursor.animate.move_to([wbar.segs[0].get_center()[0], wbar.y_center - 0.48, 0]), run_time=0.6)
+        flash_network(self, net, [1, 2], run_time=1.1)
+
+        self.at("chosen time")
+        # Open interval: move cursor to middle and fire MAIN_TAGGED
+        self.play(cursor.animate.move_to([wbar.segs[1].get_center()[0], wbar.y_center - 0.48, 0]), run_time=0.75)
+        flash_network(self, net, MAIN_TAGGED, run_time=1.15, stay_lit=True)
+
+        self.at("tags made inside")
+        rings = VGroup(*[add_ring(net, i) for i in MAIN_TAGGED])
+        self.play(Create(rings), *reset_cells(net, MAIN_TAGGED), run_time=0.95)
+
+        self.at("activity outside")
+        self.play(cursor.animate.move_to([wbar.segs[2].get_center()[0], wbar.y_center - 0.48, 0]), run_time=0.8)
+        flash_network(self, net, [5, 7], run_time=1.1)
         self.finish()
 
 
-class S06Pause(PredictPause):
-    QUESTION = QUESTION
-    CARD = CARD
+class S05HsUses(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        net = build_network(center=[0.35, 0.15, 0.0], scale=1.00, tagged=MAIN_TAGGED)
+        tag = scope_tag("schematic", size=22)
+        self.add(badge, net, tag)
+
+        # Glide network left for the 3 small object icons
+        self.play(net.animate.scale(0.68).move_to([-3.55, -0.35, 0.0]), run_time=0.7)
+
+        r1 = VGroup(_cue_card_icon(), T("Behavioral scientist", size=26, color=TEXT, weight=BOLD)).arrange(RIGHT, buff=0.35)
+        r2 = VGroup(_electrode_icon(), T("Sensory physiologist", size=26, color=TEXT, weight=BOLD)).arrange(RIGHT, buff=0.35)
+        r3 = VGroup(_bottles_icon(), T("Nutrition researcher", size=26, color=TEXT, weight=BOLD)).arrange(RIGHT, buff=0.35)
+        rows = VGroup(r1, r2, r3).arrange(DOWN, buff=0.72, aligned_edge=LEFT).move_to([2.35, -0.15, 0.0])
+
+        self.at("behavioral scientists")
+        self.play(FadeIn(r1, shift=LEFT * 0.2), run_time=0.55)
+
+        self.at("sensory physiologists")
+        self.play(FadeIn(r2, shift=LEFT * 0.2), run_time=0.55)
+
+        self.at("nutrition researchers")
+        self.play(FadeIn(r3, shift=LEFT * 0.2), run_time=0.55)
+
+        rest = max(0.2, self.narration_s - 0.7 - self.elapsed())
+        self.wait(rest)
+        self.play(FadeOut(rows), net.animate.scale(1.0 / 0.68).move_to([0.35, 0.15, 0.0]), run_time=0.65)
+        self.finish()
+
+
+class S06ColReadout(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        net = build_network(center=[0.35, 0.10, 0.0], scale=1.00, tagged=MAIN_TAGGED)
+        tag = scope_tag("schematic", size=22)
+        self.add(badge, net, tag)
+
+        # Hop HS -> College on "the glow lets"
+        self.at("the glow lets")
+        badge_hop(self, badge, 2, run_time=0.6)
+
+        vbeam = light_beam(net, label_text="Viewing light", direction="top", size=24, height=0.65)
+        # Fluorescent glow halos and bright rings on tagged cells while viewing light is on
+        glow_halos = VGroup()
+        glow_anims = []
+        reset_glow_anims = []
+        for idx in MAIN_TAGGED:
+            c = net.cells[idx]
+            r = net.rings[idx]
+            outer = Circle(radius=0.58, stroke_width=0, fill_color=CYAN, fill_opacity=0.22).move_to(c.get_center())
+            inner = Circle(radius=0.44, stroke_width=0, fill_color="#C8FBFF", fill_opacity=0.48).move_to(c.get_center())
+            outer.layout_ok = True
+            inner.layout_ok = True
+            glow_halos.add(outer, inner)
+            glow_anims.append(c.animate.set_fill("#B8FAFF", opacity=0.72).set_stroke("#E6FFFF", width=4.5))
+            glow_anims.append(r.animate.set_stroke("#E6FFFF", width=6.5))
+            reset_glow_anims.append(c.animate.set_fill(GRAY_CELL, opacity=0.34).set_stroke(GRAY_CELL, width=3.6))
+            reset_glow_anims.append(r.animate.set_stroke(CYAN, width=4.5))
+        glow_halos.set_z_index(-1)
+        glow_halos.set_opacity(0)
+        self.add(glow_halos)
+        # Pointer indicating the tagged cells
+        ptr_target = net.rings[6].get_right() + RIGHT * 0.06
+        ptr_start = ptr_target + np.array([0.95, 0.25, 0.0])
+        ptr_arr = Arrow(ptr_start, ptr_target, buff=0, color=CYAN, stroke_width=4.5, max_tip_length_to_length_ratio=0.32)
+        ptr_lab = T("Tagged cells", size=24, color=CYAN, weight=BOLD).next_to(ptr_start, RIGHT, buff=0.10)
+        pointer = VGroup(ptr_arr, ptr_lab)
+        self.play(
+            FadeIn(vbeam),
+            glow_halos.animate.set_opacity(1),
+            *glow_anims,
+            FadeIn(pointer),
+            run_time=0.55,
+        )
+        self.wait(1.15)
+        self.play(
+            FadeOut(vbeam),
+            FadeOut(glow_halos),
+            FadeOut(pointer),
+            *reset_glow_anims,
+            run_time=0.45,
+        )
+
+        self.at("light")
+        # Add light-sensitive switch icons beside each ringed cell (cells stay at rest: no light beam is on)
+        sw_group = VGroup()
+        for idx in MAIN_TAGGED:
+            sw = _switch_icon("activate").move_to(net.cells[idx].get_top() + UP * 0.22)
+            net.switches[idx] = sw
+            sw_group.add(sw)
+        sw_lab = T("Light switch protein", size=24, color=LIGHT_G, weight=BOLD).move_to([0.35, 2.35, 0.0])
+        self.play(FadeIn(sw_group, shift=DOWN * 0.10), FadeIn(sw_lab), run_time=0.75)
+
+        self.at("now record pulses")
+        # Shift existing network + switch icons smoothly left (no Transform morphing)
+        moving = VGroup(net, sw_group)
+        self.play(
+            FadeOut(sw_lab),
+            moving.animate.scale(0.84).move_to([-1.55, -0.20, 0.0]),
+            run_time=0.65,
+        )
+        net.cell_radius = 0.33 * 0.84
+        tip = net.cells[OUT_IDX].get_right() + RIGHT * 0.03
+        shaft = Line(tip, tip + RIGHT * (0.65 * 0.84), color=OUTPUT_P, stroke_width=4)
+        cap = Dot(tip, radius=0.07 * 0.84, color=OUTPUT_P)
+        electrode = VGroup(shaft, cap)
+        net.electrode = electrode
+
+        in_arr = input_arrow(net, "Usual input", color=INPUT_W, size=24)
+        tf = build_trace_frame([3.75, -0.20, 0.0], width=4.4, height=1.55, label="Usual input", color=OUTPUT_P)
+        prog = ValueTracker(0.0)
+        lt = live_trace_curve(tf, SPIKES_NORMAL, prog, color=OUTPUT_P)
+        self.play(FadeIn(electrode), FadeIn(in_arr), FadeIn(tf), run_time=0.45)
+        self.add(lt)
+
+        # Drive live trace alongside clean pulses (no leftover dots)
+        flash_network(self, net, MAIN_TAGGED, run_time=0.85)
+        self.play(prog.animate.set_value(0.55), run_time=0.95)
+        flash_network(self, net, MAIN_TAGGED, run_time=0.85)
+        self.play(prog.animate.set_value(1.0), run_time=0.90)
+        static_ref = static_trace_curve(tf, SPIKES_NORMAL, color=OUTPUT_P)
+        self.remove(lt)
+        self.add(static_ref)
+
+        self.at("more pulses")
+        # Brief equal-duration slow vs fast trace comparison, drawn live
+        tf_slow = build_trace_frame([3.75, 0.90, 0.0], width=4.4, height=1.20, label="Slower firing", color=OUTPUT_P)
+        tf_fast = build_trace_frame([3.75, -1.25, 0.0], width=4.4, height=1.20, label="Faster firing", color=OUTPUT_P)
+        p_slow = ValueTracker(0.0)
+        p_fast = ValueTracker(0.0)
+        l_slow = live_trace_curve(tf_slow, SPIKES_SLOW, p_slow, color=OUTPUT_P)
+        l_fast = live_trace_curve(tf_fast, SPIKES_FAST, p_fast, color=OUTPUT_P)
+        self.play(FadeOut(VGroup(tf, static_ref)), run_time=0.25)
+        self.play(FadeIn(tf_slow), FadeIn(tf_fast), run_time=0.35)
+        self.add(l_slow, l_fast)
+        self.play(p_slow.animate.set_value(1.0), p_fast.animate.set_value(1.0), run_time=1.35)
+        tr_slow = static_trace_curve(tf_slow, SPIKES_SLOW, color=OUTPUT_P)
+        tr_fast = static_trace_curve(tf_fast, SPIKES_FAST, color=OUTPUT_P)
+        self.remove(l_slow, l_fast)
+        self.add(tr_slow, tr_fast)
+        self.wait(0.75)
+        self.play(FadeOut(VGroup(tf_slow, tr_slow, tf_fast, tr_fast)), run_time=0.3)
+        self.play(FadeIn(tf), FadeIn(static_ref), run_time=0.35)
+        self.finish()
+
+
+class S07ColSufficiency(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        net = build_network(center=[-1.55, -0.25, 0.0], scale=0.84, tagged=MAIN_TAGGED, switch_mode="activate", with_electrode=True)
+        in_arr = input_arrow(net, "Usual input", color=INPUT_W, size=24).set_opacity(0.22)
+        ref_tf = build_trace_frame([3.75, 1.00, 0.0], width=4.3, height=1.15, label="Usual input (ref)", color=OUTPUT_P, label_size=22)
+        ref_tr = static_trace_curve(ref_tf, SPIKES_NORMAL, color=OUTPUT_P)
+        cur_tf = build_trace_frame([3.75, -1.05, 0.0], width=4.3, height=1.35, label="Light on tagged cells", color=OUTPUT_P, label_size=22)
+        tag = scope_tag("schematic, this network", size=22)
+        self.add(badge, net, in_arr, ref_tf, ref_tr, cur_tf, tag)
+
+        sbeam = light_beam(net, label_text="Switch light", direction="top", size=24, height=0.62)
+        prog = ValueTracker(0.0)
+        lt = live_trace_curve(cur_tf, SPIKES_SUFF_ON + SPIKES_SUFF_BG, prog, color=OUTPUT_P)
+        self.add(lt)
+
+        self.at("activating the tagged")
+        self.play(FadeIn(sbeam), run_time=0.45)
+        self.play(prog.animate.set_value(0.36), run_time=1.0)
+        flash_network(self, net, MAIN_TAGGED, run_time=1.0)
+        self.play(prog.animate.set_value(0.68), run_time=0.95)
+        # Light ends -> back to sparse background spikes
+        self.play(FadeOut(sbeam), prog.animate.set_value(1.0), run_time=1.0)
+        st = static_trace_curve(cur_tf, SPIKES_SUFF_ON + SPIKES_SUFF_BG, color=OUTPUT_P)
+        self.remove(lt)
+        self.add(st)
+
+        self.at("enough to drive it")
+        lbl1 = T("Enough to drive it", size=28, color=GOLD, weight=BOLD).move_to([3.75, -2.25, 0.0])
+        self.play(FadeIn(lbl1, shift=UP * 0.08), run_time=0.55)
+
+        self.at("sufficiency")
+        lbl2 = T("Sufficiency test", size=28, color=TEXT, weight=BOLD).move_to([-1.55, -2.65, 0.0])
+        self.play(FadeIn(lbl2, shift=UP * 0.08), run_time=0.55)
+        self.finish()
+
+
+class S08ColPredict(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        net = build_network(center=[-1.55, -0.10, 0.0], scale=0.82, tagged=MAIN_TAGGED, switch_mode="quiet", with_electrode=True)
+        ver_lab = T("Quieting version", size=26, color=LIGHT_G, weight=BOLD).move_to([-1.55, -2.08, 0.0])
+        in_arr = input_arrow(net, "Usual input", color=INPUT_W, size=24)
+        tf_ref = build_trace_frame([3.75, 1.00, 0.0], width=4.3, height=1.20, label="Usual input", color=OUTPUT_P, label_size=24)
+        tf_q = build_trace_frame([3.75, -0.95, 0.0], width=4.3, height=1.20, label="Tagged cells quiet", color=OUTPUT_P, label_size=24)
+        tag = scope_tag("schematic", size=22)
+        self.add(badge, net, ver_lab, in_arr, tf_ref, tf_q, tag)
+
+        # First: usual input drives normal response
+        prog1 = ValueTracker(0.0)
+        lt1 = live_trace_curve(tf_ref, SPIKES_NORMAL, prog1, color=OUTPUT_P)
+        self.add(lt1)
+        self.at("usual input drives")
+        flash_network(self, net, MAIN_TAGGED, run_time=1.05)
+        self.play(prog1.animate.set_value(1.0), run_time=1.15)
+        st1 = static_trace_curve(tf_ref, SPIKES_NORMAL, color=OUTPUT_P)
+        self.remove(lt1)
+        self.add(st1)
+
+        # Second: same input with quieting light -> flat baseline
+        sbeam = light_beam(net, label_text="Switch light", direction="top", size=24, height=0.58)
+        prog2 = ValueTracker(0.0)
+        lt2 = live_trace_curve(tf_q, SPIKES_FLAT, prog2, color=OUTPUT_P)
+        self.add(lt2)
+        self.at("quieted")
+        self.play(FadeIn(sbeam), run_time=0.4)
+        self.play(prog2.animate.set_value(1.0), run_time=1.1)
+        st2 = static_trace_curve(tf_q, SPIKES_FLAT, color=OUTPUT_P)
+        self.remove(lt2)
+        self.add(st2)
+
+        self.at("did we test")
+        q = question_card("Enough, or needed?", y=-2.85, color=GOLD, size=32)
+        self.play(FadeIn(q, shift=UP * 0.08), run_time=0.55)
+        self.finish()
+
+
+class S09Pause(PredictPause):
+    QUESTION = "Enough, or needed?"
+    SECONDS = 4.5
+    CARD = {"y": -2.90, "size": 32}
+    RING_AT = (5.85, -2.42, 0)
 
     def backdrop(self):
-        field, switches, meter, bar, _ = recall_world(drift=False)
-        return VGroup(field, switches, meter, bar, scope())
+        net = build_network(center=[-1.55, -0.10, 0.0], scale=0.82, tagged=MAIN_TAGGED, switch_mode="quiet", with_electrode=True)
+        ver_lab = T("Quieting version", size=26, color=LIGHT_G, weight=BOLD).move_to([-1.55, -2.08, 0.0])
+        in_arr = input_arrow(net, "Usual input", color=INPUT_W, size=24)
+        sbeam = light_beam(net, label_text="Switch light", direction="top", size=24, height=0.58)
+        tf_ref = build_trace_frame([3.75, 1.00, 0.0], width=4.3, height=1.20, label="Usual input", color=OUTPUT_P, label_size=24)
+        st1 = static_trace_curve(tf_ref, SPIKES_NORMAL, color=OUTPUT_P)
+        tf_q = build_trace_frame([3.75, -0.95, 0.0], width=4.3, height=1.20, label="Tagged cells quiet", color=OUTPUT_P, label_size=24)
+        st2 = static_trace_curve(tf_q, SPIKES_FLAT, color=OUTPUT_P)
+        tag = scope_tag("schematic", size=22)
+        return VGroup(net, ver_lab, in_arr, sbeam, tf_ref, st1, tf_q, st2, tag)
 
+
+class S10ColNecessity(SpokenScene):
     def construct(self):
-        self.add(self.backdrop(), question_card(self.QUESTION, **self.CARD))
-        track = RoundedRectangle(width=6.25, height=0.19, corner_radius=0.09,
-                                 fill_color=LINK, fill_opacity=1, stroke_width=0)
-        track.move_to(point(0, -3.18))
-        progress = track.copy().set_fill(GOLD)
-        self.add(track)
-        self.play(GrowFromEdge(progress, LEFT), run_time=self.narration_s, rate_func=linear)
+        badge = level_badge(2)
+        net = build_network(center=[-1.55, -0.10, 0.0], scale=0.82, tagged=MAIN_TAGGED, switch_mode="quiet", with_electrode=True)
+        ver_lab = T("Quieting version", size=26, color=LIGHT_G, weight=BOLD).move_to([-1.55, -2.08, 0.0])
+        in_arr = input_arrow(net, "Usual input", color=INPUT_W, size=24)
+        sbeam = light_beam(net, label_text="Switch light", direction="top", size=24, height=0.58)
+        tf_ref = build_trace_frame([3.75, 1.00, 0.0], width=4.3, height=1.20, label="Usual input", color=OUTPUT_P, label_size=24)
+        st1 = static_trace_curve(tf_ref, SPIKES_NORMAL, color=OUTPUT_P)
+        tf_q = build_trace_frame([3.75, -0.95, 0.0], width=4.3, height=1.20, label="Tagged cells quiet", color=OUTPUT_P, label_size=24)
+        st2 = static_trace_curve(tf_q, SPIKES_FLAT, color=OUTPUT_P)
+        tag = scope_tag("schematic", size=22)
+        self.add(badge, net, ver_lab, in_arr, sbeam, tf_ref, st1, tf_q, st2, tag)
+
+        self.at("seem to be needed")
+        ans = T("May be needed", size=30, color=GOLD, weight=BOLD).move_to([3.75, -2.15, 0.0])
+        self.play(FadeIn(ans, shift=UP * 0.08), run_time=0.55)
+
+        self.at("same input")
+        hl_left = in_arr.get_left()[0] - 0.08
+        hl_right = min(in_arr.get_right()[0] + 0.02, net.rings[0].get_left()[0] - 0.08)
+        hl_bot = in_arr.get_bottom()[1] - 0.09
+        hl_top = in_arr.get_top()[1] + 0.09
+        hl_in = RoundedRectangle(
+            corner_radius=0.10,
+            width=hl_right - hl_left,
+            height=hl_top - hl_bot,
+            color=INPUT_W,
+            stroke_width=3.5,
+        ).move_to([(hl_left + hl_right) / 2, (hl_bot + hl_top) / 2, 0.0])
+        hl_in.layout_ok = True
+        self.play(Create(hl_in), run_time=0.55)
+
+        self.at("response disappeared")
+        hl_q = SurroundingRectangle(tf_q.box, color=GOLD, stroke_width=4.0, buff=0.06, corner_radius=0.12)
+        hl_q.layout_ok = True
+        self.play(Create(hl_q), FadeOut(hl_in), run_time=0.6)
+
+        self.at("necessity")
+        nt = T("Necessity test", size=28, color=TEXT, weight=BOLD).move_to([-1.55, -2.65, 0.0])
+        self.play(FadeIn(nt, shift=UP * 0.08), run_time=0.55)
+        self.finish()
 
 
-class S07Controls(SpokenScene):
+class S11GradLight(SpokenScene):
     def construct(self):
-        field, switches, meter, bar, _ = recall_world()
-        q = question_card(QUESTION, **CARD)
-        answer = question_card("Erasure unproven", **CARD, color=BLUE)
-        use = question_card("Used at that moment", **CARD, color=BLUE)
-        self.add(field, switches, meter, bar, q, scope())
-        self.at("does not prove")
-        self.play(swap(q, answer, 0.86), run_time=0.86)
-        self.at("the animal uses", lead=0.52)
-        self.play(switch_on(switches[1], RED, False), field.mark(),
-                  swap(answer, use, 1.15), run_time=1.15)
-        self.play(FadeOut(meter), FadeOut(bar), run_time=0.68)
-        ladder = evidence_ladder()
-        self.at("Sufficiency and necessity")
-        ladder[1][0].set_color(GREEN)
-        ladder[2][0].set_color(RED)
-        self.play(FadeIn(ladder[0], shift=UP * 0.13), run_time=0.64)
-        self.play(LaggedStart(FadeIn(ladder[1]), FadeIn(ladder[2]), lag_ratio=0.60), run_time=1.55)
-        self.play(FadeOut(use), run_time=0.57)
-        checks = VGroup(*[
-            T("✓", 32, GREEN).move_to(point(-6.45, row[1].get_y())) for row in ladder
-        ])
-        controls = T("Controls", 30, GREEN).move_to(point(-5.13, 2.27))
-        self.at("Every rung of")
-        self.play(FadeIn(controls), run_time=0.52)
-        self.play(LaggedStart(*[FadeIn(check) for check in checks], lag_ratio=0.36), run_time=1.60)
-        self.at("Networks also share", lead=0.5)
-        self.play(FadeOut(controls), FadeOut(checks), FadeOut(ladder), FadeOut(switches), run_time=0.64)
-        shared = VGroup(*[
-            Circle(radius=0.455, stroke_width=4, color=PURPLE).move_to(field.coords[i]) for i in SHARED
-        ])
-        self.play(LaggedStart(*[Create(mark) for mark in shared], lag_ratio=0.17), run_time=1.45)
-        self.at("circuits reorganize", lead=0.45)
-        day_path = Line(point(-2.3, -3.16), point(2.3, -3.16), color=LINK, stroke_width=4)
-        days = T("Days", 28, TEXT).move_to(point(-3.13, -3.16))
-        scrubber = Dot(day_path.get_start(), color=PURPLE, radius=0.10)
-        self.play(FadeIn(days), Create(day_path), FadeIn(scrubber), run_time=0.47)
-        new_paths = [
-            branches(field.coords[i], field.coords[j], i + j, PURPLE, width=5)
-            for i, j in ((3, 8), (8, 10), (10, 14), (14, 17))
+        badge = level_badge(2)
+        net = build_network(center=[-1.55, -0.10, 0.0], scale=0.82, tagged=MAIN_TAGGED, switch_mode=None, with_electrode=True)
+        lbl = T("Marker only", size=26, color=CYAN, weight=BOLD).move_to([-1.55, -2.10, 0.0])
+        in_arr = input_arrow(net, "Usual input", color=INPUT_W, size=24)
+        tf_off = build_trace_frame([3.75, 1.00, 0.0], width=4.3, height=1.20, label="No light", color=OUTPUT_P, label_size=24)
+        tf_on = build_trace_frame([3.75, -0.95, 0.0], width=4.3, height=1.20, label="With light", color=OUTPUT_P, label_size=24)
+        tag = scope_tag("schematic", size=22)
+        self.add(badge, net, lbl, in_arr, tf_off, tf_on, tag)
+
+        # Hop College -> Graduate on "that conclusion needs"
+        self.at("that conclusion needs")
+        badge_hop(self, badge, 3, run_time=0.6)
+
+        self.at("test cells tagged")
+        prog1 = ValueTracker(0.0)
+        lt1 = live_trace_curve(tf_off, SPIKES_NORMAL, prog1, color=OUTPUT_P)
+        self.add(lt1)
+        flash_network(self, net, MAIN_TAGGED, run_time=1.05)
+        self.play(prog1.animate.set_value(1.0), run_time=1.0)
+        st1 = static_trace_curve(tf_off, SPIKES_NORMAL, color=OUTPUT_P)
+        self.remove(lt1)
+        self.add(st1)
+
+        sbeam = light_beam(net, label_text="Switch light", direction="top", size=24, height=0.58)
+        self.at("with and without")
+        self.play(FadeIn(sbeam), run_time=0.45)
+        flash_network(self, net, MAIN_TAGGED, run_time=1.0)
+
+        self.at("should stay the same")
+        prog2 = ValueTracker(0.0)
+        lt2 = live_trace_curve(tf_on, SPIKES_NORMAL, prog2, color=OUTPUT_P)
+        self.add(lt2)
+        flash_network(self, net, MAIN_TAGGED, run_time=1.05)
+        self.play(prog2.animate.set_value(1.0), run_time=0.9)
+        st2 = static_trace_curve(tf_on, SPIKES_NORMAL, color=OUTPUT_P)
+        self.remove(lt2)
+        self.add(st2)
+
+        self.at("a drop")
+        hypo = static_trace_curve(tf_on, SPIKES_FLAT, color=OUTPUT_P, dashed=True)
+        fail_lab = T("If control fails", size=26, color=GOLD, weight=BOLD).move_to([3.75, -2.15, 0.0])
+        self.play(FadeOut(st2, run_time=0.25), Create(hypo, run_time=0.55), FadeIn(fail_lab, shift=UP * 0.08, run_time=0.55))
+        self.finish()
+
+
+class S12GradSpecificity(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag = scope_tag("schematic", size=22)
+        # Part 1: Open window + "Other activity" tags cell 2
+        net1 = build_network(center=[0.45, 0.70, 0.0], scale=0.86, tagged=MAIN_TAGGED)
+        wbar = build_window_bar([0.55, -2.55, 0.0], width=7.5, height=0.60, with_drug=True)
+        other_arr = input_arrow(net1, "Other activity", color=INPUT_W, size=22, targets=(2,))
+        self.add(badge, net1, wbar, tag)
+
+        self.at("also tags cells")
+        self.play(FadeIn(other_arr), run_time=0.45)
+        flash_network(self, net1, [2], run_time=1.05, stay_lit=True)
+        r2 = add_ring(net1, 2)
+        self.play(Create(r2), *reset_cells(net1, [2]), run_time=0.7)
+
+        # Part 2: Control network tagged in a different situation
+        self.at("different situation")
+        net2 = build_network(center=[-1.55, -0.10, 0.0], scale=0.82, tagged=OTHER_TAGGED, switch_mode="quiet", with_electrode=True)
+        lbl = T("Tagged in a different situation", size=24, color=CYAN, weight=BOLD).move_to([-1.45, -2.85, 0.0])
+        in_arr = input_arrow(net2, "Usual input", color=INPUT_W, size=24)
+        tf_off = build_trace_frame([3.75, 1.00, 0.0], width=4.3, height=1.20, label="No light", color=OUTPUT_P, label_size=24)
+        tf_on = build_trace_frame([3.75, -0.95, 0.0], width=4.3, height=1.20, label="With light", color=OUTPUT_P, label_size=24)
+        self.play(
+            FadeOut(net1), FadeOut(r2), FadeOut(wbar), FadeOut(other_arr),
+            FadeIn(net2), FadeIn(lbl), FadeIn(in_arr), FadeIn(tf_off), FadeIn(tf_on),
+            run_time=0.65,
+        )
+
+        prog1 = ValueTracker(0.0)
+        lt1 = live_trace_curve(tf_off, SPIKES_NORMAL, prog1, color=OUTPUT_P)
+        self.add(lt1)
+        anims1, dots1 = make_pulse_anims(net2, MAIN_TAGGED, run_time=0.90)
+        self.add(dots1)
+        self.play(*anims1, prog1.animate.set_value(1.0), run_time=0.90)
+        self.remove(dots1)
+        self.play(*reset_cells(net2, MAIN_TAGGED), run_time=0.25)
+        st1 = static_trace_curve(tf_off, SPIKES_NORMAL, color=OUTPUT_P)
+        self.remove(lt1)
+        self.add(st1)
+
+        # Aim the green Switch light beam at the tagged bottom row (OTHER_TAGGED = [1, 2, 5, 7])
+        tagged_bot_group = VGroup(*[net2.cells[i] for i in OTHER_TAGGED])
+        bx_left = tagged_bot_group.get_left()[0] - 0.12
+        bx_right = tagged_bot_group.get_right()[0] + 0.12
+        bx_mid = (bx_left + bx_right) / 2
+        by_top = net2.cells[1].get_center()[1] + 0.15
+        by_bot = tagged_bot_group.get_bottom()[1] - 0.58
+        sbeam_poly = Polygon(
+            [bx_mid - 0.55, by_bot, 0],
+            [bx_mid + 0.55, by_bot, 0],
+            [bx_right, by_top, 0],
+            [bx_left, by_top, 0],
+            stroke_color=LIGHT_G, stroke_width=2.0, fill_color=LIGHT_G, fill_opacity=0.24,
+        )
+        sbeam_poly.layout_ok = True
+        sbeam_lab = T("Switch light", size=24, color=LIGHT_G, weight=BOLD).next_to(sbeam_poly, DOWN, buff=0.08)
+        sbeam = VGroup(sbeam_poly, sbeam_lab)
+        self.at("quiet them")
+        self.play(FadeIn(sbeam), run_time=0.45)
+
+        self.at("should remain")
+        prog2 = ValueTracker(0.0)
+        lt2 = live_trace_curve(tf_on, SPIKES_NORMAL, prog2, color=OUTPUT_P)
+        self.add(lt2)
+        anims2, dots2 = make_pulse_anims(net2, MAIN_TAGGED, run_time=0.90)
+        self.add(dots2)
+        self.play(*anims2, prog2.animate.set_value(1.0), run_time=0.90)
+        self.remove(dots2)
+        self.play(*reset_cells(net2, MAIN_TAGGED), run_time=0.25)
+        st2 = static_trace_curve(tf_on, SPIKES_NORMAL, color=OUTPUT_P)
+        self.remove(lt2)
+        self.add(st2)
+
+        self.at("if it disappears")
+        hypo = static_trace_curve(tf_on, SPIKES_FLAT, color=OUTPUT_P, dashed=True)
+        fail_lab = T("If control fails", size=26, color=GOLD, weight=BOLD).move_to([3.75, -2.15, 0.0])
+        self.play(FadeOut(st2, run_time=0.25), Create(hypo, run_time=0.55), FadeIn(fail_lab, shift=UP * 0.08, run_time=0.55))
+        self.finish()
+
+
+class S13GradLimit(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag = scope_tag("schematic", size=22)
+        net1 = build_network(center=[0.45, 0.70, 0.0], scale=0.86)
+        wbar = build_window_bar([0.55, -2.55, 0.0], width=7.5, height=0.60, with_drug=True)
+        self.add(badge, net1, wbar, tag)
+
+        # Today: 5 firing cells, 4 gain rings, 1 missed
+        firing = MAIN_TAGGED + [1]
+        self.at("imperfect")
+        flash_network(self, net1, firing, run_time=1.25, stay_lit=True)
+        rings = VGroup(*[add_ring(net1, i) for i in MAIN_TAGGED])
+        missed_lab = T("Missed", size=24, color=AMBER, weight=BOLD).next_to(net1.cells[1], LEFT, buff=0.22)
+        self.play(Create(rings), *reset_cells(net1, MAIN_TAGGED), FadeIn(missed_lab), run_time=0.85)
+
+        self.at("applies to the tagged")
+        net2 = build_network(center=[-1.55, -0.05, 0.0], scale=0.82, tagged=MAIN_TAGGED, switch_mode="quiet", with_electrode=True)
+        tm = build_time_marker([-1.55, -2.75, 0.0], left_label="Today", right_label="Tomorrow", width=3.8, initial=1.0)
+        tf_ref = build_trace_frame([3.75, 1.00, 0.0], width=4.3, height=1.20, label="Usual input", color=OUTPUT_P, label_size=24)
+        st1 = static_trace_curve(tf_ref, SPIKES_NORMAL, color=OUTPUT_P)
+        tf_q = build_trace_frame([3.75, -0.95, 0.0], width=4.3, height=1.20, label="Tagged cells quiet", color=OUTPUT_P, label_size=24)
+        st2 = static_trace_curve(tf_q, SPIKES_FLAT, color=OUTPUT_P)
+        self.play(
+            FadeOut(net1), FadeOut(rings), FadeOut(wbar), FadeOut(missed_lab),
+            FadeIn(net2), FadeIn(tm), FadeIn(tf_ref), FadeIn(st1), FadeIn(tf_q), FadeIn(st2),
+            run_time=0.65,
+        )
+
+        self.at("at this time")
+        clk = VGroup(_clock_icon(0.36), T("Time of test", size=26, color=GOLD, weight=BOLD)).arrange(RIGHT, buff=0.20)
+        clk.move_to([3.75, -2.35, 0.0])
+        self.play(FadeIn(clk, shift=UP * 0.08), run_time=0.55)
+        self.finish()
+
+
+class S14GradMethods(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        net = build_network(center=[0.35, 0.10, 0.0], scale=1.00, tagged=MAIN_TAGGED)
+        tag = scope_tag("schematic", size=22)
+        self.add(badge, net, tag)
+
+        self.play(net.animate.scale(0.68).move_to([-3.55, -0.35, 0.0]), run_time=0.65)
+
+        r1 = VGroup(_brain_map_icon(), T("Learning-activated cell map", size=24, color=TEXT, weight=BOLD)).arrange(RIGHT, buff=0.30)
+        r2 = VGroup(_pain_trace_icon(), T("Pain circuits", size=24, color=TEXT, weight=BOLD)).arrange(RIGHT, buff=0.30)
+        r3 = VGroup(_gut_brain_icon(), T("Gut-brain signaling", size=24, color=TEXT, weight=BOLD)).arrange(RIGHT, buff=0.30)
+        rows = VGroup(r1, r2, r3).arrange(DOWN, buff=0.68, aligned_edge=LEFT).move_to([2.45, -0.15, 0.0])
+
+        self.at("brain")
+        self.play(FadeIn(r1, shift=LEFT * 0.2), run_time=0.55)
+
+        self.at("causal tests")
+        self.play(FadeIn(r2, shift=LEFT * 0.2), run_time=0.55)
+
+        self.at("gut")
+        self.play(FadeIn(r3, shift=LEFT * 0.2), run_time=0.55)
+
+        rest = max(0.2, self.narration_s - 0.65 - self.elapsed())
+        self.wait(rest)
+        self.play(FadeOut(rows), net.animate.scale(1.0 / 0.68).move_to([0.35, 0.10, 0.0]), run_time=0.60)
+        self.finish()
+
+
+class S15Close(SpokenScene):
+    def construct(self):
+        # Right side: tagged network + two traces
+        net = build_network(center=[3.70, 1.48, 0.0], scale=0.55, tagged=MAIN_TAGGED, switch_mode="quiet", with_electrode=True)
+        in_arr = input_arrow(net, "Usual", color=INPUT_W, size=22)
+        tf_ref = build_trace_frame([3.70, -0.82, 0.0], width=4.0, height=1.00, label="Usual input", color=OUTPUT_P, label_size=22)
+        st1 = static_trace_curve(tf_ref, SPIKES_NORMAL, color=OUTPUT_P)
+        tf_q = build_trace_frame([3.70, -2.42, 0.0], width=4.0, height=1.00, label="Tagged cells quiet", color=OUTPUT_P, label_size=22)
+
+        # Left side: full HopLadder grown from the corner badge
+        rungs = [
+            dict(level="Grade 7"),
+            dict(level="High school"),
+            dict(level="College"),
+            dict(level="Graduate"),
         ]
-        self.play(MoveAlongPath(scrubber, day_path, rate_func=linear),
-                  *[Transform(old, new) for old, new in zip(field.paths, new_paths)], run_time=1.71)
+        lad = HopLadder(rungs, here=3, x=-5.65, y_bottom=-2.15, spacing=1.22, text_w=4.6, hex_h=0.58,
+                        level_size=22, title_size=22, note_size=22)
+        tag = scope_tag("schematic", size=22)
+
+        self.add(lad, net, in_arr, tf_ref, st1, tf_q, tag)
+
+        # Fill rungs bottom to top on the exact single-word cues from TASK.md
+        self.at("activity")
+        f0 = lad.fill(0, "Mark busy cells for later")
+        self.play(FadeIn(f0, shift=RIGHT * 0.12), run_time=0.45)
+
+        self.at("tagging")
+        f1 = lad.fill(1, "Drug sets the tagging window")
+        self.play(FadeIn(f1, shift=RIGHT * 0.12), run_time=0.45)
+
+        self.at("active")
+        f2 = lad.fill(2, "Test enough and needed")
+        self.play(FadeIn(f2, shift=RIGHT * 0.12), run_time=0.45)
+
+        self.at("chosen")
+        f3 = lad.fill(3, "Check the result with controls")
+        self.play(FadeIn(f3, shift=RIGHT * 0.12), run_time=0.45)
+
+        self.at("test")
+        sbeam = light_beam(net, label_text="Switch light", direction="top", size=22, height=0.45)
+        prog = ValueTracker(0.0)
+        lt = live_trace_curve(tf_q, SPIKES_FLAT, prog, color=OUTPUT_P)
+        self.add(lt)
+        self.play(FadeIn(sbeam), prog.animate.set_value(1.0), run_time=0.8)
+        st2 = static_trace_curve(tf_q, SPIKES_FLAT, color=OUTPUT_P)
+        self.remove(lt)
+        self.add(st2)
         self.finish()
 
 
-class S08UnlockedTrap(SpokenScene):
-    def construct(self):
-        field = NeuralField(tagged=True)
-        self.add(field)
-        brain = NeuralField(POINTS * 0.53 + BRAIN_SHIFT, scale=0.53)
-        gut = gut_tube()
-        region = T("Solitary tract (schematic)", 32, TEXT).move_to(point(-0.68, 3.24))
-        path = branches(point(-0.66, -1.2), point(-0.52, 0.95), 0, YELLOW, width=4)
-        sugar = T("Sugar signal", 30, YELLOW).move_to(point(-2.03, -2.71))
-        self.at("gut brain sensing")
-        self.play(Transform(field, brain), FadeIn(gut, shift=UP * 0.55), run_time=1.65)
-        field.coords, field.cell_scale = brain.coords, brain.cell_scale
-        field.breathe()
-        tissue_light(gut[1])
-        trap = boxed_label("TRAP2", BLUE, 29).move_to(point(-4.85, 1.18))
-        self.at("TRAP2")
-        self.play(FadeIn(trap), run_time=0.50)
-        self.at("It tagged neurons")
-        self.play(field.firing(True), run_time=0.76)
-        self.play(field.mark(), run_time=0.96)
-        self.at("the solitary tract", lead=0.53)
-        self.play(FadeIn(region), run_time=0.53)
-        self.at("sugar reaching", lead=0.5)
-        self.play(Create(path), moving_signal(path), FadeIn(sugar), run_time=1.33)
-        trap_count = boxed_label("TRAP2 (n = 6)", BLUE, 29).move_to(trap)
-        learned, acquired, innate, attraction = gut_study_bars()
-        self.at("six animals", lead=0.42)
-        self.play(swap(trap, trap_count, 0.50), run_time=0.50)
-        self.play(FadeIn(learned), FadeIn(acquired), run_time=0.65)
-        off = intervention_switches()[1].move_to(point(4.62, 2.36))
-        self.at("silencing their transmitter", lead=0.43)
-        self.play(FadeIn(off), field.firing(False), FadeOut(path), FadeOut(sugar), run_time=0.77)
-        self.play(switch_on(off, RED, True), run_time=0.44)
-        self.at("abolished development", lead=0)
-        empty = Rectangle(width=0.07, height=0.25, stroke_width=0, fill_color=RED, fill_opacity=0.9)
-        empty.move_to(learned[0].get_left() + RIGHT * 0.035)
-        self.play(Transform(acquired, empty), run_time=1.16)
-        self.at("Innate attraction", lead=0.65)
-        self.play(FadeIn(innate[0]), GrowFromEdge(attraction, LEFT), run_time=0.73)
-        self.play(FadeIn(innate[1]), run_time=0.54)
-        self.at("separated first", lead=0.45)
-        self.play(Indicate(learned[1], color=RED, scale_factor=1.04),
-                  Indicate(innate[1], color=GREEN, scale_factor=1.04), run_time=1.55)
-        self.at("the intestinal cell", lead=0.46)
-        unknown = T("?", 58, YELLOW).move_to(point(-3.87, -1.57))
-        self.play(FadeIn(unknown, shift=LEFT * 0.14), run_time=0.72)
-        self.finish()
-
-
-class S09UnlockedRare(SpokenScene):
-    def construct(self):
-        gut = gut_tube()
-        field = NeuralField(POINTS * 0.53 + BRAIN_SHIFT, scale=0.53, tagged=True)
-        self.add(gut, field)
-        wall, rare = epithelial_wall()
-        self.at("In the gut", lead=0)
-        self.play(FadeOut(field, shift=UP * 0.6),
-                  gut.animate.shift(-GUT_CENTER).scale(1.65), run_time=1.60)
-        self.play(FadeOut(gut), FadeIn(wall), run_time=0.88)
-        self.add(scope())
-        cell_name = T("Enterochromaffin cell", 32, BLUE).move_to(point(0, -3.19))
-        self.at("cells make more", lead=1.23)
-        self.play(FadeIn(cell_name), run_time=0.50)
-        one, serotonin = bound_bar(">90% serotonin", 2.72, YELLOW, 0.90, True)
-        self.at("make more than", lead=0)
-        self.play(wall.animate.scale(0.78).shift(DOWN * 0.26), FadeIn(one[0]), run_time=0.74)
-        self.play(GrowFromEdge(serotonin[0], LEFT), Create(serotonin[1]),
-                  FadeIn(serotonin[2]), run_time=0.88)
-        self.play(FadeIn(one[1]), run_time=0.50)
-        self.play(wall.animate.scale(1.05).shift(LEFT * 0.13), run_time=1.47)
-        self.at("Yet they are under", lead=0.5)
-        two, epithelial = bound_bar("<1% epithelial cells", 2.72, BLUE, 0.01, False)
-        one_group = VGroup(one, serotonin)
-        self.play(one_group.animate.shift(LEFT * 2.97), run_time=0.74)
-        VGroup(two, epithelial).shift(RIGHT * 2.97)
-        self.play(FadeIn(two[0]), FadeIn(epithelial), run_time=0.63)
-        self.play(FadeIn(two[1]), run_time=0.43)
-        self.play(wall.animate.scale(1.07).shift(RIGHT * 0.19), run_time=2.64)
-        ring_sweep = Ellipse(width=wall.width * 0.81, height=wall.height * 0.80).move_to(wall)
-        self.at("Finding so few", lead=0.62)
-        self.play(moving_signal(ring_sweep, color=TEXT, radius=0.11), run_time=2.34)
-        self.play(FadeOut(one_group), FadeOut(two), FadeOut(epithelial), run_time=0.71)
-        target_wall, _ = epithelial_wall()
-        self.play(Transform(wall, target_wall), run_time=1.20)
-        self.at("Bellono and colleagues", lead=0.6)
-        credit = T("Bellono and colleagues, 2017", 32, TEXT).move_to(point(0, 3.16))
-        self.play(FadeIn(credit), run_time=0.55)
-        self.at("genetically tagged", lead=0.46)
-        self.play(Create(rare), wall[RARE_CELL].animate.set_fill(BLUE, 0.85), run_time=0.83)
-        cultured = T("Cultured mouse mini-intestine", 32, TEXT).move_to(point(0, -3.03))
-        self.play(swap(cell_name, cultured, 0.62), run_time=0.62)
-        self.at("then checked native", lead=0.32)
-        native, native_ring = epithelial_wall(native=True)
-        native[RARE_CELL].set_fill(BLUE, 0.85)
-        native_label = T("Native tissue", 32, TEXT).move_to(point(0, -3.03))
-        self.play(Transform(wall, native), Transform(rare, native_ring),
-                  swap(cultured, native_label, 0.92), run_time=0.92)
-        self.finish()
-
-
-class S10UnlockedEngram(SpokenScene):
-    def construct(self):
-        wall, ring = epithelial_wall(native=True)
-        wall[RARE_CELL].set_fill(BLUE, 0.85)
-        field = NeuralField()
-        schematic = scope()
-        native_label = T("Native tissue", 32, TEXT).move_to(point(0, -3.03))
-        credit = T("Bellono and colleagues, 2017", 32, TEXT).move_to(point(0, 3.16))
-        self.add(wall, ring, schematic, native_label, credit)
-        self.at("In memory circuits", lead=0)
-        self.play(FadeOut(wall, shift=DOWN * 0.45), FadeOut(ring, shift=DOWN * 0.45),
-                  FadeOut(native_label), FadeOut(credit),
-                  FadeIn(field, shift=DOWN * 0.42), run_time=1.33)
-        field.breathe()
-        self.at("learning strengthens links")
-        self.play(field.firing(True), run_time=1.24)
-        self.play(LaggedStart(*[moving_signal(path) for path in field.paths], lag_ratio=0.42),
-                  run_time=2.22)
-        self.at("On this model")
-        self.play(field.firing(False, edges=False),
-                  *[p.animate.set_stroke(SLATE, 5.4) for p in field.paths], run_time=0.66)
-        path, label = incoming(field, "Partial cue")
-        self.at("a close enough cue", lead=0.52)
-        self.play(FadeIn(label), Create(path), moving_signal(path), run_time=0.92)
-        self.play(field.firing(True, members=(1,), edges=False), run_time=0.36)
-        self.play(LaggedStart(*[
-            AnimationGroup(moving_signal(p), field.firing(True, members=(j,), edges=False))
-            for p, (_, j) in zip(field.paths, ACTIVE_EDGES)
-        ], lag_ratio=0.36), run_time=1.78)
-        proposed = scope_tag("Proposed model", size=28, color=TEXT)
-        self.at("one proposed way", lead=0.45)
-        self.play(swap(schematic, proposed, 0.68), FadeOut(label), FadeOut(path), run_time=0.68)
-        self.play(LaggedStart(*[moving_signal(p) for p in field.paths], lag_ratio=0.43),
-                  run_time=3.0)
-        self.at("experiments tag those", lead=0.4)
-        self.play(field.mark(), run_time=1.24)
-        ladder = evidence_ladder()
-        switches = intervention_switches()
-        self.at("to test sufficiency", lead=0.40)
-        self.play(FadeIn(switches[0]), FadeIn(ladder[1]), run_time=0.76)
-        self.play(switch_on(switches[0], GREEN, True), run_time=0.44)
-        self.at("and necessity")
-        self.play(FadeIn(switches[1]), FadeIn(ladder[2]), run_time=0.66)
-        self.finish()
-
-
-class S11Return(SpokenScene):
-    def construct(self):
-        field = NeuralField(activity=1, tagged=True, strengthened=True).breathe()
-        ladder = evidence_ladder()
-        switches = intervention_switches()
-        self.add(field, scope())
-        self.at("Activity fades", lead=0)
-        self.play(field.firing(False), run_time=1.35)
-        self.at("watching alone")
-        self.play(GrowFromCenter(ladder[0][0]), run_time=0.92)
-        self.play(FadeIn(ladder[0][1]), run_time=0.61)
-        self.at("A lasting genetic", lead=0.40)
-        self.play(LaggedStart(*[Indicate(r, color=BLUE, scale_factor=1.14) for r in field.tags],
-                              lag_ratio=0.28), run_time=3.95)
-        self.at("Switching them on", lead=0.46)
-        self.play(FadeIn(switches[0]), FadeIn(ladder[1]), run_time=0.77)
-        self.play(FadeIn(switches[1]), FadeIn(ladder[2]), run_time=0.73)
-        self.play(switch_on(switches[0], GREEN, True), field.firing(True), run_time=0.72)
-        self.play(switch_on(switches[0], GREEN, False), switch_on(switches[1], RED, True),
-                  field.firing(False), run_time=0.82)
-        self.finish()
-
-
-class S12End(EndCard):
-    LINE = "Tag active neurons genetically, then switch them to test their role."
+class S16End(EndCard):
+    LINE = "Activity-dependent tagging marks cells active\nat a chosen time, so scientists can test them later."

@@ -1,0 +1,3176 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import classmate1Img from "./assets/classmate_1.png";
+import classmate2Img from "./assets/classmate_2.png";
+import classmate3Img from "./assets/classmate_3.png";
+import classmate4Img from "./assets/classmate_4.png";
+import classmate5Img from "./assets/classmate_5.png";
+import classmate6Img from "./assets/classmate_6.png";
+import classmate7Img from "./assets/classmate_7.png";
+import classmate8Img from "./assets/classmate_8.png";
+import classmate9Img from "./assets/classmate_9.png";
+import studentPencilLeftImg from "./assets/student_pencil_left.png";
+import studentPencilRightImg from "./assets/student_pencil_right.png";
+
+const CLASSMATE_PORTRAITS = [
+  classmate1Img,
+  classmate2Img,
+  classmate3Img,
+  classmate4Img,
+  classmate5Img,
+  classmate6Img,
+  classmate7Img,
+  classmate8Img,
+  classmate9Img,
+];
+
+// =============================================================================
+// Shared house palette & role color map (exact match to input/ce-g7b/script.json)
+// =============================================================================
+const STAGE_BG = "#29303C";
+const CORAL = "#F87171"; // Personal stories, anecdotes, unblinded bias risk
+const AMBER = "#F59E0B"; // Copper bracelet ONLY
+const TEAL = "#2EC4B6"; // Fair-test groups, matching look-alikes, Middle school strip
+const BLUE = "#60A5FA"; // Pencil sleeve setup, neutral test sheets
+const GREEN = "#34D399"; // Sealed-list and double-blind protection
+const WHITE = "#F8FAFC"; // Titles, questions, neutral pills, hopeful thought bubbles, unnumbered ring, labels
+const NEUTRAL_SLATE = "#CBD5E1"; // Neutral outlines for non-bracelet factors & expectation graphics
+const MUTED = "#C5CEDB";
+
+const CORAL_SOFT = "rgba(248, 113, 113, 0.16)";
+const AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const TEAL_SOFT = "rgba(46, 196, 182, 0.16)";
+const BLUE_SOFT = "rgba(96, 165, 250, 0.16)";
+const GREEN_SOFT = "rgba(52, 211, 153, 0.16)";
+const WHITE_SOFT = "rgba(248, 250, 252, 0.10)";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Crisp lower-right "Schematic" tag (always >= 38px, within 5% safe margins). */
+const SchematicTag: React.FC<{ opacity?: number; y?: number }> = ({
+  opacity = 1,
+  y = 970,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: y,
+        opacity: opacity * 0.78,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: MUTED,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Schematic
+    </div>
+  );
+};
+
+/** High-contrast pill badge (<= 5 words, always >= 38px). */
+const PillBadge: React.FC<{
+  text: string;
+  x?: number;
+  right?: number;
+  y: number;
+  width?: number;
+  color: string;
+  bgTint: string;
+  textColor?: string;
+  fontSize?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  centered?: boolean;
+  pulse?: number;
+}> = ({
+  text,
+  x,
+  right,
+  y,
+  width,
+  color,
+  bgTint,
+  textColor,
+  fontSize = 40,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  centered = false,
+  pulse = 0,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  const dy = animateEnter ? lerp(8, 0, easeOutCubic(t)) : 0;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        width,
+        opacity: eff,
+        transform: centered
+          ? `translate(-50%, ${dy}px)`
+          : dy !== 0
+          ? `translateY(${dy}px)`
+          : undefined,
+        backgroundColor: COLORS.bgDeep,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${color}`,
+        borderRadius: 999,
+        padding: "10px 28px",
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(28 * pulse)}px ${color}`
+            : "0 8px 22px rgba(0, 0, 0, 0.28)",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: textColor ?? color,
+        textAlign: "center",
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Finished house-style illustrated student portrait medallion (matching teen_trophy.png
+ * & teacher_seated.png — NEVER generic UI user-icon pictograms).
+ * Optional recognizable illustrated copper bracelet badge tucked cleanly at lower-right.
+ */
+const ClassmatePortrait: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  portraitIdx?: number;
+  useTeenWinner?: boolean;
+  highlighted?: boolean;
+  showCopperBand?: boolean;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  size = 104,
+  portraitIdx = 0,
+  useTeenWinner = false,
+  highlighted = false,
+  showCopperBand = false,
+  opacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+  const r = size / 2;
+  const teenSrc = mediaSrc("teen_trophy.png");
+  const bandSrc = mediaSrc("bracelet_band.png");
+  const imgSrc = useTeenWinner && teenSrc
+    ? teenSrc
+    : CLASSMATE_PORTRAITS[portraitIdx % CLASSMATE_PORTRAITS.length];
+  const badgeSize = Math.round(size * 0.44);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x - r,
+        top: y - r,
+        width: size,
+        height: size,
+        opacity,
+      }}
+    >
+      {/* Circular house-style illustrated portrait */}
+      <div
+        style={{
+          width: size,
+          height: size,
+          borderRadius: "50%",
+          overflow: "hidden",
+          backgroundColor: STAGE_BG,
+          border: `${highlighted ? 4 : 3}px solid ${highlighted ? CORAL : "#64748B"}`,
+          boxShadow: highlighted
+            ? "0 0 22px rgba(248, 113, 113, 0.45)"
+            : "0 6px 16px rgba(0, 0, 0, 0.30)",
+          boxSizing: "border-box",
+          position: "relative",
+        }}
+      >
+        <Img
+          src={imgSrc}
+          style={
+            useTeenWinner
+              ? {
+                  position: "absolute",
+                  width: "148%",
+                  height: "auto",
+                  left: "-24%",
+                  top: "-30%",
+                }
+              : {
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  objectPosition: "50% 24%",
+                  display: "block",
+                }
+          }
+        />
+      </div>
+
+      {/* Recognizable illustrated copper bracelet badge tucked cleanly at lower-right */}
+      {showCopperBand && bandSrc ? (
+        <div
+          style={{
+            position: "absolute",
+            right: -6,
+            bottom: -6,
+            width: badgeSize,
+            height: badgeSize,
+            borderRadius: "50%",
+            overflow: "hidden",
+            backgroundColor: COLORS.bgDeep,
+            border: `2.5px solid ${AMBER}`,
+            boxShadow: "0 4px 10px rgba(0, 0, 0, 0.45)",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Img
+            src={bandSrc}
+            style={{
+              width: "118%",
+              height: "118%",
+              objectFit: "cover",
+              display: "block",
+            }}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/** Clean CORAL-edged social post card used in s01, s02, and s09. */
+const SocialPostCard: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  fontSize?: number;
+  showBandDot?: boolean;
+  opacity?: number;
+  scale?: number;
+  compact?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  width,
+  fontSize = 44,
+  showBandDot = true,
+  opacity = 1,
+  scale = 1,
+  compact = false,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check={scale >= 0.9 ? "true" : undefined}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity,
+        transform: scale !== 1 ? `scale(${scale})` : undefined,
+        transformOrigin: "top left",
+        backgroundColor: COLORS.bgDeep,
+        backgroundImage: `linear-gradient(180deg, rgba(248, 113, 113, 0.10) 0%, rgba(31, 37, 48, 0.96) 100%)`,
+        border: `3px solid ${CORAL}`,
+        borderRadius: 20,
+        padding: compact ? "16px 24px" : "24px 30px",
+        boxShadow: "0 12px 30px rgba(0, 0, 0, 0.34)",
+        boxSizing: "border-box",
+        display: "flex",
+        alignItems: "center",
+        gap: 18,
+      }}
+    >
+      {showBandDot ? (
+        <div
+          style={{
+            width: 34,
+            height: 34,
+            borderRadius: 17,
+            border: `5px solid ${AMBER}`,
+            backgroundColor: "rgba(245, 158, 11, 0.16)",
+            flexShrink: 0,
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+      <div
+        style={{
+          fontSize,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+/** Clean crisp white spelling quiz sheet with matching circular timer icon. */
+const SpellingQuizSheet: React.FC<{
+  x: number;
+  y: number;
+  opacity?: number;
+}> = ({ x, y, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: 360,
+        height: 156,
+        opacity,
+        backgroundColor: "#F8FAFC",
+        border: `3px solid ${TEAL}`,
+        borderRadius: 16,
+        padding: "16px 22px",
+        boxSizing: "border-box",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 18,
+        boxShadow: "0 10px 26px rgba(0, 0, 0, 0.28)",
+      }}
+    >
+      <div style={{ flex: 1 }}>
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: "#1E293B",
+            lineHeight: 1.1,
+            marginBottom: 12,
+          }}
+        >
+          Spelling quiz
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+          <div style={{ height: 5, width: "100%", borderRadius: 3, backgroundColor: "#CBD5E1" }} />
+          <div style={{ height: 5, width: "84%", borderRadius: 3, backgroundColor: "#CBD5E1" }} />
+          <div style={{ height: 5, width: "68%", borderRadius: 3, backgroundColor: "#CBD5E1" }} />
+        </div>
+      </div>
+      {/* Matching clean stopwatch icon (zero numerals) */}
+      <svg width={64} height={64} viewBox="0 0 64 64" style={{ flexShrink: 0 }}>
+        <rect x={26} y={4} width={12} height={6} rx={2} fill="#475569" />
+        <circle cx={32} cy={36} r={22} fill="#E2E8F0" stroke="#334155" strokeWidth={4} />
+        <line x1={32} y1={36} x2={32} y2={22} stroke={TEAL} strokeWidth={4} strokeLinecap="round" />
+        <line x1={32} y1={36} x2={44} y2={36} stroke="#334155" strokeWidth={3.5} strokeLinecap="round" />
+        <circle cx={32} cy={36} r={3.5} fill="#1E293B" />
+      </svg>
+    </div>
+  );
+};
+
+/** Neutral CRISP WHITE / soft-slate hopeful thought bubble (AMBER reserved strictly for copper bracelet). */
+const HopefulThoughtBubble: React.FC<{
+  x: number;
+  y: number;
+  opacity?: number;
+  bright?: boolean;
+}> = ({ x, y, opacity = 1, bright = false }) => {
+  if (opacity <= 0.005) return null;
+  const strokeCol = bright ? WHITE : NEUTRAL_SLATE;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: 316,
+        opacity,
+        boxSizing: "border-box",
+      }}
+    >
+      <div
+        style={{
+          backgroundColor: COLORS.bgDeep,
+          backgroundImage: `linear-gradient(0deg, ${
+            bright ? "rgba(248, 250, 252, 0.20)" : WHITE_SOFT
+          }, ${bright ? "rgba(248, 250, 252, 0.20)" : WHITE_SOFT})`,
+          border: `${bright ? 4 : 3}px solid ${strokeCol}`,
+          borderRadius: 36,
+          padding: "16px 24px",
+          textAlign: "center",
+          boxShadow: bright
+            ? "0 0 28px rgba(248, 250, 252, 0.40)"
+            : "0 8px 22px rgba(0, 0, 0, 0.28)",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        This will help
+      </div>
+      {/* Trailing thought-bubble dots descending toward the student portraits */}
+      <svg
+        width={120}
+        height={44}
+        viewBox="0 0 120 44"
+        style={{ display: "block", marginLeft: 32, marginTop: 4 }}
+      >
+        <circle cx={42} cy={12} r={9} fill={COLORS.bgDeep} stroke={strokeCol} strokeWidth={3} />
+        <circle cx={24} cy={31} r={6} fill={COLORS.bgDeep} stroke={strokeCol} strokeWidth={2.5} />
+      </svg>
+    </div>
+  );
+};
+
+/** Neutral ruled handwriting sheet (used across s05, s06a, s06b, s07, s08). */
+const HandwritingSheet: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  borderColor?: string;
+  topTag?: string;
+  topTagColor?: string;
+  topTagOpacity?: number;
+  focusRingOpacity?: number;
+  scanLineProgress?: number;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  borderColor = BLUE,
+  topTag,
+  topTagColor = WHITE,
+  topTagOpacity = 1,
+  focusRingOpacity = 0,
+  scanLineProgress = -1,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: "#F8FAFC",
+        border: `3.5px solid ${borderColor}`,
+        borderRadius: 18,
+        padding: "20px 24px",
+        boxSizing: "border-box",
+        boxShadow: "0 12px 28px rgba(0, 0, 0, 0.30)",
+        overflow: "hidden",
+      }}
+    >
+      {/* Optional header tag (e.g. #1, #2 in s08) */}
+      {topTag ? (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 14,
+            opacity: topTagOpacity,
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: COLORS.bgDeep,
+              border: `3px solid ${topTagColor}`,
+              borderRadius: 12,
+              padding: "4px 20px",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: topTagColor,
+              lineHeight: 1.1,
+            }}
+          >
+            {topTag}
+          </div>
+          <div
+            style={{
+              width: 84,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: "#CBD5E1",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Ruled notebook lines + crisp handwritten strokes SVG */}
+      <svg
+        width="100%"
+        height={topTag ? height - 114 : height - 42}
+        viewBox="0 0 260 330"
+        preserveAspectRatio="xMidYMid meet"
+      >
+        {[52, 114, 176, 238, 300].map((ly) => (
+          <line
+            key={ly}
+            x1={6}
+            y1={ly}
+            x2={254}
+            y2={ly}
+            stroke="#BFDBFE"
+            strokeWidth={2.2}
+          />
+        ))}
+        {/* Clean neutral handwritten strokes across lines */}
+        <path
+          d="M 18,44 C 28,28 38,50 48,36 C 58,24 68,48 80,38 C 92,30 104,46 118,38 M 140,42 C 152,30 162,46 174,36 C 188,28 200,44 214,38"
+          fill="none"
+          stroke="#334155"
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        <path
+          d="M 18,106 C 30,92 42,112 54,100 C 66,88 78,110 92,100 M 114,106 C 126,92 138,110 150,98 C 162,90 176,108 192,100 C 206,94 218,106 232,100"
+          fill="none"
+          stroke="#334155"
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        {/* Middle line contains the borderline close-call letter 'a' */}
+        <path
+          d="M 18,168 C 28,154 40,174 52,162 C 64,152 76,172 88,162"
+          fill="none"
+          stroke="#334155"
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        {/* Borderline slightly-uneven 'a' (same form used magnified in s07) */}
+        <path
+          d="M 139,147 C 122,140 110,152 114,167 C 118,179 132,176 140,164 M 142,144 C 139,156 140,169 149,176"
+          fill="none"
+          stroke="#1E293B"
+          strokeWidth={4.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M 168,168 C 180,154 192,172 204,162 C 216,152 228,170 240,162"
+          fill="none"
+          stroke="#334155"
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        <path
+          d="M 18,230 C 30,216 42,234 56,224 C 68,214 82,232 96,224 M 118,230 C 132,216 146,234 160,224 C 174,214 188,232 206,224"
+          fill="none"
+          stroke="#334155"
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        <path
+          d="M 18,292 C 32,278 44,296 58,286 C 70,278 86,294 102,286 M 126,292 C 140,278 154,294 170,284"
+          fill="none"
+          stroke="#334155"
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+
+        {/* Optional true circular CORAL focus ring around the borderline letter */}
+        {focusRingOpacity > 0.01 ? (
+          <circle
+            cx={131}
+            cy={161}
+            r={34}
+            fill="rgba(248, 113, 113, 0.14)"
+            stroke={CORAL}
+            strokeWidth={5}
+            opacity={focusRingOpacity}
+          />
+        ) : null}
+
+        {/* Optional subtle green grading scan sweep in s08 */}
+        {scanLineProgress >= 0 && scanLineProgress <= 1 ? (
+          <rect
+            x={0}
+            y={lerp(24, 286, scanLineProgress)}
+            width={260}
+            height={14}
+            rx={7}
+            fill="rgba(52, 211, 153, 0.28)"
+          />
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+/** Open "Teacher's list" card carried continuously from s05 -> s06a -> s06b -> s07. */
+const TeachersListCard: React.FC<{
+  x: number;
+  y: number;
+  width?: number;
+  highlightReal?: number;
+  compact?: boolean;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width = 404,
+  highlightReal = 0,
+  compact = false,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const borderCol = highlightReal > 0.2 ? CORAL : BLUE;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity,
+        backgroundColor: COLORS.bgDeep,
+        border: `3.5px solid ${borderCol}`,
+        borderRadius: 20,
+        padding: compact ? "16px 22px" : "24px 26px",
+        boxSizing: "border-box",
+        boxShadow:
+          highlightReal > 0.2
+            ? "0 0 28px rgba(248, 113, 113, 0.34)"
+            : "0 12px 30px rgba(0, 0, 0, 0.34)",
+      }}
+    >
+      <div
+        style={{
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          paddingBottom: compact ? 10 : 14,
+          marginBottom: compact ? 12 : 16,
+          borderBottom: `2px solid ${COLORS.border}`,
+          textAlign: "center",
+          whiteSpace: "nowrap",
+        }}
+      >
+        Teacher&apos;s list
+      </div>
+
+      {/* Row 1: Left sheet -> Real sleeve */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+          padding: compact ? "10px 14px" : "14px 16px",
+          borderRadius: 12,
+          backgroundColor:
+            highlightReal > 0.05
+              ? `rgba(248, 113, 113, ${(0.24 * highlightReal).toFixed(3)})`
+              : "rgba(96, 165, 250, 0.10)",
+          border: `2.5px solid ${highlightReal > 0.15 ? CORAL : "rgba(96, 165, 250, 0.45)"}`,
+          marginBottom: compact ? 10 : 14,
+        }}
+      >
+        <div
+          style={{
+            width: 22,
+            height: 22,
+            borderRadius: 11,
+            backgroundColor: highlightReal > 0.15 ? CORAL : BLUE,
+            flexShrink: 0,
+          }}
+        />
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: highlightReal > 0.15 ? CORAL : WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Real sleeve
+        </div>
+      </div>
+
+      {/* Row 2: Right sheet -> Look-alike */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+          padding: compact ? "10px 14px" : "14px 16px",
+          borderRadius: 12,
+          backgroundColor: "rgba(46, 196, 182, 0.08)",
+          border: `2px solid rgba(46, 196, 182, 0.35)`,
+        }}
+      >
+        <div
+          style={{
+            width: 22,
+            height: 22,
+            borderRadius: 11,
+            backgroundColor: TEAL,
+            flexShrink: 0,
+          }}
+        />
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Look-alike
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_topic (19.70s = 591 frames)
+// Final framing (~15.5..19.7s, poster at 18.00s) serves as thumbnail/poster.
+// Keep bottom-left corner clear during 0..3.2s (frame < 96) for STEMhop mark.
+// =============================================================================
+const s01_hook_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const postsF = at("posts"); // 1.22s (f=37)
+  const fortyF = at("Forty fans"); // 5.92s (f=178)
+  const howFairF = at("How could a fair test"); // 9.58s (f=287)
+  const topicF = at("This is about a fair test"); // 13.72s (f=412)
+
+  // Strictly sequential transition: fade out post cards, reply cards, and top-right question
+  // completely to opacity 0 BEFORE the centered title card fades in (zero sliding or text overlap).
+  const cardsOut = fadeOut(frame, Math.max(0, topicF - 24), 10); // reaches 0 at topicF - 14
+  const teenDimT = easeInOutCubic(progress(frame, Math.max(0, topicF - 24), 12));
+  const teenOpacity = lerp(1, 0.16, teenDimT);
+
+  const postIn = fadeIn(frame, Math.max(0, postsF - 4), 10);
+  // "40 replies" enters right as "Forty" is spoken (2-frame crisp onset)
+  const repliesIn = fadeIn(frame, Math.max(0, fortyF - 2), 6);
+  const topQuestionAlpha = fadeIn(frame, Math.max(0, howFairF - 4), 10) * cardsOut;
+  const titleIn = fadeIn(frame, Math.max(0, topicF - 8), 10);
+  const underlineT = easeOutCubic(progress(frame, Math.max(0, topicF - 4), 14));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* g7b_teen holding trophy with copper bracelet on wrist.
+          Left edge at x=256 leaves x=96..340 at bottom-left 100% open for STEMhop mark. */}
+      <Illustration
+        poses={[{ src: "teen_trophy.png", atFrame: 0 }]}
+        x={256}
+        y={72}
+        width={756}
+        height={1008}
+        fullBleed
+        pushIn={0.025}
+        pushInRange={[0, topicF]}
+        pushInOrigin="50% 60%"
+        opacity={teenOpacity}
+      />
+
+      {/* Move 1: Original CORAL-edged post card beside teen (fades out completely before title) */}
+      <SocialPostCard
+        text="Bracelet helped me win!"
+        x={1044}
+        y={270}
+        width={776}
+        fontSize={46}
+        opacity={postIn * cardsOut}
+      />
+
+      {/* Move 2: Neat cluster of CORAL-edged reply cards + crisp white '40 replies' tag */}
+      {repliesIn * cardsOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: repliesIn * cardsOut }}>
+          {/* Back stacked reply card */}
+          <SocialPostCard
+            text="Felt sharper"
+            x={1136}
+            y={642}
+            width={620}
+            fontSize={40}
+            showBandDot={false}
+            compact
+            opacity={0.72}
+          />
+          {/* Mid stacked reply card */}
+          <SocialPostCard
+            text="Felt sharper"
+            x={1102}
+            y={564}
+            width={620}
+            fontSize={40}
+            showBandDot={false}
+            compact
+            opacity={0.86}
+          />
+          {/* Front reply card */}
+          <SocialPostCard
+            text="Felt sharper"
+            x={1068}
+            y={486}
+            width={620}
+            fontSize={42}
+            showBandDot={false}
+            compact
+          />
+          {/* Crisp white '40 replies' tag (40 spoken aloud at fortyF) */}
+          <PillBadge
+            text="40 replies"
+            x={1476}
+            y={430}
+            color={CORAL}
+            bgTint={CORAL_SOFT}
+            textColor={WHITE}
+            fontSize={40}
+            animateEnter={false}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 3: Crisp white question 'Story or fair test?' cleanly at top right (fades out in place) */}
+      {topQuestionAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1040,
+            top: 114,
+            width: 780,
+            textAlign: "center",
+            opacity: topQuestionAlpha,
+            fontSize: 54,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Story or fair test?
+        </div>
+      ) : null}
+
+      {/* Soft dark radial scrim behind centered title for thumbnail readability */}
+      {titleIn > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: titleIn,
+            background:
+              "radial-gradient(ellipse 64% 48% at 50% 48%, rgba(25, 31, 42, 0.78) 0%, rgba(41, 48, 60, 0.18) 100%)",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Move 4: Large crisp white title 'Fair test', sleek TEAL underline, and centered question */}
+      {titleIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 260,
+              width: 1400,
+              top: 326,
+              textAlign: "center",
+              opacity: titleIn,
+              transform: `translateY(${lerp(14, 0, easeOutCubic(titleIn))}px)`,
+              fontSize: 152,
+              fontWeight: FONT.weight.bold,
+              letterSpacing: -1.5,
+              color: WHITE,
+              lineHeight: 1.05,
+            }}
+          >
+            Fair test
+          </div>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 960 - 280 * underlineT,
+              top: 528,
+              width: 560 * underlineT,
+              height: 10,
+              borderRadius: 5,
+              backgroundColor: TEAL,
+              opacity: titleIn,
+            }}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 360,
+              top: 594,
+              width: 1200,
+              textAlign: "center",
+              opacity: titleIn,
+              transform: `translateY(${lerp(10, 0, easeOutCubic(titleIn))}px)`,
+              fontSize: 62,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Story or fair test?
+          </div>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_anecdote (23.10s = 693 frames)
+// Zero numerals on screen; never show "9 silent".
+// =============================================================================
+const s02_anecdote: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const anecdoteF = at("anecdote"); // 1.84s
+  const personalF = at("personal story"); // 3.00s
+  const tenF = at("ten classmates"); // 6.36s
+  const winnerF = at("The one who wins"); // 9.24s
+  const postItF = at("post about it"); // 10.52s
+  const othersF = at("The others"); // 12.46s
+  const practiceF = at("Practice"); // 15.20s
+  const luckF = at("luck"); // 15.82s
+  const separateF = at("cannot separate"); // 19.40s
+
+  // Move 1 -> Move 2: stack sits cleanly on the left and finishes slight shift BEFORE classmates appear
+  const shiftT = easeInOutCubic(progress(frame, Math.max(0, tenF - 18), 12));
+  const stackX = lerp(142, 96, shiftT);
+  const stackY = lerp(310, 326, shiftT);
+  const stackOpacity = lerp(1, 0.76, shiftT);
+
+  const tenIn = fadeIn(frame, Math.max(0, tenF - 4), 10);
+  const winT = easeOutCubic(progress(frame, winnerF - 4, 10));
+  const winPostIn = fadeIn(frame, Math.max(0, postItF - 4), 8);
+  const othersDimT = easeInOutCubic(progress(frame, othersF - 4, 12));
+
+  // Move 3: strictly sequential fade-out of quiet crowd + post card BEFORE rings enter
+  const crowdExitT = easeInOutCubic(progress(frame, Math.max(0, practiceF - 18), 10));
+  const tangleT = easeInOutCubic(progress(frame, Math.max(0, practiceF - 7), 8));
+  const practiceIn = fadeIn(frame, Math.max(0, practiceF - 4), 7);
+  const luckIn = fadeIn(frame, Math.max(0, luckF - 4), 7);
+  const lockT = easeOutCubic(progress(frame, separateF - 4, 12));
+
+  // 9 quiet finished-illustration classmates (5 top + 4 middle) + 1 illustrated winning teen = 10 total
+  const quietClassmates: Array<{ x: number; y: number; portraitIdx: number }> = [
+    { x: 855, y: 256, portraitIdx: 0 },
+    { x: 1060, y: 232, portraitIdx: 1 },
+    { x: 1265, y: 224, portraitIdx: 2 },
+    { x: 1470, y: 232, portraitIdx: 3 },
+    { x: 1675, y: 256, portraitIdx: 4 },
+    { x: 895, y: 446, portraitIdx: 5 },
+    { x: 1080, y: 438, portraitIdx: 6 },
+    { x: 1450, y: 438, portraitIdx: 7 },
+    { x: 1635, y: 446, portraitIdx: 8 },
+  ];
+
+  const quietOpacity = tenIn * lerp(1, 0.28, othersDimT) * (1 - crowdExitT);
+  const winnerCenterX = 1265;
+  const winnerTop = lerp(528, 668, tangleT);
+  const winnerBoxW = lerp(192, 160, tangleT);
+  const winnerBoxH = lerp(236, 194, tangleT);
+  const teenSrc = mediaSrc("teen_trophy.png");
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: CORAL-framed anecdote stack (generous width so 'Bracelet helped me win!' sits cleanly on 1 line) */}
+      <div style={{ position: "absolute", inset: 0, opacity: stackOpacity }}>
+        {/* Stacked reply cards behind original post */}
+        <SocialPostCard
+          text="Felt sharper"
+          x={stackX + 26}
+          y={stackY + 186}
+          width={524}
+          fontSize={38}
+          showBandDot={false}
+          compact
+          opacity={0.72}
+        />
+        <SocialPostCard
+          text="Felt sharper"
+          x={stackX + 12}
+          y={stackY + 104}
+          width={524}
+          fontSize={38}
+          showBandDot={false}
+          compact
+          opacity={0.88}
+        />
+        <SocialPostCard
+          text="Bracelet helped me win!"
+          x={stackX}
+          y={stackY}
+          width={596}
+          fontSize={38}
+          compact
+        />
+      </div>
+
+      {/* CORAL 'Anecdote' tag right as spoken */}
+      <PillBadge
+        text="Anecdote"
+        x={stackX}
+        y={stackY - 88}
+        color={CORAL}
+        bgTint={CORAL_SOFT}
+        fontSize={44}
+        enterAtFrame={Math.max(0, anecdoteF - 4)}
+        opacity={lerp(1, 0.85, shiftT)}
+      />
+
+      {/* Crisp white subtitle 'Personal story' on "personal story" */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: stackX + 12,
+          top: stackY + 288,
+          opacity: fadeIn(frame, Math.max(0, personalF - 4), 10) * lerp(1, 0.72, shiftT),
+          fontSize: 40,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Personal story
+      </div>
+
+      {/* Move 2: 9 illustrated classmates softly dimming behind (zero count labels, never "9 silent") */}
+      {quietOpacity > 0.005
+        ? quietClassmates.map((cm, i) => (
+            <ClassmatePortrait
+              key={i}
+              x={cm.x}
+              y={cm.y}
+              size={110}
+              portraitIdx={cm.portraitIdx}
+              showCopperBand
+              opacity={quietOpacity}
+            />
+          ))
+        : null}
+
+      {/* The 1 bright finished-illustration winning teen (g7b_teen with trophy & wrist copper bracelet) */}
+      {tenIn > 0.005 && teenSrc ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: winnerCenterX - winnerBoxW / 2,
+            top: winnerTop,
+            width: winnerBoxW,
+            height: winnerBoxH,
+            opacity: tenIn,
+            overflow: "hidden",
+            WebkitMaskImage:
+              "linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)",
+            maskImage:
+              "linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)",
+            filter:
+              winT > 0.25 && tangleT < 0.8
+                ? `drop-shadow(0 0 ${Math.round(14 * winT * (1 - tangleT))}px rgba(248, 113, 113, 0.55))`
+                : undefined,
+          }}
+        >
+          <Img
+            src={teenSrc}
+            style={{
+              position: "absolute",
+              left: "-8%",
+              top: "-22%",
+              width: "116%",
+              height: "auto",
+              display: "block",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Winning teen lifts a glowing CORAL post card (fades cleanly before tangled rings open) */}
+      {winPostIn * (1 - crowdExitT) > 0.005 ? (
+        <SocialPostCard
+          text="Won the bee!"
+          x={1382}
+          y={584}
+          width={344}
+          fontSize={42}
+          compact
+          opacity={winPostIn * (1 - crowdExitT)}
+        />
+      ) : null}
+
+      {/* Move 3: Venn diagram — AMBER strictly on Bracelet; neutral slate/white on Practice & Luck */}
+      {tangleT > 0.005 ? (
+        <>
+          {/* Illustrated copper bracelet placed BEFORE the SVG rings so the top AMBER arc stays 100% unbroken */}
+          <Illustration
+            poses={[{ src: "bracelet_band.png", atFrame: 0 }]}
+            x={winnerCenterX - 76}
+            y={96}
+            width={152}
+            height={152}
+            fullBleed
+            opacity={tangleT}
+          />
+
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, opacity: tangleT, pointerEvents: "none" }}
+          >
+            {/* Top AMBER ring strictly for Copper Bracelet */}
+            <circle
+              cx={winnerCenterX}
+              cy={240}
+              r={152}
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={4.5}
+            />
+            {/* Lower neutral CRISP WHITE / soft-slate rings for Practice & Luck (top arcs at y=310 clear 'Bracelet' pill) */}
+            <circle
+              cx={winnerCenterX - 148}
+              cy={456}
+              r={146}
+              fill="none"
+              stroke={NEUTRAL_SLATE}
+              strokeWidth={4.5}
+              opacity={practiceIn}
+            />
+            <circle
+              cx={winnerCenterX + 148}
+              cy={456}
+              r={146}
+              fill="none"
+              stroke={NEUTRAL_SLATE}
+              strokeWidth={4.5}
+              opacity={luckIn}
+            />
+            {/* Shared CORAL tangle oval on "cannot separate" (bottom at y=634, 34px clear above winner at y=668) */}
+            {lockT > 0.01 ? (
+              <ellipse
+                cx={winnerCenterX}
+                cy={356}
+                rx={362}
+                ry={278}
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={5}
+                strokeDasharray="14 10"
+                opacity={lockT}
+              />
+            ) : null}
+          </svg>
+
+          {/* AMBER Bracelet badge raised cleanly above the lower circle arcs */}
+          <PillBadge
+            text="Bracelet"
+            x={winnerCenterX}
+            y={228}
+            centered
+            color={AMBER}
+            bgTint={AMBER_SOFT}
+            textColor={WHITE}
+            fontSize={40}
+            animateEnter={false}
+            opacity={tangleT}
+          />
+
+          {/* Neutral-outlined Practice badge */}
+          <PillBadge
+            text="Practice"
+            x={winnerCenterX - 194}
+            y={432}
+            centered
+            color={NEUTRAL_SLATE}
+            bgTint={WHITE_SOFT}
+            textColor={WHITE}
+            fontSize={42}
+            enterAtFrame={Math.max(0, practiceF - 4)}
+          />
+
+          {/* Neutral-outlined Luck badge */}
+          <PillBadge
+            text="Luck"
+            x={winnerCenterX + 194}
+            y={432}
+            centered
+            color={NEUTRAL_SLATE}
+            bgTint={WHITE_SOFT}
+            textColor={WHITE}
+            fontSize={42}
+            enterAtFrame={Math.max(0, luckF - 4)}
+          />
+
+          {/* Bottom caption on "cannot separate" */}
+          <PillBadge
+            text="All tangled together"
+            x={winnerCenterX}
+            y={886}
+            centered
+            color={CORAL}
+            bgTint={CORAL_SOFT}
+            textColor={WHITE}
+            fontSize={42}
+            enterAtFrame={Math.max(0, separateF - 4)}
+          />
+        </>
+      ) : null}
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_chance_placebo (24.45s = 734 frames)
+// Zero numerals on screen, no coin, TEAL-framed two-lane layout.
+// =============================================================================
+const s03_chance_placebo: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const splitF = at("split students"); // 1.96s (f=59)
+  const chanceF = at("by chance"); // 3.58s (f=107)
+  const copperF = at("copper band"); // 6.52s (f=196)
+  const plasticF = at("matching plastic band"); // 9.70s (f=291)
+  const looksSameF = at("looks the same"); // 12.40s (f=372)
+  const noCopperF = at("no copper"); // 13.80s (f=414)
+  const placeboF = at("placebo"); // 17.38s (f=521)
+  const quizF = at("same spelling quiz"); // 20.14s (f=604)
+  const sameCondF = at("everything else the same"); // 22.60s (f=678)
+
+  // Dealt cards appear during Move 1 (split -> copper) then clear cleanly
+  const deckIn = fadeIn(frame, Math.max(0, splitF - 8), 8);
+  const deckOut = fadeOut(frame, Math.max(0, copperF - 14), 10);
+  const deckAlpha = deckIn * deckOut;
+
+  // Portraits deal smoothly into both lanes between splitF and chanceF + 18
+  const dealWindow = Math.max(20, chanceF + 18 - splitF);
+
+  // Band entrances
+  const leftBandIn = fadeIn(frame, Math.max(0, copperF - 8), 10);
+  const rightBandIn = fadeIn(frame, Math.max(0, plasticF - 8), 10);
+
+  // "Same outside" fades out strictly BEFORE "Inside" fades in (zero text overlap)
+  const sameOutAlpha =
+    fadeIn(frame, Math.max(0, looksSameF - 4), 8) *
+    fadeOut(frame, Math.max(0, noCopperF - 14), 7);
+
+  // Cutaway active between noCopperF and placeboF
+  const cutawayOn = frame >= noCopperF - 4 && frame < placeboF - 6;
+  const cutawayAlpha =
+    fadeIn(frame, Math.max(0, noCopperF - 5), 6) *
+    fadeOut(frame, Math.max(0, placeboF - 8), 8);
+
+  // Right band label transitions: "Plastic band" -> "Placebo" (at placeboF) -> "Look-alike" (placeboF + 44)
+  const lookAlikeSwapF = placeboF + 44;
+  const isLookAlike = frame >= lookAlikeSwapF;
+  const isPlacebo = frame >= placeboF - 4 && !isLookAlike;
+
+  const quizIn = fadeIn(frame, Math.max(0, quizF - 6), 10);
+  const quizDropY = lerp(-24, 0, easeOutCubic(quizIn));
+
+  const leftCenter = 492;
+  const rightCenter = 1428;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top crisp white header */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: 58,
+          textAlign: "center",
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.12,
+        }}
+      >
+        Groups by chance
+      </div>
+
+      {/* Left & Right TEAL-framed fair-test lanes (transparent fill so props blend seamlessly on #29303C) */}
+      {[112, 1048].map((lx, idx) => (
+        <div
+          key={idx}
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: lx,
+            top: 142,
+            width: 760,
+            height: 750,
+            borderRadius: 24,
+            border: `3px solid rgba(46, 196, 182, 0.58)`,
+            backgroundColor: "transparent",
+            boxSizing: "border-box",
+          }}
+        />
+      ))}
+
+      {/* Move 1: Shuffled face-down card deck dealing slips alternately left & right */}
+      {deckAlpha > 0.005 ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: deckAlpha }}>
+          {/* Center face-down deck */}
+          {[0, 1, 2].map((c) => (
+            <div
+              key={c}
+              style={{
+                position: "absolute",
+                left: 918 + c * 5,
+                top: 230 - c * 5,
+                width: 84,
+                height: 114,
+                borderRadius: 12,
+                backgroundColor: COLORS.surfaceElevated,
+                border: `3px solid ${TEAL}`,
+                boxShadow: "0 8px 18px rgba(0, 0, 0, 0.30)",
+              }}
+            />
+          ))}
+          {/* Animated dealing slips alternating left & right */}
+          {[0, 1, 2, 3].map((k) => {
+            const slipT = easeOutCubic(progress(frame, splitF - 4 + k * 10, 14));
+            if (slipT <= 0.01 || slipT >= 0.99) return null;
+            const toLeft = k % 2 === 0;
+            const sx = lerp(926, toLeft ? leftCenter - 32 : rightCenter - 32, slipT);
+            const sy = lerp(240, 380, slipT);
+            return (
+              <div
+                key={k}
+                style={{
+                  position: "absolute",
+                  left: sx,
+                  top: sy,
+                  width: 64,
+                  height: 86,
+                  borderRadius: 10,
+                  backgroundColor: TEAL,
+                  opacity: Math.sin(slipT * Math.PI),
+                }}
+              />
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* Move 2 & 3: Left Lane Copper Band (exterior -> cutaway -> exterior) */}
+      {leftBandIn > 0.005 ? (
+        <>
+          <Illustration
+            poses={[
+              { src: "bracelet_band.png", atFrame: 0 },
+              { src: "bracelet_copper_cutaway.png", atFrame: Math.max(1, noCopperF - 4) },
+              { src: "bracelet_band.png", atFrame: Math.max(2, placeboF - 6) },
+            ]}
+            x={leftCenter - 130}
+            y={156}
+            width={260}
+            height={260}
+            fullBleed
+            crossFadeFrames={6}
+            opacity={leftBandIn}
+          />
+          <PillBadge
+            text={cutawayOn ? "Copper inside" : "Copper band"}
+            x={leftCenter}
+            y={416}
+            centered
+            color={AMBER}
+            bgTint={AMBER_SOFT}
+            textColor={WHITE}
+            fontSize={40}
+            animateEnter={false}
+            opacity={leftBandIn}
+          />
+        </>
+      ) : null}
+
+      {/* Move 2, 3 & 4: Right Lane Plastic Look-alike Band */}
+      {rightBandIn > 0.005 ? (
+        <>
+          <Illustration
+            poses={[
+              { src: "bracelet_band.png", atFrame: 0 },
+              { src: "bracelet_plastic_cutaway.png", atFrame: Math.max(1, noCopperF - 4) },
+              { src: "bracelet_band.png", atFrame: Math.max(2, placeboF - 6) },
+            ]}
+            x={rightCenter - 130}
+            y={156}
+            width={260}
+            height={260}
+            fullBleed
+            crossFadeFrames={6}
+            opacity={rightBandIn}
+          />
+          <PillBadge
+            text={
+              cutawayOn
+                ? "No copper"
+                : isPlacebo
+                ? "Placebo"
+                : isLookAlike
+                ? "Look-alike"
+                : "Plastic band"
+            }
+            x={rightCenter}
+            y={416}
+            centered
+            color={cutawayOn ? MUTED : TEAL}
+            bgTint={cutawayOn ? WHITE_SOFT : TEAL_SOFT}
+            textColor={isPlacebo ? TEAL : WHITE}
+            fontSize={isPlacebo ? 44 : 40}
+            animateEnter={false}
+            opacity={rightBandIn}
+            pulse={isPlacebo ? pulseWave(frame, placeboF, 22) : 0}
+          />
+        </>
+      ) : null}
+
+      {/* Brief center 'Same outside' pill on "looks the same" */}
+      {sameOutAlpha > 0.005 ? (
+        <PillBadge
+          text="Same outside"
+          x={960}
+          y={258}
+          centered
+          color={WHITE}
+          bgTint={WHITE_SOFT}
+          fontSize={38}
+          animateEnter={false}
+          opacity={sameOutAlpha}
+        />
+      ) : null}
+
+      {/* Cutaway callout highlight indicator in center gutter */}
+      {cutawayAlpha > 0.005 ? (
+        <PillBadge
+          text="Inside"
+          x={960}
+          y={258}
+          centered
+          color={AMBER}
+          bgTint={AMBER_SOFT}
+          textColor={WHITE}
+          fontSize={38}
+          animateEnter={false}
+          opacity={cutawayAlpha}
+        />
+      ) : null}
+
+      {/* Sorted finished-illustration classmate portraits (5 per lane, dealing outer-to-inner) */}
+      {[0, 1, 2, 3, 4].map((i) => {
+        const leftOrder = i; // 0 = leftmost (dealt first) -> 4 = inner
+        const rightOrder = 4 - i; // 4 = rightmost (dealt first) -> 0 = inner
+        const tLeft = easeOutCubic(
+          progress(frame, splitF + Math.round((leftOrder / 5) * dealWindow * 0.65), 14)
+        );
+        const tRight = easeOutCubic(
+          progress(frame, splitF + 4 + Math.round((rightOrder / 5) * dealWindow * 0.65), 14)
+        );
+        const targetLeftX = 222 + i * 124;
+        const targetRightX = 1178 + i * 124;
+        return (
+          <React.Fragment key={i}>
+            <ClassmatePortrait
+              x={lerp(960, targetLeftX, tLeft)}
+              y={576}
+              size={96}
+              useTeenWinner={i === 0}
+              portraitIdx={i === 0 ? 0 : i - 1}
+              showCopperBand={leftBandIn > 0.5}
+              opacity={tLeft}
+            />
+            <ClassmatePortrait
+              x={lerp(960, targetRightX, tRight)}
+              y={576}
+              size={96}
+              portraitIdx={4 + i}
+              showCopperBand={rightBandIn > 0.5}
+              opacity={tRight}
+            />
+          </React.Fragment>
+        );
+      })}
+
+      {/* Move 5: Identical spelling quiz sheets with matching timer icons */}
+      <SpellingQuizSheet x={leftCenter - 180} y={692 + quizDropY} opacity={quizIn} />
+      <SpellingQuizSheet x={rightCenter - 180} y={692 + quizDropY} opacity={quizIn} />
+
+      {/* Shared bottom label 'Same quiz and conditions' */}
+      <PillBadge
+        text="Same quiz and conditions"
+        x={960}
+        y={926}
+        centered
+        color={TEAL}
+        bgTint={TEAL_SOFT}
+        textColor={WHITE}
+        fontSize={40}
+        enterAtFrame={Math.max(0, sameCondF - 4)}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_expectations (20.925s = 628 frames)
+// Zero numerals, NO hope bars — thought bubbles alone carry the principle.
+// =============================================================================
+const s04_expectations: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const nothingF = at("nothing"); // 1.64s (f=49)
+  const tipsOffF = at("tips everyone off"); // 4.28s (f=128)
+  const expectF = at("Expectations"); // 8.46s (f=254)
+  const affectF = at("affect the results"); // 9.32s (f=280)
+  const lookSameF = at("both bands look the same"); // 11.58s (f=347)
+  const cannotTellF = at("cannot tell"); // 13.70s (f=411)
+  const balancedF = at("keep hope balanced"); // 18.46s (f=554)
+
+  // Strictly sequential swaps between Look-alike <-> Bare wrist ("Nothing") — zero ghost overlap
+  const rightBandOut1 = fadeOut(frame, Math.max(0, nothingF - 14), 7);
+  const bareFadeIn = fadeIn(frame, Math.max(0, nothingF - 6), 7);
+  const bareFadeOut = fadeOut(frame, Math.max(0, lookSameF - 14), 7);
+  const rightBandIn2 = fadeIn(frame, Math.max(0, lookSameF - 6), 7);
+
+  const bareAlpha = bareFadeIn * bareFadeOut;
+  const rightBandAlpha = frame < lookSameF - 8 ? rightBandOut1 : rightBandIn2;
+
+  // Move 1: Left portraits stay bright + neutral thought bubble; right portraits dim while bare-wristed.
+  // Hide Lane 1's thought bubble cleanly during Move 3 ("cannot tell") so '?' tags have wide open clearance,
+  // then reveal BOTH matching neutral thought bubbles together symmetrically on Move 4 ("keep hope balanced").
+  const perkT = easeInOutCubic(progress(frame, tipsOffF - 4, 12));
+  const restoreT = easeInOutCubic(progress(frame, lookSameF - 6, 10));
+  const leftBubblePhase1 =
+    fadeIn(frame, Math.max(0, tipsOffF - 4), 10) *
+    fadeOut(frame, Math.max(0, lookSameF - 6), 8);
+  const rightSlumpT = perkT * (1 - restoreT);
+
+  // Move 2: Dashed neutral arrow with '?' from left thought bubble -> left quiz sheet (clears all 5 students)
+  const arrowIn = easeOutCubic(progress(frame, Math.max(0, affectF - 6), 12));
+  const arrowOut = fadeOut(frame, Math.max(0, lookSameF - 6), 8);
+  const arrowAlpha = arrowIn * arrowOut;
+  const leftBubbleBright = frame >= expectF - 4 && frame < lookSameF - 4;
+
+  // Move 3: Matching crisp white '?' badges beside both bands on "cannot tell" (thought bubbles hidden)
+  const qMarkAlpha =
+    fadeIn(frame, Math.max(0, cannotTellF - 4), 8) *
+    fadeOut(frame, Math.max(0, balancedF - 14), 8);
+
+  // Move 4: Exact same neutral thought bubbles appear symmetrically over BOTH lanes on "keep hope balanced"
+  const balancedBubblesIn = fadeIn(frame, Math.max(0, balancedF - 6), 10);
+  const leftBubbleAlpha = Math.max(leftBubblePhase1, balancedBubblesIn);
+  const rightBubbleAlpha = balancedBubblesIn;
+
+  const leftCenter = 492;
+  const rightCenter = 1428;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top header carried cleanly */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: 58,
+          textAlign: "center",
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.12,
+        }}
+      >
+        Matching expectations
+      </div>
+
+      {/* Left & Right TEAL-framed fair-test lanes (transparent fill so bands blend seamlessly) */}
+      {[112, 1048].map((lx, idx) => (
+        <div
+          key={idx}
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: lx,
+            top: 142,
+            width: 760,
+            height: 750,
+            borderRadius: 24,
+            border: `3px solid rgba(46, 196, 182, 0.58)`,
+            backgroundColor: "transparent",
+            boxSizing: "border-box",
+          }}
+        />
+      ))}
+
+      {/* Left lane: Copper band + neutral hopeful thought bubble beside it */}
+      <Illustration
+        poses={[{ src: "bracelet_band.png", atFrame: 0 }]}
+        x={176}
+        y={160}
+        width={240}
+        height={240}
+        fullBleed
+      />
+      <PillBadge
+        text="Copper band"
+        x={296}
+        y={404}
+        centered
+        color={AMBER}
+        bgTint={AMBER_SOFT}
+        textColor={WHITE}
+        fontSize={38}
+        animateEnter={false}
+      />
+
+      <HopefulThoughtBubble
+        x={526}
+        y={220}
+        opacity={leftBubbleAlpha}
+        bright={leftBubbleBright}
+      />
+
+      {/* Right lane: Plastic look-alike OR unboxed softly-vignetted Bare wrist ("Nothing") */}
+      {rightBandAlpha > 0.005 ? (
+        <>
+          <Illustration
+            poses={[{ src: "bracelet_band.png", atFrame: 0 }]}
+            x={1118}
+            y={160}
+            width={240}
+            height={240}
+            fullBleed
+            opacity={rightBandAlpha}
+          />
+          <PillBadge
+            text="Look-alike"
+            x={1238}
+            y={404}
+            centered
+            color={TEAL}
+            bgTint={TEAL_SOFT}
+            textColor={WHITE}
+            fontSize={38}
+            animateEnter={false}
+            opacity={rightBandAlpha}
+          />
+        </>
+      ) : null}
+
+      {bareAlpha > 0.005 ? (
+        <>
+          {/* Unboxed bare wrist softly vignetted along left/bottom sleeve cuff into #29303C */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 1272,
+              top: 162,
+              width: 312,
+              height: 234,
+              opacity: bareAlpha,
+              WebkitMaskImage:
+                "linear-gradient(to right, transparent 0%, #000 24%, #000 100%), linear-gradient(to top, transparent 0%, #000 22%, #000 100%)",
+              WebkitMaskComposite: "source-in",
+              maskImage:
+                "linear-gradient(to right, transparent 0%, #000 24%, #000 100%), linear-gradient(to top, transparent 0%, #000 22%, #000 100%)",
+              maskComposite: "intersect",
+            }}
+          >
+            <Illustration
+              poses={[{ src: "bare_wrist.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={312}
+              height={234}
+              fullBleed
+            />
+          </div>
+          <PillBadge
+            text="Nothing"
+            x={1428}
+            y={404}
+            centered
+            color={MUTED}
+            bgTint={WHITE_SOFT}
+            textColor={MUTED}
+            fontSize={38}
+            animateEnter={false}
+            opacity={bareAlpha}
+          />
+        </>
+      ) : null}
+
+      {/* Move 4: Exact same neutral hopeful thought bubble over right lane */}
+      <HopefulThoughtBubble
+        x={1458}
+        y={220}
+        opacity={rightBubbleAlpha}
+      />
+
+      {/* Move 3: Matching crisp white '?' tags beside BOTH bands (thought bubbles cleanly hidden) */}
+      {qMarkAlpha > 0.005
+        ? [448, 1390].map((qx, i) => (
+            <div
+              key={i}
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: qx,
+                top: 242,
+                width: 72,
+                height: 72,
+                borderRadius: 36,
+                backgroundColor: COLORS.bgDeep,
+                border: `3.5px solid ${WHITE}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                opacity: qMarkAlpha,
+              }}
+            >
+              ?
+            </div>
+          ))
+        : null}
+
+      {/* Move 2: Dashed neutral arrow with '?' routed cleanly along right corridor clear of all 5 students */}
+      {arrowAlpha > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, opacity: arrowAlpha, pointerEvents: "none" }}
+          >
+            <path
+              d="M 812,308 C 842,400 842,676 694,768"
+              fill="none"
+              stroke={NEUTRAL_SLATE}
+              strokeWidth={4.5}
+              strokeDasharray="12 10"
+              strokeLinecap="round"
+            />
+            <polygon points="678,776 708,774 694,750" fill={NEUTRAL_SLATE} />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 798,
+              top: 468,
+              width: 60,
+              height: 60,
+              borderRadius: 30,
+              backgroundColor: COLORS.bgDeep,
+              border: `3.5px solid ${WHITE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              opacity: arrowAlpha,
+            }}
+          >
+            ?
+          </div>
+        </>
+      ) : null}
+
+      {/* Finished-illustration classmate portraits (5 per lane): right dimmed while bare-wristed then restored */}
+      {[0, 1, 2, 3, 4].map((i) => (
+        <React.Fragment key={i}>
+          <ClassmatePortrait
+            x={222 + i * 124}
+            y={576 - Math.round(10 * perkT)}
+            size={96}
+            useTeenWinner={i === 0}
+            portraitIdx={i === 0 ? 0 : i - 1}
+            showCopperBand
+            opacity={1}
+          />
+          <ClassmatePortrait
+            x={1178 + i * 124}
+            y={576 + Math.round(14 * rightSlumpT)}
+            size={96}
+            portraitIdx={4 + i}
+            showCopperBand={rightBandAlpha > 0.5}
+            opacity={lerp(1, 0.50, rightSlumpT)}
+          />
+        </React.Fragment>
+      ))}
+
+      {/* Identical unmarked white spelling quiz sheets on both lanes */}
+      <SpellingQuizSheet x={leftCenter - 180} y={692} />
+      <SpellingQuizSheet x={rightCenter - 180} y={692} />
+
+      {/* Bottom balanced-hope summary pill on Move 4 (neutral crisp white, reserving AMBER for copper band only) */}
+      <PillBadge
+        text="Hope balanced on both sides"
+        x={960}
+        y={926}
+        centered
+        color={WHITE}
+        bgTint={WHITE_SOFT}
+        textColor={WHITE}
+        fontSize={40}
+        enterAtFrame={Math.max(0, balancedF - 4)}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_sleeve_setup (17.60s = 528 frames)
+// Zero numerals, BLUE-accented classroom test layout.
+// Sets up exact desk geometry carried smoothly into s06a, s06b, and s07.
+// =============================================================================
+const s05_sleeve_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sleeveF = at("pencil sleeve"); // 3.38s (f=101)
+  const studentsF = at("Students hold"); // 7.30s (f=219)
+  const dontKnowF = at("do not know"); // 11.98s (f=359)
+  const teacherF = at("The teacher"); // 14.58s (f=437)
+  const doesKnowF = at("does know"); // 16.38s (f=491)
+
+  // Strictly sequential transition: Move 1 fades OUT completely BEFORE Move 2 enters
+  const move1Alpha = fadeOut(frame, Math.max(0, studentsF - 14), 7);
+  const move2T = fadeIn(frame, Math.max(0, studentsF - 6), 8);
+
+  const leftSleeveIn = fadeIn(frame, 0, 10);
+  const rightSleeveIn = fadeIn(frame, Math.max(0, sleeveF - 4), 10);
+  const qMarksIn = fadeIn(frame, Math.max(0, dontKnowF - 4), 8);
+  const teacherIn = fadeIn(frame, Math.max(0, teacherF - 4), 10);
+  const listIn = fadeIn(frame, Math.max(0, doesKnowF - 10), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Two large identical-looking pencil sleeves side by side */}
+      {move1Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: move1Alpha }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              width: FRAME.safeWidth,
+              top: 64,
+              textAlign: "center",
+              fontSize: 54,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Handwriting test
+          </div>
+
+          {/* Left: Real sleeve */}
+          <Illustration
+            poses={[{ src: "pencil_sleeve.png", atFrame: 0 }]}
+            x={210}
+            y={200}
+            width={620}
+            height={465}
+            fullBleed
+            opacity={leftSleeveIn}
+          />
+          <PillBadge
+            text="Real sleeve"
+            x={520}
+            y={696}
+            centered
+            color={BLUE}
+            bgTint={BLUE_SOFT}
+            textColor={WHITE}
+            fontSize={44}
+            animateEnter={false}
+            opacity={leftSleeveIn}
+          />
+
+          {/* Right: Matching plain foam look-alike */}
+          <Illustration
+            poses={[{ src: "pencil_sleeve.png", atFrame: 0 }]}
+            x={1090}
+            y={200}
+            width={620}
+            height={465}
+            fullBleed
+            opacity={rightSleeveIn}
+          />
+          <PillBadge
+            text="Foam look-alike"
+            x={1400}
+            y={696}
+            centered
+            color={TEAL}
+            bgTint={TEAL_SOFT}
+            textColor={WHITE}
+            fontSize={44}
+            animateEnter={false}
+            opacity={rightSleeveIn}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 2 & 3: Two finished-illustration students holding sleeved pencils + neutral handwriting sheets */}
+      {move2T > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: move2T }}>
+          {/* Two neutral BLUE-bordered handwriting sheets */}
+          <HandwritingSheet x={98} y={474} width={288} height={372} borderColor={BLUE} />
+          <HandwritingSheet x={418} y={474} width={288} height={372} borderColor={BLUE} />
+
+          {/* Two finished house-style illustrated students actually holding the blue-sleeved pencils */}
+          {[
+            { src: studentPencilLeftImg, x: 116, y: 248, qx: 108, qy: 326 },
+            { src: studentPencilRightImg, x: 434, y: 248, qx: 426, qy: 312 },
+          ].map((st, i) => (
+            <React.Fragment key={i}>
+              <div
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: st.x,
+                  top: st.y,
+                  width: 254,
+                  height: 254,
+                  pointerEvents: "none",
+                }}
+              >
+                <Img
+                  src={st.src}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "contain",
+                    display: "block",
+                  }}
+                />
+              </div>
+              {/* Crisp white '?' badge above sleeve on "do not know" */}
+              {qMarksIn > 0.005 ? (
+                <div
+                  data-safe-check="true"
+                  style={{
+                    position: "absolute",
+                    left: st.qx,
+                    top: st.qy,
+                    width: 58,
+                    height: 58,
+                    borderRadius: 29,
+                    backgroundColor: COLORS.bgDeep,
+                    border: `3.5px solid ${WHITE}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 38,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    opacity: qMarksIn,
+                  }}
+                >
+                  ?
+                </div>
+              ) : null}
+            </React.Fragment>
+          ))}
+
+          {/* Clean white label beneath sheets on "do not know" (34px clear gap below sheets) */}
+          <PillBadge
+            text="Students do not know"
+            x={402}
+            y={880}
+            centered
+            color={WHITE}
+            bgTint={WHITE_SOFT}
+            fontSize={38}
+            animateEnter={false}
+            opacity={qMarksIn}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 3: Open "Teacher's list" in center + g7b_teacher (Pose 1) on right */}
+      <TeachersListCard x={766} y={472} width={404} opacity={listIn} />
+
+      <Illustration
+        poses={[{ src: "teacher_seated.png", atFrame: 0 }]}
+        x={1216}
+        y={216}
+        width={616}
+        height={822}
+        fullBleed
+        opacity={teacherIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Classroom Hold Stage for s06a_hold_prompt and s06b_hold_ring
+// Pixel-identical geometry so cut into silent 8.0s ring has ZERO shift.
+// =============================================================================
+const ClassroomHoldStage: React.FC<{
+  promptOpacity: number;
+  pillsOpacity: number;
+  showRing: boolean;
+  durationSec: number;
+}> = ({ promptOpacity, pillsOpacity, showRing, durationSec }) => (
+  <SceneFrame background={STAGE_BG}>
+    {/* Prompt cleanly at top center */}
+    {promptOpacity > 0.005 ? (
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          top: 60,
+          textAlign: "center",
+          opacity: promptOpacity,
+          fontSize: 58,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Could knowing change grades?
+      </div>
+    ) : null}
+
+    {/* Two identically styled, equally weighted neutral CRISP WHITE outlined pills */}
+    {pillsOpacity > 0.005 ? (
+      <div
+        style={{
+          position: "absolute",
+          left: 656,
+          top: 158,
+          display: "flex",
+          alignItems: "center",
+          gap: 36,
+          opacity: pillsOpacity,
+        }}
+      >
+        {["Yes", "No"].map((opt) => (
+          <div
+            key={opt}
+            data-safe-check="true"
+            style={{
+              width: 224,
+              height: 92,
+              borderRadius: 999,
+              backgroundColor: COLORS.bgDeep,
+              border: `3.5px solid ${WHITE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            {opt}
+          </div>
+        ))}
+      </div>
+    ) : null}
+
+    {/* Smooth CRISP WHITE unnumbered circular countdown ring ONLY in s06b_hold_ring */}
+    {showRing ? (
+      <CountdownRing
+        durationSec={durationSec}
+        x={1184}
+        y={154}
+        size={100}
+        strokeWidth={8}
+        color={WHITE}
+        opacity={0.96}
+      />
+    ) : null}
+
+    {/* Left: two neutral handwriting sheets + finished-illustration students holding sleeved pencils + '?' tags */}
+    <HandwritingSheet x={98} y={474} width={288} height={372} borderColor={BLUE} />
+    <HandwritingSheet x={418} y={474} width={288} height={372} borderColor={BLUE} />
+
+    {[
+      { src: studentPencilLeftImg, x: 116, y: 248, qx: 108, qy: 326 },
+      { src: studentPencilRightImg, x: 434, y: 248, qx: 426, qy: 312 },
+    ].map((st, i) => (
+      <React.Fragment key={i}>
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: st.x,
+            top: st.y,
+            width: 254,
+            height: 254,
+            pointerEvents: "none",
+          }}
+        >
+          <Img
+            src={st.src}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+              display: "block",
+            }}
+          />
+        </div>
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: st.qx,
+            top: st.qy,
+            width: 58,
+            height: 58,
+            borderRadius: 29,
+            backgroundColor: COLORS.bgDeep,
+            border: `3.5px solid ${WHITE}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          ?
+        </div>
+      </React.Fragment>
+    ))}
+
+    {/* Center: Open Teacher's list */}
+    <TeachersListCard x={766} y={472} width={404} />
+
+    {/* Right: g7b_teacher Pose 1 completely still */}
+    <Illustration
+      poses={[{ src: "teacher_seated.png", atFrame: 0 }]}
+      x={1216}
+      y={216}
+      width={616}
+      height={822}
+      fullBleed
+    />
+  </SceneFrame>
+);
+
+// =============================================================================
+// Scene 6a: s06a_hold_prompt (6.475s = 194 frames)
+// =============================================================================
+const s06a_hold_prompt: React.FC = () => {
+  const { frame, at, durationSec } = useScene();
+  const promptF = at("Could seeing"); // 0.00s
+  const pickF = at("Pick yes or no"); // 4.76s (f=143)
+
+  return (
+    <ClassroomHoldStage
+      promptOpacity={fadeIn(frame + 6, promptF, 8)}
+      pillsOpacity={fadeIn(frame, Math.max(0, pickF - 4), 8)}
+      showRing={false}
+      durationSec={durationSec}
+    />
+  );
+};
+
+// =============================================================================
+// Scene 6b: s06b_hold_ring (8.00s = 240 frames — SILENT WITH countdown ring)
+// =============================================================================
+const s06b_hold_ring: React.FC = () => {
+  const { durationSec } = useScene();
+  return (
+    <ClassroomHoldStage
+      promptOpacity={1}
+      pillsOpacity={1}
+      showRing
+      durationSec={durationSec}
+    />
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_payoff_close_calls (30.475s = 914 frames)
+// Zero numerals; 7 distinct timed visual moves culminating in two completed
+// close-call judgments ("Neat" vs "Redo") on pixel-identical borderline letters.
+// =============================================================================
+const s07_payoff_close_calls: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const misleadF = at("mislead the test"); // 2.00s (f=60)
+  const closeCallsF = at("close calls"); // 6.24s (f=187)
+  const pickedYesF = at("picked yes"); // 10.68s (f=320)
+  const pickedNoF = at("picked no"); // 14.20s (f=426)
+  const darkF = at("students in the dark"); // 15.42s (f=463)
+  const betweenF = at("between neat and messy"); // 19.90s (f=597)
+  const seeingListF = at("Seeing the list"); // 22.38s (f=671)
+  const markRealF = at("mark the real"); // 24.10s (f=723)
+  const lookSheetF = at("lookalike sheet"); // 28.06s (f=842)
+  const redoF = at("redo"); // 29.56s (f=887)
+
+  // Move 1: Calm zoom onto desk sheets + Teacher's list (clears prompt/pills immediately)
+  const deskZoomT = easeOutCubic(progress(frame, 0, Math.max(12, misleadF)));
+
+  // Move 2: Highlight real-sleeve entry on Teacher's list in CORAL + focus rings on borderline letters
+  const coralHighlightT = easeOutCubic(progress(frame, closeCallsF - 14, 14));
+
+  // Move 3: CORAL link line from Teacher's list -> real-sleeve sheet
+  const linkT = easeOutCubic(progress(frame, pickedYesF - 4, 14));
+
+  // Move 4: Clear visual beat during "If you picked no, keeping students in the dark can seem like enough":
+  // visibly scale up (~1.28x) and brighten the white '?' badges while momentarily softening
+  // the CORAL bias arrow and 'List can sway close calls' pill (~28% opacity), then return focus to the list.
+  const darkBeatIn = easeOutCubic(progress(frame, pickedNoF - 4, 12));
+  const darkBeatOut = easeInOutCubic(progress(frame, Math.max(darkF + 64, betweenF - 46), 14));
+  const darkBeatT = Math.max(0, darkBeatIn * (1 - darkBeatOut));
+  const biasFocusDim = lerp(1, 0.28, darkBeatT);
+
+  // Move 5: Transition cleanly from desk overview to enlarged side-by-side identical borderline letters
+  const zoomLettersT = easeInOutCubic(progress(frame, betweenF - 24, 16));
+  const deskOverviewAlpha = 1 - zoomLettersT;
+  const letterCompareAlpha = zoomLettersT;
+
+  // Move 6: CORAL checkmark + 'Neat' on real-sleeve letter (teacher cross-fades to Pose 2 at seeingListF)
+  const neatT = easeOutCubic(progress(frame, markRealF - 4, 12));
+
+  // Move 7: CORAL circle + 'Redo' on identical look-alike letter
+  const redoT = easeOutCubic(progress(frame, Math.max(lookSheetF + 8, redoF - 14), 12));
+
+  // Pixel-identical SVG path for the borderline handwritten letter 'a'
+  // Slightly tilted oval with an imperfect top gap and slightly unsteady tail — genuinely between neat and messy
+  const BORDERLINE_LETTER_PATH =
+    "M 264,132 C 194,104 146,158 164,218 C 178,266 238,260 266,214 M 272,122 C 260,178 262,236 298,262";
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* ===================================================================== */}
+      {/* Moves 1..4: Desk overview (sheets + '?' tags + open Teacher's list)   */}
+      {/* ===================================================================== */}
+      {deskOverviewAlpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: deskOverviewAlpha }}>
+          {/* Student '?' badges cleanly separated beside the pencil sleeves; scale up & brighten on Move 4 */}
+          {[250, 586].map((cx, i) => (
+            <React.Fragment key={i}>
+              <Illustration
+                poses={[{ src: "pencil_sleeve.png", atFrame: 0 }]}
+                x={cx - 108}
+                y={130}
+                width={136}
+                height={102}
+                fullBleed
+              />
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: cx + 44,
+                  top: 146,
+                  width: 68,
+                  height: 68,
+                  borderRadius: 34,
+                  transform: `scale(${lerp(1, 1.28, darkBeatT).toFixed(3)})`,
+                  transformOrigin: "center center",
+                  backgroundColor: COLORS.bgDeep,
+                  backgroundImage:
+                    darkBeatT > 0.02
+                      ? `linear-gradient(0deg, rgba(248, 250, 252, ${(0.24 * darkBeatT).toFixed(3)}), rgba(248, 250, 252, ${(0.24 * darkBeatT).toFixed(3)}))`
+                      : undefined,
+                  border: `${lerp(3.5, 5, darkBeatT).toFixed(1)}px solid ${WHITE}`,
+                  boxShadow:
+                    darkBeatT > 0.02
+                      ? `0 0 ${Math.round(36 * darkBeatT)}px rgba(248, 250, 252, 0.80)`
+                      : undefined,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                }}
+              >
+                ?
+              </div>
+            </React.Fragment>
+          ))}
+
+          {/* Larger handwriting sheets with focus rings around borderline letters */}
+          <HandwritingSheet
+            x={98}
+            y={lerp(310, 276, deskZoomT)}
+            width={306}
+            height={460}
+            borderColor={coralHighlightT > 0.3 ? CORAL : BLUE}
+            focusRingOpacity={coralHighlightT * lerp(1, 0.5, darkBeatT)}
+          />
+          <HandwritingSheet
+            x={434}
+            y={lerp(310, 276, deskZoomT)}
+            width={306}
+            height={460}
+            borderColor={BLUE}
+            focusRingOpacity={coralHighlightT * lerp(1, 0.5, darkBeatT)}
+          />
+
+          {/* Open Teacher's list in center */}
+          <TeachersListCard
+            x={786}
+            y={lerp(340, 316, deskZoomT)}
+            width={404}
+            highlightReal={coralHighlightT * lerp(1, 0.4, darkBeatT)}
+          />
+
+          {/* Move 3: CORAL link line routed cleanly down the gap and beneath BOTH sheets (never crossing right sheet) */}
+          {linkT > 0.01 ? (
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{
+                position: "absolute",
+                inset: 0,
+                opacity: linkT * biasFocusDim,
+                pointerEvents: "none",
+              }}
+            >
+              <path
+                d="M 786,442 C 760,442 764,610 764,748 C 764,820 680,824 520,824 C 360,824 264,818 252,756"
+                fill="none"
+                stroke={CORAL}
+                strokeWidth={5.5}
+                strokeDasharray="14 10"
+                strokeLinecap="round"
+              />
+              <polygon points="251,742 238,766 266,764" fill={CORAL} />
+            </svg>
+          ) : null}
+
+          {/* Subtle bottom caption during Move 3 (generous padding below arrow, softens on Move 4) */}
+          <PillBadge
+            text="List can sway close calls"
+            x={560}
+            y={898}
+            centered
+            color={CORAL}
+            bgTint={CORAL_SOFT}
+            textColor={WHITE}
+            fontSize={40}
+            enterAtFrame={Math.max(0, pickedYesF - 4)}
+            opacity={deskOverviewAlpha * biasFocusDim}
+          />
+        </div>
+      ) : null}
+
+      {/* ===================================================================== */}
+      {/* Moves 5..7: Enlarged side-by-side identical borderline letters        */}
+      {/* ===================================================================== */}
+      {letterCompareAlpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: letterCompareAlpha }}>
+          {/* Compact open Teacher's list stays clearly visible in upper-left/center */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 96,
+              top: 62,
+              width: 1030,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              backgroundColor: COLORS.bgDeep,
+              border: `3px solid ${CORAL}`,
+              borderRadius: 18,
+              padding: "14px 28px",
+              boxSizing: "border-box",
+            }}
+          >
+            <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE }}>
+              Teacher&apos;s list:
+            </div>
+            <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: CORAL }}>
+              Real sleeve known
+            </div>
+          </div>
+
+          {/* Card 1: Real sleeve borderline letter -> CORAL checkmark + 'Neat' */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 96,
+              top: 196,
+              width: 492,
+              height: 554,
+              backgroundColor: "#F8FAFC",
+              border: `4px solid ${neatT > 0.2 ? CORAL : BLUE}`,
+              borderRadius: 22,
+              padding: "20px 24px",
+              boxSizing: "border-box",
+              boxShadow: "0 14px 32px rgba(0, 0, 0, 0.34)",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: "#1E293B",
+                textAlign: "center",
+                marginBottom: 12,
+              }}
+            >
+              Real sleeve
+            </div>
+            <svg width={440} height={390} viewBox="0 0 440 390">
+              {/* Notebook ruled guidelines */}
+              <line x1={18} y1={116} x2={422} y2={116} stroke="#93C5FD" strokeWidth={3} strokeDasharray="10 8" />
+              <line x1={18} y1={262} x2={422} y2={262} stroke="#60A5FA" strokeWidth={4} />
+              {/* Pixel-identical borderline letter */}
+              <path
+                d={BORDERLINE_LETTER_PATH}
+                fill="none"
+                stroke="#1E293B"
+                strokeWidth={14}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Move 6: CORAL checkmark on "mark the real sleeve letter neat" */}
+              {neatT > 0.01 ? (
+                <path
+                  d="M 306,120 L 340,156 L 408,74"
+                  fill="none"
+                  stroke={CORAL}
+                  strokeWidth={14}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  opacity={neatT}
+                />
+              ) : null}
+            </svg>
+          </div>
+
+          {/* Card 2: Look-alike pixel-identical borderline letter -> CORAL circle + 'Redo' */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 634,
+              top: 196,
+              width: 492,
+              height: 554,
+              backgroundColor: "#F8FAFC",
+              border: `4px solid ${redoT > 0.2 ? CORAL : TEAL}`,
+              borderRadius: 22,
+              padding: "20px 24px",
+              boxSizing: "border-box",
+              boxShadow: "0 14px 32px rgba(0, 0, 0, 0.34)",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: "#1E293B",
+                textAlign: "center",
+                marginBottom: 12,
+              }}
+            >
+              Look-alike
+            </div>
+            <svg width={440} height={390} viewBox="0 0 440 390">
+              {/* Identical notebook ruled guidelines */}
+              <line x1={18} y1={116} x2={422} y2={116} stroke="#93C5FD" strokeWidth={3} strokeDasharray="10 8" />
+              <line x1={18} y1={262} x2={422} y2={262} stroke="#60A5FA" strokeWidth={4} />
+              {/* Pixel-identical borderline letter */}
+              <path
+                d={BORDERLINE_LETTER_PATH}
+                fill="none"
+                stroke="#1E293B"
+                strokeWidth={14}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {/* Move 7: CORAL circle around the identical letter */}
+              {redoT > 0.01 ? (
+                <ellipse
+                  cx={226}
+                  cy={194}
+                  rx={112}
+                  ry={96}
+                  fill="none"
+                  stroke={CORAL}
+                  strokeWidth={11}
+                  opacity={redoT}
+                />
+              ) : null}
+            </svg>
+          </div>
+
+          {/* Shared label showing letters are identical before judgments land */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 96,
+              top: 900,
+              width: 1030,
+              textAlign: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: MUTED,
+            }}
+          >
+            Same borderline letter
+          </div>
+
+          {/* Move 6 & 7: Completed CORAL judgment badges cleanly below each card */}
+          <PillBadge
+            text="Neat"
+            x={342}
+            y={786}
+            centered
+            color={CORAL}
+            bgTint={CORAL_SOFT}
+            textColor={WHITE}
+            fontSize={46}
+            animateEnter={false}
+            opacity={neatT}
+          />
+          <PillBadge
+            text="Redo"
+            x={880}
+            y={786}
+            centered
+            color={CORAL}
+            bgTint={CORAL_SOFT}
+            textColor={WHITE}
+            fontSize={46}
+            animateEnter={false}
+            opacity={redoT}
+          />
+        </div>
+      ) : null}
+
+      {/* Right: g7b_teacher Pose 1 -> smooth cross-fade to Pose 2 on "Seeing the list" */}
+      <Illustration
+        poses={[
+          { src: "teacher_seated.png", atFrame: 0 },
+          { src: "teacher_leaning.png", atFrame: Math.max(1, seeingListF - 6) },
+        ]}
+        x={1216}
+        y={216}
+        width={616}
+        height={822}
+        fullBleed
+        crossFadeFrames={6}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_double_blind (16.475s = 494 frames)
+// Brand-new GREEN-accented fresh setup (never reuses graded sheets or old list).
+// Only spoken numbers #1 and #2 appear, right as "one" and "two" are spoken.
+// =============================================================================
+const s08_double_blind: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const freshF = at("fresh test"); // 1.50s (f=45)
+  const oneF = at("one"); // 3.02s (f=91)
+  const twoF = at("two"); // 3.40s (f=102)
+  const sealedF = at("stays sealed"); // 6.78s (f=203)
+  const studentBlindF = at("neither the student"); // 10.98s (f=329)
+  const scorerBlindF = at("scorer"); // 12.20s (f=366)
+  const doubleBlindF = at("double"); // 14.82s (f=445)
+
+  const sheetsIn = fadeIn(frame, Math.max(0, freshF - 14), 10);
+  // Spoken numbers #1 and #2 pop right as "one" and "two" are spoken
+  const num1In = fadeIn(frame, Math.max(0, oneF - 2), 5);
+  const num2In = fadeIn(frame, Math.max(0, twoF - 2), 5);
+
+  const sealGlowT = easeOutCubic(progress(frame, sealedF - 4, 12));
+  const scanProg =
+    frame >= sealedF && frame <= studentBlindF
+      ? progress(frame, sealedF, Math.max(20, studentBlindF - sealedF))
+      : -1;
+
+  const headingIn = fadeIn(frame, Math.max(0, doubleBlindF - 4), 10);
+  const studentCardIn = fadeIn(frame, Math.max(0, studentBlindF - 4), 10);
+  const scorerCardIn = fadeIn(frame, Math.max(0, scorerBlindF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Two brand-new ungraded handwriting sheets labeled '#1' and '#2' (no names) */}
+      <HandwritingSheet
+        x={112}
+        y={74}
+        width={396}
+        height={452}
+        borderColor={GREEN}
+        topTag="#1"
+        topTagColor={GREEN}
+        topTagOpacity={num1In}
+        scanLineProgress={scanProg}
+        opacity={sheetsIn}
+      />
+      <HandwritingSheet
+        x={546}
+        y={74}
+        width={396}
+        height={452}
+        borderColor={GREEN}
+        topTag="#2"
+        topTagColor={GREEN}
+        topTagOpacity={num2In}
+        scanLineProgress={scanProg}
+        opacity={sheetsIn}
+      />
+
+      {/* Already-closed GREEN sealed envelope from the very start */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1138,
+          top: 62,
+          width: 576,
+          height: 432,
+          borderRadius: 24,
+          boxShadow:
+            sealGlowT > 0.05
+              ? `0 0 ${Math.round(36 * sealGlowT)}px rgba(52, 211, 153, 0.36)`
+              : undefined,
+          border:
+            sealGlowT > 0.05
+              ? `3px solid rgba(52, 211, 153, ${(0.78 * sealGlowT).toFixed(3)})`
+              : "3px solid transparent",
+          boxSizing: "border-box",
+        }}
+      >
+        <Illustration
+          poses={[{ src: "sealed_envelope.png", atFrame: 0 }]}
+          x={0}
+          y={0}
+          width={570}
+          height={426}
+          fullBleed
+        />
+      </div>
+
+      <PillBadge
+        text="List sealed"
+        x={1426}
+        y={516}
+        centered
+        color={GREEN}
+        bgTint={GREEN_SOFT}
+        textColor={WHITE}
+        fontSize={42}
+        animateEnter={false}
+        pulse={pulseWave(frame, sealedF, 24)}
+      />
+
+      {/* Move 3: Crisp white heading 'Double-blind test' right as spoken */}
+      {headingIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 628,
+            textAlign: "center",
+            opacity: headingIn,
+            fontSize: 58,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Double-blind test
+        </div>
+      ) : null}
+
+      {/* Two GREEN-framed crossed-out 'knows' cards side by side: Students & Scorer */}
+      {[
+        { label: "Students", sub: "Do not know", x: 356, op: studentCardIn },
+        { label: "Scorer", sub: "Does not know", x: 1004, op: scorerCardIn },
+      ].map((item) =>
+        item.op > 0.005 ? (
+          <div
+            key={item.label}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: item.x,
+              top: 724,
+              width: 560,
+              height: 224,
+              opacity: item.op,
+              transform: `translateY(${lerp(12, 0, easeOutCubic(item.op))}px)`,
+              backgroundColor: COLORS.bgDeep,
+              backgroundImage: `linear-gradient(0deg, ${GREEN_SOFT}, ${GREEN_SOFT})`,
+              border: `3.5px solid ${GREEN}`,
+              borderRadius: 22,
+              padding: "24px 34px",
+              boxSizing: "border-box",
+              display: "flex",
+              alignItems: "center",
+              gap: 32,
+              boxShadow: "0 12px 28px rgba(0, 0, 0, 0.30)",
+            }}
+          >
+            {/* Clean crossed-out eye icon ("does not know") */}
+            <svg width={96} height={96} viewBox="0 0 96 96" style={{ flexShrink: 0 }}>
+              <circle
+                cx={48}
+                cy={48}
+                r={44}
+                fill="rgba(52, 211, 153, 0.14)"
+                stroke={GREEN}
+                strokeWidth={3.5}
+              />
+              <path
+                d="M 18,48 C 28,31 68,31 78,48 C 68,65 28,65 18,48 Z"
+                fill="none"
+                stroke={WHITE}
+                strokeWidth={4.5}
+                strokeLinejoin="round"
+              />
+              <circle cx={48} cy={48} r={10} fill={WHITE} />
+              <line
+                x1={22}
+                y1={74}
+                x2={74}
+                y2={22}
+                stroke={GREEN}
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+            </svg>
+            <div>
+              <div
+                style={{
+                  fontSize: 48,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                }}
+              >
+                {item.label}
+              </div>
+              <div
+                style={{
+                  marginTop: 8,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.semibold,
+                  color: GREEN,
+                  lineHeight: 1.2,
+                }}
+              >
+                {item.sub}
+              </div>
+            </div>
+          </div>
+        ) : null
+      )}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_close (27.975s = 839 frames)
+// Clean split-frame summary re-timed to updated s09_close audio (zero numerals).
+// =============================================================================
+const s09_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const personalF = at("personal story"); // 0.44s (f=13)
+  const chanceF = at("groups made by chance"); // 6.76s (f=203)
+  const lookAlikeF = at("matching look"); // 8.42s (f=253)
+  const sealedF = at("sealed list"); // 12.86s (f=386)
+  const diffF = at("makes a difference"); // 17.54s (f=526)
+  const oneCheckF = at("one fair test"); // 21.90s (f=657)
+  const trustF = at("fair blind tests"); // 25.06s (f=752)
+
+  // Move 1: Trophy + CORAL anecdote stack softly dims and shifts aside
+  const dimAnecdoteT = easeInOutCubic(progress(frame, personalF + 48, 28));
+  const leftOpacity = lerp(1, 0.36, dimAnecdoteT);
+  const leftShiftX = lerp(0, -18, dimAnecdoteT);
+
+  // Move 2: Three fair-test icons illuminate in exact spoken order
+  const row1In = fadeIn(frame, Math.max(0, chanceF - 4), 10);
+  const row2In = fadeIn(frame, Math.max(0, lookAlikeF - 4), 10);
+  const row3In = fadeIn(frame, Math.max(0, sealedF - 4), 10);
+
+  // Move 3: Vertical TEAL divider draws cleanly between left and right
+  const dividerT = easeOutCubic(progress(frame, diffF - 14, 16));
+
+  // Move 4: Clean white note 'One test is one check' + gentle steady trust glow
+  const noteIn = fadeIn(frame, Math.max(0, oneCheckF - 4), 10);
+  const trustPulse = pulseWave(frame, trustF, 28);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left side: Dimming trophy + CORAL anecdote stack */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          opacity: leftOpacity,
+          transform: `translateX(${leftShiftX}px)`,
+        }}
+      >
+        <PillBadge
+          text="Anecdote"
+          x={434}
+          y={94}
+          centered
+          color={CORAL}
+          bgTint={CORAL_SOFT}
+          fontSize={44}
+          animateEnter={false}
+        />
+
+        <Illustration
+          poses={[{ src: "trophy.png", atFrame: 0 }]}
+          x={274}
+          y={184}
+          width={320}
+          height={320}
+          fullBleed
+        />
+
+        <SocialPostCard
+          text="Felt sharper"
+          x={152}
+          y={678}
+          width={564}
+          fontSize={38}
+          showBandDot={false}
+          compact
+          opacity={0.76}
+        />
+        <SocialPostCard
+          text="Bracelet helped me win!"
+          x={132}
+          y={558}
+          width={604}
+          fontSize={40}
+          compact
+        />
+      </div>
+
+      {/* Move 3: Clean vertical TEAL divider */}
+      {dividerT > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 822,
+            top: 90,
+            width: 5,
+            height: Math.round(870 * dividerT),
+            borderRadius: 3,
+            backgroundColor: TEAL,
+            opacity: 0.9,
+          }}
+        />
+      ) : null}
+
+      {/* Right side heading 'Fair test' enters cleanly with first pillar */}
+      {row1In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 888,
+            top: 76,
+            width: 936,
+            opacity: row1In,
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+          }}
+        >
+          Fair test
+        </div>
+      ) : null}
+
+      {/* Pillar 1: TEAL Groups by chance */}
+      {row1In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 888,
+            top: 170,
+            width: 936,
+            height: 164,
+            opacity: row1In,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(row1In))}px)`,
+            backgroundColor: COLORS.bgDeep,
+            backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 20,
+            padding: "20px 32px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            gap: 28,
+            boxShadow:
+              trustPulse > 0.02
+                ? `0 0 ${Math.round(26 * trustPulse)}px rgba(46, 196, 182, 0.55)`
+                : "0 10px 26px rgba(0, 0, 0, 0.28)",
+          }}
+        >
+          {/* Crisp two-group split icon */}
+          <svg width={92} height={92} viewBox="0 0 92 92" style={{ flexShrink: 0 }}>
+            <rect x={6} y={16} width={34} height={60} rx={8} fill="none" stroke={TEAL} strokeWidth={4} />
+            <rect x={52} y={16} width={34} height={60} rx={8} fill="none" stroke={TEAL} strokeWidth={4} />
+            <circle cx={23} cy={36} r={6} fill={WHITE} />
+            <circle cx={23} cy={56} r={6} fill={WHITE} />
+            <circle cx={69} cy={36} r={6} fill={WHITE} />
+            <circle cx={69} cy={56} r={6} fill={WHITE} />
+          </svg>
+          <div style={{ fontSize: 48, fontWeight: FONT.weight.bold, color: WHITE }}>
+            Groups by chance
+          </div>
+        </div>
+      ) : null}
+
+      {/* Pillar 2: TEAL Look-alike */}
+      {row2In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 888,
+            top: 362,
+            width: 936,
+            height: 164,
+            opacity: row2In,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(row2In))}px)`,
+            backgroundColor: COLORS.bgDeep,
+            backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 20,
+            padding: "20px 32px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            gap: 28,
+            boxShadow:
+              trustPulse > 0.02
+                ? `0 0 ${Math.round(26 * trustPulse)}px rgba(46, 196, 182, 0.55)`
+                : "0 10px 26px rgba(0, 0, 0, 0.28)",
+          }}
+        >
+          {/* Crisp matching bands icon */}
+          <svg width={92} height={92} viewBox="0 0 92 92" style={{ flexShrink: 0 }}>
+            <ellipse cx={30} cy={46} rx={22} ry={13} fill="none" stroke={AMBER} strokeWidth={7} />
+            <ellipse cx={62} cy={46} rx={22} ry={13} fill="none" stroke={TEAL} strokeWidth={7} />
+          </svg>
+          <div style={{ fontSize: 48, fontWeight: FONT.weight.bold, color: WHITE }}>
+            Look-alike
+          </div>
+        </div>
+      ) : null}
+
+      {/* Pillar 3: GREEN Sealed list / double-blind */}
+      {row3In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 888,
+            top: 554,
+            width: 936,
+            height: 164,
+            opacity: row3In,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(row3In))}px)`,
+            backgroundColor: COLORS.bgDeep,
+            backgroundImage: `linear-gradient(0deg, ${GREEN_SOFT}, ${GREEN_SOFT})`,
+            border: `3.5px solid ${GREEN}`,
+            borderRadius: 20,
+            padding: "20px 32px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            gap: 28,
+            boxShadow:
+              trustPulse > 0.02
+                ? `0 0 ${Math.round(26 * trustPulse)}px rgba(52, 211, 153, 0.55)`
+                : "0 10px 26px rgba(0, 0, 0, 0.28)",
+          }}
+        >
+          {/* Crisp sealed-envelope icon */}
+          <svg width={92} height={92} viewBox="0 0 92 92" style={{ flexShrink: 0 }}>
+            <rect x={8} y={20} width={76} height={52} rx={8} fill="#F8FAFC" stroke={GREEN} strokeWidth={4} />
+            <polyline points="10,22 46,50 82,22" fill="none" stroke="#94A3B8" strokeWidth={3.5} />
+            <circle cx={46} cy={49} r={11} fill={GREEN} />
+          </svg>
+          <div style={{ fontSize: 46, fontWeight: FONT.weight.bold, color: WHITE }}>
+            Sealed list / double-blind
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 4: Crisp white note beneath the three icons */}
+      {noteIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 888,
+            top: 768,
+            width: 936,
+            opacity: noteIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(noteIn))}px)`,
+            backgroundColor: COLORS.bgDeep,
+            border: `3px solid rgba(248, 250, 252, 0.72)`,
+            borderRadius: 18,
+            padding: "22px 32px",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          One test is one check
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_end_card (9.00s = 270 frames — SILENT, NO countdown ring)
+// 0.0..3.0s: Centered take-home line alone.
+// 3.0..9.0s (6.0s steady): Take-home line at top + 4-rung ladder strip with
+// Middle school highlighted in TEAL and tagged 'this level' (above y=980).
+// =============================================================================
+const s10_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        dividerAccent="teal"
+        hereBadge={true}
+        headlineFontSize={52}
+        initialHeadlineY={406}
+        revealStripAtFrame={90}
+        startLiftAtReveal={true}
+        stripTop={234}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02_anecdote,
+  s03_chance_placebo,
+  s04_expectations,
+  s05_sleeve_setup,
+  s06a_hold_prompt,
+  s06b_hold_ring,
+  s07_payoff_close_calls,
+  s08_double_blind,
+  s09_close,
+  s10_end_card,
+};

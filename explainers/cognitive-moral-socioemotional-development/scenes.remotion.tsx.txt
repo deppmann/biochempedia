@@ -1,0 +1,1134 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  EndCard,
+  FONT,
+  FRAME,
+  Img,
+  SceneFrame,
+  easeInOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+const white = "#F8FAFC",
+  teal = "#2DD4BF",
+  gold = "#F4B942";
+const blue = "#60A5FA",
+  violet = "#9B7EDE",
+  gray = "#94A3B8";
+const { bg, bgDeep, border } = COLORS;
+const MUTED = COLORS.inkMuted;
+const move = (f: number, start: number, length: number) => easeInOutCubic(progress(f, start, length));
+const pulse = (f: number, start: number, length = 30) => Math.sin(Math.PI * progress(f, start, length));
+
+const Layer: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <svg width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }}>
+    {children}
+  </svg>
+);
+
+// Coordinates for copy specify the optical center, independent of line length.
+const Text: React.FC<{
+  x?: number;
+  y: number;
+  size?: number;
+  color?: string;
+  opacity?: number;
+  left?: boolean;
+  weight?: number;
+  children: React.ReactNode;
+}> = ({ x = 960, y, size = 48, color = white, opacity = 1, left, weight = 700, children }) =>
+  opacity <= 0 ? null : (
+    <text
+      x={x}
+      y={y + size * 0.34}
+      textAnchor={left ? "start" : "middle"}
+      fontSize={size}
+      fontWeight={weight}
+      fill={color}
+      opacity={opacity}
+    >
+      {children}
+    </text>
+  );
+
+const Tag: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h?: number;
+  color: string;
+  opacity?: number;
+  size?: number;
+  solid?: boolean;
+  children: React.ReactNode;
+}> = ({ x, y, w, h = 78, color, opacity = 1, size = 42, solid, children }) => (
+  <g opacity={opacity}>
+    <rect
+      x={x - w / 2}
+      y={y - h / 2}
+      width={w}
+      height={h}
+      rx={h / 2}
+      fill={solid ? color : bgDeep}
+      stroke={color}
+      strokeWidth={3}
+    />
+    <Text x={x} y={y} size={size} color={solid ? bgDeep : color}>
+      {children}
+    </Text>
+  </g>
+);
+
+const Art: React.FC<{
+  file: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity?: number;
+}> = ({ file, x, y, w, h, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  return opacity <= 0 ? null : (
+    <Img
+      src={mediaSrc(file + ".png")!}
+      style={{ position: "absolute", left: x, top: y, width: w, height: h, opacity }}
+    />
+  );
+};
+
+// The mat's visible bounds sit in the bottom 38% of the transparent PNG.
+const Nursery: React.FC<{ cut: number; slide?: number; compact?: number }> = ({
+  cut,
+  slide = 1,
+  compact = 0,
+}) => {
+  const mix = (a: number, b: number) => lerp(a, b, compact);
+  const height = mix(756, 623),
+    cloth = mix(718, 465);
+  return (
+    <>
+      <Art file="nursery_mat" x={mix(69, 80)} y={mix(155, 414)} w={mix(1810, 941)} h={mix(932, 543)} />
+      <Art
+        file="col1_infant_a"
+        x={mix(94, 68)}
+        y={mix(139, 207)}
+        w={(height * 1184) / 1328}
+        h={height}
+      />
+      {slide < 1 && (
+        <Art
+          file="wooden_duck"
+          x={lerp(670, 1188, slide)}
+          y={544 - 37 * move(slide, 0.32, 0.51)}
+          w={436}
+          h={(436 * 2) / 3}
+        />
+      )}
+      <Art
+        file="linen_napkin"
+        x={mix(1060, 549)}
+        y={mix(438, 558)}
+        w={cloth}
+        h={(cloth * 2) / 3}
+        opacity={cut === 1 ? 0 : 1}
+      />
+      <Art
+        file="linen_napkin_cutaway"
+        x={mix(1060, 549)}
+        y={mix(438, 558)}
+        w={cloth}
+        h={(cloth * 2) / 3}
+        opacity={cut}
+      />
+    </>
+  );
+};
+
+const Actions: React.FC<{
+  x: number;
+  y: number;
+  scale?: number;
+  lift?: number;
+  grab?: number;
+  bracket?: number;
+  term?: number;
+  opacity?: number;
+}> = ({ x, y, scale = 1, lift = 0, grab = 0, bracket = 0, term = 0, opacity = 1 }) => {
+  const icon = (dx: number, file: string, beat: number) => {
+    const w = scale * 184 * (1 + 0.16 * beat);
+    return <Art file={file} x={x + dx * scale - w / 2} y={y - w / 2} w={w} h={w} opacity={opacity} />;
+  };
+  return (
+    <>
+      {icon(-139, "icon_lift_cover", lift)}
+      {icon(139, "icon_grab_toy", grab)}
+      <Layer>
+        <g transform={`translate(${x} ${y}) scale(${scale})`} opacity={opacity}>
+          <path
+            d="M-36 0 H32 M10 -20 L32 0 L10 20"
+            fill="none"
+            stroke={gold}
+            strokeWidth={9}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M-207 -134 H-260 V134 H-207 M207 -134 H260 V134 H207"
+            stroke={gold}
+            strokeWidth={9}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+            opacity={bracket}
+          />
+        </g>
+        <Text
+          x={x}
+          y={y + 202 * scale}
+          size={scale < 0.75 ? 44 : 52}
+          color={gold}
+          opacity={term * opacity}
+        >
+          Task demands
+        </Text>
+      </Layer>
+    </>
+  );
+};
+
+const Example: React.FC = () => (
+  <Text x={112} y={86} left size={38} color={gray} weight={600}>
+    Made-up example
+  </Text>
+);
+const Permanence: React.FC<{ opacity?: number }> = ({ opacity }) => (
+  <Text x={1418} y={463} size={56} color={teal} opacity={opacity}>
+    Object permanence
+  </Text>
+);
+
+const s01_question_and_topic: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const slide = move(f, at("does not"), 55);
+  const ask = at("reaching task"),
+    title = at("violation of expectation");
+  return (
+    <SceneFrame>
+      <Nursery cut={0} slide={slide} />
+      <Actions x={1415} y={365} opacity={fadeIn(f, ask, 14) * fadeOut(f, title, 9)} />
+      <Layer>
+        <Example />
+        <Text x={1200} y={189} size={56} opacity={fadeIn(f, at("too hard"), 12)}>
+          Missing knowledge, or a hard task?
+        </Text>
+        <Text x={1200} y={98} size={77} opacity={fadeIn(f, title, 12)}>
+          Violation of Expectation
+        </Text>
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+const s02_object_permanence: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const year = at("1954"),
+    name = at("Piaget"),
+    lift = at("lifting"),
+    grab = at("grabbing");
+  return (
+    <SceneFrame>
+      <Nursery cut={move(f, at("hidden"), 28)} />
+      <Actions x={1415} y={277} opacity={fadeIn(f, lift)} lift={pulse(f, lift)} grab={pulse(f, grab)} />
+      <Layer>
+        <Example />
+        <Permanence opacity={fadeIn(f, at("object permanence"))} />
+        <Text x={116} left y={983} size={41} color={gray} opacity={fadeIn(f, name + 7, 6)}>
+          Piaget,
+        </Text>
+        <Text
+          x={lerp(116, 264, move(f, name, 7))}
+          left
+          y={983}
+          size={41}
+          color={gray}
+          opacity={fadeIn(f, year, 6)}
+        >
+          1954
+        </Text>
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+const s03_task_demands: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const shift = move(f, at("Lifting"), 40);
+  return (
+    <SceneFrame>
+      <Nursery cut={1} />
+      <Actions
+        x={lerp(1415, 865, shift)}
+        y={lerp(277, 363, shift)}
+        scale={lerp(1, 0.84, shift)}
+        grab={pulse(f, at("grabbing"))}
+        bracket={move(f, at("extra"), 19)}
+        term={fadeIn(f, at("task demands"))}
+      />
+      <Layer>
+        <Example />
+        <Permanence />
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+// A single oblique projection serves both the experiment and all comparisons.
+// The upper near corner of the remembered box sets the stopping angle.
+const STOP = 90 + (Math.atan2(69, 148) * 180) / Math.PI;
+const point = (angle: number, r = 300) => {
+  const a = (angle * Math.PI) / 180;
+  return [-r * Math.cos(a), -r * Math.sin(a)];
+};
+const swing = (elapsed: number, period: number, max = 180) => {
+  const phase = (Math.max(0, elapsed) % period) / period;
+  return max * (move(phase, 0, 0.4) - move(phase, 0.51, 0.4));
+};
+
+type BridgeProps = {
+  x: number;
+  y: number;
+  r: number;
+  angle: number;
+  arc?: number;
+  highlight?: number;
+  ink?: string;
+  box?: number;
+  memory?: number;
+  drop?: number;
+  empty?: number;
+  opacity?: number;
+};
+const Bridge: React.FC<BridgeProps> = ({
+  x,
+  y,
+  r,
+  angle,
+  arc = angle,
+  highlight = 0,
+  ink = blue,
+  box = 0,
+  memory = 0,
+  drop = 0,
+  empty = 0,
+  opacity = 1,
+}) => {
+  const [u, v] = point(angle),
+    [a, b] = point(arc, 328);
+  const dx = 9 * Math.sin((angle * Math.PI) / 180),
+    dy = -9 * Math.cos((angle * Math.PI) / 180);
+  return (
+    <g transform={`translate(${x} ${y}) scale(${r / 300})`} opacity={opacity}>
+      <g strokeLinejoin="round" strokeLinecap="round">
+        {/* Table, with its near edge parallel to the plane of rotation. */}
+        <path d="M-351 20 H333 L452 -44 H-232 Z" fill="#536278" />
+        <path d="M-351 20 H333 V42 H-351 Z" fill="#414C60" />
+        <path d="M333 20 L452 -44 V-22 L333 42Z" fill="#344157" />
+        <path d="M-350 20 H333 L451 -44" stroke="#8999AF" strokeWidth={4} fill="none" />
+        <path d="M61 -6 H283 L345 -39 H123 Z" fill={blue} opacity={empty} />
+        {arc > 0.1 && (
+          <path
+            d={`M-328 0 A328 328 0 0 1 ${a} ${b}`}
+            stroke={ink}
+            strokeWidth={9 + 14 * highlight}
+            fill="none"
+            opacity={0.9 + 0.1 * highlight}
+          />
+        )}
+        {box > 0 && (
+          <g transform={`translate(0 ${-drop * 198})`} opacity={box}>
+            <path d="M69 0 V-148 H208 V0Z" fill={teal} />
+            <path d="M69 -148 L132 -182 H271 L208 -148Z" fill="#85F2DC" />
+            <path d="M208 0 V-148 L271 -182 V-34Z" fill="#15968E" />
+          </g>
+        )}
+        {memory > 0 && (
+          <path
+            d="M69 0 V-148 H208 V0Z M69 -148 L132 -182 H271
+        V-34 L208 0 M208 -148 L271 -182"
+            stroke={teal}
+            strokeWidth={7}
+            strokeDasharray="14 13"
+            opacity={memory}
+            fill="none"
+          />
+        )}
+        {/* Constant thickness, rigid panel. The pin stays fixed on the table. */}
+        <path
+          d={`M0 0 L76 -40 L${u + 76} ${v - 40} L${u} ${v} Z`}
+          fill={blue}
+          stroke="#94C8FF"
+          strokeWidth={4}
+        />
+        <path d={`M${u} ${v} l76 -40`} stroke="#C1E1FF" strokeWidth={10} />
+        <path
+          d={`M${-dx} ${-dy} L${u - dx} ${v - dy} L${u + dx} ${v + dy} L${dx} ${dy} Z`}
+          fill="#337DD5"
+          stroke="#ADD8FF"
+          strokeWidth={4}
+        />
+        <circle r={21} fill={bgDeep} stroke="#A2CCF8" strokeWidth={5} />
+        <circle r={8} fill={blue} />
+      </g>
+    </g>
+  );
+};
+
+const Schematic: React.FC<{ x?: number; y?: number }> = ({ x = 112, y = 980 }) => (
+  <Text left x={x} y={y} color={gray} size={38} weight={500}>
+    Schematic
+  </Text>
+);
+
+const s04_drawbridge_setup: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const topic = at("violation"),
+    year = at("1987"),
+    watching = at("Babies watched");
+  const repeat = at("repeated"),
+    degree = at("180"),
+    away = at("looked less");
+  const next = at("Next"),
+    place = at("solid box"),
+    rise = at("rising screen");
+  const possible = at("possible stop"),
+    stop = at("screen seemed");
+  const impossible = at("impossible sweep"),
+    pass = at("screen appeared");
+  const turn = move(f, away, 8) * (1 - move(f, next, 8));
+  const practice = move(f, repeat, degree - repeat + 6) * fadeOut(f, next, 9);
+  const up = move(f, rise, 40),
+    hidden = move(f, rise + 22, 14);
+  const split = move(f, possible, 24);
+  const rotation = f < next ? swing(f - repeat, (next - repeat) / 2) : up * 90;
+  const table = fadeIn(f, at("remove reaching"), 27);
+  const partial = lerp(90, STOP, move(f, stop, 43));
+  const sweep = lerp(90, 180, move(f, pass, 53));
+  return (
+    <SceneFrame>
+      <Art file="col1_infant_b" x={111} y={204} w={613} h={688} opacity={1 - turn} />
+      <Art file="col1_infant_c" x={111} y={204} w={613} h={688} opacity={turn} />
+      <Layer>
+        <Text x={110} left y={97} size={41} weight={600} color={gray} opacity={fadeIn(f, year, 7)}>
+          Baillargeon, 1987
+        </Text>
+        <Text x={1210} y={127} size={67} color={teal} opacity={fadeIn(f, topic) * fadeOut(f, watching)}>
+          Violation of expectation
+        </Text>
+        <Text x={1210} y={155} size={66} opacity={fadeIn(f, degree, 6) * fadeOut(f, next)}>
+          180 degrees
+        </Text>
+        <g opacity={turn}>
+          <path
+            d="M254 363 L124 316"
+            stroke={blue}
+            strokeWidth={7}
+            strokeDasharray="14 15"
+            strokeLinecap="round"
+          />
+          <path
+            d="M152 304 L110 311 L137 344"
+            fill="none"
+            stroke={blue}
+            strokeWidth={8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+        <Bridge
+          x={lerp(1190, 918, split)}
+          y={lerp(lerp(637, 785, move(f, watching, 42)), 716, split)}
+          r={lerp(398, 208, split)}
+          angle={f < possible ? rotation : partial}
+          arc={f < next ? 180 * practice : f < possible ? 90 * up : partial}
+          opacity={table}
+          box={fadeIn(f, place) * (1 - hidden)}
+          memory={hidden * 0.83}
+          drop={1 - move(f, place, 30)}
+        />
+        <Text x={950} y={291} color={blue} size={49} opacity={fadeIn(f, possible + 5, 12)}>
+          Possible stop
+        </Text>
+        <Bridge
+          x={1502}
+          y={716}
+          r={208}
+          angle={sweep}
+          ink={gold}
+          opacity={fadeIn(f, impossible, 12)}
+          memory={0.83}
+        />
+        <Text x={1535} y={291} color={gold} size={46} opacity={fadeIn(f, impossible)}>
+          Impossible full sweep
+        </Text>
+        <Schematic />
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+// The two records deliberately have no quantitative scale. The only numbers
+// are reported sample sizes, experiment identifiers and the recorded mean age.
+const RecordFrames: React.FC<{ top: number; opacity?: number }> = ({ top, opacity = 1 }) => (
+  <g opacity={opacity}>
+    {[100, 970].map((x) => (
+      <rect
+        key={x}
+        x={x}
+        y={top}
+        width={850}
+        height={1005 - top}
+        rx={28}
+        stroke={border}
+        strokeWidth={3}
+        fill={bgDeep}
+      />
+    ))}
+  </g>
+);
+
+const BoxRecord: React.FC<{
+  top: number;
+  count?: boolean;
+  heading?: number;
+  cards?: number;
+  result?: number;
+  motion?: number;
+  dim?: number;
+}> = ({ top, count = false, heading = 1, cards = 1, result = 1, motion = 1, dim = 1 }) => {
+  const height = 1005 - top;
+  return (
+    <g opacity={dim}>
+      <Text x={525} y={top + 64} size={count ? 49 : 55} color={teal} opacity={heading}>
+        {count ? "With hidden box (12 infants)" : "With hidden box"}
+      </Text>
+      {[false, true].map((full) => {
+        const ink = full ? gold : blue;
+        const h = (height - 185) / 2,
+          y = top + 128 + (full ? h + 23 : 0);
+        const r = Math.min(112, (h - 46) / 1.33);
+        return (
+          <g key={String(full)} opacity={cards}>
+            <rect
+              x={128}
+              y={y}
+              width={794}
+              height={h}
+              rx={21}
+              fill={full && result > 0 ? "#3A3430" : bg}
+              stroke={full && result > 0 ? gold : border}
+              strokeWidth={3}
+            />
+            <Bridge
+              x={286}
+              y={y + h / 2 + r * 0.48}
+              r={r}
+              memory={0.85}
+              angle={(full ? 180 : STOP) * motion}
+              ink={ink}
+            />
+            <Text x={674} y={y + h / 2 - 37} color={ink} size={full ? 42 : 47}>
+              {full ? "Impossible full sweep" : "Possible stop"}
+            </Text>
+            <Text
+              x={674}
+              y={y + h / 2 + 36}
+              size={full ? 57 : 51}
+              opacity={result}
+              color={full ? gold : white}
+            >
+              {full ? "Clearly longer" : "Shorter"}
+            </Text>
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
+const s05_exp1_with_box: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const number = at("1"),
+    infants = at("24"),
+    age = at("four and a half");
+  const split = at("split"),
+    groups = at("two groups"),
+    each = at("12");
+  const withBox = at("hidden box"),
+    longer = at("longer"),
+    full = at("impossible");
+  const t = move(f, split, 29);
+  const preview = fadeOut(f, split, 9);
+  const banner = f < number ? "Experiment" : f < infants ? "Experiment 1" : "Experiment 1: 24 infants";
+  return (
+    <SceneFrame>
+      <Layer>
+        <g opacity={preview}>
+          <Bridge x={586} y={831} r={237} angle={STOP * move(f, number, 57)} memory={0.82} />
+          <Bridge x={1264} y={831} r={237} angle={180 * move(f, number, 74)} ink={gold} memory={0.82} />
+          <Text x={619} y={935} size={46} color={blue}>
+            Possible stop
+          </Text>
+          <Text x={1297} y={935} size={46} color={gold}>
+            Impossible full sweep
+          </Text>
+        </g>
+        <Text y={lerp(217, 102, t)} size={lerp(98, 69, t)}>
+          {banner}
+        </Text>
+        <Text y={lerp(359, 186, t)} size={lerp(64, 49, t)} weight={500} opacity={fadeIn(f, age, 6)}>
+          Average age: 4.5 months
+        </Text>
+        <Text y={lerp(477, 269, t)} size={54} opacity={fadeIn(f, split + 10)}>
+          Average looking time
+        </Text>
+        <path
+          d="M960 309 V332 H525 V365 M960 332 H1395 V365"
+          stroke={gray}
+          fill="none"
+          strokeWidth={5}
+          opacity={fadeIn(f, groups, 10)}
+        />
+        <RecordFrames top={365} opacity={fadeIn(f, groups, 14)} />
+        {f >= each && f < withBox && (
+          <Text x={525} y={429} size={49} color={teal}>
+            12 infants
+          </Text>
+        )}
+        <BoxRecord
+          top={365}
+          count
+          heading={f >= withBox ? 1 : 0}
+          cards={fadeIn(f, withBox, 12)}
+          motion={move(f, withBox, full - withBox + 16)}
+          result={fadeIn(f, longer, 15)}
+        />
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+type ControlProps = {
+  count: boolean;
+  named?: boolean;
+  visible?: number;
+  emphasis?: number;
+  hold?: boolean;
+  first?: number;
+  second?: number;
+  rival?: number;
+  selected?: number;
+  prediction?: number;
+  link?: number;
+  result?: number;
+  verdict?: number;
+  dimFirst?: number;
+};
+const Controls: React.FC<ControlProps> = ({
+  count,
+  named = true,
+  visible = 1,
+  hold = false,
+  emphasis = 0,
+  first = 1,
+  second = 1,
+  rival = 0,
+  selected = 0,
+  prediction = 0,
+  link = 0,
+  result = 0,
+  verdict = 0,
+  dimFirst = 0,
+}) => {
+  const { globalFrame, timeline } = useScene();
+  // Keep both screens in phase across prompt, silent choice and payoff.
+  const origin = timeline.scenes.find((s) => s.id === "s06_control_prompt")!.startFrame;
+  const clock = globalFrame - origin;
+  return (
+    <SceneFrame>
+      <Layer>
+        <Text y={100} size={65}>
+          Average looking time
+        </Text>
+        <RecordFrames top={185} />
+        <BoxRecord top={185} dim={0.83 + 0.17 * verdict} />
+        <Text x={1395} y={249} size={count && named ? 45 : 54} color={blue}>
+          {named
+            ? count
+              ? "No-box control group (12 infants)"
+              : "No-box control group"
+            : count
+              ? "12 infants"
+              : ""}
+        </Text>
+        {[true, false].map((full) => {
+          const x = full ? 1191 : 1597;
+          const end = full ? 180 : STOP;
+          return (
+            <g key={String(full)} opacity={visible}>
+              <Bridge
+                x={x - 19}
+                y={520}
+                r={143}
+                angle={swing(clock, 109, end)}
+                arc={end}
+                empty={emphasis}
+              />
+              <Text x={x} y={604} size={44}>
+                {full ? "Full swing" : "Short stop"}
+              </Text>
+            </g>
+          );
+        })}
+        <Tag
+          x={1191}
+          y={742}
+          w={383}
+          size={39}
+          color={rival > 0.1 ? violet : white}
+          opacity={first * (1 - dimFirst * 0.58)}
+          solid={rival > 0.45}
+        >
+          The full swing
+        </Tag>
+        <Tag
+          x={1597}
+          y={742}
+          w={383}
+          size={39}
+          color={selected > 0.1 ? blue : white}
+          opacity={second}
+          solid={selected > 0.45}
+        >
+          No clear difference
+        </Tag>
+        <Text x={1395} y={884} size={44} color={violet} opacity={prediction}>
+          Rival big-motion prediction
+        </Text>
+        <g opacity={link}>
+          <path
+            d="M1100 884 H1045 M998 884 H956 M980 867 L956 884 L980 901"
+            stroke={violet}
+            strokeWidth={5}
+            fill="none"
+            strokeLinecap="round"
+          />
+          <Text x={1021} y={879} color={violet} size={60}>
+            ?
+          </Text>
+        </g>
+        <g opacity={result}>
+          <path
+            d="M1191 652 V681 H1597 V652 M1395 681 V716"
+            fill="none"
+            stroke={blue}
+            strokeWidth={5}
+            strokeLinejoin="round"
+          />
+          <rect
+            x={1012}
+            y={716}
+            width={766}
+            height={114}
+            rx={19}
+            stroke={blue}
+            strokeWidth={4}
+            fill="#293E58"
+          />
+          <Text x={1395} y={773} size={57} color={blue}>
+            No clear preference
+          </Text>
+        </g>
+        <Tag x={1395} y={918} w={776} h={80} size={42} color={teal} opacity={verdict}>
+          Motion preference got less support
+        </Tag>
+      </Layer>
+      {hold && <CountdownRing size={128} x={1331} y={835} strokeWidth={9} color={white} />}
+    </SceneFrame>
+  );
+};
+
+const s06_control_prompt: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const headcount = at("12"),
+    motions = at("same two motions"),
+    control = at("control group");
+  const bigger = at("bigger swing"),
+    gone = at("gone");
+  const full = at("full swing"),
+    neither = at("no clear difference"),
+    picked = at("Pick one", { end: true });
+  return (
+    <Controls
+      count={f >= headcount && f < picked}
+      named={f >= control}
+      visible={fadeIn(f, motions, 15)}
+      emphasis={pulse(f, bigger, 66) + pulse(f, gone, 43)}
+      first={fadeIn(f, full)}
+      second={fadeIn(f, neither)}
+    />
+  );
+};
+
+const s07_hold_silent: React.FC = () => {
+  return <Controls count={false} hold />;
+};
+
+const s08_control_payoff: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const full = at("full swing"),
+    rival = at("motion preference"),
+    ifToo = at("favored");
+  const explain = at("motion alone"),
+    end = at("longer looking", { end: true });
+  const neither = at("no clear difference"),
+    count = at("12"),
+    clear = at("actually showed");
+  const result = at("no clear preference"),
+    verdict = at("box was gone");
+  const pills = fadeOut(f, clear, 14);
+  return (
+    <Controls
+      count={f >= count}
+      first={pills}
+      second={pills}
+      rival={fadeIn(f, full) * fadeOut(f, end)}
+      dimFirst={fadeIn(f, end)}
+      prediction={fadeIn(f, rival) * fadeOut(f, end)}
+      link={fadeIn(f, ifToo) * fadeOut(f, end) * (0.68 + 0.32 * pulse(f, explain, 45))}
+      selected={fadeIn(f, neither)}
+      result={fadeIn(f, result)}
+      verdict={fadeIn(f, verdict)}
+    />
+  );
+};
+
+const s09_exp2_limit: React.FC = () => {
+  const { frame: f, at } = useScene();
+  // The supplied aligner writes the spoken “two” as “too”.
+  const number = at("too"),
+    sample = at("40"),
+    whole = at("no clear overall");
+  const split = at("In an", { offsetSec: -0.02 }),
+    only = at("only babies"),
+    favored = at("favored");
+  const title =
+    f < number ? "Experiment" : f < sample ? "Experiment 2" : "Experiment 2: 40 younger infants";
+  return (
+    <SceneFrame>
+      <Layer>
+        <Text y={114} size={76}>
+          {title}
+        </Text>
+        <rect
+          x={184}
+          y={221}
+          width={1552}
+          height={770}
+          rx={32}
+          fill={bgDeep}
+          stroke={border}
+          strokeWidth={3}
+        />
+        {[false, true].map((full) => {
+          const x = full ? 1314 : 606;
+          const angle = (full ? 180 : STOP) * move(f, number, 68);
+          return (
+            <g key={String(full)}>
+              <Bridge
+                x={x - 35}
+                y={499}
+                r={216}
+                angle={angle}
+                memory={0.75}
+                ink={full ? gold : blue}
+                highlight={full ? pulse(f, favored, 30) : 0}
+              />
+              <Text x={x} y={586} size={48}>
+                {full ? "Impossible full sweep" : "Possible stop"}
+              </Text>
+            </g>
+          );
+        })}
+        <g opacity={fadeIn(f, whole, 14)}>
+          <rect
+            x={260}
+            y={647}
+            width={1400}
+            height={125}
+            rx={22}
+            fill="#293E58"
+            stroke={blue}
+            strokeWidth={3}
+          />
+          <Text y={709} size={66}>
+            Whole group: no clear preference
+          </Text>
+        </g>
+        <Text y={841} size={42} color={MUTED} weight={600} opacity={fadeIn(f + 1, split, 6)}>
+          With the box, who watched the full sweep longer?
+        </Text>
+        <Text y={916} size={42} color={MUTED} weight={600} opacity={fadeIn(f + 1, only, 6)}>
+          Only babies who soon spent less time watching the same swing repeat.
+        </Text>
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+const Gaze: React.FC<{ x: number; y: number; strength: number; color: string }> = ({
+  x,
+  y,
+  strength,
+  color,
+}) => (
+  <g transform={`translate(${x} ${y})`} opacity={0.23 + 0.77 * strength}>
+    <path
+      d={`M-148 0 h${60 + 210 * strength} m-20 -18 l20 18 l-20 18`}
+      stroke={color}
+      strokeWidth={8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      fill="none"
+    />
+  </g>
+);
+
+const s10_perceptual_novelty: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const mixed = at("mixed results"),
+    example = at("After watching");
+  const repeat = at("repeat"),
+    different = at("different"),
+    feature = at("new or different");
+  const term = at("perceptual novelty"),
+    gaze = at("baby's gaze");
+  const clear = at("gaze", { end: true, offsetSec: 0.6 }),
+    motion = at("The motion", { offsetSec: -0.02 }),
+    surprise = at("surprise about"),
+    outcome = at("longer looking");
+  const source = fadeOut(f, example - 9, 8);
+  const pair = move(f, example, 22);
+  const changed = fadeIn(f, different, 12),
+    shrink = move(f, repeat, 57);
+  const arc = move(f, different, 30);
+  const y = lerp(848, 694, pair);
+  const r = lerp(374, 266, pair);
+  const x = lerp(960, 533, pair);
+  return (
+    <SceneFrame>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          right: FRAME.safeMarginX,
+          top: 970,
+          fontSize: FONT.size.label,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          opacity: 0.78 * source,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Cashon &amp; Cohen
+      </div>
+      <Layer>
+        <Tag
+          x={960}
+          y={218}
+          w={883}
+          h={92}
+          size={51}
+          color={gray}
+          opacity={fadeIn(f, mixed) * source}
+        >
+          Later tests gave mixed results
+        </Tag>
+        <g opacity={fadeOut(f, clear, motion - clear - 1)}>
+          <Text y={200} size={49} color={gray} opacity={move(f, example + 8, 12)}>
+            Illustration: alternative explanation
+          </Text>
+          <Text x={533} y={310} size={51} opacity={pair}>
+            Repeated swings
+          </Text>
+          <Bridge x={x - r * 0.15} y={y} r={r} angle={swing(f, 97)} arc={180} />
+          <g opacity={pair}>
+            <Gaze x={533} y={809} strength={1 - shrink} color={blue} />
+            <Text x={533} y={893} size={49} color={blue} opacity={shrink}>
+              Looking drops
+            </Text>
+          </g>
+          <g opacity={changed}>
+            <Text x={1387} y={310} size={51}>
+              Different possible swing
+            </Text>
+            <Bridge
+              x={1387 - r * 0.15}
+              y={y}
+              r={r}
+              angle={swing(f - different, 97, 84)}
+              arc={84 * arc}
+              ink={violet}
+            />
+            <Gaze x={1387} y={809} strength={move(f, different + 15, 13)} color={violet} />
+            <Text x={1387} y={893} size={49} color={violet} opacity={arc}>
+              Gaze returns
+            </Text>
+            <Text x={1387} y={976} size={57} color={violet} opacity={fadeIn(f, term)}>
+              Perceptual novelty
+            </Text>
+            <g
+              transform={`translate(${1387 - r * 0.15} ${y}) scale(${r / 300})`}
+              opacity={pulse(f, feature, 43) + pulse(f, gaze, 38)}
+            >
+              <path
+                d="M-328 0 A328 328 0 0 1 -34 -326"
+                stroke={violet}
+                strokeWidth={18}
+                fill="none"
+                strokeLinecap="round"
+              />
+            </g>
+          </g>
+          <Schematic />
+        </g>
+        {[
+          { cue: motion, x: 533, color: violet, question: "The motion itself?", direction: 1 },
+          { cue: surprise, x: 1387, color: teal, question: "Surprise about the box?", direction: -1 },
+        ].map(({ cue, x, color, question, direction }) => (
+          <g key={question} opacity={fadeIn(f + 1, cue, 8)}>
+            <Text x={x} y={371} size={54} color={color}>
+              {question}
+            </Text>
+            <g
+              transform={`translate(${x} 433) scale(${direction} 1)`}
+              stroke={color}
+              strokeWidth={8}
+              strokeLinecap="round"
+              fill="none"
+            >
+              <path
+                d="M0 0 Q0 103 282 166"
+                pathLength={1}
+                strokeDasharray={`${move(f, cue + 5, 18)} 1`}
+                opacity={f > cue + 5 ? 1 : 0}
+              />
+              <path d="M250 137 L282 166 L240 178" opacity={fadeIn(f, cue + 20, 4)} />
+            </g>
+          </g>
+        ))}
+        <Tag x={960} y={687} w={602} h={110} size={60} color={white} solid opacity={fadeIn(f + 1, outcome)}>
+          Longer looking
+        </Tag>
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+const s11_close: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const duck = at("duck"),
+    napkin = at("napkin"),
+    lift = at("lift"),
+    test = at("In");
+  const sweep = at("impossible sweep"),
+    hidden = at("hidden box");
+  const alone = at("alone"),
+    check = at("checking");
+  const split = move(f, test, 33),
+    cycle = move(f, sweep, 70);
+  const replay = move(f, alone, 44),
+    final = move(f, check, 52);
+  return (
+    <SceneFrame>
+      <Nursery cut={move(f, duck, 20)} compact={split} />
+      <Actions
+        x={lerp(865, 735, split)}
+        y={lerp(363, 315, split)}
+        scale={lerp(0.84, 0.72, split)}
+        opacity={fadeIn(f, napkin)}
+        bracket={move(f, napkin, 15)}
+        term={fadeIn(f, lift)}
+        lift={pulse(f, lift)}
+      />
+      <Layer>
+        <g opacity={fadeIn(f, test + 28, 12)}>
+          <path d="M1022 185 V859" stroke={border} strokeWidth={3} />
+          <Text x={1443} y={243} size={60} color={gold} opacity={fadeIn(f, sweep)}>
+            Impossible sweep
+          </Text>
+          <Bridge
+            x={1380}
+            y={762}
+            r={289}
+            angle={180 * (cycle - replay + final)}
+            arc={180 * cycle}
+            ink={gold}
+            memory={0.69 + 0.31 * pulse(f, hidden, 59)}
+          />
+        </g>
+        <Tag x={532} y={965} w={662} h={96} size={52} color={gold} opacity={fadeIn(f, alone, 14)}>
+          Check task demands
+        </Tag>
+        <Tag x={1443} y={965} w={723} h={96} size={49} color={violet} opacity={fadeIn(f, check, 14)}>
+          Check controls and novelty
+        </Tag>
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+const s12_end_card: React.FC = () => {
+  return (
+    <SceneFrame>
+      <EndCard
+        accentHex={teal}
+        showLines={false}
+        enterAtFrame={-12}
+        initialHeadlineY={460}
+        headlineFontSize={61}
+        headlineMaxWidth={1340}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+        stripFadeFrames={0}
+        stripTop={307}
+        rowPadding="34px 36px 34px 44px"
+        rowGap={20}
+        hereFontSize={55}
+        otherFontSize={47}
+        otherLabelMuted
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_question_and_topic,
+  s02_object_permanence,
+  s03_task_demands,
+  s04_drawbridge_setup,
+  s05_exp1_with_box,
+  s06_control_prompt,
+  s07_hold_silent,
+  s08_control_payoff,
+  s09_exp2_limit,
+  s10_perceptual_novelty,
+  s11_close,
+  s12_end_card,
+};

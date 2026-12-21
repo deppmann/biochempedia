@@ -4,7 +4,6 @@
    the level rows Chris chose on 2026-11-15, open. Old links to /#stage, /#courses, /#lessons and
    /#goals land inside this door. */
 import LevelRows from './LevelRows.astro';
-import SubjectSwitch from './SubjectSwitch.astro';
 import { subjectHref } from '../../data/subjects';
 import { PATHS } from '../../data/paths';
 import { fmt, word, type HomeData } from './data';
@@ -72,7 +71,15 @@ for (const id of ['mcat', 'ap-biology', 'curious']) {
     <span class="home-anchor" id="courses"></span><span class="home-anchor" id="lessons"></span>
     <div class="home-lv-head">
       <h3 class="home-h3">Or pick your level</h3>
-      <SubjectSwitch subjects={d.subjects} />
+      {/* The subject switch moved up above the live ladder (SubjectSwitch.astro, 2026-12-16); here a line says
+          which subject's courses these are and goes back up to it. Without scripts the stylesheet shows the
+          line for the checked subject. */}
+      {d.subjects.length > 1 && (
+        <p class="subj-showing">
+          {d.subjects.map((s, i) => <span data-subj-pane={s.key} data-pane-rest={i > 0 ? '' : undefined}>Showing {s.name.toLowerCase()} courses</span>)}
+          <span aria-hidden="true"> · </span><a href="#home-subject">Change subject <span aria-hidden="true">↑</span></a>
+        </p>
+      )}
     </div>
     {d.subjects.map((s, i) => (
       <LevelRows rows={s.rows} subject={s.key} hidden={i > 0} label={d.subjects.length > 1 ? `${s.name} courses by level` : undefined} />

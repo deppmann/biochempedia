@@ -7,10 +7,10 @@
      Deeper: Osmoregulation and Nitrogenous Waste (a first college course).
      ▸ See every level
 
-   Switched off for now (RELABEL_NOT_SIMPLER in src/lib/hop-words.mjs, waiting on Chris): when the
-   short version does not read at least two grades easier than the lesson (src/lib/readability.ts
-   simplerCheck), the line would read "Short version: read the high school version here." instead
-   of offering it under "Simpler". scripts/list-not-simpler.mjs lists those lessons.
+   Three gates (src/lib/short-gates.mjs) decide what is offered: a catalog-like short version is hidden
+   (and queued for a rewrite: scripts/list-short-rewrites.mjs); the one level down is "Simpler" only if its
+   reading grade and term load are low enough (relativeTest), else the line
+   reads "Short summary: read the high school version here."
 
    "read a short … version here" opens the lesson's own short version in place (frontmatter
    explainLevels, on every lesson) and "Back to the lesson" closes it and gives the reader their
@@ -24,10 +24,13 @@
    the hop graph when the site is built: no model, no fetch, no storage. Without JavaScript the
    sentence, the links and both folds still work; only the arrival line needs the script.
 
+   Under it, "Also seen as: …" names the same idea, or one next door, taught in another subject
+   (biology, neuroscience, psychology), from src/data/cross-links.json: at most one lesson per subject.
+
    `variant="line"` prints the sentence alone (the skim page). */
 import '../../styles/hop.css';
 import { lessonHop } from '../../lib/hop';
-import { LEVEL_SHORT, numWord } from '../../lib/hop-words.mjs';
+import { levelShort, numWord, rank1Subject } from '../../lib/hop-words.mjs';
 import Ladder from './Ladder.astro';
 import { shownAt, maskOf } from '../../lib/hop-words.mjs';
 
@@ -61,6 +64,14 @@ const q = hop?.quickDown;
           : s.t)}</span>
       ))}
     </p>
+    {/* The same idea, or one next door, in another subject: one plain line, links only, no script. */}
+    {full && hop.alsoSeen && (
+      <p class="hop-also">{hop.alsoSeen.map((s) =>
+        s.href ? <a href={s.href}>{s.t}</a>
+        : s.k === 'dir' ? <span class="hop-dir">{s.t}</span>
+        : s.k === 'note' ? <span class="hop-note">{s.t}</span>
+        : s.t)}{' '}<a class="hop-map" href={`/ideas/map/?at=${slug}#ladders`}>See where it sits on the map</a></p>
+    )}
     {full && q && (
       <details class="hop-quick" id="hop-quick" data-hop-quick>
         <summary id="hop-quick-h">{q.label}<span class="hop-quick-time"> · {q.time}</span></summary>
@@ -82,7 +93,7 @@ const q = hop?.quickDown;
               <>
                 <p class="hop-idea-blurb">{i.blurb}</p>
                 {/* Counts the rungs drawn below, hand-picked ones included, so it agrees with "Show all … levels". */}
-                <p class="hop-idea-at">{shownAt(i.mask, i.rungs.filter((r) => r.also).map((r) => r.rank))}</p>
+                <p class="hop-idea-at">{shownAt(i.mask, i.rungs.filter((r) => r.also).map((r) => r.rank), rank1Subject(i.rungs))}</p>
                 <Ladder idea={i} here={slug} hex={n === 0} also={hop.also} />
                 {i.sideways.length > 0 && (
                   <div class="hop-near">
@@ -92,7 +103,7 @@ const q = hop?.quickDown;
                         <li>
                           <a class="hop-near-name" href={`/ideas/${x.id}/`}>{x.name}</a>
                           <span class="hop-why">{x.why}</span>
-                          {x.lesson && <span class="hop-near-lesson">Nearest lesson: <a href={x.lesson.href}>{x.lesson.title}</a> ({LEVEL_SHORT[x.lesson.rank]})</span>}
+                          {x.lesson && <span class="hop-near-lesson">Nearest lesson: <a href={x.lesson.href}>{x.lesson.title}</a> ({levelShort(x.lesson.rank, x.lesson.subject)})</span>}
                         </li>
                       ))}
                     </ul>

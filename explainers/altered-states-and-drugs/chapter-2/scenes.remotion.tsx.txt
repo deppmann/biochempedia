@@ -1,0 +1,2499 @@
+import React, { useEffect, useState } from "react";
+import { continueRender, delayRender } from "remotion";
+import {
+  clamp,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Role color palette from input/dt-hs2/script.json (matched to illustration slate)
+// =============================================================================
+const BG = "#272E3A"; // Seamless dark slate matching Pose A, Pose C, and coffee_mug PNGs
+const SURFACE = "#1E2532"; // Elevated card surface
+const SURFACE_DEEP = "#181E29"; // Recessed track / pill interior
+const CAPSULE_BG = "#2C333E"; // Seamless match for unmarked_capsule.png
+const BORDER = "#3F4B61";
+
+const WHITE = "#F9FAFB";
+const INK_MUTED = "#CBD5E1";
+const INK_SUBTLE = "#94A3B8";
+
+const ORANGE = "#F59E0B"; // Caffeine push, alertness lift, with-caffeine data, mug outline
+const PURPLE = "#A855F7"; // Opposing adjustment, withdrawal dip, without-caffeine data
+const TEAL = "#2DD4BF"; // Neutral reveal highlights, measured study facts, EndCard rung
+const GRAY = "#64748B"; // Unmeasured limits
+
+// =============================================================================
+// Runtime slate-background alpha keyer (keeps media/ untouched, true alpha=0)
+// Runs once per unique asset per worker and caches the transparent PNG data URL.
+// =============================================================================
+const keyedSlateCache = new Map<string, string>();
+const keyedSlatePending = new Map<string, Promise<string>>();
+
+function keySlateBackground(url: string, keyHoles = true): Promise<string> {
+  const cacheKey = `${url}|${keyHoles ? 1 : 0}`;
+  const cached = keyedSlateCache.get(cacheKey);
+  if (cached) return Promise.resolve(cached);
+  const pending = keyedSlatePending.get(cacheKey);
+  if (pending) return pending;
+
+  const job = new Promise<string>((resolve) => {
+    const img = new window.Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) {
+          resolve(url);
+          return;
+        }
+        ctx.drawImage(img, 0, 0);
+        const imageData = ctx.getImageData(0, 0, w, h);
+        const data = imageData.data;
+
+        // Sample top 4 rows to estimate exact flat slate background color
+        let sr = 0;
+        let sg = 0;
+        let sb = 0;
+        let n = 0;
+        for (let y = 0; y < Math.min(4, h); y++) {
+          for (let x = 0; x < w; x++) {
+            const o = (y * w + x) * 4;
+            sr += data[o];
+            sg += data[o + 1];
+            sb += data[o + 2];
+            n++;
+          }
+        }
+        const br = sr / Math.max(1, n);
+        const bg = sg / Math.max(1, n);
+        const bb = sb / Math.max(1, n);
+
+        const total = w * h;
+        const cand = new Uint8Array(total);
+        const hardDist = 20;
+        for (let i = 0; i < total; i++) {
+          const o = i * 4;
+          const r = data[o];
+          const g = data[o + 1];
+          const b = data[o + 2];
+          const d = Math.hypot(r - br, g - bg, b - bb);
+          if (d <= hardDist && b - r >= 6) {
+            cand[i] = 1;
+          }
+        }
+
+        // Connected-component flood fill: outer background + large enclosed holes
+        const vis = new Uint8Array(total);
+        const bgMask = new Uint8Array(total);
+        const q = new Int32Array(total);
+
+        for (let i = 0; i < total; i++) {
+          if (!cand[i] || vis[i]) continue;
+          let head = 0;
+          let tail = 0;
+          let touchesEdge = false;
+          vis[i] = 1;
+          q[tail++] = i;
+          while (head < tail) {
+            const idx = q[head++];
+            const x = idx % w;
+            const y = (idx - x) / w;
+            if (x === 0 || x === w - 1 || y === 0 || y === h - 1) {
+              touchesEdge = true;
+            }
+            if (x > 0 && cand[idx - 1] && !vis[idx - 1]) {
+              vis[idx - 1] = 1;
+              q[tail++] = idx - 1;
+            }
+            if (x < w - 1 && cand[idx + 1] && !vis[idx + 1]) {
+              vis[idx + 1] = 1;
+              q[tail++] = idx + 1;
+            }
+            if (y > 0 && cand[idx - w] && !vis[idx - w]) {
+              vis[idx - w] = 1;
+              q[tail++] = idx - w;
+            }
+            if (y < h - 1 && cand[idx + w] && !vis[idx + w]) {
+              vis[idx + w] = 1;
+              q[tail++] = idx + w;
+            }
+          }
+          if (touchesEdge || (keyHoles && tail >= 500)) {
+            for (let k = 0; k < tail; k++) {
+              bgMask[q[k]] = 1;
+            }
+          }
+        }
+
+        for (let i = 0; i < total; i++) {
+          if (bgMask[i]) {
+            data[i * 4 + 3] = 0;
+          }
+        }
+
+        // Smooth 2-pixel anti-aliased fringe feathering along foreground boundary
+        let frontier = new Uint8Array(bgMask);
+        for (let pass = 0; pass < 2; pass++) {
+          const next = new Uint8Array(frontier);
+          for (let y = 1; y < h - 1; y++) {
+            for (let x = 1; x < w - 1; x++) {
+              const idx = y * w + x;
+              if (frontier[idx]) continue;
+              if (
+                frontier[idx - 1] ||
+                frontier[idx + 1] ||
+                frontier[idx - w] ||
+                frontier[idx + w]
+              ) {
+                const o = idx * 4;
+                const r = data[o];
+                const g = data[o + 1];
+                const b = data[o + 2];
+                const d = Math.hypot(r - br, g - bg, b - bb);
+                if (d < 44 && b - r >= 2) {
+                  const a = clamp((d - 16) / (44 - 16), 0, 1);
+                  data[o + 3] = Math.round(data[o + 3] * a);
+                  if (a < 0.25) next[idx] = 1;
+                }
+              }
+            }
+          }
+          frontier = next;
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+        const outUrl = canvas.toDataURL("image/png");
+        keyedSlateCache.set(cacheKey, outUrl);
+        resolve(outUrl);
+      } catch {
+        resolve(url);
+      }
+    };
+    img.onerror = () => resolve(url);
+    img.src = url;
+  });
+
+  keyedSlatePending.set(cacheKey, job);
+  return job;
+}
+
+function useKeyedSlateSrc(fileName: string, keyHoles = true): string | null {
+  const { mediaSrc } = useScene();
+  const rawUrl = mediaSrc(fileName);
+  const cacheKey = rawUrl ? `${rawUrl}|${keyHoles ? 1 : 0}` : "";
+
+  const [keyedUrl, setKeyedUrl] = useState<string | null>(() =>
+    cacheKey ? keyedSlateCache.get(cacheKey) ?? null : null
+  );
+
+  useEffect(() => {
+    if (!rawUrl) return;
+    const hit = keyedSlateCache.get(cacheKey);
+    if (hit) {
+      setKeyedUrl(hit);
+      return;
+    }
+    let cancelled = false;
+    const handle = delayRender(`key-slate-${fileName}`);
+    keySlateBackground(rawUrl, keyHoles).then((result) => {
+      if (!cancelled) {
+        setKeyedUrl(result);
+      }
+      continueRender(handle);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [rawUrl, cacheKey, fileName, keyHoles]);
+
+  return keyedUrl;
+}
+
+const KeyedIllustration: React.FC<{
+  src: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  keyHoles?: boolean;
+}> = ({ src, x, y, width, height, opacity = 1, keyHoles = true }) => {
+  const keyedUrl = useKeyedSlateSrc(src, keyHoles);
+  if (opacity <= 0.005 || !keyedUrl) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        pointerEvents: "none",
+        boxSizing: "border-box",
+      }}
+    >
+      <Img
+        src={keyedUrl}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+        }}
+      />
+    </div>
+  );
+};
+
+const KeyedImg: React.FC<{
+  src: string;
+  style?: React.CSSProperties;
+  keyHoles?: boolean;
+}> = ({ src, style, keyHoles = true }) => {
+  const keyedUrl = useKeyedSlateSrc(src, keyHoles);
+  if (!keyedUrl) return null;
+  return <Img src={keyedUrl} style={style} />;
+};
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 30): number {
+  const d = frame - startFrame;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+/** Clean top-left "illustrative" tag (>= 38px, top-right Hex corner untouched). */
+const IllustrativeTag: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: FRAME.safeMarginX,
+        top: FRAME.safeMarginY + 2,
+        opacity: opacity * 0.85,
+        fontSize: 38,
+        fontWeight: FONT.weight.medium,
+        color: INK_SUBTLE,
+        letterSpacing: 0.4,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      illustrative
+    </div>
+  );
+};
+
+// Fitted mug-cylinder silhouette path in 1024x1024 coffee_student_pose_a.png coordinates.
+// Hugs the cream ceramic mug body cleanly without crossing the student's fingers.
+const MUG_CONTOUR_PATH =
+  "M 395 696 " +
+  "C 395 676, 532 676, 532 696 " +
+  "C 533 746, 526 798, 513 827 " +
+  "C 502 851, 424 851, 411 827 " +
+  "C 400 802, 394 748, 395 696 Z";
+
+/** Tight high-contrast white + soft teal contour halo fitted to the mug body in Pose A */
+const MugOutlineOverlay: React.FC<{
+  imgX: number;
+  imgY: number;
+  imgSize: number;
+  opacity: number;
+  pulse?: number;
+  scale?: number;
+}> = ({ imgX, imgY, imgSize, opacity, pulse = 0, scale = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const glowId = `mug-halo-${Math.round(imgX)}-${Math.round(imgY)}-${Math.round(imgSize)}`;
+
+  return (
+    <svg
+      width={imgSize}
+      height={imgSize}
+      viewBox="0 0 1024 1024"
+      style={{
+        position: "absolute",
+        left: imgX,
+        top: imgY,
+        opacity,
+        transform: scale !== 1 ? `scale(${scale})` : undefined,
+        transformOrigin: "50% 50%",
+        pointerEvents: "none",
+        overflow: "visible",
+      }}
+    >
+      <defs>
+        <filter id={glowId} x="-25%" y="-25%" width="150%" height="150%">
+          <feGaussianBlur stdDeviation={7 + pulse * 3} result="blur" />
+        </filter>
+      </defs>
+      {/* Soft contrasting teal outer halo */}
+      <path
+        d={MUG_CONTOUR_PATH}
+        fill="none"
+        stroke={TEAL}
+        strokeWidth={18 + pulse * 6}
+        strokeLinejoin="round"
+        opacity={0.72}
+        filter={`url(#${glowId})`}
+      />
+      {/* Crisp white contour tightly fitted to the mug silhouette */}
+      <path
+        d={MUG_CONTOUR_PATH}
+        fill="none"
+        stroke={WHITE}
+        strokeWidth={7.5 + pulse * 2}
+        strokeLinejoin="round"
+        opacity={0.96}
+      />
+    </svg>
+  );
+};
+
+/** Crisp vertical force arrow with bold shaft and proportionally scaled arrowhead (SVG). */
+const ForceArrow: React.FC<{
+  x: number;
+  baseY: number;
+  length: number; // positive px length along direction
+  direction: "up" | "down";
+  color: string;
+  opacity?: number;
+}> = ({ x, baseY, length, direction, color, opacity = 1 }) => {
+  if (length <= 10 || opacity <= 0.005) return null;
+  const sizeScale = clamp(length / 56, 0.35, 1);
+  const headH = Math.min(34 * sizeScale, length * 0.45);
+  const headW = 22 * sizeScale;
+  const shaftW = Math.max(5, 14 * sizeScale);
+  const dir = direction === "up" ? -1 : 1;
+  const tipY = baseY + dir * length;
+  const shaftEndY = tipY - dir * (headH - 3);
+  const hasShaft = dir * (shaftEndY - baseY) > 1;
+
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+        opacity,
+      }}
+    >
+      {hasShaft ? (
+        <line
+          x1={x}
+          y1={baseY}
+          x2={x}
+          y2={shaftEndY}
+          stroke={color}
+          strokeWidth={shaftW}
+          strokeLinecap="round"
+        />
+      ) : null}
+      <polygon
+        points={`${x},${tipY} ${x - headW},${tipY - dir * headH} ${x + headW},${tipY - dir * headH}`}
+        fill={color}
+      />
+    </svg>
+  );
+};
+
+// =============================================================================
+// Reusable Key Graphic 2: Alertness Balance Gauge (Scenes 3, 4, 5, 6, 10)
+// Unified track geometry, dashed Normal line, white marker, and force arrows.
+// =============================================================================
+interface AlertnessGaugeProps {
+  /** Center X of the vertical track */
+  cx: number;
+  /** Top Y of the vertical track */
+  trackTop: number;
+  /** Height of the vertical track */
+  trackHeight: number;
+  /** Normalized marker position: -1 (bottom) .. 0 (Normal) .. +1 (top) */
+  markerLevel: number;
+  /** Soft highlight boost on the dashed Normal line (0..1) */
+  normalGlow?: number;
+  /** Orange upward arrow length ratio (0..1) */
+  caffeineArrow?: number;
+  /** Orange arrow & label opacity */
+  caffeineOpacity?: number;
+  /** Purple downward arrow length ratio (0..1) */
+  opposingArrow?: number;
+  /** Purple arrow & label opacity */
+  opposingOpacity?: number;
+  /** Optional subtle pulse on the lower below-normal zone (Scene 10 beat 4) */
+  belowPulse?: number;
+  /** Horizontal offset of arrows from track center */
+  arrowOffsetX?: number;
+  /** Compact label width for split-stage scenes (Scene 6 & 10) */
+  compactLabels?: boolean;
+  /** Overall opacity */
+  opacity?: number;
+}
+
+const AlertnessGauge: React.FC<AlertnessGaugeProps> = ({
+  cx,
+  trackTop,
+  trackHeight,
+  markerLevel,
+  normalGlow = 0,
+  caffeineArrow = 0,
+  caffeineOpacity = 1,
+  opposingArrow = 0,
+  opposingOpacity = 1,
+  belowPulse = 0,
+  arrowOffsetX = 200,
+  compactLabels = false,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const trackW = 92;
+  const halfH = trackHeight / 2;
+  const midY = trackTop + halfH;
+  const maxTravel = halfH - 32;
+  const clampedLevel = clamp(markerLevel, -0.92, 0.92);
+  const markerY = midY - clampedLevel * maxTravel;
+
+  const fillTop = Math.min(midY, markerY);
+  const fillH = Math.abs(markerY - midY);
+  const fillColor = clampedLevel >= 0 ? ORANGE : PURPLE;
+
+  const dashHalf = 132;
+  const orangeX = cx + arrowOffsetX;
+  const purpleX = cx + arrowOffsetX + 74;
+  const maxArrowLen = halfH - 22;
+  const orangeLen = clamp(caffeineArrow) * maxArrowLen;
+  const purpleLen = clamp(opposingArrow) * maxArrowLen;
+  const effCaffeineOp = caffeineOpacity * clamp((caffeineArrow - 0.06) / 0.14);
+  const effOpposingOp = opposingOpacity * clamp((opposingArrow - 0.06) / 0.14);
+
+  const labelLeft = purpleX + 44;
+  const labelW = compactLabels ? 330 : 460;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      {/* Track Title: Alertness */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: cx - 150,
+          top: trackTop - 66,
+          width: 300,
+          textAlign: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Alertness
+      </div>
+
+      {/* Vertical Track Shell */}
+      <div
+        style={{
+          position: "absolute",
+          left: cx - trackW / 2,
+          top: trackTop,
+          width: trackW,
+          height: trackHeight,
+          borderRadius: trackW / 2,
+          backgroundColor: SURFACE_DEEP,
+          border: `3px solid ${BORDER}`,
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Subtle below-normal pulse tint + mark when referenced in Scene 10 */}
+        {belowPulse > 0.01 ? (
+          <>
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: halfH,
+                bottom: 0,
+                backgroundColor: `rgba(168, 85, 247, ${0.32 * belowPulse})`,
+              }}
+            />
+            <div
+              style={{
+                position: "absolute",
+                left: 10,
+                right: 10,
+                top: halfH + maxTravel * 0.55 - 5,
+                height: 10,
+                borderRadius: 5,
+                backgroundColor: PURPLE,
+                opacity: clamp(belowPulse * 1.15),
+                boxShadow: `0 0 18px rgba(168, 85, 247, ${0.85 * belowPulse})`,
+              }}
+            />
+          </>
+        ) : null}
+
+        {/* Active vertical fill bar from Normal midline to marker */}
+        {fillH > 1 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 6,
+              right: 6,
+              top: fillTop - trackTop,
+              height: fillH,
+              backgroundColor: fillColor,
+              opacity: 0.88,
+              borderRadius: 12,
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Horizontal dashed Normal line across track */}
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {normalGlow > 0.02 ? (
+          <line
+            x1={cx - dashHalf}
+            y1={midY}
+            x2={cx + dashHalf}
+            y2={midY}
+            stroke={WHITE}
+            strokeWidth={10}
+            strokeOpacity={0.28 * normalGlow}
+            strokeLinecap="round"
+          />
+        ) : null}
+        <line
+          x1={cx - dashHalf}
+          y1={midY}
+          x2={cx + dashHalf}
+          y2={midY}
+          stroke={WHITE}
+          strokeWidth={4 + normalGlow * 1.5}
+          strokeDasharray="12 10"
+          strokeOpacity={0.82 + 0.18 * normalGlow}
+        />
+      </svg>
+
+      {/* Normal label cleanly to the left of the dashed line */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: cx - dashHalf - 196,
+          top: midY - 26,
+          width: 178,
+          textAlign: "right",
+          fontSize: 40,
+          fontWeight: normalGlow > 0.2 ? FONT.weight.bold : FONT.weight.semibold,
+          color: normalGlow > 0.2 ? WHITE : INK_MUTED,
+          lineHeight: 1.2,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Normal
+      </div>
+
+      {/* Crisp white marker indicator on the track */}
+      <div
+        style={{
+          position: "absolute",
+          left: cx - trackW / 2 - 12,
+          top: markerY - 12,
+          width: trackW + 24,
+          height: 24,
+          borderRadius: 12,
+          backgroundColor: WHITE,
+          border: `3px solid ${SURFACE_DEEP}`,
+          boxShadow: "0 4px 14px rgba(0, 0, 0, 0.45)",
+          boxSizing: "border-box",
+        }}
+      />
+
+      {/* Warm orange upward arrow: Caffeine push */}
+      {orangeLen > 10 && effCaffeineOp > 0.005 ? (
+        <>
+          <ForceArrow
+            x={orangeX}
+            baseY={midY}
+            length={orangeLen}
+            direction="up"
+            color={ORANGE}
+            opacity={effCaffeineOp}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: labelLeft,
+              top: midY - maxArrowLen * 0.68 - 28,
+              width: labelW,
+              opacity: effCaffeineOp,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: ORANGE,
+              lineHeight: 1.18,
+            }}
+          >
+            Caffeine push
+          </div>
+        </>
+      ) : null}
+
+      {/* Soft purple downward arrow: Opposing adjustment */}
+      {purpleLen > 10 && effOpposingOp > 0.005 ? (
+        <>
+          <ForceArrow
+            x={purpleX}
+            baseY={midY}
+            length={purpleLen}
+            direction="down"
+            color={PURPLE}
+            opacity={effOpposingOp}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: labelLeft,
+              top: midY + maxArrowLen * 0.46 - 24,
+              width: labelW,
+              opacity: effOpposingOp,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: PURPLE,
+              lineHeight: 1.18,
+            }}
+          >
+            Opposing adjustment
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_question_and_topic (15.625s)
+// Question + Pose A on right; large poster title "Tolerance and Withdrawal" on cue
+// =============================================================================
+const s01_question_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const whyF = at("why can one cup");
+  const topicF = at("This is about");
+
+  const imgIn = fadeIn(frame, 0, 12);
+  const questionIn = fadeIn(frame, whyF, 12);
+  const titleIn = fadeIn(frame, topicF, 12);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Pose A on right: fills most of frame height, strictly clear of top-right Hex */}
+      <Illustration
+        poses={[{ src: "coffee_student_pose_a.png", atFrame: 0 }]}
+        x={990}
+        y={148}
+        width={760}
+        height={760}
+        opacity={imgIn}
+        pushIn={0.025}
+        pushInOrigin="50% 45%"
+        borderRadius={28}
+      />
+
+      {/* Large crisp white title + accent bar revealed strictly on "This is about tolerance and withdrawal" */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 230,
+            width: 840,
+            opacity: titleIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(titleIn))}px)`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 82,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.08,
+              letterSpacing: -0.8,
+            }}
+          >
+            Tolerance and Withdrawal
+          </div>
+          <div
+            style={{
+              marginTop: 28,
+              width: 320,
+              height: 8,
+              borderRadius: 4,
+              background: `linear-gradient(90deg, ${ORANGE} 0%, ${PURPLE} 100%)`,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Plain-words question beneath title (clear of bottom-left STEMhop mark for first 3s) */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 500,
+            width: 820,
+            opacity: questionIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(questionIn))}px)`,
+            fontSize: 44,
+            fontWeight: FONT.weight.medium,
+            color: INK_MUTED,
+            lineHeight: 1.32,
+          }}
+        >
+          Why can one cup boost alertness less, and how might you feel if you skip it?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_same_mug_weeks (14.725s)
+// Key Graphic 1: Same Mug, Weaker Effect (Week 1 vs Week 4 paired cards)
+// =============================================================================
+interface WeekCardProps {
+  title: string;
+  x: number;
+  enterT: number;
+  alertnessLevel: number; // 0 .. 1 above midline
+  mugOutlineOpacity: number;
+  mugPulse: number;
+}
+
+const WeekCard: React.FC<WeekCardProps> = ({
+  title,
+  x,
+  enterT,
+  alertnessLevel,
+  mugOutlineOpacity,
+  mugPulse,
+}) => {
+  if (enterT <= 0.005) return null;
+
+  const cardW = 836;
+  const cardH = 816;
+  const cardY = 144;
+  const imgX = 32;
+  const imgY = 160;
+  const imgSize = 510;
+
+  // Matched mini vertical Alertness gauge geometry
+  const gaugeCx = 684;
+  const trackW = 68;
+  const trackTop = 228;
+  const trackH = 440;
+  const midY = trackTop + trackH * 0.62;
+  const maxUp = trackH * 0.52;
+  const markerY = midY - clamp(alertnessLevel, 0, 1) * maxUp;
+  const fillH = Math.max(0, midY - markerY);
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: cardY,
+        width: cardW,
+        height: cardH,
+        opacity: enterT,
+        transform: `translateX(${lerp(24, 0, easeOutCubic(enterT))}px)`,
+        backgroundColor: SURFACE,
+        border: `3px solid ${BORDER}`,
+        borderRadius: 24,
+        boxSizing: "border-box",
+        overflow: "hidden",
+      }}
+    >
+      {/* Card title: Week 1 / Week 4 */}
+      <div
+        style={{
+          position: "absolute",
+          left: 36,
+          top: 32,
+          fontSize: 50,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        {title}
+      </div>
+
+      {/* Identical neutral Pose A illustration */}
+      <Illustration
+        poses={[{ src: "coffee_student_pose_a.png", atFrame: 0 }]}
+        x={imgX}
+        y={imgY}
+        width={imgSize}
+        height={imgSize}
+        borderRadius={20}
+      />
+
+      {/* Warm orange mug highlight synced across both cards on Beat 3 */}
+      <MugOutlineOverlay
+        imgX={imgX}
+        imgY={imgY}
+        imgSize={imgSize}
+        opacity={mugOutlineOpacity}
+        pulse={mugPulse}
+      />
+
+      {/* Mini vertical Alertness label */}
+      <div
+        style={{
+          position: "absolute",
+          left: gaugeCx - 110,
+          top: 158,
+          width: 220,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Alertness
+      </div>
+
+      {/* Mini vertical track */}
+      <div
+        style={{
+          position: "absolute",
+          left: gaugeCx - trackW / 2,
+          top: trackTop,
+          width: trackW,
+          height: trackH,
+          borderRadius: trackW / 2,
+          backgroundColor: SURFACE_DEEP,
+          border: `3px solid ${BORDER}`,
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        {fillH > 1 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 5,
+              right: 5,
+              top: markerY - trackTop,
+              height: fillH,
+              backgroundColor: ORANGE,
+              opacity: 0.9,
+              borderRadius: 10,
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Dashed midline matching Scene 3 convention */}
+      <svg
+        width={cardW}
+        height={cardH}
+        viewBox={`0 0 ${cardW} ${cardH}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={gaugeCx - 72}
+          y1={midY}
+          x2={gaugeCx + 72}
+          y2={midY}
+          stroke={WHITE}
+          strokeWidth={4}
+          strokeDasharray="10 8"
+          strokeOpacity={0.85}
+        />
+      </svg>
+
+      {/* Crisp white marker puck */}
+      <div
+        style={{
+          position: "absolute",
+          left: gaugeCx - trackW / 2 - 10,
+          top: markerY - 10,
+          width: trackW + 20,
+          height: 20,
+          borderRadius: 10,
+          backgroundColor: WHITE,
+          border: `3px solid ${SURFACE_DEEP}`,
+          boxSizing: "border-box",
+        }}
+      />
+    </div>
+  );
+};
+
+const s02_same_mug_weeks: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const raisesF = at("raises");
+  const week4F = at("By week four");
+  const liftsF = at("lifts");
+  const sameCupF = at("The same cup has less effect");
+
+  const card1In = fadeIn(frame, 0, 12);
+  const week1Level = lerp(0, 0.86, easeOutCubic(progress(frame, raisesF, 26)));
+
+  const card2In = fadeIn(frame, week4F, 14);
+  const week4Level = lerp(0, 0.24, easeOutCubic(progress(frame, liftsF, 26)));
+
+  const mugOutIn = fadeIn(frame, sameCupF, 12);
+  const mugPulse = pulseWave(frame, sameCupF + 14, 34);
+
+  return (
+    <SceneFrame background={BG}>
+      <IllustrativeTag />
+      <WeekCard
+        title="Week 1"
+        x={FRAME.safeMarginX}
+        enterT={card1In}
+        alertnessLevel={week1Level}
+        mugOutlineOpacity={mugOutIn}
+        mugPulse={mugPulse}
+      />
+      <WeekCard
+        title="Week 4"
+        x={988}
+        enterT={card2In}
+        alertnessLevel={week4Level}
+        mugOutlineOpacity={mugOutIn}
+        mugPulse={mugPulse}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_tolerance_gauge (27.200s)
+// Key Graphic 2: Alertness Balance Gauge (Normal -> Caffeine push -> Opposing adjustment -> tolerance)
+// =============================================================================
+const GAUGE_CX_CENTER = 860;
+const GAUGE_TOP = 156;
+const GAUGE_HEIGHT = 500;
+
+const s03_tolerance_gauge: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const normalLineF = at("The dashed normal line");
+  const pushF = at("caffeine pushes alertness high");
+  const adjustF = at("adjust in the opposite direction");
+  const closerEndF = at("closer to normal", { end: true });
+  const tolF = at("is called tolerance");
+
+  const gaugeIn = fadeIn(frame, 0, 12);
+
+  // Beat 1: softly brighten the dashed Normal line
+  const normalGlow =
+    fadeIn(frame, normalLineF, 14) * fadeOut(frame, pushF - 8, 12);
+
+  // Beat 2: orange Caffeine push arrow grows & lifts marker high
+  const pushT = easeOutCubic(progress(frame, pushF, 34));
+
+  // Beat 3: purple Opposing adjustment arrow grows & pulls marker closer to Normal
+  const adjustDur = Math.max(30, closerEndF - adjustF);
+  const adjustT = easeInOutCubic(progress(frame, adjustF, adjustDur));
+
+  const markerLevel = lerp(0, 0.78, pushT) - lerp(0, 0.6, adjustT);
+
+  // Beat 4: tolerance badge strictly on "is called tolerance"
+  const tolIn = fadeIn(frame, tolF, 10);
+
+  // Subtle mug brighten once caffeine acts
+  const mugOpacity = lerp(0.74, 1.0, pushT) * gaugeIn;
+
+  return (
+    <SceneFrame background={BG}>
+      <IllustrativeTag />
+
+      {/* Standalone coffee mug prop keyed to true alpha transparency */}
+      <KeyedIllustration
+        src="coffee_mug.png"
+        x={210}
+        y={270}
+        width={270}
+        height={270}
+        opacity={mugOpacity}
+      />
+
+      <AlertnessGauge
+        cx={GAUGE_CX_CENTER}
+        trackTop={GAUGE_TOP}
+        trackHeight={GAUGE_HEIGHT}
+        markerLevel={markerLevel}
+        normalGlow={normalGlow}
+        caffeineArrow={pushT * 0.9}
+        opposingArrow={adjustT * 0.72}
+        opacity={gaugeIn}
+      />
+
+      {/* Crisp white term badge "tolerance" beside the balanced arrows */}
+      {tolIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1178,
+            top: 348,
+            opacity: tolIn,
+            transform: `scale(${lerp(0.94, 1, easeOutCubic(tolIn))})`,
+            backgroundColor: SURFACE,
+            border: `4px solid ${WHITE}`,
+            borderRadius: 999,
+            padding: "14px 44px",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.45)",
+          }}
+        >
+          tolerance
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Choice Pills shared cleanly across Scenes 4, 5, 6
+// =============================================================================
+const ChoicePills: React.FC<{
+  leftIn: number;
+  rightIn: number;
+  leftState?: "neutral" | "outline" | "dimmed";
+  rightState?: "neutral" | "teal" | "dimmed";
+  opacity?: number;
+}> = ({
+  leftIn,
+  rightIn,
+  leftState = "neutral",
+  rightState = "neutral",
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const pillY = 816;
+  const pillH = 96;
+  const pillW = 450;
+
+  const leftBorder =
+    leftState === "outline" ? `5px solid ${WHITE}` : `3.5px solid ${WHITE}`;
+  const leftBg =
+    leftState === "outline" ? "rgba(249, 250, 251, 0.14)" : SURFACE;
+  const leftOp = leftIn * opacity * (leftState === "dimmed" ? 0.42 : 1);
+
+  const rightBorder =
+    rightState === "teal" ? `5px solid ${TEAL}` : `3.5px solid ${WHITE}`;
+  const rightBg =
+    rightState === "teal" ? "rgba(45, 212, 191, 0.18)" : SURFACE;
+  const rightColor = rightState === "teal" ? TEAL : WHITE;
+  const rightOp = rightIn * opacity * (rightState === "dimmed" ? 0.48 : 1);
+
+  return (
+    <>
+      {leftOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 480,
+            top: pillY,
+            width: pillW,
+            height: pillH,
+            opacity: leftOp,
+            backgroundColor: leftBg,
+            border: leftBorder,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow:
+              leftState === "outline"
+                ? "0 0 24px rgba(249, 250, 251, 0.35)"
+                : "none",
+            boxSizing: "border-box",
+          }}
+        >
+          Back at normal
+        </div>
+      ) : null}
+
+      {rightOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 990,
+            top: pillY,
+            width: pillW,
+            height: pillH,
+            opacity: rightOp,
+            backgroundColor: rightBg,
+            border: rightBorder,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: rightColor,
+            boxShadow:
+              rightState === "teal"
+                ? "0 0 26px rgba(45, 212, 191, 0.38)"
+                : "none",
+            boxSizing: "border-box",
+          }}
+        >
+          Below normal
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_skip_coffee_prompt (9.900s)
+// Mug + orange arrow fade out; purple arrow frozen; two equal unhighlighted pills
+// =============================================================================
+const s04_skip_coffee_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const skipF = at("skips coffee completely");
+  const backF = at("right back at normal");
+  const belowF = at("below normal");
+
+  const coffeeOut = fadeOut(frame, skipF, 18);
+  const leftPillIn = fadeIn(frame, backF, 10);
+  const rightPillIn = fadeIn(frame, belowF, 10);
+
+  return (
+    <SceneFrame background={BG}>
+      <IllustrativeTag />
+
+      {coffeeOut > 0.005 ? (
+        <KeyedIllustration
+          src="coffee_mug.png"
+          x={210}
+          y={270}
+          width={270}
+          height={270}
+          opacity={coffeeOut}
+        />
+      ) : null}
+
+      <AlertnessGauge
+        cx={GAUGE_CX_CENTER}
+        trackTop={GAUGE_TOP}
+        trackHeight={GAUGE_HEIGHT}
+        markerLevel={0.18}
+        caffeineArrow={0.9}
+        caffeineOpacity={coffeeOut}
+        opposingArrow={0.72}
+        opposingOpacity={1}
+      />
+
+      <ChoicePills leftIn={leftPillIn} rightIn={rightPillIn} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_hold_silent (5.000s silent)
+// Frozen gauge + frozen purple arrow + equal unhighlighted pills + 5s white ring
+// =============================================================================
+const s05_hold_silent: React.FC = () => {
+  return (
+    <SceneFrame background={BG}>
+      <IllustrativeTag />
+
+      <AlertnessGauge
+        cx={GAUGE_CX_CENTER}
+        trackTop={GAUGE_TOP}
+        trackHeight={GAUGE_HEIGHT}
+        markerLevel={0.18}
+        caffeineArrow={0}
+        opposingArrow={0.72}
+        opposingOpacity={1}
+      />
+
+      {/* Clean unnumbered white countdown ring directly above the two choice pills */}
+      <CountdownRing
+        durationSec={5}
+        x={960 - 44}
+        y={692}
+        size={88}
+        strokeWidth={7}
+        color={WHITE}
+        trackColor="rgba(249, 250, 251, 0.2)"
+      />
+
+      <ChoicePills leftIn={1} rightIn={1} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_withdrawal_reveal (27.675s)
+// Reveal below-normal dip -> gradual settle -> Pose C + Headaches & fatigue -> withdrawal
+// =============================================================================
+const s06_withdrawal_reveal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const backF = at("If you picked back at normal");
+  const belowF = at("If you picked below normal");
+  const pullF = at("pull alertness below normal");
+  const settleF = at("slowly settles back");
+  const stopF = at("Stopping daily coffee");
+  const headachesF = at("headaches and fatigue");
+  const withdrawalF = at("are called withdrawal");
+
+  // Pill states
+  const isBackPhase = frame >= backF && frame < belowF;
+  const isBelowPhase = frame >= belowF;
+  const pillsOut = fadeOut(frame, stopF - 8, 12);
+
+  // Beat 2: purple arrow pulls marker cleanly below Normal
+  const dipT = easeInOutCubic(progress(frame, pullF, 42));
+
+  // Beat 3 -> 4: purple arrow shrinks as marker drifts calmly back onto Normal
+  const settleFirstT = easeInOutCubic(
+    progress(frame, settleF, Math.max(30, stopF - settleF))
+  );
+  const settleFinalT = easeInOutCubic(
+    progress(frame, stopF, Math.max(30, withdrawalF - stopF - 24))
+  );
+
+  const markerLevel =
+    0.18 - 0.88 * dipT + 0.36 * settleFirstT + 0.34 * settleFinalT;
+  const opposingArrowLen = clamp(
+    0.72 * (1 - 0.45 * settleFirstT - 0.55 * settleFinalT)
+  );
+
+  // Beat 4: glide gauge gently left to welcome Pose C cleanly on the right
+  const shiftT = easeInOutCubic(progress(frame, stopF - 4, 24));
+  const gaugeCx = lerp(GAUGE_CX_CENTER, 470, shiftT);
+
+  const poseCIn = fadeIn(frame, stopF + 6, 14);
+  const tagIn = fadeIn(frame, headachesF, 12);
+  const withdrawalIn = fadeIn(frame, withdrawalF, 10);
+
+  return (
+    <SceneFrame background={BG}>
+      <IllustrativeTag />
+
+      <AlertnessGauge
+        cx={gaugeCx}
+        trackTop={GAUGE_TOP}
+        trackHeight={GAUGE_HEIGHT}
+        markerLevel={markerLevel}
+        caffeineArrow={0}
+        opposingArrow={opposingArrowLen}
+        opposingOpacity={clamp(opposingArrowLen * 2.5)}
+        arrowOffsetX={lerp(200, 175, shiftT)}
+        compactLabels={shiftT > 0.3}
+      />
+
+      {/* Choice pills stay during Beats 1-3, fade out before Pose C enters */}
+      <ChoicePills
+        leftIn={1}
+        rightIn={1}
+        leftState={isBackPhase ? "outline" : isBelowPhase ? "dimmed" : "neutral"}
+        rightState={isBelowPhase ? "teal" : isBackPhase ? "dimmed" : "neutral"}
+        opacity={pillsOut}
+      />
+
+      {/* Pose C: calm temple touch, keyed to true alpha transparency */}
+      {poseCIn > 0.005 ? (
+        <KeyedIllustration
+          src="coffee_student_pose_c_temple.png"
+          x={1120}
+          y={144}
+          width={600}
+          height={600}
+          opacity={poseCIn}
+        />
+      ) : null}
+
+      {/* Clean tag "Headaches and fatigue" directly below Pose C */}
+      {tagIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1120,
+            top: 786,
+            width: 600,
+            opacity: tagIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(tagIn))}px)`,
+            backgroundColor: SURFACE,
+            border: `3.5px solid ${PURPLE}`,
+            borderRadius: 18,
+            padding: "16px 28px",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.18,
+            boxSizing: "border-box",
+          }}
+        >
+          Headaches and fatigue
+        </div>
+      ) : null}
+
+      {/* Crisp white term badge "withdrawal" strictly on "are called withdrawal" */}
+      {withdrawalIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 270,
+            top: 782,
+            width: 400,
+            opacity: withdrawalIn,
+            transform: `scale(${lerp(0.94, 1, easeOutCubic(withdrawalIn))})`,
+            backgroundColor: SURFACE,
+            border: `4px solid ${WHITE}`,
+            borderRadius: 999,
+            padding: "16px 32px",
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.45)",
+            boxSizing: "border-box",
+          }}
+        >
+          withdrawal
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_silverman_design (30.200s)
+// Key Graphic 3: Blinded Identical-Capsule Comparison Card (ZERO data bars)
+// =============================================================================
+const PeriodCapsuleBox: React.FC<{
+  x: number;
+  y: number;
+  enterT: number;
+  capsuleT: number;
+}> = ({ x, y, enterT, capsuleT }) => {
+  if (enterT <= 0.005) return null;
+  const w = 510;
+  const h = 360;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity: enterT,
+        backgroundColor: CAPSULE_BG,
+        border: `3.5px solid ${BORDER}`,
+        borderRadius: 24,
+        boxSizing: "border-box",
+        overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          top: 26,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Two-day period
+      </div>
+
+      {/* Identical unmarked white capsule + "?" tag */}
+      {capsuleT > 0.005 ? (
+        <>
+          <KeyedIllustration
+            src="unmarked_capsule.png"
+            x={106}
+            y={104}
+            width={220}
+            height={220}
+            opacity={capsuleT}
+          />
+          <div
+            style={{
+              position: "absolute",
+              left: 336,
+              top: 172,
+              width: 82,
+              height: 82,
+              borderRadius: 41,
+              opacity: capsuleT,
+              backgroundColor: SURFACE,
+              border: `4px solid ${WHITE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            ?
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+};
+
+const s07_silverman_design: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("1992");
+  const stopF = at("stop getting caffeine");
+  const adultsF = at("62");
+  const noOtherF = at("gave up all other caffeine");
+  const periodsF = at("two separate");
+  const cap1F = at("caffeine capsules");
+  const cap2F = at("identical blank capsules");
+  const adultsUnawareF = at("Both the adults");
+  const ratersUnawareF = at("people rating symptoms");
+  const unawarePulseF = at("kept unaware");
+
+  const headerIn = fadeIn(frame, yearF, 12);
+  const subIn = fadeIn(frame, stopF, 12);
+  const groupIn = fadeIn(frame, adultsF, 12);
+  const noOtherIn = fadeIn(frame, noOtherF, 12);
+  const pathIn = fadeIn(frame, periodsF, 14);
+  const cap1In = fadeIn(frame, cap1F, 12);
+  const cap2In = fadeIn(frame, cap2F, 12);
+  const capLabelIn = fadeIn(frame, cap2F, 12);
+  const badge1In = fadeIn(frame, adultsUnawareF, 12);
+  const badge2In = fadeIn(frame, ratersUnawareF, 12);
+  const unawarePulse = pulseWave(frame, unawarePulseF, 34);
+
+  const boxY = 286;
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Study Header at top left (top-right 110x110 completely clear) */}
+      {headerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 58,
+            opacity: headerIn,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 50,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.12,
+            }}
+          >
+            Silverman et al., 1992
+          </div>
+          <div
+            style={{
+              marginTop: 10,
+              width: 240,
+              height: 5,
+              borderRadius: 3,
+              backgroundColor: TEAL,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Concise study context line revealed on "stop getting caffeine" */}
+      {subIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 138,
+            opacity: subIn,
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: INK_MUTED,
+            lineHeight: 1.2,
+          }}
+        >
+          Stopping caffeine without being told
+        </div>
+      ) : null}
+
+      {/* Left group badge: Same 62 adults + No other caffeine */}
+      {groupIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: boxY,
+            width: 396,
+            height: 360,
+            opacity: groupIn,
+            backgroundColor: SURFACE,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 24,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 28,
+            padding: "28px 24px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.16,
+            }}
+          >
+            Same 62 adults
+          </div>
+          {noOtherIn > 0.005 ? (
+            <div
+              style={{
+                opacity: noOtherIn,
+                backgroundColor: "rgba(45, 212, 191, 0.14)",
+                border: `2.5px solid ${TEAL}`,
+                borderRadius: 999,
+                padding: "10px 26px",
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: TEAL,
+                textAlign: "center",
+                whiteSpace: "nowrap",
+              }}
+            >
+              No other caffeine
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Header above the two sequential boxes */}
+      {pathIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 590,
+            top: 214,
+            width: 1234,
+            textAlign: "center",
+            opacity: pathIn,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Each adult tried both kinds
+        </div>
+      ) : null}
+
+      {/* Horizontal connectors: Same 62 adults -> Box 1 -> "then" -> Box 2 */}
+      {pathIn > 0.005 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: pathIn,
+            pointerEvents: "none",
+          }}
+        >
+          {/* Arrow from Same 62 adults (492) to Period 1 (590) */}
+          <line
+            x1={504}
+            y1={boxY + 180}
+            x2={564}
+            y2={boxY + 180}
+            stroke={TEAL}
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+          <polygon
+            points={`${582},${boxY + 180} ${558},${boxY + 166} ${558},${boxY + 194}`}
+            fill={TEAL}
+          />
+          {/* Arrow from Period 1 (1100) to Period 2 (1314) */}
+          <line
+            x1={1112}
+            y1={boxY + 196}
+            x2={1288}
+            y2={boxY + 196}
+            stroke={INK_MUTED}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <polygon
+            points={`${1306},${boxY + 196} ${1282},${boxY + 182} ${1282},${boxY + 210}`}
+            fill={INK_MUTED}
+          />
+        </svg>
+      ) : null}
+
+      {/* "then" connector label cleanly above the center arrow */}
+      {pathIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1126,
+            top: boxY + 122,
+            width: 162,
+            textAlign: "center",
+            opacity: pathIn,
+            fontSize: 40,
+            fontWeight: FONT.weight.semibold,
+            color: INK_MUTED,
+            lineHeight: 1.15,
+          }}
+        >
+          then
+        </div>
+      ) : null}
+
+      {/* Period Box 1 & Period Box 2 */}
+      <PeriodCapsuleBox x={590} y={boxY} enterT={pathIn} capsuleT={cap1In} />
+      <PeriodCapsuleBox x={1314} y={boxY} enterT={pathIn} capsuleT={cap2In} />
+
+      {/* Clean label beneath the two identical capsule boxes */}
+      {capLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 590,
+            top: 676,
+            width: 1234,
+            textAlign: "center",
+            opacity: capLabelIn,
+            fontSize: 42,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Identical capsules: caffeine or blank
+        </div>
+      ) : null}
+
+      {/* Bottom status badges: Adults kept unaware + Symptom raters kept unaware */}
+      {badge1In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 176,
+            top: 806,
+            width: 720,
+            opacity: badge1In,
+            backgroundColor: SURFACE,
+            border: `${3.5 + unawarePulse * 2}px solid ${TEAL}`,
+            borderRadius: 18,
+            padding: "20px 28px",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow:
+              unawarePulse > 0.05
+                ? `0 0 ${24 * unawarePulse}px rgba(45, 212, 191, 0.45)`
+                : "none",
+            boxSizing: "border-box",
+          }}
+        >
+          Adults: kept unaware
+        </div>
+      ) : null}
+
+      {badge2In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 964,
+            top: 806,
+            width: 780,
+            opacity: badge2In,
+            backgroundColor: SURFACE,
+            border: `${3.5 + unawarePulse * 2}px solid ${TEAL}`,
+            borderRadius: 18,
+            padding: "20px 28px",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow:
+              unawarePulse > 0.05
+                ? `0 0 ${24 * unawarePulse}px rgba(45, 212, 191, 0.45)`
+                : "none",
+            boxSizing: "border-box",
+          }}
+        >
+          Symptom raters: kept unaware
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_silverman_results (24.875s)
+// Key Graphic 4: Two-Bar Blinded Headache Chart (6% vs 52% ONLY)
+// =============================================================================
+const s08_silverman_results: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const bar1F = at("Six");
+  const bar2F = at("Fifty-two");
+  const hiddenF = at("even though capsule assignments were hidden");
+  const halfF = at("Still, nearly half");
+  const reviewF = at("2004 review");
+
+  const bar1T = easeOutCubic(progress(frame, bar1F, 24));
+  const bar2T = easeOutCubic(progress(frame, bar2F, 34));
+  const hiddenIn = fadeIn(frame, hiddenF, 12);
+  const halfIn = fadeIn(frame, halfF, 12);
+  const reviewIn = fadeIn(frame, reviewF, 12);
+
+  // Proportional bar scale: 8.2 px per 1% (52% = 426px, 6% = 49px)
+  const pxPerPct = 8.2;
+  const baselineY = 796;
+  const barW = 260;
+  const leftBarX = 220;
+  const rightBarX = 660;
+
+  const h1 = 6 * pxPerPct * bar1T;
+  const h2 = 52 * pxPerPct * bar2T;
+
+  const showReviewCredit = frame >= reviewF;
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Chart title at top left (top-right 110x110 clear) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 60,
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Moderate or severe headache
+      </div>
+
+      {/* Beat 3: Small "?" capsule badge above both bars tying jump to hidden capsules */}
+      {hiddenIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 300,
+            top: 158,
+            width: 540,
+            height: 108,
+            opacity: hiddenIn,
+            backgroundColor: CAPSULE_BG,
+            border: `3px solid ${BORDER}`,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 20,
+            padding: "8px 34px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              width: 86,
+              height: 86,
+              borderRadius: 16,
+              overflow: "hidden",
+              flexShrink: 0,
+            }}
+          >
+            <KeyedImg
+              src="unmarked_capsule.png"
+              style={{ width: "100%", height: "100%", objectFit: "contain" }}
+            />
+          </div>
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: 28,
+              backgroundColor: SURFACE,
+              border: `3px solid ${WHITE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              flexShrink: 0,
+            }}
+          >
+            ?
+          </div>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Hidden capsules
+          </div>
+        </div>
+      ) : null}
+
+      {/* Baseline rule */}
+      <div
+        style={{
+          position: "absolute",
+          left: 140,
+          top: baselineY,
+          width: 860,
+          height: 4,
+          backgroundColor: BORDER,
+          borderRadius: 2,
+        }}
+      />
+
+      {/* Left Bar: With caffeine: 6% */}
+      <div
+        style={{
+          position: "absolute",
+          left: leftBarX,
+          top: baselineY - h1,
+          width: barW,
+          height: h1,
+          backgroundColor: ORANGE,
+          borderTopLeftRadius: 14,
+          borderTopRightRadius: 14,
+        }}
+      />
+      {bar1T > 0.15 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: leftBarX,
+            top: baselineY - h1 - 68,
+            width: barW,
+            textAlign: "center",
+            opacity: clamp(bar1T * 1.4),
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: ORANGE,
+            lineHeight: 1.15,
+          }}
+        >
+          6%
+        </div>
+      ) : null}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: leftBarX - 30,
+          top: baselineY + 20,
+          width: barW + 60,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.18,
+        }}
+      >
+        With caffeine
+      </div>
+
+      {/* Right Bar: Without caffeine: 52% */}
+      {frame >= bar2F ? (
+        <>
+          <div
+            style={{
+              position: "absolute",
+              left: rightBarX,
+              top: baselineY - h2,
+              width: barW,
+              height: h2,
+              backgroundColor: PURPLE,
+              borderTopLeftRadius: 14,
+              borderTopRightRadius: 14,
+            }}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: rightBarX,
+              top: baselineY - h2 - 68,
+              width: barW,
+              textAlign: "center",
+              opacity: clamp(bar2T * 1.6),
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: PURPLE,
+              lineHeight: 1.15,
+            }}
+          >
+            52%
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: rightBarX - 45,
+              top: baselineY + 20,
+              width: barW + 90,
+              textAlign: "center",
+              opacity: fadeIn(frame, bar2F, 10),
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Without caffeine
+          </div>
+        </>
+      ) : null}
+
+      {/* Beat 4: Plain-word variation note directly beside the 52% bar (no extra numerals) */}
+      {halfIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1060,
+            top: 396,
+            width: 740,
+            opacity: halfIn,
+            transform: `translateX(${lerp(16, 0, easeOutCubic(halfIn))}px)`,
+            backgroundColor: SURFACE,
+            border: `3px solid ${BORDER}`,
+            borderLeft: `10px solid ${PURPLE}`,
+            borderRadius: 20,
+            padding: "32px 38px",
+            fontSize: 42,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.32,
+            boxSizing: "border-box",
+          }}
+        >
+          Nearly half had no moderate or severe headache without caffeine
+        </div>
+      ) : null}
+
+      {/* Bottom-left credit: updates strictly on "2004 review" */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 954,
+          fontSize: 36,
+          fontWeight: FONT.weight.medium,
+          color: INK_SUBTLE,
+          lineHeight: 1.18,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {showReviewCredit
+          ? "Silverman et al., 1992; Juliano & Griffiths, 2004"
+          : "Silverman et al., 1992"}
+      </div>
+
+      {/* Beat 5: Concise footer note strictly on "2004 review" */}
+      {reviewIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.safeMarginX,
+            top: 940,
+            opacity: reviewIn,
+            backgroundColor: "rgba(45, 212, 191, 0.14)",
+            border: `3px solid ${TEAL}`,
+            borderRadius: 999,
+            padding: "8px 28px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          2004 review: withdrawal confirmed
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_study_limit (8.300s)
+// Single-focus two-column boundary card (Measured: symptoms | Not measured directly: Brain circuits)
+// =============================================================================
+const s09_study_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const adultsF = at("62 adults");
+  const daysF = at("two days per period");
+  const measuredF = at("measured symptoms");
+  const notMeasuredF = at("not brain circuits directly");
+
+  const cardIn = fadeIn(frame, 0, 10);
+  const adultsIn = fadeIn(frame, adultsF, 10);
+  const daysIn = fadeIn(frame, daysF, 10);
+  const measuredIn = fadeIn(frame, measuredF, 10);
+  const rightIn = fadeIn(frame, notMeasuredF, 12);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Two-column boundary card centered on stage */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 140,
+          top: 210,
+          width: 1640,
+          height: 590,
+          opacity: cardIn,
+          backgroundColor: SURFACE,
+          border: `3.5px solid ${BORDER}`,
+          borderRadius: 28,
+          display: "flex",
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Left Column: Measured (soft teal) */}
+        <div
+          style={{
+            flex: 1,
+            position: "relative",
+            padding: "56px 64px",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            gap: 34,
+            borderTop: `10px solid ${TEAL}`,
+            boxSizing: "border-box",
+          }}
+        >
+          {measuredIn > 0.005 ? (
+            <div
+              style={{
+                opacity: measuredIn,
+                alignSelf: "flex-start",
+                backgroundColor: "rgba(45, 212, 191, 0.16)",
+                border: `3px solid ${TEAL}`,
+                borderRadius: 999,
+                padding: "10px 30px",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                lineHeight: 1.15,
+              }}
+            >
+              Measured: symptoms
+            </div>
+          ) : null}
+
+          {adultsIn > 0.005 ? (
+            <div
+              style={{
+                opacity: adultsIn,
+                fontSize: 60,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              62 adults
+            </div>
+          ) : null}
+
+          {daysIn > 0.005 ? (
+            <div
+              style={{
+                opacity: daysIn,
+                fontSize: 46,
+                fontWeight: FONT.weight.medium,
+                color: INK_MUTED,
+                lineHeight: 1.2,
+              }}
+            >
+              Two days per period
+            </div>
+          ) : null}
+        </div>
+
+        {/* Crisp center vertical divider */}
+        <div
+          style={{
+            width: 3,
+            backgroundColor: BORDER,
+            opacity: rightIn > 0.005 ? rightIn : 0.35,
+          }}
+        />
+
+        {/* Right Column: Not measured directly (muted gray) */}
+        <div
+          style={{
+            flex: 1,
+            position: "relative",
+            padding: "56px 64px",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            gap: 34,
+            backgroundColor: "rgba(24, 30, 41, 0.45)",
+            borderTop: `10px solid ${rightIn > 0.05 ? GRAY : "transparent"}`,
+            opacity: rightIn,
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              alignSelf: "flex-start",
+              backgroundColor: "rgba(100, 116, 139, 0.22)",
+              border: `3px solid ${GRAY}`,
+              borderRadius: 999,
+              padding: "10px 30px",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: INK_MUTED,
+              lineHeight: 1.15,
+            }}
+          >
+            Not measured directly
+          </div>
+
+          <div
+            style={{
+              fontSize: 60,
+              fontWeight: FONT.weight.bold,
+              color: INK_SUBTLE,
+              lineHeight: 1.15,
+            }}
+          >
+            Brain circuits
+          </div>
+        </div>
+      </div>
+
+      {/* Yearless credit at bottom left (no unvoiced year) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 952,
+          opacity: cardIn,
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: INK_SUBTLE,
+          lineHeight: 1.15,
+        }}
+      >
+        Silverman study
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_close (25.750s)
+// Carried coffee case: Alertness gauge on left + calm Pose A on right
+// =============================================================================
+const s10_close: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const adjustF = at("adjust in the opposite direction");
+  const weakerF = at("weaker effect");
+  const stopF = at("stopping");
+  const pullF = at("pull alertness below normal");
+  const readjustF = at("while the body readjusts");
+  const sameCupF = at("same cup of coffee");
+  const skipF = at("Skip it after daily use");
+
+  const sceneIn = fadeIn(frame, 0, 12);
+
+  // Beat 1: orange Caffeine push countered by purple Opposing adjustment -> near Normal
+  const adjustT = easeInOutCubic(progress(frame, adjustF, 36));
+  const tolIn = fadeIn(frame, weakerF, 10);
+
+  // Beat 2: stopping fades out orange arrow -> purple dips below Normal -> settles onto Normal
+  const orangeOut = fadeOut(frame, stopF, 16);
+  const dipT = easeInOutCubic(progress(frame, pullF, 32));
+  const settleT = easeInOutCubic(progress(frame, readjustF, 52));
+  const withIn = fadeIn(frame, pullF + 10, 10);
+
+  const markerLevel =
+    lerp(0.62, 0.18, adjustT) - 0.86 * dipT + 0.68 * settleT;
+  const opposingArrowLen = clamp(adjustT * 0.72 * (1 - settleT));
+
+  // Beat 3: gently outline her coffee mug in warm orange beside "tolerance"
+  const mugOutlineOp =
+    fadeIn(frame, sameCupF, 12) * fadeOut(frame, skipF - 14, 12);
+  const mugPulse = pulseWave(frame, sameCupF + 14, 34);
+
+  // Beat 4: softly pulse below-normal mark beside "withdrawal"
+  const belowPulse =
+    0.65 * pulseWave(frame, skipF + 10, 48) + 0.5 * fadeIn(frame, skipF + 6, 14);
+  const tolActive = mugOutlineOp > 0.1;
+  const withActive = frame >= skipF || (frame >= pullF && frame < sameCupF);
+
+  const poseX = 1120;
+  const poseY = 160;
+  const poseSize = 640;
+  const poseScale = lerp(
+    1,
+    1.02,
+    easeInOutCubic(progress(frame, 0, Math.max(1, durationInFrames - 1)))
+  );
+
+  return (
+    <SceneFrame background={BG}>
+      <IllustrativeTag opacity={sceneIn} />
+
+      {/* Left: Alertness Balance Gauge */}
+      <AlertnessGauge
+        cx={430}
+        trackTop={168}
+        trackHeight={510}
+        markerLevel={markerLevel}
+        caffeineArrow={0.86}
+        caffeineOpacity={orangeOut * sceneIn}
+        opposingArrow={opposingArrowLen}
+        opposingOpacity={clamp(opposingArrowLen * 2.5) * sceneIn}
+        belowPulse={clamp(belowPulse)}
+        arrowOffsetX={168}
+        compactLabels={true}
+        opacity={sceneIn}
+      />
+
+      {/* Right: Calm Pose A holding her morning coffee mug */}
+      <Illustration
+        poses={[{ src: "coffee_student_pose_a.png", atFrame: 0 }]}
+        x={poseX}
+        y={poseY}
+        width={poseSize}
+        height={poseSize}
+        opacity={sceneIn}
+        pushIn={0.02}
+        pushInOrigin="50% 50%"
+        borderRadius={28}
+      />
+
+      {/* Beat 3: fitted crisp white + soft teal mug contour halo */}
+      <MugOutlineOverlay
+        imgX={poseX}
+        imgY={poseY}
+        imgSize={poseSize}
+        opacity={mugOutlineOp}
+        pulse={mugPulse}
+        scale={poseScale}
+      />
+
+      {/* Recap term badges cleanly below the gauge */}
+      {tolIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 140,
+            top: 780,
+            width: 320,
+            opacity: tolIn,
+            backgroundColor: tolActive
+              ? "rgba(245, 158, 11, 0.16)"
+              : SURFACE,
+            border: `4px solid ${tolActive ? ORANGE : WHITE}`,
+            borderRadius: 999,
+            padding: "14px 28px",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: tolActive ? ORANGE : WHITE,
+            boxShadow: tolActive
+              ? "0 0 24px rgba(245, 158, 11, 0.35)"
+              : "none",
+            boxSizing: "border-box",
+          }}
+        >
+          tolerance
+        </div>
+      ) : null}
+
+      {withIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 496,
+            top: 780,
+            width: 340,
+            opacity: withIn,
+            backgroundColor: withActive
+              ? "rgba(168, 85, 247, 0.18)"
+              : SURFACE,
+            border: `4px solid ${withActive ? PURPLE : WHITE}`,
+            borderRadius: 999,
+            padding: "14px 28px",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: withActive ? PURPLE : WHITE,
+            boxShadow: withActive
+              ? "0 0 24px rgba(168, 85, 247, 0.38)"
+              : "none",
+            boxSizing: "border-box",
+          }}
+        >
+          withdrawal
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_end_card (9.000s silent)
+// Shared STEMhop EndCard: 3.0s take-home line alone, then 6.0s 4-rung strip + Hex
+// =============================================================================
+const s11_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={BG}>
+      <EndCard
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={48}
+        headlineMaxWidth={1020}
+        initialHeadlineY={416}
+        stripTop={214}
+        hereBadge={true}
+        colonBeforeBadge={true}
+        hereFontSize={38}
+        otherFontSize={36}
+        otherRowOpacity={0.82}
+        otherLabelMuted={true}
+        rowPadding="14px 36px 14px 34px"
+        rowGap={14}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_question_and_topic,
+  s02_same_mug_weeks,
+  s03_tolerance_gauge,
+  s04_skip_coffee_prompt,
+  s05_hold_silent,
+  s06_withdrawal_reveal,
+  s07_silverman_design,
+  s08_silverman_results,
+  s09_study_limit,
+  s10_close,
+  s11_end_card,
+};

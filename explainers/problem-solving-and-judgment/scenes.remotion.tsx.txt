@@ -1,0 +1,566 @@
+import React from "react";
+import {
+  SceneFrame, EndCard, Illustration, useScene, easeInOutCubic, lerp,
+  type SceneMap,
+} from "../../engine/src";
+
+const white = "#F8FAFC", red = "#EF4444", gray = "#64748B", gold = "#F59E0B";
+const teal = "#2DD4BF", sea = "#10645F", slate = "#29303C", deep = "#1F2530";
+const edge = "#536176", surface = "#333E4E";
+const unit = (v: number) => Math.max(0, Math.min(1, v));
+const rise = (f: number, from: number, length = 9) => easeInOutCubic(unit((f - from) / length));
+const beat = (f: number, from: number, length = 32) => Math.sin(Math.PI * unit((f - from) / length)) ** 2;
+const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+type Content = React.ReactNode;
+
+function Stage({ children, art }: { children: Content; art?: Content }) {
+  return <SceneFrame background={slate}>
+    {art}
+    <svg width={1920} height={1080} style={{position:"absolute", inset:0}}>
+      {children}
+    </svg>
+  </SceneFrame>;
+}
+
+function Student({pose, scale=1, x=-38, y=14, opacity=1}: {
+  pose: "laptop"|"puzzled"|"notepad"; scale?: number; x?: number; y?: number; opacity?: number;
+}) {
+  return <Illustration fullBleed x={x} y={y} width={1920*scale} height={1080*scale}
+    opacity={opacity} poses={[{src: "col_user_" + pose + ".png"}]} />;
+}
+
+function Type({x,y,size=44,ink=white,align="middle",weight=700,children,opacity=1}: {
+  x:number; y:number; size?:number; ink?:string; align?:"start"|"middle"|"end";
+  weight?:number; children:Content; opacity?:number;
+}) {
+  return <text x={x} y={y+size*.34} textAnchor={align} fontWeight={weight}
+    fontSize={size} fill={ink} opacity={opacity}>{children}</text>;
+}
+
+function Tag({x,y,emphasis=0,wide=false}: {x:number; y:number; emphasis?:number; wide?:boolean}) {
+  const w = wide ? 396 : 210;
+  return <g>
+    <rect x={x-w/2} y={y-32} width={w} height={64} rx={32}
+      fill={surface} stroke={white} strokeOpacity={.38+.62*emphasis} strokeWidth={2+3*emphasis}/>
+    <Type x={x} y={y} size={38} weight={600}>{wide ? "made-up example" : "made-up"}</Type>
+  </g>;
+}
+
+function Trace({d,t=1,color=teal,thick=6}: {d:string; t?:number; color?:string; thick?:number}) {
+  if(t<=0) return null;
+  return <path d={d} fill="none" stroke={color} strokeWidth={thick} strokeLinecap="round"
+    strokeLinejoin="round" pathLength={1} strokeDasharray={t<1 ? t+" 1" : undefined}/>;
+}
+
+function Envelope({x,y,s=1,ink=gold}:{x:number;y:number;s?:number;ink?:string}) {
+  return <g transform={`translate(${x},${y}) scale(${s})`} fill="none" stroke={ink}
+    strokeWidth={6} strokeLinecap="round" strokeLinejoin="round">
+    <rect x={-52} y={-37} width={104} height={74} rx={10}/>
+    <path d="M-49 -31 L-6 2 Q0 7 6 2 L49 -31 M-49 32 L-20 -6 M49 32 L20 -6"/>
+  </g>;
+}
+
+function Inbox({x,y,w,flag=1,pulse=0}:{x:number;y:number;w:number;flag?:number;pulse?:number}) {
+  return <g transform={`translate(${x},${y})`}>
+    <rect width={w} height={276} rx={32} fill={deep} stroke={edge} strokeWidth={3}/>
+    <Envelope x={96} y={77} s={.97} ink={white}/>
+    <Type x={184} y={77} align="start" size={46} weight={500}>offers@mail-alert.example</Type>
+    <g opacity={flag}>
+      <rect x={22} y={144} width={w-44} height={110} rx={18} fill={gold}
+        stroke={white} strokeWidth={6*pulse}/>
+      <Type x={w/2} y={199} size={68+3*pulse} ink={deep}>Flagged: junk</Type>
+    </g>
+  </g>;
+}
+
+// Each rate carries its own qualification, even when the two rates share a header.
+function Rate({x,y,w,good=false,t=1,rest=1,pulse=0,tags=0,size=45}: {
+  x:number;y:number;w:number;good?:boolean;t?:number;rest?:number;pulse?:number;tags?:number;size?:number;
+}) {
+  const color = good ? gray : red;
+  return <g transform={`translate(${x+26*(1-t)},${y})`} opacity={t}>
+    <rect width={w} height={130} rx={22} fill={deep} stroke={pulse>.03 ? gold : edge} strokeWidth={2+4*pulse}/>
+    <rect x={26} y={44} width={42} height={42} rx={6} fill={color} stroke={gold} strokeWidth={4}/>
+    <Type x={93} y={65} size={size} align="start">{good?"5":"8"}<tspan opacity={rest}>
+      {good?" in 100 good flagged":" in 10 junk caught"}</tspan></Type>
+    <Tag x={w-132} y={65} emphasis={tags}/>
+  </g>;
+}
+
+function Header({pulse=0,tags=0}:{pulse?:number;tags?:number}){
+  return <g>
+    <rect x={99} y={59} width={1722} height={149} rx={26} fill={surface}/>
+    <Rate x={110} y={68} w={840} pulse={pulse} tags={tags}/>
+    <Rate x={970} y={68} w={840} good pulse={pulse} tags={tags}/>
+  </g>;
+}
+
+const s01_hook_question: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const q=at("How likely");
+  return <Stage art={<Student pose="laptop" />}>
+    <Inbox x={824} y={160+170*(1-rise(f,at("The filter"),24))} w={976}
+      flag={rise(f,at("junk"))} pulse={beat(f,at("random"),48)}/>
+    <Rate x={824} y={498} w={976} size={54} t={rise(f,at("eight"))}
+      rest={rise(f,at("ten"),5)} pulse={beat(f,q,50)}/>
+    <Rate x={824} y={662} w={976} size={54} good t={rise(f,at("five"))}
+      rest={rise(f,at("hundred"),5)} pulse={beat(f,q,50)}/>
+    <Type x={1312} y={897} size={56} opacity={rise(f,at("to be junk"))}>What’s the chance it’s junk?</Type>
+  </Stage>;
+};
+
+// The short route jumps straight to a judgment. The count builds one block at a time.
+function Lane({x,y,w,slow=false,t,travel,contrast=0,closing=false}: {
+  x:number;y:number;w:number;slow?:boolean;t:number;travel:number;contrast?:number;closing?:boolean;
+}) {
+  const c=slow?teal:gold;
+  const end=w-(closing?320:418), start=125;
+  return <g opacity={t} transform={`translate(${x},${y})`}>
+    <Type x={0} y={0} align="start" ink={c} size={62}>{slow?"Slow mode":"Fast mode"}</Type>
+    <Envelope x={52} y={116} ink={gold} s={.86}/>
+    {!slow ? <Trace d={`M${start} 116 H${end-16}`} t={travel} thick={12} color={gold}/> :
+      range(8).map(i=>{
+        const step=(end-70-start)/8;
+        return <rect key={i} x={start+i*step} y={84} width={step-9} height={64} rx={6}
+          opacity={unit(travel*9-i)} fill={teal}/>;
+      })}
+    <g opacity={unit(6*travel-5)}>
+      <path d={`M${end-44} 88 l34 28 -34 28`} stroke={c} strokeWidth={12} fill="none" strokeLinejoin="round"/>
+      <rect x={end+20} y={54} width={w-end-20} height={124} rx={24}
+        stroke={c} strokeWidth={4+contrast*4} fill={deep}/>
+      <Type x={(w+end+20)/2} y={116} ink={c} size={closing?49:57}>{slow?"Count":"Judgment"}</Type>
+    </g>
+  </g>;
+}
+
+const s02_topic_dual_process: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const lift=rise(f,at("of thinking"),26), split=rise(f,at("disagree"),9);
+  return <Stage>
+    <Type x={960} y={lerp(536,166,lift)} size={148-22*lift}>Dual-process thinking</Type>
+    <Lane x={190} y={365} w={1540} t={rise(f,at("fast"))}
+      travel={rise(f,at("automatic"),10)} contrast={split}/>
+    <Lane x={190} y={694} w={1540} slow t={rise(f,at("slow"))}
+      travel={rise(f,at("effortful"),32)} contrast={split}/>
+    <Trace d="M1310 645 H1730" t={split} color={white} thick={4}/>
+  </Stage>;
+};
+
+
+// The first block contains two rows of junk and a shorter pool of good mail.
+// Count the nine full good blocks first, then the remaining eight rows.
+type Box={x:number;y:number;w:number};
+const cells=range(1000).map(i=>{
+  const col=i%50,row=Math.floor(i/50);
+  const block=Math.floor(col/10)+5*Math.floor(row/10);
+  const rare=block===0 && row<2;
+  const rareFlag=rare ? (col<8 ? row*8+col : -1)
+    : block===0 ? (row===2 && col<4 ? 61+col : -1)
+    : (row%10===0 && col%10<5 ? 16+(block-1)*5+col%10 : -1);
+  const halfFlag=col<25 ? (row<16 ? col*16+row : -1) : (row===0 ? 400+col-25 : -1);
+  return {col,row,block,rare,rareFlag,halfFlag};
+});
+
+const square=(x:number,y:number,s:number)=>`M${x.toFixed(1)} ${y.toFixed(1)}h${s.toFixed(1)}v${s.toFixed(1)}h-${s.toFixed(1)}Z`;
+
+// Batch the squares into fill paths. A flag keeps its index, color and outline
+// all the way from its source position to its exact place in the detached bar.
+function Mail({box,half=false,reveal=1,junk=1,good=1,litRed=0,litGray=0,
+  target,detach=0,base=1,onlyBar=false,brackets=0,flip=1}: {
+  box:Box;half?:boolean;reveal?:number;junk?:number;good?:number;litRed?:number;litGray?:number;
+  target?:Box;detach?:number;base?:number;onlyBar?:boolean;brackets?:number;flip?:number;
+}) {
+  const {x,y,w}=box,p=w/52, groups=["","","",""], count=half?400:16;
+  const bar=target??box, step=bar.w/(half?85:65);
+  for(const c of cells){
+    const {col,row}=c;
+    if(col+row*.24>reveal*55) continue;
+    const r=half ? c.rare || (col<25 && col<25*flip) : c.rare && col<10*junk;
+    const k=half ? c.halfFlag : c.rareFlag;
+    const chosen=k>=0 && (k<count ? k<Math.round(count*litRed) : k-count<Math.round((half?25:49)*litGray));
+    if(!chosen && (onlyBar || !base)) continue;
+    let cx=x+(col+.5+Math.floor(col/10)*.5)*p;
+    let cy=y+(row+.5+Math.floor(row/10)*.5)*p;
+    let pitch=p;
+    if(chosen && detach>0){
+      const columns=half?Math.floor(k/5):k;
+      cx=lerp(cx,bar.x+(columns+.5)*step,detach);
+      cy=lerp(cy,bar.y+((half?k%5:0)+.5)*step,detach);
+      pitch=lerp(p,step,detach);
+    }
+    const side=pitch*(chosen?.73:.855);
+    groups[(r?1:0)+(chosen?2:0)]+=square(cx-side/2,cy-side/2,side);
+  }
+  const stroke=lerp(p,step,detach)*.17;
+  return <g>
+    <path d={groups[0]} fill={gray} opacity={base*(.48+.52*good)}/>
+    <path d={groups[1]} fill={red} opacity={base}/>
+    {brackets>0 && range(10).map(i=>{
+      const id=(i+1)%10, bx=x+(id%5*10.5-.22)*p, by=y+(Math.floor(id/5)*10.5+(id===0?2:0)-.22)*p;
+      return <rect key={id} x={bx} y={by} width={10.44*p} height={(id===0?8.44:10.44)*p}
+        rx={7} stroke={teal} strokeWidth={3.5} fill="none" opacity={unit(brackets*11-i)*base}/>;
+    })}
+    <g stroke={gold} strokeWidth={stroke} strokeLinejoin="round">
+      <path d={groups[2]} fill={gray}/><path d={groups[3]} fill={red}/>
+    </g>
+  </g>;
+}
+
+function KeyLabel({x,y,children,good=false,t=1,size=44}:{x:number;y:number;children:Content;good?:boolean;t?:number;size?:number}){
+  return <g opacity={t}>
+    <rect x={x} y={y-18} width={36} height={36} fill={good?gray:red} rx={5}/>
+    <Type x={x+54} y={y} size={size} align="start">{children}</Type>
+  </g>;
+}
+
+const s03_mailbox_setup: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const start=at("1,000"), r=rise(f,at("20"),16), g=rise(f,at("good"),14);
+  const a=rise(f,at("8"),9), b=rise(f,at("5"),9);
+  const intro=rise(f,start,12);
+  return <Stage>
+    <g opacity={1-intro}><Envelope x={960} y={548} s={3.5} ink={white}/></g>
+    <Type x={170} y={101} size={68} align="start" opacity={intro}>1,000 messages</Type>
+    <g opacity={rise(f,at("made-up"))}><Tag x={1643} y={100}/></g>
+    <Rate x={165} y={181} w={768} size={43} t={a} rest={rise(f,at("10"),5)}/>
+    <Rate x={965} y={181} w={790} size={43} good t={b} rest={rise(f,at("100"),5)}/>
+    <KeyLabel x={184} y={367} t={r}>20 junk</KeyLabel>
+    <KeyLabel x={988} y={367} good t={g}>good messages</KeyLabel>
+    <Trace d="M453 314 V393 l-10 -12 M453 393 l10 -12" color={gold} t={a}/>
+    <Trace d="M1460 314 V393 l-10 -12 M1460 393 l10 -12" color={gold} t={b}/>
+    <g opacity={intro}><Mail box={{x:180,y:408,w:1560}} reveal={rise(f,start,30)} junk={r} good={g}/></g>
+  </Stage>;
+};
+
+function Choices({x,y,w,visible=[1,1,1],correct=0,dim=0,denom=1}:{
+  x:number;y:number;w:number;visible?:number[];correct?:number;dim?:number;denom?:number;
+}) {
+  const gap=18,pill=(w-2*gap)/3;
+  return <g>
+    {[<>about 80<tspan opacity={denom}> in 100</tspan></>,"about half","under a third"].map((label,i)=>{
+      const left=x+i*(pill+gap), match=i===2?correct:0;
+      return <g key={i} opacity={visible[i]*(i===1?1-.46*dim:1)}>
+        <rect x={left} y={y} width={pill} height={112} rx={56} fill={white}/>
+        <rect x={left} y={y} width={pill} height={112} rx={56} fill={teal} opacity={match}/>
+        <Type x={left+pill/2} y={y+56} ink={deep} size={w<1300?40:51}>{label}</Type>
+      </g>;
+    })}
+  </g>;
+}
+
+function Predict({flag=1,visible=[1,1,1],denom=1,prime=1,sweep=0}:{
+  flag?:number;visible?:number[];denom?:number;prime?:number;sweep?:number;
+}){
+  return <Stage art={<Student pose="puzzled" scale={.88} x={-45} y={85}/>}>
+    <Inbox x={745} y={106} w={835} flag={flag}/>
+    <g opacity={prime} transform="translate(1716 235) rotate(-90)" fill="none" stroke={white} strokeWidth={13}>
+      <circle r={80} opacity={.32}/>
+      <circle r={80} pathLength={1} strokeDasharray={sweep+" 1"} strokeLinecap="round"/>
+    </g>
+    <g opacity={.46}><Mail box={{x:885,y:416,w:740}} /></g>
+    <Tag x={1255} y={775} wide/>
+    <Choices x={706} y={857} w={1110} visible={visible} denom={denom}/>
+  </Stage>;
+}
+
+const s04_predict_prompt: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <Predict flag={rise(f,at("flagged"))} prime={rise(f,at("Pick one"))}
+    visible={[rise(f,at("80")),rise(f,at("about half")),rise(f,at("under a third"))]}
+    denom={rise(f,at("100"),5)}/>;
+};
+
+const s05_predict_hold: React.FC = () => {
+  return <Predict sweep={useScene().p}/>;
+};
+
+
+// The line at 16/65 and the independent quarter ticks are deliberately different.
+function Breakdown({box,t=1,quarter=1,one=1,four=1,mid=0,focus=0,total=1,tiles=true}:{
+  box:Box;t?:number;quarter?:number;one?:number;four?:number;mid?:number;focus?:number;total?:number;tiles?:boolean;
+}){
+  const {x,y,w}=box,cut=w*16/65;
+  return <g>
+    {tiles && <Mail box={box} onlyBar litRed={1} litGray={1} detach={1}/>}
+    <Type x={x} y={y-188} size={70} align="start" opacity={total}>65 flags in all</Type>
+    {tiles && <Tag x={x+w-107} y={y-188}/>}
+    <g opacity={t}>
+      <KeyLabel x={x} y={y-71} size={38}>16 junk flagged</KeyLabel>
+      <KeyLabel x={x+w-732} y={y-71} good size={38}>49 good messages flagged by mistake</KeyLabel>
+      <rect x={x} y={y+40} width={cut} height={96} fill={red}/>
+      <rect x={x+cut} y={y+40} width={w-cut} height={96} fill={gray}/>
+      <path d={`M${x+cut} ${y+35}v106`} stroke={white} strokeWidth={4}/>
+      <rect x={x} y={y+40} width={cut} height={96} fill="none" stroke={teal} strokeWidth={7} opacity={focus}/>
+      <g opacity={quarter}>
+        {range(4).map(i=><Trace key={i} d={`M${x+i*w/4} ${y+163}v24h${w/4}v-24`} thick={i===0?9:5}/>)}
+        <Type x={x+Math.max(w/8,163)} y={y+254} ink={teal} size={56} opacity={one}>
+          about 1<tspan opacity={four}> in 4</tspan>
+        </Type>
+      </g>
+      <g opacity={mid}>
+        <path d={`M${x+w/2} ${y+32}v157`} stroke={white} strokeWidth={6} strokeDasharray="10 8"/>
+        <Type x={x+w/2} y={y+254} size={48}>half</Type>
+      </g>
+    </g>
+  </g>;
+}
+
+const source={x:640,y:365,w:1160}, result={x:650,y:465,w:1140};
+function Count({redIn=1,grayIn=1,redBeat=0,grayBeat=0,showRed=1,showGray=1,move=1,
+  out=1,settle=1,focus=0,quarter=1,one=1,four=1}:{
+  redIn?:number;grayIn?:number;redBeat?:number;grayBeat?:number;showRed?:number;showGray?:number;
+  move?:number;out?:number;settle?:number;focus?:number;quarter?:number;one?:number;four?:number;
+}){
+  return <Stage art={<Student pose="notepad" scale={.8} x={-48} y={113}/>}>
+    <g opacity={1-out}>
+      <Rate x={638} y={68} w={804} pulse={redBeat}/>
+      <Rate x={645+343*grayIn} y={211} w={814} good pulse={grayBeat}/>
+
+      <KeyLabel x={645} y={883} size={48}>20 junk</KeyLabel>
+      <KeyLabel x={1070} y={883} good size={48}>good messages</KeyLabel>
+      <Type x={645} y={967} align="start" ink={gold} size={44} opacity={showRed}>16 junk flagged</Type>
+      <Type x={1070} y={967} align="start" ink={gold} size={39} opacity={showGray}>49 good messages flagged by mistake</Type>
+    </g>
+    <Tag x={1680} y={130+147*move}/>
+    <Mail box={source} litRed={redIn} litGray={grayIn} brackets={grayIn}
+      target={result} detach={move} base={1-out}/>
+    <Breakdown box={result} tiles={false} total={rise(out,.95,.05)} t={settle} focus={focus} quarter={quarter} one={one} four={four}/>
+  </Stage>;
+}
+
+const s06_group_count: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const redStart=at("16"), grayStart=at("49"), collect=at("65");
+  return <Count redIn={rise(f,at("20"),47)} grayIn={rise(f,grayStart,65)}
+    redBeat={beat(f,redStart,94)} grayBeat={beat(f,grayStart,78)}
+    showRed={rise(f,redStart)} showGray={rise(f,grayStart)}
+    out={rise(f,collect,10)} move={rise(f,collect,32)} settle={rise(f,collect+26,10)}
+    focus={beat(f,at("only"),53)} quarter={rise(f,at("1"),8)}
+    one={rise(f,at("1"),6)} four={rise(f,at("4"),5)}/>;
+};
+
+const s06b_count_hold: React.FC = () => {
+  return <Count/>;
+};
+
+function JunkPool({t,lit}:{t:number;lit:number}){
+  return <g opacity={t}>
+    <Type x={367} y={123} size={62}>20 junk</Type>
+    {range(20).map(i=><rect key={i} x={115+i%10*51} y={200+Math.floor(i/10)*51}
+      width={40} height={40} rx={6} fill={red} stroke={gold} strokeWidth={i%10<8?6*lit:0}/>)}
+    <rect x={110} y={364} width={514} height={185} rx={22} fill={deep} stroke={gold} strokeWidth={4}/>
+    <Type x={367} y={420} size={48}>8 in 10 junk caught</Type>
+    <Tag x={367} y={493}/>
+  </g>;
+}
+
+const s07_choice_payoff: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const right=rise(f,at("under"),11), link=rise(f,at("matches"),26);
+  const mid=rise(f,at("half"),14), back=rise(f,at("80"),28);
+  const pool=rise(f,at("catch rate"),14), point=rise(f,at("applies"),22);
+  const box={x:152+520*back,y:300,w:1616-494*back};
+  return <Stage>
+    <Breakdown box={box} mid={mid*(1-back)} focus={beat(f,at("quarter"),38)+beat(f,at("all flags"),31)}/>
+    <Trace d="M1528 839 V679 Q1528 643 1492 643 H576 Q540 643 540 607 V490"
+      t={link*(1-unit(back*3))} thick={6}/>
+    <JunkPool t={pool} lit={rise(f,at("20"),20)}/>
+    <Trace d="M392 841 V562 l-14 18 M392 562 l14 18" color={gold} t={point} thick={8}/>
+    <g opacity={rise(f,0)}>
+      <Tag x={960} y={753} wide/>
+      <Choices x={126} y={850} w={1668} correct={right} dim={rise(f,at("too high"))}/>
+    </g>
+  </Stage>;
+};
+
+
+const before={x:202,y:388,w:1516};
+function Split({frame=0,name=0,dim=0,focus=0,plain=0}:{
+  frame?:number;name?:number;dim?:number;focus?:number;plain?:number;
+}){
+  return <g>
+    <Type x={960} y={148} size={86} opacity={unit(plain*2-1)}>1,000 messages</Type>
+    <Type x={name ? 1135 : 775} y={299} size={46} opacity={unit(1-2*plain)}>1,000 messages</Type>
+    <Tag x={1600} y={308}/>
+    <g opacity={1-.38*dim}>
+      <rect x={177} y={355} width={1566} height={652} rx={25} stroke={teal}
+        strokeWidth={6} fill="none" opacity={frame}/>
+      <KeyLabel x={205} y={305} size={50}>20 junk</KeyLabel>
+      <KeyLabel x={1060} y={305} size={44} good t={name?unit(2*plain-1):1}>good messages</KeyLabel>
+      <Mail box={before} good={1-.64*dim}/>
+      <rect x={196} y={382} width={303} height={71} rx={7} stroke={white}
+        strokeWidth={5} fill="none" opacity={focus}/>
+      <g opacity={name}>
+        <rect x={523} y={265} width={330} height={80} rx={18} fill={sea} stroke={teal} strokeWidth={4}/>
+        <Type x={688} y={305} size={53}>Base rate</Type>
+      </g>
+    </g>
+  </g>;
+}
+
+function Bypass({start=1,fast=1,travel=1,guess=1,term=0}:{
+  start?:number;fast?:number;travel?:number;guess?:number;term?:number;
+}){
+  return <g>
+    <g opacity={start}>
+      <rect x={135} y={120} width={410} height={110} fill={gold} rx={22}/>
+      <Type x={340} y={175} size={56} ink={deep}>Flagged: junk</Type>
+    </g>
+    <g opacity={fast}>
+      <Type x={1000} y={96} size={59} ink={gold} opacity={unit(1-2*term)}>Fast mode</Type>
+      <Type x={1000} y={96} size={62} ink={gold} opacity={unit(2*term-1)}>Base-rate neglect</Type>
+    </g>
+    <Trace d="M572 182 Q1000 94 1460 182" t={travel} color={gold} thick={13}/>
+    <Trace d="M1424 144 L1466 183 L1412 201" t={unit(travel*5-4)} color={gold} thick={13}/>
+    <g opacity={guess}>
+      <rect x={1505} y={120} width={280} height={110} fill={deep} rx={22} stroke={gold} strokeWidth={5}/>
+      <Type x={1645} y={175} size={65} ink={gold}>junk</Type>
+    </g>
+  </g>;
+}
+
+const s08_rule_of_thumb: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <Stage>
+    <Split dim={rise(f,at("miss"),25)}/>
+    <Bypass fast={rise(f,at("fast mode"))} travel={rise(f,at("guess junk"),15)} guess={rise(f,at("junk"),10)}/>
+  </Stage>;
+};
+
+const s09a_base_rate: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <Stage>
+    <Split plain={1} dim={1-rise(f,0,15)} focus={beat(f,at("20"),68)}
+      frame={rise(f,at("How common"),33)} name={rise(f,at("base rate"),8)}/>
+  </Stage>;
+};
+
+const s09b_base_rate_hold: React.FC = () => {
+  return <Stage><Split plain={1} frame={1} name={1}/></Stage>;
+};
+
+const s09c_base_rate_neglect: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const dim=rise(f,0,29), start=rise(f,at("when"),10);
+  return <Stage>
+    <Split plain={1-dim} frame={1} name={1} dim={dim}/>
+    <Bypass start={start} fast={start} travel={rise(f,at("judge"),19)}
+      guess={rise(f,at("flagged"),10)} term={rise(f,at("base rate neglect"),7)}/>
+  </Stage>;
+};
+
+function Verdict({box,tags=0,half=false,opacity=1,focus=0}:{
+  box:Box;tags?:number;half?:boolean;opacity?:number;focus?:number;
+}){
+  const {x,y,w}=box;
+  const h=w*(half?5/85:1/65);
+  return <g opacity={opacity}>
+    <Type x={x} y={y-66} align="start" size={41}>{half?"nearly every flag is junk":"65 flags in all"}</Type>
+    <Tag x={x+w-106} y={y-66} emphasis={tags}/>
+    <rect x={x} y={y+h+12} width={w} height={w<900?46:66} fill={gray}/>
+    <rect x={x} y={y+h+12} width={w*(half?400/425:16/65)} height={w<900?46:66} fill={red}/>
+    {!half && <>
+      <Trace d={`M${x} ${y+h+70}v18h${w/4}v-18`} thick={5+5*focus}/>
+      <Type x={x} y={y+h+128} size={57+3*focus} ink={teal} align="start">about 1 in 4</Type>
+    </>}
+  </g>;
+}
+
+const s10_half_junk_rerun: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const flip=rise(f,at("half"),23), r=at("400"), g=at("25");
+  const collect=at("Nearly"), move=rise(f,collect,35), rest=rise(f,collect+30,9);
+  const sourceBox={x:220,y:349,w:1480}, bar={x:255,y:802,w:1410};
+  const changed=rise(f,at("base rate"),10);
+  return <Stage>
+    <Header pulse={beat(f,at("same filter"),47)}/>
+    <g opacity={unit(1-3*move)}>
+      <KeyLabel x={225} y={283} t={flip} size={49}>half junk</KeyLabel>
+      <KeyLabel x={1020} y={283} good t={flip} size={49}>good messages</KeyLabel>
+
+      <Type x={225} y={978} align="start" ink={gold} size={46} opacity={rise(f,r)}>400 junk flagged</Type>
+      <Type x={934} y={978} align="start" ink={gold} size={43} opacity={rise(f,g)}>25 good messages flagged by mistake</Type>
+    </g>
+    <g opacity={rest}>
+      <Mail half box={{x:615,y:330,w:800}}/>
+      <KeyLabel x={612} y={270} size={42}>half junk</KeyLabel>
+      <KeyLabel x={1040} y={270} size={42} good>good messages</KeyLabel>
+
+      <g opacity={changed}>
+        <rect x={595} y={313} width={840} height={350} rx={20} stroke={teal} strokeWidth={5} fill="none"/>
+        <rect x={205} y={432} width={345} height={108} rx={20} fill={sea} stroke={teal} strokeWidth={4}/>
+        <Type x={377} y={486} size={56}>Base rate</Type>
+      </g>
+    </g>
+    <Tag x={1595-30*move} y={283+77*move}/>
+    <Mail half box={sourceBox} flip={flip} litRed={rise(f,r,38)} litGray={rise(f,g,40)}
+      target={bar} detach={move} base={1-move}/>
+    <Verdict box={bar} half opacity={rest}/>
+  </Stage>;
+};
+
+
+function Column({x,half=false,tags=0,focus=0,arrow=1}:{
+  x:number;half?:boolean;tags?:number;focus?:number;arrow?:number;
+}) {
+  const grid={x:x+31,y:389,w:768}, bar={x:x+31,y:839,w:768};
+  return <g opacity={half?.88:1}>
+    <rect x={x} y={227} width={830} height={794} rx={28}
+      fill={half?deep:"#233D45"} stroke={half?edge:teal} strokeWidth={half?2:4+focus*3}/>
+    <Type x={x+32} y={286} size={47} align="start">1,000 messages</Type>
+    <Tag x={x+680} y={286} emphasis={tags}/>
+    <KeyLabel x={x+34} y={357} size={42+focus*3}>{half?"half junk":"20 junk"}</KeyLabel>
+    <KeyLabel x={x+415} y={357} size={42} good>good messages</KeyLabel>
+    <Mail box={grid} half={half}/>
+    <Trace d={`M${x+415} 702 v34 l-19 -19 m19 19 l19 -19`} thick={7+arrow*4} color={half?white:teal}/>
+    <Mail box={bar} half={half} onlyBar litRed={1} litGray={1} detach={1}/>
+    <Verdict half={half} box={bar} tags={tags} focus={focus}/>
+  </g>;
+}
+
+const s11_answer_and_limit: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const focus=beat(f,at("about one"),56)+beat(f,at("rare"),37);
+  const tags=beat(f,at("These numbers"),64)+beat(f,at("not a real"),48);
+  const arrow=beat(f,at("this count"),54);
+  return <Stage>
+    <Header pulse={beat(f,at("filter rates"),39)+focus} tags={tags}/>
+    <g opacity={rise(f,-5,16)}>
+      <Column x={110} tags={tags} focus={focus} arrow={arrow}/>
+      <Column x={980} half tags={tags} arrow={arrow}/>
+    </g>
+  </Stage>;
+};
+
+const s12_slow_count_close: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const slow=rise(f,at("deliberate"),14), action=rise(f,at("count the groups"),11);
+  return <Stage art={<Student pose="notepad" scale={.95} y={50} opacity={.78+.22*slow}/>}>
+    <Lane x={784} y={191} w={1010} closing t={1} travel={rise(f,at("fast answer"),16)}/>
+    <Lane x={784} y={524} w={1010} closing slow t={slow} travel={rise(f,at("count"),39)}
+      contrast={beat(f,at("Before trusting"),58)}/>
+    <g opacity={action}>
+      <rect x={795} y={809} width={990} height={144} fill={sea} stroke={teal} strokeWidth={5} rx={26}/>
+      <Type x={1290} y={881} size={76}>Count the groups</Type>
+    </g>
+  </Stage>;
+};
+
+const s13_end_card: React.FC = () => {
+  // Show the ladder at full opacity from frame 90 through the final frame.
+  const {frame}=useScene();
+  return <SceneFrame background={slate}>
+    <EndCard accentHex={teal} hereBadge colonBeforeBadge revealStripAtFrame={frame<90?90:78}
+      liftBeforeReveal enterAtFrame={-12} initialHeadlineY={502} headlineFontSize={62}
+      stripTop={236} hereFontSize={45} otherFontSize={38} rowGap={16}
+      rowPadding="20px 26px 20px 36px" dividerHex={teal}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question, s02_topic_dual_process, s03_mailbox_setup, s04_predict_prompt,
+  s05_predict_hold, s06_group_count, s06b_count_hold, s07_choice_payoff,
+  s08_rule_of_thumb, s09a_base_rate, s09b_base_rate_hold, s09c_base_rate_neglect,
+  s10_half_junk_rerun, s11_answer_and_limit, s12_slow_count_close, s13_end_card,
+};
+

@@ -1,0 +1,2810 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed role color map locked to input/st-hs1/script.json
+// Zero numerals on screen anywhere in the film. All readable text >= 36 px.
+// =============================================================================
+const STAGE_BG = "#29303C";
+const CARD_BG = "#1F2633";
+const PANEL_BG = "#242C3A";
+const AMBER = "#F59E0B";
+const AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const CORAL = "#F43F5E";
+const CORAL_SOFT = "rgba(244, 63, 94, 0.16)";
+const SKY_BLUE = "#38BDF8";
+const SKY_SOFT = "rgba(56, 189, 248, 0.16)";
+const VIOLET = "#A78BFA";
+const VIOLET_SOFT = "rgba(167, 139, 250, 0.16)";
+const MUTED_SLATE = "#64748B";
+const MUTED_INK = "#CBD5E1";
+const WHITE = "#F8FAFC";
+const BORDER_SUBTLE = "rgba(248, 250, 252, 0.16)";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 28): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Linear RGB interpolation between two hex colors (#RRGGBB). */
+function lerpHex(hexA: string, hexB: string, t: number): string {
+  const c = Math.max(0, Math.min(1, t));
+  const a = parseInt(hexA.slice(1), 16);
+  const b = parseInt(hexB.slice(1), 16);
+  const r = Math.round(((a >> 16) & 255) * (1 - c) + ((b >> 16) & 255) * c);
+  const g = Math.round(((a >> 8) & 255) * (1 - c) + ((b >> 8) & 255) * c);
+  const bl = Math.round((a & 255) * (1 - c) + (b & 255) * c);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1)}`;
+}
+
+// =============================================================================
+// Shared Film Components
+// =============================================================================
+
+/**
+ * Classroom announcement board built on the finished `classroom_board.png`
+ * illustration (opaque wood board sits at 2.7%..97.3% W and 17.2%..82.5% H),
+ * framed with WARM AMBER and optional simple teacher voice mark beside it.
+ */
+const ClassroomBoard: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  text?: string;
+  twoLines?: boolean;
+  fontSize?: number;
+  showVoiceMark?: boolean;
+  voicePulse?: number;
+  borderColor?: string;
+  outerHighlight?: number;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  text = "Presentation moved up: tomorrow",
+  twoLines = false,
+  fontSize = 42,
+  showVoiceMark = false,
+  voicePulse = 0,
+  borderColor = AMBER,
+  outerHighlight = 0,
+  opacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+  const boardUrl = mediaSrc("classroom_board.png");
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+      }}
+    >
+      {/* Optional pulsing outer AMBER highlight outline */}
+      {outerHighlight > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: -8,
+            borderRadius: 20,
+            border: `4px solid ${AMBER}`,
+            boxShadow: `0 0 ${Math.round(28 * outerHighlight)}px rgba(245, 158, 11, 0.55)`,
+            opacity: outerHighlight,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Board container */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "relative",
+          width: "100%",
+          height: "100%",
+          borderRadius: 14,
+          overflow: "hidden",
+          border: `4px solid ${borderColor}`,
+          backgroundColor: "#252B36",
+          boxShadow: "0 12px 30px rgba(0, 0, 0, 0.36)",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "12px 32px",
+        }}
+      >
+        {boardUrl ? (
+          <Img
+            src={boardUrl}
+            style={{
+              position: "absolute",
+              left: "-2.9%",
+              top: "-26.5%",
+              width: "105.8%",
+              height: "153.2%",
+              objectFit: "fill",
+              pointerEvents: "none",
+              opacity: 0.94,
+            }}
+          />
+        ) : null}
+
+        <div
+          style={{
+            position: "relative",
+            zIndex: 1,
+            fontSize,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.18,
+            letterSpacing: -0.2,
+            textShadow: "0 2px 10px rgba(0, 0, 0, 0.45)",
+          }}
+        >
+          {twoLines ? (
+            <>
+              <div>Presentation moved up:</div>
+              <div style={{ color: AMBER }}>tomorrow</div>
+            </>
+          ) : (
+            text
+          )}
+        </div>
+      </div>
+
+      {/* Simple teacher speech/voice mark beside the board (zero drawn teacher or hand) */}
+      {showVoiceMark ? (
+        <svg
+          data-background="true"
+          width={64}
+          height={84}
+          viewBox="0 0 64 84"
+          style={{
+            position: "absolute",
+            left: width + 14,
+            top: Math.round((height - 84) / 2),
+            pointerEvents: "none",
+          }}
+        >
+          <circle
+            cx={12}
+            cy={42}
+            r={6.5}
+            fill={AMBER}
+            opacity={0.95}
+          />
+          <path
+            d="M 24 28 A 18 18 0 0 1 24 56"
+            fill="none"
+            stroke={AMBER}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            opacity={0.78 + 0.22 * voicePulse}
+          />
+          <path
+            d="M 36 18 A 30 30 0 0 1 36 66"
+            fill="none"
+            stroke={AMBER}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            opacity={0.58 + 0.36 * voicePulse}
+          />
+          <path
+            d="M 48 9 A 42 42 0 0 1 48 75"
+            fill="none"
+            stroke={AMBER}
+            strokeWidth={4}
+            strokeLinecap="round"
+            opacity={0.38 + 0.42 * voicePulse}
+          />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Unnumbered vertical body-alarm gauge (ZERO digits).
+ * Clean dark-slate capsule track with smooth height & color transitions,
+ * subtle unnumbered tick marks, and optional highlight glow.
+ */
+const AlarmGauge: React.FC<{
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  level: number; // 0..1
+  color: string;
+  opacity?: number;
+  pulse?: number;
+  label?: string;
+  labelColor?: string;
+}> = ({
+  x,
+  y,
+  width = 76,
+  height = 350,
+  level,
+  color,
+  opacity = 1,
+  pulse = 0,
+  label,
+  labelColor,
+}) => {
+  if (opacity <= 0.005) return null;
+  const clamped = Math.max(0.06, Math.min(1, level));
+  const innerPad = 10;
+  const fillMaxH = height - innerPad * 2;
+  const fillH = Math.round(fillMaxH * clamped);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+      }}
+    >
+      <div
+        data-safe-check="true"
+        style={{
+          position: "relative",
+          width,
+          height,
+          borderRadius: Math.round(width / 2),
+          backgroundColor: CARD_BG,
+          border: `3.5px solid ${pulse > 0.05 ? color : BORDER_SUBTLE}`,
+          boxShadow:
+            pulse > 0.05
+              ? `0 0 ${Math.round(30 * pulse)}px ${color}, 0 10px 26px rgba(0, 0, 0, 0.35)`
+              : "0 10px 26px rgba(0, 0, 0, 0.34)",
+          padding: innerPad,
+          boxSizing: "border-box",
+          overflow: "hidden",
+        }}
+      >
+        {/* Subtle unnumbered reference ticks */}
+        {[0.25, 0.5, 0.75].map((frac) => (
+          <div
+            key={frac}
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 14,
+              right: 14,
+              bottom: innerPad + Math.round(fillMaxH * frac),
+              height: 2,
+              backgroundColor: "rgba(248, 250, 252, 0.14)",
+              pointerEvents: "none",
+            }}
+          />
+        ))}
+
+        {/* Rising/falling alarm level fill */}
+        <div
+          style={{
+            position: "absolute",
+            left: innerPad,
+            right: innerPad,
+            bottom: innerPad,
+            height: fillH,
+            borderRadius: Math.round((width - innerPad * 2) / 2),
+            backgroundColor: color,
+            boxShadow: `0 0 ${Math.round(16 + 18 * pulse)}px ${color}88`,
+          }}
+        />
+      </div>
+
+      {label ? (
+        <div
+          data-safe-check="true"
+          style={{
+            marginTop: 12,
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: labelColor ?? WHITE,
+            whiteSpace: "nowrap",
+            textAlign: "center",
+            lineHeight: 1.1,
+          }}
+        >
+          {label}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Clean CORAL RED pulse & breath wave cues beside Eli's high alarm gauge.
+ * Placed cleanly above Eli's gauge, never overlapping Eli or safe margins.
+ */
+const PulseAndBreathCues: React.FC<{
+  x: number;
+  y: number;
+  opacity?: number;
+  pulseAccent?: number;
+  breathAccent?: number;
+}> = ({ x, y, opacity = 1, pulseAccent = 0, breathAccent = 0 }) => {
+  if (opacity <= 0.005) return null;
+
+  return (
+    <svg
+      data-background="true"
+      width={180}
+      height={86}
+      viewBox="0 0 180 86"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        pointerEvents: "none",
+        overflow: "visible",
+      }}
+    >
+      {/* Faster pulse ECG zigzag */}
+      <path
+        d="M 8 28 L 36 28 L 48 8 L 62 46 L 74 18 L 86 28 L 114 28 L 126 10 L 140 44 L 152 22 L 172 28"
+        fill="none"
+        stroke={CORAL}
+        strokeWidth={4 + pulseAccent * 2.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={0.76 + 0.24 * pulseAccent}
+      />
+      {/* Quicker breathing twin wave */}
+      <path
+        d="M 14 68 Q 34 52 54 68 T 94 68 T 134 68 T 170 68"
+        fill="none"
+        stroke={CORAL}
+        strokeWidth={3.8 + breathAccent * 2.5}
+        strokeLinecap="round"
+        opacity={0.68 + 0.32 * breathAccent}
+      />
+    </svg>
+  );
+};
+
+/** Clean rounded pill badge (<= 5 words, always >= 36 px). */
+const BadgePill: React.FC<{
+  text: React.ReactNode;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  borderColor: string;
+  bgTint: string;
+  textColor?: string;
+  fontSize?: number;
+  centered?: boolean;
+  opacity?: number;
+  pulse?: number;
+  offsetY?: number;
+}> = ({
+  text,
+  x,
+  y,
+  width,
+  height,
+  borderColor,
+  bgTint,
+  textColor = WHITE,
+  fontSize = 38,
+  centered = false,
+  opacity = 1,
+  pulse = 0,
+  offsetY = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: centered
+          ? `translate(-50%, ${offsetY}px)`
+          : offsetY !== 0
+          ? `translateY(${offsetY}px)`
+          : undefined,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3.5px solid ${borderColor}`,
+        borderRadius: 999,
+        padding: height ? "0 26px" : "12px 28px",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: textColor,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+        boxShadow:
+          pulse > 0.04
+            ? `0 0 ${Math.round(30 * pulse)}px ${borderColor}, 0 8px 22px rgba(0, 0, 0, 0.32)`
+            : "0 8px 22px rgba(0, 0, 0, 0.32)",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** SOFT VIOLET-bordered thought bubble with clean trailing dots toward student. */
+const ThoughtBubble: React.FC<{
+  text: React.ReactNode;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  dotsX: number; // local X inside bubble for trailing thought dots
+  borderColor?: string;
+  bgTint?: string;
+  fontSize?: number;
+  opacity?: number;
+  pulse?: number;
+}> = ({
+  text,
+  x,
+  y,
+  width,
+  height,
+  dotsX,
+  borderColor = VIOLET,
+  bgTint = VIOLET_SOFT,
+  fontSize = 38,
+  opacity = 1,
+  pulse = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity,
+      }}
+    >
+      <div
+        data-safe-check="true"
+        style={{
+          width,
+          height,
+          borderRadius: 28,
+          backgroundColor: CARD_BG,
+          backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+          border: `3.5px solid ${borderColor}`,
+          padding: "16px 28px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          textAlign: "center",
+          fontSize,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+          boxSizing: "border-box",
+          boxShadow:
+            pulse > 0.04
+              ? `0 0 ${Math.round(32 * pulse)}px ${borderColor}, 0 10px 26px rgba(0, 0, 0, 0.34)`
+              : "0 10px 26px rgba(0, 0, 0, 0.34)",
+        }}
+      >
+        {text}
+      </div>
+      {/* Two clean trailing thought dots pointing gently down toward the student */}
+      <svg
+        data-background="true"
+        width={width}
+        height={44}
+        viewBox={`0 0 ${width} 44`}
+        style={{ display: "block", overflow: "visible", pointerEvents: "none" }}
+      >
+        <circle
+          cx={dotsX}
+          cy={14}
+          r={8}
+          fill={CARD_BG}
+          stroke={borderColor}
+          strokeWidth={3}
+        />
+        <circle
+          cx={dotsX}
+          cy={33}
+          r={5}
+          fill={CARD_BG}
+          stroke={borderColor}
+          strokeWidth={2.5}
+        />
+      </svg>
+    </div>
+  );
+};
+
+/** Clean transparent PNG character cutout placement (never draws people as shapes). */
+const CharacterArt: React.FC<{
+  src: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+}> = ({ src, x, y, width, height, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <Illustration
+      poses={[{ src, atFrame: 0 }]}
+      x={x}
+      y={y}
+      width={width}
+      height={height}
+      fit="contain"
+      opacity={opacity}
+    />
+  );
+};
+
+/** Clean student name caption (>= 38 px) centered beneath a character cutout. */
+const NameLabel: React.FC<{
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  color?: string;
+  opacity?: number;
+}> = ({ name, x, y, width, color = WHITE, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity,
+        textAlign: "center",
+        fontSize: 38,
+        fontWeight: FONT.weight.bold,
+        color,
+        lineHeight: 1.1,
+      }}
+    >
+      {name}
+    </div>
+  );
+};
+
+/**
+ * Shared Partner-present SKY BLUE badge beside Dana's desk in s08 & s09.
+ * Uses clean geometric readiness check badge (zero stick-figure people).
+ */
+const PartnerReadyBadge: React.FC<{
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  opacity?: number;
+  highlight?: number;
+}> = ({ x, y, width = 224, height = 196, opacity = 1, highlight = 0 }) => {
+  if (opacity <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        borderRadius: 20,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(0deg, ${SKY_SOFT}, ${SKY_SOFT})`,
+        border: `3.5px solid ${SKY_BLUE}`,
+        boxShadow:
+          highlight > 0.04
+            ? `0 0 ${Math.round(30 * highlight)}px ${SKY_BLUE}, 0 10px 24px rgba(0, 0, 0, 0.30)`
+            : "0 10px 24px rgba(0, 0, 0, 0.30)",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 12,
+        padding: "16px 14px",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Clean SKY BLUE circular check icon */}
+      <svg data-background="true" width={62} height={62} viewBox="0 0 62 62">
+        <circle
+          cx={31}
+          cy={31}
+          r={27}
+          fill="rgba(56, 189, 248, 0.22)"
+          stroke={SKY_BLUE}
+          strokeWidth={4}
+        />
+        <path
+          d="M 19 32 L 28 41 L 44 22"
+          fill="none"
+          stroke={SKY_BLUE}
+          strokeWidth={5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <div
+        style={{
+          fontSize: 36,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          textAlign: "center",
+          lineHeight: 1.12,
+        }}
+      >
+        Partner ready
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Shared condition card for Key Graphic 4 (s10 & s11).
+ * Equal size, top WARM AMBER 'Hard task' tag, middle condition text,
+ * bottom outcome pill (SKY BLUE or CORAL RED). Zero bars, zero digits.
+ */
+const StudyConditionCard: React.FC<{
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  control: string;
+  risk: string;
+  outcomeText?: string;
+  outcomeColor?: string;
+  outcomeBg?: string;
+  outcomeIcon?: "flat" | "rise";
+  outcomeOpacity?: number;
+  hardTaskPulse?: number;
+  outcomePulse?: number;
+  opacity?: number;
+  conditionFocus?: number;
+}> = ({
+  x,
+  y,
+  width = 736,
+  height = 640,
+  control,
+  risk,
+  outcomeText,
+  outcomeColor = SKY_BLUE,
+  outcomeBg = SKY_SOFT,
+  outcomeIcon = "flat",
+  outcomeOpacity = 0,
+  hardTaskPulse = 0,
+  outcomePulse = 0,
+  opacity = 1,
+  conditionFocus = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        borderRadius: 24,
+        backgroundColor: PANEL_BG,
+        border: `3.5px solid ${BORDER_SUBTLE}`,
+        boxShadow: "0 16px 40px rgba(0, 0, 0, 0.36)",
+        padding: "36px 40px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "space-between",
+      }}
+    >
+      {/* Top WARM AMBER 'Hard task' tag */}
+      <div
+        style={{
+          borderRadius: 999,
+          backgroundColor: CARD_BG,
+          backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+          border: `3.5px solid ${AMBER}`,
+          padding: "12px 34px",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          lineHeight: 1.15,
+          boxShadow:
+            hardTaskPulse > 0.04
+              ? `0 0 ${Math.round(32 * hardTaskPulse)}px ${AMBER}`
+              : undefined,
+        }}
+      >
+        Hard task
+      </div>
+
+      {/* Middle crisp white condition text */}
+      <div
+        style={{
+          fontSize: 46,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          textAlign: "center",
+          lineHeight: 1.24,
+          maxWidth: 620,
+        }}
+      >
+        <div style={{ textShadow: `0 0 24px rgba(248,250,252,${0.48 * conditionFocus})` }}>
+          <div>{control}</div>
+          <div>{risk}</div>
+        </div>
+      </div>
+
+      {/* Equal, fixed symbol and label slots keep both conditions aligned. */}
+      <div style={{
+        width: "100%", height: 240, opacity: outcomeOpacity,
+        display: "flex", flexDirection: "column", alignItems: "center", gap: 20,
+      }}>
+        <svg data-background="true" width={160} height={112} viewBox="0 0 160 112"
+          fill="none" stroke={outcomeColor} strokeWidth={14} strokeLinecap="round"
+          strokeLinejoin="round">
+          {outcomeIcon === "flat" ? (
+            <path d="M20 56 H140" />
+          ) : (
+            <>
+              <path d="M80 100 V12" pathLength={1} strokeDasharray="1"
+                strokeDashoffset={1 - Math.min(1, outcomeOpacity * 1.6)} />
+              <path d="M41 51 L80 12 L119 51" opacity={Math.max(0, 2 * outcomeOpacity - 1)} />
+            </>
+          )}
+        </svg>
+        <div
+          style={{
+            width: "100%",
+            height: 108,
+            borderRadius: 20,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${outcomeBg}, ${outcomeBg})`,
+            border: `4px solid ${outcomeColor}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            boxSizing: "border-box",
+            boxShadow: outcomePulse > 0.04
+              ? `0 0 ${Math.round(34 * outcomePulse)}px ${outcomeColor}`
+              : "0 8px 22px rgba(0, 0, 0, 0.28)",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {outcomeText}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Static strip for the entire seven-second hold in scenes 14–16.
+const StressLadderStrip: React.FC = () => {
+  const { timeline } = useScene();
+  const ladder = timeline.ladder;
+  if (!ladder) return null;
+  const hereTag = ladder.here_tag ?? "this level";
+
+  return (
+    <>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 130,
+          width: FRAME.safeWidth,
+          display: "flex",
+          flexDirection: "column",
+          gap: 18,
+          boxSizing: "border-box",
+        }}
+      >
+        {ladder.levels.map((lvl, idx) => {
+          const isHere =
+            lvl.label.trim().toLowerCase() === ladder.here.trim().toLowerCase();
+          const baseLabel = lvl.proposed ? `${lvl.label} (proposed)` : lvl.label;
+
+          const borderColor = isHere ? SKY_BLUE : MUTED_SLATE;
+          const borderWidth = isHere ? 4 : 2;
+          const bgColor = isHere ? "rgba(56, 189, 248, 0.20)" : PANEL_BG;
+          const boxShadow = isHere
+            ? "0 0 28px rgba(56, 189, 248, 0.42)"
+            : "0 6px 18px rgba(0, 0, 0, 0.22)";
+
+          return (
+            <div
+              key={`${lvl.label}-${idx}`}
+              style={{
+                position: "relative",
+                backgroundColor: bgColor,
+                border: `${borderWidth}px solid ${borderColor}`,
+                borderRadius: 16,
+                padding: isHere ? "22px 32px 22px 38px" : "18px 32px 18px 38px",
+                boxSizing: "border-box",
+                boxShadow,
+                overflow: "hidden",
+              }}
+            >
+              {/* Left accent bar */}
+              <div
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: isHere ? 12 : 6,
+                  backgroundColor: borderColor,
+                }}
+              />
+              <div
+                style={{
+                  fontSize: isHere ? 40 : 36,
+                  lineHeight: 1.28,
+                  color: isHere ? WHITE : MUTED_INK,
+                }}
+              >
+                <span
+                  style={{
+                    fontWeight: FONT.weight.bold,
+                    color: isHere ? SKY_BLUE : WHITE,
+                  }}
+                >
+                  {baseLabel}
+                  {isHere ? ":" : null}
+                </span>
+                {isHere ? (
+                  <span
+                    style={{
+                      display: "inline-block",
+                      marginLeft: 14,
+                      marginRight: 14,
+                      padding: "2px 16px",
+                      borderRadius: 999,
+                      backgroundColor: "rgba(56, 189, 248, 0.24)",
+                      border: `2.5px solid ${SKY_BLUE}`,
+                      color: SKY_BLUE,
+                      fontSize: 36,
+                      fontWeight: FONT.weight.bold,
+                      lineHeight: 1.15,
+                      verticalAlign: "baseline",
+                    }}
+                  >
+                    {hereTag}
+                  </span>
+                ) : (
+                  <span style={{ fontWeight: FONT.weight.bold, color: WHITE }}>
+                    :{" "}
+                  </span>
+                )}
+                <span
+                  style={{
+                    fontWeight: isHere ? FONT.weight.semibold : FONT.weight.regular,
+                    color: isHere ? WHITE : MUTED_INK,
+                  }}
+                >
+                  {lvl.label === "High school"
+                    ? "Your view of what’s at stake and what might help can shape how strongly you react."
+                    : lvl.line}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Engine-standard STEMhop closing mark at bottom (above 5% safe margin) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          width: FRAME.safeWidth,
+          bottom: FRAME.safeMarginY + 4,
+          textAlign: "center",
+          fontSize: 38,
+          opacity: 0.95,
+        }}
+      >
+        <span
+          style={{
+            fontWeight: FONT.weight.bold,
+            letterSpacing: 0.5,
+            color: COLORS.accents.teal,
+          }}
+        >
+          STEMhop
+        </span>
+        <span style={{ color: COLORS.inkMuted, marginLeft: 22 }}>
+          stemhop.com
+        </span>
+      </div>
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_classroom_hook (10.875 s)
+// Bottom-left clear for first 3.0 s STEMhop mark.
+// (1) Classroom board + voice mark + Dana (left) & Eli (right).
+// (2) On "Why does the same news": crisp white opening question + Dana's low
+//     SKY BLUE gauge + Eli's rising CORAL RED gauge with pulse & breath cues.
+// =============================================================================
+const s01_classroom_hook: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const whyF = at("Why does the same news");
+  const strongF = at("strong alarm");
+  const mildF = at("mild one");
+
+  const boardIn = fadeIn(frame, 0, 10);
+  const voicePulse = pulseWave(frame, 18, 42);
+  const whyIn = fadeIn(frame, Math.max(0, whyF - 6), 12);
+
+  // Gauges appear cleanly with the question (well after 3.0 s STEMhop mark clears)
+  const gaugeIn = fadeIn(frame, Math.max(0, whyF - 2), 14);
+  const danaLevel = lerp(0.08, 0.24, easeOutCubic(progress(frame, whyF, 36)));
+  const eliRise = easeInOutCubic(progress(frame, Math.max(whyF, strongF - 20), 42));
+  const eliLevel = lerp(0.18, 0.84, eliRise);
+  const cuesIn = fadeIn(frame, Math.max(whyF, strongF - 6), 14);
+  const danaPulse = pulseWave(frame, mildF, 26);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top classroom board with WARM AMBER border + teacher voice mark */}
+      <ClassroomBoard
+        x={500}
+        y={82}
+        width={880}
+        height={152}
+        showVoiceMark
+        voicePulse={voicePulse}
+        opacity={boardIn}
+      />
+
+      {/* Crisp white opening question cleanly above both students & gauges */}
+      {whyIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 350,
+            top: 256,
+            width: 1220,
+            opacity: whyIn,
+            transform: `translateY(${lerp(12, 0, whyIn)}px)`,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.22,
+          }}
+        >
+          Why does the same news set off a strong alarm in one person and a mild one in another?
+        </div>
+      ) : null}
+
+      {/* Dana (left, calm focus listening) — bottom y=950, x=340 clear of STEMhop mark */}
+      <CharacterArt
+        src="dana_listening.png"
+        x={340}
+        y={430}
+        width={390}
+        height={520}
+        opacity={boardIn}
+      />
+
+      {/* Eli (right, tense listening) */}
+      <CharacterArt
+        src="eli_listening.png"
+        x={1190}
+        y={430}
+        width={390}
+        height={520}
+        opacity={boardIn}
+      />
+
+      {/* Dana's low SKY BLUE alarm gauge */}
+      <AlarmGauge
+        x={178}
+        y={510}
+        width={80}
+        height={350}
+        level={danaLevel}
+        color={SKY_BLUE}
+        opacity={gaugeIn}
+        pulse={danaPulse}
+      />
+
+      {/* Eli's climbing CORAL RED alarm gauge + subtle pulse & breath cues */}
+      <PulseAndBreathCues x={1612} y={408} opacity={cuesIn} />
+      <AlarmGauge
+        x={1662}
+        y={510}
+        width={80}
+        height={350}
+        level={eliLevel}
+        color={CORAL}
+        opacity={gaugeIn}
+        pulse={eliRise * 0.45}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_alarm_and_topic (13.925 s) — POSTER / THUMBNAIL SCENE
+// Key Graphic 1 (Same News, Two Alarms — part 1).
+// (1) Large bold crisp white topic title 'Appraisal' above classroom board & gauges.
+// (2) Lift title cleanly on 'Dana stays calm'; pulse Dana's low SKY BLUE gauge;
+//     accent CORAL RED pulse & breath cues beside Eli's high gauge.
+// =============================================================================
+const s02_alarm_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const appraisalF = at("appraisal");
+  const danaCalmF = at("Dana stays calm");
+  const eliFeelsF = at("Eli feels");
+  const pulseF = at("faster pulse");
+  const breathF = at("quicker breathing");
+
+  // Large topic title enters immediately with "This is about appraisal" and clears cleanly at Move 2
+  const titleIn = fadeIn(frame, Math.max(0, appraisalF - 18), 12);
+  const titleOut = fadeOut(frame, Math.max(0, danaCalmF - 8), 14);
+  const titleAlpha = titleIn * titleOut;
+
+  // Board glides smoothly down under "Appraisal" in Move 1, then up to s03's y=128 in Move 2
+  const downT = easeInOutCubic(progress(frame, 0, 12));
+  const upToS3T = easeInOutCubic(progress(frame, danaCalmF, 18));
+  const boardY = lerp(lerp(82, 184, downT), 128, upToS3T);
+
+  const danaNameIn = fadeIn(frame, Math.max(0, danaCalmF - 4), 10);
+  const eliNameIn = fadeIn(frame, Math.max(0, eliFeelsF - 4), 10);
+
+  const danaPulse = pulseWave(frame, danaCalmF, 34);
+  const eliPulse = pulseWave(frame, eliFeelsF, 34);
+  const pulseAccent = pulseWave(frame, pulseF, 36);
+  const breathAccent = pulseWave(frame, breathF, 36);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Large bold crisp white topic title 'Appraisal' (poster/thumbnail frame ~14.50 s) */}
+      {titleAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 66,
+            width: 1400,
+            opacity: titleAlpha,
+            transform: `translateY(${lerp(-10, 0, titleIn) + lerp(0, -10, 1 - titleOut)}px)`,
+            textAlign: "center",
+            fontSize: 88,
+            fontWeight: FONT.weight.bold,
+            letterSpacing: -1.0,
+            color: WHITE,
+            lineHeight: 1.06,
+          }}
+        >
+          Appraisal
+        </div>
+      ) : null}
+
+      {/* Classroom board carried continuously */}
+      <ClassroomBoard
+        x={500}
+        y={boardY}
+        width={880}
+        height={152}
+        showVoiceMark
+      />
+
+      {/* Dana (left, Pose A) + Name revealed on cue */}
+      <CharacterArt
+        src="dana_listening.png"
+        x={340}
+        y={430}
+        width={390}
+        height={520}
+      />
+      <NameLabel name="Dana" x={340} y={966} width={390} color={WHITE} opacity={danaNameIn} />
+
+      {/* Eli (right, Pose A) + Name revealed on cue */}
+      <CharacterArt
+        src="eli_listening.png"
+        x={1190}
+        y={430}
+        width={390}
+        height={520}
+      />
+      <NameLabel name="Eli" x={1190} y={966} width={390} color={WHITE} opacity={eliNameIn} />
+
+      {/* Dana's low SKY BLUE gauge */}
+      <AlarmGauge
+        x={178}
+        y={510}
+        width={80}
+        height={350}
+        level={0.24}
+        color={SKY_BLUE}
+        pulse={danaPulse}
+      />
+
+      {/* Eli's high CORAL RED gauge + accented pulse & breath wave cues */}
+      <PulseAndBreathCues
+        x={1612}
+        y={408}
+        opacity={1}
+        pulseAccent={pulseAccent}
+        breathAccent={breathAccent}
+      />
+      <AlarmGauge
+        x={1662}
+        y={510}
+        width={80}
+        height={350}
+        level={0.84}
+        color={CORAL}
+        pulse={Math.max(eliPulse, pulseAccent * 0.7, breathAccent * 0.7)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_stressor_and_stress (14.925 s)
+// Key Graphic 1 (Same News, Two Alarms — part 2).
+// (1) Frame top board in WARM AMBER + reveal 'Demand: stressor' on 'stressor'.
+// (2) Clear pulse/breath cues; draw two downward arrows to Dana & Eli; reveal
+//     'Reaction: stress' on 'stress'.
+// (3) Highlight Dana's low SKY BLUE gauge ('Mild') then Eli's high CORAL RED
+//     gauge ('Strong').
+// =============================================================================
+const s03_stressor_and_stress: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const stressorF = at("stressor");
+  const bodyF = at("The body's");
+  const stressF = at("stress.");
+  const mildDanaF = at("mild stress for Dana");
+  const strongEliF = at("strong stress for Eli");
+
+  const demandBoxT = fadeIn(frame, 4, 14);
+  const stressorLabelIn = fadeIn(frame, Math.max(0, stressorF - 4), 10);
+  const cuesOut = fadeOut(frame, Math.max(0, bodyF - 4), 10);
+  const arrowsT = easeInOutCubic(progress(frame, bodyF, 24));
+  const stressLabelIn = fadeIn(frame, Math.max(0, stressF - 4), 10);
+
+  const mildIn = fadeIn(frame, Math.max(0, mildDanaF - 4), 10);
+  const strongIn = fadeIn(frame, Math.max(0, strongEliF - 4), 10);
+  const danaHighlight = Math.max(pulseWave(frame, mildDanaF, 36), mildIn * 0.55);
+  const eliHighlight = Math.max(pulseWave(frame, strongEliF, 36), strongIn * 0.55);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Bold WARM AMBER label 'Demand: stressor' above top board */}
+      {stressorLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 500,
+            top: 56,
+            width: 880,
+            opacity: stressorLabelIn,
+            transform: `translateY(${lerp(-8, 0, stressorLabelIn)}px)`,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.15,
+          }}
+        >
+          Demand: stressor
+        </div>
+      ) : null}
+
+      {/* Top classroom board framed inside crisp WARM AMBER highlight box */}
+      <ClassroomBoard
+        x={500}
+        y={128}
+        width={880}
+        height={152}
+        showVoiceMark
+        outerHighlight={demandBoxT * 0.75}
+      />
+
+      {/* Move 2: Two clean downward arrows from top demand box to Dana & Eli */}
+      {arrowsT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Left arrow splitting from top demand box down to Dana */}
+          <path
+            d="M 860 288 L 860 330 L 535 330 L 535 412"
+            fill="none"
+            stroke={AMBER}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={520}
+            strokeDashoffset={520 * (1 - arrowsT)}
+          />
+          {arrowsT > 0.85 ? (
+            <path
+              d="M 521 398 L 535 416 L 549 398"
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={progress(arrowsT, 0.85, 0.15)}
+            />
+          ) : null}
+
+          {/* Right arrow splitting from top demand box down to Eli */}
+          <path
+            d="M 1020 288 L 1020 330 L 1385 330 L 1385 412"
+            fill="none"
+            stroke={AMBER}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={520}
+            strokeDashoffset={520 * (1 - arrowsT)}
+          />
+          {arrowsT > 0.85 ? (
+            <path
+              d="M 1371 398 L 1385 416 L 1399 398"
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={progress(arrowsT, 0.85, 0.15)}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Move 2: Crisp white label 'Reaction: stress' framing lower row */}
+      {stressLabelIn > 0.005 ? (
+        <BadgePill
+          text="Reaction: stress"
+          x={960}
+          y={350}
+          borderColor={WHITE}
+          bgTint="rgba(248, 250, 252, 0.10)"
+          textColor={WHITE}
+          fontSize={40}
+          centered
+          opacity={stressLabelIn}
+        />
+      ) : null}
+
+      {/* Dana (left, Pose A) */}
+      <CharacterArt
+        src="dana_listening.png"
+        x={340}
+        y={430}
+        width={390}
+        height={520}
+      />
+      <NameLabel name="Dana" x={340} y={966} width={390} color={WHITE} />
+
+      {/* Eli (right, Pose A) */}
+      <CharacterArt
+        src="eli_listening.png"
+        x={1190}
+        y={430}
+        width={390}
+        height={520}
+      />
+      <NameLabel name="Eli" x={1190} y={966} width={390} color={WHITE} />
+
+      {/* Subtle pulse/breath cues clear cleanly in Move 2 */}
+      <PulseAndBreathCues x={1612} y={408} opacity={cuesOut} />
+
+      {/* Move 3: Mild / Strong short tags directly above each gauge as spoken */}
+      <BadgePill
+        text="Mild"
+        x={218}
+        y={426}
+        borderColor={SKY_BLUE}
+        bgTint={SKY_SOFT}
+        textColor={SKY_BLUE}
+        fontSize={36}
+        centered
+        opacity={mildIn}
+        pulse={pulseWave(frame, mildDanaF, 30)}
+      />
+      <AlarmGauge
+        x={178}
+        y={510}
+        width={80}
+        height={350}
+        level={0.24}
+        color={SKY_BLUE}
+        pulse={danaHighlight}
+      />
+
+      <BadgePill
+        text="Strong"
+        x={1702}
+        y={426}
+        borderColor={CORAL}
+        bgTint={CORAL_SOFT}
+        textColor={CORAL}
+        fontSize={36}
+        centered
+        opacity={strongIn}
+        pulse={pulseWave(frame, strongEliF, 30)}
+      />
+      <AlarmGauge
+        x={1662}
+        y={510}
+        width={80}
+        height={350}
+        level={0.84}
+        color={CORAL}
+        pulse={eliHighlight}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Viewer Stage for s04_viewer_prompt, s05_viewer_hold, s06_hold_payoff
+// Board and choices stay fixed during the prompt, hold, and payoff.
+// =============================================================================
+const ViewerThoughtPill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  opacity?: number;
+}> = ({ text, x, y, width = 560, height = 108, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        borderRadius: 24,
+        backgroundColor: CARD_BG,
+        border: `3.5px solid ${WHITE}`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: 40,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        boxSizing: "border-box",
+        boxShadow: "0 10px 26px rgba(0, 0, 0, 0.30)",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// =============================================================================
+const ViewerStage: React.FC<{
+  stage?: number;
+  voicePulse?: number;
+  first?: number;
+  second?: number;
+  holding?: boolean;
+  payoff?: boolean;
+  judgment?: number;
+  news?: number;
+  divider?: number;
+}> = ({
+  stage = 1, voicePulse = 0, first = 1, second = 1, holding = false,
+  payoff = false, judgment = 0, news = 0, divider = 0,
+}) => {
+  // The voice mark extends 78 px past the board. Mirror that edge across center.
+  const boardX = 106;
+  const boardWidth = 660;
+  const frameX = FRAME.width - (boardX + boardWidth + 78);
+  const frameWidth = 648;
+  const center = frameX + frameWidth / 2;
+  const heading: React.CSSProperties = {
+    position: "absolute", top: 250, textAlign: "center",
+    fontSize: 48, fontWeight: FONT.weight.bold, lineHeight: 1.15,
+  };
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ClassroomBoard
+        x={boardX} y={410} width={boardWidth} height={220}
+        twoLines fontSize={42} showVoiceMark voicePulse={voicePulse}
+        opacity={stage} outerHighlight={news * 0.55}
+      />
+      {payoff && (
+        <>
+          <div data-safe-check="true" style={{
+            ...heading, left: boardX, width: boardWidth, opacity: news, color: AMBER,
+          }}>
+            The news
+          </div>
+          <svg data-background="true" width={FRAME.width} height={FRAME.height}
+            style={{ position: "absolute", inset: 0, opacity: divider > 0 ? 1 : 0 }}>
+            <line x1={FRAME.width / 2} x2={FRAME.width / 2} y1={170}
+              y2={lerp(170, 890, divider)} stroke={MUTED_SLATE} strokeWidth={5}
+              strokeLinecap="round" />
+          </svg>
+          <div data-safe-check="true" style={{
+            position: "absolute", left: frameX, top: 358, width: frameWidth, height: 324,
+            opacity: judgment, borderRadius: 30, backgroundColor: VIOLET_SOFT,
+            border: `4px solid ${VIOLET}`, boxSizing: "border-box",
+            boxShadow: "0 12px 32px rgba(167, 139, 250, 0.18)",
+          }} />
+        </>
+      )}
+      <div data-safe-check="true" style={{
+        ...heading, left: frameX, width: frameWidth,
+        opacity: payoff ? judgment : stage, color: payoff ? VIOLET : WHITE,
+      }}>
+        {payoff ? "Your judgment" : "Your first thought?"}
+      </div>
+      <ViewerThoughtPill text="You are not ready" x={center - 280} y={394} opacity={first} />
+      <ViewerThoughtPill text="You can handle this" x={center - 280} y={538} opacity={second} />
+      {holding ? (
+        <CountdownRing
+          durationSec={6} x={center - 44} y={742} size={88} strokeWidth={6}
+          color={WHITE} trackColor="rgba(248, 250, 252, 0.24)"
+        />
+      ) : !payoff && (
+        <svg data-background="true" width={88} height={88}
+          style={{ position: "absolute", left: center - 44, top: 742, opacity: second }}>
+          <circle cx={44} cy={44} r={38} fill="none" stroke={WHITE} strokeOpacity={0.22} strokeWidth={6} />
+          <circle cx={44} cy={6} r={3} fill={WHITE} />
+        </svg>
+      )}
+    </SceneFrame>
+  );
+};
+
+const s04_viewer_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+  return (
+    <ViewerStage
+      stage={fadeIn(frame, 0, 12)}
+      voicePulse={pulseWave(frame, 14, 38)}
+      first={fadeIn(frame, at("You are not ready"), 10)}
+      second={fadeIn(frame, at("you can handle this"), 10)}
+    />
+  );
+};
+
+const s05_viewer_hold: React.FC = () => <ViewerStage holding />;
+
+const s06_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+  const newsF = at("not part of the news itself");
+  return (
+    <ViewerStage
+      payoff
+      judgment={fadeIn(frame, at("judgment"), 12)}
+      news={fadeIn(frame, newsF, 10)}
+      divider={easeInOutCubic(progress(frame, newsF, 14))}
+    />
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_primary_appraisal (19.425 s)
+// Key Graphic 2 (Shared Stakes Judgment — part 3).
+// (1) Dana (left) & Eli (right) flank shared central AMBER 'What is at stake' box
+//     with 'Same grade' and 'Due tomorrow'.
+// (2) Paired focus lines + identical SOFT VIOLET thought bubbles above both:
+//     'This grade matters'.
+// (3) Fade out bubbles; reveal compact SOFT VIOLET strip: 'Nothing much',
+//     'Something good', 'Harm, threat, or challenge'.
+// (4) Reveal bold SOFT VIOLET label 'Primary appraisal' right on cue.
+// =============================================================================
+const s07_primary_appraisal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tomorrowF = at("tomorrow's deadline");
+  const bothAskF = at("Both ask");
+  const mattersF = at("both decide it matters");
+  const isEventF = at("Is an event");
+  const nothingF = at("nothing much");
+  const goodF = at("something good");
+  const harmF = at("harm");
+  const primaryF = at("primary appraisal");
+
+  const baseIn = fadeIn(frame, 0, 12);
+  const dueTomorrowIn = fadeIn(frame, Math.max(0, tomorrowF - 4), 10);
+  const focusLinesT = easeInOutCubic(progress(frame, bothAskF, 18));
+
+  const bubblesIn = fadeIn(frame, Math.max(0, mattersF - 4), 12);
+  const bubblesOut = fadeOut(frame, Math.max(0, isEventF - 2), 12);
+  const bubblesAlpha = bubblesIn * bubblesOut;
+
+  const stripIn = fadeIn(frame, Math.max(0, nothingF - 6), 12);
+  const chip1In = fadeIn(frame, Math.max(0, nothingF - 4), 10);
+  const chip2In = fadeIn(frame, Math.max(0, goodF - 4), 10);
+  const chip3In = fadeIn(frame, Math.max(0, harmF - 4), 10);
+  const primaryIn = fadeIn(frame, Math.max(0, primaryF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left: Dana (Pose A, TEAL top, looking right) */}
+      <CharacterArt
+        src="dana_listening.png"
+        x={124}
+        y={366}
+        width={410}
+        height={546}
+        opacity={baseIn}
+      />
+      <NameLabel name="Dana" x={124} y={928} width={410} color={WHITE} opacity={baseIn} />
+
+      {/* Right: Eli (Pose A, FOREST GREEN top, looking left) */}
+      <CharacterArt
+        src="eli_listening.png"
+        x={1386}
+        y={366}
+        width={410}
+        height={546}
+        opacity={baseIn}
+      />
+      <NameLabel name="Eli" x={1386} y={928} width={410} color={WHITE} opacity={baseIn} />
+
+      {/* Move 2: Identical SOFT VIOLET thought bubbles above BOTH Dana and Eli */}
+      <ThoughtBubble
+        text="This grade matters"
+        x={98}
+        y={136}
+        width={524}
+        height={132}
+        dotsX={232}
+        opacity={bubblesAlpha}
+      />
+      <ThoughtBubble
+        text="This grade matters"
+        x={1298}
+        y={136}
+        width={524}
+        height={132}
+        dotsX={292}
+        opacity={bubblesAlpha}
+      />
+
+      {/* Move 2: Paired focus lines from both students to shared central stakes box */}
+      {focusLinesT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Left focus line Dana -> What is at stake */}
+          <line
+            x1={548}
+            y1={420}
+            x2={lerp(548, 636, focusLinesT)}
+            y2={420}
+            stroke={VIOLET}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          {focusLinesT > 0.8 ? (
+            <path
+              d="M 622 407 L 640 420 L 622 433"
+              fill="none"
+              stroke={VIOLET}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={progress(focusLinesT, 0.8, 0.2)}
+            />
+          ) : null}
+
+          {/* Right focus line Eli -> What is at stake */}
+          <line
+            x1={1372}
+            y1={420}
+            x2={lerp(1372, 1284, focusLinesT)}
+            y2={420}
+            stroke={VIOLET}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          {focusLinesT > 0.8 ? (
+            <path
+              d="M 1298 407 L 1280 420 L 1298 433"
+              fill="none"
+              stroke={VIOLET}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={progress(focusLinesT, 0.8, 0.2)}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Move 1: ONE shared central WARM AMBER-accented 'What is at stake' box */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 650,
+          top: 296,
+          width: 620,
+          height: 236,
+          opacity: baseIn,
+          borderRadius: 24,
+          backgroundColor: PANEL_BG,
+          border: `4px solid ${AMBER}`,
+          padding: "26px 28px",
+          boxSizing: "border-box",
+          boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.15,
+          }}
+        >
+          What is at stake
+        </div>
+
+        <div
+          style={{
+            width: "100%",
+            display: "flex",
+            gap: 18,
+            justifyContent: "center",
+          }}
+        >
+          <div
+            style={{
+              flex: 1,
+              height: 84,
+              borderRadius: 16,
+              backgroundColor: CARD_BG,
+              backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+              border: `3px solid ${AMBER}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Same grade
+          </div>
+          <div
+            style={{
+              flex: 1,
+              height: 84,
+              opacity: dueTomorrowIn,
+              borderRadius: 16,
+              backgroundColor: CARD_BG,
+              backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+              border: `3px solid ${AMBER}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Due tomorrow
+          </div>
+        </div>
+      </div>
+
+      {/* Move 3: Single compact SOFT VIOLET cue strip beneath shared stakes box */}
+      {stripIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 590,
+            top: 564,
+            width: 740,
+            opacity: stripIn,
+            borderRadius: 22,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${VIOLET_SOFT}, ${VIOLET_SOFT})`,
+            border: `3.5px solid ${VIOLET}`,
+            padding: "18px 20px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.32)",
+          }}
+        >
+          <div style={{ display: "flex", gap: 14 }}>
+            <div
+              style={{
+                flex: 1,
+                opacity: chip1In,
+                borderRadius: 14,
+                backgroundColor: PANEL_BG,
+                border: `2.5px solid ${VIOLET}`,
+                padding: "14px 12px",
+                textAlign: "center",
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Nothing much
+            </div>
+            <div
+              style={{
+                flex: 1,
+                opacity: chip2In,
+                borderRadius: 14,
+                backgroundColor: PANEL_BG,
+                border: `2.5px solid ${VIOLET}`,
+                padding: "14px 12px",
+                textAlign: "center",
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Something good
+            </div>
+          </div>
+          <div
+            style={{
+              opacity: chip3In,
+              borderRadius: 14,
+              backgroundColor: PANEL_BG,
+              border: `2.5px solid ${VIOLET}`,
+              padding: "14px 18px",
+              textAlign: "center",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Harm, threat, or challenge
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 4: Bold SOFT VIOLET label 'Primary appraisal' centered cleanly beneath */}
+      <BadgePill
+        text="Primary appraisal"
+        x={960}
+        y={822}
+        width={480}
+        height={92}
+        borderColor={VIOLET}
+        bgTint={VIOLET_SOFT}
+        textColor={VIOLET}
+        fontSize={46}
+        centered
+        opacity={primaryIn}
+        pulse={pulseWave(frame, primaryF, 30)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+const ResourceContour: React.FC<{
+  id: string;
+  edge: string;
+  mask?: string;
+  opacity: number;
+  highlight: number;
+}> = ({ id, edge, mask = edge, opacity, highlight }) => (
+  <svg data-background="true" width={FRAME.width} height={FRAME.height}
+    style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+    <defs>
+      <clipPath id={id}><path d={mask} /></clipPath>
+    </defs>
+    <g clipPath={`url(#${id})`} fill="none" stroke={SKY_BLUE} strokeLinejoin="round">
+      <path d={edge} strokeWidth={16} opacity={0.1 + 0.14 * highlight} />
+      <path d={edge} strokeWidth={6 + 3 * highlight} opacity={0.74 + 0.26 * highlight} />
+    </g>
+  </svg>
+);
+
+const DanaNotes: React.FC<{ opacity?: number; highlight?: number }> = ({
+  opacity = 1, highlight = 0,
+}) => (
+  <ResourceContour
+    id="dana-paper"
+    edge="M360 805 L367 804 L366 801 L375 800 L372 796 L467.5 790 L505.5 825
+          L499 825.5 L502 829 L495 830 L498 833.5 L381.5 836 Z"
+    opacity={opacity}
+    highlight={highlight}
+  />
+);
+
+// Scene 8: s08_secondary_appraisal (20.000 s)
+// Key Graphic 3 (Two Desks and Shifting Resources — part 1).
+// Shared top board fixed; NO clock on Dana's desk; NO Skills/Time/Help labels.
+// (1) Dana (Pose B) at left desk with finished notes + SKY BLUE partner card.
+// (2) Eli (Pose B) at right desk with half-finished notes + empty chair.
+// (3) SOFT VIOLET thought bubbles above both students.
+// (4) Bold SOFT VIOLET label 'Secondary appraisal' centered between desks.
+// =============================================================================
+const s08_secondary_appraisal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const danaNotesF = at("Dana has finished notes");
+  const partnerByF = at("partner standing by");
+  const eliHasF = at("Eli has");
+  const partnerAwayF = at("partner is away");
+  const danaSeesF = at("Dana sees");
+  const eliSeesF = at("Eli sees");
+  const secondaryF = at("secondary appraisal");
+
+  const boardIn = fadeIn(frame, 0, 10);
+  const danaIn = fadeIn(frame, Math.max(0, danaNotesF - 8), 12);
+  const partnerCardIn = fadeIn(frame, Math.max(0, partnerByF - 4), 12);
+  const eliIn = fadeIn(frame, Math.max(0, eliHasF - 4), 12);
+  const chairIn = fadeIn(frame, Math.max(0, partnerAwayF - 4), 12);
+  const danaBubbleIn = fadeIn(frame, Math.max(0, danaSeesF - 4), 12);
+  const eliBubbleIn = fadeIn(frame, Math.max(0, eliSeesF - 4), 12);
+  const secondaryIn = fadeIn(frame, Math.max(0, secondaryF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Shared top classroom board fixed across s08 & s09 */}
+      <ClassroomBoard
+        x={520}
+        y={62}
+        width={880}
+        height={130}
+        fontSize={42}
+        opacity={boardIn}
+      />
+
+      {/* Move 3: SOFT VIOLET thought bubbles cleanly above both desks */}
+      <ThoughtBubble
+        text={
+          <span>
+            With notes and a partner,
+            <br />this feels doable
+          </span>
+        }
+        x={172}
+        y={214}
+        width={630}
+        height={134}
+        dotsX={282}
+        opacity={danaBubbleIn}
+      />
+      <ThoughtBubble
+        text="Still need help to finish"
+        x={1118}
+        y={214}
+        width={630}
+        height={134}
+        dotsX={348}
+        opacity={eliBubbleIn}
+      />
+
+      {/* Move 1: Dana at desk (Pose B) + subtle SKY BLUE accent around finished notes */}
+      <CharacterArt
+        src="dana_at_desk.png"
+        x={224}
+        y={446}
+        width={460}
+        height={460}
+        opacity={danaIn}
+      />
+      <DanaNotes opacity={danaIn} />
+      <NameLabel name="Dana" x={224} y={944} width={460} color={WHITE} opacity={danaIn} />
+
+      {/* Move 1: Clean SKY BLUE partner-present icon beside Dana */}
+      <PartnerReadyBadge
+        x={702}
+        y={632}
+        width={224}
+        height={196}
+        opacity={partnerCardIn}
+      />
+
+      {/* Move 2: Plain MUTED SLATE empty chair beside Eli */}
+      {chairIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 994,
+            top: 604,
+            width: 224,
+            height: 244,
+            opacity: chairIn,
+            borderRadius: 20,
+            border: `3px dashed ${MUTED_SLATE}`,
+            backgroundColor: "rgba(100, 116, 139, 0.10)",
+            boxSizing: "border-box",
+          }}
+        >
+          <Illustration
+            poses={[{ src: "empty_classroom_chair.png", atFrame: 0 }]}
+            x={10}
+            y={8}
+            width={204}
+            height={228}
+            fit="contain"
+          />
+        </div>
+      ) : null}
+
+      {/* Move 2: Eli at desk (Pose B, half-finished notes) */}
+      <CharacterArt
+        src="eli_at_desk.png"
+        x={1236}
+        y={446}
+        width={460}
+        height={460}
+        opacity={eliIn}
+      />
+      <NameLabel name="Eli" x={1236} y={944} width={460} color={WHITE} opacity={eliIn} />
+
+      {/* Move 4: Bold SOFT VIOLET label 'Secondary appraisal' centered cleanly between desks */}
+      <BadgePill
+        text="Secondary appraisal"
+        x={960}
+        y={456}
+        width={510}
+        height={92}
+        borderColor={VIOLET}
+        bgTint={VIOLET_SOFT}
+        textColor={VIOLET}
+        fontSize={44}
+        centered
+        opacity={secondaryIn}
+        pulse={pulseWave(frame, secondaryF, 30)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_resources_shape_stress (12.025 s)
+// Key Graphic 3 (Two Desks and Shifting Resources — part 2).
+// Exact same desks + thought bubbles + board; clear 'Secondary appraisal';
+// bring back Dana's low SKY BLUE gauge & Eli's climbing CORAL RED gauge;
+// outline Dana's SKY BLUE resources & low gauge alongside unchanged AMBER board.
+// =============================================================================
+const s09_resources_shape_stress: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const danaLowF = at("Dana's alarm stays low");
+  const eliHighF = at("Eli's climbs high");
+  const resourcesF = at("Spotting resources");
+  const demandHardF = at("demand stays hard");
+
+  const danaGaugeIn = fadeIn(frame, Math.max(0, danaLowF - 4), 12);
+  const eliGaugeIn = fadeIn(frame, Math.max(0, eliHighF - 4), 12);
+  const eliLevel = lerp(0.24, 0.84, easeInOutCubic(progress(frame, eliHighF, 32)));
+
+  const resOutlineT = fadeIn(frame, Math.max(0, resourcesF - 4), 14);
+  const boardOutlineT = fadeIn(frame, Math.max(0, demandHardF - 4), 14);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Unchanged top classroom board with subtle AMBER outline on 'demand stays hard' */}
+      <ClassroomBoard
+        x={520}
+        y={62}
+        width={880}
+        height={130}
+        fontSize={42}
+        outerHighlight={boardOutlineT * 0.88}
+      />
+
+      {/* Same two thought bubbles held cleanly in place */}
+      <ThoughtBubble
+        text={
+          <span>
+            With notes and a partner,
+            <br />this feels doable
+          </span>
+        }
+        x={172}
+        y={214}
+        width={630}
+        height={134}
+        dotsX={282}
+      />
+      <ThoughtBubble
+        text="Still need help to finish"
+        x={1118}
+        y={214}
+        width={630}
+        height={134}
+        dotsX={348}
+      />
+
+      {/* Move 2: Soft SKY BLUE outline unifying Dana's resources & low gauge */}
+      {resOutlineT > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 100,
+            top: 418,
+            width: 842,
+            height: 500,
+            borderRadius: 28,
+            border: `3.5px solid ${SKY_BLUE}`,
+            backgroundColor: "rgba(56, 189, 248, 0.06)",
+            boxShadow: `0 0 18px rgba(56, 189, 248, ${(0.24 * resOutlineT).toFixed(2)})`,
+            opacity: resOutlineT,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Dana's low SKY BLUE alarm gauge beside left desk */}
+      <AlarmGauge
+        x={114}
+        y={496}
+        width={76}
+        height={350}
+        level={0.24}
+        color={SKY_BLUE}
+        opacity={danaGaugeIn}
+        pulse={resOutlineT * 0.65}
+      />
+
+      {/* Dana at desk + finished notes highlight + SKY BLUE partner card */}
+      <CharacterArt
+        src="dana_at_desk.png"
+        x={224}
+        y={446}
+        width={460}
+        height={460}
+      />
+      <DanaNotes highlight={resOutlineT} />
+      <NameLabel name="Dana" x={224} y={944} width={460} color={WHITE} />
+
+      <PartnerReadyBadge
+        x={702}
+        y={632}
+        width={224}
+        height={196}
+        highlight={resOutlineT * 0.8}
+      />
+
+      {/* Eli's empty chair + Eli at desk */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 994,
+          top: 604,
+          width: 224,
+          height: 244,
+          borderRadius: 20,
+          border: `3px dashed ${MUTED_SLATE}`,
+          backgroundColor: "rgba(100, 116, 139, 0.10)",
+          boxSizing: "border-box",
+        }}
+      >
+        <Illustration
+          poses={[{ src: "empty_classroom_chair.png", atFrame: 0 }]}
+          x={10}
+          y={8}
+          width={204}
+          height={228}
+          fit="contain"
+        />
+      </div>
+
+      <CharacterArt
+        src="eli_at_desk.png"
+        x={1236}
+        y={446}
+        width={460}
+        height={460}
+      />
+      <NameLabel name="Eli" x={1236} y={944} width={460} color={WHITE} />
+
+      {/* Eli's climbing CORAL RED alarm gauge beside right desk */}
+      <AlarmGauge
+        x={1730}
+        y={496}
+        width={76}
+        height={350}
+        level={eliLevel}
+        color={CORAL}
+        opacity={eliGaugeIn}
+        pulse={pulseWave(frame, eliHighF + 12, 30)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_evidence_control (17.550 s)
+// Key Graphic 4 (Pooled Adult Finding — part 1).
+// ZERO digits, NO bar charts, heading 'Stress hormone' ONLY (no cortisol),
+// NO author/year line, NO 'Judgment' highlight.
+// (1) Unnumbered stack of study cards topped by MUTED SLATE 'Short-term stress'
+//     tag + bottom MUTED SLATE scope label 'Lab tasks, adults'.
+// (2) Slide stack aside; reveal LEFT condition card ('Hard task' / 'Control,
+//     no risk of judgment').
+// (3) Fade in 'Stress hormone' heading + SKY BLUE 'No reliable rise' pill.
+// =============================================================================
+const s10_evidence_control: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const hardTasksF = at("Some hard lab tasks");
+  const hormoneF = at("a stress hormone");
+  const noRiseF = at("no reliable rise");
+
+  const stackIn = fadeIn(frame, 0, 12);
+  const slideT = easeInOutCubic(progress(frame, Math.max(0, hardTasksF - 4), 22));
+  const leftCardIn = fadeIn(frame, hardTasksF + 4, 14);
+  const headingIn = fadeIn(frame, Math.max(0, hormoneF - 4), 12);
+  const outcomeIn = fadeIn(frame, noRiseF, 12);
+
+  // Stack starts centered (x=680, y=280) and slides cleanly to right-side slot (x=1100, y=310)
+  const stackX = lerp(670, 1094, slideT);
+  const stackY = lerp(296, 336, slideT);
+  const stackScale = lerp(1, 0.84, slideT);
+  const stackOpacity = stackIn * lerp(1, 0.56, slideT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 3: Bold crisp white heading 'Stress hormone' (NO specific hormone name) */}
+      {headingIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 90,
+            width: 1400,
+            opacity: headingIn,
+            transform: `translateY(${lerp(-10, 0, headingIn)}px)`,
+            textAlign: "center",
+            fontSize: 58,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Stress hormone
+        </div>
+      ) : null}
+
+      {/* Move 1 -> 2: Unnumbered stack of clean study cards ('Short-term stress') */}
+      <div
+        style={{
+          position: "absolute",
+          left: stackX,
+          top: stackY,
+          width: 580,
+          height: 410,
+          opacity: stackOpacity,
+          transform: `scale(${stackScale})`,
+          transformOrigin: "top left",
+        }}
+      >
+        {/* Back stacked cards */}
+        {[3, 2, 1].map((idx) => (
+          <div
+            key={idx}
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: idx * 16,
+              top: idx * 14,
+              width: 520,
+              height: 350,
+              borderRadius: 22,
+              backgroundColor: CARD_BG,
+              border: `2.5px solid ${MUTED_SLATE}`,
+              opacity: 0.55 - idx * 0.1,
+            }}
+          />
+        ))}
+        {/* Front study review card */}
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 520,
+            height: 350,
+            borderRadius: 22,
+            backgroundColor: PANEL_BG,
+            border: `3.5px solid ${MUTED_SLATE}`,
+            boxShadow: "0 16px 38px rgba(0, 0, 0, 0.36)",
+            padding: "32px 36px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* MUTED SLATE 'Short-term stress' tag (never 'Hard task' on full stack) */}
+          <div
+            style={{
+              borderRadius: 999,
+              backgroundColor: "rgba(100, 116, 139, 0.24)",
+              border: `3px solid ${MUTED_SLATE}`,
+              padding: "10px 28px",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Short-term stress
+          </div>
+
+          {/* Clean schematic study-page lines (zero digits, zero bars/heights) */}
+          <div style={{ width: "86%", display: "flex", flexDirection: "column", gap: 18 }}>
+            <div style={{ height: 10, borderRadius: 5, backgroundColor: "rgba(203, 213, 225, 0.28)", width: "100%" }} />
+            <div style={{ height: 10, borderRadius: 5, backgroundColor: "rgba(203, 213, 225, 0.22)", width: "82%" }} />
+            <div style={{ height: 10, borderRadius: 5, backgroundColor: "rgba(203, 213, 225, 0.18)", width: "91%" }} />
+            <div style={{ height: 10, borderRadius: 5, backgroundColor: "rgba(203, 213, 225, 0.15)", width: "68%" }} />
+          </div>
+        </div>
+      </div>
+
+      {/* Move 2 & 3: First of two equally sized condition cards on the left */}
+      <StudyConditionCard
+        x={180}
+        y={224}
+        control="Control"
+        risk="No risk of judgment"
+        outcomeText="No reliable rise"
+        outcomeColor={SKY_BLUE}
+        outcomeBg={SKY_SOFT}
+        outcomeIcon="flat"
+        outcomeOpacity={outcomeIn}
+        outcomePulse={pulseWave(frame, noRiseF, 28)}
+        opacity={leftCardIn}
+      />
+
+      {/* Bottom anchored MUTED SLATE scope label 'Lab tasks, adults' (pixel-locked to s11) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 690,
+          top: 922,
+          width: 540,
+          height: 76,
+          opacity: stackIn,
+          borderRadius: 999,
+          border: "3px solid transparent",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED_INK,
+          boxSizing: "border-box",
+        }}
+      >
+        Lab tasks, adults
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_evidence_low_control (29.125 s)
+// Key Graphic 4 (Pooled Adult Finding — part 2).
+// (1) Reveal RIGHT condition card ('Hard task' / 'Low control, risk of judgment').
+// (2) Land CORAL RED 'Hormone spike' pill on right card.
+// (3) Highlight bottom scope label 'Lab tasks, adults' in crisp white.
+// (4) Pulse identical AMBER 'Hard task' tags above contrasting outcome pills.
+// (5) Emphasize both sets of conditions and clear the pair together.
+// =============================================================================
+const s11_evidence_low_control: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const otherTasksF = at("Other hard lab tasks");
+  const spikeF = at("a spike");
+  const adultsF = at("Those studies tested adults");
+  const sameDemandF = at("same kind of demand");
+  const diffRespF = at("different average responses");
+  const reviewF = at("The review compared task features");
+  const lastWordF = at("not Eli's own judgment", { end: true });
+
+  const rightCardIn = fadeIn(frame, otherTasksF, 14);
+  const rightOutcomeIn = fadeIn(frame, spikeF, 12);
+
+  // Move 3: Highlight bottom scope label in crisp white during adults-on-lab-tasks sentence
+  const scopeHighlight =
+    fadeIn(frame, Math.max(0, adultsF - 4), 12) *
+    fadeOut(frame, Math.max(0, sameDemandF - 10), 12);
+
+  // Move 4: Pulse identical AMBER 'Hard task' tags, then contrasting outcome pills
+  const hardTaskPulse = pulseWave(frame, sameDemandF, 36);
+  const outcomeContrastPulse = pulseWave(frame, diffRespF, 36);
+
+  // Keep both task descriptions readable through the final comparison.
+  const conditionFocus = fadeIn(frame, reviewF, 12);
+  const clearAllOut = fadeOut(frame, lastWordF, 20);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top heading 'Stress hormone' carried continuously */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 260,
+          top: 90,
+          width: 1400,
+          opacity: clearAllOut,
+          textAlign: "center",
+          fontSize: 58,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Stress hormone
+      </div>
+
+      {/* Left condition card held cleanly */}
+      <StudyConditionCard
+        x={180}
+        y={224}
+        control="Control"
+        risk="No risk of judgment"
+        outcomeText="No reliable rise"
+        outcomeColor={SKY_BLUE}
+        outcomeBg={SKY_SOFT}
+        outcomeIcon="flat"
+        outcomeOpacity={1}
+        hardTaskPulse={hardTaskPulse}
+        conditionFocus={conditionFocus}
+        outcomePulse={outcomeContrastPulse}
+        opacity={clearAllOut}
+      />
+
+      {/* Right equally sized condition card */}
+      <StudyConditionCard
+        x={1004}
+        y={224}
+        control="Low control"
+        risk="Risk of judgment"
+        outcomeText="Hormone spike"
+        outcomeColor={CORAL}
+        outcomeBg={CORAL_SOFT}
+        outcomeIcon="rise"
+        outcomeOpacity={rightOutcomeIn}
+        hardTaskPulse={hardTaskPulse}
+        conditionFocus={conditionFocus}
+        outcomePulse={Math.max(pulseWave(frame, spikeF, 30), outcomeContrastPulse)}
+        opacity={rightCardIn * clearAllOut}
+      />
+
+      {/* Bottom scope label 'Lab tasks, adults' — highlighted cleanly in crisp white in Move 3 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 690,
+          top: 922,
+          width: 540,
+          height: 76,
+          opacity: clearAllOut,
+          borderRadius: 999,
+          backgroundColor:
+            scopeHighlight > 0.05
+              ? `rgba(248, 250, 252, ${(0.12 * scopeHighlight).toFixed(3)})`
+              : "transparent",
+          border:
+            scopeHighlight > 0.05
+              ? `3px solid rgba(248, 250, 252, ${(0.92 * scopeHighlight).toFixed(3)})`
+              : "3px solid transparent",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 38,
+          fontWeight: scopeHighlight > 0.25 ? FONT.weight.bold : FONT.weight.semibold,
+          color: scopeHighlight > 0.25 ? WHITE : MUTED_INK,
+          boxShadow:
+            scopeHighlight > 0.05
+              ? `0 0 ${Math.round(24 * scopeHighlight)}px rgba(248, 250, 252, 0.35)`
+              : undefined,
+          boxSizing: "border-box",
+        }}
+      >
+        Lab tasks, adults
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_classroom_close (30.925 s)
+// Key Graphic 3 payoff (Return to the Classroom & Close).
+// (1) Unchanged board + fixed AMBER 'Same grade' badge above Eli (Pose B) & high gauge.
+// (2) Partner still reveal with laptop (Pose A, MUSTARD YELLOW) + SKY BLUE resource
+//     contours + Eli's SOFT VIOLET thought bubble FIRST ('Finishing on time looks possible now').
+// (3) ONLY AFTER thought bubble: cross-fade Eli Pose B -> Pose C (shoulders easing)
+//     and lower alarm gauge partway from CORAL RED toward calmer SKY BLUE.
+// (4) Pulse AMBER outline on board + 'Same grade', then highlight thought bubble,
+//     SKY BLUE resource contours, and lowered gauge together.
+// (5) Soften classroom behind two crisp SOFT VIOLET check pills in order:
+//     'What matters here?' beside 'Same grade' and 'What might help?' beside the laptop.
+// =============================================================================
+const s12_classroom_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const partnerF = at("Eli's partner arrives");
+  const finishF = at("Eli sees they can finish");
+  const easeF = at("his alarm can ease");
+  const sameNewsF = at("The same news");
+  const howJudgeF = at("How you judge");
+  const whenDemandF = at("When a demand");
+  const mattersHereF = at("what matters here");
+  const mightHelpF = at("what might help");
+
+  const baseIn = fadeIn(frame, 0, 12);
+  const partnerIn = fadeIn(frame, Math.max(0, partnerF - 4), 12);
+  const resourcesIn = fadeIn(frame, at("a laptop"), 12);
+  const bubbleIn = fadeIn(frame, Math.max(0, finishF - 4), 12);
+
+  // Move 3: Pose B -> Pose C cross-fade and gauge drop ONLY AFTER thought bubble
+  const poseCF = Math.max(finishF + 26, easeF - 14);
+  const gaugeDropT = easeInOutCubic(progress(frame, easeF, 52));
+  const eliGaugeLevel = lerp(0.84, 0.34, gaugeDropT);
+  const eliGaugeColor = lerpHex(CORAL, SKY_BLUE, gaugeDropT);
+
+  // Move 4: Pulse AMBER board + Same grade, then highlight thought + resources + eased gauge
+  const demandPulse = pulseWave(frame, sameNewsF, 36);
+  const payoffGlow = fadeIn(frame, howJudgeF, 14) * fadeOut(frame, whenDemandF, 12);
+
+  // Move 5: Shift only the board and grade to make room for the first question
+  const move5T = easeInOutCubic(progress(frame, whenDemandF, 18));
+  const topShiftX = lerp(0, -160, move5T);
+  const sceneOpacity = lerp(1, 0.56, move5T);
+  const check1In = fadeIn(frame, Math.max(0, mattersHereF - 4), 10);
+  const check2In = fadeIn(frame, Math.max(0, mightHelpF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* The students, thought and gauge stay fixed as the classroom softens. */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          opacity: baseIn * sceneOpacity,
+        }}
+      >
+        {/* Top row: Unchanged classroom board + fixed WARM AMBER 'Same grade' badge */}
+        <ClassroomBoard
+          x={350 + topShiftX}
+          y={58}
+          width={800}
+          height={122}
+          fontSize={40}
+          outerHighlight={demandPulse}
+        />
+
+        <BadgePill
+          text="Same grade"
+          x={1176 + topShiftX}
+          y={74}
+          width={290}
+          height={90}
+          borderColor={AMBER}
+          bgTint={AMBER_SOFT}
+          textColor={AMBER}
+          fontSize={38}
+          pulse={demandPulse}
+        />
+
+        {/* Move 2: Eli's SOFT VIOLET thought bubble appears FIRST */}
+        <ThoughtBubble
+          text={<span>Finishing on time<br />looks possible now</span>}
+          x={806}
+          y={224}
+          width={600}
+          height={134}
+          dotsX={300}
+          opacity={bubbleIn}
+          pulse={payoffGlow * 0.85}
+        />
+
+        {/* Move 2: Partner still reveal standing beside Eli's desk holding laptop (NO walking) */}
+        <CharacterArt
+          src="eli_partner_laptop.png"
+          x={390}
+          y={386}
+          width={400}
+          height={550}
+          opacity={partnerIn}
+        />
+
+        {/* Move 1 -> Move 3: Eli at desk cross-fading cleanly Pose B -> Pose C */}
+        <Illustration
+          poses={[
+            { src: "eli_at_desk.png", atFrame: 0 },
+            { src: "eli_easing.png", atFrame: poseCF },
+          ]}
+          x={850}
+          y={416}
+          width={500}
+          height={500}
+          fit="contain"
+          crossFadeFrames={12}
+        />
+        {/* Both desk poses use the very same notebook pixels. Only the
+            exposed top and sides of the laptop are traced above the hands. */}
+        <ResourceContour
+          id="eli-laptop"
+          edge="M518 738 L513 696 Q512 687 520 685 L651 662 Q662 660 663 671 L676 763 Q676 768 673 770"
+          mask="M518 738 L513 696 Q512 687 520 685 L651 662 Q662 660 663 671 L676 763 Q676 768 673 770 L520 739 Z"
+          opacity={resourcesIn}
+          highlight={Math.max(payoffGlow, check2In)}
+        />
+        <ResourceContour
+          id="eli-notebook"
+          edge="M966 841 L983 800 L987 795 C1020 788 1055 787 1073 797
+                C1092 787 1125 788 1156 795 L1160 800 L1178 841
+                Q1080 836 1073 841 Q1066 836 966 841 Z"
+          opacity={resourcesIn}
+          highlight={payoffGlow}
+        />
+        <NameLabel name="Eli" x={850} y={934} width={500} color={WHITE} />
+
+        {/* Eli's alarm gauge lowering smoothly from CORAL RED to calmer SKY BLUE */}
+        <AlarmGauge
+          x={1436}
+          y={482}
+          width={82}
+          height={370}
+          level={eliGaugeLevel}
+          color={eliGaugeColor}
+          pulse={Math.max(payoffGlow * 0.75, pulseWave(frame, easeF + 24, 34))}
+        />
+      </div>
+
+      {/* Move 5: Crisp SOFT VIOLET check pill 1 beside fixed 'Same grade' badge */}
+      {check1In > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, opacity: check1In, pointerEvents: "none" }}
+          >
+            <line
+              x1={1314}
+              y1={119}
+              x2={1354}
+              y2={119}
+              stroke={VIOLET}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+          </svg>
+          <BadgePill
+            text="What matters here?"
+            x={1360}
+            y={72}
+            width={454}
+            height={94}
+            borderColor={VIOLET}
+            bgTint={VIOLET_SOFT}
+            textColor={WHITE}
+            fontSize={40}
+            opacity={check1In}
+            pulse={pulseWave(frame, mattersHereF, 28)}
+          />
+        </>
+      ) : null}
+
+      {/* Move 5: Crisp SOFT VIOLET check pill 2 pointing cleanly toward the highlighted laptop without crossing her sleeve */}
+      {check2In > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, opacity: check2In, pointerEvents: "none" }}
+          >
+            <line
+              x1={402}
+              y1={706}
+              x2={444}
+              y2={706}
+              stroke={VIOLET}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <path
+              d="M 432 696 L 444 706 L 432 716"
+              fill="none"
+              stroke={VIOLET}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <BadgePill
+            text={<span style={{ textAlign: "center" }}>What might<br />help?</span>}
+            x={100}
+            y={640}
+            width={296}
+            height={132}
+            borderColor={VIOLET}
+            bgTint={VIOLET_SOFT}
+            textColor={WHITE}
+            fontSize={40}
+            opacity={check2In}
+            pulse={pulseWave(frame, mightHelpF, 28)}
+          />
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_takehome_card (4.500 s SILENT — NO timer, NO narration)
+// Display ONLY the take-home line large, high-contrast, centered in crisp white,
+// reserving the engine branding band at the bottom.
+// =============================================================================
+const s13_takehome_card: React.FC = () => {
+  const { frame, timeline } = useScene();
+  const line = timeline.ladder?.take ?? timeline.endLine;
+  const lineIn = fadeIn(frame, 0, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 240,
+          top: 386,
+          width: 1440,
+          opacity: lineIn,
+          textAlign: "center",
+          fontSize: 56,
+          fontWeight: FONT.weight.bold,
+          lineHeight: 1.28,
+          color: WHITE,
+        }}
+      >
+        {line}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scenes 14–16 use the same still for the 3 s, 2 s and 2 s clips.
+const LadderHold: React.FC = () => (
+  <SceneFrame background={STAGE_BG}>
+    <StressLadderStrip />
+  </SceneFrame>
+);
+
+export const scenes: SceneMap = {
+  s01_classroom_hook,
+  s02_alarm_and_topic,
+  s03_stressor_and_stress,
+  s04_viewer_prompt,
+  s05_viewer_hold,
+  s06_hold_payoff,
+  s07_primary_appraisal,
+  s08_secondary_appraisal,
+  s09_resources_shape_stress,
+  s10_evidence_control,
+  s11_evidence_low_control,
+  s12_classroom_close,
+  s13_takehome_card,
+  s14_end_card_hs: LadderHold,
+  s15_end_card_neighbors: LadderHold,
+  s16_end_card: LadderHold,
+};

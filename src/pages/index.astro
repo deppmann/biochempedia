@@ -26,9 +26,12 @@ import ParentsDoor from '../components/home/ParentsDoor.astro';
 import TeachersDoor from '../components/home/TeachersDoor.astro';
 import HeroLadder from '../components/home/HeroLadder.astro';
 import SideHopDay from '../components/home/SideHopDay.astro';
+import SubjectSwitch from '../components/home/SubjectSwitch.astro';
 import { fmt, homeData } from '../components/home/data';
 import { listedMethods } from '../data/methods';
-import { subjectOf } from '../data/courses';
+import { subjectOf, courseOf } from '../data/courses';
+import { getCollection } from '../lib/content';
+import Drifters from '../components/Drifters.astro';
 import { SUBJECTS, subjectHref } from '../data/subjects';
 import { PATHS } from '../data/paths';
 import { feedbackUrl } from '../lib/feedback';
@@ -52,14 +55,52 @@ const SUBJECT_TILES = SUBJECTS.map((subject) => {
     ].filter(([n], i) => i < 2 || Number(n) > 0) as [number, string][],
   };
 }).filter((subject) => subject.cards.length > 0);
-const subjectNames = new Intl.ListFormat('en', { style: 'long' }).format(SUBJECT_TILES.map((s) => s.name.toLowerCase()));
+/* "biology", "biology and psychology", "biology, psychology and sociology": the live subjects' names, from the table. */
+const subjectWords = SUBJECT_TILES.map((s) => s.name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' and $1');
 const methodFilms = listedMethods().length;
+
+/* The subject switch (SubjectSwitch.astro) is remembered on this device, not written into the address
+   (2026-12-16). Before first paint the script below picks the subject: the one stored in the preferences,
+   else the subject of the reader's last lesson (progress.last), else the first. `lastOf` lists the lessons
+   outside the first subject so that last step needs no fetch. The stylesheet draws the panes from
+   <html data-home-subject>; SubjectSwitch.astro then takes over and removes it. */
+const switchKeys = d.subjects.map((s) => s.key);
+/* The same rules serve two states (2026-12-16, the switch became radios above the ladder): before first paint
+   with scripts on (<html data-home-subject>), and with scripts off, where the checked radio itself decides
+   (`:has()`; a browser without it keeps the first subject and the switch's links). They are written as
+   separate rules because one selector the browser does not know drops the whole rule. Scripts on, after
+   start, each part uses the hidden attribute instead (html[data-subj-js]). */
+const paneHide = (k: string) => [
+  `[data-subject-list]:not([data-subject-list="${k}"])`,
+  `.hh-picks:not([data-hh-subject="${k}"])`,
+  `[data-hh-idea]:not([data-hh-of="${k}"][data-hh-first])`,
+  `[data-subj-pane]:not([data-subj-pane="${k}"])`,
+];
+const homeSubjectCss = switchKeys.length > 1 ? [
+  ...switchKeys.slice(1).flatMap((k) => [
+    `${paneHide(k).map((x) => `html[data-home-subject="${k}"] ${x}`).join(', ')} { display: none; }`,
+    `${paneHide(k).map((x) => `html:not([data-subj-js]):has(#home-subj-${k}:checked) ${x}`).join(', ')} { display: none; }`,
+  ]),
+  ...switchKeys.flatMap((k) => [
+    `html[data-home-subject="${k}"] :is([data-subject-scope], [data-subject-zone]) { --subj: var(--subj-${k}); }`,
+    `.home:has(#home-subj-${k}:checked) :is([data-subject-scope], [data-subject-zone]) { --subj: var(--subj-${k}); }`,
+  ]),
+].join('\n') : '';
+const lastOf: Record<string, string> = {};
+if (switchKeys.length > 1) {
+  const live = await getCollection('lessons', ({ data }) => import.meta.env.DEV || !data.draft);
+  for (const k of switchKeys.slice(1)) {
+    lastOf[k] = ' ' + live.filter((l) => subjectOf(courseOf(l.data.course)) === k).map((l) => l.data.slug).sort().join(' ') + ' ';
+  }
+}
+const homeSubjectScript = `(function(){var K=${JSON.stringify(switchKeys)},L=${JSON.stringify(lastOf)},s=null;try{var q=new URLSearchParams(location.search).get('subject');if(q&&K.indexOf(q)>=0){location.replace('/'+q+'/');return}}catch(e){}try{var p=JSON.parse(localStorage.getItem('stemhop:prefs:v1')||'{}');if(p&&typeof p.subject==='string'&&K.indexOf(p.subject)>=0)s=p.subject}catch(e){}if(!s){try{var g=JSON.parse(localStorage.getItem('biochempedia:progress:v1')||'{}');if(g&&typeof g.last==='string')for(var k in L)if(L[k].indexOf(' '+g.last+' ')>=0)s=k}catch(e){}}document.documentElement.setAttribute('data-subj-js','');if(s&&s!==K[0])document.documentElement.setAttribute('data-home-subject',s)})();`;
 ---
 
 <BaseLayout
   title="STEMhop — STEM, one short lesson at a time"
-  description={`Free ${subjectNames} lessons, films and simulations, from age 5 to graduate school. No account needed, no ads.`}
+  description={`Free ${subjectWords} lessons, films and simulations, from age 5 to graduate school. No account needed, no ads.`}
 >
+  <Drifters subject="stem" />
   <div class="wrap home">
     {/* The hero, the same for every reader. */}
     <section class="home-hero" aria-labelledby="home-h1">
@@ -69,7 +110,7 @@ const methodFilms = listedMethods().length;
       </div>
       <div class="home-side">
         <p class="home-lede">
-          <strong>Free</strong> {subjectNames} lessons, films and simulations, from age 5 to graduate school, no account,
+          <strong>Free</strong> {subjectWords} lessons, films and simulations, from age 5 to graduate school, no account,
           no ads.
         </p>
         <div class="home-search"><SiteSearch label="Search every lesson" placeholder="Try “osmosis” or “DNA”" startLink={false} /></div>
@@ -85,10 +126,23 @@ const methodFilms = listedMethods().length;
     {/* The live ladder (2026-12-01): one idea at every level, as a staircase, in the first screen and
         under every door. Neon's review asked for the site's one unfair advantage to show in the first
         ten seconds; Chris chose the staircase. */}
-    <HeroLadder />
+    {switchKeys.length > 1 && (
+      <>
+        <style is:inline set:html={homeSubjectCss}></style>
+        <script is:inline set:html={homeSubjectScript}></script>
+      </>
+    )}
+    {/* The subject zone (2026-12-16): the subject switch right above the two things it changes first, the
+        live ladder and the Side Hops, so it sits in the first screen; the level rows in the students' door
+        follow it too and say so. The zone takes the chosen subject's colour (--subj). */}
+    <div class="home-zone" data-subject-zone>
+      <SubjectSwitch subjects={d.subjects} />
+      <HeroLadder />
 
-    {/* A taste of the Side Hops: a carousel of five cards, today's first (2026-12-03 one card; 2026-12-04 carousel). */}
-    <SideHopDay />
+      {/* A taste of the Side Hops: a carousel of five cards, today's first (2026-12-03 one card; 2026-12-04 carousel);
+          the chosen subject's cards since 2026-12-16. */}
+      <SideHopDay subjects={d.subjects} />
+    </div>
 
     {/* The one choice on the page. Student is checked when nothing is known; nothing asks. */}
     <fieldset class="home-roles">

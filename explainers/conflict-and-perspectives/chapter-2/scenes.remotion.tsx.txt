@@ -1,0 +1,2762 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed Role Color Map from input/al-g7d/script.json
+// =============================================================================
+const STAGE_BG = "#1E293B"; // DEEP SLATE
+const SURFACE = "#273549"; // Elevated dark slate surface
+const CARD_DARK = "#162030"; // High-contrast dark card backing
+const ACTIVE_TEAL = "#2EC4B6"; // Checking arc, paraphrase, active listening, safe panel, step icons, Middle school row
+const NEED_GOLD = "#F59E0B"; // Revealed real-need cards & chips, timeline bars
+const AGREE_GREEN = "#22C55E"; // Two-way agreement checkmarks
+const LIMIT_CORAL = "#EF4444"; // Colliding stalemate banners & calm safety accent bar
+const NEUTRAL_SLATE = "#94A3B8"; // Locked cards, neutral choices, dimmed unhelpful cards
+const CRISP_WHITE = "#F8FAFC"; // High-contrast headlines, captions, countdown ring, markers
+
+/** Smooth pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const d = frame - startFrame;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+/** Subtle floor grounding shadow under transparent full-body cutouts. */
+const GroundShadow: React.FC<{ cx: number; y: number; rx: number; opacity?: number }> = ({
+  cx,
+  y,
+  rx,
+  opacity = 0.28,
+}) => (
+  <div
+    data-background="true"
+    style={{
+      position: "absolute",
+      left: cx - rx,
+      top: y - 10,
+      width: rx * 2,
+      height: 20,
+      borderRadius: "50%",
+      backgroundColor: "#0B1120",
+      filter: "blur(8px)",
+      opacity,
+      pointerEvents: "none",
+    }}
+  />
+);
+
+/** Subtle speaker highlight ring on the floor beneath the active classmate (no floating glow over people). */
+const SpeakerHighlight: React.FC<{
+  cx: number;
+  y: number;
+  rx: number;
+  color?: string;
+  opacity?: number;
+}> = ({ cx, y, rx, color = ACTIVE_TEAL, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: cx - rx,
+        top: y - 14,
+        width: rx * 2,
+        height: 28,
+        borderRadius: "50%",
+        border: `4px solid ${color}`,
+        backgroundColor: `${color}22`,
+        opacity: opacity * 0.85,
+        pointerEvents: "none",
+        boxSizing: "border-box",
+      }}
+    />
+  );
+};
+
+// =============================================================================
+// Shared Club Stage Layouts (guaranteed zero overlap with cards/timelines/brand marks)
+// =============================================================================
+type StageMode = "full" | "upper" | "timeline" | "resolved";
+
+const STAGE_GEOM: Record<
+  StageMode,
+  {
+    gear: { x: number; y: number; w: number; h: number; footY: number };
+    table: { x: number; y: number; w: number; h: number; footY: number };
+    caseStud: { x: number; y: number; w: number; h: number; footY: number };
+  }
+> = {
+  // Full stage (s01, s05, s06, s07, s08): generous open zones above & flanking the 3D printer
+  full: {
+    gear: { x: 66, y: 345, w: 390, h: 585, footY: 922 },
+    table: { x: 630, y: 455, w: 660, h: 495, footY: 932 },
+    caseStud: { x: 1465, y: 288, w: 428, h: 642, footY: 922 },
+  },
+  // Upper stage (s02, s03, s04): leaves y = 560..1026 open for prompt + 3 choice cards + ring
+  upper: {
+    gear: { x: 112, y: 100, w: 292, h: 438, footY: 530 },
+    table: { x: 700, y: 168, w: 520, h: 390, footY: 540 },
+    caseStud: { x: 1492, y: 68, w: 312, h: 468, footY: 530 },
+  },
+  // Timeline stage (s09, s10): leaves x = 390..1530, y = 236..608 completely clear for Key Graphic 3
+  timeline: {
+    gear: { x: 38, y: 422, w: 330, h: 495, footY: 910 },
+    table: { x: 740, y: 622, w: 440, h: 330, footY: 940 },
+    caseStud: { x: 1546, y: 382, w: 344, h: 516, footY: 892 },
+  },
+  // Resolved stage (s12): leaves y = 690..1010 open for check-question ribbon + 4 teal step icons
+  resolved: {
+    gear: { x: 118, y: 132, w: 350, h: 525, footY: 650 },
+    table: { x: 650, y: 215, w: 620, h: 465, footY: 662 },
+    caseStud: { x: 1444, y: 96, w: 372, h: 558, footY: 648 },
+  },
+};
+
+const ClubStage: React.FC<{
+  mode: StageMode;
+  gearPose?: "stuck" | "holding" | "toHolding";
+  gearTransitionFrame?: number;
+  casePose?: "stuck" | "listening" | "toListening";
+  caseTransitionFrame?: number;
+  printerPose?: "idle" | "case";
+  highlightSide?: "none" | "left" | "right";
+  highlightColor?: string;
+  highlightOpacity?: number;
+  pushIn?: number;
+}> = ({
+  mode,
+  gearPose = "stuck",
+  gearTransitionFrame = 0,
+  casePose = "stuck",
+  caseTransitionFrame = 0,
+  printerPose = "idle",
+  highlightSide = "none",
+  highlightColor = ACTIVE_TEAL,
+  highlightOpacity = 1,
+  pushIn = 0,
+}) => {
+  const g = STAGE_GEOM[mode];
+
+  const gearPoses =
+    gearPose === "toHolding"
+      ? [
+          { src: "gear_student_stuck.png", atFrame: 0 },
+          { src: "gear_student_holding_gear.png", atFrame: gearTransitionFrame },
+        ]
+      : [
+          {
+            src: gearPose === "holding" ? "gear_student_holding_gear.png" : "gear_student_stuck.png",
+            atFrame: 0,
+          },
+        ];
+
+  const casePoses =
+    casePose === "toListening"
+      ? [
+          { src: "case_student_stuck.png", atFrame: 0 },
+          { src: "case_student_listening.png", atFrame: caseTransitionFrame },
+        ]
+      : [
+          {
+            src: casePose === "listening" ? "case_student_listening.png" : "case_student_stuck.png",
+            atFrame: 0,
+          },
+        ];
+
+  const tableSrc =
+    printerPose === "case" ? "club_table_printer_case.png" : "club_table_printer_idle.png";
+
+  return (
+    <div data-background="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      {/* Subtle floor shadows */}
+      <GroundShadow cx={g.gear.x + g.gear.w * 0.48} y={g.gear.footY} rx={g.gear.w * 0.34} />
+      <GroundShadow cx={g.table.x + g.table.w * 0.5} y={g.table.footY} rx={g.table.w * 0.36} />
+      <GroundShadow cx={g.caseStud.x + g.caseStud.w * 0.52} y={g.caseStud.footY} rx={g.caseStud.w * 0.32} />
+
+      {/* Subtle speaker floor ring */}
+      {highlightSide === "left" ? (
+        <SpeakerHighlight
+          cx={g.gear.x + g.gear.w * 0.48}
+          y={g.gear.footY}
+          rx={g.gear.w * 0.38}
+          color={highlightColor}
+          opacity={highlightOpacity}
+        />
+      ) : null}
+      {highlightSide === "right" ? (
+        <SpeakerHighlight
+          cx={g.caseStud.x + g.caseStud.w * 0.52}
+          y={g.caseStud.footY}
+          rx={g.caseStud.w * 0.36}
+          color={highlightColor}
+          opacity={highlightOpacity}
+        />
+      ) : null}
+
+      {/* Table + shared 3D printer */}
+      <Illustration
+        poses={[{ src: tableSrc, atFrame: 0 }]}
+        fullBleed
+        x={g.table.x}
+        y={g.table.y}
+        width={g.table.w}
+        height={g.table.h}
+        pushIn={pushIn}
+        pushInOrigin="50% 60%"
+      />
+
+      {/* Left classmate: g7d_gear_student */}
+      <Illustration
+        poses={gearPoses}
+        fullBleed
+        x={g.gear.x}
+        y={g.gear.y}
+        width={g.gear.w}
+        height={g.gear.h}
+        crossFadeFrames={8}
+        pushIn={pushIn}
+        pushInOrigin="50% 65%"
+      />
+
+      {/* Right classmate: g7d_case_student */}
+      <Illustration
+        poses={casePoses}
+        fullBleed
+        x={g.caseStud.x}
+        y={g.caseStud.y}
+        width={g.caseStud.w}
+        height={g.caseStud.h}
+        crossFadeFrames={8}
+        pushIn={pushIn}
+        pushInOrigin="50% 65%"
+      />
+    </div>
+  );
+};
+
+// =============================================================================
+// Reusable Editorial Graphics (strictly >= 36px typography, zero unspoken numbers)
+// =============================================================================
+
+/** Clean padlock SVG icon for locked Hidden Need cards. */
+const PadlockIcon: React.FC<{ color?: string; size?: number }> = ({
+  color = NEUTRAL_SLATE,
+  size = 38,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 36 36" fill="none" style={{ flexShrink: 0 }}>
+    <path
+      d="M11 16V12C11 8.134 14.134 5 18 5C21.866 5 25 8.134 25 12V16"
+      stroke={color}
+      strokeWidth={3.2}
+      strokeLinecap="round"
+    />
+    <rect
+      x={7}
+      y={16}
+      width={22}
+      height={16}
+      rx={4}
+      fill={`${color}26`}
+      stroke={color}
+      strokeWidth={3}
+    />
+    <circle cx={18} cy={23.5} r={2.3} fill={color} />
+  </svg>
+);
+
+/** Locked NEUTRAL SLATE 'Hidden need?' card. */
+const LockedNeedCard: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+  opacity?: number;
+  showBlockedX?: boolean;
+}> = ({ x, y, width, height = 98, opacity = 1, showBlockedX = false }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: SURFACE,
+        border: `3px solid ${NEUTRAL_SLATE}`,
+        borderRadius: 16,
+        padding: "0 20px",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 14,
+        boxSizing: "border-box",
+        boxShadow: "0 8px 24px rgba(0, 0, 0, 0.25)",
+      }}
+    >
+      <PadlockIcon color={NEUTRAL_SLATE} size={36} />
+      <div
+        style={{
+          fontSize: 36,
+          fontWeight: FONT.weight.semibold,
+          color: CRISP_WHITE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Hidden need?
+      </div>
+      {showBlockedX ? (
+        <svg
+          width={32}
+          height={32}
+          viewBox="0 0 32 32"
+          fill="none"
+          style={{ position: "absolute", right: -12, top: -12 }}
+        >
+          <circle cx={16} cy={16} r={14} fill={CARD_DARK} stroke={NEUTRAL_SLATE} strokeWidth={2.5} />
+          <path d="M11 11L21 21M21 11L11 21" stroke={NEUTRAL_SLATE} strokeWidth={3} strokeLinecap="round" />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+/** Open NEED GOLD card with two visually separated chips. */
+const RevealedNeedCard: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  topChip: string;
+  bottomChip?: string;
+  bottomOpacity?: number;
+  topPulse?: number;
+  bottomPulse?: number;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  topChip,
+  bottomChip,
+  bottomOpacity = 1,
+  topPulse = 0,
+  bottomPulse = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity,
+        backgroundColor: CARD_DARK,
+        border: `3.5px solid ${NEED_GOLD}`,
+        borderRadius: 18,
+        padding: "16px 16px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 14,
+        boxSizing: "border-box",
+        boxShadow: "0 10px 28px rgba(0, 0, 0, 0.32)",
+      }}
+    >
+      {/* Top separated chip */}
+      <div
+        style={{
+          backgroundColor: topPulse > 0.05 ? "rgba(245, 158, 11, 0.34)" : "rgba(245, 158, 11, 0.16)",
+          border: `3px solid ${NEED_GOLD}`,
+          borderRadius: 12,
+          padding: "12px 16px",
+          transform: topPulse > 0.01 ? `scale(${1 + 0.035 * topPulse})` : undefined,
+          boxShadow: topPulse > 0.05 ? `0 0 ${Math.round(22 * topPulse)}px rgba(245, 158, 11, 0.7)` : undefined,
+          fontSize: 36,
+          fontWeight: FONT.weight.bold,
+          color: CRISP_WHITE,
+          lineHeight: 1.2,
+          textAlign: "center",
+        }}
+      >
+        {topChip}
+      </div>
+
+      {/* Visually separated bottom chip */}
+      {bottomChip && bottomOpacity > 0.01 ? (
+        <div
+          style={{
+            opacity: bottomOpacity,
+            backgroundColor:
+              bottomPulse > 0.05 ? "rgba(245, 158, 11, 0.34)" : "rgba(245, 158, 11, 0.14)",
+            border: `3px solid ${NEED_GOLD}`,
+            borderRadius: 12,
+            padding: "12px 16px",
+            transform: bottomPulse > 0.01 ? `scale(${1 + 0.035 * bottomPulse})` : undefined,
+            boxShadow:
+              bottomPulse > 0.05 ? `0 0 ${Math.round(22 * bottomPulse)}px rgba(245, 158, 11, 0.7)` : undefined,
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: CRISP_WHITE,
+            lineHeight: 1.22,
+            textAlign: "center",
+          }}
+        >
+          {bottomChip}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/** Clean anchored speech caption card (with directional pointer toward the speaker). */
+const SpeechCaption: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  speakerSide: "left" | "right";
+  borderColor?: string;
+  opacity?: number;
+  children: React.ReactNode;
+}> = ({
+  x,
+  y,
+  width,
+  speakerSide,
+  borderColor = CRISP_WHITE,
+  opacity = 1,
+  children,
+}) => {
+  if (opacity <= 0.005) return null;
+  const accentStyle: React.CSSProperties =
+    speakerSide === "left"
+      ? { borderLeft: `8px solid ${borderColor}` }
+      : { borderRight: `8px solid ${borderColor}` };
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity,
+        backgroundColor: CARD_DARK,
+        border: `2.5px solid ${borderColor}`,
+        ...accentStyle,
+        borderRadius: 16,
+        padding: "16px 24px",
+        boxSizing: "border-box",
+        boxShadow: "0 10px 28px rgba(0, 0, 0, 0.32)",
+        fontSize: 38,
+        fontWeight: FONT.weight.semibold,
+        color: CRISP_WHITE,
+        lineHeight: 1.25,
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+/** Crisp checkmark badge in AGREE GREEN or ACTIVE TEAL. */
+const CheckBadge: React.FC<{
+  color: string;
+  size?: number;
+  opacity?: number;
+  x?: number;
+  y?: number;
+}> = ({ color, size = 48, opacity = 1, x, y }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 48 48"
+      fill="none"
+      style={{
+        position: x !== undefined ? "absolute" : "relative",
+        left: x,
+        top: y,
+        opacity,
+        flexShrink: 0,
+      }}
+    >
+      <circle cx={24} cy={24} r={21} fill={CARD_DARK} stroke={color} strokeWidth={4} />
+      <path
+        d="M14 24.5L21 31.5L34.5 17"
+        stroke={color}
+        strokeWidth={4.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+};
+
+/** Identically styled neutral choice pill used across s02, s03, s04, s05. */
+const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+  state?: "neutral" | "dimmed" | "selected";
+  opacity?: number;
+}> = ({ text, x, y, width, height = 180, state = "neutral", opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const borderCol =
+    state === "selected"
+      ? ACTIVE_TEAL
+      : state === "dimmed"
+      ? "rgba(148, 163, 184, 0.45)"
+      : NEUTRAL_SLATE;
+  const bgCol =
+    state === "selected"
+      ? "rgba(46, 196, 182, 0.18)"
+      : state === "dimmed"
+      ? "#1F2A3B"
+      : SURFACE;
+  const textCol = state === "dimmed" ? NEUTRAL_SLATE : CRISP_WHITE;
+  const effOpacity = state === "dimmed" ? opacity * 0.52 : opacity;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity: effOpacity,
+        backgroundColor: bgCol,
+        border: `${state === "selected" ? 4.5 : 3}px solid ${borderCol}`,
+        borderRadius: 18,
+        padding: "20px 26px",
+        boxSizing: "border-box",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        textAlign: "center",
+        fontSize: 38,
+        fontWeight: state === "selected" ? FONT.weight.bold : FONT.weight.semibold,
+        color: textCol,
+        lineHeight: 1.24,
+        boxShadow:
+          state === "selected"
+            ? "0 0 28px rgba(46, 196, 182, 0.35)"
+            : "0 8px 22px rgba(0, 0, 0, 0.24)",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Key Graphic 3: Compromise Timeline with unmistakable bus-deadline gap.
+ * Zero clock start times; every number ('4:00', '15 min', '2 hours') gated strictly by props.
+ */
+const CompromiseTimeline: React.FC<{
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  deadlineAlpha: number;
+  deadlinePulse?: number;
+  slot1Progress: number;
+  slot1Subnote?: string;
+  slot1SubnoteAlpha?: number;
+  slot2Progress: number;
+  slot2SubnoteAlpha?: number;
+  compromiseBadgeAlpha?: number;
+  gapHighlightAlpha?: number;
+  slot1CheckAlpha?: number;
+  slot2CheckAlpha?: number;
+  unifiedAgreeAlpha?: number;
+  compact?: boolean;
+}> = ({
+  x = 390,
+  y = 210,
+  width = 1140,
+  height = 372,
+  deadlineAlpha,
+  deadlinePulse = 0,
+  slot1Progress,
+  slot1Subnote,
+  slot1SubnoteAlpha = 1,
+  slot2Progress,
+  slot2SubnoteAlpha = 1,
+  compromiseBadgeAlpha = 0,
+  gapHighlightAlpha = 0,
+  slot1CheckAlpha = 0,
+  slot2CheckAlpha = 0,
+  unifiedAgreeAlpha = 0,
+  compact = false,
+}) => {
+  // Coordinates relative to the timeline card container
+  const padL = compact ? 24 : 30;
+  const bar1W = compact ? 312 : 370;
+  const gapW = compact ? 86 : 138;
+  const deadlineX = padL + bar1W + gapW;
+  const bar2X = padL + bar1W;
+  const bar2W = width - bar2X - (compact ? 24 : 30);
+
+  const track1Y = compact ? 124 : 88;
+  const barH = compact ? 62 : 66;
+  const sub1Y = track1Y + barH + 10;
+  const track2Y = compact ? 256 : 228;
+  const sub2Y = track2Y + barH + 10;
+
+  const fontSizeMain = 36;
+  const fontSizeSub = 36;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        backgroundColor: CARD_DARK,
+        border: `3.5px solid ${unifiedAgreeAlpha > 0.5 ? AGREE_GREEN : NEUTRAL_SLATE}`,
+        borderRadius: 20,
+        boxSizing: "border-box",
+        boxShadow:
+          unifiedAgreeAlpha > 0.5
+            ? "0 0 32px rgba(34, 197, 94, 0.30)"
+            : "0 12px 32px rgba(0, 0, 0, 0.34)",
+      }}
+    >
+      {/* Header badge 'compromise' */}
+      {compromiseBadgeAlpha > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: compact ? 24 : 30,
+            top: compact ? -28 : -30,
+            opacity: compromiseBadgeAlpha,
+            backgroundColor: CARD_DARK,
+            border: `3.5px solid ${ACTIVE_TEAL}`,
+            borderRadius: 999,
+            padding: "6px 26px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: ACTIVE_TEAL,
+            whiteSpace: "nowrap",
+            boxShadow: "0 6px 18px rgba(0, 0, 0, 0.35)",
+          }}
+        >
+          compromise
+        </div>
+      ) : null}
+
+      {/* Unified two-way AGREE GREEN check badge at top right of card */}
+      {unifiedAgreeAlpha > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            right: compact ? 20 : 28,
+            top: compact ? -28 : -30,
+            opacity: unifiedAgreeAlpha,
+            backgroundColor: CARD_DARK,
+            border: `3.5px solid ${AGREE_GREEN}`,
+            borderRadius: 999,
+            padding: "6px 22px",
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: AGREE_GREEN,
+            whiteSpace: "nowrap",
+            boxShadow: "0 6px 18px rgba(0, 0, 0, 0.35)",
+          }}
+        >
+          <svg width={28} height={28} viewBox="0 0 28 28" fill="none">
+            <path
+              d="M5 14.5L11 20.5L23 7.5"
+              stroke={AGREE_GREEN}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          Both agree
+        </div>
+      ) : null}
+
+      {/* Subtle baseline tracks */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: padL,
+          top: track1Y + barH / 2 - 2,
+          width: width - padL * 2,
+          height: 4,
+          backgroundColor: "rgba(148, 163, 184, 0.22)",
+          borderRadius: 2,
+        }}
+      />
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: padL,
+          top: track2Y + barH / 2 - 2,
+          width: width - padL * 2,
+          height: 4,
+          backgroundColor: "rgba(148, 163, 184, 0.22)",
+          borderRadius: 2,
+        }}
+      />
+
+      {/* Open gap highlight between Slot 1 right edge and '4:00 bus' deadline */}
+      {gapHighlightAlpha > 0.005 ? (
+        <svg
+          data-background="true"
+          width={width}
+          height={height}
+          viewBox={`0 0 ${width} ${height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: gapHighlightAlpha }}
+        >
+          <rect
+            x={padL + bar1W + 4}
+            y={track1Y}
+            width={gapW - 8}
+            height={barH}
+            rx={10}
+            fill="rgba(46, 196, 182, 0.22)"
+            stroke={ACTIVE_TEAL}
+            strokeWidth={3}
+            strokeDasharray="8 6"
+          />
+          <line
+            x1={padL + bar1W + 12}
+            y1={track1Y + barH / 2}
+            x2={deadlineX - 12}
+            y2={track1Y + barH / 2}
+            stroke={ACTIVE_TEAL}
+            strokeWidth={4}
+          />
+          <polyline
+            points={`${padL + bar1W + 22},${track1Y + barH / 2 - 9} ${padL + bar1W + 12},${track1Y + barH / 2} ${padL + bar1W + 22},${track1Y + barH / 2 + 9}`}
+            fill="none"
+            stroke={ACTIVE_TEAL}
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <polyline
+            points={`${deadlineX - 22},${track1Y + barH / 2 - 9} ${deadlineX - 12},${track1Y + barH / 2} ${deadlineX - 22},${track1Y + barH / 2 + 9}`}
+            fill="none"
+            stroke={ACTIVE_TEAL}
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : null}
+
+      {/* Dotted vertical handoff line showing Slot 2 begins right after Slot 1 finishes */}
+      {slot2Progress > 0.01 ? (
+        <svg
+          data-background="true"
+          width={width}
+          height={height}
+          viewBox={`0 0 ${width} ${height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: Math.min(1, slot2Progress * 2) }}
+        >
+          <line
+            x1={bar2X}
+            y1={track1Y + barH}
+            x2={bar2X}
+            y2={track2Y}
+            stroke={NEED_GOLD}
+            strokeWidth={3.5}
+            strokeDasharray="6 6"
+          />
+        </svg>
+      ) : null}
+
+      {/* Slot 1 Bar (NEED GOLD): '15 min: Gear prints' */}
+      {slot1Progress > 0.01 ? (
+        <>
+          <div
+            style={{
+              position: "absolute",
+              left: padL,
+              top: track1Y,
+              width: Math.max(12, bar1W * slot1Progress),
+              height: barH,
+              backgroundColor: NEED_GOLD,
+              borderRadius: 12,
+              overflow: "hidden",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "0 12px",
+              boxSizing: "border-box",
+              boxShadow: "0 4px 16px rgba(245, 158, 11, 0.28)",
+            }}
+          >
+            {slot1Progress > 0.35 ? (
+              <span
+                style={{
+                  fontSize: fontSizeMain,
+                  fontWeight: FONT.weight.bold,
+                  color: CARD_DARK,
+                  whiteSpace: "nowrap",
+                  opacity: Math.min(1, (slot1Progress - 0.35) / 0.3),
+                }}
+              >
+                {compact ? "15 min: Gear" : "15 min: Gear prints"}
+              </span>
+            ) : null}
+          </div>
+
+          {slot1Subnote && slot1SubnoteAlpha > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: padL,
+                top: sub1Y,
+                opacity: slot1SubnoteAlpha,
+                fontSize: fontSizeSub,
+                fontWeight: FONT.weight.medium,
+                color: CRISP_WHITE,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {slot1Subnote}
+            </div>
+          ) : null}
+
+          {slot1CheckAlpha > 0.01 ? (
+            <CheckBadge
+              color={AGREE_GREEN}
+              size={44}
+              opacity={slot1CheckAlpha}
+              x={padL + bar1W - (compact ? 42 : 32)}
+              y={track1Y - 24}
+            />
+          ) : null}
+        </>
+      ) : null}
+
+      {/* Slot 2 Bar (NEED GOLD): '2 hours: Case prints' crossing past 4:00 bus */}
+      {slot2Progress > 0.01 ? (
+        <>
+          <div
+            style={{
+              position: "absolute",
+              left: bar2X,
+              top: track2Y,
+              width: Math.max(12, bar2W * slot2Progress),
+              height: barH,
+              backgroundColor: NEED_GOLD,
+              borderRadius: 12,
+              overflow: "hidden",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "flex-start",
+              paddingLeft: deadlineX - bar2X + 18,
+              boxSizing: "border-box",
+              boxShadow: "0 4px 16px rgba(245, 158, 11, 0.28)",
+            }}
+          >
+            {slot2Progress > 0.35 ? (
+              <span
+                style={{
+                  fontSize: fontSizeMain,
+                  fontWeight: FONT.weight.bold,
+                  color: CARD_DARK,
+                  whiteSpace: "nowrap",
+                  opacity: Math.min(1, (slot2Progress - 0.35) / 0.3),
+                }}
+              >
+                {compact ? "2 hrs: Case" : "2 hours: Case prints"}
+              </span>
+            ) : null}
+          </div>
+
+          {!compact && slot2SubnoteAlpha > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: deadlineX + 14,
+                top: sub2Y,
+                opacity: slot2SubnoteAlpha,
+                fontSize: fontSizeSub,
+                fontWeight: FONT.weight.medium,
+                color: CRISP_WHITE,
+                whiteSpace: "nowrap",
+              }}
+            >
+              can run after school with teacher
+            </div>
+          ) : null}
+
+          {slot2CheckAlpha > 0.01 ? (
+            <CheckBadge
+              color={AGREE_GREEN}
+              size={44}
+              opacity={slot2CheckAlpha}
+              x={bar2X + bar2W - 22}
+              y={track2Y - 22}
+            />
+          ) : null}
+        </>
+      ) : null}
+
+      {/* Vertical CRISP WHITE '4:00 bus' deadline marker drawn cleanly on top of track */}
+      {deadlineAlpha > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={width}
+            height={height}
+            viewBox={`0 0 ${width} ${height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: deadlineAlpha }}
+          >
+            <line
+              x1={deadlineX}
+              y1={compact ? 94 : 66}
+              x2={deadlineX}
+              y2={height - 20}
+              stroke={deadlinePulse > 0.05 ? ACTIVE_TEAL : CRISP_WHITE}
+              strokeWidth={4 + deadlinePulse * 3}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+            />
+          </svg>
+          <div
+            style={{
+              position: "absolute",
+              left: deadlineX,
+              top: compact ? 44 : 18,
+              transform: `translateX(-50%) scale(${1 + 0.06 * deadlinePulse})`,
+              opacity: deadlineAlpha,
+              backgroundColor: deadlinePulse > 0.05 ? ACTIVE_TEAL : CRISP_WHITE,
+              color: CARD_DARK,
+              borderRadius: 10,
+              padding: "4px 18px",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              whiteSpace: "nowrap",
+              boxShadow: "0 4px 14px rgba(0, 0, 0, 0.3)",
+            }}
+          >
+            4:00 bus
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_topic (12.9 s)
+// Poster/thumbnail frame at ~8.8 s: large 'Active Listening' above question + table + both classmates
+// =============================================================================
+const s01_hook_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const rightNowF = at("right now");
+  const howCanF = at("how can they");
+  const topicF = at("active listening");
+  const uncoverF = at("can uncover");
+
+  // Move 1: Colliding coral banners on "right now", pull back into locked cards on "can uncover"
+  const collideT = easeOutCubic(progress(frame, rightNowF, 14));
+  const retractT = easeInOutCubic(progress(frame, uncoverF, 16));
+  const bannersOpacity = collideT * (1 - retractT);
+
+  const leftBannerX = lerp(420, 520, collideT) - lerp(0, 90, retractT);
+  const rightBannerX = lerp(1100, 1000, collideT) + lerp(0, 90, retractT);
+
+  const questionIn = fadeIn(frame, howCanF, 12);
+  const titleIn = fadeIn(frame, topicF, 12);
+  const lockedIn = fadeIn(frame, uncoverF + 6, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Carried club table world (bottom-left clear 0-3s for STEMhop mark; top-right clear for Hex) */}
+      <ClubStage mode="full" gearPose="stuck" casePose="stuck" printerPose="idle" pushIn={0.015} />
+
+      {/* Large CRISP WHITE topic title (serves as film poster/thumbnail) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 62,
+            width: 1400,
+            textAlign: "center",
+            opacity: titleIn,
+            transform: `translateY(${lerp(-14, 0, easeOutCubic(titleIn))}px)`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 94,
+              fontWeight: FONT.weight.bold,
+              color: CRISP_WHITE,
+              letterSpacing: -0.5,
+              lineHeight: 1.08,
+            }}
+          >
+            Active Listening
+          </div>
+          <div
+            data-background="true"
+            style={{
+              width: 220,
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: ACTIVE_TEAL,
+              margin: "12px auto 0",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Short CRISP WHITE opening question */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 204,
+            width: 1400,
+            textAlign: "center",
+            opacity: questionIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(questionIn))}px)`,
+            fontSize: 46,
+            fontWeight: FONT.weight.semibold,
+            color: CRISP_WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Calm voices, still stuck. How do they solve it?
+        </div>
+      ) : null}
+
+      {/* Move 1: Two colliding LIMIT CORAL stalemate banners above the 3D printer */}
+      {bannersOpacity > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: leftBannerX,
+              top: 318,
+              width: 400,
+              opacity: bannersOpacity,
+              backgroundColor: CARD_DARK,
+              backgroundImage: "linear-gradient(0deg, rgba(239, 68, 68, 0.22), rgba(239, 68, 68, 0.22))",
+              border: `3.5px solid ${LIMIT_CORAL}`,
+              borderRadius: 16,
+              padding: "14px 20px",
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: CRISP_WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Need it right now!
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: rightBannerX,
+              top: 318,
+              width: 400,
+              opacity: bannersOpacity,
+              backgroundColor: CARD_DARK,
+              backgroundImage: "linear-gradient(0deg, rgba(239, 68, 68, 0.22), rgba(239, 68, 68, 0.22))",
+              border: `3.5px solid ${LIMIT_CORAL}`,
+              borderRadius: 16,
+              padding: "14px 20px",
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: CRISP_WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Need it right now!
+          </div>
+        </>
+      ) : null}
+
+      {/* Move 3: Two locked NEUTRAL SLATE 'Hidden need?' cards flanking the 3D printer */}
+      <LockedNeedCard x={445} y={456} width={350} opacity={lockedIn} />
+      <LockedNeedCard x={1125} y={456} width={350} opacity={lockedIn} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_hold_setup (25.275 s)
+// =============================================================================
+const s02_hold_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const quoteF = at("this print has");
+  const imagineF = at("Imagine you");
+  const opt1F = at("wait and say");
+  const opt2F = at("suggest a quick fix");
+  const opt3F = at("say back what");
+  const promptF = at("which reply best");
+
+  const quoteIn = fadeIn(frame, quoteF, 10);
+  const youIn = fadeIn(frame, imagineF, 10);
+  const opt1In = fadeIn(frame, opt1F, 10);
+  const opt2In = fadeIn(frame, opt2F, 10);
+  const opt3In = fadeIn(frame, opt3F, 10);
+  const promptIn = fadeIn(frame, promptF, 10);
+
+  const highlightSide = frame >= imagineF ? "right" : "left";
+  const highlightColor = frame >= imagineF ? CRISP_WHITE : NEUTRAL_SLATE;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Upper club table stage matching s03_hold_silent seamlessly */}
+      <ClubStage
+        mode="upper"
+        gearPose="stuck"
+        casePose="stuck"
+        printerPose="idle"
+        highlightSide={highlightSide}
+        highlightColor={highlightColor}
+      />
+
+      {/* Both 'Hidden need?' cards stay strictly locked beside the 3D printer */}
+      <LockedNeedCard x={455} y={244} width={330} height={86} />
+      <LockedNeedCard x={1135} y={244} width={330} height={86} />
+
+      {/* Move 1: Gear student's speech caption (strictly left of 3D printer spool) */}
+      <SpeechCaption
+        x={386}
+        y={56}
+        width={514}
+        speakerSide="left"
+        borderColor={CRISP_WHITE}
+        opacity={quoteIn}
+      >
+        &ldquo;This print has to go first. The bus leaves soon.&rdquo;
+      </SpeechCaption>
+
+      {/* Move 2: Small neutral 'You' tag beside g7d_case_student */}
+      {youIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1365,
+            top: 98,
+            opacity: youIn,
+            backgroundColor: CARD_DARK,
+            border: `3px solid ${CRISP_WHITE}`,
+            borderRadius: 999,
+            padding: "8px 28px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: CRISP_WHITE,
+          }}
+        >
+          You
+        </div>
+      ) : null}
+
+      {/* Move 6: Prompt centered above the 3 equal reply pills */}
+      {promptIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 576,
+            width: 1728,
+            textAlign: "center",
+            opacity: promptIn,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: CRISP_WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Which reply best uncovers what the classmate needs?
+        </div>
+      ) : null}
+
+      {/* Moves 3, 4, 5: Three IDENTICALLY styled neutral reply pills (zero hint) */}
+      <ChoicePill
+        text="Wait and say why your print should go first"
+        x={96}
+        y={668}
+        width={548}
+        height={180}
+        state="neutral"
+        opacity={opt1In}
+      />
+      <ChoicePill
+        text="Suggest a quick fix"
+        x={686}
+        y={668}
+        width={548}
+        height={180}
+        state="neutral"
+        opacity={opt2In}
+      />
+      <ChoicePill
+        text="Say back what you heard and ask"
+        x={1276}
+        y={668}
+        width={548}
+        height={180}
+        state="neutral"
+        opacity={opt3In}
+      />
+
+      {/* Move 6: Unstarted, unnumbered circular countdown ring previewed below pills */}
+      {promptIn > 0.005 ? (
+        <svg
+          data-background="true"
+          width={108}
+          height={108}
+          viewBox="0 0 108 108"
+          style={{
+            position: "absolute",
+            left: 906,
+            top: 886,
+            opacity: promptIn * 0.9,
+            pointerEvents: "none",
+          }}
+        >
+          <circle
+            cx={54}
+            cy={54}
+            r={44}
+            fill="none"
+            stroke="rgba(248, 250, 252, 0.28)"
+            strokeWidth={8}
+          />
+          <circle cx={54} cy={10} r={4} fill={CRISP_WHITE} />
+        </svg>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_hold_silent (6.0 s silent — WITH visible unnumbered countdown ring)
+// =============================================================================
+const s03_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Exact same steady geometry as end of s02_hold_setup */}
+      <ClubStage
+        mode="upper"
+        gearPose="stuck"
+        casePose="stuck"
+        printerPose="idle"
+        highlightSide="right"
+        highlightColor={CRISP_WHITE}
+      />
+
+      <LockedNeedCard x={455} y={244} width={330} height={86} />
+      <LockedNeedCard x={1135} y={244} width={330} height={86} />
+
+      <SpeechCaption x={386} y={56} width={514} speakerSide="left" borderColor={CRISP_WHITE}>
+        &ldquo;This print has to go first. The bus leaves soon.&rdquo;
+      </SpeechCaption>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1365,
+          top: 98,
+          backgroundColor: CARD_DARK,
+          border: `3px solid ${CRISP_WHITE}`,
+          borderRadius: 999,
+          padding: "8px 28px",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: CRISP_WHITE,
+        }}
+      >
+        You
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 576,
+          width: 1728,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: CRISP_WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        Which reply best uncovers what the classmate needs?
+      </div>
+
+      {/* All three reply cards completely equal and steady, zero hint */}
+      <ChoicePill
+        text="Wait and say why your print should go first"
+        x={96}
+        y={668}
+        width={548}
+        height={180}
+        state="neutral"
+      />
+      <ChoicePill text="Suggest a quick fix" x={686} y={668} width={548} height={180} state="neutral" />
+      <ChoicePill
+        text="Say back what you heard and ask"
+        x={1276}
+        y={668}
+        width={548}
+        height={180}
+        state="neutral"
+      />
+
+      {/* Smooth 6.0s unnumbered CRISP WHITE countdown ring */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={906}
+        y={886}
+        size={108}
+        strokeWidth={8}
+        color={CRISP_WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_payoff_unhelpful (14.75 s)
+// =============================================================================
+const s04_payoff_unhelpful: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const waitF = at("picked waiting");
+  const thinkF = at("thinking about what");
+  const missF = at("miss what your");
+  const quickF = at("picked a quick fix");
+  const guessF = at("guess a plan");
+
+  const waitDimmed = frame >= waitF;
+  const quickDimmed = frame >= quickF;
+
+  // Move 2: Thought cloud + drifting speech path, fading cleanly when Move 3 starts
+  const move2Out = fadeOut(frame, quickF - 6, 10);
+  const thoughtAlpha = fadeIn(frame, thinkF, 10) * move2Out;
+  const driftT = easeOutCubic(progress(frame, missF, 26));
+  const driftAlpha = fadeIn(frame, missF, 8) * move2Out;
+
+  // Move 3: Premature 'Guess plan: split the time' bar over STILL-LOCKED cards
+  const guessAlpha = fadeIn(frame, guessF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Ring & 'You' tag cleared immediately; both 'Hidden need?' cards remain locked */}
+      <ClubStage mode="upper" gearPose="stuck" casePose="stuck" printerPose="idle" />
+
+      <LockedNeedCard x={455} y={244} width={330} height={86} showBlockedX={guessAlpha > 0.3} />
+      <LockedNeedCard x={1135} y={244} width={330} height={86} showBlockedX={guessAlpha > 0.3} />
+
+      {/* Move 2: Inward NEUTRAL SLATE thought cloud beside g7d_case_student */}
+      {thoughtAlpha > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1088,
+              top: 76,
+              width: 382,
+              opacity: thoughtAlpha,
+              backgroundColor: SURFACE,
+              border: `3px solid ${NEUTRAL_SLATE}`,
+              borderRadius: 999,
+              padding: "14px 24px",
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: CRISP_WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            what to say next
+          </div>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: thoughtAlpha }}
+          >
+            <circle cx={1492} cy={126} r={10} fill={SURFACE} stroke={NEUTRAL_SLATE} strokeWidth={3} />
+            <circle cx={1524} cy={140} r={6} fill={SURFACE} stroke={NEUTRAL_SLATE} strokeWidth={2.5} />
+          </svg>
+        </>
+      ) : null}
+
+      {/* Move 2: Soft speech path from g7d_gear_student drifting right past unchecked */}
+      {driftAlpha > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: driftAlpha * 0.85 }}
+        >
+          <path
+            d="M 380 182 Q 700 72 1030 132"
+            fill="none"
+            stroke={NEUTRAL_SLATE}
+            strokeWidth={5}
+            strokeDasharray="12 10"
+            strokeLinecap="round"
+            pathLength={100}
+            strokeDashoffset={100 * (1 - driftT)}
+          />
+          {driftT > 0.82 ? (
+            <polyline
+              points="1014,116 1036,133 1010,144"
+              fill="none"
+              stroke={NEUTRAL_SLATE}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Move 3: Muted premature 'Guess plan: split the time' bar directly over STILL-LOCKED cards */}
+      {guessAlpha > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 560,
+              top: 98,
+              width: 800,
+              opacity: guessAlpha,
+              transform: `translateY(${lerp(-18, 0, easeOutCubic(guessAlpha))}px)`,
+              backgroundColor: SURFACE,
+              border: `3.5px dashed ${NEUTRAL_SLATE}`,
+              borderRadius: 16,
+              padding: "16px 28px",
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: NEUTRAL_SLATE,
+              boxSizing: "border-box",
+            }}
+          >
+            Guess plan: split the time
+          </div>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: guessAlpha * 0.7 }}
+          >
+            <line
+              x1={620}
+              y1={178}
+              x2={620}
+              y2={236}
+              stroke={NEUTRAL_SLATE}
+              strokeWidth={3.5}
+              strokeDasharray="6 6"
+            />
+            <line
+              x1={1300}
+              y1={178}
+              x2={1300}
+              y2={236}
+              stroke={NEUTRAL_SLATE}
+              strokeWidth={3.5}
+              strokeDasharray="6 6"
+            />
+          </svg>
+        </>
+      ) : null}
+
+      {/* Lower band: Prompt + three reply cards (Cards 1 & 2 dim in turn; Card 3 stays bright) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 576,
+          width: 1728,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: CRISP_WHITE,
+          lineHeight: 1.2,
+          opacity: 0.75,
+        }}
+      >
+        Which reply best uncovers what the classmate needs?
+      </div>
+
+      <ChoicePill
+        text="Wait and say why your print should go first"
+        x={96}
+        y={668}
+        width={548}
+        height={180}
+        state={waitDimmed ? "dimmed" : "neutral"}
+      />
+      <ChoicePill
+        text="Suggest a quick fix"
+        x={686}
+        y={668}
+        width={548}
+        height={180}
+        state={quickDimmed ? "dimmed" : "neutral"}
+      />
+      <ChoicePill
+        text="Say back what you heard and ask"
+        x={1276}
+        y={668}
+        width={548}
+        height={180}
+        state="neutral"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_payoff_reply (11.5 s)
+// Transitions from choice cards into Key Graphic 2 (Worked paraphrase-and-ask reply)
+// =============================================================================
+const s05_payoff_reply: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sayingBackF = at("saying it back");
+  const leansInF = at("second classmate leans");
+  const soundsLikeF = at("sounds like you");
+  const howLongF = at("How long is");
+
+  // Beat 1 (upper stage + selected teal pill) -> Beat 2 (full stage + Pose B + checking arc)
+  const toStage2 = easeInOutCubic(progress(frame, leansInF - 6, 14));
+  const stage1Alpha = 1 - toStage2;
+  const stage2Alpha = toStage2;
+
+  const unhelpfulOut = fadeOut(frame, sayingBackF, 12);
+  const selectedActive = frame >= sayingBackF;
+
+  const arcT = easeOutCubic(progress(frame, soundsLikeF - 4, 18));
+  const seg1In = fadeIn(frame, soundsLikeF, 10);
+  const seg2In = fadeIn(frame, howLongF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Upper stage + highlight Card 3 in ACTIVE TEAL while dimming/clearing unhelpful items */}
+      {stage1Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: stage1Alpha }}>
+          <ClubStage mode="upper" gearPose="stuck" casePose="stuck" printerPose="idle" />
+          <LockedNeedCard x={455} y={244} width={330} height={86} />
+          <LockedNeedCard x={1135} y={244} width={330} height={86} />
+
+          <ChoicePill
+            text="Wait and say why your print should go first"
+            x={96}
+            y={668}
+            width={548}
+            height={180}
+            state="dimmed"
+            opacity={unhelpfulOut}
+          />
+          <ChoicePill
+            text="Suggest a quick fix"
+            x={686}
+            y={668}
+            width={548}
+            height={180}
+            state="dimmed"
+            opacity={unhelpfulOut}
+          />
+          <ChoicePill
+            text="Say back what you heard and ask"
+            x={1276}
+            y={668}
+            width={548}
+            height={180}
+            state={selectedActive ? "selected" : "neutral"}
+          />
+        </div>
+      ) : null}
+
+      {/* Moves 2 & 3: Key Graphic 2 at full club table stage; both 'Hidden need?' cards stay locked */}
+      {stage2Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: stage2Alpha }}>
+          <ClubStage
+            mode="full"
+            gearPose="stuck"
+            casePose="toListening"
+            caseTransitionFrame={leansInF + 4}
+            printerPose="idle"
+            highlightSide="right"
+            highlightColor={ACTIVE_TEAL}
+          />
+
+          {/* Both locked cards remain strictly locked through the end of s05 */}
+          <LockedNeedCard x={445} y={456} width={350} />
+          <LockedNeedCard x={1125} y={456} width={350} />
+
+          {/* Smooth ACTIVE TEAL checking arc curving from g7d_case_student (right) to g7d_gear_student (left) */}
+          {arcT > 0.01 ? (
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              <path
+                d="M 1455 390 Q 960 286 475 390"
+                fill="none"
+                stroke={ACTIVE_TEAL}
+                strokeWidth={6}
+                strokeLinecap="round"
+                pathLength={100}
+                strokeDashoffset={100 * (1 - arcT)}
+              />
+              {arcT > 0.88 ? (
+                <polygon points="462,393 488,376 492,402" fill={ACTIVE_TEAL} />
+              ) : null}
+            </svg>
+          ) : null}
+
+          {/* Segment 1 beside g7d_case_student */}
+          <SpeechCaption
+            x={875}
+            y={76}
+            width={620}
+            speakerSide="right"
+            borderColor={ACTIVE_TEAL}
+            opacity={seg1In}
+          >
+            &ldquo;Need to catch a bus soon?&rdquo;
+          </SpeechCaption>
+
+          {/* Segment 2 directly below it along the checking arc */}
+          <SpeechCaption
+            x={875}
+            y={184}
+            width={620}
+            speakerSide="right"
+            borderColor={CRISP_WHITE}
+            opacity={seg2In}
+          >
+            &ldquo;How long is that print?&rdquo;
+          </SpeechCaption>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_define_terms (12.0 s)
+// Holds Key Graphic 2 identically; defines 'paraphrase' and 'active listening' strictly on cues
+// =============================================================================
+const s06_define_terms: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const paraphraseF = at("paraphrase");
+  const focusF = at("Focusing on");
+  const askF = at("asking a question");
+  const activeListenF = at("active listening");
+
+  const paraHighlight = fadeIn(frame, 6, 12);
+  const paraBadgeIn = fadeIn(frame, paraphraseF, 10);
+  const askPulse = pulseWave(frame, askF, 34);
+  const askHighlight = fadeIn(frame, askF, 10);
+  const activeBadgeIn = fadeIn(frame, activeListenF, 10);
+  const focusBoost = frame >= focusF ? 1 : 0.72;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ClubStage
+        mode="full"
+        gearPose="stuck"
+        casePose="listening"
+        printerPose="idle"
+        highlightSide="right"
+        highlightColor={ACTIVE_TEAL}
+        highlightOpacity={focusBoost}
+      />
+
+      {/* Both cards remain strictly locked */}
+      <LockedNeedCard x={445} y={456} width={350} />
+      <LockedNeedCard x={1125} y={456} width={350} />
+
+      {/* Full ACTIVE TEAL checking arc linking both classmates */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <path
+          d="M 1455 390 Q 960 286 475 390"
+          fill="none"
+          stroke={ACTIVE_TEAL}
+          strokeWidth={6 + askPulse * 3}
+          strokeLinecap="round"
+        />
+        <polygon points="462,393 488,376 492,402" fill={ACTIVE_TEAL} />
+
+        {/* Leader arrow from 'paraphrase' badge directly to the reworded bus caption */}
+        {paraBadgeIn > 0.01 ? (
+          <g opacity={paraBadgeIn}>
+            <line
+              x1={762}
+              y1={120}
+              x2={866}
+              y2={120}
+              stroke={ACTIVE_TEAL}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <polygon points="872,120 854,110 854,130" fill={ACTIVE_TEAL} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Segment 1 highlighted in ACTIVE TEAL */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 875,
+          top: 76,
+          width: 620,
+          backgroundColor: CARD_DARK,
+          backgroundImage:
+            paraHighlight > 0.05
+              ? `linear-gradient(0deg, rgba(46, 196, 182, ${0.2 * paraHighlight}), rgba(46, 196, 182, ${0.2 * paraHighlight}))`
+              : undefined,
+          border: `3.5px solid ${ACTIVE_TEAL}`,
+          borderRight: `8px solid ${ACTIVE_TEAL}`,
+          borderRadius: 16,
+          padding: "16px 24px",
+          boxSizing: "border-box",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: CRISP_WHITE,
+          lineHeight: 1.25,
+        }}
+      >
+        &ldquo;Need to catch a bus soon?&rdquo;
+      </div>
+
+      {/* Move 1: ACTIVE TEAL 'paraphrase' badge pointing to reworded bus phrase */}
+      {paraBadgeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 448,
+            top: 82,
+            width: 314,
+            opacity: paraBadgeIn,
+            transform: `translateX(${lerp(-14, 0, easeOutCubic(paraBadgeIn))}px)`,
+            backgroundColor: CARD_DARK,
+            backgroundImage: "linear-gradient(0deg, rgba(46, 196, 182, 0.2), rgba(46, 196, 182, 0.2))",
+            border: `3.5px solid ${ACTIVE_TEAL}`,
+            borderRadius: 999,
+            padding: "12px 24px",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: ACTIVE_TEAL,
+            boxSizing: "border-box",
+          }}
+        >
+          paraphrase
+        </div>
+      ) : null}
+
+      {/* Segment 2: pulses along the checking arc on "asking a question" */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 875,
+          top: 184,
+          width: 620,
+          backgroundColor: CARD_DARK,
+          backgroundImage:
+            askHighlight > 0.05
+              ? `linear-gradient(0deg, rgba(46, 196, 182, ${0.18 * askHighlight}), rgba(46, 196, 182, ${0.18 * askHighlight}))`
+              : undefined,
+          border: `3px solid ${askHighlight > 0.2 ? ACTIVE_TEAL : CRISP_WHITE}`,
+          borderRight: `8px solid ${askHighlight > 0.2 ? ACTIVE_TEAL : CRISP_WHITE}`,
+          borderRadius: 16,
+          padding: "16px 24px",
+          boxSizing: "border-box",
+          transform: askPulse > 0.01 ? `scale(${1 + 0.025 * askPulse})` : undefined,
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: CRISP_WHITE,
+          lineHeight: 1.25,
+        }}
+      >
+        &ldquo;How long is that print?&rdquo;
+      </div>
+
+      {/* Move 2: Bold ACTIVE TEAL 'active listening' label cleanly across the arc */}
+      {activeBadgeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 745,
+            top: 300,
+            width: 430,
+            opacity: activeBadgeIn,
+            transform: `scale(${lerp(0.92, 1, easeOutCubic(activeBadgeIn))})`,
+            backgroundColor: CARD_DARK,
+            border: `4px solid ${ACTIVE_TEAL}`,
+            borderRadius: 999,
+            padding: "10px 28px",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: ACTIVE_TEAL,
+            boxSizing: "border-box",
+            boxShadow: "0 10px 26px rgba(0, 0, 0, 0.42)",
+          }}
+        >
+          active listening
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_dialogue_gear (24.325 s)
+// Unlocks LEFT need card strictly on '15 minutes' and 'at 4'; RIGHT card stays locked!
+// =============================================================================
+const s07_dialogue_gear: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fifteen1F = at("15 minutes and");
+  const four1F = at("at 4");
+  const checkStartF = at("second classmate checks");
+  const soGearF = at("So the gear");
+  const four2F = at("finish before the 4", { end: true, offsetSec: -0.24 });
+  const isRightF = at("Is that right");
+  const confirmStartF = at("first classmate confirms");
+  const yesF = at("right The gear");
+  const fifteen2F = at("15 minutes to print");
+  const four3F = at("left before the 4", { end: true, offsetSec: -0.22 });
+
+  // Active speaker highlight
+  const highlightSide: "left" | "right" =
+    frame >= checkStartF && frame < confirmStartF ? "right" : "left";
+
+  // Left card flip open strictly on '15 minutes'
+  const leftOpenT = easeOutCubic(progress(frame, fifteen1F, 12));
+  const bottomChipIn = fadeIn(frame, four1F, 10);
+
+  // Move 1 caption (left speaker)
+  const cap1In = fadeIn(frame, fifteen1F, 8);
+  const cap1Out = fadeOut(frame, checkStartF - 6, 8);
+  const cap1Alpha = cap1In * cap1Out;
+
+  // Move 2 caption + checking arc (right speaker)
+  const cap2In = fadeIn(frame, soGearF, 8);
+  const cap2Out = fadeOut(frame, confirmStartF - 6, 8);
+  const cap2Alpha = cap2In * cap2Out;
+  const arc2Alpha = fadeIn(frame, checkStartF, 10) * cap2Out;
+
+  // Move 3 & 4: Confirmation 'Yes' badge + distinct chip pulses
+  const yesIn = fadeIn(frame, yesF, 10);
+  const topPulse = pulseWave(frame, fifteen2F, 34);
+  const bottomPulse = pulseWave(frame, four3F, 34);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ClubStage
+        mode="full"
+        gearPose="stuck"
+        casePose="listening"
+        printerPose="idle"
+        highlightSide={highlightSide}
+        highlightColor={highlightSide === "right" ? ACTIVE_TEAL : NEED_GOLD}
+      />
+
+      {/* Right-side 'Hidden need?' card stays STRICTLY LOCKED throughout s07 */}
+      <LockedNeedCard x={1125} y={456} width={350} />
+
+      {/* Left card: locked -> flips open into NEED GOLD with 2 separated chips */}
+      {leftOpenT < 0.99 ? (
+        <LockedNeedCard x={445} y={456} width={350} opacity={1 - leftOpenT} />
+      ) : null}
+      {leftOpenT > 0.01 ? (
+        <RevealedNeedCard
+          x={415}
+          y={380}
+          width={415}
+          topChip="Print time: 15 min"
+          bottomChip="Bus leaves: 4:00"
+          bottomOpacity={bottomChipIn}
+          topPulse={topPulse}
+          bottomPulse={bottomPulse}
+          opacity={leftOpenT}
+        />
+      ) : null}
+
+      {/* Move 1: Gear student speech caption (left) */}
+      <SpeechCaption
+        x={270}
+        y={74}
+        width={640}
+        speakerSide="left"
+        borderColor={NEED_GOLD}
+        opacity={cap1Alpha}
+      >
+        <div>&ldquo;Small gear takes 15 min.{frame >= four1F ? "" : "\u201D"}</div>
+        {frame >= four1F ? (
+          <div style={{ marginTop: 8, opacity: fadeIn(frame, four1F, 8) }}>
+            Bus leaves at 4:00.&rdquo;
+          </div>
+        ) : null}
+      </SpeechCaption>
+
+      {/* Move 2: Checking arc + Case student check caption (right) — '4:00' strictly on 'four-o'clock' */}
+      {arc2Alpha > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: arc2Alpha * 0.85 }}
+        >
+          <path
+            d="M 1455 340 Q 960 250 475 340"
+            fill="none"
+            stroke={ACTIVE_TEAL}
+            strokeWidth={5.5}
+            strokeLinecap="round"
+          />
+          <polygon points="462,343 488,326 492,352" fill={ACTIVE_TEAL} />
+        </svg>
+      ) : null}
+
+      <SpeechCaption
+        x={880}
+        y={74}
+        width={800}
+        speakerSide="right"
+        borderColor={ACTIVE_TEAL}
+        opacity={cap2Alpha}
+      >
+        &ldquo;Gear done before
+        {frame >= four2F ? " 4:00 bus?" : "..."}
+        {frame >= isRightF ? " Is that right?" : ""}
+        &rdquo;
+      </SpeechCaption>
+
+      {/* Moves 3 & 4: Clean ACTIVE TEAL confirmation checkmark + 'Yes' badge beside g7d_gear_student */}
+      {yesIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 415,
+            top: 266,
+            opacity: yesIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(yesIn))}px)`,
+            backgroundColor: CARD_DARK,
+            border: `3.5px solid ${ACTIVE_TEAL}`,
+            borderRadius: 999,
+            padding: "10px 26px 10px 14px",
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            boxShadow: "0 8px 22px rgba(0, 0, 0, 0.34)",
+          }}
+        >
+          <CheckBadge color={ACTIVE_TEAL} size={44} />
+          <span
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: ACTIVE_TEAL,
+            }}
+          >
+            Yes
+          </span>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_dialogue_case (12.275 s)
+// Unlocks RIGHT need card strictly on 'two hours' and 'after school'; aligns both cards side-by-side
+// =============================================================================
+const s08_dialogue_case: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const twoHoursF = at("two hours");
+  const teacherF = at("teacher who runs");
+  const afterSchoolF = at("after school");
+  const bothClearF = at("Now both needs");
+
+  const rightOpenT = easeOutCubic(progress(frame, twoHoursF, 12));
+  const bottomChipIn = fadeIn(frame, afterSchoolF, 10);
+
+  const capIn = fadeIn(frame, twoHoursF, 8);
+  const capOut = fadeOut(frame, bothClearF - 4, 8);
+  const capAlpha = capIn * capOut;
+
+  // Move 3: Smoothly align both open NEED GOLD cards side-by-side above the 3D printer
+  const alignT = easeInOutCubic(progress(frame, bothClearF, 16));
+  const leftX = lerp(415, 495, alignT);
+  const rightX = lerp(1085, 1005, alignT);
+  const cardsY = lerp(380, 140, alignT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ClubStage
+        mode="full"
+        gearPose="stuck"
+        casePose="listening"
+        printerPose="idle"
+        highlightSide={frame < bothClearF ? "right" : "none"}
+        highlightColor={NEED_GOLD}
+      />
+
+      {/* Left NEED GOLD card already open and steady */}
+      <RevealedNeedCard
+        x={leftX}
+        y={cardsY}
+        width={420}
+        topChip="Print time: 15 min"
+        bottomChip="Bus leaves: 4:00"
+      />
+
+      {/* Right card: locked -> flips open into NEED GOLD on 'two hours' */}
+      {rightOpenT < 0.99 ? (
+        <LockedNeedCard x={1125} y={456} width={350} opacity={1 - rightOpenT} />
+      ) : null}
+      {rightOpenT > 0.01 ? (
+        <RevealedNeedCard
+          x={rightX}
+          y={cardsY}
+          width={420}
+          topChip="Print time: 2 hours"
+          bottomChip="Can run after school with teacher"
+          bottomOpacity={bottomChipIn}
+          opacity={rightOpenT}
+        />
+      ) : null}
+
+      {/* Moves 1 & 2: Case student speech caption (ZERO drawn adult figure) */}
+      <SpeechCaption
+        x={880}
+        y={70}
+        width={810}
+        speakerSide="right"
+        borderColor={NEED_GOLD}
+        opacity={capAlpha}
+      >
+        <div>&ldquo;This case takes 2 hours.{frame >= teacherF ? "" : "\u201D"}</div>
+        {frame >= teacherF ? (
+          <div style={{ marginTop: 8, opacity: fadeIn(frame, teacherF, 8) }}>
+            Club teacher can keep printer on after school.&rdquo;
+          </div>
+        ) : null}
+      </SpeechCaption>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_compromise_plan (19.475 s)
+// Key Graphic 3: Compromise timeline with unmistakable bus-deadline gap
+// =============================================================================
+const s09_compromise_plan: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fourF = at("4");
+  const fifteenF = at("15");
+  const settingsF = at("checks settings");
+  const extraTimeF = at("gives up extra printer time");
+  const twoHourF = at("two");
+  const compromiseF = at("compromise");
+
+  const deadlineAlpha = fadeIn(frame, fourF, 10);
+  const slot1Progress = easeOutCubic(progress(frame, fifteenF, 22));
+  const slot2Progress = easeOutCubic(progress(frame, twoHourF, 26));
+  const compromiseAlpha = fadeIn(frame, compromiseF, 12);
+
+  // Cleanly transition Slot 1 sub-note from 'partner checks settings' -> 'no extra printer time'
+  const showExtraTime = frame >= extraTimeF;
+  const slot1Subnote = showExtraTime ? "no extra printer time" : "partner checks settings";
+  const slot1SubnoteAlpha = showExtraTime
+    ? fadeIn(frame, extraTimeF, 8)
+    : fadeIn(frame, settingsF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ClubStage mode="timeline" gearPose="stuck" casePose="listening" printerPose="idle" />
+
+      <CompromiseTimeline
+        x={390}
+        y={236}
+        width={1140}
+        height={372}
+        deadlineAlpha={deadlineAlpha}
+        slot1Progress={slot1Progress}
+        slot1Subnote={slot1Subnote}
+        slot1SubnoteAlpha={slot1SubnoteAlpha}
+        slot2Progress={slot2Progress}
+        slot2SubnoteAlpha={fadeIn(frame, twoHourF + 14, 12)}
+        compromiseBadgeAlpha={compromiseAlpha}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_two_way_checks (22.425 s)
+// Carried Key Graphic 3 + 4 turn-taking speech checks + teal gap bracket + green checks
+// =============================================================================
+const s10_two_way_checks: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const four1F = at("at 4", { end: true, offsetSec: -0.32 });
+  const turn2F = at("Yes with time");
+  const four2F = at("before 4", { end: true, offsetSec: -0.36 });
+  const thatWorksF = at("That works");
+  const waitingF = at("Does waiting work");
+  const turn4F = at("Yes the club");
+
+  const activeTurn: 1 | 2 | 3 | 4 =
+    frame >= turn4F ? 4 : frame >= thatWorksF ? 3 : frame >= turn2F ? 2 : 1;
+
+  const highlightSide: "left" | "right" = activeTurn === 1 || activeTurn === 3 ? "left" : "right";
+
+  const cap1Alpha = fadeIn(frame, 0, 8) * fadeOut(frame, turn2F - 10, 8);
+  const cap2Alpha = fadeIn(frame, turn2F, 8) * fadeOut(frame, thatWorksF - 10, 8);
+  const cap3Alpha = fadeIn(frame, thatWorksF, 8) * fadeOut(frame, turn4F - 10, 8);
+  const cap4Alpha = fadeIn(frame, turn4F, 8);
+
+  const deadlinePulse = pulseWave(frame, four1F, 30);
+  const gapHighlightAlpha = fadeIn(frame, four2F, 10);
+  const slot1CheckAlpha = fadeIn(frame, thatWorksF, 10);
+  const slot2CheckAlpha = fadeIn(frame, turn4F + 10, 10);
+  const unifiedAgreeAlpha = fadeIn(frame, turn4F + 26, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ClubStage
+        mode="timeline"
+        gearPose="stuck"
+        casePose="listening"
+        printerPose="idle"
+        highlightSide={highlightSide}
+        highlightColor={activeTurn >= 3 ? AGREE_GREEN : ACTIVE_TEAL}
+      />
+
+      {/* Carried Key Graphic 3 in exact identical geometry */}
+      <CompromiseTimeline
+        x={390}
+        y={236}
+        width={1140}
+        height={372}
+        deadlineAlpha={1}
+        deadlinePulse={deadlinePulse}
+        slot1Progress={1}
+        slot1Subnote="no extra printer time"
+        slot1SubnoteAlpha={1}
+        slot2Progress={1}
+        slot2SubnoteAlpha={1}
+        compromiseBadgeAlpha={1}
+        gapHighlightAlpha={gapHighlightAlpha}
+        slot1CheckAlpha={slot1CheckAlpha}
+        slot2CheckAlpha={slot2CheckAlpha}
+        unifiedAgreeAlpha={unifiedAgreeAlpha}
+      />
+
+      {/* Move 1: Gear student check (left) — '4:00' strictly on 'four' */}
+      <SpeechCaption
+        x={106}
+        y={60}
+        width={840}
+        speakerSide="left"
+        borderColor={CRISP_WHITE}
+        opacity={cap1Alpha}
+      >
+        &ldquo;Will the gear be done before the{frame >= four1F ? " 4:00 bus?" : "..."}&rdquo;
+      </SpeechCaption>
+
+      {/* Move 2: Case student reply (right) — '4:00' strictly on 'four' */}
+      <SpeechCaption
+        x={960}
+        y={60}
+        width={780}
+        speakerSide="right"
+        borderColor={ACTIVE_TEAL}
+        opacity={cap2Alpha}
+      >
+        &ldquo;Yes, with time to spare before{frame >= four2F ? " 4:00." : "..."}&rdquo;
+      </SpeechCaption>
+
+      {/* Move 3: Gear student confirms & checks case (left) */}
+      <SpeechCaption
+        x={106}
+        y={60}
+        width={860}
+        speakerSide="left"
+        borderColor={AGREE_GREEN}
+        opacity={cap3Alpha}
+      >
+        &ldquo;That works.{frame >= waitingF ? " Does waiting work for the case?" : ""}&rdquo;
+      </SpeechCaption>
+
+      {/* Move 4: Case student confirms (right) */}
+      <SpeechCaption
+        x={890}
+        y={56}
+        width={880}
+        speakerSide="right"
+        borderColor={AGREE_GREEN}
+        opacity={cap4Alpha}
+      >
+        &ldquo;Yes, the club teacher can keep the printer going.&rdquo;
+      </SpeechCaption>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_safety_limit (10.975 s)
+// Calm two-panel safety boundary split; icon ONLY (zero drawn adult figure)
+// =============================================================================
+const s11_safety_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const threatsF = at("If there are");
+  const stepAwayF = at("step away");
+
+  const leftSlide = easeOutCubic(progress(frame, 0, 14));
+  const dividerIn = easeOutCubic(progress(frame, threatsF - 4, 12));
+  const rightIn = fadeIn(frame, threatsF, 12);
+  const stepHighlight = fadeIn(frame, stepAwayF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Left ACTIVE TEAL panel headed 'Safe everyday clashes' */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: lerp(220, 96, leftSlide),
+          top: 140,
+          width: 816,
+          height: 760,
+          opacity: leftSlide,
+          backgroundColor: SURFACE,
+          border: `3.5px solid ${ACTIVE_TEAL}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+          overflow: "hidden",
+          boxShadow: "0 14px 36px rgba(0, 0, 0, 0.30)",
+        }}
+      >
+        <div
+          style={{
+            padding: "28px 34px 22px",
+            borderBottom: `2px solid rgba(46, 196, 182, 0.35)`,
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: ACTIVE_TEAL,
+            textAlign: "center",
+          }}
+        >
+          Safe everyday clashes
+        </div>
+
+        {/* Tidy agreed 'compromise' timeline nested cleanly inside the left panel */}
+        <CompromiseTimeline
+          x={28}
+          y={152}
+          width={760}
+          height={390}
+          deadlineAlpha={1}
+          slot1Progress={1}
+          slot1Subnote="no extra time"
+          slot1SubnoteAlpha={1}
+          slot2Progress={1}
+          slot2SubnoteAlpha={0}
+          compromiseBadgeAlpha={1}
+          gapHighlightAlpha={0.85}
+          slot1CheckAlpha={1}
+          slot2CheckAlpha={1}
+          unifiedAgreeAlpha={1}
+          compact
+        />
+
+        <div
+          style={{
+            position: "absolute",
+            left: 34,
+            right: 34,
+            bottom: 44,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: CRISP_WHITE,
+            lineHeight: 1.3,
+          }}
+        >
+          Active listening &amp; fair compromise fit here.
+        </div>
+      </div>
+
+      {/* Move 2: Crisp vertical CRISP WHITE divider down the center */}
+      {dividerIn > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 958,
+            top: 156,
+            width: 4,
+            height: 728 * dividerIn,
+            backgroundColor: CRISP_WHITE,
+            opacity: 0.72 * dividerIn,
+            borderRadius: 2,
+          }}
+        />
+      ) : null}
+
+      {/* Move 2: Calm distinct Right Panel with subtle LIMIT CORAL accent bar + flat shield/chat icon */}
+      {rightIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1008,
+            top: 140,
+            width: 816,
+            height: 760,
+            opacity: rightIn,
+            transform: `translateX(${lerp(18, 0, easeOutCubic(rightIn))}px)`,
+            backgroundColor: "#232E40",
+            border: `2.5px solid ${NEUTRAL_SLATE}`,
+            borderRadius: 24,
+            overflow: "hidden",
+            boxSizing: "border-box",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.30)",
+          }}
+        >
+          {/* Calm subtle LIMIT CORAL top accent bar */}
+          <div
+            style={{
+              width: "100%",
+              height: 12,
+              backgroundColor: LIMIT_CORAL,
+            }}
+          />
+
+          <div
+            style={{
+              padding: "46px 46px 40px",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 36,
+            }}
+          >
+            {/* Simple flat schematic shield-and-chat-bubble contact icon (icon ONLY, ZERO drawn adult) */}
+            <svg width={156} height={132} viewBox="0 0 156 132" fill="none">
+              {/* Calm protective shield */}
+              <path
+                d="M52 14 L88 26 V64 C88 92 70 110 52 118 C34 110 16 92 16 64 V26 L52 14 Z"
+                fill="rgba(239, 68, 68, 0.14)"
+                stroke={CRISP_WHITE}
+                strokeWidth={5}
+                strokeLinejoin="round"
+              />
+              <path
+                d="M52 44 V78 M35 61 H69"
+                stroke={LIMIT_CORAL}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+              {/* Clean chat-bubble contact icon beside shield */}
+              <path
+                d="M84 42 H134 C140.6 42 146 47.4 146 54 V84 C146 90.6 140.6 96 134 96 H108 L92 110 V96 H84 C77.4 96 72 90.6 72 84 V54 C72 47.4 77.4 42 84 42 Z"
+                fill={CARD_DARK}
+                stroke={CRISP_WHITE}
+                strokeWidth={4.5}
+                strokeLinejoin="round"
+              />
+              <circle cx={96} cy={69} r={4.5} fill={CRISP_WHITE} />
+              <circle cx={110} cy={69} r={4.5} fill={CRISP_WHITE} />
+              <circle cx={124} cy={69} r={4.5} fill={CRISP_WHITE} />
+            </svg>
+
+            {/* Exact CRISP WHITE guidance */}
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: CRISP_WHITE,
+                textAlign: "center",
+                lineHeight: 1.28,
+              }}
+            >
+              Safe everyday clashes only.
+            </div>
+
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.semibold,
+                color: CRISP_WHITE,
+                textAlign: "center",
+                lineHeight: 1.38,
+                backgroundColor:
+                  stepHighlight > 0.05
+                    ? `rgba(239, 68, 68, ${0.14 * stepHighlight})`
+                    : "rgba(248, 250, 252, 0.05)",
+                border: `2.5px solid ${
+                  stepHighlight > 0.2 ? LIMIT_CORAL : "rgba(148, 163, 184, 0.35)"
+                }`,
+                borderRadius: 18,
+                padding: "24px 28px",
+              }}
+            >
+              Threats, bullying, or unsafe moments: step away and tell a trusted adult.
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_close_answer (18.725 s)
+// Key Graphic 4: Resolved printer table + 4 observable ACTIVE TEAL step icons + check ribbon
+// =============================================================================
+const StepIconCard: React.FC<{
+  label: string;
+  kind: "listen" | "paraphrase" | "ask" | "agree";
+  x: number;
+  y: number;
+  width: number;
+  opacity: number;
+}> = ({ label, kind, x, y, width, opacity }) => {
+  if (opacity <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height: 154,
+        opacity,
+        transform: `translateY(${lerp(16, 0, easeOutCubic(opacity))}px)`,
+        backgroundColor: CARD_DARK,
+        backgroundImage: "linear-gradient(0deg, rgba(46, 196, 182, 0.14), rgba(46, 196, 182, 0.14))",
+        border: `3.5px solid ${ACTIVE_TEAL}`,
+        borderRadius: 18,
+        padding: "16px 20px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 12,
+        boxShadow: "0 0 22px rgba(46, 196, 182, 0.22)",
+      }}
+    >
+      <svg width={56} height={56} viewBox="0 0 56 56" fill="none">
+        {kind === "listen" ? (
+          <>
+            <path
+              d="M22 14 C13 14 10 22 10 28 C10 34 14 38 18 42 C21 45 24 44 26 40"
+              stroke={ACTIVE_TEAL}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <path
+              d="M32 20 C36 24 36 32 32 36"
+              stroke={ACTIVE_TEAL}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <path
+              d="M39 14 C46 21 46 35 39 42"
+              stroke={ACTIVE_TEAL}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+          </>
+        ) : null}
+        {kind === "paraphrase" ? (
+          <>
+            <path
+              d="M12 22 H40 L32 14"
+              stroke={ACTIVE_TEAL}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M44 34 H16 L24 42"
+              stroke={ACTIVE_TEAL}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </>
+        ) : null}
+        {kind === "ask" ? (
+          <>
+            <rect
+              x={8}
+              y={10}
+              width={40}
+              height={30}
+              rx={10}
+              stroke={ACTIVE_TEAL}
+              strokeWidth={4}
+            />
+            <path
+              d="M20 40 L14 48 V40"
+              stroke={ACTIVE_TEAL}
+              strokeWidth={4}
+              strokeLinejoin="round"
+            />
+            <path
+              d="M24 21 C24 18 26 16 29 16 C32 16 34 18 34 20.5 C34 23 30 24 29 26.5"
+              stroke={ACTIVE_TEAL}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+            <circle cx={29} cy={32.5} r={2.2} fill={ACTIVE_TEAL} />
+          </>
+        ) : null}
+        {kind === "agree" ? (
+          <>
+            <circle cx={28} cy={28} r={20} stroke={ACTIVE_TEAL} strokeWidth={4} />
+            <path
+              d="M18 28.5 L25 35.5 L39 21"
+              stroke={ACTIVE_TEAL}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </>
+        ) : null}
+      </svg>
+      <div
+        style={{
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: CRISP_WHITE,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {label}
+      </div>
+    </div>
+  );
+};
+
+const s12_close_answer: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const listenF = at("Listening");
+  const paraphraseF = at("paraphrasing");
+  const askCheckF = at("asking to check");
+  const agreeF = at("agree");
+  const ribbonF = at("does this work");
+
+  // Move 1: Faint 'Hidden need?' shadows fade cleanly away as g7d_gear_student lifts the finished gear
+  const shadowAlpha = 0.55 * fadeOut(frame, 36, 36);
+
+  const step1In = fadeIn(frame, listenF, 10);
+  const step2In = fadeIn(frame, paraphraseF, 10);
+  const step3In = fadeIn(frame, askCheckF, 10);
+  const step4In = fadeIn(frame, agreeF, 10);
+  const ribbonIn = fadeIn(frame, ribbonF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Resolved school-club 3D printer table: gear student holds finished gear; printer prints case */}
+      <ClubStage
+        mode="resolved"
+        gearPose="toHolding"
+        gearTransitionFrame={28}
+        casePose="listening"
+        printerPose="case"
+      />
+
+      {/* Move 1: Two faint 'Hidden need?' shadows fading cleanly away */}
+      {shadowAlpha > 0.005 ? (
+        <>
+          <LockedNeedCard x={465} y={248} width={310} height={84} opacity={shadowAlpha} />
+          <LockedNeedCard x={1145} y={248} width={310} height={84} opacity={shadowAlpha} />
+        </>
+      ) : null}
+
+      {/* Move 6: Clean CRISP WHITE check-question ribbon above the 4 glowing teal icons */}
+      {ribbonIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 520,
+            top: 694,
+            width: 880,
+            opacity: ribbonIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(ribbonIn))}px)`,
+            backgroundColor: CARD_DARK,
+            border: `3.5px solid ${CRISP_WHITE}`,
+            borderRadius: 999,
+            padding: "16px 36px",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: CRISP_WHITE,
+            boxSizing: "border-box",
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          &ldquo;Does this work for you?&rdquo;
+        </div>
+      ) : null}
+
+      {/* Moves 2–5: Four observable ACTIVE TEAL step icons lighting on their spoken cues */}
+      <StepIconCard label="listen" kind="listen" x={96} y={832} width={408} opacity={step1In} />
+      <StepIconCard
+        label="paraphrase"
+        kind="paraphrase"
+        x={536}
+        y={832}
+        width={408}
+        opacity={step2In}
+      />
+      <StepIconCard
+        label="ask to check"
+        kind="ask"
+        x={976}
+        y={832}
+        width={408}
+        opacity={step3In}
+      />
+      <StepIconCard label="agree" kind="agree" x={1416} y={832} width={408} opacity={step4In} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_end_card (9.0 s silent — shared EndCard with Hex on Middle school)
+// 0-3s: Take-home line alone; 3-9s: 4-row ladder strip above y=980
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        accentHex={ACTIVE_TEAL}
+        dividerHex={ACTIVE_TEAL}
+        headlineFontSize={52}
+        headlineMaxWidth={1240}
+        initialHeadlineY={418}
+        stripTop={224}
+        hereFontSize={36}
+        otherFontSize={36}
+        rowPadding="16px 28px 16px 32px"
+        rowGap={14}
+        hereBadge={true}
+        revealStripAtFrame={90}
+        liftBeforeReveal={true}
+        stripFadeFrames={0}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02_hold_setup,
+  s03_hold_silent,
+  s04_payoff_unhelpful,
+  s05_payoff_reply,
+  s06_define_terms,
+  s07_dialogue_gear,
+  s08_dialogue_case,
+  s09_compromise_plan,
+  s10_two_way_checks,
+  s11_safety_limit,
+  s12_close_answer,
+  s13_end_card,
+};

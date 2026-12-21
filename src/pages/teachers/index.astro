@@ -25,7 +25,7 @@ const WRITTEN_FOR: Record<string, string> = {
 const grade = (g: number) => g.toFixed(1);
 const reading = COURSES.map((c) => ({
   c,
-  writtenFor: WRITTEN_FOR[stageOf(c)],
+  writtenFor: c.subject === 'psychology' && stageOf(c) === 'grade-7' ? 'Middle school students' : c.levelNote ? `High school students taking the course at ${c.levelNote}` : WRITTEN_FOR[stageOf(c)],
   range: readingRange(lessons.filter((l) => l.data.course === c.slug).map((l) => l.body)),
 })).filter((r) => r.range);
 ---
@@ -111,7 +111,7 @@ const reading = COURSES.map((c) => ({
           <a href="/teachers/sources">the sources</a> for every number in the talk.
         </li>
         <li>
-          <a href="/license/">The licence</a>.
+          <a href="/license/">The license</a>.
           You may copy, share and adapt the lessons for teaching, with credit. You may not sell them.
         </li>
         <li>

@@ -1,0 +1,658 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, FONT, FRAME, Img, SceneFrame, easeInOutCubic, fadeIn, lerp, progress,
+  useScene, type SceneMap,
+} from "../../engine/src";
+
+const navy = "#202E45", cream = "#FFF7E9", teal = COLORS.accents.teal;
+const violet = "#BCABFF", ink = COLORS.ink, muted = COLORS.inkMuted;
+const darkTeal = "#006F69";
+const box = (left: number, top: number, width: number, height: number): React.CSSProperties =>
+  ({position:"absolute", left, top, width, height, boxSizing:"border-box"});
+const move = (f: number, at: number, duration = 16) => easeInOutCubic(progress(f, at, duration));
+
+type LabelProps = {
+  x: number; y: number; w: number; size?: number; color?: string; weight?: number;
+  alpha?: number; align?: "left" | "center" | "right"; children?: React.ReactNode;
+};
+// x and y are the center of the reserved text area, including for multiline labels.
+const Label: React.FC<LabelProps> = ({x,y,w,size=48,color=ink,weight=650,alpha=1,align="center",children}) =>
+  alpha <= 0 ? null : <div data-safe-check="true" style={{
+    position:"absolute",left:x-w/2,top:y,width:w,transform:"translateY(-50%)",
+    opacity:alpha,color,fontSize:size,fontWeight:weight,textAlign:align,lineHeight:1.14,
+    fontVariantNumeric:"tabular-nums",whiteSpace:"pre-line",letterSpacing:size>70 ? "-0.025em" : 0,
+  }}>{children}</div>;
+
+const Arrow: React.FC<{x:number;y:number;w:number;a?:number}> = ({x,y,w,a=1}) =>
+  <svg style={{...box(x,y-25,w,50),opacity:a}} viewBox={`0 0 ${w} 50`}>
+    <path d={`M5 25 H${w-6} m-19 -18 l19 18 -19 18`} stroke={muted} strokeWidth={7}
+      fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+  </svg>;
+
+// Source rectangles in the supplied 1920 × 1080 paintings.
+const art = {
+  food:["radishes_and_cookies",880,300,1040,500],
+  eaten:["radishes_after_eating",880,300,1040,500],
+  cookie:["cookie_partly_eaten",1000,225,830,650],
+  puzzle:["tracing_sheet",874,115,984,810],
+  man:["undergraduate_tracing",700,0,1220,1080],
+  computer:["letter_rules_computer",900,96,949,852],
+  target:["distraction_task_sheet",880,115,860,810],
+  writing:["constrained_writing_sheet",874,115,984,810],
+  later:["later_task_sheet",880,42,925,870],
+} as const;
+type Picture = keyof typeof art;
+// Extend each tabletop past its painted edge in crop coordinates. The same
+// rounded frame clips the painting and fill at every size, including the dissolve.
+const paperEdge = "M-5 -5 H182 L-5 420 Z M680 -5 H990 V21 L680 3 Z";
+const foodEdge = "M-5 -5 H83 L-5 204 Z";
+const tabletop: Partial<Record<Picture,[string,string]>> = {
+  food:["#F5DDBF",foodEdge],
+  eaten:["#F6DEBF",foodEdge],
+  puzzle:["#F3DCBD",paperEdge],
+  writing:["#F6E0C3",paperEdge],
+  computer:["#F6DEBF","M-5 -5 H165 L-5 367 Z M300 -5 H955 V40 L300 4 Z"],
+  target:["#F5DDBE","M-5 -5 H176 L-5 410 Z M625 -5 H865 V15 L625 3 Z"],
+  later:["#F3DBBD", "M-5 -5 H931 V90 L600 69 C605 14 534 14 529 62 L180 46 L-5 475 Z M553 58 Q567 43 579 60 Z"],
+};
+type ArtProps = {
+  id:Picture; x:number; y:number; w:number; a?:number; radius?:number;
+  screenChar?:string; screenFlash?:number; writeProg?:number; ruleMark?:number;
+  stack?:number; veil?:number;
+};
+const Art: React.FC<ArtProps> = ({
+  id,x,y,w,a=1,radius=24,screenChar="e",screenFlash=0,writeProg=0,ruleMark=0,stack=0,veil=0,
+}) => {
+  const {mediaSrc} = useScene();
+  if(a<=0) return null;
+  const [name,left,top,width,height]=art[id], k=w/width, h=height*k;
+  const fill=tabletop[id];
+  const off1=15*stack, off2=8*stack;
+  return <div style={{position:"absolute",left:x-w/2,top:y-h/2,width:w,height:h,opacity:a}}>
+    {stack>0 && <>
+      <div data-background="true" style={{...box(-off1,-off1*0.85,w,h),borderRadius:radius,
+        background:"#D6C0A2",border:"2px solid rgba(41,48,60,0.55)"}}/>
+      <div data-background="true" style={{...box(-off2,-off2*0.85,w,h),borderRadius:radius,
+        background:"#E7D2B5",border:"2px solid rgba(41,48,60,0.45)"}}/>
+    </>}
+    <div data-background="true" style={{...box(0,0,w,h),borderRadius:radius,overflow:"hidden",
+      boxShadow:stack>0?"0 6px 16px rgba(15,20,30,0.32)":undefined}}>
+      <Img src={mediaSrc(name+".png")!} style={box(-left*k,-top*k,1920*k,1080*k)}/>
+      {fill && <svg style={box(0,0,w,h)} viewBox={`0 0 ${width} ${height}`}>
+        <path fill={fill[0]} d={fill[1]}/>
+        {id==="computer" && <g transform="matrix(1 .05 -.08 1 489 276)">
+          <rect x="-161" y="-108" width="322" height="216" fill="#FAEAD4"/>
+          {screenFlash>0 && <rect x="-152" y="-99" width="304" height="198" rx="14"
+            fill="none" stroke={navy} strokeWidth={12} opacity={screenFlash*0.85}/>}
+          <text textAnchor="middle" y="88" fontSize={323} fontWeight={700} fill={navy}>{screenChar}</text>
+        </g>}
+        {id==="writing" && (writeProg>0 || ruleMark>0) && <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+          {[
+            {d:"M282 152 q26 -7 52 3 t54 4 t52 5 t56 4 t46 4", t:0},
+            {d:"M266 205 q28 -6 54 4 t52 4 t56 4 t46 4", t:0.25},
+            {d:"M250 258 q26 -6 52 4 t56 4 t52 5 t58 4 t38 4", t:0.5},
+            {d:"M234 311 q30 -7 54 4 t50 4 t54 4 t42 4", t:0.75},
+          ].map((ln,idx)=>{
+            const p=Math.max(0,Math.min(1,(writeProg-ln.t)/0.28));
+            return p>0 ? <path key={idx} d={ln.d} stroke={navy} strokeWidth={11}
+              pathLength={1} strokeDasharray="1" strokeDashoffset={1-p} opacity={0.82}/> : null;
+          })}
+          {ruleMark>0 && <g transform="translate(658 148)" opacity={ruleMark}>
+            <circle cx="0" cy="0" r="52" fill="#FFF7E9" stroke={navy} strokeWidth={8}/>
+            <path d="M-16 18 v-30 q0 -10 11 -10 h10 q13 0 13 13 v27 M-16 3 h34"
+              stroke={navy} strokeWidth={9} opacity={0.48}/>
+            <path d="M-34 34 L34 -34" stroke="#B84444" strokeWidth={10}/>
+          </g>}
+        </g>}
+      </svg>}
+      {veil>0 && <div style={{...box(0,0,w,h),background:`rgba(36,43,54,${0.66*veil})`,
+        border:`3px dashed rgba(255,247,233,${0.26*veil})`,borderRadius:radius}}/>}
+    </div>
+  </div>;
+};
+
+const s01_question: React.FC = () => {
+  const {frame:f, at}=useScene();
+  const eat=move(f,at("eats"),12);
+  const ask=fadeIn(f,at("self-control"));
+  const less=fadeIn(f,at("less"));
+  const follow=move(f,at("unrelated task"),19);
+  const sheet=fadeIn(f,at("task")+2,13);
+  const title=at("ego depletion");
+  const proposal=fadeIn(f,at("predicts"),9);
+  const w=lerp(1550,955,follow), x=lerp(960,581,follow);
+  return <SceneFrame>
+    {f<title ? <>
+      <Art id="food" x={x} y={502} w={w} radius={50}/>
+      <Art id="eaten" x={x} y={502} w={w} radius={50} a={eat}/>
+      <Arrow x={1086} y={502} w={111} a={progress(follow,.965,.035)}/>
+      <Art id="puzzle" x={lerp(1620,1518,sheet)} y={502} w={595} a={sheet}/>
+      <Label x={960} y={944} w={1680} size={64} alpha={ask}>
+        {less ? "Less self-control afterward?" : "Self-control"}
+      </Label>
+    </> : <>
+      <Label x={960} y={514} w={1700} size={204} weight={700}>Ego depletion</Label>
+      <Label x={960} y={703} w={950} size={70} color={violet} alpha={proposal}>A proposal</Label>
+    </>}
+  </SceneFrame>;
+};
+
+const groupNames=["Eat radishes,\nresist sweets","Eat sweets","Skip food"];
+const Group: React.FC<{i:number;y:number;alpha?:number;name?:number;food?:number;narrow?:number}> =
+  ({i,y,alpha=1,name=1,food=1,narrow=0}) => <div style={{opacity:alpha}}>
+    {i===0 ? <Art id="food" x={320-39*narrow} y={y} w={436-78*narrow} a={food}/> :
+     i===1 ? <Art id="cookie" x={320-39*narrow} y={y} w={274} a={food}/> :
+     <div style={{...box(183-39*narrow,y-105,274,210),borderRadius:24,background:"#F6DFC2",opacity:food}}>
+       <div style={{...box(31,32,212,146),borderRadius:"50%",background:"#FFF6E8",
+         border:"10px double #EED7BA",boxShadow:"7px 9px #CDAD89, inset 0 6px 12px #E9D4BB"}}/>
+     </div>}
+    <Label x={739-91*narrow} y={y} w={337} align="left" size={46-4*narrow} alpha={name}>{groupNames[i]}</Label>
+  </div>;
+
+const Credit: React.FC<{y?:number;size?:number}> = ({y=105,size=58}) =>
+  <Label x={960} y={y} size={size} w={1650}>Baumeister and colleagues</Label>;
+const centers=[306,572,838];
+const s02_food_groups: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const first=move(f,at("one group"),18), resist=fadeIn(f,at("resist"));
+  const eat=fadeIn(f,at("eat radishes"));
+  const next=move(f,at("Another group"),18), last=move(f,at("third group"),15);
+  return <SceneFrame>
+    <Credit y={lerp(499,105,first)} size={lerp(92,58,first)}/>
+    <div style={{opacity:first,transform:`translateX(${360*next}px)`}}>
+      <Art id="food" x={lerp(598,320,next)} y={lerp(553,306,next)}
+        w={lerp(954,436,next)} a={progress(first,.61,.39)}/>
+      <Label x={lerp(1420,739,next)} y={lerp(553,306,next)} w={lerp(610,337,next)}
+        size={lerp(67,46,next)} align="left" alpha={resist}>
+        {eat ? groupNames[0] : "Resist sweets"}
+      </Label>
+    </div>
+    <div style={{transform:"translateX(360px)"}}>
+    <Group i={1} y={572} alpha={next} food={fadeIn(f,at("ate sweets"))} name={fadeIn(f,at("ate sweets"))}/>
+    <Group i={2} y={838} alpha={last} food={fadeIn(f,at("skipped food"))} name={fadeIn(f,at("skipped food"))}/>
+    </div>
+  </SceneFrame>;
+};
+
+// The same origins and food rows carry across from the task to the timed traces.
+const Tracks: React.FC<{alpha?:number;distance?:number;early?:number;late?:number}> =
+  ({alpha=1,distance=0,early=0,late=0}) => <div style={{opacity:alpha}}>
+    <Label x={1350} y={192} w={850} size={48} color={teal}>Average time trying</Label>
+    {centers.map((y,i)=>{
+      const span=i===0 ? 355 : 766, stop=i===0 ? early : late;
+      return <div key={i}>
+        <div style={{...box(950,y+13,826,14),borderRadius:7,background:COLORS.border}}/>
+        <div style={{...box(947,y-5,7,50),background:muted}}/>
+        <div style={{...box(950,y+8,Math.min(distance,span),24),background:teal}}/>
+        <div style={{...box(946+span,y-9,8,58),background:teal,opacity:stop}}/>
+        <Label x={950+span} y={y-39} w={202} size={44} color={teal} alpha={stop}>{i===0?"Sooner":"Later"}</Label>
+      </div>;
+    })}
+  </div>;
+
+const s03_tracing: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const open=move(f,at("everyone"),17), reveal=fadeIn(f,at("everyone")+15), pose=fadeIn(f,at("tracing"));
+  const no=fadeIn(f,at("no solution"));
+  const timed=at("timed"), focus=move(f,timed,17);
+  const tracks=fadeIn(f,at("how long"),15);
+  return <SceneFrame>
+    <Credit y={lerp(105,95,focus)} size={lerp(58,52,focus)}/>
+    {centers.map((y,i)=><div key={i}>
+      <div style={{transform:`translateX(${360*(1-open)}px)`}}>
+        <Group i={i} y={y} narrow={open*(1-focus)}/>
+      </div>
+      <Arrow x={791+100*focus} y={y} w={80} a={reveal*(1-focus)}/>
+      <Art id="puzzle" x={lerp(1020,1080,focus)} y={y} w={lerp(245,264,focus)} a={reveal*(1-focus)}/>
+    </div>)}
+    <Art id="man" x={1542} y={482} w={723} a={pose*(1-move(f,timed,11))}/>
+    <Label x={1542} y={891} w={456} size={50} alpha={no*(1-focus)}>No solution</Label>
+    <Tracks alpha={tracks}/>
+  </SceneFrame>;
+};
+
+const s04_stopping_times: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const start=at("average"), stop=at("quit sooner"), end=at("comparison group");
+  const distance=355*progress(f,start,stop-start)+411*progress(f,stop,end-stop);
+  return <SceneFrame>
+    <Label x={960} y={96} w={1600} size={65}>What they measured</Label>
+    {centers.map((y,i)=><Group key={i} i={i} y={y}/>)}
+    <Tracks distance={distance} early={fadeIn(f,stop)} late={fadeIn(f,end)}/>
+  </SceneFrame>;
+};
+
+const s05_ego_depletion: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const term=fadeIn(f,at("ego depletion"));
+  const cookies=fadeIn(f,at("Resisting"));
+  const link=move(f,at("same limited resource"),34);
+  const question=fadeIn(f,at("keep trying"));
+  return <SceneFrame>
+    <Label x={960} y={92} w={1620} color={muted} size={42}>Baumeister and colleagues</Label>
+    <Label x={960} y={186} w={1640} color={violet} size={76} alpha={term}>Ego depletion</Label>
+    <Label x={960} y={265} w={1500} size={45}>Proposed explanation</Label>
+    <Art id="food" x={588} y={555} w={970}/>
+    <Art id="puzzle" x={1517} y={555} w={600}/>
+    <svg style={box(0,0,1920,1080)} fill="none" strokeLinecap="round">
+      <ellipse cx={797} cy={560} rx={214} ry={166} stroke="#6946A9" strokeWidth={9} opacity={cookies}/>
+      <path d="M797 806 v48 H1517 v-48" stroke={violet} strokeWidth={9}
+        pathLength={1} strokeDasharray="1" strokeDashoffset={1-link} opacity={link>0?1:0}/>
+    </svg>
+    <Label x={960} y={952} w={1690} size={58} color={violet} alpha={question}>
+      Did both tasks draw on the same resource?
+    </Label>
+  </SceneFrame>;
+};
+
+// Crisp protocol sheet (not a file folder): stamps and locks with a dated-plan seal.
+const ProtocolSheet: React.FC<{x:number;y:number;stamped:number;pulseDate?:number;alpha?:number}> =
+  ({x,y,stamped,pulseDate=0,alpha=1}) => {
+    if(alpha<=0) return null;
+    const w=218, h=236;
+    const sealScale=lerp(1.45,1,stamped);
+    return <div data-background="true" style={{...box(x-w/2,y-h/2,w,h),opacity:alpha}}>
+      <svg style={box(0,0,w,h)} viewBox="0 0 218 236" fill="none">
+        <path d="M14 4 H170 L210 44 V222 Q210 232 200 232 H14 Q4 232 4 222 V14 Q4 4 14 4 Z"
+          fill={cream} stroke="#DFCBB0" strokeWidth={3}/>
+        <path d="M170 4 V36 Q170 44 178 44 H210 Z" fill="#E6D2B6"/>
+        <rect x="24" y="26" width="96" height="12" rx="6" fill={navy} opacity={0.85}/>
+        <rect x="24" y="47" width="64" height="7" rx="3.5" fill="#9BA4B2"/>
+        {[82,118,154].map((v,idx)=><g key={v} strokeLinecap="round" strokeLinejoin="round">
+          <rect x="24" y={v-11} width="22" height="22" rx="5" stroke={navy} strokeWidth={3}
+            fill={stamped>0.5?"#EFE3CE":"none"}/>
+          {stamped>0 && <path d={`M29 ${v} l5 5 11 -12`} stroke={navy} strokeWidth={4}
+            opacity={stamped}/>}
+          <path d={`M60 ${v} H${idx===2?134:182}`} stroke="#7F8897" strokeWidth={7}/>
+        </g>)}
+        {/* Dated-plan bar at bottom left */}
+        <rect x="24" y="188" width="84" height="22" rx="6"
+          fill={pulseDate>0?`rgba(211,170,102,${0.25+0.4*pulseDate})`:"#EFE3CE"}
+          stroke={stamped>0?"#B5893D":"#C6B59C"} strokeWidth={2.5}/>
+        <path d="M36 199 H96" stroke={navy} strokeWidth={4.5} strokeLinecap="round" opacity={0.75}/>
+        {/* Stamped & locked seal (neutral gold + navy, never teal) */}
+        {stamped>0 && <g transform={`translate(158 178) scale(${sealScale})`} opacity={stamped}>
+          {pulseDate>0 && <circle cx="0" cy="0" r={42+8*pulseDate} fill="none"
+            stroke="#D3AA66" strokeWidth={5} opacity={0.85*pulseDate}/>}
+          <circle cx="0" cy="0" r="36" fill="#F3DEB3" stroke="#B5893D" strokeWidth={5}/>
+          <circle cx="0" cy="0" r="28" fill="none" stroke="#B5893D" strokeWidth={2} strokeDasharray="4 4"/>
+          {/* Padlock */}
+          <path d="M-9 -4 V-12 a9 9 0 0 1 18 0 V-4" stroke={navy} strokeWidth={4.2} fill="none"/>
+          <rect x="-14" y="-5" width="28" height="21" rx="4.5" fill={navy}/>
+          <path d="M-5 5 l4 4 8 -9" stroke={cream} strokeWidth={3.6}
+            strokeLinecap="round" strokeLinejoin="round"/>
+        </g>}
+      </svg>
+    </div>;
+  };
+
+// Neutral analysis card showing an unnumbered data-analysis symbol (zero numbers, zero teal).
+const AnalysisCard: React.FC<{x:number;y:number;veil:number;alpha?:number}> =
+  ({x,y,veil,alpha=1}) => {
+    if(alpha<=0) return null;
+    const w=276, h=430;
+    return <div data-background="true" style={{...box(x-w/2,y-h/2,w,h),opacity:alpha,
+      borderRadius:24,overflow:"hidden",background:cream,border:"3px solid #DFCBB0",
+      boxShadow:"0 10px 26px rgba(10,16,28,0.28)"}}>
+      <svg style={box(0,0,w,h)} viewBox="0 0 276 430" fill="none">
+        {/* Top schematic header */}
+        <rect x="34" y="34" width="136" height="14" rx="7" fill={navy} opacity={0.85}/>
+        <rect x="34" y="60" width="90" height="8" rx="4" fill="#9AA4B3"/>
+        {/* Unnumbered distribution / summary-bar chart symbol */}
+        <rect x="28" y="96" width="220" height="148" rx="14" fill="#F6E8D1"/>
+        <path d="M52 214 H224" stroke={navy} strokeWidth={4.5} strokeLinecap="round"/>
+        {[
+          {x:68,h:34,c:"#98A4B5"},
+          {x:96,h:62,c:"#738297"},
+          {x:124,h:84,c:navy},
+          {x:152,h:58,c:"#738297"},
+          {x:180,h:30,c:"#98A4B5"},
+        ].map((b,i)=><rect key={i} x={b.x} y={214-b.h} width="20" height={b.h} rx="4" fill={b.c}/>)}
+        {/* Bottom schematic comparison rows */}
+        <rect x="28" y="268" width="220" height="126" rx="14" fill="#F6E8D1"/>
+        {[304,334,364].map((ry,i)=><g key={ry}>
+          <circle cx="52" cy={ry} r="7" fill={navy} opacity={0.75}/>
+          <rect x="74" y={ry-5} width={i===1?132:i===0?108:88} height="10" rx="5"
+            fill={i===1?navy:"#7E8B9E"} opacity={0.75}/>
+        </g>)}
+        {/* Small neutral analysis lens icon */}
+        <circle cx="212" cy="356" r="16" fill={cream} stroke={navy} strokeWidth={4.5}/>
+        <path d="M224 368 L236 380" stroke={navy} strokeWidth={5} strokeLinecap="round"/>
+      </svg>
+      {veil>0 && <div style={{...box(0,0,w,h),background:`rgba(36,43,54,${0.70*veil})`,
+        border:`3px dashed rgba(255,247,233,${0.28*veil})`,borderRadius:24}}/>}
+    </div>;
+  };
+
+const s06_preregistration: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const enter=fadeIn(f,at("Two teams"),10);
+  const spread=move(f,at("across many labs"),18);
+  const stamp=move(f,at("registered their plans"),18);
+  const openTasks=move(f,at("before analyzing the results"),18);
+  const openAnalysis=move(f,at("analyzing the results"),18);
+  const term=fadeIn(f,at("pre-registration"),12);
+  const dateCue=at("dated plan");
+  const pulseDate=f>=dateCue && f<=dateCue+36 ? Math.sin(Math.PI*progress(f,dateCue,36)) : 0;
+  const rows=[
+    {y:486,first:"computer" as Picture,second:"target" as Picture},
+    {y:804,first:"writing" as Picture,second:"later" as Picture},
+  ];
+  const stack=lerp(0.35,1,spread);
+  return <SceneFrame>
+    <Label x={338} y={114} w={474} size={66} weight={700} alpha={term}>Preregistration</Label>
+    <svg style={{...box(0,0,1920,1080),opacity:term}} fill="none">
+      <path d="M132 184 v-14 H544 v14" stroke={ink} strokeWidth={4} strokeLinecap="round" opacity={0.75}/>
+    </svg>
+    <Label x={338} y={246} w={440} size={44} alpha={stamp}>Plan registered</Label>
+    <Label x={968} y={246} w={420} size={44} alpha={openTasks}>Study tasks</Label>
+    <Label x={1588} y={246} w={420} size={44} alpha={openAnalysis}>Results analyzed</Label>
+    {rows.map((r,idx)=><div key={r.y} style={{opacity:enter}}>
+      <ProtocolSheet x={338} y={r.y} stamped={stamp} pulseDate={pulseDate}/>
+      <Arrow x={492} y={r.y} w={88} a={0.35+0.65*openTasks}/>
+      <Art id={r.first} x={766} y={r.y} w={236} radius={18} stack={stack} veil={1-openTasks}/>
+      <Arrow x={908} y={r.y} w={96} a={0.35+0.65*openTasks}/>
+      <Art id={r.second} x={1152} y={r.y} w={236} radius={18} stack={stack} veil={1-openTasks}/>
+      <Arrow x={1316} y={r.y} w={88} a={0.35+0.65*openAnalysis}/>
+      {idx===1 && <AnalysisCard x={1588} y={645} veil={1-openAnalysis}/>}
+    </div>)}
+  </SceneFrame>;
+};
+
+const studies = [
+  {author:"Hagger",first:"computer",second:"target",task:"Letter rules",later:"Task with distractions"},
+  {author:"Vohs",first:"writing",second:"later",task:"Special writing rules",later:"Later task"},
+] as const;
+type StudyProps = {
+  i:number; y:number; compact?:number; first?:number; rule?:number; second?:number; secondLabel?:number;
+  credit?:number; example?:number; rest?:number; near?:number; includes?:number; gather?:number;
+  stack?:number; screenChar?:string; screenFlash?:number; writeProg?:number; ruleMark?:number;
+  leftX?:number; rightX?:number; tileW?:number; arrowAlpha?:number;
+};
+const Study: React.FC<StudyProps> = ({i,y,compact:c=0,first=1,rule=1,second=1,secondLabel,
+    credit=1,example=1,rest=1,near=0,includes=0,gather:g=0,
+    stack=0,screenChar="e",screenFlash=0,writeProg=0,ruleMark=0,leftX,rightX,tileW,arrowAlpha}) => {
+  const s=studies[i];
+  const author=lerp(337,306,c), left=leftX??lerp(868,701,c), right=rightX??lerp(1498,1167,c);
+  const w=tileW??lerp(356,249,c), size=lerp(45,38,c), textY=y+lerp(205,143,c);
+  const arrowX=left+w/2+45;
+  return <>
+    <div style={{opacity:rest}}>
+      <Label x={author} y={y} w={lerp(470,418,c)} size={lerp(56,47,c)} align="left" alpha={credit}>
+        {s.author}{"\n"}and colleagues
+      </Label>
+      {i===1 && <Label x={author} y={y+lerp(115,94,c)} w={lerp(470,418,c)} align="left"
+        size={39} color={muted} alpha={example}>One example</Label>}
+      <Art id={s.first} x={left} y={y} w={w} a={first} stack={stack}
+        screenChar={screenChar} screenFlash={screenFlash} writeProg={writeProg} ruleMark={ruleMark}/>
+      <Label x={left} y={textY} w={lerp(549,417,c)} size={size} alpha={rule}>{s.task}</Label>
+      <Arrow x={arrowX} y={y} w={Math.max(40,right-left-w-90)} a={arrowAlpha??second}/>
+      <Label x={right} y={textY} w={lerp(620,460,c)} size={size} alpha={secondLabel??second}>{s.later}</Label>
+    </div>
+    <Art id={s.second} x={lerp(right,i?1170:750,g)} y={lerp(y,348,g)} w={lerp(w,302,g)} a={second}
+      stack={stack*(1-g)}/>
+    <Label x={1610} y={y-24} w={418} color={teal} size={49} alpha={near}>Near zero</Label>
+    <Label x={1610} y={y+50} w={418} size={40} alpha={includes}>Range includes zero</Label>
+  </>;
+};
+
+const s07_two_projects: React.FC = () => {
+  const {frame:f,at}=useScene();
+  // Smoothly clear s06's protocol sheets & analysis card and bring the two staggered multi-lab rows forward.
+  const clear=1-move(f,at("Hager"),12);
+  const forward=move(f,at("Hager"),18);
+  const rulesAt=at("letter rules");
+  const rules=fadeIn(f,rulesAt);
+  const distract=fadeIn(f,at("task with distractions"));
+  // Two quick letter-rule flashes settling onto the large dark lowercase 'e'.
+  const screenChar=f>=rulesAt && f<rulesAt+8 ? "a" : f>=rulesAt+8 && f<rulesAt+16 ? "t" : "e";
+  const screenFlash=f>=rulesAt && f<rulesAt+24 ? Math.sin(Math.PI*progress(f,rulesAt,24)) : 0;
+  // The word aligner spells the names Hager and Vos. Display the script spelling.
+  const vohsAt=at("Vos");
+  const focusVohs=move(f,vohsAt,14);
+  const writeAt=at("writing");
+  const write=fadeIn(f,writeAt);
+  const writeProg=move(f,writeAt,24);
+  const specialAt=at("special rules");
+  const ruleMark=fadeIn(f,specialAt,10);
+  const laterLabel=fadeIn(f,specialAt+6,10);
+  const leftX=lerp(766,868,forward), rightX=lerp(1152,1498,forward), tileW=lerp(236,356,forward);
+  const topY=lerp(486,274,forward), botY=lerp(804,755,forward);
+  const topDim=lerp(1,0.52,focusVohs);
+  const botSpotlight=lerp(0.28,1,focusVohs);
+  return <SceneFrame>
+    {clear>0 && <div style={{opacity:clear}}>
+      <Label x={338} y={114} w={474} size={66} weight={700}>Preregistration</Label>
+      <Label x={338} y={246} w={440} size={44}>Plan registered</Label>
+      <Label x={968} y={246} w={420} size={44}>Study tasks</Label>
+      <Label x={1588} y={246} w={420} size={44}>Results analyzed</Label>
+      <ProtocolSheet x={338} y={486} stamped={1}/>
+      <ProtocolSheet x={338} y={804} stamped={1}/>
+      <Arrow x={492} y={486} w={88}/>
+      <Arrow x={492} y={804} w={88}/>
+      <Arrow x={1316} y={486} w={88}/>
+      <Arrow x={1316} y={804} w={88}/>
+      <AnalysisCard x={1588} y={645} veil={0}/>
+    </div>}
+    <div style={{opacity:topDim}}>
+      <Study i={0} y={topY} leftX={leftX} rightX={rightX} tileW={tileW} stack={0.65}
+        credit={forward} first={1} rule={rules} second={1} secondLabel={distract}
+        arrowAlpha={0.35+0.65*distract} screenChar={screenChar} screenFlash={screenFlash}/>
+    </div>
+    <div style={{opacity:lerp(1,botSpotlight,forward)}}>
+      <Study i={1} y={botY} leftX={leftX} rightX={rightX} tileW={tileW} stack={0.65}
+        credit={focusVohs} example={write} first={1} rule={write} second={1} secondLabel={laterLabel}
+        arrowAlpha={0.35+0.65*laterLabel} writeProg={writeProg} ruleMark={ruleMark}/>
+    </div>
+  </SceneFrame>;
+};
+
+// Linear performance scale shared by all seven graph scenes. An eighth of the
+// interval lies to the left of the zero tick. Both ends have generous padding.
+const zeroX=690;
+const scaleX=(value:number)=>zeroX+value*7000;
+const lo=scaleX(-.02), hi=scaleX(.14), mid=scaleX(.06);
+type ScaleProps={zero?:number;better?:number;worse?:number;heading?:number;
+  value?:number;minus?:number;plus?:number;gapPulse?:number;
+  choose?:number;trace?:number;point?:number;cross?:number;drop?:number;gain?:number};
+const Scale: React.FC<ScaleProps> = ({zero=1,better=1,worse=1,heading=1,
+    value,minus=0,plus=0,gapPulse=0,choose=0,trace=0,point=0,cross=0,drop=0,gain=0}) => {
+  const y=lerp(738,550,choose);
+  const ticks=[
+    {x:lo,label:"−0.02",alpha:minus},
+    {x:mid,label:"0.06",alpha:value??0},
+    {x:hi,label:"+0.14",alpha:plus},
+  ];
+  return <>
+    <div style={{...box(101,172,1718,lerp(770,530,choose)),borderRadius:32,background:cream}}/>
+    <Label x={960} y={value===undefined?y-145:lerp(553,402,choose)-66*point}
+      w={1660} size={lerp(44,38,choose)} color={navy} alpha={heading}>
+      Group difference in later performance (standard deviation units)
+    </Label>
+    <svg style={box(0,0,1920,1080)}>
+      {gapPulse>0 && <g opacity={gapPulse}>
+        <rect x={zeroX} y={y-24} width={mid-zeroX} height={48} rx={10} fill={navy} opacity={0.18}/>
+        <path d={`M${zeroX+8} ${y-24} H${mid-8} M${zeroX+8} ${y+24} H${mid-8}`}
+          stroke={navy} strokeWidth={3} strokeDasharray="7 7" opacity={0.45}/>
+      </g>}
+      <path d={`M180 ${y} H1740`} stroke={navy} strokeWidth={6} strokeLinecap="round"/>
+      <path d={`M${zeroX} ${y-49} v98`} stroke={navy} strokeWidth={7} opacity={zero}/>
+      {ticks.map(({x,alpha})=><path key={x} d={`M${x} ${y-25} v50`}
+        stroke={navy} strokeWidth={6} opacity={alpha*(x===mid?1-point:1)}/>)}
+      {trace>0 && <path d={`M${lo} ${y} H${lerp(lo,hi,trace)}`} stroke={darkTeal} strokeWidth={24}/>}
+      <circle cx={mid} cy={y} r={23*point} fill={navy} stroke={cream} strokeWidth={5*point}/>
+      <path d={`M${lo} ${y} H${zeroX}`} stroke="#02998C" strokeWidth={24} opacity={gain}/>
+      <path d={`M398 ${y-80} L461 ${y-33} L${(lo+zeroX)/2} ${y-19}`} stroke={darkTeal} strokeWidth={5}
+        fill="none" opacity={gain}/>
+      <path d={`M1435 ${y-68} V${y-24}`} stroke={darkTeal} strokeWidth={5} opacity={drop}/>
+    </svg>
+    {ticks.map(({x,label,alpha})=><Label key={x} x={x} y={y-70} w={214} color={navy}
+      size={48} alpha={alpha}>{label}</Label>)}
+    <Label x={277} y={y+97} w={274} color={navy} size={48} alpha={better}>− Better</Label>
+    <Label x={1645} y={y+97} w={274} color={navy} size={48} alpha={worse}>+ Worse</Label>
+    <div style={{...box(zeroX-221,y+56,442,82),borderRadius:18,background:"#B8E9DC",opacity:cross}}/>
+    <Label x={zeroX} y={y+97} w={500} color={navy} size={47} alpha={zero}>0 · No difference</Label>
+    <Label x={280} y={y-90} w={284} color={darkTeal} size={43} alpha={gain}>Small gain</Label>
+    <Label x={1435} y={y-100} w={368} color={darkTeal} size={43} alpha={drop}>Small drop</Label>
+  </>;
+};
+const s08_scale: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const start=at("second task"), rest=1-move(f,start,7), line=fadeIn(f,at("scale"));
+  const gatherTop=move(f,start+7,18), gatherBottom=move(f,start+23,18);
+  return <SceneFrame>
+    <div style={{opacity:line}}>
+      <Scale zero={fadeIn(f,at("zero"))} worse={fadeIn(f,at("Positive"))}
+        better={fadeIn(f,at("Negative"))} heading={line}/>
+    </div>
+    <Label x={960} y={106} w={1660} size={61} alpha={fadeIn(f,start+16)}>Group averages</Label>
+    <Study i={0} y={274} rest={rest} gather={gatherTop} stack={0.65*rest}/>
+    <Study i={1} y={755} rest={rest} gather={gatherBottom} stack={0.65*rest}/>
+  </SceneFrame>;
+};
+
+// Quiet upper-left visual anchor tying Vohs's number line back to the behavioral task sequence.
+const TaskAnchor: React.FC = () =>
+  <div style={{opacity:0.84}}>
+    <Art id="writing" x={138} y={110} w={76} radius={10}/>
+    <svg style={box(182,98,28,24)} viewBox="0 0 28 24">
+      <path d="M3 12 H24 m-8 -7 l8 7 -8 7" stroke={muted} strokeWidth={3.5}
+        fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>
+    <Art id="later" x={248} y={110} w={66} radius={10}/>
+    <Label x={666} y={110} w={740} size={36} weight={500} color={muted} align="left">
+      One example · Greater effort → Later task
+    </Label>
+  </div>;
+
+type ResultProps=ScaleProps & {
+  estimate?:number; range?:number; name?:string; hold?:boolean;
+  outline?:number; optionA?:number; optionB?:number; resolved?:number;
+};
+const Result: React.FC<ResultProps> = ({
+  estimate=1,value=1,range=1,name="95% confidence interval",minus=1,plus=1,gapPulse=0,
+  choose=0,outline=0,trace=0,point=0,optionA=0,optionB=0,resolved=0,hold=false,...interpret
+}) => {
+  const estY=lerp(293,237,choose), rangeY=lerp(lerp(438,326,choose),estY,point);
+  const showEstimate=1-progress(trace,.76,.24);
+  return <SceneFrame>
+    <TaskAnchor/>
+    <Label x={1445} y={110} w={570} size={54} align="right">Vohs and colleagues</Label>
+    <Scale choose={choose} trace={trace} point={point} value={value} minus={minus} plus={plus}
+      gapPulse={gapPulse} {...interpret}/>
+    <div style={{opacity:showEstimate}}>
+      <div style={{...box(553,estY-51,814,102),borderRadius:19,border:"5px solid "+navy,opacity:outline}}/>
+      <Label x={855} y={estY} w={581} size={62} color={navy} alpha={estimate}>Overall estimate</Label>
+      <Label x={1238} y={estY} w={238} size={69} color={navy} alpha={value}>0.06</Label>
+    </div>
+    <div style={{opacity:range}}>
+      <Label x={minus?690:960} y={rangeY} w={minus?808:1390} size={56} color={navy}>{name}</Label>
+      <Label x={1204} y={rangeY} w={216} size={60} color={navy} alpha={minus}>−0.02</Label>
+      <Label x={1464} y={rangeY} w={302} size={60} color={navy} alpha={plus}>to +0.14</Label>
+    </div>
+    {[optionA,optionB].map((opacity,i)=>{
+      const x=i===0?524:lerp(1396,960,resolved);
+      return <div key={i} style={{opacity}}>
+        <div style={{...box(x-417,733,834,190),borderRadius:28,border:"4px solid "+(resolved?teal:muted),
+          background:resolved?COLORS.accentSoft.teal:COLORS.surface}}/>
+        <Label x={x} y={828} w={786} size={56}>
+          {i===0?"A reliable drop":"Both a small drop\nand no difference"}
+        </Label>
+      </div>;
+    })}
+    {hold && <CountdownRing x={924} y={944} size={72} strokeWidth={6} direction="drain"/>}
+  </SceneFrame>;
+};
+
+const s09_overall_estimate: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const nearZero=at("right next to zero");
+  const gapPulse=f>=nearZero && f<=nearZero+44
+    ? Math.sin(Math.PI*progress(f,nearZero,44)) : 0;
+  return <Result estimate={fadeIn(f,at("estimated"))} value={fadeIn(f,at("0.06"))}
+    gapPulse={gapPulse} range={fadeIn(f,at("range"))} name="Range of average effects" minus={0} plus={0}/>;
+};
+const s10_confidence_interval: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const name=f<at("confidence interval")?"Range of average effects":
+    f<at("95")?"Confidence interval":"95% confidence interval";
+  return <Result name={name} minus={fadeIn(f,at("minus 0.02"))} plus={fadeIn(f,at("plus 0.14"))}/>;
+};
+const s11_choose: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <Result choose={move(f,at("What does"),19)}
+    optionA={fadeIn(f,at("a reliable drop"))} optionB={fadeIn(f,at("both a small drop"))}/>;
+};
+const s12_hold: React.FC = () => {
+  return <Result choose={1} optionA={1} optionB={1} hold/>;
+};
+const s13_trace: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const start=at("trace"), end=start+43;
+  return <Result choose={1} optionA={1} optionB={1} outline={fadeIn(f,at("estimate"))}
+    trace={progress(f,start,end-start)} point={move(f,end,19)}/>;
+};
+const s14_interpret: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const second=at("second option");
+  return <Result choose={1} optionA={1-move(f,second,8)} optionB={1} resolved={move(f,second+8,17)}
+    trace={1} point={1} cross={fadeIn(f,at("zero"))} drop={fadeIn(f,at("small drops"))}
+    gain={fadeIn(f,at("small gain"))}/>;
+};
+
+const ProjectSources: React.FC = () =>
+  <div data-safe-check="true" style={{position:"absolute",right:FRAME.safeMarginX,top:970,
+    fontSize:FONT.size.label,fontWeight:FONT.weight.medium,color:muted,opacity:.78}}>
+    Hagger et al. (2016) · Vohs et al. (2021)
+  </div>;
+
+const s15_both_projects: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const near=fadeIn(f,at("close to zero")), includes=fadeIn(f,at("included zero"));
+  const inset=move(f,at("Neither team"),21);
+  return <SceneFrame>
+    {[0,1].map(i=><Study key={i} i={i} y={lerp(299+i*449,198+i*335,inset)}
+      compact={1} near={near} includes={includes}/>)}
+    <div style={{opacity:progress(inset,.85,.15)}}>
+      <div style={{...box(103,719,1714,231),borderRadius:28,background:COLORS.surface}}/>
+      <Label x={468} y={800} w={666} size={54}>Different tasks</Label>
+      <Label x={468} y={870} w={666} size={FONT.size.label} weight={FONT.weight.medium}
+        color={muted}>Baumeister et al. (1998)</Label>
+      <Art id="food" x={1046} y={835} w={412}/>
+      <Arrow x={1323} y={835} w={108}/>
+      <Art id="puzzle" x={1609} y={835} w={240}/>
+    </div>
+    <ProjectSources/>
+  </SceneFrame>;
+};
+
+const s16_answer: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const support=fadeIn(f,at("little support"));
+  const limit=fadeIn(f,at("particular tasks"));
+  return <SceneFrame>
+    <Label x={960} y={115} w={1610} size={76} alpha={support>0?0:1}>Reliable drop across tasks?</Label>
+    <Label x={960} y={115} w={1610} size={81} color={teal} alpha={support}>Little support</Label>
+    {[0,1].map(i=><Study key={i} i={i} y={334+i*340} compact={1} near={1} includes={1}/>)}
+    <Label x={960} y={906} w={1690} size={63} alpha={limit}>Small effects still possible</Label>
+    <ProjectSources/>
+  </SceneFrame>;
+};
+
+const s17_end: React.FC = () => {
+  const {frame:f}=useScene();
+  // Cut at exactly three seconds. The shared card owns both brand marks.
+  return <SceneFrame>
+    <EndCard endLine={f<90?undefined:""} enterAtFrame={-12} initialHeadlineY={446}
+      headlineFontSize={77} headlineMaxWidth={1490} startLiftAtReveal revealStripAtFrame={90}
+      stripFadeFrames={0} stripTop={203} rowGap={26} rowPadding="34px 28px 34px 36px"
+      hereBadge hereBadgeSeparator="—" hereFontSize={40} otherFontSize={39}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_question, s02_food_groups, s03_tracing, s04_stopping_times, s05_ego_depletion,
+  s06_preregistration, s07_two_projects, s08_scale, s09_overall_estimate,
+  s10_confidence_interval, s11_choose, s12_hold, s13_trace, s14_interpret,
+  s15_both_projects, s16_answer, s17_end,
+};

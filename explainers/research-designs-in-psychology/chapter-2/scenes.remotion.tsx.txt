@@ -1,0 +1,3694 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/** Fixed role color map locked to input/ce-hs/script.json (zero numerals anywhere). */
+const STAGE_BG = "#29303C";
+const CARD_BG = "#1F2530";
+const PANEL_BG = "#242B37";
+const SKY_BLUE = "#38BDF8";
+const SKY_SOFT = "rgba(56, 189, 248, 0.16)";
+const SLATE_BLUE = "#94A3B8";
+const SLATE_SOFT = "rgba(148, 163, 184, 0.16)";
+const AMBER = "#F97316";
+const AMBER_SOFT = "rgba(249, 115, 22, 0.18)";
+const EMERALD = "#22C55E";
+const EMERALD_SOFT = "rgba(34, 197, 94, 0.18)";
+const WHITE = "#F8FAFC";
+const MUTED = "#CBD5E1";
+const PAPER = "#F8FAFC";
+const PAPER_INK = "#1E293B";
+
+/**
+ * Six distinct finished illustrated student volunteers (never cloned; distinct neutral non-role tops).
+ * Left group (Group A / Breathing): students 2, 3, 6 (token -> writing).
+ * Right group (Group B / Quiet reading): students 1, 4, 5 (token -> reading -> writing).
+ */
+const LEFT_STUDENTS = [
+  { token: "student2_token.png", writing: "student2_writing.png" },
+  { token: "student3_token.png", writing: "student3_writing.png" },
+  { token: "student6_token.png", writing: "student6_writing.png" },
+] as const;
+
+const RIGHT_STUDENTS = [
+  { token: "student_token.png", reading: "student_reading.png", writing: "student_writing.png" },
+  { token: "student4_token.png", reading: "student4_reading.png", writing: "student4_writing.png" },
+  { token: "student5_token.png", reading: "student5_reading.png", writing: "student5_writing.png" },
+] as const;
+
+const ALL_STUDENT_TOKENS = [
+  LEFT_STUDENTS[0].token,
+  LEFT_STUDENTS[1].token,
+  LEFT_STUDENTS[2].token,
+  RIGHT_STUDENTS[0].token,
+  RIGHT_STUDENTS[1].token,
+  RIGHT_STUDENTS[2].token,
+] as const;
+
+/**
+ * Animated emerald envelope where the key card slides vertically down into an open
+ * top flap, the flap folds smoothly closed, and the finished sealed_envelope.png settles.
+ */
+const SealingEnvelope: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  cardLabel: string;
+  sealT: number;
+  opacity?: number;
+}> = ({ x, y, width, height, cardLabel, sealT, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const t = Math.max(0, Math.min(1, sealT));
+
+  // Phase 1 (0 -> 0.56): white key card glides vertically down into open envelope mouth
+  const insertT = easeInOutCubic(Math.max(0, Math.min(1, t / 0.56)));
+  // Phase 2 (0.54 -> 0.88): triangular top flap folds from open-up (-1) to closed-down (+1)
+  const flapT = easeInOutCubic(Math.max(0, Math.min(1, (t - 0.54) / 0.34)));
+  // Phase 3 (0.82 -> 1.0): seamless settle onto finished sealed_envelope.png illustration
+  const settleT = easeInOutCubic(Math.max(0, Math.min(1, (t - 0.82) / 0.18)));
+
+  const cardW = Math.round(width * 0.68);
+  const cardH = Math.round(height * 0.54);
+  const cardLeft = Math.round((width - cardW) / 2);
+  // Start cleanly above the open envelope top edge, slide fully down inside pocket
+  const cardTop = Math.round(lerp(-cardH - 22, height * 0.24, insertT));
+  const flapHeight = Math.round(height * 0.52);
+  const flapScaleY = lerp(-1, 1, flapT);
+  const flapClosedHalf = flapScaleY >= 0;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Procedural open->closing emerald envelope while animating */}
+      {settleT < 0.995 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: 1 - settleT,
+          }}
+        >
+          {/* Open flap behind card (when pointing upward, flapScaleY < 0) */}
+          {!flapClosedHalf ? (
+            <svg
+              width={width}
+              height={flapHeight + 8}
+              viewBox={`0 0 ${width} ${flapHeight}`}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                transformOrigin: "50% 0%",
+                transform: `scaleY(${flapScaleY})`,
+                overflow: "visible",
+              }}
+            >
+              <polygon
+                points={`6,0 ${width - 6},0 ${width / 2},${flapHeight}`}
+                fill="#15803D"
+                stroke="#14532D"
+                strokeWidth={3}
+                strokeLinejoin="round"
+              />
+            </svg>
+          ) : null}
+
+          {/* Envelope interior dark emerald back */}
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              borderRadius: 10,
+              backgroundColor: "#14532D",
+              border: "3px solid #166534",
+              boxSizing: "border-box",
+            }}
+          />
+
+          {/* Sliding key card (clipped below envelope bottom so it tucks cleanly inside) */}
+          {t < 0.72 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: -cardH - 40,
+                width,
+                height: height + cardH + 40,
+                overflow: "hidden",
+                pointerEvents: "none",
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  left: cardLeft,
+                  top: cardTop + cardH + 40,
+                  width: cardW,
+                  height: cardH,
+                  backgroundColor: PAPER,
+                  border: `3px solid ${EMERALD}`,
+                  borderRadius: 12,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: PAPER_INK,
+                  boxShadow: "0 8px 20px rgba(0, 0, 0, 0.25)",
+                  boxSizing: "border-box",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {cardLabel}
+              </div>
+            </div>
+          ) : null}
+
+          {/* Envelope front emerald pocket (masks the tucked lower portion of the card) */}
+          <svg
+            width={width}
+            height={height}
+            viewBox={`0 0 ${width} ${height}`}
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "block",
+            }}
+          >
+            <polygon
+              points={`0,6 ${width / 2},${height * 0.56} 0,${height}`}
+              fill="#1FA952"
+              stroke="#15803D"
+              strokeWidth={2.5}
+              strokeLinejoin="round"
+            />
+            <polygon
+              points={`${width},6 ${width / 2},${height * 0.56} ${width},${height}`}
+              fill="#1CA04D"
+              stroke="#15803D"
+              strokeWidth={2.5}
+              strokeLinejoin="round"
+            />
+            <polygon
+              points={`0,${height} ${width / 2},${height * 0.48} ${width},${height}`}
+              fill="#22C55E"
+              stroke="#15803D"
+              strokeWidth={2.5}
+              strokeLinejoin="round"
+            />
+            <rect
+              x={1.5}
+              y={1.5}
+              width={width - 3}
+              height={height - 3}
+              rx={10}
+              fill="none"
+              stroke="#166534"
+              strokeWidth={3}
+            />
+          </svg>
+
+          {/* Closing flap in front (when folding downward, flapScaleY >= 0) */}
+          {flapClosedHalf ? (
+            <svg
+              width={width}
+              height={flapHeight + 8}
+              viewBox={`0 0 ${width} ${flapHeight}`}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                transformOrigin: "50% 0%",
+                transform: `scaleY(${flapScaleY})`,
+                overflow: "visible",
+              }}
+            >
+              <polygon
+                points={`4,2 ${width - 4},2 ${width / 2},${flapHeight}`}
+                fill="#22C55E"
+                stroke="#15803D"
+                strokeWidth={3}
+                strokeLinejoin="round"
+              />
+            </svg>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Finished illustrated sealed emerald envelope settling in */}
+      {settleT > 0.01 ? (
+        <Illustration
+          poses={[{ src: "sealed_envelope.png", atFrame: 0 }]}
+          x={0}
+          y={0}
+          width={width}
+          height={height}
+          opacity={settleT}
+          fullBleed
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Crisp eye-slash shield icon representing hidden group labels (EMERALD). */
+const EyeSlashIcon: React.FC<{ color?: string; size?: number }> = ({
+  color = EMERALD,
+  size = 38,
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 48 48"
+    style={{ display: "block", flexShrink: 0 }}
+  >
+    <path
+      d="M 6 24 C 11 14 17.5 11 24 11 C 30.5 11 37 14 42 24 C 37 34 30.5 37 24 37 C 17.5 37 11 34 6 24 Z"
+      fill="none"
+      stroke={color}
+      strokeWidth={3.6}
+      strokeLinejoin="round"
+    />
+    <circle cx={24} cy={24} r={6.2} fill="none" stroke={color} strokeWidth={3.4} />
+    <line
+      x1={9}
+      y1={39}
+      x2={39}
+      y2={9}
+      stroke={color}
+      strokeWidth={4.2}
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+/** Crisp open-eye icon representing openly visible activity (participants know). */
+const OpenEyeIcon: React.FC<{ color?: string; size?: number }> = ({
+  color = SKY_BLUE,
+  size = 38,
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 48 48"
+    style={{ display: "block", flexShrink: 0 }}
+  >
+    <path
+      d="M 6 24 C 11 14 17.5 11 24 11 C 30.5 11 37 14 42 24 C 37 34 30.5 37 24 37 C 17.5 37 11 34 6 24 Z"
+      fill="none"
+      stroke={color}
+      strokeWidth={3.6}
+      strokeLinejoin="round"
+    />
+    <circle cx={24} cy={24} r={6.5} fill={color} />
+  </svg>
+);
+
+/** Crisp circular amber "?" badge for expectation bias risk. */
+const QuestionMarkBadge: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  color?: string;
+  opacity?: number;
+}> = ({ x, y, size = 76, color = AMBER, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: size,
+        height: size,
+        opacity,
+        borderRadius: "50%",
+        backgroundColor: CARD_BG,
+        border: `4px solid ${color}`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        boxShadow: "0 10px 26px rgba(0, 0, 0, 0.36)",
+        boxSizing: "border-box",
+      }}
+    >
+      <svg width={size * 0.62} height={size * 0.62} viewBox="0 0 48 48">
+        <path
+          d="M 17 17 C 17 12.2 20.5 9.5 24.5 9.5 C 28.8 9.5 31.8 12.1 31.8 15.8 C 31.8 19.2 29.2 20.8 26.8 22.4 C 24.8 23.7 24 25.1 24 27.8 V 29.5"
+          fill="none"
+          stroke={color}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        <circle cx={24} cy={37} r={3.2} fill={color} />
+      </svg>
+    </div>
+  );
+};
+
+/** Clean pill badge (>= 38px) with optional icon, strictly within safe margins. */
+const PillBadge: React.FC<{
+  text: string;
+  x?: number;
+  y: number;
+  width?: number;
+  color: string;
+  bgTint?: string;
+  fontSize?: number;
+  opacity?: number;
+  centered?: boolean;
+  icon?: React.ReactNode;
+  pulse?: number;
+  textColor?: string;
+}> = ({
+  text,
+  x = FRAME.width / 2,
+  y,
+  width,
+  color,
+  bgTint = "rgba(31, 37, 48, 0.92)",
+  fontSize = 38,
+  opacity = 1,
+  centered = false,
+  icon,
+  pulse = 0,
+  textColor,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity,
+        transform: centered ? "translateX(-50%)" : undefined,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${color}`,
+        borderRadius: 999,
+        padding: "11px 28px",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 14,
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(30 * pulse)}px ${color}`
+            : "0 8px 22px rgba(0, 0, 0, 0.30)",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: textColor ?? color,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {icon}
+      <span>{text}</span>
+    </div>
+  );
+};
+
+/**
+ * Shared Top Essay Card used across s06_grader_question, s07_viewer_hold,
+ * and s09_payoff_grader_codes so transitions are rock-solid and legible.
+ * 'Breathing' stays consistently SKY BLUE everywhere; AMBER is strictly reserved
+ * for the bias-risk callout and borderline 'Close call' rubric row in s09.
+ */
+const EssayCard: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  showHeader?: boolean;
+  headerOpacity?: number;
+  biasHighlight?: number;
+  showCloseCall?: boolean;
+  closeCallProgress?: number;
+  coverProgress?: number;
+  codeRevealProgress?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  opacity = 1,
+  showHeader = true,
+  headerOpacity = 1,
+  biasHighlight = 0,
+  showCloseCall = false,
+  closeCallProgress = 0,
+  coverProgress = 0,
+  codeRevealProgress = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  const coverW = easeInOutCubic(Math.max(0, Math.min(1, coverProgress)));
+  const codeA = easeOutCubic(Math.max(0, Math.min(1, codeRevealProgress)));
+  const ccT = easeOutCubic(Math.max(0, Math.min(1, closeCallProgress)));
+  const biasT = Math.max(0, Math.min(1, biasHighlight)) * (1 - Math.min(1, coverW * 3));
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Subtle stacked-sheet depth behind top essay */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 14,
+          top: 16,
+          width: width - 14,
+          height: height - 16,
+          backgroundColor: "#CBD5E1",
+          borderRadius: 18,
+          border: "2px solid #94A3B8",
+        }}
+      />
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 7,
+          top: 8,
+          width: width - 14,
+          height: height - 16,
+          backgroundColor: "#E2E8F0",
+          borderRadius: 18,
+          border: "2px solid #94A3B8",
+        }}
+      />
+
+      {/* Top crisp white essay sheet */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: width - 14,
+          height: height - 16,
+          backgroundColor: PAPER,
+          borderRadius: 18,
+          border: "3px solid #94A3B8",
+          boxShadow: "0 16px 38px rgba(0, 0, 0, 0.34)",
+          padding: "28px 34px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          overflow: "hidden",
+        }}
+      >
+        {/* Header row: Student name + AMBER Breathing tag (covered by EMERALD strip in s09) */}
+        <div
+          style={{
+            position: "relative",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingBottom: 22,
+            borderBottom: "3px solid #CBD5E1",
+            minHeight: 74,
+          }}
+        >
+          <div
+            style={{
+              opacity: showHeader ? headerOpacity : 0,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: PAPER_INK,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Student name
+          </div>
+
+          <div
+            style={{
+              opacity: showHeader ? headerOpacity : 0,
+              backgroundColor: "rgba(56, 189, 248, 0.16)",
+              border: `4px solid ${SKY_BLUE}`,
+              borderRadius: 999,
+              padding: "6px 26px",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: "#0369A1",
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+              boxShadow:
+                biasT > 0.05
+                  ? `0 0 0 6px rgba(249, 115, 22, ${(0.35 * biasT).toFixed(2)})`
+                  : undefined,
+            }}
+          >
+            Breathing
+          </div>
+
+          {/* Opaque EMERALD cover strip sliding across name + group label */}
+          {coverW > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: -10,
+                top: -8,
+                bottom: 10,
+                width: `${Math.round(coverW * 102)}%`,
+                backgroundColor: EMERALD,
+                borderRadius: 12,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                boxShadow: "0 6px 18px rgba(34, 197, 94, 0.35)",
+                overflow: "hidden",
+              }}
+            >
+              {codeA > 0.02 ? (
+                <div
+                  style={{
+                    opacity: codeA,
+                    fontSize: 42,
+                    fontWeight: FONT.weight.bold,
+                    color: "#052E16",
+                    letterSpacing: 0.4,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Paper A
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {/* Essay body left + Blank Rubric box right */}
+        <div
+          style={{
+            display: "flex",
+            flex: 1,
+            gap: 32,
+            marginTop: 24,
+            alignItems: "stretch",
+          }}
+        >
+          {/* Left: stylized essay lines */}
+          <div
+            style={{
+              flex: 1.15,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "center",
+              gap: 20,
+            }}
+          >
+            {[0.92, 0.98, 0.85, 0.95, 0.78, 0.9].map((ratio, idx) => (
+              <div
+                key={idx}
+                style={{
+                  height: 14,
+                  width: `${Math.round(ratio * 100)}%`,
+                  borderRadius: 7,
+                  backgroundColor: "#CBD5E1",
+                }}
+              />
+            ))}
+          </div>
+
+          {/* Right: Blank Rubric box with optional AMBER close-call nudge */}
+          <div
+            style={{
+              flex: 0.95,
+              backgroundColor: "#EEF2F6",
+              border: `3px solid ${showCloseCall && ccT > 0.05 ? AMBER : "#94A3B8"}`,
+              borderRadius: 14,
+              padding: "18px 22px",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: PAPER_INK,
+                lineHeight: 1.15,
+              }}
+            >
+              Rubric
+            </div>
+
+            {/* Three unnumbered rubric levels with borderline indicator */}
+            <div
+              style={{
+                position: "relative",
+                display: "flex",
+                flexDirection: "column",
+                gap: 16,
+                marginTop: 10,
+              }}
+            >
+              {[0, 1, 2].map((row) => {
+                const isBorderline = showCloseCall && row === 1 && ccT > 0.05;
+                return (
+                  <div
+                    key={row}
+                    style={{
+                      height: 30,
+                      borderRadius: 8,
+                      border: `3px solid ${isBorderline ? AMBER : "#94A3B8"}`,
+                      backgroundColor: isBorderline
+                        ? "rgba(249, 115, 22, 0.22)"
+                        : "#FFFFFF",
+                      position: "relative",
+                      transform: isBorderline
+                        ? `translateY(${lerp(0, -6, ccT)}px)`
+                        : undefined,
+                    }}
+                  />
+                );
+              })}
+            </div>
+
+            {showCloseCall && ccT > 0.05 ? (
+              <div
+                style={{
+                  opacity: ccT,
+                  marginTop: 10,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 10,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: "#C2410C",
+                  lineHeight: 1.1,
+                }}
+              >
+                <svg width={28} height={28} viewBox="0 0 28 28">
+                  <path
+                    d="M 14 24 V 6 M 7 13 L 14 5 L 21 13"
+                    fill="none"
+                    stroke={AMBER}
+                    strokeWidth={4}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span>Close call</span>
+              </div>
+            ) : (
+              <div style={{ height: 10 }} />
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/** Shared 3-choice button row used cleanly across s06, s07, s08, and s09. */
+const ChoiceButtonRow: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+  states: [ChoiceBtnState, ChoiceBtnState, ChoiceBtnState];
+  enterFrames?: [number, number, number];
+  animateEnter?: boolean;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height = 112,
+  states,
+  enterFrames = [0, 0, 0],
+  animateEnter = false,
+  opacity = 1,
+}) => {
+  const { frame } = useScene();
+  const labels = ["The students", "The grader", "Both"];
+  if (opacity <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        display: "flex",
+        gap: 24,
+        boxSizing: "border-box",
+      }}
+    >
+      {labels.map((label, idx) => {
+        const st = states[idx];
+        const enterT = animateEnter ? fadeIn(frame, enterFrames[idx], 8) : 1;
+        if (enterT <= 0.005) {
+          return <div key={label} style={{ flex: 1 }} />;
+        }
+
+        const borderColor =
+          st === "emerald"
+            ? EMERALD
+            : st === "white-outline"
+            ? WHITE
+            : st === "dimmed"
+            ? "#475569"
+            : WHITE;
+        const bgColor =
+          st === "emerald"
+            ? "rgba(34, 197, 94, 0.24)"
+            : st === "white-outline"
+            ? "rgba(248, 250, 252, 0.14)"
+            : CARD_BG;
+        const textColor =
+          st === "emerald"
+            ? EMERALD
+            : st === "dimmed"
+            ? "#94A3B8"
+            : WHITE;
+        const btnOpacity = st === "dimmed" ? 0.42 : 1;
+        const borderWidth = st === "emerald" || st === "white-outline" ? 4.5 : 3;
+
+        return (
+          <div
+            key={label}
+            style={{
+              flex: 1,
+              height: "100%",
+              opacity: enterT * btnOpacity,
+              transform: animateEnter ? `translateY(${lerp(12, 0, enterT)}px)` : undefined,
+              backgroundColor: bgColor,
+              border: `${borderWidth}px solid ${borderColor}`,
+              borderRadius: 18,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: textColor,
+              lineHeight: 1.15,
+              boxShadow:
+                st === "emerald"
+                  ? "0 0 26px rgba(34, 197, 94, 0.36)"
+                  : st === "white-outline"
+                  ? "0 0 22px rgba(248, 250, 252, 0.24)"
+                  : "0 8px 20px rgba(0, 0, 0, 0.28)",
+              boxSizing: "border-box",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {label}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+type ChoiceBtnState = "neutral" | "white-outline" | "dimmed" | "emerald";
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (19.325s)
+// Bottom-left kept clear 0-3.0s for engine STEMhop mark.
+// Move 1: Mixed student tokens shuffle by chance into SKY BLUE & SLATE-BLUE groups
+//         flanking clipboard + two sealed emerald envelopes.
+// Move 2: Participant (student_token) & Staff (hs_coach_clipboard) with AMBER "?"
+//         badges + "Who must be kept in the dark?"
+// Move 3: Clean poster-grade title "Double-blind" + question + two sealed emerald
+//         envelopes ("Hidden from participants" / "Hidden from staff").
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const chanceF = at("by chance");
+  const balanceF = at("balance starting differences");
+  const fairTestF = at("Even a fair test");
+  const hopeF = at("fooled by hope");
+  const whoF = at("Who must be kept");
+  const aboutF = at("This is about");
+  const topicF = at("double-blind testing");
+  const participantsF = at("participants");
+  const staffF = at("staff");
+
+  // Move visibility envelopes
+  const move1Alpha = fadeOut(frame, Math.max(0, fairTestF - 8), 10);
+  const move2In = fadeIn(frame, fairTestF, 10);
+  const move2Out = fadeOut(frame, Math.max(0, aboutF - 8), 10);
+  const move2Alpha = move2In * move2Out;
+  const move3Alpha = fadeIn(frame, aboutF, 10);
+
+  // Move 1: shuffle tokens from center pool -> left SKY BLUE & right SLATE-BLUE groups
+  const shuffleT = easeInOutCubic(progress(frame, chanceF, 26));
+  const propsAlpha = fadeIn(frame, Math.max(0, chanceF + 8), 12);
+
+  // Six distinct student volunteers start clustered near center-upper stage
+  // (well above y=850, well right of x=360 so bottom-left STEMhop mark is 100% clear).
+  const tokensStart = [
+    { x: 720, y: 210 },
+    { x: 880, y: 185 },
+    { x: 1040, y: 210 },
+    { x: 720, y: 410 },
+    { x: 880, y: 435 },
+    { x: 1040, y: 410 },
+  ];
+  const tokensEnd = [
+    // Left SKY BLUE group (3 distinct students inside x=140..710, y=260..670)
+    { x: 170, y: 315 },
+    { x: 344, y: 315 },
+    { x: 518, y: 315 },
+    // Right SLATE-BLUE group (3 distinct students inside x=1210..1780, y=260..670)
+    { x: 1240, y: 315 },
+    { x: 1414, y: 315 },
+    { x: 1588, y: 315 },
+  ];
+
+  // Move 2 reveals
+  const qBadgeAlpha = fadeIn(frame, hopeF, 10);
+  const whoAlpha = fadeIn(frame, whoF, 10);
+
+  // Move 3 reveals (poster frame clean by t=17.50s)
+  const titleAlpha = fadeIn(frame, Math.max(0, topicF - 3), 10);
+  const partBadgeAlpha = fadeIn(frame, Math.max(0, participantsF - 3), 10);
+  const staffBadgeAlpha = fadeIn(frame, Math.max(0, staffF - 3), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* === MOVE 1: Chance sort + clipboard & sealed envelopes === */}
+      {move1Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: move1Alpha }}>
+          {/* Neutral crisp white top tag on "by chance" (never Group A's sky blue) */}
+          <PillBadge
+            text="Sorted by chance"
+            x={FRAME.width / 2}
+            y={74}
+            centered
+            color={WHITE}
+            bgTint="rgba(248, 250, 252, 0.12)"
+            fontSize={40}
+            opacity={fadeIn(frame, chanceF, 10)}
+          />
+
+          {/* Left SKY BLUE group frame */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 140,
+              top: 260,
+              width: 570,
+              height: 410,
+              opacity: shuffleT,
+              backgroundColor: SKY_SOFT,
+              border: `4px solid ${SKY_BLUE}`,
+              borderRadius: 24,
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: 24,
+                textAlign: "center",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: SKY_BLUE,
+              }}
+            >
+              Group A
+            </div>
+          </div>
+
+          {/* Right SOFT SLATE-BLUE group frame */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1210,
+              top: 260,
+              width: 570,
+              height: 410,
+              opacity: shuffleT,
+              backgroundColor: SLATE_SOFT,
+              border: `4px solid ${SLATE_BLUE}`,
+              borderRadius: 24,
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: 24,
+                textAlign: "center",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: SLATE_BLUE,
+              }}
+            >
+              Group B
+            </div>
+          </div>
+
+          {/* Center clipboard + two sealed emerald envelopes on "balance starting differences" */}
+          {propsAlpha > 0.005 ? (
+            <>
+              <Illustration
+                poses={[{ src: "clipboard.png", atFrame: 0 }]}
+                x={860}
+                y={245}
+                width={200}
+                height={266}
+                opacity={propsAlpha}
+              />
+              <Illustration
+                poses={[{ src: "sealed_envelope.png", atFrame: 0 }]}
+                x={760}
+                y={550}
+                width={185}
+                height={124}
+                opacity={propsAlpha}
+              />
+              <Illustration
+                poses={[{ src: "sealed_envelope.png", atFrame: 0 }]}
+                x={975}
+                y={550}
+                width={185}
+                height={124}
+                opacity={propsAlpha}
+              />
+            </>
+          ) : null}
+
+          {/* Six distinct finished student volunteers gliding smoothly into the two groups */}
+          {tokensStart.map((start, idx) => {
+            const tx = lerp(start.x, tokensEnd[idx].x, shuffleT);
+            const ty = lerp(start.y, tokensEnd[idx].y, shuffleT);
+            return (
+              <Illustration
+                key={idx}
+                poses={[{ src: ALL_STUDENT_TOKENS[idx], atFrame: 0 }]}
+                x={Math.round(tx)}
+                y={Math.round(ty)}
+                width={162}
+                height={188}
+              />
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* === MOVE 2: Fooled by hope — Participants vs Staff (matched head scale) + AMBER "?" === */}
+      {move2Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: move2Alpha }}>
+          {/* Question cleanly above */}
+          {whoAlpha > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 160,
+                top: 76,
+                width: 1600,
+                opacity: whoAlpha,
+                transform: `translateY(${lerp(12, 0, whoAlpha)}px)`,
+                textAlign: "center",
+                fontSize: 64,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Who must be kept in the dark?
+            </div>
+          ) : null}
+
+          {/* Left: Participants (3 distinct students scaled to match hs_coach head size) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 140,
+              top: 280,
+              width: 600,
+              height: 490,
+              backgroundColor: PANEL_BG,
+              border: `3px solid ${COLORS.border}`,
+              borderRadius: 26,
+              boxSizing: "border-box",
+            }}
+          />
+          <Illustration
+            poses={[{ src: "student2_token.png", atFrame: 0 }]}
+            x={168}
+            y={355}
+            width={176}
+            height={204}
+          />
+          <Illustration
+            poses={[{ src: "student_token.png", atFrame: 0 }]}
+            x={352}
+            y={355}
+            width={176}
+            height={204}
+          />
+          <Illustration
+            poses={[{ src: "student4_token.png", atFrame: 0 }]}
+            x={536}
+            y={355}
+            width={176}
+            height={204}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 140,
+              top: 668,
+              width: 600,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Participants
+          </div>
+          <QuestionMarkBadge
+            x={785}
+            y={390}
+            size={84}
+            opacity={qBadgeAlpha}
+          />
+
+          {/* Right: Staff (hs_coach_clipboard) + label cleanly below + AMBER "?" */}
+          <Illustration
+            poses={[{ src: "hs_coach_clipboard.png", atFrame: 0 }]}
+            x={1160}
+            y={205}
+            width={480}
+            height={720}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1160,
+              top: 938,
+              width: 480,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Staff who run or score
+          </div>
+          <QuestionMarkBadge
+            x={1055}
+            y={390}
+            size={84}
+            opacity={qBadgeAlpha}
+          />
+        </div>
+      ) : null}
+
+      {/* === MOVE 3: Poster-grade Topic Title "Double-blind" + two sealed envelopes === */}
+      {move3Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: move3Alpha }}>
+          {/* Large crisp white brand-type title */}
+          {titleAlpha > 0.005 ? (
+            <>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 160,
+                  top: 138,
+                  width: 1600,
+                  opacity: titleAlpha,
+                  transform: `translateY(${lerp(14, 0, titleAlpha)}px)`,
+                  textAlign: "center",
+                  fontSize: 116,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  letterSpacing: -1,
+                  lineHeight: 1.08,
+                }}
+              >
+                Double-blind
+              </div>
+              <div
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: 760,
+                  top: 294,
+                  width: 400,
+                  height: 6,
+                  borderRadius: 3,
+                  backgroundColor: EMERALD,
+                  opacity: titleAlpha,
+                }}
+              />
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 220,
+                  top: 332,
+                  width: 1480,
+                  opacity: titleAlpha,
+                  textAlign: "center",
+                  fontSize: 48,
+                  fontWeight: FONT.weight.semibold,
+                  color: MUTED,
+                  lineHeight: 1.2,
+                }}
+              >
+                Who must be kept in the dark?
+              </div>
+            </>
+          ) : null}
+
+          {/* Two large sealed emerald envelopes flanking center */}
+          <Illustration
+            poses={[{ src: "sealed_envelope.png", atFrame: 0 }]}
+            x={380}
+            y={476}
+            width={400}
+            height={267}
+            opacity={titleAlpha}
+          />
+          <Illustration
+            poses={[{ src: "sealed_envelope.png", atFrame: 0 }]}
+            x={1140}
+            y={476}
+            width={400}
+            height={267}
+            opacity={titleAlpha}
+          />
+
+          {/* Clean EMERALD badges under each envelope on narration cues */}
+          <PillBadge
+            text="Hidden from participants"
+            x={580}
+            y={792}
+            centered
+            color={EMERALD}
+            bgTint={EMERALD_SOFT}
+            fontSize={40}
+            icon={<EyeSlashIcon color={EMERALD} size={36} />}
+            opacity={partBadgeAlpha}
+          />
+          <PillBadge
+            text="Hidden from staff"
+            x={1340}
+            y={792}
+            centered
+            color={EMERALD}
+            bgTint={EMERALD_SOFT}
+            fontSize={40}
+            icon={<EyeSlashIcon color={EMERALD} size={36} />}
+            opacity={staffBadgeAlpha}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_lozenge_placebo (12.6s)
+// Two IDENTICAL neutral (#94A3B8) trays of plain lozenges (zero color distinction!)
+// + quiet viewer-only labels ('Herbal' / 'Inactive look-alike')
+// + large schematic Reaction score bar with AMBER upward nudge ('Expecting help')
+// + AMBER 'Placebo effect' callout. Zero numerals.
+// =============================================================================
+const s02_lozenge_placebo: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const herbalF = at("herbal alertness lozenge");
+  const inactiveF = at("identical inactive");
+  const expectF = at("Expecting help");
+  const nudgeF = at("nudge scores");
+  const placeboF = at("placebo effect");
+
+  const leftTrayIn = fadeIn(frame, Math.max(0, herbalF - 3), 10);
+  const rightTrayIn = fadeIn(frame, Math.max(0, inactiveF - 3), 10);
+  const chartIn = fadeIn(frame, Math.max(0, expectF - 3), 10);
+  const nudgeT = easeOutCubic(progress(frame, nudgeF, 22));
+  const placeboIn = fadeIn(frame, Math.max(0, placeboF - 4), 10);
+
+  // Neutral baseline height & animated amber nudge delta (schematic, no numerals)
+  const baseBarH = 165;
+  const nudgeBarH = Math.round(lerp(0, 74, nudgeT));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Flanking distinct student volunteers in upper corners */}
+      <Illustration
+        poses={[{ src: "student3_token.png", atFrame: 0 }]}
+        x={106}
+        y={156}
+        width={176}
+        height={202}
+      />
+      <Illustration
+        poses={[{ src: "student4_token.png", atFrame: 0 }]}
+        x={1638}
+        y={156}
+        width={176}
+        height={202}
+      />
+
+      {/* Left identical neutral tray + quiet viewer-only neutral label */}
+      {leftTrayIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 330,
+              top: 76,
+              width: 470,
+              opacity: leftTrayIn,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED,
+            }}
+          >
+            Herbal
+          </div>
+          <Illustration
+            poses={[{ src: "lozenge_tray.png", atFrame: 0 }]}
+            x={330}
+            y={144}
+            width={470}
+            height={235}
+            opacity={leftTrayIn}
+          />
+        </>
+      ) : null}
+
+      {/* Right identical neutral tray + quiet viewer-only neutral label (EXACT same tray & color) */}
+      {rightTrayIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1120,
+              top: 76,
+              width: 470,
+              opacity: rightTrayIn,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED,
+            }}
+          >
+            Inactive look-alike
+          </div>
+          <Illustration
+            poses={[{ src: "lozenge_tray.png", atFrame: 0 }]}
+            x={1120}
+            y={144}
+            width={470}
+            height={235}
+            opacity={rightTrayIn}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 825,
+              top: 235,
+              width: 270,
+              opacity: rightTrayIn,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: SLATE_BLUE,
+              lineHeight: 1.2,
+            }}
+          >
+            Look identical
+          </div>
+        </>
+      ) : null}
+
+      {/* Large Schematic Reaction Score Panel (>= half frame height) */}
+      {chartIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 160,
+            top: 438,
+            width: 1600,
+            height: 556,
+            opacity: chartIn,
+            transform: `translateY(${lerp(18, 0, chartIn)}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${COLORS.border}`,
+            borderRadius: 24,
+            padding: "30px 44px",
+            boxSizing: "border-box",
+            boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+          }}
+        >
+          {/* Header row: title + schematic tag */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              Reaction score
+            </div>
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: SLATE_BLUE,
+              }}
+            >
+              Schematic
+            </div>
+          </div>
+
+          {/* Chart stage: Baseline bar + AMBER upward nudge segment + arrow + Placebo effect card */}
+          <div
+            style={{
+              position: "relative",
+              height: 410,
+              marginTop: 22,
+              display: "flex",
+              alignItems: "flex-end",
+              gap: 64,
+              paddingBottom: 28,
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Axis baseline */}
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: 24,
+                height: 4,
+                backgroundColor: COLORS.border,
+                borderRadius: 2,
+              }}
+            />
+
+            {/* Single vertical bar showing baseline + AMBER upward nudge */}
+            <div
+              style={{
+                position: "relative",
+                marginLeft: 90,
+                width: 220,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "flex-end",
+              }}
+            >
+              {/* AMBER upward nudge cap growing above baseline */}
+              {nudgeBarH > 2 ? (
+                <div
+                  style={{
+                    width: 220,
+                    height: nudgeBarH,
+                    backgroundColor: AMBER,
+                    borderTopLeftRadius: 14,
+                    borderTopRightRadius: 14,
+                    boxShadow: "0 0 24px rgba(249, 115, 22, 0.38)",
+                  }}
+                />
+              ) : null}
+
+              {/* Neutral baseline bar */}
+              <div
+                style={{
+                  width: 220,
+                  height: baseBarH,
+                  backgroundColor: SLATE_BLUE,
+                  borderTopLeftRadius: nudgeBarH > 2 ? 0 : 14,
+                  borderTopRightRadius: nudgeBarH > 2 ? 0 : 14,
+                }}
+              />
+            </div>
+
+            {/* Crisp AMBER upward-nudge arrow + "Expecting help" label beside the rising top */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 24,
+                marginBottom: 140,
+                opacity: fadeIn(frame, expectF + 4, 10),
+              }}
+            >
+              <svg width={64} height={140} viewBox="0 0 64 140">
+                <line
+                  x1={32}
+                  y1={124}
+                  x2={32}
+                  y2={lerp(116, 22, Math.max(0.25, nudgeT))}
+                  stroke={AMBER}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                />
+                <polygon
+                  points={`32,${lerp(100, 8, Math.max(0.25, nudgeT))} 14,${lerp(126, 36, Math.max(0.25, nudgeT))} 50,${lerp(126, 36, Math.max(0.25, nudgeT))}`}
+                  fill={AMBER}
+                />
+              </svg>
+              <div
+                style={{
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: AMBER,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Expecting help
+              </div>
+            </div>
+
+            {/* Crisp AMBER Placebo effect callout card on "That is the placebo effect" */}
+            {placeboIn > 0.005 ? (
+              <div
+                style={{
+                  marginLeft: "auto",
+                  marginBottom: 110,
+                  opacity: placeboIn,
+                  transform: `translateY(${lerp(12, 0, placeboIn)}px)`,
+                  backgroundColor: AMBER_SOFT,
+                  border: `4px solid ${AMBER}`,
+                  borderRadius: 20,
+                  padding: "24px 36px",
+                  textAlign: "center",
+                  boxSizing: "border-box",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 48,
+                    fontWeight: FONT.weight.bold,
+                    color: AMBER,
+                    lineHeight: 1.15,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Placebo effect
+                </div>
+                <div
+                  style={{
+                    marginTop: 10,
+                    fontSize: 38,
+                    fontWeight: FONT.weight.medium,
+                    color: WHITE,
+                    lineHeight: 1.2,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Expectation nudges scores
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_coach_leak (10.075s)
+// Left: two identical neutral trays + student tokens ("Students see identical trays").
+// Center: hs_coach_clipboard (Pose A).
+// Right top: Coach's clipboard face with unhidden AMBER-outlined Herbal | Inactive columns.
+// Right bottom: Clean close-up inset of unnumbered stopwatch dial with AMBER borderline tick
+//               labeled "Close call". Zero numerals.
+// =============================================================================
+const s03_coach_leak: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const coachF = at("The coach");
+  const knowsF = at("knows each group");
+  const tiltF = at("might tilt");
+  const closeCallF = at("close calls");
+  const stopF = at("stop the stopwatch");
+
+  const coachIn = fadeIn(frame, coachF, 10);
+  const clipIn = fadeIn(frame, knowsF, 10);
+  const watchIn = fadeIn(frame, tiltF, 10);
+  const closeCallIn = fadeIn(frame, closeCallF, 10);
+  const pulse = pulseWave(frame, stopF, 26);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left zone: identical trays stacked cleanly + 'Identical trays' directly beneath trays + distinct students below */}
+      <Illustration
+        poses={[{ src: "lozenge_tray.png", atFrame: 0 }]}
+        x={110}
+        y={88}
+        width={420}
+        height={205}
+      />
+      <Illustration
+        poses={[{ src: "lozenge_tray.png", atFrame: 0 }]}
+        x={110}
+        y={316}
+        width={420}
+        height={205}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 110,
+          top: 544,
+          width: 420,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+          lineHeight: 1.2,
+        }}
+      >
+        Identical trays
+      </div>
+      <Illustration
+        poses={[{ src: "student3_token.png", atFrame: 0 }]}
+        x={124}
+        y={682}
+        width={176}
+        height={202}
+      />
+      <Illustration
+        poses={[{ src: "student4_token.png", atFrame: 0 }]}
+        x={338}
+        y={682}
+        width={176}
+        height={202}
+      />
+
+      {/* Center: hs_coach Pose A (clipboard + stopwatch) */}
+      <Illustration
+        poses={[{ src: "hs_coach_clipboard.png", atFrame: 0 }]}
+        x={600}
+        y={110}
+        width={550}
+        height={825}
+        opacity={coachIn}
+      />
+
+      {/* Right top: Coach's clipboard face with unhidden AMBER Herbal / Inactive columns */}
+      {clipIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1210,
+            top: 82,
+            width: 600,
+            height: 392,
+            opacity: clipIn,
+            transform: `translateY(${lerp(14, 0, clipIn)}px)`,
+            backgroundColor: CARD_BG,
+            border: `4px solid ${AMBER}`,
+            borderRadius: 22,
+            padding: "22px 28px",
+            boxSizing: "border-box",
+            boxShadow: "0 14px 32px rgba(0, 0, 0, 0.34)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 18,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              textAlign: "center",
+            }}
+          >
+            Coach knows each group
+          </div>
+
+          <div style={{ display: "flex", gap: 20, flex: 1 }}>
+            {/* Column 1: Herbal */}
+            <div
+              style={{
+                flex: 1,
+                backgroundColor: "#FAF5EB",
+                border: `3px solid ${AMBER}`,
+                borderRadius: 14,
+                padding: "14px 16px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 16,
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: "#9A3412",
+                  textAlign: "center",
+                  borderBottom: `3px solid ${AMBER}`,
+                  paddingBottom: 8,
+                }}
+              >
+                Herbal
+              </div>
+              {[0, 1, 2].map((i) => (
+                <div
+                  key={i}
+                  style={{
+                    height: 14,
+                    width: "82%",
+                    margin: "0 auto",
+                    borderRadius: 7,
+                    backgroundColor: "#CBD5E1",
+                  }}
+                />
+              ))}
+            </div>
+
+            {/* Column 2: Inactive */}
+            <div
+              style={{
+                flex: 1,
+                backgroundColor: "#FAF5EB",
+                border: `3px solid ${AMBER}`,
+                borderRadius: 14,
+                padding: "14px 16px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 16,
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: "#9A3412",
+                  textAlign: "center",
+                  borderBottom: `3px solid ${AMBER}`,
+                  paddingBottom: 8,
+                }}
+              >
+                Inactive
+              </div>
+              {[0, 1, 2].map((i) => (
+                <div
+                  key={i}
+                  style={{
+                    height: 14,
+                    width: "82%",
+                    margin: "0 auto",
+                    borderRadius: 7,
+                    backgroundColor: "#CBD5E1",
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Right bottom: Close-up inset of unnumbered stopwatch with AMBER borderline tick */}
+      {watchIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1210,
+            top: 504,
+            width: 600,
+            height: 492,
+            opacity: watchIn,
+            transform: `translateY(${lerp(16, 0, watchIn)}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${closeCallIn > 0.05 ? AMBER : COLORS.border}`,
+            borderRadius: 22,
+            boxSizing: "border-box",
+            boxShadow: "0 14px 32px rgba(0, 0, 0, 0.34)",
+            overflow: "hidden",
+          }}
+        >
+          {/* Unnumbered stopwatch illustration positioned cleanly on left inside inset */}
+          <div
+            style={{
+              position: "absolute",
+              left: 24,
+              top: 56,
+              width: 340,
+              height: 360,
+            }}
+          >
+            <Illustration
+              poses={[{ src: "stopwatch.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={340}
+              height={360}
+              fullBleed
+            />
+
+            {/* Animated AMBER highlight on upper-right borderline tick near the long hand */}
+            {closeCallIn > 0.01 ? (
+              <svg
+                width={340}
+                height={360}
+                viewBox="0 0 340 360"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  opacity: closeCallIn,
+                  pointerEvents: "none",
+                }}
+              >
+                <circle
+                  cx={246}
+                  cy={142}
+                  r={22 + pulse * 8}
+                  fill="rgba(249, 115, 22, 0.24)"
+                  stroke={AMBER}
+                  strokeWidth={5}
+                />
+                <line
+                  x1={238}
+                  y1={149}
+                  x2={252}
+                  y2={135}
+                  stroke={AMBER}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+              </svg>
+            ) : null}
+          </div>
+
+          {/* Crisp AMBER "Close call" pill cleanly to the right of the stopwatch (zero overlap) */}
+          {closeCallIn > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 364,
+                top: 190,
+                width: 214,
+                opacity: closeCallIn,
+                backgroundColor: AMBER_SOFT,
+                border: `4px solid ${AMBER}`,
+                borderRadius: 18,
+                padding: "16px 14px",
+                textAlign: "center",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+                lineHeight: 1.15,
+                boxShadow:
+                  pulse > 0.02
+                    ? `0 0 ${Math.round(28 * pulse)}px ${AMBER}`
+                    : undefined,
+                boxSizing: "border-box",
+              }}
+            >
+              Close call
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_double_blind_recall (9.225s)
+// Fresh cleanly reset setup: matching EMERALD code tags 'A' and 'B' on two
+// identical neutral trays, group-matching key slides into sealed EMERALD envelope
+// BEFORE hs_coach enters (Pose B: standing calmly), EMERALD hidden-label badges
+// for both students and coach, then crisp white 'Double-blind' badge cleanly above.
+// =============================================================================
+const s04_double_blind_recall: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const codesF = at("Codes");
+  const sealedF = at("sealed key");
+  const studentsF = at("from students");
+  const coachF = at("the coach");
+  const dbF = at("double-blind procedure");
+
+  const codeIn = fadeIn(frame, codesF, 10);
+  const sealSlideT = easeInOutCubic(progress(frame, sealedF, 24));
+  const envIn = fadeIn(frame, sealedF, 10);
+  const studentBadgeIn = fadeIn(frame, studentsF, 10);
+  const coachIn = fadeIn(frame, coachF, 12);
+  const coachBadgeIn = fadeIn(frame, coachF + 8, 10);
+  const dbIn = fadeIn(frame, dbF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top crisp white 'Double-blind' badge on "That is a double-blind procedure" */}
+      <PillBadge
+        text="Double-blind"
+        x={FRAME.width / 2}
+        y={64}
+        centered
+        color={EMERALD}
+        textColor={WHITE}
+        bgTint={EMERALD_SOFT}
+        fontSize={52}
+        opacity={dbIn}
+      />
+
+      {/* Left-upper: Two IDENTICAL neutral trays with IDENTICAL EMERALD code tags A and B */}
+      <PillBadge
+        text="Code A"
+        x={295}
+        y={192}
+        centered
+        color={EMERALD}
+        bgTint={EMERALD_SOFT}
+        fontSize={40}
+        opacity={codeIn}
+      />
+      <Illustration
+        poses={[{ src: "lozenge_tray.png", atFrame: 0 }]}
+        x={105}
+        y={278}
+        width={380}
+        height={190}
+      />
+
+      <PillBadge
+        text="Code B"
+        x={705}
+        y={192}
+        centered
+        color={EMERALD}
+        bgTint={EMERALD_SOFT}
+        fontSize={40}
+        opacity={codeIn}
+      />
+      <Illustration
+        poses={[{ src: "lozenge_tray.png", atFrame: 0 }]}
+        x={515}
+        y={278}
+        width={380}
+        height={190}
+      />
+
+      {/* Lower-left: Distinct students cleanly paired beneath BOTH Code A and Code B trays */}
+      <Illustration
+        poses={[{ src: "student3_token.png", atFrame: 0 }]}
+        x={205}
+        y={506}
+        width={180}
+        height={208}
+      />
+      <Illustration
+        poses={[{ src: "student4_token.png", atFrame: 0 }]}
+        x={615}
+        y={506}
+        width={180}
+        height={208}
+      />
+      <PillBadge
+        text="Hidden from students"
+        x={500}
+        y={768}
+        centered
+        color={EMERALD}
+        bgTint={EMERALD_SOFT}
+        fontSize={38}
+        icon={<EyeSlashIcon color={EMERALD} size={34} />}
+        opacity={studentBadgeIn}
+      />
+
+      {/* Center-right off to the side: Key card sliding vertically into open emerald envelope */}
+      {envIn > 0.005 ? (
+        <>
+          <SealingEnvelope
+            x={950}
+            y={420}
+            width={290}
+            height={194}
+            cardLabel="Key"
+            sealT={sealSlideT}
+            opacity={envIn}
+          />
+          <PillBadge
+            text="Key sealed"
+            x={1095}
+            y={660}
+            centered
+            color={EMERALD}
+            bgTint={EMERALD_SOFT}
+            fontSize={38}
+            opacity={envIn}
+          />
+        </>
+      ) : null}
+
+      {/* Right: hs_coach relaxed Pose B enters AFTER key is sealed + EMERALD hidden-label badge below */}
+      <Illustration
+        poses={[{ src: "hs_coach_standing.png", atFrame: 0 }]}
+        x={1395}
+        y={154}
+        width={320}
+        height={676}
+        opacity={coachIn}
+      />
+      <PillBadge
+        text="Hidden from coach"
+        x={1555}
+        y={862}
+        centered
+        color={EMERALD}
+        bgTint={EMERALD_SOFT}
+        fontSize={38}
+        icon={<EyeSlashIcon color={EMERALD} size={34} />}
+        opacity={coachBadgeIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_breathing_essay_setup (16.675s)
+// Full-bleed classroom_wide.png split classroom.
+// Move 1: Student tokens shuffle by chance into left & right classroom halves
+//         beneath quiet top tag 'Made-up class test'.
+// Move 2: Left half gets hs_teacher_breathing (Pose A) + SKY BLUE 'Breathing' badge;
+//         right half cross-fades to student_reading + SOFT SLATE-BLUE 'Quiet reading' badge.
+// Move 3: Both groups cross-fade to student_writing while visible activity badges stay
+//         openly displayed beside each group.
+// =============================================================================
+const s05_breathing_essay_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const madeUpF = at("made-up classroom test");
+  const chanceF = at("sorted by chance");
+  const breathF = at("breathing routine");
+  const readF = at("reads quietly");
+  const knowF = at("Students know");
+
+  const tagIn = fadeIn(frame, madeUpF, 10);
+  const splitT = easeInOutCubic(progress(frame, chanceF, 26));
+  const teacherIn = fadeIn(frame, breathF, 10);
+  const teacherOut = fadeOut(frame, knowF, 10);
+  const teacherAlpha = teacherIn * teacherOut;
+  const breathBadgeIn = fadeIn(frame, breathF, 10);
+  const readBadgeIn = fadeIn(frame, readF, 10);
+  const knowEyeIn = fadeIn(frame, knowF, 10);
+
+  // Starting pool of 6 distinct students centered cleanly in open dark-slate stage
+  const poolCoords = [
+    { x: 690, y: 205 },
+    { x: 872, y: 185 },
+    { x: 1054, y: 205 },
+    { x: 690, y: 425 },
+    { x: 872, y: 445 },
+    { x: 1054, y: 425 },
+  ];
+
+  // Settled coordinates cleanly inside two centered side-by-side panels (NO empty desks below!)
+  const settledCoords = [
+    // Left panel (Breathing, x=100..710, y=318..638): 3 distinct students
+    { x: 122, y: 368 },
+    { x: 317, y: 368 },
+    { x: 512, y: 368 },
+    // Right panel (Quiet reading, x=1210..1820, y=318..638): 3 distinct students
+    { x: 1232, y: 368 },
+    { x: 1427, y: 368 },
+    { x: 1622, y: 368 },
+  ];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Quiet top tag: 'Made-up class test' */}
+      <PillBadge
+        text="Made-up class test"
+        x={FRAME.width / 2}
+        y={64}
+        centered
+        color={SLATE_BLUE}
+        textColor={MUTED}
+        bgTint={SLATE_SOFT}
+        fontSize={38}
+        opacity={tagIn}
+      />
+
+      {/* Left SKY BLUE group panel */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 100,
+          top: 318,
+          width: 610,
+          height: 320,
+          opacity: splitT * 0.94,
+          backgroundColor: SKY_SOFT,
+          border: `3.5px solid ${SKY_BLUE}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+        }}
+      />
+
+      {/* Right SOFT SLATE-BLUE group panel */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1210,
+          top: 318,
+          width: 610,
+          height: 320,
+          opacity: splitT * 0.94,
+          backgroundColor: SLATE_SOFT,
+          border: `3.5px solid ${SLATE_BLUE}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+        }}
+      />
+
+      {/* Left group visible activity badge: 'Breathing' */}
+      <PillBadge
+        text="Breathing"
+        x={405}
+        y={214}
+        centered
+        color={SKY_BLUE}
+        bgTint={SKY_SOFT}
+        fontSize={44}
+        icon={knowEyeIn > 0.05 ? <OpenEyeIcon color={SKY_BLUE} size={36} /> : undefined}
+        opacity={breathBadgeIn}
+      />
+
+      {/* Right group visible activity badge: 'Quiet reading' */}
+      <PillBadge
+        text="Quiet reading"
+        x={1515}
+        y={214}
+        centered
+        color={SLATE_BLUE}
+        textColor={WHITE}
+        bgTint={SLATE_SOFT}
+        fontSize={44}
+        icon={knowEyeIn > 0.05 ? <OpenEyeIcon color={SLATE_BLUE} size={36} /> : undefined}
+        opacity={readBadgeIn}
+      />
+
+      {/* Teacher Pose A leading calm breathing cleanly beside left panel */}
+      <Illustration
+        poses={[{ src: "hs_teacher_breathing.png", atFrame: 0 }]}
+        x={765}
+        y={210}
+        width={340}
+        height={510}
+        opacity={teacherAlpha}
+      />
+
+      {/* Left 3 distinct student volunteers: calm -> writing essays inside their panel */}
+      {LEFT_STUDENTS.map((st, idx) => {
+        const tx = Math.round(lerp(poolCoords[idx].x, settledCoords[idx].x, splitT));
+        const ty = Math.round(lerp(poolCoords[idx].y, settledCoords[idx].y, splitT));
+        return (
+          <Illustration
+            key={`L-${idx}`}
+            poses={[
+              { src: st.token, atFrame: 0 },
+              { src: st.writing, atFrame: knowF },
+            ]}
+            x={tx}
+            y={ty}
+            width={176}
+            height={210}
+            crossFadeFrames={8}
+          />
+        );
+      })}
+
+      {/* Right 3 distinct student volunteers: calm -> reading open books -> writing essays */}
+      {RIGHT_STUDENTS.map((st, idx) => {
+        const pIdx = idx + 3;
+        const tx = Math.round(lerp(poolCoords[pIdx].x, settledCoords[pIdx].x, splitT));
+        const ty = Math.round(lerp(poolCoords[pIdx].y, settledCoords[pIdx].y, splitT));
+        return (
+          <Illustration
+            key={`R-${idx}`}
+            poses={[
+              { src: st.token, atFrame: 0 },
+              { src: st.reading, atFrame: readF },
+              { src: st.writing, atFrame: knowF },
+            ]}
+            x={tx}
+            y={ty}
+            width={176}
+            height={210}
+            crossFadeFrames={8}
+          />
+        );
+      })}
+
+      {/* Neutral confirmation pill in generous clear dark-slate margin below both panels */}
+      <PillBadge
+        text="Students know their group"
+        x={FRAME.width / 2}
+        y={796}
+        centered
+        color={WHITE}
+        bgTint="rgba(31, 37, 48, 0.94)"
+        fontSize={44}
+        opacity={knowEyeIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_grader_question (14.15s)
+// Left: hs_teacher_grading (Pose B).
+// Right upper: Zoomed Top Essay Card ('Student name' + AMBER 'Breathing' + blank Rubric).
+// Top: 'Who must be kept in the dark?' + idle upper-right CountdownRing primed for s07.
+// Bottom right: Three identical neutral white-bordered buttons ('The students', 'The grader', 'Both').
+// =============================================================================
+const s06_grader_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const paperF = at("Every paper");
+  const labelF = at("name and group label");
+  const whoF = at("Who must be kept");
+  const studentsF = at("the students the grader");
+  const graderF = at("the grader");
+  const bothF = at("or both");
+
+  const essayIn = fadeIn(frame, Math.max(0, paperF - 3), 12);
+  const headerIn = fadeIn(frame, Math.max(0, labelF - 3), 10);
+  const whoIn = fadeIn(frame, Math.max(0, whoF - 3), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top question cleanly above */}
+      {whoIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 110,
+            top: 64,
+            width: 1580,
+            opacity: whoIn,
+            transform: `translateY(${lerp(10, 0, whoIn)}px)`,
+            textAlign: "left",
+            fontSize: 58,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Who must be kept in the dark?
+        </div>
+      ) : null}
+
+      {/* Primed idle crisp white countdown ring at upper right (sweeps in s07) */}
+      {whoIn > 0.005 ? (
+        <CountdownRing
+          durationSec={6.0}
+          startFrame={10000}
+          x={1736}
+          y={60}
+          size={82}
+          strokeWidth={6}
+          color={WHITE}
+          opacity={whoIn * 0.92}
+        />
+      ) : null}
+
+      {/* Left: hs_teacher Pose B seated at grading desk */}
+      <Illustration
+        poses={[{ src: "hs_teacher_grading.png", atFrame: 0 }]}
+        x={106}
+        y={175}
+        width={540}
+        height={810}
+      />
+
+      {/* Right upper: Zoomed Top Essay Card showing Student name + SKY BLUE Breathing + blank Rubric */}
+      <EssayCard
+        x={716}
+        y={192}
+        width={1094}
+        height={510}
+        opacity={essayIn}
+        showHeader
+        headerOpacity={headerIn}
+      />
+
+      {/* Bottom right: Three identical neutral white-bordered choice buttons */}
+      <ChoiceButtonRow
+        x={716}
+        y={786}
+        width={1094}
+        height={118}
+        states={["neutral", "neutral", "neutral"]}
+        enterFrames={[
+          Math.max(0, studentsF - 3),
+          Math.max(0, graderF - 3),
+          Math.max(0, bothF - 3),
+        ]}
+        animateEnter
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_viewer_hold (6.0s silent — WITH visible unnumbered countdown ring)
+// Exact pixel-identical settled state from end of s06_grader_question.
+// Zero hint, zero glow, zero highlight on any choice button.
+// =============================================================================
+const s07_viewer_hold: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 110,
+          top: 64,
+          width: 1580,
+          textAlign: "left",
+          fontSize: 58,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Who must be kept in the dark?
+      </div>
+
+      {/* Sweeping crisp white unnumbered countdown ring across full 6.0s */}
+      <CountdownRing
+        durationSec={6.0}
+        startFrame={0}
+        x={1736}
+        y={60}
+        size={82}
+        strokeWidth={6}
+        color={WHITE}
+      />
+
+      <Illustration
+        poses={[{ src: "hs_teacher_grading.png", atFrame: 0 }]}
+        x={106}
+        y={175}
+        width={540}
+        height={810}
+      />
+
+      <EssayCard
+        x={716}
+        y={192}
+        width={1094}
+        height={510}
+        opacity={1}
+        showHeader
+        headerOpacity={1}
+      />
+
+      <ChoiceButtonRow
+        x={716}
+        y={786}
+        width={1094}
+        height={118}
+        states={["neutral", "neutral", "neutral"]}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_payoff_both_students (17.5s)
+// Clears countdown ring and responds directly to viewer's choice:
+// Move 1: Outline 'Both' in crisp white + callback inset of identical trays A & B.
+// Move 2: Softly outline 'The students' + neutral awareness inset.
+// Move 3: Dim both 'Both' & 'The students' to muted gray; show 'Breathing' and
+//         'Quiet reading' staying openly visible above student tokens.
+// =============================================================================
+const s08_payoff_both_students: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const bothF = at("picked both");
+  const studentsF = at("picked the students");
+  const hopesF = at("their hopes");
+  const eitherF = at("Either way");
+  const breathedF = at("breathing or reading");
+  const hideF = at("Hiding the activity");
+
+  // Button states over time: outline 'Both' right at scene start as "If you picked both" begins
+  const btnStates: [ChoiceBtnState, ChoiceBtnState, ChoiceBtnState] =
+    frame >= eitherF
+      ? ["dimmed", "neutral", "dimmed"]
+      : frame >= studentsF
+      ? ["white-outline", "neutral", "neutral"]
+      : frame >= Math.max(0, bothF - 12)
+      ? ["neutral", "neutral", "white-outline"]
+      : ["neutral", "neutral", "neutral"];
+
+  // Move panels in upper main stage (y=96..740) — non-overlapping crossfades, ZERO blank gap at start
+  const m1Alpha =
+    fadeIn(frame, Math.max(0, bothF - 12), 10) *
+    fadeOut(frame, Math.max(0, studentsF - 10), 8);
+  const m2Alpha =
+    fadeIn(frame, Math.max(0, studentsF - 2), 8) *
+    fadeOut(frame, Math.max(0, eitherF - 10), 8);
+  const m3Alpha = fadeIn(frame, Math.max(0, eitherF - 2), 10);
+  const hopesIn = fadeIn(frame, Math.max(0, hopesF - 4), 10);
+  const readCardIn = fadeIn(frame, Math.max(0, breathedF - 4), 10);
+  const hideIn = fadeIn(frame, Math.max(0, hideF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* === MOVE 1: Callback inset of two identical lozenge trays with EMERALD codes A & B === */}
+      {m1Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 96,
+            width: 1400,
+            height: 600,
+            opacity: m1Alpha,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 24,
+            boxSizing: "border-box",
+            boxShadow: "0 16px 38px rgba(0, 0, 0, 0.34)",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: 32,
+              textAlign: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Double-blind ideal
+          </div>
+
+          <PillBadge
+            text="Code A"
+            x={390}
+            y={140}
+            centered
+            color={EMERALD}
+            bgTint={EMERALD_SOFT}
+            fontSize={40}
+          />
+          <Illustration
+            poses={[{ src: "lozenge_tray.png", atFrame: 0 }]}
+            x={160}
+            y={230}
+            width={460}
+            height={230}
+            fullBleed
+          />
+
+          <PillBadge
+            text="Code B"
+            x={1010}
+            y={140}
+            centered
+            color={EMERALD}
+            bgTint={EMERALD_SOFT}
+            fontSize={40}
+          />
+          <Illustration
+            poses={[{ src: "lozenge_tray.png", atFrame: 0 }]}
+            x={780}
+            y={230}
+            width={460}
+            height={230}
+            fullBleed
+          />
+
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 34,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+            }}
+          >
+            Identical trays hide both groups
+          </div>
+        </div>
+      ) : null}
+
+      {/* === MOVE 2: Student hopes awareness card === */}
+      {m2Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 340,
+            top: 126,
+            width: 1240,
+            height: 540,
+            opacity: m2Alpha,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 24,
+            boxSizing: "border-box",
+            boxShadow: "0 16px 38px rgba(0, 0, 0, 0.34)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 64,
+            padding: "40px 64px",
+          }}
+        >
+          <div style={{ position: "relative", width: 290, height: 330, flexShrink: 0 }}>
+            <Illustration
+              poses={[{ src: "student6_token.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={290}
+              height={330}
+              fullBleed
+            />
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 24,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
+              <OpenEyeIcon color={WHITE} size={46} />
+              <div
+                style={{
+                  fontSize: 48,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                }}
+              >
+                Student expectations
+              </div>
+            </div>
+            <div
+              style={{
+                opacity: hopesIn,
+                fontSize: 40,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+                lineHeight: 1.3,
+              }}
+            >
+              Participants&apos; hopes can matter too.
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* === MOVE 3: Why participants cannot be blinded here === */}
+      {m3Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: m3Alpha }}>
+          {/* Left classroom activity card: Breathing */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 200,
+              top: 96,
+              width: 720,
+              height: 520,
+              backgroundColor: CARD_BG,
+              border: `4px solid ${SKY_BLUE}`,
+              borderRadius: 24,
+              boxSizing: "border-box",
+              boxShadow: "0 14px 32px rgba(0, 0, 0, 0.32)",
+            }}
+          >
+            <PillBadge
+              text="Breathing"
+              x={360}
+              y={34}
+              centered
+              color={SKY_BLUE}
+              bgTint={SKY_SOFT}
+              fontSize={44}
+              icon={<OpenEyeIcon color={SKY_BLUE} size={38} />}
+            />
+            <Illustration
+              poses={[{ src: "student2_token.png", atFrame: 0 }]}
+              x={210}
+              y={144}
+              width={300}
+              height={336}
+              fullBleed
+            />
+          </div>
+
+          {/* Right classroom activity card: Quiet reading */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1000,
+              top: 96,
+              width: 720,
+              height: 520,
+              opacity: Math.max(0.4, readCardIn),
+              backgroundColor: CARD_BG,
+              border: `4px solid ${SLATE_BLUE}`,
+              borderRadius: 24,
+              boxSizing: "border-box",
+              boxShadow: "0 14px 32px rgba(0, 0, 0, 0.32)",
+            }}
+          >
+            <PillBadge
+              text="Quiet reading"
+              x={360}
+              y={34}
+              centered
+              color={SLATE_BLUE}
+              textColor={WHITE}
+              bgTint={SLATE_SOFT}
+              fontSize={44}
+              icon={<OpenEyeIcon color={SLATE_BLUE} size={38} />}
+            />
+            <Illustration
+              poses={[{ src: "student5_reading.png", atFrame: 0 }]}
+              x={210}
+              y={144}
+              width={300}
+              height={336}
+              fullBleed
+            />
+          </div>
+
+          {/* Clear centered explanation pill */}
+          <PillBadge
+            text="Students know their activity"
+            x={FRAME.width / 2}
+            y={660}
+            centered
+            color={WHITE}
+            bgTint="rgba(31, 37, 48, 0.96)"
+            fontSize={44}
+            opacity={hideIn}
+          />
+        </div>
+      ) : null}
+
+      {/* Persistent centered 3-choice buttons across lower third */}
+      <ChoiceButtonRow
+        x={240}
+        y={824}
+        width={1440}
+        height={118}
+        states={btnStates}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_payoff_grader_codes (15.25s)
+// Move 1: Highlight 'The grader' button in EMERALD GREEN.
+// Move 2: Clear buttons; bring top essay card forward beside hs_teacher_grading
+//         (Pose B); pulse AMBER 'Breathing' tag beside borderline rubric 'Close call'.
+// Move 3: Slide opaque EMERALD GREEN cover strips across name & group label,
+//         revealing plain letter-only codes ('Paper A', 'Paper B', 'Paper C').
+// =============================================================================
+const s09_payoff_grader_codes: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pickF = at("If you pick");
+  const fixF = at("match the fix");
+  const teacherF = at("A teacher");
+  const breathF = at("after breathing");
+  const closeCallF = at("nudge close calls");
+  const firstF = at("First");
+  const coverF = at("cover every");
+  const codeF = at("plain code");
+
+  // Move 1: Highlight 'The grader' in EMERALD, then clear cleanly on "A teacher"
+  const m1Alpha = fadeIn(frame, pickF, 8) * fadeOut(frame, Math.max(0, teacherF - 8), 8);
+  const fixIn = fadeIn(frame, Math.max(0, fixF - 4), 8);
+
+  // Move 2 & 3 stage
+  const stageIn = fadeIn(frame, teacherF, 10);
+  const breathPulse = pulseWave(frame, breathF, 26);
+  const closeCallT = progress(frame, Math.max(0, closeCallF - 4), 18) * fadeOut(frame, firstF, 8);
+  const coverT = progress(frame, Math.max(0, coverF - 3), 22);
+  const codeT = progress(frame, Math.max(0, codeF - 6), 12);
+  const stackCodesIn = fadeIn(frame, Math.max(0, codeF - 6), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* === MOVE 1: EMERALD highlight on 'The grader' === */}
+      {m1Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: m1Alpha }}>
+          <PillBadge
+            text="Blind the grader"
+            x={FRAME.width / 2}
+            y={300}
+            centered
+            color={EMERALD}
+            bgTint={EMERALD_SOFT}
+            fontSize={58}
+            icon={<EyeSlashIcon color={EMERALD} size={46} />}
+            opacity={fixIn}
+          />
+          <ChoiceButtonRow
+            x={240}
+            y={520}
+            width={1440}
+            height={130}
+            states={["dimmed", "emerald", "dimmed"]}
+          />
+        </div>
+      ) : null}
+
+      {/* === MOVES 2 & 3: Teacher + Top Essay Card -> EMERALD cover strips & Paper A/B/C === */}
+      {stageIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: stageIn }}>
+          {/* Left: hs_teacher Pose B */}
+          <Illustration
+            poses={[{ src: "hs_teacher_grading.png", atFrame: 0 }]}
+            x={106}
+            y={155}
+            width={540}
+            height={810}
+          />
+
+          {/* Right upper: Top Essay Card — SKY BLUE 'Breathing' + AMBER close-call rubric -> EMERALD cover */}
+          <EssayCard
+            x={716}
+            y={128}
+            width={1094}
+            height={545}
+            opacity={1}
+            showHeader
+            headerOpacity={1}
+            biasHighlight={Math.max(closeCallT, breathPulse * 0.7)}
+            showCloseCall={closeCallT > 0.01}
+            closeCallProgress={closeCallT}
+            coverProgress={coverT}
+            codeRevealProgress={codeT}
+          />
+
+          {/* Lower-right: Plain letter-only code strips for the essay stack ('Paper A', 'Paper B', 'Paper C') */}
+          {stackCodesIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 716,
+                top: 726,
+                width: 1094,
+                opacity: stackCodesIn,
+                transform: `translateY(${lerp(14, 0, stackCodesIn)}px)`,
+                display: "flex",
+                gap: 28,
+                boxSizing: "border-box",
+              }}
+            >
+              {["Paper A", "Paper B", "Paper C"].map((tag) => (
+                <div
+                  key={tag}
+                  style={{
+                    flex: 1,
+                    backgroundColor: EMERALD_SOFT,
+                    border: `4px solid ${EMERALD}`,
+                    borderRadius: 18,
+                    padding: "22px 16px",
+                    textAlign: "center",
+                    fontSize: 42,
+                    fontWeight: FONT.weight.bold,
+                    color: EMERALD,
+                    boxShadow: "0 10px 24px rgba(0, 0, 0, 0.28)",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  {tag}
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_blind_scoring (15.825s)
+// Move 1: Coded essays ('Paper A', 'Paper B', 'Paper C') slide across to separate
+//         desk where hs_second_grader (Pose A) receives only coded papers while
+//         hs_teacher fades out.
+// Move 2: Essay code key slides into sealed EMERALD envelope set off to the side.
+// Move 3: Callback pairing sealed lozenge envelope beside sealed essay envelope,
+//         EMERALD hidden-label badge for hs_second_grader while students stay unblinded,
+//         prominent crisp white 'Blind scoring' title above.
+// =============================================================================
+const s10_blind_scoring: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const codedF = at("coded essays");
+  const secondF = at("second teacher");
+  const keepKeyF = at("Keep the code key");
+  const sealedF = at("sealed");
+  const blindScoreF = at("Blind scoring");
+  const lozengeF = at("lozenge codes");
+  const scorerF = at("only on the scorer");
+
+  const teacherOut = fadeOut(frame, secondF + 10, 18);
+  const slideT = easeInOutCubic(progress(frame, codedF, 34));
+  const secondIn = fadeIn(frame, secondF, 12);
+
+  // Move 2: Key slides into sealed envelope on left after hs_teacher clears
+  const keyPanelIn = fadeIn(frame, keepKeyF, 10);
+  const sealT = easeInOutCubic(progress(frame, sealedF, 24));
+  const keyPanelOut = fadeOut(frame, Math.max(0, lozengeF - 8), 8);
+  const move2Alpha = keyPanelIn * keyPanelOut;
+
+  // Move 3: Callback pairing + prominent 'Blind scoring' title + badges
+  const titleIn = fadeIn(frame, Math.max(0, blindScoreF - 3), 10);
+  const callbackIn = fadeIn(frame, Math.max(0, lozengeF - 3), 10);
+  const scorerBadgeIn = fadeIn(frame, Math.max(0, scorerF - 4), 8);
+
+  // Sliding coded essay stack position (moves from teacher desk toward second grader)
+  const stackX = Math.round(lerp(520, 820, slideT));
+  const stackY = Math.round(lerp(340, 260, slideT));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top prominent crisp white 'Blind scoring' badge on "Blind scoring" */}
+      <PillBadge
+        text="Blind scoring"
+        x={FRAME.width / 2}
+        y={60}
+        centered
+        color={EMERALD}
+        textColor={WHITE}
+        bgTint={EMERALD_SOFT}
+        fontSize={54}
+        opacity={titleIn}
+      />
+
+      {/* Outgoing hs_teacher on far left */}
+      <Illustration
+        poses={[{ src: "hs_teacher_grading.png", atFrame: 0 }]}
+        x={106}
+        y={215}
+        width={420}
+        height={630}
+        opacity={teacherOut}
+      />
+
+      {/* Sliding coded essay stack (Paper A / B / C) handed to second grader */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: stackX,
+          top: stackY,
+          width: 300,
+          height: 310,
+          display: "flex",
+          flexDirection: "column",
+          gap: 14,
+          boxSizing: "border-box",
+        }}
+      >
+        {["Paper A", "Paper B", "Paper C"].map((tag) => (
+          <div
+            key={tag}
+            style={{
+              backgroundColor: PAPER,
+              border: `3px solid ${EMERALD}`,
+              borderRadius: 14,
+              padding: "14px 20px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              boxShadow: "0 10px 24px rgba(0, 0, 0, 0.30)",
+            }}
+          >
+            <div
+              style={{
+                backgroundColor: EMERALD,
+                borderRadius: 8,
+                padding: "4px 18px",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: "#052E16",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {tag}
+            </div>
+            <div
+              style={{
+                width: 48,
+                height: 12,
+                borderRadius: 6,
+                backgroundColor: "#CBD5E1",
+              }}
+            />
+          </div>
+        ))}
+      </div>
+
+      {/* Right: Second teacher at separate desk */}
+      <Illustration
+        poses={[{ src: "hs_second_grader.png", atFrame: 0 }]}
+        x={1190}
+        y={196}
+        width={580}
+        height={672}
+        opacity={secondIn}
+      />
+
+      {/* EMERALD hidden-label badge cleanly below second grader's desk */}
+      <PillBadge
+        text="Hidden from scorer"
+        x={1480}
+        y={892}
+        centered
+        color={EMERALD}
+        bgTint={EMERALD_SOFT}
+        fontSize={38}
+        icon={<EyeSlashIcon color={EMERALD} size={34} />}
+        opacity={scorerBadgeIn}
+      />
+
+      {/* Unblinded distinct student volunteer cleanly below coded stack on "only on the scorer" */}
+      {scorerBadgeIn > 0.005 ? (
+        <>
+          <Illustration
+            poses={[{ src: "student4_token.png", atFrame: 0 }]}
+            x={850}
+            y={640}
+            width={180}
+            height={208}
+            opacity={scorerBadgeIn}
+          />
+          <PillBadge
+            text="Students know"
+            x={940}
+            y={892}
+            centered
+            color={SLATE_BLUE}
+            textColor={MUTED}
+            bgTint={SLATE_SOFT}
+            fontSize={38}
+            icon={<OpenEyeIcon color={SLATE_BLUE} size={34} />}
+            opacity={scorerBadgeIn}
+          />
+        </>
+      ) : null}
+
+      {/* === MOVE 2: Essay code key sliding vertically into open EMERALD envelope on left === */}
+      {move2Alpha > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: move2Alpha }}>
+          <SealingEnvelope
+            x={210}
+            y={355}
+            width={380}
+            height={253}
+            cardLabel="Code key"
+            sealT={sealT}
+          />
+          <PillBadge
+            text="Code key sealed"
+            x={400}
+            y={652}
+            centered
+            color={EMERALD}
+            bgTint={EMERALD_SOFT}
+            fontSize={38}
+          />
+        </div>
+      ) : null}
+
+      {/* === MOVE 3: Callback pairing sealed lozenge envelope beside sealed essay envelope === */}
+      {callbackIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 106,
+            top: 230,
+            width: 650,
+            height: 610,
+            opacity: callbackIn,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${EMERALD}`,
+            borderRadius: 24,
+            padding: "28px 30px",
+            boxSizing: "border-box",
+            boxShadow: "0 14px 34px rgba(0, 0, 0, 0.34)",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              textAlign: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: EMERALD,
+            }}
+          >
+            Same hiding trick
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-around",
+              gap: 20,
+            }}
+          >
+            {/* Lozenge sealed envelope */}
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 18,
+              }}
+            >
+              <div style={{ position: "relative", width: 250, height: 167 }}>
+                <Illustration
+                  poses={[{ src: "sealed_envelope.png", atFrame: 0 }]}
+                  x={0}
+                  y={0}
+                  width={250}
+                  height={167}
+                  fullBleed
+                />
+              </div>
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  textAlign: "center",
+                }}
+              >
+                Lozenge key
+              </div>
+            </div>
+
+            {/* Essay sealed envelope */}
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 18,
+              }}
+            >
+              <div style={{ position: "relative", width: 250, height: 167 }}>
+                <Illustration
+                  poses={[{ src: "sealed_envelope.png", atFrame: 0 }]}
+                  x={0}
+                  y={0}
+                  width={250}
+                  height={167}
+                  fullBleed
+                />
+              </div>
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  textAlign: "center",
+                }}
+              >
+                Essay key
+              </div>
+            </div>
+          </div>
+
+          <div
+            style={{
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+            }}
+          >
+            Sealed until scoring ends
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_close_and_limit (22.675s)
+// Two-column synthesis:
+// Left panel 'Double-blind': identical neutral lozenge trays (A / B) + sealed envelope +
+//   EMERALD hidden badges on BOTH students and coach (Pose B).
+// Right panel 'Blind scoring': coded Paper A/B/C + sealed envelope +
+//   EMERALD hidden badge on second grader ONLY while students remain unblinded.
+// Move 2: Quiet muted-slate note below: 'Reduces bias, does not prove effect'.
+// Move 3: Replace note with crisp white take-home line across lower third.
+// =============================================================================
+const s11_close_and_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const partF = at("participants");
+  const staffF = at("staff");
+  const neitherF = at("Neither made-up test");
+  const reducesF = at("reduces bias");
+  const hideF = at("Hide group labels");
+
+  const leftIn = fadeIn(frame, 0, 12);
+  const rightIn = fadeIn(frame, Math.max(0, staffF - 10), 12);
+  const partBadgeIn = fadeIn(frame, partF, 10);
+  const staffBadgeIn = fadeIn(frame, staffF, 10);
+
+  // Move 2 muted limit note -> Move 3 crisp white take-home line
+  const limitAlpha =
+    fadeIn(frame, Math.max(0, neitherF - 4), 10) * fadeOut(frame, Math.max(0, hideF - 8), 6);
+  const limitBright = fadeIn(frame, reducesF, 10);
+  const takeHomeIn = fadeIn(frame, Math.max(0, hideF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* === LEFT SUMMARY PANEL: Double-blind === */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 62,
+          width: 856,
+          height: 696,
+          opacity: leftIn,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${EMERALD}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+          boxShadow: "0 14px 36px rgba(0, 0, 0, 0.34)",
+          overflow: "hidden",
+        }}
+      >
+        {/* Top bar */}
+        <div
+          style={{
+            height: 8,
+            backgroundColor: EMERALD,
+            width: "100%",
+          }}
+        />
+        <div
+          style={{
+            padding: "20px 28px 10px",
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Double-blind
+        </div>
+
+        {/* Upper row: two identical neutral trays (A & B) + sealed envelope */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-around",
+            padding: "8px 24px 0",
+          }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+            <div
+              style={{
+                backgroundColor: EMERALD_SOFT,
+                border: `3px solid ${EMERALD}`,
+                borderRadius: 999,
+                padding: "2px 22px",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: EMERALD,
+              }}
+            >
+              A
+            </div>
+            <div style={{ position: "relative", width: 224, height: 112 }}>
+              <Illustration
+                poses={[{ src: "lozenge_tray.png", atFrame: 0 }]}
+                x={0}
+                y={0}
+                width={224}
+                height={112}
+                fullBleed
+              />
+            </div>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+            <div
+              style={{
+                backgroundColor: EMERALD_SOFT,
+                border: `3px solid ${EMERALD}`,
+                borderRadius: 999,
+                padding: "2px 22px",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: EMERALD,
+              }}
+            >
+              B
+            </div>
+            <div style={{ position: "relative", width: 224, height: 112 }}>
+              <Illustration
+                poses={[{ src: "lozenge_tray.png", atFrame: 0 }]}
+                x={0}
+                y={0}
+                width={224}
+                height={112}
+                fullBleed
+              />
+            </div>
+          </div>
+
+          <div style={{ position: "relative", width: 150, height: 100 }}>
+            <Illustration
+              poses={[{ src: "sealed_envelope.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={150}
+              height={100}
+              fullBleed
+            />
+          </div>
+        </div>
+
+        {/* Lower row: Matched upper-body portrait frames for Student + Coach (relaxed Pose B) */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "space-around",
+            padding: "24px 16px 26px",
+            height: 405,
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Students sub-column */}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 18,
+            }}
+          >
+            <div
+              style={{
+                position: "relative",
+                width: 240,
+                height: 240,
+                borderRadius: 20,
+                backgroundColor: PANEL_BG,
+                border: `2px solid ${COLORS.border}`,
+                overflow: "hidden",
+              }}
+            >
+              <Illustration
+                poses={[{ src: "student3_token.png", atFrame: 0 }]}
+                x={20}
+                y={14}
+                width={200}
+                height={226}
+                fullBleed
+              />
+            </div>
+            <div
+              style={{
+                opacity: partBadgeIn,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                backgroundColor: EMERALD_SOFT,
+                border: `3px solid ${EMERALD}`,
+                borderRadius: 999,
+                padding: "8px 16px",
+                fontSize: 35,
+                fontWeight: FONT.weight.bold,
+                letterSpacing: -0.3,
+                color: EMERALD,
+                whiteSpace: "nowrap",
+              }}
+            >
+              <EyeSlashIcon color={EMERALD} size={28} />
+              <span>Hidden from students</span>
+            </div>
+          </div>
+
+          {/* Coach Pose B sub-column (upper-body portrait crop matching student head scale) */}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 18,
+            }}
+          >
+            <div
+              style={{
+                position: "relative",
+                width: 240,
+                height: 240,
+                borderRadius: 20,
+                backgroundColor: PANEL_BG,
+                border: `2px solid ${COLORS.border}`,
+                overflow: "hidden",
+              }}
+            >
+              <Illustration
+                poses={[{ src: "hs_coach_standing.png", atFrame: 0 }]}
+                x={1}
+                y={2}
+                width={238}
+                height={680}
+                fullBleed
+              />
+            </div>
+            <div
+              style={{
+                opacity: staffBadgeIn,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                backgroundColor: EMERALD_SOFT,
+                border: `3px solid ${EMERALD}`,
+                borderRadius: 999,
+                padding: "8px 16px",
+                fontSize: 35,
+                fontWeight: FONT.weight.bold,
+                letterSpacing: -0.3,
+                color: EMERALD,
+                whiteSpace: "nowrap",
+              }}
+            >
+              <EyeSlashIcon color={EMERALD} size={28} />
+              <span>Hidden from staff</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* === RIGHT SUMMARY PANEL: Blind scoring === */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 968,
+          top: 62,
+          width: 856,
+          height: 696,
+          opacity: rightIn,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${EMERALD}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+          boxShadow: "0 14px 36px rgba(0, 0, 0, 0.34)",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            height: 8,
+            backgroundColor: EMERALD,
+            width: "100%",
+          }}
+        />
+        <div
+          style={{
+            padding: "20px 28px 10px",
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          Blind scoring
+        </div>
+
+        {/* Upper row: Coded essays Paper A / B / C + sealed envelope */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-around",
+            padding: "22px 28px 10px",
+          }}
+        >
+          <div style={{ display: "flex", gap: 12 }}>
+            {["Paper A", "Paper B", "Paper C"].map((code) => (
+              <div
+                key={code}
+                style={{
+                  backgroundColor: EMERALD_SOFT,
+                  border: `3px solid ${EMERALD}`,
+                  borderRadius: 12,
+                  padding: "12px 16px",
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: EMERALD,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {code}
+              </div>
+            ))}
+          </div>
+
+          <div style={{ position: "relative", width: 150, height: 100 }}>
+            <Illustration
+              poses={[{ src: "sealed_envelope.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={150}
+              height={100}
+              fullBleed
+            />
+          </div>
+        </div>
+
+        {/* Lower row: Matched upper-body portrait frames for Student (unblinded) + Second grader (hidden) */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "space-around",
+            padding: "24px 16px 26px",
+            height: 440,
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Students unblinded sub-column */}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 18,
+            }}
+          >
+            <div
+              style={{
+                position: "relative",
+                width: 240,
+                height: 240,
+                borderRadius: 20,
+                backgroundColor: PANEL_BG,
+                border: `2px solid ${COLORS.border}`,
+                overflow: "hidden",
+              }}
+            >
+              <Illustration
+                poses={[{ src: "student4_token.png", atFrame: 0 }]}
+                x={20}
+                y={14}
+                width={200}
+                height={226}
+                fullBleed
+              />
+            </div>
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                backgroundColor: SLATE_SOFT,
+                border: `3px solid ${SLATE_BLUE}`,
+                borderRadius: 999,
+                padding: "8px 18px",
+                fontSize: 35,
+                fontWeight: FONT.weight.semibold,
+                letterSpacing: -0.3,
+                color: MUTED,
+                whiteSpace: "nowrap",
+              }}
+            >
+              <OpenEyeIcon color={SLATE_BLUE} size={28} />
+              <span>Students know</span>
+            </div>
+          </div>
+
+          {/* Second grader hidden sub-column (upper-body portrait crop matching student head scale) */}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 18,
+            }}
+          >
+            <div
+              style={{
+                position: "relative",
+                width: 240,
+                height: 240,
+                borderRadius: 20,
+                backgroundColor: PANEL_BG,
+                border: `2px solid ${COLORS.border}`,
+                overflow: "hidden",
+              }}
+            >
+              <Illustration
+                poses={[{ src: "hs_second_grader.png", atFrame: 0 }]}
+                x={-68}
+                y={-2}
+                width={376}
+                height={436}
+                fullBleed
+              />
+            </div>
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                backgroundColor: EMERALD_SOFT,
+                border: `3px solid ${EMERALD}`,
+                borderRadius: 999,
+                padding: "8px 16px",
+                fontSize: 35,
+                fontWeight: FONT.weight.bold,
+                letterSpacing: -0.3,
+                color: EMERALD,
+                whiteSpace: "nowrap",
+              }}
+            >
+              <EyeSlashIcon color={EMERALD} size={28} />
+              <span>Hidden from scorer</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* === MOVE 2: Quiet muted-slate limit note === */}
+      {limitAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 816,
+            width: 1400,
+            opacity: limitAlpha,
+            transform: `translateY(${lerp(10, 0, limitAlpha)}px)`,
+            backgroundColor: PANEL_BG,
+            border: `3px solid ${limitBright > 0.5 ? MUTED : SLATE_BLUE}`,
+            borderRadius: 20,
+            padding: "26px 40px",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+            lineHeight: 1.22,
+            boxSizing: "border-box",
+          }}
+        >
+          Reduces bias, does not prove effect
+        </div>
+      ) : null}
+
+      {/* === MOVE 3: Crisp white take-home line across lower third === */}
+      {takeHomeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 140,
+            top: 800,
+            width: 1640,
+            opacity: takeHomeIn,
+            transform: `translateY(${lerp(12, 0, takeHomeIn)}px)`,
+            backgroundColor: CARD_BG,
+            border: `4px solid ${WHITE}`,
+            borderRadius: 22,
+            padding: "24px 44px",
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.24,
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+            boxSizing: "border-box",
+          }}
+        >
+          Hide group labels from everyone you can, and from whoever scores whenever possible.
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end_card (9.0s silent — NO countdown ring)
+// 0.0-3.0s: Take-home line alone centered.
+// 3.0-9.0s: Lift take-home line + reveal 4-rung controlled-experiments level strip
+//           with 'High school — this level' highlighted and bottom clear above y=980
+//           for engine-added 'STEMhop  stemhop.com'.
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        dividerAccent="teal"
+        hereSuffix=" — this level"
+        headlineFontSize={48}
+        initialHeadlineY={410}
+        stripTop={236}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_lozenge_placebo,
+  s03_coach_leak,
+  s04_double_blind_recall,
+  s05_breathing_essay_setup,
+  s06_grader_question,
+  s07_viewer_hold,
+  s08_payoff_both_students,
+  s09_payoff_grader_codes,
+  s10_blind_scoring,
+  s11_close_and_limit,
+  s12_end_card,
+};

@@ -1,0 +1,3046 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { continueRender, delayRender } from "remotion";
+import {
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed role color map from input/ep-hs2/script.json (repair4)
+// =============================================================================
+const BG = "#1E2430";
+const SURFACE = "#252D3D";
+const SURFACE_DARK = "#191F2A";
+const BORDER_MUTED = "#475569";
+
+const WHITE = "#F8FAFC";
+const BLUE = "#38BDF8"; // Prevalence / how common ONLY
+const AMBER = "#F59E0B"; // Time-window indicators ONLY
+const RED = "#F43F5E"; // Disorders rated severe ONLY
+const TEAL = "#2DD4BF"; // Strictly reserved for the s10 High school EndCard rung
+const INK_MUTED = "#CBD5E1"; // Secondary labels & survey estimate sub-labels
+const INK_SUBTLE = "#94A3B8"; // Quiet attribution & scope note
+
+const TEEN_FILES = [
+  "teen_crowd_01.png",
+  "teen_crowd_02.png",
+  "teen_crowd_03.png",
+  "teen_crowd_04.png",
+  "teen_crowd_05.png",
+  "teen_crowd_06.png",
+] as const;
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 36): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Deterministic pseudo-random in [0, 1) for stable organic crowd layouts. */
+function seeded01(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+// =============================================================================
+// Runtime sprite keying & tinted-rim cache for teen_crowd_01..06.png
+// Leaves media/ untouched; flood-fills flat #29303C matte once per worker.
+// =============================================================================
+interface TeenSpriteSet {
+  neutral: HTMLCanvasElement;
+  blue: HTMLCanvasElement;
+  red: HTMLCanvasElement;
+  spotlight: HTMLCanvasElement;
+  width: number;
+  height: number;
+  aspect: number; // width / height
+}
+
+let cachedSprites: TeenSpriteSet[] | null = null;
+let spritesPromise: Promise<TeenSpriteSet[]> | null = null;
+
+function createCanvas(w: number, h: number): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+function buildSilhouetteVariant(
+  cutout: HTMLCanvasElement,
+  rimColor: string,
+  rimRadius: number,
+  tintColor: string | null,
+  tintAlpha: number
+): HTMLCanvasElement {
+  const w = cutout.width;
+  const h = cutout.height;
+  const out = createCanvas(w, h);
+  const ctx = out.getContext("2d")!;
+
+  // Solid-color silhouette mask
+  const sil = createCanvas(w, h);
+  const sctx = sil.getContext("2d")!;
+  sctx.drawImage(cutout, 0, 0);
+  sctx.globalCompositeOperation = "source-in";
+  sctx.fillStyle = rimColor;
+  sctx.fillRect(0, 0, w, h);
+
+  // Soft outer glow + crisp rim around silhouette
+  ctx.save();
+  ctx.shadowColor = rimColor;
+  ctx.shadowBlur = rimRadius * 2.4;
+  const steps = 12;
+  for (let i = 0; i < steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    ctx.drawImage(sil, Math.cos(a) * rimRadius, Math.sin(a) * rimRadius);
+  }
+  ctx.restore();
+
+  // Sharp crisp inner rim pass
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    ctx.drawImage(sil, Math.cos(a) * (rimRadius * 0.65), Math.sin(a) * (rimRadius * 0.65));
+  }
+
+  // Draw crisp human illustration on top
+  ctx.drawImage(cutout, 0, 0);
+
+  // Optional gentle semantic wash strictly inside the figure alpha
+  if (tintColor && tintAlpha > 0) {
+    const wash = createCanvas(w, h);
+    const wctx = wash.getContext("2d")!;
+    wctx.drawImage(cutout, 0, 0);
+    wctx.globalCompositeOperation = "source-in";
+    wctx.fillStyle = tintColor;
+    wctx.globalAlpha = tintAlpha;
+    wctx.fillRect(0, 0, w, h);
+    ctx.drawImage(wash, 0, 0);
+  }
+
+  return out;
+}
+
+function keyTeenImage(img: HTMLImageElement, spriteIdx: number): TeenSpriteSet {
+  // Supersampled work resolution (270 x 360 preserves crisp editorial outlines)
+  const W = 270;
+  const H = 360;
+  const work = createCanvas(W, H);
+  const wctx = work.getContext("2d", { willReadFrequently: true })!;
+  wctx.imageSmoothingEnabled = true;
+  wctx.imageSmoothingQuality = "high";
+  wctx.drawImage(img, 0, 0, W, H);
+
+  const imgData = wctx.getImageData(0, 0, W, H);
+  const d = imgData.data;
+
+  // Sample true corner matte color (nominal #29303C = 41, 48, 60)
+  const bgR = d[0];
+  const bgG = d[1];
+  const bgB = d[2];
+
+  const isBg = new Uint8Array(W * H);
+  const distAt = (idx: number) => {
+    const o = idx * 4;
+    const dr = d[o] - bgR;
+    const dg = d[o + 1] - bgG;
+    const db = d[o + 2] - bgB;
+    return Math.sqrt(dr * dr + dg * dg + db * db);
+  };
+
+  // Strict exterior BFS flood-fill from image borders so dark trousers are NEVER speckled
+  const queue = new Int32Array(W * H);
+  let head = 0;
+  let tail = 0;
+  const enqueue = (idx: number) => {
+    if (!isBg[idx]) {
+      isBg[idx] = 1;
+      queue[tail++] = idx;
+    }
+  };
+
+  for (let x = 0; x < W; x++) {
+    if (distAt(x) <= 18) enqueue(x);
+    const bIdx = (H - 1) * W + x;
+    if (distAt(bIdx) <= 18) enqueue(bIdx);
+  }
+  for (let y = 1; y < H - 1; y++) {
+    const lIdx = y * W;
+    if (distAt(lIdx) <= 18) enqueue(lIdx);
+    const rIdx = y * W + (W - 1);
+    if (distAt(rIdx) <= 18) enqueue(rIdx);
+  }
+
+  // Only teen_crowd_03.png (spriteIdx === 2, clasped hands at waist) has enclosed elbow-waist gaps;
+  // restrict interior flat-matte pocket seeds strictly to the upper-waist band (above her trousers).
+  if (spriteIdx === 2) {
+    const yMin = Math.round(H * 0.30);
+    const yMax = Math.round(H * 0.47);
+    for (let y = yMin; y < yMax; y++) {
+      for (let x = Math.round(W * 0.28); x < Math.round(W * 0.72); x++) {
+        const idx = y * W + x;
+        if (isBg[idx] || distAt(idx) > 6) continue;
+        if (
+          distAt(idx - 1) <= 8 &&
+          distAt(idx + 1) <= 8 &&
+          distAt(idx - W) <= 8 &&
+          distAt(idx + W) <= 8
+        ) {
+          enqueue(idx);
+        }
+      }
+    }
+  }
+
+  while (head < tail) {
+    const idx = queue[head++];
+    const x = idx % W;
+    const y = (idx - x) / W;
+    if (x > 0) {
+      const n = idx - 1;
+      if (!isBg[n] && distAt(n) <= 16) enqueue(n);
+    }
+    if (x < W - 1) {
+      const n = idx + 1;
+      if (!isBg[n] && distAt(n) <= 16) enqueue(n);
+    }
+    if (y > 0) {
+      const n = idx - W;
+      if (!isBg[n] && distAt(n) <= 16) enqueue(n);
+    }
+    if (y < H - 1) {
+      const n = idx + W;
+      if (!isBg[n] && distAt(n) <= 16) enqueue(n);
+    }
+  }
+
+  // Clear background alpha and gently feather 1px exterior boundary to eliminate slate fringe
+  let minX = W;
+  let maxX = 0;
+  let minY = H;
+  let maxY = 0;
+
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const idx = y * W + x;
+      const o = idx * 4;
+      if (isBg[idx]) {
+        d[o + 3] = 0;
+        continue;
+      }
+      const touchesBg =
+        (x > 0 && isBg[idx - 1]) ||
+        (x < W - 1 && isBg[idx + 1]) ||
+        (y > 0 && isBg[idx - W]) ||
+        (y < H - 1 && isBg[idx + W]);
+      if (touchesBg) {
+        const dist = distAt(idx);
+        if (dist < 38) {
+          const a = clamp((dist - 12) / 26);
+          d[o + 3] = Math.round(a * 255);
+        }
+      }
+      if (d[o + 3] > 20) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  wctx.putImageData(imgData, 0, 0);
+
+  // Tightly crop figure + generous transparent pad for crisp rim glow
+  const pad = 16;
+  const cropW = Math.max(1, maxX - minX + 1);
+  const cropH = Math.max(1, maxY - minY + 1);
+  const cw = cropW + pad * 2;
+  const ch = cropH + pad * 2;
+
+  const neutral = createCanvas(cw, ch);
+  neutral.getContext("2d")!.drawImage(work, minX, minY, cropW, cropH, pad, pad, cropW, cropH);
+
+  const blue = buildSilhouetteVariant(neutral, BLUE, 4.5, BLUE, 0.16);
+  const red = buildSilhouetteVariant(neutral, RED, 5.2, RED, 0.30);
+  const spotlight = buildSilhouetteVariant(neutral, WHITE, 6.0, WHITE, 0.12);
+
+  return {
+    neutral,
+    blue,
+    red,
+    spotlight,
+    width: cw,
+    height: ch,
+    aspect: cw / ch,
+  };
+}
+
+function loadTeenSprites(urls: string[]): Promise<TeenSpriteSet[]> {
+  if (cachedSprites) return Promise.resolve(cachedSprites);
+  if (spritesPromise) return spritesPromise;
+
+  spritesPromise = Promise.all(
+    urls.map(
+      (url, spriteIdx) =>
+        new Promise<TeenSpriteSet>((resolve, reject) => {
+          const img = new Image();
+          img.crossOrigin = "anonymous";
+          img.onload = () => {
+            try {
+              resolve(keyTeenImage(img, spriteIdx));
+            } catch (err) {
+              reject(err);
+            }
+          };
+          img.onerror = () => reject(new Error(`Failed to load ${url}`));
+          img.src = url;
+        })
+    )
+  ).then((sets) => {
+    cachedSprites = sets;
+    return sets;
+  });
+
+  return spritesPromise;
+}
+
+function useTeenSprites(): TeenSpriteSet[] | null {
+  const { mediaSrc } = useScene();
+  const [sprites, setSprites] = useState<TeenSpriteSet[] | null>(() => cachedSprites);
+
+  useEffect(() => {
+    if (cachedSprites) {
+      if (sprites !== cachedSprites) setSprites(cachedSprites);
+      return;
+    }
+    const urls = TEEN_FILES.map((f) => mediaSrc(f)).filter((u): u is string => Boolean(u));
+    if (urls.length !== TEEN_FILES.length) return;
+
+    let released = false;
+    const handle = delayRender("ep-hs2-load-teen-sprites");
+    const releaseOnce = () => {
+      if (!released) {
+        released = true;
+        continueRender(handle);
+      }
+    };
+
+    loadTeenSprites(urls)
+      .then((loaded) => {
+        setSprites(loaded);
+        requestAnimationFrame(() => releaseOnce());
+      })
+      .catch((err) => {
+        console.error("[ep-hs2] sprite load error:", err);
+        releaseOnce();
+      });
+
+    return () => {
+      releaseOnce();
+    };
+  }, [mediaSrc, sprites]);
+
+  return sprites;
+}
+
+// =============================================================================
+// Deterministic 100-Teen Crowd Model (shared across s02, s05, s06a, s06b, s07)
+// =============================================================================
+interface TeenMember {
+  id: number;
+  spriteIdx: number; // 0..5
+  flip: boolean;
+  heightVar: number; // 0.94..1.06
+  // Assembly base position (normalized x in [0,1], row in 0..4)
+  row: number;
+  col: number;
+  baseNormX: number; // 0..1 inside stage width
+  baseNormY: number; // 0..1 inside stage height
+  enterOrder: number; // 0..1 walk-in stagger
+  // Membership in illustrative s02 prevalence subset (front-center cluster)
+  s02Dist: number; // distance from front-center for flexing bracket
+  // Membership in Anxiety (~32 of 100) and Mood (~14 of 100) views
+  inAnxiety: boolean;
+  anxSlot: number; // 0..31 (-1 if not in anxiety)
+  inAnxSevere: boolean; // 8 of the 32 anxiety teens
+  anxSevereSlot: number; // 0..7
+  inMood: boolean;
+  moodSlot: number; // 0..13 (-1 if not in mood)
+  inMoodSevere: boolean; // 11 of the 14 mood teens
+  moodSevereSlot: number; // 0..10
+  isOverlapExample: boolean; // ONE recognizable teen (oat-cream crewneck teen_crowd_02) in BOTH groups
+}
+
+const CROWD_100: TeenMember[] = (() => {
+  // 5 organic staggered assembly rows summing to exactly 100 teens: 20 x 5
+  const rows = [20, 20, 20, 20, 20];
+  const raw: Omit<
+    TeenMember,
+    | "inAnxiety"
+    | "anxSlot"
+    | "inAnxSevere"
+    | "anxSevereSlot"
+    | "inMood"
+    | "moodSlot"
+    | "inMoodSevere"
+    | "moodSevereSlot"
+    | "isOverlapExample"
+  >[] = [];
+
+  let id = 0;
+  for (let r = 0; r < rows.length; r++) {
+    const count = rows[r];
+    for (let c = 0; c < count; c++) {
+      const r1 = seeded01(id * 3 + 11);
+      const r2 = seeded01(id * 5 + 23);
+      const r3 = seeded01(id * 7 + 41);
+      const r4 = seeded01(id * 11 + 59);
+      const stagger = r % 2 === 0 ? 0 : 0.018;
+      const baseNormX = clamp((c + 0.5) / count + stagger + (r1 - 0.5) * 0.022, 0.02, 0.98);
+      const baseNormY = clamp(r / (rows.length - 1) + (r2 - 0.5) * 0.045, 0, 1);
+
+      // Avoid adjacent identical silhouettes by rotating sprite index with deterministic offset
+      const spriteIdx = (c + r * 2 + (r3 > 0.65 ? 1 : 0)) % 6;
+      const flip = r4 > 0.52;
+      const heightVar = 0.95 + seeded01(id * 13 + 7) * 0.1;
+
+      // Distance from front-left-center for flexing s02 prevalence bracket
+      const dx = baseNormX - 0.34;
+      const dy = (baseNormY - 0.78) * 0.85;
+      const s02Dist = Math.hypot(dx, dy);
+
+      // Walk-in order: back rows arrive slightly earlier, organic center-out wave
+      const enterOrder = clamp(
+        (r / 5) * 0.45 + Math.abs(baseNormX - 0.5) * 0.55 + seeded01(id * 17 + 3) * 0.25,
+        0,
+        1
+      );
+
+      raw.push({
+        id,
+        spriteIdx,
+        flip,
+        heightVar,
+        row: r,
+        col: c,
+        baseNormX,
+        baseNormY,
+        enterOrder,
+        s02Dist,
+      });
+      id++;
+    }
+  }
+
+  // Pick ONE unmistakable front-row teen (oat-cream crewneck teen_crowd_02, spriteIdx === 1)
+  // to serve as the explicit "Example: in both" teen in s05 Move 4.
+  const exampleCandidate =
+    raw.find((t) => t.row === 4 && t.spriteIdx === 1 && t.col >= 8 && t.col <= 13) ?? raw[89];
+  const exampleId = exampleCandidate.id;
+  // Make sure the example teen is spriteIdx 1 (oat-cream crewneck, brightest on dark slate)
+  exampleCandidate.spriteIdx = 1;
+  exampleCandidate.flip = false;
+
+  // Select 32 Anxiety teens distributed naturally across front/mid rows (always including exampleId)
+  const anxScored = raw
+    .map((t) => ({
+      id: t.id,
+      score:
+        t.id === exampleId
+          ? -999
+          : Math.abs(t.baseNormX - 0.5) * 0.9 + (1 - t.baseNormY) * 1.15 + seeded01(t.id * 19 + 5) * 0.38,
+    }))
+    .sort((a, b) => a.score - b.score);
+  const anxIds = new Set(anxScored.slice(0, 32).map((s) => s.id));
+
+  // Order the 32 Anxiety teens into 2 clean foreground rows (16 back, 16 front),
+  // placing exampleId in the front-center-right slot (slot 24) and severe 8 in the front-center (slots 20..27).
+  const anxList = Array.from(anxIds).filter((tid) => tid !== exampleId);
+  anxList.sort((a, b) => raw[a].baseNormX - raw[b].baseNormX);
+  // Insert exampleId at slot 24 (front row, clear center-right)
+  anxList.splice(24, 0, exampleId);
+  const anxSlotMap = new Map<number, number>();
+  anxList.forEach((tid, slot) => anxSlotMap.set(tid, slot));
+
+  // 8 of the 32 Anxiety teens rated severe: compact front-center cluster (slots 20..27)
+  const anxSevereMap = new Map<number, number>();
+  for (let k = 0; k < 8; k++) {
+    anxSevereMap.set(anxList[20 + k], k);
+  }
+
+  // Select 14 Mood teens from the SAME 100-teen crowd (including exampleId for the overlap demo!)
+  const moodScored = raw
+    .map((t) => ({
+      id: t.id,
+      score:
+        t.id === exampleId
+          ? -999
+          : Math.abs(t.baseNormX - 0.52) * 0.95 + (1 - t.baseNormY) * 1.2 + seeded01(t.id * 29 + 13) * 0.42,
+    }))
+    .sort((a, b) => a.score - b.score);
+  const moodIds = new Set(moodScored.slice(0, 14).map((s) => s.id));
+
+  // Order the 14 Mood teens into 2 compact rows (3 back non-severe + 11 front severe, or 6+8)
+  // Placing the 3 non-severe mood teens in the back-left/center-top (slots 0..2) and 11 severe in front (slots 3..13),
+  // with exampleId at slot 10 (front-center-right) so it sits cleanly in the front row of BOTH views!
+  const moodList = Array.from(moodIds).filter((tid) => tid !== exampleId);
+  moodList.sort((a, b) => raw[a].baseNormX - raw[b].baseNormX);
+  moodList.splice(10, 0, exampleId);
+  const moodSlotMap = new Map<number, number>();
+  moodList.forEach((tid, slot) => moodSlotMap.set(tid, slot));
+
+  const moodSevereMap = new Map<number, number>();
+  for (let k = 0; k < 11; k++) {
+    moodSevereMap.set(moodList[3 + k], k);
+  }
+
+  return raw.map((t) => ({
+    ...t,
+    inAnxiety: anxSlotMap.has(t.id),
+    anxSlot: anxSlotMap.get(t.id) ?? -1,
+    inAnxSevere: anxSevereMap.has(t.id),
+    anxSevereSlot: anxSevereMap.get(t.id) ?? -1,
+    inMood: moodSlotMap.has(t.id),
+    moodSlot: moodSlotMap.get(t.id) ?? -1,
+    inMoodSevere: moodSevereMap.has(t.id),
+    moodSevereSlot: moodSevereMap.get(t.id) ?? -1,
+    isOverlapExample: t.id === exampleId,
+  }));
+})();
+
+/** Helper: draw one teen sprite anchored cleanly at foot center (footX, footY). */
+function drawTeen(
+  ctx: CanvasRenderingContext2D,
+  sprite: HTMLCanvasElement,
+  aspect: number,
+  footX: number,
+  footY: number,
+  height: number,
+  flip: boolean,
+  alpha: number
+) {
+  if (alpha <= 0.005 || height <= 2) return;
+  const w = height * aspect;
+  ctx.save();
+  ctx.globalAlpha = clamp(alpha);
+  ctx.translate(footX, footY);
+  if (flip) ctx.scale(-1, 1);
+  ctx.drawImage(sprite, -w / 2, -height, w, height);
+  ctx.restore();
+}
+
+/** Helper: draw a soft glowing oval floor halo beneath a stepped-forward teen group. */
+function drawFloorHalo(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  color: string,
+  fillAlpha: number,
+  strokeAlpha: number,
+  pulse = 0,
+  dashed = false
+) {
+  if (fillAlpha <= 0.004 && strokeAlpha <= 0.004) return;
+  ctx.save();
+  const rScale = 1 + pulse * 0.035;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx * rScale, ry * rScale, 0, 0, Math.PI * 2);
+  if (fillAlpha > 0.004) {
+    const grad = ctx.createRadialGradient(cx, cy, rx * 0.1, cx, cy, rx * rScale);
+    grad.addColorStop(0, color);
+    grad.addColorStop(1, "rgba(30, 36, 48, 0)");
+    ctx.globalAlpha = clamp(fillAlpha + pulse * 0.12);
+    ctx.fillStyle = grad;
+    ctx.fill();
+  }
+  if (strokeAlpha > 0.004) {
+    ctx.globalAlpha = clamp(strokeAlpha + pulse * 0.28);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3 + pulse * 2.5;
+    if (dashed) ctx.setLineDash([10, 8]);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// =============================================================================
+// Shared Two-Panel Geometry (pixel-locked across s05 Moves 4-8, s06a, s06b, s07)
+// =============================================================================
+const PANEL_Y = 174;
+const PANEL_H = 528;
+const PANEL_W = 832;
+const LEFT_PANEL_X = 104;
+const RIGHT_PANEL_X = 984;
+const LEFT_PANEL_CX = LEFT_PANEL_X + PANEL_W / 2; // 520
+const RIGHT_PANEL_CX = RIGHT_PANEL_X + PANEL_W / 2; // 1400
+
+interface TwoPanelCanvasProps {
+  /** 0..1 overall panel stage opacity */
+  opacity?: number;
+  /** 0..1 spotlight on the ONE matching teen ("Example: in both") */
+  exampleSpotlight?: number;
+  /** Uniform SKY BLUE perimeter pulse (0..1) */
+  pulseBlueAll?: number;
+  /** Separate SKY BLUE pulse on Mood group (s07 Move 5) */
+  pulseMoodBlue?: number;
+  /** Uniform SKY BLUE outline emphasize (s05 Move 7) */
+  outlineBlueUniform?: number;
+  /** 0..1 step-forward + CORAL RED reveal for Anxiety's 8 severe teens */
+  anxSevereP?: number;
+  /** 0..1 step-forward + CORAL RED reveal for Mood's 11 severe teens */
+  moodSevereP?: number;
+  /** Pulse on Anxiety red cluster / Mood red cluster */
+  pulseAnxRed?: number;
+  pulseMoodRed?: number;
+  /** White framing ring around both red clusters (s07 Move 6) */
+  frameBothRed?: number;
+  /** Highlight bracket around the 3 extra red Mood teens (s07 Move 6) */
+  extraThreeP?: number;
+}
+
+/** Compute exact pixel coordinates of a teen inside one of the two 832x528 panels. */
+function getPanelTeenPose(
+  t: TeenMember,
+  mode: "anxiety" | "mood",
+  panelX: number,
+  severeP: number
+): {
+  footX: number;
+  footY: number;
+  height: number;
+  isSelected: boolean;
+  isSevere: boolean;
+  isExtraThree: boolean;
+  zOrder: number;
+} {
+  const innerLeft = panelX + 42;
+  const innerW = PANEL_W - 84; // 748
+
+  if (mode === "anxiety") {
+    if (!t.inAnxiety) {
+      // Dimmed background crowd (68 of the 100 teens standing cleanly in 4 compact back rows)
+      const footX = innerLeft + t.baseNormX * innerW;
+      const footY = PANEL_Y + 144 + t.baseNormY * 144; // heads ~PANEL_Y+64 (y=238), feet up to y=462
+      const height = (84 + t.baseNormY * 14) * t.heightVar;
+      return {
+        footX,
+        footY,
+        height,
+        isSelected: false,
+        isSevere: false,
+        isExtraThree: false,
+        zOrder: footY,
+      };
+    }
+
+    // 32 stepped-forward Anxiety teens in 2 staggered foreground rows (16 back, 16 front)
+    const slot = t.anxSlot;
+    const isFront = slot >= 16;
+    const col = isFront ? slot - 16 : slot;
+    const rowNormX = (col + 0.5) / 16;
+    const baseFootX = panelX + 54 + rowNormX * (PANEL_W - 108) + (isFront ? 6 : -6);
+    const baseFootY = isFront ? PANEL_Y + 450 : PANEL_Y + 382;
+    const baseH = (isFront ? 122 : 112) * t.heightVar;
+
+    if (t.inAnxSevere && severeP > 0.001) {
+      const sp = easeOutCubic(clamp(severeP));
+      // 8 severe anxiety teens step a clear half-pace forward into a crisp front-center arc
+      const sCol = t.anxSevereSlot; // 0..7
+      const targetFootX = panelX + 206 + (sCol + 0.5) * ((PANEL_W - 412) / 8);
+      const targetFootY = PANEL_Y + 496;
+      const footX = lerp(baseFootX, targetFootX, sp);
+      const footY = lerp(baseFootY, targetFootY, sp);
+      const height = lerp(baseH, 132 * t.heightVar, sp);
+      return {
+        footX,
+        footY,
+        height,
+        isSelected: true,
+        isSevere: true,
+        isExtraThree: false,
+        zOrder: footY + 40,
+      };
+    }
+
+    return {
+      footX: baseFootX,
+      footY: baseFootY,
+      height: baseH,
+      isSelected: true,
+      isSevere: false,
+      isExtraThree: false,
+      zOrder: baseFootY,
+    };
+  } else {
+    // Mood view (same 100 teens, 14 stepped forward)
+    if (!t.inMood) {
+      const footX = innerLeft + t.baseNormX * innerW;
+      const footY = PANEL_Y + 144 + t.baseNormY * 144;
+      const height = (84 + t.baseNormY * 14) * t.heightVar;
+      return {
+        footX,
+        footY,
+        height,
+        isSelected: false,
+        isSevere: false,
+        isExtraThree: false,
+        zOrder: footY,
+      };
+    }
+
+    // 14 stepped-forward Mood teens: 6 back row (slots 0..5), 8 front row (slots 6..13)
+    // Clearly less than half the footprint of Anxiety's 32!
+    const slot = t.moodSlot;
+    const isBackRow = slot < 6;
+    const baseFootX = isBackRow
+      ? panelX + 244 + (slot + 0.5) * (344 / 6)
+      : panelX + 204 + (slot - 6 + 0.5) * (424 / 8);
+    const baseFootY = isBackRow ? PANEL_Y + 382 : PANEL_Y + 450;
+    const baseH = (isBackRow ? 112 : 122) * t.heightVar;
+
+    if (t.inMoodSevere && severeP > 0.001) {
+      const sp = easeOutCubic(clamp(severeP));
+      // 11 of the 14 mood teens step forward and turn CORAL RED (leaving only 3 blue behind!)
+      // Arrange the 11 in one crisp prominent front line across the panel (slots 0..10),
+      // with the rightmost 3 (slots 8, 9, 10) cleanly accented as the 3 extra severe teens!
+      const sCol = t.moodSevereSlot; // 0..10
+      const targetFootX = panelX + 124 + (sCol + 0.5) * ((PANEL_W - 248) / 11);
+      const targetFootY = PANEL_Y + 496;
+      const footX = lerp(baseFootX, targetFootX, sp);
+      const footY = lerp(baseFootY, targetFootY, sp);
+      const height = lerp(baseH, 132 * t.heightVar, sp);
+      return {
+        footX,
+        footY,
+        height,
+        isSelected: true,
+        isSevere: true,
+        isExtraThree: sCol >= 8,
+        zOrder: footY + 40,
+      };
+    }
+
+    // Non-severe 3 mood teens stay cleanly centered right behind the 11 red teens
+    const backRemainX =
+      !t.inMoodSevere && severeP > 0.001
+        ? lerp(baseFootX, panelX + 332 + (slot + 0.5) * (168 / 3), easeOutCubic(clamp(severeP)))
+        : baseFootX;
+
+    return {
+      footX: backRemainX,
+      footY: baseFootY,
+      height: baseH,
+      isSelected: true,
+      isSevere: false,
+      isExtraThree: false,
+      zOrder: baseFootY,
+    };
+  }
+}
+
+/** Renders the two side-by-side 100-teen views onto a single fast 1920x1080 canvas. */
+const TwoPanelCrowdCanvas: React.FC<TwoPanelCanvasProps> = ({
+  opacity = 1,
+  exampleSpotlight = 0,
+  pulseBlueAll = 0,
+  pulseMoodBlue = 0,
+  outlineBlueUniform = 0,
+  anxSevereP = 0,
+  moodSevereP = 0,
+  pulseAnxRed = 0,
+  pulseMoodRed = 0,
+  frameBothRed = 0,
+  extraThreeP = 0,
+}) => {
+  const sprites = useTeenSprites();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !sprites) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, FRAME.width, FRAME.height);
+    if (opacity <= 0.005) return;
+
+    ctx.save();
+    ctx.globalAlpha = clamp(opacity);
+
+    const drawSinglePanel = (
+      mode: "anxiety" | "mood",
+      panelX: number,
+      severeP: number,
+      pulseRed: number,
+      pulseBlue: number
+    ) => {
+      const cx = panelX + PANEL_W / 2;
+
+      // Clip cleanly inside panel rounded rect
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(panelX + 2, PANEL_Y + 2, PANEL_W - 4, PANEL_H - 4, 20);
+      ctx.clip();
+
+      // Subtle stage depth gradient inside panel
+      const bgGrad = ctx.createLinearGradient(0, PANEL_Y, 0, PANEL_Y + PANEL_H);
+      bgGrad.addColorStop(0, "#1B2230");
+      bgGrad.addColorStop(1, "#232C3D");
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(panelX, PANEL_Y, PANEL_W, PANEL_H);
+
+      // Compute poses for all 100 teens in this view
+      const poses = CROWD_100.map((t) => ({
+        t,
+        pose: getPanelTeenPose(t, mode, panelX, severeP),
+      }));
+
+      // 1. Draw dimmed background crowd (back-to-front)
+      const bgList = poses.filter((p) => !p.pose.isSelected).sort((a, b) => a.pose.zOrder - b.pose.zOrder);
+      for (const { t, pose } of bgList) {
+        const sp = sprites[t.spriteIdx];
+        drawTeen(ctx, sp.neutral, sp.aspect, pose.footX, pose.footY, pose.height, t.flip, 0.30);
+      }
+
+      // 2. SKY BLUE floor halo under stepped-forward group
+      const blueRx = mode === "anxiety" ? 378 : 238;
+      const blueRy = 54;
+      drawFloorHalo(
+        ctx,
+        cx,
+        PANEL_Y + 424,
+        blueRx,
+        blueRy,
+        BLUE,
+        0.20 + outlineBlueUniform * 0.08,
+        0.55 + outlineBlueUniform * 0.35,
+        Math.max(pulseBlue, outlineBlueUniform * 0.35),
+        outlineBlueUniform > 0.2
+      );
+
+      // 3. Draw SKY BLUE stepped-forward teens (non-severe or pre-reveal)
+      const blueList = poses
+        .filter((p) => p.pose.isSelected && !(p.pose.isSevere && severeP > 0.001))
+        .sort((a, b) => a.pose.zOrder - b.pose.zOrder);
+
+      for (const { t, pose } of blueList) {
+        const sp = sprites[t.spriteIdx];
+        const isSpot = t.isOverlapExample && exampleSpotlight > 0.01;
+        const dimForSpot = exampleSpotlight > 0.01 && !t.isOverlapExample ? 1 - exampleSpotlight * 0.45 : 1;
+        drawTeen(ctx, sp.blue, sp.aspect, pose.footX, pose.footY, pose.height, t.flip, dimForSpot);
+        if (isSpot) {
+          drawTeen(ctx, sp.spotlight, sp.aspect, pose.footX, pose.footY, pose.height * (1 + exampleSpotlight * 0.08), t.flip, exampleSpotlight);
+        }
+      }
+
+      // 4. CORAL RED floor halo + severe teens stepping a half-pace forward
+      if (severeP > 0.005) {
+        const sp = easeOutCubic(clamp(severeP));
+        const redRx = mode === "anxiety" ? 236 : 316;
+        drawFloorHalo(
+          ctx,
+          cx,
+          PANEL_Y + 492,
+          redRx,
+          24,
+          RED,
+          0.32 * sp,
+          0.85 * sp,
+          pulseRed
+        );
+
+        const severeList = poses
+          .filter((p) => p.pose.isSevere)
+          .sort((a, b) => a.pose.zOrder - b.pose.zOrder);
+
+        for (const { t, pose } of severeList) {
+          const s = sprites[t.spriteIdx];
+          const extraBoost = mode === "mood" && pose.isExtraThree && extraThreeP > 0.01 ? extraThreeP * 0.06 : 0;
+          const drawH = pose.height * (1 + extraBoost);
+          if (sp < 0.99) {
+            drawTeen(ctx, s.blue, s.aspect, pose.footX, pose.footY, drawH, t.flip, 1 - sp);
+          }
+          drawTeen(ctx, s.red, s.aspect, pose.footX, pose.footY, drawH, t.flip, sp);
+        }
+
+        // Soft CRISP WHITE frame around both red front groups (s07 Move 6 "both counts sit near ten")
+        if (frameBothRed > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = clamp(frameBothRed) * 0.9;
+          ctx.strokeStyle = WHITE;
+          ctx.lineWidth = 3.5;
+          ctx.setLineDash([10, 8]);
+          const boxW = mode === "anxiety" ? 456 : 624;
+          ctx.beginPath();
+          ctx.roundRect(cx - boxW / 2, PANEL_Y + 350, boxW, 158, 16);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Crisp CORAL RED highlight bracket around the 3 extra red Mood teens (slots 8, 9, 10)
+        if (mode === "mood" && extraThreeP > 0.01) {
+          const ep = easeOutCubic(clamp(extraThreeP));
+          const slotW = (PANEL_W - 248) / 11;
+          const xStart = panelX + 124 + 8 * slotW - 10;
+          const xEnd = panelX + 124 + 11 * slotW + 10;
+          ctx.save();
+          ctx.globalAlpha = ep;
+          ctx.strokeStyle = RED;
+          ctx.fillStyle = "rgba(244, 63, 94, 0.14)";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.roundRect(xStart, PANEL_Y + 348, xEnd - xStart, 160, 14);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      ctx.restore();
+    };
+
+    drawSinglePanel("anxiety", LEFT_PANEL_X, anxSevereP, pulseAnxRed, pulseBlueAll);
+    drawSinglePanel(
+      "mood",
+      RIGHT_PANEL_X,
+      moodSevereP,
+      pulseMoodRed,
+      Math.max(pulseBlueAll, pulseMoodBlue)
+    );
+
+    ctx.restore();
+  }, [
+    sprites,
+    opacity,
+    exampleSpotlight,
+    pulseBlueAll,
+    pulseMoodBlue,
+    outlineBlueUniform,
+    anxSevereP,
+    moodSevereP,
+    pulseAnxRed,
+    pulseMoodRed,
+    frameBothRed,
+    extraThreeP,
+  ]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={FRAME.width}
+      height={FRAME.height}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    />
+  );
+};
+
+// =============================================================================
+// Shared UI Chrome for Two-Panel Stage (s05 Moves 4-8, s06a, s06b, s07)
+// =============================================================================
+const TwoPanelChrome: React.FC<{
+  opacity?: number;
+  amberPulse?: number;
+  headerText?: string;
+  anxHeaderPulse?: number;
+  moodHeaderPulse?: number;
+}> = ({
+  opacity = 1,
+  amberPulse = 0,
+  headerText = "Same 100 teens: two views",
+  anxHeaderPulse = 0,
+  moodHeaderPulse = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      {/* Centered CRISP WHITE header (clear of top-right 110x110 Hex corner) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 360,
+          width: 1200,
+          top: 56,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.12,
+        }}
+      >
+        {headerText}
+      </div>
+
+      {/* Centered WARM AMBER lifetime time-window ribbon */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 690,
+          width: 540,
+          top: 112,
+          height: 48,
+          borderRadius: 999,
+          backgroundColor: "rgba(245, 158, 11, 0.16)",
+          border: `2.5px solid ${AMBER}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 36,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          lineHeight: 1.1,
+          boxSizing: "border-box",
+          boxShadow:
+            amberPulse > 0.05
+              ? `0 0 ${Math.round(24 * amberPulse)}px rgba(245, 158, 11, 0.7)`
+              : undefined,
+        }}
+      >
+        Ever by interview day
+      </div>
+
+      {/* Left panel border + SKY BLUE header */}
+      <div
+        style={{
+          position: "absolute",
+          left: LEFT_PANEL_X,
+          top: PANEL_Y,
+          width: PANEL_W,
+          height: PANEL_H,
+          borderRadius: 22,
+          border: `3px solid ${BORDER_MUTED}`,
+          boxSizing: "border-box",
+          boxShadow: "0 12px 32px rgba(0, 0, 0, 0.35)",
+        }}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: LEFT_PANEL_X + 20,
+          width: PANEL_W - 40,
+          top: PANEL_Y + 12,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: BLUE,
+          lineHeight: 1.12,
+          textShadow:
+            anxHeaderPulse > 0.05
+              ? `0 0 ${Math.round(22 * anxHeaderPulse)}px rgba(56, 189, 248, 0.85)`
+              : undefined,
+        }}
+      >
+        Anxiety: ~32 of 100
+      </div>
+
+      {/* Right panel border + SKY BLUE header */}
+      <div
+        style={{
+          position: "absolute",
+          left: RIGHT_PANEL_X,
+          top: PANEL_Y,
+          width: PANEL_W,
+          height: PANEL_H,
+          borderRadius: 22,
+          border: `3px solid ${BORDER_MUTED}`,
+          boxSizing: "border-box",
+          boxShadow: "0 12px 32px rgba(0, 0, 0, 0.35)",
+        }}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: RIGHT_PANEL_X + 20,
+          width: PANEL_W - 40,
+          top: PANEL_Y + 12,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: BLUE,
+          lineHeight: 1.12,
+          textShadow:
+            moodHeaderPulse > 0.05
+              ? `0 0 ${Math.round(22 * moodHeaderPulse)}px rgba(56, 189, 248, 0.85)`
+              : undefined,
+        }}
+      >
+        Mood: ~14 of 100
+      </div>
+    </div>
+  );
+};
+
+/** Equal-weight choice pills used across s06a, s06b, and s07 (38px crisp labels). */
+const ChoicePillsRow: React.FC<{
+  y: number;
+  leftOffset?: number;
+  opacity?: number;
+  activeChoice?: "anxiety" | "mood" | "same" | null;
+}> = ({ y, leftOffset = 350, opacity = 1, activeChoice = null }) => {
+  if (opacity <= 0.005) return null;
+  const items: { key: "anxiety" | "mood" | "same"; label: string; width: number }[] = [
+    { key: "anxiety", label: "Anxiety", width: 290 },
+    { key: "mood", label: "Mood", width: 290 },
+    { key: "same", label: "About the same", width: 400 },
+  ];
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: leftOffset,
+        top: y,
+        display: "flex",
+        gap: 28,
+        opacity,
+      }}
+    >
+      {items.map((item) => {
+        const isActive = activeChoice === item.key;
+        const bgCol = isActive ? "rgba(248, 250, 252, 0.22)" : SURFACE;
+        const itemOp = activeChoice && !isActive ? 0.42 : 1;
+
+        return (
+          <div
+            key={item.key}
+            style={{
+              width: item.width,
+              height: 74,
+              borderRadius: 999,
+              border: `3.5px solid ${WHITE}`,
+              backgroundColor: bgCol,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              opacity: itemOp,
+              boxSizing: "border-box",
+              boxShadow: isActive
+                ? "0 0 26px rgba(248, 250, 252, 0.55)"
+                : "0 6px 16px rgba(0, 0, 0, 0.26)",
+            }}
+          >
+            {item.label}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+/** Covered CORAL RED 'Severe: ?' badge directly beneath each panel. */
+const CoveredSevereBadge: React.FC<{
+  cx: number;
+  y?: number;
+  opacity?: number;
+  slideY?: number;
+}> = ({ cx, y = 720, opacity = 1, slideY = 0 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: cx - 170,
+        width: 340,
+        top: y,
+        height: 62,
+        opacity,
+        transform: `translateY(${slideY}px)`,
+        borderRadius: 16,
+        backgroundColor: "rgba(244, 63, 94, 0.16)",
+        border: `3px dashed ${RED}`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: 38,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        lineHeight: 1.1,
+        boxSizing: "border-box",
+      }}
+    >
+      Severe: ?
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (27.425s)
+// Hallway Bulletin Board Opening + Clean Poster/Title Frame (poster at 17.5s)
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const surveyTitleF = at("Teen Health Survey");
+  const comparesF = at("anxiety and mood");
+  const didMoreF = at("Did the more common");
+  const titleF = at("prevalence and severity");
+  const prevDefF = at("Prevalence is how common");
+  const sevSepF = at("This survey separately");
+  const sevPulseF = at("disorders rated severe");
+
+  const headerIn = fadeIn(frame, surveyTitleF, 10);
+  const sublineIn = fadeIn(frame, comparesF, 10);
+
+  // Clear pinned sheet completely BEFORE the opening question enters (zero text collision)
+  const cardOut = fadeOut(frame, Math.max(0, didMoreF - 12), 10);
+  const questionIn = fadeIn(frame, didMoreF, 12);
+  const titleIn = fadeIn(frame, titleF, 12);
+
+  // Semantic underlines appear strictly on their spoken definitions (AFTER clean poster at 17.5s)
+  const prevUnderlineP = easeOutCubic(progress(frame, prevDefF, 16));
+  const sevUnderlineP = easeOutCubic(progress(frame, sevSepF, 16));
+  const sevPulse = pulseWave(frame, sevPulseF, 28);
+
+  // Dim hallway softly for the opening question, then clean #1E2430 slate for the poster/title
+  const dimToQuestion = easeInOutCubic(progress(frame, Math.max(0, didMoreF - 12), 16)) * 0.86;
+  const dimToCleanPoster = easeInOutCubic(progress(frame, titleF, 12)) * 0.14;
+  const scrimOpacity = clamp(dimToQuestion + dimToCleanPoster);
+
+  // Question starts vertically centered on dimmed hallway, then glides cleanly beneath the large title
+  const questionLiftT = easeInOutCubic(progress(frame, titleF, 14));
+  const questionY = lerp(410, 488, questionLiftT);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Full-bleed hallway with hs2_student (Pose 1) on left, blank cork board on right */}
+      <Illustration
+        poses={[{ src: "hallway_student_reading.png", atFrame: 0 }]}
+        fullBleed
+        pushIn={0.015}
+        pushInRange={[0, Math.max(1, didMoreF)]}
+        pushInOrigin="35% 50%"
+      />
+
+      {/* Pinned survey sheet strictly inside cork interior (zero numerals, zero dates) */}
+      {cardOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 866,
+            top: 256,
+            width: 828,
+            height: 392,
+            opacity: cardOut,
+            backgroundColor: SURFACE,
+            border: `3px solid ${BORDER_MUTED}`,
+            borderTop: `8px solid ${WHITE}`,
+            borderRadius: 14,
+            padding: "32px 40px",
+            boxSizing: "border-box",
+            boxShadow: "0 14px 34px rgba(0, 0, 0, 0.42)",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Neutral pushpin */}
+          <div
+            style={{
+              position: "absolute",
+              top: -12,
+              left: "50%",
+              width: 18,
+              height: 18,
+              borderRadius: 9,
+              backgroundColor: INK_MUTED,
+              border: `2px solid ${SURFACE_DARK}`,
+              transform: "translateX(-50%)",
+            }}
+          />
+
+          {/* Survey sheet title strictly on cue ("U.S. Teen Health Survey") */}
+          <div
+            style={{
+              borderBottom: `2px solid ${BORDER_MUTED}`,
+              paddingBottom: 18,
+              minHeight: 62,
+              display: "flex",
+              alignItems: "center",
+            }}
+          >
+            {headerIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: headerIn,
+                  transform: `translateY(${lerp(8, 0, headerIn)}px)`,
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  letterSpacing: 0.3,
+                  lineHeight: 1.15,
+                }}
+              >
+                U.S. Teen Health Survey
+              </div>
+            ) : (
+              <div style={{ height: 18, width: "68%", borderRadius: 8, backgroundColor: INK_SUBTLE, opacity: 0.22 }} />
+            )}
+          </div>
+
+          {/* Sub-line strictly on cue ("anxiety and mood disorders") */}
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "center",
+              gap: 18,
+            }}
+          >
+            {sublineIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: sublineIn,
+                  transform: `translateY(${lerp(10, 0, sublineIn)}px)`,
+                  backgroundColor: "rgba(248, 250, 252, 0.08)",
+                  borderLeft: `6px solid ${INK_MUTED}`,
+                  borderRadius: 10,
+                  padding: "20px 26px",
+                  fontSize: 40,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.2,
+                }}
+              >
+                Anxiety and Mood Disorders
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 18, opacity: 0.22 }}>
+                <div style={{ height: 16, width: "78%", borderRadius: 8, backgroundColor: INK_SUBTLE }} />
+                <div style={{ height: 16, width: "54%", borderRadius: 8, backgroundColor: INK_SUBTLE }} />
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Soft dim scrim -> clean #1E2430 poster slate */}
+      {scrimOpacity > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: BG,
+            opacity: scrimOpacity,
+          }}
+        />
+      ) : null}
+
+      {/* Large bold CRISP WHITE title strictly on "prevalence and severity" */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 294,
+            opacity: titleIn,
+            transform: `translateY(${lerp(18, 0, titleIn)}px)`,
+            textAlign: "center",
+            fontSize: 96,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: -0.8,
+            lineHeight: 1.08,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "baseline",
+            gap: 26,
+          }}
+        >
+          <span style={{ position: "relative", display: "inline-block" }}>
+            Prevalence
+            {prevUnderlineP > 0.01 ? (
+              <span
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  bottom: -14,
+                  height: 7,
+                  width: `${Math.round(prevUnderlineP * 100)}%`,
+                  backgroundColor: BLUE,
+                  borderRadius: 4,
+                }}
+              />
+            ) : null}
+          </span>
+          <span>and</span>
+          <span style={{ position: "relative", display: "inline-block" }}>
+            Severity
+            {sevUnderlineP > 0.01 ? (
+              <span
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  bottom: -14,
+                  height: 7,
+                  width: `${Math.round(sevUnderlineP * 100)}%`,
+                  backgroundColor: RED,
+                  borderRadius: 4,
+                  boxShadow:
+                    sevPulse > 0.05
+                      ? `0 0 ${Math.round(22 * sevPulse)}px rgba(244, 63, 94, 0.85)`
+                      : undefined,
+                }}
+              />
+            ) : null}
+          </span>
+        </div>
+      ) : null}
+
+      {/* Opening question (exact wording per script.json & poster design) */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 220,
+            width: 1480,
+            top: questionY,
+            opacity: questionIn,
+            transform: `translateY(${lerp(12, 0, questionIn)}px)`,
+            textAlign: "center",
+            fontSize: 52,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.32,
+          }}
+        >
+          Did the more common disorder group also have more teens with a disorder rated severe?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_representative_survey (45.975s)
+// ONE Central Moving Picture — 100 Drawn Teens (Part 1: Source, Estimates per 100,
+// Flexing Prevalence Bracket, Lifetime Window Sweep, & Scope Note)
+// =============================================================================
+const s02_representative_survey: React.FC = () => {
+  const { frame, at } = useScene();
+  const sprites = useTeenSprites();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const yearF = at("2010");
+  const tenKF = at("about 10");
+  const hundredF = at("imagine 100");
+  const roundedF = at("rounded number");
+  const prevF = at("Prevalence is the share");
+  const setTimeF = at("over a set time");
+  const researchersF = at("Researchers used");
+  const everMetF = at("ever met");
+  const lifetimeF = at("lifetime prevalence");
+  const olderF = at("older diagnostic");
+  const noRepeatF = at("No direct repeat");
+
+  // Labels strictly on cue
+  const srcBaseIn = fadeIn(frame, yearF, 10);
+  const srcCountIn = fadeIn(frame, tenKF, 10);
+  const headerIn = fadeIn(frame, hundredF, 12);
+  const prevBracketOpacity = fadeIn(frame, prevF, 12) * fadeOut(frame, researchersF, 12);
+  const amberRibbonIn = fadeIn(frame, setTimeF, 10);
+  const isLifetimeLabel = frame >= everMetF;
+  const amberPulse = Math.max(pulseWave(frame, everMetF, 34), pulseWave(frame, lifetimeF, 34));
+  const scopeBaseIn = fadeIn(frame, olderF, 10);
+  const scopeRepeatIn = fadeIn(frame, noRepeatF, 10);
+
+  // Flexing SKY BLUE prevalence bracket width during Move 3 (teaches "general share", not a fixed count)
+  const flexPhase = clamp((frame - prevF) / Math.max(1, researchersF - prevF));
+  const flexRadius = 0.25 + Math.sin(flexPhase * Math.PI * 1.65) * 0.065; // smoothly flexes ~20..34 teens
+  const bracketLeftX = 160;
+  const bracketRightX = Math.round(lerp(660, 1010, (flexRadius - 0.185) / 0.13));
+
+  // Soft light sweep across the 100 drawn teens during Move 4 (lifetime window check)
+  const sweepP = progress(frame, everMetF, Math.max(1, olderF - everMetF - 18));
+  const roundedWaveP = progress(frame, roundedF, 72);
+
+  // Subtle calm framing settle during Move 5 so assembly breathes gently without freezing
+  const settleScale = lerp(1.0, 1.012, easeInOutCubic(progress(frame, olderF, 240)));
+
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !sprites) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, FRAME.width, FRAME.height);
+
+    // Stage geometry: 100 teens across x in [148..1772], heads from y=242, front feet at y=846
+    const stageLeft = 148;
+    const stageW = 1624;
+    const rowY = [392, 504, 616, 730, 844]; // 5 natural staggered standing rows with clean margin above credit
+    const rowH = [148, 156, 164, 172, 180];
+
+    ctx.save();
+    ctx.translate(FRAME.width / 2, 560);
+    ctx.scale(settleScale, settleScale);
+    ctx.translate(-FRAME.width / 2, -560);
+
+    // Subtle soft assembly floor shadow once framed at "imagine 100"
+    if (headerIn > 0.01) {
+      drawFloorHalo(ctx, FRAME.width / 2, 838, 810, 34, "#94A3B8", 0.08 * headerIn, 0.16 * headerIn);
+    }
+
+    // SKY BLUE floor accent beneath flexing prevalence subset in Move 3 (clean gap above bottom credit)
+    if (prevBracketOpacity > 0.01) {
+      const subCx = (bracketLeftX + bracketRightX) / 2;
+      const subRx = (bracketRightX - bracketLeftX) / 2 + 18;
+      drawFloorHalo(ctx, subCx, 836, subRx, 34, BLUE, 0.22 * prevBracketOpacity, 0.58 * prevBracketOpacity);
+    }
+
+    // Draw all 100 drawn teens back-to-front
+    const sorted = [...CROWD_100].sort((a, b) => a.baseNormY - b.baseNormY);
+    for (const t of sorted) {
+      // Smooth staggered walk-in across Move 1 (0.0s..5.8s)
+      const enterStart = t.enterOrder * 115;
+      const enterP = easeOutCubic(progress(frame, enterStart, 36));
+      if (enterP <= 0.005) continue;
+
+      const sp = sprites[t.spriteIdx];
+      const baseX = stageLeft + t.baseNormX * stageW;
+      const baseY = rowY[t.row] + (seeded01(t.id * 23 + 9) - 0.5) * 14;
+      const h = rowH[t.row] * t.heightVar;
+
+      // Subtle step-in offset from slightly left/right and slightly lower
+      const walkDx = (t.baseNormX < 0.5 ? -36 : 36) * (1 - enterP);
+      const walkDy = 18 * (1 - enterP);
+      const x = baseX + walkDx;
+      const y = baseY + walkDy;
+
+      // Exact visual match to the flexing Move 3 SKY BLUE 'Prevalence' bracket span
+      const inPrevSubset =
+        prevBracketOpacity > 0.01 && x >= bracketLeftX - 16 && x <= bracketRightX + 16;
+
+      // Gentle rounded-number highlight shimmer wave in Move 2
+      const waveDist = Math.abs(t.baseNormX - roundedWaveP * 1.15 + 0.075);
+      const waveLift = roundedWaveP > 0 && roundedWaveP < 1 ? Math.max(0, 1 - waveDist * 7) * 5 : 0;
+
+      // Soft warm light sweep across the 100 teens in Move 4 (lifetime window check)
+      const sweepDist = Math.abs(t.baseNormX - sweepP * 1.2 + 0.1);
+      const sweepLit = sweepP > 0 && sweepP < 1 ? Math.max(0, 1 - sweepDist * 5.5) : 0;
+
+      if (inPrevSubset) {
+        const blueBlend = prevBracketOpacity;
+        if (blueBlend < 0.99) {
+          drawTeen(ctx, sp.neutral, sp.aspect, x, y - waveLift, h, t.flip, enterP * (1 - blueBlend));
+        }
+        drawTeen(ctx, sp.blue, sp.aspect, x, y - waveLift - 6 * blueBlend, h * (1 + 0.03 * blueBlend), t.flip, enterP * blueBlend);
+      } else {
+        const dimOthers = prevBracketOpacity > 0.01 ? 1 - prevBracketOpacity * 0.45 : 1;
+        drawTeen(ctx, sp.neutral, sp.aspect, x, y - waveLift, h, t.flip, enterP * dimOthers);
+        if (sweepLit > 0.04) {
+          drawTeen(ctx, sp.spotlight, sp.aspect, x, y - waveLift, h, t.flip, enterP * sweepLit * 0.48);
+        }
+      }
+    }
+
+    // Subtle soft warm-amber vertical light-sweep beam gliding across the assembly in Move 4
+    if (sweepP > 0.005 && sweepP < 0.995) {
+      const beamX = lerp(stageLeft - 80, stageLeft + stageW + 80, sweepP);
+      const grad = ctx.createLinearGradient(beamX - 110, 0, beamX + 110, 0);
+      grad.addColorStop(0, "rgba(245, 158, 11, 0)");
+      grad.addColorStop(0.5, "rgba(245, 158, 11, 0.22)");
+      grad.addColorStop(1, "rgba(245, 158, 11, 0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(beamX - 110, 236, 220, 660);
+    }
+
+    ctx.restore();
+  }, [
+    sprites,
+    frame,
+    headerIn,
+    prevBracketOpacity,
+    flexRadius,
+    bracketRightX,
+    sweepP,
+    roundedWaveP,
+    settleScale,
+  ]);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* 100 individually drawn human high-school teens */}
+      <canvas
+        ref={canvasRef}
+        width={FRAME.width}
+        height={FRAME.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      />
+
+      {/* Move 2: Centered CRISP WHITE header strictly on "imagine 100" */}
+      {headerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 360,
+            width: 1200,
+            top: 56,
+            opacity: headerIn,
+            transform: `translateY(${lerp(-10, 0, headerIn)}px)`,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.12,
+          }}
+        >
+          Survey estimates per 100 teens
+        </div>
+      ) : null}
+
+      {/* Moves 3 & 4: WARM AMBER time-window ribbon ("Set time window" -> "Ever by interview day") */}
+      {amberRibbonIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 690,
+            width: 540,
+            top: 112,
+            height: 48,
+            opacity: amberRibbonIn,
+            borderRadius: 999,
+            backgroundColor: "rgba(245, 158, 11, 0.16)",
+            border: `2.5px solid ${AMBER}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.1,
+            boxSizing: "border-box",
+            boxShadow:
+              amberPulse > 0.05
+                ? `0 0 ${Math.round(24 * amberPulse)}px rgba(245, 158, 11, 0.72)`
+                : undefined,
+          }}
+        >
+          {isLifetimeLabel ? "Ever by interview day" : "Set time window"}
+        </div>
+      ) : null}
+
+      {/* Move 3: Flexing SKY BLUE share bracket ("Prevalence") strictly clear above teen heads */}
+      {prevBracketOpacity > 0.005 ? (
+        <>
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: prevBracketOpacity }}
+          >
+            <path
+              d={`M ${bracketLeftX} 232 L ${bracketLeftX} 218 L ${bracketRightX} 218 L ${bracketRightX} 232`}
+              fill="none"
+              stroke={BLUE}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: Math.round((bracketLeftX + bracketRightX) / 2 - 140),
+              width: 280,
+              top: 168,
+              opacity: prevBracketOpacity,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+              lineHeight: 1.1,
+            }}
+          >
+            Prevalence
+          </div>
+        </>
+      ) : null}
+
+      {/* Move 1: Compact bottom-left source credit strictly on "2010" and "about 10,000" */}
+      {srcBaseIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 912,
+            opacity: srcBaseIn,
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: INK_MUTED,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span>Merikangas et al. (2010), NCS-A</span>
+          {srcCountIn > 0.005 ? (
+            <span style={{ opacity: srcCountIn }}> · ~10,000 U.S. teens</span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 5: Muted-slate scope note strictly on "older diagnostic" and "No direct repeat" */}
+      {scopeBaseIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 966,
+            opacity: scopeBaseIn,
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: INK_SUBTLE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span>Older groupings</span>
+          {scopeRepeatIn > 0.005 ? (
+            <span style={{ opacity: scopeRepeatIn }}>
+              {" "}
+              · no direct repeat of lifetime and severe comparison
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3 (ID s05_severe_impairment_setup, 37.475s)
+// ONE Central Moving Picture — 100 Drawn Teens (Part 2):
+// Move 1: Anchor lifetime window on single 100-teen crowd
+// Move 2: 32 Anxiety teens step forward from single 100 ('Survey estimate: 31.9%' once)
+// Move 3: Return 32 to reset full 100, then 14 Mood teens step forward ('Survey estimate: 14.3%' once)
+// Move 4: Split into TWO side-by-side framed views of the SAME 100 teens + ONE 'Example: in both' teen
+// Moves 5-8: Uniform SKY BLUE pulse, CORAL RED criteria badge, covered 'Severe: ?' badges
+// =============================================================================
+const s05_severe_impairment_setup: React.FC = () => {
+  const { frame, at } = useScene();
+  const sprites = useTeenSprites();
+  const singleCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const everMetF = at("ever met");
+  const anx32F = at("about 32");
+  const reset100F = at("From the same 100");
+  const mood14F = at("about 14");
+  const sameTeenF = at("The same teen");
+  const bothGroupsF = at("both groups");
+  const thoseCountsF = at("Those counts");
+  const stricterF = at("stricter cutoffs");
+  const distressF = at("both distress");
+  const hiddenF = at("For now");
+
+  // Single-crowd phase (Moves 1-3) cross-fades cleanly into Two-Panel phase (Moves 4-8) at "The same teen"
+  const splitP = easeInOutCubic(progress(frame, sameTeenF, 16));
+  const singleOpacity = 1 - splitP;
+  const twoPanelOpacity = splitP;
+
+  // Move 1: Warm amber ribbon pulse
+  const amberPulse = pulseWave(frame, everMetF, 36);
+
+  // Move 2: 32 Anxiety teens step forward on "about 32", return smoothly on "From the same 100"
+  const anxStepIn = easeOutCubic(progress(frame, anx32F, 24));
+  const anxReturn = easeInOutCubic(progress(frame, reset100F, 26));
+  const anxActiveP = clamp(anxStepIn * (1 - anxReturn));
+
+  // Move 3: 14 Mood teens step forward on "about 14" from the reset full 100
+  const moodStepIn = easeOutCubic(progress(frame, mood14F, 24));
+  const moodActiveP = clamp(moodStepIn * (1 - splitP));
+
+  // One-time headers & survey estimate tags (strictly fade out so each percentage appears ONCE only)
+  const anxLabelOp = fadeIn(frame, anx32F, 10) * fadeOut(frame, reset100F, 10);
+  const moodLabelOp = fadeIn(frame, mood14F, 10) * fadeOut(frame, sameTeenF, 10);
+
+  // Move 4: ONE matching teen spotlight ("Example: in both") across both views, then cleanly fades
+  const exampleSpot =
+    fadeIn(frame, bothGroupsF, 10) * fadeOut(frame, Math.max(bothGroupsF + 14, thoseCountsF - 4), 10);
+
+  // Move 5: Uniform SKY BLUE perimeter pulse across both views
+  const pulseBlueAll = pulseWave(frame, thoseCountsF, 40);
+
+  // Move 6 & 7: CORAL RED legend badge "Rated severe by survey criteria" + uniform outline
+  const criteriaIn = fadeIn(frame, stricterF, 12);
+  const criteriaPulse = pulseWave(frame, distressF, 42);
+  const outlineBlueUniform = pulseWave(frame, distressF, 48);
+
+  // Move 8: Covered CORAL RED 'Severe: ?' badges slide beneath both views
+  const hiddenIn = fadeIn(frame, hiddenF, 12);
+  const hiddenSlideY = lerp(18, 0, easeOutCubic(progress(frame, hiddenF, 14)));
+
+  // Render Single-Stage 100 Drawn Teens (Moves 1-3)
+  useLayoutEffect(() => {
+    const canvas = singleCanvasRef.current;
+    if (!canvas || !sprites) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, FRAME.width, FRAME.height);
+    if (singleOpacity <= 0.005) return;
+
+    ctx.save();
+    ctx.globalAlpha = clamp(singleOpacity);
+
+    const stageLeft = 148;
+    const stageW = 1624;
+    const rowY = [408, 524, 642, 762, 882];
+    const rowH = [154, 162, 170, 178, 186];
+
+    // Dimmed background rows shift gently upward when a class steps forward
+    const bgPush = Math.max(anxActiveP, moodActiveP);
+    const bgRowY = [376, 456, 536, 616, 686];
+    const bgRowH = [126, 130, 134, 138, 142];
+
+    // Neutral subtle assembly floor shadow when at full 100
+    if (bgPush < 0.95) {
+      drawFloorHalo(ctx, FRAME.width / 2, 872, 810, 44, "#94A3B8", 0.08 * (1 - bgPush), 0.16 * (1 - bgPush));
+    }
+
+    // SKY BLUE floor halo for stepped-forward Anxiety (32) or Mood (14) group
+    if (anxActiveP > 0.01) {
+      drawFloorHalo(ctx, FRAME.width / 2, 878, 760, 72, BLUE, 0.24 * anxActiveP, 0.72 * anxActiveP);
+    }
+    if (moodActiveP > 0.01) {
+      drawFloorHalo(ctx, FRAME.width / 2, 878, 430, 64, BLUE, 0.24 * moodActiveP, 0.72 * moodActiveP);
+    }
+
+    // Build posed draw list for all 100 teens
+    const drawItems = CROWD_100.map((t) => {
+      const neutralX = stageLeft + t.baseNormX * stageW;
+      const neutralY = rowY[t.row] + (seeded01(t.id * 23 + 9) - 0.5) * 14;
+      const neutralH = rowH[t.row] * t.heightVar;
+
+      const pushedY = lerp(neutralY, bgRowY[t.row] + (seeded01(t.id * 23 + 9) - 0.5) * 10, bgPush);
+      const pushedH = lerp(neutralH, bgRowH[t.row] * t.heightVar, bgPush);
+
+      if (anxActiveP > 0.005 && t.inAnxiety) {
+        // 32 Anxiety teens step forward into 2 staggered centered foreground rows (16 + 16)
+        const slot = t.anxSlot;
+        const isFront = slot >= 16;
+        const col = isFront ? slot - 16 : slot;
+        const targetX = 240 + (col + 0.5) * (1440 / 16) + (isFront ? 10 : -10);
+        const targetY = isFront ? 928 : 832;
+        const targetH = (isFront ? 196 : 182) * t.heightVar;
+        return {
+          t,
+          x: lerp(neutralX, targetX, anxActiveP),
+          y: lerp(neutralY, targetY, anxActiveP),
+          h: lerp(neutralH, targetH, anxActiveP),
+          blueMix: anxActiveP,
+          alpha: 1,
+          z: lerp(neutralY, targetY + 120, anxActiveP),
+        };
+      }
+
+      if (moodActiveP > 0.005 && t.inMood) {
+        // 14 Mood teens step forward into a visibly smaller centered foreground group (6 + 8)
+        const slot = t.moodSlot;
+        const isBack = slot < 6;
+        const targetX = isBack
+          ? 650 + (slot + 0.5) * (620 / 6)
+          : 570 + (slot - 6 + 0.5) * (780 / 8);
+        const targetY = isBack ? 832 : 928;
+        const targetH = (isBack ? 182 : 196) * t.heightVar;
+        return {
+          t,
+          x: lerp(neutralX, targetX, moodActiveP),
+          y: lerp(neutralY, targetY, moodActiveP),
+          h: lerp(neutralH, targetH, moodActiveP),
+          blueMix: moodActiveP,
+          alpha: 1,
+          z: lerp(neutralY, targetY + 120, moodActiveP),
+        };
+      }
+
+      return {
+        t,
+        x: neutralX,
+        y: pushedY,
+        h: pushedH,
+        blueMix: 0,
+        alpha: lerp(1, 0.30, bgPush),
+        z: pushedY,
+      };
+    });
+
+    drawItems.sort((a, b) => a.z - b.z);
+    for (const item of drawItems) {
+      const sp = sprites[item.t.spriteIdx];
+      if (item.blueMix > 0.01) {
+        if (item.blueMix < 0.99) {
+          drawTeen(ctx, sp.neutral, sp.aspect, item.x, item.y, item.h, item.t.flip, item.alpha * (1 - item.blueMix));
+        }
+        drawTeen(ctx, sp.blue, sp.aspect, item.x, item.y, item.h, item.t.flip, item.alpha * item.blueMix);
+      } else {
+        drawTeen(ctx, sp.neutral, sp.aspect, item.x, item.y, item.h, item.t.flip, item.alpha);
+      }
+    }
+
+    ctx.restore();
+  }, [sprites, singleOpacity, anxActiveP, moodActiveP]);
+
+  // Exact foot coordinates of the ONE matching overlap example teen in BOTH side-by-side panels
+  const exampleTeen = CROWD_100.find((t) => t.isOverlapExample)!;
+  const exLeftPose = getPanelTeenPose(exampleTeen, "anxiety", LEFT_PANEL_X, 0);
+  const exRightPose = getPanelTeenPose(exampleTeen, "mood", RIGHT_PANEL_X, 0);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Moves 1-3: Single 100-teen crowd stage */}
+      {singleOpacity > 0.005 ? (
+        <>
+          <canvas
+            ref={singleCanvasRef}
+            width={FRAME.width}
+            height={FRAME.height}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          />
+
+          {/* Shared header + anchored WARM AMBER lifetime ribbon */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 360,
+              width: 1200,
+              top: 56,
+              opacity: singleOpacity,
+              textAlign: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.12,
+            }}
+          >
+            Survey estimates per 100 teens
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 690,
+              width: 540,
+              top: 112,
+              height: 48,
+              opacity: singleOpacity,
+              borderRadius: 999,
+              backgroundColor: "rgba(245, 158, 11, 0.16)",
+              border: `2.5px solid ${AMBER}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.1,
+              boxSizing: "border-box",
+              boxShadow:
+                amberPulse > 0.05
+                  ? `0 0 ${Math.round(24 * amberPulse)}px rgba(245, 158, 11, 0.75)`
+                  : undefined,
+            }}
+          >
+            Ever by interview day
+          </div>
+
+          {/* Move 2: Anxiety header + one-time 'Survey estimate: 31.9%' strictly on "about 32" */}
+          {anxLabelOp > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 260,
+                width: 1400,
+                top: 176,
+                opacity: anxLabelOp * singleOpacity,
+                display: "flex",
+                justifyContent: "center",
+                alignItems: "baseline",
+                gap: 28,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: BLUE,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Anxiety: ~32 of 100
+              </span>
+              <span
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.medium,
+                  color: INK_MUTED,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Survey estimate: 31.9%
+              </span>
+            </div>
+          ) : null}
+
+          {/* Move 3: Mood header + one-time 'Survey estimate: 14.3%' strictly on "about 14" */}
+          {moodLabelOp > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 260,
+                width: 1400,
+                top: 176,
+                opacity: moodLabelOp * singleOpacity,
+                display: "flex",
+                justifyContent: "center",
+                alignItems: "baseline",
+                gap: 28,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: BLUE,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Mood: ~14 of 100
+              </span>
+              <span
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.medium,
+                  color: INK_MUTED,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Survey estimate: 14.3%
+              </span>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {/* Moves 4-8: Two side-by-side framed views of the SAME 100 drawn teens */}
+      {twoPanelOpacity > 0.005 ? (
+        <>
+          <TwoPanelCrowdCanvas
+            opacity={twoPanelOpacity}
+            exampleSpotlight={exampleSpot}
+            pulseBlueAll={pulseBlueAll}
+            outlineBlueUniform={outlineBlueUniform}
+          />
+          <TwoPanelChrome opacity={twoPanelOpacity} />
+
+          {/* Move 4: Clean 'Example: in both' callout beneath each view pointing to the ONE matching teen */}
+          {exampleSpot > 0.005 ? (
+            <>
+              <svg
+                width={FRAME.width}
+                height={FRAME.height}
+                viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+                style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: exampleSpot }}
+              >
+                {/* Left pointer */}
+                <line
+                  x1={exLeftPose.footX}
+                  y1={exLeftPose.footY + 6}
+                  x2={exLeftPose.footX}
+                  y2={722}
+                  stroke={WHITE}
+                  strokeWidth={3.5}
+                  strokeLinecap="round"
+                />
+                <circle cx={exLeftPose.footX} cy={exLeftPose.footY + 4} r={6} fill={WHITE} />
+                {/* Right pointer */}
+                <line
+                  x1={exRightPose.footX}
+                  y1={exRightPose.footY + 6}
+                  x2={exRightPose.footX}
+                  y2={722}
+                  stroke={WHITE}
+                  strokeWidth={3.5}
+                  strokeLinecap="round"
+                />
+                <circle cx={exRightPose.footX} cy={exRightPose.footY + 4} r={6} fill={WHITE} />
+              </svg>
+
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: Math.round(exLeftPose.footX - 165),
+                  width: 330,
+                  top: 724,
+                  height: 56,
+                  opacity: exampleSpot,
+                  borderRadius: 999,
+                  backgroundColor: SURFACE_DARK,
+                  border: `3px solid ${WHITE}`,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.1,
+                  boxSizing: "border-box",
+                }}
+              >
+                Example: in both
+              </div>
+
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: Math.round(exRightPose.footX - 165),
+                  width: 330,
+                  top: 724,
+                  height: 56,
+                  opacity: exampleSpot,
+                  borderRadius: 999,
+                  backgroundColor: SURFACE_DARK,
+                  border: `3px solid ${WHITE}`,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.1,
+                  boxSizing: "border-box",
+                }}
+              >
+                Example: in both
+              </div>
+            </>
+          ) : null}
+
+          {/* Move 8: Two equal covered CORAL RED 'Severe: ?' badges directly beneath both views */}
+          <CoveredSevereBadge cx={LEFT_PANEL_CX} y={722} opacity={hiddenIn} slideY={hiddenSlideY} />
+          <CoveredSevereBadge cx={RIGHT_PANEL_CX} y={722} opacity={hiddenIn} slideY={hiddenSlideY} />
+
+          {/* Moves 6-7: Crisp CORAL RED legend badge along lower band */}
+          {criteriaIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 610,
+                width: 700,
+                top: 836,
+                height: 66,
+                opacity: criteriaIn,
+                borderRadius: 999,
+                backgroundColor: "rgba(244, 63, 94, 0.16)",
+                border: `3.5px solid ${RED}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 16,
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.1,
+                boxSizing: "border-box",
+                boxShadow:
+                  criteriaPulse > 0.05
+                    ? `0 0 ${Math.round(30 * criteriaPulse)}px rgba(244, 63, 94, 0.85)`
+                    : "0 8px 22px rgba(0, 0, 0, 0.3)",
+              }}
+            >
+              <span
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 11,
+                  backgroundColor: RED,
+                  display: "inline-block",
+                  flexShrink: 0,
+                }}
+              />
+              <span>Rated severe by survey criteria</span>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4 (ID s06a_hold_prompt, 9.35s)
+// Viewer Prediction Prompt — Two Views + Covered Severe Badges + Question + Pills + Primed Ring
+// =============================================================================
+const s06a_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const questionF = at("Out of the same");
+  const pillsF = at("Pick anxiety");
+
+  const questionIn = fadeIn(frame, questionF, 12);
+  const pillsIn = fadeIn(frame, pillsF, 12);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Pixel-locked two side-by-side views of the same 100 drawn teens */}
+      <TwoPanelCrowdCanvas opacity={1} />
+      <TwoPanelChrome opacity={1} />
+      <CoveredSevereBadge cx={LEFT_PANEL_CX} y={722} opacity={1} />
+      <CoveredSevereBadge cx={RIGHT_PANEL_CX} y={722} opacity={1} />
+
+      {/* Move 1: Crisp CRISP WHITE prediction question centered below views */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 160,
+            width: 1600,
+            top: 804,
+            opacity: questionIn,
+            transform: `translateY(${lerp(8, 0, questionIn)}px)`,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.24,
+          }}
+        >
+          Out of the same hundred teens, which group has more with a disorder rated severe?
+        </div>
+      ) : null}
+
+      {/* Move 2: Three equal-weight CRISP WHITE choice pills + primed unnumbered ring at 12 o'clock */}
+      <ChoicePillsRow y={922} leftOffset={350} opacity={pillsIn} />
+
+      {pillsIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1432,
+            top: 922,
+            width: 74,
+            height: 74,
+            opacity: pillsIn,
+          }}
+        >
+          <svg width={74} height={74} viewBox="0 0 74 74">
+            <circle
+              cx={37}
+              cy={37}
+              r={30}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.24)"
+              strokeWidth={6}
+            />
+            <circle cx={37} cy={7} r={4.5} fill={WHITE} />
+          </svg>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5 (ID s06b_hold_silent, 7.0s silent)
+// 100% STILL views, badges, question & pills + smooth 7.0s unnumbered ring sweep
+// =============================================================================
+const s06b_hold_silent: React.FC = () => {
+  const { frame, durationInFrames } = useScene();
+
+  const sweep = clamp(frame / Math.max(1, durationInFrames - 1));
+  const r = 30;
+  const circ = 2 * Math.PI * r;
+  const dashOffset = circ * (1 - sweep);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Pixel-locked identical state from s06a (100% STILL, zero hints) */}
+      <TwoPanelCrowdCanvas opacity={1} />
+      <TwoPanelChrome opacity={1} />
+      <CoveredSevereBadge cx={LEFT_PANEL_CX} y={722} opacity={1} />
+      <CoveredSevereBadge cx={RIGHT_PANEL_CX} y={722} opacity={1} />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 160,
+          width: 1600,
+          top: 804,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          color: WHITE,
+          lineHeight: 1.24,
+        }}
+      >
+        Out of the same hundred teens, which group has more with a disorder rated severe?
+      </div>
+
+      <ChoicePillsRow y={922} leftOffset={350} opacity={1} />
+
+      {/* Smooth 7.0-second unnumbered CRISP WHITE circular countdown progress ring */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1432,
+          top: 922,
+          width: 74,
+          height: 74,
+        }}
+      >
+        <svg width={74} height={74} viewBox="0 0 74 74">
+          <circle
+            cx={37}
+            cy={37}
+            r={r}
+            fill="none"
+            stroke="rgba(248, 250, 252, 0.24)"
+            strokeWidth={6}
+          />
+          <circle
+            cx={37}
+            cy={37}
+            r={r}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeDasharray={circ}
+            strokeDashoffset={dashOffset}
+            transform="rotate(-90 37 37)"
+          />
+        </svg>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6 (ID s07_hold_payoff, 38.55s)
+// Severe Reveal (~8 vs ~11 drawn teens turn CORAL RED) + Conditional Pill Feedback
+// =============================================================================
+const s07_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const anx8F = at("About eight");
+  const mood11F = at("About 11");
+  const mostMoodF = at("Most of the mood");
+  const smallerAnxF = at("smaller share");
+  const pickedAnxF = at("If you picked anxiety");
+  const twiceBigF = at("more than twice");
+  const fewerAnxF = at("fewer of its");
+  const pickedMoodF = at("If you picked mood");
+  const moreTeensF = at("more teens");
+  const moodSmallF = at("its group is smaller");
+  const pickedSameF = at("If you picked about the same");
+  const bothCountsF = at("both counts");
+  const threeMoreF = at("about three more");
+
+  // Uncover left ('Severe: ~8 of 100') then right ('Severe: ~11 of 100') strictly on cue
+  const anxSevereP = progress(frame, anx8F, 26);
+  const moodSevereP = progress(frame, mood11F, 26);
+  const leftCoverOp = fadeOut(frame, anx8F, 8);
+  const rightCoverOp = fadeOut(frame, Math.max(0, mood11F - 4), 8);
+  const anxSevereBadgeIn = fadeIn(frame, anx8F + 4, 10);
+  const moodSevereBadgeIn = fadeIn(frame, mood11F + 4, 10);
+
+  // One-time survey estimate tags ('8.3%', '11.2%'): shown cleanly on reveal, gently fade out at Move 4
+  const estAnxOp = fadeIn(frame, anx8F + 8, 10) * fadeOut(frame, pickedAnxF, 12);
+  const estMoodOp = fadeIn(frame, mood11F + 8, 10) * fadeOut(frame, pickedAnxF, 12);
+
+  // Uniform CRISP WHITE conditional choice-pill focus across Moves 4, 5, 6
+  let activeChoice: "anxiety" | "mood" | "same" | null = null;
+  if (frame >= pickedAnxF && frame < pickedMoodF) {
+    activeChoice = "anxiety";
+  } else if (frame >= pickedMoodF && frame < pickedSameF) {
+    activeChoice = "mood";
+  } else if (frame >= pickedSameF) {
+    activeChoice = "same";
+  }
+
+  // Targeted pulses in sync with narration
+  const pulseMoodRed = Math.max(
+    pulseWave(frame, mostMoodF, 42),
+    pulseWave(frame, fewerAnxF, 36),
+    pulseWave(frame, moreTeensF, 42)
+  );
+  const pulseAnxRed = Math.max(
+    pulseWave(frame, smallerAnxF, 42),
+    pulseWave(frame, fewerAnxF, 36),
+    pulseWave(frame, moreTeensF, 36)
+  );
+  const pulseBlueAll = pulseWave(frame, twiceBigF, 42);
+  const pulseMoodBlue = pulseWave(frame, moodSmallF, 40);
+
+  // Move 6: Frame both red groups ("both counts sit near ten" — zero '10' numeral!), then highlight 3 extra Mood teens
+  const frameBothRed =
+    fadeIn(frame, bothCountsF, 10) * fadeOut(frame, Math.max(bothCountsF + 12, threeMoreF - 6), 10);
+  const extraThreeP = progress(frame, threeMoreF, 16);
+  const extraThreeOp = fadeIn(frame, threeMoreF, 10);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Pixel-locked two views of the same 100 drawn teens with CORAL RED severe step-forward */}
+      <TwoPanelCrowdCanvas
+        opacity={1}
+        anxSevereP={anxSevereP}
+        moodSevereP={moodSevereP}
+        pulseAnxRed={pulseAnxRed}
+        pulseMoodRed={pulseMoodRed}
+        pulseBlueAll={pulseBlueAll}
+        pulseMoodBlue={pulseMoodBlue}
+        frameBothRed={frameBothRed}
+        extraThreeP={extraThreeP}
+      />
+      <TwoPanelChrome
+        opacity={1}
+        anxHeaderPulse={pulseBlueAll}
+        moodHeaderPulse={Math.max(pulseBlueAll, pulseMoodBlue)}
+      />
+
+      {/* Left covered -> uncovered CORAL RED 'Severe: ~8 of 100' + one-time 'Survey estimate: 8.3%' */}
+      <CoveredSevereBadge cx={LEFT_PANEL_CX} y={718} opacity={leftCoverOp} />
+      {anxSevereBadgeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: LEFT_PANEL_X,
+            width: PANEL_W,
+            top: 718,
+            height: 62,
+            opacity: anxSevereBadgeIn,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 20,
+          }}
+        >
+          <div
+            style={{
+              height: 60,
+              padding: "0 26px",
+              borderRadius: 16,
+              backgroundColor: "rgba(244, 63, 94, 0.20)",
+              border: `3px solid ${RED}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+              boxShadow:
+                pulseAnxRed > 0.05
+                  ? `0 0 ${Math.round(24 * pulseAnxRed)}px rgba(244, 63, 94, 0.8)`
+                  : undefined,
+            }}
+          >
+            Severe: ~8 of 100
+          </div>
+          {estAnxOp > 0.005 ? (
+            <div
+              style={{
+                opacity: estAnxOp,
+                fontSize: 36,
+                fontWeight: FONT.weight.medium,
+                color: INK_MUTED,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Survey estimate: 8.3%
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Right covered -> uncovered CORAL RED 'Severe: ~11 of 100' + one-time 'Survey estimate: 11.2%' */}
+      <CoveredSevereBadge cx={RIGHT_PANEL_CX} y={718} opacity={rightCoverOp} />
+      {moodSevereBadgeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: RIGHT_PANEL_X,
+            width: PANEL_W,
+            top: 718,
+            height: 62,
+            opacity: moodSevereBadgeIn,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 20,
+          }}
+        >
+          <div
+            style={{
+              height: 60,
+              padding: "0 26px",
+              borderRadius: 16,
+              backgroundColor: "rgba(244, 63, 94, 0.20)",
+              border: `3px solid ${RED}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+              boxShadow:
+                pulseMoodRed > 0.05
+                  ? `0 0 ${Math.round(26 * pulseMoodRed)}px rgba(244, 63, 94, 0.85)`
+                  : undefined,
+            }}
+          >
+            Severe: ~11 of 100
+          </div>
+          {estMoodOp > 0.005 ? (
+            <div
+              style={{
+                opacity: estMoodOp,
+                fontSize: 36,
+                fontWeight: FONT.weight.medium,
+                color: INK_MUTED,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Survey estimate: 11.2%
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 6: Crisp CORAL RED 'About 3 more per 100' tag cleanly under the right panel's 3 extra red teens */}
+      {extraThreeOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: RIGHT_PANEL_CX - 210,
+            width: 420,
+            top: 790,
+            height: 54,
+            opacity: extraThreeOp,
+            transform: `translateY(${lerp(8, 0, extraThreeOp)}px)`,
+            borderRadius: 999,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${RED}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: RED,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+            boxShadow: "0 0 22px rgba(244, 63, 94, 0.45)",
+          }}
+        >
+          About 3 more per 100
+        </div>
+      ) : null}
+
+      {/* Choice pills cleanly visible along lower band */}
+      <ChoicePillsRow y={864} leftOffset={442} opacity={1} activeChoice={activeChoice} />
+
+      {/* Compact bottom-left source credit (no year numeral) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 966,
+          fontSize: 36,
+          fontWeight: FONT.weight.medium,
+          color: INK_SUBTLE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Merikangas et al., NCS-A
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Mini Drawn-Teen Cluster Canvas for s09 Corkboard Visual Mini-Panels (ZERO numerals)
+// =============================================================================
+const MiniClusterCanvas: React.FC<{
+  leftCount: number;
+  rightCount: number;
+  variant: "blue" | "red";
+  width: number;
+  height: number;
+}> = ({ leftCount, rightCount, variant, width, height }) => {
+  const sprites = useTeenSprites();
+  const ref = useRef<HTMLCanvasElement | null>(null);
+
+  useLayoutEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || !sprites) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, width, height);
+
+    const color = variant === "blue" ? BLUE : RED;
+
+    const drawMiniGroup = (cx: number, count: number, seedOffset: number) => {
+      const isLarge = count >= 6;
+      const haloRx = isLarge ? 84 : 50;
+      drawFloorHalo(ctx, cx, height - 22, haloRx, 14, color, 0.24, 0.72);
+
+      // Arrange in 2 staggered rows when count >= 6, or 1 neat staggered row when count <= 4
+      const items: { idx: number; x: number; y: number; h: number; flip: boolean }[] = [];
+      if (count >= 6) {
+        const backN = Math.floor(count / 2);
+        const frontN = count - backN;
+        const backSpan = Math.min(132, backN * 34);
+        const frontSpan = Math.min(148, frontN * 36);
+        for (let i = 0; i < backN; i++) {
+          items.push({
+            idx: (i + seedOffset) % 6,
+            x: cx - backSpan / 2 + ((i + 0.5) / backN) * backSpan,
+            y: height - 56,
+            h: 118,
+            flip: i % 2 === 1,
+          });
+        }
+        for (let i = 0; i < frontN; i++) {
+          items.push({
+            idx: (i + backN + seedOffset) % 6,
+            x: cx - frontSpan / 2 + ((i + 0.5) / frontN) * frontSpan,
+            y: height - 18,
+            h: 128,
+            flip: i % 2 === 0,
+          });
+        }
+      } else {
+        const span = Math.min(82, count * 28);
+        for (let i = 0; i < count; i++) {
+          items.push({
+            idx: (i + seedOffset + 1) % 6,
+            x: cx - span / 2 + ((i + 0.5) / count) * span,
+            y: height - 22 - (i % 2) * 16,
+            h: 122,
+            flip: i % 2 === 1,
+          });
+        }
+      }
+
+      items.sort((a, b) => a.y - b.y);
+      for (const it of items) {
+        const sp = sprites[it.idx];
+        const img = variant === "blue" ? sp.blue : sp.red;
+        drawTeen(ctx, img, sp.aspect, it.x, it.y, it.h, it.flip, 1);
+      }
+    };
+
+    drawMiniGroup(width * 0.27, leftCount, 0);
+    drawMiniGroup(width * 0.73, rightCount, 3);
+  }, [sprites, leftCount, rightCount, variant, width, height]);
+
+  return (
+    <canvas
+      ref={ref}
+      width={width}
+      height={height}
+      style={{ display: "block", width, height }}
+    />
+  );
+};
+
+// =============================================================================
+// Scene 7 (ID s09_return_and_close, 17.05s)
+// Return to Hallway Bulletin Board — Neutral 'Answer: No' Stamp + Two Visual
+// Drawn-Teen Mini-Panels Sliding Apart (ZERO numerals, NOT a text list)
+// =============================================================================
+const s09_return_and_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const answerNoF = at("answer is no");
+  const prevPanelF = at("Anxiety disorders");
+  const sevPanelF = at("more teens");
+  const separateF = at("Read how common");
+
+  const answerNoIn = fadeIn(frame, answerNoF, 10);
+  const singleCardOut = fadeOut(frame, Math.max(0, prevPanelF - 8), 7);
+  const leftPanelIn = fadeIn(frame, prevPanelF, 10);
+  const rightPanelIn = fadeIn(frame, sevPanelF, 10);
+  const separateP = easeInOutCubic(progress(frame, separateF, 20));
+  const outlineIn = fadeIn(frame, separateF, 12);
+
+  // Slide the two visual mini-panels slightly apart on Move 3 to open clear cork space between them
+  const slideOffset = lerp(0, 18, separateP);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Full-bleed hallway with hs2_student (Pose 2: calm & attentive, zero looping motion) */}
+      <Illustration
+        poses={[{ src: "hallway_student_attentive.png", atFrame: 0 }]}
+        fullBleed
+        pushIn={0.014}
+        pushInOrigin="35% 50%"
+      />
+
+      {/* Move 1: Pinned 'U.S. Teen Health Survey' sheet + neutral CRISP WHITE 'Answer: No' stamp */}
+      {singleCardOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 866,
+            top: 256,
+            width: 828,
+            height: 392,
+            opacity: singleCardOut,
+            backgroundColor: SURFACE,
+            border: `3px solid ${BORDER_MUTED}`,
+            borderTop: `8px solid ${WHITE}`,
+            borderRadius: 14,
+            padding: "30px 40px",
+            boxSizing: "border-box",
+            boxShadow: "0 14px 34px rgba(0, 0, 0, 0.42)",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Neutral pushpin */}
+          <div
+            style={{
+              position: "absolute",
+              top: -12,
+              left: "50%",
+              width: 18,
+              height: 18,
+              borderRadius: 9,
+              backgroundColor: INK_MUTED,
+              border: `2px solid ${SURFACE_DARK}`,
+              transform: "translateX(-50%)",
+            }}
+          />
+
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              borderBottom: `2px solid ${BORDER_MUTED}`,
+              paddingBottom: 16,
+              lineHeight: 1.15,
+            }}
+          >
+            U.S. Teen Health Survey
+          </div>
+
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: INK_MUTED,
+              lineHeight: 1.2,
+            }}
+          >
+            Anxiety and Mood Disorders
+          </div>
+
+          {/* Neutral dark-slate CRISP WHITE-bordered 'Answer: No' stamp (NEVER CORAL RED) */}
+          <div style={{ minHeight: 74, display: "flex", alignItems: "center" }}>
+            {answerNoIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: answerNoIn,
+                  transform: `scale(${lerp(1.08, 1, answerNoIn)})`,
+                  backgroundColor: SURFACE_DARK,
+                  border: `4px solid ${WHITE}`,
+                  borderRadius: 14,
+                  padding: "10px 32px",
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.1,
+                  boxShadow: "0 8px 24px rgba(0, 0, 0, 0.4)",
+                }}
+              >
+                Answer: No
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Moves 2 & 3: Two separated visual drawn-teen mini-panels inside corkboard frame (ZERO numerals) */}
+      {leftPanelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: Math.round(850 - slideOffset),
+            top: 252,
+            width: 416,
+            height: 404,
+            opacity: leftPanelIn,
+            backgroundColor: BG,
+            border: `3.5px solid ${outlineIn > 0.1 ? WHITE : BLUE}`,
+            borderTop: `8px solid ${BLUE}`,
+            borderRadius: 16,
+            padding: "18px 14px 16px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+            boxShadow:
+              outlineIn > 0.05
+                ? `0 0 ${Math.round(28 * outlineIn)}px rgba(248, 250, 252, 0.55), 0 12px 28px rgba(0, 0, 0, 0.45)`
+                : "0 12px 28px rgba(0, 0, 0, 0.45)",
+          }}
+        >
+          {/* Pushpin */}
+          <div
+            style={{
+              position: "absolute",
+              top: -13,
+              left: "50%",
+              width: 18,
+              height: 18,
+              borderRadius: 9,
+              backgroundColor: INK_MUTED,
+              border: `2px solid ${SURFACE_DARK}`,
+              transform: "translateX(-50%)",
+            }}
+          />
+
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+              lineHeight: 1.15,
+              textAlign: "center",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Lifetime prevalence
+          </div>
+
+          {/* Larger Anxiety SKY BLUE teen cluster beside smaller Mood cluster */}
+          <MiniClusterCanvas leftCount={8} rightCount={3} variant="blue" width={384} height={224} />
+
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              justifyContent: "space-around",
+              alignItems: "center",
+            }}
+          >
+            <span
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.1,
+              }}
+            >
+              Anxiety
+            </span>
+            <span
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.semibold,
+                color: INK_MUTED,
+                lineHeight: 1.1,
+              }}
+            >
+              Mood
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {rightPanelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: Math.round(1294 + slideOffset),
+            top: 252,
+            width: 416,
+            height: 404,
+            opacity: rightPanelIn,
+            backgroundColor: BG,
+            border: `3.5px solid ${outlineIn > 0.1 ? WHITE : RED}`,
+            borderTop: `8px solid ${RED}`,
+            borderRadius: 16,
+            padding: "18px 14px 16px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+            boxShadow:
+              outlineIn > 0.05
+                ? `0 0 ${Math.round(28 * outlineIn)}px rgba(248, 250, 252, 0.55), 0 12px 28px rgba(0, 0, 0, 0.45)`
+                : "0 12px 28px rgba(0, 0, 0, 0.45)",
+          }}
+        >
+          {/* Pushpin */}
+          <div
+            style={{
+              position: "absolute",
+              top: -13,
+              left: "50%",
+              width: 18,
+              height: 18,
+              borderRadius: 9,
+              backgroundColor: INK_MUTED,
+              border: `2px solid ${SURFACE_DARK}`,
+              transform: "translateX(-50%)",
+            }}
+          />
+
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: RED,
+              lineHeight: 1.15,
+              textAlign: "center",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Disorders rated severe
+          </div>
+
+          {/* Reversed CORAL RED teen cluster: smaller Anxiety beside larger Mood */}
+          <MiniClusterCanvas leftCount={3} rightCount={7} variant="red" width={384} height={224} />
+
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              justifyContent: "space-around",
+              alignItems: "center",
+            }}
+          >
+            <span
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.semibold,
+                color: INK_MUTED,
+                lineHeight: 1.1,
+              }}
+            >
+              Anxiety
+            </span>
+            <span
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.1,
+              }}
+            >
+              Mood
+            </span>
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8 (ID s10_end_card, 9.0s silent)
+// Shared STEMhop EndCard: 3.0s take-home line alone, then 6.0s 4-rung strip
+// =============================================================================
+const s10_end_card: React.FC = () => {
+  const { timeline } = useScene();
+  return (
+    <SceneFrame background={BG}>
+      <EndCard
+        endLine={timeline.endLine}
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={48}
+        headlineMaxWidth={1280}
+        initialHeadlineY={416}
+        stripTop={212}
+        hereBadge={true}
+        colonBeforeBadge={true}
+        hereFontSize={38}
+        otherFontSize={36}
+        otherRowOpacity={0.8}
+        otherLabelMuted={true}
+        rowPadding="15px 38px 15px 34px"
+        rowGap={14}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_representative_survey,
+  s05_severe_impairment_setup,
+  s06a_hold_prompt,
+  s06b_hold_silent,
+  s07_hold_payoff,
+  s09_return_and_close,
+  s10_end_card,
+};

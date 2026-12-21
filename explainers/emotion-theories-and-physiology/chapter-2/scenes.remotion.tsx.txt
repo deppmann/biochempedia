@@ -1,0 +1,2955 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import deskCutoutUrl from "./col_adult_study_desk_cutout.png";
+
+/** Fixed role color map from input/fe-col/script.json */
+const CANVAS_BG = "#10141A";
+const SURFACE = "#18202B";
+const SURFACE_DARK = "#131922";
+const BORDER_SUBTLE = "#2B3648";
+const WHITE = "#F8FAFC";
+const AMBER = "#F59E0B";
+const SKY = "#38BDF8";
+const CORAL = "#F87171";
+const SLATE = "#94A3B8";
+
+const SIX_WORDS = [
+  "anger",
+  "fear",
+  "disgust",
+  "sadness",
+  "happiness",
+  "surprise",
+] as const;
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 28): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Soft bottom-edge dissolve so chest-up portraits melt cleanly into #10141A with no hard edge. */
+const PORTRAIT_SOFT_BOTTOM: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)",
+  maskImage:
+    "linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%)",
+};
+
+/**
+ * Renders the single cast person (col_adult_scowl.png or col_adult_other_angry.png, 1312x1199 RGBA)
+ * centered inside a clean box with optional soft bottom edge dissolve and calm push-in.
+ */
+const PortraitSprite: React.FC<{
+  src: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  scale?: number;
+  softBottom?: boolean;
+}> = ({
+  src,
+  x,
+  y,
+  width,
+  height,
+  opacity = 1,
+  scale = 1,
+  softBottom = true,
+}) => {
+  const { mediaSrc } = useScene();
+  const url = mediaSrc(src);
+  if (!url || opacity <= 0.005) return null;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        overflow: "hidden",
+        pointerEvents: "none",
+        ...(softBottom ? PORTRAIT_SOFT_BOTTOM : undefined),
+      }}
+    >
+      <Img
+        src={url}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          objectPosition: "center bottom",
+          transform: scale !== 1 ? `scale(${scale})` : undefined,
+          transformOrigin: "50% 42%",
+        }}
+      />
+    </div>
+  );
+};
+
+/**
+ * Clean sky-blue open blank response line (no label, no hints, no list).
+ * Used identically across s02, s03, and echoed inside s05 and s08.
+ */
+const OpenBlankLine: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  showCaret?: boolean;
+  glow?: number;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  enterAtFrame = 0,
+  animateEnter = true,
+  showCaret = true,
+  glow = 0,
+  opacity = 1,
+}) => {
+  const { frame } = useScene();
+  const drawT = animateEnter
+    ? easeOutCubic(progress(frame, enterAtFrame, 14))
+    : 1;
+  const eff = drawT * opacity;
+  if (eff <= 0.005) return null;
+
+  // Gentle calm breathing caret (~0.75 Hz) so holds feel alive without flashing
+  const caretAlpha = showCaret
+    ? (0.45 + 0.45 * Math.sin(frame * 0.14)) * eff
+    : 0;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y - 48,
+        width,
+        height: 60,
+        opacity: eff,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Subtle open response tray */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          bottom: 4,
+          width: `${Math.round(drawT * 100)}%`,
+          height: 5,
+          borderRadius: 3,
+          backgroundColor: SKY,
+          boxShadow:
+            glow > 0.02
+              ? `0 0 ${Math.round(28 * glow)}px ${SKY}`
+              : "0 0 14px rgba(56, 189, 248, 0.35)",
+        }}
+      />
+      {showCaret ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 10,
+            bottom: 18,
+            width: 4,
+            height: 36,
+            borderRadius: 2,
+            backgroundColor: SKY,
+            opacity: caretAlpha,
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Six identically styled amber-bordered word chips in 2 neat rows of 3.
+ * Used identically across s04a_six_words_prompt and s04b_hold2_pick.
+ */
+const SixWordGrid: React.FC<{
+  enterFrames?: number[];
+  animateEnter?: boolean;
+}> = ({ enterFrames, animateEnter = true }) => {
+  const { frame } = useScene();
+  const chipW = 380;
+  const chipH = 112;
+  const gapX = 36;
+  const gapY = 30;
+  const totalW = chipW * 3 + gapX * 2; // 1212
+  const startX = Math.round((FRAME.width - totalW) / 2); // 354
+  const startY = 668;
+
+  return (
+    <>
+      {SIX_WORDS.map((word, idx) => {
+        const col = idx % 3;
+        const row = Math.floor(idx / 3);
+        const cx = startX + col * (chipW + gapX);
+        const cy = startY + row * (chipH + gapY);
+        const ef = enterFrames?.[idx] ?? 0;
+        const t = animateEnter ? easeOutCubic(progress(frame, ef, 10)) : 1;
+        if (t <= 0.005) return null;
+
+        return (
+          <div
+            key={word}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: cx,
+              top: cy,
+              width: chipW,
+              height: chipH,
+              opacity: t,
+              transform: animateEnter
+                ? `translateY(${lerp(22, 0, t)}px)`
+                : undefined,
+              backgroundColor: SURFACE,
+              backgroundImage:
+                "linear-gradient(180deg, rgba(245, 158, 11, 0.12) 0%, rgba(245, 158, 11, 0.04) 100%)",
+              border: `3px solid ${AMBER}`,
+              borderRadius: 18,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: 0.3,
+              boxShadow: "0 10px 26px rgba(0, 0, 0, 0.35)",
+              boxSizing: "border-box",
+            }}
+          >
+            {word}
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+/**
+ * Monochrome flat slate photo card graphic for the 1971 Ekman & Friesen task.
+ * Represents a monochrome photograph frame using clean matte tonal geometry
+ * (zero stick figures, zero drawn cartoon faces).
+ */
+const MonochromePhotoCard: React.FC<{
+  width: number;
+  height: number;
+  rotationDeg?: number;
+  highlighted?: boolean;
+  label?: string;
+  style?: React.CSSProperties;
+}> = ({
+  width,
+  height,
+  rotationDeg = 0,
+  highlighted = false,
+  label,
+  style,
+}) => {
+  return (
+    <div
+      style={{
+        width,
+        height,
+        borderRadius: 14,
+        backgroundColor: "#222A36",
+        border: `3px solid ${highlighted ? WHITE : SLATE}`,
+        padding: 12,
+        boxSizing: "border-box",
+        transform: rotationDeg !== 0 ? `rotate(${rotationDeg}deg)` : undefined,
+        boxShadow: highlighted
+          ? "0 0 24px rgba(248, 250, 252, 0.28), 0 12px 28px rgba(0, 0, 0, 0.45)"
+          : "0 10px 24px rgba(0, 0, 0, 0.42)",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        ...style,
+      }}
+    >
+      {/* Monochrome photographic frame matte with clean viewfinder crop corners */}
+      <div
+        style={{
+          position: "relative",
+          flex: 1,
+          borderRadius: 8,
+          background:
+            "linear-gradient(180deg, #394454 0%, #2C3544 60%, #232B38 100%)",
+          border: "1.5px solid rgba(148, 163, 184, 0.38)",
+          overflow: "hidden",
+        }}
+      >
+        <svg
+          width="100%"
+          height="100%"
+          viewBox="0 0 140 140"
+          preserveAspectRatio="none"
+          style={{ display: "block" }}
+        >
+          {/* Soft monochrome studio light gradient band */}
+          <rect x="0" y="0" width="140" height="140" fill="none" />
+          {/* Clean minimalist viewfinder corner marks indicating a photo print */}
+          <path
+            d="M 18 34 L 18 18 L 34 18 M 106 18 L 122 18 L 122 34 M 18 106 L 18 122 L 34 122 M 106 122 L 122 122 L 122 106"
+            fill="none"
+            stroke="#94A3B8"
+            strokeWidth="3.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity="0.72"
+          />
+          {/* Subtle neutral photographic matte oval + shoulders silhouette shadow (abstract film print cue, not a face) */}
+          <rect
+            x="38"
+            y="42"
+            width="64"
+            height="56"
+            rx="8"
+            fill="rgba(248, 250, 252, 0.08)"
+            stroke="rgba(148, 163, 184, 0.35)"
+            strokeWidth="2"
+          />
+          <line
+            x1="50"
+            y1="70"
+            x2="90"
+            y2="70"
+            stroke="rgba(148, 163, 184, 0.45)"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+          <line
+            x1="70"
+            y1="54"
+            x2="70"
+            y2="86"
+            stroke="rgba(148, 163, 184, 0.45)"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+        </svg>
+      </div>
+      {/* Classic lower photo-print strip (optional label >= 36px) */}
+      {label ? (
+        <div
+          style={{
+            marginTop: 10,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          {label}
+        </div>
+      ) : (
+        <div
+          style={{
+            height: 16,
+            marginTop: 8,
+            borderRadius: 4,
+            backgroundColor: "rgba(148, 163, 184, 0.22)",
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+/**
+ * Left-side 1971 study task panel ('Ekman & Friesen, 1971', 'story' card,
+ * and fanned 'three photos' cards with white pointer icon).
+ * Shared seamlessly between s06_study_1971_setup and s07_study_1971_results.
+ */
+const Study1971TaskColumn: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  headerAlpha?: number;
+  participantAlpha?: number;
+  storyAlpha?: number;
+  storyLineProgress?: number;
+  photosAlpha?: number;
+  pointerAlpha?: number;
+  pointerShift?: number;
+  cuesOutlineAlpha?: number;
+}> = ({
+  x,
+  y,
+  width,
+  headerAlpha = 1,
+  participantAlpha = 0,
+  storyAlpha = 1,
+  storyLineProgress = 1,
+  photosAlpha = 1,
+  pointerAlpha = 1,
+  pointerShift = 0,
+  cuesOutlineAlpha = 0,
+}) => {
+  const cardW = 166;
+  const cardH = 198;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height: 880,
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Header: Ekman & Friesen, 1971 */}
+      {headerAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            opacity: headerAlpha,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Ekman &amp; Friesen, 1971
+        </div>
+      ) : null}
+
+      {/* Beat 6a muted slate participant tag 'South Fore adults' (replaced cleanly by story card) */}
+      {participantAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 96,
+            opacity: participantAlpha,
+            backgroundColor: "#1A222E",
+            border: `3px solid ${SLATE}`,
+            borderRadius: 16,
+            padding: "22px 34px",
+            fontSize: 42,
+            fontWeight: FONT.weight.semibold,
+            color: SLATE,
+            lineHeight: 1.2,
+          }}
+        >
+          South Fore adults
+        </div>
+      ) : null}
+
+      {/* Beat 6b / s07 crisp white 'story' card */}
+      {storyAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 92,
+            width,
+            height: 236,
+            opacity: storyAlpha,
+            backgroundColor: "#1B2432",
+            border:
+              cuesOutlineAlpha > 0.05
+                ? `4px solid rgba(248, 250, 252, ${0.75 + 0.25 * cuesOutlineAlpha})`
+                : `3px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "24px 32px",
+            boxSizing: "border-box",
+            boxShadow:
+              cuesOutlineAlpha > 0.05
+                ? `0 0 ${Math.round(32 * cuesOutlineAlpha)}px rgba(248, 250, 252, 0.35)`
+                : "0 12px 28px rgba(0, 0, 0, 0.34)",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 22,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.1,
+              }}
+            >
+              story
+            </div>
+            {/* Clean spoken-story sound-arc icon */}
+            <svg width="48" height="36" viewBox="0 0 48 36">
+              <path
+                d="M 10 12 C 16 15, 16 21, 10 24"
+                fill="none"
+                stroke={WHITE}
+                strokeWidth="3.5"
+                strokeLinecap="round"
+                opacity="0.7"
+              />
+              <path
+                d="M 20 7 C 29 13, 29 23, 20 29"
+                fill="none"
+                stroke={WHITE}
+                strokeWidth="3.5"
+                strokeLinecap="round"
+                opacity="0.85"
+              />
+              <path
+                d="M 30 3 C 42 11, 42 25, 30 33"
+                fill="none"
+                stroke={WHITE}
+                strokeWidth="3.5"
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+          {/* Simple horizontal text lines representing the translated story */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div
+              style={{
+                height: 12,
+                width: `${Math.round(Math.min(1, storyLineProgress * 1.4) * 96)}%`,
+                borderRadius: 6,
+                backgroundColor: "rgba(248, 250, 252, 0.78)",
+              }}
+            />
+            <div
+              style={{
+                height: 12,
+                width: `${Math.round(
+                  Math.max(0, Math.min(1, (storyLineProgress - 0.25) * 1.5)) * 84
+                )}%`,
+                borderRadius: 6,
+                backgroundColor: "rgba(248, 250, 252, 0.62)",
+              }}
+            />
+            <div
+              style={{
+                height: 12,
+                width: `${Math.round(
+                  Math.max(0, Math.min(1, (storyLineProgress - 0.5) * 1.8)) * 66
+                )}%`,
+                borderRadius: 6,
+                backgroundColor: "rgba(248, 250, 252, 0.46)",
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Connector arrow from story down to three photos */}
+      {photosAlpha > 0.005 ? (
+        <svg
+          data-background="true"
+          width={width}
+          height={64}
+          viewBox={`0 0 ${width} 64`}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 334,
+            opacity: photosAlpha * 0.85,
+            pointerEvents: "none",
+          }}
+        >
+          <line
+            x1={width / 2}
+            y1={6}
+            x2={width / 2}
+            y2={44}
+            stroke={cuesOutlineAlpha > 0.05 ? WHITE : SLATE}
+            strokeWidth="4"
+            strokeLinecap="round"
+          />
+          <polygon
+            points={`${width / 2},56 ${width / 2 - 11},38 ${width / 2 + 11},38`}
+            fill={cuesOutlineAlpha > 0.05 ? WHITE : SLATE}
+          />
+        </svg>
+      ) : null}
+
+      {/* Fanned three monochrome slate photo cards + white pointer icon */}
+      {photosAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 404,
+            width,
+            height: 410,
+            opacity: photosAlpha,
+            borderRadius: 20,
+            border:
+              cuesOutlineAlpha > 0.05
+                ? `4px solid rgba(248, 250, 252, ${0.85 * cuesOutlineAlpha})`
+                : "3px solid transparent",
+            boxShadow:
+              cuesOutlineAlpha > 0.05
+                ? `0 0 ${Math.round(32 * cuesOutlineAlpha)}px rgba(248, 250, 252, 0.3)`
+                : undefined,
+            backgroundColor:
+              cuesOutlineAlpha > 0.05
+                ? `rgba(248, 250, 252, ${0.04 * cuesOutlineAlpha})`
+                : "transparent",
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Three fanned monochrome slate photo cards */}
+          <div
+            style={{
+              position: "relative",
+              width: "100%",
+              height: 290,
+              marginTop: 28,
+            }}
+          >
+            <MonochromePhotoCard
+              width={cardW}
+              height={cardH}
+              rotationDeg={-5}
+              highlighted={cuesOutlineAlpha > 0.15}
+              style={{
+                position: "absolute",
+                left: Math.round(width / 2 - cardW * 1.5 - 12),
+                top: 56,
+              }}
+            />
+            <MonochromePhotoCard
+              width={cardW}
+              height={cardH}
+              rotationDeg={0}
+              highlighted={cuesOutlineAlpha > 0.15}
+              style={{
+                position: "absolute",
+                left: Math.round(width / 2 - cardW / 2),
+                top: 42,
+              }}
+            />
+            <MonochromePhotoCard
+              width={cardW}
+              height={cardH}
+              rotationDeg={5}
+              highlighted={cuesOutlineAlpha > 0.15}
+              style={{
+                position: "absolute",
+                left: Math.round(width / 2 + cardW * 0.5 + 12),
+                top: 56,
+              }}
+            />
+
+            {/* Clean crisp white pointer icon hovering above the three cards */}
+            {pointerAlpha > 0.005 ? (
+              <svg
+                width="54"
+                height="54"
+                viewBox="0 0 48 48"
+                style={{
+                  position: "absolute",
+                  left: Math.round(width / 2 - 18 + pointerShift),
+                  top: 0,
+                  opacity: pointerAlpha,
+                  filter: "drop-shadow(0 6px 10px rgba(0, 0, 0, 0.55))",
+                }}
+              >
+                <path
+                  d="M 10 6 L 10 38 L 19 30 L 25 42 L 31 39 L 25 27 L 37 27 Z"
+                  fill={WHITE}
+                  stroke={CANVAS_BG}
+                  strokeWidth="2.5"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            ) : null}
+          </div>
+
+          {/* Label: 'three photos' */}
+          <div
+            style={{
+              textAlign: "center",
+              marginTop: 12,
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: cuesOutlineAlpha > 0.15 ? WHITE : SLATE,
+              lineHeight: 1.15,
+            }}
+          >
+            three photos
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Persistent left half of the scowl check ('angry -> scowl?' with 'examples' and
+ * both large poses of col_adult: 'scowl' + 'other angry face').
+ * Shared identically across s09_scowl_check_angry and s10_scowl_check_other.
+ */
+const ScowlCheckLeftHalf: React.FC<{
+  headerAlpha?: number;
+  scowlCardAlpha?: number;
+  scowlLabelAlpha?: number;
+  otherCardAlpha?: number;
+  scowlHighlightAlpha?: number;
+  dottedArrowT?: number;
+}> = ({
+  headerAlpha = 1,
+  scowlCardAlpha = 1,
+  scowlLabelAlpha = 1,
+  otherCardAlpha = 1,
+  scowlHighlightAlpha = 1,
+  dottedArrowT = 0,
+}) => {
+  const { mediaSrc } = useScene();
+  const scowlUrl = mediaSrc("col_adult_scowl.png");
+  const otherUrl = mediaSrc("col_adult_other_angry.png");
+
+  const cardW = 396;
+  const cardH = 584;
+  const cardY = 264;
+  const portraitW = 452;
+  const portraitH = Math.round(portraitW * (1199 / 1312));
+
+  return (
+    <>
+      {/* Left header: 'angry -> scowl?' + muted slate 'examples' tag */}
+      {headerAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 68,
+            width: 816,
+            opacity: headerAlpha,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 10,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 18,
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+            }}
+          >
+            <span>angry</span>
+            <svg width="86" height="32" viewBox="0 0 86 32">
+              {dottedArrowT > 0.15 ? (
+                <g opacity={lerp(1, 0.72, dottedArrowT)}>
+                  <line
+                    x1="4"
+                    y1="16"
+                    x2="66"
+                    y2="16"
+                    stroke={CORAL}
+                    strokeWidth="5"
+                    strokeDasharray="8 8"
+                    strokeLinecap="round"
+                  />
+                  <polygon points="82,16 62,6 62,26" fill={CORAL} />
+                </g>
+              ) : (
+                <g>
+                  <line
+                    x1="4"
+                    y1="16"
+                    x2="66"
+                    y2="16"
+                    stroke={WHITE}
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                  />
+                  <polygon points="82,16 62,6 62,26" fill={WHITE} />
+                </g>
+              )}
+            </svg>
+            <span>scowl?</span>
+          </div>
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: SLATE,
+              lineHeight: 1.1,
+            }}
+          >
+            examples
+          </div>
+        </div>
+      ) : null}
+
+      {/* Panel 1: col_adult scowl (softly highlighted in neutral crisp white on Beat 9b+) */}
+      {scowlCardAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: cardY,
+            width: cardW,
+            height: cardH,
+            opacity: scowlCardAlpha,
+            backgroundColor: SURFACE,
+            border:
+              scowlHighlightAlpha > 0.05
+                ? `4px solid rgba(248, 250, 252, ${0.42 + 0.58 * scowlHighlightAlpha})`
+                : `3px solid ${BORDER_SUBTLE}`,
+            borderRadius: 22,
+            boxShadow:
+              scowlHighlightAlpha > 0.05
+                ? `0 0 ${Math.round(28 * scowlHighlightAlpha)}px rgba(248, 250, 252, 0.24)`
+                : "0 12px 30px rgba(0, 0, 0, 0.35)",
+            overflow: "hidden",
+            display: "flex",
+            flexDirection: "column",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              position: "relative",
+              flex: 1,
+              backgroundColor: "#171F2A",
+              overflow: "hidden",
+            }}
+          >
+            {scowlUrl ? (
+              <Img
+                src={scowlUrl}
+                style={{
+                  position: "absolute",
+                  left: -20,
+                  bottom: 0,
+                  width: portraitW,
+                  height: portraitH,
+                  objectFit: "contain",
+                  maxWidth: "none",
+                }}
+              />
+            ) : null}
+          </div>
+          <div
+            style={{
+              height: 104,
+              backgroundColor: SURFACE_DARK,
+              borderTop: `2px solid ${
+                scowlHighlightAlpha > 0.2 ? "rgba(248, 250, 252, 0.45)" : BORDER_SUBTLE
+              }`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              opacity: scowlLabelAlpha,
+            }}
+          >
+            scowl
+          </div>
+        </div>
+      ) : null}
+
+      {/* Panel 2: col_adult other angry face (head scale & vertical alignment matched to Panel 1) */}
+      {otherCardAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 516,
+            top: cardY,
+            width: cardW,
+            height: cardH,
+            opacity: otherCardAlpha,
+            backgroundColor: SURFACE,
+            border: `3px solid ${BORDER_SUBTLE}`,
+            borderRadius: 22,
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.35)",
+            overflow: "hidden",
+            display: "flex",
+            flexDirection: "column",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              position: "relative",
+              flex: 1,
+              backgroundColor: "#171F2A",
+              overflow: "hidden",
+            }}
+          >
+            {otherUrl ? (
+              <Img
+                src={otherUrl}
+                style={{
+                  position: "absolute",
+                  left: -10,
+                  bottom: 0,
+                  width: portraitW,
+                  height: portraitH,
+                  objectFit: "contain",
+                  maxWidth: "none",
+                }}
+              />
+            ) : null}
+          </div>
+          <div
+            style={{
+              height: 104,
+              backgroundColor: SURFACE_DARK,
+              borderTop: `2px solid ${BORDER_SUBTLE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            other angry face
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_topic (13.225s)
+// =============================================================================
+const s01_hook_topic: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const questionF = at("list of answers");
+  const topicF = at("force choice test");
+  const shortListF = at("short list");
+
+  // Subtle calm push-in on col_adult's unchanged portrait
+  const pushScale = lerp(
+    1.0,
+    1.028,
+    easeInOutCubic(progress(frame, 0, durationInFrames))
+  );
+
+  // Beat 1b: 'Face or menu?' beside col_adult's face
+  const qIn = easeOutCubic(progress(frame, questionF, 12));
+
+  // Beat 1c: Large crisp white title 'Forced-Choice Test' at top center above col_adult
+  const titleIn = easeOutCubic(progress(frame, topicF, 12));
+  const ruleT = easeOutCubic(progress(frame, shortListF, 14));
+
+  // Portrait glides down gently by 64px when the top title lands so there is crisp clearance
+  const portraitTop = lerp(218, 286, titleIn);
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      {/* Beat 1a–1c: Clean close-up of col_adult centered on #10141A; bottom-left completely clear for STEMhop mark */}
+      <PortraitSprite
+        src="col_adult_scowl.png"
+        x={585}
+        y={portraitTop}
+        width={750}
+        height={685}
+        scale={pushScale}
+        softBottom
+      />
+
+      {/* Beat 1c: Large crisp white title 'Forced-Choice Test' at top center (also poster/thumbnail) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 66,
+            width: FRAME.safeWidth,
+            opacity: titleIn,
+            transform: `translateY(${lerp(-14, 0, titleIn)}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 82,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: -0.6,
+              lineHeight: 1.08,
+              textAlign: "center",
+            }}
+          >
+            Forced-Choice Test
+          </div>
+          {/* Clean amber underline accent drawing in on "short list" */}
+          <div
+            style={{
+              marginTop: 18,
+              width: Math.round(420 * Math.max(0.28, ruleT)),
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: AMBER,
+              opacity: 0.92,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 1b: Crisp white short question phrase 'Face or menu?' neatly beside col_adult's face */}
+      {qIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1320,
+            top: 472,
+            width: 488,
+            opacity: qIn,
+            transform: `translateY(${lerp(12, 0, qIn)}px)`,
+            backgroundColor: SURFACE,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 18,
+            padding: "24px 32px",
+            boxSizing: "border-box",
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.15,
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          Face or menu?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_open_answer_prompt (9.000s)
+// =============================================================================
+const s02_open_answer_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const nameF = at("name what it shows");
+  const anyWordsF = at("any words you like");
+  const lineGlow = pulseWave(frame, anyWordsF, 26);
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      {/* Exact unchanged portrait locked at the same geometry used in s03, s04a, s04b */}
+      <PortraitSprite
+        src="col_adult_scowl.png"
+        x={664}
+        y={68}
+        width={592}
+        height={540}
+        softBottom
+      />
+
+      {/* Clean sky-blue open blank response line centered below col_adult's face (no label, no hints) */}
+      <OpenBlankLine
+        x={580}
+        y={792}
+        width={760}
+        enterAtFrame={nameF}
+        glow={lineGlow}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_hold1_open_answer (6.000s silent — WITH visible unnumbered countdown ring)
+// =============================================================================
+const s03_hold1_open_answer: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <PortraitSprite
+        src="col_adult_scowl.png"
+        x={664}
+        y={68}
+        width={592}
+        height={540}
+        softBottom
+      />
+
+      <OpenBlankLine
+        x={580}
+        y={792}
+        width={760}
+        animateEnter={false}
+      />
+
+      {/* Calm, visible, unnumbered crisp white circular countdown ring sweeping full -> empty in upper-right */}
+      <CountdownRing
+        durationSec={durationSec}
+        direction="drain"
+        x={1704}
+        y={74}
+        size={110}
+        strokeWidth={8}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.20)"
+        opacity={0.95}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04a_six_words_prompt (7.900s)
+// =============================================================================
+const s04a_six_words_prompt: React.FC = () => {
+  const { at } = useScene();
+
+  const enterFrames = [
+    at("anger"),
+    at("fear"),
+    at("disgust"),
+    at("sadness"),
+    at("happiness"),
+    at("surprise"),
+  ];
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      {/* Same exact unchanged face locked in place above */}
+      <PortraitSprite
+        src="col_adult_scowl.png"
+        x={664}
+        y={68}
+        width={592}
+        height={540}
+        softBottom
+      />
+
+      {/* Six identically styled amber-bordered word chips appearing on their spoken cues */}
+      <SixWordGrid enterFrames={enterFrames} animateEnter />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s04b_hold2_pick (3.500s silent — WITH visible unnumbered countdown ring)
+// =============================================================================
+const s04b_hold2_pick: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <PortraitSprite
+        src="col_adult_scowl.png"
+        x={664}
+        y={68}
+        width={592}
+        height={540}
+        softBottom
+      />
+
+      <SixWordGrid animateEnter={false} />
+
+      {/* Calm, visible, unnumbered crisp white circular countdown ring sweeping full -> empty over 3.5s */}
+      <CountdownRing
+        durationSec={durationSec}
+        direction="drain"
+        x={1704}
+        y={74}
+        size={110}
+        strokeWidth={8}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.20)"
+        opacity={0.95}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s05_payoff_compare (30.075s)
+// =============================================================================
+const s05_payoff_compare: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const compareF = at("Compare your first word");
+  const sameF = at("same word both times");
+  const missingF = at("first word was missing");
+  const concentratingF = at("concentrating");
+  const confusedF = at("confused");
+  const chooseAnotherF = at("choose another word");
+  const evenIfF = at("Even if your first word");
+  const onListF = at("on the list");
+  const pushF = at("A list can push");
+  const manyPeopleF = at("test many people");
+
+  // Smooth layout settle at scene opening (portrait scales cleanly to top center)
+  const layoutT = easeInOutCubic(progress(frame, compareF, 14));
+  const portraitW = lerp(592, 396, layoutT);
+  const portraitH = lerp(540, 362, layoutT);
+  const portraitX = Math.round((FRAME.width - portraitW) / 2);
+  const portraitY = lerp(68, 54, layoutT);
+
+  // Beat 5a: side-by-side panels
+  const panelsIn = fadeIn(frame, compareF + 4, 12);
+
+  // Beat 5b: crisp white equals link (replaces cleanly on Beat 5c)
+  const eqIn = easeOutCubic(progress(frame, sameF, 12));
+  const eqOut = fadeOut(frame, missingF - 2, 8);
+  const eqAlpha = eqIn * eqOut;
+
+  // Beat 5c: fade out the blank sky-blue line completely BEFORE 'not on list', 'concentrating', and 'confused' appear.
+  // Beat 5d: fade out outside words and dashed redirect arrow as 'Even if your first word was on the list' begins,
+  // returning the blank sky-blue line on the left while the amber six-chip box pulses on the right.
+  const outsideOut = fadeOut(frame, evenIfF, 10);
+  const blankLineOut = fadeOut(frame, missingF - 2, 8);
+  const blankLineReturn = fadeIn(frame, evenIfF + 12, 10);
+  const blankLineAlpha = Math.max(blankLineOut, blankLineReturn);
+
+  const concAlpha = fadeIn(frame, concentratingF, 10) * outsideOut;
+  const confAlpha = fadeIn(frame, confusedF, 10) * outsideOut;
+  const notOnListAlpha = fadeIn(frame, missingF + 8, 10) * outsideOut;
+
+  const arrowDraw = easeOutCubic(progress(frame, chooseAnotherF, 16));
+  const arrowAlpha = arrowDraw * outsideOut;
+
+  // Beat 5d: gentle amber border pulse around the closed six-chip box
+  const boxPulse = Math.max(
+    pulseWave(frame, onListF, 34) * 0.65,
+    pulseWave(frame, pushF, 44),
+    pulseWave(frame, pushF + 38, 40) * 0.85
+  );
+
+  // Beat 5e: calm crisp white transition cue 'one choice -> many people' along bottom
+  const cueAlpha = fadeIn(frame, manyPeopleF - 8, 12);
+
+  const leftBoxX = 104;
+  const rightBoxX = 1004;
+  const boxY = 502;
+  const boxH = 352;
+  const leftBoxW = 668;
+  const rightBoxW = 812;
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      {/* Unchanged col_adult portrait at top center */}
+      <PortraitSprite
+        src="col_adult_scowl.png"
+        x={portraitX}
+        y={portraitY}
+        width={portraitW}
+        height={portraitH}
+        softBottom
+      />
+
+      {/* Beat 5a: Left column header ('your first word', sky blue) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: leftBoxX,
+          top: 438,
+          width: leftBoxW,
+          opacity: panelsIn,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: SKY,
+          lineHeight: 1.15,
+        }}
+      >
+        your first word
+      </div>
+
+      {/* Beat 5a: Right column header ('your pick from the six', amber) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: rightBoxX,
+          top: 438,
+          width: rightBoxW,
+          opacity: panelsIn,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          lineHeight: 1.15,
+        }}
+      >
+        your pick from the six
+      </div>
+
+      {/* Left open-word area */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: leftBoxX,
+          top: boxY,
+          width: leftBoxW,
+          height: boxH,
+          opacity: panelsIn,
+          backgroundColor: "#141C27",
+          border: `3px solid ${SKY}`,
+          borderRadius: 22,
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "28px 32px",
+          gap: 18,
+        }}
+      >
+        {/* Blank open line visible before outside words enter (and after they fade out in Beat 5e) */}
+        {blankLineAlpha > 0.05 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 74,
+              right: 74,
+              top: 196,
+              height: 5,
+              borderRadius: 3,
+              backgroundColor: SKY,
+              opacity: blankLineAlpha * 0.9,
+            }}
+          />
+        ) : null}
+
+        {/* Beat 5c: fixed vertical slots so 'not on list' never shifts or overlaps the blank line */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 18,
+            width: "100%",
+          }}
+        >
+          <div
+            style={{
+              opacity: concAlpha > 0.005 ? concAlpha * 0.88 : 0,
+              backgroundColor: "rgba(56, 189, 248, 0.10)",
+              border: "2.5px dashed rgba(56, 189, 248, 0.65)",
+              borderRadius: 16,
+              padding: "14px 36px",
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: SKY,
+              lineHeight: 1.15,
+            }}
+          >
+            concentrating
+          </div>
+          <div
+            style={{
+              opacity: confAlpha > 0.005 ? confAlpha * 0.88 : 0,
+              backgroundColor: "rgba(56, 189, 248, 0.10)",
+              border: "2.5px dashed rgba(56, 189, 248, 0.65)",
+              borderRadius: 16,
+              padding: "14px 36px",
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: SKY,
+              lineHeight: 1.15,
+            }}
+          >
+            confused
+          </div>
+        </div>
+
+        {/* Muted slate tag 'not on list' held in its fixed lower slot */}
+        <div
+          style={{
+            opacity: notOnListAlpha > 0.005 ? notOnListAlpha : 0,
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: SLATE,
+            lineHeight: 1.1,
+            marginTop: 4,
+          }}
+        >
+          not on list
+        </div>
+      </div>
+
+      {/* Center connector SVG (Beat 5b white '=' link; Beat 5c dashed amber redirect arrow) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Beat 5b: calm crisp white equals link */}
+        {eqAlpha > 0.01 ? (
+          <g opacity={eqAlpha}>
+            <line
+              x1={794}
+              y1={678}
+              x2={842}
+              y2={678}
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeLinecap="round"
+              opacity={0.55}
+            />
+            <line
+              x1={934}
+              y1={678}
+              x2={982}
+              y2={678}
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeLinecap="round"
+              opacity={0.55}
+            />
+            <line
+              x1={862}
+              y1={666}
+              x2={914}
+              y2={666}
+              stroke={WHITE}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            <line
+              x1={862}
+              y1={690}
+              x2={914}
+              y2={690}
+              stroke={WHITE}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Beat 5c: dashed amber redirect arrow from outside area toward closed six-chip box */}
+        {arrowAlpha > 0.01 ? (
+          <g opacity={outsideOut}>
+            <line
+              x1={788}
+              y1={678}
+              x2={lerp(788, 972, arrowDraw)}
+              y2={678}
+              stroke={AMBER}
+              strokeWidth={6}
+              strokeDasharray="14 10"
+              strokeLinecap="round"
+            />
+            {arrowDraw > 0.8 ? (
+              <polygon points="992,678 962,660 962,696" fill={AMBER} />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Right closed amber-bordered six-chip box (strictly unchanged six chips) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: rightBoxX,
+          top: boxY,
+          width: rightBoxW,
+          height: boxH,
+          opacity: panelsIn,
+          backgroundColor: "#191E26",
+          border: `${4 + Math.round(boxPulse * 3)}px solid ${AMBER}`,
+          borderRadius: 22,
+          padding: "36px 26px",
+          boxSizing: "border-box",
+          boxShadow:
+            boxPulse > 0.03
+              ? `0 0 ${Math.round(42 * boxPulse)}px rgba(245, 158, 11, 0.55), inset 0 0 ${Math.round(
+                  24 * boxPulse
+                )}px rgba(245, 158, 11, 0.22)`
+              : "0 12px 30px rgba(0, 0, 0, 0.38)",
+          display: "grid",
+          gridTemplateColumns: "repeat(3, 1fr)",
+          gap: 18,
+          alignContent: "center",
+        }}
+      >
+        {SIX_WORDS.map((word) => (
+          <div
+            key={word}
+            style={{
+              height: 118,
+              backgroundColor: SURFACE,
+              backgroundImage:
+                "linear-gradient(180deg, rgba(245, 158, 11, 0.13) 0%, rgba(245, 158, 11, 0.04) 100%)",
+              border: `2.5px solid ${AMBER}`,
+              borderRadius: 15,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            {word}
+          </div>
+        ))}
+      </div>
+
+      {/* Beat 5e: calm crisp white transition cue 'one choice -> many people' along bottom */}
+      {cueAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 904,
+            width: 800,
+            opacity: cueAlpha,
+            transform: `translateY(${lerp(10, 0, cueAlpha)}px)`,
+            backgroundColor: SURFACE,
+            border: `2.5px solid ${WHITE}`,
+            borderRadius: 999,
+            padding: "14px 36px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          one choice → many people
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s06_study_1971_setup (14.075s)
+// =============================================================================
+const s06_study_1971_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("1971");
+  const southF = at("tested South");
+  const eachAdultF = at("Each adult");
+  const storyF = at("heard a short");
+  const pickF = at("picked a match");
+  const photosF = at("three facial photos");
+
+  const headerAlpha = fadeIn(frame, yearF, 10);
+  const participantIn = fadeIn(frame, southF, 10);
+  const participantOut = fadeOut(frame, eachAdultF, 10);
+  const participantAlpha = participantIn * participantOut;
+
+  const storyAlpha = fadeIn(frame, storyF, 10);
+  const storyLineProg = easeOutCubic(progress(frame, storyF + 4, 34));
+
+  const photosAlpha = fadeIn(frame, Math.max(0, photosF - 14), 12);
+  const pointerAlpha = fadeIn(frame, pickF, 10);
+  const pointerShift = lerp(
+    -72,
+    0,
+    easeInOutCubic(progress(frame, photosF - 6, 26))
+  );
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      {/* Clean dark-bordered research inset centered symmetrically for s06 */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 550,
+          top: 56,
+          width: 820,
+          height: 896,
+          backgroundColor: "#141B24",
+          border: `3px solid ${BORDER_SUBTLE}`,
+          borderRadius: 24,
+          boxShadow: "0 18px 46px rgba(0, 0, 0, 0.45)",
+          boxSizing: "border-box",
+        }}
+      />
+
+      <Study1971TaskColumn
+        x={612}
+        y={88}
+        width={696}
+        headerAlpha={headerAlpha}
+        participantAlpha={participantAlpha}
+        storyAlpha={storyAlpha}
+        storyLineProgress={storyLineProg}
+        photosAlpha={photosAlpha}
+        pointerAlpha={pointerAlpha}
+        pointerShift={pointerShift}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s07_study_1971_results (25.700s)
+// =============================================================================
+const s07_study_1971_results: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const guessingF = at("Guessing alone");
+  const betterF = at("adults did far better");
+  const fearSurpriseF = at("separate fear from surprise");
+  const hadStoryF = at("had a story");
+  const challengeF = at("Later research");
+  const dropsF = at("drops sharply");
+
+  // Smoothly widen research inset from s06 centered frame to full safe width over first 14 frames
+  const expandT = easeInOutCubic(progress(frame, 0, 14));
+  const insetLeft = Math.round(lerp(550, 96, expandT));
+  const insetWidth = Math.round(lerp(820, 1728, expandT));
+  const leftColX = Math.round(lerp(612, 148, expandT));
+
+  const row1In = fadeIn(frame, guessingF + 8, 12);
+  const row2In = fadeIn(frame, betterF, 12);
+  const pairIn = fadeIn(frame, fearSurpriseF, 12);
+  const cuesOutline = fadeIn(frame, hadStoryF, 14);
+  const challengeIn = fadeIn(frame, challengeF, 14);
+  const dropsIn = fadeIn(frame, Math.max(0, dropsF - 12), 12);
+
+  // Beat 7e: softly dim the amber 'Adults usually beat guessing' row as later research challenges it
+  const row2Dim = lerp(1, 0.52, challengeIn) * lerp(1, 0.76, dropsIn);
+
+  const rightX = 900;
+  const rightW = 876;
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      {/* Research inset expanding cleanly to hold both task (left) and qualitative comparison (right) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: insetLeft,
+          top: 56,
+          width: insetWidth,
+          height: 896,
+          backgroundColor: "#141B24",
+          border: `3px solid ${BORDER_SUBTLE}`,
+          borderRadius: 24,
+          boxShadow: "0 18px 46px rgba(0, 0, 0, 0.45)",
+          boxSizing: "border-box",
+        }}
+      />
+
+      {/* Subtle vertical divider inside inset */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 870,
+          top: 96,
+          width: 2,
+          height: 816,
+          backgroundColor: BORDER_SUBTLE,
+          opacity: expandT * 0.85,
+        }}
+      />
+
+      {/* Left side: Ekman & Friesen, 1971 + story card + three photos (outlined in Beat 7d) */}
+      <Study1971TaskColumn
+        x={leftColX}
+        y={88}
+        width={696}
+        cuesOutlineAlpha={cuesOutline}
+      />
+
+      {/* Right side Beat 7b: Identically sized amber-bordered row directly above guessing row */}
+      {row2In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: rightX,
+            top: 164,
+            width: rightW,
+            height: 118,
+            opacity: row2In * row2Dim,
+            transform: `translateY(${lerp(16, 0, row2In)}px)`,
+            backgroundColor: "#1E1F24",
+            backgroundImage:
+              "linear-gradient(90deg, rgba(245, 158, 11, 0.16) 0%, rgba(245, 158, 11, 0.06) 100%)",
+            border: `3.5px solid ${AMBER}`,
+            borderRadius: 18,
+            padding: "0 36px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            textAlign: "center",
+          }}
+        >
+          Adults usually beat guessing
+        </div>
+      ) : null}
+
+      {/* Small upward arrow linking guessing row to adults-beat-guessing row */}
+      {row2In > 0.005 ? (
+        <svg
+          data-background="true"
+          width={64}
+          height={68}
+          viewBox="0 0 64 72"
+          style={{
+            position: "absolute",
+            left: rightX + Math.round(rightW / 2) - 32,
+            top: 290,
+            opacity: row2In * row2Dim,
+          }}
+        >
+          <line
+            x1="32"
+            y1="62"
+            x2="32"
+            y2="20"
+            stroke={AMBER}
+            strokeWidth="6"
+            strokeLinecap="round"
+          />
+          <polygon points="32,6 18,26 46,26" fill={AMBER} />
+        </svg>
+      ) : null}
+
+      {/* Right side Beat 7a: First muted-slate-bordered row 'Guessing: one in three' */}
+      {row1In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: rightX,
+            top: 366,
+            width: rightW,
+            height: 118,
+            opacity: row1In,
+            transform: `translateY(${lerp(12, 0, row1In)}px)`,
+            backgroundColor: "#1A222E",
+            border: `3.5px solid ${SLATE}`,
+            borderRadius: 18,
+            padding: "0 36px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: SLATE,
+            }}
+          >
+            Guessing: one in three
+          </div>
+          {/* Clean visual one-in-three dot cue (zero digits) */}
+          <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
+            <div
+              style={{
+                width: 24,
+                height: 24,
+                borderRadius: 12,
+                backgroundColor: SLATE,
+              }}
+            />
+            <div
+              style={{
+                width: 24,
+                height: 24,
+                borderRadius: 12,
+                border: `3px solid ${SLATE}`,
+                boxSizing: "border-box",
+              }}
+            />
+            <div
+              style={{
+                width: 24,
+                height: 24,
+                borderRadius: 12,
+                border: `3px solid ${SLATE}`,
+                boxSizing: "border-box",
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Right side Beat 7c: Paired monochrome photo cards ('fear' & 'surprise') + soft coral double arrow */}
+      {pairIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: rightX,
+            top: 528,
+            width: rightW,
+            height: 368,
+            opacity: pairIn,
+            transform: `translateY(${lerp(14, 0, pairIn)}px)`,
+            backgroundColor: "#18202B",
+            border: "2.5px solid rgba(248, 113, 113, 0.45)",
+            borderRadius: 20,
+            padding: "24px 44px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 36,
+            }}
+          >
+            <MonochromePhotoCard width={220} height={240} label="fear" />
+
+            {/* Soft coral double-headed arrow */}
+            <svg width="160" height="52" viewBox="0 0 160 52">
+              <line
+                x1="28"
+                y1="26"
+                x2="132"
+                y2="26"
+                stroke={CORAL}
+                strokeWidth="6"
+                strokeLinecap="round"
+              />
+              <polygon points="8,26 34,12 34,40" fill={CORAL} />
+              <polygon points="152,26 126,12 126,40" fill={CORAL} />
+            </svg>
+
+            <MonochromePhotoCard width={220} height={240} label="surprise" />
+          </div>
+
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              lineHeight: 1.15,
+            }}
+          >
+            hard to separate
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 7e: Small muted source line (>= 38px) in lower right for the later-research challenge */}
+      {challengeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.safeMarginX,
+            top: 970,
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.medium,
+            color: SLATE,
+            opacity: 0.78 * challengeIn,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Barrett et al., 2019
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s08_free_labeling_review (25.325s)
+// =============================================================================
+const s08_free_labeling_review: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const describeF = at("describe a face");
+  const freeLabelF = at("free labeling");
+  const barrettF = at("2019");
+  const decadesF = at("looked across");
+  const lessAgreeF = at("less likely to agree");
+  const widerMixF = at("wider mix of words");
+
+  const openLineGlow = pulseWave(frame, describeF, 36);
+  const freeHeaderIn = fadeIn(frame, freeLabelF, 10);
+  const barrettIn = fadeIn(frame, barrettF, 12);
+
+  // Beat 8c: reveal left 'pick from a list' outcome block during Barrett review intro
+  // Beat 8d: reveal right 'free labeling' outcome block immediately on "less likely to agree... without a list"
+  const leftPatternT = easeOutCubic(progress(frame, decadesF, 18));
+  const leftLabelIn = fadeIn(frame, decadesF + 8, 12);
+  const rightPatternT = easeOutCubic(progress(frame, Math.max(0, lessAgreeF - 8), 18));
+  const rightLabelIn = fadeIn(frame, lessAgreeF, 12);
+  const widerPulse = pulseWave(frame, widerMixF, 34);
+
+  const colW = 768;
+  const leftX = 112;
+  const rightX = 1040;
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      {/* Top center header: 'Other studies' */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 54,
+          width: FRAME.safeWidth,
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.1,
+        }}
+      >
+        Other studies
+      </div>
+
+      {/* Beat 8c: muted slate attribution 'Barrett et al., 2019' directly beneath 'Other studies' */}
+      {barrettIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 112,
+            width: FRAME.safeWidth,
+            opacity: barrettIn,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: SLATE,
+            lineHeight: 1.1,
+          }}
+        >
+          Barrett et al., 2019
+        </div>
+      ) : null}
+
+      {/* Return col_adult's unchanged face centered beneath header above two side-by-side columns */}
+      <PortraitSprite
+        src="col_adult_scowl.png"
+        x={830}
+        y={162}
+        width={260}
+        height={238}
+        softBottom
+      />
+
+      {/* Subtle branching cue lines from face to left/right columns */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <path
+          d="M 812 362 Q 624 366 496 410"
+          fill="none"
+          stroke={AMBER}
+          strokeWidth="3"
+          opacity="0.45"
+        />
+        <path
+          d="M 1108 362 Q 1296 366 1424 410"
+          fill="none"
+          stroke={SKY}
+          strokeWidth="3"
+          opacity="0.45"
+        />
+      </svg>
+
+      {/* LEFT COLUMN: 'pick from a list' (amber) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: leftX,
+          top: 416,
+          width: colW,
+          textAlign: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          lineHeight: 1.15,
+        }}
+      >
+        pick from a list
+      </div>
+
+      {/* Six compact iconic amber chips (2x3) representing the closed menu */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: leftX + 124,
+          top: 482,
+          width: 520,
+          height: 112,
+          backgroundColor: "#191E26",
+          border: `3px solid ${AMBER}`,
+          borderRadius: 16,
+          padding: "14px 20px",
+          boxSizing: "border-box",
+          display: "grid",
+          gridTemplateColumns: "repeat(3, 1fr)",
+          gap: 12,
+          alignContent: "center",
+        }}
+      >
+        {SIX_WORDS.map((w, idx) => (
+          <div
+            key={w}
+            style={{
+              height: 34,
+              borderRadius: 8,
+              border: `2px solid ${AMBER}`,
+              backgroundColor:
+                idx === 0 && leftPatternT > 0.3
+                  ? `rgba(245, 158, 11, ${0.42 * leftPatternT})`
+                  : "rgba(245, 158, 11, 0.12)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <div
+              style={{
+                width: "62%",
+                height: 6,
+                borderRadius: 3,
+                backgroundColor:
+                  idx === 0 && leftPatternT > 0.3
+                    ? WHITE
+                    : "rgba(245, 158, 11, 0.65)",
+              }}
+            />
+          </div>
+        ))}
+      </div>
+
+      {/* Beat 8d LEFT: Illustrative funnel converging tightly into one highlighted list slot */}
+      {leftPatternT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: leftX,
+            top: 616,
+            width: colW,
+            height: 256,
+            opacity: leftPatternT,
+            backgroundColor: "#161C25",
+            border: "2px solid rgba(245, 158, 11, 0.36)",
+            borderRadius: 18,
+            boxSizing: "border-box",
+            overflow: "hidden",
+          }}
+        >
+          {/* Muted slate 'example' tag (>= 36px) in open bottom-right corner */}
+          <div
+            style={{
+              position: "absolute",
+              right: 22,
+              bottom: 14,
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: SLATE,
+              lineHeight: 1.1,
+            }}
+          >
+            example
+          </div>
+
+          <svg
+            width={colW}
+            height={256}
+            viewBox={`0 0 ${colW} 256`}
+            style={{ display: "block" }}
+          >
+            {/* Five thin amber funnel paths converging tightly into one highlighted slot */}
+            {[110, 240, 384, 528, 658].map((sx, idx) => (
+              <g key={idx}>
+                <path
+                  d={`M ${sx} 22 Q ${lerp(sx, 384, 0.45)} 104 384 152`}
+                  fill="none"
+                  stroke={AMBER}
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  opacity="0.88"
+                />
+              </g>
+            ))}
+            <polygon points="384,166 370,142 398,142" fill={AMBER} />
+            {/* One highlighted list slot */}
+            <rect
+              x="252"
+              y="174"
+              width="264"
+              height="56"
+              rx="14"
+              fill="rgba(245, 158, 11, 0.28)"
+              stroke={AMBER}
+              strokeWidth="4"
+            />
+            <rect
+              x="306"
+              y="197"
+              width="156"
+              height="10"
+              rx="5"
+              fill={WHITE}
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Left conclusion label */}
+      {leftLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: leftX,
+            top: 890,
+            width: colW,
+            opacity: leftLabelIn,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.22,
+          }}
+        >
+          more agreement on expected emotion
+        </div>
+      ) : null}
+
+      {/* RIGHT COLUMN: 'free labeling' (sky blue, unlabeled until spoken) */}
+      {freeHeaderIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: rightX,
+            top: 416,
+            width: colW,
+            opacity: freeHeaderIn,
+            transform: `translateY(${lerp(-8, 0, freeHeaderIn)}px)`,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: SKY,
+            lineHeight: 1.15,
+          }}
+        >
+          free labeling
+        </div>
+      ) : null}
+
+      {/* Sky-blue open blank response line box */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: rightX + 124,
+          top: 482,
+          width: 520,
+          height: 112,
+          backgroundColor: "#141D29",
+          border: `3px solid ${SKY}`,
+          borderRadius: 16,
+          boxShadow:
+            openLineGlow > 0.02
+              ? `0 0 ${Math.round(32 * openLineGlow)}px rgba(56, 189, 248, 0.55)`
+              : undefined,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "0 46px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            width: "100%",
+            height: 5,
+            borderRadius: 3,
+            backgroundColor: SKY,
+            boxShadow:
+              openLineGlow > 0.02
+                ? `0 0 ${Math.round(18 * openLineGlow)}px ${SKY}`
+                : undefined,
+          }}
+        />
+      </div>
+
+      {/* Beat 8d RIGHT: Branching sky-blue arrows to varied example words */}
+      {rightPatternT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: rightX,
+            top: 616,
+            width: colW,
+            height: 256,
+            opacity: rightPatternT,
+            backgroundColor: "#141C27",
+            border: "2px solid rgba(56, 189, 248, 0.36)",
+            borderRadius: 18,
+            boxSizing: "border-box",
+            overflow: "hidden",
+          }}
+        >
+          {/* Muted slate 'example' tag (>= 36px) in open bottom-right corner */}
+          <div
+            style={{
+              position: "absolute",
+              right: 22,
+              bottom: 14,
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: SLATE,
+              lineHeight: 1.1,
+            }}
+          >
+            example
+          </div>
+
+          <svg
+            width={colW}
+            height={256}
+            viewBox={`0 0 ${colW} 256`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Four non-overlapping branching sky-blue lines fanning cleanly to each word pill */}
+            <path
+              d="M 384 16 Q 268 38 176 80"
+              fill="none"
+              stroke={SKY}
+              strokeWidth="4"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 384 16 Q 500 38 588 80"
+              fill="none"
+              stroke={SKY}
+              strokeWidth="4"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 384 16 Q 368 106 320 174"
+              fill="none"
+              stroke={SKY}
+              strokeWidth="4"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 384 16 Q 408 106 462 174"
+              fill="none"
+              stroke={SKY}
+              strokeWidth="4"
+              strokeLinecap="round"
+            />
+          </svg>
+
+          {/* Staggered non-overlapping example word pills (all >= 36px, clear of every line) */}
+          <div
+            style={{
+              position: "absolute",
+              left: 34,
+              top: 80,
+              padding: "6px 24px",
+              borderRadius: 12,
+              backgroundColor: `rgba(56, 189, 248, ${0.14 + 0.12 * widerPulse})`,
+              border: `2px solid ${SKY}`,
+              boxShadow:
+                widerPulse > 0.02
+                  ? `0 0 ${Math.round(18 * widerPulse)}px rgba(56, 189, 248, 0.45)`
+                  : undefined,
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: SKY,
+              lineHeight: 1.15,
+            }}
+          >
+            concentrating
+          </div>
+          <div
+            style={{
+              position: "absolute",
+              left: 484,
+              top: 80,
+              padding: "6px 24px",
+              borderRadius: 12,
+              backgroundColor: `rgba(56, 189, 248, ${0.14 + 0.12 * widerPulse})`,
+              border: `2px solid ${SKY}`,
+              boxShadow:
+                widerPulse > 0.02
+                  ? `0 0 ${Math.round(18 * widerPulse)}px rgba(56, 189, 248, 0.45)`
+                  : undefined,
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: SKY,
+              lineHeight: 1.15,
+            }}
+          >
+            confused
+          </div>
+          <div
+            style={{
+              position: "absolute",
+              left: 242,
+              top: 174,
+              padding: "6px 26px",
+              borderRadius: 12,
+              backgroundColor: `rgba(56, 189, 248, ${0.14 + 0.12 * widerPulse})`,
+              border: `2px solid ${SKY}`,
+              boxShadow:
+                widerPulse > 0.02
+                  ? `0 0 ${Math.round(18 * widerPulse)}px rgba(56, 189, 248, 0.45)`
+                  : undefined,
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: SKY,
+              lineHeight: 1.15,
+            }}
+          >
+            angry
+          </div>
+          <div
+            style={{
+              position: "absolute",
+              left: 422,
+              top: 174,
+              padding: "6px 28px",
+              borderRadius: 12,
+              backgroundColor: `rgba(56, 189, 248, ${0.1 + 0.1 * widerPulse})`,
+              border: "2px dashed rgba(56, 189, 248, 0.72)",
+              boxShadow:
+                widerPulse > 0.02
+                  ? `0 0 ${Math.round(18 * widerPulse)}px rgba(56, 189, 248, 0.4)`
+                  : undefined,
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: SKY,
+              lineHeight: 1.15,
+            }}
+          >
+            ...
+          </div>
+        </div>
+      ) : null}
+
+      {/* Right conclusion label */}
+      {rightLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: rightX,
+            top: 890,
+            width: colW,
+            opacity: rightLabelIn,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: SKY,
+            lineHeight: 1.22,
+          }}
+        >
+          less agreement on expected emotion
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s09_scowl_check_angry (16.675s)
+// =============================================================================
+const s09_scowl_check_angry: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const scowlWordF = at("called a scowl");
+  const firstAngryF = at("when people are angry");
+  const unposedF = at("unposed anger");
+  const someTimeF = at("only some of the time");
+
+  // Bring in the scowl portrait card near scene start (~0.3–0.7s) to eliminate dead screen
+  const scowlCardAlpha = fadeIn(frame, 8, 12);
+  const scowlLabelAlpha = fadeIn(frame, scowlWordF, 10);
+  const headerAlpha = fadeIn(frame, firstAngryF, 12);
+  const otherCardAlpha = fadeIn(frame, unposedF + 10, 12);
+  const scowlHighlightAlpha = fadeIn(frame, someTimeF, 12);
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      {/* Persistent vertical center divider; right half stays dark and ready for s10 */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 959,
+          top: 72,
+          width: 2,
+          height: 874,
+          backgroundColor: BORDER_SUBTLE,
+        }}
+      />
+
+      <ScowlCheckLeftHalf
+        headerAlpha={headerAlpha}
+        scowlCardAlpha={scowlCardAlpha}
+        scowlLabelAlpha={scowlLabelAlpha}
+        otherCardAlpha={otherCardAlpha}
+        scowlHighlightAlpha={scowlHighlightAlpha}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s10_scowl_check_other (15.425s)
+// =============================================================================
+const s10_scowl_check_other: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const scowlAskF = at("when people scowl");
+  const puzzledF = at("puzzled");
+  const focusedF = at("focused");
+  const otherFacesF = at("Angry people sometimes");
+  const notOnlyF = at("does not point only");
+
+  const rightHeaderAlpha = fadeIn(frame, scowlAskF, 12);
+  const puzzledCardAlpha = fadeIn(frame, Math.max(0, puzzledF - 10), 12);
+  const focusedCardAlpha = fadeIn(frame, focusedF, 12);
+  const leftDottedT = easeOutCubic(progress(frame, otherFacesF, 14));
+  const rightDottedT = easeOutCubic(progress(frame, notOnlyF, 14));
+
+  const scowlUrl = mediaSrc("col_adult_scowl.png");
+
+  const cardW = 396;
+  const cardH = 584;
+  const cardY = 264;
+  const portraitW = 452;
+  const portraitH = Math.round(portraitW * (1199 / 1312));
+  const deskCropH = 426;
+  const deskCropW = Math.round(deskCropH * (1920 / 1080));
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      {/* Persistent vertical center divider */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 959,
+          top: 72,
+          width: 2,
+          height: 874,
+          backgroundColor: BORDER_SUBTLE,
+        }}
+      />
+
+      {/* Entire left half kept FIXED seamlessly from s09 */}
+      <ScowlCheckLeftHalf dottedArrowT={leftDottedT} />
+
+      {/* Right header: 'scowl -> angry?' + matching muted slate 'examples' tag */}
+      {rightHeaderAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1008,
+            top: 68,
+            width: 816,
+            opacity: rightHeaderAlpha,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 10,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 18,
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+            }}
+          >
+            <span>scowl</span>
+            <svg width="86" height="32" viewBox="0 0 86 32">
+              {rightDottedT > 0.15 ? (
+                <g opacity={lerp(1, 0.72, rightDottedT)}>
+                  <line
+                    x1="4"
+                    y1="16"
+                    x2="66"
+                    y2="16"
+                    stroke={CORAL}
+                    strokeWidth="5"
+                    strokeDasharray="8 8"
+                    strokeLinecap="round"
+                  />
+                  <polygon points="82,16 62,6 62,26" fill={CORAL} />
+                </g>
+              ) : (
+                <g>
+                  <line
+                    x1="4"
+                    y1="16"
+                    x2="66"
+                    y2="16"
+                    stroke={WHITE}
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                  />
+                  <polygon points="82,16 62,6 62,26" fill={WHITE} />
+                </g>
+              )}
+            </svg>
+            <span>angry?</span>
+          </div>
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: SLATE,
+              lineHeight: 1.1,
+            }}
+          >
+            examples
+          </div>
+        </div>
+      ) : null}
+
+      {/* Panel 3: Exact same unchanged scowl beside crisp white '?' cue, labeled 'puzzled' */}
+      {puzzledCardAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1008,
+            top: cardY,
+            width: cardW,
+            height: cardH,
+            opacity: puzzledCardAlpha,
+            backgroundColor: SURFACE,
+            border: `3px solid ${BORDER_SUBTLE}`,
+            borderRadius: 22,
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.35)",
+            overflow: "hidden",
+            display: "flex",
+            flexDirection: "column",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              position: "relative",
+              flex: 1,
+              backgroundColor: "#171F2A",
+              overflow: "hidden",
+            }}
+          >
+            {scowlUrl ? (
+              <Img
+                src={scowlUrl}
+                style={{
+                  position: "absolute",
+                  left: -20,
+                  bottom: 0,
+                  width: portraitW,
+                  height: portraitH,
+                  objectFit: "contain",
+                  maxWidth: "none",
+                }}
+              />
+            ) : null}
+            {/* Crisp white '?' cue cleanly placed in open top-right corner clear of hair/face */}
+            <div
+              style={{
+                position: "absolute",
+                right: 18,
+                top: 14,
+                width: 68,
+                height: 68,
+                borderRadius: 34,
+                backgroundColor: "rgba(16, 20, 26, 0.88)",
+                border: `3px solid ${WHITE}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1,
+              }}
+            >
+              ?
+            </div>
+          </div>
+          <div
+            style={{
+              height: 104,
+              backgroundColor: SURFACE_DARK,
+              borderTop: `2px solid ${BORDER_SUBTLE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            puzzled
+          </div>
+        </div>
+      ) : null}
+
+      {/* Panel 4: Study-desk cutout with matching dark card fill and unclipped headroom, labeled 'focused' */}
+      {focusedCardAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1428,
+            top: cardY,
+            width: cardW,
+            height: cardH,
+            opacity: focusedCardAlpha,
+            backgroundColor: SURFACE,
+            border: `3px solid ${BORDER_SUBTLE}`,
+            borderRadius: 22,
+            boxShadow: "0 12px 30px rgba(0, 0, 0, 0.35)",
+            overflow: "hidden",
+            display: "flex",
+            flexDirection: "column",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              position: "relative",
+              flex: 1,
+              backgroundColor: "#171F2A",
+              overflow: "hidden",
+            }}
+          >
+            <Img
+              src={deskCutoutUrl}
+              style={{
+                position: "absolute",
+                left: -58,
+                bottom: 0,
+                width: deskCropW,
+                height: deskCropH,
+                objectFit: "contain",
+                maxWidth: "none",
+              }}
+            />
+          </div>
+          <div
+            style={{
+              height: 104,
+              backgroundColor: SURFACE_DARK,
+              borderTop: `2px solid ${BORDER_SUBTLE}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            focused
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s11_answer_desk_pullback (18.725s)
+// =============================================================================
+const s11_answer_desk_pullback: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const deskF = at("At a desk");
+  const concF = at("concentration");
+
+  // Smooth camera pullback from tight close-up of col_adult's unchanged scowl to full study-desk frame
+  // Transparent cutout sits directly on #10141A: zero circular vignette halo and zero background brightness shift
+  const pullDur = Math.max(45, concF - deskF);
+  const pullT = easeInOutCubic(progress(frame, deskF, pullDur));
+
+  const scale = lerp(2.22, 1.0, pullT);
+  const tx = lerp(960 - 584 * 2.22, 0, pullT);
+  const ty = lerp(468 - 224 * 2.22, 0, pullT);
+
+  // Subtle bottom-edge-only dissolve matching PORTRAIT_SOFT_BOTTOM during close-up, clearing smoothly on pullback
+  const bottomDissolveOpacity = 1 - easeOutCubic(progress(frame, deskF, 24));
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME.width,
+          height: FRAME.height,
+          transform: `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${scale.toFixed(
+            4
+          )})`,
+          transformOrigin: "0 0",
+        }}
+      >
+        <Img
+          src={deskCutoutUrl}
+          style={{
+            width: FRAME.width,
+            height: FRAME.height,
+            objectFit: "cover",
+          }}
+        />
+      </div>
+
+      {/* Gentle bottom-edge shoulder dissolve during Beat 11a close-up (zero circular halo) */}
+      {bottomDissolveOpacity > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 220,
+            opacity: bottomDissolveOpacity,
+            background:
+              "linear-gradient(to bottom, rgba(16, 20, 26, 0) 0%, rgba(16, 20, 26, 0.85) 68%, #10141A 100%)",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s12_caveat_open (12.075s)
+// =============================================================================
+const s12_caveat_open: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const debateF = at("Researchers still debate");
+  const agreedF = at("agreed about a face");
+  const checkF = at("check what answers");
+
+  // Beat 12a: 'Same feeling everywhere? Still open' -> clears cleanly before Beat 12b
+  const caveatIn = fadeIn(frame, debateF + 6, 12);
+  const caveatOut = fadeOut(frame, agreedF, 12);
+  const caveatAlpha = caveatIn * caveatOut;
+
+  // Beat 12b: crisp amber action cue 'Check the answer list'
+  const cueIn = fadeIn(frame, Math.max(0, checkF - 6), 12);
+
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      {/* Uncluttered study-desk cutout held steady on matched #10141A canvas */}
+      <Img
+        src={deskCutoutUrl}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: FRAME.width,
+          height: FRAME.height,
+          objectFit: "cover",
+        }}
+      />
+
+      {/* Beat 12a: Crisp white caption in open right third */}
+      {caveatAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1200,
+            top: 386,
+            width: 620,
+            opacity: caveatAlpha,
+            transform: `translateY(${lerp(12, 0, caveatIn)}px)`,
+            backgroundColor: "rgba(16, 20, 26, 0.78)",
+            border: `3px solid ${WHITE}`,
+            borderRadius: 20,
+            padding: "32px 36px",
+            boxSizing: "border-box",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.24,
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          Same feeling everywhere?
+          <div style={{ marginTop: 14, color: SLATE, fontWeight: FONT.weight.semibold }}>
+            Still open
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 12b: Crisp amber action cue 'Check the answer list' in open right third */}
+      {cueIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1200,
+            top: 416,
+            width: 620,
+            opacity: cueIn,
+            transform: `translateY(${lerp(12, 0, cueIn)}px)`,
+            backgroundColor: "rgba(16, 20, 26, 0.86)",
+            backgroundImage:
+              "linear-gradient(180deg, rgba(245, 158, 11, 0.16) 0%, rgba(245, 158, 11, 0.05) 100%)",
+            border: `4px solid ${AMBER}`,
+            borderRadius: 20,
+            padding: "32px 36px",
+            boxSizing: "border-box",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            textAlign: "center",
+            lineHeight: 1.2,
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.40)",
+          }}
+        >
+          Check the answer list
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 14: s13_end_card (9.000s silent — NO countdown ring)
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={CANVAS_BG}>
+      <EndCard
+        accentHex={WHITE}
+        dividerHex={WHITE}
+        hereBadge={true}
+        headlineFontSize={48}
+        hereFontSize={38}
+        otherFontSize={36}
+        rowPadding="14px 28px 14px 34px"
+        rowGap={12}
+        stripTop={212}
+        initialHeadlineY={420}
+        revealStripAtFrame={90}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02_open_answer_prompt,
+  s03_hold1_open_answer,
+  s04a_six_words_prompt,
+  s04b_hold2_pick,
+  s05_payoff_compare,
+  s06_study_1971_setup,
+  s07_study_1971_results,
+  s08_free_labeling_review,
+  s09_scowl_check_angry,
+  s10_scowl_check_other,
+  s11_answer_desk_pullback,
+  s12_caveat_open,
+  s13_end_card,
+};

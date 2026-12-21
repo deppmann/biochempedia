@@ -1,0 +1,418 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, easeInOutCubic, EndCard, fadeIn, fadeOut, Illustration,
+  FONT, FRAME, Img, lerp, progress, SceneFrame, useScene, type SceneMap,
+} from "../../engine/src";
+
+const WHITE = COLORS.ink, MUTED = COLORS.inkMuted;
+const TEAL = "#54D9C7", AMBER = "#FFCA66", DARK = COLORS.bgDeep;
+const STUDY = "builder_study.png", PLACE = "builder_place.png";
+const LOOSE = "break_magazines_tiles.png", FRESH = "break_fresh_run.png";
+const pos = (left: number, top: number, width: number, height?: number): React.CSSProperties =>
+  ({position:"absolute", left, top, width, height});
+const move = (frame: number, cue: number, length: number) => easeInOutCubic(progress(frame, cue, length));
+
+const Label: React.FC<{
+  x: number; y: number; size?: number; color?: string; opacity?: number; weight?: number; children?: React.ReactNode;
+}> = ({x, y, size=56, color=WHITE, opacity=1, weight=700, children}) => opacity <= .001 ? null : (
+  <div data-safe-check="true" style={{
+    position:"absolute", left:x, top:y, transform:"translate(-50%,-50%)", textAlign:"center",
+    fontWeight:weight, fontSize:size, lineHeight:1.13, letterSpacing:"-.022em", color, opacity, whiteSpace:"nowrap",
+  }}>{children}</div>
+);
+
+const Art: React.FC<{
+  src: string; x: number; y: number; w: number; opacity?: number; clip?: string;
+}> = ({src,x,y,w,opacity=1,clip}) => {
+  const {mediaSrc} = useScene();
+  if (opacity <= .001) return null;
+  return <Img src={mediaSrc(src)!} data-background="true" style={{
+    ...pos(x-w/2,y,w), transform:"translateY(-50%)", opacity, clipPath:clip,
+  }}/>;
+};
+
+const Tray: React.FC<{x?:number; y?:number; w?:number; opacity?:number}> =
+  ({x=360,y=750,w=580,opacity}) => <Art src="key_ring_tray.png" {...{x,y,w,opacity}}/>;
+
+const s00_hook: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const place = at("domino runs", {end:true}), prize = at("promised prize");
+  const question = at("less appealing later"), title = at("intrinsic motivation");
+  const back = at("Imagine her");
+  if (f >= title && f < back) return <SceneFrame>
+    <Label x={960} y={535} size={202} color={TEAL}>Intrinsic<br/>motivation</Label>
+  </SceneFrame>;
+  return <SceneFrame>
+    <Illustration fullBleed poses={[
+      {src:STUDY}, {src:PLACE,atFrame:place}, {src:STUDY,atFrame:prize},
+    ]} crossFadeFrames={7}/>
+    {f < title && <>
+      <Tray x={364} y={434} w={626} opacity={fadeIn(f,prize)}/>
+      <Label x={364} y={214} color={AMBER} size={62} opacity={fadeIn(f,prize)}>Promised prize</Label>
+      <Label x={364} y={712} size={61} opacity={fadeIn(f,question)}>Less appealing<br/>later?</Label>
+    </>}
+  </SceneFrame>;
+};
+
+// All overhead shots share the exact crop of the walnut tabletop. The last tile
+// occupies (880,362) in the supplied plates. Keep the gap fixed across cuts.
+const Board: React.FC<{
+  x?:number; y?:number; w?:number; filled?: number; build?:number; trace?:number;
+}> = ({x=680,y=180,w=1140,filled=0,build=1,trace=0}) => {
+  const {mediaSrc} = useScene();
+  const turn = mediaSrc("domino_tight_turn.png")!;
+  const imageStyle = pos(0,0,1920,1080);
+  // Uncover the standing tiles one at a time around the outside of the bend.
+  // Angles in the gaps between tiles, measured from the top of the curve.
+  const gaps = [180,164,151,139,127,116,106,95,85,74,64,53,42,31,19,0];
+  const angle = gaps[Math.round(15*build)];
+  return <div style={{...pos(x,y,1320,810),overflow:"hidden",borderRadius:15,
+    transformOrigin:"0 0", transform:"scale("+w/1320+")"}}>
+    <div style={pos(-578,-150,1920,1080)}>
+      <Img src={turn} style={imageStyle}/>
+      {build < 1 && <div style={{...pos(1552,260,290,610), overflow:"hidden",
+        maskImage:"conic-gradient(from 0deg at -22px 302px,black "+angle+"deg, transparent 0)"}}>
+        <Img src={turn} style={pos(-1100,-1320,1920,3240)}/>
+      </div>}
+      {filled > 0 && <Img src={mediaSrc("domino_finished_turn.png")!} style={{...imageStyle,opacity:filled}}/>}
+      {trace > 0 && <svg width={1920} height={1080} style={imageStyle}>
+        <path d="M1310 680 H1532 C1690 680 1690 444 1532 444 H1310" fill="none"
+          stroke={TEAL} strokeWidth={12} strokeLinecap="round" pathLength={1}
+          strokeDasharray="1 1" strokeDashoffset={1-trace}/>
+      </svg>}
+    </div>
+  </div>;
+};
+
+const Reason: React.FC<{fun?:boolean; opacity:number; term?:number; y:number}> =
+  ({fun=false,opacity,term=1,y}) => <div style={{opacity}}>
+    <Label x={360} y={y-36} size={53} color={fun?TEAL:AMBER} opacity={term}>
+      {fun ? "Intrinsic motivation" : "Extrinsic motivation"}
+    </Label>
+    <Label x={360} y={y+36} size={53}>{fun ? "For fun" : "For the key ring"}</Label>
+  </div>;
+
+const s01_intrinsic: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const bend=at("figuring out"), built=at("she can make",{end:true}), enjoy=at("enjoy it"), name=at("intrinsic motivation");
+  if (f < bend) return <SceneFrame>
+    <Illustration fullBleed poses={[{src:STUDY}]}/>
+  </SceneFrame>;
+  return <SceneFrame>
+    <Board build={progress(f,bend,built-bend)} trace={progress(f,at("because"),42)}/>
+    <Reason fun opacity={fadeIn(f,enjoy)} term={fadeIn(f,name)} y={510}/>
+  </SceneFrame>;
+};
+
+const s02_extrinsic: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const earn = at("earn a key ring"), finish=at("finishing the run");
+  const name = at("extrinsic motivation"), fun = at("enjoy the challenge"), want=at("want the prize");
+  const together = move(f,fun,21);
+  return <SceneFrame>
+    <Board/>
+    <Tray opacity={fadeIn(f,earn)}/>
+    <div style={{opacity:fadeIn(f,finish)*fadeOut(f,name,5)}}>
+      <Label x={360} y={371} size={69}>Finish the run</Label>
+      <Label x={360} y={456} color={AMBER} size={56}>to earn the key ring</Label>
+    </div>
+    <Reason y={lerp(423,491,together)} opacity={fadeIn(f,name+5)} />
+    <Reason y={235} fun opacity={fadeIn(f,fun)}/>
+    <svg width={1920} height={1080} style={pos(0,0,1920)}>
+      {[
+        {d:"M615 266 C680 266 620 536 750 536 H1510 Q1568 536 1594 562",color:TEAL,t:progress(f,fun,27)},
+        {d:"M608 518 Q627 590 750 590 H1510 Q1568 590 1594 562",color:AMBER,t:progress(f,want,24)},
+      ].map(({d,color,t})=>t>0 && <path key={color} d={d} stroke={color} strokeWidth={7} fill="none"
+          strokeLinecap="round" pathLength={1} strokeDasharray="1 1" strokeDashoffset={1-t}/>)}
+      {f>=fun+27 && <circle cx={1594} cy={562} r={14} fill={WHITE}/>}
+    </svg>
+  </SceneFrame>;
+};
+
+const PrizeScene: React.FC<{filled:number; offer?:number; earned?:number; leaving?:number}> =
+  ({filled,offer=0,earned=0,leaving=0}) => <div>
+    <Board filled={filled}/>
+    <Tray y={lerp(478,375,leaving)} w={lerp(586,370,leaving)} opacity={1-leaving}/>
+    <Label x={360} y={697} size={58} color={AMBER} opacity={offer}>Still on offer</Label>
+    <Label x={360} y={697} size={64} color={AMBER} opacity={earned}>Earned</Label>
+  </div>;
+
+const s03_workshop_ends: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const end = at("workshop ends"), free = at("free to leave"), stay=at("She stays");
+  const finish=at("finishes the run"), earned=at("earns the key ring");
+  return <SceneFrame>
+    <PrizeScene filled={fadeIn(f,finish,12)} offer={fadeIn(f,end)*fadeOut(f,earned-6,6)} earned={fadeIn(f,earned)}/>
+    {f<stay && <>
+      <Label x={942} y={91} size={56} opacity={fadeIn(f,free)}>Free to leave</Label>
+      <Label x={942} y={226} size={54} opacity={fadeIn(f,end)}>Workshop ends</Label>
+      <svg width="1920" height="1080" style={{...pos(0,0,1920),opacity:fadeIn(f,end)}}>
+        <path d="M942 275 V317" stroke={WHITE} strokeWidth={8} strokeLinecap="round"/>
+        <path d="M924 313 h36 l-18 27 Z" fill={WHITE}/>
+      </svg>
+    </>}
+  </SceneFrame>;
+};
+
+// One continuous line from the choice through the explanation. The two
+// candidate starts stay in the same places even after the answer is given.
+const FIRST = 510, SECOND = 1410, LINE = 650, OFFER_END = 955, BUILD_END = SECOND+380;
+const Timeline: React.FC<{offer?:number; time?:number; isolated?:number; free?:number}> =
+  ({offer=0,time=0,isolated=0,free=1}) => <>
+    <Label x={960} y={515} size={60} opacity={(1-isolated)*free}>Free to leave</Label>
+    <svg width="1920" height="1080" style={pos(0,0,1920)}>
+      <rect x="147" y={LINE-7} width="1626" height="14" rx="7" fill={MUTED} opacity={1-isolated}/>
+      {offer>0 && <g opacity={1-isolated}>
+        <path d={`M147 620 H${OFFER_END}`} stroke={AMBER} strokeWidth="9" strokeLinecap="round"
+          pathLength="1" strokeDasharray="1 1" strokeDashoffset={1-offer}/>
+        {offer>=1 && <path d={`M${OFFER_END} 598 V650`} stroke={AMBER} strokeWidth="10" strokeLinecap="round"/>}
+      </g>}
+      {time>0 && <rect x={SECOND} y={LINE-32} width={(BUILD_END-SECOND)*time} height={64} rx={10} fill={TEAL}/>}
+      {[FIRST,SECOND].map(x=><g key={x} opacity={x===FIRST?1-isolated:1}>
+        <rect x={x-15} y={LINE-48} width="30" height="96" rx="15" fill={DARK} stroke={WHITE} strokeWidth={5}/>
+      </g>)}
+    </svg>
+    <Label x={FIRST} y={760} size={61} opacity={1-isolated}>Workshop ends</Label>
+    <Label x={SECOND} y={760} size={61}>New run starts</Label>
+  </>;
+
+const s04_new_run: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const gone=at("no more prizes"), browse=at("browse magazines"), start=at("starts a new run");
+  const own=at("her own"), line=at("how long");
+  if (f<browse) return <SceneFrame>
+    <PrizeScene filled={1} earned={fadeOut(f,gone,5)} leaving={move(f,gone,44)}/>
+    <Label x={360} y={lerp(686,532,move(f,gone+10,47))} size={63} opacity={fadeIn(f,gone+5)}>No more prizes</Label>
+  </SceneFrame>;
+  if(f<start) return <SceneFrame>
+    <Art src={LOOSE} x={1110} y={536} w={1850} clip="inset(0 17% 0 0)"/>
+  </SceneFrame>;
+  if(f<own) return <SceneFrame>
+    <Illustration fullBleed poses={[{src:PLACE}]}/>
+  </SceneFrame>;
+  return <SceneFrame>
+    {f<line ? <>
+      <Art src={LOOSE} x={908} y={460} w={1460}/>
+      <Label x={1545} y={681} size={61} opacity={fadeIn(f,own)}>New run starts</Label>
+    </> : <>
+      <Board x={251} y={97} w={518} filled={1}/>
+      <Art src={LOOSE} x={1148} y={258} w={606}/>
+      <Timeline free={fadeIn(f,line)}/>
+    </>}
+  </SceneFrame>;
+};
+
+// Keep the case fixed. When timing begins, reflect a narrow sliver of clear
+// dial over the printed hand and pivot the new hand from the painted spindle.
+const Watch: React.FC<{x?:number;y?:number;w?:number;turn?:number;opacity?:number}> =
+  ({x=960,y=246,w=448,turn=0,opacity=1}) => <div style={{...pos(x-w/2,y-w*.493,w,w*.986),opacity}}>
+    <Art src="stopwatch.png" x={w/2} y={w*.493} w={w}/>
+    {turn>0 && <>
+      <div style={{...pos(0,0,w,w*.986),transform:"scaleY(-1)",transformOrigin:"50% 55.8%"}}>
+        <Art src="stopwatch.png" x={w/2} y={w*.493} w={w} clip="inset(55.8% 48% 11.6% 47%)"/>
+      </div>
+      <svg viewBox="0 0 768 757" width={w} style={pos(0,0,w)}>
+        <g transform={"rotate("+turn+" 381 423)"}>
+          <path d="M374 423 L377 190 Q381 174 385 190 L388 423Z" fill="#3C302A"/>
+          <circle cx="381" cy="423" r="17" fill="#3C302A"/>
+        </g>
+      </svg>
+    </>}
+  </div>;
+
+const s05_stopwatch: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const watch=at("stopwatch"), ask=at("Would you start"), prompt=at("new run starts");
+  return <SceneFrame>
+    <Timeline/>
+    {f<watch ? <>
+      <Board x={251} y={97} w={518} filled={1}/>
+      <Art src={LOOSE} x={1148} y={258} w={606}/>
+    </> : <Watch/>}
+    <Label x={960} y={925} size={52} color={MUTED} opacity={fadeIn(f,ask)*fadeOut(f,prompt-5,5)}>When would you start?</Label>
+    <Label x={960} y={925} size={52} color={MUTED} opacity={fadeIn(f,prompt)}>Point or choose silently</Label>
+  </SceneFrame>;
+};
+
+const s06_choose: React.FC = () => {
+  return <SceneFrame>
+    <Timeline/><Watch/>
+    <CountdownRing direction="drain" x={891} y={850} size={138} strokeWidth={9} color={MUTED}/>
+  </SceneFrame>;
+};
+
+const s07_check: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const workshop=at("end of the workshop"), still=at("still earn"), key=at("key ring");
+  const waited=at("waited for the new run"), start=at("started the watch"), after=at("offer ended");
+  const one=at("One return"), clear=move(f,one,8), isolate=move(f,one+8,19);
+  const offer=progress(f,workshop,62), elapsed=progress(f,start,after+38-start);
+  const shift=move(f,workshop,26), toward=move(f,waited,26);
+  return <SceneFrame>
+    <div style={{opacity:1-clear}}>
+      {f>=workshop && <div style={{opacity:fadeIn(f,workshop,20)}}>
+        <div style={{opacity:fadeIn(f,workshop+21)}}>
+          <Label x={(FIRST+BUILD_END)/2} y={90} size={56}>Free to leave</Label>
+          <svg width="1920" height="180" style={pos(0,0,1920)}>
+            <path d={`M${FIRST} 172 V148 H${BUILD_END} V172`} fill="none" stroke={MUTED}
+              strokeWidth={6} strokeLinecap="round" strokeLinejoin="round"/>
+          </svg>
+        </div>
+        <Board x={FIRST-249} y={210} w={498}/>
+        <Tray x={OFFER_END} y={305} w={364} opacity={fadeIn(f,still)}/>
+        <Art src={LOOSE} x={OFFER_END-232} y={551} w={530} clip="inset(0 0 0 85%)" opacity={fadeIn(f,workshop+62)}/>
+        <Label x={OFFER_END} y={449} color={AMBER} size={48} opacity={fadeIn(f,key)}>Earned</Label>
+      </div>}
+    </div>
+    <div style={{...pos(0,0,1920,1080),transform:"translateX("+(-494*isolate)+"px)"}}>
+      <div style={{opacity:fadeIn(f,waited+22)}}>
+        <Art src={LOOSE} x={1366} y={510} w={436} clip="inset(0 50% 0 0)"/>
+        <Art src={FRESH} x={1375} y={470} w={748}
+          clip={"inset(0 "+[41.8,34.5,26.9,19,10.7,0][Math.floor(5*elapsed)]+"% 0 50.5%)"}/>
+      </div>
+      <Watch x={lerp(960,SECOND,shift)-179*toward} y={lerp(246,373,shift)-73*toward} w={448-48*shift-176*toward}
+        turn={Math.max(0,f-start)*1.55}/>
+      <Label x={1564} y={270} size={49} color={TEAL} opacity={fadeIn(f,start)}>Chose to build</Label>
+      <Label x={1564} y={330} size={49} opacity={fadeIn(f,after)}>with no prize</Label>
+    </div>
+    <div style={{...pos(0,0,1920,1080),transform:"translateX("+(-494*isolate)+"px)"}}>
+      <Timeline offer={offer} time={elapsed} isolated={clear} free={fadeOut(f,workshop,6)}/>
+    </div>
+  </SceneFrame>;
+};
+
+// The brush edges deliberately vary. These comparisons encode direction only,
+// with no axis, units, or suggestion of exact equality in the gift condition.
+const Stroke: React.FC<{x:number;y:number;w:number;h:number;amount:number;children?:React.ReactNode}> =
+  ({x,y,w,h,amount,children}) => amount<=0 ? null : <>
+    <svg width={w} height={h} viewBox="0 0 760 180" preserveAspectRatio="none"
+      style={{...pos(x-w/2,y-h/2,w,h),clipPath:"inset(0 "+((1-amount)*100)+"% 0 0)",
+        maskImage:"linear-gradient(to right, transparent, black 11%, black 88%,transparent)"}}>
+      <path d="M5 28 Q154 6 343 16 T754 19 L732 75 L757 142 Q623 165 404 157 T11 165 L26 98Z" fill={TEAL}/>
+      <path d="M25 18 Q321 0 505 15 L746 9 L736 20 Q495 36 8 38Z M6 145 Q287 160 753 139 L725 161 L446 164 L530 170 L12 166Z" fill={TEAL} opacity=".64"/>
+      <path d="M62 9 Q204 3 344 9 M338 168 L703 166 M69 173 L261 171" stroke={TEAL} strokeWidth="4" fill="none" opacity=".47"/>
+    </svg>
+    {children && <Label x={x} y={y} size={43} color={DARK} opacity={progress(amount,.78,.22)}>{children}</Label>}
+  </>;
+
+const LEFT=514, RIGHT=1406;
+const Group: React.FC<{x:number;opacity:number;children?:React.ReactNode}> = ({x,opacity,children}) =>
+  opacity<=0 ? null : <div style={{opacity}}>
+    <div style={{...pos(x-415,340,830,558),borderRadius:34,background:COLORS.surface,
+      boxSizing:"border-box",border:"3px solid "+COLORS.border}}/>
+    {children}
+  </div>;
+
+const ReviewHeading: React.FC<{enjoy?:number}> = ({enjoy=1}) => <>
+  <Label x={960} y={148} size={86}>Review of experiments</Label>
+  <Label x={960} y={266} color={MUTED} size={60} opacity={enjoy}>Already enjoyed the activity</Label>
+</>;
+
+const ResultsHeading: React.FC<{turn?:number}> = ({turn}) => <>
+  <Label x={960} y={turn===undefined ? 119 : 170} size={76}>Time freely spent afterward</Label>
+  {turn!==undefined && <Watch x={362} y={170} w={172} turn={turn}/>}
+  <div data-safe-check="true" style={{
+    position:"absolute", right:FRAME.safeMarginX, top:970, fontSize:FONT.size.label,
+    fontWeight:FONT.weight.medium, color:MUTED, opacity:.78, whiteSpace:"nowrap",
+  }}>Deci, Koestner &amp; Ryan (1999)</div>
+</>;
+
+const Groups: React.FC<{promise?:number;none?:number;reference?:number;less?:number;gift?:boolean}> =
+  ({promise=1,none=1,reference=0,less=0,gift=false}) => <>
+    {!gift && <Group x={LEFT} opacity={promise}>
+      <Label x={LEFT} y={504} size={61} color={AMBER}>Promised a prize<br/>for finishing</Label>
+      <Stroke x={LEFT-111} y={733} w={552} h={186} amount={less}>Less time afterward,<br/>on average</Stroke>
+    </Group>}
+    <Group x={RIGHT} opacity={none}>
+      <Label x={RIGHT} y={504} size={66} color={MUTED}>No prize</Label>
+      <Stroke x={RIGHT} y={733} w={774} h={186} amount={reference}/>
+    </Group>
+    {reference>0 && <Label x={196} y={992} color={MUTED} size={40} weight={500}>Schematic</Label>}
+  </>;
+
+const s08_review: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const enjoy=at("already enjoyed");
+  const promise=at("promised a prize"), none=at("no prize");
+  return <SceneFrame>
+    <div style={{transform:"translateY("+(244*(1-move(f,enjoy,22)))+"px)"}}>
+      <ReviewHeading enjoy={fadeIn(f,enjoy,18)}/>
+    </div>
+    <Groups promise={fadeIn(f,promise)} none={fadeIn(f,none)}/>
+  </SceneFrame>;
+};
+
+const s09_overjustification: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const time=at("timed"), avg=at("On average"), less=at("less time"), term=at("overjustification effect");
+  return <SceneFrame>
+    {f<time ? <ReviewHeading/> : <>
+      <ResultsHeading turn={f<term ? Math.min(avg-time,f-time)*1.3 : undefined}/>
+      <Label x={960} y={254} size={74} opacity={fadeIn(f,term,7)}>Overjustification effect</Label>
+    </>}
+    <Groups reference={progress(f,avg,30)} less={progress(f,less,24)}/>
+  </SceneFrame>;
+};
+
+// Follow the gift silhouette so the diffuse backdrop in the supplied cutout
+// stays outside the comparison panel.
+const wrapping = "polygon(19% 32%,27% 27%,26% 17%,29% 10%,35% 5%,41% 6%,49% 15%,56% 8%,62% 5%,67% 6%,72% 14%,73% 23%,80.6% 28%,80.6% 42%,79% 44%,78.6% 74%,52.5% 98%,20.6% 77%,20.4% 47%,19% 46%)";
+const s10_surprise: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const gift=at("surprise gift"), done=at("finishing",{end:true}), drop=at("no clear drop");
+  const clear=move(f,done,15);
+  return <SceneFrame>
+    <ResultsHeading/>
+    <Groups gift reference={1}/>
+    <Group x={LEFT} opacity={1}>
+      <div style={{opacity:1-clear}}>
+        <svg width="1920" height="1080" style={pos(0,0,1920)}>
+          <path d="M252 554 V422 H380 L350 460 L380 498 H252" fill={WHITE} stroke={WHITE}
+            strokeWidth="9" strokeLinejoin="round" strokeLinecap="round"/>
+        </svg>
+        <Label x={306} y={597} size={42}>Finish</Label>
+      </div>
+      <div style={{opacity:fadeIn(f,gift),transform:"translateX("+(122*(1-clear))+"px)"}}>
+        <Art src="surprise_gift.png" x={LEFT} y={454} w={304} clip={wrapping}/>
+        <Label x={LEFT} y={597} size={54}>Surprise gift</Label>
+      </div>
+      <Stroke x={LEFT-8} y={733} w={758} h={186} amount={progress(f,drop,30)}>No clear drop</Stroke>
+    </Group>
+  </SceneFrame>;
+};
+
+const s11_answer: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const less=at("less appealing"), average=at("group average"), builder=at("this builder");
+  const finish=at("finish for a prize"), back=at("can't tell you whether"), widen=move(f,back,15);
+  if (f<builder) return <SceneFrame>
+    <PrizeScene filled={1} earned={fadeOut(f,less,6)}/>
+    <Label x={360} y={731} size={56} opacity={fadeIn(f,less+6)}>It can be<br/>less appealing</Label>
+    <Label x={360} y={871} color={MUTED} size={52} opacity={fadeIn(f,average)}>On average</Label>
+  </SceneFrame>;
+  if(f<finish) return <SceneFrame><Illustration fullBleed poses={[{src:STUDY}]}/></SceneFrame>;
+  return <SceneFrame>
+    <Board x={lerp(465,112,widen)} y={lerp(74,115,widen)} w={lerp(990,784,widen)} filled={1}/>
+    <Tray x={lerp(960,504,widen)} y={lerp(822,768,widen)} w={475}/>
+    <Label x={lerp(960,504,widen)} y={lerp(981,935,widen)} color={AMBER} size={58}>Earned</Label>
+    {f>=back && <div style={{...pos(0,0,1920,1080),opacity:widen,
+      clipPath:`inset(0 0 0 ${lerp(1455,896,widen)+36}px)`}}>
+      <Art src={FRESH} x={1394} y={485} w={882}/>
+      <Stroke x={1598} y={739} w={426} h={119} amount={widen}>For fun</Stroke>
+    </div>}
+  </SceneFrame>;
+};
+
+const s12_end: React.FC = () => {
+  return <SceneFrame>
+    <EndCard enterAtFrame={-12} initialHeadlineY={452} headlineFontSize={70} headlineMaxWidth={1170}
+      liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0} stripTop={304}
+      hereBadge hereBadgeSeparator="—" hereFontSize={40} otherFontSize={38}
+      rowPadding="31px 28px 31px 34px" rowGap={19} accent="teal" secondaryAccent="gold"/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s00_hook, s01_intrinsic, s02_extrinsic, s03_workshop_ends, s04_new_run, s05_stopwatch,
+  s06_choose, s07_check, s08_review, s09_overjustification, s10_surprise, s11_answer, s12_end,
+};

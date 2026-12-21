@@ -1,0 +1,481 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, Illustration, SceneFrame,
+  easeInOutCubic, fadeIn, fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const {ink: white, inkMuted: muted, bgDeep: dark, surface, border} = COLORS;
+const {teal, gold} = COLORS.accents;
+const amber = "#F5AD57";
+const paper = "#FFF5DF";
+const lightTeal = "#67E1D2";
+const slateGray = "#8D99AE";
+const slateLine = "#9AA7BC";
+const move = (f: number, start: number, duration = 24) =>
+  easeInOutCubic(progress(f, start, duration));
+const pulse = (f: number, start: number, duration: number) =>
+  Math.sin(Math.PI * progress(f, start, duration)) ** 2;
+const layer = (opacity: number, children: React.ReactNode, dx=0, dy=0) =>
+  opacity <= 0 ? null : <g opacity={opacity} transform={`translate(${dx} ${dy})`}>{children}</g>;
+const text = (x:number, y:number, value:string, size:number, fill:string=white,
+  weight=700, anchor="middle") =>
+  <text x={x} y={y} fontSize={size} fontWeight={weight} textAnchor={anchor} fill={fill}>{value}</text>;
+const box = (x:number,y:number,w:number,h:number,fill:string=surface,
+  stroke="none",radius=26,sw=3) =>
+  <rect x={x} y={y} width={w} height={h} rx={radius} fill={fill} stroke={stroke} strokeWidth={sw}/>;
+const line = (d:string,color:string=border,width=5) =>
+  <path d={d} stroke={color} strokeWidth={width} fill="none" strokeLinecap="round" strokeLinejoin="round"/>;
+const badge = (x:number,y:number,w:number,label:string,color:string=teal,size=44,h=82) =>
+  <g>{box(x-w/2,y-h/2,w,h,color,"none",h/2)}{text(x,y+size*.34,label,size,dark)}</g>;
+// Quiet muted neutral outlined disclaimer pill (never amber) for fictional sketch study tags.
+const disclaimerPill = (x:number,y:number,w:number,label:string,size=41,h=74,onPaper=true) =>
+  <g>
+    {box(x-w/2,y-h/2,w,h,onPaper?"#F3EDE0":"#2E3645",onPaper?"#6E7A8D":"#8A96A8",h/2,3.5)}
+    {text(x,y+size*.34,label,size,onPaper?"#495567":muted,600)}
+  </g>;
+const board = (children:React.ReactNode, art?: React.ReactNode, overlay?: React.ReactNode) =>
+  <SceneFrame>
+    {art}
+    <svg width={1920} height={1080} style={{position:"absolute", left:0, top:0}}>{children}</svg>
+    {overlay}
+  </SceneFrame>;
+
+// Newspaper detail in the illustration's open right column. The headline
+// and the fine print share a type area, with no writing on the tablet glass.
+function article(tag:number, stamp:number, headline:number, ending:number, detail=0, expand=1) {
+  return <g>
+    {box(0,0,720,156+370*expand,paper)}
+    {layer(tag,disclaimerPill(158,78,230,"Made up",41,74,true))}
+    {layer(stamp,badge(535,78,280,"Published",gold,42,74))}
+    {layer(expand,line("M46 150 H674","#CBBFA7",3))}
+    {layer(headline,text(360,231,"5-Minute Morning",62,dark))}
+    {layer(ending,<g>
+      {text(360,306,"Sketch Boosts Focus",58,dark)}
+      {text(360,379,"for Everyone",62,dark)}
+    </g>)}
+    {layer(detail,box(32,408,656,91,"#D2EEE5","#1A847A",12,5))}
+    {layer(headline,<g opacity={.42}>
+      {[605,518,560].map((w,i)=><rect key={i} x={58} y={424+24*i} rx={6} width={w} height={11} fill="#777568"/>)}
+    </g>)}
+  </g>;
+}
+
+const s01_opening: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const expand = move(f,at("stamped"),43);
+  const card = article(1,fadeIn(f,at("published")),fadeIn(f,at("five-minute")),
+    fadeIn(f,at("sketch boosts")),0,expand);
+  const question = fadeIn(f,at("Does one"));
+  const turn = at("This is about");
+  const retreat = move(f,turn+8,12);
+  const samples = fadeIn(f,at("samples"),12);
+  const repeats = fadeIn(f,at("replication"),12);
+  return board(<>
+    {layer(fadeIn(f,at("made-up"))*fadeOut(f,turn,8),card,1080,lerp(263,339,question)+175*(1-expand))}
+    {layer(question,text(1440,lerp(240,725,retreat),"Published once: proven for all?",48,white,600))}
+    {layer(samples,text(1440,428,"Samples and",105),0,14*(1-samples))}
+    {layer(repeats,text(1440,566,"Replication",124,lightTeal),0,14*(1-repeats))}
+    {layer(repeats,line(`M${1440-318*repeats} 633 H${1440+318*repeats}`,teal,5))}
+  </>,<Illustration fullBleed poses={[{src:"courtyard_reading.png"}]}
+    pushIn={.022} pushInRange={[0,420]} pushInOrigin="32% 51%"/>);
+};
+
+// Each mortarboard is one student. The entire set comes from a single record.
+const s02_sample_and_checks: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const zoom = move(f,at("fine print")+10,40);
+  const count = at("45");
+  const school = at("one United States");
+  const once = at("once");
+  const sample = at("sample");
+  const group = move(f,count,34);
+  const focus = pulse(f,at("group"),54);
+  const first = fadeIn(f,at("who"),12);
+  const second = fadeIn(f,at("whether repeats"),12);
+  return board(<>
+    {layer(f<count?1:0,
+      <g transform={`translate(${1080-575*zoom} ${339-152*zoom}) scale(${1+.26*zoom})`}>
+        {article(1,1,1,1,fadeIn(f,at("fine print")))}
+      </g>)}
+    {layer(f>=count?1:0,<g>
+      {disclaimerPill(440,174,252,"Made up",44,78,false)}
+      {box(0,256,880,430,paper)}
+      {text(440,413,"45 college students",78,dark)}
+      {layer(fadeIn(f,school),text(440,517,"at one U.S. school,",60,dark,500))}
+      {layer(fadeIn(f,once),text(440,611,"tested once",60,dark))}
+    </g>,lerp(470,111,group))}
+    {layer(fadeIn(f,count+26),<g>
+      {box(1054,256,744,430,dark,focus>.1||f>=sample?teal:border,26,3+5*focus)}
+      {Array.from({length:45},(_,i)=>{
+        const x=1118+77*(i%9), y=318+76*Math.floor(i/9);
+        const t=fadeIn(f,count+27+i*1.65,12);
+        return <g key={i} opacity={t} transform={`translate(${x} ${y+12*(1-t)})`}>
+          <path d="M-31 -6 L0 -20 L31 -6 L0 8 Z M-19 4 L0 13 L19 4 V14 Q0 27 -19 14Z" fill={lightTeal}/>
+          {line("M27 -3 V14",lightTeal,4)}
+        </g>;
+      })}
+      {layer(fadeIn(f,sample),<g>{badge(1426,174,258,"Sample",teal,50)}{line("M1426 215 V254",teal)}</g>)}
+    </g>)}
+    {[first,second].map((t,i)=><g key={i} opacity={t} transform={`translate(${111+i*864} ${788+18*(1-t)})`}>
+      {box(0,0,824,156,surface,"#788699")}
+      {box(42,51,54,54,"none",muted,9,5)}
+      {text(137,94,i?"Second: Did repeats hold up?":"First: Who was tested?",46,white,600,"start")}
+    </g>)}
+  </>,<Illustration fullBleed poses={[{src:"courtyard_reading.png"}]}
+    initialScale={1.022} pushInOrigin="32% 51%" opacity={fadeOut(f,at("fine print"),14)}/>);
+};
+
+const s04_weird_samples: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const year = at("2010");
+  const arnett = at("Arnett's");
+  const journals = at("six");
+  const rule = at("audit counted");
+  const west = at("96");
+  const other = at("4");
+  const weird = at("weird");
+  const words = ["Western","Educated","Industrialized","Rich","Democratic"];
+  const cues = [
+    at("Western educated"),
+    at("educated"),
+    at("industrialized rich"),
+    at("rich"),
+    at("democratic"),
+  ];
+  const names = f<at("Henrik")?"":f<at("Haini")?"Henrich, ":f<at("Norin")?
+    "Henrich, Heine, ":"Henrich, Heine, & Norenzayan, ";
+  const creditText = names+"2010"+(f>=arnett?" (on Arnett audit)":"");
+  const w = 1600, split = w*.96;
+  const fill = move(f,west,41);
+  const elsewhere = move(f,other,22);
+  const lift = move(f,at("Henrik and"),44);
+  const warnPulse = pulse(f,at("relied heavily"),72);
+  const later = fadeIn(f,at("later check"),16);
+  const creditSlide = move(f,at("later check"),24);
+  const titleSwap = move(f,journals,16);
+  const scope = fadeIn(f,at("claims need",{offsetSec:-0.35}),14);
+  return board(<>
+    {layer(fadeIn(f,year),<g>
+      <text x={lerp(960,558,creditSlide)} y={104} fontSize={38} fontWeight={500}
+        textAnchor="middle" fill={muted}>
+        {creditText}
+      </text>
+      {layer(later,<g>
+        {line("M1022 72 V112",border,3)}
+        {text(1046,104,"Later check: similar Western-heavy pattern",38,muted,500,"start")}
+      </g>)}
+    </g>)}
+    <g transform={`translate(0 ${135*(1-lift)})`}>
+      {layer(fadeIn(f,0,12)*(1-titleSwap),text(960,198,"First: Who was tested?",62,lightTeal))}
+      {layer(titleSwap,text(960,198,"Sample locations, six journals",62,white))}
+      {layer(fadeIn(f,rule,14),text(960,254,"Each country counted once per article",38,muted,500))}
+      {box(160,284,w,164,dark,"#768397",6,4)}
+      {fill>0 && box(160,284,split*fill,164,amber,"none",0)}
+      {warnPulse>0 && box(160,284,split,164,"none",white,4,6*warnPulse)}
+      {layer(fadeIn(f,west,8),text(340,398,"96%",96,fill<.15?white:dark))}
+      {layer(fadeIn(f,at("Western industrialized")),text(994,386,"Western industrialized locations",56,dark))}
+      {elsewhere>0 && box(160+split,284,w*.04,164*elsewhere,slateGray,"none",0)}
+      {layer(fadeIn(f,other),<g>
+        {line("M1728 458 V512 H1658",slateLine,5)}
+        {text(1630,528,"4% elsewhere",48,muted,700,"end")}
+      </g>)}
+    </g>
+    {layer(fadeIn(f,weird),<g>
+      {warnPulse>0 && line("M960 456 V530",amber,6*warnPulse)}
+      {badge(960,592,360,"WEIRD",teal,70,104)}
+    </g>)}
+    {words.map((word,i)=>{
+      const x=[302,598,966,1284,1562][i], t=fadeIn(f,cues[i],11);
+      return <g key={word} opacity={t} transform={`translate(${x} ${17*(1-t)})`}>
+        {text(0,752,word,48)}
+        {line("M-38 784 H38",teal,6)}
+      </g>;
+    })}
+    {layer(fadeIn(f,at("directly measures"))*(1-scope),text(960,928,"Who was tested?",58,muted))}
+    {layer(scope,text(960,928,"Broader claims need broader testing",60,lightTeal))}
+  </>);
+};
+
+// Carry the same protocol across the curved path while changing the group.
+function protocol(x:number,y:number,scale=1) {
+  return <g transform={`translate(${x} ${y}) scale(${scale})`}>
+    {box(-75,-98,150,196,paper,"none",13)}
+    {box(-38,-111,76,27,teal,dark,6,4)}
+    {[-43,6,55].map(dy=><g key={dy} transform={`translate(0 ${dy})`}>
+      {box(-52,-9,18,18,"#167D77","none",4)}
+      {line("M-14 0 H48",dark,8)}
+    </g>)}
+  </g>;
+}
+const s05_replication_def: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const team = fadeIn(f,at("different team"));
+  const transfer = move(f,at("runs"),68);
+  const same = fadeIn(f,at("similar steps"));
+  const fresh = at("new participants");
+  const loopBack = fadeIn(f,at("That repeat"),14);
+  const term = fadeIn(f,at("replication"),12);
+  const resultCheck = pulse(f,at("It checks"),56);
+  return board(<>
+    {text(960,147,"Second: Did repeats hold up?",73,lightTeal)}
+    {[0,1].map(i=><g key={i} opacity={i?team:1} transform={`translate(${i?1527:393} 0)`}>
+      {box(-295,260,590,608,surface,i?teal:border,34,4)}
+      {text(0,356,i?"Different team":"Original team",58)}
+      {line("M-245 398 H245",border,3)}
+      {i===0 && protocol(0,553)}
+      {Array.from({length:7},(_,j)=>
+        <circle key={j} cx={-186+j*62} cy={726} r={21} fill={i?teal:muted}
+          opacity={i?fadeIn(f,fresh+j*2):1}/>)}
+      {i?layer(same,text(0,817,f>=fresh?"New participants, similar steps":"Similar steps",38,white,600)):null}
+    </g>)}
+    {layer(team,<g>
+      {line("M722 437 C796 275 1124 275 1198 437",teal,13)}
+      {line("M1143 412 L1198 437 L1218 377",teal,13)}
+      {layer(loopBack,<g>
+        {line("M1198 721 C1124 883 796 883 722 721",teal,13)}
+        {line("M777 746 L722 721 L702 781",teal,13)}
+      </g>)}
+    </g>)}
+    {layer(Math.min(1,transfer*8),protocol(393+1032*transfer,553-20*Math.sin(Math.PI*transfer),1-.35*Math.sin(Math.PI*transfer)))}
+    {layer(fadeIn(f,fresh,14),<g>
+      {layer(resultCheck*0.24,box(1589,476,112,112,teal,"none",22))}
+      {box(1597,484,96,96,dark,resultCheck>0.1?lightTeal:muted,16,5+4*resultCheck)}
+      {text(1645,554,"?",62,resultCheck>0.1?lightTeal:white,700)}
+      {text(1645,634,"Result?",38,resultCheck>0.1?lightTeal:muted,600)}
+    </g>)}
+    {layer(term,badge(960,579,340,"Replication",teal,52,92))}
+    {text(960,988,"Schematic",38,muted,500)}
+  </>);
+};
+
+// The drawing and the college stay fixed across the decision and its payoff.
+function sketch(x:number,y:number) {
+  return <g transform={`translate(${x} ${y})`}>
+    {box(-85,-94,159,188,"#E2D5B9",dark,12,5)}
+    {box(-91,-103,159,188,paper,dark,12,5)}
+    {[-60,-25,10,45].map(dy=><path key={dy} d={`M-103 ${dy} h24`} stroke={dark} strokeWidth={8} strokeLinecap="round"/>)}
+    <circle cx={-31} cy={-41} r={17} fill="none" stroke={dark} strokeWidth={5}/>
+    {line("M-59 31 L-27 -4 L-11 12 L15 -19 L41 15 M-54 48 H5",dark,5)}
+    <g transform="translate(62 0) rotate(30)">
+      {box(-13,-89,26,154,amber,dark,6,5)}
+      <path d="M-13 65 H13 L0 99Z" fill={paper} stroke={dark} strokeWidth={5}/>
+      {line("M-12 -60 H12",dark,5)}
+    </g>
+  </g>;
+}
+function caseCard(tag=1,site=1,result=1,compact=0,students=1) {
+  const y=140-68*compact;
+  const detail = Math.max(0,1-compact*6);
+  return <g>
+    {box(225,y,1470,355-151*compact,paper)}
+    {layer(detail,<g>
+      {sketch(424,317)}
+      {line("M612 196 V439","#CEBFA4",4)}
+    </g>)}
+    {layer(tag,disclaimerPill(lerp(802,409,compact),y+89,229,"Made up",40,70,true))}
+    {text(lerp(1235,853,compact),y+108,"Morning sketch study",53,dark)}
+    {layer(detail,line("M688 304 H1622","#CEBFA4",4))}
+    {layer(site*detail,text(900,400,"Same U.S. college",47,dark))}
+    {layer(site*Math.max(0,compact*4-3),text(1410,y+107,"Same U.S. college",47,dark))}
+    {layer((1-result)*students*detail,text(1378,400,"New students",47,dark))}
+    {layer(result*detail,text(1378,400,"New team: same result",43,dark))}
+  </g>;
+}
+function choices(yes=1,other=1,soft=0,selected=0,lift=0) {
+  return <g transform={`translate(0 ${-lift*20})`}>
+    {[yes,other].map((t,i)=><g key={i} opacity={t*(i?1:1-.4*soft)}>
+      {box(565+i*422,728,368,116,"#404A59","#AAB4C2",58,4)}
+      {i===1 && layer(selected,box(987,728,368,116,teal,teal,58))}
+      {text(749+i*422,805,i?"Not yet":"Yes",56,i&&selected>.35?dark:white)}
+    </g>)}
+  </g>;
+}
+const prompt = () => text(960,639,"Can that prove it works for everyone?",68);
+const timer = (opacity=1,finished=false) => <CountdownRing x={897} y={884} size={126}
+  strokeWidth={10} durationSec={6} startFrame={finished?-180:0} opacity={opacity}/>;
+
+const s06_hold_setup: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const result = fadeIn(f,at("same result"),13);
+  const yesOpt = fadeIn(f,at("yes"),10);
+  const notYetOpt = fadeIn(f,at("not yet"),10);
+  const students = fadeIn(f,at("new students"))*fadeOut(f,at("They get"),10);
+  return board(<>
+    {caseCard(fadeIn(f,at("Now imagine"),12),fadeIn(f,at("same college")),result,0,students)}
+    {layer(fadeIn(f,at("Can that")),prompt())}
+    {choices(yesOpt,notYetOpt)}
+  </>);
+};
+const s07_viewer_hold: React.FC = () => {
+  return board(<>{caseCard()}{prompt()}{choices()}</>,undefined,timer());
+};
+
+const s08_hold_payoff: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const compact=move(f,at("yes"),20);
+  const left=fadeIn(f,at("that repeat"),15);
+  const right=fadeIn(f,at("leaves out"),15);
+  const ages=at("ages"), settings=at("settings"), cultures=at("cultures");
+  const selected=fadeIn(f,at("not yet"),15);
+  const lights=[pulse(f,at("Repeats test"),104),pulse(f,at("Broader samples"),136)];
+  return board(<>
+    {caseCard(1,1,1,compact)}
+    {layer(fadeOut(f,0,14),prompt())}
+    {[left,right].map((t,i)=>{
+      const color=i?gold:teal;
+      return <g key={i} opacity={t} transform={`translate(${528+864*i} ${18*(1-t)})`}>
+        {box(-404,327,808,329,surface,color,28,4+7*lights[i])}
+        {layer(lights[i]*.12,box(-401,330,802,323,color))}
+        <circle cx={0} cy={420} r={59} stroke={color} strokeWidth={6} fill={dark}/>
+        {i?text(0,450,"?",85,gold):line("M-30 421 L-9 443 L33 397",teal,13)}
+        {text(0,549,i?"Works for other groups?":"Holds up at same college",55)}
+        {i?layer(fadeIn(f,ages),text(0,616,f<cultures?(f<settings?"Ages":"Ages, settings"):"Ages, settings, cultures",44,muted,500)):
+          text(0,616,"Different team repeat",44,muted,500)}
+      </g>;
+    })}
+    {choices(1,1,compact,selected,compact)}
+  </>,undefined,timer(fadeOut(f,0,10),true));
+};
+
+// Each original has exactly one tile. Bright tiles are the intersection
+// of the two criteria, never a rate for psychology as a whole.
+const s09_osc_project: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const year=at("2015"), project=at("Open Science");
+  const hundred=at("100"), journals=at("three major");
+  const originals=at("97 original");
+  const cutoff=at("meet"), direction=at("same direction");
+  const pass=at("35"), denominator=at("97 repeats"), both=at("passed both");
+  const limit=at("Those three"), caution=at("one rate");
+  const open=move(f,at("To pass"),24);
+  const filter=move(f,at("To pass")+10,19);
+  const offset=430*(1-open);
+  const count=97, passed=35;
+  return board(<>
+    {layer(fadeIn(f,year),text(960,1001,(f>=project?"Open Science Collaboration, ":"")+"2015",39,muted,500))}
+    {layer(fadeIn(f,hundred),text(960,134,f<journals?"100 studies":"100 studies, 3 major journals",73))}
+    <g transform={`translate(${offset} 0)`}>
+      {box(112,195,836,737,dark,"#778396",26,4)}
+      {layer(fadeIn(f,originals),text(530,273,f<at("positive")?"97 original results":"97 original results counted as positive",40))}
+      {Array.from({length:count},(_,i)=>{
+        const x=200+(i%10)*67, y=310+Math.floor(i/10)*60;
+        const t=fadeIn(f,originals+Math.floor(i/10)*3,12);
+        const lit=i<passed?move(f,pass+i*1.58,13):0;
+        return <g key={i} opacity={t}>
+          {box(x,y,58,51,"#8591A3","none",7)}
+          {layer(lit,box(x,y,58,51,teal,"none",7))}
+        </g>;
+      })}
+    </g>
+    {layer(filter,<g>
+      {box(1003,195,804,335,surface,border)}
+      {layer(fadeIn(f,cutoff),<g>
+        {line("M1044 345 H1164",muted,6)}
+        {line("M1061 298 L1090 322 L1147 253",teal,14)}
+        {text(1202,318,"Met statistical cutoff",44,white,600,"start")}
+      </g>)}
+      {layer(fadeIn(f,direction),<g>
+        {[1078,1132].map((x,i)=><g key={x} transform={`translate(${x} 0)`}>
+          {line("M0 470 V391 M-20 411 L0 391 L20 411",i?teal:muted,10)}
+        </g>)}
+        {text(1202,451,"Same direction as original",44,white,600,"start")}
+      </g>)}
+    </g>,(1-filter)*65)}
+    {layer(fadeIn(f,pass),<g>
+      {box(1036,580,55,50,teal,"none",7)}
+      {text(1130,626,f<denominator?"35":f<both?"35 of 97":"35 of 97 passed both",57,lightTeal,700,"start")}
+    </g>)}
+    {layer(fadeIn(f,both),<g>
+      {box(1036,677,55,50,"#8591A3","none",7)}
+      {text(1130,719,"Did not pass both",50,muted,600,"start")}
+    </g>)}
+    {layer(fadeIn(f,limit),<g>
+      {box(1003,779,804,153,surface,border)}
+      {text(1405,842,"Three major journals only",46)}
+      {layer(fadeIn(f,caution),text(1405,899,"Not one rate for all psychology",42,muted,500))}
+    </g>)}
+  </>);
+};
+
+const s10_self_correction: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const review=fadeIn(f,at("weaker"),17);
+  const warning=fadeIn(f,at("not prove"));
+  const loop=move(f,at("repeats weaken"),82);
+  const revision=fadeIn(f,at("revise"),16);
+  const fit=move(f,at("fit new evidence"),56);
+  const update=fadeIn(f,at("Updating claims"));
+  const label=fadeIn(f,at("self-correction"),10);
+  // Reveal the arc parametrically, including its tangent arrowhead.
+  const a=Math.PI*(1+loop);
+  const x=960+452*Math.cos(a), y=413+176*Math.sin(a);
+  const angle=Math.atan2(176*Math.cos(a),-452*Math.sin(a))*180/Math.PI;
+  return board(<>
+    {text(960,140,"How claims can change",76)}
+    {box(127,449,702,374,surface,amber,31,5)}
+    {text(478,553,"Before: Broad claim",61)}
+    {box(209,609,538,62,amber,"none",12)}
+    {text(478,759,"after one study",48,muted,500)}
+    {layer(review*fadeOut(f,at("When repeats"),20),<g>
+      <circle cx={1324} cy={550} r={123} stroke={muted} strokeWidth={22} fill="none"/>
+      {line("M1413 641 L1543 771",muted,35)}
+      {line("M1262 538 Q1271 494 1316 487",white,13)}
+    </g>)}
+    {layer(warning,text(960,982,"Not proof of dishonesty",46,muted,500))}
+    {loop>0 && <g>
+      {line(`M508 413 A452 176 0 0 1 ${x} ${y}`,gold,14)}
+      <g opacity={Math.min(1,loop*9)} transform={`translate(${x} ${y}) rotate(${angle})`}>
+        {line("M-38 -32 L0 0 L-38 32",gold,14)}
+      </g>
+    </g>}
+    {layer(fadeIn(f,at("weaken or")),text(960,396,"Repeats weaken or disagree",48,gold))}
+    {layer(revision,<g>
+      {box(1091,449,702,374,"#244349",teal,31,5)}
+      {text(1442,553,"After: Revised claim",60)}
+      {box(1173,609,538,62,dark,"none",12)}
+      {box(1173,609,538-265*fit,62,teal,"none",12)}
+      {layer(update,text(1442,759,"updated to fit repeat tests",46,white,500))}
+    </g>)}
+    {layer(label,badge(960,242,536,"Self-correction",teal,60,105))}
+    {text(1659,982,"Schematic",38,muted,500)}
+  </>);
+};
+
+const s11_close: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const checkpoint=at("checkpoint");
+  const shift=move(f,checkpoint,23);
+  const first=fadeIn(f,at("Check who"),14);
+  const second=fadeIn(f,at("different team"),14);
+  return board(<>
+    {box(1083,163,724,475,paper)}
+    {disclaimerPill(1445,247,248,"Made up",43,78,true)}
+    {text(1445,377,"Morning sketch study",59,dark)}
+    {line("M1133 422 H1757","#CEBFA4",4)}
+    {box(1285-154*shift,479,320+308*shift,92,
+      `rgb(${Math.round(242-196*shift)},${Math.round(193+3*shift)},${Math.round(78+104*shift)})`,"none",46)}
+    {layer(fadeOut(f,checkpoint,12),text(1445,542,"Published",50,dark))}
+    {layer(fadeIn(f,checkpoint+16,10),text(1445,540,"Checkpoint, not final proof",44,dark))}
+    {[first,second].map((t,i)=><g key={i} opacity={t} transform={`translate(1083 ${685+141*i+15*(1-t)})`}>
+      {box(0,0,724,115,surface,teal,22)}
+      {line("M42 57 L60 75 L95 38",teal,10)}
+      {text(139,74,i?"Did repeats hold up?":"Who was tested?",50,white,600,"start")}
+    </g>)}
+  </>,<Illustration fullBleed poses={[{src:"courtyard_tapping.png"}]}
+    pushIn={.032} pushInOrigin="35% 56%" pushInRange={[0,219]}/>);
+};
+
+const s12_end_card: React.FC = () => {
+  return <SceneFrame>
+    <EndCard enterAtFrame={-12} initialHeadlineY={450} headlineFontSize={66}
+      headlineMaxWidth={1372} stripTop={288} revealStripAtFrame={90}
+      liftBeforeReveal stripFadeFrames={0} hereFontSize={40} otherFontSize={37}
+      otherLabelMuted rowPadding="17px 28px 17px 34px" rowGap={16}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_opening, s02_sample_and_checks, s04_weird_samples,
+  s05_replication_def, s06_hold_setup, s07_viewer_hold, s08_hold_payoff,
+  s09_osc_project, s10_self_correction, s11_close, s12_end_card,
+};

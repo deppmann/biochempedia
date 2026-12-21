@@ -1,0 +1,477 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, useScene, easeInOutCubic,
+  fadeIn, fadeOut, lerp, progress, type SceneMap,
+} from "../../engine/src";
+
+const slate = "#29303C", white = "#F8FAFC", gray = "#94A3B8";
+const teal = "#2DD4BF", gold = "#F59E0B";
+const move = (f:number, start:number, frames=24) => easeInOutCubic(progress(f,start,frames));
+const pulse = (f:number, start:number, frames=30) => Math.sin(Math.PI*progress(f,start,frames));
+type Kids = {children?: React.ReactNode};
+const Drawing: React.FC<Kids> = ({children}) => (
+  <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{position:"absolute",left:0,top:0}}
+    fill="none" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+);
+const Text: React.FC<Kids & {
+  x:number; y:number; size?:number; ink?:string; weight?:number;
+  align?:"start"|"middle"|"end"; a?:number;
+}> = ({x,y,size=50,ink=white,weight=700,align="middle",a=1,children}) =>
+  a > 0 && children ? <text x={x} y={y} fontSize={size} fontWeight={weight} fill={ink}
+    opacity={a} textAnchor={align}>{children}</text> : null;
+
+const Tag = ({example=false,a=1}) =>
+  <Text x={108} y={99} size={38} ink={gray} align="start" weight={500} a={a}>
+    {example?"made-up example":"schematic"}
+  </Text>;
+
+const trace = (p:number) => ({pathLength:1,strokeDasharray:"1 1",strokeDashoffset:1-p,opacity:p>0?1:0});
+
+const Student = ({pose}:{pose:"puzzled"|"remembered_street"|"pose_a"}) => (
+  <div style={{position:"absolute",left:98,top:80,width:1696,height:954,
+    WebkitMaskImage:"linear-gradient(to right,transparent,black 0.85%,black 98%,transparent),linear-gradient(to bottom,transparent,black 5%,black 92%,transparent)",
+    WebkitMaskComposite:"source-in"}}>
+    <Illustration fullBleed poses={[{src:`col_student_${pose}.png`}]} width={1696} height={954}/>
+  </div>
+);
+
+const s01_opening_question: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const recall=at("cannot recall"), tide=at("tide pool"), today=at("today");
+  const street=at("childhood"), name=at("street"), ask=at("Why");
+  return <SceneFrame background={slate}>
+    <Student pose={f<street?"puzzled":"remembered_street"}/>
+    <Drawing>
+      <Tag example/>
+      {f<street ? <g opacity={fadeIn(f,recall,12)}>
+        <g transform="translate(1370 488) rotate(-5)">
+          <path d="M-247 -190 H158 L247 -101 V190 H-247 Z M158 -190 V-101 H247"
+            stroke={white} strokeWidth={7} fill={white} fillOpacity={.045}/>
+          <g opacity={fadeIn(f,tide,8)} transform="translate(-112 12)">
+            <path d="M-9 -85 Q-1 -111 9 -85 L27 -32 Q31 -22 45 -22 L91 -23
+              Q111 -22 92 -6 L50 24 Q40 30 45 44 L61 87 Q66 105 45 91
+              L7 60 Q0 54 -10 61 L-52 89 Q-70 101 -62 77 L-46 34 Q-42 25 -55 17
+              L-96 -13 Q-112 -27 -87 -26 L-38 -22 Q-26 -21 -23 -35 Z"
+              stroke={white} strokeWidth={6}/>
+            <path d="M0 -59 V-16 M-65 -8 L-21 5 M61 -5 L16 8 M-39 55 L-12 26 M36 55 L10 26"
+              stroke={white} strokeWidth={6} strokeDasharray="1 13"/>
+          </g>
+          <path d="M18 57 H197" stroke={white} strokeWidth={8} opacity={.58+.42*Math.cos((f-recall)*.16)}/>
+        </g>
+        <Text x={1370} y={810} size={54} a={fadeIn(f,tide)}>Tide-pool species</Text>
+        <Text x={1370} y={883} size={49} a={fadeIn(f,today,6)}>today</Text>
+      </g> : <>
+        <Text x={1330} y={999} size={50} ink={teal} a={fadeIn(f,name)}>Childhood street · years ago</Text>
+        <Text x={1170} y={199} size={64} a={fadeIn(f,ask)}>Why might old knowledge be sturdier?</Text>
+      </>}
+    </Drawing>
+  </SceneFrame>;
+};
+
+// Oblique view through both hemispheres. The wider, nearer ends of the paired
+// curves are anterior. The rear tips remain solid throughout the resection.
+const hemisphere = `M0 -266 C28 -346 145 -357 205 -311
+  C264 -316 322 -277 335 -223 C391 -203 429 -137 415 -78
+  C457 -34 453 38 421 79 C436 134 408 198 365 217
+  C355 279 293 311 239 298 C175 357 65 336 36 287
+  C6 272 -4 241 1 194 C15 123 13 65 7 -2 Q-9 -171 0 -266 Z`;
+const folds = [
+  "M205 -311 Q237 -276 226 -243 C215 -212 173 -214 170 -172 Q167 -143 201 -137",
+  "M335 -223 C286 -233 267 -201 270 -175 C274 -144 245 -106 208 -101",
+  "M415 -78 C397 -120 321 -128 301 -73 Q294 -48 268 -42 M301 -73 Q339 -55 338 -25",
+  "M421 79 C419 33 382 16 343 28 C304 40 286 21 285 5 M343 28 Q362 61 333 96",
+  "M365 217 Q393 176 355 150 C328 133 279 168 265 113",
+  "M239 298 C277 263 278 219 239 206 Q209 197 204 172 M262 222 Q314 192 323 222",
+  "M36 287 C39 245 99 218 134 247 Q150 266 176 251 M134 247 Q153 228 141 205",
+  "M0 -259 C38 -222 87 -226 105 -264 M94 -246 Q128 -226 113 -188",
+  "M0 -131 C27 -153 56 -149 69 -122 M4 178 Q54 179 64 143",
+  "M367 -188 Q328 -185 319 -154 M380 83 Q388 114 368 119 M63 293 Q87 267 108 275",
+];
+const medial = "M86 -88 C126 -156 236 -109 250 -32 C269 49 201 166 123 176 C62 183 34 125 63 66 C93 11 46 -24 86 -88 Z";
+const rear = "M120 20 C158 -14 153 -68 101 -80 Q90 -86 103 -96 C170 -113 221 -45 186 33";
+const front = "M120 20 C96 41 76 58 77 93 C78 130 124 149 153 110 C167 92 158 73 186 33 Z";
+const hatch = [
+  "M68 80 L120 25","M61 115 L157 14","M66 139 L187 11","M82 152 L210 18",
+  "M105 158 L215 42","M137 154 L207 80",
+];
+
+type SurgeryState = {draw?:number; zone?:number; cut?:number; hip?:number; shrink?:number};
+const Bilateral = ({draw=1,zone=0,cut=0,hip=0,shrink=0}:SurgeryState) => {
+  const k=lerp(1.06,.185,shrink);
+  return <g transform={`translate(${lerp(960,1242,shrink)} ${lerp(565,312,shrink)}) scale(${k}) rotate(${-7*(1-shrink)})`}>
+
+    {[-1,1].map(side=><g key={side} transform={`translate(-29 0) scale(${side*(side===1?1.09:.91)} 1)`}>
+      <path d={hemisphere} fill={white} fillOpacity={draw*.085} stroke={white} strokeWidth={6+8*shrink} {...trace(draw)}/>
+      {folds.map((d,i)=><path key={i} d={d} stroke={white} strokeWidth={4+4*shrink}
+        strokeOpacity={.38} {...trace(progress(draw,.17+.05*i,.35))}/>)}
+      <g opacity={zone*(1-shrink)}>
+        <path d={medial} fill={gold} fillOpacity={.32} stroke={gold} strokeWidth={5}/>
+        <path d={rear} fill={gold} stroke={gold} strokeWidth={4} opacity={hip}/>
+        <path d={front} fill={gold} opacity={(1-cut)*hip}/>
+        <g opacity={cut}>
+          <path d="M58 107 Q65 52 111 22 Q160 -2 209 15 Q240 41 192 111 Q155 164 103 161 Q62 158 58 107Z"
+            fill={slate} stroke={gold} strokeWidth={3}/>
+          {hatch.map((d,i)=><path key={i} d={d} stroke={gold} strokeWidth={7} {...trace(progress(cut,i*.06,.65))}/>)}
+        </g>
+        <path d={rear} stroke={white} strokeWidth={4} opacity={hip}/>
+        <path d={front} stroke={white} strokeWidth={3} opacity={hip*.4}/>
+      </g>
+    </g>)}
+  </g>;
+};
+
+const s02_topic_bridge: React.FC = () => {
+  const {frame:f,at,durationInFrames}=useScene();
+  const title=at("memory consolidation"), gradual=at("gradual"), fresh=at("new");
+  const contrast=at("everyday"), examine=at("examine");
+  const draw=progress(f,examine+4,durationInFrames-examine-6);
+  return <SceneFrame background={slate}>
+    {f<title && <Student pose="remembered_street"/>}
+    <Drawing>
+      {f<title ? <Tag example/> : <>
+        <g opacity={fadeOut(f,examine,14)}>
+          <Text x={960} y={lerp(547,443,move(f,gradual,26))} size={145}>Memory Consolidation</Text>
+          <g opacity={fadeIn(f,gradual,13)*fadeOut(f,contrast,42)}>
+            {Array.from({length:24},(_,i)=>{
+              const p=move(f,gradual+2*i,39),x=305+56*i;
+              const y=654+Math.sin(i*5)*16*(1-p);
+              return <path key={i} d={`M${x} ${y} h${18+38*p}`} stroke={teal} strokeWidth={16} opacity={.32+.68*p}/>;
+            })}
+            <Text x={302} y={761} align="start" size={53} a={fadeIn(f,fresh)}>New</Text>
+            <Text x={1649} y={761} align="end" size={53} ink={teal} a={fadeIn(f,fresh+18)}>Stabilized</Text>
+          </g>
+        </g>
+        {draw>0 && <><Tag a={fadeIn(f,examine+4)}/><Bilateral draw={draw}/></>}
+      </>}
+    </Drawing>
+  </SceneFrame>;
+};
+
+const s03_hm_surgery: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const year=at("1953"), patient=at("patient"), both=at("both sides"), region=at("medial");
+  const removal=at("including"), hippocampus=at("hippocampus");
+  const hip=fadeIn(f,hippocampus,7);
+  return <SceneFrame background={slate}><Drawing>
+    <Tag/>
+    <Bilateral zone={move(f,both,40)} hip={hip} cut={move(f,removal,36)}/>
+    <Text x={960+218*move(f,patient,16)} y={131} size={74} a={fadeIn(f,year)}>1953</Text>
+    <Text x={1030} y={131} size={74} align="end" a={fadeIn(f,patient+13)}>Patient H.M. ·</Text>
+    <g opacity={fadeIn(f,region)}>
+      <Text x={284} y={447} size={44}>Medial temporal</Text>
+      <Text x={284} y={505} size={44}>lobe (both sides)</Text>
+      <path d="M288 540 V606 H689" stroke={white} strokeWidth={4} {...trace(move(f,region,20))}/>
+      <circle cx={693} cy={606} r={9} fill={white} opacity={fadeIn(f,region+15)}/>
+    </g>
+    <g opacity={hip}>
+      <Text x={1634} y={464} size={48}>Hippocampus</Text>
+      <path d="M1634 500 V520 H1124" stroke={white} strokeWidth={4}/>
+      <circle cx={1117} cy={520} r={9} fill={white}/>
+    </g>
+    <g opacity={fadeIn(f,removal,10)}>
+      {hatch.slice(0,4).map((_,i)=><path key={i} d={`M${821+16*i} 1001 l26 -34`} stroke={gold} strokeWidth={6}/>)}
+      <Text x={926} y={999} size={44} align="start">Removed</Text>
+    </g>
+  </Drawing></SceneFrame>;
+};
+
+// Keep the marker, intervals and line breaks identical across all three beats.
+const intervals = [
+  ["Early childhood","facts"],
+  ["Years just","before surgery"],
+  ["Memories of","conversations after surgery"],
+];
+type TimelineProps = {
+  shrink?:number; line?:number; date?:number; entries?:number[]; question?:number;
+  focus?:number[]; retained?:number; lost?:number; sparse?:number;
+};
+const Timeline = ({shrink=1,line=1,date=1,entries=[1,1,1],question=1,
+  focus=[0,0,0],retained=0,lost=0,sparse=0}:TimelineProps) => (
+  <Drawing>
+    <Bilateral zone={1} cut={1} hip={1} shrink={shrink}/>
+    <Text x={960} y={151} size={76} a={question}>Which could he remember best later?</Text>
+    <Text x={1242} y={454} size={53} a={date}>1953 · Surgery</Text>
+    <path d="M1242 488 V591" stroke={white} strokeWidth={7} {...trace(line)}/>
+    <g opacity={line}>
+      <path d={`M${1242-1128*line} 543 H${1242+564*line}`} stroke={white} strokeWidth={5}/>
+      {[114,678,1806].map(x=><path key={x} d={`M${x} 528 v30`} stroke={white} strokeWidth={5}/>)}
+    </g>
+    {intervals.map(([first,last],i)=>{
+      const x=396+i*564, p=entries[i], emphasis=focus[i];
+      const changed=[retained,lost,sparse][i];
+      return <g key={i} transform={`translate(${x} 543)`} opacity={p}>
+        <rect x={-263} y={-46} width={526} height={92} rx={46} stroke={white} strokeWidth={6} opacity={emphasis}/>
+        <rect x={-242} y={-21} width={484} height={42} rx={21} fill={slate}/>
+        <rect x={-242} y={-21} width={484*p} height={42} rx={21} fill={white} opacity={1-changed}/>
+        {i===2 && <g opacity={sparse}>
+          {[0,1,2,3,4,5,6].map(j=><circle key={j} cx={(j-3)*76} cy={0} r={12} fill={gray}/>)}
+        </g>}
+        {i===1 && <g opacity={lost}>
+          {[[-242,96],[-90,43],[12,109],[179,63]].map(([a,w])=>
+            <rect key={a} x={a} y={-18} width={w} height={36} rx={8} fill={gray}/>)}
+        </g>}
+        {i===0 && <g opacity={retained}>
+          <rect x={-248} y={-33} width={496} height={66} rx={33} fill={teal} opacity={.16}/>
+          <rect x={-242} y={-23} width={484} height={46} rx={23} fill={teal}/>
+        </g>}
+        <Text x={0} y={119} size={41}>{first}</Text>
+        <Text x={0} y={173} size={41}>{last}</Text>
+      </g>;
+    })}
+    <g opacity={sparse}>
+      <Text x={1524} y={839} size={46} ink={gray}>Few lasting</Text>
+      <Text x={1524} y={895} size={46} ink={gray}>memories formed</Text>
+    </g>
+    <Text x={960} y={839} size={46} ink={gray} a={lost}>Partially lost</Text>
+    <g opacity={retained}>
+      <Text x={396} y={839} size={46} ink={teal}>Could still recall</Text>
+      <Text x={396} y={895} size={46} ink={teal}>early facts</Text>
+    </g>
+  </Drawing>
+);
+const ringProps={x:873,y:809,size:174,strokeWidth:13,color:white,opacity:1,durationSec:6};
+
+const s04_hm_predict_setup: React.FC = () => {
+  const {frame:f,at,durationInFrames}=useScene();
+  const timeline=at("timeline"), year=at("1953"), early=at("early"), before=at("years");
+  const after=at("conversations"), ask=at("Which"), ring=at("ring");
+  const beats=[early,before,after];
+  return <SceneFrame background={slate}>
+    <Timeline shrink={move(f,0,48)} line={move(f,timeline+12,35)} date={fadeIn(f,year)}
+      entries={beats.map(t=>move(f,t,17))} focus={beats.map(t=>pulse(f,t,36))} question={fadeIn(f,ask)}/>
+    <CountdownRing {...ringProps} startFrame={durationInFrames} opacity={fadeIn(f,ring)}/>
+  </SceneFrame>;
+};
+
+const s05_hm_predict_pause: React.FC = () => (
+  <SceneFrame background={slate}><Timeline/><CountdownRing {...ringProps}/></SceneFrame>
+);
+
+const s05b_hm_payoff: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const early=at("early childhood"), later=at("two later periods"), after=at("After surgery");
+  const few=at("barely"), before=at("years before"), lost=at("lost"), stayed=at("stayed");
+  const two=pulse(f,later,85);
+  return <SceneFrame background={slate}>
+    <Timeline question={fadeOut(f,0)} focus={[pulse(f,early,84),two+pulse(f,before,38),two+pulse(f,after,75)]}
+      sparse={move(f,few,25)} lost={move(f,lost,16)} retained={fadeIn(f,stayed,11)}/>
+  </SceneFrame>;
+};
+
+// The side view has a common coordinate system for the model, evidence and
+// closing example. The rim and folds stay fixed as connection weights change.
+const cerebrum = `M-289 154 C-339 175 -402 165 -425 120
+  C-486 105 -510 39 -485 -11 C-506 -76 -476 -131 -423 -157
+  C-414 -211 -360 -248 -307 -246 C-270 -296 -224 -301 -178 -291
+  C-135 -332 -66 -335 -23 -315 C28 -344 91 -326 123 -302
+  C184 -312 245 -284 270 -245 C325 -245 381 -205 391 -159
+  C443 -144 486 -93 479 -39 C523 13 493 88 441 103
+  C427 148 362 174 312 149 C239 133 176 157 116 184
+  C74 209 -3 191 -61 216 C-141 249 -259 263 -289 154 Z`;
+const sulci=[
+  "M-289 154 C-309 107 -263 59 -211 65 C-137 69 -130 2 -57 8 Q-6 16 43 -44 M-211 65 Q-229 17 -275 24",
+  "M-485 -11 Q-455 -49 -398 -21 C-355 -1 -357 35 -321 39 M-400 -22 Q-385 -61 -356 -59",
+  "M-425 120 C-442 66 -376 44 -342 84 M-423 -157 C-384 -156 -362 -101 -315 -122 Q-267 -148 -240 -98",
+  "M-307 -246 Q-326 -215 -284 -182 M-178 -291 C-201 -252 -136 -218 -172 -179 Q-200 -149 -179 -111",
+  "M-23 -315 C-77 -258 -7 -234 -59 -181 C-96 -145 -63 -118 -107 -84 M-59 -181 Q-39 -156 -10 -174",
+  "M123 -302 Q70 -285 80 -219 C87 -168 9 -160 37 -106 M80 -219 Q132 -202 128 -155",
+  "M270 -245 C200 -251 170 -179 214 -139 Q244 -104 208 -67 M213 -140 Q172 -129 168 -93",
+  "M391 -159 Q352 -123 308 -142 Q267 -161 262 -114 M479 -39 Q436 -75 409 -46 C371 -10 344 -82 297 -55",
+  "M441 103 Q461 49 411 51 Q351 59 332 26 M312 149 C327 97 276 70 231 94 Q194 120 153 101",
+  "M-245 187 Q-215 157 -174 182 Q-141 203 -93 170 M-272 117 Q-221 93 -194 117 M84 60 Q129 17 178 46 Q219 63 246 22",
+];
+const SideBrain = ({draw=1}:{draw?:number}) => <g>
+  <g opacity={draw}>
+    <path d="M10 145 Q70 226 82 322 L166 322 Q132 220 165 135Z" stroke={white} strokeWidth={6} fill={white} fillOpacity={.07}/>
+    <path d="M146 153 C191 127 290 106 355 147 Q412 191 345 251 C270 311 158 285 146 153Z"
+      stroke={white} strokeWidth={6} fill={white} fillOpacity={.08}/>
+    <path d="M166 201 Q280 232 366 179 M178 220 Q275 256 356 211 M202 247 Q274 275 331 241" stroke={gray} strokeWidth={5}/>
+  </g>
+  <path d={cerebrum} stroke={white} strokeWidth={7} fill="#363D48" fillOpacity={draw} {...trace(draw)}/>
+  <g opacity={.33*draw}>
+    {sulci.map((d,i)=><path key={i} d={d} stroke={white} strokeWidth={5}/>)}
+  </g>
+</g>;
+
+const hippocampalShape = "M-122 115 C-124 86 -97 63 -61 74 C-5 96 62 56 47 22 Q33 1 52 -1 C110 5 98 82 36 109 Q-6 129 -52 129 C-68 159 -118 150 -122 115 Z";
+const surrounding = "M-165 122 C-169 84 -132 34 -70 44 C-30 52 -14 35 10 7 Q53 -40 100 -3 C158 44 108 150 -22 163 C-89 182 -153 188 -165 122 Z";
+const Hippocampus = ({a=1,near=0,glow=0}) => <g opacity={a}>
+  <path d={surrounding} fill={gold} fillOpacity={.22} stroke={gold} strokeWidth={4} opacity={near}/>
+  <path d={hippocampalShape} stroke={gold} strokeWidth={26} opacity={.11+.12*glow}/>
+  <path d={hippocampalShape} stroke={gold} strokeWidth={4} fill={gold}/>
+  <path d="M-102 112 Q-99 91 -72 97 Q-18 116 44 78" stroke={white} strokeWidth={5} opacity={.65}/>
+</g>;
+
+const nodes=[[-397,-74],[-171,-230],[114,-238],[395,-72]];
+const arcs=["M-397 -74 Q-324 -209 -171 -230","M-171 -230 Q-25 -302 114 -238","M114 -238 Q278 -239 395 -72"];
+const Network = ({f,start,strong,weak,local}:{f:number;start:number;strong:number;weak:number;local:number}) => (
+  <g>
+    {arcs.map((d,i)=><g key={d} opacity={fadeIn(f,start+9*i)}>
+      <path d={d} stroke={white} strokeWidth={4} opacity={.28}/>
+      <path d={d} stroke={teal} strokeWidth={25} strokeOpacity={.14} {...trace(progress(strong,i*.22,.56))}/>
+      <path d={d} stroke={teal} strokeWidth={12} {...trace(progress(strong,i*.22,.56))}/>
+    </g>)}
+    {nodes.map(([x,y],i)=>{
+      const d=`M-54 105 Q${(x-54)/2} ${y*.19-30} ${x} ${y}`;
+      const drawn=move(f,start+i*18,37);
+      return <g key={i}>
+        <path d={d} stroke={gold} strokeWidth={26} strokeOpacity={.13*(1-weak)} {...trace(drawn)}/>
+        <path d={d} stroke={gold} strokeWidth={11-7*weak} strokeOpacity={1-.81*weak} {...trace(drawn)}/>
+        <g opacity={fadeIn(f,start+6*i)}>
+          <circle cx={x} cy={y} r={21+3*strong} fill={slate} stroke={teal} strokeOpacity={strong} strokeWidth={7}/>
+          <circle cx={x} cy={y} r={15} fill={white}/>
+        </g>
+      </g>;
+    })}
+    <circle cx={114} cy={-238} r={33+14*local} stroke={teal} strokeWidth={6} opacity={local}/>
+  </g>
+);
+
+const s06_systems_years: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const model=at("one model"), hip=at("hippocampus"), link=at("link"), outer=at("outer");
+  const days=at("days"), links=at("links across"), strengthen=at("strengthen"), less=at("depend less");
+  const systems=at("systems consolidation");
+  const strong=move(f,links,strengthen-links+29), weak=move(f,less,58);
+  const local=0;
+  return <SceneFrame background={slate}><Drawing>
+    <Tag/>
+    <g>
+      <Text x={960} y={95} size={38} ink={gray} weight={500} a={fadeIn(f,model)}>One model</Text>
+      <Text x={960} y={166} size={68} a={fadeIn(f,hip)*fadeOut(f,days,7)}>At first</Text>
+      <Text x={960} y={166} size={68} a={fadeIn(f,days+7)}>Days to years</Text>
+    </g>
+    <g transform="translate(960 542)">
+      <SideBrain draw={.57+.43*move(f,0,19)}/>
+      <Network f={f} start={link} strong={strong} weak={weak} local={local}/>
+      <Hippocampus a={fadeIn(f,hip)} glow={pulse(f,hip,34)}/>
+    </g>
+    <g opacity={fadeIn(f,hip)}>
+      <Text x={277} y={801} size={47} ink={gold}>Hippocampus</Text>
+      <path d="M277 835 H616 L847 678" stroke={gold} strokeWidth={4} {...trace(move(f,hip,24))}/>
+    </g>
+    <g opacity={fadeIn(f,outer)}>
+      <Text x={1610} y={243} size={46}>Outer brain layer</Text>
+      <path d="M1610 278 H1444 L1341 361" stroke={white} strokeWidth={4} {...trace(move(f,outer,25))}/>
+    </g>
+    <Text x={960} y={978} ink={teal} size={75} a={fadeIn(f,systems)}>Systems consolidation</Text>
+  </Drawing></SceneFrame>;
+};
+
+const evidence = [
+  {label:"Patient studies",y:342,end:[820,595]},
+  {label:"Brain imaging",y:650,end:[780,650]},
+  {label:"Animal studies",y:892,end:[814,706]},
+];
+const Pointer = ({index,p}:{index:number;p:number}) => {
+  const {label,y,end:[x2,y2]}=evidence[index];
+  const angle=Math.atan2(y2-y,x2-470)*180/Math.PI;
+  return <g>
+    <Text x={438} y={y+15} size={45} align="end" a={p}>{label}</Text>
+    <g opacity={p}>
+      <path d={`M470 ${y} L${x2} ${y2}`} stroke={slate} strokeWidth={12} {...trace(p)}/>
+      <path d={`M470 ${y} L${x2} ${y2}`} stroke={white} strokeWidth={5} {...trace(p)}/>
+      <path d="M-21 -12 L0 0 L-21 12" transform={`translate(${lerp(470,x2,p)} ${lerp(y,y2,p)}) rotate(${angle})`}
+        stroke={white} strokeWidth={6}/>
+    </g>
+  </g>;
+};
+
+const s07_honest_limit: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const one=at("one person"), areas=at("several"), removed=at("removed"), surgery=at("surgery");
+  const repeated=at("repeated"), year=at("2015"), review=at("review");
+  const sources=[at("patient imaging"),at("imaging"),at("animal")];
+  const support=at("support"), medial=at("medial"), forming=at("forming"), findings=at("new memories");
+  const debate=at("debate"), vivid=at("vivid"), free=at("free");
+  const limit=fadeOut(f,review,24), clear=fadeOut(f,debate,15), accent=move(f,support,medial-support+45);
+  const arc=fadeIn(f,debate+14,28), swing=pulse(f,free,47);
+  return <SceneFrame background={slate}><Drawing>
+    <Tag/>
+    <g transform="translate(960 542)">
+      <SideBrain/>
+      <g opacity={clear}>
+        <g opacity={1-accent}>
+          {["M-165 122 C-205 32 -92 18 -66 67 C-45 120 -126 182 -165 122 Z",
+            hippocampalShape,
+            "M-144 144 Q-48 134 23 95 C88 65 106 127 24 149 Q-130 209 -144 144Z"
+          ].map((d,i)=><g key={i} opacity={fadeIn(f,i===0?one:areas+(i-1)*21,24)}>
+            <path d={d} fill={gold} fillOpacity={.27+.2*pulse(f,surgery+12*i,46)}
+              stroke={gold} strokeWidth={4} />
+            <path d={d} stroke={white} strokeWidth={5} opacity={pulse(f,repeated+13*i,51)}/>
+          </g>)}
+        </g>
+        <path d={surrounding} fill={teal} fillOpacity={.42+.22*pulse(f,forming,49)}
+          stroke={teal} strokeWidth={7} opacity={accent}/>
+      </g>
+      <Hippocampus a={arc} glow={swing}/>
+      <g opacity={arc}>
+        <path d="M58 -19 Q233 -55 155 -215" stroke={gold} strokeWidth={9}
+          strokeDasharray="19 19" strokeDashoffset={-progress(f,debate,150)*76}/>
+        <path d="M75 -42 L58 -19 L86 -8 M144 -188 L155 -215 L180 -200" stroke={gold} strokeWidth={8}/>
+        <circle cx={155} cy={-244} r={12} fill={white}/>
+        <circle cx={272} cy={-80} r={65} fill="#363D48"/>
+        <Text x={272} y={-43} ink={gold} size={104+10*swing}>?</Text>
+      </g>
+    </g>
+    <g opacity={limit}>
+      <Text x={960-340*move(f,areas,22)} y={957} size={56} a={fadeIn(f,one)}>One patient</Text>
+      <Text x={1105} y={957} size={56} a={fadeIn(f,removed)}>· several areas removed</Text>
+    </g>
+    <g opacity={clear}>
+      {sources.map((t,i)=><Pointer key={i} index={i} p={move(f,t,21)}/>)}
+      <Text x={1000} y={941} size={57} ink={teal} a={fadeIn(f,findings)}>New memories of facts and events</Text>
+      <Text x={1800} y={1002} size={38} weight={500} align="end" ink={gray} a={fadeIn(f,sources[0])}>
+        Squire &amp; Dede (2015) (review)
+      </Text>
+    </g>
+    <Text x={960} y={966} size={60} a={fadeIn(f,vivid)}>Vivid personal events · still debated</Text>
+  </Drawing></SceneFrame>;
+};
+
+const s12_closing_answer: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const links=at("stronger links"), outer=at("outer"), old=at("old fact"), available=at("available");
+  const cut=at("species name learned"), formed=at("learned"), hip=at("hippocampus"), near=at("nearby");
+  return <SceneFrame background={slate}>
+    <Student pose={f<cut?"remembered_street":"pose_a"}/>
+    <Drawing>
+      <Tag example/>
+      {f<cut ? <>
+        <g transform="translate(1330 298) scale(.68)" opacity={.78*fadeIn(f,links)}>
+          {arcs.map((d,i)=><path key={i} d={d} stroke={teal} strokeWidth={11}
+            {...trace(move(f,links+i*21,30))}/>)}
+          {nodes.map(([x,y],i)=><circle key={i} cx={x} cy={y} r={15+4*pulse(f,old+i*12,40)}
+            fill={teal} opacity={fadeIn(f,links+i*22)}/>)}
+          <path d={arcs[1]} stroke={teal} strokeWidth={27} opacity={.19*pulse(f,outer,60)}/>
+        </g>
+        <Text x={1330} y={999} size={51} ink={teal} a={fadeIn(f,available)}>An old fact can remain available</Text>
+      </> : <>
+        <Text x={1376} y={150} size={54} a={fadeIn(f,formed)}>Learned today</Text>
+        <g transform="translate(1376 498) scale(.79)">
+          <SideBrain draw={move(f,formed,62)}/>
+          <Hippocampus a={fadeIn(f,hip,12)} near={fadeIn(f,near,15)} glow={pulse(f,hip,61)}/>
+        </g>
+        <Text x={1376} y={836} size={46} a={fadeIn(f,hip)}>It would lean on the hippocampus</Text>
+        <Text x={1376} y={905} size={48} a={fadeIn(f,near)}>and nearby areas</Text>
+        <Text x={1376} y={996} size={38} ink={gray} weight={500} a={fadeIn(f,formed)}>schematic</Text>
+      </>}
+    </Drawing>
+  </SceneFrame>;
+};
+
+const s13_end_card: React.FC = () => (
+  <SceneFrame background={slate}>
+    <EndCard accentHex={teal} dividerHex={gray} enterAtFrame={-12}
+      revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}
+      initialHeadlineY={426} headlineMaxWidth={1510} headlineFontSize={55}
+      stripTop={309} hereFontSize={38} otherFontSize={36}
+      rowPadding="15px 22px 15px 30px" rowGap={14}/>
+  </SceneFrame>
+);
+
+export const scenes: SceneMap = {
+  s01_opening_question, s02_topic_bridge, s03_hm_surgery, s04_hm_predict_setup,
+  s05_hm_predict_pause, s05b_hm_payoff, s06_systems_years, s07_honest_limit,
+  s12_closing_answer, s13_end_card,
+};

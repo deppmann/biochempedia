@@ -484,6 +484,33 @@ await check('the production worker: primary pages are the static asset response,
   assert.ok([301, 302].includes(r2.status));
   assert.equal(r2.headers.get('Location'), `https://${S.PRIMARY_HOST}/api/learner/me?a=1`);
 });
+await check('the old /?subject=<key> address goes to the subject page; nothing else changes', async () => {
+  const ASSETS_S = { fetch: async (r) => {
+    const u = new URL(r.url);
+    if (u.pathname === '/subjects.json') return new Response('{"subjects":["biology","psychology"]}', { headers: { 'Content-Type': 'application/json' } });
+    return new Response(`PAGE ${u.pathname}${u.search}`, { headers: { 'X-From': 'assets' } });
+  } };
+  const env = { ASSETS: ASSETS_S };
+  const go = (path, init) => worker.fetch(req(`https://${S.PRIMARY_HOST}${path}`, { headers: NAV, ...init }), env);
+  for (const k of ['biology', 'psychology']) {
+    const r = await go(`/?subject=${k}`);
+    assert.equal(r.status, 301, k);
+    assert.equal(r.headers.get('Location'), `https://${S.PRIMARY_HOST}/${k}/`);
+    assert.equal((await go(`/?subject=${k}`, { method: 'HEAD' })).status, 301);
+    assert.equal((await go(`/${k}/`)).status, 200, `/${k}/ never redirects back`);
+  }
+  assert.equal((await go('/?subject=psychology&utm=x')).status, 302, 'with other parameters the answer is not kept for good');
+  for (const path of ['/?subject=chemistry', '/?subject=courses', '/?subject=', '/?subject=Psychology', '/?subject=../about', '/?utm=x', '/', '/courses/?subject=psychology', '/lessons/?subject=psychology', '/psychology/?subject=biology']) {
+    const r = await go(path);
+    assert.equal(r.status, 200, path);
+    assert.equal(r.headers.get('X-From'), 'assets', path);
+    assert.equal(await r.text(), `PAGE ${new URL('https://x' + path).pathname}${new URL('https://x' + path).search}`, path + ' reaches the page untouched');
+  }
+  assert.equal((await go('/?subject=psychology', { method: 'POST', body: 'a' })).status, 200, 'only GET and HEAD are redirected');
+  // No subject list (an older build, or a failed read): nothing redirects.
+  const none = await worker.fetch(req(`https://${S.PRIMARY_HOST}/?subject=psychology`, { headers: NAV }), { ASSETS: { fetch: async () => new Response('x', { status: 404 }) } });
+  assert.equal(none.status, 404);
+});
 await check('Side Hops card clips use R2 and retired lesson recordings return 410', async () => {
   const bucketReads = [];
   const env = {
@@ -582,8 +609,9 @@ await check('every localStorage key the site writes is one the hand-off carries'
   // on the old domain to carry: the site-wide preferences (role, level, how long a lesson to open) and
   // the old per-lesson Side Hops view, now read only as a fallback, and the film playlist (2026-11-22). Listing them here keeps the scan
   // honest: a new "stemhop:" key fails this check until someone decides whether the hand-off carries it.
-  // MCAT stats also first shipped after stemhop.com became the primary host.
-  const stemhopOnly = /^stemhop:(prefs:v1|side-hops:view:|prefs|films:counted:v1|role-pending|calendar:v1|calendar|set-aside:v1|playlist:v1|mcat-stats:v1)$/;
+  // MCAT stats also first shipped after stemhop.com became the primary host, and so did the lesson
+  // playlist's ticks and its Whole lessons / Films only choice (src/lib/course-ticks.ts).
+  const stemhopOnly = /^stemhop:(prefs:v1|side-hops:view:|prefs|films:counted:v1|role-pending|calendar:v1|calendar|set-aside:v1|playlist:v1|mcat-stats:v1|course-ticks:v1:|course-ticks:mode)$/;
   const keys = [...found].filter((k) => !notKeys.test(k) && !stemhopOnly.test(k));
   assert.ok([...found].some((k) => k === 'stemhop:prefs:v1'), 'the scan sees stemhop: keys');
   assert.ok(keys.length >= 15, 'found the keys: ' + keys.join(' '));

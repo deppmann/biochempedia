@@ -8,12 +8,17 @@
  * lesson can be used in a class before a reviewer has signed off. The data is src/data/verification.ts.
  *
  * A plain <details>, no script: the one line stays in view, the three steps open beneath it.
+ *
+ * Under review (heartbeat 2026-12-11): a lesson with an underReview note used to get a second box
+ * under this one, so a phone reader scrolled past two status boxes before the opening question.
+ * The tag now sits on this box's one line, and what is being checked opens with the three steps.
  */
 import { verificationFor } from '../data/verification';
 import { feedbackUrl } from '../lib/feedback';
+import { say } from '../lib/lesson-copy';
 
-interface Props { slug: string; title: string; noun: string; }
-const { slug, title, noun } = Astro.props;
+interface Props { slug: string; title: string; noun: string; underReview?: string[]; }
+const { slug, title, noun, underReview = [] } = Astro.props;
 const { reviews, uses } = verificationFor(slug);
 const steps = [true, reviews.length > 0, uses.length > 0];
 const reached = steps.filter(Boolean).length;
@@ -22,6 +27,10 @@ const said = [
   reviews.length > 0 && 'reviewed by a scientist',
   uses.length > 0 && 'used in a class',
 ].filter(Boolean).join(', ');
+const nReview = underReview.length;
+const reviewLine = nReview
+  ? `${nReview === 1 ? 'One part' : say(nReview).replace(/^./, (c) => c.toUpperCase()) + ' parts'} of this ${noun} ${nReview === 1 ? 'is' : 'are'} still being checked.`
+  : '';
 const day = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 ---
 
@@ -30,7 +39,15 @@ const day = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US'
     <span class="vl-dots" aria-hidden="true">{steps.map((on) => <i class={on ? 'on' : undefined} />)}</span>
     <span class="vl-said">{said}</span>
     <span class="visually-hidden">: {reached} of 3 steps of checking</span>
+    {nReview > 0 && <span class="vl-ur-tag">Under review</span>}
   </summary>
+  {nReview > 0 && (
+    <div class="vl-ur" role="note">
+      <p><b>Under review.</b> {reviewLine} The text stays up while the check is done.</p>
+      <ul>{underReview.map((r) => <li>{r}</li>)}</ul>
+      <p>If you spot a problem, <a href={feedbackUrl(title)} target="_blank" rel="noopener">report it</a>. <a href="/under-review/">All lessons under review</a>.</p>
+    </div>
+  )}
   <ol class="vl-steps">
     <li class="on">
       <b>Checked by AI.</b> Drafted with AI, then checked claim by claim against sources by AI models from
@@ -52,7 +69,7 @@ const day = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US'
 
 <style>
   .vl { margin: 0 0 var(--ddp-space-3); max-width: 60ch; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
-  .vl > summary { display: inline-flex; align-items: center; gap: 0.55em; min-height: 44px; cursor: pointer; list-style: none; }
+  .vl > summary { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.55em; min-height: 44px; cursor: pointer; list-style: none; }
   .vl > summary::-webkit-details-marker { display: none; }
   .vl > summary::after { content: '▸'; color: var(--ddp-color-accent); }
   .vl[open] > summary::after { content: '▾'; }
@@ -68,4 +85,9 @@ const day = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US'
   .vl-steps li.on::before { background: var(--ddp-color-accent); }
   .vl-steps b { color: var(--ddp-color-ink); }
   .vl-more { margin: 0; }
+  .vl-ur-tag { display: inline-block; padding: 0.1rem 0.5rem; border: 1px dashed var(--ddp-color-caution); border-radius: 999px; background: var(--ddp-color-caution-soft); color: var(--color-navy); font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.06em; text-transform: uppercase; }
+  .vl-ur { margin: 0 0 var(--ddp-space-3); padding: 0.6rem 0.8rem; border-left: 3px dashed var(--ddp-color-caution); background: var(--ddp-color-caution-soft); border-radius: 4px; }
+  .vl-ur p { margin: 0; }
+  .vl-ur ul { margin: 0.35rem 0; padding-left: 1.2rem; }
+  .vl-ur b { color: var(--ddp-color-ink); }
 </style>

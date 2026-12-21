@@ -1,0 +1,538 @@
+---
+title: "Quantitative Genetics: Heritability and Selection"
+slug: "quantitative-genetics"
+course: "genetics"
+courseChapter: "Genetics and Molecular Biology · Unit 2: Mapping and gene function"
+order: 309.5
+summary: >-
+  Many inherited effects and environmental differences can produce continuous variation. In one
+  population and environment, narrow-sense heritability helps predict parent-offspring resemblance
+  and how far the average shifts when parents are selected. Starting from human height and
+  Herman Nilsson-Ehle's wheat crosses (reported in 1909), this lesson builds a multi-locus teaching model,
+  partitions trait variance into genetic and environmental components, connects narrow-sense
+  heritability to the breeder's equation and twin-study logic, and finishes with a controlled
+  backcross to map quantitative trait loci.
+hook: "Line up a room of classmates by height and the tops of their heads form a smooth slope rather than two neat piles, yet in an 1886 family height study, adult children of unusually tall parents were on average less unusually tall than their parents' average after accounting for sex. How can separate, inherited genes produce both patterns?"
+
+estMinutes: 24
+underReview:
+  - "This lesson is new and is waiting for its final read by the course author."
+objectives:
+  - "Explain how alleles at multiple loci plus environmental differences can produce continuous variation, and calculate binomial class probabilities for an equal-effect additive teaching model."
+  - "Compute mean, variance, broad-sense heritability (H^2), and narrow-sense heritability (h^2) from variance components, and state why heritability describes one population in one environment rather than a person or a gap between groups."
+  - "Apply the breeder's equation (R = h^2 S) and realized heritability (R / S) under their stated assumptions, and explain the logic of estimating the additive share of variance from monozygotic and dizygotic twin correlations."
+  - "Analyze a controlled coupling-phase backcross to detect a quantitative trait locus (QTL), calculate expected marker-class mean differences from a measured recombination fraction, and distinguish a linked region from a single causal gene."
+
+scientists:
+  - name: "Herman Nilsson-Ehle"
+    contribution: >-
+      Reported several Mendelian factors for cereal traits, including wheat crosses with all-red
+      F2 grains and F3 families segregating white.
+    profileSourceAnchor: "Nilsson-Ehle, Kreuzungsuntersuchungen an Hafer und Weizen (1909), pp. 61 and 70, cited in Provine, The Origins of Theoretical Population Genetics (2001), p. 116 (PDF p. 126)."
+    quotes: []
+    story: >-
+      Working at the Swedish Seed Association in Svalöf, Nilsson-Ehle crossed cereal lines
+      differing in color. In five crosses of a red-grained Swedish wheat variety with white-grained
+      wheat, the first generation was lighter red, the second generation was entirely red, and
+      third-generation families segregated white grains in patterns supporting a three-gene
+      explanation. In four
+      brown-by-white chaff crosses, he counted 1,410 brown or light-brown and 94 white F2 plants,
+      a 15:1 ratio. Those crosses helped demonstrate that continuous-looking or
+      graded traits could still rest on discrete Mendelian inheritance.
+  - name: "Ronald A. Fisher"
+    contribution: >-
+      Demonstrated mathematically in 1918 that many Mendelian factors of small effect reconcile
+      discrete inheritance with continuous variation and the correlations between relatives, and
+      partitioned trait variance into additive, dominance, and environmental components.
+    profileSourceAnchor: "Fisher, The correlation between relatives on the supposition of Mendelian inheritance, Trans. R. Soc. Edinburgh 52:399-433 (1918)."
+    quotes: []
+    story: >-
+      In the early 1900s, scientists studying discrete Mendelian classes and biometricians
+      measuring continuous traits such as human height disagreed over whether both patterns came
+      from the same mechanism. Fisher's 1918 paper showed on paper that many Mendelian factors
+      acting together generate smooth variation and predict the observed correlations among
+      parents, offspring, siblings, and cousins. He introduced the term variance for the average
+      squared deviation from the mean and separated genetic variance into additive, dominance, and
+      interaction parts. Fisher was also a committed advocate of eugenics.
+  - name: "Douglas S. Falconer"
+    contribution: >-
+      Synthesized quantitative genetics in 1960 around variance components, heritability ratios,
+      the breeder's equation (R = h^2 S), and twin-based variance estimators.
+    profileSourceAnchor: "Falconer (1960)."
+    quotes: []
+    story: >-
+      Through animal breeding research and teaching, Falconer organized scattered statistical
+      results from Fisher and other quantitative geneticists into a unified set of formulas
+      and worked predictions. His 1960 synthesis formalized the
+      everyday tools still taught across biology: partitioning phenotypic variance, estimating
+      broad-sense and narrow-sense heritability, predicting single-generation response from R = h^2 S,
+      and deriving additive and shared-environment estimates from monozygotic and dizygotic twin
+      correlations.
+  - name: "Andrew H. Paterson"
+    contribution: >-
+      Led the 1988 tomato restriction fragment length polymorphism (RFLP) backcross study that
+      resolved quantitative trait variation for fruit mass, soluble solids, and fruit pH into
+      multiple mapped chromosomal regions.
+    profileSourceAnchor: "Paterson et al., Resolution of quantitative traits into Mendelian factors by using a complete linkage map of restriction fragment length polymorphisms, Nature 335:721-726 (1988), DOI 10.1038/335721a0, PMID 2902517."
+    quotes: []
+    story: >-
+      For decades, geneticists knew that quantitative traits reflected multiple loci but lacked
+      dense markers to locate those regions across an entire genome. In 1988, Paterson and
+      colleagues crossed contrasting tomato lines and scored 237 backcross plants with DNA markers covering most of the tomato genome. Their statistical scan detected at least six regions
+      affecting fruit mass, four affecting soluble-solids concentration, and five affecting fruit
+      pH, turning quantitative trait locus mapping into a practical experimental strategy in crops
+      and model organisms.
+
+techniques:
+  - name: "Variance partitioning"
+    blurb: >-
+      Split total phenotypic variance (VP) into additive genetic variance (VA), dominance variance
+      (VD), interaction variance (VI), and environmental variance (VE) when components are
+      uncorrelated and genotype-environment interaction is negligible.
+  - name: "Single-generation selection trial"
+    blurb: >-
+      Compare the selected-parent mean and the offspring mean against the starting population
+      mean across matched environments (ideally alongside an unselected control line) to estimate
+      realized heritability as R / S.
+  - name: "Classical twin design (ACE model)"
+    blurb: >-
+      Compare within-pair trait correlations between monozygotic and dizygotic twins under
+      explicit assumptions (equal environments, additivity, random mating) to estimate additive
+      genetic (A), shared-environment (C), and unique-environment plus measurement-error (E)
+      shares of variance.
+  - name: "Controlled backcross QTL mapping"
+    blurb: >-
+      Cross an F1 heterozygote of known phase to a recurrent homozygous parent, score each
+      offspring for DNA markers and the quantitative trait under matched conditions, and compare
+      trait means between marker classes to flag linked chromosomal regions.
+
+structures: []
+
+simulations: []
+
+practiceQuestions:
+  - stem: "In the standard decomposition VP = VA + VD + VI + VE (assuming uncorrelated variance components and negligible genotype-environment interaction), narrow-sense heritability (h^2) equals which ratio?"
+    choices:
+      - "VG / VP"
+      - "VA / VP"
+      - "VA / VG"
+      - "VE / VP"
+    answer: 1
+    rationale: >-
+      Narrow-sense heritability is VA / VP, the share of total phenotypic variance due to
+      variation in summed average allele effects. VG / VP is broad-sense heritability (H^2),
+      which includes dominance and interaction variance as well. VA / VG compares additive
+      variance only to total genetic variance, omitting environmental variance. VE / VP is the
+      environmental share of phenotypic variance (equal to 1 − H^2 in this simple model).
+  - stem: "In one population and one era, adult height has an estimated narrow-sense heritability of 0.80. Which conclusion does that estimate support?"
+    choices:
+      - "About 80 percent of any single person's height comes from inherited DNA"
+      - "Better nutrition or health care could not raise the population's average height"
+      - "Any average height gap between two different populations must be genetic"
+      - "Most height variation within that population tracks additive genetic differences"
+    answer: 3
+    rationale: >-
+      Heritability is a ratio of population variances in a specific environment, so h^2 = 0.80
+      supports the statement that most variation among individuals within that population tracks
+      additive genetic differences. It never partitions one person's height into genetic and
+      environmental percentages. A population's average height can still shift with environmental
+      changes, even when heritability is high. Within-group
+      heritability also never explains why two different groups have different average phenotypes.
+  - stem: "In a teaching cross of two triple heterozygotes (AaBbCc × AaBbCc), three independently assorting loci each carry one plus allele of equal additive effect and one zero-effect allele, with no dominance and no environment. What fraction of offspring carry all 6 plus alleles?"
+    choices:
+      - "1/64"
+      - "1/8"
+      - "6/64"
+      - "20/64"
+    answer: 0
+    rationale: >-
+      Each parent produces an ABC gamete (all 3 plus alleles) with probability (1/2)^3 = 1/8, so
+      the chance that both parents supply that gamete to form an AABBCC zygote with all 6 plus
+      alleles is (1/8) × (1/8) = 1/64. The value 1/8 describes only a single parent's gamete, not
+      the offspring zygote. The value 6/64 gives the class with exactly 5 plus alleles, and 20/64
+      gives the middle class with 3 plus alleles.
+  - stem: "In a single-generation squash mass trial with matched environments across generations and all selected parents contributing equally, the starting population mean is 40.0 g, selected parents average 48.0 g, and their offspring average 42.8 g. What is the realized heritability?"
+    choices:
+      - "0.06"
+      - "0.20"
+      - "0.35"
+      - "2.86"
+    answer: 2
+    rationale: >-
+      The selection differential is S = 48.0 − 40.0 = 8.0 g, and the response to selection is
+      R = 42.8 − 40.0 = 2.8 g. Realized heritability is R / S = 2.8 / 8.0 = 0.35. The value 0.06
+      incorrectly divides R (2.8 g) by the selected-parent mean (48.0 g). The value 0.20
+      incorrectly divides S (8.0 g) by the starting population mean (40.0 g). The value 2.86
+      inverts the formula as S / R instead of R / S.
+  - stem: "In a backcross of two true-breeding lines grown under matched conditions, DNA marker M3 shows a reproducible, statistically supported 12 g mean difference between Mm and mm offspring. Which interpretation is best supported?"
+    choices:
+      - "Marker M3 itself must be the causal gene responsible for the 12 g difference"
+      - "A chromosomal region linked to M3 likely holds one or more variants affecting the trait"
+      - "The trait allele tied to M3 shows complete dominance across all genotypes (MM, Mm, and mm)"
+      - "The trait is controlled entirely by a single gene located at marker M3"
+    answer: 1
+    rationale: >-
+      A reproducible, statistically supported marker-class contrast under matched conditions
+      indicates that a chromosomal region linked to M3 likely contains genetic variation
+      associated with the trait. It does not prove that M3 itself causes the difference, because
+      neutral markers travel with nearby causal variants by genetic linkage. A backcross compares
+      only Mm against mm, so it cannot evaluate dominance in MM homozygotes. It also does not rule
+      out additional unlinked quantitative trait loci contributing to the trait.
+
+mcatQuestions:
+  - stem: "In one cohort, monozygotic twins correlate 0.68 and dizygotic twins correlate 0.48 for a quantitative trait. Assume equal trait-relevant environments for both twin types, purely additive genetic effects, and random mating (with E including measurement error). Using Falconer's formulas, what are h^2, c^2, and e^2?"
+    choices:
+      - "h^2 = 0.20, c^2 = 0.48, e^2 = 0.32"
+      - "h^2 = 0.40, c^2 = 0.32, e^2 = 0.28"
+      - "h^2 = 0.68, c^2 = 0.00, e^2 = 0.32"
+      - "h^2 = 0.40, c^2 = 0.28, e^2 = 0.32"
+    answer: 3
+    rationale: >-
+      Under Falconer's formulas, h^2 = 2(rMZ − rDZ) = 2(0.68 − 0.48) = 0.40, c^2 = 2rDZ − rMZ =
+      0.96 − 0.68 = 0.28, and e^2 = 1 − rMZ = 1 − 0.68 = 0.32, summing to 1.00. The set with
+      h^2 = 0.20 forgets to double the gap rMZ − rDZ, leaving 0.20 instead of 0.40. The set with
+      c^2 = 0.32 and e^2 = 0.28 swaps c^2 and e^2. The set with h^2 = 0.68 mistakes the entire monozygotic correlation (0.68) for h^2 and
+      ignores the dizygotic twin correlation.
+  - stem: "A crop population has VA = 16 g^2, VD = 4 g^2, VI = 0 g^2, and VE = 20 g^2. Uniform irrigation lowers VE to 12 g^2 with genetic variances unchanged. Under the simple breeder's-equation assumptions, if breeders apply a selection differential of S = +10 g, what is the predicted response R?"
+    choices:
+      - "+5.0 g"
+      - "+4.0 g"
+      - "+6.25 g"
+      - "+8.0 g"
+    answer: 0
+    rationale: >-
+      After irrigation lowers VE to 12 g^2, total phenotypic variance becomes VP = 16 + 4 + 0 + 12
+      = 32 g^2, so narrow-sense heritability is h^2 = VA / VP = 16 / 32 = 0.50. The breeder's
+      equation gives R = h^2 S = 0.50 × (+10 g) = +5.0 g. The value +4.0 g uses the old VE = 20 g^2
+      (VP = 40, h^2 = 0.40). The value +6.25 g wrongly uses broad-sense heritability H^2 = 20 / 32
+      = 0.625. The value +8.0 g computes VA / VG = 16 / 20 and leaves out environmental variance.
+  - stem: "An F1 plant carrying coupling-phase alleles M Q / m q is backcrossed to a recurrent homozygous parent m q / m q. Suppose Qq offspring have expected mass 10 g above qq offspring, environments and survival are equal across genotypes, no confounding background loci track the marker, and the measured recombination fraction (RF) between M and Q is 0.20. What expected mean gap separates Mm from mm offspring?"
+    choices:
+      - "2.0 g"
+      - "4.0 g"
+      - "6.0 g"
+      - "8.0 g"
+    answer: 2
+    rationale: >-
+      With coupling phase and measured RF = 0.20, 80% of Mm offspring carry Qq and 20% carry qq,
+      while 20% of mm offspring carry Qq and 80% carry qq. The expected mean gap is therefore
+      (0.80 − 0.20) × 10 g = (1 − 2 × RF) × 10 g = 0.60 × 10 g = 6.0 g. The value 2.0 g multiplies
+      RF directly by 10 g. The value 4.0 g calculates 2 × RF × 10 g, the amount lost to
+      recombination rather than the gap that remains. The value 8.0 g computes (1 − RF) × 10 g,
+      failing to account for the symmetric swap in the mm class.
+
+explainLevels:
+  - level: "eli5"
+    label: "Like I'm five"
+    text: >-
+      Some traits come in neat groups, like red or white marbles, while other traits sit along a
+      smooth line, like how tall sunflowers grow. Many small inherited instructions plus food,
+      water, and light can spread a group out into a smooth line. When farmers pick the biggest
+      plants as parents, the baby plants usually grow bigger than average, but not always as big
+      as the parents, because water and soil matter too.
+  - level: "highschool"
+    label: "High school"
+    text: >-
+      Traits like grain color or plant weight often show smooth variation instead of neat
+      categories because several genes and the environment act together. Scientists split the
+      spread of measurements in a group into genetic differences and environmental differences.
+      Narrow-sense heritability is the share of that trait variance linked to average allele effects,
+      and under simple assumptions it helps predict how much the average shifts when breeders select
+      parents. That number only
+      describes one group in one environment, never a single person or a difference between two
+      groups. By crossing contrasting lines and tracking DNA markers, geneticists can spot regions
+      of a chromosome tied to the trait.
+  - level: "college"
+    label: "College"
+    text: >-
+      When alleles at multiple loci combine with environmental differences, discrete Mendelian
+      inheritance can produce continuous variation. With uncorrelated components and negligible
+      G × E, VP = VA + VD + VI + VE, yielding
+      broad-sense heritability (H^2 = VG / VP) and narrow-sense heritability (h^2 = VA / VP).
+      Because VA measures variation in summed average allele effects, h^2 predicts the slope of
+      offspring mean on mid-parent value and single-generation selection response (R = h^2 S) under approximately
+      linear regression, random mating among selected parents, comparable environments, and
+      negligible shared parental environmental effects and epistatic covariance. Twin studies
+      estimate additive, shared-environment, and unique-environment shares from MZ and DZ
+      correlations under explicit assumptions, while coupling-phase backcrosses test marker-class
+      means to locate QTL regions attenuated by 1 − 2 × RF.
+  - level: "grad"
+    label: "Graduate"
+    text: >-
+      In Fisher's additive-dominance decomposition for a single diallelic locus at Hardy-Weinberg
+      equilibrium, average allele substitution effect α = a + d(q − p) produces additive variance
+      VA = 2pqα^2 alongside dominance variance VD = (2pqd)^2, showing how complete dominance can
+      coexist with additive variance. Classical single-generation
+      response predictions assume linear parent-offspring regression, random mating, matched
+      environments, negligible shared parental environmental effects, and negligible epistatic
+      covariance, although additive-by-additive epistasis can contribute to parent-offspring
+      covariance. Across generations, realized heritability can fall due to allele-frequency
+      shifts, inbreeding, or selection-induced negative linkage disequilibrium (the Bulmer
+      effect), and cumulative R / S regressions alone cannot separate those mechanisms. In twin
+      data, Falconer's ACE equations rely on equal environments, pure additivity, and random
+      mating, with E absorbing measurement error; across 2,748 publications summarized by
+      Polderman et al. (2015), aggregate reported twin heritability averaged 49%.
+
+anecdotes:
+  - title: "Chaff color in Nilsson-Ehle's wheat"
+    source: "Nilsson-Ehle (1909), pp. 61 and 70, cited in Provine, The Origins of Theoretical Population Genetics (2001), p. 116 (PDF p. 126)."
+    text: >-
+      In four crosses of brown- and white-chaffed wheat, Nilsson-Ehle counted 1,410 brown or
+      light-brown and 94 white F2 plants. That ratio lies close to 15:1, matching two independent genes where either
+      dominant allele yields brown chaff. Multiple Mendelian factors could explain why white types
+      reappeared rarely in F2 or waited until F3 families segregated.
+  - title: "A century of selecting corn for oil"
+    source: "Moose, Dudley & Rocheford, Trends Plant Sci. 9:358-364 (2004); Dudley, Crop Sci. 47(S3):S20-S31 (2007)."
+    text: >-
+      In 1896, Cyril Hopkins started the Illinois Long-Term Selection Experiment using 163 ears
+      of Burr's White corn averaging 4.7% kernel oil. Generations of picking high-oil
+      parents pushed oil content upward past generation 100, while low-oil selection plateaued
+      after generation 76. Reverse-selection lines started after generation 48 showed that
+      selectable genetic variation still remained in the population decades into the experiment.
+
+corpusTags:
+  - "quantitative-genetics"
+  - "polygenic-inheritance"
+  - "continuous-variation"
+  - "variance-partitioning"
+  - "broad-sense-heritability"
+  - "narrow-sense-heritability"
+  - "breeders-equation"
+  - "realized-heritability"
+  - "twin-studies"
+  - "qtl-mapping"
+---
+
+import LessonFigure from '../../../components/LessonFigure.astro';
+import EquationCard from '../../../components/EquationCard.astro';
+
+**Line up a room of classmates by height from shortest to tallest. Nobody sorts into just two piles labeled short and tall. The tops of their heads form a smooth slope, with most people crowded near the middle. In [an 1886 study of family heights](https://pdf.galton.org/essays/1880-1889/galton-1886-jaigi-regression-stature.pdf#page=4), adult children of unusually tall parents were generally tall too, but on average less unusually tall than their parents' average after accounting for sex.**
+
+How do many separate genes create a smooth range of heights, and why do offspring of extreme parents average only partway toward them?
+
+> **The one idea.** Many small inherited effects plus environment spread a trait like height into a smooth curve. In one population and environment, **narrow-sense heritability** (the share of trait variance tied to average allele effects) helps predict how far the next generation's average moves toward selected parents under simple assumptions.
+
+## From discrete alleles to continuous variation
+
+Return to that row of classmates standing by height. Unlike round or wrinkled peas in [Mendel's peas](/lessons/mendels-peas/), height is measured in centimeters along a ruler, so people take values across a scale instead of jumping between fixed categories. A trait measured numerically, such as plant height, grain weight, or number of seeds, is a **quantitative trait**.
+
+Why doesn't height fall into just a few discrete jumps? One gene with two versions creates only a handful of categories, whereas multiple genes at different chromosomal positions can combine in many ways. When two or more genes influence one trait, the pattern is **polygenic inheritance**. Their effects can differ in size or interact, and the trait can be continuous or categorical.
+
+Everyday differences in nutrition, sleep, and health nudge people with the same genes slightly taller or shorter, blurring the small steps between genetic combinations into a smooth spectrum. That smooth spectrum of values across a population is **continuous variation**.
+
+In 1909, Herman Nilsson-Ehle reported crosses of a red-grained Swedish wheat variety with white-grained wheat. The F1 grains were lighter red, the F2 grains were all red, and some F3 families produced white grains, supporting a three-gene explanation. His wheat chaff crosses produced many shades of brown and a 15:1 colored-to-white ratio (see Going deeper).
+
+To watch discrete alleles build a curve step by step, picture a simple teaching model of flower length starting at a 4 cm baseline, controlled by three independent chromosomal positions (called **loci**; singular, **locus**).
+
+**Predict.** A teaching cross tracks flower length from a 4 cm baseline across three independently assorting loci (`AaBbCc × AaBbCc`). Each "plus" allele adds 2 cm, "minus" alleles add nothing, and there is no dominance or environment. How many distinct flower lengths can appear?
+
+<details>
+<summary>Check your prediction</summary>
+
+7 lengths: 0 to 6 plus alleles, giving 4 cm to 16 cm (0 to 12 cm above the 4 cm baseline).
+
+</details>
+
+**Worked problem 1 (teaching model, not historical counts).** In `AaBbCc × AaBbCc`, each offspring inherits six alleles independently, each a plus allele with probability 1/2. Using the [binomial distribution](/lessons/probability-and-crosses/), P(k) = C(6, k) / 64, where C(6, k) counts ways to choose k of the six slots and 64 = 2^6. For example, C(6, 3) = 6! / (3! × 3!) = 20. Across k = 0 to 6 plus alleles (flower lengths 4, 6, 8, 10, 12, 14, and 16 cm), counts out of 64 are 1, 6, 15, 20, 15, 6, and 1 (sum 64). Only 1/64 (about 1.6%) sits at each extreme, while 20/64 (about 31%) sits in the middle class at 10 cm (3 plus alleles).
+
+<LessonFigure src="/figures/quantitative-genetics/01-additive-model-histogram.webp" width={1200} height={800} alt="Graph: Three side-by-side panels illustrating an equal-effect independent-locus flower-length teaching model starting at a 4 cm baseline with +2 cm per plus allele and no dominance or environment in panels 1–2. Panel 1 (1 locus, Aa × Aa) plots probability (0 to 0.50) against flower length (4, 6, 8 cm) as three bars labeled 1/4, 2/4, and 1/4 (1:2:1). Panel 2 (3 loci, AaBbCc × AaBbCc) plots probability on the same 0 to 0.50 scale against flower length (4 to 16 cm in 2 cm steps) as seven bars labeled 1/64, 6/64, 15/64, 20/64, 15/64, 6/64, and 1/64, with the 10 cm middle bar (3 plus alleles, about 31%) highlighted in gold. Panel 3 (Many loci + environment) shows a smooth symmetric schematic bell-shaped curve with no number ticks over a horizontal axis labeled Flower length." caption="In an equal-effect independent-locus model, more loci create more classes, and environmental differences can blur the steps into a smooth curve." />
+
+In real traits, many loci, unequal effects, and environment blur steps into smooth curves. In 1918, Ronald Fisher showed mathematically that many discrete Mendelian alleles can produce continuous variation and predict correlations between relatives.
+
+## Partitioning trait variance and heritability
+
+Once a trait spans a smooth range, predicting offspring requires measuring that spread and what drives it. Spread starts with the mean (average) and **variance** (average squared deviation from the mean). Take `[2, 4, 4, 4, 6]` cm. The mean is `(2+4+4+4+6)/5 = 4 cm`, deviations are `−2, 0, 0, 0, +2 cm`, and squaring avoids cancellation to give `4, 0, 0, 0, 4 cm^2`. Their sum, `8 cm^2`, divided by 5, gives population variance `1.6 cm^2`.
+
+To see what part of genetic spread predicts offspring most directly, return to the flower model. Each plus allele adds 2 cm whatever its partner, so a plant's genetic value is a simple sum. Take four plants with 1, 2, 2, and 3 plus alleles (flower lengths 6, 8, 8, and 10 cm, with no environmental variation). Their mean is 8 cm, squared deviations are 4, 0, 0, and 4 cm^2, and the variance of those sums is `8 / 4 = 2 cm^2`. That variance of summed average allele effects is **additive variance** (VA), the part that predicts offspring averages directly.
+
+**Variance partitioning** splits total trait variance (phenotypic variance, VP) into VA, other genetic variance, and environmental variance in a simple model with uncorrelated components and negligible gene-by-environment interaction. Dominance and interaction variance capture genetic effects left over after accounting for average allele effects. Going deeper explains these terms, broad-sense heritability, and what changes when genotypes respond differently to environments. Alleles behind dominance and gene interactions are still inherited, yet their combinations do not predict offspring values as simply.
+
+<EquationCard
+  purpose="Split population trait variance into additive genetic, other genetic, and environmental parts."
+  eq="VP = VA + other genetic + environmental variance"
+  say="Phenotypic variance equals additive variance plus other genetic variance plus environmental variance."
+  symbols={[
+    ["VP", "V sub P", "total phenotypic variance", "units²"],
+    ["VA", "V sub A", "variance of summed average allele effects", "units²"],
+  ]}
+  toolkit={["subscripts", "units"]}
+  check="Assumes uncorrelated components and negligible interaction between genes and environment; dominance, interaction, and gene-by-environment terms appear in Going deeper."
+/>
+
+Even with complete dominance, VA is typically nonzero because swapping alleles still shifts the population mean (see Going deeper). In one population and environment, **narrow-sense heritability** (h^2) divides VA by VP. The `2` is part of the name, not an exponent to undo with a square root.
+
+<EquationCard
+  purpose="Turn variance components into narrow-sense heritability."
+  eq="h^2 = VA / VP"
+  say="Narrow-sense heritability is VA over VP."
+  symbols={[
+    ["h^2", "h squared", "narrow-sense heritability (2 is part of symbol)", "dimensionless"],
+    ["VA", "V sub A", "additive variance", "units²"],
+    ["VP", "V sub P", "phenotypic variance", "units²"],
+  ]}
+  toolkit={["ratios"]}
+  check="Units cancel. With VP > 0, 0 <= h^2 <= 1 in this model; noise can push real estimates outside. With positive fixed genetic variance, changing environmental variance shifts h^2."
+/>
+
+**Predict.** Suppose a greenhouse flower population has VA = 40 cm^2, other genetic variance 10 cm^2, and environmental variance 50 cm^2 (VP = 100 cm^2). If more uniform watering lowers environmental variance to 20 cm^2 with genetic variance unchanged, will h^2 stay the same, fall, or rise?
+
+<details>
+<summary>Check your prediction</summary>
+
+Rise. The additive variance stays fixed while the total phenotypic variance falls.
+
+</details>
+
+**Worked problem 2 (invented numbers).** With VA = 40, other genetic variance 10, and environmental variance 50 (cm^2), total variance is `VP = 40 + 10 + 50 = 100`, giving `h^2 = 40 / 100 = 0.40`. Lower environmental variance to 20 cm^2 with genetic variance unchanged: `VP = 40 + 10 + 20 = 70`, so `h^2 = 40 / 70 ≈ 0.57`.
+
+<LessonFigure src="/figures/quantitative-genetics/02-variance-partition-stacked-bars.webp" width={1200} height={800} alt="Graph: Two stacked bars plot variance in cm² from 0 to 100 on the vertical axis for the same greenhouse population under uneven watering (left) and uniform watering (right). Left bar (total = 100 cm²): Additive (VA) = 40, Other genetic = 10, and Environment = 50, labeled beside the bar as h² = 40/100 = 0.40. Right bar (total = 70 cm²): Additive (VA) = 40, Other genetic = 10, and Environment = 20, labeled beside the bar as h² = 40/70 ≈ 0.57. Dashed guide lines connect the unchanged additive and other-genetic boundaries, and a downward arrow labeled 50 → 20 shows the environmental variance shrinking by 30 cm²." caption="With positive genetic variances fixed, lower environmental variance shrinks total variance and raises heritability without changing DNA." />
+
+Three limits apply to every estimate from variance partitioning:
+
+- **Never one person:** h^2 = 0.40 never means 40% of one person's trait comes from DNA.
+- **Not fixed:** Height is often highly heritable, yet improved childhood conditions can raise average height.
+- **Not between groups:** In Richard Lewontin's 1970 thought experiment, randomly split one varied seed sack into two trays with matching genetic distributions and uniform conditions within each. Give one tray rich nutrients and the other poor nutrients. The mean gap is environmental; heritability within one tray says nothing about why the two trays differ.
+
+When breeders pick extreme parents for the next generation, how far does the offspring average actually move?
+
+## Resemblance and the response to selection
+
+Narrow-sense heritability connects variation to the next generation. Start with the **mid-parent value**, the mean of both parents. Plot offspring values against mid-parent values and fit a line. Its slope approximates h^2 when the relationship is approximately linear, selected parents mate randomly, environments are comparable across generations, and shared parental environmental effects and epistatic covariance (resemblance from statistical interactions between loci) are negligible. Alleles underlying dominance and interactions are inherited, but their combinations do not predict offspring values as simply as summed average allele effects; additive-by-additive interactions can contribute to parent-offspring covariance.
+
+The **selection differential** (S) is selected-parent mean minus starting population mean. The **response to selection** (R) is offspring mean minus that same starting mean.
+
+**Worked problem 3 (invented numbers).** A crop population has starting mean `μ = 100 g` (mu marks a population mean) and `h^2 = 0.40`. Selecting parents averaging `120 g` gives `S = 120 − 100 = +20 g`. Multiplying by `h^2` predicts `R = 0.40 × (+20 g) = +8 g`, so offspring average `100 + 8 = 108 g`.
+
+Under these assumptions, when h^2 is below 1, the offspring average is less extreme. Parents transmit alleles, while favorable environmental deviations and particular combinations of alleles need not recur in their offspring. That explains why, in the 1886 family height study from the opening, unusually tall parents had adult children who averaged less unusually tall than their parents' average after accounting for sex.
+
+<EquationCard
+  purpose="Predict single-generation mean shift under selection."
+  eq="R = h^2 × S   (realized h^2 = R / S)"
+  say="Response equals narrow-sense heritability times selection differential."
+  symbols={[
+    ["R", "R", "response to selection", "trait units"],
+    ["h^2", "h squared", "narrow-sense heritability", "dimensionless"],
+    ["S", "S", "selection differential", "trait units"],
+  ]}
+  toolkit={["ratios"]}
+  check="Assumes the simple conditions stated earlier; realized R / S also needs comparable environments and nonzero S."
+/>
+
+<LessonFigure src="/figures/quantitative-genetics/03-breeders-equation-shift.webp" width={1200} height={800} alt="Graph: Two vertically stacked, horizontally aligned schematic bell curves sharing a horizontal axis labeled Trait value (g) marked at 100, 108, and 120. No vertical-axis number ticks are shown. The top curve, labeled Starting population (parents), peaks at a dashed vertical line at μ = 100 g; its shaded upper tail is labeled Selected parents (mean = 120 g), with a horizontal bracket from 100 g to 120 g labeled S = +20 g. The bottom curve, labeled Offspring generation and highlighted in gold, peaks at 108 g, with a gold horizontal bracket from the 100 g line to 108 g labeled R = +8 g. A badge on the right shows h² = 0.40 and R = h² × S = 0.40 × 20 = +8 g." caption="With h^2 = 0.40 under simple assumptions, selecting parents +20 g above the starting mean predicts an offspring average shift of +8 g." />
+
+**Predict.** From the same 100 g mean and h^2 = 0.40, a breeder selects smaller parents averaging 85 g (S = −15 g) under those same assumptions. What is the predicted offspring mean?
+
+<details>
+<summary>Check your prediction</summary>
+
+94 g. R = 0.40 × (−15 g) = −6 g, so 100 − 6 = 94 g.
+
+</details>
+
+Trials estimate **realized heritability** empirically as R / S, or as the slope of total response against cumulative S (the running sum of selection differentials across generations). Every estimate belongs to one population and environment; see Going deeper for the Illinois corn selection experiment.
+
+Without breeding trials, human twin studies compare identical (monozygotic) twins, whose additive genetic values correlate perfectly in the model, with fraternal (dizygotic) twins, whose additive genetic values correlate by one-half under random mating, so doubling the gap between their trait correlations estimates narrow-sense heritability under equal environments and other assumptions. See Going deeper for Falconer's twin formulas, a worked example, and a check question, and [complex traits and GWAS](/lessons/complex-traits-and-gwas/) for genome-wide association studies (GWAS) in humans.
+
+## Finding the regions: marker crosses and QTL mapping
+
+Narrow-sense heritability tells what fraction of trait variance is additive. To find the chromosomal regions involved, breeders score a DNA marker (an inherited DNA difference) in a backcross, crossing an F1 back to one parent. A **quantitative trait locus** (QTL) is a chromosomal region whose genetic variation is statistically associated with a measured quantitative trait.
+
+Cross a coupling-phase F1 (`M Q / m q`, one chromosome with `M` and `Q`, its partner with `m` and `q`) to the homozygous parent `m q / m q`. Assume `Qq` averages 110 g, `qq` averages 100 g (a 10 g contrast), environments and survival match, and no background loci confound the marker. For linked marker M1, offspring that inherit `M` usually also inherit `Q` because the alleles start together on one chromosome. Recombination between the loci produces gametes with new allele combinations, mixing the marker classes. Using recombination frequency (RF) from [linkage and mapping](/lessons/linkage-and-mapping/), compare linked marker M1 and independently assorting marker M2 (invented data; `P(Qq | Mm)` is the probability of `Qq` given `Mm`):
+
+| Marker | RF | P(Qq \| Mm) | P(Qq \| mm) | Mm mean | mm mean | Gap |
+|---|---:|---:|---:|---:|---:|---:|
+| M1 | 0.10 | 0.90 | 0.10 | 109.0 g | 101.0 g | 8.0 g |
+| M2 | 0.50 | 0.50 | 0.50 | 105.0 g | 105.0 g | 0.0 g |
+
+For M1, 90% of gametes stay parental (`M` with `Q`, `m` with `q`) and 10% are recombinant: `Mm` gives `0.90(110) + 0.10(100) = 109.0 g`, `mm` gives `0.10(110) + 0.90(100) = 101.0 g`, gap `8.0 g`. For M2, both classes give `0.50(110) + 0.50(100) = 105.0 g`, gap `0.0 g`.
+
+**Predict.** Suppose the 8.0 g gap at M1 is reproducible and statistically supported under matched conditions. Does that prove M1 itself causes the weight difference?
+
+<details>
+<summary>Check your prediction</summary>
+
+No. M1 may only be linked to a nearby causal locus; a backcross maps a region, not one gene.
+
+</details>
+
+Because fraction `RF` of `Mm` carry `qq` and fraction `RF` of `mm` carry `Qq`, recombination shrinks the expected gap to `1 − 2 × RF` times the contrast: `(1 − 2 × 0.10) × 10 = 8.0 g` at `RF = 0.10`, and `0.0 g` at `RF = 0.50`. A small observed gap may reflect sampling noise. A supported association flags a linked QTL region.
+
+<LessonFigure src="/figures/quantitative-genetics/04-qtl-marker-backcross.webp" width={1200} height={800} alt="AI-generated illustration: Chromosome diagram of backcrosses to homozygous recurrent parents with Qq averaging 110 g and qq averaging 100 g. Left panel (linked marker M1, RF = 0.10): F1 M Q / m q crossed to m q / m q; 90% of Mm carry Qq and 90% of mm carry qq, giving expected means 109.0 g vs 101.0 g (gap 8.0 g). Right panel (independently assorting marker M2, RF = 0.50, on a separate chromosome pair): F1 Mm; Qq crossed to mm; qq; both Mm and mm are 50% Qq and 50% qq, giving 105.0 g vs 105.0 g (gap 0.0 g). In each stack, a green row is a Qq offspring (110 g) and a tan row is a qq offspring (100 g)." caption="In a coupling-phase backcross under matched environments, linkage splits marker means while recombination shrinks the expected gap by 1 − 2 × RF. In each stack, a green row is a Qq offspring (110 g) and a tan row is a qq offspring (100 g)." />
+
+See Going deeper for Andrew Paterson's 1988 tomato QTL study, and [complex traits and GWAS](/lessons/complex-traits-and-gwas/) for outbred human populations.
+
+### Design problem
+
+A breeder wants to raise seed mass over one generation while testing one candidate marker for a QTL. How would you (a) separate genetic response from weather, (b) compute realized heritability, and (c) test and interpret the marker?
+
+<details>
+<summary>One way to do it</summary>
+
+1. **Control line:** Propagate an unselected sample from the same starting population in parallel, then grow the selected and unselected offspring in matched randomized plots.
+2. **Realized h^2:** Compute `S = μ_selected − μ_start` and `R = μ_offspring − μ_control`, where μ_control is the unselected offspring mean in the new generation's weather. Under comparable environments and nonzero `S`, realized `h^2 = R / S`.
+3. **Marker test:** In a known-phase backcross under matched conditions, compare `Mm` and `mm` means. A statistically supported gap points to a linked QTL region.
+
+</details>
+
+Like classmates lined up by height or Nilsson-Ehle's wheat crosses, many discrete genes plus environment spread a trait across a smooth range. In one population and environment, narrow-sense heritability helps predict selection response under simple assumptions, never describing one person or explaining gaps between groups. Marker crosses locate QTL regions.
+
+## Going deeper
+
+### Full variance partition and broad-sense heritability
+
+In the full simple model (uncorrelated components and negligible genotype-environment interaction, `G × E`, where genotypes respond differently to environments), total phenotypic variance splits into genetic (`VG`) and environmental (`VE`) variance: `VP = VG + VE`. With uncorrelated genetic components, `VG = VA + VD + VI`, where `VD` is dominance variance (variation in within-locus deviations from summed average allele effects) and `VI` is interaction variance (remaining statistical interactions between loci, unlike classical masking in [extending Mendel](/lessons/extending-mendel/)). **Broad-sense heritability** is `H^2 = VG / VP`, so when `VP > 0`, `0 <= h^2 <= H^2 <= 1` in this model. In Figure 2's greenhouse example (`VA = 40`, `VD = 10`, `VI = 0`), `VG = 50 cm^2`, so `H^2 = 50 / 100 = 0.50` under uneven watering (`VE = 50`) and `50 / 70 ≈ 0.71` under uniform watering (`VE = 20`).
+
+### Why complete dominance still produces additive variance
+
+To see algebraically why dominance does not erase VA, define allele frequencies `p` (frequency of `A`) and `q` (frequency of `a`), with `p + q = 1`. Assuming random mating without selection, Hardy-Weinberg genotype frequencies are `p^2` (`AA`), `2pq` (`Aa`), and `q^2` (`aa`) (explored further in [population genetics](/lessons/population-genetics/)).
+
+Set a single-locus complete-dominance model with `p = q = 0.5` and genotypic values `AA = 10`, `Aa = 10`, and `aa = 0`. Centered around the homozygote midpoint `(10 + 0) / 2 = 5`, the additive effect is `a = 10 − 5 = 5` and the dominance deviation is `d = 10 − 5 = 5`. The population mean is `0.25(10) + 0.50(10) + 0.25(0) = 2.5 + 5.0 + 0 = 7.5`. The average effect of substituting `A` for `a` is:
+
+`α = a + d(q − p) = 5 + 5(0.5 − 0.5) = 5`
+
+Since `2pq = 2(0.5)(0.5) = 0.5`, that gives additive genetic variance `VA = 2pqα^2 = 0.5 × 25 = 12.5` and dominance variance `VD = (2pqd)^2 = (0.5 × 5)^2 = 6.25`. Total genetic variance is `VG = VA + VD = 18.75`, so `VA / VG = 12.5 / 18.75 = 2/3`. Even with complete dominance, two-thirds of the genetic variance is additive when `p = q = 0.5`.
+
+### Single-parent regression, Falconer's twin derivation, and Polderman et al. (2015)
+
+Under the simple quantitative assumptions (random mating, negligible shared parental environmental effects, and negligible epistatic covariance), the regression slope of offspring on a single parent equals `h^2 / 2`, half the mid-parent slope (`h^2`).
+
+For twin data, researchers compare monozygotic (MZ, identical at conception) and dizygotic (DZ, sharing half of segregating variation on average) twins. A correlation (`r`, −1 to +1) tracks linear association across pairs; let `rMZ` and `rDZ` denote the trait correlations for each twin type. The ACE model splits variance into additive genetic (`A`), shared environment (`C`), and unique environment plus measurement error (`E`). In the model, monozygotic twins' additive genetic values correlate at 1 and they share all modeled shared environment, so `rMZ = h^2 + c^2`. Under random mating, dizygotic twins' additive genetic values correlate at 0.5 and they share all modeled shared environment, so `rDZ = h^2 / 2 + c^2`. Subtracting gives `rMZ − rDZ = h^2 / 2`, so under equal environments, additivity, and random mating, Douglas Falconer's formulas give `h^2 = 2(rMZ − rDZ)`, `c^2 = rMZ − h^2 = 2rDZ − rMZ`, and `e^2 = 1 − rMZ`.
+
+**Predict.** If trait-relevant environments correlate more strongly in MZ than DZ twins, which ACE component will Falconer's formulas overestimate?
+
+<details>
+<summary>Check your prediction</summary>
+
+`h^2`, because extra MZ environmental resemblance inflates `rMZ − rDZ` and gets doubled. If only `rMZ` rises, `c^2` falls too.
+
+</details>
+
+**Worked ACE example.** Suppose a cohort shows `rMZ = 0.80` and `rDZ = 0.50`. Then `h^2 = 2(0.80 − 0.50) = 0.60`, `c^2 = 2(0.50) − 0.80 = 0.20`, and `e^2 = 1 − 0.80 = 0.20` (sum `1.00`). Remember that `E` includes measurement error, and that model assumptions and sampling noise still matter even when the three estimates add cleanly to 1.
+
+Five key assumptions underlie Falconer's equations:
+
+1. **Equal environments:** MZ and DZ pairs share trait-relevant environments to the same degree.
+2. **Purely additive genetic effects:** If dominance exists, MZ pairs share 100% of VD while DZ pairs share only 25%, raising `rMZ` relative to `2rDZ`.
+3. **Random mating:** Positive assortative mating (partners resembling one another for the trait) raises `rDZ` above `0.5 h^2`, lowering estimated `h^2`.
+4. **No G × E interaction or covariance:** Genotype-environment interaction and correlation are absent.
+5. **Independent errors:** E includes independent measurement error. Heritability of the measured trait may be lower than that of the error-free trait.
+
+In a fifty-year meta-analysis of human twin studies, Polderman et al. (2015) aggregated 2,748 publications, 17,804 traits, and 14,558,903 partly dependent twin pairs. Across the analyzed studies, the aggregate weighted mean reported heritability was 49%, and 69% of traits were compatible with an additive-only parsimonious model. Those figures summarize reported twin-study estimates under model assumptions, not a universal narrow-sense heritability, and nonzero heritability for behavioral traits never fixes an individual outcome or rules out environmental change.
+
+### Genotype-environment interaction and covariance
+
+If interaction effects are uncorrelated with G and E, the variance equation can include both interaction and genotype-environment covariance:
+
+`VP = VG + VE + VG×E + 2Cov(G, E)`
+
+The extra terms represent variance from genotype-environment interaction (`VG×E`) and covariance between genetic and environmental values (`Cov(G, E)`).
+
+### The Illinois Long-Term Selection Experiment across a century
+
+Begun in 1896 by Cyril Hopkins from 163 ears of *Burr's White* corn (starting oil content 4.7%), the Illinois Long-Term Selection Experiment maintained separate High Oil and Low Oil lines (Moose et al. 2004; Dudley 2007). High Oil selection kept raising kernel oil past generation 100, while Low Oil plateaued after generation 76. Reverse-selection lines started after generation 48 demonstrated that genetic variation remained accessible.
+
+By regression on cumulative selection differentials, realized heritability fell sharply in both lines, from 0.50 in generations 0 to 9 to 0.08 in generations 59 to 88 (Dudley 2007). A small realized heritability means slow response per unit of selection, not zero response. The high-oil line kept climbing past generation 100 because it still had selectable variation to work with, while the low-oil line nearly stopped after generation 76 as kernel oil neared its floor. Over multiple generations, directional selection can lower VA through allele fixation (one allele reaching frequency 1 while the other is lost), inbreeding, or selection-induced negative linkage disequilibrium (the Bulmer effect, where favorable alleles at different loci become negatively associated). A decline in realized heritability alone cannot distinguish those mechanisms.
+
+### Historical notes and QTL resolution
+
+In Nilsson-Ehle's 1909 report from the Swedish Seed Association in Svalöf (cited in Provine 2001, p. 116, PDF p. 126, from original pp. 61 and 70), four chaff crosses yielded many shades of brown—1,410 brown or light-brown to 94 white F2 plants (15:1)—complementing five crosses of a red-grained Swedish variety with white wheat where F2 grains were all red and some F3 families segregated white grains. Ronald Fisher's 1918 paper reconciled Mendelian factors with biometric correlations and partitioned variance; as noted in his profile, Fisher also advocated eugenics. Douglas Falconer's 1960 synthesis unified quantitative genetics around `R = h^2 S` and twin estimators. In tomato, Paterson et al. (1988, DOI `10.1038/335721a0`) scored 237 backcross plants and detected at least 6 fruit-mass, 4 soluble-solids, and 5 fruit-pH QTLs. Because controlled-cross QTL intervals can contain hundreds of genes, narrowing an association toward a candidate causal variant requires higher-resolution strategies such as those in [complex traits and GWAS](/lessons/complex-traits-and-gwas/).

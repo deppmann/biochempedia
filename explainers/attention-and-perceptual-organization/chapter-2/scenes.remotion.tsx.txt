@@ -1,0 +1,2420 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type IllustrationPose,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed role color map locked to input/at-hs/script.json
+// NEVER draw a light beam anywhere; use sharpness vs. desaturated fade contrast
+// and crisp corner focus brackets only.
+// =============================================================================
+const STAGE_BG = "#29303C";
+const CARD_BG = "#1F2530";
+const PANEL_BG = "#242B37";
+const SKY_BLUE = "#38BDF8";
+const SKY_SOFT = "rgba(56, 189, 248, 0.18)";
+const VIVID_ORANGE = "#F97316";
+const ORANGE_SOFT = "rgba(249, 115, 22, 0.18)";
+const MUTED_SLATE = "#64748B";
+const WHITE = "#F8FAFC";
+const MUTED_INK = "#CBD5E1";
+
+/** Exact 5-line, 35-word reading passage (7 words/line, 6 'The'/'the', zero numerals). */
+const PASSAGE_LINES: string[] = [
+  "The cool mist hung over the pond.",
+  "A maple leaf drifted past the dock.",
+  "Cold raindrops still clung to green branches.",
+  "The soft breeze moved the tall grass.",
+  "Beside the narrow path, a bird sang.",
+];
+
+/** Shared geometry for the reading panel across s03, s04, s06, s07, s08. */
+const READ_BOX = {
+  x: 120,
+  y: 256,
+  width: 1472,
+  height: 696,
+} as const;
+
+/** Shared geometry for the solid vivid-orange edge square across s04, s07, s08. */
+const ORANGE_SQUARE = {
+  x: 1672,
+  y: 534,
+  size: 140,
+} as const;
+
+/** Shared seated sprite geometry calibrated to cafeteria_master.png foreground chairs. */
+const FRIEND_RECT = { x: 136, y: 334, width: 460, height: 690 } as const;
+const LEAD_RECT = { x: 814, y: 334, width: 460, height: 690 } as const;
+const TRAY_RECT = { x: 1356, y: 782, width: 430, height: 183 } as const;
+
+/** Shared underline emphasis style so 'sudden' and 'or personal' align with identical stroke weight & vertical offset. */
+const EMPHASIS_UNDERLINE_STYLE: React.CSSProperties = {
+  display: "inline-block",
+  fontWeight: FONT.weight.bold,
+  lineHeight: 1.15,
+  paddingBottom: 8,
+  borderBottom: `5px solid ${VIVID_ORANGE}`,
+};
+
+/**
+ * Renders fallen_cafeteria_tray.png clipped to exclude the 3 tiny baked-in orange corner shards
+ * under the bottom-left and bottom-right corners while preserving 100% of the tray & contact shadow.
+ */
+const CleanFallenTray: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+}> = ({ x, y, width, height, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        clipPath:
+          "polygon(0% 0%, 100% 0%, 100% 77.5%, 92% 78.5%, 83.5% 80%, 82.5% 100%, 18.5% 100%, 16.5% 90.5%, 13.5% 80.5%, 0% 80.5%)",
+        pointerEvents: "none",
+      }}
+    >
+      <Illustration
+        poses={[{ src: "fallen_cafeteria_tray.png", atFrame: 0 }]}
+        x={0}
+        y={0}
+        width={width}
+        height={height}
+        fullBleed
+      />
+    </div>
+  );
+};
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Crisp 4-corner focus bracket (zero light beams, pure framing geometry). */
+const FocusBracket: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: string;
+  opacity?: number;
+  cornerLen?: number;
+  strokeWidth?: number;
+  softOutline?: boolean;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  color,
+  opacity = 1,
+  cornerLen = 40,
+  strokeWidth = 6,
+  softOutline = false,
+}) => {
+  if (opacity <= 0.005) return null;
+  const x2 = x + width;
+  const y2 = y + height;
+  const c = Math.min(cornerLen, width * 0.35, height * 0.35);
+
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <rect
+        x={x}
+        y={y}
+        width={width}
+        height={height}
+        rx={14}
+        fill="none"
+        stroke={color}
+        strokeWidth={softOutline ? 3 : 2}
+        strokeOpacity={softOutline ? 0.45 : 0.22}
+        strokeDasharray={softOutline ? "14 10" : undefined}
+      />
+      {/* Top-left */}
+      <path
+        d={`M ${x} ${y + c} L ${x} ${y} L ${x + c} ${y}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Top-right */}
+      <path
+        d={`M ${x2 - c} ${y} L ${x2} ${y} L ${x2} ${y + c}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Bottom-left */}
+      <path
+        d={`M ${x} ${y2 - c} L ${x} ${y2} L ${x + c} ${y2}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Bottom-right */}
+      <path
+        d={`M ${x2 - c} ${y2} L ${x2} ${y2} L ${x2} ${y2 - c}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+};
+
+/** Clean high-contrast pill label (<= 5 words, always >= 38px). */
+const LabelPill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  borderColor: string;
+  bgTint?: string;
+  textColor?: string;
+  fontSize?: number;
+  opacity?: number;
+  centered?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  borderColor,
+  bgTint = "rgba(31, 37, 48, 0.94)",
+  textColor = WHITE,
+  fontSize = 42,
+  opacity = 1,
+  centered = true,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: centered ? "translateX(-50%)" : undefined,
+        opacity,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${borderColor}`,
+        borderRadius: 999,
+        padding: "12px 32px",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: textColor,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxShadow: "0 10px 26px rgba(0, 0, 0, 0.34)",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Crisp graphic impact & clatter burst lines around the fallen cafeteria tray (sound-off readable). */
+const TrayImpactBurst: React.FC<{
+  cx: number;
+  cy: number;
+  rx?: number;
+  ry?: number;
+  opacity?: number;
+  popT?: number;
+}> = ({ cx, cy, rx = 240, ry = 112, opacity = 1, popT = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const rays: Array<{ angleDeg: number; len: number; width: number }> = [
+    { angleDeg: -164, len: 44, width: 7 },
+    { angleDeg: -142, len: 56, width: 8 },
+    { angleDeg: -116, len: 42, width: 7 },
+    { angleDeg: -90, len: 44, width: 7 },
+    { angleDeg: -64, len: 42, width: 7 },
+    { angleDeg: -38, len: 56, width: 8 },
+    { angleDeg: -16, len: 44, width: 7 },
+    { angleDeg: 18, len: 36, width: 6 },
+    { angleDeg: 162, len: 38, width: 6 },
+  ];
+
+  const expand = lerp(0.75, 1.0, easeOutCubic(popT));
+
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      {rays.map((ray, i) => {
+        const rad = (ray.angleDeg * Math.PI) / 180;
+        const innerDist = 0.96 * expand;
+        const x1 = cx + Math.cos(rad) * rx * innerDist;
+        const y1 = cy + Math.sin(rad) * ry * innerDist;
+        const x2 = x1 + Math.cos(rad) * ray.len * expand;
+        const y2 = y1 + Math.sin(rad) * ray.len * expand;
+        return (
+          <line
+            key={i}
+            x1={x1}
+            y1={y1}
+            x2={x2}
+            y2={y2}
+            stroke={VIVID_ORANGE}
+            strokeWidth={ray.width}
+            strokeLinecap="round"
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
+/** Subtle muted-slate background chatter ripples near rear cafeteria tables. */
+const BackgroundChatterWaves: React.FC<{ opacity?: number }> = ({ opacity = 0.55 }) => {
+  if (opacity <= 0.005) return null;
+  const groups = [
+    { x: 96, y: 468, dir: 1 },
+    { x: 762, y: 408, dir: 1 },
+    { x: 1236, y: 434, dir: -1 },
+  ];
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      {groups.map((g, idx) => (
+        <g key={idx} transform={`translate(${g.x}, ${g.y}) scale(${g.dir}, 1)`}>
+          <path
+            d="M 0 -16 Q 12 0 0 16"
+            fill="none"
+            stroke={MUTED_SLATE}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+          <path
+            d="M 16 -26 Q 32 0 16 26"
+            fill="none"
+            stroke={MUTED_SLATE}
+            strokeWidth={4}
+            strokeLinecap="round"
+            opacity={0.78}
+          />
+          <path
+            d="M 34 -34 Q 52 0 34 34"
+            fill="none"
+            stroke={MUTED_SLATE}
+            strokeWidth={3.5}
+            strokeLinecap="round"
+            opacity={0.55}
+          />
+        </g>
+      ))}
+    </svg>
+  );
+};
+
+/** Crisp speech ripples emerging from hs_friend toward hs_lead in the open gap between them. */
+const FriendSpeechRipples: React.FC<{ color?: string; opacity?: number }> = ({
+  color = SKY_BLUE,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <svg
+      data-background="true"
+      width={FRAME.width}
+      height={FRAME.height}
+      viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <g transform="translate(544, 444)">
+        <path
+          d="M 0 -22 Q 16 0 0 22"
+          fill="none"
+          stroke={color}
+          strokeWidth={5}
+          strokeLinecap="round"
+        />
+        <path
+          d="M 22 -36 Q 44 0 22 36"
+          fill="none"
+          stroke={color}
+          strokeWidth={5}
+          strokeLinecap="round"
+          opacity={0.85}
+        />
+        <path
+          d="M 46 -48 Q 72 0 46 48"
+          fill="none"
+          stroke={color}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+          opacity={0.62}
+        />
+      </g>
+    </svg>
+  );
+};
+
+/** Crisp VIVID ORANGE-outlined distant name speech bubble in the open upper-right wall. */
+const DistantNameBubble: React.FC<{
+  opacity?: number;
+  enterT?: number;
+  x?: number;
+  y?: number;
+  showFocusBracket?: boolean;
+  bracketOpacity?: number;
+}> = ({
+  opacity = 1,
+  enterT = 1,
+  x = 1368,
+  y = 198,
+  showFocusBracket = false,
+  bracketOpacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const w = 396;
+  const h = 132;
+  const scale = lerp(0.9, 1, easeOutCubic(enterT));
+
+  return (
+    <>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          width: w,
+          height: h,
+          opacity,
+          transform: `scale(${scale})`,
+          transformOrigin: "80% 50%",
+          backgroundColor: CARD_BG,
+          border: `5px solid ${VIVID_ORANGE}`,
+          borderRadius: 28,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          boxShadow: "0 14px 36px rgba(0, 0, 0, 0.42)",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: "0.01em",
+            whiteSpace: "nowrap",
+          }}
+        >
+          &ldquo;Your name!&rdquo;
+        </div>
+        {/* Clean speech-bubble tail pointing toward the far right across the room */}
+        <svg
+          data-background="true"
+          width={42}
+          height={34}
+          viewBox="0 0 42 34"
+          style={{
+            position: "absolute",
+            right: 26,
+            bottom: -30,
+            overflow: "visible",
+            pointerEvents: "none",
+          }}
+        >
+          <path
+            d="M 4 0 L 34 28 L 28 0 Z"
+            fill={CARD_BG}
+            stroke={VIVID_ORANGE}
+            strokeWidth={5}
+            strokeLinejoin="round"
+          />
+          <line x1={6} y1={0} x2={26} y2={0} stroke={CARD_BG} strokeWidth={7} />
+        </svg>
+      </div>
+      {showFocusBracket && bracketOpacity > 0.005 ? (
+        <FocusBracket
+          x={x - 24}
+          y={y - 24}
+          width={w + 48}
+          height={h + 62}
+          color={VIVID_ORANGE}
+          opacity={opacity * bracketOpacity}
+          cornerLen={34}
+          strokeWidth={6}
+        />
+      ) : null}
+    </>
+  );
+};
+
+/**
+ * Shared cafeteria stage uniting cafeteria_master.png, muted room chatter,
+ * seated hs_friend & hs_lead sprites, optional fallen tray, and optional focus brackets.
+ * Any subtle push-in zooms the entire unified stage together so people stay locked to chairs.
+ */
+const CafeteriaStage: React.FC<{
+  leadPoses: IllustrationPose[];
+  showFriend?: boolean;
+  roomDim?: number;
+  chatterOpacity?: number;
+  friendDim?: number;
+  friendSpeechOpacity?: number;
+  friendSpeechColor?: string;
+  friendBracketOpacity?: number;
+  friendBracketSoft?: boolean;
+  leadDim?: number;
+  trayOpacity?: number;
+  trayPopT?: number;
+  trayBracketOpacity?: number;
+  pushIn?: number;
+  pushInOrigin?: string;
+  opacity?: number;
+}> = ({
+  leadPoses,
+  showFriend = true,
+  roomDim = 0,
+  chatterOpacity = 0.55,
+  friendDim = 0,
+  friendSpeechOpacity = 0,
+  friendSpeechColor = SKY_BLUE,
+  friendBracketOpacity = 0,
+  friendBracketSoft = false,
+  leadDim = 0,
+  trayOpacity = 0,
+  trayPopT = 1,
+  trayBracketOpacity = 0,
+  pushIn = 0,
+  pushInOrigin = "48% 58%",
+  opacity = 1,
+}) => {
+  const { frame, durationInFrames } = useScene();
+  if (opacity <= 0.005) return null;
+
+  const zoom =
+    pushIn !== 0
+      ? lerp(1, 1 + pushIn, easeInOutCubic(progress(frame, 0, Math.max(1, durationInFrames - 1))))
+      : 1;
+
+  const friendFilter =
+    friendDim > 0.01
+      ? `saturate(${lerp(1, 0.58, friendDim).toFixed(2)}) brightness(${lerp(1, 0.72, friendDim).toFixed(2)}) contrast(${lerp(1, 0.90, friendDim).toFixed(2)})`
+      : undefined;
+  const leadFilter =
+    leadDim > 0.01
+      ? `saturate(${lerp(1, 0.55, leadDim).toFixed(2)}) brightness(${lerp(1, 0.86, leadDim).toFixed(2)})`
+      : undefined;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        overflow: "hidden",
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: zoom !== 1 ? `scale(${zoom})` : undefined,
+          transformOrigin: pushInOrigin,
+        }}
+      >
+        {/* Cafeteria room background plate */}
+        <Illustration poses={[{ src: "cafeteria_master.png", atFrame: 0 }]} fullBleed />
+
+        {/* Soft background chatter waves near rear tables */}
+        <BackgroundChatterWaves opacity={chatterOpacity * lerp(1, 0.24, roomDim)} />
+
+        {/* Desaturated slate fade over the background room when selective focus activates */}
+        {roomDim > 0.005 ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              backgroundColor: "#212834",
+              opacity: 0.62 * roomDim,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Seated friend (Pose F, speaking) on left foreground chair — keep 100% opaque, dim via filter only */}
+        {showFriend ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              filter: friendFilter,
+            }}
+          >
+            <Illustration
+              poses={[{ src: "hs_friend_speaking.png", atFrame: 0 }]}
+              x={FRIEND_RECT.x}
+              y={FRIEND_RECT.y}
+              width={FRIEND_RECT.width}
+              height={FRIEND_RECT.height}
+              fullBleed
+            />
+          </div>
+        ) : null}
+
+        {/* Crisp speech ripples from hs_friend */}
+        {showFriend && friendSpeechOpacity > 0.005 ? (
+          <FriendSpeechRipples
+            color={friendSpeechColor}
+            opacity={friendSpeechOpacity * lerp(1, 0.32, friendDim)}
+          />
+        ) : null}
+
+        {/* Clean SKY BLUE focus bracket around hs_friend + her speech ripples */}
+        {showFriend && friendBracketOpacity > 0.005 ? (
+          <FocusBracket
+            x={186}
+            y={320}
+            width={452}
+            height={702}
+            color={SKY_BLUE}
+            opacity={friendBracketOpacity}
+            softOutline={friendBracketSoft}
+          />
+        ) : null}
+
+        {/* Seated lead (Poses A / B / C, pixel-locked registration) on right foreground chair */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            filter: leadFilter,
+          }}
+        >
+          <Illustration
+            poses={leadPoses}
+            x={LEAD_RECT.x}
+            y={LEAD_RECT.y}
+            width={LEAD_RECT.width}
+            height={LEAD_RECT.height}
+            crossFadeFrames={0}
+            fullBleed
+          />
+        </div>
+
+        {/* Fallen cafeteria tray on open right floor + crisp VIVID ORANGE impact burst */}
+        {trayOpacity > 0.005 ? (
+          <>
+            <CleanFallenTray
+              x={TRAY_RECT.x}
+              y={TRAY_RECT.y}
+              width={TRAY_RECT.width}
+              height={TRAY_RECT.height}
+              opacity={trayOpacity}
+            />
+            <TrayImpactBurst
+              cx={TRAY_RECT.x + TRAY_RECT.width / 2}
+              cy={TRAY_RECT.y + TRAY_RECT.height / 2 + 12}
+              rx={226}
+              ry={102}
+              opacity={trayOpacity}
+              popT={trayPopT}
+            />
+            {trayBracketOpacity > 0.005 ? (
+              <FocusBracket
+                x={1308}
+                y={704}
+                width={512}
+                height={310}
+                color={VIVID_ORANGE}
+                opacity={trayOpacity * trayBracketOpacity}
+                cornerLen={34}
+              />
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Renders the 5-line, 35-word left-aligned reading passage inside READ_BOX (>= 50px crisp white).
+ * Optionally highlights all 6 whole-word 'The'/'the' occurrences in clean SKY BLUE pills
+ * with independent pulse emphasis for the 2 line-start vs. 4 inside-line occurrences.
+ */
+const ReadingPassageBox: React.FC<{
+  showText?: boolean;
+  showGuideLines?: boolean;
+  highlightOpacity?: number;
+  startPulse?: number;
+  insidePulse?: number;
+  borderColor?: string;
+}> = ({
+  showText = true,
+  showGuideLines = false,
+  highlightOpacity = 0,
+  startPulse = 0,
+  insidePulse = 0,
+  borderColor = WHITE,
+}) => {
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: READ_BOX.x,
+        top: READ_BOX.y,
+        width: READ_BOX.width,
+        height: READ_BOX.height,
+        backgroundColor: CARD_BG,
+        border: `4px solid ${borderColor}`,
+        borderRadius: 24,
+        padding: "58px 72px",
+        boxSizing: "border-box",
+        boxShadow: "0 16px 40px rgba(0, 0, 0, 0.36)",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+      }}
+    >
+      {showText
+        ? PASSAGE_LINES.map((line, lineIdx) => {
+            const tokens = line.split(" ");
+            return (
+              <div
+                key={lineIdx}
+                style={{
+                  fontSize: 52,
+                  fontWeight: FONT.weight.medium,
+                  color: WHITE,
+                  lineHeight: 1.24,
+                  textAlign: "left",
+                  display: "flex",
+                  flexWrap: "nowrap",
+                  alignItems: "baseline",
+                  gap: 16,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {tokens.map((tok, wordIdx) => {
+                  const clean = tok.replace(/[^a-zA-Z]/g, "");
+                  const isThe = clean === "the" || clean === "The";
+                  const isStart = wordIdx === 0 && clean === "The";
+                  const pulse = isStart ? startPulse : insidePulse;
+
+                  if (!isThe || highlightOpacity <= 0.005) {
+                    return <span key={wordIdx}>{tok}</span>;
+                  }
+
+                  const bgAlpha = lerp(0.28, 0.94, pulse) * highlightOpacity;
+                  const textCol = pulse > 0.55 ? "#0F172A" : WHITE;
+                  const borderAlpha = lerp(0.9, 1, pulse) * highlightOpacity;
+
+                  return (
+                    <span
+                      key={wordIdx}
+                      style={{
+                        display: "inline-block",
+                        padding: "2px 14px",
+                        margin: "0 -6px",
+                        borderRadius: 12,
+                        backgroundColor: `rgba(56, 189, 248, ${bgAlpha.toFixed(3)})`,
+                        border: `3px solid rgba(56, 189, 248, ${borderAlpha.toFixed(3)})`,
+                        color: textCol,
+                        fontWeight: FONT.weight.bold,
+                        transform: pulse > 0.02 ? `scale(${lerp(1, 1.07, pulse).toFixed(3)})` : undefined,
+                        boxShadow:
+                          pulse > 0.05
+                            ? `0 0 ${Math.round(22 * pulse)}px rgba(56, 189, 248, 0.72)`
+                            : undefined,
+                      }}
+                    >
+                      {tok}
+                    </span>
+                  );
+                })}
+              </div>
+            );
+          })
+        : showGuideLines
+        ? [0.76, 0.82, 0.88, 0.78, 0.80].map((frac, idx) => (
+            <div
+              key={idx}
+              data-background="true"
+              style={{
+                width: `${Math.round(frac * 100)}%`,
+                height: 16,
+                borderRadius: 8,
+                backgroundColor: "rgba(100, 116, 139, 0.28)",
+              }}
+            />
+          ))
+        : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_cafeteria_hook (11.775s)
+// "In a loud cafeteria, you listen to a friend. A tray crashes, and your head
+//  turns. You steer your attention, so how can something grab it before you choose?"
+// =============================================================================
+const s01_cafeteria_hook: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const crashF = at("A tray crashes");
+  const headTurnsF = at("and your head turns");
+  const questionF = at("You steer");
+
+  const trayIn = fadeIn(frame, Math.max(0, crashF - 2), 6);
+  const trayPopT = progress(frame, Math.max(0, crashF - 2), 14);
+  const questionIn = fadeIn(frame, Math.max(0, questionF - 3), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CafeteriaStage
+        leadPoses={[
+          { src: "hs_lead_listening.png", atFrame: 0 },
+          { src: "hs_lead_tray_turn.png", atFrame: Math.max(1, headTurnsF - 3) },
+        ]}
+        showFriend
+        chatterOpacity={0.58}
+        friendSpeechOpacity={lerp(0.85, 0.35, fadeIn(frame, crashF, 10))}
+        friendSpeechColor={MUTED_INK}
+        trayOpacity={trayIn}
+        trayPopT={trayPopT}
+        pushIn={0.02}
+        pushInOrigin="46% 62%"
+      />
+
+      {/* Move 3: Opening question at upper center, single balanced line cleanly above both teens' heads */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 108,
+            top: 96,
+            width: 1704,
+            opacity: questionIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(questionIn))}px)`,
+            backgroundColor: "rgba(31, 37, 48, 0.90)",
+            border: "2px solid rgba(248, 250, 252, 0.24)",
+            borderRadius: 20,
+            padding: "22px 32px",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.24,
+            whiteSpace: "nowrap",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.38)",
+            boxSizing: "border-box",
+          }}
+        >
+          You steer your attention, so how can something grab it before you choose?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_topic_and_selective (21.875s)
+// "This is about attentional capture, when your focus jumps to something you did
+//  not pick. Your attention works like a spotlight. When you listen to your
+//  friend, you notice less of the other chatter. The rest of the room fades into
+//  the background. That is selective attention. You choose where to focus."
+// =============================================================================
+const s02_topic_and_selective: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const topicF = at("attentional capture");
+  const spotlightF = at("Your attention");
+  const listenF = at("When you listen");
+  const lessChatterF = at("you notice less");
+  const fadesF = at("fades");
+  const selectiveF = at("selective attention");
+
+  // Move 1 (0..~6.2s): Clean high-contrast topic title & poster/thumbnail frame
+  const titleIn = fadeIn(frame, Math.max(0, topicF - 3), 10);
+  const titleBarScale = easeOutCubic(progress(frame, Math.max(0, topicF), 14));
+  const titleCardAlpha = fadeOut(frame, Math.max(0, spotlightF - 14), 12);
+
+  // Move 2 (~6.2s..): Cafeteria returns sequentially after title clears
+  const roomIn = fadeIn(frame, Math.max(0, spotlightF - 2), 12);
+  const bracketIn = fadeIn(frame, Math.max(0, listenF - 3), 10);
+
+  // Move 3 (10.8s..16.0s): Surrounding cafeteria tables & chatter fade into low-contrast muted slate
+  const roomDimT = easeInOutCubic(
+    progress(frame, lessChatterF, Math.max(24, fadesF + 34 - lessChatterF))
+  );
+
+  // Move 4 (17.7s..21.9s): Crisp white 'Selective attention' label cleanly above hs_friend
+  const selectiveIn = fadeIn(frame, Math.max(0, selectiveF - 3), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 2-4: Cafeteria world with selective focus bracket & faded room contrast */}
+      {roomIn > 0.005 ? (
+        <CafeteriaStage
+          leadPoses={[{ src: "hs_lead_listening.png", atFrame: 0 }]}
+          showFriend
+          opacity={roomIn}
+          roomDim={roomDimT}
+          chatterOpacity={0.58}
+          friendSpeechOpacity={lerp(0.65, 1.0, bracketIn)}
+          friendSpeechColor={SKY_BLUE}
+          friendBracketOpacity={bracketIn}
+          pushIn={0.02}
+          pushInOrigin="44% 58%"
+        />
+      ) : null}
+
+      {/* Move 4: 'Selective attention' label directly above hs_friend's SKY BLUE focus bracket */}
+      {selectiveIn > 0.005 ? (
+        <LabelPill
+          text="Selective attention"
+          x={420}
+          y={214}
+          borderColor={SKY_BLUE}
+          bgTint={SKY_SOFT}
+          textColor={WHITE}
+          fontSize={44}
+          opacity={selectiveIn}
+        />
+      ) : null}
+
+      {/* Move 1: Clean Topic Title + Opening Question (also the 15.00s poster/thumbnail frame) */}
+      {titleCardAlpha > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: titleCardAlpha,
+            backgroundColor: STAGE_BG,
+          }}
+        >
+          {/* Subtle tonal depth card behind title for clean thumbnail legibility */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "radial-gradient(ellipse 75% 65% at 50% 52%, rgba(56, 189, 248, 0.08) 0%, rgba(31, 37, 48, 0.45) 100%)",
+            }}
+          />
+
+          {/* Opening question held cleanly in crisp white at upper center */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 180,
+              top: 196,
+              width: 1560,
+              textAlign: "center",
+              fontSize: 48,
+              fontWeight: FONT.weight.medium,
+              color: MUTED_INK,
+              lineHeight: 1.28,
+            }}
+          >
+            You steer your attention, so how can something grab it before you choose?
+          </div>
+
+          {/* Large crisp white topic title directly below it */}
+          {titleIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 120,
+                top: 432,
+                width: 1680,
+                opacity: titleIn,
+                transform: `translateY(${lerp(18, 0, easeOutCubic(titleIn))}px)`,
+                textAlign: "center",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 112,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  letterSpacing: "-0.02em",
+                  lineHeight: 1.08,
+                }}
+              >
+                Attentional capture
+              </div>
+              <div
+                data-background="true"
+                style={{
+                  margin: "32px auto 0",
+                  width: 240,
+                  height: 8,
+                  borderRadius: 4,
+                  background: `linear-gradient(90deg, ${SKY_BLUE} 0%, ${VIVID_ORANGE} 100%)`,
+                  transform: `scaleX(${titleBarScale})`,
+                  transformOrigin: "center",
+                }}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_try_along_setup (10.800s)
+// "Try a quick check on five lines. Silently count the whole word 'the' once
+//  the text appears. Include a capital 'The' at the start of a line."
+// =============================================================================
+const s03_try_along_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const countF = at("Silently count");
+  const includeF = at("Include");
+
+  const bannerIn = fadeIn(frame, Math.max(0, countF - 3), 10);
+  const includeIn = fadeIn(frame, Math.max(0, includeF - 3), 10);
+  const outlinePulse = pulseWave(frame, includeF, 36);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Distinct quiet top instruction banner OUTSIDE and ABOVE the empty reading frame */}
+      {bannerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: READ_BOX.x,
+            top: 90,
+            width: READ_BOX.width,
+            height: 116,
+            opacity: bannerIn,
+            backgroundColor: CARD_BG,
+            border: `${includeIn > 0.05 ? 4 : 2.5}px solid ${
+              includeIn > 0.05
+                ? WHITE
+                : "rgba(248, 250, 252, 0.34)"
+            }`,
+            borderRadius: 18,
+            padding: "0 44px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            boxShadow:
+              outlinePulse > 0.02
+                ? `0 0 ${Math.round(28 * outlinePulse)}px rgba(248, 250, 252, 0.45)`
+                : "0 10px 26px rgba(0, 0, 0, 0.28)",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+              lineHeight: 1.2,
+            }}
+          >
+            <span>Count the whole word the</span>
+            {includeIn > 0.005 ? (
+              <span style={{ opacity: includeIn, fontWeight: FONT.weight.bold }}>
+                , including The
+              </span>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Idle unnumbered crisp white circular countdown ring at upper right, primed at 12 o'clock */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1690,
+          top: 96,
+          width: 104,
+          height: 104,
+        }}
+      >
+        <svg width={104} height={104} viewBox="0 0 104 104">
+          <circle
+            cx={52}
+            cy={52}
+            r={44}
+            fill="none"
+            stroke="rgba(248, 250, 252, 0.28)"
+            strokeWidth={8}
+          />
+          {/* Primed 12 o'clock marker ready to sweep when the hold starts */}
+          {includeIn > 0.05 ? (
+            <circle cx={52} cy={8} r={6} fill={WHITE} opacity={includeIn} />
+          ) : null}
+        </svg>
+      </div>
+
+      {/* Empty white-bordered reading frame (passage hidden until hold starts; subtle 5-line guides) */}
+      <ReadingPassageBox showText={false} showGuideLines />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_try_along_hold (15.000s SILENT — WITH unnumbered countdown ring)
+// Reveal 5-line passage at 0.0s; sweep ring over 15.0s; display ONE solid VIVID
+// ORANGE square at far right edge from exactly 5.0s (f=150) to 7.0s (f=210).
+// =============================================================================
+const s04_try_along_hold: React.FC = () => {
+  const { frame, fps } = useScene();
+
+  const sec = frame / fps;
+  // Single clean onset at exactly 5.0s, single clean offset at exactly 7.0s (zero motion, zero flicker)
+  const showOrangeSquare = sec >= 5.0 && sec < 7.0;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Keep exact same quiet top instruction banner outside and above the reading box */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: READ_BOX.x,
+          top: 90,
+          width: READ_BOX.width,
+          height: 116,
+          backgroundColor: CARD_BG,
+          border: "2.5px solid rgba(248, 250, 252, 0.42)",
+          borderRadius: 18,
+          padding: "0 44px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 44,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+            lineHeight: 1.2,
+          }}
+        >
+          Count the whole word the, including The
+        </div>
+      </div>
+
+      {/* Visible unnumbered circular countdown ring sweeping smoothly across full 15.0s */}
+      <CountdownRing
+        durationSec={15.0}
+        startFrame={0}
+        x={1690}
+        y={96}
+        size={104}
+        strokeWidth={8}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.25)"
+        opacity={0.96}
+      />
+
+      {/* Crisp 5-line, 35-word left-aligned passage */}
+      <ReadingPassageBox showText />
+
+      {/* Solid VIVID ORANGE square at far right edge, 5.0s..7.0s ONLY */}
+      {showOrangeSquare ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: ORANGE_SQUARE.x,
+            top: ORANGE_SQUARE.y,
+            width: ORANGE_SQUARE.size,
+            height: ORANGE_SQUARE.size,
+            backgroundColor: VIVID_ORANGE,
+            borderRadius: 6,
+          }}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_commit_count (3.175s)
+// "How many times did you count the word 'the'?"
+// =============================================================================
+const s05_commit_count: React.FC = () => {
+  const { frame, at } = useScene();
+  const askF = at("How many");
+  const cardIn = fadeIn(frame, askF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 480,
+          top: 374,
+          width: 960,
+          height: 312,
+          opacity: cardIn,
+          transform: `translateY(${lerp(12, 0, easeOutCubic(cardIn))}px)`,
+          backgroundColor: CARD_BG,
+          border: `4px solid ${WHITE}`,
+          borderRadius: 26,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          boxShadow: "0 18px 46px rgba(0, 0, 0, 0.38)",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 88,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: "-0.01em",
+          }}
+        >
+          How many?
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_count_reveal (5.850s)
+// "There were six. Two started a line, and four sat inside the lines."
+// The ONLY numeral in the film ('6') appears right on 'six'.
+// =============================================================================
+const s06_count_reveal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sixF = at("six");
+  const twoStartedF = at("started", { offsetSec: -0.28 });
+  const fourSatF = at("four");
+
+  const highlightIn = fadeIn(frame, sixF, 8);
+  const startPulse = pulseWave(frame, twoStartedF, 34);
+  const insidePulse = pulseWave(frame, fourSatF, 38);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Framed 5-line passage with all 6 whole-word 'The'/'the' highlights in SKY BLUE */}
+      <ReadingPassageBox
+        showText
+        highlightOpacity={highlightIn}
+        startPulse={startPulse}
+        insidePulse={insidePulse}
+        borderColor={highlightIn > 0.5 ? SKY_BLUE : WHITE}
+      />
+
+      {/* Crisp SKY BLUE count badge showing '6' right on 'six' */}
+      {highlightIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1656,
+            top: 520,
+            width: 160,
+            height: 160,
+            opacity: highlightIn,
+            transform: `scale(${lerp(0.84, 1, easeOutCubic(highlightIn))})`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(0deg, ${SKY_SOFT}, ${SKY_SOFT})`,
+            border: `5px solid ${SKY_BLUE}`,
+            borderRadius: 28,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 92,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1,
+            }}
+          >
+            6
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_square_replay (6.850s)
+// "While you counted, an orange square appeared on the right.
+//  Did the square pull your focus from the words?"
+// =============================================================================
+const s07_square_replay: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const squareF = at("an orange square");
+  const questionF = at("Did the square");
+
+  const showSquare = frame >= squareF;
+  const questionIn = fadeIn(frame, questionF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 2: Crisp white question cleanly above the framed passage */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 120,
+            top: 102,
+            width: 1680,
+            opacity: questionIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(questionIn))}px)`,
+            textAlign: "center",
+            fontSize: 54,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Did the square pull your focus from the words?
+        </div>
+      ) : null}
+
+      {/* Plain crisp white 5-line passage */}
+      <ReadingPassageBox showText />
+
+      {/* Replayed solid VIVID ORANGE square at exact spot (single clean onset, no motion) */}
+      {showSquare ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: ORANGE_SQUARE.x,
+            top: ORANGE_SQUARE.y,
+            width: ORANGE_SQUARE.size,
+            height: ORANGE_SQUARE.size,
+            backgroundColor: VIVID_ORANGE,
+            borderRadius: 6,
+          }}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_decision_pause (2.500s SILENT — NO countdown ring)
+// Hold exact s07 final state steady so the viewer commits to what they felt.
+// =============================================================================
+const s08_decision_pause: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 120,
+          top: 102,
+          width: 1680,
+          textAlign: "center",
+          fontSize: 54,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        Did the square pull your focus from the words?
+      </div>
+
+      <ReadingPassageBox showText />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: ORANGE_SQUARE.x,
+          top: ORANGE_SQUARE.y,
+          width: ORANGE_SQUARE.size,
+          height: ORANGE_SQUARE.size,
+          backgroundColor: VIVID_ORANGE,
+          borderRadius: 6,
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_two_outcomes (15.250s)
+// "If the square pulled your focus from the words, that is what capture feels
+//  like. If you missed the square or felt no pull, your focus may have stayed
+//  where you put it. Something sudden, like that square, does not win every time."
+// =============================================================================
+const OutcomePanel: React.FC<{
+  title: string;
+  accent: string;
+  bgTint: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  panelOpacity: number;
+  mode: "pulled" | "stayed";
+  shiftT: number;
+}> = ({ title, accent, bgTint, x, y, width, height, panelOpacity, mode, shiftT }) => {
+  if (panelOpacity <= 0.005) return null;
+
+  // Mini 5-line schematic text block (stylized typographic bars, zero sub-36px text)
+  const lineFracs = [0.84, 0.90, 0.96, 0.86, 0.88];
+  const isPulled = mode === "pulled";
+
+  const textBright = isPulled ? lerp(1, 0.28, shiftT) : 1;
+  const squareBright = isPulled ? 1 : lerp(0.95, 0.24, shiftT);
+  const textBracketAlpha = isPulled ? 0 : shiftT;
+  const squareBracketAlpha = isPulled ? shiftT : 0;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity: panelOpacity,
+        backgroundColor: CARD_BG,
+        border: `4px solid ${accent}`,
+        borderRadius: 26,
+        boxShadow: "0 16px 40px rgba(0, 0, 0, 0.36)",
+        boxSizing: "border-box",
+        overflow: "hidden",
+      }}
+    >
+      {/* Top title band */}
+      <div
+        style={{
+          height: 112,
+          backgroundColor: bgTint,
+          borderBottom: `3px solid ${accent}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 50,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        {title}
+      </div>
+
+      {/* Inner visual stage: mini 5-line reading box + right-edge orange square */}
+      <div style={{ position: "relative", width: "100%", height: height - 112 }}>
+        {/* Mini 5-line reading box */}
+        <div
+          style={{
+            position: "absolute",
+            left: 56,
+            top: 96,
+            width: 508,
+            height: 368,
+            backgroundColor: PANEL_BG,
+            border: `3px solid ${isPulled ? `rgba(148, 163, 184, ${lerp(0.8, 0.32, shiftT).toFixed(2)})` : WHITE}`,
+            borderRadius: 16,
+            padding: "42px 38px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {lineFracs.map((frac, idx) => (
+            <div
+              key={idx}
+              style={{
+                width: `${Math.round(frac * 100)}%`,
+                height: 20,
+                borderRadius: 6,
+                backgroundColor: isPulled
+                  ? `rgba(248, 250, 252, ${textBright.toFixed(2)})`
+                  : WHITE,
+                opacity: isPulled ? 1 : 0.96,
+              }}
+            />
+          ))}
+        </div>
+
+        {/* Clean SKY BLUE focus bracket around the 5-line text block (when focus stayed) */}
+        {textBracketAlpha > 0.01 ? (
+          <svg
+            data-background="true"
+            width={width}
+            height={height - 112}
+            viewBox={`0 0 ${width} ${height - 112}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: textBracketAlpha }}
+          >
+            <rect
+              x={38}
+              y={78}
+              width={544}
+              height={404}
+              rx={16}
+              fill="none"
+              stroke={SKY_BLUE}
+              strokeWidth={2.5}
+              strokeOpacity={0.3}
+            />
+            <path d="M 38 118 L 38 78 L 78 78" fill="none" stroke={SKY_BLUE} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M 542 78 L 582 78 L 582 118" fill="none" stroke={SKY_BLUE} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M 38 442 L 38 482 L 78 482" fill="none" stroke={SKY_BLUE} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M 542 482 L 582 482 L 582 442" fill="none" stroke={SKY_BLUE} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        ) : null}
+
+        {/* Solid orange square at right edge inside panel */}
+        <div
+          style={{
+            position: "absolute",
+            left: 626,
+            top: 222,
+            width: 116,
+            height: 116,
+            backgroundColor: VIVID_ORANGE,
+            borderRadius: 6,
+            opacity: squareBright,
+          }}
+        />
+
+        {/* Clean VIVID ORANGE focus bracket around the orange square (when pulled) */}
+        {squareBracketAlpha > 0.01 ? (
+          <svg
+            data-background="true"
+            width={width}
+            height={height - 112}
+            viewBox={`0 0 ${width} ${height - 112}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: squareBracketAlpha }}
+          >
+            <rect
+              x={606}
+              y={202}
+              width={156}
+              height={156}
+              rx={12}
+              fill="none"
+              stroke={VIVID_ORANGE}
+              strokeWidth={2.5}
+              strokeOpacity={0.32}
+            />
+            <path d="M 606 234 L 606 202 L 638 202" fill="none" stroke={VIVID_ORANGE} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M 730 202 L 762 202 L 762 234" fill="none" stroke={VIVID_ORANGE} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M 606 326 L 606 358 L 638 358" fill="none" stroke={VIVID_ORANGE} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M 730 358 L 762 358 L 762 326" fill="none" stroke={VIVID_ORANGE} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+const s09_two_outcomes: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pulledF = at("pulled");
+  const missedF = at("If you missed");
+  const stayedF = at("stayed");
+  const suddenF = at("Something sudden");
+  const notWinF = at("does not win");
+
+  const leftShiftT = easeInOutCubic(progress(frame, pulledF, 18));
+  const rightIn = fadeIn(frame, missedF, 12);
+  const rightShiftT = easeInOutCubic(progress(frame, Math.max(missedF, stayedF - 12), 18));
+
+  // Move 3: Equal contrast frame + crisp bottom takeaway line
+  const bothEqualT = fadeIn(frame, suddenF, 12);
+  const leftOpacity = lerp(1, lerp(0.55, 1, bothEqualT), rightIn);
+  const bottomIn = fadeIn(frame, Math.max(0, notWinF - 3), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left panel: If pulled */}
+      <OutcomePanel
+        title="If pulled"
+        accent={VIVID_ORANGE}
+        bgTint={ORANGE_SOFT}
+        x={108}
+        y={144}
+        width={820}
+        height={690}
+        panelOpacity={leftOpacity}
+        mode="pulled"
+        shiftT={leftShiftT}
+      />
+
+      {/* Right panel: If focus stayed (enters on Move 2 so nothing appears before narration) */}
+      <OutcomePanel
+        title="If focus stayed"
+        accent={SKY_BLUE}
+        bgTint={SKY_SOFT}
+        x={992}
+        y={144}
+        width={820}
+        height={690}
+        panelOpacity={rightIn}
+        mode="stayed"
+        shiftT={rightShiftT}
+      />
+
+      {/* Move 3: Crisp neutral summary pill (5 words) right on 'does not win' */}
+      {bottomIn > 0.005 ? (
+        <LabelPill
+          text="Does not win every time"
+          x={FRAME.width / 2}
+          y={892}
+          borderColor={WHITE}
+          bgTint="rgba(31, 37, 48, 0.96)"
+          textColor={WHITE}
+          fontSize={44}
+          opacity={bottomIn}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_single_try_limit (6.625s)
+// "One try tells you what you felt this time.
+//  One try cannot show what usually happens."
+// =============================================================================
+const s10_single_try_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const line1F = at("One try tells");
+  const line2F = at("One try cannot");
+
+  const line1In = fadeIn(frame, line1F, 10);
+  const line2In = fadeIn(frame, Math.max(0, line2F - 3), 10);
+
+  const boxW = 288;
+  const boxH = 340;
+  const gap = 52;
+  const startX = 136; // 136 + 5*288 + 4*52 = 1784 (symmetric within [96, 1824])
+  const boxY = 480;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* First plain white text line above */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 120,
+          top: 156,
+          width: 1680,
+          opacity: line1In,
+          textAlign: "center",
+          fontSize: 54,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.24,
+        }}
+      >
+        One try tells you what you felt this time.
+      </div>
+
+      {/* Second plain white text line beneath the first */}
+      {line2In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 120,
+            top: 256,
+            width: 1680,
+            opacity: line2In,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(line2In))}px)`,
+            textAlign: "center",
+            fontSize: 54,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED_INK,
+            lineHeight: 1.24,
+          }}
+        >
+          One try cannot show what usually happens.
+        </div>
+      ) : null}
+
+      {/* Single marked crisp white trial card at left ('One try', neutral mark, no outcome implied) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: startX,
+          top: boxY,
+          width: boxW,
+          height: boxH,
+          opacity: line1In,
+          backgroundColor: CARD_BG,
+          border: `4px solid ${WHITE}`,
+          borderRadius: 22,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 28,
+          boxShadow: "0 14px 36px rgba(0, 0, 0, 0.34)",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Clean neutral check mark showing one completed try (zero dots, no color bias) */}
+        <svg width={88} height={88} viewBox="0 0 88 88">
+          <circle cx={44} cy={44} r={38} fill="none" stroke={WHITE} strokeWidth={5} />
+          <path
+            d="M 27 45 L 39 57 L 62 32"
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        <div
+          style={{
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+          }}
+        >
+          One try
+        </div>
+      </div>
+
+      {/* Row of 4 blank, empty dashed trial outlines extending to the right (visibly unrun) */}
+      {[0, 1, 2, 3].map((idx) => {
+        const boxAlpha = fadeIn(frame, Math.max(0, line2F - 3) + idx * 4, 10);
+        if (boxAlpha <= 0.005) return null;
+        return (
+          <div
+            key={idx}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: startX + (idx + 1) * (boxW + gap),
+              top: boxY,
+              width: boxW,
+              height: boxH,
+              opacity: boxAlpha * 0.72,
+              backgroundColor: "transparent",
+              border: `4px dashed ${MUTED_SLATE}`,
+              borderRadius: 22,
+              boxSizing: "border-box",
+            }}
+          />
+        );
+      })}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_first_definition (11.875s)
+// "A sudden sound or sight, like that crashing tray or orange square, is one
+//  kind of cue. In attentional capture, a sudden cue can pull your attention
+//  before you choose."
+// =============================================================================
+const s11_first_definition: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const trayF = at("crashing tray");
+  const squareF = at("orange square");
+  const cueF = at("one kind of cue");
+  const captureF = at("In attentional");
+  const defLineF = at("a sudden cue");
+
+  // Move 1 reminders exit strictly before Move 2 definition body enters
+  const remindersExit = fadeOut(frame, Math.max(0, captureF - 10), 10);
+  const trayIn = fadeIn(frame, trayF, 10) * remindersExit;
+  const squareIn = fadeIn(frame, squareF, 10) * remindersExit;
+  const suddenTagIn = fadeIn(frame, cueF, 10) * remindersExit;
+
+  // Move 2: Centered 'Attentional capture' definition card
+  const defCardIn = fadeIn(frame, captureF + 2, 10);
+  const defLineIn = fadeIn(frame, Math.max(0, defLineF - 3), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Bold header + two minimal VIVID ORANGE reminders of sudden cues */}
+      {remindersExit > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: remindersExit }}>
+          {/* Centered header with thin VIVID ORANGE top rule */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 360,
+              top: 108,
+              width: 1200,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 18,
+            }}
+          >
+            <div
+              data-background="true"
+              style={{
+                width: 240,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: VIVID_ORANGE,
+              }}
+            />
+            <div
+              style={{
+                fontSize: 66,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                textAlign: "center",
+                lineHeight: 1.15,
+              }}
+            >
+              Attentional capture
+            </div>
+          </div>
+
+          {/* Left reminder: fallen cafeteria tray + VIVID ORANGE impact burst */}
+          {trayIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 204,
+                top: 326,
+                width: 660,
+                height: 410,
+                opacity: trayIn,
+                backgroundColor: CARD_BG,
+                border: `4px solid ${VIVID_ORANGE}`,
+                borderRadius: 24,
+                boxShadow: "0 14px 36px rgba(0, 0, 0, 0.34)",
+                boxSizing: "border-box",
+                overflow: "hidden",
+              }}
+            >
+              <CleanFallenTray x={95} y={128} width={470} height={200} />
+              {/* Clean VIVID ORANGE burst lines inside left card */}
+              <svg
+                data-background="true"
+                width={660}
+                height={410}
+                viewBox="0 0 660 410"
+                style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+              >
+                <line x1={120} y1={134} x2={82} y2={98} stroke={VIVID_ORANGE} strokeWidth={7} strokeLinecap="round" />
+                <line x1={210} y1={104} x2={192} y2={62} stroke={VIVID_ORANGE} strokeWidth={7} strokeLinecap="round" />
+                <line x1={330} y1={94} x2={330} y2={52} stroke={VIVID_ORANGE} strokeWidth={7} strokeLinecap="round" />
+                <line x1={450} y1={104} x2={468} y2={62} stroke={VIVID_ORANGE} strokeWidth={7} strokeLinecap="round" />
+                <line x1={540} y1={134} x2={578} y2={98} stroke={VIVID_ORANGE} strokeWidth={7} strokeLinecap="round" />
+              </svg>
+            </div>
+          ) : null}
+
+          {/* Right reminder: solid VIVID ORANGE square */}
+          {squareIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1056,
+                top: 326,
+                width: 660,
+                height: 410,
+                opacity: squareIn,
+                backgroundColor: CARD_BG,
+                border: `4px solid ${VIVID_ORANGE}`,
+                borderRadius: 24,
+                boxShadow: "0 14px 36px rgba(0, 0, 0, 0.34)",
+                boxSizing: "border-box",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <div
+                style={{
+                  width: 176,
+                  height: 176,
+                  backgroundColor: VIVID_ORANGE,
+                  borderRadius: 8,
+                }}
+              />
+            </div>
+          ) : null}
+
+          {/* Shared label 'Sudden cue' */}
+          {suddenTagIn > 0.005 ? (
+            <LabelPill
+              text="Sudden cue"
+              x={FRAME.width / 2}
+              y={812}
+              borderColor={VIVID_ORANGE}
+              bgTint={ORANGE_SOFT}
+              textColor={WHITE}
+              fontSize={46}
+              opacity={suddenTagIn}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 2: Clean centered definition card */}
+      {defCardIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 200,
+            top: 256,
+            width: 1520,
+            height: 520,
+            opacity: defCardIn,
+            backgroundColor: CARD_BG,
+            border: "3px solid rgba(248, 250, 252, 0.22)",
+            borderRadius: 26,
+            overflow: "hidden",
+            padding: "74px 84px 64px",
+            boxShadow: "0 18px 46px rgba(0, 0, 0, 0.40)",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 54,
+            textAlign: "center",
+          }}
+        >
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: 0,
+              height: 10,
+              backgroundColor: VIVID_ORANGE,
+            }}
+          />
+          <div
+            style={{
+              fontSize: 70,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Attentional capture
+          </div>
+
+          <div
+            style={{
+              opacity: defLineIn,
+              transform: `translateY(${lerp(12, 0, easeOutCubic(defLineIn))}px)`,
+              fontSize: 54,
+              fontWeight: FONT.weight.medium,
+              color: WHITE,
+              lineHeight: 1.4,
+              maxWidth: 1360,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "baseline",
+                justifyContent: "center",
+                whiteSpace: "nowrap",
+              }}
+            >
+              <span>A&nbsp;</span>
+              <span style={EMPHASIS_UNDERLINE_STYLE}>sudden</span>
+              <span>&nbsp;cue can pull</span>
+            </div>
+            <div style={{ marginTop: 8 }}>your attention before you choose.</div>
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_personal_cue (18.225s)
+// "A sound that matters to you can grab your attention too. In that noisy
+//  cafeteria, someone across the room calls your name. You may turn, even though
+//  you were not listening to the room. A sudden or personal cue can pull your
+//  attention before you choose."
+// =============================================================================
+const s12_personal_cue: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const callsNameF = at("calls your name");
+  const turnF = at("turn");
+  const defReturnF = at("A sudden");
+  const orPersonalF = at("or personal");
+
+  // Moves 1-3: Cafeteria stage exits strictly before Move 4 definition card enters
+  const cafeOut = fadeOut(frame, Math.max(0, defReturnF - 12), 10);
+  const bubbleIn = fadeIn(frame, Math.max(0, callsNameF - 2), 8);
+  const snapT = fadeIn(frame, Math.max(0, turnF - 3), 10);
+
+  // Move 4: Definition card returns and smoothly slides apart to insert 'or personal'
+  const defIn = fadeIn(frame, defReturnF, 10);
+  const expandT = easeInOutCubic(progress(frame, Math.max(0, orPersonalF - 2), 14));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Moves 1-3: Carrying cafeteria with hs_lead (Pose A -> Pose C) + distant name bubble */}
+      {cafeOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: cafeOut }}>
+          <CafeteriaStage
+            leadPoses={[
+              { src: "hs_lead_listening.png", atFrame: 0 },
+              { src: "hs_lead_name_turn.png", atFrame: Math.max(1, turnF - 4) },
+            ]}
+            showFriend
+            roomDim={lerp(0.68, 0.84, snapT)}
+            chatterOpacity={0.56}
+            friendDim={lerp(0.62, 0.78, snapT)}
+            leadDim={snapT * 0.25}
+            pushIn={0.02}
+            pushInOrigin="58% 54%"
+          />
+
+          {/* Move 2-3: Crisp VIVID ORANGE-outlined speech bubble across the far right of the room */}
+          <DistantNameBubble
+            opacity={bubbleIn}
+            enterT={bubbleIn}
+            x={1368}
+            y={188}
+            showFocusBracket
+            bracketOpacity={snapT}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 4: Centered 'Attentional capture' card inserting 'or personal' in VIVID ORANGE */}
+      {defIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 200,
+            top: 256,
+            width: 1520,
+            height: 520,
+            opacity: defIn,
+            backgroundColor: CARD_BG,
+            border: "3px solid rgba(248, 250, 252, 0.22)",
+            borderRadius: 26,
+            overflow: "hidden",
+            padding: "74px 84px 64px",
+            boxShadow: "0 18px 46px rgba(0, 0, 0, 0.40)",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 54,
+            textAlign: "center",
+          }}
+        >
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: 0,
+              height: 10,
+              backgroundColor: VIVID_ORANGE,
+            }}
+          />
+          <div
+            style={{
+              fontSize: 70,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Attentional capture
+          </div>
+
+          <div
+            style={{
+              fontSize: 54,
+              fontWeight: FONT.weight.medium,
+              color: WHITE,
+              lineHeight: 1.4,
+              maxWidth: 1360,
+            }}
+          >
+            {/* First line smoothly slides apart to insert 'or personal' with identical underline weight & baseline offset */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "baseline",
+                justifyContent: "center",
+                whiteSpace: "nowrap",
+              }}
+            >
+              <span>A&nbsp;</span>
+              <span style={EMPHASIS_UNDERLINE_STYLE}>sudden</span>
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "baseline",
+                  overflow: "hidden",
+                  maxWidth: Math.round(lerp(0, 320, expandT)),
+                  opacity: expandT,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span>&nbsp;</span>
+                <span
+                  style={{
+                    ...EMPHASIS_UNDERLINE_STYLE,
+                    color: VIVID_ORANGE,
+                  }}
+                >
+                  or personal
+                </span>
+              </span>
+              <span>&nbsp;cue can pull</span>
+            </div>
+            <div style={{ marginTop: 8 }}>your attention before you choose.</div>
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_cafeteria_close (17.875s)
+// "Back at the table, focusing on your friend fades the room without blocking
+//  other cues. Chosen focus does not hold total control, so a crashing tray or
+//  your name can still grab your attention. A sudden or personal cue can pull
+//  it before you choose."
+// =============================================================================
+const s13_cafeteria_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const focusingF = at("focusing on your friend");
+  const fadesF = at("fades the room");
+  const withoutBlockF = at("without blocking");
+  const chosenControlF = at("Chosen focus");
+  const trayF = at("crashing tray");
+  const nameF = at("your name");
+  const suddenF = at("A sudden");
+
+  // Move 1: SKY BLUE focus bracket on hs_friend; room fades softly (turned down, not shut off)
+  const move1BracketIn = fadeIn(frame, Math.max(0, focusingF - 6), 10);
+  const roomDimT = lerp(0.32, 0.72, easeInOutCubic(progress(frame, fadesF, 36)));
+
+  // Background-monitoring visual cue during 'without blocking other cues. Chosen focus does not hold total control'
+  const monitorExit = fadeOut(frame, Math.max(0, trayF - 10), 8);
+  const monitorIn = fadeIn(frame, Math.max(0, withoutBlockF - 2), 10) * monitorExit;
+  const monitorRow2In = fadeIn(frame, Math.max(0, chosenControlF - 2), 10) * monitorExit;
+
+  // Move 2: Fallen tray + name bubble appear together inside one unified VIVID ORANGE focus bracket;
+  // SKY BLUE bracket lifts & hs_friend softens gently (partial desaturation, never monochrome greyscale);
+  // hs_lead switches Pose A -> Pose B with a crisp instant hard cut.
+  const captureHit = fadeIn(frame, trayF, 8);
+  const trayPopT = progress(frame, trayF, 14);
+  const nameBubbleIn = fadeIn(frame, nameF, 8);
+  const groupBracketIn = fadeIn(frame, nameF, 8);
+
+  // Move 3: Restore soft SKY BLUE outline + 'Chosen focus' pill beside unified 'Sudden or personal' group
+  const restoreSoftT = fadeIn(frame, suddenF + 12, 14);
+
+  const friendBracketOpacity = Math.max(
+    move1BracketIn * (1 - captureHit),
+    restoreSoftT * 0.82
+  );
+  const friendBracketSoft = frame >= suddenF;
+  const friendDim = captureHit * lerp(0.78, 0.32, restoreSoftT);
+
+  const rightPillIn = fadeIn(frame, Math.max(0, suddenF - 3), 10);
+  const leftPillIn =
+    fadeIn(frame, Math.max(0, focusingF - 3), 10) *
+    lerp(1, lerp(0.45, 1, restoreSoftT), captureHit);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CafeteriaStage
+        leadPoses={[
+          { src: "hs_lead_listening.png", atFrame: 0 },
+          { src: "hs_lead_tray_turn.png", atFrame: Math.max(1, trayF + 3) },
+        ]}
+        showFriend
+        roomDim={roomDimT}
+        chatterOpacity={0.72}
+        friendDim={friendDim}
+        friendSpeechOpacity={lerp(1, 0.42, captureHit) + restoreSoftT * 0.35}
+        friendSpeechColor={SKY_BLUE}
+        friendBracketOpacity={friendBracketOpacity}
+        friendBracketSoft={friendBracketSoft}
+        trayOpacity={captureHit}
+        trayPopT={trayPopT}
+        trayBracketOpacity={0}
+        pushIn={0.015}
+        pushInOrigin="48% 58%"
+      />
+
+      {/* Subtle dashed muted-slate background-monitoring zone before capture breaks through */}
+      {monitorIn > 0.005 ? (
+        <>
+          <FocusBracket
+            x={1308}
+            y={204}
+            width={512}
+            height={796}
+            color={MUTED_INK}
+            opacity={monitorIn * 0.68}
+            cornerLen={38}
+            strokeWidth={5}
+            softOutline
+          />
+          <LabelPill
+            text="Background monitoring"
+            x={1544}
+            y={96}
+            borderColor={MUTED_INK}
+            bgTint="rgba(100, 116, 139, 0.24)"
+            textColor={WHITE}
+            fontSize={38}
+            opacity={monitorIn}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1340,
+              top: 376,
+              width: 448,
+              opacity: monitorIn,
+              backgroundColor: "rgba(31, 37, 48, 0.90)",
+              border: "2px solid rgba(203, 213, 225, 0.42)",
+              borderRadius: 22,
+              padding: "30px 32px",
+              boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              gap: 24,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: WHITE,
+                lineHeight: 1.28,
+              }}
+            >
+              Turned down, not shut off
+            </div>
+            {monitorRow2In > 0.005 ? (
+              <div
+                style={{
+                  opacity: monitorRow2In,
+                  transform: `translateY(${lerp(8, 0, easeOutCubic(monitorRow2In))}px)`,
+                  borderTop: "2px solid rgba(203, 213, 225, 0.24)",
+                  paddingTop: 22,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.semibold,
+                  color: MUTED_INK,
+                  lineHeight: 1.28,
+                }}
+              >
+                Flags abrupt or personal cues
+              </div>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+
+      {/* Unified VIVID ORANGE focus bracket grouping BOTH '"Your name!"' and the fallen tray beneath 'Sudden or personal' */}
+      {groupBracketIn > 0.005 ? (
+        <FocusBracket
+          x={1308}
+          y={204}
+          width={512}
+          height={796}
+          color={VIVID_ORANGE}
+          opacity={groupBracketIn}
+          cornerLen={38}
+          strokeWidth={6}
+        />
+      ) : null}
+
+      {/* Crisp VIVID ORANGE name cue at upper right inside the unified orange group on 'or your name' */}
+      <DistantNameBubble
+        opacity={nameBubbleIn}
+        enterT={nameBubbleIn}
+        x={1366}
+        y={248}
+        showFocusBracket={false}
+      />
+
+      {/* Move 3 side-by-side labels cleanly above the room action (zero person overlap) */}
+      {leftPillIn > 0.005 ? (
+        <LabelPill
+          text="Chosen focus"
+          x={412}
+          y={96}
+          borderColor={SKY_BLUE}
+          bgTint={SKY_SOFT}
+          textColor={WHITE}
+          fontSize={42}
+          opacity={leftPillIn}
+        />
+      ) : null}
+
+      {rightPillIn > 0.005 ? (
+        <LabelPill
+          text="Sudden or personal"
+          x={1564}
+          y={96}
+          borderColor={VIVID_ORANGE}
+          bgTint={ORANGE_SOFT}
+          textColor={WHITE}
+          fontSize={42}
+          opacity={rightPillIn}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 14: s14_end_card (9.000s SILENT — NO countdown ring)
+// 0.0-3.0s: Centered take-home line alone.
+// 3.0-9.0s: Lift take-home line + reveal 4-rung attention-ladder level strip
+//           with 'High school [this level] —' prominently highlighted, secondary
+//           rows legible at 720p while visually secondary, 'Graduate (proposed)'
+//           preserved unchanged, and bottom clear above y = 980 for STEMhop mark.
+// =============================================================================
+const s14_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="blue"
+        accentHex={SKY_BLUE}
+        dividerHex={SKY_BLUE}
+        hereBadge
+        hereBadgeSeparator="—"
+        headlineFontSize={50}
+        initialHeadlineY={416}
+        stripTop={232}
+        hereFontSize={43}
+        otherFontSize={36}
+        otherRowOpacity={0.80}
+        otherLabelMuted
+        rowPadding="18px 30px 18px 36px"
+        rowGap={18}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_cafeteria_hook,
+  s02_topic_and_selective,
+  s03_try_along_setup,
+  s04_try_along_hold,
+  s05_commit_count,
+  s06_count_reveal,
+  s07_square_replay,
+  s08_decision_pause,
+  s09_two_outcomes,
+  s10_single_try_limit,
+  s11_first_definition,
+  s12_personal_cue,
+  s13_cafeteria_close,
+  s14_end_card,
+};

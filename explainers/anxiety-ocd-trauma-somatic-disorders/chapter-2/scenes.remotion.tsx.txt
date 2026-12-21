@@ -1,0 +1,2627 @@
+import React from "react";
+import {
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared Palette & Visual Tokens (strict one-color-one-meaning map)
+// =============================================================================
+const BG = "#1E2430";
+const SURFACE = "#252D3D";
+const SURFACE_DARK = "rgba(30, 36, 48, 0.92)";
+const BORDER = "#475569";
+const WHITE = "#F8FAFC";
+const BLUE = "#38BDF8";
+const BLUE_SOFT = "rgba(56, 189, 248, 0.16)";
+const CORAL = "#F43F5E";
+const CORAL_SOFT = "rgba(244, 63, 94, 0.16)";
+const AMBER = "#F59E0B";
+const AMBER_SOFT = "rgba(245, 158, 11, 0.16)";
+const TEAL = "#2DD4BF";
+const SLATE = "#64748B";
+const SLATE_TEXT = "#B0BEC5"; // high-contrast muted slate text on #1E2430
+
+const OPENING_QUESTION =
+  "Can a lower-risk event lead to more cases of posttraumatic stress disorder than a higher-risk one?";
+
+const TOWN_TAG_FULL = "Made-up town · one exposure per exposed adult";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 34): number {
+  const d = frame - startFrame;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+/** Smooth soft highlight plateau between startFrame and endFrame. */
+function softHighlight(frame: number, startFrame: number, endFrame: number): number {
+  const enter = fadeIn(frame, startFrame, 8);
+  const exit = fadeOut(frame, endFrame, 8);
+  return enter * exit;
+}
+
+// =============================================================================
+// Shared Visual Components
+// =============================================================================
+
+/**
+ * Persistent Two-Slot Fraction Frame anchored in identical geometry across s05-s06.
+ * Top slot: numerator (CRISP WHITE border, or CORAL RED once PTSD conditional-risk numerator enters).
+ * Bottom slot: Denominator (always highlighted in WARM AMBER with 'Denominator' tag).
+ */
+const FractionFrame: React.FC<{
+  numerator: string;
+  denominator: string;
+  prevNumerator?: string;
+  prevDenominator?: string;
+  denClearFrame?: number;
+  denSwapFrame?: number;
+  numClearFrame?: number;
+  numSwapFrame?: number;
+  numeratorEnterFrame?: number;
+  denominatorEnterFrame?: number;
+  numeratorAccent?: string;
+  denominatorPulse?: number;
+  opacity?: number;
+  x?: number;
+  y?: number;
+  width?: number;
+}> = ({
+  numerator,
+  denominator,
+  prevNumerator,
+  prevDenominator,
+  denClearFrame,
+  denSwapFrame,
+  numClearFrame,
+  numSwapFrame,
+  numeratorEnterFrame = 0,
+  denominatorEnterFrame = 0,
+  numeratorAccent = WHITE,
+  denominatorPulse = 0,
+  opacity = 1,
+  x = FRAME.safeMarginX,
+  y = 178,
+  width = 730,
+}) => {
+  const { frame } = useScene();
+  if (opacity <= 0.005) return null;
+
+  const numIn = fadeIn(frame, numeratorEnterFrame, 10);
+  const denIn = fadeIn(frame, denominatorEnterFrame, 10);
+
+  // Two-half sequential swap so old text clears cleanly before new text enters (zero ghosting).
+  const denOutStart = denClearFrame ?? 0;
+  const denInStart = denSwapFrame ?? denOutStart + 8;
+  const oldDenAlpha =
+    prevDenominator !== undefined ? 1 - easeInOutCubic(progress(frame, denOutStart, 7)) : 0;
+  const newDenAlpha =
+    prevDenominator !== undefined ? easeInOutCubic(progress(frame, denInStart, 8)) : denIn;
+
+  const numOutStart = numClearFrame ?? denOutStart;
+  const numInStart = numSwapFrame ?? numOutStart + 8;
+  const oldNumAlpha =
+    prevNumerator !== undefined ? 1 - easeInOutCubic(progress(frame, numOutStart, 7)) : 0;
+  const newNumAlpha =
+    prevNumerator !== undefined ? easeInOutCubic(progress(frame, numInStart, 8)) : numIn;
+
+  const showPrevNum = prevNumerator !== undefined && oldNumAlpha > 0.01;
+  const showPrevDen = prevDenominator !== undefined && oldDenAlpha > 0.01;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "stretch",
+        gap: 24,
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Top slot: Numerator */}
+      <div
+        style={{
+          position: "relative",
+          minHeight: 172,
+          backgroundColor: SURFACE,
+          border: `3.5px solid ${numeratorAccent}`,
+          borderRadius: 20,
+          padding: "24px 32px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          textAlign: "center",
+          boxSizing: "border-box",
+          opacity: prevNumerator !== undefined ? 1 : numIn,
+          boxShadow: "0 10px 28px rgba(0, 0, 0, 0.28)",
+        }}
+      >
+        {showPrevNum ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: "24px 32px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.2,
+              opacity: oldNumAlpha,
+            }}
+          >
+            {prevNumerator}
+          </div>
+        ) : null}
+        <div
+          style={{
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+            opacity: newNumAlpha,
+          }}
+        >
+          {numerator}
+        </div>
+      </div>
+
+      {/* Crisp horizontal fraction bar */}
+      <div
+        data-background="true"
+        style={{
+          height: 6,
+          width: "100%",
+          borderRadius: 3,
+          backgroundColor: WHITE,
+          opacity: Math.max(prevNumerator !== undefined ? 1 : numIn, denIn),
+        }}
+      />
+
+      {/* Bottom slot: Denominator (always WARM AMBER outline + tag) */}
+      <div
+        style={{
+          position: "relative",
+          minHeight: 204,
+          backgroundColor: SURFACE,
+          backgroundImage: `linear-gradient(0deg, rgba(245, 158, 11, ${
+            0.12 + 0.16 * denominatorPulse
+          }), rgba(245, 158, 11, ${0.12 + 0.16 * denominatorPulse}))`,
+          border: `4px solid ${AMBER}`,
+          borderRadius: 20,
+          padding: "20px 32px 26px",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 14,
+          textAlign: "center",
+          boxSizing: "border-box",
+          opacity: prevDenominator !== undefined ? 1 : denIn,
+          boxShadow:
+            denominatorPulse > 0.02
+              ? `0 0 ${Math.round(34 * denominatorPulse)}px rgba(245, 158, 11, 0.55)`
+              : "0 10px 28px rgba(0, 0, 0, 0.28)",
+        }}
+      >
+        <div
+          style={{
+            display: "inline-block",
+            backgroundColor: AMBER_SOFT,
+            border: `2px solid ${AMBER}`,
+            borderRadius: 999,
+            padding: "4px 22px",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.15,
+            letterSpacing: 0.4,
+          }}
+        >
+          Denominator
+        </div>
+
+        <div
+          style={{
+            position: "relative",
+            width: "100%",
+            minHeight: 104,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {showPrevDen ? (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.2,
+                opacity: oldDenAlpha,
+              }}
+            >
+              {prevDenominator}
+            </div>
+          ) : null}
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.2,
+              opacity: newDenAlpha,
+            }}
+          >
+            {denominator}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/** Heading settled above the left FractionFrame strictly when the term is spoken. */
+const TermHeading: React.FC<{
+  text: string;
+  color: string;
+  borderColor?: string;
+  enterAtFrame: number;
+  opacity?: number;
+}> = ({ text, color, borderColor, enterAtFrame, opacity = 1 }) => {
+  const { frame } = useScene();
+  const t = fadeIn(frame, enterAtFrame, 10);
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: FRAME.safeMarginX,
+        top: 64,
+        opacity: eff,
+        transform: `translateY(${lerp(-10, 0, easeOutCubic(t))}px)`,
+        backgroundColor: SURFACE,
+        borderLeft: `8px solid ${borderColor ?? color}`,
+        borderTop: `2px solid ${BORDER}`,
+        borderRight: `2px solid ${BORDER}`,
+        borderBottom: `2px solid ${BORDER}`,
+        borderRadius: 14,
+        padding: "12px 30px",
+        fontSize: 52,
+        fontWeight: FONT.weight.bold,
+        color,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Neutral MUTED SLATE-bordered top-left disclaimer tag (ZERO warm amber). */
+const TownDisclaimerTag: React.FC<{
+  prefix?: string;
+  suffix?: string;
+  suffixAlpha?: number;
+  opacity?: number;
+  highlight?: number;
+  top?: number;
+}> = ({
+  prefix = "Made-up town",
+  suffix = " · one exposure per exposed adult",
+  suffixAlpha = 1,
+  opacity = 1,
+  highlight = 0,
+  top = 60,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: FRAME.safeMarginX,
+        top,
+        maxWidth: 1620,
+        opacity,
+        backgroundColor:
+          highlight > 0.05
+            ? `rgba(248, 250, 252, ${0.1 * highlight})`
+            : SURFACE_DARK,
+        border: `${highlight > 0.05 ? 3.5 : 2.5}px solid ${
+          highlight > 0.1 ? WHITE : SLATE
+        }`,
+        borderRadius: 14,
+        padding: "10px 24px",
+        fontSize: 36,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        lineHeight: 1.2,
+        whiteSpace: "nowrap",
+        boxShadow:
+          highlight > 0.05
+            ? `0 0 ${Math.round(24 * highlight)}px rgba(248, 250, 252, 0.4)`
+            : "none",
+        boxSizing: "border-box",
+      }}
+    >
+      {prefix}
+      {suffix && suffixAlpha > 0.01 ? (
+        <span
+          style={{
+            color: highlight > 0.1 ? WHITE : SLATE_TEXT,
+            fontWeight: FONT.weight.medium,
+            opacity: suffixAlpha,
+          }}
+        >
+          {suffix}
+        </span>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Grouped-Hundreds Block Card (Shared across s07, s08, s09, s10, s11)
+// Identical block dimensions (136x58) & identical coral dot radius (6px) across
+// Event A (2 blocks x 15 dots = 30) and Event B (20 blocks x 4 dots = 80).
+// =============================================================================
+const BLOCK_W = 136;
+const BLOCK_H = 58;
+const DOT_R = 6;
+
+const HundredBlock: React.FC<{
+  dotsToShow: number;
+  dotsTotal: 15 | 4;
+  borderColor?: string;
+  highlightFill?: boolean;
+  dimOpacity?: number;
+}> = ({
+  dotsToShow,
+  dotsTotal,
+  borderColor = BLUE,
+  highlightFill = false,
+  dimOpacity = 1,
+}) => {
+  const dots: Array<{ cx: number; cy: number }> = [];
+  if (dotsTotal === 15) {
+    // 3 rows x 5 columns cleanly spaced inside 136 x 58
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 5; c++) {
+        dots.push({
+          cx: 22 + c * 23,
+          cy: 13 + r * 16,
+        });
+      }
+    }
+  } else {
+    // 4 dots in a single clean centered row inside 136 x 58 (exact same dot size)
+    for (let c = 0; c < 4; c++) {
+      dots.push({
+        cx: 29 + c * 26,
+        cy: 29,
+      });
+    }
+  }
+
+  return (
+    <svg
+      width={BLOCK_W}
+      height={BLOCK_H}
+      viewBox={`0 0 ${BLOCK_W} ${BLOCK_H}`}
+      style={{ display: "block", opacity: dimOpacity }}
+    >
+      <rect
+        x={2}
+        y={2}
+        width={BLOCK_W - 4}
+        height={BLOCK_H - 4}
+        rx={10}
+        fill={highlightFill ? "rgba(56, 189, 248, 0.24)" : "rgba(56, 189, 248, 0.12)"}
+        stroke={borderColor}
+        strokeWidth={3}
+      />
+      {dots.slice(0, dotsToShow).map((d, idx) => (
+        <circle key={idx} cx={d.cx} cy={d.cy} r={DOT_R} fill={CORAL} />
+      ))}
+    </svg>
+  );
+};
+
+interface EventCardProps {
+  title: string;
+  blockCount: 2 | 20;
+  dotsPerBlock: 15 | 4;
+  /** Overall fill progress 0..1 across all dots in this card. */
+  fillProgress?: number;
+  /** Optional neutral white highlight of block grid (e.g., s10 prep / Event B pulse). */
+  blocksHighlight?: number;
+  /** Optional BLUE outline of all blocks together ('Adults exposed' input in s11). */
+  blocksBlueOutline?: number;
+  /** Optional isolated single-block 10x10 risk view (0..1) for s11 'PTSD risk per exposure'. */
+  singleBlockRiskT?: number;
+  /** Optional highlight of rate line. */
+  rateHighlight?: number;
+  /** Line 1 (exposed adults), shown when line1Alpha > 0. */
+  line1Prefix?: string;
+  line1Suffix?: string;
+  line1Alpha?: number;
+  line1SuffixAlpha?: number;
+  /** Line 2 (expected rate per 100), shown when line2Alpha > 0. */
+  line2Text?: string;
+  line2Alpha?: number;
+  /** Non-numeric tags mode for s11_close (replaces numeric lines cleanly). */
+  nonNumericTags?: [string, string];
+  tagAlphas?: [number, number];
+  tagHighlights?: [number, number];
+  tagAccentColors?: [string, string];
+  tagFlex?: [number, number];
+  blocksAlpha?: number;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  opacity?: number;
+  borderColor?: string;
+}
+
+const EventGroupCard: React.FC<EventCardProps> = ({
+  title,
+  blockCount,
+  dotsPerBlock,
+  fillProgress = 0,
+  blocksHighlight = 0,
+  blocksBlueOutline = 0,
+  singleBlockRiskT = 0,
+  rateHighlight = 0,
+  line1Prefix,
+  line1Suffix,
+  line1Alpha = 1,
+  line1SuffixAlpha = 1,
+  line2Text,
+  line2Alpha = 1,
+  nonNumericTags,
+  tagAlphas = [1, 1],
+  tagHighlights = [0, 0],
+  tagAccentColors = [CORAL, BLUE],
+  tagFlex = [1, 1],
+  blocksAlpha = 1,
+  x,
+  y,
+  width = 830,
+  height = 540,
+  opacity = 1,
+  borderColor = WHITE,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const totalDots = blockCount * dotsPerBlock;
+  const visibleTotalDots = Math.round(Math.max(0, Math.min(1, fillProgress)) * totalDots);
+
+  const blockIndices = Array.from({ length: blockCount }, (_, i) => i);
+  const blockBorder = blocksHighlight > 0.2 ? WHITE : BLUE;
+
+  const gridContainerBorder =
+    blocksBlueOutline > 0.05
+      ? `3.5px solid rgba(56, 189, 248, ${0.95 * blocksBlueOutline})`
+      : blocksHighlight > 0.05
+      ? `2.5px solid rgba(248, 250, 252, ${0.85 * blocksHighlight})`
+      : "3.5px solid transparent";
+
+  const gridContainerShadow =
+    blocksBlueOutline > 0.05
+      ? `0 0 ${Math.round(28 * blocksBlueOutline)}px rgba(56, 189, 248, 0.35)`
+      : "none";
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: SURFACE_DARK,
+        border: `3.5px solid ${borderColor}`,
+        borderRadius: 22,
+        padding: "20px 26px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "space-between",
+        boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+      }}
+    >
+      {/* Card title */}
+      <div
+        style={{
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.1,
+          letterSpacing: 0.3,
+        }}
+      >
+        {title}
+      </div>
+
+      {/* Block grid container (fixed height so 2 blocks & 20 blocks align cleanly) */}
+      <div
+        style={{
+          position: "relative",
+          width: "100%",
+          height: 284,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          opacity: blocksAlpha,
+          borderRadius: 16,
+          border: gridContainerBorder,
+          backgroundColor:
+            blocksBlueOutline > 0.05
+              ? `rgba(56, 189, 248, ${0.09 * blocksBlueOutline})`
+              : "transparent",
+          boxShadow: gridContainerShadow,
+          padding: "8px 6px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns:
+              blockCount === 2 ? `repeat(2, ${BLOCK_W}px)` : `repeat(5, ${BLOCK_W}px)`,
+            columnGap: blockCount === 2 ? 28 : 14,
+            rowGap: 12,
+            justifyContent: "center",
+            alignContent: "center",
+          }}
+        >
+          {blockIndices.map((idx) => {
+            const startDot = idx * dotsPerBlock;
+            const dotsHere = Math.max(0, Math.min(dotsPerBlock, visibleTotalDots - startDot));
+            const dimOpacity =
+              singleBlockRiskT > 0.01 ? lerp(1, 0.12, singleBlockRiskT) : 1;
+            return (
+              <HundredBlock
+                key={idx}
+                dotsToShow={dotsHere}
+                dotsTotal={dotsPerBlock}
+                borderColor={blockBorder}
+                highlightFill={blocksHighlight > 0.2 || blocksBlueOutline > 0.2}
+                dimOpacity={dimOpacity}
+              />
+            );
+          })}
+        </div>
+
+        {/* Isolated single group block overlay for s11 'PTSD risk per exposure':
+            shows ONE block cleanly with all 100 dots visible (96 muted-slate unlit + 4 CORAL RED), ZERO numerals */}
+        {singleBlockRiskT > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: "50%",
+              top: "50%",
+              transform: `translate(-50%, -50%) scale(${lerp(0.84, 1, easeOutCubic(singleBlockRiskT))})`,
+              opacity: singleBlockRiskT,
+              backgroundColor: "#1E2634",
+              border: `4px solid ${CORAL}`,
+              borderRadius: 18,
+              padding: "16px 22px",
+              boxShadow: "0 0 32px rgba(244, 63, 94, 0.45), 0 12px 28px rgba(0, 0, 0, 0.6)",
+              boxSizing: "border-box",
+            }}
+          >
+            <svg width={320} height={196} viewBox="0 0 320 196" style={{ display: "block" }}>
+              {Array.from({ length: 100 }, (_, dIdx) => {
+                const row = Math.floor(dIdx / 10);
+                const col = dIdx % 10;
+                const cx = 16 + col * 32;
+                const cy = 11 + row * 19.2;
+                const isCoral = dIdx < dotsPerBlock;
+                return (
+                  <g key={dIdx}>
+                    {isCoral ? (
+                      <circle cx={cx} cy={cy} r={8.2} fill="rgba(244, 63, 94, 0.3)" />
+                    ) : null}
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={isCoral ? 6 : 5.2}
+                      fill={isCoral ? CORAL : "#64748B"}
+                      stroke={isCoral ? "#FDA4AF" : "#94A3B8"}
+                      strokeWidth={isCoral ? 1.5 : 0.8}
+                    />
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Bottom info lines or non-numeric tags */}
+      {nonNumericTags ? (
+        <div
+          style={{
+            width: "100%",
+            display: "flex",
+            justifyContent: "center",
+            gap: 16,
+            flexWrap: "nowrap",
+          }}
+        >
+          {[0, 1].map((slotIdx) => {
+            const hl = tagHighlights[slotIdx];
+            const accent = tagAccentColors[slotIdx];
+            const isCoral = accent === CORAL;
+            const softBg = isCoral
+              ? `rgba(244, 63, 94, ${0.14 + 0.16 * hl})`
+              : `rgba(56, 189, 248, ${0.14 + 0.16 * hl})`;
+            return (
+              <div
+                key={slotIdx}
+                style={{
+                  flex: tagFlex[slotIdx],
+                  textAlign: "center",
+                  opacity: tagAlphas[slotIdx],
+                  backgroundColor: hl > 0.15 ? softBg : SURFACE,
+                  border: `3px solid ${hl > 0.15 ? accent : BORDER}`,
+                  borderRadius: 14,
+                  padding: "11px 16px",
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                  boxSizing: "border-box",
+                }}
+              >
+                {nonNumericTags[slotIdx]}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div
+          style={{
+            width: "100%",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 10,
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: BLUE,
+              lineHeight: 1.2,
+              opacity: line1Alpha,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {line1Prefix}
+            {line1Suffix && line1SuffixAlpha > 0.01 ? (
+              <span style={{ opacity: line1SuffixAlpha }}> {line1Suffix}</span>
+            ) : null}
+          </div>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.2,
+              opacity: line2Alpha,
+              padding: "4px 18px",
+              borderRadius: 10,
+              border:
+                rateHighlight > 0.05
+                  ? `2.5px solid rgba(248, 250, 252, ${0.9 * rateHighlight})`
+                  : "2.5px solid transparent",
+              backgroundColor:
+                rateHighlight > 0.05
+                  ? `rgba(248, 250, 252, ${0.1 * rateHighlight})`
+                  : "transparent",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {line2Text}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** Neutral choice pill used across s08, s09, and s10. */
+const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  opacity?: number;
+  highlight?: number;
+}> = ({ text, x, y, width, opacity = 1, highlight = 0 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height: 92,
+        opacity,
+        backgroundColor:
+          highlight > 0.05
+            ? `rgba(248, 250, 252, ${0.14 * highlight})`
+            : SURFACE_DARK,
+        border: `${highlight > 0.05 ? 4.5 : 3}px solid ${WHITE}`,
+        borderRadius: 999,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: 42,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        boxShadow:
+          highlight > 0.05
+            ? `0 0 ${Math.round(24 * highlight)}px rgba(248, 250, 252, 0.45)`
+            : "0 8px 22px rgba(0, 0, 0, 0.28)",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Softly framed residential town grid background for s07-s11. */
+const DimmedTownBackdrop: React.FC<{ scrimOpacity?: number; opacity?: number }> = ({
+  scrimOpacity = 0.78,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div data-background="true" style={{ position: "absolute", inset: 0, opacity }}>
+      <Illustration poses={[{ src: "town_grid_wide.png", atFrame: 0 }]} fullBleed />
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          backgroundColor: `rgba(30, 36, 48, ${scrimOpacity})`,
+        }}
+      />
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (17.825s)
+// Clinic waiting room -> smooth pullback to residential town grid -> explicit
+// opening question -> town dims COMPLETELY to ~12% FIRST -> centered large title
+// + plain question (clean poster frame at t=15.0s; ZERO gloss boxes).
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pullbackF = at("never seek", { offsetSec: -0.2 }); // ~1.60s, lands cleanly ~2.3s
+  const questionF = at("Can a lower"); // 4.00s
+  const questionEndF = at("one", { end: true }); // 11.36s
+  const topicF = at("This is about"); // 12.56s
+
+  // Smooth pull-back cross-fade from clinic room to wide town grid
+  const pullbackT = easeInOutCubic(progress(frame, pullbackF, 20));
+  const clinicAlpha = 1 - pullbackT;
+  const clinicScale = lerp(1.03, 0.94, pullbackT);
+  const townScale = lerp(1.08, 1.0, pullbackT);
+
+  // Labels on empty left third during clinic & town beats (well above bottom-left STEMhop mark)
+  const clinicLabelAlpha = fadeIn(frame, 3, 10) * (1 - pullbackT);
+  const townLabelAlpha = pullbackT * fadeOut(frame, questionF - 10, 10);
+
+  // Move 2: Opening question across open upper slate band (clear of roofs & top-right Hex).
+  // Fades out cleanly right after questionEndF (11.36s -> 11.76s) BEFORE title enters (12.56s).
+  const topQuestionAlpha =
+    fadeIn(frame, questionF, 12) * fadeOut(frame, questionEndF + 1, 10);
+
+  // Move 3: Dim town grid COMPLETELY to ~12% opacity FIRST (11.45s..12.15s) BEFORE title fades in (12.56s).
+  const dimScrimT = easeInOutCubic(progress(frame, questionEndF + 2, 20));
+  const titleIn = easeOutCubic(progress(frame, topicF, 12));
+  const posterQuestionIn = easeOutCubic(progress(frame, topicF + 4, 12));
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Layer 1: Wide residential town grid */}
+      {pullbackT > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: pullbackT,
+            transform: `scale(${townScale})`,
+            transformOrigin: "68% 58%",
+          }}
+        >
+          <Illustration poses={[{ src: "town_grid_wide.png", atFrame: 0 }]} fullBleed />
+        </div>
+      ) : null}
+
+      {/* Layer 2: Calm neighborhood clinic waiting room with col2_patient_a & col2_patient_b */}
+      {clinicAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: clinicAlpha,
+            transform: `scale(${clinicScale})`,
+            transformOrigin: "68% 54%",
+          }}
+        >
+          <Illustration
+            poses={[{ src: "clinic_waiting_room_patients.png", atFrame: 0 }]}
+            fullBleed
+          />
+        </div>
+      ) : null}
+
+      {/* Dark scrim dims residential town grid COMPLETELY (~12% town) BEFORE title fades in */}
+      {dimScrimT > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: BG,
+            opacity: dimScrimT * 0.88,
+          }}
+        />
+      ) : null}
+
+      {/* Move 1a label in empty left third (clear of bottom-left STEMhop mark) */}
+      {clinicLabelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 230,
+            width: 540,
+            opacity: clinicLabelAlpha,
+            backgroundColor: SURFACE_DARK,
+            borderLeft: `8px solid ${CORAL}`,
+            borderTop: `2px solid ${BORDER}`,
+            borderRight: `2px solid ${BORDER}`,
+            borderBottom: `2px solid ${BORDER}`,
+            borderRadius: 16,
+            padding: "24px 30px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.22,
+            }}
+          >
+            Clinic sample:
+          </div>
+          <div
+            style={{
+              marginTop: 8,
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: CORAL,
+              lineHeight: 1.2,
+            }}
+          >
+            treated adults
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 1b label in empty left third after pull-back */}
+      {townLabelAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 230,
+            width: 520,
+            opacity: townLabelAlpha,
+            backgroundColor: SURFACE_DARK,
+            borderLeft: `8px solid ${BLUE}`,
+            borderTop: `2px solid ${BORDER}`,
+            borderRight: `2px solid ${BORDER}`,
+            borderBottom: `2px solid ${BORDER}`,
+            borderRadius: 16,
+            padding: "24px 30px",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.22,
+            }}
+          >
+            Community households:
+          </div>
+          <div
+            style={{
+              marginTop: 8,
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: BLUE,
+              lineHeight: 1.22,
+            }}
+          >
+            treated and untreated adults
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 2: Explicit opening question across open upper slate band (clear of roofs & Hex) */}
+      {topQuestionAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 64,
+            width: 1520,
+            opacity: topQuestionAlpha,
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          {OPENING_QUESTION}
+        </div>
+      ) : null}
+
+      {/* Move 3: Large bold CRISP WHITE title + plain question ONLY (clean poster frame at t=15.0s; ZERO gloss boxes) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 334,
+            opacity: titleIn,
+            transform: `translateY(${lerp(12, 0, titleIn)}px)`,
+            textAlign: "center",
+            fontSize: 84,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            letterSpacing: -0.5,
+          }}
+        >
+          Denominators and Conditional Risk
+        </div>
+      ) : null}
+
+      {posterQuestionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 310,
+            width: 1300,
+            top: 486,
+            opacity: posterQuestionIn,
+            transform: `translateY(${lerp(10, 0, posterQuestionIn)}px)`,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.medium,
+            color: SLATE_TEXT,
+            lineHeight: 1.32,
+          }}
+        >
+          {OPENING_QUESTION}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2 (order #2): s07_town_setup (26.90s)
+// Made-up town (one exposure per exposed adult); WARM AMBER Denominator badge
+// on sentence 2; Event A (2 blocks of 100, 15 per 100) and Event B (20 blocks
+// of 100, 4 per 100). Every numeral appears strictly as spoken; ZERO equations.
+// =============================================================================
+const s07_town_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const assumeOneF = at("assume one"); // 1.74s
+  const exposedDenomF = at("exposed adults are"); // 6.24s
+  const denomWordF = at("denominator"); // 7.44s
+  const eventAF = at("Event A"); // 9.58s
+  const a200F = at("200 adults"); // 10.70s
+  const a2GroupsF = at("two groups of 100"); // 12.32s
+  const a15F = at("15 expected"); // 14.00s
+  const eventBF = at("Event B"); // 18.62s
+  const b2000F = at("2,000"); // 19.64s
+  const b20GroupsF = at("20 groups of 100"); // 21.46s
+  const b4F = at("four expected"); // 23.20s
+
+  const badgeIn = fadeIn(frame, exposedDenomF, 12);
+  const badgePulse = pulseWave(frame, denomWordF, 36);
+
+  return (
+    <SceneFrame background={BG}>
+      <DimmedTownBackdrop scrimOpacity={0.8} />
+
+      {/* Neutral MUTED SLATE / CRISP WHITE top-left tag (ZERO warm amber, ZERO unspoken 10,000) */}
+      <TownDisclaimerTag
+        opacity={fadeIn(frame, 2, 10)}
+        suffixAlpha={fadeIn(frame, assumeOneF, 10)}
+      />
+
+      {/* Centered WARM AMBER Denominator badge strictly on sentence 2 */}
+      {badgeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 590,
+            width: 740,
+            top: 140,
+            opacity: badgeIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(badgeIn))}px)`,
+            backgroundColor: SURFACE_DARK,
+            backgroundImage: `linear-gradient(0deg, rgba(245, 158, 11, ${
+              0.16 + 0.14 * badgePulse
+            }), rgba(245, 158, 11, ${0.16 + 0.14 * badgePulse}))`,
+            border: `3px solid ${AMBER}`,
+            borderRadius: 999,
+            padding: "10px 30px",
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.15,
+            boxShadow:
+              badgePulse > 0.02
+                ? `0 0 ${Math.round(28 * badgePulse)}px rgba(245, 158, 11, 0.5)`
+                : "none",
+            boxSizing: "border-box",
+          }}
+        >
+          Denominator: exposed adults
+        </div>
+      ) : null}
+
+      {/* Event A Card (2 unfilled BLUE blocks) */}
+      <EventGroupCard
+        title="Event A"
+        blockCount={2}
+        dotsPerBlock={15}
+        fillProgress={0}
+        blocksAlpha={fadeIn(frame, a200F, 10)}
+        line1Prefix="200 exposed adults"
+        line1Suffix="(2 groups of 100)"
+        line1Alpha={fadeIn(frame, a200F, 10)}
+        line1SuffixAlpha={fadeIn(frame, a2GroupsF, 10)}
+        line2Text="15 expected PTSD cases per 100"
+        line2Alpha={fadeIn(frame, a15F, 10)}
+        x={FRAME.safeMarginX}
+        y={230}
+        opacity={fadeIn(frame, eventAF, 10)}
+      />
+
+      {/* Event B Card (20 unfilled BLUE blocks in 4x5 array) */}
+      <EventGroupCard
+        title="Event B"
+        blockCount={20}
+        dotsPerBlock={4}
+        fillProgress={0}
+        blocksAlpha={fadeIn(frame, b2000F, 12)}
+        line1Prefix="2,000 exposed adults"
+        line1Suffix="(20 groups of 100)"
+        line1Alpha={fadeIn(frame, b2000F, 10)}
+        line1SuffixAlpha={fadeIn(frame, b20GroupsF, 10)}
+        line2Text="4 expected PTSD cases per 100"
+        line2Alpha={fadeIn(frame, b4F, 10)}
+        x={994}
+        y={230}
+        opacity={fadeIn(frame, eventBF, 10)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3 (order #3): s08_hold_prompt (6.80s)
+// Cards 100% fixed; slides in 3 identical neutral choice pills on cue.
+// =============================================================================
+const s08_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pickAF = at("Pick A"); // 4.56s
+  const pickBF = at("B"); // 5.04s
+  const pickSameF = at("about the same"); // 5.52s
+
+  const pillA = fadeIn(frame, pickAF, 10);
+  const pillB = fadeIn(frame, pickBF, 10);
+  const pillSame = fadeIn(frame, pickSameF, 10);
+
+  return (
+    <SceneFrame background={BG}>
+      <DimmedTownBackdrop scrimOpacity={0.8} />
+
+      <TownDisclaimerTag />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 590,
+          width: 740,
+          top: 140,
+          backgroundColor: SURFACE_DARK,
+          backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+          border: `3px solid ${AMBER}`,
+          borderRadius: 999,
+          padding: "10px 30px",
+          textAlign: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          lineHeight: 1.15,
+          boxSizing: "border-box",
+        }}
+      >
+        Denominator: exposed adults
+      </div>
+
+      <EventGroupCard
+        title="Event A"
+        blockCount={2}
+        dotsPerBlock={15}
+        fillProgress={0}
+        line1Prefix="200 exposed adults"
+        line1Suffix="(2 groups of 100)"
+        line2Text="15 expected PTSD cases per 100"
+        x={FRAME.safeMarginX}
+        y={230}
+      />
+
+      <EventGroupCard
+        title="Event B"
+        blockCount={20}
+        dotsPerBlock={4}
+        fillProgress={0}
+        line1Prefix="2,000 exposed adults"
+        line1Suffix="(20 groups of 100)"
+        line2Text="4 expected PTSD cases per 100"
+        x={994}
+        y={230}
+      />
+
+      <ChoicePill text="Event A" x={126} y={824} width={520} opacity={pillA} />
+      <ChoicePill text="Event B" x={700} y={824} width={520} opacity={pillB} />
+      <ChoicePill text="About the same" x={1274} y={824} width={520} opacity={pillSame} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4 (order #4): s09_hold_silent (9.50s silent)
+// 100% STILL viewer commitment hold. ZERO countdown ring, ZERO animation, ZERO hint.
+// =============================================================================
+const s09_hold_silent: React.FC = () => {
+  return (
+    <SceneFrame background={BG}>
+      <DimmedTownBackdrop scrimOpacity={0.8} />
+
+      <TownDisclaimerTag />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 590,
+          width: 740,
+          top: 140,
+          backgroundColor: SURFACE_DARK,
+          backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+          border: `3px solid ${AMBER}`,
+          borderRadius: 999,
+          padding: "10px 30px",
+          textAlign: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          lineHeight: 1.15,
+          boxSizing: "border-box",
+        }}
+      >
+        Denominator: exposed adults
+      </div>
+
+      <EventGroupCard
+        title="Event A"
+        blockCount={2}
+        dotsPerBlock={15}
+        fillProgress={0}
+        line1Prefix="200 exposed adults"
+        line1Suffix="(2 groups of 100)"
+        line2Text="15 expected PTSD cases per 100"
+        x={FRAME.safeMarginX}
+        y={230}
+      />
+
+      <EventGroupCard
+        title="Event B"
+        blockCount={20}
+        dotsPerBlock={4}
+        fillProgress={0}
+        line1Prefix="2,000 exposed adults"
+        line1Suffix="(20 groups of 100)"
+        line2Text="4 expected PTSD cases per 100"
+        x={994}
+        y={230}
+      />
+
+      <ChoicePill text="Event A" x={126} y={824} width={520} />
+      <ChoicePill text="Event B" x={700} y={824} width={520} />
+      <ChoicePill text="About the same" x={1274} y={824} width={520} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5 (order #5): s10_hold_payoff (31.40s)
+// Neutral conditional acknowledgment of A / B / About the same -> pills fade ->
+// live coral dot fill of Event A (30 expected PTSD cases) and Event B (80 expected
+// PTSD cases) -> beat 6 pulse on Event B's 20 filled blocks & 80 banner with BOTH
+// coral total banners visible continuously. ZERO equations.
+// =============================================================================
+const s10_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pickAF = at("If you picked A"); // 0.00s
+  const pickBF = at("If you picked B"); // 4.30s
+  const pickSameF = at("If you picked about the same"); // 9.00s
+  const markF = at("Now mark"); // 13.80s
+  const aTotalsF = at("Event A totals"); // 18.74s
+  const a30F = at("30 expected"); // 19.64s
+  const bTotalsF = at("Event B totals"); // 23.44s
+  const b80F = at("80 expected"); // 24.14s
+  const widerF = at("wider exposure"); // 28.72s
+
+  const hlA = softHighlight(frame, Math.max(0, pickAF - 4), pickBF - 10);
+  const hlB = softHighlight(frame, Math.max(0, pickBF - 4), pickSameF - 10);
+  const hlSame = softHighlight(frame, Math.max(0, pickSameF - 4), markF - 18);
+
+  const pillsAlpha = fadeOut(frame, markF - 12, 12);
+
+  // Brief empty-block highlight on 'Now mark the expected cases in each group of 100'
+  const prepHighlight = softHighlight(frame, markF, aTotalsF - 6);
+
+  // Live dot fills
+  const fillA = easeOutCubic(progress(frame, aTotalsF, 34));
+  const fillB = easeOutCubic(progress(frame, bTotalsF, 42));
+
+  const totalAIn = fadeIn(frame, a30F, 12);
+  const totalBIn = fadeIn(frame, b80F, 12);
+
+  // Beat 6: gentle pulse on Event B's 20 filled blocks + 80 expected PTSD cases banner
+  const widerPulse = pulseWave(frame, widerF, 52);
+
+  return (
+    <SceneFrame background={BG}>
+      <DimmedTownBackdrop scrimOpacity={0.8} />
+
+      <TownDisclaimerTag />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 590,
+          width: 740,
+          top: 140,
+          backgroundColor: SURFACE_DARK,
+          backgroundImage: `linear-gradient(0deg, ${AMBER_SOFT}, ${AMBER_SOFT})`,
+          border: `3px solid ${AMBER}`,
+          borderRadius: 999,
+          padding: "10px 30px",
+          textAlign: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: AMBER,
+          lineHeight: 1.15,
+          boxSizing: "border-box",
+        }}
+      >
+        Denominator: exposed adults
+      </div>
+
+      {/* Event A Card filling live with 2 x 15 = 30 coral dots */}
+      <EventGroupCard
+        title="Event A"
+        blockCount={2}
+        dotsPerBlock={15}
+        fillProgress={fillA}
+        blocksHighlight={prepHighlight}
+        rateHighlight={hlA}
+        line1Prefix="200 exposed adults"
+        line1Suffix="(2 groups of 100)"
+        line2Text="15 expected PTSD cases per 100"
+        x={FRAME.safeMarginX}
+        y={230}
+      />
+
+      {/* Event B Card filling live with 20 x 4 = 80 coral dots + beat 6 pulse */}
+      <EventGroupCard
+        title="Event B"
+        blockCount={20}
+        dotsPerBlock={4}
+        fillProgress={fillB}
+        blocksHighlight={Math.max(hlB, prepHighlight)}
+        blocksBlueOutline={widerPulse}
+        line1Prefix="2,000 exposed adults"
+        line1Suffix="(20 groups of 100)"
+        line2Text="4 expected PTSD cases per 100"
+        x={994}
+        y={230}
+      />
+
+      {/* Three neutral pills highlighting on conditional acknowledgment then fading away */}
+      <ChoicePill
+        text="Event A"
+        x={126}
+        y={824}
+        width={520}
+        opacity={pillsAlpha}
+        highlight={hlA}
+      />
+      <ChoicePill
+        text="Event B"
+        x={700}
+        y={824}
+        width={520}
+        opacity={pillsAlpha}
+        highlight={hlB}
+      />
+      <ChoicePill
+        text="About the same"
+        x={1274}
+        y={824}
+        width={520}
+        opacity={pillsAlpha}
+        highlight={hlSame}
+      />
+
+      {/* Crisp CORAL RED total below Event A (kept continuously visible; ZERO equations) */}
+      {totalAIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 818,
+            width: 830,
+            opacity: totalAIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(totalAIn))}px)`,
+            backgroundColor: SURFACE_DARK,
+            backgroundImage: `linear-gradient(0deg, ${CORAL_SOFT}, ${CORAL_SOFT})`,
+            border: `3.5px solid ${CORAL}`,
+            borderRadius: 18,
+            padding: "20px 28px",
+            textAlign: "center",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          30 expected PTSD cases
+        </div>
+      ) : null}
+
+      {/* Crisp CORAL RED total below Event B (pulses cleanly on beat 6; ZERO equations) */}
+      {totalBIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 994,
+            top: 818,
+            width: 830,
+            opacity: totalBIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(totalBIn))}px)`,
+            backgroundColor: SURFACE_DARK,
+            backgroundImage: `linear-gradient(0deg, rgba(244, 63, 94, ${
+              0.16 + 0.16 * widerPulse
+            }), rgba(244, 63, 94, ${0.16 + 0.16 * widerPulse}))`,
+            border: `3.5px solid ${CORAL}`,
+            borderRadius: 18,
+            padding: "20px 28px",
+            textAlign: "center",
+            fontSize: 46,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            lineHeight: 1.15,
+            boxShadow:
+              widerPulse > 0.02
+                ? `0 0 ${Math.round(32 * widerPulse)}px rgba(244, 63, 94, 0.55)`
+                : "none",
+            boxSizing: "border-box",
+          }}
+        >
+          80 expected PTSD cases
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6 (order #6): s05_who_exposure (33.30s)
+// Opens on drawn town_grid_sampled_blue.png -> slides cleanly into anchored
+// persistent two-slot fraction frame + wide horizontal bar -> concise spoken-only
+// WHO WMH source line (pulsing 2017, 68,894, 24 strictly in bold CRISP WHITE)
+// -> fades source line COMPLETELY out -> fills 70.4% BLUE bar ('survey estimate',
+// ZERO 'weighted') and holds BOTH fraction frame + filled 70.4% bar into s06.
+// =============================================================================
+const s05_who_exposure: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sourceStartF = at("In 2017"); // 10.80s
+  const yearF = at("2017"); // 10.96s
+  const sampleF = at("68,894"); // 20.26s
+  const countriesF = at("24 countries"); // 23.98s
+  const countriesEndF = at("countries", { end: true }); // 25.22s
+  const pctF = at("70.4"); // 27.18s
+
+  // Move 1 -> Move 2 transition: town_grid_sampled_blue.png & label clear COMPLETELY before FractionFrame fades in (zero overlap)
+  const slideOutT = easeInOutCubic(progress(frame, sourceStartF - 24, 14));
+  const townAlpha = 1 - slideOutT;
+  const townPushScale = lerp(1.0, 1.045, progress(frame, 0, sourceStartF));
+
+  // Move 2: Fraction frame & empty wide horizontal bar enter cleanly after town is 100% gone
+  const chartEnterT = easeOutCubic(progress(frame, sourceStartF - 6, 12));
+
+  // Spoken-only source line: enters on '2017', reveals 68,894 and 24 strictly on cue,
+  // and FADES COMPLETELY OUT as soon as 'countries.' ends (before 70.4% is spoken).
+  const sourceOut = fadeOut(frame, countriesEndF + 2, 12);
+  const sourceAlpha = fadeIn(frame, yearF, 10) * sourceOut;
+  const sampleClauseIn = fadeIn(frame, sampleF, 10);
+  const countriesClauseIn = fadeIn(frame, countriesF, 10);
+
+  const pulse2017 = pulseWave(frame, yearF, 40);
+  const pulseSample = pulseWave(frame, sampleF, 48);
+  const pulseCountries = pulseWave(frame, countriesF, 36);
+
+  // Move 3: 70.4% BLUE bar fill & clean '(survey estimate)' label
+  const fillT = easeOutCubic(progress(frame, pctF, 24));
+  const fillLabelIn = fadeIn(frame, pctF, 12);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Move 1: Drawn illustration town_grid_sampled_blue.png with calm documentary push-in */}
+      {townAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: townAlpha,
+            transform: `translateX(${lerp(0, 70, slideOutT)}px) scale(${townPushScale})`,
+            transformOrigin: "68% 54%",
+          }}
+        >
+          <Illustration
+            poses={[{ src: "town_grid_sampled_blue.png", atFrame: 0 }]}
+            fullBleed
+          />
+        </div>
+      ) : null}
+
+      {/* Move 1 crisp BLUE label in empty left third (clear of town & Hex) */}
+      {townAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 230,
+            width: 540,
+            opacity: fadeIn(frame, 4, 12) * townAlpha,
+            transform: `translateX(${lerp(0, -40, slideOutT)}px)`,
+            backgroundColor: SURFACE_DARK,
+            borderLeft: `8px solid ${BLUE}`,
+            borderTop: `2.5px solid ${BLUE}`,
+            borderRight: `2.5px solid ${BLUE}`,
+            borderBottom: `2.5px solid ${BLUE}`,
+            borderRadius: 16,
+            padding: "24px 30px",
+            boxSizing: "border-box",
+            boxShadow: "0 10px 28px rgba(56, 189, 248, 0.16)",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.22,
+            }}
+          >
+            Household survey:
+          </div>
+          <div
+            style={{
+              marginTop: 8,
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: BLUE,
+              lineHeight: 1.22,
+            }}
+          >
+            treated and untreated adults
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 2 & 3 Left: Anchored persistent two-slot fraction frame (held continuously into s06) */}
+      <FractionFrame
+        numerator="Adults ever exposed"
+        denominator="Adults in the trauma survey"
+        numeratorEnterFrame={0}
+        denominatorEnterFrame={0}
+        denominatorPulse={pulseWave(frame, sampleF, 40)}
+        opacity={chartEnterT}
+        y={178}
+      />
+
+      {/* Move 2 & 3 Right: Wide horizontal bar outline -> 70.4% BLUE fill (held continuously into s06) */}
+      {chartEnterT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 904,
+            top: 264,
+            width: 920,
+            opacity: chartEnterT,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "stretch",
+            gap: 24,
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.2,
+            }}
+          >
+            Adults in the trauma survey
+          </div>
+
+          {/* Wide horizontal CRISP WHITE outline (ZERO '100%') */}
+          <div
+            style={{
+              position: "relative",
+              width: "100%",
+              height: 132,
+              border: `4px solid ${WHITE}`,
+              borderRadius: 16,
+              backgroundColor: "rgba(248, 250, 252, 0.04)",
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: `${(70.4 * fillT).toFixed(2)}%`,
+                backgroundColor: BLUE,
+              }}
+            />
+          </div>
+
+          {/* Clean BLUE label on '70.4%' (ZERO 'weighted') */}
+          {fillLabelIn > 0.005 ? (
+            <div
+              style={{
+                opacity: fillLabelIn,
+                transform: `translateY(${lerp(10, 0, easeOutCubic(fillLabelIn))}px)`,
+                backgroundColor: SURFACE,
+                border: `3px solid ${BLUE}`,
+                borderRadius: 16,
+                padding: "18px 26px",
+                alignSelf: "flex-start",
+                boxSizing: "border-box",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: BLUE,
+                }}
+              >
+                Ever exposed: 70.4%
+              </span>
+              <span
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.regular,
+                  color: SLATE_TEXT,
+                  marginLeft: 14,
+                }}
+              >
+                (survey estimate)
+              </span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Spoken-only concise MUTED SLATE source line: visible ONLY while source sentence is spoken;
+          citation numerals pulse strictly in bold CRISP WHITE (NEVER BLUE), then fades completely out */}
+      {sourceAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 846,
+            width: FRAME.safeWidth,
+            opacity: sourceAlpha,
+            borderTop: `2px solid ${BORDER}`,
+            paddingTop: 16,
+            fontSize: 36,
+            fontWeight: FONT.weight.regular,
+            color: SLATE_TEXT,
+            lineHeight: 1.3,
+            boxSizing: "border-box",
+          }}
+        >
+          Kessler et al. (
+          <span
+            style={{
+              color: pulse2017 > 0.1 ? WHITE : SLATE_TEXT,
+              fontWeight: pulse2017 > 0.1 ? FONT.weight.bold : FONT.weight.semibold,
+            }}
+          >
+            2017
+          </span>
+          ), WHO WMH
+          {sampleClauseIn > 0.005 ? (
+            <span style={{ opacity: sampleClauseIn }}>
+              {" · "}
+              <span
+                style={{
+                  color: pulseSample > 0.1 ? WHITE : SLATE_TEXT,
+                  fontWeight: pulseSample > 0.1 ? FONT.weight.bold : FONT.weight.semibold,
+                }}
+              >
+                68,894
+              </span>
+              {" adults"}
+            </span>
+          ) : null}
+          {countriesClauseIn > 0.005 ? (
+            <span style={{ opacity: countriesClauseIn }}>
+              {", "}
+              <span
+                style={{
+                  color: pulseCountries > 0.1 ? WHITE : SLATE_TEXT,
+                  fontWeight: pulseCountries > 0.1 ? FONT.weight.bold : FONT.weight.semibold,
+                }}
+              >
+                24
+              </span>
+              {" countries · DSM-IV criteria · standardized CIDI interview"}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7 (order #7): s06_conditional_risk (34.575s)
+// Seamless continuation of BOTH anchored FractionFrame and 70.4% BLUE bar from s05!
+// Move 1: Peel ONE thin BLUE vertical slice ('One adult') directly out of the 70.4% bar
+//         and smoothly fan it into 3 unnumbered BLUE horizontal exposure bars ('Several
+//         exposures') while the fraction bottom slot flips to 'Traumatic exposures'.
+// Move 2: Clear bars cleanly -> reveal unnumbered 10x10 muted-slate dot grid -> light
+//         4 CORAL RED dots ('4.0% average per exposure', ZERO 'weighted') + populate
+//         'Exposures followed by PTSD' numerator on cue.
+// Move 3: Calm contrast shimmer across 96 unlit dots on 'Most assessed exposures...'.
+// Move 4: Bold 'Conditional risk' heading settles above FractionFrame on cue.
+// Move 5: Spoken-only muted-slate caption 'DSM-IV diagnostic criteria · rates can differ
+//         under newer criteria' (ZERO warm amber), clearing cleanly at scene end.
+// =============================================================================
+const s06_conditional_risk: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const severalF = at("several events"); // 1.56s
+  const switchesF = at("switches from"); // 3.96s
+  const traumaticExpF = at("traumatic exposures"); // 5.46s
+  const adjustF = at("Adjusting"); // 8.22s
+  const ptsdRiskF = at("PTSD risk"); // 11.14s
+  const pctF = at("4.0"); // 13.36s
+  const mostF = at("Most assessed"); // 17.00s
+  const termF = at("conditional risk"); // 26.04s
+  const olderF = at("Because those"); // 27.04s
+
+  // Move 1: Direct chart peel-and-fan out of s05's exact 70.4% BLUE bar (left: 904, top: 264, w: 920)
+  // 1a: Rest of 70.4% bar + header + badge fade gently away while one thin BLUE vertical slice peels out
+  const restBarOut = 1 - easeInOutCubic(progress(frame, 8, 22));
+  const sliceHighlightT = easeOutCubic(progress(frame, 4, 14));
+  const oneAdultLabelIn = fadeIn(frame, 10, 10);
+
+  // 1b: Single slice glides smoothly to left edge of right stage and fans into 3 BLUE horizontal exposure bars
+  const fanT = easeInOutCubic(progress(frame, severalF, 30));
+  const bar1Grow = easeOutCubic(progress(frame, severalF + 4, 24));
+  const bar2Grow = easeOutCubic(progress(frame, severalF + 12, 24));
+  const bar3Grow = easeOutCubic(progress(frame, severalF + 20, 24));
+  const severalLabelIn = fadeIn(frame, severalF + 10, 12);
+
+  // Clear entire Move 1 exposure-bar visual cleanly before Move 2's 10x10 grid enters
+  const move1Out = fadeOut(frame, adjustF - 14, 12);
+
+  // Slice geometry: starts inside s05's exact 70.4% bar (left: 904, top: 338 [264 + 50 + 24], h: 132)
+  // at x offset 120 inside the bar (global x = 1024), then glides to x = 944, y = 304, height = 240 to anchor the 3 fanned bars
+  const sliceX = lerp(1024, 944, fanT);
+  const sliceY = lerp(338, 286, fanT);
+  const sliceH = lerp(132, 232, fanT);
+  const sliceW = 28;
+
+  // Move 2: Crisp unnumbered 10x10 muted-slate dot grid -> 4 CORAL RED dots
+  const gridIn = fadeIn(frame, adjustF, 14);
+  const dotsLitT = progress(frame, pctF, 18);
+  const litCount = Math.round(dotsLitT * 4);
+  const rateLabelIn = fadeIn(frame, pctF, 12);
+
+  // Move 3: Calm diagonal shimmer wave across the 96 unlit dots on 'Most assessed exposures...'
+  const shimmerP = progress(frame, mostF, 72);
+  const shimmerActive = frame >= mostF && frame <= mostF + 78;
+
+  // Move 5: Spoken-only neutral muted-slate diagnostic-criteria note directly beneath the 10x10 dot grid
+  const criteriaIn = fadeIn(frame, olderF + 6, 12);
+  const criteriaOut = fadeOut(frame, durationInFrames - 12, 10);
+  const criteriaAlpha = criteriaIn * criteriaOut;
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Move 4: Bold CORAL RED-accented heading strictly on 'conditional risk' */}
+      <TermHeading
+        text="Conditional risk"
+        color={WHITE}
+        borderColor={CORAL}
+        enterAtFrame={termF}
+      />
+
+      {/* Left: Exact same anchored FractionFrame geometry as s05 (ZERO pixel shift, ZERO blank-slate flash) */}
+      <FractionFrame
+        prevNumerator="Adults ever exposed"
+        numerator="Exposures followed by PTSD"
+        prevDenominator="Adults in the trauma survey"
+        denominator="Traumatic exposures"
+        denClearFrame={switchesF}
+        denSwapFrame={traumaticExpF}
+        numClearFrame={switchesF}
+        numSwapFrame={ptsdRiskF}
+        numeratorAccent={frame >= pctF ? CORAL : WHITE}
+        denominatorPulse={pulseWave(frame, traumaticExpF, 44)}
+        y={178}
+      />
+
+      {/* Move 1a: Exact s05 70.4% BLUE bar geometry fading away as the single slice peels out */}
+      {restBarOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 904,
+            top: 264,
+            width: 920,
+            opacity: restBarOut,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "stretch",
+            gap: 24,
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.2,
+            }}
+          >
+            Adults in the trauma survey
+          </div>
+
+          <div
+            style={{
+              position: "relative",
+              width: "100%",
+              height: 132,
+              border: `4px solid ${WHITE}`,
+              borderRadius: 16,
+              backgroundColor: "rgba(248, 250, 252, 0.04)",
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: "70.40%",
+                backgroundColor: BLUE,
+              }}
+            />
+          </div>
+
+          <div
+            style={{
+              backgroundColor: SURFACE,
+              border: `3px solid ${BLUE}`,
+              borderRadius: 16,
+              padding: "18px 26px",
+              alignSelf: "flex-start",
+              boxSizing: "border-box",
+            }}
+          >
+            <span
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: BLUE,
+              }}
+            >
+              Ever exposed: 70.4%
+            </span>
+            <span
+              style={{
+                fontSize: 36,
+                fontWeight: FONT.weight.regular,
+                color: SLATE_TEXT,
+                marginLeft: 14,
+              }}
+            >
+              (survey estimate)
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 1b: Live peeled BLUE vertical slice ('One adult') fanning smoothly into 3 unnumbered BLUE horizontal exposure bars ('Several exposures') */}
+      {move1Out > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: move1Out,
+            pointerEvents: "none",
+          }}
+        >
+          {/* Crisp white label 'One adult' cleanly above the peeled blue vertical slice */}
+          {oneAdultLabelIn * (1 - Math.min(1, restBarOut * 8)) > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: Math.round(sliceX - 18),
+                top: Math.round(sliceY - 66),
+                opacity: oneAdultLabelIn * move1Out * Math.max(0, 1 - restBarOut * 8), // waits until the outgoing header is gone
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+                whiteSpace: "nowrap",
+              }}
+            >
+              One adult
+            </div>
+          ) : null}
+
+          {/* The peeled BLUE vertical slice itself */}
+          <div
+            style={{
+              position: "absolute",
+              left: sliceX,
+              top: sliceY,
+              width: sliceW,
+              height: sliceH,
+              backgroundColor: BLUE,
+              border: `3px solid rgba(248, 250, 252, ${0.9 * sliceHighlightT})`,
+              borderRadius: 8,
+              boxShadow: `0 0 ${Math.round(22 * sliceHighlightT)}px rgba(56, 189, 248, 0.5)`,
+              boxSizing: "border-box",
+            }}
+          />
+
+          {/* Three distinct unnumbered BLUE horizontal exposure bars fanning directly out of the single adult slice */}
+          {fanT > 0.01 ? (
+            <svg
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{ position: "absolute", inset: 0 }}
+            >
+              {[
+                { yTop: 286, wMax: 560, grow: bar1Grow },
+                { yTop: 375, wMax: 480, grow: bar2Grow },
+                { yTop: 464, wMax: 610, grow: bar3Grow },
+              ].map((bar, idx) => {
+                const barH = 54;
+                const yMid = bar.yTop + barH / 2;
+                const startX = sliceX + sliceW + 8;
+                const barLeft = startX + 76;
+                const curW = Math.max(0, bar.wMax * bar.grow);
+                return (
+                  <g key={idx} opacity={bar.grow}>
+                    {/* Smooth chart fan ribbon from the single vertical adult slice to each horizontal exposure bar */}
+                    <path
+                      d={`M ${sliceX + sliceW} ${sliceY + sliceH * 0.5} C ${startX + 34} ${
+                        sliceY + sliceH * 0.5
+                      }, ${startX + 36} ${yMid}, ${barLeft} ${yMid}`}
+                      fill="none"
+                      stroke={BLUE}
+                      strokeWidth={6}
+                      strokeOpacity={0.55}
+                      strokeLinecap="round"
+                    />
+                    {curW > 4 ? (
+                      <rect
+                        x={barLeft}
+                        y={bar.yTop}
+                        width={curW}
+                        height={barH}
+                        rx={12}
+                        fill={BLUE}
+                        fillOpacity={0.9}
+                      />
+                    ) : null}
+                  </g>
+                );
+              })}
+            </svg>
+          ) : null}
+
+          {/* Clean BLUE label 'Several exposures' beneath the 3 fanned horizontal bars (ZERO warm amber, ZERO numerals) */}
+          {severalLabelIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1056,
+                top: 554,
+                opacity: severalLabelIn * move1Out,
+                transform: `translateY(${lerp(10, 0, easeOutCubic(severalLabelIn))}px)`,
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: BLUE,
+                lineHeight: 1.2,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Several exposures
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 2 & 3 Right Panel: Crisp unnumbered 10-by-10 muted-slate dot grid (4 CORAL RED, 96 unlit slate) */}
+      {gridIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 924,
+            top: 130,
+            width: 860,
+            opacity: gridIn,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 18,
+            boxSizing: "border-box",
+          }}
+        >
+          {/* 10x10 dot matrix SVG (ZERO numerals inside) */}
+          <div
+            style={{
+              backgroundColor: SURFACE,
+              border: `3px solid ${
+                shimmerActive ? "#94A3B8" : BORDER
+              }`,
+              borderRadius: 20,
+              padding: "20px 28px",
+              boxSizing: "border-box",
+            }}
+          >
+            <svg width={440} height={396} viewBox="0 0 440 396" style={{ display: "block" }}>
+              {Array.from({ length: 100 }, (_, idx) => {
+                const row = Math.floor(idx / 10);
+                const col = idx % 10;
+                const cx = 22 + col * 44;
+                const cy = 19 + row * 39.6;
+                const isLit = idx < litCount;
+
+                // Smooth diagonal contrast shimmer wave across the 96 unlit dots
+                let unlitBoost = 0;
+                if (!isLit && shimmerActive) {
+                  const diagPos = (row + col) / 18; // 0..1 across grid
+                  const waveCenter = shimmerP * 1.35 - 0.15;
+                  const dist = Math.abs(diagPos - waveCenter);
+                  unlitBoost = Math.max(0, 1 - dist / 0.24);
+                }
+
+                return (
+                  <g key={idx}>
+                    {isLit ? (
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={16}
+                        fill="rgba(244, 63, 94, 0.26)"
+                      />
+                    ) : null}
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={12}
+                      fill={
+                        isLit
+                          ? CORAL
+                          : unlitBoost > 0.05
+                          ? `rgb(${Math.round(lerp(71, 148, unlitBoost))}, ${Math.round(
+                              lerp(85, 163, unlitBoost)
+                            )}, ${Math.round(lerp(105, 184, unlitBoost))})`
+                          : "#475569"
+                      }
+                      stroke={
+                        isLit
+                          ? "#FDA4AF"
+                          : unlitBoost > 0.05
+                          ? `rgba(248, 250, 252, ${0.3 + 0.6 * unlitBoost})`
+                          : "#64748B"
+                      }
+                      strokeWidth={isLit ? 2.5 : unlitBoost > 0.05 ? 2 : 1.5}
+                    />
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+
+          {/* Crisp label strictly on '4.0%' (ZERO 'weighted') */}
+          {rateLabelIn > 0.005 ? (
+            <div
+              style={{
+                opacity: rateLabelIn,
+                textAlign: "center",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.2,
+                }}
+              >
+                <span style={{ color: CORAL }}>4.0%</span> average per exposure
+              </div>
+              <div
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.regular,
+                  color: SLATE_TEXT,
+                  lineHeight: 1.15,
+                }}
+              >
+                Schematic rate illustration
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 5: Spoken-only neutral MUTED SLATE-bordered caption with CRISP WHITE text directly beneath the 10x10 dot grid (ZERO warm amber; clears cleanly at scene end) */}
+      {criteriaAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 924,
+            top: 752,
+            width: 860,
+            opacity: criteriaAlpha,
+            transform: `translateY(${lerp(8, 0, easeOutCubic(criteriaIn))}px)`,
+            backgroundColor: SURFACE,
+            border: `2.5px solid ${SLATE}`,
+            borderRadius: 14,
+            padding: "16px 26px",
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.28,
+            boxSizing: "border-box",
+          }}
+        >
+          DSM-IV diagnostic criteria · rates can differ under newer criteria
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8 (order #8): s11_close (31.575s)
+// Move 1: Calm residential town backdrop + neutral top-left 'Made-up town · one
+//         exposure per exposed adult' tag + BOTH completed filled dot-box charts
+//         & BOTH CORAL RED total banners ('30 expected PTSD cases', '80 expected
+//         PTSD cases') with non-numeric inside-card tags, pulsing on spoken cues.
+// Move 2: Event A + its 30 banner fade out cleanly together; Event B glides left
+//         above neutral muted-slate 'Group estimate: one planning input' bar;
+//         finished house-style illustration col2_individual_town.png reveals on
+//         the right paired with crisp white '?' and 'Individual outcome: unknown'.
+// Move 3: Outline top-left one-exposure tag on cue -> highlight all Event B blocks
+//         in BLUE ('Adults exposed') -> isolate ONE single block showing all 100
+//         dots (96 muted-slate + 4 CORAL RED, zero numerals) ('PTSD risk per
+//         exposure') -> highlight '80 expected PTSD cases' CORAL RED banner.
+// =============================================================================
+const s11_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const cases80F = at("80 expected"); // 3.56s
+  const cases30F = at("30"); // 5.26s
+  const reachesMoreF = at("reaches many more"); // 7.58s
+  const groupEstF = at("A group estimate"); // 10.28s
+  const cannotTellF = at("yet it cannot tell"); // 12.82s
+  const inTownF = at("In this town"); // 16.90s
+  const onceEndF = at("once", { end: true }); // 21.46s
+  const forEachF = at("For each event"); // 22.70s
+  const adultsExpF = at("adults exposed"); // 24.98s
+  const riskPerExpF = at("PTSD risk"); // 26.56s
+  const estCasesF = at("estimate the number"); // 29.46s
+
+  const sceneFadeIn = fadeIn(frame, 0, 10);
+
+  // Move 1 -> Move 2 transition: Event A + 30 banner fade cleanly out together; Event B glides from x=994 to x=96
+  const eventAOut = 1 - easeInOutCubic(progress(frame, groupEstF - 4, 14));
+  const shiftT = easeInOutCubic(progress(frame, groupEstF, 22));
+  const eventBX = lerp(994, FRAME.safeMarginX, shiftT);
+
+  // Steady vertical geometry for cards, arrows, total banners, and planning-input bar
+  const cardY = 142;
+  const cardH = 516;
+  const totalY = 730;
+
+  // Move 1 cues
+  const arrow80In = fadeIn(frame, cases80F, 10);
+  const arrow30In = fadeIn(frame, cases30F, 10) * eventAOut;
+  const pulse80Move1 = pulseWave(frame, cases80F, 40);
+  const pulse30Move1 = pulseWave(frame, cases30F, 40);
+  const reachesHl = softHighlight(frame, reachesMoreF, groupEstF - 8);
+
+  // Move 2 cues: neutral slate planning-input bar + full-bleed col2_individual_town.png on right
+  const planningTagIn = fadeIn(frame, groupEstF + 12, 12);
+  const individualBgIn = easeInOutCubic(progress(frame, cannotTellF - 2, 18));
+  const qMarkIn = fadeIn(frame, cannotTellF + 6, 12);
+
+  // Move 3a: gentle CRISP WHITE outline on top-left 'Made-up town · one exposure per exposed adult' tag
+  const townTagHl = softHighlight(frame, inTownF, onceEndF + 14);
+
+  // Move 3b: Switch Event B bottom tags cleanly from Move 1 tags to Move 3 rule inputs strictly on speech
+  const oldTagsAlpha = 1 - easeInOutCubic(progress(frame, forEachF, 10));
+  const adultsTagIn = fadeIn(frame, adultsExpF - 2, 10);
+  const riskTagIn = fadeIn(frame, riskPerExpF - 2, 10);
+  const inRulePhase = frame >= forEachF + 10;
+
+  // Move 3 visual highlights on Event B's grouped-dot chart:
+  // 1) All 20 blocks outlined in BLUE on 'adults exposed' (clears cleanly before single-block risk enters)
+  const adultsBlocksBlue =
+    fadeIn(frame, adultsExpF - 2, 6) * fadeOut(frame, riskPerExpF - 8, 6);
+  // 2) ONE single block isolated (all 100 dots: 96 slate + 4 coral, zero numerals) on 'PTSD risk per exposure'
+  //    (clears cleanly right before 'estimate the number of cases' so 20-block grid is crisp for the result pulse)
+  const singleBlockRiskT =
+    fadeIn(frame, riskPerExpF, 5) * fadeOut(frame, estCasesF - 8, 6);
+  // 3) Result highlight on '80 expected PTSD cases' CORAL RED banner on 'estimate the number of cases'
+  const pulse80Result = fadeIn(frame, estCasesF - 2, 10);
+
+  const totalPulse80 = Math.max(pulse80Move1, pulse80Result);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Backdrop layer 1: Dimmed residential town grid (fades smoothly into col2_individual_town.png in Move 2) */}
+      <DimmedTownBackdrop
+        scrimOpacity={0.82}
+        opacity={sceneFadeIn * (1 - individualBgIn)}
+      />
+
+      {/* Backdrop layer 2: Finished house-style illustration col2_individual_town.png (left half completely empty dark slate, right half shows col2_patient_a outside her house) */}
+      {individualBgIn > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: individualBgIn,
+          }}
+        >
+          <Illustration
+            poses={[{ src: "col2_individual_town.png", atFrame: 0 }]}
+            fullBleed
+          />
+        </div>
+      ) : null}
+
+      {/* Top-left neutral MUTED SLATE / CRISP WHITE tag carried across the entire scene (gently outlined in CRISP WHITE on Move 3a) */}
+      <TownDisclaimerTag
+        prefix={TOWN_TAG_FULL}
+        suffix=""
+        opacity={sceneFadeIn}
+        highlight={townTagHl}
+        top={56}
+      />
+
+      {/* Move 1 Left Card: Event A + its 30 expected PTSD cases banner (fading out cleanly together in Move 2) */}
+      {eventAOut > 0.005 ? (
+        <>
+          <EventGroupCard
+            title="Event A"
+            blockCount={2}
+            dotsPerBlock={15}
+            fillProgress={1}
+            nonNumericTags={["Higher risk", "Smaller exposed group"]}
+            x={FRAME.safeMarginX}
+            y={cardY}
+            width={830}
+            height={cardH}
+            opacity={sceneFadeIn * eventAOut}
+          />
+
+          {arrow30In > 0.005 ? (
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: arrow30In }}
+            >
+              <line
+                x1={511}
+                y1={662}
+                x2={511}
+                y2={708}
+                stroke={CORAL}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+              <polygon points="511,724 497,700 525,700" fill={CORAL} />
+            </svg>
+          ) : null}
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: totalY,
+              width: 830,
+              opacity: sceneFadeIn * eventAOut,
+              backgroundColor: SURFACE_DARK,
+              backgroundImage: `linear-gradient(0deg, rgba(244, 63, 94, ${
+                0.16 + 0.16 * pulse30Move1
+              }), rgba(244, 63, 94, ${0.16 + 0.16 * pulse30Move1}))`,
+              border: `3.5px solid ${CORAL}`,
+              borderRadius: 18,
+              padding: "18px 28px",
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              lineHeight: 1.15,
+              boxShadow:
+                pulse30Move1 > 0.02
+                  ? `0 0 ${Math.round(30 * pulse30Move1)}px rgba(244, 63, 94, 0.55)`
+                  : "none",
+              boxSizing: "border-box",
+            }}
+          >
+            30 expected PTSD cases
+          </div>
+        </>
+      ) : null}
+
+      {/* Event B Card (glides smoothly from right to left in Move 2; highlights BLUE all-blocks then CORAL single-block 10x10 risk in Move 3) */}
+      <EventGroupCard
+        title="Event B"
+        blockCount={20}
+        dotsPerBlock={4}
+        fillProgress={1}
+        blocksBlueOutline={Math.max(reachesHl, adultsBlocksBlue)}
+        singleBlockRiskT={singleBlockRiskT}
+        nonNumericTags={
+          inRulePhase
+            ? ["Adults exposed", "PTSD risk per exposure"]
+            : ["Lower risk", "Larger exposed group"]
+        }
+        tagAlphas={
+          inRulePhase
+            ? [adultsTagIn, riskTagIn]
+            : [oldTagsAlpha, oldTagsAlpha]
+        }
+        tagHighlights={
+          inRulePhase
+            ? [adultsTagIn, riskTagIn]
+            : [0, reachesHl]
+        }
+        tagAccentColors={
+          inRulePhase
+            ? [BLUE, CORAL]
+            : [CORAL, BLUE]
+        }
+        tagFlex={
+          inRulePhase
+            ? [1, 1.48]
+            : [1, 1.28]
+        }
+        x={eventBX}
+        y={cardY}
+        width={830}
+        height={cardH}
+        opacity={sceneFadeIn}
+        borderColor={WHITE}
+      />
+
+      {/* Downward CORAL RED arrow from Event B card to '80 expected PTSD cases' */}
+      {arrow80In > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: arrow80In }}
+        >
+          <line
+            x1={eventBX + 415}
+            y1={662}
+            x2={eventBX + 415}
+            y2={708}
+            stroke={CORAL}
+            strokeWidth={pulse80Result > 0.1 ? 6 : 5}
+            strokeLinecap="round"
+          />
+          <polygon
+            points={`${eventBX + 415},724 ${eventBX + 401},700 ${eventBX + 429},700`}
+            fill={CORAL}
+          />
+        </svg>
+      ) : null}
+
+      {/* Event B CORAL RED total banner (continuously visible; highlighted as result on Move 3 final phrase) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: eventBX,
+          top: totalY,
+          width: 830,
+          opacity: sceneFadeIn,
+          backgroundColor: SURFACE_DARK,
+          backgroundImage: `linear-gradient(0deg, rgba(244, 63, 94, ${
+            0.16 + 0.18 * totalPulse80
+          }), rgba(244, 63, 94, ${0.16 + 0.18 * totalPulse80}))`,
+          border: `${pulse80Result > 0.1 ? 4.5 : 3.5}px solid ${CORAL}`,
+          borderRadius: 18,
+          padding: "18px 28px",
+          textAlign: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: CORAL,
+          lineHeight: 1.15,
+          boxShadow:
+            totalPulse80 > 0.02
+              ? `0 0 ${Math.round(34 * totalPulse80)}px rgba(244, 63, 94, 0.6)`
+              : "none",
+          boxSizing: "border-box",
+        }}
+      >
+        80 expected PTSD cases
+      </div>
+
+      {/* Move 2 & 3 Left Bottom: Neutral MUTED SLATE-bordered bar with CRISP WHITE text (ZERO warm amber) */}
+      {planningTagIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 848,
+            width: 830,
+            opacity: planningTagIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(planningTagIn))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${SLATE}`,
+            borderRadius: 16,
+            padding: "16px 26px",
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+            boxSizing: "border-box",
+          }}
+        >
+          Group estimate: one planning input
+        </div>
+      ) : null}
+
+      {/* Move 2 & 3 Right: Crisp white '?' in open slate space beside col2_patient_a (zero overlap with figure or house) */}
+      {qMarkIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1020,
+            top: 300,
+            width: 110,
+            opacity: qMarkIn,
+            transform: `scale(${lerp(0.88, 1, easeOutCubic(qMarkIn))})`,
+            textAlign: "center",
+            fontSize: 136,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1,
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+
+      {/* Move 2 & 3 Right Bottom: Crisp white caption cleanly below the walkway & house (zero overlap with artwork) */}
+      {qMarkIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1014,
+            top: 926,
+            width: 810,
+            opacity: qMarkIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(qMarkIn))}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${SLATE}`,
+            borderRadius: 16,
+            padding: "14px 26px",
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+            boxSizing: "border-box",
+          }}
+        >
+          Individual outcome: unknown
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9 (order #9): s12_end_card (9.00s silent)
+// Shared engine EndCard: 3.0s take-home line alone -> 6.0s stacked 4-rung
+// ladder with 'College' ('this level') highlighted in TEAL (#2DD4BF) + Hex +
+// STEMhop / stemhop.com mark cleanly unobstructed below y=980.
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={BG}>
+      <EndCard
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={44}
+        headlineMaxWidth={1360}
+        initialHeadlineY={414}
+        stripTop={222}
+        hereBadge={true}
+        hereFontSize={36}
+        otherFontSize={36}
+        otherRowOpacity={0.76}
+        otherLabelMuted={true}
+        rowPadding="14px 36px 14px 36px"
+        rowGap={14}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s07_town_setup,
+  s08_hold_prompt,
+  s09_hold_silent,
+  s10_hold_payoff,
+  s05_who_exposure,
+  s06_conditional_risk,
+  s11_close,
+  s12_end_card,
+};

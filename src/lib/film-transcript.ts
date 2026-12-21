@@ -161,6 +161,14 @@ export function transcriptFor(captions: string | undefined): string[] | null {
   }
 }
 
+/** The whole transcript as one plain text, for a VideoObject's `transcript` (schema.org), so search engines and
+ *  AI agents read what the film says (Chris, 2026-12-18: "transcripts ... will make it easier for LLMs and search
+ *  engines to find the videos"). Undefined if there is none. */
+export function transcriptText(captions: string | undefined): string | undefined {
+  const paras = transcriptFor(captions);
+  return paras ? paras.join('\n\n') : undefined;
+}
+
 /** The same transcript for the page, with the film's answer flagged (see blocksFromVtt). Null if there is none. */
 export function transcriptBlocksFor(captions: string | undefined): TranscriptBlock[] | null {
   try {

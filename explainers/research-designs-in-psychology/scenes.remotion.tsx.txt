@@ -1,0 +1,492 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, useScene, type SceneMap,
+  easeInOutCubic, fadeIn, fadeOut, lerp, progress,
+} from "../../engine/src";
+
+const bg = "#29303C", white = "#F8FAFC", blue = "#38BDF8", slate = "#94A3B8";
+const amber = "#F59E0B", violet = "#A78BFA", green = "#22C55E";
+const move = (f: number, start: number, length: number) => easeInOutCubic(progress(f, start, length));
+const pulse = (f: number, start: number, length: number) => Math.sin(Math.PI * progress(f, start, length));
+
+type WithChildren<P = {}> = P & {children?: React.ReactNode};
+const Stage: React.FC<WithChildren> = ({ children }) => (
+  <SceneFrame background={bg}>
+    <svg width={1920} height={1080} fontWeight={650} fill={white}>{children}</svg>
+  </SceneFrame>
+);
+
+const Label: React.FC<WithChildren<{
+  x: number; y: number; size?: number; color?: string; opacity?: number;
+  weight?: number; italic?: boolean; rotate?: number;
+}>> = ({ x, y, size = 52, color = white, opacity = 1, weight = 650, italic, rotate, children }) => (
+  <text x={x} y={y} fontSize={size} fontWeight={weight} fill={color} opacity={opacity}
+    textAnchor="middle" dominantBaseline="central" fontStyle={italic ? "italic" : "normal"}
+    transform={rotate ? `rotate(${rotate} ${x} ${y})` : undefined}>{children}</text>
+);
+
+// All views project the same students. Each pair gives horizontal position and
+// vertical displacement from the trend, in hundredths of the plot dimensions.
+const students = [
+  [7, 2], [11, -4], [13, 6], [18, 1], [21, -6], [23, 5],
+  [28, -2], [30, 7], [34, -6], [37, 1], [39, 8], [43, -3],
+  [47, 4], [50, -6], [54, 0], [57, 7], [61, -4], [65, 4],
+  [69, -6], [71, 2], [76, 6], [78, -4], [82, 1], [86, 6], [88, -5], [93, 1],
+];
+type Box = [number, number, number, number];
+const opening: Box = [1020, 286, 755, 590];
+const poster: Box = [1020, 250, 755, 620];
+const full: Box = [338, 146, 1340, 726];
+const upper: Box = [846, 133, 896, 511];
+const prompt: Box = [148, 136, 460, 254];
+const cause: Box = [190, 286, 574, 532];
+const close: Box = [206, 296, 622, 454];
+function between(a: Box, b: Box, t: number): Box {
+  return a.map((n, i) => lerp(n, b[i], t)) as Box;
+}
+
+type PlotProps = {
+  box: Box; dots?: (i: number) => number; fit?: number; tag?: number; lightAxes?: number;
+  across?: number; up?: number; guides?: number; focus?: number; band?: number;
+};
+const Plot: React.FC<PlotProps> = ({
+  box: [x, y, w, h], dots = () => 1, fit = 1, tag = 1,
+  across = 1, up = 1, guides = 0, focus = 0, band = 0, lightAxes = 0,
+}) => {
+  const radius = Math.min(17, w * .018);
+  const size = lerp(42,58,(w-650)/690);
+  const lineY = (u: number) => h * (.955 - .91 * u);
+  const point = ([u, d]: number[]) => [w * u / 100, lineY(u / 100) - h * d / 100];
+  const [px, py] = point(students[17]);
+  const trend = `M ${.04*w} ${lineY(.04)} L ${.96*w} ${lineY(.96)}`;
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <g opacity={tag}>
+        <rect x={w - 204} y={-70} width={204} height={60} rx={30} fill={slate} fillOpacity={.1}/>
+        <Label x={w - 102} y={-41} size={38} color={slate} weight={600}>Made-up</Label>
+      </g>
+      <g strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" fill="none">
+        <path d={`M0 0 V${h} H${w}`} stroke={blue}/>
+        <path d={`M0 ${h} H${w}`} pathLength={1} strokeDasharray="1" strokeDashoffset={1-across}
+          stroke={white} opacity={across*lightAxes}/>
+        <path d={`M0 ${h} V0`} pathLength={1} strokeDasharray="1" strokeDashoffset={1-up}
+          stroke={white} opacity={up*lightAxes}/>
+      </g>
+      <Label x={w/2} y={h + size + 7} size={size} opacity={across}>Chess hours</Label>
+      <Label x={-size-6} y={h/2} size={size} rotate={-90} opacity={up}>Math grade</Label>
+      {focus > 0 && <g fill="none" stroke={white} opacity={focus}>
+        <path d={`M${px} ${py} V${lerp(py,h,guides)} M${px} ${py} H${lerp(px,0,guides)}`}
+          strokeWidth={4} strokeDasharray="12 11"/>
+        <circle cx={px} cy={py} r={radius + 12} strokeWidth={5}/>
+      </g>}
+      {band > 0 && <path d={trend} fill="none" stroke={blue} strokeOpacity={.16 * band}
+        strokeWidth={h*.15} strokeLinecap="round"/>}
+      {fit > 0 && <path d={trend} pathLength={1} stroke={blue} strokeWidth={w > 1000 ? 8 : 6}
+        strokeLinecap="round" strokeDasharray="1" strokeDashoffset={1-fit} fill="none"/>}
+      {students.map((p, i) => {
+        const [cx, cy] = point(p);
+        const t = dots(i);
+        return t > 0 && <circle key={i} cx={cx} cy={cy} r={radius * t}
+          opacity={t * (i === 17 ? 1 : 1 - .56 * focus)}
+          fill={blue} stroke={bg} strokeWidth={w > 800 ? 3 : 2}/>;
+      })}
+    </g>
+  );
+};
+
+const Student: React.FC<{opacity?: number}> = ({opacity = 1}) => (
+  <Illustration fullBleed poses={[{src: "hs_chess_student_pose_a.png"}]}
+    x={-79} y={14} width={2048} height={1152} opacity={opacity}/>
+);
+
+const s01_hook_question: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const made = at("made-up");
+  const first = at("each dot"), rest = at("one student", {end: true});
+  const tight = at("those dots"), question = at("does that show");
+  return (
+    <SceneFrame>
+      <Student/>
+      <svg width={1920} height={1080} style={{position:"absolute"}}>
+        <Plot box={opening} tag={fadeIn(f, made)} across={0} up={0} fit={0}
+          dots={i => fadeIn(f, i === 17 ? first : (i%2 ? tight : rest) + Math.floor(i/2)*2, 9)}/>
+        <Label x={960} y={101} size={73} opacity={fadeIn(f,question)}>
+          Does that show chess raises math grades?
+        </Label>
+      </svg>
+    </SceneFrame>
+  );
+};
+
+const s02_topic_correlation: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const title = at("correlation"), underline = at("how two measures");
+  return (
+    <SceneFrame>
+      <Student opacity={fadeOut(f,6,21)}/>
+      <svg width={1920} height={1080} style={{position:"absolute"}}>
+        <Plot box={between(opening,poster,move(f,0,26))} across={0} up={0} fit={0}/>
+        <g opacity={fadeIn(f,title,14)}>
+          <Label x={525} y={514} size={149} weight={750}>Correlation</Label>
+          <path d="M139 625 H911" stroke={blue} strokeWidth={8} strokeLinecap="round"
+            pathLength={1} strokeDasharray="1" strokeDashoffset={1-move(f,underline,30)}/>
+        </g>
+      </svg>
+    </SceneFrame>
+  );
+};
+
+const s03_axes_and_line: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const horizontal = at("chess hours"), vertical = at("math grades");
+  // The aligner merged "A line" into "Align".
+  const line = at("Align");
+  return (
+    <Stage>
+      <Plot box={between(poster,full,move(f,0,27))} lightAxes={fadeOut(f,line,30)}
+        across={move(f,horizontal,32)} up={move(f,vertical,24)}
+        focus={fadeIn(f,vertical,13)*fadeOut(f,line,8)} guides={move(f,vertical+8,28)}
+        fit={move(f,line+7,65)}/>
+    </Stage>
+  );
+};
+
+const s04_correlation_r: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const term = at("correlation coefficient"), r = at("r");
+  const direction = at("direction"), strength = at("strength");
+  const neg = at("negative one"), pos = at("positive one"), zero = at("zero");
+  const none = at("no straight-line link"), here = at("tight upward");
+  const marker = at("puts"), strong = at("strong positive");
+  const travel = move(f,marker,36);
+  return (
+    <Stage>
+      <Plot box={between(full,upper,move(f,0,30))} band={pulse(f,strength,52) + pulse(f,here,116)}/>
+      <g opacity={fadeIn(f,term+14,12)}>
+        <Label x={407} y={300} size={84}>Correlation</Label>
+        <Label x={407} y={400} size={84}>coefficient</Label>
+        <Label x={407} y={535} size={51} color={blue} opacity={fadeIn(f,strong)}>Strong positive link</Label>
+      </g>
+      <Label x={161} y={808} size={90} italic opacity={fadeIn(f,r)}>r</Label>
+      <path d="M274 808 H1750" stroke={white} strokeWidth={6} strokeLinecap="round"
+        pathLength={1} strokeDasharray="1" strokeDashoffset={1-move(f,direction,55)}/>
+      {[[274,neg,"−1"],[1750,pos,"+1"],[1012,zero,"0"]].map(([x,start,value]) =>
+        <g key={value} opacity={fadeIn(f,Number(start)-1,6)}>
+          <path d={`M${x} 784 v48`} stroke={white} strokeWidth={7} strokeLinecap="round"/>
+          <Label x={Number(x)} y={890} size={66 + (value === "0" ? pulse(f,zero,23)*10 : 0)}>{value}</Label>
+        </g>
+      )}
+      <Label x={1012} y={974} size={43} weight={550} opacity={fadeIn(f,none)}>No straight-line link</Label>
+      <circle cx={lerp(1058,1707,travel)} cy={808} r={24} fill={blue} stroke={bg}
+        strokeWidth={5} opacity={fadeIn(f,marker,8)}/>
+    </Stage>
+  );
+};
+
+// The prompt and silent hold share the exact same typesetting and geometry.
+type OptionProps = {
+  i: number; opacity?: number; compact?: boolean; color?: string;
+  lead?: number; detail?: number; tail?: number;
+};
+const Option: React.FC<OptionProps> = ({
+  i, opacity = 1, compact = false, color = white, lead = 1, detail = 1, tail = 1,
+}) => {
+  const width = compact ? 996 : 1516, height = compact ? 158 : 146;
+  const size = compact ? 45 : 56;
+  const active = color === amber || color === green;
+  return (
+    <g transform={`translate(${compact ? 102 : 202} ${compact ? 318+i*222 : 553+i*183})`} opacity={opacity}>
+      <rect y={-height/2} width={width} height={height} rx={height/2} stroke={color}
+        strokeWidth={active ? 6 : 3} fill={color} fillOpacity={active ? .08 : .025}/>
+      <Label x={85} y={-1} size={60} color={color} weight={700}>{["A","B","C"][i]}</Label>
+      <path d="M151 -38 v76" stroke={color} strokeOpacity={.5} strokeWidth={3}/>
+      <text x={194} y={0} fontSize={size} fill={color === slate ? slate : white}
+        fontWeight={600} dominantBaseline="central" opacity={lead}>
+        {i === 0 ? <>Survey <tspan opacity={detail}>10,000</tspan><tspan opacity={tail}> more students</tspan></>
+          : i === 1 ? <>Measure <tspan opacity={detail}>same students</tspan><tspan opacity={tail}> next year</tspan></>
+          : <>Sort by chance<tspan opacity={detail}>: chess</tspan><tspan opacity={tail}> or no chess</tspan></>}
+      </text>
+    </g>
+  );
+};
+
+const Question: React.FC<{transition?: number; opacity?: number; lift?: number}> = ({transition=1,opacity=1,lift=1}) => (
+  <>
+    <Plot box={between(upper,between([132,290,682,550],prompt,lift),transition)}
+      across={Math.max(0,1-1.25*transition)} up={Math.max(0,1-1.25*transition)}/>
+    <g opacity={opacity} transform={`translate(${202*(1-lift)} ${303*(1-lift)})`}>
+      <Label x={1134} y={191} size={lerp(80,68,lift)}>Which shows chess</Label>
+      <Label x={1134} y={284} size={lerp(80,68,lift)}>raises math grades?</Label>
+    </g>
+  </>
+);
+
+const s05_viewer_prompt: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const ask = at("which step"), a = at("choice A"), survey = at("survey");
+  const ten = at("10,000"), more = at("more students");
+  const b = at("choice B"), measure = at("measure"), same = at("same students"), next = at("next year");
+  const c = at("choice C"), chance = at("sort students"), chess = at("chess or"), no = at("no chess");
+  return (
+    <Stage>
+      <Question transition={move(f,0,25)} opacity={fadeIn(f,ask+19,14)} lift={move(f,a-34,32)}/>
+      <Option i={0} opacity={fadeIn(f,a)} lead={fadeIn(f,survey,6)}
+        detail={fadeIn(f,ten-1,6)} tail={fadeIn(f,more,8)}/>
+      <Option i={1} opacity={fadeIn(f,b)} lead={fadeIn(f,measure,6)}
+        detail={fadeIn(f,same,6)} tail={fadeIn(f,next,8)}/>
+      <Option i={2} opacity={fadeIn(f,c)} lead={fadeIn(f,chance,10)}
+        detail={fadeIn(f,chess,6)} tail={fadeIn(f,no,8)}/>
+    </Stage>
+  );
+};
+
+const s06_viewer_hold: React.FC = () => {
+  return (
+    <SceneFrame>
+      <svg width={1920} height={1080}>
+        <Question/>
+        {[0,1,2].map(i => <Option key={i} i={i}/>)}
+      </svg>
+      <CountdownRing x={1658} y={155} size={150} strokeWidth={12} color={white} direction="drain"/>
+    </SceneFrame>
+  );
+};
+
+// A single drawing primitive for the year-to-year record and the causal paths.
+// Keep the arrowhead clear of the endpoint card even during the draw.
+const Arrow: React.FC<{d: string; x: number; y: number; angle: number; t: number; color: string}> =
+  ({d,x,y,angle,t,color}) => (
+    <g opacity={Math.min(1, t*6)}>
+      <path d={d} stroke={color} strokeWidth={11} strokeLinecap="round" fill="none"
+        pathLength={1} strokeDasharray="1" strokeDashoffset={1-t}/>
+      <path d="M0 0 L-40 -24 L-40 24 Z" fill={color} opacity={progress(t,.87,.13)}
+        transform={`translate(${x} ${y}) rotate(${angle})`}/>
+    </g>
+  );
+
+const s07_payoff: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const a = at("picked A"), pool = at("larger survey"), why = at("cannot show");
+  const b = at("picked B"), year = at("measuring"), again = at("again");
+  const change = at("what changed"), other = at("something else");
+  const c = at("picked C"), sort = at("sorting by chance"), only = at("changing one thing");
+  const test = at("test cause");
+  return (
+    <Stage>
+      <Option i={0} compact color={f < a ? white : f < b ? amber : slate}/>
+      <Option i={1} compact color={f < b ? white : f < c ? amber : slate}/>
+      <Option i={2} compact color={f >= c ? green : white}/>
+      <g opacity={fadeIn(f,pool)*fadeOut(f,b-12,12)}>
+        <Label x={1470} y={285} size={60}>Larger survey</Label>
+        {Array.from({length: 72},(_,i) => {
+          const col = i%12, row = Math.floor(i/12);
+          const wave = Math.hypot(col-5.5,row-2.5);
+          return <circle key={i} cx={1457+(col-5.5)*47+(row%2)*23} cy={388+row*46}
+            fill={white} r={15*fadeIn(f,pool+wave*10,12)}/>;
+        })}
+        <Label x={1470} y={783} color={amber} size={102} opacity={fadeIn(f,why)}>Why?</Label>
+      </g>
+      <g opacity={fadeIn(f,year)*fadeOut(f,c-12,12)}>
+        <Label x={1470} y={280} size={60} opacity={fadeIn(f,change)}>Tracks change</Label>
+        <Label x={1258} y={564} size={50}>This year</Label>
+        <circle cx={1258} cy={445} fill={white} r={24}/>
+        <Arrow d="M1308 445 H1608" x={1640} y={445} angle={0} color={white} t={move(f,year,31)}/>
+        <g opacity={fadeIn(f,again)}>
+          <Label x={1690} y={564} size={50}>Next year</Label>
+          <circle cx={1690} cy={445} fill={white} r={24}/>
+        </g>
+        <Label x={1470} y={783} color={amber} size={102} opacity={fadeIn(f,other)}>Why?</Label>
+      </g>
+      <g opacity={fadeIn(f,sort)}>
+        <Label x={1470} y={327} size={55}>Sort by chance</Label>
+        <Label x={1470} y={457} size={55} opacity={fadeIn(f,only)}>Change only chess</Label>
+        <path d="M1355 724 l84 84 160 -187" stroke={green} strokeWidth={30} fill="none"
+          strokeLinecap="round" strokeLinejoin="round" pathLength={1} strokeDasharray="1"
+          opacity={fadeIn(f,test,4)} strokeDashoffset={1-move(f,test,17)}/>
+      </g>
+    </Stage>
+  );
+};
+
+const Card: React.FC<WithChildren<{
+  x: number; y: number; width: number; color?: string; size?: number;
+}>> = ({x,y,width,color=white,size=57,children}) => (
+  <g>
+    <rect x={x-width/2} y={y-84} width={width} height={168} rx={29} fill={color}/>
+    <Label x={x} y={y-2} color={bg} size={size} weight={700}>{children}</Label>
+  </g>
+);
+const Possible = ({opacity}: {opacity: number}) => (
+  <Label x={1348} y={898} size={49} weight={550} opacity={opacity}>Possible explanation</Label>
+);
+
+const s08_reverse_direction: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const way = at("which way"), strong = at("strong at math");
+  const may = at("may take"), reverse = at("reverse direction");
+  return (
+    <Stage>
+      <Plot box={cause}/>
+      <Card x={1032} y={632} width={306}>Chess</Card>
+      <g opacity={fadeOut(f,strong-8,8)}>
+        <Card x={1610} y={632} width={408}>Math grade</Card>
+        <Arrow d="M1210 632 H1344" x={1376} y={632} angle={0} t={move(f,way,22)} color="#64748B"/>
+        <Label x={1293} y={516} size={107} color={amber}>?</Label>
+      </g>
+      <g opacity={fadeIn(f,strong,9)}>
+        <Card x={1590} y={632} width={462} color={amber} size={55}>Strong at math</Card>
+        <Arrow d="M1586 517 C1545 295 1110 295 1045 483" x={1035} y={516}
+          angle={107} t={move(f,may,31)} color={amber}/>
+      </g>
+      <Possible opacity={fadeIn(f,may)}/>
+      <Label x={1348} y={170} size={82} color={amber} opacity={fadeIn(f,reverse)}>Reverse direction</Label>
+    </Stage>
+  );
+};
+
+const s09_third_variable: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const liking = at("liking hard problems"), lead = at("could lead"), third = at("third variable");
+  const t = move(f,lead,46);
+  const shift = move(f,0,21);
+  return (
+    <Stage>
+      <Plot box={cause}/>
+      <g opacity={1-shift}>
+        <Label x={1348} y={170} size={82} color={amber}>Reverse direction</Label>
+        <Card x={1590} y={632} width={462} color={amber} size={55}>Strong at math</Card>
+        <Arrow d="M1586 517 C1545 295 1110 295 1045 483" x={1035} y={516}
+          angle={107} t={1} color={amber}/>
+      </g>
+      <Card x={1032} y={632+68*shift} width={306}>Chess</Card>
+      <g opacity={fadeIn(f,20)}>
+        <Card x={1610} y={700} width={408}>Math grade</Card>
+      </g>
+      <g opacity={fadeIn(f,liking,15)} transform={`translate(0 ${46*(1-move(f,liking,21))})`}>
+        <Card x={1321} y={312} width={724} color={violet} size={59}>Liking hard problems</Card>
+      </g>
+      <Arrow d="M1215 421 L1059 563" x={1033} y={587} angle={137} t={t} color={violet}/>
+      <Arrow d="M1427 421 L1583 563" x={1609} y={587} angle={43} t={t} color={violet}/>
+      <Possible opacity={1-shift+fadeIn(f,lead)}/>
+      <Label x={1321} y={125} size={80} color={violet} opacity={fadeIn(f,third)}>Third variable</Label>
+    </Stage>
+  );
+};
+
+const Token = ({x,y,diamond,size}: {x:number; y:number; diamond:boolean; size:number}) => (
+  <rect x={x-size/2} y={y-size/2} width={size} height={size} rx={size*.11}
+    fill={diamond ? amber : violet} transform={diamond ? `rotate(45 ${x} ${y})` : undefined}/>
+);
+
+// The positions never animate independently. Both starting groups stay intact
+// when the pair shifts right for the comparison in the closing shot.
+const Groups: React.FC<{shrink?: number; pawn: number; opacity?: number}> = ({
+  shrink=0, pawn, opacity=1,
+}) => {
+  const x = lerp(184,964,shrink), y = lerp(208,317,shrink);
+  const width = lerp(730,406,shrink), height = lerp(536,547,shrink);
+  const gap = lerp(92,40,shrink);
+  const icon = lerp(128,93,shrink);
+  return (
+    <>
+      <svg width={1920} height={1080} style={{position:"absolute",opacity}}>
+        {["Chess","No chess"].map((label,i) => {
+          const dx = x + i*(width+gap);
+          const ink = i ? slate : blue;
+          return (
+            <g key={label} transform={`translate(${dx} ${y})`}>
+              <rect width={width} height={height} rx={35} fill="#323B4A" stroke={ink} strokeWidth={5}/>
+              <Label x={width/2} y={81} size={lerp(66,50,shrink)}>{label}</Label>
+              <path d={`M40 156 H${width-40}`} stroke={ink} strokeOpacity={.55} strokeWidth={3}/>
+              {Array.from({length:12},(_,j) => (
+                <Token key={j} x={width*(.146 + .236*(j%4))} y={233+Math.floor(j/4)*111}
+                  diamond={(i ? "011010011010" : "100101100101")[j]==="1"} size={lerp(62,49,shrink)}/>
+              ))}
+            </g>
+          );
+        })}
+      </svg>
+      <Illustration poses={[{src:"chess_piece_icon.png"}]} opacity={pawn*opacity}
+        x={x+width/2-lerp(202,130,shrink)-icon/2} y={y+81-icon/2} width={icon} height={icon}/>
+    </>
+  );
+};
+
+const s10_experiment: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const math = at("strong math"), hard = at("like hard problems"), average = at("on average");
+  const chess = at("only chess"), experiment = at("experiment");
+  return (
+    <SceneFrame>
+      <Groups pawn={fadeIn(f,chess,13)}/>
+      <svg width={1920} height={1080} style={{position:"absolute"}}>
+        <Label x={960} y={116} size={86} color={green} opacity={fadeIn(f,experiment)}>Experiment</Label>
+        <g opacity={fadeIn(f,math)}>
+          <Token x={328} y={842} diamond size={44}/>
+          <Label x={565} y={840} size={48}>Strong at math</Label>
+        </g>
+        <g opacity={fadeIn(f,hard)}>
+          <Token x={1015} y={842} diamond={false} size={48}/>
+          <Label x={1328} y={840} size={48}>Liking hard problems</Label>
+        </g>
+        <Label x={960} y={967} size={46} weight={500} opacity={fadeIn(f,average)}>Balanced on average</Label>
+      </svg>
+    </SceneFrame>
+  );
+};
+
+const Badge = ({x,color,opacity,text}: {x:number;color:string;opacity:number;text:string}) => (
+  <g opacity={opacity}>
+    <rect x={x-248} y={96} width={496} height={114} rx={57} stroke={color} strokeWidth={4}
+      fill={color} fillOpacity={.12}/>
+    <Label x={x} y={151} color={color === slate ? white : color} size={64}>{text}</Label>
+  </g>
+);
+
+const s11_close: React.FC = () => {
+  const {frame: f, at} = useScene();
+  const tight = at("tight line"), closely = at("closely"), why = at("not why"), test = at("test cause");
+  const comparison = move(f,0,24), light = move(f,test,21);
+  return (
+    <SceneFrame>
+      <Groups shrink={comparison} pawn={1} opacity={1-.44*comparison*(1-light)}/>
+      <svg width={1920} height={1080} style={{position:"absolute"}}>
+        <g opacity={fadeIn(f,tight+5,13)}>
+          <Plot box={close}/>
+          <g opacity={fadeIn(f,closely)}>
+            <Label x={161} y={916} italic color={blue} size={70}>r</Label>
+            <path d="M225 916 H822 M225 898 v36 M822 898 v36" stroke={blue} strokeWidth={6}/>
+            <circle cx={791} cy={916} r={17} fill={blue} stroke={bg} strokeWidth={3}/>
+          </g>
+        </g>
+        <Badge x={486} color={slate} opacity={fadeIn(f,why)} text="Not why"/>
+        <Badge x={1390} color={green} opacity={fadeIn(f,test)} text="Tests cause"/>
+      </svg>
+    </SceneFrame>
+  );
+};
+
+const s12_end_card: React.FC = () => {
+  const {timeline} = useScene();
+  const ladder = timeline.ladder;
+  return (
+    <SceneFrame>
+      <div style={{textWrap: "balance"}}>
+        <EndCard accentHex={green} dividerHex={slate} hereBadge otherLabelMuted
+          endLine={timeline.endLine.replace("two things", "two\u00a0things")}
+          ladder={ladder && {...ladder, levels: ladder.levels.map(row => ({
+            ...row, line: row.line.replace("correlation coefficient", "correlation\u00a0coefficient"),
+          }))}}
+          enterAtFrame={-12} initialHeadlineY={438} headlineFontSize={72} headlineMaxWidth={1440}
+          hereFontSize={46} otherFontSize={39} rowPadding="26px 36px" rowGap={22}
+          revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0} stripTop={302}/>
+      </div>
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question, s02_topic_correlation, s03_axes_and_line, s04_correlation_r,
+  s05_viewer_prompt, s06_viewer_hold, s07_payoff, s08_reverse_direction,
+  s09_third_variable, s10_experiment, s11_close, s12_end_card,
+};

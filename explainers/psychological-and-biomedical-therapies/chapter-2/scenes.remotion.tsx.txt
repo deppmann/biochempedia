@@ -1,0 +1,2903 @@
+import React from "react";
+import {
+  clamp,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed semantic color map from input/bt-col2/script.json (carried across all scenes)
+// =============================================================================
+const STAGE_BG = "#162032"; // DEEP CLINIC SLATE
+const SURFACE = "#1D2A40"; // Elevated consultation surface
+const SURFACE_DEEP = "#111A2B"; // Recessed instrument well
+const BORDER_SUBTLE = "#334663";
+
+const CORAL = "#FB7185"; // SOFT CORAL: ECT monitored EEG traces, anesthesia risks, personal-memory timeline gap, rare TMS seizure risk, Person A's primary concern link
+const CORAL_SOFT = "rgba(251, 113, 133, 0.16)";
+const TEAL = "#2DD4BF"; // CALM TEAL: TMS awake schematic magnetic-field ripple, weekday clinic visit calendar grids, Person B's primary concern link, College rung
+const TEAL_SOFT = "rgba(45, 212, 191, 0.16)";
+const SKY = "#38BDF8"; // SKY BLUE: clinician prompts, shared consultation arcs, closing research-application focus
+const SKY_SOFT = "rgba(56, 189, 248, 0.16)";
+const WHITE = "#F8FAFC"; // CRISP WHITE: titles, questions, primary labels, unnumbered countdown ring, end-card text
+const MUTED = "#94A3B8"; // MUTED SLATE: dimmed prior-treatment steps, weekend calendar spaces, educational disclaimer, secondary level-strip rows
+
+/** Subtle architectural grid backdrop for full-stage scenes. */
+const BoardGrid: React.FC<{ opacity?: number }> = ({ opacity = 0.36 }) => (
+  <svg
+    data-background="true"
+    width={FRAME.width}
+    height={FRAME.height}
+    viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+    style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+  >
+    <defs>
+      <pattern id="bt-col2-grid" width="64" height="64" patternUnits="userSpaceOnUse">
+        <path
+          d="M 64 0 L 0 0 0 64"
+          fill="none"
+          stroke="rgba(248, 250, 252, 0.04)"
+          strokeWidth="1"
+        />
+      </pattern>
+    </defs>
+    <rect width={FRAME.width} height={FRAME.height} fill="url(#bt-col2-grid)" />
+  </svg>
+);
+
+/** Shared consultation room backdrop with harmonizing deep-clinic-slate wash. */
+const ClinicBackdrop: React.FC<{ pushIn?: number; pushInOrigin?: string }> = ({
+  pushIn = 0.014,
+  pushInOrigin = "50% 65%",
+}) => (
+  <>
+    <Illustration
+      poses={[{ src: "clinic_consultation_room.png", atFrame: 0 }]}
+      fullBleed
+      pushIn={pushIn}
+      pushInOrigin={pushInOrigin}
+    />
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        background:
+          "linear-gradient(180deg, rgba(22, 32, 50, 0.54) 0%, rgba(22, 32, 50, 0.28) 56%, rgba(22, 32, 50, 0.44) 100%)",
+        pointerEvents: "none",
+      }}
+    />
+  </>
+);
+
+// =============================================================================
+// Reusable Live Animated Visual Instruments (ZERO numerals anywhere)
+// =============================================================================
+
+/**
+ * Live bedside EEG / anesthesia monitor trace.
+ * - `seizureEnvelope` (0..1) smoothly blends from calm steady baseline into a brief,
+ *   controlled SOFT CORAL monitored EEG wave and settles back to steady baseline.
+ */
+const MonitorEegTrace: React.FC<{
+  width: number;
+  height: number;
+  timeSec: number;
+  seizureEnvelope?: number;
+  baseColor?: string;
+  activeColor?: string;
+  showGrid?: boolean;
+  strokeWidth?: number;
+}> = ({
+  width,
+  height,
+  timeSec,
+  seizureEnvelope = 0,
+  baseColor = "rgba(248, 250, 252, 0.78)",
+  activeColor = CORAL,
+  showGrid = true,
+  strokeWidth = 3.2,
+}) => {
+  const padX = 10;
+  const innerW = width - padX * 2;
+  const midY = height * 0.52;
+  const samples = 84;
+  const env = clamp(seizureEnvelope);
+
+  const pts: string[] = [];
+  for (let i = 0; i <= samples; i++) {
+    const u = i / samples; // 0..1 left to right
+    const x = padX + u * innerW;
+    // Spatial window so edges stay calm while the wave glides across
+    const spatial = Math.sin(u * Math.PI);
+    const scrollPhase = u * 16 - timeSec * 4.2;
+    const calmWave =
+      Math.sin(scrollPhase * 0.85) * (height * 0.045) +
+      Math.sin(scrollPhase * 1.9) * (height * 0.018);
+    // Controlled rhythmic monitored EEG burst during seizureEnvelope > 0
+    const burstPhase = u * 34 - timeSec * 11.5;
+    const burstWave =
+      (Math.sin(burstPhase) * 0.65 +
+        Math.sin(burstPhase * 1.85 + 0.7) * 0.35) *
+      (height * 0.30) *
+      (0.35 + 0.65 * spatial);
+    const y = midY + calmWave * (1 - env * 0.5) + burstWave * env;
+    pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+
+  const headX = padX + innerW;
+  const headY = parseFloat(pts[pts.length - 1].split(",")[1]);
+  const traceColor = env > 0.12 ? activeColor : baseColor;
+
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+      {showGrid ? (
+        <g opacity={0.18}>
+          {[0.25, 0.52, 0.78].map((f, idx) => (
+            <line
+              key={`h-${idx}`}
+              x1={padX}
+              y1={height * f}
+              x2={width - padX}
+              y2={height * f}
+              stroke={MUTED}
+              strokeWidth="1"
+              strokeDasharray="4 5"
+            />
+          ))}
+          {[0.25, 0.5, 0.75].map((f, idx) => (
+            <line
+              key={`v-${idx}`}
+              x1={padX + innerW * f}
+              y1={8}
+              x2={padX + innerW * f}
+              y2={height - 8}
+              stroke={MUTED}
+              strokeWidth="1"
+              strokeDasharray="4 5"
+            />
+          ))}
+        </g>
+      ) : null}
+
+      {/* Soft glow behind active trace */}
+      <polyline
+        points={pts.join(" ")}
+        fill="none"
+        stroke={traceColor}
+        strokeWidth={strokeWidth * 2.4}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={env > 0.12 ? 0.28 : 0.14}
+      />
+
+      {/* Crisp live monitor trace */}
+      <polyline
+        points={pts.join(" ")}
+        fill="none"
+        stroke={traceColor}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Subtle moving scanhead dot at leading right edge */}
+      <circle cx={headX} cy={headY} r={Math.max(3.5, strokeWidth * 1.2)} fill={traceColor} />
+    </svg>
+  );
+};
+
+/**
+ * Slow, continuous expanding CALM TEAL schematic magnetic-field ripple.
+ * Stylized field motion well below 3 cycles/s (~0.52 cycles/s), NOT a literal 1-to-1 pulse rate.
+ */
+const SchematicMagneticRipple: React.FC<{
+  width: number;
+  height: number;
+  timeSec: number;
+  opacity?: number;
+  originX?: number;
+  originY?: number;
+  maxRadius?: number;
+  showCoilIcon?: boolean;
+}> = ({
+  width,
+  height,
+  timeSec,
+  opacity = 1,
+  originX,
+  originY,
+  maxRadius,
+  showCoilIcon = true,
+}) => {
+  if (opacity <= 0.005) return null;
+  const cx = originX ?? width * 0.5;
+  const cy = originY ?? height * 0.5;
+  const maxR = maxRadius ?? Math.min(width, height) * 0.44;
+  // ~0.52 cycles/sec continuous gentle wave drift (well below 3 cycles/s)
+  const speed = 0.52;
+  const ringCount = 3;
+
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ opacity }}>
+      {/* Soft ambient field glow */}
+      <circle cx={cx} cy={cy} r={maxR * 0.55} fill={TEAL} opacity={0.10} />
+
+      {Array.from({ length: ringCount }).map((_, idx) => {
+        const phase = (timeSec * speed + idx / ringCount) % 1;
+        const r = lerp(maxR * 0.18, maxR, easeOutCubic(phase));
+        const ringAlpha = Math.sin(phase * Math.PI) * 0.78;
+        const sw = lerp(4.2, 1.8, phase);
+        return (
+          <circle
+            key={idx}
+            cx={cx}
+            cy={cy}
+            r={r}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={sw}
+            opacity={ringAlpha}
+          />
+        );
+      })}
+
+      {/* Compact stylized figure-8 coil emitter symbol when rendered standalone */}
+      {showCoilIcon ? (
+        <g>
+          <circle
+            cx={cx - 10}
+            cy={cy}
+            r={9}
+            fill={SURFACE_DEEP}
+            stroke={TEAL}
+            strokeWidth="3"
+          />
+          <circle
+            cx={cx + 10}
+            cy={cy}
+            r={9}
+            fill={SURFACE_DEEP}
+            stroke={TEAL}
+            strokeWidth="3"
+          />
+          <circle cx={cx} cy={cy} r={3.5} fill={WHITE} />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+/**
+ * Compact temporary-haze cue exclusively for 'Short-term memory trouble':
+ * a short cluster of soft white recent-recall dots that briefly blur and clear.
+ */
+const TemporaryHazeCue: React.FC<{
+  width: number;
+  height: number;
+  timeSec: number;
+  revealT: number;
+}> = ({ width, height, timeSec, revealT }) => {
+  // Smooth periodic blur -> clear cycle (~0.45 Hz)
+  const haze = (Math.sin(timeSec * 2.8) * 0.5 + 0.5) * revealT;
+  const midY = height / 2;
+  const dotCount = 5;
+  const padX = 36;
+  const stepX = (width - padX * 2) / (dotCount - 1);
+
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+      <defs>
+        <filter id="bt-col2-temp-haze" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation={lerp(0.4, 5.2, haze)} />
+        </filter>
+      </defs>
+      {/* Subtle recent-recall connecting rail */}
+      <line
+        x1={padX}
+        y1={midY}
+        x2={width - padX}
+        y2={midY}
+        stroke="rgba(248, 250, 252, 0.24)"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+      {/* Recent-recall dots that gently haze and sharpen back */}
+      <g filter="url(#bt-col2-temp-haze)">
+        {Array.from({ length: dotCount }).map((_, i) => {
+          const cx = padX + i * stepX;
+          const isHazyNode = i >= 2;
+          const nodeAlpha = isHazyNode ? lerp(0.95, 0.42, haze) : 0.92;
+          const r = isHazyNode ? lerp(9, 13, haze) : 8.5;
+          return (
+            <circle
+              key={i}
+              cx={cx}
+              cy={midY}
+              r={r}
+              fill={WHITE}
+              opacity={nodeAlpha * revealT}
+            />
+          );
+        })}
+      </g>
+    </svg>
+  );
+};
+
+/**
+ * Distinct unnumbered horizontal personal-memory timeline strip:
+ * clean row of soft white life-event nodes with ONE small SOFT CORAL-bracketed blank gap.
+ */
+const PersonalMemoryTimeline: React.FC<{
+  width: number;
+  height: number;
+  revealT: number;
+  gapPulse?: number;
+}> = ({ width, height, revealT, gapPulse = 0 }) => {
+  const padX = 24;
+  const midY = height * 0.54;
+  const innerW = width - padX * 2;
+  // 6 life-event positions; index 3 is the small bracketed blank gap
+  const xs = [0, 0.18, 0.36, 0.58, 0.80, 1.0].map((u) => padX + u * innerW);
+  const gapLeft = xs[2] + (xs[3] - xs[2]) * 0.44;
+  const gapRight = xs[3] + (xs[4] - xs[3]) * 0.44;
+  const brH = Math.min(20, height * 0.24);
+
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ opacity: revealT }}>
+      {/* Continuous timeline rail broken cleanly across the bracketed gap */}
+      <line
+        x1={padX}
+        y1={midY}
+        x2={gapLeft - 8}
+        y2={midY}
+        stroke="rgba(248, 250, 252, 0.45)"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+      />
+      <line
+        x1={gapRight + 8}
+        y1={midY}
+        x2={width - padX}
+        y2={midY}
+        stroke="rgba(248, 250, 252, 0.45)"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+      />
+
+      {/* Dashed void inside the bracketed personal-memory gap */}
+      <line
+        x1={gapLeft + 4}
+        y1={midY}
+        x2={gapRight - 4}
+        y2={midY}
+        stroke={CORAL}
+        strokeWidth="3"
+        strokeDasharray="6 7"
+        opacity={0.75}
+      />
+
+      {/* Clean SOFT CORAL square brackets marking the blank gap */}
+      <path
+        d={`M ${gapLeft + 8} ${midY - brH} L ${gapLeft} ${midY - brH} L ${gapLeft} ${midY + brH} L ${gapLeft + 8} ${midY + brH}`}
+        fill="none"
+        stroke={CORAL}
+        strokeWidth={3.5 + gapPulse * 1.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d={`M ${gapRight - 8} ${midY - brH} L ${gapRight} ${midY - brH} L ${gapRight} ${midY + brH} L ${gapRight - 8} ${midY + brH}`}
+        fill="none"
+        stroke={CORAL}
+        strokeWidth={3.5 + gapPulse * 1.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Soft white life-event nodes (skipping index 3 where the gap sits) */}
+      {xs.map((cx, i) =>
+        i === 3 ? null : (
+          <circle
+            key={i}
+            cx={cx}
+            cy={midY}
+            r={8.5}
+            fill={WHITE}
+            stroke={SURFACE_DEEP}
+            strokeWidth="2.5"
+          />
+        )
+      )}
+    </svg>
+  );
+};
+
+/**
+ * Unnumbered example weekday clinic calendar:
+ * 4 rows (or configurable `rows`) of 5 lit CALM TEAL weekday clinic-visit blocks
+ * + 2 dim MUTED SLATE weekend spaces, with a soft continuation fade at the bottom
+ * showing the pattern can continue beyond the visible weeks. ZERO numerals or dates.
+ */
+const ExampleWeekdayCalendar: React.FC<{
+  width: number;
+  rows?: number;
+  revealT: number;
+  pulseIdx?: number;
+  rowH?: number;
+  rowGap?: number;
+  idPrefix: string;
+}> = ({
+  width,
+  rows = 4,
+  revealT,
+  pulseIdx = -1,
+  rowH = 26,
+  rowGap = 10,
+  idPrefix,
+}) => {
+  const padX = 16;
+  const padTop = 14;
+  const padBottom = 14;
+  // Include a faint continuing 5th hint row beneath the 4 rows, softly faded by gradient mask
+  const totalVisualRows = rows + 1;
+  const height = padTop + padBottom + totalVisualRows * rowH + (totalVisualRows - 1) * rowGap;
+  const innerW = width - padX * 2;
+  const dayGap = 7;
+  const wkndSplit = 14;
+  const cellW = (innerW - dayGap * 5 - wkndSplit) / 7;
+  const fadeMaskId = `${idPrefix}-wk-fade-mask`;
+  const fadeGradId = `${idPrefix}-wk-fade-grad`;
+
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+      <defs>
+        <linearGradient id={fadeGradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="white" stopOpacity="1" />
+          <stop offset="72%" stopColor="white" stopOpacity="1" />
+          <stop offset="90%" stopColor="white" stopOpacity="0.34" />
+          <stop offset="100%" stopColor="white" stopOpacity="0" />
+        </linearGradient>
+        <mask id={fadeMaskId}>
+          <rect x={0} y={0} width={width} height={height} fill={`url(#${fadeGradId})`} />
+        </mask>
+      </defs>
+
+      {/* Recessed calendar surface with open faded bottom edge */}
+      <rect
+        x={1}
+        y={1}
+        width={width - 2}
+        height={height - 2}
+        rx={12}
+        fill="rgba(17, 26, 43, 0.78)"
+        stroke="rgba(45, 212, 191, 0.34)"
+        strokeWidth="2"
+      />
+
+      <g mask={`url(#${fadeMaskId})`}>
+        {Array.from({ length: totalVisualRows }).map((_, r) => {
+          const y = padTop + r * (rowH + rowGap);
+          // Week-by-week sweep reveal
+          const weekStart = r * (1 / (rows + 0.5));
+          const weekSpan = 1 / (rows + 0.2);
+          const rowT = clamp((revealT - weekStart) / weekSpan);
+          return (
+            <g key={r}>
+              {[0, 1, 2, 3, 4].map((d) => {
+                const cellIndex = r * 5 + d;
+                const cellAlpha = clamp((rowT * 5 - d * 0.65) / 1.5);
+                const isPulsed = r < rows && pulseIdx === cellIndex;
+                const x = padX + d * (cellW + dayGap);
+                return (
+                  <rect
+                    key={d}
+                    x={x}
+                    y={y}
+                    width={cellW}
+                    height={rowH}
+                    rx={5}
+                    fill={TEAL}
+                    opacity={cellAlpha * (isPulsed ? 1 : 0.84)}
+                    stroke={isPulsed ? WHITE : "none"}
+                    strokeWidth={isPulsed ? 2.2 : 0}
+                  />
+                );
+              })}
+              {[0, 1].map((w) => {
+                const x =
+                  padX + 5 * (cellW + dayGap) - dayGap + wkndSplit + w * (cellW + dayGap);
+                return (
+                  <rect
+                    key={w}
+                    x={x}
+                    y={y}
+                    width={cellW}
+                    height={rowH}
+                    rx={5}
+                    fill="rgba(148, 163, 184, 0.14)"
+                    stroke="rgba(148, 163, 184, 0.32)"
+                    strokeWidth="1.5"
+                    opacity={rowT}
+                  />
+                );
+              })}
+            </g>
+          );
+        })}
+      </g>
+    </svg>
+  );
+};
+
+/**
+ * Smooth forward-moving CALM TEAL daily-continuity arc
+ * for 'Most resume normal routines after a session'.
+ */
+const DailyContinuityArc: React.FC<{
+  width: number;
+  height: number;
+  revealT: number;
+  timeSec: number;
+}> = ({ width, height, revealT, timeSec }) => {
+  const startX = 18;
+  const endX = width - 22;
+  const baseY = height * 0.68;
+  const peakY = height * 0.22;
+  const midX = (startX + endX) * 0.5;
+  const pathD = `M ${startX} ${baseY} Q ${midX} ${peakY} ${endX} ${baseY}`;
+  const approxLen = width * 1.15;
+
+  // Gently traveling point along the quadratic Bezier once revealed
+  const travelU = revealT >= 0.98 ? (timeSec * 0.38) % 1 : revealT;
+  const inv = 1 - travelU;
+  const ptX = inv * inv * startX + 2 * inv * travelU * midX + travelU * travelU * endX;
+  const ptY = inv * inv * baseY + 2 * inv * travelU * peakY + travelU * travelU * baseY;
+
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ opacity: revealT }}>
+      {/* Faint baseline */}
+      <line
+        x1={startX}
+        y1={baseY}
+        x2={endX}
+        y2={baseY}
+        stroke="rgba(148, 163, 184, 0.22)"
+        strokeWidth="2"
+        strokeDasharray="6 6"
+      />
+      {/* Forward continuity arc */}
+      <path
+        d={pathD}
+        fill="none"
+        stroke={TEAL}
+        strokeWidth="5"
+        strokeLinecap="round"
+        strokeDasharray={approxLen}
+        strokeDashoffset={lerp(approxLen, 0, revealT)}
+      />
+      {/* Small forward arrowhead at right end */}
+      {revealT > 0.78 ? (
+        <polygon
+          points={`${endX + 4},${baseY} ${endX - 12},${baseY - 9} ${endX - 9},${baseY + 8}`}
+          fill={TEAL}
+          opacity={(revealT - 0.78) / 0.22}
+        />
+      ) : null}
+      {/* Advancing continuity dot */}
+      <circle cx={ptX} cy={ptY} r={7.5} fill={WHITE} stroke={TEAL} strokeWidth="3.5" />
+    </svg>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_opening_question_topic (21.40 s)
+// Drawn Seated Consultation inside clinic_consultation_room.png:
+// - clinician_seated.png (left) & patient_b_seated.png (right)
+// - Quiet muted prior-step dots ('Therapy', 'Pills') dim & strike off cleanly
+// - Balanced two-branch fork (left SOFT CORAL, right CALM TEAL) beneath
+//   'What does each ask?' and large title 'ECT and TMS'
+// - Left branch illuminates 'ECT · under anesthesia' + calm monitor shimmer
+// - Right branch illuminates 'Repetitive TMS · while awake' + slow schematic
+//   magnetic-field ripple
+// =============================================================================
+const s01_opening_question_topic: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const therapyF = at("therapy");
+  const pillsF = at("pills");
+  const notHelpedF = at("have not helped");
+  const twoOptionsF = at("They're considering");
+  const questionF = at("What does each ask");
+  const titleF = at("ECT");
+  const ectBranchF = at("electrical");
+  const tmsBranchF = at("magnetic");
+
+  const sec = frame / fps;
+
+  // Move (1): Prior steps ('Therapy', 'Pills') appear, dim & strike through, then clear on twoOptionsF
+  const priorGroupOut = fadeOut(frame, twoOptionsF - 4, 10);
+  const therapyIn = fadeIn(frame, therapyF, 10) * priorGroupOut;
+  const pillsIn = fadeIn(frame, pillsF, 10) * priorGroupOut;
+  const strikeT = easeOutCubic(progress(frame, notHelpedF, 16));
+
+  // Move (2): Balanced two-branch fork + short question
+  const forkT = easeInOutCubic(progress(frame, twoOptionsF + 4, 24));
+  const questionIn = fadeIn(frame, questionF, 12);
+
+  // Move (3): Large CRISP WHITE title 'ECT and TMS'
+  const titleIn = fadeIn(frame, titleF, 12);
+
+  // Move (4): Left ECT & Right Repetitive TMS branch illuminations strictly on cue
+  const ectIn = fadeIn(frame, ectBranchF, 12);
+  const tmsIn = fadeIn(frame, tmsBranchF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ClinicBackdrop pushIn={0.014} pushInOrigin="50% 65%" />
+
+      {/* Binding cast seated face-to-face (bottom y=938 strictly clear of 0-3s bottom-left STEMhop mark at y=966, and clear of oak console at x=518..883) */}
+      <Illustration
+        poses={[{ src: "clinician_seated.png", atFrame: 0 }]}
+        x={104}
+        y={384}
+        width={392}
+        height={554}
+        fit="contain"
+        objectPosition="center bottom"
+      />
+      <Illustration
+        poses={[{ src: "patient_b_seated.png", atFrame: 0 }]}
+        x={1424}
+        y={384}
+        width={392}
+        height={554}
+        fit="contain"
+        objectPosition="center bottom"
+      />
+
+      {/* Upper-center title & short question band (reserved slot height so question never jumps; clear of top-right 110x110 Hex mark) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 220,
+          top: 58,
+          width: 1480,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 12,
+          textAlign: "center",
+          pointerEvents: "none",
+        }}
+      >
+        <div style={{ height: 96, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          {titleIn > 0.005 ? (
+            <div
+              style={{
+                opacity: titleIn,
+                transform: `translateY(${lerp(-12, 0, titleIn)}px)`,
+                fontSize: 88,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                letterSpacing: -0.6,
+                lineHeight: 1.06,
+                textShadow: "0 6px 24px rgba(0, 0, 0, 0.55)",
+              }}
+            >
+              ECT and TMS
+            </div>
+          ) : null}
+        </div>
+
+        {questionIn > 0.005 ? (
+          <div
+            style={{
+              opacity: questionIn,
+              transform: `translateY(${lerp(8, 0, questionIn)}px)`,
+              fontSize: 48,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.18,
+              textShadow: "0 4px 18px rgba(0, 0, 0, 0.45)",
+            }}
+          >
+            What does each ask?
+          </div>
+        ) : null}
+      </div>
+
+      {/* Move (1): Quiet muted horizontal progress line with 'Therapy' and 'Pills' dimming & striking cleanly off */}
+      {priorGroupOut > 0.005 && therapyIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 560,
+            top: 320,
+            width: 800,
+            height: 170,
+            opacity: priorGroupOut,
+            pointerEvents: "none",
+          }}
+        >
+          <svg width={800} height={170} viewBox="0 0 800 170" style={{ position: "absolute", inset: 0 }}>
+            {/* Muted horizontal progress line */}
+            <line
+              x1={110}
+              y1={56}
+              x2={690}
+              y2={56}
+              stroke="rgba(148, 163, 184, 0.34)"
+              strokeWidth="4"
+              strokeLinecap="round"
+            />
+            {/* Therapy dot */}
+            <circle
+              cx={260}
+              cy={56}
+              r={13}
+              fill={strikeT > 0.2 ? MUTED : WHITE}
+              opacity={therapyIn * lerp(1, 0.55, strikeT)}
+            />
+            {/* Pills dot */}
+            {pillsIn > 0.005 ? (
+              <circle
+                cx={540}
+                cy={56}
+                r={13}
+                fill={strikeT > 0.2 ? MUTED : WHITE}
+                opacity={pillsIn * lerp(1, 0.55, strikeT)}
+              />
+            ) : null}
+            {/* Clean MUTED SLATE strike-through bars on 'have not helped severe depression' */}
+            {strikeT > 0.01 ? (
+              <g opacity={strikeT * 0.92}>
+                <line
+                  x1={164}
+                  y1={118}
+                  x2={lerp(164, 356, strikeT)}
+                  y2={118}
+                  stroke={MUTED}
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={466}
+                  y1={118}
+                  x2={lerp(466, 614, strikeT)}
+                  y2={118}
+                  stroke={MUTED}
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                />
+              </g>
+            ) : null}
+          </svg>
+
+          {/* Labels ('Therapy', 'Pills') strictly >= 38 px */}
+          <div
+            style={{
+              position: "absolute",
+              left: 160,
+              top: 90,
+              width: 200,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: strikeT > 0.2 ? MUTED : WHITE,
+              opacity: therapyIn * lerp(1, 0.62, strikeT),
+            }}
+          >
+            Therapy
+          </div>
+          {pillsIn > 0.005 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 440,
+                top: 90,
+                width: 200,
+                textAlign: "center",
+                fontSize: 40,
+                fontWeight: FONT.weight.semibold,
+                color: strikeT > 0.2 ? MUTED : WHITE,
+                opacity: pillsIn * lerp(1, 0.62, strikeT),
+              }}
+            >
+              Pills
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move (2): Balanced two-branch fork drawing upward/outward between seated pair */}
+      {forkT > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Neutral trunk rising softly from shared conversation space */}
+          <line
+            x1={960}
+            y1={658}
+            x2={960}
+            y2={lerp(658, 568, clamp(forkT * 2.2))}
+            stroke="rgba(248, 250, 252, 0.56)"
+            strokeWidth="5"
+            strokeLinecap="round"
+          />
+          <circle cx={960} cy={658} r={7} fill={WHITE} opacity={forkT * 0.8} />
+
+          {/* Left balanced branch (SOFT CORAL) */}
+          <path
+            d="M 960 568 C 960 486, 742 486, 742 436"
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={ectIn > 0.1 ? 6.5 : 5}
+            strokeLinecap="round"
+            strokeDasharray="340"
+            strokeDashoffset={lerp(340, 0, clamp((forkT - 0.18) / 0.82))}
+            opacity={lerp(0.75, 1, ectIn)}
+          />
+          <circle
+            cx={742}
+            cy={436}
+            r={ectIn > 0.1 ? 10 : 8}
+            fill={CORAL}
+            opacity={clamp((forkT - 0.72) / 0.28)}
+          />
+
+          {/* Right balanced branch (CALM TEAL) */}
+          <path
+            d="M 960 568 C 960 486, 1178 486, 1178 436"
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={tmsIn > 0.1 ? 6.5 : 5}
+            strokeLinecap="round"
+            strokeDasharray="340"
+            strokeDashoffset={lerp(340, 0, clamp((forkT - 0.18) / 0.82))}
+            opacity={lerp(0.75, 1, tmsIn)}
+          />
+          <circle
+            cx={1178}
+            cy={436}
+            r={tmsIn > 0.1 ? 10 : 8}
+            fill={TEAL}
+            opacity={clamp((forkT - 0.72) / 0.28)}
+          />
+        </svg>
+      ) : null}
+
+      {/* Move (4a): Left SOFT CORAL branch — calm steady monitor shimmer + 'ECT · under anesthesia' */}
+      {ectIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 526,
+            top: 252,
+            width: 422,
+            opacity: ectIn,
+            transform: `translateY(${lerp(10, 0, ectIn)}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 12,
+          }}
+        >
+          <div
+            style={{
+              width: 310,
+              height: 82,
+              borderRadius: 16,
+              backgroundColor: "rgba(17, 26, 43, 0.90)",
+              border: `2.5px solid ${CORAL}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              boxShadow: "0 10px 26px rgba(251, 113, 133, 0.20)",
+            }}
+          >
+            <MonitorEegTrace
+              width={286}
+              height={68}
+              timeSec={sec}
+              seizureEnvelope={0.14}
+              baseColor={CORAL}
+              activeColor={CORAL}
+              showGrid={true}
+              strokeWidth={3}
+            />
+          </div>
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.15,
+              textShadow: "0 3px 14px rgba(0, 0, 0, 0.65)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            ECT · under anesthesia
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move (4b): Right CALM TEAL branch — slow expanding schematic magnetic-field ripple + 'Repetitive TMS · while awake' */}
+      {tmsIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 972,
+            top: 252,
+            width: 456,
+            opacity: tmsIn,
+            transform: `translateY(${lerp(10, 0, tmsIn)}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 12,
+          }}
+        >
+          <div
+            style={{
+              width: 310,
+              height: 82,
+              borderRadius: 16,
+              backgroundColor: "rgba(17, 26, 43, 0.90)",
+              border: `2.5px solid ${TEAL}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              boxShadow: "0 10px 26px rgba(45, 212, 191, 0.20)",
+            }}
+          >
+            <SchematicMagneticRipple
+              width={286}
+              height={74}
+              timeSec={Math.max(0, sec - tmsBranchF / fps)}
+              maxRadius={34}
+              showCoilIcon={true}
+            />
+          </div>
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.15,
+              textShadow: "0 3px 14px rgba(0, 0, 0, 0.65)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Repetitive TMS · while awake
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s04_stimulation_tradeoffs (58.65 s + 0.5 s hold = 59.15 s)
+// Two Full Drawn Clinic Options Start to Finish for the Same Adult (col2_patient_b):
+// - PART A (0.0..29.1 s): ect_visit_asleep.png (left two-thirds) with live EEG trace
+//   animated directly inside the bedside monitor bezel (x=964..1198, y=194..364),
+//   step cues, reserved upper-right heading 'Electroconvulsive therapy (ECT)',
+//   pulsing 'Anesthesia risks' dot, separate temporary-haze 'Short-term memory trouble'
+//   cue, and distinct personal-memory timeline strip with bracketed gap.
+// - PART B (29.1..59.15 s): tms_visit_awake.png (left two-thirds) with slow expanding
+//   CALM TEAL schematic magnetic-field ripple radiating from the figure-8 coil
+//   (cx=706, cy=258), reserved upper-right heading 'Repetitive transcranial magnetic
+//   stimulation (TMS)', moving daily-continuity arc, SOFT CORAL 'Seizures: rare risk'
+//   dot, and unnumbered continuing 'Example weekday schedule' calendar with 1 s hold.
+// =============================================================================
+const s04_stimulation_tradeoffs: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  // Part A cues (ECT visit)
+  const unconsciousF = at("unconscious");
+  const muscleF = at("muscle relaxant");
+  const stimF = at("electrical stimulation");
+  const seizureEndF = at("seizure", { end: true });
+  const ectNameF = at("electroconvulsive");
+  const anesthesiaRisksF = at("anesthesia risks");
+  const shortTermF = at("short");
+  const minorityF = at("minority");
+
+  // Part B cues (Repetitive TMS visit)
+  const otherOptionF = at("Now picture");
+  const awakeF = at("awake");
+  const coilF = at("scalp coil");
+  const tmsNameF = at("repetitive");
+  const normalRoutineF = at("normal routine");
+  const rareSeizureF = at("Seizures");
+  const weekdayStartF = at("Yet", { offsetSec: 0.45 });
+
+  const sec = frame / fps;
+
+  // Clean cross-dissolve between Part A (ECT) and Part B (TMS)
+  const partAOpacity = fadeOut(frame, otherOptionF - 2, 12);
+  const partBOpacity = fadeIn(frame, otherOptionF, 12);
+
+  // Part A live monitor seizure envelope: rises smoothly on stimulation, cycles briefly, settles back to baseline
+  const seizureRise = easeOutCubic(progress(frame, stimF, 24));
+  const seizureSettle = 1 - easeInOutCubic(progress(frame, seizureEndF + 4, 32));
+  const seizureEnv = clamp(seizureRise * seizureSettle);
+
+  // Part A right-column beats
+  const stepsOut = fadeOut(frame, anesthesiaRisksF - 6, 8);
+  const unconsciousIn = fadeIn(frame, unconsciousF, 10) * stepsOut;
+  const muscleIn = fadeIn(frame, muscleF, 10) * stepsOut;
+  const seizureLabelIn = fadeIn(frame, stimF + 6, 10) * stepsOut;
+  const ectHeadingIn = fadeIn(frame, ectNameF, 12);
+
+  const risksIn = fadeIn(frame, anesthesiaRisksF, 10);
+  const tempHazeIn = fadeIn(frame, shortTermF, 10) * fadeOut(frame, minorityF - 4, 8);
+  const timelineIn = fadeIn(frame, minorityF, 10);
+  const riskDotPulse = Math.sin(Math.max(0, sec - anesthesiaRisksF / fps) * 4.2) * 0.5 + 0.5;
+
+  // Part B right-column beats
+  const awakeOut = fadeOut(frame, normalRoutineF - 6, 8);
+  const awakeIn = fadeIn(frame, awakeF, 10) * awakeOut;
+  const rippleIn = fadeIn(frame, coilF, 14);
+  const tmsHeadingIn = fadeIn(frame, tmsNameF, 12);
+
+  const routineIn = easeOutCubic(progress(frame, normalRoutineF, 22));
+  const rareSeizureIn = fadeIn(frame, rareSeizureF, 10);
+  const calendarIn = easeOutCubic(progress(frame, weekdayStartF, 68));
+  const activeWeekCell =
+    frame >= weekdayStartF + 48 ? Math.floor(((frame - weekdayStartF) / 8) % 20) : -1;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* ================================================================= */}
+      {/* PART A — ONE OPTION: DRAWN ECT VISIT (ect_visit_asleep.png)       */}
+      {/* ================================================================= */}
+      {partAOpacity > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: partAOpacity }}>
+          <Illustration
+            poses={[{ src: "ect_visit_asleep.png", atFrame: 0 }]}
+            fullBleed
+            pushIn={0}
+          />
+
+          {/* Live animated baseline -> brief controlled SOFT CORAL EEG seizure wave directly inside the monitor bezel */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 966,
+              top: 198,
+              width: 228,
+              height: 162,
+              borderRadius: 6,
+              overflow: "hidden",
+              pointerEvents: "none",
+            }}
+          >
+            <MonitorEegTrace
+              width={228}
+              height={162}
+              timeSec={sec}
+              seizureEnvelope={seizureEnv}
+              baseColor="rgba(226, 232, 240, 0.82)"
+              activeColor={CORAL}
+              showGrid={true}
+              strokeWidth={3.2}
+            />
+          </div>
+
+          {/* Right-third deep-slate teaching column (x=1300..1820, clear of top-right 110x110 Hex mark) */}
+          {/* Fixed-height reserved upper-right heading slot so nothing shifts vertically when heading arrives */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1300,
+              top: 120,
+              width: 520,
+              height: 158,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "flex-start",
+              boxSizing: "border-box",
+            }}
+          >
+            {ectHeadingIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: ectHeadingIn,
+                  transform: `translateY(${lerp(8, 0, ectHeadingIn)}px)`,
+                }}
+              >
+                <div
+                  style={{
+                    width: 84,
+                    height: 6,
+                    borderRadius: 3,
+                    backgroundColor: CORAL,
+                    marginBottom: 14,
+                  }}
+                />
+                <div
+                  style={{
+                    fontSize: 44,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    lineHeight: 1.14,
+                  }}
+                >
+                  Electroconvulsive therapy (ECT)
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Moves (1)-(2): Calm procedure sequence on right slate (fades cleanly before risks/memory cues) */}
+          {stepsOut > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1300,
+                top: 314,
+                width: 520,
+                display: "flex",
+                flexDirection: "column",
+                gap: 32,
+                opacity: stepsOut,
+              }}
+            >
+              {unconsciousIn > 0.005 ? (
+                <div
+                  style={{
+                    opacity: unconsciousIn,
+                    transform: `translateY(${lerp(10, 0, unconsciousIn)}px)`,
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: 16,
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 14,
+                      height: 14,
+                      borderRadius: 999,
+                      backgroundColor: WHITE,
+                      marginTop: 15,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <div
+                    style={{
+                      fontSize: 38,
+                      fontWeight: FONT.weight.semibold,
+                      color: WHITE,
+                      lineHeight: 1.24,
+                    }}
+                  >
+                    General anesthesia · unconscious
+                  </div>
+                </div>
+              ) : null}
+
+              {muscleIn > 0.005 ? (
+                <div
+                  style={{
+                    opacity: muscleIn,
+                    transform: `translateY(${lerp(10, 0, muscleIn)}px)`,
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: 16,
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 14,
+                      height: 14,
+                      borderRadius: 999,
+                      backgroundColor: WHITE,
+                      marginTop: 15,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <div
+                    style={{
+                      fontSize: 38,
+                      fontWeight: FONT.weight.semibold,
+                      color: WHITE,
+                      lineHeight: 1.24,
+                    }}
+                  >
+                    Muscle relaxant limits movement
+                  </div>
+                </div>
+              ) : null}
+
+              {seizureLabelIn > 0.005 ? (
+                <div
+                  style={{
+                    opacity: seizureLabelIn,
+                    transform: `translateY(${lerp(10, 0, seizureLabelIn)}px)`,
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: 16,
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 16,
+                      height: 16,
+                      borderRadius: 999,
+                      backgroundColor: CORAL,
+                      boxShadow: `0 0 18px ${CORAL}`,
+                      marginTop: 14,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <div
+                    style={{
+                      fontSize: 38,
+                      fontWeight: FONT.weight.bold,
+                      color: CORAL,
+                      lineHeight: 1.24,
+                    }}
+                  >
+                    Brief, monitored seizure
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* Move (4a): Pulsing SOFT CORAL anesthesia-monitor dot labeled 'Anesthesia risks' */}
+          {risksIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1300,
+                top: 326,
+                width: 520,
+                opacity: risksIn,
+                transform: `translateY(${lerp(10, 0, risksIn)}px)`,
+                display: "flex",
+                alignItems: "center",
+                gap: 20,
+                padding: "18px 24px",
+                borderRadius: 16,
+                backgroundColor: "rgba(29, 42, 64, 0.72)",
+                border: `2.5px solid ${CORAL}`,
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 999,
+                  backgroundColor: CORAL,
+                  boxShadow: `0 0 ${Math.round(10 + 18 * riskDotPulse)}px ${CORAL}`,
+                  transform: `scale(${lerp(0.92, 1.15, riskDotPulse)})`,
+                  flexShrink: 0,
+                }}
+              />
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.18,
+                }}
+              >
+                Anesthesia risks
+              </div>
+            </div>
+          ) : null}
+
+          {/* Move (4b): Separate compact temporary-haze cue exclusively for 'Short-term memory trouble' */}
+          {tempHazeIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1300,
+                top: 472,
+                width: 520,
+                opacity: tempHazeIn,
+                transform: `translateY(${lerp(10, 0, tempHazeIn)}px)`,
+                display: "flex",
+                flexDirection: "column",
+                gap: 16,
+                padding: "22px 24px",
+                borderRadius: 18,
+                backgroundColor: "rgba(17, 26, 43, 0.85)",
+                border: `2px solid ${BORDER_SUBTLE}`,
+                boxSizing: "border-box",
+              }}
+            >
+              <TemporaryHazeCue
+                width={472}
+                height={68}
+                timeSec={Math.max(0, sec - shortTermF / fps)}
+                revealT={tempHazeIn}
+              />
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.2,
+                }}
+              >
+                Short-term memory trouble
+              </div>
+            </div>
+          ) : null}
+
+          {/* Move (5): Distinct personal-memory timeline strip with one small bracketed blank gap */}
+          {timelineIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1300,
+                top: 472,
+                width: 520,
+                opacity: timelineIn,
+                transform: `translateY(${lerp(10, 0, timelineIn)}px)`,
+                display: "flex",
+                flexDirection: "column",
+                gap: 16,
+                padding: "22px 24px",
+                borderRadius: 18,
+                backgroundColor: "rgba(17, 26, 43, 0.88)",
+                border: `2.5px solid ${CORAL}`,
+                boxSizing: "border-box",
+              }}
+            >
+              <PersonalMemoryTimeline
+                width={472}
+                height={78}
+                revealT={timelineIn}
+                gapPulse={Math.sin(Math.max(0, sec - minorityF / fps) * 3.0) * 0.5 + 0.5}
+              />
+              <div
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.semibold,
+                  color: CORAL,
+                  lineHeight: 1.24,
+                }}
+              >
+                Lasting personal memory gaps (minority)
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* ================================================================= */}
+      {/* PART B — THE OTHER OPTION: DRAWN REPETITIVE TMS VISIT             */}
+      {/* ================================================================= */}
+      {partBOpacity > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: partBOpacity }}>
+          <Illustration
+            poses={[{ src: "tms_visit_awake.png", atFrame: 0 }]}
+            fullBleed
+            pushIn={0}
+          />
+
+          {/* Slow, continuous expanding CALM TEAL schematic magnetic-field ripple radiating smoothly from the figure-8 coil (cx=704, cy=258) */}
+          {rippleIn > 0.005 ? (
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              <defs>
+                {/* Soft feathered vertical fade so the magnetic field fades gently before his glasses/eyes (zero hard cutoff) */}
+                <linearGradient id="bt-col2-coil-fade" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="white" stopOpacity="1" />
+                  <stop offset="72%" stopColor="white" stopOpacity="1" />
+                  <stop offset="92%" stopColor="white" stopOpacity="0.22" />
+                  <stop offset="100%" stopColor="white" stopOpacity="0" />
+                </linearGradient>
+                <mask id="bt-col2-coil-mask">
+                  <rect x={556} y={120} width={296} height={194} fill="url(#bt-col2-coil-fade)" />
+                </mask>
+              </defs>
+              <g mask="url(#bt-col2-coil-mask)" opacity={rippleIn}>
+                {[0, 1, 2].map((idx) => {
+                  const t = Math.max(0, sec - coilF / fps);
+                  const phase = (t * 0.52 + idx / 3) % 1;
+                  const r = lerp(22, 114, easeOutCubic(phase));
+                  const alpha = Math.sin(phase * Math.PI) * 0.72;
+                  return (
+                    <circle
+                      key={idx}
+                      cx={704}
+                      cy={258}
+                      r={r}
+                      fill="none"
+                      stroke={TEAL}
+                      strokeWidth={lerp(4.4, 1.8, phase)}
+                      opacity={alpha}
+                    />
+                  );
+                })}
+                {/* Subtle calm highlight glow at coil center */}
+                <circle cx={704} cy={258} r={22} fill={TEAL} opacity={0.18} />
+              </g>
+            </svg>
+          ) : null}
+
+          {/* Fixed-height reserved upper-right heading slot (identical position/height as Part A; zero vertical shift) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1300,
+              top: 120,
+              width: 520,
+              height: 176,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "flex-start",
+              boxSizing: "border-box",
+            }}
+          >
+            {tmsHeadingIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: tmsHeadingIn,
+                  transform: `translateY(${lerp(8, 0, tmsHeadingIn)}px)`,
+                }}
+              >
+                <div
+                  style={{
+                    width: 84,
+                    height: 6,
+                    borderRadius: 3,
+                    backgroundColor: TEAL,
+                    marginBottom: 12,
+                  }}
+                />
+                <div
+                  style={{
+                    fontSize: 38,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    lineHeight: 1.16,
+                  }}
+                >
+                  Repetitive transcranial magnetic stimulation (TMS)
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Move (6a): 'Awake · no anesthesia' on open right slate (clears cleanly when routine arc arrives) */}
+          {awakeIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1300,
+                top: 326,
+                width: 520,
+                opacity: awakeIn,
+                transform: `translateY(${lerp(10, 0, awakeIn)}px)`,
+                display: "flex",
+                alignItems: "center",
+                gap: 16,
+              }}
+            >
+              <div
+                style={{
+                  width: 16,
+                  height: 16,
+                  borderRadius: 999,
+                  backgroundColor: TEAL,
+                  flexShrink: 0,
+                }}
+              />
+              <div
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.2,
+                }}
+              >
+                Awake · no anesthesia
+              </div>
+            </div>
+          ) : null}
+
+          {/* Move (8a): Smooth forward-moving CALM TEAL daily-continuity arc */}
+          {routineIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1300,
+                top: 304,
+                width: 520,
+                opacity: routineIn,
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+              }}
+            >
+              <DailyContinuityArc
+                width={520}
+                height={70}
+                revealT={routineIn}
+                timeSec={Math.max(0, sec - normalRoutineF / fps)}
+              />
+              <div
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.2,
+                }}
+              >
+                Most resume normal routines after a session
+              </div>
+            </div>
+          ) : null}
+
+          {/* Move (8b): Compact SOFT CORAL-bordered safety warning dot ('Seizures: rare risk'; never CALM TEAL) */}
+          {rareSeizureIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1300,
+                top: 494,
+                width: 520,
+                opacity: rareSeizureIn,
+                transform: `translateY(${lerp(8, 0, rareSeizureIn)}px)`,
+                display: "flex",
+                alignItems: "center",
+                gap: 16,
+                padding: "12px 22px",
+                borderRadius: 14,
+                backgroundColor: "rgba(29, 42, 64, 0.78)",
+                border: `2.5px solid ${CORAL}`,
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 999,
+                  backgroundColor: CORAL,
+                  boxShadow: `0 0 14px ${CORAL}`,
+                  flexShrink: 0,
+                }}
+              />
+              <div
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                }}
+              >
+                Seizures: rare risk
+              </div>
+            </div>
+          ) : null}
+
+          {/* Move (9): Concrete moving unnumbered 'Example weekday schedule' calendar with soft continuation fade */}
+          {calendarIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1300,
+                top: 590,
+                width: 520,
+                opacity: clamp(calendarIn * 2.4),
+                display: "flex",
+                flexDirection: "column",
+                gap: 14,
+              }}
+            >
+              <ExampleWeekdayCalendar
+                width={520}
+                rows={4}
+                revealT={calendarIn}
+                pulseIdx={activeWeekCell}
+                rowH={26}
+                rowGap={10}
+                idPrefix="s04-tms"
+              />
+              <div
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                  lineHeight: 1.15,
+                }}
+              >
+                Example weekday schedule
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Drawn Everyday Vignette Board for s05a_hold_setup, s05b_hold_silent, s06_hold_payoff
+// Simplified per FAULTS.md & CHANGES.md:
+// - ZERO stacked text cards, ZERO sliders, ZERO third constraints
+// - Enlarged drawn everyday scenes (patient_a_studying.png & patient_b_shift.png)
+// - ONLY TWO crisp short bullet cues directly beneath each drawing
+// - ZERO words from the two concern choices or treatment names in either person's area
+// =============================================================================
+interface VignetteHoldBoardProps {
+  showPersonA: number;
+  cueA1T: number;
+  cueA2T: number;
+  showPersonB: number;
+  cueB1T: number;
+  cueB2T: number;
+  dimOuterFrames?: number;
+  showQuestion: number;
+  showLeftTile: number;
+  showRightTile: number;
+  highlightAPrimary?: boolean;
+  highlightBPrimary?: boolean;
+  highlightCrossA?: boolean;
+  highlightCrossB?: boolean;
+  leftTileAccent?: string | null;
+  rightTileAccent?: string | null;
+  matchLineAT?: number;
+  matchLineBT?: number;
+  crossArcAT?: number;
+  crossArcBT?: number;
+  bothCaptionT?: number;
+  opacity?: number;
+}
+
+const VignetteHoldBoard: React.FC<VignetteHoldBoardProps> = ({
+  showPersonA,
+  cueA1T,
+  cueA2T,
+  showPersonB,
+  cueB1T,
+  cueB2T,
+  dimOuterFrames = 0,
+  showQuestion,
+  showLeftTile,
+  showRightTile,
+  highlightAPrimary = false,
+  highlightBPrimary = false,
+  highlightCrossA = false,
+  highlightCrossB = false,
+  leftTileAccent = null,
+  rightTileAccent = null,
+  matchLineAT = 0,
+  matchLineBT = 0,
+  crossArcAT = 0,
+  crossArcBT = 0,
+  bothCaptionT = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const frameBorderA = highlightAPrimary
+    ? CORAL
+    : dimOuterFrames > 0.1
+      ? "rgba(148, 163, 184, 0.30)"
+      : BORDER_SUBTLE;
+  const frameBorderB = highlightBPrimary
+    ? TEAL
+    : dimOuterFrames > 0.1
+      ? "rgba(148, 163, 184, 0.30)"
+      : BORDER_SUBTLE;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity }}>
+      {/* Slim top reference bar (left of top-right 110x110 Hex mark: x=96..1708) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 56,
+          width: 1612,
+          height: 58,
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr",
+          gap: 20,
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            borderRadius: 12,
+            backgroundColor: SURFACE,
+            border: "2px solid rgba(251, 113, 133, 0.50)",
+            borderLeft: `8px solid ${CORAL}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          ECT · anesthesia &amp; memory
+        </div>
+        <div
+          style={{
+            borderRadius: 12,
+            backgroundColor: SURFACE,
+            border: "2px solid rgba(45, 212, 191, 0.50)",
+            borderLeft: `8px solid ${TEAL}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          TMS · awake, weekday visits
+        </div>
+      </div>
+
+      {/* LEFT DRAWN VIGNETTE: Person A (enlarged patient_a_studying.png + ONLY 2 short bullet cues beneath) */}
+      {showPersonA > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 130,
+            width: 842,
+            height: 548,
+            opacity: showPersonA,
+            transform: `translateY(${lerp(10, 0, showPersonA)}px)`,
+            borderRadius: 22,
+            backgroundColor: "rgba(29, 42, 64, 0.68)",
+            border: `3px solid ${frameBorderA}`,
+            padding: "16px 22px 18px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Person A heading */}
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "flex-start",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+            }}
+          >
+            Person A
+          </div>
+
+          {/* Enlarged clean drawn studying scene (strictly clear of labels below) */}
+          <div style={{ position: "relative", width: 480, height: 310, flexShrink: 0 }}>
+            <Illustration
+              poses={[{ src: "patient_a_studying.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={480}
+              height={310}
+              initialScale={1.16}
+              pushInOrigin="50% 50%"
+              fit="contain"
+              objectPosition="center center"
+            />
+          </div>
+
+          {/* ONLY TWO crisp, spacious bullet cues directly beneath her drawing (ZERO stacked cards, ZERO sliders, ZERO choice keywords) */}
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+              paddingTop: 4,
+            }}
+          >
+            <div
+              style={{
+                opacity: cueA1T,
+                transform: `translateY(${lerp(8, 0, cueA1T)}px)`,
+                display: "flex",
+                alignItems: "center",
+                gap: 14,
+                padding: "6px 10px",
+                borderRadius: 10,
+                backgroundColor: highlightCrossA ? "rgba(248, 250, 252, 0.10)" : "transparent",
+              }}
+            >
+              <div
+                style={{
+                  width: 12,
+                  height: 12,
+                  borderRadius: 999,
+                  backgroundColor: highlightCrossA ? TEAL : WHITE,
+                  flexShrink: 0,
+                }}
+              />
+              <div
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.semibold,
+                  color: highlightCrossA ? TEAL : WHITE,
+                  lineHeight: 1.18,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Long drive across town
+              </div>
+            </div>
+
+            <div
+              style={{
+                opacity: cueA2T,
+                transform: `translateY(${lerp(8, 0, cueA2T)}px)`,
+                display: "flex",
+                alignItems: "center",
+                gap: 14,
+                padding: "6px 10px",
+                borderRadius: 10,
+                backgroundColor: highlightAPrimary ? CORAL_SOFT : "transparent",
+              }}
+            >
+              <div
+                style={{
+                  width: 12,
+                  height: 12,
+                  borderRadius: 999,
+                  backgroundColor: highlightAPrimary ? CORAL : WHITE,
+                  flexShrink: 0,
+                }}
+              />
+              <div
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.semibold,
+                  color: highlightAPrimary ? CORAL : WHITE,
+                  lineHeight: 1.18,
+                  letterSpacing: -0.35,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Licensing exam; reacted badly while put under
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* RIGHT DRAWN VIGNETTE: Person B (enlarged patient_b_shift.png + ONLY 2 short bullet cues beneath) */}
+      {showPersonB > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 982,
+            top: 130,
+            width: 842,
+            height: 548,
+            opacity: showPersonB,
+            transform: `translateY(${lerp(10, 0, showPersonB)}px)`,
+            borderRadius: 22,
+            backgroundColor: "rgba(29, 42, 64, 0.68)",
+            border: `3px solid ${frameBorderB}`,
+            padding: "16px 22px 18px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Person B heading */}
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "flex-start",
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.1,
+            }}
+          >
+            Person B
+          </div>
+
+          {/* Enlarged clean drawn workplace-shift scene (strictly clear of labels below) */}
+          <div style={{ position: "relative", width: 336, height: 310, flexShrink: 0 }}>
+            <Illustration
+              poses={[{ src: "patient_b_shift.png", atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={336}
+              height={310}
+              fit="contain"
+              objectPosition="center center"
+            />
+          </div>
+
+          {/* ONLY TWO crisp, spacious bullet cues directly beneath his drawing (ZERO stacked cards, ZERO sliders, ZERO choice keywords) */}
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+              paddingTop: 4,
+            }}
+          >
+            <div
+              style={{
+                opacity: cueB1T,
+                transform: `translateY(${lerp(8, 0, cueB1T)}px)`,
+                display: "flex",
+                alignItems: "center",
+                gap: 14,
+                padding: "6px 10px",
+                borderRadius: 10,
+                backgroundColor: highlightCrossB ? "rgba(248, 250, 252, 0.10)" : "transparent",
+              }}
+            >
+              <div
+                style={{
+                  width: 12,
+                  height: 12,
+                  borderRadius: 999,
+                  backgroundColor: highlightCrossB ? CORAL : WHITE,
+                  flexShrink: 0,
+                }}
+              />
+              <div
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.semibold,
+                  color: highlightCrossB ? CORAL : WHITE,
+                  lineHeight: 1.18,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Needs sharp focus at work
+              </div>
+            </div>
+
+            <div
+              style={{
+                opacity: cueB2T,
+                transform: `translateY(${lerp(8, 0, cueB2T)}px)`,
+                display: "flex",
+                alignItems: "center",
+                gap: 14,
+                padding: "6px 10px",
+                borderRadius: 10,
+                backgroundColor: highlightBPrimary ? TEAL_SOFT : "transparent",
+              }}
+            >
+              <div
+                style={{
+                  width: 12,
+                  height: 12,
+                  borderRadius: 999,
+                  backgroundColor: highlightBPrimary ? TEAL : WHITE,
+                  flexShrink: 0,
+                }}
+              />
+              <div
+                style={{
+                  fontSize: 36,
+                  fontWeight: FONT.weight.semibold,
+                  color: highlightBPrimary ? TEAL : WHITE,
+                  lineHeight: 1.18,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Fixed daytime shifts, no paid leave
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Animated SVG links (ONLY in s06 payoff; ZERO lines in s05a or s05b) */}
+      {matchLineAT > 0.01 || matchLineBT > 0.01 || crossArcAT > 0.01 || crossArcBT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Soft dotted cross-arc from Person A's drive -> Weekday clinic visits */}
+          {crossArcAT > 0.01 ? (
+            <path
+              d="M 660 678 Q 960 726 1252 768"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth="4.2"
+              strokeDasharray="10 10"
+              strokeLinecap="round"
+              opacity={crossArcAT * 0.78}
+            />
+          ) : null}
+
+          {/* Soft dotted cross-arc from Person B's focus -> Anesthesia and memory risks */}
+          {crossArcBT > 0.01 ? (
+            <path
+              d="M 1260 678 Q 960 726 668 768"
+              fill="none"
+              stroke={WHITE}
+              strokeWidth="4.2"
+              strokeDasharray="10 10"
+              strokeLinecap="round"
+              opacity={crossArcBT * 0.78}
+            />
+          ) : null}
+
+          {/* Person A primary link -> Anesthesia and memory risks (SOFT CORAL) */}
+          {matchLineAT > 0.01 ? (
+            <g opacity={matchLineAT}>
+              <line
+                x1={517}
+                y1={678}
+                x2={517}
+                y2={lerp(678, 754, matchLineAT)}
+                stroke={CORAL}
+                strokeWidth="7"
+                strokeLinecap="round"
+              />
+              {matchLineAT > 0.72 ? (
+                <polygon points="517,768 502,744 532,744" fill={CORAL} />
+              ) : null}
+            </g>
+          ) : null}
+
+          {/* Person B primary link -> Weekday clinic visits (CALM TEAL) */}
+          {matchLineBT > 0.01 ? (
+            <g opacity={matchLineBT}>
+              <line
+                x1={1403}
+                y1={678}
+                x2={1403}
+                y2={lerp(678, 754, matchLineBT)}
+                stroke={TEAL}
+                strokeWidth="7"
+                strokeLinecap="round"
+              />
+              {matchLineBT > 0.72 ? (
+                <polygon points="1403,768 1388,744 1418,744" fill={TEAL} />
+              ) : null}
+            </g>
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Centered CRISP WHITE question (fades cleanly before payoff links draw) */}
+      {showQuestion > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 360,
+            top: 696,
+            width: 1200,
+            opacity: showQuestion,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Which concern should each raise first?
+        </div>
+      ) : null}
+
+      {/* Two equal-sized neutral CRISP WHITE-bordered choice prompts */}
+      {showLeftTile > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 772,
+            width: 800,
+            height: 98,
+            opacity: showLeftTile,
+            transform: `translateY(${lerp(10, 0, showLeftTile)}px)`,
+            borderRadius: 18,
+            backgroundColor: leftTileAccent ? CORAL_SOFT : SURFACE_DEEP,
+            border: `3.5px solid ${leftTileAccent ?? WHITE}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow: leftTileAccent
+              ? "0 0 26px rgba(251, 113, 133, 0.35)"
+              : "0 8px 22px rgba(0, 0, 0, 0.28)",
+          }}
+        >
+          Anesthesia and memory risks
+        </div>
+      ) : null}
+
+      {showRightTile > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1008,
+            top: 772,
+            width: 800,
+            height: 98,
+            opacity: showRightTile,
+            transform: `translateY(${lerp(10, 0, showRightTile)}px)`,
+            borderRadius: 18,
+            backgroundColor: rightTileAccent ? TEAL_SOFT : SURFACE_DEEP,
+            border: `3.5px solid ${rightTileAccent ?? WHITE}`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow: rightTileAccent
+              ? "0 0 26px rgba(45, 212, 191, 0.35)"
+              : "0 8px 22px rgba(0, 0, 0, 0.28)",
+          }}
+        >
+          Weekday clinic visits
+        </div>
+      ) : null}
+
+      {/* Centered CRISP WHITE caption 'Both concerns worth discussing' in payoff move (3) */}
+      {bothCaptionT > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 580,
+            top: 900,
+            width: 760,
+            opacity: bothCaptionT,
+            transform: `translateY(${lerp(10, 0, bothCaptionT)}px)`,
+            borderRadius: 999,
+            backgroundColor: SURFACE_DEEP,
+            border: `2.5px solid ${WHITE}`,
+            padding: "12px 30px",
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          Both concerns worth discussing
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 3: s05a_hold_setup (31.60 s)
+// Two Clean Drawn Everyday Vignettes with Exactly Two Short Cues Each + Hold Prompt.
+// =============================================================================
+const s05a_hold_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const personAF = at("Person A");
+  const driveF = at("long drive");
+  const examF = at("licensing exam");
+  const personBF = at("Person B");
+  const focusF = at("sharp focus");
+  const shiftsF = at("fixed daytime shifts");
+  const neitherF = at("Neither case");
+  const leftTileF = at("Anesthesia");
+  const rightTileF = at("weekday clinic visits");
+
+  const ringPrimeIn = fadeIn(frame, rightTileF + 10, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <BoardGrid />
+
+      <VignetteHoldBoard
+        showPersonA={fadeIn(frame, personAF, 12)}
+        cueA1T={easeOutCubic(progress(frame, driveF, 12))}
+        cueA2T={easeOutCubic(progress(frame, examF, 12))}
+        showPersonB={fadeIn(frame, personBF, 12)}
+        cueB1T={easeOutCubic(progress(frame, focusF, 12))}
+        cueB2T={easeOutCubic(progress(frame, shiftsF, 12))}
+        dimOuterFrames={fadeIn(frame, neitherF, 10)}
+        showQuestion={fadeIn(frame, neitherF, 10)}
+        showLeftTile={fadeIn(frame, leftTileF, 10)}
+        showRightTile={fadeIn(frame, rightTileF, 10)}
+      />
+
+      {/* Primed unstarted, unnumbered CRISP WHITE circular countdown ring at bottom center */}
+      {ringPrimeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 916,
+            top: 896,
+            width: 88,
+            height: 88,
+            opacity: ringPrimeIn * 0.9,
+          }}
+        >
+          <svg width={88} height={88} viewBox="0 0 88 88">
+            <circle
+              cx={44}
+              cy={44}
+              r={36}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.28)"
+              strokeWidth={7}
+            />
+          </svg>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s05b_hold_silent (8.00 s SILENT — WITH visible unnumbered countdown ring)
+// Holds drawn vignettes with ONLY two short cues each, question, and neutral choices steady.
+// =============================================================================
+const s05b_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <BoardGrid />
+
+      <VignetteHoldBoard
+        showPersonA={1}
+        cueA1T={1}
+        cueA2T={1}
+        showPersonB={1}
+        cueB1T={1}
+        cueB2T={1}
+        dimOuterFrames={1}
+        showQuestion={1}
+        showLeftTile={1}
+        showRightTile={1}
+      />
+
+      {/* Smooth 8.0-second unnumbered CRISP WHITE circular countdown ring */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={916}
+        y={896}
+        size={88}
+        strokeWidth={7}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.26)"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s06_hold_payoff (29.225 s)
+// Conditional Weighing Reveal -> Dissolve into clinic_consultation_room.png with
+// clinician_seated.png beside 'What matters most in your daily routine?' and
+// quiet MUTED SLATE 'Educational case, not medical advice'.
+// =============================================================================
+const s06_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const matchAF = at("person A");
+  const matchBF = at("person B");
+  const driveCrossF = at("drive");
+  const workCrossF = at("work");
+  const worthDiscussingF = at("worth discussing");
+  const clinicianF = at("Next, the clinician asks");
+  const mattersF = at("What matters most");
+  const eduNoteF = at("educational");
+
+  const boardFadeOut = fadeOut(frame, clinicianF - 4, 14);
+  const consultPhaseIn = fadeIn(frame, clinicianF + 4, 14);
+
+  const matchLineAT = easeOutCubic(progress(frame, matchAF, 16));
+  const matchLineBT = easeOutCubic(progress(frame, matchBF, 16));
+  const crossArcAT = easeOutCubic(progress(frame, driveCrossF, 16));
+  const crossArcBT = easeOutCubic(progress(frame, workCrossF, 16));
+  const bothCaptionT = fadeIn(frame, worthDiscussingF, 10);
+  const questionHide = fadeOut(frame, 0, 8);
+
+  const speechIn = fadeIn(frame, mattersF, 12);
+  const eduNoteIn = fadeIn(frame, eduNoteF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <BoardGrid opacity={0.36 * boardFadeOut} />
+
+      {/* Moves (1)-(3): Animated links & dotted cross-arcs on shared drawn vignette board */}
+      <VignetteHoldBoard
+        showPersonA={1}
+        cueA1T={1}
+        cueA2T={1}
+        showPersonB={1}
+        cueB1T={1}
+        cueB2T={1}
+        dimOuterFrames={0}
+        showQuestion={questionHide}
+        showLeftTile={1}
+        showRightTile={1}
+        highlightAPrimary={frame >= matchAF}
+        highlightBPrimary={frame >= matchBF}
+        highlightCrossA={frame >= driveCrossF}
+        highlightCrossB={frame >= workCrossF}
+        leftTileAccent={frame >= matchAF ? CORAL : null}
+        rightTileAccent={frame >= matchBF ? TEAL : null}
+        matchLineAT={matchLineAT}
+        matchLineBT={matchLineBT}
+        crossArcAT={crossArcAT}
+        crossArcBT={crossArcBT}
+        bothCaptionT={bothCaptionT}
+        opacity={boardFadeOut}
+      />
+
+      {/* Move (4): Smooth dissolve back into clinic_consultation_room.png + clinician_seated.png */}
+      {consultPhaseIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: consultPhaseIn }}>
+          <ClinicBackdrop pushIn={0.012} pushInOrigin="30% 60%" />
+
+          {/* Drawn seated clinician leaning forward attentively on left (clear of oak console at x=518) */}
+          <Illustration
+            poses={[{ src: "clinician_seated.png", atFrame: 0 }]}
+            x={96}
+            y={254}
+            width={412}
+            height={720}
+            fit="contain"
+            objectPosition="center bottom"
+          />
+
+          {/* Clean SKY BLUE speech cue on right */}
+          {speechIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 684,
+                top: 292,
+                width: 1110,
+                opacity: speechIn,
+                transform: `translateY(${lerp(12, 0, speechIn)}px)`,
+                borderRadius: 24,
+                backgroundColor: "rgba(29, 42, 64, 0.94)",
+                backgroundImage: `linear-gradient(135deg, ${SKY_SOFT} 0%, rgba(56, 189, 248, 0.04) 100%)`,
+                border: `4px solid ${SKY}`,
+                padding: "46px 52px",
+                boxSizing: "border-box",
+                boxShadow: "0 18px 46px rgba(0, 0, 0, 0.42)",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 52,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.22,
+                }}
+              >
+                What matters most in your daily routine?
+              </div>
+            </div>
+          ) : null}
+
+          {/* Quiet MUTED SLATE educational note below */}
+          {eduNoteIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 684,
+                top: 576,
+                width: 1110,
+                opacity: eduNoteIn,
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+              }}
+            >
+              Educational case, not medical advice
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s09_closing_answer (23.20 s)
+// Drawn Seated Consultation with Moving ECT and TMS Visual Callbacks:
+// - clinic_consultation_room.png with clinician_seated.png (left) and
+//   patient_b_seated.png (right) beneath 'What does each ask?'
+// - Upper left: live ECT callback (steady SOFT CORAL anesthesia-monitor trace +
+//   miniature personal-memory timeline with gap), labeled 'ECT · anesthesia & memory risks'
+// - Upper right (equal height & weight): live repetitive TMS callback (slow continuous
+//   CALM TEAL schematic magnetic-field ripple + miniature continuing example weekday
+//   visit strip + tiny SOFT CORAL 'Rare seizure risk' dot on the seizure sentence),
+//   labeled 'Repetitive TMS · awake, usual weekday visits'
+// - Converging SKY BLUE consultation arcs into 'How the research applies'
+// =============================================================================
+const s09_closing_answer: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const ectF = at("ECT");
+  const memoryRisksF = at("memory risks");
+  const tmsF = at("repetitive");
+  const weekdaysF = at("weekdays");
+  const rareSeizureF = at("rare risk");
+  const clinicianF = at("clinician");
+  const researchAppliesF = at("how");
+
+  const sec = frame / fps;
+
+  const ectCallbackIn = fadeIn(frame, ectF, 12);
+  const ectTimelineIn = fadeIn(frame, memoryRisksF, 10);
+
+  const tmsCallbackIn = fadeIn(frame, tmsF, 12);
+  const tmsCalendarIn = easeOutCubic(progress(frame, weekdaysF, 26));
+  const rareSeizureIn = fadeIn(frame, rareSeizureF, 10);
+  const activeWeekCell =
+    frame >= weekdaysF + 24 ? Math.floor(((frame - weekdaysF) / 9) % 15) : -1;
+
+  const arcsT = easeInOutCubic(progress(frame, clinicianF, 28));
+  const researchCueIn = fadeIn(frame, researchAppliesF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ClinicBackdrop pushIn={0.01} pushInOrigin="50% 65%" />
+
+      {/* Centered opening question return (clear of top-right 110x110 Hex mark) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 360,
+          top: 56,
+          width: 1200,
+          textAlign: "center",
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.14,
+          textShadow: "0 4px 18px rgba(0, 0, 0, 0.48)",
+        }}
+      >
+        What does each ask?
+      </div>
+
+      {/* Seated clinician (left) and seated patient (right) calmly in conversation (clear of oak console) */}
+      <Illustration
+        poses={[{ src: "clinician_seated.png", atFrame: 0 }]}
+        x={104}
+        y={462}
+        width={392}
+        height={554}
+        fit="contain"
+        objectPosition="center bottom"
+      />
+      <Illustration
+        poses={[{ src: "patient_b_seated.png", atFrame: 0 }]}
+        x={1424}
+        y={462}
+        width={392}
+        height={554}
+        fit="contain"
+        objectPosition="center bottom"
+      />
+
+      {/* Converging SKY BLUE consultation arcs from both visual callbacks down to the shared space between clinician & adult */}
+      {arcsT > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Left arc from ECT callback bottom into shared space */}
+          <path
+            d="M 548 446 C 548 548, 614 612, 694 612"
+            fill="none"
+            stroke={SKY}
+            strokeWidth="5.5"
+            strokeLinecap="round"
+            strokeDasharray="340"
+            strokeDashoffset={lerp(340, 0, arcsT)}
+            opacity={0.92}
+          />
+          <circle cx={548} cy={446} r={7} fill={SKY} opacity={arcsT} />
+
+          {/* Right arc from Repetitive TMS callback bottom into shared space */}
+          <path
+            d="M 1372 446 C 1372 548, 1306 612, 1226 612"
+            fill="none"
+            stroke={SKY}
+            strokeWidth="5.5"
+            strokeLinecap="round"
+            strokeDasharray="340"
+            strokeDashoffset={lerp(340, 0, arcsT)}
+            opacity={0.92}
+          />
+          <circle cx={1372} cy={446} r={7} fill={SKY} opacity={arcsT} />
+        </svg>
+      ) : null}
+
+      {/* Upper-left live ECT callback visual (equal height & weight to right TMS callback) */}
+      {ectCallbackIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 108,
+            top: 132,
+            width: 806,
+            height: 314,
+            opacity: ectCallbackIn,
+            transform: `translateY(${lerp(10, 0, ectCallbackIn)}px)`,
+            borderRadius: 20,
+            backgroundColor: "rgba(17, 26, 43, 0.90)",
+            border: `3px solid ${CORAL}`,
+            padding: "20px 26px 18px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          {/* Live ECT instruments row: steady SOFT CORAL monitor trace + miniature personal-memory timeline with gap */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gap: 20,
+              alignItems: "center",
+              height: 196,
+            }}
+          >
+            <div
+              style={{
+                borderRadius: 14,
+                backgroundColor: "rgba(22, 32, 50, 0.90)",
+                border: "2px solid rgba(251, 113, 133, 0.35)",
+                height: 156,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "8px 10px",
+                boxSizing: "border-box",
+              }}
+            >
+              <MonitorEegTrace
+                width={338}
+                height={132}
+                timeSec={sec}
+                seizureEnvelope={0.22}
+                baseColor={CORAL}
+                activeColor={CORAL}
+                showGrid={true}
+                strokeWidth={3}
+              />
+            </div>
+
+            <div
+              style={{
+                borderRadius: 14,
+                backgroundColor: "rgba(22, 32, 50, 0.90)",
+                border: "2px solid rgba(251, 113, 133, 0.35)",
+                height: 156,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "8px 10px",
+                boxSizing: "border-box",
+                opacity: ectTimelineIn > 0.005 ? 1 : 0.25,
+              }}
+            >
+              {ectTimelineIn > 0.005 ? (
+                <PersonalMemoryTimeline
+                  width={338}
+                  height={116}
+                  revealT={ectTimelineIn}
+                  gapPulse={Math.sin(sec * 2.8) * 0.5 + 0.5}
+                />
+              ) : null}
+            </div>
+          </div>
+
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.14,
+              whiteSpace: "nowrap",
+            }}
+          >
+            ECT · anesthesia &amp; memory risks
+          </div>
+        </div>
+      ) : null}
+
+      {/* Upper-right live Repetitive TMS callback visual (equal height & weight; top=132 clear of Hex mark) */}
+      {tmsCallbackIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1006,
+            top: 132,
+            width: 806,
+            height: 314,
+            opacity: tmsCallbackIn,
+            transform: `translateY(${lerp(10, 0, tmsCallbackIn)}px)`,
+            borderRadius: 20,
+            backgroundColor: "rgba(17, 26, 43, 0.90)",
+            border: `3px solid ${TEAL}`,
+            padding: "20px 24px 18px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.36)",
+          }}
+        >
+          {/* Live TMS instruments row: slow schematic magnetic-field ripple (+ rare seizure dot on cue) + miniature continuing weekday calendar */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1.12fr 0.88fr",
+              gap: 18,
+              alignItems: "center",
+              height: 196,
+            }}
+          >
+            <div
+              style={{
+                borderRadius: 14,
+                backgroundColor: "rgba(22, 32, 50, 0.90)",
+                border: "2px solid rgba(45, 212, 191, 0.35)",
+                height: 168,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+                padding: "8px 12px",
+                boxSizing: "border-box",
+              }}
+            >
+              <SchematicMagneticRipple
+                width={340}
+                height={96}
+                timeSec={Math.max(0, sec - tmsF / fps)}
+                maxRadius={42}
+                showCoilIcon={true}
+              />
+              <div
+                style={{
+                  height: 44,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                {rareSeizureIn > 0.005 ? (
+                  <div
+                    style={{
+                      opacity: rareSeizureIn,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 10,
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 14,
+                        height: 14,
+                        borderRadius: 999,
+                        backgroundColor: CORAL,
+                        boxShadow: `0 0 12px ${CORAL}`,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div
+                      style={{
+                        fontSize: 36,
+                        fontWeight: FONT.weight.bold,
+                        color: CORAL,
+                        lineHeight: 1.05,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      Rare seizure risk
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                height: 168,
+              }}
+            >
+              {tmsCalendarIn > 0.005 ? (
+                <ExampleWeekdayCalendar
+                  width={318}
+                  rows={3}
+                  revealT={tmsCalendarIn}
+                  pulseIdx={activeWeekCell}
+                  rowH={24}
+                  rowGap={8}
+                  idPrefix="s09-tms"
+                />
+              ) : null}
+            </div>
+          </div>
+
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              textAlign: "center",
+              lineHeight: 1.14,
+              letterSpacing: -0.4,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Repetitive TMS · awake, usual weekday visits
+          </div>
+        </div>
+      ) : null}
+
+      {/* Calm centered SKY BLUE cue 'How the research applies' directly between clinician and adult */}
+      {researchCueIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 694,
+            top: 560,
+            width: 532,
+            opacity: researchCueIn,
+            transform: `scale(${lerp(0.94, 1, researchCueIn)})`,
+            borderRadius: 20,
+            backgroundColor: "rgba(17, 26, 43, 0.94)",
+            backgroundImage: `linear-gradient(0deg, ${SKY_SOFT}, ${SKY_SOFT})`,
+            border: `3.5px solid ${SKY}`,
+            padding: "20px 28px",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.16,
+            boxSizing: "border-box",
+            boxShadow: "0 16px 42px rgba(0, 0, 0, 0.44), 0 0 28px rgba(56, 189, 248, 0.22)",
+          }}
+        >
+          How the research applies
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s10_end_card (9.00 s SILENT)
+// Shared STEMhop EndCard on #162032: 3.0 s take-home line alone, then 6.0 s
+// 4-rung strip verbatim from ladder.json with 'College (this level)' in CALM TEAL
+// + engine-added Hex on 'this level' + engine-added 'STEMhop stemhop.com' below.
+// =============================================================================
+const s10_end_card: React.FC = () => {
+  const { timeline } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        ladder={timeline.ladder}
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={48}
+        headlineMaxWidth={1360}
+        initialHeadlineY={405}
+        stripTop={238}
+        hereBadge={false}
+        hereFontSize={38}
+        otherFontSize={36}
+        otherRowOpacity={0.78}
+        otherLabelMuted={true}
+        rowPadding="18px 34px 18px 38px"
+        rowGap={16}
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_opening_question_topic,
+  s04_stimulation_tradeoffs,
+  s05a_hold_setup,
+  s05b_hold_silent,
+  s06_hold_payoff,
+  s09_closing_answer,
+  s10_end_card,
+};

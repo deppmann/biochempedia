@@ -1,0 +1,380 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, Illustration, SceneFrame, useScene, type SceneMap,
+  easeInOutCubic, fadeIn, fadeOut, lerp, progress,
+} from "../../engine/src";
+
+const white = "#F8FAFC", teal = "#2EC4B6", blue = "#60A5FA";
+const green = "#22C55E", gold = "#F59E0B", coral = "#F87171";
+const muted = COLORS.inkMuted, dark = COLORS.bgDeep;
+const move = (f: number, start: number, length: number) => easeInOutCubic(progress(f, start, length));
+const pulse = (f: number, start: number, length: number) => Math.sin(Math.PI * progress(f, start, length));
+const box = (x: number, y: number, width: number, height: number): React.CSSProperties =>
+  ({position: "absolute", left: x - width / 2, top: y - height / 2, width, height, boxSizing: "border-box"});
+
+type LabelProps = { children?: React.ReactNode;
+  x: number; y: number; size: number; color?: string; alpha?: number; weight?: number;
+};
+const Label: React.FC<LabelProps> = ({x, y, size, color = white, alpha = 1, weight = 700, children}) =>
+  alpha > 0.001 ? <div data-safe-check="true" style={{
+    position: "absolute", left: x, top: y, transform: "translate(-50%, -50%)",
+    whiteSpace: "nowrap", textAlign: "center", fontSize: size, lineHeight: 1.13,
+    color, fontWeight: weight, opacity: alpha,
+  }}>{children}</div> : null;
+
+const Schematic = () => <Label x={1716} y={990} size={38} weight={500} color={muted}>schematic</Label>;
+const Canvas: React.FC<{children?: React.ReactNode}> = ({children}) =>
+  <svg width={1920} height={1080} style={{position:"absolute", inset:0}} fill="none"
+    strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+
+const Note: React.FC<{x:number; y:number; size:number; alpha?:number; light?:number}> =
+  ({x,y,size,alpha=1,light=1}) => (
+    <svg viewBox="0 0 240 240" style={{...box(x,y,size,size), opacity:alpha, overflow:"visible",
+      filter:"drop-shadow(0 0 "+ (light * 16) +"px #F59E0B4D)"}} fill={gold}>
+      <path d="M57 58 Q57 51 65 49 L202 17 Q214 14 214 26 V165 H194 V66 L77 94 V197 H57 Z"/>
+      <ellipse cx="44" cy="197" rx="35" ry="25" transform="rotate(-24 44 197)"/>
+      <ellipse cx="181" cy="166" rx="35" ry="25" transform="rotate(-24 181 166)"/>
+    </svg>
+  );
+
+const keypad = ["5","2","1","4"];
+const Key: React.FC<{digit:string; x:number; y:number; angle:number; alpha:number}> =
+  ({digit,x,y,angle,alpha}) => <div style={{
+    ...box(x,y,88,100), transform:"rotate("+angle+"deg)", opacity:alpha, borderRadius:18,
+    background:blue, boxShadow:"inset 0 -6px #17253430",
+  }}><Label x={44} y={47} size={70} color={dark}>{digit}</Label></div>;
+
+const Locker = () => <Illustration poses={[{src:"student_locker.png"}]} fullBleed x={172} />;
+const Question: React.FC<{alpha?:number}> = ({alpha}) =>
+  <Label x={1360} y={428} size={59} weight={600} alpha={alpha}>What can you do so it lasts?</Label>;
+
+const s01_hook_question = () => {
+  const {frame:f, at} = useScene();
+  const code = at("locker code"), vanish = at("fade"), song = at("song chorus");
+  const ask = at("What can you do"), settle = move(f,ask,23);
+  return <SceneFrame>
+    <Locker/>
+    {keypad.map((digit,i) => {
+      const delay = (3-i)*6, start = code+delay;
+      const t = progress(f,start,50);
+      return <Key key={digit} digit={digit} x={682+t*(814+65*i)}
+        y={540-t*(155+i*54)-56*Math.sin(Math.PI*t)}
+        angle={t*(i*13-22)} alpha={fadeIn(f,start,5)*fadeOut(f,vanish+delay,26)}/>;
+    })}
+    <Note x={1360} y={lerp(464,673,settle)} size={lerp(438,325,settle)} alpha={fadeIn(f,song,18)}/>
+    <Label x={1360} y={lerp(759,895,settle)} size={58} alpha={fadeIn(f,at("chorus"),14)}>song chorus</Label>
+    <Question alpha={fadeIn(f,ask+8,16)}/>
+  </SceneFrame>;
+};
+
+const s02_topic_encoding = () => {
+  const {frame:f, at} = useScene();
+  const title = at("encoding"), glow = pulse(f,at("incoming information"),at("store")-at("incoming information"));
+  return <SceneFrame>
+    <Locker/>
+    <Label x={1360} y={193} size={179} alpha={fadeIn(f,title,12)}>Encoding</Label>
+    <div style={{...box(1360,328,776*move(f,title,21),10+6*glow),background:teal,borderRadius:10,
+      opacity:0.86+0.14*glow}}/>
+    <Question/>
+    <Note x={1360} y={673} size={325}/>
+    <Label x={1360} y={895} size={58}>song chorus</Label>
+  </SceneFrame>;
+};
+
+// Only loose letters keep the study row's uniform spacing.
+const groups = ["OMG","LOL","BFF","IDK"];
+const letters = groups.join("").split("");
+const looseX = (i:number) => 960 + (i-5.5)*140;
+const groupX = (i:number) => 960 + (i-1.5)*436;
+// Release the fixed widths as the pieces meet, then typeset each word as one run.
+const groupedText = (word:string, spacing:number) => spacing === 0 ? word :
+  word.split("").map((letter,i) => <span key={i} style={{display:"inline-block", minWidth:spacing}}>{letter}</span>);
+const Cover: React.FC<{lift?:number}> = ({lift=0}) =>
+  <div style={{...box(960,540-lift*235,1712,232),borderRadius:26,background:"#414C5E",
+    border:"3px solid #58667A",opacity:1-lift*lift}}/>;
+const Timer = () => <CountdownRing x={1684} y={84} size={128} strokeWidth={10} color={white} opacity={1} direction="drain"/>;
+const Recall: React.FC<{alpha?:number}> = ({alpha}) =>
+  <Label x={960} y={304} size={90} alpha={alpha}>Say them in order</Label>;
+
+// The standing override reserves the ring for the two silent holds only.
+const s03_letters_prompt = () => <SceneFrame><Cover/></SceneFrame>;
+const s04_letters_study_hold = () => <SceneFrame>
+  {letters.map((letter,i) => <Label key={i} x={looseX(i)} y={540} size={134}>{letter}</Label>)}
+  <Timer/>
+</SceneFrame>;
+const s05_cover_prompt = () => {
+  const {frame,at} = useScene();
+  return <SceneFrame><Cover/><Recall alpha={fadeIn(frame,at("say them back"),12)}/></SceneFrame>;
+};
+const s06_recall_hold = () => <SceneFrame><Cover/><Recall/><Timer/></SceneFrame>;
+
+const s07_reveal_payoff = () => {
+  const {frame:f,at} = useScene();
+  const lift = move(f,0,17), gather = move(f,at("four texting"),34);
+  const spoken = [at("OMG"),at("LOL"),at("BFF"),at("IDK")];
+  const bracket = at("four groups"), compare = move(f,at("If you did"),24);
+  const loose = fadeIn(f,at("twelve separate pieces"),15);
+  const soften = fadeIn(f,at("One try"),18);
+  const y = lerp(540,310,compare);
+  return <SceneFrame>
+    <div style={{opacity:1-0.24*soften}}>
+      {groups.map((word,i) => <Label key={word} x={lerp(looseX(i*3+1),groupX(i),gather)}
+        y={y-12*pulse(f,spoken[i],25)} size={lerp(134,116,gather)}>
+        {groupedText(word,140*(1-gather))}
+      </Label>)}
+      <Canvas>{groups.map((word,i) => {
+        const t = move(f,bracket+i*3,14);
+        return <path key={word} d={'M'+(groupX(i)-165)+' '+(y+80)+' v28 h330 v-28'}
+          stroke={teal} strokeWidth={9} pathLength={1} strokeDasharray="1" strokeDashoffset={1-t} opacity={t}/>;
+      })}</Canvas>
+      <Label x={960} y={y-177} size={65} color={teal} alpha={fadeIn(f,at("four familiar units"))}>One way: 4 familiar units</Label>
+      <Label x={960} y={560} size={60} color={blue} alpha={loose}>Another way: 12 separate pieces</Label>
+      {letters.map((letter,i) => <Label key={i} x={looseX(i)} y={708} size={98} color={blue} alpha={loose*0.92}>{letter}</Label>)}
+    </div>
+    {lift < 1 && <Cover lift={lift}/>}
+    <Label x={960} y={924} size={62} alpha={soften}>One try: not your limit</Label>
+  </SceneFrame>;
+};
+
+// One bounded space carries across the cut. The same twelve pieces return
+// from their individual landing points before the familiar units settle.
+const slot = (i:number) => 960 + (i-1.5)*330;
+const Tray: React.FC<{
+  draw?:number; name?:number; average?:number; varies?:number; lights:number[];
+}> = ({draw=1,name=1,average=1,varies=1,lights}) => (
+  <>
+    <div style={{...box(960,510,1360,420),borderRadius:48,background:"#22353F",
+      opacity:draw,border:"9px solid "+teal,boxShadow:"0 12px 0 #1C6668"}}/>
+    {groups.map((word,i) => <div key={word} style={{...box(slot(i),510,302,352),
+      borderRadius:32,background:dark,opacity:draw,border:"3px solid #427277"}}>
+      <div style={{position:"absolute",inset:-3,borderRadius:32,
+        background:"#2EC4B635",border:"5px solid "+teal,opacity:lights[i]}}/>
+    </div>)}
+    <Label x={960} y={820} size={76} alpha={name}>working memory</Label>
+    <Label x={960} y={936} size={50} alpha={average} weight={500}>
+      Test average: about 4 <span style={{opacity:varies}}>(varies)</span>
+    </Label>
+    <Schematic/>
+  </>
+);
+
+// The first four settle in order. The rest crowd the lip and tip over its right end.
+const spill = [
+  [slot(0),510,-7], [slot(1),510,6], [slot(2),510,-4], [slot(3),510,8],
+  [713,220,-8], [868,205,11], [1027,223,-3], [1180,208,-12],
+  [1343,216,6], [1507,226,15], [1725,378,18], [1734,609,-14],
+];
+const Piece: React.FC<{i:number; x:number; y:number; angle:number; alpha?:number; squeeze?:number; merge?:number}> =
+  ({i,x,y,angle,alpha=1,squeeze=0,merge=0}) => <div style={{opacity:alpha}}>
+    <div style={{...box(x,y,lerp(126,74,squeeze),146),borderRadius:lerp(22,10,squeeze),transform:"rotate("+angle+"deg)",
+      background:blue,opacity:1-merge,boxShadow:"0 7px #376FB0"}}/>
+    {merge===0 && <div style={{...box(x,y,140,146),transform:"rotate("+angle+"deg)"}}>
+      <Label x={70} y={73} size={lerp(97,78,squeeze)} color="#14283D">{letters[i]}</Label>
+    </div>}
+  </div>;
+
+const s08_working_memory = () => {
+  const {frame:f,at} = useScene();
+  const draw = move(f,0,31), name = fadeIn(f,at("working memory"));
+  const think = pulse(f,at("holds information"),78);
+  const test = at("In tests"), about = at("four items"), varies = at("varies");
+  const drop = at("Twelve loose letters"), overflow = at("spill");
+  return <SceneFrame>
+    <Tray draw={0.25+draw*0.75} name={name} average={fadeIn(f,about)}
+      varies={fadeIn(f,varies)} lights={groups.map((_,i) =>
+        0.48*think + 0.75*fadeIn(f,test+i*25,22) - 0.55*fadeIn(f,drop,16))}/>
+    {spill.map(([x,y,angle],i) => {
+      const inside = i<4;
+      const start = inside ? drop+i : overflow-9;
+      const fall = progress(f,start,inside?17:10);
+      const launch = overflow+1;
+      // K clears the corner before D reaches it.
+      const tilt = move(f,launch,26);
+      const tip = progress(f,launch+(i===10?17:0),i===10?16:17);
+      const px = inside ? x : lerp(420+(i-4)*164,x,i===11?move(f,launch,8):tilt);
+      const py = inside ? lerp(147,y,fall*fall)-16*pulse(f,start+17,9)
+        : lerp(146,218,fall*fall)+lerp(0,y-218,i<10?tilt:tip*tip)-23*pulse(f,launch,15);
+      return <Piece key={i} i={i} x={px} y={py} angle={angle*tilt} alpha={fadeIn(f,start,7)}/>;
+    })}
+  </SceneFrame>;
+};
+
+const s09_chunking = () => {
+  const {frame:f,at} = useScene();
+  const lift = at("twelve letters"), align = move(f,lift,13);
+  const gather = move(f,at("snap"),19);
+  const merge = move(f,at("four familiar"),15), down = move(f,at("groups"),32);
+  const room = pulse(f,at("less room"),50);
+  const units = at("fewer familiar units");
+  return <SceneFrame>
+    <Tray lights={groups.map((_,i)=>0.2+room*0.7+0.75*pulse(f,units+i*14,30))}/>
+    {groups.map((word,i) => <div key={word} style={{
+      ...box(slot(i),lerp(166,510,down),270,166),background:teal,borderRadius:24,
+      opacity:merge,boxShadow:"0 8px #1A807B",
+    }}/>)}
+    {merge<1 && spill.map(([x,y,angle],i) => {
+      // Clear the rim before lifting the lower row into its original positions.
+      const up = move(f,lift+(i<4 || i===11?7:0),13);
+      return <Piece key={i} i={i} merge={merge}
+        x={lerp(lerp(x,looseX(i),align),slot(Math.floor(i/3))+(i%3-1)*79,gather)}
+        y={lerp(y,166,up)} angle={angle*(1-align)} squeeze={gather}/>;
+    })}
+    {groups.map((word,i) => <Label key={word} x={slot(i)} y={lerp(166,510,down)}
+      size={78} alpha={merge>0?1:0} color="#14283D">{groupedText(word,79*(1-merge))}</Label>)}
+    <Label x={960} y={161} size={83} color={teal} alpha={fadeIn(f,at("you already know"),8)}>chunking (grouping)</Label>
+  </SceneFrame>;
+};
+
+// The card, desk and feeder stay registered while the association changes.
+const Desk = () => <Illustration poses={[{src:"student_desk.png"}]} fullBleed x={-20}/>;
+const WordCard: React.FC<{alpha?:number; meaning?:number; recall?:number}> =
+  ({alpha=1,meaning=1,recall=0}) => <div style={{opacity:alpha}}>
+    <div style={{...box(1016,201,504,250),borderRadius:32,background:COLORS.surface,
+      border:"3px solid "+COLORS.border,boxShadow:"0 8px 20px #161C2433"}}>
+      <div style={{position:"absolute",inset:-3,borderRadius:32,border:"6px solid "+green,opacity:recall}}/>
+    </div>
+    <Label x={1016} y={152} size={101}>diurnal</Label>
+    <Label x={1016} y={264} size={53} color={muted} alpha={meaning} weight={500}>active by day</Label>
+  </div>;
+
+const Feeder: React.FC<{alpha?:number}> = ({alpha=1}) =>
+  <Illustration fullBleed poses={[{src:"squirrel_bird_feeder.png"}]} x={1245} y={432} width={586} height={586} opacity={alpha}/>;
+
+// The moving link straightens into the main branch at the squirrel's ear.
+const linkPath = (swing:number, reach=1) => {
+  const bend = 1-swing, arc = 94*Math.sin(Math.PI*swing);
+  return 'M'+lerp(1268,1130,swing)+' '+lerp(201,326,swing)+
+    ' C'+lerp(1340,1130,swing)+' '+lerp(201,469,swing)+' '+lerp(1310,1404,swing)+' '+lerp(258,417,swing)+
+    ' '+(lerp(1370,1538,swing)-arc)+' '+lerp(243,625,swing)+
+    ' l'+(37*bend)+' '+(-59*bend)+' l'+(lerp(91,144,reach)*bend)+' '+(lerp(35,46,reach)*bend);
+};
+const branches = [
+  linkPath(1),
+  "M1130 326 C1130 469 1315 453 1499 712",
+  "M1130 326 C1130 469 1245 464 1310 670",
+];
+const Web: React.FC<{growth?:number; alpha?:number; back?:number; forks?:number}> = ({growth=1,alpha=1,back=0,forks=1}) =>
+  <Canvas>
+    {branches.map((d,i) => <g key={i} opacity={alpha*(i?forks:1)}>
+      <path d={d} pathLength={1} stroke={green} strokeWidth={i?9:14}
+        strokeDasharray="1" strokeDashoffset={1-growth}/>
+      {back>0 && back<1 && <path d={d} stroke="#B2FFD1" strokeWidth={i?9:14}
+        pathLength={1} strokeDasharray="0.19 1.2" strokeDashoffset={1.39*back-1.2}/>}
+    </g>)}
+  </Canvas>;
+
+const WebLabel = ({alpha}:{alpha:number}) =>
+  <Label x={968} y={504} size={66} color={green} alpha={alpha}>elaboration</Label>;
+
+const s10_elaboration = () => {
+  const {at,frame:f} = useScene();
+  const now = fadeIn(f,at("hold items")), links = fadeIn(f,at("accurate links"));
+  const last = fadeIn(f,at("last")), example = at("Suppose");
+  const term = at("diurnal"), meaning = at("active by day");
+  const repeat = at("Repeating"), ask = at("Instead"), question = at("which nearby");
+  const animal = at("squirrel"), connect = at("bird feeder");
+  const grow = move(f,connect,49), recall = at("what you already");
+  return <SceneFrame>
+    <Desk/>
+    <div style={{opacity:fadeOut(f,example,17)}}>
+      <Label x={1310} y={271} size={87} color={teal}>Chunking</Label>
+      <Label x={1310} y={379} size={58} alpha={now}>Hold it now</Label>
+      <Label x={1310} y={615} size={87} color={green} alpha={links}>Accurate links</Label>
+      <Label x={1310} y={723} size={58} alpha={last}>Help it last</Label>
+    </div>
+    <WordCard alpha={fadeIn(f,term)} meaning={fadeIn(f,meaning)} recall={pulse(f,recall,42)}/>
+    <div style={{opacity:fadeOut(f,ask,14)}}>
+      <Canvas>
+        <path d="M920 326 V717" pathLength={1} stroke={muted} strokeWidth={4}
+          strokeDasharray="1" strokeDashoffset={1-move(f,repeat,41)} opacity={0.55}/>
+      </Canvas>
+      {[0,1,2].map(i=><Label key={i} x={1076} y={436+i*132} size={65} color={muted}
+        alpha={fadeIn(f,repeat+i*14,12)*0.85} weight={500}>diurnal</Label>)}
+    </div>
+    <div style={{opacity:fadeOut(f,at("links diurnal"),18)}}>
+      <Label x={1312} y={511} size={64} alpha={fadeIn(f,question)}>Which nearby animal</Label>
+      <Label x={1312} y={605} size={64} alpha={fadeIn(f,at("comes out"))}>comes out in daylight?</Label>
+    </div>
+    <Feeder alpha={fadeIn(f,animal,20)}/>
+    <Web growth={grow} alpha={grow} back={progress(f,at("Linking a new"),51)}/>
+    <WebLabel alpha={fadeIn(f,at("elaboration"),9)}/>
+    <Schematic/>
+  </SceneFrame>;
+};
+
+const s11_check_link = () => {
+  const {at,frame:f} = useScene();
+  const back = at("accurate link"), wrong = at("wrong link");
+  const first = at("first links"), owl = at("American barn owl");
+  const check = at("checks"), notes = at("reliable notes"), night = at("usually active");
+  const correct = at("That check"), land = correct+21;
+  const t = progress(f,correct,land-correct), swing = t*t*(3-2*t);
+  const wrongAlpha = fadeIn(f,owl,12)*fadeOut(f,correct,20);
+  const reading = fadeIn(f,check)*fadeOut(f,correct,10);
+  const trace = move(f,wrong,24);
+  return <SceneFrame>
+    <Desk/>
+    <Feeder alpha={1-(0.35*fadeIn(f,wrong,19)+0.19*fadeIn(f,first,18))*(1-swing)}/>
+    {f<correct && <Web alpha={0.55*fadeOut(f,first,18)+0.45*fadeOut(f,wrong,22)} back={progress(f,back,49)}/>}
+    {f>=land && <Web forks={fadeIn(f,land,6)}/>}
+    <Canvas>
+      {trace>0 && f<land && <path d={linkPath(swing,move(f,owl,12))} stroke={'rgb('+lerp(248,34,swing)+','+lerp(113,197,swing)+','+lerp(113,94,swing)+')'}
+        strokeWidth={14} pathLength={1} strokeDasharray="1" strokeDashoffset={1-trace}/>}
+    </Canvas>
+    <WordCard recall={Math.max(pulse(f,at("recall the idea"),41),swing)}/>
+    <WebLabel alpha={fadeOut(f,back+28,18)}/>
+    <Label x={1662} y={216} size={53} color={coral} alpha={fadeIn(f,wrong+7)*fadeOut(f,first,16)}>wrong link</Label>
+    <Illustration fullBleed poses={[{src:"american_barn_owl.png"}]} x={1427} y={39} width={428} height={428} opacity={wrongAlpha}/>
+    <Illustration fullBleed poses={[{src:"check_notebook.png"}]} x={849} y={397} width={310} height={310} opacity={reading}/>
+    <Label x={1040} y={695} size={40} alpha={fadeIn(f,notes)*fadeOut(f,correct,13)}>check reliable notes</Label>
+    <Label x={1324} y={399} size={44} color={coral} alpha={fadeIn(f,night,7)*fadeOut(f,correct,7)}>usually active<br/>at night</Label>
+    <Schematic/>
+  </SceneFrame>;
+};
+
+const s12_close_answer = () => {
+  const {frame:f,at} = useScene();
+  const gather = move(f,at("groups"),43), snap = move(f,at("code"),18);
+  const cues = [at("tune"),at("word"),at("place")], chorus = at("chorus");
+  const group = at("group it"), link = at("Link it"), check = at("check the link");
+  const hold = pulse(f,group,61), glow = pulse(f,link,78);
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:"locker_keypad.png"}]} x={-342}/>
+    <Label x={683} y={221} size={56} alpha={snap} color={teal}>familiar groups</Label>
+    {[0,1].map(i => <div key={i} style={{...box(683,389+194*i,315,157),borderRadius:28,opacity:snap,
+      border:(6+hold*5)+"px solid "+teal,background:"rgba(46,196,182,"+(0.1+hold*0.25)+")"}}/>)}
+    {keypad.map((digit,i) => <Key key={digit} digit={digit} x={lerp([500,855,558,898][i],620+i%2*126,gather)}
+      y={lerp([362,331,642,555][i],389+194*Math.floor(i/2),gather)}
+      angle={[15,-11,-16,8][i]*(1-gather)} alpha={1}/>)}
+    <Canvas>
+      {cues.map((cue,i) => <path key={i} d={'M1250 '+(278+i*182)+' C1385 '+(278+i*182)+' 1348 461 1460 461'}
+        stroke={green} strokeWidth={11+glow*5} pathLength={1} strokeDasharray="1"
+        strokeDashoffset={1-move(f,cue,32)} opacity={fadeIn(f,cue)}/>)}
+    </Canvas>
+    {["tune","word","place"].map((tag,i)=><Label key={tag} x={1136} y={278+i*182}
+      size={57} alpha={fadeIn(f,cues[i])}>{tag}</Label>)}
+    <Note x={1632} y={433} size={341} alpha={fadeIn(f,chorus,12)} light={1+glow}/>
+    <Label x={1632} y={682} size={49} alpha={fadeIn(f,chorus)}>song chorus</Label>
+    <Label x={694} y={851} size={68} color={teal} alpha={fadeIn(f,group)}>Group to hold</Label>
+    <Label x={1420} y={851} size={68} color={green} alpha={fadeIn(f,check)}>Link and check</Label>
+    <Schematic/>
+  </SceneFrame>;
+};
+
+const s13_end_card = () => {
+  const {frame, fps, timeline} = useScene();
+  // Cut between two fully settled states to give the strip all six seconds.
+  return <SceneFrame>
+    <EndCard enterAtFrame={-12} revealStripAtFrame={frame < 3*fps ? 3*fps+20 : -20}
+      endLine={timeline.endLine.replace(/link,.+$/, phrase=>phrase.replace(/ /g,"\u00a0"))}
+      initialHeadlineY={446} headlineFontSize={72} headlineMaxWidth={1580}
+      stripTop={302} dividerHex={teal} accentHex={teal} hereBadge
+      hereFontSize={38} otherFontSize={38} rowPadding="37px 24px 37px 34px" rowGap={24}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question, s02_topic_encoding, s03_letters_prompt, s04_letters_study_hold,
+  s05_cover_prompt, s06_recall_hold, s07_reveal_payoff, s08_working_memory,
+  s09_chunking, s10_elaboration, s11_check_link, s12_close_answer, s13_end_card,
+};

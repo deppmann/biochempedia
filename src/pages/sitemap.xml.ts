@@ -9,6 +9,7 @@ import { SITE_ORIGIN } from '../lib/site-host.mjs';
 import { allIdeas } from '../lib/hop';
 import { learnerCourses } from '../lib/calendar/data';
 import { recordFor } from '../lib/production-record';
+import { navSubjects } from '../lib/nav-subjects';
 import { MILESTONES } from '../data/updates';
 import updatesPRs from '../data/updates-prs.json';
 
@@ -36,7 +37,7 @@ export async function GET(context: APIContext): Promise<Response> {
   const updatesDate = [updatesPRs.at(-1)?.d, ...MILESTONES.map((m) => m.date)].filter(Boolean).sort().at(-1);
   if (updatesDate) lastmod.set('/updates/', updatesDate);
   const paths = [
-    '/', '/courses/', '/about/', '/updates/', '/fun/', '/play/', '/contact/', '/license/',
+    '/', ...(await navSubjects()).map((s) => s.href), '/courses/', '/about/', '/updates/', '/fun/', '/play/', '/contact/', '/license/',
     '/math-toolkit/', '/privacy/', '/hex/', '/contributors/',
     '/teachers/', '/teachers/talk-notes/', '/teachers/demo/', '/teachers/how-its-built/',
     '/teachers/do-it-yourself/', '/teachers/checklist/', '/teachers/sources/', '/teachers/talk/',
@@ -52,7 +53,8 @@ export async function GET(context: APIContext): Promise<Response> {
     '/calendar/', '/calendar/parent/', '/calendar/student/', '/calendar/student/mcat/', '/calendar/teacher/',
     ...(await learnerCourses()).flatMap((c) => [`/calendar/student/${c.s}/`, `/calendar/teacher/${c.s}/`]),
     // Find an idea, and one page per idea the hop graph holds.
-    '/ideas/', '/start/', ...(await allIdeas()).map((i) => `/ideas/${i.id}/`),
+    // The map: every subject, level and course on one page, and where the subjects meet (2026-12-17).
+    '/ideas/', '/ideas/map/', '/start/', ...(await allIdeas()).map((i) => `/ideas/${i.id}/`),
   ];
   const body =
     '<?xml version="1.0" encoding="UTF-8"?>\n' +

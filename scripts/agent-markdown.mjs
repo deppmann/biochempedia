@@ -14,13 +14,18 @@
  * It reads the BUILT page so the copy says exactly what a reader sees. If a page's layout changes so
  * the lesson body can't be found, the build fails rather than shipping empty copies.
  *
+ * It also writes <dist>/methods/<slug>.md for every Methods library page that has a film: the method, its summary,
+ * the film's title and full transcript, what to know at each level, what it unlocked, where it is taught, sources
+ * (Chris, 2026-12-18: transcripts "will make it easier for LLMs and search engines to find the videos").
+ *
  * The copies are linked from each lesson page (<link rel="alternate" type="text/markdown">), from
  * /llms.txt and /catalog.json, and served as text/markdown with noindex (public/_headers).
  */
 import { fromHtml } from 'hast-util-from-html';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { SITE_ORIGIN } from '../src/lib/site-host.mjs';
+import { figureLabel, figureAltText } from '../src/lib/figure-kind.mjs';
 
 const dist = process.argv[2] || 'dist';
 const SITE = SITE_ORIGIN;
@@ -32,6 +37,11 @@ const find = (n, pred) => {
   if (pred(n)) return n;
   for (const c of n.children || []) { const r = find(c, pred); if (r) return r; }
   return null;
+};
+const all = (n, pred, out = []) => {
+  if (pred(n)) out.push(n);
+  for (const c of n.children || []) all(c, pred, out);
+  return out;
 };
 const SKIP = new Set(['script', 'style', 'svg', 'button', 'input', 'select', 'textarea', 'nav', 'form', 'video', 'audio', 'canvas', 'noscript', 'template', 'dialog']);
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
@@ -143,9 +153,11 @@ function figure(f) {
   if (has(f, 'lesson-figure')) {
     const img = find(f, (n) => n.tagName === 'img');
     const cap = find(f, (n) => n.tagName === 'figcaption');
-    const alt = squash(String(img?.properties?.alt || '')).replace(/^AI-generated illustration:\s*/i, '');
-    const capText = cap ? para(cap).replace(/\s*AI-generated illustration\.?\s*$/i, '') : '';
-    return `*Figure (AI-generated illustration).* ${capText}${alt ? ` Image: ${alt}` : ''}`.trim() + '\n\n';
+    const rawAlt = squash(String(img?.properties?.alt || ''));
+    const kind = figureLabel(rawAlt).replace(/^Drawn/, 'drawn');
+    const alt = figureAltText(rawAlt);
+    const capText = cap ? para(cap).replace(/\s*(AI-generated illustration|AI-painted over a layout drawn by code|Drawn by code)\.?\s*$/i, '') : '';
+    return `*Figure (${kind}).* ${capText}${alt ? ` Image: ${alt}` : ''}`.trim() + '\n\n';
   }
   if (has(f, 'eqc')) return equationCard(f);
   // Any other figure is an interactive simulation or diagram on the page.
@@ -163,7 +175,7 @@ function details(d) {
   if (has(d, 'ft-answer')) return `${body}\n\n`;
   if (has(d, 'film-transcript')) {
     const title = label.replace(/^Read the transcript of\s*/i, '').replace(/^[“"]|[”"]$/g, '');
-    return `**Film transcript: ${title}**\n\n${body.replace(/^Film transcript:[^\n]*\n+/i, '')}\n\n`;
+    return `**Film transcript: ${title}**\n\n${body.replace(/^(#+ )?Film transcript:[^\n]*\n+/i, '')}\n\n`;
   }
   return quote(`**${label.replace(/[.:]?$/, '.')}** ${body}`);
 }
@@ -245,4 +257,41 @@ for (const course of catalog.courses) {
   }
 }
 writeFileSync(join(dist, 'llms-full.txt'), full.join('\n'));
-console.log(`agent-markdown: ${written} lesson Markdown copies and llms-full.txt written`);
+
+// Methods library pages with a film (course pages under /methods/ have no .method-hero and are skipped).
+let methods = 0;
+const mdir = join(dist, 'methods');
+for (const slug of existsSync(mdir) ? readdirSync(mdir) : []) {
+  const page = join(mdir, slug, 'index.html');
+  if (!existsSync(page)) continue;
+  const tree = fromHtml(readFileSync(page, 'utf8'));
+  const hero = find(tree, (x) => x.tagName === 'section' && has(x, 'method-hero'));
+  const film = find(tree, (x) => x.tagName === 'figure' && has(x, 'mfilm'));
+  if (!hero || !film) continue;
+  const h1 = find(hero, (x) => x.tagName === 'h1');
+  const lede = find(hero, (x) => has(x, 'lede'));
+  const aka = find(hero, (x) => has(x, 'aka'));
+  const filmH = find(film, (x) => has(x, 'mfilm-h'));
+  const filmTitle = filmH ? squash(text(filmH)).replace(/^Watch\s*/, '') : '';
+  const transcript = find(tree, (x) => x.tagName === 'details' && has(x, 'film-transcript'));
+  const src = find(tree, (x) => has(x, 'film-src'));
+  const notes = find(tree, (x) => has(x, 'film-notes'));
+  const body = find(tree, (x) => x.tagName === 'div' && has(x, 'method-body'));
+  const url = `${SITE}/methods/${slug}/`;
+  const md = [
+    `# ${squash(text(h1 || hero))}`, '',
+    ...(lede ? [`> ${squash(text(lede))}`, ''] : []),
+    ...(aka ? [squash(text(aka)) + '.', ''] : []),
+    `Methods library page (link this one when citing): ${url}`, '',
+    `## Film: ${filmTitle}`, '',
+    'A narrated film on the page above, with captions.', '',
+    ...(notes ? ['**Film notes**', '', ...all(notes, (x) => x.tagName === 'li').map((li) => `- ${para(li).trim()}`), ''] : []),
+    ...(transcript ? [details(transcript).trim(), ''] : []),
+    ...(src ? [para(src), ''] : []),
+    body ? blocks(body) : '',
+  ].join('\n').replace(/\n{3,}/g, '\n\n').trim() + `\n\n---\n\nFrom STEMhop (${SITE}), free lessons by Christopher Deppmann.\n`;
+  writeFileSync(join(mdir, `${slug}.md`), md);
+  methods++;
+}
+if (methods < 50) throw new Error(`agent-markdown: only ${methods} methods pages with a film found; did the methods page layout change?`);
+console.log(`agent-markdown: ${written} lesson Markdown copies, llms-full.txt and ${methods} methods copies written`);

@@ -1,0 +1,732 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, Illustration, SceneFrame, useScene,
+  easeInOutCubic, fadeIn, fadeOut, lerp, progress, type SceneMap,
+} from "../../engine/src";
+
+const {bg, ink, inkMuted: muted, surface, bgDeep: deep} = COLORS;
+const teal = "#46D9C6", amber = "#FFB35E", gold = "#F7D363";
+const darkTeal = "#006C66", slate = "#45556A";
+const move = (f: number, start: number, length = 16) => easeInOutCubic(progress(f,start,length));
+const box = (left: number, top: number, width: number, height: number): React.CSSProperties =>
+  ({position:"absolute", left, top, width, height, boxSizing:"border-box"});
+const panel = (color: string, background: string, radius = 24): React.CSSProperties =>
+  ({border:"4px solid "+color, background, borderRadius:radius});
+
+type BlockProps = {
+  rect: [number, number, number, number];
+  size?: number; color?: string; weight?: number; alpha?: number;
+  style?: React.CSSProperties; children?: React.ReactNode;
+};
+const Block: React.FC<BlockProps> = ({rect,size=48,color=ink,weight=700,alpha=1,style,children}) =>
+  alpha <= 0.001 ? null : (
+    <div data-safe-check="true" style={{...box(...rect),display:"grid",placeItems:"center",
+      fontSize:size,fontWeight:weight,textAlign:"center",lineHeight:1.16,color,opacity:alpha,...style}}>
+      <div>{children}</div>
+    </div>
+  );
+
+const Draw: React.FC<{d:string; t:number; color?:string; stroke?:number; head?:string}> =
+({d,t,color=teal,stroke=9,head}) => t <= 0 ? null : (
+  <svg width="1920" height="1080" style={box(0,0,1920,1080)} fill="none"
+    stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round">
+    <path d={d} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1-t}/>
+    {head && <path d={head} opacity={progress(t,.82,.18)}/>}
+  </svg>
+);
+
+// The left edge of the desk is at 33.5% of each supplied wide illustration.
+const Desk: React.FC<{writing?:boolean}> = ({writing=false}) => (
+  <div style={{...box(260,48,1740,979), WebkitMaskImage:
+    "linear-gradient(to right, transparent, black 27%),linear-gradient(to bottom,transparent, black 9%,black 98%,transparent)",
+    WebkitMaskComposite:"source-in"}}>
+    <Illustration fullBleed width={1740} height={979}
+      poses={[{src:writing?"student_writing.png":"student_listening.png"}]}/>
+  </div>
+);
+
+// Compact schematic icons for quiet vs. instrumental-music study conditions.
+const QuietGroupIcon: React.FC<{accent?:string}> = ({accent=teal}) => (
+  <svg width="100%" height="100%" viewBox="0 0 116 92" fill="none">
+    {/* Desk surface and legs */}
+    <rect x="8" y="62" width="100" height="10" rx="4" fill="#B97B48"/>
+    <path d="M18 72V86M98 72V86" stroke="#8C5930" strokeWidth="6" strokeLinecap="round"/>
+    {/* Stack of blank flashcards */}
+    <rect x="18" y="45" width="38" height="17" rx="3" fill="#FFF4DB" stroke="#C9B99B" strokeWidth="2"/>
+    <path d="M22 51H52M22 57H46" stroke="#9EA7B3" strokeWidth="2.5" strokeLinecap="round"/>
+    {/* Muted speaker icon (quiet, no headphones) */}
+    <path d="M68 25H76L86 16V44L76 35H68V25Z" fill={accent} fillOpacity="0.22" stroke={accent} strokeWidth="3.5" strokeLinejoin="round"/>
+    <path d="M93 22L107 38M107 22L93 38" stroke={ink} strokeWidth="3.5" strokeLinecap="round"/>
+  </svg>
+);
+
+const MusicGroupIcon: React.FC<{accent?:string}> = ({accent=amber}) => (
+  <svg width="100%" height="100%" viewBox="0 0 116 92" fill="none">
+    {/* Desk surface and legs */}
+    <rect x="8" y="62" width="100" height="10" rx="4" fill="#B97B48"/>
+    <path d="M18 72V86M98 72V86" stroke="#8C5930" strokeWidth="6" strokeLinecap="round"/>
+    {/* Stack of blank flashcards */}
+    <rect x="16" y="45" width="34" height="17" rx="3" fill="#FFF4DB" stroke="#C9B99B" strokeWidth="2"/>
+    <path d="M20 51H46M20 57H41" stroke="#9EA7B3" strokeWidth="2.5" strokeLinecap="round"/>
+    {/* Over-ear headphones */}
+    <path d="M60 44V35A17 17 0 0 1 94 35V44" stroke={ink} strokeWidth="4" strokeLinecap="round"/>
+    <rect x="55" y="40" width="10" height="17" rx="5" fill={accent}/>
+    <rect x="89" y="40" width="10" height="17" rx="5" fill={accent}/>
+    {/* Gentle musical note */}
+    <path d="M97 24V10L110 7V20" stroke={accent} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"/>
+    <circle cx="94" cy="24" r="3.5" fill={accent}/>
+    <circle cx="107" cy="20" r="3.5" fill={accent}/>
+  </svg>
+);
+
+const QuizTimerIcon: React.FC<{timerAlpha?:number}> = ({timerAlpha=1}) => (
+  <svg width="100%" height="100%" viewBox="0 0 160 88" fill="none">
+    {/* Checked quiz sheet */}
+    <path d="M16 10H64L78 24V78Q78 82 74 82H16Q12 82 12 78V14Q12 10 16 10Z" fill="#FFF8EB"/>
+    <path d="M64 10V24H78" fill="#C9D6D9"/>
+    {[34,50,66].map((yy,i)=>(
+      <g key={i}>
+        <path d={`M21 ${yy}H48`} stroke="#788798" strokeWidth="4" strokeLinecap="round"/>
+        <path d={`M55 ${yy}L60 ${yy+5}L69 ${yy-5}`} stroke={darkTeal} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"/>
+      </g>
+    ))}
+    {/* Stopwatch timer */}
+    <g opacity={timerAlpha} stroke={ink} strokeWidth="4.5" strokeLinecap="round">
+      <circle cx="118" cy="50" r="27"/>
+      <path d="M118 22V12M109 11H127M138 30L144 24"/>
+      <path d="M118 50V33" stroke={teal}/>
+      <circle cx="118" cy="50" r="2.8" fill={ink}/>
+    </g>
+  </svg>
+);
+
+const MiniSheetIcon: React.FC<{badge?:"quiet"|"music"; accent?:string}> = ({badge,accent=teal}) => (
+  <svg width="100%" height="100%" viewBox="0 0 84 96" fill="none">
+    <path d="M10 10H54L68 24V84Q68 88 64 88H10Q6 88 6 84V14Q6 10 10 10Z" fill="#FFF8EB"/>
+    <path d="M54 10V24H68" fill="#C9D6D9"/>
+    {[36,54,72].map((yy,i)=>(
+      <g key={i}>
+        <path d={`M16 ${yy}H39`} stroke="#788798" strokeWidth="4.5" strokeLinecap="round"/>
+        <path d={`M45 ${yy}L50 ${yy+5}L60 ${yy-6}`} stroke={darkTeal} strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round"/>
+      </g>
+    ))}
+    {badge==="quiet" && (
+      <g transform="translate(46,0)">
+        <circle cx="20" cy="18" r="16" fill="#203C43" stroke={accent} strokeWidth="2.5"/>
+        <path d="M10 15H14L20 10V26L14 21H10V15Z" fill={accent}/>
+        <path d="M24 13L30 23M30 13L24 23" stroke={ink} strokeWidth="2.5" strokeLinecap="round"/>
+      </g>
+    )}
+    {badge==="music" && (
+      <g transform="translate(46,0)">
+        <circle cx="20" cy="18" r="16" fill="#433934" stroke={amber} strokeWidth="2.5"/>
+        <path d="M10 22V17A8.5 8.5 0 0 1 27 17V22" stroke={ink} strokeWidth="2.4" strokeLinecap="round"/>
+        <rect x="8.5" y="19" width="4" height="6.5" rx="2" fill={amber}/>
+        <rect x="24.5" y="19" width="4" height="6.5" rx="2" fill={amber}/>
+        <path d="M27.5 14V7.5L32.5 6.2V11.5" stroke={amber} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+        <circle cx="26.5" cy="14" r="1.6" fill={amber}/>
+      </g>
+    )}
+  </svg>
+);
+
+const MiniConditionBadge: React.FC<{kind:"quiet"|"music"}> = ({kind}) => (
+  <svg width="46" height="40" viewBox="0 0 46 40" fill="none" style={{flexShrink:0}}>
+    {kind==="quiet" ? (
+      <>
+        <path d="M6 15H14L24 7V33L14 25H6V15Z" fill={teal} fillOpacity="0.25" stroke={teal} strokeWidth="3" strokeLinejoin="round"/>
+        <path d="M30 13L41 27M41 13L30 27" stroke={ink} strokeWidth="3.2" strokeLinecap="round"/>
+      </>
+    ) : (
+      <>
+        <path d="M8 25V19A13 13 0 0 1 34 19V25" stroke={ink} strokeWidth="3.4" strokeLinecap="round"/>
+        <rect x="4" y="21" width="7.5" height="12" rx="3.5" fill={amber}/>
+        <rect x="30.5" y="21" width="7.5" height="12" rx="3.5" fill={amber}/>
+        <path d="M38 14V5L44 3.5V11" stroke={amber} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
+      </>
+    )}
+  </svg>
+);
+
+const ClaimIcon: React.FC<{kind:"feel"|"rules"|"quiz"; dim?:number; chosen?:number}> = ({kind,dim=0,chosen=0}) => {
+  const stroke = chosen > 0.05 ? teal : dim ? "#8C97A8" : "#C8D3E1";
+  const fill = chosen > 0.05 ? "rgba(70,217,198,0.16)" : "rgba(245,247,250,0.06)";
+  return (
+    <svg width="100%" height="100%" viewBox="0 0 64 64" fill="none">
+      {kind === "feel" && (
+        <>
+          <circle cx="32" cy="32" r="22" fill={fill} stroke={stroke} strokeWidth="3.5"/>
+          <circle cx="24.5" cy="27" r="2.6" fill={stroke}/>
+          <circle cx="39.5" cy="27" r="2.6" fill={stroke}/>
+          <path d="M22.5 37.5Q32 45.5 41.5 37.5" stroke={stroke} strokeWidth="3.5" strokeLinecap="round"/>
+        </>
+      )}
+      {kind === "rules" && (
+        <>
+          <rect x="13" y="10" width="38" height="44" rx="5" fill={fill} stroke={stroke} strokeWidth="3.5"/>
+          <path d="M21 10V54" stroke={stroke} strokeWidth="3.5"/>
+          <path d="M27 22H44M27 32H44M27 42H39" stroke={stroke} strokeWidth="3.5" strokeLinecap="round"/>
+        </>
+      )}
+      {kind === "quiz" && (
+        <>
+          <path d="M18 10H41L50 19V50Q50 54 46 54H18Q14 54 14 50V14Q14 10 18 10Z"
+            fill={fill} stroke={stroke} strokeWidth="3.5" strokeLinejoin="round"/>
+          <path d="M41 10V19H50" stroke={stroke} strokeWidth="3.2" strokeLinejoin="round"/>
+          {[26,36,46].map((yy,idx)=>(
+            <g key={idx}>
+              <path d={`M21 ${yy}H33`} stroke={stroke} strokeWidth="3.2" strokeLinecap="round"/>
+              {chosen > 0.05 ? (
+                <path d={`M38 ${yy}L41 ${yy+3}L46.5 ${yy-3.5}`} stroke={teal} strokeWidth="3.5"
+                  strokeLinecap="round" strokeLinejoin="round"/>
+              ) : (
+                <rect x="38.5" y={yy-3.5} width="7" height="7" rx="1.5" stroke={stroke} strokeWidth="2.6"/>
+              )}
+            </g>
+          ))}
+        </>
+      )}
+    </svg>
+  );
+};
+
+const s01_opening: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const says = fadeIn(f,at("music without lyrics"));
+  const better = fadeIn(f,at("makes studying better"));
+  const question = fadeIn(f,at("hunch"),12);
+  const claim = fadeIn(f,at("claim"));
+  const cut = at("This is about")+10;
+  const leave = f < cut ? 1 : 0;
+  const title = fadeIn(f,at("empirical science"),14);
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:"study_desk_opening.png"}]} opacity={leave}/>
+    <Block rect={[104,104,656,198]} size={52} color={deep} alpha={leave*says}
+      style={{background:amber,borderRadius:24,padding:"0 24px"}}>
+      Music without lyrics<br/><span style={{opacity:better}}>makes studying better</span>
+    </Block>
+    <Block rect={[104,460,520,344]} size={76} alpha={question*leave} style={{textAlign:"left",letterSpacing:-1}}>
+      <span style={{color:amber}}>Hunch</span><span style={{opacity:claim}}> to<br/>testable<br/>claim?</span>
+    </Block>
+    <Block rect={[100,340,1720,216]} size={172} alpha={title} style={{letterSpacing:-5}}>
+      Empirical <span style={{color:teal}}>Science</span>
+    </Block>
+    <Block rect={[140,585,1640,98]} size={76} alpha={1-leave}>
+      <span style={{color:amber}}>Hunch</span> to testable claim?
+    </Block>
+  </SceneFrame>;
+};
+
+const s02_memory_survey: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const bridgeStart = fadeIn(f,at("Everyday"),12);
+  const lift = move(f,at("phone survey"),26);
+  const bridgeAlpha = bridgeStart * fadeOut(f,at("phone survey"),12);
+  const axis = fadeIn(f,at("published in 2011"),16);
+  const credit = fadeIn(f,at("Simons"),12);
+  const statement = fadeIn(f,at("whether a memory"),14);
+  const adultLabel = fadeIn(f,at("estimated"),10);
+  const bar = move(f,at("47"),40);
+  const value = fadeIn(f,at("47"),10);
+  const zeroBar = fadeIn(f,at("zero"),12);
+  const follow2012 = fadeIn(f,at("online"),12);
+  const followPattern = fadeIn(f,at("similar overall"),12);
+  const beliefsNote = fadeIn(f,at("public responses"),12);
+
+  const topAxis = 212, base = 668, height = base - topAxis;
+  const barTop = base - height * 47.6 / 100;
+  const barHeight = (base - barTop) * bar;
+
+  return <SceneFrame>
+    {/* Opening bridge heading centered above 'Beliefs about memory' */}
+    <Block rect={[120,340,1680,84]} size={56} weight={600} color={amber} alpha={bridgeAlpha}>
+      Everyday hunches can still be wrong
+    </Block>
+    {/* Title smoothly lifts from centered opening into chart header */}
+    <Block
+      rect={[112,lerp(448,56,lift),1680,lerp(116,74,lift)]}
+      size={lerp(88,62,lift)}
+      color={ink}
+      alpha={bridgeStart}
+      style={{justifyItems:lift > 0.5 ? "start" : "center", letterSpacing:-1.5}}
+    >
+      Beliefs about memory
+    </Block>
+    {/* Paraphrased survey statement replaces bridge line */}
+    <Block rect={[112,134,1670,58]} alpha={statement} color="#DCE4EE" size={40} weight={500}
+      style={{justifyItems:"start"}}>
+      Once formed, a memory stays the same <span style={{fontSize:38,color:muted}}>(paraphrased)</span>
+    </Block>
+
+    {/* Dark-theme chart panel and axis */}
+    <div style={{opacity:axis}}>
+      <svg width="1920" height="1080" style={box(0,0,1920,1080)}>
+        {Array.from({length:5},(_,i)=>(
+          <g key={i} transform={`translate(0,${base-i*height/4})`}>
+            <path d="M224 0H244" stroke="#8C99AC" strokeWidth={4}/>
+            {i>0 && <path d="M244 0H1740" stroke="rgba(245,247,250,0.12)" strokeWidth="2"/>}
+          </g>
+        ))}
+        <path d={`M244 ${topAxis}V${base}H1740`} stroke="#9AA7B9" strokeWidth="5" fill="none"/>
+      </svg>
+      <Block rect={[108,228,112,424]} size={40} color={muted} weight={600}
+        style={{writingMode:"vertical-rl",transform:"rotate(180deg)"}}>
+        Percent who agreed
+      </Block>
+    </div>
+
+    {/* Amber 47.6% U.S. adult estimate bar */}
+    <div style={{...box(450,base-barHeight,280,barHeight),background:amber,borderRadius:"14px 14px 0 0"}}/>
+    <Block rect={[420,base-barHeight-96,340,86]} size={76} color={amber} alpha={value}>
+      47.6%
+    </Block>
+    <Block rect={[260,680,660,106]} size={38} color={ink} weight={600} alpha={adultLabel}>
+      U.S. adult estimate<br/><span style={{color:muted,fontWeight:500}}>(phone survey)</span>
+    </Block>
+
+    {/* Flat teal 0% expert panel bar on the exact same axis */}
+    <div style={{...box(1160,base-6,280,12),background:teal,borderRadius:6,opacity:zeroBar}}/>
+    <Block rect={[1130,base-102,340,86]} size={76} color={teal} alpha={zeroBar}>
+      0%
+    </Block>
+    <Block rect={[970,680,660,106]} size={38} color={ink} weight={600} alpha={zeroBar}>
+      0 of 16 memory experts<br/><span style={{color:muted,fontWeight:500}}>(separate survey)</span>
+    </Block>
+
+    {/* 2011 publication credit cleanly separated below chart */}
+    <div style={{...box(112,800,1680,2),background:"rgba(245,247,250,0.20)",opacity:credit}}/>
+    <Block rect={[112,810,1680,52]} size={38} color={muted} weight={500} alpha={credit}
+      style={{justifyItems:"start"}}>
+      <b style={{color:ink}}>Simons &amp; Chabris</b> (2011)
+    </Block>
+
+    {/* Two quiet separate notes below the 2011 credit */}
+    <div style={{...box(112,876,1020,136),...panel("rgba(245,247,250,0.18)","#212732",18),opacity:follow2012}}/>
+    <Block rect={[136,884,972,120]} size={38} color={ink} weight={500} alpha={follow2012}
+      style={{justifyItems:"start",textAlign:"left"}}>
+      <span style={{color:teal,fontWeight:700}}>2012 online follow-up:</span><br/>
+      <span style={{opacity:followPattern}}>similar overall public responses</span>
+    </Block>
+
+    <div style={{...box(1156,876,636,136),...panel("rgba(245,247,250,0.18)","#212732",18),opacity:beliefsNote}}/>
+    <Block rect={[1180,884,588,120]} size={38} color={ink} weight={600} alpha={beliefsNote}
+      style={{justifyItems:"start",textAlign:"left"}}>
+      Survey of beliefs,<br/><span style={{color:muted,fontWeight:500}}>not a memory test</span>
+    </Block>
+  </SceneFrame>;
+};
+
+// A mark on the quiz and a step in the tally are the same event.
+const Sheet: React.FC<{ticks:number[]}> = ({ticks}) => (
+  <svg width="100%" height="100%" viewBox="0 0 222 276" fill="none">
+    <path d="M18 6H164L216 58V260Q216 270 205 270H18Q6 270 6 258V18Q6 6 18 6" fill="#FFF8EB"/>
+    <path d="M163 6V58H216" fill="#C9D6D9"/>
+    {ticks.map((tick,i)=><g key={i} transform={`translate(30,${90+64*i})`} strokeLinecap="round">
+      <path d="M0 0H89" stroke="#788798" strokeWidth="10"/>
+      <path d="M116 -2L130 12L157 -18" stroke={darkTeal} strokeWidth="11" strokeLinejoin="round"
+        pathLength={1} strokeDasharray="1 1" strokeDashoffset={1-tick} opacity={tick}/>
+    </g>)}
+  </svg>
+);
+
+const s05_empirical_method: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const link=move(f,at("Researchers"),24);
+  const observe=fadeIn(f,at("observe"));
+  const scoring=fadeIn(f,at("scoring"));
+  const timer=fadeIn(f,at("timed quiz"));
+  const term=fadeIn(f,at("is an empirical method"),10);
+  const ticks=[at("quiz"),at("observation"),at("measurement")].map(start=>move(f,start,13));
+  const tally=212*ticks.reduce((a,b)=>a+b,0)/ticks.length;
+  return <SceneFrame>
+    <Desk writing/>
+    <Block rect={[108,88,694,198]} size={54} color={deep} style={{background:amber,borderRadius:24}}>
+      Music without lyrics<br/>makes studying better
+    </Block>
+    <Draw d="M455 300V395" head="M431 371L455 395L479 371" t={link}/>
+    <div style={{opacity:observe}}>
+      <div style={{...box(108,410,694,598),...panel(teal,"#203C43")}}/>
+      {/* Top header band pre-reserved from frame 1 so icons and label below never shift */}
+      <Block rect={[130,432,650,80]} size={69} color={teal} alpha={term}>Empirical</Block>
+      <Block rect={[130,516,650,56]} size={43} alpha={term}>Observe and measure</Block>
+      <div style={{...box(178,590,211,260)}}>
+        <Sheet ticks={ticks}/>
+      </div>
+      <svg style={{...box(426,621,160,196),opacity:timer}} viewBox="0 0 160 196"
+        fill="none" stroke={ink} strokeWidth="10" strokeLinecap="round">
+        <circle cx="80" cy="112" r="69"/>
+        <path d="M80 40V15M60 12H100M129 60L142 46"/>
+        <path d="M80 112V66" stroke={teal} transform={`rotate(${230*progress(f,at("timed quiz"),140)} 80 112)`}/>
+        <circle cx="80" cy="112" r="6" fill={ink}/>
+      </svg>
+      <div style={{...box(650,616,66,212),background:"#415C63",borderRadius:9,opacity:scoring}}>
+        <div style={{...box(0,212-tally,66,tally),background:teal,borderRadius:9}}/>
+      </div>
+      <Block rect={[124,862,662,63]} size={49} alpha={scoring}>Scoring a timed quiz</Block>
+      <Block rect={[124,936,662,48]} size={38} alpha={scoring} color={muted} weight={500}>Schematic</Block>
+    </div>
+  </SceneFrame>;
+};
+
+const quizX = [106,686,1266];
+const letters = ["A","B","C"];
+const claimIcons: ("feel"|"rules"|"quiz")[] = ["feel","rules","quiz"];
+const claims = [
+  <>Music makes<br/>studying feel<br/>better.</>,
+  <>Schools should<br/>allow<br/>headphones.</>,
+  <>The music group<br/>recalls more words<br/>on average.</>,
+];
+
+const QuizHeader: React.FC<{quiet?:number; music?:number; link?:number; shared?:number; rise?:number}> =
+({quiet=1,music=1,link=1,shared=1,rise=1}) => (
+  <div style={{transform:`translateY(${(1-rise)*255}px)`}}>
+    {/* Quiet group visual badge (left) */}
+    <div style={{opacity:quiet}}>
+      <div style={{...box(148,62,600,118),...panel("#7B899D",surface,20)}}/>
+      <div style={{...box(168,78,108,86)}}><QuietGroupIcon accent={muted}/></div>
+      <Block rect={[284,74,444,94]} size={45} color={ink}>Quiet group</Block>
+    </div>
+
+    {/* Shared quiz-sheet & timer connector */}
+    <div style={{opacity:link}}>
+      <svg width="1920" height="280" style={box(0,0,1920,280)} fill="none">
+        <path d="M754 121H1166" stroke="#8C9BB0" strokeWidth="5" strokeDasharray="10 10" strokeLinecap="round"/>
+      </svg>
+    </div>
+    <div style={{opacity:shared}}>
+      <div style={{...box(864,70,192,102),...panel("#7B899D","#222A36",18)}}/>
+      <div style={{...box(880,77,160,88)}}><QuizTimerIcon timerAlpha={1}/></div>
+    </div>
+
+    {/* Instrumental music group visual badge (right) */}
+    <div style={{opacity:music}}>
+      <div style={{...box(1172,62,600,118),...panel("#7B899D",surface,20)}}/>
+      <div style={{...box(1192,78,108,86)}}><MusicGroupIcon accent={amber}/></div>
+      <Block rect={[1306,70,450,102]} size={41} color={ink}>
+        Instrumental<br/>music group
+      </Block>
+    </div>
+
+    {/* Full centered line revealed together as one unit */}
+    <Block rect={[140,196,1640,68]} size={48} weight={500} color={muted} alpha={shared}>
+      Same <b style={{color:ink}}>30</b> Spanish words, same quiz time
+    </Block>
+  </div>
+);
+
+const Claim: React.FC<{i:number; entry?:number; focus?:number; dim?:number; chosen?:number; y?:number; x?:number}> =
+({i,entry=1,focus=0,dim=0,chosen=0,y=298,x=quizX[i]}) => {
+  const edge=chosen?teal:focus?ink:dim?"#647083":"#96A4B7";
+  const highlightC = i === 2 && chosen > 0.05;
+  return <div style={{opacity:entry,transform:`translateY(${20*(1-entry)-12*focus}px)`}}>
+    <div style={{...box(x,y,548,334),...panel(edge,chosen?"#1D454B":dim?"#303844":surface)}}/>
+    <Block rect={[x+182,y+24,88,72]} color={deep} size={52}
+      style={{background:chosen?teal:dim?"#A0ABBA":ink,borderRadius:18}}>{letters[i]}</Block>
+    <div style={{...box(x+294,y+24,72,72)}}>
+      <ClaimIcon kind={claimIcons[i]} dim={dim} chosen={chosen}/>
+    </div>
+    <Block rect={[x+14,y+108,520,206]} size={i===2?42:46} color={dim?"#B1BDCE":ink} style={{letterSpacing:-.5}}>
+      {highlightC ? (
+        <>
+          The music group<br/>
+          <span style={{
+            display:"inline-block",
+            marginTop:6,
+            padding:"4px 14px",
+            borderRadius:14,
+            background:`rgba(70,217,198,${0.22*chosen})`,
+            border:`3px solid rgba(70,217,198,${0.85*chosen})`,
+            color:"#9CF8EC",
+            lineHeight:1.18,
+          }}>
+            recalls more words<br/>on average.
+          </span>
+        </>
+      ) : claims[i]}
+    </Block>
+  </div>;
+};
+
+const Prompt: React.FC<{ask?:number; picks?:number[]}> = ({ask=1,picks=[1,1,1]}) => <>
+  <Block rect={[102,672,1716,88]} size={58} alpha={ask}>Which claim can this quiz test as written?</Block>
+  {letters.map((l,i)=><Block key={l} rect={[644+226*i,786,180,86]}
+    size={49} alpha={picks[i]} style={panel("#AAB5C4",surface,50)}>{l}</Block>)}
+</>;
+
+const s06_quiz_choices: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const starts=[at("Claim A"),at("Claim B"),at("Claim C")];
+  return <SceneFrame>
+    <QuizHeader
+      quiet={fadeIn(f,at("quiet group"),10)}
+      music={fadeIn(f,at("group studying"),12)}
+      link={fadeIn(f,at("Both groups"),14)}
+      shared={fadeIn(f,at("same timed quiz"),12)}
+      rise={move(f,at("quiz",{end:true}),28)}
+    />
+    {starts.map((start,i)=><Claim key={i} i={i} entry={fadeIn(f,start,14)}/>)}
+    <Prompt ask={fadeIn(f,at("Which claim"))} picks={[at("Pick A")+5,at("B or C"),at("or C")+4].map(s=>fadeIn(f,s,7))}/>
+  </SceneFrame>;
+};
+
+const s07_viewer_hold: React.FC = () => <SceneFrame>
+  <QuizHeader/>
+  {letters.map((l,i)=><Claim key={l} i={i}/>)}
+  <Prompt/>
+  <CountdownRing x={911} y={906} size={98} strokeWidth={9} durationSec={6}/>
+</SceneFrame>;
+
+const RulesNote: React.FC<{alpha?:number}> = ({alpha=1}) =>
+  <Block rect={[690,664,540,204]} size={43} color={muted} weight={500} alpha={alpha}>
+    Quiz scores alone<br/>can’t decide<br/>school rules
+  </Block>;
+
+const s08_payoff_choice_b: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const dim=move(f,at("school rules"));
+  const ringFade=fadeOut(f,0,10);
+  return <SceneFrame>
+    <QuizHeader/>
+    <Claim i={0}/>
+    <Claim i={1} focus={move(f,at("B"))*(1-dim)} dim={dim}/>
+    <Claim i={2}/>
+    <RulesNote alpha={fadeIn(f,at("Quiz scores alone"))}/>
+    {ringFade > 0.01 && (
+      <CountdownRing x={911} y={906} size={98} strokeWidth={9} durationSec={6} startFrame={-180} opacity={ringFade}/>
+    )}
+  </SceneFrame>;
+};
+
+const s09_payoff_a_and_c: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const dim=move(f,at("decide"));
+  const focus=move(f,at("A"))*(1-dim);
+  const test=fadeIn(f,at("picked C")+6);
+  const hunchTag=fadeIn(f,at("studying better"),12);
+  const hunchLink=move(f,at("card C"),24);
+  const pulse=Math.sin(Math.PI*progress(f,at("testable prediction"),30));
+  return <SceneFrame>
+    <QuizHeader/>
+    <Claim i={0} focus={focus} dim={dim}/>
+    <Claim i={1} dim={1}/>
+    <Claim i={2} chosen={test}/>
+    <RulesNote/>
+    <Block rect={[106,664,548,204]} size={43} color={muted} weight={500} alpha={dim}>
+      Decide what to<br/>measure first
+    </Block>
+
+    {/* Subtle glow ring around lit Card C when linked as testable prediction */}
+    {pulse > 0.01 && (
+      <div style={{...box(1260,292,560,346),border:`4px solid rgba(70,217,198,${0.55*pulse})`,borderRadius:28}}/>
+    )}
+
+    {/* Compact amber 'Music hunch' tag aligned on the right under 'Instrumental music group' and Card C */}
+    <div style={{opacity:hunchTag}}>
+      <div style={{...box(1312,750,456,108),...panel(amber,"#433934",22)}}/>
+      <Block rect={[1324,756,432,96]} size={46} color={amber}>
+        <span style={{display:"inline-flex",alignItems:"center",gap:16}}>
+          <MiniConditionBadge kind="music"/>
+          <span>Music hunch</span>
+        </span>
+      </Block>
+    </div>
+    <Draw d="M1540 742V646" head="M1516 670L1540 646L1564 670" t={hunchLink} color={amber}/>
+  </SceneFrame>;
+};
+
+const GroupAveragePanel: React.FC<{kind:"quiet"|"music"; x:number; y:number; alpha:number; barRise?:number}> =
+({kind,x,y,alpha,barRise=1}) => {
+  const isQuiet = kind === "quiet";
+  const barH = 112 * barRise;
+  return <div style={{opacity:alpha}}>
+    <div style={{...box(x,y,816,356),...panel(teal,surface,22)}}/>
+    <Block rect={[x+24,y+18,768,64]} size={44} color={ink}>
+      <span style={{display:"inline-flex",alignItems:"center",gap:16}}>
+        <MiniConditionBadge kind={kind}/>
+        <span>{isQuiet ? "Quiet group average" : "Music group average"}</span>
+      </span>
+    </Block>
+    {/* Three miniature desk quiz sheets feeding a schematic average-score bar */}
+    {[0,1,2].map(k=>(
+      <div key={k} style={{...box(x+38+k*142,y+112,126,144)}}>
+        <MiniSheetIcon badge={kind} accent={teal}/>
+      </div>
+    ))}
+    <svg width="290" height="200" style={box(x+484,y+106,290,200)} fill="none">
+      {/* Crisp arrow into average bar */}
+      <path d="M10 92H92M74 74L92 92L74 110" stroke={teal} strokeWidth="8" strokeLinecap="round" strokeLinejoin="round"/>
+      {/* Schematic average-score bar icon (zero numerals) */}
+      <path d="M126 164H268" stroke={muted} strokeWidth="6" strokeLinecap="round"/>
+      <rect x="158" y={164-barH} width="78" height={barH} rx="10" fill={teal} fillOpacity="0.90"/>
+      {barRise > 0.7 && (
+        <path d="M142 52H252" stroke={ink} strokeWidth="4.5" strokeDasharray="8 7" strokeLinecap="round"
+          opacity={progress(barRise,0.7,0.3)}/>
+      )}
+    </svg>
+  </div>;
+};
+
+const s10_operational_definition: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const intro=fadeIn(f,at("quiz tests"),12);
+  const arrow=move(f,at("music group"),20);
+  const count=fadeIn(f,at("Count"),12);
+  const ruleLine1=fadeIn(f,at("how many words"),12);
+  const ruleLine2=fadeIn(f,at("timed quiz"),12);
+  const marks=[at("recalls correctly"),at("correctly"),at("timed quiz")].map(s=>move(f,s,13));
+  const compare=move(f,at("Then compare"),24);
+  const panels=fadeIn(f,at("compare"),12);
+  const barRise=move(f,at("average score"),22);
+  const term=at("operational definition");
+  const badge=fadeIn(f,term,14);
+  const vaguePulse=Math.sin(Math.PI*progress(f,at("vague idea"),32));
+  return <SceneFrame>
+    {/* Compact amber vague phrase at upper left */}
+    <div style={{
+      ...box(112,188,354,186),
+      border:`3.5px dashed ${amber}`,
+      borderRadius:22,
+      background:`rgba(255,179,94,${0.08 + 0.14*vaguePulse})`,
+      opacity:intro,
+    }}/>
+    <Block rect={[112,188,354,186]} color={amber} size={56} alpha={intro}>
+      studying<br/>better
+    </Block>
+
+    {/* Crisp teal arrow from 'studying better' into central scoring-rule panel */}
+    <Draw d="M478 281H576" head="M554 259L576 281L554 303" t={arrow} color={teal}/>
+
+    {/* One clean central teal scoring-rule panel with pre-reserved top badge slot */}
+    <div style={{...box(592,84,1176,368),...panel(teal,"#203C43"),opacity:intro}}/>
+    <div style={{...box(596,178,1168,2),background:"rgba(70,217,198,0.22)",opacity:intro}}/>
+    <Block rect={[596,88,1168,90]} alpha={badge} color={deep} size={54}
+      style={{background:teal,borderRadius:"18px 18px 0 0"}}>
+      Operational definition
+    </Block>
+
+    {/* Prominent schematic checked Spanish-word quiz sheet, timer, and concise rule */}
+    <div style={{...box(646,204,174,216),opacity:count}}><Sheet ticks={marks}/></div>
+    <svg style={{...box(848,224,148,180),opacity:ruleLine2}} viewBox="0 0 160 196"
+      fill="none" stroke={ink} strokeWidth="10" strokeLinecap="round">
+      <circle cx="80" cy="112" r="69"/>
+      <path d="M80 40V15M60 12H100M129 60L142 46"/>
+      <path d="M80 112V66" stroke={teal} transform={`rotate(${140*progress(f,at("timed quiz"),110)} 80 112)`}/>
+      <circle cx="80" cy="112" r="6" fill={ink}/>
+    </svg>
+    <Block rect={[1024,206,708,214]} size={52} alpha={ruleLine1}>
+      Words recalled<br/><span style={{opacity:ruleLine2}}>on one timed quiz</span>
+    </Block>
+
+    {/* Downward branching arrows into the two large illustrated group-quiz panels */}
+    {[520,1400].map((cx)=>(
+      <Draw key={cx} d={`M1180 462V504H${cx}V548`} head={`M${cx-18} 530l18 18 18 -18`} t={compare} color={teal}/>
+    ))}
+    <GroupAveragePanel kind="quiet" x={112} y={560} alpha={panels} barRise={barRise}/>
+    <GroupAveragePanel kind="music" x={992} y={560} alpha={panels} barRise={barRise}/>
+    <Block rect={[112,940,1696,52]} size={38} color={muted} weight={500} alpha={panels}>
+      Schematic
+    </Block>
+  </SceneFrame>;
+};
+
+// Both examples use the same baseline, common top and exact same fill.
+const TieBars: React.FC<{compact?:boolean; rise:number; labels?:number; line?:number; icons?:boolean}> =
+({compact=false,rise,labels=1,line=0,icons=false}) => {
+  const [left,width,base,h,bar]=compact?[504,300,504,148,92]:[960,760,726,342,224];
+  const y=base-h*rise;
+  return <>
+    <div style={{...box(left,base,width,6),background:muted,opacity:labels}}/>
+    {[0,1].map(i=>{
+      const center=left+width*(.25+.5*i);
+      return <React.Fragment key={i}>
+        <div style={{...box(center-bar/2,y,bar,base-y),background:"#61C9BE",borderRadius:"10px 10px 0 0"}}/>
+        <Block rect={[center-width/4,base+14,width/2,compact?50:74]} alpha={labels} size={compact?38:50}>
+          {icons ? (
+            <span style={{display:"inline-flex",alignItems:"center",gap:14}}>
+              <MiniConditionBadge kind={i?"music":"quiet"}/>
+              <span>{i?"Music":"Quiet"}</span>
+            </span>
+          ) : (i?"Music":"Quiet")}
+        </Block>
+      </React.Fragment>;
+    })}
+    <div style={{...box(left+width*.25-bar/2,base-h-4,(width/2+bar)*line,8),background:ink,opacity:line}}/>
+  </>;
+};
+
+const s11_falsifiable: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const example=fadeIn(f,at("made-up example"));
+  const labels=fadeIn(f,at("both groups"));
+  const header=fadeIn(f,at("same average score"),12);
+  const bars=move(f,at("same average score"),29);
+  const compare=move(f,at("does no better"),33);
+  const against=fadeIn(f,at("counts against"));
+  const term=fadeIn(f,at("falsifiable"));
+  const emphasis=Math.sin(Math.PI*progress(f,at("scientific reasoning"),77));
+  return <SceneFrame>
+    <Claim i={2} x={136} y={244} chosen={1}/>
+    {/* Full chart header and centered 'Schematic' sub-label revealed together as one unit */}
+    <Block rect={[836,62,944,86]} size={48} alpha={header}>Example outcome: same average score</Block>
+    <Block rect={[836,152,944,54]} size={38} color={muted} weight={500} alpha={header}>Schematic</Block>
+    <TieBars rise={bars} labels={labels} line={compare} icons/>
+    <Draw d="M700 384H1016" head="M990 358L1016 384L990 410" t={compare} color={teal}/>
+    <Block rect={[734,230,456,104]} size={66} alpha={term} color={deep}
+      style={{background:teal,borderRadius:22}}>Falsifiable</Block>
+    <Block rect={[105,635,668,94]} size={50} alpha={compare}>Music did not score higher</Block>
+    <Draw d="M410 743V810" head="M390 790L410 810L430 790" t={against} color={ink}/>
+    <Block rect={[105,832,668,91]} size={58} color={teal} alpha={against}>Counts against C</Block>
+    <Block rect={[880,842,910,68]} size={45} weight={600} alpha={labels}>Average words correctly recalled</Block>
+    <Block rect={[888,916,894,64]} size={42} weight={600} color={ink} alpha={example}
+      style={{background:`rgba(46,196,182,${.28*emphasis})`,borderRadius:16}}>
+      (example only, not real data)
+    </Block>
+  </SceneFrame>;
+};
+
+const s12_close: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const recall=fadeIn(f,at("average words"));
+  const card=fadeIn(f,at("card C"));
+  const tie=fadeIn(f,at("tie"));
+  const bars=move(f,at("between quiet"),26);
+  const line=move(f,at("result like that"),29);
+  const update=fadeIn(f,at("Repeat tests"));
+  const loop=move(f,at("Repeat tests"),36);
+  return <SceneFrame>
+    <Desk writing/>
+    <Block rect={[104,68,704,178]} size={52} color={deep} alpha={fadeIn(f,at("what to count"))}
+      style={{background:"#FFF4DB",borderRadius:14}}>
+      Timed Spanish quiz<span style={{opacity:recall}}>:<br/>average words recalled</span>
+    </Block>
+    <Block rect={[104,298,368,266]} size={38} alpha={card} style={{...panel(teal,"#203C43"),padding:"0 14px"}}>
+      <span style={{color:teal}}>Card C</span><br/>Music group<br/>recalls more<br/>on average
+    </Block>
+    <Block rect={[496,268,316,54]} alpha={tie} size={42}>Example tie</Block>
+    <TieBars compact labels={tie} rise={bars} line={bars}/>
+    <Draw d="M654 576V596Q654 612 638 612H304Q288 612 288 596V576"
+      head="M270 594L288 576L306 594" t={line} color={gold}/>
+    <Block rect={[104,626,704,104]} size={42} alpha={line}>This example counts<br/>against Card C</Block>
+    <div style={{...box(104,752,704,132),...panel(gold,"#413B31"),opacity:update}}/>
+    <Draw d="M210 802A36 36 0 1 0 212 836" head="M184 801L210 802L209 775" t={loop} color={gold} stroke={8}/>
+    <Block rect={[236,760,556,116]} size={42} color={gold} alpha={update}>Repeat tests help<br/>guide updates</Block>
+  </SceneFrame>;
+};
+
+const s13_end_card: React.FC = () => {
+  const {frame} = useScene();
+  // Cut between the two settled layouts so all six seconds of the strip are readable.
+  return <SceneFrame>
+    <EndCard enterAtFrame={-12} revealStripAtFrame={frame<90?120:90}
+      liftBeforeReveal stripFadeFrames={0} initialHeadlineY={435}
+      headlineFontSize={60} headlineMaxWidth={1430} stripTop={267} dividerAccent="gold"
+      hereFontSize={40} otherFontSize={37}
+      otherLabelMuted rowGap={13} rowPadding="15px 30px 15px 36px"/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_opening, s02_memory_survey,
+  s05_empirical_method, s06_quiz_choices, s07_viewer_hold, s08_payoff_choice_b,
+  s09_payoff_a_and_c, s10_operational_definition, s11_falsifiable, s12_close, s13_end_card,
+};

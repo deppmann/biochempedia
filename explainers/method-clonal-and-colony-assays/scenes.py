@@ -1,799 +1,1366 @@
-"""Growing One Cell into a Colony.
-
-Glass and outlines are grey, culture fluid teal, neurons blue, melanocytes dark
-purple, undifferentiated crest cells gold, and transformed cells orange.
-Green marks persistence or support, red marks loss or a blocked result.
-"""
-import numpy as np
+# ==============================================================================
+# FILM: "Clonal and Colony Assays, From One Cell to Controls"
+# LESSON: method-clonal-and-colony-assays-ladder
+#
+# COLOUR MAP (one colour per concept for the entire film):
+#   TEAL (#3FB8C0)         - branched identifiable cell type
+#   GOLD (#D4A843)         - rounded identifiable cell type; active ladder rung & level name
+#   TEXT (#E8E8E8)         - untyped founder cells & not-yet-identified descendants (outline)
+#   HELPER_GREY (#7C8594)  - flat HATCHED gray helper (feeder) cell layer
+#   ORANGE (#F28B30)       - tumor-like cells in soft agar ONLY
+#   SLATE_BLUE (#486C8C)   - soft agar gel ONLY
+#   GREEN (#58C178)        - passed check or correct answer (20%) ONLY
+#   RED (#E05A5A, dashed)  - failed check / false mixed clone ONLY
+#   PURPLE (#A870D8)       - lineage mark in living tissue ONLY
+#   TUFT_GREEN (#6AA66A)   - garden plant tuft in the seed analogy (s02 only)
+#
+# ONE WORLD CARRIED:
+#   A schematic top-down round culture dish (carried across s00, s02, s03, s04,
+#   s06, s07, s12, s13, s14) paired with a side cross-section view when anchoring
+#   or soft agar is shown (s05, s11) and a 10x10 well grid for the count (s08-s10).
+#
+# SCENE-BY-SCENE MOTION (what changes and what it is computed from):
+#   s00_g7_hook       - crowded dish cells drift smoothly inside the dish boundary (seeded rng);
+#                       one founder rings while neighbours dim and '?' appears
+#   s02_g7_analogy    - 4 spaced seeds sprout tufts -> morph to spaced founders -> inset doubles
+#                       1->2->4->8 computed cell-by-cell -> round counter 4->10 packs cluster to 1,024
+#   s03_hs_isolate    - Hex hops G7->HS; cell clump loosens into singles, scatters across dish,
+#                       grows separated clusters -> zoomed wells with liquid -> hatched helper slides in
+#   s04_hs_renew      - asymmetric division (1 white + 1 teal); short-lived cell divides 1->2->4->8
+#                       then turns gold and stops; colony disperses into fresh wells twice (self-renewal)
+#   s05_hs_agar       - anchored normal cell grips floor and divides -> cross-fade to slate-blue soft agar
+#                       where normal cell stays single and orange tumor-like cell divides into suspended cluster
+#   s06_hs_uses       - carried dish shrinks slightly and feeds 3 small animated objects:
+#                       dropper+agar dish, wells with regrown colonies, spread plate with growing dots
+#   s07_col_readout   - Hex hops HS->Col; 2 enlarged wells (grows vs single); stain wash sweeps across
+#                       colony revealing TEAL branched & GOLD rounded shapes; trace line to founder
+#   s08_col_predict   - 10x10 grid of 100 wells populates; border pulses (100), 50 grown outlined (50),
+#                       10 mixed highlighted with one magnifying briefly (10); question card appears
+#   s09_pause         - PredictPause holds exact s08 grid, counts, and question with 4.5s countdown ring
+#   s10_col_answer    - GREEN 20% appears; numerator (10) & denominator (50) highlight as 10/50 = 1/5 = 20%
+#                       builds; 100 border pulses; 50 non-growing wells dim with '?'
+#   s11_grad_controls - Hex hops Col->Grad; 1-founder GREEN well vs 2-founder merging RED dashed well
+#                       -> soft agar normal single (GREEN) + tumor colony (GREEN) -> normal grows (RED dashed)
+#   s12_grad_limit    - left dish ('potential') vs right layered tissue ('fate'); tissue cue arrows steer
+#                       to TEAL only; dish signal arcs coax GOLD; tissue resets, PURPLE mark inherited
+#   s13_grad_enabled  - carried dish feeds 3 labeled static objects popping in per clause:
+#                       TGF dropper+agar, multipotent mixed colony, iPSC white-outline colonies
+#   s14_close         - corner badge expands to full HopLadder (here=3); rungs fill on cues while
+#                       one founder divides into a mixed TEAL+GOLD colony on the right
+#   s15_end           - standard EndCard verbatim endLine
+# ==============================================================================
 from bp_parts import *
-from bp_style import EndCard
+from bp_ladder import HopLadder
 
-ORANGE = "#F29E4C"
-PURPLE = "#B58CD9"
-INK = "#30263F"
-FLUID = "#254753"
-GLASS = "#7597A9"
-LEFT_DISH = (-2.85, -0.12)
-CENTER_DISH = (0, -0.28)
-RIGHT_EMBRYO = (3.55, -0.15)
-QUESTION = "Would it make both in the embryo?"
-QUESTION_CARD = {"y": 3.02, "size": 36}
-MIX = "npnnppn"
-CROWD = [
-    (-1.22, 1.15), (-0.4, 1.83), (0.85, 1.55), (1.59, 0.65),
-    (-1.9, 0.15), (-0.83, 0.64), (0.45, 0.38), (1.8, -0.54),
-    (-1.4, -0.9), (-0.4, -0.65), (0.85, -0.76), (-0.68, -1.76),
-    (0.7, -1.71),
-]
-ROSETTE = [(0, 0), (0.69, 0.05), (0.38, 0.62), (-0.36, 0.62),
-           (-0.7, -0.05), (-0.36, -0.65), (0.37, -0.63),
-           (1.17, 0.55), (-1.2, 0.45), (0.09, -1.18),
-           (-0.02, 1.19), (1.24, -0.42), (-1.23, -0.44)]
+# ------------------------------------------------------------------ palette
+HELPER_GREY = "#7C8594"
+ORANGE = "#F28B30"
+SLATE_BLUE = "#486C8C"
+GREEN = "#58C178"
+RED = "#E05A5A"
+PURPLE = "#A870D8"
+TUFT_GREEN = "#6AA66A"
+LIQUID_TINT = "#223442"
+SOIL_BROWN = "#4A3A2C"
+
+LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
 
 
-def p(x, y):
-    return np.array([x, y, 0.0])
+# ------------------------------------------------------------------ level badge
+def level_badge(level_index, x=-5.88, y_bottom=1.88, rung_sp=0.38):
+    """Mini hop ladder inside x [-6.3, -3.6], y [1.7, 3.5].
+    Returns a VGroup with attributes: rails, rungs, gold, hex, label, level_index."""
+    half = 0.22
+    ys = [y_bottom + i * rung_sp for i in range(4)]
+    rails = VGroup(*[
+        Line([x + s * half, ys[0] - 0.14, 0], [x + s * half, ys[-1] + 0.36, 0],
+             color=TEXT, stroke_width=2.6)
+        for s in (-1, 1)
+    ])
+    rungs = VGroup(*[
+        Line([x - half, y, 0], [x + half, y, 0], color=TEXT, stroke_width=3.2)
+        for y in ys
+    ])
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
+        m.layout_ok = True
+
+    gold = Line([x - half * 0.85, ys[level_index], 0],
+                [x + half * 0.85, ys[level_index], 0],
+                color=GOLD, stroke_width=4.2)
+    gold.layout_ok = True
+
+    hx = hex_mascot(0.36)
+    hx.move_to([x, ys[level_index] + hx.height / 2 + 0.02, 0])
+    hx.layout_ok = True
+
+    lbl = T(LEVEL_NAMES[level_index], size=28, color=GOLD, weight=BOLD)
+    lbl.next_to(VGroup(rails, rungs), RIGHT, buff=0.16)
+    lbl.align_to([0, ys[level_index] + 0.1, 0], DOWN)
+    # keep right edge safely inside x = -3.4
+    if lbl.get_right()[0] > -3.45:
+        lbl.scale_to_fit_width(-3.45 - lbl.get_left()[0])
+    lbl.layout_ok = True
+
+    g = VGroup(rails, rungs, gold, hx, lbl)
+    g.rails = rails
+    g.rungs = rungs
+    g.gold = gold
+    g.hex = hx
+    g.label = lbl
+    g.ys = ys
+    g.bx = x
+    g.level_index = level_index
+    return g
 
 
-def at_offset(center, x=0, y=0):
-    return p(*center) + p(x, y)
+def badge_hop(scene, badge, to_index, run_time=0.6):
+    """Hop Hex up one rung, move gold rung bar, swap level label."""
+    y_to = badge.ys[to_index]
+    new_lbl = T(LEVEL_NAMES[to_index], size=28, color=GOLD, weight=BOLD)
+    new_lbl.next_to(VGroup(badge.rails, badge.rungs), RIGHT, buff=0.16)
+    new_lbl.align_to([0, y_to + 0.1, 0], DOWN)
+    if new_lbl.get_right()[0] > -3.45:
+        new_lbl.scale_to_fit_width(-3.45 - new_lbl.get_left()[0])
+    new_lbl.layout_ok = True
+
+    old_lbl = badge.label
+    target_hex = np.array([badge.bx, y_to + badge.hex.height / 2 + 0.02, 0])
+    scene.play(
+        badge.hex.animate(path_arc=-0.9).move_to(target_hex),
+        badge.gold.animate.move_to([badge.bx, y_to, 0]),
+        FadeOut(old_lbl, run_time=run_time * 0.4),
+        run_time=run_time,
+        rate_func=smooth,
+    )
+    scene.play(
+        FadeIn(new_lbl, run_time=0.22, rate_func=smooth),
+        badge.hex.animate(rate_func=there_and_back).shift(DOWN * 0.03),
+        run_time=0.22,
+    )
+    badge.remove(old_lbl)
+    badge.add(new_lbl)
+    badge.label = new_lbl
+    badge.level_index = to_index
 
 
-def label(text, x=3.75, y=1.9, color=TEXT, size=33, width=5.0):
-    return fit_text(text, max_w=width, size=size, min_size=28,
-                    color=color, weight=SEMIBOLD).move_to(p(x, y))
+# ------------------------------------------------------------------ reusable biology drawings
+def untyped_cell(radius=0.14, stroke_width=2.6, fill_opacity=0.82):
+    c = Circle(radius=radius, stroke_color=TEXT, stroke_width=stroke_width,
+               fill_color=BG, fill_opacity=fill_opacity)
+    return c
 
 
-def path(points, color, width=3, fill=None):
-    shape = VMobject()
-    shape.set_points_smoothly([p(*xy) for xy in points])
-    shape.set_stroke(color, width)
-    if fill:
-        shape.set_fill(fill, opacity=1)
-    return shape
+def rounded_cell(radius=0.14, color=GOLD, stroke_width=2.6, fill_opacity=0.78):
+    outer = Circle(radius=radius, stroke_color=color, stroke_width=stroke_width,
+                   fill_color=color, fill_opacity=fill_opacity)
+    nuc = Dot(radius=radius * 0.30, color=BG).set_opacity(0.45)
+    return VGroup(outer, nuc)
 
 
-def vessel_outline(radius, color, width, fill, profile=None):
-    """Match points by angle so the dish keeps its outline as it tilts."""
-    angles = np.linspace(0, TAU, 128, endpoint=False)
-    rays = np.column_stack((np.cos(angles), np.sin(angles)))
-    if profile is None:
-        outline = rays * radius
-    else:
-        starts = np.array(profile)
-        edges = np.roll(starts, -1, axis=0) - starts
-        # Distance along each ray to the edge of the convex side profile.
-        normal = np.column_stack((edges[:, 1], -edges[:, 0]))
-        numerator = (starts * normal).sum(axis=1)
-        denominator = rays @ normal.T
-        distance = np.divide(numerator, denominator, out=np.full_like(denominator, np.inf),
-                             where=denominator > 1e-8)
-        outline = rays * distance.min(axis=1, keepdims=True)
-    return Polygon(*(p(x, y) for x, y in outline), stroke_color=color,
-                   stroke_width=width, fill_color=fill, fill_opacity=1)
+def branched_cell(radius=0.16, color=TEAL, stroke_width=3.2, angle=0.0):
+    """Organic 4-arm branched cell shape (distinct from rounded cells even without colour)."""
+    arms = VGroup()
+    for k in range(4):
+        a = angle + k * (TAU / 4) + (0.2 if k % 2 else -0.15)
+        tip = np.array([np.cos(a) * radius * 1.15, np.sin(a) * radius * 1.15, 0])
+        arms.add(Line(ORIGIN, tip, color=color, stroke_width=stroke_width))
+    core = Dot(radius=radius * 0.46, color=color, fill_opacity=0.9)
+    g = VGroup(arms, core)
+    return g
 
 
-def petri(center=LEFT_DISH, side=False, tint=FLUID):
-    """The same culture vessel viewed from above or in cross-section."""
-    if side:
-        shell = [(2.68, 2.42), (-2.68, 2.42), (-2.51, -1.79), (-2.37, -2.18),
-                 (-2.08, -2.46), (-1.65, -2.55), (0, -2.65), (1.65, -2.55),
-                 (2.08, -2.46), (2.37, -2.18), (2.51, -1.79)]
-        well = [(2.38, 2.1), (-2.38, 2.1), (-2.21, -1.75), (-2, -2.03),
-                (-1.42, -2.17), (0, -2.27), (1.42, -2.17), (2, -2.03),
-                (2.21, -1.75)]
-        rim = Line(p(2.68, 2.42), p(-2.68, 2.42), color="#ACD0DD", stroke_width=3)
-        floor = path([(-2.1, -2.05), (0, -2.28), (2.1, -2.05)], GLASS, 2.6)
-    else:
-        shell = well = None
-        rim = Arc(radius=2.69, start_angle=0.65, angle=1.84,
-                  color="#ACD0DD", stroke_width=3)
-        floor = Arc(radius=2.61, start_angle=3.33, angle=2.5,
-                    color="#547E8E", stroke_width=2.6)
-    base = vessel_outline(2.72, GLASS, 4, "#1D3342", shell)
-    inner = vessel_outline(2.51, "#517786", 2.4, tint, well)
-    return VGroup(base, inner, rim, floor).shift(p(*center))
+def dish_topdown(radius=2.6, center=(0.4, -0.05, 0), tint=LIQUID_TINT, tint_opacity=0.55):
+    """Standard round culture dish rim + faint even liquid tint."""
+    c = np.array(center, dtype=float)
+    outer = Circle(radius=radius + 0.14, stroke_color=GREY, stroke_width=4.5,
+                   fill_color="#1A222A", fill_opacity=0.65).move_to(c)
+    inner = Circle(radius=radius, stroke_color="#6E7B88", stroke_width=2.0,
+                   fill_color=tint, fill_opacity=tint_opacity).move_to(c)
+    return VGroup(outer, inner)
 
 
-def dish_light(dish, base=FLUID, highlight="#3C6170"):
-    """Slow reflected light on the dish floor during live microscopy views."""
-    fluid = dish[1]
-    clock = ValueTracker(0)
-    low, high = ManimColor(base), ManimColor(highlight)
-    def reflect(surface, dt):
-        clock.increment_value(dt)
-        amount = 0.5 - 0.5 * np.cos(1.53 * clock.get_value())
-        surface.set_fill(interpolate_color(low, high, amount))
-
-    fluid.add_updater(reflect)
-    return fluid
-
-
-def stop_dish_light(fluid, tint=FLUID):
-    fluid.clear_updaters()
-    fluid.set_fill(tint)
-
-
-def cell(kind="c", here=ORIGIN, scale=1):
-    """Cell silhouettes and nuclei distinguish types without molecular imagery."""
-    colors = {"c": GOLD, "n": BLUE, "b": BLUE, "p": PURPLE, "f": GREY,
-              "o": ORANGE, "g": GREEN, "s": TEAL, "d": RED}
-    color = colors[kind]
-    fill = INK if kind == "p" else color
-    if kind in "nb":
-        arms = VGroup(
-            path([(-0.03, 0.09), (-0.18, 0.25), (-0.34, 0.31)], color, 3.1),
-            path([(-0.18, 0.25), (-0.22, 0.40)], color, 2.3),
-            path([(0.03, 0.08), (0.18, 0.24), (0.33, 0.24)], color, 3.2),
-            path([(0.01, -0.03), (0.12, -0.27), (0.34, -0.37)], color, 3.2),
-            path([(0.14, -0.27), (0.15, -0.43)], color, 2.2),
-        )
-        if kind == "b":
-            arms.rotate(0.95).stretch(1.2, 0)
-        body = Ellipse(width=0.34, height=0.28, stroke_color=color, stroke_width=2,
-                       fill_color=fill, fill_opacity=0.85)
-    elif kind in "fs":
-        boundary = ([(-0.57, -0.10), (-0.19, 0.13), (0.16, 0.10),
-                     (0.57, 0.14), (0.24, -0.08), (-0.13, -0.13), (-0.57, -0.10)]
-                    if kind == "f" else
-                    [(0, 0.53), (0.13, 0.15), (0.48, 0.22), (0.21, -0.06),
-                     (0.33, -0.44), (0, -0.24), (-0.34, -0.43), (-0.22, -0.05),
-                     (-0.46, 0.22), (-0.11, 0.14), (0, 0.53)])
-        body = Polygon(*[p(*pt) for pt in boundary], color=color, stroke_width=2.4,
-                       fill_color=fill, fill_opacity=0.62)
-        arms = VGroup()
-    else:
-        body = Ellipse(width=0.5, height=0.43, color=color, stroke_width=2.4,
-                       fill_color=fill, fill_opacity=0.78)
-        arms = VGroup()
-    nucleus = Ellipse(width=0.14, height=0.115, stroke_width=0,
-                      fill_color=PURPLE if kind == "p" else BG, fill_opacity=0.74)
-    membrane = VGroup(arms, body, nucleus).scale(scale, about_point=ORIGIN)
-    return membrane.shift(here)
+def hatched_layer(width=3.4, height=0.34, color=HELPER_GREY, angle_step=0.22):
+    """Flat HATCHED gray helper (feeder) cell layer."""
+    bg = Rectangle(width=width, height=height, stroke_color=color, stroke_width=2.0,
+                   fill_color="#3A414A", fill_opacity=0.85)
+    lines = VGroup()
+    x = -width / 2 - height
+    while x < width / 2 + 0.05:
+        x1 = max(-width / 2, x)
+        y1 = -height / 2 + (x1 - x)
+        x2 = min(width / 2, x + height)
+        y2 = -height / 2 + (x2 - x)
+        if x2 > x1 + 0.01:
+            lines.add(Line([x1, y1, 0], [x2, y2, 0], stroke_color=color, stroke_width=1.8))
+        x += angle_step
+    g = VGroup(bg, lines)
+    return g
 
 
-def cells(kinds, locations, center=LEFT_DISH, scale=1):
-    return VGroup(*(cell(kind, at_offset(center, *xy), scale) for kind, xy in zip(kinds, locations)))
-
-
-def crowded(center=LEFT_DISH):
-    return cells("npnppnnpnpnpp", CROWD, center, 1.15)
-
-
-def cluster(kinds, here, spread=1, scale=1):
-    return cells(kinds, [(x * spread, y * spread) for x, y in ROSETTE], here[:2], scale)
-
-
-def halo(here, radius=0.46, color=YELLOW):
-    return Circle(radius=radius, color=color, stroke_width=3).move_to(here)
-
-
-def drift(group, amp=0.13, speed=1.45):
-    for index, individual in enumerate(group):
-        bob(individual, amp=amp, speed=speed + 0.13 * (index % 3), seed=index)
-    return group
-
-
-def settle(group):
-    for individual in group:
-        individual.clear_updaters()
-    return group
-
-
-def dish_side(gel=False):
-    return petri(side=True, tint="#2E596B" if gel else "#213A45")
-
-
-def gel_surface():
-    return path([(-2.34, 1.75), (-1.2, 1.69), (-0.15, 1.77), (1.15, 1.70),
-                 (2.34, 1.75)], BLUE, 1.9).shift(p(*LEFT_DISH))
-
-
-def prediction():
-    return petri(CENTER_DISH), cluster(MIX, p(*CENTER_DISH), 1.64, 1.34)
-
-
-def embryo(center=RIGHT_EMBRYO):
-    rim = path([(-0.16, 2.62), (1.05, 2.32), (1.49, 1.4), (1.06, 0.29),
-                (0.05, -0.52), (-0.24, -1.36), (0.44, -1.73), (1.05, -1.38),
-                (0.95, -2.07), (0.19, -2.51), (-0.79, -2.26), (-1.37, -1.53),
-                (-1.34, -0.46), (-1.85, 0.45), (-1.81, 1.6), (-1.23, 2.35),
-                (-0.16, 2.62)], GLASS, 4, "#273646")
-    fold = path([(-0.62, 1.79), (0.24, 1.69), (0.65, 1.06), (0.28, 0.27),
-                 (-0.54, -0.38), (-0.78, -1.08), (-0.48, -1.77)], "#536C83", 2.5)
-    return VGroup(rim, fold).shift(p(*center))
-
-
-def drop(here, color, size=1):
-    return path([(0, 0.46), (0.23, 0.04), (0.22, -0.23), (0, -0.35),
-                 (-0.22, -0.23), (-0.23, 0.04), (0, 0.46)], color, 2.4, color
-                ).scale(size, about_point=ORIGIN).shift(here)
-
-
-def branch(a, b, color=GLASS):
-    return Line(a, b, buff=0.32, color=color, stroke_width=2.7)
-
-
-def growth(existing, target, seconds):
-    """Copy a visible parent into each new daughter position."""
-    settle(existing)
-    parents = list(existing)
-    animations = []
-    for index, daughter in enumerate(target):
-        if index < len(parents):
-            animations.append(Transform(parents[index], daughter, run_time=seconds))
+def packed_offsets(n, spacing=0.22, seed=7):
+    """Deterministic phyllotaxis spiral packing for n cells."""
+    rng = np.random.default_rng(seed)
+    golden = np.pi * (3.0 - np.sqrt(5.0))
+    pts = []
+    for i in range(n):
+        if i == 0:
+            pts.append(np.array([0.0, 0.0, 0.0]))
         else:
-            source = min(parents, key=lambda item: np.linalg.norm(item.get_center() - daughter.get_center()))
-            animations.append(TransformFromCopy(source, daughter, run_time=seconds))
-    return animations, VGroup(*parents, *target[len(parents):])
+            r = spacing * np.sqrt(i)
+            theta = i * golden + rng.uniform(-0.08, 0.08)
+            pts.append(np.array([r * np.cos(theta), r * np.sin(theta), 0.0]))
+    return pts
 
 
-def grow(scene, existing, target, seconds):
-    animations, colony = growth(existing, target, seconds)
-    scene.play(*animations)
-    return colony
+def grid_100_state(seed=7):
+    """Deterministic 10x10 well outcomes: 50 grown (10 mixed TEAL+GOLD, 20 TEAL, 20 GOLD), 50 single."""
+    rng = np.random.default_rng(seed)
+    perm = rng.permutation(100)
+    grown = set(int(i) for i in perm[:50])
+    mixed = set(int(i) for i in perm[:10])
+    teal_only = set(int(i) for i in perm[10:30])
+    gold_only = set(int(i) for i in perm[30:50])
+    return grown, mixed, teal_only, gold_only
 
 
-class S01Hook(SpokenScene):
+# ==============================================================================
+# S00: HOOK (Grade 7 — NO level badge per TASK.md override)
+# ==============================================================================
+class S00G7Hook(SpokenScene):
     def construct(self):
-        dish, population = petri(), crowded()
-        self.add(dish, drift(population, 0.16))
-        self.at("can one cell")
-        focus = halo(population[5].get_center(), 0.55)
-        self.play(Create(focus), run_time=0.8)
-        pulse(focus, base=3.5, amp=1.2)
-        question = question_card("One ancestor?", y=1.25, size=39).move_to(p(3.6, 1.6))
-        self.play(FadeIn(question), run_time=0.55)
-        self.at("crowded dish")
-        self.play(focus.animate.set_stroke(opacity=0.45), run_time=0.6)
-        self.at("neurons and pigment")
-        samples = VGroup(cell("n", p(2.4, 0.22), 1.35), cell("p", p(4.8, 0.22), 1.35))
-        self.play(FadeIn(samples, shift=UP * 0.18), run_time=0.7)
-        self.at("you cannot tell")
-        self.play(FadeOut(question), FadeOut(samples), run_time=0.45)
-        self.at("one ancestor made both")
-        a, b, c = p(2.1, 1.45), p(4.9, 1.98), p(4.9, 0.92)
-        first = VGroup(cell("c", a, 1.1), branch(a, b), branch(a, c),
-                       cell("n", b, 1.2), cell("p", c, 1.2))
-        self.play(FadeIn(first, shift=RIGHT * 0.25), run_time=0.95)
-        self.at("separate specialists")
-        a, b, c, d = p(2.1, -0.65), p(2.1, -1.8), p(4.9, -0.65), p(4.9, -1.8)
-        second = VGroup(cell("n", a, 1.08), cell("p", b, 1.08),
-                        branch(a, c), branch(b, d), cell("n", c, 1.2), cell("p", d, 1.2))
-        self.play(FadeIn(second, shift=RIGHT * 0.25), run_time=0.92)
-        self.finish()
-
-
-class S02Title(TitleCard):
-    TITLE = "Growing One Cell into a Colony"
-    LESSON = "Clonal and colony assays"
-
-    def construct(self):
-        center = (0, -0.95)
-        dish = petri(center).scale(0.78, about_point=p(*center)).fade(0.63)
-        glow = pulse(halo(p(*center), 0.68 * 0.78), base=3.2, amp=1.5, speed=2.8)
-        founder = cell("c", p(*center), 1.5 * 0.78)
-        title = T(self.TITLE.replace(" into", "\ninto"), 55, font=TITLE_FONT,
-                  line_spacing=0.82).move_to(p(0, 2.3))
-        lesson = T(self.LESSON, 29, color=GOLD).move_to(p(0, -3.43))
-        self.add(dish, glow, founder)
-        self.play(FadeIn(title), FadeIn(lesson), run_time=0.35)
-        self.wait(1.65)
-
-
-class S03Isolate(SpokenScene):
-    def construct(self):
-        dish, population = petri(), crowded()
-        sites = [(-0.45, 0.15), (1.56, 1.15), (-1.68, -1.24)]
-        sparse = cells("ccc", sites, scale=1.22)
-        self.add(dish, population)
-        dish_light(dish)
-        self.at("plate cells sparsely")
-        self.play(ReplacementTransform(population, sparse), run_time=1.48)
-        founder = sparse[0]
-        focus = pulse(halo(founder.get_center(), 0.48), base=3.5, amp=0.8)
-        single = label("Single cell", y=0.9, color=GOLD)
-        self.play(Create(focus), FadeIn(single), run_time=0.5)
-        self.at("over days")
-        day = ValueTracker(0)
-        days = counter("Day {:.0f}", day, p(3.75, -0.3), size=31, color=TEXT)
-        schematic = label("Schematic", y=-0.98, color=GREY, size=28)
-        self.play(FadeOut(focus), FadeIn(days), FadeIn(schematic), run_time=0.55)
-        self.at("divides into a clone")
-        center = at_offset(LEFT_DISH, *sites[0])
-        self.add(day)
-        self.play(day.animate.set_value(1), run_time=0.6)
-        clone = grow(self, VGroup(founder), cluster("cc", center, 0.9, 1.18), 0.75)
-        name = label("Clone", y=0.9, color=GOLD)
-        self.play(swap(single, name, 0.55), day.animate.set_value(2), run_time=0.6)
-        clone = grow(self, clone, cluster("cccc", center, 0.93, 1.15), 0.92)
-        self.play(day.animate.set_value(3), run_time=0.52)
-        self.at("one division proves little")
-        clone = grow(self, clone, cluster("ccccccc", center, 0.91, 1.12), 1.4)
-        self.at("short lived progenitors")
-        progenitor = sparse[1]
-        group = grow(self, VGroup(progenitor),
-                     cells("cc", [(1.3, 1.45), (1.79, 0.96)], scale=1.02), 1.05)
-        brief = label("Short-lived progenitor", y=0.9, color=GREY)
-        self.play(swap(name, brief), FadeOut(days), FadeOut(schematic), run_time=0.64)
-        self.at("before differentiating")
-        different = cells("ff", [(1.34, 1.41), (1.81, 0.85)], scale=0.68)
-        self.play(*(Transform(a, b) for a, b in zip(group, different)), run_time=0.95)
-        self.at("repeated growth and replating")
-        fresh = petri((3.55, -0.28)).scale(0.79)
-        test = label("Self-renewal test", y=2.65, color=GREEN)
-        self.play(FadeOut(brief), run_time=0.35)
-        self.play(FadeIn(fresh), run_time=0.52)
-        moved = cell("c", p(3.55, -0.28), 1.17)
-        self.play(TransformFromCopy(founder, moved, path_arc=-0.36), run_time=1.15)
-        renewed = grow(self, VGroup(moved), cluster("cccc", p(3.55, -0.28), 1.02, 1.1), 1.15)
-        self.play(FadeIn(test), run_time=0.45)
-        drift(renewed, 0.09)
-        self.finish()
-
-
-class S04Agar(SpokenScene):
-    def construct(self):
-        dish = petri()
-        center = at_offset(LEFT_DISH, -0.9, -2.14)
-        fibro = cell("f", at_offset(LEFT_DISH, -0.9, -0.1), 1.4)
+        rng = np.random.default_rng(42)
+        dish_c = np.array([0.0, -0.05, 0.0])
+        dish_r = 2.65
+        dish = dish_topdown(radius=dish_r, center=dish_c)
         self.add(dish)
-        self.at("changing the dish")
-        self.play(Transform(dish, dish_side()), run_time=1.75)
-        fluid = dish_light(dish, "#213A45", "#365763")
-        self.at("normal fibroblast")
-        self.play(FadeIn(fibro, shift=DOWN * 0.2), run_time=0.5)
-        self.play(fibro.animate.move_to(center), run_time=1.2)
-        self.at("divides only when anchored")
-        anchored = label("Anchored", color=GREY, y=0.9)
-        pair = grow(self, VGroup(fibro), cells("ff", [(-1.48, -2.08), (-0.27, -2.14)],
-                                               scale=1.05), 1.1)
-        self.play(FadeIn(anchored), run_time=0.55)
-        self.at("in soft agar")
-        stop_dish_light(fluid, "#213A45")
-        surface = gel_surface()
-        normal = cell("f", at_offset(LEFT_DISH, -1.2, -0.05), 1.4)
-        self.play(FadeOut(pair), FadeOut(anchored), Transform(dish, dish_side(True)),
-                  Create(surface), run_time=1.22)
-        self.play(FadeIn(normal, shift=UP * 0.44), run_time=0.75)
-        bob(normal, amp=0.23, speed=1.55)
-        dish_light(dish, "#2E596B", "#447282")
-        agar = label("Soft agar, schematic", y=0.9, color=BLUE)
-        self.play(FadeIn(agar), run_time=0.48)
-        self.at("normal fibroblasts stop")
-        stop = label("Fibroblast stays single", y=-0.06, color=GREY)
-        self.play(FadeIn(stop), run_time=0.6)
-        self.at("a transformed cell")
-        t_center = at_offset(LEFT_DISH, 0.86, -0.57)
-        transformed = cell("o", t_center, 1.35)
-        self.play(FadeIn(transformed, shift=DOWN * 0.25), run_time=0.7)
-        self.at("needs no anchor")
-        colony = grow(self, VGroup(transformed), cluster("ooo", t_center, 0.8, 1.13), 0.93)
-        self.at("forms a colony")
-        division, colony = growth(colony, cluster("ooooooo", t_center, 0.89, 1.12), 0.85)
-        name = label("Transformed colony", y=-1.07, color=ORANGE)
-        self.play(*division, FadeIn(name, run_time=0.4))
-        drift(colony, 0.09)
+
+        # Crowd of TEAL branched, GOLD rounded, and neutral WHITE-OUTLINE cells
+        cells = VGroup()
+        vels = []
+        n_cells = 44
+        target_idx = 0
+        target_pos = dish_c + np.array([0.32, 0.18, 0.0])
+
+        for i in range(n_cells):
+            if i == target_idx:
+                mob = untyped_cell(radius=0.17, stroke_width=3.2)
+                mob.move_to(target_pos)
+                vx, vy = 0.0, 0.0
+            else:
+                kind = i % 3
+                for _ in range(40):
+                    ang = rng.uniform(0, TAU)
+                    rad = dish_r * 0.87 * np.sqrt(rng.uniform(0.02, 1.0))
+                    p = dish_c + np.array([rad * np.cos(ang), rad * np.sin(ang), 0.0])
+                    if np.linalg.norm(p - target_pos) > 0.45:
+                        break
+                if kind == 0:
+                    mob = branched_cell(radius=0.16, color=TEAL, angle=rng.uniform(0, TAU))
+                elif kind == 1:
+                    mob = rounded_cell(radius=0.13, color=GOLD)
+                else:
+                    mob = untyped_cell(radius=0.13, stroke_width=2.4)
+                mob.move_to(p)
+                ang_v = rng.uniform(0, TAU)
+                spd = rng.uniform(0.08, 0.18)
+                vx, vy = spd * np.cos(ang_v), spd * np.sin(ang_v)
+            cells.add(mob)
+            vels.append([vx, vy])
+
+        def drift(m, dt):
+            if dt <= 0:
+                return
+            for idx, (c, v) in enumerate(zip(m, vels)):
+                if idx == target_idx:
+                    continue
+                c.shift(np.array([v[0] * dt, v[1] * dt, 0.0]))
+                rel = c.get_center() - dish_c
+                dist = np.linalg.norm(rel[:2])
+                limit = dish_r - 0.24
+                if dist > limit:
+                    n = rel[:2] / dist
+                    dot = v[0] * n[0] + v[1] * n[1]
+                    if dot > 0:
+                        v[0] -= 2 * dot * n[0]
+                        v[1] -= 2 * dot * n[1]
+                    c.move_to(dish_c + np.array([n[0] * limit, n[1] * limit, 0.0]))
+
+        cells.add_updater(drift)
+        self.add(cells, scope_tag("schematic"))
+
+        # Wait until "just one cell"
+        self.at("just one cell")
+        ring = Circle(radius=0.34, stroke_color=TEXT, stroke_width=4.0).move_to(cells[target_idx].get_center())
+        qchip = chip("?", color=GOLD, size=34, pad=0.16).next_to(ring, UR, buff=0.12)
+        others = VGroup(*[cells[i] for i in range(n_cells) if i != target_idx])
+        self.play(
+            Create(ring),
+            FadeIn(qchip, scale=0.8),
+            others.animate.set_opacity(0.45),
+            run_time=0.55,
+        )
         self.finish()
 
 
-class S05PredictQ(SpokenScene):
+# ==============================================================================
+# S01: TITLE CARD
+# ==============================================================================
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "Clonal and Colony Assays, From One Cell to Controls"
+
+
+# ==============================================================================
+# S02: GRADE 7 ANALOGY (seeds -> spaced dish -> doubling 1,2,4,8 -> 1,024)
+# ==============================================================================
+class S02G7Analogy(SpokenScene):
     def construct(self):
-        dish, surface = dish_side(True), gel_surface()
-        previous = VGroup(cell("f", at_offset(LEFT_DISH, -1.2, -0.05), 1.4),
-                          cluster("ooooooo", at_offset(LEFT_DISH, 0.86, -0.57), 0.89, 1.12))
-        plate, mixed = prediction()
-        founder = cell("c", p(*CENTER_DISH), 1.45)
-        self.add(dish, surface, previous)
-        self.at("now take one neural crest")
-        self.play(Transform(dish, plate), FadeOut(surface), FadeOut(previous), run_time=1.15)
-        fluid = dish_light(dish)
-        self.play(FadeIn(founder, shift=RIGHT * 0.42), run_time=0.6)
-        ring = pulse(halo(p(*CENTER_DISH), 0.54), base=3.3, amp=1.3)
-        self.play(Create(ring), run_time=0.68)
-        self.at("alone in a dish")
-        self.play(FadeOut(ring), founder.animate.scale(1.12), run_time=1.1)
-        self.at("it grows a colony")
-        colony = grow(self, VGroup(founder), cluster("cc", p(*CENTER_DISH), 1.02, 1.29), 0.65)
-        colony = grow(self, colony, cluster("cccc", p(*CENTER_DISH), 1.02, 1.29), 0.58)
-        self.at("neurons and pigment cells")
-        colony = grow(self, colony, mixed, 1.48)
-        self.at("does that show")
-        fluid.clear_updaters()
-        self.play(FadeIn(question_card(QUESTION, **QUESTION_CARD)),
-                  fluid.animate.set_fill(FLUID), run_time=0.65)
-        pivot = p(*CENTER_DISH)
-        self.play(colony.animate.scale(1.24, about_point=pivot), run_time=1.5)
-        remaining = max(0.5, self.narration_s + 0.4 - self.elapsed() - 0.04)
-        self.play(colony.animate.scale(1 / 1.24, about_point=pivot),
-                  run_time=remaining, rate_func=linear)
+        badge = level_badge(0)
+        self.add(badge, scope_tag("schematic"))
+
+        # Garden tray with 4 widely spaced seeds (visible immediately from t=0)
+        tray = RoundedRectangle(corner_radius=0.2, width=7.2, height=4.4,
+                                stroke_color="#7A6248", stroke_width=4.0,
+                                fill_color=SOIL_BROWN, fill_opacity=0.85).move_to([0.5, -0.1, 0])
+        seed_pts = [
+            tray.get_center() + np.array([-2.0, 1.0, 0]),
+            tray.get_center() + np.array([2.0, 1.0, 0]),
+            tray.get_center() + np.array([-2.0, -1.0, 0]),
+            tray.get_center() + np.array([2.0, -1.0, 0]),
+        ]
+        seeds = VGroup(*[
+            Ellipse(width=0.26, height=0.16, stroke_color="#C9A86A", fill_color="#A88246", fill_opacity=1.0).move_to(p)
+            for p in seed_pts
+        ])
+        self.play(FadeIn(tray), FadeIn(seeds), run_time=0.6)
+
+        # Sprout green tufts on "sprouts its own patch"
+        self.at("sprouts")
+        tuft_p = ValueTracker(0.0)
+
+        def make_tufts():
+            s = max(0.05, tuft_p.get_value())
+            g = VGroup()
+            for p in seed_pts:
+                leaves = VGroup()
+                for k in range(7):
+                    ang = k * (TAU / 7) + 0.15
+                    ell = Ellipse(width=0.52 * s, height=0.24 * s,
+                                  stroke_color=TUFT_GREEN, fill_color=TUFT_GREEN, fill_opacity=0.85)
+                    ell.rotate(ang)
+                    ell.move_to(p + np.array([np.cos(ang) * 0.28 * s, np.sin(ang) * 0.28 * s, 0]))
+                    leaves.add(ell)
+                g.add(leaves)
+            return g
+
+        tufts = always_redraw(make_tufts)
+        self.add(tufts)
+        self.play(tuft_p.animate.set_value(1.25), run_time=1.3, rate_func=smooth)
+
+        # Morph to carried round culture dish on "If every cell divides"
+        self.at("if every cell divides")
+        dish = dish_topdown(radius=2.35, center=(-1.55, -0.1, 0))
+        founder_pts = [
+            dish.get_center() + np.array([-0.95, 0.78, 0]),
+            dish.get_center() + np.array([0.95, 0.78, 0]),
+            dish.get_center() + np.array([-0.95, -0.78, 0]),
+            dish.get_center() + np.array([0.95, -0.78, 0]),
+        ]
+        founders = VGroup(*[untyped_cell(radius=0.14, stroke_width=2.8).move_to(p) for p in founder_pts])
+        cond_tag = T("if every cell divides", size=26, color=GOLD).move_to([-1.55, -2.92, 0])
+
+        # Magnified inset on the right
+        inset_c = np.array([3.3, -0.05, 0])
+        inset_r = 2.05
+        inset_ring = Circle(radius=inset_r, stroke_color=TEXT, stroke_width=3.2,
+                            fill_color=LIQUID_TINT, fill_opacity=0.85).move_to(inset_c)
+        hl_ring = Circle(radius=0.28, stroke_color=GOLD, stroke_width=3.0).move_to(founder_pts[1])
+        zoom_line = Line(hl_ring.get_right(), inset_ring.get_left(), stroke_color=GOLD, stroke_width=2.2)
+
+        self.remove(tufts)
+        self.play(
+            ReplacementTransform(tray, dish),
+            FadeOut(tufts),
+            ReplacementTransform(seeds, founders),
+            FadeIn(cond_tag),
+            run_time=0.8,
+        )
+        self.play(Create(hl_ring), Create(zoom_line), Create(inset_ring), run_time=0.5)
+
+        # Doubling inside inset: 1, 2, 4, 8
+        count_lbl = M("1", size=44, color=TEXT).move_to(inset_c + UP * (inset_r + 0.48))
+        round_lbl = M("round 0", size=28, color=GREY).move_to(inset_c + DOWN * (inset_r + 0.42))
+        cluster = VGroup(untyped_cell(radius=0.22, stroke_width=3.0).move_to(inset_c))
+        self.play(FadeIn(cluster), FadeIn(count_lbl), FadeIn(round_lbl), run_time=0.3)
+
+        def show_doubling(n, rnd, radius):
+            pts = packed_offsets(n, spacing=radius * 2.15, seed=7)
+            new_cluster = VGroup(*[
+                untyped_cell(radius=radius, stroke_width=max(1.2, 2.6 - rnd * 0.16)).move_to(inset_c + p)
+                for p in pts
+            ])
+            new_cnt = M(f"{n:,}", size=44, color=TEXT).move_to(inset_c + UP * (inset_r + 0.48))
+            new_rnd = M(f"round {rnd}", size=28, color=GOLD if rnd == 10 else GREY).move_to(inset_c + DOWN * (inset_r + 0.42))
+            return new_cluster, new_cnt, new_rnd
+
+        self.at("two")
+        nc, ncnt, nrnd = show_doubling(2, 1, 0.21)
+        self.play(ReplacementTransform(cluster, nc), ReplacementTransform(count_lbl, ncnt),
+                  ReplacementTransform(round_lbl, nrnd), run_time=0.45)
+        cluster, count_lbl, round_lbl = nc, ncnt, nrnd
+
+        self.at("four")
+        nc, ncnt, nrnd = show_doubling(4, 2, 0.19)
+        self.play(ReplacementTransform(cluster, nc), ReplacementTransform(count_lbl, ncnt),
+                  ReplacementTransform(round_lbl, nrnd), run_time=0.42)
+        cluster, count_lbl, round_lbl = nc, ncnt, nrnd
+
+        self.at("eight")
+        nc, ncnt, nrnd = show_doubling(8, 3, 0.17)
+        self.play(ReplacementTransform(cluster, nc), ReplacementTransform(count_lbl, ncnt),
+                  ReplacementTransform(round_lbl, nrnd), run_time=0.42)
+        cluster, count_lbl, round_lbl = nc, ncnt, nrnd
+
+        # Fast round counter 4 -> 10 on "ten rounds"
+        self.at("ten rounds")
+        self.remove(count_lbl, round_lbl)
+        rnd_t = ValueTracker(3.0)
+        live_cnt = always_redraw(lambda: M(
+            f"{2 ** int(round(rnd_t.get_value())):,}",
+            size=44, color=TEXT
+        ).move_to(inset_c + UP * (inset_r + 0.48)))
+        live_rnd = always_redraw(lambda: M(
+            f"round {int(round(rnd_t.get_value()))}",
+            size=28, color=GOLD if int(round(rnd_t.get_value())) == 10 else GREY
+        ).move_to(inset_c + DOWN * (inset_r + 0.42)))
+        self.add(live_cnt, live_rnd)
+
+        # Step through packed clusters cleanly for rounds 4, 6, 8, 10
+        target_steps = [(4, 16, 0.14), (6, 48, 0.11), (8, 96, 0.085), (10, 148, 0.072)]
+        step_dur = 0.42
+        for rnd, draw_n, rad in target_steps:
+            pts = packed_offsets(draw_n, spacing=rad * 2.02, seed=7)
+            nc = VGroup(*[
+                untyped_cell(radius=rad, stroke_width=1.4, fill_opacity=0.9).move_to(inset_c + p)
+                for p in pts
+            ])
+            self.play(
+                rnd_t.animate.set_value(float(rnd)),
+                ReplacementTransform(cluster, nc),
+                run_time=step_dur,
+                rate_func=linear,
+            )
+            cluster = nc
+
+        # Replace live counters with locked final values: 1,024 and 2^10
+        self.remove(live_cnt, live_rnd)
+        final_cnt = M("1,024", size=44, color=GOLD).move_to(inset_c + UP * (inset_r + 0.80))
+        exp_two = M("2", size=24, color=TEXT)
+        exp_ten = M("10", size=22, color=TEXT).next_to(exp_two, UR, buff=0.05).shift(DOWN * 0.14)
+        exp_grp = VGroup(exp_two, exp_ten).move_to(inset_c + UP * (inset_r + 0.34))
+        about_lbl = T("about 1,000", size=28, color=TEXT).move_to(inset_c + DOWN * (inset_r + 0.44))
+        self.add(final_cnt, exp_grp, about_lbl)
+
+        self.at("a colony from one cell")
+        clone_lbl = T("clone: colony from one founder", size=28, color=GOLD).move_to([-1.4, -3.0, 0])
+        self.play(FadeOut(cond_tag), FadeIn(clone_lbl, shift=UP * 0.1), run_time=0.4)
         self.finish()
 
 
-class S06PredictPause(PredictPause):
-    QUESTION = QUESTION
-    CARD = QUESTION_CARD
+# ==============================================================================
+# S03: HIGH SCHOOL — ISOLATION (Hex hops G7 -> HS)
+# ==============================================================================
+class S03HsIsolate(SpokenScene):
+    def construct(self):
+        badge = level_badge(0)  # starts on Grade 7 so hop is visible
+        self.add(badge, scope_tag("schematic"))
+
+        dish_c = np.array([0.4, 0.0, 0.0])
+        dish_r = 2.35
+        dish = dish_topdown(radius=dish_r, center=dish_c)
+        self.add(dish)
+
+        # Clump of untyped cells in center
+        clump_pts = packed_offsets(10, spacing=0.28, seed=11)
+        cells = VGroup(*[untyped_cell(radius=0.14, stroke_width=2.6).move_to(dish_c + p) for p in clump_pts])
+        self.add(cells)
+
+        # Hop on "first scientists break"
+        self.at("first scientists break")
+        badge_hop(self, badge, 1, run_time=0.6)
+
+        # Loosen clump into separate single cells
+        loose_pts = packed_offsets(10, spacing=0.48, seed=11)
+        self.play(*[cells[i].animate.move_to(dish_c + loose_pts[i]) for i in range(10)], run_time=1.0)
+
+        # Scatter far apart across dish floor
+        self.at("spread them far apart")
+        scatter_pts = [
+            dish_c + np.array([-1.45, 0.95, 0]),
+            dish_c + np.array([-0.15, 1.38, 0]),
+            dish_c + np.array([1.22, 1.05, 0]),
+            dish_c + np.array([-1.58, -0.35, 0]),
+            dish_c + np.array([0.05, 0.08, 0]),
+            dish_c + np.array([1.52, -0.25, 0]),
+            dish_c + np.array([-0.92, -1.35, 0]),
+            dish_c + np.array([0.75, -1.38, 0]),
+            dish_c + np.array([-0.68, 0.62, 0]),
+            dish_c + np.array([0.85, 0.35, 0]),
+        ]
+        # Keep 8 well-spaced founders and fade 2 extra so colonies stay clearly separated
+        keep_pts = scatter_pts[:6]
+        self.play(
+            *[cells[i].animate.move_to(keep_pts[i]) for i in range(6)],
+            *[FadeOut(cells[i]) for i in range(6, 10)],
+            run_time=1.1,
+        )
+        # Grow each into its own small separated cluster
+        clusters = VGroup()
+        for idx, p in enumerate(keep_pts):
+            sub_pts = packed_offsets(5, spacing=0.22, seed=20 + idx)
+            cl = VGroup(*[untyped_cell(radius=0.09, stroke_width=2.0).move_to(p + sp) for sp in sub_pts])
+            clusters.add(cl)
+        self.play(*[ReplacementTransform(cells[i], clusters[i]) for i in range(6)], run_time=0.95)
+
+        # Zoomed strip of tiny wells on "one per tiny well"
+        self.at("one per tiny well")
+        well_w, well_h = 1.8, 1.9
+        wells = VGroup()
+        well_founders = VGroup()
+        xs = [-3.1, -0.5, 2.1, 4.7]
+        for wx in xs:
+            wc = np.array([wx, -0.35, 0])
+            liquid = Rectangle(width=well_w - 0.1, height=well_h * 0.68,
+                               stroke_width=0, fill_color=LIQUID_TINT, fill_opacity=0.85)
+            liquid.move_to(wc + DOWN * (well_h * 0.12))
+            u_shape = VGroup(
+                Line(wc + np.array([-well_w / 2, well_h / 2, 0]), wc + np.array([-well_w / 2, -well_h / 2, 0]), color=GREY, stroke_width=3.5),
+                Line(wc + np.array([-well_w / 2, -well_h / 2, 0]), wc + np.array([well_w / 2, -well_h / 2, 0]), color=GREY, stroke_width=3.5),
+                Line(wc + np.array([well_w / 2, -well_h / 2, 0]), wc + np.array([well_w / 2, well_h / 2, 0]), color=GREY, stroke_width=3.5),
+            )
+            wells.add(VGroup(liquid, u_shape))
+            wf = untyped_cell(radius=0.17, stroke_width=2.8).move_to(wc + DOWN * (well_h * 0.25))
+            well_founders.add(wf)
+
+        well_lbl = T("1 cell per well", size=28, color=TEXT).move_to([0.8, 1.1, 0])
+        self.play(FadeOut(dish), FadeOut(clusters), FadeIn(wells), FadeIn(well_founders), FadeIn(well_lbl), run_time=0.85)
+
+        # Helper cells on "need added helper cells"
+        self.at("need added helper cells")
+        hl_well = wells[1]
+        hl_founder = well_founders[1]
+        helper = hatched_layer(width=well_w - 0.12, height=0.34, color=HELPER_GREY, angle_step=0.2)
+        helper.move_to([hl_well.get_center()[0], -0.35 - well_h / 2 + 0.19, 0])
+        helper_lbl = T("helper cells (not counted)", size=26, color=HELPER_GREY).next_to(hl_well, DOWN, buff=0.28)
+        self.play(
+            FadeIn(helper, shift=RIGHT * 0.5),
+            hl_founder.animate.shift(UP * 0.36),
+            FadeIn(helper_lbl),
+            run_time=0.8,
+        )
+        # Founder divides smoothly above helper layer
+        div_pts = packed_offsets(6, spacing=0.28, seed=31)
+        grown = VGroup(*[untyped_cell(radius=0.12, stroke_width=2.2).move_to(hl_founder.get_center() + p) for p in div_pts])
+        self.play(ReplacementTransform(hl_founder, grown), run_time=1.0)
+        self.finish()
+
+
+# ==============================================================================
+# S04: HIGH SCHOOL — SELF-RENEWAL
+# ==============================================================================
+class S04HsRenew(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        self.add(badge, scope_tag("schematic"))
+
+        dish_c = np.array([-0.2, 0.05, 0.0])
+        dish = dish_topdown(radius=2.55, center=dish_c)
+        self.add(dish)
+
+        # Left side: stem cell asymmetric division
+        stem_pos = dish_c + np.array([-1.05, 0.55, 0])
+        stem = untyped_cell(radius=0.28, stroke_width=3.2).move_to(stem_pos)
+        self.add(stem)
+
+        self.at("specialized cells")
+        d_white = untyped_cell(radius=0.25, stroke_width=3.2).move_to(stem_pos + np.array([-0.55, -0.9, 0]))
+        d_teal = branched_cell(radius=0.27, color=TEAL, angle=0.4).move_to(stem_pos + np.array([0.55, -0.9, 0]))
+        a1 = Arrow(stem_pos + DOWN * 0.28, d_white.get_top() + UP * 0.04, buff=0.05, stroke_width=2.8, color=TEXT, max_tip_length_to_length_ratio=0.22)
+        a2 = Arrow(stem_pos + DOWN * 0.28, d_teal.get_top() + UP * 0.04, buff=0.05, stroke_width=2.8, color=TEAL, max_tip_length_to_length_ratio=0.22)
+        stem_lbl = T("stem cell", size=26, color=TEXT).next_to(stem, UP, buff=0.16)
+        self.play(FadeIn(stem_lbl), run_time=0.5)
+        self.play(GrowArrow(a1), GrowArrow(a2), run_time=1.0)
+        self.play(FadeIn(d_white, shift=DOWN * 0.15), FadeIn(d_teal, shift=DOWN * 0.15), run_time=1.2)
+
+        # Right side: short-lived cell divides briefly then specializes (GOLD)
+        self.at("short")
+        short_pos = dish_c + np.array([1.08, 0.55, 0])
+        short_cell = untyped_cell(radius=0.20, stroke_width=2.8).move_to(short_pos)
+        short_lbl = T("short-lived", size=26, color=GOLD).next_to(short_cell, UP, buff=0.16)
+        self.play(FadeIn(short_cell), FadeIn(short_lbl), run_time=0.55)
+
+        # Divide briefly: 1 -> 2 -> 4 -> 8
+        for n, rad in [(2, 0.16), (4, 0.14), (8, 0.12)]:
+            pts = packed_offsets(n, spacing=rad * 2.1, seed=44)
+            cl = VGroup(*[untyped_cell(radius=rad, stroke_width=2.2).move_to(short_pos + DOWN * 0.58 + p) for p in pts])
+            self.play(ReplacementTransform(short_cell, cl), run_time=0.65)
+            short_cell = cl
+
+        self.at("specialize")
+        gold_pts = packed_offsets(8, spacing=0.12 * 2.1, seed=44)
+        gold_cl = VGroup(*[rounded_cell(radius=0.12, color=GOLD).move_to(short_pos + DOWN * 0.58 + p) for p in gold_pts])
+        self.play(ReplacementTransform(short_cell, gold_cl), run_time=0.75)
+        stop_lbl = T("stops dividing", size=24, color=GOLD).next_to(dish, RIGHT, buff=0.25).shift(DOWN * 0.35)
+        self.play(FadeIn(stop_lbl), run_time=0.5)
+
+        # Serial replating / regrowing colonies from single cells
+        self.at("regrowing colonies")
+        self.play(
+            FadeOut(dish), FadeOut(stem), FadeOut(stem_lbl), FadeOut(a1), FadeOut(a2),
+            FadeOut(d_white), FadeOut(d_teal), FadeOut(short_lbl), FadeOut(gold_cl), FadeOut(stop_lbl),
+            run_time=0.45,
+        )
+
+        # Three rounds side by side: round 1 -> round 2 -> round 3
+        r_xs = [-3.6, 0.0, 3.6]
+        r_y = -0.35
+        r_dishes = VGroup(*[dish_topdown(radius=1.18, center=(x, r_y, 0)) for x in r_xs])
+        c1_pts = packed_offsets(7, spacing=0.32, seed=5)
+        c2_pts = packed_offsets(7, spacing=0.32, seed=19)
+        c3_pts = packed_offsets(7, spacing=0.32, seed=27)
+        c1 = VGroup(*[
+            untyped_cell(radius=0.12, stroke_width=2.4, fill_opacity=0.85)
+            .set_stroke(TEXT, 2.4, opacity=1.0)
+            .move_to([r_xs[0] + p[0], r_y + p[1], 0])
+            for p in c1_pts
+        ])
+        self.play(FadeIn(r_dishes[0]), FadeIn(c1), run_time=0.45)
+
+        # Transfer one single descendant from dish 1 into fresh dish 2, then regrow
+        arr1 = Arrow([r_xs[0] + 1.32, r_y, 0], [r_xs[1] - 1.32, r_y, 0], buff=0.05, stroke_width=3.2, color=TEXT)
+        mover1 = untyped_cell(radius=0.14, stroke_width=2.8, fill_opacity=0.9).set_stroke(TEXT, 2.8, opacity=1.0).move_to(c1[0].get_center())
+        self.add(mover1)
+        self.play(FadeIn(r_dishes[1]), GrowArrow(arr1), mover1.animate.move_to([r_xs[1], r_y, 0]), run_time=0.75)
+        c2 = VGroup(*[
+            untyped_cell(radius=0.12, stroke_width=2.4, fill_opacity=0.85)
+            .set_stroke(TEXT, 2.4, opacity=1.0)
+            .move_to([r_xs[1] + p[0], r_y + p[1], 0])
+            for p in c2_pts
+        ])
+        self.play(
+            FadeOut(mover1, run_time=0.25),
+            LaggedStart(*[GrowFromCenter(cell) for cell in c2], lag_ratio=0.08, run_time=0.65),
+        )
+
+        # Repeat: transfer one single descendant from dish 2 into fresh dish 3, then regrow
+        self.at("again and again")
+        arr2 = Arrow([r_xs[1] + 1.32, r_y, 0], [r_xs[2] - 1.32, r_y, 0], buff=0.05, stroke_width=3.2, color=TEXT)
+        mover2 = untyped_cell(radius=0.14, stroke_width=2.8, fill_opacity=0.9).set_stroke(TEXT, 2.8, opacity=1.0).move_to(c2[0].get_center())
+        self.add(mover2)
+        self.play(FadeIn(r_dishes[2]), GrowArrow(arr2), mover2.animate.move_to([r_xs[2], r_y, 0]), run_time=0.65)
+        c3 = VGroup(*[
+            untyped_cell(radius=0.12, stroke_width=2.4, fill_opacity=0.85)
+            .set_stroke(TEXT, 2.4, opacity=1.0)
+            .move_to([r_xs[2] + p[0], r_y + p[1], 0])
+            for p in c3_pts
+        ])
+        self.play(
+            FadeOut(mover2, run_time=0.22),
+            LaggedStart(*[GrowFromCenter(cell) for cell in c3], lag_ratio=0.08, run_time=0.6),
+        )
+
+        self.at("test")
+        sr_lbl = T("self-renewal test", size=32, color=GOLD, weight=BOLD).move_to([0.0, -2.45, 0])
+        self.play(FadeIn(sr_lbl, shift=UP * 0.1), run_time=0.45)
+        self.finish()
+
+
+# ==============================================================================
+# S05: HIGH SCHOOL — SOFT AGAR (side cross-section)
+# ==============================================================================
+class S05HsAgar(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        self.add(badge, scope_tag("schematic"))
+
+        # Side cross-section of a dish filling ~65% height
+        dc = np.array([0.4, -0.1, 0])
+        dw, dh = 8.4, 4.6
+        left_w = Line(dc + [-dw / 2, dh / 2, 0], dc + [-dw / 2, -dh / 2, 0], color=GREY, stroke_width=5)
+        bot_w = Line(dc + [-dw / 2, -dh / 2, 0], dc + [dw / 2, -dh / 2, 0], color=TEXT, stroke_width=6)
+        right_w = Line(dc + [dw / 2, -dh / 2, 0], dc + [dw / 2, dh / 2, 0], color=GREY, stroke_width=5)
+        liquid = Rectangle(width=dw - 0.1, height=dh * 0.72, stroke_width=0, fill_color=LIQUID_TINT, fill_opacity=0.65)
+        liquid.move_to(dc + DOWN * (dh * 0.13))
+        surface_lbl = T("surface", size=26, color=TEXT).next_to(bot_w, DOWN, buff=0.18)
+
+        # Flat normal cell anchored on surface
+        flat_c = Ellipse(width=0.95, height=0.34, stroke_color=TEXT, stroke_width=3.2, fill_color=BG, fill_opacity=0.9)
+        flat_c.move_to(dc + [-0.0, -dh / 2 + 0.19, 0])
+        norm_lbl = T("normal cell", size=28, color=TEXT).next_to(flat_c, UP, buff=0.22)
+        self.add(liquid, left_w, bot_w, right_w, surface_lbl, flat_c, norm_lbl)
+
+        self.at("anchored")
+        two_cells = VGroup(
+            Ellipse(width=0.82, height=0.34, stroke_color=TEXT, stroke_width=3.2, fill_color=BG, fill_opacity=0.9).move_to(dc + [-0.55, -dh / 2 + 0.19, 0]),
+            Ellipse(width=0.82, height=0.34, stroke_color=TEXT, stroke_width=3.2, fill_color=BG, fill_opacity=0.9).move_to(dc + [0.55, -dh / 2 + 0.19, 0]),
+        )
+        self.play(ReplacementTransform(flat_c, two_cells), norm_lbl.animate.shift(UP * 0.25), run_time=1.3)
+
+        # Cross-fade to translucent SLATE BLUE soft agar gel
+        self.at("soft agar")
+        agar = Rectangle(width=dw - 0.1, height=dh * 0.78, stroke_width=0, fill_color=SLATE_BLUE, fill_opacity=0.58)
+        agar.move_to(dc + DOWN * (dh * 0.10))
+        agar_lbl = T("soft agar", size=30, color="#9BC4E8", weight=BOLD).move_to(dc + [0, dh * 0.37, 0])
+
+        susp_norm = untyped_cell(radius=0.24, stroke_width=3.2).move_to(dc + [-2.0, -0.1, 0])
+        susp_norm_lbl = T("normal cell", size=26, color=TEXT).next_to(susp_norm, DOWN, buff=0.24)
+        susp_tum = rounded_cell(radius=0.24, color=ORANGE, stroke_width=3.2).move_to(dc + [2.0, -0.1, 0])
+        susp_tum_lbl = T("tumor-like cell", size=26, color=ORANGE).next_to(susp_tum, DOWN, buff=0.24)
+
+        self.play(
+            FadeOut(liquid), FadeOut(surface_lbl), FadeOut(two_cells), FadeOut(norm_lbl),
+            FadeIn(agar), FadeIn(agar_lbl),
+            FadeIn(susp_norm), FadeIn(susp_norm_lbl),
+            FadeIn(susp_tum), FadeIn(susp_tum_lbl),
+            run_time=1.2,
+        )
+
+        # Normal cell stays single
+        self.at("stay single")
+        stay_ring = Circle(radius=0.40, stroke_color=TEXT, stroke_width=2.0).move_to(susp_norm.get_center())
+        self.play(Create(stay_ring), run_time=0.8)
+
+        # Tumor-like cell divides repeatedly into suspended cluster
+        self.at("tumor")
+        tum_cluster = susp_tum
+        for n, rad in [(2, 0.21), (4, 0.19), (8, 0.16), (14, 0.14)]:
+            pts = packed_offsets(n, spacing=rad * 2.05, seed=7)
+            nc = VGroup(*[rounded_cell(radius=rad, color=ORANGE, stroke_width=2.0).move_to(dc + [2.0, -0.1, 0] + p) for p in pts])
+            self.play(
+                ReplacementTransform(tum_cluster, nc),
+                susp_tum_lbl.animate.next_to(nc, DOWN, buff=0.22),
+                run_time=0.55,
+            )
+            tum_cluster = nc
+        self.finish()
+
+
+# ==============================================================================
+# S06: HIGH SCHOOL — COMMON USES (objects only, no people)
+# ==============================================================================
+class S06HsUses(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        self.add(badge, scope_tag("schematic"))
+
+        # Carried dish shrinks slightly at top center and feeds 3 small objects below
+        dish = dish_topdown(radius=1.05, center=(0.0, 1.55, 0))
+        seed_cl = VGroup(*[untyped_cell(radius=0.10, stroke_width=2.0).move_to(dish.get_center() + p)
+                           for p in packed_offsets(5, spacing=0.25, seed=3)])
+        self.add(dish, seed_cl)
+
+        xs = [-4.0, 0.0, 4.0]
+        obj_y = -0.95
+
+        # 1. Cancer researcher: soft-agar dish + clear dropper beside upper-right rim
+        self.at("cancer researchers")
+        agar_d = dish_topdown(radius=0.82, center=(xs[0], obj_y, 0), tint=SLATE_BLUE, tint_opacity=0.65)
+        tum_dot = VGroup(*[rounded_cell(radius=0.10, color=ORANGE, stroke_width=1.6).move_to([xs[0] + p[0], obj_y + p[1], 0])
+                           for p in packed_offsets(5, spacing=0.21, seed=8)])
+        # Recognizable dropper: bulb + collar + tapered glass tube + tip + droplet
+        bulb = RoundedRectangle(corner_radius=0.09, width=0.22, height=0.28,
+                                stroke_color=TEXT, stroke_width=2.0,
+                                fill_color=HELPER_GREY, fill_opacity=0.9).move_to([0, 0.36, 0])
+        collar = RoundedRectangle(corner_radius=0.02, width=0.24, height=0.07,
+                                  stroke_color=TEXT, stroke_width=1.6,
+                                  fill_color=TEXT, fill_opacity=0.85).move_to([0, 0.21, 0])
+        tube = Polygon([-0.08, 0.18, 0], [0.08, 0.18, 0], [0.035, -0.22, 0], [-0.035, -0.22, 0],
+                       stroke_color=TEXT, stroke_width=2.0,
+                       fill_color="#BFD8EA", fill_opacity=0.35)
+        tip = Polygon([-0.035, -0.22, 0], [0.035, -0.22, 0], [0.0, -0.34, 0],
+                      stroke_color=TEXT, stroke_width=1.8,
+                      fill_color="#BFD8EA", fill_opacity=0.55)
+        droplet = Dot(radius=0.04, color=TEXT).move_to([0, -0.44, 0])
+        dropper = VGroup(bulb, collar, tube, tip, droplet).rotate(0.55).move_to([xs[0] - 0.98, obj_y + 0.82, 0])
+        a1 = Arrow(dish.get_bottom() + LEFT * 0.55, [xs[0] + 0.12, obj_y + 1.02, 0],
+                   buff=0.08, stroke_width=2.8, color=GREY, max_tip_length_to_length_ratio=0.14)
+        lbl1 = T("cancer researcher", size=26, color=TEXT).move_to([xs[0], obj_y - 1.32, 0])
+        self.play(GrowArrow(a1), FadeIn(agar_d), FadeIn(tum_dot), FadeIn(dropper), FadeIn(lbl1), run_time=0.7)
+
+        # 2. Stem-cell biologist: row of wells with regrown WHITE-OUTLINE colonies
+        self.at("stem cell biologists")
+        row_wells = VGroup()
+        for dx in (-0.72, 0.0, 0.72):
+            w = Circle(radius=0.30, stroke_color=GREY, stroke_width=2.8, fill_color=LIQUID_TINT, fill_opacity=0.8).move_to([xs[1] + dx, obj_y, 0])
+            col = VGroup(*[untyped_cell(radius=0.06, stroke_width=1.5).move_to([xs[1] + dx + p[0], obj_y + p[1], 0])
+                           for p in packed_offsets(4, spacing=0.13, seed=9)])
+            row_wells.add(VGroup(w, col))
+        a2 = Arrow(dish.get_bottom(), row_wells.get_top() + UP * 0.02,
+                   buff=0.08, stroke_width=2.8, color=GREY, max_tip_length_to_length_ratio=0.22)
+        lbl2 = T("stem-cell biologist", size=26, color=TEXT).move_to([xs[1], obj_y - 1.32, 0])
+        self.play(GrowArrow(a2), FadeIn(row_wells), FadeIn(lbl2), run_time=0.7)
+
+        # 3. Microbiologist: spread plate dotted evenly with discrete small colonies
+        self.at("microbiologists")
+        a3 = Arrow(dish.get_bottom() + RIGHT * 0.4, [xs[2], obj_y + 1.0, 0], buff=0.1, stroke_width=2.8, color=GREY)
+        plate = dish_topdown(radius=0.82, center=(xs[2], obj_y, 0), tint="#2B2E26", tint_opacity=0.75)
+        rng = np.random.default_rng(19)
+        dots = VGroup()
+        for _ in range(14):
+            ang = rng.uniform(0, TAU)
+            r = 0.65 * np.sqrt(rng.uniform(0.05, 1.0))
+            dots.add(Dot(radius=0.055, color=TEXT).move_to([xs[2] + r * np.cos(ang), obj_y + r * np.sin(ang), 0]))
+        lbl3 = T("microbiologist", size=26, color=TEXT).move_to([xs[2], obj_y - 1.32, 0])
+        self.play(GrowArrow(a3), FadeIn(plate), FadeIn(dots), FadeIn(lbl3), run_time=0.7)
+        self.finish()
+
+
+# ==============================================================================
+# S07: COLLEGE — READOUT (Hex hops HS -> College)
+# ==============================================================================
+class S07ColReadout(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)  # start on HS
+        self.add(badge, scope_tag("schematic"))
+
+        # Two enlarged wells side by side
+        w_left_c = np.array([-1.9, 0.0, 0])
+        w_right_c = np.array([2.2, 0.0, 0])
+        wr = 1.65
+        w_left = Circle(radius=wr, stroke_color=GREY, stroke_width=4.0, fill_color=LIQUID_TINT, fill_opacity=0.8).move_to(w_left_c)
+        w_right = Circle(radius=wr, stroke_color=GREY, stroke_width=4.0, fill_color=LIQUID_TINT, fill_opacity=0.8).move_to(w_right_c)
+
+        f_left = untyped_cell(radius=0.18, stroke_width=2.8).move_to(w_left_c)
+        f_right = untyped_cell(radius=0.18, stroke_width=2.8).move_to(w_right_c)
+        self.add(w_left, w_right, f_left, f_right)
+
+        self.at("first count how")
+        badge_hop(self, badge, 2, run_time=0.6)
+
+        # Left grows into a colony; right stays single (dimmed)
+        pts = packed_offsets(10, spacing=0.38, seed=13)
+        colony_raw = VGroup()
+        for idx, p in enumerate(pts):
+            if idx % 2 == 0:
+                colony_raw.add(branched_cell(radius=0.16, color=TEXT, stroke_width=2.6, angle=idx * 0.6).move_to(w_left_c + p))
+            else:
+                colony_raw.add(untyped_cell(radius=0.14, stroke_width=2.6).move_to(w_left_c + p))
+
+        lbl_grew = T("grew a colony", size=26, color=TEXT).next_to(w_left, DOWN, buff=0.22)
+        lbl_single = T("stayed single", size=26, color=GREY).next_to(w_right, DOWN, buff=0.22)
+        self.play(
+            ReplacementTransform(f_left, colony_raw),
+            f_right.animate.set_opacity(0.35),
+            FadeIn(lbl_grew),
+            FadeIn(lbl_single),
+            run_time=1.0,
+        )
+
+        # Stain wash sweeps across grown colony revealing TEAL branched & GOLD rounded
+        self.at("stain colonies")
+        wash = Rectangle(width=0.55, height=wr * 2.1, stroke_width=0, fill_color=TEAL, fill_opacity=0.28)
+        wash.move_to(w_left_c + LEFT * (wr + 0.1))
+        colony_stained = VGroup()
+        for idx, p in enumerate(pts):
+            if idx % 2 == 0:
+                colony_stained.add(branched_cell(radius=0.16, color=TEAL, stroke_width=2.8, angle=idx * 0.6).move_to(w_left_c + p))
+            else:
+                colony_stained.add(rounded_cell(radius=0.14, color=GOLD, stroke_width=2.6).move_to(w_left_c + p))
+        self.play(FadeIn(wash), run_time=0.2)
+        self.play(
+            wash.animate.move_to(w_left_c + RIGHT * (wr + 0.1)),
+            ReplacementTransform(colony_raw, colony_stained),
+            run_time=1.1,
+        )
+        self.play(FadeOut(wash), run_time=0.2)
+
+        # Compare two colonies: single-type (all TEAL) vs mixed (TEAL + GOLD)
+        self.at("a mixed colony")
+        teal_only = VGroup(*[
+            branched_cell(radius=0.16, color=TEAL, stroke_width=2.8, angle=idx * 0.5).move_to(w_right_c + p)
+            for idx, p in enumerate(pts)
+        ])
+        new_lbl_left = T("mixed", size=30, color=GOLD, weight=BOLD).next_to(w_left, DOWN, buff=0.22)
+        new_lbl_right = T("single-type", size=30, color=TEAL, weight=BOLD).next_to(w_right, DOWN, buff=0.22)
+        self.play(
+            FadeOut(f_right),
+            FadeIn(teal_only),
+            swap(lbl_grew, new_lbl_left, run_time=0.45),
+            swap(lbl_single, new_lbl_right, run_time=0.45),
+            run_time=0.75,
+        )
+
+        # Trace line from mixed colony back to its single founder
+        self.at("one founder made both")
+        founder_dot = untyped_cell(radius=0.16, stroke_width=3.2).move_to(w_left_c + UP * (wr + 0.72))
+        trace = Line(founder_dot.get_bottom(), w_left_c + UP * 0.1, color=TEXT, stroke_width=2.8)
+        f_lbl = T("1 founder", size=24, color=TEXT).next_to(founder_dot, RIGHT, buff=0.16)
+        self.play(FadeIn(founder_dot), FadeIn(f_lbl), Create(trace), run_time=0.65)
+        self.finish()
+
+
+# ==============================================================================
+# HELPER: build the exact 10x10 well grid shared by s08, s09, s10
+# ==============================================================================
+def build_100_grid(center=(-1.05, 0.05, 0), cell_s=0.43, buff=0.06, stage="all"):
+    """Build 10x10 well grid. Returns (grid_group, wells_list, outer_border, grown_rects)."""
+    grown, mixed, teal_only, gold_only = grid_100_state(seed=7)
+    cx, cy, _ = center
+    step = cell_s + buff
+    start_x = cx - 4.5 * step
+    start_y = cy + 4.5 * step
+
+    wells = []
+    vg = VGroup()
+    grown_marks = VGroup()
+    mixed_marks = VGroup()
+    non_grown = VGroup()
+
+    for idx in range(100):
+        r, c = divmod(idx, 10)
+        px = start_x + c * step
+        py = start_y - r * step
+        box = Square(side_length=cell_s, stroke_color="#55606E", stroke_width=1.4,
+                     fill_color=LIQUID_TINT, fill_opacity=0.85).move_to([px, py, 0])
+        if idx in mixed:
+            inner = VGroup(
+                Dot(radius=0.09, color=TEAL).move_to([px - 0.075, py + 0.02, 0]),
+                Dot(radius=0.085, color=GOLD).move_to([px + 0.075, py - 0.02, 0]),
+            )
+            gm = Square(side_length=cell_s + 0.02, stroke_color=TEXT, stroke_width=2.2, fill_opacity=0).move_to([px, py, 0])
+            grown_marks.add(gm)
+            mixed_marks.add(Square(side_length=cell_s + 0.03, stroke_color=GOLD, stroke_width=2.6, fill_opacity=0).move_to([px, py, 0]))
+        elif idx in teal_only:
+            inner = Dot(radius=0.115, color=TEAL).move_to([px, py, 0])
+            gm = Square(side_length=cell_s + 0.02, stroke_color=TEXT, stroke_width=2.2, fill_opacity=0).move_to([px, py, 0])
+            grown_marks.add(gm)
+        elif idx in gold_only:
+            inner = Dot(radius=0.115, color=GOLD).move_to([px, py, 0])
+            gm = Square(side_length=cell_s + 0.02, stroke_color=TEXT, stroke_width=2.2, fill_opacity=0).move_to([px, py, 0])
+            grown_marks.add(gm)
+        else:
+            inner = Circle(radius=0.06, stroke_color=TEXT, stroke_width=1.5, fill_opacity=0).move_to([px, py, 0])
+            non_grown.add(VGroup(box, inner))
+        w = VGroup(box, inner)
+        wells.append(w)
+        vg.add(w)
+
+    outer = SurroundingRectangle(vg, color=TEXT, stroke_width=3.2, buff=0.1, corner_radius=0.08)
+    grid_grp = VGroup(vg, outer, grown_marks, mixed_marks)
+    return grid_grp, vg, outer, grown_marks, mixed_marks, non_grown, sorted(mixed)
+
+
+# ==============================================================================
+# S08: COLLEGE — PREDICT
+# ==============================================================================
+class S08ColPredict(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        self.add(badge, scope_tag("schematic"))
+
+        grid_grp, vg, outer, grown_marks, mixed_marks, non_grown, mixed_ids = build_100_grid()
+        # Start with unstained founders in all 100 wells (hide stroke only, keep fill_opacity=0!)
+        grown_marks.set_stroke(opacity=0)
+        mixed_marks.set_stroke(opacity=0)
+        self.add(vg, outer)
+
+        # Readout column on the right
+        rx = 4.15
+        r1 = M("100 cells plated", size=28, color=TEXT).move_to([rx, 1.55, 0])
+        r2 = M("50 colonies grew", size=28, color=TEAL).move_to([rx, 0.72, 0])
+        r3 = M("10 mixed clones", size=28, color=GOLD).move_to([rx, -0.11, 0])
+
+        self.at("100")
+        self.play(outer.animate.set_stroke(GOLD, 5.0), FadeIn(r1, shift=LEFT * 0.15), run_time=0.65)
+        self.play(outer.animate.set_stroke(TEXT, 3.2), run_time=0.45)
+
+        self.at("50")
+        self.play(grown_marks.animate.set_stroke(opacity=1.0), FadeIn(r2, shift=LEFT * 0.15), run_time=0.85)
+
+        self.at("10")
+        # Magnify one mixed well briefly then return (kept inside outer border)
+        m_well = vg[mixed_ids[0]].copy()
+        m_pos = m_well.get_center().copy()
+        grid_center = outer.get_center()
+        nudge = (grid_center - m_pos) * 0.25
+        self.add(m_well)
+        self.play(
+            mixed_marks.animate.set_stroke(opacity=1.0),
+            FadeIn(r3, shift=LEFT * 0.15),
+            m_well.animate.scale(1.8).move_to(m_pos + nudge),
+            run_time=0.7,
+        )
+        self.play(m_well.animate.scale(1 / 1.8).move_to(m_pos), run_time=0.55)
+        self.remove(m_well)
+
+        self.at("what percent")
+        q = question_card("What percent of the clones are mixed?", left=-6.1, y=-3.05, size=29, max_w=9.0)
+        self.play(FadeIn(q, shift=UP * 0.12), run_time=0.55)
+        self.finish()
+
+
+# ==============================================================================
+# S09: PREDICT PAUSE (4.5 s silent)
+# ==============================================================================
+class S09Pause(PredictPause):
+    QUESTION = "What percent of the clones are mixed?"
     SECONDS = 4.5
-    RING_AT = (5.85, -2.83, 0)
+    CARD = {"left": -6.1, "y": -3.05, "size": 29, "max_w": 9.0}
+    RING_AT = (5.75, -2.25, 0)
 
     def backdrop(self):
-        return VGroup(*prediction())
+        badge = level_badge(2)
+        grid_grp, vg, outer, grown_marks, mixed_marks, non_grown, _ = build_100_grid()
+        rx = 4.15
+        r1 = M("100 cells plated", size=28, color=TEXT).move_to([rx, 1.55, 0])
+        r2 = M("50 colonies grew", size=28, color=TEAL).move_to([rx, 0.72, 0])
+        r3 = M("10 mixed clones", size=28, color=GOLD).move_to([rx, -0.11, 0])
+        return VGroup(badge, grid_grp, r1, r2, r3, scope_tag("schematic"))
 
+
+# ==============================================================================
+# S10: COLLEGE — ANSWER (20% = 10 / 50 = 1/5)
+# ==============================================================================
+class S10ColAnswer(SpokenScene):
     def construct(self):
-        self.add(self.backdrop(), question_card(self.QUESTION, **self.CARD))
-        center = np.array(self.RING_AT)
-        guide = Circle(radius=0.56, color=GLASS, stroke_width=3.5).move_to(center)
-        arc = Arc(radius=0.56, start_angle=PI / 2, angle=-TAU, arc_center=center,
-                  color=GOLD, stroke_width=6.5)
-        self.add(guide)
-        self.play(Create(arc, rate_func=linear), run_time=self.SECONDS)
+        badge = level_badge(2)
+        grid_grp, vg, outer, grown_marks, mixed_marks, non_grown, _ = build_100_grid()
+        rx = 4.15
+        r1 = M("100 cells plated", size=28, color=TEXT).move_to([rx, 2.05, 0])
+        r2 = M("50 colonies grew", size=28, color=TEAL).move_to([rx, 1.35, 0])
+        r3 = M("10 mixed clones", size=28, color=GOLD).move_to([rx, 0.45, 0])
+        q = question_card("What percent of the clones are mixed?", left=-6.1, y=-3.05, size=29, max_w=9.0)
+        self.add(badge, grid_grp, r1, r2, r3, q, scope_tag("schematic"))
 
+        # Answer pops GREEN beside question (clear of q and scope_tag)
+        ans_big = M("20%", size=44, color=GREEN).move_to([4.25, -3.05, 0])
+        self.play(FadeIn(ans_big, scale=1.15), run_time=0.6)
 
-class S07PredictAnswer(SpokenScene):
-    def construct(self):
-        dish, colony = prediction()
-        question = question_card(QUESTION, **QUESTION_CARD)
-        body = embryo()
-        self.add(dish, colony, question)
-        self.at("not necessarily")
-        shift = p(*LEFT_DISH) - p(*CENTER_DISH)
-        self.play(FadeOut(question), dish.animate.shift(shift), colony.animate.shift(shift),
-                  run_time=1.32)
-        drift(colony, 0.12)
-        self.at("growing one cell")
-        self.play(FadeIn(body, shift=LEFT * 0.2), run_time=1.1)
-        self.at("tests potential")
-        potential = label("Potential: dish", -2.85, 3.03, GOLD)
-        fate = label("Fate: embryo", 3.55, 3.03, GREY)
-        self.play(FadeIn(potential), FadeIn(fate), run_time=0.62)
-        self.at("culture shows what")
-        halos = VGroup(halo(colony[0].get_center(), 0.53, BLUE),
-                       halo(colony[1].get_center(), 0.48, PURPLE))
-        self.play(LaggedStart(*[Create(h) for h in halos], lag_ratio=0.42), run_time=1.1)
-        self.play(FadeOut(halos), run_time=0.95)
-        self.at("in the embryo")
-        route = path([(-0.58, 1.43), (0.11, 1.14), (0.31, 0.56), (-0.09, 0.04),
-                      (-0.66, -0.55), (-0.82, -0.95)], GOLD, 3).shift(p(*RIGHT_EMBRYO))
-        migrant = cell("c", route.get_start(), 1.14)
-        self.play(FadeIn(migrant), run_time=0.4)
-        self.play(Create(route), MoveAlongPath(migrant, route), run_time=2.16)
-        self.at("only one type")
-        descendant = cell("n", route.get_end(), 1.22)
-        self.play(Transform(migrant, descendant), FadeOut(route), run_time=0.94)
-        self.at("label it in place")
-        mark = Dot(migrant.get_center() + UP * 0.43, radius=0.091, color=YELLOW)
-        self.play(GrowFromCenter(mark), run_time=0.5)
-        self.at("find its descendants")
-        product = VGroup(migrant.copy(), mark.copy()).shift(RIGHT * 0.17 + UP * 0.78)
-        self.play(TransformFromCopy(VGroup(migrant, mark), product), run_time=1.15)
+        # Build equation piece by piece
+        self.at("ten mixed clones")
+        num_tag = T("numerator", size=22, color=GOLD).move_to([rx, 0.08, 0])
+        eq1 = M("10 ÷ 50", size=34, color=TEXT).move_to([rx, -0.68, 0])
+        self.play(mixed_marks.animate.set_stroke(GOLD, 4.0), FadeIn(eq1), FadeIn(num_tag), run_time=0.75)
+
+        self.at("fifty colonies")
+        den_tag = T("denominator", size=22, color=TEAL).move_to([rx, 0.98, 0])
+        self.play(grown_marks.animate.set_stroke(TEXT, 3.0), FadeIn(den_tag), run_time=0.65)
+
+        self.at("one")
+        eq2 = M("= 1/5", size=34, color=TEXT).move_to([rx, -1.22, 0])
+        eq3 = M("= 20%", size=38, color=GREEN).move_to([rx, -1.78, 0])
+        sub_lbl = T("of colonies that grew", size=22, color=GREEN).move_to([rx, -2.25, 0])
+        self.play(FadeIn(eq2), run_time=0.45)
+        self.play(FadeIn(eq3), FadeIn(sub_lbl), run_time=0.55)
+
+        self.at("not the one hundred plated")
+        self.play(outer.animate.set_stroke(GOLD, 5.2), run_time=0.45)
+        self.play(outer.animate.set_stroke(TEXT, 3.2), run_time=0.45)
+
+        self.at("cells that never grew")
+        qmarks = VGroup()
+        fade_inners = []
+        for w in list(non_grown):
+            fade_inners.append(w[1].animate.set_opacity(0))
+            qmarks.add(T("?", size=22, color=GREY).move_to(w.get_center()))
+        self.play(non_grown.animate.set_opacity(0.28), *fade_inners, FadeIn(qmarks), run_time=0.75)
         self.finish()
 
 
-class S08Controls(SpokenScene):
+# ==============================================================================
+# S11: GRADUATE — CONTROLS (Hex hops College -> Graduate)
+# ==============================================================================
+class S11GradControls(SpokenScene):
     def construct(self):
-        dish, mixed = petri(), crowded()
-        self.add(dish, drift(mixed, 0.21))
-        fluid = dish_light(dish)
-        self.at("two traps can mislead")
-        proportions = label("Mixed proportions", y=1.6)
-        self.play(FadeIn(proportions), run_time=0.58)
-        self.at("can shift through faster")
-        settle(mixed)
-        daughters = cells("nnn", [(-0.37, 1.19), (0.55, 0.96), (-0.19, -1.26)], scale=1.02)
-        self.play(*(TransformFromCopy(a, b) for a, b in zip((mixed[0], mixed[2], mixed[5]), daughters)),
-                  run_time=0.94)
-        self.at("or death")
-        dying = VGroup(mixed[3], mixed[9], mixed[12])
-        self.play(dying.animate.set_color(RED), run_time=0.45)
-        self.play(FadeOut(dying, scale=0.72), run_time=0.48)
-        self.at("without any fate change")
-        conclusion = label("Same cell types", y=0.52, color=GREY)
-        self.play(FadeIn(conclusion), run_time=0.55)
-        self.at("follow clones instead")
-        sparse = cells("cn", [(-1.05, 0.35), (1.03, -0.65)], scale=1.2)
-        old = VGroup(*(m for m in mixed if m not in dying), daughters)
-        count_label = label("Count every cell", y=1.6, color=GOLD)
-        self.play(FadeOut(old), FadeOut(conclusion),
-                  swap(proportions, count_label),
-                  FadeIn(sparse), run_time=0.75)
-        tallies = Ledger([("Start", "1 + 1", GREY), ("End", "4 + 2", GREEN)],
-                         top_left=(1.55, 0.35), row_h=0.74, key_w=1.65, width=4.4, size=30)
-        self.at("counting every cell")
-        self.play(tallies.reveal(0), run_time=0.43)
-        self.at("start and end")
-        ga = cluster("cccc", at_offset(LEFT_DISH, -1.33, 0.35), 0.78, 0.9)
-        gb = cluster("nn", at_offset(LEFT_DISH, 0.65, -0.66), 0.95, 0.99)
-        grow_a, a = growth(VGroup(sparse[0]), ga, 0.65)
-        grow_b, b = growth(VGroup(sparse[1]), gb, 0.65)
-        self.play(*grow_a, *grow_b)
-        self.play(tallies.reveal(1), run_time=0.5)
-        self.at("dish conditions")
-        fluid.clear_updaters()
-        self.play(FadeOut(VGroup(a, b, tallies.everything())),
-                  FadeOut(count_label),
-                  Transform(dish, petri(tint="#2E5268")), run_time=0.68)
-        unusual = cell("c", p(*LEFT_DISH), 2.5)
-        self.play(FadeIn(unusual), run_time=0.48)
-        self.at("trigger fates")
-        self.play(Transform(unusual, cell("s", p(*LEFT_DISH), 2.5)), run_time=1.02)
-        self.at("in living animals")
-        body = embryo()
-        only = label("Unusual dish fate", -2.85, 3.02, TEAL)
-        self.play(FadeIn(body), FadeIn(only), run_time=0.65)
-        self.at("helper cells boosting")
-        helper = cells("fff", [(-1.49, -0.12), (-0.89, -1.19), (0.52, -1.55)], scale=1.1)
-        seed = cell("c", at_offset(LEFT_DISH, 0.18, 0.32), 1.16)
-        self.play(FadeOut(body), FadeOut(only), FadeOut(unusual, scale=0.72),
-                  FadeIn(helper), FadeIn(seed), run_time=0.8)
-        kit = grow(self, VGroup(seed), cluster("ccccccc", at_offset(LEFT_DISH, 0.18, 0.32),
-                                              1.05, 1.12), 1.3)
-        drift(kit, 0.12)
-        self.at("they can help")
-        self.play(FadeIn(label("Sufficiency,\nnot requirement", y=0.5, color=GREEN)), run_time=0.68)
+        badge = level_badge(2)  # start on College
+        self.add(badge, scope_tag("schematic"))
+
+        # Well check: left GREEN (1 founder) vs right RED dashed (2 founders merge)
+        w1_c = np.array([-1.9, -0.1, 0])
+        w2_c = np.array([2.4, -0.1, 0])
+        wr = 1.65
+
+        w1_bg = Circle(radius=wr, stroke_color=GREEN, stroke_width=4.5, fill_color=LIQUID_TINT, fill_opacity=0.85).move_to(w1_c)
+        h1 = hatched_layer(width=2.1, height=0.28, color=HELPER_GREY, angle_step=0.22).move_to(w1_c + DOWN * 1.05)
+        f1 = untyped_cell(radius=0.18, stroke_width=3.0).move_to(w1_c + UP * 0.1)
+        lbl1 = T("1 founder: valid", size=26, color=GREEN).next_to(w1_bg, DOWN, buff=0.22)
+        self.add(w1_bg, h1, f1, lbl1)
+
+        self.at("what could fool")
+        badge_hop(self, badge, 3, run_time=0.6)
+
+        self.at("starts with one founder")
+        c1 = VGroup(*[untyped_cell(radius=0.13, stroke_width=2.2).move_to(w1_c + UP * 0.1 + p)
+                      for p in packed_offsets(7, spacing=0.28, seed=17)])
+        self.play(ReplacementTransform(f1, c1), run_time=0.8)
+
+        # Second well: dashed RED, 2 founders merge into false mixed clone
+        self.at("two can merge")
+        w2_bg = DashedVMobject(Circle(radius=wr, stroke_color=RED, stroke_width=4.5).move_to(w2_c), num_dashes=26)
+        w2_fill = Circle(radius=wr - 0.02, stroke_width=0, fill_color=LIQUID_TINT, fill_opacity=0.85).move_to(w2_c)
+        fa = branched_cell(radius=0.18, color=TEAL, angle=0.3).move_to(w2_c + LEFT * 0.65)
+        fb = rounded_cell(radius=0.16, color=GOLD).move_to(w2_c + RIGHT * 0.65)
+        self.play(FadeIn(w2_fill), Create(w2_bg), FadeIn(fa), FadeIn(fb), run_time=0.55)
+
+        ca = VGroup(*[branched_cell(radius=0.13, color=TEAL, angle=i * 0.5).move_to(w2_c + LEFT * 0.38 + p)
+                      for i, p in enumerate(packed_offsets(5, spacing=0.26, seed=3))])
+        cb = VGroup(*[rounded_cell(radius=0.12, color=GOLD).move_to(w2_c + RIGHT * 0.38 + p)
+                      for p in packed_offsets(5, spacing=0.26, seed=4)])
+        lbl2 = T("false mixed clone", size=26, color=RED).next_to(w2_fill, DOWN, buff=0.22)
+        self.play(ReplacementTransform(fa, ca), ReplacementTransform(fb, cb), FadeIn(lbl2), run_time=0.9)
+
+        # Transition to soft agar controls
+        self.at("in soft agar")
+        self.play(
+            FadeOut(w1_bg), FadeOut(h1), FadeOut(c1), FadeOut(lbl1),
+            FadeOut(w2_fill), FadeOut(w2_bg), FadeOut(ca), FadeOut(cb), FadeOut(lbl2),
+            run_time=0.45,
+        )
+
+        dc = np.array([0.4, -0.1, 0])
+        dw, dh = 8.4, 4.3
+        agar = Rectangle(width=dw, height=dh, stroke_color=GREY, stroke_width=3.5, fill_color=SLATE_BLUE, fill_opacity=0.52).move_to(dc)
+        agar_title = T("soft agar controls", size=28, color="#9BC4E8", weight=BOLD).next_to(agar, UP, buff=0.18)
+
+        norm_c = untyped_cell(radius=0.22, stroke_width=3.0).move_to(dc + LEFT * 2.1)
+        norm_ring = Circle(radius=0.58, stroke_color=GREEN, stroke_width=4.0).move_to(norm_c.get_center())
+        norm_lbl = T("needs anchoring", size=26, color=GREEN).next_to(norm_ring, DOWN, buff=0.2)
+
+        tum_c = rounded_cell(radius=0.22, color=ORANGE, stroke_width=3.0).move_to(dc + RIGHT * 2.1)
+        tum_ring = Circle(radius=0.72, stroke_color=GREEN, stroke_width=4.0).move_to(tum_c.get_center())
+        tum_lbl = T("known tumor cells", size=26, color=GREEN).next_to(tum_ring, DOWN, buff=0.2)
+
+        self.play(FadeIn(agar), FadeIn(agar_title), FadeIn(norm_c), FadeIn(tum_c), run_time=0.5)
+
+        self.at("stay single")
+        self.play(Create(norm_ring), FadeIn(norm_lbl), run_time=0.5)
+
+        self.at("known tumor cells")
+        tum_col = VGroup(*[rounded_cell(radius=0.13, color=ORANGE, stroke_width=1.8).move_to(dc + RIGHT * 2.1 + p)
+                           for p in packed_offsets(9, spacing=0.26, seed=7)])
+        self.play(ReplacementTransform(tum_c, tum_col), Create(tum_ring), FadeIn(tum_lbl), run_time=0.8)
+
+        self.at("if normal cells grow")
+        norm_fail = VGroup(*[untyped_cell(radius=0.13, stroke_width=2.0).move_to(dc + LEFT * 2.1 + p)
+                             for p in packed_offsets(8, spacing=0.26, seed=12)])
+        fail_ring = DashedVMobject(Circle(radius=0.72, stroke_color=RED, stroke_width=4.5).move_to(dc + LEFT * 2.1), num_dashes=20)
+        fail_lbl = T("test failed", size=28, color=RED, weight=BOLD).next_to(fail_ring, DOWN, buff=0.2)
+        self.play(
+            ReplacementTransform(norm_c, norm_fail),
+            FadeOut(norm_ring),
+            Create(fail_ring),
+            swap(norm_lbl, fail_lbl, run_time=0.45),
+            run_time=0.85,
+        )
         self.finish()
 
 
-def feeder_layer():
-    sites = [(x + (0.25 if row % 2 else 0), y)
-             for row, y in enumerate((-1.62, -0.82, 0, 0.82, 1.62))
-             for x in (-1.75, -0.84, 0.08, 1.0, 1.74)
-             if (x + (0.25 if row % 2 else 0)) ** 2 + y ** 2 < 4.75]
-    return cells("f" * len(sites), sites, scale=0.64).set_opacity(0.27)
-
-
-def day_bar(progress):
-    center = p(3.72, 0.23)
-    track = RoundedRectangle(width=3.94, height=0.25, corner_radius=0.11,
-                             stroke_color=GLASS, stroke_width=2)
-    track.move_to(center)
-    start = center + LEFT * 1.88
-    fill = always_redraw(lambda: RoundedRectangle(
-        width=max(0.04, 3.76 * progress.get_value()), height=0.11, corner_radius=0.02,
-        stroke_width=0, fill_color=GOLD, fill_opacity=1).move_to(start, aligned_edge=LEFT))
-    legend = label("7–10 days", y=0.68, color=TEXT, size=30)
-    scope = label("Schematic", y=-0.25, color=GREY, size=28)
-    return VGroup(track, fill, legend, scope)
-
-
-class S09UnlockedCrest(SpokenScene):
+# ==============================================================================
+# S12: GRADUATE — LIMIT (potential in dish vs fate in tissue)
+# ==============================================================================
+class S12GradLimit(SpokenScene):
     def construct(self):
-        dish = petri(tint="#2E5268")
-        helpers = cells("fff", [(-1.49, -0.12), (-0.89, -1.19), (0.52, -1.55)], scale=1.1)
-        seed = cluster("ccccccc", at_offset(LEFT_DISH, 0.18, 0.32), 1.05, 1.12)
-        self.add(dish, helpers, seed)
-        self.at("colony assays unlocked findings")
-        layer = feeder_layer()
-        self.play(FadeOut(seed), Transform(dish, petri()), ReplacementTransform(helpers, layer),
-                  run_time=1.22)
-        self.at("1988")
-        source = label("Baroffio, Dupin &\nLe Douarin, 1988", y=1.85, color=GOLD, size=30)
-        self.play(FadeIn(source), run_time=0.62)
-        self.play(LaggedStart(*[Indicate(f, color=GREY, scale_factor=1.15) for f in layer[::4]],
-                              lag_ratio=0.27), run_time=2.4)
-        self.at("plated single")
-        sites = [(-0.95, 0.87), (0.86, -0.86), (1.27, 0.93), (-1.2, -0.97)]
-        singles = cells("cccc", sites, scale=1.14)
-        self.play(LaggedStart(*[FadeIn(c, shift=DOWN * 0.32) for c in singles], lag_ratio=0.31),
-                  run_time=1.36)
-        self.at("they analyzed", lead=0.35)
-        progress = ValueTracker(0)
-        number = counter("{:.0f} clones", progress, p(3.72, -1.26), size=36, color=GOLD)
-        # One progress fraction drives both the elapsed growth window and the clone total.
-        bar_fraction = ValueTracker(0)
-        bar_fraction.add_updater(lambda m: m.set_value(progress.get_value() / 243))
-        bar = day_bar(bar_fraction)
-        self.add(progress, bar_fraction)
-        self.play(FadeIn(bar), FadeIn(number), run_time=0.25)
-        early = [cluster("ccc", at_offset(LEFT_DISH, *xy), 0.58, 0.67) for xy in sites]
-        self.play(*(Transform(a, group[0], run_time=1.83) for a, group in zip(singles, early)),
-                  *(TransformFromCopy(a, b, run_time=1.83)
-                    for a, group in zip(singles, early) for b in group[1:]),
-                  progress.animate(run_time=0.65).set_value(243))
-        self.at("some made one neuron type")
-        original = VGroup(singles[0], *early[0][1:])
-        one = cells("nnn", [(-1.5, 0.83), (-0.85, 1.19), (-0.9, 0.54)], scale=0.86)
-        self.play(*(Transform(a, b) for a, b in zip(original, one)),
-                  FadeOut(bar), run_time=0.86)
-        single_type = label("One neuron type", y=0.33, color=BLUE, size=30)
-        self.play(FadeIn(single_type), run_time=0.5)
-        self.at("others made several")
-        mixed = VGroup(singles[1], *early[1][1:])
-        final_sites = [(0.35, -0.63), (1.42, -0.6), (1.0, -1.44), (0.4, -1.45), (1.15, 0.08)]
-        types = cells("nbc", final_sites, scale=0.88)
-        self.play(*(Transform(a, b) for a, b in zip(mixed, types)),
-                  FadeOut(VGroup(singles[3], *early[3][1:])), run_time=0.9)
-        middle = VGroup(singles[2], *early[2][1:])
-        intermediate = cells("nnp", [(0.88, 1.05), (1.48, 1.14), (1.58, 0.62)], scale=0.74)
-        self.play(*(Transform(a, b) for a, b in zip(middle, intermediate)),
-                  swap(single_type, label("Several cell types", y=0.33, color=BLUE), 0.66),
-                  run_time=0.72)
-        self.at("neuronal cells")
-        gray = cell("f", at_offset(LEFT_DISH, *final_sites[2]), 0.69)
-        self.play(Transform(mixed[2], gray), run_time=0.72)
-        self.at("making melanocytes")
-        self.play(TransformFromCopy(mixed[0], cell("p", at_offset(LEFT_DISH, *final_sites[3]), 0.95)),
-                  TransformFromCopy(mixed[1], cell("p", at_offset(LEFT_DISH, *final_sites[4]), 0.92)),
-                  run_time=0.95)
+        badge = level_badge(3)
+        self.add(badge, scope_tag("schematic"))
+
+        # Left: carried round dish ('potential: dish')
+        dish_c = np.array([-2.9, -0.15, 0])
+        dish = dish_topdown(radius=2.05, center=dish_c)
+        dish_lbl = T("potential: dish", size=28, color=GOLD, weight=BOLD).move_to([dish_c[0], -2.65, 0])
+        d_founder = untyped_cell(radius=0.18, stroke_width=3.0).move_to(dish_c)
+
+        # Right: generic layered tissue block ('fate: tissue')
+        tis_c = np.array([2.9, -0.15, 0])
+        tw, th = 4.3, 3.8
+        layer_h = th / 3
+        layers = VGroup(*[
+            Rectangle(width=tw, height=layer_h, stroke_color="#64707D", stroke_width=2.0,
+                      fill_color=c, fill_opacity=0.65).move_to([tis_c[0], tis_c[1] + (1 - i) * layer_h, 0])
+            for i, c in enumerate(["#27323C", "#2F3B47", "#27323C"])
+        ])
+        tis_lbl = T("fate: tissue", size=28, color=TEAL, weight=BOLD).move_to([tis_c[0], -2.65, 0])
+        t_founder = untyped_cell(radius=0.18, stroke_width=3.0).move_to(tis_c)
+
+        self.add(dish, dish_lbl, d_founder, layers, tis_lbl, t_founder)
+
+        # Potential: dish founder produces both TEAL and GOLD
+        self.at("potential")
+        d_pts = packed_offsets(8, spacing=0.46, seed=21)
+        d_col = VGroup(*[
+            (branched_cell(radius=0.19, color=TEAL, angle=i * 0.6) if i % 2 == 0 else rounded_cell(radius=0.17, color=GOLD))
+            .move_to(dish_c + p)
+            for i, p in enumerate(d_pts)
+        ])
+        self.play(ReplacementTransform(d_founder, d_col), run_time=1.8)
+
+        # Cue arrows in tissue steer descendants to TEAL only
+        self.at("steer choices")
+        cue_arrows = VGroup(
+            Arrow(tis_c + UP * 1.65, tis_c + UP * 0.72, buff=0.05, stroke_width=3.5, color=TEAL),
+            Arrow(tis_c + DOWN * 1.65, tis_c + DOWN * 0.72, buff=0.05, stroke_width=3.5, color=TEAL),
+        )
+        t_pts = packed_offsets(6, spacing=0.46, seed=22)
+        t_col = VGroup(*[
+            branched_cell(radius=0.19, color=TEAL, angle=i * 0.5).move_to(tis_c + p)
+            for i, p in enumerate(t_pts)
+        ])
+        one_lbl = T("one possible outcome", size=24, color=TEAL).next_to(layers, UP, buff=0.16)
+        self.play(GrowArrow(cue_arrows[0]), GrowArrow(cue_arrows[1]), FadeIn(one_lbl), run_time=0.75)
+        self.play(ReplacementTransform(t_founder, t_col), run_time=1.1)
+
+        # Wavy dish signal arcs coax GOLD
+        self.at("coax out types")
+        sig_arcs = VGroup(
+            Arc(radius=1.55, start_angle=PI * 0.15, angle=PI * 0.35, arc_center=dish_c, stroke_color=GOLD, stroke_width=3.2),
+            Arc(radius=1.55, start_angle=PI * 1.15, angle=PI * 0.35, arc_center=dish_c, stroke_color=GOLD, stroke_width=3.2),
+        )
+        self.play(Create(sig_arcs), run_time=1.2)
+
+        # Lineage tracing: reset tissue to undivided founder with PURPLE mark
+        self.at("mark a cell")
+        t_marked = untyped_cell(radius=0.20, stroke_width=3.2).move_to(tis_c)
+        pmark = Dot(radius=0.09, color=PURPLE).move_to(tis_c + UR * 0.16)
+        marked_grp = VGroup(t_marked, pmark)
+        pm_lbl = T("lineage mark", size=24, color=PURPLE).next_to(layers, UP, buff=0.16)
+        self.play(
+            FadeOut(t_col), FadeOut(cue_arrows),
+            swap(one_lbl, pm_lbl, run_time=0.5),
+            FadeIn(marked_grp),
+            run_time=0.8,
+        )
+
+        self.at("follow its descendants")
+        desc = VGroup()
+        for i, p in enumerate(t_pts):
+            cell = branched_cell(radius=0.19, color=TEAL, angle=i * 0.5).move_to(tis_c + p)
+            tag = Dot(radius=0.075, color=PURPLE).move_to(tis_c + p + UR * 0.16)
+            desc.add(VGroup(cell, tag))
+        self.play(ReplacementTransform(marked_grp, desc), run_time=1.4)
         self.finish()
 
 
-TGF_CENTER = at_offset(LEFT_DISH, 0, -0.77)
-TGF_SOURCE = "Roberts & Sporn\n1981 & 1983"
-
-
-def mouse_organ():
-    tissue = path([(-1.06, -0.31), (-1.02, 0.33), (-0.58, 0.69), (0.15, 0.74),
-                   (0.98, 0.44), (0.82, 0.02), (0.38, -0.09), (0.16, -0.49),
-                   (-0.47, -0.62), (-1.06, -0.31)], GREY, 3, "#596275")
-    fold = path([(-0.76, -0.26), (-0.3, 0.03), (0.21, 0.21), (0.58, 0.25)], "#9DA6B3", 2.6)
-    return VGroup(tissue, fold).move_to(p(3.75, -0.27))
-
-
-class S10UnlockedTgfb(SpokenScene):
+# ==============================================================================
+# S13: GRADUATE — WHAT THE METHOD ENABLED (3 small objects, no people)
+# ==============================================================================
+class S13GradEnabled(SpokenScene):
     def construct(self):
-        dish = petri()
-        self.add(dish)
-        self.at("soft agar")
-        surface = gel_surface()
-        self.play(Transform(dish, dish_side(True)), Create(surface), run_time=1.5)
-        fibro = cell("f", TGF_CENTER, 1.28)
-        self.play(FadeIn(fibro, shift=DOWN * 0.33), run_time=0.64)
-        bob(fibro, amp=0.18, speed=1.45)
-        self.at("transforming growth factor")
-        source = label(TGF_SOURCE, y=1.89, color=GOLD, size=30)
-        reagent = drop(at_offset(LEFT_DISH, -0.8, 1.1), ORANGE, 0.85)
-        self.play(FadeIn(source), FadeIn(reagent, shift=DOWN * 0.35), run_time=0.77)
-        self.at("was thought to come")
-        thought = label("Thought: cancer-cell\nproduct", y=0.1, color=GREY, size=30)
-        self.play(FadeIn(thought), reagent.animate.shift(DOWN * 0.62), run_time=1.5)
-        self.at("1981")
-        year = label("1981", y=0.68, color=GOLD, size=33)
-        self.play(FadeOut(reagent), swap(thought, year), run_time=0.66)
-        organ = mouse_organ()
-        self.play(FadeIn(organ, shift=LEFT * 0.25),
-                  dish[1].animate.set_fill("#426A7C"), run_time=1.12)
-        self.at("found such activity")
-        extract = VGroup(drop(at_offset(LEFT_DISH, -0.9, 0.85), ORANGE, 0.84),
-                         drop(at_offset(LEFT_DISH, -0.25, 0.53), ORANGE, 0.57))
-        self.play(LaggedStart(*[FadeIn(d, shift=RIGHT * 1.7 + UP * 0.32) for d in extract],
-                              lag_ratio=0.38),
-                  dish[1].animate.set_fill("#2E596B"), run_time=1.38)
-        self.at("healthy mouse organs")
-        self.play(extract.animate.shift(DOWN * 0.56), run_time=0.62)
-        population = grow(self, VGroup(fibro), cluster("fff", TGF_CENTER, 0.92, 0.72), 0.82)
-        drift(population, 0.09)
+        badge = level_badge(3)
+        self.add(badge, scope_tag("schematic"))
+
+        # Carried dish sits at left and feeds 3 small labeled objects popping in one per clause
+        dish = dish_topdown(radius=1.05, center=(-4.3, -0.25, 0))
+        d_cells = VGroup(*[untyped_cell(radius=0.09, stroke_width=2.0).move_to(dish.get_center() + p)
+                           for p in packed_offsets(5, spacing=0.24, seed=10)])
+        self.add(dish, d_cells)
+
+        ys = [1.45, -0.25, -1.95]
+        ix = -0.7
+        lx = 0.55
+
+        # 1. Transforming growth factors
+        self.at("transforming growth factors")
+        a1 = Arrow(dish.get_right() + UP * 0.35, [ix - 0.95, ys[0], 0], buff=0.1, stroke_width=2.6, color=GREY)
+        g_dish = dish_topdown(radius=0.58, center=(ix, ys[0], 0), tint=SLATE_BLUE, tint_opacity=0.65)
+        g_col = VGroup(*[rounded_cell(radius=0.08, color=ORANGE, stroke_width=1.4).move_to([ix + p[0], ys[0] + p[1], 0])
+                         for p in packed_offsets(4, spacing=0.17, seed=1)])
+        bulb = RoundedRectangle(corner_radius=0.07, width=0.18, height=0.22,
+                                stroke_color=TEXT, stroke_width=1.8,
+                                fill_color=HELPER_GREY, fill_opacity=0.9).move_to([0, 0.28, 0])
+        collar = RoundedRectangle(corner_radius=0.02, width=0.20, height=0.055,
+                                  stroke_color=TEXT, stroke_width=1.4,
+                                  fill_color=TEXT, fill_opacity=0.85).move_to([0, 0.16, 0])
+        tube = Polygon([-0.065, 0.13, 0], [0.065, 0.13, 0], [0.028, -0.17, 0], [-0.028, -0.17, 0],
+                       stroke_color=TEXT, stroke_width=1.8,
+                       fill_color="#BFD8EA", fill_opacity=0.35)
+        tip = Polygon([-0.028, -0.17, 0], [0.028, -0.17, 0], [0.0, -0.27, 0],
+                      stroke_color=TEXT, stroke_width=1.6,
+                      fill_color="#BFD8EA", fill_opacity=0.55)
+        droplet = Dot(radius=0.032, color=TEXT).move_to([0, -0.35, 0])
+        drp = VGroup(bulb, collar, tube, tip, droplet).rotate(-0.55).move_to([ix + 0.72, ys[0] + 0.78, 0])
+        l1 = T("transforming growth factors", size=26, color=TEXT).move_to([lx, ys[0], 0], aligned_edge=LEFT)
+        self.play(GrowArrow(a1), FadeIn(g_dish), FadeIn(g_col), FadeIn(drp), FadeIn(l1), run_time=0.65)
+
+        # 2. Multipotent neural progenitors
+        self.at("multipotent")
+        a2 = Arrow(dish.get_right(), [ix - 0.95, ys[1], 0], buff=0.1, stroke_width=2.6, color=GREY)
+        m_dish = dish_topdown(radius=0.58, center=(ix, ys[1], 0))
+        m_col = VGroup(*[
+            (branched_cell(radius=0.10, color=TEAL, angle=i * 0.6) if i % 2 == 0 else rounded_cell(radius=0.09, color=GOLD))
+            .move_to([ix + p[0], ys[1] + p[1], 0])
+            for i, p in enumerate(packed_offsets(5, spacing=0.22, seed=2))
+        ])
+        l2 = T("multipotent neural progenitors", size=26, color=TEXT).move_to([lx, ys[1], 0], aligned_edge=LEFT)
+        self.play(GrowArrow(a2), FadeIn(m_dish), FadeIn(m_col), FadeIn(l2), run_time=0.65)
+
+        # 3. Induced pluripotent stem cells
+        self.at("induced pluripotent")
+        a3 = Arrow(dish.get_right() + DOWN * 0.35, [ix - 0.95, ys[2], 0], buff=0.1, stroke_width=2.6, color=GREY)
+        i_dish = dish_topdown(radius=0.58, center=(ix, ys[2], 0))
+        i_cols = VGroup(*[
+            untyped_cell(radius=0.11, stroke_width=2.2).move_to([ix + dx, ys[2] + dy, 0])
+            for dx, dy in ((-0.22, 0.14), (0.22, 0.14), (0.0, -0.20))
+        ])
+        l3 = T("induced pluripotent stem cells", size=26, color=TEXT).move_to([lx, ys[2], 0], aligned_edge=LEFT)
+        self.play(GrowArrow(a3), FadeIn(i_dish), FadeIn(i_cols), FadeIn(l3), run_time=0.65)
         self.finish()
 
 
-class S10bUnlockedTgfbTwo(SpokenScene):
+# ==============================================================================
+# S14: CLOSE (full HopLadder + hook founder growing into mixed colony)
+# ==============================================================================
+class S14Close(SpokenScene):
     def construct(self):
-        dish, surface = dish_side(True), gel_surface()
-        extract = VGroup(drop(at_offset(LEFT_DISH, -0.9, 0.29), ORANGE, 0.84),
-                         drop(at_offset(LEFT_DISH, -0.25, -0.03), ORANGE, 0.57))
-        population = cluster("fff", TGF_CENTER, 0.92, 0.72)
-        source = label(TGF_SOURCE, y=1.89, color=GOLD, size=30)
-        organ, old_year = mouse_organ(), label("1981", y=0.68, color=GOLD, size=33)
-        self.add(dish, surface, extract, population, source, organ, old_year)
-        self.at("1983")
-        year = label("1983", y=0.68, color=GOLD, size=33)
-        self.play(FadeOut(organ), swap(old_year, year), run_time=0.85)
-        drift(population, 0.10)
-        self.at("two proteins")
-        alpha_at, beta_at = at_offset(LEFT_DISH, -1.26, 0.96), at_offset(LEFT_DISH, 1.24, 0.96)
-        alpha, beta = drop(alpha_at, ORANGE, 1.02), drop(beta_at, PURPLE, 1.02)
-        self.play(ReplacementTransform(extract[0], alpha), ReplacementTransform(extract[1], beta),
-                  run_time=1.33)
-        a_name = chip("TGF-α", ORANGE, 29).move_to(p(2.4, -0.39))
-        b_name = chip("TGF-β", PURPLE, 29).move_to(p(5.05, -0.39))
-        self.play(FadeIn(a_name), FadeIn(b_name), run_time=0.56)
-        self.at("TGFβ raised")
-        fibro = cell("f", TGF_CENTER, 1.3)
-        alone = label("TGF-β alone", y=-1.4, color=PURPLE, size=30)
-        self.play(FadeOut(alpha), FadeOut(a_name), FadeOut(settle(population)),
-                  FadeIn(fibro), FadeIn(alone),
-                  beta.animate.move_to(at_offset(LEFT_DISH, 0, 0.64)), run_time=0.68)
-        bob(fibro, amp=0.14, speed=1.45)
-        self.at("only alongside")
-        partner = drop(alpha_at, ORANGE, 0.91)
-        paired = label("TGF-α or EGF", y=-1.4, color=ORANGE, size=31)
-        self.play(swap(alone, paired), FadeIn(partner, shift=DOWN * 0.48), run_time=0.69)
-        self.play(partner.animate.shift(RIGHT * 0.59 + DOWN * 0.69), run_time=0.72)
-        target = cluster("fffffffffffff", TGF_CENTER + DOWN * 0.15, 0.9, 0.72)
-        colony = grow(self, VGroup(fibro), VGroup(*target[:6]), 0.86)
-        colony = grow(self, colony, target, 1.08)
-        drift(colony, 0.08)
+        rungs = [
+            dict(level="Grade 7"),
+            dict(level="High school"),
+            dict(level="College"),
+            dict(level="Graduate"),
+        ]
+        lad = HopLadder(rungs, here=3, x=-5.85, y_bottom=-2.65, spacing=1.50,
+                        text_w=6.3, hex_h=0.82, level_size=22, title_size=22, note_size=22)
+        self.add(lad, scope_tag("schematic"))
+
+        # Right side: hook's single founder grows into a mixed TEAL + GOLD colony
+        col_c = np.array([3.95, 0.0, 0])
+        dish = dish_topdown(radius=2.02, center=col_c)
+        founder = untyped_cell(radius=0.22, stroke_width=3.2).move_to(col_c)
+        self.add(dish, founder)
+
+        pts = packed_offsets(12, spacing=0.40, seed=7)
+
+        self.at("grow")
+        f0 = lad.fill(0, "One cell grows a visible clone")
+        c1 = VGroup(*[untyped_cell(radius=0.17, stroke_width=2.6).move_to(col_c + p) for p in pts[:3]])
+        self.play(FadeIn(f0), ReplacementTransform(founder, c1), run_time=0.55)
+
+        self.at("cell")
+        f1 = lad.fill(1, "Test growth of isolated cells")
+        c2 = VGroup(*[untyped_cell(radius=0.15, stroke_width=2.4).move_to(col_c + p) for p in pts[:6]])
+        self.play(FadeIn(f1), ReplacementTransform(c1, c2), run_time=0.55)
+
+        self.at("its")
+        f2 = lad.fill(2, "Count mixed clones among grown colonies")
+        c3 = VGroup(*[
+            (branched_cell(radius=0.16, color=TEAL, angle=i * 0.6) if i % 2 == 0 else rounded_cell(radius=0.14, color=GOLD))
+            .move_to(col_c + p)
+            for i, p in enumerate(pts[:9])
+        ])
+        self.play(FadeIn(f2), ReplacementTransform(c2, c3), run_time=0.55)
+
+        self.at("shows")
+        f3 = lad.fill(3, "Check controls; read potential, not fate")
+        c4 = VGroup(*[
+            (branched_cell(radius=0.16, color=TEAL, angle=i * 0.6) if i % 2 == 0 else rounded_cell(radius=0.14, color=GOLD))
+            .move_to(col_c + p)
+            for i, p in enumerate(pts)
+        ])
+        self.play(FadeIn(f3), ReplacementTransform(c3, c4), run_time=0.65)
         self.finish()
 
 
-IPS_SITES = [(-1.31, 0.98), (0.28, 1.5), (1.17, 0.55),
-             (-1.20, -0.72), (0.25, -0.31), (1.14, -1.22)]
-
-
-def genes_badge(value, wording):
-    return counter(wording, value, p(3.74, 0.22), size=35, color=GOLD)
-
-
-class S11UnlockedIps(SpokenScene):
-    def construct(self):
-        dish, surface = dish_side(True), gel_surface()
-        old = cluster("fffffffffffff", TGF_CENTER + DOWN * 0.15, 0.9, 0.72)
-        fibro = cells("ffffff", IPS_SITES, scale=1.14)
-        self.add(dish, surface, old)
-        self.at("colonies also guided")
-        self.play(Transform(dish, petri()), FadeOut(surface), FadeOut(old),
-                  FadeIn(fibro), run_time=1.45)
-        drift(fibro, 0.1)
-        self.at("2006")
-        source = label("Takahashi & Yamanaka\n2006", y=1.9, color=GOLD, size=30)
-        self.play(FadeIn(source), run_time=0.59)
-        self.at("delivered 24")
-        number = ValueTracker(24)
-        genes = genes_badge(number, "{:.0f} genes")
-        badge = chip("24 genes", GOLD, 29).move_to(p(3.74, 0.22))
-        self.play(FadeIn(badge), run_time=0.5)
-        entries = cells("cccccc", IPS_SITES, scale=0.30)
-        self.play(LaggedStart(*(FadeIn(m, shift=RIGHT * 0.74 + UP * 0.48) for m in entries),
-                              lag_ratio=0.18), run_time=1.55)
-        self.play(FadeOut(entries, scale=0.55), run_time=0.66)
-        self.at("linked a stem cell gene")
-        linked = label("Linked to drug resistance", y=-1.05, color=TEXT, size=30)
-        self.play(FadeIn(linked), run_time=0.57)
-        self.at("drug resistance")
-        wash = petri(tint="#496571")
-        self.play(Transform(dish, wash), run_time=1.04)
-        self.at("only cells activating")
-        settle(fibro)
-        survivors = VGroup(fibro[0], fibro[4], fibro[5])
-        discarded = VGroup(fibro[1], fibro[2], fibro[3])
-        self.play(FadeOut(discarded, scale=0.72),
-                  *(Transform(f, cell("g", f.get_center(), 1.02)) for f in survivors),
-                  run_time=1.06)
-        self.at("formed colonies")
-        centers = [at_offset(LEFT_DISH, *IPS_SITES[i]) for i in (0, 4, 5)]
-        colonies = []
-        for parent, center in zip(survivors, centers):
-            colonies.append(grow(self, VGroup(parent), cluster("ggggg", center, 0.73, 0.8), 0.47))
-        self.at("leaving out one factor")
-        self.play(FadeOut(badge), FadeOut(linked), run_time=0.31)
-        self.add(genes)
-        self.play(number.animate.set_value(4), run_time=1.5, rate_func=linear)
-        genes.clear_updaters()
-        self.play(swap(genes, chip("4 factors", GOLD, 30).move_to(p(3.74, 0.22)), 0.44))
-        self.at("induced pluripotent stem cells")
-        for group in colonies:
-            drift(group, 0.11)
-        self.play(FadeIn(label("iPS cell colonies", y=-1.05, color=GREEN, size=32)), run_time=0.6)
-        self.finish()
-
-
-class S12Close(SpokenScene):
-    def construct(self):
-        dish = petri(tint="#496571")
-        previous = VGroup(*[cluster("ggggg", at_offset(LEFT_DISH, *IPS_SITES[i]),
-                                     0.73, 0.8) for i in (0, 4, 5)])
-        self.add(dish, previous)
-        self.at("every colony reveals")
-        founder = cell("c", p(*LEFT_DISH), 1.32)
-        self.play(Transform(dish, petri()), FadeOut(previous), FadeIn(founder), run_time=0.7)
-        first = grow(self, VGroup(founder), cluster("cc", p(*LEFT_DISH), 1.15, 1.26), 0.86)
-        self.at("one isolated cell")
-        first = grow(self, first, cluster("cccc", p(*LEFT_DISH), 1.15, 1.26), 0.62)
-        final = grow(self, first, cluster(MIX, p(*LEFT_DISH), 1.53, 1.3), 0.81)
-        potential = label("Potential", -2.85, 3.03, GOLD)
-        self.play(FadeIn(potential), run_time=0.46)
-        drift(final, 0.12)
-        self.at("to learn what")
-        body = embryo()
-        trace = cell("n", at_offset(RIGHT_EMBRYO, -0.82, -0.62), 1.05)
-        self.play(FadeIn(body, shift=LEFT * 0.23), run_time=0.83)
-        self.play(FadeIn(trace), run_time=0.55)
-        self.at("inside the living body")
-        tissue = label("Living tissue", 3.55, 3.03, GREY)
-        self.play(FadeIn(tissue), run_time=0.46)
-        self.play(VGroup(dish, settle(final), body, trace, potential, tissue).animate.fade(0.52),
-                  run_time=0.84)
-        self.finish()
-
-
-class S13End(EndCard):
-    LINE = "Growing one cell into a colony tests potential, not fate."
+# ==============================================================================
+# S15: END CARD (verbatim endLine, no construct override)
+# ==============================================================================
+class S15End(EndCard):
+    LINE = "Grow one cell alone, and its colony shows what it can make in a dish."

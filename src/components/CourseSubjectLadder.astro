@@ -1,19 +1,25 @@
 ---
 import { getCollection } from '../lib/content';
 import { courseHref, subjectLadder, subjectOf, type Course } from '../data/courses';
-import { SUBJECTS } from '../data/subjects';
+import { SUBJECTS, subjectHref } from '../data/subjects';
 
 interface Props { course: Course }
 const { course } = Astro.props;
 const courses = subjectLadder(course);
 const present = new Set((await getCollection('lessons', ({ data }) => import.meta.env.DEV || !data.draft)).map((l) => l.data.course));
 const subject = subjectOf(course);
-const subjectName = SUBJECTS.find((s) => s.key === subject)?.name ?? subject;
+/* The subject's name and page come from the subject data (2026-12-16); the name links to /<subject>/. */
+const subjectName = SUBJECTS.find((x) => x.key === subject)?.name ?? 'Biology';
+const subjectUrl = subjectHref(subject);
 ---
+
+{courses.length <= 1 && (
+  <p class="subject-ladder subject-only"><a href={subjectUrl}>{subjectName}</a></p>
+)}
 
 {courses.length > 1 && (
   <nav class="subject-ladder" aria-label={`${subjectName} course ladder`}>
-    <p>{subjectName} ladder</p>
+    <p><a href={subjectUrl}>{subjectName}</a> ladder</p>
     <ol>
       {courses.map((c) => (
         <li aria-current={c.slug === course.slug ? 'step' : undefined}>
@@ -37,5 +43,7 @@ const subjectName = SUBJECTS.find((s) => s.key === subject)?.name ?? subject;
   .subject-ladder li[aria-current='step'] { border-color: var(--ddp-color-accent); color: var(--ddp-color-primary); }
   .sl-step { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); }
   .subject-ladder a { font-weight: 600; }
+  .subject-ladder > p a { color: inherit; }
+  .subject-only { margin: var(--ddp-space-4) 0 0; }
   .subject-ladder small { font-size: var(--ddp-text-xs); }
 </style>

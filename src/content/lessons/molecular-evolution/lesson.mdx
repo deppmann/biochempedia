@@ -5,8 +5,8 @@ course: "ecology-evolution"
 courseChapter: "Ecology and Evolution · Unit 2: Genomes, development and diversification"
 order: 505
 summary: >-
-  Neutral changes are fixed, on average, at the rate they arise, so the count of differences
-  between two species grows steadily with time and can be dated from one calibrated split; a
+  Neutral changes are fixed, on average, at the rate they arise, so, at a steady rate, expected substitutions
+  between two species grow in proportion to time, and one calibrated split converts them into years; a
   departure from that count is a clue to selection, not proof. This lesson shows why the clock ticks (K = mu), corrects
   counts for hidden changes, dates a split with a fossil-calibrated clock, sets out where the
   steady tick fails (varying rates, mutation rates and Ohta's nearly neutral mutations), and
@@ -148,7 +148,7 @@ techniques:
       and represent calibration uncertainty as a prior distribution on node ages.
   - name: "Codon-model estimation of dN/dS"
     blurb: >-
-      Aligned coding sequences are analysed on a phylogeny with a model that separates
+      Aligned coding sequences are analyzed on a phylogeny with a model that separates
       nonsynonymous from synonymous substitutions, each counted per available site. The ratio
       omega = dN/dS, estimated by maximum likelihood for a gene, a branch or a class of sites,
       measures how amino-acid changes have fared relative to silent ones.
@@ -299,7 +299,7 @@ mcatQuestions:
       significant result on that branch could arise the same way and needs further checks.
       Significance alone cannot confirm adaptation when the null model is wrong. The simulation
       shows that multinucleotide mutations mimic the signal, not that they are themselves
-      favoured by selection. Clock rate variation concerns dating, not this test of selection
+      favored by selection. Clock rate variation concerns dating, not this test of selection
       on amino-acid changes.
 
 explainLevels:
@@ -386,7 +386,7 @@ anecdotes:
       simulated data sets, as often as it did in the real data, and in the real alignments codons
       with several differences carried virtually all the support for selection. Some flagged genes
       may still have evolved adaptively, but the authors concluded that many published inferences
-      from this test may be artefacts of the omitted mutation process.
+      from this test may be artifacts of the omitted mutation process.
 
 corpusTags:
   - "molecular-clock"
@@ -404,17 +404,19 @@ import LessonFigure from '../../../components/LessonFigure.astro';
 import EquationCard from '../../../components/EquationCard.astro';
 import LessonFilm from '../../../components/LessonFilm.astro';
 
-**Genes can roughly date a split that left no fossil, and show whether selection or chance shaped what changed.**
+**Genes can roughly date splits without fossils and suggest whether selection or chance shaped the changes.**
 
-> **The one idea.** On average, neutral changes (no effect on survival or reproduction) become substitutions at the rate they arise, whatever the population size. So neutral differences between two species pile up steadily, and one dated split turns their count into years. A departure from that neutral count is a clue to selection, not proof.
+**Substitutions** are [mutations](/lessons/mutation/) that reach fixation (all gene copies in a lineage carry the change).
+
+> **The one idea.** On average, neutral changes (no effect on survival or reproduction) become substitutions at the rate they arise, whatever the population size. At a steady rate, expected substitutions increase in proportion to time. One dated split converts corrected counts into years.
 >
-> *Scope:* neutral sites in the same gene in both species, corrected for hidden changes; the dated split and the target must share a steady rate. Slightly harmful mutations break it: their rate depends on effective population size.
+> Departures from neutral expectations cannot prove selection.
+
+*Scope.* Compare the same gene's neutral sites, correcting for hidden changes. Assume one steady rate across both speciation events (species splits). For slightly harmful mutations, substitution rates depend on effective population size, Ne, the size of an ideal population that drifts as strongly as the real one (the smaller Ne, the stronger drift).
 
 ## Sequences as a record
 
-The first film counted **substitutions**, [mutations](/lessons/mutation/) that have reached **fixation** (every member of the lineage carries them), assuming you compare the same gene and see every change.
-
-The same gene means **orthologous**: both copies descend from one ancestral gene, split by speciation rather than by duplication (the gene-family copies in [How Signaling Evolved](/lessons/how-signaling-evolved/) are mostly duplicates). [Sequencing and genomes](/lessons/sequencing-and-genomes/) covers obtaining them. Call p the proportion of aligned sites that differ.
+The same gene means **orthologous**: both copies descend from one ancestral gene, split by speciation rather than by duplication. Duplicates are **paralogs**, as in [How Signaling Evolved](/lessons/how-signaling-evolved/). [Sequencing and genomes](/lessons/sequencing-and-genomes/) covers obtaining them. Call p the proportion of aligned sites that differ.
 
 **Predict.** Two sequences differ at 30% of aligned sites (p = 0.30). Did fewer than 30 substitutions per 100 sites happen since they split, exactly 30, or more?
 
@@ -433,7 +435,7 @@ For p = 0.30, 1 - 0.40 = 0.60, ln 0.60 = -0.511, and D = 0.383: over a quarter m
 
 ## Why the clock ticks
 
-Emile Zuckerkandl and Linus Pauling saw in the early 1960s that hemoglobin differences grew roughly in proportion to fossil-dated time since a split. The first film showed why; here is the rate.
+Emile Zuckerkandl and Linus Pauling saw in the early 1960s that hemoglobin differences grew roughly in proportion to fossil-dated time since a split.
 
 <EquationCard
   purpose="The rate at which neutral mutations become substitutions in one lineage."
@@ -447,16 +449,16 @@ Emile Zuckerkandl and Linus Pauling saw in the early 1960s that hemoglobin diffe
   check="N = 100, mu = 10^-8: 2 × 10^-6 new mutations per generation × 1/200 = 10^-8 = mu."
 />
 
-The fixation chance of one new neutral copy is 1/2N only in an ideal population (constant size, random mating); [population genetics](/lessons/population-genetics/) derives it. K = mu is an average; real substitutions arrive irregularly. Two steps link K to measured distance:
+The fixation chance of one new neutral copy is 1/2N only in an ideal population (constant size, random mating); [population genetics](/lessons/population-genetics/) derives it. K = mu is an average; real substitutions arrive irregularly. Generation time is the mean parental age at reproduction, in years.
 
 - **Per year**, the clock rate r is K divided by generation time, so at the same per-generation mutation rate, long generations mean fewer substitutions per year.
 - **Between two tips**, D = 2rt after a time t, if both branches share the rate r.
 
-Motoo Kimura reached the **neutral theory** in 1968 from the other direction, arguing that protein comparisons implied too many substitutions for selection to pay for each in selective deaths. He proposed that most substitutions are neutral or nearly neutral mutations fixed by [random drift](/lessons/drift-gene-flow-explanations/), while most strongly harmful mutations are removed before they spread. The theory does not say all mutations are neutral, or that selection is unimportant for traits.
+In 1968 Motoo Kimura argued that protein comparisons implied too many substitutions for selection alone. His **neutral theory** holds that most substitutions are neutral or nearly neutral mutations fixed by [random drift](/lessons/drift-gene-flow-explanations/). Most strongly harmful mutations are removed before spreading. The theory does not say all mutations are neutral, or that selection is unimportant for traits.
 
 ## Reading time: calibration
 
-The **molecular clock** says the expected number of changes on a branch is its rate times its duration. The first film's outside date is a **calibration**; besides a fossil, sequences sampled at sufficiently different known dates, such as virus samples or ancient DNA, can calibrate a tree.
+The **molecular clock** says the expected number of changes on a branch is its rate times its duration. A **calibration** supplies an outside date. Fossils or sequences sampled at sufficiently different known dates, such as virus samples or ancient DNA from remains or sediment, can calibrate a tree.
 
 **Worked problem (illustrative data).** Two species that fossils show split 3.0 million years ago differ by a corrected 0.012 substitutions per site in a gene. A second pair differs by 0.024 in the same gene. When did the second pair split? Assume one constant rate on all four lineages, an exact calibration date, and negligible variation in the ancestral population (see Going deeper).
 
@@ -474,7 +476,7 @@ Forgetting the factor 2 in step 3 gives 0.024 / 2.0 x 10^-9 = 12 million years. 
 
 **The mutation rate itself varies.** Bergeron and colleagues in 2023 sequenced parents and offspring from 68 vertebrate species and found per-generation germline mutation rates differing 40-fold, around 10^-8 per site per generation in mammals. So mu is no constant, and turning it into a per-year rate takes assumptions about neutrality and generation time.
 
-**Some mutations are not quite neutral.** For these, the **effective population size**, Ne, matters: the size of an ideal population that drifts as strongly as the real one (the smaller Ne, the stronger drift).
+**Some mutations are not quite neutral.** For these, the effective population size, Ne, matters.
 
 **Predict.** A new mutation lowers fitness by 1 part in 10,000 for each copy carried. Is it more likely to become a substitution when Ne is 1,000 or 100,000?
 
@@ -489,15 +491,17 @@ When Ne is 1,000: chance swings dwarf so small a cost, and it fixes at about 80%
 
 ## Reading selection in coding sequences
 
-Where selection acts, substitutions depart from the neutral count: purifying selection can make amino-acid changes lag, and positive selection can make them run ahead. The second film shows two ways to catch that in a real gene.
+A **nonsynonymous substitution** (replacement) changes the encoded amino acid. A **synonymous substitution** leaves it unchanged. dN estimates substitutions per nonsynonymous site, dS per synonymous site. Omega = dN/dS.
+
+For substitutions along diverged lineages, omega near 1 fits neutrality if synonymous substitutions are neutral. Values below 1 suggest **purifying selection** against harmful variants. Those above 1 suggest **positive selection** favoring advantageous variants. Why count per site?
 
 <LessonFilm film={frontmatter.films[0]} />
 
-Why count per site? Given the [genetic code](/lessons/genetic-code-and-translation/), most single-base changes in a codon alter the amino acid, so a gene offers roughly three nonsynonymous sites for every synonymous one, and raw counts would overstate amino-acid change about threefold.
+Given the [genetic code](/lessons/genetic-code-and-translation/), most single-base changes in a codon alter the amino acid, so a gene offers roughly three nonsynonymous sites for every synonymous one, and raw counts would overstate amino-acid change about threefold.
 
-<LessonFigure src="/figures/molecular-evolution/synonymous-vs-nonsynonymous.webp" width={1200} height={800} alt="AI-generated illustration: a row of six codon blocks, each with three small squares, above a string of six coloured beads for amino acids. Two insets compare a synonymous change, where one square turns gold but the bead keeps its colour, with a nonsynonymous change, where one square turns gold and the bead changes colour." caption="In a coding gene, a nonsynonymous change alters the amino acid and a synonymous change does not, because the genetic code has several codons for most amino acids. That is why dS can serve as a built-in control for dN." />
+<LessonFigure src="/figures/molecular-evolution/synonymous-vs-nonsynonymous.webp" width={1200} height={800} alt="AI-generated illustration: a row of six codon blocks, each with three small squares, above a string of six colored beads for amino acids. Two insets compare a synonymous change, where one square turns gold but the bead keeps its color, with a nonsynonymous change, where one square turns gold and the bead changes color." caption="In a coding gene, a nonsynonymous change alters the amino acid and a synonymous change does not, because the genetic code has several codons for most amino acids. That is why dS can serve as a built-in control for dN." />
 
-**Worked problem, step 4.** For the second pair, a different gene has dN = 0.004 and dS = 0.040 substitutions per site. Omega = 0.004 / 0.040 = 0.10: the signature of **purifying selection** removing most amino-acid changes, though the gene still evolves; omega alone cannot rule out a few adaptive changes hidden in the average.
+**Worked problem, step 4.** For the second pair, a different gene has dN = 0.004 and dS = 0.040 substitutions per site. Omega = 0.004 / 0.040 = 0.10: the signature of purifying selection removing most amino-acid changes, though the gene still evolves; omega alone cannot rule out a few adaptive changes hidden in the average.
 
 **Predict.** One gene has 3 codons under strong positive selection and 297 under strong constraint. Is a gene-wide omega likely to reveal the 3?
 
@@ -508,7 +512,7 @@ Probably not. A gene-wide omega averages over all sites, so 297 constrained codo
 
 </details>
 
-A **polymorphism** is a variant that still varies within a species. The second film's Adh counts, from three *Drosophila* species (McDonald and Kreitman, 1991):
+A **polymorphism** is a variant that still varies within a species. Under neutrality, replacement-to-synonymous ratios should match for polymorphisms and fixed differences. Pooling three *Drosophila* species, McDonald and Kreitman (1991) found excess fixed replacements at Adh.
 
 | Adh changes | Replacement | Synonymous | Replacement : synonymous |
 |---|---|---|---|
@@ -523,7 +527,7 @@ Besides the power problem of gene-wide omega, each test's model can fail:
 
 - **McDonald-Kreitman.** It needs no clock but treats synonymous changes as neutral. Slightly harmful replacement variants linger as polymorphisms but rarely fix, inflating the variable row and hiding adaptation; a change in population size can mimic the signal.
 - **Omega within one population.** The differences sampled are mostly recent polymorphisms not yet sorted by selection, so omega near 1 can arise under selection and does not establish neutrality.
-- **The synonymous control.** In Enterobacterales, the bacterial group that includes *E. coli*, Rahman and colleagues (2021) found non-neutral synonymous substitutions; treating all as neutral inflated omega, and corrected values averaged 80% of standard estimates.
+- **The synonymous control.** Purifying selection at synonymous sites can lower dS and inflate omega. Rahman et al. (2021) used only the presumed-neutral synonymous rate in omega. Across 13 Enterobacterales genomes (including *E. coli*), corrected omega averaged 80% of standard estimates.
 - **Branch-site tests**, which ask whether some codons changed faster on one chosen branch, assume one base changes at a time, so one mutation hitting adjacent bases looks like rapid amino-acid change. Venkat, Hahn and Thornton (2018) simulated mammal- and fly-based alignments without positive selection; such multinucleotide mutations can make the test report it.
 
 ### Design problem
@@ -533,14 +537,18 @@ A branch-site test flags positive selection in an immune gene on one primate lin
 <details>
 <summary>One way to do it</summary>
 
-1. *The data.* Check the alignment around the flagged codons; confirm every sequence is a true ortholog, not a **paralog** (a duplicated copy) or misassembled.
+1. *The data.* Check the alignment around the flagged codons; confirm every sequence is a true ortholog, not a paralog (a duplicated copy) or misassembled.
 2. *The model.* Simulate alignments on the same tree with no positive selection but realistic multinucleotide mutations and base composition; if the test often fires, the result is weak. Check codon-usage bias, since selection on synonymous sites changes dS.
-3. *A second line of evidence.* Build a McDonald-Kreitman table from polymorphism within the species and fixed differences from a close relative, with an **outgroup** (a more distant species) to place the fixed changes on this lineage. An excess of fixed replacements adds partly independent support, under the same synonymous-neutrality assumption.
+3. *A second line of evidence.* Build a McDonald-Kreitman table from polymorphism within the species and fixed differences from a close relative, with an outgroup (a more distant species) to place the fixed changes on this lineage. An excess of fixed replacements adds partly independent support, under the same synonymous-neutrality assumption.
 4. *Function.* Reconstruct and express the ancestral and derived proteins, and measure the property that matters, such as binding to a pathogen protein. Even then, report a model inference supported by evidence, not an observation of adaptation.
 
 </details>
 
 ## Going deeper
+
+### Background to the tests
+
+Kimura proposed neutrality, arguing that protein comparisons implied too many substitutions for selection to pay for each in selective deaths.
 
 ### The mutation-rate numbers
 

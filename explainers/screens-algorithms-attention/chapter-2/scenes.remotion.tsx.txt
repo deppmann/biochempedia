@@ -1,0 +1,584 @@
+import React from "react";
+import {
+  SceneFrame, CountdownRing, EndCard, Img, useScene, easeInOutCubic,
+  fadeIn, progress, lerp, type SceneMap,
+} from "../../engine/src";
+
+const slate = "#29303C", deep = "#1B222F", panel = "#343F50", white = "#F8FAFC";
+const blue = "#60A5FA", blueBadge = "#1E4E8C", teal = "#2EC4B6", coral = "#F87171", amber = "#F59E0B";
+const steel = "#58677C", pale = "#C8D7EB";
+const first = "kayak_clip_first.png", next = "kayak_clip_next.png";
+const move = (f:number, start:number, len=16) => easeInOutCubic(progress(f,start,len));
+const pos = (left:number,top:number,width:number,height:number,opacity=1): React.CSSProperties =>
+  ({position:"absolute",left,top,width,height,opacity});
+
+type Kids = {children?:React.ReactNode};
+const Ink: React.FC<Kids & {opacity?:number}> = ({children,opacity=1}) => opacity>0 ?
+  <svg width={1920} height={1080} style={pos(0,0,1920,1080,opacity)}
+    fill="none" strokeLinecap="round" strokeLinejoin="round">{children}</svg> : null;
+
+function label(text:string,x:number,y:number,size:number,color=white,weight=700) {
+  return <text x={x} y={y+size*.34} fontSize={size} fontWeight={weight}
+    fill={color} textAnchor="middle">{text}</text>;
+}
+function box(cx:number,cy:number,w:number,h:number,bg:string,border="none",r=26,bw=3) {
+  return <rect x={cx-w/2} y={cy-h/2} width={w} height={h} rx={r}
+    fill={bg} stroke={border} strokeWidth={bw}/>;
+}
+function pill(text:string,x:number,y:number,w:number,c=white,bg=deep,size=44,h=98,border?:string) {
+  return <>{box(x,y,w,h,bg,border??c,h/2,4)}{label(text,x,y,size,c)}</>;
+}
+function photo(file:string,x:number,y:number,w:number,h:number,opacity=1) {
+  return <Photo file={file} x={x} y={y} w={w} h={h} opacity={opacity}/>;
+}
+const Photo: React.FC<{file:string;x:number;y:number;w:number;h:number;opacity:number}> =
+  ({file,x,y,w,h,opacity})=>{
+    const {mediaSrc}=useScene();
+    return opacity>0 ? <Img src={mediaSrc(file)!} style={{...pos(x,y,w,h,opacity),
+      maskImage:file==="student_sofa_tap.png"?
+        "radial-gradient(ellipse 38% 58% at 29% 51%,black 78%,transparent 100%)":undefined}}/> : null;
+  };
+function ring(x:number,y:number,live:boolean,opacity=1) {
+  return <CountdownRing x={x-54} y={y-54} size={108} strokeWidth={9} color={white}
+    trackColor="#758297" opacity={opacity} startFrame={live?0:9999}/>;
+}
+
+// The next photograph enters through the same viewport as the departing one.
+// The playback edge belongs to the clip, so it leaves with that clip.
+const Reel: React.FC<{cx:number;cy:number;w:number;h:number;offset:number;played?:number;opacity?:number}> =
+  ({cx,cy,w,h,offset,played,opacity=1})=>{
+    const k=Math.floor(offset), travel=(offset-k)*h;
+    return <div style={{...pos(cx-w/2,cy-h/2,w,h,opacity),overflow:"hidden",borderRadius:28}}>
+      {[0,1].map(i=>{
+        const top=i*h-travel;
+        return <div key={i} style={{...pos(0,top,w,h),overflow:"hidden"}}>
+          {photo((i+k)%2 ? next:first,0,(h-w*16/9)/2,w,w*16/9)}
+          <div style={{...pos(0,h-10,w,10),backgroundColor:deep}}/>
+          <div style={{...pos(0,h-10,w*(i===0 ? played??1 : 1),10),backgroundColor:coral}}/>
+        </div>;
+      })}
+    </div>;
+  };
+
+const s01_hook_topic: React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const end=at("ends"), spring=at("another starts"), feed=at("feed"),
+    q=at("Why is it"), title=at("stopping cues");
+  const rise=move(f,q,17), settle=move(f,title-14,22);
+  const scale=1-.16*rise-.18*settle;
+  const w=480*scale,h=840*scale,cx=1330-95*rise+27*settle,cy=535+95*rise+93*settle;
+  const glide=move(f,spring,18)+.11*progress(f,spring+18,q-spring-18)+
+    .89*move(f,q+12,80);
+  const played=f<spring+9 ? .18+.82*progress(f,0,end+13) :
+    f<q+54 ? progress(f,spring,q+50-spring) : progress(f,q+50,title-q-50);
+  return <SceneFrame>
+    {photo("student_sofa_tap.png", -18+155*rise+205*settle, 3+190*rise+215*settle,
+      1920*scale,1080*scale,1-.09*rise-.16*settle)}
+    <Ink>{box(cx,cy,w+30,h+30,deep,coral,40,5)}</Ink>
+    <Reel cx={cx} cy={cy} w={w} h={h} offset={glide} played={played} opacity={1-.23*settle}/>
+    <Ink>
+      <g opacity={fadeIn(f,feed)*(1-rise)}>{label("Feed",1690,530,60)}</g>
+      <g opacity={fadeIn(f,q+7)}>
+        {label("Why does one clip keep rolling?",960,114+10*settle,66-8*settle)}
+      </g>
+      <g opacity={fadeIn(f,title,12)}>
+        {label("Stopping Cues",960,264,156)}
+        {box(960,381,1080*move(f,title,19),8,teal,"none",4)}
+      </g>
+    </Ink>
+  </SceneFrame>;
+};
+
+// Vector post art is reused in the queue, the moving feed and the page with a bottom.
+function subject(bird:boolean,cx:number,cy:number,scale:number) {
+  return <g transform={`translate(${cx} ${cy}) scale(${scale})`}>
+    <ellipse cx={0} cy={88} rx={100} ry={12} fill="#1F2B3B"/>
+    {bird ? <>
+      <path d="M-12 30H12V89H-12Z" fill="#AD7756"/>
+      <path d="M-73 -32L0 -98L73 -32V64H-73Z" fill="#E8B48A"/>
+      <path d="M40 -51L73 -32V64H40Z" fill="#CA926C"/>
+      <path d="M-91 -23L0 -105L91 -23" stroke="#B65849" strokeWidth={20}/>
+      <circle cx={0} cy={-10} r={28} fill="#49342D"/>
+      <circle cx={0} cy={-8} r={23} fill={deep}/>
+      {box(0,37,45,11,"#9D6645","none",5)}
+      <circle cx={-14} cy={36} r={8} fill="#F5D5A9"/>
+    </> : <>
+      <path d="M-108 -10Q-95 83 0 83Q95 83 108 -10Z" fill="#F5E9D8"/>
+      <path d="M-102 3Q-80 67 5 77Q-81 83 -102 3" fill="#C3C8CC"/>
+      <ellipse cx={0} cy={-10} rx={108} ry={35} fill="#FFF5E3"/>
+      <ellipse cx={0} cy={-8} rx={95} ry={26} fill="#D84937"/>
+      <path d="M-61 -6Q-28 12 33 3T36 -15" stroke="#FFBC83" strokeWidth={6}/>
+      <path d="M0 -5Q-34 -2 -31 -26Q-4 -28 0 -5M1 -5Q3 -30 30 -24Q30 -4 1 -5" fill="#6F9859"/>
+      {[-44,0,44].map(x=><path key={x} transform={`translate(${x} 0)`}
+        d="M0 -54C22 -74 -20 -82 0 -103" stroke="#D6E4EE" strokeWidth={7}/>)}
+    </>}
+  </g>;
+}
+function replay(x:number,y:number,c:string,s=1) {
+  return <g transform={`translate(${x} ${y}) scale(${s})`} stroke={c} strokeWidth={7}>
+    <path d="M-29 -6A30 30 0 1 1 -21 22M-30 -30V-5H-6"/>
+    <path d="M-6 -10L11 0L-6 10Z" fill={c} strokeWidth={3}/>
+  </g>;
+}
+const feedTag = () => pill("Made-up feed",315,117,410,blue,deep,45,92);
+
+const s02_ranking_setup: React.FC=()=>{
+  const {at,frame:f}=useScene();
+  const skip=at("skipped tomato soup"), watch=at("watched a birdhouse"), wait=at("Two posts wait");
+  const soup=at("New soup"), bird=at("Older birdhouse");
+  const choose=fadeIn(f,at("Which"));
+  return <SceneFrame>
+    <Ink>{feedTag()}</Ink>
+    <Queue history={[fadeIn(f,skip),fadeIn(f,watch)]}
+      preview={1-move(f,wait,15)} shells={fadeIn(f,wait+11)} cards={[fadeIn(f,soup),fadeIn(f,bird)]}
+      times={[Number(f>=at("one minute ago")),Number(f>=at("five hours ago"))]}
+      choices={choose}/>
+    {ring(960,896,false,choose)}
+  </SceneFrame>;
+};
+
+type QueueProps = {
+  preview?:number;history?:number[];shells?:number;cards?:number[];times?:number[];choices?:number;
+  recent?:number;correct?:number;match?:number;link?:number;sort?:number;shine?:number;
+};
+const Queue:React.FC<QueueProps>=({
+  preview=0,history=[1,1],shells=1,cards=[1,1],times=[1,1],choices=1,
+  recent=0,correct=0,match=0,link=0,sort=0,shine=0,
+})=>{
+  // First separate the posts vertically. They can then share a column without crossing.
+  const vertical=move(sort,0,.58),horizontal=move(sort,.47,.53);
+  const clearing=1-progress(sort,0,.22);
+  return <Ink>
+    {[false,true].map((bird,i)=>{
+      const cx=bird?1390:530, name=bird?"Older birdhouse":"New soup";
+      const x=lerp(cx,545,horizontal), y=lerp(553,bird?344:748,vertical)+32*(1-shells);
+      const active=bird?match:0;
+      return <g key={i}>
+        <g opacity={history[i]*clearing} transform={`translate(0 ${preview*376})`}>
+          {preview>0&&<g opacity={progress(preview,.93,.07)}>
+            {subject(bird,cx,0,1.63)}
+          </g>}
+          {box(cx,259,752,128,deep,blue,22)}
+          <g opacity={active}>{box(cx,259,752,128,"#473B2D",amber,22,6)}</g>
+          {bird?replay(cx-307,259,active>.4?amber:blue):
+            <path d="M258 259H190L216 232M190 259L216 286" stroke={blue} strokeWidth={8}/>}
+          {label(bird?"Watched birdhouse clip again":"Swiped past tomato soup",cx+51,259,41)}
+        </g>
+        {bird&&link>0&&<g opacity={clearing}>
+          <path d={`M1390 326v${66*link}`} stroke={amber} strokeWidth={9}/>
+          <path d="M1371 369L1390 387L1409 369" stroke={amber} strokeWidth={8} opacity={link}/>
+        </g>}
+        <g opacity={shells}>
+          {box(x,y,752,312,panel,bird||!sort?blue:steel,30,4)}
+          <g opacity={bird?Math.max(link,sort):0}>
+            {box(x,y,752,312,"#40392F",amber,30,6+shine*5)}
+            {shine>0&&box(x,y,776,336,"none","#F59E0B55",38,shine*10)}
+          </g>
+          <g opacity={cards[i]} transform={`translate(${(bird?1:-1)*32*(1-cards[i])} 0)`}>
+            {subject(bird,x-226,y+4,1.03)}
+            {label(name,x+115,y-51,52)}
+            <g opacity={times[i]}>
+              {box(x+115,y+53,315,86,deep,recent&&!bird?blue:"none",43,5)}
+              {label(bird?"5 hours ago":"1 min ago",x+115,y+53,43,pale)}
+            </g>
+          </g>
+        </g>
+        <g opacity={choices}>
+          {pill(name,cx,896,590)}
+          <g opacity={bird?correct:recent}>
+            {pill(name,cx,896,590,bird?amber:blue,bird?"#473B2D":deep)}
+          </g>
+        </g>
+      </g>;
+    })}
+  </Ink>;
+};
+
+const s03_ranking_hold:React.FC=()=>{
+  return <SceneFrame><Ink>{feedTag()}</Ink><Queue/>{ring(960,896,true)}</SceneFrame>;
+};
+const s04_ranking_payoff:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const pick=at("older birdhouse"), again=at("replaying a clip"), order=at("older birdhouse moves");
+  return <SceneFrame>
+    <Ink>{feedTag()}</Ink>
+    <Queue recent={fadeIn(f,at("new soup"))*(1-move(f,pick-9,9))}
+      correct={fadeIn(f,pick)} match={fadeIn(f,again)} link={move(f,at("puts posts"),20)}
+      sort={progress(f,order,at("above new soup",{end:true})-order)}
+      choices={1-move(f,order,9)}/>
+  </SceneFrame>;
+};
+
+const s05_algorithm_def:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const term=at("recommendation algorithm"), inputs=[at("watch time"),at("likes"),at("topics"),at("settings")];
+  const badge=at("This is a");
+  return <SceneFrame>
+    <Ink>{feedTag()}</Ink><Queue sort={1} choices={0}
+      shine={Math.sin(Math.PI*progress(f,inputs[0],badge-inputs[0]))}/>
+    <Ink>
+      <g opacity={fadeIn(f,at("software rules"))*(1-move(f,term-9,9))}>
+        {label("Software rules",1375,440,74)}
+        <g opacity={fadeIn(f,at("put posts in order"))}>{label("Put posts in order",1375,555,54,pale)}</g>
+      </g>
+      <g opacity={fadeIn(f,term)}>
+        {label("Recommendation",1375,383,76)}
+        {label("algorithm",1375,476,76)}
+        {box(1375,557,535,7,amber)}
+      </g>
+      {inputs.map((cue,i)=><g key={i} opacity={fadeIn(f,cue)*(1-move(f,badge-10,8))}
+        transform={`translate(${1135+i*160} 690)`} stroke={amber} strokeWidth={7}>
+        {i===0?<><circle r={40}/><path d="M0 -23V0L17 11"/></>:
+         i===1?<path d="M0 37C-85 -16 -28 -61 0 -27C28 -61 85 -16 0 37Z"/>:
+         i===2?<><path d="M-37 -38H4L44 2L3 43L-37 3Z"/><circle cx={-16} cy={-17} r={5}/></>:
+         <path d="M-42 -25H-25M-6 -25H42M-42 0H8M27 0H42M-42 25H-10M9 25H42M-16 -33V-17M17 -8V8M0 17V33"/>}
+      </g>)}
+      <g opacity={fadeIn(f,badge,6)}>
+        {pill("Made-up example, not a study",1375,698,780,white,blueBadge,44,98,blue)}
+      </g>
+    </Ink>
+  </SceneFrame>;
+};
+
+// A paper leaf pivots at the binding. Its outside edge rises during the turn.
+function leaf(turn:number) {
+  const width=394*Math.cos(Math.PI*turn), arch=34*Math.sin(Math.PI*turn);
+  const back=turn>.5;
+  return <g>
+    <path d={`M0 0Q${width*.45} ${-40-arch} ${width} ${-24-arch}
+      v548Q${width*.5} ${507-arch} 0 542Z`}
+      fill={back?"#E6DDC6":"#FFF9EB"} stroke="#C0AC89" strokeWidth={4}/>
+    {Math.abs(width)>10&&<g transform={`scale(${width/394} 1)`}>
+      {[0,1,2,3,4,5,6,7].map(j=>
+        <path key={j} d={`M58 ${76+50*j-arch}h${j%3===2?166:267}`}
+          stroke="#B8B19C" strokeWidth={11}/>)}
+    </g>}
+  </g>;
+}
+// Rigid green hardcover back cover swings flat with crisp uniform edges and zero cream border bleed.
+function backCover(scaleX:number) {
+  return <g transform={`translate(13 0) scale(${scaleX} 1) translate(-13 0)`}>
+    {box(-198,257,422,595,"#376453","#78A48D",17,5)}
+    {box(-204,257,336,512,"none","#ABC8AA",9,3)}
+    <path d="M-24 -26V540" stroke="#254739" strokeWidth={7}/>
+    <path d="M-266 362Q-188 280 -140 133Q-270 141 -249 338M-244 321L-174 184M-228 279L-230 218M-214 250L-172 225"
+      stroke="#DBDDB5" strokeWidth={7}/>
+  </g>;
+}
+function caption(text:string,x:number,c:string,barW:number) {
+  return <>{label(text,x,931,63)}{box(x,994,barW,7,c,"none",4)}</>;
+}
+const Guide:React.FC<{turn?:number;close?:number;end?:number;pause?:number;term?:number;signal?:number}>=
+  ({turn=1,close=1,end=1,pause=1,term=1,signal=1})=>{
+    const fold=progress(close,.5,.5);
+    const spine=516+118*fold;
+    const closed=close>=.99;
+    return <>
+      <Ink>
+        {box(960,526,3,854,steel)}
+        <g transform={`translate(${spine} 195)`}>
+          {!closed&&<>
+            {box(-198,257,422,595,"#315342","#799F87",17,5)}
+            {box(-199,259,396,563,"#D8CDB4","#A8957E",12)}
+            {leaf(1)}
+          </>}
+          {close<.5&&<g transform={`scale(${Math.cos(Math.PI*close)} 1)`}>
+            {box(198,257,422,595,"#315342","#799F87",17,5)}
+            <path d="M0 0Q141 -42 394 -24V524Q156 506 0 542Z" fill="#FFFAED"/>
+            <path d="M62 405H331M62 440H262" stroke="#BAB199" strokeWidth={10}/>
+          </g>}
+        </g>
+      </Ink>
+      {close<.5&&photo("field_guide_chickadee.png",spine+4,267,390*Math.cos(Math.PI*close),260)}
+      <Ink>
+        <g transform={`translate(${spine} 195)`}>
+          {turn<1&&leaf(turn)}
+          {close>=.5&&backCover(closed?1:-Math.cos(Math.PI*close))}
+        </g>
+        <g opacity={end}>{label("End of book",436,818,45,pale)}</g>
+        <g opacity={pause}>
+          {box(780,453,154,154,deep,teal,77,6+4*signal)}
+          {box(757,453,19,71,teal,"none",6)}{box(803,453,19,71,teal,"none",6)}
+        </g>
+        <g opacity={term}>{caption("Stopping cue",520,teal,398)}</g>
+      </Ink>
+    </>;
+  };
+const s06_stopping_cue:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const close=at("ends"),back=at("back cover");
+  return <SceneFrame><Guide turn={move(f,at("layout"),53)}
+    close={move(f,close,back-close+10)} end={fadeIn(f,back+9)}
+    signal={move(f,at("clear signal"),20)} pause={fadeIn(f,at("That pause"),15)} term={fadeIn(f,at("stopping cue"))}/></SceneFrame>;
+};
+
+function phone(cx:number,cy:number,w:number,h:number,edge=steel) {
+  return <>
+    {box(cx,cy,w+44,h+94,"#111823",edge,54,5)}
+    {box(cx,cy-h/2-24,89,8,steel)}
+    {box(cx,cy+h/2+23,115,7,pale)}
+  </>;
+}
+
+// The same post shapes keep arriving through the lower edge until a page ends.
+function post(x:number,y:number,w:number,i:number,c:string) {
+  return <g transform={`translate(${x} ${y})`}>
+    {box(0,0,w,181,panel,c,22,3)}
+    {i%3===2?<g>
+      {box(-w/2+95,0,134,128,"#9BC7EA","none",16)}
+      <circle cx={-w/2+120} cy={-32} r={17} fill="#FFE9B0"/>
+      <path d={`M${-w/2+29} 28l49 -68l44 54l21 -28l18 32v32h-132Z`} fill="#3D6F79"/>
+    </g>:subject(i%3===1,-w/2+94,0,.61)}
+    {[0,1,2].map(j=><rect key={j} x={w>500?-w/2+208:178-w/2} y={-52+42*j}
+      width={(w-(w>500?250:202))*(j===2?.56:j===0?.81:1)}
+      height={j===0?20:13} rx={6} fill={j===0?c:"#738399"}/>)}
+  </g>;
+}
+const s07_scroll_autoplay:React.FC=()=>{
+  const {frame:f,at,durationInFrames}=useScene();
+  const scrolling=at("scroll"), cut=at("Next"), clip=at("kayak clip"), start=at("Another clip");
+  const video=move(f,cut,clip-cut), advance=move(f,start,19);
+  const auto=at("autoplay"), labelIn=fadeIn(f,at("infinite scroll"));
+  const offset=f*2.7+130*move(f,scrolling,29), n=Math.floor(offset/202);
+  const x=1385, y=464, w=410,h=700;
+  const played=f<start+10 ? progress(f,cut,start-cut):progress(f,start,durationInFrames-start);
+  return <SceneFrame>
+    <Guide/>
+    <Ink>{phone(x,y,w,h,coral)}</Ink>
+    {video<1&&<div style={{...pos(x-w/2,y-h/2,w,h,1-video),overflow:"hidden",borderRadius:26}}>
+      <Ink>{[0,1,2,3,4].map(i=><g key={i}>{post(w/2,100+(i+n)*202-offset,w-18,i+n,coral)}</g>)}</Ink>
+    </div>}
+    {video>0&&<Reel cx={x} cy={y} w={w} h={h} offset={advance} opacity={video} played={played}/>}
+    {photo("student_scroll_hand.png",1327,457-67*move(f,scrolling,26),591,394,1-video)}
+    <Ink>
+      <g opacity={labelIn*(1-move(f,cut,10))}>{caption("Infinite scroll",x,coral,392)}</g>
+      <g opacity={fadeIn(f,auto)}>{caption("Autoplay",x,coral,276)}</g>
+      <g opacity={fadeIn(f,start,8)*(1-move(f,at("without another tap"),19))}
+        transform={`translate(1700 ${533-115*advance})`} stroke={coral} strokeWidth={12}>
+        <path d="M0 70V-70M-35 -36L0 -72L35 -36"/>
+      </g>
+    </Ink>
+  </SceneFrame>;
+};
+
+// Interactive-looking Autoplay toggle pill that flips cleanly from neutral 'Autoplay' to glowing TEAL 'Autoplay off'.
+function autoplayToggle(cx:number,cy:number,offT:number,opacity=1) {
+  if (opacity<=0) return null;
+  const w=504, h=88;
+  const knobX=cx+168-38*offT;
+  return <g opacity={opacity}>
+    {offT>0&&box(cx,cy,w+20,h+20,"#2EC4B628","#2EC4B655",(h+20)/2,4)}
+    {box(cx,cy,w,h,deep,offT>.5?teal:steel,h/2,4)}
+    <g opacity={1-offT}>{label("Autoplay",cx-46,cy,44,white)}</g>
+    <g opacity={offT}>{label("Autoplay off",cx-46,cy,44,teal)}</g>
+    {box(cx+149,cy,82,42,offT>.5?"#1E3D3F":panel,offT>.5?teal:pale,21,3)}
+    <circle cx={knobX} cy={cy} r={15} fill={offT>.5?teal:pale}/>
+  </g>;
+}
+
+// Clean still clip screen with optional active progress bar (zero motion once clip finishes).
+const ClipViewport:React.FC<{
+  cx:number;cy:number;w:number;h:number;file:string;played?:number;barColor?:string;opacity?:number;
+}>=({cx,cy,w,h,file,played,barColor=coral,opacity=1})=>{
+  if (opacity<=0) return null;
+  return <div style={{...pos(cx-w/2,cy-h/2,w,h,opacity),overflow:"hidden",borderRadius:28}}>
+    {photo(file,0,(h-w*16/9)/2,w,w*16/9)}
+    {played!==undefined&&<>
+      <div style={{...pos(0,h-10,w,10),backgroundColor:deep}}/>
+      <div style={{...pos(0,h-10,w*played,10),backgroundColor:barColor}}/>
+    </>}
+  </div>;
+};
+
+const s10_pause_payoff:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const toggleIn=fadeIn(f,at("add a pause"),10);
+  const offCue=at("Turn off autoplay");
+  const offT=move(f,offCue,14);
+  const nextCue=at("next kayak clip");
+  const waitCue=at("waits");
+  const playCue=at("tap Play Next");
+  // Clip 1 plays continuously with time left while Autoplay flips off, finishing just before Clip 2 waits still.
+  const clip1Played=0.30+0.70*progress(f,0,nextCue);
+  const swapToWaiting=move(f,nextCue,12);
+  const playIn=fadeIn(f,playCue,8);
+  const calmGlow=move(f,waitCue,14);
+  const cx=960, cy=616, w=424, h=708;
+  return <SceneFrame>
+    <Ink>
+      {calmGlow>0&&box(cx,cy,w+62,h+112,"none","#2EC4B638",62,6*calmGlow)}
+      {phone(cx,cy,w,h,offT>.5?teal:steel)}
+    </Ink>
+    <ClipViewport cx={cx} cy={cy} w={w} h={h} file={first}
+      played={clip1Played} barColor={offT>.5?teal:coral} opacity={1-swapToWaiting}/>
+    <ClipViewport cx={cx} cy={cy} w={w} h={h} file={next} opacity={swapToWaiting}/>
+    <Ink>
+      {autoplayToggle(cx,114,offT,toggleIn)}
+      <g opacity={playIn}>
+        {box(cx,882,350,100,teal,deep,50,5)}
+        <path d={`M${cx-130} 861l34 21l-34 21Z`} fill={deep}/>
+        {label("Play next?",cx+24,882,45,deep)}
+      </g>
+    </Ink>
+  </SceneFrame>;
+};
+
+const s11_page_break:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const cue=at("Next Page"), stop=at("pause"), stopThere=at("stop there");
+  const travel=move(f,0,stop+8), y=1258-594*travel;
+  const halo=move(f,stopThere,16);
+  return <SceneFrame>
+    <Ink>{box(960,534,888,916,deep,blue,43,5)}</Ink>
+    <div style={{...pos(536,100,848,862),overflow:"hidden",borderRadius:30}}>
+      <Ink>
+        {[0,1,2,3,4,5].map(i=><g key={i}>{post(424,y-117-i*202,804,5-i,blue)}</g>)}
+        {box(424,y+6,801,8+4*move(f,stop,12),teal)}
+        {f>=cue&&<g opacity={fadeIn(f,cue,8)}>
+          <g opacity={halo}>{box(424,y+109,474,140,"#2EC4B630","#2EC4B660",70,4)}</g>
+          {box(424,y+109,435,108,teal,"none",54)}
+          {label("Next page",400,y+109,50,deep)}
+          <path d={`M552 ${y+109}h44m-19 -19l19 19l-19 19`} stroke={deep} strokeWidth={8}/>
+        </g>}
+      </Ink>
+    </div>
+  </SceneFrame>;
+};
+
+const s12_close:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const pickCue=at("pick"), firstEnd=at("first",{end:true});
+  const infCue=at("Infinite scroll");
+  const autoCue=at("Autoplay"), nextClipCue=at("next clip");
+  const breakCue=at("Before your next break"), turnOffCue=at("turn off Autoplay");
+  const clipEndsCue=at("when a clip ends"), stopCue=at("stop there"), tapCue=at("tap to play");
+
+  // Stage 1: Compact WARM AMBER card stack gliding 'Older birdhouse' above muted 'New soup'
+  const s1Vis=1-move(f,infCue-4,10);
+  const reorder=move(f,pickCue,Math.max(18,firstEnd-pickCue));
+  const birdY=lerp(610,360,reorder);
+  const soupY=lerp(360,610,reorder);
+
+  // Stage 2: Compact CORAL endless scroll strip
+  const s2Vis=fadeIn(f,infCue,10)*(1-move(f,autoCue-4,10));
+  const scrollOff=Math.max(0,f-infCue)*3.4;
+  const scrollN=Math.floor(scrollOff/202);
+
+  // Stage 3..5: Compact phone frame on the right
+  const phoneIn=fadeIn(f,autoCue,10);
+  const inMove3=1-move(f,breakCue,8);
+  const resetToClip1=move(f,breakCue,12);
+  const offT=move(f,turnOffCue,14);
+  const finishClip1=move(f,clipEndsCue+8,12);
+
+  // Move 3 autoplay roll: clip 1 rolls straight into clip 2
+  const m3Advance=move(f,nextClipCue,20);
+  const m3Played=f<nextClipCue+6 ? 0.55+0.45*progress(f,autoCue,nextClipCue-autoCue) :
+    progress(f,nextClipCue,breakCue-nextClipCue);
+
+  // Move 4..5: clip 1 plays with time left while Autoplay flips off, then finishes cleanly into still clip 2
+  const m4Played=0.28+0.72*progress(f,breakCue,clipEndsCue+8-breakCue);
+
+  const rx=1395, phoneY=556, pw=354, ph=580;
+  const pauseIn=fadeIn(f,stopCue,8);
+  const playIn=fadeIn(f,tapCue,8);
+
+  return <SceneFrame>
+    {/* Calm bookend return of g7b_student on the sofa on the left */}
+    {photo("student_sofa_tap.png",-42,42,1780,1001,1)}
+
+    {/* Move 1: WARM AMBER card stack */}
+    <Ink opacity={s1Vis}>
+      {/* Muted New soup gliding down */}
+      <g transform={`translate(${rx} ${soupY})`}>
+        {box(0,0,660,210,panel,steel,26,4)}
+        {subject(false,-196,4,.76)}
+        {label("New soup",86,0,48,pale)}
+      </g>
+      {/* Active Older birdhouse gliding up */}
+      <g transform={`translate(${rx} ${birdY})`}>
+        {box(0,0,660,210,"#40392F",amber,26,6)}
+        {subject(true,-196,4,.76)}
+        {label("Older birdhouse",92,0,48,white)}
+      </g>
+      <g opacity={fadeIn(f,pickCue,10)}>
+        {label("Picks next post",rx,878,56,white)}
+        {box(rx,932,412,7,amber,"none",4)}
+      </g>
+    </Ink>
+
+    {/* Move 2: Compact CORAL endless feed strip */}
+    {s2Vis>0&&<>
+      <Ink opacity={s2Vis}>
+        {box(rx,482,422,648,deep,coral,36,5)}
+        {label("Infinite scroll",rx,878,56,white)}
+        {box(rx,932,350,7,coral,"none",4)}
+      </Ink>
+      <div style={{...pos(rx-196,482-308,392,616,s2Vis),overflow:"hidden",borderRadius:24}}>
+        <Ink>{[0,1,2,3,4].map(i=><g key={i}>{post(196,100+(i+scrollN)*202-scrollOff,374,i+scrollN,coral)}</g>)}</Ink>
+      </div>
+    </>}
+
+    {/* Moves 3-5: Compact phone frame */}
+    {phoneIn>0&&<>
+      <Ink opacity={phoneIn}>
+        {pauseIn>0&&box(rx,phoneY,pw+60,ph+110,"none","#2EC4B636",62,6*pauseIn)}
+        {phone(rx,phoneY,pw,ph,offT>.5?teal:(inMove3>.5?coral:steel))}
+      </Ink>
+      {/* Move 3: Autoplay rolling Clip 1 straight into Clip 2 */}
+      {inMove3>0&&<Reel cx={rx} cy={phoneY} w={pw} h={ph} offset={m3Advance}
+        played={m3Played} opacity={phoneIn*inMove3}/>}
+      {/* Move 4: Clearly reset back to Clip 1 still playing before it ends */}
+      {resetToClip1>0&&finishClip1<1&&<ClipViewport cx={rx} cy={phoneY} w={pw} h={ph}
+        file={first} played={m4Played} barColor={offT>.5?teal:coral}
+        opacity={phoneIn*resetToClip1*(1-finishClip1)}/>}
+      {/* Move 5: Still, unstarted Clip 2 thumbnail (zero motion behind it) */}
+      {finishClip1>0&&<ClipViewport cx={rx} cy={phoneY} w={pw} h={ph}
+        file={next} opacity={phoneIn*finishClip1}/>}
+
+      <Ink opacity={phoneIn}>
+        {/* Move 3 CORAL arrow & Autoplay label (cleared cleanly on Move 4) */}
+        <g opacity={inMove3}>
+          <g opacity={fadeIn(f,nextClipCue,8)}
+            transform={`translate(1685 ${580-95*m3Advance})`} stroke={coral} strokeWidth={11}>
+            <path d="M0 58V-58M-30 -28L0 -60L30 -28"/>
+          </g>
+          {label("Autoplay",rx,948,54,white)}
+          {box(rx,1000,248,7,coral,"none",4)}
+        </g>
+
+        {/* Move 4-5 Autoplay toggle pill above phone */}
+        {autoplayToggle(rx,114,offT,resetToClip1)}
+
+        {/* Move 5 TEAL two-bar pause icon beside waiting phone */}
+        <g opacity={pauseIn}>
+          {box(1708,phoneY,126,126,deep,teal,63,6)}
+          {box(1690,phoneY,16,58,teal,"none",5)}{box(1726,phoneY,16,58,teal,"none",5)}
+        </g>
+
+        {/* Move 5 TEAL Play next? button over waiting Clip 2 water area */}
+        <g opacity={playIn}>
+          {box(rx,772,298,86,teal,deep,43,5)}
+          <path d={`M${rx-111} 753l28 19l-28 19Z`} fill={deep}/>
+          {label("Play next?",rx+22,772,40,deep)}
+        </g>
+      </Ink>
+    </>}
+  </SceneFrame>;
+};
+
+const s13_end_card:React.FC=()=>{
+  return <SceneFrame>
+    <EndCard accentHex={teal} enterAtFrame={-12} revealStripAtFrame={90}
+      liftBeforeReveal stripFadeFrames={0} stripTop={295} initialHeadlineY={440}
+      headlineFontSize={68} headlineMaxWidth={1020} showLines={true}
+      hereFontSize={38} otherFontSize={36} rowGap={18}
+      rowPadding="24px 32px 24px 44px"/>
+  </SceneFrame>;
+};
+
+export const scenes:SceneMap={
+  s01_hook_topic,s02_ranking_setup,s03_ranking_hold,s04_ranking_payoff,
+  s05_algorithm_def,s06_stopping_cue,s07_scroll_autoplay,
+  s10_pause_payoff,s11_page_break,s12_close,s13_end_card,
+};

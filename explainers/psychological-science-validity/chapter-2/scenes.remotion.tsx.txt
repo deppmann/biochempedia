@@ -1,0 +1,518 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, FONT, FRAME, Img, SceneFrame, easeInOutCubic, fadeIn, fadeOut,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const bg = "#29303C", panel = "#202733", ink = "#F8FAFC", muted = "#C5CEDB";
+const teal = "#2EC4B6", blue = "#60A5FA", coral = "#F87171", ivory = "#E7E2D8";
+const range = (n: number) => Array.from({length:n}, (_,i)=>i);
+const move = (f:number, t:number, d=18) => easeInOutCubic(progress(f,t,d));
+const Layer: React.FC<{children: React.ReactNode}> = ({children}) =>
+  <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0,fontFamily:"'Helvetica Neue', Arial, sans-serif"}}>{children}</svg>;
+const label = (x:number,y:number,s:string,size=48,c=ink,a=1,weight=700,anchor:"start"|"middle"|"end"="middle") =>
+  <text x={x} y={y} textAnchor={anchor} fontSize={size} fontWeight={weight} fill={c} opacity={a}>{s}</text>;
+const box = (x:number,y:number,w:number,h:number,stroke:string,fill=panel,r=28,sw=4) =>
+  <rect x={x} y={y} width={w} height={h} rx={r} fill={fill} stroke={stroke} strokeWidth={sw}/>;
+const line = (d:string,c=ink,sw=5) =>
+  <path d={d} fill="none" stroke={c} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round"/>;
+const schematic = () => label(216,996,"schematic",38,muted,1,500);
+
+// Crop only the supplied slate margins. Keep both devices at the same physical scale.
+const bounds = {
+  col_researcher_lab: [1920,1080,150,36,1060,1004],
+  col_researcher_home: [1920,1080,652,154,1268,926],
+  lab_desk: [1920,1080,274,160,820,830],
+  thermostat_simplified: [1536,1024,116,106,1300,835],
+  thermostat_standard: [1536,1024,116,106,1300,835],
+};
+function Art({name,x,y,w,a=1}:{name:keyof typeof bounds;x:number;y:number;w:number;a?:number}){
+  const {mediaSrc}=useScene();
+  const [iw,ih,l,t,cw,ch]=bounds[name], k=w/cw;
+  if(a<=0) return null;
+  return <div style={{position:"absolute",left:x-w/2,top:y-ch*k/2,width:w,height:ch*k,
+    overflow:"hidden",opacity:a,borderRadius:name==="col_researcher_home"?24:0}}>
+    <Img src={mediaSrc(name+".png")!} style={{position:"absolute",left:-l*k,top:-t*k,width:iw*k,height:ih*k}}/>
+  </div>;
+}
+
+function monitor(x:number,y:number,k=1){
+  return <g transform={`translate(${x} ${y}) scale(${k})`}>
+    {box(-85,-68,170,113,ink,panel,13,7)}
+    {line("M0 46 V68 M-42 69 H42",ink,8)}
+    {line("M-58 -12 H-38 C-10 -12 -16 -40 14 -40 H55 M42 -53 L55 -40 L42 -27",teal,7)}
+    {line("M-38 -12 C-10 -12 -16 17 14 17 H55 M42 4 L55 17 L42 30",blue,7)}
+  </g>;
+}
+
+function HookArt({a,devices,tap}:{a:number;devices:number;tap:number}){
+  return <>
+    <Art name="col_researcher_lab" x={503} y={466} w={864} a={a}/>
+    <Art name="thermostat_simplified" x={1140} y={566} w={407} a={a*devices}/>
+    <Art name="thermostat_standard" x={1590} y={566} w={407} a={a*devices}/>
+    <Layer>
+      <g opacity={a*tap}>
+        <circle cx={1264} cy={527} r={42} fill="none" stroke={teal} strokeWidth={8}/>
+        <circle cx={1728} cy={563} r={25} fill="none" stroke={coral} strokeWidth={8}/>
+        {label(1140,778,"Clean tap",44,teal)}
+        {label(1590,757,"Example of a",38)}
+        {label(1590,803,"setup error",40,coral)}
+      </g>
+    </Layer>
+  </>;
+}
+
+const s01_hook_question: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const computer=fadeIn(f,at("computer")), people=fadeIn(f,at("volunteers"));
+  const split=at("two thermostat"), exit=fadeOut(f,at("headline"),11);
+  const devices=fadeIn(f,at("thermostat")), tap=fadeIn(f,at("errors"));
+  return <SceneFrame>
+    <HookArt a={1} devices={devices} tap={tap}/>
+    <Layer>
+      <g opacity={exit}>
+        {label(1360,130,"Made-up study",64,ink,fadeIn(f,at("made-up")))}
+        <g opacity={computer}>{monitor(1040,273,.81)}</g>
+        {[teal,blue].map((c,j)=><g key={c} opacity={fadeIn(f,split)}>
+          {box(1300,167+108*j,490,92,c,panel,20)}
+          {label(1578,227+108*j,j?"Standard screen":"Simplified screen",39,c)}
+        </g>)}
+        <g opacity={people}>
+          {range(12).map(i=>{
+            const p=move(f,split+i*2,29), j=i%2;
+            return <circle key={i} cx={lerp(1152+i%4*30,1326+Math.floor(i/2)%2*26,p)}
+              cy={lerp(237+Math.floor(i/4)*34,188+108*j+Math.floor(i/4)*25,p)}
+              r={9} fill={p>.8?(j?blue:teal):ink}/>;
+          })}
+        </g>
+        {label(1360,421,"Computer splits into two groups",40,ink,fadeIn(f,at("groups")),500)}
+        {label(1364,806,"schematic",38,muted,people,500)}
+      </g>
+      {label(1360,233,f<at("all adult")?"Cuts errors":"Cuts errors for",78,coral,fadeIn(f,at("cuts")))}
+      {label(1360,323,"all adult homeowners!",76,coral,fadeIn(f,at("all adult")))}
+      {label(960,965,"Does a random split speak for everyone?",76,ink,fadeIn(f,at("does one")))}
+    </Layer>
+  </SceneFrame>;
+};
+
+const s02_topic: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const t=at("external validity"), a=f<t?1-.52*move(f,0,t):0, u=move(f,t,28);
+  const reset=at("settings",{end:true});
+  return <SceneFrame>
+    <HookArt a={a} devices={1} tap={1}/>
+    <Layer>
+      <g opacity={a}>
+        {label(1360,233,"Cuts errors for",78,coral)}
+        {label(1360,323,"all adult homeowners!",76,coral)}
+        {label(960,965,"Does a random split speak for everyone?",76)}
+      </g>
+      <g opacity={Number(f>=t)*fadeOut(f,reset,12)}>
+        {label(960,565,"External Validity",178)}
+        {box(960-675*u,632,1350*u,14,"none",ink,7)}
+      </g>
+      {label(960,363,"Made-up study",82,ink,fadeIn(f,reset+6))}
+    </Layer>
+  </SceneFrame>;
+};
+
+const s03_conditional_result: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const n=at("80"), campus=f>=at("one U.S."), rise=move(f,at("one group"),32);
+  const simple=fadeIn(f,at("simplified screen")), standard=fadeIn(f,at("standard screen"));
+  const same=fadeIn(f,at("same set-up")), test=fadeIn(f,at("if the")), fewer=fadeIn(f,at("fewer errors"));
+  const result=fadeIn(f,at("suggest")), helped=fadeIn(f,at("helped"));
+  return <SceneFrame>
+    <Layer>
+      {label(960,363-251*rise,"Made-up study",82-26*rise)}
+      {label(960,494-310*rise,f<n?"":campus?"80 volunteers, one U.S. campus":"80 volunteers",68-20*rise,ink,1,500)}
+      <g opacity={fadeIn(f,n)*(1-rise)}>
+        {range(80).map(i=><circle key={i} cx={485+i%20*50} cy={610+Math.floor(i/20)*50} r={15} fill={muted}/>)}
+        {label(960,862,"schematic",38,muted,1,500)}
+      </g>
+      {[teal,blue].map((c,j)=>{
+        const x=565+790*j, a=j?standard:simple;
+        return <g key={c} opacity={a} transform={`translate(${(j?1:-1)*55*(1-a)} 0)`}>
+          {box(x-355,245,710,425,c,bg,30,j?5:5+6*fewer)}
+          {label(x,317,j?"Standard screen group":"Simplified screen group",50,c)}
+        </g>;
+      })}
+      <g opacity={same}>
+        {line("M155 607 V710 H715 M1205 710 H1765 V607")}
+        {label(960,730,"Same setup task",49)}
+      </g>
+      <g opacity={test}>
+        {box(152,802,700,183,ink)}
+        {label(502,878,"If simplified group",52)}
+        {label(502,944,"has fewer errors",52,ink,fewer)}
+      </g>
+      <g opacity={result}>
+        {line("M896 894 H1020 M992 866 L1020 894 L992 922",ink,9)}
+        {box(1068,802,700,183,ink)}
+        {label(1418,878,"Suggests screen",52)}
+        {label(1418,944,"helped in this test",52,ink,helped)}
+      </g>
+    </Layer>
+    <Art name="thermostat_simplified" x={565-55*(1-simple)} y={494} w={458} a={simple}/>
+    <Art name="thermostat_standard" x={1355+55*(1-standard)} y={494} w={458} a={standard}/>
+  </SceneFrame>;
+};
+
+// One dot per volunteer in the campus pool. The wider circle is schematic,
+// with more variation and no implicit boundary around the campus volunteers.
+const tints=["#9DD2FF","#7DB7ED","#F1CD9B","#BDADF0","#EEF4F9","#7AD3C8"];
+const homeDots=range(225).map(i=>({x:i%15-7,y:Math.floor(i/15)-7,i}))
+  .filter(d=>Math.hypot(d.x,d.y)<=6.85)
+  .map(({x,y,i})=>({x:x/7.7,y:y/7.7,c:tints[(i*13+Math.floor(i/9)*5+Math.floor(i/5))%6]}));
+function owners(x:number,y:number,r:number){
+  return <g>
+    <circle cx={x} cy={y} r={r} stroke={muted} strokeWidth={6} fill={panel}/>
+    {homeDots.map((d,i)=><circle key={i} cx={x+d.x*r} cy={y+d.y*r} r={r*.042} fill={d.c}/>)}
+  </g>;
+}
+function grid(i:number,x:number,y:number,step:number,rows=8){
+  return {x:x+(i%10-4.5)*step,y:y+(Math.floor(i/10)-rows/2+.5)*step};
+}
+const campusColor=(i:number)=>i%7===0?tints[3]:i%3===0?tints[1]:tints[4];
+function volunteer(i:number,x:number,y:number,r:number,ring=0){
+  return <g key={i}>
+    {ring>0&&<circle cx={x} cy={y} r={r*1.48} fill="none" stroke={ivory} strokeWidth={3.2} opacity={ring}/>}
+    <circle cx={x} cy={y} r={r} fill={campusColor(i)}/>
+  </g>;
+}
+
+const s04_stage1_sampling: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const eligible=at("each adult"), draw=at("equal chance"), clear=fadeOut(f,at("instead"),13);
+  const recruit=at("80"), sample=fadeIn(f,at("convenience sample"));
+  return <SceneFrame><Layer>
+    {label(495,143,"Who the claim is about",54,ink,fadeIn(f,at("who the claim")))}
+    {label(495,212,"All adult homeowners",50,muted)}
+    {owners(495,565,298)}
+    {label(1410,143,"Who took part",54,ink,fadeIn(f,at("who took")))}
+    <g opacity={clear}>
+      {box(1080,292,660,546,muted)}
+      {range(30).map(i=>{
+        const d=homeDots[(i*43+19)%homeDots.length], p=move(f,draw+i,38);
+        const x=495+d.x*298,y=565+d.y*298;
+        const lift=Math.sin(Math.PI*progress(f,eligible+i,draw-eligible+12))**2;
+        return <circle key={i} cx={lerp(x,1190+i%6*88,p)} cy={lerp(y,389+Math.floor(i/6)*88,p)}
+          r={12.5+5*lift+13*p} fill={d.c}/>;
+      })}
+      {label(1410,953,"Random sampling",66,ink,fadeIn(f,at("random sampling")))}
+    </g>
+    <g opacity={fadeIn(f,at("lab recruits"))}>
+      {box(1080,292,660,546,coral)}
+      {label(1410,219,"80 campus volunteers",49,ink,Number(f>=recruit))}
+      {range(80).map(i=>{
+        const d=grid(i,1410,565,61);
+        return <g key={i} opacity={fadeIn(f,recruit+i*.57)}>{volunteer(i,d.x,d.y,19)}</g>;
+      })}
+      {label(1410,953,"Convenience sample",64,coral,sample)}
+    </g>
+    {label(935,590,"?",110,ink,fadeIn(f,at("may not match")))}
+    {schematic()}
+  </Layer></SceneFrame>;
+};
+
+// A fixed permutation keeps the replay identical to the original random split.
+// Each record has one destination. Experience is distributed 10 to 8, not exactly evenly.
+const records=range(80).map(i=>{
+  const slot=(i*37+13)%80, group=slot<40?0:1, j=slot%40;
+  const experienced=(j*13+group*7)%40<(group?8:10);
+  return {i,group,experienced,from:grid(i,745,536,32),to:grid(j,1555,392+327*group,38,4)};
+});
+function splitDiagram({f,start,computer=1,groups=1,same=1,assignment=0,experience=0,
+  right=1,wide=1,number=true,focus=0,gap=0,convenience=1}:{
+  f:number;start:number;computer?:number;groups?:number;same?:number;assignment?:number;
+  experience?:number;right?:number;wide?:number;number?:boolean;focus?:number;
+  gap?:number;convenience?:number;
+}){
+  return <>
+    <g opacity={wide}>
+      {owners(296,536,188)}
+      {label(296,239,"All adult",43,muted)}
+      {label(296,291,"homeowners",43,muted)}
+    </g>
+    {label(529,557,"?",64,ink,gap)}
+    {box(569,383,352,306,coral,panel,30,5+4*gap)}
+    {label(745,239,number?"80 campus":"Campus",43)}
+    {label(745,291,"volunteers",43)}
+    <g opacity={convenience}>
+      {label(745,775,"Convenience",43,coral)}
+      {label(745,825,"sample",43,coral)}
+    </g>
+    {records.map(({i,from,experienced})=>volunteer(i,from.x,from.y,9,experienced?experience:0))}
+    <g opacity={right}>
+      <g opacity={computer}>
+        {line("M940 536 H1000 M985 521 L1000 536 L985 551",muted)}
+        {label(1107,306,"Computer",38)}
+        {label(1107,353,"randomizer",38)}
+      </g>
+      <g opacity={groups}>
+        {[teal,blue].map((c,j)=><g key={c} transform={`translate(0 ${j*327})`}>
+          {box(1330,230,450,275,c,panel,28,5+6*focus)}
+          {label(1555,296,j?"Standard screen":"Simplified screen",45,c)}
+        </g>)}
+        {line("M1203 523 C1244 523 1214 392 1252 392 H1272 M1256 376 L1272 392 L1256 408",teal)}
+        {line("M1203 549 C1244 549 1214 719 1252 719 H1272 M1256 703 L1272 719 L1256 735",blue)}
+        {records.map(({i,from,to,experienced})=>{
+          const p=progress(f,start+i*.59,44);
+          if(!p) return null;
+          const first=p<.45, q=first?p/.45:(p-.45)/.55;
+          const x=first?lerp(from.x,1107,q):lerp(1107,to.x,q);
+          const y=first?lerp(from.y,536,q):lerp(536,to.y,1-(1-q)**2);
+          return volunteer(i,x,y,9+p*2,experienced?experience:0);
+        })}
+      </g>
+      <g opacity={computer}>{monitor(1107,536,.91)}</g>
+      <g opacity={same}>
+        {line("M1315 885 Q1290 885 1290 860 V240 Q1290 207 1323 207 H1787 Q1820 207 1820 240 V860 Q1820 885 1795 885")}
+        {label(1555,898,"Same task and instructions",38)}
+      </g>
+      {label(1355,137,"Random assignment",68,ink,assignment)}
+    </g>
+    {schematic()}
+  </>;
+}
+
+const s05_stage2_assignment: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const sort=at("into two"), same=fadeIn(f,at("same task"));
+  return <SceneFrame><Layer>
+    {splitDiagram({f,start:sort,computer:fadeIn(f,at("computer")),groups:fadeIn(f,sort),
+      number:f>=at("80"),same,assignment:fadeIn(f,at("random assignment")),
+      focus:Math.sin(Math.PI*progress(f,at("sorting volunteers"),50))**2})}
+  </Layer></SceneFrame>;
+};
+
+function quiz({question=1,answers=[1,1,1],slide=1,wrong=0,correct=0,explain=0}:{
+  question?:number;answers?:number[];slide?:number;wrong?:number;correct?:number;explain?:number;
+}){
+  return <>
+    <g transform={`translate(${(1-slide)*215} 0)`}>
+      {box(115,138,636,714,muted)}
+      {label(433,223,"80 campus volunteers",49)}
+      {range(80).map(i=>{
+        const d=grid(i,433,410,39);
+        return volunteer(i,d.x,d.y,11);
+      })}
+      {monitor(433,663,1.08)}
+      {label(433,800,"Computer randomizer",46)}
+    </g>
+    <g opacity={question}>
+      {label(1240,185,"What did the",66)}
+      {label(1240,263,"computer decide?",66)}
+    </g>
+    {["Who joined the study","Which screen each volunteer got","Both"].map((s,i)=>{
+      const y=350+i*181,a=answers[i],b=i===1;
+      return <g key={s} opacity={a*(b?1:1-.59*wrong)} transform={`translate(0 ${(1-a)*20})`}>
+        {b&&<g opacity={correct}>{box(804,y-12,1002,172,ink,"none",36,7)}</g>}
+        {box(816,y,978,148,"none",ink,24)}
+        <circle cx={904} cy={y+74} r={45} fill={panel}/>
+        {label(904,y+92,"ABC"[i],52)}
+        {label(983,y+90,s,45,panel,1,700,"start")}
+      </g>;
+    })}
+    {label(1150,988,"Split happens after recruitment",55,muted,explain)}
+    {schematic()}
+  </>;
+}
+
+const s06_hold_prompt: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const q=fadeIn(f,at("what did"));
+  return <SceneFrame>
+    <Layer>{quiz({slide:move(f,0,22),question:q,answers:[
+      fadeIn(f,at("pick a")),fadeIn(f,at("pick B")),fadeIn(f,at("pick C")),
+    ]})}</Layer>
+    {q>0&&<CountdownRing x={1644} y={128} size={156} strokeWidth={12} startFrame={999} color={ink} direction="drain" opacity={q}/>}
+  </SceneFrame>;
+};
+const s07_hold_pause: React.FC = () => {
+  return <SceneFrame>
+    <Layer>{quiz({})}</Layer>
+    <CountdownRing x={1644} y={128} size={156} strokeWidth={12} durationSec={6} color={ink} direction="drain" opacity={1}/>
+  </SceneFrame>;
+};
+
+const s08_payoff_internal: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const exit=at("computer chose"), legend=at("prior thermostat"), task=at("same task");
+  const experience=fadeIn(f,legend), cause=at("more plausible"), term=at("internal validity");
+  const conditional=at("if error rates");
+  const bracket=move(f,term,23), focus=move(f,at("screen caused"),20);
+  return <SceneFrame><Layer>
+    <g opacity={Number(f<exit)}>
+      {quiz({wrong:fadeIn(f,at("already joined")),correct:fadeIn(f,at("B")),explain:fadeIn(f,at("split them"))})}
+    </g>
+    <g opacity={Number(f>=exit)}>
+      {splitDiagram({f,start:at("each volunteer's"),experience,
+        same:fadeIn(f,task),wide:.58,focus,convenience:fadeOut(f,legend-15,13)})}
+      <g opacity={experience*fadeOut(f,conditional-12)}>
+        <circle cx={436} cy={902} r={18} fill="none" stroke={ivory} strokeWidth={5}/>
+        <circle cx={436} cy={902} r={10} fill={muted}/>
+        {label(484,916,"Prior thermostat experience",40,ivory,1,600,"start")}
+      </g>
+      <g opacity={fadeIn(f,cause)}>
+        {label(1100,712,"Screen is",40)}
+        {label(1100,761,"more plausible",40)}
+        {label(1100,810,"cause",40)}
+      </g>
+      {label(732,916,"If error rates differ",52,ink,fadeIn(f,conditional))}
+      {label(1375,125,"Internal validity",69,ink,fadeIn(f,term))}
+      <g opacity={bracket}>
+        {line(`M${1375-424*bracket} 187 V163 H${1375+424*bracket} V187`,ink,6)}
+      </g>
+    </g>
+  </Layer></SceneFrame>;
+};
+
+const s09_payoff_external: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const left=move(f,at("chance sorting"),27), term=fadeIn(f,at("external validity"));
+  return <SceneFrame><Layer>
+    {splitDiagram({f,start:-200,same:1,experience:1,wide:.58+.42*left,
+      gap:move(f,at("never changed")),right:1-.68*left,convenience:fadeIn(f,at("convenience"))})}
+    {label(526,133,"External validity",68,ink,term)}
+    <g opacity={fadeIn(f,at("limited"))}>
+      {line("M112 846 V876 H943 V846",ink,6)}
+      {label(527,973,"Limited",74)}
+    </g>
+  </Layer></SceneFrame>;
+};
+
+// Both percentages use the full zero-to-whole height, with a shared baseline.
+// Only the first audit has a named source in the lesson.
+const s10_journal_reviews: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const open=move(f,at("real research",{end:true}),40), author=at("Arnett published"), year=at("2008");
+  const six=at("six APA"), code=at("each country"), first=at("sixty-eight percent");
+  const repeat=at("A repeat audit"), second=at("62 percent");
+  const shift=move(f,repeat,36), firstOnly=fadeOut(f,repeat-12,10);
+  const us=fadeIn(f,at("United States"));
+  const end=move(f,at("where samples"),17), caveat=fadeIn(f,at("not whether"));
+  const bar=(x:number,pct:number,t:number)=>{
+    const h=8.05*pct*move(f,t,27);
+    return f<t?null:<g>
+      {box(x-150,808-h,300,h,"none",coral,0)}
+      {label(x,776-h,pct+"%",78)}
+    </g>;
+  };
+  const x=1280-254*shift;
+  return <SceneFrame><Layer>
+    {label(960-555*open,558-260*open,"Who took part?",116-41*open+end*4)}
+    <g opacity={fadeIn(f,author)}>
+      {line("M770 808 H1790",muted,6)}
+      {label(x,882,f>=year?"Arnett audit (2008)":"Arnett",46)}
+      {f>=year&&firstOnly>0&&label(FRAME.width-FRAME.safeMarginX,1005,"Arnett (2008)",
+        FONT.size.label,muted,.78*firstOnly,FONT.weight.medium,"end")}
+    </g>
+    <g opacity={Number(f>=six)*fadeOut(f,first-10,10)}>
+      {label(405,428,"6 APA journals",58,ink)}
+    </g>
+    {label(405,476,"coded samples",55+end*3,ink,fadeIn(f,at("coded samples")))}
+    <g opacity={us}>
+      {label(405,407,"U.S. share of",55+end*3)}
+      {end>0&&line(`M${405-end*260} 511 H${405+end*260}`,coral,7)}
+    </g>
+    <g opacity={fadeIn(f,code)*firstOnly}>
+      {box(119,589,572,197,"#667488")}
+      {label(405,672,"Each country counted",44,muted)}
+      {label(405,731,"once per article",44,muted)}
+    </g>
+    <g opacity={fadeOut(f,first-13,13)}>
+      {range(6).map(i=>{
+        const spread=move(f,six+i*2,23);
+        const px=1280+((i%3)-1)*272*spread, py=453+(Math.floor(i/3)-.5)*285*spread;
+        return <g key={i} opacity={i===0?fadeIn(f,author):fadeIn(f,six+i*2)}
+          transform={`translate(${px} ${py}) scale(${1.64-.64*spread})`}>
+          {box(-92,-119,184,238,muted,panel,12)}
+          {line("M-68 -118 V118",muted,5)}
+          {line("M-42 -75 H64 M-42 -52 H35",ink,10)}
+          {line("M-42 36 H64 M-42 56 H64 M-42 76 H26",muted,5)}
+        </g>;
+      })}
+    </g>
+    {bar(x,68,first)}
+    {label(1660-126*shift,882,"Repeat audit",46,ink,fadeIn(f,repeat))}
+    {bar(1534,62,second)}
+    {label(1280,131,"Do findings hold elsewhere?",57,ink,caveat)}
+  </Layer></SceneFrame>;
+};
+
+const s11_everyday_settings: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const lab=move(f,at("quiet lab"),25), home=fadeIn(f,at("dim"),18);
+  const groups=fadeIn(f,at("broader groups")), homes=fadeIn(f,at("everyday homes")), test=fadeIn(f,at("needs another"));
+  return <SceneFrame>
+    <Art name="lab_desk" x={960-475*lab} y={477} w={675}/>
+    <Art name="col_researcher_home" x={1360} y={491} w={903} a={home}/>
+    <Layer>
+      {label(960,126,"Everyday settings",74)}
+      <g opacity={groups} transform={`translate(0 ${(1-groups)*32})`}>
+        {box(131,866,461,124,ink)}
+        {label(361,944,"Broader groups",48)}
+      </g>
+      <g opacity={homes} transform={`translate(0 ${(1-homes)*32})`}>
+        {box(626,866,476,124,ink)}
+        {label(864,944,"Everyday homes",48)}
+      </g>
+      <g opacity={test}>
+        {line("M1138 928 H1215 M1194 907 L1215 928 L1194 949",ink,7)}
+        {box(1250,866,548,124,"none",ink,44)}
+        {label(1524,944,"Needs another test",48,panel)}
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+
+const s12_close: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const remove=move(f,at("does not"),47), condition=at("if this test");
+  const narrow=at("supports"), n=at("80 campus"), limit=at("cannot show");
+  const clear=fadeOut(f,limit,17), center=move(f,at("match claims"),36);
+  const tested=move(f,at("who was tested"),20);
+  return <SceneFrame>
+    <Art name="thermostat_simplified" x={565} y={450} w={630} a={clear}/>
+    <Art name="thermostat_standard" x={1355} y={450} w={630} a={clear}/>
+    <Layer>
+      <g opacity={fadeOut(f,condition-19,14)}>
+        {label(551,134,"Cuts errors for",79,coral,1-remove)}
+        {label(1231+120*remove,134,"all adult homeowners!",79,coral,1-remove)}
+        <g opacity={Math.sin(Math.PI*remove)}>
+          {line(`M815 111 H${815+960*remove}`,ink,8)}
+        </g>
+      </g>
+      {label(960,146+202*center,"If the test found fewer errors",76,ink,fadeIn(f,condition))}
+      <g opacity={fadeIn(f,narrow)} transform={`translate(0 ${-242*center})`}>
+        {box(186,720,1548,261,ink,panel,34,6)}
+        {label(960,826,f<n?"Fewer setup errors in this test":"Fewer setup errors in this test of",74)}
+        {label(960,928,"80 campus volunteers",80+tested*6,coral,Number(f>=n))}
+      </g>
+      <g opacity={fadeIn(f,at("external validity"))*fadeOut(f,at("match claims")-13,13)}>
+        {label(960,363,"External validity",64)}
+        {label(960,535,"All adult homeowners",64,ink,fadeIn(f,at("all adult homeowners")))}
+        {label(960,611,"in everyday homes",64,ink,fadeIn(f,at("everyday homes")))}
+        {label(960,436,"Not established for",54,coral)}
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+
+const s13_end_card: React.FC = () => {
+  return <SceneFrame>
+    <EndCard accentHex={teal} dividerHex={muted} initialHeadlineY={445}
+      headlineFontSize={72} headlineMaxWidth={1390} stripTop={307}
+      rowPadding="19px 30px 19px 36px" rowGap={15}
+      otherFontSize={38} hereFontSize={42} otherLabelMuted otherRowOpacity={.9}
+      enterAtFrame={-12} revealStripAtFrame={90}
+      liftBeforeReveal stripFadeFrames={0}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question, s02_topic, s03_conditional_result, s04_stage1_sampling,
+  s05_stage2_assignment, s06_hold_prompt, s07_hold_pause, s08_payoff_internal,
+  s09_payoff_external, s10_journal_reviews, s11_everyday_settings, s12_close, s13_end_card,
+};

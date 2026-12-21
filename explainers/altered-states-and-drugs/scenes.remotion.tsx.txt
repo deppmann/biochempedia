@@ -1,0 +1,3371 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Role color map (consistent across all scenes; matches script.json & PNG ground)
+// =============================================================================
+const STAGE_BG = "#272F3A"; // Seamless with supplied 4 PNGs (#262E38..#28303A) & dark-slate look
+const PANEL_BG = "#1B222E";
+const DARK_GAP = "#121722";
+const MEMBRANE_FILL = "#2E3848";
+const GREY = "#94A3B8"; // Cell membranes, cleanup gate, schematic brain outline
+const GOLD = "#F4C430"; // Natural chemical messengers
+const TEAL = "#2EC4B6"; // Agonist wedge & lit agonist dock glow
+const RED = "#F87171"; // Pulsing pain wave & Pain box only
+const ANTAG_FILL = "#374151"; // Antagonist charcoal block (keeps dock dark; never red)
+const ANTAG_ACCENT = "#E2E8F0"; // Neutral cool-white/silver antagonist label & card accent
+const PURPLE = "#A78BFA"; // Reuptake blocker plug
+const BLUE = "#60A5FA"; // Natural calming messengers & calming dock glow
+const ORANGE = "#FB923C"; // Alertness bar
+const WHITE = "#FFFFFF";
+const INK_MUTED = "#C5CEDB";
+const NEUTRAL_SLATE = "#CBD5E1";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const d = frame - startFrame;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+/** Crisp lower-right "schematic" tag (always >= 38px, within 5% safe margins). */
+const SchematicTag: React.FC<{
+  right?: number;
+  left?: number;
+  y?: number;
+  opacity?: number;
+}> = ({ right = FRAME.safeMarginX, left, y = 974, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left,
+        right: left === undefined ? right : undefined,
+        top: y,
+        opacity: opacity * 0.78,
+        fontSize: 38,
+        fontWeight: FONT.weight.medium,
+        color: INK_MUTED,
+        lineHeight: 1.1,
+        whiteSpace: "nowrap",
+      }}
+    >
+      schematic
+    </div>
+  );
+};
+
+/** Crisp pill label (>= 38px, <= 5 words) used for role terms & annotations. */
+const RolePill: React.FC<{
+  text: string;
+  x?: number;
+  y: number;
+  right?: number;
+  color: string;
+  bgTint?: string;
+  fontSize?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  centered?: boolean;
+  pulse?: number;
+}> = ({
+  text,
+  x,
+  y,
+  right,
+  color,
+  bgTint = "rgba(18, 23, 34, 0.92)",
+  fontSize = 38,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  centered = false,
+  pulse = 0,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 9) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        opacity: eff,
+        transform: centered
+          ? `translate(-50%, ${animateEnter ? lerp(-8, 0, easeOutCubic(t)) : 0}px)`
+          : animateEnter
+          ? `translateY(${lerp(-8, 0, easeOutCubic(t))}px)`
+          : undefined,
+        backgroundColor: DARK_GAP,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${color}`,
+        borderRadius: 999,
+        padding: "8px 24px",
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(28 * pulse)}px ${color}`
+            : "0 6px 18px rgba(0, 0, 0, 0.34)",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// =============================================================================
+// Pulsing RED pain wave (used in s01_hook_topic and s03_agonist_antagonist)
+// =============================================================================
+const PainWavePanel: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** 1 = intense pulsing pain wave; 0.25 = softened calm wave */
+  intensity?: number;
+  highlight?: number;
+  label?: string;
+  labelEnterAtFrame?: number;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  intensity = 1,
+  highlight = 0,
+  label,
+  labelEnterAtFrame = 0,
+  opacity = 1,
+}) => {
+  const { frame } = useScene();
+  if (opacity <= 0.005) return null;
+
+  const labelAlpha = label ? fadeIn(frame, labelEnterAtFrame, 8) : 0;
+  const padX = 24;
+  const waveLeft = label ? 156 : padX;
+  const waveRight = width - padX;
+  const waveW = Math.max(80, waveRight - waveLeft);
+  const midY = height / 2;
+
+  const phase = frame * 0.24;
+  const pulseAmp = (0.86 + 0.14 * Math.sin(frame * 0.22)) * intensity;
+  const maxAmp = Math.min(height * 0.36, 46) * pulseAmp;
+
+  const pts: string[] = [];
+  const samples = 84;
+  for (let i = 0; i <= samples; i++) {
+    const u = i / samples;
+    const px = waveLeft + u * waveW;
+    // Envelope tapers cleanly at both ends
+    const env = Math.sin(u * Math.PI);
+    const wave =
+      Math.sin(u * Math.PI * 6 - phase) * 0.72 +
+      Math.sin(u * Math.PI * 12 - phase * 1.4) * 0.28;
+    const py = midY - wave * env * maxAmp;
+    pts.push(`${px.toFixed(1)},${py.toFixed(1)}`);
+  }
+
+  const strokeAlpha = lerp(0.45, 1, intensity);
+  const borderColor =
+    highlight > 0.05
+      ? RED
+      : intensity > 0.55
+      ? "rgba(248, 113, 113, 0.55)"
+      : "rgba(148, 163, 184, 0.35)";
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: DARK_GAP,
+        border: `3px solid ${borderColor}`,
+        borderRadius: 18,
+        boxShadow:
+          highlight > 0.05
+            ? `0 0 ${Math.round(28 * highlight)}px rgba(248, 113, 113, 0.55)`
+            : intensity > 0.65
+            ? "0 0 18px rgba(248, 113, 113, 0.22)"
+            : "none",
+        boxSizing: "border-box",
+        overflow: "hidden",
+      }}
+    >
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {/* Subtle horizontal baseline */}
+        <line
+          x1={waveLeft}
+          y1={midY}
+          x2={waveRight}
+          y2={midY}
+          stroke="rgba(148, 163, 184, 0.22)"
+          strokeWidth={2}
+          strokeDasharray="6 6"
+        />
+        {/* Soft glow underlay */}
+        <polyline
+          points={pts.join(" ")}
+          fill="none"
+          stroke={RED}
+          strokeWidth={12}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeOpacity={0.22 * strokeAlpha}
+        />
+        {/* Crisp foreground pain waveform */}
+        <polyline
+          points={pts.join(" ")}
+          fill="none"
+          stroke={RED}
+          strokeWidth={5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeOpacity={strokeAlpha}
+        />
+      </svg>
+
+      {label && labelAlpha > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 24,
+            top: 0,
+            height: "100%",
+            display: "flex",
+            alignItems: "center",
+            opacity: labelAlpha * lerp(0.65, 1, intensity),
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: intensity > 0.55 ? RED : INK_MUTED,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {label}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Person-free vertical ORANGE "Alertness" bar (used in s01, s04, s09)
+// =============================================================================
+const AlertnessBar: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Fill fraction 0..1 */
+  level: number;
+  highlight?: number;
+  opacity?: number;
+  compact?: boolean;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  level,
+  highlight = 0,
+  opacity = 1,
+  compact = false,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const labelHeight = compact ? 52 : 66;
+  const trackH = Math.max(120, height - labelHeight - 16);
+  const trackW = compact ? Math.min(96, width - 36) : Math.min(148, width - 40);
+  const clamped = Math.max(0.06, Math.min(0.96, level));
+  const fillH = Math.round(trackH * clamped);
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "flex-end",
+        gap: compact ? 12 : 18,
+        boxSizing: "border-box",
+      }}
+    >
+      <div
+        style={{
+          position: "relative",
+          width: trackW,
+          height: trackH,
+          borderRadius: 20,
+          backgroundColor: DARK_GAP,
+          border: `3.5px solid ${
+            highlight > 0.05 ? ORANGE : "rgba(251, 146, 60, 0.55)"
+          }`,
+          boxShadow:
+            highlight > 0.05
+              ? `0 0 ${Math.round(32 * highlight)}px rgba(251, 146, 60, 0.52)`
+              : "0 10px 28px rgba(0, 0, 0, 0.34)",
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Unnumbered quiet guide ticks */}
+        {[0.25, 0.5, 0.75].map((frac) => (
+          <div
+            key={frac}
+            style={{
+              position: "absolute",
+              left: 14,
+              right: 14,
+              bottom: `${frac * 100}%`,
+              height: 2,
+              backgroundColor: "rgba(148, 163, 184, 0.18)",
+            }}
+          />
+        ))}
+        {/* Smooth rising ORANGE fill */}
+        <div
+          style={{
+            position: "absolute",
+            left: 8,
+            right: 8,
+            bottom: 8,
+            height: Math.max(18, fillH - 16),
+            borderRadius: 12,
+            background: `linear-gradient(180deg, #FDBA74 0%, ${ORANGE} 45%, #EA580C 100%)`,
+            boxShadow: `0 0 ${Math.round(16 + 18 * highlight)}px rgba(251, 146, 60, 0.45)`,
+          }}
+        />
+      </div>
+
+      <div
+        style={{
+          fontSize: compact ? 38 : 44,
+          fontWeight: FONT.weight.bold,
+          color: ORANGE,
+          lineHeight: 1.15,
+          textAlign: "center",
+          whiteSpace: "nowrap",
+        }}
+      >
+        Alertness
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Synapse Geometry Helpers (1:1 pixel SVG inside SynapseStage)
+// =============================================================================
+type DockShape = "u-curve" | "square" | "v-notch";
+
+function buildDockNotchPath(
+  cx: number,
+  topY: number,
+  shape: DockShape,
+  w = 136,
+  d = 66
+): string {
+  const half = w / 2;
+  if (shape === "u-curve") {
+    return `L ${cx - half} ${topY} C ${cx - half} ${topY + d * 1.15}, ${cx + half} ${topY + d * 1.15}, ${cx + half} ${topY}`;
+  }
+  if (shape === "square") {
+    const ch = 10;
+    return `L ${cx - half} ${topY} L ${cx - half} ${topY + d - ch} L ${cx - half + ch} ${topY + d} L ${cx + half - ch} ${topY + d} L ${cx + half} ${topY + d - ch} L ${cx + half} ${topY}`;
+  }
+  // v-notch
+  return `L ${cx - half} ${topY} L ${cx} ${topY + d + 6} L ${cx + half} ${topY}`;
+}
+
+function buildDockGlowArc(
+  cx: number,
+  topY: number,
+  shape: DockShape,
+  w = 136,
+  d = 66
+): string {
+  const half = w / 2;
+  if (shape === "u-curve") {
+    return `M ${cx - half} ${topY} C ${cx - half} ${topY + d * 1.15}, ${cx + half} ${topY + d * 1.15}, ${cx + half} ${topY}`;
+  }
+  if (shape === "square") {
+    const ch = 10;
+    return `M ${cx - half} ${topY} L ${cx - half} ${topY + d - ch} L ${cx - half + ch} ${topY + d} L ${cx + half - ch} ${topY + d} L ${cx + half} ${topY + d - ch} L ${cx + half} ${topY}`;
+  }
+  return `M ${cx - half} ${topY} L ${cx} ${topY + d + 6} L ${cx + half} ${topY}`;
+}
+
+/** Draw a natural GOLD round messenger or BLUE diamond-tipped calming messenger. */
+const MessengerShape: React.FC<{
+  x: number;
+  y: number;
+  kind: "gold" | "blue";
+  r?: number;
+  opacity?: number;
+}> = ({ x, y, kind, r = 20, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  if (kind === "gold") {
+    return (
+      <g opacity={opacity}>
+        <circle cx={x} cy={y} r={r + 5} fill={GOLD} fillOpacity={0.2} />
+        <circle
+          cx={x}
+          cy={y}
+          r={r}
+          fill={GOLD}
+          stroke="#FFF7D6"
+          strokeWidth={2.5}
+        />
+      </g>
+    );
+  }
+  // Diamond-tipped BLUE calming messenger (bottom V tip matches V-notch)
+  const w = r * 1.35;
+  const topH = r * 0.72;
+  const botH = r * 1.48;
+  const pts = `${x},${y - topH} ${x + w},${y} ${x},${y + botH} ${x - w},${y}`;
+  return (
+    <g opacity={opacity}>
+      <polygon
+        points={pts}
+        fill={BLUE}
+        fillOpacity={0.24}
+        transform={`translate(${x},${y}) scale(1.22) translate(${-x},${-y})`}
+      />
+      <polygon
+        points={pts}
+        fill={BLUE}
+        stroke="#E0F2FE"
+        strokeWidth={2.5}
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+/** TEAL agonist wedge shaped to fit either the curved U-dock or the V-notch dock. */
+const AgonistWedge: React.FC<{
+  cx: number;
+  cy: number;
+  shape: "u-curve" | "v-notch";
+  opacity?: number;
+  glow?: number;
+}> = ({ cx, cy, shape, opacity = 1, glow = 0 }) => {
+  if (opacity <= 0.01) return null;
+  if (shape === "u-curve") {
+    // Rounded bottom fitting snugly inside U-dock (w=116, bottom arc)
+    const d = `M ${cx - 52} ${cy - 44} L ${cx + 52} ${cy - 44} L ${cx + 52} ${cy - 4} C ${cx + 52} ${cy + 58}, ${cx - 52} ${cy + 58}, ${cx - 52} ${cy - 4} Z`;
+    return (
+      <g opacity={opacity}>
+        {glow > 0.02 ? (
+          <path
+            d={d}
+            fill={TEAL}
+            fillOpacity={0.28 * glow}
+            transform={`translate(${cx},${cy}) scale(${1.12 + 0.05 * glow}) translate(${-cx},${-cy})`}
+          />
+        ) : null}
+        <path
+          d={d}
+          fill={TEAL}
+          stroke="#CCFBF1"
+          strokeWidth={3.5}
+          strokeLinejoin="round"
+        />
+      </g>
+    );
+  }
+  // Angled V-wedge fitting cleanly inside V-notch dock
+  const pts = `${cx - 56},${cy - 34} ${cx + 56},${cy - 34} ${cx + 56},${cy - 2} ${cx},${cy + 60} ${cx - 56},${cy - 2}`;
+  return (
+    <g opacity={opacity}>
+      {glow > 0.02 ? (
+        <polygon
+          points={pts}
+          fill={TEAL}
+          fillOpacity={0.28 * glow}
+          transform={`translate(${cx},${cy}) scale(${1.12 + 0.05 * glow}) translate(${-cx},${-cy})`}
+        />
+      ) : null}
+      <polygon
+        points={pts}
+        fill={TEAL}
+        stroke="#CCFBF1"
+        strokeWidth={3.5}
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+/** CHARCOAL antagonist block shaped to fit the curved U-dock while keeping it completely dark (never red). */
+const AntagonistBlock: React.FC<{
+  cx: number;
+  cy: number;
+  opacity?: number;
+}> = ({ cx, cy, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const d = `M ${cx - 54} ${cy - 42} L ${cx + 54} ${cy - 42} L ${cx + 54} ${cy - 4} C ${cx + 54} ${cy + 58}, ${cx - 54} ${cy + 58}, ${cx - 54} ${cy - 4} Z`;
+  return (
+    <g opacity={opacity}>
+      <path
+        d={d}
+        fill={ANTAG_FILL}
+        stroke={WHITE}
+        strokeWidth={3.5}
+        strokeLinejoin="round"
+      />
+      {/* Crisp white horizontal minus bar across top showing "blocked" */}
+      <line
+        x1={cx - 34}
+        y1={cy - 18}
+        x2={cx + 34}
+        y2={cy - 18}
+        stroke={WHITE}
+        strokeWidth={6}
+        strokeLinecap="round"
+      />
+    </g>
+  );
+};
+
+/** PURPLE reuptake blocker plug sealing the cleanup gate. */
+const ReuptakePlug: React.FC<{
+  cx: number;
+  cy: number;
+  opacity?: number;
+  glow?: number;
+}> = ({ cx, cy, opacity = 1, glow = 0 }) => {
+  if (opacity <= 0.01) return null;
+  // T-shaped cork plug sliding upward into the channel mouth
+  const d = `M ${cx - 26} ${cy - 34} L ${cx + 26} ${cy - 34} L ${cx + 26} ${cy + 14} L ${cx + 46} ${cy + 14} L ${cx + 46} ${cy + 40} L ${cx - 46} ${cy + 40} L ${cx - 46} ${cy + 14} L ${cx - 26} ${cy + 14} Z`;
+  return (
+    <g opacity={opacity}>
+      {glow > 0.02 ? (
+        <path
+          d={d}
+          fill={PURPLE}
+          fillOpacity={0.3 * glow}
+          transform={`translate(${cx},${cy}) scale(1.14) translate(${-cx},${-cy})`}
+        />
+      ) : null}
+      <path
+        d={d}
+        fill={PURPLE}
+        stroke="#F3E8FF"
+        strokeWidth={3.5}
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+// =============================================================================
+// Core Schematic Synapse Stage (consistent across s02..s07)
+// =============================================================================
+interface DockSpec {
+  cx: number;
+  shape: DockShape;
+  width?: number;
+  depth?: number;
+  glowColor?: string;
+  /** 0..1 lit brightness */
+  glowStrength?: number;
+  /** Optional dashed highlight outline around the dock */
+  outlinePulse?: number;
+}
+
+interface SynapseStageProps {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  docks: DockSpec[];
+  showCleanupGate?: boolean;
+  cleanupGateOpenFlow?: number; // 0..1 animated upward arrows
+  cleanupGateHighlight?: number;
+  cleanupGateXFrac?: number; // fraction of width (default 0.78)
+  /** Custom SVG foreground rendered inside the dark gap / membrane coordinate space */
+  renderOverlay?: (geom: {
+    width: number;
+    height: number;
+    topMemY: number;
+    botMemY: number;
+    gateCx: number;
+    gateMouthY: number;
+  }) => React.ReactNode;
+  opacity?: number;
+  scale?: number;
+  /** Optional soft neutral white outer glow around the whole synapse card (0..1). */
+  outerGlow?: number;
+}
+
+const SynapseStage: React.FC<SynapseStageProps> = ({
+  x,
+  y,
+  width,
+  height,
+  docks,
+  showCleanupGate = false,
+  cleanupGateOpenFlow = 0,
+  cleanupGateHighlight = 0,
+  cleanupGateXFrac = 0.78,
+  renderOverlay,
+  opacity = 1,
+  scale = 1,
+  outerGlow = 0,
+}) => {
+  const { frame } = useScene();
+  if (opacity <= 0.005) return null;
+
+  const topMemY = Math.round(height * 0.27);
+  const botMemY = Math.round(height * 0.69);
+  const gateCx = Math.round(width * cleanupGateXFrac);
+  const gateW = 68;
+  const gateMouthY = topMemY;
+
+  // Build bottom receiving membrane path with all dock notches sorted left-to-right
+  const sortedDocks = [...docks].sort((a, b) => a.cx - b.cx);
+  let botMemD = `M 0 ${height} L 0 ${botMemY}`;
+  let botStrokeD = `M 0 ${botMemY}`;
+  for (const dk of sortedDocks) {
+    const seg = buildDockNotchPath(
+      dk.cx,
+      botMemY,
+      dk.shape,
+      dk.width ?? 136,
+      dk.depth ?? 66
+    );
+    botMemD += ` ${seg}`;
+    botStrokeD += ` ${seg}`;
+  }
+  botMemD += ` L ${width} ${botMemY} L ${width} ${height} Z`;
+  botStrokeD += ` L ${width} ${botMemY}`;
+
+  // Top sending cell membrane path (with optional cleanup gate channel carved out)
+  let topMemFillD: string;
+  let topMemStrokeLeftD: string;
+  let topMemStrokeRightD: string | null = null;
+
+  if (showCleanupGate) {
+    const gL = gateCx - gateW / 2;
+    const gR = gateCx + gateW / 2;
+    const gateTopY = Math.max(26, topMemY - 122);
+    topMemFillD = `M 0 0 L ${width} 0 L ${width} ${topMemY} L ${gR} ${topMemY} L ${gR} ${gateTopY} L ${gL} ${gateTopY} L ${gL} ${topMemY} L 0 ${topMemY} Z`;
+    topMemStrokeLeftD = `M 0 ${topMemY} L ${gL} ${topMemY} L ${gL} ${gateTopY}`;
+    topMemStrokeRightD = `M ${gR} ${gateTopY} L ${gR} ${topMemY} L ${width} ${topMemY}`;
+  } else {
+    topMemFillD = `M 0 0 L ${width} 0 L ${width} ${topMemY} Q ${width * 0.5} ${topMemY + 26}, 0 ${topMemY} Z`;
+    topMemStrokeLeftD = `M 0 ${topMemY} Q ${width * 0.5} ${topMemY + 26}, ${width} ${topMemY}`;
+  }
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: scale !== 1 ? `scale(${scale})` : undefined,
+        transformOrigin: "center center",
+        borderRadius: 24,
+        backgroundColor: DARK_GAP,
+        border:
+          outerGlow > 0.02
+            ? `3px solid rgba(255, 255, 255, ${(0.34 + 0.58 * outerGlow).toFixed(3)})`
+            : "3px solid rgba(148, 163, 184, 0.34)",
+        boxShadow:
+          outerGlow > 0.02
+            ? `0 0 ${Math.round(54 * outerGlow)}px rgba(255, 255, 255, ${(0.48 * outerGlow).toFixed(3)}), 0 14px 40px rgba(0, 0, 0, 0.36)`
+            : "0 14px 40px rgba(0, 0, 0, 0.36)",
+        overflow: "hidden",
+        boxSizing: "border-box",
+      }}
+    >
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          <linearGradient id="gate-tunnel-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={MEMBRANE_FILL} stopOpacity={1} />
+            <stop offset="32%" stopColor={DARK_GAP} stopOpacity={0.92} />
+            <stop offset="100%" stopColor={DARK_GAP} stopOpacity={1} />
+          </linearGradient>
+          {sortedDocks.map((dk, idx) =>
+            dk.glowColor && (dk.glowStrength ?? 0) > 0.01 ? (
+              <radialGradient
+                key={`grad-${idx}`}
+                id={`dock-glow-${idx}-${Math.round(dk.cx)}`}
+                cx="50%"
+                cy="35%"
+                r="65%"
+              >
+                <stop
+                  offset="0%"
+                  stopColor={dk.glowColor}
+                  stopOpacity={0.55 * (dk.glowStrength ?? 0)}
+                />
+                <stop
+                  offset="60%"
+                  stopColor={dk.glowColor}
+                  stopOpacity={0.18 * (dk.glowStrength ?? 0)}
+                />
+                <stop offset="100%" stopColor={dk.glowColor} stopOpacity={0} />
+              </radialGradient>
+            ) : null
+          )}
+        </defs>
+
+        {/* Top sending cell body */}
+        <path d={topMemFillD} fill={MEMBRANE_FILL} />
+
+        {/* Subtle sending-cell interior membrane contour */}
+        <path
+          d={topMemStrokeLeftD}
+          fill="none"
+          stroke={GREY}
+          strokeWidth={7}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {topMemStrokeRightD ? (
+          <path
+            d={topMemStrokeRightD}
+            fill="none"
+            stroke={GREY}
+            strokeWidth={7}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : null}
+
+        {/* Cleanup gate channel highlight & upward flow chevrons */}
+        {showCleanupGate ? (
+          <g>
+            {/* Dark channel interior blending smoothly upward into the sending cell */}
+            <rect
+              x={gateCx - gateW / 2 + 4}
+              y={Math.max(26, topMemY - 122)}
+              width={gateW - 8}
+              height={topMemY - Math.max(26, topMemY - 122) + 8}
+              fill="url(#gate-tunnel-grad)"
+            />
+            {cleanupGateHighlight > 0.02 ? (
+              <rect
+                x={gateCx - gateW / 2 - 12}
+                y={Math.max(20, topMemY - 128)}
+                width={gateW + 24}
+                height={topMemY - Math.max(20, topMemY - 128) + 22}
+                rx={14}
+                fill="none"
+                stroke={WHITE}
+                strokeWidth={3.5}
+                strokeDasharray="10 8"
+                strokeOpacity={0.85 * cleanupGateHighlight}
+              />
+            ) : null}
+            {/* Animated upward chevrons when cleanup gate is open & active */}
+            {cleanupGateOpenFlow > 0.02
+              ? [0, 1, 2].map((i) => {
+                  const cyc = ((frame * 0.035 + i / 3) % 1);
+                  const cy = lerp(topMemY - 10, Math.max(46, topMemY - 106), cyc);
+                  const env = Math.sin(cyc * Math.PI);
+                  return (
+                    <polyline
+                      key={i}
+                      points={`${gateCx - 14},${cy + 9} ${gateCx},${cy - 5} ${gateCx + 14},${cy + 9}`}
+                      fill="none"
+                      stroke={GREY}
+                      strokeWidth={4}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeOpacity={env * 0.9 * cleanupGateOpenFlow}
+                    />
+                  );
+                })
+              : null}
+          </g>
+        ) : null}
+
+        {/* Bottom receiving cell body */}
+        <path d={botMemD} fill={MEMBRANE_FILL} />
+
+        {/* Radiant signal glow beneath lit docks */}
+        {sortedDocks.map((dk, idx) => {
+          const gs = dk.glowStrength ?? 0;
+          if (!dk.glowColor || gs <= 0.01) return null;
+          return (
+            <ellipse
+              key={`glow-el-${idx}`}
+              cx={dk.cx}
+              cy={botMemY + (dk.depth ?? 66) + 22}
+              rx={(dk.width ?? 136) * 1.15}
+              ry={92}
+              fill={`url(#dock-glow-${idx}-${Math.round(dk.cx)})`}
+            />
+          );
+        })}
+
+        {/* Bottom receiving membrane stroke */}
+        <path
+          d={botStrokeD}
+          fill="none"
+          stroke={GREY}
+          strokeWidth={7}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* Illuminated dock rims + optional dashed highlight */}
+        {sortedDocks.map((dk, idx) => {
+          const gs = dk.glowStrength ?? 0;
+          const op = dk.outlinePulse ?? 0;
+          const arcD = buildDockGlowArc(
+            dk.cx,
+            botMemY,
+            dk.shape,
+            dk.width ?? 136,
+            dk.depth ?? 66
+          );
+          return (
+            <g key={`dock-fx-${idx}`}>
+              {dk.glowColor && gs > 0.01 ? (
+                <>
+                  <path
+                    d={arcD}
+                    fill="none"
+                    stroke={dk.glowColor}
+                    strokeWidth={18}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeOpacity={0.34 * gs}
+                  />
+                  <path
+                    d={arcD}
+                    fill="none"
+                    stroke={dk.glowColor}
+                    strokeWidth={8}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeOpacity={0.95 * gs}
+                  />
+                </>
+              ) : null}
+              {op > 0.02 ? (
+                <rect
+                  x={dk.cx - (dk.width ?? 136) / 2 - 18}
+                  y={botMemY - 16}
+                  width={(dk.width ?? 136) + 36}
+                  height={(dk.depth ?? 66) + 38}
+                  rx={16}
+                  fill="none"
+                  stroke={WHITE}
+                  strokeWidth={3.5}
+                  strokeDasharray="10 8"
+                  strokeOpacity={0.85 * op}
+                />
+              ) : null}
+            </g>
+          );
+        })}
+
+        {/* Scene-specific messengers, wedges, blocks, plugs */}
+        {renderOverlay
+          ? renderOverlay({
+              width,
+              height,
+              topMemY,
+              botMemY,
+              gateCx,
+              gateMouthY,
+            })
+          : null}
+      </svg>
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared "Next cell firing" horizontal pulse strip (used in s05, s06, s07)
+// =============================================================================
+const PulseStripPanel: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Number of evenly spaced pulses across the fixed time window */
+  pulseCount: number;
+  pulseColor: string;
+  /** Optional status caption directly below header (e.g. "Before the compound") */
+  subCaption?: string;
+  subCaptionColor?: string;
+  subCaptionOpacity?: number;
+  highlight?: number;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  pulseCount,
+  pulseColor,
+  subCaption,
+  subCaptionColor = INK_MUTED,
+  subCaptionOpacity = 1,
+  highlight = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const trackX = 36;
+  const trackY = 128;
+  const trackW = width - 72;
+  const trackH = height - 164;
+  const baseY = trackY + trackH - 30;
+  const peakH = Math.min(trackH - 58, 122);
+
+  // Build crisp action-potential spike polyline across the fixed time window
+  const spikes: number[] = [];
+  for (let i = 0; i < pulseCount; i++) {
+    const frac = (i + 0.5) / pulseCount;
+    spikes.push(trackX + 24 + frac * (trackW - 48));
+  }
+
+  let pathD = `M ${trackX + 12} ${baseY}`;
+  for (const sx of spikes) {
+    pathD += ` L ${sx - 15} ${baseY} L ${sx - 5} ${baseY - peakH} L ${sx + 5} ${baseY + 12} L ${sx + 15} ${baseY}`;
+  }
+  pathD += ` L ${trackX + trackW - 12} ${baseY}`;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: PANEL_BG,
+        border: `3px solid ${
+          highlight > 0.05 ? pulseColor : "rgba(148, 163, 184, 0.36)"
+        }`,
+        borderRadius: 22,
+        boxShadow:
+          highlight > 0.05
+            ? `0 0 ${Math.round(28 * highlight)}px ${pulseColor}`
+            : "0 12px 32px rgba(0, 0, 0, 0.34)",
+        boxSizing: "border-box",
+        overflow: "hidden",
+      }}
+    >
+      {/* Header row */}
+      <div
+        style={{
+          position: "absolute",
+          left: 36,
+          top: 24,
+          right: 36,
+          display: "flex",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          gap: 16,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Next cell firing
+        </div>
+        {subCaption && subCaptionOpacity > 0.01 ? (
+          <div
+            style={{
+              opacity: subCaptionOpacity,
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: subCaptionColor,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {subCaption}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Fixed time-window trace box */}
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <rect
+          x={trackX}
+          y={trackY}
+          width={trackW}
+          height={trackH}
+          rx={16}
+          fill={DARK_GAP}
+          stroke="rgba(148, 163, 184, 0.28)"
+          strokeWidth={2}
+        />
+        {/* Fixed time-window end brackets (no numbers) */}
+        <line
+          x1={trackX + 16}
+          y1={trackY + 18}
+          x2={trackX + 16}
+          y2={trackY + trackH - 18}
+          stroke="rgba(148, 163, 184, 0.32)"
+          strokeWidth={2.5}
+          strokeDasharray="6 6"
+        />
+        <line
+          x1={trackX + trackW - 16}
+          y1={trackY + 18}
+          x2={trackX + trackW - 16}
+          y2={trackY + trackH - 18}
+          stroke="rgba(148, 163, 184, 0.32)"
+          strokeWidth={2.5}
+          strokeDasharray="6 6"
+        />
+        {/* Soft glow behind spikes */}
+        <path
+          d={pathD}
+          fill="none"
+          stroke={pulseColor}
+          strokeWidth={11}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeOpacity={0.22}
+        />
+        {/* Crisp foreground pulse trace */}
+        <path
+          d={pathD}
+          fill="none"
+          stroke={pulseColor}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </div>
+  );
+};
+
+/** Neutral / highlighted choice pill for s05, s06, s07. */
+const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  state: "neutral" | "highlighted" | "dimmed";
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+}> = ({
+  text,
+  x,
+  y,
+  width,
+  state,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  const isHi = state === "highlighted";
+  const isDim = state === "dimmed";
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height: 112,
+        opacity: eff * (isDim ? 0.34 : 1),
+        transform: animateEnter
+          ? `translateY(${lerp(10, 0, easeOutCubic(t))}px)`
+          : undefined,
+        backgroundColor: isHi ? "rgba(46, 196, 182, 0.22)" : PANEL_BG,
+        border: `3.5px solid ${isHi ? TEAL : WHITE}`,
+        borderRadius: 20,
+        boxShadow: isHi
+          ? "0 0 26px rgba(46, 196, 182, 0.45)"
+          : "0 8px 22px rgba(0, 0, 0, 0.3)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: 42,
+        fontWeight: FONT.weight.bold,
+        color: isHi ? TEAL : WHITE,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_topic (17.625s)
+// =============================================================================
+const s01_hook_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const easePainF = at("ease pain");
+  const whileAnotherF = at("while another");
+  const moreAwakeF = at("more awake");
+  const titleF = at("psychoactive drugs");
+  const signalsF = at("shifting signals");
+
+  const barEnterT = fadeIn(frame, whileAnotherF, 12);
+  const barRiseT = easeOutCubic(
+    progress(frame, whileAnotherF + 4, Math.max(24, moreAwakeF - whileAnotherF + 18))
+  );
+  const barLevel = lerp(0.2, 0.84, barRiseT);
+
+  const titleIn = fadeIn(frame, titleF, 12);
+  const finalHighlight = fadeIn(frame, signalsF, 14);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left: clinic patient Pose A (true transparent cutout), clear of bottom-left STEMhop & top title */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 140,
+          top: 214,
+          width: 525,
+          height: 700,
+        }}
+      >
+        <Illustration
+          poses={[{ src: "clinic_patient_pose_a.png", atFrame: 0 }]}
+          x={0}
+          y={0}
+          width={525}
+          height={700}
+          fullBleed
+          pushIn={0.025}
+          pushInOrigin="50% 45%"
+        />
+      </div>
+
+      {/* Beside her iced ankle (never overlapping her or bench): pulsing RED pain wave */}
+      <PainWavePanel
+        x={690}
+        y={636}
+        width={420}
+        height={146}
+        intensity={1}
+        highlight={finalHighlight}
+        label="Pain"
+        labelEnterAtFrame={Math.max(0, easePainF - 6)}
+        opacity={fadeIn(frame, 0, 10)}
+      />
+
+      {/* Right: clean person-free vertical ORANGE Alertness bar on "while another..." */}
+      <AlertnessBar
+        x={1320}
+        y={274}
+        width={320}
+        height={600}
+        level={barLevel}
+        highlight={finalHighlight}
+        opacity={barEnterT}
+      />
+
+      {/* Top-center poster title on "This is about psychoactive drugs:" (clear of top-right Hex) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 220,
+            width: 1480,
+            top: 64,
+            opacity: titleIn,
+            transform: `translateY(${lerp(-12, 0, easeOutCubic(titleIn))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 14,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 82,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: -0.5,
+              lineHeight: 1.08,
+              textAlign: "center",
+              textShadow: "0 6px 24px rgba(0, 0, 0, 0.4)",
+            }}
+          >
+            Psychoactive Drugs
+          </div>
+          <div
+            style={{
+              width: 320,
+              height: 5,
+              borderRadius: 999,
+              background: `linear-gradient(90deg, ${TEAL} 0%, ${ORANGE} 100%)`,
+              opacity: 0.9,
+            }}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_synapse_handoff (19.725s)
+// =============================================================================
+const s02_synapse_handoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const releasesF = at("releases");
+  const docksF = at("matching docks");
+  const lightsF = at("lights its dock");
+  const synapseF = at("synapse");
+  const gatesF = at("gates");
+  const pullF = at("pull some messengers");
+
+  // 3 docks across the wide centered synapse (width 1260)
+  const synX = 180;
+  const synY = 86;
+  const synW = 1260;
+  const synH = 856;
+  const dockXs = [310, 630, 950];
+
+  // Travel progress for the 3 GOLD messengers landing in the 3 sockets
+  const travelDur = Math.max(36, docksF - releasesF + 14);
+  const dockLight = easeOutCubic(progress(frame, lightsF, 18));
+  const gateOpenT = fadeIn(frame, gatesF - 12, 10);
+  const pullT = easeInOutCubic(progress(frame, pullF - 4, 42));
+
+  const synapseBracketT = fadeIn(frame, synapseF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SynapseStage
+        x={synX}
+        y={synY}
+        width={synW}
+        height={synH}
+        showCleanupGate={gateOpenT > 0.01}
+        cleanupGateOpenFlow={gateOpenT}
+        cleanupGateHighlight={pulseWave(frame, gatesF, 36)}
+        cleanupGateXFrac={0.82}
+        docks={dockXs.map((cx) => ({
+          cx,
+          shape: "u-curve" as const,
+          width: 132,
+          depth: 62,
+          glowColor: GOLD,
+          glowStrength: dockLight,
+        }))}
+        renderOverlay={({ topMemY, botMemY, gateCx }) => {
+          // 3 landing messengers
+          const landers = dockXs.map((cx, i) => {
+            const st = releasesF + i * 10;
+            const t = easeInOutCubic(progress(frame, st, travelDur));
+            const startX = cx + (i - 1) * 32;
+            const startY = topMemY - 12;
+            const endY = botMemY + 26;
+            const my = lerp(startY, endY, t);
+            const mx = lerp(startX, cx, t);
+            const op = fadeIn(frame, st - 4, 8);
+            return <MessengerShape key={`l-${i}`} x={mx} y={my} kind="gold" r={24} opacity={op} />;
+          });
+
+          // 2 leftover GOLD messengers pulled upward through the cleanup gate in final 4s
+          const leftovers = [0, 1].map((i) => {
+            const baseX = gateCx - 54 + i * 96;
+            const baseY = topMemY + 130 + i * 44;
+            const opIn = fadeIn(frame, releasesF + 28 + i * 12, 12);
+            const mx = lerp(baseX, gateCx, pullT);
+            const my = lerp(baseY, topMemY - 110, pullT);
+            const opOut = 1 - progress(frame, pullF + 28, 16);
+            return (
+              <MessengerShape
+                key={`left-${i}`}
+                x={mx}
+                y={my}
+                kind="gold"
+                r={20}
+                opacity={opIn * opOut}
+              />
+            );
+          });
+
+          return (
+            <>
+              {landers}
+              {leftovers}
+            </>
+          );
+        }}
+      />
+
+      {/* Crisp WHITE label 'dock' pointing to left socket on "matching docks" */}
+      {frame >= docksF - 2 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <line
+              x1={synX + 310}
+              y1={synY + Math.round(synH * 0.69) + 74}
+              x2={synX + 310}
+              y2={synY + Math.round(synH * 0.69) + 126}
+              stroke={WHITE}
+              strokeWidth={3.5}
+              strokeOpacity={fadeIn(frame, docksF, 8)}
+            />
+          </svg>
+          <RolePill
+            text="dock"
+            x={synX + 310}
+            y={synY + Math.round(synH * 0.69) + 126}
+            centered
+            color={WHITE}
+            enterAtFrame={docksF}
+          />
+        </>
+      ) : null}
+
+      {/* Crisp WHITE bracket + 'synapse' label on right side on "A synapse is..." (clear of Hex) */}
+      {synapseBracketT > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              opacity: synapseBracketT,
+            }}
+          >
+            <path
+              d={`M ${synX + synW + 24} ${synY + Math.round(synH * 0.24)} L ${synX + synW + 52} ${synY + Math.round(synH * 0.24)} L ${synX + synW + 52} ${synY + Math.round(synH * 0.74)} L ${synX + synW + 24} ${synY + Math.round(synH * 0.74)}`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: synX + synW + 72,
+              top: synY + Math.round(synH * 0.49) - 28,
+              opacity: synapseBracketT,
+              fontSize: 48,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            synapse
+          </div>
+        </>
+      ) : null}
+
+      {/* Crisp WHITE label 'cleanup gate' inside top-center-right of sending cell on "gates" */}
+      <RolePill
+        text="cleanup gate"
+        x={synX + Math.round(synW * 0.82) - 380}
+        y={synY + 46}
+        color={WHITE}
+        bgTint="rgba(148, 163, 184, 0.16)"
+        enterAtFrame={gatesF - 8}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_agonist_antagonist (31.4s)
+// =============================================================================
+const s03_agonist_antagonist: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const threeWaysF = at("three common ways");
+  const painDockF = at("signal dock");
+  const copiesF = at("copies natural messengers");
+  const fitsF = at("fits and lights");
+  const softenF = at("soften pain");
+  const agonistF = at("agonist");
+  const sameDockF = at("At that same dock");
+  const anotherDrugF = at("another drug");
+  const keepsDarkF = at("keeps it dark");
+  const bounceF = at("bounce off");
+  const antagonistF = at("antagonist");
+
+  const synX = 96;
+  const synY = 92;
+  const synW = 900;
+  const synH = 848;
+  const dockCx = 410;
+
+  // Outline pulse on "three common ways"
+  const introPulse = pulseWave(frame, threeWaysF, 48);
+
+  // Phase 1: Agonist (pain reliever) -> clears smoothly on "At that same dock"
+  const agonistExit = fadeOut(frame, sameDockF, 12);
+  const wedgeEnterT = fadeIn(frame, copiesF, 10);
+  const wedgeSlideT = easeInOutCubic(progress(frame, fitsF - 4, 24));
+  const dockLitTeal =
+    easeOutCubic(progress(frame, fitsF + 10, 14)) * agonistExit;
+
+  // Patient + pain wave on the right during Agonist phase
+  const patientIn = fadeIn(frame, painDockF - 6, 12);
+  const patientOpacity = patientIn * agonistExit;
+  const reliefT = easeInOutCubic(progress(frame, softenF - 2, 22));
+  const painIntensity = lerp(1, 0.24, reliefT);
+  const linkDrawT = easeOutCubic(progress(frame, softenF - 6, 18)) * agonistExit;
+
+  // Phase 2: Antagonist at the EXACT SAME dock (no blank reset!)
+  const blockEnterT = fadeIn(frame, anotherDrugF, 10);
+  const blockSlideT = easeInOutCubic(progress(frame, anotherDrugF + 6, 26));
+  const contrastIn = fadeIn(frame, keepsDarkF - 6, 12);
+
+  // Bouncing natural GOLD messengers on "Natural messengers bounce off the blocked dock"
+  const bounceCycle1 = progress(frame, bounceF - 12, 56);
+  const bounceCycle2 = progress(frame, bounceF + 12, 56);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Core schematic synapse positioned on the left (exact same anatomy) */}
+      <SynapseStage
+        x={synX}
+        y={synY}
+        width={synW}
+        height={synH}
+        showCleanupGate
+        cleanupGateHighlight={introPulse}
+        cleanupGateXFrac={0.8}
+        docks={[
+          {
+            cx: dockCx,
+            shape: "u-curve",
+            width: 148,
+            depth: 68,
+            glowColor: TEAL,
+            glowStrength: dockLitTeal,
+            outlinePulse: introPulse + pulseWave(frame, sameDockF, 30),
+          },
+        ]}
+        renderOverlay={({ topMemY, botMemY }) => {
+          // Natural GOLD messengers drifting nearby during copies beat
+          const natAlpha = fadeIn(frame, copiesF, 10) * agonistExit;
+          const natDrift = progress(frame, copiesF, Math.max(60, sameDockF - copiesF));
+
+          // TEAL agonist wedge sliding from gap into the curved U-dock
+          const wedgeY = lerp(topMemY + 115, botMemY + 12, wedgeSlideT);
+
+          // RED antagonist block sliding into that exact same dock
+          const blockY = lerp(topMemY + 110, botMemY + 12, blockSlideT);
+
+          // Bouncing GOLD messengers hitting top of RED block (y ~ botMemY - 30) & deflecting
+          const renderBouncer = (
+            cyc: number,
+            side: -1 | 1,
+            key: string
+          ) => {
+            if (cyc <= 0.005 || cyc >= 0.995) return null;
+            const hitY = botMemY - 46;
+            const startX = dockCx + side * 44;
+            const startY = topMemY + 20;
+            let bx: number;
+            let by: number;
+            let op = 1;
+            if (cyc < 0.45) {
+              const u = easeInOutCubic(cyc / 0.45);
+              bx = lerp(startX, dockCx + side * 14, u);
+              by = lerp(startY, hitY, u);
+              op = Math.min(1, cyc * 8);
+            } else {
+              const u = easeOutCubic((cyc - 0.45) / 0.55);
+              bx = lerp(dockCx + side * 14, dockCx + side * 220, u);
+              by = hitY - Math.sin(u * Math.PI) * 110 + u * 35;
+              op = 1 - Math.max(0, (u - 0.65) / 0.35);
+            }
+            return (
+              <g key={key}>
+                <MessengerShape x={bx} y={by} kind="gold" r={22} opacity={op} />
+                {cyc >= 0.42 && cyc <= 0.58 ? (
+                  <circle
+                    cx={dockCx + side * 14}
+                    cy={hitY + 12}
+                    r={lerp(12, 34, (cyc - 0.42) / 0.16)}
+                    fill="none"
+                    stroke={GOLD}
+                    strokeWidth={3}
+                    strokeOpacity={1 - (cyc - 0.42) / 0.16}
+                  />
+                ) : null}
+              </g>
+            );
+          };
+
+          return (
+            <>
+              {/* Natural GOLD messengers floating nearby during Agonist beat */}
+              <MessengerShape
+                x={dockCx - 185 + natDrift * 26}
+                y={topMemY + 95 + Math.sin(frame * 0.08) * 12}
+                kind="gold"
+                r={21}
+                opacity={natAlpha * 0.9}
+              />
+              <MessengerShape
+                x={dockCx + 190 - natDrift * 20}
+                y={topMemY + 135 + Math.cos(frame * 0.07) * 12}
+                kind="gold"
+                r={21}
+                opacity={natAlpha * 0.9}
+              />
+
+              {/* TEAL agonist wedge */}
+              <AgonistWedge
+                cx={dockCx}
+                cy={wedgeY}
+                shape="u-curve"
+                opacity={wedgeEnterT * agonistExit}
+                glow={dockLitTeal}
+              />
+
+              {/* CHARCOAL antagonist block */}
+              <AntagonistBlock
+                cx={dockCx}
+                cy={blockY}
+                opacity={blockEnterT}
+              />
+
+              {/* Bouncing natural GOLD messengers */}
+              {renderBouncer(bounceCycle1, -1, "b1")}
+              {renderBouncer(bounceCycle2, 1, "b2")}
+            </>
+          );
+        }}
+      />
+
+      {/* Crisp label 'pain-easing signal' directly below the curved dock inside receiving cell */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: synX + dockCx - 210,
+          top: synY + Math.round(synH * 0.69) + 108,
+          width: 420,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        pain-easing signal
+      </div>
+
+      {/* Crisp 'agonist' pill beside the lit TEAL wedge */}
+      <RolePill
+        text="agonist"
+        x={synX + dockCx + 102}
+        y={synY + Math.round(synH * 0.69) - 96}
+        color={TEAL}
+        bgTint="rgba(46, 196, 182, 0.16)"
+        enterAtFrame={Math.max(0, agonistF - 4)}
+        opacity={agonistExit}
+      />
+
+      {/* Crisp neutral cool-white/charcoal 'antagonist' pill beside the CHARCOAL block (never red) */}
+      <RolePill
+        text="antagonist"
+        x={synX + dockCx + 102}
+        y={synY + Math.round(synH * 0.69) - 96}
+        color={ANTAG_ACCENT}
+        bgTint="rgba(55, 65, 81, 0.72)"
+        enterAtFrame={Math.max(0, antagonistF - 4)}
+      />
+
+      {/* Visual link from lit TEAL dock to right-side softened pain wave */}
+      {linkDrawT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <path
+            d={`M ${synX + synW + 4} ${synY + Math.round(synH * 0.76)} L ${lerp(synX + synW + 4, 1108, linkDrawT)} ${lerp(synY + Math.round(synH * 0.76), 858, linkDrawT)}`}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={5}
+            strokeDasharray="10 8"
+            strokeLinecap="round"
+          />
+          {linkDrawT > 0.85 ? (
+            <polygon points="1120,860 1097,845 1094,869" fill={TEAL} />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Right side (Agonist phase): clinic patient Pose A -> Pose B + pulsing/softening RED pain wave */}
+      {patientOpacity > 0.005 ? (
+        <>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 1218,
+              top: 132,
+              width: 480,
+              height: 640,
+              opacity: patientOpacity,
+            }}
+          >
+            <Illustration
+              poses={[
+                { src: "clinic_patient_pose_a.png", atFrame: 0 },
+                { src: "clinic_patient_pose_b.png", atFrame: softenF },
+              ]}
+              x={0}
+              y={0}
+              width={480}
+              height={640}
+              fullBleed
+              crossFadeFrames={10}
+            />
+          </div>
+
+          <PainWavePanel
+            x={1126}
+            y={792}
+            width={658}
+            height={132}
+            intensity={painIntensity}
+            label="Pain"
+            labelEnterAtFrame={painDockF}
+            opacity={patientOpacity}
+          />
+        </>
+      ) : null}
+
+      {/* Right side (Antagonist phase): clean lit-versus-dark dock visual contrast */}
+      {contrastIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1090,
+            top: 210,
+            width: 710,
+            opacity: contrastIn,
+            display: "flex",
+            flexDirection: "column",
+            gap: 32,
+          }}
+        >
+          {/* Lit agonist contrast card */}
+          <div
+            style={{
+              height: 250,
+              borderRadius: 22,
+              backgroundColor: PANEL_BG,
+              border: `3px solid rgba(46, 196, 182, 0.55)`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "24px 36px",
+              boxSizing: "border-box",
+            }}
+          >
+            <svg width={220} height={180} viewBox="0 0 220 180">
+              <rect x={0} y={0} width={220} height={180} rx={16} fill={DARK_GAP} />
+              <path
+                d="M 0 180 L 0 98 L 54 98 C 54 166, 166 166, 166 98 L 220 98 L 220 180 Z"
+                fill={MEMBRANE_FILL}
+              />
+              <path
+                d="M 54 98 C 54 166, 166 166, 166 98"
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={14}
+                strokeOpacity={0.32}
+              />
+              <path
+                d="M 0 98 L 54 98 C 54 166, 166 166, 166 98 L 220 98"
+                fill="none"
+                stroke={TEAL}
+                strokeWidth={6}
+              />
+              <path
+                d="M 72 58 L 148 58 L 148 92 C 148 136, 72 136, 72 92 Z"
+                fill={TEAL}
+                stroke="#CCFBF1"
+                strokeWidth={3}
+              />
+            </svg>
+            <div style={{ flex: 1, paddingLeft: 32 }}>
+              <div
+                style={{
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                  lineHeight: 1.15,
+                }}
+              >
+                agonist
+              </div>
+              <div
+                style={{
+                  marginTop: 10,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.medium,
+                  color: WHITE,
+                  lineHeight: 1.2,
+                }}
+              >
+                Lights dock up
+              </div>
+            </div>
+          </div>
+
+          {/* Dark blocked antagonist contrast card (neutral cool-white/charcoal; never red) */}
+          <div
+            style={{
+              height: 250,
+              borderRadius: 22,
+              backgroundColor: PANEL_BG,
+              border: `3px solid ${ANTAG_ACCENT}`,
+              boxShadow: "0 0 22px rgba(226, 232, 240, 0.16)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "24px 36px",
+              boxSizing: "border-box",
+            }}
+          >
+            <svg width={220} height={180} viewBox="0 0 220 180">
+              <rect x={0} y={0} width={220} height={180} rx={16} fill={DARK_GAP} />
+              <path
+                d="M 0 180 L 0 98 L 54 98 C 54 166, 166 166, 166 98 L 220 98 L 220 180 Z"
+                fill={MEMBRANE_FILL}
+              />
+              <path
+                d="M 0 98 L 54 98 C 54 166, 166 166, 166 98 L 220 98"
+                fill="none"
+                stroke={GREY}
+                strokeWidth={6}
+              />
+              <path
+                d="M 72 58 L 148 58 L 148 92 C 148 136, 72 136, 72 92 Z"
+                fill={ANTAG_FILL}
+                stroke={WHITE}
+                strokeWidth={3}
+              />
+              <line
+                x1={88}
+                y1={76}
+                x2={132}
+                y2={76}
+                stroke={WHITE}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+            </svg>
+            <div
+              style={{
+                flex: 1,
+                paddingLeft: 32,
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "center",
+              }}
+            >
+              {frame >= antagonistF - 4 ? (
+                <div
+                  style={{
+                    fontSize: 42,
+                    fontWeight: FONT.weight.bold,
+                    color: ANTAG_ACCENT,
+                    lineHeight: 1.15,
+                    marginBottom: 10,
+                    opacity: fadeIn(frame, Math.max(0, antagonistF - 4), 8),
+                  }}
+                >
+                  antagonist
+                </div>
+              ) : null}
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.medium,
+                  color: INK_MUTED,
+                  lineHeight: 1.2,
+                }}
+              >
+                Keeps dock dark
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_reuptake_blocker (26.125s)
+// =============================================================================
+const s04_reuptake_blocker: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const alertDockF = at("alerting signal dock");
+  const openGateF = at("open cleanup gate");
+  const fadesF = at("fades sooner");
+  const plugsF = at("plugs that gate");
+  const stayLongerF = at("stay longer");
+  const reuptakeF = at("reuptake blocker");
+  const alertDrugsF = at("alerting drugs");
+  const activeLongerF = at("active longer");
+
+  const synX = 96;
+  const synY = 92;
+  const synW = 900;
+  const synH = 848;
+  const dockCx = 360;
+
+  // Baseline open-cleanup phase (0..plugsF): dock starts lit, cleanup pulls messengers up, dock fades
+  const clearT = easeInOutCubic(progress(frame, openGateF + 14, 72));
+  const baselineFade = 1 - easeOutCubic(progress(frame, fadesF - 12, 34));
+
+  // Plugged phase (plugsF..end): PURPLE plug slides firmly into gate; GOLD messengers linger & relight dock
+  const plugEnterT = fadeIn(frame, plugsF - 4, 8);
+  const plugSlideT = easeInOutCubic(progress(frame, plugsF, 26));
+  const gateOpenFlow = 1 - plugSlideT;
+  const pluggedRelight = easeOutCubic(progress(frame, stayLongerF - 12, 22));
+  const sustainedPulse =
+    frame >= stayLongerF
+      ? 0.85 + 0.15 * Math.sin((frame - stayLongerF) * 0.16)
+      : 0;
+  const dockGlow =
+    frame < plugsF + 14
+      ? Math.max(0.08, baselineFade)
+      : Math.max(baselineFade, pluggedRelight * sustainedPulse);
+
+  // Right-side Alertness bar on "Some alerting drugs..."
+  const barOpacity = fadeIn(frame, alertDrugsF - 6, 12);
+  const barRiseT = easeOutCubic(
+    progress(frame, alertDrugsF + 6, Math.max(30, activeLongerF - alertDrugsF + 18))
+  );
+  const barLevel = lerp(0.24, 0.88, barRiseT);
+  const linkDrawT = easeOutCubic(progress(frame, alertDrugsF + 4, 20));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Core schematic synapse with distinct SQUARE-NOTCHED dock */}
+      <SynapseStage
+        x={synX}
+        y={synY}
+        width={synW}
+        height={synH}
+        showCleanupGate
+        cleanupGateOpenFlow={gateOpenFlow * fadeIn(frame, openGateF - 6, 10)}
+        cleanupGateHighlight={pulseWave(frame, openGateF, 34)}
+        cleanupGateXFrac={0.77}
+        docks={[
+          {
+            cx: dockCx,
+            shape: "square",
+            width: 146,
+            depth: 64,
+            glowColor: GOLD,
+            glowStrength: dockGlow,
+            outlinePulse: pulseWave(frame, alertDockF, 32),
+          },
+        ]}
+        renderOverlay={({ topMemY, botMemY, gateCx }) => {
+          // Baseline messengers being cleared upward through the open cleanup gate
+          const clearingMessengers =
+            frame < plugsF + 16
+              ? [0, 1, 2].map((i) => {
+                  const sx = dockCx + (i - 1) * 95 + 110;
+                  const sy = botMemY - 75 - i * 38;
+                  const u = easeInOutCubic(
+                    progress(frame, openGateF + 12 + i * 14, 56)
+                  );
+                  const mx = lerp(sx, gateCx, u);
+                  const my = lerp(sy, topMemY - 110, u);
+                  const op = (1 - Math.max(0, (u - 0.72) / 0.28)) * (1 - progress(frame, plugsF, 12));
+                  return (
+                    <MessengerShape
+                      key={`cl-${i}`}
+                      x={mx}
+                      y={my}
+                      kind="gold"
+                      r={20}
+                      opacity={op}
+                    />
+                  );
+                })
+              : null;
+
+          // Docked GOLD messenger during early baseline before fading
+          const baseDockedOp =
+            frame < plugsF ? baselineFade : 0;
+
+          // Lingering GOLD messengers once gate is plugged (circulating & landing repeatedly on square dock!)
+          const lingerIn = fadeIn(frame, plugsF + 10, 14);
+          const lingerT = Math.max(0, frame - (plugsF + 10)) * 0.045;
+          const lingeringMessengers =
+            lingerIn > 0.01
+              ? [
+                  // Messenger 1 seated right inside the square dock, bobbing gently
+                  {
+                    x: dockCx + Math.sin(lingerT * 1.4) * 14,
+                    y: botMemY + 26 - Math.abs(Math.sin(lingerT * 1.2)) * 16,
+                    r: 23,
+                  },
+                  // Messengers 2..5 lingering cleanly inside the open dark gap (well below plug & all pills)
+                  {
+                    x: dockCx - 120 + Math.sin(lingerT * 0.9 + 1) * 44,
+                    y: lerp(topMemY + 135, botMemY - 62, 0.5 + 0.42 * Math.sin(lingerT * 0.8)),
+                    r: 21,
+                  },
+                  {
+                    x: dockCx + 135 + Math.cos(lingerT * 1.1) * 48,
+                    y: lerp(topMemY + 140, botMemY - 58, 0.5 + 0.4 * Math.cos(lingerT * 0.9)),
+                    r: 21,
+                  },
+                  {
+                    x: gateCx - 60 + Math.sin(lingerT * 1.3 + 2) * 32,
+                    y: topMemY + 158 + Math.cos(lingerT * 1.5) * 26,
+                    r: 20,
+                  },
+                  {
+                    x: dockCx + 28 + Math.sin(lingerT * 1.0 + 3.5) * 38,
+                    y: topMemY + 175 + Math.sin(lingerT * 1.2) * 28,
+                    r: 20,
+                  },
+                ].map((m, idx) => (
+                  <MessengerShape
+                    key={`lg-${idx}`}
+                    x={m.x}
+                    y={m.y}
+                    kind="gold"
+                    r={m.r}
+                    opacity={lingerIn}
+                  />
+                ))
+              : null;
+
+          // PURPLE reuptake blocker plug sliding firmly upward into gate mouth
+          const plugCy = lerp(topMemY + 132, topMemY + 2, plugSlideT);
+
+          return (
+            <>
+              <MessengerShape
+                x={dockCx}
+                y={botMemY + 26}
+                kind="gold"
+                r={23}
+                opacity={baseDockedOp}
+              />
+              {clearingMessengers}
+              {lingeringMessengers}
+              <ReuptakePlug
+                cx={gateCx}
+                cy={plugCy}
+                opacity={plugEnterT}
+                glow={plugSlideT}
+              />
+            </>
+          );
+        }}
+      />
+
+      {/* Crisp label 'alerting signal' directly beneath the square-notched dock */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: synX + dockCx - 200,
+          top: synY + Math.round(synH * 0.69) + 106,
+          width: 400,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        alerting signal
+      </div>
+
+      {/* Crisp label 'cleanup gate' in upper-left of sending cell (clear of plug & reuptake blocker pill) */}
+      <RolePill
+        text="cleanup gate"
+        x={synX + 148}
+        y={synY + 32}
+        color={WHITE}
+        bgTint="rgba(148, 163, 184, 0.14)"
+        enterAtFrame={openGateF - 4}
+      />
+
+      {/* Crisp PURPLE label 'reuptake blocker' above the top cell membrane right beside the PURPLE plug (completely outside the dark synaptic gap) */}
+      <RolePill
+        text="reuptake blocker"
+        right={FRAME.width - (synX + Math.round(synW * 0.77) - 56)}
+        y={synY + 132}
+        color={PURPLE}
+        bgTint="rgba(167, 139, 250, 0.18)"
+        enterAtFrame={Math.max(0, reuptakeF - 4)}
+      />
+
+      {/* Visual connector from sustained lit alerting dock to right-side ORANGE Alertness bar */}
+      {linkDrawT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <path
+            d={`M ${synX + synW + 4} ${synY + Math.round(synH * 0.74)} L ${lerp(synX + synW + 4, 1404, linkDrawT)} ${synY + Math.round(synH * 0.74)}`}
+            fill="none"
+            stroke={ORANGE}
+            strokeWidth={5}
+            strokeDasharray="10 8"
+            strokeLinecap="round"
+          />
+          {linkDrawT > 0.85 ? (
+            <polygon
+              points={`1414,${synY + Math.round(synH * 0.74)} 1392,${synY + Math.round(synH * 0.74) - 12} 1392,${synY + Math.round(synH * 0.74) + 12}`}
+              fill={ORANGE}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Right side: person-free vertical ORANGE Alertness bar rising smoothly & staying elevated */}
+      <AlertnessBar
+        x={1330}
+        y={230}
+        width={340}
+        height={640}
+        level={barLevel}
+        highlight={fadeIn(frame, activeLongerF, 12)}
+        opacity={barOpacity}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_calming_setup (27.3s)
+// =============================================================================
+const s05_calming_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const calmingF = at("calming signal");
+  const landF = at("land here");
+  const fewerF = at("fewer pulses");
+  const clearF = at("messengers clear");
+  const compoundF = at("compound arrives");
+  const agonistF = at("agonist");
+  const fitsF = at("fits this dock");
+  const switchesF = at("switches the calming");
+  const fasterF = at("fire faster");
+  const slowerF = at("or slower");
+
+  const synX = 96;
+  const synY = 92;
+  const synW = 860;
+  const synH = 848;
+  const dockCx = 410;
+
+  // Phase A: natural BLUE calming messengers arrive -> land -> dock lights BLUE -> strip drops to 3 BLUE pulses
+  const blueIn = fadeIn(frame, calmingF, 10);
+  const blueLandT = easeInOutCubic(progress(frame, landF - 4, 24));
+  const blueClearOut = fadeOut(frame, clearF, 14);
+  const blueDockGlow =
+    easeOutCubic(progress(frame, landF + 10, 14)) * blueClearOut;
+
+  // Phase B: made-up compound (TEAL V-wedge agonist) arrives -> fits V-notch -> dock lights TEAL
+  const tealIn = fadeIn(frame, compoundF, 10);
+  const tealSlideT = easeInOutCubic(progress(frame, fitsF - 4, 24));
+  const tealDockGlow = easeOutCubic(progress(frame, switchesF - 4, 16));
+
+  // Pulse strip state:
+  // 0..fewerF: 8 WHITE baseline pulses
+  // fewerF..clearF: 3 BLUE natural calming pulses
+  // clearF..end: RESET & FROZEN to 8 WHITE baseline pulses labeled "Before the compound" (zero hint!)
+  const inNaturalCalming = frame >= fewerF && frame < clearF + 4;
+  const pulseCount = inNaturalCalming ? 3 : 8;
+  const pulseColor = inNaturalCalming ? BLUE : WHITE;
+  const beforeCaptionOpacity = fadeIn(frame, clearF + 6, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left: core schematic synapse with distinct ANGLED V-NOTCH dock */}
+      <SynapseStage
+        x={synX}
+        y={synY}
+        width={synW}
+        height={synH}
+        showCleanupGate
+        cleanupGateXFrac={0.8}
+        docks={[
+          {
+            cx: dockCx,
+            shape: "v-notch",
+            width: 150,
+            depth: 68,
+            glowColor: tealDockGlow > 0.02 ? TEAL : BLUE,
+            glowStrength: Math.max(blueDockGlow, tealDockGlow),
+            outlinePulse: pulseWave(frame, calmingF, 32),
+          },
+        ]}
+        renderOverlay={({ topMemY, botMemY }) => {
+          const blueHeroY = lerp(topMemY + 115, botMemY + 18, blueLandT);
+          const tealY = lerp(topMemY + 112, botMemY + 14, tealSlideT);
+
+          return (
+            <>
+              {/* Diamond-tipped BLUE natural calming messengers */}
+              <MessengerShape
+                x={dockCx}
+                y={blueHeroY}
+                kind="blue"
+                r={26}
+                opacity={blueIn * blueClearOut}
+              />
+              <MessengerShape
+                x={dockCx - 165}
+                y={topMemY + 105 + Math.sin(frame * 0.08) * 10}
+                kind="blue"
+                r={21}
+                opacity={blueIn * blueClearOut * 0.9}
+              />
+              <MessengerShape
+                x={dockCx + 165}
+                y={topMemY + 125 + Math.cos(frame * 0.07) * 10}
+                kind="blue"
+                r={21}
+                opacity={blueIn * blueClearOut * 0.9}
+              />
+
+              {/* Matching angled TEAL agonist wedge for the made-up compound */}
+              <AgonistWedge
+                cx={dockCx}
+                cy={tealY}
+                shape="v-notch"
+                opacity={tealIn}
+                glow={tealDockGlow}
+              />
+            </>
+          );
+        }}
+      />
+
+      {/* Crisp label 'calming signal' below the V-notch dock */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: synX + dockCx - 190,
+          top: synY + Math.round(synH * 0.69) + 112,
+          width: 380,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        calming signal
+      </div>
+
+      {/* Crisp TEAL 'agonist' label beside the TEAL V-wedge */}
+      <RolePill
+        text="agonist"
+        x={synX + dockCx + 104}
+        y={synY + Math.round(synH * 0.69) - 102}
+        color={TEAL}
+        bgTint="rgba(46, 196, 182, 0.16)"
+        enterAtFrame={agonistF}
+      />
+
+      {/* Right top: clean horizontal 'Next cell firing' pulse strip (strictly frozen after clear!) */}
+      <PulseStripPanel
+        x={1016}
+        y={166}
+        width={808}
+        height={356}
+        pulseCount={pulseCount}
+        pulseColor={pulseColor}
+        subCaption="Before the compound"
+        subCaptionColor={INK_MUTED}
+        subCaptionOpacity={beforeCaptionOpacity}
+      />
+
+      {/* Two equal, neutral choice pills below the strip — zero hint! */}
+      <ChoicePill
+        text="Fires faster"
+        x={1016}
+        y={584}
+        width={384}
+        state="neutral"
+        enterAtFrame={Math.max(0, fasterF - 4)}
+      />
+      <ChoicePill
+        text="Fires slower"
+        x={1440}
+        y={584}
+        width={384}
+        state="neutral"
+        enterAtFrame={Math.max(0, slowerF - 4)}
+      />
+
+      <SchematicTag left={1016} y={974} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_hold (5.0s silent viewer hold WITH unnumbered white countdown ring)
+// =============================================================================
+const s06_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  const synX = 96;
+  const synY = 92;
+  const synW = 860;
+  const synH = 848;
+  const dockCx = 410;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Exact frozen state from end of s05_calming_setup */}
+      <SynapseStage
+        x={synX}
+        y={synY}
+        width={synW}
+        height={synH}
+        showCleanupGate
+        cleanupGateXFrac={0.8}
+        docks={[
+          {
+            cx: dockCx,
+            shape: "v-notch",
+            width: 150,
+            depth: 68,
+            glowColor: TEAL,
+            glowStrength: 1,
+          },
+        ]}
+        renderOverlay={({ botMemY }) => (
+          <AgonistWedge
+            cx={dockCx}
+            cy={botMemY + 14}
+            shape="v-notch"
+            opacity={1}
+            glow={1}
+          />
+        )}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: synX + dockCx - 190,
+          top: synY + Math.round(synH * 0.69) + 112,
+          width: 380,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        calming signal
+      </div>
+
+      <RolePill
+        text="agonist"
+        x={synX + dockCx + 104}
+        y={synY + Math.round(synH * 0.69) - 102}
+        color={TEAL}
+        bgTint="rgba(46, 196, 182, 0.16)"
+        animateEnter={false}
+      />
+
+      {/* Frozen baseline pulse strip — post-compound trace strictly withheld */}
+      <PulseStripPanel
+        x={1016}
+        y={166}
+        width={808}
+        height={356}
+        pulseCount={8}
+        pulseColor={WHITE}
+        subCaption="Before the compound"
+        subCaptionColor={INK_MUTED}
+        subCaptionOpacity={1}
+      />
+
+      {/* Equal, neutral choice pills completely still with zero hint */}
+      <ChoicePill
+        text="Fires faster"
+        x={1016}
+        y={584}
+        width={384}
+        state="neutral"
+        animateEnter={false}
+      />
+      <ChoicePill
+        text="Fires slower"
+        x={1440}
+        y={584}
+        width={384}
+        state="neutral"
+        animateEnter={false}
+      />
+
+      {/* Quiet 'schematic' tag cleanly clear of bottom-right countdown ring */}
+      <SchematicTag left={1016} y={974} />
+
+      {/* Unnumbered smooth white circular hold ring swept over 5 full seconds in bottom-right */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1716}
+        y={916}
+        size={104}
+        strokeWidth={7}
+        color={WHITE}
+        opacity={0.95}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_payoff (13.6s)
+// =============================================================================
+const s07_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const litDockF = at("lit dock");
+  const slowerF = at("chose slower");
+  const turningF = at("turning a calming");
+  const fewerF = at("send fewer pulses");
+
+  const synX = 96;
+  const synY = 92;
+  const synW = 860;
+  const synH = 848;
+  const dockCx = 410;
+
+  // Fade away the hold ring immediately after the 5s hold ends
+  const ringOut = fadeOut(frame, 0, 10);
+
+  // Soft glow pulse on "the lit dock may have led you to expect more pulses"
+  const dockSoftPulse = 0.88 + 0.12 * pulseWave(frame, litDockF, 34);
+
+  // Reveal on "If you chose slower..."
+  const revealChoice = frame >= slowerF;
+  const revealTrace = frame >= turningF;
+  const linkDrawT = easeOutCubic(progress(frame, turningF, 18));
+
+  // Revealed post-compound trace: 4 TEAL pulses (clearly fewer than 8 baseline,
+  // and distinct from natural calming's 3 so we don't imply an exact rate match)
+  const pulseCount = revealTrace ? 4 : 8;
+  const pulseColor = revealTrace ? TEAL : WHITE;
+  const subCaption = revealTrace ? "With the compound" : "Before the compound";
+  const subCaptionColor = revealTrace ? TEAL : INK_MUTED;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <SynapseStage
+        x={synX}
+        y={synY}
+        width={synW}
+        height={synH}
+        showCleanupGate
+        cleanupGateXFrac={0.8}
+        docks={[
+          {
+            cx: dockCx,
+            shape: "v-notch",
+            width: 150,
+            depth: 68,
+            glowColor: TEAL,
+            glowStrength: dockSoftPulse,
+          },
+        ]}
+        renderOverlay={({ botMemY }) => (
+          <AgonistWedge
+            cx={dockCx}
+            cy={botMemY + 14}
+            shape="v-notch"
+            opacity={1}
+            glow={dockSoftPulse}
+          />
+        )}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: synX + dockCx - 190,
+          top: synY + Math.round(synH * 0.69) + 112,
+          width: 380,
+          textAlign: "center",
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        calming signal
+      </div>
+
+      <RolePill
+        text="agonist"
+        x={synX + dockCx + 104}
+        y={synY + Math.round(synH * 0.69) - 102}
+        color={TEAL}
+        bgTint="rgba(46, 196, 182, 0.16)"
+        animateEnter={false}
+      />
+
+      {/* Connector arrow from lit V-notch dock to revealed slower pulse trace */}
+      {linkDrawT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <path
+            d={`M ${synX + synW + 4} ${synY + Math.round(synH * 0.42)} L ${lerp(synX + synW + 4, 1004, linkDrawT)} ${synY + Math.round(synH * 0.42)}`}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          {linkDrawT > 0.8 ? (
+            <polygon
+              points={`1012,${synY + Math.round(synH * 0.42)} 992,${synY + Math.round(synH * 0.42) - 11} 992,${synY + Math.round(synH * 0.42) + 11}`}
+              fill={TEAL}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      <PulseStripPanel
+        x={1016}
+        y={166}
+        width={808}
+        height={356}
+        pulseCount={pulseCount}
+        pulseColor={pulseColor}
+        subCaption={subCaption}
+        subCaptionColor={subCaptionColor}
+        subCaptionOpacity={1}
+        highlight={fadeIn(frame, fewerF, 12)}
+      />
+
+      <ChoicePill
+        text="Fires faster"
+        x={1016}
+        y={584}
+        width={384}
+        state={revealChoice ? "dimmed" : "neutral"}
+        animateEnter={false}
+      />
+      <ChoicePill
+        text="Fires slower"
+        x={1440}
+        y={584}
+        width={384}
+        state={revealChoice ? "highlighted" : "neutral"}
+        animateEnter={false}
+      />
+
+      <SchematicTag left={1016} y={974} />
+
+      {/* Completed hold ring fading away immediately at scene start */}
+      {ringOut > 0.01 ? (
+        <CountdownRing
+          durationSec={0.01}
+          x={1716}
+          y={916}
+          size={104}
+          strokeWidth={7}
+          color={WHITE}
+          opacity={ringOut * 0.95}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_limit (7.6s)
+// =============================================================================
+const s08_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const simplifiedF = at("simplified picture");
+  const realDrugF = at("A real drug");
+  const severalF = at("several sites");
+
+  // Seamless handoff from end of s07_payoff: fade out right panels, labels, agonist wedge & dock glow
+  const exitPanels = fadeOut(frame, 0, 16);
+  const slideT = easeInOutCubic(progress(frame, 2, 30));
+
+  // Soft neutral WHITE outer glow around the whole synapse card once empty & centered
+  const cardGlow = fadeIn(frame, Math.max(24, simplifiedF - 18), 18);
+
+  // Smooth pull-back from centered empty schematic synapse into one glowing neutral white spot
+  const pullBackT = easeInOutCubic(
+    progress(frame, Math.max(36, simplifiedF - 6), Math.max(46, realDrugF - simplifiedF + 8))
+  );
+  const synW = 860;
+  const synH = 848;
+  const dockCx = 410;
+  const synX = lerp(96, 530, slideT) + lerp(0, 35, pullBackT);
+  const synY = lerp(92, 96, slideT);
+  const synScale = lerp(1, 0.06, pullBackT);
+  const synOpacity = 1 - easeInOutCubic(progress(frame, realDrugF - 24, 24));
+
+  // Single neutral white glowing spot aligned directly with central white dot of brain_multi_site.png
+  const spotIn = fadeIn(frame, realDrugF - 28, 12);
+  const spotOut = fadeOut(frame, severalF - 14, 10);
+  const spotOpacity = spotIn * spotOut;
+
+  // Brain outline enters cleanly on "A real drug", then cross-fades to multi-site white dots on "several sites"
+  const brainIn = fadeIn(frame, realDrugF - 14, 16);
+  const captionIn = fadeIn(frame, realDrugF + 4, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Full-bleed clean grey brain outline -> cross-fade to 7 neutral white glowing synapse dots */}
+      {brainIn > 0.005 ? (
+        <Illustration
+          poses={[
+            { src: "brain_outline_clean.png", atFrame: 0 },
+            { src: "brain_multi_site.png", atFrame: Math.max(1, severalF - 10) },
+          ]}
+          fullBleed
+          crossFadeFrames={14}
+          opacity={brainIn}
+          pushIn={0.02}
+          pushInOrigin="50% 48%"
+        />
+      ) : null}
+
+      {/* Smoothly sliding & shrinking single schematic synapse (empty dock stays completely unlit; soft neutral white glow around whole card) */}
+      {synOpacity > 0.01 ? (
+        <SynapseStage
+          x={synX}
+          y={synY}
+          width={synW}
+          height={synH}
+          showCleanupGate
+          cleanupGateXFrac={0.8}
+          docks={[
+            {
+              cx: dockCx,
+              shape: "v-notch",
+              width: 150,
+              depth: 68,
+              glowColor: TEAL,
+              glowStrength: 0.88 * exitPanels,
+            },
+          ]}
+          renderOverlay={
+            exitPanels > 0.005
+              ? ({ botMemY }) => (
+                  <AgonistWedge
+                    cx={dockCx}
+                    cy={botMemY + 14}
+                    shape="v-notch"
+                    opacity={exitPanels}
+                    glow={0.88 * exitPanels}
+                  />
+                )
+              : undefined
+          }
+          opacity={synOpacity}
+          scale={synScale}
+          outerGlow={cardGlow}
+        />
+      ) : null}
+
+      {/* Smoothly fading s07_payoff labels, connector, pulse strip & choice pills (no hard cut) */}
+      {exitPanels > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: synX + dockCx - 190,
+              top: synY + Math.round(synH * 0.69) + 112,
+              width: 380,
+              opacity: exitPanels,
+              textAlign: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            calming signal
+          </div>
+
+          <RolePill
+            text="agonist"
+            x={synX + dockCx + 104}
+            y={synY + Math.round(synH * 0.69) - 102}
+            color={TEAL}
+            bgTint="rgba(46, 196, 182, 0.16)"
+            animateEnter={false}
+            opacity={exitPanels}
+          />
+
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: exitPanels }}
+          >
+            <path
+              d={`M ${96 + synW + 4} ${92 + Math.round(synH * 0.42)} L 1004 ${92 + Math.round(synH * 0.42)}`}
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <polygon
+              points={`1012,${92 + Math.round(synH * 0.42)} 992,${92 + Math.round(synH * 0.42) - 11} 992,${92 + Math.round(synH * 0.42) + 11}`}
+              fill={TEAL}
+            />
+          </svg>
+
+          <PulseStripPanel
+            x={1016}
+            y={166}
+            width={808}
+            height={356}
+            pulseCount={4}
+            pulseColor={TEAL}
+            subCaption="With the compound"
+            subCaptionColor={TEAL}
+            subCaptionOpacity={1}
+            highlight={1}
+            opacity={exitPanels}
+          />
+
+          <ChoicePill
+            text="Fires faster"
+            x={1016}
+            y={584}
+            width={384}
+            state="dimmed"
+            animateEnter={false}
+            opacity={exitPanels}
+          />
+          <ChoicePill
+            text="Fires slower"
+            x={1440}
+            y={584}
+            width={384}
+            state="highlighted"
+            animateEnter={false}
+            opacity={exitPanels}
+          />
+
+          <SchematicTag left={1016} y={974} opacity={exitPanels} />
+        </>
+      ) : null}
+
+      {/* Single neutral white glowing synapse spot aligned with central brain dot */}
+      {spotOpacity > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: spotOpacity }}
+        >
+          <circle cx={995} cy={520} r={42} fill={WHITE} fillOpacity={0.2} />
+          <circle cx={995} cy={520} r={18} fill={WHITE} fillOpacity={0.55} />
+          <circle cx={995} cy={520} r={10} fill={WHITE} />
+        </svg>
+      ) : null}
+
+      {/* One quiet white caption directly beneath the brain outline */}
+      {captionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 944,
+            opacity: captionIn,
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Schematic: a real drug can act at several sites
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_close (19.8s)
+// =============================================================================
+const s09_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const row1F = at("One drug");
+  const easesPainF = at("eases pain");
+  const row2F = at("The other");
+  const lastLongerF = at("last longer");
+  const checkLeftF = at("what the drug changes");
+  const checkRightF = at("and what that signal");
+
+  const frameIn = fadeIn(frame, 0, 12);
+  const row1In = fadeIn(frame, row1F - 4, 12);
+  const row2In = fadeIn(frame, row2F - 4, 12);
+
+  const leftColHi = fadeIn(frame, checkLeftF - 4, 10);
+  const rightColHi = fadeIn(frame, checkRightF - 4, 10);
+
+  const alertBarLevel = lerp(
+    0.26,
+    0.86,
+    easeOutCubic(progress(frame, row2F + 10, Math.max(24, lastLongerF - row2F + 18)))
+  );
+
+  const colLeftX = FRAME.safeMarginX; // 96
+  const colW = 844;
+  const colGap = 40;
+  const colRightX = colLeftX + colW + colGap; // 980
+  const headerY = 128; // Cleanly below top-right Hex (bottom ~106)
+  const headerH = 92;
+  const row1Y = 244;
+  const rowH = 356;
+  const row2Y = 624;
+
+  return (
+    <SceneFrame background="#1F2633">
+      {/* Column highlight frames on final takeaway sentence (neutral WHITE; never agonist-teal or alertness-orange) */}
+      {leftColHi > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: colLeftX - 8,
+            top: headerY - 8,
+            width: colW + 16,
+            height: row2Y + rowH - headerY + 16,
+            borderRadius: 26,
+            border: `4px solid ${WHITE}`,
+            boxShadow: `0 0 28px rgba(255, 255, 255, 0.28)`,
+            opacity: leftColHi,
+            pointerEvents: "none",
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+      {rightColHi > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: colRightX - 8,
+            top: headerY - 8,
+            width: colW + 16,
+            height: row2Y + rowH - headerY + 16,
+            borderRadius: 26,
+            border: `4px solid ${WHITE}`,
+            boxShadow: `0 0 28px rgba(255, 255, 255, 0.28)`,
+            opacity: rightColHi,
+            pointerEvents: "none",
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+
+      {/* Column headers (soft neutral WHITE highlight when emphasized) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: colLeftX,
+          top: headerY,
+          width: colW,
+          height: headerH,
+          opacity: frameIn,
+          borderRadius: 18,
+          backgroundColor:
+            leftColHi > 0.05 ? "rgba(255, 255, 255, 0.14)" : PANEL_BG,
+          border: `3px solid ${
+            leftColHi > 0.05 ? WHITE : "rgba(148, 163, 184, 0.45)"
+          }`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        What changes at the synapse?
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: colRightX,
+          top: headerY,
+          width: colW,
+          height: headerH,
+          opacity: frameIn,
+          borderRadius: 18,
+          backgroundColor:
+            rightColHi > 0.05 ? "rgba(255, 255, 255, 0.14)" : PANEL_BG,
+          border: `3px solid ${
+            rightColHi > 0.05 ? WHITE : "rgba(148, 163, 184, 0.45)"
+          }`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          boxSizing: "border-box",
+        }}
+      >
+        What does the target signal do?
+      </div>
+
+      {/* Row 1: TEAL agonist lighting curved dock <-> pain-easing signal + Pose B athlete */}
+      {row1In > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: colLeftX,
+              top: row1Y,
+              width: colW,
+              height: rowH,
+              opacity: row1In,
+              transform: `translateY(${lerp(12, 0, easeOutCubic(row1In))}px)`,
+              borderRadius: 22,
+              backgroundColor: STAGE_BG,
+              border: `3px solid rgba(148, 163, 184, 0.48)`,
+              padding: "24px 36px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 32,
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Mini schematic: TEAL agonist wedge lighting curved U-dock */}
+            <svg width={320} height={284} viewBox="0 0 320 284">
+              <defs>
+                <clipPath id="s09-mini-clip-1">
+                  <rect x={0} y={0} width={320} height={284} rx={18} />
+                </clipPath>
+              </defs>
+              <g clipPath="url(#s09-mini-clip-1)">
+                <rect x={0} y={0} width={320} height={284} fill={DARK_GAP} />
+                {/* Top membrane */}
+                <path d="M 0 0 L 320 0 L 320 56 Q 160 72, 0 56 Z" fill={MEMBRANE_FILL} />
+                <path d="M 0 56 Q 160 72, 320 56" fill="none" stroke={GREY} strokeWidth={5} />
+                {/* Bottom membrane with U-dock */}
+                <path
+                  d="M 0 284 L 0 184 L 94 184 C 94 260, 226 260, 226 184 L 320 184 L 320 284 Z"
+                  fill={MEMBRANE_FILL}
+                />
+                <path
+                  d="M 94 184 C 94 260, 226 260, 226 184"
+                  fill="none"
+                  stroke={TEAL}
+                  strokeWidth={18}
+                  strokeOpacity={0.34}
+                />
+                <path
+                  d="M 0 184 L 94 184 C 94 260, 226 260, 226 184 L 320 184"
+                  fill="none"
+                  stroke={TEAL}
+                  strokeWidth={6}
+                />
+                {/* TEAL agonist wedge */}
+                <path
+                  d="M 114 134 L 206 134 L 206 176 C 206 232, 114 232, 114 176 Z"
+                  fill={TEAL}
+                  stroke="#CCFBF1"
+                  strokeWidth={3.5}
+                />
+              </g>
+              <rect
+                x={1}
+                y={1}
+                width={318}
+                height={282}
+                rx={18}
+                fill="none"
+                stroke="rgba(148, 163, 184, 0.34)"
+                strokeWidth={2}
+              />
+            </svg>
+
+            <div style={{ flex: 1 }}>
+              <div
+                style={{
+                  display: "inline-block",
+                  padding: "8px 24px",
+                  borderRadius: 999,
+                  backgroundColor: "rgba(46, 196, 182, 0.16)",
+                  border: `3px solid ${TEAL}`,
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                }}
+              >
+                agonist
+              </div>
+              <div
+                style={{
+                  marginTop: 18,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.22,
+                }}
+              >
+                Switches dock on
+              </div>
+            </div>
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: colRightX,
+              top: row1Y,
+              width: colW,
+              height: rowH,
+              opacity: row1In,
+              transform: `translateY(${lerp(12, 0, easeOutCubic(row1In))}px)`,
+              borderRadius: 22,
+              backgroundColor: STAGE_BG,
+              border: `3px solid rgba(148, 163, 184, 0.48)`,
+              padding: "20px 36px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 28,
+              boxSizing: "border-box",
+            }}
+          >
+            <div style={{ flex: 1 }}>
+              <div
+                style={{
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.18,
+                }}
+              >
+                pain-easing signal
+              </div>
+              <div
+                style={{
+                  marginTop: 14,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.semibold,
+                  color: NEUTRAL_SLATE,
+                  opacity: fadeIn(frame, easesPainF - 4, 10),
+                  lineHeight: 1.2,
+                }}
+              >
+                Eases pain
+              </div>
+            </div>
+
+            {/* Seamless clinic patient in relaxed, relieved Pose B (matches STAGE_BG card with soft edge feather) */}
+            <div
+              style={{
+                position: "relative",
+                width: 244,
+                height: 312,
+                flexShrink: 0,
+                WebkitMaskImage:
+                  "linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 5%, black 95%, transparent 100%)",
+                WebkitMaskComposite: "source-in",
+                maskImage:
+                  "linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 5%, black 95%, transparent 100%)",
+                maskComposite: "intersect",
+              }}
+            >
+              <Illustration
+                poses={[{ src: "clinic_patient_pose_b.png", atFrame: 0 }]}
+                x={0}
+                y={0}
+                width={244}
+                height={312}
+                fullBleed
+                fit="contain"
+              />
+            </div>
+          </div>
+        </>
+      ) : null}
+
+      {/* Row 2: PURPLE reuptake blocker plugging cleanup gate <-> alerting signal + elevated ORANGE Alertness bar */}
+      {row2In > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: colLeftX,
+              top: row2Y,
+              width: colW,
+              height: rowH,
+              opacity: row2In,
+              transform: `translateY(${lerp(12, 0, easeOutCubic(row2In))}px)`,
+              borderRadius: 22,
+              backgroundColor: STAGE_BG,
+              border: `3px solid rgba(148, 163, 184, 0.48)`,
+              padding: "24px 36px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 32,
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Mini schematic: PURPLE reuptake blocker plugging cleanup gate + lingering GOLD messengers */}
+            <svg width={320} height={284} viewBox="0 0 320 284">
+              <defs>
+                <clipPath id="s09-mini-clip-2">
+                  <rect x={0} y={0} width={320} height={284} rx={18} />
+                </clipPath>
+              </defs>
+              <g clipPath="url(#s09-mini-clip-2)">
+                <rect x={0} y={0} width={320} height={284} fill={DARK_GAP} />
+                {/* Top membrane with cleanup gate */}
+                <path
+                  d="M 0 0 L 320 0 L 320 88 L 194 88 L 194 18 L 126 18 L 126 88 L 0 88 Z"
+                  fill={MEMBRANE_FILL}
+                />
+                <path
+                  d="M 0 88 L 126 88 L 126 18"
+                  fill="none"
+                  stroke={GREY}
+                  strokeWidth={5.5}
+                />
+                <path
+                  d="M 194 18 L 194 88 L 320 88"
+                  fill="none"
+                  stroke={GREY}
+                  strokeWidth={5.5}
+                />
+                {/* PURPLE plug sealed in gate */}
+                <path
+                  d="M 136 52 L 184 52 L 184 96 L 204 96 L 204 120 L 116 120 L 116 96 L 136 96 Z"
+                  fill={PURPLE}
+                  stroke="#F3E8FF"
+                  strokeWidth={3}
+                  strokeLinejoin="round"
+                />
+                {/* Bottom membrane with lit square dock */}
+                <path
+                  d="M 0 284 L 0 212 L 106 212 L 106 254 L 214 254 L 214 212 L 320 212 L 320 284 Z"
+                  fill={MEMBRANE_FILL}
+                />
+                <path
+                  d="M 106 212 L 106 254 L 214 254 L 214 212"
+                  fill="none"
+                  stroke={GOLD}
+                  strokeWidth={14}
+                  strokeOpacity={0.34}
+                />
+                <path
+                  d="M 0 212 L 106 212 L 106 254 L 214 254 L 214 212 L 320 212"
+                  fill="none"
+                  stroke={GOLD}
+                  strokeWidth={5}
+                />
+                {/* Lingering GOLD messengers */}
+                <circle cx={160} cy={226} r={16} fill={GOLD} stroke="#FFF7D6" strokeWidth={2} />
+                <circle cx={88} cy={166} r={14} fill={GOLD} stroke="#FFF7D6" strokeWidth={2} />
+                <circle cx={226} cy={164} r={14} fill={GOLD} stroke="#FFF7D6" strokeWidth={2} />
+              </g>
+              <rect
+                x={1}
+                y={1}
+                width={318}
+                height={282}
+                rx={18}
+                fill="none"
+                stroke="rgba(148, 163, 184, 0.34)"
+                strokeWidth={2}
+              />
+            </svg>
+
+            <div style={{ flex: 1 }}>
+              <div
+                style={{
+                  display: "inline-block",
+                  padding: "8px 22px",
+                  borderRadius: 999,
+                  backgroundColor: "rgba(167, 139, 250, 0.16)",
+                  border: `3px solid ${PURPLE}`,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: PURPLE,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                reuptake blocker
+              </div>
+              <div
+                style={{
+                  marginTop: 18,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.22,
+                }}
+              >
+                Plugs cleanup gate
+              </div>
+            </div>
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: colRightX,
+              top: row2Y,
+              width: colW,
+              height: rowH,
+              opacity: row2In,
+              transform: `translateY(${lerp(12, 0, easeOutCubic(row2In))}px)`,
+              borderRadius: 22,
+              backgroundColor: STAGE_BG,
+              border: `3px solid rgba(148, 163, 184, 0.48)`,
+              padding: "20px 36px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 28,
+              boxSizing: "border-box",
+            }}
+          >
+            <div style={{ flex: 1 }}>
+              <div
+                style={{
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.18,
+                }}
+              >
+                alerting signal
+              </div>
+              <div
+                style={{
+                  marginTop: 14,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.semibold,
+                  color: NEUTRAL_SLATE,
+                  opacity: fadeIn(frame, lastLongerF - 4, 10),
+                  lineHeight: 1.2,
+                }}
+              >
+                Lasts longer
+              </div>
+            </div>
+
+            {/* Person-free elevated ORANGE Alertness bar inside Row 2 right cell */}
+            <div style={{ position: "relative", width: 220, height: 300, flexShrink: 0 }}>
+              <AlertnessBar
+                x={0}
+                y={0}
+                width={220}
+                height={300}
+                level={alertBarLevel}
+                highlight={fadeIn(frame, lastLongerF, 12)}
+                compact
+              />
+            </div>
+          </div>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_end_card (9.0s silent — shared STEMhop EndCard)
+// =============================================================================
+const s10_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        dividerAccent="teal"
+        headlineFontSize={52}
+        headlineMaxWidth={1680}
+        initialHeadlineY={420}
+        stripTop={178}
+        hereFontSize={38}
+        otherFontSize={38}
+        otherRowOpacity={0.88}
+        otherLabelMuted
+        rowPadding="18px 28px 18px 34px"
+        rowGap={16}
+        hereBadge
+        enterAtFrame={0}
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        liftBeforeReveal
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02_synapse_handoff,
+  s03_agonist_antagonist,
+  s04_reuptake_blocker,
+  s05_calming_setup,
+  s06_hold,
+  s07_payoff,
+  s08_limit,
+  s09_close,
+  s10_end_card,
+};

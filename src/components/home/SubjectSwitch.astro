@@ -1,100 +1,189 @@
 ---
-/* The subject switch (2026-12-05). Shown only when two or more subjects are live. It sits above lists
-   marked data-subject-list (LevelRows) inside the same [data-subject-scope] element, and swaps them in
-   place: each level's courses slide out and the new subject's slide in, row by row down the ladder, while
-   the levels stay put. Going right along the switch slides left, going back slides right. With reduced
-   motion it is a plain swap; without JavaScript the buttons are hidden and `nojs` links stand in.
+/* The homepage subject switch (2026-12-05; moved up and made a radio group 2026-12-16). Shown only when
+   two or more subjects are live. Chris, 2026-12-16: the switch "needs to be a little bit closer to the first
+   thing that they see", since it switches the ladder, the Side Hops and the course list.
 
-   The choice is kept in the address (?subject=) so a link can share it. It is not written to the
-   visitor's stored preferences: a subject says nothing about the reader, and prefs.ts keeps only role,
-   level and time. */
+   It sits directly above the live ladder (HeroLadder.astro), so it is in the first screen at every width
+   and comes before everything it changes. It is one native radio group (a fieldset with its legend), like
+   the "I’m a" roles: Tab enters it once, the arrow keys move and choose, and a screen reader hears
+   "Psychology, radio button, 2 of 2". With JavaScript off the radios still work: the stylesheet shows the
+   chosen subject's panes (index.astro writes the :has() rules from the subject list); without :has()
+   either, the links under it stand in. With JavaScript on, a pill slides under the chosen subject, the
+   level rows slide subject by subject, and the other parts of the page that follow the subject (the
+   ladder, the Side Hops of the day) hear the stemhop:subject event.
+
+   Panes. Anything that belongs to one subject carries data-subject-list (the level rows),
+   data-hh-subject / data-hh-of (the ladder) or data-subj-pane (everything else: the Side Hops card, the
+   "Showing psychology courses" line). Non-first subjects start folded by the stylesheet (data-pane-rest);
+   each part's own script hands its panes to the hidden attribute when it starts, reading the checked radio.
+
+   The choice is not written into the address (2026-12-16): a subject has its own page (/psychology/),
+   and an old /?subject=psychology link is redirected there (worker/index.js; index.astro does the same
+   when the worker is not in front). The choice is kept on this device as the `subject` field of the
+   stored preferences (src/lib/prefs.ts, set only by the reader's own change here) and applied before
+   first paint by the inline script in index.astro, which puts the subject on <html data-home-subject>
+   for the stylesheet; the inline script below then checks the matching radio, so the right pill is
+   pressed before any module script runs. This reverses the 2026-12-05 note that a subject was not
+   stored: with no address to carry it, a viewing choice like `time` is kept. */
 import { subjectHref } from '../../data/subjects';
 
-interface Props { subjects: { key: string; name: string }[]; current?: string }
-const { subjects, current = subjects[0]?.key } = Astro.props;
+interface Props { subjects: { key: string; name: string }[] }
+const { subjects } = Astro.props;
 ---
 
 {subjects.length > 1 && (
-  <script is:inline>document.documentElement.setAttribute('data-subj-js', '');</script>
-  <div class="subj-switch" role="group" aria-label="Subject" data-subject-switch>
-    <span class="subj-pill" aria-hidden="true"></span>
-    {subjects.map((s) => (
-      <button type="button" class="subj-btn" data-subject={s.key} aria-pressed={s.key === current ? 'true' : 'false'}>{s.name}</button>
-    ))}
-  </div>
-  <p class="subj-nojs">Also: {subjects.filter((s) => s.key !== current).map((s, i) => <>{i > 0 && ', '}<a href={subjectHref(s.key)}>{s.name}</a></>)}</p>
+  <>
+    <fieldset class="subj-pick" id="home-subject" data-subject-switch>
+      <legend class="visually-hidden">Subject</legend>
+      <div class="subj-row">
+        <span class="subj-label" aria-hidden="true">Subject</span>
+        <div class="subj-switch" data-subj-track>
+          <span class="subj-pill" aria-hidden="true"></span>
+          {subjects.map((s, i) => (
+            <label class="subj-opt" style={`--subj-own: var(--subj-${s.key})`}>
+              <input type="radio" name="home-subject" id={`home-subj-${s.key}`} value={s.key} class={i > 0 ? 'subj-other' : undefined} checked={i === 0} autocomplete="off" />
+              <span>{s.name}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+      <p class="visually-hidden" role="status" data-subj-said></p>
+    </fieldset>
+    {/* Before paint: press the remembered subject's pill (index.astro chose it and put it on <html>). */}
+    <script is:inline>(function(){var s=document.documentElement.getAttribute('data-home-subject'),r=s&&document.getElementById('home-subj-'+s);if(r)r.checked=true})();</script>
+    <p class="subj-nojs">Each subject has its own page: {subjects.map((s, i) => <>{i > 0 && ', '}<a href={subjectHref(s.key)}>{s.name}</a></>)}.</p>
+  </>
 )}
 
 <script>
+  import { writePrefs } from '../../lib/prefs';
+
   const OUT_MS = 170;
   const STAGGER = 40;
   const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  function place(sw: HTMLElement) {
-    const on = sw.querySelector<HTMLElement>('[aria-pressed="true"]');
-    const pill = sw.querySelector<HTMLElement>('.subj-pill');
-    if (!on || !pill) return;
-    pill.style.left = `${on.offsetLeft}px`;
-    pill.style.width = `${on.offsetWidth}px`;
-  }
+  const sw = document.querySelector<HTMLElement>('[data-subject-switch]');
+  if (sw) {
+    const radios = [...sw.querySelectorAll<HTMLInputElement>('input[name="home-subject"]')];
+    const keys = radios.map((r) => r.value);
+    const track = sw.querySelector<HTMLElement>('[data-subj-track]')!;
+    const pill = sw.querySelector<HTMLElement>('.subj-pill')!;
+    const said = sw.querySelector<HTMLElement>('[data-subj-said]');
+    const scopes = [...document.querySelectorAll<HTMLElement>('[data-subject-scope]')];
+    const nameOf = (key: string) => radios.find((r) => r.value === key)?.nextElementSibling?.textContent?.trim() ?? key;
+    let current = radios.find((r) => r.checked)?.value ?? keys[0];
 
-  function show(scope: HTMLElement, sw: HTMLElement, key: string, animate: boolean) {
-    const btns = [...sw.querySelectorAll<HTMLButtonElement>('[data-subject]')];
-    const keys = btns.map((b) => b.dataset.subject!);
-    const was = scope.dataset.subject ?? keys[0];
-    if (!keys.includes(key) || key === was) return;
-    const dir = keys.indexOf(key) > keys.indexOf(was) ? 1 : -1;
-    btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.subject === key)));
-    scope.dataset.subject = key;
-    place(sw);
-    // Other parts of the page that follow the subject (the homepage ladder, HeroLadder.astro).
-    document.dispatchEvent(new CustomEvent('stemhop:subject', { detail: key }));
-    const from = scope.querySelector<HTMLElement>(`[data-subject-list="${was}"]`);
-    const to = scope.querySelector<HTMLElement>(`[data-subject-list="${key}"]`);
-    scope.querySelectorAll<HTMLElement>('[data-subject-only]').forEach((el) => { el.hidden = el.dataset.subjectOnly !== key; });
-    if (!from || !to) return;
-    if (!animate || reduce()) { from.hidden = true; to.hidden = false; return; }
-    // Hold the old list's height so the page does not jump while rows trade places.
-    const oldRows = [...from.querySelectorAll<HTMLElement>(':scope > .home-lv')];
-    oldRows.forEach((r, i) => {
-      r.style.setProperty('--subj-dx', `${-24 * dir}px`);
-      r.style.transitionDelay = `${i * STAGGER}ms`;
-      r.classList.add('subj-out');
+    // The pill slides under the chosen option and takes its colour.
+    const place = () => {
+      const on = radios.find((r) => r.checked)?.closest<HTMLElement>('.subj-opt');
+      if (!on) return;
+      // The first placement lands at once: the pill takes over from the filled option without sliding in.
+      const first = !sw.hasAttribute('data-pill');
+      if (first) pill.style.transition = 'none';
+      pill.style.left = `${on.offsetLeft}px`;
+      pill.style.width = `${on.offsetWidth}px`;
+      pill.style.background = `var(--subj-${current})`;
+      sw.setAttribute('data-pill', '');
+      if (first) { void pill.offsetWidth; pill.style.transition = ''; }
+    };
+    // With more subjects than fit (a phone, five subjects), the row scrolls; keep the chosen one in view.
+    // Each edge fades only while there is more to scroll that way.
+    const edges = () => {
+      const over = track.scrollWidth > track.clientWidth + 1;
+      const atStart = track.scrollLeft <= 1;
+      const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 1;
+      track.dataset.overflow = !over ? '' : atStart ? 'right' : atEnd ? 'left' : 'both';
+      if (!over) delete track.dataset.overflow;
+    };
+    const inView = (smooth: boolean) => {
+      const on = radios.find((r) => r.checked)?.closest<HTMLElement>('.subj-opt');
+      edges();
+      if (!on || track.scrollWidth <= track.clientWidth + 1) return;
+      const left = on.offsetLeft - (track.clientWidth - on.offsetWidth) / 2;
+      track.scrollTo({ left: Math.max(0, left), behavior: smooth && !reduce() ? 'smooth' : 'auto' });
+    };
+    track.addEventListener('scroll', edges, { passive: true });
+
+    // The remembered subject was drawn by the stylesheet from <html data-home-subject>; that attribute
+    // goes once the parts of the page have taken their own state over (each reads the checked radio).
+    const drop = () => document.documentElement.removeAttribute('data-home-subject');
+    if (document.readyState === 'complete') drop();
+    else { document.addEventListener('DOMContentLoaded', drop, { once: true }); addEventListener('load', drop, { once: true }); }
+
+    const panes = () => [...document.querySelectorAll<HTMLElement>('[data-subj-pane], [data-subject-only]')];
+    const paneKey = (el: HTMLElement) => el.dataset.subjPane ?? el.dataset.subjectOnly;
+    const setPanes = (key: string) => {
+      for (const el of panes()) { el.hidden = paneKey(el) !== key; el.removeAttribute('data-pane-rest'); }
+    };
+
+    function show(key: string, animate: boolean) {
+      const was = current;
+      if (!keys.includes(key) || key === was) return;
+      drop();
+      const dir = keys.indexOf(key) > keys.indexOf(was) ? 1 : -1;
+      current = key;
+      sw!.dataset.subject = key;
+      scopes.forEach((s) => { s.dataset.subject = key; });
+      place();
+      inView(animate);
+      setPanes(key);
+      // The parts of the page that follow the subject: the ladder (HeroLadder.astro), the Side Hops (SideHopDay.astro).
+      document.dispatchEvent(new CustomEvent('stemhop:subject', { detail: key }));
+      for (const scope of scopes) {
+        const from = scope.querySelector<HTMLElement>(`[data-subject-list="${was}"]`);
+        const to = scope.querySelector<HTMLElement>(`[data-subject-list="${key}"]`);
+        if (!from || !to) continue;
+        // The level rows are far below the switch: slide them only when the reader can see them.
+        const r = scope.getBoundingClientRect();
+        const seen = r.bottom > 0 && r.top < innerHeight;
+        if (!animate || reduce() || !seen) { from.hidden = true; to.hidden = false; continue; }
+        const oldRows = [...from.querySelectorAll<HTMLElement>(':scope > .home-lv')];
+        oldRows.forEach((row, i) => {
+          row.style.setProperty('--subj-dx', `${-24 * dir}px`);
+          row.style.transitionDelay = `${i * STAGGER}ms`;
+          row.classList.add('subj-out');
+        });
+        window.setTimeout(() => {
+          from.hidden = true;
+          oldRows.forEach((row) => { row.classList.remove('subj-out'); row.style.transitionDelay = ''; });
+          const newRows = [...to.querySelectorAll<HTMLElement>(':scope > .home-lv')];
+          newRows.forEach((row, i) => {
+            row.style.setProperty('--subj-dx', `${24 * dir}px`);
+            row.style.transitionDelay = `${i * STAGGER}ms`;
+            row.classList.add('subj-out', 'subj-instant');
+          });
+          to.hidden = false;
+          requestAnimationFrame(() => requestAnimationFrame(() => newRows.forEach((row) => row.classList.remove('subj-out', 'subj-instant'))));
+          window.setTimeout(() => newRows.forEach((row) => { row.style.transitionDelay = ''; }), 400 + newRows.length * STAGGER);
+        }, OUT_MS + oldRows.length * STAGGER);
+      }
+    }
+
+    // Take the state over from the stylesheet: the checked radio is the subject (the inline script checked it).
+    sw.dataset.subject = current;
+    scopes.forEach((s) => {
+      s.dataset.subject = current;
+      s.querySelectorAll<HTMLElement>('[data-subject-list]').forEach((l) => { l.hidden = l.dataset.subjectList !== current; l.removeAttribute('data-pane-rest'); });
     });
-    window.setTimeout(() => {
-      from.hidden = true;
-      oldRows.forEach((r) => { r.classList.remove('subj-out'); r.style.transitionDelay = ''; });
-      const newRows = [...to.querySelectorAll<HTMLElement>(':scope > .home-lv')];
-      newRows.forEach((r, i) => {
-        r.style.setProperty('--subj-dx', `${24 * dir}px`);
-        r.style.transitionDelay = `${i * STAGGER}ms`;
-        r.classList.add('subj-out', 'subj-instant');
+    setPanes(current);
+    place();
+    inView(false);
+
+    for (const r of radios) {
+      r.addEventListener('change', () => {
+        if (!r.checked) return;
+        show(r.value, true);
+        writePrefs({ subject: r.value });
+        if (said) said.textContent = `Showing ${nameOf(r.value).toLowerCase()}: the ladder, Side Hops and courses.`;
       });
-      to.hidden = false;
-      requestAnimationFrame(() => requestAnimationFrame(() => newRows.forEach((r) => r.classList.remove('subj-out', 'subj-instant'))));
-      window.setTimeout(() => newRows.forEach((r) => { r.style.transitionDelay = ''; }), 400 + newRows.length * STAGGER);
-    }, OUT_MS + oldRows.length * STAGGER);
-  }
+    }
+    new ResizeObserver(() => { place(); inView(false); }).observe(track);
 
-  document.querySelectorAll<HTMLElement>('[data-subject-switch]').forEach((sw) => {
-    const scope = sw.closest<HTMLElement>('[data-subject-scope]');
-    if (!scope) return;
-    const first = sw.querySelector<HTMLElement>('[data-subject]')?.dataset.subject;
-    scope.dataset.subject = scope.dataset.subject || first || '';
-    let want: string | null = null;
-    try { want = new URLSearchParams(location.search).get('subject'); } catch { /* no URL API */ }
-    if (want) show(scope, sw, want, false);
-    place(sw);
-    sw.addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-subject]');
-      if (!b) return;
-      show(scope, sw, b.dataset.subject!, true);
-      try {
-        const u = new URL(location.href);
-        if (b.dataset.subject === first) u.searchParams.delete('subject'); else u.searchParams.set('subject', b.dataset.subject!);
-        history.replaceState(history.state, '', u);
-      } catch { /* address unchanged */ }
-    });
-    new ResizeObserver(() => place(sw)).observe(sw);
-  });
+    // "Change subject" further down the page: back up to the switch, focus on the chosen subject.
+    document.querySelectorAll<HTMLAnchorElement>('a[href="#home-subject"]').forEach((a) => a.addEventListener('click', (e) => {
+      e.preventDefault();
+      sw!.scrollIntoView({ block: 'start', behavior: reduce() ? 'auto' : 'smooth' });
+      radios.find((r) => r.checked)?.focus({ preventScroll: true });
+    }));
+  }
 </script>

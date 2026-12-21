@@ -1,817 +1,1298 @@
-"""Mapping Climates and Moving Ranges.
+"""Species Distribution and Climate Modeling — Ladder Film
 
-RED: warmth. BLUE: rain and equal-temperature contours. GREEN: forest and
-species. GOLD: dryness, limits and lag. TEAL: model projections.
-GREY: terrain, axes and observations.
+COLOUR MAP (fixed for the whole film, one colour per concept):
+  TEAL   (#3FB8C0) = focal species (plant sightings, matching/suitable/projected band, occupied envelope, seeds)
+  CORAL  (#EC6B56) = temperature (warmth ticks/band, heat rise, isotherm, thermometer, warming scenario arrow)
+  BLUE   (#4E81F0) = rainfall (rain ticks/band, rainfall axis)
+  GOLD   (#D4A843) = lag, error, missed/unreached patch, sink, inconclusive control, current ladder rung
+  PURPLE (#A078D6) = forest shade canopy
+  GRAY   (#838D9B) = neutral terrain, inactive grid squares, failed pins, neutral dividers
+  TEXT             = primary labels, formula text, ticks (full opacity)
+
+ONE WORLD CARRIED:
+  A schematic mountain slope cross-section (rolling foothills rising to a peak), computed from one
+  elevation function slope_y(x) so pins, grid squares, elevation bands, isotherms, meter scales,
+  and seed trajectories lock directly to the slope geometry.
+
+PER-SCENE CHANGES (what moves and what it is computed from):
+  s00_g7_hook      : 5 species pins drop onto cool mid-slope; CORAL warming lines sweep upslope; '?' appears.
+  s01_title        : Standard TitleCard.
+  s02_g7_recipe    : 30 seeded yearly warmth/rain ticks draw (with 1 extreme spike), compress to 30-yr range
+                     bands; scan sweep across the slope lights matching cool-slope zones in TEAL.
+  s03_hs_envelope  : Badge hops to High school; 5 sighting dots fly from map pins to computed (T, R) plot
+                     coords; smooth TEAL envelope traces around the cluster; 'estimated niche' settles.
+  s04_hs_project   : Scan sweep lights grid squares whose (T, R) falls inside the envelope; ValueTracker dT
+                     pushes every dot warmer, shifting the live TEAL band uphill along the slope.
+  s05_hs_uses      : 3 small object icons animate sequentially (refuge shield, field thermometer, disease zone).
+  s06_col_velocity : Badge hops to College; CORAL isotherm glides uphill on slope while stacked fraction builds;
+                     two elevation bars show computed tick spacing (steeper vs slower cooling) & climb arrows.
+  s07_col_predict  : Meter scale 0..+60 m aligns with isotherm; inputs 0.3 C/dec & 0.6 C/100m slide into fraction.
+  s08_pause        : PredictPause holds slope, scale, fraction, and question while 4.5 s ring empties.
+  s09_col_reveal   : Arithmetic steps compute 50 m; isotherm climbs via tracker to exact +50 m; species band
+                     climbs via tracker to exact +11 m opening GOLD lag bracket; 11/50 = 22% matched appears.
+  s10_grad_limits  : Badge hops to Graduate; dashed 'full niche' appears; unreached patch shades GOLD ('missed');
+                     TEAL seed arcs stream downhill to a GOLD 'sink' patch while fitted envelope bulges warmer.
+  s11_grad_controls: Inside & beyond transplant pin pairs step through 3 mutually exclusive states (each cleared
+                     before next): conditions set edge, unreached site, inconclusive under storm cloud.
+  s11b_grad_shade  : Two CORAL thermometers rise (open station vs under PURPLE forest shade); bracket marks gap.
+  s12_grad_enabled : 3 sequential icons (neutral-hue 1 km Koppen-Geiger grid, range-shift arrows, coastline pin).
+  s13_close        : Corner badge expands into full HopLadder at left; 4 rung titles fill in sync with narration.
+  s14_end          : Standard EndCard (verbatim take-home line).
 """
-
 from bp_parts import *
-from bp_style import EndCard
+from bp_ladder import HopLadder
 
-LESSON_TITLE = "Species Distribution and Climate Modelling"
-QUESTION = "How far uphill each decade?"
-CARD = {"size": 36, "y": -2.97}
-WARMING = 0.3
-COOLING_PER_100_M = 0.6
-ISOTHERM_SHIFT = 100 * WARMING / COOLING_PER_100_M
-MEDIAN_SHIFT = 11.0
-UNDERSTORY_OFFSET = -4.1
-# Illustrative monthly inputs, explicitly labelled schematic in both scenes.
-TEMPERATURE = np.array([12, 13, 16, 19, 23, 27, 29, 28, 24, 20, 16, 13])
-RAIN = np.array([70, 62, 54, 46, 33, 23, 15, 18, 34, 54, 68, 76])
-RIDGE = np.array([[-6.25, -1.12], [-5.55, -1.0], [-4.9, -0.9],
-                  [-4.25, -1.00], [-3.5, -0.58], [-2.8, 0.18],
-                  [-1.92, 1.18], [-1.28, 2.02], [-0.96, 1.91], [-0.42, 1.36]])
+# Override palette to guarantee crisp distinction on dark background
+TEAL = "#3FB8C0"
+CORAL = "#EC6B56"
+BLUE = "#4E81F0"
+GOLD = "#D4A843"
+PURPLE = "#A078D6"
+GRAY = "#838D9B"
+
+# Neutral map hues for Koppen-Geiger grid (explicitly none of TEAL/CORAL/BLUE/GOLD/PURPLE)
+MAP_NEUTRALS = ["#6D7568", "#8B8472", "#5D656D", "#7A776A", "#9B9688", "#4E555A"]
+
+LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
 
 
-def p(x, y):
-    return np.array([x, y, 0.0])
-
-
-def poly(points, color, opacity=1.0, stroke=0):
-    return Polygon(*(p(x, y) for x, y in points), fill_color=color,
-                   fill_opacity=opacity, stroke_color=color, stroke_width=stroke)
-
-
-def line(points, color, width=4):
-    curve = VMobject(stroke_color=color, stroke_width=width)
-    curve.set_points_as_corners([p(x, y) for x, y in points])
-    return curve
-
-
-def label(text, x, y, color=TEXT, size=32, width=5.55):
-    return fit_text(text, max_w=width, color=color, size=size,
-                    min_size=28, max_lines=2).move_to(p(x, y))
-
-
-def right(text, y=2.72, color=TEXT, size=35):
-    return label(text, 3.30, y, color, size)
-
-
-def terrain_label(text, x, y, color, size=32):
-    plate = boxed_label(text, color, size=size, pad=0.16, stroke=0, fill_opacity=0.94)
-    plate.box.set_fill(BG)
-    return plate.move_to(p(x, y))
-
-
-def note(text, color=TEXT):
-    return caption(text, size=31, color=color, y=-3.00).move_to(p(0, -3.00))
-
-
-def frames():
-    panels = TwoPanel("", "", colors=("#3A5360", "#3A5360"), top=3.19, bottom=-2.42)
-    return VGroup(panels.left_frame, panels.right_frame)
-
-
-def surface(x):
-    return np.interp(x, RIDGE[:, 0], RIDGE[:, 1])
-
-
-def tree(x, y, size, shade):
-    stem = Line(p(x, y - 0.04), p(x, y + size * 0.62), color="#6C5949", stroke_width=4)
-    crown = poly([(x - size * 0.34, y + size * 0.15),
-                  (x - size * 0.46, y + size * 0.49),
-                  (x - size * 0.30, y + size * 0.79),
-                  (x, y + size), (x + size * 0.33, y + size * 0.78),
-                  (x + size * 0.48, y + size * 0.48),
-                  (x + size * 0.28, y + size * 0.19)], shade)
-    return VGroup(stem, crown)
-
-
-def cloud(x, y, width, height, color):
-    coords = [(-0.53, -0.23), (-0.49, 0.03), (-0.36, 0.16),
-              (-0.24, 0.13), (-0.14, 0.43), (0.02, 0.51),
-              (0.18, 0.43), (0.28, 0.18), (0.41, 0.17),
-              (0.53, -0.02), (0.49, -0.23), (0.30, -0.30), (-0.33, -0.30)]
-    return poly([(x + a * width, y + b * height) for a, b in coords], color)
-
-
-def landscape(moving=True):
-    """Single cross-section used at the same coordinates throughout the film."""
-    sky = poly([(-6.25, -2.29), (-0.42, -2.29), (-0.42, 3.04), (-6.25, 3.04)], "#1A303D")
-    clouds = VGroup(
-        cloud(-4.76, 2.06, 1.76, 0.73, "#6A8792"),
-        cloud(-3.25, 1.20, 1.42, 0.64, "#577D8C"),
-        cloud(-5.10, 0.43, 1.16, 0.48, "#537987"),
-        cloud(-2.27, 2.56, 1.00, 0.34, "#577887"),
-    )
-    if moving:
-        for i, item in enumerate(clouds):
-            anchor = item.get_center().copy()
-            item.clock = i * 0.35
-            def drift(mob, dt, origin=anchor):
-                mob.clock += dt
-                mob.move_to(origin + RIGHT * 0.63 * np.sin(mob.clock * 0.98) + UP * 0.10 * np.sin(mob.clock * 1.26))
-            item.add_updater(drift)
-    rear = poly([(-6.25, -2.29), (-6.25, -0.06), (-5.62, 0.20),
-                 (-4.99, -0.39), (-4.35, 0.10), (-3.64, 1.03),
-                 (-3.02, 0.58), (-2.32, 0.69), (-1.58, 1.42),
-                 (-0.92, 2.40), (-0.42, 2.05), (-0.42, -2.29)], "#314F59")
-    ground = poly([(-6.25, -2.29), *map(tuple, RIDGE), (-0.42, -2.29)], "#766348")
-    face = poly([(-6.25, -2.29), (-6.25, -1.75), (-4.52, -1.68), (-3.47, -1.97),
-                 (-2.34, -1.34), (-1.28, 2.02), (-0.96, 1.91), (-0.42, 1.36),
-                 (-0.42, -2.29)], "#514C49")
-    sand = poly([(-4.32, -2.29), (-4.68, -1.78), (-4.25, -1.0), (-3.5, -0.58),
-                 (-2.8, 0.18), (-2.86, -0.86), (-3.47, -1.97), (-3.37, -2.29)], "#A3774C")
-    forest_floor = poly([(-6.25, -2.29), (-6.25, -1.12), (-5.55, -1.0),
-                         (-4.9, -0.9), (-4.25, -1.0), (-4.48, -1.62),
-                         (-4.20, -2.29)], "#315C4D")
-    grove = VGroup(*[tree(x, y, h, col) for x, y, h, col in [
-        (-5.68, -1.17, 1.12, "#48826A"), (-5.31, -1.08, 1.28, "#56916F"),
-        (-4.70, -1.02, 0.90, "#46775B"), (-5.68, -1.79, 1.05, "#6C9C64"),
-        (-4.98, -1.70, 0.84, "#5D8C5C"), (-6.02, -1.98, 0.52, "#487B57"),
-        (-5.34, -2.09, 0.49, "#487B57"),
-    ]])
-    strata = VGroup(
-        line([(-4.12, -1.49), (-3.62, -1.42), (-3.13, -1.20)], "#CE9A66", 2),
-        line([(-4.05, -1.78), (-3.57, -1.73), (-3.19, -1.53)], "#C39261", 2),
-        line([(-2.30, -0.68), (-1.72, -0.38), (-1.10, 0.83), (-0.65, 1.13)], "#81786A", 2),
-        line([(-2.01, -1.40), (-1.45, -0.91), (-0.81, 0.24), (-0.48, 0.46)], "#81786A", 2),
-    )
-    world = VGroup(sky, rear, clouds, ground, face, sand, forest_floor, strata, grove)
-    world.grove = grove
-    return world
-
-
-def outline(x, y, rx, ry, color, width=5, fill=0):
-    return Ellipse(width=2 * rx, height=2 * ry, stroke_color=color,
-                   stroke_width=width, fill_color=color, fill_opacity=fill).move_to(p(x, y))
-
-
-def mountain_point(metres):
-    # The slope rises linearly across this part of the shared drawing.
-    y = 0.01 + metres * 0.020
-    x = np.interp(y, RIDGE[4:8, 1], RIDGE[4:8, 0])
-    return x, y
-
-
-def elevation_band(metres, color, width=6):
-    x, y = mountain_point(metres)
-    return line([(x - 0.33, y + 0.055),
-                 (x + 0.08, y),
-                 (x + 0.42, y - 0.11),
-                 (x + 0.60, y - 0.23)], color, width)
-
-
-def month_plot():
-    return Plot(box=(1.45, 5.96, -1.74, 2.00), xr=(1, 12), yr=(0, 90),
-                xticks=[(1, "Jan"), (6, "Jun"), (12, "Dec")],
-                size=28, color="#A9B5C3")
-
-
-def monthly_bars(plot):
-    return VGroup(*[
-        line([(plot.pt(month, 0)[0], plot.y0 + 0.07),
-              (plot.pt(month, 0)[0], plot.pt(month, rain)[1])], BLUE, 9)
-        for month, rain in enumerate(RAIN, 1)
+# ------------------------------------------------------------------ shared helpers
+def _badge_geometry(level_index):
+    """Mini hop ladder inside x: -6.3..-3.6, y: 1.7..3.5, about 1.6 units tall."""
+    x = -5.98
+    y_bot = 1.92
+    sp = 0.42
+    half = 0.16
+    top = y_bot + 3 * sp
+    rails = VGroup(*[
+        Line([x + s * half, y_bot - 0.10, 0], [x + s * half, top + 0.16, 0],
+             color=TEXT, stroke_width=2.8)
+        for s in (-1, 1)
     ])
-
-
-def monthly_trace(plot, values, color):
-    return plot.curve(lambda x: np.interp(x, np.arange(1, 13), values), color=color, n=133)
-
-
-def niche_plot():
-    plot = Plot(box=(1.14, 5.91, -1.63, 2.06), xr=(0, 1), yr=(0, 1),
-                xlabel="Temperature", ylabel="Rainfall", label_size=29)
-    plot.ylabel.shift(LEFT * 0.12 + DOWN * 0.12)
-    return plot
-
-
-NICHE_POINTS = [(0.42, 0.50), (0.48, 0.65), (0.59, 0.61), (0.63, 0.45), (0.55, 0.50)]
-MAP_POINTS = [(-5.77, -1.21), (-5.37, -0.99), (-4.98, -1.30), (-4.53, -1.17), (-4.90, -1.63)]
-
-
-def occupied_map():
-    return outline(-5.13, -1.31, 0.91, 0.60, GREEN, fill=0.16)
-
-
-def occupied_niche(plot):
-    return outline(*plot.pt(0.53, 0.54)[:2], 0.89, 0.68, GREEN, fill=0.22)
-
-
-def ratio_material():
-    formula = VGroup(right("Isotherm climb", 2.40, BLUE, 37),
-                     right("warming ÷ cooling per 100 m", 1.77, TEXT, 32))
-    warming = boxed_label(f"{WARMING:g} °C / decade", RED, size=36).move_to(p(3.30, 0.72))
-    cooling = boxed_label(f"{COOLING_PER_100_M:g} °C / 100 m", BLUE, size=36).move_to(p(3.30, -0.62))
-    return formula, warming, cooling
-
-
-def isotherm_label():
-    return terrain_label("Isotherm", -2.93, 1.79, BLUE)
-
-
-def predict_world(moving=True):
-    world = VGroup(frames(), landscape(moving))
-    world.contour = elevation_band(0, BLUE, 8)
-    world.contour_label = isotherm_label()
-    world.inputs = ratio_material()
-    world.add(world.contour, world.contour_label, *world.inputs, scope_tag("schematic", size=28, color=TEXT))
-    return world
-
-
-class S01Hook(SpokenScene):
-    def construct(self):
-        world = landscape()
-        self.add(frames(), world, scope_tag("schematic", size=28, color=TEXT))
-        wet = boxed_label("Rainforest", GREEN, size=32, fill_opacity=0.15).move_to(p(-5.03, 0.86))
-        dry = label("Desert", -3.51, -0.85, TEXT, 31)
-        self.at("grow rainforest")
-        self.play(FadeIn(wet), run_time=0.42)
-        self.at("another desert")
-        self.play(FadeIn(dry), run_time=0.52)
-        self.at("where will warming")
-        band = elevation_band(0, BLUE, 8)
-        self.play(Create(band), run_time=0.66)
-        self.play(Transform(band, elevation_band(35, BLUE, 8)), run_time=1.46)
-        self.at("climate models turn")
-        warm, rain = ValueTracker(0.20), ValueTracker(0.32)
-        wd = dial(warm, p(1.98, 0.24), radius=1, color=RED, fmt="", size=28)
-        rd = dial(rain, p(4.57, 0.24), radius=1, color=BLUE, fmt="", size=28)
-        gauges = VGroup(wd, rd, label("Warmth", 1.98, -0.34, RED),
-                        label("Rainfall", 4.57, -0.34, BLUE),
-                        right("30-year averages", 2.72))
-        self.play(FadeIn(gauges), run_time=0.34)
-        self.at("averages of warmth")
-        self.play(warm.animate.set_value(0.69), rain.animate.set_value(0.53), run_time=1.40)
-        self.at("into a testable")
-        plot = month_plot()
-        bars = monthly_bars(plot)
-        self.play(FadeOut(gauges), FadeOut(wet), FadeOut(dry), run_time=0.36)
-        self.play(FadeIn(plot), LaggedStart(*[Create(bar) for bar in bars], lag_ratio=0.13), run_time=1.22)
-        self.play(Create(monthly_trace(plot, 2 * TEMPERATURE, RED)),
-                  Transform(band, occupied_map().set_stroke(TEAL, 5)), run_time=1.22)
-        self.finish()
-
-
-class S02Title(TitleCard):
-    LESSON = LESSON_TITLE
-    TITLE = "Mapping Climates and Moving Ranges"
-
-    def construct(self):
-        plot = month_plot()
-        self.add(landscape(), frames(), monthly_bars(plot), monthly_trace(plot, 2 * TEMPERATURE, RED))
-        shade = poly([(-6.4, -2.5), (6.4, -2.5), (6.4, 3.2), (-6.4, 3.2)], BG, 0.82)
-        self.add(shade)
-        title = T(self.TITLE, 52, font=TITLE_FONT)
-        lesson = T(self.LESSON, 30, TEAL)
-        rule = Line(LEFT * 1.10, RIGHT * 1.10, color=GOLD, stroke_width=4)
-        group = VGroup(title, rule, lesson).arrange(DOWN, buff=0.35)
-        self.play(FadeIn(group), run_time=0.40)
-        self.wait(0.99)
-        self.play(FadeOut(group), run_time=0.40)
-
-
-class S03Classify(SpokenScene):
-    def construct(self):
-        plot = month_plot()
-        temp = monthly_trace(plot, 2 * TEMPERATURE, RED)
-        rain = monthly_trace(plot, RAIN, BLUE)
-        self.add(frames(), landscape(), plot, scope_tag("schematic", size=28, color=TEXT))
-        self.at("walter lieth diagram")
-        title = right("Walter–Lieth diagram")
-        self.play(FadeIn(title), run_time=0.53)
-        self.at("plots monthly temperature")
-        self.play(Create(temp), run_time=0.99)
-        self.at("beside rain")
-        self.play(Create(rain), run_time=1.12)
-        guide = plot.hline(20, color=GREY)
-        unit_pair = VGroup(label("10 °C", 2.55, -1.21, RED, 28),
-                           label("20 mm", 4.98, -1.21, BLUE, 28))
-        self.at("a month reads dry")
-        self.play(Create(guide), FadeIn(unit_pair), run_time=0.77)
-        dry = note("Dry: rain < 2 × temperature", GOLD)
-        # Interpolate exact crossings before filling the dry interval.
-        months = np.arange(1, 13)
-        margin = 2 * TEMPERATURE - RAIN
-        crosses = [i + 1 + margin[i] / (margin[i] - margin[i + 1])
-                   for i in range(11) if margin[i] * margin[i + 1] < 0]
-        xs = np.array([crosses[0], 5, 6, 7, 8, 9, crosses[1]])
-        top = [tuple(plot.pt(x, np.interp(x, months, 2 * TEMPERATURE))[:2]) for x in xs]
-        bottom = [tuple(plot.pt(x, np.interp(x, months, RAIN))[:2]) for x in xs[::-1]]
-        fill = poly(top + bottom, GOLD, 0.55)
-        self.at("falls below twice")
-        self.play(FadeOut(guide), FadeOut(unit_pair), run_time=0.38)
-        self.add(fill)
-        self.bring_to_front(temp, rain)
-        self.play(FadeIn(fill), FadeIn(dry), run_time=1.12)
-        cursor = ValueTracker(crosses[0])
-        sample = plot.dot(cursor.get_value, lambda: np.interp(cursor.get_value(), months, RAIN),
-                          color=BLUE, radius=0.085)
-        self.add(sample)
-        self.play(cursor.animate.set_value(crosses[1]), rate_func=linear, run_time=3.45)
-        self.at("an empirical plant stress")
-        stress = note("Empirical plant-stress marker", GOLD)
-        self.play(swap(dry, stress),
-                  fill.animate.set_fill(opacity=0.32), run_time=1.32)
-        self.at("water balance")
-        self.play(FadeOut(stress), FadeOut(sample), run_time=0.50)
-        self.at("rules sort climates")
-        self.play(FadeOut(VGroup(plot, fill, rain, temp, title)), run_time=0.48)
-        ladder = Ledger([("Arid?", "1", GOLD), ("Temperature class", "2", RED),
-                         ("Subtype rules", "3", TEAL)], top_left=(0.68, 2.54),
-                        title="Köppen–Geiger", row_h=1.00, key_w=4.40, width=5.18, size=31)
-        self.play(FadeIn(ladder), run_time=0.38)
-        for i, (phrase, coords, color) in enumerate([
-            ("aridity then", (-3.83, -1.23, 0.58, 0.65), GOLD),
-            ("temperature class then", (-2.22, -0.13, 0.48, 0.67), RED),
-            ("subtype rules", (-5.25, -1.37, 0.73, 0.66), TEAL),
-        ]):
-            zone = outline(*coords, color, width=3.5, fill=0.25)
-            self.at(phrase)
-            self.play(ladder.reveal(i), Create(zone), run_time=0.63)
-        self.finish()
-
-
-class S04Sdm(SpokenScene):
-    def construct(self):
-        weather = month_plot()
-        old = VGroup(weather, monthly_trace(weather, RAIN, BLUE),
-                     monthly_trace(weather, 2 * TEMPERATURE, RED))
-        plot = niche_plot()
-        dots = VGroup(*[Dot(p(*xy), radius=0.078, color=GREEN) for xy in MAP_POINTS])
-        self.add(frames(), landscape(), old, scope_tag("schematic", size=28, color=TEXT))
-        self.at("species distribution models")
-        self.play(LaggedStart(*[GrowFromCenter(d) for d in dots], lag_ratio=0.21), run_time=1.8)
-        self.at("following hutchinson")
-        self.play(FadeOut(old), run_time=0.44)
-        self.play(Create(plot.axes), run_time=1.90)
-        self.at("become axes of")
-        title = label("Niche space", 3.65, 2.72, TEXT, 35)
-        self.play(FadeIn(plot.xlabel), FadeIn(plot.ylabel), FadeIn(title), run_time=0.74)
-        self.at("a niche is")
-        self.play(LaggedStart(*[
-            TransformFromCopy(dot, Dot(plot.pt(*xy), radius=0.09, color=GREEN))
-            for dot, xy in zip(dots, NICHE_POINTS)
-        ], lag_ratio=0.34), run_time=2.40)
-        self.at("replaces itself without")
-        rule = note("Population replaces itself without immigrants")
-        self.play(FadeIn(rule), run_time=0.68)
-        self.at("the models fit")
-        envelope = occupied_niche(plot)
-        self.play(Create(envelope), FadeOut(rule), run_time=0.84)
-        self.at("species was recorded")
-        self.play(TransformFromCopy(envelope, occupied_map()), run_time=0.62)
-        self.play(FadeIn(terrain_label("Occupied climate", -4.29, -0.30, GREEN, 30)), run_time=0.47)
-        self.finish()
-
-
-def predict_question():
-    card = question_card(QUESTION, **CARD)
-    text = card.question
-    plate = RoundedRectangle(width=text.width + 0.67, height=0.80, corner_radius=0.13,
-                             fill_color="#6E552D", fill_opacity=1,
-                             stroke_color=GOLD, stroke_width=2.6).move_to(text)
-    return plate, card
-
-
-class S05PredictQ(SpokenScene):
-    def construct(self):
-        band = elevation_band(0, BLUE, 8)
-        formula, warming, cooling = ratio_material()
-        name = isotherm_label()
-        self.add(frames(), landscape(), scope_tag("schematic", size=28, color=TEXT))
-        self.at("as climate warms")
-        self.play(Create(band), run_time=1.03)
-        self.at("and isotherm")
-        self.play(FadeIn(name), run_time=0.62)
-        self.at("temperature climbs uphill")
-        direction = arrow((-2.58, 0.35), (-2.00, 0.95), BLUE)
-        self.play(GrowArrow(direction), run_time=1.46)
-        self.at("its speed equals")
-        self.play(FadeIn(formula[0]), run_time=0.68)
-        self.at("divided by cooling")
-        self.play(FadeIn(formula[1]), FadeOut(direction), run_time=1.10)
-        self.at("slope warms 0")
-        self.play(FadeIn(warming, shift=UP * 0.18), run_time=0.82)
-        self.at("and cools 0")
-        self.play(FadeIn(cooling, shift=UP * 0.18), run_time=0.82)
-        self.at("how far uphill")
-        plate, question = predict_question()
-        plate.set_fill("#211B0D")
-        self.play(GrowFromCenter(plate), run_time=0.51)
-        self.play(FadeIn(question, run_time=0.60), plate.animate.set_fill("#6E552D"),
-                  run_time=2.05, rate_func=linear)
-        self.finish()
-
-
-class S06PredictPause(PredictPause):
-    QUESTION = QUESTION
-    CARD = CARD
-    SECONDS = 4.5
-
-    def construct(self):
-        self.add(predict_world(moving=False), *predict_question())
-        self.wait(self.SECONDS)
-
-
-class S07PredictReveal(SpokenScene):
-    def construct(self):
-        world = predict_world()
-        contour = world.contour
-        plate, question = predict_question()
-        self.add(*world, plate, question)
-        self.at("0 .3 divided")
-        self.play(*[FadeOut(item) for item in world.inputs], FadeOut(plate), FadeOut(question), run_time=0.39)
-        division = right(f"{WARMING:g} ÷ {COOLING_PER_100_M:g}", 1.95, TEXT, 41)
-        answer = right(f"= {WARMING / COOLING_PER_100_M:g}", 1.18, BLUE, 40)
-        self.play(FadeIn(division), run_time=0.52)
-        self.at("is 0 .5")
-        self.play(FadeIn(answer), run_time=0.62)
-        self.at("times 100 meters")
-        multiply = right(f"{WARMING / COOLING_PER_100_M:g} × 100 m", 0.24, TEXT, 38)
-        self.play(FadeIn(multiply), run_time=0.80)
-        origin = elevation_band(0, BLUE, 3).set_stroke(opacity=0.48)
-        self.add(origin)
-        self.at("the isotherm climbs")
-        climb = right(f"= {ISOTHERM_SHIFT:g} m / decade", -0.47, BLUE, 39)
-        self.play(Transform(contour, elevation_band(ISOTHERM_SHIFT, BLUE, 8), run_time=2.84),
-                  FadeIn(climb, run_time=0.50))
-        self.at("the measured median")
-        species = elevation_band(0, GREEN, 9)
-        self.play(Create(species), run_time=0.69)
-        self.at("11 meters a decade", lead=0.50)
-        species_rate = right(f"Species: {MEDIAN_SHIFT:g} m / decade", -1.46, GREEN, 32)
-        self.play(Transform(species, elevation_band(MEDIAN_SHIFT, GREEN, 9), run_time=2.42),
-                  FadeIn(species_rate, run_time=0.50))
-        self.at("11 over 50")
-        sx, sy, _ = species.get_end()
-        cx, cy, _ = contour.get_end()
-        brace_x = -1.30
-        brace = line([(sx + 0.07, sy), (brace_x, sy), (brace_x, cy), (cx + 0.07, cy)], GOLD, 4)
-        result = note(f"{MEDIAN_SHIFT:g} / {ISOTHERM_SHIFT:g} = {MEDIAN_SHIFT / ISOTHERM_SHIFT:.0%}", GOLD)
-        self.play(Create(brace), FadeIn(result), run_time=2.54)
-        self.finish()
-
-
-def flow_seeds(start, end):
-    arrows = VGroup(*[
-        Arrow(p(start[0] + dx, start[1]), p(end[0] + dx, end[1]), buff=0,
-              color=GOLD, stroke_width=3, tip_length=0.12)
-        for dx in (-0.17, 0.17)
+    rungs = VGroup(*[
+        Line([x - half, y_bot + i * sp, 0], [x + half, y_bot + i * sp, 0],
+             color=TEXT, stroke_width=4.0)
+        for i in range(4)
     ])
-    seeds = VGroup(*[Dot(radius=0.047, color=YELLOW) for _ in range(5)])
-    a, b = p(*start), p(*end)
-    seeds.clock = 0.0
-
-    def move(mob, dt):
-        mob.clock += dt
-        for i, seed in enumerate(mob):
-            phase = (mob.clock / 1.8 + i / len(mob)) % 1
-            seed.move_to(interpolate(a, b, phase))
-
-    seeds.add_updater(move, call_updater=True)
-    return arrows, seeds
-
-
-def transplant_pin(x, color=GREEN):
-    y = surface(x)
-    return VGroup(Line(p(x, y), p(x, y + 0.40), color=color, stroke_width=5),
-                  Dot(p(x, y + 0.42), color=color, radius=0.103))
-
-
-class S08ControlsNiche(SpokenScene):
-    def construct(self):
-        plot = niche_plot()
-        occupied = occupied_niche(plot)
-        occupied_label = label("Occupied climate", 3.73, 2.78, GREEN, 34)
-        band = occupied_map()
-        self.add(frames(), landscape(), band, plot, occupied, occupied_label,
-                 scope_tag("schematic", size=28, color=TEXT))
-        factor = note("Tolerable conditions")
-        self.at("tolerable conditions")
-        self.play(FadeIn(factor), Indicate(occupied, color=GREEN), run_time=0.87)
-        self.at("neighbors and places")
-        neighbours = note("Neighbours")
-        self.play(swap(factor, neighbours), run_time=0.48)
-        self.at("places reached")
-        reached = note("Places reached")
-        self.play(swap(neighbours, reached), run_time=0.55)
-
-        self.at("immigrants can sustain")
-        arrows, seeds = flow_seeds((-4.76, -1.05), (-3.58, -0.85))
-        self.play(LaggedStart(*[GrowArrow(a) for a in arrows], lag_ratio=0.24),
-                  FadeOut(reached), run_time=1.11)
-        self.add(seeds)
-        patch = outline(-3.56, -0.91, 0.44, 0.32, GOLD, fill=0.30)
-        self.at("sink population")
-        sink_label = label("Sink", -3.46, 0.05, GOLD, 31)
-        self.play(Create(patch), FadeIn(sink_label), run_time=0.64)
-        pulse(patch, base=5, amp=2, speed=2.0)
-        self.at("deaths beat births")
-        deficit = note("Local deaths exceed births", GOLD)
-        self.play(FadeIn(deficit), run_time=0.63)
-        self.at("unreached suitable places")
-        empty = outline(-2.12, 0.73, 0.47, 0.46, GREEN)
-        empty_label = terrain_label("Empty suitable", -2.20, 1.63, GREEN, 30)
-        self.play(Create(empty), FadeIn(empty_label),
-                  FadeOut(deficit), run_time=1.20)
-
-        self.at("models map occupied")
-        self.play(occupied.animate.set_fill(opacity=0.40), run_time=0.93)
-        larger = outline(*plot.pt(0.53, 0.54)[:2], 1.79, 1.44, GREY, width=4)
-        self.at("fundamental niche")
-        larger_label = label("Fundamental niche", 3.68, -1.36, TEXT, 29)
-        self.play(Create(larger), run_time=1.33)
-        self.play(FadeIn(larger_label), run_time=0.56)
-        self.at("persist without competitors")
-        self.play(larger.animate.set_stroke(opacity=0.58), run_time=1.40)
-
-        self.at("transplants inside")
-        # Place all three tests on the same slope, relative to one marked edge.
-        edge = -3.88
-        border = DashedLine(p(edge, -0.78), p(edge, 1.44), color=GREY, dash_length=0.12)
-        # Reset the example before introducing the transplant treatment.
-        self.play(FadeOut(VGroup(band, patch, empty, arrows, seeds, sink_label, empty_label)),
-                  Create(border), run_time=0.52)
-        loc = [-5.34, edge, -2.60]
-        pins = [transplant_pin(x) for x in loc]
-        tags = [label(s, x, 2.27, TEXT, 30) for s, x in
-                zip(("Inside", "Edge", "Beyond"), (-5.35, -3.82, -1.93))]
-        self.play(FadeIn(pins[0], shift=DOWN * 0.35), FadeIn(tags[0]), run_time=0.46)
-        self.at("at and beyond")
-        self.play(FadeIn(pins[1], shift=DOWN * 0.35), FadeIn(tags[1]), run_time=0.47)
-        self.play(FadeIn(pins[2], shift=DOWN * 0.35), FadeIn(tags[2]), run_time=0.56)
-        self.at("plantings fail")
-        self.play(FadeOut(pins[2]), run_time=0.50)
-        self.at("conditions there")
-        self.play(FadeIn(note("If only beyond fails: conditions", GOLD)), run_time=0.58)
-        self.finish()
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
+    gold = Line([x - half * 0.85, y_bot + level_index * sp, 0],
+                [x + half * 0.85, y_bot + level_index * sp, 0],
+                color=GOLD, stroke_width=4.5)
+    hexm = hex_mascot(0.38)
+    hexm.move_to([x, y_bot + level_index * sp + hexm.height / 2 + 0.03, 0])
+    hexm.layout_ok = True
+    gold.layout_ok = True
+    label = T(LEVEL_NAMES[level_index], size=32, color=GOLD, weight=BOLD)
+    label.move_to([x + half + 0.16, 2.55, 0], aligned_edge=LEFT)
+    g = VGroup(rails, rungs, gold, hexm, label)
+    g.x_lad = x
+    g.y_bot = y_bot
+    g.sp = sp
+    g.half = half
+    g.gold = gold
+    g.hex = hexm
+    g.label = label
+    g.level_index = level_index
+    return g
 
 
-def thermometer(x, y, height, fraction, color):
-    shell = Line(p(x, y), p(x, y + height), color=GREY, stroke_width=10)
-    column = Line(p(x, y), p(x, y + height * fraction), color=color, stroke_width=6)
-    bulb = Dot(p(x, y), radius=0.12, color=color)
-    return VGroup(shell, column, bulb)
+def level_badge(level_index):
+    """Consistent corner level badge used by every spoken scene after title/pause."""
+    return _badge_geometry(level_index)
 
 
-def tracks():
-    observed = VGroup(label("Observed", 3.3, 1.55, TEXT, 32),
-                      Line(p(1.25, 1.15), p(5.42, 1.15), color=GREY, stroke_width=6))
-    projected = VGroup(label("Scenario projection", 3.3, -0.45, TEAL, 32),
-                       DashedLine(p(1.25, -0.91), p(5.42, -0.91), color=TEAL,
-                                  dash_length=0.15, stroke_width=6))
-    return observed, projected
+def hop_badge(scene, badge, new_level, run_time=0.6):
+    """Hex hops up one rung in a short arc, gold moves up, level name swaps, subtle pop once."""
+    old_idx = badge.level_index
+    target_y = badge.y_bot + new_level * badge.sp
+    new_stand = np.array([badge.x_lad, target_y + badge.hex.height / 2 + 0.03, 0])
+    new_label = T(LEVEL_NAMES[new_level], size=32, color=GOLD, weight=BOLD)
+    new_label.move_to(badge.label.get_left(), aligned_edge=LEFT)
+    badge.level_index = new_level
+    scene.play(
+        badge.hex.animate(path_arc=-0.9).move_to(new_stand),
+        badge.gold.animate.move_to([badge.x_lad, target_y, 0]),
+        swap(badge.label, new_label, run_time=run_time),
+        run_time=run_time,
+        rate_func=smooth,
+    )
+    badge.label = new_label
+    badge.submobjects[4] = new_label
+    scene.play(badge.hex.animate.scale(1.25), rate_func=there_and_back, run_time=0.22)
 
 
-# An invented continent for the schematic tiles; no real region is implied.
-COAST = [(-5.92, 1.34), (-5.65, 2.28), (-4.53, 2.62), (-4.13, 2.36), (-3.53, 2.68),
-         (-2.51, 2.39), (-2.14, 1.92), (-1.06, 1.60), (-1.31, 1.08), (-2.30, 0.80),
-         (-2.63, 0.11), (-2.96, -0.07), (-3.16, -1.17), (-3.85, -1.92),
-         (-4.28, -1.50), (-4.56, -0.71), (-4.43, -0.19), (-5.07, 0.12), (-5.46, 0.77)]
+def slope_profile(u):
+    """Normalized mountain cross-section height h in [0, 1] for u in [0, 1].
+    Rolling foothills on the left rising smoothly into a clear rounded mountain peak.
+    """
+    hill1 = 0.20 * np.exp(-((u - 0.16) / 0.14) ** 2)
+    hill2 = 0.13 * np.exp(-((u - 0.36) / 0.11) ** 2)
+    peak = 0.88 * np.exp(-((u - 0.72) / 0.25) ** 2)
+    shoulder = 0.26 * np.exp(-((u - 0.96) / 0.16) ** 2)
+    return float(np.clip(0.06 + hill1 + hill2 + peak + shoulder, 0.0, 0.96))
 
 
-def coast_contains(x, y):
-    intersections = []
-    for (ax, ay), (bx, by) in zip(COAST, COAST[1:] + COAST[:1]):
-        if (ay > y) != (by > y):
-            intersections.append(ax + (y - ay) * (bx - ax) / (by - ay))
-    return sum(v > x for v in intersections) % 2
+def build_mountain(x0=-5.9, x1=5.9, y0=-2.65, height=4.4, n_pts=90, fill_opacity=0.22,
+                   stroke_color=GRAY, stroke_width=3.5):
+    """Build the schematic mountain cross-section polygon and helper mapping."""
+    us = np.linspace(0.0, 1.0, n_pts)
+    top_pts = [[x0 + u * (x1 - x0), y0 + slope_profile(u) * height, 0] for u in us]
+    poly_pts = [[x0, y0, 0]] + top_pts + [[x1, y0, 0]]
+    poly = Polygon(*poly_pts, stroke_color=stroke_color, stroke_width=stroke_width,
+                   fill_color=GRAY, fill_opacity=fill_opacity)
+    base = Line([x0, y0, 0], [x1, y0, 0], color=stroke_color, stroke_width=2.5)
+    g = VGroup(poly, base)
+    g.x0, g.x1, g.y0, g.height = x0, x1, y0, height
+    g.poly = poly
+
+    def surf_y(x):
+        u = np.clip((x - x0) / (x1 - x0), 0.0, 1.0)
+        return y0 + slope_profile(u) * height
+
+    def band_poly(f_lo, f_hi, color=TEAL, opacity=0.42, stroke=TEAL, sw=2.0):
+        """Return a polygon hugging the mountain surface between relative heights f_lo and f_hi."""
+        y_lo = y0 + f_lo * height
+        y_hi = y0 + f_hi * height
+        xs = np.linspace(x0, x1, 140)
+        # Keep segment on the main mountain slope (u >= 0.35) where the elevation band crosses
+        upper, lower = [], []
+        for x in xs:
+            sy = surf_y(x)
+            if y_lo <= sy <= y_hi:
+                upper.append([x, sy, 0])
+                lower.append([x, max(y0, sy - 0.30 * (height / 4.0)), 0])
+        if len(upper) < 2:
+            # fallback horizontal strip inside mountain
+            return VGroup()
+        pts = upper + list(reversed(lower))
+        p = Polygon(*pts, fill_color=color, fill_opacity=opacity, stroke_color=stroke, stroke_width=sw)
+        return p
+
+    def iso_segment(f_h):
+        """Horizontal endpoints across the mountain interior at relative height f_h."""
+        yt = y0 + f_h * height
+        xs = np.linspace(x0, x1, 300)
+        inside = [x for x in xs if surf_y(x) >= yt]
+        if len(inside) < 2:
+            return np.array([x0, yt, 0]), np.array([x1, yt, 0])
+        return np.array([inside[0], yt, 0]), np.array([inside[-1], yt, 0])
+
+    g.surf_y = surf_y
+    g.band_poly = band_poly
+    g.iso_segment = iso_segment
+    return g
 
 
-def map_cells(spacing, confidence=False, epoch=0.0):
-    cells = VGroup()
-    for x in np.arange(-5.98 + spacing / 2, -0.92, spacing):
-        for y in np.arange(-2.02 + spacing / 2, 2.74, spacing):
-            if not coast_contains(x, y):
-                continue
-            color = (BLUE if y > 1.55 + epoch + 0.32 * np.sin(x * 1.9) else
-                     GOLD if abs(x + 3.25) < 0.85 and y > -0.40 else GREEN)
-            opacity = (0.52 + 0.37 * (np.sin(x * 5 + y * 4) + 1) / 2) if confidence else 0.9
-            r = spacing * 0.46
-            cells.add(poly([(x-r, y-r), (x+r, y-r), (x+r, y+r), (x-r, y+r)], color, opacity))
+def make_pin(pos, color=TEAL, scale=1.0):
+    """Crisp map pin: circle head + tapered tip pointing to `pos`."""
+    tip = np.array(pos, dtype=float)
+    r = 0.13 * scale
+    stem = Polygon(
+        tip,
+        tip + np.array([-r * 0.72, r * 1.45, 0]),
+        tip + np.array([r * 0.72, r * 1.45, 0]),
+        fill_color=color, fill_opacity=0.95, stroke_color=TEXT, stroke_width=1.4,
+    )
+    head = Circle(radius=r, fill_color=color, fill_opacity=1.0,
+                  stroke_color=TEXT, stroke_width=1.6).move_to(tip + UP * (r * 1.85))
+    inner = Dot(head.get_center(), radius=r * 0.36, color=BG)
+    g = VGroup(stem, head, inner)
+    g.tip = tip
+    g.head = head
+    return g
+
+
+def smooth_envelope(points, pad=0.22, color=TEAL, fill_opacity=0.18, stroke_width=3.2, dashed=False):
+    """Smooth closed curve around a list of 2D/3D points."""
+    pts = np.array([p[:2] for p in points], dtype=float)
+    c = pts.mean(axis=0)
+    angles = np.linspace(0, TAU, 48, endpoint=False)
+    # Directional max projection + smooth pad
+    radii = []
+    for a in angles:
+        d = np.array([np.cos(a), np.sin(a)])
+        proj = np.max((pts - c) @ d)
+        radii.append(max(proj + pad, pad))
+    # Smooth radii with small circular kernel
+    r_arr = np.array(radii)
+    k = np.array([0.15, 0.2, 0.3, 0.2, 0.15])
+    r_sm = np.convolve(np.concatenate([r_arr[-2:], r_arr, r_arr[:2]]), k, mode="valid")
+    curve_pts = [np.array([c[0] + r * np.cos(a), c[1] + r * np.sin(a), 0]) for r, a in zip(r_sm, angles)]
+    if dashed:
+        poly = Polygon(*curve_pts, stroke_color=color, stroke_width=stroke_width, fill_color=color,
+                       fill_opacity=fill_opacity)
+        return DashedVMobject(poly, num_dashes=28, dashed_ratio=0.55)
+    poly = Polygon(*curve_pts, stroke_color=color, stroke_width=stroke_width, fill_color=color,
+                   fill_opacity=fill_opacity)
+    poly.make_smooth()
+    return poly
+
+
+def make_grid_cells(mtn, nx=10, ny=7):
+    """Build grid cells clipped inside the mountain silhouette, with computed (T, R) coords."""
+    rng = np.random.default_rng(19)
+    cw = (mtn.x1 - mtn.x0) / nx
+    ch = mtn.height / ny
+    cells = []
+    for ix in range(nx):
+        for iy in range(ny):
+            cx = mtn.x0 + (ix + 0.5) * cw
+            cy = mtn.y0 + (iy + 0.5) * ch
+            if cy <= mtn.surf_y(cx) - 0.05:
+                elev = (cy - mtn.y0) / mtn.height  # 0..1
+                # Temperature falls linearly with elevation (lapse rate); rainfall varies modestly
+                temp = 0.88 - 0.72 * elev + float(rng.uniform(-0.04, 0.04))
+                rain = 0.50 + 0.16 * (elev - 0.45) + float(rng.uniform(-0.11, 0.11))
+                sq = Rectangle(width=cw - 0.03, height=ch - 0.03,
+                               stroke_color=GRAY, stroke_width=1.2,
+                               fill_color=GRAY, fill_opacity=0.14).move_to([cx, cy, 0])
+                cells.append((sq, elev, temp, rain))
     return cells
 
 
-def continent():
-    water = poly([(-6.25, -2.29), (-0.42, -2.29), (-0.42, 3.04), (-6.25, 3.04)], "#1A303D")
-    land = poly(COAST, "#3D5F5C", 1, 2.5)
-    return VGroup(water, land)
+def in_envelope_fn(t, r):
+    """Analytic schematic envelope matching the mid-slope sighting cluster."""
+    # Center near (T=0.50, R=0.52) corresponding to mid-slope elev ~0.50
+    return ((t - 0.50) / 0.145) ** 2 + ((r - 0.52) / 0.22) ** 2 <= 1.0
 
 
-class S09ControlsClimate(SpokenScene):
+def build_zoomed_slope(x0=-5.9, x1=-0.25, y0=-2.6, height=4.4, with_scale=True):
+    """Zoomed-in right-facing mountain slope for velocity / predict / reveal / controls scenes."""
+    us = np.linspace(0.0, 1.0, 60)
+    # Smooth rising slope from left-bottom to right-top (clear vertical room for meter scale)
+    ys = y0 + (0.06 + 0.88 * (us ** 0.92)) * height
+    pts = [[x0, y0, 0]] + [[x0 + u * (x1 - x0), y, 0] for u, y in zip(us, ys)] + [[x1, y0, 0]]
+    poly = Polygon(*pts, fill_color=GRAY, fill_opacity=0.20, stroke_color=GRAY, stroke_width=3.5)
+    base = Line([x0, y0, 0], [x1, y0, 0], color=GRAY, stroke_width=2.5)
+    g = VGroup(poly, base)
+    g.x0, g.x1, g.y0, g.height = x0, x1, y0, height
+
+    def surf_y(x):
+        u = float(np.clip((x - x0) / (x1 - x0), 0.0, 1.0))
+        return y0 + (0.06 + 0.88 * (u ** 0.92)) * height
+
+    def x_at_y(y):
+        fy = (y - y0) / height
+        u = float(np.clip((max(fy - 0.06, 0.0) / 0.88) ** (1.0 / 0.92), 0.0, 1.0))
+        return x0 + u * (x1 - x0)
+
+    g.surf_y = surf_y
+    g.x_at_y = x_at_y
+
+    # Meter scale coordinates: 0 m -> y_zero, +60 m -> y_top60
+    g.y_zero = y0 + 0.34 * height
+    g.y_top60 = y0 + 0.88 * height
+
+    def m_to_y(m):
+        return g.y_zero + (m / 60.0) * (g.y_top60 - g.y_zero)
+
+    g.m_to_y = m_to_y
+
+    if with_scale:
+        sx = x1 + 0.16
+        axis = Line([sx, g.y_zero, 0], [sx, g.y_top60, 0], color=TEXT, stroke_width=2.8)
+        ticks = VGroup()
+        labels = VGroup()
+        for m in (0, 10, 20, 30, 40, 50, 60):
+            yy = m_to_y(m)
+            ln = 0.14 if m % 20 == 0 else 0.09
+            ticks.add(Line([sx - ln * 0.4, yy, 0], [sx + ln, yy, 0], color=TEXT, stroke_width=2.2))
+            if m in (0, 20, 40, 60):
+                txt = "0 m" if m == 0 else f"+{m} m"
+                labels.add(M(txt, size=22, color=TEXT).next_to([sx + ln, yy, 0], RIGHT, buff=0.10))
+        scale_grp = VGroup(axis, ticks, labels)
+        g.scale_grp = scale_grp
+        g.scale_x = sx
+        g.add(scale_grp)
+    return g
+
+
+def make_species_band(slope, m_lo, m_hi, color=TEAL, opacity=0.45):
+    """Band lying cleanly on the zoomed slope surface from meter height m_lo to m_hi."""
+    y_lo = slope.m_to_y(m_lo)
+    y_hi = slope.m_to_y(m_hi)
+    xs = np.linspace(slope.x_at_y(y_lo), slope.x_at_y(y_hi), 28)
+    upper = [[x, slope.surf_y(x), 0] for x in xs]
+    lower = [[x, max(slope.y0, slope.surf_y(x) - 0.34), 0] for x in reversed(xs)]
+    return Polygon(*(upper + lower), fill_color=color, fill_opacity=opacity,
+                   stroke_color=color, stroke_width=2.2)
+
+
+# ------------------------------------------------------------------ S00 HOOK
+class S00G7Hook(SpokenScene):
     def construct(self):
-        world = landscape()
-        self.add(frames(), world, scope_tag("schematic", size=28, color=TEXT))
-        open_station = thermometer(-3.60, -0.53, 2.18, 0.81, RED)
-        logger = thermometer(-5.53, -1.76, 0.86, 0.60, BLUE)
-        self.at("open weather stations")
-        self.play(GrowFromEdge(open_station, DOWN), run_time=1.0)
-        self.at("miss forest shade")
-        self.play(GrowFromEdge(logger, DOWN), run_time=0.76)
-        station_label = terrain_label("Open station", -3.50, 2.65, TEXT, 30)
-        logger_label = terrain_label("Understory", -5.12, -0.45, BLUE, 31)
-        self.play(FadeIn(station_label), FadeIn(logger_label), run_time=0.56)
+        mtn = build_mountain(x0=-6.1, x1=6.1, y0=-2.65, height=4.55)
+        self.play(FadeIn(mtn), run_time=0.7)
 
-        self.at("2019 dafran")
-        cite = right("De Frenne et al. · 2019")
-        self.play(FadeIn(cite), run_time=0.64)
-        compare = VGroup(thermometer(2.18, -0.94, 3.04, 0.81, RED),
-                         thermometer(4.47, -0.94, 3.04, 0.81, BLUE))
-        self.at("found understories")
-        self.play(TransformFromCopy(open_station, compare[0]),
-                  TransformFromCopy(logger, compare[1]), run_time=1.18)
-        cool = thermometer(4.47, -0.94, 3.04, 0.81 + UNDERSTORY_OFFSET / 15, BLUE)
-        self.at("averaged about")
-        result = right(f"−{abs(UNDERSTORY_OFFSET):g} °C on average", -1.70, BLUE, 36)
-        self.play(Transform(compare[1], cool), FadeIn(result), run_time=0.80)
-        self.at("maximum temperature")
-        maximum = note("Difference in maximum temperature")
-        self.play(FadeIn(maximum), run_time=0.50)
+        # Five TEAL map pins on cool mid-slope (consistent positions used later in S02, S03)
+        pin_us = [0.47, 0.52, 0.57, 0.62, 0.67]
+        pins = VGroup()
+        for u in pin_us:
+            px = mtn.x0 + u * (mtn.x1 - mtn.x0)
+            py = mtn.surf_y(px)
+            pins.add(make_pin([px, py, 0], color=TEAL, scale=1.05))
 
-        self.at("fire soils and")
-        self.play(FadeOut(VGroup(station_label, logger_label, cite, result, maximum)),
-                  FadeOut(VGroup(open_station, logger, *compare)), run_time=0.42)
-        flame = poly([(-4.12, -0.86), (-4.24, -0.30), (-4.02, -0.51),
-                      (-3.89, 0.12), (-3.74, -0.30), (-3.61, -0.52),
-                      (-3.63, -0.82), (-3.88, -1.03)], RED)
-        soil = line([(-3.52, -1.95), (-2.68, -1.65), (-1.91, -0.90)], GOLD, 5)
-        self.play(GrowFromEdge(flame, DOWN), Create(soil), run_time=0.72)
-        self.at("forest loss also")
-        self.play(FadeOut(world.grove[1]), FadeOut(world.grove[2]),
-                  FadeOut(world.grove[4]), run_time=1.25)
-        self.at("reshape vegetation")
-        habitat = note("Fire, soils and forest loss", GOLD)
-        self.play(FadeOut(flame), FadeIn(habitat), run_time=0.73)
-        self.at("models report confidence")
-        confidence = label("Confidence", 2.50, 2.50, TEXT, 30)
-        tiles = VGroup(*[poly([(x, 2.23), (x + 0.54, 2.23), (x + 0.54, 2.76), (x, 2.76)],
-                              TEXT, opacity) for x, opacity in [(3.85, 0.34), (4.51, 0.61), (5.17, 0.94)]])
-        self.play(FadeIn(confidence), LaggedStart(*[FadeIn(t) for t in tiles], lag_ratio=0.2),
-                  FadeOut(habitat), run_time=0.83)
-        self.at("keep projections apart")
-        observed, projected = tracks()
-        self.play(Create(projected[1]), FadeIn(projected[0]), run_time=0.61)
-        self.at("from observations")
-        self.play(Create(observed[1]), FadeIn(observed[0]), run_time=0.66)
+        plant_lbl = T("wild plant", size=30, color=TEAL, weight=BOLD).move_to([-1.2, 2.55, 0])
+        cool_lbl = T("cool slopes", size=28, color=TEXT).next_to(plant_lbl, DOWN, buff=0.16)
+        cool_line = Line(
+            [mtn.x0 + 0.45 * (mtn.x1 - mtn.x0), mtn.y0 + 0.42 * mtn.height, 0],
+            [mtn.x0 + 0.90 * (mtn.x1 - mtn.x0), mtn.y0 + 0.42 * mtn.height, 0],
+            color=TEAL, stroke_width=2.5,
+        )
+        cool_line.set_opacity(0.6)
+
+        self.play(
+            LaggedStart(*[FadeIn(p, shift=DOWN * 0.25) for p in pins], lag_ratio=0.16),
+            FadeIn(plant_lbl),
+            run_time=1.3,
+        )
+        self.at("cool slopes")
+        self.play(FadeIn(cool_lbl), Create(cool_line), run_time=0.8)
+
+        # Wait until "how" -> prepare warming question visual
+        self.at("as climate warms")
+        # Subtle CORAL heat-shimmer lines rising strictly above the lowland valley terrain
+        warm_t = ValueTracker(0.0)
+        shimmer_us = [0.06, 0.13, 0.20, 0.27, 0.34]
+
+        def make_shimmer():
+            t = warm_t.get_value()
+            grp = VGroup()
+            for i, u in enumerate(shimmer_us):
+                base_x = mtn.x0 + u * (mtn.x1 - mtn.x0)
+                base_y = mtn.surf_y(base_x) + 0.10 + 0.28 * t
+                h = 1.05 + 0.18 * (i % 2)
+                ys = np.linspace(base_y, base_y + h, 18)
+                pts = [
+                    [base_x + 0.085 * np.sin((y - base_y) * 6.5 - t * 8.0 + i * 1.1), y, 0]
+                    for y in ys
+                ]
+                ln = VMobject(stroke_color=CORAL, stroke_width=3.2, stroke_opacity=0.65 - 0.06 * i)
+                ln.set_points_smoothly(pts)
+                ln.set_cap_style(CapStyleType.ROUND)
+                ln.set_z_index(-1)
+                grp.add(ln)
+            return grp
+
+        shimmer = always_redraw(make_shimmer)
+        self.add(shimmer)
+
+        # '?' chip positioned in open air above middle of slope (valley to peak), clear of outlines
+        q_chip = boxed_label("?", color=GOLD, size=46, box=(0.90, 0.90), corner_radius=0.2)
+        q_chip.move_to([-0.55, 0.65, 0])
+        self.play(
+            warm_t.animate.set_value(1.0),
+            FadeIn(q_chip, scale=0.8),
+            run_time=1.4,
+            rate_func=smooth,
+        )
+        self.add(scope_tag("schematic", size=22, color=TEXT))
         self.finish()
 
 
-def class_change_chart():
-    return Plot(box=(1.15, 5.95, -1.32, 2.00), xr=(0, 3), yr=(0, 15),
-                yticks=[(0, "0"), (5, "5"), (10, "10"), (15, "15%")],
-                size=28, color="#A9B5C3")
+# ------------------------------------------------------------------ S01 TITLE
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "Species Distribution and Climate Modeling"
 
 
-def vertical_bar(plot, x, percent, color):
-    a, b = plot.pt(x - 0.25, 0), plot.pt(x + 0.25, percent)
-    return poly([(a[0], a[1]), (b[0], a[1]), (b[0], b[1]), (a[0], b[1])], color, 0.83)
-
-
-def climate_scan(color=GREY):
-    # A reading cursor for the map, separate from the cells whose classes change.
-    return poly([(-6.06, -1.08), (-5.28, -1.08), (-5.28, 2.76),
-                 (-6.06, 2.76)], color, 0.39)
-
-
-class S10Unlocked1(SpokenScene):
+# ------------------------------------------------------------------ S02 RECIPE
+class S02G7Recipe(SpokenScene):
     def construct(self):
-        map_base = continent()
-        cells = map_cells(0.58)
-        self.add(frames(), map_base, scope_tag("schematic map", size=28, color=TEXT))
-        self.at("2018 and 2023")
-        cite = right("Beck et al. · 2018, 2023", 2.70)
-        self.play(FadeIn(cite), FadeIn(cells), run_time=1.65)
-        self.at("colleagues mapped")
-        detail = map_cells(0.30)
-        self.play(FadeOut(cells), FadeIn(detail), run_time=2.08)
-        self.at("about 1 km")
-        grid = note("Köppen–Geiger grid · about 1 km")
-        self.play(FadeIn(grid), run_time=0.67)
-        self.at("with confidence levels")
-        shaded = map_cells(0.30, confidence=True)
-        self.play(Transform(detail, shaded), run_time=1.28)
-        conf = label("Confidence\nshading", -1.84, -1.53, TEXT, 28, width=2.60)
-        self.play(FadeIn(conf), run_time=0.40)
+        badge = level_badge(0)
+        self.add(badge)
 
-        plot = class_change_chart()
-        heading = right("Land changing major class", 2.63, TEXT, 32)
-        self.play(swap(cite, heading), FadeIn(plot), run_time=0.66)
-        observed = vertical_bar(plot, 0.57, 5, GREY)
-        obs = label("Observed", 2.05, -1.83, TEXT, 28)
-        val = label("~5%", 2.05, 0.19, TEXT, 32)
-        self.at("about 5")
-        self.play(GrowFromEdge(observed, DOWN), FadeIn(obs), FadeIn(val), run_time=0.70)
-        self.at("between 1901")
-        start = label("1901–1930", -4.42, -2.96, TEXT, 31)
-        first_epoch = map_cells(0.30, confidence=True, epoch=-0.23)
-        self.play(swap(grid, start), Transform(detail, first_epoch), run_time=0.82)
-        time_span = arrow((-2.98, -2.96), (0.95, -2.96), GREY)
-        self.play(GrowArrow(time_span), run_time=1.28, rate_func=linear)
-        self.at("and 1991")
-        observed_period = label("1991–2020", 2.33, -2.96, TEXT, 31)
-        second_epoch = map_cells(0.30, confidence=True)
-        sweep = climate_scan()
-        self.add(sweep)
-        self.play(FadeIn(observed_period), Transform(detail, second_epoch),
-                  sweep.animate.shift(RIGHT * 4.66), run_time=3.34, rate_func=linear)
-        self.remove(sweep)
+        # Split layout: mountain map on left, climate recipe card on right
+        mtn = build_mountain(x0=-6.15, x1=-0.55, y0=-2.55, height=3.6)
+        pin_us = [0.47, 0.52, 0.57, 0.62, 0.67]
+        pins = VGroup(*[
+            make_pin([mtn.x0 + u * (mtn.x1 - mtn.x0), mtn.surf_y(mtn.x0 + u * (mtn.x1 - mtn.x0)), 0],
+                     color=TEAL, scale=0.8)
+            for u in pin_us
+        ])
+        self.add(mtn, pins)
 
-        self.at("by 2071")
-        projected_period = note("Projection for 2071–2099", TEAL)
-        future = map_cells(0.30, confidence=True, epoch=0.25)
-        self.play(FadeOut(VGroup(start, time_span, observed_period)), run_time=0.40)
-        sweep = climate_scan(TEAL)
-        self.add(sweep)
-        self.play(FadeIn(projected_period), Transform(detail, future),
-                  sweep.animate.shift(RIGHT * 4.66), run_time=2.30, rate_func=linear)
-        self.remove(sweep)
-        self.at("scenarios project")
-        low, high = [vertical_bar(plot, x, value, TEAL) for x, value in [(1.61, 5), (2.57, 13)]]
-        options = VGroup(label("Low", 3.72, -1.69, TEAL, 29),
-                         label("High", 5.25, -1.69, TEAL, 29),
-                         label("Emissions", 4.49, -2.16, TEXT, 28))
-        self.play(LaggedStart(GrowFromEdge(low, DOWN), GrowFromEdge(high, DOWN), lag_ratio=0.42),
-                  FadeIn(options), run_time=0.82)
-        self.at("5 to 13")
-        self.play(FadeIn(label("5%", 3.72, 0.19, TEAL, 32)),
-                  FadeIn(label("13%", 5.25, 1.95, TEAL, 32)), run_time=0.62)
-        self.at("a class change")
-        self.play(swap(projected_period, note("Climate class change ≠ biome change", GOLD)),
-                  run_time=0.84)
+        # Climate recipe card on the right
+        card_box = RoundedRectangle(corner_radius=0.2, width=5.65, height=4.85,
+                                    stroke_color=TEXT, stroke_width=2.5,
+                                    fill_color=BG, fill_opacity=0.92).move_to([3.25, -0.15, 0])
+        card_title = T("climate recipe", size=32, color=TEXT, weight=BOLD).move_to([3.25, 1.85, 0])
+        card_sub = T("30-year average", size=24, color=TEAL).move_to([3.25, 1.32, 0])
+        sdm_lbl = T("SDM = species distribution modeling", size=24, color=TEXT).move_to([2.45, 2.85, 0])
+
+        self.play(FadeIn(card_box), FadeIn(card_title), run_time=0.7)
+        self.at("sdm")
+        self.play(FadeIn(sdm_lbl), run_time=0.6)
+
+        # 30 seeded yearly ticks for warmth (CORAL) and rain (BLUE)
+        self.at("uses")
+        rng = np.random.default_rng(7)
+        warmth_vals = rng.normal(0.50, 0.08, 30)
+        rain_vals = rng.normal(0.52, 0.09, 30)
+        # Inject one extreme spike on year index 21
+        warmth_vals[21] = 0.94
+        rain_vals[21] = 0.10
+
+        x_left, x_right = 1.65, 5.65
+        w_y, r_y = 0.25, -1.15
+        w_lbl = T("warmth", size=26, color=CORAL, weight=BOLD).move_to([1.05, w_y, 0], aligned_edge=LEFT)
+        w_lbl.shift(LEFT * 0.25)
+        r_lbl = T("rain", size=26, color=BLUE, weight=BOLD).move_to([1.05, r_y, 0], aligned_edge=LEFT)
+        r_lbl.shift(LEFT * 0.25)
+        self.play(FadeIn(w_lbl), FadeIn(r_lbl), FadeIn(card_sub), run_time=0.6)
+
+        w_ticks = VGroup()
+        r_ticks = VGroup()
+        for i in range(30):
+            wx = x_left + 0.45 + warmth_vals[i] * (x_right - x_left - 0.55)
+            rx = x_left + 0.45 + rain_vals[i] * (x_right - x_left - 0.55)
+            w_ticks.add(Line([wx, w_y - 0.30, 0], [wx, w_y + 0.30, 0], color=CORAL, stroke_width=2.6))
+            r_ticks.add(Line([rx, r_y - 0.30, 0], [rx, r_y + 0.30, 0], color=BLUE, stroke_width=2.6))
+
+        self.play(
+            LaggedStart(*[FadeIn(t) for t in w_ticks], lag_ratio=0.04),
+            LaggedStart(*[FadeIn(t) for t in r_ticks], lag_ratio=0.04),
+            run_time=1.8,
+        )
+
+        # Highlight one strange year spike
+        self.at("one strange year")
+        spike_lbl = T("one strange year", size=24, color=GOLD).move_to([3.55, -2.02, 0])
+        self.play(
+            w_ticks[21].animate.set_color(GOLD).scale(1.6),
+            r_ticks[21].animate.set_color(GOLD).scale(1.6),
+            FadeIn(spike_lbl),
+            run_time=0.7,
+        )
+        self.wait(0.6)
+
+        # Compress ticks into two clean 30-year range bands
+        w_band = RoundedRectangle(corner_radius=0.10, width=1.15, height=0.52,
+                                  fill_color=CORAL, fill_opacity=0.45,
+                                  stroke_color=CORAL, stroke_width=3).move_to([3.95, w_y, 0])
+        r_band = RoundedRectangle(corner_radius=0.10, width=1.25, height=0.52,
+                                  fill_color=BLUE, fill_opacity=0.45,
+                                  stroke_color=BLUE, stroke_width=3).move_to([4.05, r_y, 0])
+        self.play(
+            FadeOut(spike_lbl),
+            ReplacementTransform(w_ticks, w_band),
+            ReplacementTransform(r_ticks, r_band),
+            run_time=1.1,
+        )
+
+        # Scan sweep across mountain map illuminating matching cool slopes in TEAL
+        self.at("highlights")
+        scan_x = ValueTracker(mtn.x0)
+        scanner = always_redraw(lambda: Line(
+            [scan_x.get_value(), mtn.y0, 0],
+            [scan_x.get_value(), mtn.y0 + mtn.height + 0.15, 0],
+            color=TEAL, stroke_width=4,
+        ))
+        match_band = mtn.band_poly(0.42, 0.72, color=TEAL, opacity=0.45, stroke=TEAL, sw=2.2)
+        self.add(scanner)
+        self.play(
+            scan_x.animate.set_value(mtn.x1),
+            FadeIn(match_band),
+            run_time=1.6,
+            rate_func=linear,
+        )
+        self.remove(scanner)
+        self.add(scope_tag("schematic", size=22, color=TEXT))
         self.finish()
 
 
-def arrow(start, end, color):
-    return Arrow(p(*start), p(*end), buff=0, tip_length=0.23,
-                 max_tip_length_to_length_ratio=0.45, color=color, stroke_width=8)
-
-
-def transplant_bars():
-    plot = Plot(box=(0.72, 5.95, -1.98, 1.86), xr=(0, 50), yr=(0, 3))
-    bars = VGroup()
-    for y, value, key, color in [(2.50, 46, "Niche limit", GREEN),
-                                 (1.54, 26, "Dispersal limit", TEAL),
-                                 (0.58, 23, "Sink", GOLD)]:
-        start, end = plot.pt(0, y), plot.pt(value, y)
-        bar = line([(start[0], start[1]), (end[0], end[1])], color, 13)
-        text = label(f"{value}%   {key}", 0, start[1] + 0.36, color, 31)
-        text.align_to(p(0.72, 0), LEFT)
-        bars.add(VGroup(bar, text))
-    return bars
-
-
-class S11Unlocked2(SpokenScene):
+# ------------------------------------------------------------------ S03 ENVELOPE
+class S03HsEnvelope(SpokenScene):
     def construct(self):
-        map_base = continent()
-        map_detail = map_cells(0.30, confidence=True)
-        geography = VGroup(map_base, map_detail)
-        self.add(frames(), geography, scope_tag("schematic", size=28, color=TEXT))
-        self.at("chen thomas and")
-        cite = right("Chen et al. · 2011")
-        self.play(FadeIn(cite), run_time=0.63)
-        self.at("pooled land range shifts")
-        pooled = right("Median range shifts", 1.43, TEXT, 37)
-        self.play(FadeIn(pooled), run_time=0.31)
-        north = arrow((-4.60, -0.21), (-4.60, 2.44), GREEN)
-        north.set_stroke(width=12)
-        self.at("land range shifts")
-        shade = poly([(-6.24, -2.28), (-0.43, -2.28), (-0.43, 3.03), (-6.24, 3.03)], BG, 0.56)
-        self.play(FadeIn(shade), run_time=1.81, rate_func=linear)
-        self.at("median shifts were")
-        self.play(GrowArrow(north), run_time=1.65, rate_func=linear)
-        self.at("kilometers poleward")
-        lat = right("16.9 km / decade poleward", 0.35, GREEN, 32)
-        self.play(FadeIn(lat), run_time=0.59)
+        badge = level_badge(0)
+        self.add(badge)
 
-        self.at("11 meters uphill")
-        slope = landscape()
-        self.play(FadeOut(VGroup(geography, shade, north)), FadeIn(slope), run_time=0.58)
-        uphill = arrow((-4.29, -0.72), (-3.22, -0.03), GREEN)
-        elev = right(f"{MEDIAN_SHIFT:.1f} m / decade uphill", -0.74, GREEN, 32)
-        self.play(GrowArrow(uphill), FadeIn(elev), run_time=0.78)
-        self.at("largest where warming")
-        bigger = arrow((-4.29, -0.72), (-1.98, 1.26), GREEN)
-        heat = elevation_band(50, BLUE, 7)
-        self.play(Transform(uphill, bigger), Create(heat), run_time=1.27)
+        mtn = build_mountain(x0=-6.15, x1=-0.55, y0=-2.55, height=3.6)
+        pin_us = [0.47, 0.52, 0.57, 0.62, 0.67]
+        pins = VGroup(*[
+            make_pin([mtn.x0 + u * (mtn.x1 - mtn.x0), mtn.surf_y(mtn.x0 + u * (mtn.x1 - mtn.x0)), 0],
+                     color=TEAL, scale=0.8)
+            for u in pin_us
+        ])
+        self.add(mtn, pins)
 
-        self.at("in 2014 hargreaves")
-        trial_cite = right("Hargreaves et al. · 2014", 2.68, TEXT, 33)
-        self.play(FadeOut(VGroup(pooled, lat, elev, uphill, heat)),
-                  swap(cite, trial_cite), run_time=0.78)
-        self.at("reviewed 111 transplant")
-        trials = right("111 transplant tests", 2.02, TEXT, 32)
-        pins = VGroup(*[transplant_pin(x) for x in [-5.34, -3.88, -2.60]])
-        self.play(FadeIn(trials), LaggedStart(*[FadeIn(pin, shift=DOWN * 0.42) for pin in pins], lag_ratio=.44),
-                  run_time=2.30)
-        self.at("beyond range edges")
-        boundary = DashedLine(p(-3.69, -0.84), p(-3.69, 1.16), color=GREY, dash_length=0.12)
-        self.play(Create(boundary), run_time=0.71)
+        # Right plot (no diagonal dryness line)
+        P = Plot(box=(0.95, 5.95, -2.15, 2.25), xr=(0, 1), yr=(0, 1),
+                 xticks=(), yticks=(), xlabel="", ylabel="", color=TEXT, stroke=3)
+        xl = T("temperature", size=26, color=CORAL, weight=BOLD).next_to(P.axes[0], DOWN, buff=0.22)
+        yl = T("rainfall", size=26, color=BLUE, weight=BOLD).next_to(P.axes[1], UP, buff=0.16).align_to(P.axes[1], LEFT)
+        stag = scope_tag("schematic", size=22, color=TEXT)
 
-        bars = transplant_bars()
-        self.at("only 46 percent")
-        self.play(Create(bars[0][0]), FadeIn(bars[0][1]), run_time=1.42)
-        self.at("at a niche limit")
-        self.play(FadeOut(pins[2]), run_time=0.63)
-        self.at("pointed to dispersal")
-        self.play(Create(bars[1][0]), FadeIn(bars[1][1]), FadeIn(pins[2]), run_time=0.61)
-        self.at("or sinks", lead=0.45)
-        self.play(Create(bars[2][0]), FadeIn(bars[2][1]),
-                  FadeIn(note("Shares do not add to 100%")), run_time=0.35)
+        # Hop badge on first spoken words
+        self.at("to build it")
+        hop_badge(self, badge, 1, run_time=0.6)
+
+        self.play(Create(P.axes), FadeIn(xl), FadeIn(yl), FadeIn(stag), run_time=0.9)
+
+        # 5 computed (temp, rain) pairs from the 5 pins
+        coords = [(0.56, 0.43), (0.50, 0.58), (0.46, 0.49), (0.54, 0.62), (0.42, 0.54)]
+        plot_dots = VGroup()
+        for t_v, r_v in coords:
+            plot_dots.add(Dot(P.pt(t_v, r_v), radius=0.11, color=TEAL, stroke_color=TEXT, stroke_width=1.8))
+
+        self.at("match")
+        # Each pin sends a dot flying to its (temperature, rainfall) coordinate on the plot
+        for p, pd in zip(pins, plot_dots):
+            fly = Dot(p.head.get_center(), radius=0.10, color=TEAL, stroke_color=TEXT, stroke_width=1.5)
+            self.play(fly.animate(path_arc=-0.35).move_to(pd.get_center()), run_time=0.45)
+            self.remove(fly)
+            self.add(pd)
+
+        self.at("climate envelope")
+        env = smooth_envelope([d.get_center() for d in plot_dots], pad=0.38, color=TEAL, fill_opacity=0.20)
+        env_lbl = T("climate envelope", size=26, color=TEAL, weight=BOLD).move_to([3.45, 1.85, 0])
+        self.play(Create(env), FadeIn(env_lbl), run_time=2.0)
+
+        self.at("first guess")
+        sub_lbl = T("estimated niche", size=24, color=TEXT).next_to(env_lbl, DOWN, buff=0.14)
+        self.play(FadeIn(sub_lbl), run_time=1.2)
+
+        # Highlight dots in sequence while narrator explains replacement without newcomers
+        self.at("replaces")
+        self.play(
+            LaggedStart(*[Indicate(d, color=TEAL, scale_factor=1.35) for d in plot_dots], lag_ratio=0.25),
+            run_time=2.2,
+        )
         self.finish()
 
 
-class S12End(EndCard):
-    LINE = "Climate gives a first guess; dispersal, neighbours and land shape ranges."
+# ------------------------------------------------------------------ S04 PROJECT
+class S04HsProject(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        self.add(badge)
+
+        mtn = build_mountain(x0=-6.15, x1=-0.55, y0=-2.55, height=3.6)
+        raw_cells = make_grid_cells(mtn, nx=10, ny=7)
+        cw = (mtn.x1 - mtn.x0) / 10
+        ch = mtn.height / 7
+
+        def clip_cell_to_mtn(rect):
+            """Clip a grid cell rectangle strictly below the mountain surface silhouette."""
+            cx, cy = rect.get_center()[:2]
+            x_l = cx - rect.width / 2
+            x_r = cx + rect.width / 2
+            y_b = cy - rect.height / 2
+            y_t = cy + rect.height / 2
+            xs = np.linspace(x_l, x_r, 9)
+            top_pts = [[x, min(y_t, mtn.surf_y(x) - 0.015), 0] for x in xs]
+            if max(p[1] for p in top_pts) <= y_b + 0.02:
+                return rect
+            pts = [[x_l, y_b, 0], [x_r, y_b, 0]] + list(reversed(top_pts))
+            return Polygon(
+                *pts,
+                stroke_color=GRAY,
+                stroke_width=1.2,
+                fill_color=GRAY,
+                fill_opacity=0.14,
+            )
+
+        cells = []
+        for sq, elev, t0, r0 in raw_cells:
+            clipped = clip_cell_to_mtn(sq)
+            ix = int(round((sq.get_center()[0] - mtn.x0) / cw - 0.5))
+            iy = int(round((sq.get_center()[1] - mtn.y0) / ch - 0.5))
+            cells.append((clipped, elev, t0, r0, ix, iy))
+        cell_group = VGroup(*[c[0] for c in cells])
+
+        P = Plot(box=(0.95, 5.95, -2.15, 2.25), xr=(0, 1), yr=(0, 1),
+                 xticks=(), yticks=(), xlabel="", ylabel="", color=TEXT, stroke=3)
+        xl = T("temperature", size=26, color=CORAL, weight=BOLD).next_to(P.axes[0], DOWN, buff=0.22)
+        yl = T("rainfall", size=26, color=BLUE, weight=BOLD).next_to(P.axes[1], UP, buff=0.16).align_to(P.axes[1], LEFT)
+
+        # Schematic envelope on plot (analytic ellipse matching in_envelope_fn)
+        env = Ellipse(width=0.29 * 5.0, height=0.44 * 4.4,
+                      stroke_color=TEAL, stroke_width=3.2,
+                      fill_color=TEAL, fill_opacity=0.16).move_to(P.pt(0.50, 0.52))
+        env_lbl = T("climate envelope", size=24, color=TEAL, weight=BOLD).next_to(env, UP, buff=0.14)
+
+        self.add(mtn, cell_group, P.axes, xl, yl, env, env_lbl)
+
+        # ValueTracker for warming shift dT (0 = present climate, 0.18 = warming scenario)
+        dT = ValueTracker(0.0)
+
+        # Live dots inside plot driven by dT
+        live_dots = VGroup()
+        for sq, elev, t0, r0, ix, iy in cells:
+            def _mk_dot(t0=t0, r0=r0):
+                tt = np.clip(t0 + dT.get_value(), 0.03, 0.97)
+                inside = in_envelope_fn(tt, r0)
+                return Dot(P.pt(tt, r0), radius=0.075,
+                           color=TEAL if inside else GRAY,
+                           fill_opacity=0.95 if inside else 0.55)
+            live_dots.add(always_redraw(_mk_dot))
+
+        self.add(live_dots)
+
+        # Scan sweep lights up grid squares whose climate falls inside envelope
+        self.at("highlights")
+        scan_x = ValueTracker(mtn.x0)
+        scanner = always_redraw(lambda: Line(
+            [scan_x.get_value(), mtn.y0, 0],
+            [scan_x.get_value(), mtn.y0 + mtn.height + 0.15, 0],
+            color=TEAL, stroke_width=3.5,
+        ))
+        self.add(scanner)
+
+        suit_anims = []
+        for sq, elev, t0, r0, ix, iy in cells:
+            if in_envelope_fn(t0, r0):
+                suit_anims.append(sq.animate.set_fill(TEAL, opacity=0.68).set_stroke(TEAL, width=1.6))
+        self.play(
+            scan_x.animate.set_value(mtn.x1),
+            *suit_anims,
+            run_time=1.8,
+            rate_func=linear,
+        )
+        self.remove(scanner)
+
+        suit_lbl = T("suitable climate", size=24, color=TEAL, weight=BOLD).move_to([-3.35, -3.05, 0])
+        self.play(FadeIn(suit_lbl), run_time=0.5)
+
+        # Warming scenario: push every dot rightward, update map squares live!
+        self.at("warming scenario")
+        fixed_tag = T("rainfall held fixed (schematic)", size=22, color=TEXT).move_to([4.45, 2.55, 0])
+        w_arrow = Arrow([1.65, -1.15, 0], [3.65, -1.15, 0], color=CORAL, stroke_width=5, buff=0)
+        w_lbl = T("warming scenario", size=22, color=CORAL, weight=BOLD).next_to(w_arrow, DOWN, buff=0.10)
+        self.play(FadeIn(fixed_tag), GrowArrow(w_arrow), FadeIn(w_lbl), run_time=0.8)
+
+        # Switch cell coloring to live updater driven by dT
+        for sq, elev, t0, r0, ix, iy in cells:
+            def _upd_sq(m, t0=t0, r0=r0):
+                inside = in_envelope_fn(t0 + dT.get_value(), r0)
+                if inside:
+                    m.set_fill(TEAL, opacity=0.72)
+                    m.set_stroke(TEAL, width=1.8)
+                else:
+                    m.set_fill(GRAY, opacity=0.14)
+                    m.set_stroke(GRAY, width=1.2)
+            sq.add_updater(_upd_sq)
+
+        proj_lbl = T("projected, if this scenario", size=22, color=TEAL, weight=BOLD).move_to([-3.35, -3.05, 0])
+        dT_target = 0.18
+        self.play(
+            dT.animate.set_value(dT_target),
+            FadeOut(suit_lbl, run_time=0.45),
+            run_time=2.6,
+            rate_func=smooth,
+        )
+        self.play(FadeIn(proj_lbl), run_time=0.45)
+        # Clear updaters and add dashed outline hugging the exact outer edges of active projected cells
+        for sq, *_ in cells:
+            sq.clear_updaters()
+
+        active_set = {
+            (ix, iy)
+            for sq, elev, t0, r0, ix, iy in cells
+            if in_envelope_fn(t0 + dT_target, r0)
+        }
+        pad_x, pad_y = 0.015, 0.015
+        edge_segs = VGroup()
+        for ix, iy in active_set:
+            x_l = mtn.x0 + ix * cw
+            x_r = mtn.x0 + (ix + 1) * cw
+            y_b = mtn.y0 + iy * ch
+            y_t = mtn.y0 + (iy + 1) * ch
+            # Bottom edge
+            if (ix, iy - 1) not in active_set:
+                edge_segs.add(DashedLine([x_l - pad_x, y_b - pad_y, 0], [x_r + pad_x, y_b - pad_y, 0],
+                                         color=TEAL, stroke_width=3.6, dash_length=0.12))
+            # Top edge (clamped smoothly to mountain surface silhouette)
+            if (ix, iy + 1) not in active_set:
+                xs = np.linspace(x_l, x_r, 9)
+                top_pts = [[x, min(y_t + pad_y, mtn.surf_y(x) + 0.015), 0] for x in xs]
+                top_poly = VMobject(stroke_color=TEAL, stroke_width=3.6)
+                top_poly.set_points_as_corners(top_pts)
+                edge_segs.add(DashedVMobject(top_poly, num_dashes=4, dashed_ratio=0.58))
+            # Left edge
+            if (ix - 1, iy) not in active_set:
+                yt_l = min(y_t + pad_y, mtn.surf_y(x_l) + 0.015)
+                edge_segs.add(DashedLine([x_l - pad_x, y_b - pad_y, 0], [x_l - pad_x, yt_l, 0],
+                                         color=TEAL, stroke_width=3.6, dash_length=0.12))
+            # Right edge
+            if (ix + 1, iy) not in active_set:
+                yt_r = min(y_t + pad_y, mtn.surf_y(x_r) + 0.015)
+                edge_segs.add(DashedLine([x_r + pad_x, y_b - pad_y, 0], [x_r + pad_x, yt_r, 0],
+                                         color=TEAL, stroke_width=3.6, dash_length=0.12))
+        self.play(Create(edge_segs), run_time=0.7)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S05 USES
+class S05HsUses(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        self.add(badge)
+
+        # 1. Conservation planner: shaded refuge outline + shield icon
+        refuge = RoundedRectangle(corner_radius=0.35, width=2.2, height=1.85,
+                                  fill_color=TEAL, fill_opacity=0.22,
+                                  stroke_color=TEAL, stroke_width=3.2)
+        shield = Polygon(
+            [0, 0.58, 0], [0.46, 0.36, 0], [0.38, -0.22, 0],
+            [0, -0.58, 0], [-0.38, -0.22, 0], [-0.46, 0.36, 0],
+            fill_color=TEAL, fill_opacity=0.55, stroke_color=TEXT, stroke_width=2.5,
+        ).move_to(refuge)
+        lbl1 = T("conservation planner", size=26, color=TEXT, weight=BOLD).next_to(refuge, DOWN, buff=0.32)
+        g1 = VGroup(refuge, shield, lbl1).move_to([-4.15, -0.35, 0])
+
+        # 2. Crop scientist: gridded field icon + CORAL thermometer
+        field = Rectangle(width=1.85, height=1.55, fill_color=GRAY, fill_opacity=0.18,
+                          stroke_color=TEXT, stroke_width=2.5)
+        grid_lines = VGroup(
+            *[Line(field.get_left() + UP * y, field.get_right() + UP * y, color=GRAY, stroke_width=1.8)
+              for y in (-0.38, 0.0, 0.38)],
+            *[Line(field.get_bottom() + RIGHT * x, field.get_top() + RIGHT * x, color=GRAY, stroke_width=1.8)
+              for x in (-0.46, 0.0, 0.46)],
+        )
+        t_stem = RoundedRectangle(corner_radius=0.11, width=0.22, height=1.25,
+                                  stroke_color=TEXT, stroke_width=2.5, fill_color=BG, fill_opacity=0.9)
+        t_bulb = Circle(radius=0.22, stroke_color=TEXT, stroke_width=2.5,
+                        fill_color=CORAL, fill_opacity=1.0).move_to(t_stem.get_bottom() + UP * 0.04)
+        t_col = Rectangle(width=0.10, height=0.25, fill_color=CORAL, fill_opacity=1.0, stroke_width=0)
+        t_col.move_to(t_bulb.get_center() + UP * 0.25)
+        thermo = VGroup(t_stem, t_col, t_bulb).move_to(field.get_right() + RIGHT * 0.35)
+        icon2 = VGroup(field, grid_lines, thermo)
+        lbl2 = T("crop scientist", size=26, color=TEXT, weight=BOLD).next_to(icon2, DOWN, buff=0.32)
+        g2 = VGroup(icon2, lbl2).move_to([0.05, -0.35, 0])
+
+        # 3. Epidemiologist: clean shaded circular zone + medical cross badge
+        zone = Circle(radius=0.95, fill_color=CORAL, fill_opacity=0.20, stroke_color=CORAL, stroke_width=3.2)
+        cross_v = Rectangle(width=0.24, height=0.72, fill_color=TEXT, fill_opacity=1.0, stroke_width=0)
+        cross_h = Rectangle(width=0.72, height=0.24, fill_color=TEXT, fill_opacity=1.0, stroke_width=0)
+        cross = VGroup(cross_v, cross_h).move_to(zone)
+        lbl3 = T("epidemiologist", size=26, color=TEXT, weight=BOLD).next_to(zone, DOWN, buff=0.32)
+        g3 = VGroup(zone, cross, lbl3).move_to([4.15, -0.35, 0])
+
+        self.at("conservation")
+        self.play(FadeIn(g1, scale=0.88), run_time=0.8)
+        self.play(shield.animate.scale(1.16), rate_func=there_and_back, run_time=0.6)
+
+        self.at("crop")
+        self.play(FadeIn(g2, scale=0.88), run_time=0.8)
+        # Thermometer column rises as narrator describes warming regions
+        self.play(
+            t_col.animate.stretch_to_fit_height(0.85, about_edge=DOWN),
+            run_time=1.0,
+        )
+
+        self.at("epidemiologists")
+        self.play(FadeIn(g3, scale=0.88), run_time=0.8)
+        # Zone expands cleanly as narrator says disease zones could spread
+        self.play(zone.animate.scale(1.18), run_time=1.0)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S06 VELOCITY
+class S06ColVelocity(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        self.add(badge)
+
+        slope = build_zoomed_slope(x0=-5.9, x1=-0.45, y0=-2.55, height=4.15, with_scale=False)
+        plant_band = make_species_band(slope, 0, 12, color=TEAL, opacity=0.48)
+        self.add(slope, plant_band)
+
+        # Hop badge to College on first spoken words
+        self.at("if temperature sets")
+        hop_badge(self, badge, 2, run_time=0.6)
+
+        # Track an isotherm gliding slowly upward
+        iso_h = ValueTracker(0.0)
+        self.at("track")
+        iso_line = always_redraw(lambda: Line(
+            [slope.x0, slope.m_to_y(iso_h.get_value()), 0],
+            [slope.x1, slope.m_to_y(iso_h.get_value()), 0],
+            color=CORAL, stroke_width=4.5,
+        ))
+        iso_lbl = T("isotherm", size=26, color=CORAL, weight=BOLD)
+        iso_lbl.next_to([slope.x0 + 0.15, slope.m_to_y(0.0), 0], UP, buff=0.22).align_to([slope.x0 + 0.15, 0, 0], LEFT)
+        self.play(Create(iso_line), FadeIn(iso_lbl), run_time=0.8)
+
+        # Stacked fraction formula on right while isotherm glides smoothly uphill
+        eq_l = T("climate velocity  =", size=28, color=TEXT, weight=BOLD).move_to([2.8, 1.45, 0])
+        num_t = T("warming", size=28, color=CORAL, weight=BOLD).move_to([3.35, 0.55, 0])
+        bar = Line([1.35, 0.12, 0], [5.35, 0.12, 0], color=TEXT, stroke_width=3.5)
+        den_t = T("cooling per 100 m", size=28, color=TEXT, weight=BOLD).move_to([3.35, -0.35, 0])
+
+        self.play(
+            iso_h.animate.set_value(14.0),
+            iso_lbl.animate.shift(UP * (slope.m_to_y(14.0) - slope.m_to_y(0.0))),
+            run_time=3.0,
+            rate_func=linear,
+        )
+        self.at("climate velocity")
+        self.play(
+            FadeIn(eq_l),
+            iso_h.animate.set_value(20.0),
+            iso_lbl.animate.shift(UP * (slope.m_to_y(20.0) - slope.m_to_y(14.0))),
+            run_time=1.4,
+            rate_func=linear,
+        )
+        self.at("warming")
+        self.play(
+            FadeIn(num_t), Create(bar),
+            iso_h.animate.set_value(24.0),
+            iso_lbl.animate.shift(UP * (slope.m_to_y(24.0) - slope.m_to_y(20.0))),
+            run_time=0.9,
+            rate_func=linear,
+        )
+        self.at("cooling")
+        self.play(
+            FadeIn(den_t),
+            iso_h.animate.set_value(28.0),
+            iso_lbl.animate.shift(UP * (slope.m_to_y(28.0) - slope.m_to_y(24.0))),
+            run_time=1.5,
+            rate_func=linear,
+        )
+
+        # Steeper cooling vs slower cooling bars
+        self.at("steeper")
+        formula = VGroup(eq_l, num_t, bar, den_t)
+        self.play(FadeOut(formula), run_time=0.45)
+
+        step_tag = T("1 °C steps", size=24, color=CORAL, weight=BOLD).move_to([3.25, 2.35, 0])
+        bar1 = Line([1.65, -1.9, 0], [1.65, 1.5, 0], color=TEXT, stroke_width=3.5)
+        bar2 = Line([4.35, -1.9, 0], [4.35, 1.5, 0], color=TEXT, stroke_width=3.5)
+        t1 = VGroup(*[
+            Line([1.45, -1.8 + i * 0.38, 0], [1.85, -1.8 + i * 0.38, 0], color=CORAL, stroke_width=2.8)
+            for i in range(9)
+        ])
+        t2 = VGroup(*[
+            Line([4.15, -1.8 + i * 0.80, 0], [4.55, -1.8 + i * 0.80, 0], color=CORAL, stroke_width=2.8)
+            for i in range(5)
+        ])
+        l1 = T("steeper cooling", size=24, color=TEXT).move_to([1.65, -2.35, 0])
+        l2 = T("slower cooling", size=24, color=TEXT).move_to([4.35, -2.35, 0])
+
+        self.play(FadeIn(step_tag), Create(bar1), Create(bar2), FadeIn(t1), FadeIn(t2),
+                  FadeIn(l1), FadeIn(l2), run_time=0.8)
+
+        # Climb arrows: steeper bar gets shorter climb arrow than slower bar
+        arr1 = Arrow([2.15, -1.8, 0], [2.15, -1.8 + 0.76, 0], color=CORAL, stroke_width=6, buff=0)
+        arr2 = Arrow([4.85, -1.8, 0], [4.85, -1.8 + 1.60, 0], color=CORAL, stroke_width=6, buff=0)
+        self.play(GrowArrow(arr1), GrowArrow(arr2), run_time=1.0)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S07 PREDICT
+def _build_predict_world():
+    slope = build_zoomed_slope(x0=-6.15, x1=-1.20, y0=-2.05, height=3.85, with_scale=True)
+    # Species band upper edge starts at 0 m, aligned with isotherm
+    plant_band = make_species_band(slope, -18, 0, color=TEAL, opacity=0.48)
+    iso = Line([slope.x0, slope.m_to_y(0), 0], [slope.x1, slope.m_to_y(0), 0],
+               color=CORAL, stroke_width=4.5)
+    iso_lbl = T("isotherm", size=24, color=CORAL, weight=BOLD).next_to(
+        [slope.x0 + 0.06, slope.m_to_y(0), 0], UP, buff=0.22
+    ).align_to([slope.x0 + 0.06, 0, 0], LEFT)
+    bar = Line([1.15, 0.25, 0], [5.75, 0.25, 0], color=TEXT, stroke_width=3.5)
+    eq_title = T("climate velocity =", size=28, color=TEXT, weight=BOLD).move_to([3.45, 1.85, 0])
+    num = M("0.3 °C / decade", size=30, color=CORAL).move_to([3.45, 0.72, 0])
+    den = M("0.6 °C / 100 m", size=30, color=TEXT).move_to([3.45, -0.22, 0])
+    return VGroup(slope, plant_band, iso, iso_lbl), VGroup(eq_title, bar, num, den)
+
+
+class S07ColPredict(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        self.add(badge)
+
+        left_w, right_w = _build_predict_world()
+        eq_title, bar, num, den = right_w
+        self.add(left_w, eq_title, bar)
+        self.add(scope_tag("schematic", size=22, color=TEXT))
+
+        self.at("warms")
+        self.play(FadeIn(num, shift=DOWN * 0.25), run_time=1.4)
+
+        self.at("cools")
+        self.play(FadeIn(den, shift=UP * 0.25), run_time=1.4)
+
+        self.at("how far")
+        q = question_card("How far uphill each decade?", y=-3.05, color=GOLD, size=30, max_w=9.5)
+        self.play(FadeIn(q.question), run_time=1.2)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S08 PAUSE
+class S08Pause(PredictPause):
+    QUESTION = "How far uphill each decade?"
+    SECONDS = 4.5
+    RING_AT = (5.85, -2.05, 0)
+    CARD = {"y": -3.05, "size": 30, "max_w": 9.5}
+
+    def backdrop(self):
+        left_w, right_w = _build_predict_world()
+        return VGroup(left_w, right_w, scope_tag("schematic", size=22, color=TEXT))
+
+
+# ------------------------------------------------------------------ S09 REVEAL
+class S09ColReveal(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        self.add(badge)
+
+        slope = build_zoomed_slope(x0=-6.15, x1=-1.20, y0=-2.05, height=3.85, with_scale=True)
+        self.add(slope)
+        self.add(scope_tag("schematic", size=22, color=TEXT))
+
+        iso_m = ValueTracker(0.0)
+
+        iso_line = always_redraw(lambda: Line(
+            [slope.x0, slope.m_to_y(iso_m.get_value()), 0],
+            [slope.x1, slope.m_to_y(iso_m.get_value()), 0],
+            color=CORAL, stroke_width=4.5,
+        ))
+        iso_num = always_redraw(lambda: M(
+            f"+{iso_m.get_value():.0f} m", size=24, color=CORAL
+        ).move_to([slope.x0 + 0.65, slope.m_to_y(iso_m.get_value()) + 0.24, 0]))
+
+        # Direct polygon transform ensures species band top edge rises smoothly from 0 m to +11 m
+        sp_band = make_species_band(slope, -18, 0.0, color=TEAL, opacity=0.48)
+        sp_band_11 = make_species_band(slope, -18, 11.0, color=TEAL, opacity=0.48)
+
+        self.add(sp_band, iso_line, iso_num)
+
+        # Arithmetic steps on right (well clear of meter scale labels at x ~ -0.35)
+        step1 = M("0.3 ÷ 0.6 = 0.5", size=28, color=TEXT).move_to([3.45, 1.55, 0])
+        step2 = M("0.5 × 100 m = 50 m / dec", size=26, color=CORAL).move_to([3.45, 0.72, 0])
+        self.at("0")
+        self.play(FadeIn(step1), iso_m.animate.set_value(20.0), run_time=1.8, rate_func=linear)
+        self.at("times")
+        self.play(FadeIn(step2), iso_m.animate.set_value(50.0), run_time=2.2, rate_func=smooth)
+
+        # Observed median land species shift: +11 m
+        self.at("yet")
+        med_lbl = T("observed median, land species", size=23, color=TEAL, weight=BOLD).move_to([3.45, -0.25, 0])
+        self.play(FadeIn(med_lbl), Transform(sp_band, sp_band_11), run_time=2.4, rate_func=smooth)
+
+        # GOLD vertical bracket aligned directly to the top edge of the +11 m species band and +50 m isotherm
+        bx = slope.x_at_y(slope.m_to_y(11.0))
+        br_v = Line([bx, slope.m_to_y(11.0), 0], [bx, slope.m_to_y(50.0), 0], color=GOLD, stroke_width=4.5)
+        br_t = Line([bx - 0.14, slope.m_to_y(50.0), 0], [bx + 0.14, slope.m_to_y(50.0), 0], color=GOLD, stroke_width=4.0)
+        br_b = Line([bx - 0.14, slope.m_to_y(11.0), 0], [bx + 0.14, slope.m_to_y(11.0), 0], color=GOLD, stroke_width=4.0)
+        lag_lbl = T("lag", size=28, color=GOLD, weight=BOLD).next_to(br_v, LEFT, buff=0.14)
+        self.play(Create(br_v), Create(br_t), Create(br_b), FadeIn(lag_lbl), run_time=1.2)
+
+        # Share kept up with: 11 / 50 = 22% matched
+        self.at("percent")
+        pct_lbl = M("11 ÷ 50 = 22% matched", size=28, color=TEAL).move_to([3.45, -1.25, 0])
+        self.play(FadeIn(pct_lbl), run_time=1.2)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S10 LIMITS
+class S10GradLimits(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        self.add(badge)
+
+        mtn = build_mountain(x0=-6.15, x1=-0.55, y0=-2.55, height=3.6)
+        occ_band = mtn.band_poly(0.45, 0.72, color=TEAL, opacity=0.48, stroke=TEAL, sw=2.2)
+
+        P = Plot(box=(0.95, 5.95, -2.15, 2.25), xr=(0, 1), yr=(0, 1),
+                 xticks=(), yticks=(), xlabel="", ylabel="", color=TEXT, stroke=3)
+        xl = T("temperature", size=24, color=CORAL, weight=BOLD).next_to(P.axes[0], DOWN, buff=0.18)
+        yl = T("rainfall", size=24, color=BLUE, weight=BOLD).next_to(P.axes[1], UP, buff=0.14).align_to(P.axes[1], LEFT)
+        self.add(mtn, occ_band, P.axes, xl, yl, scope_tag("schematic", size=22, color=TEXT))
+
+        # Hop badge to Graduate on first spoken words
+        self.at("what could fool")
+        hop_badge(self, badge, 3, run_time=0.6)
+
+        # Occupied solid TEAL envelope vs dashed full niche
+        occ_env = Ellipse(width=1.88, height=1.62, stroke_color=TEAL, stroke_width=3.5,
+                          fill_color=TEAL, fill_opacity=0.22).move_to(P.pt(0.50, 0.52))
+        occ_lbl = T("occupied", size=22, color=TEAL, weight=BOLD).move_to(occ_env.get_center())
+        self.at("sightings")
+        self.play(Create(occ_env), FadeIn(occ_lbl), run_time=0.8)
+
+        full_env = DashedVMobject(
+            Ellipse(width=2.95, height=2.65, stroke_color=TEXT, stroke_width=3.0).move_to(P.pt(0.50, 0.52)),
+            num_dashes=32, dashed_ratio=0.55,
+        )
+        full_lbl = T("full niche", size=24, color=TEXT, weight=BOLD).next_to(full_env, UP, buff=0.12)
+        self.at("not the full")
+        self.play(Create(full_env), FadeIn(full_lbl), run_time=0.9)
+
+        # Unreached suitable site -> GOLD missed region
+        self.at("unreached")
+        unr_patch = mtn.band_poly(0.73, 0.88, color=GOLD, opacity=0.65, stroke=GOLD, sw=2.5)
+        missed_arc = Arc(radius=1.18, start_angle=PI * 0.68, angle=PI * 0.64,
+                         arc_center=P.pt(0.50, 0.52), stroke_color=GOLD, stroke_width=14,
+                         stroke_opacity=0.55)
+        missed_lbl = T("missed", size=22, color=GOLD, weight=BOLD).move_to([1.68, 1.38, 0])
+        self.play(FadeIn(unr_patch), Create(missed_arc), FadeIn(missed_lbl), run_time=1.0)
+
+        # Sink lower (warmer) on slope + streaming TEAL seed arrows + bulging envelope
+        self.at("a sink")
+        sink_patch = mtn.band_poly(0.24, 0.38, color=GOLD, opacity=0.65, stroke=GOLD, sw=2.5)
+        sink_lbl = T("sink", size=24, color=GOLD, weight=BOLD).move_to([-4.05, -2.02, 0])
+        self.play(FadeIn(sink_patch), FadeIn(sink_lbl), run_time=0.8)
+
+        # Seed arrows streaming downhill from main TEAL band to sink patch
+        self.at("arriving seeds")
+        seeds_lbl = T("seeds", size=22, color=TEAL, weight=BOLD).move_to([-4.65, -0.35, 0])
+        arr_a = CurvedArrow([-3.1, -0.65, 0], [-3.85, -1.42, 0], angle=0.35, color=TEAL, stroke_width=3.2)
+        arr_b = CurvedArrow([-2.7, -0.52, 0], [-3.35, -1.42, 0], angle=0.35, color=TEAL, stroke_width=3.2)
+        self.play(Create(arr_a), Create(arr_b), FadeIn(seeds_lbl), run_time=1.0)
+
+        self.at("stretches")
+        bulged = Ellipse(width=3.05, height=1.62, stroke_color=TEAL, stroke_width=3.5,
+                         fill_color=TEAL, fill_opacity=0.18).move_to(P.pt(0.62, 0.52))
+        self.play(Transform(occ_env, bulged), run_time=1.2)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S11 CONTROLS
+class S11GradControls(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        self.add(badge)
+
+        slope = build_zoomed_slope(x0=-5.9, x1=0.65, y0=-2.55, height=4.4, with_scale=False)
+        band = make_species_band(slope, -18, 8, color=TEAL, opacity=0.45)
+        self.add(slope, band, scope_tag("schematic", size=22, color=TEXT))
+
+        # Two transplant pin pairs: inside control (strictly inside TEAL band -5.16..-3.48) vs beyond edge
+        px_in1, px_in2 = -4.70, -3.95
+        px_out1, px_out2 = -1.95, -1.25
+        in_pins = VGroup(
+            make_pin([px_in1, slope.surf_y(px_in1), 0], color=TEAL, scale=0.95),
+            make_pin([px_in2, slope.surf_y(px_in2), 0], color=TEAL, scale=0.95),
+        )
+        out_pins = VGroup(
+            make_pin([px_out1, slope.surf_y(px_out1), 0], color=TEAL, scale=0.95),
+            make_pin([px_out2, slope.surf_y(px_out2), 0], color=TEAL, scale=0.95),
+        )
+        in_lbl = T("inside control", size=24, color=TEXT).move_to([-4.32, -2.95, 0])
+        out_lbl = T("beyond edge", size=24, color=TEXT).move_to([-1.60, -2.95, 0])
+
+        self.at("inside")
+        self.play(FadeIn(in_pins), FadeIn(in_lbl), run_time=0.7)
+        self.at("beyond")
+        self.play(FadeIn(out_pins), FadeIn(out_lbl), run_time=0.7)
+
+        # State box at right for the single active conclusion tag
+        tag_pos = [3.65, 0.25, 0]
+
+        # State 1: only outside plants fail
+        self.at("if only")
+        t1 = boxed_label("conditions set the edge", color=TEAL, size=26, pad=0.28).move_to(tag_pos)
+        self.play(
+            *[p.head.animate.set_fill(TEAL, opacity=1.0) for p in in_pins],
+            *[p.animate.set_color(GRAY).set_opacity(0.45) for p in out_pins],
+            FadeIn(t1),
+            run_time=1.0,
+        )
+
+        # State 2: clear state 1 first, then beyond-edge thrive
+        self.at("if they thrive")
+        t2 = boxed_label("unreached site", color=TEAL, size=26, pad=0.28).move_to(tag_pos)
+        self.play(
+            FadeOut(t1),
+            *[p.animate.set_color(TEAL).set_opacity(1.0) for p in out_pins],
+            run_time=0.5,
+        )
+        self.play(
+            *[p.animate.scale(1.18) for p in out_pins],
+            FadeIn(t2),
+            rate_func=smooth,
+            run_time=0.8,
+        )
+
+        # State 3: clear state 2 first, storm cloud slides in, BOTH dim GOLD
+        self.at("if inside")
+        t3 = boxed_label("inconclusive", color=GOLD, size=26, pad=0.28).move_to(tag_pos)
+        cloud = VGroup(
+            Circle(radius=0.38, fill_color=GRAY, fill_opacity=0.85, stroke_width=0).shift(LEFT * 0.35),
+            Circle(radius=0.46, fill_color=GRAY, fill_opacity=0.85, stroke_width=0).shift(UP * 0.14),
+            Circle(radius=0.36, fill_color=GRAY, fill_opacity=0.85, stroke_width=0).shift(RIGHT * 0.38),
+        ).move_to([-2.2, 2.35, 0])
+        self.play(FadeOut(t2), FadeIn(cloud, shift=DOWN * 0.25), run_time=0.6)
+        self.play(
+            *[p.animate.set_color(GOLD).set_opacity(0.85) for p in (*in_pins, *out_pins)],
+            FadeIn(t3),
+            run_time=0.9,
+        )
+        self.finish()
+
+
+# ------------------------------------------------------------------ S11B SHADE
+class S11bGradShade(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        self.add(badge)
+
+        # Two CORAL thermometers side by side (spaced wider so 'peak heat' sits cleanly between)
+        def make_thermo(cx, col_h, label_text):
+            stem = RoundedRectangle(corner_radius=0.22, width=0.52, height=3.45,
+                                    stroke_color=TEXT, stroke_width=3.2,
+                                    fill_color=BG, fill_opacity=0.9).move_to([cx, 0.05, 0])
+            bulb = Circle(radius=0.46, stroke_color=TEXT, stroke_width=3.2,
+                          fill_color=CORAL, fill_opacity=1.0).move_to([cx, -1.72, 0])
+            col = Rectangle(width=0.26, height=0.25, fill_color=CORAL, fill_opacity=1.0, stroke_width=0)
+            col.move_to([cx, -1.52 + 0.125, 0])
+            lbl = T(label_text, size=26, color=TEXT, weight=BOLD).move_to([cx, -2.65, 0])
+            return VGroup(stem, col, bulb, lbl), col, col_h
+
+        g_open, col_open, h_open = make_thermo(-2.35, 2.85, "open station")
+        g_shade, col_shade, h_shade = make_thermo(2.35, 1.75, "forest shade")
+
+        # PURPLE forest shade canopy bar above right thermometer
+        canopy = RoundedRectangle(corner_radius=0.25, width=2.85, height=0.58,
+                                  fill_color=PURPLE, fill_opacity=0.55,
+                                  stroke_color=PURPLE, stroke_width=3.2).move_to([2.35, 2.25, 0])
+        can_lbl = T("forest shade", size=24, color=TEXT, weight=BOLD).move_to(canopy)
+
+        # Show both thermometer frames immediately (no empty opening frame!)
+        self.add(g_open, g_shade, scope_tag("schematic", size=22, color=TEXT))
+        self.play(col_open.animate.stretch_to_fit_height(h_open, about_edge=DOWN), run_time=1.8)
+        self.at("forest shade")
+        self.play(
+            FadeIn(canopy), FadeIn(can_lbl),
+            col_shade.animate.stretch_to_fit_height(h_shade, about_edge=DOWN),
+            run_time=1.2,
+        )
+
+        # Bracket between the two column tops labeled 'peak heat'
+        self.at("overstating")
+        top_o = -1.52 + h_open
+        top_s = -1.52 + h_shade
+        bx = -0.35
+        b_v = Line([bx, top_s, 0], [bx, top_o, 0], color=CORAL, stroke_width=4.5)
+        b_t = Line([bx - 0.16, top_o, 0], [bx + 0.16, top_o, 0], color=CORAL, stroke_width=3.8)
+        b_b = Line([bx - 0.16, top_s, 0], [bx + 0.16, top_s, 0], color=CORAL, stroke_width=3.8)
+        pk_lbl = T("peak heat", size=26, color=CORAL, weight=BOLD).next_to(b_v, RIGHT, buff=0.14)
+        self.play(Create(b_v), Create(b_t), Create(b_b), FadeIn(pk_lbl), run_time=0.9)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S12 ENABLED
+class S12GradEnabled(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        self.add(badge)
+
+        # 1. Koppen-Geiger maps: fine grid in neutral map hues (no film concept colors!)
+        rng = np.random.default_rng(42)
+        grid = VGroup()
+        for r in range(5):
+            for c in range(5):
+                hue = MAP_NEUTRALS[int(rng.integers(0, len(MAP_NEUTRALS)))]
+                grid.add(Square(side_length=0.34, fill_color=hue, fill_opacity=0.92,
+                                stroke_color=BG, stroke_width=1.4).move_to([c * 0.36, -r * 0.36, 0]))
+        grid.move_to([-4.25, 0.05, 0])
+        km_bar = Line(grid.get_corner(DL) + DOWN * 0.18,
+                      grid.get_corner(DL) + DOWN * 0.18 + RIGHT * 0.72,
+                      color=TEXT, stroke_width=3.5)
+        km_txt = T("1 km", size=22, color=TEXT).next_to(km_bar, RIGHT, buff=0.12)
+        lbl1 = T("Köppen-Geiger maps", size=24, color=TEXT, weight=BOLD).next_to(grid, DOWN, buff=0.62)
+        g1 = VGroup(grid, km_bar, km_txt, lbl1)
+
+        # 2. Range-shift tests: miniature mountain & latitude grid + upward/poleward arrows
+        box2 = Rectangle(width=1.95, height=1.75, stroke_color=TEXT, stroke_width=2.5,
+                         fill_color=GRAY, fill_opacity=0.14).move_to([0.0, 0.05, 0])
+        lat_lines = VGroup(*[
+            Line(box2.get_left() + UP * y, box2.get_right() + UP * y, color=GRAY, stroke_width=1.4)
+            for y in (-0.42, 0.0, 0.42)
+        ])
+        arr_up = Arrow([box2.get_center()[0] - 0.35, -0.55, 0],
+                       [box2.get_center()[0] - 0.35, 0.65, 0], color=TEXT, stroke_width=4.0, buff=0)
+        arr_pol = Arrow([box2.get_center()[0] + 0.25, -0.45, 0],
+                        [box2.get_center()[0] + 0.65, 0.55, 0], color=TEXT, stroke_width=4.0, buff=0)
+        lbl2 = T("range-shift tests", size=24, color=TEXT, weight=BOLD).next_to(box2, DOWN, buff=0.62)
+        g2 = VGroup(box2, lat_lines, arr_up, arr_pol, lbl2)
+
+        # 3. Invasive-species forecasts: schematic coastline outline + warning pin
+        coast_pts = [
+            [-0.95, -0.75, 0], [-0.55, -0.15, 0], [-0.72, 0.45, 0],
+            [-0.15, 0.85, 0], [0.65, 0.65, 0], [0.85, -0.15, 0],
+            [0.35, -0.75, 0],
+        ]
+        coast = Polygon(*coast_pts, stroke_color=TEXT, stroke_width=3.0,
+                        fill_color=GRAY, fill_opacity=0.16).move_to([4.15, 0.05, 0])
+        tri = Triangle(color=TEXT, fill_color=BG, fill_opacity=0.9, stroke_width=2.8).scale(0.56)
+        bang = T("!", size=24, color=TEXT, weight=BOLD).move_to(tri.get_bottom() + UP * 0.30)
+        warn_pin = VGroup(tri, bang).move_to(coast.get_center() + RIGHT * 0.12 + UP * 0.04)
+        lbl3 = T("invasive-species forecasts", size=24, color=TEXT, weight=BOLD).next_to(coast, DOWN, buff=0.62)
+        g3 = VGroup(coast, warn_pin, lbl3)
+
+        # Show muted grid outline immediately so the opening 3s are never empty
+        self.play(LaggedStart(*[FadeIn(sq) for sq in grid], lag_ratio=0.05), run_time=2.0)
+        self.at("kilometer")
+        self.play(Create(km_bar), FadeIn(km_txt), FadeIn(lbl1), run_time=0.8)
+        self.at("global")
+        self.play(FadeIn(g2, scale=0.88), run_time=0.6)
+        self.play(GrowArrow(arr_up), GrowArrow(arr_pol), run_time=0.7)
+        self.at("invasive")
+        self.play(FadeIn(g3, scale=0.88), run_time=0.8)
+        self.play(warn_pin.animate.scale(1.18), rate_func=there_and_back, run_time=0.55)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S13 CLOSE
+class S13Close(SpokenScene):
+    def construct(self):
+        # Start from the corner badge, grow into full HopLadder at frame left
+        badge = level_badge(3)
+        self.add(badge)
+
+        lad = HopLadder(
+            [
+                dict(level="Grade 7"),
+                dict(level="High school"),
+                dict(level="College"),
+                dict(level="Graduate"),
+            ],
+            here=3,
+            x=-5.65,
+            y_bottom=-2.45,
+            spacing=1.35,
+            text_w=6.7,
+            hex_h=0.82,
+            level_size=22,
+            title_size=24,
+        )
+
+        # Mountain slope held softly on right with dashed projected TEAL band
+        mtn = build_mountain(x0=2.05, x1=6.25, y0=-2.35, height=3.85)
+        proj = DashedVMobject(
+            mtn.band_poly(0.58, 0.90, color=TEAL, opacity=0.0, stroke=TEAL, sw=3.0),
+            num_dashes=26, dashed_ratio=0.55,
+        )
+        mtn_grp = VGroup(mtn, proj)
+        self.add(mtn_grp)
+
+        # Expand badge into full ladder on "distribution"
+        self.at("distribution")
+        r0 = lad.fill(0, "Match a 30-year climate recipe")
+        self.play(
+            ReplacementTransform(badge, lad),
+            FadeIn(r0),
+            run_time=0.9,
+        )
+
+        self.at("map")
+        r1 = lad.fill(1, "Project a climate envelope onto maps")
+        self.play(FadeIn(r1, shift=RIGHT * 0.15), run_time=0.65)
+
+        self.at("a")
+        r2 = lad.fill(2, "Compare species shifts to isotherm speed")
+        self.play(FadeIn(r2, shift=RIGHT * 0.15), run_time=0.65)
+
+        self.at("climate")
+        r3 = lad.fill(3, "Test map limits with field controls")
+        self.play(FadeIn(r3, shift=RIGHT * 0.15), run_time=0.65)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S14 END
+class S14End(EndCard):
+    LINE = "Distribution models map where a species' climate goes,\nnot whether the species can follow."

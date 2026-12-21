@@ -1,0 +1,431 @@
+import React from "react";
+import {
+  SceneFrame, Illustration, EndCard, useScene, progress, easeInOutCubic,
+  lerp, fadeIn, fadeOut, type SceneMap,
+} from "../../engine/src";
+
+const white = "#F8FAFC", muted = "#94A3B8";
+const teal = "#2EC4B6", coral = "#F87171", gold = "#F59E0B";
+const ink = "#19212D", paper = "#FFF5DF";
+const groups = ["Rereading group", "Practice-test group"];
+const centers = [530,1390];
+const move = (f:number, start:number, duration=20) => easeInOutCubic(progress(f,start,duration));
+const show = (f:number, start:number) => fadeIn(f,start,9);
+const Layer: React.FC<{children?:React.ReactNode}> = ({children}) =>
+  <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0}}>{children}</svg>;
+
+function text(x:number,y:number,words:string,size:number,color=white,opacity=1,
+              weight=700,anchor:"start"|"end"|"middle"="middle") {
+  return opacity>0 ? <text x={x} y={y+size*.34} fontSize={size} fontWeight={weight}
+    fill={color} opacity={opacity} textAnchor={anchor}>{words}</text> : null;
+}
+function box(x:number,y:number,w:number,h:number,c:string,r=0,stroke?:string,sw=3) {
+  return w>0 && h>0 ? <rect x={x} y={y} width={w} height={h} fill={c}
+    rx={Math.min(r,h/2,w/2)} stroke={stroke} strokeWidth={sw}/> : null;
+}
+function line(d:string,color:string,w=6,dash?:string) {
+  return <path d={d} fill="none" stroke={color} strokeLinecap="round" strokeLinejoin="round"
+    strokeWidth={w} strokeDasharray={dash}/>;
+}
+const footer = (opacity=1) => text(1800,994,"Roediger & Karpicke (2006)",38,muted,opacity,500,"end");
+const tag = (words="made-up example") => text(110,86,words,38,muted,1,500,"start");
+
+// Keep the folded corner and the illustration in the same opacity group,
+// even while the title reframes the shot.
+function classmates(quiz:boolean,left:number,right:number,drop=0) {
+  return [left,right].map((alpha,i)=>{
+    if (alpha<=0) return null;
+    const src = "g7_student_"+(i?"b_":"a_")+(quiz?"quiz":i?"writing_from_memory":"rereading")+".png";
+    const h = quiz ? 976 : 904, w=h*16/9, base=quiz?1080:955;
+    return <div key={i} style={{position:"absolute",left:i*960,top:drop,width:960,height:base,
+      overflow:"hidden",opacity:alpha}}>
+      <Illustration fullBleed poses={[{src}]} width={w} height={h} x={i?890-w:70} y={base-h}/>
+      {!quiz && i===1 && <Layer>
+        <g transform="translate(-960 0)">
+          <path d="M1493 669 L1646 709 L1514 809 L1353 757 Z"
+            fill="#C8D3E0" stroke="#3B4554" strokeWidth={2.2} strokeLinejoin="round"/>
+          <path d="M1611 700 L1615 732 L1580 723 Z"
+            fill="#A6B4C6" stroke="#3B4554" strokeWidth={1.8} strokeLinejoin="round"/>
+          {line("M1395 745 L1503 782","#9AA9BC",3)}
+        </g>
+      </Layer>}
+    </div>;
+  });
+}
+
+// The tip is the local origin. One continuous stroke per line, then a short
+// lifted return to the start of the next line. The reverse of the source
+// sheet has the same gray fold as the one on the classmate's desk.
+function writing(turn:number,written:number) {
+  const widths=[295,242,314,184], beat=written*3.72;
+  const row=Math.min(3,Math.floor(beat)), phase=beat-row;
+  const back=move(phase,.72,.28);
+  const x=1088+widths[row]*progress(phase,0,.72)*(1-back);
+  const y=475+78*(row+back)-23*Math.sin(back*Math.PI);
+  const flip=Math.cos(Math.PI*turn);
+  return <g>
+    <g transform={`translate(677 572) rotate(-6) scale(${Math.abs(flip)} 1)`}>
+      <path d="M-211 -265 H145 L211 -199 V265 H-211Z" fill={flip>0?paper:"#C8D3E0"}
+        stroke={ink} strokeWidth={6} strokeLinejoin="round"/>
+      <path d="M145 -265 V-199 H211" fill="#9AA9BC" stroke={ink} strokeWidth={5}/>
+      {flip>0 ? <>
+        <path d="M-151 16 L-68 -71 L-32 -136 H27 L66 -70 L152 16Z" fill="#74605A"/>
+        <path d="M-32 -136 H27 L53 -90 L22 -105 L-2 -65 L-10 -104 L-49 -106Z" fill="#EC7145"/>
+        {line("M-9 -161 Q-3 -193 31 -186 T75 -212","#8E9AA9",16)}
+        {box(-159,66,284,29,"#FFDD74",5)}
+        {line("M-151 81 H118 M-151 133 H151 M-151 185 H70","#646E7B",12)}
+      </> : line("M-164 210 H106","#96A6BC",8)}
+    </g>
+    {box(1030,306,432,532,paper,10,ink,6)}
+    {widths.map((w,i)=><g key={i}>
+      {box(1082,466+i*78,(w+10)*progress(beat,i,.72),18,gold,9)}
+    </g>)}
+    <g transform={`translate(${x} ${y}) rotate(40) scale(.8)`}>
+      <path d="M0 0 L-19 -57 V-318 Q-19 -329 -8 -329 H8 Q19 -329 19 -318 V-57Z"
+        fill="#EDAB81" stroke={ink} strokeWidth={5} strokeLinejoin="round"/>
+      {box(-17,-279,34,223,"#376665")}
+      {box(-12,-279,10,223,teal)}
+      {box(-17,-296,34,26,"#DFE7EE",0,ink,4)}
+      <path d="M-8 -22 H8 L0 1Z" fill={ink}/>
+    </g>
+  </g>;
+}
+
+const question = "Which way helps you remember more next week?";
+const s01_volcano_question:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const quiz=at("volcano quiz"), read=at("rereads"), other=at("The other"), ask=at("Which way");
+  return <SceneFrame>
+    {classmates(false,1,fadeIn(f,other,18))}
+    <Layer>
+      {tag()}
+      <g opacity={fadeOut(f,other-13,13)}>
+        {text(1370,366,"Next week’s",64,white,show(f,at("next week’s")),500)}
+        {text(1370,470,"volcano quiz",105,white,show(f,quiz))}
+        {box(1370-275*move(f,read,24),560,550*move(f,read,24),8,coral,4)}
+        {text(1370,633,"Rereading",54,white,show(f,read))}
+      </g>
+      {text(960,150,question,65,white,show(f,ask))}
+    </Layer>
+  </SceneFrame>;
+};
+
+function title(lift:number,alpha:number,rule:number) {
+  const y=lerp(186,139,lift);
+  return <g opacity={alpha}>
+    {text(960,y,"Retrieval Practice",lerp(171,114,lift))}
+    {box(960-622*rule,y+lerp(124,87,lift),1244*rule,11,teal,6)}
+  </g>;
+}
+const s02_topic_retrieval_practice:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const topic=at("retrieval practice"), close=at("Closing"), write=at("writing");
+  const soften=move(f,0,topic), lift=move(f,close,16), alpha=(1-.34*soften)*(1-lift);
+  return <SceneFrame>
+    {classmates(false,alpha,alpha,176*soften)}
+    <Layer>
+      <g opacity={fadeOut(f,0,16)}>{tag()}{text(960,150,question,65)}</g>
+      {title(lift,show(f,topic),move(f,topic,27))}
+      <g opacity={fadeIn(f,close+13,10)}>
+        {writing(move(f,close+24,21),progress(f,write,62))}
+        {text(960,952,"Close the sheet and write from memory",63,white,show(f,at("from memory")))}
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+
+type Pose = "read"|"repeat"|"confident"|"write"|"unsure"|"final_test";
+type Pair = [Pose,Pose];
+const studying:Pair=["repeat","write"], predicting:Pair=["confident","unsure"], finalTest:Pair=["final_test","final_test"];
+
+// The supplied button-up and the schoolgirl's navy tee are both blue.
+// Tint only the blue fabric in the right-hand pair, keeping the background,
+// warm skin and desk untouched. Apply it identically through every pose.
+function shirtTint() {
+  return <svg width={0} height={0} style={{position:"absolute"}}>
+    <defs><filter id="green-shirt" colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%">
+      <feColorMatrix type="matrix" values="
+        0.78 0 0 0 0
+        0 1.30 0 0 0
+        0 0 0.79 0 0
+        -26 0 26 0 -2.02" result="tint"/>
+      <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="tint"/></feMerge>
+    </filter></defs>
+  </svg>;
+}
+function college(from:Pair,to:Pair=from,cues=[0,0],alpha=[1,1]) {
+  return <>
+    {shirtTint()}
+    {centers.map((x,i)=>{
+      const file=(pose:Pose)=>"college_"+(i?"test_":"reread_")+pose+".png";
+      const poses=[{src:file(from[i])}, ...(from[i]===to[i]?[]:[{src:file(to[i]),atFrame:cues[i]}])];
+      return <div key={i} style={{position:"absolute",left:x-425,top:0,width:850,height:751,
+          opacity:alpha[i],overflow:"hidden",filter:undefined}}>
+        <Illustration fullBleed width={2000} height={1125} x={i?-1075:-75} y={-4}
+          poses={poses} crossFadeFrames={12}/>
+      </div>;
+    })}
+  </>;
+}
+
+function periods(x:number,dots:number[],label:string,opacity:number,test=false) {
+  return <g>
+    {dots.map((p,i)=><circle key={i} cx={x+(i-1.5)*82} cy={814} r={24*p}
+      fill={test?(i?teal:white):coral}/>)}
+    {text(x,907,label,42,white,opacity)}
+  </g>;
+}
+function week(days:number,final:number,after:number) {
+  return <>
+    {text(960,93,"Final test",58,white,final)}
+    {text(960,93,"Final test: 1 week later",58,white,after)}
+    {Array.from({length:7},(_,i)=><g key={i} opacity={Math.min(1,days*2)}>
+      {box(741+i*66,155,42,42,"none",6,muted,3)}
+      <g opacity={progress(days,i,1)}>{box(741+i*66,155,42,42,white,6)}</g>
+    </g>)}
+  </>;
+}
+const s03_experiment_setup:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const year=at("2006"), author=at("published",{offsetSec:-0.46}), study=at("published"), students=at("college students");
+  const plans=at("study plans"), first=at("One group"), four=at("four"), repeat=at("study a science");
+  const another=at("Another group"), one=at("one chance"), away=at("away"), three=at("three practice tests");
+  const scores=at("scores"), final=at("final test"), later=at("one week");
+  const land=move(f,study,40), enter=fadeIn(f,students,18), clear=fadeOut(f,scores,18);
+  const left=move(f,first,15)*(1-move(f,another,14)), right=move(f,another,14)*clear;
+  return <SceneFrame>
+    {college(["read","read"],studying,[repeat,away],[enter*(1-.27*right),enter*(1-.27*left)])}
+    <Layer>
+      {title(1,fadeOut(f,year,12),1)}
+      <g opacity={fadeOut(f,year-8,8)}>
+        {writing(1,1)}
+        {text(960,952,"Close the sheet and write from memory",63)}
+      </g>
+      {text(960,595,"2006",154,white,show(f,year)*fadeOut(f,author,9))}
+      {text(lerp(960,1567,land),lerp(453,994,land),"Roediger & Karpicke (2006)",
+        lerp(83,38,land),muted,land<1?show(f,author):0,500)}
+      {footer(Number(land===1))}
+      {text(110,90,"College students",44,white,show(f,students)*clear,600,"start")}
+      {text(960,104,"Study plans",66,white,show(f,plans)*clear)}
+      <g opacity={clear}>
+        {periods(530,[four,repeat,repeat+21,repeat+42].map(t=>move(f,t,12)),
+          "Four reading periods",show(f,four))}
+        {periods(1390,[one,three,three+17,three+34].map(t=>move(f,t,12)),
+          "One reading period, three practice tests",show(f,three),true)}
+      </g>
+      {week(progress(f,later,36)*7,show(f,final)*fadeOut(f,later-8,8),show(f,later))}
+    </Layer>
+  </SceneFrame>;
+};
+
+function expectations(heading:number,more:number,average:number,less:number) {
+  return <>
+    {text(960,111,"Right after practice",69,white,heading)}
+    {centers.map((x,i)=><g key={i} opacity={i?less:more}>
+      {text(x,837,i?"Expected to remember less":"Expected to remember more",51)}
+      {text(x,912,"on average",42,white,average,500)}
+    </g>)}
+  </>;
+}
+const s04_expectation:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const left=at("rereading"), right=at("than the group"), more=at("more"), avg=at("on average");
+  return <SceneFrame>
+    {college(studying,predicting,[left,right])}
+    <Layer>
+      <g opacity={fadeOut(f,0,11)}>{week(7,0,1)}</g>
+      {expectations(show(f,12),show(f,more),show(f,avg),show(f,right))}
+      {footer()}
+    </Layer>
+  </SceneFrame>;
+};
+
+// One shared, completely neutral layout across the question, silent hold
+// and the first frame of the reply.
+function choices(milestone=1,base=1,question=1,labels=[1,1],point=1,focus=[0,0]) {
+  return <>
+    {text(960,87,"1 week later",47,white,milestone,500)}
+    {text(960,169,"Who remembered more after a week?",67,white,question)}
+    {centers.map((x,i)=><g key={i} opacity={base}>
+      {box(x-404,753,808,7,white,3)}
+      <g opacity={focus[i]}>{box(x-404,750,808,13,i?teal:coral,5)}</g>
+      {text(x,825,groups[i],53,white,labels[i])}
+    </g>)}
+    {text(960,937,"Point to a group",58,white,point)}
+  </>;
+}
+const s05_hold_prompt:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const week=at("week later"), final=at("final test"), ask=at("Who");
+  const left=at("rereading"), right=at("practice-test"), point=at("Point");
+  return <SceneFrame>
+    {college(predicting,finalTest,[week,week])}
+    <Layer>
+      <g opacity={fadeOut(f,0,12)}>{expectations(1,1,1,1)}</g>
+      {choices(show(f,week),show(f,final),show(f,ask),[show(f,left),show(f,right)],show(f,point))}
+      {footer()}
+    </Layer>
+  </SceneFrame>;
+};
+const s06_hold_pause:React.FC = () =>
+  <SceneFrame>{college(finalTest)}<Layer>{choices()}{footer()}</Layer></SceneFrame>;
+
+// All idea rows start empty. Clip the gold duplicate against a continuous
+// percentage of the writing area, with identical geometry for both groups.
+const baseY=822, ideaBottom=788, ideaHeight=500;
+const level=(share:number)=>ideaBottom-ideaHeight*share;
+function passage(i:number,share:number,fill:number,number:number,focus:number) {
+  const x=i?1310:610, accent=i?teal:coral;
+  const widths=[218,311,326,295,324,165,317,309,288,314,252,310,332,284,233,322,296,328,273,195,321,269,302,283];
+  const rows=(lit:boolean)=>widths.map((width,j)=>
+    <rect key={j} x={-164} y={level(1)+j*(ideaHeight/widths.length)+2.4} width={width} height={16} rx={4}
+      fill={lit?gold:"none"} stroke={lit?gold:"#637083"} strokeWidth={lit?1:2}/>);
+  return <g transform={`translate(${x} 0)`}>
+    <path d="M-205 231 H139 L205 297 V822 H-205Z" fill="#202936"
+      stroke={accent} strokeWidth={5+4*focus} strokeLinejoin="round"/>
+    <path d="M139 233 V296 H203" fill="#485466" stroke={accent} strokeWidth={4} strokeLinejoin="round"/>
+    {rows(false)}
+    <clipPath id={`recalled-${i}`}>
+      <rect x={-175} y={level(share*fill)} width={350} height={ideaHeight*share*fill}/>
+    </clipPath>
+    <g clipPath={`url(#recalled-${i})`}>{rows(true)}</g>
+    {text(i?365:-365,level(share),i?"61%":"40%",90,white,number)}
+    {text(0,897,groups[i],52)}
+    {box(-172,949,344,7,accent,3)}
+  </g>;
+}
+function results(a:number,b:number,nA:number,nB:number,focusA:number,focusB:number,
+                 half:number,gap:number,term:number,sheets=1) {
+  const top=level(.61),bottom=level(.40);
+  return <>
+    {text(960,101,"Average share of passage ideas recalled after 1 week",60,white,1-progress(gap,.6,.4))}
+    {text(960,121,"Testing effect",98,teal,term)}
+    <g opacity={sheets}>
+    {passage(0,.40,b,nB,focusB)}
+    {passage(1,.61,a,nA,focusA)}
+    {line(`M315 ${baseY+4} H1605`,white,5)}
+    <g opacity={.74+.26*half}>
+      {line("M320 538 H1600",muted,3+2*half,"14 10")}
+    </g>
+    <g opacity={gap}>
+      {line(`M830 ${bottom} H960 V${lerp(bottom,top,gap)}`,white,5)}
+      {gap>.9 && line(`M960 ${top} H1090`,white,5)}
+    </g>
+    </g>
+  </>;
+}
+const s07_reveal_testing_effect:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const read=at("rereading group"), guess=at("guess"), test=at("practice-test group");
+  const more=at("remembered more"), avg=at("on average"), after=at("After one week");
+  const a=at("61"), b=at("40"), right=at("practice-test group averaged"), left=at("rereading group remembered");
+  const above=at("more than half"), below=at("less than half"), boost=at("boost"), term=at("testing effect");
+  const l=move(f,read,13)*fadeOut(f,test-15,15), r=move(f,test,13);
+  const leave=fadeOut(f,after-5,10);
+  const emphasis=(start:number)=>move(f,start,12)*fadeOut(f,start+20,16);
+  return <SceneFrame>
+    {leave>0 && college(finalTest,finalTest,[0,0],[leave*(1-.38*r),leave*(1-.38*l)])}
+    <Layer>
+      <g opacity={fadeOut(f,after-9,9)}>
+        {choices(1,1,1,[1,1],fadeOut(f,0,8),[l,r])}
+        {text(530,930,"Their guess, too",50,white,show(f,guess)*l)}
+        {text(1390,lerp(912,887,move(f,avg,9)),"Remembered more",44,teal,show(f,more))}
+        {text(1390,936,"on average",38,white,show(f,avg+6),500)}
+      </g>
+      <g opacity={fadeIn(f,after,12)}>
+        {results(move(f,a,35),move(f,b,35),show(f,a),show(f,b),
+          show(f,right)*fadeOut(f,left-12,12),show(f,left)*fadeOut(f,below+20,15),
+          emphasis(above)+emphasis(below),move(f,boost,25),move(f,term,10),fadeIn(f,after+5,11))}
+      </g>
+      {footer()}
+    </Layer>
+  </SceneFrame>;
+};
+
+function practiceTime(start:number,longer:number,guide:number,extra:number,heading:number) {
+  const x=224, shorter=840, tail=630, end=x+shorter;
+  return <g opacity={start}>
+    {text(960,122,"One limit: longer practice time",73,white,longer*heading)}
+    {text(x+34,279,"Reread",55,white,1,700,"start")}
+    {text(x+34,608,"Practice tests",55,white,1,700,"start")}
+    {box(x,350,shorter*start,155,coral)}
+    {box(x,680,shorter*start+tail*longer,155,teal)}
+    {line(`M${x} 331 V855`,white,6)}
+    <g opacity={guide}>
+      {line(`M${end} 315 V${315+560*guide}`,white,4,"11 13")}
+      {line(`M${end+20} 878 h${(tail-20)*guide} v-17`,muted,5)}
+      <g transform={`translate(${end+tail/2} 546)`}>
+        <circle r={78} stroke={white} strokeWidth={7} fill="none"/>
+        {line("M0 0 L-34 -20",white,8)}
+        <g transform={`rotate(${200*extra})`}>{line("M0 0 V-55",white,7)}</g>
+      </g>
+    </g>
+  </g>;
+}
+function reviews(visible:number,practice:number,reread:number,heading:number,avg:number,settle=1,labels=1) {
+  return <g opacity={visible}>
+
+    {box(440,802-319*reread,382,319*reread,coral)}
+    {box(1098,802-539*practice,382,539*practice,teal)}
+    {settle>.9 && line(`M${960-705*progress(settle,.9,.1)} 803 H${960+705*progress(settle,.9,.1)}`,white,6)}
+    <g opacity={labels}>
+    {tag("schematic")}
+    {text(960,161,"Performance on later tests",71,white,heading)}
+    {text(631,876,"Rereading",54,white,Math.min(1,5*reread))}
+    {text(1289,876,"Practice tests",54,white,Math.min(1,5*practice))}
+    {text(960,lerp(174,983,settle),"Later reviews",lerp(77,45,settle),white,1-progress(avg,0,.5),500)}
+    {text(960,983,"Later reviews, on average",45,white,progress(avg,.5,.5),500)}
+    </g>
+  </g>;
+}
+const s09_time_limit:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const practice=at("practice-test"), longer=at("longer"), compare=at("comparison"), extra=at("extra");
+  const later=at("Later reviews"), tests=at("practice tests helped"), title=at("later tests");
+  const reread=at("rereading"), avg=at("on average");
+  const exit=fadeOut(f,later-4,11);
+  return <SceneFrame><Layer>
+    <g opacity={fadeOut(f,8,10)}>{results(1,1,fadeOut(f,2,11),fadeOut(f,2,11),0,0,0,1,1)}</g>
+    <g opacity={exit}>
+      {practiceTime(fadeIn(f,practice+5,27),move(f,longer,29),move(f,compare,28),move(f,extra,33),fadeOut(f,later-10,10))}
+      {footer()}
+    </g>
+    {reviews(fadeIn(f,later,12),move(f,tests,69),move(f,reread,29),show(f,title),progress(f,avg,10),move(f,tests-12,22))}
+  </Layer></SceneFrame>;
+};
+
+const s11_volcano_close:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const read=at("rereading"), later=at("week later"), before=at("Before"), close=at("close");
+  const write=at("write"), remember=at("remember");
+  const enter=fadeIn(f,6,15), leave=fadeOut(f,before,12), focus=move(f,read,16)*fadeOut(f,at("remembering"),17);
+  return <SceneFrame>
+    {classmates(true,enter*leave,enter*leave*(1-.24*focus))}
+    <Layer>
+      <g opacity={fadeOut(f,0,13)}>{reviews(1,1,1,1,1,1,fadeOut(f,0,6))}</g>
+      <g opacity={show(f,13)}>{tag()}</g>
+      {text(960,117,"Next week",74,white,fadeOut(f,before,9)*show(f,later))}
+      <g opacity={fadeIn(f,before+11,12)}>
+        {text(960,133,"Before the quiz",79)}
+        {writing(move(f,close,20),progress(f,write,46))}
+        {text(960,950,"Close the sheet and write what you remember",62,teal,show(f,remember))}
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+
+const s12_end_card:React.FC = () => (
+  <SceneFrame>
+    <EndCard accent="teal" dividerHex={muted} enterAtFrame={-12}
+      initialHeadlineY={455} headlineFontSize={62} headlineMaxWidth={1440}
+      liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}
+      stripTop={265} hereFontSize={38} otherFontSize={37}
+      rowPadding="21px 28px 21px 34px" rowGap={16}/>
+  </SceneFrame>
+);
+
+export const scenes:SceneMap = {
+  s01_volcano_question, s02_topic_retrieval_practice, s03_experiment_setup,
+  s04_expectation, s05_hold_prompt, s06_hold_pause, s07_reveal_testing_effect,
+  s09_time_limit, s11_volcano_close, s12_end_card,
+};

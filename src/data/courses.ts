@@ -24,6 +24,9 @@ export interface Unit {
 }
 
 export type CourseSubject = 'biology' | 'psychology' | 'sociology';
+/** The columns ideas are compared in across subjects: neuroscience is a lane inside biology. The map draws
+    only the lanes in LANE_ORDER; sociology joins it when its courses are released. */
+export type CourseLane = 'biology' | 'neuroscience' | 'psychology' | 'sociology';
 
 export interface Course {
   slug: string;
@@ -32,6 +35,9 @@ export interface Course {
   subject?: CourseSubject;
   /** Position in the subject spine: ages 5–10, middle school, high school, first college. */
   subjectStep?: 1 | 2 | 3 | 4;
+  /** Which of the three subjects a reader sees this course in when ideas cross subjects (biology,
+   *  neuroscience, psychology). Defaults to the course's subject; the neuroscience courses set it. */
+  lane?: CourseLane;
   /** Where the course sits academically; the homepage lists each tier separately.
    *  families: hands-on activities for ages 5–10, written for the parent or K–5 teacher (Virginia K–4 SOL).
    *  highschool: Virginia Standards of Learning courses for grades 7–12.
@@ -49,8 +55,12 @@ export interface Course {
   /** Keep the framework visible while its lessons are being written. */
   keepEmptyUnits?: boolean;
   /** Grades 7–12 courses only: the step the course sits on in the depth ladder
-   *  (1 Life Science, grade 7; 2 Biology; 3 AP Biology). Defaults to 2. */
+   *  (1 Life Science, grade 7; 2 Biology; 3 AP Biology). Defaults to 2.
+   *  Psychology uses the same steps: 1 Brain and Behavior (middle school), 3 AP Psychology. */
   ladderStep?: 1 | 2 | 3;
+  /** A short level note shown after the band name, when the band alone undersells the course.
+   *  No course sets one now: AP Psychology and AP Biology carry AP in the title. Never an exam claim. */
+  levelNote?: string;
   /** One line under the title on the course page and on the homepage card. */
   tagline: string;
   /** A short paragraph for the course page. */
@@ -121,7 +131,7 @@ const COURSE_DEFINITIONS: Course[] = [
     tagline: 'Grade 7 Life Science, aligned to the Virginia Standards of Learning, with supports for every reader.',
     searchHint: 'Try “osmosis”, “food web”, “Punnett square”…',
     blurb:
-      'A complete grade 7 Life Science course built on the Virginia Life Science Standards of Learning (LS.1 to LS.11). Every lesson opens with something you can see, runs a simulation, works with real data (much of it from Virginia and the Chesapeake Bay), and ends in claim, evidence and reasoning. A supports switch adds word banks, sentence frames and labelled diagrams without changing the task, and a depth ladder links each idea one step up to the matching high school Biology lesson.',
+      'A complete grade 7 Life Science course built on the Virginia Life Science Standards of Learning (LS.1 to LS.11). Every lesson opens with something you can see, runs a simulation, works with real data (much of it from Virginia and the Chesapeake Bay), and ends in claim, evidence and reasoning. A supports switch adds word banks, sentence frames and labeled diagrams without changing the task, and a depth ladder links each idea one step up to the matching high school Biology lesson.',
     units: [
       { name: 'Cells', slugs: ['cells-everywhere', 'inside-a-cell', 'plant-and-animal-cells', 'cells-divide', 'diffusion-and-osmosis'] },
       { name: 'Organizing and classifying life', slugs: ['levels-of-organization', 'sorting-living-things', 'domains-kingdoms-and-dna'] },
@@ -149,12 +159,12 @@ const COURSE_DEFINITIONS: Course[] = [
     blurb:
       'A middle school course on how the nervous system handles signals and how attention, memory, learning, habits, stress and groups shape behavior. Lessons use observable evidence, simple data and health-literacy skills without diagnosing disorders or making medical claims.',
     units: [
-      { name: 'Signals From World to Brain', slugs: ['stimulus-receptor-response', 'nervous-system-highway', 'sensors-versus-brains', 'touch-smell-taste-body-position', 'brain-fills-in-blanks'] },
+      { name: 'Signals From World to Brain', slugs: ['observation-versus-experiment', 'stimulus-receptor-response', 'nervous-system-highway', 'brain-regions-and-changing-connections', 'sensors-versus-brains', 'touch-smell-taste-body-position', 'brain-fills-in-blanks'] },
       { name: 'Attention, Memory and Study Science', slugs: ['limited-attention-multitasking', 'memories-built-and-rebuilt', 'forgetting-curves-and-practice', 'sleep-and-daily-clock', 'screens-algorithms-attention'] },
       { name: 'Learning, Habits and Choices', slugs: ['learning-pairing-consequences', 'learning-by-watching', 'habit-loops-and-goals', 'thinking-shortcuts-and-decisions'] },
       { name: 'Stress, Body Systems and Coping', slugs: ['body-alarm-system', 'emotion-signals-and-appraisals', 'everyday-stress-and-coping', 'reliable-health-information'] },
-      { name: 'Peers, Groups and Communication', slugs: ['groups-shape-choices', 'boundaries-and-consent', 'conflict-and-perspectives', 'stereotypes-fairness-speaking-up'] },
-      { name: 'Testing Ideas About Behavior', slugs: ['observation-versus-experiment', 'correlation-is-not-cause', 'samples-averages-misleading-graphs', 'checking-brain-claims'] },
+      { name: 'Peers, Groups and Communication', slugs: ['growing-up-teen-body-brain-sleep', 'groups-shape-choices', 'boundaries-and-consent', 'conflict-and-perspectives', 'stereotypes-fairness-speaking-up'] },
+      { name: 'Testing Ideas About Behavior', slugs: ['correlation-is-not-cause', 'samples-averages-misleading-graphs', 'checking-brain-claims'] },
     ],
   },
   {
@@ -167,11 +177,11 @@ const COURSE_DEFINITIONS: Course[] = [
     tagline: 'High school Biology, aligned to the Virginia Standards of Learning, with supports for every reader.',
     searchHint: 'Try “osmosis”, “Punnett square”, “blue crab”…',
     blurb:
-      'A complete high school Biology course for grades 9 and 10, built on the Virginia Biology Standards of Learning (BIO.1 to BIO.8). Every lesson opens with a phenomenon, runs a simulation, works with real data (much of it from Virginia and the Chesapeake Bay), and ends in claim, evidence and reasoning. A supports switch adds word banks, sentence frames and labelled diagrams without changing the task, and a depth ladder links each idea one step down to grade 7 Life Science and one step up to Biology II and college.',
+      'A complete high school Biology course for grades 9 and 10, built on the Virginia Biology Standards of Learning (BIO.1 to BIO.8). Every lesson opens with a phenomenon, runs a simulation, works with real data (much of it from Virginia and the Chesapeake Bay), and ends in claim, evidence and reasoning. A supports switch adds word banks, sentence frames and labeled diagrams without changing the task, and a depth ladder links each idea one step down to grade 7 Life Science and one step up to Biology II and college.',
     units: [
       {
         name: 'The chemistry of life',
-        slugs: ['water-and-life', 'macromolecules', 'enzymes-at-work', 'photosynthesis-energy-capture', 'respiration-and-atp'],
+        slugs: ['nature-of-science', 'water-and-life', 'macromolecules', 'enzymes-at-work', 'photosynthesis-energy-capture', 'respiration-and-atp'],
       },
       {
         name: 'Cells',
@@ -195,32 +205,32 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Ecosystems',
-        slugs: ['carrying-capacity', 'energy-in-ecosystems', 'matter-cycles', 'succession-in-virginia', 'chesapeake-under-pressure'],
+        slugs: ['ecology-basics-and-biomes', 'carrying-capacity', 'energy-in-ecosystems', 'matter-cycles', 'succession-in-virginia', 'chesapeake-under-pressure'],
       },
     ],
   },
   {
     slug: 'psychology',
-    title: 'Psychology',
+    title: 'AP Psychology',
     subject: 'psychology',
     subjectStep: 3,
     tier: 'highschool',
+    ladderStep: 3,
     hidden: false,
     orderByUnits: true,
     keepEmptyUnits: true,
     mcat: false,
-    tagline: 'High school psychology, from research methods and cognition to social behavior and mental health.',
+    tagline: 'AP-level high school psychology, from research methods and the brain to social behavior and mental health.',
     searchHint: 'Try “memory”, “conditioning”, “personality”…',
     blurb:
-      'A high school psychology course aligned to the APA national standards. It begins with evidence and research design, then studies biological bases, sensation, cognition, development, learning, motivation, personality, social psychology and mental health care.',
+      'A high school psychology course taught at AP level and aligned to the APA national standards. Its six units are one possible sequence: science practices first, then biological bases of behavior, cognition, development and learning, social psychology and personality, and mental and physical health.',
     units: [
-      { name: 'Scientific Inquiry and Research Methods', slugs: ['psychology-as-science', 'research-designs-in-psychology', 'distributions-significance-replication', 'psychological-research-ethics'] },
-      { name: 'Biological Bases, Sensation and Consciousness', slugs: ['neurons-synapses-brain-organization', 'genes-environment-neuroplasticity', 'sensory-thresholds-and-systems', 'sleep-dreams-circadian-rhythms', 'altered-states-and-drugs'] },
-      { name: 'Perception, Cognition, Memory and Intelligence', slugs: ['attention-and-perceptual-organization', 'encoding-storage-and-retrieval', 'eyewitness-memory-and-reconstruction', 'thinking-and-judgment-biases', 'intelligence-theories-tests-misuse'] },
-      { name: 'Development, Learning and Language', slugs: ['classical-conditioning', 'operant-and-observational-learning', 'language-acquisition-and-thought', 'infancy-and-child-development', 'adolescence-adulthood-aging'] },
-      { name: 'Motivation, Emotion and Personality', slugs: ['motivation-drives-incentives-goals', 'emotion-body-appraisal-expression', 'personality-traits-and-social-cognition', 'traits-situations-behavior'] },
-      { name: 'Social Psychology, Culture and Gender', slugs: ['attributions-and-attitudes', 'conformity-obedience-groups', 'prejudice-aggression-prosocial-behavior', 'culture-diversity-gender'] },
-      { name: 'Mental and Physical Health', slugs: ['stress-health-coping', 'disorders-and-stigma', 'categories-of-psychological-disorders', 'evidence-based-therapy-and-medication', 'mental-health-care-ethics-law'] },
+      { name: 'Unit 0 Science Practices', slugs: ['psychology-as-science', 'research-designs-in-psychology', 'distributions-significance-replication', 'psychological-research-ethics', 'reading-a-study-and-arguing-from-evidence'] },
+      { name: 'Unit 1 Biological Bases of Behavior', slugs: ['neurons-synapses-brain-organization', 'genes-environment-neuroplasticity', 'sleep-dreams-circadian-rhythms', 'altered-states-and-drugs', 'sensory-thresholds-and-systems'] },
+      { name: 'Unit 2 Cognition', slugs: ['attention-and-perceptual-organization', 'encoding-storage-and-retrieval', 'eyewitness-memory-and-reconstruction', 'thinking-and-judgment-biases', 'intelligence-theories-tests-misuse'] },
+      { name: 'Unit 3 Development and Learning', slugs: ['infancy-and-child-development', 'contexts-parents-lifespan-stages', 'adolescence-adulthood-aging', 'classical-conditioning', 'operant-and-observational-learning', 'language-acquisition-and-thought'] },
+      { name: 'Unit 4 Social Psychology and Personality', slugs: ['personality-traits-and-social-cognition', 'traits-situations-behavior', 'attributions-and-attitudes', 'conformity-obedience-groups', 'prejudice-aggression-prosocial-behavior', 'culture-diversity-gender', 'motivation-drives-incentives-goals', 'emotion-body-appraisal-expression'] },
+      { name: 'Unit 5 Mental and Physical Health', slugs: ['stress-health-coping', 'disorders-and-stigma', 'categories-of-psychological-disorders', 'dissociative-eating-personality-disorders', 'evidence-based-therapy-and-medication', 'mental-health-care-ethics-law'] },
     ],
   },
   {
@@ -295,7 +305,8 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Unit 5 Heredity',
-        slugs: ['ap-chi-square', // AP S-3 (pilot): before AP 5-A
+        slugs: ['ap-meiosis-mendel', // meiosis and Mendel's laws: before AP S-3
+          'ap-chi-square', // AP S-3 (pilot): before AP 5-A
           'ap-linkage-sex-linkage', // AP 5-A
           'ap-environment-phenotype'], // AP 5-B
         reuseSlugs: ['chromosomes-and-meiosis', 'chromosome-changes', 'probability-and-crosses',
@@ -308,12 +319,14 @@ const COURSE_DEFINITIONS: Course[] = [
           'ap-translation', // AP 6-C
           'ap-operons', // AP 6-D
           'ap-eukaryotic-regulation', // AP 6-E
-          'ap-mutations'], // AP 6-F
+          'ap-mutations', // AP 6-F
+          'ap-biotechnology'], // after AP 6-F
         reuseSlugs: ['genetic-engineering', 'recombinant-dna-and-pcr'],
       },
       {
         name: 'Unit 7 Natural Selection',
-        slugs: ['ap-artificial-selection', // AP 7-A
+        slugs: ['ap-natural-selection', // before AP 7-A
+          'ap-artificial-selection', // AP 7-A
           'ap-drift-gene-flow', // AP 7-B
           'ap-hardy-weinberg', // AP 7-C
           'ap-common-ancestry', // AP 7-D
@@ -329,7 +342,8 @@ const COURSE_DEFINITIONS: Course[] = [
           'ap-energy-budgets', // AP 8-B
           'ap-population-growth', // AP 8-C (pilot)
           'ap-communities', // AP 8-D
-          'ap-biodiversity-disruptions'], // AP 8-E
+          'ap-biodiversity-disruptions', // AP 8-E
+          'ap-succession-climate-habitat'], // after AP 8-E
         reuseSlugs: ['matter-cycles', 'chesapeake-under-pressure'],
       },
     ],
@@ -389,7 +403,7 @@ const COURSE_DEFINITIONS: Course[] = [
       'A first college course in psychological science, from research methods and biological bases through sensation, cognition, development, personality, social behavior, disorders and treatment. It covers the psychology portion of the MCAT, Foundational Concepts 6 to 8. Sociology comes in a later Introductory Sociology course.',
     units: [
       { name: 'Psychological Science and Methods', slugs: ['psychological-science-validity', 'quantitative-reasoning-in-psychology'] },
-      { name: 'Biological Bases of Behavior', slugs: ['brain-imaging-and-behavior', 'neurotransmitters-hormones-behavioral-genetics', 'brain-development-sensitive-periods'] },
+      { name: 'Biological Bases of Behavior', slugs: ['neurons-and-neural-communication', 'brain-imaging-and-behavior', 'neurotransmitters-hormones-behavioral-genetics', 'genes-evolution-and-behavior', 'brain-development-sensitive-periods'] },
       { name: 'Sensation and Perception', slugs: ['psychophysics-and-signal-detection', 'senses-behavioral-perspectives', 'perceptual-constancies-and-integration'] },
       { name: 'Consciousness, Sleep and Psychoactive Drugs', slugs: ['consciousness-sleep-circadian-rhythms', 'drugs-reward-and-addiction'] },
       { name: 'Attention, Memory, Cognition and Language', slugs: ['selective-and-divided-attention', 'memory-architecture-and-consolidation', 'retrieval-forgetting-memory-dysfunction', 'problem-solving-and-judgment', 'intelligence-and-its-measurement', 'language-structure-acquisition-pathways'] },
@@ -469,15 +483,15 @@ const COURSE_DEFINITIONS: Course[] = [
     units: [
       {
         name: 'Inheritance',
-        slugs: ['mendels-peas', 'chromosomes-and-meiosis', 'probability-and-crosses', 'extending-mendel', 'pedigrees', 'sex-linkage-and-beyond', 'chromosome-changes'],
+        slugs: ['mendels-peas', 'chromosomes-and-meiosis', 'probability-and-crosses', 'extending-mendel', 'pedigrees', 'sex-linkage-and-beyond'],
       },
       {
         name: 'Mapping and gene function',
-        slugs: ['linkage-and-mapping', 'three-point-mapping', 'complementation-and-pathways', 'bacterial-and-phage-genetics'],
+        slugs: ['linkage-and-mapping', 'three-point-mapping', 'complementation-and-pathways', 'quantitative-genetics', 'chromosome-changes', 'bacterial-and-phage-genetics'],
       },
       {
         name: 'DNA: copying, changing, repairing',
-        slugs: ['dna-the-genetic-material', 'dna-replication', 'mutation', 'dna-repair-and-recombination'],
+        slugs: ['dna-the-genetic-material', 'dna-replication', 'mutation', 'dna-repair-and-recombination', 'mobile-dna-and-transposition'],
       },
       {
         name: 'From gene to protein, and its control',
@@ -536,17 +550,17 @@ const COURSE_DEFINITIONS: Course[] = [
     mcat: true,
     tagline: 'The one-semester sequence: molecules, enzymes, membranes, metabolism.',
     blurb:
-      'Thirty lessons that follow a one-semester biochemistry course, from water and weak bonds to the integration of metabolism.',
+      'Thirty-one lessons that follow a one-semester biochemistry course, from water and weak bonds to the integration of metabolism.',
     /* Course units (approved 2026-08-13). */
     units: [
       { name: 'Foundations', slugs: ['vitalism', 'intro-biochemistry-cell-biology', 'water-weak-bonds'] },
       { name: 'Proteins', slugs: ['amino-acids', 'protein-3d-structure', 'protein-purification-techniques'] },
-      { name: 'Enzymes & Binding', slugs: ['enzyme-action-basics', 'enzyme-kinetics', 'protein-binding-allostery'] },
+      { name: 'Enzymes & Binding', slugs: ['protein-binding-allostery', 'enzyme-action-basics', 'enzyme-kinetics'] },
       { name: 'Sugars, Lipids & Membranes', slugs: ['carbohydrates', 'lipids', 'membrane-structure-function'] },
       { name: 'Signaling & Digestion', slugs: ['signal-transduction', 'digestion'] },
-      { name: 'Central Metabolism', slugs: ['metabolism-basic-concepts', 'glycolysis', 'gluconeogenesis', 'citric-acid-cycle', 'pyruvate-dehydrogenase', 'oxidative-phosphorylation', 'proton-motive-force'] },
+      { name: 'Central Metabolism', slugs: ['metabolism-basic-concepts', 'glycolysis', 'gluconeogenesis', 'pentose-phosphate-pathway', 'glycogen-metabolism', 'pyruvate-dehydrogenase', 'citric-acid-cycle', 'oxidative-phosphorylation', 'proton-motive-force'] },
       { name: 'Photosynthesis', slugs: ['light-reactions', 'calvin-cycle'] },
-      { name: 'Fuels, Fat & Nitrogen', slugs: ['pentose-phosphate-pathway', 'fatty-acid-degradation', 'fatty-acid-synthesis', 'lipid-synthesis', 'protein-turnover-amino-acid-catabolism'] },
+      { name: 'Fuels, Fat & Nitrogen', slugs: ['fatty-acid-degradation', 'fatty-acid-synthesis', 'lipid-synthesis', 'protein-turnover-amino-acid-catabolism'] },
       { name: 'Supplements', slugs: ['nucleotide-metabolism', 'integration-of-metabolism'] },
     ],
   },
@@ -554,6 +568,7 @@ const COURSE_DEFINITIONS: Course[] = [
     slug: 'neuroscience',
     title: 'Neuroscience',
     tier: 'elective',
+    lane: 'neuroscience',
     mcat: true,
     tagline: 'How neurons signal, and how circuits of them sense, move, regulate the body, feel, remember and decide.',
     searchHint: 'Try “action potential”, “retina”, “basal ganglia”…',
@@ -604,7 +619,7 @@ const COURSE_DEFINITIONS: Course[] = [
     units: [
       {
         name: 'The internal environment and its control',
-        slugs: ['body-fluid-compartments', 'endocrine-axes-and-testing'],
+        slugs: ['homeostasis-and-feedback', 'body-fluid-compartments', 'endocrine-axes-and-testing'],
       },
       {
         name: 'Muscle',
@@ -612,7 +627,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'The heart and circulation',
-        slugs: ['cardiac-electrophysiology-ecg', 'pressure-volume-loops', 'cardiac-output-venous-return', 'resistance-compliance-local-flow', 'capillary-exchange-and-lymph', 'blood-pressure-regulation', 'blood-cells-and-hemostasis'],
+        slugs: ['cardiac-electrophysiology-ecg', 'pressure-volume-loops', 'cardiac-output-venous-return', 'resistance-compliance-local-flow', 'capillary-exchange-and-lymph', 'blood-pressure-regulation', 'blood-cells-and-hemostasis', 'hemoglobin-and-oxygen-delivery'],
       },
       {
         name: 'Breathing',
@@ -620,7 +635,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Kidney, fluids and acid-base',
-        slugs: ['glomerular-filtration', 'tubular-transport-diuretics', 'water-sodium-potassium', 'acid-base-balance'],
+        slugs: ['nephron-map', 'glomerular-filtration', 'tubular-transport-diuretics', 'water-sodium-potassium', 'acid-base-balance'],
       },
       {
         name: 'Endocrine systems',
@@ -628,11 +643,11 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Digestion and absorption',
-        slugs: ['gut-motility-secretion', 'absorption-and-liver'],
+        slugs: ['digestion-in-outline', 'gut-motility-secretion', 'absorption-and-liver'],
       },
       {
         name: 'Defense, skin and temperature',
-        slugs: ['lymphoid-organs-immune-traffic', 'skin-and-human-heat'],
+        slugs: ['immunity-in-outline', 'lymphoid-organs-immune-traffic', 'skin-and-human-heat'],
       },
       {
         name: 'Reproduction',
@@ -690,6 +705,7 @@ const COURSE_DEFINITIONS: Course[] = [
     slug: 'developmental-neuroscience',
     title: 'Developmental Neuroscience',
     tier: 'advanced',
+    lane: 'neuroscience',
     tagline: 'How a nervous system builds itself, one local decision at a time.',
     searchHint: 'Try “netrin”, “Reelin”, “NGF”…',
     blurb:
@@ -698,7 +714,7 @@ const COURSE_DEFINITIONS: Course[] = [
     units: [
       {
         name: 'The problem and the tools',
-        slugs: ['wiring-problem', 'neuron-doctrine', 'growth-cone', 'tools-for-development'],
+        slugs: ['wiring-problem', 'neuron-doctrine', 'tools-for-development'],
       },
       {
         name: 'Becoming neural',
@@ -718,7 +734,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Axons find their way',
-        slugs: ['neuronal-polarity', 'guidance-cues-and-pioneers', 'netrin-and-dcc', 'crossing-the-midline', 'semaphorins', 'topographic-maps', 'partners-layers-self-avoidance'],
+        slugs: ['neuronal-polarity', 'growth-cone', 'guidance-cues-and-pioneers', 'netrin-and-dcc', 'crossing-the-midline', 'semaphorins', 'topographic-maps', 'partners-layers-self-avoidance'],
       },
       {
         name: 'Survival and competition',
@@ -746,6 +762,7 @@ const COURSE_DEFINITIONS: Course[] = [
     slug: 'sensory-systems',
     title: 'Sensory Systems',
     tier: 'advanced',
+    lane: 'neuroscience',
     tagline: 'How touch, pain, itch, the body, sight, sound, smell and taste are sensed, read through current research.',
     searchHint: 'Try “Piezo2”, “Merkel cell”, “TMC1”…',
     blurb:
@@ -770,11 +787,11 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Vision',
-        slugs: ['retinal-cell-types', 'direction-selectivity', 'iprgcs', 'photoreceptor-adaptation-and-degeneration'],
+        slugs: ['photoreceptor-adaptation-and-degeneration', 'retinal-cell-types', 'direction-selectivity', 'iprgcs', 'central-visual-pathways'],
       },
       {
         name: 'Hearing and balance',
-        slugs: ['hair-cell-transduction-channel', 'cochlear-amplifier', 'hearing-loss-and-repair', 'vestibular-system'],
+        slugs: ['hair-cell-transduction-channel', 'cochlear-amplifier', 'central-auditory-pathways', 'hearing-loss-and-repair', 'vestibular-system'],
       },
       {
         name: 'Smell and taste',
@@ -797,6 +814,11 @@ export function courseVisible(slug: string): boolean {
 /** The subject a course belongs to. Older course records are biology by default. */
 export function subjectOf(course: Pick<Course, 'subject'>): CourseSubject {
   return course.subject ?? 'biology';
+}
+
+/** The subject lane a course sits in for links across subjects: its own `lane`, else its subject. */
+export function laneOf(course: Pick<Course, 'subject' | 'lane'>): CourseLane {
+  return course.lane ?? subjectOf(course);
 }
 
 /** True until a course's production gate is deliberately flipped. */

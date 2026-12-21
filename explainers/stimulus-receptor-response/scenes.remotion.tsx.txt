@@ -1,0 +1,658 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, Illustration, Img, SceneFrame,
+  easeInOutCubic, fadeIn, fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const {bg, ink, inkMuted, bgDeep} = COLORS;
+const gold = "#FFD45E", teal = "#48E2CC", blue = "#67BBFF";
+const purple = "#B79AFA", coral = "#FF897B";
+const pos = (left:number, top:number): React.CSSProperties => ({position:"absolute", left, top});
+const move = (frame:number, from:number, to:number) =>
+  easeInOutCubic(progress(frame, from, to-from));
+const beat = (frame:number, start:number, length=32) =>
+  Math.sin(Math.PI*progress(frame,start,length));
+
+function Label({x=960,y,size=48,opacity=1,color=ink,weight=700,children}:{
+  x?:number; y:number; size?:number; opacity?:number; color?:string; weight?:number; children:React.ReactNode;
+}) {
+  if (opacity <= 0) return null;
+  return <div data-safe-check="true" style={{...pos(x,y),fontSize:size,fontWeight:weight,
+    transform:"translate(-50%,-50%)",whiteSpace:"nowrap",lineHeight:1.15,textAlign:"center",opacity,color}}>
+    {children}
+  </div>;
+}
+
+const Schematic = () => <Label x={1695} y={137} size={38} weight={500} color={inkMuted}>Schematic</Label>;
+
+function Drawing({children}:{children:React.ReactNode}) {
+  return <svg style={pos(0,0)} width={1920} height={1080} strokeLinecap="round" strokeLinejoin="round" fill="none">
+    {children}
+  </svg>;
+}
+
+const feather = {
+  maskImage:"linear-gradient(to bottom,transparent,black 7%,black 91%,transparent),linear-gradient(to right,transparent,black 14%,black 87%,transparent)",
+  maskComposite:"intersect",
+};
+
+// Tight feathered alpha mask for the catching-hand icon (186x162 crop) so zero
+// darker slate rectangle shows against #29303C and the purple cuff fades softly.
+const catchHandMask = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 186 162'><defs>` +
+  `<linearGradient id='g' x1='0' y1='0' x2='1' y2='0'>` +
+  `<stop offset='3%' stop-color='white' stop-opacity='0'/>` +
+  `<stop offset='20%' stop-color='white' stop-opacity='1'/>` +
+  `<stop offset='100%' stop-color='white' stop-opacity='1'/></linearGradient>` +
+  `<filter id='b' x='-10%' y='-10%' width='120%' height='120%'><feGaussianBlur stdDeviation='1.3'/></filter>` +
+  `</defs><path fill='url(#g)' fill-rule='evenodd' filter='url(#b)' ` +
+  `d='M4 89 L25 91 Q37 83 56 71 Q79 59 102 52 Q116 45 122 50 L127 59 Q142 53 157 59 Q168 68 171 83 Q180 99 178 114 Q168 132 146 144 Q118 156 89 158 Q61 155 34 146 Q24 155 4 157 Z ` +
+  `M104 83 C112 83 117 89 115 95 C112 100 103 99 98 94 C94 89 97 83 104 83 Z'/></svg>`
+)}")`;
+
+// Use source coordinates throughout, including the crop of the real catch for the clock.
+function Photo({file,x=0,y=0,w=1920,h=1080,style}:{
+  file:string; x?:number; y?:number; w?:number; h?:number; style?:React.CSSProperties;
+}) {
+  const {mediaSrc}=useScene();
+  return <Img src={mediaSrc(file+".png")!} style={{...pos(x,y),width:w,height:h,...style}}/>;
+}
+
+function Table({opening=false,roll=0,caught=0,calm=false}:{
+  opening?:boolean; roll?:number; caught?:number; calm?:boolean;
+}) {
+  // Move only the ball. Sample adjacent oak for the patch under its original location.
+  const watch="student_table_watch";
+  return <div style={{...pos(opening?235:-138,opening?-8:38),width:1390,height:1080,
+    transformOrigin:"0 0",transform:opening?"scale(1.02)":"scale(.57)",overflow:"hidden",
+    ...feather,maskImage:opening?"linear-gradient(to right,transparent,black 18%,black 84%,transparent)":feather.maskImage}}>
+    {calm ? <Photo file="student_table_calm"/> : <>
+      {caught<1 && <>
+        <Photo file={watch}/>
+        {roll>0 && <>
+          <Photo file={watch} x={88} style={{
+            maskImage:"radial-gradient(circle 37px at 872px 826px,black 86%,transparent),radial-gradient(ellipse 51px 17px at 853px 851px,black 81%,transparent)"}}/>
+          <div style={{...pos(0,0),transform:`translate(${roll*105}px,${roll*-11}px)`}}>
+            <div style={{...pos(906,841),width:76,height:18,borderRadius:"50%",background:"#70351260",filter:"blur(3px)"}}/>
+            <Photo file={watch} style={{clipPath:"circle(28.5px at 960px 826px)"}}/>
+          </div>
+        </>}
+      </>}
+      {caught>0 && <Photo file="student_table_catch" style={{opacity:caught}}/>}
+    </>}
+  </div>;
+}
+
+// The waves travel from the sensor box to the official's headphones.
+function Track({opening=false,threshold,waves=0,flash=0,headset=0,flag=0,check=0}:{
+  opening?:boolean; threshold:number; waves?:number; flash?:number; headset?:number; flag?:number; check?:number;
+}) {
+  return <>
+    <Photo file="starting_block" x={-5} y={-20} w={1270} h={1270}
+      style={{maskImage:"radial-gradient(ellipse 56% 36%,black 84%,transparent)"}}/>
+    {!opening && <Schematic/>}
+    <Label x={639} y={187} size={76}>Certified start system</Label>
+    <Label x={639} y={286} size={62} weight={500} opacity={threshold}>under a tenth of a second</Label>
+    <Drawing>
+      <g transform="translate(940 475)">
+        <path d="M-27 -7 l48 17 v12 l-48 -17Z" fill={gold} opacity={.2+.8*waves}/>
+        <g opacity={flash} transform="translate(265 25)" stroke={gold} strokeWidth={14}>
+          {Array.from({length:10},(_,i)=><path key={i} transform={`rotate(${i*36})`} d="M0 -35V-105"/>)}
+          <circle r={17} fill={gold}/>
+        </g>
+        {[0,1,2].map(i=><path key={i} d="M0 -49 Q36 0 0 49"
+          transform={`translate(${147+i*72},0) scale(${1+i*.55})`} strokeWidth={11-i*2}
+          stroke={gold} opacity={progress(waves,.18*i,.42)}/>)}
+      </g>
+      <g transform="translate(1510 460)" stroke={ink} strokeWidth={18} opacity={headset}>
+        <path d="M-142 18V-16A142 142 0 0 1 142 -16V18"/>
+        {[-1,1].map(k=><rect key={k} x={k*132-32} y="-20" width="64" height="124" rx="23" fill={bgDeep}/>)}
+        <path d="M132 106Q132 169 18 169" strokeWidth={12}/>
+        <rect x="-34" y="155" width="64" height="28" rx="14" fill={ink} stroke="none"/>
+      </g>
+      <g transform="translate(1250 751)" stroke={ink} strokeWidth={10} opacity={check}>
+        <rect x="-87" y="-93" width="174" height="215" rx="17" fill={bgDeep}/>
+        <rect x="-39" y="-108" width="78" height="36" rx="9" fill={bg}/>
+        <circle r={61} cy={24}/><path d="M0 -11V24L31 8M0 -39V-50"/>
+      </g>
+    </Drawing>
+    {!opening && <Label x={1510} y={722} size={48} opacity={check>0?0:flag}>Possible early start?</Label>}
+  </>;
+}
+
+const s01_hook_and_topic:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const catchAt=at("feels instant"), start=at("certified track"), alert=at("under");
+  const question=at("Why"), topic=at("sensory receptors");
+  const slide=move(f,start,start+14);
+  return <SceneFrame>
+    {f<start && <Table opening roll={progress(f,0,catchAt)}
+      caught={move(f,catchAt,catchAt+6)}/>}
+    {f>=start && f<question && <>
+      <div style={{transform:`translateX(${210+(1-slide)*160}px)`}}>
+        <Track opening threshold={fadeIn(f,at("tenth"),6)}
+          waves={beat(f,alert,38)+beat(f,alert+38,35)}
+          flash={fadeIn(f,at("start system"))*fadeOut(f,alert,10)}/>
+      </div>
+      <Schematic/>
+    </>}
+    {f>=question && f<topic && <>
+      <Label y={455} size={97}>Why can’t a human body</Label>
+      <Label y={587} size={97} opacity={fadeIn(f,at("react"),10)}>react in zero time?</Label>
+    </>}
+    {f>=topic && <Label y={540} size={176}>Sensory Receptors</Label>}
+  </SceneFrame>;
+};
+
+const s02_track_rule:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const sound=at("sounds"), check=at("check the readings");
+  return <SceneFrame>
+    <Track threshold={fadeIn(f,at("tenth"),6)}
+      waves={(beat(f,sound,42)+beat(f,sound+42,42)+beat(f,at("that alert"),45)+beat(f,at("recall"),40)) * fadeOut(f,check)}
+      headset={fadeIn(f,sound,15)} flag={fadeIn(f,at("possible early start"))} check={fadeIn(f,check)}/>
+  </SceneFrame>;
+};
+
+function TapCircle({bright=false,shrink=0,alpha=1}:{bright?:boolean;shrink?:number;alpha?:number}) {
+  const r=lerp(238,103,shrink);
+  return <div style={{...pos(lerp(960,397,shrink)-r,540-r),width:r*2,height:r*2,
+    borderRadius:"50%",background:bright?"#FFDA43":"#858B95",opacity:alpha*(1-.26*shrink)}}/>;
+}
+const Instruction = ({opacity=1}:{opacity?:number}) =>
+  <Label y={167} size={70} opacity={opacity}>Tap once when the circle turns bright gold</Label>;
+
+const s03_tap_setup:React.FC = () => {
+  const {frame,at}=useScene();
+  return <SceneFrame><TapCircle/><Instruction opacity={frame>=at("Tap once")?1:0}/></SceneFrame>;
+};
+const s04_tap_hold:React.FC = () => {
+  const {sec}=useScene();
+  return <SceneFrame><TapCircle bright={sec>=2.2}/><Instruction/></SceneFrame>;
+};
+
+const s05_tap_payoff:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const still=at("Still"), home=at("one home try");
+  if(f>=still) return <SceneFrame><Pathway/></SceneFrame>;
+  const before=at("before"), eyes=at("eyes"), hand=at("hand moved");
+  return <SceneFrame>
+    <Instruction opacity={fadeOut(f,0,14)}/>
+    <TapCircle bright shrink={move(f,0,eyes)} alpha={fadeOut(f,home,13)}/>
+    <div style={{opacity:fadeOut(f,home,13)}}>
+      <Label x={860} y={540} size={61} opacity={fadeIn(f,eyes)}>Eyes detected it</Label>
+      <Drawing>
+        <g transform={`translate(1150 540) scale(${move(f,before,hand)} 1)`} stroke={ink} strokeWidth={10}>
+          <path d="M0 0H137M106 -28L137 0L106 28"/>
+        </g>
+      </Drawing>
+      <Label x={1540} y={540} size={61} opacity={fadeIn(f,hand)}>Hand moved</Label>
+    </div>
+    <Label y={422} size={94} opacity={fadeIn(f,home+7)}>One home try</Label>
+    <Label y={571} size={76} weight={500} opacity={fadeIn(f,at("is not"))}>is not a lab score.</Label>
+  </SceneFrame>;
+};
+
+
+// Optical diagram in eye-local coordinates. Rays descend from above, reflect at
+// the surface and terminate on the retina. The blue path starts separately.
+function Sensor({x,y,strength=1,pulse=0,r=11}:{
+  x:number;y:number;strength?:number;pulse?:number;r?:number;
+}) {
+  return <g transform={`translate(${x} ${y})`} opacity={strength}>
+    <circle r={r*(1.9+pulse)} fill={teal} opacity={.24}/>
+    <circle r={r*(1+.32*pulse)} fill={teal} stroke={ink} strokeWidth={2.5}/>
+  </g>;
+}
+
+function Optics({light,eye,detected,signal,exit,emphasis=0,roll=1,showBall=false}:{
+  light:number;eye:number;detected:number;signal:number;exit:number;emphasis?:number;roll?:number;showBall?:boolean;
+}) {
+  const ball=-277+roll*27;
+  const ballAlpha=showBall?1:progress(light,0,.07);
+  return <>
+    <defs>
+      <radialGradient id="porcelain" cx=".32" cy=".22" r=".78">
+        <stop stopColor="#FFFFFF"/><stop offset=".67" stopColor="#F5F3EA"/><stop offset="1" stopColor="#B9BDC8"/>
+      </radialGradient>
+    </defs>
+    <g opacity={eye}>
+      <circle r="91" fill="#DBE4EB" stroke={ink} strokeWidth="4"/>
+      <circle r="82" fill="#404B60" stroke="#8597AB" strokeWidth="6"/>
+      <path d="M19 -77A79 79 0 0 1 19 77" stroke="#ECBEA5" strokeWidth="8"/>
+      <path d="M-73 -53 Q-137 0 -73 53 Q-85 0 -73 -53" stroke="#DEE9F3" strokeWidth="4" fill="#A5C7DE"/>
+      <path d="M-77 -49L-83 -18M-77 49L-83 18" stroke="#304961" strokeWidth="10"/>
+      <ellipse cx="-58" cy="0" rx="14" ry="40" fill="#CCEBFA" stroke={ink} strokeWidth="3"/>
+    </g>
+    <g opacity={ballAlpha}>
+      <circle cx={ball} cy="75" r="39" fill="url(#porcelain)"/>
+      <path d={`M${ball-73} 117h146`} stroke="#B59872" strokeWidth="7"/>
+    </g>
+    <g opacity={progress(light,0,.07)}>
+      {[-1,0,1].map(k=><g key={k} stroke={gold} strokeWidth={k===0?4.5:2.7} opacity={k===0?1:.67}>
+        <path d={`M${ball-52+k*12} -120 L${ball+k*10} 37`} pathLength="1"
+          strokeDasharray="1" strokeDashoffset={1-progress(light,0,.35)}/>
+        <path d={`M${ball+10*k} 37 L-58 ${k*10} L78 0`} pathLength="1"
+          strokeDasharray="1" strokeDashoffset={1-progress(light,.35,.65)}/>
+      </g>)}
+      <path d={`M${ball-41} -62l13 13 3 -18`} stroke={gold} strokeWidth="4" opacity={progress(light,.2,.1)}/>
+      <path d="M-167 11l17 8 -13 13" stroke={gold} strokeWidth="4" opacity={progress(light,.56,.09)}/>
+      <circle cx="78" r={5+5*emphasis} fill={gold} opacity={progress(light,.97,.03)}/>
+    </g>
+    <Sensor x={78} y={0} strength={detected} pulse={Math.sin(Math.PI*signal)} r={8}/>
+    <path d="M79 0Q64 15 72 33" stroke={teal} opacity={signal>0?1:0} strokeWidth="6" pathLength="1"
+      strokeDasharray="1" strokeDashoffset={1-signal}/>
+    <g opacity={exit}>
+      <path d="M72 33L117 33" stroke={blue} strokeWidth="11" pathLength="1" strokeDasharray="1" strokeDashoffset={1-exit}/>
+      <circle cx={72+45*exit} cy={33} r={9} fill={ink} stroke={blue} strokeWidth={4}/>
+    </g>
+  </>;
+}
+
+function Brain({x,y,scale=1,alpha=1}:{x:number;y:number;scale?:number;alpha?:number}) {
+  return <g transform={`translate(${x} ${y}) scale(${scale})`} opacity={alpha} stroke="#7253B0" strokeWidth="5">
+    <path d="M-23 29Q-4 63 24 99L44 98Q31 70 32 37Z" fill="#9877D8"/>
+    <path d="M26 41C32 96 98 73 90 29Z" fill="#A083EC"/>
+    <path d="M-96 -14Q-96 -45 -70 -50Q-62 -76 -37 -73Q-9 -94 15 -76
+      Q55 -82 64 -55Q91 -53 94 -22C126 3 97 58 58 48Q35 42 18 49
+      Q-17 84 -48 51C-92 64 -127 17 -96 -14Z" fill={purple} stroke="#D8C8FF" strokeWidth="4"/>
+    <path d="M-70 -50Q-43 -56 -43 -27M-96 -14Q-68 -25 -65 3M-48 51Q-61 19 -30 14
+      Q4 13 17 -8Q35 -30 56 -10M15 -76Q-10 -60 4 -32M-20 -50Q-32 -31 -17 -14
+      M64 -55Q39 -60 34 -37M94 -22Q73 -17 75 7M18 49Q10 24 31 19Q51 10 54 28"/>
+  </g>;
+}
+
+function Muscle({alpha,flex}:{alpha:number;flex:number}) {
+  // Parallel fibers shorten and thicken as the arm moves.
+  return <g transform={`translate(1736 345) rotate(22) scale(${1+.22*flex} ${1-.18*flex})`} opacity={alpha}>
+    <path d="M0 -135V135" stroke="#FFE0C5" strokeWidth="24"/>
+    <path d="M-8 -112C-10 -83 -56 -55 -53 11Q-48 70 -7 111L7 111Q49 64 53 11C58 -58 12 -87 8 -112Z"
+      fill="#CD5458" stroke={coral} strokeWidth="5"/>
+    {[-2,-1,0,1,2].map(n=><path key={n} stroke={n<0?"#FFACA0":coral} strokeWidth="6"
+      d={`M${n*2} -95Q${n*35} -2 ${n*2} 95`}/>)}
+  </g>;
+}
+
+function Fibers({draw,travel,bundle}:{draw:number;travel:number;bundle:number}) {
+  // Expand the individual strands before collecting them into one nerve.
+  const spread=1+1.15*bundle;
+  return <g transform="translate(1103 378)" opacity={draw}>
+    <g transform={`scale(1 ${spread})`}>
+      <path d="M0 -7C46 -7 34 -24 94 -24H200V24H94C34 24 46 7 0 7Z" fill="#243E57" opacity={draw}/>
+      {[95,175].map(x=><path key={x} d={`M${x} -22q-10 22 0 44`} stroke="#B7DFFF" strokeWidth="4" opacity={draw}/>)}
+      {[-2,-1,0,1,2].map(i=><path key={i} d={`M0 ${i*3}C46 ${i*3} 35 ${i*12} 94 ${i*12}H204`}
+        stroke={blue} strokeWidth="4" pathLength="1" strokeDasharray="1" strokeDashoffset={1-draw}/>)}
+      <path d="M199 -42L259 0L199 42Z" fill={blue} opacity={progress(draw,.8,.2)}/>
+    </g>
+    {travel<1 && <g transform={`translate(${travel*267} 0)`}>
+      <circle r="24" fill={blue} opacity={.34}/><circle r="12" fill={ink} stroke={blue} strokeWidth="4"/>
+    </g>}
+  </g>;
+}
+
+function ClockBar({elapsed}:{elapsed:number}) {
+  return <>
+    <Drawing>
+      <path d="M234 895H1658" stroke="#566276" strokeWidth={18}/>
+      {elapsed>0 && <path d={`M234 895H${234+1424*elapsed}`} stroke={ink} strokeWidth={18}/>}
+      <circle cx="234" cy="895" r="12" fill={ink}/>
+      <circle cx="169" cy="895" r="31" fill={ink}/>
+      <path d="M102 878h23M108 897h13M100 916h26" stroke={ink} strokeWidth="6"/>
+    </Drawing>
+    <div style={{...pos(1672,814),width:186,height:162,overflow:"hidden",
+      maskImage:catchHandMask,WebkitMaskImage:catchHandMask,maskSize:"100% 100%",WebkitMaskSize:"100% 100%"}}>
+      <Photo file="student_table_catch" w={1715} h={965} x={-842} y={-421}/>
+    </div>
+    <Label y={970} size={42} color={inkMuted}>Elapsed time</Label>
+  </>;
+}
+
+type Stages = {
+  elapsed?:number; roll?:number; caught?:number; calm?:boolean; light?:number; eye?:number;
+  stimulus?:number; detected?:number; signal?:number; exit?:number; receptor?:number;
+  wide?:number; draw?:number; travel?:number; bundle?:number; nerveDot?:number; nerve?:number; brain?:number;
+  out?:number; muscle?:number; flex?:number; focus?:number;
+};
+function Pathway({
+  elapsed=0,roll=0,caught=0,calm=false,light=0,eye=0,stimulus=0,detected=0,
+  signal=0,exit=0,receptor=0,wide=0,draw=0,travel=0,bundle=0,nerveDot,nerve=0,brain=0,
+  out=0,muscle=0,flex=0,focus=0,
+}:Stages) {
+  const nDot=nerveDot ?? nerve;
+  const nodes:[number,string,React.ReactNode,string,number,number][]=[
+    [736,"Stimulus","Stimulus",gold,stimulus,stimulus],
+    [986,"Sensory receptor",<>Sensory<br/>receptor</>,teal,receptor,receptor],
+    [1236,"Nerve","Nerve",blue,nDot,nerve],
+    [1486,"Brain","Brain",purple,brain,brain],
+    [1736,"Muscle","Muscle",coral,muscle,muscle],
+  ];
+  return <>
+    <Table roll={roll} caught={caught} calm={calm}/>
+    <Schematic/>
+    <Drawing>
+      <g transform={`translate(${lerp(1365,986,wide)} ${lerp(315,345,wide)}) scale(${lerp(1.85,1,wide)})`}>
+        <Optics {...{light,eye,detected,signal,exit,roll,emphasis:focus}}/>
+      </g>
+      <Fibers draw={draw} travel={travel} bundle={bundle}/>
+      <Brain x={1486} y={355} alpha={brain}/>
+      <g opacity={out}>
+        <path d="M1586 348Q1636 308 1670 344" stroke={coral} strokeWidth="13"
+          pathLength="1" strokeDasharray="1" strokeDashoffset={1-out}/>
+        <path d="M1656 313L1683 356L1632 348Z" fill={coral} opacity={progress(out,.8,.2)}/>
+      </g>
+      <Muscle alpha={muscle} flex={flex}/>
+      <path d="M736 633H1736" stroke="#536176" strokeWidth="8"/>
+      {nodes.map(([x,key,,color,dotOn],i)=><g key={key}>
+        {i>0 && <path d={`M${nodes[i-1][0]+22} 633H${x-22}`} stroke={color}
+          strokeWidth="8" opacity={dotOn*nodes[i-1][4]}/>}
+        <circle cx={x} cy={633} r="21" stroke="#718197" fill={bg} strokeWidth="5"/>
+        <circle cx={x} cy={633} r="23" fill={color} opacity={dotOn}/>
+      </g>)}
+    </Drawing>
+    {nodes.map(([x,key,text,,,labelOn])=>labelOn>0 && (
+      <div key={key} data-safe-check="true" style={{...pos(x,684),fontSize:40,fontWeight:700,
+        transform:"translate(-50%,0)",whiteSpace:"nowrap",lineHeight:1.12,textAlign:"center",
+        opacity:labelOn,color:ink}}>
+        {text}
+      </div>
+    ))}
+    <ClockBar elapsed={elapsed}/>
+  </>;
+}
+
+// Carry the identical terminal state through the scene boundary, including the
+// white clock. Its sweep is schematic and intentionally has no numeric scale.
+const seen = {light:1,eye:1,roll:1,stimulus:1,detected:1,signal:1,exit:1,receptor:1};
+const s06_stimulus_receptor:React.FC = () => {
+  const {frame:f,at,p}=useScene();
+  const reach=at("reaches"), sensor=at("a sensor"), local=at("starts a signal");
+  return <SceneFrame>
+    <Pathway elapsed={p*.48} light={progress(f,0,at("your eye",{end:true}))}
+      roll={progress(f,0,reach)} eye={fadeIn(f,reach)} stimulus={fadeIn(f,at("stimulus"))}
+      focus={beat(f,at("that light cannot"),58)} detected={fadeIn(f,sensor,21)}
+      signal={progress(f,local,21)} exit={progress(f,local+24,25)}
+      receptor={fadeIn(f,at("sensory receptor"))}/>
+  </SceneFrame>;
+};
+
+const s07_nerve_and_catch:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const leave=at("message leaves"), along=at("travels inward"), brain=at("brain");
+  const nerve=at("nerve"), send=at("sends"), arm=at("arm muscles");
+  const moveAt=at("move"), catchStart=moveAt+6;
+  return <SceneFrame>
+    <Pathway {...seen} elapsed={.48+.52*progress(f,0,catchStart+7)}
+      wide={move(f,leave,along)} draw={progress(f,along,33)}
+      travel={progress(f,along,brain-along)}
+      nerveDot={progress(f,along,Math.max(18,Math.round((brain-along)*.65)))}
+      brain={fadeIn(f,brain)}
+      bundle={move(f,along,along+35)*fadeOut(f,at("bundle"),43)} nerve={fadeIn(f,nerve)}
+      out={progress(f,send,arm-send)} muscle={fadeIn(f,at("muscles"))}
+      flex={move(f,at("muscles"),catchStart+6)} caught={move(f,catchStart,catchStart+7)}/>
+  </SceneFrame>;
+};
+
+
+// Three inputs in the same field of view. Softly show all three unlit columns
+// from frame 0, then highlight and animate each receptor job once on cue.
+function Nose({scent,active}:{scent:number;active:number}) {
+  return <g transform="translate(1550 425)">
+    <defs>
+      <linearGradient id="noseSkin" x1="0%" y1="15%" x2="95%" y2="85%">
+        <stop offset="0%" stopColor="#F2C9AB"/>
+        <stop offset="38%" stopColor="#E2AE8E"/>
+        <stop offset="72%" stopColor="#C1866A"/>
+        <stop offset="100%" stopColor="#8F5E4E"/>
+      </linearGradient>
+      <radialGradient id="noseHighlight" cx="25%" cy="46%" r="48%">
+        <stop offset="0%" stopColor="#FCE1C8" stopOpacity=".52"/>
+        <stop offset="55%" stopColor="#EAB898" stopOpacity=".14"/>
+        <stop offset="100%" stopColor="#B87F65" stopOpacity="0"/>
+      </radialGradient>
+      <radialGradient id="noseCavity" cx="38%" cy="34%" r="70%">
+        <stop offset="0%" stopColor="#7C474F"/>
+        <stop offset="58%" stopColor="#512C35"/>
+        <stop offset="100%" stopColor="#351C24"/>
+      </radialGradient>
+      <radialGradient id="noseSoftMask" cx="44%" cy="50%" r="50%">
+        <stop offset="0%" stopColor="white" stopOpacity="1"/>
+        <stop offset="64%" stopColor="white" stopOpacity="1"/>
+        <stop offset="86%" stopColor="white" stopOpacity=".45"/>
+        <stop offset="100%" stopColor="white" stopOpacity="0"/>
+      </radialGradient>
+      <mask id="noseSoftEdge">
+        <ellipse cx="-14" cy="6" rx="134" ry="132" fill="url(#noseSoftMask)"/>
+      </mask>
+    </defs>
+    <g mask="url(#noseSoftEdge)">
+      {/* Soft-shaded editorial nose profile with open downward nostril entrance */}
+      <path d="M-24 -128 C-34 -92 -46 -56 -68 -24 C-88 8 -116 28 -118 46 C-119 59 -105 65 -86 62 C-77 60 -74 52 -66 44 C-56 36 -43 40 -36 53 C-32 63 -40 76 -46 88 C-52 100 -48 112 -36 120 C24 128 84 96 102 22 C112 -46 76 -116 -24 -128 Z"
+        fill="url(#noseSkin)"/>
+      <path d="M-24 -128 C-34 -92 -46 -56 -68 -24 C-88 8 -116 28 -118 46 C-119 59 -105 65 -86 62 C-77 60 -74 52 -66 44 C-56 36 -43 40 -36 53 C-32 63 -40 76 -46 88 C-52 100 -48 112 -36 120 C24 128 84 96 102 22 C112 -46 76 -116 -24 -128 Z"
+        fill="url(#noseHighlight)"/>
+      {/* Subtle nostril wing shadow and soft brow-bridge modeling */}
+      <path d="M-98 44 Q-82 26 -62 31 Q-78 44 -90 54 Z" fill="#A96E58" opacity=".32"/>
+      {/* Soft tissue rim around the anatomical cutaway */}
+      <path d="M-78 55 C-81 26 -63 -10 -34 -38 C-4 -64 46 -62 72 -35 C90 -14 91 25 76 58 C65 77 45 77 35 61 C28 48 16 22 -8 24 C-24 25 -32 39 -36 53 L-64 56 Z"
+        fill="#BD7E67" opacity=".55"/>
+      {/* Deep shaded nasal cavity opening cleanly downward at the nostril */}
+      <path d="M-74 56 C-76 26 -58 -8 -30 -33 C-3 -56 41 -54 64 -30 C80 -12 80 23 67 52 C58 68 43 68 36 54 C30 40 20 14 -6 17 C-24 19 -33 35 -37 54 C-45 60 -62 60 -74 56 Z"
+        fill="url(#noseCavity)" stroke="#4A262E" strokeWidth="2.6"/>
+      {/* Gentle internal turbinate contours for organic depth */}
+      <path d="M-22 -12 C2 -22 34 -18 52 -2 C34 -6 6 -6 -16 4 Z" fill="#8C515A" opacity=".38"/>
+      <path d="M-12 8 C12 0 38 4 54 18 C36 14 14 12 -6 19 Z" fill="#8C515A" opacity=".32"/>
+      {/* Delicate editorial front contour only (open across the nostril mouth) */}
+      <path d="M-26 -122 C-35 -88 -47 -55 -68 -24 C-88 8 -116 28 -118 46 C-119 59 -105 65 -86 62 C-79 60 -76 55 -73 49"
+        stroke="#5E3C35" strokeWidth="3.2"/>
+      <path d="M-36 53 C-33 64 -40 76 -46 88 C-52 100 -49 110 -39 118"
+        stroke="#5E3C35" strokeWidth="3.2"/>
+    </g>
+    {/* Olfactory receptor zone at the roof of the nasal cavity */}
+    <path d="M-20 -36 Q10 -52 38 -39" stroke={teal} strokeWidth="9" opacity={.18+.82*active}/>
+    {/* Rising gold scent wisps routed cleanly into the open nostril entrance */}
+    {[-1,0,1].map(i=><path key={i} stroke={gold} strokeWidth={i===0?4.5:3.4}
+      d={`M${-56+i*14} 182 C${-38+i*13} 138 ${-74+i*10} 106 ${-55+i*7} 53 C${-44+i*6} 8 ${-23+i*5} -22 ${8+i*7} -36`}
+      pathLength="1" strokeDasharray="1" strokeDashoffset={1-scent}
+      opacity={scent>0?(i===0?.95:.66):0}/>)}
+    <Sensor x={10} y={-44} strength={active} pulse={Math.sin(active*Math.PI)} r={10}/>
+  </g>;
+}
+
+const s08_receptor_jobs:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const jobs=at("different receptors"), eye=at("Eye receptors"), light=at("light");
+  const skin=at("skin"), force=at("force"), pebble=at("pebble");
+  const nose=at("nose"), chemicals=at("chemicals"), mint=at("fresh mint"), all=at("each receptor");
+  const match=fadeIn(f,all,20);
+  // Smooth column emphasis: all three start softly visible & dimmed (~0.38),
+  // highlight 1 -> 2 -> 3 on cue, then brighten all three together on "each receptor".
+  const col1=lerp(.38,1,Math.max(fadeIn(f,eye,14)*fadeOut(f,skin,14),match));
+  const col2=lerp(.38,1,Math.max(fadeIn(f,skin,14)*fadeOut(f,nose,14),match));
+  const col3=lerp(.38,1,Math.max(fadeIn(f,nose,14),match));
+  const lightRay=progress(f,eye,light-eye+26);
+  const eyeDetect=fadeIn(f,light+16,12);
+  const forceArrow=fadeIn(f,skin+10,14);
+  const pressure=progress(f,force-6,26);
+  const skinDetect=fadeIn(f,force,14);
+  const scent=progress(f,chemicals,all-chemicals-24);
+  const noseDetect=fadeIn(f,mint+8,14);
+  return <SceneFrame>
+    <Schematic/>
+    <Label y={163} size={67} opacity={fadeIn(f,jobs)}>Different receptors, different jobs</Label>
+    <Drawing>
+      <path d="M665 279V937" stroke="#546073" strokeWidth="3" opacity={.75}/>
+      <path d="M1255 279V937" stroke="#546073" strokeWidth="3" opacity={.75}/>
+      <g opacity={col1}>
+        <g transform="translate(498 551) scale(1.23)">
+          <Optics showBall light={lightRay} eye={1} detected={eyeDetect}
+            signal={beat(f,light+18,40)} exit={0}/>
+        </g>
+      </g>
+    </Drawing>
+    <Label x={356} y={914} size={62} opacity={fadeIn(f,light)*col1}>Light</Label>
+    <div style={{opacity:col2}}>
+      <Photo file="pebble_in_palm" w={810} h={810} x={561} y={128}
+        style={{maskImage:"radial-gradient(ellipse 42% 44%,black 81%,transparent)"}}/>
+      <Drawing>
+        <path d="M962 336V448M939 426L962 450L985 426" stroke={gold} strokeWidth={12}
+          transform={`translate(0 ${pressure*15})`} opacity={forceArrow}/>
+        <Sensor x={962} y={616} strength={skinDetect}
+          pulse={beat(f,force+8,36)+.6*beat(f,pebble+6,34)} r={16}/>
+      </Drawing>
+      <Label x={960} y={914} size={62} opacity={fadeIn(f,force)}>Force</Label>
+    </div>
+    <div style={{opacity:col3}}>
+      <Photo file="mint_leaf" w={655} h={655} x={1215} y={403}
+        style={{maskImage:"radial-gradient(ellipse 32% 32%,black 74%,transparent)"}}/>
+      <Drawing><Nose scent={scent} active={noseDetect}/></Drawing>
+      <Label x={1550} y={914} size={62} opacity={fadeIn(f,chemicals)}>Chemicals</Label>
+    </div>
+  </SceneFrame>;
+};
+
+// Camera and wrist stay registered. In the silent hold only the fingertips change.
+function Seated({open=false,curl=false,compact=0,ring=0}:{
+  open?:boolean;curl?:boolean;compact?:number;ring?:number;
+}) {
+  const w=lerp(1390,1070,compact);
+  const h=lerp(1080,823,compact), top=lerp(-84,-55,compact);
+  const poses=[{src:open?"student_lap_open.png":"student_lap_curled.png",atFrame:0}];
+  if(curl) poses.push({src:"student_lap_curled.png",atFrame:9});
+  return <>
+    <div style={{...pos(960-w/2,0),width:w,height:h,overflow:"hidden",
+      maskImage:"linear-gradient(to bottom,black 88%,transparent),linear-gradient(to right,transparent,black 25%,black 76%,transparent)",
+      maskComposite:"intersect"}}>
+      <Illustration poses={poses} fullBleed width={w} height={w} y={top} crossFadeFrames={35}/>
+    </div>
+    {ring>0 && <Drawing>
+      <path d="M1090 492C1083 385 1235 355 1299 423C1378 518 1261 600 1161 562"
+        pathLength="1" strokeDasharray="1" strokeDashoffset={1-ring} stroke={ink} strokeWidth={5} opacity={.87}/>
+    </Drawing>}
+  </>;
+}
+
+function Choices({visible=1,answer=0,right=1}:{visible?:number;answer?:number;right?:number}) {
+  return <>
+    {["Only outside touch","Inside muscles and joints too"].map((line,i)=>
+      <div data-safe-check="true" key={line} style={{
+        ...pos(117+806*i,859),height:124,width:774,display:"flex",justifyContent:"center",
+        alignItems:"center",background:i&&answer>0?`rgba(46,196,182,${answer*.24})`:bg,
+        border:`5px solid ${i&&answer>0?teal:ink}`,borderRadius:80,boxSizing:"border-box",
+        fontSize:47,fontWeight:700,color:i&&answer>0?teal:ink,opacity:visible*(i?right:1-.55*answer),
+      }}>{line}</div>)}
+  </>;
+}
+
+const s09a_curl_setup:React.FC = () => {
+  const {frame,at}=useScene();
+  const ahead=at("looking straight");
+  return <SceneFrame><Seated open/>
+    <Label x={1425} y={242} size={49} opacity={fadeIn(frame,ahead)*fadeOut(frame,ahead+69)}>Look straight ahead</Label>
+  </SceneFrame>;
+};
+const s09b_curl_pause:React.FC = () => {
+  return <SceneFrame><Seated open curl/></SceneFrame>;
+};
+const s09c_curl_question:React.FC = () => {
+  const {frame,at}=useScene();
+  const ask=at("what helps"), first=at("only outside"), second=at("inside muscles");
+  return <SceneFrame>
+    <Seated compact={move(frame,ask,ask+24)}/>
+    <Label y={922} size={60} opacity={fadeIn(frame,ask+24)*fadeOut(frame,first-8,8)}>What helps you feel your fingers move?</Label>
+    <Choices visible={fadeIn(frame,first,8)} right={fadeIn(frame,second,8)}/>
+  </SceneFrame>;
+};
+const s10_commit_hold:React.FC = () => {
+  return <SceneFrame>
+    <Seated compact={1}/><Choices/>
+    <CountdownRing size={104} strokeWidth={9} x={1717} y={869} durationSec={6} direction="drain"/>
+  </SceneFrame>;
+};
+
+// The dot positions are sampled from the supplied 640 x 360 reference.
+// Route afferent messages along the fingers, through the wrist, then to the brain.
+const dots=[
+  [394,193],[393,234],[253,167],[237,208],[254,233],
+  [236,126],[129,145],[123,187],
+];
+function Cutaway({muscles,joints,send,brain}:{
+  muscles:number;joints:number;send:number;brain:number;
+}) {
+  return <>
+    <Photo file="hand_muscle_joint_cutaway" x={-80} y={-61} w={2016} h={1134}
+      style={{maskImage:"radial-gradient(ellipse 43% 42% at 36% 50%, black 78%,transparent)"}}/>
+    <Schematic/>
+    <Drawing>
+      <g transform="translate(-80 -61) scale(3.15)">
+        {dots.map(([x,y],i)=>{
+          const u=progress(send,0,.56);
+          const activation=i<5?muscles:joints;
+          return <g key={i}>
+            <Sensor x={x} y={y} r={4.6} pulse={Math.sin(Math.PI*activation)} strength={activation}/>
+            {send>0 && u<1 && <circle cx={lerp(x,425,u)} cy={lerp(y,212,u)}
+              r="4" fill={ink} stroke={blue} strokeWidth="2.5"/>}
+          </g>;
+        })}
+      </g>
+      <g opacity={progress(send,.49,.1)}>
+        <path d="M1258 607Q1397 607 1448 493" stroke={blue} strokeWidth={17} pathLength="1"
+          strokeDasharray="1" strokeDashoffset={1-progress(send,.5,.46)}/>
+        <path d="M1416 490L1467 457L1468 517Z" fill={blue} opacity={progress(send,.89,.11)}/>
+        {send<1 && <circle cx={1258+278*progress(send,.5,.5)-88*progress(send,.5,.5)**2}
+          cy={607-114*progress(send,.5,.5)**2} r={18} fill={ink} stroke={blue} strokeWidth={6}/>}
+      </g>
+      <Brain x={1628} y={378} scale={1.47} alpha={brain}/>
+    </Drawing>
+    <Label x={663} y={933} size={60} opacity={joints}>Muscle and joint sensors</Label>
+    <Label x={1628} y={613} size={54} opacity={brain}>Brain</Label>
+  </>;
+}
+
+const s11_internal_reveal:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const cut=at("sensors in"), sendStart=at("Those sensors");
+  if (f<cut) return <SceneFrame>
+    <Seated compact={1} ring={progress(f,at("notice"),53)}/>
+    <Choices answer={fadeIn(f,at("that fits"))}/>
+  </SceneFrame>;
+  return <SceneFrame>
+    <Cutaway muscles={progress(f,at("the muscles"),43)} joints={progress(f,at("in your joints"),23)}
+      send={progress(f,sendStart,40)} brain={fadeIn(f,sendStart+36,10)}/>
+  </SceneFrame>;
+};
+
+const s12_close:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const eye=at("eye"), sensory=at("sensory receptor"), signal=at("start a signal");
+  const nerve=at("incoming nerve"), brain=at("brain"), send=at("sends"), muscle=at("arm muscles");
+  const detect=at("detecting"), message=at("sending nerve"), moving=at("moving muscles");
+  const finish=at("measurable time",{end:true});
+  return <SceneFrame>
+    <Pathway calm wide={1} light={progress(f,0,eye+7)} roll={progress(f,0,eye)}
+      eye={fadeIn(f,at("triggers"))} stimulus={fadeIn(f,at("reflected"))}
+      detected={fadeIn(f,sensory)} receptor={fadeIn(f,sensory)}
+      signal={progress(f,signal,21)} exit={progress(f,signal+21,19)}
+      draw={progress(f,nerve,25)} nerve={fadeIn(f,nerve)}
+      travel={progress(f,nerve,brain-nerve)} brain={fadeIn(f,brain)}
+      out={progress(f,send,muscle-send)} muscle={fadeIn(f,muscle)}
+      flex={beat(f,at("catch"),47)+beat(f,moving,42)} elapsed={progress(f,0,finish)}
+      focus={beat(f,detect,37)} bundle={beat(f,message,44)*.63}/>
+  </SceneFrame>;
+};
+
+const s13_end_card:React.FC = () => {
+  return <SceneFrame>
+    <EndCard enterAtFrame={-12} revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0}
+      initialHeadlineY={459} headlineFontSize={58} headlineMaxWidth={1320} stripTop={249}
+      hereBadge hereBadgeSeparator="" hereFontSize={40} otherFontSize={38}
+      rowPadding="16px 24px 16px 32px" rowGap={14} secondaryAccent="gold" dividerAccent="gold"/>
+  </SceneFrame>;
+};
+
+export const scenes:SceneMap = {
+  s01_hook_and_topic, s02_track_rule, s03_tap_setup, s04_tap_hold, s05_tap_payoff,
+  s06_stimulus_receptor, s07_nerve_and_catch, s08_receptor_jobs,
+  s09a_curl_setup, s09b_curl_pause, s09c_curl_question, s10_commit_hold,
+  s11_internal_reveal, s12_close, s13_end_card,
+};
+

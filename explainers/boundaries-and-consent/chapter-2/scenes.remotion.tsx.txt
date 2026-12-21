@@ -1,0 +1,2306 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed role color map from input/al-g7b/script.json
+// =============================================================================
+const DEEP_SLATE = "#1E293B";
+const SURFACE_DARK = "#152033";
+const SURFACE_CARD = "#263449";
+const BOUNDARY_GREEN = "#22C55E"; // personal privacy boundary ring ONLY
+const REFUSAL_TEAL = "#2EC4B6"; // decline mark, refusal skill badge, clear-refusal highlight, field arrow, trusted-adult path & icon, highlighted Middle school row
+const PRESSURE_CORAL = "#EF4444"; // repeat-request dotted loop ONLY
+const NEUTRAL_SLATE = "#94A3B8"; // neutral card borders, secondary text
+const CRISP_WHITE = "#F8FAFC"; // speech bubbles, text, countdown ring, condition labels
+
+// =============================================================================
+// Shared reusable visual atoms for al-g7b ("Refusal Skills")
+// =============================================================================
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 24): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/**
+ * Transparent full-body character sprite with true alpha cross-fade between poses
+ * (outgoing fades 1->0 while incoming fades 0->1 so moving arms/legs never double-expose)
+ * plus an optional subtle ground contact shadow on the gym concrete sidewalk.
+ */
+const CharacterSprite: React.FC<{
+  poses: { src: string; atFrame?: number }[];
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  crossFadeFrames?: number;
+  opacity?: number;
+  flipX?: boolean;
+  groundShadow?: boolean;
+  shadowCenterXRatio?: number;
+}> = ({
+  poses,
+  x,
+  y,
+  width,
+  height,
+  crossFadeFrames = 8,
+  opacity = 1,
+  flipX = false,
+  groundShadow = false,
+  shadowCenterXRatio = 0.45,
+}) => {
+  const { frame, mediaSrc } = useScene();
+  if (poses.length === 0 || opacity <= 0.005) return null;
+
+  const layers = poses.map((pose, idx) => {
+    const startF = pose.atFrame ?? 0;
+    const next = poses[idx + 1];
+    const inT = idx === 0 ? 1 : easeInOutCubic(progress(frame, startF, crossFadeFrames));
+    const outT =
+      next !== undefined
+        ? 1 - easeInOutCubic(progress(frame, next.atFrame ?? startF + 30, crossFadeFrames))
+        : 1;
+    const alpha = inT * outT;
+    return { src: pose.src, url: mediaSrc(pose.src), alpha };
+  });
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {groundShadow ? (
+        <div
+          style={{
+            position: "absolute",
+            left: `${(shadowCenterXRatio - 0.24) * 100}%`,
+            bottom: 4,
+            width: "48%",
+            height: 24,
+            borderRadius: "50%",
+            background:
+              "radial-gradient(ellipse at center, rgba(15, 23, 42, 0.42) 0%, rgba(15, 23, 42, 0) 74%)",
+          }}
+        />
+      ) : null}
+      <div
+        style={{
+          position: "relative",
+          width: "100%",
+          height: "100%",
+          transform: flipX ? "scaleX(-1)" : undefined,
+        }}
+      >
+        {layers.map((layer, idx) =>
+          layer.url && layer.alpha > 0.005 ? (
+            <Img
+              key={`${layer.src}-${idx}`}
+              src={layer.url}
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                objectFit: "contain",
+                opacity: layer.alpha,
+              }}
+            />
+          ) : null
+        )}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Clean flat phone-clip privacy icon with animated BOUNDARY GREEN ring and optional 'boundary' label.
+ * Zero digits; communicates "my video clip stays private -> boundary" clearly with sound off.
+ */
+const PrivacyBoundaryBadge: React.FC<{
+  cx: number;
+  cy: number;
+  size?: number;
+  iconOpacity?: number;
+  lockOpacity?: number;
+  ringProgress?: number; // 0..1 stroke draw of BOUNDARY GREEN ring
+  ringPulse?: number; // 0..1 gentle glow pulse
+  labelOpacity?: number;
+  labelPosition?: "right" | "below";
+}> = ({
+  cx,
+  cy,
+  size = 164,
+  iconOpacity = 1,
+  lockOpacity = 1,
+  ringProgress = 0,
+  ringPulse = 0,
+  labelOpacity = 0,
+  labelPosition = "below",
+}) => {
+  if (iconOpacity <= 0.005) return null;
+  const r = size / 2 + 12;
+  const svgSize = (r + 18) * 2;
+  const svgHalf = svgSize / 2;
+  const circ = 2 * Math.PI * r;
+  const dashOffset = circ * (1 - Math.max(0, Math.min(1, ringProgress)));
+
+  return (
+    <>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: cx - svgHalf,
+          top: cy - svgHalf,
+          width: svgSize,
+          height: svgSize,
+          opacity: iconOpacity,
+          pointerEvents: "none",
+        }}
+      >
+        <svg width={svgSize} height={svgSize} viewBox={`0 0 ${svgSize} ${svgSize}`}>
+          {/* Soft green aura when locked/pulsing */}
+          {ringProgress > 0.05 ? (
+            <circle
+              cx={svgHalf}
+              cy={svgHalf}
+              r={r}
+              fill={`rgba(34, 197, 94, ${0.12 + 0.14 * ringPulse})`}
+              stroke="none"
+              opacity={ringProgress}
+            />
+          ) : null}
+          {/* Subtle inner dark-slate badge circle */}
+          <circle
+            cx={svgHalf}
+            cy={svgHalf}
+            r={size / 2 - 2}
+            fill={SURFACE_DARK}
+            stroke={ringProgress > 0.05 ? "rgba(34, 197, 94, 0.35)" : "rgba(148, 163, 184, 0.45)"}
+            strokeWidth={3}
+          />
+          {/* Flat smartphone silhouette + play-triangle video clip symbol */}
+          <g transform={`translate(${svgHalf - 34}, ${svgHalf - 46})`}>
+            <rect
+              x={0}
+              y={0}
+              width={56}
+              height={92}
+              rx={11}
+              fill="#0F172A"
+              stroke={CRISP_WHITE}
+              strokeWidth={4}
+            />
+            <rect x={6} y={10} width={44} height={68} rx={4} fill="#334155" />
+            <polygon points="22,31 22,57 42,44" fill={CRISP_WHITE} />
+            <line
+              x1={21}
+              y1={84}
+              x2={35}
+              y2={84}
+              stroke={NEUTRAL_SLATE}
+              strokeWidth={3}
+              strokeLinecap="round"
+            />
+          </g>
+          {/* Crisp privacy padlock overlapping lower-right of phone */}
+          {lockOpacity > 0.01 ? (
+            <g
+              opacity={lockOpacity}
+              transform={`translate(${svgHalf + 10}, ${svgHalf - 2})`}
+            >
+              <circle
+                cx={20}
+                cy={24}
+                r={26}
+                fill={SURFACE_DARK}
+                stroke={ringProgress > 0.5 ? BOUNDARY_GREEN : CRISP_WHITE}
+                strokeWidth={3.5}
+              />
+              <path
+                d="M11 21 V15 A9 9 0 0 1 29 15 V21"
+                fill="none"
+                stroke={ringProgress > 0.5 ? BOUNDARY_GREEN : CRISP_WHITE}
+                strokeWidth={4}
+                strokeLinecap="round"
+              />
+              <rect
+                x={8}
+                y={20}
+                width={24}
+                height={18}
+                rx={4}
+                fill={ringProgress > 0.5 ? BOUNDARY_GREEN : CRISP_WHITE}
+              />
+            </g>
+          ) : null}
+          {/* Animated BOUNDARY GREEN outer ring */}
+          {ringProgress > 0.01 ? (
+            <circle
+              cx={svgHalf}
+              cy={svgHalf}
+              r={r}
+              fill="none"
+              stroke={BOUNDARY_GREEN}
+              strokeWidth={7 + ringPulse * 3}
+              strokeLinecap="round"
+              strokeDasharray={circ}
+              strokeDashoffset={dashOffset}
+              transform={`rotate(-90 ${svgHalf} ${svgHalf})`}
+            />
+          ) : null}
+        </svg>
+      </div>
+
+      {labelOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            ...(labelPosition === "right"
+              ? {
+                  left: cx + r + 24,
+                  top: cy - 34,
+                }
+              : {
+                  left: Math.max(FRAME.safeMarginX, cx - 104),
+                  top: cy + r + 14,
+                  width: 208,
+                  textAlign: "center",
+                }),
+            opacity: labelOpacity,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${BOUNDARY_GREEN}`,
+            borderRadius: 999,
+            padding: "8px 20px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: BOUNDARY_GREEN,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+            boxShadow: "0 8px 20px rgba(0, 0, 0, 0.3)",
+          }}
+        >
+          boundary
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+/** Clean CRISP WHITE speech bubble with directional tail and optional animated REFUSAL TEAL outline. */
+const SpeechBubble: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  tailSide: "left" | "right" | "bottom-left";
+  tailTop?: string | number;
+  padding?: string;
+  borderColor?: string;
+  tealOutlineProgress?: number;
+  fontSize?: number;
+  opacity?: number;
+  enterOffsetY?: number;
+}> = ({
+  text,
+  x,
+  y,
+  width,
+  tailSide,
+  tailTop = "50%",
+  padding = "20px 28px",
+  borderColor = NEUTRAL_SLATE,
+  tealOutlineProgress = 0,
+  fontSize = 42,
+  opacity = 1,
+  enterOffsetY = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  const activeBorder = tealOutlineProgress > 0.35 ? REFUSAL_TEAL : borderColor;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        opacity,
+        transform: enterOffsetY !== 0 ? `translateY(${enterOffsetY}px)` : undefined,
+        backgroundColor: CRISP_WHITE,
+        border: `4px solid ${activeBorder}`,
+        borderRadius: 24,
+        padding,
+        boxSizing: "border-box",
+        boxShadow:
+          tealOutlineProgress > 0.35
+            ? "0 0 24px rgba(46, 196, 182, 0.36), 0 12px 28px rgba(0, 0, 0, 0.34)"
+            : "0 12px 28px rgba(0, 0, 0, 0.32)",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: SURFACE_DARK,
+        lineHeight: 1.2,
+        textAlign: "center",
+      }}
+    >
+      {text}
+      {tailSide === "left" ? (
+        <svg
+          width="32"
+          height="36"
+          viewBox="0 0 32 36"
+          style={{ position: "absolute", left: -28, top: tailTop, transform: "translateY(-50%)" }}
+        >
+          <polygon
+            points="30,4 2,18 30,32"
+            fill={CRISP_WHITE}
+            stroke={activeBorder}
+            strokeWidth="4"
+            strokeLinejoin="round"
+          />
+          <rect x="26" y="4" width="6" height="28" fill={CRISP_WHITE} />
+        </svg>
+      ) : null}
+      {tailSide === "right" ? (
+        <svg
+          width="32"
+          height="36"
+          viewBox="0 0 32 36"
+          style={{ position: "absolute", right: -28, top: "50%", transform: "translateY(-50%)" }}
+        >
+          <polygon
+            points="2,4 30,18 2,32"
+            fill={CRISP_WHITE}
+            stroke={activeBorder}
+            strokeWidth="4"
+            strokeLinejoin="round"
+          />
+          <rect x="0" y="4" width="6" height="28" fill={CRISP_WHITE} />
+        </svg>
+      ) : null}
+      {tailSide === "bottom-left" ? (
+        <svg
+          width="44"
+          height="32"
+          viewBox="0 0 44 32"
+          style={{ position: "absolute", left: 56, bottom: -28 }}
+        >
+          <polygon
+            points="6,2 14,28 38,2"
+            fill={CRISP_WHITE}
+            stroke={activeBorder}
+            strokeWidth="4"
+            strokeLinejoin="round"
+          />
+          <rect x="6" y="0" width="32" height="6" fill={CRISP_WHITE} />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+/** Identically styled reply card used in s03, s04, and s05 (Graphic 2). */
+const ReplyCard: React.FC<{
+  cardTag: string;
+  quote: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  borderColor?: string;
+  quoteColor?: string;
+  tealTraceProgress?: number;
+  opacity?: number;
+  enterOffsetY?: number;
+}> = ({
+  cardTag,
+  quote,
+  x,
+  y,
+  width = 580,
+  height = 256,
+  borderColor = NEUTRAL_SLATE,
+  quoteColor = CRISP_WHITE,
+  tealTraceProgress = 0,
+  opacity = 1,
+  enterOffsetY = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  const perim = 2 * (width + height);
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: enterOffsetY !== 0 ? `translateY(${enterOffsetY}px)` : undefined,
+        backgroundColor: SURFACE_CARD,
+        border: `3.5px solid ${borderColor}`,
+        borderRadius: 22,
+        padding: "28px 20px",
+        boxSizing: "border-box",
+        boxShadow:
+          tealTraceProgress > 0.3
+            ? "0 0 32px rgba(46, 196, 182, 0.28), 0 14px 36px rgba(0, 0, 0, 0.35)"
+            : "0 14px 36px rgba(0, 0, 0, 0.32)",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 18,
+        textAlign: "center",
+      }}
+    >
+      <div
+        style={{
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: NEUTRAL_SLATE,
+          letterSpacing: 0.4,
+          lineHeight: 1.1,
+        }}
+      >
+        {cardTag}
+      </div>
+      <div
+        style={{
+          fontSize: 45,
+          fontWeight: FONT.weight.bold,
+          color: quoteColor,
+          lineHeight: 1.2,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {quote}
+      </div>
+      {tealTraceProgress > 0.01 ? (
+        <svg
+          width={width + 8}
+          height={height + 8}
+          viewBox={`0 0 ${width + 8} ${height + 8}`}
+          style={{
+            position: "absolute",
+            left: -4,
+            top: -4,
+            pointerEvents: "none",
+          }}
+        >
+          <rect
+            x={4}
+            y={4}
+            width={width}
+            height={height}
+            rx={22}
+            fill="none"
+            stroke={REFUSAL_TEAL}
+            strokeWidth={6}
+            strokeDasharray={perim}
+            strokeDashoffset={perim * (1 - Math.min(1, tealTraceProgress))}
+          />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+/** Left option card of Graphic 4, shared identically across s09 (animating) and s10 (steady). */
+const StepAwayOptionCard: React.FC<{
+  stepProgress: number; // 0 = Pose B facing friend, 1 = Pose C stepped left along teal arrow
+  arrowProgress: number; // 0..1 draw of teal path arrow
+  labelOpacity: number;
+  cardOpacity?: number;
+}> = ({ stepProgress, arrowProgress, labelOpacity, cardOpacity = 1 }) => {
+  if (cardOpacity <= 0.005) return null;
+  const studentX = lerp(248, 152, stepProgress);
+  const arrowLen = 280;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: 96,
+        top: 136,
+        width: 824,
+        height: 830,
+        opacity: cardOpacity,
+        backgroundColor: SURFACE_CARD,
+        border: `3.5px solid ${NEUTRAL_SLATE}`,
+        borderRadius: 24,
+        boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+        overflow: "hidden",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Condition header band */}
+      <div
+        style={{
+          width: "100%",
+          padding: "24px 28px",
+          backgroundColor: SURFACE_DARK,
+          borderBottom: `2px solid rgba(148, 163, 184, 0.32)`,
+          textAlign: "center",
+          fontSize: 44,
+          fontWeight: FONT.weight.bold,
+          color: CRISP_WHITE,
+          lineHeight: 1.15,
+          boxSizing: "border-box",
+        }}
+      >
+        If pressure continues
+      </div>
+
+      {/* Friend Pose B remaining on right side of card with phone unresolved */}
+      <CharacterSprite
+        poses={[{ src: "friend_pose_b_phone_nudge.png", atFrame: 0 }]}
+        x={470}
+        y={152}
+        width={320}
+        height={480}
+      />
+
+      {/* Student transitions smoothly Pose B -> Pose C and steps calmly left */}
+      {stepProgress < 0.45 ? (
+        <CharacterSprite
+          poses={[{ src: "student_pose_b_calm.png", atFrame: 0 }]}
+          x={studentX - 96}
+          y={168}
+          width={306}
+          height={460}
+          opacity={1 - Math.min(1, stepProgress / 0.4)}
+        />
+      ) : null}
+      {stepProgress > 0.02 ? (
+        <CharacterSprite
+          poses={[{ src: "student_pose_c_step_away.png", atFrame: 0 }]}
+          x={studentX - 86}
+          y={194}
+          width={286}
+          height={430}
+          opacity={Math.min(1, stepProgress / 0.4)}
+        />
+      ) : null}
+
+      {/* Animated REFUSAL TEAL path arrow pointing left toward card edge */}
+      {arrowProgress > 0.01 ? (
+        <svg
+          width={824}
+          height={120}
+          viewBox="0 0 824 120"
+          style={{ position: "absolute", left: 0, top: 626, pointerEvents: "none" }}
+        >
+          <line
+            x1={380}
+            y1={42}
+            x2={lerp(380, 380 - arrowLen, arrowProgress)}
+            y2={42}
+            stroke={REFUSAL_TEAL}
+            strokeWidth={9}
+            strokeLinecap="round"
+          />
+          {arrowProgress > 0.72 ? (
+            <polygon
+              points="76,42 114,20 114,64"
+              fill={REFUSAL_TEAL}
+              opacity={Math.min(1, (arrowProgress - 0.72) / 0.28)}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Clean REFUSAL TEAL 'Step away' label cleanly below the arrow */}
+      {labelOpacity > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 74,
+            top: 718,
+            width: 310,
+            opacity: labelOpacity,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${REFUSAL_TEAL}`,
+            borderRadius: 999,
+            padding: "10px 24px",
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: REFUSAL_TEAL,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          Step away
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_topic (15.925 s)
+// =============================================================================
+const s01_hook_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const wantsPostF = at("wants to post");
+  const questionF = at("How do you say no");
+  const titleF = at("refusal skills");
+
+  const phoneIn = easeOutCubic(progress(frame, 8, 12));
+  const nudgeT = easeInOutCubic(progress(frame, wantsPostF, 14));
+  const uploadIn = fadeIn(frame, wantsPostF + 4, 10);
+  const questionIn = fadeIn(frame, Math.max(0, questionF - 4), 10);
+  const titleIn = fadeIn(frame, Math.max(0, titleF - 4), 10);
+
+  // Subtle shift down of question when large title enters above it
+  const questionY = lerp(170, 212, titleIn);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Carried outdoor school gymnasium steps background */}
+      <Illustration
+        poses={[{ src: "gym_steps_bg.png", atFrame: 0 }]}
+        fullBleed
+        pushIn={0.02}
+        pushInOrigin="50% 65%"
+      />
+
+      {/* Left: g7b_student Pose A (hesitant, holding hacky sack), clear of bottom-left STEMhop mark */}
+      <CharacterSprite
+        poses={[{ src: "student_pose_a_hesitant.png", atFrame: 0 }]}
+        x={258}
+        y={336}
+        width={460}
+        height={690}
+        groundShadow
+        shadowCenterXRatio={0.41}
+      />
+
+      {/* Right: g7b_friend Pose A (eagerly holding phone), clear of top-right Hex mark */}
+      <CharacterSprite
+        poses={[{ src: "friend_pose_a_phone_eager.png", atFrame: 0 }]}
+        x={1320}
+        y={306}
+        width={480}
+        height={720}
+        groundShadow
+        shadowCenterXRatio={0.55}
+      />
+
+      {/* Center close-up phone insert showing the missed hacky-sack kick (zero digits) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: lerp(848, 804, nudgeT),
+          top: 416,
+          width: 316,
+          height: 474,
+          opacity: phoneIn,
+          transform: `translateY(${lerp(18, 0, phoneIn)}px)`,
+          filter: "drop-shadow(0 16px 32px rgba(0, 0, 0, 0.45))",
+        }}
+      >
+        <Illustration
+          poses={[{ src: "phone_hacky_sack_clip.png", atFrame: 0 }]}
+          x={0}
+          y={0}
+          width={316}
+          height={474}
+          fit="contain"
+        />
+      </div>
+
+      {/* Subtle dashed connector from friend's hand phone to the close-up insert + flat upload icon on "wants to post" */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <path
+          d={`M 1446 472 Q 1300 450 ${Math.round(lerp(1134, 1094, nudgeT))} 486`}
+          fill="none"
+          stroke="rgba(248, 250, 252, 0.45)"
+          strokeWidth={3.5}
+          strokeDasharray="8 8"
+          opacity={phoneIn}
+        />
+        {uploadIn > 0.01 ? (
+          <g
+            opacity={uploadIn}
+            transform={`translate(${Math.round(lerp(1136, 1102, nudgeT))}, 386)`}
+          >
+            <circle
+              cx={36}
+              cy={36}
+              r={34}
+              fill={SURFACE_DARK}
+              stroke={CRISP_WHITE}
+              strokeWidth={3.5}
+            />
+            {/* Flat share/upload arrow icon — zero words, zero digits */}
+            <path
+              d="M36 50 V22 M25 32 L36 21 L47 32"
+              fill="none"
+              stroke={CRISP_WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M22 46 V52 H50 V46"
+              fill="none"
+              stroke={NEUTRAL_SLATE}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Move 3: Large high-contrast CRISP WHITE title 'Refusal Skills' (poster/thumbnail framing) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 190,
+            top: 66,
+            width: 1540,
+            opacity: titleIn,
+            transform: `translateY(${lerp(-14, 0, titleIn)}px)`,
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 102,
+              fontWeight: FONT.weight.bold,
+              color: CRISP_WHITE,
+              letterSpacing: -2,
+              lineHeight: 1.08,
+              textShadow: "0 6px 26px rgba(15, 23, 42, 0.65)",
+            }}
+          >
+            Refusal Skills
+          </div>
+          <div
+            style={{
+              width: 196,
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: REFUSAL_TEAL,
+              margin: "12px auto 0",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Move 2: Short CRISP WHITE question cleanly visible below title */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 220,
+            top: questionY,
+            width: 1480,
+            opacity: questionIn,
+            transform: `translateY(${lerp(12, 0, questionIn)}px)`,
+            textAlign: "center",
+            fontSize: 50,
+            fontWeight: FONT.weight.semibold,
+            color: titleIn > 0.5 ? "#E2E8F0" : CRISP_WHITE,
+            lineHeight: 1.2,
+            textShadow: "0 4px 18px rgba(15, 23, 42, 0.55)",
+          }}
+        >
+          Say no when a friend pushes?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_boundary_gloss (10.025 s + 1.5 s hold)
+// =============================================================================
+const s02_boundary_gloss: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const videoF = at("your video");
+  const privateF = at("stay private");
+  const notSharedF = at("do not want it shared");
+  const limitF = at("That personal limit");
+  const isBoundaryF = at("is your boundary");
+
+  const iconIn = fadeIn(frame, Math.max(0, videoF - 4), 10);
+  const lockIn = fadeIn(frame, privateF, 10);
+  const ringDraw = easeOutCubic(progress(frame, limitF, 22));
+  const labelIn = fadeIn(frame, Math.max(0, isBoundaryF - 2), 8);
+  const wishPulse = pulseWave(frame, notSharedF, 24);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      <Illustration poses={[{ src: "gym_steps_bg.png", atFrame: 0 }]} fullBleed />
+
+      {/* Left: g7b_student Pose A */}
+      <CharacterSprite
+        poses={[{ src: "student_pose_a_hesitant.png", atFrame: 0 }]}
+        x={258}
+        y={336}
+        width={460}
+        height={690}
+        groundShadow
+        shadowCenterXRatio={0.41}
+      />
+
+      {/* Right: g7b_friend Pose A still holding phone (outcome stays open) */}
+      <CharacterSprite
+        poses={[{ src: "friend_pose_a_phone_eager.png", atFrame: 0 }]}
+        x={1320}
+        y={306}
+        width={480}
+        height={720}
+        groundShadow
+        shadowCenterXRatio={0.55}
+      />
+
+      {/* Phone-clip privacy icon on student's outer left (matching Scenes 6-8) -> BOUNDARY GREEN ring -> 'boundary' label */}
+      <PrivacyBoundaryBadge
+        cx={192}
+        cy={548}
+        size={128}
+        iconOpacity={iconIn}
+        lockOpacity={lockIn}
+        ringProgress={ringDraw}
+        ringPulse={wishPulse * 0.6}
+        labelOpacity={labelIn}
+        labelPosition="below"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_hold_setup (12.3 s)
+// Graphic 2: Vague delay vs. clear refusal (equal neutral cards, zero hints)
+// =============================================================================
+const s03_hold_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const cardAF = at("Card A");
+  const cardBF = at("Card B");
+  const promptF = at("Which reply");
+
+  const slideAsideT = easeInOutCubic(progress(frame, 0, 16));
+  const cardAIn = easeOutCubic(progress(frame, cardAF, 10));
+  const cardBIn = easeOutCubic(progress(frame, cardBF, 10));
+  const promptIn = easeOutCubic(progress(frame, promptF, 10));
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Both characters stepped gently aside to outer margins — zero pose hints */}
+      <CharacterSprite
+        poses={[{ src: "student_pose_a_hesitant.png", atFrame: 0 }]}
+        x={lerp(130, 62, slideAsideT)}
+        y={470}
+        width={334}
+        height={500}
+        opacity={0.92}
+      />
+      <CharacterSprite
+        poses={[{ src: "friend_pose_a_phone_eager.png", atFrame: 0 }]}
+        x={lerp(1440, 1524, slideAsideT)}
+        y={442}
+        width={356}
+        height={534}
+        opacity={0.95}
+      />
+
+      {/* Prompt centered above both cards */}
+      {promptIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 122,
+            width: 1400,
+            opacity: promptIn,
+            transform: `translateY(${lerp(12, 0, promptIn)}px)`,
+            textAlign: "center",
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: CRISP_WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Which reply makes it sound like your friend can ask again?
+        </div>
+      ) : null}
+
+      {/* Card A: neutral styling */}
+      <ReplyCard
+        cardTag="Card A"
+        quote='"Maybe later."'
+        x={340}
+        y={346}
+        opacity={cardAIn}
+        enterOffsetY={lerp(18, 0, cardAIn)}
+      />
+
+      {/* Card B: identical neutral styling */}
+      <ReplyCard
+        cardTag="Card B"
+        quote='"Please do not post it."'
+        x={1000}
+        y={346}
+        opacity={cardBIn}
+        enterOffsetY={lerp(18, 0, cardBIn)}
+      />
+
+      {/* Unstarted, unnumbered CRISP WHITE circular countdown ring centered below cards */}
+      {promptIn > 0.005 ? (
+        <CountdownRing
+          durationSec={6}
+          startFrame={9999}
+          x={908}
+          y={742}
+          size={104}
+          strokeWidth={8}
+          color={CRISP_WHITE}
+          trackColor="rgba(248, 250, 252, 0.28)"
+          opacity={promptIn}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_hold_silent (6.0 s silent — WITH unnumbered countdown ring)
+// =============================================================================
+const s04_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Exact match to settled s03_hold_setup: zero color/pose hints */}
+      <CharacterSprite
+        poses={[{ src: "student_pose_a_hesitant.png", atFrame: 0 }]}
+        x={62}
+        y={470}
+        width={334}
+        height={500}
+        opacity={0.92}
+      />
+      <CharacterSprite
+        poses={[{ src: "friend_pose_a_phone_eager.png", atFrame: 0 }]}
+        x={1524}
+        y={442}
+        width={356}
+        height={534}
+        opacity={0.95}
+      />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 260,
+          top: 122,
+          width: 1400,
+          textAlign: "center",
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: CRISP_WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        Which reply makes it sound like your friend can ask again?
+      </div>
+
+      <ReplyCard cardTag="Card A" quote='"Maybe later."' x={340} y={346} />
+      <ReplyCard cardTag="Card B" quote='"Please do not post it."' x={1000} y={346} />
+
+      {/* Clean unnumbered CRISP WHITE ring sweeping once around over 6.0 s */}
+      <CountdownRing
+        durationSec={durationSec}
+        startFrame={0}
+        x={908}
+        y={742}
+        size={104}
+        strokeWidth={8}
+        color={CRISP_WHITE}
+        trackColor="rgba(248, 250, 252, 0.28)"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_hold_payoff (11.55 s)
+// Graphic 2 payoff: Card A repeat-request loop -> Card B clear-words teal highlight
+// =============================================================================
+const s05_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const cardAF = at("card A");
+  const askAgainF = at("may ask again");
+  const cardBF = at("If you picked card B");
+  const clearNoF = at("clear no");
+
+  // Move 1: Card A focus, Card B softly dimmed, PRESSURE CORAL dotted repeat loop draws
+  const focusAT = easeInOutCubic(progress(frame, Math.max(0, cardAF - 10), 12));
+  const loopDrawT = easeOutCubic(progress(frame, cardAF, 34));
+  const labelAIn = fadeIn(frame, Math.max(0, askAgainF - 4), 10);
+
+  // Move 3: Shift focus to Card B, dim Card A & its loop, trace REFUSAL TEAL outline + teal words
+  const focusBT = easeInOutCubic(progress(frame, cardBF, 14));
+  const tealTraceT = easeOutCubic(progress(frame, cardBF + 8, 24));
+  const labelBIn = fadeIn(frame, Math.max(0, clearNoF - 4), 10);
+
+  const cardAOpacity = lerp(1, 0.34, focusBT);
+  const cardBOpacity = lerp(lerp(1, 0.36, focusAT), 1, focusBT);
+
+  // Repeat-request loop geometry above Card A (Card A is x: 350..910, y: 346..610)
+  // Smooth arch from right top of Card A (810, 346) up over mini phone-post card (630, 156) and back onto left top (450, 346)
+  const loopPathRight = "M 800 344 C 824 234, 790 176, 738 176";
+  const loopPathLeft = "M 522 176 C 468 176, 434 234, 456 326";
+  const seg1Len = 210;
+  const seg2Len = 210;
+  const seg1T = Math.min(1, loopDrawT * 2);
+  const seg2T = Math.max(0, Math.min(1, (loopDrawT - 0.45) / 0.55));
+  const miniCardIn = easeOutCubic(progress(frame, cardAF + 10, 12));
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Characters stay steady on outer margins; friend keeps holding the phone unresolved */}
+      <CharacterSprite
+        poses={[{ src: "student_pose_a_hesitant.png", atFrame: 0 }]}
+        x={62}
+        y={470}
+        width={334}
+        height={500}
+        opacity={0.78}
+      />
+      <CharacterSprite
+        poses={[{ src: "friend_pose_a_phone_eager.png", atFrame: 0 }]}
+        x={1524}
+        y={442}
+        width={356}
+        height={534}
+        opacity={0.96}
+      />
+
+      {/* Move 1: PRESSURE CORAL dotted repeat-request loop + small phone-post card above Card A */}
+      {loopDrawT > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: cardAOpacity, pointerEvents: "none" }}>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {/* Right outgoing dotted arc */}
+            <path
+              d={loopPathRight}
+              fill="none"
+              stroke={PRESSURE_CORAL}
+              strokeWidth={6}
+              strokeDasharray="12 10"
+              strokeLinecap="round"
+              strokeDashoffset={lerp(seg1Len, 0, seg1T)}
+              opacity={seg1T > 0.02 ? 1 : 0}
+            />
+            {/* Left returning dotted arc landing directly onto Card A */}
+            <path
+              d={loopPathLeft}
+              fill="none"
+              stroke={PRESSURE_CORAL}
+              strokeWidth={6}
+              strokeDasharray="12 10"
+              strokeLinecap="round"
+              strokeDashoffset={lerp(seg2Len, 0, seg2T)}
+              opacity={seg2T > 0.02 ? 1 : 0}
+            />
+            {/* Arrowhead landing on top of Card A */}
+            {seg2T > 0.78 ? (
+              <polygon
+                points="460,342 438,312 474,308"
+                fill={PRESSURE_CORAL}
+                opacity={Math.min(1, (seg2T - 0.78) / 0.22)}
+              />
+            ) : null}
+          </svg>
+
+          {/* Second small phone-post request card bouncing back onto Card A */}
+          {miniCardIn > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 522,
+                top: 126,
+                width: 216,
+                height: 100,
+                opacity: miniCardIn,
+                transform: `scale(${lerp(0.88, 1, miniCardIn)})`,
+                backgroundColor: SURFACE_DARK,
+                border: `3.5px solid ${PRESSURE_CORAL}`,
+                borderRadius: 18,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 14,
+                padding: "0 18px",
+                boxSizing: "border-box",
+                boxShadow: "0 10px 26px rgba(0, 0, 0, 0.35)",
+              }}
+            >
+              {/* Flat mini phone + upload icon */}
+              <svg width="36" height="52" viewBox="0 0 36 52">
+                <rect
+                  x={2}
+                  y={2}
+                  width={32}
+                  height={48}
+                  rx={6}
+                  fill="#0F172A"
+                  stroke={PRESSURE_CORAL}
+                  strokeWidth={3}
+                />
+                <path
+                  d="M18 35 V17 M12 23 L18 17 L24 23"
+                  fill="none"
+                  stroke={CRISP_WHITE}
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: CRISP_WHITE,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Post?
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Card A */}
+      <ReplyCard
+        cardTag="Card A"
+        quote='"Maybe later."'
+        x={340}
+        y={346}
+        borderColor={focusAT > 0.3 ? PRESSURE_CORAL : NEUTRAL_SLATE}
+        opacity={cardAOpacity}
+      />
+
+      {/* Move 2: 'Sounds like "ask again"' directly below Card A */}
+      {labelAIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 340,
+            top: 638,
+            width: 580,
+            opacity: labelAIn * cardAOpacity,
+            transform: `translateY(${lerp(12, 0, labelAIn)}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${PRESSURE_CORAL}`,
+            borderRadius: 18,
+            padding: "16px 24px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: CRISP_WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Sounds like &ldquo;ask again&rdquo;
+        </div>
+      ) : null}
+
+      {/* Card B: REFUSAL TEAL outline + REFUSAL TEAL highlighted words */}
+      <ReplyCard
+        cardTag="Card B"
+        quote='"Please do not post it."'
+        x={1000}
+        y={346}
+        borderColor={tealTraceT > 0.5 ? REFUSAL_TEAL : NEUTRAL_SLATE}
+        quoteColor={tealTraceT > 0.45 ? REFUSAL_TEAL : CRISP_WHITE}
+        tealTraceProgress={tealTraceT}
+        opacity={cardBOpacity}
+      />
+
+      {/* Move 4: 'Clear answer' directly below Card B */}
+      {labelBIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1000,
+            top: 638,
+            width: 580,
+            opacity: labelBIn,
+            transform: `translateY(${lerp(12, 0, labelBIn)}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${REFUSAL_TEAL}`,
+            borderRadius: 18,
+            padding: "16px 24px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: CRISP_WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Clear answer
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_refusal_skill (14.85 s)
+// Graphic 1: Decline the request, not the person
+// =============================================================================
+const s06_refusal_skill: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const skillDefF = at("refusal skill is a way");
+  const sayNoCalmlyF = at("say no calmly");
+  const stickLimitF = at("stick to your limit");
+  const turnsDownF = at("turns down the request");
+
+  const bubble1In = easeOutCubic(progress(frame, 4, 12));
+  const reqBubbleIn = easeOutCubic(progress(frame, 18, 12));
+
+  // Move 2: Dim friend's 'Post clip?' bubble and draw REFUSAL TEAL circle-slash FIRST,
+  // then bring in the 'refusal skill' badge so it never sits under an un-declined request.
+  const declineCircleT = easeOutCubic(progress(frame, Math.max(0, skillDefF - 4), 14));
+  const declineSlashT = easeOutCubic(progress(frame, skillDefF + 6, 10));
+  const reqDimmed = lerp(1, 0.48, declineCircleT);
+  const badgeIn = fadeIn(frame, skillDefF + 8, 10);
+  const declinePulse = pulseWave(frame, sayNoCalmlyF, 20);
+  const limitPulse = pulseWave(frame, stickLimitF, 26);
+
+  // Move 3: REFUSAL TEAL outline on student's bubble + 'Declines request, not friend' caption
+  const studentOutlineT = easeOutCubic(progress(frame, turnsDownF - 14, 16));
+  const captionIn = fadeIn(frame, Math.max(0, turnsDownF - 10), 10);
+
+  const circleR = 54;
+  const circleCirc = 2 * Math.PI * circleR;
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      <Illustration poses={[{ src: "gym_steps_bg.png", atFrame: 0 }]} fullBleed />
+
+      {/* Steady BOUNDARY GREEN privacy ring on student's outer left */}
+      <PrivacyBoundaryBadge
+        cx={192}
+        cy={548}
+        size={128}
+        iconOpacity={1}
+        lockOpacity={1}
+        ringProgress={1}
+        ringPulse={limitPulse}
+        labelOpacity={1}
+        labelPosition="below"
+      />
+
+      {/* Left: g7b_student Pose B (calm, upright stance) */}
+      <CharacterSprite
+        poses={[{ src: "student_pose_b_calm.png", atFrame: 0 }]}
+        x={268}
+        y={336}
+        width={460}
+        height={690}
+        groundShadow
+        shadowCenterXRatio={0.42}
+      />
+
+      {/* Right: g7b_friend Pose A completely visible and untouched (zero arrows aimed at her) */}
+      <CharacterSprite
+        poses={[{ src: "friend_pose_a_phone_eager.png", atFrame: 0 }]}
+        x={1320}
+        y={306}
+        width={480}
+        height={720}
+        groundShadow
+        shadowCenterXRatio={0.55}
+      />
+
+      {/* Student's crisp white speech bubble upper-left */}
+      <SpeechBubble
+        text='"Please do not post it."'
+        x={452}
+        y={132}
+        width={510}
+        tailSide="bottom-left"
+        tealOutlineProgress={studentOutlineT}
+        opacity={bubble1In}
+        enterOffsetY={lerp(12, 0, bubble1In)}
+      />
+
+      {/* Friend's posting-request speech bubble (widened so decline mark sits cleanly over icon, not text) */}
+      {reqBubbleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 934,
+            top: 306,
+            width: 444,
+            height: 172,
+            opacity: reqBubbleIn * reqDimmed,
+            transform: `translateY(${lerp(12, 0, reqBubbleIn)}px)`,
+            backgroundColor: SURFACE_CARD,
+            border: `3.5px solid ${NEUTRAL_SLATE}`,
+            borderRadius: 24,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "flex-start",
+            gap: 36,
+            padding: "0 30px 0 34px",
+            boxSizing: "border-box",
+            boxShadow: "0 12px 28px rgba(0, 0, 0, 0.34)",
+          }}
+        >
+          {/* Dedicated left slot for flat phone-post upload icon */}
+          <div
+            style={{
+              width: 116,
+              height: 116,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+            }}
+          >
+            <svg width="54" height="78" viewBox="0 0 54 78">
+              <rect
+                x={3}
+                y={3}
+                width={48}
+                height={72}
+                rx={9}
+                fill="#0F172A"
+                stroke={CRISP_WHITE}
+                strokeWidth={3.5}
+              />
+              <path
+                d="M27 52 V24 M17 34 L27 24 L37 34"
+                fill="none"
+                stroke={CRISP_WHITE}
+                strokeWidth={4}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: CRISP_WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Post clip?
+          </div>
+          {/* Right speech tail pointing toward friend */}
+          <svg
+            width="30"
+            height="34"
+            viewBox="0 0 30 34"
+            style={{ position: "absolute", right: -27, top: "50%", transform: "translateY(-50%)" }}
+          >
+            <polygon
+              points="2,4 28,17 2,30"
+              fill={SURFACE_CARD}
+              stroke={NEUTRAL_SLATE}
+              strokeWidth="3.5"
+              strokeLinejoin="round"
+            />
+            <rect x="0" y="4" width="6" height="26" fill={SURFACE_CARD} />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Bold REFUSAL TEAL circle-slash decline mark centered cleanly over the upload icon ONLY */}
+      {declineCircleT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={140}
+          height={140}
+          viewBox="0 0 140 140"
+          style={{
+            position: "absolute",
+            left: 956,
+            top: 322,
+            pointerEvents: "none",
+            transform: declinePulse > 0.01 ? `scale(${1 + 0.06 * declinePulse})` : undefined,
+            transformOrigin: "center center",
+            filter: "drop-shadow(0 6px 16px rgba(15, 23, 42, 0.55))",
+          }}
+        >
+          <circle
+            cx={70}
+            cy={70}
+            r={circleR}
+            fill="none"
+            stroke={REFUSAL_TEAL}
+            strokeWidth={11}
+            strokeLinecap="round"
+            strokeDasharray={circleCirc}
+            strokeDashoffset={circleCirc * (1 - declineCircleT)}
+            transform="rotate(-90 70 70)"
+          />
+          {declineSlashT > 0.01 ? (
+            <line
+              x1={32}
+              y1={32}
+              x2={lerp(32, 108, declineSlashT)}
+              y2={lerp(32, 108, declineSlashT)}
+              stroke={REFUSAL_TEAL}
+              strokeWidth={11}
+              strokeLinecap="round"
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Calm REFUSAL TEAL badge labeled 'refusal skill' directly beneath declined bubble */}
+      {badgeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 996,
+            top: 508,
+            width: 320,
+            opacity: badgeIn,
+            transform: `translateY(${lerp(10, 0, badgeIn)}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `3.5px solid ${REFUSAL_TEAL}`,
+            borderRadius: 999,
+            padding: "10px 26px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: REFUSAL_TEAL,
+            lineHeight: 1.15,
+          }}
+        >
+          refusal skill
+        </div>
+      ) : null}
+
+      {/* Move 3: 'Declines request, not friend' directly beneath 'refusal skill' badge */}
+      {captionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 886,
+            top: 598,
+            width: 540,
+            opacity: captionIn,
+            transform: `translateY(${lerp(10, 0, captionIn)}px)`,
+            backgroundColor: SURFACE_DARK,
+            border: `2.5px solid rgba(46, 196, 182, 0.55)`,
+            borderRadius: 16,
+            padding: "14px 22px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: CRISP_WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Declines request, not friend
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_renewed_push (10.7 s)
+// Graphic 3 start: Friend nudges phone forward again -> turn-order speech bubble
+// =============================================================================
+const s07_renewed_push: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const stillSayF = at("Your friend might still say");
+  const comeOnF = at("come on");
+
+  const friendBubbleIn = easeOutCubic(progress(frame, comeOnF - 4, 10));
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      <Illustration poses={[{ src: "gym_steps_bg.png", atFrame: 0 }]} fullBleed />
+
+      {/* Steady BOUNDARY GREEN privacy ring beside student */}
+      <PrivacyBoundaryBadge
+        cx={192}
+        cy={548}
+        size={128}
+        iconOpacity={1}
+        lockOpacity={1}
+        ringProgress={1}
+        labelOpacity={1}
+        labelPosition="below"
+      />
+
+      {/* Left: g7b_student Pose B (calm, upright) */}
+      <CharacterSprite
+        poses={[{ src: "student_pose_b_calm.png", atFrame: 0 }]}
+        x={268}
+        y={336}
+        width={460}
+        height={690}
+        groundShadow
+        shadowCenterXRatio={0.42}
+      />
+
+      {/* Right: g7b_friend crisp pose cut Pose A -> Pose B (feet aligned, zero dissolve ghosting) */}
+      <CharacterSprite
+        poses={[
+          { src: "friend_pose_a_phone_eager.png", atFrame: 0 },
+          { src: "friend_pose_b_phone_nudge.png", atFrame: stillSayF },
+        ]}
+        x={1320}
+        y={306}
+        width={480}
+        height={720}
+        crossFadeFrames={0}
+        groundShadow
+        shadowCenterXRatio={0.55}
+      />
+
+      {/* Turn 1: Student's first speech bubble anchored upper-left */}
+      <SpeechBubble
+        text='"Please do not post it."'
+        x={452}
+        y={132}
+        width={510}
+        tailSide="bottom-left"
+        tealOutlineProgress={1}
+      />
+
+      {/* Turn 2: Friend's renewed push bubble slightly lower to show turn order */}
+      <SpeechBubble
+        text='"Come on, just for tonight?"'
+        x={794}
+        y={292}
+        width={554}
+        tailSide="right"
+        borderColor={NEUTRAL_SLATE}
+        fontSize={40}
+        opacity={friendBubbleIn}
+        enterOffsetY={lerp(12, 0, friendBubbleIn)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_repeat_and_shift (19.2 s)
+// Exact same continuous exchange on gym steps: fresh repeat bubble -> shift to field -> boundary steady
+// =============================================================================
+const s08_repeat_and_shift: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const repeatLimitF = at("repeat the same limit");
+  const repeatQuoteF = at("please do not post it");
+  const thenAskF = at("Then ask");
+  const fieldF = at("to the field");
+  const stillNoF = at("still say no");
+
+  // Move 1: soften Turn 1 bubble and smoothly lift conversation stack upward to open space near student's head
+  const turn1Soften = easeInOutCubic(progress(frame, repeatLimitF, 14));
+  // Move 3: fade Turn 1 out completely & soften Turn 2, tightening Turn 3 + Turn 4 high beside student's head
+  const turn1Out = fadeOut(frame, thenAskF - 4, 10);
+  const shiftStackT = easeInOutCubic(progress(frame, thenAskF - 2, 14));
+  const turn1Opacity = lerp(1, 0.45, turn1Soften) * turn1Out;
+  const turn1Y = lerp(132, 66, turn1Soften);
+  const turn2Opacity = lerp(1, 0.38, shiftStackT);
+  const turn2X = lerp(794, 860, turn1Soften);
+  const turn2Y = lerp(lerp(292, 184, turn1Soften), 134, shiftStackT);
+
+  // Move 2: pop in fresh SECOND calm reply bubble aligned with student's head/mouth
+  const turn3In = easeOutCubic(progress(frame, repeatQuoteF - 4, 10));
+  const turn3Opacity = turn3In * lerp(1, 0.78, shiftStackT);
+  const turn3Y = lerp(342, 296, shiftStackT);
+
+  // Move 3: fresh shift-activity bubble right below Turn 3 (both tails pointing toward student's head/mouth)
+  // + clean REFUSAL TEAL 'Shift to the field' arrow/pill placed to the LEFT of student pointing off-screen left
+  const turn4In = easeOutCubic(progress(frame, thenAskF, 10));
+  const arrowDraw = easeOutCubic(progress(frame, fieldF - 4, 22));
+  const fieldTagIn = fadeIn(frame, fieldF + 6, 10);
+
+  // Move 4: brighten locked BOUNDARY GREEN privacy ring on "still say no"
+  const boundaryBrightT = easeInOutCubic(progress(frame, stillNoF - 4, 16));
+  const boundaryPulse = pulseWave(frame, stillNoF, 36);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      <Illustration poses={[{ src: "gym_steps_bg.png", atFrame: 0 }]} fullBleed />
+
+      {/* Steady BOUNDARY GREEN privacy ring beside student; brightens on Move 4 */}
+      <PrivacyBoundaryBadge
+        cx={192}
+        cy={548}
+        size={128}
+        iconOpacity={1}
+        lockOpacity={1}
+        ringProgress={1}
+        ringPulse={Math.max(boundaryPulse, boundaryBrightT * 0.55)}
+        labelOpacity={1}
+        labelPosition="below"
+      />
+
+      {/* Left: g7b_student Pose B (calm, upright) */}
+      <CharacterSprite
+        poses={[{ src: "student_pose_b_calm.png", atFrame: 0 }]}
+        x={268}
+        y={336}
+        width={460}
+        height={690}
+        groundShadow
+        shadowCenterXRatio={0.42}
+      />
+
+      {/* Right: g7b_friend Pose B (still holding phone out) */}
+      <CharacterSprite
+        poses={[{ src: "friend_pose_b_phone_nudge.png", atFrame: 0 }]}
+        x={1320}
+        y={306}
+        width={480}
+        height={720}
+        groundShadow
+        shadowCenterXRatio={0.55}
+      />
+
+      {/* Turn 1 bubble (lifts & softens, then fades out on Move 3) */}
+      <SpeechBubble
+        text='"Please do not post it."'
+        x={452}
+        y={turn1Y}
+        width={510}
+        tailSide="bottom-left"
+        tealOutlineProgress={1}
+        opacity={turn1Opacity}
+      />
+
+      {/* Turn 2 bubble: Friend's push (lifts clear of student's replies, keeping top-right 110x110 clear) */}
+      <SpeechBubble
+        text='"Come on, just for tonight?"'
+        x={turn2X}
+        y={turn2Y}
+        width={554}
+        tailSide="right"
+        padding="18px 26px"
+        borderColor={NEUTRAL_SLATE}
+        fontSize={40}
+        opacity={turn2Opacity}
+      />
+
+      {/* Move 2: Brand-new SECOND calm reply bubble high beside student's head */}
+      <SpeechBubble
+        text='"Please do not post it."'
+        x={548}
+        y={turn3Y}
+        width={500}
+        tailSide="left"
+        tailTop="65%"
+        padding="16px 24px"
+        fontSize={40}
+        tealOutlineProgress={1}
+        opacity={turn3Opacity}
+        enterOffsetY={lerp(14, 0, turn3In)}
+      />
+
+      {/* Move 3: Shift-activity bubble tightened right below Turn 3 so its tail points at student's head/mouth */}
+      <SpeechBubble
+        text='"Want to head to the field?"'
+        x={548}
+        y={400}
+        width={576}
+        tailSide="left"
+        tailTop="32%"
+        padding="16px 24px"
+        borderColor={REFUSAL_TEAL}
+        tealOutlineProgress={1}
+        fontSize={40}
+        opacity={turn4In}
+        enterOffsetY={lerp(14, 0, turn4In)}
+      />
+
+      {/* Clean REFUSAL TEAL path arrow to the LEFT of student pointing off-screen left toward the field */}
+      {arrowDraw > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            filter: "drop-shadow(0 3px 10px rgba(15, 23, 42, 0.72))",
+          }}
+        >
+          <line
+            x1={310}
+            y1={788}
+            x2={lerp(310, 132, arrowDraw)}
+            y2={788}
+            stroke={REFUSAL_TEAL}
+            strokeWidth={10}
+            strokeLinecap="round"
+          />
+          {arrowDraw > 0.72 ? (
+            <polygon
+              points="98,788 140,764 140,812"
+              fill={REFUSAL_TEAL}
+              opacity={Math.min(1, (arrowDraw - 0.72) / 0.28)}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {fieldTagIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 828,
+            width: 214,
+            opacity: fieldTagIn,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${REFUSAL_TEAL}`,
+            borderRadius: 24,
+            padding: "9px 14px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: REFUSAL_TEAL,
+            lineHeight: 1.15,
+          }}
+        >
+          Shift to
+          <br />
+          the field
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_exit_step_away (6.6 s)
+// Graphic 4 left card: If pressure continues -> Step away (ZERO step numerals, ZERO right arrow)
+// =============================================================================
+const s09_exit_step_away: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const continuesF = at("If pressure continues");
+  const stepAwayF = at("calmly step away");
+
+  const cardIn = easeOutCubic(progress(frame, 0, 10));
+  const stepT = easeInOutCubic(progress(frame, Math.max(continuesF + 12, stepAwayF - 14), 24));
+  const arrowT = easeOutCubic(progress(frame, continuesF + 8, 22));
+  const labelIn = fadeIn(frame, stepAwayF - 6, 10);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      <StepAwayOptionCard
+        stepProgress={stepT}
+        arrowProgress={arrowT}
+        labelOpacity={labelIn}
+        cardOpacity={cardIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_exit_trusted_adult (7.925 s)
+// Graphic 4 parallel right card: Limit ignored or unsafe -> Trusted adult (NO drawn adult person)
+// =============================================================================
+const s10_exit_trusted_adult: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const ignoresF = at("If someone ignores");
+  const tellAdultF = at("tell a trusted adult");
+
+  const rightCardIn = easeOutCubic(progress(frame, 0, 12));
+  const pathDrawT = easeOutCubic(progress(frame, 14, 24));
+  const contactIn = easeOutCubic(progress(frame, 24, 12));
+  const safetyLineIn = fadeIn(frame, ignoresF, 12);
+  const contactPulse = pulseWave(frame, tellAdultF, 22);
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      {/* Left option card stays completely visible with clean 80px gap and ZERO linking arrow */}
+      <StepAwayOptionCard stepProgress={1} arrowProgress={1} labelOpacity={1} />
+
+      {/* Parallel right option card: Limit ignored or unsafe */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1000,
+          top: 136,
+          width: 824,
+          height: 830,
+          opacity: rightCardIn,
+          transform: `translateY(${lerp(14, 0, rightCardIn)}px)`,
+          backgroundColor: SURFACE_CARD,
+          border: `3.5px solid ${REFUSAL_TEAL}`,
+          borderRadius: 24,
+          boxShadow: "0 16px 40px rgba(0, 0, 0, 0.34)",
+          overflow: "hidden",
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Matching condition header band */}
+        <div
+          style={{
+            width: "100%",
+            padding: "24px 28px",
+            backgroundColor: SURFACE_DARK,
+            borderBottom: `2px solid rgba(46, 196, 182, 0.4)`,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: CRISP_WHITE,
+            lineHeight: 1.15,
+            boxSizing: "border-box",
+          }}
+        >
+          Limit ignored or unsafe
+        </div>
+
+        {/* Left of right card: g7b_student Pose C walking calmly right toward Trusted adult icon */}
+        <CharacterSprite
+          poses={[{ src: "student_pose_c_step_away.png", atFrame: 0 }]}
+          x={26}
+          y={150}
+          width={286}
+          height={430}
+          flipX
+        />
+
+        {/* Direct REFUSAL TEAL path arrow straight to schematic trusted-adult contact icon */}
+        {pathDrawT > 0.01 ? (
+          <svg
+            width={824}
+            height={480}
+            viewBox="0 0 824 480"
+            style={{ position: "absolute", left: 0, top: 120, pointerEvents: "none" }}
+          >
+            <line
+              x1={314}
+              y1={226}
+              x2={lerp(314, 474, pathDrawT)}
+              y2={226}
+              stroke={REFUSAL_TEAL}
+              strokeWidth={10}
+              strokeLinecap="round"
+            />
+            {pathDrawT > 0.72 ? (
+              <polygon
+                points="504,226 464,202 464,250"
+                fill={REFUSAL_TEAL}
+                opacity={Math.min(1, (pathDrawT - 0.72) / 0.28)}
+              />
+            ) : null}
+          </svg>
+        ) : null}
+
+        {/* Flat schematic contact-badge + chat-bubble icon labeled 'Trusted adult' (NO drawn adult person) */}
+        {contactIn > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 518,
+              top: 196,
+              width: 274,
+              opacity: contactIn,
+              transform: `scale(${lerp(0.92, 1 + 0.03 * contactPulse, contactIn)})`,
+              backgroundColor: SURFACE_DARK,
+              border: `3.5px solid ${REFUSAL_TEAL}`,
+              borderRadius: 24,
+              padding: "26px 18px 22px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 16,
+              boxShadow:
+                contactPulse > 0.05
+                  ? "0 0 28px rgba(46, 196, 182, 0.45)"
+                  : "0 10px 24px rgba(0, 0, 0, 0.3)",
+            }}
+          >
+            {/* Schematic contact badge + chat bubble SVG (pure flat geometric icons, zero drawn people) */}
+            <svg width="132" height="118" viewBox="0 0 132 118">
+              {/* Contact badge card */}
+              <rect
+                x={8}
+                y={22}
+                width={84}
+                height={86}
+                rx={14}
+                fill="#1E293B"
+                stroke={REFUSAL_TEAL}
+                strokeWidth={4.5}
+              />
+              {/* Simple geometric school/home roof icon inside badge */}
+              <path
+                d="M28 60 L50 42 L72 60"
+                fill="none"
+                stroke={CRISP_WHITE}
+                strokeWidth={4.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <rect
+                x={34}
+                y={60}
+                width={32}
+                height={26}
+                rx={3}
+                fill="none"
+                stroke={CRISP_WHITE}
+                strokeWidth={4}
+              />
+              <rect x={45} y={71} width={10} height={15} fill={REFUSAL_TEAL} />
+              {/* Overlapping chat bubble */}
+              <rect
+                x={62}
+                y={8}
+                width={62}
+                height={46}
+                rx={12}
+                fill={REFUSAL_TEAL}
+                stroke={SURFACE_DARK}
+                strokeWidth={4}
+              />
+              <polygon points="74,52 66,66 86,52" fill={REFUSAL_TEAL} />
+              <line
+                x1={76}
+                y1={25}
+                x2={110}
+                y2={25}
+                stroke={SURFACE_DARK}
+                strokeWidth={4.5}
+                strokeLinecap="round"
+              />
+              <line
+                x1={76}
+                y1={37}
+                x2={100}
+                y2={37}
+                stroke={SURFACE_DARK}
+                strokeWidth={4.5}
+                strokeLinecap="round"
+              />
+            </svg>
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: CRISP_WHITE,
+                textAlign: "center",
+                lineHeight: 1.15,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Trusted adult
+            </div>
+          </div>
+        ) : null}
+
+        {/* Move 2: Safety line cleanly below the direct path inside the right card */}
+        {safetyLineIn > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 38,
+              top: 616,
+              width: 748,
+              opacity: safetyLineIn,
+              transform: `translateY(${lerp(12, 0, safetyLineIn)}px)`,
+              backgroundColor: SURFACE_DARK,
+              borderLeft: `7px solid ${REFUSAL_TEAL}`,
+              borderRadius: 14,
+              padding: "22px 28px",
+              boxSizing: "border-box",
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: CRISP_WHITE,
+              lineHeight: 1.3,
+              textAlign: "left",
+            }}
+          >
+            If someone ignores your limit or you feel unsafe, tell a trusted adult.
+          </div>
+        ) : null}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_close_recap (15.25 s + 1.1 s hold)
+// Return to gym steps focused strictly on student-controlled actions; friend stays unresolved far right
+// =============================================================================
+const s11_close_recap: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sayClearlyF = at("say clearly");
+  const clipQuoteF = at("please do not post that clip");
+  const shiftF = at("shift to another activity");
+  const continuesF = at("If the pressure continues");
+  const stepAwayF = at("calmly step away");
+
+  const ringPulse = pulseWave(frame, sayClearlyF, 28);
+  const bubbleIn = easeOutCubic(progress(frame, clipQuoteF - 4, 10));
+  const arrowDraw = easeOutCubic(progress(frame, shiftF - 4, 22));
+  const shiftPillIn = fadeIn(frame, shiftF + 6, 10);
+
+  // Move 3: Clear speech bubble AND fade out 'Shift to the field' arrow/pill during "If the pressure continues,"
+  // BEFORE student switches Pose B -> Pose C with a crisp pose cut and walks cleanly left.
+  const bubbleOut = fadeOut(frame, continuesF + 4, 14);
+  const shiftOut = fadeOut(frame, continuesF + 8, 14);
+  const stepCueF = Math.max(continuesF + 30, stepAwayF - 8);
+  const stepMoveT = easeInOutCubic(progress(frame, stepCueF, 48));
+  const studentX = lerp(572, 468, stepMoveT);
+  const ringOpacity = lerp(1, 0.65, stepMoveT);
+  const bubbleOpacity = bubbleIn * bubbleOut;
+  const shiftArrowOpacity = shiftOut;
+  const shiftPillOpacity = shiftPillIn * shiftOut;
+
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      <Illustration poses={[{ src: "gym_steps_bg.png", atFrame: 0 }]} fullBleed />
+
+      {/* Steady BOUNDARY GREEN privacy ring beside student, cleanly clear of stepping path */}
+      <PrivacyBoundaryBadge
+        cx={296}
+        cy={452}
+        size={136}
+        iconOpacity={ringOpacity}
+        lockOpacity={1}
+        ringProgress={1}
+        ringPulse={ringPulse}
+        labelOpacity={ringOpacity}
+        labelPosition="below"
+      />
+
+      {/* Far right: g7b_friend Pose B remains completely unresolved (no phone-pocketing, no walk together) */}
+      <CharacterSprite
+        poses={[{ src: "friend_pose_b_phone_nudge.png", atFrame: 0 }]}
+        x={1376}
+        y={316}
+        width={460}
+        height={690}
+        opacity={0.78}
+        groundShadow
+        shadowCenterXRatio={0.55}
+      />
+
+      {/* Center-left focus: g7b_student crisp pose cut Pose B -> Pose C stepping calmly along unobstructed left path */}
+      <CharacterSprite
+        poses={[
+          { src: "student_pose_b_calm.png", atFrame: 0 },
+          { src: "student_pose_c_step_away.png", atFrame: stepCueF },
+        ]}
+        x={studentX}
+        y={336}
+        width={460}
+        height={690}
+        crossFadeFrames={0}
+        groundShadow
+        shadowCenterXRatio={0.44}
+      />
+
+      {/* Move 2: Student's clear refusal bubble (clears completely before Pose C turn) */}
+      <SpeechBubble
+        text='"Please do not post that clip."'
+        x={634}
+        y={144}
+        width={684}
+        tailSide="bottom-left"
+        tealOutlineProgress={1}
+        fontSize={41}
+        opacity={bubbleOpacity}
+        enterOffsetY={lerp(12, 0, bubbleIn)}
+      />
+
+      {/* Move 2: Clean REFUSAL TEAL path arrow pointing left toward the school field (clears before Pose C stride) */}
+      {arrowDraw > 0.01 && shiftArrowOpacity > 0.005 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: shiftArrowOpacity,
+            pointerEvents: "none",
+            filter: "drop-shadow(0 3px 10px rgba(15, 23, 42, 0.72))",
+          }}
+        >
+          <line
+            x1={454}
+            y1={816}
+            x2={lerp(454, 148, arrowDraw)}
+            y2={816}
+            stroke={REFUSAL_TEAL}
+            strokeWidth={10}
+            strokeLinecap="round"
+          />
+          {arrowDraw > 0.72 ? (
+            <polygon
+              points="114,816 158,792 158,840"
+              fill={REFUSAL_TEAL}
+              opacity={Math.min(1, (arrowDraw - 0.72) / 0.28)}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {shiftPillOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 110,
+            top: 856,
+            width: 356,
+            opacity: shiftPillOpacity,
+            backgroundColor: SURFACE_DARK,
+            border: `3px solid ${REFUSAL_TEAL}`,
+            borderRadius: 999,
+            padding: "8px 20px",
+            boxSizing: "border-box",
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: REFUSAL_TEAL,
+            lineHeight: 1.15,
+          }}
+        >
+          Shift to the field
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_end_card (9.0 s silent — NO countdown ring)
+// Uses shared engine EndCard (Hex on Middle school rung + STEMhop stemhop.com below)
+// =============================================================================
+const s12_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={DEEP_SLATE}>
+      <EndCard
+        accent="teal"
+        accentHex={REFUSAL_TEAL}
+        dividerHex={REFUSAL_TEAL}
+        hereBadge
+        headlineFontSize={52}
+        headlineMaxWidth={1180}
+        initialHeadlineY={424}
+        stripTop={238}
+        hereFontSize={38}
+        otherFontSize={37}
+        rowPadding="18px 28px 18px 34px"
+        rowGap={16}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+        stripFadeFrames={0}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02_boundary_gloss,
+  s03_hold_setup,
+  s04_hold_silent,
+  s05_hold_payoff,
+  s06_refusal_skill,
+  s07_renewed_push,
+  s08_repeat_and_shift,
+  s09_exit_step_away,
+  s10_exit_trusted_adult,
+  s11_close_recap,
+  s12_end_card,
+};

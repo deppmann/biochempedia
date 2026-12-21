@@ -1,0 +1,2538 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Role color map from input/st-col1/script.json (strictly consistent across film)
+// =============================================================================
+const STAGE_BG = "#1E293B";
+const CARD_BG = "#152030";
+const WHITE = "#F8FAFC";
+const AMBER = "#F59E0B";
+const CORAL = "#FB7185";
+const TEAL = "#2EC4B6";
+const SKY = "#38BDF8";
+const MUTED = "#64748B";
+const SLATE_TEXT = "#CBD5E1";
+
+// =============================================================================
+// Shared chart geometry (constant across s03..s12 — zero jump between scenes)
+// =============================================================================
+const CHART = {
+  zeroY: 746,
+  barWidth: 148,
+  slotCx: [312, 744, 1176, 1608] as const,
+  // Qualitative heights proportional to Dickerson & Kemeny (2004) — ZERO numerals shown
+  barA: {
+    // Slightly below zero (d ≈ -0.08) with whisker crossing zero
+    belowPx: 28,
+    whiskerTopY: 718,
+    whiskerBotY: 798,
+  },
+  barB: {
+    // Modest positive average (low control alone)
+    heightPx: 112,
+    whiskerTopY: 568,
+    whiskerBotY: 700,
+  },
+  barC: {
+    // Modest positive average, a hair taller than Bar B (social-evaluative threat alone)
+    heightPx: 126,
+    whiskerTopY: 554,
+    whiskerBotY: 686,
+  },
+  barD: {
+    // Far taller combined average; whisker sits cleanly above single-feature whiskers
+    heightPx: 332,
+    whiskerTopY: 346,
+    whiskerBotY: 482,
+  },
+  labelY: 816,
+  footerY: 978,
+} as const;
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 30): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+// =============================================================================
+// Cropped transparent PNG sprite helper (pixel-exact alpha-bbox placement)
+// =============================================================================
+const CroppedSprite: React.FC<{
+  src: string;
+  imgW: number;
+  imgH: number;
+  cropX: number;
+  cropY: number;
+  cropW: number;
+  cropH: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+}> = ({ src, imgW, imgH, cropX, cropY, cropW, cropH, x, y, width, height, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  const url = mediaSrc(src);
+  if (!url || opacity <= 0.005) return null;
+
+  const scaleX = width / cropW;
+  const scaleY = height / cropH;
+  const scale = Math.min(scaleX, scaleY);
+  const drawnW = cropW * scale;
+  const drawnH = cropH * scale;
+  const padX = (width - drawnW) / 2;
+  const padY = (height - drawnH) / 2;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={url}
+        style={{
+          position: "absolute",
+          left: padX - cropX * scale,
+          top: padY - cropY * scale,
+          width: imgW * scale,
+          height: imgH * scale,
+          maxWidth: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+// =============================================================================
+// Split-lab volunteers panel (shared geometry between s01 and s02)
+// =============================================================================
+const VOL_SCALE = 0.58;
+// Volunteer A (1920x1080, bbox x=590..1858, y=10..1069): anchor desk right at x=914, bottom at y=956
+const VOL_A_DX = Math.round(914 - 1858 * VOL_SCALE); // -164
+const VOL_A_DY = Math.round(956 - 1069 * VOL_SCALE); // 336
+// Volunteer B (1920x1080, bbox x=116..1274, y=26..1070): anchor chair left at x=998, bottom at y=956
+const VOL_B_DX = Math.round(998 - 116 * VOL_SCALE); // 931
+const VOL_B_DY = Math.round(956 - 1070 * VOL_SCALE); // 335
+
+const SplitVolunteers: React.FC<{
+  pose2Frame?: number;
+  monitorHighlight?: number;
+}> = ({ pose2Frame, monitorHighlight = 0 }) => {
+  const { frame, mediaSrc } = useScene();
+
+  const a1 = mediaSrc("volunteer_a_task.png");
+  const a2 = mediaSrc("volunteer_a_appraisal.png");
+  const b1 = mediaSrc("volunteer_b_task.png");
+  const b2 = mediaSrc("volunteer_b_appraisal.png");
+
+  const crossT =
+    pose2Frame !== undefined ? easeInOutCubic(progress(frame, pose2Frame, 12)) : 0;
+  const pose1Alpha = crossT >= 1 ? 0 : 1;
+  const pose2Alpha = crossT;
+
+  return (
+    <>
+      {/* Subtle vertical split line cleanly in the center gutter */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 956,
+          top: 348,
+          width: 2,
+          height: 592,
+          background:
+            "linear-gradient(180deg, rgba(100,116,139,0) 0%, rgba(100,116,139,0.45) 14%, rgba(100,116,139,0.45) 86%, rgba(100,116,139,0) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Left half: Volunteer A (orange top, glasses) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: VOL_A_DX,
+          top: VOL_A_DY,
+          width: 1920,
+          height: 1080,
+          transform: `scale(${VOL_SCALE})`,
+          transformOrigin: "0 0",
+          pointerEvents: "none",
+        }}
+      >
+        {a1 && pose1Alpha > 0.005 ? (
+          <Img
+            src={a1}
+            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: pose1Alpha }}
+          />
+        ) : null}
+        {a2 && pose2Alpha > 0.005 ? (
+          <Img
+            src={a2}
+            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: pose2Alpha }}
+          />
+        ) : null}
+        {monitorHighlight > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 1336,
+              top: 112,
+              width: 472,
+              height: 378,
+              borderRadius: 24,
+              border: `8px solid ${SKY}`,
+              boxShadow: `0 0 36px rgba(56, 189, 248, ${0.42 * monitorHighlight})`,
+              opacity: monitorHighlight,
+              boxSizing: "border-box",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Right half: Volunteer B (coral red top, braids) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: VOL_B_DX,
+          top: VOL_B_DY,
+          width: 1920,
+          height: 1080,
+          transform: `scale(${VOL_SCALE})`,
+          transformOrigin: "0 0",
+          pointerEvents: "none",
+        }}
+      >
+        {b1 && pose1Alpha > 0.005 ? (
+          <Img
+            src={b1}
+            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: pose1Alpha }}
+          />
+        ) : null}
+        {b2 && pose2Alpha > 0.005 ? (
+          <Img
+            src={b2}
+            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: pose2Alpha }}
+          />
+        ) : null}
+        {monitorHighlight > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 754,
+              top: 110,
+              width: 472,
+              height: 378,
+              borderRadius: 24,
+              border: `8px solid ${SKY}`,
+              boxShadow: `0 0 36px rgba(56, 189, 248, ${0.42 * monitorHighlight})`,
+              opacity: monitorHighlight,
+              boxSizing: "border-box",
+            }}
+          />
+        ) : null}
+      </div>
+    </>
+  );
+};
+
+/** Saliva collection tube with animated WARM AMBER cortisol liquid behind transparent glass. */
+const CortisolTube: React.FC<{
+  x: number;
+  y: number;
+  fillFraction: number;
+  labelAlign: "left" | "right";
+  enterAtFrame: number;
+}> = ({ x, y, fillFraction, labelAlign, enterAtFrame }) => {
+  const { frame, mediaSrc } = useScene();
+  const url = mediaSrc("saliva_collection_tube.png");
+  const t = fadeIn(frame, enterAtFrame, 10);
+  if (!url || t <= 0.005) return null;
+
+  // Content bbox of saliva_collection_tube.png (1024x1536): x=341..678 (w=338), y=70..1476 (h=1407)
+  const tubeW = 86;
+  const tubeH = 358;
+  const scale = tubeH / 1407;
+  // Inner chamber occupies ~x=[15..71] (w=56), y=[76..344] (h=268)
+  const chamberTop = 82;
+  const chamberH = 262;
+  const clamped = Math.max(0.05, Math.min(0.92, fillFraction));
+  const fillH = Math.round(chamberH * clamped);
+
+  return (
+    <>
+      {/* "Cortisol" label cleanly above the tube */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: labelAlign === "left" ? FRAME.safeMarginX : undefined,
+          right: labelAlign === "right" ? FRAME.safeMarginX : undefined,
+          top: y - 58,
+          opacity: t,
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Cortisol
+      </div>
+
+      {/* Tube assembly */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          width: tubeW,
+          height: tubeH,
+          opacity: t,
+          transform: `translateY(${lerp(12, 0, easeOutCubic(t))}px)`,
+        }}
+      >
+        {/* Subtle dark glass backing so chamber reads cleanly on #1E293B */}
+        <div
+          style={{
+            position: "absolute",
+            left: 16,
+            top: chamberTop,
+            width: 54,
+            height: chamberH,
+            borderRadius: "4px 4px 27px 27px",
+            backgroundColor: "rgba(15, 23, 42, 0.55)",
+            overflow: "hidden",
+          }}
+        >
+          {/* Animated WARM AMBER cortisol fluid */}
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: fillH,
+              background: `linear-gradient(180deg, #FBBF24 0%, ${AMBER} 55%, #D97706 100%)`,
+              boxShadow: `0 0 18px rgba(245, 158, 11, 0.45)`,
+              borderTop: "3px solid #FEF3C7",
+            }}
+          />
+        </div>
+
+        {/* Finished transparent saliva specimen tube illustration overlaid on top */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            overflow: "hidden",
+          }}
+        >
+          <Img
+            src={url}
+            style={{
+              position: "absolute",
+              left: (tubeW - 338 * scale) / 2 - 341 * scale,
+              top: -70 * scale,
+              width: 1024 * scale,
+              height: 1536 * scale,
+              maxWidth: "none",
+            }}
+          />
+        </div>
+      </div>
+    </>
+  );
+};
+
+/** Small crisp pill tag ("Illustrative example" or "Pooled across studies"). */
+const CornerTag: React.FC<{
+  text: string;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  top?: number;
+}> = ({ text, enterAtFrame = 0, animateEnter = false, top = 56 }) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 10) : 1;
+  if (t <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top,
+        opacity: t,
+        backgroundColor: CARD_BG,
+        border: `2px solid ${MUTED}`,
+        borderRadius: 999,
+        padding: "8px 24px",
+        fontSize: 36,
+        fontWeight: FONT.weight.semibold,
+        color: SLATE_TEXT,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Clean SKY BLUE thought bubble with optional trailing dots below. */
+const ThoughtBubble: React.FC<{
+  text: string;
+  cx: number;
+  y: number;
+  width: number;
+  fontSize?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+}> = ({
+  text,
+  cx,
+  y,
+  width,
+  fontSize = 40,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 10) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: Math.round(cx - width / 2),
+        top: y,
+        width,
+        opacity: eff,
+        transform: animateEnter ? `translateY(${lerp(10, 0, easeOutCubic(t))}px)` : undefined,
+        backgroundColor: CARD_BG,
+        backgroundImage:
+          "linear-gradient(180deg, rgba(56, 189, 248, 0.14) 0%, rgba(56, 189, 248, 0.05) 100%)",
+        border: `3px solid ${SKY}`,
+        borderRadius: 28,
+        padding: "16px 24px",
+        boxSizing: "border-box",
+        textAlign: "center",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+        lineHeight: 1.18,
+        boxShadow: "0 10px 28px rgba(0, 0, 0, 0.28)",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// =============================================================================
+// Task Feature Icons for the Pooled Cortisol Chart (zero numerals!)
+// =============================================================================
+
+/** Condition A icon: plain card-sorting screen alone. */
+const IconConditionA: React.FC<{ cx: number; bottomY: number; compact?: boolean; opacity?: number }> = ({
+  cx,
+  bottomY,
+  compact = false,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const w = compact ? 132 : 176;
+  const h = compact ? 108 : 144;
+  return (
+    <CroppedSprite
+      src="card_sorting_screen.png"
+      imgW={1536}
+      imgH={1024}
+      cropX={239}
+      cropY={76}
+      cropW={1058}
+      cropH={872}
+      x={Math.round(cx - w / 2)}
+      y={bottomY - h}
+      width={w}
+      height={h}
+      opacity={opacity}
+    />
+  );
+};
+
+/** Numberless random-stop clock + scrambled random-score SVG cue (zero numerals!). */
+const RandomCutoffBadge: React.FC<{ x: number; y: number; size: number; opacity?: number }> = ({
+  x,
+  y,
+  size,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <svg
+      data-background="true"
+      width={size}
+      height={size}
+      viewBox="0 0 120 120"
+      style={{ position: "absolute", left: x, top: y, opacity, overflow: "visible" }}
+    >
+      {/* Top half: numberless random-stop clock */}
+      <g transform="translate(60, 34)">
+        <circle cx={0} cy={0} r={26} fill={CARD_BG} stroke={AMBER} strokeWidth={4} />
+        {/* Four unnumbered cardinal ticks */}
+        <line x1={0} y1={-21} x2={0} y2={-16} stroke={SLATE_TEXT} strokeWidth={3} strokeLinecap="round" />
+        <line x1={21} y1={0} x2={16} y2={0} stroke={SLATE_TEXT} strokeWidth={3} strokeLinecap="round" />
+        <line x1={0} y1={21} x2={0} y2={16} stroke={SLATE_TEXT} strokeWidth={3} strokeLinecap="round" />
+        <line x1={-21} y1={0} x2={-16} y2={0} stroke={SLATE_TEXT} strokeWidth={3} strokeLinecap="round" />
+        {/* Clock hands halted mid-sweep */}
+        <line x1={0} y1={0} x2={0} y2={-13} stroke={WHITE} strokeWidth={3.5} strokeLinecap="round" />
+        <line x1={0} y1={0} x2={12} y2={7} stroke={AMBER} strokeWidth={3.5} strokeLinecap="round" />
+        <circle cx={0} cy={0} r={3} fill={WHITE} />
+        {/* Abrupt cutoff slash across upper right rim */}
+        <line x1={17} y1={-19} x2={29} y2={-7} stroke={WHITE} strokeWidth={5} strokeLinecap="round" />
+        <line x1={29} y1={-19} x2={17} y2={-7} stroke={WHITE} strokeWidth={5} strokeLinecap="round" />
+      </g>
+
+      {/* Bottom half: scrambled random-score shuffle arrows + unnumbered bars */}
+      <g transform="translate(14, 72)">
+        <rect
+          x={0}
+          y={0}
+          width={92}
+          height={42}
+          rx={10}
+          fill={CARD_BG}
+          stroke={AMBER}
+          strokeWidth={3}
+        />
+        {/* Shuffled crossing arrows */}
+        <path
+          d="M 12 30 C 26 30, 30 12, 46 12 L 54 12"
+          fill="none"
+          stroke={AMBER}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+        <polygon points="58,12 49,7 49,17" fill={AMBER} />
+        <path
+          d="M 12 12 C 26 12, 30 30, 46 30 L 54 30"
+          fill="none"
+          stroke={SLATE_TEXT}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+        <polygon points="58,30 49,25 49,35" fill={SLATE_TEXT} />
+        {/* Unnumbered uneven score ticks */}
+        <rect x={64} y={22} width={5} height={11} rx={2} fill={SLATE_TEXT} />
+        <rect x={72} y={11} width={5} height={22} rx={2} fill={AMBER} />
+        <rect x={80} y={17} width={5} height={16} rx={2} fill={SLATE_TEXT} />
+      </g>
+    </svg>
+  );
+};
+
+/** Condition B icon: card-sorting screen + numberless random-stop clock & scrambled score cue. */
+const IconConditionB: React.FC<{ cx: number; bottomY: number; compact?: boolean; opacity?: number }> = ({
+  cx,
+  bottomY,
+  compact = false,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const monW = compact ? 126 : 162;
+  const monH = compact ? 104 : 134;
+  const badgeSize = compact ? 98 : 126;
+  const gap = compact ? 10 : 14;
+  const totalW = monW + gap + badgeSize;
+  const leftX = Math.round(cx - totalW / 2);
+
+  return (
+    <>
+      <CroppedSprite
+        src="card_sorting_screen.png"
+        imgW={1536}
+        imgH={1024}
+        cropX={239}
+        cropY={76}
+        cropW={1058}
+        cropH={872}
+        x={leftX}
+        y={bottomY - monH}
+        width={monW}
+        height={monH}
+        opacity={opacity}
+      />
+      <RandomCutoffBadge
+        x={leftX + monW + gap}
+        y={bottomY - badgeSize - (compact ? 2 : 4)}
+        size={badgeSize}
+        opacity={opacity}
+      />
+    </>
+  );
+};
+
+/** Condition C icon: card-sorting screen + speaking wave + finished seated judges illustration (+ optional camera badge). */
+const IconConditionC: React.FC<{
+  cx: number;
+  bottomY: number;
+  compact?: boolean;
+  opacity?: number;
+  judgesOpacity?: number;
+  cameraOpacity?: number;
+}> = ({
+  cx,
+  bottomY,
+  compact = false,
+  opacity = 1,
+  judgesOpacity = 1,
+  cameraOpacity = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  const monW = compact ? 114 : 140;
+  const monH = compact ? 94 : 116;
+  const waveW = compact ? 22 : 28;
+  const judgeW = compact ? 172 : 226;
+  const judgeH = Math.round(judgeW * (973 / 1145)); // preserves exact aspect ratio of seated_judges bbox
+  const waveGap = 14;
+  const totalW = monW + waveW + waveGap + judgeW;
+  const leftX = Math.round(cx - totalW / 2);
+
+  return (
+    <>
+      {/* Card-sorting monitor */}
+      <CroppedSprite
+        src="card_sorting_screen.png"
+        imgW={1536}
+        imgH={1024}
+        cropX={239}
+        cropY={76}
+        cropW={1058}
+        cropH={872}
+        x={leftX}
+        y={bottomY - monH - 8}
+        width={monW}
+        height={monH}
+        opacity={opacity}
+      />
+
+      {/* Subtle speaking-aloud sound arcs */}
+      <svg
+        data-background="true"
+        width={waveW}
+        height={56}
+        viewBox="0 0 28 56"
+        style={{
+          position: "absolute",
+          left: leftX + monW + 2,
+          top: bottomY - monH + (compact ? 14 : 22),
+          opacity: opacity * 0.88,
+        }}
+      >
+        <path d="M 4 20 A 11 11 0 0 1 4 36" fill="none" stroke={AMBER} strokeWidth={3.5} strokeLinecap="round" />
+        <path d="M 11 13 A 19 19 0 0 1 11 43" fill="none" stroke={AMBER} strokeWidth={3.5} strokeLinecap="round" />
+        <path d="M 18 7 A 27 27 0 0 1 18 49" fill="none" stroke={SLATE_TEXT} strokeWidth={3} strokeLinecap="round" />
+      </svg>
+
+      {/* Finished illustration of two seated older-adult judges holding clipboards */}
+      <CroppedSprite
+        src="seated_judges.png"
+        imgW={1920}
+        imgH={1080}
+        cropX={687}
+        cropY={70}
+        cropW={1145}
+        cropH={973}
+        x={leftX + monW + waveW + waveGap}
+        y={bottomY - judgeH}
+        width={judgeW}
+        height={judgeH}
+        opacity={opacity * judgesOpacity}
+      />
+
+      {/* Small subtle recording-camera badge in s08 ("whether watched live or recorded") */}
+      {cameraOpacity > 0.005 ? (
+        <svg
+          data-background="true"
+          width={56}
+          height={42}
+          viewBox="0 0 56 42"
+          style={{
+            position: "absolute",
+            left: leftX + 6,
+            top: bottomY - monH - 52,
+            opacity: opacity * cameraOpacity,
+          }}
+        >
+          <rect x={2} y={8} width={34} height={26} rx={6} fill={CARD_BG} stroke={AMBER} strokeWidth={3} />
+          <polygon points="36,16 52,9 52,33 36,26" fill={CARD_BG} stroke={AMBER} strokeWidth={3} strokeLinejoin="round" />
+          <circle cx={14} cy={21} r={4.5} fill={WHITE} />
+        </svg>
+      ) : null}
+    </>
+  );
+};
+
+/** Condition D icon: card-sorting screen + BOTH random-cutoff/random-score AND seated judges. */
+const IconConditionD: React.FC<{ cx: number; bottomY: number; opacity?: number }> = ({
+  cx,
+  bottomY,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const monW = 122;
+  const monH = 100;
+  const badgeSize = 92;
+  const judgeW = 188;
+  const judgeH = Math.round(judgeW * (973 / 1145));
+  const gap = 8;
+  const totalW = monW + gap + badgeSize + gap + judgeW;
+  const leftX = Math.round(cx - totalW / 2);
+
+  return (
+    <>
+      <CroppedSprite
+        src="card_sorting_screen.png"
+        imgW={1536}
+        imgH={1024}
+        cropX={239}
+        cropY={76}
+        cropW={1058}
+        cropH={872}
+        x={leftX}
+        y={bottomY - monH - 12}
+        width={monW}
+        height={monH}
+        opacity={opacity}
+      />
+      <RandomCutoffBadge
+        x={leftX + monW + gap}
+        y={bottomY - badgeSize - 14}
+        size={badgeSize}
+        opacity={opacity}
+      />
+      <CroppedSprite
+        src="seated_judges.png"
+        imgW={1920}
+        imgH={1080}
+        cropX={687}
+        cropY={70}
+        cropW={1145}
+        cropH={973}
+        x={leftX + monW + gap + badgeSize + gap}
+        y={bottomY - judgeH}
+        width={judgeW}
+        height={judgeH}
+        opacity={opacity}
+      />
+    </>
+  );
+};
+
+// =============================================================================
+// Shared Qualitative Pooled Cortisol Bar Chart (Key Graphic 2 & Key Graphic 3)
+// =============================================================================
+interface CortisolChartProps {
+  /** Overall opacity (for smooth exit in s12). */
+  opacity?: number;
+  titleOpacity?: number;
+  pooledTagOpacity?: number;
+  sourceOpacity?: number;
+  baselineProgress?: number;
+  slotGuidesOpacity?: number;
+  whiskerLegendOpacity?: number;
+  // Bar & whisker reveal progress (0..1)
+  barAProgress?: number;
+  barAWhiskerOpacity?: number;
+  barANoClearRiseOpacity?: number;
+  barAPulse?: number;
+  barBProgress?: number;
+  barBWhiskerOpacity?: number;
+  barCProgress?: number;
+  barCWhiskerOpacity?: number;
+  barDProgress?: number;
+  barDWhiskerOpacity?: number;
+  // Per-slot dimming/spotlighting (0..1)
+  slotDim?: [number, number, number, number];
+  // Icons visibility & layout
+  showIconA?: number;
+  showIconB?: number;
+  showIconC?: number;
+  iconCJudgesOpacity?: number;
+  iconCCameraOpacity?: number;
+  showIconD?: number;
+  compactIcons?: boolean;
+  // Condition labels below baseline
+  labelA?: string;
+  labelAOpacity?: number;
+  labelB?: string;
+  labelBOpacity?: number;
+  sublabelB?: string;
+  sublabelBOpacity?: number;
+  labelC?: string;
+  labelCOpacity?: number;
+  sublabelC?: string;
+  sublabelCOpacity?: number;
+  labelD?: string;
+  labelDOpacity?: number;
+  // Overlap bracket (s07)
+  overlapBracketProgress?: number;
+}
+
+const CortisolChart: React.FC<CortisolChartProps> = ({
+  opacity = 1,
+  titleOpacity = 1,
+  pooledTagOpacity = 1,
+  sourceOpacity = 1,
+  baselineProgress = 1,
+  slotGuidesOpacity = 0,
+  whiskerLegendOpacity = 1,
+  barAProgress = 0,
+  barAWhiskerOpacity = 0,
+  barANoClearRiseOpacity = 0,
+  barAPulse = 0,
+  barBProgress = 0,
+  barBWhiskerOpacity = 0,
+  barCProgress = 0,
+  barCWhiskerOpacity = 0,
+  barDProgress = 0,
+  barDWhiskerOpacity = 0,
+  slotDim = [1, 1, 1, 1],
+  showIconA = 0,
+  showIconB = 0,
+  showIconC = 0,
+  iconCJudgesOpacity = 1,
+  iconCCameraOpacity = 0,
+  showIconD = 0,
+  compactIcons = false,
+  labelA = "Neither feature",
+  labelAOpacity = 0,
+  labelB = "No control",
+  labelBOpacity = 0,
+  sublabelB,
+  sublabelBOpacity = 0,
+  labelC = "Being judged",
+  labelCOpacity = 0,
+  sublabelC,
+  sublabelCOpacity = 0,
+  labelD = "Both",
+  labelDOpacity = 0,
+  overlapBracketProgress = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const [cxA, cxB, cxC, cxD] = CHART.slotCx;
+  const bw = CHART.barWidth;
+  const halfW = bw / 2;
+  const zy = CHART.zeroY;
+
+  const barAH = Math.round(CHART.barA.belowPx * barAProgress);
+  const barBH = Math.round(CHART.barB.heightPx * barBProgress);
+  const barCH = Math.round(CHART.barC.heightPx * barCProgress);
+  const barDH = Math.round(CHART.barD.heightPx * barDProgress);
+
+  // Icon bottom Y positions: compact mode pulls Slots 1-3 slightly closer to whiskers to open header air in s10..s12
+  const iconABottomY = compactIcons ? 536 : 512;
+  const iconBBottomY = compactIcons ? 532 : 512;
+  const iconCBottomY = compactIcons ? 526 : 506;
+  const iconDBottomY = 318;
+
+  const baseLineX1 = FRAME.safeMarginX;
+  const baseLineX2 = lerp(FRAME.safeMarginX, FRAME.width - FRAME.safeMarginX, baselineProgress);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity }}>
+      {/* Upper-left chart title */}
+      {titleOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 58,
+            opacity: titleOpacity,
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Standardized cortisol change
+        </div>
+      ) : null}
+
+      {/* Upper-right pooled tag */}
+      {pooledTagOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.safeMarginX,
+            top: 56,
+            opacity: pooledTagOpacity,
+            backgroundColor: CARD_BG,
+            border: `2px solid ${MUTED}`,
+            borderRadius: 999,
+            padding: "8px 24px",
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: SLATE_TEXT,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          Pooled across studies
+        </div>
+      ) : null}
+
+      {/* Task feature icons above their slots */}
+      <IconConditionA cx={cxA} bottomY={iconABottomY} compact={compactIcons} opacity={showIconA * slotDim[0]} />
+      <IconConditionB cx={cxB} bottomY={iconBBottomY} compact={compactIcons} opacity={showIconB * slotDim[1]} />
+      <IconConditionC
+        cx={cxC}
+        bottomY={iconCBottomY}
+        compact={compactIcons}
+        opacity={showIconC * slotDim[2]}
+        judgesOpacity={iconCJudgesOpacity}
+        cameraOpacity={iconCCameraOpacity}
+      />
+      <IconConditionD cx={cxD} bottomY={iconDBottomY} opacity={showIconD * slotDim[3]} />
+
+      {/* SVG plot layer: baseline, slot guides, bars, whiskers, overlap bracket */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Subtle 4 horizontal slot guides (s03 setup) */}
+        {slotGuidesOpacity > 0.005
+          ? CHART.slotCx.map((cx, i) => (
+              <g key={i} opacity={slotGuidesOpacity}>
+                <rect
+                  x={cx - 110}
+                  y={zy - 14}
+                  width={220}
+                  height={28}
+                  rx={6}
+                  fill="none"
+                  stroke={MUTED}
+                  strokeWidth={2.5}
+                  strokeDasharray="8 8"
+                />
+              </g>
+            ))
+          : null}
+
+        {/* Overlap translucent band between Bar B & Bar C whiskers (s07) */}
+        {overlapBracketProgress > 0.005 ? (
+          <g opacity={overlapBracketProgress}>
+            <rect
+              x={cxB - halfW - 14}
+              y={CHART.barB.whiskerTopY}
+              width={cxC + halfW + 14 - (cxB - halfW - 14)}
+              height={CHART.barC.whiskerBotY - CHART.barB.whiskerTopY}
+              rx={10}
+              fill="rgba(248, 250, 252, 0.11)"
+              stroke="rgba(248, 250, 252, 0.42)"
+              strokeWidth={2}
+              strokeDasharray="8 6"
+            />
+          </g>
+        ) : null}
+
+        {/* Bar A (Neither feature — slightly below zero in CALM TEAL) */}
+        {barAH > 0.5 ? (
+          <g opacity={slotDim[0]}>
+            {barAPulse > 0.02 ? (
+              <rect
+                x={cxA - halfW - 12}
+                y={CHART.barA.whiskerTopY - 12}
+                width={bw + 24}
+                height={CHART.barA.whiskerBotY - CHART.barA.whiskerTopY + 24}
+                rx={16}
+                fill="rgba(46, 196, 182, 0.16)"
+                stroke={TEAL}
+                strokeWidth={3}
+                opacity={barAPulse}
+              />
+            ) : null}
+            <path
+              d={`M ${cxA - halfW} ${zy} L ${cxA + halfW} ${zy} L ${cxA + halfW} ${zy + barAH - 8} Q ${cxA + halfW} ${zy + barAH} ${cxA + halfW - 8} ${zy + barAH} L ${cxA - halfW + 8} ${zy + barAH} Q ${cxA - halfW} ${zy + barAH} ${cxA - halfW} ${zy + barAH - 8} Z`}
+              fill={TEAL}
+              fillOpacity={0.86}
+            />
+          </g>
+        ) : null}
+
+        {/* Bar B (No control — modest positive WARM AMBER) */}
+        {barBH > 0.5 ? (
+          <g opacity={slotDim[1]}>
+            <path
+              d={`M ${cxB - halfW} ${zy} L ${cxB - halfW} ${zy - barBH + 10} Q ${cxB - halfW} ${zy - barBH} ${cxB - halfW + 10} ${zy - barBH} L ${cxB + halfW - 10} ${zy - barBH} Q ${cxB + halfW} ${zy - barBH} ${cxB + halfW} ${zy - barBH + 10} L ${cxB + halfW} ${zy} Z`}
+              fill={AMBER}
+              fillOpacity={0.9}
+            />
+          </g>
+        ) : null}
+
+        {/* Bar C (Being judged / Social-evaluative threat — modest positive WARM AMBER) */}
+        {barCH > 0.5 ? (
+          <g opacity={slotDim[2]}>
+            <path
+              d={`M ${cxC - halfW} ${zy} L ${cxC - halfW} ${zy - barCH + 10} Q ${cxC - halfW} ${zy - barCH} ${cxC - halfW + 10} ${zy - barCH} L ${cxC + halfW - 10} ${zy - barCH} Q ${cxC + halfW} ${zy - barCH} ${cxC + halfW} ${zy - barCH + 10} L ${cxC + halfW} ${zy} Z`}
+              fill={AMBER}
+              fillOpacity={0.9}
+            />
+          </g>
+        ) : null}
+
+        {/* Bar D (Both — surging SOFT CORAL) */}
+        {barDH > 0.5 ? (
+          <g opacity={slotDim[3]}>
+            <path
+              d={`M ${cxD - halfW} ${zy} L ${cxD - halfW} ${zy - barDH + 12} Q ${cxD - halfW} ${zy - barDH} ${cxD - halfW + 12} ${zy - barDH} L ${cxD + halfW - 12} ${zy - barDH} Q ${cxD + halfW} ${zy - barDH} ${cxD + halfW} ${zy - barDH + 12} L ${cxD + halfW} ${zy} Z`}
+              fill={CORAL}
+              fillOpacity={0.92}
+            />
+          </g>
+        ) : null}
+
+        {/* Neutral zero baseline */}
+        {baselineProgress > 0.005 ? (
+          <line
+            x1={baseLineX1}
+            y1={zy}
+            x2={baseLineX2}
+            y2={zy}
+            stroke={WHITE}
+            strokeOpacity={0.65}
+            strokeWidth={3}
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        {/* Qualitative vertical uncertainty whiskers (drawn OVER bars & baseline for crisp legibility) */}
+        {barAWhiskerOpacity > 0.005 ? (
+          <g opacity={barAWhiskerOpacity * slotDim[0]}>
+            <line
+              x1={cxA}
+              y1={CHART.barA.whiskerTopY}
+              x2={cxA}
+              y2={CHART.barA.whiskerBotY}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={cxA - 18}
+              y1={CHART.barA.whiskerTopY}
+              x2={cxA + 18}
+              y2={CHART.barA.whiskerTopY}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={cxA - 18}
+              y1={CHART.barA.whiskerBotY}
+              x2={cxA + 18}
+              y2={CHART.barA.whiskerBotY}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {barBWhiskerOpacity > 0.005 ? (
+          <g opacity={barBWhiskerOpacity * slotDim[1]}>
+            <line
+              x1={cxB}
+              y1={CHART.barB.whiskerTopY}
+              x2={cxB}
+              y2={CHART.barB.whiskerBotY}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={cxB - 18}
+              y1={CHART.barB.whiskerTopY}
+              x2={cxB + 18}
+              y2={CHART.barB.whiskerTopY}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={cxB - 18}
+              y1={CHART.barB.whiskerBotY}
+              x2={cxB + 18}
+              y2={CHART.barB.whiskerBotY}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {barCWhiskerOpacity > 0.005 ? (
+          <g opacity={barCWhiskerOpacity * slotDim[2]}>
+            <line
+              x1={cxC}
+              y1={CHART.barC.whiskerTopY}
+              x2={cxC}
+              y2={CHART.barC.whiskerBotY}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={cxC - 18}
+              y1={CHART.barC.whiskerTopY}
+              x2={cxC + 18}
+              y2={CHART.barC.whiskerTopY}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={cxC - 18}
+              y1={CHART.barC.whiskerBotY}
+              x2={cxC + 18}
+              y2={CHART.barC.whiskerBotY}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {barDWhiskerOpacity > 0.005 ? (
+          <g opacity={barDWhiskerOpacity * slotDim[3]}>
+            <line
+              x1={cxD}
+              y1={CHART.barD.whiskerTopY}
+              x2={cxD}
+              y2={CHART.barD.whiskerBotY}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={cxD - 18}
+              y1={CHART.barD.whiskerTopY}
+              x2={cxD + 18}
+              y2={CHART.barD.whiskerTopY}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={cxD - 18}
+              y1={CHART.barD.whiskerBotY}
+              x2={cxD + 18}
+              y2={CHART.barD.whiskerBotY}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* White vertical overlap bracket right beside Bar C's whisker band (s07) */}
+        {overlapBracketProgress > 0.005 ? (
+          <g opacity={overlapBracketProgress}>
+            <path
+              d={`M ${cxC + halfW + 30} ${CHART.barB.whiskerTopY} L ${cxC + halfW + 52} ${CHART.barB.whiskerTopY} L ${cxC + halfW + 52} ${CHART.barC.whiskerBotY} L ${cxC + halfW + 30} ${CHART.barC.whiskerBotY}`}
+              fill="none"
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <line
+              x1={cxC + halfW + 52}
+              y1={Math.round((CHART.barB.whiskerTopY + CHART.barC.whiskerBotY) / 2)}
+              x2={cxC + halfW + 84}
+              y2={Math.round((CHART.barB.whiskerTopY + CHART.barC.whiskerBotY) / 2)}
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Crisp CALM TEAL "No clear rise" directly above Bar A */}
+      {barANoClearRiseOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cxA - 180,
+            top: 660,
+            width: 360,
+            opacity: barANoClearRiseOpacity * slotDim[0],
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          No clear rise
+        </div>
+      ) : null}
+
+      {/* White "About the same on average" right beside overlap bracket (s07) */}
+      {overlapBracketProgress > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1352,
+            top: 576,
+            width: 468,
+            opacity: overlapBracketProgress,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 16,
+            padding: "14px 20px",
+            boxSizing: "border-box",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+            textAlign: "left",
+          }}
+        >
+          About the same <span style={{ whiteSpace: "nowrap" }}>on average</span>
+        </div>
+      ) : null}
+
+      {/* Condition labels below the baseline */}
+      {labelAOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cxA - 200,
+            top: CHART.labelY,
+            width: 400,
+            opacity: labelAOpacity * slotDim[0],
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          {labelA}
+        </div>
+      ) : null}
+
+      {labelBOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cxB - 200,
+            top: CHART.labelY,
+            width: 400,
+            opacity: labelBOpacity * slotDim[1],
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          {labelB}
+        </div>
+      ) : null}
+
+      {sublabelB && sublabelBOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cxB - 220,
+            top: CHART.labelY + 50,
+            width: 440,
+            opacity: sublabelBOpacity * slotDim[1],
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: AMBER,
+            lineHeight: 1.18,
+          }}
+        >
+          {sublabelB}
+        </div>
+      ) : null}
+
+      {labelCOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cxC - 216,
+            top: CHART.labelY,
+            width: 432,
+            opacity: labelCOpacity * slotDim[2],
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.16,
+          }}
+        >
+          {labelC}
+        </div>
+      ) : null}
+
+      {sublabelC && sublabelCOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cxC - 230,
+            top: CHART.labelY + 50,
+            width: 460,
+            opacity: sublabelCOpacity * slotDim[2],
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: AMBER,
+            lineHeight: 1.15,
+          }}
+        >
+          {sublabelC}
+        </div>
+      ) : null}
+
+      {labelDOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cxD - 200,
+            top: CHART.labelY,
+            width: 400,
+            opacity: labelDOpacity * slotDim[3],
+            textAlign: "center",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          {labelD}
+        </div>
+      ) : null}
+
+      {/* Lower-left dated source line: the ONLY numeral ("2004") in the entire film */}
+      {sourceOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: CHART.footerY,
+            opacity: sourceOpacity,
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: SLATE_TEXT,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Dickerson &amp; Kemeny (2004)
+        </div>
+      ) : null}
+
+      {/* Lower-right whisker legend (shown whenever whiskers are visible through s12) */}
+      {whiskerLegendOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.safeMarginX,
+            top: CHART.footerY,
+            opacity: whiskerLegendOpacity,
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: SLATE_TEXT,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <svg width={24} height={36} viewBox="0 0 24 36" style={{ flexShrink: 0 }}>
+            <line x1={12} y1={4} x2={12} y2={32} stroke={WHITE} strokeWidth={3.5} strokeLinecap="round" />
+            <line x1={4} y1={4} x2={20} y2={4} stroke={WHITE} strokeWidth={3.5} strokeLinecap="round" />
+            <line x1={4} y1={32} x2={20} y2={32} stroke={WHITE} strokeWidth={3.5} strokeLinecap="round" />
+          </svg>
+          <span>Uncertainty in the averages</span>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Prediction Prompt & 3 Equal-Weight Choice Pills (s06a & s06b)
+// =============================================================================
+const PredictionPromptBlock: React.FC<{
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  highlightIndex?: number | null;
+}> = ({ enterAtFrame = 0, animateEnter = false, highlightIndex = null }) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 10) : 1;
+  if (t <= 0.005) return null;
+
+  const options = ["No control", "Being judged", "About the same"];
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: 556,
+        top: 540,
+        width: 1268,
+        opacity: t,
+        transform: animateEnter ? `translateY(${lerp(10, 0, easeOutCubic(t))}px)` : undefined,
+        backgroundColor: CARD_BG,
+        border: "2.5px solid rgba(248, 250, 252, 0.32)",
+        borderRadius: 20,
+        padding: "18px 28px 22px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 16,
+      }}
+    >
+      <div
+        style={{
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          textAlign: "center",
+        }}
+      >
+        Which raises cortisol more?
+      </div>
+      <div
+        style={{
+          width: "100%",
+          display: "flex",
+          justifyContent: "center",
+          gap: 24,
+        }}
+      >
+        {options.map((label, idx) => {
+          const isHi = highlightIndex === idx;
+          return (
+            <div
+              key={label}
+              style={{
+                flex: 1,
+                backgroundColor: isHi ? "rgba(248, 250, 252, 0.14)" : STAGE_BG,
+                border: `${isHi ? 4 : 2.5}px solid ${isHi ? WHITE : "rgba(248, 250, 252, 0.58)"}`,
+                borderRadius: 999,
+                padding: "12px 20px",
+                textAlign: "center",
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+                whiteSpace: "nowrap",
+                boxShadow: isHi ? "0 0 22px rgba(248, 250, 252, 0.28)" : "none",
+                boxSizing: "border-box",
+              }}
+            >
+              {label}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Appraisal Theory Dashed Arrows & Bubbles Overlay (s10 and exit in s11)
+// =============================================================================
+const AppraisalLinksLayer: React.FC<{
+  headerOpacity: number;
+  leftArrowProgress: number;
+  leftBubbleOpacity: number;
+  rightArrowProgress: number;
+  rightBubbleOpacity: number;
+  overallOpacity?: number;
+}> = ({
+  headerOpacity,
+  leftArrowProgress,
+  leftBubbleOpacity,
+  rightArrowProgress,
+  rightBubbleOpacity,
+  overallOpacity = 1,
+}) => {
+  if (overallOpacity <= 0.005) return null;
+
+  const cxB = CHART.slotCx[1]; // 744
+  const cxC = CHART.slotCx[2]; // 1176
+
+  const leftY1 = 414;
+  const leftY2 = 290;
+  const rightY1 = 374;
+  const rightY2 = 332;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity: overallOpacity, pointerEvents: "none" }}>
+      {headerOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 520,
+            top: 118,
+            width: 880,
+            opacity: headerOpacity,
+            textAlign: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Possible appraisal links
+        </div>
+      ) : null}
+
+      {/* Dashed SKY BLUE arrows rising from Bar B & Bar C to the appraisal thought bubbles */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {leftArrowProgress > 0.01 ? (
+          <g opacity={leftArrowProgress}>
+            <line
+              x1={cxB}
+              y1={leftY1}
+              x2={cxB}
+              y2={lerp(leftY1, leftY2, leftArrowProgress)}
+              stroke={SKY}
+              strokeWidth={5}
+              strokeDasharray="12 10"
+              strokeLinecap="round"
+            />
+            {leftArrowProgress > 0.8 ? (
+              <polygon
+                points={`${cxB},${leftY2 - 12} ${cxB - 12},${leftY2 + 10} ${cxB + 12},${leftY2 + 10}`}
+                fill={SKY}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {rightArrowProgress > 0.01 ? (
+          <g opacity={rightArrowProgress}>
+            <line
+              x1={cxC}
+              y1={rightY1}
+              x2={cxC}
+              y2={lerp(rightY1, rightY2, rightArrowProgress)}
+              stroke={SKY}
+              strokeWidth={5}
+              strokeDasharray="12 10"
+              strokeLinecap="round"
+            />
+            {rightArrowProgress > 0.8 ? (
+              <polygon
+                points={`${cxC},${rightY2 - 12} ${cxC - 12},${rightY2 + 10} ${cxC + 12},${rightY2 + 10}`}
+                fill={SKY}
+              />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Compact SKY BLUE thought bubble above Bar B */}
+      <ThoughtBubble
+        text="Can you meet it?"
+        cx={cxB}
+        y={186}
+        width={356}
+        fontSize={36}
+        animateEnter={false}
+        opacity={leftBubbleOpacity}
+      />
+
+      {/* Compact SKY BLUE thought bubble above Bar C */}
+      <ThoughtBubble
+        text="What does this mean for you?"
+        cx={cxC}
+        y={186}
+        width={384}
+        fontSize={36}
+        animateEnter={false}
+        opacity={rightBubbleOpacity}
+      />
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (18.75 s)
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const cortisolF = at("cortisol");
+  const surgesF = at("surges");
+  const barelyF = at("barely moves");
+  const questionF = at("Which features");
+  const appraisalF = at("appraisal");
+
+  // Volunteer B (right) surges high on "surges"; Volunteer A (left) barely moves near bottom
+  const surgeT = easeOutCubic(progress(frame, surgesF, 28));
+  const barelyT = easeOutCubic(progress(frame, barelyF, 18));
+  const volAFill = lerp(0.12, 0.17, barelyT);
+  const volBFill = lerp(0.12, 0.86, surgeT);
+
+  const qAlpha = fadeIn(frame, questionF, 12);
+  const titleAlpha = fadeIn(frame, appraisalF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Both volunteers at identical card-sorting workstations (bottom-left clear for STEMhop) */}
+      <SplitVolunteers />
+
+      {/* Illustrative example tag at upper right */}
+      <CornerTag text="Illustrative example" top={56} />
+
+      {/* Saliva collection tubes beside each volunteer on "cortisol" */}
+      <CortisolTube
+        x={110}
+        y={524}
+        fillFraction={volAFill}
+        labelAlign="left"
+        enterAtFrame={cortisolF}
+      />
+      <CortisolTube
+        x={1720}
+        y={524}
+        fillFraction={volBFill}
+        labelAlign="right"
+        enterAtFrame={cortisolF}
+      />
+
+      {/* Large CRISP WHITE brand title "Appraisal" prominently above the question on "appraisal" */}
+      {titleAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 460,
+            top: 60,
+            width: 1000,
+            opacity: titleAlpha,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(titleAlpha))}px)`,
+            textAlign: "center",
+            fontSize: 96,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: -1,
+            lineHeight: 1.08,
+          }}
+        >
+          Appraisal
+        </div>
+      ) : null}
+
+      {/* Exact CRISP WHITE opening question cleanly across upper center on "Which features" */}
+      {qAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 190,
+            width: FRAME.safeWidth,
+            opacity: qAlpha,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(qAlpha))}px)`,
+            textAlign: "center",
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          Which features of a hard task tend to raise cortisol?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_appraisal_judgments (14.925 s)
+// =============================================================================
+const s02_appraisal_judgments: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sameScreenF = at("same screen");
+  const appraisalF = at("Appraisal");
+  const onePartF = at("One part");
+  const theOtherF = at("The other");
+
+  // Spotlight both identical card-sorting monitors briefly on "same screen", then fade gently
+  const monIn = fadeIn(frame, Math.max(0, sameScreenF - 6), 10);
+  const monOut = fadeOut(frame, appraisalF + 18, 16);
+  const monitorHighlight = monIn * monOut;
+
+  // Center the first question on its own, then open space for its partner.
+  const pairT = easeInOutCubic(progress(frame, theOtherF - 18, 18));
+  const linkLineT = easeOutCubic(progress(frame, theOtherF, 12));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Same split lab volunteers, cross-fading to Pose 2 (calm vs tense) on "One part" */}
+      <SplitVolunteers pose2Frame={onePartF} monitorHighlight={monitorHighlight} />
+
+      {/* Illustrative example tag remains steady at upper right */}
+      <CornerTag text="Illustrative example" top={56} />
+
+      {/* Subtle dashed SKY BLUE link connecting the two appraisal thought bubbles */}
+      {linkLineT > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={920}
+            y1={199}
+            x2={lerp(920, 1000, linkLineT)}
+            y2={199}
+            stroke={SKY}
+            strokeWidth={4}
+            strokeDasharray="10 8"
+            strokeLinecap="round"
+            opacity={0.85 * linkLineT}
+          />
+        </svg>
+      ) : null}
+
+      {/* Move 2: First SKY BLUE thought bubble on "One part" */}
+      <ThoughtBubble
+        text="What does this mean for you?"
+        cx={lerp(960, 606, pairT)}
+        y={156}
+        width={628}
+        fontSize={40}
+        enterAtFrame={onePartF}
+      />
+
+      {/* Move 3: Second linked SKY BLUE thought bubble on "The other" */}
+      <ThoughtBubble
+        text="Can you meet it?"
+        cx={1314}
+        y={156}
+        width={628}
+        fontSize={40}
+        enterAtFrame={theOtherF}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_pooled_review_setup (17.975 s)
+// =============================================================================
+const s03_pooled_review_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("2004");
+  const combinedF = at("combined");
+  const pooledF = at("pooled");
+  const studiesF = at("lab studies");
+  const insteadF = at("Instead of running");
+  const groupedF = at("grouped performance");
+  const iconF = at("card sorting icon");
+
+  const sourceAlpha = fadeIn(frame, yearF, 12);
+  const pooledAlpha = fadeIn(frame, pooledF, 10);
+  const baselineT = easeOutCubic(progress(frame, yearF + 6, 20));
+  const guidesAlpha = fadeIn(frame, insteadF, 24);
+  const cardsAlpha = fadeOut(frame, iconF - 12, 12);
+  const iconAlpha = fadeIn(frame, iconF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CortisolChart
+        titleOpacity={1}
+        pooledTagOpacity={pooledAlpha}
+        sourceOpacity={sourceAlpha}
+        baselineProgress={baselineT}
+        slotGuidesOpacity={guidesAlpha}
+        whiskerLegendOpacity={0}
+      />
+
+      {/* Numberless study pages gather into a single fan, then separate by task feature. */}
+      {frame >= combinedF - 20 && cardsAlpha > 0 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          style={{ position: "absolute", inset: 0, opacity: cardsAlpha }}
+        >
+          {CHART.slotCx.map((cx, slot) =>
+            [-1, 0, 1].map((offset) => {
+              const index = slot * 3 + offset + 1;
+              const dx = index - 5.5;
+              const enter = fadeIn(frame, combinedF - 20 + index * 3, 16);
+              const pool = easeInOutCubic(progress(frame, combinedF + index * 3, studiesF - combinedF - 15));
+              const sort = easeInOutCubic(progress(frame, groupedF + slot * 6, iconF - groupedF - 48));
+              const x = lerp(960 + dx * lerp(132, 54, pool), cx + offset * 35, sort);
+              const y = lerp(lerp(index % 2 ? 512 : 264, 370 + dx * dx * 2, pool), 624, sort);
+              const angle = lerp(dx * 2.5, offset * 7, sort);
+              return (
+                <g key={index} opacity={enter} transform={`translate(${x} ${y}) rotate(${angle})`}>
+                  <rect x={-49} y={-62} width={98} height={124} rx={9} fill={SLATE_TEXT} stroke={CARD_BG} strokeWidth={4} />
+                  <path d="M -29 -36 h 32" stroke={CARD_BG} strokeWidth={9} strokeLinecap="round" />
+                  <path d="M -29 -10 h 58 M -29 9 h 58 M -29 28 h 40" stroke={MUTED} strokeWidth={6} strokeLinecap="round" />
+                </g>
+              );
+            })
+          )}
+        </svg>
+      ) : null}
+
+      {/* Neutral card-sorting screen icon centered above the empty baseline on "card sorting icon" */}
+      {iconAlpha > 0.005 ? (
+        <>
+          <CroppedSprite
+            src="card_sorting_screen.png"
+            imgW={1536}
+            imgH={1024}
+            cropX={239}
+            cropY={76}
+            cropW={1058}
+            cropH={872}
+            x={820}
+            y={300}
+            width={280}
+            height={230}
+            opacity={iconAlpha}
+          />
+          {/* Subtle radiating dashed guides down to the 4 open horizontal slots */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: iconAlpha * 0.55 }}
+          >
+            {CHART.slotCx.map((cx, idx) => (
+              <line
+                key={idx}
+                x1={960}
+                y1={548}
+                x2={cx}
+                y2={CHART.zeroY - 26}
+                stroke={MUTED}
+                strokeWidth={3}
+                strokeDasharray="10 10"
+                strokeLinecap="round"
+              />
+            ))}
+          </svg>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_hard_task_alone (16.60 s)
+// =============================================================================
+const s04_hard_task_alone: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const hardTasksF = at("hard tasks");
+  const barelyMovedF = at("barely moved");
+
+  const iconAAlpha = fadeIn(frame, hardTasksF, 12);
+  const barAT = easeOutCubic(progress(frame, barelyMovedF, 22));
+  const whiskerAAlpha = fadeIn(frame, barelyMovedF + 10, 12);
+  const noRiseAlpha = fadeIn(frame, barelyMovedF + 14, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CortisolChart
+        showIconA={iconAAlpha}
+        labelAOpacity={iconAAlpha}
+        barAProgress={barAT}
+        barAWhiskerOpacity={whiskerAAlpha}
+        barANoClearRiseOpacity={noRiseAlpha}
+        whiskerLegendOpacity={whiskerAAlpha}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_two_single_features (19.15 s)
+// =============================================================================
+const s05_two_single_features: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const cutsOffF = at("cuts off");
+  const noControlF = at("no control");
+  const worksAloudF = at("works aloud");
+  const judgesWatchF = at("judges watch");
+
+  const iconBAlpha = fadeIn(frame, cutsOffF, 12);
+  const labelBAlpha = fadeIn(frame, noControlF, 10);
+  const iconCAlpha = fadeIn(frame, worksAloudF, 12);
+  const judgesAlpha = fadeIn(frame, judgesWatchF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CortisolChart
+        showIconA={1}
+        labelAOpacity={1}
+        barAProgress={1}
+        barAWhiskerOpacity={1}
+        barANoClearRiseOpacity={1}
+        showIconB={iconBAlpha}
+        labelBOpacity={labelBAlpha}
+        showIconC={iconCAlpha}
+        iconCJudgesOpacity={judgesAlpha}
+        labelCOpacity={judgesAlpha}
+        labelC="Being judged"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6a: s06a_hold_prompt (7.15 s)
+// =============================================================================
+const s06a_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const whichF = at("Which raises");
+  const opt1F = at("no control");
+  const opt2F = at("being judged");
+  const opt3F = at("about the same");
+  const pickOneF = at("Pick one");
+
+  // Highlight each pill briefly in turn as its option is spoken, then all neutral on "Pick one."
+  let highlightIndex: number | null = null;
+  if (frame >= opt1F && frame < opt2F) {
+    highlightIndex = 0;
+  } else if (frame >= opt2F && frame < opt3F) {
+    highlightIndex = 1;
+  } else if (frame >= opt3F && frame < pickOneF) {
+    highlightIndex = 2;
+  }
+
+  const ringReadyAlpha = fadeIn(frame, pickOneF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CortisolChart
+        showIconA={1}
+        labelAOpacity={1}
+        barAProgress={1}
+        barAWhiskerOpacity={1}
+        barANoClearRiseOpacity={1}
+        showIconB={1}
+        labelBOpacity={1}
+        showIconC={1}
+        labelCOpacity={1}
+        labelC="Being judged"
+      />
+
+      {/* Prompt + 3 equal-weight choice pills cleanly above baseline in Slots 2-4 */}
+      <PredictionPromptBlock
+        enterAtFrame={whichF}
+        animateEnter
+        highlightIndex={highlightIndex}
+      />
+
+      {/* Prime the unnumbered CRISP WHITE circular countdown ring cleanly at upper right on "Pick one." */}
+      {ringReadyAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1696,
+            top: 148,
+            width: 112,
+            height: 112,
+            opacity: ringReadyAlpha * 0.95,
+            pointerEvents: "none",
+          }}
+        >
+          <svg width={112} height={112} viewBox="0 0 112 112">
+            <circle
+              cx={56}
+              cy={56}
+              r={48}
+              fill="none"
+              stroke="rgba(248, 250, 252, 0.28)"
+              strokeWidth={8}
+            />
+          </svg>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6b: s06b_hold_silent (7.00 s silent — WITH visible unnumbered countdown ring)
+// =============================================================================
+const s06b_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CortisolChart
+        showIconA={1}
+        labelAOpacity={1}
+        barAProgress={1}
+        barAWhiskerOpacity={1}
+        barANoClearRiseOpacity={1}
+        showIconB={1}
+        labelBOpacity={1}
+        showIconC={1}
+        labelCOpacity={1}
+        labelC="Being judged"
+      />
+
+      {/* Exact geometry carried from s06a with zero layout shift; all three pills neutral */}
+      <PredictionPromptBlock animateEnter={false} highlightIndex={null} />
+
+      {/* Smooth numberless CRISP WHITE circular countdown ring sweeping full 7.0s */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1696}
+        y={148}
+        size={112}
+        strokeWidth={8}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.28)"
+        opacity={0.95}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_hold_payoff (20.65 s)
+// =============================================================================
+const s07_hold_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pickedSameF = at("picked about the same");
+  const neitherF = at("neither feature");
+  const closeF = at("averages sit close");
+
+  // Raise Bar B & Bar C smoothly side by side in WARM AMBER, then add overlapping whiskers
+  const barBT = easeOutCubic(progress(frame, pickedSameF, 28));
+  const barCT = easeOutCubic(progress(frame, pickedSameF + 4, 28));
+  const whiskersAlpha = fadeIn(frame, neitherF, 14);
+  const overlapT = easeOutCubic(progress(frame, closeF, 18));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CortisolChart
+        showIconA={1}
+        labelAOpacity={1}
+        barAProgress={1}
+        barAWhiskerOpacity={1}
+        barANoClearRiseOpacity={1}
+        showIconB={1}
+        labelBOpacity={1}
+        barBProgress={barBT}
+        barBWhiskerOpacity={whiskersAlpha}
+        showIconC={1}
+        labelCOpacity={1}
+        labelC="Being judged"
+        barCProgress={barCT}
+        barCWhiskerOpacity={whiskersAlpha}
+        overlapBracketProgress={overlapT}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_define_two_features (18.35 s)
+// =============================================================================
+const s08_define_two_features: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const effortF = at("effort cannot change");
+  const evalTasksF = at("evaluated tasks");
+  const recordedF = at("or recorded");
+  const riskNegF = at("risk negative judgment");
+  const setTermF = at("social-evaluative threat");
+
+  // Fade out previous overlap bracket cleanly at 0.0 s
+  const bracketOut = fadeOut(frame, 0, 10);
+
+  // Move 1: spotlight Bar B; Move 2 (on "evaluated tasks"): dim Bar B slightly & spotlight Bar C
+  const shiftT = easeInOutCubic(progress(frame, evalTasksF, 14));
+  const dimA = 0.42;
+  const dimB = lerp(1, 0.44, shiftT);
+  const dimC = lerp(0.44, 1, shiftT);
+
+  const subBAlpha = fadeIn(frame, effortF, 10) * lerp(1, 0.45, shiftT);
+  const camAlpha = fadeIn(frame, recordedF, 10);
+  const subCAlpha = fadeIn(frame, riskNegF, 10);
+  const renamedToSET = frame >= setTermF;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CortisolChart
+        slotDim={[dimA, dimB, dimC, 1]}
+        showIconA={1}
+        labelAOpacity={1}
+        barAProgress={1}
+        barAWhiskerOpacity={1}
+        barANoClearRiseOpacity={1}
+        showIconB={1}
+        labelBOpacity={1}
+        barBProgress={1}
+        barBWhiskerOpacity={1}
+        sublabelB="effort cannot change outcome"
+        sublabelBOpacity={subBAlpha}
+        showIconC={1}
+        iconCCameraOpacity={camAlpha}
+        labelCOpacity={1}
+        labelC={renamedToSET ? "Social-evaluative threat" : "Being judged"}
+        barCProgress={1}
+        barCWhiskerOpacity={1}
+        sublabelC="risk of negative judgment"
+        sublabelCOpacity={subCAlpha}
+        overlapBracketProgress={bracketOut}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_both_together (14.675 s)
+// =============================================================================
+const s09_both_together: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const bothFeatF = at("both features together");
+  const raisedF = at("raised cortisol");
+
+  const iconDAlpha = fadeIn(frame, bothFeatF, 12);
+  const barDT = easeOutCubic(progress(frame, raisedF, 26));
+  const whiskerDAlpha = fadeIn(frame, raisedF + 14, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CortisolChart
+        showIconA={1}
+        labelAOpacity={1}
+        barAProgress={1}
+        barAWhiskerOpacity={1}
+        barANoClearRiseOpacity={1}
+        showIconB={1}
+        labelBOpacity={1}
+        barBProgress={1}
+        barBWhiskerOpacity={1}
+        showIconC={1}
+        labelCOpacity={1}
+        labelC="Social-evaluative threat"
+        barCProgress={1}
+        barCWhiskerOpacity={1}
+        showIconD={iconDAlpha}
+        labelDOpacity={iconDAlpha}
+        barDProgress={barDT}
+        barDWhiskerOpacity={whiskerDAlpha}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_appraisal_theory_link (15.05 s)
+// =============================================================================
+const s10_appraisal_theory_link: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const theoryF = at("appraisal theory");
+  const losingF = at("Losing control");
+  const facingF = at("Facing negative judgment");
+
+  const headerAlpha = fadeIn(frame, theoryF, 12);
+  const leftArrowT = easeOutCubic(progress(frame, losingF, 18));
+  const leftBubbleAlpha = fadeIn(frame, losingF + 8, 12);
+  const rightArrowT = easeOutCubic(progress(frame, facingF, 18));
+  const rightBubbleAlpha = fadeIn(frame, facingF + 8, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CortisolChart
+        compactIcons
+        showIconA={1}
+        labelAOpacity={1}
+        barAProgress={1}
+        barAWhiskerOpacity={1}
+        barANoClearRiseOpacity={1}
+        showIconB={1}
+        labelBOpacity={1}
+        barBProgress={1}
+        barBWhiskerOpacity={1}
+        showIconC={1}
+        labelCOpacity={1}
+        labelC="Social-evaluative threat"
+        barCProgress={1}
+        barCWhiskerOpacity={1}
+        showIconD={1}
+        labelDOpacity={1}
+        barDProgress={1}
+        barDWhiskerOpacity={1}
+      />
+
+      <AppraisalLinksLayer
+        headerOpacity={headerAlpha}
+        leftArrowProgress={leftArrowT}
+        leftBubbleOpacity={leftBubbleAlpha}
+        rightArrowProgress={rightArrowT}
+        rightBubbleOpacity={rightBubbleAlpha}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_evidence_limit (18.025 s)
+// =============================================================================
+const s11_evidence_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const studiesF = at("These studies tested");
+  const codedF = at("The review coded");
+  const fitsF = at("pattern fits");
+
+  // Clear the entire theory overlay before the first limit appears.
+  const theoryAlpha = fadeOut(frame, studiesF - 18, 16);
+  const bannerIn = fadeIn(frame, studiesF, 12);
+  const clause2In = frame >= codedF;
+  const line2Alpha = fadeIn(frame, fitsF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CortisolChart
+        compactIcons
+        showIconA={1}
+        labelAOpacity={1}
+        barAProgress={1}
+        barAWhiskerOpacity={1}
+        barANoClearRiseOpacity={1}
+        showIconB={1}
+        labelBOpacity={1}
+        barBProgress={1}
+        barBWhiskerOpacity={1}
+        showIconC={1}
+        labelCOpacity={1}
+        labelC="Social-evaluative threat"
+        barCProgress={1}
+        barCWhiskerOpacity={1}
+        showIconD={1}
+        labelDOpacity={1}
+        barDProgress={1}
+        barDWhiskerOpacity={1}
+      />
+
+      <AppraisalLinksLayer
+        headerOpacity={1}
+        leftArrowProgress={1}
+        leftBubbleOpacity={1}
+        rightArrowProgress={1}
+        rightBubbleOpacity={1}
+        overallOpacity={theoryAlpha}
+      />
+
+      {/* Neutral caution banner across upper-left/center (clear of Bar D & Slot 4 icon) */}
+      {bannerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 150,
+            width: 1272,
+            opacity: bannerIn,
+            transform: `translateY(${lerp(-14, 0, easeOutCubic(bannerIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${WHITE}`,
+            borderLeft: `12px solid ${MUTED}`,
+            borderRadius: 16,
+            padding: "16px 26px",
+            boxSizing: "border-box",
+            boxShadow: "0 12px 32px rgba(0, 0, 0, 0.36)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.22,
+            }}
+          >
+            Adult lab tasks up to an hour
+            {clause2In ? (
+              <> · Review coded task features, <span style={{ whiteSpace: "nowrap" }}>not personal judgments</span></>
+            ) : null}
+          </div>
+          {line2Alpha > 0.005 ? (
+            <div
+              style={{
+                opacity: line2Alpha,
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.2,
+              }}
+            >
+              Fits appraisal theory; does not directly test it
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_close_and_takeaway (16.15 s)
+// =============================================================================
+const s12_close_and_takeaway: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const barelyF = at("barely moved");
+  const inBriefF = at("In brief");
+
+  // Cut between fades on the cue, keeping one readable layer on every frame.
+  const chartOut = frame < inBriefF ? fadeOut(frame, inBriefF - 7, 10) : 0;
+  const takeawayIn = frame >= inBriefF ? fadeIn(frame, inBriefF - 2, 12) : 0;
+  const pulseA = pulseWave(frame, barelyF, 36);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Half 1: Clean completed 4-bar chart directly below the returning opening question */}
+      {chartOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: chartOut }}>
+          <CortisolChart
+            compactIcons
+            showIconA={1}
+            labelAOpacity={1}
+            barAProgress={1}
+            barAWhiskerOpacity={1}
+            barANoClearRiseOpacity={1}
+            barAPulse={pulseA}
+            showIconB={1}
+            labelBOpacity={1}
+            barBProgress={1}
+            barBWhiskerOpacity={1}
+            showIconC={1}
+            labelCOpacity={1}
+            labelC="Social-evaluative threat"
+            barCProgress={1}
+            barCWhiskerOpacity={1}
+            showIconD={1}
+            labelDOpacity={1}
+            barDProgress={1}
+            barDWhiskerOpacity={1}
+          />
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: FRAME.safeMarginX,
+              top: 132,
+              width: FRAME.safeWidth,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+            }}
+          >
+            Which features of a hard task tend to raise cortisol?
+          </div>
+        </div>
+      ) : null}
+
+      {/* Half 2: Dedicated, uncluttered Attributed Takeaway frame */}
+      {takeawayIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 180,
+            top: 290,
+            width: 1560,
+            opacity: takeawayIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(takeawayIn))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 36,
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.28,
+            }}
+          >
+            In brief adult lab tasks, mental effort alone barely moved average cortisol; low control and risk of negative judgment raised it modestly, and far more together.
+          </div>
+
+          <div
+            data-background="true"
+            style={{
+              width: 140,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: TEAL,
+            }}
+          />
+
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: SLATE_TEXT,
+              lineHeight: 1.2,
+            }}
+          >
+            Dickerson &amp; Kemeny (2004) · Pooled across studies
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_end_card (9.00 s silent — NO countdown ring)
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        initialHeadlineY={66}
+        headlineFontSize={38}
+        headlineMaxWidth={1680}
+        stripTop={206}
+        hereSuffix=" — this level"
+        hereFontSize={40}
+        otherFontSize={36}
+        rowPadding="14px 28px 14px 34px"
+        rowGap={14}
+        enterAtFrame={-12}
+        revealStripAtFrame={0}
+        stripFadeFrames={0}
+        startLiftAtReveal
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_appraisal_judgments,
+  s03_pooled_review_setup,
+  s04_hard_task_alone,
+  s05_two_single_features,
+  s06a_hold_prompt,
+  s06b_hold_silent,
+  s07_hold_payoff,
+  s08_define_two_features,
+  s09_both_together,
+  s10_appraisal_theory_link,
+  s11_evidence_limit,
+  s12_close_and_takeaway,
+  s13_end_card,
+};

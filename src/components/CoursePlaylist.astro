@@ -1,0 +1,209 @@
+---
+/**
+ * The lesson playlist on a course page (approved by Chris 2026-12-12).
+ *
+ * Each lesson card's number circle is a tick button (src/components/CourseUnits.astro, .lc-tick). Up to
+ * five lessons can be ticked; a sixth is refused with a short "Up to 5 at a time". "Tick the next 5
+ * unwatched" (beside "Start with lesson 1", button [data-tick-next] on the course page) ticks the first five
+ * not marked done on this device (src/lib/progress.ts).
+ *
+ * Once anything is ticked, a tray sticks to the foot of the screen: how many and about how long, a Whole
+ * lessons / Films only switch, Clear and Play. Play goes, in course order whatever the tick order:
+ *   Whole lessons  to /playlist/?lessons=a,b,c, which plays each lesson with the lesson player on one page
+ *   Films only     to /films/run/?list=...&from=... with Play all switched on (src/lib/film-autoadvance.ts)
+ *
+ * The ticks are kept on this device, one list per course (src/lib/course-ticks.ts). Without JavaScript
+ * the tick buttons, the "next 5" button and the tray stay hidden, and the cards are plain links.
+ */
+interface Props { course: string }
+const { course } = Astro.props;
+---
+<div class="ct-tray" data-ct-tray data-course={course} role="region" aria-label="Lesson playlist" hidden>
+  <div class="ct-sum">
+    <p class="ct-count" data-ct-count></p>
+    <p class="ct-sub" data-ct-sub></p>
+  </div>
+  <div class="ct-seg" role="group" aria-label="What to play">
+    <button type="button" data-ct-mode="whole" aria-pressed="true">Whole<span class="ct-long"> lessons</span></button>
+    <button type="button" data-ct-mode="films" aria-pressed="false">Films<span class="ct-long"> only</span></button>
+  </div>
+  <button type="button" class="ct-btn ct-clear" data-ct-clear>Clear</button>
+  <button type="button" class="ct-btn ct-play" data-ct-play>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z" /></svg>Play
+  </button>
+</div>
+<p class="ct-toast" data-ct-toast role="status" aria-live="polite"></p>
+
+<script>
+  import { load, onChange } from '../lib/progress';
+  import { writePlayAll } from '../lib/film-autoadvance';
+  import {
+    MAX_TICKS, toggleTick, inCourseOrder, nextUnwatched, totalSeconds, aboutMinutes, tickedWords, playlistHref,
+    filmKeys, filmsRunHref, parseFilms, readTicks, writeTicks, readMode, writeMode, type PlayMode, type TickLesson,
+  } from '../lib/course-ticks';
+
+  const tray = document.querySelector<HTMLElement>('[data-ct-tray]');
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-tick]'));
+  if (tray && buttons.length) init(tray, buttons);
+
+  function init(tray: HTMLElement, buttons: HTMLButtonElement[]) {
+    const course = tray.dataset.course || '';
+    const order = buttons.map((b) => b.dataset.tick!);
+    const bySlug = new Map<string, TickLesson>(buttons.map((b) => [b.dataset.tick!, {
+      slug: b.dataset.tick!, n: Number(b.dataset.tickN) || 0, sec: Number(b.dataset.tickSec) || 0, films: parseFilms(b.dataset.tickFilms || ''),
+    }]));
+    const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+    const count = $('[data-ct-count]'), sub = $('[data-ct-sub]'), toast = $('[data-ct-toast]');
+    const play = $<HTMLButtonElement>('[data-ct-play]');
+    const modeBtns = Array.from(tray.querySelectorAll<HTMLButtonElement>('[data-ct-mode]'));
+    const nextBtn = document.querySelector<HTMLButtonElement>('[data-tick-next]');
+
+    let ticked = inCourseOrder(readTicks(course), order);
+    let mode: PlayMode = readMode();
+    let toastTimer = 0;
+
+    const say = (msg: string) => {
+      window.clearTimeout(toastTimer);
+      toast.textContent = msg;
+      toast.classList.add('is-on');
+      toastTimer = window.setTimeout(() => { toast.classList.remove('is-on'); toast.textContent = ''; }, 1800);
+    };
+
+    const draw = () => {
+      for (const b of buttons) b.setAttribute('aria-pressed', String(ticked.includes(b.dataset.tick!)));
+      const n = ticked.length;
+      tray.hidden = n === 0;
+      document.body.classList.toggle('ct-tray-on', n > 0);
+      for (const m of modeBtns) m.setAttribute('aria-pressed', String(m.dataset.ctMode === mode));
+      count.textContent = tickedWords(n);
+      const films = filmKeys(ticked, bySlug);
+      const sec = totalSeconds(ticked, bySlug, mode);
+      if (mode === 'films' && !films.length) {
+        sub.textContent = n === 1 ? 'This lesson has no films' : 'These lessons have no films';
+        play.disabled = true;
+      } else {
+        const what = mode === 'films' ? `${films.length} ${films.length === 1 ? 'film' : 'films'}, ${aboutMinutes(sec)}` : aboutMinutes(sec);
+        sub.textContent = what[0].toUpperCase() + what.slice(1);
+        play.disabled = n === 0;
+      }
+      play.setAttribute('aria-label', `Play ${mode === 'films' ? 'the films of ' : ''}${n === 1 ? 'the ticked lesson' : `${n} ticked lessons`}, ${aboutMinutes(sec)}`);
+    };
+    const save = () => { writeTicks(course, ticked); draw(); };
+
+    for (const b of buttons) {
+      b.hidden = false;
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        const slug = b.dataset.tick!;
+        const r = toggleTick(ticked, slug, order);
+        if (r.refused) { say(`Up to ${MAX_TICKS} at a time`); return; }
+        ticked = r.list;
+        save();
+      });
+    }
+    modeBtns.forEach((m) => m.addEventListener('click', () => { mode = m.dataset.ctMode === 'films' ? 'films' : 'whole'; writeMode(mode); draw(); }));
+    $('[data-ct-clear]').addEventListener('click', () => {
+      ticked = [];
+      save();
+      say('Playlist cleared');
+      nextBtn?.focus({ preventScroll: true });
+    });
+    play.addEventListener('click', () => {
+      if (!ticked.length) return;
+      if (mode === 'films') {
+        const keys = filmKeys(ticked, bySlug);
+        if (!keys.length) return;
+        writePlayAll(true);   // "with Play all on" (the spec); the run page's own switch turns it off again
+        location.href = filmsRunHref(keys);
+      } else {
+        location.href = playlistHref(ticked);
+      }
+    });
+
+    if (nextBtn) {
+      nextBtn.hidden = false;
+      nextBtn.addEventListener('click', () => {
+        const done = load().lessons;
+        const pick = nextUnwatched(order, (s) => !!done[s]?.d);
+        if (!pick.length) { say('Every lesson here is marked done'); return; }
+        ticked = pick;
+        save();
+        say(`Ticked ${pick.length} ${pick.length === 1 ? 'lesson' : 'lessons'}`);
+      });
+    }
+
+    // Another tab ticked something on this course.
+    window.addEventListener('storage', (e) => { if (e.key === null || e.key?.startsWith('stemhop:course-ticks:')) { ticked = inCourseOrder(readTicks(course), order); mode = readMode(); draw(); } });
+    onChange(() => draw());
+    draw();
+  }
+</script>
+
+<style>
+  .ct-tray {
+    position: fixed; z-index: 55; left: 50%; transform: translateX(-50%);
+    bottom: calc(var(--ddp-space-4) + env(safe-area-inset-bottom, 0px));
+    width: min(760px, calc(100vw - 24px)); box-sizing: border-box;
+    display: flex; align-items: center; gap: var(--ddp-space-3); flex-wrap: wrap;
+    padding: var(--ddp-space-3) var(--ddp-space-4);
+    background: var(--color-navy, var(--ddp-color-primary)); color: #fff;
+    border-radius: 16px; box-shadow: 0 10px 30px rgba(20, 30, 50, 0.28);
+    font-family: var(--ddp-font-sans);
+  }
+  .ct-tray[hidden] { display: none; }
+  .ct-sum { flex: 1 1 10rem; min-width: 0; }
+  .ct-count { margin: 0; font-weight: 700; font-size: var(--ddp-text-base); line-height: 1.25; }
+  .ct-sub { margin: 2px 0 0; font-size: var(--ddp-text-xs); color: rgba(255, 255, 255, 0.78); line-height: 1.3; }
+  .ct-seg { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); }
+  .ct-seg button {
+    min-height: 38px; padding: 0 0.9em; border: 0; border-radius: 999px; background: transparent; cursor: pointer;
+    font: 600 var(--ddp-text-xs)/1 var(--ddp-font-sans); color: rgba(255, 255, 255, 0.85); white-space: nowrap;
+  }
+  .ct-seg button[aria-pressed='true'] { background: #fff; color: var(--color-navy, var(--ddp-color-primary)); }
+  .ct-btn {
+    display: inline-flex; align-items: center; gap: 0.4em; min-height: 44px; padding: 0 1.1em; border-radius: 999px; cursor: pointer;
+    font: 700 var(--ddp-text-sm)/1 var(--ddp-font-sans); white-space: nowrap;
+  }
+  .ct-clear { background: transparent; color: #fff; border: 1px solid rgba(255, 255, 255, 0.4); }
+  .ct-clear:hover { background: rgba(255, 255, 255, 0.1); }
+  .ct-play { background: var(--ddp-color-secondary); color: var(--color-navy, #1a2a44); border: 1px solid var(--ddp-color-secondary); }
+  .ct-play svg { width: 15px; height: 15px; fill: currentColor; }
+  .ct-play:disabled { opacity: 0.5; cursor: default; }
+  .ct-seg button:focus-visible, .ct-btn:focus-visible { outline: 3px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .ct-play:focus-visible { outline-color: #fff; }
+
+  .ct-toast {
+    position: fixed; z-index: 56; left: 50%; transform: translate(-50%, 8px);
+    bottom: calc(110px + env(safe-area-inset-bottom, 0px)); margin: 0;
+    padding: 0.5em 0.9em; border-radius: 10px; pointer-events: none; opacity: 0;
+    background: var(--ddp-color-secondary); color: var(--color-navy, #1a2a44);
+    font: 600 var(--ddp-text-sm)/1.2 var(--ddp-font-sans); white-space: nowrap;
+    box-shadow: 0 6px 18px rgba(20, 30, 50, 0.2);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  .ct-toast:empty { padding: 0; }
+  .ct-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+  :global(body.ct-tray-on) { padding-bottom: 110px; }
+  :global(body.ct-tray-on .to-top) { bottom: calc(110px + env(safe-area-inset-bottom, 0px)); }
+
+  /* A phone: one slim bar along the foot of the screen. */
+  @media (max-width: 600px) {
+    .ct-tray {
+      left: 0; right: 0; transform: none; width: auto; bottom: 0; border-radius: 14px 14px 0 0;
+      flex-wrap: nowrap; gap: 6px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+    }
+    .ct-sum { flex: 1 1 auto; }
+    .ct-count { font-size: var(--ddp-text-sm); }
+    .ct-seg button { min-height: 34px; padding: 0 0.6em; }
+    .ct-btn { min-height: 40px; padding: 0 0.8em; }
+    .ct-clear { padding: 0 0.6em; }
+    .ct-toast { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+    :global(body.ct-tray-on) { padding-bottom: 76px; }
+    :global(body.ct-tray-on .to-top) { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  }
+  @media (max-width: 400px) {
+    .ct-sub { display: none; }
+    .ct-long { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .ct-toast { transition: none; } }
+</style>

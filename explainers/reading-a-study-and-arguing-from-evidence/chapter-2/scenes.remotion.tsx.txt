@@ -1,0 +1,330 @@
+import React from "react";
+import {SceneFrame, Illustration, EndCard, CountdownRing, useScene, type SceneMap} from "../../engine/src";
+
+const white="#F8FAFC", gray="#CBD5E1", gold="#FBBF24", teal="#2DD4BF", lavender="#C4B5FD";
+const bg="#29303C", paper="#343F50", edge="#68788E", dark="#1D2532", blue="#70C8FF";
+const range=(n:number)=>Array.from({length:n},(_,i)=>i);
+const ramp=(f:number,start:number,d=14)=>Math.min(1,Math.max(0,(f-start)/d));
+const ease=(f:number,start:number,d=14)=>1-(1-ramp(f,start,d))**3;
+const rect=(left:number,top:number,width:number,height:number,background="transparent",borderRadius=0,borderColor?:string):React.CSSProperties=>({
+  position:"absolute",left,top,width,height,background,borderRadius,boxSizing:"border-box",
+  border:borderColor?"3px solid "+borderColor:undefined
+});
+function text(content:React.ReactNode,y:number,size=56,color=white,x=960,weight=700,style:React.CSSProperties={}){
+  return <div data-safe-check="true" style={{position:"absolute",left:x,top:y,transform:"translate(-50%,-50%)",
+    fontSize:size,fontWeight:weight,color,lineHeight:1.13,textAlign:"center",whiteSpace:"pre",letterSpacing:"-0.018em",...style}}>{content}</div>
+}
+const Sheet=({children}:{children:React.ReactNode})=><svg width="1920" height="1080" style={{position:"absolute",inset:0}}>{children}</svg>;
+const statement="Switching sharpens attention control";
+const scope="Adults in these studies", finding="No reliable general boost shown";
+function dinner(smile:boolean,bubble:string){
+  return <>
+    <Illustration fullBleed poses={[{src:smile?"grandmother_smiling.png":"grandmother_talking.png"}]} pushIn={0}/>
+    {bubble&&<>
+      <Sheet><path fill={white} d="M980 304 Q1070 361 1220 369 Q1100 390 996 373Z"/></Sheet>
+      <div style={rect(550,180,510,244,white,116)}/>
+      {text(bubble,302,104,bg,805)}
+    </>}
+  </>
+}
+function sideClaim(revised:boolean,show:boolean,width=834){
+  return <>
+    <div style={rect(535-width/2,284,width,396,dark,30,gold)}/>
+    {revised?<>{text(scope,353,46,gray,535,500)}{text("Control skills",435,60,gold,535)}
+      {show&&text("No reliable general\nboost shown",572,64,white,535)}</>:<>
+      <div style={rect(389,235,292,98,gold,22)}/>{text("Claim",284,52,dark,535)}
+      {text(show?"Switching sharpens\nattention control":"Switching",494,70,white,535)}
+    </>}
+  </>
+}
+const s01:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const start=at("between"),swap=at("all day"),title=at("A popular"),contract=at("trains"),claim=at("control");
+  const t=ease(f,contract,10);
+  return <SceneFrame>
+    {dinner(false,f<start||f>=title?"":f<swap?"A B C":"Δ Ω Σ")}
+    {f>=title&&t<1&&text("Do Two Languages\nTrain the Brain?",445,98-24*t,white,586,750,{opacity:1-t})}
+    {f>=contract&&<div style={{opacity:t}}>{sideClaim(false,f>=claim,944-110*t)}</div>}
+  </SceneFrame>
+};
+const s02:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const slip=at("evidence"),support=at("support"),down=at("undercut"),weigh=at("weigh"),fan=at("one source"),ask=at("where");
+  const t=ease(f,weigh),u=ease(f,fan,20);
+  return <SceneFrame>
+    {text("Claim",146,94)}
+    <div style={{...rect(164,250,1592,204,dark,26,gold),borderBottomColor:f>=ask?"transparent":gold}}/>
+    {text(f>=ask?"What claim fits the evidence?":statement,352,76,f>=ask?white:gold)}
+    {f>=slip&&range(f>=fan?3:1).map(i=>{
+      const x=470+490*t+(i-1)*510*ease(f,fan+i*4,18);
+      return <div key={i} style={{...rect(x-200,510+80*t+48*(1-ease(f,slip)),400,124+200*u,gray,18,bg),
+        transform:"rotate("+((i-1)*u*6)+"deg)"}}/>
+    })}
+    {f>=slip&&f<fan&&text("Evidence",572+80*t+48*(1-ease(f,slip)),52,dark,470+490*t)}
+    {f<weigh&&[support,down].map((cue,i)=>f>=cue&&<div key={i} style={{opacity:ease(f,cue,8)}}>
+      <Sheet><path d={i?"M1450 526V790 M1386 726L1450 790L1514 726":"M470 824V682 M406 746L470 682L534 746"} stroke={white} strokeWidth="14" strokeLinecap="round" fill="none"/></Sheet>
+      {text(i?"Undercut":"Support",909,62,white,i?1450:470)}
+    </div>)}
+  </SceneFrame>
+};
+
+function source(frame:number,name:string,credit:string,spread=0,heading=""){
+  const t=ease(frame,0,18);
+  return <>
+    {spread>0&&[-1,1].map(i=><div key={i} style={{...rect(422+spread*i*128,228,1076,622,edge,30,gray),transform:"rotate("+i*spread*9+"deg)"}}/>)}
+    <div style={{...rect(414,218,1092,644,paper,30,gray),transform:"perspective(1800px) rotateY("+((1-t)*46)+"deg)"}}/>
+    {text(heading||name,502,heading?72:96)}
+    {credit&&text(credit,644,52,gray,960,500)}
+  </>
+}
+const less="Smaller slowdown for bilinguals";
+function ages(both:boolean,first:boolean,larger:boolean,compact=false,focus=false){
+  return range(both?2:1).map(i=>{
+    const y=compact?150+232*i:396+340*i;
+    const x=compact?0:960;
+    return <div key={i}>
+      <div style={rect(x-(compact?247:740),y-(compact?95:135),compact?494:1480,compact?216:292,compact?dark:paper,22,focus?white:compact?undefined:edge)}/>
+      {text(i?"Older adults":"Middle-aged adults",y-(compact?54:65),compact?42:58,white,x)}
+      {first&&text(compact?"Smaller slowdown\nfor bilinguals":less,y+(compact?21:23),compact?38:62,teal,x)}
+      {!!i&&larger&&text("Larger group difference",y+(compact?92:108),compact?36:46,gray,x,500)}
+    </div>
+  })
+}
+const s03:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const year=at("2004"),end=at("2004",{end:true}),adults=at("middle-aged"),task=at("conflict task");
+  const color=at("answer"),move=at("ignoring"),link=at("the screen"),result=at("Bilingual"),first=at("slowed"),older=at("gap"),big=at("oldest");
+  const match=f>=link||(f>=color+10&&f<move);
+  return <SceneFrame>
+    {f<task?source(f,"Source one",f>=year&&f<end?"Bialystok et al. (2004)":"",0,f>=adults?"Middle-aged and older adults":""):
+    f<result?<>
+      {text("Conflict task",142,84)}
+      <div style={rect(298,248,1324,400,dark,38,edge)}/>
+      {f>=color&&<div style={rect((f<move?620:1300)-90,358,180,180,blue,8)}/>}
+      {f>=link&&<Sheet><path d="M1210 526 L714 723" stroke={white} strokeWidth="7" pathLength="1" strokeDasharray="1" strokeDashoffset={1-ease(f,link)}/></Sheet>}
+      {[blue,"#FF816F"].map((c,i)=><div key={c} style={{...rect(476+i*680,720,288,140,c,22),boxShadow:"0 13px 0 "+dark,outline:!i&&match?"8px solid white":"none",outlineOffset:8}}/>)}
+      {f>=link&&text("Same color, same key",960,56)}
+    </>:<>
+      {text("Slowdown from conflict",145,80)}
+      {ages(f>=older,f>=first,f>=big)}
+    </>}
+  </SceneFrame>
+};
+const none="No reliable bilingual advantage",neutral="No reliable difference",favors="Favors one-language speakers";
+function markers(scan:number,caption:boolean,last:boolean,small=false){
+  const step=small?74:150, size=small?46:92,top=small?113:342,x=small?0:604;
+  const stripe="repeating-linear-gradient(135deg,"+lavender+" 0 9px,#7869AA 9px 16px)";
+  return <>
+    {range(15).map(i=>{
+      const row=Math.floor(i/5),active=scan>=row,odd=i===14;
+      return <div key={i} style={{...rect(x+(i%5-2)*step-size/2,top+row*step-size/2,size,size,
+        odd?last?stripe:"transparent":active?gray:"transparent",odd&&last?5:100,odd&&last?lavender:gray),
+        opacity:scan>=0&&scan<3&&row!==scan?.42:1}}/>
+    })}
+    {scan>=0&&scan<3&&<div style={rect(194,top+scan*step+66,820,5,white)}/>}
+    {caption&&text(small?"No reliable bilingual\nadvantage":none,small?366:904,small?40:68,white,small?0:960)}
+    {scan>=0&&text(neutral,small?442:408,small?36:52,gray,small?0:1418,500)}
+    {last&&text("Favors one-language\nspeakers",small?519:628,small?36:52,lavender,small?0:1418)}
+  </>
+}
+const s04:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const year=at("2013"),end=at("2013",{end:true}),three=at("three studies"),run=at("run"),measures=at("15 measures"),read=at("None"),caption=at("a reliable"),last=at("One even");
+  return <SceneFrame>
+    {f<measures?source(f,"Source two",f>=year&&f<end?"Paap & Greenberg (2013)":"",ease(f,three)*(1-ease(f,run)),f>=three?"Three studies":""):
+    <>
+      {text("Measures of control",145,80)}
+      <div style={rect(120,236,1680,532,paper,30,edge)}/>
+      {markers(f<read?-1:Math.floor(3*ramp(f,read,caption-read)),f>=caption,f>=last)}
+    </>}
+  </SceneFrame>
+};
+
+// One scale throughout. The shaded interval indicates uncertainty, not a score.
+function dial(x:number,y:number,settle:number,visible:boolean,small=false){
+  const scale=small?.49:1;
+  return <>
+    <svg width={920*scale} height={324*scale} viewBox="0 0 920 324" style={{position:"absolute",left:x-460*scale,top:y}}>
+      <path d="M46 290 A438 332 0 0 1 874 290" fill="none" stroke={edge} strokeWidth="32"/>
+      <path d="M460 67 A438 332 0 0 1 874 290" fill="none" stroke={teal} strokeWidth="32"/>
+      <path d="M355 82 Q460 52 565 82" fill="none" stroke={gray} opacity={settle} strokeWidth="72"/>
+      <path d="M460 20V110" stroke={gray} strokeWidth="9"/>
+      {visible&&<g transform={"rotate("+(11-10*settle)+" 460 286)"}>
+        <path fill={white} d="M438 286L460 72L482 286Z"/>
+        <circle cx="460" cy="286" r="26" fill={white}/>
+      </g>}
+    </svg>
+    {!small&&text("Bilingual",y+56,42,teal,x+396)}
+  </>
+}
+const noEdge="No reliable edge",skills="Some control skills";
+function folder(){
+  return <>
+    <div style={rect(176,158,514,166,edge,32)}/>
+    <div style={rect(176,238,1568,720,paper,36,edge)}/>
+    {text("Adults",200,48,white,433)}
+  </>
+}
+function publication(significant:boolean,travel:number,published:boolean,drawer:number,title:boolean){
+  return <>
+    {title&&text("Publication bias",134,78)}
+    <>
+      <div style={rect(174+travel*350,306,580,236,gray,12)}/>
+      {significant&&text("Statistically significant",424,48,dark,464+travel*350)}
+    </>
+    {travel>0&&<>
+      {text("More likely",258,48,white,952)}
+      <Sheet><path d="M1128 425H1280 M1230 374L1280 425L1230 476" stroke={white} strokeWidth="10" fill="none"/></Sheet>
+    </>}
+    <Sheet><path d="M1316 298V558H1760V298" stroke={gray} strokeWidth="12" fill="none"/></Sheet>
+    {published&&text("Published",430,55,white,1538)}
+    {drawer>0&&<>
+      <div style={rect(244,664,1432,210,dark,19,edge)}/>
+      {range(4).map(i=><div key={i} style={rect(304,682+i*22*drawer,1312,100,gray,10,bg)}/>)}
+      <div style={rect(244,664+120*drawer,1432,164,edge,19,gray)}/>
+      {text("Unpublished",746+120*drawer,56)}
+    </>}
+  </>
+}
+const s05:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const year=at("2018"),end=at("2018",{end:true}),pool=at("review pooled"),count=at("152"),adults=at("of adults");
+  const before=at("At first"),pointer=at("very small"),some=at("some control"),attention=at("not in attention");
+  const studies=at("Yet studies"),sig=at("statistically"),likely=at("more likely"),pub=at("get published"),drawer=at("others"),bias=at("publication bias");
+  const review=at("The review"),included=at("included"),adjusted=at("adjusted");
+  const x=960-284*ease(f,attention,18);
+  return <SceneFrame>
+    {f<count?source(f,"Source three",f>=year&&f<end?"Lehtonen et al. (2018)":"",0,f>=pool?"Review":""):
+    f<adults?<>
+      {text("152 studies",170,84)}
+      {range(152).map(i=><div key={i} style={{...rect(177+i%19*83,278+Math.floor(i/19)*91,63,76,gray,5),
+        transform:"scale("+(.5+.5*ease(f,count,12))+")",clipPath:"polygon(0 0,72% 0,100% 24%,100% 100%,0 100%)"}}/>)}
+    </>:f<studies?<>
+      {folder()}
+      {f>=before&&text("Before adjustment",323,58,gray,x)}
+      {f>=some&&text(skills,420,60,white,x)}
+      {dial(x,477,0,f>=pointer)}
+      {f>=pointer&&text("Very small edge",869,62,white,x)}
+      {f>=attention+12&&<>
+        <div style={rect(1236,370,3,468,edge)}/>
+        {text("Attention",520,52,gray,1488)}
+        {text(noEdge,632,48,white,1488)}
+      </>}
+    </>:f<review?publication(f>=sig,ease(f,likely,26),f>=pub,ease(f,drawer,20),f>=bias):
+    <>
+      {folder()}
+      {text(f>=adjusted?"Adjusted for publication bias":"Review",451,76)}
+      {f>=included&&<>
+        <div style={rect(370,612,1180,156,dark,24,gray)}/>
+        {text("Published + unpublished data",690,64)}
+      </>}
+    </>}
+  </SceneFrame>
+};
+function choices(question:boolean,chips:boolean,hold=false){
+  return <SceneFrame>
+    {text("After adjustment",241,68,gray)}
+    {question&&text("What happened to the edge?",383,89)}
+    {chips&&["Bigger","Smaller","Gone"].map((answer,i)=><div key={i}>
+      <div style={rect(186+i*530,534,488,172,paper,28,gray)}/>
+      {text(answer,620,68,white,430+i*530)}
+    </div>)}
+    {hold&&<div style={{transform:"scaleX(-1)",width:1920}}><CountdownRing x={873} y={793} size={174} strokeWidth={8} direction="drain" color={white}/></div>}
+  </SceneFrame>
+}
+const s06:React.FC=()=>{
+  const {frame,at}=useScene();
+  return choices(frame>=at("was the edge"),frame>=at("bigger"));
+};
+const s07_hold:React.FC=()=>choices(true,true,true);
+const s08:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const shift=at("of an edge"),result=at("remained"),feedback=at("guessed"),track=at("on track");
+  return <SceneFrame>
+    {text("After adjustment",112,54,gray)}
+    {text(skills,201,70)}
+    {dial(960,254,ease(f,shift,24),true)}
+    {f>=result&&text(noEdge,652,84)}
+    {f>=feedback&&<>
+      {text("Gone",806,52,gray,756)}
+      {text("Smaller",806,52,gray,1164)}
+    </>}
+    {f>=track&&<>
+      <Sheet><path d="M580 850Q580 882 620 882H920Q960 882 960 914Q960 882 1000 882H1300Q1340 882 1340 850" stroke={gray} strokeWidth="5" fill="none"/></Sheet>
+      {text("On track",962,46,gray)}
+    </>}
+  </SceneFrame>
+};
+
+// Leave a channel above the evidence for the inference arrow and joining line.
+function synthesis(widen=0,adjust=false,arrow=0,focus=false,join=0,close=-1){
+  const centers=[386-22*widen,960-70*widen,1534-48*widen];
+  const widths=[550-44*widen,550-52*widen,550+96*widen];
+  return <>
+    <div style={{...rect(110,72,1700,266,dark,24,gold),borderBottomColor:close<0?gold:"transparent"}}/>
+    {text(scope,126,44,gray,960,500)}
+    {text("Control skills",201,56,gold)}
+    {text(finding,279,64)}
+    {centers.map((cx,i)=><div key={i}>
+      <div style={rect(cx-widths[i]/2,close<0?440:338,widths[i],close<0?580:650,paper,22,edge)}/>
+      <div style={{position:"absolute",left:cx,top:close<0?440:374}}>
+        {i===0?ages(true,true,true,true,focus):i===1?markers(3,true,true,true):
+        <>
+          {widen===0?<>
+            {text(skills,105,45,white,0)}
+            {dial(0,168,1,true,true)}
+          </>:<>
+            {text("Many samples and tasks",128,44,gray,0)}
+            {adjust&&text("Adjusted for\npublication bias",258,46,gray,0)}
+          </>}
+          {text(noEdge,420,54,white,0)}
+        </>}
+      </div>
+    </div>)}
+    {arrow>0&&<>
+      <Sheet>
+        {join>0&&<path d="M364 440V392H1486" fill="none" stroke={gray} strokeWidth="6" pathLength="1" strokeDasharray="1" strokeDashoffset={1-join}/>}
+        <path d="M1467 439V389H1438L1486 340L1534 389H1505V439Z" fill={white} opacity={arrow}/>
+      </Sheet>
+      {text("Because",389,42,white,1650)}
+    </>}
+    {close>=0&&<div style={rect(110,334,1700*close,8,gold)}/>}
+  </>
+}
+const s09:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const strike=at("narrows"),limit=at("In these"),evidence=at("the evidence"),boost=at("general boost"),control=at("control skills");
+  const reason=at("Here's"),pool=at("pools"),adjust=at("adjusts"),arrow=at("outweighs"),early=at("The early study"),piece=at("one piece"),other=at("other pieces");
+
+  return <SceneFrame>
+    {f<reason?<>
+      <div style={rect(110,302,1700,466,dark,30,gold)}/>
+      {f<limit?<>
+        {text("Claim",409,72,gold)}
+        {text(statement,577,78)}
+        <div style={rect(232,575,1456*ease(f,strike,28),9,gold)}/>
+      </>:<>
+        {text(scope,397,56,gray)}
+        {f>=evidence&&text(finding,652,80,white,960,700,{clipPath:"inset(0 "+100*(1-ramp(f,evidence,boost-evidence+14))+"% 0 0)"})}
+        {f>=control&&text("Control skills",511,72,gold)}
+      </>}
+    </>:<>
+      {synthesis(ease(f,pool,22),f>=adjust,ease(f,arrow),f>=early&&f<piece,.08*ease(f,piece)+.92*ramp(f,other,36))}
+    </>}
+  </SceneFrame>
+};
+const s10:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const swap=at("languages"),clear=at("the people"),card=at("Just"),skillsCue=at("control skills"),row=at("when studies"),build=at("Build");
+  return <SceneFrame>
+    {f<row?<>
+      {dinner(true,f>=clear?"":f<swap?"A B C":"Δ Ω Σ")}
+      {f>=card&&sideClaim(true,true,804+30*ease(f,skillsCue))}
+    </>:synthesis(0,false,0,false,0,ramp(f,build,41))}
+  </SceneFrame>
+};
+const s11_end_card:React.FC=()=>{
+  return <SceneFrame><EndCard enterAtFrame={-12} accentHex={gold} hereBadge liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}
+    initialHeadlineY={476} headlineFontSize={62} stripTop={235} hereFontSize={38} otherFontSize={38} otherLabelMuted rowGap={16} rowPadding="23px 26px 23px 36px"/></SceneFrame>
+};
+export const scenes:SceneMap={s01,s02,s03,s04,s05,s06,s07_hold,s08,s09,s10,s11_end_card};

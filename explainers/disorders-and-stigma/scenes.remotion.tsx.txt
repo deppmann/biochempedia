@@ -1,0 +1,2335 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared visual world & role color map (ms-hs1: Psychological Disorders)
+// 4 roles total (hs1_scarf_student and hs1_trusted_adult removed):
+//   hs1_teen_grief     (#6E5378 plum-purple sweater)
+//   hs1_teen_dread     (#DDD3C2 oatmeal cream sweater)
+//   hs1_relative       (#7A3042 deep burgundy top)
+//   hs1_clinician      (#2D5A3F forest green sweater)
+// Color discipline:
+//   NEUTRAL WHITE / SLATE: all pre-hold framing (s01, s02, s03, s08) & adult portrait borders (s10, s12)
+//   COOL TEAL (#2DD4BF): recent-loss context & expectable-grief exclusion (s09, s12),
+//     cultural context / ataque de nervios (s10, s12), High school end-card row (s13)
+//     NEVER used on clinician portrait border.
+//   SOFT CORAL (#FB7185): lasting daily disruption & Reason to look closer ONLY AFTER s08 (s09, s12).
+// =============================================================================
+const STAGE_BG = "#29303C"; // Seamless match to all finished PNG backgrounds
+const CARD_BG = "#151D2B"; // Deep slate card surface
+const BORDER_SUBTLE = "rgba(248, 250, 252, 0.18)";
+const BORDER_SLATE = "#475569";
+
+const TEAL = "#2DD4BF";
+const CORAL = "#FB7185";
+const WHITE = "#F8FAFC";
+const MUTED = "#94A3B8";
+const MUTED_LIGHT = "#CBD5E1";
+
+const TEAL_SOFT = "rgba(45, 212, 191, 0.14)";
+const CORAL_SOFT = "rgba(251, 113, 133, 0.14)";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 30): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Framed square portrait card with clean rounded corners and optional calm push-in. */
+const PortraitCard: React.FC<{
+  src: string;
+  x: number;
+  y: number;
+  size: number;
+  borderColor?: string;
+  borderStyle?: "solid" | "dashed";
+  borderWidth?: number;
+  opacity?: number;
+  glowColor?: string;
+  pushIn?: number;
+  pushInRange?: [number, number];
+}> = ({
+  src,
+  x,
+  y,
+  size,
+  borderColor = BORDER_SUBTLE,
+  borderStyle = "solid",
+  borderWidth = 2.5,
+  opacity = 1,
+  glowColor,
+  pushIn = 0,
+  pushInRange,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <Illustration
+      poses={[{ src, atFrame: 0 }]}
+      x={x}
+      y={y}
+      width={size}
+      height={size}
+      fit="cover"
+      opacity={opacity}
+      pushIn={pushIn}
+      pushInRange={pushInRange}
+      borderRadius={22}
+      border={`${borderWidth}px ${borderStyle} ${borderColor}`}
+      boxShadow={
+        glowColor
+          ? `0 0 28px ${glowColor}, 0 12px 30px rgba(0, 0, 0, 0.36)`
+          : "0 12px 30px rgba(0, 0, 0, 0.34)"
+      }
+    />
+  );
+};
+
+/**
+ * Shared neutral split prediction view used identically at the end of
+ * s03_clinical_definition, throughout s08_hold_silent (100% still),
+ * and for the opening feedback beats of s09_payoff_and_case_one.
+ * Zero numerals, equal neutral brightness on both sides.
+ */
+const PredictionSplitView: React.FC<{
+  opacity?: number;
+  question1Alpha?: number;
+  question2Alpha?: number;
+  pill1Alpha?: number;
+  pill2Alpha?: number;
+  pill1Pulse?: number;
+  pill2Highlighted?: number; // 0..1: shifts bright highlight + subtle coral border to pill2, dims pill1
+  ringOpacity?: number;
+  ringDurationSec?: number;
+  ringStartFrame?: number;
+}> = ({
+  opacity = 1,
+  question1Alpha = 1,
+  question2Alpha = 1,
+  pill1Alpha = 1,
+  pill2Alpha = 1,
+  pill1Pulse = 0,
+  pill2Highlighted = 0,
+  ringOpacity = 0,
+  ringDurationSec = 5.0,
+  ringStartFrame = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const panelW = 836;
+  const panelH = 500;
+  const panelY = 118;
+  const leftX = 104;
+  const rightX = 980;
+  const thumbW = 252;
+  const thumbH = 148;
+  const portraitSize = 276;
+
+  const pill1Dim = lerp(1.0, 0.45, pill2Highlighted);
+  const pill1Scale = 1 + pill1Pulse * 0.035;
+  const pill2Scale = 1 + pill2Highlighted * 0.025;
+
+  const renderPanel = (
+    x: number,
+    portraitSrc: string,
+    title: string,
+    subtitle: string,
+    thumbs: [string, string, string]
+  ) => (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: panelY,
+        width: panelW,
+        height: panelH,
+        opacity,
+        backgroundColor: CARD_BG,
+        border: `2.5px solid ${BORDER_SLATE}`,
+        borderRadius: 22,
+        padding: 24,
+        boxShadow: "0 14px 34px rgba(0, 0, 0, 0.34)",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Top row: student portrait + concise neutral text */}
+      <div style={{ display: "flex", alignItems: "center", gap: 26 }}>
+        <div
+          style={{
+            position: "relative",
+            width: portraitSize,
+            height: portraitSize,
+            flexShrink: 0,
+            borderRadius: 16,
+            overflow: "hidden",
+            border: `2px solid ${BORDER_SUBTLE}`,
+            boxSizing: "border-box",
+          }}
+        >
+          <Illustration
+            poses={[{ src: portraitSrc, atFrame: 0 }]}
+            x={0}
+            y={0}
+            width={portraitSize}
+            height={portraitSize}
+            fit="cover"
+          />
+        </div>
+
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+            minWidth: 0,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.12,
+            }}
+          >
+            {title}
+          </div>
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: FONT.weight.medium,
+              color: MUTED_LIGHT,
+              lineHeight: 1.24,
+            }}
+          >
+            {subtitle}
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom row: three compact drawn-day thumbnails */}
+      <div style={{ display: "flex", gap: 16 }}>
+        {thumbs.map((src) => (
+          <div
+            key={src}
+            style={{
+              position: "relative",
+              width: thumbW,
+              height: thumbH,
+              borderRadius: 12,
+              overflow: "hidden",
+              border: `1.5px solid ${BORDER_SUBTLE}`,
+              boxSizing: "border-box",
+            }}
+          >
+            <Illustration
+              poses={[{ src, atFrame: 0 }]}
+              x={0}
+              y={0}
+              width={thumbW}
+              height={thumbH}
+              fit="cover"
+              objectPosition="0% center"
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      {renderPanel(
+        leftX,
+        "teen_grief_tired.png",
+        "First student",
+        "Aunt died, returning to daily life",
+        ["kitchen_grief_returning.png", "classroom_grief_returning.png", "dinner_grief_returning.png"]
+      )}
+
+      {renderPanel(
+        rightX,
+        "teen_dread_tired.png",
+        "Second student",
+        "No recent loss, still missing daily life",
+        ["kitchen_dread_empty.png", "classroom_dread_empty.png", "dinner_dread_family_v2.png"]
+      )}
+
+      {/* Exact centered CRISP WHITE prediction prompt */}
+      {question1Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 140,
+            top: 660,
+            width: 1640,
+            opacity: opacity * question1Alpha,
+            textAlign: "center",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 12,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.18,
+            }}
+          >
+            Which student gives a clinician more reason to look closer?
+          </div>
+          {question2Alpha > 0.005 ? (
+            <div
+              style={{
+                opacity: question2Alpha,
+                fontSize: 40,
+                fontWeight: FONT.weight.semibold,
+                color: MUTED_LIGHT,
+                lineHeight: 1.18,
+              }}
+            >
+              Pick the first student or the second student.
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Two equal-sized neutral CRISP WHITE-bordered choice pills */}
+      {pill1Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 532,
+            top: 836,
+            width: 400,
+            height: 92,
+            opacity: opacity * pill1Alpha * pill1Dim,
+            transform: `scale(${pill1Scale})`,
+            backgroundColor:
+              pill1Pulse > 0.05 ? "rgba(248, 250, 252, 0.16)" : CARD_BG,
+            border: `3px solid ${pill2Highlighted > 0.5 ? MUTED : WHITE}`,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: pill2Highlighted > 0.5 ? MUTED : WHITE,
+            boxShadow:
+              pill1Pulse > 0.05
+                ? `0 0 ${Math.round(28 * pill1Pulse)}px rgba(248, 250, 252, 0.55)`
+                : "0 8px 24px rgba(0, 0, 0, 0.28)",
+            boxSizing: "border-box",
+          }}
+        >
+          First student
+        </div>
+      ) : null}
+
+      {pill2Alpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 988,
+            top: 836,
+            width: 400,
+            height: 92,
+            opacity: opacity * pill2Alpha,
+            transform: `scale(${pill2Scale})`,
+            backgroundColor:
+              pill2Highlighted > 0.05
+                ? "rgba(251, 113, 133, 0.16)"
+                : CARD_BG,
+            border: `3px solid ${pill2Highlighted > 0.5 ? CORAL : WHITE}`,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxShadow:
+              pill2Highlighted > 0.05
+                ? `0 0 ${Math.round(26 * pill2Highlighted)}px rgba(251, 113, 133, 0.48)`
+                : "0 8px 24px rgba(0, 0, 0, 0.28)",
+            boxSizing: "border-box",
+          }}
+        >
+          Second student
+        </div>
+      ) : null}
+
+      {/* Unnumbered CRISP WHITE circular countdown ring beside the pills */}
+      {ringOpacity > 0.005 ? (
+        <CountdownRing
+          durationSec={ringDurationSec}
+          startFrame={ringStartFrame}
+          x={1452}
+          y={844}
+          size={76}
+          strokeWidth={6}
+          color={WHITE}
+          trackColor="rgba(248, 250, 252, 0.24)"
+          opacity={opacity * ringOpacity}
+        />
+      ) : null}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (17.075s)
+// Kept unchanged: kitchen_prep_table.png -> both tired students side by side ->
+// large CRISP WHITE title 'Psychological Disorders' strictly as spoken.
+// Poster/thumbnail frame at 13.5s.
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const questionF = at("What would a mental health");
+  const topicF = at("psychological disorders");
+
+  const tableOut = fadeOut(frame, Math.max(0, questionF - 4), 14);
+  const studentsIn = fadeIn(frame, questionF, 14);
+  const titleIn = fadeIn(frame, topicF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Full-bleed culinary prep table with two empty aprons */}
+      {tableOut > 0.005 ? (
+        <Illustration
+          poses={[{ src: "kitchen_prep_table.png", atFrame: 0 }]}
+          fullBleed
+          opacity={tableOut}
+          pushIn={0.025}
+          pushInOrigin="50% 68%"
+        />
+      ) : null}
+
+      {/* Move 2: Both tired students side by side in matching exhausted postures */}
+      {studentsIn > 0.005 ? (
+        <>
+          <PortraitCard
+            src="teen_grief_tired.png"
+            x={330}
+            y={Math.round(lerp(330, 310, easeOutCubic(studentsIn)))}
+            size={540}
+            opacity={studentsIn}
+          />
+          <PortraitCard
+            src="teen_dread_tired.png"
+            x={1050}
+            y={Math.round(lerp(330, 310, easeOutCubic(studentsIn)))}
+            size={540}
+            opacity={studentsIn}
+          />
+
+          {/* Opening question cleanly beneath both portraits */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 220,
+              top: 892,
+              width: 1480,
+              opacity: studentsIn,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED_LIGHT,
+              lineHeight: 1.2,
+            }}
+          >
+            What would a mental health professional need to know?
+          </div>
+        </>
+      ) : null}
+
+      {/* Move 3: Large CRISP WHITE title 'Psychological Disorders' strictly as spoken */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 84,
+            width: 1400,
+            opacity: titleIn,
+            transform: `translateY(${lerp(-14, 0, easeOutCubic(titleIn))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 18,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 94,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.06,
+              letterSpacing: -1,
+              textAlign: "center",
+              textShadow: "0 8px 28px rgba(0, 0, 0, 0.42)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Psychological Disorders
+          </div>
+          <div
+            style={{
+              width: Math.round(lerp(0, 480, easeOutCubic(titleIn))),
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: TEAL,
+            }}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_culinary_contrast (30.325s + 0.9s tail hold = 31.225s)
+// 100% NEUTRAL framing (ZERO cool teal or soft coral verdict colors).
+// (1) Smooth portrait reframe across neutral divider + upper-center neutral cues
+//     ('Context', 'Daily life') + equal left-then-right neutral spotlight beat.
+// (2) Focus left: teen_grief_tired.png + neutral 'Aunt died' & '4 days' (on cue).
+// (3) Left glides through kitchen -> classroom -> dinner_grief_returning.png.
+// (4) Focus right: teen_dread_tired.png + neutral '4 months' & 'No recent loss'.
+// (5) Right glides evenly through kitchen -> classroom -> dinner_dread_family_v2.png.
+// =============================================================================
+const s02_culinary_contrast: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const contextF = at("context");
+  const dailyLifeF = at("daily life");
+  const pictureF = at("Picture");
+  const culinaryClubF = at("culinary club students");
+  const firstStudentF = at("The first student");
+  const auntF = at("lost his aunt");
+  const fourDaysF = at("four days");
+  const leftKitchenF = at("kitchen");
+  const leftClassF = at("classroom");
+  const leftDinnerF = at("dinner table");
+
+  const secondStudentF = at("The second student");
+  const fourMonthsF = at("four months");
+  const noLossF = at("no recent loss");
+  const rightKitchenF = at("missing culinary club");
+  const rightClassF = at("class and");
+  const rightDinnerF = at("family dinners", { end: true, offsetSec: 0.08 });
+
+  const enterAlpha = fadeIn(frame, 0, 10);
+  // Gentle reframing glide from s01's tighter portrait pair into s02's split layout
+  const reframeT = easeOutCubic(progress(frame, 0, 28));
+  const dividerDrawT = easeInOutCubic(progress(frame, 6, 26));
+
+  // Subtle neutral upper-center cues strictly on spoken words, clearing before Move 2
+  const cuesOut = fadeOut(frame, Math.max(0, firstStudentF - 12), 10);
+  const contextCueIn = fadeIn(frame, contextF, 10) * cuesOut;
+  const dailyLifeCueIn = fadeIn(frame, dailyLifeF, 10) * cuesOut;
+
+  // Equal neutral left-then-right spotlight beat during "Picture two made-up culinary-club students"
+  const leftSpotlight = pulseWave(frame, pictureF, 34);
+  const rightSpotlight = pulseWave(frame, culinaryClubF, 34);
+
+  // Subtle focus emphasis: neutral brightness shift, never verdict colors
+  const leftFocusT = easeInOutCubic(progress(frame, firstStudentF, 14));
+  const rightFocusT = easeInOutCubic(progress(frame, secondStudentF, 14));
+
+  const leftSideAlpha = enterAlpha * lerp(1.0, 0.56, rightFocusT);
+  const rightSideAlpha = enterAlpha * lerp(1.0, lerp(0.54, 1.0, rightFocusT), leftFocusT);
+
+  // Left: portrait -> 3 drawn daily-life scenes
+  const leftDailyIn = fadeIn(frame, leftKitchenF, 8);
+  const leftPortraitOut = fadeOut(frame, leftKitchenF, 8);
+  const auntIn = fadeIn(frame, auntF, 10);
+  const daysIn = fadeIn(frame, fourDaysF, 10);
+
+  // Right: portrait -> 3 drawn empty daily-life scenes
+  const rightDailyIn = fadeIn(frame, rightKitchenF, 8);
+  const rightPortraitOut = fadeOut(frame, rightKitchenF, 8);
+  const monthsIn = fadeIn(frame, fourMonthsF, 10);
+  const noLossIn = fadeIn(frame, noLossF, 10);
+
+  // Crossfaded place tags locked to the exact same 6-frame crossfade as Illustration
+  const leftKitchenLabelAlpha = leftDailyIn * fadeOut(frame, leftClassF, 6);
+  const leftClassLabelAlpha = fadeIn(frame, leftClassF, 6) * fadeOut(frame, leftDinnerF, 6);
+  const leftDinnerLabelAlpha = fadeIn(frame, leftDinnerF, 6);
+
+  const rightKitchenLabelAlpha = rightDailyIn * fadeOut(frame, rightClassF, 6);
+  const rightClassLabelAlpha = fadeIn(frame, rightClassF, 6) * fadeOut(frame, rightDinnerF, 6);
+  const rightDinnerLabelAlpha = fadeIn(frame, rightDinnerF, 6);
+
+  const cardW = 820;
+  const cardH = 524;
+  const cardY = 188;
+  const leftX = 104;
+  const rightX = 996;
+
+  const portraitBaseY = Math.round(lerp(252, 206, reframeT));
+  const leftPortraitX = Math.round(lerp(330, leftX + (cardW - 500) / 2, reframeT));
+  const rightPortraitX = Math.round(lerp(1090, rightX + (cardW - 500) / 2, reframeT));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Subtle neutral upper-center cues ('Context', 'Daily life') in fixed slots */}
+      {contextCueIn > 0.005 || dailyLifeCueIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 360,
+            top: 72,
+            width: 1200,
+            height: 68,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            gap: 28,
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ width: 240, display: "flex", justifyContent: "flex-end" }}>
+            {contextCueIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: contextCueIn,
+                  transform: `translateY(${lerp(-8, 0, easeOutCubic(contextCueIn))}px)`,
+                  backgroundColor: CARD_BG,
+                  border: `2px solid ${MUTED}`,
+                  borderRadius: 999,
+                  padding: "8px 34px",
+                  fontSize: 38,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Context
+              </div>
+            ) : null}
+          </div>
+
+          <div style={{ width: 260, display: "flex", justifyContent: "flex-start" }}>
+            {dailyLifeCueIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: dailyLifeCueIn,
+                  transform: `translateY(${lerp(-8, 0, easeOutCubic(dailyLifeCueIn))}px)`,
+                  backgroundColor: CARD_BG,
+                  border: `2px solid ${MUTED}`,
+                  borderRadius: 999,
+                  padding: "8px 34px",
+                  fontSize: 38,
+                  fontWeight: FONT.weight.semibold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Daily life
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Neutral vertical center divider (draws in smoothly during Move 1) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 959,
+          top: 176,
+          width: 2,
+          height: Math.round(lerp(0, 720, dividerDrawT)),
+          backgroundColor: "rgba(248, 250, 252, 0.18)",
+          opacity: enterAlpha,
+        }}
+      />
+
+      {/* LEFT HALF: First student (strictly neutral crisp white / muted slate) */}
+      {(
+        [
+          ["Kitchen", leftKitchenLabelAlpha],
+          ["Classroom", leftClassLabelAlpha],
+          ["Dinner table", leftDinnerLabelAlpha],
+        ] as const
+      ).map(([label, alpha]) =>
+        alpha > 0.005 ? (
+          <div
+            key={`left-${label}`}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: leftX,
+              top: 120,
+              width: cardW,
+              opacity: leftSideAlpha * alpha,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            {label}
+          </div>
+        ) : null
+      )}
+
+      {leftPortraitOut > 0.005 ? (
+        <PortraitCard
+          src="teen_grief_tired.png"
+          x={leftPortraitX}
+          y={Math.round(portraitBaseY - leftSpotlight * 8)}
+          size={500}
+          opacity={leftSideAlpha * leftPortraitOut}
+          borderColor={leftSpotlight > 0.25 || leftFocusT > 0.5 ? WHITE : BORDER_SUBTLE}
+          borderWidth={leftSpotlight > 0.25 || leftFocusT > 0.5 ? 3.5 : 2.5}
+          glowColor={
+            leftSpotlight > 0.08
+              ? `rgba(248, 250, 252, ${(0.36 * leftSpotlight).toFixed(2)})`
+              : undefined
+          }
+          pushIn={0.025}
+          pushInRange={[0, Math.max(30, leftKitchenF)]}
+        />
+      ) : null}
+
+      {leftDailyIn > 0.005 ? (
+        <Illustration
+          poses={[
+            { src: "kitchen_grief_returning.png", atFrame: 0 },
+            { src: "classroom_grief_returning.png", atFrame: leftClassF },
+            { src: "dinner_grief_returning.png", atFrame: leftDinnerF },
+          ]}
+          x={leftX}
+          y={cardY}
+          width={cardW}
+          height={cardH}
+          fit="cover"
+          objectPosition="0% center"
+          crossFadeFrames={6}
+          opacity={leftSideAlpha * leftDailyIn}
+          pushIn={0.03}
+          pushInRange={[leftKitchenF, Math.max(leftKitchenF + 30, secondStudentF)]}
+          borderRadius={22}
+          border={`3px solid ${rightFocusT > 0.5 ? BORDER_SLATE : WHITE}`}
+          boxShadow="0 14px 34px rgba(0, 0, 0, 0.36)"
+        />
+      ) : null}
+
+      {/* Minimal neutral captions below left visual (strictly on spoken cues) */}
+      {auntIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: leftX,
+            top: 752,
+            width: cardW,
+            opacity: leftSideAlpha * auntIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(auntIn))}px)`,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            gap: 28,
+          }}
+        >
+          <span
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Aunt died
+          </span>
+          {daysIn > 0.005 ? (
+            <>
+              <span
+                style={{
+                  opacity: daysIn,
+                  fontSize: 40,
+                  color: MUTED,
+                }}
+              >
+                ·
+              </span>
+              <span
+                style={{
+                  opacity: daysIn,
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: MUTED_LIGHT,
+                  lineHeight: 1.15,
+                }}
+              >
+                4 days
+              </span>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* RIGHT HALF: Second student (strictly neutral crisp white / muted slate) */}
+      {(
+        [
+          ["Kitchen", rightKitchenLabelAlpha],
+          ["Classroom", rightClassLabelAlpha],
+          ["Dinner table", rightDinnerLabelAlpha],
+        ] as const
+      ).map(([label, alpha]) =>
+        alpha > 0.005 ? (
+          <div
+            key={`right-${label}`}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: rightX,
+              top: 120,
+              width: cardW,
+              opacity: rightSideAlpha * alpha,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            {label}
+          </div>
+        ) : null
+      )}
+
+      {rightPortraitOut > 0.005 ? (
+        <PortraitCard
+          src="teen_dread_tired.png"
+          x={rightPortraitX}
+          y={Math.round(portraitBaseY - rightSpotlight * 8)}
+          size={500}
+          opacity={rightSideAlpha * rightPortraitOut}
+          borderColor={rightSpotlight > 0.25 || rightFocusT > 0.5 ? WHITE : BORDER_SUBTLE}
+          borderWidth={rightSpotlight > 0.25 || rightFocusT > 0.5 ? 3.5 : 2.5}
+          glowColor={
+            rightSpotlight > 0.08
+              ? `rgba(248, 250, 252, ${(0.36 * rightSpotlight).toFixed(2)})`
+              : undefined
+          }
+          pushIn={0.025}
+          pushInRange={[secondStudentF, Math.max(secondStudentF + 30, rightKitchenF)]}
+        />
+      ) : null}
+
+      {rightDailyIn > 0.005 ? (
+        <Illustration
+          poses={[
+            { src: "kitchen_dread_empty.png", atFrame: 0 },
+            { src: "classroom_dread_empty.png", atFrame: rightClassF },
+            { src: "dinner_dread_family_v2.png", atFrame: rightDinnerF },
+          ]}
+          x={rightX}
+          y={cardY}
+          width={cardW}
+          height={cardH}
+          fit="cover"
+          objectPosition="0% center"
+          crossFadeFrames={6}
+          opacity={rightSideAlpha * rightDailyIn}
+          pushIn={0.03}
+          pushInRange={[rightKitchenF, rightDinnerF + 44]}
+          borderRadius={22}
+          border={`3px solid ${WHITE}`}
+          boxShadow="0 14px 34px rgba(0, 0, 0, 0.36)"
+        />
+      ) : null}
+
+      {/* Minimal neutral captions below right visual (strictly on spoken cues) */}
+      {monthsIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: rightX,
+            top: 752,
+            width: cardW,
+            opacity: rightSideAlpha * monthsIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(monthsIn))}px)`,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            gap: 28,
+          }}
+        >
+          <span
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: MUTED_LIGHT,
+              lineHeight: 1.15,
+            }}
+          >
+            4 months
+          </span>
+          {noLossIn > 0.005 ? (
+            <>
+              <span
+                style={{
+                  opacity: noLossIn,
+                  fontSize: 40,
+                  color: MUTED,
+                }}
+              >
+                ·
+              </span>
+              <span
+                style={{
+                  opacity: noLossIn,
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                }}
+              >
+                No recent loss
+              </span>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_clinical_definition (26.900s)
+// Three simple progressive geometric marks grouped directly beneath the general
+// CRISP WHITE heading 'Psychological disorder' above the two neutrally framed
+// paired drawn scenes (kitchen -> classroom -> dinner_dread_family_v2.png),
+// with ZERO connector lines to either student, ZERO long bottom sentences,
+// ZERO nested boxes/flowcharts/numerals, and 100% NEUTRAL styling.
+// Settles into the shared split prediction view (matching s08_hold_silent).
+// =============================================================================
+const s03_clinical_definition: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const headingF = at("psychological disorder");
+  const thinkingF = at("thinking");
+  const emotionsF = at("emotions");
+  const behaviorF = at("behavior");
+  const reflectsF = at("It reflects");
+  const underlyingF = at("underlying");
+  const usuallyClauseF = at("and it usually");
+  const usuallyWordF = at("usually");
+  const whichF = at("Which student");
+  const pickF = at("Pick");
+  const firstPillF = at("first student");
+  const secondPillF = at("second student");
+
+  const defOut = fadeOut(frame, Math.max(0, whichF - 4), 12);
+  const scenesIn = fadeIn(frame, 0, 10) * defOut;
+  const headingIn = fadeIn(frame, headingF, 10) * defOut;
+
+  // Three progressive marks directly beneath the heading
+  const mark1In = fadeIn(frame, thinkingF, 8) * defOut;
+  const emotionsIn = fadeIn(frame, emotionsF, 8);
+  const behaviorIn = fadeIn(frame, behaviorF, 8);
+  const mark1DimT = easeInOutCubic(progress(frame, reflectsF, 12));
+
+  const mark2In = fadeIn(frame, underlyingF, 10) * defOut;
+  const mark2DimT = easeInOutCubic(progress(frame, usuallyClauseF, 12));
+
+  const mark3In = fadeIn(frame, usuallyWordF, 10) * defOut;
+
+  const mark1Color = mark1DimT > 0.5 ? MUTED : WHITE;
+  const mark1Opacity = mark1In * lerp(1.0, 0.58, mark1DimT);
+
+  const mark2Color = mark2DimT > 0.5 ? MUTED : WHITE;
+  const mark2Opacity = mark2In * lerp(1.0, 0.58, mark2DimT);
+
+  const splitIn = fadeIn(frame, whichF, 12);
+  const q2In = fadeIn(frame, pickF, 10);
+  const p1In = fadeIn(frame, firstPillF, 8);
+  const p2In = fadeIn(frame, secondPillF, 8);
+
+  const pairW = 836;
+  const pairH = 540;
+  const pairY = 282;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Moves 1-3: General heading + 3 progressive simple marks + neutral paired scenes */}
+      {defOut > 0.005 ? (
+        <>
+          {/* Compact clean CRISP WHITE heading at upper-center (clear of Hex corner) */}
+          {headingIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 160,
+                top: 58,
+                width: 1600,
+                opacity: headingIn,
+                transform: `translateY(${lerp(-8, 0, easeOutCubic(headingIn))}px)`,
+                textAlign: "center",
+                fontSize: 48,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.12,
+              }}
+            >
+              Psychological disorder
+            </div>
+          ) : null}
+
+          {/* Three simple geometric marks grouped directly beneath the heading in fixed slots (ZERO connector lines to students) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 112,
+              top: 132,
+              width: 1696,
+              height: 118,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 28,
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Slot 1: Minimalist triad icon + 'Thinking, emotions, or behavior' */}
+            <div style={{ width: 470, flexShrink: 0, boxSizing: "border-box" }}>
+              {mark1In > 0.005 ? (
+                <div
+                  style={{
+                    opacity: mark1Opacity,
+                    transform: `translateY(${lerp(8, 0, easeOutCubic(mark1In))}px)`,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 16,
+                  }}
+                >
+                  <svg
+                    width={54}
+                    height={54}
+                    viewBox="0 0 54 54"
+                    style={{ flexShrink: 0 }}
+                    aria-hidden="true"
+                  >
+                    <line
+                      x1={27}
+                      y1={11}
+                      x2={12}
+                      y2={41}
+                      stroke={mark1Color}
+                      strokeWidth={2.4}
+                      strokeOpacity={0.55}
+                    />
+                    <line
+                      x1={27}
+                      y1={11}
+                      x2={42}
+                      y2={41}
+                      stroke={mark1Color}
+                      strokeWidth={2.4}
+                      strokeOpacity={0.55}
+                    />
+                    <line
+                      x1={12}
+                      y1={41}
+                      x2={42}
+                      y2={41}
+                      stroke={mark1Color}
+                      strokeWidth={2.4}
+                      strokeOpacity={0.55}
+                    />
+                    <circle cx={27} cy={11} r={6} fill={mark1Color} />
+                    <circle
+                      cx={12}
+                      cy={41}
+                      r={6}
+                      fill={mark1Color}
+                      fillOpacity={lerp(0.28, 1.0, emotionsIn)}
+                    />
+                    <circle
+                      cx={42}
+                      cy={41}
+                      r={6}
+                      fill={mark1Color}
+                      fillOpacity={lerp(0.28, 1.0, behaviorIn)}
+                    />
+                  </svg>
+                  <div
+                    style={{
+                      fontSize: 36,
+                      fontWeight: FONT.weight.semibold,
+                      color: mark1Color,
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    <span>Thinking</span>
+                    <span style={{ opacity: emotionsIn }}>, emotions,</span>
+                    <br />
+                    <span style={{ opacity: behaviorIn }}>or behavior</span>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Slot 2: Minimalist inner-core pulse icon + 'Underlying dysfunction' */}
+            <div style={{ width: 390, flexShrink: 0, boxSizing: "border-box" }}>
+              {mark2In > 0.005 ? (
+                <div
+                  style={{
+                    opacity: mark2Opacity,
+                    transform: `translateY(${lerp(8, 0, easeOutCubic(mark2In))}px)`,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 16,
+                  }}
+                >
+                  <svg
+                    width={54}
+                    height={54}
+                    viewBox="0 0 54 54"
+                    style={{ flexShrink: 0 }}
+                    aria-hidden="true"
+                  >
+                    <circle
+                      cx={27}
+                      cy={27}
+                      r={21}
+                      fill="none"
+                      stroke={mark2Color}
+                      strokeWidth={2.4}
+                      strokeDasharray="6 4"
+                      strokeOpacity={0.65}
+                    />
+                    <circle
+                      cx={27}
+                      cy={27}
+                      r={13}
+                      fill="none"
+                      stroke={mark2Color}
+                      strokeWidth={2.6}
+                      strokeOpacity={0.85}
+                    />
+                    <circle cx={27} cy={27} r={5.5} fill={mark2Color} />
+                  </svg>
+                  <div
+                    style={{
+                      fontSize: 36,
+                      fontWeight: FONT.weight.semibold,
+                      color: mark2Color,
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    Underlying
+                    <br />
+                    dysfunction
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Slot 3: Minimalist distress/difficulty icon + 'Usually significant distress or daily difficulty' */}
+            <div style={{ width: 690, flexShrink: 0, boxSizing: "border-box" }}>
+              {mark3In > 0.005 ? (
+                <div
+                  style={{
+                    opacity: mark3In,
+                    transform: `translateY(${lerp(8, 0, easeOutCubic(mark3In))}px)`,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 16,
+                  }}
+                >
+                  <svg
+                    width={54}
+                    height={54}
+                    viewBox="0 0 54 54"
+                    style={{ flexShrink: 0 }}
+                    aria-hidden="true"
+                  >
+                    <line
+                      x1={7}
+                      y1={14}
+                      x2={47}
+                      y2={14}
+                      stroke={WHITE}
+                      strokeWidth={3.2}
+                      strokeLinecap="round"
+                      strokeOpacity={0.55}
+                    />
+                    <polyline
+                      points="7,28 18,28 24,20 30,36 36,28 47,28"
+                      fill="none"
+                      stroke={WHITE}
+                      strokeWidth={3.4}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <line
+                      x1={7}
+                      y1={42}
+                      x2={23}
+                      y2={42}
+                      stroke={WHITE}
+                      strokeWidth={3.2}
+                      strokeLinecap="round"
+                      strokeOpacity={0.55}
+                    />
+                    <line
+                      x1={32}
+                      y1={42}
+                      x2={47}
+                      y2={42}
+                      stroke={WHITE}
+                      strokeWidth={3.2}
+                      strokeLinecap="round"
+                      strokeOpacity={0.55}
+                    />
+                  </svg>
+                  <div
+                    style={{
+                      fontSize: 36,
+                      fontWeight: FONT.weight.semibold,
+                      color: WHITE,
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    Usually significant distress
+                    <br />
+                    or daily difficulty
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Neutrally framed paired drawn daily-life scenes moving smoothly below */}
+          <Illustration
+            poses={[
+              { src: "kitchen_grief_returning.png", atFrame: 0 },
+              { src: "classroom_grief_returning.png", atFrame: reflectsF },
+              { src: "dinner_grief_returning.png", atFrame: usuallyClauseF },
+            ]}
+            x={104}
+            y={pairY}
+            width={pairW}
+            height={pairH}
+            fit="cover"
+            objectPosition="0% center"
+            crossFadeFrames={10}
+            opacity={scenesIn}
+            pushIn={0.03}
+            pushInRange={[0, whichF]}
+            borderRadius={22}
+            border={`2.5px solid ${BORDER_SLATE}`}
+            boxShadow="0 14px 36px rgba(0, 0, 0, 0.36)"
+          />
+
+          <Illustration
+            poses={[
+              { src: "kitchen_dread_empty.png", atFrame: 0 },
+              { src: "classroom_dread_empty.png", atFrame: reflectsF },
+              { src: "dinner_dread_family_v2.png", atFrame: usuallyClauseF },
+            ]}
+            x={980}
+            y={pairY}
+            width={pairW}
+            height={pairH}
+            fit="cover"
+            objectPosition="0% center"
+            crossFadeFrames={10}
+            opacity={scenesIn}
+            pushIn={0.03}
+            pushInRange={[0, whichF]}
+            borderRadius={22}
+            border={`2.5px solid ${BORDER_SLATE}`}
+            boxShadow="0 14px 36px rgba(0, 0, 0, 0.36)"
+          />
+
+          {/* Clean neutral labels directly beneath each paired scene */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 104,
+              top: 848,
+              width: pairW,
+              opacity: scenesIn,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED_LIGHT,
+              lineHeight: 1.15,
+            }}
+          >
+            First student
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 980,
+              top: 848,
+              width: pairW,
+              opacity: scenesIn,
+              textAlign: "center",
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED_LIGHT,
+              lineHeight: 1.15,
+            }}
+          >
+            Second student
+          </div>
+        </>
+      ) : null}
+
+      {/* Move 4: Balanced neutral split prediction view matching s08_hold_silent */}
+      <PredictionSplitView
+        opacity={splitIn}
+        question1Alpha={splitIn}
+        question2Alpha={q2In}
+        pill1Alpha={p1In}
+        pill2Alpha={p2In}
+        ringOpacity={p2In}
+        ringDurationSec={5.0}
+        ringStartFrame={999999}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s08_hold_silent (5.000s silent)
+// Frozen 100% STILL neutral split view from s03 + unnumbered CRISP WHITE
+// 5.0-second countdown ring. Zero numerals, equal brightness on both halves.
+// =============================================================================
+const s08_hold_silent: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PredictionSplitView
+        opacity={1}
+        question1Alpha={1}
+        question2Alpha={1}
+        pill1Alpha={1}
+        pill2Alpha={1}
+        ringOpacity={1}
+        ringDurationSec={5.0}
+        ringStartFrame={0}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s09_payoff_and_case_one (36.900s)
+// Clears countdown ring at 0.0s.
+// (1) Pulse 'First student' pill on conditional feedback.
+// (2) Highlight 'Second student' pill (CRISP WHITE + subtle SOFT CORAL accent), dim First.
+// (3) Left drawn scenes (teen_grief_tired + kitchen_grief_returning) in COOL TEAL frame
+//     with 'Aunt died' & '4 days' (strictly on cue).
+// (4) Left glides to dinner_grief_returning.png + 'Sadness may fit the loss' (COOL TEAL).
+// (5) Right drawn scenes (teen_dread_tired + classroom/dinner_dread_family_v2) in open
+//     SOFT CORAL outline with '4 months' & 'Lasting daily disruption'.
+// (6) Both panels balanced side by side + 'Reason to look closer' (right) +
+//     shared centered CRISP WHITE banner 'Neither student is diagnosed'.
+// =============================================================================
+const s09_payoff_and_case_one: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const pickFirstF = at("picked the first student");
+  const pickSecondF = at("picked the second student");
+  const firstExpandF = at("The first student lost");
+  const auntF = at("lost his aunt");
+  const fourDaysF = at("four days");
+  const sadnessF = at("His sadness");
+  const clinicalF = at("Clinical definitions");
+
+  const secondExpandF = at("The second student has");
+  const fourMonthsF = at("four months");
+  const stillMissesF = at("still misses");
+
+  const closerMoveF = at("That gives");
+  const closerLabelF = at("reason to look closer");
+  const neitherF = at("neither student");
+
+  // Moves 1-2: Prediction split view without countdown ring
+  const pill1Pulse = pulseWave(frame, pickFirstF, 34);
+  const pill2HighlightT = easeOutCubic(progress(frame, pickSecondF, 12));
+  const splitOut = fadeOut(frame, Math.max(0, firstExpandF - 4), 12);
+
+  // Moves 3-6: Expanded drawn-day contrast with earned COOL TEAL / SOFT CORAL framing
+  const detailIn = fadeIn(frame, firstExpandF, 12);
+  const rightFocusT = easeInOutCubic(progress(frame, secondExpandF, 14));
+  const bothBalanceT = easeInOutCubic(progress(frame, closerMoveF, 14));
+
+  const leftPanelAlpha =
+    detailIn * lerp(1.0, lerp(0.52, 1.0, bothBalanceT), rightFocusT);
+  const rightPanelAlpha =
+    detailIn * lerp(0.42, 1.0, rightFocusT);
+
+  const auntIn = fadeIn(frame, auntF, 8);
+  const daysIn = fadeIn(frame, fourDaysF, 8);
+  const griefCaptionIn = fadeIn(frame, sadnessF, 10);
+  const clinicalPulse = pulseWave(frame, clinicalF, 34);
+
+  const monthsIn = fadeIn(frame, fourMonthsF, 8);
+  const lastingIn = fadeIn(frame, stillMissesF, 10);
+  const closerIn = fadeIn(frame, closerLabelF, 10);
+  const neitherIn = fadeIn(frame, neitherF, 10);
+
+  const panelW = 836;
+  const panelH = 660;
+  const panelY = 114;
+  const leftX = 104;
+  const rightX = 980;
+  const innerSceneW = 788;
+  const innerSceneH = 426;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Moves 1-2: Conditional pill feedback (countdown ring cleared at 0.0s) */}
+      {splitOut > 0.005 ? (
+        <PredictionSplitView
+          opacity={splitOut}
+          question1Alpha={1}
+          question2Alpha={1}
+          pill1Alpha={1}
+          pill2Alpha={1}
+          pill1Pulse={pill1Pulse}
+          pill2Highlighted={pill2HighlightT}
+          ringOpacity={0}
+        />
+      ) : null}
+
+      {/* Moves 3-6: Side-by-side drawn daily-life panels */}
+      {detailIn > 0.005 ? (
+        <>
+          {/* LEFT PANEL: COOL TEAL recent-loss context frame */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: leftX,
+              top: panelY,
+              width: panelW,
+              height: panelH,
+              opacity: leftPanelAlpha,
+              backgroundColor: CARD_BG,
+              backgroundImage: `linear-gradient(180deg, rgba(45, 212, 191, 0.11) 0%, rgba(21, 29, 43, 0.94) 100%)`,
+              border: `3px solid ${TEAL}`,
+              borderRadius: 22,
+              padding: 24,
+              boxShadow:
+                clinicalPulse > 0.05
+                  ? `0 0 ${Math.round(30 * clinicalPulse)}px rgba(45, 212, 191, 0.55), 0 14px 34px rgba(0, 0, 0, 0.36)`
+                  : "0 14px 34px rgba(0, 0, 0, 0.34)",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Top header inside left panel: teen_grief_tired.png + 'Aunt died' / '4 days' */}
+            <div style={{ display: "flex", alignItems: "center", gap: 24 }}>
+              <div
+                style={{
+                  position: "relative",
+                  width: 162,
+                  height: 162,
+                  flexShrink: 0,
+                  borderRadius: 14,
+                  overflow: "hidden",
+                  border: `2px solid rgba(45, 212, 191, 0.65)`,
+                  boxSizing: "border-box",
+                }}
+              >
+                <Illustration
+                  poses={[{ src: "teen_grief_tired.png", atFrame: 0 }]}
+                  x={0}
+                  y={0}
+                  width={162}
+                  height={162}
+                  fit="cover"
+                />
+              </div>
+
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 10 }}>
+                <div
+                  style={{
+                    fontSize: 36,
+                    fontWeight: FONT.weight.semibold,
+                    color: MUTED_LIGHT,
+                    lineHeight: 1.12,
+                  }}
+                >
+                  First student
+                </div>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 22, flexWrap: "wrap" }}>
+                  {auntIn > 0.005 ? (
+                    <span
+                      style={{
+                        opacity: auntIn,
+                        fontSize: 42,
+                        fontWeight: FONT.weight.bold,
+                        color: WHITE,
+                        lineHeight: 1.15,
+                      }}
+                    >
+                      Aunt died
+                    </span>
+                  ) : null}
+                  {daysIn > 0.005 ? (
+                    <span
+                      style={{
+                        opacity: daysIn,
+                        fontSize: 42,
+                        fontWeight: FONT.weight.bold,
+                        color: TEAL,
+                        lineHeight: 1.15,
+                      }}
+                    >
+                      4 days
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+
+            {/* Large drawn daily-life scene: kitchen -> dinner returning */}
+            <div
+              style={{
+                position: "relative",
+                width: innerSceneW,
+                height: innerSceneH,
+                borderRadius: 16,
+                overflow: "hidden",
+                border: `1.5px solid rgba(45, 212, 191, 0.45)`,
+                boxSizing: "border-box",
+              }}
+            >
+              <Illustration
+                poses={[
+                  { src: "kitchen_grief_returning.png", atFrame: 0 },
+                  { src: "dinner_grief_returning.png", atFrame: sadnessF },
+                ]}
+                x={0}
+                y={0}
+                width={innerSceneW}
+                height={innerSceneH}
+                fit="cover"
+                objectPosition="0% center"
+                crossFadeFrames={12}
+                pushIn={0.03}
+                pushInRange={[firstExpandF, secondExpandF]}
+              />
+            </div>
+          </div>
+
+          {/* Concise COOL TEAL caption cleanly beneath left panel */}
+          {griefCaptionIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: leftX,
+                top: 794,
+                width: panelW,
+                opacity: leftPanelAlpha * griefCaptionIn,
+                transform: `translateY(${lerp(8, 0, easeOutCubic(griefCaptionIn))}px)`,
+                textAlign: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                lineHeight: 1.18,
+              }}
+            >
+              Sadness may fit the loss
+            </div>
+          ) : null}
+
+          {/* RIGHT PANEL: Open SOFT CORAL dashed outline (NEVER a diagnosis stamp) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: rightX,
+              top: panelY,
+              width: panelW,
+              height: panelH,
+              opacity: rightPanelAlpha,
+              backgroundColor: CARD_BG,
+              backgroundImage:
+                rightFocusT > 0.2
+                  ? `linear-gradient(180deg, rgba(251, 113, 133, 0.11) 0%, rgba(21, 29, 43, 0.94) 100%)`
+                  : undefined,
+              border:
+                rightFocusT > 0.2
+                  ? `3.5px dashed ${CORAL}`
+                  : `2.5px solid ${BORDER_SLATE}`,
+              borderRadius: 22,
+              padding: 24,
+              boxShadow: "0 14px 34px rgba(0, 0, 0, 0.34)",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Top header inside right panel: teen_dread_tired.png + '4 months' / 'Lasting daily disruption' */}
+            <div style={{ display: "flex", alignItems: "center", gap: 24 }}>
+              <div
+                style={{
+                  position: "relative",
+                  width: 162,
+                  height: 162,
+                  flexShrink: 0,
+                  borderRadius: 14,
+                  overflow: "hidden",
+                  border: `2px solid ${rightFocusT > 0.2 ? "rgba(251, 113, 133, 0.65)" : BORDER_SUBTLE}`,
+                  boxSizing: "border-box",
+                }}
+              >
+                <Illustration
+                  poses={[{ src: "teen_dread_tired.png", atFrame: 0 }]}
+                  x={0}
+                  y={0}
+                  width={162}
+                  height={162}
+                  fit="cover"
+                />
+              </div>
+
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 20 }}>
+                  <span
+                    style={{
+                      fontSize: 36,
+                      fontWeight: FONT.weight.semibold,
+                      color: MUTED_LIGHT,
+                      lineHeight: 1.12,
+                    }}
+                  >
+                    Second student
+                  </span>
+                  {monthsIn > 0.005 ? (
+                    <span
+                      style={{
+                        opacity: monthsIn,
+                        fontSize: 42,
+                        fontWeight: FONT.weight.bold,
+                        color: CORAL,
+                        lineHeight: 1.12,
+                      }}
+                    >
+                      4 months
+                    </span>
+                  ) : null}
+                </div>
+                {lastingIn > 0.005 ? (
+                  <div
+                    style={{
+                      opacity: lastingIn,
+                      fontSize: 40,
+                      fontWeight: FONT.weight.bold,
+                      color: WHITE,
+                      lineHeight: 1.15,
+                    }}
+                  >
+                    Lasting daily disruption
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            {/* Large drawn empty daily-life scene: classroom -> dinner empty */}
+            <div
+              style={{
+                position: "relative",
+                width: innerSceneW,
+                height: innerSceneH,
+                borderRadius: 16,
+                overflow: "hidden",
+                border: `1.5px solid ${rightFocusT > 0.2 ? "rgba(251, 113, 133, 0.45)" : BORDER_SUBTLE}`,
+                boxSizing: "border-box",
+              }}
+            >
+              <Illustration
+                poses={[
+                  { src: "classroom_dread_empty.png", atFrame: 0 },
+                  { src: "dinner_dread_family_v2.png", atFrame: stillMissesF },
+                ]}
+                x={0}
+                y={0}
+                width={innerSceneW}
+                height={innerSceneH}
+                fit="cover"
+                objectPosition="0% center"
+                crossFadeFrames={12}
+                pushIn={0.03}
+                pushInRange={[secondExpandF, closerMoveF]}
+              />
+            </div>
+          </div>
+
+          {/* Open SOFT CORAL cue beneath right panel strictly on spoken cue */}
+          {closerIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: rightX,
+                top: 794,
+                width: panelW,
+                opacity: closerIn,
+                transform: `translateY(${lerp(8, 0, easeOutCubic(closerIn))}px)`,
+                textAlign: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: CORAL,
+                lineHeight: 1.18,
+              }}
+            >
+              Reason to look closer
+            </div>
+          ) : null}
+
+          {/* Move 6: Clean centered CRISP WHITE shared banner spanning beneath BOTH students */}
+          {neitherIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 340,
+                top: 888,
+                width: 1240,
+                height: 86,
+                opacity: neitherIn,
+                transform: `translateY(${lerp(12, 0, easeOutCubic(neitherIn))}px)`,
+                backgroundColor: CARD_BG,
+                border: `3px solid ${WHITE}`,
+                borderRadius: 18,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                boxShadow: "0 12px 30px rgba(0, 0, 0, 0.36)",
+                boxSizing: "border-box",
+              }}
+            >
+              Neither student is diagnosed
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s10_case_two_payoff (30.800s)
+// ONE moving drawn cultural-context scene using hs1_relative (zero text cards).
+// (1) Solo close-up relative_distressed.png + neutral cues on right.
+// (2) Crossfade into wide drawn relative_community_context.png framed in COOL TEAL,
+//     with 'Possible name: ataque de nervios' & 'One way communities may describe this'.
+// (3) Gentle glide left-center + quiet note 'Same outward signs can overlap with a disorder'.
+// (4) Slide clinician_listening.png onto right inside strictly NEUTRAL border
+//     (NEVER cool teal) + COOL TEAL cue 'Ask what it means for this person'.
+// =============================================================================
+const s10_case_two_payoff: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const shoutsF = at("shouts");
+  const alarmingF = at("after alarming");
+  const communityF = at("In many Latin");
+  const describeF = at("describe a reaction");
+  const termF = at("this as", { end: true }); // Exact onset of 'ataque de nervios'
+  const outwardF = at("same outward signs");
+  const overlapF = at("overlap");
+  const clinicianF = at("So a clinician");
+  const asksF = at("asks");
+
+  const soloIn = fadeIn(frame, 0, 12);
+  const soloOut = fadeOut(frame, Math.max(0, communityF - 4), 12);
+  const shoutsIn = fadeIn(frame, shoutsF, 8);
+  const alarmingIn = fadeIn(frame, alarmingF, 8);
+
+  const wideIn = fadeIn(frame, communityF, 12);
+  const describeIn = fadeIn(frame, describeF, 10);
+  const termIn = fadeIn(frame, termF, 10);
+  const overlapIn = fadeIn(frame, overlapF, 10);
+
+  // Smooth horizontal glide from centered-wide to left-center as Move 3 -> Move 4 progresses
+  const shiftT = easeInOutCubic(progress(frame, outwardF, 24));
+  const clinicianIn = fadeIn(frame, clinicianF, 12);
+  const asksIn = fadeIn(frame, asksF, 10);
+
+  const wideX = Math.round(lerp(280, 104, shiftT));
+  const wideW = Math.round(lerp(1360, 1140, shiftT));
+  const wideH = Math.round(wideW * (9 / 16)); // Exact 16:9: 765 -> 641
+  const wideY = Math.round(lerp(156, 174, shiftT));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Solo close-up relative_distressed.png + minimal neutral captions on right */}
+      {soloOut > 0.005 ? (
+        <>
+          <PortraitCard
+            src="relative_distressed.png"
+            x={140}
+            y={170}
+            size={680}
+            opacity={soloIn * soloOut}
+            borderColor={BORDER_SLATE}
+            borderWidth={3}
+            pushIn={0.03}
+            pushInRange={[0, communityF]}
+          />
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 888,
+              top: 396,
+              width: 890,
+              opacity: soloOut,
+              display: "flex",
+              flexDirection: "column",
+              gap: 28,
+            }}
+          >
+            {shoutsIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: shoutsIn,
+                  transform: `translateY(${lerp(10, 0, easeOutCubic(shoutsIn))}px)`,
+                  fontSize: 48,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.2,
+                }}
+              >
+                Shouting, crying, trembling
+              </div>
+            ) : null}
+
+            {alarmingIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: alarmingIn,
+                  transform: `translateY(${lerp(10, 0, easeOutCubic(alarmingIn))}px)`,
+                  fontSize: 42,
+                  fontWeight: FONT.weight.medium,
+                  color: MUTED_LIGHT,
+                  lineHeight: 1.22,
+                }}
+              >
+                After alarming family news
+              </div>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+
+      {/* Moves 2-4: Header cleanly above community scene (glides smoothly with image, clear of Hex mark) */}
+      {termIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: wideX,
+            top: 76,
+            width: wideW,
+            opacity: termIn,
+            transform: `translateY(${lerp(-8, 0, easeOutCubic(termIn))}px)`,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            textAlign: "center",
+          }}
+        >
+          Possible name: ataque de nervios
+        </div>
+      ) : null}
+
+      {/* Moves 2-4: Full drawn community-context scene framed softly in COOL TEAL */}
+      {wideIn > 0.005 ? (
+        <Illustration
+          poses={[{ src: "relative_community_context.png", atFrame: 0 }]}
+          x={wideX}
+          y={wideY}
+          width={wideW}
+          height={wideH}
+          fit="cover"
+          opacity={wideIn}
+          pushIn={0.025}
+          pushInRange={[communityF, clinicianF]}
+          borderRadius={22}
+          border={`3px solid ${TEAL}`}
+          boxShadow="0 16px 38px rgba(0, 0, 0, 0.38)"
+        />
+      ) : null}
+
+      {/* Captions cleanly below the community scene (glides smoothly with image, zero snap) */}
+      {describeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: wideX,
+            top: wideY + wideH + 26,
+            width: wideW,
+            opacity: describeIn,
+            textAlign: "center",
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.18,
+            }}
+          >
+            One way communities may describe this
+          </div>
+          {overlapIn > 0.005 ? (
+            <div
+              style={{
+                opacity: overlapIn,
+                transform: `translateY(${lerp(8, 0, easeOutCubic(overlapIn))}px)`,
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: MUTED_LIGHT,
+                lineHeight: 1.2,
+              }}
+            >
+              Same outward signs can overlap with a disorder
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 4: clinician_listening.png on right inside STRICTLY NEUTRAL border (NEVER cool teal) */}
+      {clinicianIn > 0.005 ? (
+        <>
+          <PortraitCard
+            src="clinician_listening.png"
+            x={Math.round(lerp(1330, 1296, easeOutCubic(clinicianIn)))}
+            y={174}
+            size={516}
+            opacity={clinicianIn}
+            borderColor={MUTED_LIGHT}
+            borderWidth={3}
+          />
+
+          {asksIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1296,
+                top: 724,
+                width: 516,
+                opacity: asksIn,
+                transform: `translateY(${lerp(8, 0, easeOutCubic(asksIn))}px)`,
+                textAlign: "center",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                lineHeight: 1.24,
+              }}
+            >
+              Ask what it means for this person
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s12_split_close (22.475s)
+// Tight, concise 4-move drawn split close returning briefly to both culinary-club
+// students (trusted_adult_listening.png and 'Trusted adult' tag removed completely).
+// Left: teen_grief_calm.png alone in clean neutral border -> COOL TEAL focus.
+// Right: teen_dread_thoughtful.png paired beside clinician_listening.png
+// (clinician portrait border STRICTLY NEUTRAL CRISP WHITE / MUTED SLATE — NEVER cool teal).
+// Three check tags: 'Daily disruption' (CORAL), 'Recent loss' (TEAL),
+// 'Cultural context' (TEAL).
+// =============================================================================
+const s12_split_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const dailyF = at("daily disruption");
+  const lossF = at("recent loss");
+  const cultureF = at("cultural context");
+  const firstF = at("The first");
+  const sadnessFitF = at("sadness may fit");
+  const secondF = at("The second");
+  const clinicianF = at("clinician reason");
+  const closerF = at("reason to look closer");
+  const diagF = at("diagnosis");
+
+  const splitIn = fadeIn(frame, 0, 12);
+  const pill1In = fadeIn(frame, dailyF, 10);
+  const pill2In = fadeIn(frame, lossF, 10);
+  const pill3In = fadeIn(frame, cultureF, 10);
+
+  const leftFocusT = easeInOutCubic(progress(frame, firstF, 12));
+  const rightFocusT = easeInOutCubic(progress(frame, secondF, 12));
+
+  const leftPanelAlpha = splitIn * lerp(1.0, 0.72, rightFocusT);
+  const rightPanelAlpha = splitIn * lerp(1.0, lerp(0.58, 1.0, rightFocusT), leftFocusT);
+
+  const leftContextIn = fadeIn(frame, sadnessFitF, 10);
+  const clinicianTagIn = fadeIn(frame, clinicianF, 10);
+  const closerIn = fadeIn(frame, closerF, 10);
+  const diagIn = fadeIn(frame, diagF, 10);
+
+  const leftStudentBorder =
+    leftFocusT > 0.3 && rightFocusT < 0.5 ? TEAL : BORDER_SLATE;
+  const rightStudentBorder =
+    rightFocusT > 0.3 ? CORAL : BORDER_SLATE;
+
+  // Strictly neutral portrait border styling for clinician (ZERO cool teal!)
+  const clinicianBorder =
+    clinicianTagIn > 0.3 ? MUTED_LIGHT : BORDER_SLATE;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 2: Three compact color-coded check tags (dead-centered on divider, clear of Hex mark) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 160,
+          top: 64,
+          width: 1600,
+          height: 76,
+          display: "flex",
+          justifyContent: "center",
+          gap: 28,
+          boxSizing: "border-box",
+        }}
+      >
+        {pill1In > 0.005 ? (
+          <div
+            style={{
+              opacity: pill1In,
+              transform: `translateY(${lerp(-10, 0, easeOutCubic(pill1In))}px)`,
+              backgroundColor: CARD_BG,
+              backgroundImage: `linear-gradient(0deg, ${CORAL_SOFT}, ${CORAL_SOFT})`,
+              border: `2.5px solid ${CORAL}`,
+              borderRadius: 14,
+              padding: "0 28px",
+              display: "flex",
+              alignItems: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Daily disruption
+          </div>
+        ) : null}
+
+        {pill2In > 0.005 ? (
+          <div
+            style={{
+              opacity: pill2In,
+              transform: `translateY(${lerp(-10, 0, easeOutCubic(pill2In))}px)`,
+              backgroundColor: CARD_BG,
+              backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+              border: `2.5px solid ${TEAL}`,
+              borderRadius: 14,
+              padding: "0 28px",
+              display: "flex",
+              alignItems: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Recent loss
+          </div>
+        ) : null}
+
+        {pill3In > 0.005 ? (
+          <div
+            style={{
+              opacity: pill3In,
+              transform: `translateY(${lerp(-10, 0, easeOutCubic(pill3In))}px)`,
+              backgroundColor: CARD_BG,
+              backgroundImage: `linear-gradient(0deg, ${TEAL_SOFT}, ${TEAL_SOFT})`,
+              border: `2.5px solid ${TEAL}`,
+              borderRadius: 14,
+              padding: "0 28px",
+              display: "flex",
+              alignItems: "center",
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Cultural context
+          </div>
+        ) : null}
+      </div>
+
+      {/* Subtle neutral center divider */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 959,
+          top: 176,
+          width: 2,
+          height: 780,
+          backgroundColor: "rgba(248, 250, 252, 0.14)",
+          opacity: splitIn,
+        }}
+      />
+
+      {/* LEFT PANEL: teen_grief_calm.png alone, centered in left half */}
+      <PortraitCard
+        src="teen_grief_calm.png"
+        x={328}
+        y={176}
+        size={368}
+        opacity={leftPanelAlpha}
+        borderColor={leftStudentBorder}
+        borderWidth={3}
+      />
+
+      {/* Concise COOL TEAL context line cleanly beneath teen_grief_calm.png */}
+      {leftContextIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 114,
+            top: 660,
+            width: 796,
+            opacity: leftContextIn * lerp(1.0, 0.76, rightFocusT),
+            transform: `translateY(${lerp(10, 0, easeOutCubic(leftContextIn))}px)`,
+            borderTop: `3px solid ${TEAL}`,
+            paddingTop: 22,
+            textAlign: "center",
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.2,
+            boxSizing: "border-box",
+          }}
+        >
+          Sadness may fit the loss
+        </div>
+      ) : null}
+
+      {/* RIGHT PAIR: teen_dread_thoughtful.png + clinician_listening.png */}
+      <PortraitCard
+        src="teen_dread_thoughtful.png"
+        x={1022}
+        y={176}
+        size={368}
+        opacity={rightPanelAlpha}
+        borderColor={rightStudentBorder}
+        borderStyle={rightFocusT > 0.3 ? "dashed" : "solid"}
+        borderWidth={3}
+      />
+      <PortraitCard
+        src="clinician_listening.png"
+        x={1426}
+        y={176}
+        size={368}
+        opacity={rightPanelAlpha}
+        borderColor={clinicianBorder}
+        borderWidth={3}
+      />
+
+      {/* Small MUTED SLATE role tag 'Clinician' cleanly beneath clinician_listening.png */}
+      {clinicianTagIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1426,
+            top: 564,
+            width: 368,
+            height: 54,
+            opacity: clinicianTagIn,
+            transform: `translateY(${lerp(8, 0, easeOutCubic(clinicianTagIn))}px)`,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: CARD_BG,
+              border: `2px solid ${MUTED}`,
+              borderRadius: 999,
+              padding: "4px 28px",
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: MUTED_LIGHT,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Clinician
+          </div>
+        </div>
+      ) : null}
+
+      {/* Grouped conclusion beneath right pair: open SOFT CORAL cue + CRISP WHITE diagnosis line */}
+      {closerIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1022,
+            top: 660,
+            width: 772,
+            opacity: closerIn,
+            transform: `translateY(${lerp(10, 0, easeOutCubic(closerIn))}px)`,
+            backgroundColor: CARD_BG,
+            backgroundImage: `linear-gradient(180deg, rgba(251, 113, 133, 0.14) 0%, rgba(21, 29, 43, 0.96) 100%)`,
+            border: `3px dashed ${CORAL}`,
+            borderRadius: 20,
+            padding: "26px 32px",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 16,
+            boxShadow: "0 14px 32px rgba(0, 0, 0, 0.34)",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              lineHeight: 1.15,
+              textAlign: "center",
+            }}
+          >
+            Reason to look closer
+          </div>
+
+          <div
+            style={{
+              opacity: diagIn,
+              transform: `translateY(${lerp(8, 0, easeOutCubic(diagIn))}px)`,
+              fontSize: 38,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.2,
+              textAlign: "center",
+            }}
+          >
+            Diagnosis takes more information
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s13_end_card (9.0s silent — shared engine EndCard)
+// 0.0..3.0s: Centered take-home line alone.
+// 3.0..9.0s (6.0s): High school - this level highlighted in COOL TEAL with
+// engine-added Hex mascot and STEMhop stemhop.com below the strip.
+// Uses ladder.json directly ('Clinicians weigh daily disruption, recent loss,
+// and cultural context.').
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        hereSuffix=" - this level"
+        otherLabelMuted
+        otherRowOpacity={0.82}
+        enterAtFrame={-12}
+        initialHeadlineY={420}
+        headlineFontSize={54}
+        headlineMaxWidth={1360}
+        hereFontSize={38}
+        otherFontSize={36}
+        rowPadding="20px 28px 20px 34px"
+        rowGap={14}
+        stripTop={234}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+        stripFadeFrames={0}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_culinary_contrast,
+  s03_clinical_definition,
+  s08_hold_silent,
+  s09_payoff_and_case_one,
+  s10_case_two_payoff,
+  s12_split_close,
+  s13_end_card,
+};

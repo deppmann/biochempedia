@@ -1,0 +1,390 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, Illustration, SceneFrame, easeInOutCubic,
+  fadeIn, fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const ink = "#202C38", paper = "#FFFAEF", white = COLORS.ink, dim = COLORS.inkMuted;
+const teal = "#50D9CC", green = "#85E1AD", blue = "#85C4FF", coral = "#FF978E";
+const deepTeal = "#07675F", darkGreen = "#174835";
+const move = (f:number, start:number, frames=20) => easeInOutCubic(progress(f,start,frames));
+const pulse = (f:number, start:number, frames=48) => Math.sin(Math.PI*progress(f,start,frames));
+const shift = (x:number,y:number) => `translate(${x} ${y})`;
+
+
+const Layer:React.FC<{children?:React.ReactNode}> = ({children}) =>
+  <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{position:"absolute",inset:0}}>
+    {children}
+  </svg>;
+
+// Explicit baselines keep the two notes and their screen positions stable through the hold.
+function label(text:string, x:number, y:number, size:number, color:string=white,
+  opacity=1, weight=700, anchor:"start"|"middle"="middle") {
+  return opacity > 0 ? <text x={x} y={y} textAnchor={anchor} fontSize={size}
+    fontWeight={weight} fill={color} opacity={opacity}>{text}</text> : null;
+}
+function arrow(x:number, y:number, len:number, color:string, t=1) {
+  const end=x+len*t;
+  return <path d={`M${x} ${y} H${end} m-18 -17 l18 17 -18 17`} fill="none"
+    stroke={color} strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" opacity={t}/>;
+}
+function review(x:number,y:number,amount:number,focus:number) {
+  return <g transform={shift(x,y)} opacity={amount}>
+    <rect x={-236} y={-39} width={472} height={78} rx={39} fill="none"
+      stroke={teal} strokeWidth={7} opacity={focus}/>
+    <rect x={-225} y={-32} width={450} height={64} rx={32} fill={deepTeal}/>
+    <circle cx={-185} cy={0} r={20} fill={white}/>
+    <path d="M-196 0 l8 9 15 -18" fill="none" stroke={deepTeal} strokeWidth={5} strokeLinecap="round"/>
+    {label("Medically reviewed",25,13,38,white)}
+  </g>;
+}
+
+const s01_opening:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const read=at("keep reading"), ask=at("ask a real person");
+  const title=at("finding real help"), site=at("reliable websites"), helper=at("which real helper");
+  const lift=move(f,title-16,16);
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:"kitchen_reading.png"}]} initialScale={1.015}
+      pushIn={.028} pushInRange={[0,title]} pushInOrigin="49% 54%"/>
+    <Layer>
+      <g opacity={fadeIn(f,title,14)} transform={shift(0,16*(1-lift))}>
+        {label("Finding",100,318,132,white,1,700,"start")}
+        {label("Real Help",100,455,124,teal,1,700,"start")}
+      </g>
+      <g transform={shift(0,lerp(0,130,lift))}>
+        {label("Read online,",105,449,62,f>=site?teal:white,fadeIn(f,read),600,"start")}
+        {label("or ask a person?",105,527,62,f>=helper?green:white,fadeIn(f,ask),600,"start")}
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+
+// The illustration shows the back of the laptop. Enlarge the page in its own clear column.
+const Webpage:React.FC<{
+  x:number;y:number;w:number;open?:number;hospital?:number;reviewed?:number;
+  facts?:number;body?:number;habits?:number;focus?:number;compact?:number;
+}> = ({x,y,w,open=1,hospital=1,reviewed=1,facts=1,body=1,habits=1,focus=0,compact=0}) => {
+  const h=86+84*Math.min(1,hospital*3)+98*Math.min(1,reviewed*3)+256*open-280*compact;
+  return <g transform={shift(x,y)}>
+    <rect x={0} y={7} width={w} height={h} rx={26} fill="#161F29" opacity={.58}/>
+    <rect width={w} height={h} rx={26} fill={paper} stroke={teal} strokeWidth={4}/>
+    <path d={`M0 72 V26 Q0 0 26 0 H${w-26} Q${w} 0 ${w} 26 V72 Z`} fill="#C6EFE9"/>
+    <path d="M28 23 h42 v30 H28 Z M28 33 h42" fill="none" stroke={deepTeal} strokeWidth={4} strokeLinejoin="round"/>
+    {label("Example webpage",92,49,38,deepTeal,1,600,"start")}
+    {label("Children’s Hospital",w/2,137-10*compact,50,ink,hospital)}
+    {review(w/2,205-16*compact,reviewed,focus)}
+    <g opacity={open*Math.max(0,1-compact*10)}>
+      <rect x={30} y={264} width={w-60} height={3} fill="#C0D3CF"/>
+      <rect x={32} y={293} width={w-64} height={75} rx={16} fill={teal} opacity={facts}/>
+      {label("General health facts",w/2,347,46,ink,facts)}
+      {label("How bodies work",w/2,430,44,deepTeal,body,600)}
+      {label("Everyday habits",w/2,485,44,deepTeal,habits,600)}
+    </g>
+  </g>;
+};
+const s02_general_facts:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const show=fadeIn(f,at("example"),14), hospital=fadeIn(f,at("children's hospital"));
+  const checked=at("reviewed by doctors"), expand=move(f,at("Reliable sites"),51);
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:"kitchen_reading.png"}]} initialScale={1.043} pushInOrigin="49% 54%"/>
+    <Layer>
+      <g opacity={show}>
+        <Webpage x={104} y={385-130*expand+20*(1-show)} w={554+20*expand} hospital={hospital}
+          reviewed={fadeIn(f,checked)} open={expand} focus={pulse(f,checked,65)}
+          facts={fadeIn(f,at("general health facts"))} body={fadeIn(f,at("how bodies work"))}
+          habits={fadeIn(f,at("everyday habits"))}/>
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+
+const Note:React.FC<{x:number;y:number;wrist?:boolean;show?:number;read?:number;focus?:number;scale?:number}> =
+({x,y,wrist=false,show=1,read=1,focus=0,scale=1}) => {
+  const h=wrist?238:211, w=754;
+  return <g transform={shift(x,y)+" scale("+scale+")"} opacity={show}>
+    <rect x={-12} y={-12} width={w+24} height={h+24} rx={18}
+      fill="none" stroke="#DADEE4" strokeWidth={6} opacity={focus}/>
+    <path d={`M0 9 H${w} V${h-31} l-40 40 H0Z`} fill="#161E27" opacity={.5}/>
+    <path d={`M0 0 H${w} V${h-40} l-40 40 H0Z`} fill="#FFF1A8"/>
+    <rect width={w} height={22} fill="#F5DC78"/>
+    <path d={`M${w} ${h-40} h-40 v40Z`} fill="#DABB51"/>
+    <g opacity={read}>
+      {wrist ? <>
+        {label("Why has my right wrist",w/2,82,47,ink)}
+        {label("felt sore after volleyball",w/2,143,47,ink)}
+        {label("practice all week?",w/2,204,47,ink)}
+      </> : <>
+        {label("How do leg muscles",w/2,98,50,ink)}
+        {label("warm up before play?",w/2,160,50,ink)}
+      </>}
+    </g>
+  </g>;
+};
+
+const Choices:React.FC<{prompt?:number;visible?:number;correct?:number;drop?:number}> =
+({prompt=1,visible=1,correct=0,drop=0}) => <g opacity={visible}>
+  {label("Can this reviewed website answer…",960,743,57,white,prompt)}
+  {["Warm-up question","Wrist question","Both"].map((text,i)=>
+    <g key={text} transform={shift(113+i*577,792+drop)}>
+      <rect width={540} height={110} rx={55} fill="#353F4D" stroke={dim} strokeWidth={3}/>
+      {i===0 && <rect width={540} height={110} rx={55} fill={teal} opacity={correct}/>}
+      {label(text,270,70,44,i===0&&correct>.45?ink:paper)}
+    </g>)}
+</g>;
+
+const s03_two_notes_prompt:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const notes=at("sticky notes"), first=at("The warm-up note"), second=at("The wrist note");
+  const check=at("doctors"), ask=at("Can it answer");
+  const a=move(f,notes,23), b=move(f,notes+6,23);
+  return <SceneFrame><Layer>
+    <Webpage x={128} y={117} w={754} focus={pulse(f,check,55)}/>
+    <Note x={1038+170*(1-a)} y={143+49*(1-a)} show={a} scale={.75+.25*a} read={fadeIn(f,first)}
+      focus={fadeIn(f,first)*fadeOut(f,second)}/>
+    <Note x={1038+170*(1-b)} y={390+49*(1-b)} wrist show={b} scale={.75+.25*b} read={fadeIn(f,second)}
+      focus={fadeIn(f,second)*fadeOut(f,at("In this example"))}/>
+    <Choices visible={fadeIn(f,ask,13)}/>
+  </Layer></SceneFrame>;
+};
+
+const s04_hold_one:React.FC = () => <SceneFrame>
+  <Layer>
+    <Webpage x={128} y={117} w={754}/>
+    <Note x={1038} y={143}/><Note x={1038} y={390} wrist/>
+    <Choices/>
+  </Layer>
+  <CountdownRing x={916} y={932} size={88} strokeWidth={8} direction="drain"/>
+</SceneFrame>;
+
+// Keep the wrist note on the helper side and frame it only after it rises into place.
+const s05_boundary_payoff:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const focus=at("a reviewed site"), cannot=at("no webpage"), answer=at("the warm-up question");
+  const line=at("the line"), facts=at("general facts"), personal=at("the wrist question");
+  const explain=at("the page can explain"), help=at("A person can help"), sort=at("Sorting these notes");
+  const split=move(f,line,18), dock=move(f,facts,31);
+  const settle=help+44, rise=move(f,help,settle-help);
+  const warmUp=pulse(f,explain,89);
+  const lit=fadeIn(f,personal+12), shine=pulse(f,sort,72);
+  const left=fadeIn(f,facts), hide=fadeOut(f,personal);
+  return <SceneFrame><Layer>
+    {[teal,green].map((c,i)=><rect key={c} x={i?1020:108} y={68} width={792} height={660}
+      rx={30} fill={c} fillOpacity={.075+shine*.09} stroke={c} strokeWidth={4}
+      strokeOpacity={.48+.52*shine} opacity={i?fadeIn(f,settle):left}/>)}
+    <path d={`M960 86 V${86+split*625}`} stroke={white} strokeWidth={6} opacity={split}/>
+    {label("General facts: reviewed site",505,140,51,teal,left)}
+    {label("Personal care: real helper",1415,140,51,green,lit)}
+    <Webpage x={128} y={117+48*split} w={754} focus={pulse(f,focus,73)+warmUp} compact={split}/>
+    <g transform={shift(1415,305)} opacity={lit}>
+      <path d="M-149 -97 h196 q25 0 25 25 v93 q0 25 -25 25 H-89 l-47 36 V46 h-13 q-25 0 -25 -25 v-93 q0 -25 25 -25Z"
+        fill={darkGreen} stroke={green} strokeWidth={7} strokeLinejoin="round"/>
+      <path d="M-125 -46 H22 M-125 -6 H-32" stroke={green} strokeWidth={9} strokeLinecap="round"/>
+      <path d="M13 -17 H149 q25 0 25 25 v57 q0 25 -25 25 h-8 v33 l-43 -33 H13 q-25 0 -25 -25 V8 q0 -25 25 -25Z" fill={green}/>
+      <path d="M51 34 l24 24 39 -44" stroke={darkGreen} fill="none" strokeWidth={11} strokeLinecap="round" strokeLinejoin="round"/>
+    </g>
+    <Note x={1038-910*dock} y={143+285*split} focus={warmUp}/>
+    <Note wrist x={1038} y={390+273*split-205*rise}
+      focus={fadeIn(f,cannot)*fadeOut(f,answer)+pulse(f,personal,explain-personal)}/>
+    <Choices prompt={fadeOut(f,answer)} visible={hide} correct={fadeIn(f,answer)} drop={123*split}/>
+    {label("This is not medical advice.",960,915,52,dim,fadeIn(f,at("not medical advice")),600)}
+  </Layer></SceneFrame>;
+};
+
+// A single uninterrupted doorway shot. The open left of the plate is reserved for the dialogue.
+const Office:React.FC = () =>
+  <Illustration fullBleed poses={[{src:"school_health_doorway.png"}]}/>;
+
+function chip(name:string, y:number, opacity:number, size=46) {
+  return <g transform={shift(146,y+12*(1-opacity))} opacity={opacity}>
+    <rect width={560} height={97} rx={21} fill="#29453F" stroke={green} strokeWidth={3}/>
+    {label(name,280,48+size*.34,size,white)}
+  </g>;
+}
+
+const s06_trusted_adult:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const parent=at("parent"), guardian=at("guardian"), school=at("school nurse");
+  const teacher=at("teacher"), coach=at("coach");
+  const roles=[f<guardian?"Parent":"Parent or guardian","School nurse","Counselor",f<coach?"Teacher":"Teacher or coach"];
+  const starts=[parent,school,at("counselor"),teacher];
+  const safe=at("feel safe"), trusted=at("trusted adult"), listen=at("listens"), connect=at("connect");
+  const badge=fadeIn(f,trusted+6), vanish=fadeOut(f,connect,10), arrowT=move(f,connect+8,15);
+  const trained=fadeIn(f,at("someone trained"),11);
+  const prompt=fadeIn(f,at("personal health questions"))*fadeOut(f,safe,6);
+  const bridge=fadeIn(f,safe+6)*fadeOut(f,trusted,6);
+  return <SceneFrame><Office/><Layer>
+    {label("Personal health",402,219,63,white,prompt)}
+    {label("questions",402,292,63,white,prompt)}
+    {label("Who do you feel",402,219,60,white,bridge)}
+    {label("safe asking?",402,292,60,white,bridge)}
+    <g opacity={badge}>
+      <rect x={105} y={172} width={595} height={145} rx={36} fill={green}/>
+      {label("Trusted adult",402,267,65,darkGreen)}
+    </g>
+    <g opacity={vanish}>
+      <path d="M173 317 V368 H112 V845" fill="none" stroke={green} strokeWidth={5}
+        opacity={badge} strokeLinejoin="round"/>
+      {roles.map((role,i)=><g key={i}>
+        <path d={`M112 ${446+i*133} h34`} stroke={green} strokeWidth={5} opacity={badge}/>
+        {chip(role,398+i*133,fadeIn(f,starts[i],9))}
+      </g>)}
+    </g>
+    <g opacity={arrowT}>
+      <path d={`M402 345 V${345+164*arrowT} m-22 -22 l22 22 22 -22`}
+        stroke={green} strokeWidth={9} fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+    </g>
+    <g opacity={trained}>
+      <rect x={105} y={543} width={595} height={150} rx={32} fill="#29453F" stroke={green} strokeWidth={5}/>
+      {label("Doctor or nurse",402,639,59)}
+    </g>
+    {label("Listens",402,373,42,green,fadeIn(f,listen)*fadeOut(f,connect))}
+  </Layer></SceneFrame>;
+};
+
+function speech(first:string, second:string, show:number, next=1) {
+  return <g transform={shift(103,144+24*(1-show))} opacity={show}>
+    <rect width={600} height={214} rx={34} fill="#DAF7E8"/>
+    <path d="M589 138 L653 189 L586 178Z" fill="#DAF7E8"/>
+    {label(first,300,89,44,darkGreen)}
+    {label(second,300,154,44,darkGreen,next)}
+  </g>;
+}
+const s07_confidential:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const ask=at("What stays private"), shared=at("and what must"), share=at("share necessary details");
+  const urgent=at("health or safety"), term=at("Confidential");
+  const cross=move(f,at("total secrecy"),15);
+  return <SceneFrame><Office/><Layer>
+    {label("Ask first",403,270,75,green,fadeIn(f,at("asks first"))*fadeOut(f,ask,6))}
+    {speech("What stays private here,","and what must be shared?",fadeIn(f,ask+6),fadeIn(f,shared))}
+    <g opacity={fadeIn(f,share)*fadeOut(f,term,7)}>
+      <rect x={105} y={477} width={596} height={220} rx={26} fill="#3A4454" stroke={dim} strokeWidth={3}/>
+      {label("May need to share",403,567,54)}
+      {label("in an emergency",403,635,51,dim,fadeIn(f,urgent),600)}
+    </g>
+    <g opacity={fadeIn(f,term+7)}>
+      <path d="M124 487 L167 469 L210 487 V524 Q210 561 167 584 Q124 561 124 524Z"
+        fill={green} strokeLinejoin="round"/>
+      <path d="M145 519 L161 536 L190 503" fill="none" stroke={darkGreen} strokeWidth={9} strokeLinecap="round"/>
+      {label("Confidential",460,552,69,green)}
+      {label("Private within clear rules",404,695,48,green,fadeIn(f,at("private within clear rules")))}
+      <g opacity={fadeIn(f,at("not total secrecy"),5)}>
+        {label("Total secrecy",404,811,52,dim,1,600)}
+        <path d={`M216 800 L${216+376*cross} ${800-14*cross}`} stroke={dim} strokeWidth={7} strokeLinecap="round"/>
+      </g>
+    </g>
+  </Layer></SceneFrame>;
+};
+const s08_access_options:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const cost=at("ask about cost"), starts=[at("School nurses"),at("school counselors"),at("community health centers")];
+  const free=at("free or low-cost");
+  return <SceneFrame><Office/><Layer>
+    {speech("How much does","care cost?",fadeIn(f,cost,12))}
+    {["School nurse","School counselor","Community health center"].map((name,i)=>{
+      const t=fadeIn(f,starts[i]);
+      return <g key={name}>
+        <path d={`${i?"M112 "+(475+133*(i-1)):"M154 358 V380 H112"} V${475+133*i} h34`}
+          stroke={green} strokeWidth={5} opacity={t} fill="none" strokeLinejoin="round"/>
+        {chip(name,427+133*i,t,i===2?42:46)}
+      </g>;
+    })}
+    {label("May offer free or",409,895,51,green,fadeIn(f,free))}
+    {label("low-cost options",409,956,51,green,fadeIn(f,at("low-cost options")))}
+  </Layer></SceneFrame>;
+};
+
+// Pairs build from the concern toward the helper, so the matching answer
+// doesn't appear during the pause between the narrator's two sentences.
+type Pair = {start:number; link:number; answer:number; extra?:number; finish?:number};
+const future={start:9999,link:9999,answer:9999};
+const past={start:-99,link:-99,answer:-99,extra:-99,finish:-99};
+const palette=[teal,green,blue,coral];
+const Board:React.FC<{pairs:Pair[]}> = ({pairs}) => {
+  const {frame:f}=useScene();
+  const left=[["General health facts"],["Personal health question"],["Overwhelming feelings","right now"],["Immediate danger","or medical emergency"]];
+  const right=[["Reviewed website"],["Trusted adult,","doctor, or nurse"],["Local crisis line"],["Call local","emergency services"]];
+  return <Layer>
+    {label("Which helper fits?",960,123,70)}
+    {pairs.map(({start,link,answer,extra,finish},i)=>{
+      const y=[178,361,625,813][i], h=i===1?244:i===3?190:168, mid=i===1?87:h/2;
+      const c=palette[i], on=fadeIn(f,start,14), result=fadeIn(f,answer,12);
+      return <g key={i} transform={shift(105,y)}>
+        <rect width={1710} height={h} rx={26} stroke="#596475" strokeWidth={3} fill="#2B3340"/>
+        <g opacity={on}>
+          <rect width={1710} height={h} rx={26} fill={c} fillOpacity={.09} stroke={c} strokeWidth={4}/>
+          <rect x={0} y={18} width={13} height={h-36} rx={6} fill={c}/>
+          {left[i].map((line,k)=><g key={line}>
+            {label(line,395,mid+19+(k-(left[i].length-1)/2)*63,54,white,k?fadeIn(f,extra??start):1)}
+          </g>)}
+          {arrow(793,mid,124,c,move(f,link,16))}
+          {right[i].map((line,k)=><g key={line}>
+            {label(line,1320,mid+20+(k-(right[i].length-1)/2)*63,58,c,k?fadeIn(f,finish??answer):result)}
+          </g>)}
+          {i===1 && <g opacity={fadeIn(f,extra??answer)}>
+            <rect x={997} y={164} width={646} height={61} rx={30} fill={green}/>
+            {label("Ask about free or low-cost care",1320,208,38,darkGreen)}
+          </g>}
+        </g>
+      </g>;
+    })}
+  </Layer>;
+};
+const s09_helper_board_part1:React.FC = () => {
+  const {at}=useScene();
+  return <SceneFrame><Board pairs={[
+    {start:at("General health facts"),link:at("fit a"),answer:at("reviewed website")},
+    {start:at("A personal health question"),link:at("fits a"),answer:at("trusted adult"),
+      finish:at("doctor"),extra:at("nurse")},
+    future,future,
+  ]}/></SceneFrame>;
+};
+const s10_helper_board_part2:React.FC = () => {
+  const {at}=useScene();
+  return <SceneFrame><Board pairs={[past,past,
+    {start:at("feelings are overwhelming"),extra:at("right now"),link:at("Contact"),answer:at("local crisis line")},
+    {start:at("immediate danger"),extra:at("or a medical"),link:at("do not wait"),answer:at("Call local"),finish:at("emergency services")},
+  ]}/></SceneFrame>;
+};
+
+const s11_close:React.FC = () => {
+  const {frame:f,at}=useScene();
+  const starts=[at("Read reliable websites"),at("the right real helper"),at("urgent"),at("urgent concerns")+9];
+  const privacy=at("Ask up front"), glow=fadeIn(f,privacy,18);
+  const picked=fadeIn(f,at("picks up"),14)*fadeOut(f,starts[0]-18,15);
+  return <SceneFrame>
+    <Illustration fullBleed poses={[{src:"kitchen_reading.png"},{src:"kitchen_closing.png",atFrame:at("closes the laptop")}]} crossFadeFrames={7}/>
+    <Layer>
+      <Note x={102} y={170+24*(1-picked)} wrist scale={.79} show={picked}/>
+      {["Reviewed website","Trusted adult","Local crisis line","Emergency services"].map((name,i)=>{
+        const t=fadeIn(f,starts[i],13), c=palette[i];
+        return <g key={name} transform={shift(106,469+i*123+15*(1-t))} opacity={t}>
+          <rect width={562} height={101} rx={20} fill={c} fillOpacity={.09} stroke={c} strokeWidth={3}/>
+          {arrow(30,50,61,c,t)}
+          {label(name,116,66,43,white,1,700,"start")}
+        </g>;
+      })}
+      <g opacity={glow}>
+        <path d="M1236 558 L1263 484 L1334 484 L1317 528 M1293 556 L1236 558"
+          stroke={green} strokeWidth={7+5*pulse(f,privacy,56)} strokeLinejoin="round" fill="none"/>
+        {label("What stays private?",390,255,55,green)}
+        {label("What must be shared?",390,328,53,white,fadeIn(f,at("and what must")))}
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+
+const s12_end_card:React.FC = () => <SceneFrame>
+  <EndCard enterAtFrame={-12} initialHeadlineY={450} headlineFontSize={64} headlineMaxWidth={1090}
+    revealStripAtFrame={90} liftBeforeReveal stripFadeFrames={0} stripTop={275}
+    accentHex={teal} hereFontSize={40} otherFontSize={38} otherLabelMuted
+    rowPadding="21px 26px 21px 32px" rowGap={14}/>
+</SceneFrame>;
+
+export const scenes:SceneMap = {
+  s01_opening,s02_general_facts,s03_two_notes_prompt,s04_hold_one,
+  s05_boundary_payoff,s06_trusted_adult,s07_confidential,s08_access_options,
+  s09_helper_board_part1,s10_helper_board_part2,s11_close,s12_end_card,
+};

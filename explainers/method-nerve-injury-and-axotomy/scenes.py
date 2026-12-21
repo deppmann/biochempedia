@@ -1,846 +1,1497 @@
-"""Nerve injury and axotomy, timed to the supplied Kokoro word alignment.
+# =============================================================================
+# Axotomy and Nerve Injury, From Snipped Cable to Controls
+# Method ladder film: method-nerve-injury-and-axotomy-ladder
+#
+# COLOUR MAP (one colour per concept for the entire film):
+#   TEAL   (#3FB8C0) = axon and neuron cell body
+#   WHITE  (#F5F7FA) = signal pulses and reporter dots
+#   AMBER  (#F2A93B) = injury marks (cut slashes, gap edge, clamp)
+#   CORAL  (#E86A5A) = fragmented / degenerated axon
+#   GREEN  (#6CD17D) = possible regrowth only ("may grow")
+#   PURPLE (#A87FE0) = surrounding support / immune cells only
+#   GRAY   (#8B93A1) = nerve sheath, dish walls, microscope lens, electrodes,
+#                      neutral objects
+#   GOLD   (#D4A843) = level badge current rung & label, countdown ring
+#
+# CARRIED WORLD:
+#   A schematic horizontal neuron (TEAL cell body at left, long TEAL axon
+#   running rightward to a GRAY target zone) with WHITE signal pulses driven
+#   along the fiber by a continuous phase updater.
+#
+# SCENE-BY-SCENE MOTION PLAN (what changes and what it is computed from):
+#   s00_g7_hook       WHITE pulses glide continuously along the axon (phase
+#                     updater); an AMBER gap opens at "When it breaks" and
+#                     pulses stop strictly left of the gap.
+#   s01_title         Standard TitleCard (silent, 2.0 s).
+#   s02_g7_analogy    AMBER cut slices the fiber; a plain stopwatch hand sweeps
+#                     continuously (angle updater); detached right piece stays
+#                     TEAL while sweeping, then turns CORAL and separates into
+#                     fragments; left tip extends a short GREEN "may grow" tip.
+#   s03_hs_injury_types  Hex hops Grade 7 -> High school. Three computed views
+#                     replace each other: clean cut (pulses blocked at gap),
+#                     crush (AMBER clamp closes on GRAY tube, internal axons
+#                     break, GREEN tip grows inside intact tube), and spared
+#                     nerve injury (3 branches: 2 severed & fragmenting CORAL,
+#                     1 spared with WHITE pulses gliding down it).
+#   s04_hs_setting    PURPLE surrounding cells appear along the cut fiber; the
+#                     world transforms into a divided GRAY dish with narrow
+#                     channels; bare TEAL axons thread through into the empty
+#                     right chamber; AMBER cut slices them and stops pulses.
+#   s05_hs_uses       Three small labeled objects appear one per clause with
+#                     live motion: dish with growing GREEN fiber, calibrating
+#                     GRAY filament flexing, slide with extending TEAL axon.
+#   s06_col_readout   Hex hops High school -> College. Microscope lens frames
+#                     the cut-off fiber; stopwatch marker slides along a 3-stop
+#                     timeline (cut -> 36-44 h latent phase -> Wallerian deg.)
+#                     driven by a ValueTracker; fiber turns CORAL & fragments.
+#   s07_col_predict   Mini timeline moves up; divided dish returns with empty
+#                     right chamber; AMBER cut separates axons; marker advances
+#                     to "24 h (one experiment)" as cut pieces turn CORAL and
+#                     fragment; predict question card appears.
+#   s08_pause         PredictPause (4.5 s) holding dish, fragments, 24 h marker
+#                     and question card while the countdown ring empties.
+#   s09_col_answer    "not needed here" chip appears; empty chamber highlights
+#                     as CORAL fragments pulse; "breakdown within the axon" tag;
+#                     timeline highlights 36-44 h beside 24 h marker.
+#   s10_grad_controls Hex hops College -> Graduate. TwoPanel: sham control
+#                     (opened GRAY sheath, intact TEAL fiber with pulses, plus
+#                     dashed surgical-damage inset); tagged injured cells (WHITE
+#                     reporter dots fading to hollow outlines at "late").
+#   s11_grad_limits   Cut fiber with intact-looking detached piece in lens; lens
+#                     swaps to two GRAY electrode tips and a live sweeping
+#                     unnumbered trace box ("signal?"). Gap remains open.
+#   s12_grad_enabled  Three small labeled objects appear one per clause: gene
+#                     map strip highlighting bands, spinal gate pivoting, and
+#                     cut axon beside candidate bridge with "?".
+#   s13_close         Corner badge expands into full HopLadder (here=3) filled
+#                     rung by rung on cues; right side holds the live schematic
+#                     cut axon with sweeping stopwatch, CORAL fragments, GREEN
+#                     "may grow" tip, and WHITE pulses blocked at the gap.
+#   s14_end           Standard EndCard (silent, 3.5 s).
+# =============================================================================
 
-Colors follow the patch-clamp map: grey anatomy, blue apparatus, yellow signal,
-green regrowth or intact function, red damage or pain, purple named proteins
-and cell identity, teal the nerve's own tissue, and gold dates and questions.
-All anatomy, elapsed-time indicators and threshold gauges are schematic.
-"""
-from bp_parts import *
-from bp_style import EndCard
+import numpy as np
+from bp_parts import *  # noqa: F401,F403
+from bp_ladder import HopLadder
 
-PURPLE = "#B58CD9"
-ORANGE = "#F29E4C"
-TISSUE = "#354957"
-NERVE = "#3A636B"
-CORD = "#485367"
-HORN = "#6A667E"
-PAW = "#6D565D"
-REFLEX_LIFT = 0.52
-LABEL_Y = 2.97
-QUESTION = "What can that paw lift NOT tell you?"
-CREDIT_P = "Peirs and colleagues, 2015"
-CREDIT_J = "Petitjean and colleagues, 2015"
+# Film palette (override defaults where needed for exact visual separation)
+TEAL   = "#3FB8C0"
+WHITE  = "#F5F7FA"
+AMBER  = "#F2A93B"
+CORAL  = "#E86A5A"
+GREEN  = "#6CD17D"
+PURPLE = "#A87FE0"
+GRAY   = "#8B93A1"
+GOLD   = "#D4A843"
 
-
-def pt(x, y):
-    return np.array([x, y, 0.0])
-
-
-def spline(points, color, width):
-    path = VMobject(stroke_color=color, stroke_width=width)
-    path.set_points_smoothly([pt(*p) for p in points])
-    return path
-
-
-def tissue(points, fill, edge=GREY, width=2.5):
-    shape = spline([*points, points[0]], edge, width)
-    shape.set_fill(fill, 1)
-    return shape
-
-
-def heading(text, color=TEXT):
-    return fit_text(text, max_w=10.0, size=36, min_size=28, color=color).move_to(pt(-0.3, LABEL_Y))
-
-
-def tag(text, at, color=TEXT, size=30):
-    return T(text, size, color).move_to(pt(*at))
-
-
-def schematic():
-    return scope_tag("schematic", size=28, color=TEXT).move_to(pt(5.54, -3.4))
-
-
-def soma(x, y, radius, color=TEAL, fill=NERVE):
-    centre = pt(x, y)
-    outline = Circle(radius=radius, stroke_color=color, stroke_width=3,
-                     fill_color=fill, fill_opacity=1).move_to(centre)
-    nucleus = Circle(radius=radius * 0.34, stroke_width=1.7, stroke_color=color,
-                     fill_color=color, fill_opacity=0.38).move_to(centre + UP * radius * 0.10)
-    return VGroup(outline, nucleus)
-
-
-def paw(centre, scale=1, raised=0):
-    """The same hind paw, with the toes at the far left, at every magnification."""
-    shape = tissue([
-        (-1.23, -0.39), (-1.67, -0.34), (-1.70, -0.17), (-1.26, -0.02),
-        (-1.68, 0.02), (-1.73, 0.19), (-1.18, 0.32), (-1.57, 0.41),
-        (-1.52, 0.59), (-0.78, 0.63), (-0.33, 0.90), (0.16, 1.54),
-        (0.73, 1.67), (0.99, 1.41), (0.65, 0.77), (0.70, 0.20),
-        (0.44, -0.28), (-0.34, -0.43),
-    ], PAW)
-    pad = Ellipse(width=0.76, height=0.27, stroke_width=2, stroke_color="#D49B9A",
-                  fill_color="#AA777B", fill_opacity=1).rotate(0.06).move_to(pt(-0.67, -0.19)).set_z_index(1)
-    g = VGroup(shape, pad).scale(scale, about_point=ORIGIN).shift(pt(*centre))
-    return g.shift(UP * raised)
-
-
-def cord(centre, scale=1):
-    """Section through the cord, with the dorsal side at the top."""
-    outline = tissue([
-        (0.0, 1.91), (-0.67, 2.03), (-1.36, 1.62), (-1.76, 0.86),
-        (-1.78, -0.19), (-1.39, -1.18), (-0.61, -1.79), (-0.16, -1.63),
-        (0, -1.36), (0.18, -1.65), (0.72, -1.72), (1.47, -1.12),
-        (1.80, -0.23), (1.72, 0.93), (1.34, 1.62), (0.65, 1.99),
-    ], CORD)
-    horns = tissue([
-        (0, 0.36), (-0.4, 0.58), (-0.75, 1.26), (-1.14, 1.48),
-        (-1.05, 0.86), (-0.78, 0.26), (-0.63, -0.20), (-1.13, -0.96),
-        (-0.83, -1.16), (-0.24, -0.76), (0, -0.45), (0.24, -0.76),
-        (0.83, -1.16), (1.13, -0.96), (0.63, -0.20), (0.78, 0.26),
-        (1.05, 0.86), (1.14, 1.48), (0.75, 1.26), (0.4, 0.58),
-    ], HORN, "#9C92AC", 2)
-    return VGroup(outline, horns).scale(scale, about_point=ORIGIN).shift(pt(*centre))
+LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
 
 
-def brain():
-    """The diagram's separate brain circuit, kept clear of the corner brand mark."""
-    return tissue([
-        (-0.94, 0.01), (-0.88, 0.36), (-0.57, 0.53), (-0.23, 0.54),
-        (0.05, 0.66), (0.43, 0.52), (0.78, 0.47), (0.95, 0.14),
-        (0.79, -0.17), (0.49, -0.21), (0.40, -0.47), (0.23, -0.47),
-        (0.16, -0.18), (-0.26, -0.26), (-0.70, -0.24),
-    ], CORD).scale(0.85, about_point=ORIGIN).shift(pt(3.65, 3.05))
+# ------------------------------------------------------------------ level badge
+def level_badge(level_index=0):
+    """Mini HopLadder badge fixed in top-left safe box (x -6.3..-3.6, y 1.7..3.5).
+
+    Returns a VGroup with attributes:
+        .hex      Hex mascot standing on the current rung
+        .gold     Gold highlight bar on the current rung
+        .name     Level name text to the right of the ladder (GOLD, bold, 32 pt)
+        .rungs    list of rung y-coordinates
+        .ladder_x x-coordinate of the ladder centre
+    """
+    lx = -5.85
+    half = 0.24
+    y_bot = 1.98
+    spacing = 0.36
+    rungs_y = [y_bot + i * spacing for i in range(4)]
+
+    rails = VGroup(*[
+        Line([lx + s * half, y_bot - 0.14, 0], [lx + s * half, rungs_y[-1] + 0.22, 0],
+             color=TEXT, stroke_width=2.6)
+        for s in (-1, 1)
+    ])
+    rung_lines = VGroup(*[
+        Line([lx - half, ry, 0], [lx + half, ry, 0], color=TEXT, stroke_width=3.2)
+        for ry in rungs_y
+    ])
+    for m in (*rails, *rung_lines):
+        m.set_cap_style(CapStyleType.ROUND)
+
+    gold = Line([lx - half * 0.82, rungs_y[level_index], 0],
+                [lx + half * 0.82, rungs_y[level_index], 0],
+                color=GOLD, stroke_width=4.0)
+    gold.layout_ok = True
+
+    hexm = hex_mascot(height=0.38)
+    hexm.move_to([lx, rungs_y[level_index] + hexm.height / 2 + 0.03, 0])
+    hexm.layout_ok = True
+
+    name = T(LEVEL_NAMES[level_index], size=32, color=GOLD, weight=BOLD)
+    name.move_to([lx + half + 0.22, (y_bot + rungs_y[-1]) / 2, 0], aligned_edge=LEFT)
+
+    badge = VGroup(rails, rung_lines, gold, hexm, name)
+    badge.hex = hexm
+    badge.gold = gold
+    badge.name = name
+    badge.rungs = rungs_y
+    badge.ladder_x = lx
+    badge.half = half
+    return badge
 
 
-# One geometry for the overview. Its close-ups reuse the paw and cord shapes.
-LIMB = [(-5.20, -0.95), (-4.42, -0.59), (-3.51, 0.00), (-2.68, 0.20),
-        (-1.8, 0.30), (-0.8, 0.61), (0.36, 0.86), (1.08, 0.78), (2.29, 0.62), (3.35, 0.74)]
-BRANCHES = [
-    [(-5.64, -0.45), (-4.71, -0.23), (-4.14, -0.22), (-3.51, 0.00)],
-    [(-5.48, -1.37), (-4.87, -1.18), (-4.23, -0.59), (-3.51, 0.00)],
-]
+def hop_badge(scene, badge, from_idx, to_idx):
+    """Animate Hex hopping up one rung on the corner badge and swapping its label."""
+    new_y = badge.rungs[to_idx]
+    target_hex = np.array([badge.ladder_x, new_y + badge.hex.height / 2 + 0.03, 0])
+    new_name = T(LEVEL_NAMES[to_idx], size=32, color=GOLD, weight=BOLD)
+    new_name.move_to([badge.ladder_x + badge.half + 0.22, badge.name.get_center()[1], 0],
+                     aligned_edge=LEFT)
+    old_name = badge.name
+    scene.play(
+        badge.hex.animate(path_arc=-1.0).move_to(target_hex),
+        badge.gold.animate.move_to([badge.ladder_x, new_y, 0]),
+        swap(old_name, new_name, run_time=0.6),
+        run_time=0.65,
+        rate_func=smooth,
+    )
+    badge.name = new_name
+    badge.remove(old_name)
+    badge.add(new_name)
+    scene.play(
+        badge.hex.animate.shift(DOWN * 0.035),
+        rate_func=there_and_back,
+        run_time=0.18,
+    )
 
 
-def part(path, a, b, color, width):
-    section = path.copy()
-    section.pointwise_become_partial(path, a, max(a + 0.0001, b))
-    return section.set_fill(opacity=0).set_stroke(color, width)
+# ------------------------------------------------------------------ shared helpers
+def make_soma(center, radius=0.68, color=TEAL, dendrite_scale=1.0):
+    """Schematic neuron cell body with simple dendrites."""
+    c = np.array(center, dtype=float)
+    body = Circle(radius=radius, stroke_color=color, stroke_width=4,
+                  fill_color=color, fill_opacity=0.22).move_to(c)
+    nucleus = Circle(radius=radius * 0.34, stroke_color=color, stroke_width=2.5,
+                     fill_color=color, fill_opacity=0.38).move_to(c)
+    dendrites = VGroup()
+    if dendrite_scale > 0:
+        angles = [135, 165, 200, 232]
+        lengths = [0.65 * dendrite_scale, 0.55 * dendrite_scale, 0.62 * dendrite_scale, 0.52 * dendrite_scale]
+        for ang, ln in zip(angles, lengths):
+            rad = np.deg2rad(ang)
+            p0 = c + radius * 0.92 * np.array([np.cos(rad), np.sin(rad), 0])
+            p1 = c + (radius + ln) * np.array([np.cos(rad), np.sin(rad), 0])
+            p2 = p1 + 0.28 * dendrite_scale * np.array([np.cos(rad + 0.38), np.sin(rad + 0.38), 0])
+            dendrites.add(Line(p0, p1, color=color, stroke_width=max(2.5, 5 * min(1.0, dendrite_scale + 0.2))).set_cap_style(CapStyleType.ROUND))
+            dendrites.add(Line(p1, p2, color=color, stroke_width=max(2.0, 3.5 * min(1.0, dendrite_scale + 0.2))).set_cap_style(CapStyleType.ROUND))
+    return VGroup(dendrites, body, nucleus)
 
 
-def overview(*, spared=False, limb_gap=False, cord_gap=False, lift=0, lit=False, brain_view=False):
-    animal = paw((-4.8, -1.06), scale=1.16, raised=lift)
-    spinal = cord((4.27, -0.19), 1.24)
-    # The branch junction moves with the paw. Bend into the stationary trunk.
-    limb_points = [(x, y + lift * weight)
-                   for (x, y), weight in zip(LIMB, (1, 1, 1, 0.45, 0, 0, 0, 0, 0, 0))]
-    nerve = spline(limb_points, TEAL, 6)
-    cell = soma(0.13, 1.71, 0.84)
-    root = spline([(0.13, 1.05), (0.27, 0.90), (0.36, 0.86)], TEAL, 7)
-    branches = VGroup()
-    for points in BRANCHES:
-        branch = spline([(x, y + lift) for x, y in points], TEAL, 5)
-        if spared:
-            branches.add(part(branch, 0, 0.37, TEAL, 5), part(branch, 0.56, 1, TEAL, 5))
-        else:
-            branches.add(branch)
-    central = spline([(3.35, 0.74), (3.76, 0.94), (4.04, 1.16), (4.15, 1.02)], TEAL, 8)
-    if limb_gap:
-        sheath = VGroup(part(nerve, 0, 0.35, NERVE, 38), part(nerve, 0.49, 1, NERVE, 38))
-        limb = VGroup(part(nerve, 0, 0.35, TEAL, 6), part(nerve, 0.49, 1, TEAL, 6))
-    else:
-        limb = nerve.copy()
-        sheath = nerve.copy().set_stroke(NERVE, 38)
-    if cord_gap:
-        central_display = VGroup(part(central, 0, 0.45, TEAL, 8), part(central, 0.61, 1, TEAL, 8))
-    else:
-        central_display = central.copy()
-    reflex = soma(4.15, 1.02, 0.33, RED if lit else PURPLE, "#9A535B" if lit else HORN)
-    wiring = VGroup(branches, sheath, limb)
-    g = VGroup(spinal, animal, wiring, root, cell, central_display, reflex)
-    g.animal, g.nerve, g.central, g.cell, g.reflex = animal, nerve, central, cell, reflex
-    g.wiring, g.limb, g.sheath, g.horns = wiring, limb, sheath, spinal[1]
-    if brain_view:
-        g.brain = brain()
-        g.add(g.brain)
+def make_target(center, w=1.25, h=1.8, color=GRAY):
+    """Schematic target zone at the right end of the carried axon."""
+    c = np.array(center, dtype=float)
+    box = RoundedRectangle(corner_radius=0.24, width=w, height=h,
+                           stroke_color=color, stroke_width=3.5,
+                           fill_color=color, fill_opacity=0.14).move_to(c)
+    lab = T("target", size=24, color=color).next_to(box, DOWN, buff=0.18)
+    return VGroup(box, lab)
+
+
+def make_pulse_stream(x_start, x_end_fn, y, n_pulses=4, speed=2.1, radius=0.11, color=WHITE):
+    """WHITE signal pulses gliding along a horizontal fiber from x_start to x_end_fn()."""
+    phase = ValueTracker(0.0)
+    dots = VGroup()
+    for i in range(n_pulses):
+        d = Dot(radius=radius, color=color)
+        d.set_z_index(4)
+        d.layout_ok = True
+        dots.add(d)
+
+    def update_pulses(mob, dt):
+        phase.increment_value(dt * speed)
+        x_end = x_end_fn()
+        span = max(0.05, x_end - x_start)
+        for i, d in enumerate(mob):
+            u = ((phase.get_value() + i * (span / n_pulses)) % span) / span
+            x = x_start + u * span
+            d.move_to([x, y, 0])
+            # Fade gently right at entry and exit so there is no pop
+            op = min(1.0, u * 7.0, (1.0 - u) * 7.0)
+            d.set_opacity(max(0.0, op) if span > 0.25 else 0.0)
+
+    dots.add_updater(update_pulses)
+    # Initialize positions
+    update_pulses(dots, 0.0)
+    return dots
+
+
+def make_stopwatch(center, radius=0.52, running=True, speed=1.45, color=GRAY):
+    """Plain unnumbered stopwatch icon with sweeping hand."""
+    c = np.array(center, dtype=float)
+    rim = Circle(radius=radius, stroke_color=color, stroke_width=3.5,
+                 fill_color=BG, fill_opacity=0.92).move_to(c)
+    stem = Line(c + UP * radius, c + UP * (radius + 0.16), color=color, stroke_width=4)
+    cap = Line(c + UP * (radius + 0.16) + LEFT * 0.16,
+               c + UP * (radius + 0.16) + RIGHT * 0.16,
+               color=color, stroke_width=5).set_cap_style(CapStyleType.ROUND)
+    ticks = VGroup()
+    for k in range(12):
+        ang = PI / 2 - k * TAU / 12
+        r0 = radius * (0.76 if k % 3 == 0 else 0.84)
+        p0 = c + r0 * np.array([np.cos(ang), np.sin(ang), 0])
+        p1 = c + radius * 0.94 * np.array([np.cos(ang), np.sin(ang), 0])
+        ticks.add(Line(p0, p1, color=color, stroke_width=2.5 if k % 3 == 0 else 1.5))
+    pivot = Dot(c, radius=0.05, color=AMBER)
+    angle = ValueTracker(0.0)
+    hand = always_redraw(lambda: Line(
+        c,
+        c + radius * 0.72 * np.array([
+            np.cos(PI / 2 - angle.get_value()),
+            np.sin(PI / 2 - angle.get_value()),
+            0,
+        ]),
+        color=AMBER, stroke_width=4,
+    ).set_cap_style(CapStyleType.ROUND))
+    if running:
+        def sweep(mob, dt):
+            angle.increment_value(dt * speed)
+        rim.add_updater(sweep)
+    g = VGroup(rim, stem, cap, ticks, hand, pivot)
+    g.angle = angle
+    g.rim = rim
     return g
 
 
-def wave(scene, path, start, end, seconds, color=YELLOW, width=15, during=()):
-    """A traveling impulse rides its axon, with a soft leading glow."""
-    progress = ValueTracker(start)
-    length = 0.21 if end >= start else -0.21
-
-    def band():
-        v = progress.get_value()
-        a, b = sorted([np.clip(v - length, 0, 1), v])
-        a, b = min(a, 0.9999), max(b, 0.0001)
-        dot = Dot(path.point_from_proportion(v), color=color, radius=0.19)
-        aura = part(path, a, b, color, width + 34).set_stroke(opacity=0.43)
-        return VGroup(aura, part(path, a, b, color, width), dot)
-    moving = always_redraw(band)
-    scene.add(moving)
-    scene.play(progress.animate.set_value(end), *during, rate_func=linear, run_time=seconds)
-    moving.clear_updaters()
-    scene.play(FadeOut(moving), run_time=0.22)
+def make_cut_mark(x, y, h=0.95, color=AMBER):
+    """AMBER diagonal cut slash marking an injury site."""
+    ln = Line([x - 0.16, y - h / 2, 0], [x + 0.16, y + h / 2, 0],
+              color=color, stroke_width=5.5).set_cap_style(CapStyleType.ROUND)
+    ln.set_z_index(5)
+    return ln
 
 
-def axon(*, broken=False, debris=False, central=False):
-    """One magnified axon with the connected soma on the proximal side."""
-    channel = tissue([
-        (-5.92, 0.30), (-5.62, 1.48), (-4.14, 1.80), (-1.77, 1.57),
-        (0.88, 1.90), (3.07, 1.99), (4.30, 1.40), (4.76, 0.50),
-        (4.28, -0.59), (2.92, -1.08), (0.57, -0.86), (-2.25, -1.13),
-        (-4.78, -1.00), (-5.72, -0.64),
-    ], CORD if central else TISSUE, width=2.2)
-    path = spline([(-5.54, 0.18), (-4.25, 0.27), (-2.83, 0.53), (-1.32, 0.39),
-                   (0.12, 0.30), (1.43, 0.48), (2.83, 0.59), (4.04, 0.56)], TEAL, 29)
-    left = part(path, 0, 0.424, TEAL, 29)
-    right = part(path, 0.543, 1, TEAL, 29)
-    cell = soma(4.54, 0.61, 1.70)
-    collar = spline([(3.05, 0.58), (3.39, 0.52), (3.93, 0.54)], TEAL, 29)
-    fragments = VGroup()
-    for i, a in enumerate(np.linspace(0.013, 0.387, 10)):
-        tint = RED if i % 3 == 0 else TEAL
-        fragment = part(path, a, a + (0.014 if i % 2 else 0.024), tint, 10 + i % 4 * 3)
-        fragment.shift(UP * (0.24 + i % 4 * 0.16) * (-1 if i % 2 else 1))
-        fragment.rotate((-1 if i % 2 else 1) * 0.39)
-        fragments.add(fragment)
-    g = VGroup(channel, collar, cell)
-    if broken:
-        g.add(right, fragments if debris else left)
-    else:
-        g.add(path.copy())
-    g.path, g.left, g.right, g.fragments, g.cell = path, left, right, fragments, cell
+def make_fragments(x0, x1, y, n=7, width=10, color=CORAL, seed=7):
+    """Compute evenly spaced axon fragments across [x0, x1] with slight jitter."""
+    rng = np.random.default_rng(seed)
+    edges = np.linspace(x0, x1, n + 1)
+    frags = VGroup()
+    for i in range(n):
+        a = edges[i] + rng.uniform(0.05, 0.12)
+        b = edges[i + 1] - rng.uniform(0.05, 0.12)
+        dy = rng.uniform(-0.08, 0.08)
+        seg = Line([a, y + dy, 0], [max(a + 0.12, b), y + dy, 0],
+                   color=color, stroke_width=width).set_cap_style(CapStyleType.ROUND)
+        frags.add(seg)
+    return frags
+
+
+def make_purple_cells(xs, y, offsets=(0.56, -0.58)):
+    """Simple schematic PURPLE surrounding cells along a nerve fiber."""
+    cells = VGroup()
+    for i, x in enumerate(xs):
+        dy = offsets[i % len(offsets)]
+        pill = RoundedRectangle(corner_radius=0.22, width=0.82, height=0.40,
+                                stroke_color=PURPLE, stroke_width=2.8,
+                                fill_color=PURPLE, fill_opacity=0.24)
+        nuc = Dot(radius=0.07, color=PURPLE).move_to(pill.get_center())
+        c = VGroup(pill, nuc).move_to([x, y + dy, 0])
+        cells.add(c)
+    return cells
+
+
+def make_divided_dish(cx=0.3, cy=-0.35, w=9.8, h=3.45, n_ch=3, wall_w=1.25):
+    """GRAY microfluidic divided dish with narrow parallel channels in the center wall."""
+    left_edge = cx - w / 2
+    right_edge = cx + w / 2
+    top_edge = cy + h / 2
+    bot_edge = cy - h / 2
+    wall_l = cx - wall_w / 2
+    wall_r = cx + wall_w / 2
+
+    outer = RoundedRectangle(corner_radius=0.24, width=w, height=h,
+                             stroke_color=GRAY, stroke_width=4,
+                             fill_color=BG, fill_opacity=0.6).move_to([cx, cy, 0])
+    ch_ys = np.linspace(cy - h * 0.27, cy + h * 0.27, n_ch)
+    ch_h = 0.22
+    # Solid wall blocks leaving narrow channels open
+    wall_blocks = VGroup()
+    y_cursor = bot_edge
+    for chy in ch_ys:
+        bh = (chy - ch_h / 2) - y_cursor
+        if bh > 0.02:
+            r = Rectangle(width=wall_w, height=bh, stroke_color=GRAY, stroke_width=2.5,
+                          fill_color=GRAY, fill_opacity=0.35)
+            r.move_to([cx, y_cursor + bh / 2, 0])
+            wall_blocks.add(r)
+        y_cursor = chy + ch_h / 2
+    top_bh = top_edge - y_cursor
+    if top_bh > 0.02:
+        r = Rectangle(width=wall_w, height=top_bh, stroke_color=GRAY, stroke_width=2.5,
+                      fill_color=GRAY, fill_opacity=0.35)
+        r.move_to([cx, y_cursor + top_bh / 2, 0])
+        wall_blocks.add(r)
+
+    g = VGroup(outer, wall_blocks)
+    g.left_edge = left_edge
+    g.right_edge = right_edge
+    g.top_edge = top_edge
+    g.bot_edge = bot_edge
+    g.wall_l = wall_l
+    g.wall_r = wall_r
+    g.ch_ys = ch_ys
+    g.cx = cx
+    g.cy = cy
     return g
 
 
-def growing(path, tracker, start=0.545):
-    def tip():
-        value = tracker.get_value()
-        return VGroup(part(path, value, start, GREEN, 21),
-                      Dot(path.point_from_proportion(value), radius=0.22, color=GREEN))
-    return always_redraw(tip)
-
-
-def scrubber(progress, left, right):
-    """An elapsed-time band whose endpoints are stated time windows."""
-    x0, x1, y = -4.95, 3.67, -2.03
-    track = Line(pt(x0, y), pt(x1, y), stroke_color=GREY, stroke_width=5)
-    ticks = VGroup(*[Line(pt(x, y - 0.13), pt(x, y + 0.13), color=GREY, stroke_width=3) for x in (x0, x1)])
-
-    def elapsed_bar():
-        width = max(0.001, (x1 - x0) * progress.get_value())
-        return Rectangle(width=width, height=0.18, stroke_width=0,
-                         fill_color=GOLD, fill_opacity=0.80).move_to(pt(x0 + width / 2, y))
-
-    fill = always_redraw(elapsed_bar)
-    marker = always_redraw(lambda: Dot(pt(interpolate(x0, x1, progress.get_value()), y),
-                                       radius=0.13, color=GOLD))
-    a = tag(left, (x0, -2.66), size=28)
-    b = tag(right, (x1, -2.66), size=28)
-    return VGroup(track, ticks, fill, marker, a, b)
-
-
-def brake(at, opacity=1):
-    x, y = at
-    stop = VGroup(Line(pt(x, y + 0.55), pt(x, y), color=PURPLE, stroke_width=8),
-                  Line(pt(x - 0.32, y), pt(x + 0.32, y), color=PURPLE, stroke_width=8))
-    return stop.set_opacity(opacity)
-
-
-def circuit_frame(*, raised=False, activated=False, brain_view=False):
-    lift = REFLEX_LIFT if raised else 0
-    g = overview(spared=True, lift=lift, lit=activated, brain_view=brain_view)
-    g.stop = brake((3.72, 0.77), 0.3 if activated else 1)
-    if activated:
-        g.horns.set_fill("#795868")
-    g.probe = filament(-5.82, -1.60 + lift, slim=True, height=1.15)
-    g.add(g.stop, g.probe)
+def make_living_timeline(y=-2.05, x0=-4.6, x1=4.6, compact=False):
+    """Horizontal 3-station timeline for living mouse nerve breakdown."""
+    bar = Line([x0, y, 0], [x1, y, 0], color=GRAY, stroke_width=4).set_cap_style(CapStyleType.ROUND)
+    xs = [x0 + 0.5, (x0 + x1) / 2, x1 - 0.8]
+    dot_colors = [AMBER, TEAL, CORAL]
+    dots = VGroup(*[
+        Dot([x, y, 0], radius=0.11 if not compact else 0.09, color=col)
+        for x, col in zip(xs, dot_colors)
+    ])
+    sz = 22 if compact else 24
+    lab_cut = T("cut", size=sz, color=AMBER).next_to(dots[0], DOWN, buff=0.16)
+    lab_lat = T("about 36–44 h" if compact else "about 36–44 h:\nlatent phase",
+                size=sz, color=TEAL).next_to(dots[1], DOWN, buff=0.16)
+    lab_deg = T("Wallerian deg." if compact else "Wallerian\ndegeneration",
+                size=sz, color=CORAL).next_to(dots[2], DOWN, buff=0.16)
+    labs = VGroup(lab_cut, lab_lat, lab_deg)
+    marker_x = ValueTracker(xs[0])
+    marker = always_redraw(lambda: Triangle(color=GOLD, fill_color=GOLD, fill_opacity=1.0)
+                           .scale(0.14 if not compact else 0.11)
+                           .rotate(PI)
+                           .move_to([marker_x.get_value(), y + (0.24 if not compact else 0.20), 0]))
+    g = VGroup(bar, dots, labs, marker)
+    g.xs = xs
+    g.marker_x = marker_x
+    g.marker = marker
+    g.dots = dots
+    g.labs = labs
+    g.y = y
     return g
 
 
-def threshold_dial(value, centre=(3.80, -1.13), radius=1.56):
-    g = dial(value, center=pt(*centre), radius=radius, color=BLUE, label="")
-    g.remove(g[3])  # The narration gives no force values.
-    sector = always_redraw(lambda: Sector(radius=radius - 0.10, start_angle=PI,
-                                            angle=-PI * value.get_value(), arc_center=pt(*centre),
-                                            stroke_width=0, fill_color=BLUE, fill_opacity=0.54))
-    label = tag("Withdrawal threshold", (centre[0], centre[1] - 0.47), TEXT, size=29)
-    return VGroup(sector, g, label)
+def build_predict_state():
+    """Build the exact divided-dish predict state shared by s07_col_predict, s08_pause, and s09_col_answer."""
+    badge = level_badge(2)
+    tag = scope_tag("schematic")
 
+    # Compact timeline tucked at top right of badge
+    tl = make_living_timeline(y=2.68, x0=-2.6, x1=5.4, compact=True)
+    tl.marker_x.set_value(tl.xs[1])
+    tl_tag = T("living nerve", size=22, color=GRAY).next_to(tl.dots[0], UP, buff=0.26).align_to([tl.xs[0] - 0.3, 0, 0], LEFT)
 
-def filament(x, tip, *, slim=True, height=2.0):
-    color = BLUE
-    return VGroup(spline([(x, tip - height), (x, tip - height * 0.58), (x + 0.06, tip - 0.18),
-                          (x + 0.15, tip)], color, 3 if slim else 7),
-                  RoundedRectangle(width=0.29 if slim else 0.43, height=0.32,
-                                   corner_radius=0.09, stroke_color=BLUE, stroke_width=2,
-                                   fill_color=NERVE, fill_opacity=1).move_to(pt(x, tip - height)))
+    dish = make_divided_dish(cx=0.0, cy=0.02, w=10.4, h=2.65, n_ch=3, wall_w=1.2)
+    dish_tag = T("mouse sensory neurons", size=24, color=TEAL).next_to(dish, UP, buff=0.16).align_to(dish, LEFT)
+    no_cells_tag = T("no surrounding cells", size=22, color=GRAY).next_to(dish, UP, buff=0.16).align_to(dish, RIGHT)
 
+    somas = VGroup()
+    ax_left = VGroup()
+    frags = VGroup()
+    cut_x = 1.75
+    for i, cy in enumerate(dish.ch_ys):
+        s = make_soma([dish.left_edge + 1.15, cy, 0], radius=0.28, color=TEAL, dendrite_scale=0.36)
+        somas.add(s)
+        ax = Line([dish.left_edge + 1.43, cy, 0], [cut_x - 0.16, cy, 0],
+                  color=TEAL, stroke_width=6.5).set_cap_style(CapStyleType.ROUND)
+        ax_left.add(ax)
+        f = make_fragments(cut_x + 0.22, dish.right_edge - 0.35, cy, n=4, width=6.5, color=CORAL, seed=10 + i)
+        frags.add(f)
 
-def paw_assay(*, cut=True):
-    animal = paw((-3.48, -0.33), 1.52)
-    rear = spline([(-5.62, 0.30), (-4.92, 0.30), (-4.04, 0.58), (-3.04, 1.44), (-2.25, 1.78), (-0.76, 1.76)],
-                  NERVE, 27)
-    tracks = [
-        [(-5.68, 0.47), (-4.86, 0.47), (-4.11, 0.73), (-3.08, 1.48)],
-        [(-5.50, 0.13), (-4.70, 0.15), (-3.97, 0.57), (-3.08, 1.48)],
-        [(-5.26, -0.14), (-4.73, -0.13), (-4.00, 0.29), (-3.08, 1.48)],
-    ]
-    nerves = [spline(points, TEAL, 7) for points in tracks]
-    visible = VGroup(*nerves) if not cut else VGroup(
-        *[VGroup(part(path, 0, 0.31, TEAL, 7), part(path, 0.52, 1, TEAL, 7)) for path in nerves[:2]],
-        nerves[2].copy().set_stroke(GREEN, 8))
-    trunk = spline([(-3.08, 1.48), (-2.24, 1.76), (-1.14, 1.76)], TEAL, 8)
-    grid = VGroup(*[Line(pt(-6.12 + i * 0.40, -1.12), pt(-5.80 + i * 0.40, -0.93),
-                         color=GREY, stroke_width=2) for i in range(13)],
-                  Line(pt(-6.10, -1.12), pt(-1.25, -1.12), color=GREY, stroke_width=2.8),
-                  Line(pt(-5.80, -0.93), pt(-0.96, -0.93), color=GREY, stroke_width=2.8))
-    g = VGroup(grid, animal, rear, trunk, visible).shift(DOWN * 0.20)
-    g.animal, g.rear, g.visible, g.nerves = animal, rear, visible, nerves
-    g.trunk = trunk
+    cut_mark = make_cut_mark(cut_x, dish.cy, h=2.25, color=AMBER)
+    sw = make_stopwatch([cut_x, dish.bot_edge - 0.48, 0], radius=0.30, running=False, color=GRAY)
+    sw.angle.set_value(TAU * 0.35)
+    t_lab = T("24 h (one experiment)", size=22, color=GOLD).next_to(sw, RIGHT, buff=0.16)
+
+    g = VGroup(tag, tl, tl_tag, dish, dish_tag, no_cells_tag, somas, ax_left, cut_mark, frags, sw, t_lab)
+    g.badge = badge
+    g.tl = tl
+    g.dish = dish
+    g.no_cells_tag = no_cells_tag
+    g.frags = frags
+    g.sw = sw
+    g.t_lab = t_lab
+    g.cut_x = cut_x
     return g
 
 
-GANGLION_POINTS = [(-0.97, 0.90), (0.73, 0.99), (-1.17, -0.87), (0.63, -0.78), (1.71, 0.04)]
-IDENTITY_COLORS = [PURPLE, ORANGE, BLUE, PURPLE, ORANGE]
-
-
-def ganglion(*, marks=True, cut=True):
-    shell = tissue([
-        (-2.47, 0.17), (-1.95, 1.38), (-0.96, 2.11), (0.49, 2.20),
-        (1.77, 1.64), (2.49, 0.38), (2.49, -0.79), (1.62, -1.86),
-        (0.32, -2.26), (-1.21, -1.90), (-2.33, -0.96),
-    ], TISSUE)
-    left = spline([(-6.03, -0.40), (-5.39, -0.46), (-4.55, -0.45), (-4.36, -0.44)], TEAL, 12)
-    right = spline([(-3.60, -0.43), (-3.01, -0.50), (-2.54, -0.43), (-1.92, -0.25)], TEAL, 12)
-    output = spline([(2.02, -0.17), (3.07, -0.37), (4.38, -0.33), (5.86, 0.10)], NERVE, 25)
-    tiny_paw = paw((-5.68, -0.55), 0.57)
-    cells, dots, rings = VGroup(), VGroup(), VGroup()
-    for (x, y), color in zip(GANGLION_POINTS, IDENTITY_COLORS):
-        tint = interpolate_color(ManimColor(NERVE), ManimColor(color), 0.47) if marks else NERVE
-        cells.add(soma(x, y, 0.62, fill=tint))
-        dots.add(Dot(pt(x, y + 0.055), radius=0.21, color=color).set_z_index(2))
-    for i in (0, 3):
-        x, y = GANGLION_POINTS[i]
-        rings.add(Circle(radius=0.69, stroke_color=GOLD, stroke_width=5).move_to(pt(x, y)))
-    dots.set_opacity(1 if marks else 0.13)
-    stem = spline([(-3.63, -0.43), (-4.42, -0.48), (-5.20, -0.50), (-5.65, -0.45)], GREEN, 13)
-    g = VGroup(tiny_paw, left, right, output, shell, cells, dots)
-    bridge = spline([(-4.38, -0.44), (-3.98, -0.44), (-3.57, -0.43)], TEAL, 12)
-    if not cut:
-        g.add(bridge)
-    g.cells, g.dots, g.rings, g.stem, g.shell, g.bridge = cells, dots, rings, stem, shell, bridge
-    return g
-
-
-def dorsal_horn(*, vglut=False, activated=False):
-    """The same local circuit for the dorsal-horn experiments and their reversal."""
-    section = cord((-2.07, -0.11), 1.31)
-    afferent = spline([(-6.15, 0.94), (-5.63, 1.02), (-4.85, 0.89), (-4.14, 0.57),
-                       (-3.59, 0.48), (-2.41, 0.57), (-1.28, 0.30)], TEAL, 9)
-    receiver = soma(-1.18, 0.26, 0.57, TEAL, NERVE)
-    pv_cell = soma(-2.29, 1.52, 0.50, GREEN if activated else PURPLE, HORN)
-    stop = brake((-1.57, 0.78))
-    pv_link = spline([(-1.89, 1.36), (-1.63, 1.27), (-1.57, 1.19)], PURPLE, 6)
-    if activated:
-        pv_cell[0].set_fill(GREEN, 0.5)
-        stop.set_color(GREEN)
-        pv_link.set_color(GREEN)
-    paw_icon = paw((3.82, 0.93), 0.90)
-    probe = filament(3.10, 0.57, slim=True, height=0.86)
-    g = VGroup(section, afferent, receiver, paw_icon, probe, pv_cell, pv_link, stop)
-    if vglut:
-        g.vglut = boxed_label("VGLUT3", PURPLE, size=28, min_size=28).move_to(pt(-4.82, -2.62))
-        g.add(g.vglut)
-    g.pv, g.link, g.stop, g.afferent, g.receiver = pv_cell, pv_link, stop, afferent, receiver
-    g.animal, g.probe, g.horns = paw_icon, probe, section[1]
-    return g
-
-
-class S01Hook(SpokenScene):
+# =============================================================================
+# s00_g7_hook
+# =============================================================================
+class S00G7Hook(SpokenScene):
     def construct(self):
-        g = overview(limb_gap=True, cord_gap=True)
-        self.add(g, schematic())
-        extension = ValueTracker(0.487)
-        tip = growing(g.nerve, extension, start=0.49)
-        self.at("cut limb nerve", lead=0.6)
-        self.add(tip)
-        self.play(extension.animate.set_value(0.36), run_time=1.56)
-        self.at("spinal axons mostly stall", lead=0.05)
-        stopped = Dot(g.central.point_from_proportion(0.45), color=RED, radius=0.18)
-        self.play(FadeIn(stopped, scale=0.6), run_time=0.55)
-        self.play(g.horns.animate.set_fill("#986475"), run_time=1.57)
-        self.at("light touch", lead=0.60)
-        touch = Circle(radius=0.25, color=YELLOW, stroke_width=5).move_to(pt(-5.61, -1.55))
-        raised = overview(limb_gap=True, cord_gap=True, lift=0.38)
-        resting_wiring = g.wiring.copy()
-        self.play(FadeIn(touch, scale=0.45), Transform(g.animal, raised.animal),
-                  Transform(g.wiring, raised.wiring), run_time=0.45)
-        self.play(FadeOut(touch), g.animal.animate.shift(DOWN * 0.38),
-                  Transform(g.wiring, resting_wiring), run_time=0.35)
-        wave(self, g.nerve, 0.03, 0.97, 2.05, RED)
-        self.at("labs cut or crush", lead=0.25)
-        tip.clear_updaters()
-        self.play(FadeOut(tip), FadeOut(stopped), g.horns.animate.set_fill(HORN), run_time=0.65)
-        self.play(g.limb[0].animate.shift(LEFT * 0.20), g.sheath[0].animate.shift(LEFT * 0.20),
-                  g.cell[0].animate.set_fill("#538590"), run_time=1.55)
-        self.finish()
+        tag = scope_tag("schematic")
+        y = 0.0
+        soma_c = [-4.6, y, 0]
+        target_c = [4.9, y, 0]
 
+        soma = make_soma(soma_c, radius=0.82, color=TEAL)
+        target = make_target(target_c, w=1.45, h=2.2, color=GRAY)
 
-class S02Title(TitleCard):
-    LESSON = "Axotomy and nerve injury models"
-    TITLE = "Cutting a Nerve to Watch Repair and Pain"
+        gap_x = ValueTracker(0.0)  # 0 = intact, 0.55 = broken
+        cut_center = 0.2
 
-    def construct(self):
-        g = overview().scale(0.86, about_point=ORIGIN).shift(DOWN * 0.95).fade(0.62)
-        name = fit_text(self.TITLE, max_w=12.0, size=52, min_size=40, color=TEXT).move_to(pt(0, 2.23))
-        lesson = tag(self.LESSON, (0, 1.51), GOLD, 29)
-        path = g.nerve.copy().scale(0.86, about_point=ORIGIN).shift(DOWN * 0.95)
-        self.add(g)
-        self.play(FadeIn(name, shift=UP * 0.10), FadeIn(lesson), run_time=0.43)
-        wave(self, path, 0.03, 0.98, 1.25, TEAL, 8)
-        self.wait(0.10)
+        ax_left = Line([-3.82, y, 0], [4.18, y, 0], color=TEAL, stroke_width=13).set_cap_style(CapStyleType.ROUND)
+        axon_label = T("axon", size=34, color=TEAL, weight=BOLD).next_to(ax_left, UP, buff=0.42).shift(LEFT * 1.6)
+        cell_label = T("nerve cell", size=28, color=TEAL).next_to(soma, DOWN, buff=0.32)
 
+        x_end_fn = lambda: (4.10 if gap_x.get_value() < 0.05 else cut_center - gap_x.get_value() - 0.14)
+        pulses = make_pulse_stream(-3.75, x_end_fn, y, n_pulses=5, speed=2.6, radius=0.13, color=WHITE)
 
-class S03Axotomy(SpokenScene):
-    def construct(self):
-        g = axon()
-        self.add(g, schematic())
-        whole = g[-1]
-        self.at("cutting an axon")
-        self.play(Circumscribe(part(g.path, 0.46, 0.52, TEAL, 29), color=RED, shape=Circle), run_time=1.02)
-        cut = heading("Axotomy", RED)
-        self.play(FadeIn(cut), run_time=0.50)
-        self.at("severe crush splits", lead=0.6)
-        self.play(ReplacementTransform(whole, VGroup(g.left, g.right)), run_time=0.84)
-        prox = tag("Proximal", (1.75, 1.17), TEAL)
-        dist = tag("Distal", (-3.43, 1.14), TEAL)
-        self.at("the proximal piece", lead=0.23)
-        self.play(FadeIn(prox), Indicate(g.cell[0], color=TEAL, scale_factor=1.05), run_time=1.62)
-        self.at("the distal piece separates")
-        self.play(FadeIn(dist), g.left.animate.shift(LEFT * 0.17), run_time=1.12)
-        phase = heading("Mouse sciatic nerve")
-        self.at("in mouse sciatic")
-        self.play(swap(cut, phase, run_time=0.70), FadeOut(prox), FadeOut(dist), run_time=0.70)
-        progress = ValueTracker(0)
-        timebar = scrubber(progress, "Injury", "1½–2 days")
-        self.play(FadeIn(timebar), run_time=0.57)
-        latent = heading("Latent phase", GOLD)
-        self.at("it looks normal", lead=0.0)
-        self.play(swap(phase, latent, run_time=0.54), run_time=0.54)
-        self.play(progress.animate.set_value(1), run_time=4.20, rate_func=linear)
-        self.at("it breaks apart", lead=0.30)
-        self.play(FadeOut(latent), run_time=0.28)
-        self.play(FadeIn(heading("Distal breakdown", RED), run_time=0.43),
-                  FadeOut(g.left, run_time=0.92),
-                  LaggedStart(*[FadeIn(f, shift=f.get_center()[1] * UP * 0.22)
-                                for f in g.fragments], lag_ratio=0.12, run_time=1.40))
-        self.finish()
+        self.add(tag, soma, ax_left, target, pulses, axon_label, cell_label)
+        self.wait(0.1)
 
-
-class S04RegrowVsStall(SpokenScene):
-    def construct(self):
-        g = axon(broken=True, debris=True)
-        scope = schematic()
-        peripheral = heading("Peripheral nerve", TEAL)
-        progress = ValueTracker(0)
-        timebar = scrubber(progress, "Days", "Weeks")
-        self.add(g, scope, peripheral)
-        self.at("debris clears")
-        self.play(FadeIn(timebar), run_time=0.44)
-        self.play(LaggedStart(*[FadeOut(f, shift=UP * (0.12 + 0.07 * (i % 3))) for i, f in enumerate(g.fragments)],
-                              lag_ratio=0.18),
-                  progress.animate.set_value(1), run_time=2.16)
-        self.at("the proximal tip")
-        growth = ValueTracker(0.539)
-        tip = growing(g.path, growth)
-        self.add(tip)
-        self.play(growth.animate.set_value(0.40), rate_func=linear, run_time=2.17)
-        self.at("human regrowth often", lead=0.55)
-        human = heading("Humans · around 1 mm/day", GREEN)
-        months = scrubber(progress, "Weeks", "Months")
-        self.play(swap(peripheral, human, run_time=0.8), FadeOut(timebar), run_time=0.80)
-        progress.set_value(0)
-        self.play(FadeIn(months), run_time=0.44)
-        self.play(progress.animate.set_value(1), growth.animate.set_value(0.065), rate_func=linear, run_time=3.30)
-        self.at("in the spinal cord", lead=0.25)
-        tip.clear_updaters()
-        central = axon(broken=True, central=True)
-        spinal = heading("Spinal cord", TEAL)
-        self.play(FadeOut(g), FadeOut(tip), FadeOut(months), swap(human, spinal, run_time=0.75),
-                  FadeIn(central), run_time=0.75)
-        self.at("distal axons break")
-        self.play(FadeOut(central.left, scale=0.84),
-                  LaggedStart(*[FadeIn(f, scale=0.40) for f in central.fragments], lag_ratio=0.15),
-                  central[0].animate.set_fill("#61697B"), run_time=2.50)
-        self.at("clearing is slower")
-        self.play(*[FadeOut(central.fragments[i], shift=UP * 0.15) for i in (1, 8)],
-                  *[f.animate.shift(UP * (0.12 if i % 2 else -0.12))
-                    for i, f in enumerate(central.fragments) if i not in (1, 8)],
-                  central[0].animate.set_fill("#485367"), run_time=2.75)
-        self.at("many central axons", lead=0.4)
-        stall = Dot(central.path.point_from_proportion(0.543), color=RED, radius=0.20)
-        self.play(FadeIn(stall, scale=0.4), run_time=0.62)
-        self.play(Indicate(stall, color=RED, scale_factor=1.65),
-                  central.cell[0].animate.set_fill("#617D88"), run_time=1.85)
-        self.at("the fault in the neurons", lead=0.35)
-        neuron = tag("Neuron?", (4.35, -1.86), TEAL)
-        surroundings = tag("Surroundings?", (-2.99, -1.87), GOLD)
-        self.play(FadeIn(neuron), Indicate(central.cell[0], color=TEAL, scale_factor=1.04), run_time=1.16)
-        self.play(FadeIn(surroundings), central[0].animate.set_fill("#56637C"), run_time=2.12)
-        self.at("controlled nerve injury", lead=0.25)
-        closed = overview(limb_gap=True, cord_gap=True, lit=True)
-        self.play(FadeOut(spinal), FadeOut(neuron), FadeOut(surroundings), run_time=0.25)
-        residue = VGroup(*[f for i, f in enumerate(central.fragments) if i not in (1, 8)])
-        self.play(FadeOut(central), FadeOut(residue), FadeOut(stall), FadeIn(closed), run_time=0.6)
-        self.play(Create(part(closed.nerve, 0.38, 0.49, GREEN, 12)), run_time=1.25)
-        wave(self, closed.central, 0.63, 0.99, 1.28, RED)
-        self.finish()
-
-
-class S05SparedNerveInjury(SpokenScene):
-    def construct(self):
-        g = paw_assay(cut=False)
-        cut_view = paw_assay()
-        title = heading("Spared nerve injury", TEAL)
-        wide = overview(limb_gap=True, cord_gap=True, lit=True)
-        self.add(wide, schematic())
-        self.at("for lasting pain", lead=0)
-        self.play(FadeOut(wide, shift=RIGHT * 0.32, scale=0.85), FadeIn(g, shift=LEFT * 0.48, scale=0.72),
-                  run_time=1.42)
-        self.at("labs use spared", lead=0.31)
-        self.play(FadeIn(title), run_time=0.58)
-        self.play(LaggedStart(*[Indicate(n, scale_factor=1.04, color=BLUE) for n in g.nerves],
-                              lag_ratio=0.38), run_time=1.34)
-        self.at("two branches to", lead=0.18)
-        self.play(Indicate(g.nerves[0], color=RED, scale_factor=1.02),
-                  Indicate(g.nerves[1], color=RED, scale_factor=1.02), run_time=1.0)
-        self.at("are cut one", lead=0.42)
-        selected = VGroup(*[part(n, 0.53, 0.65, RED, 15) for n in g.nerves[:2]])
-        self.play(ReplacementTransform(g.visible, cut_view.visible), FadeIn(selected, scale=0.9),
-                  g.animal[0].animate.set_fill("#B87881"), run_time=0.82)
-        spared = tag("Spared", (-1.67, -0.35), GREEN)
-        leader = Line(spared.get_left() + LEFT * 0.14, cut_view.visible[-1].point_from_proportion(0.68),
-                      color=GREEN, stroke_width=3)
-        self.at("one is spared", lead=0.40)
-        self.play(FadeIn(spared), Create(leader), FadeOut(selected, scale=0.3),
-                  g.animal[0].animate.set_fill(PAW), run_time=0.44)
-        first = filament(-4.78, -1.60, height=1.58)
-        second = filament(-4.78, -1.60, slim=False, height=1.58)
-        self.at("calibrated von frei", lead=0.40)
-        vf = heading("Calibrated von Frey filaments", BLUE)
-        self.play(swap(title, vf, run_time=0.69), FadeOut(spared, run_time=0.35),
-                  FadeOut(leader, run_time=0.35), FadeIn(first, shift=UP * 0.45), run_time=0.69)
-        self.play(first.animate.shift(UP * 0.49), g.animal[1].animate.set_fill("#F6A3A2"),
-                  rate_func=there_and_back, run_time=1.55)
-        self.play(ReplacementTransform(first, second), run_time=0.58)
-        self.play(second.animate.shift(UP * 0.49), g.animal[1].animate.set_fill("#F6A3A2"),
-                  rate_func=there_and_back, run_time=1.45)
-        self.at("many labs take")
-        intensity = ValueTracker(0.76)
-        gauge = threshold_dial(intensity)
-        trials = tag("Paw lifts half the time", (3.78, -2.30), size=29)
-        self.play(FadeIn(gauge), run_time=0.70)
-        self.play(second.animate.shift(UP * 0.54), run_time=0.55)
-        self.at("lifting the paw", lead=0.38)
-        # At the threshold, show one lifted and one unlifted touch.
-        moving_paw = (g.animal, g.rear, g.trunk, cut_view.visible)
-        lift = UP * 0.35
-        self.play(*(piece.animate.shift(lift) for piece in (*moving_paw, second)),
-                  rate_func=there_and_back, run_time=1.08)
-        self.play(second.animate.shift(DOWN * 0.54), run_time=0.44)
-        self.play(second.animate.shift(UP * 0.54), rate_func=there_and_back, run_time=1.02)
-        self.play(FadeIn(trials), run_time=0.60)
-        self.at("days later it drops", lead=0.33)
-        days = heading("Days after injury", GOLD)
-        fine = filament(-4.78, -1.60, height=1.58)
-        self.play(swap(vf, days, run_time=0.8), ReplacementTransform(second, fine),
-                  intensity.animate.set_value(0.24), run_time=1.61)
-        self.at("sign of allodynia", lead=0.3)
-        allo = heading("Mechanical allodynia", RED)
-        self.play(swap(days, allo, run_time=0.85), fine.animate.shift(UP * 0.53), run_time=0.85)
-        self.play(*(piece.animate.shift(lift) for piece in (*moving_paw, fine)),
-                  rate_func=there_and_back, run_time=1.12)
-        self.play(fine.animate.shift(DOWN * 0.53), run_time=0.45)
-        self.play(fine.animate.shift(UP * 0.53), rate_func=there_and_back, run_time=1.03)
-        self.finish()
-
-
-def predict_backdrop(*, raised=True):
-    g = circuit_frame(raised=raised, activated=True, brain_view=True)
-    g.brain.set_opacity(0.70)
-    return g
-
-
-def predict_question():
-    return question_card(QUESTION, y=-3.19, size=34, max_w=10.05, left=-6.24).question
-
-
-class S06PredictQuestion(SpokenScene):
-    def construct(self):
-        g = circuit_frame()
-        scope = schematic()
-        self.add(g, scope)
-        self.at("after injury")
-        wave(self, g.nerve, 0.55, 0.98, 1.25, RED,
-             during=(g.cell[0].animate.set_fill("#7B6575"),))
-        self.at("sensory neurons can fire", lead=0.10)
-        wave(self, g.nerve, 0.73, 0.98, 1.06, RED)
-        spontaneous = tag("Spontaneous firing", (0.1, -1.88), RED)
-        self.play(FadeIn(spontaneous), run_time=0.52)
-        wave(self, g.nerve, 0.47, 0.94, 1.25, RED,
-             during=(g.cell[0].animate.set_fill(NERVE),))
-        self.at("in one model", lead=0.08)
-        model = tag("Model", (0.13, -1.88), GOLD)
-        self.play(swap(spontaneous, model, run_time=0.60),
-                  g.horns.animate.set_fill("#9383A4"), run_time=1.65)
-        horn = tag("Dorsal horn", (4.27, 2.85), PURPLE)
-        self.at("the dorsal horn", lead=0.37)
-        self.play(FadeIn(horn), run_time=0.51)
-        self.at("loses inhibition", lead=0.29)
-        self.play(g.stop.animate.set_opacity(0.3), g.horns.animate.set_fill("#795868"), run_time=1.9)
-        self.at("a light touch", lead=0.44)
-        self.play(g.probe.animate.shift(UP * 0.19), FadeOut(horn), run_time=0.37)
-        wave(self, g.nerve, 0.02, 0.99, 1.10)
-        wave(self, g.central, 0.0, 0.99, 0.65, RED)
-        end = predict_backdrop()
-        end.brain.set_opacity(0.39)
-        halfway = overview(spared=True, lift=REFLEX_LIFT / 2)
-        self.play(Transform(g.animal, halfway.animal), Transform(g.wiring, halfway.wiring),
-                  g.probe.animate.shift(UP * 0.07),
-                  Transform(g.reflex, end.reflex), FadeIn(end.brain), run_time=0.65)
-        self.at("pause and think", lead=0.23)
-        self.play(FadeOut(model), FadeIn(predict_question()),
-                  g.animal[0].animate.set_fill("#BE8790"), run_time=0.75)
-        self.play(Transform(g.animal, end.animal), Transform(g.wiring, end.wiring),
-                  Transform(g.probe, end.probe),
-                  end.brain.animate.set_opacity(0.70), rate_func=lambda t: t**1.7,
-                  run_time=self.narration_s + 0.38 - self.elapsed())
-        self.finish()
-
-
-class S07PredictPause(NarratedScene):
-    def construct(self):
-        self.add(predict_backdrop(), schematic(), predict_question())
-        self.wait(self.narration_s)
-
-
-class S08ControlsLimits(SpokenScene):
-    def construct(self):
-        g = predict_backdrop()
-        resting = predict_backdrop(raised=False)
-        raised_wiring = g.wiring.copy()
-        self.add(g, schematic())
-        self.at("a rat cannot", lead=0)
-        self.play(Transform(g.animal, resting.animal), Transform(g.wiring, resting.wiring),
-                  Transform(g.probe, resting.probe), run_time=0.63)
-        self.at("a paw lift is", lead=0.45)
-        self.play(g.animal.animate.shift(UP * REFLEX_LIFT), Transform(g.wiring, raised_wiring),
-                  g.probe.animate.shift(UP * REFLEX_LIFT), run_time=0.85)
-        stand = tag("Withdrawal reflex", (-3.77, -2.60), YELLOW)
-        self.play(FadeIn(stand), run_time=0.55)
-        self.at("separate brain circuits", lead=0.25)
-        self.play(g.brain.animate.set_opacity(1).set_fill("#9D7DA9"), run_time=1.09)
-        unpleasant = tag("Unpleasantness", (0.98, 3.11), PURPLE, size=29)
-        leader = Line(unpleasant.get_right() + RIGHT * 0.13, pt(2.89, 3.11),
-                      color=PURPLE, stroke_width=3)
-        self.play(FadeIn(unpleasant), Create(leader), run_time=0.54)
-        self.at("and spontaneous pain", lead=0.24)
-        unknown = tag("?", (-2.43, 1.18), RED, size=44)
-        self.play(FadeIn(unknown), run_time=0.55)
-        wave(self, g.nerve, 0.55, 0.88, 1.95, RED,
-             during=(g.cell[0].animate.set_fill("#6B535F"),))
-        self.at("recovery over time", lead=0.55)
-        ganglia = ganglion(marks=False)
-        survival = heading("Which injured neurons survived?", GOLD)
-        self.play(FadeOut(stand), FadeOut(unknown), FadeOut(unpleasant), FadeOut(leader), run_time=0.27)
-        self.play(FadeOut(g), FadeIn(ganglia), run_time=0.66)
-        self.play(FadeIn(survival), run_time=0.62)
-        i = 2
-        self.play(FadeOut(ganglia.cells[i], scale=0.62), FadeOut(ganglia.dots[i]), run_time=1.05)
-        self.at("labs trace injured", lead=0.35)
-        tracing = heading("Trace injured cells", GOLD)
-        self.play(swap(survival, tracing, run_time=0.65), run_time=0.65)
-        self.play(LaggedStart(*[Create(r) for r in ganglia.rings], lag_ratio=0.34),
-                  *[ganglia.cells[i][0].animate.set_fill("#827249") for i in (0, 3)], run_time=1.70)
-        self.at("differ with sex", lead=0.65)
-        limits = heading("Sex and injury type")
-        junction = pt(3.26, -0.38)
-        routes = VGroup(
-            Arrow(junction, pt(5.45, 0.87), buff=0, color=TEAL, stroke_width=5),
-            Arrow(junction, pt(5.45, -1.50), buff=0, color=TEAL, stroke_width=5),
+        # On "When it breaks", open an AMBER gap near center
+        self.at("when it breaks")
+        left_seg = Line([-3.82, y, 0], [cut_center - 0.55, y, 0], color=TEAL, stroke_width=13).set_cap_style(CapStyleType.ROUND)
+        right_seg = Line([cut_center + 0.55, y, 0], [4.18, y, 0], color=TEAL, stroke_width=13).set_cap_style(CapStyleType.ROUND)
+        cut_mark = make_cut_mark(cut_center, y, h=1.25, color=AMBER)
+        gap_edges = VGroup(
+            Line([cut_center - 0.55, y - 0.22, 0], [cut_center - 0.55, y + 0.22, 0], color=AMBER, stroke_width=4),
+            Line([cut_center + 0.55, y - 0.22, 0], [cut_center + 0.55, y + 0.22, 0], color=AMBER, stroke_width=4),
         )
-        self.play(swap(tracing, limits, run_time=0.75), run_time=0.75)
-        self.play(LaggedStart(*[GrowArrow(route) for route in routes], lag_ratio=0.27),
-                  ganglia.shell.animate.set_fill("#536676"), run_time=1.32)
-        self.at("injury mechanisms may", lead=0.20)
-        disease = heading("Disease may differ")
-        uncertain_route = DashedVMobject(spline([(3.26, -0.38), (4.09, 0.32),
-                                                (4.80, 0.92), (5.58, 1.02)], GOLD, 5), num_dashes=8)
-        uncertain_end = tag("?", (5.95, 1.02), GOLD, size=36)
-        self.play(swap(limits, disease, run_time=0.85), routes.animate.set_opacity(0.32), run_time=0.85)
-        self.play(Create(uncertain_route), ganglia.shell.animate.set_fill(TISSUE), run_time=0.88)
-        self.play(FadeIn(uncertain_end), run_time=0.42)
+        gap_x.set_value(0.55)
+        self.play(
+            ReplacementTransform(ax_left, VGroup(left_seg, right_seg)),
+            FadeIn(cut_mark, scale=0.8),
+            FadeIn(gap_edges),
+            run_time=0.55,
+        )
+
+        # On "how can scientists watch what follows", pop a '?' chip above the gap
+        self.at("how can scientists watch what follows")
+        q_chip = chip("?", color=AMBER, size=44, pad=0.26, fill_opacity=0.22).move_to([cut_center, y + 1.45, 0])
+        self.play(FadeIn(q_chip, scale=0.75), run_time=0.4)
+
         self.finish()
 
 
-class S09UnlockedReprogramming(SpokenScene):
+# =============================================================================
+# s01_title
+# =============================================================================
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "Axotomy and Nerve Injury, From Snipped Cable to Controls"
+
+
+# =============================================================================
+# s02_g7_analogy
+# =============================================================================
+class S02G7Analogy(SpokenScene):
     def construct(self):
-        g = ganglion(cut=False)
-        self.add(g, schematic())
-        attribution = heading("Renthal and colleagues, 2020", GOLD)
-        self.at("first in 2020")
-        self.play(FadeIn(attribution), g.shell.animate.set_fill("#4F6473"), run_time=1.18)
-        self.at("colleagues cut or", lead=0.38)
-        marker = Line(pt(-3.98, -0.78), pt(-3.98, -0.11), stroke_color=RED, stroke_width=7)
-        self.play(Create(marker), FadeOut(g.bridge), run_time=0.56)
-        self.play(FadeOut(marker), g.shell.animate.set_fill(TISSUE), run_time=1.56)
-        self.at("then sequenced single", lead=0.3)
-        nuclei = VGroup(*[Circle(radius=0.33, color=BLUE, stroke_width=3, fill_color=BLUE, fill_opacity=0.51).move_to(c[1]).set_z_index(3) for c in g.cells])
-        self.play(LaggedStart(*[Create(r) for r in nuclei], lag_ratio=0.26), run_time=1.32)
-        drg = heading("Sensory ganglion (DRG)", TEAL)
-        self.at("from sensory ganglia", lead=0.22)
-        self.play(swap(attribution, drg, run_time=0.65), run_time=0.65)
-        self.play(FadeOut(nuclei), run_time=0.75)
-        self.at("injuries suppressed", lead=0.22)
-        types = tag("Subtype markers", (4.42, 1.29), PURPLE)
-        self.play(FadeIn(types), run_time=0.55)
-        suppression = [AnimationGroup(dot.animate.set_opacity(0.13), cell[0].animate.set_fill(NERVE))
-                       for dot, cell in zip(g.dots, g.cells)]
-        self.play(LaggedStart(*suppression, lag_ratio=0.22), run_time=2.54)
-        self.at("was required for full", lead=1.0)
-        atf = boxed_label("Atf3", PURPLE, size=33, min_size=28).move_to(pt(4.45, 1.29))
-        self.play(swap(types, atf, run_time=0.70), run_time=0.70)
-        self.play(Indicate(atf, color=PURPLE, scale_factor=1.13),
-                  g.shell.animate.set_fill("#4F4B67"), run_time=1.85)
+        badge = level_badge(0)
+        tag = scope_tag("schematic")
+        y = -0.35
+        cut_x = 0.2
+
+        soma = make_soma([-4.6, y, 0], radius=0.74, color=TEAL)
+        target = make_target([4.95, y, 0], w=1.35, h=2.0, color=GRAY)
+        axon = Line([-3.90, y, 0], [4.28, y, 0], color=TEAL, stroke_width=12).set_cap_style(CapStyleType.ROUND)
+        is_cut = ValueTracker(0.0)
+        x_end_fn = lambda: (4.18 if is_cut.get_value() < 0.5 else cut_x - 0.65)
+        pulses = make_pulse_stream(-3.80, x_end_fn, y, n_pulses=4, speed=2.2, radius=0.12, color=WHITE)
+
+        self.add(badge, tag, soma, axon, target, pulses)
+
+        # On "cutting an axon": AMBER cut slices the fiber, label "axotomy"
+        self.at("cutting an axon")
+        left_seg = Line([-3.90, y, 0], [cut_x - 0.55, y, 0], color=TEAL, stroke_width=12).set_cap_style(CapStyleType.ROUND)
+        right_seg = Line([cut_x + 0.55, y, 0], [4.28, y, 0], color=TEAL, stroke_width=12).set_cap_style(CapStyleType.ROUND)
+        cut_mark = make_cut_mark(cut_x, y, h=1.15, color=AMBER)
+        axo_lab = T("axotomy", size=32, color=AMBER, weight=BOLD).move_to([cut_x, y - 1.15, 0])
+        is_cut.set_value(1.0)
+        self.play(
+            ReplacementTransform(axon, VGroup(left_seg, right_seg)),
+            FadeIn(cut_mark),
+            FadeIn(axo_lab, shift=UP * 0.12),
+            run_time=0.6,
+        )
+
+        # On "snipping a cable": brief plain GRAY cable outline overlays fiber at cut, then fades
+        self.at("snipping a cable")
+        cable_l = RoundedRectangle(corner_radius=0.12, width=2.2, height=0.52,
+                                   stroke_color=GRAY, stroke_width=3.5, fill_opacity=0).move_to([cut_x - 1.65, y, 0])
+        cable_r = RoundedRectangle(corner_radius=0.12, width=2.2, height=0.52,
+                                   stroke_color=GRAY, stroke_width=3.5, fill_opacity=0).move_to([cut_x + 1.65, y, 0])
+        cable = VGroup(cable_l, cable_r)
+        self.play(FadeIn(cable), run_time=0.45)
+
+        # On "starting a stopwatch": stopwatch icon appears above gap and starts sweeping
+        self.at("starting a stopwatch")
+        sw = make_stopwatch([cut_x, y + 1.55, 0], radius=0.56, running=True, speed=1.9, color=GRAY)
+        self.play(FadeIn(sw, scale=0.8), FadeOut(cable), run_time=0.55)
+
+        # On "looks whole for a while": keep detached piece smooth TEAL while stopwatch sweeps
+        self.at("looks whole for a while")
+        whole_lab = T("looks whole", size=28, color=TEAL).move_to([2.45, y + 0.72, 0])
+        self.play(FadeIn(whole_lab, shift=UP * 0.1), run_time=0.45)
+
+        # On "then breaks apart": detached piece turns CORAL and separates into fragments
+        self.at("then breaks apart")
+        frags = make_fragments(cut_x + 0.55, 4.25, y, n=6, width=12, color=CORAL, seed=7)
+        frag_lab = T("breaks apart", size=28, color=CORAL).move_to([2.45, y + 0.72, 0])
+        self.play(
+            ReplacementTransform(right_seg, frags),
+            swap(whole_lab, frag_lab, run_time=0.6),
+            run_time=0.75,
+        )
+
+        # On "may grow back": attached left tip extends short GREEN segment labeled "may grow"
+        self.at("may grow back")
+        grow_tip = Line([cut_x - 0.55, y, 0], [cut_x - 0.18, y, 0],
+                        color=GREEN, stroke_width=12).set_cap_style(CapStyleType.ROUND)
+        grow_lab = T("may grow", size=28, color=GREEN, weight=BOLD).move_to([-1.1, y + 0.78, 0])
+        self.play(Create(grow_tip), FadeIn(grow_lab, shift=UP * 0.1), run_time=0.65)
+
         self.finish()
 
 
-class S09bIdentityReturns(SpokenScene):
+# =============================================================================
+# s03_hs_injury_types
+# =============================================================================
+class S03HsInjuryTypes(SpokenScene):
     def construct(self):
-        g = ganglion(marks=False)
-        g.shell.set_fill("#4F4B67")
-        self.add(g, schematic())
-        self.at("identity re")
-        identity = heading("Subtype identity returns", PURPLE)
-        self.play(FadeIn(identity), run_time=0.55)
-        progress = ValueTracker(0.001)
-        fiber = always_redraw(lambda: VGroup(part(g.stem, 0, progress.get_value(), GREEN, 13),
-                                              Dot(g.stem.point_from_proportion(progress.get_value()),
-                                                  radius=0.13, color=GREEN)))
-        self.add(fiber)
-        recovery = [AnimationGroup(dot.animate.set_opacity(1),
-                                   cell[0].animate.set_fill(interpolate_color(ManimColor(NERVE), ManimColor(color), 0.47)))
-                    for dot, cell, color in zip(g.dots, g.cells, IDENTITY_COLORS)]
-        self.play(LaggedStart(*recovery, lag_ratio=0.21), g.shell.animate.set_fill(TISSUE),
-                  progress.animate.set_value(0.88), run_time=2.88, rate_func=linear)
-        self.at("with regrowth", lead=-0.20)
-        assoc = heading("Associated with regrowth", GREEN)
-        self.play(swap(identity, assoc, run_time=0.70), run_time=0.70)
-        self.at("reporter's share held", lead=1.12)
-        share = tag("Atf3 reporter share", (4.45, 1.76), GOLD, size=29)
-        bar = RoundedRectangle(width=2.91, height=0.38, corner_radius=0.12,
-                               stroke_width=2.5, stroke_color=GOLD).move_to(pt(4.45, 0.91))
-        fill = RoundedRectangle(width=1.26, height=0.23, corner_radius=0.075,
-                                stroke_width=0, fill_color=GOLD, fill_opacity=1).move_to(pt(3.74, 0.91))
-        self.play(FadeIn(share), FadeIn(bar), FadeIn(fill), FadeIn(g.rings), run_time=0.7)
-        self.at("from one week", lead=0.42)
-        week = tag("1 week", (4.45, -1.12), size=29)
-        months = tag("2 months", (4.45, -1.12), size=29)
-        self.play(FadeIn(week), run_time=0.62)
-        self.at("to two months", lead=0.16)
-        self.play(swap(week, months, run_time=0.69), Indicate(g.rings, color=GOLD, scale_factor=1.045),
-                  run_time=1.42)
-        self.at("against selective death", lead=0.1)
-        finding = heading("Evidence against selective death", GOLD)
-        self.play(swap(assoc, finding, run_time=0.75), run_time=0.75)
+        badge = level_badge(0)
+        tag = scope_tag("schematic")
+
+        # Build clean cut right at t=0 so the frame is never empty during Hex's hop
+        y = -0.35
+        cut_x = 0.0
+        cut_soma = make_soma([-4.6, y, 0], radius=0.66, color=TEAL)
+        cut_l = Line([-3.96, y, 0], [cut_x - 0.55, y, 0], color=TEAL, stroke_width=12).set_cap_style(CapStyleType.ROUND)
+        cut_r = Line([cut_x + 0.55, y, 0], [4.6, y, 0], color=TEAL, stroke_width=12).set_cap_style(CapStyleType.ROUND)
+        cut_mark = make_cut_mark(cut_x, y, h=1.25, color=AMBER)
+        cut_lab = T("cut", size=38, color=AMBER, weight=BOLD).move_to([0.0, y + 1.35, 0])
+        cut_pulses = make_pulse_stream(-3.88, lambda: cut_x - 0.65, y, n_pulses=4, speed=2.2, radius=0.11, color=WHITE)
+        cut_group = VGroup(cut_soma, cut_l, cut_r, cut_mark, cut_pulses)
+
+        self.add(badge, tag, cut_group)
+
+        # TASK.md cue: Hex hops from Grade 7 to High school on "researchers match the"
+        self.at("researchers match the")
+        hop_badge(self, badge, 0, 1)
+
+        # --- Comparison 1: Clean cut label ---
+        self.at("clean cut")
+        self.play(FadeIn(cut_lab, shift=UP * 0.1), run_time=0.45)
+
+        # --- Comparison 2: Severe crush ---
+        self.at("severe crush")
+        cut_pulses.clear_updaters()
+        tube_w, tube_h = 8.4, 1.45
+        tube = RoundedRectangle(corner_radius=0.28, width=tube_w, height=tube_h,
+                                stroke_color=GRAY, stroke_width=4,
+                                fill_color=GRAY, fill_opacity=0.12).move_to([0.2, y, 0])
+        crush_ax_l = VGroup(*[
+            Line([-3.85, y + dy, 0], [-0.45, y + dy, 0], color=TEAL, stroke_width=7).set_cap_style(CapStyleType.ROUND)
+            for dy in (-0.34, 0.0, 0.34)
+        ])
+        crush_ax_r = VGroup(*[
+            Line([0.85, y + dy, 0], [4.25, y + dy, 0], color=TEAL, stroke_width=7).set_cap_style(CapStyleType.ROUND)
+            for dy in (-0.34, 0.0, 0.34)
+        ])
+        clamp_top = Rectangle(width=0.95, height=0.55, stroke_color=AMBER, stroke_width=3,
+                              fill_color=AMBER, fill_opacity=0.35).move_to([0.2, y + 1.25, 0])
+        clamp_bot = Rectangle(width=0.95, height=0.55, stroke_color=AMBER, stroke_width=3,
+                              fill_color=AMBER, fill_opacity=0.35).move_to([0.2, y - 1.25, 0])
+        crush_lab = T("crush", size=38, color=AMBER, weight=BOLD).move_to([0.2, y + 2.05, 0])
+        crush_soma = make_soma([-4.6, y, 0], radius=0.66, color=TEAL)
+        self.play(
+            FadeOut(cut_group),
+            FadeOut(cut_lab),
+            FadeIn(VGroup(crush_soma, tube, crush_ax_l, crush_ax_r, clamp_top, clamp_bot, crush_lab)),
+            run_time=0.55,
+        )
+
+        # Clamp pinches in and breaks axons inside while GRAY tube stays continuous
+        self.play(
+            clamp_top.animate.move_to([0.2, y + 0.78, 0]),
+            clamp_bot.animate.move_to([0.2, y - 0.78, 0]),
+            run_time=0.45,
+        )
+        green_tip = Line([-0.45, y, 0], [0.28, y, 0], color=GREEN, stroke_width=7.5).set_cap_style(CapStyleType.ROUND)
+        may_grow_lab = T("may grow", size=28, color=GREEN, weight=BOLD).move_to([1.5, y - 1.35, 0])
+        crush_frags = VGroup(*[
+            make_fragments(0.85, 4.2, y + dy, n=5, width=7, color=CORAL, seed=20 + i)
+            for i, dy in enumerate((-0.34, 0.0, 0.34))
+        ])
+        self.play(
+            ReplacementTransform(crush_ax_r, crush_frags),
+            Create(green_tip),
+            FadeIn(may_grow_lab, shift=UP * 0.1),
+            run_time=0.65,
+        )
+        crush_all = VGroup(crush_soma, tube, crush_ax_l, crush_frags, clamp_top, clamp_bot,
+                           green_tip, may_grow_lab, crush_lab)
+
+        # --- Comparison 3: Spared nerve injury ---
+        self.at("spared nerve injury")
+        # Trunk at left splitting into 3 GRAY branches holding separate TEAL axons
+        trunk_box = RoundedRectangle(corner_radius=0.2, width=3.4, height=1.25,
+                                     stroke_color=GRAY, stroke_width=3.5,
+                                     fill_color=GRAY, fill_opacity=0.12).move_to([-3.2, -0.35, 0])
+        branch_ys = [1.05, -0.35, -1.75]
+        branches_bg = VGroup()
+        trunk_axons = VGroup()
+        branch_axons_l = VGroup()
+        branch_axons_r = VGroup()
+        for i, by in enumerate(branch_ys):
+            # Angled connector inside trunk -> branch
+            p_start = np.array([-4.7, -0.35 + (1 - i) * 0.28, 0])
+            p_fork = np.array([-1.6, -0.35 + (1 - i) * 0.28, 0])
+            p_mid = np.array([0.0, by, 0])
+            p_end = np.array([4.6, by, 0])
+            sheath = VMobject(stroke_color=GRAY, stroke_width=24, stroke_opacity=0.25)
+            sheath.set_points_as_corners([p_fork, p_mid, p_end])
+            sheath.set_cap_style(CapStyleType.ROUND)
+            branches_bg.add(sheath)
+            # Separate TEAL axon
+            ta = VMobject(stroke_color=TEAL, stroke_width=8)
+            ta.set_points_as_corners([p_start, p_fork, p_mid, [1.2, by, 0]])
+            ta.set_cap_style(CapStyleType.ROUND)
+            trunk_axons.add(ta)
+            ba_r = Line([1.8, by, 0], [4.55, by, 0], color=TEAL, stroke_width=8).set_cap_style(CapStyleType.ROUND)
+            ba_l = Line([1.2, by, 0], [1.8, by, 0], color=TEAL, stroke_width=8).set_cap_style(CapStyleType.ROUND)
+            branch_axons_l.add(ba_l)
+            branch_axons_r.add(ba_r)
+
+        sni_lab = T("spared nerve injury", size=32, color=TEXT, weight=BOLD).move_to([1.6, 2.35, 0])
+        self.play(
+            FadeOut(crush_all),
+            FadeIn(VGroup(trunk_box, branches_bg, trunk_axons, branch_axons_l, branch_axons_r, sni_lab)),
+            run_time=0.6,
+        )
+
+        # On "cuts two of three": AMBER cuts sever top 2 branches; bottom branch stays spared with WHITE pulses
+        self.at("cuts two of three")
+        cut1 = make_cut_mark(1.5, branch_ys[0], h=0.85, color=AMBER)
+        cut2 = make_cut_mark(1.5, branch_ys[1], h=0.85, color=AMBER)
+        f0 = make_fragments(1.9, 4.55, branch_ys[0], n=5, width=8, color=CORAL, seed=31)
+        f1 = make_fragments(1.9, 4.55, branch_ys[1], n=5, width=8, color=CORAL, seed=32)
+        spared_lab = T("spared branch", size=28, color=TEAL, weight=BOLD).move_to([2.85, branch_ys[2] - 0.62, 0])
+        spared_pulses = make_pulse_stream(0.05, lambda: 4.45, branch_ys[2], n_pulses=4, speed=2.4, radius=0.10, color=WHITE)
+        self.play(
+            FadeOut(branch_axons_l[0]), FadeOut(branch_axons_l[1]),
+            ReplacementTransform(branch_axons_r[0], f0),
+            ReplacementTransform(branch_axons_r[1], f1),
+            FadeIn(cut1), FadeIn(cut2),
+            FadeIn(spared_lab, shift=UP * 0.08),
+            FadeIn(spared_pulses),
+            run_time=0.65,
+        )
+
         self.finish()
 
 
-class S10UnlockedPain(SpokenScene):
+# =============================================================================
+# s04_hs_setting
+# =============================================================================
+class S04HsSetting(SpokenScene):
     def construct(self):
-        g = dorsal_horn(vglut=True)
-        intensity = ValueTracker(0.26)
-        gauge = threshold_dial(intensity, centre=(4.35, -1.87), radius=1.42)
-        credit = heading(CREDIT_P, GOLD)
-        self.add(g, schematic())
-        self.at("in 2015 pears")
-        self.play(FadeIn(credit), g.horns.animate.set_fill("#8E7FA3"), run_time=1.59)
-        self.at("colleagues deleted vglut3", lead=0.0)
-        self.play(Indicate(g.receiver, color=PURPLE, scale_factor=1.07), run_time=0.57)
-        self.play(FadeOut(g.vglut, shift=DOWN * 0.20), g.horns.animate.set_fill(HORN), run_time=1.39)
-        horn = tag("Dorsal horn", (-4.82, -2.62), PURPLE)
-        self.at("mouse dorsal horn", lead=0.2)
-        self.play(FadeIn(horn), run_time=0.67)
-        self.at("withdrawal thresholds rose", lead=0.46)
-        self.play(FadeIn(gauge), run_time=0.57)
-        self.play(intensity.animate.set_value(0.71), run_time=2.22, rate_func=linear)
-        self.at("stronger touch was needed", lead=0.3)
-        thick = filament(3.10, 0.57, slim=False, height=0.86)
-        self.play(ReplacementTransform(g.probe, thick), run_time=0.55)
-        self.play(thick.animate.shift(UP * 0.26), g.animal.animate.shift(UP * 0.21),
-                  rate_func=there_and_back, run_time=1.42)
-        self.at("also in 2015", lead=0.32)
-        next_credit = heading(CREDIT_J, GOLD)
-        males = tag("Male mice", (-4.82, -2.62), TEXT)
-        self.play(swap(credit, next_credit, run_time=0.79), swap(horn, males, run_time=0.79),
-                  FadeOut(gauge), FadeOut(thick), run_time=0.79)
-        pv_name = tag("Parvalbumin\nneuron", (-5.16, 2.42), PURPLE, size=29)
-        self.play(FadeIn(pv_name), run_time=0.69)
-        self.at("removed spinal parvalbumin", lead=0.13)
-        self.play(FadeOut(g.pv, scale=0.32), FadeOut(g.link), g.stop.animate.set_opacity(0.58),
-                  g.horns.animate.set_fill("#8E7189"), run_time=2.18)
-        self.play(FadeOut(pv_name), run_time=0.46)
-        self.at("caused mechanical allodynia", lead=0.35)
-        thin = filament(3.10, 0.57, slim=True, height=0.86)
-        allo = tag("Mechanical allodynia", (3.80, -1.83), RED, size=29)
-        self.play(FadeIn(thin), FadeIn(allo), run_time=0.64)
-        self.play(thin.animate.shift(UP * 0.50), g.animal.animate.shift(UP * 0.50),
-                  rate_func=there_and_back, run_time=1.26)
-        self.at("lifting inhibition on", lead=0.27)
-        self.play(FadeOut(g.stop, shift=UP * 0.27), run_time=0.78)
-        pkc = tag("PKC-gamma interneuron", (-1.23, -2.92), PURPLE, size=28)
-        self.play(FadeIn(pkc), run_time=0.61)
-        wave(self, g.afferent, 0.06, 1.0, 1.74, RED,
-             during=(g.horns.animate.set_fill("#965E70"),))
-        self.play(g.receiver[0].animate.set_stroke(RED, 3).set_fill("#955451"), run_time=0.45)
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        y = -0.35
+        cut_x = 0.25
+
+        soma = make_soma([-4.6, y, 0], radius=0.66, color=TEAL)
+        ax_l = Line([-3.96, y, 0], [cut_x - 0.45, y, 0], color=TEAL, stroke_width=11).set_cap_style(CapStyleType.ROUND)
+        ax_r = Line([cut_x + 0.45, y, 0], [4.55, y, 0], color=TEAL, stroke_width=11).set_cap_style(CapStyleType.ROUND)
+        cut_mark = make_cut_mark(cut_x, y, h=1.15, color=AMBER)
+        pulses = make_pulse_stream(-3.88, lambda: cut_x - 0.55, y, n_pulses=4, speed=2.1, radius=0.11, color=WHITE)
+
+        living_group = VGroup(soma, ax_l, ax_r, cut_mark, pulses)
+        self.add(badge, tag, living_group)
+
+        # On "surrounding cells": PURPLE cells appear along the cut TEAL fiber
+        self.at("surrounding cells")
+        p_cells = make_purple_cells([-2.8, -1.35, 1.55, 3.05], y)
+        p_lab = T("surrounding cells", size=28, color=PURPLE, weight=BOLD).move_to([1.2, y + 1.28, 0])
+        self.play(FadeIn(p_cells, shift=UP * 0.08), FadeIn(p_lab), run_time=0.6)
+
+        # On "living animals": label "living nerve"
+        self.at("living animals")
+        living_lab = T("living nerve", size=34, color=TEXT, weight=BOLD).move_to([1.2, 2.25, 0])
+        self.play(FadeIn(living_lab, shift=UP * 0.1), run_time=0.45)
+
+        # On "divided dish": transform into GRAY divided dish with narrow channels
+        self.at("divided dish")
+        pulses.clear_updaters()
+        dish = make_divided_dish(cx=0.0, cy=-0.45, w=10.2, h=3.45, n_ch=3, wall_w=1.35)
+        dish_lab = T("divided dish", size=34, color=GRAY, weight=BOLD).move_to([1.2, 2.25, 0])
+        d_somas = VGroup(*[
+            make_soma([dish.left_edge + 1.15, cy, 0], radius=0.28, color=TEAL, dendrite_scale=0.36)
+            for cy in dish.ch_ys
+        ])
+        self.play(
+            FadeOut(VGroup(soma, ax_l, ax_r, cut_mark, pulses, p_cells, p_lab)),
+            swap(living_lab, dish_lab, run_time=0.5),
+            FadeIn(dish),
+            FadeIn(d_somas),
+            run_time=0.65,
+        )
+
+        # On "narrow channels": bare TEAL axons thread through channels into empty right chamber
+        self.at("narrow channels")
+        d_axons = VGroup(*[
+            Line([dish.left_edge + 1.35, cy, 0], [dish.right_edge - 0.35, cy, 0],
+                 color=TEAL, stroke_width=6.5).set_cap_style(CapStyleType.ROUND)
+            for cy in dish.ch_ys
+        ])
+        is_cut = ValueTracker(0.0)
+        cut_x_dish = 2.25
+        dish_pulses = VGroup(*[
+            make_pulse_stream(dish.left_edge + 1.40,
+                              lambda: (dish.right_edge - 0.45 if is_cut.get_value() < 0.5 else cut_x_dish - 0.25),
+                              cy, n_pulses=3, speed=1.9, radius=0.08, color=WHITE)
+            for cy in dish.ch_ys
+        ])
+        ch_lab = T("bare axons", size=26, color=TEAL).move_to([3.70, dish.top_edge + 0.28, 0])
+        self.play(Create(d_axons), FadeIn(ch_lab), run_time=0.9)
+        self.add(dish_pulses)
+
+        # On "cut them away": AMBER cut slices axons in the right chamber
+        self.at("cut them away")
+        dish_cut = make_cut_mark(cut_x_dish, dish.cy, h=2.40, color=AMBER)
+        cut_r_segs = VGroup(*[
+            Line([cut_x_dish + 0.26, cy, 0], [dish.right_edge - 0.35, cy, 0],
+                 color=TEAL, stroke_width=6.5).set_cap_style(CapStyleType.ROUND)
+            for cy in dish.ch_ys
+        ])
+        cut_l_segs = VGroup(*[
+            Line([dish.left_edge + 1.35, cy, 0], [cut_x_dish - 0.20, cy, 0],
+                 color=TEAL, stroke_width=6.5).set_cap_style(CapStyleType.ROUND)
+            for cy in dish.ch_ys
+        ])
+        is_cut.set_value(1.0)
+        self.play(
+            ReplacementTransform(d_axons, VGroup(cut_l_segs, cut_r_segs)),
+            FadeIn(dish_cut),
+            run_time=0.55,
+        )
+
         self.finish()
 
 
-class S11Closing(SpokenScene):
+# =============================================================================
+# s05_hs_uses
+# =============================================================================
+class S05HsUses(SpokenScene):
     def construct(self):
-        g = dorsal_horn()
-        activated = dorsal_horn(activated=True)
-        intensity = ValueTracker(0.22)
-        gauge = threshold_dial(intensity, centre=(4.35, -1.87), radius=1.42)
-        credit = heading(CREDIT_J, GOLD)
-        males = tag("Male mice", (-4.82, -2.62))
-        active = tag("Activated", (-5.05, 2.34), GREEN)
-        scope = schematic()
-        self.add(g, credit, males, gauge, scope)
-        self.at("activating parvalbumin")
-        self.play(Transform(g.pv, activated.pv), Transform(g.link, activated.link),
-                  Transform(g.stop, activated.stop), run_time=1.18)
-        self.play(FadeIn(active), run_time=0.55)
-        self.at("neurons eased", lead=0.04)
-        self.play(intensity.animate.set_value(0.58), g.horns.animate.set_fill("#6B837C"),
-                  rate_func=linear, run_time=3.25)
-        self.at("whether an axon regrows", lead=0.54)
-        whole = overview(spared=True, limb_gap=True, cord_gap=True)
-        probe = filament(-5.82, -1.60, height=1.15)
-        whole.add(probe)
-        tracer = Circle(radius=0.95, color=GOLD, stroke_width=5).move_to(whole.cell)
-        self.play(FadeOut(credit), FadeOut(males), FadeOut(gauge), FadeOut(active), run_time=0.26)
-        self.play(FadeOut(g), FadeIn(whole), run_time=0.62)
-        extension = ValueTracker(0.489)
-        tip = growing(whole.nerve, extension, start=0.49)
-        self.add(tip)
-        self.play(extension.animate.set_value(0.35), run_time=1.32)
-        self.at("stalls or rewires", lead=0.05)
-        stall = Dot(whole.central.point_from_proportion(0.45), color=RED, radius=0.15)
-        self.play(FadeIn(stall), run_time=0.55)
-        self.play(FadeOut(stall), probe.animate.shift(UP * 0.20), run_time=0.56)
-        raised = overview(spared=True, limb_gap=True, cord_gap=True, lift=0.33)
-        wave(self, whole.nerve, 0.06, 0.99, 1.15, RED,
-             during=(Transform(whole.animal, raised.animal), Transform(whole.wiring, raised.wiring),
-                     probe.animate.shift(UP * 0.22)))
-        self.at("a controlled break", lead=0.28)
-        self.play(Create(tracer), whole.cell[0].animate.set_fill("#927A4C"), run_time=1.12)
-        wave(self, whole.central, 0.03, 0.43, 1.07, RED,
-             during=(whole.horns.animate.set_fill("#9B6880"),))
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        self.add(badge, tag)
+
+        row_y = -0.15
+        xs = [-4.1, 0.0, 4.1]
+
+        # 1. Regeneration biologist: culture dish with growing GREEN fiber
+        self.at("regeneration biologists")
+        d1 = Circle(radius=0.82, stroke_color=GRAY, stroke_width=4,
+                    fill_color=GRAY, fill_opacity=0.10).move_to([xs[0], row_y, 0])
+        soma1 = make_soma([xs[0] - 0.26, row_y, 0], radius=0.17, color=TEAL, dendrite_scale=0.22)
+        fiber_len = ValueTracker(0.12)
+        g_fiber = always_redraw(lambda: Line(
+            [xs[0] - 0.09, row_y, 0],
+            [xs[0] - 0.09 + fiber_len.get_value(), row_y, 0],
+            color=GREEN, stroke_width=6.5,
+        ).set_cap_style(CapStyleType.ROUND))
+        lab1 = T("regeneration\nbiologist", size=28, color=GREEN, weight=BOLD).next_to(d1, DOWN, buff=0.35)
+        self.play(FadeIn(VGroup(d1, soma1, lab1), shift=UP * 0.12), run_time=0.45)
+        self.add(g_fiber)
+        self.play(fiber_len.animate.set_value(0.68), run_time=1.0)
+
+        # 2. Pain researcher: single GRAY calibrated filament flexing slightly
+        self.at("pain researchers")
+        handle = RoundedRectangle(corner_radius=0.06, width=0.22, height=0.88,
+                                  stroke_color=GRAY, stroke_width=2.5,
+                                  fill_color=GRAY, fill_opacity=0.55).move_to([xs[1] - 0.48, row_y + 0.35, 0])
+        base_pad = Line([xs[1] - 0.2, row_y - 0.62, 0], [xs[1] + 0.72, row_y - 0.62, 0],
+                        color=GRAY, stroke_width=4)
+        bend = ValueTracker(0.0)
+        filament = always_redraw(lambda: CubicBezier(
+            np.array([xs[1] - 0.37, row_y + 0.18, 0]),
+            np.array([xs[1] + 0.05, row_y + 0.18 - bend.get_value() * 0.35, 0]),
+            np.array([xs[1] + 0.18, row_y - 0.25, 0]),
+            np.array([xs[1] + 0.26, row_y - 0.60, 0]),
+            color=WHITE, stroke_width=4.5,
+        ))
+        lab2 = T("pain\nresearcher", size=28, color=TEXT, weight=BOLD).next_to(base_pad, DOWN, buff=0.56)
+        self.play(FadeIn(VGroup(handle, base_pad, lab2), shift=UP * 0.12), run_time=0.45)
+        self.add(filament)
+        self.play(bend.animate.set_value(1.0), rate_func=there_and_back, run_time=0.9)
+
+        # 3. Developmental biologist: microscope slide with one TEAL cell and axon
+        self.at("developmental biologists")
+        slide = RoundedRectangle(corner_radius=0.08, width=2.15, height=1.05,
+                                 stroke_color=GRAY, stroke_width=3.5,
+                                 fill_color=GRAY, fill_opacity=0.10).move_to([xs[2], row_y, 0])
+        soma3 = make_soma([xs[2] - 0.52, row_y, 0], radius=0.18, color=TEAL, dendrite_scale=0.26)
+        ax_len = ValueTracker(0.15)
+        dev_ax = always_redraw(lambda: Line(
+            [xs[2] - 0.34, row_y, 0],
+            [xs[2] - 0.34 + ax_len.get_value(), row_y, 0],
+            color=TEAL, stroke_width=6,
+        ).set_cap_style(CapStyleType.ROUND))
+        lab3 = T("developmental\nbiologist", size=28, color=TEAL, weight=BOLD).next_to(slide, DOWN, buff=0.62)
+        self.play(FadeIn(VGroup(slide, soma3, lab3), shift=UP * 0.12), run_time=0.45)
+        self.add(dev_ax)
+        self.play(ax_len.animate.set_value(1.18), run_time=1.0)
+
         self.finish()
 
 
-class S12End(EndCard):
-    LINE = "Controlled nerve injury isolates axon breakdown, regrowth, and altered pain circuits."
+# =============================================================================
+# s06_col_readout
+# =============================================================================
+class S06ColReadout(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        tag = scope_tag("illustration")
+
+        # Large GRAY microscope-lens circle (>55% of frame height = 4.44 / 8.0)
+        lens_c = np.array([-0.15, 0.78, 0.0])
+        r_outer = 2.22
+        r_inner = 2.08
+        lens_bg = Circle(radius=r_outer, stroke_width=0,
+                         fill_color="#07090D", fill_opacity=1.0).move_to(lens_c)
+        lens = Circle(radius=r_outer, stroke_color=GRAY, stroke_width=7,
+                      fill_opacity=0).move_to(lens_c)
+        inner_ring = Circle(radius=r_inner, stroke_color=GRAY, stroke_width=1.8,
+                            stroke_opacity=0.65, fill_opacity=0).move_to(lens_c)
+        nerve_tag = T("living mouse nerve", size=24, color=TEAL).next_to(lens, UP, buff=0.14)
+
+        # Faint fluorescence-micrograph speckle inside the circular viewport
+        rng = np.random.default_rng(106)
+        speckle = VGroup()
+        for _ in range(160):
+            ang = rng.uniform(0, TAU)
+            rad = (r_inner - 0.10) * np.sqrt(rng.uniform(0, 1))
+            pt = lens_c + np.array([rad * np.cos(ang), rad * np.sin(ang), 0.0])
+            col = TEAL if rng.random() < 0.55 else GRAY
+            d = Dot(pt, radius=rng.uniform(0.012, 0.028), color=col,
+                    fill_opacity=rng.uniform(0.06, 0.20))
+            d.layout_ok = True
+            speckle.add(d)
+
+        # 14 roughly parallel, slightly wavy, thin TEAL glowing axons of uneven brightness/thickness
+        n_axons = 14
+        dy_list = np.linspace(-1.58, 1.58, n_axons) + rng.uniform(-0.04, 0.04, n_axons)
+        dy_list = np.clip(dy_list, -1.62, 1.62)
+
+        axon_whole_groups = []
+        axon_frag_groups = []
+        for dy in dy_list:
+            half_chord = np.sqrt(max(0.16, (r_inner - 0.10) ** 2 - dy ** 2))
+            x0 = lens_c[0] - half_chord
+            x1 = lens_c[0] + half_chord
+            amp = rng.uniform(0.03, 0.085)
+            freq = rng.uniform(1.1, 2.2)
+            phase = rng.uniform(0, TAU)
+            core_w = rng.uniform(2.2, 4.6)
+            core_op = rng.uniform(0.55, 0.96)
+
+            xs = np.linspace(x0, x1, 44)
+            ys = lens_c[1] + dy + amp * np.sin(freq * (xs - lens_c[0]) + phase)
+            pts = np.column_stack([xs, ys, np.zeros_like(xs)])
+
+            glow = VMobject(stroke_color=TEAL, stroke_width=core_w * 2.8,
+                            stroke_opacity=core_op * 0.22)
+            glow.set_points_smoothly(pts)
+            glow.set_cap_style(CapStyleType.ROUND)
+            glow.layout_ok = True
+
+            core = VMobject(stroke_color=TEAL, stroke_width=core_w,
+                            stroke_opacity=core_op)
+            core.set_points_smoothly(pts)
+            core.set_cap_style(CapStyleType.ROUND)
+            core.layout_ok = True
+
+            whole_g = VGroup(glow, core)
+            axon_whole_groups.append(whole_g)
+
+            # Corresponding fragmented row of CORAL ovoids and dots with dark gaps
+            frag_g = VGroup()
+            xc = x0 + rng.uniform(0.04, 0.14)
+            while xc < x1 - 0.08:
+                seg_w = rng.uniform(0.09, 0.26)
+                gap_w = rng.uniform(0.10, 0.28)
+                xm = xc + seg_w * 0.5
+                if xm > x1 - 0.06:
+                    break
+                ym = lens_c[1] + dy + amp * np.sin(freq * (xm - lens_c[0]) + phase)
+                slope = amp * freq * np.cos(freq * (xm - lens_c[0]) + phase)
+                ang = np.arctan(slope)
+                f_op = rng.uniform(0.68, 0.98)
+
+                if rng.random() < 0.26:
+                    rd = rng.uniform(0.032, 0.055)
+                    fg_halo = Dot([xm, ym, 0], radius=rd * 1.9, color=CORAL,
+                                  fill_opacity=f_op * 0.20)
+                    fg_core = Dot([xm, ym, 0], radius=rd, color=CORAL,
+                                  fill_opacity=f_op)
+                else:
+                    oh = rng.uniform(0.055, 0.095)
+                    ow = max(oh * 1.45, seg_w * rng.uniform(0.85, 1.15))
+                    fg_halo = Ellipse(width=ow * 1.55, height=oh * 1.9,
+                                      stroke_width=0, fill_color=CORAL,
+                                      fill_opacity=f_op * 0.20).rotate(ang).move_to([xm, ym, 0])
+                    fg_core = Ellipse(width=ow, height=oh,
+                                      stroke_width=0, fill_color=CORAL,
+                                      fill_opacity=f_op).rotate(ang).move_to([xm, ym, 0])
+                fg_halo.layout_ok = True
+                fg_core.layout_ok = True
+                frag_g.add(fg_halo, fg_core)
+                xc += seg_w + gap_w
+            axon_frag_groups.append(frag_g)
+
+        micrograph = VGroup(speckle, *axon_whole_groups)
+
+        # Small state labels next to the lens (each shown only while its state is shown)
+        state_pos = np.array([lens_c[0] + r_outer + 0.34, lens_c[1], 0.0])
+        whole_state = T("smooth:\nstill whole", size=26, color=TEAL, weight=BOLD)
+        whole_state.move_to(state_pos, aligned_edge=LEFT)
+        frag_state = T("beads and gaps:\nbroken down", size=26, color=CORAL, weight=BOLD)
+        frag_state.move_to(state_pos, aligned_edge=LEFT)
+
+        sw = make_stopwatch([-4.15, 0.22, 0], radius=0.60, running=True, speed=2.0, color=GRAY)
+        tl = make_living_timeline(y=-2.0, x0=-4.6, x1=4.6, compact=False)
+        tl_prog = always_redraw(lambda: Line(
+            [tl.xs[0], tl.y, 0],
+            [max(tl.xs[0] + 0.01, tl.marker_x.get_value()), tl.y, 0],
+            color=TEAL, stroke_width=6.5,
+        ).set_cap_style(CapStyleType.ROUND))
+
+        self.add(badge, tag, lens_bg, micrograph, lens, inner_ring,
+                 nerve_tag, whole_state, sw, tl, tl_prog)
+
+        # TASK.md cue: Hex hops High school -> College on "to read the"
+        self.at("to read the")
+        hop_badge(self, badge, 1, 2)
+
+        # On "cut": AMBER mark appears on left edge of lens and timeline marker sits at station 0
+        self.at("cut")
+        cut_mark = make_cut_mark(lens_c[0] - r_outer - 0.28, lens_c[1], h=1.25, color=AMBER)
+        self.play(FadeIn(cut_mark), tl.marker_x.animate.set_value(tl.xs[0]), run_time=0.45)
+
+        # On "living mouse nerve": slide stopwatch marker slowly along timeline to 36-44 h station
+        self.at("living mouse nerve")
+        self.play(tl.marker_x.animate.set_value(tl.xs[1]), run_time=4.2, rate_func=linear)
+
+        # On "latent phase": highlight the latent phase dot
+        self.at("latent phase")
+        lat_ring = Circle(radius=0.22, stroke_color=TEAL, stroke_width=3.5).move_to(tl.dots[1].get_center())
+        self.play(FadeIn(lat_ring, scale=1.4), run_time=0.4)
+
+        # On "rapidly break apart": axons bead & fragment asynchronously into CORAL ovoids/dots
+        self.at("rapidly break apart")
+        order = rng.permutation(n_axons)
+        break_anims = [
+            ReplacementTransform(axon_whole_groups[i], axon_frag_groups[i], run_time=0.45)
+            for i in order
+        ]
+        self.play(
+            tl.marker_x.animate.set_value(tl.xs[2]),
+            FadeOut(lat_ring, run_time=0.35),
+            Succession(
+                FadeOut(whole_state, run_time=0.28),
+                FadeIn(frag_state, run_time=0.38),
+            ),
+            LaggedStart(*break_anims, lag_ratio=0.10, run_time=1.95),
+            run_time=2.2,
+        )
+
+        self.finish()
+
+
+# =============================================================================
+# s07_col_predict
+# =============================================================================
+class S07ColPredict(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        tag = scope_tag("schematic")
+
+        # Compact timeline tucked at top
+        tl = make_living_timeline(y=2.68, x0=-2.6, x1=5.4, compact=True)
+        tl.marker_x.set_value(tl.xs[1])
+        tl_tag = T("living nerve", size=22, color=GRAY).next_to(tl.dots[0], UP, buff=0.26).align_to([tl.xs[0] - 0.3, 0, 0], LEFT)
+
+        dish = make_divided_dish(cx=0.0, cy=0.02, w=10.4, h=2.65, n_ch=3, wall_w=1.2)
+        dish_tag = T("mouse sensory neurons", size=24, color=TEAL).next_to(dish, UP, buff=0.16).align_to(dish, LEFT)
+        no_cells_tag = T("no surrounding cells", size=22, color=GRAY).next_to(dish, UP, buff=0.16).align_to(dish, RIGHT)
+
+        somas = VGroup(*[
+            make_soma([dish.left_edge + 1.15, cy, 0], radius=0.28, color=TEAL, dendrite_scale=0.36)
+            for cy in dish.ch_ys
+        ])
+        cut_x = 1.75
+        ax_left = VGroup(*[
+            Line([dish.left_edge + 1.43, cy, 0], [cut_x - 0.16, cy, 0],
+                 color=TEAL, stroke_width=6.5).set_cap_style(CapStyleType.ROUND)
+            for cy in dish.ch_ys
+        ])
+        ax_right = VGroup(*[
+            Line([cut_x + 0.22, cy, 0], [dish.right_edge - 0.35, cy, 0],
+                 color=TEAL, stroke_width=6.5).set_cap_style(CapStyleType.ROUND)
+            for cy in dish.ch_ys
+        ])
+        is_cut = ValueTracker(0.0)
+        pulses = VGroup(*[
+            make_pulse_stream(dish.left_edge + 1.38,
+                              lambda: (dish.right_edge - 0.45 if is_cut.get_value() < 0.5 else cut_x - 0.26),
+                              cy, n_pulses=3, speed=1.9, radius=0.08, color=WHITE)
+            for cy in dish.ch_ys
+        ])
+
+        self.add(badge, tag, tl, tl_tag, dish, dish_tag, no_cells_tag, somas, ax_left, ax_right, pulses)
+
+        # On "cut mouse sensory": AMBER cut appears
+        self.at("cut mouse sensory")
+        cut_mark = make_cut_mark(cut_x, dish.cy, h=2.25, color=AMBER)
+        is_cut.set_value(1.0)
+        self.play(FadeIn(cut_mark), run_time=0.5)
+
+        # On "one experiment": stopwatch appears and sweeps, then fragments at "fragmented"
+        self.at("one experiment")
+        sw = make_stopwatch([cut_x, dish.bot_edge - 0.48, 0], radius=0.30, running=True, speed=2.2, color=GRAY)
+        t_lab = T("24 h (one experiment)", size=22, color=GOLD).next_to(sw, RIGHT, buff=0.16)
+        self.play(FadeIn(sw), run_time=0.4)
+
+        self.at("fragmented")
+        sw.rim.clear_updaters()
+        sw.angle.set_value(TAU * 0.35)
+        frags = VGroup(*[
+            make_fragments(cut_x + 0.22, dish.right_edge - 0.35, cy, n=4, width=6.5, color=CORAL, seed=10 + i)
+            for i, cy in enumerate(dish.ch_ys)
+        ])
+        self.play(
+            ReplacementTransform(ax_right, frags),
+            FadeIn(t_lab, shift=UP * 0.08),
+            run_time=0.75,
+        )
+
+        # On "need surrounding cells": clean question card
+        self.at("need surrounding cells")
+        q = question_card("Need surrounding cells to break down?", y=-3.12, color=GOLD, size=28, left=-6.0, max_w=7.6)
+        self.play(FadeIn(q, shift=UP * 0.1), run_time=0.5)
+
+        self.finish()
+
+
+# =============================================================================
+# s08_pause
+# =============================================================================
+class S08Pause(PredictPause):
+    QUESTION = "Need surrounding cells to break down?"
+    CARD = {"y": -3.12, "size": 28, "left": -6.0, "max_w": 7.6}
+    RING_AT = (5.85, -2.10, 0)
+    SECONDS = 4.5
+
+    def backdrop(self):
+        # No level badge on the predict pause (per TASK.md)
+        return build_predict_state()
+
+
+# =============================================================================
+# s09_col_answer
+# =============================================================================
+class S09ColAnswer(SpokenScene):
+    def construct(self):
+        state = build_predict_state()
+        q = question_card("Need surrounding cells to break down?", y=-3.12, color=GOLD, size=28, left=-6.0, max_w=7.6)
+        pulses = VGroup(*[
+            make_pulse_stream(state.dish.left_edge + 1.38, lambda: state.cut_x - 0.26,
+                              cy, n_pulses=3, speed=1.9, radius=0.08, color=WHITE)
+            for cy in state.dish.ch_ys
+        ])
+        self.add(state.badge, state, q, pulses)
+
+        # On "not in": small chip "not needed here" beside the question card (clear of "schematic")
+        self.at("not in")
+        ans_chip = chip("not needed here", color=GOLD, size=22, pad=0.14, fill_opacity=0.22)
+        ans_chip.move_to([3.20, -3.12, 0])
+        self.play(FadeIn(ans_chip, scale=0.85), run_time=0.45)
+
+        # On "no support or immune": highlight empty right chamber & pulse CORAL fragments
+        self.at("no support or immune")
+        hl_box = RoundedRectangle(corner_radius=0.14, width=2.92, height=2.25,
+                                  stroke_color=TEXT, stroke_width=3.5,
+                                  fill_color=GRAY, fill_opacity=0.08).move_to([3.58, 0.02, 0])
+        hl_box.layout_ok = True
+        self.play(
+            FadeIn(hl_box),
+            state.no_cells_tag.animate.set_color(TEXT),
+            run_time=0.5,
+        )
+        for f in state.frags:
+            for seg in f:
+                pulse(seg, base=6.5, amp=2.2, speed=4.2)
+
+        # On "within the axon": tag "breakdown within the axon"
+        self.at("within the axon")
+        in_tag = T("breakdown within the axon", size=22, color=CORAL, weight=BOLD).move_to([3.35, -2.35, 0])
+        self.play(FadeIn(in_tag, shift=UP * 0.08), run_time=0.45)
+
+        # On "timing differs": re-highlight living nerve 36-44 h station
+        self.at("timing differs")
+        tl_hl = Circle(radius=0.20, stroke_color=TEAL, stroke_width=3.5).move_to(state.tl.dots[1].get_center())
+        self.play(FadeIn(tl_hl, scale=1.4), run_time=0.45)
+
+        # On "compare within one": short tag
+        self.at("compare within one")
+        cmp_tag = T("compare within one preparation", size=22, color=TEXT, weight=BOLD).move_to([-2.75, -2.35, 0])
+        self.play(FadeIn(cmp_tag, shift=UP * 0.08), run_time=0.5)
+
+        self.finish()
+
+
+# =============================================================================
+# s10_grad_controls
+# =============================================================================
+class S10GradControls(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        tag = scope_tag("schematic")
+        tp = TwoPanel("sham control", "tagged injured cells",
+                      colors=(GRAY, TEAL), top=1.65, bottom=-2.85, gap=0.4, width=12.6, size=30)
+        self.add(badge, tag, tp)
+
+        # TASK.md cue: Hex hops College -> Graduate on "what could fool"
+        self.at("what could fool")
+        hop_badge(self, badge, 2, 3)
+
+        # --- Left panel: sham control ---
+        self.at("sham control")
+        lc, lw, lh = tp.area("left")
+        ly_main = lc[1] + 0.72
+        sheath_top = Line([lc[0] - 2.1, ly_main + 0.42, 0], [lc[0] + 2.1, ly_main + 0.42, 0],
+                          color=GRAY, stroke_width=4)
+        sheath_bot = Line([lc[0] - 2.1, ly_main - 0.42, 0], [lc[0] + 2.1, ly_main - 0.42, 0],
+                          color=GRAY, stroke_width=4)
+        sham_axon = Line([lc[0] - 2.25, ly_main, 0], [lc[0] + 2.25, ly_main, 0],
+                         color=TEAL, stroke_width=10).set_cap_style(CapStyleType.ROUND)
+        sham_pulses = make_pulse_stream(lc[0] - 2.1, lambda: lc[0] + 2.1, ly_main,
+                                        n_pulses=4, speed=2.0, radius=0.09, color=WHITE)
+        exp_lab = T("expected: whole", size=26, color=TEAL).move_to([lc[0], ly_main - 0.85, 0])
+        self.play(FadeIn(VGroup(sheath_top, sheath_bot, sham_axon, exp_lab)), run_time=0.55)
+        self.add(sham_pulses)
+
+        # On "any damage there": separate dashed inset with CORAL fragments labeled "surgical damage?"
+        self.at("any damage there")
+        iy = lc[1] - 1.15
+        inset_box = DashedVMobject(
+            RoundedRectangle(corner_radius=0.14, width=4.9, height=1.32,
+                             stroke_color=CORAL, stroke_width=2.5).move_to([lc[0], iy, 0]),
+            num_dashes=26,
+        )
+        inset_frags = make_fragments(lc[0] - 2.0, lc[0] + 2.0, iy + 0.14,
+                                     n=6, width=9, color=CORAL, seed=61)
+        inset_lab = T("surgical damage?", size=24, color=CORAL, weight=BOLD).move_to([lc[0], iy - 0.34, 0])
+        self.play(FadeIn(VGroup(inset_box, inset_frags, inset_lab)), run_time=0.55)
+
+        # --- Right panel: tagged injured cells ---
+        self.at("lasting tag")
+        rc, rw, rh = tp.area("right")
+        early_x = rc[0] - 1.35
+        late_x = rc[0] + 1.35
+        early_lab = T("early", size=26, color=TEXT).move_to([early_x, rc[1] + 1.32, 0])
+        late_lab = T("late", size=26, color=TEXT).move_to([late_x, rc[1] + 1.32, 0])
+        cell_ys = [rc[1] + 0.65, rc[1] - 0.12, rc[1] - 0.88]
+
+        early_cells = VGroup()
+        early_dots = VGroup()
+        late_cells = VGroup()
+        late_dots = VGroup()
+        for cy in cell_ys:
+            ec = Circle(radius=0.28, stroke_color=TEAL, stroke_width=3,
+                        fill_color=TEAL, fill_opacity=0.22).move_to([early_x, cy, 0])
+            ed = Dot([early_x, cy, 0], radius=0.10, color=WHITE)
+            early_cells.add(ec)
+            early_dots.add(ed)
+            lc_c = Circle(radius=0.28, stroke_color=TEAL, stroke_width=3,
+                          fill_color=TEAL, fill_opacity=0.22).move_to([late_x, cy, 0])
+            ld = Dot([late_x, cy, 0], radius=0.10, color=WHITE)
+            late_cells.add(lc_c)
+            late_dots.add(ld)
+
+        self.play(
+            FadeIn(VGroup(early_lab, late_lab, early_cells, early_dots, late_cells, late_dots)),
+            run_time=0.6,
+        )
+
+        # On "tagged cells vanish": some dots fade to hollow outlines & "died? check survival"
+        self.at("tagged cells vanish")
+        hollow = VGroup(*[
+            Circle(radius=0.10, stroke_color=WHITE, stroke_width=2.5, fill_opacity=0)
+            .move_to(late_dots[i].get_center())
+            for i in (1, 2)
+        ])
+        died_lab = T("died? check survival", size=26, color=AMBER, weight=BOLD).move_to([rc[0], rc[1] - 1.52, 0])
+        self.play(
+            FadeOut(late_dots[1]), FadeOut(late_dots[2]),
+            FadeIn(hollow),
+            late_cells[1].animate.set_stroke(opacity=0.45).set_fill(opacity=0.05),
+            late_cells[2].animate.set_stroke(opacity=0.45).set_fill(opacity=0.05),
+            FadeIn(died_lab, shift=UP * 0.08),
+            run_time=0.75,
+        )
+
+        self.finish()
+
+
+# =============================================================================
+# s11_grad_limits
+# =============================================================================
+class S11GradLimits(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag = scope_tag("illustration")
+        y = -0.85
+        cut_x = -0.55
+
+        soma = make_soma([-4.65, y, 0], radius=0.62, color=TEAL)
+        ax_l = Line([-4.03, y, 0], [cut_x - 0.48, y, 0], color=TEAL, stroke_width=11).set_cap_style(CapStyleType.ROUND)
+        cut_mark = make_cut_mark(cut_x, y, h=1.08, color=AMBER)
+        detached = Line([cut_x + 0.52, y, 0], [4.55, y, 0], color=TEAL, stroke_width=11).set_cap_style(CapStyleType.ROUND)
+        pulses = make_pulse_stream(-3.95, lambda: cut_x - 0.58, y, n_pulses=4, speed=2.1, radius=0.11, color=WHITE)
+
+        lens = Circle(radius=1.42, stroke_color=GRAY, stroke_width=5,
+                      fill_color=GRAY, fill_opacity=0.06).move_to([2.25, y, 0])
+        whole_lab = T("looks whole", size=28, color=TEAL, weight=BOLD).next_to(lens, UP, buff=0.18)
+
+        self.add(badge, tag, soma, ax_l, cut_mark, detached, pulses, lens, whole_lab)
+
+        # On "record whether": lens replaced by 2 GRAY electrode tips feeding a 2-trace recording box
+        self.at("record whether")
+        box_w, box_h = 5.75, 2.48
+        box_cx, box_cy = 2.25, 1.02
+        box_bot = box_cy - box_h / 2
+
+        e1 = Line([1.45, box_bot, 0], [1.45, y + 0.14, 0], color=GRAY, stroke_width=5)
+        e2 = Line([3.05, box_bot, 0], [3.05, y + 0.14, 0], color=GRAY, stroke_width=5)
+        tip1 = Dot([1.45, y + 0.14, 0], radius=0.085, color=GRAY)
+        tip2 = Dot([3.05, y + 0.14, 0], radius=0.085, color=GRAY)
+        electrodes = VGroup(e1, e2, tip1, tip2)
+
+        trace_box = RoundedRectangle(corner_radius=0.14, width=box_w, height=box_h,
+                                     stroke_color=GRAY, stroke_width=3,
+                                     fill_color="#07090D", fill_opacity=0.96).move_to([box_cx, box_cy, 0])
+        divider = Line([box_cx - box_w / 2 + 0.18, box_cy, 0],
+                       [box_cx + box_w / 2 - 0.18, box_cy, 0],
+                       color=GRAY, stroke_width=1.4, stroke_opacity=0.35)
+        divider.layout_ok = True
+
+        y_top = box_cy + 0.56
+        y_bot = box_cy - 0.58
+
+        lab_conducts = T("conducts", size=24, color=TEAL, weight=BOLD)
+        lab_conducts.move_to([box_cx - box_w / 2 + 0.24, y_top, 0], aligned_edge=LEFT)
+        lab_silent = T("silent", size=24, color=GRAY, weight=BOLD)
+        lab_silent.move_to([box_cx - box_w / 2 + 0.24, y_bot, 0], aligned_edge=LEFT)
+
+        tx0 = 1.40
+        tx1 = box_cx + box_w / 2 - 0.28
+        span = tx1 - tx0
+        u_stim = 0.10
+        x_stim = tx0 + u_stim * span
+
+        base_top = Line([tx0, y_top, 0], [tx1, y_top, 0],
+                        color=GRAY, stroke_width=1.4, stroke_opacity=0.38)
+        base_bot = Line([tx0, y_bot, 0], [tx1, y_bot, 0],
+                        color=GRAY, stroke_width=1.4, stroke_opacity=0.38)
+        base_top.layout_ok = True
+        base_bot.layout_ok = True
+
+        # Subtle vertical stimulus-alignment tick line (no numbers/units)
+        stim_guide = DashedLine([x_stim, box_cy - box_h / 2 + 0.16, 0],
+                                [x_stim, box_cy + box_h / 2 - 0.16, 0],
+                                dash_length=0.08, dashed_ratio=0.5,
+                                color=AMBER, stroke_width=1.6, stroke_opacity=0.5)
+        stim_guide.layout_ok = True
+
+        # Compute realistic unnumbered compound response and silent noisy baseline
+        rng = np.random.default_rng(111)
+        n_pts = 160
+        us = np.linspace(0.0, 1.0, n_pts)
+        xs = tx0 + us * span
+
+        def stim_tick(u):
+            # Sharp brief vertical artifact tick at u_stim
+            return 0.17 * np.exp(-((u - u_stim) / 0.008) ** 2) - 0.12 * np.exp(-((u - (u_stim + 0.011)) / 0.008) ** 2)
+
+        def cap_wave(u):
+            # Smooth biphasic compound response after a short delay
+            z = (u - 0.34) / 0.068
+            return -0.92 * z * np.exp(-(z ** 2))
+
+        noise_top = rng.normal(0.0, 0.014, n_pts)
+        noise_bot = rng.normal(0.0, 0.016, n_pts)
+
+        ys_top = y_top + stim_tick(us) + cap_wave(us) + noise_top
+        ys_bot = y_bot + stim_tick(us) + noise_bot
+
+        trace_conducts = VMobject(stroke_color=TEAL, stroke_width=3.6)
+        trace_conducts.set_points_as_corners(np.column_stack([xs, ys_top, np.zeros(n_pts)]))
+        trace_conducts.layout_ok = True
+
+        trace_silent = VMobject(stroke_color=GRAY, stroke_width=3.0)
+        trace_silent.set_points_as_corners(np.column_stack([xs, ys_bot, np.zeros(n_pts)]))
+        trace_silent.layout_ok = True
+
+        sweep_t = ValueTracker(0.0)
+        scan_bar = always_redraw(lambda: Line(
+            [tx0 + span * min(1.0, sweep_t.get_value()), box_cy - box_h / 2 + 0.16, 0],
+            [tx0 + span * min(1.0, sweep_t.get_value()), box_cy + box_h / 2 - 0.16, 0],
+            color=WHITE, stroke_width=2.2, stroke_opacity=0.35,
+        ))
+        scan_bar.layout_ok = True
+
+        self.play(FadeOut(lens), FadeOut(whole_lab), run_time=0.22)
+        self.play(
+            FadeIn(electrodes),
+            FadeIn(trace_box),
+            FadeIn(divider),
+            FadeIn(base_top),
+            FadeIn(base_bot),
+            FadeIn(stim_guide),
+            FadeIn(lab_conducts),
+            FadeIn(lab_silent),
+            run_time=0.42,
+        )
+        self.add(scan_bar)
+        self.play(
+            Create(trace_conducts, rate_func=linear),
+            Create(trace_silent, rate_func=linear),
+            sweep_t.animate.set_value(1.0),
+            run_time=2.6,
+            rate_func=linear,
+        )
+        self.play(FadeOut(scan_bar), run_time=0.25)
+
+        # On "structure and function": two chips
+        self.at("structure and function")
+        c1 = chip("looks whole", color=TEAL, size=28, pad=0.2, fill_opacity=0.18).move_to([-1.8, -2.35, 0])
+        c2 = chip("carries signals?", color=WHITE, size=28, pad=0.2, fill_opacity=0.18).move_to([2.2, -2.35, 0])
+        self.play(FadeIn(c1, shift=UP * 0.1), FadeIn(c2, shift=UP * 0.1), run_time=0.55)
+
+        self.finish()
+
+
+# =============================================================================
+# s12_grad_enabled
+# =============================================================================
+class S12GradEnabled(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tag = scope_tag("schematic")
+        self.add(badge, tag)
+
+        row_y = -0.15
+        xs = [-4.1, 0.0, 4.1]
+
+        # 1. Gene reprogramming: TEAL cell body + gene-map strip lighting bands
+        self.at("gene reprogramming")
+        s1 = make_soma([xs[0] - 0.72, row_y, 0], radius=0.34, color=TEAL)
+        strip = RoundedRectangle(corner_radius=0.06, width=0.55, height=1.55,
+                                 stroke_color=GRAY, stroke_width=3,
+                                 fill_color=GRAY, fill_opacity=0.12).move_to([xs[0] + 0.35, row_y, 0])
+        bands = VGroup(*[
+            Rectangle(width=0.40, height=0.14, stroke_width=0,
+                      fill_color=TEAL if i % 2 == 0 else WHITE, fill_opacity=0.85)
+            .move_to([xs[0] + 0.35, row_y - 0.50 + i * 0.25, 0])
+            for i in range(5)
+        ])
+        lab1 = T("gene\nreprogramming", size=28, color=TEAL, weight=BOLD).next_to(strip, DOWN, buff=0.42).set_x(xs[0])
+        self.play(FadeIn(VGroup(s1, strip, lab1), shift=UP * 0.12), run_time=0.35)
+        self.play(LaggedStart(*[FadeIn(b, scale=0.8) for b in bands], lag_ratio=0.12), run_time=0.7)
+
+        # 2. Spinal pain gates: neutral GRAY gate icon pivoting slightly
+        self.at("spinal pain gates")
+        post_l = Line([xs[1] - 0.72, row_y - 0.62, 0], [xs[1] - 0.72, row_y + 0.62, 0],
+                      color=GRAY, stroke_width=7).set_cap_style(CapStyleType.ROUND)
+        post_r = Line([xs[1] + 0.72, row_y - 0.62, 0], [xs[1] + 0.72, row_y + 0.62, 0],
+                      color=GRAY, stroke_width=7).set_cap_style(CapStyleType.ROUND)
+        pivot_pt = np.array([xs[1] - 0.66, row_y, 0])
+        bar = Line(pivot_pt, np.array([xs[1] + 0.62, row_y, 0]), color=WHITE, stroke_width=6).set_cap_style(CapStyleType.ROUND)
+        lab2 = T("spinal pain\ngates", size=28, color=TEXT, weight=BOLD).move_to([xs[1], row_y - 1.52, 0])
+        self.play(FadeIn(VGroup(post_l, post_r, bar, lab2), shift=UP * 0.12), run_time=0.35)
+        self.play(Rotate(bar, angle=0.52, about_point=pivot_pt), rate_func=there_and_back, run_time=0.8)
+
+        # 3. Central repair tests: cut TEAL axon beside GRAY candidate bridge with '?'
+        self.at("central nerve repair")
+        ax_a = Line([xs[2] - 1.15, row_y, 0], [xs[2] - 0.48, row_y, 0], color=TEAL, stroke_width=8).set_cap_style(CapStyleType.ROUND)
+        ax_b = Line([xs[2] + 0.48, row_y, 0], [xs[2] + 1.15, row_y, 0], color=TEAL, stroke_width=8).set_cap_style(CapStyleType.ROUND)
+        bridge = DashedVMobject(
+            RoundedRectangle(corner_radius=0.10, width=0.86, height=0.56,
+                             stroke_color=GRAY, stroke_width=3).move_to([xs[2], row_y, 0]),
+            num_dashes=16,
+        )
+        q = T("?", size=32, color=AMBER, weight=BOLD).move_to([xs[2], row_y, 0])
+        lab3 = T("central repair\ntests", size=28, color=GRAY, weight=BOLD).move_to([xs[2], row_y - 1.52, 0])
+        self.play(FadeIn(VGroup(ax_a, ax_b, bridge, q, lab3), shift=UP * 0.12), run_time=0.45)
+
+        self.finish()
+
+
+# =============================================================================
+# s13_close
+# =============================================================================
+class S13Close(SpokenScene):
+    def construct(self):
+        tag = scope_tag("schematic")
+
+        # Full HopLadder at frame left (here=3, Graduate)
+        lad = HopLadder(
+            [
+                dict(level="Grade 7"),
+                dict(level="High school"),
+                dict(level="College"),
+                dict(level="Graduate"),
+            ],
+            here=3,
+            x=-5.80,
+            y_bottom=-2.45,
+            spacing=1.32,
+            text_w=5.8,
+            hex_h=0.68,
+            level_size=22,
+            title_size=22,
+        )
+
+        # Right side: carried cut fiber with sweeping stopwatch, CORAL fragments, GREEN tip
+        y = 0.0
+        cut_x = 3.70
+        soma = make_soma([1.75, y, 0], radius=0.44, color=TEAL)
+        ax_l = Line([2.18, y, 0], [cut_x - 0.34, y, 0], color=TEAL, stroke_width=9).set_cap_style(CapStyleType.ROUND)
+        green_tip = Line([cut_x - 0.34, y, 0], [cut_x - 0.12, y, 0], color=GREEN, stroke_width=9).set_cap_style(CapStyleType.ROUND)
+        cut_mark = make_cut_mark(cut_x, y, h=0.92, color=AMBER)
+        frags = make_fragments(cut_x + 0.36, 6.18, y, n=5, width=9, color=CORAL, seed=77)
+        sw = make_stopwatch([cut_x, y + 1.38, 0], radius=0.46, running=True, speed=1.9, color=GRAY)
+        grow_lab = T("may grow", size=24, color=GREEN, weight=BOLD).move_to([2.95, y - 0.68, 0])
+        pulses = make_pulse_stream(2.22, lambda: cut_x - 0.42, y, n_pulses=3, speed=1.9, radius=0.09, color=WHITE)
+
+        self.add(tag, lad, soma, ax_l, green_tip, cut_mark, frags, sw, grow_lab, pulses)
+
+        # TASK.md cues for rung fills (single-word cues, first occurrence in scene)
+        self.at("a")
+        self.play(FadeIn(lad.fill(0, "Snip a fiber, watch both ends")), run_time=0.4)
+
+        self.at("nerve")
+        self.play(FadeIn(lad.fill(1, "Match the injury to the question")), run_time=0.4)
+
+        self.at("starts")
+        self.play(FadeIn(lad.fill(2, "Read breakdown over time")), run_time=0.4)
+
+        self.at("clock")
+        self.play(FadeIn(lad.fill(3, "Controls test alternative explanations")), run_time=0.45)
+
+        self.finish()
+
+
+# =============================================================================
+# s14_end
+# =============================================================================
+class S14End(EndCard):
+    LINE = "A controlled nerve injury starts the clock, so scientists can watch what follows."

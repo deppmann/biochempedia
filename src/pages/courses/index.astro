@@ -6,7 +6,7 @@ import Drifters from '../../components/Drifters.astro';
 import Sprout from '../../components/Sprout.astro';
 import { courseHref, subjectOf } from '../../data/courses';
 import { subjectsIn, subjectHref } from '../../data/subjects';
-import { STAGES, stageOf } from '../../data/stages';
+import { STAGES, stageOf, courseCardNote } from '../../data/stages';
 import { courseCards, plural } from '../../lib/catalog';
 
 /* The full catalog: one card per course, grouped by the stage it starts from, in the
@@ -15,13 +15,16 @@ const { cards, lessonCount } = await courseCards();
 const subjects = subjectsIn(cards);
 const lessonsBy = Object.fromEntries(subjects.map((s) => [s.key, cards.filter((k) => subjectOf(k.c) === s.key).reduce((n, k) => n + k.lessons, 0)]));
 const bands = STAGES.map((s) => ({ ...s, cards: cards.filter((k) => stageOf(k.c) === s.key) })).filter((s) => s.cards.length > 0);
+/* A band's name for one subject, where it has its own ("Middle school" for psychology's Grade 7 band):
+   the subject filter swaps it in (data-by-subject). The unfiltered catalog keeps the shared name. */
+const byTitle = (b: (typeof bands)[number]) => JSON.stringify(Object.fromEntries(Object.entries(b.bySubject ?? {}).filter(([, o]) => o.title).map(([k, o]) => [k, o.title])));
 ---
 
 <BaseLayout
   title="All courses — STEMhop"
   description="Every course, from hands-on activities for ages 5 to 10 to courses that end at current research. Free, no account."
 >
-  <Drifters />
+  <Drifters subject="stem" />
   <section class="wrap cat-hero">
     <p class="eyebrow"><a href="/">Home</a> · courses</p>
     <h1 data-courses-h data-all={`All ${cards.length} courses`}>All {cards.length} courses</h1>
@@ -30,6 +33,7 @@ const bands = STAGES.map((s) => ({ ...s, cards: cards.filter((k) => stageOf(k.c)
       child, up to courses that end at current research.</span><span data-lede-one hidden>In the order you would climb them.</span> Anyone can start on any rung.
       <a href="/paths/">Prefer a suggested order for your goal?</a>
       <a href="/start/">Not sure where to start?</a>
+      <a href="/ideas/map/">See every subject and course on one map.</a>
     </p>
   </section>
 
@@ -47,7 +51,7 @@ const bands = STAGES.map((s) => ({ ...s, cards: cards.filter((k) => stageOf(k.c)
     <span class="jump-lab">Jump to</span>
     <ul>
       {bands.map((b) => (
-        <li data-jump={b.key} data-subjects={[...new Set(b.cards.map((k) => subjectOf(k.c)))].join(' ')}><a href={`#${b.key === 'graduate' ? 'research' : `stage-${b.key}`}`}>{b.title}</a></li>
+        <li data-jump={b.key} data-subjects={[...new Set(b.cards.map((k) => subjectOf(k.c)))].join(' ')}><a href={`#${b.key === 'graduate' ? 'research' : `stage-${b.key}`}`} data-t={b.title} data-by-subject={byTitle(b)}>{b.title}</a></li>
       ))}
     </ul>
   </nav>
@@ -59,7 +63,7 @@ const bands = STAGES.map((s) => ({ ...s, cards: cards.filter((k) => stageOf(k.c)
   <section class="wrap catalog" id="catalog">
     {bands.map((t) => (
       <section class="tier" data-subjects={[...new Set(t.cards.map((k) => subjectOf(k.c)))].join(' ')} id={t.key === 'graduate' ? 'research' : `stage-${t.key}`} aria-labelledby={`tier-${t.key}`}>
-        <h2 class="tier-h" id={`tier-${t.key}`}><Sprout step={STAGES.findIndex((s) => s.key === t.key)} total={STAGES.length} size={38} />{t.title}</h2>
+        <h2 class="tier-h" id={`tier-${t.key}`}><Sprout step={STAGES.findIndex((s) => s.key === t.key)} total={STAGES.length} size={38} /><span data-t={t.title} data-by-subject={byTitle(t)}>{t.title}</span></h2>
         <p class="tier-note">{t.note}</p>
         <ul class="course-list" data-n={t.cards.length}>
           {t.cards.map((k) => (
@@ -67,7 +71,7 @@ const bands = STAGES.map((s) => ({ ...s, cards: cards.filter((k) => stageOf(k.c)
               <a href={courseHref(k.c.slug)} class="course-card">
                 <span class="cc-ico"><LessonIcon slug={k.icon} size={56} /></span>
                 <span class="cc-body">
-                  <span class="cc-kicker">{plural(k.units, 'unit', 'units')} · {k.c.tier === 'families' ? plural(k.lessons, 'activity', 'activities') : plural(k.lessons, 'lesson', 'lessons')}{k.c.mcat && <span class="cc-mcat" title="Covers material the MCAT tests">MCAT</span>}</span>
+                  <span class="cc-kicker">{plural(k.units, 'unit', 'units')} · {k.c.tier === 'families' ? plural(k.lessons, 'activity', 'activities') : plural(k.lessons, 'lesson', 'lessons')}{courseCardNote(k.c) && <> · {courseCardNote(k.c)}</>}{k.c.mcat && <span class="cc-mcat" title="Covers material the MCAT tests">MCAT</span>}</span>
                   <span class="cc-title">{k.c.title}</span>
                   <span class="cc-tag">{k.c.tagline}</span>
                   <span class="cc-units">{k.unitNames.join(' · ')}</span>
@@ -103,6 +107,11 @@ const bands = STAGES.map((s) => ({ ...s, cards: cards.filter((k) => stageOf(k.c)
         document.querySelectorAll<HTMLElement>('.course-list > li[data-subject]').forEach((li) => { li.hidden = !!key && li.dataset.subject !== key; });
         document.querySelectorAll<HTMLElement>('.tier[data-subjects], [data-jump]').forEach((el) => { el.hidden = !!key && !(el.dataset.subjects ?? '').split(' ').includes(key); });
         document.querySelectorAll<HTMLElement>('.course-list').forEach((ul) => { ul.dataset.n = String(ul.querySelectorAll(':scope > li:not([hidden])').length); });
+        document.querySelectorAll<HTMLElement>('[data-by-subject]').forEach((el) => {
+          let by: Record<string, string> = {};
+          try { by = JSON.parse(el.dataset.bySubject ?? '{}'); } catch { /* keep the shared name */ }
+          el.textContent = (key && by[key]) || el.dataset.t || '';
+        });
         box.querySelectorAll<HTMLElement>('[data-hub]').forEach((a) => { a.hidden = a.dataset.hub !== key; });
         document.documentElement.dataset.catSubject = key;
         document.querySelectorAll<HTMLElement>('[data-lede-all]').forEach((el) => { el.hidden = !!key; });

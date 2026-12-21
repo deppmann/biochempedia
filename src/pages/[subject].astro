@@ -9,9 +9,10 @@ import Ladder from '../components/hop/Ladder.astro';
 import LevelRows from '../components/home/LevelRows.astro';
 import { homeData, fmt } from '../components/home/data';
 import { courseOf, subjectOf } from '../data/courses';
-import { SUBJECTS, SUBJECT_LINES, SUBJECT_BEYOND, subjectHref } from '../data/subjects';
+import { SUBJECTS, lookOf, subjectHref } from '../data/subjects';
 import { courseHref } from '../data/courses';
 import { allIdeas } from '../lib/hop';
+import Drifters from '../components/Drifters.astro';
 import '../components/home/home.css';
 import '../styles/hop.css';
 
@@ -39,7 +40,7 @@ const subjOfRung = (r: { course: string }) => subjectOf(courseOf(r.course));
 const ideas = await allIdeas();
 const ranks = (i: (typeof ideas)[number], s: string) => new Set(i.rungs.filter((r) => subjOfRung(r) === s).map((r) => r.rank)).size;
 const climbs = ideas.filter((i) => ranks(i, subject) >= 2).sort((a, b) => ranks(b, subject) - ranks(a, subject) || a.name.localeCompare(b.name));
-const lead = climbs.find((i) => i.id === 'osmosis') ?? climbs[0];
+const lead = climbs.find((i) => i.id === lookOf(subject).leadIdea) ?? climbs[0];
 const moreClimbs = climbs.filter((i) => i !== lead).slice(0, 12);
 /* Ideas with lessons in this subject and another one: where the subjects meet. */
 const shared = ideas
@@ -50,20 +51,21 @@ const shared = ideas
     here: x.i.rungs.filter((r) => subjOfRung(r) === subject),
     there: x.i.rungs.filter((r) => subjOfRung(r) !== subject),
   }));
-/* The empty levels after the last built one fold into one line when the subject has one (SUBJECT_BEYOND). */
-const beyond = SUBJECT_BEYOND[subject];
+/* The empty levels after the last built one fold into one line when the subject has one (the subject's `beyond` in the table). */
+const beyond = lookOf(subject).beyond;
 const lastBuilt = me.rows.reduce((n, r, i) => (r.gap ? n : i), -1);
 const shownRows = beyond && lastBuilt < me.rows.length - 1 ? me.rows.slice(0, lastBuilt + 1) : me.rows;
 const folded = shownRows.length < me.rows.length;
 const nameOf = (key: string) => SUBJECTS.find((s) => s.key === key)?.name ?? key;
 ---
 
-<BaseLayout title={`${me.name} — STEMhop`} description={`Free ${me.name.toLowerCase()} lessons, films and simulations: ${SUBJECT_LINES[subject] ?? ''} No account, no ads.`}>
+<BaseLayout subject={subject} title={`${me.name} — STEMhop`} description={`Free ${me.name.toLowerCase()} lessons, films and simulations: ${lookOf(subject).line} No account, no ads.`}>
+  <Drifters subject={subject} />
   <div class="wrap home subj-page" data-subject-scope data-subject={subject}>
     <section class="subj-hero">
       <p class="subj-crumb"><a href="/">Home</a> · {me.name}</p>
       <h1>{me.name}</h1>
-      <p class="subj-line">{SUBJECT_LINES[subject]}</p>
+      <p class="subj-line">{lookOf(subject).line}</p>
       <ul class="home-stats" role="list">
         {stats.map(([n, label]) => <li><b>{fmt(n)}</b><span>{label}</span></li>)}
       </ul>
@@ -75,10 +77,10 @@ const nameOf = (key: string) => SUBJECTS.find((s) => s.key === key)?.name ?? key
     <section class="home-levels" aria-labelledby="subj-lv-h">
       <h2 class="home-h3" id="subj-lv-h">Pick your level</h2>
       <LevelRows rows={shownRows} subject={subject} />
-      {folded && (
+      {folded && beyond && (
         <p class="home-lv-gap subj-beyond"><b>{beyond.lead}</b> {beyond.text} {beyond.links.map((l, i) => <>{i > 0 && ' or '}<a href={courseHref(l.slug)}>{l.name}</a></>)} {beyond.after}</p>
       )}
-      <p class="home-small">Every level is open, and you need no account. <a href="/courses/">All courses, every subject →</a></p>
+      <p class="home-small">Every level is open, and you need no account. <a href="/courses/">All courses, every subject →</a> · <a href="/ideas/map/">Every subject on one map →</a></p>
     </section>
 
     {lead && (
@@ -110,6 +112,7 @@ const nameOf = (key: string) => SUBJECTS.find((s) => s.key === key)?.name ?? key
             </li>
           ))}
         </ul>
+        <p class="home-small subj-map"><a href="/ideas/map/#meet">See every place where the subjects meet, on the map →</a></p>
       </section>
     )}
   </div>
@@ -121,6 +124,7 @@ const nameOf = (key: string) => SUBJECTS.find((s) => s.key === key)?.name ?? key
     .subj-hero h1 { margin: 0; font-family: var(--ddp-font-serif); font-weight: 600; font-size: var(--ddp-text-3xl); line-height: 1.08; color: var(--subj); }
     .subj-line { margin: 0; max-width: 60ch; font-size: var(--ddp-text-lg); color: var(--ddp-color-ink-soft); }
     .subj-beyond { margin: var(--ddp-space-3) 0 0; }
+    .subj-map { margin-top: var(--ddp-space-3); }
     .subj-also { margin: 0; font-size: var(--ddp-text-sm); }
     .subj-ideas, .subj-shared { margin-top: var(--ddp-space-10, 2.5rem); }
     .subj-h4 { margin: var(--ddp-space-6) 0 var(--ddp-space-2); font-size: var(--ddp-text-base); }

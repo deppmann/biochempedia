@@ -1,0 +1,679 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, useScene, type SceneMap,
+  fadeIn, fadeOut, progress, easeInOutCubic, lerp, clamp,
+} from "../../engine/src";
+
+const bg = "#29303C", deep = "#1F2632", surface = "#333E4F";
+const white = "#F8FAFC", muted = "#94A3B8", soft = "#C6D2E0";
+const teal = "#2DD4BF", gold = "#FBBF24", amber = "#F97316";
+const paper = "#F5C2A2", edge = "#AE715D";
+const range = (n: number) => Array.from({length: n}, (_, i) => i);
+const move = (f: number, start: number, d = 15) => easeInOutCubic(progress(f, start, d));
+const pulse = (f: number, start: number, d = 28) => Math.sin(Math.PI * progress(f, start, d)) ** 2;
+const Canvas = ({children}: {children?: React.ReactNode}) =>
+  <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0}}
+    viewBox="0 0 1920 1080" strokeLinejoin="round" strokeLinecap="round">{children}</svg>;
+
+function label(x: number, y: number, value: string, size = 48, color = white,
+  opacity = 1, anchor: "start"|"middle"|"end" = "middle", weight = 700) {
+  return opacity > 0.001 ? <text x={x} y={y} fontSize={size} fontWeight={weight}
+    textAnchor={anchor} fill={color} opacity={opacity}>{value}</text> : null;
+}
+const schematic = () => label(1816,1008,"schematic",38,muted,1,"end",500);
+const timer = () => <CountdownRing direction="drain" size={108} strokeWidth={9}
+  x={105} y={62} color={white} opacity={1}/>;
+
+function Sensation({x,y,blur,show=1,small=false}:{
+  x:number; y:number; blur:boolean; show?:number; small?:boolean;
+}) {
+  const r = small ? 22 : 34;
+  return <g opacity={show}>
+    {blur ? range(18).map(i => <ellipse key={i} cx={x} cy={y}
+      rx={r*(3.2-i*.14)} ry={r*(1.96-i*.087)} fill={teal} opacity={.014+i*.012}/>)
+      : [-1,1].map(d => <circle key={d} cx={x+d*r*2.3} cy={y} r={r} fill={teal}/>)}
+  </g>;
+}
+
+// Register the contact detail to the original illustration, so the main
+// picture and magnified inset use identical geometry at both scales.
+function StudentPose({arm,inset=false,opacity=1}:{arm:boolean;inset?:boolean;opacity?:number}){
+  const src=arm?"g71_student_forearm.png":"g71_student_fingertip.png";
+  const height=inset?2645:1200, scale=height/941, width=1672*scale;
+  const left=inset?305-(arm?274:359)*5:-179+(2134-width)/2;
+  const top=inset?167-(arm?328:318)*5:-12;
+  const key=(arm?"arm":"tip")+(inset?"Detail":"Main");
+  const detail=scale/5;
+  const paint=(name:string)=>`url(#${key}${name})`;
+  return <div style={{position:"absolute",left,top,width,height,opacity}} data-background="true">
+    <Illustration fullBleed width={width} height={height} poses={[{src}]}/>
+    <svg width={640*detail} height={300*detail} style={{position:"absolute",
+      left:(arm?2130:2880)*detail,top:(arm?2790:2690)*detail,filter:`blur(${scale*.39}px)`}}>
+      <defs>
+        <radialGradient id={key+"Wood"} cx="57%" cy={arm?"62%":"37%"} r="66%">
+          <stop stopColor="#FBB562"/><stop offset=".55" stopColor="#D57828"/>
+          <stop offset=".89" stopColor="#A84F16"/><stop offset="1" stopColor="#74320C"/>
+        </radialGradient>
+        <linearGradient id={key+"Base"} x2="0%" y2="100%">
+          <stop stopColor={arm?"#B2591A":"#B9601F"}/>
+          <stop offset=".37" stopColor={arm?"#8C3E0E":"#F2A547"}/>
+          <stop offset=".46" stopColor={arm?"#75330E":"#FFCF83"}/>
+          <stop offset=".58" stopColor={arm?"#74320D":"#C9691F"}/>
+          <stop offset="1" stopColor={arm?"#55230B":"#C97125"}/>
+        </linearGradient>
+        <radialGradient id={key+"Shade"} gradientUnits="userSpaceOnUse" cx={0} cy={0} r={247}
+          gradientTransform="translate(452 350) rotate(13.5) scale(1 .244)">
+          <stop stopColor="#682C12"/><stop offset=".48" stopColor="#934321"/>
+          <stop offset=".7" stopColor="#BD602F"/><stop offset=".83" stopColor="#E67F48"/>
+          <stop offset="1" stopColor="#F49156" stopOpacity="0"/>
+        </radialGradient>
+        <linearGradient id={key+"Shirt"}>
+          <stop stopColor={arm?"#39312F":"#4D4440"}/><stop offset=".55" stopColor={arm?"#322B29":"#403836"}/>
+          <stop offset="1" stopColor={arm?"#302B29":"#49403D"}/>
+        </linearGradient>
+      </defs>
+      <g transform={`scale(${detail}) translate(-180 -190)`}
+        strokeLinejoin="round" strokeLinecap="round">
+        {arm ? <>
+          <path d="M289 235 L678 270 L665 386 Q481 345 293 296Z" fill={paint("Shirt")}/>
+          <path d="M213 274 Q481 345 709 395 L680 470 L202 370Z" fill={paint("Shade")}/>
+          <path d="M293 296 Q481 345 665 386" fill="none" stroke="#442921" strokeWidth={5}/>
+          <path d="M217 228 L758 275 L726 311 L245 262Z" fill={paint("Base")} stroke="#622B0D" strokeWidth={4}/>
+          <path d="M219 214 L758 266 L742 282 L220 232Z" fill="#B45B19"/>
+        </> : <>
+          <path d="M310 249 Q369 262 431 263 Q520 294 610 260 L677 294 V379 H310Z" fill={paint("Shirt")}/>
+          <path d="M237 378 V346 Q237 339 258 327 H728 Q741 327 741 345 V382 H250Z"
+            fill={paint("Base")} stroke="#7F3A11" strokeWidth={5}/>
+          <path d="M253 355 H738 V407 Q508 399 254 404Z" fill="#C97125"/>
+          <path d="M253 355 L254 412" stroke="#FCA14A" strokeWidth={5}/>
+          <path d="M267 364 Q382 359 517 367 T719 365 M290 379 Q435 374 574 381"
+            fill="none" stroke="#9E4B16" strokeWidth={4} opacity={.42}/>
+        </>}
+        {(arm?[[439,276],[523,295]]:[[476,334],[560,334]]).map(([x,y])=>
+          <g key={x} transform={`translate(${x} ${y}) rotate(${arm?10:0}) scale(1 ${arm?-1:1})`}>
+            <ellipse cx={0} cy={arm?-62:0} rx={44} ry={8} fill="#682904" opacity={.45}/>
+            <path d="M-31 0 V-25 C-31 -77 31 -77 31 -25 V0 Q0 9 -31 0Z"
+              fill={paint("Wood")} stroke="#632B0C" strokeWidth={5}/>
+            <ellipse cx={9} cy={-42} rx={6} ry={8} fill="#FFE1AF" opacity={.71}/>
+          </g>)}
+      </g>
+    </svg>
+  </div>;
+}
+
+function Hook() {
+  const {frame:f,at} = useScene();
+  const turn = at("On the forearm"), why = at("Why can"), title = at("touch fiber density");
+  const q = fadeIn(f,why), t = move(f,title,18), arm = f >= turn;
+  const blend = move(f,turn,9);
+  const focus = fadeOut(f,why-8,8)*(arm ? fadeIn(f,turn+4) : fadeOut(f,turn-8,8));
+  const feel = arm ? at("may feel") : at("feel separate");
+  const marks = arm ? at("one") : at("two bumps");
+  return <SceneFrame>
+    {blend<1 && <StudentPose arm={false}/>}
+    {blend>0 && <StudentPose arm opacity={blend}/>}
+    {/* A second view of the actual contact, without drawing over the hand. */}
+    {focus>0 && <div style={{position:"absolute",left:1135,top:187,width:610,height:334,
+      borderRadius:38,overflow:"hidden",opacity:focus}}>
+      <StudentPose arm={arm} inset/>
+    </div>}
+    <Canvas>
+      <g opacity={focus}>
+        <rect x={1135} y={187} width={610} height={334} rx={38} fill="none" stroke={muted} strokeWidth={4}/>
+        {label(1440,603,arm?"Forearm":"Fingertip",58,white,fadeIn(f,arm?at("forearm"):at("fingertip")))}
+        <Sensation x={1440} y={722} blur={arm} show={fadeIn(f,marks)}/>
+        {label(1440,854,arm?"may feel like one":"feels separate",56,white,fadeIn(f,feel))}
+      </g>
+      <g opacity={t}>
+        {label(1430,347,"Touch Fiber",113)}
+        {label(1430,468,"Density",129)}
+      </g>
+      <g opacity={q} transform={`translate(0 ${lerp(-144,0,t)})`}>
+        {label(1430,615,"Why can your fingertip",56,white,1,"middle",500)}
+        {label(1430,688,"feel tiny bumps that",56,white,1,"middle",500)}
+        {label(1430,761,"blur on your arm?",56,white,1,"middle",500)}
+      </g>
+    </Canvas>
+  </SceneFrame>;
+}
+
+function Choices({items,visible,emphasis,colors=[white,white,white]}:{
+  items:string[]; visible:number[]; emphasis:number[]; colors?:string[];
+}) {
+  return <>{items.map((item,i)=>{
+    const p=emphasis[i], x=416+i*544;
+    return <g key={item} opacity={visible[i]} transform={`translate(${x} 868)`}>
+      <rect x={-251} y={-55} width={502} height={110} rx={55} fill={deep}
+        stroke={p>.03?colors[i]:white} strokeWidth={3+p*4}/>
+      <rect x={-249} y={-53} width={498} height={106} rx={53} fill={colors[i]} opacity={.19*p}/>
+      {label(0,16,item,46,p>.03?colors[i]:white)}
+    </g>;
+  })}</>;
+}
+
+// Anatomical close-ups. Both panels use the same two distal pads at the same scale.
+function Contact({arm,show,touch,caption}: {arm:boolean;show:number;touch:number;caption:number}) {
+  const x=arm?1396:524;
+  return <g transform={`translate(${x} 0)`}>
+    <rect x={-404} y={192} width={808} height={550} rx={34} fill={deep} stroke="#546074" strokeWidth={3}/>
+    <g stroke={edge} strokeWidth={4} fill={paper}>
+      {arm ? <>
+        <path d="M-402 454 Q-338 468 -270 459 C-166 451 -81 448 2 447 Q227 437 402 407 L402 688 Q224 653 88 645 C-93 634 -250 603 -320 612 L-402 624Z"/>
+        <path d="M-402 606 Q-325 586 -257 597 C-108 611 228 633 402 658 L402 688 Q224 653 88 645 C-93 634 -250 603 -320 612 L-402 624Z" stroke="none" fill="#DB987A"/>
+        <path d="M-300 493 Q-280 510 -283 562 M-318 511 Q-303 531 -306 552 M-180 512 Q36 476 279 478" stroke="#CD8B70" fill="none"/>
+      </> : <>
+        <path d="M402 488 C307 485 239 474 168 458 Q66 434 -49 449 C-154 462 -195 516 -181 569 Q-177 585 -166 598 C-131 648 -45 641 18 632 C108 617 184 643 251 666 L402 694Z"/>
+        <path d="M-183 554 C-152 585 -68 601 30 588 Q107 575 153 595 Q178 605 163 628 C125 623 43 630 -23 639 Q-176 652 -183 554Z" fill="#DF997D" stroke="none"/>
+        <path d="M-160 599 Q-118 574 -18 576 Q6 577 9 606 L6 632 Q-129 653 -160 599Z" fill="#F9D7C4"/>
+        <path d="M146 478 Q173 511 158 533 M171 486 Q189 512 181 529 M229 593 Q264 608 282 639" fill="none" stroke="#C5836D"/>
+      </>}
+      <g opacity={show}>
+        {[-1,1].map(d=><g key={d} transform={`translate(${d*(58+14*(1-touch))} ${(touch-1)*91+(d<0?1:-4)})`}>
+          <path d="M-55 195 Q-49 240 -52 270 C-59 305 -54 329 -54 361 C-54 419 -37 446 -1 446 C31 446 52 421 52 365 C52 322 60 292 52 263 L55 195Z"/>
+          <path d="M-41 386 Q-45 349 -28 342 Q-4 333 25 341 C41 346 42 360 40 390 Q40 417 2 421 Q-41 417 -41 386Z" fill="#F9D7C4" strokeWidth={3}/>
+          <path d="M-26 303 Q-5 311 27 303 M-19 289 Q-3 294 19 290" stroke="#CE8A72" strokeWidth={3} fill="none"/>
+        </g>)}
+      </g>
+    </g>
+    <rect x={-168} y={91} width={336} height={104} fill={bg}/>
+    <path d="M-170 193 H170" stroke="#546074" strokeWidth={3}/>
+    {label(0,145,arm?"Forearm":"Thumb pad",64,white,caption)}
+  </g>;
+}
+
+function TryAlong({left=1,right=1,thumbName=1,armName=1,invite=0,landing=1,second=1,choices=1,high=[0,0,0],hold=false,zoom=0}:{
+  left?:number;right?:number;thumbName?:number;armName?:number;invite?:number;landing?:number;second?:number;choices?:number;high?:number[];hold?:boolean;zoom?:number;
+}) {
+  return <SceneFrame><Canvas>
+    <g opacity={1-clamp((zoom-.25)*1.5)}>
+      {label(960,144,"Try it or just watch",62,white,invite)}
+      <Contact arm={false} caption={thumbName} show={left} touch={landing}/>
+      <Contact arm caption={armName} show={right} touch={second}/>
+      <Choices items={["Clearer on hand","Clearer on arm","About the same"]} visible={[choices,choices,choices]} emphasis={high}/>
+    </g>
+    {zoom>0 && <g transform={`translate(${lerp(1396,960,zoom)} ${lerp(448,293,zoom)}) scale(${lerp(.13,1,zoom)})`} opacity={clamp(zoom*3)}>
+      <Skin width={1560} depth={585} press={0}/>
+    </g>}
+    {schematic()}
+  </Canvas>{hold && timer()}</SceneFrame>;
+}
+function TrySetup(){
+  const {frame:f,at}=useScene();
+  return <TryAlong invite={fadeIn(f,at("try this"))*fadeOut(f,at("Hold two"),12)} thumbName={fadeIn(f,at("thumb pad"))} armName={fadeIn(f,at("forearm"))}
+    left={fadeIn(f,at("Hold two"))} landing={move(f,at("touch your"),46)}
+    right={fadeIn(f,at("Now try"))} second={move(f,at("back of"),24)} choices={fadeIn(f,at("Where can"))}/>;
+}
+function FirstHold(){return <TryAlong hold/>}
+function Payoff(){
+  const {frame:f,at}=useScene();
+  return <TryAlong high={[at("hand"),at("arm"),at("about the same")].map(t=>pulse(f,t,25))}
+    choices={fadeOut(f,at("One quick"),43)} zoom={move(f,at("Look beneath"),46)}/>;
+}
+
+function Skin({width,depth,press}: {width:number;depth:number;press:number}) {
+  const a=width/2;
+  const top=(y:number)=>`M${-a} ${y} H-160 C-98 ${y} -98 ${y+press} 0 ${y+press} S98 ${y} 160 ${y} H${a}`;
+  return <>
+    <path d={`${top(0)} V${depth-24} q0 24 -24 24 H${24-a} q-24 0 -24 -24Z`} fill="#3D404B" stroke="#706673" strokeWidth={3}/>
+    <path d={`${top(0)} v64 ${range(Math.round(width/80)).map(()=>`q${-width/Math.round(width/80)/4} 24 ${-width/Math.round(width/80)/2} 0 t${-width/Math.round(width/80)/2} 0`).join(" ")}Z`} fill={edge}/>
+    <path d={`${top(0)} v43 H${-a}Z`} fill={paper}/>
+    <path d={top(0)} stroke="#FFE3C6" strokeWidth={5} fill="none"/>
+  </>;
+}
+
+// Each axon has two terminal branches. A signal travels down its own trunk.
+function Arbor({x,y=135,span,r=22,length,draw=1,signal=-1,active=0}:{
+  x:number;y?:number;span:number;r?:number;length:number;draw?:number;signal?:number;active?:number;
+}) {
+  const join=length*.36, b=clamp(draw*2.6), stem=clamp((draw-.38)/.62);
+  return <g transform={`translate(${x} ${y})`}>
+    {[-1,1].map(d=><g key={d}>
+      {b>0 && <path d={`M${d*span} 0 C${d*span} ${join*.64} 0 ${join*.52} 0 ${join}`}
+        pathLength={1} strokeDasharray={`${b} 2`} stroke={teal} strokeWidth={r*.28} fill="none"/>}
+      <g transform={`translate(${d*span} 0) scale(${r/24})`}>
+        <path d="M-25 3 C-25 -36 25 -36 25 3 Q25 15 0 15 Q-25 15 -25 3Z" fill={teal}/>
+        <path d="M-14 -7 Q0 -24 14 -7" fill="none" stroke="#AAFFF5" strokeWidth={4}/>
+        {active>0 && <path d="M-25 3 C-25 -36 25 -36 25 3 Q25 15 0 15 Q-25 15 -25 3Z" fill="#B5FFF0" opacity={active}/>}
+      </g>
+    </g>)}
+    {stem>0 && <path d={`M0 ${join} V${lerp(join,length,stem)}`} stroke={teal} strokeWidth={r*.32}/>}
+    {signal>=0 && signal<1 && <g opacity={Math.min(1,signal*9,(1-signal)*9)}>
+      <circle cx={0} cy={lerp(join,length,signal)} r={r*.86} fill={teal} opacity={.32}/>
+      <circle cx={0} cy={lerp(join,length,signal)} r={r*.53} fill="#BDFFF5" stroke={teal} strokeWidth={4}/>
+    </g>}
+  </g>;
+}
+function Pathway(){
+  const {frame:f,at}=useScene();
+  const push=at("pressure"), name=at("mechanical"), threads=at("Fine threads");
+  const down=at("carry"), fiber=at("touch nerve fiber");
+  const press=pulse(f,push,36)+pulse(f,push+42,34);
+  const fit=move(f,0,26);
+  return <SceneFrame><Canvas>
+    <g transform={`translate(${lerp(960,630,fit)} 293)`}>
+      <Skin width={lerp(1560,1010,fit)} depth={585} press={press*20}/>
+      <g opacity={fadeIn(f,push)*fadeOut(f,name+12)}>
+        {[0,1,2].map(i=><path key={i} d={`M-109 ${-58-i*40+press*38} q109 36 218 0`}
+          stroke={paper} strokeWidth={10-i*1.5} opacity={1-i*.22} fill="none"/>)}
+      </g>
+      {[-1,0,1].map(i=><g key={i} opacity={fadeIn(f,12+Math.abs(i)*8,15)}>
+        <Arbor x={i*318} y={151} span={79} r={42} length={388} active={i===0?press:0}
+          draw={move(f,threads+Math.abs(i)*6,54)}
+          signal={f<down?-1:((f-down)%58)/58}/>
+      </g>)}
+    </g>
+    <g opacity={fadeIn(f,name)}>
+      <path d="M1078 441 H1205" stroke={teal} strokeWidth={4} fill="none"/>
+      <circle cx={1027} cy={441} r={54+pulse(f,name,40)*8} fill="none" stroke={teal} strokeWidth={4}/>
+      {label(1237,424,"mechanical",60,white,1,"start")}
+      {label(1237,491,"touch receptor",60,white,1,"start")}
+    </g>
+    <g opacity={fadeIn(f,fiber)}>
+      <path d="M979 709 H1205" stroke={teal} strokeWidth={4}/>
+      <circle cx={948} cy={709} r={31} stroke={teal} strokeWidth={4} fill="none"/>
+      {label(1237,728,"touch nerve fiber",60,white,1,"start")}
+    </g>
+    {schematic()}
+  </Canvas></SceneFrame>;
+}
+
+const panelCenters=[517,1403];
+function Comparison({close=false,split=1,first=1,second=1,apart=0,signals=-1,match=0,feel=1}:{
+  close?:boolean;split?:number;first?:number;second?:number;apart?:number;signals?:number;match?:number;feel?:number;
+}) {
+  const y=close?488:lerp(293,428,split);
+  return <SceneFrame>
+    <Canvas>
+      {panelCenters.map((x,i)=>{
+        const pitch=i?288:136, n=i?3:6;
+        return <g key={x} transform={`translate(${lerp(630+(i?252.5:-252.5),x,split)} ${y})`}>
+          <g opacity={clamp(3*split-2)}>
+            {label(0,close?-364:-258,i?"Forearm":"Fingertip",64)}
+            {close && <g opacity={feel}>
+              <Sensation x={-238} y={-284} small blur={!!i}/>
+              {label(92,-268,i?"may feel like one":"feels separate",48)}
+            </g>}
+          </g>
+          <Skin width={lerp(505,820,split)} depth={close?430:lerp(585,478,split)} press={0}/>
+          {range(n).map(j=>{
+            // Outer pair set in slightly to leave an unbroken margin.
+            const pos=(j-(n-1)/2)*pitch;
+            const hit=!i && Math.abs(pos)===68;
+            const s=(i?second:first), visible=clamp(s*1.8-Math.abs(pos)/460);
+            return <g key={j} opacity={visible}>
+              <Arbor x={pos} span={i?72:33} length={close?253:301} draw={visible}
+                active={hit && signals>=0 ? .58+.32*Math.cos(signals*.13) : 0}
+                signal={hit && signals>=0 ? (signals%48)/48 : -1}/>
+            </g>;
+          })}
+          {i===1 && apart>0 && <g opacity={apart}>
+            {[-288,-144,0,144,288].map(k=><path key={k}
+              d={`M${k-39} 140 v-22 h78 v22`} fill="none" stroke={amber} strokeWidth={6}/>)}
+          </g>}
+          {match>0 && <rect x={-155} y={92} width={310} height={310} stroke={gold}
+            fill={gold} fillOpacity={.07} strokeWidth={7} opacity={match}/>}
+        </g>;
+      })}
+      {split<.24 && <g opacity={1-split/.24}>
+        {[-1,0,1].map(i=><Arbor key={i} x={630+i*318} y={444} span={79} r={42} length={388}/>)}
+      </g>}
+      {schematic()}
+    </Canvas>
+    {panelCenters.map(x=><Illustration key={x} poses={[{src:"wooden_game_piece.png"}]}
+      x={x-224} y={y-204} width={460} height={230} opacity={clamp(3*split-2)}/>)}
+  </SceneFrame>;
+}
+function Packing(){
+  const {frame:f,at}=useScene();
+  return <Comparison split={move(f,0,18)} first={move(f,at("fingertip"),76)}
+    second={move(f,at("forearm"),40)} apart={fadeIn(f,at("farther apart"))}
+    signals={f-at("signals")}/>;
+}
+function Close(){
+  const {frame:f,at}=useScene();
+  return <Comparison close feel={fadeIn(f,at("helps"))} signals={f-at("nearby touches")}
+    match={move(f,at("compare"),34)}/>;
+}
+
+// One persistent board, from the concealed patches through the comparison hold.
+function PatchTitle(){
+  return <g>
+    <rect x={718} y={59} width={484} height={78} rx={39} fill={surface} stroke={muted} strokeWidth={3}/>
+    {label(960,113,"made-up patches",45,soft)}
+  </g>;
+}
+const patchOptions=["Spot A","Spot B","Need patch size"];
+function Lids({a=1,b=1,pick=[1,1,1],lift=0,hold=false,ask=1}:{
+  a?:number;b?:number;pick?:number[];lift?:number;hold?:boolean;ask?:number;
+}) {
+  return <><Canvas>
+    <PatchTitle/>
+    {label(960,233,"Which packs them closer?",62,white,ask)}
+    {[534,1386].map((x,i)=><g key={i} transform={`translate(${x} 513)`} opacity={1-lift*.55}>
+      <rect x={-390} y={-215} width={780} height={446} rx={36} fill="#1C2330"/>
+      <rect x={-390} y={-215-lift*123} width={780} height={430} rx={36} fill="#556479" stroke={muted} strokeWidth={5}/>
+      <g transform={`translate(0 ${-lift*123})`}>
+        <rect x={-86} y={-167} width={172} height={20} rx={10} fill="#364355"/>
+        {label(0,29,i?"Spot B: 16 fibers":"Spot A: 40 fibers",76,white,i?b:a)}
+      </g>
+    </g>)}
+    <Choices items={patchOptions} visible={pick} emphasis={[0,0,0]}/>
+  </Canvas>{hold && timer()}</>;
+}
+function Guess(){
+  const {frame:f,at}=useScene();
+  return <SceneFrame><Lids a={fadeIn(f,at("40"))} b={fadeIn(f,at("16"))} ask={fadeIn(f,at("Which packs"))}
+    pick={[at("Spot A, Spot B"),at("Spot B or"),at("need patch size")].map(t=>fadeIn(f,t))}/></SceneFrame>;
+}
+function SecondHold(){return <SceneFrame><Lids hold/></SceneFrame>}
+
+// A dot carries its identity across the averaging animation. The two transfers
+// cross the shared edges of neighboring six-dot and four-dot tiles.
+const unit=232, ax=165, bx=1390;
+const five=[[.24,.24],[.76,.24],[.5,.5],[.24,.76],[.76,.76]];
+const dots=range(40).map(i=>{
+  const cell=Math.floor(i/5), index=i%5, col=cell%4,row=Math.floor(cell/4);
+  const [u,v]=five[index];
+  const tx=col+u,ty=row+v;
+  if(i===5) return {tx,ty,x:.833,y:.498};
+  if(i===34) return {tx,ty,x:3.15,y:1.54};
+  return {tx,ty,x:col+u+.076*Math.sin(i*8.6+2),y:row+v+.09*Math.cos(i*2.63)};
+});
+
+function Board({wide=1,tiny=1,reference=1,measure=0,term=0,compare=0,spread=0,bright=0,
+  shift=1,grid=1,single=1,formula=[1,1,1,1],more=0,fewer=0,average=0,answerA=0,answerB=0,
+  lightA=1,lightB=1,totalB=0,areaB=0}:{
+  wide?:number;tiny?:number;reference?:number;measure?:number;term?:number;compare?:number;
+  spread?:number;bright?:number;shift?:number;grid?:number;single?:number;formula?:number[];
+  more?:number;fewer?:number;average?:number;answerA?:number;answerB?:number;
+  lightA?:number;lightB?:number;totalB?:number;areaB?:number;
+}){
+  const y=lerp(269,352,shift), centerA=ax+unit*2, centerB=bx+unit/2;
+  const cells=range(8);
+  return <>
+    <PatchTitle/>
+    <g transform={`translate(0 ${(1-formula[0])*12})`}>
+      <rect x={408} y={158} width={1104} height={99} rx={24} stroke={gold} strokeWidth={3} fill={deep} opacity={formula[1]}/>
+      {label(766,225,"fiber density",55,gold,formula[3],"end")}
+      {label(815,225,"=",55,white,formula[3])}
+      {label(1005,225,"total fibers",55,white,formula[1])}
+      {label(1190,225,"÷",59,gold,formula[2])}
+      {label(1350,225,"skin area",55,white,formula[2])}
+    </g>
+    <g opacity={wide*lightA}>
+      {label(centerA-119,y-30,"Spot A: 40 fibers",54,white)}
+      {label(centerA+262,y-30,"8 cm²",54,gold,clamp(grid*5))}
+      <g transform={`translate(${ax} ${y}) scale(${.63+.37*wide} 1)`}>
+        <rect width={unit*4} height={unit*2} fill={deep} stroke={amber} strokeWidth={8+spread*6}/>
+        {cells.map(i=>{
+          const glow=i===0?more:i===1?fewer:0;
+          const x=i%4*unit, yy=Math.floor(i/4)*unit;
+          const visible=clamp(grid*1.65-(7-i)*.09);
+          return <g key={i} transform={`translate(${x} ${yy})`}>
+            <rect x={2} y={2} width={unit-4} height={unit-4} stroke={gold} strokeWidth={4}
+              opacity={visible} fill={gold} fillOpacity={.03}/>
+            {glow>0 && <rect x={5} y={5} width={unit-10} height={unit-10}
+              stroke={amber} strokeWidth={9} fill={amber} fillOpacity={.22} opacity={glow}/>}
+          </g>;
+        })}
+        {dots.map(({x,y,tx,ty},i)=><circle key={i} cx={unit*lerp(x,tx,average)}
+          cy={unit*lerp(y,ty,average)} r={14+spread*2} fill={teal}/>)}
+        <rect x={3*unit} y={unit-(1-reference)*72} width={unit} height={unit}
+          opacity={reference*(1-grid)} stroke={gold} strokeWidth={7+compare*6} fill={gold} fillOpacity={.07+compare*.09}/>
+      </g>
+      {label(ax+3.5*unit,y+521,"1 cm × 1 cm",43,gold,measure)}
+      {term>0 && <g transform={`translate(${ax+4*unit} ${y+unit-(1-reference)*72})`} opacity={term}>
+        {label(148,-143,"square",46,gold)}
+        {label(148,-91,"centimeter",46,gold)}
+        <path d="M122 -68 H78 L0 0" stroke={gold} strokeWidth={5} fill="none"/>
+      </g>}
+      <g opacity={answerA}>
+        <rect x={centerA-265} y={y+507} width={530} height={119} rx={24} fill={deep} stroke={amber} strokeWidth={5}/>
+        {label(centerA,y+589,"5 fibers/cm²",70)}
+      </g>
+    </g>
+    <g opacity={tiny*lightB}>
+      {label(centerB,y-30,"Spot B: 16 fibers",54+totalB*4,totalB>.1?gold:white)}
+      <g transform={`translate(${bx} ${y+unit*(1-shift/2)})`}>
+        <rect width={unit} height={unit} stroke={gold} strokeWidth={7} fill={deep}/>
+        <rect y={-(1-reference)*72} width={unit} height={unit} opacity={reference}
+          stroke={gold} strokeWidth={7+compare*6} fill={gold} fillOpacity={.07+compare*.09}/>
+        {range(16).map(i=><circle key={i} cx={(i%4+.5)*unit/4} cy={(Math.floor(i/4)+.5)*unit/4}
+          r={14+bright*3} fill={teal} stroke="#99F6E4" strokeOpacity={bright} strokeWidth={3}/>)}
+      </g>
+      {label(centerB,y+521,"1 cm × 1 cm",43,gold,measure)}
+      {label(centerB,y+440,"1 cm²",54+areaB*5,gold,single)}
+      <g opacity={answerB}>
+        <rect x={centerB-265} y={y+507} width={530} height={119} rx={24} fill={deep} stroke={gold} strokeWidth={5}/>
+        {label(centerB,y+589,"16 fibers/cm²",70)}
+      </g>
+    </g>
+  </>;
+}
+function Reveal(){
+  const {frame:f,at}=useScene();
+  const lift=move(f,at("lids"),17);
+  const a=at("spot A the"),b=at("spot B look"),need=at("need patch"),last=at("packs more");
+  const choice=(start:number,end:number)=>fadeIn(f,start)*fadeOut(f,end,12);
+  const stay=fadeOut(f,at("space",{end:true}),14);
+  const wide=.66+.34*move(f,at("wide"),19);
+  return <SceneFrame>
+    {lift<1 && <Lids lift={lift} ask={clamp(1-lift*3)}/>}
+    {lift===1 && <Canvas>
+      <Board wide={wide} tiny={fadeIn(f,at("tiny"),15)} shift={0} grid={0} single={0}
+        formula={[0,0,0,0]} reference={move(f,at("One square"),22)}
+        measure={fadeIn(f,at("one centimeter"))} term={fadeIn(f,at("square centimeter"))}
+        compare={pulse(f,at("Patch size was"),45)+pulse(f,at("matching squares"),46)+pulse(f,last,46)}
+        spread={pulse(f,at("larger total"),48)} bright={pulse(f,last,53)}/>
+      <Choices items={patchOptions} visible={[stay,stay,stay]} colors={[amber,gold,gold]}
+        emphasis={[choice(a,b-23),choice(b,last+31),choice(need,a-27)]}/>
+    </Canvas>}
+  </SceneFrame>;
+}
+function Tiling(){
+  const {frame:f,at}=useScene();
+  const shift=move(f,0,29);
+  return <SceneFrame><Canvas>
+    <Board shift={shift} measure={fadeOut(f,0,9)} term={fadeOut(f,0,9)}
+      grid={progress(f,at("8"),38)} single={fadeIn(f,at("1"))}
+      formula={[at("Dividing"),at("total touch"),at("by skin"),at("fiber density")].map(t=>fadeIn(f,t))}/>
+  </Canvas></SceneFrame>;
+}
+function Results(){
+  const {frame:f,at}=useScene();
+  const b=at("Spot B"),n=at("16"),end=at("centimeter",{end:true});
+  const focus=move(f,b,19);
+  return <SceneFrame><Canvas>
+    <Board more={pulse(f,at("more"),38)} fewer={pulse(f,at("fewer"),38)}
+      average={move(f,at("averages"),end-at("averages"))} answerA={fadeIn(f,at("five"))}
+      lightB={1-.34*move(f,0)*(1-focus)} lightA={1-.27*focus*fadeOut(f,at("one square")+28,20)}
+      bright={pulse(f,n,68)} totalB={pulse(f,n,32)} areaB={pulse(f,at("one square"),34)}
+      answerB={fadeIn(f,n)}/>
+  </Canvas></SceneFrame>;
+}
+function CompareHold(){return <SceneFrame><Canvas><Board average={1} answerA={1} answerB={1}/></Canvas></SceneFrame>}
+
+// A single anatomical contour for the study's skin map. The dotted field
+// represents coverage, not a count of the fibers in a particular person.
+const outline = `M0 0 C25 0 39 17 37 43 C43 37 42 53 34 62 Q32 75 21 83
+ L22 98 C41 114 73 106 86 127 C98 145 92 161 99 185
+ Q104 203 113 225 C129 245 124 269 146 310
+ L166 334 Q171 344 163 341 L149 330 L163 369 Q163 378 156 372
+ L144 345 L152 380 Q149 388 144 380 L136 347 L139 378 Q137 385 132 378
+ L128 345 L126 367 Q122 374 120 365 L119 332 Q124 314 117 302
+ Q91 262 86 239 L65 184 C61 203 53 223 57 246
+ C66 273 75 295 72 338 C71 368 63 412 61 440 Q61 459 58 474
+ C68 520 51 564 47 610 Q44 628 56 641 Q78 656 62 662
+ L24 662 Q12 659 20 629 Q20 603 15 572 C10 541 12 509 16 479
+ Q9 459 13 429 L3 353 Q0 348 -3 353 L-13 429 Q-9 459 -16 479
+ C-12 509 -10 541 -15 572 Q-20 603 -20 629 Q-12 659 -24 662
+ L-62 662 Q-78 656 -56 641 Q-44 628 -47 610
+ C-51 564 -68 520 -58 474 Q-61 459 -61 440
+ C-63 412 -71 368 -72 338 C-75 295 -66 273 -57 246
+ C-53 223 -61 203 -65 184 L-86 239 Q-91 262 -117 302 Q-124 314 -119 332
+ L-120 365 Q-122 374 -126 367 L-128 345 L-132 378 Q-137 385 -139 378
+ L-136 347 L-144 380 Q-149 388 -152 380 L-144 345 L-156 372
+ Q-163 378 -163 369 L-149 330 L-163 341 Q-171 344 -166 334
+ L-146 310 C-124 269 -129 245 -113 225 Q-104 203 -99 185
+ C-92 161 -98 145 -86 127 C-73 106 -41 114 -22 98 L-21 83
+ Q-32 75 -34 62 C-42 53 -43 37 -37 43 C-39 17 -25 0 0 0Z`;
+const skinPoints:number[][]=[];
+for(let k=0;k<31;k++){
+  const y=16+21*k;
+  const bound=[21,29,24,15,14,59,83,85,87,54,48,46,51,57,60,59,54,53,49,47,47,46,44,47,45,40,37,35,33,33,41][k];
+  const n=y<350?Math.floor(bound/11):0;
+  if(n) range(n+1).forEach(j=>skinPoints.push([lerp(-bound,bound,j/n),y]));
+  for(const d of [-1,1]){
+    if(k>=9 && k<=15)skinPoints.push([d*(84+(k-9)*8),y]);
+    if(k>=16)skinPoints.push([d*bound,y],[d*(bound-17),y]);
+  }
+}
+function BodyMap({lit,even,hand}:{lit:number;even:number;hand:number}){
+  return <g transform="translate(321 183) scale(1.16)">
+    <path d={outline} fill={surface} stroke={muted} strokeWidth={3}/>
+    <path d={outline} fill={teal} stroke={teal} strokeWidth={3} fillOpacity={.12} opacity={lit*(1-.85*hand)}/>
+    <g opacity={1-hand*.82}>
+      {skinPoints.map(([x,y],i)=><circle key={i} cx={x+Math.cos(i*123)*6*(1-even)}
+        cy={y+Math.sin(i*52)*7*(1-even)} r={4.5} fill={teal} opacity={clamp(lit*1.36-y/1800)}/>)}
+    </g>
+    <g opacity={hand}>
+      {[[123,365],[135,377],[148,379],[159,370],[165,338]].map(([x,y],i)=>
+        <path key={i} d={`M${x} ${y} l${i===4?-6:-i*1.1} -11`} stroke={teal} strokeWidth={8}/>)}
+      <circle cx={144} cy={362} r={41} fill="none" stroke={gold} strokeWidth={3}/>
+    </g>
+  </g>;
+}
+function Papers({gather=1}:{gather?:number}){
+  return <g>
+    {[-1,0,1].map(i=><g key={i} transform={`translate(0 ${66*i})`}>
+      <path d="M0 -27 H31 L44 -14 V27 H0Z M31 -27 V-14 H44" fill={surface} stroke={soft} strokeWidth={3}/>
+      <path d="M10 -3 H33 M10 9 H27" stroke={muted} strokeWidth={4}/>
+      {gather>0 && <path d={`M60 0 C111 0 102 ${-66*i} 160 ${-66*i}`} stroke={muted} strokeWidth={4}
+        pathLength={1} strokeDasharray={`${gather} 2`} fill="none"/>}
+    </g>)}
+    <path opacity={gather} d="M149 -12 L165 0 L149 12" stroke={soft} strokeWidth={5} fill="none"/>
+  </g>;
+}
+function Chart({date=1,names=1,source=1,review=1,studies=0,gather=1,whole=1,lit=1,even=1,
+  field=0,tile=0,dense=0,firstBar=1,tips=1,oneHand=1,secondBar=1,ratio=1,limit=0,fromMany=0,estimate=0,notOne=0}:{
+  date?:number;names?:number;source?:number;review?:number;studies?:number;gather?:number;
+  field?:number;tile?:number;dense?:number;whole?:number;lit?:number;even?:number;firstBar?:number;tips?:number;oneHand?:number;
+  secondBar?:number;ratio?:number;limit?:number;fromMany?:number;estimate?:number;notOne?:number;
+}){
+  const x=600, length=1170, short=length*15/241;
+  const unitColor=estimate>.1?gold:soft;
+  return <SceneFrame><Canvas>
+    {label(103,110,"Corniani & Saal",50,white,names,"start")}
+    {label(506,110,"(2020)",50,white,date,"start")}
+    {label(696,110,"·  Journal of Neurophysiology",43,soft,source,"start",500)}
+    {label(1310,110,"·  review estimates",43,estimate>.1?gold:soft,review,"start",600)}
+    <path d="M106 147 H1798" stroke="#536174" strokeWidth={3}/>
+    <g transform={`translate(${640*(1-source)} 0)`}>
+      <BodyMap lit={lit} even={even} hand={tips}/>
+    </g>
+    <g opacity={studies}>
+      <g transform="translate(700 508) scale(1.7)"><Papers gather={gather}/></g>
+      {label(1030,491,"Human touch studies",62,white,1,"start")}
+      {label(1030,579,"Fiber density",58,teal,review,"start")}
+    </g>
+    <g opacity={whole}>
+      {label(x,257,even>0?"Whole-body average":"Whole body",58,white,1,"start")}
+      {label(even>0?1189:972,257,"(young adult)",47,soft,1,"start",500)}
+      <path d="M600 294 V401" stroke={muted} strokeWidth={3} opacity={firstBar}/>
+      <rect x={x} y={306} width={short*firstBar} height={83} fill={teal}/>
+      <g opacity={clamp(firstBar*4)}>
+        {label(x+short+32,369,"≈ 15",67,white,1,"start")}
+        {label(x+short+205,364,"estimated fibers/cm²",48,unitColor,1,"start",500)}
+      </g>
+    </g>
+    {field>0 && <g opacity={field}>
+      {/* Spread the field evenly, then isolate equal squares. Only the
+          spoken estimate gets a square with a countable set of points. */}
+      <rect x={619} y={432} width={1100} height={440} fill={deep} stroke={muted} strokeWidth={3}/>
+      {range(10).map(cell=><g key={cell} transform={`translate(${619+cell%5*220} ${432+Math.floor(cell/5)*220})`}>
+        {range(15).map(j=>{
+          const k=cell*15+j;
+          const row=Math.floor(j/4);
+          const x=27.5+55*(j%4)+(row===3?27.5:0);
+          const y=27.5+row*55;
+          return <circle key={j} cx={x+(1-even)*Math.cos(2.11*k)*13}
+            cy={y+(1-even)*Math.sin(3.42*k)*14} r={10} fill={teal}
+            opacity={clamp(lit*2.65-.011*k)}/>;
+        })}
+        <rect width={220} height={220} stroke={gold} strokeWidth={4} fill="none" opacity={tile}/>
+      </g>)}
+    </g>}
+    {dense>0 && <g opacity={dense} transform="translate(-419 65)">
+      <rect x={1060} y={601} width={220} height={220} fill={deep} stroke={gold} strokeWidth={5}/>
+      {range(16).map(row=><g key={row}>
+        {range(row===7?16:15).map(col=><circle key={col}
+          cx={1060+(col+.5)*220/(row===7?16:15)} cy={601+(row+.5)*220/16} r={4.8} fill={teal} opacity={clamp(1.8*secondBar+(row*29+col*17)%7*.145)}/>)}
+      </g>)}
+    </g>}
+    {label(x,498,"Fingertips",58,white,tips,"start")}
+    {label(899,498,"(one hand)",47,soft,oneHand,"start",500)}
+    <path d="M600 529 V636" stroke={muted} strokeWidth={3} opacity={secondBar}/>
+    <rect x={x} y={541} width={length*secondBar} height={83} fill={teal}/>
+    <g opacity={clamp(secondBar*5)}>
+      {label(1270,707,"≈ 241",67,white,1,"end")}
+      {label(1770,703,"estimated fibers/cm²",48,unitColor,1,"end",500)}
+    </g>
+    <g opacity={ratio} transform={`translate(0 ${(1-ratio)*16})`}>
+      <path d="M599 729 V754 H1771 V729" stroke={gold} strokeWidth={5} fill="none"/>
+      {label(1185,824,"about 16 times as dense",58,gold)}
+    </g>
+    <g opacity={limit} transform="translate(597 921)">
+      <g transform="scale(.73 .65)"><Papers gather={fromMany}/></g>
+      {label(166,-8,"Combined from",43,white,fromMany,"start")}
+      {label(166,43,"earlier studies",43,white,fromMany,"start")}
+      <g opacity={notOne}>
+        <path d="M576 -46 V50" stroke={muted} strokeWidth={3}/>
+        {label(666,-8,"Not a count",43,white,1,"start")}
+        {label(666,43,"from one person",43,white,1,"start")}
+      </g>
+    </g>
+  </Canvas></SceneFrame>;
+}
+function Estimates(){
+  const {frame:f,at}=useScene();
+  const body=at("young adult's"),spread=at("Spread those"),first=at("15"),tips=at("Fingertips pack");
+  return <Chart date={fadeIn(f,at("2020"))} names={fadeIn(f,at("Corniani"))}
+    source={move(f,at("combined"),23)} review={fadeIn(f,at("estimate fiber"))}
+    studies={fadeIn(f,at("earlier"))*fadeOut(f,body,10)} gather={move(f,at("studies"),32)}
+    whole={fadeIn(f,body)} lit={move(f,at("whole body"),107)} even={move(f,spread,64)}
+    field={fadeIn(f,at("total fibers"),25)*fadeOut(f,tips-11,11)}
+    tile={move(f,first,18)}
+    dense={fadeIn(f,at("tiny area"),24)*fadeOut(f,at("16 times")-22,18)}
+    firstBar={fadeIn(f,first,21)} tips={move(f,tips,37)} oneHand={fadeIn(f,at("One hand's"))}
+    secondBar={move(f,at("241"),52)} ratio={fadeIn(f,at("16 times"))}/>;
+}
+function SourceLimit(){
+  const {frame:f,at}=useScene();
+  return <Chart limit={fadeIn(f,at("review"))} fromMany={fadeIn(f,at("combined"),24)}
+    estimate={fadeIn(f,at("estimate"))} notOne={fadeIn(f,at("did not count fibers"))}/>;
+}
+function End(){
+  return <SceneFrame><EndCard accentHex={teal} dividerHex={gold} hereFontSize={39}
+    otherFontSize={38} headlineFontSize={68} headlineMaxWidth={1100}
+    rowPadding="18px 30px 18px 36px" stripTop={288} initialHeadlineY={446}
+    enterAtFrame={-12} revealStripAtFrame={90} stripFadeFrames={0} liftBeforeReveal/></SceneFrame>;
+}
+
+export const scenes: SceneMap = {
+  s01_hook_topic:Hook,
+  s02_hold1_setup:TrySetup,
+  s03_hold1_silent:FirstHold,
+  s04_hold1_payoff:Payoff,
+  s05_cutaway_pathway:Pathway,
+  s06_cutaway_packing:Packing,
+  s07_hold2_setup:Guess,
+  s08_hold2_silent:SecondHold,
+  s09_hold2_reveal:Reveal,
+  s10_tiling_density_rule:Tiling,
+  s11_patch_results:Results,
+  s12_patch_compare_hold:CompareHold,
+  s13_human_bars:Estimates,
+  s14_source_limit:SourceLimit,
+  s15_close:Close,
+  s16_end_card:End,
+};

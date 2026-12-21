@@ -6,13 +6,19 @@
    lesson text. Disclosed in the alt text ("AI-generated illustration: ..."),
    in a visible tag under the figure, and in the lesson's Sources & Integrity panel. Never a chemical structure,
    never a data graph.
+
+   The exception is a figure drawn by code from the lesson's own numbers or a checked layout: its alt text
+   starts "Graph:" (a graph) or "Drawn by code:" (any other drawing), and the
+   tag and the Sources & Integrity panel say it was drawn by code. A figure whose layout and labels were drawn by
+   code and then painted by an image model starts "AI-painted illustration over a layout drawn by code:".
    ============================================================================ */
 import FigureZoom from './FigureZoom.astro';
+import { figureLabel } from '../lib/figure-kind.mjs';
 
 interface Props {
   /** /figures/<lesson slug>/<id>.webp */
   src: string;
-  /** Must start "AI-generated illustration:" (check-figures guards it). */
+  /** Must start "AI-generated illustration:", "AI-painted illustration over a layout drawn by code:", or "Graph:" / "Drawn by code:" for a figure drawn by code (check-figures guards it). */
   alt: string;
   caption: string;
   /** Words for the numbered callouts drawn in the image, in order (1, 2, 3...). Rendered as text so
@@ -30,7 +36,7 @@ const { src, alt, caption, keyItems = [], width = 1200, height = 800 } = Astro.p
       <ol class="figure-key">{keyItems.map((k) => <li>{k}</li>)}</ol>
     )}
     {caption}
-    <span class="fig-ai">AI-generated illustration</span>
+    <span class="fig-ai">{figureLabel(alt)}</span>
   </figcaption>
 </figure>
 
@@ -55,7 +61,6 @@ const { src, alt, caption, keyItems = [], width = 1200, height = 800 } = Astro.p
     font-family: var(--ddp-font-mono);
     font-size: var(--ddp-text-xs);
     letter-spacing: 0.04em;
-    white-space: nowrap;
     color: var(--ddp-color-ink-soft);
   }
   .figure-key {

@@ -159,7 +159,7 @@ scientists:
       receptor cannot be made to do one without the others. Byung-Chang Suh, Takanari Inoue,
       Tobias Meyer and Bertil Hille, author of the textbook Ion Channels of Excitable Membranes,
       built a chemical switch instead. In tsA-201 cells expressing KCNQ2 and KCNQ3, adding a
-      rapamycin analogue pulled a lipid phosphatase onto the plasma membrane, where it removed
+      rapamycin analog pulled a lipid phosphatase onto the plasma membrane, where it removed
       PIP2 without making IP3 or diacylglycerol. The KCNQ current fell, with a half-time of about
       5 seconds at the saturating rate, and, as controls, leaving out the phosphatase or the membrane anchor abolished the effect, while a phosphatase-dead version failed to deplete PIP2 in a reporter assay in NIH3T3 cells. Recruiting a lipid kinase instead increased the current. Their 2006 Science
       paper showed that the substrate lipid itself can serve as a regulator of an ion channel.
@@ -244,7 +244,7 @@ practiceQuestions:
     answer: 1
     rationale: >-
       An IPSP is defined by its effect on firing: it lowers the chance of an action potential.
-      A shunting IPSP can leave the voltage unchanged and an IPSP can even depolarize, so a
+      A shunting inhibitory input can leave the voltage unchanged and an IPSP can even depolarize, so a
       negative deflection is not the definition. Chloride channels can depolarize a cell with
       high internal chloride, and GABA_B inhibition works through potassium channels, so the
       ion is not the definition either. Amplitude relative to an EPSP says nothing about sign.
@@ -274,7 +274,7 @@ practiceQuestions:
       back toward rest: a shunt. Hyperpolarization would need E_GABA below rest. Zero current at
       rest does not mean zero effect, because the shunt acts as soon as excitation moves Vm.
       Depolarization fails too: at Vm = E_GABA the net GABA_A current is zero. Chloride and
-      bicarbonate may still flow in opposite directions with cancelling currents, so zero net
+      bicarbonate may still flow in opposite directions with canceling currents, so zero net
       channel current does not mean zero chloride flux.
   - stem: "In a long passive dendrite with a length constant of 400 µm, a steady input depolarizes its own site by 10 mV. About how large is the steady depolarization 800 µm away?"
     choices:
@@ -442,7 +442,13 @@ import LessonFigure from '../../../components/LessonFigure.astro';
 
 **An inhibitory input can leave a resting neuron's voltage exactly where it was and still stop the cell from firing.**
 
-To see how, stop treating synaptic inputs as voltages that add, and start treating them as conductances that compete. Four puzzles show why the change is needed.
+A neuron takes input from many synapses at once, some excitatory and some inhibitory ([synaptic transmission](/lessons/synaptic-transmission/) followed one synapse). An input usually makes a **postsynaptic potential** (PSP), a graded change in the receiving cell's voltage that can outlast the channels' opening. **Synaptic integration** is how the cell combines its synaptic inputs, in time (temporal summation) and in space (spatial summation). In the usual case the cell fires an all-or-none action potential when their combined effect brings the axon initial segment to threshold.
+
+To see how synaptic integration works, treat synaptic inputs as conductances that compete, not voltages that add.
+
+> **The one idea to carry through this lesson.** The balance point is the voltage the cell would settle at if its open channels stayed as they are. A synapse is one more rope on it. It pulls the balance point toward its own reversal potential. And it adds to the total conductance, so every other rope counts for less and, in a passive cell, the voltage settles faster. Conductances add; in the compact passive model defined below, with no injected current, the balance point is the reversal potentials' average, weighted by conductance.
+
+Four puzzles show why.
 
 1. **The silent veto.** How can an input that moves a resting cell by zero millivolts block a spike?
 2. **Less than double.** Why do two identical excitatory inputs, arriving together, give less than twice the depolarization of one?
@@ -451,25 +457,23 @@ To see how, stop treating synaptic inputs as voltages that add, and start treati
 
 The first three follow from the balance point you met in [the action potential](/lessons/action-potential/), with one addition. The fourth shows what that rule can and cannot tell you.
 
-> **The one idea to carry through this lesson.** The balance point is the voltage the cell would settle at if its open channels stayed as they are. A synapse is one more rope on it. When a synapse opens, it does two things at once. It pulls the balance point toward its own reversal potential. And it adds to the total conductance, so every other rope counts for less and, in a passive cell, the voltage settles faster. Conductances add; in the compact passive model defined below, with no injected current, the balance point is their weighted average.
-
 ## One more rope: what a synapse does to the voltage
 
-The first film introduced the rope picture on the voltage scale from the action-potential lesson: every kind of open channel has a rope tied at its own **reversal potential** (E), the voltage at which current through those channels is zero. How hard a rope pulls is its current:
+In the rope picture from [the resting membrane](/lessons/resting-membrane-passive/), every kind of open channel has a rope tied at its own reversal potential (E), the voltage at which current through those channels is zero. How hard a rope pulls is its current:
 
 > **I = g × (Vm − E)**
 
-Here **g** is the **conductance**, measured in nanosiemens (nS), which mostly means how many of those channels are open, and (Vm − E) is the **driving force**, the gap between Vm and the rope's end. Nanosiemens (10^−9 S) times millivolts (10^−3 V) gives current in picoamperes (10^−12 A, pA): negative (inward, depolarizing) when Vm sits below E, and positive (outward, hyperpolarizing) when Vm sits above E. In this lesson's illustrative cell (10 nS leak at −65 mV), a 5 nS AMPA conductance (E near 0 mV) passes 5 nS × (−65 mV) = −325 pA at rest. Once Vm rises to −43.3 mV (the balance point worked out below), that same 5 nS passes only −217 pA, matching the +217 pA outward leak, so net current is zero.
+Here **g** is the conductance, measured in nanosiemens (nS), which mostly means how many of those channels are open, and (Vm − E) is the driving force, the gap between Vm and the rope's end. Nanosiemens (10^−9 S) times millivolts (10^−3 V) gives current in picoamperes (10^−12 A, pA): negative (inward, depolarizing) when Vm sits below E, and positive (outward, hyperpolarizing) when Vm sits above E. In this lesson's illustrative cell (10 nS leak at −65 mV), a 5 nS conductance through AMPA receptors (glutamate-gated cation channels; E near 0 mV) passes 5 nS × (−65 mV) = −325 pA at rest. Once Vm rises to −43.3 mV (the balance point worked out below), that same 5 nS passes only −217 pA, matching the +217 pA outward leak, so net current is zero.
 
 In the action-potential lesson the ropes belonged to ions. Here they belong to kinds of channel: the leak, and each kind of synaptic receptor. A synaptic input is a conductance, not current injected through an electrode, so it goes inside the average like any other rope.
 
-In the first film, an opening AMPA synapse produced a **postsynaptic potential**, a transient shift in voltage that lasts while the synaptic channels are open. Different receptors on the same cell tie their ropes at different pegs: AMPA receptors reverse near 0 mV, GABA_B inhibition works through potassium channels, and GABA_A receptors tie their rope according to the cell's anion gradients.
+Different receptors on the same cell tie their ropes at different pegs: AMPA receptors reverse near 0 mV, GABA_B inhibition works through potassium channels, and GABA_A receptors tie their rope according to the cell's anion gradients.
 
 <LessonFigure src="/figures/synaptic-integration/rope-voltage-scale.webp" width={1200} height={800} alt="AI-generated illustration: two panels show a vertical voltage scale with a ring marker: at rest the marker sits at the leak rope's peg; when an AMPA synapse opens, a thinner gold rope tied far above pulls the marker partway up, so it settles between the two pegs, held back by the thicker leak rope." caption="An opening AMPA synapse adds a rope tied far above rest, which pulls the marker partway up while the leak rope holds it back, so the voltage settles between the two ends." />
 
-The GABA_A receptor passes chloride and some bicarbonate, so E_GABA is set by both ion gradients and by how readily the channel passes each. The Nernst equation gives the chloride equilibrium potential, E_Cl, from the chloride concentrations ([derived in transport across membranes](/lessons/membrane-transport/)). Under ordinary gradients bicarbonate shifts E_GABA positive of E_Cl, more so in cells with low internal chloride; the offset can exceed 10 mV. Where the GABA rope is tied therefore depends on the cell's chloride gradient.
+The GABA_A receptor passes chloride and some bicarbonate, so E_GABA is set by both ion gradients and by how readily the channel passes each. The **chloride equilibrium potential**, E_Cl, is the voltage at which no net chloride flows through open channels; the Nernst equation gives it from the chloride concentrations ([derived in transport across membranes](/lessons/membrane-transport/)). Under ordinary gradients bicarbonate shifts E_GABA positive of E_Cl, more so in cells with low internal chloride; the offset can exceed 10 mV. Where the GABA rope is tied therefore depends on the cell's chloride gradient.
 
-An input that makes the cell more likely to fire an action potential is an **excitatory postsynaptic potential (EPSP)**. One that makes firing less likely is an **inhibitory postsynaptic potential (IPSP)**. Both are defined by their effect on firing, not by which way the trace moves. See [synaptic transmission](/lessons/synaptic-transmission/) and [the resting membrane](/lessons/resting-membrane-passive/) for the background.
+An input that makes the cell more likely to fire an action potential is an **excitatory postsynaptic potential (EPSP)**. One that makes firing less likely is an **inhibitory postsynaptic potential (IPSP)**. Both are defined by their effect on firing, not by which way the trace moves.
 
 **Predict.** In an illustrative neuron resting at −65 mV, the chloride equilibrium potential E_Cl is −75 mV. Because GABA_A channels also pass bicarbonate, suppose bicarbonate shifts E_GABA positive of E_Cl by 12 mV. Which way does Vm move when GABA_A channels open at rest?
 
@@ -508,7 +512,7 @@ Here is the balance point written out: the same average as in the action-potenti
 
 Notice a useful edge case of that ratio. If every open conductance doubled at once, say gL from 10 to 20 nS and gI from 2.5 to 5 nS in the example above, both top and bottom would double and V_ss would stay at −67.0 mV. Steady voltage depends only on each rope's share of the total conductance, not on absolute size; total conductance still sets how fast Vm moves and how strongly the cell resists injected current.
 
-The first film noted the formula's passive-cell scope, which requires an **isopotential** cell (one whose voltage is the same everywhere), fixed voltage-independent conductances, and no injected current. Each later section relaxes one limit at a time: capacitance and brief inputs next, then dendritic distance, then voltage-dependent NMDA channels, then neuromodulators, with electrode current in Going deeper.
+The formula has a passive-cell scope: it requires an isopotential cell (one whose voltage is the same everywhere), fixed voltage-independent conductances, and no injected current.
 
 ## Adding inputs in time and in space
 
@@ -516,7 +520,7 @@ The first film noted the formula's passive-cell scope, which requires an **isopo
 
 ### In time: the second EPSP rides on the first
 
-The film above showed why membrane capacitance (C) keeps Vm from jumping instantly when conductances change. The **membrane time constant**, τ, is the time a passive membrane takes to get 63% of the way to a new steady voltage: input resistance times capacitance, or C divided by the total open conductance.
+Membrane capacitance (C) keeps Vm from jumping instantly when conductances change. The membrane time constant, τ, is the time a passive membrane takes to get 63% of the way to a new steady voltage: input resistance times capacitance, or C divided by the total open conductance.
 
 This lesson's model cell has C = 200 pF and 10 nS of leak. Its input resistance is R = 1/gL = 1/(10 × 10^−9 S) = 100 MΩ, and its resting time constant is τ = C/gL = (200 × 10^−12 F)/(10 × 10^−9 S) = 20 ms. Synaptic conductances go in the same bottom line as the leak:
 
@@ -554,24 +558,24 @@ Vm reaches 2.74 mV for the 20 ms gap and 2.27 mV for the 40 ms gap; doubling the
 
 ### In space: an input fades on its way to the soma
 
-The film above showed how current leaking across a passive dendrite shrinks a signal with distance. The **length constant**, λ (“lambda”), is the distance along a long, uniform passive dendrite over which a steady voltage change falls to 37%:
+Current leaking across a passive dendrite shrinks a signal with distance. The length constant, λ (“lambda”), is the distance along a long, uniform passive dendrite over which a steady voltage change falls to 37%:
 
 > **V(x) = V0 × e^(−x/λ)**
 
-Here V0 (“V zero”) is the steady change at the synapse and V(x) what is left a distance x away. In a made-up comparison on a dendrite with λ = 500 µm, compare two steady inputs with the same local V0: one 150 µm from the soma (x/λ = 0.3, where e^(−0.3) ≈ 0.74) delivers 74% of its local change, while one 750 µm out (x/λ = 1.5, where e^(−1.5) ≈ 0.22) delivers only 22% ([e and ln](/math-toolkit/#e-and-ln)). Adding inputs that arrive at different places is **spatial summation**. That formula assumes a long, uniform passive cylinder; in real dendrites, brief EPSPs also lose extra height to membrane capacitance, and synaptic strength, branching and active channels change how much arrives.
+Here V0 (“V zero”) is the steady change at the synapse and V(x) what is left a distance x away. In a made-up comparison on a dendrite with λ = 500 µm, compare two steady inputs with the same local V0: one 150 µm from the soma (x/λ = 0.3, where e^(−0.3) ≈ 0.74) delivers 74% of its local change, while one 750 µm out (x/λ = 1.5, where e^(−1.5) ≈ 0.22) delivers only 22% ([e and ln](/math-toolkit/#e-and-ln)). Adding inputs that arrive at different places is **spatial summation**. That formula assumes a long, uniform passive cylinder; in real dendrites, brief EPSPs also lose extra height to membrane capacitance, and how strong each synapse is, branching and active channels change how much arrives.
 
 ## Why two inputs make less than double
 
 <LessonFilm film={frontmatter.films[1]} />
 
-The film above followed this lesson's illustrative passive cell (C = 200 pF, gL = 10 nS, EL = −65 mV, fixed spike threshold −50 mV) as a single sustained 5 nS excitatory input (EE = 0 mV) drove the passive prediction toward −43.3 mV (21.7 mV above rest) with τ_eff = 13.3 ms. Real thresholds shift with channel state ([the action potential](/lessons/action-potential/)).
+Take this lesson's illustrative passive cell (C = 200 pF, gL = 10 nS, EL = −65 mV, fixed spike threshold −50 mV). A single sustained 5 nS excitatory input (EE = 0 mV) drives the passive prediction toward −43.3 mV (21.7 mV above rest) with τ_eff = 13.3 ms. Real thresholds shift with channel state ([the action potential](/lessons/action-potential/)).
 
 To find when that single input actually crosses −50 mV on the way, note that the gap still left to close at time t is 21.7 × e^(−t/13.3) mV. Solve −50 = −43.3 − 21.7 × e^(−t/13.3) in two steps:
 
 - *Isolate the exponential:* the gap left at threshold is 50 − 43.33 = 6.67 mV, so e^(−t/13.3) = 6.67/21.67 = 0.308.
 - *Undo the e with a natural log:* t/13.3 = ln(1/0.308) = ln(3.25) = 1.18, so t = 13.3 × 1.18 = 15.7 ms ([e and ln](/math-toolkit/#e-and-ln)).
 
-**Predict.** In the film, opening a second identical 5 nS input (gE = 10 nS) carried the passive prediction from −43.3 mV to −32.5 mV, adding 10.8 mV on top of the first input's 21.7 mV. In a made-up third step, open a third identical 5 nS input at the same time (gE = 15 nS). Where does V_ss settle, and how many extra millivolts does that third input add?
+**Predict.** Opening a second identical 5 nS input (gE = 10 nS) carries the passive prediction from −43.3 mV to −32.5 mV, adding 10.8 mV on top of the first input's 21.7 mV. In a made-up third step, open a third identical 5 nS input at the same time (gE = 15 nS). Where does V_ss settle, and how many extra millivolts does that third input add?
 
 <details>
 <summary>Check your prediction</summary>
@@ -580,7 +584,7 @@ V_ss settles at −26.0 mV, so the third input adds only 6.5 mV. Plugging gE = 1
 
 </details>
 
-To see the algebra behind the film's from-rest view, subtract EL from both sides of the balance point so the leak drops out of the numerator:
+To see what each synapse adds, subtract EL from both sides of the balance point so the leak drops out of the numerator:
 
 <EquationCard
   purpose="How far from rest the balance point sits, so you can see what each synapse adds."
@@ -617,7 +621,7 @@ When combined inputs depolarize a patch of membrane less than the sum of their s
 
 <LessonFilm film={frontmatter.films[2]} />
 
-The film above showed **shunting inhibition**: adding an inhibitory conductance tied at rest lowers input resistance and shrinks depolarization from excitation even while leaving the resting voltage unchanged. In the film's paired trial (5 nS excitation plus a 10 nS shunt at −65 mV), the shunt carried 10 nS × 13 mV = 130 pA back toward rest at −52.0 mV and cut the steady depolarization by the factor 15/25 = 0.60, keeping the cell 2.0 mV below threshold. (Strictly, a shunt leaves rest unmoved only when its reversal potential equals rest; tied near rest, it also makes a small IPSP or depolarization.)
+In shunting inhibition, adding an inhibitory conductance tied at rest lowers input resistance and shrinks depolarization from excitation even while leaving the resting voltage unchanged. In a paired trial on this lesson's cell (5 nS excitation plus a 10 nS shunt at −65 mV), the shunt carried 10 nS × 13 mV = 130 pA back toward rest at −52.0 mV and cut the steady depolarization by the factor 15/25 = 0.60, keeping the cell 2.0 mV below threshold. (Strictly, a shunt leaves rest unmoved only when its reversal potential equals rest; tied near rest, it also makes a small IPSP or depolarization.)
 
 **Predict.** A shunt weakens excitation, but it does not clamp Vm to rest. In a made-up trial on the same model cell (gL = 10 nS, EL = −65 mV, threshold −50 mV), keep the 10 nS shunt (EI = −65 mV) and double the sustained excitation to gE = 10 nS (EE = 0 mV), which alone heads for −32.5 mV. Where does V_ss settle, does the shunt still stop a spike, and by what factor did it cut the depolarization?
 
@@ -632,15 +636,15 @@ V_ss settles at −43.3 mV, above the −50 mV threshold, so the cell still fire
 
 ### The shunt also shortens τ
 
-As the film showed, adding the 10 nS shunt to the resting cell halves its time constant from 20 ms to 10 ms, leaving less tail for a second brief pulse to ride on; switch the interactive above to its two-pulse mode to compare the 20 ms and 10 ms traces directly. With all three conductances open together (leak, 5 nS excitation and 10 nS shunt), τ_eff drops further to 200/25 = 8 ms.
+Adding the 10 nS shunt to the resting cell halves its time constant from 20 ms to 10 ms, leaving less tail for a second brief pulse to ride on and so less temporal summation; switch the interactive above to its two-pulse mode to compare the 20 ms and 10 ms traces directly. With all three conductances open together (leak, 5 nS excitation and 10 nS shunt), τ_eff drops further to 200/25 = 8 ms.
 
-That two-pulse mode also highlights a modeling limit. An idealized instantaneous charge pulse jumps Vm by q/C regardless of conductance, so the shunt trims only the decay tail; a real synaptic current flows for a millisecond or more, letting the shunt drain charge during the rise and shrink the peak itself. A second limit concerns spikes: whether a shunt divides or subtracts from a neuron's firing rate is a separate question from its subthreshold voltage scaling. In juvenile rat cortical layer V pyramidal neurons, Ulrich (2003) found that a dynamic-clamp shunt divided subthreshold voltage responses yet subtracted from firing frequency (details in Going deeper).
+That two-pulse mode also highlights a modeling limit. An idealized instantaneous charge pulse jumps Vm by q/C regardless of conductance, so the shunt trims only the decay tail; a real synaptic current flows for a millisecond or more, letting the shunt drain charge during the rise and shrink the peak itself. A second limit concerns spikes: whether a shunt divides or subtracts from a neuron's firing rate is a separate question from how it scales subthreshold (below spike threshold) voltage; Going deeper gives one measured answer.
 
 ## When GABA pushes up: timing and site
 
 <LessonFilm film={frontmatter.films[3]} />
 
-The film above showed how a GABA conductance tied between rest and threshold can depolarize a resting cell, oppose excitation while open, and leave behind a depolarizing head start once it closes. Apply the same balance-point rules to a different set of numbers.
+A GABA conductance tied between rest and threshold can depolarize a resting cell, oppose excitation while open, and leave behind a depolarizing head start once it closes. Work through each step with the balance point.
 
 **Predict.** In a made-up case on this lesson's model cell (gL = 10 nS, EL = −65 mV, resting τ = 20 ms, threshold −50 mV), a 15 nS GABA_A conductance opens with E_GABA at −60 mV, five millivolts above rest and ten below threshold.
 
@@ -657,41 +661,39 @@ The film above showed how a GABA conductance tied between rest and threshold can
 
 </details>
 
-That contrast shows why "inhibitory whenever E_GABA is below threshold" is a rule for steady inputs, not for every brief input. As the film noted, comparing the whole response with and without GABA is what decides whether firing rises or falls: in a brief-EPSP model of this lesson's cell, the 5 mV head start from an open −55 mV GABA conductance outweighed its shunting and nudged a near-threshold EPSP past −50 mV (Going deeper gives the model parameters and compares that peak with a true −65 mV shunt).
+That contrast shows why "inhibitory whenever E_GABA is below threshold" is a rule for steady inputs, not for every brief input. Comparing the whole response with and without GABA is what decides whether firing rises or falls: in a brief-EPSP model of this lesson's cell, the 5 mV head start from an open −55 mV GABA conductance outweighed its shunting and nudged a near-threshold EPSP past −50 mV (Going deeper gives the model parameters and compares that peak with a true −65 mV shunt).
 
-The film also summarized Gulledge and Stuart's (2003) somatic timing and dendritic results in layer 5 pyramidal neurons from 3- to 4-week-old rat somatosensory cortex. How they measured them mattered as much as what they saw: they paired proximal excitation with GABA using gramicidin perforated patches and extracellular recording, because a conventional whole-cell pipette replaces intracellular chloride with the pipette recipe and would set E_GABA artificially (see Going deeper). Two limits keep that finding from becoming a blanket rule. First, this lesson's compact-cell balance point can interpret the somatic timing switch, but it does not explain why dendritic GABA responses were excitatory whatever their timing. Second, later work with synaptically released GABA in rat hippocampus found hyperpolarizing responses all along the cell, so how general depolarizing cortical GABA is remains debated. The larger depolarizing GABA responses of immature neurons, driven by higher internal chloride, belong to development: see [CNS synapses](/lessons/cns-synapses/).
-
-Even in one mature cell, E_GABA is not fixed: when chloride enters through GABA_A channels faster than transporters such as KCC2 (a potassium-chloride cotransporter) clear it, internal chloride rises and E_GABA shifts upward. Going deeper summarizes a branched-dendrite computer model predicting how that chloride loading changes where inhibition works best.
+In layer 5 pyramidal neurons from 3- to 4-week-old rat somatosensory cortex, Gulledge and Stuart (2003) found that GABA applied at the soma, though it depolarized the cell, reduced spiking to excitation arriving with it and increased spiking to excitation arriving shortly after; dendritic GABA increased spiking at every timing tested. They recorded through gramicidin perforated patches, whose antibiotic pores give electrical access without passing chloride, because a conventional whole-cell pipette replaces the cell's chloride with the pipette recipe. Two limits keep that finding from becoming a blanket rule. First, this lesson's compact-cell balance point can interpret the somatic timing switch, but it does not explain why dendritic GABA responses were excitatory whatever their timing. Second, later work with synaptically released GABA in rat hippocampus found hyperpolarizing responses all along the cell, so how general depolarizing cortical GABA is remains debated. The larger depolarizing GABA responses of immature neurons, driven by higher internal chloride, belong to development: see [CNS synapses](/lessons/cns-synapses/).
 
 ## Dendrites that do not simply add
 
 <LessonFilm film={frontmatter.films[4]} />
 
-The film above moved beyond one compact patch to show how a branching dendritic tree changes summation. In passive cable theory, coupled dendritic patches must be solved together rather than with a single isolated balance point, and two inputs in one small passive patch sum sublinearly. Real thin dendrites can break that rule.
+Beyond one compact patch, a branching dendritic tree changes spatial summation. In passive cable theory, coupled dendritic patches must be solved together rather than with a single isolated balance point, and two inputs in one small passive patch sum sublinearly. Real thin dendrites can break that rule.
 
-To test whether synapse location changes the combination rule, Polsky, Mel and Schiller (2004) used confocal imaging in slices of rat neocortex to locate identified thin dendrites of pyramidal neurons and deliver two-site focal stimulation, each site alone and then both together. As the film's expected-versus-measured graph showed, nearby inputs on the same thin branch summed **sigmoidally**, an S-shaped rise of response with input, whereas widely separated inputs or inputs on different branches summed linearly.
+To test whether synapse location changes the combination rule, Polsky, Mel and Schiller (2004) used confocal imaging in slices of rat neocortex to locate identified thin dendrites of pyramidal neurons and deliver two-site focal stimulation, each site alone and then both together. Comparing the measured combined response with the expected sum, they found that nearby inputs on the same thin branch summed **sigmoidally**, an S-shaped rise of response with input, whereas widely separated inputs or inputs on different branches summed linearly.
 
 <LessonFigure src="/figures/synaptic-integration/dendritic-input-sites.webp" width={1200} height={800} alt="AI-generated illustration: a pyramidal neuron is drawn with two gold input sites close together on one thin basal branch and two sage input sites on different branches, the two arrangements compared in the experiment." caption="Polsky, Mel and Schiller asked whether location changes how inputs combine by pairing two sites close together on one thin branch against sites on different branches of the same pyramidal neuron." />
 
-That contrast tests a common simplification that treats a neuron as a single point summing all its inputs toward one threshold. Because a thin branch is electrically partly separate from the rest of the cell, it can act as its own integrating subunit, so where two synapses land helps decide what the neuron computes.
+That contrast tests a common simplification of synaptic integration that treats a neuron as a single point summing all its inputs toward one threshold. Because a thin branch is electrically partly separate from the rest of the cell, it can act as its own integrating subunit, so where two synapses land helps decide what the neuron computes.
 
-The steep middle phase is generally attributed to local regenerative events in the branch, in which NMDA receptors are thought to take part ([ion channels as receptors](/lessons/ion-channels-as-receptors/)). It also strains the opening balance-point formula, which assumed conductances stay fixed and independent of voltage: as the film showed, an NMDA receptor's conductance grows as depolarization relieves its Mg²⁺ block, which is one way a local response can turn steep.
+The steep middle phase is generally attributed to local regenerative events in the branch, in which NMDA receptors (glutamate receptor channels whose magnesium block weakens with depolarization) are thought to take part ([ion channels as receptors](/lessons/ion-channels-as-receptors/)). It also strains the opening balance-point formula, which assumed conductances stay fixed and independent of voltage: an NMDA receptor's conductance grows as depolarization relieves its Mg²⁺ block, which is one way a local response can turn steep.
 
 ## Modulators change the ropes
 
-**Neuromodulators** act mostly through G-protein-coupled receptors and change how a neuron responds to input, often by altering its ion channels, over hundreds of milliseconds to minutes. Modulators can also change synaptic transmission; this section follows the channel effects introduced in the film.
+**Neuromodulators** act mostly through G-protein-coupled receptors and change how a neuron responds to input, often by altering its ion channels, over hundreds of milliseconds to minutes. Neuromodulators can also change synaptic transmission; this section follows their effects on ion channels.
 
 ### Acetylcholine removes a potassium rope
 
-KCNQ2/KCNQ3 channels carry the **M-current**, a slowly activating potassium current that opposes repetitive firing, named for its suppression by muscarinic agonists. Gq-coupled muscarinic receptors activate phospholipase C, which hydrolyzes the membrane lipid PIP2 into IP3 and DAG ([PLC, IP3, DAG and PKC](/lessons/plc-ip3-dag-pkc/)). Because a receptor triggers all three steps together, Suh, Inoue, Meyer and Hille (2006) bypassed PLC in tsA-201 cells expressing KCNQ2/KCNQ3. Adding a rapamycin analogue pulled a lipid phosphatase onto the plasma membrane, removing PIP2 without making IP3 or DAG. The KCNQ current fell with a half-time of about 5 seconds at the saturating rate, showing that PIP2 loss alone was enough. Omitting the phosphatase or membrane anchor abolished the effect, a phosphatase-dead version failed to deplete PIP2 in NIH3T3 cells, and recruiting a lipid kinase increased the current.
+KCNQ2/KCNQ3 channels carry the **M-current**, a slowly activating potassium current that opposes repetitive firing, named for its suppression by muscarinic agonists. Gq-coupled muscarinic receptors activate phospholipase C, which hydrolyzes the membrane lipid PIP2 into IP3 and DAG ([PLC, IP3, DAG and PKC](/lessons/plc-ip3-dag-pkc/)). Because a receptor triggers all three steps together, Suh, Inoue, Meyer and Hille (2006) removed PIP2 alone, without making IP3 or DAG, in cells expressing KCNQ2/KCNQ3. The KCNQ current fell with a half-time of about 5 seconds at the saturating rate, showing that PIP2 loss alone was enough.
 
-The film above worked through what closing those potassium ropes does to the response to a sustained electrode current step, and why the neuron then fires more to the same input. Notice an important exception that the current-step test hides. An injected current has no reversal potential, so shrinking total conductance always enlarges its steady voltage shift. A synaptic EPSP need not grow, however, because the slightly depolarized cell starts closer to the excitatory reversal potential and therefore has less driving force for excitation.
+Closing those potassium ropes can raise input resistance, so a sustained electrode current step moves the voltage further and can make the neuron fire more to the same input. Notice an important exception that the current-step test hides. An injected current has no reversal potential, so shrinking total conductance always enlarges its steady voltage shift. A synaptic EPSP need not grow, however, because the slightly depolarized cell starts closer to the excitatory reversal potential and therefore has less driving force for excitation.
 
 ### Dopamine on D1 receptors
 
-Here the rule gives the logic of the experiment, but not the channel. As the film noted, a spike count cannot say which channel changed.
+Here the rule gives the logic of the experiment, but not the channel: a spike count cannot say which channel changed.
 
-In D1 receptor-expressing striatal projection neurons, the D1 receptor couples through Gs/olf to adenylyl cyclase, which raises cAMP and activates protein kinase A, PKA ([GPCRs and G proteins](/lessons/gpcrs-and-g-proteins/), [cAMP and PKA](/lessons/camp-and-pka/)). Lahiri and Bevan (2020) stimulated dopamine axons optogenetically (usually five 2 ms pulses at 20 Hz, confirming release with fast-scan cyclic voltammetry) in slices of dorsolateral striatum from adult transgenic mice of both sexes. They recorded identified D1 neurons by perforated patch, with GABA, glutamate and acetylcholine receptors blocked, producing the subsecond rise and at-least-10-minute persistence shown in the film. Conventional whole-cell recording showed little or no modulation, possibly from dialyzing the cell interior. Horn and Marty (1988) saw the same washout in rat lacrimal gland cells: whole-cell acetylcholine responses lasted about five minutes, whereas nystatin-perforated patches stayed undiminished after an hour.
+In D1 receptor-expressing projection neurons of the striatum (the main input region of the basal ganglia, subcortical nuclei that help gate action), the D1 receptor couples through Gs/olf to adenylyl cyclase, which raises cAMP and activates protein kinase A, PKA ([GPCRs and G proteins](/lessons/gpcrs-and-g-proteins/), [cAMP and PKA](/lessons/camp-and-pka/)); cAMP is a second messenger ([transmitter systems](/lessons/transmitter-systems/)). Lahiri and Bevan (2020) stimulated dopamine axons in mouse striatal slices by optogenetics (light controlling neurons made to carry a light-sensitive protein). They recorded identified D1 neurons by perforated patch, with GABA, glutamate and acetylcholine receptors blocked. Stimulating the dopamine axons during a current step raised firing within half a second (median); firing to later identical steps stayed raised for at least 10 minutes. Conventional whole-cell recording showed little or no modulation, possibly from dialyzing the cell interior.
 
 ### Design problem
 
@@ -709,7 +711,7 @@ In a made-up perforated-patch recording from a D1 striatal projection neuron in 
 
 </details>
 
-Lahiri and Bevan's mouse-slice data followed the same pattern: a D1 antagonist blocked the acceleration, a PKA inhibitor pointed to PKA for the persistence, and matched current-only trials corrected for drift. Cascade timing is in [the shape of a signal](/lessons/shape-of-a-signal/); lasting changes lead to [synaptic plasticity](/lessons/synaptic-plasticity/), and dopamine returns in [the basal ganglia](/lessons/basal-ganglia/) and [motivation and reward](/lessons/motivation-and-reward/).
+Lahiri and Bevan's mouse-slice data followed the same pattern: a D1 antagonist blocked the acceleration, a PKA inhibitor pointed to PKA for the persistence, and matched current-only trials corrected for drift. How fast neuromodulator cascades act is taken up in [the shape of a signal](/lessons/shape-of-a-signal/). A lasting change in how strongly a synapse drives its target is long-term [synaptic plasticity](/lessons/synaptic-plasticity/), and dopamine's effects on circuits return in [the basal ganglia](/lessons/basal-ganglia/) and [motivation and reward](/lessons/motivation-and-reward/).
 
 ## Going deeper
 
@@ -735,8 +737,12 @@ Gulledge and Stuart used gramicidin perforated-patch recording, which leaves the
 
 ### Chloride loading and where inhibition works best
 
-In branched-dendrite computer models, Currin and Raimondo (2022) found that activity-dependent chloride loading weakened inhibition, and that with chloride dynamics included the most effective placement of inhibitory synapses lay close to, but not at, a shared branch junction. These are model predictions, not measurements.
+Even in one mature cell, E_GABA is not fixed: when chloride enters through GABA_A channels faster than transporters such as KCC2 (a potassium-chloride cotransporter) clear it, internal chloride rises and E_GABA shifts upward. In branched-dendrite computer models, Currin and Raimondo (2022) found that activity-dependent chloride loading weakened inhibition, and that with chloride dynamics included the most effective placement of inhibitory synapses lay close to, but not at, a shared branch junction. These are model predictions, not measurements.
 
 ### When dopamine's effect begins
 
 In Lahiri and Bevan's recordings, the rise in firing had a median onset of 458 ms by their criterion.
+
+### How PIP2 was removed alone
+
+Suh and colleagues worked in tsA-201 cells. Adding a rapamycin analog pulled a lipid phosphatase onto the plasma membrane, removing PIP2 without making IP3 or DAG. Omitting the phosphatase or membrane anchor abolished the effect, a phosphatase-dead version failed to deplete PIP2 in NIH3T3 cells, and recruiting a lipid kinase increased the current.

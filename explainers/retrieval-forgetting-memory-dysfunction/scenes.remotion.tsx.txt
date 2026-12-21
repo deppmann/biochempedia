@@ -1,0 +1,1078 @@
+import React from "react";
+import {
+  SceneFrame,
+  EndCard,
+  CountdownRing,
+  FONT,
+  FRAME,
+  useScene,
+  easeInOutCubic,
+  fadeIn,
+  progress,
+  lerp,
+  type SceneMap,
+} from "../../engine/src";
+
+const ivory = "#F8FAFC",
+  blue = "#60A5FA",
+  amber = "#F59E0B",
+  teal = "#2DD4BF";
+const slate = "#94A3B8",
+  bg = "#29303C",
+  ink = "#202834",
+  panel = "#323B4A";
+const colors = [blue, amber, teal];
+const box = (left: number, top: number, width: number, height: number): React.CSSProperties => ({
+  position: "absolute",
+  left,
+  top,
+  width,
+  height,
+  boxSizing: "border-box",
+});
+const move = (f: number, start: number, n = 16) => easeInOutCubic(progress(f, start, n));
+const show = (f: number, start: number, n = 10) => fadeIn(f + 1, start, n);
+
+const Label: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  size: number;
+  children?: React.ReactNode;
+  color?: string;
+  alpha?: number;
+  style?: React.CSSProperties;
+}> = ({ x, y, w, h, size, children, color = ivory, alpha = 1, style }) =>
+  alpha <= 0 ? null : (
+    <div
+      data-safe-check="true"
+      style={{
+        ...box(x, y, w, h),
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        textAlign: "center",
+        whiteSpace: "nowrap",
+        lineHeight: 1.1,
+        fontWeight: 700,
+        fontSize: size,
+        color,
+        opacity: alpha,
+        ...style,
+      }}
+    >
+      {children}
+    </div>
+  );
+const leftAlign = { justifyContent: "flex-start", textAlign: "left" };
+const rightAlign = { justifyContent: "flex-end", textAlign: "right" };
+const outline = (color: string, radius = 24): React.CSSProperties => ({
+  border: "3px solid " + color,
+  borderRadius: radius,
+  background: color + "0D",
+});
+
+// Reuse the same three test symbols at instruction, practice and summary.
+const Icon: React.FC<{
+  kind: number;
+  x: number;
+  y: number;
+  size: number;
+  color?: string;
+  alpha?: number;
+}> = ({ kind, x, y, size, color = colors[kind], alpha = 1 }) => (
+  <svg
+    viewBox="0 0 100 100"
+    style={{ ...box(x, y, size, size), opacity: alpha }}
+    fill="none"
+    stroke={color}
+    strokeWidth={5}
+    strokeLinejoin="round"
+    strokeLinecap="round"
+  >
+    {kind === 0 && <path d="M22 7H59L81 29V93H22Z M59 7V29H81" />}
+    {kind === 1 && (
+      <>
+        <rect x="12" y="9" width="76" height="82" rx="9" />
+        <path d="M25 30h9m13 0h25M24 50l5 5 10-12m8 7h25M25 70h9m13 0h25" />
+      </>
+    )}
+    {kind === 2 && (
+      <>
+        <circle cx="50" cy="56" r="36" />
+        <path d="M40 7h20M50 7v13M75 30l7-8m-4-4 8 8M50 56l16-18" />
+        <circle cx="50" cy="56" r="3" fill={color} />
+      </>
+    )}
+  </svg>
+);
+
+// The same wordless flashcard appears on the clipboard and beside both study times.
+const PairCard: React.FC<{ fill?: string }> = ({ fill = ivory }) => (
+  <g>
+    <rect width="80" height="54" rx="8" fill={fill} />
+    <path d="M25 18L55 36" stroke={ink} strokeWidth="3" opacity={0.55} />
+    <path d="M13 17H40M40 37H67" stroke={ink} strokeWidth="8" strokeLinecap="round" />
+  </g>
+);
+
+// Twenty paired marks become a record of the two the volunteer wrote down.
+const Pairs: React.FC<{ x: number; y: number; w: number; learned: number; written: number }> = ({
+  x,
+  y,
+  w,
+  learned,
+  written,
+}) => (
+  <svg viewBox="0 0 900 142" style={box(x, y, w, (w * 142) / 900)}>
+    {Array.from({ length: 20 }, (_, i) => (
+      <g
+        key={i}
+        transform={`translate(${(i % 10) * 90 + 5} ${Math.floor(i / 10) * 70 + 9})`}
+        opacity={progress(learned * 24, i, 5) * (i < 2 ? 1 : 1 - written * 0.78)}
+      >
+        <PairCard fill={written > 0 && i < 2 ? blue : ivory} />
+      </g>
+    ))}
+  </svg>
+);
+
+const s01_hook_topic: React.FC = () => {
+  const { at, frame: f } = useScene();
+  const twenty = at("20"),
+    two = at("two"),
+    question = at("When nothing");
+  const write = move(f, at("writes down"), two - at("writes down"));
+  const tally = show(f, two, 12),
+    ask = move(f, question, 18),
+    title = move(f, at("savings"), 21);
+  return (
+    <SceneFrame>
+      <Clipboard
+        ask={ask}
+        title={title}
+        lower={move(f, at("about"), 16)}
+        tally={tally}
+        write={write}
+        learned={move(f, twenty, 26)}
+        count={show(f, twenty)}
+        question={show(f, at("survived")) * (1 - move(f, at("This is"), 12))}
+      />
+    </SceneFrame>
+  );
+};
+const Clipboard: React.FC<{
+  ask?: number;
+  lower?: number;
+  title?: number;
+  tally?: number;
+  write?: number;
+  learned?: number;
+  count?: number;
+  question?: number;
+}> = ({
+  ask = 1,
+  lower = 1,
+  title = 1,
+  tally = 1,
+  write = 1,
+  learned = 1,
+  count = 1,
+  question = 0,
+}) => {
+  const x = 440 - 137 * ask,
+    y = 290 + 178 * lower;
+  return (
+    <>
+      <div
+        style={{
+          ...box(x, y, 1040, 500),
+          background: ivory,
+          borderRadius: 36,
+          boxShadow: "0 16px 28px #141B2644",
+        }}
+      >
+        <div style={{ ...box(12, 12, 1016, 476), background: ink, borderRadius: 26 }} />
+        <div style={{ ...box(354, -27, 332, 76), borderRadius: 21, background: ivory }}>
+          <div style={{ ...box(97, 26, 138, 16), borderRadius: 12, background: slate }} />
+        </div>
+        <Label x={70} y={70} w={900} h={60} size={42} color={slate}>
+          Made-up numbers
+        </Label>
+        <Label x={40} y={144 - 22 * write} w={960} h={125} size={101} alpha={count * (1 - write)}>
+          20 word pairs
+        </Label>
+        <Label x={40} y={144 + 22 * (1 - tally)} w={960} h={125} size={101} color={blue} alpha={tally}>
+          Wrote: 2 of 20
+        </Label>
+        <Pairs x={100} y={306} w={840} learned={learned} written={tally} />
+      </div>
+      <Label
+        x={x + 1100}
+        y={y + 142}
+        w={214}
+        h={214}
+        size={159}
+        alpha={ask}
+        style={{ borderRadius: "50%", background: ivory }}
+        color={ink}
+      >
+        ?
+      </Label>
+      <Label x={120} y={820} w={1680} h={111} size={74} alpha={question}>
+        Did the memory survive?
+      </Label>
+      <Label
+        x={110}
+        y={92 + 17 * (1 - title)}
+        w={1700}
+        h={276}
+        size={236}
+        alpha={title}
+        style={{ letterSpacing: -7 }}
+      >
+        Savings
+      </Label>
+    </>
+  );
+};
+
+const study = [
+  "lantern",
+  "ribbon",
+  "harbor",
+  "pepper",
+  "ladder",
+  "marble",
+  "cactus",
+  "blanket",
+  "anchor",
+  "kettle",
+];
+const test = [
+  "lantern",
+  "compass",
+  "ribbon",
+  "harbor",
+  "meadow",
+  "pepper",
+  "pillow",
+  "ladder",
+  "marble",
+  "saddle",
+  "cactus",
+  "blanket",
+  "thimble",
+  "anchor",
+  "kettle",
+];
+type Mode = "study" | "recall" | "choices";
+const prompts = {
+  study: "Study these 10 words",
+  recall: "Say the 10 studied words",
+  choices: "Pick the 10 studied words",
+};
+
+// Identical word positions on both sides of each cut. The only change during
+// a silent hold is the elapsed arc, with no numeric or color clues.
+const WordCard: React.FC<{
+  mode: Mode;
+  header?: string;
+  words?: number;
+  hold?: boolean;
+  reveal?: number;
+  compact?: number;
+  badge?: number;
+  arrow?: number;
+}> = ({
+  mode,
+  header = prompts[mode],
+  words = 1,
+  hold = false,
+  reveal = 0,
+  compact = 0,
+  badge = 0,
+  arrow = 0,
+}) => {
+  const color = mode === "study" ? ivory : mode === "recall" ? blue : amber;
+  const list = mode === "study" ? study : mode === "choices" ? test : [];
+  const top = 105 - 38 * compact;
+  return (
+    <>
+      <div
+        style={{
+          ...box(108, top, 1704, 870 - 175 * compact),
+          ...outline(color, 32),
+          borderWidth: 5,
+          background: ink,
+        }}
+      />
+      <div style={{ ...box(166, top + 180 - 30 * compact, 1588, 3), background: color, opacity: 0.43 }} />
+      {mode === "choices" && badge === 0 && <Icon kind={1} x={184} y={top + 40 - 13 * compact} size={100} />}
+      {mode === "recall" && <Icon kind={0} x={770} y={395} size={380} />}
+      <Label x={302} y={top + 23 - 14 * compact} w={1316} h={132} size={74} style={{ gap: 24 }}>
+        {badge > 0 ? (
+          <>
+            <span style={{ position: "relative", width: 100, height: 100 }}>
+              <Icon x={0} y={0} size={100} kind={0} alpha={badge} />
+            </span>
+            Recall
+            <svg width="145" height="60" viewBox="0 0 145 60" opacity={badge * (0.6 + 0.4 * arrow)}>
+              <defs>
+                <linearGradient id="cue">
+                  <stop stopColor={blue} />
+                  <stop offset="1" stopColor={amber} />
+                </linearGradient>
+              </defs>
+              <path d="M8 30H133M107 5L133 30 107 55" stroke="url(#cue)" strokeWidth="9" fill="none" />
+            </svg>
+            Recognition
+            <span style={{ position: "relative", width: 100, height: 100 }}>
+              <Icon x={0} y={0} size={100} kind={1} alpha={badge} />
+            </span>
+          </>
+        ) : header}
+      </Label>
+      {hold && (
+        <CountdownRing
+          x={1637}
+          y={149}
+          size={98}
+          strokeWidth={9}
+          color={ivory}
+          direction="drain"
+          opacity={1}
+        />
+      )}
+      {list.map((word, i) => {
+        const known = study.includes(word);
+        const row = Math.floor(i / 5);
+        return (
+          <Label
+            key={word}
+            x={151 + 324 * (i % 5)}
+            y={top + (mode === "study" ? 280 + row * 257 : 237 - 43 * compact + row * (207 - 45 * compact))}
+            w={322}
+            h={119}
+            size={65}
+            alpha={words * (1 - compact * 0.16)}
+            style={{ fontWeight: 600, color: reveal ? (known ? amber : slate) : ivory }}
+          >
+            {word}
+          </Label>
+        );
+      })}
+    </>
+  );
+};
+
+const s02a_study_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+  if (frame < at("study"))
+    return (
+      <SceneFrame>
+        <Clipboard
+          title={1 - move(frame, 0, 10)}
+          lower={1 - move(frame, 10, 20)}
+          ask={1 - move(frame, 0, 15)}
+        />
+      </SceneFrame>
+    );
+  return (
+    <SceneFrame>
+      <WordCard mode="study" words={0} header={frame >= at("ten") ? prompts.study : "Study"} />
+    </SceneFrame>
+  );
+};
+const s02b_study_silent: React.FC = () => {
+  return (
+    <SceneFrame>
+      <WordCard mode="study" hold />
+    </SceneFrame>
+  );
+};
+
+const ArrowDown: React.FC<{ x: number; y: number; length: number; t: number }> = ({ x, y, length, t }) => (
+  <svg style={box(x, y, 68, length)} opacity={Math.min(1, t * 5)}>
+    <path
+      d={`M34 4V${(length - 8) * t}m-22 -22 22 22 22 -22`}
+      stroke={ivory}
+      fill="none"
+      strokeWidth="7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const Ladder: React.FC<{
+  heading?: number;
+  arrow?: number;
+  first?: number;
+  few?: number;
+  recall?: number;
+  second?: number;
+  choices?: number;
+  recognition?: number;
+  third?: number;
+  fold?: number;
+}> = ({
+  heading = 1,
+  arrow = 1,
+  first = 1,
+  few = 1,
+  recall = 1,
+  second = 1,
+  choices = 1,
+  recognition = 1,
+  third = 0,
+  fold = 0,
+}) => (
+  <>
+    <Label
+      x={294}
+      y={55}
+      w={840}
+      h={83}
+      size={61}
+      style={leftAlign}
+      alpha={heading * (1 - move(fold, 0, 0.34))}
+    >
+      Memory tests
+    </Label>
+    <div style={{ opacity: (1 - move(fold, 0, 0.44)) * 0.7 }}>
+      <ArrowDown x={168} y={238} length={605} t={arrow} />
+    </div>
+    {["Few hints", "Choices"].map((hint, i) => {
+      // Narrow the rows in their original lanes before stacking them side by side.
+      const narrow = move(fold, 0, 0.55),
+        rise = move(fold, 0.55, 0.45);
+      const light = i === 0 ? first : second;
+      const color = colors[i],
+        icon = lerp(130, 55, narrow);
+      const x = lerp(294, i === 0 ? 158 : 433, narrow),
+        y = lerp(150 + i * 276, 69, rise);
+      const w = lerp(1420, i === 0 ? 250 : 370, narrow),
+        h = lerp(228, 94, narrow);
+      return (
+        <div key={i} style={{ ...box(x, y, w, h), borderRadius: 24, border: "3px solid #505C6E" }}>
+          <div style={{ ...box(-3, -3, w, h), ...outline(color), opacity: light }} />
+          <Icon x={lerp(54, 18, narrow)} y={(h - icon) / 2 - 3} size={icon} kind={i} alpha={light} />
+          <Label
+            x={232}
+            y={0}
+            w={485}
+            h={h}
+            size={68}
+            alpha={(i === 0 ? few : choices) * (1 - move(fold, 0, 0.16))}
+            style={leftAlign}
+          >
+            {hint}
+          </Label>
+          <Label
+            x={lerp(732, 79, narrow)}
+            y={0}
+            w={lerp(612, i === 0 ? 150 : 270, narrow)}
+            h={h}
+            size={lerp(91, 43, narrow)}
+            color={color}
+            alpha={i === 0 ? recall : recognition}
+            style={rightAlign}
+          >
+            {i === 0 ? "Recall" : "Recognition"}
+          </Label>
+        </div>
+      );
+    })}
+    <div
+      style={{
+        ...box(294, 702, 1420, 228),
+        borderRadius: 24,
+        border: "3px solid #505C6E",
+        opacity: 1 - move(fold, 0.27, 0.65),
+      }}
+    >
+      <div style={{ ...box(-3, -3, 1420, 228), ...outline(teal), opacity: third }} />
+    </div>
+  </>
+);
+
+const s03_recall_recognition: React.FC = () => {
+  const { at, frame: f } = useScene();
+  return (
+    <SceneFrame>
+      <Ladder
+        heading={show(f, at("Memory"), 12)}
+        arrow={move(f, at("differ"), 55)}
+        first={show(f, at("Bringing"), 18)}
+        few={show(f, at("few hints"))}
+        recall={show(f, at("recall"))}
+        second={show(f, at("Picking"), 18)}
+        choices={show(f, at("choices"))}
+        recognition={show(f, at("recognition"))}
+      />
+    </SceneFrame>
+  );
+};
+
+const ExampleTag: React.FC<{ schematic?: boolean }> = ({ schematic = false }) => (
+  <Label x={1078} y={74} w={706} h={76} size={40} color={slate} style={rightAlign}>
+    {schematic ? "Schematic · Made-up numbers" : "Made-up numbers"}
+  </Label>
+);
+
+const StudyTimeBar: React.FC<{
+  y: number;
+  width: number;
+  color: string;
+  complete: number;
+  emphasize?: number;
+}> = ({ y, width, color, complete, emphasize = 0 }) => (
+  <div
+    style={{
+      ...box(210, y, width, 122),
+      background: color,
+      borderRadius: 12,
+      outline: emphasize > 0 ? `${6 * emphasize}px solid ${ivory}` : undefined,
+      outlineOffset: 7,
+    }}
+  >
+    <svg style={box(-112, 25, 88, 72)} viewBox="0 0 96 78">
+      <rect x="16" width="80" height="54" rx="8" fill={slate} />
+      <rect x="8" y="12" width="80" height="54" rx="8" fill="#CBD5E1" stroke={bg} strokeWidth="4" />
+      <g transform="translate(0 24)">
+        <rect width="80" height="54" rx="8" stroke={bg} strokeWidth="4" />
+        <PairCard />
+      </g>
+    </svg>
+    <svg style={box(width - 94, 28, 66, 66)} opacity={complete}>
+      <circle cx="33" cy="33" r="32" fill={ink} />
+      <path d="M16 34L28 46L50 21" fill="none" stroke={ivory} strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  </div>
+);
+
+const s04_relearning_savings: React.FC = () => {
+  const { at, frame: f } = useScene();
+  const fold = progress(f, at("suppose"), 47);
+  const rise = move(fold, 0.55, 0.45);
+  const initial = at("900 seconds"),
+    again = at("again to"),
+    repeat = at("630");
+  const term = at("relearning"),
+    saved = at("270"),
+    base = at("900 seconds that"),
+    percent = at("30");
+  const savings = at("savings"),
+    zero = at("Zero percent"),
+    equal = at("took");
+  const reset = move(f, zero - 11, 10),
+    fill = move(f, zero, equal - zero + 15);
+  const length = 1500,
+    short = (length * 630) / 900,
+    gap = length - short;
+  const gapIn = move(f, at("saved 270"), 28);
+  const emphasize = move(f, at("initial learning"), 18) - move(f, at("time saved"), 14);
+  const fraction = move(f, at("time saved"), 18) - move(f, savings, 12);
+  return (
+    <SceneFrame>
+      <Ladder third={1} fold={fold} />
+      <ExampleTag schematic />
+      <Icon
+        kind={2}
+        x={lerp(351, 200, rise)}
+        y={lerp(751, 186, rise)}
+        size={lerp(130, 99, rise)}
+      />
+      <Label
+        x={lerp(529, 324, rise)}
+        y={lerp(754, 173, rise)}
+        w={990}
+        h={124}
+        size={lerp(68, 85, rise)}
+        color={teal}
+        style={leftAlign}
+      >
+        {f >= term ? "Relearning" : "Learn again"}
+      </Label>
+      <div style={{ opacity: show(f, at("needed") + 5, 8) }}>
+        <Label x={210} y={320} w={1010} h={85} size={58} style={leftAlign}>
+          First time{f >= initial ? ": 900 seconds" : ""}
+        </Label>
+        <StudyTimeBar
+          y={419}
+          width={length * move(f, initial, 44)}
+          color="#CBD5E1"
+          complete={show(f, initial + 44)}
+          emphasize={emphasize}
+        />
+        <div style={{ opacity: show(f, again) }}>
+          <Label x={210} y={570} w={1000} h={82} size={58} style={leftAlign}>
+            Second time{f >= repeat && f < zero ? ": 630 seconds" : ""}
+          </Label>
+          <StudyTimeBar
+            y={665}
+            width={short * move(f, repeat, 35) + gap * fill}
+            color="#64748B"
+            complete={show(f, repeat + 35)}
+          />
+        </div>
+        <div
+          style={{
+            ...box(210 + short, 665, gap * gapIn, 122),
+            background: teal,
+            opacity: (0.36 + fraction * 0.24) * (1 - reset),
+            borderRadius: 12,
+          }}
+        />
+        <div
+          style={{ ...box(210 + short, 665, gap, 122), ...outline(teal, 12), opacity: gapIn * (1 - reset) }}
+        />
+        <Label
+          x={210 + short}
+          y={570}
+          w={gap}
+          h={82}
+          size={45}
+          color={teal}
+          alpha={show(f, saved) * (1 - reset)}
+        >
+          270 seconds saved
+        </Label>
+        <div style={{ opacity: 1 - reset }}>
+          <Label
+            x={210}
+            y={835}
+            w={885}
+            h={124}
+            size={85}
+            style={{ ...leftAlign, fontVariantNumeric: "tabular-nums" }}
+            alpha={show(f, saved)}
+          >
+            270{f >= at("Out of") && " ÷ "}
+            {f >= base && "900"}
+            {f >= percent && " = 30%"}
+          </Label>
+          <Label
+            x={1120}
+            y={838}
+            w={590}
+            h={120}
+            size={69}
+            color={teal}
+            alpha={show(f, savings)}
+            style={outline(teal, 20)}
+          >
+            Savings: 30%
+          </Label>
+        </div>
+        <div style={{ ...box(1710, 384, 0, 434 * move(f, zero, 30)), borderRight: "6px dashed " + slate }} />
+        <Label x={1170} y={830} w={540} h={109} size={67} style={rightAlign} alpha={show(f, zero)}>
+          0% savings
+        </Label>
+      </div>
+    </SceneFrame>
+  );
+};
+
+const s05a_recall_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+  return (
+    <SceneFrame>
+      <WordCard
+        mode="recall"
+        header={frame >= at("10") ? prompts.recall : frame >= at("recall") ? "Recall" : ""}
+      />
+    </SceneFrame>
+  );
+};
+const s05b_recall_silent: React.FC = () => {
+  return (
+    <SceneFrame>
+      <WordCard mode="recall" hold />
+    </SceneFrame>
+  );
+};
+const s06a_recognition_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+  return (
+    <SceneFrame>
+      <WordCard
+        mode="choices"
+        words={show(frame, at("15"))}
+        header={frame >= at("10") ? prompts.choices : frame >= at("recognition") ? "Recognition" : ""}
+      />
+    </SceneFrame>
+  );
+};
+const s06b_recognition_silent: React.FC = () => {
+  return (
+    <SceneFrame>
+      <WordCard mode="choices" hold />
+    </SceneFrame>
+  );
+};
+
+const s07_payoff_volunteer: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const compact = move(f, at("no gain"), 24),
+    minute = at("minute"),
+    longer = at("much longer");
+  const week = at("After a week"),
+    pct = at("30");
+  const compare = at("recall the choices"),
+    arrow = move(f, at("cue"), 15);
+  return (
+    <SceneFrame>
+      {f < week && (
+        <>
+          <WordCard
+            mode="choices"
+            reveal={f >= at("ten studied") ? 1 : 0}
+            compact={compact}
+            header={f >= at("ten studied") ? "Your 10 studied words" : prompts.choices}
+            badge={show(f, compare)}
+            arrow={arrow}
+          />
+          <div style={{ opacity: show(f, minute) }}>
+            <Label x={184} y={789} w={1050} h={91} size={53} style={leftAlign}>
+              1 minute{f >= longer && " vs. much longer"}
+            </Label>
+            <Label x={1370} y={789} w={364} h={91} size={38} color={slate} style={rightAlign}>
+              Schematic
+            </Label>
+            <svg
+              style={box(182, 887, 1558, 96)}
+              fill="none"
+              stroke={ivory}
+              strokeWidth="7"
+              strokeLinecap="round"
+            >
+              <path d="M62 46H1532" stroke={slate} strokeWidth="4" opacity={0.38} />
+              <path d="M7 33v26M62 33v26" strokeWidth="5" />
+              <path d="M7 46h55" />
+              <path
+                d={`M62 46H${62 + 1470 * move(f, longer, 29)}m-25-25 25 25-25 25`}
+                opacity={move(f, longer, 13)}
+              />
+            </svg>
+          </div>
+        </>
+      )}
+      {f >= week && (
+        <>
+          <ExampleTag />
+          <Label x={170} y={148} w={860} h={137} size={80} style={leftAlign}>
+            After a week
+          </Label>
+          <div style={{ ...box(170, 342, 753, 479), ...outline(blue) }} />
+          <Icon kind={0} x={472} y={401} size={148} />
+          <Label x={182} y={582} w={730} h={136} size={73} color={blue}>
+            Near-blank recall
+          </Label>
+          <div style={{ ...box(997, 342, 753, 479), ...outline(teal) }} />
+          <Icon kind={2} x={1300} y={401} size={148} />
+          <Label x={1009} y={582} w={729} h={136} size={73} color={teal} alpha={show(f, pct)}>
+            Savings: 30%
+          </Label>
+          <div
+            style={{ ...box(1097, 730, 553, 41), background: ink, borderRadius: 7, opacity: show(f, pct) }}
+          >
+            <div
+              style={{ ...box(0, 0, 553 * 0.3 * move(f, pct, 27), 41), background: teal, borderRadius: 7 }}
+            />
+          </div>
+        </>
+      )}
+    </SceneFrame>
+  );
+};
+
+// The abscissa is schematic. Keep the early interval wide enough to read,
+// and plot the endpoint at 21% of the vertical span above the zero line.
+const graphTop = 237,
+  baseline = 837,
+  endY = baseline - 0.21 * (baseline - graphTop);
+const Curve: React.FC<{
+  axes?: number;
+  source?: string;
+  selfTest?: number;
+  method?: number;
+  early?: number;
+  hour?: number;
+  tail?: number;
+  month?: number;
+  zero?: number;
+  value?: number;
+  title?: number;
+  limit?: string;
+}> = ({
+  axes = 1,
+  source = "Ebbinghaus (1885)",
+  selfTest = 0,
+  method = 0,
+  early = 1,
+  hour = 1,
+  tail = 1,
+  month = 1,
+  zero = 1,
+  value = 1,
+  title = 1,
+  limit = "",
+}) => (
+  <>
+    <Label x={135} y={64} w={920} h={112} size={88} style={leftAlign} alpha={title}>
+      Forgetting curve
+    </Label>
+    <Label x={950} y={74} w={817} h={90} size={43} color={slate} style={rightAlign}>
+      {limit}
+    </Label>
+    <svg style={box(0, 0, 1920, 1080)} fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path d={`M238 837V${baseline - 640 * axes}`} stroke={ivory} strokeWidth={6} />
+      <path d={`M238 837H${238 + 1510 * axes}`} stroke={slate} strokeWidth={6} strokeDasharray="19 19" />
+      <path d="M419 820v34" opacity={hour} stroke={ivory} strokeWidth={6} />
+      <path d="M419 580V807" opacity={0.54 * hour} stroke={slate} strokeWidth={4} strokeDasharray="8 13" />
+      <g stroke={teal} strokeWidth={15} strokeDasharray="1 1">
+        <path
+          d="M260 237C287 398 332 519 419 580"
+          pathLength={1}
+          strokeDashoffset={1 - early}
+          opacity={early > 0 ? 1 : 0}
+        />
+        <path
+          d={`M419 580C556 676 966 691 1670 ${endY}`}
+          pathLength={1}
+          strokeDashoffset={1 - tail}
+          opacity={tail > 0 ? 1 : 0}
+        />
+      </g>
+      <circle cx={1670} cy={endY} r={17 * month} fill={teal} stroke={bg} strokeWidth={4} />
+    </svg>
+    <Label
+      x={101}
+      y={289}
+      w={76}
+      h={385}
+      size={54}
+      style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
+    >
+      Savings
+    </Label>
+    <Label x={98} y={793} w={117} h={80} size={47} color={slate} alpha={zero}>
+      0%
+    </Label>
+    <Label x={264} y={863} w={310} h={80} size={48} alpha={hour}>
+      1 hour
+    </Label>
+    <Label x={825} y={860} w={310} h={84} size={54} alpha={axes}>
+      Time
+    </Label>
+    <Label x={1055} y={588} w={637} h={89} size={54} alpha={month} color={teal} style={rightAlign}>
+      1 month{value > 0 ? ": about 21%" : ""}
+    </Label>
+    <Label x={117} y={953} w={350} h={65} size={38} color={slate} style={leftAlign}>
+      Schematic
+    </Label>
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: 970,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: slate,
+        opacity: 0.78,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {source}
+    </div>
+    <Label x={350} y={328} w={1120} h={129} size={94} alpha={selfTest}>
+      Tested himself
+    </Label>
+    <Label x={350} y={476} w={1120} h={111} size={68} color={slate} alpha={method}>
+      Made-up syllables
+    </Label>
+  </>
+);
+
+const s08_ebbinghaus_curve: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const plunge = at("plunged"),
+    hour = at("first hour");
+  const month = at("One month"),
+    level = at("and then"),
+    zero = at("zero"),
+    value = at("21");
+  const repeat = at("A 2015 repeat");
+  // The aligner includes the preceding pause in “Both”. Lead “studies” by the spoken word.
+  const both = at("studies tested", { offsetSec: -0.14 });
+  return (
+    <SceneFrame>
+      <Curve
+        axes={0.33 + 0.67 * move(f, 0, 78)}
+        source={f >= repeat ? "Ebbinghaus (1885); Murre & Dros (2015)" : undefined}
+        selfTest={show(f, at("himself on")) * (1 - move(f, at("His savings"), 15))}
+        method={show(f, at("made-up syllables")) * (1 - move(f, at("His savings"), 15))}
+        early={move(f, plunge, level - plunge)}
+        hour={show(f, hour)}
+        tail={move(f, level, month - level)}
+        month={show(f, month)}
+        zero={show(f, zero)}
+        value={show(f, value)}
+        title={show(f, at("forgetting curve"), 14)}
+        limit={f >= both ? "Each: one person · made-up syllables" : ""}
+      />
+    </SceneFrame>
+  );
+};
+
+const s09_curve_limit: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const drop = move(f, at("dropped"), 32),
+    first = at("faded"),
+    second = at("Other memories");
+  const group = move(f, at("Both"), 18),
+    answer = at("cannot say which");
+  return (
+    <SceneFrame>
+      <Curve source="Ebbinghaus (1885); Murre & Dros (2015)" />
+      <svg
+        style={box(0, 0, 1920, 1080)}
+        fill="none"
+        stroke={ivory}
+        strokeWidth={5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d={`M422 237h38v${293 * drop}h-38`} opacity={drop} />
+        {[first, second].map((cue, i) => (
+          <path
+            key={i}
+            d={`M460 383H555Q582 383 600 ${383 + (i ? 20 : -20)}L680 ${i ? 458 : 308}H818m-19-17 19 17-19 17`}
+            opacity={show(f, cue)}
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - move(f, cue, 16)}
+          />
+        ))}
+        <path d="M1680 225H1702V542H1680" opacity={group} />
+      </svg>
+      {["Faded?", "Other memories in the way?"].map((label, i) => (
+        <Label
+          key={label}
+          x={842}
+          y={251 + 150 * i}
+          w={829}
+          h={114}
+          size={51}
+          alpha={show(f, i ? at("getting in the way") : first, 12)}
+          style={{ ...outline(ivory, 58), background: panel }}
+        >
+          {label}
+        </Label>
+      ))}
+      <Label x={1710} y={320} w={97} h={126} size={97} alpha={group}>
+        ?
+      </Label>
+      <Label x={801} y={121} w={972} h={87} size={51} alpha={show(f, answer)}>
+        Curve alone cannot say which
+      </Label>
+    </SceneFrame>
+  );
+};
+
+const s10_close: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const cues = [at("recall"), at("recognition"), at("relearning")];
+  const arrow = move(f, at("blank on"), 54),
+    shift = move(f, at("Still"), 35);
+  const x = 392 - 164 * shift;
+  return (
+    <SceneFrame>
+      <ArrowDown x={x - 106} y={250} length={576} t={arrow} />
+      {["Recall", "Recognition", "Relearning"].map((name, i) => {
+        const t = show(f, cues[i], 14);
+        return (
+          <div
+            key={name}
+            style={{
+              ...box(x, 140 + 278 * i, 1140, 237),
+              ...outline(t > 0 ? colors[i] : "#505C6E"),
+              opacity: 0.8 + 0.2 * t,
+            }}
+          >
+            <Icon kind={i} x={48} y={48} size={135} alpha={0.37 + 0.63 * t} />
+            <Label x={236} y={22} w={868} h={93} size={72} style={leftAlign} color={colors[i]} alpha={t}>
+              {name}
+            </Label>
+            <Label
+              x={236}
+              y={122}
+              w={868}
+              h={83}
+              size={57}
+              style={leftAlign}
+              alpha={show(f, [at("blank recognition"), cues[1], at("savings can")][i])}
+            >
+              {["Blank", "Choices", "Savings above zero"][i]}
+            </Label>
+          </div>
+        );
+      })}
+      <div style={{ opacity: show(f, at("why"), 13) }}>
+        <Label x={1420} y={411} w={375} h={237} size={54} style={outline(slate)} />
+        <Label x={1420} y={431} w={375} h={75} size={51}>
+          Why it fell
+        </Label>
+        <Label x={1420} y={505} w={375} h={125} size={104} color={slate}>
+          ?
+        </Label>
+      </div>
+    </SceneFrame>
+  );
+};
+
+const s11_end_card: React.FC = () => {
+  const { frame } = useScene();
+  // Complete the lift while the line is alone. Keep every row fully lit for all 180 frames.
+  return (
+    <SceneFrame>
+      <EndCard
+        enterAtFrame={-12}
+        revealStripAtFrame={frame < 90 ? 90 : 78}
+        liftBeforeReveal
+        hereBadge
+        accentHex={teal}
+        dividerHex={teal}
+        stripTop={259}
+        initialHeadlineY={462}
+        headlineFontSize={61}
+        headlineMaxWidth={1460}
+        hereFontSize={39}
+        otherFontSize={38}
+        rowPadding="25px 29px 25px 36px"
+        rowGap={19}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic,
+  s02a_study_prompt,
+  s02b_study_silent,
+  s03_recall_recognition,
+  s04_relearning_savings,
+  s05a_recall_prompt,
+  s05b_recall_silent,
+  s06a_recognition_prompt,
+  s06b_recognition_silent,
+  s07_payoff_volunteer,
+  s08_ebbinghaus_curve,
+  s09_curve_limit,
+  s10_close,
+  s11_end_card,
+};

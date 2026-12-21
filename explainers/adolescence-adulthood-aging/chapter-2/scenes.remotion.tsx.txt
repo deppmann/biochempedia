@@ -1,0 +1,1091 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  EndCard,
+  Img,
+  SceneFrame,
+  easeInOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+const BG = COLORS.bg,
+  PANEL = COLORS.surface,
+  PAPER = COLORS.ink;
+const GREY = COLORS.inkMuted,
+  RULE = "#647287",
+  TEAL = COLORS.accents.teal;
+const GOLD = COLORS.accents.gold,
+  VIOLET = "#B388FF";
+const move = (f: number, start: number, length = 14) => easeInOutCubic(progress(f, start, length));
+const pulse = (f: number, start: number, length = 30) => Math.sin(Math.PI * progress(f, start, length));
+
+const Layer: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <svg
+    width={1920}
+    height={1080}
+    style={{ position: "absolute", left: 0, top: 0 }}
+    fill="none"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    {children}
+  </svg>
+);
+
+type LabelProps = {
+  x?: number;
+  y: number;
+  size?: number;
+  ink?: string;
+  show?: number;
+  weight?: number;
+  align?: "start" | "middle" | "end";
+  children?: React.ReactNode;
+};
+// Coordinates refer to the optical centerline, including while the study title lifts.
+const Label: React.FC<LabelProps> = ({
+  x = 960,
+  y,
+  size = 48,
+  ink = PAPER,
+  show = 1,
+  weight = 700,
+  align = "middle",
+  children,
+}) =>
+  show <= 0 ? null : (
+    <text
+      x={x}
+      y={y}
+      dy=".34em"
+      textAnchor={align}
+      fill={ink}
+      fontWeight={weight}
+      fontSize={size}
+      opacity={show}
+    >
+      {children}
+    </text>
+  );
+
+const Art: React.FC<{
+  file: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  show?: number;
+}> = ({ file, x, y, w, h, show = 1 }) => {
+  const { mediaSrc } = useScene();
+  return show <= 0 ? null : (
+    <Img
+      src={mediaSrc(file)!}
+      data-background="true"
+      style={{ position: "absolute", left: x, top: y, width: w, height: h, opacity: show }}
+    />
+  );
+};
+
+const Example: React.FC<{ x?: number; y?: number }> = ({ x = 1510, y = 176 }) => (
+  <Label x={x} y={y} size={39} ink={GREY} weight={500}>
+    Made-up example
+  </Label>
+);
+
+const Focus: React.FC<{ x: number; y: number; rx: number; ry: number; show: number; ink?: string }> = ({
+  x,
+  y,
+  rx,
+  ry,
+  show,
+  ink = PAPER,
+}) => <ellipse cx={x} cy={y} rx={rx} ry={ry} stroke={ink} strokeWidth={7} opacity={show} />;
+
+// The back edge of the bench in greenhouse_master is at y=600 of 1080.
+// Clip only the figures there, leaving the tabletop and the clipboard in front.
+const Greenhouse: React.FC<{ older: number; seeds?: number; dim?: number }> = ({
+  older,
+  seeds = 0,
+  dim = 0,
+}) => {
+  const { frame, scene } = useScene();
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: 1800,
+        overflow: "hidden",
+        maskImage: "linear-gradient(90deg, black 94%, transparent)",
+      }}
+    >
+      <Art file="greenhouse_master.png" x={-422} y={0} w={2560} h={1440} />
+      <div
+        style={{ position: "absolute", left: 0, top: 0, width: 1100, height: 801, overflow: "hidden" }}
+      >
+        <Art file="young_scanner.png" x={134} y={36} w={824} h={1237} show={1 - older} />
+        <Art file="older_scanner.png" x={240} y={44} w={773} h={1160} show={older * (1 - seeds)} />
+        <Art file="older_seed_packets.png" x={240} y={44} w={773} h={1160} show={seeds} />
+      </div>
+      {scene.index === 0 && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: fadeOut(frame, 96, 18),
+            background: "linear-gradient(0deg, #29303C 0%, #29303C 10%, #29303C00 19%)",
+            width: 490,
+            maskImage: "linear-gradient(90deg, black 60%, transparent)",
+          }}
+        />
+      )}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          background: BG,
+          opacity: dim,
+        }}
+      />
+    </div>
+  );
+};
+
+const s01_hook_and_topic: React.FC = () => {
+  const { frame: f, at, timeline } = useScene();
+  const older = move(f, at("A 68"), 9),
+    seeds = move(f, at("names rare seeds"), 9);
+  const question = at("When does"),
+    title = at("cognitive aging");
+  const inGreenhouse = f < title;
+  const gloss = move(f, at("how thinking"), 14);
+  return (
+    <SceneFrame>
+      {inGreenhouse && <Greenhouse older={older} seeds={seeds} dim={0.28 * move(f, question)} />}
+      <Layer>
+        <g opacity={inGreenhouse ? 1 : 0}>
+          <Example />
+          <Label x={1500} y={354} size={56} show={fadeIn(f, question)}>
+            When does a
+          </Label>
+          <Label x={1500} y={430} size={56} show={fadeIn(f, at("change in thinking"))}>
+            change in thinking
+          </Label>
+          <Label x={1500} y={506} size={56} show={fadeIn(f, at("interfere"))}>
+            interfere with
+          </Label>
+          <Label x={1500} y={582} size={56} show={fadeIn(f, at("everyday life"))}>
+            everyday life?
+          </Label>
+        </g>
+        <Label y={lerp(475, 322, gloss)} size={115} show={f >= title ? 1 : 0}>
+          {timeline.title}
+        </Label>
+        <Label y={506} size={58} weight={500} show={gloss}>
+          How thinking changes across adulthood
+        </Label>
+        <Label y={598} size={58} weight={500} show={fadeIn(f, at("when decline"))}>
+          When decline disrupts daily tasks
+        </Label>
+        <Label y={lerp(628, 792, gloss)} size={53} ink={GREY} show={fadeIn(f, at("dementia"))}>
+          Normal aging, or dementia?
+        </Label>
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+type SymbolName = "scanner" | "seeds" | "list" | "clock" | "calendar" | "report" | "book" | "school";
+const SymbolArt: React.FC<{ name: SymbolName; x: number; y: number; size: number; ink?: string }> = ({
+  name,
+  x,
+  y,
+  size,
+  ink = PAPER,
+}) => (
+  <g
+    transform={`translate(${x - size / 2} ${y - size / 2}) scale(${size / 100})`}
+    fill="none"
+    stroke={ink}
+    strokeWidth={5}
+  >
+    {name === "scanner" && (
+      <>
+        <path d="M12 22 Q12 10 26 10 H81 Q91 10 91 20 V44 H55 L43 88 H20 L33 49 Q12 48 12 35 Z" />
+        <path d="M56 44 L61 58 H52 M65 11 V44 M77 21 V33" />
+        <path d="M65 74 V91 M76 74 V91 M85 74 V91 M95 74 V91" strokeWidth={4} />
+      </>
+    )}
+    {name === "seeds" && (
+      <g transform="rotate(-10 50 50)">
+        <rect x={17} y={7} width={66} height={86} rx={5} />
+        <path d="M18 22 H82 M50 79 V53 Q51 34 70 35 Q70 55 50 55 M50 66 Q31 65 30 46 Q48 46 50 66" />
+      </g>
+    )}
+    {name === "list" && (
+      <>
+        <rect x={15} y={14} width={70} height={80} rx={8} />
+        <rect x={34} y={6} width={32} height={16} rx={4} fill={BG} />
+        <path d="M26 42 L31 47 L40 36 M51 42 H72 M26 61 L31 66 L40 55 M51 61 H72 M28 80 H38 M51 80 H72" />
+      </>
+    )}
+    {name === "calendar" && (
+      <>
+        <rect x={9} y={17} width={82} height={73} rx={9} />
+        <path
+          d="M10 37 H90 M29 7 V25 M71 7 V25 M28 55 H32 M48 55 H52 M68 55 H72 M28 73 H32 M48 73 H52"
+          strokeWidth={6}
+        />
+      </>
+    )}
+    {name === "clock" && (
+      <>
+        <circle cx={50} cy={50} r={41} />
+        <path d="M50 24 V51 L68 61" />
+      </>
+    )}
+    {name === "report" && (
+      <>
+        <path d="M15 7 H65 L85 27 V93 H15 Z M65 8 V27 H84 M29 43 H71 M29 59 H71 M29 75 H55" />
+      </>
+    )}
+    {name === "book" && (
+      <path d="M5 20 Q28 13 50 25 Q72 13 95 20 V80 Q72 73 50 86 Q28 73 5 80 Z M50 25 V86 M17 38 Q28 35 38 41 M17 54 Q28 51 38 57 M62 41 Q72 35 83 38 M62 57 Q72 51 83 54" />
+    )}
+    {name === "school" && (
+      <path d="M5 90 H95 M12 90 V47 H26 M74 47 H88 V90 M26 90 V36 L50 17 L74 36 V90 M41 90 V67 H59 V90 M50 17 V4 H69 M45 46 H55" />
+    )}
+  </g>
+);
+
+// Both ages share the same horizontal scale. Trace the actual segment of each
+// curve so the pen stops exactly at its peak when the narrator describes it.
+function curvePoint(t: number, gold: boolean) {
+  const peak = gold ? 0.8 : 0.16;
+  const before = t <= peak;
+  const u = before ? 1 - t / peak : (t - peak) / (1 - peak);
+  const y = gold
+    ? 365 + (before ? 432 * u * u : 28 * u * u)
+    : 385 + (before ? 96 * u * u : 410 * Math.pow(u, 1.45));
+  return [206 + 1506 * t, y];
+}
+const Curve: React.FC<{ amount: number; gold?: boolean }> = ({ amount, gold = false }) => {
+  if (amount <= 0) return null;
+  const ink = gold ? GOLD : TEAL;
+  const points = Array.from({ length: 161 }, (_, i) => curvePoint((amount * i) / 160, gold));
+  const [cx, cy] = points[160];
+  return (
+    <>
+      <path d={"M" + points.map((p) => p.join(" ")).join(" L")} stroke={ink} strokeWidth={13} />
+      <circle cx={cx} cy={cy} r={15} fill={ink} />
+    </>
+  );
+};
+
+type PatternsProps = {
+  dock?: number;
+  axes?: number;
+  scanner?: number;
+  fluid?: number;
+  speed?: number;
+  packet?: number;
+  list?: number;
+  knowledge?: number;
+  crystal?: number;
+  vocabulary?: number;
+};
+const Patterns: React.FC<PatternsProps> = ({
+  dock = 1,
+  axes = 1,
+  scanner = 1,
+  fluid = 1,
+  speed = 1,
+  packet = 0,
+  list = 0,
+  knowledge = 0,
+  crystal = 0,
+  vocabulary = 0,
+}) => (
+  <Layer>
+    <Label y={lerp(476, 106, axes)} size={lerp(82, 63, axes)}>
+      Typical patterns by age
+    </Label>
+    <Label x={1646} y={106} size={39} show={axes} ink={GREY} weight={500}>
+      (Schematic)
+    </Label>
+    <g opacity={axes}>
+      <path
+        d="M160 316 V898 H1770 M140 338 L160 310 L180 338 M1747 878 L1776 898 L1747 918"
+        stroke={GREY}
+        strokeWidth={6}
+      />
+      <Label x={146} y={963} size={45} align="start">
+        Young adulthood
+      </Label>
+      <Label x={1776} y={963} size={45} align="end">
+        Older adulthood
+      </Label>
+    </g>
+    <g opacity={scanner}>
+      <SymbolArt
+        name="scanner"
+        x={lerp(960, 228, dock)}
+        y={lerp(487, 226, dock)}
+        size={lerp(292, 108, dock)}
+        ink={TEAL}
+      />
+    </g>
+    <Label x={313} y={226} size={50} align="start" ink={TEAL} show={fluid}>
+      Fluid intelligence
+    </Label>
+    <g opacity={packet}>
+      <SymbolArt name="seeds" x={1014} y={226} size={102} ink={GOLD} />
+    </g>
+    <g opacity={list}>
+      <SymbolArt name="list" x={1116} y={226} size={102} ink={GOLD} />
+    </g>
+    <Label x={1188} y={226} size={48} align="start" ink={GOLD} show={crystal}>
+      Crystallized intelligence
+    </Label>
+    <Curve amount={speed} />
+    <Curve amount={knowledge} gold />
+    <Label x={1654} y={834} align="end" size={49} ink={TEAL} show={progress(speed, 0.73, 0.16)}>
+      Processing speed
+    </Label>
+    <Label x={1654} y={466} align="end" size={49} ink={GOLD} show={vocabulary}>
+      Vocabulary
+    </Label>
+  </Layer>
+);
+
+const s02_fluid_intelligence: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const chart = at("Different thinking skills"),
+    begin = at("Processing speed");
+  const early = at("peak early"),
+    slow = at("slow gradually");
+  const fluid = at("fluid intelligence"),
+    dock = move(f, fluid, 20);
+  const speed = 0.16 * move(f, begin, early - begin) + 0.84 * move(f, slow, 63);
+  return (
+    <SceneFrame>
+      {f < chart ? (
+        <>
+          <Greenhouse older={1} />
+          <Layer>
+            <Example />
+            <Focus x={353} y={627} rx={116} ry={130} ink={TEAL} show={fadeIn(f, at("scanner menu"))} />
+            <Label x={1500} y={426} size={56} show={fadeIn(f, at("everyday example"))}>
+              Everyday example,
+            </Label>
+            <Label x={1500} y={506} size={56} show={fadeIn(f, at("never a diagnosis"))}>
+              not a diagnosis
+            </Label>
+          </Layer>
+        </>
+      ) : (
+        <>
+          <Patterns
+            dock={dock}
+            axes={move(f, at("separate timetables"), 26)}
+            scanner={fadeIn(f, at("Skills for solving"))}
+            fluid={fadeIn(f, fluid + 14)}
+            speed={speed}
+          />
+          <Layer>
+            <Label y={722} size={61} show={fadeIn(f, at("solving new problems")) * (1 - dock)}>
+              {f < at("quickly") ? "Solving new problems" : "Solving new problems quickly"}
+            </Label>
+            <Label y={734} x={650} size={40} ink={GREY} show={fadeIn(f, at("peak later"), 8)}>
+              Other skills may peak later
+            </Label>
+          </Layer>
+        </>
+      )}
+    </SceneFrame>
+  );
+};
+
+const s03_crystallized_intelligence: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const start = at("Knowledge built"),
+    term = at("crystallized intelligence");
+  return (
+    <SceneFrame>
+      <Patterns
+        packet={fadeIn(f, at("rare seeds"))}
+        list={fadeIn(f, at("planning"))}
+        knowledge={0.8 * move(f, start, term - start) + 0.2 * move(f, at("On average"), 57)}
+        crystal={fadeIn(f, term)}
+        vocabulary={fadeIn(f, at("practical judgment", { end: true }))}
+      />
+    </SceneFrame>
+  );
+};
+
+const tasks = [
+  ["calendar", "Calendar"],
+  ["list", "Shopping list"],
+  ["clock", "Daily routine"],
+] as const;
+
+const DailyTasks: React.FC<{
+  x: number;
+  dementia?: boolean;
+  title: number;
+  cue: number;
+  statuses: number;
+  footer: number;
+}> = ({ x, dementia = false, title, cue, statuses, footer }) => {
+  const ink = dementia ? VIOLET : TEAL;
+  return (
+    <g transform={`translate(${x} 0)`}>
+      <rect x={-398} y={96} width={796} height={888} rx={32} fill={PANEL} stroke={ink} strokeWidth={4} />
+      <Label x={0} y={191} size={65} show={title} ink={ink}>
+        {dementia ? "Dementia" : "Normal aging"}
+      </Label>
+      <g opacity={cue}>
+        {!dementia && <path d="M-293 258 V293 M-275 258 V293" stroke={TEAL} strokeWidth={10} />}
+        <Label x={dementia ? 0 : 32} y={276} size={42} ink={GREY} weight={500}>
+          {dementia ? "Memory and thinking decline" : "Speed or recall can slow"}
+        </Label>
+      </g>
+      {tasks.map(([icon, task], i) => {
+        const y = 410 + 157 * i,
+          complete = progress(statuses, i * 0.27, 0.4);
+        return (
+          <g key={icon}>
+            <path d={`M-345 ${y - 78} H345`} stroke={RULE} strokeWidth={2} />
+            <SymbolArt name={icon} x={-264} y={y} size={110} />
+            <Label x={-155} y={y} size={44} align="start" weight={500}>
+              {task}
+            </Label>
+            {dementia ? (
+              i === 1 && (
+                <g opacity={statuses}>
+                  <circle cx={273} cy={y} r={46} fill={VIOLET} />
+                  <path d={`M273 ${y - 23} v25`} stroke={BG} strokeWidth={10} />
+                  <circle cx={273} cy={y + 21} r={6} fill={BG} />
+                </g>
+              )
+            ) : (
+              <g opacity={complete}>
+                <circle cx={273} cy={y} r={46} fill={TEAL} />
+                <path d={`M249 ${y} l17 17 32 -36`} stroke={BG} strokeWidth={10} />
+              </g>
+            )}
+          </g>
+        );
+      })}
+      <g opacity={footer}>
+        <rect x={-370} y={835} width={740} height={115} rx={18} fill={ink} fillOpacity={0.13} />
+        <Label x={0} y={893} size={44} ink={ink}>
+          {dementia ? "Interferes with daily tasks" : "Everyday independence intact"}
+        </Label>
+      </g>
+    </g>
+  );
+};
+
+const s04_normal_aging_vs_dementia: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const decline = at("Decline"),
+    shift = move(f, decline, 17);
+  return (
+    <SceneFrame>
+      <Layer>
+        <DailyTasks
+          x={lerp(960, 532, shift)}
+          title={fadeIn(f, at("normal aging"))}
+          cue={fadeIn(f, at("speed or recall"))}
+          statuses={progress(f, at("everyday independence"), 43)}
+          footer={fadeIn(f, at("intact"))}
+        />
+        <g opacity={fadeIn(f, decline + 17)}>
+          <DailyTasks
+            x={1388}
+            dementia
+            title={fadeIn(f, at("dementia"))}
+            cue={fadeIn(f, at("memory and thinking"))}
+            statuses={fadeIn(f, at("interfere"))}
+            footer={fadeIn(f, at("daily tasks"))}
+          />
+        </g>
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+// The source, definition and first row end in the same positions they occupy
+// through the prediction, pause and reveal. Never rescale one group on its own.
+const LEFT = 140,
+  LENGTH = 1640,
+  MID = LEFT + LENGTH / 2;
+const BAR_H = 102,
+  FIRST = 430,
+  SECOND = 663;
+const Track: React.FC<{ y: number; share: number; remainder?: number }> = ({
+  y,
+  share,
+  remainder = 0,
+}) => (
+  <>
+    <rect x={LEFT} y={y} width={LENGTH} height={BAR_H} rx={9} fill="#424D60" />
+    <rect x={LEFT} y={y} width={share * LENGTH} height={BAR_H} fill={VIOLET} />
+    {remainder > 0 && (
+      <rect x={LEFT + share * LENGTH} y={y} width={remainder * LENGTH} height={BAR_H} fill={TEAL} />
+    )}
+    <rect x={LEFT} y={y} width={LENGTH} height={BAR_H} stroke="#93A1B5" strokeWidth={2} />
+  </>
+);
+
+const Survey: React.FC<{
+  baselineOffset?: number;
+  age?: number;
+  upper?: number;
+  share?: number;
+  classification?: number;
+  definition?: number;
+  term?: number;
+}> = ({
+  baselineOffset = 0,
+  age = 1,
+  upper = 1,
+  share = 1,
+  classification = 1,
+  definition = 1,
+  term = 1,
+}) => (
+  <>
+    <Label y={99} size={58}>
+      {term > 0 ? "Estimated prevalence: Manly et al. (2022)" : "Manly et al. (2022)"}
+    </Label>
+    <Label y={175} size={40} ink={GREY} weight={500}>
+      2016 US Health and Retirement Study cognitive substudy · 3,496 adults aged 65+
+    </Label>
+    <g opacity={definition}>
+      <rect x={LEFT} y={234} width={905} height={83} rx={15} fill={PANEL} stroke={RULE} strokeWidth={2} />
+      <Label x={LEFT + 452} y={275} size={42}>
+        {term > 0 ? "Prevalence = share with a condition" : "Share of a group with a condition"}
+      </Label>
+    </g>
+    <g transform={`translate(0 ${baselineOffset})`}>
+      <Label x={LEFT} y={375} align="start" size={49} show={age}>
+        {upper > 0 ? "Ages 65 to 69" : "Age 65"}
+      </Label>
+      <Label x={LEFT + 438} y={375} size={49} ink={VIOLET} align="start" show={share > 0 ? 1 : 0}>
+        {classification > 0 ? "3% classified with dementia" : "3%"}
+      </Label>
+      <Track y={FIRST} share={0.03 * share} />
+    </g>
+  </>
+);
+
+const s05_prevalence_and_baseline: React.FC = () => {
+  const { frame: f, at } = useScene();
+  // The aligner spells the name "Manley" and splits the sample at the comma.
+  const date = at("2022"),
+    manly = at("Manley"),
+    wave = at("2016"),
+    country = at("United States");
+  const study = at("Cognitive Substudy"),
+    sample = at("3 496"),
+    adults = at("adults aged");
+  const age = at("65 and older"),
+    plus = at("older"),
+    health = at("Health and Retirement");
+  const methods = at("Most participants"),
+    tests = at("thinking tests"),
+    report = at("report");
+  const chart = at("The survey estimated"),
+    result = at("3 of adults");
+  const first = at("65 to 69"),
+    last = at("69"),
+    classified = at("classified with dementia");
+  const definition = at("share of a group"),
+    term = at("prevalence");
+  const lift = move(f, wave, 24),
+    up = move(f, sample, 20),
+    methodsUp = move(f, methods, 20);
+  return (
+    <SceneFrame>
+      <Layer>
+        {f < chart ? (
+          <>
+            <g opacity={fadeOut(f, sample, 8)}>
+              <SymbolArt
+                x={960}
+                y={lerp(405, 193, lift) - 72 * up}
+                size={lerp(244, 157, lift)}
+                name="report"
+                ink={GREY}
+              />
+            </g>
+            <Label
+              y={lerp(651, 366, lift) - 153 * up - 68 * methodsUp}
+              size={lerp(92, 71, lift)}
+              show={f < date ? 0 : 1}
+            >
+              {f < manly ? "2022" : "Manly et al. (2022)"}
+            </Label>
+            <Label
+              y={503 - 120 * up - 68 * methodsUp}
+              size={f >= health ? 50 : 64}
+              show={fadeIn(f, wave)}
+              ink={GREY}
+            >
+              {f >= health
+                ? "2016 US Health and Retirement Study"
+                : f >= country
+                  ? "2016 United States"
+                  : "2016"}
+            </Label>
+            <Label
+              y={589 - 120 * up - 68 * methodsUp}
+              size={49}
+              show={fadeIn(f, study)}
+              ink={GREY}
+              weight={500}
+            >
+              Cognitive substudy
+            </Label>
+            <Label y={664 - 75 * methodsUp} size={79} show={fadeIn(f, sample)}>
+              {f < adults
+                ? "3,496"
+                : f < age
+                  ? "3,496 adults"
+                  : f < plus
+                    ? "3,496 adults aged 65"
+                    : "3,496 adults aged 65+"}
+            </Label>
+            <g opacity={fadeIn(f, methods)}>
+              <Label y={732} size={46}>
+                Most participants
+              </Label>
+              {[tests, report].map((cue, i) => (
+                <g key={cue} opacity={fadeIn(f, cue)}>
+                  <rect
+                    x={i ? 867 : 215}
+                    y={801}
+                    width={i ? 838 : 610}
+                    height={155}
+                    rx={25}
+                    fill={PANEL}
+                    stroke={RULE}
+                    strokeWidth={3}
+                  />
+                  <SymbolArt name={i ? "report" : "list"} x={i ? 960 : 315} y={878} size={96} />
+                  <Label x={i ? 1344 : 572} y={i ? 851 : 878} size={44}>
+                    {i ? "Reports from people" : "Thinking tests"}
+                  </Label>
+                  {i === 1 && (
+                    <Label x={1344} y={906} size={42} show={fadeIn(f, at("who knew them"))}>
+                      who knew them
+                    </Label>
+                  )}
+                </g>
+              ))}
+            </g>
+          </>
+        ) : (
+          <Survey
+            baselineOffset={216 * (1 - move(f, definition, 22))}
+            age={fadeIn(f, first)}
+            upper={fadeIn(f, last)}
+            share={move(f, result, 15)}
+            classification={fadeIn(f, classified)}
+            definition={fadeIn(f, definition)}
+            term={fadeIn(f, term)}
+          />
+        )}
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+const UnknownRow: React.FC<{ show?: number; age?: number; older?: number }> = ({
+  show = 1,
+  age = 1,
+  older = 1,
+}) => (
+  <g transform={`translate(0 ${(1 - show) * 45})`} opacity={show}>
+    <Label x={LEFT} y={607} align="start" size={49} show={age}>
+      {older > 0 ? "Age 90 and older" : "Age 90"}
+    </Label>
+    <Label x={LEFT + LENGTH} y={607} align="end" size={60}>
+      ?
+    </Label>
+    <Track y={SECOND} share={0} />
+  </g>
+);
+
+const Choices: React.FC<{ show?: number; most?: number; fewer?: number }> = ({
+  show = 1,
+  most = 0,
+  fewer = 0,
+}) => (
+  <g opacity={show}>
+    {["Most people", "Fewer than half"].map((s, i) => {
+      const x = i ? 1352 : 568,
+        light = i ? fewer : most;
+      return (
+        <g key={s}>
+          <rect
+            x={x - 290}
+            y={845}
+            width={580}
+            height={134}
+            rx={67}
+            fill={PANEL}
+            stroke={PAPER}
+            strokeWidth={4 + light * 4}
+            strokeOpacity={0.73 + 0.27 * light}
+          />
+          <Label x={x} y={912} size={50}>
+            {s}
+          </Label>
+        </g>
+      );
+    })}
+  </g>
+);
+
+const s06_prediction_prompt: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const pick = at("Pick"),
+    most = at("Pick", { end: true }),
+    fewer = at("people or", { end: true });
+  return (
+    <SceneFrame>
+      <Layer>
+        <Survey />
+        <UnknownRow
+          show={move(f, at("were most people"))}
+          age={fadeIn(f, at("90"))}
+          older={fadeIn(f, at("older"))}
+        />
+        <Choices show={fadeIn(f, pick, 7)} most={pulse(f, most, 22)} fewer={pulse(f, fewer, 22)} />
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+const s07_hold_pause: React.FC = () => (
+  <SceneFrame>
+    <Layer>
+      <Survey />
+      <UnknownRow />
+      <Choices />
+    </Layer>
+    <CountdownRing x={899} y={851} size={122} strokeWidth={10} color={PAPER} direction="drain" />
+  </SceneFrame>
+);
+
+const s08_payoff_and_reveal: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const answer = at("35"),
+    classified = at("classified with dementia");
+  const half = at("half"),
+    rest = at("65"),
+    negative = at("not classified");
+  const other = at("An independent"),
+    criteria = at("using different classification criteria"),
+    finding = at("found a similarly steep rise");
+  const fill = move(f, answer, 36),
+    mark = move(f, half, 17),
+    teal = move(f, rest, 42);
+  return (
+    <SceneFrame>
+      <Layer>
+        <Survey />
+        {f < answer ? (
+          <>
+            <UnknownRow />
+            <rect
+              x={LEFT - 5}
+              y={SECOND - 5}
+              width={LENGTH + 10}
+              height={BAR_H + 10}
+              rx={8}
+              stroke={PAPER}
+              strokeWidth={5}
+              opacity={pulse(f, at("bar stops"), 52)}
+            />
+          </>
+        ) : (
+          <>
+            <Label x={LEFT} y={607} align="start" size={49}>
+              Age 90 and older
+            </Label>
+            <Track y={SECOND} share={0.35 * fill} remainder={0.65 * teal} />
+            <g opacity={mark}>
+              <Label x={MID} y={608} size={43}>
+                Half
+              </Label>
+              <path
+                d={`M960 643 V${643 + mark * 142}`}
+                stroke="#1C2330"
+                strokeWidth={10}
+                strokeDasharray="15 14"
+              />
+              <path
+                d={`M960 643 V${643 + mark * 142}`}
+                stroke={PAPER}
+                strokeWidth={6}
+                strokeDasharray="15 14"
+              />
+            </g>
+            <Label x={LEFT} y={830} size={47} align="start" ink={VIOLET}>
+              {f < classified ? "35%" : "35% classified with dementia"}
+            </Label>
+            <Label x={1780} y={830} size={45} align="end" show={fadeIn(f, rest)} ink={TEAL}>
+              {f < negative ? "About 65%" : "About 65% not classified with dementia"}
+            </Label>
+          </>
+        )}
+        <g opacity={fadeIn(f, other)}>
+          <Label y={922} size={42}>
+            An independent US community survey
+          </Label>
+          <Label y={987} size={38} ink={GREY} weight={500} show={fadeIn(f, criteria)}>
+            {f < finding ? "used different classification criteria" : "found a similarly steep rise"}
+          </Label>
+        </g>
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+const s09_survey_limit: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const year = at("2016"),
+    lift = move(f, at("has a limit"), 32);
+  const arrows = at("compared"),
+    younger = at("65"),
+    to = at("69"),
+    oldest = at("90");
+  const older = at("older"),
+    eras = at("different eras"),
+    school = at("schooling");
+  const join = move(f, at("one time comparison"), 32),
+    ask = at("cannot tell");
+  return (
+    <SceneFrame>
+      <Layer>
+        <g transform={`translate(960 ${lerp(501, 145, lift)})`}>
+          <rect x={-374} y={-73} width={748} height={146} rx={28} fill={PAPER} />
+          <Label x={0} y={0} size={65} ink={BG}>
+            {f < year ? "Survey" : "2016 survey wave"}
+          </Label>
+        </g>
+        {[519, 1401].map((x, i) => {
+          const arrow = move(f, i ? at("with age") : arrows, 13);
+          const age = i ? oldest : younger,
+            entered = fadeIn(f, age, 11);
+          const era = i ? "Earlier era" : "Later era";
+          const label = i
+            ? f < older
+              ? "Age 90"
+              : "Age 90 and older"
+            : f < to
+              ? "Ages 65"
+              : "Ages 65 to 69";
+          return (
+            <g key={x}>
+              <g opacity={arrow}>
+                <path d={`M960 221 V260 H${x} V${260 + 58 * arrow}`} stroke={GREY} strokeWidth={7} />
+                <path d={`M${x - 17} 300 l17 19 17 -19`} stroke={GREY} strokeWidth={7} />
+              </g>
+              <g opacity={entered} transform={`translate(${x} 0)`}>
+                <rect
+                  x={-396}
+                  y={343}
+                  width={792}
+                  height={453}
+                  rx={26}
+                  fill={PANEL}
+                  stroke={RULE}
+                  strokeWidth={3}
+                />
+                <path d="M-396 425 V369 Q-396 343 -370 343 H370 Q396 343 396 369 V425 Z" fill={RULE} />
+                {[-224, 224].map((pin) => (
+                  <g key={pin}>
+                    <circle cx={pin} cy={382} r={21} fill={BG} />
+                    <path d={`M${pin} 324 V382`} stroke={GREY} strokeWidth={20} />
+                  </g>
+                ))}
+                <Label x={0} y={540} size={68}>
+                  {label}
+                </Label>
+                <g opacity={fadeIn(f, eras)}>
+                  <path d="M-337 655 H337" stroke={RULE} strokeWidth={3} />
+                  <g opacity={fadeIn(f, school)}>
+                    <SymbolArt x={-293} y={719} size={93} name={i ? "school" : "book"} />
+                    <SymbolArt x={-181} y={719} size={93} name={i ? "book" : "school"} />
+                  </g>
+                  <Label x={106} y={720} size={43}>
+                    {f < school ? era : era + " schooling"}
+                  </Label>
+                </g>
+              </g>
+            </g>
+          );
+        })}
+        <g opacity={join}>
+          <path
+            d={`M519 823 V872 H${519 + 441 * join} M1401 823 V872 H${1401 - 441 * join}`}
+            stroke={GREY}
+            strokeWidth={7}
+          />
+          <path d="M960 872 V904" stroke={GREY} strokeWidth={7} opacity={join} />
+        </g>
+        <Label y={965} size={60} show={fadeIn(f, ask)}>
+          Aging, or schooling?
+        </Label>
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+const s10_close: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const speed = at("Speed"),
+    knowledge = at("accumulated knowledge");
+  const survey = at("In the survey"),
+    lower = move(f, survey, 21);
+  const unexpected = at("not inevitable"),
+    recall = at("Slower recall"),
+    normal = at("normal aging");
+  const everyday = at("everyday independence"),
+    dementia = at("Dementia interferes");
+  const interferes = at("interferes"),
+    ask = at("ask whether");
+  const leave = fadeOut(f, survey - 10),
+    comparison = move(f, dementia, 18);
+  const w = lerp(2144, 1728, lower),
+    x = lerp(0, 238, lower);
+  return (
+    <SceneFrame>
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1800,
+          height: lerp(1080, 700, lower),
+          overflow: "hidden",
+          maskImage: `linear-gradient(90deg, transparent ${x}px, black ${x + lower * 110}px, black 94%, transparent)`,
+        }}
+      >
+        <Art file="greenhouse_close.png" x={x} y={0} w={w} h={(w * 9) / 16} />
+      </div>
+      <Layer>
+        <Example x={1636} y={183} />
+        <g opacity={leave}>
+          <Focus x={620} y={558} rx={79} ry={102} show={fadeIn(f, speed)} />
+          <Focus x={794} y={562} rx={78} ry={107} show={fadeIn(f, knowledge)} />
+          <Focus x={1417} y={771} rx={151} ry={121} show={fadeIn(f, knowledge + 10)} />
+        </g>
+        {f >= survey && f < recall && (
+          <g opacity={fadeIn(f, survey + 21)}>
+            <rect x={172} y={762} width={1576} height={184} rx={24} fill={PANEL} />
+            <Label y={854} size={58}>
+              {f < at("more common")
+                ? "In the survey"
+                : f < unexpected
+                  ? "More common in the oldest group"
+                  : "Not inevitable in older groups"}
+            </Label>
+          </g>
+        )}
+        {f >= recall && (
+          <>
+            <g transform={`translate(${lerp(960, 533, comparison)} 0)`}>
+              <rect
+                x={-405}
+                y={729}
+                width={810}
+                height={152}
+                rx={22}
+                fill={PANEL}
+                stroke={TEAL}
+                strokeWidth={4}
+              />
+              <Label x={0} y={lerp(805, 778, move(f, everyday, 9))} size={49} ink={TEAL}>
+                {f < normal ? "Slower recall" : "Normal aging"}
+              </Label>
+              <Label x={0} y={838} size={43} show={fadeIn(f, everyday + 8)}>
+                Everyday independence intact
+              </Label>
+            </g>
+            <g opacity={fadeIn(f, dementia + 18)}>
+              <rect
+                x={982}
+                y={729}
+                width={810}
+                height={152}
+                rx={22}
+                fill={PANEL}
+                stroke={VIOLET}
+                strokeWidth={4}
+              />
+              <Label x={1387} y={778} size={49} ink={VIOLET}>
+                Dementia
+              </Label>
+              <Label x={1387} y={838} size={43} show={fadeIn(f, interferes + 9)}>
+                Interferes with daily tasks
+              </Label>
+            </g>
+            <Label y={960} size={58} show={fadeIn(f, ask)}>
+              Does it disrupt daily tasks?
+            </Label>
+          </>
+        )}
+      </Layer>
+    </SceneFrame>
+  );
+};
+
+const s11_end_card: React.FC = () => (
+  <SceneFrame>
+    <EndCard
+      accent="teal"
+      dividerAccent="gold"
+      liftBeforeReveal
+      enterAtFrame={-12}
+      revealStripAtFrame={90}
+      stripFadeFrames={0}
+      initialHeadlineY={465}
+      headlineFontSize={56}
+      headlineMaxWidth={1660}
+      stripTop={259}
+      rowPadding="17px 30px 17px 36px"
+      rowGap={14}
+      hereFontSize={40}
+      otherFontSize={38}
+    />
+  </SceneFrame>
+);
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_fluid_intelligence,
+  s03_crystallized_intelligence,
+  s04_normal_aging_vs_dementia,
+  s05_prevalence_and_baseline,
+  s06_prediction_prompt,
+  s07_hold_pause,
+  s08_payoff_and_reveal,
+  s09_survey_limit,
+  s10_close,
+  s11_end_card,
+};

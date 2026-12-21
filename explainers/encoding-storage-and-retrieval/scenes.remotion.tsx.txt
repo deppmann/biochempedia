@@ -1,0 +1,340 @@
+import React from "react";
+import {
+  SceneFrame, Illustration, EndCard, CountdownRing, useScene, type SceneMap,
+  progress, lerp, fadeIn, fadeOut, easeInOutCubic,
+} from "../../engine/src";
+
+const ink = "#F8FAFC", muted = "#94A3B8";
+const blue = "#60A5FA", green = "#34D399", coral = "#F87171";
+const move = (f: number, start: number, length = 18) => easeInOutCubic(progress(f, start, length));
+const pulse = (f: number, start: number, length = 34) => Math.sin(Math.PI * progress(f, start, length));
+// First frame of a word, including years transcribed as a single token by the aligner.
+const on = (f: number, cue: number) => fadeIn(f, cue, 7);
+
+const Canvas: React.FC<{children: React.ReactNode}> = ({children}) => (
+  <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{position:"absolute", inset:0}}
+    strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+);
+const Text: React.FC<{x?: number; y: number; size?: number; fill?: string; a?: number;
+  weight?: number; align?: "start" | "middle" | "end"; children: React.ReactNode}> =
+({x=960,y,size=52,fill=ink,a=1,weight=700,align="middle",children}) => a < .001 ? null : (
+  <text x={x} y={y} fontSize={size} fontWeight={weight} textAnchor={align} fill={fill} opacity={a}>{children}</text>
+);
+const Tag = ({example=false,a=1}:{example?:boolean;a?:number}) => (
+  <Text x={104} y={95} size={38} fill={muted} align="start" weight={500} a={a}>
+    {example ? "made-up example" : "schematic"}
+  </Text>
+);
+const Source = ({children,a=1}:{children:string;a?:number}) =>
+  <Text x={1816} y={1001} size={37} fill={muted} align="end" weight={500} a={a}>{children}</Text>;
+
+// Positions are in the 1920 x 1080 artwork, starting at the reflected pencil.
+// The two outlines were measured independently. The bottom tip is below the
+// side points in the mirror. Never rotate a generic regular star into the lane.
+const outer = [[1381,287],[1251,327],[1112,287],[1168,380],[1090,434],
+  [1204,443],[1249,526],[1294,443],[1391,434],[1329,380]];
+const inner = [[1347,314],[1251,344],[1152,314],[1191,384],[1134,423],
+  [1215,429],[1249,493],[1284,429],[1357,423],[1308,383]];
+const lane = outer.map(([x,y],i)=>[(x+inner[i][0])/2,(y+inner[i][1])/2]);
+
+// One smooth excursion per selected edge. The offsets are in pixels normal
+// to that edge. Each pass returns to the lane at every corner.
+const excursions = [
+  [27,-25,3,27,23,-2,-24,25,2,26],
+  [19,2,-3,22,2,1,-2,3,-19,2],
+  [1,-1,1,0,1,-1,0,16,-1,1],
+];
+const passes = excursions.map((errors,day)=>{
+  let d = 'M'+lane[0].join(' ');
+  lane.forEach(([x,y],i)=>{
+    const [u,v] = lane[(i+1)%lane.length];
+    const dx=u-x, dy=v-y, r=Math.hypot(dx,dy);
+    for(let j=1;j<=30;j++){
+      const t=j/30;
+      const off=errors[i]*Math.sin(Math.PI*t)**(day===2 ? 6 : 2);
+      d+=' L'+(x+dx*t-off*dy/r).toFixed(2)+' '+(y+dy*t+off*dx/r).toFixed(2);
+    }
+  });
+  return d;
+});
+
+const Stroke = ({d,p,color,width,a=1}:{d:string;p:number;color:string;width:number;a?:number}) =>
+  p<=0 ? null : <path d={d} fill="none" stroke={color} strokeWidth={width} opacity={a}
+    pathLength={1} strokeDasharray="1 1" strokeDashoffset={1-p}/>;
+
+type Framing = {cx:number; top:number; scale:number};
+const questionView = {cx:1330,top:240,scale:.90};
+const closeView = {cx:1300,top:215,scale:1.48};
+const apparatus = {cx:1244,top:137,scale:1};
+const between = (a:Framing,b:Framing,t:number) => ({
+  cx:lerp(a.cx,b.cx,t),top:lerp(a.top,b.top,t),scale:lerp(a.scale,b.scale,t)
+});
+
+// Anchor all crops at the same point on the wooden frame. The trace and
+// glass clip always inherit the exact translation and scale of the image.
+const Mirror = ({view,day=0,p=1,a=1,focus=0,footer=0,left=false}:{
+  view:Framing;day?:number;p?:number;a?:number;focus?:number;footer?:number;left?:boolean;
+})=>{
+  const {cx,top,scale}=view;
+  const x=cx-1244*scale,y=top-137*scale;
+  const tint=[muted,"#72DEB4",green][day];
+  return <div style={{position:"absolute",inset:0,opacity:a}}>
+    <Illustration poses={[{src:"mirror_star_hand.png"}]} fullBleed x={x} y={y}
+      width={1920*scale} height={1080*scale}/>
+    <Canvas>
+      <defs>
+        <clipPath id="glass"><path d="M1016 209 L1517 174 L1517 536 L1016 562 Z"/></clipPath>
+      </defs>
+      <g transform={`translate(${x} ${y}) scale(${scale})`}>
+        <g clipPath="url(#glass)">
+          <Stroke d={passes[day]} p={p} color={day===0?"#465568":"#116046"} width={10+focus} a={.94}/>
+          <Stroke d={passes[day]} p={p} color={tint} width={7.5+focus}/>
+        </g>
+      </g>
+    </Canvas>
+    {left && <div style={{position:"absolute",left:960,top:0,width:230,height:1080,
+      background:"linear-gradient(to right, #29303C00, #29303C 64%, #29303C)"}}/>}
+    {footer>0 && <div style={{position:"absolute",opacity:footer,left:0,top:860,width:1920,height:220,
+      background:"linear-gradient(to bottom, #29303C00, #29303C 42%, #29303C)"}}/>}
+  </div>
+};
+
+// Profile facing left. Folds belong to the neutral drawing, with no
+// functional tracks or color mapping between anatomy and memory systems.
+const cortex = "M121 407 C66 399 42 364 51 316 C26 286 41 222 74 199 C74 150 111 121 151 112 C167 77 212 57 251 63 C280 27 338 22 378 38 C412 15 469 24 493 43 C537 27 597 54 609 81 C660 77 700 115 709 145 C760 162 777 202 775 232 C814 262 823 317 804 350 C817 396 778 435 738 436 C692 463 646 439 605 453 C540 463 497 492 439 490 C391 508 323 514 288 490 C261 472 251 446 260 420 C206 436 153 438 121 407 Z";
+const folds = [
+  "M51 316 Q65 287 102 287 C143 287 157 250 151 227 M74 199 Q113 164 160 180 T236 163",
+  "M151 112 Q175 110 193 133 M251 63 C220 105 304 121 282 169 Q275 193 247 198",
+  "M378 38 C403 85 327 103 359 154 S337 219 351 263 M333 206 Q299 212 292 249",
+  "M493 43 Q465 60 469 101 C476 143 406 153 426 212 Q441 247 410 273 M427 170 Q398 157 402 130",
+  "M609 81 Q573 80 548 117 C525 154 568 184 524 225 M709 145 C682 146 667 114 627 147 Q597 178 568 176",
+  "M775 232 C731 201 685 232 671 265 M638 205 Q671 217 671 236 M804 350 Q769 302 713 330 Q679 351 641 343",
+  "M121 407 C110 371 156 334 203 357 Q242 371 272 329 M139 341 Q149 312 184 315 M197 270 C218 241 254 273 240 301",
+  "M260 420 C286 350 359 348 443 326 S558 246 611 273 M524 296 Q567 284 595 312",
+  "M320 445 C370 388 433 410 493 374 S580 390 601 380 M439 490 Q426 462 467 445 M738 436 Q706 417 716 388",
+];
+const regions = [
+  "M279 406 Q317 360 368 370 Q393 400 360 438 C319 469 264 451 279 406Z",
+  "M393 366 C426 330 495 333 487 383 C483 426 389 447 393 366Z",
+  "M366 466 C379 429 443 412 484 429 Q504 461 456 476 Q399 497 366 466Z",
+];
+const Brain = ({areas=[],light=false}:{areas?:number[];light?:boolean})=>
+  <g fill="#354050" stroke={light?blue:"#D6E0EC"} strokeWidth={7}>
+    <path d="M433 453 C506 483 495 541 535 576 L592 570 Q541 501 564 426Z"/>
+    <path d="M531 452 C566 398 689 390 726 447 C777 531 611 565 554 531 Q515 507 531 452Z"/>
+    <path d="M571 509 Q626 530 683 498 M559 485 Q628 509 711 468" fill="none" strokeWidth={5} opacity={.58}/>
+    <path d={cortex}/>
+    {areas.map((a,i)=><g key={i} opacity={a} stroke={coral} fill={coral}>
+      <path d={regions[i]} strokeWidth={22} opacity={.16}/>
+      <path d={regions[i]} strokeWidth={3}/>
+    </g>)}
+    {folds.map((d,i)=><path key={i} d={d} fill="none" opacity={.52} strokeWidth={5}/>)}
+  </g>;
+
+const s01_mirror_star_question:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const brain=at("brain"),year=at("1953"),hm=at("HM");
+  const form=at("forming"),events=at("events"),practice=at("practiced");
+  const first=at("At first"),days=at("three days"),remember=at("remember");
+  const light=move(f,form,23),blank=fadeOut(f,events+6,38);
+  return <SceneFrame>
+    <Mirror view={apparatus} a={move(f,practice,20)} p={progress(f,first,88)}/>
+    <Canvas>
+      <Tag/>
+      <g transform="translate(850 200) scale(1.09)" opacity={move(f,brain,17)*blank}>
+        <Brain/>
+        <g opacity={light}><Brain light/></g>
+      </g>
+      <Text x={1314} y={931} size={62} fill={blue} a={on(f,events)*fadeOut(f,practice-15,15)}>New events</Text>
+      <Text x={431} y={lerp(559,391,move(f,at("patient"),29))} size={108} a={on(f,year)*fadeOut(f,first+86,13)}>1953</Text>
+      <Text x={431} y={565} size={165} a={on(f,hm)}>H.M.</Text>
+      <Text x={431} y={710} size={88} a={on(f,days)}>3 days</Text>
+      <Text x={431} y={828} size={55} fill={blue} a={on(f,remember)*.86}>No memory of practice</Text>
+    </Canvas>
+  </SceneFrame>;
+};
+
+const s02_topic_memory_systems:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const title=at("memory systems"),q=at("whether"),change=at("one brain");
+  return <SceneFrame><Canvas>
+    <Text y={482} size={186} a={fadeIn(f,title,12)}>Memory Systems</Text>
+    <g transform="translate(-284 288)">
+      <Stroke d={'M'+lane.map(v=>v.join(' ')).join(' L')+' Z'} p={progress(f,-18,52)}
+        color={ink} width={7} a={.22+.19*pulse(f,q,97)+.14*pulse(f,change,75)}/>
+    </g>
+  </Canvas></SceneFrame>;
+};
+
+const Prediction = ({words,options,answer=0,a=1}:{
+  words?:number[];options:number;answer?:number;a?:number;
+})=><div style={{position:"absolute",inset:0}}>
+  <Mirror view={questionView}/>
+  <Canvas>
+    <g opacity={a}>
+    <text x={960} y={184} fontSize={62} fontWeight={700} fill={ink} textAnchor="middle">
+      {["By"," day"," 3,"," will"," H.M.'s"," errors"," stay"," the"," same"," or"," drop?"].map((part,i)=>
+        <tspan key={part} opacity={words?.[i]??1}>{part}</tspan>)}
+    </text>
+    {["Stay the same","Drop"].map((choice,i)=>
+      <g key={choice} transform={`translate(450 ${438+182*i})`} opacity={options*(i?1:1-.72*answer)}>
+        <rect x={-279} y={-66} width={558} height={132} rx={66} fill={ink}
+          fillOpacity={i ? .14*answer : 0} stroke={ink} strokeWidth={4+(i?5*answer:0)}/>
+        <Text x={0} y={20} size={57}>{choice}</Text>
+      </g>)}
+    </g>
+  </Canvas>
+</div>;
+
+const s06_hold_prompt:React.FC=()=>{
+  const {frame:f,at,durationInFrames}=useScene();
+  const cues=[at("By"),at("day"),at("three"),at("will"),at("H.M.'s"),at("errors"),
+    at("stay"),at("the same"),at("same"),at("or"),at("drop")];
+  return <SceneFrame>
+    <Prediction words={cues.map(t=>on(f,t))} options={fadeIn(f,at("Pick"),12)}/>
+    <Canvas><Tag/></Canvas>
+    <CountdownRing x={372} y={781} size={156} strokeWidth={10} color={ink}
+      direction="drain" startFrame={durationInFrames} opacity={on(f,at("ring"))}/>
+  </SceneFrame>;
+};
+const s07_hold_pause:React.FC=()=> <SceneFrame>
+  <Prediction options={1}/>
+  <Canvas><Tag/></Canvas>
+  <CountdownRing x={372} y={781} size={156} strokeWidth={10} color={ink} direction="drain" opacity={1}/>
+</SceneFrame>;
+
+const TestLabels=({trials=1,days=1,source=1,day,dayAlpha=1}:{
+  trials?:number;days?:number;source?:number;day:number;dayAlpha?:number;
+})=><>
+  <Text x={1158} y={103} size={51} weight={500} a={trials}>30 trials</Text>
+  <Text x={1442} y={103} size={51} weight={500} a={days}>3 days</Text>
+  <Text x={1300} y={184} size={66} a={dayAlpha}>{["First day","Second day","Third day"][day]}</Text>
+  <Source a={source}>Brenda Milner's tests</Source>
+</>;
+
+const s08_milner_mirror_payoff:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const answer=at("drop"),milner=at("Brenda"),tested=at("tested");
+  const trials=at("30"),days=at("three days");
+  // Spend the pause after the trial count on the first pass. Do not start
+  // the light-green replacement until the direction of change is voiced.
+  const first=at("Over those"),second=at("fewer"),third=at("overall")+8,yet=at("Yet");
+  const day=f>=third?2:f>=second?1:0;
+  const begin=[first,second,third][day],end=[second,third,yet+8][day];
+  const close=between({...closeView,scale:1.23},closeView,move(f,milner,70));
+  return <SceneFrame>
+    {f<milner && <Prediction options={1} answer={move(f,answer,13)} a={fadeOut(f,milner-10,10)}/>}
+    {f>=milner && <Mirror view={close} footer={1} day={day}
+      p={progress(f,begin,end-begin-10)}/>}
+    <Canvas>
+      <Tag/>
+      <TestLabels trials={on(f,trials)} days={on(f,days)} source={on(f,tested)} day={day}
+        dayAlpha={on(f,begin)*(day===2?1:fadeOut(f,end-5,5))}/>
+      <Text x={432} y={494} size={56} fill={blue} a={on(f,at("recall"))*.86}>No memory of practice</Text>
+    </Canvas>
+  </SceneFrame>;
+};
+
+const s09_explicit_implicit_names:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const split=at("split"),facts=at("Facts"),explicit=at("explicit memory");
+  const implicit=at("Implicit memory"),perform=at("perform"),without=at("without");
+  const recall=at("recalling"),skill=at("practice skill");
+  const settle=move(f,split+19,63);
+  const view=between(closeView,{cx:1393,top:342,scale:.78},settle);
+  const focus=pulse(f,implicit,92)+pulse(f,skill,56);
+  return <SceneFrame>
+    <Mirror view={view} day={2} focus={focus} footer={1-settle}/>
+    <Canvas>
+      <Tag/>
+      <g opacity={fadeOut(f,split,14)}><TestLabels day={2}/></g>
+      <Text x={432} y={494} size={56} fill={blue} a={.86*fadeOut(f,facts-13,13)}>No memory of practice</Text>
+      <Text x={470} y={489} size={86} fill={blue} a={on(f,explicit)}>Explicit memory</Text>
+      <Text x={470} y={590} size={58} weight={500} a={on(f,facts)}>Facts and events</Text>
+      <Text x={1393} y={164} size={86} fill={green} a={on(f,implicit)}>Implicit memory</Text>
+      <text x={1393} y={235} textAnchor="middle" fontSize={45} fontWeight={500} fill={ink}>
+        <tspan opacity={on(f,perform)}>Performance</tspan>
+        <tspan opacity={on(f,without)}>{" without"}</tspan>
+        <tspan opacity={on(f,recall)}>{" conscious recall"}</tspan>
+      </text>
+      <Text x={1393} y={304} size={49} fill={green} a={on(f,skill)}>Practiced skill</Text>
+    </Canvas>
+  </SceneFrame>;
+};
+
+const s10_converging_evidence:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const affected=at("affected"),several=at("several"),alone=at("alone"),each=at("each");
+  const settle=at("settle"),review=at("Still"),support=at("together");
+  const show=move(f,review,14);
+  const areas=regions.map((_,i)=>move(f,affected+i*9,14)*(1-show)*
+    (.57+.34*pulse(f,several,53)+.22*pulse(f,alone,44)+.38*pulse(f,each+9*i,33)+.28*pulse(f,settle+15,71)));
+  const scale=1.15-.12*show;
+  return <SceneFrame><Canvas>
+    <Tag/>
+    <g transform={`translate(960 432) scale(${scale}) translate(-426 -300)`}>
+      <Brain areas={areas}/>
+    </g>
+    <Text y={902} size={72} a={on(f,several)*(1-show)}>Several brain areas</Text>
+    <text x={960} y={865} textAnchor="middle" fontSize={61} fontWeight={600} fill={ink}>
+      <tspan opacity={on(f,at("patient"))}>Patient,</tspan>
+      <tspan opacity={on(f,at("imaging"))}>{" imaging,"}</tspan>
+      <tspan opacity={on(f,at("and animal"))}>{" and animal"}</tspan>
+      <tspan opacity={on(f,at("studies"))}>{" studies"}</tspan>
+    </text>
+    <Source a={on(f,at("2015"))}>Squire &amp; Dede (2015) review</Source>
+    <Text x={315} y={478} size={85} fill={blue} a={move(f,support,18)}>Explicit</Text>
+    <Text x={1605} y={478} size={85} fill={green} a={move(f,support,18)}>Implicit</Text>
+  </Canvas></SceneFrame>;
+};
+
+const s12_paper_boat_close:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const student=at("student"),fold=at("fold"),done=at("but"),afternoon=at("afternoon"),learned=at("learned");
+  const use=at("use"),skill=at("skill"),recall=at("recall"),systems=at("separable");
+  const events=at("recalling events"),skills=at("learning skills");
+  const fade=fadeOut(f,learned+10,44);
+  return <SceneFrame>
+    <Illustration opacity={fadeIn(f,student,10)} x={108} y={54} width={1824} height={1026} fullBleed crossFadeFrames={13}
+      poses={[{src:"hs_student_pose_start.png"},{src:"hs_student_pose_a.png",atFrame:fold},
+        {src:"hs_student_pose_b.png",atFrame:done}]}/>
+    <Canvas>
+      <Tag example/>
+      <Stroke d="M576 767 C686 797 884 752 905 634" p={progress(f,fold+6,34)}
+        color={green} width={8} a={fadeOut(f,done-4,11)}/>
+      <g opacity={fade}>
+        <Text x={1442} y={322} size={61} fill={blue} a={on(f,afternoon)}>Afternoon learned?</Text>
+        <Stroke d="M1230 484 L1318 620 L1565 620 L1652 484 L1516 517 L1441 418 L1367 517 Z M1367 517 L1441 544 L1516 517 M1441 544 L1441 418 M1441 544 L1318 620 M1441 544 L1565 620"
+          p={progress(f,afternoon,33)} color={blue} width={7} a={.75}/>
+      </g>
+      <Text x={1442} y={345} size={84} fill={blue}
+        a={on(f,recall)*(.78+.22*pulse(f,events,42))}>Explicit memory</Text>
+      <Text x={1442} y={428} size={53} weight={500} a={on(f,recall)*.86}>Recalling events</Text>
+      <Stroke d="M841 715 C944 777 1074 775 1150 727" p={progress(f,use,36)} color={green}
+        width={7+4*pulse(f,skills,39)}/>
+      <Text x={1442} y={670} size={84} fill={green} a={on(f,skill)}>Implicit memory</Text>
+      <Text x={1442} y={755} size={53} weight={500} a={fadeIn(f,skill+9,11)}>Practiced skill</Text>
+      <Stroke d="M678 741 Q742 758 812 741" p={progress(f,systems,24)} color={green}
+        width={8} a={.8+.2*pulse(f,skills,38)}/>
+    </Canvas>
+  </SceneFrame>;
+};
+
+const s13_end_card:React.FC=()=> <SceneFrame>
+  <EndCard enterAtFrame={-12} accentHex={green} dividerHex={muted}
+    initialHeadlineY={452} headlineMaxWidth={1320} headlineFontSize={64}
+    liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0} stripTop={259}
+    hereFontSize={38} otherFontSize={36} rowPadding="17px 24px 17px 30px" rowGap={15}/>
+</SceneFrame>;
+
+export const scenes:SceneMap = {
+  s01_mirror_star_question,
+  s02_topic_memory_systems,
+  s06_hold_prompt,
+  s07_hold_pause,
+  s08_milner_mirror_payoff,
+  s09_explicit_implicit_names,
+  s10_converging_evidence,
+  s12_paper_boat_close,
+  s13_end_card,
+};

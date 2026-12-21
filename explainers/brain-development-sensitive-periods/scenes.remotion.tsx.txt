@@ -1,0 +1,1189 @@
+import React from "react";
+import {
+  CountdownRing,
+  EndCard,
+  Illustration,
+  SceneFrame,
+  easeInOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+const bg = "#242B35",
+  ink = "#F8FAFC",
+  muted = "#94A3B8";
+const gray = "#F59E0B",
+  white = "#60A5FA",
+  nerve = "#2DD4BF",
+  sleeve = "#FDE68A";
+const smooth = (f: number, start: number, length: number) => easeInOutCubic(progress(f, start, length));
+const pulse = (f: number, start: number, length: number) => Math.sin(Math.PI * progress(f, start, length));
+const Stage = ({ children }: { children: React.ReactNode }) => (
+  <SceneFrame background={bg}>{children}</SceneFrame>
+);
+const Canvas = ({ children, opacity = 1 }: { children: React.ReactNode; opacity?: number }) => (
+  <svg
+    width={1920}
+    height={1080}
+    style={{ position: "absolute", inset: 0, opacity }}
+    fill="none"
+    strokeLinejoin="round"
+    strokeLinecap="round"
+  >
+    {children}
+  </svg>
+);
+
+// During a picture dissolve retire the outgoing type first.
+const TypeOpacity = React.createContext(1);
+function Label({
+  x,
+  y,
+  size = 42,
+  color = ink,
+  alpha = 1,
+  align = "middle",
+  weight = 600,
+  children,
+}: {
+  x: number;
+  y: number;
+  size?: number;
+  color?: string;
+  alpha?: number;
+  align?: "middle" | "start" | "end";
+  weight?: number;
+  children: React.ReactNode;
+}) {
+  alpha *= React.useContext(TypeOpacity);
+  if (alpha <= 0) return null;
+  return (
+    <text x={x} y={y} fontSize={size} fontWeight={weight} fill={color} opacity={alpha} textAnchor={align}>
+      {children}
+    </text>
+  );
+}
+
+// Keep the desk and photograph together. The mask only feathers the matte and the
+// already cropped lower edge of the illustration.
+function Desk({ closing = false, scale = 1, left = 0, top = 0, alpha = 1 }) {
+  return (
+    <div
+      style={{
+        position: "absolute",
+        width: 1920,
+        height: 1080,
+        left,
+        top,
+        opacity: alpha,
+        transformOrigin: "0 0",
+        transform: "scale(" + scale + ")",
+        maskImage:
+          "linear-gradient(to bottom, transparent, black 2%, black 75%, transparent 83.3%), linear-gradient(to right,transparent,black 2%,black 66%,transparent 81%)",
+        maskComposite: "intersect",
+      }}
+    >
+      <Illustration
+        poses={[{ src: closing ? "col1_young_adult_pose_b.png" : "col1_young_adult_pose_a.png" }]}
+        fullBleed
+      />
+    </div>
+  );
+}
+
+function Opening({ question = 1, title = 1, scale = 0.92, alpha = 1 }) {
+  return (
+    <div style={{ opacity: alpha }}>
+      <Desk top={65} left={15} scale={scale} />
+      <Canvas>
+        <g opacity={question}>
+          <Label x={1215} y={310} size={53} align="start">
+            Still changing
+          </Label>
+          <Label x={1215} y={372} size={53} align="start">
+            after childhood?
+          </Label>
+        </g>
+        <g opacity={title} transform={"translate(0 " + 16 * (1 - title) + ")"}>
+          <Label x={1210} y={532} size={116} weight={700} align="start">
+            Brain
+          </Label>
+          <Label x={1210} y={650} size={102} weight={700} align="start">
+            Remodeling
+          </Label>
+        </g>
+      </Canvas>
+    </div>
+  );
+}
+
+const s01_question_topic: React.FC = () => {
+  const { frame: f, at } = useScene();
+  return (
+    <Stage>
+      <Opening
+        question={fadeIn(f, 90, 14)}
+        title={fadeIn(f, at("remodeling"), 18)}
+        scale={0.9 + 0.02 * smooth(f, 0, 302)}
+      />
+    </Stage>
+  );
+};
+
+// The two filled paths describe only the cerebral hemisphere. The lower
+// structures have separate outlines and never receive either tissue color.
+const hemisphere = `M60 387 C21 365 21 311 53 282 Q39 229 98 196
+ C94 153 138 118 179 117 Q203 65 271 72 C304 27 365 24 408 43
+ Q465 8 527 33 Q604 10 650 51 Q718 37 757 89 Q827 83 853 142
+ Q911 157 922 214 C965 235 986 287 966 333 C994 374 974 433 945 449
+ Q934 513 875 520 Q839 559 773 537 Q704 520 653 540
+ C587 560 546 535 503 549 C448 569 376 605 308 576 Q267 556 269 507
+ Q225 518 198 495 Q142 519 107 480 Q50 461 60 387 Z`;
+const core = `M118 369 Q76 327 126 289 Q111 256 173 232 Q154 186 234 179
+ Q258 118 324 145 Q353 82 414 124 Q469 64 528 118 Q580 70 630 130
+ Q693 96 722 165 Q775 133 799 203 Q862 206 852 267
+ Q923 277 892 339 Q939 396 863 412 Q857 475 785 451
+ Q735 484 670 462 Q625 444 578 463 Q508 456 448 486
+ Q362 542 344 496 Q326 455 403 420 C464 387 524 407 592 386
+ C677 360 638 268 538 266 C451 257 359 283 344 340
+ Q336 374 364 391 L285 431 Q251 437 236 407 Q186 465 164 411 Q116 427 118 369Z`;
+const folds = `M53 282 Q69 260 94 261 M98 196 Q120 175 143 188 M179 117 Q203 114 212 143
+ M271 72 Q296 79 292 105 M408 43 Q373 62 390 88 M527 33 Q559 54 541 85
+ M650 51 Q621 64 619 93 M757 89 Q732 102 749 121 M853 142 Q821 146 831 180
+ M922 214 Q894 210 896 238 M966 333 Q956 355 933 351
+ M945 449 Q913 439 906 461 M875 520 Q881 495 845 482 M773 537 Q744 513 764 491
+ M653 540 Q674 535 670 505 M503 549 Q531 539 521 510 M308 576 Q332 560 323 544
+ M269 507 Q269 471 317 426 T398 383 M198 495 Q213 477 199 456 M107 480 Q134 471 126 452
+ M60 387 Q70 365 90 369`;
+
+function Cell({ x, y, angle = 0, scale = 1 }: { x: number; y: number; angle?: number; scale?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${angle}) scale(${scale})`} stroke={nerve} strokeWidth={4}>
+      <path
+        d="M-5 -3 Q-23 -7 -31 -21 L-45 -25 M-31 -21 l1 -12 M-20 -12 l-19 4 -6 -4
+      M-6 3 Q-20 9 -26 23 l-12 4 M-21 14 l-19 1 -6 6 M3 -6 Q11 -14 8 -25 l7 -11
+      M9 -20 l-8 -8 M3 6 Q8 20 19 24 l6 10 M13 21 l-1 11 M6 0 C23 -7 32 11 51 2
+      M43 5 l10 -15 M48 3 l9 6"
+      />
+      <path d="M-12 -9 Q-3 -4 5 -13 Q6 -3 15 0 Q4 2 5 12 Q-4 5 -13 10 Q-7 1 -12 -9" fill={nerve} />
+      <circle r={4.5} fill="#12665F" stroke="none" />
+      {[
+        [53, -10],
+        [57, 9],
+        [51, 2],
+      ].map(([cx, cy]) => (
+        <circle key={cx} cx={cx} cy={cy} r={3} fill={nerve} stroke="none" />
+      ))}
+    </g>
+  );
+}
+
+function Fiber({ d, wrap = 1, width = 7 }: { d: string; wrap?: number; width?: number }) {
+  return (
+    <g>
+      <path d={d} stroke={nerve} strokeWidth={width} />
+      <g opacity={wrap}>
+        <path
+          d={d}
+          stroke="#614823"
+          strokeWidth={width * 2.9}
+          strokeDasharray="54 33"
+          strokeDashoffset={-22}
+        />
+        <path
+          d={d}
+          stroke={sleeve}
+          strokeWidth={width * 2.45}
+          strokeDasharray="54 33"
+          strokeDashoffset={-22}
+        />
+        <path
+          d={d}
+          stroke="#FFF4C9"
+          strokeWidth={width * 0.5}
+          strokeDasharray="54 33"
+          strokeDashoffset={-22}
+          transform="translate(0 -3)"
+        />
+      </g>
+    </g>
+  );
+}
+
+function Brain({ outer = 0, inner = 0, cells = 0, fibers = 0, wraps = 0, trace = 0 }) {
+  return (
+    <g strokeWidth={5}>
+      <g stroke={ink} fill="#344050">
+        <path
+          d="M474 464 C486 543 450 557 501 593 Q504 624 536 641 L577 745 Q614 763 645 731
+        Q601 667 609 591 L672 501Z"
+        />
+        <path
+          d="M595 588 C617 521 711 475 810 500 C914 524 901 632 843 666
+        Q752 723 646 671 Q589 641 595 588Z"
+        />
+      </g>
+      <g stroke={muted} strokeWidth={4}>
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <path
+            key={i}
+            d={`M${621 + i * 3} ${577 + i * 13} q76 ${-43 + i * 13} ${235 - i * 3 - Math.max(i - 2, 0) ** 2 * 6} ${-18 + i * 19 - 2 * i * i}`}
+          />
+        ))}
+        <path d="M502 593 Q550 606 567 578 M536 641 Q563 649 579 632 L618 723" />
+      </g>
+      <path d={hemisphere} fill="#485667" stroke={ink} />
+      <path
+        d={hemisphere}
+        fill={gray}
+        fillOpacity={outer * 0.64}
+        stroke={gray}
+        strokeOpacity={outer}
+        strokeWidth={7}
+      />
+      <path d={folds} stroke={ink} strokeWidth={6} />
+      <path d={folds} stroke={bg} opacity={outer} strokeWidth={6} />
+      <path d="M360 392 Q384 385 406 422 L605 401 L671 320 L580 227 L400 253 L295 333Z" fill="#394759" />
+      <path d={core} fill="#303C4D" stroke="#BCD0E7" strokeWidth={4} />
+      <path
+        d={core}
+        fill={white}
+        fillOpacity={inner * 0.57}
+        stroke={white}
+        opacity={inner}
+        strokeWidth={6}
+      />
+      <path
+        d="M371 352 C375 302 478 285 548 298 C629 313 601 365 566 361 Q544 341 514 342
+      C432 343 397 391 371 352Z"
+        fill={bg}
+        stroke="#CBD5E1"
+        strokeWidth={4}
+      />
+      <g opacity={cells}>
+        {[
+          [131, 222, -39],
+          [239, 107, -28],
+          [346, 73, 0],
+          [463, 67, 2],
+          [581, 65, -5],
+          [693, 87, 25],
+          [792, 128, 36],
+          [871, 190, 47],
+          [919, 274, 70],
+          [937, 392, 100],
+          [824, 507, 165],
+          [718, 502, 180],
+          [121, 426, 25],
+          [233, 462, -4],
+          [392, 548, -15],
+        ].map(([x, y, angle]) => (
+          <Cell key={x} x={x} y={y} angle={angle} scale={0.585} />
+        ))}
+      </g>
+      <g opacity={fibers}>
+        <Fiber wrap={wraps} d="M205 267 C329 96 677 92 804 258" />
+        <Fiber wrap={wraps} d="M157 360 C319 143 658 140 832 350" />
+        <Fiber wrap={wraps} d="M233 374 C332 199 608 158 762 371" />
+        <Fiber wrap={wraps} d="M385 474 C514 406 609 456 731 391" />
+      </g>
+      {trace > 0 && (
+        <path
+          d={core}
+          pathLength="1"
+          stroke={ink}
+          strokeWidth={6}
+          opacity={Math.sin(Math.PI * trace)}
+          strokeDasharray={trace + " 1"}
+        />
+      )}
+    </g>
+  );
+}
+
+function Anatomy({ outer = 1, cells = 1, inner = 1, fibers = 1, wraps = 1, a = 1, b = 1, alpha = 1 }) {
+  return (
+    <Canvas opacity={alpha}>
+      <Label x={110} y={109} align="start" color={muted} size={40}>
+        Illustration
+      </Label>
+      <g transform="translate(389 100) scale(1.11)">
+        <Brain outer={outer} cells={cells} inner={inner} fibers={fibers} wraps={wraps} />
+      </g>
+      <g opacity={a}>
+        <Label x={106} y={306} align="start" color={gray} size={53} weight={700}>
+          Gray matter
+        </Label>
+        <path d="M325 337 H403 L487 368" stroke={gray} strokeWidth={5} />
+        <circle cx={487} cy={368} r={10} fill={gray} stroke={bg} strokeWidth={4} />
+      </g>
+      <g opacity={b}>
+        <Label x={1813} y={688} align="end" color={white} size={53} weight={700}>
+          White matter
+        </Label>
+        <path d="M1600 614 H1469 L1254 549" stroke={bg} strokeWidth={11} />
+        <path d="M1600 614 H1469 L1254 549" stroke={white} strokeWidth={5} />
+        <circle cx={1254} cy={549} r={10} fill={white} stroke={bg} strokeWidth={4} />
+      </g>
+    </Canvas>
+  );
+}
+
+const s02_tissue_cutaway: React.FC = () => {
+  const { frame: f, at } = useScene();
+  return (
+    <Stage>
+      {f < 16 && <Opening question={fadeOut(f, 0, 5)} title={fadeOut(f, 0, 5)} alpha={fadeOut(f, 3, 13)} />}
+      <TypeOpacity.Provider value={fadeIn(f, 16)}>
+        <Anatomy
+          alpha={smooth(f, 5, 11)}
+          outer={fadeIn(f, at("outer layer"), 22)}
+          cells={fadeIn(f, at("nerve cell bodies"), 20)}
+          a={fadeIn(f, at("gray matter"))}
+          inner={smooth(f, at("Deeper"), 50)}
+          fibers={fadeIn(f, at("long nerve fibers"), 18)}
+          wraps={fadeIn(f, at("wrapped"), 22)}
+          b={fadeIn(f, at("That deeper tissue"), 8)}
+        />
+      </TypeOpacity.Provider>
+    </Stage>
+  );
+};
+
+// One linear age scale for the plot, its two guides, the gap and the study rail.
+// Only horizontal positions encode numeric estimates. Heights are illustrative.
+const L = 307,
+  R = 1756,
+  base = 754;
+const ageX = (years: number) => L + ((R - L) * (years + 0.75)) / 100.75;
+const early = ageX(5.9),
+  late = ageX(28.7),
+  mid = ageX(50),
+  kim = ageX(34);
+const peakY = 317,
+  adultY = 462;
+const amberRise = `M${L + 5} 735 C319 542 334 ${peakY} ${early} ${peakY}`;
+const amberFall = `M${early} ${peakY} C554 317 1205 426 ${R} 525`;
+const blueRise = `M${L + 7} 744 C346 508 534 ${adultY} ${late} ${adultY}`;
+const blueFall = `M${late} ${adultY} C835 462 947 468 ${mid} 480`;
+const blueTail = `M${mid} 480 C1236 497 1539 566 ${R} 666`;
+
+function Stroke({
+  d,
+  color = ink,
+  t = 1,
+  width = 10,
+}: {
+  d: string;
+  color?: string;
+  t?: number;
+  width?: number;
+}) {
+  if (t <= 0) return null;
+  return (
+    <path
+      d={d}
+      pathLength="1"
+      stroke={color}
+      strokeWidth={width}
+      strokeDasharray={t < 1 ? t + " 1" : undefined}
+    />
+  );
+}
+function Dot({
+  x,
+  y,
+  color,
+  t = 1,
+  light = 0,
+}: {
+  x: number;
+  y: number;
+  color: string;
+  t?: number;
+  light?: number;
+}) {
+  return (
+    <g opacity={t}>
+      {light > 0 && (
+        <circle cx={x} cy={y} r={24 + light * 13} stroke={color} strokeWidth={5} opacity={light} />
+      )}
+      <circle cx={x} cy={y} r={(14 + light * 4) * t} stroke={ink} strokeWidth={4} fill={color} />
+    </g>
+  );
+}
+
+function Axes({
+  credit = 1,
+  vertical = 1,
+  scaleNote = 1,
+  axis = 1,
+  begin = 1,
+  end = 1,
+  legendA = 1,
+  legendB = 1,
+  up = 0,
+  focusA = 0,
+  focusB = 0,
+  shift = 0,
+  fifty = 0,
+}) {
+  return (
+    <>
+      <Label x={110} y={107} align="start" alpha={credit} size={47} weight={700}>
+        Bethlehem et al. (2022)
+      </Label>
+      <g opacity={vertical}>
+        <Label x={188} y={335} size={38}>
+          How much
+        </Label>
+        <Label x={188} y={385} size={38}>
+          space
+        </Label>
+        <Label x={188} y={435} size={38}>
+          tissue
+        </Label>
+        <Label x={188} y={485} size={38}>
+          takes up
+        </Label>
+        {["Heights", "not to", "scale"].map((line, i) => (
+          <Label key={line} x={188} y={555 + i * 48} size={38} color={muted} weight={500} alpha={scaleNote}>
+            {line}
+          </Label>
+        ))}
+        <path
+          d={`M${L} ${base} V${base - (base - 217) * vertical - 23 * up}`}
+          stroke={ink}
+          strokeWidth={5 + up * 3}
+        />
+        <path
+          d="M-17 20 L0 -4 L17 20"
+          stroke={ink}
+          strokeWidth={7}
+          transform={`translate(${L} ${base - (base - 217) * vertical - 23 * up}) scale(${1 + up * 0.4})`}
+        />
+      </g>
+      <g opacity={begin}>
+        <path d={`M${L} ${base} H${lerp(L, R, axis)}`} stroke={ink} strokeWidth={5} />
+        {Array.from({ length: 11 }, (_, i) => (i === 0 ? L : ageX(i * 10))).map(
+          (x, i) =>
+            x <= lerp(L, R, axis) + 0.01 && (
+              <path key={i} d={`M${x} ${base}v13`} stroke={ink} strokeWidth={4} />
+            ),
+        )}
+        <Label x={L} y={817}>
+          Before birth
+        </Label>
+      </g>
+      <g opacity={fifty}>
+        <path d={`M${mid} 725v46`} stroke={ink} strokeWidth={5} />
+        <Label x={mid} y={817}>
+          Age 50
+        </Label>
+      </g>
+      <Label x={R - 17} y={817} alpha={end}>
+        Age 100
+      </Label>
+      {["Outer gray matter", "Upper-brain white matter"].map((name, i) => {
+        const x = lerp(i ? 882 : 374, 1160, progress(shift, 0.49, 0.51));
+        const y = lerp(286, 197 + i * 68, progress(shift, 0, 0.49));
+        const color = i ? white : gray;
+        const focus = i ? focusB : focusA;
+        return (
+          <g key={name} opacity={i ? legendB : legendA}>
+            <path d={`M${x} ${y - 14}h48`} stroke={color} strokeWidth={10 + focus * 7} />
+            <Label x={x + 70} y={y} color={color} size={43} align="start" weight={700}>
+              {name}
+            </Label>
+            {focus > 0 && (
+              <path
+                d={`M${x + 70} ${y + 14}h${i ? 510 : 360}`}
+                stroke={color}
+                opacity={focus}
+                strokeWidth={4}
+              />
+            )}
+          </g>
+        );
+      })}
+    </>
+  );
+}
+function Badges({ scans = 1, people = 1, exit = 0 }) {
+  return (
+    <g opacity={1 - exit} transform={`translate(0 ${-12 * exit})`}>
+      {["120,000+ scans", "100,000+ people"].map((text, i) => {
+        const x = 1050 + i * 465;
+        return (
+          <g key={text} opacity={i ? people : scans}>
+            <rect x={x - 213} y={58} width={426} height={79} rx={39} stroke={ink} strokeWidth={3} />
+            <Label x={x} y={111} size={43}>
+              {text}
+            </Label>
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+const s03_lifespan_chart_credit: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const credit = fadeIn(f, at("2022"), 12);
+  const v = smooth(f, at("how much"), 43);
+  const birth = at("before birth");
+  const change = smooth(f, 0, 13),
+    settle = smooth(f, 13, 62);
+  const clear = fadeOut(f, at("This chart"), 25);
+  return (
+    <Stage>
+      {f < 13 && <Anatomy alpha={1 - change} />}
+      <Canvas>
+        {clear > 0 && (
+          <g
+            transform={`translate(${389 + 195 * settle} ${100 + 80 * settle}) scale(${1.11 - 0.18 * settle})`}
+            opacity={change * clear}
+          >
+            <Brain outer={1 - v * 0.48} inner={1 - v * 0.48} trace={smooth(f, at("structural"), 65)} />
+          </g>
+        )}
+        <Axes
+          credit={credit}
+          vertical={v}
+          scaleNote={fadeIn(f, at("takes up", { end: true }), 12)}
+          begin={fadeIn(f, birth)}
+          axis={smooth(f, birth, 39)}
+          end={fadeIn(f, at("through age", { end: true }))}
+          legendA={fadeIn(f, at("outer gray"))}
+          legendB={fadeIn(f, at("upper brain"))}
+        />
+        <Badges scans={fadeIn(f, at("120,000"))} people={fadeIn(f, at("100,000"))} />
+      </Canvas>
+    </Stage>
+  );
+};
+
+function Example({ alpha, arch, dot, drop }: { alpha: number; arch: number; dot: number; drop: number }) {
+  return (
+    <g opacity={alpha} transform="translate(643 331)">
+      <rect width={736} height={374} rx={28} stroke={muted} strokeWidth={4} fill="#303A48" />
+      <path d="M65 284 H671" stroke={ink} strokeWidth={5} />
+      <Stroke d="M86 254 C164 217 194 112 338 112 S542 230 652 243" t={arch} width={8} />
+      <g opacity={dot}>
+        <Label x={338} y={73} size={44}>
+          Highest point
+        </Label>
+        <circle cx={338} cy={112} r={15} fill={ink} />
+      </g>
+      <path d={`M338 112 V${112 + 172 * drop}`} stroke={ink} strokeWidth={5} strokeDasharray="10 12" />
+      <path d="M338 273v22" opacity={drop} stroke={ink} strokeWidth={6} />
+      <Label x={338} y={343} size={41} alpha={drop}>
+        Age
+      </Label>
+    </g>
+  );
+}
+
+function Question({ alpha = 1 }) {
+  return (
+    <Label x={1010} y={195} size={56} weight={700} alpha={alpha}>
+      Which tissue reaches its own highest point first?
+    </Label>
+  );
+}
+function Choices({ appear = [1, 1, 1], highlight = [0, 0, 0], exit = 0 }) {
+  return (
+    <g opacity={1 - exit}>
+      {["Gray first", "White first", "Together"].map((name, i) => {
+        const x = 535 + i * 409,
+          t = appear[i],
+          on = highlight[i];
+        return (
+          <g key={name} opacity={t} transform={`translate(${x} ${961 + 21 * (1 - t)})`}>
+            <rect
+              x={-177}
+              y={-49}
+              width={354}
+              height={98}
+              rx={49}
+              stroke={ink}
+              strokeWidth={3 + on * 2}
+              fill={i === 0 ? gray : ink}
+              fillOpacity={on}
+            />
+            <Label x={0} y={16} weight={700} size={45} color={on > 0.48 ? bg : ink}>
+              {name}
+            </Label>
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+const s04_predict_prompt: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const example = at("Find");
+  const both = pulse(f, at("both together"), 38);
+  return (
+    <Stage>
+      <Canvas>
+        <Axes
+          up={pulse(f, at("higher"), 47) + pulse(f, at("more space"), 70)}
+          focusA={pulse(f, at("Outer gray"), 36) + both}
+          focusB={pulse(f, at("upper brain"), 36) + both}
+        />
+        <Badges exit={smooth(f, 0, 18)} />
+        <Example
+          alpha={fadeIn(f, example) * fadeOut(f, at("age", { end: true }) + 13, 15)}
+          arch={smooth(f, example, 23)}
+          dot={fadeIn(f, at("highest dot") + 7)}
+          drop={smooth(f, at("look straight down"), 35)}
+        />
+        <Question alpha={fadeIn(f, at("Which tissue"), 18)} />
+        <Choices
+          appear={[
+            fadeIn(f, at("gray first")),
+            fadeIn(f, at("white first")),
+            fadeIn(f, at("or together") + 5),
+          ]}
+        />
+      </Canvas>
+    </Stage>
+  );
+};
+const s05_predict_hold: React.FC = () => {
+  return (
+    <Stage>
+      <Canvas>
+        <Axes />
+        <Question />
+        <Choices />
+      </Canvas>
+      <CountdownRing size={125} x={1658} y={898} color={ink} strokeWidth={10} direction="drain" />
+    </Stage>
+  );
+};
+
+function Plot({
+  riseA = 1,
+  fallA = 1,
+  riseB = 1,
+  fallB = 1,
+  tail = 1,
+  dotA = 1,
+  dotB = 1,
+  lightA = 0,
+  lightB = 0,
+  guideA = 1,
+  guideB = 1,
+  bracket = 1,
+  gapLabel = 1,
+  sweep = 0,
+  back = 0,
+  rail = 0,
+  tag = 1,
+}) {
+  return (
+    <>
+      <g opacity={tag}>
+        <Label x={112} y={874} align="start" size={37} color={muted} weight={500}>
+          Illustration based on Bethlehem et al. (2022) age-group estimates
+        </Label>
+      </g>
+      <g strokeWidth={4}>
+        <path
+          d={`M${early} ${peakY} V${lerp(peakY, base, guideA)}`}
+          strokeDasharray="10 11"
+          opacity={0.88 * guideA}
+          stroke={gray}
+        />
+        <path
+          d={`M${late} ${adultY} V${lerp(adultY, base, guideB)}`}
+          strokeDasharray="10 11"
+          opacity={0.88 * guideB}
+          stroke={white}
+        />
+      </g>
+      <Stroke d={amberRise} t={riseA} color={gray} width={12} />
+      <Stroke d={amberFall} t={fallA} color={gray} width={12} />
+      <Stroke d={blueRise} t={riseB} color={white} width={12} />
+      <Stroke d={blueFall} t={fallB} color={white} width={12} />
+      <Stroke d={blueTail} t={tail} color={white} width={12} />
+      <Dot x={early} y={peakY} color={gray} t={dotA} light={lightA} />
+      <Label x={early + 39} y={peakY - 23} color={gray} alpha={dotA} align="start" size={50} weight={700}>
+        5.9 years
+      </Label>
+      <Dot x={late} y={adultY} color={white} t={dotB} light={lightB} />
+      <Label x={late + 44} y={adultY + 78} color={white} alpha={dotB} align="start" size={50} weight={700}>
+        28.7 years
+      </Label>
+      <g opacity={bracket}>
+        <path d={`M${early} 286V212H${lerp(early, late, bracket)}`} stroke={ink} strokeWidth={5} />
+        <path
+          d={`M${late} 212V316 M${late} 375V430`}
+          stroke={ink}
+          strokeWidth={5}
+          opacity={Math.max(0, bracket * 5 - 4)}
+        />
+        <Label x={(early + late) / 2} y={181} size={43} alpha={gapLabel}>
+          Over two decades apart
+        </Label>
+        {sweep > 0 && sweep < 1 && (
+          <circle
+            cx={lerp(early, late, sweep)}
+            cy={212}
+            r={13}
+            fill={ink}
+            stroke={ink}
+            strokeWidth={13}
+            strokeOpacity={0.24}
+          />
+        )}
+      </g>
+      {back > 0 && (
+        <g stroke={ink} strokeWidth={7} opacity={Math.min(1, back * 12) * (1 - rail)}>
+          <path d={`M${late} 687H${lerp(late, early, back)}l25 -20m-25 20l25 20`} />
+        </g>
+      )}
+    </>
+  );
+}
+const s06_reveal_gray_first: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const a = at("5.9"),
+    b = at("28.7"),
+    fifty = at("50");
+  const startA = at("outer gray matter volume"),
+    startB = at("upper brain white");
+  return (
+    <Stage>
+      <Canvas>
+        <Axes shift={smooth(f, 0, 52)} fifty={fadeIn(f, fifty)} />
+        <Plot
+          tag={fadeIn(f, at("charts"), 18)}
+          riseA={progress(f, startA, a - startA)}
+          dotA={fadeIn(f, a)}
+          guideA={smooth(f, a, 33)}
+          fallA={smooth(f, at("After that"), 90)}
+          riseB={progress(f, startB, b - startB)}
+          dotB={fadeIn(f, b)}
+          guideB={smooth(f, b, 36)}
+          fallB={progress(f, at("White matter takes"), 102)}
+          tail={smooth(f, at("after age"), 65)}
+          bracket={smooth(f, at("Those two"), 54)}
+          gapLabel={fadeIn(f, at("over two decades"), 15)}
+        />
+        <Choices highlight={[fadeIn(f, 0, 9), 0, 0]} />
+      </Canvas>
+    </Stage>
+  );
+};
+const s07_payoff_together_white: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const together = fadeIn(f, at("together")),
+    first = fadeIn(f, at("white first"));
+  const trace = at("trace back");
+  return (
+    <Stage>
+      <Canvas>
+        <Axes shift={1} fifty={1} />
+        <Plot
+          sweep={smooth(f, at("gap"), 80)}
+          back={smooth(f, trace, 74)}
+          lightB={pulse(f, at("from adulthood"), 31)}
+          lightA={pulse(f, at("high point"), 41)}
+        />
+        <Choices highlight={[1 - together, first, together - first]} />
+      </Canvas>
+    </Stage>
+  );
+};
+
+function Comparison({ show = 1, guide = 1, reference = 1, other = 1, band = 1, span = 1 }) {
+  const y = 895,
+    center = (late + kim) / 2;
+  return (
+    <>
+      <g opacity={band}>
+        <rect
+          x={ageX(18)}
+          y={860}
+          width={R - ageX(18)}
+          height={70}
+          rx={10}
+          fill={white}
+          fillOpacity={0.17}
+        />
+        <Label x={1430} y={877} size={39}>
+          Adulthood
+        </Label>
+      </g>
+      <path
+        d={`M${L} ${y} H${R}`}
+        stroke={ink}
+        strokeWidth={5}
+        opacity={show}
+        transform={`translate(0 ${30 * (1 - show)})`}
+      />
+      <path
+        d={`M${late} ${adultY + 23} V${lerp(adultY + 23, y, guide)}`}
+        stroke={white}
+        strokeDasharray="11 12"
+        opacity={guide}
+        strokeWidth={5}
+      />
+      <g opacity={reference}>
+        <path d={`M${late} 867v56`} stroke={white} strokeWidth={12} />
+        <Label x={late - 10} y={977} align="end" color={white} size={45} weight={700}>
+          28.7 years
+        </Label>
+      </g>
+      <g opacity={other}>
+        <path d={`M${kim} 874l21 21 -21 21 -21 -21Z`} stroke={ink} strokeWidth={4} fill={white} />
+        <Label x={kim + 2} y={977} align="start" color={white} size={45} weight={700}>
+          Kim et al.: 34 years
+        </Label>
+      </g>
+      <g opacity={span}>
+        <path
+          d={`M${center} 835H${lerp(center, late, span)}l13 -11m-13 11l13 11 M${center} 835H${lerp(center, kim, span)}l-13 -11m13 11l-13 11`}
+          stroke={ink}
+          strokeWidth={5}
+        />
+        <Label x={1800} y={977} align="end" size={40} color={muted}>
+          Exact age varies by model
+        </Label>
+      </g>
+    </>
+  );
+}
+function ComparisonHeader({ alpha = 1 }) {
+  return (
+    <Label x={1780} y={105} size={36} align="end" color={muted} weight={500} alpha={alpha}>
+      Illustration based on Bethlehem et al. (2022) age-group estimates
+    </Label>
+  );
+}
+const s08_kim_comparison: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const clear = smooth(f, 0, 15);
+  return (
+    <Stage>
+      <Canvas>
+        <Axes shift={1} fifty={1} />
+        <Plot
+          back={1}
+          rail={clear}
+          bracket={1 - clear}
+          tag={1 - clear}
+          lightB={pulse(f, at("upper brain"), 67)}
+          guideB={1 - clear}
+        />
+        <Choices exit={clear} highlight={[0, 1, 0]} />
+        <ComparisonHeader alpha={smooth(f, 16, 12)} />
+        <Comparison
+          show={smooth(f, 17, 26)}
+          guide={smooth(f, at("white matter's"), 53)}
+          reference={fadeIn(f, at("28.7"))}
+          other={fadeIn(f, at("34 years"))}
+          band={fadeIn(f, at("adulthood"), 18)}
+          span={smooth(f, at("exact age"), 22)}
+        />
+      </Canvas>
+    </Stage>
+  );
+};
+
+// Three separate scan profiles stand for age groups without introducing any
+// extra cast or implying a serial study of the person at the desk.
+function Profiles({ alpha }: { alpha: number }) {
+  return (
+    <g opacity={alpha}>
+      {[0, 1, 2].map((i) => (
+        <g key={i} transform={`translate(${264 + 163 * i} 845)`}>
+          <rect width={126} height={119} rx={20} stroke={muted} strokeWidth={3} />
+          <g
+            transform={`translate(${17 - 4 * i} ${25 - i * 3}) scale(${0.092 + i * 0.008})`}
+            strokeWidth={31}
+            stroke={ink}
+          >
+            <path d={hemisphere} />
+            <path d="M505 570L587 727M640 567Q812 523 851 610 Q737 740 640 640Z M235 375 Q427 99 762 306" />
+          </g>
+        </g>
+      ))}
+    </g>
+  );
+}
+
+function Lens({ alpha = 1, cells = 1, fiber = 1, title = 1 }) {
+  return (
+    <g opacity={alpha}>
+      <Label x={1030} y={132} align="start" color={muted} size={40}>
+        Illustration
+      </Label>
+      <circle
+        cx={1420}
+        cy={477}
+        r={335}
+        stroke={muted}
+        strokeWidth={5}
+        strokeDasharray="14 15"
+        fill="#1D2530"
+      />
+      <g opacity={cells}>
+        <Cell x={1296} y={399} scale={2.05} angle={-16} />
+        <Cell x={1515} y={380} scale={2.07} angle={22} />
+        <path
+          d="M1265 436 Q1261 487 1209 474 M1548 338 Q1602 323 1591 276"
+          stroke={nerve}
+          strokeWidth={7}
+        />
+      </g>
+      <g opacity={fiber}>
+        <path
+          d="M1193 610Q1168 593 1156 568 M1193 610L1158 597 M1193 610L1174 630"
+          stroke={nerve}
+          strokeWidth={10}
+        />
+        <Fiber d="M1193 610C1300 672 1490 539 1653 599" width={13} />
+        <path d="M1653 599l34 -27 M1653 599l33 8 M1653 599l13 40" stroke={nerve} strokeWidth={10} />
+      </g>
+      <g opacity={title}>
+        <Label x={1420} y={903} size={51} weight={700}>
+          Microscope:
+        </Label>
+        <Label x={1420} y={966} size={49}>
+          single connections &amp; wraps
+        </Label>
+      </g>
+    </g>
+  );
+}
+function Split({
+  alpha = 1,
+  groups = 1,
+  icons = 0,
+  scan = 1,
+  bulk = 1,
+  trace = 0,
+  glass = 1,
+  connections = 1,
+  fiber = 1,
+  title = 1,
+}) {
+  return (
+    <Canvas opacity={alpha}>
+      <path d="M960 87V991" stroke={ink} strokeOpacity={0.58} strokeWidth={3} />
+      <Label x={486} y={137} size={50} weight={700} alpha={scan}>
+        Structural scan:
+      </Label>
+      <Label x={486} y={201} size={50} alpha={bulk}>
+        bulk tissue space
+      </Label>
+      <g transform={`translate(80 ${116 + 147 * scan}) scale(.8)`} opacity={0.67 + scan * 0.33}>
+        <Brain outer={scan} inner={bulk} trace={trace} />
+      </g>
+      <Label x={486} y={808 + 132 * scan} color={muted} size={46} alpha={groups}>
+        Compares different age groups
+      </Label>
+      <Profiles alpha={icons} />
+      <Lens alpha={glass} cells={connections} fiber={fiber} title={title} />
+    </Canvas>
+  );
+}
+const s09_scan_vs_microscope: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const scan = at("A structural brain scan");
+  const evidence = at("Evidence");
+  const connections = at("single connections");
+  return (
+    <Stage>
+      {f < 16 && (
+        <Canvas opacity={fadeOut(f, 5, 10)}>
+          <TypeOpacity.Provider value={fadeOut(f, 0, 6)}>
+            <Axes shift={1} fifty={1} />
+            <Plot bracket={0} tag={0} guideB={0} />
+            <ComparisonHeader />
+            <Comparison />
+          </TypeOpacity.Provider>
+        </Canvas>
+      )}
+      <Split
+        alpha={smooth(f, 6, 10)}
+        groups={fadeIn(f, at("people"), 24)}
+        icons={fadeIn(f, at("They do"), 16) * fadeOut(f, scan - 14, 14)}
+        scan={smooth(f, scan, 38)}
+        bulk={smooth(f, at("how much space"), 36)}
+        trace={smooth(f, at("whole tissue"), 131)}
+        glass={smooth(f, evidence, 20)}
+        connections={fadeIn(f, connections, 17)}
+        fiber={fadeIn(f, at("wraps comes"), 18)}
+        title={fadeIn(f, connections, 9)}
+      />
+    </Stage>
+  );
+};
+
+function Recap({
+  alpha,
+  riseA,
+  fallA,
+  riseB,
+  fallB,
+  lightA,
+  lightB,
+  measure,
+  up,
+}: {
+  alpha: number;
+  riseA: number;
+  fallA: number;
+  riseB: number;
+  fallB: number;
+  lightA: number;
+  lightB: number;
+  measure: number;
+  up: number;
+}) {
+  return (
+    <g opacity={alpha}>
+      <g transform="translate(0 313) scale(1 .854)">
+        <path d={`M${L} ${288 - up * 23} V${base} H${R}`} stroke={ink} strokeWidth={5 + up * 2} />
+        <path
+          d="M-17 23L0 0L17 23"
+          transform={`translate(${L} ${288 - up * 23}) scale(${1 + up * 0.4})`}
+          stroke={ink}
+          strokeWidth={7}
+        />
+        <Stroke d={amberRise} t={riseA} color={gray} width={12} />
+        <Stroke d={amberFall} t={fallA} color={gray} width={12} />
+        <Stroke d={blueRise} t={riseB} color={white} width={12 + lightB * 5} />
+        <Stroke d={blueFall + " " + blueTail} t={fallB} color={white} width={12} />
+        <Dot x={early} y={peakY} color={gray} t={Math.max(0, riseA * 10 - 9)} light={lightA} />
+        <Dot x={late} y={adultY} color={white} t={Math.max(0, riseB * 10 - 9)} light={lightB} />
+      </g>
+      <Label x={194} y={731} alpha={measure} size={42}>
+        Bulk
+      </Label>
+      <Label x={194} y={783} alpha={measure} size={42}>
+        tissue
+      </Label>
+      <Label x={194} y={835} alpha={measure} size={42}>
+        space
+      </Label>
+      <Label x={early} y={1013} size={40} alpha={lightA > 0 ? 1 : fallA}>
+        Childhood
+      </Label>
+      <Label x={late} y={1013} size={40} alpha={lightB > 0 ? 1 : fallB}>
+        Adulthood
+      </Label>
+      <Label x={1234} y={465} color={gray} size={48} alpha={Math.min(1, riseA * 5)} weight={700}>
+        Outer gray matter
+      </Label>
+      <Label x={1234} y={539} color={white} size={48} alpha={Math.min(1, riseB * 5)} weight={700}>
+        Upper-brain white matter
+      </Label>
+      <Label x={1234} y={598} size={38} color={muted} weight={500}>
+        Heights not to scale
+      </Label>
+    </g>
+  );
+}
+const s10_close: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const chart = at("lifespan"),
+    move = smooth(f, chart, 43);
+  const childhood = at("childhood while"),
+    adult = at("adulthood");
+  const heights = at("ask what");
+  const decades = at("decades");
+  const caption = fadeIn(f, decades, 13) * fadeOut(f, chart, 18);
+  const after = fadeIn(f, at("in childhood") + 6) * fadeOut(f, decades - 13, 12);
+  const push = smooth(f, at("Across"), 128);
+  return (
+    <Stage>
+      {f < 16 && (
+        <TypeOpacity.Provider value={fadeOut(f, 0, 6)}>
+          <Split alpha={fadeOut(f, 6, 10)} />
+        </TypeOpacity.Provider>
+      )}
+      <Desk
+        closing
+        alpha={smooth(f, 6, 10)}
+        scale={lerp(0.924 + 0.016 * push, 0.54, move)}
+        left={lerp(15, 92, move)}
+        top={lerp(65, 28, move)}
+      />
+      <Canvas>
+        <g
+          opacity={fadeIn(f, at("remodeling"), 16)}
+          transform={`translate(${1493 - 259 * move} ${410 - 200 * move})`}
+        >
+          <Label x={0} y={0} size={78} weight={700}>
+            Brain
+          </Label>
+          <Label x={0} y={87} size={78} weight={700}>
+            remodeling
+          </Label>
+          <Label x={0} y={180} size={45} alpha={after}>
+            continues after childhood
+          </Label>
+          <Label x={0} y={180} size={47} alpha={caption}>
+            continues for decades
+          </Label>
+        </g>
+        <Recap
+          alpha={smooth(f, chart + 30, 17)}
+          riseA={smooth(f, at("outer gray"), 38)}
+          fallA={smooth(f, childhood, 34)}
+          riseB={smooth(f, at("upper brain"), 71)}
+          fallB={smooth(f, adult + 1, 46)}
+          lightA={pulse(f, childhood, 40)}
+          lightB={pulse(f, adult, 46)}
+          measure={fadeIn(f, heights, 15)}
+          up={pulse(f, heights, 49)}
+        />
+      </Canvas>
+    </Stage>
+  );
+};
+const s11_end_card: React.FC = () => {
+  return (
+    <Stage>
+      <EndCard
+        accentHex={nerve}
+        dividerHex={gray}
+        enterAtFrame={-12}
+        revealStripAtFrame={90}
+        liftBeforeReveal
+        stripFadeFrames={0}
+        initialHeadlineY={463}
+        headlineMaxWidth={1270}
+        headlineFontSize={56}
+        stripTop={254}
+        rowPadding="16px 26px 16px 34px"
+        rowGap={15}
+        hereFontSize={38}
+        otherFontSize={38}
+      />
+    </Stage>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_question_topic,
+  s02_tissue_cutaway,
+  s03_lifespan_chart_credit,
+  s04_predict_prompt,
+  s05_predict_hold,
+  s06_reveal_gray_first,
+  s07_payoff_together_white,
+  s08_kim_comparison,
+  s09_scan_vs_microscope,
+  s10_close,
+  s11_end_card,
+};

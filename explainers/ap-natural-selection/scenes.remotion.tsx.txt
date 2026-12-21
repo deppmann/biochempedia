@@ -1,0 +1,4149 @@
+// ===== helpers.ts =====
+export const PALETTE = {
+  full: "#a9c7de",
+  fullDeep: "#5a7fa0",
+  low: "#d7c04a",
+  lowDeep: "#9b8525",
+  ink: "#f4f7fb",
+  inkMuted: "#cbd8e3",
+  neutralGene: "#93b9bd",
+  lakeDark: "#0b2229",
+  pondTint: "#163d2c",
+  lineSoft: "rgba(244, 247, 251, 0.35)",
+  scrimDark: "rgba(7, 24, 30, 0.62)",
+} as const;
+
+export const FISH_ASPECT = 720 / 259; // ~2.7799
+
+/** Normalized plate locations inside the 720x259 / 1319x475 fish PNGs. */
+export const FISH_PLATES = {
+  fullSpan: { xStart: 0.13, xEnd: 0.75, yCenter: 0.47 },
+  lowCluster: { xCenter: 0.684, yCenter: 0.445, rx: 0.088, ry: 0.145 },
+} as const;
+
+export const CYCLE_FRAMES = 16;
+
+export function fishHeight(width: number): number {
+  return width / FISH_ASPECT;
+}
+
+/** Deterministic PRNG (mulberry32). Never use Math.random(). */
+export function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function hash01(seed: number): number {
+  return seededRandom(seed)();
+}
+
+export function smoothStep(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
+
+export function easeOutQuint(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - c, 5);
+}
+
+export function easeInOutQuad(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
+}
+
+export function assertCount(label: string, actual: number, expected: number): void {
+  if (actual !== expected) {
+    throw new Error(`[pilot-selection] Count assertion failed for ${label}: got ${actual}, expected ${expected}`);
+  }
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export function makeGrid(
+  count: number,
+  cols: number,
+  originCenterX: number,
+  originCenterY: number,
+  pitchX: number,
+  pitchY: number
+): Point[] {
+  const rows = Math.ceil(count / cols);
+  const pts: Point[] = [];
+  for (let i = 0; i < count; i++) {
+    const r = Math.floor(i / cols);
+    const c = i % cols;
+    const colsInRow = r === rows - 1 ? count - r * cols : cols;
+    const rowWidth = (colsInRow - 1) * pitchX;
+    const totalHeight = (rows - 1) * pitchY;
+    pts.push({
+      x: originCenterX - rowWidth / 2 + c * pitchX,
+      y: originCenterY - totalHeight / 2 + r * pitchY,
+    });
+  }
+  return pts;
+}
+
+/**
+ * Verify a layout of fish centers has zero bounding-box overlap.
+ * Uses a conservative inset factor so fins never visually touch.
+ */
+export function assertNoFishOverlap(
+  label: string,
+  points: Point[],
+  width: number,
+  padX = 6,
+  padY = 6
+): void {
+  const h = fishHeight(width);
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      const dx = Math.abs(points[i].x - points[j].x);
+      const dy = Math.abs(points[i].y - points[j].y);
+      if (dx < width + padX && dy < h + padY) {
+        throw new Error(
+          `[pilot-selection] Overlap detected in ${label}: fish ${i} (${points[i].x.toFixed(1)},${points[i].y.toFixed(1)}) vs ${j} (${points[j].x.toFixed(1)},${points[j].y.toFixed(1)}) for w=${width}, h=${h.toFixed(1)}`
+        );
+      }
+    }
+  }
+}
+
+export function formatCycleFrame(prefix: "full" | "low", idx: number): string {
+  const wrapped = ((idx % CYCLE_FRAMES) + CYCLE_FRAMES) % CYCLE_FRAMES;
+  return `${prefix}_${wrapped.toString().padStart(2, "0")}.png`;
+}
+
+/** Compute deterministic swim-cycle frame index (~1 loop per 1.1 s). */
+export function swimFrameIndex(globalFrame: number, fps: number, seed: number): number {
+  const r = seededRandom(seed);
+  const phase = r() * CYCLE_FRAMES;
+  const rateScale = 0.9 + r() * 0.2;
+  const loopsPerSec = (1 / 1.1) * rateScale;
+  const frameFloat = phase + (globalFrame / fps) * loopsPerSec * CYCLE_FRAMES;
+  return Math.floor(frameFloat) % CYCLE_FRAMES;
+}
+
+/** Small organic idle bob for a fish, in px and degrees. */
+export function idleBob(
+  globalFrame: number,
+  fps: number,
+  seed: number,
+  ampX = 4.5,
+  ampY = 3.2
+): { dx: number; dy: number; rotDeg: number } {
+  const r = seededRandom(seed + 7919);
+  const px = r() * Math.PI * 2;
+  const py = r() * Math.PI * 2;
+  const freq = 0.42 + r() * 0.26;
+  const t = globalFrame / fps;
+  return {
+    dx: Math.sin(t * freq * Math.PI * 2 + px) * ampX,
+    dy: Math.sin(t * freq * 1.35 * Math.PI * 2 + py) * ampY,
+    rotDeg: Math.cos(t * freq * 1.1 * Math.PI * 2 + py) * 1.15,
+  };
+}
+
+/**
+ * Shared resting coordinates for the 12 fish (s03..s06),
+ * the 18 fish (s07), the 30 fish (s08), the pond groups (s09),
+ * and the 3 stacked generations (s11).
+ */
+export const LAYOUT = {
+  s03: {
+    w: 230,
+    full: makeGrid(6, 2, 510, 520, 340, 178),
+    low: makeGrid(6, 2, 1410, 520, 340, 178),
+  },
+  s07: {
+    w: 190,
+    full: makeGrid(6, 2, 430, 520, 260, 170),
+    low: makeGrid(12, 3, 1345, 512, 255, 136),
+  },
+  s08: {
+    w: 150,
+    full: makeGrid(6, 2, 362, 520, 210, 130),
+    low: makeGrid(24, 4, 1310, 506, 200, 94),
+  },
+  s09: {
+    motherW: 138,
+    youngW: 75,
+    leftCenterX: 515,
+    rightCenterX: 1405,
+    saltMothers: makeGrid(10, 5, 515, 315, 156, 76),
+    freshMothers: makeGrid(10, 5, 1405, 315, 156, 76),
+    saltYoung: makeGrid(16, 8, 515, 540, 94, 56),
+    freshYoung: makeGrid(32, 8, 1405, 596, 94, 56),
+  },
+  s11: {
+    w: 106,
+    silverX: [158, 272, 386] as const,
+    oliveX0: 554,
+    pitchX: 114,
+    rowCenterY: [255, 505, 765] as const,
+    rowPitchY: 50,
+  },
+} as const;
+
+// Sanity assertions evaluated on module import.
+assertNoFishOverlap("s03", [...LAYOUT.s03.full, ...LAYOUT.s03.low], LAYOUT.s03.w);
+assertNoFishOverlap("s07", [...LAYOUT.s07.full, ...LAYOUT.s07.low], LAYOUT.s07.w);
+assertNoFishOverlap("s08", [...LAYOUT.s08.full, ...LAYOUT.s08.low], LAYOUT.s08.w);
+assertNoFishOverlap(
+  "s09.mothers",
+  [...LAYOUT.s09.saltMothers, ...LAYOUT.s09.freshMothers],
+  LAYOUT.s09.motherW
+);
+assertNoFishOverlap(
+  "s09.young",
+  [...LAYOUT.s09.saltYoung, ...LAYOUT.s09.freshYoung],
+  LAYOUT.s09.youngW
+);
+
+export function getS11RowPoints(genIndex: 0 | 1 | 2): { full: Point[]; low: Point[] } {
+  const cy = LAYOUT.s11.rowCenterY[genIndex];
+  const py = LAYOUT.s11.rowPitchY;
+  const full: Point[] = [];
+  for (let r = 0; r < 2; r++) {
+    for (let c = 0; c < 3; c++) {
+      full.push({
+        x: LAYOUT.s11.silverX[c],
+        y: cy + (r === 0 ? -py / 2 : py / 2),
+      });
+    }
+  }
+  const low: Point[] = [];
+  if (genIndex === 0) {
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 3; c++) {
+        low.push({
+          x: LAYOUT.s11.oliveX0 + c * LAYOUT.s11.pitchX,
+          y: cy + (r === 0 ? -py / 2 : py / 2),
+        });
+      }
+    }
+  } else if (genIndex === 1) {
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 6; c++) {
+        low.push({
+          x: LAYOUT.s11.oliveX0 + c * LAYOUT.s11.pitchX,
+          y: cy + (r === 0 ? -py / 2 : py / 2),
+        });
+      }
+    }
+  } else {
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 8; c++) {
+        low.push({
+          x: LAYOUT.s11.oliveX0 + c * LAYOUT.s11.pitchX,
+          y: cy + (r - 1) * py,
+        });
+      }
+    }
+  }
+  assertNoFishOverlap(`s11.gen${genIndex}`, [...full, ...low], LAYOUT.s11.w, 4, 4);
+  return { full, low };
+}
+
+// ===== Stickleback.tsx =====
+import React from "react";
+import { Img, useScene } from "../../engine/src";
+import {
+  FISH_PLATES,
+  fishHeight,
+  formatCycleFrame,
+  idleBob,
+  PALETTE,
+  swimFrameIndex,
+} from "./helpers";
+
+export type FishKind = "full" | "low";
+
+export interface SticklebackProps {
+  kind: FishKind;
+  /** Center X in 1920x1080 world coordinates. */
+  x: number;
+  /** Center Y in 1920x1080 world coordinates. */
+  y: number;
+  /** Width (nose-to-tail length) in px. Height preserves 720:259 aspect. */
+  width: number;
+  /** Deterministic seed controlling cycle phase, speed variance, and idle bob. */
+  seed: number;
+  opacity?: number;
+  /** Use high-res cut_1.png / cut_2.png still (for close-ups in s01). */
+  highRes?: boolean;
+  /** Extra tilt rotation in degrees. */
+  rotateDeg?: number;
+  /** Subtle bob multiplier (0 to disable bob during tight alignments). */
+  bobScale?: number;
+  /** Soft drop shadow under fish (subtle water depth). */
+  shadow?: boolean;
+  /** Flip horizontally (default false — fish always face right). */
+  flipX?: boolean;
+  /** Highlight light-pass progress 0..1 along bony plates (gill -> tail). */
+  plateLightProgress?: number;
+  /** Show thin olive-gold ring around the low-plated fish's few head plates (0..1 opacity). */
+  plateRingOpacity?: number;
+  /** Optional subtle visual brightness adjustment. */
+  brightness?: number;
+}
+
+export const Stickleback: React.FC<SticklebackProps> = ({
+  kind,
+  x,
+  y,
+  width,
+  seed,
+  opacity = 1,
+  highRes = false,
+  rotateDeg = 0,
+  bobScale = 1,
+  shadow = true,
+  flipX = false,
+  plateLightProgress,
+  plateRingOpacity = 0,
+  brightness = 1,
+}) => {
+  const { globalFrame, fps, mediaSrc } = useScene();
+  if (opacity <= 0.004) return null;
+
+  const h = fishHeight(width);
+  const frameName = highRes
+    ? kind === "full"
+      ? "cut_1.png"
+      : "cut_2.png"
+    : formatCycleFrame(kind, swimFrameIndex(globalFrame, fps, seed));
+  const src = mediaSrc(frameName);
+  if (!src) return null;
+
+  const bob = idleBob(globalFrame, fps, seed, 4 * bobScale, 3 * bobScale);
+  const cx = x + bob.dx;
+  const cy = y + bob.dy;
+  const totalRot = rotateDeg + bob.rotDeg * bobScale;
+
+  // Compute soft traveling plate sheen gradient coordinates (gill -> tail)
+  const hasLight =
+    plateLightProgress !== undefined && plateLightProgress > 0 && plateLightProgress < 1;
+  const maskId = hasLight ? `plate-mask-${seed}` : undefined;
+  const sheenX = hasLight
+    ? (FISH_PLATES.fullSpan.xEnd -
+        plateLightProgress * (FISH_PLATES.fullSpan.xEnd - FISH_PLATES.fullSpan.xStart)) *
+      100
+    : 50;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: cx - width / 2,
+        top: cy - h / 2,
+        width,
+        height: h,
+        opacity,
+        transform: `rotate(${totalRot.toFixed(2)}deg) scaleX(${flipX ? -1 : 1})`,
+        transformOrigin: "center center",
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "block",
+          filter: [
+            shadow ? "drop-shadow(0px 6px 10px rgba(3, 14, 19, 0.34))" : "",
+            Math.abs(brightness - 1) > 0.01 ? `brightness(${brightness.toFixed(2)})` : "",
+          ]
+            .filter(Boolean)
+            .join(" ") || undefined,
+        }}
+      />
+
+      {/* Soft light sweep along the bony plates (gill -> tail) clipped strictly to the fish PNG */}
+      {hasLight && maskId ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            WebkitMaskImage: `url(${src})`,
+            WebkitMaskSize: "100% 100%",
+            maskImage: `url(${src})`,
+            maskSize: "100% 100%",
+            background: `radial-gradient(ellipse 14% 48% at ${sheenX.toFixed(1)}% 48%, rgba(255, 252, 232, 0.78) 0%, rgba(208, 232, 248, 0.42) 48%, rgba(255, 255, 255, 0) 100%)`,
+            mixBlendMode: "screen",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Thin ring circling the few plates near the head on a low-plated fish */}
+      {plateRingOpacity > 0.01 ? (
+        <svg
+          width={width}
+          height={h}
+          viewBox={`0 0 ${width} ${h}`}
+          style={{
+            position: "absolute",
+            inset: 0,
+            overflow: "visible",
+            opacity: plateRingOpacity,
+            pointerEvents: "none",
+          }}
+        >
+          <ellipse
+            cx={width * FISH_PLATES.lowCluster.xCenter}
+            cy={h * FISH_PLATES.lowCluster.yCenter}
+            rx={width * FISH_PLATES.lowCluster.rx}
+            ry={h * FISH_PLATES.lowCluster.ry}
+            fill="rgba(215, 192, 74, 0.14)"
+            stroke={PALETTE.low}
+            strokeWidth={Math.max(2.5, width * 0.014)}
+          />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+export interface FishOutlineProps {
+  kind: FishKind;
+  x: number;
+  y: number;
+  width: number;
+  seed: number;
+  opacity?: number;
+}
+
+/**
+ * Pale dashed silhouette outline of a young stickleback (used in s04).
+ * Uses a clean traced stickleback silhouette path so it reads unmistakably as a young fish.
+ */
+export const FishOutline: React.FC<FishOutlineProps> = ({
+  kind,
+  x,
+  y,
+  width,
+  seed,
+  opacity = 1,
+}) => {
+  const { globalFrame, fps } = useScene();
+  if (opacity <= 0.004) return null;
+  const h = fishHeight(width);
+  const bob = idleBob(globalFrame, fps, seed, 2.5, 2.2);
+  const color = kind === "full" ? PALETTE.full : PALETTE.low;
+  const fill =
+    kind === "full" ? "rgba(169, 199, 222, 0.20)" : "rgba(215, 192, 74, 0.20)";
+
+  return (
+    <svg
+      data-background="true"
+      width={width}
+      height={h}
+      viewBox="0 0 280 100"
+      style={{
+        position: "absolute",
+        left: x + bob.dx - width / 2,
+        top: y + bob.dy - h / 2,
+        opacity,
+        overflow: "visible",
+        pointerEvents: "none",
+      }}
+    >
+      {/* Stickleback silhouette facing right: forked tail, slender peduncle, dorsal spines, ventral fin */}
+      <path
+        d="M 6,24 L 38,44 L 68,42 Q 94,30 120,25 L 138,24 L 154,17 L 158,24 L 176,10 L 182,25 L 198,13 L 204,26 L 214,21 L 216,27 Q 250,31 275,49 Q 256,64 222,68 Q 186,74 146,72 L 130,82 L 116,70 Q 82,66 44,58 L 6,78 L 20,51 Z"
+        fill={fill}
+        stroke={color}
+        strokeWidth={4.2}
+        strokeLinejoin="round"
+        strokeDasharray="10 5"
+      />
+      <circle cx={246} cy={46} r={4.6} fill={color} opacity={0.85} />
+    </svg>
+  );
+};
+
+export interface NeutralYoungFishProps {
+  x: number;
+  y: number;
+  width: number;
+  seed: number;
+  opacity?: number;
+  bobScale?: number;
+}
+
+/**
+ * Neutral pale-gray stickleback silhouette for real pond young (s09).
+ * Both groups' young share this exact neutral look so they are not drawn as
+ * copies of their mothers.
+ */
+export const NeutralYoungFish: React.FC<NeutralYoungFishProps> = ({
+  x,
+  y,
+  width,
+  seed,
+  opacity = 1,
+  bobScale = 0.45,
+}) => {
+  const { globalFrame, fps } = useScene();
+  if (opacity <= 0.004) return null;
+  const h = fishHeight(width);
+  const bob = idleBob(globalFrame, fps, seed, 3.2 * bobScale, 2.2 * bobScale);
+
+  return (
+    <svg
+      data-background="true"
+      width={width}
+      height={h}
+      viewBox="0 0 280 100"
+      style={{
+        position: "absolute",
+        left: x + bob.dx - width / 2,
+        top: y + bob.dy - h / 2,
+        opacity,
+        overflow: "visible",
+        pointerEvents: "none",
+      }}
+    >
+      <path
+        d="M 6,24 L 38,44 L 68,42 Q 94,30 120,25 L 138,24 L 154,17 L 158,24 L 176,10 L 182,25 L 198,13 L 204,26 L 214,21 L 216,27 Q 250,31 275,49 Q 256,64 222,68 Q 186,74 146,72 L 130,82 L 116,70 Q 82,66 44,58 L 6,78 L 20,51 Z"
+        fill="#cfd8df"
+        stroke="#7f8f9b"
+        strokeWidth={3.2}
+        strokeLinejoin="round"
+      />
+      <circle cx={246} cy={46} r={4.6} fill="#364652" opacity={0.85} />
+    </svg>
+  );
+};
+
+// ===== LakeWorld.tsx =====
+import React from "react";
+import { Img, useScene } from "../../engine/src";
+import { CYCLE_FRAMES, formatCycleFrame } from "./helpers";
+
+export interface LakeWorldProps {
+  /** Camera focal center X in 1920x1080 world coordinates (default 960). */
+  camX?: number;
+  /** Camera focal center Y in 1920x1080 world coordinates (default 540). */
+  camY?: number;
+  /** Camera zoom factor (1.0 .. 2.6). */
+  camScale?: number;
+  /** 0 = original lake painting, 1 = greener freshwater pond tint. */
+  pondAmount?: number;
+  /** Optional subtle global darkening veil (0..0.75) behind data graphics/DNA. */
+  darken?: number;
+  /** World-layer children (fish, rings, light beams, DNA) that move with camera. */
+  children?: React.ReactNode;
+  /** Screen-space overlay children (labels, bars, title, tags) NEVER scaled by camera. */
+  overlay?: React.ReactNode;
+}
+
+/**
+ * Preloads every swim-cycle frame and hero still once so frame swaps never blink.
+ */
+const PreloadMedia: React.FC = () => {
+  const { mediaSrc } = useScene();
+  const files: string[] = ["lake.jpg", "cut_1.png", "cut_2.png"];
+  for (let i = 0; i < CYCLE_FRAMES; i++) {
+    files.push(formatCycleFrame("full", i));
+    files.push(formatCycleFrame("low", i));
+  }
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: -8,
+        top: -8,
+        width: 2,
+        height: 2,
+        opacity: 0.001,
+        overflow: "hidden",
+        pointerEvents: "none",
+      }}
+    >
+      {files.map((f) => {
+        const src = mediaSrc(f);
+        return src ? <Img key={f} src={src} style={{ width: 1, height: 1 }} /> : null;
+      })}
+    </div>
+  );
+};
+
+export const LakeWorld: React.FC<LakeWorldProps> = ({
+  camX = 960,
+  camY = 540,
+  camScale = 1,
+  pondAmount = 0,
+  darken = 0,
+  children,
+  overlay,
+}) => {
+  const { globalFrame, fps, mediaSrc } = useScene();
+  const lakeSrc = mediaSrc("lake.jpg");
+
+  // Extremely slow ambient drift of the painted background (<= 1.04x).
+  const t = globalFrame / fps;
+  const bgScale = 1.015 + 0.022 * (0.5 + 0.5 * Math.sin(t * 0.085));
+  const bgPanX = Math.sin(t * 0.062) * 14;
+  const bgPanY = Math.cos(t * 0.049) * 8;
+
+  // Clamp camera transform gently so the edge never exposes background gap.
+  const safeScale = Math.max(1, Math.min(2.6, camScale));
+  const maxShiftX = (1920 * (safeScale - 1)) / 2;
+  const maxShiftY = (1080 * (safeScale - 1)) / 2;
+  const rawTx = (960 - camX) * safeScale;
+  const rawTy = (540 - camY) * safeScale;
+  const tx = Math.max(-maxShiftX, Math.min(maxShiftX, rawTx));
+  const ty = Math.max(-maxShiftY, Math.min(maxShiftY, rawTy));
+
+  return (
+    <div
+      id="stemhop-stage"
+      data-background="true"
+      style={{
+        position: "relative",
+        width: 1920,
+        height: 1080,
+        overflow: "hidden",
+        backgroundColor: "#0c2b33",
+      }}
+    >
+      <PreloadMedia />
+
+      {/* Camera-transformed world layer */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "960px 540px",
+          transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${safeScale.toFixed(4)})`,
+        }}
+      >
+        {/* Underwater painting */}
+        {lakeSrc ? (
+          <Img
+            src={lakeSrc}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: 1920,
+              height: 1080,
+              objectFit: "cover",
+              transform: `translate(${bgPanX.toFixed(2)}px, ${bgPanY.toFixed(2)}px) scale(${bgScale.toFixed(4)})`,
+              filter:
+                pondAmount > 0.001
+                  ? `hue-rotate(${(pondAmount * -22).toFixed(1)}deg) saturate(${(1 + pondAmount * 0.14).toFixed(3)}) brightness(${(1 - pondAmount * 0.09).toFixed(3)})`
+                  : undefined,
+            }}
+          />
+        ) : null}
+
+        {/* Subtle pond green tint layer */}
+        {pondAmount > 0.001 ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "linear-gradient(180deg, rgba(24, 72, 48, 0.34) 0%, rgba(16, 48, 34, 0.42) 100%)",
+              opacity: pondAmount,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Subtle top-to-bottom natural water depth */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "radial-gradient(ellipse 130% 100% at 50% 48%, rgba(6,24,30,0) 45%, rgba(4,16,22,0.42) 100%)",
+            pointerEvents: "none",
+          }}
+        />
+
+        {/* Optional darkening veil behind dot strip / DNA */}
+        {darken > 0.001 ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              backgroundColor: `rgba(6, 20, 26, ${darken.toFixed(3)})`,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Fish & world elements */}
+        {children}
+      </div>
+
+      {/* Screen-space overlay (always outside camera so text stays crisp & >= 38 px) */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          pointerEvents: "none",
+        }}
+      >
+        {overlay}
+      </div>
+    </div>
+  );
+};
+
+// ===== ui.tsx =====
+import React from "react";
+import { assertCount, PALETTE } from "./helpers";
+
+export const FONT_STACK =
+  '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+
+export interface CornerTagProps {
+  text: string;
+  opacity?: number;
+  x?: number;
+  y?: number;
+}
+
+/** Small subtle unboxed corner tag (>= 38 px, inside safe margin, never top-right Hex zone). */
+export const CornerTag: React.FC<CornerTagProps> = ({
+  text,
+  opacity = 1,
+  x = 104,
+  y = 60,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        fontFamily: FONT_STACK,
+        fontSize: 38,
+        fontWeight: 600,
+        letterSpacing: 0.2,
+        color: PALETTE.inkMuted,
+        textShadow: "0 2px 10px rgba(4, 15, 20, 0.85)",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+export interface ShareBarProps {
+  /** Number of fully plated (silver-blue) fish represented. */
+  fullCount: number;
+  /** Number of low-plated (olive-gold) fish represented. */
+  lowCount: number;
+  /** Spoken share label displayed beside the bar ("Half", "Two out of three", "Four out of five"). */
+  label: string;
+  /** Optional interpolated olive share (0..1) for smooth transitions between counts. */
+  displayLowRatio?: number;
+  /** Bar geometry. Defaults to lower-frame slim bar y=958. */
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  opacity?: number;
+  /** Show spoken label to the right (default) or centered above the bar. */
+  labelPlacement?: "right" | "above";
+  /** Label width reserved when placed right. */
+  labelWidth?: number;
+}
+
+/**
+ * Countable slim segmented horizontal bar: silver-blue left, olive-gold right,
+ * one distinct segment per fish. Asserts exact segment count!
+ */
+export const ShareBar: React.FC<ShareBarProps> = ({
+  fullCount,
+  lowCount,
+  label,
+  displayLowRatio,
+  x = 240,
+  y = 958,
+  width = 1060,
+  height = 36,
+  opacity = 1,
+  labelPlacement = "right",
+  labelWidth = 380,
+}) => {
+  if (opacity <= 0.01) return null;
+  const total = fullCount + lowCount;
+  assertCount("ShareBar total segments", total, fullCount + lowCount);
+  if (total <= 0) return null;
+
+  const gap = total >= 24 ? 2 : 3;
+  const targetRatio = lowCount / total;
+  const activeRatio = displayLowRatio ?? targetRatio;
+  const silverWidthPct = Math.max(0, Math.min(1, 1 - activeRatio));
+  const fullBoxW = Math.max(0, Math.round((width - gap) * silverWidthPct));
+  const lowBoxW = Math.max(0, width - gap - fullBoxW);
+
+  const renderSegments = (count: number, boxW: number, color: string, keyPrefix: string) => {
+    const items = [];
+    for (let i = 0; i < count; i++) {
+      items.push(
+        <div
+          key={`${keyPrefix}-${i}`}
+          style={{
+            flex: 1,
+            height: "100%",
+            backgroundColor: color,
+            borderRadius: 4,
+          }}
+        />
+      );
+    }
+    return (
+      <div
+        style={{
+          width: boxW,
+          height: "100%",
+          display: "flex",
+          gap,
+          transition: "none",
+        }}
+      >
+        {items}
+      </div>
+    );
+  };
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        display: "flex",
+        flexDirection: labelPlacement === "above" ? "column-reverse" : "row",
+        alignItems: labelPlacement === "above" ? "flex-start" : "center",
+        gap: labelPlacement === "above" ? 8 : 30,
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          width,
+          height,
+          display: "flex",
+          alignItems: "center",
+          gap,
+          padding: 4,
+          borderRadius: 10,
+          backgroundColor: "rgba(6, 20, 26, 0.56)",
+          border: "1.5px solid rgba(244, 247, 251, 0.24)",
+          boxSizing: "content-box",
+        }}
+      >
+        {renderSegments(fullCount, fullBoxW, PALETTE.full, "full")}
+        {renderSegments(lowCount, lowBoxW, PALETTE.low, "low")}
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          fontFamily: FONT_STACK,
+          fontSize: 40,
+          fontWeight: 700,
+          color: PALETTE.low,
+          textShadow: "0 2px 10px rgba(4, 15, 20, 0.9)",
+          whiteSpace: "nowrap",
+          width: labelPlacement === "right" ? labelWidth : undefined,
+        }}
+      >
+        {label}
+      </div>
+    </div>
+  );
+};
+
+export interface DnaDoubleHelixProps {
+  /** Reveal progress 0..1 of the overall strand. */
+  opacity?: number;
+  /** Highlight strength 0..1 of the plate-linked gene stretch. */
+  plateGeneLit?: number;
+  /** Highlight strength 0..1 of the two neighboring neutral gene stretches. */
+  neighborsLit?: number;
+  /** Show "Linked to fewer plates" label opacity 0..1. */
+  plateLabelOpacity?: number;
+  /** Show "?" markers opacity 0..1 above the two neighbor stretches. */
+  questionOpacity?: number;
+}
+
+/**
+ * Dimensional, slowly rotating double-stranded DNA SVG crossing the frame (s10).
+ * Depth-sorts base pairs back-to-front so the helix turns smoothly in 3D space.
+ */
+export const DnaDoubleHelix: React.FC<DnaDoubleHelixProps> = ({
+  opacity = 1,
+  plateGeneLit = 0,
+  neighborsLit = 0,
+  plateLabelOpacity = 0,
+  questionOpacity = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  // Hold the helix completely still so highlighted gene stretches never slide out of their boxes.
+  const phase = 0.28;
+  const x0 = 155;
+  const x1 = 1765;
+  const centerY = 540;
+  const amp = 104;
+  const rungs = 46;
+  const turns = 3.1;
+
+  // Gene stretch ranges along the 46 rungs.
+  const isPlateGene = (i: number) => i >= 18 && i <= 27;
+  const isLeftNeighbor = (i: number) => i >= 7 && i <= 14;
+  const isRightNeighbor = (i: number) => i >= 31 && i <= 38;
+
+  const rungX = (i: number) => x0 + ((x1 - x0) * i) / (rungs - 1);
+  const angle = (i: number) => (i / (rungs - 1)) * turns * Math.PI * 2 + phase;
+
+  const strandPts = (offset: number) => {
+    const pts: { x: number; y: number; z: number; i: number }[] = [];
+    for (let i = 0; i < rungs; i++) {
+      const a = angle(i) + offset;
+      pts.push({
+        x: rungX(i),
+        y: centerY + Math.sin(a) * amp,
+        z: Math.cos(a), // -1 = back, +1 = front
+        i,
+      });
+    }
+    return pts;
+  };
+
+  const sA = strandPts(0);
+  const sB = strandPts(Math.PI);
+
+  const rungColor = (i: number): { stroke: string; glow: number } => {
+    if (isPlateGene(i) && plateGeneLit > 0.01) {
+      return { stroke: PALETTE.low, glow: plateGeneLit };
+    }
+    if ((isLeftNeighbor(i) || isRightNeighbor(i)) && neighborsLit > 0.01) {
+      return { stroke: PALETTE.neutralGene, glow: neighborsLit };
+    }
+    return { stroke: "rgba(210, 226, 236, 0.56)", glow: 0 };
+  };
+
+  // Compute stretch horizontal centers for brackets & labels (in 1920x1080 screen space).
+  const stretchBox = (iStart: number, iEnd: number) => ({
+    xStart: rungX(iStart),
+    xEnd: rungX(iEnd),
+    cx: (rungX(iStart) + rungX(iEnd)) / 2,
+  });
+  const plateBox = stretchBox(18, 27);
+  const leftBox = stretchBox(7, 14);
+  const rightBox = stretchBox(31, 38);
+
+  // Depth-sorted backbone segments and rungs.
+  const drawables: { z: number; el: React.ReactNode }[] = [];
+
+  for (let i = 0; i < rungs; i++) {
+    const a = sA[i];
+    const b = sB[i];
+    const rc = rungColor(i);
+    const rungW = rc.glow > 0.1 ? 8 + rc.glow * 3 : 6.5;
+    drawables.push({
+      z: (a.z + b.z) * 0.5 - 0.1,
+      el: (
+        <line
+          key={`rung-${i}`}
+          x1={a.x}
+          y1={a.y}
+          x2={b.x}
+          y2={b.y}
+          stroke={rc.stroke}
+          strokeWidth={rungW}
+          strokeLinecap="round"
+          opacity={rc.glow > 0.1 ? 0.8 + rc.glow * 0.2 : 0.72}
+        />
+      ),
+    });
+  }
+
+  const pushStrandSegs = (pts: typeof sA, keyPrefix: string, baseColor: string) => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const avgZ = (p1.z + p2.z) * 0.5;
+      const depth01 = (avgZ + 1) * 0.5; // 0 = far, 1 = near
+      let segColor = baseColor;
+      let width = 10 + depth01 * 9;
+      if (isPlateGene(i) && plateGeneLit > 0.15) {
+        segColor = PALETTE.low;
+        width += 2.5 * plateGeneLit;
+      } else if ((isLeftNeighbor(i) || isRightNeighbor(i)) && neighborsLit > 0.15) {
+        segColor = PALETTE.neutralGene;
+        width += 2 * neighborsLit;
+      }
+      drawables.push({
+        z: avgZ + 0.05,
+        el: (
+          <line
+            key={`${keyPrefix}-${i}`}
+            x1={p1.x}
+            y1={p1.y}
+            x2={p2.x}
+            y2={p2.y}
+            stroke={segColor}
+            strokeWidth={width}
+            strokeLinecap="round"
+            opacity={0.42 + depth01 * 0.58}
+          />
+        ),
+      });
+      // Specular inner sheen for dimensional feel
+      drawables.push({
+        z: avgZ + 0.08,
+        el: (
+          <line
+            key={`${keyPrefix}-hi-${i}`}
+            x1={p1.x}
+            y1={p1.y - width * 0.16}
+            x2={p2.x}
+            y2={p2.y - width * 0.16}
+            stroke="rgba(255,255,255,0.45)"
+            strokeWidth={Math.max(2, width * 0.24)}
+            strokeLinecap="round"
+            opacity={0.18 + depth01 * 0.45}
+          />
+        ),
+      });
+    }
+  };
+
+  pushStrandSegs(sA, "a", PALETTE.full);
+  pushStrandSegs(sB, "b", "#7fb3cb");
+
+  drawables.sort((d1, d2) => d1.z - d2.z);
+
+  return (
+    <>
+      <svg
+        data-background="true"
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+      >
+        {/* Subtle band halos behind highlighted stretches (no floating sparkles) */}
+        {plateGeneLit > 0.01 ? (
+          <rect
+            x={plateBox.xStart - 16}
+            y={centerY - amp - 36}
+            width={plateBox.xEnd - plateBox.xStart + 32}
+            height={amp * 2 + 72}
+            rx={22}
+            fill="rgba(215, 192, 74, 0.14)"
+            stroke={PALETTE.low}
+            strokeWidth={2.5}
+            opacity={plateGeneLit}
+          />
+        ) : null}
+        {neighborsLit > 0.01 ? (
+          <>
+            <rect
+              x={leftBox.xStart - 14}
+              y={centerY - amp - 30}
+              width={leftBox.xEnd - leftBox.xStart + 28}
+              height={amp * 2 + 60}
+              rx={20}
+              fill="rgba(147, 185, 189, 0.14)"
+              stroke={PALETTE.neutralGene}
+              strokeWidth={2.5}
+              opacity={neighborsLit}
+            />
+            <rect
+              x={rightBox.xStart - 14}
+              y={centerY - amp - 30}
+              width={rightBox.xEnd - rightBox.xStart + 28}
+              height={amp * 2 + 60}
+              rx={20}
+              fill="rgba(147, 185, 189, 0.14)"
+              stroke={PALETTE.neutralGene}
+              strokeWidth={2.5}
+              opacity={neighborsLit}
+            />
+          </>
+        ) : null}
+
+        {drawables.map((d) => d.el)}
+
+        {/* Thin leader line to "Linked to fewer plates" */}
+        {plateLabelOpacity > 0.01 ? (
+          <g opacity={plateLabelOpacity}>
+            <line
+              x1={plateBox.cx}
+              y1={centerY - amp - 36}
+              x2={plateBox.cx}
+              y2={315}
+              stroke={PALETTE.low}
+              strokeWidth={3}
+            />
+            <circle cx={plateBox.cx} cy={centerY - amp - 36} r={6} fill={PALETTE.low} />
+          </g>
+        ) : null}
+
+        {/* Thin leader lines down to "?" under neighboring stretches */}
+        {questionOpacity > 0.01 ? (
+          <g opacity={questionOpacity}>
+            <line
+              x1={leftBox.cx}
+              y1={centerY + amp + 30}
+              x2={leftBox.cx}
+              y2={722}
+              stroke={PALETTE.neutralGene}
+              strokeWidth={3}
+            />
+            <circle cx={leftBox.cx} cy={centerY + amp + 30} r={6} fill={PALETTE.neutralGene} />
+            <line
+              x1={rightBox.cx}
+              y1={centerY + amp + 30}
+              x2={rightBox.cx}
+              y2={722}
+              stroke={PALETTE.neutralGene}
+              strokeWidth={3}
+            />
+            <circle cx={rightBox.cx} cy={centerY + amp + 30} r={6} fill={PALETTE.neutralGene} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Screen-space labels (>= 38 px) */}
+      {plateLabelOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: plateBox.cx - 260,
+            width: 520,
+            top: 245,
+            textAlign: "center",
+            opacity: plateLabelOpacity * opacity,
+            fontFamily: FONT_STACK,
+            fontSize: 44,
+            fontWeight: 700,
+            color: PALETTE.low,
+            textShadow: "0 2px 12px rgba(4, 15, 20, 0.92)",
+          }}
+        >
+          Linked to fewer plates
+        </div>
+      ) : null}
+
+      {questionOpacity > 0.01 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: leftBox.cx - 60,
+              width: 120,
+              top: 720,
+              textAlign: "center",
+              opacity: questionOpacity * opacity,
+              fontFamily: FONT_STACK,
+              fontSize: 108,
+              lineHeight: 1,
+              fontWeight: 800,
+              color: PALETTE.neutralGene,
+              textShadow: "0 3px 14px rgba(4, 15, 20, 0.92)",
+            }}
+          >
+            ?
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: rightBox.cx - 60,
+              width: 120,
+              top: 720,
+              textAlign: "center",
+              opacity: questionOpacity * opacity,
+              fontFamily: FONT_STACK,
+              fontSize: 108,
+              lineHeight: 1,
+              fontWeight: 800,
+              color: PALETTE.neutralGene,
+              textShadow: "0 3px 14px rgba(4, 15, 20, 0.92)",
+            }}
+          >
+            ?
+          </div>
+        </>
+      ) : null}
+    </>
+  );
+};
+
+export interface GeneCopyDotStripProps {
+  dotStates: boolean[];
+  dotScales?: number[];
+  stripOpacity: number;
+  yearText: string;
+  yearOpacity: number;
+  countText: string;
+  countOpacity: number;
+  sourceOpacity: number;
+  /** Opacity of the gold "Low-plate version" key row (defaults to 1). */
+  lowKeyOpacity?: number;
+  /** Opacity of the light blue "Full-plate version" key row (defaults to 1). */
+  fullKeyOpacity?: number;
+}
+
+/**
+ * Shared 100-dot gene-copy strip used in s02 and carried seamlessly into s03's opening fade-out.
+ * Keeps the year & count cleanly separated above the dark panel and places the key beside the grid.
+ */
+export const GeneCopyDotStrip: React.FC<GeneCopyDotStripProps> = ({
+  dotStates,
+  dotScales,
+  stripOpacity,
+  yearText,
+  yearOpacity,
+  countText,
+  countOpacity,
+  sourceOpacity,
+  lowKeyOpacity = 1,
+  fullKeyOpacity = 1,
+}) => {
+  if (stripOpacity <= 0.005) return null;
+  const cols = 20;
+  const rows = 5;
+  assertCount("GeneCopyDotStrip total dots", dotStates.length, cols * rows);
+
+  const dotSize = 38;
+  const dotPitchX = 58;
+  const dotPitchY = 62;
+  const gridW = (cols - 1) * dotPitchX + dotSize; // 1140
+  const gridH = (rows - 1) * dotPitchY + dotSize; // 286
+  const gridLeft = 176;
+  const gridTop = 338;
+  const panelLeft = gridLeft - 32; // 144
+  const panelTop = gridTop - 32; // 306
+  const panelW = gridW + 64; // 1204 -> right edge 1348
+  const panelH = gridH + 64; // 350 -> bottom edge 656
+  const panelCenterY = panelTop + panelH / 2; // 481
+
+  return (
+    <div style={{ opacity: stripOpacity }}>
+      {/* Heading label centered over the grid panel */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: panelLeft,
+          width: panelW,
+          top: 98,
+          textAlign: "center",
+          fontFamily: FONT_STACK,
+          fontSize: 48,
+          fontWeight: 700,
+          color: PALETTE.ink,
+          textShadow: "0 3px 14px rgba(3, 14, 19, 0.9)",
+        }}
+      >
+        Gene copies sampled
+      </div>
+
+      {/* Year label left-above the panel (60+ px clear gap above dark panel) */}
+      {yearOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: gridLeft,
+            top: 192,
+            opacity: yearOpacity,
+            fontFamily: FONT_STACK,
+            fontSize: 58,
+            lineHeight: 1.05,
+            fontWeight: 800,
+            color: PALETTE.ink,
+            textShadow: "0 3px 14px rgba(3, 14, 19, 0.9)",
+          }}
+        >
+          {yearText}
+        </div>
+      ) : null}
+
+      {/* Count caption right-above the panel (shown only when dot fill is complete!) */}
+      {countOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: gridLeft + gridW - 320,
+            width: 320,
+            top: 198,
+            textAlign: "right",
+            opacity: countOpacity,
+            fontFamily: FONT_STACK,
+            fontSize: 52,
+            lineHeight: 1.05,
+            fontWeight: 700,
+            color: PALETTE.low,
+            textShadow: "0 3px 14px rgba(3, 14, 19, 0.9)",
+          }}
+        >
+          {countText}
+        </div>
+      ) : null}
+
+      {/* Soft unbordered dark veil strictly behind dots for high contrast */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: panelLeft,
+          top: panelTop,
+          width: panelW,
+          height: panelH,
+          borderRadius: 28,
+          backgroundColor: "rgba(5, 21, 27, 0.56)",
+        }}
+      />
+
+      {/* 100 gene-copy dots (5 rows x 20 cols) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: gridLeft,
+          top: gridTop,
+          width: gridW,
+          height: gridH,
+        }}
+      >
+        {dotStates.map((isOlive, i) => {
+          const r = Math.floor(i / cols);
+          const c = i % cols;
+          const scale = dotScales ? dotScales[i] : 1;
+          return (
+            <div
+              key={i}
+              style={{
+                position: "absolute",
+                left: c * dotPitchX,
+                top: r * dotPitchY,
+                width: dotSize,
+                height: dotSize,
+                borderRadius: "50%",
+                backgroundColor: isOlive ? PALETTE.low : PALETTE.full,
+                border: `2px solid ${
+                  isOlive ? "rgba(255, 245, 190, 0.45)" : "rgba(232, 244, 255, 0.42)"
+                }`,
+                boxSizing: "border-box",
+                transform: `scale(${scale.toFixed(3)})`,
+                boxShadow: "0 2px 6px rgba(0,0,0,0.32)",
+              }}
+            />
+          );
+        })}
+      </div>
+
+      {/* Key beside the grid: gold dot + "Low-plate version", light blue dot + "Full-plate version" */}
+      <div
+        style={{
+          position: "absolute",
+          left: panelLeft + panelW + 38,
+          top: panelCenterY - 58,
+          display: "flex",
+          flexDirection: "column",
+          gap: 24,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            opacity: lowKeyOpacity,
+          }}
+        >
+          <div
+            data-background="true"
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: "50%",
+              backgroundColor: PALETTE.low,
+              border: "2px solid rgba(255, 245, 190, 0.55)",
+              boxSizing: "border-box",
+              flexShrink: 0,
+              boxShadow: "0 2px 6px rgba(0,0,0,0.35)",
+            }}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              fontFamily: FONT_STACK,
+              fontSize: 38,
+              fontWeight: 600,
+              color: PALETTE.ink,
+              textShadow: "0 2px 10px rgba(3, 14, 19, 0.92)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Low-plate version
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            opacity: fullKeyOpacity,
+          }}
+        >
+          <div
+            data-background="true"
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: "50%",
+              backgroundColor: PALETTE.full,
+              border: "2px solid rgba(232, 244, 255, 0.48)",
+              boxSizing: "border-box",
+              flexShrink: 0,
+              boxShadow: "0 2px 6px rgba(0,0,0,0.35)",
+            }}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              fontFamily: FONT_STACK,
+              fontSize: 38,
+              fontWeight: 600,
+              color: PALETTE.ink,
+              textShadow: "0 2px 10px rgba(3, 14, 19, 0.92)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Full-plate version
+          </div>
+        </div>
+      </div>
+
+      {/* Source line */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 120,
+          right: 120,
+          bottom: 62,
+          textAlign: "center",
+          opacity: sourceOpacity * 0.9,
+          fontFamily: FONT_STACK,
+          fontSize: 38,
+          fontWeight: 500,
+          color: PALETTE.inkMuted,
+          textShadow: "0 2px 10px rgba(3, 14, 19, 0.9)",
+        }}
+      >
+        Schluter and colleagues, 2021
+      </div>
+    </div>
+  );
+};
+
+/** Two short paired DNA pieces beside a fish in s09 ("two copies of the gene"). */
+export const ShortDnaPair: React.FC<{
+  x: number;
+  y: number;
+  opacity?: number;
+}> = ({ x, y, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const neutralCopyColor = "#dce3e8";
+  const piece = (offsetY: number, color: string, label: string) => (
+    <g transform={`translate(0, ${offsetY})`}>
+      <rect x={0} y={0} width={160} height={18} rx={9} fill={color} opacity={0.94} />
+      <rect x={28} y={-6} width={22} height={30} rx={4} fill={color} />
+      <rect x={68} y={-6} width={22} height={30} rx={4} fill={color} />
+      <rect x={108} y={-6} width={22} height={30} rx={4} fill={color} />
+      <title>{label}</title>
+    </g>
+  );
+  return (
+    <svg
+      data-background="true"
+      width={180}
+      height={86}
+      viewBox="-10 -12 180 86"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        overflow: "visible",
+        pointerEvents: "none",
+      }}
+    >
+      {piece(0, neutralCopyColor, "Copy from one parent")}
+      {piece(40, neutralCopyColor, "Copy from other parent")}
+    </svg>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  BrandEnd,
+  BrandLadder,
+  BrandTitle,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  assertCount,
+  LAYOUT,
+  makeGrid,
+  PALETTE,
+  type Point,
+  getS11RowPoints,
+  fishHeight,
+} from "./helpers";
+import { LakeWorld } from "./LakeWorld";
+import { FishOutline, NeutralYoungFish, Stickleback } from "./Stickleback";
+import {
+  CornerTag,
+  DnaDoubleHelix,
+  FONT_STACK,
+  GeneCopyDotStrip,
+  ShareBar,
+  ShortDnaPair,
+} from "./ui";
+
+// ---------------------------------------------------------------------------
+// s01: Opening hook + plate close-up (no words on the picture; the title card follows)
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, fps, durationInFrames, at } = useScene();
+
+  const platesCue = at("bony plates", { offsetSec: -0.25 });
+  const spreadCue = at("began to spread", { offsetSec: -0.35 });
+  at("how did one version");
+  at("natural selection");
+
+  // Hero plated fish glides in from left and settles near center.
+  const swimInT = easeOutCubic(progress(frame, 0, Math.round(fps * 3.8)));
+  const heroX = lerp(-240, 860, swimInT) + Math.max(0, (frame - fps * 4) * 0.25);
+  const heroY = lerp(585, 515, swimInT);
+
+  // Second large plated fish swims gently higher/behind for depth & school feel.
+  const hero2T = easeOutCubic(progress(frame, Math.round(fps * 0.5), Math.round(fps * 4.4)));
+  const hero2X = lerp(-320, 420, hero2T) + Math.max(0, (frame - fps * 5) * 0.35);
+  const hero2Y = 300;
+
+  // Two smaller fully plated fish entering far left/lower middle (stay clear of Hex top-right & title fish).
+  const small1T = easeOutCubic(progress(frame, Math.round(fps * 1.4), Math.round(fps * 4.8)));
+  const small1X = lerp(-180, 1460, small1T);
+  const small1Y = 265;
+  const small2T = easeOutCubic(progress(frame, Math.round(fps * 2.9), Math.round(fps * 5.0)));
+  const small2X = lerp(-200, 1520, small2T);
+  const small2Y = 890;
+  // Low-plated fish swims smoothly into view beside/below the hero on "began to spread".
+  const lowInT = easeOutCubic(progress(frame, spreadCue - 12, Math.round(fps * 2.8)));
+  const lowX = lerp(-280, 1140, lowInT);
+  const lowY = 720;
+
+  // Camera glides smoothly into the hero's bony plates, holds, then pulls gently back.
+  const camIn = easeInOutCubic(progress(frame, platesCue - 20, Math.round(fps * 1.6)));
+  const camOut = easeInOutCubic(progress(frame, spreadCue + 18, Math.round(fps * 2.4)));
+  const camZoomFactor = camIn * (1 - camOut);
+  // The rest of the school dims while the camera is close on the plates and comes back with the wide view.
+  const bgSchoolOp = 1 - 0.65 * camZoomFactor;
+  const camScale = lerp(1.0, 1.92, camZoomFactor);
+  const camX = lerp(960, heroX - 35, camZoomFactor);
+  const camY = lerp(540, heroY + 8, camZoomFactor);
+
+  // Soft light beam glides along bony plates from gill to tail (two calm passes).
+  const p1 = progress(frame, platesCue + 6, Math.round(fps * 1.7));
+  const p2 = progress(frame, platesCue + Math.round(fps * 2.0), Math.round(fps * 1.6));
+  const plateLight = p1 > 0 && p1 < 1 ? p1 : p2 > 0 && p2 < 1 ? p2 : undefined;
+
+  // At the very end of s01, keep fish gentle so s02 can inherit the water seamlessly.
+  const titleHoldXShift = Math.sin((frame / Math.max(1, durationInFrames)) * Math.PI) * 18;
+
+  return (
+    <LakeWorld
+      camX={camX}
+      camY={camY}
+      camScale={camScale}
+      darken={0.08}
+    >
+      {/* Background smaller plated fish (clear of Hex mark) */}
+      <Stickleback
+        kind="full"
+        x={small1X}
+        y={Math.max(255, small1Y)}
+        width={280}
+        seed={101}
+        opacity={bgSchoolOp * 0.85}
+      />
+      <Stickleback
+        kind="full"
+        x={hero2X + titleHoldXShift}
+        y={hero2Y}
+        width={470}
+        seed={102}
+        opacity={bgSchoolOp * 0.92}
+      />
+      <Stickleback
+        kind="full"
+        x={small2X}
+        y={small2Y}
+        width={255}
+        seed={103}
+        opacity={bgSchoolOp * 0.78 * fadeIn(frame, Math.round(fps * 2.5), 18)}
+      />
+
+      {/* Focal hero fully plated stickleback (high-res cut_1.png for razor-sharp close-up) */}
+      <Stickleback
+        kind="full"
+        x={heroX}
+        y={heroY}
+        width={640}
+        seed={104}
+        highRes
+        bobScale={0.55}
+        plateLightProgress={plateLight}
+      />
+
+      {/* Low-plated stickleback joining cleanly below/beside (generous gap from silver pelvic fin) */}
+      <Stickleback
+        kind="low"
+        x={lowX}
+        y={lowY}
+        width={560}
+        seed={105}
+        highRes
+        bobScale={0.6}
+        opacity={fadeIn(frame, spreadCue - 12, 20)}
+      />
+    </LakeWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s02: Real lake gene-copy strip (100 dots: 48 olive in 1992 -> 96 in 2010)
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const lowPlateKeyCue = at("low plate version", { offsetSec: -0.15 });
+  const year1992Cue = at("1992", { offsetSec: -0.25 });
+  const c48Cue = at("48", { offsetSec: -0.55 });
+  const year2010Cue = at("2010", { offsetSec: -0.25 });
+  const c96Cue = at("96", { offsetSec: -0.75 });
+
+  // Strip enters smoothly right after s01 dissolves in.
+  const stripEnter = fadeIn(frame, 4, 18);
+  const lowKeyOp = fadeIn(frame, lowPlateKeyCue, 12);
+
+  // Quiet background fish gliding underneath the strip (never overlapping dots/captions/key).
+  const bgFish1X = lerp(280, 1480, frame / (fps * 11));
+  const bgFish2X = lerp(1120, 1780, frame / (fps * 13));
+  const bgFish3X = lerp(-80, 820, frame / (fps * 12));
+
+  // Compute each dot's state explicitly so displayed numbers always match drawn dots.
+  const dotStates: boolean[] = [];
+  const dotScales: number[] = [];
+  const totalDots = 100;
+
+  const c48Start = Math.max(year1992Cue + 12, c48Cue - 18);
+  const c48Dur = 34;
+  const c48Done = c48Start + c48Dur;
+
+  const c96Start = year2010Cue;
+  const c96Dur = 40;
+  const c96Done = c96Start + c96Dur;
+  // Ensure 96 finishes before "96" ends (c96Cue is ~252, word "96" is 275-290).
+  void c96Cue;
+
+  for (let i = 0; i < totalDots; i++) {
+    if (i < 48) {
+      const start = c48Start + (i / 47) * c48Dur;
+      const isOn = frame >= start;
+      dotStates.push(isOn);
+      const flipT = progress(frame, start, 8);
+      dotScales.push(1 + Math.sin(flipT * Math.PI) * 0.16);
+    } else if (i < 96) {
+      const start = c96Start + ((i - 48) / 47) * c96Dur;
+      const isOn = frame >= start;
+      dotStates.push(isOn);
+      const flipT = progress(frame, start, 7);
+      dotScales.push(1 + Math.sin(flipT * Math.PI) * 0.16);
+    } else {
+      dotStates.push(false);
+      dotScales.push(1);
+    }
+  }
+
+  const oliveCount = dotStates.filter(Boolean).length;
+
+  // Never show a false count or mismatched year while dots are flipping.
+  const year1992Op =
+    fadeIn(frame, year1992Cue, 12) * fadeOut(frame, c96Start - 10, 10);
+  const count48Op =
+    frame >= c48Done ? fadeIn(frame, c48Done, 10) * fadeOut(frame, c96Start - 10, 10) : 0;
+  const both2010Op = frame >= c96Done ? fadeIn(frame, c96Done, 10) : 0;
+
+  if (count48Op > 0.01) {
+    assertCount("s02 1992 olive dots", oliveCount, 48);
+  }
+  if (both2010Op > 0.01) {
+    assertCount("s02 2010 olive dots", oliveCount, 96);
+  }
+
+  const show2010 = frame >= c96Done;
+  const yearLabel = show2010 ? "2010" : "1992";
+  const yearOpacity = show2010 ? both2010Op : year1992Op;
+  const countOpacity = show2010 ? both2010Op : count48Op;
+  const countText = show2010 ? "96 of 100" : "48 of 100";
+  const sourceOpacity = fadeIn(frame, 18, 22);
+
+  return (
+    <LakeWorld
+      darken={0.34}
+      camScale={1.0}
+      overlay={
+        <GeneCopyDotStrip
+          dotStates={dotStates}
+          dotScales={dotScales}
+          stripOpacity={stripEnter}
+          yearText={yearLabel}
+          yearOpacity={yearOpacity}
+          countText={countText}
+          countOpacity={countOpacity}
+          sourceOpacity={sourceOpacity}
+          lowKeyOpacity={lowKeyOp}
+          fullKeyOpacity={1}
+        />
+      }
+    >
+      {/* Quiet background sticklebacks swimming far below the strip */}
+      <Stickleback kind="full" x={bgFish1X} y={825} width={220} seed={201} opacity={0.55} />
+      <Stickleback kind="low" x={bgFish2X} y={870} width={210} seed={202} opacity={0.55} />
+      <Stickleback kind="low" x={bgFish3X} y={785} width={185} seed={203} opacity={0.45} />
+    </LakeWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03: 12 made-up fish settle into 2 x 3 groups (6 full, 6 low) + ShareBar Half
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const madeUpCue = at("made-up", { offsetSec: -0.1 });
+  const fullCue = at("fully plated", { offsetSec: -0.3 });
+  const lowCue = at("low plated", { offsetSec: -0.3 });
+  const fewPlatesCue = at("just a few plates", { offsetSec: -0.45 });
+  const halfCue = at("half and half", { offsetSec: -0.5 });
+
+  const fullPts = LAYOUT.s03.full;
+  const lowPts = LAYOUT.s03.low;
+  assertCount("s03 full fish", fullPts.length, 6);
+  assertCount("s03 low fish", lowPts.length, 6);
+
+  // Seamless overlap out of s02's 100-dot strip (zero empty water between dots and 12 fish).
+  const s02ExitOp = fadeOut(frame, 0, 11);
+  const s02Dots = Array.from({ length: 100 }, (_, i) => i < 96);
+  const darkenVal = lerp(0.34, 0.1, easeInOutCubic(progress(frame, 0, 28)));
+
+  // Keep camera fixed at 1.0x so all 12 fish and both headings remain in frame.
+  // Enlarge one low-plated fish (middle-left, index 2) in place on "just a few plates".
+  const enlargeIn = easeInOutCubic(progress(frame, fewPlatesCue - 10, 24));
+  const enlargeOut = easeInOutCubic(progress(frame, halfCue - 10, 24));
+  const enlargeK = enlargeIn * (1 - enlargeOut);
+
+  const plateRingOp =
+    fadeIn(frame, fewPlatesCue, 12) * fadeOut(frame, halfCue + 10, 18);
+
+  const fullLabelOp = fadeIn(frame, fullCue, 16);
+  const lowLabelOp = fadeIn(frame, lowCue, 16);
+  const barOp = fadeIn(frame, halfCue, 16);
+  const tagOp = fadeIn(frame, madeUpCue, 16);
+
+  return (
+    <LakeWorld
+      camX={960}
+      camY={540}
+      camScale={1.0}
+      darken={darkenVal}
+      overlay={
+        <>
+          {/* Outgoing s02 dot strip fading smoothly as the 12 fish glide in */}
+          <GeneCopyDotStrip
+            dotStates={s02Dots}
+            stripOpacity={s02ExitOp}
+            yearText="2010"
+            yearOpacity={1}
+            countText="96 of 100"
+            countOpacity={1}
+            sourceOpacity={1}
+          />
+
+          <CornerTag text="Made-up numbers" opacity={tagOp} />
+
+          {/* Left group header (always full opacity, never clipped) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 240,
+              width: 540,
+              top: 158,
+              textAlign: "center",
+              opacity: fullLabelOp,
+              fontFamily: FONT_STACK,
+              fontSize: 44,
+              fontWeight: 700,
+              color: PALETTE.full,
+              textShadow: "0 3px 12px rgba(3, 14, 19, 0.9)",
+            }}
+          >
+            Fully plated &nbsp;
+            <span style={{ fontSize: 54, fontWeight: 800, color: PALETTE.ink }}>6</span>
+          </div>
+
+          {/* Right group header (always full opacity, never clipped) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1140,
+              width: 540,
+              top: 158,
+              textAlign: "center",
+              opacity: lowLabelOp,
+              fontFamily: FONT_STACK,
+              fontSize: 44,
+              fontWeight: 700,
+              color: PALETTE.low,
+              textShadow: "0 3px 12px rgba(3, 14, 19, 0.9)",
+            }}
+          >
+            Low-plated &nbsp;
+            <span style={{ fontSize: 54, fontWeight: 800, color: PALETTE.ink }}>6</span>
+          </div>
+
+          {/* Share bar slides in on "half and half" */}
+          <ShareBar
+            fullCount={6}
+            lowCount={6}
+            label="Half"
+            opacity={barOp}
+            y={954}
+          />
+        </>
+      }
+    >
+      {/* Subtle central hairline divider */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 959,
+          top: 260,
+          width: 2,
+          height: 530,
+          backgroundColor: PALETTE.lineSoft,
+          opacity: fadeIn(frame, Math.round(fps * 1.4), 24),
+        }}
+      />
+
+      {/* Six fully plated fish swim in from left (inner col leads so same-row fish never cross) */}
+      {fullPts.map((pt, i) => {
+        const isInner = i % 2 === 1;
+        const row = Math.floor(i / 2);
+        const start = (isInner ? 0 : 18) + row * 2;
+        const enterT = easeOutCubic(progress(frame, start, Math.round(fps * (isInner ? 1.8 : 1.5))));
+        const startX = isInner ? -110 : -180;
+        return (
+          <Stickleback
+            key={`f-${i}`}
+            kind="full"
+            x={lerp(startX, pt.x, enterT)}
+            y={pt.y}
+            width={LAYOUT.s03.w}
+            seed={300 + i}
+          />
+        );
+      })}
+
+      {/* Six low-plated fish fade up while gliding forward to the right (they face right, so they never swim backward) */}
+      {lowPts.map((pt, i) => {
+        const isInner = i % 2 === 0;
+        const row = Math.floor(i / 2);
+        const start = 12 + (isInner ? 0 : 14) + row * 2;
+        const enterT = easeOutCubic(progress(frame, start, Math.round(fps * (isInner ? 1.8 : 1.5))));
+        const startX = pt.x - 130;
+        const appear = fadeIn(frame, start, 16);
+        const isEnlarged = i === 2;
+        // Gently nudge neighbors outward when fish 2 enlarges in place so zero fish overlap.
+        const nudgeX = (i === 1 || i === 3 || i === 5 ? 46 : 0) * enlargeK;
+        const nudgeY = (i === 0 ? -24 : i === 4 ? 24 : 0) * enlargeK;
+        const w = isEnlarged ? lerp(LAYOUT.s03.w, 385, enlargeK) : LAYOUT.s03.w;
+        const op = appear * (isEnlarged ? 1 : lerp(1, 0.78, enlargeK));
+        return (
+          <Stickleback
+            key={`l-${i}`}
+            kind="low"
+            x={lerp(startX, pt.x, enterT) + nudgeX}
+            y={pt.y + nudgeY}
+            width={w}
+            seed={320 + i}
+            highRes={isEnlarged && enlargeK > 0.08}
+            opacity={op}
+            plateRingOpacity={isEnlarged ? plateRingOp : 0}
+          />
+        );
+      })}
+    </LakeWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04: Reproduction rule — large left parent -> 1 dashed young, right -> 2
+// Held steady across end of s04 into first 1.6 s of s05 so both rules stay up.
+// ---------------------------------------------------------------------------
+const S04_HERO_FULL_IDX = 3; // mid-inner left (680, 520) -> glides to (510, 470)
+const S04_HERO_LOW_IDX = 2; // mid-inner right (1240, 520) -> glides to (1410, 470)
+const S04_HERO_W = 380;
+const S04_HERO_LEFT: Point = { x: 510, y: 470 };
+const S04_HERO_RIGHT: Point = { x: 1410, y: 470 };
+const S04_YOUNG_W = 165;
+const S04_YOUNG_Y = 618;
+const S04_LABEL_TOP = 672;
+
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fullHeroCue = at("Each fully plated", { offsetSec: -0.35 });
+  const oneCue = at("leaves one young that survives", { offsetSec: -0.15 });
+  const lowHeroCue = at("Each low plated", { offsetSec: -0.2 });
+  const twoCue = at("leaves two", { offsetSec: -0.15 });
+
+  const fullPts = LAYOUT.s03.full;
+  const lowPts = LAYOUT.s03.low;
+  assertCount("s04 full fish", fullPts.length, 6);
+  assertCount("s04 low fish", lowPts.length, 6);
+
+  const stageK = easeInOutCubic(progress(frame, fullHeroCue, 24));
+  const oneOutlineOp = fadeIn(frame, oneCue, 14);
+  const lowHeroBright = fadeIn(frame, lowHeroCue, 14);
+  const twoOutlineOp = fadeIn(frame, twoCue, 14);
+
+  return (
+    <LakeWorld
+      camX={960}
+      camY={540}
+      camScale={1.0}
+      darken={0.1}
+      overlay={
+        <>
+          <CornerTag text="Made-up numbers" />
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 240,
+              width: 540,
+              top: 158,
+              textAlign: "center",
+              fontFamily: FONT_STACK,
+              fontSize: 44,
+              fontWeight: 700,
+              color: PALETTE.full,
+              textShadow: "0 3px 12px rgba(3, 14, 19, 0.9)",
+            }}
+          >
+            Fully plated &nbsp;
+            <span style={{ fontSize: 54, fontWeight: 800, color: PALETTE.ink }}>6</span>
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1140,
+              width: 540,
+              top: 158,
+              textAlign: "center",
+              fontFamily: FONT_STACK,
+              fontSize: 44,
+              fontWeight: 700,
+              color: PALETTE.low,
+              textShadow: "0 3px 12px rgba(3, 14, 19, 0.9)",
+            }}
+          >
+            Low-plated &nbsp;
+            <span style={{ fontSize: 54, fontWeight: 800, color: PALETTE.ink }}>6</span>
+          </div>
+
+          {/* Labels under the dashed young, completely clear of all fish & divider */}
+          {oneOutlineOp > 0.02 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: S04_HERO_LEFT.x - 130,
+                width: 260,
+                top: S04_LABEL_TOP,
+                textAlign: "center",
+                opacity: oneOutlineOp,
+                fontFamily: FONT_STACK,
+                fontSize: 44,
+                fontWeight: 700,
+                color: PALETTE.full,
+                textShadow: "0 3px 12px rgba(3, 14, 19, 0.92)",
+              }}
+            >
+              1 young
+            </div>
+          ) : null}
+
+          {twoOutlineOp > 0.02 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: S04_HERO_RIGHT.x - 130,
+                width: 260,
+                top: S04_LABEL_TOP,
+                textAlign: "center",
+                opacity: twoOutlineOp,
+                fontFamily: FONT_STACK,
+                fontSize: 44,
+                fontWeight: 700,
+                color: PALETTE.low,
+                textShadow: "0 3px 12px rgba(3, 14, 19, 0.92)",
+              }}
+            >
+              2 young
+            </div>
+          ) : null}
+
+          <ShareBar
+            fullCount={6}
+            lowCount={6}
+            label="Half"
+            opacity={fadeOut(frame, 0, 10)}
+            y={954}
+          />
+          <ShareBar
+            fullCount={6}
+            lowCount={6}
+            label="Parents: half"
+            opacity={fadeIn(frame, 0, 10)}
+            y={954}
+          />
+        </>
+      }
+    >
+      {/* Subtle central hairline divider fades completely out during spotlight */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 959,
+          top: 260,
+          width: 2,
+          height: 530,
+          backgroundColor: PALETTE.lineSoft,
+          opacity: 1 - stageK,
+        }}
+      />
+
+      {/* Fully plated parents (non-heroes dim strongly to 0.12) */}
+      {fullPts.map((pt, i) => {
+        const isHero = i === S04_HERO_FULL_IDX;
+        return (
+          <Stickleback
+            key={`f-${i}`}
+            kind="full"
+            x={isHero ? lerp(pt.x, S04_HERO_LEFT.x, stageK) : pt.x}
+            y={isHero ? lerp(pt.y, S04_HERO_LEFT.y, stageK) : pt.y}
+            width={isHero ? lerp(LAYOUT.s03.w, S04_HERO_W, stageK) : LAYOUT.s03.w}
+            seed={300 + i}
+            opacity={isHero ? 1 : lerp(1, 0.07, stageK)}
+          />
+        );
+      })}
+
+      {/* ONE small dashed young under left parent */}
+      <FishOutline
+        kind="full"
+        x={S04_HERO_LEFT.x}
+        y={S04_YOUNG_Y}
+        width={S04_YOUNG_W}
+        seed={401}
+        opacity={oneOutlineOp}
+      />
+
+      {/* Low-plated parents (hero stays dim until its own words!) */}
+      {lowPts.map((pt, i) => {
+        const isHero = i === S04_HERO_LOW_IDX;
+        const lowHeroOp = Math.max(lerp(1, 0.14, stageK), lowHeroBright);
+        return (
+          <Stickleback
+            key={`l-${i}`}
+            kind="low"
+            x={isHero ? lerp(pt.x, S04_HERO_RIGHT.x, stageK) : pt.x}
+            y={isHero ? lerp(pt.y, S04_HERO_RIGHT.y, stageK) : pt.y}
+            width={isHero ? lerp(LAYOUT.s03.w, S04_HERO_W, stageK) : LAYOUT.s03.w}
+            seed={320 + i}
+            opacity={isHero ? lowHeroOp : lerp(1, 0.07, stageK)}
+          />
+        );
+      })}
+
+      {/* TWO small dashed young side-by-side under right parent */}
+      <FishOutline
+        kind="low"
+        x={S04_HERO_RIGHT.x - 105}
+        y={S04_YOUNG_Y}
+        width={S04_YOUNG_W}
+        seed={402}
+        opacity={twoOutlineOp}
+      />
+      <FishOutline
+        kind="low"
+        x={S04_HERO_RIGHT.x + 105}
+        y={S04_YOUNG_Y}
+        width={S04_YOUNG_W}
+        seed={403}
+        opacity={twoOutlineOp}
+      />
+    </LakeWorld>
+  );
+};
+
+// Shared prediction choices row used identically in s05 and s06_hold.
+const PredictionChoices: React.FC<{ opacities: [number, number, number] }> = ({
+  opacities,
+}) => {
+  const labels = ["Still half", "Two out of three", "All of them"];
+  const centers = [480, 960, 1440];
+  return (
+    <>
+      {labels.map((lbl, idx) =>
+        opacities[idx] > 0.01 ? (
+          <div
+            key={lbl}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: centers[idx] - 180,
+              width: 360,
+              top: 840,
+              height: 76,
+              opacity: opacities[idx],
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 16,
+              backgroundColor: "rgba(9, 30, 38, 0.72)",
+              border: "2.5px solid rgba(244, 247, 251, 0.65)",
+              fontFamily: FONT_STACK,
+              fontSize: 40,
+              fontWeight: 700,
+              color: PALETTE.ink,
+              boxSizing: "border-box",
+              textShadow: "0 2px 8px rgba(3, 14, 19, 0.6)",
+            }}
+          >
+            {lbl}
+          </div>
+        ) : null
+      )}
+    </>
+  );
+};
+
+// Shared group headings with the small reproduction rule beside each heading (s05 & s06_hold).
+const ParentRuleHeadings: React.FC<{ ruleOpacity: number; top?: number }> = ({
+  ruleOpacity,
+  top = 138,
+}) => (
+  <>
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: 110,
+        width: 800,
+        top,
+        textAlign: "center",
+        fontFamily: FONT_STACK,
+        fontSize: 42,
+        fontWeight: 700,
+        color: PALETTE.full,
+        textShadow: "0 3px 12px rgba(3, 14, 19, 0.9)",
+        whiteSpace: "nowrap",
+      }}
+    >
+      Fully plated &nbsp;
+      <span style={{ fontSize: 52, fontWeight: 800, color: PALETTE.ink }}>6</span>
+      {ruleOpacity > 0.01 ? (
+        <span
+          style={{
+            marginLeft: 18,
+            fontSize: 38,
+            fontWeight: 600,
+            color: PALETTE.inkMuted,
+            opacity: ruleOpacity,
+          }}
+        >
+          · 1 young each
+        </span>
+      ) : null}
+    </div>
+
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: 1010,
+        width: 800,
+        top,
+        textAlign: "center",
+        fontFamily: FONT_STACK,
+        fontSize: 42,
+        fontWeight: 700,
+        color: PALETTE.low,
+        textShadow: "0 3px 12px rgba(3, 14, 19, 0.9)",
+        whiteSpace: "nowrap",
+      }}
+    >
+      Low-plated &nbsp;
+      <span style={{ fontSize: 52, fontWeight: 800, color: PALETTE.ink }}>6</span>
+      {ruleOpacity > 0.01 ? (
+        <span
+          style={{
+            marginLeft: 18,
+            fontSize: 38,
+            fontWeight: 600,
+            color: PALETTE.inkMuted,
+            opacity: ruleOpacity,
+          }}
+        >
+          · 2 young each
+        </span>
+      ) : null}
+    </div>
+  </>
+);
+
+// ---------------------------------------------------------------------------
+// s05: Holds s04's two rules steady for 1.6 s more (> 2.2 s after "leaves two"),
+// then smoothly restores 12 parents with small rule labels & 3 equal choices.
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const c1Cue = at("Still half", { offsetSec: -0.1 });
+  const c2Cue = at("two out of three", { offsetSec: -0.1 });
+  const c3Cue = at("all of them", { offsetSec: -0.1 });
+
+  // Hold exact s04 spotlight from frame 0..48 (1.6 s), then close cleanly over frames 48..76.
+  const spotlightK = 1 - easeInOutCubic(progress(frame, 48, 28));
+  const outlineOp = fadeOut(frame, 44, 16);
+  const ruleLabelOp = fadeIn(frame, 60, 16);
+
+  // Lift the 12 fish slightly up after spotlight closes so the 3 choices sit cleanly above ShareBar.
+  const liftT = easeInOutCubic(progress(frame, 52, 28));
+  const liftY = -28 * liftT;
+  const headerTop = lerp(158, 138, liftT);
+
+  const o1 = fadeIn(frame, c1Cue, 12);
+  const o2 = fadeIn(frame, c2Cue, 12);
+  const o3 = fadeIn(frame, c3Cue, 12);
+
+  return (
+    <LakeWorld
+      darken={0.1}
+      overlay={
+        <>
+          <CornerTag text="Made-up numbers" />
+
+          <ParentRuleHeadings ruleOpacity={ruleLabelOp} top={headerTop} />
+
+          {/* Outgoing s04 rule labels held still for 1.6 s */}
+          {outlineOp > 0.02 ? (
+            <>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: S04_HERO_LEFT.x - 130,
+                  width: 260,
+                  top: S04_LABEL_TOP,
+                  textAlign: "center",
+                  opacity: outlineOp,
+                  fontFamily: FONT_STACK,
+                  fontSize: 44,
+                  fontWeight: 700,
+                  color: PALETTE.full,
+                  textShadow: "0 3px 12px rgba(3, 14, 19, 0.92)",
+                }}
+              >
+                1 young
+              </div>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: S04_HERO_RIGHT.x - 130,
+                  width: 260,
+                  top: S04_LABEL_TOP,
+                  textAlign: "center",
+                  opacity: outlineOp,
+                  fontFamily: FONT_STACK,
+                  fontSize: 44,
+                  fontWeight: 700,
+                  color: PALETTE.low,
+                  textShadow: "0 3px 12px rgba(3, 14, 19, 0.92)",
+                }}
+              >
+                2 young
+              </div>
+            </>
+          ) : null}
+
+          <PredictionChoices opacities={[o1, o2, o3]} />
+          <ShareBar fullCount={6} lowCount={6} label="Parents: half" y={954} />
+        </>
+      }
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 959,
+          top: lerp(260, 230, liftT),
+          width: 2,
+          height: lerp(530, 525, liftT),
+          backgroundColor: PALETTE.lineSoft,
+          opacity: 1 - spotlightK,
+        }}
+      />
+      {LAYOUT.s03.full.map((pt, i) => {
+        const isHero = i === S04_HERO_FULL_IDX;
+        return (
+          <Stickleback
+            key={`f-${i}`}
+            kind="full"
+            x={isHero ? lerp(pt.x, S04_HERO_LEFT.x, spotlightK) : pt.x}
+            y={isHero ? lerp(pt.y + liftY, S04_HERO_LEFT.y, spotlightK) : pt.y + liftY}
+            width={isHero ? lerp(LAYOUT.s03.w, S04_HERO_W, spotlightK) : LAYOUT.s03.w}
+            seed={300 + i}
+            opacity={isHero ? 1 : lerp(1, 0.07, spotlightK)}
+          />
+        );
+      })}
+      <FishOutline
+        kind="full"
+        x={S04_HERO_LEFT.x}
+        y={S04_YOUNG_Y}
+        width={S04_YOUNG_W}
+        seed={401}
+        opacity={outlineOp}
+      />
+      {LAYOUT.s03.low.map((pt, i) => {
+        const isHero = i === S04_HERO_LOW_IDX;
+        return (
+          <Stickleback
+            key={`l-${i}`}
+            kind="low"
+            x={isHero ? lerp(pt.x, S04_HERO_RIGHT.x, spotlightK) : pt.x}
+            y={isHero ? lerp(pt.y + liftY, S04_HERO_RIGHT.y, spotlightK) : pt.y + liftY}
+            width={isHero ? lerp(LAYOUT.s03.w, S04_HERO_W, spotlightK) : LAYOUT.s03.w}
+            seed={320 + i}
+            opacity={isHero ? 1 : lerp(1, 0.07, spotlightK)}
+          />
+        );
+      })}
+      <FishOutline
+        kind="low"
+        x={S04_HERO_RIGHT.x - 105}
+        y={S04_YOUNG_Y}
+        width={S04_YOUNG_W}
+        seed={402}
+        opacity={outlineOp}
+      />
+      <FishOutline
+        kind="low"
+        x={S04_HERO_RIGHT.x + 105}
+        y={S04_YOUNG_Y}
+        width={S04_YOUNG_W}
+        seed={403}
+        opacity={outlineOp}
+      />
+    </LakeWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06_hold: Silent 5 s think hold with CountdownRing, idle swimming only
+// ---------------------------------------------------------------------------
+const s06_hold: React.FC = () => {
+  return (
+    <LakeWorld
+      darken={0.1}
+      overlay={
+        <>
+          <CornerTag text="Made-up numbers" />
+          <ParentRuleHeadings ruleOpacity={1} top={138} />
+          <PredictionChoices opacities={[1, 1, 1]} />
+          <CountdownRing
+            durationSec={5}
+            startFrame={0}
+            x={1726}
+            y={840}
+            size={76}
+            strokeWidth={6}
+            color={PALETTE.ink}
+          />
+          <ShareBar fullCount={6} lowCount={6} label="Parents: half" y={954} />
+        </>
+      }
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 959,
+          top: 230,
+          width: 2,
+          height: 525,
+          backgroundColor: PALETTE.lineSoft,
+        }}
+      />
+      {LAYOUT.s03.full.map((pt, i) => (
+        <Stickleback
+          key={`f-${i}`}
+          kind="full"
+          x={pt.x}
+          y={pt.y - 28}
+          width={LAYOUT.s03.w}
+          seed={300 + i}
+        />
+      ))}
+      {LAYOUT.s03.low.map((pt, i) => (
+        <Stickleback
+          key={`l-${i}`}
+          kind="low"
+          x={pt.x}
+          y={pt.y - 28}
+          width={LAYOUT.s03.w}
+          seed={320 + i}
+        />
+      ))}
+    </LakeWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07: 6 plated -> 6 young; 6 low -> 12 young; parents fade; 18 fish (6 + 12)
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fullYoungCue = at("leave 6 young", { offsetSec: -0.55 });
+  const lowYoungCue = at("leave 12", { offsetSec: -0.6 });
+  const total18Cue = at("18 fish", { offsetSec: -0.3 });
+  const shareCue = at("2 out of 3", { offsetSec: -0.2 });
+
+  const choicesOp = fadeOut(frame, 0, 12);
+  const prevHeadingsOp = fadeOut(frame, 0, 10);
+
+  // Parents fade out smoothly as young take over and grow to adult size.
+  const parentFadeOut = fadeOut(frame, total18Cue - 18, 28);
+  const settleT = easeInOutCubic(progress(frame, total18Cue - 12, 48));
+
+  const pFull = LAYOUT.s03.full;
+  const pLow = LAYOUT.s03.low;
+  const targetFull = LAYOUT.s07.full;
+  const targetLow = LAYOUT.s07.low;
+
+  assertCount("s07 full young", targetFull.length, 6);
+  assertCount("s07 low young", targetLow.length, 12);
+  assertCount("s07 total young", targetFull.length + targetLow.length, 18);
+
+  const countsOp = fadeIn(frame, total18Cue - 6, 16);
+  const newBarOp = fadeIn(frame, shareCue, 14);
+
+  return (
+    <LakeWorld
+      darken={0.1}
+      overlay={
+        <>
+          <CornerTag text="Made-up numbers" />
+
+          {prevHeadingsOp > 0.01 ? (
+            <div style={{ opacity: prevHeadingsOp }}>
+              <ParentRuleHeadings ruleOpacity={1} top={138} />
+            </div>
+          ) : null}
+
+          <PredictionChoices opacities={[choicesOp, choicesOp, choicesOp]} />
+
+          {/* Counts & total centered cleanly over each block & divider */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 180,
+              width: 500,
+              top: 152,
+              textAlign: "center",
+              opacity: countsOp,
+              fontFamily: FONT_STACK,
+              fontSize: 44,
+              fontWeight: 700,
+              color: PALETTE.full,
+              textShadow: "0 3px 12px rgba(3, 14, 19, 0.9)",
+            }}
+          >
+            Fully plated &nbsp;
+            <span style={{ fontSize: 56, fontWeight: 800, color: PALETTE.ink }}>6</span>
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 675,
+              width: 300,
+              top: 156,
+              textAlign: "center",
+              opacity: countsOp,
+              fontFamily: FONT_STACK,
+              fontSize: 48,
+              fontWeight: 800,
+              color: PALETTE.ink,
+              textShadow: "0 3px 14px rgba(3, 14, 19, 0.9)",
+            }}
+          >
+            18 fish
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1095,
+              width: 500,
+              top: 152,
+              textAlign: "center",
+              opacity: countsOp,
+              fontFamily: FONT_STACK,
+              fontSize: 44,
+              fontWeight: 700,
+              color: PALETTE.low,
+              textShadow: "0 3px 12px rgba(3, 14, 19, 0.9)",
+            }}
+          >
+            Low-plated &nbsp;
+            <span style={{ fontSize: 56, fontWeight: 800, color: PALETTE.ink }}>12</span>
+          </div>
+
+          {/* Old parent bar fades out WITH the parents; new bar enters only on "2 out of 3". */}
+          <ShareBar
+            fullCount={6}
+            lowCount={6}
+            label="Parents: half"
+            opacity={parentFadeOut}
+            y={954}
+          />
+          <ShareBar
+            fullCount={6}
+            lowCount={12}
+            label="Two out of three"
+            opacity={newBarOp}
+            y={954}
+          />
+        </>
+      }
+    >
+      {/* Subtle central divider */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: lerp(959, 825, settleT),
+          top: 230,
+          width: 2,
+          height: 555,
+          backgroundColor: PALETTE.lineSoft,
+        }}
+      />
+
+      {/* Parents fading out */}
+      {parentFadeOut > 0.01 ? (
+        <>
+          {pFull.map((pt, i) => (
+            <Stickleback
+              key={`pf-${i}`}
+              kind="full"
+              x={pt.x}
+              y={pt.y - 28}
+              width={LAYOUT.s03.w}
+              seed={300 + i}
+              opacity={parentFadeOut}
+            />
+          ))}
+          {pLow.map((pt, i) => (
+            <Stickleback
+              key={`pl-${i}`}
+              kind="low"
+              x={pt.x}
+              y={pt.y - 28}
+              width={LAYOUT.s03.w}
+              seed={320 + i}
+              opacity={parentFadeOut}
+            />
+          ))}
+        </>
+      ) : null}
+
+      {/* 6 young swim out behind each plated parent (~45% size -> 190 px) */}
+      {targetFull.map((dest, i) => {
+        const parent = pFull[i];
+        const emergeT = easeOutCubic(progress(frame, fullYoungCue + i * 3, 24));
+        const emergedX = parent.x - 108;
+        const emergedY = parent.y - 28 + 56;
+        const x = lerp(lerp(parent.x, emergedX, emergeT), dest.x, settleT);
+        const y = lerp(lerp(parent.y - 28, emergedY, emergeT), dest.y, settleT);
+        const w = lerp(104, LAYOUT.s07.w, settleT);
+        const op = fadeIn(frame, fullYoungCue + i * 3, 10);
+        return (
+          <Stickleback
+            key={`yf-${i}`}
+            kind="full"
+            x={x}
+            y={y}
+            width={w}
+            seed={700 + i}
+            opacity={op}
+          />
+        );
+      })}
+
+      {/* 12 young swim out (2 per low-plated parent -> 190 px) */}
+      {targetLow.map((dest, i) => {
+        const pIdx = Math.floor(i / 2);
+        const sub = i % 2;
+        const parent = pLow[pIdx];
+        const emergeT = easeOutCubic(progress(frame, lowYoungCue + pIdx * 3 + sub * 2, 24));
+        const emergedX = parent.x - (sub === 0 ? 112 : 4);
+        const emergedY = parent.y - 28 + 60;
+        const x = lerp(lerp(parent.x, emergedX, emergeT), dest.x, settleT);
+        const y = lerp(lerp(parent.y - 28, emergedY, emergeT), dest.y, settleT);
+        const w = lerp(104, LAYOUT.s07.w, settleT);
+        const op = fadeIn(frame, lowYoungCue + pIdx * 3 + sub * 2, 10);
+        return (
+          <Stickleback
+            key={`yl-${i}`}
+            kind="low"
+            x={x}
+            y={y}
+            width={w}
+            seed={720 + i}
+            opacity={op}
+          />
+        );
+      })}
+    </LakeWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Shared 3-row generation comparison (used in s08 end & s09 opening fade-out)
+// Reuses LAYOUT.s11 geometry verbatim so s08 matches s11's row design.
+// ---------------------------------------------------------------------------
+const THREE_GEN_ROWS_META = [
+  { genIndex: 0 as const, full: 6, low: 6, barLabel: "Half", rowLabel: "Parents", labelTop: 142 },
+  { genIndex: 1 as const, full: 6, low: 12, barLabel: "Two out of three", rowLabel: "Young", labelTop: 392 },
+  { genIndex: 2 as const, full: 6, low: 24, barLabel: "Four out of five", rowLabel: "Their young", labelTop: 627 },
+] as const;
+
+const S08_G0 = getS11RowPoints(0);
+const S08_G1 = getS11RowPoints(1);
+const S08_G2 = getS11RowPoints(2);
+assertCount("s08 3-row gen0 full", S08_G0.full.length, 6);
+assertCount("s08 3-row gen0 low", S08_G0.low.length, 6);
+assertCount("s08 3-row gen1 full", S08_G1.full.length, 6);
+assertCount("s08 3-row gen1 low", S08_G1.low.length, 12);
+assertCount("s08 3-row gen2 full", S08_G2.full.length, 6);
+assertCount("s08 3-row gen2 low", S08_G2.low.length, 24);
+
+const S08_GEN_PTS = [S08_G0, S08_G1, S08_G2] as const;
+
+function silverBoxGeom(genIndex: 0 | 1 | 2): { x: number; y: number; w: number; h: number } {
+  const cy = LAYOUT.s11.rowCenterY[genIndex];
+  const halfSpan = genIndex === 2 ? LAYOUT.s11.rowPitchY : LAYOUT.s11.rowPitchY / 2;
+  const fh = fishHeight(LAYOUT.s11.w);
+  const top = cy - halfSpan - fh / 2 - 12;
+  const bot = cy + halfSpan + fh / 2 + 12;
+  return { x: 91, y: top, w: 362, h: bot - top };
+}
+
+function goldBoxGeom(genIndex: 0 | 1 | 2): { x: number; y: number; w: number; h: number } {
+  const cy = LAYOUT.s11.rowCenterY[genIndex];
+  const halfSpan = genIndex === 2 ? LAYOUT.s11.rowPitchY : LAYOUT.s11.rowPitchY / 2;
+  const fh = fishHeight(LAYOUT.s11.w);
+  const cols = genIndex === 0 ? 3 : genIndex === 1 ? 6 : 8;
+  const left = LAYOUT.s11.oliveX0 - LAYOUT.s11.w / 2 - 14;
+  const right = LAYOUT.s11.oliveX0 + (cols - 1) * LAYOUT.s11.pitchX + LAYOUT.s11.w / 2 + 14;
+  const top = cy - halfSpan - fh / 2 - 12;
+  const bot = cy + halfSpan + fh / 2 + 12;
+  return { x: left, y: top, w: right - left, h: bot - top };
+}
+
+interface ThreeGenOverlayProps {
+  rowOpacities: [number, number, number];
+  barOpacities: [number, number, number];
+  rowLabelOpacities: [number, number, number];
+  goldBarOpacities?: [number, number, number];
+  globalOpacity?: number;
+}
+
+const ThreeGenOverlay: React.FC<ThreeGenOverlayProps> = ({
+  rowOpacities,
+  barOpacities,
+  rowLabelOpacities,
+  goldBarOpacities = [1, 1, 1],
+  globalOpacity = 1,
+}) => {
+  if (globalOpacity <= 0.005) return null;
+  return (
+    <div style={{ opacity: globalOpacity }}>
+      {THREE_GEN_ROWS_META.map((meta, idx) => {
+        const cy = LAYOUT.s11.rowCenterY[meta.genIndex];
+        return (
+          <React.Fragment key={`tgo-${meta.genIndex}`}>
+            {rowLabelOpacities[idx] > 0.01 ? (
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 104,
+                  top: meta.labelTop,
+                  opacity: rowLabelOpacities[idx],
+                  fontFamily: FONT_STACK,
+                  fontSize: 38,
+                  fontWeight: 600,
+                  color: PALETTE.inkMuted,
+                  textShadow: "0 2px 10px rgba(3, 14, 19, 0.92)",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {meta.rowLabel}
+              </div>
+            ) : null}
+            <ShareBar
+              fullCount={meta.full}
+              lowCount={meta.low}
+              label={meta.barLabel}
+              labelPlacement="above"
+              x={1450}
+              y={cy - 44}
+              width={326}
+              height={28}
+              opacity={barOpacities[idx] * rowOpacities[idx] * goldBarOpacities[idx]}
+            />
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08: Run it once more — 6 and 24 (30 fish), bar -> four fifths,
+// then glide into 3-row generation comparison (matching s11 design)
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fullYoungCue = at("leave six young", { offsetSec: -0.35 });
+  const lowYoungCue = at("leave 24", { offsetSec: -0.4 });
+  const total30Cue = at("24 fish out of 30", { offsetSec: -0.25 });
+  const shareCue = at("four out of five", { offsetSec: -0.2 });
+  const lookBackCue = at("Look back", { offsetSec: -0.15 });
+  const noChangeCue = at("No fish changed its plates", { offsetSec: -0.15 });
+  const silverOutlineCue = at("fully plated group", { offsetSec: -0.25 });
+  const moreCue = at("simply left more young", { offsetSec: -0.95 });
+
+  const pFull = LAYOUT.s07.full;
+  const pLow = LAYOUT.s07.low;
+  const targetFull = LAYOUT.s08.full;
+  const targetLow = LAYOUT.s08.low;
+
+  assertCount("s08 full young", targetFull.length, 6);
+  assertCount("s08 low young", targetLow.length, 24);
+  assertCount("s08 total young", targetFull.length + targetLow.length, 30);
+
+  // Fade out previous s07 headings over ~10 frames at start of second round.
+  const prevHeadingsOp = fadeOut(frame, 0, 10);
+
+  const parentFadeOut = fadeOut(frame, total30Cue - 18, 26);
+  const settleT = easeInOutCubic(progress(frame, total30Cue - 14, 48));
+
+  // Transition into 3-row comparison on "Look back at all three generations".
+  const glideToBottom = easeInOutCubic(progress(frame, lookBackCue, 34));
+  const s08UiOut = fadeOut(frame, lookBackCue, 14);
+  const countsOp = fadeIn(frame, total30Cue - 6, 16) * s08UiOut;
+  const newBarOp = fadeIn(frame, shareCue, 14) * s08UiOut;
+
+  // Earlier rows appear smoothly above bottom row so nothing pops.
+  const r2BarIn = fadeIn(frame, lookBackCue + 16, 16);
+  const r1In = fadeIn(frame, lookBackCue + 20, 18);
+  const r0In = fadeIn(frame, lookBackCue + 32, 18);
+  const r2LabelIn = fadeIn(frame, lookBackCue + 22, 16);
+  const rowSlide0 = easeOutCubic(progress(frame, lookBackCue + 32, 20));
+  const rowSlide1 = easeOutCubic(progress(frame, lookBackCue + 20, 20));
+
+  // "No fish changed its plates" -> all three rows gently lit.
+  const noChangeT = progress(frame, noChangeCue, 54);
+  const noChangePulse = noChangeT > 0 && noChangeT < 1 ? Math.sin(noChangeT * Math.PI) : 0;
+
+  // "The fully plated group did not even shrink" -> 3 silver groups outlined, gold dims.
+  const silverIn0 = easeInOutCubic(progress(frame, silverOutlineCue, 18));
+  const silverIn1 = easeInOutCubic(progress(frame, silverOutlineCue + 8, 18));
+  const silverIn2 = easeInOutCubic(progress(frame, silverOutlineCue + 16, 18));
+  const silverFadeOut = fadeOut(frame, moreCue, 18);
+  const silverOutlineOps: [number, number, number] = [
+    silverIn0 * silverFadeOut,
+    silverIn1 * silverFadeOut,
+    silverIn2 * silverFadeOut,
+  ];
+
+  // Gold dimming begins with silver focus, then lifts one row after another: 6, 12, 24.
+  const goldDimPhase = easeInOutCubic(progress(frame, silverOutlineCue, 18));
+  const goldLit0 = easeInOutCubic(progress(frame, moreCue + 2, 16));
+  const goldLit1 = easeInOutCubic(progress(frame, moreCue + 22, 16));
+  const goldLit2 = easeInOutCubic(progress(frame, moreCue + 42, 16));
+  const goldLits: [number, number, number] = [goldLit0, goldLit1, goldLit2];
+  const goldBandsEndFade = fadeOut(frame, moreCue + 60, 18);
+
+  const goldRowOp = (idx: 0 | 1 | 2) =>
+    lerp(lerp(1, 0.26, goldDimPhase), 1, goldLits[idx]);
+  const goldBarOp = (idx: 0 | 1 | 2) =>
+    lerp(lerp(1, 0.36, goldDimPhase), 1, goldLits[idx]);
+  const goldBandOp = (idx: 0 | 1 | 2) => goldLits[idx] * 0.85 * goldBandsEndFade;
+
+  const dividerX = lerp(lerp(825, 760, settleT), 470, glideToBottom);
+  const dividerTop = lerp(230, 196, glideToBottom);
+  const dividerH = lerp(555, 650, glideToBottom);
+
+  const rowBrightness = 1 + noChangePulse * 0.2;
+
+  return (
+    <LakeWorld
+      darken={lerp(0.1, 0.14, glideToBottom)}
+      overlay={
+        <>
+          <CornerTag text="Made-up numbers" />
+
+          {/* Outgoing s07 headings fading over 10 frames */}
+          {prevHeadingsOp > 0.01 ? (
+            <div style={{ opacity: prevHeadingsOp }}>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 180,
+                  width: 500,
+                  top: 152,
+                  textAlign: "center",
+                  fontFamily: FONT_STACK,
+                  fontSize: 44,
+                  fontWeight: 700,
+                  color: PALETTE.full,
+                  textShadow: "0 3px 12px rgba(3, 14, 19, 0.9)",
+                }}
+              >
+                Fully plated &nbsp;
+                <span style={{ fontSize: 56, fontWeight: 800, color: PALETTE.ink }}>6</span>
+              </div>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 675,
+                  width: 300,
+                  top: 156,
+                  textAlign: "center",
+                  fontFamily: FONT_STACK,
+                  fontSize: 48,
+                  fontWeight: 800,
+                  color: PALETTE.ink,
+                  textShadow: "0 3px 14px rgba(3, 14, 19, 0.9)",
+                }}
+              >
+                18 fish
+              </div>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 1095,
+                  width: 500,
+                  top: 152,
+                  textAlign: "center",
+                  fontFamily: FONT_STACK,
+                  fontSize: 44,
+                  fontWeight: 700,
+                  color: PALETTE.low,
+                  textShadow: "0 3px 12px rgba(3, 14, 19, 0.9)",
+                }}
+              >
+                Low-plated &nbsp;
+                <span style={{ fontSize: 56, fontWeight: 800, color: PALETTE.ink }}>12</span>
+              </div>
+            </div>
+          ) : null}
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 112,
+              width: 500,
+              top: 152,
+              textAlign: "center",
+              opacity: countsOp,
+              fontFamily: FONT_STACK,
+              fontSize: 44,
+              fontWeight: 700,
+              color: PALETTE.full,
+              textShadow: "0 3px 12px rgba(3, 14, 19, 0.9)",
+            }}
+          >
+            Fully plated &nbsp;
+            <span style={{ fontSize: 56, fontWeight: 800, color: PALETTE.ink }}>6</span>
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 610,
+              width: 300,
+              top: 156,
+              textAlign: "center",
+              opacity: countsOp,
+              fontFamily: FONT_STACK,
+              fontSize: 48,
+              fontWeight: 800,
+              color: PALETTE.ink,
+              textShadow: "0 3px 14px rgba(3, 14, 19, 0.9)",
+            }}
+          >
+            30 fish
+          </div>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1060,
+              width: 500,
+              top: 152,
+              textAlign: "center",
+              opacity: countsOp,
+              fontFamily: FONT_STACK,
+              fontSize: 44,
+              fontWeight: 700,
+              color: PALETTE.low,
+              textShadow: "0 3px 12px rgba(3, 14, 19, 0.9)",
+            }}
+          >
+            Low-plated &nbsp;
+            <span style={{ fontSize: 56, fontWeight: 800, color: PALETTE.ink }}>24</span>
+          </div>
+
+          {/* Old bar fades out WITH the previous generation; labeled like round one. */}
+          <ShareBar
+            fullCount={6}
+            lowCount={12}
+            label="Parents: two out of three"
+            x={196}
+            width={980}
+            labelWidth={560}
+            opacity={parentFadeOut}
+            y={954}
+          />
+          <ShareBar
+            fullCount={6}
+            lowCount={24}
+            label="Four out of five"
+            opacity={newBarOp}
+            y={954}
+          />
+
+          {/* Three-row comparison labels & share bars */}
+          <ThreeGenOverlay
+            rowOpacities={[r0In, r1In, 1]}
+            barOpacities={[1, 1, r2BarIn]}
+            rowLabelOpacities={[r0In, r1In, r2LabelIn]}
+            goldBarOpacities={[goldBarOp(0), goldBarOp(1), goldBarOp(2)]}
+          />
+        </>
+      }
+    >
+      {/* Subtle central divider gliding smoothly to s11's divider x=470 */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: dividerX,
+          top: dividerTop,
+          width: 2,
+          height: dividerH,
+          backgroundColor: PALETTE.lineSoft,
+        }}
+      />
+
+      {/* Gentle full-row light bands on "No fish changed its plates" */}
+      {noChangePulse > 0.01 ? (
+        THREE_GEN_ROWS_META.map((meta) => {
+          const cy = LAYOUT.s11.rowCenterY[meta.genIndex];
+          const halfSpan = meta.genIndex === 2 ? LAYOUT.s11.rowPitchY : LAYOUT.s11.rowPitchY / 2;
+          const fh = fishHeight(LAYOUT.s11.w);
+          const top = cy - halfSpan - fh / 2 - 12;
+          const bot = cy + halfSpan + fh / 2 + 12;
+          return (
+            <div
+              key={`nc-${meta.genIndex}`}
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: 88,
+                top,
+                width: 1330,
+                height: bot - top,
+                borderRadius: 18,
+                backgroundColor: `rgba(244, 247, 251, ${(0.1 * noChangePulse).toFixed(3)})`,
+                border: `2px solid rgba(244, 247, 251, ${(0.32 * noChangePulse).toFixed(3)})`,
+              }}
+            />
+          );
+        })
+      ) : null}
+
+      {/* Outlines around each of the three silver groups of six on "did not even shrink" */}
+      {THREE_GEN_ROWS_META.map((meta, idx) => {
+        const op = silverOutlineOps[idx];
+        if (op <= 0.01) return null;
+        const box = silverBoxGeom(meta.genIndex);
+        return (
+          <div
+            key={`so-${meta.genIndex}`}
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: box.x,
+              top: box.y,
+              width: box.w,
+              height: box.h,
+              borderRadius: 16,
+              backgroundColor: "rgba(169, 199, 222, 0.12)",
+              border: `3px solid ${PALETTE.full}`,
+              opacity: op,
+            }}
+          />
+        );
+      })}
+
+      {/* Gold row highlight bands lighting one after another: 6, 12, 24 */}
+      {THREE_GEN_ROWS_META.map((meta, idx) => {
+        const op = goldBandOp(idx as 0 | 1 | 2);
+        if (op <= 0.01) return null;
+        const box = goldBoxGeom(meta.genIndex);
+        return (
+          <div
+            key={`go-${meta.genIndex}`}
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: box.x,
+              top: box.y,
+              width: box.w,
+              height: box.h,
+              borderRadius: 16,
+              backgroundColor: "rgba(215, 192, 74, 0.14)",
+              border: `2.5px solid ${PALETTE.low}`,
+              opacity: op,
+            }}
+          />
+        );
+      })}
+
+      {/* Previous generation (18 fish) fading out */}
+      {parentFadeOut > 0.01 ? (
+        <>
+          {pFull.map((pt, i) => (
+            <Stickleback
+              key={`pf-${i}`}
+              kind="full"
+              x={pt.x}
+              y={pt.y}
+              width={LAYOUT.s07.w}
+              seed={700 + i}
+              opacity={parentFadeOut}
+            />
+          ))}
+          {pLow.map((pt, i) => (
+            <Stickleback
+              key={`pl-${i}`}
+              kind="low"
+              x={pt.x}
+              y={pt.y}
+              width={LAYOUT.s07.w}
+              seed={720 + i}
+              opacity={parentFadeOut}
+            />
+          ))}
+        </>
+      ) : null}
+
+      {/* Earlier rows (0: 6+6, 1: 6+12) appearing smoothly above the bottom row */}
+      {r0In > 0.01 ? (
+        <>
+          {S08_G0.full.map((pt, i) => (
+            <Stickleback
+              key={`r0-f-${i}`}
+              kind="full"
+              x={lerp(pt.x - 40, pt.x, rowSlide0)}
+              y={pt.y}
+              width={LAYOUT.s11.w}
+              seed={1100 + i}
+              opacity={r0In}
+              bobScale={0.35}
+              brightness={rowBrightness}
+            />
+          ))}
+          {S08_G0.low.map((pt, i) => (
+            <Stickleback
+              key={`r0-l-${i}`}
+              kind="low"
+              x={lerp(pt.x - 36, pt.x, rowSlide0)}
+              y={pt.y}
+              width={LAYOUT.s11.w}
+              seed={1200 + i}
+              opacity={r0In * goldRowOp(0)}
+              bobScale={0.35}
+              brightness={rowBrightness + goldLits[0] * 0.14 * goldBandsEndFade}
+            />
+          ))}
+        </>
+      ) : null}
+
+      {r1In > 0.01 ? (
+        <>
+          {S08_G1.full.map((pt, i) => (
+            <Stickleback
+              key={`r1-f-${i}`}
+              kind="full"
+              x={lerp(pt.x - 40, pt.x, rowSlide1)}
+              y={pt.y}
+              width={LAYOUT.s11.w}
+              seed={1150 + i}
+              opacity={r1In}
+              bobScale={0.35}
+              brightness={rowBrightness}
+            />
+          ))}
+          {S08_G1.low.map((pt, i) => (
+            <Stickleback
+              key={`r1-l-${i}`}
+              kind="low"
+              x={lerp(pt.x - 36, pt.x, rowSlide1)}
+              y={pt.y}
+              width={LAYOUT.s11.w}
+              seed={1250 + i}
+              opacity={r1In * goldRowOp(1)}
+              bobScale={0.35}
+              brightness={rowBrightness + goldLits[1] * 0.14 * goldBandsEndFade}
+            />
+          ))}
+        </>
+      ) : null}
+
+      {/* 6 fully plated young -> glide smoothly into bottom row (row 2) */}
+      {targetFull.map((dest, i) => {
+        const parent = pFull[i];
+        const emergeT = easeOutCubic(progress(frame, fullYoungCue + i * 3, 22));
+        const ex = parent.x - 86;
+        const ey = parent.y + 44;
+        const settledX = lerp(lerp(parent.x, ex, emergeT), dest.x, settleT);
+        const settledY = lerp(lerp(parent.y, ey, emergeT), dest.y, settleT);
+        const settledW = lerp(80, LAYOUT.s08.w, settleT);
+        const row2Pt = S08_G2.full[i];
+        const op = fadeIn(frame, fullYoungCue + i * 3, 10);
+        return (
+          <Stickleback
+            key={`yf-${i}`}
+            kind="full"
+            x={lerp(settledX, row2Pt.x, glideToBottom)}
+            y={lerp(settledY, row2Pt.y, glideToBottom)}
+            width={lerp(settledW, LAYOUT.s11.w, glideToBottom)}
+            seed={800 + i}
+            opacity={op}
+            bobScale={lerp(1, 0.35, glideToBottom)}
+            brightness={rowBrightness}
+          />
+        );
+      })}
+
+      {/* 24 low-plated young -> glide smoothly into bottom row (row 2) */}
+      {targetLow.map((dest, i) => {
+        const pIdx = Math.floor(i / 2);
+        const sub = i % 2;
+        const parent = pLow[pIdx];
+        const emergeT = easeOutCubic(progress(frame, lowYoungCue + pIdx * 2 + sub, 22));
+        const ex = parent.x - (sub === 0 ? 84 : 4);
+        const ey = parent.y + 42;
+        const settledX = lerp(lerp(parent.x, ex, emergeT), dest.x, settleT);
+        const settledY = lerp(lerp(parent.y, ey, emergeT), dest.y, settleT);
+        const settledW = lerp(74, LAYOUT.s08.w, settleT);
+        const row2Pt = S08_G2.low[i];
+        const op = fadeIn(frame, lowYoungCue + pIdx * 2 + sub, 10);
+        return (
+          <Stickleback
+            key={`yl-${i}`}
+            kind="low"
+            x={lerp(settledX, row2Pt.x, glideToBottom)}
+            y={lerp(settledY, row2Pt.y, glideToBottom)}
+            width={lerp(settledW, LAYOUT.s11.w, glideToBottom)}
+            seed={820 + i}
+            opacity={op * goldRowOp(2)}
+            bobScale={lerp(1, 0.35, glideToBottom)}
+            brightness={rowBrightness + goldLits[2] * 0.14 * goldBandsEndFade}
+          />
+        );
+      })}
+    </LakeWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 final state geometry shared with s10 opening fade-out
+// ---------------------------------------------------------------------------
+const S09_SALT_MOTHERS = LAYOUT.s09.saltMothers;
+const S09_FRESH_MOTHERS = LAYOUT.s09.freshMothers;
+const S09_SALT_YOUNG: Point[] = makeGrid(16, 8, LAYOUT.s09.leftCenterX, 538, 94, 56);
+const S09_FRESH_YOUNG_TOP: Point[] = makeGrid(16, 8, LAYOUT.s09.rightCenterX, 538, 94, 56);
+const S09_FRESH_YOUNG_BOT: Point[] = makeGrid(16, 8, LAYOUT.s09.rightCenterX, 662, 94, 56);
+const S09_FRESH_YOUNG: Point[] = [...S09_FRESH_YOUNG_TOP, ...S09_FRESH_YOUNG_BOT];
+const S09_BLOCK_W = 7 * 94 + LAYOUT.s09.youngW + 30;
+const S09_BLOCK_H = 56 + fishHeight(LAYOUT.s09.youngW) + 28;
+const S09_LEFT_BOX_X = LAYOUT.s09.leftCenterX - S09_BLOCK_W / 2;
+const S09_RIGHT_BOX_X = LAYOUT.s09.rightCenterX - S09_BLOCK_W / 2;
+const S09_TOP_BOX_Y = 538 - S09_BLOCK_H / 2;
+const S09_BOT_BOX_Y = 662 - S09_BLOCK_H / 2;
+
+// ---------------------------------------------------------------------------
+// s09: Real freshwater pond study — 10 mothers -> 16 vs 32 neutral surviving young
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const realFishCue = at("real fish", { offsetSec: -0.25 });
+  const twoCopiesCue = at("two copies", { offsetSec: -0.25 });
+  const pondCue = at("freshwater pond", { offsetSec: -0.25 });
+  const dnaMatchCue = at("used DNA to match", { offsetSec: -0.15 });
+  const forEvery10Cue = at("For every 10 mothers", { offsetSec: -0.15 });
+  // The marker shows which copies each mother carries, so the two headings arrive on those words
+  const salt10Cue = at("which copies", { offsetSec: -0.1 });
+  const young16Cue = at("about 16", { offsetSec: -0.5 });
+  const fresh10Cue = salt10Cue + 24;
+  const young32Cue = at("about 32", { offsetSec: -0.55 });
+  const twiceCue = at("twice as many", { offsetSec: -0.25 });
+
+  // Carry over exact end state of s08 (3-row comparison) until "real fish" so there is zero jump!
+  const s08ExitOp = fadeOut(frame, realFishCue, 20);
+
+  // Transition into the greener pond tint as the real fish arrives.
+  const pondT = easeInOutCubic(progress(frame, realFishCue - 4, Math.round(fps * 1.4)));
+
+  // Real focal fish enters on "real fish" (no empty gap!) and stays until mothers enter.
+  const realFishOp =
+    fadeIn(frame, realFishCue + 4, 18) * fadeOut(frame, pondCue - 6, 16);
+  // Two neutral pale gray-white DNA gene copies + neutral white leader labels beside the focal fish.
+  const dnaPairOp =
+    fadeIn(frame, twoCopiesCue - 6, 14) * fadeOut(frame, pondCue - 6, 16);
+
+  // Mothers layouts (2 x 5 each)
+  const saltMothers = S09_SALT_MOTHERS;
+  const freshMothers = S09_FRESH_MOTHERS;
+  const saltYoung = S09_SALT_YOUNG;
+  const freshYoung = S09_FRESH_YOUNG;
+
+  assertCount("s09 salt mothers", saltMothers.length, 10);
+  assertCount("s09 fresh mothers", freshMothers.length, 10);
+  assertCount("s09 salt young", saltYoung.length, 16);
+  assertCount("s09 fresh young", freshYoung.length, 32);
+
+  const mothersEnter = fadeIn(frame, pondCue - 6, 22);
+  const saltLabelOp = fadeIn(frame, salt10Cue - 6, 16);
+  const freshLabelOp = fadeIn(frame, fresh10Cue - 6, 16);
+
+  // Brief DNA match lines from neutral preview young up to mothers (gone before "For every ten mothers").
+  const matchLineOp =
+    fadeIn(frame, dnaMatchCue, 14) * fadeOut(frame, forEvery10Cue - 14, 14);
+
+  // Exact entrance stagger/duration constants so counts NEVER appear before the last young settles.
+  const STAGGER_16 = 2;
+  const DUR_16 = 22;
+  const saltLastSettled = young16Cue + (saltYoung.length - 1) * STAGGER_16 + DUR_16;
+  const STAGGER_32 = 1;
+  const DUR_32 = 20;
+  const freshLastSettled = young32Cue + (freshYoung.length - 1) * STAGGER_32 + DUR_32;
+
+  const saltCountOp = frame >= saltLastSettled ? fadeIn(frame, saltLastSettled, 12) : 0;
+  const freshCountOp = frame >= freshLastSettled ? fadeIn(frame, freshLastSettled, 12) : 0;
+
+  // "twice as many" — outline the 16 block, then duplicate that exact outline twice over the 32.
+  const box16Op = fadeIn(frame, twiceCue - 12, 12);
+  const box32SlideT = easeInOutCubic(progress(frame, twiceCue + 4, 22));
+  const box32Op = fadeIn(frame, twiceCue + 2, 10);
+
+  // Show "Average per ten mothers" ONLY when counted young begin on "For every ten mothers".
+  const tagOp = fadeIn(frame, forEvery10Cue, 16);
+
+  // Match-line sample links (4 pairs on left, 4 on right)
+  const sampleLinks = [
+    { m: saltMothers[5], y: saltYoung[1] },
+    { m: saltMothers[6], y: saltYoung[3] },
+    { m: saltMothers[7], y: saltYoung[4] },
+    { m: saltMothers[8], y: saltYoung[6] },
+    { m: freshMothers[5], y: freshYoung[1] },
+    { m: freshMothers[6], y: freshYoung[3] },
+    { m: freshMothers[7], y: freshYoung[4] },
+    { m: freshMothers[8], y: freshYoung[6] },
+  ];
+
+  // Exact bounding box wrapping a 16-young (2x8) block
+  const blockW = S09_BLOCK_W;
+  const blockH = S09_BLOCK_H;
+  const leftBoxX = S09_LEFT_BOX_X;
+  const rightBoxX = S09_RIGHT_BOX_X;
+  const topBoxY = S09_TOP_BOX_Y;
+  const botBoxY = S09_BOT_BOX_Y;
+
+  return (
+    <LakeWorld
+      pondAmount={pondT}
+      camY={540}
+      darken={0.14}
+      overlay={
+        <>
+          {/* Outgoing s08 3-row generation comparison held until "real fish" */}
+          {s08ExitOp > 0.01 ? (
+            <div style={{ opacity: s08ExitOp }}>
+              <CornerTag text="Made-up numbers" />
+              <ThreeGenOverlay
+                rowOpacities={[1, 1, 1]}
+                barOpacities={[1, 1, 1]}
+                rowLabelOpacities={[1, 1, 1]}
+              />
+            </div>
+          ) : null}
+
+          {/* Neutral leader lines & white labels for the two DNA gene copies beside the focal fish */}
+          {dnaPairOp > 0.01 ? (
+            <>
+              <svg
+                data-background="true"
+                width={1920}
+                height={1080}
+                style={{ position: "absolute", inset: 0, opacity: dnaPairOp, pointerEvents: "none" }}
+              >
+                <line x1={1088} y1={503} x2={1166} y2={460} stroke={PALETTE.ink} strokeWidth={3} />
+                <circle cx={1088} cy={503} r={5.5} fill={PALETTE.ink} />
+                <line x1={1088} y1={543} x2={1166} y2={586} stroke={PALETTE.ink} strokeWidth={3} />
+                <circle cx={1088} cy={543} r={5.5} fill={PALETTE.ink} />
+              </svg>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 1180,
+                  top: 432,
+                  opacity: dnaPairOp,
+                  fontFamily: FONT_STACK,
+                  fontSize: 40,
+                  fontWeight: 700,
+                  color: PALETTE.ink,
+                  textShadow: "0 3px 12px rgba(3, 14, 19, 0.95)",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                one copy from its mother
+              </div>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 1180,
+                  top: 560,
+                  opacity: dnaPairOp,
+                  fontFamily: FONT_STACK,
+                  fontSize: 40,
+                  fontWeight: 700,
+                  color: PALETTE.ink,
+                  textShadow: "0 3px 12px rgba(3, 14, 19, 0.95)",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                one copy from its father
+              </div>
+            </>
+          ) : null}
+
+          <CornerTag text="Average per ten mothers" opacity={tagOp} />
+
+          {/* Left label */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 115,
+              width: 800,
+              top: 164,
+              textAlign: "center",
+              opacity: saltLabelOp,
+              fontFamily: FONT_STACK,
+              fontSize: 42,
+              fontWeight: 700,
+              color: PALETTE.full,
+              textShadow: "0 3px 12px rgba(3, 14, 19, 0.92)",
+            }}
+          >
+            Two full-plate copies
+          </div>
+
+          {/* Right label */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1005,
+              width: 800,
+              top: 164,
+              textAlign: "center",
+              opacity: freshLabelOp,
+              fontFamily: FONT_STACK,
+              fontSize: 42,
+              fontWeight: 700,
+              color: PALETTE.low,
+              textShadow: "0 3px 12px rgba(3, 14, 19, 0.92)",
+            }}
+          >
+            Two low-plate copies
+          </div>
+
+          {/* Left count: appears strictly after 16th neutral young has settled */}
+          {saltCountOp > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: LAYOUT.s09.leftCenterX - 280,
+                width: 560,
+                top: 642,
+                textAlign: "center",
+                opacity: saltCountOp,
+                fontFamily: FONT_STACK,
+                fontSize: 44,
+                fontWeight: 700,
+                color: PALETTE.ink,
+                textShadow: "0 3px 14px rgba(3, 14, 19, 0.95)",
+              }}
+            >
+              <span style={{ fontSize: 54, fontWeight: 800 }}>16</span> young
+            </div>
+          ) : null}
+
+          {/* Right count: appears strictly after 32nd neutral young has settled */}
+          {freshCountOp > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: LAYOUT.s09.rightCenterX - 280,
+                width: 560,
+                top: 758,
+                textAlign: "center",
+                opacity: freshCountOp,
+                fontFamily: FONT_STACK,
+                fontSize: 44,
+                fontWeight: 700,
+                color: PALETTE.ink,
+                textShadow: "0 3px 14px rgba(3, 14, 19, 0.95)",
+              }}
+            >
+              <span style={{ fontSize: 54, fontWeight: 800 }}>32</span> young
+            </div>
+          ) : null}
+        </>
+      }
+    >
+      {/* Outgoing s08 3-row generation comparison fading smoothly as real fish enters */}
+      {s08ExitOp > 0.01 ? (
+        <>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 470,
+              top: 196,
+              width: 2,
+              height: 650,
+              backgroundColor: PALETTE.lineSoft,
+              opacity: s08ExitOp,
+            }}
+          />
+          {S08_GEN_PTS.map((pts, rIdx) => (
+            <React.Fragment key={`s08exit-r${rIdx}`}>
+              {pts.full.map((pt, i) => (
+                <Stickleback
+                  key={`s08exit-f-${rIdx}-${i}`}
+                  kind="full"
+                  x={pt.x}
+                  y={pt.y}
+                  width={LAYOUT.s11.w}
+                  seed={rIdx === 2 ? 800 + i : 1100 + rIdx * 50 + i}
+                  opacity={s08ExitOp}
+                  bobScale={0.35}
+                />
+              ))}
+              {pts.low.map((pt, i) => (
+                <Stickleback
+                  key={`s08exit-l-${rIdx}-${i}`}
+                  kind="low"
+                  x={pt.x}
+                  y={pt.y}
+                  width={LAYOUT.s11.w}
+                  seed={rIdx === 2 ? 820 + i : 1200 + rIdx * 50 + i}
+                  opacity={s08ExitOp}
+                  bobScale={0.35}
+                />
+              ))}
+            </React.Fragment>
+          ))}
+        </>
+      ) : null}
+
+      {/* Beat 1: single focal stickleback + 2 short DNA pieces */}
+      {realFishOp > 0.01 ? (
+        <Stickleback
+          kind="full"
+          x={640}
+          y={520}
+          width={440}
+          seed={901}
+          highRes
+          opacity={realFishOp}
+        />
+      ) : null}
+      {dnaPairOp > 0.01 ? <ShortDnaPair x={915} y={482} opacity={dnaPairOp} /> : null}
+
+      {/* Central faint divider (hidden while focal fish is on screen) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 959,
+          top: 235,
+          width: 2,
+          height: 550,
+          backgroundColor: PALETTE.lineSoft,
+          opacity: mothersEnter * (1 - realFishOp),
+        }}
+      />
+
+      {/* Thin DNA-match lines connecting neutral preview young up to mothers */}
+      {matchLineOp > 0.01 ? (
+        <>
+          <svg
+            data-background="true"
+            width={1920}
+            height={1080}
+            style={{ position: "absolute", inset: 0, opacity: matchLineOp }}
+          >
+            {sampleLinks.map((lnk, idx) => (
+              <g key={idx}>
+                <line
+                  x1={lnk.y.x}
+                  y1={lnk.y.y - 16}
+                  x2={lnk.m.x}
+                  y2={lnk.m.y + 24}
+                  stroke="rgba(226, 235, 242, 0.72)"
+                  strokeWidth={2.5}
+                  strokeDasharray="6 6"
+                />
+                <circle
+                  cx={lnk.y.x}
+                  cy={lnk.y.y - 16}
+                  r={4.5}
+                  fill="#cfd8df"
+                />
+              </g>
+            ))}
+          </svg>
+          {sampleLinks.map((lnk, idx) => (
+            <NeutralYoungFish
+              key={`preview-${idx}`}
+              x={lnk.y.x}
+              y={lnk.y.y}
+              width={LAYOUT.s09.youngW}
+              seed={940 + idx}
+              opacity={matchLineOp * 0.9}
+              bobScale={0.3}
+            />
+          ))}
+        </>
+      ) : null}
+
+      {/* 10 saltwater-copy mothers */}
+      {saltMothers.map((pt, i) => (
+        <Stickleback
+          key={`sm-${i}`}
+          kind="full"
+          x={pt.x}
+          y={pt.y}
+          width={LAYOUT.s09.motherW}
+          seed={910 + i}
+          opacity={mothersEnter}
+        />
+      ))}
+
+      {/* 10 low-plate-copy mothers */}
+      {freshMothers.map((pt, i) => (
+        <Stickleback
+          key={`fm-${i}`}
+          kind="low"
+          x={pt.x}
+          y={pt.y}
+          width={LAYOUT.s09.motherW}
+          seed={930 + i}
+          opacity={mothersEnter}
+        />
+      ))}
+
+      {/* 16 neutral surviving young swimming in under saltwater mothers */}
+      {saltYoung.map((dest, i) => {
+        const enterT = easeOutCubic(progress(frame, young16Cue + i * STAGGER_16, DUR_16));
+        return (
+          <NeutralYoungFish
+            key={`sy-${i}`}
+            x={lerp(dest.x - 40, dest.x, enterT)}
+            y={lerp(dest.y + 160, dest.y, enterT)}
+            width={LAYOUT.s09.youngW}
+            seed={950 + i}
+            opacity={fadeIn(frame, young16Cue + i * STAGGER_16, 10)}
+            bobScale={0.45}
+          />
+        );
+      })}
+
+      {/* 32 neutral surviving young swimming in under low-plate mothers */}
+      {freshYoung.map((dest, i) => {
+        const enterT = easeOutCubic(progress(frame, young32Cue + i * STAGGER_32, DUR_32));
+        return (
+          <NeutralYoungFish
+            key={`fy-${i}`}
+            x={lerp(dest.x - 40, dest.x, enterT)}
+            y={lerp(dest.y + 160, dest.y, enterT)}
+            width={LAYOUT.s09.youngW}
+            seed={970 + i}
+            opacity={fadeIn(frame, young32Cue + i * STAGGER_32, 10)}
+            bobScale={0.45}
+          />
+        );
+      })}
+
+      {/* "twice as many" — outline around 16 block, then same outline shown twice over 32 */}
+      <svg
+        data-background="true"
+        width={1920}
+        height={1080}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {box16Op > 0.01 ? (
+          <rect
+            x={leftBoxX}
+            y={topBoxY}
+            width={blockW}
+            height={blockH}
+            rx={16}
+            fill="rgba(169, 199, 222, 0.06)"
+            stroke={PALETTE.full}
+            strokeWidth={3.5}
+            strokeDasharray="10 7"
+            opacity={box16Op}
+          />
+        ) : null}
+        {box32Op > 0.01 ? (
+          <>
+            <rect
+              x={lerp(leftBoxX, rightBoxX, box32SlideT)}
+              y={topBoxY}
+              width={blockW}
+              height={blockH}
+              rx={16}
+              fill="rgba(215, 192, 74, 0.06)"
+              stroke={PALETTE.low}
+              strokeWidth={3.5}
+              strokeDasharray="10 7"
+              opacity={box32Op}
+            />
+            <rect
+              x={lerp(leftBoxX, rightBoxX, box32SlideT)}
+              y={lerp(topBoxY, botBoxY, box32SlideT)}
+              width={blockW}
+              height={blockH}
+              rx={16}
+              fill="rgba(215, 192, 74, 0.06)"
+              stroke={PALETTE.low}
+              strokeWidth={3.5}
+              strokeDasharray="10 7"
+              opacity={box32Op}
+            />
+          </>
+        ) : null}
+      </svg>
+    </LakeWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10: Double-stranded DNA helix, plate-linked stretch, neighboring "?" stretches
+// ---------------------------------------------------------------------------
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const geneCue = at("that gene", { offsetSec: -0.25 });
+  const fewerCue = at("fewer plates", { offsetSec: -0.2 });
+  const neighborsCue = at("genes close by", { offsetSec: -0.5 });
+
+  // Fade out s09's headings, tag, counts, fish, and outlines smoothly over 12 frames.
+  const s09ExitOp = fadeOut(frame, 0, 12);
+  const darkenVal = lerp(0.14, 0.44, easeInOutCubic(progress(frame, 0, 20)));
+
+  const helixOp = fadeIn(frame, 4, 22);
+  const plateLit = fadeIn(frame, geneCue, 18);
+  const plateLabelOp = fadeIn(frame, Math.min(geneCue + 10, fewerCue - 6), 16);
+  const neighborsLit = fadeIn(frame, neighborsCue, 18);
+  const questionOp = fadeIn(frame, neighborsCue + 6, 16);
+
+  return (
+    <LakeWorld
+      pondAmount={0.95}
+      darken={darkenVal}
+      overlay={
+        <>
+          {s09ExitOp > 0.01 ? (
+            <div style={{ opacity: s09ExitOp }}>
+              <CornerTag text="Average per ten mothers" />
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 115,
+                  width: 800,
+                  top: 164,
+                  textAlign: "center",
+                  fontFamily: FONT_STACK,
+                  fontSize: 42,
+                  fontWeight: 700,
+                  color: PALETTE.full,
+                  textShadow: "0 3px 12px rgba(3, 14, 19, 0.92)",
+                }}
+              >
+                Two full-plate copies
+              </div>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: 1005,
+                  width: 800,
+                  top: 164,
+                  textAlign: "center",
+                  fontFamily: FONT_STACK,
+                  fontSize: 42,
+                  fontWeight: 700,
+                  color: PALETTE.low,
+                  textShadow: "0 3px 12px rgba(3, 14, 19, 0.92)",
+                }}
+              >
+                Two low-plate copies
+              </div>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: LAYOUT.s09.leftCenterX - 280,
+                  width: 560,
+                  top: 642,
+                  textAlign: "center",
+                  fontFamily: FONT_STACK,
+                  fontSize: 44,
+                  fontWeight: 700,
+                  color: PALETTE.ink,
+                  textShadow: "0 3px 14px rgba(3, 14, 19, 0.95)",
+                }}
+              >
+                <span style={{ fontSize: 54, fontWeight: 800 }}>16</span> young
+              </div>
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: LAYOUT.s09.rightCenterX - 280,
+                  width: 560,
+                  top: 758,
+                  textAlign: "center",
+                  fontFamily: FONT_STACK,
+                  fontSize: 44,
+                  fontWeight: 700,
+                  color: PALETTE.ink,
+                  textShadow: "0 3px 14px rgba(3, 14, 19, 0.95)",
+                }}
+              >
+                <span style={{ fontSize: 54, fontWeight: 800 }}>32</span> young
+              </div>
+            </div>
+          ) : null}
+
+          <DnaDoubleHelix
+            opacity={helixOp}
+            plateGeneLit={plateLit}
+            plateLabelOpacity={plateLabelOp}
+            neighborsLit={neighborsLit}
+            questionOpacity={questionOp}
+          />
+        </>
+      }
+    >
+      {s09ExitOp > 0.01 ? (
+        <>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 959,
+              top: 235,
+              width: 2,
+              height: 550,
+              backgroundColor: PALETTE.lineSoft,
+              opacity: s09ExitOp,
+            }}
+          />
+          {S09_SALT_MOTHERS.map((pt, i) => (
+            <Stickleback
+              key={`s09e-sm-${i}`}
+              kind="full"
+              x={pt.x}
+              y={pt.y}
+              width={LAYOUT.s09.motherW}
+              seed={910 + i}
+              opacity={s09ExitOp}
+            />
+          ))}
+          {S09_FRESH_MOTHERS.map((pt, i) => (
+            <Stickleback
+              key={`s09e-fm-${i}`}
+              kind="low"
+              x={pt.x}
+              y={pt.y}
+              width={LAYOUT.s09.motherW}
+              seed={930 + i}
+              opacity={s09ExitOp}
+            />
+          ))}
+          {S09_SALT_YOUNG.map((dest, i) => (
+            <NeutralYoungFish
+              key={`s09e-sy-${i}`}
+              x={dest.x}
+              y={dest.y}
+              width={LAYOUT.s09.youngW}
+              seed={950 + i}
+              opacity={s09ExitOp}
+              bobScale={0.45}
+            />
+          ))}
+          {S09_FRESH_YOUNG.map((dest, i) => (
+            <NeutralYoungFish
+              key={`s09e-fy-${i}`}
+              x={dest.x}
+              y={dest.y}
+              width={LAYOUT.s09.youngW}
+              seed={970 + i}
+              opacity={s09ExitOp}
+              bobScale={0.45}
+            />
+          ))}
+          <svg
+            data-background="true"
+            width={1920}
+            height={1080}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: s09ExitOp }}
+          >
+            <rect
+              x={S09_LEFT_BOX_X}
+              y={S09_TOP_BOX_Y}
+              width={S09_BLOCK_W}
+              height={S09_BLOCK_H}
+              rx={16}
+              fill="rgba(169, 199, 222, 0.06)"
+              stroke={PALETTE.full}
+              strokeWidth={3.5}
+              strokeDasharray="10 7"
+            />
+            <rect
+              x={S09_RIGHT_BOX_X}
+              y={S09_TOP_BOX_Y}
+              width={S09_BLOCK_W}
+              height={S09_BLOCK_H}
+              rx={16}
+              fill="rgba(215, 192, 74, 0.06)"
+              stroke={PALETTE.low}
+              strokeWidth={3.5}
+              strokeDasharray="10 7"
+            />
+            <rect
+              x={S09_RIGHT_BOX_X}
+              y={S09_BOT_BOX_Y}
+              width={S09_BLOCK_W}
+              height={S09_BLOCK_H}
+              rx={16}
+              fill="rgba(215, 192, 74, 0.06)"
+              stroke={PALETTE.low}
+              strokeWidth={3.5}
+              strokeDasharray="10 7"
+            />
+          </svg>
+        </>
+      ) : null}
+    </LakeWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11: Three made-up generations stacked (6+6, 6+12, 6+24), plated column aligned
+// ---------------------------------------------------------------------------
+const S11: React.FC<{ quiet?: boolean }> = ({ quiet = false }) => {
+  const { frame, at } = useScene();
+
+  const moreCue = at("leave more", { offsetSec: -0.5 });
+  const genCue = at("generation after generation", { offsetSec: -0.85 });
+
+  // Fade out s10's DNA helix & labels cleanly over 12 frames.
+  const s10ExitOp = fadeOut(frame, 0, 12);
+
+  // Transition pond green back to clear lake painting & lift darken smoothly.
+  const lakeReturnT = easeInOutCubic(progress(frame, 0, 36));
+  const darkenVal = lerp(0.44, 0.14, easeInOutCubic(progress(frame, 0, 24)));
+
+  const g0 = getS11RowPoints(0);
+  const g1 = getS11RowPoints(1);
+  const g2 = getS11RowPoints(2);
+
+  assertCount("s11 gen1 full", g0.full.length, 6);
+  assertCount("s11 gen1 low", g0.low.length, 6);
+  assertCount("s11 gen2 full", g1.full.length, 6);
+  assertCount("s11 gen2 low", g1.low.length, 12);
+  assertCount("s11 gen3 full", g2.full.length, 6);
+  assertCount("s11 gen3 low", g2.low.length, 24);
+
+  const r0Op = fadeIn(frame, 10, 20);
+  const r1Op = fadeIn(frame, Math.max(48, moreCue - 30), 22);
+  const r2Op = fadeIn(frame, Math.max(105, genCue - 42), 22);
+
+  const rows = [
+    { pts: g0, op: r0Op, full: 6, low: 6, label: "Half", cy: LAYOUT.s11.rowCenterY[0] },
+    { pts: g1, op: r1Op, full: 6, low: 12, label: "Two out of three", cy: LAYOUT.s11.rowCenterY[1] },
+    { pts: g2, op: r2Op, full: 6, low: 24, label: "Four out of five", cy: LAYOUT.s11.rowCenterY[2] },
+  ];
+
+  return (
+    <LakeWorld
+      pondAmount={1 - lakeReturnT}
+      darken={darkenVal}
+      overlay={
+        <>
+          {s10ExitOp > 0.01 ? (
+            <DnaDoubleHelix
+              opacity={s10ExitOp}
+              plateGeneLit={1}
+              plateLabelOpacity={1}
+              neighborsLit={1}
+              questionOpacity={1}
+            />
+          ) : null}
+
+          {quiet ? null : <CornerTag text="Made-up numbers" opacity={fadeIn(frame, 6, 16)} />}
+
+          {quiet ? null : rows.map((row, idx) => (
+            <ShareBar
+              key={`sb-${idx}`}
+              fullCount={row.full}
+              lowCount={row.low}
+              label={row.label}
+              labelPlacement="above"
+              x={1450}
+              y={row.cy - 44}
+              width={326}
+              height={28}
+              opacity={row.op}
+            />
+          ))}
+        </>
+      }
+    >
+      {/* The closing line is about the low-plated fish: their three growing groups are outlined one after another */}
+      {([0, 1, 2] as const).map((g) => {
+        const b = goldBoxGeom(g);
+        const o = fadeIn(frame, genCue + 14 + g * 14, 14);
+        return (
+          <div
+            key={`s11-gold-${g}`}
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: b.x,
+              top: b.y,
+              width: b.w,
+              height: b.h,
+              borderRadius: 16,
+              backgroundColor: "rgba(242, 193, 78, 0.10)",
+              border: "3px solid rgba(242, 193, 78, 0.85)",
+              opacity: o,
+            }}
+          />
+        );
+      })}
+
+      {/* Hairline divider between silver 6 and olive group */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 470,
+          top: 196,
+          width: 2,
+          height: 650,
+          backgroundColor: PALETTE.lineSoft,
+          opacity: r0Op,
+        }}
+      />
+
+      {/* Draw all 60 fish cleanly row by row */}
+      {rows.map((row, rIdx) => (
+        <React.Fragment key={`row-${rIdx}`}>
+          {row.pts.full.map((pt, i) => (
+            <Stickleback
+              key={`r${rIdx}-f-${i}`}
+              kind="full"
+              x={lerp(pt.x - 42, pt.x, row.op)}
+              y={pt.y}
+              width={LAYOUT.s11.w}
+              seed={1100 + rIdx * 50 + i}
+              opacity={row.op}
+              bobScale={0.35}
+            />
+          ))}
+          {row.pts.low.map((pt, i) => (
+            <Stickleback
+              key={`r${rIdx}-l-${i}`}
+              kind="low"
+              x={lerp(pt.x - 36, pt.x, row.op)}
+              y={pt.y}
+              width={LAYOUT.s11.w}
+              seed={1200 + rIdx * 50 + i}
+              opacity={row.op}
+              bobScale={0.35}
+            />
+          ))}
+        </React.Fragment>
+      ))}
+    </LakeWorld>
+  );
+};
+
+const s11: React.FC = () => <S11 />;
+const s11_clean: React.FC = () => <S11 quiet />;
+
+// STEMhop cards (shared)
+const title_card: React.FC = () => <BrandTitle />;
+const ladder_card: React.FC = () => (
+  <BrandLadder closing={s11} closingScene="s11" clean={s11_clean} focus={{ x: 70, y: 110, w: 1440, h: 860 }} tag="illustration, made-up numbers" />
+);
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11,
+  ladder_card,
+  s12_end_card,
+};

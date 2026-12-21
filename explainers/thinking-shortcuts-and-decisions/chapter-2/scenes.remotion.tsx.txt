@@ -1,0 +1,512 @@
+import React from "react";
+import {
+  SceneFrame, Illustration, EndCard, CountdownRing, useScene, progress, easeInOutCubic,
+  fadeIn, fadeOut, lerp, FONT, FRAME, type SceneMap,
+} from "../../engine/src";
+
+const paper = "#F4F6F9", ink = "#1B2A4A", green = "#15803D", coral = "#DC4C3E";
+const teal = "#0F766E", purple = "#6B6580", white = "#FFFFFF", line = "#CFD8E4";
+const mint = "#D9F2EE", pale = "#E5EBF3";
+const glide = (f: number, start: number, n = 18) => easeInOutCubic(progress(f, start, n));
+const pulse = (f: number, start: number, n = 34) => Math.sin(Math.PI * progress(f, start, n));
+const show = (f: number, start: number) => fadeIn(f, start, 7);
+const Layer: React.FC<{children?: React.ReactNode}> = ({children}) =>
+  <svg width={1920} height={1080} style={{position:"absolute", left:0, top:0}}>{children}</svg>;
+
+// Positions in this film are centers, including the labels on the empty pane above each pair of boots.
+function label(x:number, y:number, text:string, size:number, color=ink, alpha=1, weight=700) {
+  return alpha > 0 ? <text x={x} y={y+size*.34} textAnchor="middle" fontWeight={weight}
+    fontSize={size} fill={color} opacity={alpha}>{text}</text> : null;
+}
+function box(x:number,y:number,w:number,h:number,fill:string,r=18,stroke?:string,sw=3) {
+  return w>0 && h>0 ? <rect x={x-w/2} y={y-h/2} width={w} height={h} rx={Math.min(r,w/2,h/2)}
+    fill={fill} stroke={stroke} strokeWidth={sw}/> : null;
+}
+function path(d:string, color:string, width=7, alpha=1) {
+  return <path d={d} fill="none" stroke={color} strokeWidth={width} strokeLinecap="round"
+    strokeLinejoin="round" opacity={alpha}/>;
+}
+function tag(x:number,y:number,text:string,w=222) {
+  return <>{box(x,y,w,70,pale,35)}{label(x,y,text,39)}</>;
+}
+function stage(children:React.ReactNode) {
+  return <SceneFrame background={paper}><Layer>{children}</Layer></SceneFrame>;
+}
+function shopper(pose:string, h=960) {
+  return <Illustration poses={[{src:"shopper_"+pose+".png"}]} x={96} y={58} width={h*2/3} height={h}/>;
+}
+function shop(side:number, x:number, top:number, h:number, opacity=1) {
+  const w=h*1205/1306;
+  return <Illustration poses={[{src:side ? "storefront_right.png":"storefront_left.png"}]}
+    x={x-w/2} y={top} width={w} height={h} opacity={opacity}/>;
+}
+const windows=[800,1460];
+const s01_hook_question: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const starts=[at("$35"),at("$25")], changes=[at("five off"),at("five for the box")];
+  const both=at("Both cost"), total=at("30"), why=at("Why does");
+  const open=glide(f,why,10);
+  return <SceneFrame background={paper}>
+    {shopper("puzzled",898)}
+    {windows.map((x,i)=><React.Fragment key={i}>{shop(i,x,207,780)}</React.Fragment>)}
+    <Layer>
+      <g opacity={show(f,at("made-up"))}>{tag(630,138,"made-up")}</g>
+      {windows.map((x,i)=>{
+        const color=i?coral:green, first=show(f,starts[i]), more=show(f,changes[i]);
+        return <g key={i} opacity={first}>
+          {box(x,388,440,180,white,20,color,6)}
+          {label(x,388,i?"$25":"$35",122)}
+          <g opacity={more}>
+            {box(x,541,440,104,color,16)}
+            {label(x,541,i?"+$5 for the box":"$5 off",i?51:62,white)}
+          </g>
+        </g>
+      })}
+      <g opacity={show(f,both)}>
+        {box(1278,138,478+546*open,118,ink,22)}
+        {label(1218-309*open,138,"Both cost",51,white)}
+        {label(1418-309*open,138,"$30.",58,white,show(f,total))}
+        {label(1475,138,"Why does one sound better?",42,white,show(f,why+8))}
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+
+const s02_topic_framing: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const title=at("framing"), q=at("Changing the words");
+  const lift=glide(f,title,17);
+  return stage(<>
+    {label(960,403,"Framing",260,ink,show(f,title+10))}
+    {box(960,585,1000*glide(f,q,20),18,teal)}
+    {label(960,lerp(522,742,lift),"Both cost $30. Why does one sound better?",71)}
+  </>);
+};
+
+const s03_compare_final_totals: React.FC = () => {
+  const {frame:f,at}=useScene();
+  // A single linear scale. Remove exactly the same width as the other sign adds.
+  const cut=at("$5 discount"), off=glide(f,at("off"),25);
+  const add=at("$5 box"), join=glide(f,at("box charge"),20);
+  const joined=glide(f,at("to the right"),11);
+  const link=glide(f,at("With either sign"),25), price=at("$30");
+  const x=605,u=154,end=x+6*u;
+  return <SceneFrame background={paper}>
+    {shopper("notepad")}
+    <Layer>
+      {box(1176,154,1190,136,teal,22)}
+      {label(1176,154,"Compare final totals",78,white)}
+      {tag(702,286,"made-up")}
+      {box(x+3*u,491,6*u,154,ink,4)}
+      <g opacity={1-off} transform={`translate(0 ${-122*off})`}>
+        {box(end+u/2,491,u,154,ink,4)}
+        <g opacity={show(f,cut)}>
+          {box(end+u/2,491,u,154,green,4)}
+          {label(end+u/2,491,"$5 off",46,white)}
+        </g>
+      </g>
+      <g opacity={off}>{box(x+3*u,491,6*u,154,teal,6)}</g>
+      {box(x+2.5*u,814,5*u,154,ink,6)}
+      <g opacity={show(f,add)} transform={`translate(${74*(1-join)} 0)`}>
+        {box(end-u/2,814,u,154,coral,4)}
+        {label(end-u/2,790,"+$5",50,white,1-joined)}
+        {label(end-u/2,848,"box",39,white,1-joined)}
+      </g>
+      <g opacity={joined}>{box(x+3*u,814,6*u,154,teal,6)}</g>
+      {path(`M${end+16} 491 h30 v${161.5*link} M${end+16} 814 h30 v${-161.5*link}`,teal,9,link)}
+      <g opacity={show(f,price)}>
+        {box(1688,652,232,144,teal,24)}
+        {label(1688,652,"$30",86,white,show(f,price))}
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+
+const s04_reference_point: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const right=at("the other starts"), pay=at("$30"), mark=at("starting mark");
+  const prices=[at("$35"),at("$25")], points=[at("Starting at $35"),at("Starting at $25")];
+  const feelings=[at("saving $5"),at("losing $5")], five=[at("$5 Starting"),at("$5 Framing")];
+  const focus=pulse(f,at("one price"),90);
+  const separate=glide(f,right,25);
+  const centers=[lerp(960,462,separate),1458];
+  const size=lerp(872,548,separate), top=lerp(100,179,separate);
+  return <SceneFrame background={paper}>
+    {shop(0,centers[0],top,size)}
+    {shop(1,centers[1],179,548,fadeIn(f,right+15,12))}
+    <Layer>
+      {tag(215,106,"made-up")}
+      {centers.map((x,i)=>{
+        const c=i?coral:green, a=glide(f,points[i],48);
+        const raised=pulse(f,points[i],42)+pulse(f,mark,54);
+        const scale=i?1:size/548, banner=i?355:top+176*scale;
+        const sign=i?-1:1, tip=x+sign*(42+202*a);
+        return <g key={i}>
+          <g opacity={i?fadeIn(f,right+15,12):1}>
+            {box(x,banner,300*scale,164*scale,white,20,c,6+7*raised)}
+            {label(x,banner,i?"$25":"$35",101*scale,c,show(f,prices[i]))}
+          </g>
+          <g opacity={a}>
+            {path(`M${x} 731 Q${x} ${731+172*a} ${tip} ${731+172*a}`,c,13+7*focus)}
+            {path(`M${tip-sign*30*a} ${731+142*a} l${sign*30*a} ${30*a} l${-sign*30*a} ${30*a}`,c,13+7*focus)}
+          </g>
+          <g opacity={show(f,feelings[i])}>
+            {label(i?1635:285,815,"can feel like",42)}
+            {label(i?1635:285,887,(i?"losing":"saving")+(f>=five[i]?" $5":""),58,c)}
+          </g>
+        </g>;
+      })}
+      <g opacity={fadeIn(f,mark,16)}>
+        {path("M462 164 v-39 H1458 v39",ink,8)}
+        <g opacity={show(f,at("reference point"))}>{box(960,125,526,98,paper)}</g>
+        {label(960,125,"Reference point",61,ink,show(f,at("reference point")))}
+      </g>
+      <g opacity={show(f,pay)}>
+        {box(960,903,434+24*focus,178+10*focus,teal,32)}
+        {label(960,903,"$30",126,white)}
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+
+// The study starts as one large decision. Keep each option on its own horizontal
+// track as the second group arrives, then bring the matching endpoints together.
+function bill(x:number,y:number) {
+  return <g transform={`translate(${x} ${y})`}>
+    <rect x={-60} y={-37} width={120} height={74} rx={8} stroke={purple}
+      strokeWidth={5} strokeDasharray="12 9" fill="none"/>
+    <circle cx={0} cy={0} r={19} stroke={purple} strokeWidth={5} fill="none"/>
+    {path("M-42 0 h4 M38 0 h4",purple,6)}
+  </g>;
+}
+// A calendar establishes the year cue before a numeral can be shown.
+function calendar(year:string,x:number,y:number,scale:number,opacity:number) {
+  return <g transform={`translate(${x} ${y}) scale(${scale})`}>
+    {box(0,0,480,344,white,32,ink,9)}
+    {box(0,-111,476,119,ink,22)}
+    {box(0,-76,476,57,ink,0)}
+    {[-130,130].map(k=><g key={k}>
+      {box(k,-156,44,124,ink,22,white,7)}
+    </g>)}
+    {label(0,55,year,152,ink,opacity)}
+  </g>;
+}
+function studyHead() {
+  return <>
+    {label(620,119,"Kahneman & Tversky",75)}
+    {box(1465,119,618,120,white,22,line)}
+    {bill(1255,119)}
+    {label(1525,119,"Imaginary money",44,purple)}
+  </>;
+}
+type Choice = {
+  loss?:boolean; named?:boolean; center:number; compress?:number;
+  start:number; sure:number; amount:number; check:number; fork:number;
+  chance:number; change:number; zero:number; emphasis?:number;
+};
+function decision({loss=false,named=true,center,compress=0,start,sure,amount,check,fork,chance,change,zero,emphasis=0}:Choice) {
+  const c=loss?coral:green, w=810-370*compress, spread=194-92*compress;
+  const width=w-58, sureWidth=144-32*compress;
+  return <g transform={`translate(${center} 0)`}>
+    {box(0,612,w,766,white,28,line)}
+    {box(0,234,w-46,13,c,6)}
+    {label(0,307,named?(loss?"Money taken away":"Extra money"):(loss?"Separate group":"One group"),60-18*compress)}
+    {label(0,395,loss?"Start: 2,000":"Start: 1,000",61-10*compress,ink,start)}
+    {path(`M${-width/2} 462 h${width}`,line,3)}
+    <g opacity={sure}>
+      {box(0,562,width,134,pale,16)}
+      {label(-sureWidth,562,"Sure",52-10*compress)}
+      {label(26,562,loss?"−500":"+500",68-14*compress,c,amount)}
+      <g opacity={check}>
+        <circle cx={sureWidth+30} cy={562} r={32-6*compress} fill={ink}/>
+        {path(`M${sureWidth+15} 563 l11 11 l20 -24`,white,7)}
+      </g>
+    </g>
+    <g opacity={fork}>
+      {label(0,703,"Equal chance",52-10*compress,ink,chance)}
+      {path(`M0 748 V776 H${-spread} V809 M0 776 H${spread} V809`,ink,6+4*emphasis)}
+      {[-1,1].map((d,i)=><g key={d}>
+        {box(d*spread,883,2*spread-25,118,emphasis>.1?mint:paper,15,ink,3+3*emphasis)}
+        {label(d*spread,883,i?"0":loss?"−1,000":"+1,000",66-20*compress,i?ink:c,i?zero:change)}
+      </g>)}
+    </g>
+  </g>;
+}
+
+const s05_study_extra_money: React.FC = () => {
+  const {at,frame:f}=useScene();
+  const year=at("1979"), name=at("Kahneman"), tested=at("university students"), money=at("imaginary");
+  const group=at("One group");
+  const known=at("Sure means"), outcomes=at("Both outcomes");
+  const head=glide(f,name,18);
+  return stage(<>
+    {f<group ? <>
+      {calendar("1979",960+604*head,lerp(530,323,head),lerp(1.55,.67,head),show(f,year))}
+      {label(736,332,"Kahneman & Tversky",100,ink,show(f,name+12))}
+      {box(960,472,1500*head,4,line)}
+      {label(960,532,"University students and teachers",57,ink,show(f,tested),500)}
+      <g opacity={show(f,money)}>
+        {bill(688,764)}
+        {label(1060,764,"Imaginary money",62,purple)}
+        {label(960,865,"Israeli pounds",48,purple,show(f,at("Israeli pounds")),500)}
+      </g>
+    </> : <>
+      {studyHead()}
+      {decision({
+        center:960,named:f>=at("receiving"),start:show(f,at("1,000 pounds")), sure:show(f,at("a sure")),
+        amount:show(f,at("500 added")),check:show(f,known),fork:fadeIn(f,at("Or they"),20),
+        chance:show(f,at("equal chance")),change:show(f,at("1,000 or")),zero:show(f,at("zero")),
+        emphasis:pulse(f,outcomes,68),
+      })}
+    </>}
+  </>);
+};
+
+const sureText="1,500 for sure", chanceText="1,000 or 2,000, equal chances";
+function endingRow(i:number, tuck:number, text:string, alpha=1, emphasis=0) {
+  const y=lerp(i?840:562, i?257:126,tuck);
+  const w=lerp(740,1340,tuck);
+  return <g opacity={alpha}>
+    {box(960,y,w,lerp(154,112,tuck),tuck===1?ink:teal,19)}
+    {emphasis>0 && <g opacity={emphasis}>{box(960,y,w+12,123,"none",24,teal,7)}</g>}
+    {label(960,y,text,(i?46:65)+(i?13:-6)*tuck,white)}
+  </g>;
+}
+const s06_study_taken_away_and_match: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const move=glide(f,at("separate group"),22);
+  const compare=glide(f,at("compare the final totals"),40);
+  const sure=at("Both sure"), chance=at("Both equal");
+  const finalSure=at("1,500"), low=at("1,000 or 2,000");
+  const high=at("or 2,000",{offsetSec:0.24});
+  return stage(<>
+    {studyHead()}
+    {decision({center:960-450*move-182*compare,compress:compare,
+      start:1,sure:1,amount:1,check:1,fork:1,chance:1,change:1,zero:1})}
+    <g opacity={show(f,at("imagined"))}>
+      {decision({loss:true,named:f>=at("taken away"),center:1410+182*compare,compress:compare,
+        start:show(f,at("2,000 pounds")),sure:show(f,at("a sure")),amount:show(f,at("500")),
+        check:show(f,at("taken away")),fork:fadeIn(f,at("Or they"),18),chance:show(f,at("equal chance")),
+        change:show(f,at("1,000 or zero")),zero:show(f,at("zero"))})}
+    </g>
+    {[sure,chance].map((cue,i)=>{
+      const y=i?840:562, a=glide(f,cue,24);
+      return <g key={i} opacity={a}>
+        {path(`M550 ${y-10} h${410*a} M1370 ${y-10} h${-410*a} M550 ${y+10} h${410*a} M1370 ${y+10} h${-410*a}`,teal,7)}
+      </g>;
+    })}
+    {endingRow(0,0,sureText,show(f,finalSure))}
+    {endingRow(1,0,f>=high ? chanceText:"1,000",show(f,low))}
+  </>);
+};
+
+function endings(tuck=1,emphasis=0) {
+  return <>{endingRow(0,tuck,sureText,1,emphasis)}{endingRow(1,tuck,chanceText,1,emphasis)}</>;
+}
+function prompt(tuck:number, question:number, amount:number, options:number[], timer:boolean) {
+  return <SceneFrame background={paper}>
+    <Layer>
+      {endings(tuck)}
+      <g opacity={question}>
+        {label(960,456,"Which group picked the sure",79)}
+        {label(960,551,"1,500 more often?",79,ink,amount)}
+      </g>
+      {["Extra money","Money taken away","About the same"].map((s,i)=>
+        <g key={i} opacity={options[i]}>
+          {box(408+i*552,749,515,135,white,67,ink,5)}
+          {label(408+i*552,749,s,49)}
+        </g>)}
+    </Layer>
+    {timer && <CountdownRing x={888} y={865} size={144} strokeWidth={13} color={ink}
+      trackColor={line} direction="drain" opacity={1}/>}
+  </SceneFrame>;
+}
+const s07_try_along_prompt: React.FC = () => {
+  const {at,frame:f}=useScene();
+  return prompt(glide(f,0,32),show(f,at("which group")),show(f,at("1,500")),
+    [show(f,at("extra money")),show(f,at("money taken away")),show(f,at("about the same"))],false);
+};
+const s08_silent_hold: React.FC = () => {
+  return prompt(1,1,1,[1,1,1],true);
+};
+
+const barX=584, barW=1200, barH=150;
+const topY=551, bottomY=791;
+const long=barW*.84, short=barW*.31;
+
+function resultBar(y:number,title:string,width:number,value:string,entry:number,fill:number,remainder:number,explain=1) {
+  const top=y===topY;
+  return <g opacity={entry}>
+    {label(328,y,title,49)}
+    {box(barX+barW/2,y,barW,barH,pale,5)}
+    {box(barX+width*fill/2,y,width*fill,barH,teal,4)}
+    {box(barX+width+(barW-width)*remainder/2,y,(barW-width)*remainder,barH,purple,4)}
+    {label(barX+width/2,y,value,82,white,progress(fill,.76,.24))}
+    {!top && <>
+      {label(barX+(barW+width)/2-228*explain,y,"69%",68,white,progress(remainder,.76,.24))}
+      {label(barX+(barW+width)/2+86,y,"took the chance",56,white,progress(explain,.97,.03))}
+    </>}
+  </g>;
+}
+function chart(upper=1,a=1,b=1,lower=1,c=1,d=1,match=0,last=0,explain=1) {
+  return <>
+    {endings(1,match)}
+    {label(barX+barW/2,398,"Picked the sure amount",64,teal)}
+    {resultBar(topY,"Extra money",long,"84%",upper,a,b)}
+    {resultBar(bottomY,"Money taken away",short,"31%",lower,c,d,explain)}
+    {label(490,973,"Kahneman & Tversky · Study results",40,purple,1-progress(last,0,.48),500)}
+    {label(960,970,"Some chose the other way",56,ink,progress(last,.52,.48))}
+  </>;
+}
+const s09_reveal_results: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const upper=at("84"), lower=at("31");
+  return stage(chart(
+    show(f,at("extra money")),glide(f,upper,21),glide(f,upper+21,10),
+    show(f,at("money taken away")),glide(f,lower,19),glide(f,at("69"),22),0,0,glide(f,at("took the chance"),14),
+  ));
+};
+
+function outline(x:number,y:number,w:number,color:string,alpha:number) {
+  return <g opacity={alpha}>{box(x+w/2,y,w+22,barH+22,"none",12,color,7)}</g>;
+}
+function sweep(x:number,y:number,w:number,color:string,alpha:number) {
+  const length=w*alpha;
+  return box(x+length/2,y+barH/2+27,length,14,color,7);
+}
+const s10_conditional_payoff: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const same=at("about the same"),other=at("money taken away"),study=at("In this study");
+  const most=at("most people in the extra"),chance=at("Most people in the other");
+  const guess=at("One person's guess"), minority=at("Some people");
+  const choices=fadeIn(f,minority,14);
+  return stage(<>
+    {chart(1,1,1,1,1,1,fadeIn(f,same,13)*fadeOut(f,other-14,14),choices)}
+    {outline(barX,topY,long,teal,fadeIn(f,at("extra money"),15)*fadeOut(f,same-12,12))}
+    {outline(111,bottomY,1680,ink,fadeIn(f,other,13)*fadeOut(f,study,16))}
+    <g opacity={fadeOut(f,chance,15)}>
+      {sweep(barX,topY,long,teal,glide(f,most,84))}
+    </g>
+    <g opacity={fadeOut(f,guess,15)}>
+      {sweep(barX+short,bottomY,barW-short,purple,glide(f,chance,60))}
+    </g>
+    {outline(barX+long,topY,barW-long,purple,choices)}
+    {outline(barX,bottomY,short,teal,choices)}
+  </>);
+};
+
+function wallet(x:number,y:number) {
+  return <g transform={`translate(${x} ${y})`}>
+    {path("M-58 -21 V-30 Q-58 -36 -50 -38 L24 -54 Q33 -56 33 -46 V-29",purple,6)}
+    {box(-6,8,104,78,"none",12,purple,6)}
+    {box(29,8,48,34,white,8,purple,5)}
+    <circle cx={21} cy={8} r={5} fill={purple}/>
+  </g>;
+}
+const s11_study_limits: React.FC = () => {
+  const {at,frame:f}=useScene();
+  const MUTED=purple; // The film's muted ink on light paper.
+  const year=at("2020"), name=at("and colleagues"), countries=at("19"), pooled=at("Combined results");
+  const intro=glide(f,pooled,16), shift=glide(f,countries,12);
+  const baseline=lerp(490,127,intro), cite=glide(f,name,18);
+  const together=glide(f,at("same pattern"),30);
+  return <SceneFrame background={paper}>
+    <Layer>
+    {calendar("2020",960-565*cite-70*shift,baseline,lerp(1.55,.70,cite)-.38*intro,show(f,year))}
+    {label(1190-328*shift,baseline,"Ruggeri et al.",98-21*intro,ink,show(f,name+13))}
+    <g opacity={show(f,countries+9)}>
+      {box(1500,baseline,449,117,pale,58)}
+      {label(1500,baseline,"19 countries",54)}
+    </g>
+    <g opacity={show(f,pooled+14)}>
+      {label(612,277,"Picked the sure amount",67,teal)}
+      {label(1440,277,"Pooled direction (schematic)",43,purple,1,500)}
+      {box(960,505,1660,344,white,24,line)}
+      {label(387,426,"Extra money",49)}
+      {label(387,584,"Money taken away",49)}
+      {path("M652 354 V656",ink,5)}
+      {box(655+504*together,426,1008*together,114,teal,5)}
+      {box(655+240*together,584,480*together,114,teal,5)}
+      <g opacity={show(f,at("countries varied"))}>
+        {box(960,746,494,88,white,44,purple)}
+        {label(960,746,"Varied by country",46,purple)}
+      </g>
+    </g>
+    <g opacity={show(f,at("imaginary money"))}>
+      {box(500,884,740,136,white,22,purple)}
+      {bill(260,884)}
+      {label(586,884,"Imaginary money",52,purple)}
+    </g>
+    <g opacity={show(f,at("real spending"))}>
+      {box(1350,884,880,136,white,22,purple)}
+      {wallet(1014,884)}
+      {label(1115,884,"?",55,purple)}
+      {label(1452,884,"Real spending may differ",48,purple,show(f,at("could look different")))}
+    </g>
+    </Layer>
+    {f>=pooled && <div data-safe-check="true" style={{
+      position:"absolute", right:FRAME.safeMarginX, top:970,
+      fontSize:FONT.size.label, fontWeight:FONT.weight.medium,
+      color:MUTED, opacity:0.78, whiteSpace:"nowrap",
+    }}>Ruggeri et al. (2020)</div>}
+  </SceneFrame>;
+};
+
+const s12_close_boots: React.FC = () => {
+  const {frame:f,at,durationInFrames,fps}=useScene();
+  const closingWindows=[900,1492];
+  const focus=pulse(f,at("different prices"),68), sound=pulse(f,at("wording"),68);
+  const clear=at("Strip away"), compare=clear+9, hold=durationInFrames-2*fps;
+  const shrink=glide(f,clear,16), bars=clear+13;
+  const draw=glide(f,bars,hold-4-bars), link=glide(f,hold-8,8);
+  return <SceneFrame background={paper}>
+    {shopper("holding_boots")}
+    {closingWindows.map((x,i)=><React.Fragment key={i}>
+      {shop(i,x,lerp(212,191,shrink),lerp(710,470,shrink))}
+    </React.Fragment>)}
+    <Layer>
+      {tag(668,118,"made-up")}
+      {closingWindows.map((x,i)=>{
+        const c=i?coral:green;
+        return <g key={i} opacity={fadeOut(f,clear,9)}>
+          {box(x,410,414+16*sound,136+10*sound,white,16,c,5+8*focus)}
+          {label(x,410,i?"Box charge":"Discount",64+4*sound,c)}
+        </g>;
+      })}
+      <g opacity={show(f,compare)}>
+        {label(1270,121,"Compare final totals",64,teal)}
+        {[743,916].map(y=><g key={y}>{box(620+401*draw,y,802*draw,117,teal,6)}</g>)}
+        <g opacity={link}>
+          {path("M1441 743 h36 v173 h-36 M1477 830 h34",teal,9)}
+          {box(1659,830,297,132,mint,20,teal,4)}
+          {label(1659,830,"Same total",49,teal)}
+        </g>
+      </g>
+    </Layer>
+  </SceneFrame>;
+};
+
+const s13_end_card: React.FC = () => {
+  const {frame}=useScene();
+  // Only the lesson copy changes ink on the light stage. Retain the shared
+  // footer on its house background and both unmodified engine brand marks.
+  return <SceneFrame background={paper}>
+    <style>{`
+      #stemhop-stage > [data-safe-check]:first-of-type,
+      #stemhop-stage > [data-safe-check] > div:first-child > div:last-child {color:${ink} !important}
+    `}</style>
+    {frame>=90 && <Layer>{box(960,1018,1920,124,"#29303C",0)}</Layer>}
+    <EndCard enterAtFrame={-12} liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}
+      headlineFontSize={71} headlineMaxWidth={1420} initialHeadlineY={447}
+      stripTop={282} dividerHex={teal} accentHex={teal}
+      hereFontSize={40} otherFontSize={38} rowPadding="18px 32px 18px 36px" rowGap={14}
+      otherRowOpacity={.94}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_question, s02_topic_framing, s03_compare_final_totals, s04_reference_point,
+  s05_study_extra_money, s06_study_taken_away_and_match, s07_try_along_prompt,
+  s08_silent_hold, s09_reveal_results, s10_conditional_payoff, s11_study_limits,
+  s12_close_boots, s13_end_card,
+};

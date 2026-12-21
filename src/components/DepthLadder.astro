@@ -3,21 +3,25 @@
    DepthLadder: a small four-step staircase badge showing where a course or a
    lesson sits on the depth ladder, bottom to top:
      1 Life Science (grade 7) · 2 Biology · 3 AP Biology · 4 College
+   Psychology reads Middle school · High school · AP level · College (pass subject="psychology").
    The lit step is solid, the steps below it a lighter tint, the steps above it
    an outline. Pure HTML and CSS, no script; colours come from the --ddp-*
    tokens so it follows both themes.
    ============================================================================ */
+import { lookOf } from '../data/subjects';
 interface Props {
   /** Which step is lit, 1 to 4. */
   step: 1 | 2 | 3 | 4;
   /** sm: about 44 by 28 px, no text (cards). md: larger, with the step name beside it. */
   size?: 'sm' | 'md';
   class?: string;
+  /** The course's subject: the step names differ for psychology. Default biology. */
+  subject?: string;
 }
-const { step, size = 'sm', class: extra } = Astro.props;
-const SHORT = ['Life Science', 'Biology', 'AP Biology', 'College'];
+const { step, size = 'sm', class: extra, subject = 'biology' } = Astro.props;
+const SHORT = lookOf(subject).depthNames;
 const n = Math.min(4, Math.max(1, Math.round(step)));
-const label = `Level: ${SHORT[n - 1]}, step ${n} of 4 (Life Science, Biology, AP Biology, College)`;
+const label = `Level: ${SHORT[n - 1]}, step ${n} of 4 (${SHORT.join(', ')})`;
 ---
 <span class:list={['depth-ladder', `dl-${size}`, extra]} role="img" aria-label={label} title={size === 'sm' ? label : undefined}>
   <span class="dl-bars" aria-hidden="true">

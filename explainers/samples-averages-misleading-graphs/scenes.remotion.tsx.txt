@@ -1,0 +1,3571 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared Palette & Constants (matching input/sm-g71/script.json)
+// =============================================================================
+const STAGE_BG = "#29303C";
+const SURFACE = "#323B4A";
+const SURFACE_DEEP = "#1F2530";
+const WHITE = COLORS.ink; // #F5F7FA
+const MUTED = COLORS.inkMuted; // #C5CEDB
+const SUBTLE = COLORS.inkSubtle; // #94A1B5
+const GRAY_DOT = "#8E9BAE";
+const TEAL = COLORS.accents.teal; // #2EC4B6 — fair random samples & fair check
+const CORAL = COLORS.accents.coral; // #F06464 — biased corners & skewed returns
+const CREAM = "#EDE5D5"; // calm vintage paper tone for 1936 scenes
+const CREAM_BORDER = "#C8BCA4";
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const d = frame - startFrame;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+/** Soft radial-edge feather so isolated #28303B PNGs melt seamlessly into #29303C. */
+const SOFT_EDGE_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to bottom, transparent 0%, #000 5%, #000 95%, transparent 100%), linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%)",
+  WebkitMaskComposite: "source-in",
+  maskImage:
+    "linear-gradient(to bottom, transparent 0%, #000 5%, #000 95%, transparent 100%), linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%)",
+  maskComposite: "intersect",
+};
+
+/** Feathered isolated illustration helper (never draws people from shapes). */
+const CutoutArt: React.FC<{
+  src: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  scale?: number;
+  pushIn?: number;
+  fit?: "contain" | "cover";
+  objectPosition?: string;
+}> = ({
+  src,
+  x,
+  y,
+  width,
+  height,
+  opacity = 1,
+  scale = 1,
+  pushIn = 0,
+  fit = "contain",
+  objectPosition = "center center",
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        ...SOFT_EDGE_MASK,
+      }}
+    >
+      <Illustration
+        poses={[{ src, atFrame: 0 }]}
+        x={0}
+        y={0}
+        width={width}
+        height={height}
+        fit={fit}
+        objectPosition={objectPosition}
+        initialScale={scale}
+        pushIn={pushIn}
+      />
+    </div>
+  );
+};
+
+/** Lower-right "Schematic" tag (>= 38px, inside 5% safe margins). */
+const SchematicTag: React.FC<{ opacity?: number; y?: number; text?: string }> = ({
+  opacity = 1,
+  y = 972,
+  text = "Schematic",
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: y,
+        opacity: opacity * 0.78,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: MUTED,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Clean high-contrast pill badge (>= 38px). */
+const PillBadge: React.FC<{
+  text: string;
+  x?: number;
+  right?: number;
+  y: number;
+  color: string;
+  bgTint: string;
+  fontSize?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  centered?: boolean;
+}> = ({
+  text,
+  x,
+  right,
+  y,
+  color,
+  bgTint,
+  fontSize = FONT.size.label,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  centered = false,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 8) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        opacity: eff,
+        transform: centered
+          ? `translate(-50%, ${animateEnter ? lerp(-8, 0, easeOutCubic(t)) : 0}px)`
+          : animateEnter
+          ? `translateY(${lerp(-8, 0, easeOutCubic(t))}px)`
+          : undefined,
+        backgroundColor: SURFACE_DEEP,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${color}`,
+        borderRadius: 999,
+        padding: "10px 26px",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// =============================================================================
+// Deterministic 400-Student Grid (20 x 20) & Sample Index Sets
+// =============================================================================
+const GRID_COLS = 20;
+const GRID_ROWS = 20;
+
+/** Returns [col, row] for student index 0..399. */
+function gridColRow(idx: number): [number, number] {
+  return [idx % GRID_COLS, Math.floor(idx / GRID_COLS)];
+}
+
+/** Deterministic well-distributed random sample of `count` indices from 0..399. */
+function makeRandomIndices(seed: number, count: number): number[] {
+  const picked = new Set<number>();
+  let s = seed >>> 0;
+  const next = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  while (picked.size < count) {
+    picked.add(Math.floor(next() * 400));
+  }
+  return Array.from(picked).sort((a, b) => a - b);
+}
+
+// Well-spread deterministic samples for consistent visual teaching
+const DRAW4_A = [44, 155, 267, 349];
+const DRAW4_B = [72, 183, 294, 336];
+const DRAW40_A = makeRandomIndices(1031, 40);
+const DRAW40_B = makeRandomIndices(2089, 40);
+const DRAW40_C = makeRandomIndices(3167, 40);
+const DRAW40_CLOSE = makeRandomIndices(4253, 40);
+
+/** Exact 150-student bike-gate corner: bottom-left 15 cols x 10 rows (cols 0..14, rows 10..19). */
+const BIKE_CORNER_150: number[] = (() => {
+  const arr: number[] = [];
+  for (let r = 10; r < 20; r++) {
+    for (let c = 0; c < 15; c++) {
+      arr.push(r * GRID_COLS + c);
+    }
+  }
+  return arr;
+})();
+const BIKE_CORNER_SET = new Set(BIKE_CORNER_150);
+
+/** Pixel center of dot `idx` inside a SchoolGrid box at (x, y, width, height). */
+function gridDotCenter(
+  idx: number,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  pad = 16
+): [number, number] {
+  const [c, r] = gridColRow(idx);
+  const innerW = width - pad * 2;
+  const innerH = height - pad * 2;
+  const cx = x + pad + (c / (GRID_COLS - 1)) * innerW;
+  const cy = y + pad + (r / (GRID_ROWS - 1)) * innerH;
+  return [cx, cy];
+}
+
+/** 20x20 = 400-student schematic dot grid. */
+const SchoolGrid: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  highlighted?: number[];
+  highlightColor?: string;
+  highlightScale?: number;
+  dimUnselected?: number; // 0..1 opacity for unselected dots (default 0.72)
+  highlightCorner150?: boolean;
+  cornerFillProgress?: number; // 0..1 sweep for bike-gate corner
+  cornerExtraPulse?: number; // 0..1 pulse rings in corner
+  opacity?: number;
+  borderColor?: string;
+  dotRadius?: number;
+  pad?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  highlighted = [],
+  highlightColor = TEAL,
+  highlightScale = 1.45,
+  dimUnselected = 0.72,
+  highlightCorner150 = false,
+  cornerFillProgress = 1,
+  cornerExtraPulse = 0,
+  opacity = 1,
+  borderColor = "rgba(245, 247, 250, 0.24)",
+  dotRadius,
+  pad = 18,
+}) => {
+  if (opacity <= 0.005) return null;
+  const hlSet = new Set(highlighted);
+  const baseR = dotRadius ?? Math.max(2.6, Math.min(width, height) / 76);
+
+  return (
+    <svg
+      data-background="true"
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        overflow: "visible",
+      }}
+    >
+      <rect
+        x={0}
+        y={0}
+        width={width}
+        height={height}
+        rx={16}
+        fill={SURFACE_DEEP}
+        fillOpacity={0.86}
+        stroke={borderColor}
+        strokeWidth={2.5}
+      />
+
+      {/* Subtle corner outline when bike-gate 150 corner is active */}
+      {highlightCorner150 && cornerFillProgress > 0.05 ? (
+        <rect
+          x={pad - baseR * 1.8}
+          y={
+            pad +
+            (10 / (GRID_ROWS - 1)) * (height - pad * 2) -
+            baseR * 1.8
+          }
+          width={
+            (14 / (GRID_COLS - 1)) * (width - pad * 2) + baseR * 3.6
+          }
+          height={
+            (9 / (GRID_ROWS - 1)) * (height - pad * 2) + baseR * 3.6
+          }
+          rx={10}
+          fill="rgba(240, 100, 100, 0.14)"
+          stroke={CORAL}
+          strokeWidth={2.5 + cornerExtraPulse * 2}
+          opacity={cornerFillProgress}
+        />
+      ) : null}
+
+      {/* All 400 student dots */}
+      {Array.from({ length: 400 }, (_, i) => {
+        const [cx, cy] = gridDotCenter(i, 0, 0, width, height, pad);
+        const inCorner = highlightCorner150 && BIKE_CORNER_SET.has(i);
+        const cornerThreshold = inCorner
+          ? ((i % GRID_COLS) + (19 - Math.floor(i / GRID_COLS))) / 24
+          : 2;
+        const cornerLit = inCorner && cornerFillProgress >= cornerThreshold;
+        const isHl = hlSet.has(i);
+
+        if (cornerLit) {
+          return (
+            <circle
+              key={i}
+              cx={cx}
+              cy={cy}
+              r={baseR * (1.18 + cornerExtraPulse * 0.25)}
+              fill={CORAL}
+              opacity={0.96}
+            />
+          );
+        }
+        if (isHl) {
+          return (
+            <g key={i}>
+              <circle
+                cx={cx}
+                cy={cy}
+                r={baseR * (highlightScale + 0.9)}
+                fill={highlightColor}
+                opacity={0.28}
+              />
+              <circle
+                cx={cx}
+                cy={cy}
+                r={baseR * highlightScale}
+                fill={highlightColor}
+                opacity={1}
+              />
+            </g>
+          );
+        }
+        return (
+          <circle
+            key={i}
+            cx={cx}
+            cy={cy}
+            r={baseR}
+            fill={GRAY_DOT}
+            opacity={dimUnselected}
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
+// =============================================================================
+// Shared Horizontal Line ("Share choosing bike racks") — ZERO axis digits
+// =============================================================================
+const LINE_X1 = 160;
+const LINE_X2 = 1760;
+const LINE_W = LINE_X2 - LINE_X1;
+const BENCHMARK_FRAC = 0.38; // Internal schematic benchmark slightly left of center
+const BENCHMARK_X = LINE_X1 + BENCHMARK_FRAC * LINE_W; // 768
+
+function linePosX(frac: number): number {
+  return LINE_X1 + frac * LINE_W;
+}
+
+const ShareAxis: React.FC<{
+  lineY: number;
+  markerTopY: number;
+  markerLabelY: number;
+  titleY: number;
+  opacity?: number;
+  showMarker?: boolean;
+}> = ({
+  lineY,
+  markerTopY,
+  markerLabelY,
+  titleY,
+  opacity = 1,
+  showMarker = true,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+      >
+        {/* Main neutral white horizontal axis */}
+        <line
+          x1={LINE_X1}
+          y1={lineY}
+          x2={LINE_X2}
+          y2={lineY}
+          stroke={WHITE}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        {/* Clean end ticks (no numbers) */}
+        <line
+          x1={LINE_X1}
+          y1={lineY - 14}
+          x2={LINE_X1}
+          y2={lineY + 14}
+          stroke={MUTED}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+        <line
+          x1={LINE_X2}
+          y1={lineY - 14}
+          x2={LINE_X2}
+          y2={lineY + 14}
+          stroke={MUTED}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+        {/* Fixed white vertical benchmark marker */}
+        {showMarker ? (
+          <line
+            x1={BENCHMARK_X}
+            y1={markerTopY}
+            x2={BENCHMARK_X}
+            y2={lineY + 26}
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeDasharray="10 8"
+            strokeLinecap="round"
+          />
+        ) : null}
+      </svg>
+
+      {showMarker ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: BENCHMARK_X,
+            top: markerLabelY,
+            transform: "translateX(-50%)",
+            opacity,
+            backgroundColor: SURFACE_DEEP,
+            border: `2.5px solid ${WHITE}`,
+            borderRadius: 12,
+            padding: "8px 22px",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+            lineHeight: 1.15,
+          }}
+        >
+          Whole school
+        </div>
+      ) : null}
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: LINE_X1,
+          width: LINE_W,
+          top: titleY,
+          opacity,
+          textAlign: "center",
+          fontSize: 42,
+          fontWeight: FONT.weight.semibold,
+          color: MUTED,
+          lineHeight: 1.2,
+        }}
+      >
+        Share choosing bike racks
+      </div>
+    </>
+  );
+};
+
+// =============================================================================
+// Shared Plan Card for s03, s04a, s04b, s05
+// =============================================================================
+const PlanCard: React.FC<{
+  title: string;
+  subtitle?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  borderColor?: string;
+  bgTint?: string;
+  titleColor?: string;
+  opacity?: number;
+  glow?: number;
+  children?: React.ReactNode;
+}> = ({
+  title,
+  subtitle,
+  x,
+  y,
+  width,
+  height,
+  borderColor = "rgba(245, 247, 250, 0.72)",
+  bgTint = SURFACE,
+  titleColor = WHITE,
+  opacity = 1,
+  glow = 0,
+  children,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: bgTint,
+        border: `4px solid ${borderColor}`,
+        borderRadius: 22,
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(32 * glow)}px ${borderColor}`
+            : "0 12px 28px rgba(0, 0, 0, 0.28)",
+        padding: "24px 26px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "space-between",
+      }}
+    >
+      <div
+        style={{
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: titleColor,
+          textAlign: "center",
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {title}
+      </div>
+
+      <div
+        style={{
+          position: "relative",
+          width: "100%",
+          flex: 1,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {children}
+      </div>
+
+      {subtitle ? (
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: MUTED,
+            textAlign: "center",
+            lineHeight: 1.2,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {subtitle}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (12.775s)
+// "Bike racks or shade tables? A school has four hundred students, and two
+//  made-up polls disagree. Which poll should the school trust? This is about
+//  sampling."
+// Keep bottom-left clear for first 3 s (STEMhop mark) & top-right clear (Hex).
+// Clean poster title frame at 12.3 s -> films/sm-g71/poster_time.txt.
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const shadeF = at("shade tables");
+  const gridF = at("400 students");
+  const disagreeF = at("polls disagree");
+  const trustF = at("Which poll should the school trust");
+  const titleF = at("This is about sampling");
+
+  const stageOut = fadeOut(frame, Math.max(0, titleF - 4), 8);
+  const titleIn = fadeIn(frame, titleF + 2, 10);
+
+  const bikeIn = fadeIn(frame, 0, 10);
+  const shadeIn = fadeIn(frame, shadeF, 10);
+  const gridIn = fadeIn(frame, gridF, 10);
+  const disagreeIn = fadeIn(frame, disagreeF, 10);
+  const trustIn = fadeIn(frame, trustF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Opening schematic school front lawn */}
+      {stageOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: stageOut }}>
+          {/* Left: Bike racks illustration + label */}
+          <CutoutArt
+            src="bike_rack_gate.png"
+            x={104}
+            y={156}
+            width={460}
+            height={345}
+            opacity={bikeIn}
+            pushIn={0.02}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 104,
+              top: 516,
+              width: 460,
+              textAlign: "center",
+              opacity: bikeIn,
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Bike racks
+          </div>
+
+          {/* Right: Shade tables illustration + label (well below Hex top-right) */}
+          <CutoutArt
+            src="shade_table.png"
+            x={1356}
+            y={156}
+            width={460}
+            height={345}
+            opacity={shadeIn}
+            pushIn={0.02}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1356,
+              top: 516,
+              width: 460,
+              textAlign: "center",
+              opacity: shadeIn,
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Shade tables
+          </div>
+
+          {/* Center: 400-dot gray school grid + "400 students" ONLY when spoken */}
+          <SchoolGrid
+            x={730}
+            y={132}
+            width={460}
+            height={460}
+            opacity={gridIn}
+            dimUnselected={0.78}
+          />
+          {gridIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 730,
+                top: 612,
+                width: 460,
+                textAlign: "center",
+                opacity: gridIn,
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              400 students
+            </div>
+          ) : null}
+
+          {/* Subtle neutral disagreement cue between the two options */}
+          {disagreeIn > 0.005 ? (
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{ position: "absolute", inset: 0, opacity: disagreeIn, pointerEvents: "none" }}
+            >
+              <line
+                x1={584}
+                y1={362}
+                x2={704}
+                y2={362}
+                stroke={MUTED}
+                strokeWidth={4}
+                strokeDasharray="10 8"
+              />
+              <line
+                x1={1216}
+                y1={362}
+                x2={1336}
+                y2={362}
+                stroke={MUTED}
+                strokeWidth={4}
+                strokeDasharray="10 8"
+              />
+            </svg>
+          ) : null}
+
+          {/* Core question centered cleanly below grid (appears at 8.3s, long after 3s STEMhop mark) */}
+          {trustIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 360,
+                top: 756,
+                width: 1200,
+                opacity: trustIn,
+                transform: `translateY(${lerp(12, 0, easeOutCubic(trustIn))}px)`,
+                backgroundColor: SURFACE_DEEP,
+                border: `3px solid ${WHITE}`,
+                borderRadius: 18,
+                padding: "24px 40px",
+                textAlign: "center",
+                fontSize: 54,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                boxSizing: "border-box",
+              }}
+            >
+              Which poll should the school trust?
+            </div>
+          ) : null}
+
+          <SchematicTag opacity={stageOut} />
+        </div>
+      ) : null}
+
+      {/* Clean poster title frame on "This is about sampling." */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 160,
+            top: 390,
+            width: 1600,
+            opacity: titleIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(titleIn))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 28,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 132,
+              fontWeight: FONT.weight.bold,
+              letterSpacing: -1.5,
+              color: WHITE,
+              lineHeight: 1.05,
+              textAlign: "center",
+            }}
+          >
+            Sampling
+          </div>
+          <div
+            style={{
+              width: 240,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: TEAL,
+            }}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_two_polls (11.525s)
+// "One made-up poll counted one hundred fifty students, and ninety percent
+//  chose bike racks. The other counted forty students, and sixty percent chose
+//  shade tables."
+// Both posters neutral gray-white with ZERO color hint so viewer hold stays unspoiled.
+// =============================================================================
+// Crop each 864 × 1152 portrait with the same scale. The lettering
+// shares the portrait's fade and follows the center and tilt of its board.
+const PollPoster: React.FC<{
+  side: "left" | "right";
+  opacity: number;
+}> = ({ side, opacity }) => {
+  if (opacity <= 0.005) return null;
+  const left = side === "left";
+  const scale = 1.94;
+  const imageX = left ? -364 : -411;
+  const imageY = -54;
+  const boardX = imageX + scale * (left ? 506 : 372);
+  const boardY = imageY + scale * (left ? 449 : 451);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: left ? 0 : 960,
+        width: 960,
+        height: 1080,
+        overflow: "hidden",
+        opacity,
+        maskImage: "linear-gradient(to right, transparent, black 2.5%, black 97.5%, transparent)",
+      }}
+    >
+      <Illustration
+        fullBleed
+        poses={[{ src: left ? "pollster_a_poster.png" : "pollster_b_poster.png" }]}
+        x={imageX}
+        y={imageY}
+        width={864 * scale}
+        height={1152 * scale}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: boardX,
+          top: boardY,
+          transform: `translate(-50%, -50%) rotate(${left ? -3.4 : 0.5}deg)`,
+          width: 404,
+          height: 260,
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          alignItems: "center",
+          color: SURFACE_DEEP,
+          fontWeight: FONT.weight.bold,
+          fontSize: 44,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        <div style={{ borderBottom: "2px solid rgba(41, 48, 60, 0.25)", paddingBottom: 18 }}>
+          {left ? "Bike racks lead" : "Shade tables lead"}
+        </div>
+        <div style={{ color: SURFACE, fontWeight: FONT.weight.semibold, fontSize: 42 }}>
+          {left ? "150 students" : "40 students"}
+        </div>
+        <div>{left ? "90% bike racks" : "60% shade tables"}</div>
+      </div>
+    </div>
+  );
+};
+
+const s02_two_polls: React.FC = () => {
+  const { frame, at } = useScene();
+  const poll1F = at("One made");
+  const poll2F = at("The other counted");
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <PollPoster side="left" opacity={fadeIn(frame, poll1F, 10)} />
+      <PollPoster side="right" opacity={fadeIn(frame, poll2F, 10)} />
+
+      {/* Subtle neutral top-left tag */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 64,
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          opacity: 0.85,
+        }}
+      >
+        Made-up polls
+      </div>
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_sample_and_plans (24.275s)
+// Beat 1 (0..11s): Whole school grid -> slips into stirred jar (pollster_b_jar)
+//                  -> smaller group pulled out -> "Sample"
+// Beat 2 (11..24.3s): Three equal-size neutral cards side by side:
+//                     Bike gate | Four names | Forty names
+// =============================================================================
+const s03_sample_and_plans: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const jarF = at("stirred jar");
+  const pullF = at("Pull out a smaller group");
+  const sampleF = at("is a sample");
+  const threeWaysF = at("Here are three ways");
+  const bikeGateF = at("Bikegate");
+  const bike150F = at("150 students");
+  const fourNamesF = at("Four names");
+  const fortyNamesF = at("40 names");
+
+  const beat1Out = fadeOut(frame, Math.max(0, threeWaysF - 6), 10);
+  const beat2In = fadeIn(frame, threeWaysF, 10);
+
+  // Slips flowing from Whole school grid (x=540, y=380) into jar mouth (x=942, y=420)
+  const slipStreamT = progress(frame, 6, Math.max(24, jarF + 24));
+  const pullT = easeOutCubic(progress(frame, pullF, 26));
+  const sampleLabelIn = fadeIn(frame, sampleF, 10);
+
+  // Beat 2 card highlight cues (equal visual weight; gentle white outline brighten as read)
+  const card1In = fadeIn(frame, bikeGateF, 8);
+  const card1NumIn = fadeIn(frame, bike150F, 8);
+  const card2In = fadeIn(frame, fourNamesF, 8);
+  const card3In = fadeIn(frame, fortyNamesF, 8);
+
+  const card1Pulse = frame >= bikeGateF && frame < fourNamesF ? 1 : 0;
+  const card2Pulse = frame >= fourNamesF && frame < fortyNamesF ? 1 : 0;
+  const card3Pulse = frame >= fortyNamesF ? 1 : 0;
+
+  // Deterministic slip seeds for visual cascade into jar
+  const slipSeeds = Array.from({ length: 18 }, (_, i) => i);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* BEAT 1: Whole school -> stirred jar -> smaller group = Sample */}
+      {beat1Out > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat1Out }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 112,
+              top: 96,
+              width: 440,
+              textAlign: "center",
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Whole school
+          </div>
+
+          <SchoolGrid
+            x={112}
+            y={174}
+            width={440}
+            height={440}
+            dimUnselected={0.78}
+          />
+
+          {/* pollster_b_jar standing calmly in center */}
+          <CutoutArt
+            src="pollster_b_jar.png"
+            x={720}
+            y={132}
+            width={520}
+            height={693}
+          />
+
+          {/* Animated white paper slips dropping from grid into stirred jar */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {slipSeeds.map((k) => {
+              const startT = (k / slipSeeds.length) * 0.55;
+              const localT = Math.max(0, Math.min(1, (slipStreamT - startT) / 0.45));
+              if (localT <= 0.02 || localT >= 0.99) return null;
+              const sx = 540 - (k % 3) * 28;
+              const sy = 220 + ((k * 43) % 340);
+              const ex = 950;
+              const ey = 398;
+              const mx = 760;
+              const my = Math.min(sy, ey) - 65;
+              const u = easeInOutCubic(localT);
+              const px = (1 - u) * (1 - u) * sx + 2 * (1 - u) * u * mx + u * u * ex;
+              const py = (1 - u) * (1 - u) * sy + 2 * (1 - u) * u * my + u * u * ey;
+              const rot = lerp(-24 + (k % 5) * 12, 18, u);
+              const op = Math.sin(localT * Math.PI);
+              return (
+                <rect
+                  key={k}
+                  x={px - 11}
+                  y={py - 7}
+                  width={22}
+                  height={14}
+                  rx={2}
+                  fill={WHITE}
+                  stroke={MUTED}
+                  strokeWidth={1.5}
+                  opacity={op * 0.95}
+                  transform={`rotate(${rot} ${px} ${py})`}
+                />
+              );
+            })}
+
+            {/* Arrow pulling drawn smaller group cleanly right of pollster_b_jar */}
+            {pullT > 0.02 ? (
+              <g opacity={pullT}>
+                <path
+                  d={`M 1110,416 Q 1200,366 ${lerp(1110, 1296, pullT)},400`}
+                  fill="none"
+                  stroke={WHITE}
+                  strokeWidth={4.5}
+                  strokeDasharray="10 8"
+                  strokeLinecap="round"
+                />
+                {pullT > 0.85 ? (
+                  <polygon points="1310,402 1286,388 1288,414" fill={WHITE} />
+                ) : null}
+              </g>
+            ) : null}
+          </svg>
+
+          {/* Drawn smaller group card on right (clear of pollster_b_jar) */}
+          {pullT > 0.02 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1326,
+                top: 230,
+                width: 470,
+                height: 350,
+                opacity: pullT,
+                transform: `translateX(${lerp(-24, 0, pullT)}px)`,
+                backgroundColor: SURFACE,
+                border: `4px solid ${sampleLabelIn > 0.2 ? WHITE : "rgba(245, 247, 250, 0.65)"}`,
+                borderRadius: 22,
+                padding: "28px 28px",
+                boxSizing: "border-box",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              {/* Small neat cluster of drawn paper slips */}
+              <svg width={320} height={150} viewBox="0 0 320 150">
+                {[
+                  [68, 52, -10],
+                  [130, 38, 6],
+                  [196, 46, -6],
+                  [252, 58, 12],
+                  [96, 102, 8],
+                  [164, 96, -8],
+                  [232, 104, 4],
+                ].map(([sx, sy, rot], i) => (
+                  <rect
+                    key={i}
+                    x={sx - 20}
+                    y={sy - 13}
+                    width={40}
+                    height={26}
+                    rx={4}
+                    fill={WHITE}
+                    stroke={SUBTLE}
+                    strokeWidth={2}
+                    transform={`rotate(${rot} ${sx} ${sy})`}
+                  />
+                ))}
+              </svg>
+
+              {/* "Sample" label appears ONLY on "is a sample" */}
+              <div
+                style={{
+                  opacity: sampleLabelIn,
+                  fontSize: 54,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                  textAlign: "center",
+                }}
+              >
+                Sample
+              </div>
+              <div
+                style={{
+                  opacity: sampleLabelIn,
+                  fontSize: 38,
+                  fontWeight: FONT.weight.medium,
+                  color: MUTED,
+                  textAlign: "center",
+                }}
+              >
+                Smaller group from all
+              </div>
+            </div>
+          ) : null}
+
+          <SchematicTag opacity={beat1Out} />
+        </div>
+      ) : null}
+
+      {/* BEAT 2: Three equal-size neutral plan cards side by side */}
+      {beat2In > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat2In }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 160,
+              top: 112,
+              width: 1600,
+              textAlign: "center",
+              fontSize: 56,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Three ways to pick students
+          </div>
+
+          {/* Card 1: Bike gate */}
+          <PlanCard
+            title={card1In > 0.05 ? "Bike gate" : ""}
+            subtitle={card1NumIn > 0.05 ? "150 arriving on bikes" : undefined}
+            x={96}
+            y={252}
+            width={546}
+            height={480}
+            borderColor={card1Pulse ? WHITE : "rgba(245, 247, 250, 0.52)"}
+            glow={card1Pulse * 0.65}
+          >
+            {card1In > 0.05 ? (
+              <div
+                style={{
+                  position: "relative",
+                  width: 342,
+                  height: 256,
+                  opacity: card1In,
+                  backgroundColor: SURFACE_DEEP,
+                  border: "2.5px solid rgba(245, 247, 250, 0.24)",
+                  borderRadius: 16,
+                  overflow: "hidden",
+                }}
+              >
+                <Illustration
+                  poses={[{ src: "bike_rack_gate.png", atFrame: 0 }]}
+                  x={0}
+                  y={0}
+                  width={342}
+                  height={256}
+                  fit="contain"
+                />
+              </div>
+            ) : null}
+          </PlanCard>
+
+          {/* Card 2: Four names */}
+          <PlanCard
+            title={card2In > 0.05 ? "Four names" : ""}
+            subtitle={card2In > 0.05 ? "Drawn from the jar" : undefined}
+            x={686}
+            y={252}
+            width={546}
+            height={480}
+            borderColor={card2Pulse ? WHITE : "rgba(245, 247, 250, 0.52)"}
+            glow={card2Pulse * 0.65}
+          >
+            {card2In > 0.05 ? (
+              <div style={{ position: "relative", width: 256, height: 256, opacity: card2In }}>
+                <SchoolGrid
+                  x={0}
+                  y={0}
+                  width={256}
+                  height={256}
+                  highlighted={DRAW4_A}
+                  highlightColor={WHITE}
+                  highlightScale={1.8}
+                  dimUnselected={0.42}
+                  pad={14}
+                  dotRadius={3.2}
+                />
+              </div>
+            ) : null}
+          </PlanCard>
+
+          {/* Card 3: Forty names */}
+          <PlanCard
+            title={card3In > 0.05 ? "Forty names" : ""}
+            subtitle={card3In > 0.05 ? "Drawn from the jar" : undefined}
+            x={1276}
+            y={252}
+            width={546}
+            height={480}
+            borderColor={card3Pulse ? WHITE : "rgba(245, 247, 250, 0.52)"}
+            glow={card3Pulse * 0.65}
+          >
+            {card3In > 0.05 ? (
+              <div style={{ position: "relative", width: 256, height: 256, opacity: card3In }}>
+                <SchoolGrid
+                  x={0}
+                  y={0}
+                  width={256}
+                  height={256}
+                  highlighted={DRAW40_A}
+                  highlightColor={WHITE}
+                  highlightScale={1.45}
+                  dimUnselected={0.42}
+                  pad={14}
+                  dotRadius={3.2}
+                />
+              </div>
+            ) : null}
+          </PlanCard>
+
+          <SchematicTag opacity={beat2In} />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Hold Stage for s04a_hold_prompt & s04b_hold_pause
+// Zero hint, zero digits, identical card size/font/border/brightness.
+// =============================================================================
+const HoldThreeCards: React.FC = () => (
+  <>
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: 160,
+        top: 112,
+        width: 1600,
+        textAlign: "center",
+        fontSize: 56,
+        fontWeight: FONT.weight.bold,
+        color: WHITE,
+      }}
+    >
+      Which plan gives the best picture?
+    </div>
+
+    <PlanCard
+      title="Bike gate"
+      subtitle="Arriving on bikes"
+      x={96}
+      y={252}
+      width={546}
+      height={480}
+      borderColor="rgba(245, 247, 250, 0.78)"
+    >
+      <div
+        style={{
+          position: "relative",
+          width: 342,
+          height: 256,
+          backgroundColor: SURFACE_DEEP,
+          border: "2.5px solid rgba(245, 247, 250, 0.24)",
+          borderRadius: 16,
+          overflow: "hidden",
+        }}
+      >
+        <Illustration
+          poses={[{ src: "bike_rack_gate.png", atFrame: 0 }]}
+          x={0}
+          y={0}
+          width={342}
+          height={256}
+          fit="contain"
+        />
+      </div>
+    </PlanCard>
+
+    <PlanCard
+      title="Four names"
+      subtitle="Drawn from the jar"
+      x={686}
+      y={252}
+      width={546}
+      height={480}
+      borderColor="rgba(245, 247, 250, 0.78)"
+    >
+      <div style={{ position: "relative", width: 256, height: 256 }}>
+        <SchoolGrid
+          x={0}
+          y={0}
+          width={256}
+          height={256}
+          highlighted={DRAW4_A}
+          highlightColor={WHITE}
+          highlightScale={1.8}
+          dimUnselected={0.42}
+          pad={14}
+          dotRadius={3.2}
+        />
+      </div>
+    </PlanCard>
+
+    <PlanCard
+      title="Forty names"
+      subtitle="Drawn from the jar"
+      x={1276}
+      y={252}
+      width={546}
+      height={480}
+      borderColor="rgba(245, 247, 250, 0.78)"
+    >
+      <div style={{ position: "relative", width: 256, height: 256 }}>
+        <SchoolGrid
+          x={0}
+          y={0}
+          width={256}
+          height={256}
+          highlighted={DRAW40_A}
+          highlightColor={WHITE}
+          highlightScale={1.45}
+          dimUnselected={0.42}
+          pad={14}
+          dotRadius={3.2}
+        />
+      </div>
+    </PlanCard>
+  </>
+);
+
+// =============================================================================
+// Scene 4a: s04a_hold_prompt (3.30s)
+// =============================================================================
+const s04a_hold_prompt: React.FC = () => {
+  const { at } = useScene();
+  // Ensure scene cue registers cleanly
+  at("Which plan gives the best picture");
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <HoldThreeCards />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4b: s04b_hold_pause (6.00s silent — WITH visible countdown ring)
+// =============================================================================
+const s04b_hold_pause: React.FC = () => {
+  const { durationSec } = useScene();
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <HoldThreeCards />
+      <CountdownRing
+        durationSec={durationSec}
+        x={900}
+        y={808}
+        size={120}
+        strokeWidth={8}
+        color={WHITE}
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_random_sample (12.475s)
+// "If you picked Four names or Forty names, you chose a fair draw. Each student
+//  has a slip in the jar. A draw where everyone has an equal chance is a random
+//  sample."
+// =============================================================================
+const s05_random_sample: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fourF = at("four names");
+  const fortyF = at("40 names");
+  const fairF = at("fair draw");
+  const slipF = at("Each student has a slip");
+  const randomF = at("is a random sample");
+
+  const beat1Out = fadeOut(frame, Math.max(0, slipF - 6), 10);
+  const beat2In = fadeIn(frame, slipF, 10);
+
+  const fourLit = fadeIn(frame, fourF, 8);
+  const fortyLit = fadeIn(frame, fortyF, 8);
+  const bikeDim = lerp(1, 0.34, fadeIn(frame, fourF, 10));
+  const fairIn = fadeIn(frame, fairF, 8);
+
+  const slipT = progress(frame, slipF, 54);
+  const randomIn = fadeIn(frame, randomF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* BEAT 1: Highlight Four names & Forty names in TEAL; dim Bike gate */}
+      {beat1Out > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat1Out }}>
+          <PillBadge
+            text="Fair draw"
+            x={1255}
+            y={104}
+            color={TEAL}
+            bgTint="rgba(46, 196, 182, 0.2)"
+            fontSize={46}
+            centered
+            enterAtFrame={fairF}
+            opacity={fairIn}
+          />
+
+          <PlanCard
+            title="Bike gate"
+            subtitle="Arriving on bikes"
+            x={96}
+            y={252}
+            width={546}
+            height={480}
+            borderColor="rgba(245, 247, 250, 0.45)"
+            opacity={bikeDim}
+          >
+            <div
+              style={{
+                position: "relative",
+                width: 342,
+                height: 256,
+                backgroundColor: SURFACE_DEEP,
+                border: "2.5px solid rgba(245, 247, 250, 0.24)",
+                borderRadius: 16,
+                overflow: "hidden",
+              }}
+            >
+              <Illustration
+                poses={[{ src: "bike_rack_gate.png", atFrame: 0 }]}
+                x={0}
+                y={0}
+                width={342}
+                height={256}
+                fit="contain"
+              />
+            </div>
+          </PlanCard>
+
+          <PlanCard
+            title="Four names"
+            subtitle="Drawn from the jar"
+            x={686}
+            y={252}
+            width={546}
+            height={480}
+            borderColor={fourLit > 0.2 ? TEAL : "rgba(245, 247, 250, 0.78)"}
+            titleColor={fourLit > 0.2 ? TEAL : WHITE}
+            glow={fourLit * 0.7}
+          >
+            <div style={{ position: "relative", width: 256, height: 256 }}>
+              <SchoolGrid
+                x={0}
+                y={0}
+                width={256}
+                height={256}
+                highlighted={DRAW4_A}
+                highlightColor={fourLit > 0.2 ? TEAL : WHITE}
+                highlightScale={1.8}
+                dimUnselected={0.42}
+                pad={14}
+                dotRadius={3.2}
+              />
+            </div>
+          </PlanCard>
+
+          <PlanCard
+            title="Forty names"
+            subtitle="Drawn from the jar"
+            x={1276}
+            y={252}
+            width={546}
+            height={480}
+            borderColor={fortyLit > 0.2 ? TEAL : "rgba(245, 247, 250, 0.78)"}
+            titleColor={fortyLit > 0.2 ? TEAL : WHITE}
+            glow={fortyLit * 0.7}
+          >
+            <div style={{ position: "relative", width: 256, height: 256 }}>
+              <SchoolGrid
+                x={0}
+                y={0}
+                width={256}
+                height={256}
+                highlighted={DRAW40_A}
+                highlightColor={fortyLit > 0.2 ? TEAL : WHITE}
+                highlightScale={1.45}
+                dimUnselected={0.42}
+                pad={14}
+                dotRadius={3.2}
+              />
+            </div>
+          </PlanCard>
+        </div>
+      ) : null}
+
+      {/* BEAT 2: Whole school -> jar -> teal Sample -> "Random sample" */}
+      {beat2In > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat2In }}>
+          {/* Compact top row linking the two fair plans cleanly */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 96,
+              top: 72,
+              display: "flex",
+              gap: 24,
+              alignItems: "center",
+            }}
+          >
+            <div
+              style={{
+                backgroundColor: SURFACE_DEEP,
+                border: "2.5px solid rgba(245, 247, 250, 0.3)",
+                borderRadius: 14,
+                padding: "12px 26px",
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: SUBTLE,
+                opacity: 0.45,
+              }}
+            >
+              Bike gate
+            </div>
+            <div
+              style={{
+                backgroundColor: "rgba(46, 196, 182, 0.16)",
+                border: `3px solid ${TEAL}`,
+                borderRadius: 14,
+                padding: "12px 28px",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+              }}
+            >
+              Four names
+            </div>
+            <div
+              style={{
+                backgroundColor: "rgba(46, 196, 182, 0.16)",
+                border: `3px solid ${TEAL}`,
+                borderRadius: 14,
+                padding: "12px 28px",
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+              }}
+            >
+              Forty names
+            </div>
+          </div>
+
+          {/* Left: Whole school 400-dot grid */}
+          <SchoolGrid
+            x={108}
+            y={254}
+            width={430}
+            height={430}
+            highlighted={DRAW40_A}
+            highlightColor={TEAL}
+            highlightScale={1.3}
+            dimUnselected={0.72}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 108,
+              top: 706,
+              width: 430,
+              textAlign: "center",
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Whole school
+          </div>
+
+          {/* Center: pollster_b_jar drawing from stirred jar */}
+          <CutoutArt
+            src="pollster_b_jar.png"
+            x={670}
+            y={210}
+            width={490}
+            height={653}
+          />
+
+          {/* Animated slips feeding cleanly left of pollster_b_jar + teal connector cleanly right of her */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {Array.from({ length: 10 }, (_, k) => {
+              const localT = (slipT * 1.4 + k / 10) % 1;
+              const sx = 544;
+              const sy = 310 + ((k * 43) % 300);
+              const ex = 804;
+              const ey = 468;
+              const mx = 674;
+              const my = Math.min(sy, ey) - 42;
+              const u = easeInOutCubic(localT);
+              const px = (1 - u) * (1 - u) * sx + 2 * (1 - u) * u * mx + u * u * ex;
+              const py = (1 - u) * (1 - u) * sy + 2 * (1 - u) * u * my + u * u * ey;
+              return (
+                <rect
+                  key={k}
+                  x={px - 10}
+                  y={py - 6}
+                  width={20}
+                  height={12}
+                  rx={2}
+                  fill={WHITE}
+                  opacity={Math.sin(localT * Math.PI) * 0.9}
+                />
+              );
+            })}
+
+            {/* Teal arrow cleanly right of pollster_b_jar to Sample subset */}
+            <path
+              d="M 1044,468 Q 1126,422 1206,440"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={4.5}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+            />
+            <polygon points="1220,443 1196,429 1198,455" fill={TEAL} />
+          </svg>
+
+          {/* Right upper: Drawn TEAL Sample box */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1236,
+              top: 290,
+              width: 560,
+              height: 244,
+              backgroundColor: SURFACE,
+              border: `4px solid ${TEAL}`,
+              borderRadius: 20,
+              boxShadow:
+                randomIn > 0.1
+                  ? `0 0 ${Math.round(28 * randomIn)}px rgba(46, 196, 182, 0.5)`
+                  : undefined,
+              padding: "24px 30px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <svg width={360} height={110} viewBox="0 0 360 110">
+              {[
+                [56, 36],
+                [122, 68],
+                [178, 30],
+                [238, 66],
+                [302, 42],
+                [88, 86],
+                [272, 88],
+              ].map(([cx, cy], i) => (
+                <circle key={i} cx={cx} cy={cy} r={14} fill={TEAL} />
+              ))}
+            </svg>
+            <div
+              style={{
+                fontSize: 46,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              Sample
+            </div>
+          </div>
+
+          {/* Right lower: TEAL "Random sample" definition card on "is a random sample" */}
+          {randomIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1236,
+                top: 576,
+                width: 560,
+                opacity: randomIn,
+                transform: `translateY(${lerp(12, 0, easeOutCubic(randomIn))}px)`,
+                backgroundColor: SURFACE_DEEP,
+                border: `4px solid ${TEAL}`,
+                borderRadius: 20,
+                padding: "26px 30px",
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 48,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                  lineHeight: 1.15,
+                }}
+              >
+                Random sample
+              </div>
+              <div
+                style={{
+                  marginTop: 12,
+                  fontSize: 40,
+                  fontWeight: FONT.weight.medium,
+                  color: WHITE,
+                  lineHeight: 1.25,
+                }}
+              >
+                Everyone has an equal chance
+              </div>
+            </div>
+          ) : null}
+
+          <SchematicTag opacity={beat2In} />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_four_names_bounce (17.525s)
+// "In this made-up test, each dot on this line shows one draw's share choosing
+//  bike racks. If you picked Four names, one draw lands far to the right of the
+//  whole school. A second draw jumps far to the left. Tiny draws can bounce
+//  widely by chance."
+// ZERO digits on axis or grid.
+// =============================================================================
+const s06_four_names_bounce: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const lineF = at("each dot on this line");
+  const fourF = at("four names");
+  const draw1F = at("one draw lands");
+  const draw2F = at("A second draw jumps");
+  const bounceF = at("Tiny draws can bounce");
+
+  const GRID_X = 640;
+  const GRID_Y = 74;
+  const GRID_SIZE = 400;
+  const AXIS_Y = 760;
+
+  const lineIn = fadeIn(frame, lineF, 12);
+  const draw1T = easeOutCubic(progress(frame, draw1F, 22));
+  const draw2T = easeOutCubic(progress(frame, draw2F, 22));
+  const bounceIn = fadeIn(frame, bounceF, 12);
+  const bouncePulse = pulseWave(frame, bounceF + 14, 34);
+
+  const activeGridDots =
+    frame >= draw2F ? DRAW4_B : frame >= draw1F ? DRAW4_A : [];
+
+  const dot1X = linePosX(0.78); // 1408 (far right of 0.38 benchmark)
+  const dot2X = linePosX(0.14); // 384 (far left of 0.38 benchmark)
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top-left badge */}
+      <PillBadge
+        text="Four names"
+        x={FRAME.safeMarginX}
+        y={74}
+        color={TEAL}
+        bgTint="rgba(46, 196, 182, 0.16)"
+        fontSize={42}
+        enterAtFrame={fourF}
+      />
+
+      {/* Whole school label cleanly left of the 400-dot grid */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 240,
+          top: 246,
+          width: 364,
+          textAlign: "right",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        Whole school
+      </div>
+
+      {/* Shared 400-dot Whole school grid */}
+      <SchoolGrid
+        x={GRID_X}
+        y={GRID_Y}
+        width={GRID_SIZE}
+        height={GRID_SIZE}
+        highlighted={activeGridDots}
+        highlightColor={TEAL}
+        highlightScale={1.85}
+        dimUnselected={0.68}
+      />
+
+      {/* Animated funnel lines (rendered BEFORE ShareAxis so Whole school pill sits cleanly on top) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Funnel from Draw 1's 4 dots -> dot1X (fades cleanly once dot registers) */}
+        {draw1T > 0.02 && frame < draw1F + 44 ? (
+          <g opacity={draw1T * fadeOut(frame, draw1F + 26, 12)}>
+            {DRAW4_A.map((idx) => {
+              const [sx, sy] = gridDotCenter(idx, GRID_X, GRID_Y, GRID_SIZE, GRID_SIZE, 18);
+              const mx = lerp(sx, dot1X, 0.55);
+              const my = 560;
+              return (
+                <path
+                  key={idx}
+                  d={`M ${sx},${sy} Q ${mx},${my} ${dot1X},${AXIS_Y - 24}`}
+                  fill="none"
+                  stroke={TEAL}
+                  strokeWidth={3}
+                  strokeDasharray="8 6"
+                  opacity={0.72}
+                />
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Funnel from Draw 2's 4 dots -> dot2X (fades cleanly once dot registers) */}
+        {draw2T > 0.02 && frame < draw2F + 44 ? (
+          <g opacity={draw2T * fadeOut(frame, draw2F + 26, 12)}>
+            {DRAW4_B.map((idx) => {
+              const [sx, sy] = gridDotCenter(idx, GRID_X, GRID_Y, GRID_SIZE, GRID_SIZE, 18);
+              const mx = lerp(sx, dot2X, 0.55);
+              const my = 560;
+              return (
+                <path
+                  key={idx}
+                  d={`M ${sx},${sy} Q ${mx},${my} ${dot2X},${AXIS_Y - 24}`}
+                  fill="none"
+                  stroke={TEAL}
+                  strokeWidth={3}
+                  strokeDasharray="8 6"
+                  opacity={0.72}
+                />
+              );
+            })}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Shared horizontal axis (zero digits) */}
+      <ShareAxis
+        lineY={AXIS_Y}
+        markerTopY={606}
+        markerLabelY={538}
+        titleY={872}
+        opacity={lineIn}
+      />
+
+      {/* Draw dots + spread bracket cleanly on top of axis */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Draw 1 dot on horizontal line */}
+        {draw1T > 0.25 ? (
+          <g opacity={fadeIn(frame, draw1F + 6, 10)}>
+            <circle cx={dot1X} cy={AXIS_Y} r={34} fill={TEAL} opacity={0.22} />
+            <circle cx={dot1X} cy={AXIS_Y} r={22} fill={TEAL} stroke={WHITE} strokeWidth={3} />
+          </g>
+        ) : null}
+
+        {/* Draw 2 dot on horizontal line */}
+        {draw2T > 0.25 ? (
+          <g opacity={fadeIn(frame, draw2F + 6, 10)}>
+            <circle cx={dot2X} cy={AXIS_Y} r={34} fill={TEAL} opacity={0.22} />
+            <circle cx={dot2X} cy={AXIS_Y} r={22} fill={TEAL} stroke={WHITE} strokeWidth={3} />
+          </g>
+        ) : null}
+
+        {/* Pulsing spread bracket between the two widely spaced dots */}
+        {bounceIn > 0.02 ? (
+          <path
+            d={`M ${dot2X},${AXIS_Y + 34} L ${dot2X},${AXIS_Y + 62} L ${dot1X},${AXIS_Y + 62} L ${dot1X},${AXIS_Y + 34}`}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={5 + bouncePulse * 3}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={bounceIn * (0.82 + 0.18 * bouncePulse)}
+          />
+        ) : null}
+      </svg>
+
+      {/* "One draw" label cleanly above Draw 1 dot */}
+      {frame >= draw1F + 6 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: dot1X,
+            top: 668,
+            transform: "translateX(-50%)",
+            opacity: fadeIn(frame, draw1F + 6, 10),
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          One draw
+        </div>
+      ) : null}
+
+      {/* "Second draw" label cleanly above Draw 2 dot */}
+      {frame >= draw2F + 6 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: dot2X,
+            top: 668,
+            transform: "translateX(-50%)",
+            opacity: fadeIn(frame, draw2F + 6, 10),
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Second draw
+        </div>
+      ) : null}
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_forty_names_steady (14.475s)
+// "If you picked Forty names, you chose the best plan. Three draws of forty
+//  cluster near what the whole school would pick. Randomly picking more names
+//  from the full list usually gives a steadier answer."
+// =============================================================================
+const s07_forty_names_steady: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fortyF = at("40 names");
+  const threeDrawsF = at("Three draws of 40");
+  const steadyF = at("steadier answer");
+
+  const GRID_X = 640;
+  const GRID_Y = 74;
+  const GRID_SIZE = 400;
+  const AXIS_Y = 760;
+  const REF_Y = 668;
+
+  const drawAStart = threeDrawsF;
+  const drawBStart = threeDrawsF + 30;
+  const drawCStart = threeDrawsF + 60;
+
+  const drawAT = easeOutCubic(progress(frame, drawAStart, 22));
+  const drawBT = easeOutCubic(progress(frame, drawBStart, 22));
+  const drawCT = easeOutCubic(progress(frame, drawCStart, 22));
+  const steadyIn = fadeIn(frame, steadyF - 6, 12);
+
+  // Three draws of 40 clustered near benchmark (0.38), NONE pinned directly on 0.38
+  const xA = linePosX(0.33); // 688
+  const xB = linePosX(0.45); // 880
+  const xC = linePosX(0.41); // 816 (illustrative 40-name shade tables poll near mark)
+
+  const refLeftX = linePosX(0.14); // 384
+  const refRightX = linePosX(0.78); // 1408
+
+  const activeGridDots =
+    frame >= drawCStart
+      ? DRAW40_C
+      : frame >= drawBStart
+      ? DRAW40_B
+      : frame >= drawAStart
+      ? DRAW40_A
+      : [];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top-left TEAL badge on "40 names" */}
+      <PillBadge
+        text="Forty names"
+        x={FRAME.safeMarginX}
+        y={74}
+        color={TEAL}
+        bgTint="rgba(46, 196, 182, 0.22)"
+        fontSize={42}
+        enterAtFrame={fortyF}
+      />
+
+      {/* Whole school label cleanly left of grid */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 240,
+          top: 246,
+          width: 364,
+          textAlign: "right",
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+        }}
+      >
+        Whole school
+      </div>
+
+      {/* Exact same 400-dot grid */}
+      <SchoolGrid
+        x={GRID_X}
+        y={GRID_Y}
+        width={GRID_SIZE}
+        height={GRID_SIZE}
+        highlighted={activeGridDots}
+        highlightColor={TEAL}
+        highlightScale={1.45}
+        dimUnselected={0.62}
+      />
+
+      {/* Funnel rays rendered BEHIND ShareAxis & fading cleanly before "steadier answer" */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {[
+          { dots: DRAW40_A, t: drawAT, end: drawBStart, tx: xA },
+          { dots: DRAW40_B, t: drawBT, end: drawCStart, tx: xB },
+          { dots: DRAW40_C, t: drawCT, end: drawCStart + 36, tx: xC },
+        ].map((d, idx) => {
+          const op = d.t * fadeOut(frame, d.end - 4, 10);
+          if (op <= 0.02) return null;
+          return (
+            <g key={idx} opacity={op * 0.5}>
+              {d.dots
+                .filter((_, j) => j % 4 === 0)
+                .map((dotIdx) => {
+                  const [sx, sy] = gridDotCenter(
+                    dotIdx,
+                    GRID_X,
+                    GRID_Y,
+                    GRID_SIZE,
+                    GRID_SIZE,
+                    18
+                  );
+                  return (
+                    <path
+                      key={dotIdx}
+                      d={`M ${sx},${sy} Q ${lerp(sx, d.tx, 0.5)},560 ${d.tx},${AXIS_Y}`}
+                      fill="none"
+                      stroke={TEAL}
+                      strokeWidth={2.5}
+                    />
+                  );
+                })}
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Exact same horizontal axis & Whole school benchmark */}
+      <ShareAxis
+        lineY={AXIS_Y}
+        markerTopY={606}
+        markerLabelY={538}
+        titleY={872}
+      />
+
+      {/* Faded Four names reference label on far left of upper row */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 112,
+          top: REF_Y - 24,
+          fontSize: 38,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          opacity: 0.56,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Four names
+      </div>
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Faded upper reference pair from Four names */}
+        <g opacity={0.38}>
+          <line
+            x1={refLeftX}
+            y1={REF_Y}
+            x2={refRightX}
+            y2={REF_Y}
+            stroke={TEAL}
+            strokeWidth={3}
+            strokeDasharray="8 8"
+          />
+          <circle cx={refLeftX} cy={REF_Y} r={16} fill={TEAL} />
+          <circle cx={refRightX} cy={REF_Y} r={16} fill={TEAL} />
+        </g>
+
+        {/* Three bright TEAL dots clustered near Whole school */}
+        {drawAT > 0.35 ? (
+          <g opacity={fadeIn(frame, drawAStart + 8, 8)}>
+            <circle cx={xA} cy={AXIS_Y} r={32} fill={TEAL} opacity={0.22} />
+            <circle cx={xA} cy={AXIS_Y} r={20} fill={TEAL} stroke={WHITE} strokeWidth={3} />
+          </g>
+        ) : null}
+        {drawBT > 0.35 ? (
+          <g opacity={fadeIn(frame, drawBStart + 8, 8)}>
+            <circle cx={xB} cy={AXIS_Y} r={32} fill={TEAL} opacity={0.22} />
+            <circle cx={xB} cy={AXIS_Y} r={20} fill={TEAL} stroke={WHITE} strokeWidth={3} />
+          </g>
+        ) : null}
+        {drawCT > 0.35 ? (
+          <g opacity={fadeIn(frame, drawCStart + 8, 8)}>
+            <circle cx={xC} cy={AXIS_Y} r={32} fill={TEAL} opacity={0.22} />
+            <circle cx={xC} cy={AXIS_Y} r={20} fill={TEAL} stroke={WHITE} strokeWidth={3} />
+          </g>
+        ) : null}
+
+        {/* Tight-cluster bracket on "steadier answer" */}
+        {steadyIn > 0.02 ? (
+          <path
+            d={`M ${xA - 10},${AXIS_Y + 32} L ${xA - 10},${AXIS_Y + 58} L ${xB + 10},${AXIS_Y + 58} L ${xB + 10},${AXIS_Y + 32}`}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={steadyIn}
+          />
+        ) : null}
+      </svg>
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_bike_gate_bias (23.925s)
+// "If you picked Bike gate, one hundred fifty sounds big. Asking only students
+//  arriving on bikes gives walkers and bus riders zero chance. Extra replies at
+//  the bike gate still leave them out. Leaving part of the group out makes a
+//  biased sample. In this school test, a smaller random sample can beat a huge
+//  biased one."
+// Do NOT print '250' anywhere; zero axis digits.
+// =============================================================================
+const s08_bike_gate_bias: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const gateF = at("bike gate");
+  const n150F = at("150 sounds big");
+  const walkersF = at("walkers and bus riders");
+  const extraF = at("Extra replies");
+  const biasedF = at("makes a biased sample");
+  const beatF = at("a smaller random sample");
+
+  const GRID_X = 640;
+  const GRID_Y = 74;
+  const GRID_SIZE = 400;
+  const AXIS_Y = 760;
+
+  const cornerSweep = easeOutCubic(progress(frame, n150F, 24));
+  const dimOthers = lerp(0.68, 0.14, fadeIn(frame, walkersF, 14));
+  const boyIn = fadeIn(frame, walkersF, 12);
+
+  // Repeating extra-reply pulses inside the same corner during "Extra replies..."
+  const extraPulse =
+    Math.max(
+      pulseWave(frame, extraF, 24),
+      pulseWave(frame, extraF + 22, 24),
+      pulseWave(frame, extraF + 44, 24)
+    );
+
+  const biasedIn = fadeIn(frame, biasedF, 10);
+  const funnelT = easeOutCubic(progress(frame, beatF, 22));
+  const fortyGlow = lerp(0.5, 1.0, fadeIn(frame, beatF, 12));
+
+  const xA = linePosX(0.33); // 688
+  const xB = linePosX(0.45); // 880
+  const xC = linePosX(0.41); // 816
+  const coralDotX = linePosX(0.90); // 1600 (internal 90% bike-rack position)
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left: CORAL-RED Bike gate badge + 150 students + bike rack art + Biased sample */}
+      <PillBadge
+        text="Bike gate"
+        x={FRAME.safeMarginX}
+        y={74}
+        color={CORAL}
+        bgTint="rgba(240, 100, 100, 0.2)"
+        fontSize={42}
+        enterAtFrame={gateF}
+      />
+
+      {frame >= n150F ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 168,
+            opacity: fadeIn(frame, n150F, 8),
+            fontSize: 44,
+            fontWeight: FONT.weight.bold,
+            color: CORAL,
+            whiteSpace: "nowrap",
+          }}
+        >
+          150 students
+        </div>
+      ) : null}
+
+      <CutoutArt
+        src="bike_rack_gate.png"
+        x={96}
+        y={236}
+        width={340}
+        height={255}
+        opacity={fadeIn(frame, gateF, 10)}
+      />
+
+      {/* Biased sample pill cleanly below bike rack, pointing right toward packed corner */}
+      <PillBadge
+        text="Biased sample"
+        x={FRAME.safeMarginX}
+        y={526}
+        color={CORAL}
+        bgTint="rgba(240, 100, 100, 0.24)"
+        fontSize={42}
+        enterAtFrame={biasedF}
+        opacity={biasedIn}
+      />
+
+      {/* Exact same 400-dot grid with 150 coral-red corner & dimmed unselected majority */}
+      <SchoolGrid
+        x={GRID_X}
+        y={GRID_Y}
+        width={GRID_SIZE}
+        height={GRID_SIZE}
+        highlightCorner150={frame >= n150F}
+        cornerFillProgress={cornerSweep}
+        cornerExtraPulse={extraPulse}
+        dimUnselected={dimOthers}
+      />
+
+      {/* Right: pollster_a_looking thoughtfully toward the dimmed grid (clear of Hex & axis) */}
+      <CutoutArt
+        src="pollster_a_looking.png"
+        x={1330}
+        y={96}
+        width={410}
+        height={546}
+        opacity={boyIn}
+      />
+
+      {/* Exact same shared horizontal axis & Whole school benchmark */}
+      <ShareAxis
+        lineY={AXIS_Y}
+        markerTopY={606}
+        markerLabelY={538}
+        titleY={896}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Extra-reply pulse rings strictly inside the bike-gate corner */}
+        {extraPulse > 0.02 ? (
+          <circle
+            cx={GRID_X + 148}
+            cy={GRID_Y + 305}
+            r={44 + extraPulse * 62}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={4}
+            opacity={(1 - extraPulse * 0.6) * 0.85}
+          />
+        ) : null}
+
+        {/* Teal Forty names cluster staying tight near Whole school */}
+        <g opacity={fortyGlow}>
+          {[xA, xB, xC].map((cx, i) => (
+            <g key={i}>
+              <circle cx={cx} cy={AXIS_Y} r={28} fill={TEAL} opacity={0.22} />
+              <circle cx={cx} cy={AXIS_Y} r={19} fill={TEAL} stroke={WHITE} strokeWidth={3} />
+            </g>
+          ))}
+        </g>
+
+        {/* Funnel from coral bike-gate corner -> coral dot pinned far right */}
+        {funnelT > 0.02 ? (
+          <g opacity={funnelT}>
+            <path
+              d={`M ${GRID_X + 150},${GRID_Y + 382} C ${GRID_X + 260},580 ${coralDotX - 240},580 ${coralDotX},${AXIS_Y - 22}`}
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={4.5}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+            />
+            <circle cx={coralDotX} cy={AXIS_Y} r={36} fill={CORAL} opacity={0.24} />
+            <circle cx={coralDotX} cy={AXIS_Y} r={22} fill={CORAL} stroke={WHITE} strokeWidth={3} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Labels cleanly below the axis on "a smaller random sample can beat a huge biased one" (zero overlap with lines) */}
+      {frame >= beatF + 6 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: linePosX(0.41),
+              top: 800,
+              transform: "translateX(-50%)",
+              opacity: fadeIn(frame, beatF + 6, 10),
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Forty names
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: coralDotX,
+              top: 800,
+              transform: "translateX(-50%)",
+              opacity: fadeIn(frame, beatF + 6, 10),
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: CORAL,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Bike gate
+          </div>
+        </>
+      ) : null}
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Matched 1936 Result Cards (used in s09 & s11) — zero candidate %
+// =============================================================================
+const ResultCard1936: React.FC<{
+  header: string;
+  topLine: string;
+  bottomLine: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  accentColorHex: string;
+  opacity?: number;
+}> = ({
+  header,
+  topLine,
+  bottomLine,
+  x,
+  y,
+  width,
+  height,
+  accentColorHex,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: SURFACE,
+        border: `4px solid ${accentColorHex}`,
+        borderRadius: 22,
+        padding: "32px 36px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        boxShadow: "0 14px 34px rgba(0, 0, 0, 0.3)",
+      }}
+    >
+      <div
+        style={{
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: accentColorHex,
+          borderBottom: "2px solid rgba(245, 247, 250, 0.2)",
+          paddingBottom: 18,
+          lineHeight: 1.15,
+        }}
+      >
+        {header}
+      </div>
+
+      <div
+        style={{
+          backgroundColor: SURFACE_DEEP,
+          borderLeft: `8px solid ${accentColorHex}`,
+          borderRadius: 12,
+          padding: "22px 26px",
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        {topLine}
+      </div>
+
+      <div
+        style={{
+          padding: "10px 26px",
+          fontSize: 42,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          lineHeight: 1.2,
+        }}
+      >
+        {bottomLine}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_1936_poll_vs_vote (22.075s)
+// "In nineteen thirty-six, a Literary Digest magazine poll asked who people
+//  planned to vote for. About ten million ballots went out, and nearly two point
+//  four million people replied. That poll put Alf Landon ahead of Franklin
+//  Roosevelt. In the real vote, Roosevelt won and Landon finished second."
+// No candidate percentages, no bar graphs, no standalone car or phone icons.
+// =============================================================================
+// Each full block represents one million ballots on both rows.
+const BallotBlocks: React.FC<{ millions: number; color: string }> = ({ millions, color }) => (
+  <div style={{ display: "flex", gap: 14, marginTop: 22 }}>
+    {Array.from({ length: Math.ceil(millions) }, (_, i) => (
+      <div
+        key={i}
+        style={{
+          width: 52,
+          height: 34,
+          boxSizing: "border-box",
+          borderRadius: 4,
+          backgroundColor: color,
+          border: `2px solid ${CREAM_BORDER}`,
+          clipPath: i + 1 > millions ? `inset(0 ${(i + 1 - millions) * 100}% 0 0)` : undefined,
+        }}
+      />
+    ))}
+  </div>
+);
+
+const s09_1936_poll_vs_vote: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("1936");
+  const mailedF = at("About 10 million");
+  const repliedF = at("nearly 2");
+  const pollPutF = at("That poll put Alf Landon");
+  const realVoteF = at("In the real vote");
+
+  const captionIn = fadeIn(frame, yearF, 10);
+  const beat1Out = fadeOut(frame, Math.max(0, pollPutF - 6), 10);
+  const mailedIn = fadeIn(frame, mailedF, 10);
+  const repliedIn = fadeIn(frame, repliedF, 10);
+  const pollCardIn = fadeIn(frame, pollPutF, 10);
+  const realCardIn = fadeIn(frame, realVoteF, 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top-left vintage caption */}
+      {captionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 64,
+            opacity: captionIn,
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: CREAM,
+          }}
+        >
+          Historical election poll (1936)
+        </div>
+      ) : null}
+
+      {/* BEAT 1: Vintage ballot envelopes + 10M mailed / 2.4M replies */}
+      {beat1Out > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: beat1Out }}>
+          <CutoutArt
+            src="vintage_ballot_envelopes.png"
+            x={110}
+            y={210}
+            width={700}
+            height={525}
+            pushIn={0.03}
+          />
+
+          {/* "about 10 million mailed" */}
+          {mailedIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 880,
+                top: 266,
+                width: 880,
+                opacity: mailedIn,
+                transform: `translateY(${lerp(12, 0, easeOutCubic(mailedIn))}px)`,
+                backgroundColor: SURFACE,
+                border: `3.5px solid ${CREAM_BORDER}`,
+                borderRadius: 20,
+                padding: "30px 38px",
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 52,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.2,
+                }}
+              >
+                About 10 million mailed
+              </div>
+              <BallotBlocks millions={10} color={CREAM} />
+            </div>
+          ) : null}
+
+          {/* "nearly 2.4 million replies" */}
+          {repliedIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 880,
+                top: 526,
+                width: 880,
+                opacity: repliedIn,
+                transform: `translateY(${lerp(12, 0, easeOutCubic(repliedIn))}px)`,
+                backgroundColor: SURFACE_DEEP,
+                border: `3.5px solid ${WHITE}`,
+                borderRadius: 20,
+                padding: "30px 38px",
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 52,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.2,
+                }}
+              >
+                Nearly 2.4 million replies
+              </div>
+              <BallotBlocks millions={2.4} color={WHITE} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* BEAT 2: Matched ballot-result cards side by side */}
+      <ResultCard1936
+        header="1936 Magazine Poll"
+        topLine="Landon ahead"
+        bottomLine="Roosevelt behind"
+        x={96}
+        y={254}
+        width={800}
+        height={496}
+        accentColorHex={CREAM_BORDER}
+        opacity={pollCardIn}
+      />
+
+      <ResultCard1936
+        header="1936 Real Vote"
+        topLine="Roosevelt won"
+        bottomLine="Landon second"
+        x={1024}
+        y={254}
+        width={800}
+        height={496}
+        accentColorHex={WHITE}
+        opacity={realCardIn}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_1936_why_missed (15.675s)
+// "The magazine mailed ballots from lists like phone directories and car
+//  registrations. People had to choose to send them back. People who supported
+//  Landon were more likely to mail the ballot back, a later analysis found."
+// Two clear visual cues in sequence. NO standalone car or phone icons.
+// =============================================================================
+const s10_1936_why_missed: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const listsF = at("from lists");
+  const phoneF = at("phone directories");
+  const carF = at("car registrations");
+  const chooseF = at("People had to choose");
+  const likelyF = at("more likely to mail");
+
+  const cue1Out = fadeOut(frame, Math.max(0, chooseF - 6), 10);
+  const cue2In = fadeIn(frame, chooseF, 10);
+
+  const list1In = fadeIn(frame, phoneF, 10);
+  const list2In = fadeIn(frame, carF, 10);
+  const sendT = easeOutCubic(progress(frame, chooseF + 8, 36));
+  const skewIn = fadeIn(frame, likelyF, 12);
+
+  // Cue 1: 16x10 = 160-dot schematic gray voter field
+  const vfX = 110;
+  const vfY = 200;
+  const vfW = 940;
+  const vfH = 560;
+
+  // Cue 2: 20 mailed envelopes (5x4 grid), 4 return (< 1/4 schematic)
+  const returnIndices = new Set([2, 7, 13, 18]);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Persistent top-left caption */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 64,
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: CREAM,
+        }}
+      >
+        Historical election poll (1936)
+      </div>
+
+      {/* CUE 1: Who got a ballot — overlapping partial directory subsets vs unreached field */}
+      {cue1Out > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: cue1Out }}>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Full gray voter field box */}
+            <rect
+              x={vfX}
+              y={vfY}
+              width={vfW}
+              height={vfH}
+              rx={20}
+              fill={SURFACE_DEEP}
+              stroke="rgba(245, 247, 250, 0.25)"
+              strokeWidth={3}
+            />
+
+            {/* Voter field dots (16 x 10) */}
+            {Array.from({ length: 160 }, (_, idx) => {
+              const c = idx % 16;
+              const r = Math.floor(idx / 16);
+              const cx = vfX + 46 + (c / 15) * (vfW - 92);
+              const cy = vfY + 46 + (r / 9) * (vfH - 92);
+              const inList1 = (cx - 420) ** 2 / (220 ** 2) + (cy - 410) ** 2 / (150 ** 2) <= 1;
+              const inList2 = (cx - 590) ** 2 / (230 ** 2) + (cy - 470) ** 2 / (155 ** 2) <= 1;
+              const reached = (list1In > 0.2 && inList1) || (list2In > 0.2 && inList2);
+              return (
+                <circle
+                  key={idx}
+                  cx={cx}
+                  cy={cy}
+                  r={reached ? 8.5 : 6.5}
+                  fill={reached ? CREAM : GRAY_DOT}
+                  opacity={reached ? 0.96 : list1In > 0.2 ? 0.28 : 0.72}
+                />
+              );
+            })}
+
+            {/* Overlapping partial list oval 1 (phone directories) */}
+            {list1In > 0.02 ? (
+              <ellipse
+                cx={420}
+                cy={410}
+                rx={226}
+                ry={156}
+                fill="rgba(237, 229, 213, 0.14)"
+                stroke={CREAM}
+                strokeWidth={3.5}
+                opacity={list1In}
+              />
+            ) : null}
+
+            {/* Overlapping partial list oval 2 (car registrations) */}
+            {list2In > 0.02 ? (
+              <ellipse
+                cx={590}
+                cy={470}
+                rx={236}
+                ry={160}
+                fill="rgba(237, 229, 213, 0.12)"
+                stroke={CREAM_BORDER}
+                strokeWidth={3.5}
+                strokeDasharray="10 8"
+                opacity={list2In}
+              />
+            ) : null}
+
+            {/* Animated connector to mailed envelopes */}
+            {list1In > 0.2 ? (
+              <g opacity={list1In}>
+                <line
+                  x1={1066}
+                  y1={460}
+                  x2={1196}
+                  y2={460}
+                  stroke={CREAM}
+                  strokeWidth={4}
+                  strokeDasharray="10 8"
+                />
+                <polygon points="1212,460 1188,447 1188,473" fill={CREAM} />
+              </g>
+            ) : null}
+          </svg>
+
+          {/* Clean labels outside the dots */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: vfX,
+              top: 786,
+              width: vfW,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
+            <span
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+              }}
+            >
+              Full voter field
+            </span>
+            <span
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: MUTED,
+                opacity: fadeIn(frame, listsF + 18, 12),
+              }}
+            >
+              Part left unreached
+            </span>
+          </div>
+
+          <CutoutArt
+            src="vintage_ballot_envelopes.png"
+            x={1216}
+            y={236}
+            width={580}
+            height={435}
+            opacity={fadeIn(frame, listsF, 10)}
+          />
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1216,
+              top: 696,
+              width: 580,
+              textAlign: "center",
+              opacity: fadeIn(frame, listsF, 10),
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: CREAM,
+            }}
+          >
+            Mailed to list subsets
+          </div>
+        </div>
+      ) : null}
+
+      {/* CUE 2: Who sent a ballot back — small fraction returns into ballot box, coral majority */}
+      {cue2In > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: cue2In }}>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 112,
+              top: 174,
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: CREAM,
+            }}
+          >
+            Mailed ballots
+          </div>
+
+          {/* 20 schematic envelopes: 16 stay behind and fade, 4 fly into ballot box */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {Array.from({ length: 20 }, (_, i) => {
+              const col = i % 5;
+              const row = Math.floor(i / 5);
+              const bx = 132 + col * 144;
+              const by = 266 + row * 124;
+              const isReturned = returnIndices.has(i);
+              const retOrder = isReturned ? [2, 7, 13, 18].indexOf(i) : -1;
+
+              if (!isReturned) {
+                const fadeBehind = lerp(0.92, 0.2, sendT);
+                return (
+                  <g key={i} opacity={fadeBehind}>
+                    <rect
+                      x={bx}
+                      y={by}
+                      width={110}
+                      height={72}
+                      rx={6}
+                      fill={CREAM}
+                      stroke={CREAM_BORDER}
+                      strokeWidth={2.5}
+                    />
+                    <polyline
+                      points={`${bx},${by} ${bx + 55},${by + 40} ${bx + 110},${by}`}
+                      fill="none"
+                      stroke={CREAM_BORDER}
+                      strokeWidth={2}
+                    />
+                  </g>
+                );
+              }
+
+              // Returned envelope flies smoothly toward top slot of ballot box (x=1470, y=318)
+              const tStart = retOrder * 0.12;
+              const localT = Math.max(0, Math.min(1, (sendT - tStart) / 0.65));
+              const u = easeInOutCubic(localT);
+              const tx = 1435 + retOrder * 16;
+              const ty = 290;
+              const px = lerp(bx, tx, u);
+              const py = lerp(by, ty, u) - Math.sin(u * Math.PI) * 90;
+              const scaleEnv = lerp(1, 0.72, u);
+              const op = localT > 0.92 ? lerp(1, 0, (localT - 0.92) / 0.08) : 1;
+              return (
+                <g
+                  key={i}
+                  opacity={op}
+                  transform={`translate(${px}, ${py}) scale(${scaleEnv})`}
+                >
+                  <rect
+                    x={0}
+                    y={0}
+                    width={110}
+                    height={72}
+                    rx={6}
+                    fill={WHITE}
+                    stroke={CREAM_BORDER}
+                    strokeWidth={3}
+                  />
+                  <polyline
+                    points="0,0 55,40 110,0"
+                    fill="none"
+                    stroke={CREAM_BORDER}
+                    strokeWidth={2.5}
+                  />
+                </g>
+              );
+            })}
+          </svg>
+
+          {/* Muted label beneath unreturned envelopes */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 112,
+              top: 786,
+              opacity: sendT,
+              fontSize: 40,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+            }}
+          >
+            Most never returned
+          </div>
+
+          {/* Right: Vintage wooden return ballot box */}
+          <CutoutArt
+            src="vintage_ballot_box.png"
+            x={1164}
+            y={180}
+            width={620}
+            height={465}
+          />
+
+          {/* Returned-share strip cleanly below ballot box: modest CORAL-RED majority (3 of 5) */}
+          {skewIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1116,
+                top: 668,
+                width: 684,
+                opacity: skewIn,
+                transform: `translateY(${lerp(12, 0, easeOutCubic(skewIn))}px)`,
+                backgroundColor: SURFACE_DEEP,
+                border: `3.5px solid ${CORAL}`,
+                borderRadius: 18,
+                padding: "22px 28px",
+                boxSizing: "border-box",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 18,
+              }}
+            >
+              {/* 5 returned ballot chips: 3 coral-red (modest majority) + 2 neutral cream */}
+              <div style={{ display: "flex", gap: 18 }}>
+                {[CORAL, CORAL, CORAL, CREAM, CREAM].map((col, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      width: 96,
+                      height: 54,
+                      borderRadius: 8,
+                      backgroundColor: col,
+                      border: `2.5px solid ${WHITE}`,
+                    }}
+                  />
+                ))}
+              </div>
+              <div
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: CORAL,
+                  textAlign: "center",
+                  lineHeight: 1.2,
+                }}
+              >
+                Landon supporters replied more
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_1936_limit (10.25s)
+// "In that election, millions of replies still gave the wrong picture of who
+//  would win. One historical election cannot settle every poll."
+// =============================================================================
+const s11_1936_limit: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const repliesF = at("millions of replies");
+  const wrongF = at("wrong picture");
+  const oneCaseF = at("One historical election");
+
+  const cardsIn = fadeIn(frame, repliesF, 10);
+  const shiftT = easeOutCubic(progress(frame, wrongF, 18));
+  const frameIn = fadeIn(frame, oneCaseF, 12);
+
+  const leftCardX = lerp(642, 616, shiftT);
+  const leftCardY = lerp(270, 238, shiftT);
+  const rightCardX = lerp(1234, 1260, shiftT);
+  const rightCardY = lerp(270, 302, shiftT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Persistent top-left caption */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: FRAME.safeMarginX,
+          top: 64,
+          fontSize: 42,
+          fontWeight: FONT.weight.bold,
+          color: CREAM,
+        }}
+      >
+        Historical election poll (1936)
+      </div>
+
+      {/* Left: Ballot box carried from s10 */}
+      <CutoutArt
+        src="vintage_ballot_box.png"
+        x={96}
+        y={254}
+        width={440}
+        height={330}
+      />
+      <PillBadge
+        text="Skewed returns"
+        x={118}
+        y={612}
+        color={CORAL}
+        bgTint="rgba(240, 100, 100, 0.2)"
+        fontSize={38}
+        animateEnter={false}
+      />
+
+      {/* Framing border around the single 1936 election pair on "One historical election" */}
+      {frameIn > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 584,
+            top: 196,
+            width: 1240,
+            height: 618,
+            borderRadius: 26,
+            border: "3.5px dashed rgba(245, 247, 250, 0.52)",
+            opacity: frameIn,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Coral mismatch indicator between shifted cards */}
+      {shiftT > 0.15 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, opacity: shiftT, pointerEvents: "none" }}
+          >
+            <line
+              x1={1168}
+              y1={470}
+              x2={1252}
+              y2={470}
+              stroke={CORAL}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+          </svg>
+          <PillBadge
+            text="Reversed"
+            x={1206}
+            y={128}
+            color={CORAL}
+            bgTint="rgba(240, 100, 100, 0.24)"
+            fontSize={40}
+            centered
+            animateEnter={false}
+            opacity={shiftT}
+          />
+        </>
+      ) : null}
+
+      {/* Two matched 1936 cards shifting apart on "wrong picture" */}
+      <ResultCard1936
+        header="1936 Magazine Poll"
+        topLine="Landon ahead"
+        bottomLine="Roosevelt behind"
+        x={leftCardX}
+        y={leftCardY}
+        width={540}
+        height={452}
+        accentColorHex={shiftT > 0.2 ? CORAL : CREAM_BORDER}
+        opacity={cardsIn}
+      />
+
+      <ResultCard1936
+        header="1936 Real Vote"
+        topLine="Roosevelt won"
+        bottomLine="Landon second"
+        x={rightCardX}
+        y={rightCardY}
+        width={540}
+        height={452}
+        accentColorHex={WHITE}
+        opacity={cardsIn}
+      />
+
+      {/* Calm scope caption below framed pair */}
+      {frameIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 584,
+            top: 844,
+            width: 1240,
+            textAlign: "center",
+            opacity: frameIn,
+            fontSize: 44,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+          }}
+        >
+          One 1936 election — not every poll
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s12_close (19.825s)
+// "Bike racks lead came from Bike gate, where extra replies still leave students
+//  out. Shade tables lead came from Forty names on the full list. Trust that
+//  full-list draw as the better plan. Every student could be picked, and forty
+//  names usually give a steadier result than four."
+// =============================================================================
+const s12_close: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const bikeF = at("Bike racks lead");
+  const extraF = at("extra replies");
+  const shadeF = at("Shade tables lead");
+  const trustF = at("Trust that");
+  const equalF = at("Every student could be picked");
+  const steadyF = at("40 names usually give");
+
+  const leftIn = fadeIn(frame, bikeF, 10);
+  const extraPulse = Math.max(
+    pulseWave(frame, extraF, 24),
+    pulseWave(frame, extraF + 20, 24)
+  );
+  const rightIn = fadeIn(frame, shadeF, 10);
+  const checkIn = fadeIn(frame, trustF, 10);
+  const check1In = fadeIn(frame, equalF, 10);
+  const check2In = fadeIn(frame, steadyF, 10);
+
+  const AXIS_Y = 678;
+  const coralDotX = linePosX(0.90); // 1600
+  const tealDotX = linePosX(0.41); // 816 (slightly offset from 0.38 = 768)
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* LEFT PAIR: Bike racks lead poster + mini 150-coral grid */}
+      {leftIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 96,
+              top: 78,
+              width: 420,
+              height: 236,
+              opacity: leftIn,
+              backgroundColor: SURFACE,
+              border: `4px solid ${CORAL}`,
+              borderRadius: 18,
+              padding: "20px 26px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+            }}
+          >
+            <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE }}>
+              Bike racks lead
+            </div>
+            <div style={{ fontSize: 36, fontWeight: FONT.weight.medium, color: MUTED }}>
+              150 students
+            </div>
+            <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: CORAL }}>
+              90% bike racks
+            </div>
+          </div>
+
+          <SchoolGrid
+            x={544}
+            y={86}
+            width={220}
+            height={220}
+            highlightCorner150
+            cornerFillProgress={1}
+            cornerExtraPulse={extraPulse}
+            dimUnselected={0.18}
+            opacity={leftIn}
+            borderColor={CORAL}
+            pad={12}
+            dotRadius={2.9}
+          />
+        </>
+      ) : null}
+
+      {/* RIGHT PAIR: mini 40-teal grid + Shade tables lead poster (clear of Hex) */}
+      {rightIn > 0.005 ? (
+        <>
+          <SchoolGrid
+            x={1012}
+            y={86}
+            width={220}
+            height={220}
+            highlighted={DRAW40_CLOSE}
+            highlightColor={TEAL}
+            highlightScale={1.45}
+            dimUnselected={0.55}
+            opacity={rightIn}
+            borderColor={TEAL}
+            pad={12}
+            dotRadius={2.9}
+          />
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1260,
+              top: 78,
+              width: 444,
+              height: 236,
+              opacity: rightIn,
+              backgroundColor: SURFACE,
+              border: `4px solid ${TEAL}`,
+              borderRadius: 18,
+              boxShadow:
+                checkIn > 0.1
+                  ? `0 0 ${Math.round(28 * checkIn)}px rgba(46, 196, 182, 0.45)`
+                  : undefined,
+              padding: "20px 26px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+            }}
+          >
+            <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: WHITE }}>
+              Shade tables lead
+            </div>
+            <div style={{ fontSize: 36, fontWeight: FONT.weight.medium, color: MUTED }}>
+              40 students
+            </div>
+            <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: TEAL }}>
+              60% shade tables
+            </div>
+          </div>
+        </>
+      ) : null}
+
+      {/* Crisp TEAL checkmark badge beside Shade tables lead (below Hex, inside safe margin) */}
+      {checkIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1726,
+            top: 158,
+            width: 82,
+            height: 82,
+            borderRadius: 41,
+            backgroundColor: TEAL,
+            opacity: checkIn,
+            transform: `scale(${lerp(0.7, 1, easeOutCubic(checkIn))})`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            boxShadow: "0 8px 24px rgba(46, 196, 182, 0.45)",
+          }}
+        >
+          <svg width={46} height={46} viewBox="0 0 46 46">
+            <polyline
+              points="9,24 19,34 37,13"
+              fill="none"
+              stroke={SURFACE_DEEP}
+              strokeWidth={7}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Clean connectors rendered BEFORE ShareAxis and routed cleanly around Whole school pill */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Left coral connector: Bike gate mini grid -> far-right CORAL dot */}
+        {leftIn > 0.05 ? (
+          <path
+            d={`M 654,316 C 654,430 ${coralDotX},420 ${coralDotX},${AXIS_Y - 24}`}
+            fill="none"
+            stroke={CORAL}
+            strokeWidth={4.5}
+            strokeDasharray="10 8"
+            strokeLinecap="round"
+            opacity={leftIn}
+          />
+        ) : null}
+
+        {/* Right teal connector: curves smoothly right of Whole school pill to near-benchmark TEAL dot */}
+        {rightIn > 0.05 ? (
+          <path
+            d={`M 1122,316 C 1122,495 992,595 ${tealDotX},${AXIS_Y - 24}`}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={4.5}
+            strokeDasharray="10 8"
+            strokeLinecap="round"
+            opacity={rightIn}
+          />
+        ) : null}
+      </svg>
+
+      {/* Shared horizontal axis (zero digits) */}
+      <ShareAxis
+        lineY={AXIS_Y}
+        markerTopY={568}
+        markerLabelY={500}
+        titleY={730}
+      />
+
+      {/* Axis dots rendered cleanly on top of the horizontal line */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {leftIn > 0.05 ? (
+          <g opacity={leftIn}>
+            <circle cx={coralDotX} cy={AXIS_Y} r={34} fill={CORAL} opacity={0.22} />
+            <circle cx={coralDotX} cy={AXIS_Y} r={22} fill={CORAL} stroke={WHITE} strokeWidth={3} />
+          </g>
+        ) : null}
+
+        {rightIn > 0.05 ? (
+          <g opacity={rightIn}>
+            <circle cx={tealDotX} cy={AXIS_Y} r={34} fill={TEAL} opacity={0.22} />
+            <circle cx={tealDotX} cy={AXIS_Y} r={22} fill={TEAL} stroke={WHITE} strokeWidth={3} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Two plain white closing check lines cleanly side by side at bottom */}
+      {check1In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 112,
+            top: 866,
+            width: 780,
+            opacity: check1In,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(check1In))}px)`,
+            backgroundColor: SURFACE_DEEP,
+            border: `3px solid ${TEAL}`,
+            borderRadius: 16,
+            padding: "22px 30px",
+            boxSizing: "border-box",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+          }}
+        >
+          Equal chance for all?
+        </div>
+      ) : null}
+
+      {check2In > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 940,
+            top: 866,
+            width: 868,
+            opacity: check2In,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(check2In))}px)`,
+            backgroundColor: SURFACE_DEEP,
+            border: `3px solid ${TEAL}`,
+            borderRadius: 16,
+            padding: "22px 30px",
+            boxSizing: "border-box",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+          }}
+        >
+          Large enough random sample?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s13_end_card (9.00s silent — shared STEMhop EndCard)
+// 0.0..3.0s: Centered white take-home line alone.
+// 3.0..9.0s: Four-row sampling-and-graphs level strip with Hex on Middle school.
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        dividerAccent="teal"
+        hereBadge={true}
+        headlineFontSize={52}
+        headlineMaxWidth={1120}
+        hereFontSize={36}
+        otherFontSize={36}
+        otherRowOpacity={0.82}
+        rowPadding="14px 28px 14px 34px"
+        rowGap={12}
+        stripTop={238}
+        revealStripAtFrame={90}
+        liftBeforeReveal={true}
+        stripFadeFrames={0}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_two_polls,
+  s03_sample_and_plans,
+  s04a_hold_prompt,
+  s04b_hold_pause,
+  s05_random_sample,
+  s06_four_names_bounce,
+  s07_forty_names_steady,
+  s08_bike_gate_bias,
+  s09_1936_poll_vs_vote,
+  s10_1936_why_missed,
+  s11_1936_limit,
+  s12_close,
+  s13_end_card,
+};

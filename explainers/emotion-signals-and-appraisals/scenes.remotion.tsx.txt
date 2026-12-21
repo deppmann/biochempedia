@@ -1,0 +1,518 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, easeInOutCubic, fadeIn,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const slate = "#1E293B", ink = "#F8FAFC", panel = "#28364B", edge = "#52637A";
+const body = "#F87171", thought = "#2DD4BF", feeling = "#F59E0B", action = "#60A5FA";
+const move = (f:number,t:number,n=14) => easeInOutCubic(progress(f,t,n));
+const wave = (f:number,t:number,n=32) => Math.sin(Math.PI*progress(f,t,n))**2;
+const abs = (left:number,top:number,width:number,height:number):React.CSSProperties =>
+  ({position:"absolute",left,top,width,height});
+type Kids = {children?:React.ReactNode};
+type Point = {x:number;y:number;a?:number};
+const Stage = ({children}:Kids) => <SceneFrame background={slate}>{children}</SceneFrame>;
+const Art = ({children}:Kids) =>
+  <svg width={1920} height={1080} style={abs(0,0,1920,1080)}>{children}</svg>;
+
+function Words({x,y,a=1,size=46,c=ink,children}:Point & Kids & {size?:number;c?:string}){
+  if(a<=0) return null;
+  return <text x={x} y={y} dy=".34em" textAnchor="middle" fontWeight={700}
+    fontSize={size} fill={c} opacity={a}>{children}</text>;
+}
+function Box({x,y,w,h,a=1,r=25,c=edge,fill=panel,sw=3}:Point & {
+  w:number;h:number;r?:number;c?:string;fill?:string;sw?:number;
+}){
+  return <rect x={x-w/2} y={y-h/2} width={w} height={h} rx={r} fill={fill}
+    stroke={c} strokeWidth={sw} opacity={a}/>;
+}
+function Pill({x,y,w,a=1,c=ink,size=44,solid=false,children}:Point & Kids & {
+  w:number;c?:string;size?:number;solid?:boolean;
+}){
+  return <g opacity={a}>
+    <Box x={x} y={y} w={w} h={size+38} r={50} c={c} fill={solid?c:slate} sw={4}/>
+    <Words x={x} y={y} size={size} c={solid?slate:c}>{children}</Words>
+  </g>;
+}
+function Line({d,c=ink,a=1,sw=6,dash}:{
+  d:string;c?:string;a?:number;sw?:number;dash?:string;
+}){
+  return <path d={d} stroke={c} opacity={a} strokeWidth={sw} strokeLinecap="round"
+    strokeLinejoin="round" fill="none" strokeDasharray={dash}/>;
+}
+function Arrow({x,y,to,c=thought,a=1}:Point & {to:number;c?:string}){
+  const tip=lerp(x,to,a);
+  return <g opacity={a}>
+    <Line d={`M${x} ${y} H${tip}`} c={c} sw={8}/>
+    <Line d={`M${tip-20} ${y-19} l20 19 -20 19`} c={c} sw={8}/>
+  </g>;
+}
+
+function Picture({name,x,y,w,h,a=1}:Point & {name:string;w:number;h:number}){
+  const {mediaSrc}=useScene();
+  return <Img src={mediaSrc(name+".png")!} style={{...abs(x,y,w,h),opacity:a}}/>;
+}
+// Masters share a 630 px unused margin. Preserve the full painted height and
+// use the same crop for all dock shots, including the in-place pose dissolves.
+const aspect=1288/1080;
+type Pose="sunny_launch"|"storm_drift"|"startled"|"calmed"|"dock_sign";
+function Dock({x,y,h,a=1,pose="sunny_launch",changes=[],children}:Point & Kids & {
+  h:number;pose?:Pose;changes?:[Pose,number][];
+}){
+  const w=h*aspect;
+  const layers:[Pose,number][]=[[pose,1],...changes];
+  return <div style={{...abs(x-w/2,y-h/2,w,h),borderRadius:24,overflow:"hidden",opacity:a}}>
+    {layers.map(([name,alpha],i)=>alpha>0&&!layers.slice(i+1).some(([,v])=>v===1)&&
+      <Picture key={name} name={"paddler_"+name} x={-632*h/1080} y={0} w={h*16/9} h={h} a={alpha}/>)}
+    {children}
+  </div>;
+}
+
+// Shared visual vocabulary, from the neutral portrait to the two timelines.
+// Separate clocks for the two docks keep their fast pulses slightly out of step.
+type Mark = "heart"|"breath"|"tense"|"damp";
+const marks:Mark[]=["heart","breath","tense","damp"];
+function Signal({x,y,kind,scale=1,a=1,offset=0}:Point & {kind:Mark;scale?:number;offset?:number}){
+  const {globalFrame}=useScene();
+  const f=globalFrame+offset;
+  const beat=wave(f%(offset?18:17),0,11);
+  const air=wave(f%(offset?41:38),0,34);
+  return <g transform={`translate(${x} ${y}) scale(${scale})`} opacity={a}>
+    {kind==="heart"&&<g transform={`scale(${1+.16*beat})`}>
+      <path d="M0 45 C-25 25 -54 6 -54 -16 C-54 -47 -21 -56 0 -32 C21 -56 54 -47 54 -16 C54 6 25 25 0 45Z" fill={body}/>
+      <Line d="M-39 -3 H-20 L-10 -21 L2 14 L13 -3 H38" sw={6} c={slate}/>
+    </g>}
+    {kind==="breath"&&<g transform={`translate(${air*8} 0)`}>
+      <Line d="M-46 -14 Q-29 -14 0 -29 C25 -44 34 -21 20 -17 M-46 1 H36 Q59 0 46 -16 M-46 16 Q-30 16 1 32 Q34 46 33 22" sw={8} c={body}/>
+    </g>}
+    {kind==="tense"&&<>
+      <Line d="M-51 27 Q-48 4 -26 2 Q-11 1 -11 -15 M51 27 Q48 4 26 2 Q11 1 11 -15" c={body} sw={9}/>
+      <Line d="M-34 -15 l-10 -15 M-47 -7 l-13 -6 M34 -15 l10 -15 M47 -7 l13 -6" sw={6} c={body}/>
+    </>}
+    {kind==="damp"&&<>
+      <path fill={body} d="M-12 -43 Q-41 -6 -41 10 A29 29 0 0 0 17 10 Q17 -6 -12 -43 M30 -35 Q14 -15 14 -7 A16 16 0 0 0 46 -7 Q46 -15 30 -35"/>
+      <Line d="M-29 8 Q-29 23 -15 24" sw={5} c={slate}/>
+    </>}
+  </g>;
+}
+
+function s01_question_topic(){
+  const {frame:f,at}=useScene();
+  const heart=at("heart pounds"),palms=at("palms"),ask=at("how does"),title=at("This is about");
+  const shift=move(f,ask,23),x=lerp(960,470,shift);
+  const question=1-move(f,title,8),physical=at("physical changes"),judge=at("Appraisal is");
+  const together=move(f,at("Together"),20);
+  const emphasis=wave(f,physical,95)+wave(f,at("Bodily arousal means"),32);
+  const cues=1-move(f,title,10)+move(f,at("Bodily arousal means"),14)*(1-.55*move(f,judge))+.55*together;
+  const dots=move(f,judge,20);
+  return <Stage>
+    <div style={{...abs(x-318,63,636,954),overflow:"hidden",borderRadius:44}}>
+      <Picture name="paddler_neutral" x={0} y={0} w={636} h={954}/>
+    </div>
+    <Art>
+      <g opacity={cues}>
+        <Signal kind="heart" x={x-240} y={345} scale={1.08+.13*emphasis} a={fadeIn(f,heart)}/>
+        {[-1,1].map(side=><Signal key={side} kind="damp" x={x+side*204} y={573}
+          scale={.68+.18*emphasis} a={fadeIn(f,palms)}/>)}
+        <Signal kind="breath" x={x+155} y={173} scale={.76+.16*emphasis} a={fadeIn(f,physical)}/>
+        <Line d={`M${x-143} 258 l-22 -20 M${x-128} 241 l-10 -24 M${x+89} 249 l18 -21 M${x+103} 267 l24 -12`}
+          sw={7} c={body} a={fadeIn(f,at("ready you"))}/>
+      </g>
+      {[at("think something"),at("trouble")].map((t,i)=>
+        <circle key={i} cx={x-138-i*56} cy={166-i*42} r={13+9*i+3*wave(f,at("quick judgment")+i*13,62)}
+          fill={dots?thought:ink} opacity={move(f,t)*question+dots}/>)}
+      <g opacity={question}>
+        <Words x={1290} y={468} size={85} a={move(f,at("brain"))}>Racing heart:</Words>
+        <Words x={1290} y={581} size={82} a={move(f,at("excitement"))}>excitement or worry?</Words>
+      </g>
+      <Words x={1290} y={459} size={126} a={fadeIn(f,at("bodily arousal"))}>Bodily Arousal</Words>
+      <Words x={1290} y={611} size={126} a={fadeIn(f,at("and appraisal"))}>and Appraisal</Words>
+      <Line d={`M1146 699 h${555*move(f,judge,33)}`} a={dots} sw={7+3*wave(f,at("goals"),48)} c={thought}/>
+    </Art>
+  </Stage>;
+}
+
+const titles=["Launch race","Drifting kayak"];
+const ideas=["This race will be fun!","Might lose it!"];
+const outcomes=["excitement","worry"];
+const docks=[0,1];
+const poses:Pose[]=["sunny_launch","storm_drift"];
+
+function Row({x,y,a=1,i}:Point & {i:number}){
+  return <g opacity={a}>
+    {marks.map((kind,j)=><Signal key={kind} x={x+(j-1.5)*102} y={y} kind={kind}
+      offset={i*9} scale={.70}/>)}
+  </g>;
+}
+function Shared({y=425,a=1,label=1,links=0,emphasis=0,active=[]}:{
+  y?:number;a?:number;label?:number;links?:number;emphasis?:number;active?:number[];
+}){
+  return <g opacity={a}>
+    {docks.map(i=><Line key={i} d={`M${960+(i?175:-175)} ${y+100} V${y+266} Q${960+(i?175:-175)} ${y+300} ${960+(i?201:-201)} ${y+300} h${(i?93:-93)*links}`}
+      sw={6} c={body} dash="2 15" a={links}/>)}
+    <Box x={960} y={y} w={342} h={340} r={54} c={body} fill="#302F40" sw={4+4*emphasis}/>
+    {marks.map((kind,j)=><Signal key={kind} kind={kind} x={960+(j%2?78:-78)}
+      y={y+(j<2?-74:66)} scale={1.02+.22*(active[j]??0)+.08*emphasis}
+      a={active.length ? .5+.5*active[j] : 1}/>)}
+    <Pill x={960} y={y+227} w={320} c={body} a={label} size={38} solid>bodily arousal</Pill>
+  </g>;
+}
+
+// The choice chips and the still hold share the same layout and brightness.
+type GuessProps = {pair?:number;drift?:number;left?:number;right?:number;question?:number;choices?:number[];
+  ring?:boolean;opposite?:number;sky?:number;open?:number;similar?:number;
+  pulse?:number;label?:number;active?:number[];ready?:number;links?:number};
+function Comparison({pair=1,drift=1,left=1,right=1,question=1,choices=[1,1],ring=false,opposite=0,sky=0,
+  open=0,similar=0,pulse=0,label=0,active=[],ready=0,links=0}:GuessProps){
+  return <>
+    {docks.map(i=>{
+      const x=lerp(960,lerp(i?1370:550,i?1488:432,open),pair);
+      const h=lerp(820,lerp(540,530,open),pair),w=h*aspect,cy=lerp(555,398,pair);
+      if(i&&!right) return null;
+      const show=i?right:left;
+      return <React.Fragment key={i}>
+        <Dock x={x} y={cy} h={h} pose={poses[i]} a={i?right:1}/>
+        <Art>
+          <Words x={x} y={83} size={49} a={i?drift:show}>{titles[i]}</Words>
+          <Box x={x} y={cy} w={w+6} h={h+6} c={ink} fill="none" sw={3+4*sky} a={show*(.5+.5*sky)}/>
+          <Line d={`M${x+3} 114 h${(w/2-28)*sky}`} a={sky} sw={7}/>
+          <g transform={`translate(${x-w/2} ${398-h/2}) scale(${h/450})`} opacity={ready}>
+            {[slate,body].map((c,k)=><Line key={c} c={c} sw={k?5:10}
+              d={i?"M23 115 Q31 80 64 75 M218 116 Q248 108 248 147":"M91 136 Q99 97 125 87 M258 116 Q285 111 298 141 M111 224 Q111 241 135 248"}/>)}
+          </g>
+          <g opacity={question}>
+          <Box x={x} y={737} w={495} h={100} a={.38+.62*question}
+            c={open>.5?body:ink} fill={panel} r={26}/>
+          <Words x={x} y={737} a={1-move(open,0,.42)} size={44}>Body signals?</Words>
+          <Row x={x} y={737} i={i} a={move(open,.4,.6)}/>
+          </g>
+        </Art>
+      </React.Fragment>;
+    })}
+    <Art>
+      <Shared a={move(open,.54,.46)} label={label} emphasis={pulse} active={active} links={links}/>
+      <Pill x={680} y={862+20*(1-choices[0])} w={484} a={choices[0]*(1-move(similar,0,.25))}
+        solid={opposite>.52}>Mostly opposite</Pill>
+      <Pill x={lerp(1240,960,move(similar,.25,.75))} y={862+20*(1-choices[1])} w={484} a={choices[1]}>Mostly similar</Pill>
+    </Art>
+    {ring&&<CountdownRing x={915} y={924} size={90} strokeWidth={8} color={ink} opacity={1}/>}
+  </>;
+}
+function s02_hold_prompt(){
+  const {frame:f,at}=useScene();
+  return <Stage><Comparison pair={move(f,at("On the left"),32)}
+    left={move(f,at("race"))} right={move(f,at("right"),20)} drift={move(f,at("drifts away"))}
+    question={move(f,at("Will her heartbeat"),26)}
+    choices={[fadeIn(f,at("mostly opposite")),fadeIn(f,at("mostly similar"))]}/></Stage>;
+}
+function s03_hold_silent(){
+  return <Stage><Comparison ring/></Stage>;
+}
+function s04_payoff(){
+  const {frame:f,at}=useScene();
+  return <Stage><Comparison opposite={move(f,at("mostly opposite"))*(1-move(f,at("Yet")))}
+    sky={wave(f,at("the two scenes"),76)} open={move(f,at("heart races"),23)}
+    similar={move(f,at("mostly similar"),23)} pulse={wave(f,at("Similar body signals"),70)}/></Stage>;
+}
+function s05_bodily_arousal(){
+  const {frame:f,at}=useScene();
+  const cues=[at("fast heart"),at("quick breaths"),at("tense muscles"),at("damp palms")];
+  const name=move(f,at("bodily arousal"));
+  return <Stage><Comparison open={1} similar={1} choices={[0,1-move(f,0)]}
+    label={name} active={cues.map(t=>Math.max(name,wave(f,t,38)))}
+    ready={wave(f,at("These changes"),100)} links={move(f,at("They can happen"),45)}/></Stage>;
+}
+
+// Each side has its own uninterrupted path around the outside of the painting.
+// The thought and the body signals meet before the arrow reaches the feeling.
+function Bubble({x,y,w,a=1,tag=0,focus=0,children}:Point & Kids & {
+  w:number;tag?:number;focus?:number;
+}){
+  return <g opacity={a}>
+    <Box x={x} y={y} w={w} h={88} r={38} c={thought} fill={slate} sw={4+3*tag+3*focus}/>
+    <Words x={x} y={y} size={44}>{children}</Words>
+    <Pill x={x} y={y-90} c={thought} a={tag} w={246} solid size={38}>appraisal</Pill>
+  </g>;
+}
+type MeaningProps={ideasIn:number[];answers:number[];arrows:number[];tag?:number;flash?:number;
+  shift?:number;storm?:number;kayak?:number;close?:boolean;ask?:number;join?:number;emphasis?:number};
+function Meanings({ideasIn,answers,arrows,tag=0,flash=0,shift=1,storm=1,kayak=0,
+  close=false,ask=0,join=0,emphasis=0}:MeaningProps){
+  const cy=lerp(398,536,shift),h=lerp(530,502,shift),signals=lerp(737,846,shift);
+  return <>
+    {docks.map(i=>{
+      const x=i?1488:432,side=i?1:-1,rail=x+side*325;
+      const light=i ? .64+.36*storm : 1;
+      const t=arrows[i],start=177,base=966;
+      return <React.Fragment key={i}>
+        <Dock x={x} y={cy} h={h} pose={poses[i]} a={light}/>
+        <Art>
+          <Words x={x} y={lerp(83,249,shift)} size={lerp(49,42,shift)}>{titles[i]}</Words>
+          <Box x={x} y={cy} w={h*aspect+6} h={h+6} c={ink} fill="none" a={.42*light}/>
+          {i===1&&<Line d="M1603 473 Q1651 440 1712 473 M1628 546 Q1711 592 1753 554" sw={6} a={kayak}/>}
+          <Box x={x} y={signals} w={495} h={100} c={body} r={26}/>
+          <Row x={x} y={signals} i={i}/>
+          <g opacity={ideasIn[i]}>
+            <Bubble x={x} y={start-12*(1-ideasIn[i])} w={558} tag={tag} focus={flash}>{ideas[i]}</Bubble>
+            <Box x={x} y={start} w={576} h={106} r={45} fill="none" c={ink} sw={4} a={ask}/>
+          </g>
+          <g opacity={t}>
+            <Line d={`M${x+side*279} ${start} H${rail-side*20} q${side*20} 0 ${side*20} 20 V${lerp(start+20,signals,t)}`}
+              c={thought} sw={5+4*flash}/>
+            <Line d={`M${x+side*248} ${signals} H${rail}`} c={body} a={move(t,.65,.35)}/>
+            <g opacity={move(t,.72,.28)}>
+              <circle cx={rail} cy={signals} r={10} fill={ink}/>
+              <Line d={`M${rail} ${signals+12} V${base-20} q0 20 ${-side*20} 20 H${x+side*213}`} sw={6+4*flash}/>
+              <Line d={`M${x+side*231} ${base-17} l${-side*18} 17 ${side*18} 17`} sw={7}/>
+            </g>
+          </g>
+          <Pill x={x} y={base} w={380} size={50} c={feeling} solid a={answers[i]}>{outcomes[i]}</Pill>
+        </Art>
+      </React.Fragment>;
+    })}
+    <Art>
+      <Shared y={425+121*shift} a={close?1:1-.25*shift} links={close?join:1-shift} emphasis={emphasis}/>
+    </Art>
+  </>;
+}
+function s06_two_thoughts(){
+  const {at,frame:f}=useScene();
+  return <Stage><Meanings shift={move(f,0,21)}
+    ideasIn={[move(f,at("the race will")),move(f,at("might lose it"))]}
+    answers={[fadeIn(f,at("excited")),fadeIn(f,at("worried"))]}
+    arrows={[move(f,at("That thought"),44),move(f,at("that helps explain"),40)]}
+    storm={move(f,at("Under the storm"),24)} kayak={wave(f,at("kayak drifts"),56)}/></Stage>;
+}
+function s07_appraisal(){
+  const {at,frame:f}=useScene();
+  return <Stage><Meanings ideasIn={[1,1]} answers={[1,1]} arrows={[1,1]}
+    tag={move(f,at("appraisal"))} flash={wave(f,at("quick judgment"),62)+wave(f,at("goals"),41)}/></Stage>;
+}
+
+// Give the four pointers separate lanes. The action pointer branches to the
+// visible smile and the leading shoe, leaving the paddle and the face clear.
+function s08_emotion_four_parts(){
+  const {at,frame:f}=useScene();
+  const enter=move(f,0,24),ring=move(f,at("four pieces"),25);
+  const physical=move(f,at("body changes")),judge=move(f,at("judges"));
+  const inside=move(f,at("what she feels")),does=move(f,at("what she does"));
+  const name=fadeIn(f,at("emotion")),whole=move(f,at("four connected"),22);
+  const cx=lerp(432,960,enter),cy=lerp(536,583,enter);
+  const heart=wave(f,at("fast heart")),damp=wave(f,at("damp palms"));
+  const smile=move(f,at("smile")),step=move(f,at("step"));
+  return <Stage>
+    <Dock x={1488} y={536} h={502} pose="storm_drift" a={1-move(f,0,12)}/>
+    <Dock x={cx} y={cy} h={lerp(502,472,enter)}/>
+    <Art>
+      <circle cx={960} cy={583} r={415} stroke={ink} strokeWidth={5+5*whole} fill="none" opacity={ring*(.55+.45*whole)}/>
+      <g opacity={move(f,24,12)}>
+        <Box x={960} y={583} w={569} h={478} c={ink} fill="none" a={.6}/>
+        <Signal kind="heart" x={610} y={522} scale={.69+.24*heart} a={.54+.46*physical}/>
+        <Signal kind="breath" x={608} y={604} scale={.7} a={.54+.46*physical}/>
+        <Signal kind="damp" x={615} y={684} scale={.73+.23*damp} a={.54+.46*physical}/>
+      </g>
+      <g opacity={physical}>
+        <Line d="M520 394 H575 Q610 394 610 430 V463" c={body}/>
+        <Line d="M596 449 l14 14 14 -14" c={body}/>
+        <Pill x={339} y={394} w={390} c={body} solid>body changes</Pill>
+      </g>
+      <g opacity={judge}>
+        <Pill x={1531} y={320} w={332} c={thought} solid>judgment</Pill>
+        <Line a={move(f,at("the race will"))} d="M1363 320 H1327 Q1294 320 1294 290 V275 H1229 M1245 259 l-16 16 16 16" c={thought}/>
+        <Bubble x={960} y={275} w={508} a={move(f,at("the race will"))}>This race will be fun!</Bubble>
+      </g>
+      <g opacity={inside}>
+        <Pill x={340} y={810} w={400} c={feeling} solid>what she feels</Pill>
+        <Line a={fadeIn(f,at("excitement"))} d="M542 810 H602 Q640 810 640 850 V858 Q640 894 676 894 H756 M740 878 l16 16 -16 16" c={feeling}/>
+        <Pill x={960} y={894} w={370} c={feeling} a={fadeIn(f,at("excitement"))}>excitement</Pill>
+      </g>
+      <g opacity={does}>
+        <Pill x={1578} y={605} w={406} c={action} solid>what she does</Pill>
+        <g opacity={smile}>
+          <Line d="M1372 605 H1320 V372 H972 Q950 372 939 394 L931 412 M925 391 l6 21 21 -6" sw={10} c={slate}/>
+          <Line d="M1372 605 H1320 V372 H972 Q950 372 939 394 L931 412 M925 391 l6 21 21 -6" sw={6} c={action}/>
+        </g>
+        <g opacity={step}>
+          <Line d="M1320 606 V838 H969 L956 815 M951 835 l5 -20 20 5" c={action}/>
+        </g>
+      </g>
+      <Words x={960} y={99} size={80} a={name}>emotion</Words>
+    </Art>
+  </Stage>;
+}
+
+// Reuse two fixed positions for the events. Reversing their occupants on
+// the next row makes the order readable even with the narration muted.
+function PulseCell({x,y,a=1,jump=0,worry=0}:Point & {jump?:number;worry?:number}){
+  const {globalFrame}=useScene();
+  const peak=wave(globalFrame%17,0,11);
+  return <g opacity={a}>
+    <Box x={x} y={y} w={456} h={240} r={38} c={body} fill="#302F40" sw={4+3*jump}/>
+    <Words x={x} y={y-71} size={46} c={body}>bodily arousal</Words>
+    <Signal kind="heart" x={x-120} y={y+38} scale={1.06+.21*jump}/>
+    <Line d={`M${x-34} ${y+44} h44 l23 -28 23 ${49+8*peak} L${x+85} ${y-5-16*jump-12*peak} L${x+105} ${y+52} l18 -8 h56`} sw={9} c={body}/>
+    <Pill x={x} y={y+174} w={230} c={feeling} a={worry} size={40}>worry</Pill>
+  </g>;
+}
+function OrderTitle({a=1}:{a?:number}){
+  return <Art><Words x={960} y={92} size={68} a={a}>Either order</Words></Art>;
+}
+// Draw in dock coordinates so the spray, rings and duck share a waterline
+// throughout the move into the upper strip.
+function Splash({age,k,duck}:{age:number;k:number;duck:number}){
+  const burst=fadeIn(age,0,10)*(1-move(age,17,38));
+  const size=272*burst*k;
+  const blue="#12476A",foam="#F7FFFF";
+  return <>
+    {burst>0&&<div style={{...abs(319*k-size/2,222*k-size*.67,size,size),transform:"scaleX(-1)"}}>
+      <Picture name="dock_splash" x={0} y={0} w={size} h={size} a={Math.min(1,burst*3)}/>
+    </div>}
+    <svg width={426*aspect*k} height={426*k} style={abs(0,0,426*aspect*k,426*k)}>
+      <g transform={`scale(${k}) translate(319 222)`} opacity={1-duck}>
+        {[0,24,51,78,107,131].map(t=>{
+          const p=progress(age,t,68),r=16+92*p;
+          return <g key={t} opacity={fadeIn(age,t,6)*(1-move(p,.57,.43))}>
+            <ellipse cx={0} cy={0} rx={r} ry={r*.13} stroke={blue} strokeWidth={5} fill="none"/>
+            <ellipse cx={0} cy={0} rx={r} ry={r*.13} stroke={foam} strokeWidth={2.6} fill="none"/>
+          </g>;
+        })}
+        {burst>0&&<g transform={`scale(${burst})`}>
+          <path d="M-56 -2 C-18 -6 -47 -34 -39 -33 C-30 -32 -26 -9 -19 -21
+            C-12 -35 -35 -53 -24 -55 C-15 -57 -3 -10 2 -43 Q9 -78 14 -72
+            C18 -67 3 -24 16 -33 C29 -40 28 -56 35 -52 C42 -47 12 -10 34 -19
+            Q57 -33 52 -26 Q29 -8 57 -2 Q5 5 -56 -2Z"
+            fill="#9DE5FF" fillOpacity={.79} stroke={blue} strokeWidth={1.8} strokeLinejoin="round"/>
+          <path d="M-58 -1 Q-35 -6 -30 -4 Q-26 -14 -20 -9 Q-17 -18 -12 -12
+            Q-6 -9 -9 -28 Q-4 -15 2 -17 Q6 -25 11 -12 Q19 -19 24 -10 Q33 -13 36 -6
+            L59 -1 Q0 5 -58 -1Z" fill={foam}/>
+          <Line d="M-26 -50 Q-18 -41 -17 -34 M5 -38 Q6 -50 13 -67 M24 -34 L33 -48" c={foam} sw={2.6}/>
+        </g>}
+        {[[0,-94,60,42],[0,-57,82,47],[1,10,98,52],[2,68,92,47],[3,112,56,37],
+          [7,28,80,54],[11,87,43,42],[15,-79,48,50],[24,55,56,50],[31,-35,51,49],
+          [46,89,39,43],[53,-69,36,48],[63,30,40,49],[74,-43,31,45],
+          [84,68,26,44],[97,-58,23,40],[106,35,19,33]].map(([t,dx,height,duration],i)=>{
+          const p=progress(age,t,duration);
+          if(p===0||p===1) return null;
+          const x=dx*(.23+.77*p),y=-4*height*p*(1-p);
+          return <g key={i} transform={`translate(${x} ${y}) rotate(${-dx*(1-2*p)*.58}) scale(${.6+height/200})`}>
+            <ellipse cx={0} cy={0} rx={4.7} ry={7} fill="#ABEAFF" stroke={blue} strokeWidth={2}/>
+            <ellipse cx={-1} cy={-2} rx={2} ry={3} fill={foam}/>
+          </g>;
+        })}
+      </g>
+    </svg>
+  </>;
+}
+function SplashRow({spread=1,startled=1,splash=-1,duck=1,calm=1,heart=1,jump=0,worry=0,
+  appraisal=1,arrow=1,dim=0,focus=0}:{
+  spread?:number;startled?:number;splash?:number;duck?:number;calm?:number;heart?:number;jump?:number;
+  worry?:number;appraisal?:number;arrow?:number;dim?:number;focus?:number;
+}){
+  const h=lerp(758,426,spread),k=h/426;
+  return <div style={{...abs(0,0,1920,1080),opacity:1-.35*dim}}>
+    <Dock x={lerp(960,368,spread)} y={lerp(572,354,spread)} h={h} changes={[["startled",startled],["calmed",calm]]}>
+      {splash>0&&duck<1&&<Splash age={splash} k={k} duck={duck}/>}
+      {duck>0&&<Picture name="dock_duck" x={259*k} y={(155-19*duck)*k} w={119*k} h={119*k} a={duck}/>}
+    </Dock>
+    <Art>
+      <Arrow x={646} to={724} y={347} c={body} a={heart}/>
+      <PulseCell x={974} y={347} a={heart} jump={jump} worry={worry}/>
+      <Arrow x={1227} to={1307} y={347} a={arrow}/>
+      <Bubble x={1572} y={392} w={474} tag={1} a={appraisal} focus={focus}>Just a duck. Safe.</Bubble>
+      <Line d="M503 358 H598 Q635 358 635 396 V538 Q649 580 688 580 H1241 Q1291 580 1291 530 V481 Q1291 452 1320 452 H1354 L1337 436 M1354 452 L1337 468" c={thought} a={focus} sw={5}/>
+    </Art>
+  </div>;
+}
+function s09_body_first(){
+  const {at,frame:f}=useScene();
+  const splash=at("sudden splash")-2,jump=at("heart jump"),duck=at("friendly",{end:true});
+  const judgment=at("judges"),calm=at("less worried");
+  return <Stage>
+    <OrderTitle a={fadeIn(f,at("either order"))}/>
+    <SplashRow spread={move(f,at("could make"),18)} startled={move(f,splash+3,8)} splash={f-splash}
+      duck={fadeIn(f,duck,13)} calm={move(f,calm,11)} heart={fadeIn(f,jump+1)}
+      jump={wave(f,jump,20)+wave(f,at("still racing"),28)}
+      worry={move(f,jump+8)*(1-move(f,calm,28))}
+      arrow={move(f,duck+5,18)} appraisal={move(f,judgment)}
+      focus={wave(f,judgment,56)}/>
+  </Stage>;
+}
+// The small sign is part of the illustration. Enlarge the same wood grain
+// and lettering beside the dock for the reading cue.
+const notice=["Dock closes","soon"];
+const signPaint="data:image/svg+xml,"+encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="164">
+    <g font-family="Arial, sans-serif" font-size="46" font-weight="700" text-anchor="middle" fill="${slate}">
+      <text x="160" y="72">${notice[0]}</text><text x="160" y="124">${notice[1]}</text>
+    </g></svg>`);
+function SignInset({read}:{read:number}){
+  if(!read) return null;
+  return <div style={{...abs(0,0,1920,1080),opacity:read}}>
+    <div style={{...abs(653,606,320,164),overflow:"hidden",borderRadius:12}}>
+      <Picture name="paddler_dock_sign" x={-1226} y={-359} w={3456} h={1944}/>
+    </div>
+    <Art>
+      <Box x={813} y={688} w={320} h={164} r={12} fill="none" c={thought} sw={5}/>
+      {notice.map((line,i)=><Words key={line} x={813} y={662+52*i} size={46} c={slate}>{line}</Words>)}
+      {[626,750].map(y=><circle key={y} cx={813} cy={y} r={5} fill="#825E40"/>)}
+    </Art>
+  </div>;
+}
+function s10_appraisal_first(){
+  const {at,frame:f}=useScene();
+  const open=move(f,0,21),first=at("First");
+  const read=move(f,at("read a sign"),10)*(1-move(f,first-12,12));
+  const think=move(f,at("think")),heart=at("heart");
+  return <Stage>
+    <OrderTitle/>
+    <SplashRow dim={open}/>
+    <div style={{...abs(0,0,1920,1080),opacity:open}}>
+      <Dock x={368} y={807} h={418} pose="dock_sign">
+        <Img src={signPaint} style={abs(18,78,71,36.4)}/>
+        <svg width={110} height={150} style={abs(0,0,110,150)}>
+          <Line d="M8 58 L94 68 L94 126 L8 130 Z" c={slate} sw={8} a={read}/>
+          <Line d="M8 58 L94 68 L94 126 L8 130 Z" c={thought} sw={5} a={read}/>
+        </svg>
+      </Dock>
+      <SignInset read={read}/>
+      <Art>
+        <Line d="M112 579 H1808" c={edge} sw={3}/>
+        <Arrow x={646} y={805} to={716} a={move(f,first,21)}/>
+        <Bubble x={974} y={850} w={480} tag={1} a={think}>Might miss the turn!</Bubble>
+        <Arrow x={1233} y={805} to={1316} c={body} a={move(f,at("Then"),12)}/>
+        <PulseCell x={1572} y={805} a={fadeIn(f,heart)} jump={wave(f,at("speed up"),31)}/>
+      </Art>
+    </div>
+  </Stage>;
+}
+function s11_close(){
+  const {at,frame:f,durationInFrames}=useScene();
+  const ask=at("ask yourself"),judge=at("judge the moment");
+  const recall=move(f,ask,18),tag=move(f,judge),arrows=move(f,at("helps shape"),36);
+  return <Stage>
+    <div style={{...abs(0,0,1920,1080),opacity:1-.78*move(f,durationInFrames-9,10)}}>
+      <Meanings close join={move(f,at("fast heart"),32)} emphasis={wave(f,at("damp palms"),64)}
+        ideasIn={[recall,recall]} ask={wave(f,at("what you think"),61)} tag={tag}
+        flash={wave(f,judge,60)} arrows={[arrows,arrows]}
+        answers={[fadeIn(f,at("excited"),7),fadeIn(f,at("worried"),7)]}/>
+    </div>
+  </Stage>;
+}
+function s12_end_card(){
+  const {frame,fps,timeline}=useScene();
+  const cut=3*fps;
+  return <Stage>
+    <EndCard endLine={frame<cut?timeline.endLine:""} enterAtFrame={-12}
+      revealStripAtFrame={cut} startLiftAtReveal stripFadeFrames={0}
+      headlineFontSize={76} initialHeadlineY={441} headlineMaxWidth={1510}
+      stripTop={194} rowPadding="22px 28px 22px 40px" rowGap={18}
+      accentHex={thought} hereFontSize={46} otherFontSize={38} otherLabelMuted otherRowOpacity={.68}/>
+  </Stage>;
+}
+
+export const scenes:SceneMap={
+  s01_question_topic,s02_hold_prompt,s03_hold_silent,s04_payoff,s05_bodily_arousal,
+  s06_two_thoughts,s07_appraisal,s08_emotion_four_parts,s09_body_first,
+  s10_appraisal_first,s11_close,s12_end_card,
+};

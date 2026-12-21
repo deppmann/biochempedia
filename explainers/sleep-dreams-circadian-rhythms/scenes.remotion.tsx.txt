@@ -1,0 +1,2900 @@
+import React from "react";
+import {
+  clamp,
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/** Fixed role color map from input/cr-hs/script.json */
+const STAGE_BG = "#18202C";
+const CARD_BG = "#202A3A";
+const GOLD = "#F5B041"; // Bright overhead light, daylight, eye-to-SCN brightness signals, identical bright-light symbol
+const SKY_BLUE = "#7FB3D5"; // Night sky, dim bedroom interior, dim sky states
+const TEAL = "#2EC4B6"; // Circadian alertness wave, Possible shift wave, glowing SCN cluster, Shift later pill, High school rung
+const CORAL = "#E67E5A"; // Unnumbered Later rightward shift arrows
+const LAVENDER = "#B794F4"; // Unnumbered Earlier leftward shift arrows (distinct from SOFT SKY BLUE so blue means night/dim only)
+const WHITE = "#F8FAFC"; // Titles, question text, neutral choice pills, unnumbered countdown ring, Example tag, plain labels
+const SLATE = "#94A3B8"; // Head-profile outline, faint fixed reference wave, dim sky shutter, secondary rungs
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 26): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+// =============================================================================
+// Shared Unified Day-Night Circadian Axis Geometry (s02, s04, s05, s08, s09, s10)
+// 1.40 full cycles across the axis:
+//   Day 1: u in [0.000, 0.328], Peak 1 at u = 0.150
+//   Night: u in [0.328, 0.686], Trough ("Low clock signal") at u = 0.507
+//   Day 2: u in [0.686, 1.000], Peak 2 at u = 0.864
+//   Exact 1-cycle repeat = 0.7143 (Peak 1 -> Peak 2 = "About 24 hours")
+//   Late evening light slot = u = 0.340 (x = 696 on standard 1648px axis)
+//   Early morning light slot = u = 0.674 (x = 1247 on standard 1648px axis)
+// =============================================================================
+const AXIS_CYCLES = 1.4;
+const AXIS_PHASE_U0 = 0.04; // Shifts cosine/sine so Peak 1 sits at u = 0.150, Trough at u = 0.507, Peak 2 at u = 0.864
+const U_SUNSET = 0.328;
+const U_SUNRISE = 0.686;
+const U_PEAK1 = 0.15;
+const U_TROUGH = 0.507;
+const U_PEAK2 = 0.864;
+const U_LATE_EVENING = 0.34;
+const U_EARLY_MORNING = 0.674;
+
+interface AxisGeom {
+  x: number;
+  width: number;
+  skyTop: number;
+  skyH: number;
+  plotTop: number;
+  plotH: number;
+  yPeak: number;
+  yTrough: number;
+}
+
+const MAIN_AXIS: AxisGeom = {
+  x: 136,
+  width: 1648,
+  skyTop: 196,
+  skyH: 88,
+  plotTop: 284,
+  plotH: 560,
+  yPeak: 406,
+  yTrough: 742,
+};
+
+const COMPACT_TOP_AXIS: AxisGeom = {
+  x: 136,
+  width: 1648,
+  skyTop: 248,
+  skyH: 80,
+  plotTop: 328,
+  plotH: 528,
+  yPeak: 444,
+  yTrough: 758,
+};
+
+function uToX(geom: AxisGeom, u: number): number {
+  return geom.x + u * geom.width;
+}
+
+function evalCircadianY(geom: AxisGeom, u: number, shiftU = 0): number {
+  const yMid = (geom.yPeak + geom.yTrough) / 2;
+  const amp = (geom.yTrough - geom.yPeak) / 2;
+  // Peak when (u - shiftU + AXIS_PHASE_U0) * AXIS_CYCLES = 0.25 -> u = 0.150 (with shiftU=0)
+  const theta = (u - shiftU + AXIS_PHASE_U0) * AXIS_CYCLES * Math.PI * 2;
+  return yMid - Math.sin(theta) * amp;
+}
+
+function buildCircadianWavePath(
+  geom: AxisGeom,
+  shiftU = 0,
+  uStart = 0,
+  uEnd = 1,
+  steps = 160
+): string {
+  const pts: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = lerp(uStart, uEnd, i / steps);
+    const x = uToX(geom, u);
+    const y = evalCircadianY(geom, u, shiftU);
+    pts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
+/**
+ * Single identical abstract radiating WARM GOLD bright-light symbol
+ * (NEVER a lamp or sun — reused at exact same shape, size, and color in s04, s05, s08, s10).
+ */
+const BrightLightSymbol: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  opacity?: number;
+  pulse?: number;
+}> = ({ cx, cy, scale = 1, opacity = 1, pulse = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const s = scale * (1 + pulse * 0.14);
+  const longAngles = [0, 90, 180, 270];
+  const diagAngles = [45, 135, 225, 315];
+
+  return (
+    <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)}) scale(${s.toFixed(3)})`} opacity={opacity}>
+      {/* Soft radiating aura */}
+      <circle cx={0} cy={0} r={42 + pulse * 14} fill={GOLD} opacity={0.14 + pulse * 0.16} />
+      <circle cx={0} cy={0} r={24 + pulse * 6} fill={GOLD} opacity={0.26 + pulse * 0.18} />
+      {/* Outer ring pulse */}
+      {pulse > 0.02 ? (
+        <circle
+          cx={0}
+          cy={0}
+          r={34 + pulse * 26}
+          fill="none"
+          stroke={GOLD}
+          strokeWidth={3}
+          opacity={0.55 * (1 - pulse * 0.4)}
+        />
+      ) : null}
+      {/* 4 primary radiating beams */}
+      {longAngles.map((deg) => {
+        const rad = (deg * Math.PI) / 180;
+        return (
+          <line
+            key={`l-${deg}`}
+            x1={Math.cos(rad) * 16}
+            y1={Math.sin(rad) * 16}
+            x2={Math.cos(rad) * 38}
+            y2={Math.sin(rad) * 38}
+            stroke={GOLD}
+            strokeWidth={5.5}
+            strokeLinecap="round"
+          />
+        );
+      })}
+      {/* 4 diagonal radiating beams */}
+      {diagAngles.map((deg) => {
+        const rad = (deg * Math.PI) / 180;
+        return (
+          <line
+            key={`d-${deg}`}
+            x1={Math.cos(rad) * 14}
+            y1={Math.sin(rad) * 14}
+            x2={Math.cos(rad) * 29}
+            y2={Math.sin(rad) * 29}
+            stroke={GOLD}
+            strokeWidth={4.2}
+            strokeLinecap="round"
+          />
+        );
+      })}
+      {/* Crisp geometric 4-point diamond light core */}
+      <polygon
+        points="0,-16 6,-6 16,0 6,6 0,16 -6,6 -16,0 -6,-6"
+        fill="#FFF7DF"
+        stroke={GOLD}
+        strokeWidth={3}
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+/** Small geometric sun glyph for the daytime sky band (pure background icon, never the stimulus symbol). */
+const SkySunGlyph: React.FC<{ cx: number; cy: number; opacity?: number }> = ({
+  cx,
+  cy,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  const angles = [0, 45, 90, 135, 180, 225, 270, 315];
+  return (
+    <g opacity={opacity}>
+      <circle cx={cx} cy={cy} r={11} fill={GOLD} />
+      {angles.map((deg) => {
+        const rad = (deg * Math.PI) / 180;
+        return (
+          <line
+            key={deg}
+            x1={cx + Math.cos(rad) * 15}
+            y1={cy + Math.sin(rad) * 15}
+            x2={cx + Math.cos(rad) * 20}
+            y2={cy + Math.sin(rad) * 20}
+            stroke={GOLD}
+            strokeWidth={3}
+            strokeLinecap="round"
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+/** Small crescent moon glyph for the night sky band. */
+const SkyMoonGlyph: React.FC<{ cx: number; cy: number; id: string; opacity?: number }> = ({
+  cx,
+  cy,
+  id,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      <defs>
+        <mask id={id}>
+          <rect x={cx - 18} y={cy - 18} width={36} height={36} fill="#fff" />
+          <circle cx={cx + 7} cy={cy - 4} r={12} fill="#000" />
+        </mask>
+      </defs>
+      <circle cx={cx} cy={cy} r={14} fill={SKY_BLUE} mask={`url(#${id})`} />
+    </g>
+  );
+};
+
+/** Shared Day-Night Sky Axis & Plot Backdrop (with optional movable dim-light shutter & late-evening daytime tint). */
+const DayNightStage: React.FC<{
+  geom: AxisGeom;
+  shutterClosed?: number; // 0 = open day/night, 1 = closed even dim slate
+  daylightPulse?: number; // 0..1 warm shimmer on daytime bands
+  lateEveningDayTint?: number; // 0..1 soft daytime extension into late evening (s04)
+  showSkyLabels?: boolean;
+  dimMorningHighlight?: number; // 0..1 subtle spotlight on Early morning slot (s08)
+  maskPrefix: string;
+}> = ({
+  geom,
+  shutterClosed = 0,
+  daylightPulse = 0,
+  lateEveningDayTint = 0,
+  showSkyLabels = true,
+  dimMorningHighlight = 0,
+  maskPrefix,
+}) => {
+  const xSunset = uToX(geom, U_SUNSET);
+  const xSunrise = uToX(geom, U_SUNRISE);
+  const xRight = geom.x + geom.width;
+  const plotBottom = geom.plotTop + geom.plotH;
+  const skyOpen = 1 - shutterClosed;
+  const clipId = `${maskPrefix}-sky-clip`;
+  const latePlotGradId = `${maskPrefix}-late-plot-grad`;
+  const latePlotMaskGradId = `${maskPrefix}-late-plot-mask-grad`;
+  const lateSkyGradId = `${maskPrefix}-late-sky-grad`;
+  const lateSkyMaskGradId = `${maskPrefix}-late-sky-mask-grad`;
+
+  return (
+    <g>
+      <defs>
+        <clipPath id={clipId}>
+          <rect x={geom.x} y={geom.skyTop} width={geom.width} height={geom.skyH} rx={16} />
+        </clipPath>
+        <linearGradient id={latePlotMaskGradId} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#131A24" stopOpacity={1} />
+          <stop offset="32%" stopColor="#131A24" stopOpacity={0.85} />
+          <stop offset="72%" stopColor="#131A24" stopOpacity={0.25} />
+          <stop offset="100%" stopColor="#131A24" stopOpacity={0} />
+        </linearGradient>
+        <linearGradient id={latePlotGradId} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor={GOLD} stopOpacity={1} />
+          <stop offset="32%" stopColor={GOLD} stopOpacity={0.85} />
+          <stop offset="72%" stopColor={GOLD} stopOpacity={0.25} />
+          <stop offset="100%" stopColor={GOLD} stopOpacity={0} />
+        </linearGradient>
+        <linearGradient id={lateSkyMaskGradId} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#131A24" stopOpacity={1} />
+          <stop offset="35%" stopColor="#131A24" stopOpacity={0.85} />
+          <stop offset="75%" stopColor="#131A24" stopOpacity={0.22} />
+          <stop offset="100%" stopColor="#131A24" stopOpacity={0} />
+        </linearGradient>
+        <linearGradient id={lateSkyGradId} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor={GOLD} stopOpacity={1} />
+          <stop offset="35%" stopColor={GOLD} stopOpacity={0.85} />
+          <stop offset="75%" stopColor={GOLD} stopOpacity={0.22} />
+          <stop offset="100%" stopColor={GOLD} stopOpacity={0} />
+        </linearGradient>
+      </defs>
+
+      {/* Outer chart well */}
+      <rect
+        x={geom.x}
+        y={geom.skyTop}
+        width={geom.width}
+        height={geom.skyH + geom.plotH}
+        rx={18}
+        fill="#131A24"
+        stroke="rgba(148, 163, 184, 0.30)"
+        strokeWidth={2.5}
+      />
+
+      {/* Subtle Day / Night vertical plot columns */}
+      <rect
+        x={geom.x + 2}
+        y={geom.plotTop}
+        width={xSunset - geom.x - 2}
+        height={geom.plotH - 2}
+        fill={GOLD}
+        opacity={(0.05 + daylightPulse * 0.06) * skyOpen}
+      />
+      <rect
+        x={xSunset}
+        y={geom.plotTop}
+        width={xSunrise - xSunset}
+        height={geom.plotH - 2}
+        fill={SKY_BLUE}
+        opacity={0.07 * skyOpen}
+      />
+      <rect
+        x={xSunrise}
+        y={geom.plotTop}
+        width={xRight - xSunrise - 2}
+        height={geom.plotH - 2}
+        fill={GOLD}
+        opacity={(0.05 + daylightPulse * 0.06) * skyOpen}
+      />
+
+      {/* Optional late-evening soft daytime tint cue (s04: "daytime is still going") — matched to Day column & feathered cleanly into Night */}
+      {lateEveningDayTint > 0.01 ? (
+        <g>
+          <rect
+            x={xSunset}
+            y={geom.plotTop}
+            width={220}
+            height={geom.plotH - 2}
+            fill={`url(#${latePlotMaskGradId})`}
+            opacity={lateEveningDayTint}
+          />
+          <rect
+            x={xSunset}
+            y={geom.plotTop}
+            width={220}
+            height={geom.plotH - 2}
+            fill={`url(#${latePlotGradId})`}
+            opacity={0.055 * lateEveningDayTint * skyOpen}
+          />
+        </g>
+      ) : null}
+
+      {/* Optional dim Early morning slot spotlight (s08: "her dim mornings give little bright light") */}
+      {dimMorningHighlight > 0.01 ? (
+        <rect
+          x={uToX(geom, U_EARLY_MORNING) - 96}
+          y={geom.plotTop + 16}
+          width={192}
+          height={230}
+          rx={14}
+          fill={SKY_BLUE}
+          fillOpacity={0.1 * dimMorningHighlight}
+          stroke={SKY_BLUE}
+          strokeWidth={3}
+          strokeDasharray="10 8"
+          strokeOpacity={0.75 * dimMorningHighlight}
+        />
+      ) : null}
+
+      {/* Dim-light uniform interior wash when shutter is closed */}
+      {shutterClosed > 0.01 ? (
+        <rect
+          x={geom.x + 2}
+          y={geom.plotTop}
+          width={geom.width - 4}
+          height={geom.plotH - 2}
+          fill={SLATE}
+          opacity={0.06 * shutterClosed}
+        />
+      ) : null}
+
+      {/* Subtle sunset & sunrise vertical dashed guides */}
+      <line
+        x1={xSunset}
+        y1={geom.plotTop}
+        x2={xSunset}
+        y2={plotBottom}
+        stroke={SLATE}
+        strokeWidth={2}
+        strokeDasharray="7 8"
+        opacity={0.28 * skyOpen + 0.1}
+      />
+      <line
+        x1={xSunrise}
+        y1={geom.plotTop}
+        x2={xSunrise}
+        y2={plotBottom}
+        stroke={SLATE}
+        strokeWidth={2}
+        strokeDasharray="7 8"
+        opacity={0.28 * skyOpen + 0.1}
+      />
+
+      {/* Subtle horizontal midline */}
+      <line
+        x1={geom.x + 20}
+        y1={(geom.yPeak + geom.yTrough) / 2}
+        x2={xRight - 20}
+        y2={(geom.yPeak + geom.yTrough) / 2}
+        stroke={SLATE}
+        strokeWidth={1.8}
+        opacity={0.18}
+      />
+
+      {/* Top Day-Night Sky Window */}
+      <g clipPath={`url(#${clipId})`}>
+        {/* Day 1 */}
+        <rect
+          x={geom.x}
+          y={geom.skyTop}
+          width={xSunset - geom.x}
+          height={geom.skyH}
+          fill={GOLD}
+          opacity={0.24 + daylightPulse * 0.22}
+        />
+        {/* Night */}
+        <rect
+          x={xSunset}
+          y={geom.skyTop}
+          width={xSunrise - xSunset}
+          height={geom.skyH}
+          fill={SKY_BLUE}
+          opacity={0.22}
+        />
+        {/* Day 2 */}
+        <rect
+          x={xSunrise}
+          y={geom.skyTop}
+          width={xRight - xSunrise}
+          height={geom.skyH}
+          fill={GOLD}
+          opacity={0.24 + daylightPulse * 0.22}
+        />
+
+        {/* Late evening daytime extension glow in sky band (s04) — matched to Day band & feathered cleanly before moon */}
+        {lateEveningDayTint > 0.01 ? (
+          <g>
+            <rect
+              x={xSunset}
+              y={geom.skyTop}
+              width={172}
+              height={geom.skyH}
+              fill={`url(#${lateSkyMaskGradId})`}
+              opacity={lateEveningDayTint}
+            />
+            <rect
+              x={xSunset}
+              y={geom.skyTop}
+              width={172}
+              height={geom.skyH}
+              fill={`url(#${lateSkyGradId})`}
+              opacity={0.24 * lateEveningDayTint}
+            />
+          </g>
+        ) : null}
+
+        {/* Sky glyphs + labels (fade smoothly under shutter) */}
+        {skyOpen > 0.05 ? (
+          <g opacity={skyOpen}>
+            <SkySunGlyph cx={geom.x + 172} cy={geom.skyTop + geom.skyH / 2} />
+            <SkyMoonGlyph
+              cx={xSunset + 188}
+              cy={geom.skyTop + geom.skyH / 2}
+              id={`${maskPrefix}-moon`}
+            />
+            <SkySunGlyph cx={xSunrise + 162} cy={geom.skyTop + geom.skyH / 2} />
+            {showSkyLabels ? (
+              <>
+                <text
+                  x={geom.x + 216}
+                  y={geom.skyTop + geom.skyH / 2 + 13}
+                  fill={GOLD}
+                  fontSize={38}
+                  fontWeight={FONT.weight.bold}
+                >
+                  Day
+                </text>
+                <text
+                  x={xSunset + 228}
+                  y={geom.skyTop + geom.skyH / 2 + 13}
+                  fill={SKY_BLUE}
+                  fontSize={38}
+                  fontWeight={FONT.weight.bold}
+                >
+                  Night
+                </text>
+                <text
+                  x={xSunrise + 206}
+                  y={geom.skyTop + geom.skyH / 2 + 13}
+                  fill={GOLD}
+                  fontSize={38}
+                  fontWeight={FONT.weight.bold}
+                >
+                  Day
+                </text>
+              </>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Movable MUTED SLATE dim-light shutter sliding cleanly across the sky window */}
+        {shutterClosed > 0.01 ? (
+          <g>
+            <rect
+              x={geom.x}
+              y={geom.skyTop}
+              width={geom.width * shutterClosed}
+              height={geom.skyH}
+              fill="#2A3444"
+            />
+            {/* Subtle horizontal slate shutter slats */}
+            {[0.25, 0.5, 0.75].map((f) => (
+              <line
+                key={f}
+                x1={geom.x}
+                y1={geom.skyTop + geom.skyH * f}
+                x2={geom.x + geom.width * shutterClosed}
+                y2={geom.skyTop + geom.skyH * f}
+                stroke={SLATE}
+                strokeWidth={2}
+                opacity={0.32}
+              />
+            ))}
+            {/* Leading edge handle bar */}
+            <line
+              x1={geom.x + geom.width * shutterClosed}
+              y1={geom.skyTop}
+              x2={geom.x + geom.width * shutterClosed}
+              y2={geom.skyTop + geom.skyH}
+              stroke={SLATE}
+              strokeWidth={5}
+            />
+            {shutterClosed > 0.55 ? (
+              <text
+                x={geom.x + geom.width / 2}
+                y={geom.skyTop + geom.skyH / 2 + 13}
+                textAnchor="middle"
+                fill={WHITE}
+                fontSize={38}
+                fontWeight={FONT.weight.bold}
+                opacity={clamp((shutterClosed - 0.55) / 0.35)}
+              >
+                Dim light
+              </text>
+            ) : null}
+          </g>
+        ) : null}
+      </g>
+
+      {/* Crisp divider below sky band */}
+      <line
+        x1={geom.x}
+        y1={geom.plotTop}
+        x2={xRight}
+        y2={geom.plotTop}
+        stroke="rgba(148, 163, 184, 0.35)"
+        strokeWidth={2.5}
+      />
+    </g>
+  );
+};
+
+/** Compact TEAL SCN badge with paired 6-dot cluster icon (used above the fixed axis in s04 & s05). */
+const ScnTopBadge: React.FC<{
+  cx: number;
+  y: number;
+  pulse?: number;
+  opacity?: number;
+}> = ({ cx, y, pulse = 0, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const width = 236;
+  const height = 74;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: cx - width / 2,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: CARD_BG,
+        border: `3px solid ${pulse > 0.15 ? GOLD : TEAL}`,
+        borderRadius: 999,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 16,
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(32 * pulse)}px ${GOLD}`
+            : "0 0 20px rgba(46, 196, 182, 0.25)",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Tiny paired 3+3 dot SCN motif */}
+      <svg width={44} height={28} viewBox="0 0 44 28">
+        <circle cx={11} cy={8} r={4} fill={TEAL} />
+        <circle cx={6} cy={18} r={4} fill={TEAL} />
+        <circle cx={16} cy={18} r={4} fill={TEAL} />
+        <circle cx={33} cy={8} r={4} fill={TEAL} />
+        <circle cx={28} cy={18} r={4} fill={TEAL} />
+        <circle cx={38} cy={18} r={4} fill={TEAL} />
+      </svg>
+      <div
+        style={{
+          fontSize: 40,
+          fontWeight: FONT.weight.bold,
+          color: TEAL,
+          lineHeight: 1,
+        }}
+      >
+        SCN
+      </div>
+    </div>
+  );
+};
+
+/** Horizontal unnumbered shift arrow (WARM CORAL "Later" -> or SOFT LAVENDER "Earlier" <-). */
+const ShiftArrow: React.FC<{
+  xStart: number;
+  xEnd: number;
+  y: number;
+  color: string;
+  label: string;
+  labelOffsetY?: number;
+  drawT: number;
+  opacity?: number;
+}> = ({ xStart, xEnd, y, color, label, labelOffsetY = -24, drawT, opacity = 1 }) => {
+  const eff = opacity * clamp(drawT * 2.2);
+  if (eff <= 0.01 || drawT <= 0.01) return null;
+  const curX = lerp(xStart, xEnd, easeOutCubic(clamp(drawT)));
+  const dir = xEnd >= xStart ? 1 : -1;
+  const headLen = 22;
+  const headHalf = 13;
+  const shaftEnd = curX - dir * (headLen - 4);
+  const midX = (xStart + xEnd) / 2;
+  const labelAlpha = clamp((drawT - 0.18) / 0.45);
+  const pillW = Math.max(122, label.length * 25 + 24);
+  const labelY = y + labelOffsetY;
+
+  return (
+    <g opacity={eff}>
+      <line
+        x1={xStart}
+        y1={y}
+        x2={Math.abs(curX - xStart) > headLen ? shaftEnd : curX}
+        y2={y}
+        stroke={color}
+        strokeWidth={7}
+        strokeLinecap="round"
+      />
+      {drawT > 0.25 ? (
+        <polygon
+          points={`${curX.toFixed(1)},${y} ${(curX - dir * headLen).toFixed(1)},${y - headHalf} ${(curX - dir * headLen).toFixed(1)},${y + headHalf}`}
+          fill={color}
+        />
+      ) : null}
+      {labelAlpha > 0.02 ? (
+        <g opacity={labelAlpha}>
+          <rect
+            x={midX - pillW / 2}
+            y={labelY - 38}
+            width={pillW}
+            height={48}
+            rx={10}
+            fill="#131A24"
+            fillOpacity={0.88}
+          />
+          <text
+            x={midX}
+            y={labelY}
+            textAnchor="middle"
+            fill={color}
+            fontSize={42}
+            fontWeight={FONT.weight.bold}
+          >
+            {label}
+          </text>
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+/** Small crisp corner tag ("Typical daytime schedule" or "Example"). */
+const CornerTag: React.FC<{
+  text: string;
+  side: "left" | "right";
+  top?: number;
+  insetX?: number;
+  opacity?: number;
+  pill?: boolean;
+}> = ({ text, side, top = 56, insetX = FRAME.safeMarginX, opacity = 1, pill = false }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: side === "left" ? insetX : undefined,
+        right: side === "right" ? insetX : undefined,
+        top,
+        opacity,
+        backgroundColor: pill ? "rgba(24, 32, 44, 0.88)" : undefined,
+        border: pill ? "2.5px solid rgba(248, 250, 252, 0.78)" : undefined,
+        borderRadius: pill ? 999 : undefined,
+        padding: pill ? "8px 26px" : undefined,
+        fontSize: 38,
+        fontWeight: pill ? FONT.weight.bold : FONT.weight.semibold,
+        color: WHITE,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Routine cue card (vertical in s06/s07 left column, horizontal compact along top band in s08). */
+const RoutineCueCard: React.FC<{
+  kind: "evening" | "morning";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  layout?: "vertical" | "horizontal";
+  opacity?: number;
+  highlight?: number; // 0..1 active ring highlight
+  dimmed?: number; // 0..1 slight quiet state
+}> = ({
+  kind,
+  x,
+  y,
+  width,
+  height,
+  layout = "vertical",
+  opacity = 1,
+  highlight = 0,
+  dimmed = 0,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+
+  const isEvening = kind === "evening";
+  const accent = isEvening ? GOLD : SKY_BLUE;
+  const label = isEvening ? "Late evening" : "Dim morning";
+  const imgSrc = mediaSrc(isEvening ? "store_lights.png" : "bedroom_window.png");
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity: opacity * lerp(1, 0.52, dimmed),
+        backgroundColor: CARD_BG,
+        border: `3.5px solid ${accent}`,
+        borderRadius: 20,
+        padding: layout === "vertical" ? "18px 16px" : "10px 22px",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: layout === "vertical" ? "column" : "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: layout === "vertical" ? 16 : 20,
+        boxShadow:
+          highlight > 0.05
+            ? `0 0 ${Math.round(28 * highlight)}px ${accent}`
+            : "0 10px 28px rgba(0, 0, 0, 0.32)",
+      }}
+    >
+      <img
+        src={imgSrc}
+        alt={label}
+        style={{
+          width: layout === "vertical" ? (isEvening ? 236 : 196) : isEvening ? 132 : 96,
+          height: layout === "vertical" ? 168 : 90,
+          objectFit: "contain",
+          flexShrink: 0,
+        }}
+      />
+      <div
+        style={{
+          fontSize: 38,
+          fontWeight: FONT.weight.bold,
+          color: accent,
+          lineHeight: 1.12,
+          textAlign: "center",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {label}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_clerk_question_topic (11.525 s)
+// "A store clerk works under bright lights at 11:30 at night.
+//  Does the hour of that light matter?
+//  This is about the circadian rhythm, your daily body clock."
+// Poster/thumbnail frame at t = 10.6 s.
+// =============================================================================
+const s01_clerk_question_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const timeF = at("1130");
+  const questionF = at("Does the hour");
+  const topicF = at("circadian rhythm");
+
+  const timeIn = fadeIn(frame, Math.max(0, timeF - 6), 10);
+  const questionIn = fadeIn(frame, Math.max(0, questionF - 6), 10);
+  const titleIn = fadeIn(frame, Math.max(0, topicF - 10), 10);
+  const underlineT = easeOutCubic(progress(frame, Math.max(0, topicF - 8), 14));
+
+  return (
+    <SceneFrame background="#252B38">
+      {/* Full-bleed master illustration with calm push-in; left third is flat dark slate */}
+      <Illustration
+        poses={[{ src: "clerk_at_register.png", atFrame: 0 }]}
+        fullBleed
+        pushIn={0.024}
+        pushInOrigin="76% 44%"
+      />
+
+      {/* Spoken clock readout "11:30 p.m." cleanly below the wall clock with clear breathing room from rim and clerk's hair */}
+      {timeIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.safeMarginX,
+            top: 256,
+            opacity: timeIn,
+            transform: `translateY(${lerp(-8, 0, easeOutCubic(timeIn))}px)`,
+            backgroundColor: "rgba(24, 32, 44, 0.90)",
+            border: `2.5px solid ${GOLD}`,
+            borderRadius: 12,
+            padding: "4px 14px",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          11:30 p.m.
+        </div>
+      ) : null}
+
+      {/* Large brand title "Circadian Rhythm" + thin TEAL underline in upper left slate panel */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 196,
+            width: 500,
+            opacity: titleIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(titleIn))}px)`,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 82,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.06,
+              letterSpacing: -0.8,
+            }}
+          >
+            Circadian
+            <br />
+            Rhythm
+          </div>
+          <div
+            style={{
+              marginTop: 22,
+              width: `${Math.round(330 * underlineT)}px`,
+              height: 7,
+              borderRadius: 4,
+              backgroundColor: TEAL,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Core question in crisp white cleanly beneath the title (leaves bottom-left clear for STEMhop mark) */}
+      {questionIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            top: 470,
+            width: 492,
+            opacity: questionIn,
+            transform: `translateY(${lerp(12, 0, easeOutCubic(questionIn))}px)`,
+            fontSize: 48,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.24,
+          }}
+        >
+          Does the hour of that light matter?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_rhythm_dim_daylight (20.725 s)
+// "Your body clock helps set when you feel alert during the day and sleepy at night.
+//  This internal cycle is your circadian rhythm. It repeats about every 24 hours.
+//  Even in dim light, the clock keeps running on its own.
+//  Daylight keeps that rhythm matched to the real day."
+// =============================================================================
+const s02_rhythm_dim_daylight: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const alertF = at("alert during the day");
+  const sleepyF = at("sleepy at night");
+  const rhythmF = at("circadian rhythm");
+  const hoursF = at("every 24 hours");
+  const dimF = at("dim light");
+  const daylightF = at("Daylight keeps");
+
+  // Move 1: trace TEAL wave left-to-right during first 4.6s
+  const traceEndU = easeInOutCubic(progress(frame, 4, Math.max(40, sleepyF + 24)));
+  const lowLabelIn = fadeIn(frame, Math.max(0, sleepyF - 4), 10);
+  const waveLabelIn = fadeIn(frame, Math.max(0, rhythmF - 6), 12);
+
+  // Move 2: "About 24 hours" bracket appears on "every 24 hours", fades cleanly before dim shutter
+  const bracketIn =
+    fadeIn(frame, Math.max(0, hoursF - 10), 10) * fadeOut(frame, Math.max(0, dimF - 10), 10);
+
+  // Move 3: Dim shutter slides closed on "dim light", reopens on "Daylight keeps"
+  const shutterCloseT = easeInOutCubic(progress(frame, Math.max(0, dimF - 4), 22));
+  const shutterOpenT = easeInOutCubic(progress(frame, Math.max(0, daylightF - 2), 18));
+  const shutterClosed = clamp(shutterCloseT - shutterOpenT);
+
+  // Move 3 -> Move 4: Wave slips gently out of line in dim light, then nudges back in 3 daylight pulses
+  const driftOut = easeInOutCubic(progress(frame, dimF + 10, Math.max(30, daylightF - dimF - 14)));
+  const nudge1 = easeInOutCubic(progress(frame, daylightF + 4, 18));
+  const nudge2 = easeInOutCubic(progress(frame, daylightF + 30, 18));
+  const nudge3 = easeInOutCubic(progress(frame, daylightF + 56, 20));
+  const driftFraction = driftOut * (1 - 0.36 * nudge1 - 0.36 * nudge2 - 0.28 * nudge3);
+  const shiftU = 0.082 * driftFraction;
+
+  // Successive warm-gold daylight pulses across the reopened daytime sky windows
+  const daylightPulse =
+    pulseWave(frame, daylightF + 2, 22) * 0.9 +
+    pulseWave(frame, daylightF + 28, 22) * 0.85 +
+    pulseWave(frame, daylightF + 54, 24) * 0.95;
+
+  // Faint reference wave becomes clearly visible once dim drift begins
+  const refOpacity = lerp(0.24, 0.44, shutterCloseT);
+
+  const refPath = buildCircadianWavePath(MAIN_AXIS, 0);
+  const activePath =
+    traceEndU > 0.01 ? buildCircadianWavePath(MAIN_AXIS, shiftU, 0, Math.max(0.02, traceEndU)) : "";
+
+  const xPeak1 = uToX(MAIN_AXIS, U_PEAK1 + shiftU);
+  const xPeak2 = uToX(MAIN_AXIS, U_PEAK2 + shiftU);
+  const xTrough = uToX(MAIN_AXIS, U_TROUGH + shiftU);
+
+  // Gentle traveling highlight dot along the wave during dim light so viewer sees it keeps running
+  const runDotAlpha = clamp(shutterCloseT) * (1 - fadeIn(frame, daylightF + 64, 14));
+  const runDotU = ((frame - dimF) * 0.0085 + 1.2) % 1;
+  const runDotX = uToX(MAIN_AXIS, runDotU);
+  const runDotY = evalCircadianY(MAIN_AXIS, runDotU, shiftU);
+
+  // Subtle highlight on Day peak when "alert during the day" is spoken
+  const alertPulse = pulseWave(frame, alertF, 26);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <DayNightStage
+          geom={MAIN_AXIS}
+          shutterClosed={shutterClosed}
+          daylightPulse={clamp(daylightPulse)}
+          maskPrefix="s02"
+        />
+
+        {/* Faint fixed day-night reference wave */}
+        <path
+          d={refPath}
+          fill="none"
+          stroke={SLATE}
+          strokeWidth={4}
+          strokeDasharray="10 10"
+          opacity={refOpacity}
+        />
+
+        {/* Active smooth TEAL circadian alertness wave */}
+        {activePath ? (
+          <path
+            d={activePath}
+            fill="none"
+            stroke={TEAL}
+            strokeWidth={9}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : null}
+
+        {/* Subtle alert-peak glow on "alert during the day" */}
+        {alertPulse > 0.02 && traceEndU >= U_PEAK1 ? (
+          <circle
+            cx={xPeak1}
+            cy={MAIN_AXIS.yPeak}
+            r={18 + alertPulse * 14}
+            fill={TEAL}
+            opacity={0.35 * alertPulse}
+          />
+        ) : null}
+
+        {/* Subtle running-clock dot during dim light */}
+        {runDotAlpha > 0.02 ? (
+          <g opacity={runDotAlpha}>
+            <circle cx={runDotX} cy={runDotY} r={16} fill={TEAL} opacity={0.28} />
+            <circle cx={runDotX} cy={runDotY} r={8} fill={WHITE} stroke={TEAL} strokeWidth={3} />
+          </g>
+        ) : null}
+
+        {/* Low clock signal marker at the nighttime trough */}
+        {lowLabelIn > 0.01 ? (
+          <g opacity={lowLabelIn}>
+            <circle
+              cx={xTrough}
+              cy={MAIN_AXIS.yTrough}
+              r={10}
+              fill={STAGE_BG}
+              stroke={TEAL}
+              strokeWidth={4.5}
+            />
+            <text
+              x={xTrough}
+              y={MAIN_AXIS.yTrough + 60}
+              textAnchor="middle"
+              fill={WHITE}
+              fontSize={38}
+              fontWeight={FONT.weight.semibold}
+            >
+              Low clock signal
+            </text>
+          </g>
+        ) : null}
+
+        {/* Move 2: Crisp TEAL cycle bracket spanning one full peak-to-peak repeat ("About 24 hours") */}
+        {bracketIn > 0.01 ? (
+          <g opacity={bracketIn}>
+            <line
+              x1={xPeak1}
+              y1={352}
+              x2={xPeak1}
+              y2={390}
+              stroke={TEAL}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <line
+              x1={xPeak2}
+              y1={352}
+              x2={xPeak2}
+              y2={390}
+              stroke={TEAL}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <line
+              x1={xPeak1}
+              y1={352}
+              x2={xPeak2}
+              y2={352}
+              stroke={TEAL}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <rect
+              x={(xPeak1 + xPeak2) / 2 - 178}
+              y={322}
+              width={356}
+              height={58}
+              rx={14}
+              fill={STAGE_BG}
+              stroke={TEAL}
+              strokeWidth={2.5}
+            />
+            <text
+              x={(xPeak1 + xPeak2) / 2}
+              y={364}
+              textAnchor="middle"
+              fill={WHITE}
+              fontSize={40}
+              fontWeight={FONT.weight.bold}
+            >
+              About 24 hours
+            </text>
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Clean TEAL legend label "Circadian alertness" cleanly above the chart well */}
+      {waveLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: MAIN_AXIS.x,
+            top: 96,
+            opacity: waveLabelIn,
+            display: "flex",
+            alignItems: "center",
+            gap: 18,
+          }}
+        >
+          <div style={{ width: 52, height: 8, borderRadius: 4, backgroundColor: TEAL }} />
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Circadian alertness
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_eye_to_scn (15.525 s)
+// "How does daylight reach that clock?
+//  The eyes send brightness signals to a tiny cluster in the brain.
+//  That tiny cluster keeps the clock.
+//  This cluster is called the suprachiasmatic nucleus, or SCN."
+// =============================================================================
+const s03_eye_to_scn: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const eyesF = at("The eyes send");
+  const keepsF = at("keeps the clock");
+  const calledF = at("called the");
+  const scnF = at("or SCN");
+
+  // head_profile_scn.png is 1536x1024; scale 0.68 -> 1044.5 x 696.3
+  // Landmarks in 1920x1080 space:
+  //   Recessed anatomical eye front (cornea): (707, 338), globe center: (726, 338), back: (742, 339)
+  //   Curved optic nerve cubic Bezier: (742, 339) -> C (776, 348) (824, 354) (854, 337) -> crossing (864, 328)
+  //   Paired SCN cluster center: (865, 294)
+  const imgX = 560;
+  const imgY = 48;
+  const imgW = 1044;
+  const imgH = 696;
+  const eyeFrontX = 706;
+  const eyeY = 338;
+  const nerveP0 = { x: 742, y: 339 };
+  const nerveC1 = { x: 776, y: 348 };
+  const nerveC2 = { x: 824, y: 354 };
+  const nerveP3 = { x: 854, y: 337 };
+  const crossX = 864;
+  const crossY = 328;
+  const scnX = 865;
+  const scnY = 294;
+  const headOutlineStroke = "#7D8DA2";
+
+  // Compact lower TEAL circadian wave band
+  const lowerGeom: AxisGeom = {
+    x: 200,
+    width: 1520,
+    skyTop: 740,
+    skyH: 0,
+    plotTop: 740,
+    plotH: 200,
+    yPeak: 778,
+    yTrough: 902,
+  };
+  // Smooth continuous gentle roll of the daily wave
+  const rollShiftU = (frame * 0.0022) % 1;
+  const lowerWavePath = buildCircadianWavePath(lowerGeom, rollShiftU);
+
+  // Move 1: WARM GOLD rays enter the eye and pulses travel along the optic nerve to the SCN
+  const raysIn = easeOutCubic(progress(frame, Math.max(0, eyesF - 14), 20));
+  const nerveActive = fadeIn(frame, eyesF, 12);
+
+  // Move 2: SCN cluster glows TEAL + vertical TEAL link connects down to rolling wave
+  const linkDrawT = easeInOutCubic(progress(frame, Math.max(0, keepsF - 12), 18));
+  const scnGlow = clamp(linkDrawT + 0.35 * pulseWave(frame, scnF, 24));
+
+  // Move 3: Crisp TEAL "SCN" label reveals as "suprachiasmatic nucleus, or SCN" is spoken
+  const scnLabelIn = fadeIn(frame, Math.max(0, calledF), 12);
+  const scnPulse = pulseWave(frame, scnF, 24);
+
+  // 3 staggered WARM GOLD signal pulses along optic nerve
+  const pulseStarts = [0, 0.33, 0.66];
+  const travelPeriod = 48; // frames per pulse
+
+  const linkTopY = 326;
+  const linkBottomY = 758;
+  const curLinkY = lerp(linkTopY, linkBottomY, linkDrawT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Reused Grade-7 head profile with optic-nerve crossing & paired SCN clusters */}
+      <img
+        src={mediaSrc("head_profile_scn.png")}
+        alt="Head profile with optic nerve and SCN"
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: imgX,
+          top: imgY,
+          width: imgW,
+          height: imgH,
+          pointerEvents: "none",
+        }}
+      />
+
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Mask protruding glasses oval & straight horizontal arm on head_profile_scn.png */}
+        <g>
+          <rect x={682} y={306} width={40} height={62} fill={STAGE_BG} />
+          <polygon points="688,366 722,366 722,400 686,400" fill={STAGE_BG} />
+          <rect x={714} y={334} width={136} height={16} fill={STAGE_BG} />
+
+          {/* Clean anatomical brow-to-nose-bridge facial contour (seamless join with head outline) */}
+          <path
+            d="M 702,304 C 705,322 701,346 682,373"
+            fill="none"
+            stroke={headOutlineStroke}
+            strokeWidth={6.6}
+            strokeLinecap="round"
+          />
+
+          {/* Recessed anatomical side-profile eye set cleanly inside the facial contour */}
+          <ellipse
+            cx={726}
+            cy={eyeY}
+            rx={16}
+            ry={15}
+            fill="#1D2736"
+            stroke={SLATE}
+            strokeWidth={3.6}
+          />
+          <path
+            d={`M 712,${eyeY - 9} Q 705,${eyeY} 712,${eyeY + 9}`}
+            fill="none"
+            stroke={SLATE}
+            strokeWidth={3.8}
+            strokeLinecap="round"
+          />
+          <ellipse cx={713} cy={eyeY} rx={3.5} ry={7.5} fill={SLATE} opacity={0.88} />
+          <path
+            d={`M 706,${eyeY - 13} Q 716,${eyeY - 18} 725,${eyeY - 15}`}
+            fill="none"
+            stroke={headOutlineStroke}
+            strokeWidth={3.2}
+            strokeLinecap="round"
+          />
+          <path
+            d={`M 708,${eyeY + 13} Q 716,${eyeY + 17} 724,${eyeY + 15}`}
+            fill="none"
+            stroke={headOutlineStroke}
+            strokeWidth={3.2}
+            strokeLinecap="round"
+          />
+
+          {/* Subtly curved anatomical optic-nerve pathway from back of eye to optic-nerve crossing */}
+          <path
+            d={`M ${nerveP0.x},${nerveP0.y} C ${nerveC1.x},${nerveC1.y} ${nerveC2.x},${nerveC2.y} ${nerveP3.x},${nerveP3.y}`}
+            fill="none"
+            stroke={headOutlineStroke}
+            strokeWidth={5.5}
+            strokeLinecap="round"
+          />
+        </g>
+
+        {/* Move 1: WARM GOLD daylight rays approaching & entering the recessed eye from left */}
+        {raysIn > 0.01 ? (
+          <g opacity={raysIn}>
+            {[-46, 0, 46].map((dy, idx) => {
+              const x1 = 310;
+              const y1 = eyeY + dy;
+              const x2 = lerp(x1, eyeFrontX - 18, raysIn);
+              const y2 = lerp(y1, eyeY + dy * 0.16, raysIn);
+              return (
+                <g key={idx}>
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke={GOLD}
+                    strokeWidth={6}
+                    strokeLinecap="round"
+                  />
+                  {raysIn > 0.72 ? (
+                    <polygon
+                      points={`${x2 + 12},${y2} ${x2 - 8},${y2 - 9} ${x2 - 8},${y2 + 9}`}
+                      fill={GOLD}
+                    />
+                  ) : null}
+                </g>
+              );
+            })}
+            <text
+              x={216}
+              y={eyeY + 13}
+              textAnchor="middle"
+              fill={GOLD}
+              fontSize={40}
+              fontWeight={FONT.weight.bold}
+            >
+              Daylight
+            </text>
+          </g>
+        ) : null}
+
+        {/* Move 1: Animated WARM GOLD brightness pulses traveling along curved optic nerve to SCN */}
+        {nerveActive > 0.01 ? (
+          <g opacity={nerveActive}>
+            <path
+              d={`M ${nerveP0.x},${nerveP0.y} C ${nerveC1.x},${nerveC1.y} ${nerveC2.x},${nerveC2.y} ${nerveP3.x},${nerveP3.y} L ${crossX},${crossY} L ${scnX},${scnY + 12}`}
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={0.55}
+            />
+            {pulseStarts.map((offset, idx) => {
+              const u = (((frame - eyesF) / travelPeriod + offset) % 1 + 1) % 1;
+              let px: number;
+              let py: number;
+              if (u < 0.74) {
+                const t = u / 0.74;
+                const mt = 1 - t;
+                px =
+                  mt * mt * mt * nerveP0.x +
+                  3 * mt * mt * t * nerveC1.x +
+                  3 * mt * t * t * nerveC2.x +
+                  t * t * t * nerveP3.x;
+                py =
+                  mt * mt * mt * nerveP0.y +
+                  3 * mt * mt * t * nerveC1.y +
+                  3 * mt * t * t * nerveC2.y +
+                  t * t * t * nerveP3.y;
+              } else if (u < 0.84) {
+                const seg = (u - 0.74) / 0.1;
+                px = lerp(nerveP3.x, crossX, seg);
+                py = lerp(nerveP3.y, crossY, seg);
+              } else {
+                const seg = (u - 0.84) / 0.16;
+                px = lerp(crossX, scnX, seg);
+                py = lerp(crossY, scnY + 12, seg);
+              }
+              return (
+                <g key={idx}>
+                  <circle cx={px} cy={py} r={14} fill={GOLD} opacity={0.34} />
+                  <circle cx={px} cy={py} r={7} fill="#FFF7DF" />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Move 2: Glowing TEAL illumination on paired SCN cluster + link down to daily wave */}
+        {scnGlow > 0.01 ? (
+          <g opacity={clamp(scnGlow)}>
+            <circle cx={scnX} cy={scnY} r={46 + scnPulse * 14} fill={TEAL} opacity={0.22} />
+            <circle cx={scnX} cy={scnY} r={28 + scnPulse * 6} fill={TEAL} opacity={0.32} />
+            {/* Link down from SCN to rolling Circadian alertness wave */}
+            <line
+              x1={scnX}
+              y1={linkTopY}
+              x2={scnX}
+              y2={curLinkY}
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeDasharray="11 9"
+              strokeLinecap="round"
+            />
+            {linkDrawT > 0.85 ? (
+              <polygon
+                points={`${scnX},${linkBottomY + 14} ${scnX - 11},${linkBottomY - 6} ${scnX + 11},${linkBottomY - 6}`}
+                fill={TEAL}
+              />
+            ) : null}
+            {/* Subtle traveling TEAL clock pulse along the downward link */}
+            {linkDrawT > 0.9 ? (
+              <circle
+                cx={scnX}
+                cy={lerp(linkTopY + 16, linkBottomY - 12, ((frame - keepsF) % 42) / 42)}
+                r={7}
+                fill={TEAL}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Move 3: Crisp TEAL leader line from SCN cluster out to the clear right margin */}
+        {scnLabelIn > 0.01 ? (
+          <g opacity={scnLabelIn}>
+            <line
+              x1={scnX + 44}
+              y1={scnY}
+              x2={1172}
+              y2={scnY}
+              stroke={TEAL}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <circle cx={scnX + 44} cy={scnY} r={6} fill={TEAL} />
+          </g>
+        ) : null}
+
+        {/* Compact lower rolling TEAL Circadian alertness wave well */}
+        <rect
+          x={lowerGeom.x - 24}
+          y={lowerGeom.plotTop - 12}
+          width={lowerGeom.width + 48}
+          height={lowerGeom.plotH + 24}
+          rx={18}
+          fill="#131A24"
+          stroke={scnGlow > 0.2 ? "rgba(46, 196, 182, 0.45)" : "rgba(148, 163, 184, 0.28)"}
+          strokeWidth={2.5}
+        />
+        <path
+          d={lowerWavePath}
+          fill="none"
+          stroke={TEAL}
+          strokeWidth={8}
+          strokeLinecap="round"
+        />
+      </svg>
+
+      {/* Move 3: Crisp TEAL "SCN" label in wide open right margin beside head */}
+      {scnLabelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1184,
+            top: scnY - 44,
+            opacity: scnLabelIn,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 16,
+            padding: "12px 34px",
+            fontSize: 56,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.1,
+            boxShadow:
+              scnPulse > 0.05
+                ? `0 0 ${Math.round(32 * scnPulse)}px ${TEAL}`
+                : "0 10px 26px rgba(0, 0, 0, 0.3)",
+            whiteSpace: "nowrap",
+          }}
+        >
+          SCN
+        </div>
+      ) : null}
+
+      {/* Clean label below the lower rolling wave */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: lowerGeom.x,
+          top: 966,
+          display: "flex",
+          alignItems: "center",
+          gap: 16,
+        }}
+      >
+        <div style={{ width: 46, height: 7, borderRadius: 4, backgroundColor: TEAL }} />
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Circadian alertness
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s04_late_evening_light (13.275 s)
+// "Watch what happens when bright light arrives late in the evening.
+//  That brightness signal tells the SCN that daytime is still going.
+//  Because of that signal, the clock can shift later."
+// =============================================================================
+const s04_late_evening_light: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const arrivesF = at("bright light arrives");
+  const signalF = at("That brightness signal");
+  const daytimeF = at("daytime is still going");
+  const becauseF = at("Because of that signal");
+  const shiftLaterF = at("shift later");
+
+  const xLate = uToX(MAIN_AXIS, U_LATE_EVENING);
+  const symbolY = 398;
+  const scnCx = 960;
+  const scnMidY = 123;
+  const scnLeftX = scnCx - 122;
+
+  // Move 1: Reveal identical WARM GOLD light-burst symbol at Late evening
+  const symbolIn = easeOutCubic(progress(frame, Math.max(0, arrivesF - 8), 12));
+  const symbolPulse = pulseWave(frame, arrivesF + 6, 26) + pulseWave(frame, signalF, 26) * 0.8;
+
+  // Move 2: WARM GOLD brightness pulse travels up to SCN + soft late-evening daytime tint
+  const pulsePathT = easeInOutCubic(progress(frame, signalF, 34));
+  const scnReceivePulse = pulseWave(frame, signalF + 24, 30);
+  const lateEveningTint =
+    fadeIn(frame, Math.max(0, daytimeF - 8), 16) * fadeOut(frame, shiftLaterF + 18, 16);
+
+  // Move 3: Slide active TEAL wave right (+0.095 cycle) + unnumbered CORAL "Later" arrow
+  const shiftT = easeInOutCubic(progress(frame, becauseF + 6, Math.max(24, shiftLaterF - becauseF + 4)));
+  const shiftU = 0.095 * shiftT;
+
+  const refPath = buildCircadianWavePath(MAIN_AXIS, 0);
+  const activePath = buildCircadianWavePath(MAIN_AXIS, shiftU);
+  const xTrough = uToX(MAIN_AXIS, U_TROUGH + shiftU);
+
+  // Signal pulse particle traveling along smooth arc from above "Late evening" into left side of SCN badge (clears Night & moon)
+  const arcStartY = 296;
+  const ctrlX = xLate;
+  const ctrlY = scnMidY;
+  const showTravelDot = frame >= signalF && frame <= signalF + 38;
+  const invT = 1 - pulsePathT;
+  const dotX = invT * invT * xLate + 2 * invT * pulsePathT * ctrlX + pulsePathT * pulsePathT * scnLeftX;
+  const dotY = invT * invT * arcStartY + 2 * invT * pulsePathT * ctrlY + pulsePathT * pulsePathT * scnMidY;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerTag text="Typical daytime schedule" side="left" top={58} />
+      <ScnTopBadge cx={scnCx} y={86} pulse={scnReceivePulse} />
+
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <DayNightStage
+          geom={MAIN_AXIS}
+          lateEveningDayTint={lateEveningTint}
+          maskPrefix="s04"
+        />
+
+        {/* Faint fixed reference wave */}
+        <path
+          d={refPath}
+          fill="none"
+          stroke={SLATE}
+          strokeWidth={4}
+          strokeDasharray="10 10"
+          opacity={lerp(0.26, 0.45, shiftT)}
+        />
+
+        {/* Active TEAL Circadian alertness wave */}
+        <path
+          d={activePath}
+          fill="none"
+          stroke={TEAL}
+          strokeWidth={9}
+          strokeLinecap="round"
+        />
+
+        {/* Low clock signal marker on active wave trough */}
+        <circle
+          cx={xTrough}
+          cy={MAIN_AXIS.yTrough}
+          r={9}
+          fill={STAGE_BG}
+          stroke={TEAL}
+          strokeWidth={4.5}
+        />
+        <text
+          x={xTrough}
+          y={MAIN_AXIS.yTrough + 58}
+          textAnchor="middle"
+          fill={WHITE}
+          fontSize={38}
+          fontWeight={FONT.weight.semibold}
+        >
+          Low clock signal
+        </text>
+
+        {/* Move 2: Signal path & pulse up to SCN badge (routed cleanly outside text & Night label) */}
+        {frame >= signalF ? (
+          <g opacity={fadeIn(frame, signalF, 10) * fadeOut(frame, shiftLaterF + 10, 14)}>
+            <path
+              d={`M ${xLate},${arcStartY} Q ${ctrlX},${ctrlY} ${scnLeftX},${scnMidY}`}
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={4.5}
+              strokeDasharray="10 9"
+              opacity={0.82}
+            />
+            {showTravelDot ? (
+              <>
+                <circle cx={dotX} cy={dotY} r={16} fill={GOLD} opacity={0.35} />
+                <circle cx={dotX} cy={dotY} r={8} fill="#FFF7DF" />
+              </>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Move 1: Identical bright radiating WARM GOLD light-burst symbol at Late evening */}
+        <BrightLightSymbol
+          cx={xLate}
+          cy={symbolY}
+          opacity={symbolIn}
+          pulse={clamp(symbolPulse)}
+        />
+        {symbolIn > 0.05 ? (
+          <text
+            x={xLate}
+            y={symbolY - 58}
+            textAnchor="middle"
+            fill={GOLD}
+            fontSize={38}
+            fontWeight={FONT.weight.bold}
+            opacity={symbolIn}
+          >
+            Late evening
+          </text>
+        ) : null}
+
+        {/* Move 3: Unnumbered WARM CORAL rightward "Later" arrow */}
+        <ShiftArrow
+          xStart={xLate + 44}
+          xEnd={xLate + 232}
+          y={530}
+          color={CORAL}
+          label="Later"
+          drawT={shiftT}
+        />
+      </svg>
+
+      {/* Clean wave legend below chart well */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: MAIN_AXIS.x,
+          top: 874,
+          display: "flex",
+          alignItems: "center",
+          gap: 16,
+        }}
+      >
+        <div style={{ width: 48, height: 8, borderRadius: 4, backgroundColor: TEAL }} />
+        <div
+          style={{
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Circadian alertness
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_early_morning_light (13.875 s)
+// "Now move that exact same bright light to the early morning.
+//  The same light reaches the eyes at a different time.
+//  Because that light arrives early in the morning, the clock can shift earlier instead."
+// =============================================================================
+const s05_early_morning_light: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const moveF = at("move that exact same");
+  const morningF = at("early morning");
+  const reachesF = at("reaches the eyes");
+  const arrivesF = at("arrives early");
+  const earlierF = at("shift earlier instead");
+
+  const xLate = uToX(MAIN_AXIS, U_LATE_EVENING);
+  const xMorning = uToX(MAIN_AXIS, U_EARLY_MORNING);
+  const symbolY = 398;
+  const scnCx = 960;
+  const scnMidY = 123;
+  const scnRightX = scnCx + 122;
+
+  // Move 1: Slide EXACT SAME bright-light symbol smoothly from Late evening -> Early morning
+  const slideT = easeInOutCubic(progress(frame, moveF, Math.max(24, morningF - moveF + 8)));
+  const curSymbolX = lerp(xLate, xMorning, slideT);
+  const morningLabelIn = fadeIn(frame, Math.max(0, morningF - 6), 10);
+
+  // Move 2: Pulse identical symbol at Early morning + send WARM GOLD cue up to SCN (clears text & Night)
+  const cuePulse = pulseWave(frame, reachesF - 4, 28);
+  const pulsePathT = easeInOutCubic(progress(frame, reachesF, 32));
+  const scnReceivePulse = pulseWave(frame, reachesF + 22, 28);
+  const arcStartY = 296;
+  const ctrlX = xMorning;
+  const ctrlY = scnMidY;
+  const showTravelDot = frame >= reachesF && frame <= reachesF + 36;
+  const invT = 1 - pulsePathT;
+  const dotX = invT * invT * xMorning + 2 * invT * pulsePathT * ctrlX + pulsePathT * pulsePathT * scnRightX;
+  const dotY = invT * invT * arcStartY + 2 * invT * pulsePathT * ctrlY + pulsePathT * pulsePathT * scnMidY;
+
+  // Move 3: Slide active TEAL wave smoothly LEFT (-0.095 cycle) + unnumbered SOFT LAVENDER "Earlier" arrow
+  const shiftT = easeInOutCubic(progress(frame, arrivesF, Math.max(24, earlierF - arrivesF + 10)));
+  const shiftU = -0.095 * shiftT;
+
+  const refPath = buildCircadianWavePath(MAIN_AXIS, 0);
+  const activePath = buildCircadianWavePath(MAIN_AXIS, shiftU);
+  const xTrough = uToX(MAIN_AXIS, U_TROUGH + shiftU);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerTag text="Typical daytime schedule" side="left" top={58} />
+      <ScnTopBadge cx={scnCx} y={86} pulse={scnReceivePulse} />
+
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <DayNightStage geom={MAIN_AXIS} maskPrefix="s05" />
+
+        {/* Faint fixed reference wave */}
+        <path
+          d={refPath}
+          fill="none"
+          stroke={SLATE}
+          strokeWidth={4}
+          strokeDasharray="10 10"
+          opacity={lerp(0.28, 0.45, shiftT)}
+        />
+
+        {/* Active TEAL Circadian alertness wave */}
+        <path
+          d={activePath}
+          fill="none"
+          stroke={TEAL}
+          strokeWidth={9}
+          strokeLinecap="round"
+        />
+
+        {/* Low clock signal trough marker */}
+        <circle
+          cx={xTrough}
+          cy={MAIN_AXIS.yTrough}
+          r={9}
+          fill={STAGE_BG}
+          stroke={TEAL}
+          strokeWidth={4.5}
+        />
+        <text
+          x={xTrough}
+          y={MAIN_AXIS.yTrough + 58}
+          textAnchor="middle"
+          fill={WHITE}
+          fontSize={38}
+          fontWeight={FONT.weight.semibold}
+        >
+          Low clock signal
+        </text>
+
+        {/* Subtle motion trail during slide from Late evening -> Early morning */}
+        {slideT > 0.04 && slideT < 0.96 ? (
+          <line
+            x1={xLate + 34}
+            y1={symbolY}
+            x2={curSymbolX - 34}
+            y2={symbolY}
+            stroke={GOLD}
+            strokeWidth={3.5}
+            strokeDasharray="10 10"
+            opacity={0.45}
+          />
+        ) : null}
+
+        {/* Move 2: Signal path & pulse from Early morning up to SCN (routed cleanly outside text & Night) */}
+        {frame >= reachesF ? (
+          <g opacity={fadeIn(frame, reachesF, 10) * fadeOut(frame, earlierF + 4, 12)}>
+            <path
+              d={`M ${xMorning},${arcStartY} Q ${ctrlX},${ctrlY} ${scnRightX},${scnMidY}`}
+              fill="none"
+              stroke={GOLD}
+              strokeWidth={4.5}
+              strokeDasharray="10 9"
+              opacity={0.82}
+            />
+            {showTravelDot ? (
+              <>
+                <circle cx={dotX} cy={dotY} r={16} fill={GOLD} opacity={0.35} />
+                <circle cx={dotX} cy={dotY} r={8} fill="#FFF7DF" />
+              </>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Identical bright radiating WARM GOLD symbol sliding cleanly to Early morning */}
+        <BrightLightSymbol cx={curSymbolX} cy={symbolY} pulse={cuePulse} />
+
+        {/* Late evening label (fades out cleanly as bright-light symbol slides to Early morning) */}
+        {1 - slideT * 1.4 > 0.02 ? (
+          <text
+            x={xLate}
+            y={symbolY - 58}
+            textAnchor="middle"
+            fill={GOLD}
+            fontSize={38}
+            fontWeight={FONT.weight.bold}
+            opacity={clamp(1 - slideT * 1.4)}
+          >
+            Late evening
+          </text>
+        ) : null}
+
+        {/* Early morning label */}
+        {morningLabelIn > 0.05 ? (
+          <text
+            x={xMorning}
+            y={symbolY - 58}
+            textAnchor="middle"
+            fill={GOLD}
+            fontSize={38}
+            fontWeight={FONT.weight.bold}
+            opacity={morningLabelIn}
+          >
+            Early morning
+          </text>
+        ) : null}
+
+        {/* Move 3: Unnumbered SOFT LAVENDER leftward "Earlier" arrow seated cleanly in open space clear of wave & light-burst */}
+        <ShiftArrow
+          xStart={1092}
+          xEnd={902}
+          y={508}
+          color={LAVENDER}
+          label="Earlier"
+          drawT={shiftT}
+        />
+      </svg>
+
+      {/* Clean wave legend below chart well */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: MAIN_AXIS.x,
+          top: 874,
+          display: "flex",
+          alignItems: "center",
+          gap: 16,
+        }}
+      >
+        <div style={{ width: 48, height: 8, borderRadius: 4, backgroundColor: TEAL }} />
+        <div
+          style={{
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Circadian alertness
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Bedroom + Routine Cues + Choice Pills Geometry (s06 -> s07 -> s08)
+// =============================================================================
+const CLERK_BEDROOM_FRAME = {
+  x: 776,
+  y: 62,
+  width: 1048,
+  height: 676,
+};
+
+const PREDICT_PILLS = [
+  { label: "Shift earlier", x: 180 },
+  { label: "Shift later", x: 720 },
+  { label: "Stay where it is", x: 1260 },
+] as const;
+
+const PREDICT_PILL_W = 480;
+const PREDICT_PILL_H = 92;
+const PREDICT_PILL_Y = 782;
+
+/** Framed bedroom illustration of hs_clerk (Pose B), cropping the unused flat left slate so she fills the right two-thirds. */
+const ClerkBedroomPanel: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: CLERK_BEDROOM_FRAME.x,
+        top: CLERK_BEDROOM_FRAME.y,
+        width: CLERK_BEDROOM_FRAME.width,
+        height: CLERK_BEDROOM_FRAME.height,
+        borderRadius: 22,
+        border: "2.5px solid rgba(127, 179, 213, 0.30)",
+        overflow: "hidden",
+        opacity,
+        boxShadow: "0 14px 36px rgba(0, 0, 0, 0.34)",
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Crop right 1290px (x=630..1920) of 1920x1080 clerk_asleep.png cleanly into 1048x676 */}
+      <img
+        src={mediaSrc("clerk_asleep.png")}
+        alt="Store clerk asleep in dim bedroom"
+        style={{
+          position: "absolute",
+          left: -512,
+          top: -86,
+          width: 1560,
+          height: 878,
+          objectFit: "cover",
+          pointerEvents: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_clerk_predict_setup (20.300 s)
+// "Now look back at the store clerk. Her late evenings are bright under store lights.
+//  In the morning, she sleeps late in a dim bedroom.
+//  If this keeps up, what would you expect her body clock to do?
+//  Would it shift earlier, shift later, or stay where it is? Pick one."
+// =============================================================================
+const s06_clerk_predict_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const eveningF = at("late evenings are bright");
+  const morningF = at("In the morning");
+  const keepsUpF = at("If this keeps up");
+  const earlierF = at("shift earlier");
+  const laterF = at("shift later");
+  const stayF = at("stay where it is");
+
+  const eveningIn = fadeIn(frame, Math.max(0, eveningF - 6), 12);
+  const morningIn = fadeIn(frame, Math.max(0, morningF - 4), 12);
+  const routineHighlight = pulseWave(frame, keepsUpF + 6, 36);
+  const routineFrameIn = fadeIn(frame, keepsUpF, 14);
+
+  const pillEnters = [earlierF - 4, laterF - 4, stayF - 4];
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ClerkBedroomPanel />
+      <CornerTag text="Example" side="right" top={84} insetX={118} pill />
+
+      {/* Subtle shared routine frame highlighting both badges together on "If this keeps up" */}
+      {routineFrameIn > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 80,
+            top: 210,
+            width: 676,
+            height: 374,
+            borderRadius: 28,
+            border: `3px solid rgba(248, 250, 252, ${0.32 + 0.45 * routineHighlight})`,
+            opacity: routineFrameIn,
+            pointerEvents: "none",
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+
+      {/* Left routine cue: Late evening (bright store lights) */}
+      <RoutineCueCard
+        kind="evening"
+        x={96}
+        y={226}
+        width={310}
+        height={342}
+        opacity={eveningIn}
+        highlight={routineHighlight}
+      />
+
+      {/* Right routine cue: Early morning (dim closed bedroom blinds) */}
+      <RoutineCueCard
+        kind="morning"
+        x={430}
+        y={226}
+        width={310}
+        height={342}
+        opacity={morningIn}
+        highlight={routineHighlight}
+      />
+
+      {/* Three identically styled unmarked CRISP WHITE choice pills along lower dark-slate band */}
+      {PREDICT_PILLS.map((pill, idx) => {
+        const t = fadeIn(frame, Math.max(0, pillEnters[idx]), 10);
+        if (t <= 0.005) return null;
+        return (
+          <div
+            key={pill.label}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: pill.x,
+              top: PREDICT_PILL_Y,
+              width: PREDICT_PILL_W,
+              height: PREDICT_PILL_H,
+              opacity: t,
+              transform: `translateY(${lerp(10, 0, easeOutCubic(t))}px)`,
+              backgroundColor: CARD_BG,
+              border: `3.5px solid ${WHITE}`,
+              borderRadius: 999,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            {pill.label}
+          </div>
+        );
+      })}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_predict_hold (5.000 s silent — WITH visible unnumbered countdown ring)
+// =============================================================================
+const s07_predict_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <ClerkBedroomPanel />
+      <CornerTag text="Example" side="right" top={84} insetX={118} pill />
+
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 80,
+          top: 210,
+          width: 676,
+          height: 374,
+          borderRadius: 28,
+          border: "3px solid rgba(248, 250, 252, 0.34)",
+          pointerEvents: "none",
+          boxSizing: "border-box",
+        }}
+      />
+
+      <RoutineCueCard kind="evening" x={96} y={226} width={310} height={342} />
+      <RoutineCueCard kind="morning" x={430} y={226} width={310} height={342} />
+
+      {PREDICT_PILLS.map((pill) => (
+        <div
+          key={pill.label}
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: pill.x,
+            top: PREDICT_PILL_Y,
+            width: PREDICT_PILL_W,
+            height: PREDICT_PILL_H,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${WHITE}`,
+            borderRadius: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            boxSizing: "border-box",
+          }}
+        >
+          {pill.label}
+        </div>
+      ))}
+
+      {/* Smooth unnumbered 5.0-second crisp white countdown ring centered beneath the three pills */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={906}
+        y={904}
+        size={108}
+        strokeWidth={7}
+        color={WHITE}
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_clerk_reveal (20.825 s)
+// "If you picked shift later, her clock could shift later.
+//  Her evenings are bright under store lights, and her mornings are dim.
+//  If you picked stay where it is, those bright late evenings can push her clock later instead.
+//  And if you picked shift earlier, her dim mornings give little bright light to pull her clock earlier."
+// =============================================================================
+const s08_clerk_reveal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const eveningsF = at("Her evenings are bright");
+  const morningsDimF = at("mornings are dim");
+  const brightLateF = at("bright late evenings");
+  const laterInsteadF = at("later instead");
+  const shiftEarlierF = at("picked shift earlier");
+  const dimMorningsF = at("dim mornings");
+
+  // Move 1 (0 .. eveningsF): highlight ONLY "Shift later" in TEAL + "Most likely later", fade out other pills
+  const otherPillsFade = fadeOut(frame, 8, 12);
+  const qualifierIn = fadeIn(frame, 4, 10);
+
+  // Move 2 (eveningsF .. brightLateF): transition cleanly to top-band routine cues + fixed day-night axis below
+  const stage1Out = fadeOut(frame, Math.max(0, eveningsF - 4), 12);
+  const stage2In = fadeIn(frame, eveningsF + 6, 14);
+
+  // Move 3 (brightLateF .. laterInsteadF): activate identical WARM GOLD light-burst at Late evening + slide TEAL wave right
+  const eveningBurstIn = fadeIn(frame, Math.max(0, brightLateF - 4), 12);
+  const shiftT = easeInOutCubic(
+    progress(frame, brightLateF + 6, Math.max(24, laterInsteadF - brightLateF + 10))
+  );
+  const shiftU = 0.095 * shiftT;
+
+  // Move 4 (shiftEarlierF .. end): softly spotlight dim Early morning cue + dim Early morning axis slot (NO burst, NO leftward arrow)
+  const dimSpotT = easeInOutCubic(progress(frame, Math.max(0, shiftEarlierF + 4), 16));
+  const morningPulse = pulseWave(frame, dimMorningsF, 30);
+
+  const xLate = uToX(COMPACT_TOP_AXIS, U_LATE_EVENING);
+  const xMorning = uToX(COMPACT_TOP_AXIS, U_EARLY_MORNING);
+  const symbolY = 408;
+
+  const refPath = buildCircadianWavePath(COMPACT_TOP_AXIS, 0);
+  const activePath = buildCircadianWavePath(COMPACT_TOP_AXIS, shiftU);
+  const xTrough = uToX(COMPACT_TOP_AXIS, U_TROUGH + shiftU);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Move 1: Highlight Shift later in TEAL over the bedroom & routine setup */}
+      {stage1Out > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: stage1Out }}>
+          <ClerkBedroomPanel />
+          <RoutineCueCard kind="evening" x={96} y={226} width={310} height={342} />
+          <RoutineCueCard kind="morning" x={430} y={226} width={310} height={342} />
+
+          {PREDICT_PILLS.map((pill, idx) => {
+            const isLater = idx === 1;
+            const op = isLater ? 1 : otherPillsFade;
+            if (op <= 0.005) return null;
+            return (
+              <div
+                key={pill.label}
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: pill.x,
+                  top: PREDICT_PILL_Y,
+                  width: PREDICT_PILL_W,
+                  height: PREDICT_PILL_H,
+                  opacity: op,
+                  backgroundColor: isLater ? "rgba(46, 196, 182, 0.22)" : CARD_BG,
+                  border: `4px solid ${isLater ? TEAL : WHITE}`,
+                  borderRadius: 999,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: isLater ? TEAL : WHITE,
+                  boxShadow: isLater ? "0 0 28px rgba(46, 196, 182, 0.34)" : undefined,
+                  boxSizing: "border-box",
+                }}
+              >
+                {pill.label}
+              </div>
+            );
+          })}
+
+          {qualifierIn > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 660,
+                top: 902,
+                width: 600,
+                opacity: qualifierIn,
+                textAlign: "center",
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.15,
+              }}
+            >
+              Most likely later
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Moves 2-4: Top-band routine cues aligned above fixed day-night axis */}
+      {stage2In > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: stage2In }}>
+          {/* Compact top-band routine cues aligned over Late evening (x=696) & Early morning (x=1247) */}
+          <RoutineCueCard
+            kind="evening"
+            layout="horizontal"
+            x={xLate - 220}
+            y={74}
+            width={440}
+            height={128}
+            highlight={clamp(pulseWave(frame, eveningsF + 10, 28) + pulseWave(frame, brightLateF, 30))}
+            dimmed={dimSpotT * 0.4}
+          />
+          <RoutineCueCard
+            kind="morning"
+            layout="horizontal"
+            x={xMorning - 220}
+            y={74}
+            width={440}
+            height={128}
+            highlight={clamp(pulseWave(frame, morningsDimF, 26) + dimSpotT * 0.85 + morningPulse * 0.4)}
+          />
+
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {/* Subtle connector tick from evening cue down to Late evening slot */}
+            <line
+              x1={xLate}
+              y1={204}
+              x2={xLate}
+              y2={COMPACT_TOP_AXIS.skyTop - 4}
+              stroke={GOLD}
+              strokeWidth={3.5}
+              strokeDasharray="6 6"
+              opacity={0.75 * (1 - dimSpotT * 0.35)}
+            />
+            {/* Subtle connector tick from morning cue down to Early morning slot */}
+            <line
+              x1={xMorning}
+              y1={204}
+              x2={xMorning}
+              y2={COMPACT_TOP_AXIS.skyTop - 4}
+              stroke={SKY_BLUE}
+              strokeWidth={3.5}
+              strokeDasharray="6 6"
+              opacity={0.55 + dimSpotT * 0.45}
+            />
+
+            <DayNightStage
+              geom={COMPACT_TOP_AXIS}
+              dimMorningHighlight={dimSpotT}
+              maskPrefix="s08"
+            />
+
+            {/* Faint fixed reference wave */}
+            <path
+              d={refPath}
+              fill="none"
+              stroke={SLATE}
+              strokeWidth={4}
+              strokeDasharray="10 10"
+              opacity={lerp(0.32, 0.46, shiftT)}
+            />
+
+            {/* Active TEAL wave ("Possible shift") */}
+            <path
+              d={activePath}
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={9}
+              strokeLinecap="round"
+            />
+
+            {/* Low clock signal marker */}
+            <circle
+              cx={xTrough}
+              cy={COMPACT_TOP_AXIS.yTrough}
+              r={9}
+              fill={STAGE_BG}
+              stroke={TEAL}
+              strokeWidth={4.5}
+            />
+            <text
+              x={xTrough}
+              y={COMPACT_TOP_AXIS.yTrough + 54}
+              textAnchor="middle"
+              fill={WHITE}
+              fontSize={38}
+              fontWeight={FONT.weight.semibold}
+            >
+              Low clock signal
+            </text>
+
+            {/* Move 3: Identical radiating WARM GOLD bright-light symbol at Late evening */}
+            <BrightLightSymbol
+              cx={xLate}
+              cy={symbolY}
+              opacity={eveningBurstIn}
+              pulse={pulseWave(frame, brightLateF + 4, 28)}
+            />
+
+            {/* Move 3: Unnumbered WARM CORAL rightward "Later" arrow */}
+            <ShiftArrow
+              xStart={xLate + 28}
+              xEnd={xLate + 210}
+              y={558}
+              color={CORAL}
+              label="Later"
+              drawT={shiftT}
+            />
+
+            {/* Move 4: Quiet SOFT SKY BLUE "Dim" label in the spotlighted Early morning slot (zero bright light, zero leftward arrow) */}
+            {dimSpotT > 0.05 ? (
+              <text
+                x={xMorning}
+                y={symbolY + 12}
+                textAnchor="middle"
+                fill={SKY_BLUE}
+                fontSize={38}
+                fontWeight={FONT.weight.bold}
+                opacity={dimSpotT}
+              >
+                Dim
+              </text>
+            ) : null}
+          </svg>
+
+          {/* Clean wave legend below chart well */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: COMPACT_TOP_AXIS.x,
+              top: 888,
+              display: "flex",
+              alignItems: "center",
+              gap: 36,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+              <div style={{ width: 46, height: 8, borderRadius: 4, backgroundColor: TEAL }} />
+              <div
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {shiftT > 0.25 ? "Possible shift" : "Circadian alertness"}
+              </div>
+            </div>
+            {shiftT > 0.25 ? (
+              <div style={{ display: "flex", alignItems: "center", gap: 14, opacity: clamp((shiftT - 0.25) / 0.4) }}>
+                <div
+                  style={{
+                    width: 44,
+                    height: 0,
+                    borderTop: `4px dashed ${SLATE}`,
+                  }}
+                />
+                <div
+                  style={{
+                    fontSize: 38,
+                    fontWeight: FONT.weight.medium,
+                    color: SLATE,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Circadian alertness
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Persistent CRISP WHITE "Example" corner tag visible throughout s08 */}
+      <CornerTag
+        text="Example"
+        side="right"
+        top={stage2In > 0.5 ? 58 : 84}
+        insetX={stage2In > 0.5 ? FRAME.safeMarginX : 118}
+        pill
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_later_sleepiness_alertness (11.675 s)
+// "What does a later clock do to her day?
+//  If her clock shifts later, her sleepiest hours tend to arrive later.
+//  Her most alert hours tend to move later, too."
+// =============================================================================
+const s09_later_sleepiness_alertness: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sleepiestF = at("sleepiest hours");
+  const alertF = at("most alert hours");
+
+  const shiftU = 0.095;
+  const refPath = buildCircadianWavePath(MAIN_AXIS, 0);
+  const shiftedPath = buildCircadianWavePath(MAIN_AXIS, shiftU);
+
+  // Move 1: Brighten shifted "Low clock signal" trough + WARM CORAL shift indicator from reference trough
+  const troughT = easeOutCubic(progress(frame, Math.max(0, sleepiestF - 8), 20));
+  const troughPulse = pulseWave(frame, sleepiestF, 30);
+
+  // Move 2: Brighten shifted high "Circadian alertness" peak + matching WARM CORAL shift indicator
+  const peakT = easeOutCubic(progress(frame, Math.max(0, alertF - 8), 20));
+  const peakPulse = pulseWave(frame, alertF, 30);
+
+  const refTroughX = uToX(MAIN_AXIS, U_TROUGH);
+  const shiftedTroughX = uToX(MAIN_AXIS, U_TROUGH + shiftU);
+
+  const refPeak1X = uToX(MAIN_AXIS, U_PEAK1);
+  const shiftedPeak1X = uToX(MAIN_AXIS, U_PEAK1 + shiftU);
+
+  const refPeak2X = uToX(MAIN_AXIS, U_PEAK2);
+  const shiftedPeak2X = uToX(MAIN_AXIS, U_PEAK2 + shiftU);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerTag text="Example" side="right" top={58} pill />
+
+      {/* Legend cleanly in top-left */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: MAIN_AXIS.x,
+          top: 72,
+          display: "flex",
+          alignItems: "center",
+          gap: 38,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <div style={{ width: 46, height: 8, borderRadius: 4, backgroundColor: TEAL }} />
+          <div style={{ fontSize: 40, fontWeight: FONT.weight.bold, color: TEAL, whiteSpace: "nowrap" }}>
+            Possible shift
+          </div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <div style={{ width: 44, height: 0, borderTop: `4px dashed ${SLATE}` }} />
+          <div style={{ fontSize: 38, fontWeight: FONT.weight.medium, color: SLATE, whiteSpace: "nowrap" }}>
+            Circadian alertness
+          </div>
+        </div>
+      </div>
+
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <DayNightStage geom={MAIN_AXIS} maskPrefix="s09" />
+
+        {/* Faint fixed reference wave */}
+        <path
+          d={refPath}
+          fill="none"
+          stroke={SLATE}
+          strokeWidth={4}
+          strokeDasharray="10 10"
+          opacity={0.44}
+        />
+
+        {/* Clerk's rightward-shifted TEAL wave */}
+        <path
+          d={shiftedPath}
+          fill="none"
+          stroke={TEAL}
+          strokeWidth={9}
+          strokeLinecap="round"
+        />
+
+        {/* Move 1: Reference trough -> Shifted "Low clock signal" trough */}
+        {troughT > 0.01 ? (
+          <g opacity={troughT}>
+            <circle cx={refTroughX} cy={MAIN_AXIS.yTrough} r={9} fill={SLATE} opacity={0.75} />
+            <circle
+              cx={shiftedTroughX}
+              cy={MAIN_AXIS.yTrough}
+              r={24 + troughPulse * 14}
+              fill={TEAL}
+              opacity={0.28 + troughPulse * 0.2}
+            />
+            <circle
+              cx={shiftedTroughX}
+              cy={MAIN_AXIS.yTrough}
+              r={12}
+              fill={WHITE}
+              stroke={TEAL}
+              strokeWidth={5}
+            />
+            <ShiftArrow
+              xStart={refTroughX + 14}
+              xEnd={shiftedTroughX - 18}
+              y={MAIN_AXIS.yTrough}
+              color={CORAL}
+              label="Later"
+              labelOffsetY={-24}
+              drawT={troughT}
+            />
+          </g>
+        ) : null}
+
+        {/* Low clock signal trough label */}
+        <text
+          x={shiftedTroughX}
+          y={MAIN_AXIS.yTrough + 60}
+          textAnchor="middle"
+          fill={troughT > 0.3 ? WHITE : SLATE}
+          fontSize={38}
+          fontWeight={FONT.weight.bold}
+        >
+          Low clock signal
+        </text>
+
+        {/* Move 2: Reference high peak -> Shifted high "Circadian alertness" peak (Peak 1 + Peak 2) */}
+        {peakT > 0.01 ? (
+          <g opacity={peakT}>
+            {/* Peak 1 shift indicator */}
+            <circle cx={refPeak1X} cy={MAIN_AXIS.yPeak} r={9} fill={SLATE} opacity={0.75} />
+            <circle
+              cx={shiftedPeak1X}
+              cy={MAIN_AXIS.yPeak}
+              r={24 + peakPulse * 14}
+              fill={TEAL}
+              opacity={0.28 + peakPulse * 0.2}
+            />
+            <circle
+              cx={shiftedPeak1X}
+              cy={MAIN_AXIS.yPeak}
+              r={12}
+              fill={WHITE}
+              stroke={TEAL}
+              strokeWidth={5}
+            />
+            <ShiftArrow
+              xStart={refPeak1X + 14}
+              xEnd={shiftedPeak1X - 18}
+              y={MAIN_AXIS.yPeak}
+              color={CORAL}
+              label="Later"
+              labelOffsetY={-24}
+              drawT={peakT}
+            />
+
+            {/* Peak 2 matching dot + clean arrow (no redundant text label to keep <= 6 elements) */}
+            <circle cx={refPeak2X} cy={MAIN_AXIS.yPeak} r={9} fill={SLATE} opacity={0.75} />
+            <circle
+              cx={shiftedPeak2X}
+              cy={MAIN_AXIS.yPeak}
+              r={22 + peakPulse * 12}
+              fill={TEAL}
+              opacity={0.26 + peakPulse * 0.18}
+            />
+            <circle
+              cx={shiftedPeak2X}
+              cy={MAIN_AXIS.yPeak}
+              r={12}
+              fill={WHITE}
+              stroke={TEAL}
+              strokeWidth={5}
+            />
+            <ShiftArrow
+              xStart={refPeak2X + 14}
+              xEnd={shiftedPeak2X - 18}
+              y={MAIN_AXIS.yPeak}
+              color={CORAL}
+              label="Later"
+              labelOffsetY={-24}
+              drawT={peakT}
+            />
+          </g>
+        ) : null}
+
+        {/* Alert peak label seated cleanly in open dark space inside the left shifted peak arch (clear of both curves) */}
+        {peakT > 0.1 ? (
+          <g opacity={peakT}>
+            <rect
+              x={368}
+              y={524}
+              width={196}
+              height={46}
+              rx={10}
+              fill="#131A24"
+              fillOpacity={0.86}
+            />
+            <text
+              x={466}
+              y={559}
+              textAnchor="middle"
+              fill={TEAL}
+              fontSize={38}
+              fontWeight={FONT.weight.bold}
+            >
+              Most alert
+            </text>
+          </g>
+        ) : null}
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_close_answer (12.250 s)
+// "So does the hour of light matter? Yes, the hour of light matters.
+//  The same bright light can move the brain's clock later in late evening
+//  and earlier in early morning."
+// =============================================================================
+const s10_close_answer: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yesF = at("Yes");
+  const laterF = at("later in late evening");
+  const earlierF = at("earlier in early morning");
+
+  const xLate = uToX(MAIN_AXIS, U_LATE_EVENING);
+  const xMorning = uToX(MAIN_AXIS, U_EARLY_MORNING);
+  const symbolY = 398;
+
+  // Move 1: Place identical bright-light symbol at BOTH Late evening and Early morning
+  const burstsIn = easeOutCubic(progress(frame, Math.max(0, yesF - 14), 16));
+
+  // Move 2: Pulse Late evening + extend CORAL "Later" arrow, then pulse Early morning + extend CYAN "Earlier" arrow
+  const latePulse = pulseWave(frame, Math.max(0, laterF - 4), 28);
+  const laterArrowT = easeOutCubic(progress(frame, Math.max(0, laterF - 6), 18));
+
+  const morningPulse = pulseWave(frame, Math.max(0, earlierF - 4), 28);
+  const earlierArrowT = easeOutCubic(progress(frame, Math.max(0, earlierF - 6), 18));
+
+  const wavePath = buildCircadianWavePath(MAIN_AXIS, 0);
+  const xTrough = uToX(MAIN_AXIS, U_TROUGH);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <CornerTag text="Typical daytime schedule" side="left" top={58} />
+
+      <svg
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <DayNightStage geom={MAIN_AXIS} maskPrefix="s10" />
+
+        {/* Shared TEAL Circadian alertness reference wave */}
+        <path
+          d={wavePath}
+          fill="none"
+          stroke={TEAL}
+          strokeWidth={9}
+          strokeLinecap="round"
+        />
+
+        {/* Low clock signal marker */}
+        <circle
+          cx={xTrough}
+          cy={MAIN_AXIS.yTrough}
+          r={9}
+          fill={STAGE_BG}
+          stroke={TEAL}
+          strokeWidth={4.5}
+        />
+        <text
+          x={xTrough}
+          y={MAIN_AXIS.yTrough + 58}
+          textAnchor="middle"
+          fill={WHITE}
+          fontSize={38}
+          fontWeight={FONT.weight.semibold}
+        >
+          Low clock signal
+        </text>
+
+        {/* Identical bright radiating WARM GOLD symbol at BOTH Late evening and Early morning */}
+        <BrightLightSymbol
+          cx={xLate}
+          cy={symbolY}
+          opacity={burstsIn}
+          pulse={latePulse}
+        />
+        <BrightLightSymbol
+          cx={xMorning}
+          cy={symbolY}
+          opacity={burstsIn}
+          pulse={morningPulse}
+        />
+
+        {burstsIn > 0.05 ? (
+          <>
+            <text
+              x={xLate}
+              y={symbolY - 58}
+              textAnchor="middle"
+              fill={GOLD}
+              fontSize={38}
+              fontWeight={FONT.weight.bold}
+              opacity={burstsIn}
+            >
+              Late evening
+            </text>
+            <text
+              x={xMorning}
+              y={symbolY - 58}
+              textAnchor="middle"
+              fill={GOLD}
+              fontSize={38}
+              fontWeight={FONT.weight.bold}
+              opacity={burstsIn}
+            >
+              Early morning
+            </text>
+          </>
+        ) : null}
+
+        {/* Opposite unnumbered arrows: rightward CORAL "Later" & leftward SOFT LAVENDER "Earlier" */}
+        <ShiftArrow
+          xStart={xLate + 28}
+          xEnd={xLate + 208}
+          y={546}
+          color={CORAL}
+          label="Later"
+          drawT={laterArrowT}
+        />
+        <ShiftArrow
+          xStart={xMorning - 28}
+          xEnd={xMorning - 208}
+          y={546}
+          color={LAVENDER}
+          label="Earlier"
+          drawT={earlierArrowT}
+        />
+      </svg>
+
+      {/* Clean wave legend below chart well */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: MAIN_AXIS.x,
+          top: 874,
+          display: "flex",
+          alignItems: "center",
+          gap: 16,
+        }}
+      >
+        <div style={{ width: 48, height: 8, borderRadius: 4, backgroundColor: TEAL }} />
+        <div
+          style={{
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Circadian alertness
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_end_card (9.000 s silent — NO countdown ring)
+// 0..3.0 s: take-home line large & centered alone.
+// 3.0..9.0 s: thin divider + compact 4-rung level strip from ladder.json
+// with High school highlighted in TEAL + "this level" tag, Graduate "(proposed)",
+// bottom margin clear for engine's STEMhop stemhop.com footer.
+// =============================================================================
+const s11_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        accentHex={TEAL}
+        dividerHex={TEAL}
+        headlineFontSize={48}
+        headlineMaxWidth={1460}
+        initialHeadlineY={390}
+        stripTop={236}
+        hereFontSize={38}
+        otherFontSize={36}
+        rowPadding="15px 28px 15px 34px"
+        rowGap={14}
+        hereBadge={true}
+        colonBeforeBadge={true}
+        showLines={true}
+        revealStripAtFrame={90}
+        liftBeforeReveal={true}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_clerk_question_topic,
+  s02_rhythm_dim_daylight,
+  s03_eye_to_scn,
+  s04_late_evening_light,
+  s05_early_morning_light,
+  s06_clerk_predict_setup,
+  s07_predict_hold,
+  s08_clerk_reveal,
+  s09_later_sleepiness_alertness,
+  s10_close_answer,
+  s11_end_card,
+};

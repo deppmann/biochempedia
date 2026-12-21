@@ -1,0 +1,3342 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Shared Color Roles (consistent across all 15 scenes of bs-g72)
+// =============================================================================
+const STAGE_BG = "#29303C";
+const PANEL_BG = "rgba(31, 37, 48, 0.94)";
+const PURPLE = COLORS.accents.purple; // #A78BFA — proprioception (limb-position & leg signals)
+const PURPLE_TINT = "rgba(167, 139, 250, 0.18)";
+const AMBER = "#F2B84B"; // vestibular system (inner-ear canals, gravity organs, head-motion)
+const AMBER_TINT = "rgba(242, 184, 75, 0.18)";
+const LIGHT_BLUE = "#60B6F5"; // sight (dims to DIM_GRAY when eyes close)
+const LIGHT_BLUE_TINT = "rgba(96, 182, 245, 0.18)";
+const TEAL = COLORS.accents.teal; // #2EC4B6 — foot pressure (under the soles)
+const TEAL_TINT = "rgba(46, 196, 182, 0.18)";
+const WHITE = COLORS.ink; // #F5F7FA — brain icon, labels, neutral pills, countdown rings
+const MUTED = COLORS.inkMuted; // #C5CEDB
+const DIM_GRAY = "#7D889B"; // dimmed sight & unlit neutral lanes
+
+/** Soft horizontal edge feather so translated dark-slate PNGs merge seamlessly onto #29303C. */
+const SLATE_ART_MASK: React.CSSProperties = {
+  WebkitMaskImage:
+    "linear-gradient(to right, transparent 0%, #000 6%, #000 92%, transparent 100%), linear-gradient(to bottom, transparent 0%, #000 4%, #000 96%, transparent 100%)",
+  WebkitMaskComposite: "source-in",
+  maskImage:
+    "linear-gradient(to right, transparent 0%, #000 6%, #000 92%, transparent 100%), linear-gradient(to bottom, transparent 0%, #000 4%, #000 96%, transparent 100%)",
+  maskComposite: "intersect",
+};
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 36): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/** Evaluates a point on a cubic Bezier curve at parameter t in [0, 1]. */
+function cubicPoint(
+  p0: [number, number],
+  p1: [number, number],
+  p2: [number, number],
+  p3: [number, number],
+  t: number
+): [number, number] {
+  const u = 1 - t;
+  const x =
+    u * u * u * p0[0] +
+    3 * u * u * t * p1[0] +
+    3 * u * t * t * p2[0] +
+    t * t * t * p3[0];
+  const y =
+    u * u * u * p0[1] +
+    3 * u * u * t * p1[1] +
+    3 * u * t * t * p2[1] +
+    t * t * t * p3[1];
+  return [x, y];
+}
+
+// =============================================================================
+// Reusable Schematic UI Primitives
+// =============================================================================
+
+/** Crisp bottom-right "Schematic" tag (always >= 38px, within 5% safe margins). */
+const SchematicTag: React.FC<{ opacity?: number; y?: number }> = ({
+  opacity = 1,
+  y = 972,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        right: FRAME.safeMarginX,
+        top: y,
+        opacity: opacity * 0.78,
+        fontSize: FONT.size.label,
+        fontWeight: FONT.weight.medium,
+        color: MUTED,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Schematic
+    </div>
+  );
+};
+
+/** High-contrast pill label (<= 5 words, >= 38px). */
+const LabelPill: React.FC<{
+  text: string;
+  subtext?: string;
+  x?: number;
+  right?: number;
+  y: number;
+  width?: number;
+  borderColor?: string;
+  textColor?: string;
+  subtextColor?: string;
+  bgTint?: string;
+  fontSize?: number;
+  enterAtFrame?: number;
+  animateEnter?: boolean;
+  opacity?: number;
+  glow?: number;
+}> = ({
+  text,
+  subtext,
+  x,
+  right,
+  y,
+  width,
+  borderColor = WHITE,
+  textColor = WHITE,
+  subtextColor = MUTED,
+  bgTint = "rgba(245, 247, 250, 0.08)",
+  fontSize = 42,
+  enterAtFrame = 0,
+  animateEnter = true,
+  opacity = 1,
+  glow = 0,
+}) => {
+  const { frame } = useScene();
+  const t = animateEnter ? fadeIn(frame, enterAtFrame, 10) : 1;
+  const eff = t * opacity;
+  if (eff <= 0.005) return null;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right,
+        top: y,
+        width,
+        opacity: eff,
+        transform: animateEnter
+          ? `translateY(${lerp(10, 0, easeOutCubic(t))}px)`
+          : undefined,
+        backgroundColor: COLORS.bgDeep,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${borderColor}`,
+        borderRadius: 18,
+        padding: subtext ? "16px 28px" : "14px 28px",
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(30 * glow)}px ${borderColor}, 0 8px 24px rgba(0, 0, 0, 0.3)`
+            : "0 8px 24px rgba(0, 0, 0, 0.3)",
+        textAlign: "center",
+        boxSizing: "border-box",
+      }}
+    >
+      <div
+        style={{
+          fontSize,
+          fontWeight: FONT.weight.bold,
+          color: textColor,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {text}
+      </div>
+      {subtext ? (
+        <div
+          style={{
+            marginTop: 6,
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.medium,
+            color: subtextColor,
+            lineHeight: 1.2,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {subtext}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Clean, recognizable WHITE schematic brain icon (vector SVG, side/front iconic profile).
+ * Centered at (cx, cy) inside an SVG overlay.
+ */
+const BrainGlyph: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  glowColor?: string;
+  glowStrength?: number;
+  opacity?: number;
+}> = ({ cx, cy, scale = 1, glowColor = WHITE, glowStrength = 0, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <g transform={`translate(${cx}, ${cy}) scale(${scale})`} opacity={opacity}>
+      {glowStrength > 0.02 ? (
+        <circle
+          cx={0}
+          cy={0}
+          r={86 + glowStrength * 14}
+          fill={glowColor}
+          fillOpacity={0.14 * glowStrength}
+        />
+      ) : null}
+      {/* Outer badge halo */}
+      <circle
+        cx={0}
+        cy={0}
+        r={76}
+        fill="#1E2530"
+        stroke={glowStrength > 0.05 ? glowColor : "rgba(245, 247, 250, 0.42)"}
+        strokeWidth={glowStrength > 0.05 ? 4 : 3}
+      />
+      {/* Left & right brain hemispheres (clean schematic silhouette) */}
+      <g transform="translate(0, -4)" fill="none" stroke={WHITE} strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round">
+        {/* Left hemisphere */}
+        <path
+          d="M -4 -44 C -24 -46, -42 -32, -44 -12 C -54 -4, -54 16, -42 26 C -38 40, -18 44, -4 38 Z"
+          fill="rgba(245, 247, 250, 0.14)"
+        />
+        {/* Right hemisphere */}
+        <path
+          d="M 4 -44 C 24 -46, 42 -32, 44 -12 C 54 -4, 54 16, 42 26 C 38 40, 18 44, 4 38 Z"
+          fill="rgba(245, 247, 250, 0.14)"
+        />
+        {/* Subtle cortical folds */}
+        <path d="M -30 -18 C -20 -16, -16 -6, -24 2" strokeWidth={3.4} />
+        <path d="M -34 12 C -24 14, -18 22, -22 30" strokeWidth={3.4} />
+        <path d="M 30 -18 C 20 -16, 16 -6, 24 2" strokeWidth={3.4} />
+        <path d="M 34 12 C 24 14, 18 22, 22 30" strokeWidth={3.4} />
+        {/* Brainstem */}
+        <path d="M -10 40 L -8 54 C -4 58, 4 58, 8 54 L 10 40" strokeWidth={4} />
+      </g>
+    </g>
+  );
+};
+
+/** Animated glowing signal curve with traveling pulse beads along a cubic Bezier path. */
+const SignalRibbon: React.FC<{
+  p0: [number, number];
+  p1: [number, number];
+  p2: [number, number];
+  p3: [number, number];
+  color: string;
+  drawProgress: number; // 0..1
+  pulseSpeed?: number; // cycles per second
+  beadCount?: number;
+  strokeWidth?: number;
+  opacity?: number;
+  highlight?: number; // 0..1 extra glow
+  frame: number;
+  fps: number;
+  anchorDot?: boolean;
+}> = ({
+  p0,
+  p1,
+  p2,
+  p3,
+  color,
+  drawProgress,
+  pulseSpeed = 0.55,
+  beadCount = 3,
+  strokeWidth = 7,
+  opacity = 1,
+  highlight = 0,
+  frame,
+  fps,
+  anchorDot = true,
+}) => {
+  if (drawProgress <= 0.005 || opacity <= 0.005) return null;
+  const d = `M ${p0[0]} ${p0[1]} C ${p1[0]} ${p1[1]}, ${p2[0]} ${p2[1]}, ${p3[0]} ${p3[1]}`;
+  const approxLen =
+    Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) +
+    Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) +
+    Math.hypot(p3[0] - p2[0], p3[1] - p2[1]);
+  const dashOffset = approxLen * (1 - drawProgress);
+  const phase = (frame / fps) * pulseSpeed;
+
+  const beads: [number, number, number][] = [];
+  if (drawProgress > 0.35 && beadCount > 0) {
+    for (let i = 0; i < beadCount; i++) {
+      const t = (phase + i / beadCount) % 1;
+      if (t <= drawProgress) {
+        const [bx, by] = cubicPoint(p0, p1, p2, p3, t);
+        const edgeFade = Math.min(1, t * 6, (1 - t) * 6);
+        beads.push([bx, by, edgeFade]);
+      }
+    }
+  }
+
+  return (
+    <g opacity={opacity}>
+      {/* Soft outer glow */}
+      <path
+        d={d}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth + 10 + highlight * 8}
+        strokeOpacity={0.22 + highlight * 0.22}
+        strokeLinecap="round"
+        strokeDasharray={approxLen}
+        strokeDashoffset={dashOffset}
+      />
+      {/* Crisp core line */}
+      <path
+        d={d}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth + highlight * 2}
+        strokeLinecap="round"
+        strokeDasharray={approxLen}
+        strokeDashoffset={dashOffset}
+      />
+      {/* Anchor dot at origin */}
+      {anchorDot ? (
+        <>
+          <circle cx={p0[0]} cy={p0[1]} r={12 + highlight * 4} fill={color} fillOpacity={0.28} />
+          <circle cx={p0[0]} cy={p0[1]} r={6.5} fill={WHITE} stroke={color} strokeWidth={3} />
+        </>
+      ) : null}
+      {/* Traveling glowing signal beads */}
+      {beads.map(([bx, by, fade], idx) => (
+        <g key={idx} opacity={fade}>
+          <circle cx={bx} cy={by} r={11 + highlight * 3} fill={color} fillOpacity={0.45} />
+          <circle cx={bx} cy={by} r={5.5 + highlight * 1.5} fill={WHITE} />
+        </g>
+      ))}
+    </g>
+  );
+};
+
+/** Clean white eye icon (closed or open). Centered at (cx, cy) inside SVG. */
+const EyeGlyph: React.FC<{
+  cx: number;
+  cy: number;
+  open: boolean;
+  scale?: number;
+  color?: string;
+  opacity?: number;
+}> = ({ cx, cy, open, scale = 1, color = WHITE, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <g transform={`translate(${cx}, ${cy}) scale(${scale})`} opacity={opacity}>
+      {open ? (
+        <g fill="none" stroke={color} strokeWidth={5.5} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M -56 0 C -34 -34, 34 -34, 56 0 C 34 34, -34 34, -56 0 Z" fill="rgba(245, 247, 250, 0.08)" />
+          <circle cx={0} cy={0} r={18} strokeWidth={5} />
+          <circle cx={0} cy={0} r={7.5} fill={color} stroke="none" />
+        </g>
+      ) : (
+        <g fill="none" stroke={color} strokeWidth={5.5} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M -54 -4 C -30 24, 30 24, 54 -4" />
+          <line x1={-34} y1={13} x2={-42} y2={28} strokeWidth={4.5} />
+          <line x1={-12} y1={18} x2={-15} y2={35} strokeWidth={4.5} />
+          <line x1={12} y1={18} x2={15} y2={35} strokeWidth={4.5} />
+          <line x1={34} y1={13} x2={42} y2={28} strokeWidth={4.5} />
+        </g>
+      )}
+    </g>
+  );
+};
+
+/**
+ * Clean schematic side-view arm icon (NO face, NO drawn person).
+ * Upper arm vertical from shoulder (elbowX, elbowY - upperLen) down to elbow (elbowX, elbowY).
+ * Forearm extends from elbow at `angleDeg` measured from downward-vertical (0° = straight down,
+ * 90° = crisp horizontal right-angle L shape, 115° = wider/open, 65° = tighter).
+ *Wait: let's define angleDeg cleanly as the interior elbow angle:
+ * 180° = arm straight down, 90° = crisp right-angle L shape pointing right,
+ * 118° = wider angle (forearm angled downward-right), 64° = tighter angle (forearm angled upward-right).
+ */
+const SchematicArmSvg: React.FC<{
+  elbowX: number;
+  elbowY: number;
+  upperLen?: number;
+  foreLen?: number;
+  angleDeg: number; // 90 = right-angle L shape
+  showRightAngle?: number; // 0..1
+  strokeColor?: string;
+  fillColor?: string;
+  showCutawayMuscles?: boolean;
+  muscleHighlight?: number; // 0..1
+  opacity?: number;
+  ghostWiderOpacity?: number;
+  ghostTighterOpacity?: number;
+}> = ({
+  elbowX,
+  elbowY,
+  upperLen = 320,
+  foreLen = 340,
+  angleDeg,
+  showRightAngle = 0,
+  strokeColor = WHITE,
+  fillColor = "rgba(245, 247, 250, 0.10)",
+  showCutawayMuscles = false,
+  muscleHighlight = 0,
+  opacity = 1,
+  ghostWiderOpacity = 0,
+  ghostTighterOpacity = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const shoulderX = elbowX;
+  const shoulderY = elbowY - upperLen;
+
+  // Interior angle: 90° -> horizontal right (0 rad from +X), 180° -> straight down (+90° from +X)
+  const foreRad = ((angleDeg - 90) * Math.PI) / 180;
+  const wristX = elbowX + Math.cos(foreRad) * foreLen;
+  const wristY = elbowY + Math.sin(foreRad) * foreLen;
+
+  // Hand tip extends further along forearm direction
+  const handLen = 78;
+  const handX = wristX + Math.cos(foreRad) * handLen;
+  const handY = wristY + Math.sin(foreRad) * handLen;
+
+  // Helper to render a ghost forearm outline at another angle
+  const renderGhostForearm = (gAngleDeg: number, gOp: number) => {
+    if (gOp <= 0.005) return null;
+    const rad = ((gAngleDeg - 90) * Math.PI) / 180;
+    const deg = gAngleDeg - 90;
+    return (
+      <g
+        transform={`translate(${elbowX}, ${elbowY}) rotate(${deg})`}
+        opacity={gOp}
+      >
+        <rect
+          x={-16}
+          y={-32}
+          width={foreLen + 74}
+          height={64}
+          rx={32}
+          fill="rgba(167, 139, 250, 0.08)"
+          stroke={PURPLE}
+          strokeWidth={3.5}
+          strokeDasharray="12 10"
+        />
+        {/* Subtle angle ray */}
+        <line
+          x1={0}
+          y1={0}
+          x2={foreLen + 30}
+          y2={0}
+          stroke={PURPLE}
+          strokeWidth={2.5}
+          strokeOpacity={0.55}
+          strokeDasharray="8 8"
+        />
+        {/* Tiny endpoint dot */}
+        <circle cx={Math.cos(0) * (foreLen + 52)} cy={Math.sin(0) * 0} r={5} fill={PURPLE} />
+        <title>{rad}</title>
+      </g>
+    );
+  };
+
+  // Muscle geometry for s04 cutaway animation:
+  // As angleDeg decreases from 140° -> 90° (elbow bending), flexT goes 0 -> 1.
+  // Front muscle (right side of humerus, biceps) SHORTENS and BULGES as flexT rises!
+  // Back muscle (left side of humerus, triceps) LENGTHENS and THINS as flexT rises!
+  const flexT = Math.max(0, Math.min(1, (140 - angleDeg) / 50));
+
+  // Front biceps belly (on +X side of humerus)
+  const frontTopY = shoulderY + lerp(36, 62, flexT);
+  const frontBotY = elbowY - lerp(34, 68, flexT);
+  const frontMidY = (frontTopY + frontBotY) / 2;
+  const frontBulge = lerp(24, 52, flexT); // visibly bulges outward!
+
+  // Back triceps belly (on -X side of humerus)
+  const backTopY = shoulderY + lerp(66, 36, flexT);
+  const backBotY = elbowY - lerp(66, 34, flexT);
+  const backMidY = (backTopY + backBotY) / 2;
+  const backWidth = lerp(42, 24, flexT); // visibly thins & stretches!
+
+  const foreRotDeg = angleDeg - 90;
+
+  return (
+    <g opacity={opacity}>
+      {/* Ghosted wider / tighter forearm outlines (s03) */}
+      {renderGhostForearm(118, ghostWiderOpacity)}
+      {renderGhostForearm(62, ghostTighterOpacity)}
+
+      {/* Outer upper-arm capsule silhouette */}
+      <rect
+        x={shoulderX - (showCutawayMuscles ? 68 : 42)}
+        y={shoulderY - 40}
+        width={showCutawayMuscles ? 136 : 84}
+        height={upperLen + 80}
+        rx={showCutawayMuscles ? 66 : 42}
+        fill={showCutawayMuscles ? "rgba(229, 185, 152, 0.20)" : fillColor}
+        stroke={showCutawayMuscles ? "rgba(232, 188, 155, 0.72)" : strokeColor}
+        strokeWidth={showCutawayMuscles ? 4 : 5}
+      />
+
+      {/* Rotating forearm + stylized smooth hand silhouette */}
+      <g transform={`translate(${elbowX}, ${elbowY}) rotate(${foreRotDeg})`}>
+        <rect
+          x={-38}
+          y={-36}
+          width={foreLen + 38}
+          height={72}
+          rx={36}
+          fill={showCutawayMuscles ? "rgba(229, 185, 152, 0.20)" : fillColor}
+          stroke={showCutawayMuscles ? "rgba(232, 188, 155, 0.72)" : strokeColor}
+          strokeWidth={showCutawayMuscles ? 4 : 5}
+        />
+        {/* Clean rounded hand paddle (schematic, no creepy detail) */}
+        <path
+          d={`M ${foreLen - 8} -28 L ${foreLen + 56} -24 C ${foreLen + 82} -22, ${foreLen + 84} 22, ${foreLen + 56} 26 L ${foreLen - 8} 28 Z`}
+          fill={showCutawayMuscles ? "rgba(229, 185, 152, 0.24)" : fillColor}
+          stroke={showCutawayMuscles ? "rgba(232, 188, 155, 0.72)" : strokeColor}
+          strokeWidth={showCutawayMuscles ? 3.5 : 4.5}
+        />
+        {/* Subtle thumb contour */}
+        <path
+          d={`M ${foreLen + 6} -28 C ${foreLen + 18} -44, ${foreLen + 44} -44, ${foreLen + 48} -24`}
+          fill="none"
+          stroke={showCutawayMuscles ? "rgba(232, 188, 155, 0.72)" : strokeColor}
+          strokeWidth={showCutawayMuscles ? 3.5 : 4.5}
+          strokeLinecap="round"
+        />
+
+        {/* Internal schematic forearm bone */}
+        {showCutawayMuscles ? (
+          <line
+            x1={8}
+            y1={0}
+            x2={foreLen - 14}
+            y2={0}
+            stroke="#EDE2C8"
+            strokeWidth={18}
+            strokeLinecap="round"
+          />
+        ) : null}
+      </g>
+
+      {/* Internal humerus & animated shortening/lengthening muscles (s04 beat 1) */}
+      {showCutawayMuscles ? (
+        <g>
+          {/* Humerus bone */}
+          <line
+            x1={shoulderX}
+            y1={shoulderY + 4}
+            x2={elbowX}
+            y2={elbowY - 4}
+            stroke="#EDE2C8"
+            strokeWidth={22}
+            strokeLinecap="round"
+          />
+          <circle cx={shoulderX} cy={shoulderY + 2} r={20} fill="#EDE2C8" />
+
+          {/* Front upper-arm muscle (biceps): SHORTENS & BULGES */}
+          {/* Top & bottom pale tendons */}
+          <line
+            x1={shoulderX + 14}
+            y1={shoulderY + 8}
+            x2={shoulderX + 26}
+            y2={frontTopY + 12}
+            stroke="#E7DFD1"
+            strokeWidth={8}
+            strokeLinecap="round"
+          />
+          <line
+            x1={shoulderX + 26}
+            y1={frontBotY - 10}
+            x2={elbowX + Math.cos(foreRad) * 58}
+            y2={elbowY + Math.sin(foreRad) * 58}
+            stroke="#E7DFD1"
+            strokeWidth={9}
+            strokeLinecap="round"
+          />
+          <path
+            d={`M ${shoulderX + 16} ${frontTopY}
+                C ${shoulderX + 18 + frontBulge} ${frontTopY + (frontBotY - frontTopY) * 0.25},
+                  ${shoulderX + 18 + frontBulge} ${frontBotY - (frontBotY - frontTopY) * 0.25},
+                  ${shoulderX + 16} ${frontBotY}
+                C ${shoulderX + 10} ${frontMidY + 35},
+                  ${shoulderX + 10} ${frontMidY - 35},
+                  ${shoulderX + 16} ${frontTopY} Z`}
+            fill="#D4745E"
+            stroke={muscleHighlight > 0.05 ? "#F8B4A0" : "#9E4736"}
+            strokeWidth={3.5}
+          />
+
+          {/* Back upper-arm muscle (triceps): LENGTHENS & THINS */}
+          <line
+            x1={shoulderX - 16}
+            y1={shoulderY + 10}
+            x2={shoulderX - 24}
+            y2={backTopY + 10}
+            stroke="#E7DFD1"
+            strokeWidth={7}
+            strokeLinecap="round"
+          />
+          <line
+            x1={shoulderX - 24}
+            y1={backBotY - 8}
+            x2={elbowX - 12}
+            y2={elbowY + 14}
+            stroke="#E7DFD1"
+            strokeWidth={8}
+            strokeLinecap="round"
+          />
+          <path
+            d={`M ${shoulderX - 16} ${backTopY}
+                C ${shoulderX - 16 - backWidth} ${backTopY + (backBotY - backTopY) * 0.25},
+                  ${shoulderX - 16 - backWidth} ${backBotY - (backBotY - backTopY) * 0.25},
+                  ${shoulderX - 16} ${backBotY}
+                C ${shoulderX - 10} ${backMidY + 35},
+                  ${shoulderX - 10} ${backMidY - 35},
+                  ${shoulderX - 16} ${backTopY} Z`}
+            fill="#C66B58"
+            stroke={muscleHighlight > 0.05 ? "#F8B4A0" : "#9E4736"}
+            strokeWidth={3.5}
+          />
+        </g>
+      ) : null}
+
+      {/* Shoulder & elbow pivot joints */}
+      {!showCutawayMuscles ? (
+        <>
+          <line
+            x1={shoulderX}
+            y1={shoulderY + 10}
+            x2={elbowX}
+            y2={elbowY}
+            stroke={strokeColor}
+            strokeWidth={4}
+            strokeOpacity={0.35}
+            strokeDasharray="10 10"
+          />
+          <line
+            x1={elbowX}
+            y1={elbowY}
+            x2={wristX}
+            y2={wristY}
+            stroke={strokeColor}
+            strokeWidth={4}
+            strokeOpacity={0.35}
+            strokeDasharray="10 10"
+          />
+          <circle cx={shoulderX} cy={shoulderY + 4} r={12} fill={strokeColor} fillOpacity={0.5} />
+        </>
+      ) : null}
+      <circle
+        cx={elbowX}
+        cy={elbowY}
+        r={showCutawayMuscles ? 20 : 14}
+        fill={showCutawayMuscles ? "#EDE2C8" : STAGE_BG}
+        stroke={showCutawayMuscles ? "#9E8F72" : strokeColor}
+        strokeWidth={4.5}
+      />
+
+      {/* Crisp right-angle square indicator inside the elbow bend on "Look at this L shape" */}
+      {showRightAngle > 0.01 ? (
+        <path
+          d={`M ${elbowX + 54} ${elbowY - 106} L ${elbowX + 108} ${elbowY - 106} L ${elbowX + 108} ${elbowY - 52}`}
+          fill="none"
+          stroke={PURPLE}
+          strokeWidth={5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={showRightAngle}
+        />
+      ) : null}
+
+      {/* Unused vars guard */}
+      <g opacity={0}>
+        <circle cx={handX} cy={handY} r={1} />
+      </g>
+    </g>
+  );
+};
+
+// =============================================================================
+// Shared Mat Student Stage (s09a, s09b, s10, s11, s12)
+// Closer mat framing (scale 1.24 anchored so eyes behind glasses are clear while
+// feet remain planted on the flat blue mat and the right 45% stays open).
+// Rigid-body side-to-side sway pivots ONLY the student figure around her planted
+// feet (608, 842) over the steady empty gym backdrop and blue mat.
+// =============================================================================
+const POSE_B_CLIP_PATH =
+  "M 574 262 L 592 262 L 598 270 L 626 270 L 628 274 L 644 282 L 652 300 L 656 302 L 658 316 L 652 320 L 658 324 L 658 332 L 652 342 L 652 352 L 646 364 L 632 378 L 628 380 L 628 382 L 656 394 L 668 406 L 692 490 L 696 492 L 708 520 L 720 534 L 720 548 L 726 554 L 726 562 L 738 572 L 742 580 L 744 602 L 740 606 L 734 606 L 732 610 L 726 610 L 722 604 L 718 604 L 714 598 L 716 586 L 706 578 L 696 562 L 688 560 L 680 552 L 678 544 L 670 540 L 670 620 L 662 688 L 664 696 L 660 698 L 660 744 L 656 748 L 660 772 L 652 776 L 650 788 L 652 794 L 664 804 L 664 808 L 696 828 L 696 836 L 686 844 L 664 846 L 640 836 L 618 834 L 612 828 L 616 800 L 620 796 L 620 780 L 610 766 L 612 742 L 608 740 L 610 732 L 606 730 L 606 714 L 610 712 L 610 676 L 606 670 L 600 700 L 596 706 L 598 712 L 592 728 L 592 742 L 588 748 L 588 774 L 580 780 L 574 796 L 578 822 L 586 836 L 588 850 L 580 858 L 562 860 L 548 858 L 538 844 L 538 826 L 542 808 L 546 804 L 546 788 L 538 778 L 540 746 L 536 744 L 536 738 L 544 706 L 542 686 L 546 682 L 544 596 L 550 566 L 546 534 L 552 522 L 552 512 L 536 536 L 534 552 L 518 568 L 508 604 L 502 612 L 492 606 L 492 620 L 488 624 L 480 624 L 472 608 L 472 590 L 484 572 L 482 564 L 488 556 L 486 542 L 498 520 L 500 506 L 516 472 L 524 438 L 538 404 L 548 394 L 572 382 L 584 380 L 586 376 L 586 362 L 578 368 L 576 362 L 582 356 L 566 342 L 564 326 L 560 324 L 562 310 L 552 304 L 554 280 Z";
+
+const MAT_FRAME_STYLE: React.CSSProperties = {
+  position: "absolute",
+  inset: 0,
+  transform: "scale(1.24)",
+  transformOrigin: "620px 920px",
+};
+
+const MatStudentStage: React.FC<{
+  /** 0 = Pose C (eyes open, steady); 1 = Pose B (eyes closed, arms slightly out). */
+  poseBMix: number;
+  /** 0 = steady upright; 1 = gentle ~1.9° rigid-body side-to-side sway around planted feet. */
+  swayAmplitude?: number;
+  clipId: string;
+}> = ({ poseBMix, swayAmplitude = 0, clipId }) => {
+  const { globalFrame, fps, mediaSrc } = useScene();
+  const clampedMix = Math.max(0, Math.min(1, poseBMix));
+  const swayDeg =
+    swayAmplitude > 0.002
+      ? Math.sin((globalFrame / fps) * 2.0) * 1.9 * swayAmplitude
+      : 0;
+
+  return (
+    <div data-background="true" style={MAT_FRAME_STYLE}>
+      {/* Steady gym backdrop & flat blue mat (never moves or sways) */}
+      <img
+        src={mediaSrc("gym_setting_empty.png")}
+        alt=""
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: FRAME.width,
+          height: FRAME.height,
+          objectFit: "cover",
+        }}
+      />
+
+      {/* Pose C (eyes clearly open, steady) cross-fade layer */}
+      {clampedMix < 0.995 ? (
+        <img
+          src={mediaSrc("gym_mat_pose_c_eyes_open.png")}
+          alt=""
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: FRAME.width,
+            height: FRAME.height,
+            objectFit: "cover",
+            opacity: 1 - clampedMix,
+          }}
+        />
+      ) : null}
+
+      {/* Pose B (eyes clearly closed): steady full image when not swaying, or clipped rigid-body figure swaying over steady mat */}
+      {clampedMix > 0.005 ? (
+        Math.abs(swayDeg) < 0.004 ? (
+          <img
+            src={mediaSrc("gym_mat_pose_b_eyes_closed.png")}
+            alt=""
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: FRAME.width,
+              height: FRAME.height,
+              objectFit: "cover",
+              opacity: clampedMix,
+            }}
+          />
+        ) : (
+          <svg
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <clipPath id={clipId}>
+                <path d={POSE_B_CLIP_PATH} />
+              </clipPath>
+            </defs>
+            {/* Subtle steady contact shadows under planted sneakers on the blue mat */}
+            <g opacity={clampedMix * 0.24}>
+              <ellipse cx={564} cy={854} rx={30} ry={8} fill="#14294A" />
+              <ellipse cx={656} cy={840} rx={42} ry={9} fill="#14294A" />
+            </g>
+            {/* Rigid-body student silhouette pivoting gently from planted feet (608, 842) */}
+            <g
+              transform={`rotate(${swayDeg.toFixed(3)}, 608, 842)`}
+              opacity={clampedMix}
+            >
+              <image
+                href={mediaSrc("gym_mat_pose_b_eyes_closed.png")}
+                x={0}
+                y={0}
+                width={FRAME.width}
+                height={FRAME.height}
+                clipPath={`url(#${clipId})`}
+                preserveAspectRatio="none"
+              />
+            </g>
+          </svg>
+        )
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Right-Side Schematic Balance Panel (used across s09a, s09b, s10, s11, s12)
+// =============================================================================
+interface BalancePanelProps {
+  sightState: "lit" | "dimmed";
+  sightTransition?: number; // 0 = lit, 1 = dimmed (for smooth s09a dim or s12 brighten)
+  /** Show the 3 other sensor lanes (false = completely offscreen during s09a..s10). */
+  showOtherLanes?: boolean;
+  /** 0..1 smooth expansion of panel height when other lanes enter at start of s11. */
+  panelExpand?: number;
+  vestibActive?: number; // 0..1
+  propActive?: number; // 0..1
+  pressureActive?: number; // 0..1
+  vestibLabelOpacity?: number; // 0..1 (labels appear only when spoken)
+  propLabelOpacity?: number; // 0..1
+  pressureLabelOpacity?: number; // 0..1
+  vestibHighlight?: number; // 0..1
+  propHighlight?: number; // 0..1
+  pressureHighlight?: number; // 0..1
+  sightHighlight?: number; // 0..1
+  swayAmplitude?: number; // 0 = steady, 1 = gentle slow sway
+  showSwayIndicator?: number; // 0..1
+  brainGlow?: number; // 0..1
+}
+
+const PANEL_X = 1046;
+const PANEL_Y = 142;
+const PANEL_W = 778;
+const PANEL_H_COMPACT = 428;
+const PANEL_H_FULL = 746;
+
+// Anchor coordinates for the 4 lanes inside the BalancePanel (in 1920x1080 stage coordinates)
+const LANE_Y = {
+  sight: 422,
+  vestib: 526,
+  prop: 630,
+  pressure: 734,
+} as const;
+
+const BRAIN_PANEL_CX = PANEL_X + PANEL_W / 2; // 1435
+const BRAIN_PANEL_CY = 258;
+
+const BalancePanel: React.FC<BalancePanelProps> = ({
+  sightState,
+  sightTransition,
+  showOtherLanes = false,
+  panelExpand,
+  vestibActive = 0,
+  propActive = 0,
+  pressureActive = 0,
+  vestibLabelOpacity = 1,
+  propLabelOpacity = 1,
+  pressureLabelOpacity = 1,
+  vestibHighlight = 0,
+  propHighlight = 0,
+  pressureHighlight = 0,
+  sightHighlight = 0,
+  swayAmplitude = 0,
+  showSwayIndicator = 0,
+  brainGlow = 0,
+}) => {
+  const { globalFrame, fps } = useScene();
+
+  const expandT = panelExpand !== undefined ? panelExpand : showOtherLanes ? 1 : 0;
+  const panelH = lerp(PANEL_H_COMPACT, PANEL_H_FULL, expandT);
+
+  // Compute sight brightness (1 = bright LIGHT_BLUE, 0 = dimmed GRAY)
+  const sightBright =
+    sightTransition !== undefined
+      ? 1 - sightTransition
+      : sightState === "lit"
+      ? 1
+      : 0;
+
+  const sightBorder = sightBright > 0.5 ? LIGHT_BLUE : DIM_GRAY;
+  const sightText = sightBright > 0.5 ? WHITE : "#A3AEBE";
+  const sightBg =
+    sightBright > 0.5
+      ? `rgba(96, 182, 245, ${0.14 + sightHighlight * 0.16})`
+      : "rgba(125, 136, 155, 0.12)";
+
+  // Gentle sway dot oscillation along schematic arc (exact phase sync with student body sway!)
+  const swayAngle = Math.sin((globalFrame / fps) * 2.0) * 26 * swayAmplitude; // degrees
+  const swayRad = (swayAngle * Math.PI) / 180;
+  const arcCx = PANEL_X + 136;
+  const arcCy = 310;
+  const arcR = 72;
+  const dotX = arcCx + Math.sin(swayRad) * arcR;
+  const dotY = arcCy - Math.cos(swayRad) * arcR;
+
+  const renderLane = (
+    y: number,
+    active: number,
+    labelOpacity: number,
+    highlight: number,
+    color: string,
+    tint: string,
+    label: string,
+    alwaysLabeled = false,
+    customBorder?: string,
+    customBg?: string,
+    customText?: string,
+    showClosedSlash = false
+  ) => {
+    if (!alwaysLabeled && active <= 0.01) return null;
+    const isLit = active > 0.05;
+    const borderCol = customBorder ?? color;
+    const bgCol = customBg ?? tint;
+
+    return (
+      <div
+        style={{
+          position: "absolute",
+          left: PANEL_X + 44,
+          top: y - 40,
+          width: PANEL_W - 88,
+          height: 80,
+          opacity: alwaysLabeled ? 1 : active,
+          borderRadius: 16,
+          backgroundColor: COLORS.bgDeep,
+          backgroundImage: `linear-gradient(0deg, ${bgCol}, ${bgCol})`,
+          border: `3px solid ${borderCol}`,
+          boxShadow:
+            highlight > 0.04
+              ? `0 0 ${Math.round(28 * highlight)}px ${color}`
+              : undefined,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "0 28px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
+          {/* Status dot */}
+          <div
+            style={{
+              width: 22,
+              height: 22,
+              borderRadius: 11,
+              backgroundColor: customBorder ?? color,
+              boxShadow: isLit ? `0 0 12px ${color}` : undefined,
+              flexShrink: 0,
+            }}
+          />
+          {alwaysLabeled || labelOpacity > 0.01 ? (
+            <div
+              style={{
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: customText ?? WHITE,
+                opacity: alwaysLabeled ? 1 : labelOpacity,
+                lineHeight: 1.15,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {label}
+            </div>
+          ) : null}
+        </div>
+        {showClosedSlash ? (
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: "#9AA5B7",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Eyes closed
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
+  return (
+    <>
+      {/* Main dark-slate schematic card backdrop */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: PANEL_X,
+          top: PANEL_Y,
+          width: PANEL_W,
+          height: panelH,
+          backgroundColor: PANEL_BG,
+          border: "2.5px solid rgba(245, 247, 250, 0.18)",
+          borderRadius: 26,
+          boxShadow: "0 18px 48px rgba(0, 0, 0, 0.34)",
+          boxSizing: "border-box",
+        }}
+      />
+
+      {/* SVG inside panel: Brain icon + internal upward signal connectors + schematic sway arc */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Subtle upward connector lines from lane cluster to Brain */}
+        {sightBright > 0.15 ? (
+          <line
+            x1={showOtherLanes ? BRAIN_PANEL_CX - 36 : BRAIN_PANEL_CX}
+            y1={LANE_Y.sight - 40}
+            x2={showOtherLanes ? BRAIN_PANEL_CX - 36 : BRAIN_PANEL_CX}
+            y2={BRAIN_PANEL_CY + 74}
+            stroke={LIGHT_BLUE}
+            strokeWidth={5 + sightHighlight * 2}
+            strokeOpacity={0.8 * sightBright}
+            strokeLinecap="round"
+          />
+        ) : null}
+        {showOtherLanes && vestibActive > 0.05 ? (
+          <line
+            x1={BRAIN_PANEL_CX - 12}
+            y1={LANE_Y.sight - 40}
+            x2={BRAIN_PANEL_CX - 12}
+            y2={BRAIN_PANEL_CY + 76}
+            stroke={AMBER}
+            strokeWidth={5 + vestibHighlight * 2}
+            strokeOpacity={0.85 * vestibActive}
+            strokeLinecap="round"
+          />
+        ) : null}
+        {showOtherLanes && propActive > 0.05 ? (
+          <line
+            x1={BRAIN_PANEL_CX + 12}
+            y1={LANE_Y.sight - 40}
+            x2={BRAIN_PANEL_CX + 12}
+            y2={BRAIN_PANEL_CY + 76}
+            stroke={PURPLE}
+            strokeWidth={5 + propHighlight * 2}
+            strokeOpacity={0.85 * propActive}
+            strokeLinecap="round"
+          />
+        ) : null}
+        {showOtherLanes && pressureActive > 0.05 ? (
+          <line
+            x1={BRAIN_PANEL_CX + 36}
+            y1={LANE_Y.sight - 40}
+            x2={BRAIN_PANEL_CX + 36}
+            y2={BRAIN_PANEL_CY + 74}
+            stroke={TEAL}
+            strokeWidth={5 + pressureHighlight * 2}
+            strokeOpacity={0.85 * pressureActive}
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        {/* WHITE brain icon — always strictly neutral WHITE (never teal) */}
+        <BrainGlyph
+          cx={BRAIN_PANEL_CX}
+          cy={BRAIN_PANEL_CY}
+          scale={0.95}
+          glowColor={WHITE}
+          glowStrength={brainGlow}
+        />
+
+        {/* Schematic slow-sway gauge at upper-left of panel — strictly neutral WHITE when steady */}
+        {showSwayIndicator > 0.01 ? (
+          <g opacity={showSwayIndicator}>
+            <path
+              d={`M ${arcCx - 50} ${arcCy - 52} A ${arcR} ${arcR} 0 0 1 ${arcCx + 50} ${arcCy - 52}`}
+              fill="none"
+              stroke="rgba(245, 247, 250, 0.35)"
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <line
+              x1={arcCx}
+              y1={arcCy - arcR - 12}
+              x2={arcCx}
+              y2={arcCy - arcR + 10}
+              stroke={swayAmplitude < 0.08 ? WHITE : "rgba(245, 247, 250, 0.45)"}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={arcCx}
+              y1={arcCy - 8}
+              x2={dotX}
+              y2={dotY}
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <circle cx={arcCx} cy={arcCy - 8} r={5} fill={MUTED} />
+            <circle cx={dotX} cy={dotY} r={10} fill={WHITE} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Subtle label beneath schematic sway gauge (strictly neutral WHITE when steady, never teal) */}
+      {showSwayIndicator > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: PANEL_X + 36,
+            top: 312,
+            width: 204,
+            textAlign: "center",
+            opacity: showSwayIndicator,
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.semibold,
+            color: swayAmplitude < 0.08 ? WHITE : MUTED,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {swayAmplitude < 0.08 ? "Steady" : "Slow sway"}
+        </div>
+      ) : null}
+
+      {/* Sight lane (always visible) */}
+      {renderLane(
+        LANE_Y.sight,
+        sightBright,
+        1,
+        sightHighlight,
+        LIGHT_BLUE,
+        LIGHT_BLUE_TINT,
+        "Sight",
+        true,
+        sightBorder,
+        sightBg,
+        sightText,
+        sightBright < 0.5
+      )}
+
+      {/* Other three sensor lanes (completely offscreen during s09a..s10; active together in s11..s12) */}
+      {showOtherLanes
+        ? renderLane(
+            LANE_Y.vestib,
+            vestibActive,
+            vestibLabelOpacity,
+            vestibHighlight,
+            AMBER,
+            AMBER_TINT,
+            "Vestibular system"
+          )
+        : null}
+      {showOtherLanes
+        ? renderLane(
+            LANE_Y.prop,
+            propActive,
+            propLabelOpacity,
+            propHighlight,
+            PURPLE,
+            PURPLE_TINT,
+            "Proprioception"
+          )
+        : null}
+      {showOtherLanes
+        ? renderLane(
+            LANE_Y.pressure,
+            pressureActive,
+            pressureLabelOpacity,
+            pressureHighlight,
+            TEAL,
+            TEAL_TINT,
+            "Foot pressure"
+          )
+        : null}
+
+      {/* Clean Schematic tag inside bottom-right of panel */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: PANEL_X + PANEL_W - 224,
+          top: PANEL_Y + panelH - 60,
+          fontSize: FONT.size.label,
+          fontWeight: FONT.weight.medium,
+          color: MUTED,
+          opacity: 0.72,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Schematic
+      </div>
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (20.3s)
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const promptF = at("How do you know");
+  const topicF = at("This is about proprioception");
+  const senseF = at("sense of limb position");
+
+  const promptIn = fadeIn(frame, promptF, 12);
+  const titleIn = fadeIn(frame, topicF, 12);
+  const senseIn = fadeIn(frame, senseF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Finished gym illustration Pose A: student poised mid-stride on beam looking ahead at wall target */}
+      <Illustration
+        poses={[{ src: "gym_beam_pose_a.png", atFrame: 0 }]}
+        fullBleed
+        pushIn={0.025}
+        pushInOrigin="34% 52%"
+      />
+
+      {/* Large clean brand title on "This is about proprioception and balance" (poster frame @ 13.5s) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1020,
+            top: 196,
+            width: 784,
+            opacity: titleIn,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(titleIn))}px)`,
+            backgroundColor: PANEL_BG,
+            border: "3px solid rgba(245, 247, 250, 0.24)",
+            borderTop: `8px solid ${PURPLE}`,
+            borderRadius: 24,
+            padding: "36px 40px",
+            boxShadow: "0 18px 46px rgba(0, 0, 0, 0.36)",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 70,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.12,
+              letterSpacing: -0.5,
+            }}
+          >
+            Proprioception and Balance
+          </div>
+        </div>
+      ) : null}
+
+      {/* Short white on-screen prompt beside the beam view on "How do you know..." */}
+      {promptIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1020,
+            top: 470,
+            width: 784,
+            opacity: promptIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(promptIn))}px)`,
+            backgroundColor: PANEL_BG,
+            border: `3px solid ${WHITE}`,
+            borderRadius: 20,
+            padding: "26px 36px",
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.32)",
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.22,
+            }}
+          >
+            How do you stay steady without looking down?
+          </div>
+        </div>
+      ) : null}
+
+      {/* Concise definition cue on "sense of limb position" */}
+      {senseIn > 0.005 ? (
+        <LabelPill
+          text="Limb position & movement"
+          x={1020}
+          y={678}
+          width={784}
+          borderColor={PURPLE}
+          textColor={WHITE}
+          bgTint={PURPLE_TINT}
+          fontSize={42}
+          animateEnter={false}
+          opacity={senseIn}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02a_arm_check_setup (7.55s)
+// =============================================================================
+const s02a_arm_check_setup: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const lookF = at("Look at this L shape");
+  const closeF = at("Close your eyes");
+
+  // Smooth bend from open ~140° into crisp 90° L shape from frame 0, settled cleanly by "Look at this L shape"
+  const bendT = easeInOutCubic(progress(frame, 4, Math.max(24, lookF - 2)));
+  const angleDeg = lerp(142, 90, bendT);
+  const rightAngleIn = fadeIn(frame, Math.max(0, lookF - 2), 10);
+  const eyeIn = fadeIn(frame, closeF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <SchematicArmSvg
+          elbowX={490}
+          elbowY={660}
+          upperLen={330}
+          foreLen={340}
+          angleDeg={angleDeg}
+          showRightAngle={rightAngleIn}
+        />
+
+        {/* White closed-eye icon slides in beside the L-shape arm on "Close your eyes" */}
+        {eyeIn > 0.005 ? (
+          <g transform={`translate(${lerp(40, 0, easeOutCubic(eyeIn))}, 0)`}>
+            <circle
+              cx={1340}
+              cy={490}
+              r={104}
+              fill={COLORS.bgDeep}
+              stroke="rgba(245, 247, 250, 0.35)"
+              strokeWidth={3.5}
+              opacity={eyeIn}
+            />
+            <EyeGlyph cx={1340} cy={490} open={false} scale={1.15} opacity={eyeIn} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Clean short label under arm on "Look at this L shape" */}
+      <LabelPill
+        text="L shape"
+        x={410}
+        y={796}
+        width={280}
+        borderColor={WHITE}
+        enterAtFrame={lookF}
+      />
+
+      {/* Clean short label under eye icon on "Close your eyes" */}
+      <LabelPill
+        text="Close your eyes"
+        x={1160}
+        y={654}
+        width={360}
+        borderColor={WHITE}
+        enterAtFrame={closeF}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s02b_arm_check_hold (6.0s silent — WITH visible 6.0s countdown ring)
+// =============================================================================
+const s02b_arm_check_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <SchematicArmSvg
+          elbowX={490}
+          elbowY={660}
+          upperLen={330}
+          foreLen={340}
+          angleDeg={90}
+          showRightAngle={1}
+        />
+        <circle
+          cx={1340}
+          cy={490}
+          r={104}
+          fill={COLORS.bgDeep}
+          stroke="rgba(245, 247, 250, 0.25)"
+          strokeWidth={3}
+        />
+        <EyeGlyph cx={1340} cy={490} open={false} scale={1.15} />
+      </svg>
+
+      {/* Clean 6.0s unnumbered white circular countdown ring sweeping smoothly around the closed-eye icon */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1204}
+        y={354}
+        size={272}
+        strokeWidth={9}
+        color={WHITE}
+        trackColor="rgba(245, 247, 250, 0.20)"
+        opacity={0.96}
+      />
+
+      <LabelPill
+        text="L shape"
+        x={410}
+        y={796}
+        width={280}
+        borderColor={WHITE}
+        animateEnter={false}
+      />
+
+      <LabelPill
+        text="Eyes closed"
+        x={1160}
+        y={654}
+        width={360}
+        borderColor={WHITE}
+        animateEnter={false}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4: s02c_arm_check_open (1.925s)
+// =============================================================================
+const s02c_arm_check_open: React.FC = () => {
+  const { frame, at } = useScene();
+  const openF = at("Open your eyes");
+  const openT = fadeIn(frame, openF, 8);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <SchematicArmSvg
+          elbowX={490}
+          elbowY={660}
+          upperLen={330}
+          foreLen={340}
+          angleDeg={90}
+          showRightAngle={1}
+        />
+        <circle
+          cx={1340}
+          cy={490}
+          r={104}
+          fill={COLORS.bgDeep}
+          stroke={WHITE}
+          strokeWidth={3.5}
+        />
+        <EyeGlyph cx={1340} cy={490} open={false} scale={1.15} opacity={1 - openT} />
+        <EyeGlyph cx={1340} cy={490} open={true} scale={1.15} opacity={openT} />
+      </svg>
+
+      <LabelPill
+        text="L shape"
+        x={410}
+        y={796}
+        width={280}
+        borderColor={WHITE}
+        animateEnter={false}
+      />
+
+      <LabelPill
+        text="Eyes open"
+        x={1160}
+        y={654}
+        width={360}
+        borderColor={WHITE}
+        animateEnter={false}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s03_proprioception_payoff (19.65s)
+// =============================================================================
+const s03_proprioception_payoff: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const propF = at("using proprioception");
+  const senseF = at("internal sense");
+  const matchedF = at("matched the L shape");
+  const widerF = at("wider");
+  const tighterF = at("tighter");
+  const illustF = at("one quick try just shows the idea");
+
+  // Smoothly transition from s02c arm position (490, 660) into cutaway-aligned left position (370, 760)
+  const morphT = easeInOutCubic(progress(frame, 0, 18));
+  const elbowX = lerp(490, 390, morphT);
+  const elbowY = lerp(660, 720, morphT);
+  const brainIn = fadeIn(frame, 6, 14);
+
+  // Single glowing PURPLE arm-to-brain path on "using proprioception"
+  const pathDraw = easeOutCubic(progress(frame, propF, 22));
+
+  // Ghosted wider and tighter forearm outlines on "wider" and "tighter", fading back on "illustration that proves"
+  const ghostFadeOut = fadeOut(frame, illustF, 18);
+  const widerOp = fadeIn(frame, widerF, 10) * ghostFadeOut * 0.85;
+  const tighterOp = fadeIn(frame, tighterF, 10) * ghostFadeOut * 0.85;
+  const matchPulse = pulseWave(frame, matchedF, 28);
+
+  const brainCx = 1480;
+  const brainCy = 320;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <SchematicArmSvg
+          elbowX={elbowX}
+          elbowY={elbowY}
+          upperLen={350}
+          foreLen={360}
+          angleDeg={90}
+          showRightAngle={0.45 + matchPulse * 0.55}
+          ghostWiderOpacity={widerOp}
+          ghostTighterOpacity={tighterOp}
+        />
+
+        {/* Single glowing PURPLE signal line from arm into WHITE brain icon ALONE */}
+        <SignalRibbon
+          p0={[elbowX + 38, elbowY - 190]}
+          p1={[720, 440]}
+          p2={[1040, 310]}
+          p3={[brainCx - 86, brainCy]}
+          color={PURPLE}
+          drawProgress={pathDraw}
+          pulseSpeed={0.55}
+          beadCount={3}
+          strokeWidth={8}
+          frame={frame}
+          fps={fps}
+        />
+
+        <BrainGlyph
+          cx={brainCx}
+          cy={brainCy}
+          scale={1.15}
+          glowColor={PURPLE}
+          glowStrength={pathDraw > 0.7 ? 0.45 : 0}
+          opacity={brainIn}
+        />
+      </svg>
+
+      {/* Clean label "Proprioception" beside the PURPLE path (shifted right clear of tighter ghost arm) */}
+      <LabelPill
+        text="Proprioception"
+        subtext={frame >= senseF ? "Limb position & movement" : undefined}
+        x={1010}
+        y={442}
+        width={520}
+        borderColor={PURPLE}
+        bgTint={PURPLE_TINT}
+        fontSize={48}
+        enterAtFrame={propF}
+      />
+
+      {/* Crisp short labels for ghosted angles while active */}
+      {tighterOp > 0.05 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 770,
+            top: 470,
+            opacity: tighterOp,
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.semibold,
+            color: PURPLE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Tighter
+        </div>
+      ) : null}
+
+      {widerOp > 0.05 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 780,
+            top: 882,
+            opacity: widerOp,
+            fontSize: FONT.size.label,
+            fontWeight: FONT.weight.semibold,
+            color: PURPLE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Wider
+        </div>
+      ) : null}
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s04_muscle_sensors (13.9s)
+// Smooth zoom & cross-dissolve directly from s03 bent-arm outline into anatomical
+// arm_cutaway_bent.png from frame 0. Strictly neutral WHITE arrows & pills for
+// Front shortens (biceps, right of humerus) and Back lengthens (triceps, left of
+// humerus). PURPLE signal path completely hidden until "stretch sensors".
+// =============================================================================
+const s04_muscle_sensors: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const shortensF = at("front upper arm muscle shortens");
+  const lengthensF = at("back muscle lengthens");
+  const sensorsF = at("stretch sensors");
+  const cluesF = at("main clues");
+
+  // Shift cutaway +330px right so Back lengthens sits cleanly left of triceps & Front shortens right of biceps
+  const CUTAWAY_DX = 330;
+
+  // Frame 0..24: Smooth zoom & cross-dissolve from s03 bent-arm outline into arm_cutaway_bent.png
+  const morphT = easeInOutCubic(progress(frame, 0, 22));
+  const outlineAlpha = 1 - morphT;
+  const cutawayAlpha = morphT;
+  const cutawayScale = lerp(0.92, 1.0, morphT);
+
+  // Beat 1 shortening / lengthening pills & neutral WHITE arrows fade out cleanly BEFORE stretch sensors
+  const beat1FadeOut = fadeOut(frame, Math.max(0, sensorsF - 24), 12);
+  const shortensIn = fadeIn(frame, shortensF, 10) * beat1FadeOut;
+  const lengthensIn = fadeIn(frame, lengthensF, 10) * beat1FadeOut;
+
+  // Subtle arrow travel synced with shortening (inward) & lengthening (outward)
+  const shortenMotion = easeOutCubic(progress(frame, shortensF, 24));
+  const lengthenMotion = easeOutCubic(progress(frame, lengthensF, 24));
+
+  // Beat 2: PURPLE muscle-length markers & connected PURPLE signal path ONLY starting on "stretch sensors"
+  const markersIn = fadeIn(frame, sensorsF, 12);
+  const pathDraw = easeOutCubic(progress(frame, sensorsF + 4, 20));
+  const cluesGlow = pulseWave(frame, cluesF, 48);
+
+  const brainCx = 1520;
+  const brainCy = 276;
+
+  // Sensor positions matched directly to arm_cutaway_bent.png shifted +CUTAWAY_DX
+  const bicepsPt: [number, number] = [408 + CUTAWAY_DX, 505]; // (738, 505)
+  const tricepsPt: [number, number] = [258 + CUTAWAY_DX, 505]; // (588, 505)
+  const mergePt: [number, number] = [525 + CUTAWAY_DX, 440]; // (855, 440)
+
+  const renderSpindleMarker = (cx: number, cy: number, op: number) => {
+    if (op <= 0.005) return null;
+    const pulse = 0.5 + 0.5 * Math.sin((frame / fps) * 4.5);
+    return (
+      <g transform={`translate(${cx}, ${cy})`} opacity={op}>
+        <ellipse
+          cx={0}
+          cy={0}
+          rx={22 + pulse * 4}
+          ry={48 + pulse * 5}
+          fill={PURPLE}
+          fillOpacity={0.26}
+          stroke={PURPLE}
+          strokeWidth={4}
+        />
+        <path
+          d="M 0 -34 C 12 -26, -12 -14, 0 -6 C 12 2, -12 14, 0 22 C 10 28, -8 34, 0 38"
+          fill="none"
+          stroke={WHITE}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+      </g>
+    );
+  };
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Anatomical cutaway illustration settling smoothly from frame 0 */}
+      {cutawayAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: cutawayAlpha,
+            transform: `translateX(${CUTAWAY_DX}px) scale(${cutawayScale})`,
+            transformOrigin: "33% 56%",
+            ...SLATE_ART_MASK,
+          }}
+        >
+          <Illustration poses={[{ src: "arm_cutaway_bent.png", atFrame: 0 }]} fullBleed />
+        </div>
+      ) : null}
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Cross-dissolving s03 bent-arm outline zooming directly into cutaway position (frames 0..22) */}
+        {outlineAlpha > 0.005 ? (
+          <g opacity={outlineAlpha}>
+            <SchematicArmSvg
+              elbowX={lerp(390, 650, morphT)}
+              elbowY={lerp(720, 820, morphT)}
+              upperLen={lerp(350, 560, morphT)}
+              foreLen={lerp(360, 520, morphT)}
+              angleDeg={90}
+              showRightAngle={0.45 * outlineAlpha}
+            />
+          </g>
+        ) : null}
+
+        {/* Strictly neutral WHITE inward shortening arrows beside bulging front biceps (right of bone) */}
+        {shortensIn > 0.02 ? (
+          <g opacity={shortensIn} stroke={WHITE} strokeWidth={5.5} strokeLinecap="round" fill={WHITE}>
+            {/* Top downward inward arrow */}
+            <line
+              x1={838}
+              y1={lerp(340, 362, shortenMotion)}
+              x2={838}
+              y2={lerp(420, 456, shortenMotion)}
+            />
+            <polygon
+              points={`838,${lerp(436, 472, shortenMotion)} 825,${lerp(414, 450, shortenMotion)} 851,${lerp(414, 450, shortenMotion)}`}
+              stroke="none"
+            />
+            {/* Bottom upward inward arrow */}
+            <line
+              x1={838}
+              y1={lerp(674, 652, shortenMotion)}
+              x2={838}
+              y2={lerp(594, 558, shortenMotion)}
+            />
+            <polygon
+              points={`838,${lerp(578, 542, shortenMotion)} 825,${lerp(600, 564, shortenMotion)} 851,${lerp(600, 564, shortenMotion)}`}
+              stroke="none"
+            />
+          </g>
+        ) : null}
+
+        {/* Strictly neutral WHITE outward lengthening arrows beside slim back triceps (left of bone) */}
+        {lengthensIn > 0.02 ? (
+          <g opacity={lengthensIn} stroke={WHITE} strokeWidth={5.5} strokeLinecap="round" fill={WHITE}>
+            {/* Top upward outward arrow */}
+            <line
+              x1={494}
+              y1={482}
+              x2={494}
+              y2={lerp(412, 366, lengthenMotion)}
+            />
+            <polygon
+              points={`494,${lerp(396, 350, lengthenMotion)} 481,${lerp(418, 372, lengthenMotion)} 507,${lerp(418, 372, lengthenMotion)}`}
+              stroke="none"
+            />
+            {/* Bottom downward outward arrow */}
+            <line
+              x1={494}
+              y1={532}
+              x2={494}
+              y2={lerp(602, 648, lengthenMotion)}
+            />
+            <polygon
+              points={`494,${lerp(618, 664, lengthenMotion)} 481,${lerp(596, 642, lengthenMotion)} 507,${lerp(596, 642, lengthenMotion)}`}
+              stroke="none"
+            />
+          </g>
+        ) : null}
+
+        {/* Connected PURPLE signal path & branch curves — completely HIDDEN until "stretch sensors" */}
+        {markersIn > 0.02 ? (
+          <g opacity={markersIn}>
+            <path
+              d={`M ${bicepsPt[0] + 18} ${bicepsPt[1]} Q ${470 + CUTAWAY_DX} 470, ${mergePt[0]} ${mergePt[1]}`}
+              fill="none"
+              stroke={PURPLE}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <path
+              d={`M ${tricepsPt[0]} ${tricepsPt[1] - 46} Q ${310 + CUTAWAY_DX} 380, ${mergePt[0]} ${mergePt[1]}`}
+              fill="none"
+              stroke={PURPLE}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <SignalRibbon
+              p0={mergePt}
+              p1={[1040, 352]}
+              p2={[1240, 290]}
+              p3={[brainCx - 84, brainCy]}
+              color={PURPLE}
+              drawProgress={pathDraw}
+              pulseSpeed={0.7}
+              beadCount={3}
+              strokeWidth={8}
+              highlight={cluesGlow}
+              frame={frame}
+              fps={fps}
+              anchorDot={false}
+            />
+          </g>
+        ) : null}
+
+        {/* PURPLE muscle-length markers inside BOTH front and back upper-arm muscles */}
+        {renderSpindleMarker(bicepsPt[0], bicepsPt[1], markersIn)}
+        {renderSpindleMarker(tricepsPt[0], tricepsPt[1], markersIn)}
+
+        {/* WHITE brain icon (neutral until stretch sensors connect) */}
+        <BrainGlyph
+          cx={brainCx}
+          cy={brainCy}
+          scale={1.1}
+          glowColor={PURPLE}
+          glowStrength={markersIn * 0.4 + cluesGlow * 0.55}
+        />
+      </svg>
+
+      {/* Beat 1 strictly neutral WHITE-bordered action labels (clear of arm & arrows) */}
+      {shortensIn > 0.02 ? (
+        <LabelPill
+          text="Front shortens"
+          x={876}
+          y={468}
+          width={364}
+          borderColor={WHITE}
+          bgTint="rgba(245, 247, 250, 0.10)"
+          fontSize={40}
+          animateEnter={false}
+          opacity={shortensIn}
+        />
+      ) : null}
+
+      {lengthensIn > 0.02 ? (
+        <LabelPill
+          text="Back lengthens"
+          x={96}
+          y={468}
+          width={370}
+          borderColor={WHITE}
+          bgTint="rgba(245, 247, 250, 0.10)"
+          fontSize={40}
+          animateEnter={false}
+          opacity={lengthensIn}
+        />
+      ) : null}
+
+      {/* Beat 2 short white label "Muscle length" beside the PURPLE path */}
+      <LabelPill
+        text="Muscle length"
+        x={960}
+        y={484}
+        width={390}
+        borderColor={PURPLE}
+        bgTint={PURPLE_TINT}
+        fontSize={44}
+        enterAtFrame={sensorsF}
+        glow={cluesGlow}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s06_vestibular_intro (9.15s)
+// =============================================================================
+const s06_vestibular_intro: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const headMovesF = at("tracks how your head moves");
+  const innerEarF = at("each inner ear");
+  const vestibF = at("vestibular system");
+
+  // Beat 1: Schematic front-facing head with brain top-center & both inner ears glowing AMBER
+  // Beat 2: Smooth zoom/cross-fade into enlarged inner_ear_vestibular.png on "vestibular system"
+  const zoomT = easeInOutCubic(progress(frame, vestibF - 14, 18));
+  const headAlpha = 1 - zoomT;
+  const earAlpha = zoomT;
+
+  const earsGlow = fadeIn(frame, headMovesF, 12);
+  const earsLineDraw = easeOutCubic(progress(frame, headMovesF + 4, 20));
+  const earRingIn = fadeIn(frame, innerEarF, 10);
+
+  // Enlarged inner ear view (shifted +270px to align cleanly with s07 & s08!)
+  const brainCx = 1520;
+  const brainCy = 276;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Beat 2: Enlarged inner-ear vestibular labyrinth */}
+      {earAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: earAlpha,
+            transform: `translateX(${lerp(200, 294, earAlpha)}px) scale(${lerp(0.88, 1.0, earAlpha)})`,
+            transformOrigin: "45% 50%",
+            ...SLATE_ART_MASK,
+          }}
+        >
+          <Illustration poses={[{ src: "inner_ear_vestibular.png", atFrame: 0 }]} fullBleed />
+        </div>
+      ) : null}
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Beat 1: Clean schematic front-facing head outline (NO face features) */}
+        {headAlpha > 0.005 ? (
+          <g
+            opacity={headAlpha}
+            transform={`translate(${lerp(0, 120, zoomT)}, ${lerp(0, -20, zoomT)}) scale(${lerp(1, 1.35, zoomT)})`}
+            style={{ transformOrigin: "960px 520px" }}
+          >
+            {/* Neck & shoulders schematic silhouette */}
+            <path
+              d="M 870 726 L 870 816 C 800 834, 738 864, 714 910 L 1206 910 C 1182 864, 1120 834, 1050 816 L 1050 726"
+              fill="rgba(245, 247, 250, 0.05)"
+              stroke="rgba(245, 247, 250, 0.42)"
+              strokeWidth={4.5}
+              strokeLinejoin="round"
+            />
+            {/* Head outline */}
+            <path
+              d="M 760 470 C 760 250, 1160 250, 1160 470 C 1160 650, 1068 756, 960 756 C 852 756, 760 650, 760 470 Z"
+              fill="rgba(245, 247, 250, 0.07)"
+              stroke={WHITE}
+              strokeWidth={5}
+            />
+            {/* Outer ear curves (left & right) */}
+            <path
+              d="M 760 480 C 722 480, 720 578, 762 586"
+              fill="rgba(245, 247, 250, 0.06)"
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <path
+              d="M 1160 480 C 1198 480, 1200 578, 1158 586"
+              fill="rgba(245, 247, 250, 0.06)"
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+
+            {/* Symmetric glowing AMBER inner-ear regions inside head */}
+            {earsGlow > 0.01 ? (
+              <g opacity={earsGlow}>
+                <circle cx={792} cy={532} r={34} fill={AMBER} fillOpacity={0.28} />
+                <circle cx={792} cy={532} r={16} fill={AMBER} />
+                <circle cx={1128} cy={532} r={34} fill={AMBER} fillOpacity={0.28} />
+                <circle cx={1128} cy={532} r={16} fill={AMBER} />
+              </g>
+            ) : null}
+
+            {/* Highlight rings on "each inner ear" */}
+            {earRingIn > 0.01 ? (
+              <g opacity={earRingIn} fill="none" stroke={AMBER} strokeWidth={4} strokeDasharray="10 8">
+                <circle cx={792} cy={532} r={54} />
+                <circle cx={1128} cy={532} r={54} />
+              </g>
+            ) : null}
+
+            {/* Symmetric AMBER signal lines flowing upward from both inner ears to brain */}
+            <SignalRibbon
+              p0={[796, 514]}
+              p1={[816, 444]}
+              p2={[852, 404]}
+              p3={[888, 392]}
+              color={AMBER}
+              drawProgress={earsLineDraw}
+              pulseSpeed={0.7}
+              beadCount={2}
+              strokeWidth={6}
+              frame={frame}
+              fps={fps}
+              anchorDot={false}
+            />
+            <SignalRibbon
+              p0={[1124, 514]}
+              p1={[1104, 444]}
+              p2={[1068, 404]}
+              p3={[1032, 392]}
+              color={AMBER}
+              drawProgress={earsLineDraw}
+              pulseSpeed={0.7}
+              beadCount={2}
+              strokeWidth={6}
+              frame={frame}
+              fps={fps}
+              anchorDot={false}
+            />
+
+            {/* WHITE brain icon at top center of head */}
+            <BrainGlyph
+              cx={960}
+              cy={376}
+              scale={1.0}
+              glowColor={AMBER}
+              glowStrength={earsGlow * 0.45}
+            />
+          </g>
+        ) : null}
+
+        {/* Beat 2: Brain icon at upper right + AMBER pathway from enlarged inner ear */}
+        {earAlpha > 0.02 ? (
+          <g opacity={earAlpha}>
+            <SignalRibbon
+              p0={[1114, 560]}
+              p1={[1218, 440]}
+              p2={[1330, 320]}
+              p3={[brainCx - 84, brainCy]}
+              color={AMBER}
+              drawProgress={earAlpha}
+              pulseSpeed={0.65}
+              beadCount={3}
+              strokeWidth={8}
+              frame={frame}
+              fps={fps}
+            />
+            <BrainGlyph
+              cx={brainCx}
+              cy={brainCy}
+              scale={1.1}
+              glowColor={AMBER}
+              glowStrength={0.45}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Clean label "Vestibular system" settled beside glowing AMBER inner-ear organs */}
+      <LabelPill
+        text="Vestibular system"
+        x={1240}
+        y={540}
+        width={520}
+        borderColor={AMBER}
+        bgTint={AMBER_TINT}
+        fontSize={46}
+        enterAtFrame={vestibF}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s07_semicircular_canals (12.225s)
+// Subtle internal AMBER fluid-flow shimmer highlights sweep gently inside the
+// active angled canal loops in sync with the small inset head's left/right turns
+// (whole-organ view only; no close-up of fluid lag, gel flaps, or hair cells).
+// =============================================================================
+const s07_semicircular_canals: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const turnF = at("start to turn left and right");
+  const threeF = at("three");
+  const canalsF = at("semicircular canals");
+  const anglesF = at("different angles");
+
+  // Smooth head start-to-turn left then right on turnF, and a gentle second left-right turn on anglesF
+  const turnElapsed = Math.max(0, (frame - turnF) / fps);
+  const anglesElapsed = Math.max(0, (frame - anglesF) / fps);
+  let headTurnDeg = 0;
+  let turnPhaseActive = 0;
+  if (frame >= turnF && turnElapsed < 3.6) {
+    turnPhaseActive = 1;
+    if (turnElapsed < 1.1) {
+      headTurnDeg = -34 * easeInOutCubic(turnElapsed / 1.1);
+    } else if (turnElapsed < 2.6) {
+      headTurnDeg = lerp(-34, 34, easeInOutCubic((turnElapsed - 1.1) / 1.5));
+    } else {
+      headTurnDeg = lerp(34, 0, easeInOutCubic((turnElapsed - 2.6) / 1.0));
+    }
+  } else if (frame >= anglesF) {
+    turnPhaseActive = 1;
+    if (anglesElapsed < 0.85) {
+      headTurnDeg = -28 * easeInOutCubic(anglesElapsed / 0.85);
+    } else if (anglesElapsed < 2.0) {
+      headTurnDeg = lerp(-28, 28, easeInOutCubic((anglesElapsed - 0.85) / 1.15));
+    } else if (anglesElapsed < 2.7) {
+      headTurnDeg = lerp(28, 0, easeInOutCubic((anglesElapsed - 2.0) / 0.7));
+    }
+  }
+
+  // Normalized turn sweep in [-1, 1] drives internal AMBER fluid shimmer along canal loops
+  const turnNorm = headTurnDeg / 34;
+  const shimmerVis =
+    Math.min(1, Math.abs(turnNorm) * 2.2) * turnPhaseActive * (0.55 + 0.45 * fadeIn(frame, turnF, 8));
+
+  // All 3 semicircular canal loops highlight STEADILY TOGETHER on "three"
+  const loopsGlow = fadeIn(frame, threeF, 12);
+  const anglesIn = fadeIn(frame, anglesF, 12);
+  const turnLabelIn = fadeIn(frame, turnF, 10);
+
+  const brainCx = 1520;
+  const brainCy = 276;
+
+  // Left motion card geometry (clean 55px breathing gap from shifted inner-ear labyrinth)
+  const cardX = 96;
+  const cardY = 304;
+  const cardW = 324;
+  const cardH = 380;
+  const headCx = cardX + cardW / 2;
+  const headCy = cardY + 168;
+
+  // Centerline paths tracing inside the 3 translucent canal tubes on inner_ear_vestibular.png (shifted +294px)
+  const horizCanalD =
+    "M 862 544 C 712 520, 496 544, 496 594 C 496 642, 712 654, 866 634";
+  const topCanalD =
+    "M 910 500 C 846 350, 842 156, 964 144 C 1082 136, 1084 340, 1036 492";
+  const outerCanalD =
+    "M 996 356 C 815 298, 618 364, 594 532 C 578 688, 720 820, 892 758";
+
+  // Shimmer dash offset moves smoothly in sync with headTurnDeg
+  const horizOffset = -turnNorm * 170;
+  const angledOffset = turnNorm * 130;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Enlarged inner_ear_vestibular.png shifted +294px into center */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: "translateX(294px)",
+          ...SLATE_ART_MASK,
+        }}
+      >
+        <Illustration poses={[{ src: "inner_ear_vestibular.png", atFrame: 0 }]} fullBleed />
+      </div>
+
+      {/* Left schematic head-turn motion frame */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: cardX,
+          top: cardY,
+          width: cardW,
+          height: cardH,
+          backgroundColor: COLORS.bgDeep,
+          border: "2.5px solid rgba(245, 247, 250, 0.24)",
+          borderRadius: 24,
+          boxShadow: "0 14px 36px rgba(0, 0, 0, 0.30)",
+          boxSizing: "border-box",
+        }}
+      />
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Top-down schematic head starting to turn left and right */}
+        <g transform={`translate(${headCx}, ${headCy})`}>
+          {/* Curved turn guide arrows around head */}
+          <path
+            d="M -98 -32 A 104 104 0 0 1 -36 -96"
+            fill="none"
+            stroke={AMBER}
+            strokeWidth={5}
+            strokeLinecap="round"
+            strokeOpacity={headTurnDeg < -3 ? 0.95 : 0.45}
+          />
+          <polygon
+            points="-104,-20 -106,-46 -84,-34"
+            fill={AMBER}
+            fillOpacity={headTurnDeg < -3 ? 0.95 : 0.45}
+          />
+          <path
+            d="M 36 -96 A 104 104 0 0 1 98 -32"
+            fill="none"
+            stroke={AMBER}
+            strokeWidth={5}
+            strokeLinecap="round"
+            strokeOpacity={headTurnDeg > 3 ? 0.95 : 0.45}
+          />
+          <polygon
+            points="104,-20 84,-34 106,-46"
+            fill={AMBER}
+            fillOpacity={headTurnDeg > 3 ? 0.95 : 0.45}
+          />
+
+          {/* Rotating top-down schematic head */}
+          <g transform={`rotate(${headTurnDeg})`}>
+            <path
+              d="M -14 -64 L 0 -86 L 14 -64"
+              fill="rgba(245, 247, 250, 0.16)"
+              stroke={WHITE}
+              strokeWidth={4.5}
+              strokeLinejoin="round"
+            />
+            <rect x={-72} y={-14} width={14} height={32} rx={7} fill={STAGE_BG} stroke={WHITE} strokeWidth={4} />
+            <rect x={58} y={-14} width={14} height={32} rx={7} fill={STAGE_BG} stroke={WHITE} strokeWidth={4} />
+            <ellipse
+              cx={0}
+              cy={4}
+              rx={58}
+              ry={70}
+              fill="rgba(245, 247, 250, 0.10)"
+              stroke={WHITE}
+              strokeWidth={5}
+            />
+            <circle cx={-44} cy={4} r={7} fill={AMBER} />
+            <circle cx={44} cy={4} r={7} fill={AMBER} />
+          </g>
+        </g>
+
+        <defs>
+          <radialGradient id="s07AmberGlow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={AMBER} stopOpacity="0.22" />
+            <stop offset="65%" stopColor={AMBER} stopOpacity="0.08" />
+            <stop offset="100%" stopColor={AMBER} stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        {/* Steady simultaneous soft feathered AMBER glow framing ALL THREE semicircular canal loops together */}
+        {loopsGlow > 0.02 ? (
+          <g opacity={loopsGlow}>
+            <circle cx={960} cy={270} r={210} fill="url(#s07AmberGlow)" />
+            <circle cx={680} cy={510} r={250} fill="url(#s07AmberGlow)" />
+            <circle cx={630} cy={610} r={210} fill="url(#s07AmberGlow)" />
+          </g>
+        ) : null}
+
+        {/* Subtle internal AMBER fluid-flow shimmer sweeping gently inside the active angled canal loops */}
+        {shimmerVis > 0.02 ? (
+          <g fill="none" strokeLinecap="round">
+            {/* Horizontal loop (strongest shimmer during left-right head turn) */}
+            <path
+              d={horizCanalD}
+              stroke={AMBER}
+              strokeWidth={22}
+              strokeOpacity={0.34 * shimmerVis}
+              strokeDasharray="135 290"
+              strokeDashoffset={horizOffset}
+            />
+            <path
+              d={horizCanalD}
+              stroke="#FFF3C4"
+              strokeWidth={9}
+              strokeOpacity={0.78 * shimmerVis}
+              strokeDasharray="95 330"
+              strokeDashoffset={horizOffset - 20}
+            />
+            {/* Angled upper & outer loops (gentle synced shimmer, brighter on "different angles") */}
+            <path
+              d={topCanalD}
+              stroke={AMBER}
+              strokeWidth={18}
+              strokeOpacity={(0.18 + 0.16 * anglesIn) * shimmerVis}
+              strokeDasharray="120 340"
+              strokeDashoffset={angledOffset}
+            />
+            <path
+              d={topCanalD}
+              stroke="#FFF3C4"
+              strokeWidth={7.5}
+              strokeOpacity={(0.42 + 0.34 * anglesIn) * shimmerVis}
+              strokeDasharray="82 378"
+              strokeDashoffset={angledOffset - 18}
+            />
+            <path
+              d={outerCanalD}
+              stroke={AMBER}
+              strokeWidth={18}
+              strokeOpacity={(0.18 + 0.16 * anglesIn) * shimmerVis}
+              strokeDasharray="125 350"
+              strokeDashoffset={-angledOffset}
+            />
+            <path
+              d={outerCanalD}
+              stroke="#FFF3C4"
+              strokeWidth={7.5}
+              strokeOpacity={(0.42 + 0.34 * anglesIn) * shimmerVis}
+              strokeDasharray="84 391"
+              strokeDashoffset={-angledOffset - 18}
+            />
+          </g>
+        ) : null}
+
+        {/* AMBER signal line flowing unobstructed from canals to WHITE brain icon */}
+        <SignalRibbon
+          p0={[1084, 430]}
+          p1={[1196, 355]}
+          p2={[1320, 295]}
+          p3={[brainCx - 84, brainCy]}
+          color={AMBER}
+          drawProgress={1}
+          pulseSpeed={anglesIn > 0.1 ? 0.78 : 0.48}
+          beadCount={anglesIn > 0.1 ? 3 : 2}
+          strokeWidth={8}
+          opacity={0.4 + loopsGlow * 0.6}
+          highlight={anglesIn * 0.35 + shimmerVis * 0.25}
+          frame={frame}
+          fps={fps}
+        />
+
+        <BrainGlyph
+          cx={brainCx}
+          cy={brainCy}
+          scale={1.1}
+          glowColor={AMBER}
+          glowStrength={0.3 + loopsGlow * 0.35}
+        />
+      </svg>
+
+      {/* Label under head-turn motion frame (appears on spoken cue) */}
+      {turnLabelIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cardX,
+            top: cardY + cardH - 70,
+            width: cardW,
+            textAlign: "center",
+            opacity: turnLabelIn,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Head turn
+        </div>
+      ) : null}
+
+      {/* Single spoken numeral "3" appearing strictly on "three" + "Semicircular canals" on cue */}
+      {loopsGlow > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1216,
+            top: 492,
+            width: 608,
+            opacity: loopsGlow,
+            display: "flex",
+            alignItems: "center",
+            gap: 22,
+          }}
+        >
+          {/* Crisp numeral "3" spoken as "three" */}
+          <div
+            style={{
+              width: 96,
+              height: 96,
+              borderRadius: 48,
+              backgroundColor: COLORS.bgDeep,
+              backgroundImage: `linear-gradient(0deg, ${AMBER_TINT}, ${AMBER_TINT})`,
+              border: `4px solid ${AMBER}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 60,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              flexShrink: 0,
+            }}
+          >
+            3
+          </div>
+
+          {frame >= canalsF ? (
+            <div
+              style={{
+                opacity: fadeIn(frame, canalsF, 10),
+                backgroundColor: COLORS.bgDeep,
+                backgroundImage: `linear-gradient(0deg, ${AMBER_TINT}, ${AMBER_TINT})`,
+                border: `3px solid ${AMBER}`,
+                borderRadius: 18,
+                padding: "16px 28px",
+                textAlign: "center",
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Semicircular canals
+              </div>
+              {anglesIn > 0.05 ? (
+                <div
+                  style={{
+                    marginTop: 6,
+                    opacity: anglesIn,
+                    fontSize: FONT.size.label,
+                    fontWeight: FONT.weight.medium,
+                    color: AMBER,
+                    lineHeight: 1.15,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Different angles
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s08_gravity_organs (17.575s)
+// Soft AMBER highlight inside compact gravity-organ base tilts in sync with head
+// tilt and shifts forward in sync with straight glide. Right-side pills shifted
+// right & spaced cleanly, with gravity-organ AMBER arc routed cleanly left so
+// both AMBER arcs reach the brain completely unobstructed.
+// =============================================================================
+const s08_gravity_organs: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const tiltF = at("tip sideways in a tilt");
+  const glideF = at("start to glide straight forward");
+  const gravityF = at("gravity organs");
+  const senseF = at("head tilt");
+  const togetherF = at("Together");
+
+  // Two separated schematic motion frames at left BEFORE naming the organs (sequential fade-out then fade-in: zero label overlap!)
+  const motionFramesOut = fadeOut(frame, togetherF, 14);
+  const tiltFrameAlpha = fadeOut(frame, glideF - 10, 6) * motionFramesOut;
+  const glideFrameAlpha = fadeIn(frame, glideF - 2, 6) * motionFramesOut;
+  const tiltLabelIn = fadeIn(frame, tiltF, 8);
+  const glideLabelIn = fadeIn(frame, glideF, 8);
+
+  // Tilt animation on "tip sideways in a tilt"
+  const tiltElapsed = Math.max(0, (frame - tiltF) / fps);
+  const tiltDeg =
+    frame >= tiltF
+      ? 24 * Math.sin(Math.min(1, tiltElapsed / 1.4) * Math.PI * 0.85)
+      : 0;
+
+  // Glide straight forward animation (accelerating smoothly rightward)
+  const glideElapsed = Math.max(0, (frame - glideF) / fps);
+  const glideProgress = Math.min(1, glideElapsed / 1.8);
+  const glideDx = lerp(-46, 54, glideProgress * glideProgress);
+
+  // Synced internal AMBER highlight inside compact gravity-organ base (1036, 692)
+  const baseTiltVis = fadeIn(frame, tiltF, 8) * tiltFrameAlpha;
+  const baseGlideVis =
+    fadeIn(frame, glideF, 8) * glideFrameAlpha * fadeOut(frame, Math.max(0, gravityF - 8), 10);
+  const baseShiftX = lerp(-24, 34, glideProgress * glideProgress);
+
+  // Highlight gravity organs cluster at base of canals on "gravity organs"
+  const gravIn = fadeIn(frame, gravityF, 12);
+  const senseIn = fadeIn(frame, senseF, 12);
+  const togetherIn = fadeIn(frame, togetherF, 14);
+
+  const brainCx = 1520;
+  const brainCy = 276;
+
+  // Left motion card box (matches s07 cleanly with 55px breathing gap)
+  const cardX = 96;
+  const cardY = 304;
+  const cardW = 324;
+  const cardH = 380;
+  const boxCx = cardX + cardW / 2;
+  const boxCy = cardY + 166;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Enlarged inner_ear_vestibular.png carried seamlessly from s07 */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: "translateX(294px)",
+          ...SLATE_ART_MASK,
+        }}
+      >
+        <Illustration poses={[{ src: "inner_ear_vestibular.png", atFrame: 0 }]} fullBleed />
+      </div>
+
+      {/* Left separated motion frame card (clears gently on "Together") */}
+      {motionFramesOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cardX,
+            top: cardY,
+            width: cardW,
+            height: cardH,
+            opacity: motionFramesOut,
+            backgroundColor: COLORS.bgDeep,
+            border: "2.5px solid rgba(245, 247, 250, 0.24)",
+            borderRadius: 24,
+            boxShadow: "0 14px 36px rgba(0, 0, 0, 0.30)",
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <radialGradient id="s08AmberGlow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={AMBER} stopOpacity="0.24" />
+            <stop offset="65%" stopColor={AMBER} stopOpacity="0.09" />
+            <stop offset="100%" stopColor={AMBER} stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id="s08BaseHighlight" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#FFF5CC" stopOpacity="0.72" />
+            <stop offset="48%" stopColor={AMBER} stopOpacity="0.34" />
+            <stop offset="100%" stopColor={AMBER} stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        {/* Motion Frame 1: Head tipping sideways with curved tilt arrow */}
+        {tiltFrameAlpha > 0.01 ? (
+          <g opacity={tiltFrameAlpha} transform={`translate(${boxCx}, ${boxCy})`}>
+            <path
+              d="M -38 -96 A 92 92 0 0 1 66 -68"
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+            />
+            <polygon points="78,-58 54,-62 68,-82" fill={AMBER} />
+
+            <g transform={`translate(0, 66) rotate(${tiltDeg}) translate(0, -66)`}>
+              <rect x={-18} y={40} width={36} height={38} rx={12} fill="rgba(245, 247, 250, 0.08)" stroke={WHITE} strokeWidth={4} />
+              <ellipse cx={0} cy={-12} rx={52} ry={64} fill="rgba(245, 247, 250, 0.10)" stroke={WHITE} strokeWidth={5} />
+              <circle cx={-38} cy={-4} r={7} fill={AMBER} />
+              <circle cx={38} cy={-4} r={7} fill={AMBER} />
+            </g>
+          </g>
+        ) : null}
+
+        {/* Motion Frame 2: Separate schematic head-and-shoulders gliding straight forward */}
+        {glideFrameAlpha > 0.01 ? (
+          <g opacity={glideFrameAlpha} transform={`translate(${boxCx}, ${boxCy})`}>
+            <line
+              x1={-110}
+              y1={-90}
+              x2={84}
+              y2={-90}
+              stroke={AMBER}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <polygon points="104,-90 76,-104 76,-76" fill={AMBER} />
+            <line x1={-114} y1={-68} x2={-80} y2={-68} stroke={AMBER} strokeWidth={4} strokeOpacity={0.65} strokeLinecap="round" />
+            <line x1={-122} y1={-48} x2={-96} y2={-48} stroke={AMBER} strokeWidth={4} strokeOpacity={0.45} strokeLinecap="round" />
+
+            <g transform={`translate(${glideDx}, 10)`}>
+              <path
+                d="M -42 66 C -38 36, 38 36, 46 66"
+                fill="rgba(245, 247, 250, 0.08)"
+                stroke={WHITE}
+                strokeWidth={4.5}
+                strokeLinecap="round"
+              />
+              <path
+                d="M -32 -22 C -32 -60, 26 -62, 34 -24 L 44 -8 L 32 -2 C 30 22, 14 34, -8 34 C -24 34, -32 16, -32 -22 Z"
+                fill="rgba(245, 247, 250, 0.12)"
+                stroke={WHITE}
+                strokeWidth={5}
+                strokeLinejoin="round"
+              />
+              <circle cx={-4} cy={-8} r={7.5} fill={AMBER} />
+            </g>
+          </g>
+        ) : null}
+
+        {/* Soft AMBER highlight inside compact gravity-organ base tilting gently in sync with head tilt */}
+        {baseTiltVis > 0.02 ? (
+          <g opacity={baseTiltVis} transform={`translate(1036, 692) rotate(${tiltDeg * 0.9})`}>
+            <ellipse cx={0} cy={0} rx={104} ry={66} fill="url(#s08BaseHighlight)" />
+            <line
+              x1={-64}
+              y1={0}
+              x2={64}
+              y2={0}
+              stroke="#FFF5CC"
+              strokeWidth={6}
+              strokeOpacity={0.65}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Soft AMBER highlight inside compact gravity-organ base shifting gently forward in sync with straight glide */}
+        {baseGlideVis > 0.02 ? (
+          <g opacity={baseGlideVis} transform={`translate(${1036 + baseShiftX}, 692)`}>
+            <ellipse cx={0} cy={0} rx={88} ry={78} fill="url(#s08BaseHighlight)" />
+            <line
+              x1={-42}
+              y1={0}
+              x2={34}
+              y2={0}
+              stroke="#FFF5CC"
+              strokeWidth={6}
+              strokeOpacity={0.62}
+              strokeLinecap="round"
+            />
+            <polygon points="48,0 26,-11 26,11" fill="#FFF5CC" fillOpacity={0.68} />
+          </g>
+        ) : null}
+
+        {/* Compact AMBER gravity-organ cluster highlight beside base of canals (schematic group only, NO chamber count) */}
+        {gravIn > 0.02 ? (
+          <g opacity={gravIn}>
+            <ellipse
+              cx={1044}
+              cy={694}
+              rx={156}
+              ry={146}
+              fill={AMBER}
+              fillOpacity={0.18}
+              stroke={AMBER}
+              strokeWidth={6}
+            />
+            <ellipse
+              cx={1044}
+              cy={694}
+              rx={172}
+              ry={162}
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={3}
+              strokeOpacity={0.45}
+              strokeDasharray="12 10"
+            />
+          </g>
+        ) : null}
+
+        {/* On "Together", illuminate BOTH the 3 canal loops AND the gravity-organ cluster together */}
+        {togetherIn > 0.02 ? (
+          <g opacity={togetherIn}>
+            <circle cx={960} cy={270} r={210} fill="url(#s08AmberGlow)" />
+            <circle cx={680} cy={510} r={250} fill="url(#s08AmberGlow)" />
+            <circle cx={630} cy={610} r={210} fill="url(#s08AmberGlow)" />
+          </g>
+        ) : null}
+
+        {/* Gravity-organ AMBER signal arc routed cleanly LEFT of the "Semicircular canals" pill (x=1314) into the brain */}
+        <SignalRibbon
+          p0={[1142, 628]}
+          p1={[1170, 490]}
+          p2={[1255, 360]}
+          p3={[brainCx - 78, brainCy + 28]}
+          color={AMBER}
+          drawProgress={gravIn}
+          pulseSpeed={senseIn > 0.1 ? 0.78 : 0.4}
+          beadCount={senseIn > 0.1 ? 3 : 1}
+          strokeWidth={8}
+          highlight={togetherIn * 0.35}
+          frame={frame}
+          fps={fps}
+        />
+
+        {/* Semicircular-canals AMBER signal arc sweeping cleanly above the pills into the brain */}
+        {togetherIn > 0.05 ? (
+          <SignalRibbon
+            p0={[1084, 415]}
+            p1={[1180, 330]}
+            p2={[1300, 278]}
+            p3={[brainCx - 84, brainCy - 8]}
+            color={AMBER}
+            drawProgress={togetherIn}
+            pulseSpeed={0.78}
+            beadCount={3}
+            strokeWidth={8}
+            highlight={0.35}
+            frame={frame}
+            fps={fps}
+          />
+        ) : null}
+
+        <BrainGlyph
+          cx={brainCx}
+          cy={brainCy}
+          scale={1.1}
+          glowColor={AMBER}
+          glowStrength={0.25 + senseIn * 0.3 + togetherIn * 0.3}
+        />
+      </svg>
+
+      {/* Motion frame caption ("Head tilt" -> "Straight glide") appearing on spoken cue */}
+      {tiltFrameAlpha * tiltLabelIn > 0.05 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cardX,
+            top: cardY + cardH - 70,
+            width: cardW,
+            textAlign: "center",
+            opacity: tiltFrameAlpha * tiltLabelIn,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Head tilt
+        </div>
+      ) : null}
+
+      {glideFrameAlpha * glideLabelIn > 0.05 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cardX,
+            top: cardY + cardH - 70,
+            width: cardW,
+            textAlign: "center",
+            opacity: glideFrameAlpha * glideLabelIn,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Straight glide
+        </div>
+      ) : null}
+
+      {/* On "Together", show "Semicircular canals" shifted right & cleanly clear of both AMBER signal arcs */}
+      <LabelPill
+        text="Semicircular canals"
+        x={1314}
+        y={518}
+        width={510}
+        borderColor={AMBER}
+        bgTint={AMBER_TINT}
+        fontSize={42}
+        enterAtFrame={togetherF}
+      />
+
+      {/* Crisp label "Gravity organs" spaced cleanly below "Semicircular canals" */}
+      <LabelPill
+        text="Gravity organs"
+        subtext={frame >= senseF ? "Tilt & speed change" : undefined}
+        x={1314}
+        y={656}
+        width={510}
+        borderColor={AMBER}
+        bgTint={AMBER_TINT}
+        fontSize={44}
+        enterAtFrame={gravityF}
+        glow={togetherIn * 0.35}
+      />
+
+      <SchematicTag />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Shared Choice Pill Bar for s09a, s09b, s10
+// Strictly neutral WHITE emphasis for the matching pill (never teal — TEAL is
+// reserved exclusively for foot pressure).
+// =============================================================================
+const CHOICE_PILLS = [
+  { id: "nothing", label: "Nothing", x: 96 },
+  { id: "inner", label: "Inner ear alone", x: 580 },
+  { id: "several", label: "Several senses", x: 1064 },
+] as const;
+
+const ChoicePillRow: React.FC<{
+  enterFrames?: [number, number, number];
+  states?: [
+    "neutral" | "outline" | "dim" | "winner",
+    "neutral" | "outline" | "dim" | "winner",
+    "neutral" | "outline" | "dim" | "winner"
+  ];
+  animateEnter?: boolean;
+  opacity?: number;
+}> = ({
+  enterFrames = [0, 0, 0],
+  states = ["neutral", "neutral", "neutral"],
+  animateEnter = false,
+  opacity = 1,
+}) => {
+  const { frame } = useScene();
+  if (opacity <= 0.005) return null;
+
+  return (
+    <>
+      {CHOICE_PILLS.map((pill, idx) => {
+        const enterT = animateEnter ? fadeIn(frame, enterFrames[idx], 8) : 1;
+        const st = states[idx];
+        const isWinner = st === "winner";
+        const isOutline = st === "outline";
+        const isDim = st === "dim";
+        const eff = enterT * opacity;
+        if (eff <= 0.005) return null;
+
+        const borderCol = isDim
+          ? "rgba(197, 206, 219, 0.34)"
+          : WHITE;
+        const borderWidth = isWinner ? 5 : isOutline ? 4.5 : 3;
+        const bgTint = isWinner
+          ? "rgba(245, 247, 250, 0.22)"
+          : isOutline
+          ? "rgba(245, 247, 250, 0.12)"
+          : "rgba(31, 37, 48, 0.0)";
+
+        return (
+          <div
+            key={pill.id}
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: pill.x,
+              top: 924,
+              width: 456,
+              height: 86,
+              opacity: isDim ? eff * 0.9 : eff,
+              transform: animateEnter
+                ? `translateY(${lerp(14, 0, easeOutCubic(enterT))}px)`
+                : undefined,
+              backgroundColor: isDim ? "#252B36" : COLORS.bgDeep,
+              backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+              border: `${borderWidth}px solid ${borderCol}`,
+              borderRadius: 999,
+              boxShadow: isWinner
+                ? "0 0 30px rgba(245, 247, 250, 0.58), 0 8px 22px rgba(0, 0, 0, 0.36)"
+                : isOutline
+                ? "0 0 20px rgba(245, 247, 250, 0.38), 0 8px 22px rgba(0, 0, 0, 0.34)"
+                : "0 8px 22px rgba(0, 0, 0, 0.26)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: isDim ? "rgba(197, 206, 219, 0.48)" : WHITE,
+              whiteSpace: "nowrap",
+              boxSizing: "border-box",
+            }}
+          >
+            {pill.label}
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+// =============================================================================
+// Scene 11: s09a_sway_question (15.175s)
+// Closer mat framing: starts in Pose C (eyes clearly open, steady) with LIGHT BLUE
+// Sight active and 3 other pathways completely offscreen; cross-fades to Pose B
+// (eyes clearly closed) right on "With her eyes closed" as Sight dims to gray;
+// begins gentle rigid-body side-to-side sway on student herself on "a slow sway".
+// =============================================================================
+const s09a_sway_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const closedF = at("With her eyes closed");
+  const swayF = at("a slow sway");
+  const pickF = at("Pick nothing");
+  const innerEarOptF = at("the inner ear alone");
+  const severalOptF = at("several senses");
+
+  const poseBMix = easeInOutCubic(progress(frame, closedF, 10));
+  const dimSightT = easeInOutCubic(progress(frame, closedF, 14));
+  const swayAmp = easeInOutCubic(progress(frame, swayF, 18));
+  const swayIndIn = fadeIn(frame, swayF, 12);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <MatStudentStage
+        poseBMix={poseBMix}
+        swayAmplitude={swayAmp}
+        clipId="s09aStudentClip"
+      />
+
+      {/* Right-side schematic brain + ONLY Sight badge (3 other pathways completely offscreen) */}
+      <BalancePanel
+        sightState="lit"
+        sightTransition={dimSightT}
+        showOtherLanes={false}
+        swayAmplitude={swayAmp}
+        showSwayIndicator={swayIndIn}
+        brainGlow={0}
+      />
+
+      {/* Three identical neutral dark-slate choice pills with crisp white borders below */}
+      <ChoicePillRow
+        enterFrames={[pickF, innerEarOptF, severalOptF]}
+        states={["neutral", "neutral", "neutral"]}
+        animateEnter
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 12: s09b_sway_hold (5.0s silent — WITH visible 5.0s countdown ring)
+// =============================================================================
+const s09b_sway_hold: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <MatStudentStage
+        poseBMix={1}
+        swayAmplitude={1}
+        clipId="s09bStudentClip"
+      />
+
+      <BalancePanel
+        sightState="dimmed"
+        showOtherLanes={false}
+        swayAmplitude={1}
+        showSwayIndicator={1}
+        brainGlow={0}
+      />
+
+      <ChoicePillRow states={["neutral", "neutral", "neutral"]} />
+
+      {/* Clean 5.0s white circular countdown ring (no numerals) beside the choice pills */}
+      <CountdownRing
+        durationSec={durationSec}
+        x={1652}
+        y={921}
+        size={92}
+        strokeWidth={7}
+        color={WHITE}
+        trackColor="rgba(245, 247, 250, 0.28)"
+        opacity={0.96}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 13: s10_sway_responses (16.55s)
+// Keeps 3 other pathways completely offscreen; neutral WHITE emphasis on
+// "Several senses" pill and strictly neutral WHITE brain (no teal).
+// =============================================================================
+const s10_sway_responses: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const nothingF = at("pick nothing");
+  const otherActiveF = at("other clues active");
+  const innerEarF = at("inner ear alone");
+  const severalF = at("several senses");
+
+  const st0: "neutral" | "outline" | "dim" | "winner" =
+    frame >= otherActiveF ? "dim" : frame >= nothingF ? "outline" : "neutral";
+  const st1: "neutral" | "outline" | "dim" | "winner" =
+    frame >= severalF - 10 ? "dim" : frame >= innerEarF ? "outline" : "neutral";
+  const st2: "neutral" | "outline" | "dim" | "winner" =
+    frame >= severalF ? "winner" : "neutral";
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <MatStudentStage
+        poseBMix={1}
+        swayAmplitude={1}
+        clipId="s10StudentClip"
+      />
+
+      <BalancePanel
+        sightState="dimmed"
+        showOtherLanes={false}
+        swayAmplitude={1}
+        showSwayIndicator={1}
+        brainGlow={0}
+      />
+
+      <ChoicePillRow states={[st0, st1, st2]} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 14: s11_three_cues_reveal (16.2s)
+// Brings in all 3 schematic ribbons & lanes TOGETHER already active at scene
+// start, then pulses and labels each already-active ribbon in exact spoken order.
+// Student's gentle sway dampens smoothly & independently of individual pulses.
+// =============================================================================
+const s11_three_cues_reveal: React.FC = () => {
+  const { frame, fps, durationInFrames, at } = useScene();
+
+  const vestibF = at("vestibular system");
+  const propF = at("Proprioception");
+  const solesF = at("Sensors in your soles");
+
+  // Cleanly fade out choice pills at scene start
+  const pillsOut = fadeOut(frame, 0, 12);
+
+  // Smoothly expand panel & bring in ALL THREE already-active ribbons together right at scene start
+  const panelExpand = easeOutCubic(progress(frame, 0, 16));
+  const allThreeIn = easeOutCubic(progress(frame, 4, 18));
+
+  // Labels appear strictly in spoken order on each already-active pathway
+  const vestibLabelOp = fadeIn(frame, vestibF, 10);
+  const propLabelOp = fadeIn(frame, propF, 10);
+  const solesLabelOp = fadeIn(frame, solesF, 10);
+
+  // Highlight pulse on each already-active ribbon as it is named
+  const vestibHi = pulseWave(frame, vestibF, 52);
+  const propHi = pulseWave(frame, propF, 52);
+  const solesHi = pulseWave(frame, solesF, 52);
+
+  // Student's gentle sway dampens smoothly and continuously to calm upright stance
+  // INDEPENDENTLY of the three individual ribbon pulses
+  const swayAmp =
+    1 - easeInOutCubic(progress(frame, 18, Math.round(durationInFrames * 0.78)));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <MatStudentStage
+        poseBMix={1}
+        swayAmplitude={swayAmp}
+        clipId="s11StudentClip"
+      />
+
+      <BalancePanel
+        sightState="dimmed"
+        showOtherLanes={true}
+        panelExpand={panelExpand}
+        vestibActive={allThreeIn}
+        propActive={allThreeIn}
+        pressureActive={allThreeIn}
+        vestibLabelOpacity={vestibLabelOp}
+        propLabelOpacity={propLabelOp}
+        pressureLabelOpacity={solesLabelOp}
+        vestibHighlight={vestibHi}
+        propHighlight={propHi}
+        pressureHighlight={solesHi}
+        swayAmplitude={swayAmp}
+        showSwayIndicator={1}
+        brainGlow={allThreeIn * 0.42}
+      />
+
+      {/* Anatomical schematic ribbons arching cleanly from beside the closer-framed student to panel lanes */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* 1. AMBER ribbon from beside inner ear -> Vestibular system lane */}
+        <SignalRibbon
+          p0={[708, 212]}
+          p1={[856, 212]}
+          p2={[940, LANE_Y.vestib]}
+          p3={[PANEL_X + 44, LANE_Y.vestib]}
+          color={AMBER}
+          drawProgress={allThreeIn}
+          pulseSpeed={vestibHi > 0.1 ? 0.82 : 0.6}
+          beadCount={2}
+          strokeWidth={8}
+          highlight={vestibHi}
+          frame={frame}
+          fps={fps}
+        />
+
+        {/* 2. PURPLE ribbon from beside legs -> Proprioception lane */}
+        <SignalRibbon
+          p0={[722, 640]}
+          p1={[846, 640]}
+          p2={[940, LANE_Y.prop]}
+          p3={[PANEL_X + 44, LANE_Y.prop]}
+          color={PURPLE}
+          drawProgress={allThreeIn}
+          pulseSpeed={propHi > 0.1 ? 0.82 : 0.6}
+          beadCount={2}
+          strokeWidth={8}
+          highlight={propHi}
+          frame={frame}
+          fps={fps}
+        />
+
+        {/* 3. TEAL ribbon from under soles on blue mat -> Foot pressure lane */}
+        <SignalRibbon
+          p0={[748, 830]}
+          p1={[862, 830]}
+          p2={[940, LANE_Y.pressure]}
+          p3={[PANEL_X + 44, LANE_Y.pressure]}
+          color={TEAL}
+          drawProgress={allThreeIn}
+          pulseSpeed={solesHi > 0.1 ? 0.82 : 0.6}
+          beadCount={2}
+          strokeWidth={8}
+          highlight={solesHi}
+          frame={frame}
+          fps={fps}
+        />
+      </svg>
+
+      {pillsOut > 0.005 ? (
+        <ChoicePillRow states={["dim", "dim", "winner"]} opacity={pillsOut} />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 15: s12_close (22.0s)
+// Same closer mat framing: steady Pose B cross-fades to Pose C (eyes clearly
+// OPEN) right on "opens her eyes"; LIGHT BLUE Sight rejoins; PURPLE pulses on
+// "internal limb sensors"; AMBER pulses on "inner ear organs"; brain & Steady
+// indicator remain strictly neutral WHITE.
+// =============================================================================
+const s12_close: React.FC = () => {
+  const { frame, fps, at } = useScene();
+
+  const opensF = at("opens her eyes");
+  const sightRejoinsF = at("sight rejoins");
+  const internalF = at("internal limb sensors");
+  const innerEarF = at("inner ear organs");
+  const blendsF = at("Your brain blends");
+
+  // Clean cross-fade from steady Pose B (1) to Pose C (0) right on "opens her eyes"
+  const poseBMix = 1 - easeInOutCubic(progress(frame, opensF, 10));
+
+  // Sight brightens smoothly back on at "sight rejoins"
+  const sightOnT = easeOutCubic(progress(frame, sightRejoinsF, 18));
+
+  // Gentle emphasis waves on each named system, then unified blend at the close
+  const propFocus =
+    fadeIn(frame, internalF, 12) * fadeOut(frame, innerEarF - 6, 12);
+  const vestibFocus =
+    fadeIn(frame, innerEarF, 12) * fadeOut(frame, blendsF - 6, 12);
+  const blendAll = fadeIn(frame, blendsF, 18);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <MatStudentStage
+        poseBMix={poseBMix}
+        swayAmplitude={0}
+        clipId="s12StudentClip"
+      />
+
+      <BalancePanel
+        sightState="lit"
+        sightTransition={1 - sightOnT}
+        showOtherLanes={true}
+        vestibActive={1}
+        propActive={1}
+        pressureActive={1}
+        sightHighlight={pulseWave(frame, sightRejoinsF, 44) * 0.6 + blendAll * 0.45}
+        vestibHighlight={vestibFocus * 0.8 + blendAll * 0.45}
+        propHighlight={propFocus * 0.8 + blendAll * 0.45}
+        pressureHighlight={blendAll * 0.45}
+        swayAmplitude={0}
+        showSwayIndicator={1}
+        brainGlow={0.35 + blendAll * 0.45}
+      />
+
+      {/* All four color-coded ribbons flowing cleanly into the brain panel */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* LIGHT BLUE sight ribbon from beside her open eyes -> Sight lane */}
+        <SignalRibbon
+          p0={[708, 174]}
+          p1={[856, 170]}
+          p2={[940, LANE_Y.sight]}
+          p3={[PANEL_X + 44, LANE_Y.sight]}
+          color={LIGHT_BLUE}
+          drawProgress={sightOnT}
+          pulseSpeed={0.62}
+          beadCount={2}
+          strokeWidth={8}
+          highlight={blendAll * 0.5}
+          frame={frame}
+          fps={fps}
+        />
+
+        {/* AMBER vestibular ribbon from beside inner ear -> Vestibular system lane */}
+        <SignalRibbon
+          p0={[708, 212]}
+          p1={[856, 212]}
+          p2={[940, LANE_Y.vestib]}
+          p3={[PANEL_X + 44, LANE_Y.vestib]}
+          color={AMBER}
+          drawProgress={1}
+          pulseSpeed={vestibFocus > 0.2 ? 0.85 : 0.6}
+          beadCount={2}
+          strokeWidth={8}
+          highlight={vestibFocus * 0.85 + blendAll * 0.45}
+          frame={frame}
+          fps={fps}
+        />
+
+        {/* PURPLE proprioception ribbon from beside legs -> Proprioception lane */}
+        <SignalRibbon
+          p0={[722, 640]}
+          p1={[846, 640]}
+          p2={[940, LANE_Y.prop]}
+          p3={[PANEL_X + 44, LANE_Y.prop]}
+          color={PURPLE}
+          drawProgress={1}
+          pulseSpeed={propFocus > 0.2 ? 0.85 : 0.6}
+          beadCount={2}
+          strokeWidth={8}
+          highlight={propFocus * 0.85 + blendAll * 0.45}
+          frame={frame}
+          fps={fps}
+        />
+
+        {/* TEAL foot pressure ribbon from under soles -> Foot pressure lane */}
+        <SignalRibbon
+          p0={[748, 830]}
+          p1={[862, 830]}
+          p2={[940, LANE_Y.pressure]}
+          p3={[PANEL_X + 44, LANE_Y.pressure]}
+          color={TEAL}
+          drawProgress={1}
+          pulseSpeed={0.6}
+          beadCount={2}
+          strokeWidth={8}
+          highlight={blendAll * 0.45}
+          frame={frame}
+          fps={fps}
+        />
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 16: s13_end_card (9.0s silent — NO countdown ring, engine EndCard)
+// 0.0..3.0s: Centered white take-home line alone.
+// 3.0..9.0s: Four-rung ladder strip with Hex on Middle school ('this level'),
+// Graduate (proposed), and STEMhop stemhop.com clear beneath.
+// =============================================================================
+const s13_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="purple"
+        secondaryAccent="teal"
+        dividerAccent="purple"
+        hereBadge={true}
+        headlineFontSize={50}
+        headlineMaxWidth={1580}
+        hereFontSize={36}
+        otherFontSize={36}
+        rowPadding="14px 26px 14px 32px"
+        rowGap={12}
+        stripTop={212}
+        revealStripAtFrame={90}
+        liftBeforeReveal={true}
+        stripFadeFrames={0}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02a_arm_check_setup,
+  s02b_arm_check_hold,
+  s02c_arm_check_open,
+  s03_proprioception_payoff,
+  s04_muscle_sensors,
+  s06_vestibular_intro,
+  s07_semicircular_canals,
+  s08_gravity_organs,
+  s09a_sway_question,
+  s09b_sway_hold,
+  s10_sway_responses,
+  s11_three_cues_reveal,
+  s12_close,
+  s13_end_card,
+};

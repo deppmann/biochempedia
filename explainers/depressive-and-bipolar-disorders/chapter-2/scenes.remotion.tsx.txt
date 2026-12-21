@@ -1,0 +1,3481 @@
+import React from "react";
+import {
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// =============================================================================
+// Fixed studio palette & role color map (matching input/ep-col4/script.json)
+// =============================================================================
+const BG = "#1E2430"; // Deep Slate stage
+const SURFACE = "#262E3D"; // Panel / card surface
+const SURFACE_DEEP = "#181E29"; // Deep badge / card fill
+const PORTRAIT_BG = "#29303C"; // Exact background of twin_1_calm.png & twin_2_calm.png
+
+const WHITE = "#F8FAFC"; // Primary typography, title, question, pills, ring, axes, brackets
+const VIOLET = "#A78BFA"; // Shared DNA, shared family background, inherited traits
+const TEAL = "#2DD4BF"; // Stressful events, Kendler odds-ratio bars, College rung
+const SKY = "#38BDF8"; // Depression band, 'Starts' symbols, depression risk, earlier mild symptoms
+const AMBER = "#F59E0B"; // Caution highlights, wrong-date cues, study source accents
+const SLATE = "#64748B"; // Structural dividers, '?' slot, muted borders
+const SLATE_TEXT = "#94A3B8"; // High-contrast muted slate text on #1E2430
+
+// Non-semantic portrait ring accents matching manifest.json wardrobe
+const TWIN1_RING = "#D96B38"; // Burnt terracotta orange top
+const TWIN2_RING = "#3D8055"; // Deep forest green top
+
+// =============================================================================
+// Motion helpers
+// =============================================================================
+function move(frame: number, start: number, dur = 14): number {
+  return easeInOutCubic(progress(frame, start, dur));
+}
+
+function pulseWave(frame: number, start: number, dur = 32): number {
+  const d = frame - start;
+  if (d < 0 || d > dur) return 0;
+  return Math.sin((d / dur) * Math.PI);
+}
+
+// =============================================================================
+// Shared UI primitives (every visible text >= 36px, safe-margin compliant)
+// =============================================================================
+
+/** Clean high-contrast pill tag for clasp badges, headers, and caution notes. */
+const Pill: React.FC<{
+  text: string;
+  x?: number;
+  y: number;
+  width?: number;
+  centered?: boolean;
+  color: string;
+  textColor?: string;
+  bgColor?: string;
+  fontSize?: number;
+  opacity?: number;
+  pulse?: number;
+  dashed?: boolean;
+  icon?: React.ReactNode;
+}> = ({
+  text,
+  x = 960,
+  y,
+  width,
+  centered = false,
+  color,
+  textColor = color,
+  bgColor = SURFACE_DEEP,
+  fontSize = 36,
+  opacity = 1,
+  pulse = 0,
+  dashed = false,
+  icon,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        transform: centered ? "translateX(-50%)" : undefined,
+        opacity,
+        backgroundColor: bgColor,
+        border: `3px ${dashed ? "dashed" : "solid"} ${color}`,
+        borderRadius: 999,
+        padding: "10px 26px",
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(30 * pulse)}px ${color}`
+            : "0 8px 22px rgba(0, 0, 0, 0.28)",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 12,
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color: textColor,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {icon}
+      <span>{text}</span>
+    </div>
+  );
+};
+
+/** Small crisp DNA-clasp padlock glyph rendered inside Soft Violet clasp pills. */
+const ClaspLockIcon: React.FC<{ color?: string; size?: number }> = ({
+  color = VIOLET,
+  size = 28,
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 28 28"
+    fill="none"
+    style={{ flexShrink: 0, display: "block" }}
+  >
+    <path
+      d="M8 12V9a6 6 0 0 1 12 0v3"
+      stroke={color}
+      strokeWidth={3}
+      strokeLinecap="round"
+    />
+    <rect
+      x={5}
+      y={12}
+      width={18}
+      height={13}
+      rx={4}
+      fill="rgba(167, 139, 250, 0.22)"
+      stroke={color}
+      strokeWidth={2.6}
+    />
+    <circle cx={14} cy={18.5} r={2.2} fill={color} />
+  </svg>
+);
+
+/** Calm framed portrait of Twin 1 (orange top) or Twin 2 (forest green top). */
+const TwinPortrait: React.FC<{
+  src: "twin_1_calm.png" | "twin_2_calm.png";
+  x: number;
+  y: number;
+  size: number;
+  ringColor: string;
+  opacity?: number;
+  glow?: number;
+}> = ({ src, x, y, size, ringColor, opacity = 1, glow = 0 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: size,
+        height: size,
+        opacity,
+        borderRadius: 22,
+        backgroundColor: PORTRAIT_BG,
+        border: `4px solid ${ringColor}`,
+        boxShadow:
+          glow > 0.02
+            ? `0 0 ${Math.round(28 * glow)}px ${ringColor}, 0 10px 26px rgba(0,0,0,0.34)`
+            : "0 10px 26px rgba(0, 0, 0, 0.34)",
+        overflow: "hidden",
+        boxSizing: "border-box",
+      }}
+    >
+      <Illustration
+        poses={[{ src, atFrame: 0 }]}
+        x={0}
+        y={0}
+        width={size - 8}
+        height={size - 8}
+        fit="cover"
+        objectPosition="50% 18%"
+      />
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Key Graphic 1: Identical Twins Timeline (s01, s02, s03, s08)
+// =============================================================================
+const ROW1_PORTRAIT_Y = 330;
+const ROW2_PORTRAIT_Y = 660;
+const PORTRAIT_SIZE = 230;
+const PORTRAIT_X = 210;
+const TRACK_X1 = 490;
+const TRACK_X2 = 1790;
+const ROW1_RAIL_Y = 472;
+const ROW2_RAIL_Y = 782;
+
+interface TwinsTimelineProps {
+  /** Slide offset for smooth exit (e.g. s02 move 2). */
+  dx?: number;
+  opacity?: number;
+  twin1Opacity?: number;
+  twin2Opacity?: number;
+  /** Optional numeral tags — ONLY pass when spoken in the current scene! */
+  twin1Label?: string;
+  twin1LabelOpacity?: number;
+  twin2Label?: string;
+  twin2LabelOpacity?: number;
+  fictionalTagOpacity?: number;
+  /** Shared DNA / Shared DNA & family clasp */
+  claspOpacity?: number;
+  claspLabel?: string;
+  claspPulse?: number;
+  /** Twin 1 setback stamp */
+  twin1SetbackOpacity?: number;
+  twin1SetbackLabel?: string;
+  twin1SetbackPulse?: number;
+  twin1SetbackAmber?: number; // 0..1 shift to warm amber dashed border (s08)
+  twin1SetbackShiftX?: number; // px nudge rightward across month boundary (s08)
+  /** Twin 1 depression band */
+  twin1DepProgress?: number; // 0..1 sweep
+  twin1DepLabel?: string;
+  /** Twin 2 setback stamp (used in s03 move 1 before erasing) */
+  twin2SetbackOpacity?: number;
+  twin2SetbackLabel?: string;
+  /** Twin 2 level rail highlight (s02 move 2 / s01 move 4) */
+  twin2Highlight?: number;
+  /** Outcome shields covering right half of both timelines (s03) */
+  shieldsOpacity?: number;
+  /** "No contrast within pair" tag between timelines (s03 move 1) */
+  noContrastOpacity?: number;
+  /** Earlier mild symptoms dot left of Twin 1's stamp (s08 move 2) */
+  earlierDotOpacity?: number;
+  /** Compact slot geometry for s08 so 'Shop closed' shifts cleanly into an adjacent month slot without touching the depression band */
+  monthSlotsMode?: boolean;
+  /** Month boundary ticks & wrong-date shift visual (s08 moves 3-4) */
+  monthBoundsOpacity?: number;
+  wrongDateShiftT?: number;
+  wrongGroupLabelOpacity?: number;
+  comparePulse?: number;
+}
+
+const TwinsTimelineGraphic: React.FC<TwinsTimelineProps> = ({
+  dx = 0,
+  opacity = 1,
+  twin1Opacity = 1,
+  twin2Opacity = 1,
+  twin1Label,
+  twin1LabelOpacity = 0,
+  twin2Label,
+  twin2LabelOpacity = 0,
+  fictionalTagOpacity = 1,
+  claspOpacity = 0,
+  claspLabel = "Shared DNA",
+  claspPulse = 0,
+  twin1SetbackOpacity = 0,
+  twin1SetbackLabel = "Setback",
+  twin1SetbackPulse = 0,
+  twin1SetbackAmber = 0,
+  twin1SetbackShiftX = 0,
+  twin1DepProgress = 0,
+  twin1DepLabel = "Depression",
+  twin2SetbackOpacity = 0,
+  twin2SetbackLabel = "Setback",
+  twin2Highlight = 0,
+  shieldsOpacity = 0,
+  noContrastOpacity = 0,
+  earlierDotOpacity = 0,
+  monthSlotsMode = false,
+  monthBoundsOpacity = 0,
+  wrongDateShiftT = 0,
+  wrongGroupLabelOpacity = 0,
+  comparePulse = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const stampBaseX = monthSlotsMode ? 765 : 780;
+  const stampW = monthSlotsMode ? 230 : 290;
+  const stampX = stampBaseX + twin1SetbackShiftX;
+  const depX = monthSlotsMode ? 1265 : 1135;
+  const depMaxW = monthSlotsMode ? 505 : 625;
+  const depW = depMaxW * easeOutCubic(twin1DepProgress);
+  const stampFontSize = monthSlotsMode ? 36 : 38;
+  const depFontSize = monthSlotsMode ? 36 : 38;
+  const earlierDotX = monthSlotsMode ? 610 : 656;
+
+  const isAmberBorder = twin1SetbackAmber > 0.35;
+  const stampStroke = isAmberBorder ? AMBER : TEAL;
+  const stampBg = isAmberBorder
+    ? "rgba(245, 158, 11, 0.16)"
+    : "rgba(45, 212, 191, 0.16)";
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        transform: dx !== 0 ? `translateX(${dx}px)` : undefined,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Structural SVG layer: clasp bracket, timeline rails, month boundaries, shift arrow */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+        fill="none"
+      >
+        {/* SOFT VIOLET clasp spine gripping left edge of both portraits */}
+        {claspOpacity > 0.01 ? (
+          <g opacity={claspOpacity}>
+            {claspPulse > 0.02 ? (
+              <path
+                d={`M 204 ${ROW1_PORTRAIT_Y + 115} H 146 V ${ROW2_PORTRAIT_Y + 115} H 204`}
+                stroke={VIOLET}
+                strokeWidth={18}
+                strokeOpacity={0.28 * claspPulse}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ) : null}
+            <path
+              d={`M 204 ${ROW1_PORTRAIT_Y + 115} H 146 V ${ROW2_PORTRAIT_Y + 115} H 204`}
+              stroke={VIOLET}
+              strokeWidth={7}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Vertical bridge between portrait 1 bottom and portrait 2 top */}
+            <line
+              x1={PORTRAIT_X + PORTRAIT_SIZE / 2}
+              y1={ROW1_PORTRAIT_Y + PORTRAIT_SIZE + 4}
+              x2={PORTRAIT_X + PORTRAIT_SIZE / 2}
+              y2={ROW2_PORTRAIT_Y - 4}
+              stroke={VIOLET}
+              strokeWidth={5}
+              strokeDasharray="8 6"
+              strokeOpacity={0.85}
+            />
+            {/* Clasp jaw rivets */}
+            <circle cx={204} cy={ROW1_PORTRAIT_Y + 115} r={7} fill={VIOLET} />
+            <circle cx={204} cy={ROW2_PORTRAIT_Y + 115} r={7} fill={VIOLET} />
+          </g>
+        ) : null}
+
+        {/* Row 1 horizontal timeline rail */}
+        {twin1Opacity > 0.01 ? (
+          <g opacity={twin1Opacity}>
+            <line
+              x1={TRACK_X1}
+              y1={ROW1_RAIL_Y}
+              x2={TRACK_X2 - 14}
+              y2={ROW1_RAIL_Y}
+              stroke={SLATE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={TRACK_X1}
+              y1={ROW1_RAIL_Y - 14}
+              x2={TRACK_X1}
+              y2={ROW1_RAIL_Y + 14}
+              stroke={SLATE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <polygon
+              points={`${TRACK_X2},${ROW1_RAIL_Y} ${TRACK_X2 - 20},${ROW1_RAIL_Y - 11} ${TRACK_X2 - 20},${ROW1_RAIL_Y + 11}`}
+              fill={SLATE}
+            />
+          </g>
+        ) : null}
+
+        {/* Row 2 horizontal timeline rail */}
+        {twin2Opacity > 0.01 ? (
+          <g opacity={twin2Opacity}>
+            {twin2Highlight > 0.02 ? (
+              <line
+                x1={TRACK_X1}
+                y1={ROW2_RAIL_Y}
+                x2={TRACK_X2 - 14}
+                y2={ROW2_RAIL_Y}
+                stroke={WHITE}
+                strokeWidth={14}
+                strokeOpacity={0.22 * twin2Highlight}
+                strokeLinecap="round"
+              />
+            ) : null}
+            <line
+              x1={TRACK_X1}
+              y1={ROW2_RAIL_Y}
+              x2={TRACK_X2 - 14}
+              y2={ROW2_RAIL_Y}
+              stroke={twin2Highlight > 0.2 ? WHITE : SLATE}
+              strokeWidth={twin2Highlight > 0.2 ? 6 : 5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={TRACK_X1}
+              y1={ROW2_RAIL_Y - 14}
+              x2={TRACK_X1}
+              y2={ROW2_RAIL_Y + 14}
+              stroke={twin2Highlight > 0.2 ? WHITE : SLATE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <polygon
+              points={`${TRACK_X2},${ROW2_RAIL_Y} ${TRACK_X2 - 20},${ROW2_RAIL_Y - 11} ${TRACK_X2 - 20},${ROW2_RAIL_Y + 11}`}
+              fill={twin2Highlight > 0.2 ? WHITE : SLATE}
+            />
+          </g>
+        ) : null}
+
+        {/* s08: Earlier mild symptoms dot + short stem */}
+        {earlierDotOpacity > 0.01 ? (
+          <g opacity={earlierDotOpacity}>
+            <circle cx={earlierDotX} cy={ROW1_RAIL_Y} r={22} fill={SKY} fillOpacity={0.22} />
+            <circle
+              cx={earlierDotX}
+              cy={ROW1_RAIL_Y}
+              r={12}
+              fill={SKY}
+              stroke={WHITE}
+              strokeWidth={3}
+            />
+            <line
+              x1={earlierDotX}
+              y1={ROW1_RAIL_Y + 14}
+              x2={earlierDotX}
+              y2={ROW1_RAIL_Y + 44}
+              stroke={SKY}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* s08: Unnumbered equal-width month slot boundaries (x=760, 1000, 1240) & shift arrow */}
+        {monthBoundsOpacity > 0.01 ? (
+          <g opacity={monthBoundsOpacity}>
+            {[760, 1000, 1240].map((bx) => (
+              <line
+                key={bx}
+                x1={bx}
+                y1={ROW1_RAIL_Y - 58}
+                x2={bx}
+                y2={ROW1_RAIL_Y + 26}
+                stroke={AMBER}
+                strokeWidth={3.5}
+                strokeDasharray="10 8"
+                strokeOpacity={0.82}
+              />
+            ))}
+
+            {/* Curved WARM AMBER shift arrow arching cleanly from Slot A (880) across boundary 1000 to Slot B (1120) */}
+            {wrongDateShiftT > 0.02 ? (
+              <g opacity={wrongDateShiftT}>
+                <path
+                  d={`M 880 ${ROW1_RAIL_Y - 52} Q 1000 ${ROW1_RAIL_Y - 122} ${lerp(
+                    890,
+                    1116,
+                    wrongDateShiftT
+                  )} ${ROW1_RAIL_Y - 52}`}
+                  stroke={AMBER}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                />
+                {wrongDateShiftT > 0.78 ? (
+                  <polygon
+                    points={`1126,${ROW1_RAIL_Y - 46} 1100,${ROW1_RAIL_Y - 64} 1108,${ROW1_RAIL_Y - 38}`}
+                    fill={AMBER}
+                  />
+                ) : null}
+              </g>
+            ) : null}
+
+            {/* s08 move 4: two equal-width adjacent month-group brackets pulsing in WARM AMBER cleanly below 'Earlier mild symptoms' */}
+            {comparePulse > 0.01 ? (
+              <g opacity={0.45 + 0.55 * comparePulse}>
+                {/* Slot A bracket */}
+                <path
+                  d={`M 766 ${ROW1_RAIL_Y + 116} V ${ROW1_RAIL_Y + 136} H 994 V ${ROW1_RAIL_Y + 116}`}
+                  stroke={AMBER}
+                  strokeWidth={5 + 2 * comparePulse}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {/* Slot B bracket */}
+                <path
+                  d={`M 1006 ${ROW1_RAIL_Y + 116} V ${ROW1_RAIL_Y + 136} H 1234 V ${ROW1_RAIL_Y + 116}`}
+                  stroke={AMBER}
+                  strokeWidth={5 + 2 * comparePulse}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Portraits */}
+      <TwinPortrait
+        src="twin_1_calm.png"
+        x={PORTRAIT_X}
+        y={ROW1_PORTRAIT_Y}
+        size={PORTRAIT_SIZE}
+        ringColor={TWIN1_RING}
+        opacity={twin1Opacity}
+      />
+      <TwinPortrait
+        src="twin_2_calm.png"
+        x={PORTRAIT_X}
+        y={ROW2_PORTRAIT_Y}
+        size={PORTRAIT_SIZE}
+        ringColor={TWIN2_RING}
+        opacity={twin2Opacity}
+        glow={twin2Highlight}
+      />
+
+      {/* Clasp pill cleanly positioned between Portrait 1 (y<=560) and Portrait 2 (y>=660) */}
+      {claspOpacity > 0.01 ? (
+        <Pill
+          text={claspLabel}
+          x={112}
+          y={580}
+          color={VIOLET}
+          textColor={WHITE}
+          bgColor="#262040"
+          fontSize={36}
+          opacity={claspOpacity}
+          pulse={claspPulse}
+          icon={<ClaspLockIcon color={VIOLET} size={26} />}
+        />
+      ) : null}
+
+      {/* Twin 1 / Twin 2 tags (strictly shown ONLY when spoken in the scene) */}
+      {twin1Label && twin1LabelOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: TRACK_X1,
+            top: 342,
+            opacity: twin1LabelOpacity,
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          <span
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: 9,
+              backgroundColor: TWIN1_RING,
+              display: "inline-block",
+              flexShrink: 0,
+            }}
+          />
+          <span>{twin1Label}</span>
+        </div>
+      ) : null}
+
+      {twin2Label && twin2LabelOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: TRACK_X1,
+            top: 668,
+            opacity: twin2LabelOpacity,
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          <span
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: 9,
+              backgroundColor: TWIN2_RING,
+              display: "inline-block",
+              flexShrink: 0,
+            }}
+          />
+          <span>{twin2Label}</span>
+        </div>
+      ) : null}
+
+      {/* "Fictional example" tag above right end of timelines (well below top-right Hex) */}
+      {fictionalTagOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: 130,
+            top: 344,
+            opacity: fictionalTagOpacity,
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: SLATE_TEXT,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Fictional example
+        </div>
+      ) : null}
+
+      {/* Twin 1 TEAL Setback / Shop closed stamp */}
+      {twin1SetbackOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: stampX,
+            top: ROW1_RAIL_Y - 38,
+            width: stampW,
+            height: 76,
+            opacity: twin1SetbackOpacity,
+            backgroundColor: SURFACE_DEEP,
+            backgroundImage: `linear-gradient(0deg, ${stampBg}, ${stampBg})`,
+            border: `3.5px ${isAmberBorder ? "dashed" : "solid"} ${stampStroke}`,
+            borderRadius: 16,
+            boxShadow:
+              twin1SetbackPulse > 0.02
+                ? `0 0 ${Math.round(30 * twin1SetbackPulse)}px ${stampStroke}`
+                : "0 8px 20px rgba(0,0,0,0.3)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: stampFontSize,
+            fontWeight: FONT.weight.bold,
+            color: isAmberBorder ? AMBER : TEAL,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          {twin1SetbackLabel}
+        </div>
+      ) : null}
+
+      {/* Twin 1 CALM SKY BLUE Depression / Major depressive episode band */}
+      {twin1DepProgress > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: depX,
+            top: ROW1_RAIL_Y - 38,
+            width: Math.max(8, depW),
+            height: 76,
+            opacity: Math.min(1, twin1DepProgress * 3),
+            backgroundColor: SURFACE_DEEP,
+            backgroundImage:
+              "linear-gradient(90deg, rgba(56, 189, 248, 0.24), rgba(56, 189, 248, 0.14))",
+            border: `3.5px solid ${SKY}`,
+            borderRadius: 16,
+            overflow: "hidden",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "0 18px",
+            fontSize: depFontSize,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          {twin1DepProgress > 0.45 ? twin1DepLabel : ""}
+        </div>
+      ) : null}
+
+      {/* Twin 2 TEAL Setback stamp (s03 move 1 before erasing) */}
+      {twin2SetbackOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 780,
+            top: ROW2_RAIL_Y - 38,
+            width: stampW,
+            height: 76,
+            opacity: twin2SetbackOpacity,
+            backgroundColor: SURFACE_DEEP,
+            backgroundImage:
+              "linear-gradient(0deg, rgba(45, 212, 191, 0.16), rgba(45, 212, 191, 0.16))",
+            border: `3.5px solid ${TEAL}`,
+            borderRadius: 16,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            whiteSpace: "nowrap",
+            boxSizing: "border-box",
+          }}
+        >
+          {twin2SetbackLabel}
+        </div>
+      ) : null}
+
+      {/* Neutral MUTED SLATE shields covering right outcome stretches (s03) */}
+      {shieldsOpacity > 0.01 ? (
+        <>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: depX,
+              top: ROW1_RAIL_Y - 40,
+              width: depMaxW,
+              height: 80,
+              opacity: shieldsOpacity,
+              backgroundColor: "#2B3445",
+              border: `3px solid ${SLATE}`,
+              borderRadius: 16,
+              backgroundImage:
+                "repeating-linear-gradient(-45deg, rgba(100,116,139,0.16) 0 12px, transparent 12px 24px)",
+              boxSizing: "border-box",
+            }}
+          />
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: depX,
+              top: ROW2_RAIL_Y - 40,
+              width: depMaxW,
+              height: 80,
+              opacity: shieldsOpacity,
+              backgroundColor: "#2B3445",
+              border: `3px solid ${SLATE}`,
+              borderRadius: 16,
+              backgroundImage:
+                "repeating-linear-gradient(-45deg, rgba(100,116,139,0.16) 0 12px, transparent 12px 24px)",
+              boxSizing: "border-box",
+            }}
+          />
+        </>
+      ) : null}
+
+      {/* s03 move 1: "No contrast within pair" tag centered between the two stamps */}
+      {noContrastOpacity > 0.01 ? (
+        <Pill
+          text="No contrast within pair"
+          x={925}
+          y={580}
+          centered
+          color={SLATE}
+          textColor={SLATE_TEXT}
+          bgColor={SURFACE}
+          fontSize={36}
+          opacity={noContrastOpacity}
+        />
+      ) : null}
+
+      {/* s08 move 2: "Earlier mild symptoms" label beneath dot */}
+      {earlierDotOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 484,
+            top: ROW1_RAIL_Y + 48,
+            opacity: earlierDotOpacity,
+            fontSize: 36,
+            fontWeight: FONT.weight.semibold,
+            color: SKY,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Earlier mild symptoms
+        </div>
+      ) : null}
+
+      {/* s08 move 3: "Getting the date wrong" above shift arrow */}
+      {wrongDateShiftT > 0.05 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1000,
+            top: 292,
+            transform: "translateX(-50%)",
+            opacity: wrongDateShiftT,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Getting the date wrong
+        </div>
+      ) : null}
+
+      {/* s08 move 3: "Month in wrong group" below destination slot B */}
+      {wrongGroupLabelOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1120,
+            top: ROW1_RAIL_Y + 150,
+            transform: "translateX(-50%)",
+            opacity: wrongGroupLabelOpacity,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Month in wrong group
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared Key Graphic 3: Kendler (1999) Odds-Ratio Chart Geometry (s04a..s07)
+// =============================================================================
+const CHART = {
+  left: 210,
+  right: 1770,
+  top: 305,
+  bottom: 815,
+  maxVal: 6.2,
+  bar1X: 430,
+  bar2X: 990,
+  barW: 260,
+} as const;
+
+function chartY(val: number): number {
+  const pxPerUnit = (CHART.bottom - CHART.top) / CHART.maxVal;
+  return CHART.bottom - val * pxPerUnit;
+}
+
+const Y_ONE = chartY(1.0); // ~733
+const Y_358 = chartY(3.58); // ~521
+const Y_564 = chartY(5.64); // ~351
+
+interface KendlerChartBaseProps {
+  opacity?: number;
+  baselineProgress?: number; // 0..1 sweep of dashed 1.0 line
+  baselineLabelOpacity?: number;
+  baselineHighlight?: number; // 0..1 subtle glow (s05a / s06)
+  subtitleHighlight?: number; // 0..1 subtle emphasis (s05a)
+  /** Temporary upward TEAL guide arrow above 1.0 (s04a move 6, fades out at s04b 0.0s) */
+  higherOddsArrowProgress?: number; // 0..1 upward sweep
+  higherOddsLabelOpacity?: number;
+  higherOddsOpacity?: number; // overall fade (1 in s04a, fadeOut at 0.0s in s04b)
+  sourceHeaderOpacity?: number;
+  /** Optional sample metadata line (s04b only, revealed strictly on spoken cues) */
+  subTagOpacity?: number;
+  monthsCountOpacity?: number;
+  onsetsCountOpacity?: number;
+  /** Subtle MUTED SLATE sub-tag separating regression estimates from raw counts (s04b move 4) */
+  modelTagOpacity?: number;
+  modelTagPulse?: number;
+  /** Bar 1 (Full study sample: 5.64) */
+  bar1Progress?: number; // 0..1 height of 5.64
+  bar1ValueOpacity?: number;
+  bar1LabelOpacity?: number;
+  /** Bar 2 slot / covered '?' / revealed 3.58 */
+  bar2SlotOpacity?: number;
+  bar2QuestionOpacity?: number;
+  bar2QuestionPulse?: number;
+  /** s05a moves 2-3: equal-emphasis neutral white/slate highlights (no TEAL reveal accent) */
+  bar2NeutralBaselineGlow?: number;
+  bar2NeutralAboveGlow?: number;
+  bar2ZoneGlow?: number; // s06 move 3: softly illuminate chart space ABOVE dashed 1.0 line while covered
+  bar2Progress?: number; // 0..1 height of 3.58 (s07)
+  bar2ValueOpacity?: number;
+  bar2Glow?: number; // s07 move 3-4
+  bar2ClaspOpacity?: number;
+  bar2ClaspPulse?: number;
+  bar2LabelOpacity?: number;
+  /** s06 move 1: softly pulse dashed 1.0 baseline across Bar 2 slot */
+  bar2BaselineGlow?: number;
+}
+
+const KendlerChartBase: React.FC<KendlerChartBaseProps> = ({
+  opacity = 1,
+  baselineProgress = 1,
+  baselineLabelOpacity = 1,
+  baselineHighlight = 0,
+  subtitleHighlight = 0,
+  higherOddsArrowProgress = 0,
+  higherOddsLabelOpacity = 0,
+  higherOddsOpacity = 0,
+  sourceHeaderOpacity = 0,
+  subTagOpacity = 0,
+  monthsCountOpacity = 0,
+  onsetsCountOpacity = 0,
+  modelTagOpacity = 0,
+  modelTagPulse = 0,
+  bar1Progress = 0,
+  bar1ValueOpacity = 0,
+  bar1LabelOpacity = 0,
+  bar2SlotOpacity = 0,
+  bar2QuestionOpacity = 0,
+  bar2QuestionPulse = 0,
+  bar2NeutralBaselineGlow = 0,
+  bar2NeutralAboveGlow = 0,
+  bar2ZoneGlow = 0,
+  bar2Progress = 0,
+  bar2ValueOpacity = 0,
+  bar2Glow = 0,
+  bar2ClaspOpacity = 0,
+  bar2ClaspPulse = 0,
+  bar2LabelOpacity = 0,
+  bar2BaselineGlow = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const b1H = (CHART.bottom - Y_564) * easeOutCubic(bar1Progress);
+  const b2H = (CHART.bottom - Y_358) * easeOutCubic(bar2Progress);
+  const lineEndX = lerp(CHART.left, CHART.right, easeOutCubic(baselineProgress));
+  const guideArrowT = easeOutCubic(higherOddsArrowProgress);
+  const guideX = 760;
+  const guideStartY = Y_ONE - 18;
+  const guideEndY = Y_ONE - 260;
+  const guideCurY = lerp(guideStartY, guideEndY, guideArrowT);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      {/* Chart title & subtitle (top-left, completely clear of top-right Hex) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 120,
+          top: 60,
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Major depression onset odds ratio
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 120,
+          top: 120,
+          fontSize: 36,
+          fontWeight: subtitleHighlight > 0.2 ? FONT.weight.bold : FONT.weight.medium,
+          color: subtitleHighlight > 0.2 ? WHITE : SLATE_TEXT,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Event month vs. no-event month
+      </div>
+
+      {/* Study source header (revealed on "1999" in s04b and kept steady through s07) */}
+      {sourceHeaderOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 120,
+            top: 170,
+            opacity: sourceHeaderOpacity,
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Kendler, Karkowski &amp; Prescott (1999)
+        </div>
+      ) : null}
+
+      {/* s04b sample detail row (each piece gated strictly on its spoken cue) */}
+      {subTagOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 120,
+            top: 218,
+            display: "flex",
+            alignItems: "center",
+            gap: 18,
+            fontSize: 36,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span style={{ opacity: subTagOpacity, color: SLATE_TEXT, fontWeight: FONT.weight.medium }}>
+            Female twins · personal events
+          </span>
+          {monthsCountOpacity > 0.01 ? (
+            <span style={{ opacity: monthsCountOpacity, color: WHITE, fontWeight: FONT.weight.semibold }}>
+              · 24,648 person-months
+            </span>
+          ) : null}
+          {onsetsCountOpacity > 0.01 ? (
+            <span style={{ opacity: onsetsCountOpacity, color: WHITE, fontWeight: FONT.weight.semibold }}>
+              · 316 major depression onsets
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* s04b move 4: subtle MUTED SLATE sub-tag beneath sample summary separating regression estimates from raw counts */}
+      {modelTagOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 740,
+            top: 268,
+            opacity: modelTagOpacity,
+            fontSize: 36,
+            fontWeight: modelTagPulse > 0.2 ? FONT.weight.semibold : FONT.weight.medium,
+            color: modelTagPulse > 0.2 ? WHITE : SLATE_TEXT,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Model-estimated odds ratios
+        </div>
+      ) : null}
+
+      {/* SVG Axes, dashed 1.0 reference line, zone glow, and bars */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+        fill="none"
+      >
+        {/* Subtle vertical axis (unnumbered!) */}
+        <line
+          x1={CHART.left}
+          y1={CHART.bottom}
+          x2={CHART.left}
+          y2={CHART.top}
+          stroke={WHITE}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        <polygon
+          points={`${CHART.left},${CHART.top - 12} ${CHART.left - 10},${CHART.top + 8} ${CHART.left + 10},${CHART.top + 8}`}
+          fill={WHITE}
+        />
+
+        {/* Horizontal base axis */}
+        <line
+          x1={CHART.left}
+          y1={CHART.bottom}
+          x2={CHART.right}
+          y2={CHART.bottom}
+          stroke={WHITE}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+
+        {/* s04a move 6 / s04b 0.0s fade-out: temporary upward TEAL guide arrow above 1.0 */}
+        {higherOddsOpacity > 0.01 && guideArrowT > 0.01 ? (
+          <g opacity={higherOddsOpacity}>
+            <line
+              x1={guideX}
+              y1={guideStartY}
+              x2={guideX}
+              y2={guideCurY}
+              stroke={TEAL}
+              strokeWidth={16}
+              strokeOpacity={0.2}
+              strokeLinecap="round"
+            />
+            <line
+              x1={guideX}
+              y1={guideStartY}
+              x2={guideX}
+              y2={guideCurY}
+              stroke={TEAL}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            {guideArrowT > 0.72 ? (
+              <polygon
+                points={`${guideX},${guideCurY - 14} ${guideX - 14},${guideCurY + 14} ${guideX + 14},${guideCurY + 14}`}
+                fill={TEAL}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* s05a move 3: neutral highlight of chart zone ABOVE dashed 1.0 line beside covered '?' slot (no TEAL accent) */}
+        {bar2NeutralAboveGlow > 0.01 ? (
+          <g opacity={bar2NeutralAboveGlow}>
+            <rect
+              x={CHART.bar2X - 20}
+              y={476}
+              width={CHART.barW + 40}
+              height={Y_ONE - 476 - 8}
+              rx={14}
+              fill={WHITE}
+              fillOpacity={0.11}
+              stroke={SLATE_TEXT}
+              strokeWidth={2.5}
+              strokeOpacity={0.62}
+            />
+          </g>
+        ) : null}
+
+        {/* s06 move 3: softly illuminate chart space ABOVE dashed 1.0 line while Bar 2 stays covered with '?' */}
+        {bar2ZoneGlow > 0.01 ? (
+          <g opacity={bar2ZoneGlow}>
+            <rect
+              x={CHART.bar2X - 24}
+              y={476}
+              width={CHART.barW + 48}
+              height={Y_ONE - 476 - 8}
+              rx={14}
+              fill={TEAL}
+              fillOpacity={0.18}
+              stroke={TEAL}
+              strokeWidth={2.5}
+              strokeOpacity={0.55}
+            />
+          </g>
+        ) : null}
+
+        {/* Bar 1: Full study sample (TEAL, 5.64) */}
+        {b1H > 1 ? (
+          <rect
+            x={CHART.bar1X}
+            y={CHART.bottom - b1H}
+            width={CHART.barW}
+            height={b1H}
+            rx={12}
+            fill={TEAL}
+            fillOpacity={0.88}
+            stroke={TEAL}
+            strokeWidth={3}
+          />
+        ) : null}
+
+        {/* Bar 2 empty/covered '?' slot outline (s05a, s05b, s06) */}
+        {bar2SlotOpacity > 0.01 ? (
+          <rect
+            x={CHART.bar2X}
+            y={476}
+            width={CHART.barW}
+            height={CHART.bottom - 476}
+            rx={12}
+            fill={SURFACE}
+            fillOpacity={0.55 * bar2SlotOpacity}
+            stroke={SLATE}
+            strokeWidth={4}
+            strokeDasharray="12 10"
+            strokeOpacity={bar2SlotOpacity}
+          />
+        ) : null}
+
+        {/* Bar 2: Identical pairs (TEAL, 3.58) */}
+        {b2H > 1 ? (
+          <g>
+            {bar2Glow > 0.02 ? (
+              <rect
+                x={CHART.bar2X - 8}
+                y={CHART.bottom - b2H - 8}
+                width={CHART.barW + 16}
+                height={Math.max(0, Y_ONE - (CHART.bottom - b2H) + 8)}
+                rx={16}
+                fill={TEAL}
+                fillOpacity={0.22 * bar2Glow}
+              />
+            ) : null}
+            <rect
+              x={CHART.bar2X}
+              y={CHART.bottom - b2H}
+              width={CHART.barW}
+              height={b2H}
+              rx={12}
+              fill={TEAL}
+              fillOpacity={0.9}
+              stroke={TEAL}
+              strokeWidth={3}
+            />
+          </g>
+        ) : null}
+
+        {/* Dashed horizontal 1.0 = equal odds reference line */}
+        {baselineProgress > 0.01 ? (
+          <g>
+            {baselineHighlight > 0.02 ? (
+              <line
+                x1={CHART.left}
+                y1={Y_ONE}
+                x2={lineEndX}
+                y2={Y_ONE}
+                stroke={WHITE}
+                strokeWidth={12}
+                strokeOpacity={0.28 * baselineHighlight}
+              />
+            ) : null}
+            <line
+              x1={CHART.left}
+              y1={Y_ONE}
+              x2={lineEndX}
+              y2={Y_ONE}
+              stroke={WHITE}
+              strokeWidth={4}
+              strokeDasharray="14 10"
+              strokeOpacity={0.92}
+            />
+          </g>
+        ) : null}
+
+        {/* s05a move 2: neutral CRISP WHITE baseline highlight across Bar 2 slot (matches move 3 emphasis) */}
+        {bar2NeutralBaselineGlow > 0.01 ? (
+          <g opacity={bar2NeutralBaselineGlow}>
+            <line
+              x1={CHART.bar2X - 24}
+              y1={Y_ONE}
+              x2={CHART.bar2X + CHART.barW + 24}
+              y2={Y_ONE}
+              stroke={WHITE}
+              strokeWidth={14}
+              strokeOpacity={0.28}
+              strokeLinecap="round"
+            />
+            <line
+              x1={CHART.bar2X - 24}
+              y1={Y_ONE}
+              x2={CHART.bar2X + CHART.barW + 24}
+              y2={Y_ONE}
+              stroke={WHITE}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* s06 move 1: softly pulse dashed 1.0 baseline across Bar 2 slot */}
+        {bar2BaselineGlow > 0.01 ? (
+          <g opacity={bar2BaselineGlow}>
+            <line
+              x1={CHART.bar2X - 24}
+              y1={Y_ONE}
+              x2={CHART.bar2X + CHART.barW + 24}
+              y2={Y_ONE}
+              stroke={WHITE}
+              strokeWidth={14}
+              strokeOpacity={0.32}
+              strokeLinecap="round"
+            />
+            <line
+              x1={CHART.bar2X - 24}
+              y1={Y_ONE}
+              x2={CHART.bar2X + CHART.barW + 24}
+              y2={Y_ONE}
+              stroke={WHITE}
+              strokeWidth={5.5}
+              strokeDasharray="14 10"
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Temporary upward TEAL guide label (s04a move 6, fades out at s04b 0.0s) */}
+      {higherOddsOpacity * higherOddsLabelOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: guideX + 36,
+            top: Math.round((guideStartY + guideEndY) / 2 - 24),
+            opacity: higherOddsOpacity * higherOddsLabelOpacity,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.2,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Higher odds in setback months
+        </div>
+      ) : null}
+
+      {/* "1.0 = equal odds" baseline label (below line on far right, zero collision with bars or pills) */}
+      {baselineLabelOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.width - CHART.right,
+            top: Y_ONE + 14,
+            opacity: baselineLabelOpacity,
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: baselineHighlight > 0.2 ? WHITE : "#E2E8F0",
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          1.0 = equal odds
+        </div>
+      ) : null}
+
+      {/* Bar 1 numeral '5.64' */}
+      {bar1ValueOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: CHART.bar1X + CHART.barW / 2,
+            top: Y_564 - 62,
+            transform: "translateX(-50%)",
+            opacity: bar1ValueOpacity,
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          5.64
+        </div>
+      ) : null}
+
+      {/* Bar 1 x-axis label */}
+      {bar1LabelOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: CHART.bar1X + CHART.barW / 2,
+            top: CHART.bottom + 18,
+            transform: "translateX(-50%)",
+            opacity: bar1LabelOpacity,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.18,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Full study sample
+        </div>
+      ) : null}
+
+      {/* Bar 2 covered '?' placeholder */}
+      {bar2QuestionOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: CHART.bar2X + CHART.barW / 2,
+            top: 580,
+            transform: `translateX(-50%) scale(${1 + 0.14 * bar2QuestionPulse})`,
+            opacity: bar2QuestionOpacity,
+            fontSize: 82,
+            fontWeight: FONT.weight.bold,
+            color: bar2QuestionPulse > 0.1 ? WHITE : SLATE_TEXT,
+            lineHeight: 1,
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+
+      {/* Bar 2 numeral '3.58' */}
+      {bar2ValueOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: CHART.bar2X + CHART.barW / 2,
+            top: Y_358 - 62,
+            transform: "translateX(-50%)",
+            opacity: bar2ValueOpacity,
+            fontSize: 52,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          3.58
+        </div>
+      ) : null}
+
+      {/* Compact SOFT VIOLET clasp locked above Bar 2 */}
+      {bar2ClaspOpacity > 0.01 ? (
+        <Pill
+          text="Shared DNA & family"
+          x={CHART.bar2X + CHART.barW / 2}
+          y={390}
+          centered
+          color={VIOLET}
+          textColor={WHITE}
+          bgColor="#262040"
+          fontSize={36}
+          opacity={bar2ClaspOpacity}
+          pulse={bar2ClaspPulse}
+          icon={<ClaspLockIcon color={VIOLET} size={24} />}
+        />
+      ) : null}
+
+      {/* Bar 2 x-axis label */}
+      {bar2LabelOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: CHART.bar2X + CHART.barW / 2,
+            top: CHART.bottom + 14,
+            width: 440,
+            transform: "translateX(-50%)",
+            opacity: bar2LabelOpacity,
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.18,
+          }}
+        >
+          Identical pairs:
+          <br />
+          only one faced event
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/** Equal-weight prediction choice pill (s05a, s05b, s06). Zero numerals. */
+const ChoicePill: React.FC<{
+  children: React.ReactNode;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  opacity?: number;
+  dimmed?: boolean;
+  highlightColor?: string | null;
+  highlightPulse?: number;
+}> = ({
+  children,
+  x,
+  y,
+  width = 368,
+  height = 104,
+  opacity = 1,
+  dimmed = false,
+  highlightColor = null,
+  highlightPulse = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  const active = Boolean(highlightColor) && !dimmed;
+  const borderCol = active ? highlightColor! : dimmed ? SLATE : WHITE;
+  const bg =
+    active && highlightColor === VIOLET
+      ? "rgba(167, 139, 250, 0.22)"
+      : active && highlightColor === TEAL
+      ? "rgba(45, 212, 191, 0.24)"
+      : SURFACE;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: SURFACE_DEEP,
+        backgroundImage: `linear-gradient(0deg, ${bg}, ${bg})`,
+        border: `${active ? 4 : 3}px solid ${borderCol}`,
+        borderRadius: 30,
+        boxShadow: active
+          ? `0 0 ${Math.round(28 + 16 * highlightPulse)}px ${borderCol}`
+          : dimmed
+          ? "none"
+          : "0 8px 20px rgba(0, 0, 0, 0.28)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "0 20px",
+        fontSize: 36,
+        fontWeight: FONT.weight.bold,
+        color: dimmed ? SLATE_TEXT : WHITE,
+        lineHeight: 1.16,
+        textAlign: "center",
+        boxSizing: "border-box",
+      }}
+    >
+      <span>{children}</span>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_hook_and_topic (21.0s)
+// =============================================================================
+const s01_hook_and_topic: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const twin1F = at("Twin 1");
+  const twin2F = at("Twin 2");
+  const fictionalF = at("fictional");
+  const dnaF = at("sharing");
+  const setbackF = at("setback");
+  const depF = at("later develops depression");
+  const questionF = at("what can comparing");
+  const aboutF = at("This is about");
+  const titleF = at("co-twin control");
+  const returnF = at("comparing identical twins");
+  const onlyOneF = at("only one");
+
+  // Keep twin portraits and timelines continuously on screen throughout Scene 1.
+  // Fade out opening question on "This is about" and reveal large title on "co-twin control".
+  const questionIn = fadeIn(frame, questionF, 12);
+  const questionOut = fadeOut(frame, aboutF, 12);
+  const titleIn = fadeIn(frame, titleF - 2, 12);
+
+  const claspPulse =
+    pulseWave(frame, dnaF, 26) +
+    pulseWave(frame, returnF + 10, 44);
+  const setbackPulse =
+    pulseWave(frame, setbackF, 24) +
+    pulseWave(frame, onlyOneF, 40);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Key Graphic 1: Fictional Identical Twins Timeline (continuously visible) */}
+      <TwinsTimelineGraphic
+        opacity={1}
+        twin1Opacity={fadeIn(frame, twin1F, 10)}
+        twin2Opacity={fadeIn(frame, twin2F, 10)}
+        twin1Label="Twin 1"
+        twin1LabelOpacity={fadeIn(frame, twin1F, 10)}
+        twin2Label="Twin 2"
+        twin2LabelOpacity={fadeIn(frame, twin2F, 10)}
+        fictionalTagOpacity={fadeIn(frame, fictionalF, 10)}
+        claspOpacity={fadeIn(frame, dnaF, 12)}
+        claspLabel="Shared DNA"
+        claspPulse={Math.min(1, claspPulse)}
+        twin1SetbackOpacity={fadeIn(frame, setbackF, 10)}
+        twin1SetbackLabel="Setback"
+        twin1SetbackPulse={Math.min(1, setbackPulse)}
+        twin1DepProgress={progress(frame, depF, 20)}
+        twin1DepLabel="Depression"
+        twin2Highlight={pulseWave(frame, onlyOneF, 44)}
+      />
+
+      {/* Opening question in upper band (fades out cleanly before title enters) */}
+      {questionIn * questionOut > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 120,
+            top: 96,
+            width: 1560,
+            opacity: questionIn * questionOut,
+            fontSize: 44,
+            fontWeight: FONT.weight.semibold,
+            color: WHITE,
+            lineHeight: 1.32,
+            textAlign: "left",
+          }}
+        >
+          When one twin goes through a setback and later develops depression, what can comparing the twins reveal?
+        </div>
+      ) : null}
+
+      {/* Large CRISP WHITE title 'Co-Twin Control' cleanly in upper band above timelines (poster frame) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 160,
+            top: 118,
+            width: 1600,
+            opacity: titleIn,
+            transform: `translateY(${lerp(-10, 0, easeOutCubic(titleIn))}px)`,
+            fontSize: 96,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            letterSpacing: -0.8,
+            lineHeight: 1.12,
+            textAlign: "center",
+          }}
+        >
+          Co-Twin Control
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_gene_env_correlation (30.625s)
+// =============================================================================
+const s02_gene_env_correlation: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const shopF = at("shop closes");
+  const mdeF = at("major depressive episode");
+  const twin2NotF = at("Twin2 does not");
+  const researchersF = at("Researchers cannot");
+  const inheritedF = at("Inherited traits");
+  const impulseF = at("Acting on impulse");
+  const conflictsF = at("strained conflicts");
+  const gecF = at("gene-environment correlation");
+  const raiseDepF = at("also raise");
+  const depRiskF = at("depression risk");
+  const linkedF = at("stress and depression");
+
+  // Smoothly dim & glide timelines off to the left during "Researchers cannot randomly assign hardships."
+  // so their exit hands off directly into 'Inherited traits' with ZERO blank frames and ZERO numerals in moves 3-7.
+  const recedeDur = Math.max(24, inheritedF - researchersF - 28);
+  const recedeT = move(frame, researchersF + 2, recedeDur);
+  const slideOutT = move(frame, inheritedF - 26, 24);
+  const timelinesOpacity = lerp(1, 0.5, recedeT) * (1 - slideOutT);
+  const timelinesDx = lerp(0, -140, recedeT) + lerp(0, -1260, slideOutT);
+  const twinNumeralOpacity = fadeOut(frame, inheritedF - 28, 12);
+
+  const inheritedIn = fadeIn(frame, inheritedF - 10, 14);
+  const leftArrowT = easeOutCubic(progress(frame, impulseF, 18));
+  const impulseIn = fadeIn(frame, impulseF, 10);
+  const conflictsIn = fadeIn(frame, conflictsF - 6, 12);
+  const gecIn = fadeIn(frame, gecF - 4, 12);
+  const gecPulse = pulseWave(frame, gecF, 36);
+
+  const rightArrowT = easeOutCubic(progress(frame, raiseDepF, 18));
+  const depRiskIn = fadeIn(frame, depRiskF - 6, 12);
+  const linkDashT = easeOutCubic(progress(frame, linkedF, 24));
+  const topPulse = pulseWave(frame, linkedF, 48) + pulseWave(frame, linkedF + 48, 44);
+
+  const stampLabel = frame >= shopF - 4 ? "Shop closed" : "Setback";
+  const depLabel = frame >= mdeF - 4 ? "Major depressive episode" : "Depression";
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Moves 1-2: Twin timelines with updated labels -> slide off left */}
+      <TwinsTimelineGraphic
+        dx={timelinesDx}
+        opacity={timelinesOpacity}
+        twin1Label="Twin 1"
+        twin1LabelOpacity={twinNumeralOpacity}
+        twin2Label="Twin 2"
+        twin2LabelOpacity={twinNumeralOpacity}
+        fictionalTagOpacity={1}
+        claspOpacity={1}
+        claspLabel="Shared DNA"
+        twin1SetbackOpacity={1}
+        twin1SetbackLabel={stampLabel}
+        twin1SetbackPulse={pulseWave(frame, shopF, 24)}
+        twin1DepProgress={1}
+        twin1DepLabel={depLabel}
+        twin2Highlight={pulseWave(frame, twin2NotF, 44)}
+      />
+
+      {/* Moves 3-7: Key Graphic 2 — Gene-Environment Correlation Fork (ZERO numerals) */}
+      {inheritedIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0 }}>
+          {/* Arrows & bottom dashed correlation link */}
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+            fill="none"
+          >
+            {/* Left TEAL arrow: Inherited traits -> Strained conflicts */}
+            {leftArrowT > 0.01 ? (
+              <g>
+                {gecIn > 0.05 ? (
+                  <line
+                    x1={864}
+                    y1={256}
+                    x2={576}
+                    y2={668}
+                    stroke={TEAL}
+                    strokeWidth={18}
+                    strokeOpacity={0.2 * gecIn + 0.16 * gecPulse}
+                    strokeLinecap="round"
+                  />
+                ) : null}
+                <line
+                  x1={864}
+                  y1={256}
+                  x2={lerp(864, 576, leftArrowT)}
+                  y2={lerp(256, 668, leftArrowT)}
+                  stroke={TEAL}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                />
+                {leftArrowT > 0.85 ? (
+                  <polygon points="566,682 567,651 593,669" fill={TEAL} />
+                ) : null}
+              </g>
+            ) : null}
+
+            {/* Right CALM SKY BLUE arrow: Inherited traits -> Depression risk */}
+            {rightArrowT > 0.01 ? (
+              <g>
+                <line
+                  x1={1056}
+                  y1={256}
+                  x2={lerp(1056, 1344, rightArrowT)}
+                  y2={lerp(256, 668, rightArrowT)}
+                  stroke={SKY}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                />
+                {rightArrowT > 0.85 ? (
+                  <polygon points="1354,682 1327,669 1353,651" fill={SKY} />
+                ) : null}
+              </g>
+            ) : null}
+
+            {/* Subtle MUTED SLATE dashed link between Strained conflicts and Depression risk */}
+            {linkDashT > 0.01 ? (
+              <g opacity={linkDashT}>
+                <line
+                  x1={794}
+                  y1={744}
+                  x2={lerp(794, 1126, linkDashT)}
+                  y2={744}
+                  stroke={SLATE_TEXT}
+                  strokeWidth={5}
+                  strokeDasharray="14 12"
+                  strokeLinecap="round"
+                />
+                {linkDashT > 0.85 ? (
+                  <>
+                    <polygon points="782,744 804,733 804,755" fill={SLATE_TEXT} />
+                    <polygon points="1138,744 1116,733 1116,755" fill={SLATE_TEXT} />
+                  </>
+                ) : null}
+              </g>
+            ) : null}
+          </svg>
+
+          {/* Top-center SOFT VIOLET node: Inherited traits */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 710,
+              top: 140,
+              width: 500,
+              height: 114,
+              opacity: inheritedIn,
+              transform: `translateY(${lerp(-14, 0, easeOutCubic(inheritedIn))}px)`,
+              backgroundColor: "#262040",
+              border: `4px solid ${VIOLET}`,
+              borderRadius: 22,
+              boxShadow:
+                topPulse > 0.02
+                  ? `0 0 ${Math.round(36 * Math.min(1, topPulse))}px ${VIOLET}`
+                  : "0 12px 30px rgba(0,0,0,0.34)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              boxSizing: "border-box",
+            }}
+          >
+            Inherited traits
+          </div>
+
+          {/* Bold term badge 'Gene-environment correlation' beside left arrow (STRICTLY AFTER example) */}
+          {gecIn > 0.01 ? (
+            <Pill
+              text="Gene-environment correlation"
+              x={116}
+              y={330}
+              color={VIOLET}
+              textColor={WHITE}
+              bgColor="#262040"
+              fontSize={38}
+              opacity={gecIn}
+              pulse={gecPulse}
+            />
+          ) : null}
+
+          {/* Example sub-tag along the left arrow */}
+          {impulseIn > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 170,
+                top: 462,
+                opacity: impulseIn,
+                fontSize: 38,
+                fontWeight: FONT.weight.semibold,
+                color: TEAL,
+                lineHeight: 1.2,
+                whiteSpace: "nowrap",
+              }}
+            >
+              e.g., acting on impulse
+            </div>
+          ) : null}
+
+          {/* Bottom-left TEAL node: Strained conflicts */}
+          {conflictsIn > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 330,
+                top: 686,
+                width: 450,
+                height: 114,
+                opacity: conflictsIn,
+                transform: `translateY(${lerp(14, 0, easeOutCubic(conflictsIn))}px)`,
+                backgroundColor: "#173238",
+                border: `4px solid ${TEAL}`,
+                borderRadius: 22,
+                boxShadow:
+                  gecPulse > 0.02
+                    ? `0 0 ${Math.round(28 * gecPulse)}px ${TEAL}`
+                    : "0 12px 28px rgba(0,0,0,0.32)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                boxSizing: "border-box",
+              }}
+            >
+              Strained conflicts
+            </div>
+          ) : null}
+
+          {/* Bottom-right CALM SKY BLUE node: Depression risk */}
+          {depRiskIn > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 1140,
+                top: 686,
+                width: 450,
+                height: 114,
+                opacity: depRiskIn,
+                transform: `translateY(${lerp(14, 0, easeOutCubic(depRiskIn))}px)`,
+                backgroundColor: "#162E42",
+                border: `4px solid ${SKY}`,
+                borderRadius: 22,
+                boxShadow: "0 12px 28px rgba(0,0,0,0.32)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                boxSizing: "border-box",
+              }}
+            >
+              Depression risk
+            </div>
+          ) : null}
+
+          {/* Subtle muted caption beneath dashed link */}
+          {linkDashT > 0.4 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 960,
+                top: 842,
+                transform: "translateX(-50%)",
+                opacity: (linkDashT - 0.4) / 0.6,
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: SLATE_TEXT,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Linked partly by shared traits
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_co_twin_control (16.675s — ZERO numerals on screen)
+// =============================================================================
+const s03_co_twin_control: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const setbackF = at("setback");
+  const noCompareF = at("cannot compare");
+  const comparingF = at("Comparing identical pairs");
+  const onlyOneF = at("only one faced");
+  const holdsDnaF = at("holds shared DNA");
+  const termF = at("co-twin control");
+
+  const sceneIn = fadeIn(frame, 0, 10);
+  const stampsIn = fadeIn(frame, Math.max(0, setbackF - 14), 10);
+  const noContrastIn = fadeIn(frame, noCompareF, 10);
+  const noContrastOut = fadeOut(frame, comparingF, 10);
+
+  // Smoothly erase green-top twin's Setback stamp on "only one faced"
+  const eraseTwin2 = fadeOut(frame, onlyOneF - 6, 14);
+  const claspPulse = pulseWave(frame, holdsDnaF, 42);
+  const headerIn = fadeIn(frame, termF - 4, 10);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Strictly AFTER one-exposed-twin contrast is in place: bold header 'Co-twin control' */}
+      {headerIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 160,
+            top: 96,
+            width: 1600,
+            opacity: headerIn,
+            transform: `translateY(${lerp(-12, 0, easeOutCubic(headerIn))}px)`,
+            fontSize: 68,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.15,
+          }}
+        >
+          <span style={{ borderBottom: `5px solid ${TEAL}`, paddingBottom: 8 }}>
+            Co-twin control
+          </span>
+        </div>
+      ) : null}
+
+      <TwinsTimelineGraphic
+        opacity={sceneIn}
+        fictionalTagOpacity={sceneIn}
+        claspOpacity={sceneIn}
+        claspLabel="Shared DNA & family"
+        claspPulse={claspPulse}
+        twin1SetbackOpacity={stampsIn}
+        twin1SetbackLabel="Setback"
+        twin1SetbackPulse={pulseWave(frame, onlyOneF, 30)}
+        twin2SetbackOpacity={stampsIn * eraseTwin2}
+        twin2SetbackLabel="Setback"
+        twin2Highlight={pulseWave(frame, onlyOneF + 6, 36)}
+        shieldsOpacity={sceneIn}
+        noContrastOpacity={noContrastIn * noContrastOut}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4a: s04a_odds_ratio_baseline (33.65s — Proportional Odds-Ratio Visual + 1.0 Baseline)
+// ONLY numeral '1.0' on move 6; zero numerals on example columns or chart axis.
+// =============================================================================
+const COL_TOP = 258;
+const COL_HEIGHT = 560;
+const COL_WIDTH = 280;
+const LEFT_COL_X = 160;
+const RIGHT_COL_X = 1480;
+
+const ProportionalOddsColumn: React.FC<{
+  title: string;
+  headerColor: string;
+  borderColor: string;
+  x: number;
+  frameOpacity: number;
+  headerOpacity: number;
+  startsFrac: number; // e.g. 0.40 for setback months, 0.104 for no-setback months
+  startsProgress: number; // 0..1
+  noStartsProgress: number; // 0..1
+  highlightGlow: number; // 0..1 highlights BOTH Starts and No starts together
+  bracketSide: "right" | "left";
+  bracketProgress: number; // 0..1
+  bracketLabelLine1: string;
+  bracketLabelLine2: string;
+}> = ({
+  title,
+  headerColor,
+  borderColor,
+  x,
+  frameOpacity,
+  headerOpacity,
+  startsFrac,
+  startsProgress,
+  noStartsProgress,
+  highlightGlow,
+  bracketSide,
+  bracketProgress,
+  bracketLabelLine1,
+  bracketLabelLine2,
+}) => {
+  if (frameOpacity <= 0.005 && headerOpacity <= 0.005) return null;
+
+  const startsTargetH = Math.round(COL_HEIGHT * startsFrac);
+  const noStartsTargetH = COL_HEIGHT - startsTargetH;
+  const curStartsH = startsTargetH * easeOutCubic(startsProgress);
+  const curNoStartsH = noStartsTargetH * easeOutCubic(noStartsProgress);
+  const bracketT = easeOutCubic(bracketProgress);
+
+  const isRightBracket = bracketSide === "right";
+  const bXInner = isRightBracket ? x + COL_WIDTH + 18 : x - 18;
+  const bXSpine = isRightBracket ? x + COL_WIDTH + 40 : x - 40;
+  const bXTick = isRightBracket ? x + COL_WIDTH + 56 : x - 56;
+  const midY = COL_TOP + COL_HEIGHT / 2;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      {/* Column header */}
+      {headerOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: x + COL_WIDTH / 2,
+            top: COL_TOP - 74,
+            transform: "translateX(-50%)",
+            opacity: headerOpacity,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: headerColor,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+            textAlign: "center",
+          }}
+        >
+          {title}
+        </div>
+      ) : null}
+
+      {/* Outer proportional column frame (unnumbered, zero countable tiles) */}
+      {frameOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: x,
+            top: COL_TOP,
+            width: COL_WIDTH,
+            height: COL_HEIGHT,
+            opacity: frameOpacity,
+            borderRadius: 18,
+            backgroundColor: SURFACE_DEEP,
+            border: `3.5px ${headerOpacity > 0.2 ? "solid" : "dashed"} ${
+              highlightGlow > 0.15 ? WHITE : headerOpacity > 0.2 ? borderColor : SLATE
+            }`,
+            boxShadow:
+              highlightGlow > 0.02
+                ? `0 0 ${Math.round(32 * highlightGlow)}px rgba(248, 250, 252, 0.55), 0 10px 26px rgba(0, 0, 0, 0.34)`
+                : "0 10px 26px rgba(0, 0, 0, 0.32)",
+            overflow: "hidden",
+            boxSizing: "border-box",
+          }}
+        >
+          {/* Top CALM SKY BLUE 'Starts' portion */}
+          {curStartsH > 1 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: 0,
+                height: curStartsH,
+                backgroundColor:
+                  highlightGlow > 0.1
+                    ? `rgba(56, 189, 248, ${0.32 + 0.14 * highlightGlow})`
+                    : "rgba(56, 189, 248, 0.30)",
+                borderBottom:
+                  noStartsProgress > 0.05 ? `4px solid ${WHITE}` : `2px solid ${SKY}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                boxSizing: "border-box",
+              }}
+            >
+              {startsProgress > 0.45 ? (
+                <span
+                  style={{
+                    fontSize: 36,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    lineHeight: 1,
+                    whiteSpace: "nowrap",
+                    opacity: Math.min(1, (startsProgress - 0.45) / 0.45),
+                  }}
+                >
+                  Starts
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* Bottom MUTED SLATE 'No starts' portion */}
+          {curNoStartsH > 1 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: startsTargetH,
+                height: curNoStartsH,
+                backgroundColor:
+                  highlightGlow > 0.1
+                    ? `rgba(100, 116, 139, ${0.28 + 0.14 * highlightGlow})`
+                    : "rgba(100, 116, 139, 0.24)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                boxSizing: "border-box",
+              }}
+            >
+              {noStartsProgress > 0.45 ? (
+                <span
+                  style={{
+                    fontSize: 36,
+                    fontWeight: FONT.weight.semibold,
+                    color: highlightGlow > 0.15 ? WHITE : "#CBD5E1",
+                    lineHeight: 1.1,
+                    whiteSpace: "nowrap",
+                    opacity: Math.min(1, (noStartsProgress - 0.45) / 0.45),
+                  }}
+                >
+                  No starts
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* CRISP WHITE vertical comparison bracket + odds label */}
+      {bracketT > 0.01 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0 }}
+            fill="none"
+          >
+            <g opacity={bracketT}>
+              {highlightGlow > 0.05 ? (
+                <path
+                  d={`M ${bXInner} ${COL_TOP + 6} H ${bXSpine} V ${COL_TOP + COL_HEIGHT - 6} H ${bXInner}`}
+                  stroke={WHITE}
+                  strokeWidth={12}
+                  strokeOpacity={0.25 * highlightGlow}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : null}
+              <path
+                d={`M ${bXInner} ${COL_TOP + 6} H ${bXSpine} V ${lerp(
+                  COL_TOP + 6,
+                  COL_TOP + COL_HEIGHT - 6,
+                  bracketT
+                )} ${bracketT > 0.9 ? `H ${bXInner}` : ""}`}
+                stroke={WHITE}
+                strokeWidth={4.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {bracketT > 0.5 ? (
+                <line
+                  x1={bXSpine}
+                  y1={midY}
+                  x2={bXTick}
+                  y2={midY}
+                  stroke={WHITE}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                />
+              ) : null}
+            </g>
+          </svg>
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: isRightBracket ? bXTick + 12 : undefined,
+              right: isRightBracket ? undefined : FRAME.width - (bXTick - 12),
+              top: midY - 46,
+              opacity: Math.max(0, (bracketT - 0.25) / 0.75),
+              fontSize: 36,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.22,
+              textAlign: isRightBracket ? "left" : "right",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {bracketLabelLine1}
+            <br />
+            {bracketLabelLine2}
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+};
+
+const s04a_odds_ratio_baseline: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const eligibleF = at("count only months");
+  const setbackMonthsF = at("For setback months");
+  const withDepF = at("with a new depressive");
+  const withoutOneF = at("by the number without one");
+  const givesOddsF = at("That gives the odds");
+  const doSameF = at("Do the same");
+  const withoutSetbackF = at("without a setback");
+  const divideSetbackF = at("Divide the setback");
+  const byNoSetbackF = at("by the no setback");
+  const ratioF = at("odds ratio");
+  const onePointZeroF = at("1.0");
+  const aboveOneF = at("Above 1.0");
+  const moreLikelyF = at("more likely");
+
+  // Clear example columns completely before opening the clean chart frame on "1.0"
+  const clearStart = onePointZeroF - 18;
+  const exampleOut = fadeOut(frame, clearStart, 10);
+  const chartIn = fadeIn(frame, clearStart + 8, 10);
+
+  // Move 1: Example header + empty left column outline
+  const exampleHeaderIn = fadeIn(frame, 0, 10);
+  const leftFrameIn = fadeIn(frame, eligibleF, 12);
+
+  // Move 2: Left column TEAL header + proportional Starts (~40%) and No starts (~60%)
+  const leftHeaderIn = fadeIn(frame, setbackMonthsF, 10);
+  const leftStartsT = progress(frame, withDepF, 20);
+  const leftNoStartsT = progress(frame, withoutOneF, 20);
+
+  // Move 3: Left CRISP WHITE bracket + "Setback odds"
+  const leftBracketT = progress(frame, givesOddsF, 18);
+
+  // Move 4: Right column (equal height, thin ~10.4% Starts sliver, large No starts block) + bracket
+  const rightColIn = fadeIn(frame, doSameF, 12);
+  const rightStartsT = progress(frame, doSameF + 6, 16);
+  const rightNoStartsT = progress(frame, doSameF + 14, 18);
+  const rightBracketT = progress(frame, withoutSetbackF, 18);
+
+  // Move 5: Highlight each column's Starts & No starts together, draw ratio arrow, then land term + sub-tag
+  const leftHighlight =
+    fadeIn(frame, divideSetbackF, 10) * fadeOut(frame, clearStart - 2, 10);
+  const rightHighlight =
+    fadeIn(frame, byNoSetbackF, 10) * fadeOut(frame, clearStart - 2, 10);
+  const ratioArrowT = easeOutCubic(progress(frame, divideSetbackF + 10, 32));
+  const ratioTermIn = fadeIn(frame, ratioF, 10);
+  const ratioFormulaIn = fadeIn(frame, ratioF + 6, 10);
+
+  // Move 6: Clean chart frame + dashed 1.0 = equal odds + upward TEAL guide arrow
+  const baselineSweep = progress(frame, onePointZeroF, 18);
+  const baselineLabelIn = fadeIn(frame, onePointZeroF, 10);
+  const higherOddsArrowT = progress(frame, aboveOneF, 24);
+  const higherOddsLabelIn = fadeIn(frame, Math.min(moreLikelyF - 18, aboveOneF + 24), 12);
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Moves 1-5: Proportional unnumbered example columns */}
+      {exampleOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: exampleOut }}>
+          {/* Move 1 upper-left header */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 112,
+              top: 62,
+              opacity: exampleHeaderIn,
+              fontSize: 36,
+              fontWeight: FONT.weight.semibold,
+              color: SLATE_TEXT,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Example · eligible months only
+          </div>
+
+          {/* Left column: Setback months (substantial Starts share) */}
+          <ProportionalOddsColumn
+            title="Setback months"
+            headerColor={TEAL}
+            borderColor={TEAL}
+            x={LEFT_COL_X}
+            frameOpacity={leftFrameIn}
+            headerOpacity={leftHeaderIn}
+            startsFrac={0.40}
+            startsProgress={leftStartsT}
+            noStartsProgress={leftNoStartsT}
+            highlightGlow={leftHighlight}
+            bracketSide="right"
+            bracketProgress={leftBracketT}
+            bracketLabelLine1="Setback"
+            bracketLabelLine2="odds"
+          />
+
+          {/* Right column: No-setback months (thin Starts sliver) */}
+          <ProportionalOddsColumn
+            title="No-setback months"
+            headerColor={SLATE_TEXT}
+            borderColor={SLATE}
+            x={RIGHT_COL_X}
+            frameOpacity={rightColIn}
+            headerOpacity={rightColIn}
+            startsFrac={0.104}
+            startsProgress={rightStartsT}
+            noStartsProgress={rightNoStartsT}
+            highlightGlow={rightHighlight}
+            bracketSide="left"
+            bracketProgress={rightBracketT}
+            bracketLabelLine1="No-setback"
+            bracketLabelLine2="odds"
+          />
+
+          {/* Move 5: Crisp horizontal CRISP WHITE ratio arrow from Setback odds to No-setback odds */}
+          {ratioArrowT > 0.01 ? (
+            <svg
+              data-background="true"
+              width={FRAME.width}
+              height={FRAME.height}
+              viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+              style={{ position: "absolute", inset: 0 }}
+              fill="none"
+            >
+              <line
+                x1={704}
+                y1={COL_TOP + COL_HEIGHT / 2}
+                x2={lerp(704, 1172, ratioArrowT)}
+                y2={COL_TOP + COL_HEIGHT / 2}
+                stroke={WHITE}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+              {ratioArrowT > 0.8 ? (
+                <polygon
+                  points={`1188,${COL_TOP + COL_HEIGHT / 2} 1162,${COL_TOP + COL_HEIGHT / 2 - 14} 1162,${COL_TOP + COL_HEIGHT / 2 + 14}`}
+                  fill={WHITE}
+                />
+              ) : null}
+            </svg>
+          ) : null}
+
+          {/* Bold CRISP WHITE term label 'Odds ratio' cleanly above arrow (strictly AFTER both columns) */}
+          {ratioTermIn > 0.01 ? (
+            <Pill
+              text="Odds ratio"
+              x={946}
+              y={396}
+              centered
+              color={WHITE}
+              textColor={WHITE}
+              bgColor={SURFACE_DEEP}
+              fontSize={46}
+              opacity={ratioTermIn}
+            />
+          ) : null}
+
+          {/* Plain sub-tag 'Setback odds ÷ no-setback odds' cleanly below arrow */}
+          {ratioFormulaIn > 0.01 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 960,
+                top: 660,
+                transform: "translateX(-50%)",
+                opacity: ratioFormulaIn,
+                fontSize: 36,
+                fontWeight: FONT.weight.semibold,
+                color: "#E2E8F0",
+                lineHeight: 1.2,
+                whiteSpace: "nowrap",
+                textAlign: "center",
+              }}
+            >
+              Setback odds ÷ no-setback odds
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Move 6: Clean chart frame + dashed 1.0 = equal odds + upward TEAL guide arrow */}
+      <KendlerChartBase
+        opacity={chartIn}
+        baselineProgress={baselineSweep}
+        baselineLabelOpacity={baselineLabelIn}
+        higherOddsArrowProgress={higherOddsArrowT}
+        higherOddsLabelOpacity={higherOddsLabelIn}
+        higherOddsOpacity={1}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4b: s04b_kendler_all_subjects (35.4s — '1999', '24,648', '316', '5.64')
+// =============================================================================
+const s04b_kendler_all_subjects: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const yearF = at("1999");
+  const eventsF = at("personal stressful events");
+  const monthsF = at("24,648");
+  const onsetsF = at("316");
+  const estimatedF = at("estimated the odds ratios");
+  const modelF = at("statistical model");
+  const fullSampleF = at("In the full sample");
+  const val564F = at("5.64");
+
+  // Fade out temporary 'Higher odds in setback months' guide arrow cleanly at 0.0 s
+  const guideOut = fadeOut(frame, 0, 12);
+
+  // Move 4: Model-estimated odds ratios sub-tag
+  const modelTagIn = fadeIn(frame, estimatedF, 12);
+  const modelTagPulse = pulseWave(frame, modelF, 32);
+
+  // Move 5: Smoothly raise Bar 1 up to 5.64
+  const bar1Rise = progress(frame, fullSampleF + 10, Math.max(24, val564F - fullSampleF - 8));
+
+  return (
+    <SceneFrame background={BG}>
+      <KendlerChartBase
+        higherOddsArrowProgress={1}
+        higherOddsLabelOpacity={1}
+        higherOddsOpacity={guideOut}
+        sourceHeaderOpacity={fadeIn(frame, yearF, 10)}
+        subTagOpacity={fadeIn(frame, eventsF, 10)}
+        monthsCountOpacity={fadeIn(frame, monthsF, 10)}
+        onsetsCountOpacity={fadeIn(frame, onsetsF, 10)}
+        modelTagOpacity={modelTagIn}
+        modelTagPulse={modelTagPulse}
+        bar1Progress={bar1Rise}
+        bar1LabelOpacity={fadeIn(frame, fullSampleF, 10)}
+        bar1ValueOpacity={fadeIn(frame, val564F, 8)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5a: s05a_hold_prompt (27.075s — Empirical Prediction Setup, ZERO new numerals)
+// =============================================================================
+const QUESTION_BOX_STYLE: React.CSSProperties = {
+  position: "absolute",
+  left: 760,
+  top: 224,
+  width: 1030,
+  padding: "18px 28px",
+  backgroundColor: SURFACE,
+  border: `2.5px solid rgba(248, 250, 252, 0.26)`,
+  borderRadius: 18,
+  boxSizing: "border-box",
+};
+
+const CHOICE_X = 1310;
+const CHOICE_W = 368;
+const CHOICE_H = 104;
+const CHOICE1_Y = 480;
+const CHOICE2_Y = 602;
+const RING_X = 1710;
+const RING_Y = 549;
+
+const s05a_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const onlyOneF = at("only one twin");
+  const ifGenesF = at("If shared genes");
+  const expectEqF = at("expect equal odds");
+  const higherWouldF = at("Higher odds in event months would");
+  const predictF = at("What do you predict");
+  const choiceEqF = at("equal odds or");
+  const choiceHighF = at("or higher odds", { offsetSec: 0.45 });
+
+  // Move 1 (0.0-4.5s): Empty Bar 2 '?' slot + locked SOFT VIOLET 'Shared DNA & family' clasp
+  const slotIn = fadeIn(frame, 4, 14);
+  const claspIn = fadeIn(frame, Math.max(12, onlyOneF - 12), 12);
+
+  // Move 2 (5.4-12.7s): Softly pulse clasp & dashed 1.0 baseline + neutral 'If odds are equal' tag
+  const claspPulse = pulseWave(frame, ifGenesF, 48);
+  const setupTagsOut = fadeOut(frame, predictF - 4, 12);
+  const baselinePulse =
+    pulseWave(frame, expectEqF, 56) * fadeOut(frame, higherWouldF - 6, 10);
+  const neutralBaselineGlow =
+    fadeIn(frame, expectEqF, 14) * fadeOut(frame, higherWouldF - 4, 12);
+  const eqCueTagOpacity = fadeIn(frame, expectEqF, 12) * setupTagsOut;
+
+  // Move 3 (14.1-18.8s): Equal-emphasis neutral highlight above 1.0 + neutral 'If odds are higher' tag
+  const neutralAboveGlow = fadeIn(frame, higherWouldF, 14) * setupTagsOut;
+  const higherCueTagOpacity = fadeIn(frame, higherWouldF, 12) * setupTagsOut;
+
+  // Move 4 (20.1-23.0s): Prediction question across upper center
+  const questionIn = fadeIn(frame, predictF, 12);
+
+  // Move 5 (23.6-27.1s): Identical-width equal-weight choice pills + primed countdown ring
+  const pill1In = fadeIn(frame, choiceEqF, 10);
+  const pill2In = fadeIn(frame, choiceHighF, 10);
+  const ringPrimeIn = fadeIn(frame, choiceHighF + 8, 12);
+
+  return (
+    <SceneFrame background={BG}>
+      <KendlerChartBase
+        sourceHeaderOpacity={1}
+        bar1Progress={1}
+        bar1ValueOpacity={1}
+        bar1LabelOpacity={1}
+        bar2SlotOpacity={slotIn}
+        bar2QuestionOpacity={slotIn}
+        bar2ClaspOpacity={claspIn}
+        bar2ClaspPulse={claspPulse}
+        bar2LabelOpacity={slotIn}
+        baselineHighlight={baselinePulse}
+        bar2NeutralBaselineGlow={neutralBaselineGlow}
+        bar2NeutralAboveGlow={neutralAboveGlow}
+      />
+
+      {/* Moves 2-3: Identically styled neutral CRISP WHITE/MUTED SLATE setup cue tags */}
+      {eqCueTagOpacity > 0.01 ? (
+        <Pill
+          text="If odds are equal"
+          x={CHOICE_X}
+          y={658}
+          width={410}
+          color={SLATE_TEXT}
+          textColor={WHITE}
+          bgColor={SURFACE}
+          fontSize={36}
+          opacity={eqCueTagOpacity}
+        />
+      ) : null}
+
+      {higherCueTagOpacity > 0.01 ? (
+        <Pill
+          text="If odds are higher"
+          x={CHOICE_X}
+          y={528}
+          width={410}
+          color={SLATE_TEXT}
+          textColor={WHITE}
+          bgColor={SURFACE}
+          fontSize={36}
+          opacity={higherCueTagOpacity}
+        />
+      ) : null}
+
+      {/* Move 4: CRISP WHITE prediction question cleanly seated in upper center */}
+      {questionIn > 0.01 ? (
+        <div data-safe-check="true" style={{ ...QUESTION_BOX_STYLE, opacity: questionIn }}>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.26,
+            }}
+          >
+            What do you predict the study found within identical pairs?
+          </div>
+        </div>
+      ) : null}
+
+      {/* Move 5: Identical-width, equal-weight choice pills beside Bar 2 (zero numerals, zero favoritism) */}
+      <ChoicePill
+        x={CHOICE_X}
+        y={CHOICE1_Y}
+        width={CHOICE_W}
+        height={CHOICE_H}
+        opacity={pill1In}
+      >
+        Equal odds
+      </ChoicePill>
+      <ChoicePill
+        x={CHOICE_X}
+        y={CHOICE2_Y}
+        width={CHOICE_W}
+        height={CHOICE_H}
+        opacity={pill2In}
+      >
+        Higher odds
+        <br />
+        in event months
+      </ChoicePill>
+
+      {/* Primed unnumbered circular countdown ring at 12 o'clock, ready to sweep in s05b */}
+      {ringPrimeIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: RING_X,
+            top: RING_Y,
+            width: 88,
+            height: 88,
+            opacity: ringPrimeIn * 0.92,
+          }}
+        >
+          <svg width={88} height={88} viewBox="0 0 88 88" fill="none">
+            <circle
+              cx={44}
+              cy={44}
+              r={37}
+              stroke="rgba(248, 250, 252, 0.24)"
+              strokeWidth={7}
+            />
+            <circle cx={44} cy={7} r={5} fill={WHITE} />
+          </svg>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5b: s05b_hold_silent (7.0s silent — 100% still + smooth countdown ring)
+// =============================================================================
+const s05b_hold_silent: React.FC = () => {
+  const { durationSec } = useScene();
+
+  return (
+    <SceneFrame background={BG}>
+      <KendlerChartBase
+        sourceHeaderOpacity={1}
+        bar1Progress={1}
+        bar1ValueOpacity={1}
+        bar1LabelOpacity={1}
+        bar2SlotOpacity={1}
+        bar2QuestionOpacity={1}
+        bar2ClaspOpacity={1}
+        bar2LabelOpacity={1}
+      />
+
+      <div data-safe-check="true" style={QUESTION_BOX_STYLE}>
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.26,
+          }}
+        >
+          What do you predict the study found within identical pairs?
+        </div>
+      </div>
+
+      <ChoicePill x={CHOICE_X} y={CHOICE1_Y} width={CHOICE_W} height={CHOICE_H}>
+        Equal odds
+      </ChoicePill>
+      <ChoicePill x={CHOICE_X} y={CHOICE2_Y} width={CHOICE_W} height={CHOICE_H}>
+        Higher odds
+        <br />
+        in event months
+      </ChoicePill>
+
+      <CountdownRing
+        durationSec={durationSec}
+        x={RING_X}
+        y={RING_Y}
+        size={88}
+        strokeWidth={7}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.24)"
+        opacity={0.95}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_hold_payoff (19.475s — Empirical feedback BEFORE exact 3.58 reveal)
+// =============================================================================
+const s06_hold_payoff: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const estimatedF = at("estimated");
+  const onePointZeroF = at("1.0");
+  const pickedHigherF = at("If you picked higher odds");
+  const matchedF = at("you matched");
+  const linkRemainedF = at("The link remained");
+  const sharedGenesF = at("shared genes");
+
+  // Tail fade-out so covered '?' on Bar 2 transitions cleanly into s07_kendler_reveal
+  const tailFadeStart = Math.max(sharedGenesF + 48, durationInFrames - 18);
+  const tailOut = fadeOut(frame, tailFadeStart, 14);
+
+  // Move 1 (0.0-8.0s): Immediately dim 'Equal odds' pill (zero highlight),
+  // softly pulse dashed 1.0 baseline across Bar 2 slot, and land muted 'Above 1.0' tag on "1.0"
+  const eqDimT = move(frame, 4, 16);
+  const eqPillOpacity = lerp(1, 0.36, eqDimT) * tailOut;
+  const move1BaselinePulse =
+    (fadeIn(frame, estimatedF, 14) * 0.72 + 0.28 * pulseWave(frame, onePointZeroF, 36)) *
+    fadeOut(frame, pickedHigherF - 4, 10);
+  const aboveOneTagOpacity =
+    fadeIn(frame, onePointZeroF, 10) * fadeOut(frame, pickedHigherF - 4, 10);
+
+  // Move 2 (9.4-13.3s): Keep 'Equal odds' dimmed, fade out 'Above 1.0',
+  // give ONLY 'Higher odds in event months' bright TEAL highlight & sole match glow
+  const higherActive = frame >= pickedHigherF - 2;
+  const higherGlowPulse = pulseWave(frame, matchedF, 40);
+
+  // Move 3 (14.6-19.5s): Softly illuminate chart space ABOVE dashed 1.0 line beside covered '?'
+  // and land compact TEAL/CRISP WHITE 'Link remains after matching' tag
+  const aboveZoneGlow = fadeIn(frame, linkRemainedF, 14) * tailOut;
+  const linkRemainsTagOpacity = fadeIn(frame, linkRemainedF, 12) * tailOut;
+  const claspPulse = pulseWave(frame, sharedGenesF, 42);
+
+  return (
+    <SceneFrame background={BG}>
+      <KendlerChartBase
+        sourceHeaderOpacity={1}
+        bar1Progress={1}
+        bar1ValueOpacity={1}
+        bar1LabelOpacity={1}
+        bar2SlotOpacity={1}
+        bar2QuestionOpacity={1}
+        bar2ClaspOpacity={1}
+        bar2ClaspPulse={claspPulse}
+        bar2LabelOpacity={1}
+        baselineHighlight={move1BaselinePulse}
+        bar2BaselineGlow={move1BaselinePulse}
+        bar2ZoneGlow={aboveZoneGlow}
+      />
+
+      {/* Move 1: Compact muted 'Above 1.0' tag landed strictly on "one point zero" */}
+      {aboveOneTagOpacity > 0.01 ? (
+        <Pill
+          text="Above 1.0"
+          x={CHART.bar2X + CHART.barW / 2}
+          y={278}
+          centered
+          color={SLATE_TEXT}
+          textColor={WHITE}
+          bgColor={SURFACE}
+          fontSize={38}
+          opacity={aboveOneTagOpacity}
+        />
+      ) : null}
+
+      {/* Move 3: Compact TEAL/CRISP WHITE 'Link remains after matching' tag */}
+      {linkRemainsTagOpacity > 0.01 ? (
+        <Pill
+          text="Link remains after matching"
+          x={CHART.bar2X + CHART.barW / 2}
+          y={278}
+          centered
+          color={TEAL}
+          textColor={WHITE}
+          bgColor="#173238"
+          fontSize={38}
+          opacity={linkRemainsTagOpacity}
+        />
+      ) : null}
+
+      {/* Choice pills: 'Equal odds' dimmed immediately; ONLY 'Higher odds in event months' gets TEAL match glow */}
+      <ChoicePill
+        x={CHOICE_X}
+        y={CHOICE1_Y}
+        width={CHOICE_W}
+        height={CHOICE_H}
+        opacity={eqPillOpacity}
+        dimmed={frame >= 4}
+      >
+        Equal odds
+      </ChoicePill>
+      <ChoicePill
+        x={CHOICE_X}
+        y={CHOICE2_Y}
+        width={CHOICE_W}
+        height={CHOICE_H}
+        opacity={tailOut}
+        highlightColor={higherActive ? TEAL : null}
+        highlightPulse={higherGlowPulse}
+      >
+        Higher odds
+        <br />
+        in event months
+      </ChoicePill>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_kendler_reveal (30.575s — Empirical reveal of 3.58 on shared scale)
+// =============================================================================
+const s07_kendler_reveal: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const val358F = at("3.58");
+  const lowerF = at("That was lower");
+  const stillF = at("Still depression began");
+  const laterF = at("Later twin studies");
+  const matchingF = at("With matching");
+
+  // Move 1: lift '?' cover and smoothly raise Bar 2 up to 3.58
+  const coverOut = fadeOut(frame, 4, 12);
+  const bar2Rise = progress(frame, 12, Math.max(24, val358F - 12));
+  const val358In = fadeIn(frame, val358F, 10);
+
+  // Move 2: SOFT VIOLET step-down bracket from 5.64 down to 3.58 (stays static in Move 4 as 1999 result)
+  const dropBracketT = easeOutCubic(progress(frame, lowerF, 18));
+  const dropLabelIn = fadeIn(frame, lowerF + 6, 12);
+
+  // Move 3: TEAL vertical bracket from 1.0 up to 3.58 + Bar 2 glow above baseline
+  const gapBracketT = easeOutCubic(progress(frame, stillF, 18));
+  const gapLabelIn = fadeIn(frame, stillF + 6, 12);
+  const bar2GlowBase = fadeIn(frame, stillF, 16);
+  // Move 4a ("Later twin studies also found a link within identical pairs."): sustain/pulse TEAL glow solidly above 1.0
+  const laterGlowPulse = pulseWave(frame, laterF, 48);
+  const bar2Glow = Math.min(1.3, bar2GlowBase + 0.3 * laterGlowPulse);
+
+  // Move 4b ("With matching, some estimates fell and others stayed similar."): brief WARM AMBER footer note
+  const footerIn = fadeIn(frame, matchingF, 12);
+  const footerPulse = pulseWave(frame, matchingF + 8, 40);
+
+  return (
+    <SceneFrame background={BG}>
+      <KendlerChartBase
+        sourceHeaderOpacity={1}
+        bar1Progress={1}
+        bar1ValueOpacity={1}
+        bar1LabelOpacity={1}
+        bar2SlotOpacity={coverOut}
+        bar2QuestionOpacity={coverOut}
+        bar2Progress={bar2Rise}
+        bar2ValueOpacity={val358In}
+        bar2Glow={bar2Glow}
+        bar2ClaspOpacity={1}
+        bar2LabelOpacity={1}
+      />
+
+      {/* SVG step-down bracket (5.64 -> 3.58) and above-baseline bracket (1.0 -> 3.58) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0 }}
+        fill="none"
+      >
+        {/* Move 2: SOFT VIOLET step-down bracket (static 1999 result) */}
+        {dropBracketT > 0.01 ? (
+          <g opacity={dropBracketT}>
+            {/* Horizontal dashed guide from Bar 1 top to bracket spine */}
+            <line
+              x1={CHART.bar1X + CHART.barW + 8}
+              y1={Y_564}
+              x2={836}
+              y2={Y_564}
+              stroke={VIOLET}
+              strokeWidth={3.5}
+              strokeDasharray="8 6"
+            />
+            {/* Vertical step-down spine */}
+            <line
+              x1={836}
+              y1={Y_564}
+              x2={836}
+              y2={lerp(Y_564, Y_358, dropBracketT)}
+              stroke={VIOLET}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {dropBracketT > 0.8 ? (
+              <>
+                <polygon
+                  points={`836,${Y_358 + 2} 825,${Y_358 - 18} 847,${Y_358 - 18}`}
+                  fill={VIOLET}
+                />
+                <line
+                  x1={836}
+                  y1={Y_358}
+                  x2={CHART.bar2X - 8}
+                  y2={Y_358}
+                  stroke={VIOLET}
+                  strokeWidth={3.5}
+                  strokeDasharray="8 6"
+                />
+              </>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Move 3-4: TEAL vertical bracket spanning 1.0 up to 3.58 (glows solidly in Move 4) */}
+        {gapBracketT > 0.01 ? (
+          <g opacity={gapBracketT}>
+            {laterGlowPulse > 0.02 ? (
+              <path
+                d={`M ${CHART.bar2X + CHART.barW + 18} ${Y_ONE} H ${CHART.bar2X + CHART.barW + 40} V ${Y_358} H ${CHART.bar2X + CHART.barW + 18}`}
+                stroke={TEAL}
+                strokeWidth={14}
+                strokeOpacity={0.28 * laterGlowPulse}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ) : null}
+            <path
+              d={`M ${CHART.bar2X + CHART.barW + 18} ${Y_ONE} H ${CHART.bar2X + CHART.barW + 40} V ${lerp(
+                Y_ONE,
+                Y_358,
+                gapBracketT
+              )} H ${CHART.bar2X + CHART.barW + 18}`}
+              stroke={TEAL}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Move 2 label: 'Lower in identical pairs' cleanly above clasp */}
+      {dropLabelIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 856,
+            top: 306,
+            opacity: dropLabelIn,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: VIOLET,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Lower in identical pairs
+        </div>
+      ) : null}
+
+      {/* Move 3 label: 'More likely in event months' cleanly right of TEAL bracket */}
+      {gapLabelIn > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: CHART.bar2X + CHART.barW + 58,
+            top: Math.round((Y_358 + Y_ONE) / 2 - 44),
+            width: 440,
+            opacity: gapLabelIn,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.2,
+          }}
+        >
+          More likely in
+          <br />
+          event months
+        </div>
+      ) : null}
+
+      {/* Move 4: brief WARM AMBER footer note beneath chart (above safe bottom y=1026) */}
+      {footerIn > 0.01 ? (
+        <Pill
+          text="Mixed results after matching"
+          x={960}
+          y={940}
+          centered
+          color={AMBER}
+          textColor={WHITE}
+          bgColor="#2E261A"
+          fontSize={38}
+          opacity={footerIn}
+          pulse={footerPulse}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_design_limits (23.975s — ZERO numerals in move 1, Twin 1 / Twin 2 on cue)
+// =============================================================================
+const s08_design_limits: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const leavesDiffF = at("leaves differences");
+  const twin1F = at("Twin 1");
+  const mildF = at("mild symptoms");
+  const twin2F = at("Twin 2");
+  const dateWrongF = at("gets the date wrong");
+  const wrongGroupF = at("wrong group");
+  const changeCompF = at("change the comparison");
+  const cannotProveF = at("cannot prove");
+
+  const sceneIn = fadeIn(frame, 0, 10);
+  const claspPulse = pulseWave(frame, leavesDiffF, 44);
+
+  const twin1TagIn = fadeIn(frame, twin1F, 10);
+  const mildDotIn = fadeIn(frame, mildF - 4, 12);
+  const twin2TagIn = fadeIn(frame, twin2F, 10);
+
+  const monthBoundsIn = fadeIn(frame, dateWrongF - 8, 12);
+  const shiftT = easeInOutCubic(progress(frame, dateWrongF, 28));
+  const amberBorderT = progress(frame, dateWrongF - 4, 12);
+  const wrongGroupIn = fadeIn(frame, wrongGroupF - 6, 12);
+  const compPulse =
+    pulseWave(frame, changeCompF, 34) + pulseWave(frame, changeCompF + 30, 32);
+
+  const bannerIn = fadeIn(frame, cannotProveF - 6, 12);
+
+  // Subtle gentle left pan when earlier mild symptoms appear, then settle back
+  const gentlePanX = lerp(0, 26, move(frame, mildF - 6, 20)) * (1 - move(frame, dateWrongF - 10, 18));
+
+  return (
+    <SceneFrame background={BG}>
+      {/* Calm top header framing what the scene shows */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 120,
+          top: 76,
+          opacity: sceneIn,
+          fontSize: 48,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        Twin-specific limits
+      </div>
+
+      <TwinsTimelineGraphic
+        dx={gentlePanX}
+        opacity={sceneIn}
+        monthSlotsMode
+        twin1Label="Twin 1"
+        twin1LabelOpacity={twin1TagIn}
+        twin2Label="Twin 2"
+        twin2LabelOpacity={twin2TagIn}
+        fictionalTagOpacity={sceneIn}
+        claspOpacity={sceneIn}
+        claspLabel="Shared DNA & family"
+        claspPulse={claspPulse}
+        twin1SetbackOpacity={1}
+        twin1SetbackLabel="Shop closed"
+        twin1SetbackAmber={amberBorderT}
+        twin1SetbackShiftX={lerp(0, 240, shiftT)}
+        twin1DepProgress={1}
+        twin1DepLabel="Major depressive episode"
+        earlierDotOpacity={mildDotIn}
+        monthBoundsOpacity={monthBoundsIn}
+        wrongDateShiftT={shiftT}
+        wrongGroupLabelOpacity={wrongGroupIn}
+        comparePulse={Math.min(1, compPulse)}
+      />
+
+      {/* Move 5: WARM AMBER/CRISP WHITE caution banner across bottom */}
+      {bannerIn > 0.01 ? (
+        <Pill
+          text="Cannot prove setback caused depression"
+          x={960}
+          y={934}
+          centered
+          color={AMBER}
+          textColor={WHITE}
+          bgColor="#2E261A"
+          fontSize={40}
+          opacity={bannerIn}
+          pulse={pulseWave(frame, cannotProveF, 36)}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_close_answer (14.675s — Split Synthesis, ZERO numerals anywhere)
+// =============================================================================
+const s09_close_answer: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const remainsF = at("remains beyond");
+  const withoutF = at("without proving causation");
+  const comparingF = at("Comparing identical twins");
+  const steadyF = at("DNA");
+
+  const sceneIn = fadeIn(frame, 0, 12);
+  const remainsGlow = pulseWave(frame, remainsF, 42);
+  const cautionIn = fadeIn(frame, withoutF - 4, 12);
+  const claspGlow =
+    fadeIn(frame, comparingF, 16) * (0.65 + 0.35 * pulseWave(frame, steadyF, 36));
+
+  // Unnumbered recap chart coordinates (right half)
+  const rAxisX = 1004;
+  const rAxisRight = 1804;
+  const rBaseY = 738;
+  const rTopY = 196;
+  const rEqualY = 660;
+  const rBar1X = 1058;
+  const rBar2X = 1332;
+  const rBarW = 184;
+  const rBar1H = 440; // proportional to 5.64
+  const rBar2H = 280; // proportional to 3.58 (clearly above Equal odds line at height 78)
+
+  return (
+    <SceneFrame background={BG}>
+      <div style={{ position: "absolute", inset: 0, opacity: sceneIn }}>
+        {/* Left half header: Fictional example */}
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 332,
+            top: 96,
+            fontSize: 36,
+            fontWeight: FONT.weight.medium,
+            color: SLATE_TEXT,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Fictional example
+        </div>
+
+        {/* Structural SVG: left clasp, center divider, right unnumbered recap chart */}
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0 }}
+          fill="none"
+        >
+          {/* Left SOFT VIOLET clasp locking both portraits */}
+          {claspGlow > 0.02 ? (
+            <path
+              d="M 326 286 H 266 V 636 H 326"
+              stroke={VIOLET}
+              strokeWidth={18}
+              strokeOpacity={0.3 * claspGlow}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ) : null}
+          <path
+            d="M 326 286 H 266 V 636 H 326"
+            stroke={VIOLET}
+            strokeWidth={7}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle cx={326} cy={286} r={7} fill={VIOLET} />
+          <circle cx={326} cy={636} r={7} fill={VIOLET} />
+
+          {/* Mini timeline contrast stubs beside the portraits (rail stops cleanly at opaque pill edges) */}
+          <line x1={586} y1={286} x2={612} y2={286} stroke={SLATE} strokeWidth={5} strokeLinecap="round" />
+          <line x1={828} y1={286} x2={854} y2={286} stroke={SLATE} strokeWidth={5} strokeLinecap="round" />
+          <rect
+            x={612}
+            y={254}
+            width={216}
+            height={64}
+            rx={14}
+            fill="#173238"
+            stroke={TEAL}
+            strokeWidth={3.5}
+          />
+          <line x1={586} y1={636} x2={854} y2={636} stroke={SLATE} strokeWidth={5} strokeLinecap="round" />
+
+          {/* Center subtle vertical divider */}
+          <line
+            x1={916}
+            y1={140}
+            x2={916}
+            y2={840}
+            stroke={SLATE}
+            strokeWidth={2.5}
+            strokeOpacity={0.45}
+          />
+
+          {/* Right half: Unnumbered 2-bar recap chart */}
+          <line
+            x1={rAxisX}
+            y1={rBaseY}
+            x2={rAxisX}
+            y2={rTopY}
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+          <polygon
+            points={`${rAxisX},${rTopY - 12} ${rAxisX - 10},${rTopY + 8} ${rAxisX + 10},${rTopY + 8}`}
+            fill={WHITE}
+          />
+          <line
+            x1={rAxisX}
+            y1={rBaseY}
+            x2={rAxisRight}
+            y2={rBaseY}
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+
+          {/* Taller TEAL bar: Full study sample */}
+          <rect
+            x={rBar1X}
+            y={rBaseY - rBar1H}
+            width={rBarW}
+            height={rBar1H}
+            rx={12}
+            fill={TEAL}
+            fillOpacity={0.86}
+            stroke={TEAL}
+            strokeWidth={3}
+          />
+
+          {/* Shorter TEAL bar: Identical pairs (clearly above Equal odds line) */}
+          {remainsGlow > 0.02 ? (
+            <rect
+              x={rBar2X - 8}
+              y={rBaseY - rBar2H - 8}
+              width={rBarW + 16}
+              height={rEqualY - (rBaseY - rBar2H) + 8}
+              rx={16}
+              fill={TEAL}
+              fillOpacity={0.26 * remainsGlow}
+            />
+          ) : null}
+          <rect
+            x={rBar2X}
+            y={rBaseY - rBar2H}
+            width={rBarW}
+            height={rBar2H}
+            rx={12}
+            fill={TEAL}
+            fillOpacity={0.92}
+            stroke={TEAL}
+            strokeWidth={3}
+          />
+
+          {/* Dashed horizontal CRISP WHITE line: Equal odds (ZERO numerals) */}
+          <line
+            x1={rAxisX}
+            y1={rEqualY}
+            x2={rAxisRight}
+            y2={rEqualY}
+            stroke={WHITE}
+            strokeWidth={4}
+            strokeDasharray="14 10"
+            strokeOpacity={0.92}
+          />
+        </svg>
+
+        {/* Left portraits (ZERO numeral tags) */}
+        <TwinPortrait
+          src="twin_1_calm.png"
+          x={332}
+          y={176}
+          size={220}
+          ringColor={TWIN1_RING}
+        />
+        <TwinPortrait
+          src="twin_2_calm.png"
+          x={332}
+          y={526}
+          size={220}
+          ringColor={TWIN2_RING}
+        />
+
+        {/* Mini 'Setback' label inside top twin's timeline stub */}
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 612,
+            top: 263,
+            width: 216,
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+          }}
+        >
+          Setback
+        </div>
+
+        {/* Left SOFT VIOLET clasp pill cleanly centered between portraits */}
+        <Pill
+          text="Shared DNA & family"
+          x={116}
+          y={431}
+          color={VIOLET}
+          textColor={WHITE}
+          bgColor="#262040"
+          fontSize={36}
+          pulse={claspGlow}
+          icon={<ClaspLockIcon color={VIOLET} size={24} />}
+        />
+
+        {/* Right compact SOFT VIOLET clasp above Identical pairs bar */}
+        <Pill
+          text="Shared DNA"
+          x={rBar2X + rBarW / 2}
+          y={368}
+          centered
+          color={VIOLET}
+          textColor={WHITE}
+          bgColor="#262040"
+          fontSize={36}
+          pulse={claspGlow}
+          icon={<ClaspLockIcon color={VIOLET} size={24} />}
+        />
+
+        {/* Right 'Equal odds' label (zero numerals, generous 95px clearance right of Bar 2) */}
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: FRAME.width - rAxisRight,
+            top: rEqualY + 12,
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Equal odds
+        </div>
+
+        {/* Right bar labels */}
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: rBar1X + rBarW / 2,
+            top: rBaseY + 18,
+            transform: "translateX(-50%)",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.18,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Full study
+          <br />
+          sample
+        </div>
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: rBar2X + rBarW / 2,
+            top: rBaseY + 18,
+            transform: "translateX(-50%)",
+            fontSize: 36,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            textAlign: "center",
+            lineHeight: 1.18,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Identical
+          <br />
+          pairs
+        </div>
+
+        {/* Move 2: WARM AMBER caution note beneath */}
+        {cautionIn > 0.01 ? (
+          <Pill
+            text="Cannot prove setback caused depression"
+            x={960}
+            y={926}
+            centered
+            color={AMBER}
+            textColor={WHITE}
+            bgColor="#2E261A"
+            fontSize={40}
+            opacity={cautionIn}
+          />
+        ) : null}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_end_card (9.0s silent — shared EndCard with Hex on College rung)
+// 0.0-3.0s: take-home line alone; 3.0-9.0s: 4-rung ladder strip from ladder.json
+// =============================================================================
+const s10_end_card: React.FC = () => (
+  <SceneFrame background={BG}>
+    <EndCard
+      accentHex={TEAL}
+      hereBadge
+      otherLabelMuted
+      headlineFontSize={48}
+      headlineMaxWidth={1680}
+      initialHeadlineY={420}
+      stripTop={206}
+      hereFontSize={36}
+      otherFontSize={36}
+      otherRowOpacity={0.86}
+      rowPadding="14px 38px 14px 32px"
+      rowGap={12}
+      enterAtFrame={0}
+      revealStripAtFrame={90}
+      stripFadeFrames={0}
+      liftBeforeReveal
+    />
+  </SceneFrame>
+);
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic,
+  s02_gene_env_correlation,
+  s03_co_twin_control,
+  s04a_odds_ratio_baseline,
+  s04b_kendler_all_subjects,
+  s05a_hold_prompt,
+  s05b_hold_silent,
+  s06_hold_payoff,
+  s07_kendler_reveal,
+  s08_design_limits,
+  s09_close_answer,
+  s10_end_card,
+};

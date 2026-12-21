@@ -1,0 +1,2456 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  EndCard,
+  Illustration,
+  Img,
+  SceneFrame,
+  useScene,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  type SceneMap,
+} from "../../engine/src";
+import swabCutout from "./saliva_swab.png";
+
+const white = COLORS.ink;
+const muted = COLORS.inkMuted;
+const subtle = COLORS.inkSubtle;
+const teal = COLORS.accents.teal;
+const orange = "#FFA36B";
+const gold = "#F6CE65";
+const bgDeep = COLORS.bgDeep;
+const surface = COLORS.surface;
+const axisColor = "#68778E";
+
+const abs: React.CSSProperties = { position: "absolute", boxSizing: "border-box" };
+const move = (f: number, t: number, d = 14) => easeInOutCubic(progress(f, t, d));
+const rise = (f: number, t: number, d = 16) => easeOutCubic(progress(f, t, d));
+const pulse = (f: number, t: number, d = 34) => Math.sin(Math.PI * progress(f, t, d));
+const enter = (f: number, t: number, d = 8) => fadeIn(f + 1, t, d);
+
+type LabelProps = {
+  x: number;
+  y: number;
+  size: number;
+  color?: string;
+  opacity?: number;
+  weight?: number;
+  align?: "center" | "left" | "right";
+  children: React.ReactNode;
+};
+
+const Label = ({
+  x,
+  y,
+  size,
+  color = white,
+  opacity = 1,
+  weight = 700,
+  align = "center",
+  children,
+}: LabelProps) =>
+  opacity <= 0.01 ? null : (
+    <div
+      style={{
+        ...abs,
+        left: x,
+        top: y,
+        transform:
+          align === "left"
+            ? "translate(0,-50%)"
+            : align === "right"
+            ? "translate(-100%,-50%)"
+            : "translate(-50%,-50%)",
+        fontSize: size,
+        lineHeight: 1.15,
+        fontWeight: weight,
+        textAlign: align,
+        color,
+        opacity,
+        whiteSpace: "pre",
+        fontVariantNumeric: "tabular-nums",
+      }}
+    >
+      {children}
+    </div>
+  );
+
+// Subtle study credit kept in lower right on every study scene (s02..s15), >= 36px & 5%-safe.
+const Credit = ({ opacity = 1 }: { opacity?: number }) =>
+  opacity <= 0.01 ? null : (
+    <div
+      style={{
+        ...abs,
+        right: 96,
+        bottom: 56,
+        fontSize: 36,
+        lineHeight: 1.1,
+        fontWeight: 500,
+        color: muted,
+        opacity: opacity * 0.78,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Liang et al., 2026
+    </div>
+  );
+
+const Study: React.FC<{ creditOpacity?: number; children: React.ReactNode }> = ({
+  creditOpacity = 1,
+  children,
+}) => (
+  <SceneFrame>
+    {children}
+    <Credit opacity={creditOpacity} />
+  </SceneFrame>
+);
+
+// Evaluate a cubic Bezier curve at parameter t in [0, 1].
+function cubicPoint(
+  p0: [number, number],
+  p1: [number, number],
+  p2: [number, number],
+  p3: [number, number],
+  t: number
+): [number, number] {
+  const u = 1 - t;
+  const x =
+    u * u * u * p0[0] +
+    3 * u * u * t * p1[0] +
+    3 * u * t * t * p2[0] +
+    t * t * t * p3[0];
+  const y =
+    u * u * u * p0[1] +
+    3 * u * u * t * p1[1] +
+    3 * u * t * t * p2[1] +
+    t * t * t * p3[1];
+  return [x, y];
+}
+
+// ============================================================================
+// s01_draft: Student waiting for a speaking test -> heart rate rises -> drops
+// partway in open space -> Baseline title + teal dashed baseline + orange trace
+// ============================================================================
+const s01_draft: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const faster = at("heart beats faster");
+  const afterward = at("Afterward");
+  const drops = at("drops");
+  const ask = at("How can you tell");
+  const baseCue = at("baseline");
+  const endRest = at("resting level", { end: true });
+
+  const isAfter = f >= afterward;
+
+  // Beat 2-4: single glowing orange heart-rate marker in open right space (x = 1420)
+  const riseT = move(f, faster, 26);
+  const dropT = move(f, drops - 4, 24);
+  const markerEnter = enter(f, faster, 8);
+  const markerExit = fadeOut(f, baseCue, 8);
+  const floatOpacity = markerEnter * markerExit;
+
+  const markerY = lerp(lerp(720, 410, riseT), 565, dropT);
+  const hoverPulse = f >= ask && f < baseCue ? 0.5 + 0.5 * Math.sin((f - ask) * 0.16) : 0;
+
+  // Beat 5: Baseline title, bold horizontal dashed teal line, and smooth orange rise-and-return trace
+  const titleOp = enter(f, baseCue, 12);
+  const baseDraw = easeOutCubic(progress(f, baseCue, 24));
+  const traceProgress = easeInOutCubic(progress(f, baseCue + 14, Math.max(45, endRest - (baseCue + 14))));
+
+  // Two-segment smooth symmetric rise-and-recover curve starting and ending on y = 740
+  const baseY = 740;
+  const x0 = 1090;
+  const xMid = 1420;
+  const x1 = 1750;
+  const peakY = 445;
+
+  const seg1: [[number, number], [number, number], [number, number], [number, number]] = [
+    [x0, baseY],
+    [x0 + 115, baseY],
+    [xMid - 115, peakY],
+    [xMid, peakY],
+  ];
+  const seg2: [[number, number], [number, number], [number, number], [number, number]] = [
+    [xMid, peakY],
+    [xMid + 115, peakY],
+    [x1 - 115, baseY],
+    [x1, baseY],
+  ];
+  const [tipX, tipY] =
+    traceProgress <= 0.5
+      ? cubicPoint(seg1[0], seg1[1], seg1[2], seg1[3], traceProgress * 2)
+      : cubicPoint(seg2[0], seg2[1], seg2[2], seg2[3], (traceProgress - 0.5) * 2);
+
+  const tracePath = `M ${x0} ${baseY} C ${seg1[1][0]} ${seg1[1][1]}, ${seg1[2][0]} ${seg1[2][1]}, ${xMid} ${peakY} C ${seg2[1][0]} ${seg2[1][1]}, ${seg2[2][0]} ${seg2[2][1]}, ${x1} ${baseY}`;
+
+  return (
+    <SceneFrame>
+      <Illustration
+        fullBleed
+        crossFadeFrames={0}
+        poses={[
+          { src: "student_speaking_prep.png" },
+          { src: "student_after_talk.png", atFrame: afterward },
+        ]}
+      />
+
+      {/* Beat 2-4: Open-slate rising and partially dropping orange marker (no starting line yet) */}
+      {floatOpacity > 0.01 && (
+        <svg width={1920} height={1080} style={{ ...abs, inset: 0, opacity: floatOpacity }}>
+          <defs>
+            <linearGradient id="s01TrailUp" x1="0" y1="1" x2="0" y2="0">
+              <stop offset="0%" stopColor={orange} stopOpacity={0} />
+              <stop offset="100%" stopColor={orange} stopOpacity={0.55} />
+            </linearGradient>
+            <linearGradient id="s01TrailDown" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={orange} stopOpacity={0.12} />
+              <stop offset="100%" stopColor={orange} stopOpacity={0.5} />
+            </linearGradient>
+          </defs>
+          {/* Soft upward trail during rising beat */}
+          {riseT > 0.02 && dropT < 0.98 && (
+            <line
+              x1={1420}
+              y1={720}
+              x2={1420}
+              y2={lerp(720, 410, riseT)}
+              stroke="url(#s01TrailUp)"
+              strokeWidth={10}
+              strokeLinecap="round"
+              opacity={1 - dropT * 0.88}
+            />
+          )}
+          {/* Soft downward trail as marker glides partway down */}
+          {isAfter && dropT > 0.02 && (
+            <line
+              x1={1420}
+              y1={410}
+              x2={1420}
+              y2={markerY}
+              stroke="url(#s01TrailDown)"
+              strokeWidth={8}
+              strokeLinecap="round"
+              strokeDasharray="10 12"
+              opacity={0.7}
+            />
+          )}
+          {/* Soft pulsing outer halo */}
+          <circle
+            cx={1420}
+            cy={markerY}
+            r={34 + 14 * hoverPulse}
+            fill={orange}
+            opacity={0.18 + 0.16 * hoverPulse}
+          />
+          <circle
+            cx={1420}
+            cy={markerY}
+            r={23 + 4 * hoverPulse}
+            fill={orange}
+            opacity={0.32}
+          />
+          <circle cx={1420} cy={markerY} r={17} fill={orange} stroke={white} strokeWidth={3.5} />
+        </svg>
+      )}
+
+      {/* Beat 5: Baseline title + bold horizontal dashed teal line + moving orange trace */}
+      {f >= baseCue && (
+        <>
+          <Label x={1420} y={248} size={136} color={white} opacity={titleOp} weight={700}>
+            Baseline
+          </Label>
+          <svg width={1920} height={1080} style={{ ...abs, inset: 0 }}>
+            {/* Bold horizontal dashed teal baseline sweeping left to right */}
+            <line
+              x1={1055}
+              y1={baseY}
+              x2={lerp(1055, 1785, baseDraw)}
+              y2={baseY}
+              stroke={teal}
+              strokeWidth={7}
+              strokeDasharray="22 14"
+              strokeLinecap="round"
+            />
+            {/* Smooth orange rise-and-return trace */}
+            {traceProgress > 0.005 && (
+              <>
+                <path
+                  d={tracePath}
+                  fill="none"
+                  stroke={orange}
+                  strokeWidth={18}
+                  strokeOpacity={0.2}
+                  strokeLinecap="round"
+                  pathLength={1}
+                  strokeDasharray="1 1"
+                  strokeDashoffset={1 - traceProgress}
+                />
+                <path
+                  d={tracePath}
+                  fill="none"
+                  stroke={orange}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                  pathLength={1}
+                  strokeDasharray="1 1"
+                  strokeDashoffset={1 - traceProgress}
+                />
+                {/* Leading glowing orange marker */}
+                <circle cx={tipX} cy={tipY} r={26} fill={orange} opacity={0.26} />
+                <circle cx={tipX} cy={tipY} r={14} fill={orange} stroke={white} strokeWidth={3.5} />
+              </>
+            )}
+          </svg>
+        </>
+      )}
+    </SceneFrame>
+  );
+};
+
+// Shared stage-track helper used by end of s02_baseline and opening beat of s03_cuff
+const StageTrack = ({
+  prepOp,
+  speakOp,
+  mathOp,
+  endOp,
+  activeStage,
+}: {
+  prepOp: number;
+  speakOp: number;
+  mathOp: number;
+  endOp: number;
+  activeStage: "prep" | "speak" | "math" | "end";
+}) => {
+  const trackY = 720;
+  const xPrep = 1100;
+  const xSpeak = 1320;
+  const xMath = 1565;
+  const xEnd = 1755;
+
+  const lineEnd =
+    endOp > 0.01
+      ? lerp(xMath, xEnd, endOp)
+      : mathOp > 0.01
+      ? lerp(xSpeak, xMath, mathOp)
+      : speakOp > 0.01
+      ? lerp(xPrep, xSpeak, speakOp)
+      : xPrep;
+
+  return (
+    <>
+      <svg width={1920} height={1080} style={{ ...abs, inset: 0 }}>
+        {/* Horizontal stage track line */}
+        {prepOp > 0.01 && (
+          <line
+            x1={xPrep}
+            y1={trackY}
+            x2={lineEnd}
+            y2={trackY}
+            stroke={axisColor}
+            strokeWidth={5}
+            strokeLinecap="round"
+            opacity={prepOp}
+          />
+        )}
+        {/* Stage 1 node */}
+        {prepOp > 0.01 && (
+          <circle
+            cx={xPrep}
+            cy={trackY}
+            r={activeStage === "prep" ? 13 : 10}
+            fill={activeStage === "prep" ? white : muted}
+            opacity={prepOp}
+          />
+        )}
+        {/* Stage 2 node */}
+        {speakOp > 0.01 && (
+          <circle
+            cx={xSpeak}
+            cy={trackY}
+            r={activeStage === "speak" ? 13 : 10}
+            fill={activeStage === "speak" ? white : muted}
+            opacity={speakOp}
+          />
+        )}
+        {/* Stage 3 node */}
+        {mathOp > 0.01 && (
+          <circle
+            cx={xMath}
+            cy={trackY}
+            r={activeStage === "math" ? 13 : 10}
+            fill={activeStage === "math" ? white : muted}
+            opacity={mathOp}
+          />
+        )}
+        {/* Clean vertical 'Test ends' tick at right end */}
+        {endOp > 0.01 && (
+          <line
+            x1={xEnd}
+            y1={trackY - 40}
+            x2={xEnd}
+            y2={trackY + 40}
+            stroke={white}
+            strokeWidth={5}
+            strokeLinecap="round"
+            opacity={endOp}
+          />
+        )}
+      </svg>
+
+      <Label
+        x={xPrep}
+        y={trackY + 56}
+        size={38}
+        color={activeStage === "prep" ? white : muted}
+        weight={activeStage === "prep" ? 700 : 500}
+        opacity={prepOp}
+      >
+        Prepare
+      </Label>
+      <Label
+        x={xSpeak}
+        y={trackY + 56}
+        size={38}
+        color={activeStage === "speak" ? white : muted}
+        weight={activeStage === "speak" ? 700 : 500}
+        opacity={speakOp}
+      >
+        Speak
+      </Label>
+      <Label
+        x={xMath}
+        y={trackY + 56}
+        size={38}
+        color={activeStage === "math" ? white : muted}
+        weight={activeStage === "math" ? 700 : 500}
+        opacity={mathOp}
+      >
+        Do math aloud
+      </Label>
+      <Label
+        x={xEnd}
+        y={trackY - 72}
+        size={38}
+        color={white}
+        weight={700}
+        align="right"
+        opacity={endOp}
+      >
+        Test ends
+      </Label>
+    </>
+  );
+};
+
+// ============================================================================
+// s02_baseline: Open directly on volunteer_rest.png, 248 adults · Hong Kong,
+// Quiet rest -> teal dashed Baseline -> Prepare / Speak / Do math aloud -> Test ends
+// ============================================================================
+const s02_baseline: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const liang = at("Liang");
+  const n248 = at("248");
+  const hk = at("Hong Kong");
+  const restCue = at("rested quietly");
+  const baseCue = at("baseline readings");
+  const prep = at("prepared speeches");
+  const speak = at("spoke");
+  const math = at("math aloud");
+  const testEnd = at("math aloud", { end: true });
+
+  const restOp = enter(f, restCue, 10);
+  const baseDraw = easeOutCubic(progress(f, baseCue, 20));
+  const baseLabelOp = enter(f, baseCue + 4, 10);
+
+  const prepOp = enter(f, prep, 8);
+  const speakOp = enter(f, speak, 8);
+  const mathOp = enter(f, math, 8);
+  const endOp = enter(f, testEnd, 8);
+
+  const activeStage: "prep" | "speak" | "math" | "end" =
+    f >= testEnd ? "end" : f >= math ? "math" : f >= speak ? "speak" : "prep";
+
+  const baseY = 475;
+
+  return (
+    <Study creditOpacity={enter(f, liang, 10)}>
+      <Illustration
+        fullBleed
+        crossFadeFrames={5}
+        poses={[
+          { src: "volunteer_rest.png" },
+          { src: "volunteer_prepare.png", atFrame: prep },
+          { src: "volunteer_speak.png", atFrame: speak },
+          { src: "volunteer_math.png", atFrame: math },
+        ]}
+      />
+
+      {/* Open study header high on right half (well below top-right Hex) */}
+      {f >= n248 && (
+        <div
+          style={{
+            ...abs,
+            left: 1030,
+            top: 175,
+            fontSize: 48,
+            fontWeight: 700,
+            color: white,
+            whiteSpace: "nowrap",
+            opacity: enter(f, n248, 8),
+          }}
+        >
+          <span>248 adults</span>
+          <span style={{ opacity: enter(f, hk, 8), color: muted, fontWeight: 500 }}>
+            {"  ·  Hong Kong"}
+          </span>
+        </div>
+      )}
+
+      {/* Quiet rest -> bold horizontal dashed teal Baseline line on open slate */}
+      <Label
+        x={1030}
+        y={baseY - 58}
+        size={48}
+        color={f < prep ? white : muted}
+        weight={f < prep ? 700 : 600}
+        align="left"
+        opacity={restOp}
+      >
+        Quiet rest
+      </Label>
+      <Label
+        x={1775}
+        y={baseY - 58}
+        size={48}
+        color={teal}
+        weight={700}
+        align="right"
+        opacity={baseLabelOp}
+      >
+        Baseline
+      </Label>
+
+      <svg width={1920} height={1080} style={{ ...abs, inset: 0 }}>
+        {/* Calm resting anchor dot on Quiet rest */}
+        {restOp > 0.01 && (
+          <circle
+            cx={1046}
+            cy={baseY}
+            r={11}
+            fill={baseDraw > 0.05 ? teal : white}
+            opacity={restOp}
+          />
+        )}
+        {/* Bold horizontal dashed teal baseline sweeping across right half */}
+        {baseDraw > 0.01 && (
+          <line
+            x1={1062}
+            y1={baseY}
+            x2={lerp(1062, 1775, baseDraw)}
+            y2={baseY}
+            stroke={teal}
+            strokeWidth={7}
+            strokeDasharray="20 13"
+            strokeLinecap="round"
+          />
+        )}
+      </svg>
+
+      {/* Simple horizontal stage track below the baseline */}
+      {f >= prep && (
+        <StageTrack
+          prepOp={prepOp}
+          speakOp={speakOp}
+          mathOp={mathOp}
+          endOp={endOp}
+          activeStage={activeStage}
+        />
+      )}
+    </Study>
+  );
+};
+
+// ============================================================================
+// s03_cuff: Hold volunteer_math + Test ends -> cut to volunteer_cuff close-up,
+// soft orange cuff glow, smooth steady moving orange heartbeat pulse wave,
+// open orange 'Heart rate' / 'beats per minute' typography
+// ============================================================================
+const s03_cuff: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const cut = at("physical danger");
+  const cuffCue = at("arm cuff");
+  const fastCue = at("how fast");
+  const hrCue = at("heart rate");
+  const bpmCue = at("beats per minute");
+
+  const zoomP = move(f, cut, 95);
+  const cuffDraw = move(f, cuffCue, 18);
+  const cuffFade = fadeOut(f, fastCue + 18, 16);
+
+  // Smooth steady moving heartbeat pulse wave across x = 1100..1790, y = 595
+  const waveReveal = easeOutCubic(progress(f, fastCue, 22));
+  const waveX = 1100;
+  const waveW = 690;
+  const waveY = 595;
+  const cycleW = 230; // wavelength in px
+  const speedPxPerFrame = 6.2; // steady calm pulse travel left -> right
+  const scrollShift = ((Math.max(0, f - fastCue) * speedPxPerFrame) % cycleW);
+
+  // Build one smooth ECG-like pulse cycle path starting at x0
+  const oneCycle = (x0: number) =>
+    `M ${x0} ${waveY} ` +
+    `L ${x0 + 48} ${waveY} ` +
+    `C ${x0 + 58} ${waveY}, ${x0 + 64} ${waveY - 24}, ${x0 + 74} ${waveY - 24} ` +
+    `C ${x0 + 84} ${waveY - 24}, ${x0 + 90} ${waveY}, ${x0 + 98} ${waveY} ` +
+    `L ${x0 + 110} ${waveY + 26} ` +
+    `L ${x0 + 128} ${waveY - 118} ` +
+    `L ${x0 + 146} ${waveY + 58} ` +
+    `L ${x0 + 160} ${waveY} ` +
+    `C ${x0 + 174} ${waveY}, ${x0 + 184} ${waveY - 34}, ${x0 + 198} ${waveY - 34} ` +
+    `C ${x0 + 212} ${waveY - 34}, ${x0 + 220} ${waveY}, ${x0 + 230} ${waveY}`;
+
+  const fullWavePath = [-1, 0, 1, 2, 3].map((i) => oneCycle(waveX - cycleW + i * cycleW + scrollShift)).join(" ");
+
+  return (
+    <Study>
+      {f < cut ? (
+        <>
+          <Illustration fullBleed poses={[{ src: "volunteer_math.png" }]} />
+          {/* Carry forward exact clean stage track & Test ends mark from s02_baseline */}
+          <div
+            style={{
+              ...abs,
+              left: 1030,
+              top: 175,
+              fontSize: 48,
+              fontWeight: 700,
+              color: white,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span>248 adults</span>
+            <span style={{ color: muted, fontWeight: 500 }}>{"  ·  Hong Kong"}</span>
+          </div>
+          <Label x={1030} y={417} size={48} color={muted} weight={600} align="left">
+            Quiet rest
+          </Label>
+          <Label x={1775} y={417} size={48} color={teal} weight={700} align="right">
+            Baseline
+          </Label>
+          <svg width={1920} height={1080} style={{ ...abs, inset: 0 }}>
+            <circle cx={1046} cy={475} r={11} fill={teal} />
+            <line
+              x1={1062}
+              y1={475}
+              x2={1775}
+              y2={475}
+              stroke={teal}
+              strokeWidth={7}
+              strokeDasharray="20 13"
+              strokeLinecap="round"
+            />
+          </svg>
+          <StageTrack prepOp={1} speakOp={1} mathOp={1} endOp={1} activeStage="end" />
+        </>
+      ) : (
+        <>
+          <div
+            style={{
+              ...abs,
+              left: -180,
+              top: 0,
+              width: 1920,
+              height: 1080,
+              transformOrigin: "26% 54%",
+              transform: `scale(${1 + 0.042 * zoomP})`,
+            }}
+          >
+            <Illustration fullBleed poses={[{ src: "volunteer_cuff.png" }]} />
+            {/* Soft orange glow tracing along the dark cuff edge */}
+            {f >= cuffCue && cuffFade > 0.01 && (
+              <svg width={1920} height={1080} style={{ ...abs, inset: 0, opacity: cuffFade }}>
+                <path
+                  d="M211 517 C193 441 503 370 536 444 Q544 456 548 509 L572 689 Q574 719 564 720 C565 660 283 724 286 771 Q271 771 264 741 Z"
+                  fill="none"
+                  stroke={orange}
+                  strokeOpacity={0.28}
+                  strokeWidth={22}
+                  strokeLinejoin="round"
+                  pathLength={1}
+                  strokeDasharray="1 1"
+                  strokeDashoffset={1 - cuffDraw}
+                />
+                <path
+                  d="M211 517 C193 441 503 370 536 444 Q544 456 548 509 L572 689 Q574 719 564 720 C565 660 283 724 286 771 Q271 771 264 741 Z"
+                  fill="none"
+                  stroke={orange}
+                  strokeWidth={7}
+                  strokeLinejoin="round"
+                  pathLength={1}
+                  strokeDasharray="1 1"
+                  strokeDashoffset={1 - cuffDraw}
+                />
+              </svg>
+            )}
+          </div>
+
+          {/* Open orange typography above the live pulse wave */}
+          <Label x={1445} y={295} size={84} color={orange} opacity={enter(f, hrCue, 10)}>
+            Heart rate
+          </Label>
+          <Label
+            x={1445}
+            y={378}
+            size={44}
+            color={white}
+            weight={500}
+            opacity={enter(f, bpmCue, 10)}
+          >
+            beats per minute
+          </Label>
+
+          {/* Smooth steady moving orange pulse wave across open right half */}
+          {f >= fastCue && (
+            <svg width={1920} height={1080} style={{ ...abs, inset: 0 }}>
+              <defs>
+                <clipPath id="s03WaveClip">
+                  <rect x={waveX} y={waveY - 150} width={waveW * waveReveal} height={260} />
+                </clipPath>
+                <linearGradient id="s03WaveMaskGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stopColor="white" stopOpacity={0} />
+                  <stop offset="10%" stopColor="white" stopOpacity={1} />
+                  <stop offset="90%" stopColor="white" stopOpacity={1} />
+                  <stop offset="100%" stopColor="white" stopOpacity={0} />
+                </linearGradient>
+                <mask id="s03WaveEdgeFade">
+                  <rect x={waveX} y={waveY - 150} width={waveW} height={260} fill="url(#s03WaveMaskGrad)" />
+                </mask>
+              </defs>
+              {/* Subtle reference axis line */}
+              <line
+                x1={waveX}
+                y1={waveY}
+                x2={waveX + waveW * waveReveal}
+                y2={waveY}
+                stroke={axisColor}
+                strokeWidth={2.5}
+                strokeOpacity={0.45}
+              />
+              <g clipPath="url(#s03WaveClip)" mask="url(#s03WaveEdgeFade)">
+                <path
+                  d={fullWavePath}
+                  fill="none"
+                  stroke={orange}
+                  strokeOpacity={0.22}
+                  strokeWidth={18}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+                <path
+                  d={fullWavePath}
+                  fill="none"
+                  stroke={orange}
+                  strokeWidth={6.5}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              </g>
+            </svg>
+          )}
+        </>
+      )}
+    </Study>
+  );
+};
+
+// ============================================================================
+// Reusable open-canvas data stem + marker helper (no boxed cards!)
+// Top edge of marker cap / circle sits cleanly at yVal so vertical comparisons
+// against the horizontal dashed baseline line are exact and never graze labels.
+// ============================================================================
+const StemMarker = ({
+  x,
+  yZero,
+  yVal,
+  color,
+  opacity = 1,
+  glow = 0,
+  radius = 15,
+  stemWidth = 10,
+}: {
+  x: number;
+  yZero: number;
+  yVal: number;
+  color: string;
+  opacity?: number;
+  glow?: number;
+  radius?: number;
+  stemWidth?: number;
+}) => {
+  if (opacity <= 0.01) return null;
+  const h = Math.max(0, yZero - yVal);
+  // Center the circular marker at yVal + radius so the TOP edge of the marker sits at yVal
+  // (or when h < radius*2, clamp inside stem). That way a value just below a dashed line
+  // sits strictly below the line with visible dark-slate separation.
+  const cy = yVal + Math.min(radius, h / 2);
+  return (
+    <g opacity={opacity}>
+      {h > 2 && (
+        <rect
+          x={x - stemWidth / 2}
+          y={cy}
+          width={stemWidth}
+          height={Math.max(0, yZero - cy)}
+          rx={stemWidth / 2}
+          fill={color}
+          fillOpacity={0.68 + 0.25 * glow}
+        />
+      )}
+      {glow > 0.02 && (
+        <circle cx={x} cy={cy} r={radius + 14 + 6 * glow} fill={color} opacity={0.22 * glow} />
+      )}
+      <circle
+        cx={x}
+        cy={cy}
+        r={radius + 4}
+        fill={color}
+        opacity={0.22 + 0.18 * glow}
+      />
+      <circle
+        cx={x}
+        cy={cy}
+        r={radius}
+        fill={color}
+        stroke={glow > 0.35 ? white : COLORS.bg}
+        strokeWidth={glow > 0.35 ? 3.5 : 2.5}
+      />
+    </g>
+  );
+};
+
+// ============================================================================
+// s05_heart: Full-width open-canvas orange timeline chart for heart rate
+// 68 (Quiet rest) -> dashed Baseline -> 93 (Speaking) -> 67 (35 min after)
+// ============================================================================
+const s05_heart: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const restCue = at("quiet rest");
+  const headCue = at("average heart rate");
+  const n68 = at("68");
+  const bpmCue = at("beats per minute");
+  const speechCue = at("speech");
+  const roseCue = at("rose");
+  const n93 = at("93");
+  const min35Cue = at("Thirty-five");
+  const dropCue = at("dropped");
+  const n67 = at("67");
+  const closeCue = at("close");
+
+  // Single-track full-width geometry (independent scale from 0 to 110 bpm)
+  const yZero = 835;
+  const yTop = 205;
+  const maxBpm = 110;
+  const yFor = (v: number) => yZero - (v / maxBpm) * (yZero - yTop);
+
+  const y68 = yFor(68); // ~445.5
+  const y93 = yFor(93); // ~302.4
+  const y67 = yFor(67); // ~451.3
+
+  const xAxisL = 165;
+  const xAxisR = 1765;
+  const xRest = 340;
+  const xSpeak = 760;
+  const xEnd = 1070;
+  const x35 = 1380;
+
+  const p68 = rise(f, n68, 18);
+  const baseDraw = easeOutCubic(progress(f, n68 + 10, 24));
+  const p93 = move(f, roseCue, 20);
+  const p67 = move(f, dropCue, 13);
+  const closeDraw = move(f, closeCue, 16);
+  const dim93 = 1 - 0.58 * move(f, closeCue, 14);
+
+  const curY68 = lerp(yZero, y68, p68);
+  const curY93 = lerp(y68, y93, p93);
+  const curY67 = lerp(y93, y67, p67);
+
+  return (
+    <Study>
+      {/* Clean open orange heading at upper left */}
+      <div
+        style={{
+          ...abs,
+          left: 112,
+          top: 72,
+          fontSize: 52,
+          fontWeight: 700,
+          color: orange,
+          whiteSpace: "nowrap",
+          opacity: enter(f, headCue, 10),
+        }}
+      >
+        <span>Average heart rate</span>
+        <span style={{ color: muted, fontWeight: 500, fontSize: 44, opacity: enter(f, bpmCue, 10) }}>
+          {"  (beats per minute)"}
+        </span>
+      </div>
+
+      <svg width={1920} height={1080} style={{ ...abs, inset: 0 }}>
+        {/* Zero baseline horizontal timeline axis */}
+        <line
+          x1={xAxisL}
+          y1={yZero}
+          x2={xAxisR}
+          y2={yZero}
+          stroke={axisColor}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+
+        {/* Test ends vertical tick */}
+        {f >= min35Cue && (
+          <line
+            x1={xEnd}
+            y1={yZero - 24}
+            x2={xEnd}
+            y2={yZero + 24}
+            stroke={white}
+            strokeWidth={4}
+            strokeLinecap="round"
+            opacity={enter(f, min35Cue, 8) * 0.85}
+          />
+        )}
+
+        {/* Vertical climb highlight above baseline for 93 */}
+        {f >= roseCue && (
+          <line
+            x1={xSpeak}
+            y1={y68}
+            x2={xSpeak}
+            y2={curY93 + 15}
+            stroke={orange}
+            strokeWidth={22}
+            strokeOpacity={0.14 * dim93}
+            strokeLinecap="round"
+          />
+        )}
+
+        {/* 68 Quiet rest stem & marker */}
+        {f >= n68 && (
+          <StemMarker
+            x={xRest}
+            yZero={yZero}
+            yVal={curY68}
+            color={orange}
+            opacity={enter(f, n68, 6)}
+            glow={0.4 * closeDraw}
+          />
+        )}
+
+        {/* 93 Speaking stem & marker */}
+        {f >= roseCue && (
+          <StemMarker
+            x={xSpeak}
+            yZero={yZero}
+            yVal={curY93}
+            color={orange}
+            opacity={enter(f, roseCue, 6) * dim93}
+            glow={f < min35Cue ? 0.45 : 0}
+          />
+        )}
+
+        {/* 67 35 min after stem & marker gliding down from 93 to 67 */}
+        {f >= dropCue && (
+          <StemMarker
+            x={x35}
+            yZero={yZero}
+            yVal={curY67}
+            color={orange}
+            opacity={enter(f, dropCue, 6)}
+            glow={0.65 * closeDraw}
+          />
+        )}
+
+        {/* Bold horizontal dashed teal baseline sweeping across at 68, stopping cleanly at the comparison bracket */}
+        {baseDraw > 0.01 && (
+          <line
+            x1={xRest - 70}
+            y1={y68 - 2}
+            x2={lerp(xRest - 70, x35 + 52, baseDraw)}
+            y2={y68 - 2}
+            stroke={teal}
+            strokeWidth={5.5}
+            strokeDasharray="20 13"
+            strokeLinecap="round"
+          />
+        )}
+
+        {/* Crisp orange comparison bracket between 67 and dashed 68 baseline */}
+        {closeDraw > 0.01 && (
+          <g opacity={closeDraw}>
+            <path
+              d={`M ${x35 + 28} ${y68 - 2} H ${x35 + 52} V ${y67 + 15} H ${x35 + 28}`}
+              fill="none"
+              stroke={orange}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <line
+              x1={x35 + 52}
+              y1={(y68 + y67 + 15) / 2}
+              x2={x35 + 78}
+              y2={(y68 + y67 + 15) / 2}
+              stroke={orange}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+          </g>
+        )}
+      </svg>
+
+      {/* Zero tick numeral */}
+      <Label x={132} y={yZero} size={36} color={subtle} weight={600}>
+        0
+      </Label>
+
+      {/* Numerals — comfortably clear of markers and dashed line */}
+      <Label x={xRest} y={y68 - 44} size={62} color={orange} opacity={enter(f, n68, 8)}>
+        68
+      </Label>
+      <Label x={xSpeak} y={y93 - 44} size={62} color={orange} opacity={enter(f, n93, 8) * dim93}>
+        93
+      </Label>
+      {/* 67 placed cleanly to the LEFT of its stem and BELOW the dashed 68 line — never touches stem or line */}
+      <Label
+        x={x35 - 30}
+        y={y67 + 46}
+        size={62}
+        color={orange}
+        align="right"
+        opacity={enter(f, n67, 8)}
+      >
+        67
+      </Label>
+
+      {/* Baseline label in wide open space above dashed line (between Speaking and 35 min after) */}
+      <Label
+        x={xEnd}
+        y={y68 - 42}
+        size={40}
+        color={teal}
+        weight={700}
+        opacity={enter(f, n68 + 18, 10)}
+      >
+        Baseline
+      </Label>
+
+      {/* Close to baseline label right beside the bracket */}
+      <Label
+        x={x35 + 92}
+        y={(y68 + y67 + 15) / 2}
+        size={42}
+        color={orange}
+        weight={700}
+        align="left"
+        opacity={enter(f, closeCue + 4, 10)}
+      >
+        {"Close to\nbaseline"}
+      </Label>
+
+      {/* Stage labels along the bottom axis — all single line, generous spacing */}
+      <Label x={xRest} y={yZero + 54} size={38} color={white} weight={600} opacity={enter(f, restCue, 8)}>
+        Quiet rest
+      </Label>
+      <Label x={xSpeak} y={yZero + 54} size={38} color={white} weight={600} opacity={enter(f, speechCue, 8)}>
+        Speaking
+      </Label>
+      <Label x={xEnd} y={yZero + 54} size={36} color={muted} weight={500} opacity={enter(f, min35Cue, 8)}>
+        Test ends
+      </Label>
+      <Label x={x35} y={yZero + 54} size={38} color={white} weight={600} opacity={enter(f, min35Cue, 8)}>
+        35 min after
+      </Label>
+    </Study>
+  );
+};
+
+// ============================================================================
+// s06_swab: Smooth zoom on transparent saliva_swab.png cutout on fixed slate,
+// luminous stream of warm-gold chemical-messenger dots drifting softly upward
+// from the saliva bead into open slate beside 'Cortisol' / 'Measured in saliva'
+// ============================================================================
+const s06_swab: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const swabCue = at("saliva");
+  const chemCue = at("chemical messenger");
+  const cortCue = at("cortisol");
+  const measCue = at("measured");
+
+  const zoomP = move(f, swabCue, Math.max(40, chemCue - swabCue + 6));
+  const streamOp = enter(f, chemCue, 14);
+
+  // Saliva bead is at (988, 358) in the 1920x1080 transparent cutout.
+  // At zoomP=1, translate(-240, 120) places bead cleanly at (748, 478) with swab tip ending at ~900.
+  const beadX = 988 + lerp(240, -240, zoomP);
+  const beadY = 358 + lerp(40, 120, zoomP);
+
+  // 14 gentle luminous warm-gold chemical-messenger dots drifting softly upward & right from bead
+  const particles = Array.from({ length: 14 }, (_, i) => {
+    const period = 95;
+    const phase = ((Math.max(0, f - chemCue) + i * (period / 14)) % period) / period;
+    const spreadY = (i % 3 - 1) * 34;
+    const px = beadX + 26 + phase * 335 + Math.sin(phase * Math.PI * 2 + i) * 14;
+    const py = beadY + 6 - phase * 225 + spreadY * phase + Math.cos(phase * Math.PI * 2 + i * 1.7) * 10;
+    const alpha = Math.sin(phase * Math.PI) * streamOp;
+    const r = 6 + (i % 4) * 2.1;
+    return { x: px, y: py, alpha, r };
+  });
+
+  return (
+    <Study>
+      <div
+        style={{
+          ...abs,
+          inset: 0,
+          transformOrigin: "988px 358px",
+          transform: `translate(${lerp(240, -240, zoomP)}px, ${lerp(40, 120, zoomP)}px) scale(${lerp(
+            1.0,
+            2.35,
+            zoomP
+          )})`,
+        }}
+      >
+        <Img src={swabCutout} width={1920} height={1080} />
+      </div>
+
+      {/* Gentle luminous stream of warm-gold chemical-messenger dots */}
+      {streamOp > 0.01 && (
+        <svg width={1920} height={1080} style={{ ...abs, inset: 0 }}>
+          {/* Soft golden halo around the saliva bead */}
+          <circle cx={beadX + 6} cy={beadY + 8} r={34} fill={gold} opacity={0.14 * streamOp} />
+          {particles.map((pt, idx) => (
+            <g key={idx} opacity={pt.alpha}>
+              <circle cx={pt.x} cy={pt.y} r={pt.r * 2.2} fill={gold} opacity={0.22} />
+              <circle cx={pt.x} cy={pt.y} r={pt.r} fill={gold} opacity={0.92} />
+            </g>
+          ))}
+        </svg>
+      )}
+
+      {/* Clean open warm-gold typography on the open right slate (no boxed card) */}
+      <Label x={1445} y={448} size={108} color={gold} opacity={enter(f, cortCue, 12)}>
+        Cortisol
+      </Label>
+      <Label
+        x={1445}
+        y={548}
+        size={48}
+        color={white}
+        weight={500}
+        opacity={enter(f, measCue, 12)}
+      >
+        Measured in saliva
+      </Label>
+    </Study>
+  );
+};
+
+// ============================================================================
+// Shared single-track cortisol timeline geometry (used identically in s08, s11, s12)
+// Independent scale from 0 to 3.8
+// ============================================================================
+const CORT = {
+  yZero: 835,
+  yTop: 205,
+  maxVal: 3.8,
+  xAxisL: 165,
+  xAxisR: 1765,
+  xRest: 320,
+  xEnd: 620,
+  x20: 960,
+  x40: 1360,
+  yFor: (v: number) => 835 - (v / 3.8) * (835 - 205),
+};
+
+// Curved/angled gold downward drop arrow from 3.2 toward 2.0
+const CortisolDropArrow = ({
+  draw,
+  opacity = 1,
+  label,
+  labelOpacity = 0,
+}: {
+  draw: number;
+  opacity?: number;
+  label?: string;
+  labelOpacity?: number;
+}) => {
+  if (draw <= 0.01 || opacity <= 0.01) return null;
+  const y32 = CORT.yFor(3.2);
+  const y20 = CORT.yFor(2.0);
+  const sx = CORT.x20 + 54;
+  const sy = y32 + 28;
+  const ex = CORT.x40 - 54;
+  const ey = y20 - 12;
+  const cx = lerp(sx, ex, draw);
+  const cy = lerp(sy, ey, draw);
+
+  // Unit direction vector for arrowhead
+  const dx = ex - sx;
+  const dy = ey - sy;
+  const len = Math.hypot(dx, dy);
+  const ux = dx / len;
+  const uy = dy / len;
+  const px = -uy;
+  const py = ux;
+  const head = 22 * Math.min(1, draw * 1.6);
+
+  return (
+    <>
+      <svg width={1920} height={1080} style={{ ...abs, inset: 0, opacity }}>
+        <line
+          x1={sx}
+          y1={sy}
+          x2={cx}
+          y2={cy}
+          stroke={gold}
+          strokeWidth={7}
+          strokeLinecap="round"
+        />
+        {draw > 0.2 && (
+          <path
+            d={`M ${cx - ux * head + px * head * 0.65} ${cy - uy * head + py * head * 0.65} L ${cx} ${cy} L ${cx - ux * head - px * head * 0.65} ${cy - uy * head - py * head * 0.65}`}
+            fill="none"
+            stroke={gold}
+            strokeWidth={7}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+      </svg>
+      {label && labelOpacity > 0.01 && (
+        <Label
+          x={(sx + ex) / 2 + 52}
+          y={(sy + ey) / 2 - 48}
+          size={52}
+          color={gold}
+          weight={700}
+          opacity={opacity * labelOpacity}
+        >
+          {label}
+        </Label>
+      )}
+    </>
+  );
+};
+
+// ============================================================================
+// s08_saliva: Full-width open-canvas gold timeline chart for cortisol
+// Quiet rest 1.4 -> Test ends -> 20 min after 3.2 -> 40 min after 2.0 (no baseline yet)
+// ============================================================================
+const s08_saliva: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const restCue = at("quiet rest");
+  const headCue = at("average cortisol level");
+  const n14 = at("1.4");
+  const min20Cue = at("20-minute");
+  const n32 = at("3.2");
+  const min40Cue = at("40 minutes");
+  const downCue = at("down");
+  const n20 = at("2.0");
+
+  const y14 = CORT.yFor(1.4); // ~603
+  const y32 = CORT.yFor(3.2); // ~304
+  const y20 = CORT.yFor(2.0); // ~503
+
+  const p14 = rise(f, n14, 18);
+  const p32 = rise(f, n32, 18);
+  const p20 = move(f, downCue, 13);
+  const arrowDraw = move(f, downCue + 4, 16);
+  const curY20 = lerp(y32, y20, p20);
+
+  return (
+    <Study>
+      <Label
+        x={112}
+        y={104}
+        size={52}
+        color={gold}
+        align="left"
+        opacity={enter(f, headCue, 10)}
+      >
+        Average cortisol level
+      </Label>
+
+      <svg width={1920} height={1080} style={{ ...abs, inset: 0 }}>
+        {/* Zero baseline horizontal axis */}
+        <line
+          x1={CORT.xAxisL}
+          y1={CORT.yZero}
+          x2={CORT.xAxisR}
+          y2={CORT.yZero}
+          stroke={axisColor}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+        {/* Test ends tick */}
+        {f >= min20Cue && (
+          <line
+            x1={CORT.xEnd}
+            y1={CORT.yZero - 24}
+            x2={CORT.xEnd}
+            y2={CORT.yZero + 24}
+            stroke={white}
+            strokeWidth={4}
+            strokeLinecap="round"
+            opacity={enter(f, min20Cue, 8) * 0.85}
+          />
+        )}
+
+        {/* 1.4 Quiet rest */}
+        {f >= n14 && (
+          <StemMarker
+            x={CORT.xRest}
+            yZero={CORT.yZero}
+            yVal={lerp(CORT.yZero, y14, p14)}
+            color={gold}
+            opacity={enter(f, n14, 6)}
+          />
+        )}
+
+        {/* 3.2 20 min after */}
+        {f >= n32 && (
+          <StemMarker
+            x={CORT.x20}
+            yZero={CORT.yZero}
+            yVal={lerp(CORT.yZero, y32, p32)}
+            color={gold}
+            opacity={enter(f, n32, 6)}
+          />
+        )}
+
+        {/* 2.0 40 min after gliding down from 3.2 height */}
+        {f >= downCue && (
+          <StemMarker
+            x={CORT.x40}
+            yZero={CORT.yZero}
+            yVal={curY20}
+            color={gold}
+            opacity={enter(f, downCue, 6)}
+            glow={0.35 * p20}
+          />
+        )}
+      </svg>
+
+      <CortisolDropArrow draw={arrowDraw} />
+
+      <Label x={132} y={CORT.yZero} size={36} color={subtle} weight={600}>
+        0
+      </Label>
+
+      {/* Numerals (preserving trailing zero on 2.0) */}
+      <Label x={CORT.xRest} y={y14 - 44} size={62} color={gold} opacity={enter(f, n14, 8)}>
+        1.4
+      </Label>
+      <Label x={CORT.x20} y={y32 - 44} size={62} color={gold} opacity={enter(f, n32, 8)}>
+        3.2
+      </Label>
+      <Label x={CORT.x40} y={curY20 - 44} size={62} color={gold} opacity={enter(f, n20, 8)}>
+        2.0
+      </Label>
+
+      {/* Stage labels — single line, generous spacing */}
+      <Label x={CORT.xRest} y={CORT.yZero + 54} size={38} color={white} weight={600} opacity={enter(f, restCue, 8)}>
+        Quiet rest
+      </Label>
+      <Label x={CORT.xEnd} y={CORT.yZero + 54} size={36} color={muted} weight={500} opacity={enter(f, min20Cue, 8)}>
+        Test ends
+      </Label>
+      <Label x={CORT.x20} y={CORT.yZero + 54} size={38} color={white} weight={600} opacity={enter(f, min20Cue, 8)}>
+        20 min after
+      </Label>
+      <Label x={CORT.x40} y={CORT.yZero + 54} size={38} color={white} weight={600} opacity={enter(f, min40Cue, 8)}>
+        40 min after
+      </Label>
+    </Study>
+  );
+};
+
+// ============================================================================
+// Shared choice stage for s09_pair and s10_choice (zero height cues, equal
+// styling and equal Euclidean distance from both options to the dashed slot)
+// ============================================================================
+const ChoiceTile = ({
+  cx,
+  cy,
+  num,
+  stage,
+  opacity = 1,
+  light = 0,
+  yOffset = 0,
+}: {
+  cx: number;
+  cy: number;
+  num: string;
+  stage: string;
+  opacity?: number;
+  light?: number;
+  yOffset?: number;
+}) => {
+  if (opacity <= 0.01) return null;
+  const w = 410;
+  const h = 200;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        ...abs,
+        left: cx - w / 2,
+        top: cy - h / 2 + yOffset,
+        width: w,
+        height: h,
+        borderRadius: 22,
+        backgroundColor: surface,
+        border: `${3 + 3 * light}px solid ${gold}`,
+        boxShadow: light > 0.05 ? `0 0 28px rgba(246, 206, 101, ${0.35 * light})` : "none",
+        opacity,
+      }}
+    >
+      <Label x={w / 2} y={76} size={78} color={gold} weight={700}>
+        {num}
+      </Label>
+      <Label x={w / 2} y={148} size={38} color={white} weight={600}>
+        {stage}
+      </Label>
+    </div>
+  );
+};
+
+const ChoiceStage = ({
+  promptOp = 1,
+  slotOp = 1,
+  val20Op = 1,
+  val20Light = 0,
+  opt32Op = 1,
+  opt14Op = 1,
+  opt32Slide = 0,
+  opt14Slide = 0,
+  showRing = false,
+}: {
+  promptOp?: number;
+  slotOp?: number;
+  val20Op?: number;
+  val20Light?: number;
+  opt32Op?: number;
+  opt14Op?: number;
+  opt32Slide?: number;
+  opt14Slide?: number;
+  showRing?: boolean;
+}) => {
+  const slotCx = 690;
+  const slotCy = 448;
+  const valCx = 1230;
+  const valCy = 448;
+  const optY = 775;
+  // Both option centers sit symmetrically at slotCx ± 235 (exact equal distance to dashed slot!)
+  const opt1Cx = slotCx - 235; // 455
+  const opt2Cx = slotCx + 235; // 925
+
+  return (
+    <Study>
+      <Label x={112} y={104} size={48} color={gold} align="left">
+        Average cortisol level
+      </Label>
+
+      {/* Open white prompt across upper center */}
+      <Label x={960} y={222} size={64} color={white} weight={700} opacity={promptOp}>
+        Back where it started?
+      </Label>
+
+      {/* Unnumbered circular countdown ring emptying smoothly beside the prompt (s10_choice only) */}
+      {showRing && (
+        <CountdownRing
+          x={1370}
+          y={172}
+          size={100}
+          strokeWidth={8}
+          color={white}
+          direction="drain"
+        />
+      )}
+
+      {/* Open dashed comparison slot directly to the left of stationary 2.0 */}
+      {slotOp > 0.01 && (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              ...abs,
+              left: slotCx - 205,
+              top: slotCy - 100,
+              width: 410,
+              height: 200,
+              borderRadius: 22,
+              backgroundColor: bgDeep,
+              border: "4px dashed #94A1B5",
+              opacity: slotOp,
+            }}
+          />
+          <svg width={1920} height={1080} style={{ ...abs, inset: 0, opacity: slotOp }}>
+            <path
+              d={`M ${slotCx + 232} ${slotCy} H ${valCx - 232}`}
+              stroke={muted}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <path
+              d={`M ${slotCx + 246} ${slotCy - 12} L ${slotCx + 232} ${slotCy} L ${slotCx + 246} ${slotCy + 12}`}
+              fill="none"
+              stroke={muted}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d={`M ${valCx - 246} ${slotCy - 12} L ${valCx - 232} ${slotCy} L ${valCx - 246} ${slotCy + 12}`}
+              fill="none"
+              stroke={muted}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </>
+      )}
+
+      {/* Stationary 2.0 (40 min after) */}
+      <ChoiceTile
+        cx={valCx}
+        cy={valCy}
+        num="2.0"
+        stage="40 min after"
+        opacity={val20Op}
+        light={val20Light}
+      />
+
+      {/* Two equally styled option tiles below the slot, identical distance & size */}
+      <ChoiceTile
+        cx={opt1Cx}
+        cy={optY}
+        num="3.2"
+        stage="20 min after"
+        opacity={opt32Op}
+        yOffset={opt32Slide}
+      />
+      <ChoiceTile
+        cx={opt2Cx}
+        cy={optY}
+        num="1.4"
+        stage="Quiet rest"
+        opacity={opt14Op}
+        yOffset={opt14Slide}
+      />
+    </Study>
+  );
+};
+
+// ============================================================================
+// s09_pair: Clean viewer choice setup (no draft slip, no height cues)
+// ============================================================================
+const s09_pair: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const promptCue = at("back where");
+  const compareCue = at("compare");
+  const n20Cue = at("2.0");
+  const n32Cue = at("3.2");
+  const n14Cue = at("1.4");
+
+  const p32 = enter(f, n32Cue, 12);
+  const p14 = enter(f, n14Cue, 12);
+
+  return (
+    <ChoiceStage
+      promptOp={enter(f, promptCue, 10)}
+      slotOp={enter(f, compareCue, 10)}
+      val20Op={enter(f, compareCue, 10)}
+      val20Light={pulse(f, n20Cue, 28)}
+      opt32Op={p32}
+      opt14Op={p14}
+      opt32Slide={18 * (1 - p32)}
+      opt14Slide={18 * (1 - p14)}
+      showRing={false}
+    />
+  );
+};
+
+// ============================================================================
+// s10_choice: 8-second silent viewer hold with unnumbered draining countdown ring
+// ============================================================================
+const s10_choice: React.FC = () => <ChoiceStage showRing />;
+
+// ============================================================================
+// s11_drop: Full-width open gold timeline; 3.2 and 2.0 bright, 1.4 softly
+// dimmed far left (zero overlap!); downward arrow 'Fell' from 3.2 to 2.0
+// ============================================================================
+const s11_drop: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const pick32 = at("3.2");
+  const fellCue = at("fell");
+
+  const y14 = CORT.yFor(1.4);
+  const y32 = CORT.yFor(3.2);
+  const y20 = CORT.yFor(2.0);
+
+  const bright32 = lerp(0.42, 1, move(f, pick32, 12));
+  const arrowDraw = move(f, fellCue, 16);
+
+  return (
+    <Study>
+      <Label x={112} y={104} size={52} color={gold} align="left">
+        Average cortisol level
+      </Label>
+
+      <svg width={1920} height={1080} style={{ ...abs, inset: 0 }}>
+        <line
+          x1={CORT.xAxisL}
+          y1={CORT.yZero}
+          x2={CORT.xAxisR}
+          y2={CORT.yZero}
+          stroke={axisColor}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+        <line
+          x1={CORT.xEnd}
+          y1={CORT.yZero - 24}
+          x2={CORT.xEnd}
+          y2={CORT.yZero + 24}
+          stroke={white}
+          strokeWidth={4}
+          strokeLinecap="round"
+          opacity={0.75}
+        />
+
+        {/* 1.4 Quiet rest softly dimmed far left (640px away from 3.2 -> zero collision!) */}
+        <StemMarker x={CORT.xRest} yZero={CORT.yZero} yVal={y14} color={gold} opacity={0.28} />
+
+        {/* 3.2 20 min after */}
+        <StemMarker
+          x={CORT.x20}
+          yZero={CORT.yZero}
+          yVal={y32}
+          color={gold}
+          opacity={bright32}
+          glow={0.45 * move(f, pick32, 14)}
+        />
+
+        {/* 2.0 40 min after */}
+        <StemMarker
+          x={CORT.x40}
+          yZero={CORT.yZero}
+          yVal={y20}
+          color={gold}
+          opacity={1}
+          glow={0.35 * arrowDraw}
+        />
+      </svg>
+
+      <CortisolDropArrow
+        draw={arrowDraw}
+        label="Fell"
+        labelOpacity={enter(f, fellCue + 4, 8)}
+      />
+
+      <Label x={132} y={CORT.yZero} size={36} color={subtle} weight={600}>
+        0
+      </Label>
+
+      <Label x={CORT.xRest} y={y14 - 44} size={62} color={gold} opacity={0.32}>
+        1.4
+      </Label>
+      <Label x={CORT.x20} y={y32 - 44} size={62} color={gold} opacity={bright32}>
+        3.2
+      </Label>
+      <Label x={CORT.x40} y={y20 - 44} size={62} color={gold}>
+        2.0
+      </Label>
+
+      <Label x={CORT.xRest} y={CORT.yZero + 54} size={38} color={white} weight={600} opacity={0.4}>
+        Quiet rest
+      </Label>
+      <Label x={CORT.xEnd} y={CORT.yZero + 54} size={36} color={muted} weight={500} opacity={0.75}>
+        Test ends
+      </Label>
+      <Label x={CORT.x20} y={CORT.yZero + 54} size={38} color={white} weight={600} opacity={bright32}>
+        20 min after
+      </Label>
+      <Label x={CORT.x40} y={CORT.yZero + 54} size={38} color={white} weight={600}>
+        40 min after
+      </Label>
+    </Study>
+  );
+};
+
+// ============================================================================
+// s12_start: Same open gold timeline; brighten 1.4, sweep bold horizontal dashed
+// teal baseline line cleanly beneath 2.0, highlight vertical gap 'Still above
+// baseline', then light all three markers together on final takeaway sentence
+// ============================================================================
+const s12_start: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const pick14 = at("1.4");
+  const baseCue = at("baseline");
+  const cue20 = at("2.0");
+  const aboveCue = at("still above");
+  const cue14b = at("above 1.4");
+  const allCue = at("A reading");
+  const fallCue = at("fall");
+  const stillAbove2 = at("still be above");
+
+  const y14 = CORT.yFor(1.4); // ~603
+  const y32 = CORT.yFor(3.2); // ~304
+  const y20 = CORT.yFor(2.0); // ~503
+
+  // Carry out 'Fell' arrow smoothly at start, then re-trace on 'fall'
+  const oldArrowOut = fadeOut(f, 0, 12);
+  const newArrowDraw = move(f, fallCue, 16);
+
+  const op14 = lerp(0.28, 1, move(f, pick14, 12));
+  const op32 = f < allCue ? lerp(1, 0.24, move(f, 0, 16)) : lerp(0.24, 1, move(f, allCue, 14));
+  const baseDraw = easeOutCubic(progress(f, baseCue, 24));
+  const gapDraw = move(f, aboveCue, 16);
+  const gapPulse = Math.max(pulse(f, aboveCue, 30), pulse(f, stillAbove2, 34));
+
+  const glow14 = Math.max(0.45 * move(f, pick14, 12), pulse(f, cue14b, 28));
+  const glow20 = Math.max(pulse(f, cue20, 28), 0.4 * gapDraw, 0.5 * gapPulse);
+  const glow32 = f >= allCue ? 0.45 * move(f, fallCue, 14) : 0;
+
+  return (
+    <Study>
+      <Label x={112} y={104} size={52} color={gold} align="left">
+        Average cortisol level
+      </Label>
+
+      <svg width={1920} height={1080} style={{ ...abs, inset: 0 }}>
+        <line
+          x1={CORT.xAxisL}
+          y1={CORT.yZero}
+          x2={CORT.xAxisR}
+          y2={CORT.yZero}
+          stroke={axisColor}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+        <line
+          x1={CORT.xEnd}
+          y1={CORT.yZero - 24}
+          x2={CORT.xEnd}
+          y2={CORT.yZero + 24}
+          stroke={white}
+          strokeWidth={4}
+          strokeLinecap="round"
+          opacity={0.75}
+        />
+
+        {/* Highlight band in the clear 100px vertical gap between dashed 1.4 and 2.0 */}
+        {gapDraw > 0.01 && (
+          <rect
+            x={CORT.x40 - 24}
+            y={y20 + 15}
+            width={48}
+            height={Math.max(0, y14 - (y20 + 15))}
+            rx={10}
+            fill={gold}
+            fillOpacity={(0.14 + 0.14 * gapPulse) * gapDraw}
+          />
+        )}
+
+        {/* 1.4 Quiet rest */}
+        <StemMarker x={CORT.xRest} yZero={CORT.yZero} yVal={y14} color={gold} opacity={op14} glow={glow14} />
+
+        {/* 3.2 20 min after */}
+        <StemMarker x={CORT.x20} yZero={CORT.yZero} yVal={y32} color={gold} opacity={op32} glow={glow32} />
+
+        {/* 2.0 40 min after */}
+        <StemMarker x={CORT.x40} yZero={CORT.yZero} yVal={y20} color={gold} opacity={1} glow={glow20} />
+
+        {/* Bold horizontal dashed teal baseline sweeping cleanly across from top of 1.4, stopping at bracket */}
+        {baseDraw > 0.01 && (
+          <line
+            x1={CORT.xRest - 65}
+            y1={y14}
+            x2={lerp(CORT.xRest - 65, CORT.x40 + 56, baseDraw)}
+            y2={y14}
+            stroke={teal}
+            strokeWidth={5.5}
+            strokeDasharray="20 13"
+            strokeLinecap="round"
+          />
+        )}
+
+        {/* Glowing vertical comparison bracket filling the clear gap from 2.0 down to 1.4 dashed line */}
+        {gapDraw > 0.01 && (
+          <g opacity={gapDraw}>
+            <path
+              d={`M ${CORT.x40 + 30} ${y20 + 10} H ${CORT.x40 + 56} V ${y14} H ${CORT.x40 + 30}`}
+              fill="none"
+              stroke={gold}
+              strokeWidth={5.5 + 2 * gapPulse}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <line
+              x1={CORT.x40 + 56}
+              y1={(y20 + 10 + y14) / 2}
+              x2={CORT.x40 + 82}
+              y2={(y20 + 10 + y14) / 2}
+              stroke={gold}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+          </g>
+        )}
+      </svg>
+
+      {/* Smooth fade-out of previous Fell arrow at scene start */}
+      {oldArrowOut > 0.01 && (
+        <CortisolDropArrow draw={1} opacity={oldArrowOut} label="Fell" labelOpacity={1} />
+      )}
+      {/* Re-traced downward drop arrow on 'fall' while all three markers are bright */}
+      {f >= fallCue && (
+        <CortisolDropArrow
+          draw={newArrowDraw}
+          label="Fell"
+          labelOpacity={enter(f, fallCue + 4, 8)}
+        />
+      )}
+
+      <Label x={132} y={CORT.yZero} size={36} color={subtle} weight={600}>
+        0
+      </Label>
+
+      {/* Numerals — wide vertical clearance above the dashed 1.4 line */}
+      <Label x={CORT.xRest} y={y14 - 46} size={62} color={gold} opacity={op14}>
+        1.4
+      </Label>
+      <Label x={CORT.x20} y={y32 - 46} size={62} color={gold} opacity={op32}>
+        3.2
+      </Label>
+      <Label x={CORT.x40} y={y20 - 46} size={62} color={gold}>
+        2.0
+      </Label>
+
+      {/* Baseline label placed clearly below the dashed line in open space between Quiet rest and 20 min */}
+      <Label
+        x={CORT.xEnd}
+        y={y14 + 44}
+        size={40}
+        color={teal}
+        weight={700}
+        opacity={enter(f, baseCue + 12, 10)}
+      >
+        Baseline
+      </Label>
+
+      {/* Still above baseline label right beside the vertical gap bracket (clear of dashed line) */}
+      <Label
+        x={CORT.x40 + 96}
+        y={(y20 + 10 + y14) / 2 - 8}
+        size={42}
+        color={gold}
+        weight={700}
+        align="left"
+        opacity={enter(f, aboveCue + 4, 10)}
+      >
+        {"Still above\nbaseline"}
+      </Label>
+
+      {/* Stage labels */}
+      <Label x={CORT.xRest} y={CORT.yZero + 54} size={38} color={white} weight={600} opacity={Math.max(0.4, op14)}>
+        Quiet rest
+      </Label>
+      <Label x={CORT.xEnd} y={CORT.yZero + 54} size={36} color={muted} weight={500} opacity={0.8}>
+        Test ends
+      </Label>
+      <Label x={CORT.x20} y={CORT.yZero + 54} size={38} color={white} weight={600} opacity={Math.max(0.35, op32)}>
+        20 min after
+      </Label>
+      <Label x={CORT.x40} y={CORT.yZero + 54} size={38} color={white} weight={600}>
+        40 min after
+      </Label>
+    </Study>
+  );
+};
+
+// ============================================================================
+// Shared full-width, roomy two-track shared-timeline chart (s13_compare & s15_answer)
+// Both tracks align on ONE horizontal time axis after 'Test ends' so 40 min after
+// sits visibly farther right than 35 min after. Wide padding clears all numerals.
+// ============================================================================
+const DualTimeline = ({
+  hrOp = 1,
+  hrBracketDraw = 1,
+  hrBracketPulse = 0,
+  hrRestGlow = 0,
+  hrLaterGlow = 0,
+  cortOp = 1,
+  cortBracketDraw = 1,
+  cortBracketPulse = 0,
+  cortRestGlow = 0,
+  cortLaterGlow = 0,
+  scheduleCompareOp = 0,
+  groupLabelOp = 0,
+  showUpBracket67 = false,
+  upBracket67Draw = 0,
+  showCloseAboveLabels = true,
+}: {
+  hrOp?: number;
+  hrBracketDraw?: number;
+  hrBracketPulse?: number;
+  hrRestGlow?: number;
+  hrLaterGlow?: number;
+  cortOp?: number;
+  cortBracketDraw?: number;
+  cortBracketPulse?: number;
+  cortRestGlow?: number;
+  cortLaterGlow?: number;
+  scheduleCompareOp?: number;
+  groupLabelOp?: number;
+  showUpBracket67?: boolean;
+  upBracket67Draw?: number;
+  showCloseAboveLabels?: boolean;
+}) => {
+  // Shared horizontal coordinates across BOTH tracks
+  const xAxisL = 165;
+  const xAxisR = 1765;
+  const xRest = 340;
+  const xEnd = 630;
+  const x35 = 1130;
+  const x40 = 1360; // visibly 230 px farther right than 35 min after!
+
+  // Top track: Heart rate (independent scale 0..84 bpm)
+  const yZeroHR = 456;
+  const yTopHR = 148;
+  const maxHR = 84;
+  const yHR = (v: number) => yZeroHR - (v / maxHR) * (yZeroHR - yTopHR);
+  const y68 = yHR(68); // ~206.7 -> dashed teal line at y=205
+  const y67 = yHR(67); // ~210.3 -> top of 67 dot sits cleanly at 212, strictly BELOW dashed line!
+  const yDashHR = Math.round(y68) - 2; // 205
+  const yDot67Top = Math.round(y67) + 2; // 212 (7px visible separation below line center, 4px clear of stroke edge!)
+
+  // Bottom track: Cortisol (independent scale 0..2.6)
+  const yZeroC = 906;
+  const yTopC = 620;
+  const maxC = 2.6;
+  const yC = (v: number) => yZeroC - (v / maxC) * (yZeroC - yTopC);
+  const y14 = yC(1.4); // ~752
+  const y20 = yC(2.0); // ~686 (66px above 1.4 baseline!)
+
+  return (
+    <Study>
+      {/* Track 1 heading */}
+      <div
+        style={{
+          ...abs,
+          left: 112,
+          top: 66,
+          fontSize: 44,
+          fontWeight: 700,
+          color: orange,
+          whiteSpace: "nowrap",
+          opacity: hrOp,
+        }}
+      >
+        <span>Average heart rate</span>
+        <span style={{ color: muted, fontWeight: 500, fontSize: 38 }}>
+          {"  (beats per minute)"}
+        </span>
+      </div>
+
+      {/* Track 2 heading */}
+      <Label x={112} y={584} size={44} color={gold} align="left" opacity={cortOp}>
+        Average cortisol level
+      </Label>
+
+      <svg width={1920} height={1080} style={{ ...abs, inset: 0 }}>
+        {/* Subtle vertical shared-axis alignment guides at Quiet rest and Test ends */}
+        <line
+          x1={xEnd}
+          y1={yTopHR + 20}
+          x2={xEnd}
+          y2={yZeroC + 18}
+          stroke={axisColor}
+          strokeWidth={2.5}
+          strokeDasharray="6 10"
+          opacity={Math.max(hrOp, cortOp) * 0.45}
+        />
+
+        {/* Subtle vertical comparison band between 35 min and 40 min on 'different schedules' */}
+        {scheduleCompareOp > 0.01 && (
+          <g opacity={scheduleCompareOp}>
+            <rect
+              x={x35}
+              y={yTopHR + 26}
+              width={x40 - x35}
+              height={yZeroC - (yTopHR + 26)}
+              fill={white}
+              fillOpacity={0.055}
+            />
+            <line
+              x1={x35}
+              y1={yZeroHR + 18}
+              x2={x35}
+              y2={yZeroC}
+              stroke={orange}
+              strokeWidth={2.5}
+              strokeDasharray="6 8"
+              opacity={0.55}
+            />
+            <line
+              x1={x40}
+              y1={yDashHR}
+              x2={x40}
+              y2={y20}
+              stroke={gold}
+              strokeWidth={2.5}
+              strokeDasharray="6 8"
+              opacity={0.55}
+            />
+          </g>
+        )}
+
+        {/* ==================== TOP TRACK: HEART RATE ==================== */}
+        {hrOp > 0.01 && (
+          <g opacity={hrOp}>
+            <line
+              x1={xAxisL}
+              y1={yZeroHR}
+              x2={xAxisR}
+              y2={yZeroHR}
+              stroke={axisColor}
+              strokeWidth={3}
+              strokeLinecap="round"
+            />
+            <line
+              x1={xEnd}
+              y1={yZeroHR - 16}
+              x2={xEnd}
+              y2={yZeroHR + 16}
+              stroke={white}
+              strokeWidth={3.5}
+              opacity={0.8}
+            />
+
+            {/* 68 Quiet rest */}
+            <StemMarker
+              x={xRest}
+              yZero={yZeroHR}
+              yVal={yDashHR + 2}
+              color={orange}
+              radius={11}
+              stemWidth={9}
+              glow={hrRestGlow}
+            />
+
+            {/* 67 at 35 min after — kept strictly below the 68 dashed line */}
+            <StemMarker
+              x={x35}
+              yZero={yZeroHR}
+              yVal={yDot67Top}
+              color={orange}
+              radius={11}
+              stemWidth={9}
+              glow={hrLaterGlow}
+            />
+
+            {/* Bold horizontal dashed teal baseline at 68, stopping cleanly at the comparison bracket */}
+            <line
+              x1={xRest - 55}
+              y1={yDashHR}
+              x2={x35 + 50}
+              y2={yDashHR}
+              stroke={teal}
+              strokeWidth={5 + 1.5 * groupLabelOp}
+              strokeDasharray="18 12"
+              strokeLinecap="round"
+            />
+
+            {/* Comparison bracket for Close to baseline (s13) OR straight-up bracket from 67 to 68 line (s15) */}
+            {showUpBracket67 && upBracket67Draw > 0.01 ? (
+              <g opacity={upBracket67Draw}>
+                {/* Short bright comparison bracket drawing straight up from 67 to the dashed 68 line */}
+                <path
+                  d={`M ${x35 + 22} ${yDot67Top + 11} H ${x35 + 50} V ${lerp(yDot67Top + 11, yDashHR, upBracket67Draw)}`}
+                  fill="none"
+                  stroke={white}
+                  strokeWidth={5.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {upBracket67Draw > 0.7 && (
+                  <path
+                    d={`M ${x35 + 40} ${yDashHR + 10} L ${x35 + 50} ${yDashHR} L ${x35 + 60} ${yDashHR + 10}`}
+                    fill="none"
+                    stroke={white}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                )}
+                <line
+                  x1={x35 + 50}
+                  y1={(yDashHR + yDot67Top + 11) / 2 + 4}
+                  x2={x35 + 78}
+                  y2={(yDashHR + yDot67Top + 11) / 2 + 4}
+                  stroke={orange}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                />
+              </g>
+            ) : (
+              hrBracketDraw > 0.01 && (
+                <g opacity={hrBracketDraw}>
+                  <path
+                    d={`M ${x35 + 22} ${yDashHR} H ${x35 + 50} V ${yDot67Top + 11} H ${x35 + 22}`}
+                    fill="none"
+                    stroke={orange}
+                    strokeWidth={5 + 2.5 * hrBracketPulse}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <line
+                    x1={x35 + 50}
+                    y1={(yDashHR + yDot67Top + 11) / 2 + 4}
+                    x2={x35 + 78}
+                    y2={(yDashHR + yDot67Top + 11) / 2 + 4}
+                    stroke={orange}
+                    strokeWidth={4.5 + 2 * hrBracketPulse}
+                    strokeLinecap="round"
+                  />
+                </g>
+              )
+            )}
+          </g>
+        )}
+
+        {/* ==================== BOTTOM TRACK: CORTISOL ==================== */}
+        {cortOp > 0.01 && (
+          <g opacity={cortOp}>
+            <line
+              x1={xAxisL}
+              y1={yZeroC}
+              x2={xAxisR}
+              y2={yZeroC}
+              stroke={axisColor}
+              strokeWidth={3}
+              strokeLinecap="round"
+            />
+            <line
+              x1={xEnd}
+              y1={yZeroC - 16}
+              x2={xEnd}
+              y2={yZeroC + 16}
+              stroke={white}
+              strokeWidth={3.5}
+              opacity={0.8}
+            />
+
+            {/* Vertical glow band in gap between 2.0 and 1.4 baseline */}
+            {cortBracketDraw > 0.01 && (
+              <rect
+                x={x40 - 20}
+                y={y20 + 11}
+                width={40}
+                height={Math.max(0, y14 - (y20 + 11))}
+                rx={8}
+                fill={gold}
+                fillOpacity={(0.14 + 0.16 * cortBracketPulse) * cortBracketDraw}
+              />
+            )}
+
+            {/* 1.4 Quiet rest */}
+            <StemMarker
+              x={xRest}
+              yZero={yZeroC}
+              yVal={y14}
+              color={gold}
+              radius={11}
+              stemWidth={9}
+              glow={cortRestGlow}
+            />
+
+            {/* 2.0 at 40 min after (visibly farther right than 35 min after!) */}
+            <StemMarker
+              x={x40}
+              yZero={yZeroC}
+              yVal={y20}
+              color={gold}
+              radius={11}
+              stemWidth={9}
+              glow={cortLaterGlow}
+            />
+
+            {/* Bold horizontal dashed teal baseline at 1.4, stopping cleanly at the comparison bracket */}
+            <line
+              x1={xRest - 55}
+              y1={y14}
+              x2={x40 + 48}
+              y2={y14}
+              stroke={teal}
+              strokeWidth={5 + 1.5 * groupLabelOp}
+              strokeDasharray="18 12"
+              strokeLinecap="round"
+            />
+
+            {/* Separate vertical comparison bracket from 2.0 down to dashed 1.4 line */}
+            {cortBracketDraw > 0.01 && (
+              <g opacity={cortBracketDraw}>
+                <path
+                  d={`M ${x40 + 22} ${y20 + 10} H ${x40 + 48} V ${y14} H ${x40 + 22}`}
+                  fill="none"
+                  stroke={showUpBracket67 ? white : gold}
+                  strokeWidth={5 + 2.5 * cortBracketPulse}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <line
+                  x1={x40 + 48}
+                  y1={(y20 + 10 + y14) / 2}
+                  x2={x40 + 74}
+                  y2={(y20 + 10 + y14) / 2}
+                  stroke={gold}
+                  strokeWidth={4.5 + 2 * cortBracketPulse}
+                  strokeLinecap="round"
+                />
+              </g>
+            )}
+          </g>
+        )}
+      </svg>
+
+      {/* Zero axis labels */}
+      <Label x={134} y={yZeroHR} size={36} color={subtle} weight={600} opacity={hrOp}>
+        0
+      </Label>
+      <Label x={134} y={yZeroC} size={36} color={subtle} weight={600} opacity={cortOp}>
+        0
+      </Label>
+
+      {/* Top track numerals — wide clearance from dashed 68 line (y=205) */}
+      <Label x={xRest} y={yDashHR - 40} size={52} color={orange} opacity={hrOp}>
+        68
+      </Label>
+      {/* 67 placed cleanly to the LEFT of its stem and BELOW the dashed 68 line — never touches stem or line */}
+      <Label x={x35 - 26} y={yDot67Top + 34} size={52} color={orange} align="right" opacity={hrOp}>
+        67
+      </Label>
+
+      {/* Top track Group baseline label (s15_answer) in open space between Test ends and 35 min */}
+      <Label
+        x={880}
+        y={yDashHR - 38}
+        size={38}
+        color={teal}
+        weight={700}
+        opacity={hrOp * groupLabelOp}
+      >
+        Group baseline
+      </Label>
+
+      {/* Top track Close to baseline label */}
+      {showCloseAboveLabels && (
+        <Label
+          x={x35 + 94}
+          y={(yDashHR + yDot67Top + 11) / 2 + 4}
+          size={40}
+          color={orange}
+          weight={700}
+          align="left"
+          opacity={hrOp * hrBracketDraw}
+        >
+          Close to baseline
+        </Label>
+      )}
+
+      {/* Top track stage labels (all cleanly on ONE line!) */}
+      <Label x={xRest} y={yZeroHR + 42} size={36} color={white} weight={600} opacity={hrOp}>
+        Quiet rest
+      </Label>
+      <Label x={xEnd} y={yZeroHR + 42} size={36} color={muted} weight={500} opacity={hrOp}>
+        Test ends
+      </Label>
+      <Label x={x35} y={yZeroHR + 42} size={36} color={white} weight={600} opacity={hrOp}>
+        35 min after
+      </Label>
+
+      {/* Bottom track numerals — wide clearance from dashed 1.4 line (y=752) */}
+      <Label x={xRest} y={y14 - 42} size={52} color={gold} opacity={cortOp}>
+        1.4
+      </Label>
+      <Label x={x40} y={y20 - 42} size={52} color={gold} opacity={cortOp}>
+        2.0
+      </Label>
+
+      {/* Bottom track Group baseline label (s15_answer) in open space between Test ends and 40 min */}
+      <Label
+        x={880}
+        y={y14 - 38}
+        size={38}
+        color={teal}
+        weight={700}
+        opacity={cortOp * groupLabelOp}
+      >
+        Group baseline
+      </Label>
+
+      {/* Bottom track Still above baseline label */}
+      {showCloseAboveLabels && (
+        <Label
+          x={x40 + 88}
+          y={(y20 + 10 + y14) / 2 - 4}
+          size={40}
+          color={gold}
+          weight={700}
+          align="left"
+          opacity={cortOp * cortBracketDraw}
+        >
+          {"Still above\nbaseline"}
+        </Label>
+      )}
+
+      {/* Bottom track stage labels (all cleanly on ONE line, above Liang et al., 2026) */}
+      <Label x={xRest} y={yZeroC + 42} size={36} color={white} weight={600} opacity={cortOp}>
+        Quiet rest
+      </Label>
+      <Label x={xEnd} y={yZeroC + 42} size={36} color={muted} weight={500} opacity={cortOp}>
+        Test ends
+      </Label>
+      <Label x={x40} y={yZeroC + 42} size={36} color={white} weight={600} opacity={cortOp}>
+        40 min after
+      </Label>
+    </Study>
+  );
+};
+
+// ============================================================================
+// s13_compare: Roomy two-track shared-timeline comparison; steady during the
+// spoken replication sentence (no DOI slide, no text card, no pulsing Liang's readings)
+// ============================================================================
+const s13_compare: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const min35 = at("35 minutes");
+  const closeCue = at("close");
+  const min40 = at("40 minutes");
+  const aboveCue = at("still above");
+  const diffCue = at("different schedules");
+  const repCue = at("Other speaking tests");
+
+  // Keep pulses strictly BEFORE 'Other speaking tests' so chart is completely steady during replication
+  const beforeRep = f < repCue ? 1 : fadeOut(f, repCue - 6, 8);
+  const diffPulse = pulse(f, diffCue, 36) * beforeRep;
+  const hrPulse = Math.max(pulse(f, closeCue, 30), diffPulse) * beforeRep;
+  const cortPulse = Math.max(pulse(f, aboveCue, 30), diffPulse) * beforeRep;
+  const schedOp = enter(f, diffCue, 12) * beforeRep;
+
+  return (
+    <>
+    <DualTimeline
+      hrOp={enter(f, min35, 10)}
+      hrBracketDraw={move(f, closeCue, 16)}
+      hrBracketPulse={hrPulse}
+      hrLaterGlow={Math.max(pulse(f, min35, 32), hrPulse * 0.6) * beforeRep}
+      cortOp={enter(f, min40, 10)}
+      cortBracketDraw={move(f, aboveCue, 16)}
+      cortBracketPulse={cortPulse}
+      cortLaterGlow={Math.max(pulse(f, min40, 32), cortPulse * 0.6) * beforeRep}
+      scheduleCompareOp={schedOp}
+    />
+    <div style={{ ...abs, left: 112, bottom: 56, fontSize: 36, lineHeight: 1.1, fontWeight: 500, color: muted, opacity: enter(f, repCue, 12) * 0.9, whiteSpace: "nowrap" }}>
+      Other teams' speaking tests: similar pattern
+    </div>
+    </>
+  );
+};
+
+// ============================================================================
+// s15_answer: Stay on full-width two-track baseline timeline; label dashed lines
+// 'Group baseline', brighten 67 & 2.0 together, draw straight-up bracket from 67
+// to dashed 68 and glow vertical bracket from 2.0 down to dashed 1.4
+// ============================================================================
+const s15_answer: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const grpAvg = at("group average");
+  const restAvg = at("resting average");
+  const ownBase = at("Compare each reading");
+
+  const laterGlow = Math.max(0.75 * move(f, grpAvg, 12), 0.75 * move(f, ownBase, 10));
+  const restGlow = Math.max(0.7 * move(f, restAvg, 12), 0.7 * move(f, ownBase, 10));
+  const grpLabel = enter(f, restAvg - 8, 12);
+  const upDraw = move(f, restAvg, 16);
+
+  return (
+    <DualTimeline
+      hrOp={1}
+      hrBracketDraw={1}
+      hrBracketPulse={0.6 * upDraw}
+      hrRestGlow={restGlow}
+      hrLaterGlow={laterGlow}
+      cortOp={1}
+      cortBracketDraw={1}
+      cortBracketPulse={0.6 * upDraw}
+      cortRestGlow={restGlow}
+      cortLaterGlow={laterGlow}
+      groupLabelOp={grpLabel}
+      showUpBracket67={f >= restAvg}
+      upBracket67Draw={upDraw}
+    />
+  );
+};
+
+// ============================================================================
+// s16_end_card: Shared STEMhop EndCard (3s take-home alone, 6s ladder strip)
+// ============================================================================
+const s16_end_card: React.FC = () => (
+  <SceneFrame>
+    <EndCard
+      accent="teal"
+      secondaryAccent="gold"
+      dividerAccent="gold"
+      hereBadge
+      hereBadgeSeparator=""
+      hereFontSize={40}
+      otherFontSize={38}
+      rowPadding="30px 30px 30px 36px"
+      rowGap={18}
+      initialHeadlineY={480}
+      headlineFontSize={72}
+      stripTop={256}
+      enterAtFrame={-12}
+      liftBeforeReveal
+      revealStripAtFrame={90}
+      stripFadeFrames={0}
+    />
+  </SceneFrame>
+);
+
+export const scenes: SceneMap = {
+  s01_draft,
+  s02_baseline,
+  s03_cuff,
+  s05_heart,
+  s06_swab,
+  s08_saliva,
+  s09_pair,
+  s10_choice,
+  s11_drop,
+  s12_start,
+  s13_compare,
+  s15_answer,
+  s16_end_card,
+};

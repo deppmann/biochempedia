@@ -1,755 +1,1360 @@
-"""PET imaging, timed to the recorded narration.
+"""PET Imaging, From Beacons to Controls — animation scenes.
 
-Colour map from the methods series: GREY = anatomy and membranes, BLUE =
-scanner and imaging apparatus, PURPLE = enzymes and protein deposits,
-YELLOW = glucose, tracer and measured signal, ORANGE = added compounds,
-TEAL = oxygen and sodium, GREEN = retained products, RED = inhibition or a
-limit of interpretation, GOLD = dates and the take-home rule.
+COLOUR MAP (one colour per concept, kept across every scene):
+  STEEL_GRAY  #7D8B99   living tissue outlines, cell membrane, gate, detector ring/blocks, CT grid, parcel
+  TEAL        #3FB8C0   busy/active cell cluster ("spot" region)
+  PURPLE      #A07CE0   nearby quiet cells ("background" region)
+  AMBER       #E8B931   radioactive tag, FDG tracer tag dots, estimated tracer map signal (flat, never glowing)
+  ORANGE      #F26419   negative phosphate badge ("-") clipped onto FDG
+  CYAN        #38D9F5   gamma ray arrows and dashed paired-hit (coincidence) lines
+  MAGENTA     #F056A8   positron ("+") dot
+  WHITE/TEXT  #FFFFFF   electron ("-") dot, detector arrival flash, primary high-contrast labels
+  GOLD        #D4A843   level badge current rung, level name, question card, HopLadder UI accent only
+  RED         #E04F4F   warning label in s10_grad_controls ONLY ("Check blocking and binding")
+
+ONE PICTURE OF THE WORLD (carried across scenes):
+  A schematic rounded patch of living tissue containing a TEAL cluster of busy cells surrounded by
+  PURPLE quiet cells inside a STEEL_GRAY outline, viewed from outside — later enclosed in a
+  segmented STEEL_GRAY detector ring and paired with a separate schematic AMBER tracer map.
+
+WHAT CHANGES IN EACH SPOKEN SCENE (and what it is computed from):
+  s00_g7_hook       Gray chemistry particles drift continuously along fixed-seed paths inside the busy
+                    cluster beneath a dark veil; "?" chip pops on the question.
+  s02_g7_analogy    Parcel gets blinking beacon, morphs to AMBER-tagged tracer; computed tracer paths
+                    enter tissue (more in TEAL cluster than PURPLE); CYAN arrows hit detector bar
+                    (flashing WHITE); separate AMBER map builds up from collected tag positions.
+  s03_hs_tracer     Badge hops Grade 7->High school. Linked zoom opens on one TEAL cell; FDG and glucose
+                    enter gate; clamshell enzyme clips ORANGE "-" phosphate on FDG; badged FDG bounces
+                    back from leaky membrane; glucose splits into drifting fragments while FDG stays whole
+                    and accumulates in both zoom cell and linked tissue cluster.
+  s04_hs_ring       Zoom closes; detector ring draws around tissue. Computed positron-electron meeting
+                    produces two nearly opposite CYAN gamma arrows hitting ring blocks (flashing WHITE),
+                    replaced by dashed paired-hit lines; 3 more events fire from different TEAL spots.
+  s05_hs_uses       Ring+tissue shift left; three schematic scan tiles pop in and pulse once per spoken
+                    clause (oncologist, neurologist, pharmacologist), then clear together.
+  s06_col_readout   Badge hops High school->College. Dashed CYAN lines feed into a reconstructed AMBER
+                    map with TEAL spot & PURPLE background; dim-to-bright color bar grows; dose arrow
+                    rises scaling both regions equally (cleared before formula); ratio formula appears.
+  s07_col_predict   Four bars rise linearly from one shared axis as each number is spoken (Scan 1: 60, 20;
+                    Scan 2: 120, 40), followed by the predict question card.
+  s09_col_answer    Card flips to "No"; bars transform into computed ratios (60/20 = 3, 120/40 = 3);
+                    "x2?" bracket links matching bars; "Same relative signal" & uncertainty note appear.
+  s10_grad_controls Badge hops College->Graduate. Inflamed tissue gets a matching AMBER spot then clears;
+                    split receptor zoom compares unblocked vs blocked cup filling (computed arrivals &
+                    bounces) driving matching map spots; incomplete blocking & other binding appear.
+  s11_grad_limits   Tissue outline stays beside AMBER map; one region brightens from "at rest" to
+                    "active" then clears; remaining "chemical signal" tile pairs with "Health benefit?".
+  s12_grad_enabled  Ring+tissue shift left; three schematic tiles pop in one per spoken clause
+                    (PET-CT scans, active brown fat, amyloid plaques), then clear together.
+  s13_close         Corner badge morphs into full HopLadder at left beside carried tissue+ring+map
+                    with drifting chemistry dots; four rung titles fill bottom to top on spoken cues.
 """
 from bp_parts import *
-from bp_style import EndCard
+from bp_ladder import HopLadder
 
-PURPLE = "#B58CD9"
-ORANGE = "#F29E4C"
-BODY = np.array([-4.15, 0.22, 0])
-ZOOM = np.array([2.30, 0.22, 0])
-CHEST = BODY + np.array([0.62, -0.20, 0])
-BRAIN = BODY + UP * 1.83
-WINDOW_RADIUS = 2.8
-QUESTION = "Does a bright spot prove a tumor?"
-DRUG_CHANGE, PLACEBO_CHANGE = 11.6, 19.3
+# ------------------------------------------------------------------ concept palette
+STEEL_GRAY = "#7D8B99"
+PURPLE = "#A07CE0"
+AMBER = "#E8B931"
+ORANGE = "#F26419"
+CYAN = "#38D9F5"
+MAGENTA = "#F056A8"
+WARN_RED = "#E04F4F"
 
-
-def p(x, y):
-    return np.array([x, y, 0.0])
-
-
-def outline(points, center, color=GREY, fill=0.44, width=3):
-    shape = VMobject(stroke_color=color, stroke_width=width,
-                     fill_color=color, fill_opacity=fill)
-    shape.set_points_smoothly([center + p(*point) for point in [*points, points[0]]])
-    return shape
+LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
+RUNG_TITLES = [
+    "Follow a radioactive tag",
+    "Paired rays build a map",
+    "Compare hotspots to nearby background",
+    "Controls test what signals mean",
+]
 
 
-def body():
-    torso = outline([
-        (0, 2.42), (0.70, 2.08), (0.68, 1.45), (0.55, 1.13),
-        (0.70, 0.91), (1.48, 0.64), (1.84, -0.17), (1.90, -1.45),
-        (1.81, -2.40), (1.35, -2.42), (1.19, -1.17), (1.13, -2.57),
-        (-1.13, -2.57), (-1.19, -1.17), (-1.35, -2.42), (-1.81, -2.40),
-        (-1.90, -1.45), (-1.84, -0.17), (-1.48, 0.64), (-0.70, 0.91),
-        (-0.55, 1.13), (-0.68, 1.45), (-0.70, 2.08)
-    ], BODY, fill=0.48, width=4)
-    brain = outline([
-        (-0.45, -0.07), (-0.48, 0.14), (-0.30, 0.34), (-0.06, 0.35),
-        (0.12, 0.36), (0.33, 0.30), (0.48, 0.16), (0.43, -0.10),
-        (0.22, -0.22), (-0.03, -0.24), (-0.26, -0.20)
-    ], BRAIN, fill=0.33, width=2.5)
-    midline = ArcBetweenPoints(BRAIN + UP * 0.31, BRAIN + DOWN * 0.20,
-                               angle=0.38, color=GREY, stroke_width=2)
-    return VGroup(torso, brain, midline)
+# ------------------------------------------------------------------ level badge
+def level_badge(level_index):
+    """Consistent top-left mini HopLadder badge: x in [-6.3, -3.6] (label extends gently if needed),
+    y in [1.85, 3.45]. Height ~1.55 scene units, 4 rungs, simplest at bottom, level name in GOLD 32 pt.
+    """
+    x_mid = -5.85
+    half = 0.24
+    y_bot = 2.02
+    spacing = 0.36
+    y_top = y_bot + 3 * spacing
 
-
-def window():
-    return Circle(radius=WINDOW_RADIUS, stroke_color=BLUE, stroke_width=3,
-                  fill_color=BLUE, fill_opacity=0.26).move_to(ZOOM)
-
-
-def link(source):
-    end = ZOOM + WINDOW_RADIUS * normalize(source - ZOOM)
-    return Line(source, end, color=BLUE, stroke_width=3, stroke_opacity=0.68)
-
-
-def glow(center, color=YELLOW, strength=1):
-    return VGroup(*[
-        Dot(center, radius=r, color=color, fill_opacity=o * strength)
-        for r, o in [(0.56, 0.16), (0.36, 0.28), (0.20, 0.54), (0.095, 1)]
+    rails = VGroup(
+        Line([x_mid - half, y_bot - 0.14, 0], [x_mid - half, y_top + 0.28, 0], color=TEXT, stroke_width=3.5),
+        Line([x_mid + half, y_bot - 0.14, 0], [x_mid + half, y_top + 0.28, 0], color=TEXT, stroke_width=3.5),
+    )
+    rungs = VGroup(*[
+        Line([x_mid - half, y_bot + i * spacing, 0], [x_mid + half, y_bot + i * spacing, 0],
+             color=TEXT, stroke_width=4.5)
+        for i in range(4)
     ])
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
+
+    gold_rung = Line(
+        [x_mid - half * 0.85, y_bot + level_index * spacing, 0],
+        [x_mid + half * 0.85, y_bot + level_index * spacing, 0],
+        color=GOLD, stroke_width=5.5,
+    )
+    gold_rung.set_cap_style(CapStyleType.ROUND)
+    gold_rung.layout_ok = True
+
+    hexm = hex_mascot(0.42)
+    hexm.move_to([x_mid, y_bot + level_index * spacing + hexm.height / 2 + 0.03, 0])
+    hexm.layout_ok = True
+
+    label = T(LEVEL_NAMES[level_index], size=30, color=GOLD, weight=BOLD)
+    label.move_to([x_mid + half + 0.2, y_bot + 1.5 * spacing, 0], aligned_edge=LEFT)
+
+    g = VGroup(rails, rungs, gold_rung, hexm, label)
+    g.rails, g.rungs, g.gold_rung, g.hex, g.label = rails, rungs, gold_rung, hexm, label
+    g.y_bot, g.spacing, g.x_mid, g.half = y_bot, spacing, x_mid, half
+    g.level_index = level_index
+    return g
 
 
-def breathing_glow(center, strength=1):
-    light = glow(center, strength=strength)
-    light.age, light.magnification = 0.0, 1.0
+def hop_badge(scene, badge, to_level, run_time=0.6):
+    """Hop Hex up one rung with a short arc, slide gold rung up, cleanly replace level name, pulse scale once."""
+    x_mid = badge.x_mid
+    target_y = badge.y_bot + to_level * badge.spacing
+    old_label = badge.label
+    new_label = T(LEVEL_NAMES[to_level], size=30, color=GOLD, weight=BOLD)
+    new_label.move_to([x_mid + badge.half + 0.2, badge.y_bot + 1.5 * badge.spacing, 0], aligned_edge=LEFT)
 
-    def breathe(m, dt):
-        m.age += dt
-        magnification = 1.0 + 0.14 * (1 - np.cos(m.age * TAU / 3.5))
-        m.scale(magnification / m.magnification, about_point=center)
-        m.magnification = magnification
-
-    return light.add_updater(breathe)
-
-
-def neck_hotspots():
-    return VGroup(*[breathing_glow(BODY + p(x, 0.73)) for x in [-0.78, 0.78]])
-
-
-def cell(center=ZOOM, scale=1):
-    membrane = outline([
-        (-1.77, 0), (-1.62, 0.65), (-1.00, 1.17), (-0.10, 1.29),
-        (0.92, 1.11), (1.60, 0.62), (1.78, -0.11), (1.49, -0.76),
-        (0.72, -1.16), (-0.24, -1.31), (-1.14, -1.06), (-1.65, -0.60)
-    ], ZOOM, fill=0.32, width=4).scale(scale).move_to(center)
-    nucleus = Ellipse(width=0.78 * scale, height=0.60 * scale, color=GREY,
-                      stroke_width=2, fill_opacity=0.30)
-    nucleus.move_to(center + scale * p(0.73, 0.42))
-    return VGroup(membrane, nucleus)
-
-
-def ring():
-    scanner = Ellipse(width=4.39, height=1.04, stroke_color=BLUE, stroke_width=9,
-                      fill_opacity=0).move_to(CHEST + LEFT * 0.62)
-    modules = VGroup(*[
-        RoundedRectangle(width=0.26, height=0.18, corner_radius=0.05,
-                         stroke_width=0, fill_color=BLUE, fill_opacity=1)
-        .move_to(scanner.point_at_angle(a))
-        for a in np.linspace(0, TAU, 12, endpoint=False)
-    ])
-    return VGroup(scanner, modules)
+    center = badge.get_center().copy()
+    scene.play(
+        badge.hex.animate(path_arc=-0.9).move_to([x_mid, target_y + badge.hex.height / 2 + 0.03, 0]),
+        badge.gold_rung.animate.move_to([x_mid, target_y, 0]),
+        FadeOut(old_label, run_time=run_time * 0.45),
+        run_time=run_time * 0.55,
+        rate_func=smooth,
+    )
+    badge.remove(old_label)
+    scene.remove(old_label)
+    scene.play(FadeIn(new_label, run_time=run_time * 0.45))
+    badge.add(new_label)
+    badge.label = new_label
+    badge.level_index = to_level
+    scene.play(
+        badge.animate.scale(1.14, about_point=center),
+        rate_func=there_and_back,
+        run_time=0.25,
+    )
 
 
-def cluster(center=ZOOM):
-    return VGroup(cell(center + p(-0.87, 0.54), 0.49),
-                  cell(center + p(0.85, 0.45), 0.48),
-                  cell(center + p(0.02, -0.68), 0.53))
+# ------------------------------------------------------------------ shared tissue world
+def _cell_blob(cx, cy, rx, ry, angle, color, stroke_w=2.4, fill_op=0.10):
+    c = Ellipse(width=2 * rx, height=2 * ry, color=color, stroke_width=stroke_w,
+                fill_color=color, fill_opacity=fill_op)
+    c.rotate(angle)
+    c.move_to([cx, cy, 0])
+    return c
 
 
-def flux(start, end, color=YELLOW, count=3, period=3.0, radius=0.23, bend=0.20):
-    """A stream of schematic tokens along a defined route, with soft entry and exit."""
-    path = end - start
-    normal = normalize(np.cross(OUT, path))
-    particles = VGroup()
-    for i in range(count):
-        dot = Dot(radius=radius, color=color, stroke_width=0)
-        dot.phase = i / count
-        dot.lane = (i - (count - 1) / 2) * bend
+def build_tissue(center=(0.0, -0.25, 0.0), scale=1.0, show_purple=True, show_label=False, seed=7):
+    """Carried schematic cross-section of living tissue.
+    Returns VGroup with attributes:
+      .shell, .busy_cells, .quiet_cells, .outer_cells, .busy_center, .quiet_center, .label (if any)
+    No molecular rings: all cells are irregular ellipses inside a rounded outer tissue patch.
+    """
+    rng = np.random.default_rng(seed)
+    c0 = np.array(center, dtype=float)
+    shell = RoundedRectangle(
+        corner_radius=1.25 * scale, width=4.8 * scale, height=4.1 * scale,
+        stroke_color=STEEL_GRAY, stroke_width=4.2, fill_color="#1A2431", fill_opacity=0.95,
+    ).move_to(c0)
 
-        def drift(mob, dt):
-            mob.phase = (mob.phase + dt / period) % 1
-            q = mob.phase
-            mob.move_to(start + q * path + mob.lane * np.sin(PI * q) * normal)
-            mob.set_fill(opacity=min(1, q * 8, (1 - q) * 8))
+    # Busy TEAL cluster (upper-right interior of tissue)
+    busy_offsets = [
+        (0.55, 0.55, 0.42, 0.34),
+        (1.18, 0.32, 0.38, 0.30),
+        (0.32, -0.02, 0.38, 0.31),
+        (0.95, -0.18, 0.40, 0.33),
+        (0.75, 0.25, 0.36, 0.28),
+        (1.38, -0.12, 0.33, 0.27),
+        (0.45, 0.92, 0.35, 0.26),
+        (1.05, 0.78, 0.32, 0.27),
+    ]
+    busy_cells = VGroup()
+    for dx, dy, rx, ry in busy_offsets:
+        ang = float(rng.uniform(-0.5, 0.5))
+        busy_cells.add(_cell_blob(c0[0] + dx * scale, c0[1] + dy * scale,
+                                  rx * scale, ry * scale, ang, TEAL, stroke_w=3.2, fill_op=0.28))
 
-        dot.add_updater(drift, call_updater=True)
-        particles.add(dot)
-    return particles
+    # Quiet PURPLE cluster (lower-left interior of tissue, background region)
+    qcol = PURPLE if show_purple else STEEL_GRAY
+    quiet_offsets = [
+        (-1.05, -0.65, 0.44, 0.34),
+        (-0.38, -0.82, 0.42, 0.33),
+        (-1.32, -0.02, 0.40, 0.33),
+        (-0.62, -0.22, 0.38, 0.30),
+        (-0.95, 0.52, 0.42, 0.32),
+        (-0.28, 0.46, 0.38, 0.30),
+        (0.28, -0.92, 0.40, 0.30),
+        (1.05, -0.95, 0.38, 0.29),
+        (-1.55, 0.52, 0.34, 0.29),
+        (-0.28, 1.15, 0.38, 0.28),
+        (-1.02, 1.18, 0.36, 0.26),
+        (-1.52, -0.78, 0.34, 0.28),
+    ]
+    quiet_cells = VGroup()
+    for dx, dy, rx, ry in quiet_offsets:
+        ang = float(rng.uniform(-0.5, 0.5))
+        quiet_cells.add(_cell_blob(c0[0] + dx * scale, c0[1] + dy * scale,
+                                   rx * scale, ry * scale, ang, qcol, stroke_w=2.6, fill_op=0.18))
 
+    g = VGroup(shell, quiet_cells, busy_cells)
+    g.shell = shell
+    g.busy_cells = busy_cells
+    g.quiet_cells = quiet_cells
+    g.busy_center = c0 + np.array([0.82 * scale, 0.28 * scale, 0.0])
+    g.quiet_center = c0 + np.array([-0.82 * scale, -0.45 * scale, 0.0])
+    g.c0 = c0
+    g.s = scale
 
-def trapped(center=ZOOM, scale=1, count=6):
-    slots = [(-1.12, -0.30), (0.68, -0.58), (-0.33, 0.56),
-             (0.12, -0.38), (-0.70, -0.74), (1.08, -0.31)]
-    return VGroup(*[
-        bob(Dot(center + scale * p(*pos), radius=0.13 if scale < 0.6 else 0.20, color=YELLOW),
-            amp=0.11 * scale, speed=2.4, seed=i)
-        for i, pos in enumerate(slots[:count])
-    ])
-
-
-def bottom(text, color=TEXT, size=32):
-    return caption(text, size=size, color=color, y=-3.28)
-
-
-def label(text, x, y, color=TEXT, size=30, width=6.1):
-    return fit_text(text, max_w=width, size=size, min_size=28, color=color).move_to(p(x, y))
-
-
-def jaw_pair(center=ZOOM, opened=True):
-    offset = 0.73 if opened else 0.53
-    upper = ArcBetweenPoints(center + p(-1.0, offset - 0.23), center + p(1.0, offset - 0.23),
-                             angle=-1.36, color=PURPLE, stroke_width=24)
-    lower = ArcBetweenPoints(center + p(-1.0, -offset + 0.23), center + p(1.0, -offset + 0.23),
-                             angle=1.36, color=PURPLE, stroke_width=24)
-    return VGroup(upper, lower)
-
-
-def isotope_token():
-    badge = Dot(radius=0.49, color=YELLOW)
-    isotope = T("¹⁸F", 34, BG).move_to(badge)
-    return VGroup(badge, isotope)
-
-
-def question_world():
-    return body(), ring(), link(CHEST), glow(CHEST), window(), cluster()
-
-
-def question_label():
-    return question_card(QUESTION, size=34, y=-3.25).shift(RIGHT * 2.60)
-
-
-def hotspot_label():
-    return label("FDG-PET hotspot", -4.13, -3.06, YELLOW, width=4.0)
-
-
-def question_scope():
-    return scope_tag(size=28, color=TEXT).move_to(p(-4.15, 3.20))
+    if show_label:
+        lbl = T("living tissue (schematic)", size=26, color=TEXT)
+        lbl.next_to(shell, DOWN, buff=0.22)
+        g.add(lbl)
+        g.label = lbl
+    else:
+        g.label = None
+    return g
 
 
-class S01Hook(SpokenScene, TitleCard):
-    # The script's first card is a narrated hook. Its title is revealed in s02.
-    TITLE = "Lighting Up Living Chemistry With PET"
-    LESSON = "Positron Emission Tomography (PET)"
+def build_detector_ring(center, radius=2.65, n_segs=24):
+    """Segmented STEEL_GRAY detector ring around the tissue."""
+    c0 = np.array(center, dtype=float)
+    segs = VGroup()
+    gap = 0.06
+    d_ang = TAU / n_segs
+    for i in range(n_segs):
+        a0 = i * d_ang + gap / 2
+        arc = AnnularSector(
+            inner_radius=radius - 0.16, outer_radius=radius + 0.12,
+            start_angle=a0, angle=d_ang - gap,
+            arc_center=c0, color=STEEL_GRAY, fill_opacity=0.82, stroke_color="#2A3440", stroke_width=1.2,
+        )
+        segs.add(arc)
+    segs.center = c0
+    segs.radius = radius
+    return segs
 
+
+def make_drifting_particles(center, n, spread_x, spread_y, color=GREY, radius=0.048, seed=11, speed=0.45):
+    """Deterministic particles drifting inside an elliptical region (used for cellular chemistry)."""
+    rng = np.random.default_rng(seed)
+    c0 = np.array(center, dtype=float)
+    grp = VGroup()
+    for _ in range(n):
+        ang = rng.uniform(0, TAU)
+        r = np.sqrt(rng.uniform(0.05, 0.85))
+        p0 = c0 + np.array([r * spread_x * np.cos(ang), r * spread_y * np.sin(ang), 0.0])
+        vx = rng.uniform(-speed, speed)
+        vy = rng.uniform(-speed, speed)
+        d = Dot(p0, radius=radius, color=color).set_opacity(0.92)
+        d._c0 = c0
+        d._sx = spread_x
+        d._sy = spread_y
+        d._v = np.array([vx, vy, 0.0])
+
+        def step(m, dt):
+            pos = m.get_center() + m._v * dt
+            rel = pos - m._c0
+            if (rel[0] / m._sx) ** 2 + (rel[1] / m._sy) ** 2 > 0.92:
+                m._v = -m._v * 0.96
+                pos = m.get_center() + m._v * dt
+            m.move_to(pos)
+
+        d.add_updater(step)
+        grp.add(d)
+    return grp
+
+
+def tracer_token(radius=0.14, show_f18=False, with_phosphate=False):
+    """Smooth round molecule token carrying a flat AMBER tag dot (no glow, no molecular structure)."""
+    mol = Circle(radius=radius, stroke_color=TEXT, stroke_width=2.2, fill_color="#2B3645", fill_opacity=0.95)
+    tag = Dot(radius=radius * 0.48, color=AMBER).move_to(mol.get_center() + np.array([radius * 0.58, radius * 0.48, 0]))
+    g = VGroup(mol, tag)
+    g.mol, g.tag = mol, tag
+    if show_f18:
+        lbl = T("¹⁸F", size=22, color=BG, weight=BOLD).scale(0.65).move_to(tag)
+        # Keep label separate / larger when used in labels; tiny tag mark uses layout_ok
+        lbl.layout_ok = True
+        g.add(lbl)
+        g.f18 = lbl
+    if with_phosphate:
+        p = phosphate_badge(radius=radius * 0.52)
+        p.move_to(mol.get_center() + np.array([-radius * 0.72, -radius * 0.48, 0]))
+        g.add(p)
+        g.phosphate = p
+    return g
+
+
+def phosphate_badge(radius=0.12):
+    c = Circle(radius=radius, stroke_color=ORANGE, stroke_width=2.0, fill_color=ORANGE, fill_opacity=0.95)
+    minus = Line(LEFT * radius * 0.5, RIGHT * radius * 0.5, color=BG, stroke_width=3.2).move_to(c)
+    g = VGroup(c, minus)
+    return g
+
+
+def glucose_token(radius=0.14):
+    return Circle(radius=radius, stroke_color=STEEL_GRAY, stroke_width=2.2, fill_color=STEEL_GRAY, fill_opacity=0.85)
+
+
+def build_map_panel(center, width=2.8, height=2.45, title="map (schematic)", spot_opacity=0.0, bg_opacity=0.0):
+    """Separate schematic AMBER tracer map panel (never placed on top of the tissue)."""
+    c0 = np.array(center, dtype=float)
+    frame = RoundedRectangle(
+        corner_radius=0.18, width=width, height=height,
+        stroke_color=STEEL_GRAY, stroke_width=2.6, fill_color="#0D1218", fill_opacity=0.96,
+    ).move_to(c0)
+    # Soft layered flat AMBER circles representing reconstructed intensity (no neon glow)
+    spot_outer = Circle(radius=width * 0.27, color=AMBER, stroke_width=0, fill_opacity=spot_opacity * 0.35).move_to(
+        c0 + np.array([width * 0.18, height * 0.11, 0])
+    )
+    spot_inner = Circle(radius=width * 0.16, color=AMBER, stroke_width=0, fill_opacity=spot_opacity * 0.85).move_to(
+        c0 + np.array([width * 0.18, height * 0.11, 0])
+    )
+    bg_patch = Circle(
+        radius=width * 0.13, color=AMBER, stroke_width=0, fill_opacity=bg_opacity * 0.72,
+    ).move_to(c0 + np.array([-width * 0.20, -height * 0.16, 0]))
+    lbl = T(title, size=24, color=TEXT).next_to(frame, DOWN, buff=0.18)
+    g = VGroup(frame, bg_patch, spot_outer, spot_inner, lbl)
+    g.frame = frame
+    g.spot_outer = spot_outer
+    g.spot_inner = spot_inner
+    g.bg_patch = bg_patch
+    g.label = lbl
+    g.spot_center = spot_inner.get_center().copy()
+    g.bg_center = bg_patch.get_center().copy()
+    return g
+
+
+def build_clamshell(center, color=STEEL_GRAY, scale=1.0):
+    """Schematic clamshell enzyme (two hinged arcs that close around an FDG token)."""
+    c0 = np.array(center, dtype=float)
+    top = Arc(radius=0.46 * scale, start_angle=0.25, angle=PI - 0.5, arc_center=c0 + UP * 0.08 * scale,
+              color=color, stroke_width=9 * scale)
+    bot = Arc(radius=0.46 * scale, start_angle=-PI + 0.25, angle=PI - 0.5, arc_center=c0 + DOWN * 0.08 * scale,
+              color=color, stroke_width=9 * scale)
+    g = VGroup(top, bot)
+    g.top, g.bot = top, bot
+    return g
+
+
+def build_cup(center, width=0.52, height=0.42, color=STEEL_GRAY):
+    """Cup-shaped receptor site sitting on a horizontal cell membrane."""
+    c0 = np.array(center, dtype=float)
+    pts = [
+        c0 + np.array([-width / 2, height, 0]),
+        c0 + np.array([-width * 0.42, 0.0, 0]),
+        c0 + np.array([width * 0.42, 0.0, 0]),
+        c0 + np.array([width / 2, height, 0]),
+    ]
+    m = VMobject(stroke_color=color, stroke_width=4.5, fill_color="#121A24", fill_opacity=0.8)
+    m.set_points_as_corners(pts)
+    return m
+
+
+# ------------------------------------------------------------------ S00: Hook
+class S00G7Hook(SpokenScene):
     def construct(self):
-        self.at("how can you")
-        light = breathing_glow(CHEST, 0.57)
-        self.add(body(), link(CHEST), light)
-        view, tissue = window(), cell()
-        self.play(FadeIn(view), run_time=0.70)
-        self.play(FadeIn(tissue), run_time=0.65)
-        stream = flux(ZOOM + p(-2.35, -0.26), ZOOM + p(0.86, -0.22))
-        self.add(stream)
+        tissue = build_tissue(center=(0.0, 0.15, 0.0), scale=1.12, show_purple=False, show_label=True, seed=7)
+        veil = RoundedRectangle(
+            corner_radius=1.25 * 1.12, width=4.8 * 1.12, height=4.1 * 1.12,
+            stroke_width=0, fill_color="#070A0F", fill_opacity=0.52,
+        ).move_to(tissue.c0)
+        veil.layout_ok = True
+
+        parts = make_drifting_particles(
+            tissue.busy_center, n=18, spread_x=0.85, spread_y=0.72, color=GREY, radius=0.055, seed=13, speed=0.65
+        )
+        # Keep particles subtle inside the tissue, no glow
+        q_chip = chip("?", color=GOLD, size=48, pad=0.28, fill_opacity=0.22)
+        q_chip.next_to(tissue.shell, RIGHT, buff=0.45).shift(UP * 0.35)
+
+        self.add(tissue.shell, tissue.quiet_cells, tissue.busy_cells, tissue.label)
+        self.add(parts, veil)
+
+        self.at("hidden from sight")
+        self.play(veil.animate.set_fill(opacity=0.68), run_time=0.8)
+
+        self.at("without opening the tissue")
+        self.play(FadeIn(q_chip, scale=0.7), run_time=0.45)
+
+        self.finish()
+
+
+# ------------------------------------------------------------------ S01: Title card
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "PET Imaging, From Beacons to Controls"
+
+
+# ------------------------------------------------------------------ S02: Grade 7 analogy
+class S02G7Analogy(SpokenScene):
+    def construct(self):
+        badge = level_badge(0)
+        tissue = build_tissue(center=(2.15, -0.05, 0.0), scale=0.92, show_purple=True, show_label=True, seed=7)
+        det_bar = RoundedRectangle(
+            corner_radius=0.1, width=0.28, height=3.1,
+            stroke_color=STEEL_GRAY, stroke_width=2.5, fill_color=STEEL_GRAY, fill_opacity=0.78,
+        ).move_to([4.78, -0.05, 0.0])
+        det_lbl = T("detector", size=24, color=TEXT).next_to(det_bar, UP, buff=0.16)
+
+        pet_title = T("PET = positron emission tomography", size=30, color=TEXT, weight=BOLD)
+        pet_title.move_to([0.9, 3.05, 0])
+
+        # Parcel + beacon on left (analogy only)
+        parcel = RoundedRectangle(
+            corner_radius=0.14, width=1.15, height=0.88,
+            stroke_color=STEEL_GRAY, stroke_width=3.2, fill_color="#232D3B", fill_opacity=0.95,
+        ).move_to([-3.6, 0.2, 0])
+        tape = Line(parcel.get_top() + DOWN * 0.02, parcel.get_bottom() + UP * 0.02,
+                    color=STEEL_GRAY, stroke_width=2.2)
+        parcel_grp = VGroup(parcel, tape)
+        beacon_dot = Dot(radius=0.14, color=AMBER).next_to(parcel, UR, buff=-0.06)
+        beacon_lbl = T("beacon", size=26, color=AMBER).next_to(parcel, DOWN, buff=0.24)
+
+        self.add(badge, tissue)
+
         self.at("positron emission tomography")
-        name = bottom("Positron emission tomography (PET)", BLUE)
-        self.play(FadeIn(name), run_time=0.5)
-        self.at("tracks radioactive tracers")
-        tracer_name = label("Radioactive tracer", 2.30, 2.10, YELLOW, width=4.0)
-        self.play(FadeIn(tracer_name), run_time=0.48)
-        self.at("map activity")
-        light.clear_updaters()
-        self.play(Transform(light, glow(CHEST)), run_time=0.78)
+        self.play(FadeIn(pet_title, shift=DOWN * 0.1), run_time=0.5)
+
+        self.at("tagging packages")
+        self.play(FadeIn(parcel_grp, scale=0.85), run_time=0.45)
+
+        self.at("beacons")
+        self.play(FadeIn(beacon_dot), FadeIn(beacon_lbl), run_time=0.35)
+        # Analogy-only blink on beacon
+        for _ in range(3):
+            self.play(beacon_dot.animate.set_opacity(0.2), run_time=0.18)
+            self.play(beacon_dot.animate.set_opacity(1.0), run_time=0.18)
+
+        self.at("radioactive tag to a molecule")
+        mol_tok = tracer_token(radius=0.32).move_to(parcel_grp.get_center())
+        tracer_lbl = T("tracer", size=28, color=AMBER, weight=BOLD).next_to(mol_tok, DOWN, buff=0.26)
+        self.play(
+            ReplacementTransform(VGroup(parcel_grp, beacon_dot), mol_tok),
+            FadeOut(beacon_lbl),
+            run_time=0.75,
+        )
+
+        self.at("making a tracer")
+        self.play(FadeIn(tracer_lbl), run_time=0.35)
+
+        # Spawn tracers drifting into tissue: more in TEAL cluster than PURPLE quiet cells.
+        # Fade out the large demo token and its label as the stream launches so dots do not clump on top of it
+        # and nothing sits parked statically on the left during the radiation arrows.
+        rng = np.random.default_rng(21)
+        busy_targets = [tissue.busy_center + np.array([rng.uniform(-0.62, 0.55), rng.uniform(-0.48, 0.50), 0]) for _ in range(6)]
+        quiet_targets = [tissue.quiet_center + np.array([rng.uniform(-0.48, 0.45), rng.uniform(-0.35, 0.42), 0]) for _ in range(2)]
+        all_targets = busy_targets + quiet_targets
+        collected = VGroup()
+        anims = []
+        launch_base = mol_tok.get_right() + np.array([0.28, 0.0, 0.0])
+        for idx, tgt in enumerate(all_targets):
+            start_y = rng.uniform(-0.75, 0.75)
+            tok = Dot(radius=0.095, color=AMBER).move_to(launch_base + np.array([0.0, start_y, 0.0]))
+            collected.add(tok)
+            anims.append(
+                Succession(
+                    FadeIn(tok, run_time=0.14),
+                    tok.animate(run_time=1.25 + 0.06 * idx, rate_func=smooth).move_to(tgt),
+                )
+            )
+        self.play(
+            FadeOut(mol_tok, run_time=0.45),
+            FadeOut(tracer_lbl, run_time=0.45),
+            AnimationGroup(*anims, lag_ratio=0.18),
+        )
+
+        self.at("passes through tissue")
+        self.play(FadeIn(det_bar), FadeIn(det_lbl), run_time=0.35)
+        ray_sources = [busy_targets[0], busy_targets[2], busy_targets[4], quiet_targets[0]]
+        arrows = VGroup()
+        for src in ray_sources:
+            hit_pt = np.array([det_bar.get_left()[0], np.clip(src[1] + rng.uniform(-0.22, 0.22), -1.45, 1.35), 0])
+            arr = Arrow(src, hit_pt, buff=0.06, color=CYAN, stroke_width=3.2, max_tip_length_to_length_ratio=0.14)
+            arrows.add(arr)
+            self.play(Create(arr), run_time=0.28)
+            self.play(det_bar.animate.set_fill(WHITE, opacity=0.95), run_time=0.08)
+            self.play(det_bar.animate.set_fill(STEEL_GRAY, opacity=0.78), run_time=0.12)
+
+        self.at("map where tracers collect")
+        self.play(FadeOut(arrows), run_time=0.35)
+        map_p = build_map_panel(center=(-3.35, -0.55, 0), width=2.8, height=2.45,
+                                title="map (schematic)", spot_opacity=0.0, bg_opacity=0.0)
+        self.play(FadeIn(map_p.frame), FadeIn(map_p.label), run_time=0.35)
+        self.add(map_p.bg_patch, map_p.spot_outer, map_p.spot_inner)
+        self.play(
+            map_p.spot_outer.animate.set_fill(opacity=0.32),
+            map_p.spot_inner.animate.set_fill(opacity=0.82),
+            map_p.bg_patch.animate.set_fill(opacity=0.22),
+            run_time=1.0,
+        )
         self.finish()
 
 
-class S02Title(TitleCard):
-    TITLE = S01Hook.TITLE
-    LESSON = S01Hook.LESSON
-
+# ------------------------------------------------------------------ S03: High school tracer
+class S03HsTracer(SpokenScene):
     def construct(self):
-        self.add(body(), breathing_glow(CHEST, 0.57))
-        title = T(self.TITLE.replace("Living Chemistry", "Living\nChemistry"), 46, font=TITLE_FONT,
-                  line_spacing=0.9).move_to(p(2.15, 0.33))
-        self.play(FadeIn(title), run_time=0.22)
-        self.wait(1.06)
-        self.play(FadeOut(title), run_time=0.22)
+        badge = level_badge(0)
+        tissue = build_tissue(center=(-3.6, -0.7, 0.0), scale=0.72, show_purple=True, show_label=True, seed=7)
 
+        # Linked circular zoom window on one TEAL cell
+        zoom_center = np.array([2.55, -0.35, 0.0])
+        zoom_r = 2.48
+        zoom_bg = Circle(radius=zoom_r, color=TEAL, stroke_width=4.2, fill_color="#121C27", fill_opacity=0.96).move_to(zoom_center)
+        zoom_lbl = T("schematic", size=24, color=GREY).next_to(zoom_bg, DOWN, buff=0.14)
 
-class S03Trap(SpokenScene):
-    def construct(self):
-        self.at("zoom into")
-        self.add(body(), link(CHEST), glow(CHEST, strength=0.57), window())
-        self.play(FadeIn(cell()), run_time=0.64)
-        view_tag = scope_tag(size=28, color=TEXT)
-        glucose = Dot(ZOOM + p(-2.08, -0.37), color=YELLOW, radius=0.51)
-        self.play(FadeIn(view_tag), FadeIn(glucose), run_time=0.46)
-        self.play(glucose.animate.move_to(ZOOM + p(0, -0.07)), run_time=4.0)
-        self.at("breakdown of glucose")
-        glucose_name = label("Glucose", 2.30, 1.98, YELLOW)
-        self.play(FadeIn(glucose_name), run_time=0.45)
-        self.at("step one is a trap")
-        pocket = jaw_pair(ZOOM + DOWN * 0.07)
-        self.play(Create(pocket), run_time=1.58)
-        self.at("the enzyme")
-        hexo = label("Hexokinase", 2.30, 1.98, PURPLE)
-        self.play(swap(glucose_name, hexo, 0.60), Transform(pocket, jaw_pair(ZOOM + DOWN * 0.07, False)),
-                  run_time=0.60)
-        atp = chip("ATP", ORANGE, size=28, pad=0.17).move_to(ZOOM + p(0.74, -1.78))
-        badge = Dot(radius=0.23, color=BG, stroke_width=0).move_to(p(atp.get_left()[0] - 0.30, -1.56))
-        charge = VGroup(badge, T("−", 34, GREEN).move_to(badge))
-        self.at("moves a phosphate")
-        self.play(FadeIn(atp, shift=UP * 0.35), FadeIn(charge, shift=UP * 0.35), run_time=0.86)
-        self.at("onto glucose")
-        self.play(FadeOut(pocket), run_time=0.25)
-        self.play(charge.animate.move_to(glucose.get_center()), FadeOut(atp),
-                  run_time=0.61)
-        self.at("negative charge")
-        carbon = label("Phosphate at carbon 6", 2.30, 1.76, GREEN, width=4.35)
-        self.play(swap(hexo, carbon, 0.62))
-        tagged = VGroup(glucose, charge)
-        self.play(tagged.animate.shift(LEFT * 1.15 + DOWN * 0.05), run_time=1.0)
-        self.play(tagged.animate.shift(RIGHT * 2.13 + DOWN * 0.10), run_time=1.12)
-        self.play(tagged.animate.shift(LEFT * 0.85 + DOWN * 0.11), run_time=1.40)
-        self.finish()
+        # Connecting dashed lines from TEAL cluster to zoom circle
+        c_link = tissue.busy_center
+        conn1 = DashedLine(c_link + UP * 0.25, zoom_center + np.array([-zoom_r * 0.85, zoom_r * 0.52, 0]),
+                           color=TEAL, stroke_width=2.4, dash_length=0.12)
+        conn2 = DashedLine(c_link + DOWN * 0.25, zoom_center + np.array([-zoom_r * 0.85, -zoom_r * 0.52, 0]),
+                           color=TEAL, stroke_width=2.4, dash_length=0.12)
+        conn1.layout_ok = True
+        conn2.layout_ok = True
 
+        # Membrane gate across upper side of zoom cell
+        mem_y = zoom_center[1] + 0.52
+        mem_left = Line([zoom_center[0] - 2.38, mem_y, 0], [zoom_center[0] - 0.52, mem_y, 0],
+                        color=STEEL_GRAY, stroke_width=7)
+        mem_right = Line([zoom_center[0] + 0.52, mem_y, 0], [zoom_center[0] + 2.38, mem_y, 0],
+                         color=STEEL_GRAY, stroke_width=7)
+        gate_l = RoundedRectangle(corner_radius=0.06, width=0.2, height=0.52, color=STEEL_GRAY,
+                                  fill_color=STEEL_GRAY, fill_opacity=0.75).move_to([zoom_center[0] - 0.45, mem_y, 0])
+        gate_r = RoundedRectangle(corner_radius=0.06, width=0.2, height=0.52, color=STEEL_GRAY,
+                                  fill_color=STEEL_GRAY, fill_opacity=0.75).move_to([zoom_center[0] + 0.45, mem_y, 0])
+        mem_grp = VGroup(mem_left, mem_right, gate_l, gate_r)
+        mem_lbl = T("cell membrane", size=22, color=TEXT).move_to([zoom_center[0] + 1.38, mem_y - 0.38, 0])
 
-class S04Fdg(SpokenScene):
-    def construct(self):
-        self.at("fdg pet uses")
-        tissue = cell()
-        self.add(body(), link(CHEST), window(), tissue, glow(CHEST, strength=0.57))
-        token = Dot(ZOOM + p(-2.25, -0.40), radius=0.49, color=YELLOW)
-        self.play(FadeIn(token), run_time=0.42)
-        self.play(token.animate.move_to(ZOOM + p(-0.62, -0.12)), run_time=2.18)
-        analog = label("Glucose analog", 2.30, 1.98, YELLOW)
-        self.play(FadeIn(analog), run_time=0.44)
-        self.at("radioactive fluorine")
-        fluorine = label("Radioactive fluorine-18", 2.30, 1.76, YELLOW, width=4.30)
-        decoy = isotope_token().move_to(ZOOM + DOWN * 0.20)
-        self.play(swap(analog, fluorine), Transform(token, decoy[0]), run_time=0.87)
-        self.play(FadeIn(decoy[1]), run_time=0.28)
-        self.at("it is trapped")
-        pocket = jaw_pair(ZOOM + DOWN * 0.20, False)
-        self.play(Create(pocket), FadeOut(fluorine), run_time=1.72)
-        self.at("the scanner detects")
-        detector = ring()
-        self.play(FadeIn(detector), FadeOut(pocket), run_time=0.70)
-        flashes = flux(CHEST, BODY + p(-1.86, -0.44), count=2, period=1.38, radius=0.24)
-        view_tracer = flux(ZOOM + p(-0.67, -0.66), ZOOM + p(-1.94, 0.68),
-                           count=2, period=1.75, radius=0.23)
-        beam = link(CHEST)
-        detector_signal = flux(beam.get_end(), beam.get_start(), color=GOLD, count=2,
-                               period=2.05, radius=0.23, bend=0)
-        self.add(flashes, view_tracer, detector_signal)
-        self.at("light up")
-        self.play(FadeIn(breathing_glow(CHEST)), run_time=0.75)
-        self.at("many tumors")
-        self.play(FadeOut(tissue), FadeOut(token), FadeOut(decoy[1]), FadeOut(view_tracer),
-                  run_time=0.32)
-        tumor = cluster()
-        self.play(FadeIn(tumor), run_time=0.56)
-        accumulation = VGroup(*[trapped(m.get_center(), 0.46, count=4) for m in tumor])
-        tumor_name = label("Tumor (schematic)", 2.30, 2.05, TEXT)
-        self.play(FadeIn(accumulation), FadeIn(tumor_name), run_time=0.60)
-        self.at("with oxygen present")
-        oxygen = flux(ZOOM + p(-1.63, -1.69), ZOOM + p(0.89, -1.72), TEAL,
-                      count=3, period=2.5, bend=0.02)
-        self.add(oxygen)
-        self.play(FadeIn(label("Oxygen", 2.30, -2.16, TEAL, width=1.7)), run_time=0.42)
-        self.at("the warburg effect")
-        self.play(FadeIn(bottom("Warburg effect", GOLD)), run_time=0.43)
-        self.finish()
+        self.add(badge, tissue)
 
+        self.at("one tracer fdg")
+        hop_badge(self, badge, 1, run_time=0.6)
 
-class S05PredictQ(SpokenScene):
-    def construct(self):
-        self.at("picture a bright spot")
-        self.add(*question_world(), hotspot_label(), question_scope())
-        flow = flux(ZOOM + p(-2.49, 0.33), ZOOM + p(0.98, 0.40), period=2.15)
-        self.add(flow)
-        self.at("those cells are pulling")
-        retained = trapped(ZOOM + p(0.02, -0.68), 0.48, count=4)
-        self.play(FadeIn(retained), run_time=0.70)
-        self.at("predict")
-        self.play(FadeIn(question_label()), run_time=0.55)
-        settling = self.narration_s - self.elapsed() - 0.30
-        self.wait(settling)
-        self.play(FadeOut(flow), FadeOut(retained), FadeIn(pause_tokens()), run_time=0.62)
-        self.finish()
+        self.play(Create(conn1), Create(conn2), FadeIn(zoom_bg), FadeIn(mem_grp), FadeIn(mem_lbl), FadeIn(zoom_lbl), run_time=0.65)
 
+        fdg = tracer_token(radius=0.22, show_f18=False).move_to([zoom_center[0] - 0.22, mem_y + 0.72, 0])
+        fdg_lbl = T("FDG tracer", size=24, color=AMBER, weight=BOLD).move_to([zoom_center[0] - 1.25, mem_y + 2.28, 0])
+        f18_lbl = T("¹⁸F", size=24, color=AMBER, weight=BOLD).next_to(fdg, UP, buff=0.14)
 
-def pause_tokens():
-    return VGroup(*[
-        Dot(ZOOM + p(x, y), color=YELLOW, radius=0.13)
-        for x, y in [(-1.91, 0.34), (-0.77, 0.40), (0.93, 0.33),
-                     (-0.38, -0.66), (0.20, -0.93)]
-    ])
+        self.play(FadeIn(fdg), FadeIn(fdg_lbl), run_time=0.45)
 
+        self.at("fluorine 18")
+        self.play(FadeIn(f18_lbl), run_time=0.35)
 
-class S06PredictPause(Scene):
-    def construct(self):
-        self.camera.background_color = BG
-        self.add(*question_world(), hotspot_label(), question_scope(),
-                 pause_tokens(), question_label())
-        self.wait(4.5)
+        gluc = glucose_token(radius=0.18).move_to([zoom_center[0] + 0.28, mem_y + 0.72, 0])
+        gluc_lbl = T("glucose", size=24, color=TEXT).move_to([zoom_center[0] + 1.35, mem_y + 2.28, 0])
 
+        self.at("like glucose")
+        self.play(FadeIn(gluc), FadeIn(gluc_lbl), run_time=0.3)
+        self.play(
+            fdg.animate.move_to([zoom_center[0] - 0.52, zoom_center[1] - 0.32, 0]),
+            gluc.animate.move_to([zoom_center[0] + 0.85, zoom_center[1] - 0.45, 0]),
+            FadeOut(fdg_lbl), FadeOut(f18_lbl), FadeOut(gluc_lbl),
+            run_time=1.35,
+        )
 
-class S07FdgLimits(SpokenScene):
-    def construct(self):
-        self.at("no fdg pet")
-        torso, detector, beam, spot, view, cells = question_world()
-        scope = question_scope()
-        hotspot = hotspot_label()
-        tokens = pause_tokens()
-        self.add(torso, detector, beam, spot, view, cells, hotspot, scope, tokens)
-        prompt = question_label()
-        self.add(prompt)
-        answer = bottom("No: fast glucose uptake", GOLD).shift(RIGHT * 3.0)
-        uptake = flux(ZOOM + p(-2.40, 0.32), ZOOM + p(1.18, 0.47), period=1.74)
-        self.remove(tokens)
-        self.add(uptake)
-        self.play(swap(prompt, answer, 0.75), run_time=0.75)
-        self.at("reports glucose uptake")
-        retained = trapped(ZOOM + p(0.02, -0.68), 0.48, count=4)
-        self.play(FadeIn(retained), run_time=0.55)
-        self.at("enflamed tissue")
-        self.play(FadeOut(cells), FadeOut(retained), FadeOut(uptake), run_time=0.35)
-        inflamed = cell(ZOOM + p(-1.24, 0), 0.61)
-        brown = cell(ZOOM + p(1.25, 0), 0.61)
-        divider = Line(ZOOM + DOWN * 1.86, ZOOM + UP * 1.77, color=BLUE, stroke_width=3)
-        self.play(FadeIn(inflamed), Create(divider), run_time=0.54)
-        inflammation = label("Inflamed\ntissue", 1.03, 1.51, TEXT, width=2.1)
-        inflamed_flow = flux(ZOOM + p(-2.56, -0.35), ZOOM + p(-0.69, -0.33), period=1.85)
-        self.add(inflamed_flow)
-        self.play(FadeIn(inflammation), run_time=0.42)
-        self.at("in a cold adult")
-        self.play(FadeIn(brown), run_time=0.59)
-        cold = label("Brown fat\nin cold", 3.58, 1.51, TEXT, width=2.12)
-        brown_flow = flux(ZOOM + p(0.30, -0.32), ZOOM + p(2.37, -0.38), period=1.85)
-        neck = neck_hotspots()
-        self.add(brown_flow)
-        self.play(FadeIn(cold), run_time=0.44)
-        self.at("can light up")
-        petct = label("PET-CT", -4.13, -3.06, BLUE)
-        self.play(FadeIn(neck), swap(hotspot, petct, 0.66), FadeOut(spot),
-                  Transform(beam, link(BODY + p(0.78, 0.73))), FadeOut(detector),
-                  run_time=0.68)
-        self.finish()
+        self.at("add a phosphate")
+        clam = build_clamshell(center=[zoom_center[0] - 0.52, zoom_center[1] - 0.32, 0], color=STEEL_GRAY, scale=0.88)
+        p_badge = phosphate_badge(radius=0.15).move_to([zoom_center[0] - 0.82, zoom_center[1] - 0.56, 0])
+        p_lbl = T("phosphate (−)", size=24, color=ORANGE).move_to([zoom_center[0] - 0.35, zoom_center[1] - 1.18, 0])
+        self.play(FadeIn(clam), run_time=0.35)
+        self.play(
+            clam.top.animate.shift(DOWN * 0.11),
+            clam.bot.animate.shift(UP * 0.11),
+            FadeIn(p_badge, scale=0.6),
+            FadeIn(p_lbl),
+            run_time=0.65,
+        )
+        fdg_badged = VGroup(fdg, p_badge)
+        self.play(FadeOut(clam), FadeOut(p_lbl), run_time=0.35)
 
+        self.at("helps keep it inside")
+        # Badged FDG approaches gate and turns back (leaky barrier)
+        self.play(fdg_badged.animate.move_to([zoom_center[0] - 0.05, mem_y - 0.32, 0]), run_time=0.65)
+        self.play(fdg_badged.animate.move_to([zoom_center[0] - 0.72, zoom_center[1] - 0.65, 0]), run_time=0.65)
 
-def synapse():
-    upper = outline([(-2.15, 0.47), (-1.28, 0.78), (0, 0.81), (1.28, 0.78),
-                     (2.15, 0.47), (1.30, 0.10), (0, 0.05), (-1.30, 0.10)],
-                    ZOOM, fill=0.40, width=3)
-    lower = outline([(-2.15, -1.78), (-1.20, -1.47), (0, -1.42), (1.20, -1.47),
-                     (2.15, -1.78), (1.36, -2.09), (0, -2.33), (-1.36, -2.09)],
-                    ZOOM, fill=0.40, width=3)
-    enzyme = VGroup(*[
-        Arc(radius=0.25, start_angle=0.36, angle=TAU - 0.72, color=PURPLE,
-            stroke_width=9).move_to(ZOOM + p(x, -0.68))
-        for x in [-0.92, 0.0, 0.92]
-    ])
-    return VGroup(upper, lower), enzyme
-
-
-class S08MechanismAndGuide(SpokenScene):
-    def construct(self):
-        self.at("other pet tracers")
-        anatomy, beam, spot, view = body(), link(BODY + p(0.78, 0.73)), glow(BRAIN), window()
-        neck = neck_hotspots()
-        self.add(anatomy, neck, beam, view)
-        self.play(Transform(beam, link(BRAIN)), FadeIn(spot), FadeOut(neck), run_time=0.75)
-        membranes, enzymes = synapse()
-        self.play(FadeIn(membranes), run_time=0.30)
-        self.at("track enzymes")
-        self.play(FadeIn(enzymes), run_time=0.54)
-        activity = flux(ZOOM + p(-1.85, -0.94), ZOOM + p(1.77, -0.93),
-                        count=4, period=2.52)
-        self.add(activity)
-        scope = scope_tag(size=28, color=TEXT)
-        self.add(scope)
-        self.at("protein deposits")
-        types = label("Enzymes or protein deposits", 2.30, 1.79, PURPLE, width=4.20)
-        self.play(FadeIn(types), run_time=0.46)
-        self.at("in patients with probable")
-        case = bottom("Probable Alzheimer disease")
-        self.play(FadeOut(types), FadeIn(case), run_time=0.50)
-        self.at("the drug")
-        drug = chip("Donepezil", ORANGE, size=28).move_to(p(2.30, 2.05))
-        plugs = VGroup(*[
-            RoundedRectangle(width=0.24, height=0.37, corner_radius=0.075,
-                             stroke_width=0, fill_color=ORANGE, fill_opacity=1)
-            .move_to(ZOOM + p(x + 0.22, -0.68))
-            for x in [-0.92, 0.0, 0.92]
+        self.at("unlike glucose")
+        # Glucose splits into 3 smaller gray pieces that move off
+        pieces = VGroup(*[
+            Dot(radius=0.08, color=STEEL_GRAY).move_to(gluc.get_center())
+            for _ in range(3)
         ])
-        self.play(FadeIn(drug), run_time=0.60)
-        self.at("cutting cortical")
-        self.play(LaggedStart(*[FadeIn(block, shift=DOWN * 0.24) for block in plugs],
-                              lag_ratio=0.35),
-                  activity.animate.set_opacity(0), run_time=1.27)
-        self.remove(activity)
-        enzyme_name = label("Acetylcholinesterase", 2.30, 1.34, PURPLE, width=3.95)
-        self.play(FadeIn(enzyme_name), Transform(spot, glow(BRAIN, strength=0.33)), run_time=0.54)
-        self.at("that enzyme breaks")
-        acetylcholine = flux(ZOOM + p(-1.54, -0.36), ZOOM + p(1.48, -0.35),
-                             color=GREEN, count=4, period=4.1, radius=0.31, bend=0.20)
-        self.add(acetylcholine)
-        retained_name = bottom("Acetylcholine lingers", GREEN)
-        self.play(swap(case, retained_name), run_time=0.74)
-        self.at("that measures mechanism")
-        mechanism = label("Mechanism", -4.20, -3.15, GOLD)
-        clinical = label("Not clinical benefit", 1.95, -3.15, RED)
-        split = Line(p(-1.31, -3.50), p(-1.31, -2.79), color=GREY, stroke_width=3)
-        self.play(FadeOut(retained_name), run_time=0.28)
-        self.play(FadeIn(mechanism), Create(split), run_time=0.52)
-        self.at("not clinical benefit")
-        self.play(FadeIn(clinical), run_time=0.46)
-        self.at("the guiding idea")
-        guide = label("Maps living chemistry", -4.12, -3.15, GOLD, width=4.7)
-        self.play(swap(mechanism, guide, 0.84), FadeOut(drug), run_time=0.84)
-        self.finish()
+        self.play(ReplacementTransform(gluc, pieces), run_time=0.3)
+        self.play(
+            pieces[0].animate.shift(RIGHT * 0.75 + DOWN * 0.55),
+            pieces[1].animate.shift(RIGHT * 0.95 + UP * 0.15),
+            pieces[2].animate.shift(RIGHT * 0.25 + DOWN * 0.85),
+            run_time=1.0,
+        )
 
+        self.at("collects most in cells")
+        # More unbadged FDG tokens enter straight through the gate center, settle into well-spaced slots,
+        # and only gain their orange '−' phosphate badge once inside the cell.
+        extra_zoom = VGroup()
+        extra_badges = VGroup()
+        z_anims = []
+        p_anims = []
+        rng = np.random.default_rng(33)
+        slot_offsets = [
+            np.array([-1.45, -0.55, 0.0]),
+            np.array([-0.08, -1.12, 0.0]),
+            np.array([-1.12, -1.38, 0.0]),
+            np.array([0.42, -0.35, 0.0]),
+        ]
+        for off in slot_offsets:
+            gate_top = np.array([zoom_center[0], mem_y + 0.72, 0.0])
+            gate_mid = np.array([zoom_center[0], mem_y - 0.34, 0.0])
+            tgt = zoom_center + off
+            tok = tracer_token(radius=0.15, with_phosphate=False).move_to(gate_top)
+            extra_zoom.add(tok)
+            p_b = phosphate_badge(radius=0.085).move_to(tgt + np.array([-0.15 * 0.72, -0.15 * 0.48, 0.0]))
+            extra_badges.add(p_b)
+            z_anims.append(
+                Succession(
+                    tok.animate(run_time=0.38, rate_func=linear).move_to(gate_mid),
+                    tok.animate(run_time=0.62, rate_func=smooth).move_to(tgt),
+                )
+            )
+            p_anims.append(FadeIn(p_b, scale=0.6, run_time=0.25))
 
-def cortex_map():
-    target_center = ZOOM + p(-0.13, 1.22)
-    target = VGroup(*[
-        Circle(radius=r, color=GREY, stroke_width=2.5, fill_opacity=0.27)
-        .move_to(target_center)
-        for r in [0.86, 0.63, 0.39, 0.16]
-    ])
-    cortex = outline([
-        (-2.02, -0.68), (-1.41, -0.64), (-0.63, -0.20), (0, -0.03),
-        (0.64, -0.20), (1.43, -0.65), (2.02, -0.69), (2.02, -1.07),
-        (1.18, -1.12), (0.62, -1.45), (0, -1.69), (-0.62, -1.43),
-        (-1.35, -1.11), (-2.02, -1.07)
-    ], ZOOM, fill=0.56, width=4)
-    return target, cortex, target_center
-
-
-class S09UnlockedV1(SpokenScene):
-    def construct(self):
-        self.at("the glucose analog")
-        self.add(body(), link(BRAIN), breathing_glow(BRAIN), window(),
-                 scope_tag(size=28, color=TEXT))
-        target, cortex, center = cortex_map()
-        self.play(Create(target), run_time=1.2)
-        self.play(FadeIn(cortex), run_time=1.05)
-        probe = VGroup(glow(center).scale(0.86), Dot(center, color=YELLOW, radius=0.22))
-        self.play(FadeIn(probe), run_time=0.45)
-        self.at("in 1988")
-        study = bottom("Tootell and colleagues · 1988", GOLD)
-        self.play(FadeIn(study), probe.animate.shift(LEFT * 0.62 + DOWN * 0.16),
-                  run_time=1.90)
-        self.at("mapped macaque visual cortex")
-        v1 = label("Macaque V1 cortex", 2.30, 3.31, TEXT, width=4.0)
-        self.play(FadeIn(v1), probe.animate.move_to(center + p(0.55, -0.34)),
-                  run_time=1.55)
-        self.at("with 2d oxyglucose")
-        tracer = bottom("2-deoxyglucose", YELLOW)
-        self.play(swap(study, tracer), run_time=0.73)
-        self.at("marks active cells")
-        point = Dot(ZOOM + p(1.25, -0.86), color=YELLOW, radius=0.25)
-        self.play(FadeIn(point), probe.animate.shift(LEFT * 0.28), run_time=0.75)
-        self.at("near the fovea")
-        fovea = label("Fovea", 3.71, 1.61, YELLOW, width=1.3)
-        self.play(probe.animate.move_to(center), FadeIn(fovea), run_time=0.9)
-        mapping = Line(center + DOWN * 0.15, ZOOM + DOWN * 0.08,
-                       color=YELLOW, stroke_width=3, stroke_opacity=0.65)
-        self.play(point.animate.move_to(ZOOM + DOWN * 0.81), Create(mapping), run_time=1.0)
-        self.at("about 15 millimeters", lead=0.6)
-        center_bar = Line(ZOOM + p(0, -0.18), ZOOM + p(0, -1.49), color=YELLOW,
-                          stroke_width=22)
-        amount = bottom("≈15 mm of cortex per degree", YELLOW)
-        self.play(GrowFromCenter(center_bar), FadeOut(point), swap(tracer, amount, 1.0),
-                  run_time=1.0)
-        self.at("estimates vary")
-        comparison = Line(ZOOM + p(-1.54, -0.74), ZOOM + p(-1.54, -1.00),
-                          color=YELLOW, stroke_width=8)
-        self.play(FadeIn(comparison), probe.animate.shift(LEFT * 0.54),
-                  cortex.animate.set_fill(opacity=0.94), run_time=1.38)
-        self.at("is a macaque value")
-        limit = bottom("≈15 mm per degree in macaques", YELLOW)
-        self.play(swap(amount, limit, 0.65), probe.animate.move_to(center),
-                  cortex.animate.set_fill(opacity=0.56), run_time=1.65)
-        self.finish()
-
-
-def glial_world():
-    astro = outline([(-1.9, -0.22), (-1.53, 0.33), (-1.31, 0.95),
-                     (-0.87, 0.66), (-0.32, 0.82), (-0.24, 0.25),
-                     (0.34, -0.04), (-0.22, -0.44), (-0.29, -1.19),
-                     (-0.86, -0.88), (-1.45, -1.20), (-1.52, -0.59)],
-                    ZOOM, fill=0.54, width=4)
-    neuron = outline([(0.69, -0.33), (0.96, -0.04), (1.22, 0.08),
-                      (1.45, 0.87), (1.58, 0.38), (1.76, -0.09),
-                      (2.16, -0.51), (1.63, -0.68), (1.23, -1.29),
-                      (1.34, -0.71), (0.96, -0.63)],
-                     ZOOM, fill=0.45, width=3)
-    return astro, neuron
-
-
-class S10UnlockedGlia(SpokenScene):
-    def construct(self):
-        self.at("in 1994")
-        self.add(body(), link(BRAIN), breathing_glow(BRAIN, 0.58), window(),
-                 scope_tag(size=28, color=TEXT))
-        astro, neuron = glial_world()
-        self.play(GrowFromCenter(astro), run_time=1.22)
-        study = bottom("Pellerin and Magistretti · 1994", GOLD)
-        self.play(FadeIn(study), run_time=0.45)
-        self.at("gave glutamate")
-        glutamate = flux(ZOOM + p(-1.96, 1.43), ZOOM + p(-0.73, 0.16), ORANGE,
-                         period=2.25, count=3, radius=0.32)
-        self.add(glutamate)
-        glutamate_name = label("Glutamate", 2.30, 2.28, ORANGE)
-        self.play(FadeIn(glutamate_name), run_time=0.45)
-        self.at("astrocytes glial cells")
-        astro_name = label("Astrocyte", 1.26, -1.54, TEXT)
-        self.play(FadeIn(astro_name), run_time=0.46)
-        self.at("the cells took up")
-        uptake = flux(ZOOM + p(-2.47, -0.46), ZOOM + p(-0.74, -0.15), YELLOW,
-                      period=1.65, count=3)
-        self.add(uptake)
-        uptake_name = bottom("2-deoxyglucose uptake rises", YELLOW)
-        self.play(swap(study, uptake_name), run_time=0.66)
-        self.at("released more lactate")
-        released = flux(ZOOM + p(-0.53, -0.46), ZOOM + p(1.72, -0.37), GREEN,
-                        period=1.65, count=4)
-        self.add(released)
-        lactate_name = label("Lactate", 3.96, 1.36, GREEN)
-        self.play(FadeIn(lactate_name), run_time=0.42)
-        self.at("blocking the sodium pump")
-        pump = RoundedRectangle(width=0.68, height=0.40, corner_radius=0.13,
-                                stroke_color=PURPLE, stroke_width=3,
-                                fill_color=PURPLE, fill_opacity=0.78)
-        pump.move_to(ZOOM + p(-0.49, 0.61))
-        blocker = RoundedRectangle(width=0.80, height=0.22, corner_radius=0.08,
-                                   stroke_width=0, fill_color=RED, fill_opacity=1)
-        blocker.move_to(pump.get_center())
-        self.play(FadeIn(pump), run_time=0.48)
-        stop = bottom("Ouabain blocks the sodium pump", RED)
-        self.play(FadeIn(blocker, shift=DOWN * 0.35), swap(uptake_name, stop, 0.75),
-                  run_time=0.75)
-        self.play(FadeOut(uptake), FadeOut(released), FadeOut(lactate_name),
-                  run_time=0.36)
-        self.at("their explanation")
-        sodium = flux(ZOOM + p(-1.47, 1.53), ZOOM + p(-0.34, 0.17), TEAL,
-                      period=2.4, count=3)
-        self.play(FadeOut(blocker), FadeOut(stop), run_time=0.38)
-        self.add(sodium)
-        sodium_name = label("Na⁺", 3.51, 1.71, TEAL)
-        self.play(FadeIn(sodium_name), run_time=0.44)
-        self.at("pumping it out")
-        outward = flux(ZOOM + p(-0.54, 0.57), ZOOM + p(0.68, 1.65),
-                       TEAL, count=2, period=1.6)
-        self.add(outward)
-        chain = bottom("Na⁺ in  →  pump uses ATP  →  glycolysis", GOLD)
-        self.play(FadeIn(chain), run_time=0.63)
-        self.at("they proposed")
-        self.play(FadeIn(neuron), FadeOut(glutamate_name), FadeOut(sodium_name),
-                  run_time=0.65)
-        lactate_to_neuron = flux(ZOOM + p(-0.49, -0.46), ZOOM + p(1.48, -0.47),
-                                 GREEN, period=1.6, count=4)
-        self.add(lactate_to_neuron)
-        self.play(FadeIn(label("Neuron", 3.50, -1.48)),
-                  FadeIn(label("Lactate", 3.96, 1.36, GREEN)),
-                  swap(chain, bottom("Proposed fuel for active neurons", GOLD), 0.8),
-                  run_time=0.80)
-        self.finish()
-
-
-def amyloid_world():
-    return body(), link(BRAIN), breathing_glow(BRAIN)
-
-
-def trial_chart():
-    plot = Plot(box=(0.0, 6.33, -1.65, 2.30), xr=(0, 3), yr=(0, 22),
-                yticks=[0, 10, 20], ylabel="Change in centiloids", size=28,
-                label_size=30, color=TEXT)
-    names = VGroup(label("Solanezumab", plot.pt(0.86, 0)[0], -2.10, BLUE, width=2.40),
-                   label("Placebo", plot.pt(2.14, 0)[0], -2.10, ORANGE, width=2.35))
-    time = label("Over 240 weeks", 3.15, -2.64, TEXT)
-    return plot, names, time
-
-
-def trial_bar(plot, x, value, color):
-    start = plot.pt(x, 0)
-    top = plot.pt(x, value)
-    bar = Rectangle(width=1.19, height=top[1] - start[1], stroke_color=color,
-                    stroke_width=2.5, fill_color=color, fill_opacity=0.85)
-    return bar.move_to((start + top) / 2)
-
-
-def trial_values(plot):
-    return VGroup(label(f"+{DRUG_CHANGE:.1f}", plot.pt(0.86, 0)[0], plot.pt(0.86, DRUG_CHANGE)[1] + 0.29, BLUE),
-                  label(f"+{PLACEBO_CHANGE:.1f}", plot.pt(2.14, 0)[0], plot.pt(2.14, PLACEBO_CHANGE)[1] + 0.29, ORANGE))
-
-
-class S11UnlockedAmyloid(SpokenScene):
-    def construct(self):
-        self.at("finally the")
-        anatomy, beam, glow_brain = amyloid_world()
-        self.add(anatomy, beam, glow_brain)
-        view = window()
-        self.play(FadeIn(view), run_time=0.53)
-        study = bottom("A4 study · 2023", GOLD)
-        self.play(FadeIn(study), run_time=0.47)
-        self.at("tracked amyloid")
-        plaques = VGroup(*[
-            outline([(-0.54, -0.01), (-0.37, 0.34), (-0.11, 0.29), (0.17, 0.48),
-                     (0.44, 0.28), (0.58, -0.05), (0.32, -0.31),
-                     (0.04, -0.26), (-0.25, -0.36), (-0.43, -0.24)],
-                    ZOOM + p(x, y), color=PURPLE, fill=0.57, width=3)
-            for x, y in [(-0.99, -0.43), (0.33, 0.47), (0.99, -0.86)]
+        busy_dots = VGroup(*[
+            Dot(radius=0.08, color=AMBER).move_to(tissue.busy_center + np.array([rng.uniform(-0.48, 0.45), rng.uniform(-0.38, 0.42), 0]))
+            for _ in range(7)
         ])
-        self.play(LaggedStart(*[FadeIn(patch) for patch in plaques], lag_ratio=0.40),
-                  run_time=0.96)
-        tracer = flux(ZOOM + p(-1.9, 0.51), ZOOM + p(1.19, -0.51),
-                      count=4, period=2.3)
-        self.add(tracer)
-        plaque = label("Amyloid plaques", 2.30, 2.12, PURPLE)
-        self.play(FadeIn(plaque), run_time=0.53)
-        self.at("for 240 weeks")
-        period = bottom("A4 study · 240 weeks", GOLD)
-        self.play(swap(study, period, 0.78))
-        self.at("got an antibody")
-        drug = label("Solanezumab", 1.39, -1.24, BLUE, width=2.35)
-        self.play(FadeIn(drug), run_time=0.58)
-        self.at("or placebo")
-        control = label("Placebo", 3.75, -1.24, ORANGE, width=1.48)
-        self.play(FadeIn(control, shift=UP * 0.18), run_time=0.54)
-        self.at("uses centalloids")
-        self.play(*[FadeOut(m) for m in [view, beam, plaques, tracer, plaque, drug, control, period]],
-                  run_time=0.40)
-        scale = Plot(box=(0.10, 6.18, -1.95, 2.08), xr=(0, 100), yr=(0, 1), color=TEXT)
-        track = Line(scale.pt(0, 0.53), scale.pt(100, 0.53), color=BLUE, stroke_width=28)
-        self.play(Create(track), run_time=0.75)
-        title = label("Amyloid PET · Centiloids", 3.02, 2.40, TEXT, width=5.65)
-        self.play(FadeIn(title), run_time=0.43)
-        self.at("0 is the average")
-        young = label("Plaque-free\nyoung adults\n(average)", 1.07, -0.73, TEXT, width=2.25)
-        left_value = label("0", 0.20, 0.83, BLUE, 35)
-        left_anchor = Line(scale.pt(0, 0.48), scale.pt(0, 0.58),
-                           color=TEXT, stroke_width=10)
-        self.play(FadeIn(young), FadeIn(left_value), GrowFromCenter(left_anchor),
-                  run_time=0.75)
-        self.at("100 is typical")
-        typical = label("Typical Alzheimer\ndementia\n(average)", 4.83, -0.73, TEXT, width=3.04)
-        right_value = label("100", 6.00, 0.83, BLUE, 35)
-        right_anchor = Line(scale.pt(100, 0.48), scale.pt(100, 0.58),
-                            color=TEXT, stroke_width=10)
-        self.play(FadeIn(typical), FadeIn(right_value), GrowFromCenter(right_anchor),
-                  run_time=0.75)
-        self.at("amyloid rose", lead=0.78)
-        plot, names, duration = trial_chart()
-        self.play(*[FadeOut(m) for m in [track, title, young, left_value, typical, right_value,
-                                         left_anchor, right_anchor]], run_time=0.32)
-        self.play(FadeIn(plot), FadeIn(names), FadeIn(duration), run_time=0.51)
-        a = trial_bar(plot, 0.86, DRUG_CHANGE, BLUE)
-        b = trial_bar(plot, 2.14, PLACEBO_CHANGE, ORANGE)
-        values = trial_values(plot)
-        self.at("11 .6 centalloids", lead=0.9)
-        self.play(Transform(a.copy().stretch(0, dim=1, about_edge=DOWN), a),
-                  FadeIn(values[0]), run_time=0.75)
-        self.at("19 .3 with placebo", lead=1.0)
-        self.play(Transform(b.copy().stretch(0, dim=1, about_edge=DOWN), b),
-                  FadeIn(values[1]), run_time=0.75)
+        quiet_dots = VGroup(*[
+            Dot(radius=0.08, color=AMBER).move_to(tissue.quiet_center + np.array([rng.uniform(-0.38, 0.35), rng.uniform(-0.30, 0.32), 0]))
+            for _ in range(2)
+        ])
+        self.add(extra_zoom)
+        self.play(
+            AnimationGroup(*z_anims, lag_ratio=0.22),
+            LaggedStartMap(FadeIn, busy_dots, lag_ratio=0.12),
+            LaggedStartMap(FadeIn, quiet_dots, lag_ratio=0.35),
+        )
+        self.play(AnimationGroup(*p_anims, lag_ratio=0.12))
         self.finish()
 
 
-class S12MathAndReturn(SpokenScene):
+# ------------------------------------------------------------------ S04: High school detector ring
+class S04HsRing(SpokenScene):
     def construct(self):
-        self.at("subtract 11")
-        anatomy, _, glow_brain = amyloid_world()
-        plot, names, duration = trial_chart()
-        bars = VGroup(trial_bar(plot, 0.86, DRUG_CHANGE, BLUE),
-                      trial_bar(plot, 2.14, PLACEBO_CHANGE, ORANGE))
-        values = trial_values(plot)
-        self.add(anatomy, glow_brain, plot, names, duration, bars, *values)
-        subtraction = label("(19.3 − 11.6)", -1.70, -3.26, TEXT, 34)
-        denominator = label("/ 19.3", 0.75, -3.26, TEXT, 34)
-        result = label(f"≈ {(PLACEBO_CHANGE - DRUG_CHANGE) / PLACEBO_CHANGE:.2f}",
-                       2.61, -3.26, YELLOW, 34)
-        self.play(FadeIn(subtraction), bars[0].animate.set_fill(opacity=0.35),
-                  run_time=1.18)
-        self.at("then divide by")
-        self.play(FadeIn(denominator), bars[1].animate.set_fill(opacity=1),
-                  run_time=1.17)
-        self.at("that equals about")
-        self.play(FadeIn(result), bars[0].animate.set_fill(opacity=0.85),
-                  bars[1].animate.set_fill(opacity=0.85), run_time=1.02)
-        self.at("40 slower buildup")
-        equation = VGroup(subtraction, denominator, result)
-        percent = (PLACEBO_CHANGE - DRUG_CHANGE) / PLACEBO_CHANGE
-        percent_text = bottom(f"≈{percent:.0%} slower amyloid buildup", YELLOW, size=35)
-        self.play(swap(equation, percent_text), bars[0].animate.set_fill(opacity=0.49),
-                  run_time=1.05)
-        self.at("yet a slower rising")
-        rule = bottom("Slower amyloid rise ≠ slower decline", GOLD, size=35)
-        self.play(swap(percent_text, rule, 0.81),
-                  bars[1].animate.set_fill(opacity=0.42), run_time=1.0)
-        self.at("decline in the person")
-        glow_brain.clear_updaters()
-        self.play(FadeOut(plot), FadeOut(names), FadeOut(duration), FadeOut(bars),
-                  *[FadeOut(value) for value in values],
-                  Transform(glow_brain, glow(CHEST)),
-                  run_time=1.42)
-        self.at("petmap's chemistry")
-        self.play(FadeIn(window()), FadeIn(link(CHEST)), run_time=0.50)
-        self.play(FadeIn(cell()), run_time=0.55)
-        self.play(swap(rule, bottom("PET maps living chemistry", GOLD), 0.81))
-        self.add(flux(ZOOM + p(-2.35, -0.26), ZOOM + p(0.86, -0.22), period=2.2),
-                 scope_tag(size=28, color=TEXT))
+        badge = level_badge(1)
+        center = np.array([0.45, -0.15, 0.0])
+        tissue = build_tissue(center=center, scale=0.88, show_purple=True, show_label=False, seed=7)
+        ring = build_detector_ring(center=center, radius=2.78, n_segs=24)
+        ring_lbl = T("detector ring (schematic)", size=24, color=TEXT).next_to(ring, DOWN, buff=0.18)
+
+        # Pre-collected AMBER tag dots inside busy cluster
+        tag_pts = [
+            tissue.busy_center + np.array([-0.22, 0.18, 0.0]),
+            tissue.busy_center + np.array([0.28, -0.20, 0.0]),
+            tissue.busy_center + np.array([0.06, 0.36, 0.0]),
+            tissue.busy_center + np.array([-0.30, -0.24, 0.0]),
+        ]
+        tag_dots = VGroup(*[Dot(p, radius=0.095, color=AMBER) for p in tag_pts])
+        quiet_tag = Dot(tissue.quiet_center + np.array([0.1, 0.08, 0.0]), radius=0.085, color=AMBER)
+
+        self.add(badge, tissue, tag_dots, quiet_tag)
+        self.play(Create(ring), FadeIn(ring_lbl), run_time=0.85)
+
+        def seg_index_for(angle):
+            a = angle % TAU
+            return int(np.floor(a / (TAU / 24))) % 24
+
+        def ring_hit(origin, angle):
+            # Ray-circle intersection from origin inside ring to radius
+            d = np.array([np.cos(angle), np.sin(angle), 0.0])
+            o = origin - center
+            b = float(np.dot(o, d))
+            c = float(np.dot(o, o) - (ring.radius - 0.16) ** 2)
+            t = -b + np.sqrt(max(b * b - c, 0.0))
+            return origin + t * d
+
+        # Event 1: detailed slow explanation
+        p0 = tag_pts[0]
+        ann_pt = p0 + np.array([0.68, -0.26, 0.0])
+
+        self.at("emits a positron")
+        pos = VGroup(
+            Dot(p0, radius=0.13, color=MAGENTA),
+            T("+", size=22, color=BG, weight=BOLD).scale(0.65).move_to(p0),
+        )
+        pos[1].layout_ok = True
+        pos_lbl = T("positron (+)", size=24, color=MAGENTA, weight=BOLD).move_to([center[0] + 4.10, center[1] + 1.48, 0])
+        pos_line = DashedLine(p0, ann_pt, color=MAGENTA, stroke_width=2.6, dash_length=0.08)
+        pos_line.layout_ok = True
+        pos_leader = always_redraw(
+            lambda: Line(
+                pos_lbl.get_left() + LEFT * 0.12,
+                pos.get_center() + np.array([0.16, 0.06, 0.0]),
+                color=MAGENTA, stroke_width=2.2,
+            )
+        )
+        pos_leader.layout_ok = True
+        self.play(FadeIn(pos), FadeIn(pos_lbl), FadeIn(pos_leader), run_time=0.35)
+        self.play(pos.animate.move_to(ann_pt), Create(pos_line), rate_func=linear, run_time=3.5)
+
+        self.at("meets an electron")
+        elec_start = ann_pt + np.array([0.62, -0.42, 0.0])
+        elec = VGroup(
+            Dot(elec_start, radius=0.13, color=WHITE),
+            T("−", size=22, color=BG, weight=BOLD).scale(0.65).move_to(elec_start),
+        )
+        elec[1].layout_ok = True
+        pos_leader.clear_updaters()
+        self.play(FadeOut(pos_lbl), FadeOut(pos_leader), FadeIn(elec), run_time=0.3)
+        self.play(elec.animate.move_to(ann_pt), run_time=0.95)
+        flash = Circle(radius=0.28, color=WHITE, stroke_width=0, fill_opacity=0.95).move_to(ann_pt)
+        self.play(FadeOut(pos), FadeOut(elec), FadeOut(pos_line), FadeIn(flash), run_time=0.2)
+        self.play(flash.animate.scale(2.0).set_fill(opacity=0.0), run_time=0.35)
+        self.remove(flash)
+
+        # Two nearly opposite gamma rays (e.g. 28 deg and 206 deg)
+        ang1, ang2 = 0.48, 0.48 + PI - 0.06
+        h1, h2 = ring_hit(ann_pt, ang1), ring_hit(ann_pt, ang2)
+        s1, s2 = seg_index_for(np.arctan2(h1[1] - center[1], h1[0] - center[0])), seg_index_for(np.arctan2(h2[1] - center[1], h2[0] - center[0]))
+
+        self.at("two nearly opposite")
+        arr1 = Arrow(ann_pt, h1, buff=0.02, color=CYAN, stroke_width=4.8, max_tip_length_to_length_ratio=0.08)
+        arr2 = Arrow(ann_pt, h2, buff=0.02, color=CYAN, stroke_width=4.8, max_tip_length_to_length_ratio=0.08)
+        gamma_lbl = T("gamma rays", size=24, color=CYAN, weight=BOLD).move_to([center[0] + 4.05, center[1] + 0.95, 0])
+        self.play(Create(arr1), Create(arr2), FadeIn(gamma_lbl), run_time=0.85)
+
+        self.at("catches both at once")
+        self.play(
+            ring[s1].animate.set_fill(WHITE, opacity=1.0),
+            ring[s2].animate.set_fill(WHITE, opacity=1.0),
+            run_time=0.25,
+        )
+        line1 = DashedLine(h1, h2, color=CYAN, stroke_width=3.2, dash_length=0.14)
+        line1.layout_ok = True
+        pair_lbl = T("paired hits", size=24, color=CYAN).move_to([center[0] - 3.98, center[1] - 0.52, 0])
+        self.play(
+            FadeOut(arr1), FadeOut(arr2), FadeOut(gamma_lbl),
+            Create(line1), FadeIn(pair_lbl),
+            ring[s1].animate.set_fill(STEEL_GRAY, opacity=0.82),
+            ring[s2].animate.set_fill(STEEL_GRAY, opacity=0.82),
+            run_time=0.55,
+        )
+
+        # Three more decay events firing sequentially from different spots inside TEAL cluster
+        self.at("lies near the line")
+        more_events = [
+            (tag_pts[1] + np.array([-0.15, 0.22, 0]), 1.65, 1.65 + PI + 0.05),
+            (tag_pts[2] + np.array([0.18, -0.14, 0]), 2.38, 2.38 + PI - 0.05),
+            (tag_pts[3] + np.array([0.12, 0.16, 0]), 0.98, 0.98 + PI + 0.04),
+        ]
+        for pt, a1, a2 in more_events:
+            p1, p2 = ring_hit(pt, a1), ring_hit(pt, a2)
+            i1 = seg_index_for(np.arctan2(p1[1] - center[1], p1[0] - center[0]))
+            i2 = seg_index_for(np.arctan2(p2[1] - center[1], p2[0] - center[0]))
+            ln = DashedLine(p1, p2, color=CYAN, stroke_width=2.5, dash_length=0.14).set_opacity(0.85)
+            ln.layout_ok = True
+            self.play(
+                ring[i1].animate.set_fill(WHITE, opacity=1.0),
+                ring[i2].animate.set_fill(WHITE, opacity=1.0),
+                Create(ln),
+                run_time=0.35,
+            )
+            self.play(
+                ring[i1].animate.set_fill(STEEL_GRAY, opacity=0.82),
+                ring[i2].animate.set_fill(STEEL_GRAY, opacity=0.82),
+                run_time=0.22,
+            )
         self.finish()
 
 
-class S13End(EndCard):
-    LINE = "PET maps living chemistry with radioactive tracers, not clinical benefit."
+# ------------------------------------------------------------------ S05: High school uses
+def _scan_tile(center, label_text, kind):
+    c0 = np.array(center, dtype=float)
+    box = RoundedRectangle(corner_radius=0.16, width=1.95, height=1.75,
+                           stroke_color=STEEL_GRAY, stroke_width=2.8, fill_color="#0F151D", fill_opacity=0.96).move_to(c0)
+    if kind == "oncologist":
+        art = VGroup(
+            Circle(radius=0.42, color=AMBER, stroke_width=0, fill_opacity=0.28).move_to(c0 + np.array([0.2, 0.14, 0])),
+            Circle(radius=0.24, color=AMBER, stroke_width=0, fill_opacity=0.88).move_to(c0 + np.array([0.2, 0.14, 0])),
+        )
+    elif kind == "neurologist":
+        art = VGroup(
+            Ellipse(width=1.25, height=0.92, color=STEEL_GRAY, stroke_width=2.2).move_to(c0),
+            Ellipse(width=0.92, height=0.64, color=AMBER, stroke_width=2.4, fill_opacity=0.20).move_to(c0),
+            Ellipse(width=0.52, height=0.36, color=AMBER, stroke_width=2.6, fill_opacity=0.55).move_to(c0 + RIGHT * 0.1),
+        )
+    else:
+        pill = RoundedRectangle(corner_radius=0.16, width=0.62, height=0.30,
+                                stroke_color=TEXT, stroke_width=2.0, fill_color=STEEL_GRAY, fill_opacity=0.8).move_to(c0 + DOWN * 0.42)
+        target = Circle(radius=0.28, color=AMBER, stroke_width=0, fill_opacity=0.42).move_to(c0 + UP * 0.22)
+        art = VGroup(target, pill)
+    lbl = T(label_text, size=24, color=TEXT, weight=BOLD).next_to(box, DOWN, buff=0.16)
+    g = VGroup(box, art, lbl)
+    g.box = box
+    return g
+
+
+class S05HsUses(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        center = np.array([-3.35, -0.35, 0.0])
+        tissue = build_tissue(center=center, scale=0.64, show_purple=True, show_label=False, seed=7)
+        ring = build_detector_ring(center=center, radius=2.05, n_segs=20)
+        scope = T("schematic", size=24, color=GREY).move_to([2.4, -2.15, 0])
+
+        t1 = _scan_tile([0.4, 0.05, 0], "oncologist", "oncologist")
+        t2 = _scan_tile([2.75, 0.05, 0], "neurologist", "neurologist")
+        t3 = _scan_tile([5.1, 0.05, 0], "pharmacologist", "pharmacologist")
+
+        self.add(badge, tissue, ring, scope)
+
+        self.at("oncologists")
+        self.play(FadeIn(t1, scale=0.85), run_time=0.4)
+        self.play(t1.animate.scale(1.06), rate_func=there_and_back, run_time=0.35)
+
+        self.at("neurologists")
+        self.play(FadeIn(t2, scale=0.85), run_time=0.4)
+        self.play(t2.animate.scale(1.06), rate_func=there_and_back, run_time=0.35)
+
+        self.at("pharmacologists")
+        self.play(FadeIn(t3, scale=0.85), run_time=0.4)
+        self.play(t3.animate.scale(1.06), rate_func=there_and_back, run_time=0.35)
+
+        self.wait(0.8)
+        self.play(FadeOut(t1), FadeOut(t2), FadeOut(t3), run_time=0.4)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S06: College readout
+class S06ColReadout(SpokenScene):
+    def construct(self):
+        badge = level_badge(1)
+        t_center = np.array([-3.35, -0.35, 0.0])
+        tissue = build_tissue(center=t_center, scale=0.68, show_purple=True, show_label=False, seed=7)
+        ring = build_detector_ring(center=t_center, radius=2.12, n_segs=20)
+
+        # Quick dashed CYAN lines across tissue inside ring
+        lines = VGroup(
+            DashedLine(t_center + np.array([-1.8, -0.8, 0]), t_center + np.array([1.85, 0.72, 0]), color=CYAN, stroke_width=2.3),
+            DashedLine(t_center + np.array([-0.5, 1.9, 0]), t_center + np.array([1.2, -1.6, 0]), color=CYAN, stroke_width=2.3),
+            DashedLine(t_center + np.array([1.5, 1.35, 0]), t_center + np.array([-1.2, -1.5, 0]), color=CYAN, stroke_width=2.3),
+        )
+        for ln in lines:
+            ln.layout_ok = True
+
+        map_p = build_map_panel(center=(1.15, 0.0, 0), width=2.95, height=2.65,
+                                title="estimated tracer map (schematic)", spot_opacity=0.0, bg_opacity=0.0)
+        spot_ring = Circle(radius=0.54, color=TEAL, stroke_width=3.2).move_to(map_p.spot_center)
+        spot_lbl = T("spot", size=24, color=TEAL, weight=BOLD).move_to([map_p.spot_center[0], map_p.frame.get_top()[1] + 0.24, 0])
+        bg_ring = RoundedRectangle(corner_radius=0.14, width=0.88, height=0.76, color=PURPLE, stroke_width=3.2).move_to(map_p.bg_center)
+        bg_lbl = T("background", size=22, color=PURPLE, weight=BOLD).move_to([map_p.bg_center[0] + 0.14, map_p.bg_ring_y if hasattr(map_p, "bg_ring_y") else map_p.bg_center[1] - 0.56, 0])
+
+        # Plain dim-to-bright AMBER color bar (no numbers)
+        bar_h = 2.35
+        bar_slices = VGroup()
+        n_sl = 16
+        for i in range(n_sl):
+            frac = (i + 1) / n_sl
+            r = Rectangle(width=0.34, height=bar_h / n_sl, stroke_width=0, fill_color=AMBER, fill_opacity=0.08 + 0.90 * frac)
+            bar_slices.add(r)
+        bar_slices.arrange(UP, buff=0).move_to([3.55, 0.0, 0])
+        bar_border = SurroundingRectangle(bar_slices, color=STEEL_GRAY, stroke_width=2.0, buff=0.0)
+        hi_lbl = T("more", size=22, color=TEXT).next_to(bar_border, UP, buff=0.1)
+        lo_lbl = T("less", size=22, color=TEXT).next_to(bar_border, DOWN, buff=0.1)
+        cbar = VGroup(bar_slices, bar_border, hi_lbl, lo_lbl)
+
+        self.add(badge, tissue, ring)
+
+        self.at("a computer combines")
+        hop_badge(self, badge, 2, run_time=0.6)
+        self.play(Create(lines), run_time=0.6)
+
+        self.at("estimate where tracer")
+        self.play(
+            FadeOut(lines),
+            FadeIn(map_p.frame), FadeIn(map_p.label),
+            run_time=0.45,
+        )
+        self.add(map_p.bg_patch, map_p.spot_outer, map_p.spot_inner)
+        self.play(
+            map_p.spot_outer.animate.set_fill(opacity=0.30),
+            map_p.spot_inner.animate.set_fill(opacity=0.72),
+            map_p.bg_patch.animate.set_fill(opacity=0.22),
+            Create(spot_ring), FadeIn(spot_lbl),
+            Create(bg_ring), FadeIn(bg_lbl),
+            run_time=0.9,
+        )
+
+        self.at("brighter color")
+        self.play(FadeIn(cbar), run_time=0.55)
+
+        self.at("a larger dose")
+        dose_arr = Arrow([4.55, -0.75, 0], [4.55, 0.85, 0], color=AMBER, stroke_width=5.5, buff=0)
+        dose_lbl = T("dose", size=24, color=AMBER, weight=BOLD).next_to(dose_arr, RIGHT, buff=0.14)
+        eq_note = T("schematic: equal scaling", size=24, color=TEXT).move_to([1.15, 2.28, 0])
+        self.play(GrowArrow(dose_arr), FadeIn(dose_lbl), FadeIn(eq_note), run_time=0.55)
+        self.play(
+            map_p.spot_inner.animate.set_fill(opacity=0.98),
+            map_p.spot_outer.animate.set_fill(opacity=0.52),
+            map_p.bg_patch.animate.set_fill(opacity=0.46),
+            run_time=1.0,
+        )
+
+        self.at("divide spot signal")
+        # Clear dose illustration before showing the formula
+        self.play(FadeOut(dose_arr), FadeOut(dose_lbl), FadeOut(eq_note), FadeOut(cbar), run_time=0.4)
+        num_t = T("spot signal", size=26, color=TEAL, weight=BOLD)
+        den_t = T("background signal", size=26, color=PURPLE, weight=BOLD)
+        frac_line = Line(LEFT * 1.48, RIGHT * 1.48, color=TEXT, stroke_width=3.5)
+        formula = VGroup(num_t, frac_line, den_t).arrange(DOWN, buff=0.16).move_to([4.72, 0.05, 0])
+        self.play(FadeIn(num_t), Create(frac_line), FadeIn(den_t), run_time=0.75)
+
+        self.at("scales both equally")
+        self.play(formula.animate.scale(1.06), rate_func=there_and_back, run_time=0.4)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S07–S09: shared bars helper
+def build_predict_bars(values=(60, 20, 120, 40), visible=True):
+    """Four computed bars on one shared linear axis (0..135 -> height 0..3.6).
+    Returns dict-like VGroup with .axis, .bars, .vals, .names, .h1, .h2, .scope.
+    """
+    y0 = -1.65
+    max_val = 135.0
+    max_h = 3.55
+    scale_y = max_h / max_val
+    axis = Line([-5.15, y0, 0], [5.15, y0, 0], color=STEEL_GRAY, stroke_width=3.2)
+
+    xs = [-3.35, -1.65, 1.65, 3.35]
+    colors = [TEAL, PURPLE, TEAL, PURPLE]
+    names = ["spot", "background", "spot", "background"]
+
+    bars = VGroup()
+    vals = VGroup()
+    n_labels = VGroup()
+    for x, v, col, nm in zip(xs, values, colors, names):
+        h = max(v * scale_y, 0.02) if visible else 0.02
+        b = Rectangle(width=1.15, height=h, stroke_color=col, stroke_width=2.5,
+                      fill_color=col, fill_opacity=0.85)
+        b.move_to([x, y0 + h / 2, 0])
+        vt = M(f"{v}", size=30, color=TEXT).move_to([x, y0 + h + 0.30, 0])
+        nt = T(nm, size=24, color=col, weight=BOLD).move_to([x, y0 - 0.36, 0])
+        bars.add(b)
+        vals.add(vt)
+        n_labels.add(nt)
+
+    h1 = T("Scan 1", size=34, color=TEXT, weight=BOLD).move_to([-2.5, 2.38, 0])
+    h2 = T("Scan 2", size=34, color=TEXT, weight=BOLD).move_to([2.5, 2.38, 0])
+    scope = scope_tag("schematic")
+
+    g = VGroup(axis, h1, h2, n_labels, scope)
+    if visible:
+        g.add(bars, vals)
+    g.axis = axis
+    g.bars = bars
+    g.vals = vals
+    g.n_labels = n_labels
+    g.h1, g.h2 = h1, h2
+    g.scope = scope
+    g.xs = xs
+    g.y0 = y0
+    g.scale_y = scale_y
+    return g
+
+
+# ------------------------------------------------------------------ S07: College predict
+class S07ColPredict(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        B = build_predict_bars(values=(60, 20, 120, 40), visible=False)
+
+        self.add(badge, B.axis, B.scope)
+
+        def grow_bar(idx, target_v, run_time=0.8):
+            tr = ValueTracker(0.0)
+            x = B.xs[idx]
+            col = TEAL if idx in (0, 2) else PURPLE
+            bar = always_redraw(lambda: Rectangle(
+                width=1.15, height=max(tr.get_value() * B.scale_y, 0.02),
+                stroke_color=col, stroke_width=2.5, fill_color=col, fill_opacity=0.85,
+            ).move_to([x, B.y0 + max(tr.get_value() * B.scale_y, 0.02) / 2, 0]))
+            num = always_redraw(lambda: M(f"{tr.get_value():.0f}", size=30, color=TEXT).move_to(
+                [x, B.y0 + max(tr.get_value() * B.scale_y, 0.02) + 0.30, 0]
+            ))
+            self.add(bar, num, B.n_labels[idx])
+            self.play(tr.animate.set_value(target_v), run_time=run_time, rate_func=smooth)
+            return bar, num
+
+        self.at("scan 1")
+        self.play(FadeIn(B.h1), run_time=0.3)
+
+        self.at("60 signal")
+        grow_bar(0, 60, run_time=0.75)
+
+        self.at("20 in background")
+        grow_bar(1, 20, run_time=0.6)
+
+        self.at("scan 2")
+        self.play(FadeIn(B.h2), run_time=0.3)
+
+        self.at("120")
+        grow_bar(2, 120, run_time=0.8)
+
+        self.at("40")
+        grow_bar(3, 40, run_time=0.6)
+
+        self.at("did the spot")
+        q = question_card("More signal relative to background?", y=-2.95, color=GOLD, size=30)
+        self.play(FadeIn(q, shift=UP * 0.12), run_time=0.45)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S08: PredictPause
+class S08Pause(PredictPause):
+    QUESTION = "More signal relative to background?"
+    CARD = {"y": -2.95, "size": 30}
+    RING_AT = (5.85, -2.05, 0)
+    SECONDS = 4.5
+
+    def backdrop(self):
+        return VGroup(level_badge(2), build_predict_bars(values=(60, 20, 120, 40), visible=True))
+
+
+# ------------------------------------------------------------------ S09: College answer
+class S09ColAnswer(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        B = build_predict_bars(values=(60, 20, 120, 40), visible=True)
+        q_old = question_card("More signal relative to background?", y=-2.95, color=GOLD, size=30)
+        q_new = T("No", size=44, color=GOLD, weight=BOLD).move_to([-0.5, -2.95, 0])
+
+        self.add(badge, B, q_old)
+        # audio/words.json transcribed "No." as "Now," at 0.0 s — flip immediately on scene start
+        self.play(swap(q_old, q_new, run_time=0.55))
+
+        e1_60 = M("60", size=34, color=TEAL, weight=BOLD)
+        e1_sl = M("/", size=34, color=TEXT)
+        e1_20 = M("20", size=34, color=PURPLE, weight=BOLD)
+        e1_eq = M("= 3", size=34, color=TEXT)
+        eq1 = VGroup(e1_60, e1_sl, e1_20, e1_eq).arrange(RIGHT, buff=0.18).move_to([-2.5, 0.15, 0])
+
+        e2_120 = M("120", size=34, color=TEAL, weight=BOLD)
+        e2_sl = M("/", size=34, color=TEXT)
+        e2_40 = M("40", size=34, color=PURPLE, weight=BOLD)
+        e2_eq = M("= 3", size=34, color=TEXT)
+        eq2 = VGroup(e2_120, e2_sl, e2_40, e2_eq).arrange(RIGHT, buff=0.18).move_to([2.5, 0.15, 0])
+
+        self.at("60 divided by 20")
+        self.play(
+            FadeOut(B.axis), FadeOut(B.n_labels),
+            ReplacementTransform(VGroup(B.bars[0], B.bars[1], B.vals[0], B.vals[1]), eq1),
+            run_time=0.75,
+        )
+
+        self.at("120 divided by 40")
+        self.play(
+            ReplacementTransform(VGroup(B.bars[2], B.bars[3], B.vals[2], B.vals[3]), eq2),
+            run_time=0.75,
+        )
+
+        self.at("a larger dose")
+        # Two separate "×2?" curved arrows linking 60 -> 120 (above) and 20 -> 40 (below)
+        arc_top = CurvedArrow(
+            e1_60.get_top() + UP * 0.12,
+            e2_120.get_top() + UP * 0.12,
+            angle=-0.42, color=AMBER, stroke_width=3.2,
+        )
+        x2_top = M("×2?", size=28, color=AMBER).next_to(arc_top, UP, buff=0.10)
+        arc_bot = CurvedArrow(
+            e1_20.get_bottom() + DOWN * 0.12,
+            e2_40.get_bottom() + DOWN * 0.12,
+            angle=0.42, color=AMBER, stroke_width=3.2,
+        )
+        x2_bot = M("×2?", size=28, color=AMBER).next_to(arc_bot, DOWN, buff=0.10)
+        self.play(Create(arc_top), FadeIn(x2_top), Create(arc_bot), FadeIn(x2_bot), run_time=0.75)
+
+        self.at("three times its background")
+        same_lbl = T("Same relative signal", size=32, color=TEAL, weight=BOLD).move_to([0.0, -1.72, 0])
+        self.play(FadeIn(same_lbl, shift=UP * 0.1), run_time=0.5)
+
+        self.at("absolute activity remains")
+        unc_lbl = T("Absolute activity uncertain", size=30, color=TEXT).move_to([0.0, -2.28, 0])
+        self.play(FadeIn(unc_lbl, shift=UP * 0.1), run_time=0.5)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S10: Graduate controls
+class S10GradControls(SpokenScene):
+    def construct(self):
+        badge = level_badge(2)
+        map_main = build_map_panel(center=(-2.3, -0.25, 0), width=3.1, height=2.65,
+                                   title="FDG map (schematic)", spot_opacity=0.92, bg_opacity=0.18)
+        self.add(badge, map_main)
+
+        self.at("bright fdg spots")
+        hop_badge(self, badge, 3, run_time=0.6)
+
+        self.at("inflamed tissue")
+        map_inf = build_map_panel(center=(2.45, -0.25, 0), width=3.1, height=2.65,
+                                  title="inflamed tissue (schematic)", spot_opacity=0.0, bg_opacity=0.18)
+        self.play(FadeIn(map_inf.frame), FadeIn(map_inf.label), run_time=0.35)
+        self.add(map_inf.bg_patch, map_inf.spot_outer, map_inf.spot_inner)
+        self.play(
+            map_inf.spot_outer.animate.set_fill(opacity=0.32),
+            map_inf.spot_inner.animate.set_fill(opacity=0.88),
+            run_time=0.75,
+        )
+
+        self.at("other tracers bind")
+        self.play(FadeOut(map_main), FadeOut(map_inf), run_time=0.4)
+
+        # Split receptor view: left unblocked, right blocked
+        div = DashedLine([0.0, 2.05, 0], [0.0, -3.2, 0], color=STEEL_GRAY, stroke_width=2.0)
+        head_u = T("unblocked", size=30, color=TEXT, weight=BOLD).move_to([-3.25, 1.54, 0])
+        head_b = T("blocked", size=30, color=TEXT, weight=BOLD).move_to([3.25, 1.54, 0])
+
+        # Membranes with 2 cup-shaped receptor sites each
+        mem_u = Line([-5.55, 0.05, 0], [-0.95, 0.05, 0], color=STEEL_GRAY, stroke_width=6)
+        cups_u = VGroup(build_cup([-4.05, 0.05, 0]), build_cup([-2.45, 0.05, 0]))
+        mem_b = Line([0.95, 0.05, 0], [5.55, 0.05, 0], color=STEEL_GRAY, stroke_width=6)
+        cups_b = VGroup(build_cup([2.45, 0.05, 0]), build_cup([4.05, 0.05, 0]))
+
+        # Matching small signal indicators below each side
+        tile_u = RoundedRectangle(corner_radius=0.14, width=1.45, height=0.82,
+                                  stroke_color=STEEL_GRAY, stroke_width=2.2, fill_color="#0D1218", fill_opacity=0.95).move_to([-3.25, -1.05, 0])
+        sig_u = Circle(radius=0.28, color=AMBER, stroke_width=0, fill_opacity=0.9).move_to(tile_u)
+        tile_b = RoundedRectangle(corner_radius=0.14, width=1.45, height=0.82,
+                                  stroke_color=STEEL_GRAY, stroke_width=2.2, fill_color="#0D1218", fill_opacity=0.95).move_to([3.25, -1.05, 0])
+        sig_b = Circle(radius=0.28, color=AMBER, stroke_width=0, fill_opacity=0.9).move_to(tile_b)
+
+        self.play(
+            Create(div), FadeIn(head_u), FadeIn(mem_u), FadeIn(cups_u), FadeIn(tile_u),
+            run_time=0.55,
+        )
+        # Unblocked tracers settle into cups
+        t_u1 = tracer_token(radius=0.16).move_to([-4.05, 0.98, 0])
+        t_u2 = tracer_token(radius=0.16).move_to([-2.45, 0.98, 0])
+        self.play(FadeIn(t_u1), FadeIn(t_u2), run_time=0.25)
+        self.play(
+            t_u1.animate.move_to([-4.05, 0.25, 0]),
+            t_u2.animate.move_to([-2.45, 0.25, 0]),
+            FadeIn(sig_u),
+            run_time=0.8,
+        )
+
+        self.at("a blocking control")
+        self.play(FadeIn(head_b), FadeIn(mem_b), FadeIn(cups_b), FadeIn(tile_b), run_time=0.45)
+        untag1 = glucose_token(radius=0.16).move_to([2.45, 0.98, 0])
+        untag2 = glucose_token(radius=0.16).move_to([4.05, 0.98, 0])
+        self.play(FadeIn(untag1), FadeIn(untag2), run_time=0.25)
+        self.play(
+            untag1.animate.move_to([2.45, 0.25, 0]),
+            untag2.animate.move_to([4.05, 0.25, 0]),
+            run_time=0.75,
+        )
+
+        self.at("specific signal should drop")
+        t_b1 = tracer_token(radius=0.16).move_to([2.45, 1.02, 0])
+        t_b2 = tracer_token(radius=0.16).move_to([4.05, 1.02, 0])
+        drop_lbl = T("expected: signal drops", size=24, color=TEXT).next_to(tile_b, DOWN, buff=0.16)
+        self.add(sig_b)
+        sig_b.set_fill(opacity=0.22)
+        self.play(FadeIn(t_b1), FadeIn(t_b2), run_time=0.2)
+        self.play(
+            t_b1.animate.move_to([1.75, 0.92, 0]),
+            t_b2.animate.move_to([4.75, 0.92, 0]),
+            FadeIn(drop_lbl),
+            run_time=0.75,
+        )
+
+        self.at("incomplete blocking")
+        # Align directly under the right cup (t_b2 at x = 4.05) with generous gap from left label
+        inc_lbl = T("incomplete\nblocking", size=24, color=AMBER).move_to([4.45, -2.18, 0])
+        self.play(
+            FadeOut(drop_lbl),
+            untag2.animate.shift(UP * 0.85 + RIGHT * 0.55).set_opacity(0.35),
+            t_b2.animate.move_to([4.05, 0.25, 0]),
+            sig_b.animate.set_fill(opacity=0.55),
+            FadeIn(inc_lbl),
+            run_time=0.65,
+        )
+
+        self.at("other binding")
+        # Align directly under the membrane-stuck tracer (t_b1 at x = 1.35)
+        oth_lbl = T("other\nbinding", size=24, color=AMBER).move_to([1.65, -2.18, 0])
+        warn_lbl = T("Check blocking and binding", size=28, color=WARN_RED, weight=BOLD).move_to([0.0, -3.05, 0])
+        self.play(
+            t_b1.animate.move_to([1.35, 0.24, 0]),
+            FadeIn(oth_lbl),
+            FadeIn(warn_lbl),
+            run_time=0.65,
+        )
+        self.finish()
+
+
+# ------------------------------------------------------------------ S11: Graduate limits
+class S11GradLimits(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tissue = build_tissue(center=(-2.65, -0.25, 0.0), scale=0.84, show_purple=True, show_label=False, seed=7)
+        map_p = build_map_panel(center=(2.65, -0.25, 0), width=3.1, height=2.65,
+                                title="signal map (schematic)", spot_opacity=0.0, bg_opacity=0.14)
+        self.add(badge, tissue, map_p.frame, map_p.label, map_p.bg_patch, map_p.spot_outer, map_p.spot_inner)
+
+        self.at("may miss tissue")
+        rest_lbl = T("at rest", size=26, color=TEXT).move_to([2.65, 1.48, 0])
+        self.play(
+            map_p.spot_inner.animate.set_fill(opacity=0.14),
+            map_p.spot_outer.animate.set_fill(opacity=0.08),
+            FadeIn(rest_lbl),
+            run_time=0.65,
+        )
+
+        self.at("become detectable")
+        act_lbl = T("active", size=26, color=AMBER, weight=BOLD).move_to([2.65, 1.48, 0])
+        neq_lbl = T("Dim signal ≠ absent tissue", size=30, color=TEXT, weight=BOLD).move_to([0.0, -2.55, 0])
+        self.play(
+            swap(rest_lbl, act_lbl, run_time=0.45),
+            map_p.spot_inner.animate.set_fill(opacity=0.92),
+            map_p.spot_outer.animate.set_fill(opacity=0.35),
+            FadeIn(neq_lbl),
+            run_time=0.95,
+        )
+
+        self.at("pet measures a chemical")
+        # Clear activation illustration, leave single chemical signal tile
+        chem_tile = build_map_panel(center=(-2.25, -0.15, 0), width=2.8, height=2.45,
+                                    title="chemical signal", spot_opacity=0.88, bg_opacity=0.16)
+        self.play(
+            FadeOut(tissue), FadeOut(map_p), FadeOut(act_lbl), FadeOut(neq_lbl),
+            FadeIn(chem_tile),
+            run_time=0.75,
+        )
+
+        self.at("cannot establish")
+        hb_lbl = T("Health benefit?", size=34, color=TEXT, weight=BOLD).move_to([2.55, 0.25, 0])
+        q_chip = chip("?", color=GOLD, size=42, pad=0.22, fill_opacity=0.20).next_to(hb_lbl, LEFT, buff=0.32)
+        sub_lbl = T("Needs other evidence", size=28, color=GOLD).next_to(hb_lbl, DOWN, buff=0.35)
+        self.play(FadeIn(q_chip, scale=0.75), FadeIn(hb_lbl), FadeIn(sub_lbl), run_time=0.65)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S12: Graduate enabled
+def _enabled_tile(center, label_text, kind):
+    c0 = np.array(center, dtype=float)
+    box = RoundedRectangle(corner_radius=0.16, width=2.05, height=1.82,
+                           stroke_color=STEEL_GRAY, stroke_width=2.8, fill_color="#0F151D", fill_opacity=0.96).move_to(c0)
+    if kind == "petct":
+        grid = VGroup(*[
+            Line(c0 + np.array([x, -0.58, 0]), c0 + np.array([x, 0.58, 0]), color=STEEL_GRAY, stroke_width=1.4).set_opacity(0.55)
+            for x in (-0.42, 0.0, 0.42)
+        ] + [
+            Line(c0 + np.array([-0.62, y, 0]), c0 + np.array([0.62, y, 0]), color=STEEL_GRAY, stroke_width=1.4).set_opacity(0.55)
+            for y in (-0.36, 0.0, 0.36)
+        ])
+        ring = Circle(radius=0.62, color=STEEL_GRAY, stroke_width=5.0).move_to(c0)
+        spot = Circle(radius=0.24, color=AMBER, stroke_width=0, fill_opacity=0.82).move_to(c0 + np.array([0.16, 0.14, 0]))
+        art = VGroup(grid, spot, ring)
+    elif kind == "brownfat":
+        tile = RoundedRectangle(corner_radius=0.10, width=0.72, height=0.85,
+                                stroke_color=STEEL_GRAY, stroke_width=2.0, fill_color="#0A0E14", fill_opacity=1.0).move_to(c0 + LEFT * 0.42)
+        spot = Circle(radius=0.20, color=AMBER, stroke_width=0, fill_opacity=0.86).move_to(tile)
+        cells = VGroup(
+            Circle(radius=0.18, color=STEEL_GRAY, stroke_width=2.2).move_to(c0 + np.array([0.38, 0.22, 0])),
+            Circle(radius=0.17, color=STEEL_GRAY, stroke_width=2.2).move_to(c0 + np.array([0.52, -0.18, 0])),
+            Circle(radius=0.16, color=STEEL_GRAY, stroke_width=2.2).move_to(c0 + np.array([0.18, -0.22, 0])),
+        )
+        art = VGroup(tile, spot, cells)
+    else:
+        tile = RoundedRectangle(corner_radius=0.10, width=0.72, height=0.85,
+                                stroke_color=STEEL_GRAY, stroke_width=2.0, fill_color="#0A0E14", fill_opacity=1.0).move_to(c0 + LEFT * 0.42)
+        spot = Circle(radius=0.20, color=AMBER, stroke_width=0, fill_opacity=0.82).move_to(tile)
+        plaques = VGroup(
+            Dot(c0 + np.array([0.28, 0.24, 0]), radius=0.12, color=STEEL_GRAY),
+            Dot(c0 + np.array([0.55, 0.02, 0]), radius=0.14, color=STEEL_GRAY),
+            Dot(c0 + np.array([0.28, -0.28, 0]), radius=0.11, color=STEEL_GRAY),
+        )
+        art = VGroup(tile, spot, plaques)
+    lbl = T(label_text, size=22, color=TEXT, weight=BOLD).next_to(box, DOWN, buff=0.16)
+    return VGroup(box, art, lbl)
+
+
+class S12GradEnabled(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        center = np.array([-3.55, -0.35, 0.0])
+        tissue = build_tissue(center=center, scale=0.60, show_purple=True, show_label=False, seed=7)
+        ring = build_detector_ring(center=center, radius=1.95, n_segs=20)
+        scope = T("schematic", size=24, color=GREY).move_to([2.6, -2.15, 0])
+
+        t1 = _enabled_tile([0.22, 0.05, 0], "PET-CT scans", "petct")
+        t2 = _enabled_tile([2.72, 0.05, 0], "active brown fat", "brownfat")
+        t3 = _enabled_tile([5.22, 0.05, 0], "amyloid plaques", "plaques")
+
+        self.add(badge, tissue, ring, scope)
+
+        self.at("hybrid")
+        self.play(FadeIn(t1, scale=0.85), run_time=0.45)
+
+        self.at("active brown fat")
+        self.play(FadeIn(t2, scale=0.85), run_time=0.45)
+
+        self.at("amyloid plaques")
+        self.play(FadeIn(t3, scale=0.85), run_time=0.45)
+
+        self.wait(0.6)
+        self.play(FadeOut(t1), FadeOut(t2), FadeOut(t3), run_time=0.4)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S13: Close
+class S13Close(SpokenScene):
+    def construct(self):
+        lad = HopLadder(
+            [dict(level=lv) for lv in LEVEL_NAMES],
+            here=3,
+            x=-5.75,
+            y_bottom=-2.45,
+            spacing=1.32,
+            text_w=5.0,
+            hex_h=0.68,
+            level_size=22,
+            title_size=24,
+            note_size=22,
+        )
+        t_center = np.array([1.75, 0.25, 0.0])
+        tissue = build_tissue(center=t_center, scale=0.48, show_purple=True, show_label=False, seed=7)
+        ring = build_detector_ring(center=t_center, radius=1.52, n_segs=20)
+        parts = make_drifting_particles(
+            tissue.busy_center, n=10, spread_x=0.38, spread_y=0.30, color=AMBER, radius=0.05, seed=41, speed=0.20
+        )
+        map_p = build_map_panel(center=(4.95, 0.25, 0), width=2.15, height=1.88,
+                                title="map (schematic)", spot_opacity=0.85, bg_opacity=0.18)
+
+        # Start with mini badge visually expanding into full HopLadder
+        mini = level_badge(3)
+        self.add(mini, tissue, ring, parts, map_p)
+        self.play(ReplacementTransform(mini, lad), run_time=0.55)
+
+        self.at("pet")
+        self.play(FadeIn(lad.fill(0, "Follow a radioactive tag")), run_time=0.4)
+
+        self.at("radioactive")
+        self.play(FadeIn(lad.fill(1, "Paired rays build a map")), run_time=0.4)
+
+        self.at("from")
+        self.play(FadeIn(lad.fill(2, "Compare hotspots to\nnearby background")), run_time=0.4)
+
+        self.at("the")
+        self.play(FadeIn(lad.fill(3, "Controls test what\nsignals mean")), run_time=0.4)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S14: End card
+class S14End(EndCard):
+    LINE = "PET maps radioactive tracers from outside the tissue to infer the chemistry inside."

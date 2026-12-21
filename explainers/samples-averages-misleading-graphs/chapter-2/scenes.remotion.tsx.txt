@@ -1,0 +1,419 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, easeInOutCubic,
+  fadeIn, fadeOut, lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const WHITE = "#F8FAFC", TEAL = "#2DD4BF", GOLD = "#F59E0B", LAVENDER = "#C4B5FD";
+const RED = "#F87171", GRAY = "#94A3B8", BG = "#29303C", PANEL = "#222A36";
+const move = (f: number, a: number, b: number) => easeInOutCubic(progress(f, a, b-a));
+const pulse = (f: number, a: number, d = 40) => Math.sin(Math.PI * progress(f, a, d));
+// Let the first frame of a word already carry ink, without leading the audio.
+const show = (f: number, a: number) => fadeIn(f + 1, a, 7);
+
+const Graphic: React.FC<{children:React.ReactNode}> = ({children}) => (
+  <svg width={1920} height={1080} style={{position:"absolute", inset:0}}
+    fontFamily="'Helvetica Neue', Arial, sans-serif">{children}</svg>
+);
+
+function label(text: string, x: number, y: number, size = 46, color = WHITE, alpha = 1, weight = 700) {
+  return alpha > 0 && <text x={x} y={y} dy=".345em" textAnchor="middle"
+    fontSize={size} fontWeight={weight} opacity={alpha} fill={color}>{text}</text>;
+}
+
+function line(x: number, y: number, x2: number, y2: number, color = WHITE, w = 5, alpha = 1) {
+  return <path d={`M${x} ${y} L${x2} ${y2}`} stroke={color} strokeWidth={w}
+    strokeLinecap="round" opacity={alpha} fill="none"/>;
+}
+
+function tag(text: string, x: number, y: number, width: number) {
+  return <g>
+    <rect x={x-width/2} y={y-31} width={width} height={62} rx={31} fill="none"
+      stroke={GRAY} strokeOpacity={.65} strokeWidth={2}/>
+    {label(text,x,y,38,GRAY,1,600)}
+  </g>;
+}
+
+function bracket(x: number, bottom: number, top: number, text: string, color: string,
+  t: number, side = 1, size = 44, distance = 72) {
+  if (t <= 0) return null;
+  const y = lerp(bottom,top,t);
+  return <g opacity={t}>
+    <path d={`M${x-side*15} ${bottom} H${x} V${y} H${x-side*15}`}
+      fill="none" stroke={color} strokeWidth={5} strokeLinejoin="round" strokeLinecap="round"/>
+    {label(text,x+side*distance,(bottom+top)/2,size,color)}
+  </g>;
+}
+
+function option(text: string, x: number, alpha: number, glow = 0, right = 0) {
+  if (!alpha) return null;
+  const width = 344;
+  return <g opacity={alpha}>
+    {glow > 0 && [8,16,26].map(d=><rect key={d} x={x-width/2} y={920} width={width}
+      height={94} rx={47} fill="none" stroke={WHITE} strokeWidth={d} strokeOpacity={glow*.07}/>)}
+    <rect x={x-width/2} y={920} width={width} height={94} rx={47}
+      stroke={WHITE} strokeWidth={4} fill={WHITE}
+      fillOpacity={right || glow*.08}/>
+    {label(text,x,967,46,right > .55 ? PANEL : WHITE)}
+  </g>;
+}
+
+function reader(pose: "calm" | "puzzled" | "pointing", opacity = 1, y = 56, height = 964) {
+  return <Illustration poses={[{src:`reader_${pose}.png`}]} x={98} y={y}
+    width={540} height={height} fit="cover" objectPosition="74% 50%" opacity={opacity}/>;
+}
+
+function icon(name: string, x: number, y: number, size: number, opacity = 1) {
+  return <Illustration poses={[{src:name+".png"}]} x={x-size/2} y={y-size/2}
+    height={size} width={size} opacity={opacity}/>;
+}
+
+const AX = 800, TOP = 250, BASE = 700, A = 1050, B = 1490;
+type PosterProps = {
+  title?: number; room?: number; pointing?: number; cover?: number; pointer?: number;
+  axis?: number; twenty?: number; tick21?: number; tick23?: number;
+  valueA?: number; question?: number; valueB?: number;
+  one?: number; three?: number; gap?: number; cut?: number; restore?: number; zero?: number;
+  small?: number; huge?: number; glow?: number; timer?: boolean; inspect?: number;
+  focusA?: number; focusB?: number; fade?: number; morph?: number; opening?: number;
+  header?: number; madeUp?: number; names?: number;
+};
+
+// One persistent plot. The inserted portion of the scale pushes the twenty
+// tick upward. The other two heights share the remaining space in a 1:3 ratio.
+const Poster: React.FC<PosterProps> = ({
+  title=0, room=title, pointing=0, cover=1, pointer=-1, axis=0, twenty=0, tick21=0, tick23=0, valueA=1,
+  question=1, valueB=0, one=0, three=0, gap=0, cut=0, restore=0, zero=0,
+  small=0, huge=0, glow=0, timer=false, inspect=0, focusA=0, focusB=0,
+  fade=1, morph=0, opening=1, header=1, madeUp=1, names=1,
+}) => {
+  const dy = room*128;
+  const base20 = BASE - restore*(BASE-TOP)*20/23;
+  const unit = (base20-TOP)/3;
+  const topA = base20-unit;
+  const coverX = AX-32-(1-cover)*90;
+  const axisX = lerp(AX,LX,morph);
+  const h = 890 + 74*opening - 112*room;
+  const py = 56 + 22*(1-opening) + 115*room;
+  return <>
+    {reader("puzzled",(1-pointing)*fade,py,h)}
+    {reader("pointing",pointing*fade)}
+    <Graphic>
+      {label("Misleading Graphs",960,111,118,WHITE,title)}
+      <g transform={`translate(0 ${dy})`}>
+        <g opacity={fade}>
+          <rect x={633} y={64} width={1168} height={820} rx={32} fill={PANEL}
+            stroke="#465268" strokeWidth={3}/>
+          {label("Hours ice stays cold",1142,118,62,WHITE,header)}
+          <g opacity={madeUp}>{tag("made-up test",1620,118,287)}</g>
+          {line(672,171,1758,171,GRAY,2,.34)}
+          {restore > 0 && <g>
+            <rect x={AX} y={base20} width={945} height={BASE-base20}
+              fill={GRAY} fillOpacity={.08}/>
+            {line(AX,base20,1745,base20,GRAY,3,.65)}
+            {[1,2,3].map(k=><g key={k}>
+              {line(AX,lerp(BASE,base20,k/4),1745,lerp(BASE,base20,k/4),GRAY,3,.36*restore)}
+            </g>)}
+          </g>}
+          {[A,B].map((x,i)=>{
+            const top = i ? TOP : topA;
+            const focus = i ? focusB : focusA;
+            return <g key={x}>
+              <rect x={x-105} y={top} width={210} height={BASE-top}
+                rx={5} fill={i ? GOLD : TEAL}/>
+              {focus>0 && line(x-103,top,x+103,top,WHITE,7,focus)}
+              {label(i ? "Thermos B" : "Thermos A",x,850,45,WHITE,names)}
+            </g>;
+          })}
+          {line(AX,BASE,1745,BASE)}
+          {[0,1,2,3].map(i=><g key={i}>{line(AX-14,base20-unit*i,AX,base20-unit*i,WHITE,5,i===0 ? 1 : 1-restore)}</g>)}
+          {label("21 hr",A,topA-38,54+4*focusA,WHITE,valueA)}
+          {label("?",B,TOP-38,54,WHITE,question)}
+          {label("23 hr",B,TOP-38,54+4*focusB,WHITE,valueB)}
+          {label("21",738,topA,49,WHITE,tick21)}
+          {label("23",738,TOP,49,WHITE,tick23)}
+          {pointer>=0 && <path transform={`translate(${AX} ${lerp(topA,TOP,pointer)})`}
+            d="M42 -18 L12 0 L42 18 Z" fill={WHITE}/>}
+          {label("axis",723,434,43,WHITE,axis)}
+          {twenty>0 && <g opacity={twenty}>
+            <rect x={700} y={base20-35} width={76} height={70} rx={15} fill={RED}
+              fillOpacity={.19*(1-restore)} stroke={RED} strokeWidth={3} strokeOpacity={1-restore}/>
+            {label("20",738,base20,49)}
+          </g>}
+          {label("0",738,BASE,49,WHITE,zero)}
+          {bracket(918,BASE,topA,"1 hr",TEAL,one,-1,42,63)}
+          {bracket(1624,BASE,TOP,"3 hr",GOLD,three)}
+          {bracket(1222,topA,TOP,"2 hr",WHITE,gap)}
+          {cut>0 && <g opacity={cut}>
+            <path d="M729 780 V749 M717 760 L729 747 L741 760" stroke={RED} strokeWidth={5}
+              fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+            {label("truncated",798,803,42,RED)}
+            {label("axis",798,850,42,RED)}
+          </g>}
+        </g>
+        {inspect>0 && line(axisX,TOP,axisX,BASE,WHITE,25,inspect*.42)}
+        {line(axisX,lerp(TOP,LY[3],morph),axisX,lerp(BASE,FLOOR,morph),WHITE,6)}
+        {cover>0 && <g opacity={cover}>
+          <rect x={coverX-65*cover} y={206} width={130*cover} height={530} rx={18} fill={GRAY}/>
+          {label("?",coverX,471,86,PANEL,Math.max(0,2*cover-1))}
+        </g>}
+      </g>
+      {option("Small",A,small,glow)}
+      {option("Huge",B,huge,glow)}
+    </Graphic>
+    {icon("thermos_a",A,770+dy,122,fade)}
+    {icon("thermos_b",B,770+dy,122,fade)}
+    {timer && <CountdownRing x={680} y={70} size={96} strokeWidth={9} direction="drain" color={WHITE}/>}
+  </>;
+};
+
+const hidden = {valueA:0,question:0};
+const guess = {small:1,huge:1};
+const exposed = {pointing:1,cover:0,axis:1,twenty:1,valueB:1,question:0};
+
+const s01_hook_topic: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const name=at("misleading graphs");
+  const room=move(f,at("This is about"),name);
+  return <SceneFrame><Poster {...hidden} opening={move(f,at("cold"),at("really"))}
+    madeUp={show(f,at("made-up"))} header={show(f,at("hours"))} names={show(f,at("thermoses"))}
+    focusB={pulse(f,at("look much better"),67)} room={room} title={show(f,name)}/></SceneFrame>;
+};
+
+const s02_hold1_setup: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <SceneFrame><Poster title={fadeOut(f,0,8)} room={fadeOut(f,8,14)} valueA={show(f,at("21 hours"))}
+    question={show(f,at("three times"))} focusB={pulse(f,at("stands"),45)}
+    small={show(f,at("small"))} huge={show(f,at("huge"))}/></SceneFrame>;
+};
+
+const s03_hold1_silent: React.FC = () => {
+  return <SceneFrame><Poster {...guess} timer/></SceneFrame>;
+};
+
+const s04_hold1_reply: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const cue=at("Look at where");
+  const choices=fadeOut(f,cue,11);
+  return <SceneFrame><Poster small={choices} huge={choices}
+    glow={pulse(f,at("Whether"),at("chart is",{end:true}))} pointing={move(f,cue,cue+8)}/></SceneFrame>;
+};
+
+const s05_axis_reveal: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const reveal=show(f,at("23 hours")), name=at("axis");
+  const cover=1-move(f,at("This"),at("numbered"));
+  return <SceneFrame><Poster pointing={1} cover={cover} tick21={1-cover}
+    pointer={f<at("side") || f>=name ? -1 : move(f,at("side"),at("stands for",{end:true}))}
+    axis={show(f,name)} twenty={show(f,at("20"))}
+    question={reveal ? 0 : 1} tick23={reveal} valueB={reveal}/></SceneFrame>;
+};
+
+const s06_truncated_axis: React.FC = () => {
+  const {frame:f,at} = useScene();
+  return <SceneFrame><Poster {...exposed} tick21={1} tick23={1} one={fadeIn(f+1,at("1 hour"),16)}
+    three={fadeIn(f+1,at("3 hours"),19)} gap={fadeIn(f+1,at("2 hours"),13)}
+    cut={show(f,at("truncated axis",{offsetSec:0.01}))}/></SceneFrame>;
+};
+
+const s07_restore_zero: React.FC = () => {
+  const {frame:f,at,fps} = useScene();
+  const begin=at("Slide",{offsetSec:-0.06}), zero=at("zero to twenty");
+  const upperTicks=fadeOut(f,begin-10,10);
+  const restore=.24*move(f,begin,zero)+.76*move(f,zero,at("nearly level"));
+  const compare=pulse(f,at("bar height"),58);
+  return <SceneFrame><Poster {...exposed} axis={fadeOut(f,begin,10)}
+    tick21={upperTicks} tick23={upperTicks} cut={fadeOut(f,fps,10)}
+    restore={restore} zero={show(f,zero)}
+    focusA={compare+pulse(f,at("twenty-one"),34)}
+    focusB={compare+pulse(f,at("twenty-three"),34)}
+    gap={show(f,at("two hours apart"))}/></SceneFrame>;
+};
+
+// Keep the month coordinates fixed. Only the mapping of counts to height changes.
+const LX = 416, FLOOR = 800;
+const X = [546,902,1258,1614], LY = [740,580,420,260], counts = [5,10,20,50];
+const scaleY = (n: number) => FLOOR - (FLOOR-LY[3])*n/50;
+type PlotProps = {
+  enter?: number; title?: number; shift?: number; months?: number[]; values?: number[];
+  connect?: number; choices?: number[]; timer?: boolean; bands?: number; arrow?: number;
+  tickPulse?: number; ticks?: number; jumps?: number[]; first?: number; last?: number;
+  caption?: number; uniform?: number; zero?: number; early?: number; steep?: number;
+  selectDots?: number;
+};
+const full=[1,1,1,1];
+const Plot: React.FC<PlotProps> = ({
+  enter=1,title=1,shift=1,months=full,values=full,connect=1,choices=full,timer=false,
+  bands=0,arrow=0,tickPulse=0,ticks=0,jumps=[],first=0,last=0,caption=0,uniform=0,
+  zero=0,early=0,steep=0,selectDots=0,
+}) => {
+  const y=counts.map((v,i)=>lerp(LY[i],scaleY(v),uniform));
+  const left=lerp(AX,LX,shift), floor=lerp(BASE,FLOOR,shift);
+  const grid=progress(uniform,.78,.22);
+  return <>
+    <Graphic>
+      <g opacity={enter}>
+        <g opacity={title}>
+          {label("Recycling bags per month",952,116,68)}
+          {tag("made-up",1570,116,225)}
+        </g>
+        {label("Same recycling counts on two scales",960,201,43,WHITE,caption,600)}
+        {shift===1 && line(LX,LY[3],LX,FLOOR,WHITE,6)}
+        {line(left,floor,1725,floor,WHITE,5)}
+        {[0,1,2].map(i=><g key={i}>
+          <rect x={LX+4} y={LY[i+1]+4} width={1305} height={152} rx={5}
+            fill={WHITE} fillOpacity={bands*(i===1 ? .07 : .14)}/>
+        </g>)}
+        {[15,25,30,35,40,45].map(v=><g key={v}>
+          {line(LX,scaleY(v),1725,scaleY(v),GRAY,2,grid*.42)}
+          {line(LX-14,scaleY(v),LX,scaleY(v),WHITE,4,grid)}
+        </g>)}
+        {counts.map((v,i)=>{
+          const level=lerp(BASE-(i+1)*(BASE-TOP)*5/23,y[i],shift);
+          return <g key={v}>
+          {line(left,level,1725,level,GRAY,3,.55)}
+          {line(left-22-tickPulse*10,level,left+10,level,WHITE,6+6*tickPulse)}
+          {label(String(v),347,y[i],46,WHITE,values[i])}
+          {label("Month "+(i+1),X[i],851,47,WHITE,months[i])}
+        </g>})}
+        {label("0",347,FLOOR,46,WHITE,zero)}
+        {label("tick marks",206,500,42,WHITE,ticks)}
+        {arrow>0 && <g opacity={arrow}>
+          <path d="M230 465 C238 319 350 308 390 401 M365 391 L390 402 L393 374"
+            fill="none" stroke={WHITE} strokeWidth={6} strokeLinejoin="round" strokeLinecap="round"/>
+        </g>}
+        {[0,1,2].map(i=>{
+          const t=progress(connect*3,i,1);
+          return t>0 && <g key={i}>
+            {line(X[i],y[i],lerp(X[i],X[i+1],t),lerp(y[i],y[i+1],t),LAVENDER,11+(i<2 ? early*6 : steep*7))}
+          </g>;
+        })}
+        {X.map((x,i)=><g key={x} opacity={values[i]}>
+          <circle cx={x} cy={y[i]} r={20+5*selectDots} fill={LAVENDER} stroke={BG} strokeWidth={5}/>
+          {selectDots>0 && <circle cx={x} cy={y[i]} r={32} fill="none"
+            stroke={LAVENDER} strokeWidth={3} opacity={selectDots}/>}
+        </g>)}
+        {jumps.map((t,i)=>{
+          const emphasis=[first,0,last][i];
+          return <g key={i} opacity={i===1 ? 1-.55*first : 1}>
+            {bracket(X[i+1]+41,LY[i],LY[i+1],"+"+(counts[i+1]-counts[i]),RED,t,1,48+emphasis*9,72)}
+          </g>;
+        })}
+        {option("First jump",555,choices[0])}
+        {option("Last jump",960,choices[1],0,last)}
+        {option("Tie",1365,choices[2])}
+      </g>
+    </Graphic>
+    {icon("recycling_bag",444,119,126,enter*title)}
+    {timer && <CountdownRing x={190} y={73} size={105} strokeWidth={9} color={WHITE} direction="drain"/>}
+  </>;
+};
+
+const s08_hold2_setup: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const shift=at("made-up"), arrive=at("recycling");
+  const morph=move(f,at("tracks"),arrive+9);
+  const months=[at("one has"),at("two has"),at("three has"),at("four has")];
+  const values=[at("five"),at("ten"),at("twenty"),at("fifty")];
+  const choices=[at("first jump"),at("last jump"),at("tie")];
+  return <SceneFrame>
+    {morph<1 && <Poster {...exposed} axis={0} restore={1} zero={1} gap={1}
+      inspect={pulse(f,at("numbers"),68)} fade={fadeOut(f,shift,20)} morph={morph}/>}
+    <Plot shift={morph} enter={fadeIn(f,at("chart"),10)} title={show(f,arrive)}
+      months={months.map(a=>show(f,a))} values={values.map(a=>show(f,a))}
+      connect={move(f,at("dots form"),at("slant",{end:true}))} choices={choices.map(a=>show(f,a))}/>
+  </SceneFrame>;
+};
+
+const s09_hold2_silent: React.FC = () => {
+  return <SceneFrame><Plot timer/></SceneFrame>;
+};
+
+const s10_hold2_payoff: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const jumps=[at("5"),at("10"),at("30")];
+  return <SceneFrame><Plot bands={pulse(f,at("equal screen"),115)}
+    arrow={fadeIn(f,at("small marks"),10)} tickPulse={pulse(f,at("along"),45)}
+    ticks={show(f,at("tick marks"))} jumps={jumps.map(a=>fadeIn(f+1,a,12))}
+    first={fadeIn(f,at("first jump"),13)} last={fadeIn(f,at("last jump added",{end:true}),12)}/></SceneFrame>;
+};
+
+const s11_uniform_replot: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const old=fadeOut(f,0,13), zero=at("0");
+  const uniform=move(f,at("evenly spaced"),at("Now"));
+  return <SceneFrame><Plot choices={[old,old,old]} jumps={[old,old,old]}
+    first={old} last={old} ticks={old} arrow={old}
+    caption={show(f,at("two scales"))}
+    selectDots={pulse(f,at("four dots"),45)} uniform={uniform} zero={show(f,zero)}
+    early={pulse(f,at("early rise"),45)} steep={move(f,at("late jump"),at("steep",{end:true}))}/>
+  </SceneFrame>;
+};
+
+// The shared check sits above both charts. Each specific check has its own column.
+function check(text: string, x: number, y: number, t: number, offset: number, size = 42) {
+  return <g opacity={t}>
+    <path transform={`translate(${x-offset} ${y})`} d="M-18 0 L-4 14 L22 -16"
+      stroke={WHITE} strokeWidth={9} strokeLinecap="round" strokeLinejoin="round" fill="none"/>
+    {label(text,x+28,y,size)}
+  </g>;
+}
+
+const s12_close_checks: React.FC = () => {
+  const {frame:f,at} = useScene();
+  const twenty=show(f,at("20")), gap=show(f,at("two-hour"));
+  const read=show(f,at("read the labels")), zero=show(f,at("zero")), bars=zero;
+  const match=show(f,at("equal spaces"));
+  const topEmphasis=pulse(f,at("look huge"),75);
+  const base=760, top=304, unit=(base-top)/23;
+  const sx=[1335,1460,1585,1710], sy=counts.map(v=>base-(base-top)*v/50);
+  return <SceneFrame>
+    {reader("calm")}
+    <Graphic>
+      {check("Read the labels",1185,158,read,206,56)}
+      {[590,1210].map((x,i)=><rect key={x} x={x} y={232} width={590} height={692} rx={26}
+        fill={PANEL} stroke={(i ? match : bars) ? WHITE : "#465268"} strokeWidth={3}/>)}
+      {line(704,top,704,base)}
+      {line(704,base,1130,base,WHITE,zero ? 8 : 5)}
+      {line(688,base-20*unit,704,base-20*unit)}
+      {label("20",648,base-20*unit,44,WHITE,twenty)}
+      {label("0",648,base,44,WHITE,zero)}
+      {[21,23].map((n,i)=><rect key={n} x={751+i*232} y={base-unit*n}
+        width={110} height={unit*n} rx={4} fill={i ? GOLD : TEAL}/>)}
+      {gap>0 && <g opacity={gap}>
+        <path d={`M900 ${top} H923 V${top+unit*2} H900`} fill="none" stroke={WHITE} strokeWidth={5+3*topEmphasis}/>
+        {label("2 hr",909,270,41+6*topEmphasis)}
+      </g>}
+      {line(1286,top,1286,base)}
+      {line(1286,base,1744,base)}
+      {[1,2,3,4,5].map(k=>{
+        const y=base-(base-top)*k/5;
+        const lit=pulse(f,at("number scale")+k*13,32);
+        return <g key={k}>
+          {line(1270,y,1286,y,WHITE,5)}
+          {line(1290,y,1742,y,GRAY,3,.4)}
+          {line(1290,y,1742,y,WHITE,3,lit)}
+        </g>;
+      })}
+      {[0,1,2].map(i=><g key={i}>{line(sx[i],sy[i],sx[i+1],sy[i+1],LAVENDER,i===2 ? 16 : 10)}</g>)}
+      {sx.map((x,i)=><circle key={x} cx={x} cy={sy[i]} r={15} fill={LAVENDER} stroke={PANEL} strokeWidth={4}/>)}
+      {check("Bars start at zero",885,852,bars,186)}
+      {check("Equal spaces, equal steps",1505,852,match,245,38)}
+    </Graphic>
+  </SceneFrame>;
+};
+
+const s13_end_card: React.FC = () => {
+  return <SceneFrame>
+    <EndCard accentHex={TEAL} enterAtFrame={-12} initialHeadlineY={462}
+      headlineMaxWidth={1690} headlineFontSize={61} liftBeforeReveal
+      revealStripAtFrame={90} stripFadeFrames={0} stripTop={284}
+      hereFontSize={40} otherFontSize={40} rowPadding="18px 118px 18px 32px" rowGap={14}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_topic, s02_hold1_setup, s03_hold1_silent, s04_hold1_reply, s05_axis_reveal,
+  s06_truncated_axis, s07_restore_zero, s08_hold2_setup, s09_hold2_silent,
+  s10_hold2_payoff, s11_uniform_replot, s12_close_checks, s13_end_card,
+};

@@ -1,4 +1,5 @@
 ---
+import { transcriptText } from '../../lib/film-transcript';
 import { SITE_ORIGIN } from '../../lib/site-host.mjs';
 import { filmUploadDate } from '../../lib/film-dates';
 import { render } from 'astro:content';
@@ -34,7 +35,7 @@ import LessonLinks from '../../components/LessonLinks.astro';
 import BuildsOn from '../../components/BuildsOn.astro';
 import HopSentence from '../../components/hop/HopSentence.astro';
 import HopStandards from '../../components/hop/HopStandards.astro';
-import { lessonHop } from '../../lib/hop';
+import { lessonHop, shownLevels } from '../../lib/hop';
 import LessonTime from '../../components/LessonTime.astro';
 import LessonParts from '../../components/LessonParts.astro';
 import LessonStories from '../../components/LessonStories.astro';
@@ -52,7 +53,8 @@ import { recordFor } from '../../lib/production-record';
 import { lessonTime } from '../../lib/lesson-time';
 import { linesFor, endingsFor, say, plural } from '../../lib/lesson-copy';
 import { skimOf, mainIdeaOf, filmTakeawaysOf, wordsIn } from '../../lib/skim';
-import { rewrittenFor } from '../../lib/rewritten';
+import { rewrittenFor, madePlainerFor } from '../../lib/rewritten';
+import LessonChanged from '../../components/LessonChanged.astro';
 import { sideHopsFor } from '../../lib/side-hops';
 import PredictAgain from '../../components/PredictAgain.astro';
 import { predictsOf } from '../../lib/predicts';
@@ -120,6 +122,9 @@ const skim = skimOf(entry.body ?? '', headings);
 const hasSkim = skim.figureCount > 0 || [lesson.explainer, ...lesson.films].some((f) => f?.takeaways?.length);
 // "Rewritten on …" under the title, from src/data/recently-rewritten.json (scripts/rewritten-shelf.mjs).
 const rewritten = rewrittenFor(lesson.slug);
+// "Made plainer on …" after a clarity pass (src/data/made-plainer.json, scripts/made-plainer.mjs), shown with it.
+const plainer = madePlainerFor(lesson.slug);
+const deeperId = headings.find((h) => h.depth === 2 && /^going deeper$/i.test(h.text.trim()))?.slug;
 // Side Hops (2026-11-18): cards beside the lesson, for lessons with a file in src/data/side-hops/.
 const sideHops = sideHopsFor(lesson.slug);
 // The lesson's Predict questions, listed once more after the text (2026-11-23). Not on the hands-on
@@ -133,6 +138,8 @@ const isHighSchool = course.tier === 'highschool';
 // and from the reverse "review it at high school level" line; a school lesson the graph has no
 // record for keeps the old card.
 const hasHop = ((await lessonHop(lesson.slug))?.ideas.length ?? 0) > 0;
+// Short versions the catalog screen hides (src/lib/short-gates.mjs) are not offered anywhere on the page.
+const levels = await shownLevels(lesson.slug, lesson.explainLevels);
 
 const phetSims = lesson.simulations.filter((s) => s.type === 'phet');
 const localSims = lesson.simulations.filter((s) => s.type === 'local');
@@ -179,7 +186,8 @@ const ex = lesson.explainer;
 const exLen = ex ? `${Math.floor(ex.durationSec / 60)}:${String(Math.round(ex.durationSec % 60)).padStart(2, '0')}` : '';
 
 // Thumbnail helpers for the rail.
-const rcsbThumb = (id: string) => `https://cdn.rcsb.org/images/structures/${id.toLowerCase()}_assembly-1.jpeg`;
+// RCSB files its previews under the extended PDB ID (pdb_0000 + the four characters). A preview that will not load falls back to a plain hexagon (script below).
+const rcsbThumb = (id: string) => `https://cdn.rcsb.org/images/structures/pdb/pdb_0000${id.toLowerCase()}_assembly-1.jpeg`;
 const pubchemThumb = (id: string) => `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/${id}/PNG`;
 const ytThumb = (id: string) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 const structId = (s: { source: string; id: string }) => `lb-struct-${s.source}-${s.id}`.replace(/[^a-zA-Z0-9-]/g, '');
@@ -190,7 +198,7 @@ const lessonLd = {
   '@type': 'LearningResource',
   name: lesson.title,
   description: lesson.summary,
-  educationalLevel: course.tier === 'families' ? 'primary school (ages 5 to 10), for parents and teachers' : isHighSchool ? (course.ladderStep === 1 ? 'middle school' : 'high school') : 'undergraduate',
+  educationalLevel: course.tier === 'families' ? 'primary school (ages 5 to 10), for parents and teachers' : isHighSchool ? (course.ladderStep === 1 ? 'middle school' : course.levelNote ? `high school (${course.levelNote})` : 'high school') : 'undergraduate',
   learningResourceType: course.tier === 'families' ? 'hands-on activity guide' : 'interactive lesson',
   inLanguage: 'en',
   about: lesson.courseChapter,
@@ -231,6 +239,7 @@ const videoLd = (film: { src: string; poster: string; captions?: string; duratio
   uploadDate: filmUploadDate(film, record?.levelUp?.shipped),
   creator: { '@type': 'Person', name: 'Christopher Deppmann', url: `${SITE_ORIGIN}/about/` },
   duration: filmIsoDuration(record?.films.find((f) => f.id === id)?.durationSec ?? film.durationSec),
+  transcript: transcriptText(film.captions),
 });
 const videosLd = [
   ...(ex ? [videoLd(ex, ex.title, filmDescription(ex, lesson.summary), 'explainer')] : []),
@@ -257,12 +266,13 @@ const videosLd = [
       {/* "Rewritten on" (2026-11-20): in the first screen only for a device that has notes or highlights
           on this lesson, the readers it warns. The page script shows it. Everyone has it in "About this
           lesson" and at the foot. */}
-      {rewritten && (
-        <p class="rewritten-note" data-lt-rewritten hidden>Rewritten on <time datetime={rewritten.date}>{rewritten.label}</time>: {rewritten.note}. Your notes and highlights stay, but the text around them may have moved.</p>
+      {(rewritten || plainer) && (
+        <p class="rewritten-note" data-lt-rewritten hidden><LessonChanged rewritten={rewritten} plainer={plainer} deeper={deeperId} you /></p>
       )}
       {!isGuide && (<>
-      {!lesson.draft && <VerificationLadder slug={lesson.slug} title={lesson.title} noun={time.noun} />}
-      {lesson.underReview.length > 0 && (
+      {!lesson.draft && <VerificationLadder slug={lesson.slug} title={lesson.title} noun={time.noun} underReview={lesson.underReview} />}
+      {/* The checking box carries the Under review tag (2026-12-11); a draft has no checking box, so it keeps this one. */}
+      {lesson.draft && lesson.underReview.length > 0 && (
         <div class="under-review" role="note">
           {/* Folded (2026-11-23): the tag and one line stay in view at every stop; what is being
               checked, the report link and the full list open in a plain <details>, no script. */}
@@ -288,8 +298,9 @@ const videosLd = [
             and the guide itself, so a plain anchor (no script) jumps straight to the guide's first section. */}
         <p class="act-skip"><a href="#the-activity">Skip to the activity <span aria-hidden="true">↓</span></a></p></div>}
       {isGuide && (<>
-      {!lesson.draft && <VerificationLadder slug={lesson.slug} title={lesson.title} noun={time.noun} />}
-      {lesson.underReview.length > 0 && (
+      {!lesson.draft && <VerificationLadder slug={lesson.slug} title={lesson.title} noun={time.noun} underReview={lesson.underReview} />}
+      {/* The checking box carries the Under review tag (2026-12-11); a draft has no checking box, so it keeps this one. */}
+      {lesson.draft && lesson.underReview.length > 0 && (
         <div class="under-review" role="note">
           {/* Folded (2026-11-23): the tag and one line stay in view at every stop; what is being
               checked, the report link and the full list open in a plain <details>, no script. */}
@@ -344,11 +355,11 @@ const videosLd = [
           <BuildsOn slug={lesson.slug} />
           {/* Standards and the essential question, in plain type, on the school lessons teachers plan
               by. The levels themselves are the hop sentence under the control row. */}
-          {lesson.ladder && (hasHop ? <HopStandards ladder={lesson.ladder} /> : <LessonLadder ladder={lesson.ladder} explainLevels={lesson.explainLevels} step={course.ladderStep ?? 2} />)}
+          {lesson.ladder && (hasHop ? <HopStandards ladder={lesson.ladder} /> : <LessonLadder ladder={lesson.ladder} explainLevels={levels} step={course.ladderStep ?? 2} />)}
           {/* Drafts have no public address, so they get no code. */}
           {!lesson.draft && <div class="about-share"><LessonShare slug={lesson.slug} activity={isGuide} /></div>}
-          {rewritten && (
-            <p class="about-rewritten">Rewritten on <time datetime={rewritten.date}>{rewritten.label}</time>: {rewritten.note}. Notes and highlights stay, but the text around them may have moved.</p>
+          {(rewritten || plainer) && (
+            <p class="about-rewritten"><LessonChanged rewritten={rewritten} plainer={plainer} deeper={deeperId} /></p>
           )}
         </div>
       </details>
@@ -433,7 +444,7 @@ const videosLd = [
         {/* The Predict questions once more, answers folded: after the text, before the self-test and flashcards offers. */}
         {predicts.length > 0 && <div data-lt-only="lesson" data-no-hl><PredictAgain items={predicts} /></div>}
         {/* Study helpers for signed-in learners (worker/helper.js); never on Biology Together or grade 7 Life Science. */}
-        {!lesson.draft && helperAllowed(course) && <div data-lt-only="lesson"><LessonHelpers slug={lesson.slug} hasDeck={!!deck} levels={lesson.explainLevels.map((l) => ({ level: l.level, label: l.label }))} /></div>}
+        {!lesson.draft && helperAllowed(course) && <div data-lt-only="lesson"><LessonHelpers slug={lesson.slug} hasDeck={!!deck} levels={levels.map((l) => ({ level: l.level, label: l.label }))} /></div>}
 
         {(lesson.techniques.length > 0 || methods.length > 0) && (
           <section class="tech-panel" id="methods" data-lt-only="lesson">
@@ -484,7 +495,7 @@ const videosLd = [
             <ul class="lt-end-tools" aria-label={`Tools for this ${time.noun}`}>
               {hasQuiz && <li><button type="button" data-open="lb-quiz">{isGuide ? 'Questions to talk over' : 'Self-test'}</button></li>}
               {deck && <li><button type="button" data-fc-open>Flashcards</button></li>}
-              {lesson.explainLevels.length > 0 && <li><button type="button" data-open={`lb-level-${lesson.explainLevels[0].level}`}>Explain it simply</button></li>}
+              {levels.length > 0 && <li><button type="button" data-open={`lb-level-${levels[0].level}`}>Explain it simply</button></li>}
               <li><button type="button" data-open="lb-sources">Sources and integrity</button></li>
               <li><a href={feedbackUrl(lesson.title)} target="_blank" rel="noopener">Report an error</a></li>
             </ul>
@@ -496,8 +507,8 @@ const videosLd = [
 
         <div class="lesson-foot">
           {!lesson.draft && <div data-lt-only="lesson"><LessonShare slug={lesson.slug} activity={isGuide} /></div>}
-          {rewritten && (
-            <p class="foot-rewritten">Rewritten on <time datetime={rewritten.date}>{rewritten.label}</time>: {rewritten.note}. Notes and highlights stay, but the text around them may have moved.</p>
+          {(rewritten || plainer) && (
+            <p class="foot-rewritten"><LessonChanged rewritten={rewritten} plainer={plainer} deeper={deeperId} /></p>
           )}
         </div>
       </div>
@@ -513,7 +524,7 @@ const videosLd = [
         )}
         <p class="rail-title">Explore <span>· tap to open</span></p>
 
-        {lesson.explainLevels.length > 0 && (
+        {levels.length > 0 && (
           <div class="rail-group">
             <h3>
               <button type="button" class="rail-toggle rail-btn" aria-expanded="false" aria-controls="levels-list">
@@ -522,7 +533,7 @@ const videosLd = [
               </button>
             </h3>
             <div id="levels-list" class="rail-items" hidden>
-              {lesson.explainLevels.map((lv) => (
+              {levels.map((lv) => (
                 <button type="button" class="rail-thumb" data-open={`lb-level-${lv.level}`}>
                   <span class="rail-ico" aria-hidden="true">{LEVEL_ICONS[lv.level]}</span>
                   <span class="rail-label">{lv.label} <em>explain it →</em></span>
@@ -763,7 +774,7 @@ const videosLd = [
       <div class="lightbox-body"><SourcesFooter lesson={lesson} figures={lessonFigures} /></div>
     </dialog>
 
-    {lesson.explainLevels.map((lv) => (
+    {levels.map((lv) => (
       <dialog id={`lb-level-${lv.level}`} class="lightbox lock-scroll" aria-label={`Explain at my level: ${lv.label}`}>
         <div class="lightbox-head"><span>{lv.label}</span><button type="button" class="lightbox-close" data-close aria-label="Close">✕</button></div>
         <div class="lightbox-body">
@@ -801,7 +812,7 @@ const videosLd = [
             {lesson.supports && <li><a href="#supports">Help with the tasks</a></li>}
             {hasQuiz && <li><button type="button" data-open="lb-quiz">Self-test <em>{qCount}</em></button></li>}
             {deck && <li><button type="button" data-fc-open>Flashcards <em>{deck.cards.length}</em></button></li>}
-            {lesson.explainLevels.length > 0 && <li><button type="button" data-open={`lb-level-${lesson.explainLevels[0].level}`}>Explain it simply</button></li>}
+            {levels.length > 0 && <li><button type="button" data-open={`lb-level-${levels[0].level}`}>Explain it simply</button></li>}
             {methods.length > 0 && <li><a href="#methods">Methods <em>{methods.length}</em></a></li>}
             {games.length > 0 && <li><a href={gameHref(games[0], entry.data.slug)}>Play <em>{games[0].minutes} min</em></a></li>}
             <li><button type="button" data-open="lb-sources">Sources</button></li>

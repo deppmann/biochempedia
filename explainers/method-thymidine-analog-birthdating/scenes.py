@@ -1,698 +1,1372 @@
-"""Thymidine-analog birthdating, timed to the supplied narration.
+"""Thymidine Analog Birthdating — ladder film (15 scenes, ~189 s).
 
-Colour map, adapted from the patch-clamp film: grey is tissue and unlabelled
-cells, teal is the ventricular surface, orange is the administered pulse,
-yellow is retained label, purple is the later cohort, red is injury or
-ambiguity, blue is microscopy, green is corroboration, and gold marks time.
+COLOUR MAP (one colour per concept, kept across every scene):
+- SLATE  (#8294A8): untagged cells, untagged nuclei, old DNA strands, thymidine, untagged brickwork
+- AMBER  (#F59E0B): thymidine analog (BrdU / EdU), gold bricks, tagged DNA strands, fluorescent tag glow
+- TEAL   (#3FB8C0): S phase (active DNA copying)
+- CORAL  (#E85D4A): warnings / false signals / failed controls (background, failure, repair, wrong cell)
+- BLUE_ID(#5B9BFF): second cell-identity marker (cell body / neuron marker; distinct from TEAL)
+- GOLD   (#D4A843): ladder badge highlight & current level name, question banner (UI accent only)
+- CHECK  (#4CD97B): valid / expected control checkmarks and same-cell match
+- TEXT   (#F2F4F8): primary labels, neutral outlines ("division evidence")
+
+WORLD CARRIED FROM SCENE TO SCENE:
+One schematic cross-section of a generic growing tissue slice (no organ, animal, or person):
+a dividing basal layer along the bottom (row 0) and three stacked layers of cells above (rows 1-3),
+built deterministically with np.random.default_rng(42). Nuclei are centred ovals/circles whose fill
+opacity tracks remaining analog signal directly from a ValueTracker.
+
+SCENE-BY-SCENE CHANGE LOG (what moves and what it is computed from):
+- s00_g7_hook: Tissue slice cells drift/grow slowly upward (deterministic basal push); faint dotted
+  tag outline sweeps across two cells and vanishes empty; '?' chip slides in beside upper cells.
+- s01_title: Standard TitleCard ('Thymidine Analog Birthdating', 'Methods Library').
+- s02_g7_analogy: Tissue shifts left while a schematic brick wall builds course by course (courses
+  0-1 SLATE, 2-3 AMBER while crate opens, 4-5 SLATE); cross-fades back to zoomed base cell whose
+  SLATE DNA strands unzip and double as AMBER blocks lock into the new strands of two copying cells.
+- s03_hs_analog: Hex hops Grade 7 -> High school. Zoomed pair of cells: left S-phase cell unzips
+  its SLATE double strand, slots thymidine tiles into the new strands, then snaps AMBER analog
+  tiles in thymidine's place; right quiet cell stays SLATE.
+- s04_hs_pulse_chase: Tissue slice + Pulse/Chase/Sample timeline with moving marker. Free AMBER
+  dots flow across during Pulse (only two S-phase base cells absorb unlit AMBER); free dots clear
+  during Chase as one tagged cell divides and a daughter moves upward; BrdU antibody inset binds
+  and EdU chemical-tag inset clicks on, then tagged nuclei light up AMBER.
+- s05_hs_uses: Tissue shrinks left; three schematic objects pop in one per clause: layered tissue
+  with turning clock dial, culture dish with a few AMBER nuclei, renewing strip with AMBER basal
+  cells pushing upward.
+- s06_col_readout: Hex hops High school -> College. Two base parents divide into equal-tagged
+  daughters (meters driven to 1.0); left daughter moves up and holds 1.0; right daughter opens a
+  DNA unzip inset (half-AMBER duplexes pairing with SLATE), closes, divides into two cells whose
+  glow opacity and meters animate together from 1.0 to 0.5.
+- s07_col_predict: Same tissue slice spotlights Cell A (glow & meter = 1.0) and Cell B (glow &
+  meter = 0.25), with 'equal starting tags' and the predict question banner.
+- s08_pause: PredictPause holding the exact s07 frame with a 4.5 s countdown ring.
+- s09_col_answer: Cell A highlights ('last S phase ≈ pulse'); focus shifts to Cell B with one
+  computed bar (height = 1 / 2^n driven by ValueTracker n: 0 -> 1 -> 2), synced to 1 -> 1/2 -> 1/4,
+  equation '1/2 × 1/2 = 1/4', and '≈ 2 more divisions'.
+- s10_grad_controls: Hex hops College -> Graduate. TwoPanel controls: left 'no-analog control'
+  stays SLATE (check), then hypothetical faint AMBER speckles appear with CORAL warning; right
+  'growing-tissue control' glows AMBER (check), then dims to SLATE with CORAL failure frame.
+- s11_grad_limits: Tissue slice + sequential insets: DNA repair patch (CORAL ring), dying cell
+  failing mid-copy (CORAL ring), neutral WHITE 'division evidence' completed division, two nuclei
+  with unequal meters ('uneven start'), adjacent AMBER+BLUE cells ('neighbors don't count' cross),
+  and single cell with AMBER nucleus + BLUE body ('same cell' check).
+- s12_grad_enabled: Tissue shifts left; three schematic objects appear one per clause: inside-out
+  early/late pulse strips, curved progenitor arc with AMBER+BLUE new cell, and branching clone
+  comparing equal pulse dots vs shifted daughter fates.
+- s13_close: Corner level badge expands smoothly into the full HopLadder at left (here=3) while
+  the carried tissue slice with glowing tagged nuclei sits at right; all four rung titles reveal
+  on their spoken cues.
+- s14_end: Standard EndCard with exact endLine.
 """
 from bp_parts import *
-from bp_style import EndCard
+from bp_ladder import HopLadder
 
-PURPLE = "#B58CD9"
-ORANGE = "#F29E4C"
-WALL = "#263749"
-DEEP = "#30465A"
-SURFACE = "#36546A"
-ZONE = "#294D58"
-CELL = "#48586B"
-NUCLEUS = "#8195A9"
-QUESTION = "Must this cell have passed through S phase?"
-QUESTION_POSITION = dict(y=3.24, size=34, max_w=11.6)
+# ------------------------------------------------------------------ Colour map
+SLATE = "#8294A8"
+AMBER = "#F59E0B"
+TEAL = "#3FB8C0"
+CORAL = "#E85D4A"
+BLUE_ID = "#5B9BFF"
+GOLD = "#D4A843"
+CHECK = "#4CD97B"
 
-
-def point(x, y):
-    return np.array([x, y, 0.0])
-
-
-def label(text, x=0, y=3.22, color=TEXT, size=34):
-    return T(text, size, color).move_to(point(x, y))
+LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
+RUNG_TITLES = [
+    "Timed tags mark copied DNA",
+    "Analogs enter DNA during copying",
+    "Extra divisions roughly halve label",
+    "Check division and cell identity",
+]
 
 
-def strip(x0, x1, y, width, color, opacity=1):
-    return Line(point(x0, y), point(x1, y), stroke_width=width,
-                color=color, stroke_opacity=opacity)
+# ------------------------------------------------------------------ Shared helpers
+def level_badge(level_index=0):
+    """Mini HopLadder in the top-left corner (inside x -6.3..-3.6, y 1.7..3.5).
+    Four rungs, simplest at bottom; current rung in GOLD; Hex standing on it.
+    Level name sits to the right in GOLD, bold, size 32.
+    """
+    x = -5.95
+    y_bot = 1.95
+    spacing = 0.42
+    half = 0.22
+    top = y_bot + 3 * spacing
 
+    rails = VGroup(*[
+        Line([x + s * half, y_bot - 0.14, 0], [x + s * half, top + 0.22, 0],
+             color=TEXT, stroke_width=3.2)
+        for s in (-1, 1)
+    ])
+    rungs = VGroup(*[
+        Line([x - half, y_bot + i * spacing, 0], [x + half, y_bot + i * spacing, 0],
+             color=TEXT, stroke_width=3.8)
+        for i in range(4)
+    ])
+    for m in (*rails, *rungs):
+        m.set_cap_style(CapStyleType.ROUND)
 
-def section_band(top, bottom, color, left=-6.28, right=6.28):
-    """A broad tissue layer seen in section, with gently curved boundaries."""
-    xs = np.linspace(left, right, 33)
-    edge = 0.14 * np.cos(xs * 0.58) - 0.07 * np.sin(xs * 1.02)
-    return Polygon(*[point(x, top + dy) for x, dy in zip(xs, edge)],
-                   *[point(x, bottom + dy) for x, dy in zip(xs[::-1], edge[::-1])],
-                   fill_color=color, fill_opacity=1, stroke_width=0)
-
-
-def wall(injured=False, basal=False):
-    """The shared cross-section and its radial fibres, with fixed landmarks."""
-    bands = VGroup(
-        section_band(2.57, 1.50, SURFACE),
-        section_band(1.50, 0.37, DEEP),
-        section_band(0.37, -2.02, WALL),
-        section_band(-2.02, -2.57, ZONE),
+    gold_rung = Line(
+        [x - half * 0.85, y_bot + level_index * spacing, 0],
+        [x + half * 0.85, y_bot + level_index * spacing, 0],
+        color=GOLD, stroke_width=5.0,
     )
-    if basal:
-        bands[0].set_fill(DEEP)
-        bands[1].set_fill(WALL)
-    fibres = VGroup()
-    for x in ([] if basal else np.linspace(-5.72, 5.55, 12)):
-        fibre = CubicBezier(point(x, -2.42), point(x - 0.22, -0.72),
-                           point(x + 0.12, 0.68), point(x + 0.37, 2.47))
-        fibre.set_stroke(GREY, width=2, opacity=0.25)
-        fibres.add(fibre)
-    world = VGroup(bands, fibres)
-    if injured:
-        wound = Polygon(point(0.6, 2.75), point(1.13, 2.18), point(0.82, 1.73),
-                        point(1.39, 1.20), point(1.57, 0.35), point(1.91, 1.26),
-                        point(2.47, 1.70), point(2.26, 2.17), point(2.93, 2.75),
-                        stroke_width=0, fill_opacity=1, fill_color=BG)
-        edge = VMobject(stroke_color=RED, stroke_width=3, stroke_opacity=0.7)
-        edge.set_points_as_corners(wound.get_vertices()[1:-1])
-        world.add(wound, edge)
-    return world
+    gold_rung.set_cap_style(CapStyleType.ROUND)
+    gold_rung.layout_ok = True
+
+    hx = hex_mascot(0.36)
+    hx.layout_ok = True
+    stand_pos = lambda idx: np.array([x, y_bot + idx * spacing + hx.height / 2 + 0.03, 0.0])
+    hx.move_to(stand_pos(level_index))
+
+    lab_x = x + half + 0.18
+    lab_y = (y_bot + top) / 2
+    label = T(LEVEL_NAMES[level_index], size=32, color=GOLD, weight=BOLD)
+    label.move_to([lab_x, lab_y, 0], aligned_edge=LEFT)
+    if label.get_right()[0] > -3.55:
+        label.scale_to_fit_width(-3.55 - lab_x)
+        label.move_to([lab_x, lab_y, 0], aligned_edge=LEFT)
+
+    g = VGroup(rails, rungs, gold_rung, hx, label)
+    g.rails = rails
+    g.rungs = rungs
+    g.gold_rung = gold_rung
+    g.hex = hx
+    g.label = label
+    g.level_index = level_index
+    g.x_center = x
+    g.y_bot = y_bot
+    g.spacing = spacing
+    g.half = half
+    g.lab_x = lab_x
+    g.lab_y = lab_y
+    g.stand_pos = stand_pos
+    return g
 
 
-def cell(x, y, r=0.46, *, kind="neuron", signal=None, strength=1.0):
-    """Cell bodies, a nucleus and, for neurons, simple branching processes."""
-    body = Ellipse(width=1.65 * r, height=2 * r, stroke_color=GREY,
-                   stroke_width=2.4, fill_color=CELL, fill_opacity=1)
-    branches = VGroup()
-    if kind == "neuron":
-        for vertices in [
-            [(0, 0.6), (0.09, 1.12), (0.19, 1.70), (0.06, 2.05)],
-            [(0.16, 1.52), (0.52, 1.81), (0.76, 1.92)],
-            [(-0.43, 0.51), (-0.88, 0.94), (-1.11, 1.00)],
-            [(0.03, -0.58), (0.14, -1.31), (-0.20, -1.74)],
-        ]:
-            trace = VMobject(stroke_color=GREY, stroke_width=2.3)
-            trace.set_points_as_corners([point(r * a, r * b) for a, b in vertices])
-            branches.add(trace)
-    elif kind == "glia":
-        body.rotate(-0.6)
-        body.set_fill(DEEP)
-    nucleus = Circle(radius=0.40 * r, stroke_width=0, fill_color=NUCLEUS,
-                     fill_opacity=1)
-    if signal:
-        nucleus.set_fill(interpolate_color(ManimColor(NUCLEUS), ManimColor(signal), strength))
-    glow = Circle(radius=0.60 * r, stroke_color=signal or NUCLEUS,
-                  stroke_width=3, stroke_opacity=0.85 * strength if signal else 0,
-                  fill_color=signal or NUCLEUS, fill_opacity=0.17 * strength if signal else 0)
-    return VGroup(branches, body, glow, nucleus).shift(point(x, y))
+def hop_badge(scene, badge, new_level):
+    """Hop Hex up one rung, move gold highlight, swap level name, single 1.25x pulse."""
+    old_label = badge.label
+    new_label = T(LEVEL_NAMES[new_level], size=32, color=GOLD, weight=BOLD)
+    new_label.move_to([badge.lab_x, badge.lab_y, 0], aligned_edge=LEFT)
+    if new_label.get_right()[0] > -3.55:
+        new_label.scale_to_fit_width(-3.55 - badge.lab_x)
+        new_label.move_to([badge.lab_x, badge.lab_y, 0], aligned_edge=LEFT)
+
+    y_new = badge.y_bot + new_level * badge.spacing
+    scene.play(
+        badge.hex.animate(path_arc=-1.0).move_to(badge.stand_pos(new_level)),
+        badge.gold_rung.animate.move_to([badge.x_center, y_new, 0]),
+        swap(old_label, new_label, run_time=0.6),
+        run_time=0.6,
+        rate_func=smooth,
+    )
+    badge.label = new_label
+    badge.level_index = new_level
+    badge.remove(old_label)
+    badge.add(new_label)
+    scene.play(
+        badge.animate.scale(1.18),
+        rate_func=there_and_back,
+        run_time=0.22,
+    )
 
 
-def cohort(positions, *, radius=0.43, signal=None, kind="neuron", strength=1.0):
-    return VGroup(*(cell(x, y, radius, kind=kind, signal=signal, strength=strength)
-                    for x, y in positions))
+def build_tissue(center=(0.0, -0.35, 0.0), width=7.2, height=4.4, rows=4, cols=6,
+                 tagged_map=None, s_phase_cells=(), blue_cells=(), seed=42):
+    """Schematic cross-section of a generic growing tissue slice.
+    Row 0 is the dividing basal layer along the bottom; rows 1..rows-1 are stacked above.
+    tagged_map: dict (r, c) -> amber fill opacity (0..1)
+    blue_cells: iterable of (r, c) with BLUE_ID cell body fill
+    s_phase_cells: iterable of (r, c) outlined in TEAL
+    """
+    rng = np.random.default_rng(seed)
+    tagged_map = tagged_map or {}
+    s_phase_set = set(s_phase_cells)
+    blue_set = set(blue_cells)
+
+    cx, cy, _ = center
+    cell_w = width / cols
+    cell_h = height / rows
+    base_y = cy - height / 2
+
+    # Basement membrane bar along the very bottom
+    basement = Line(
+        [cx - width / 2 - 0.12, base_y - 0.04, 0],
+        [cx + width / 2 + 0.12, base_y - 0.04, 0],
+        color=SLATE, stroke_width=5,
+    )
+    basement.set_cap_style(CapStyleType.ROUND)
+
+    cells_group = VGroup()
+    cells = {}
+    nuclei = {}
+    bodies = {}
+    s_outlines = {}
+
+    for r in range(rows):
+        row_shift = (0.28 * cell_w) if (r % 2 == 1) else 0.0
+        for c in range(cols):
+            jx = float(rng.uniform(-0.025, 0.025)) * cell_w
+            jy = float(rng.uniform(-0.02, 0.02)) * cell_h
+            x = cx - width / 2 + (c + 0.5) * cell_w + (row_shift if c < cols - 1 else 0.0)
+            if r % 2 == 1:
+                x = cx - width / 2 + 0.5 * cell_w + c * cell_w * 0.96 + 0.12 * cell_w
+                if x + cell_w * 0.45 > cx + width / 2 + 0.1:
+                    x = cx + width / 2 - 0.48 * cell_w
+            y = base_y + (r + 0.5) * cell_h
+
+            cw = cell_w * 0.92
+            ch = cell_h * 0.88
+            is_blue = (r, c) in blue_set
+            body_fill = BLUE_ID if is_blue else SLATE
+            body_op = 0.52 if is_blue else (0.18 if r == 0 else 0.12)
+            body_stroke = BLUE_ID if is_blue else SLATE
+
+            body = RoundedRectangle(
+                corner_radius=min(0.18, ch * 0.28),
+                width=cw, height=ch,
+                stroke_color=body_stroke, stroke_width=2.6,
+                fill_color=body_fill, fill_opacity=body_op,
+            ).move_to([x + jx, y + jy, 0])
+
+            nr = min(cw, ch) * 0.27
+            tag_val = tagged_map.get((r, c), 0.0)
+            if tag_val > 0.01:
+                nuc_color = interpolate_color(ManimColor(SLATE), ManimColor(AMBER), float(np.clip(tag_val, 0.0, 1.0)))
+                nuc_fill_op = 0.35 + 0.62 * float(np.clip(tag_val, 0.0, 1.0))
+                nuc_stroke = AMBER if tag_val >= 0.4 else interpolate_color(ManimColor(SLATE), ManimColor(AMBER), 0.6)
+            else:
+                nuc_color = SLATE
+                nuc_fill_op = 0.48
+                nuc_stroke = SLATE
+
+            nuc = Ellipse(
+                width=nr * 2.15, height=nr * 1.75,
+                stroke_color=nuc_stroke, stroke_width=2.2,
+                fill_color=nuc_color, fill_opacity=nuc_fill_op,
+            ).move_to(body.get_center())
+
+            cell_g = VGroup(body, nuc)
+            if (r, c) in s_phase_set:
+                out = RoundedRectangle(
+                    corner_radius=min(0.20, ch * 0.30),
+                    width=cw + 0.07, height=ch + 0.07,
+                    stroke_color=TEAL, stroke_width=4.0,
+                    fill_opacity=0,
+                ).move_to(body.get_center())
+                cell_g.add(out)
+                s_outlines[(r, c)] = out
+
+            cells_group.add(cell_g)
+            cells[(r, c)] = cell_g
+            bodies[(r, c)] = body
+            nuclei[(r, c)] = nuc
+
+    g = VGroup(basement, cells_group)
+    g.basement = basement
+    g.cells_group = cells_group
+    g.cells = cells
+    g.bodies = bodies
+    g.nuclei = nuclei
+    g.s_outlines = s_outlines
+    g.rows = rows
+    g.cols = cols
+    g.cell_w = cell_w
+    g.cell_h = cell_h
+    return g
 
 
-def collapse_branches_at_nucleus(recipient, neuron):
-    """Give a cell invisible branches matching the neuron's path structure."""
-    center = neuron[3].get_center()
-    branches = neuron[0].copy().scale(0, about_point=center)
-    branches.shift(recipient[3].get_center() - center).set_stroke(opacity=0)
-    recipient[0].set_submobjects(list(branches))
+def set_nucleus_signal(nuc, val):
+    """Set nucleus appearance to match a signal level in [0, 1]."""
+    v = float(np.clip(val, 0.0, 1.0))
+    if v <= 0.01:
+        nuc.set_fill(SLATE, opacity=0.48).set_stroke(SLATE, width=2.2)
+    else:
+        col = interpolate_color(ManimColor(SLATE), ManimColor(AMBER), v)
+        nuc.set_fill(col, opacity=0.30 + 0.68 * v)
+        nuc.set_stroke(AMBER if v >= 0.35 else col, width=2.2 + 1.8 * v)
 
 
-def divide(scene, parents, daughters, *other_animations, run_time):
-    splits = []
-    for i, parent in enumerate(parents):
-        twin = parent.copy()
-        scene.add(twin)
-        splits.extend((ReplacementTransform(parent, daughters[2 * i]),
-                       ReplacementTransform(twin, daughters[2 * i + 1])))
-    scene.play(*splits, *other_animations, run_time=run_time)
+def check_mark(size=0.42, color=CHECK):
+    p1 = np.array([-0.45, 0.0, 0.0]) * size
+    p2 = np.array([-0.12, -0.35, 0.0]) * size
+    p3 = np.array([0.48, 0.38, 0.0]) * size
+    g = VGroup(Line(p1, p2, color=color, stroke_width=6), Line(p2, p3, color=color, stroke_width=6))
+    for m in g:
+        m.set_cap_style(CapStyleType.ROUND)
+    return g
 
 
-def drift(group, amp=0.13):
-    for i, item in enumerate(group):
-        bob(item, amp=amp, speed=1.55 + 0.16 * (i % 3), seed=i)
-    return group
+def cross_mark(size=0.40, color=CORAL):
+    g = VGroup(
+        Line(np.array([-0.38, -0.38, 0]) * size, np.array([0.38, 0.38, 0]) * size, color=color, stroke_width=6),
+        Line(np.array([-0.38, 0.38, 0]) * size, np.array([0.38, -0.38, 0]) * size, color=color, stroke_width=6),
+    )
+    for m in g:
+        m.set_cap_style(CapStyleType.ROUND)
+    return g
 
 
-ADULT_ROWS = (
-    (-5.0, 1.54), (-2.54, 1.74), (0.10, 1.48), (3.0, 1.62), (5.06, 1.44),
-    (-4.52, -0.04), (-1.80, 0.05), (0.85, -0.30), (3.80, -0.05),
-    (-5.07, -1.52), (-2.98, -1.43), (0, -1.76), (2.62, -1.6), (5.02, -1.48),
-)
-EARLY = ((-4.65, -0.64), (-3.45, -0.79), (-2.25, -0.61))
-LATE = ((-3.92, 1.49), (-2.61, 1.56), (-1.30, 1.48))
-PARENTS = ((-3.45, -1.64), (2.78, -1.64))
-INJURED = ((-5.03, 1.42), (-3.65, 1.26), (-4.34, -0.46),
-           (-2.67, -1.54), (4.51, 1.27), (4.98, -0.57), (3.72, -1.58))
-INJURY_CELL = (0.06, -0.65)
+def vertical_meter(tracker, bottom_left, height=2.6, width=0.55, label=None, value_fmt=None, color=AMBER):
+    """Vertical signal meter driven by a single ValueTracker (0..1)."""
+    bx, by, _ = bottom_left
+    cx = bx + width / 2
+    frame = RoundedRectangle(
+        corner_radius=0.08, width=width, height=height,
+        stroke_color=TEXT, stroke_width=2.5, fill_color=BG, fill_opacity=0.85,
+    ).move_to([cx, by + height / 2, 0])
+
+    def mk_fill():
+        v = float(np.clip(tracker.get_value(), 0.015, 1.0))
+        fh = max(0.05, height * v - 0.08)
+        col = interpolate_color(ManimColor(SLATE), ManimColor(color), v)
+        r = RoundedRectangle(
+            corner_radius=0.05, width=width - 0.10, height=fh,
+            stroke_width=0, fill_color=col, fill_opacity=0.92,
+        )
+        r.move_to([cx, by + 0.04 + fh / 2, 0])
+        return r
+
+    fill = always_redraw(mk_fill)
+    g = VGroup(frame, fill)
+    if label:
+        lab = T(label, size=24, color=TEXT).next_to(frame, UP, buff=0.14)
+        g.add(lab)
+    if value_fmt:
+        val_txt = always_redraw(lambda: M(value_fmt(tracker.get_value()), size=26, color=AMBER).next_to(frame, DOWN, buff=0.14))
+        g.add(val_txt)
+    g.frame = frame
+    return g
 
 
-def adult():
-    return wall(), cohort(ADULT_ROWS, radius=0.41)
+def build_brick_wall(center=(1.8, -0.35, 0.0), cols=5, rows=6, brick_w=0.98, brick_h=0.52):
+    """Build rows of bricks (bottom to top) as a list of row VGroups."""
+    cx, cy, _ = center
+    total_h = rows * (brick_h + 0.07)
+    y0 = cy - total_h / 2 + brick_h / 2
+    row_groups = []
+    for r in range(rows):
+        rg = VGroup()
+        offset = (0.22 * brick_w) if r % 2 == 1 else 0.0
+        for c in range(cols):
+            x = cx - (cols - 1) * (brick_w + 0.06) / 2 + c * (brick_w + 0.06) + offset
+            y = y0 + r * (brick_h + 0.07)
+            b = RoundedRectangle(
+                corner_radius=0.04, width=brick_w, height=brick_h,
+                stroke_color=BG, stroke_width=2.5,
+                fill_color=SLATE, fill_opacity=0.88,
+            ).move_to([x, y, 0])
+            rg.add(b)
+        row_groups.append(rg)
+    return row_groups
 
 
-def birthday_wall():
-    tissue = wall()
-    others = cohort(((-4.94, 0.61), (0.30, 1.45), (2.05, 1.29), (4.74, 1.49),
-                     (1.08, -0.50), (3.06, -0.74), (5.01, -0.45),
-                     (-4.72, -1.88), (-0.17, -1.79), (4.0, -1.77)))
-    return tissue, others
-
-
-def injury_view(marked=False):
-    tissue = wall(injured=True)
-    neighbours = cohort(INJURED, radius=0.51)
-    focal = cell(*INJURY_CELL, r=0.88, signal=YELLOW if marked else None)
-    tag = boxed_label("BrdU+", YELLOW, 32).move_to(point(-0.07, -3.15))
-    return tissue, neighbours, focal, tag
-
-
-def pulse_wash():
-    """An orange band travels across the section while label is available."""
-    return VGroup(*[RoundedRectangle(width=w, height=4.98, corner_radius=0.24,
-                                     stroke_width=0, fill_color=ORANGE, fill_opacity=a)
-                    for w, a in [(2.15, 0.10), (1.45, 0.10), (0.69, 0.15)]]
-                  ).move_to(point(-5.10, 0))
-
-
-def time_strip(names, colors, active, *, ends=(-5.60, 5.60), y=-3.45, label_rise=0.39, label_size=29):
-    """A schematic sequence without numerical time intervals."""
-    xs = np.linspace(*ends, len(names))
-    track = strip(xs[0], xs[-1], y, 3, GREY, 0.64)
-    nodes = VGroup(*(Dot(point(x, y), radius=0.062, color=c)
-                     for x, c in zip(xs, colors)))
-    names = VGroup(*(label(name, x, y + label_rise, color, label_size)
-                     for name, x, color in zip(names, xs, colors)))
-    cursor = always_redraw(lambda: Dot(point(np.interp(active.get_value(),
-                                                       np.arange(len(xs)), xs), y),
-                                     radius=0.108, color=GOLD))
-    return VGroup(track, nodes, names), cursor
-
-
-def chromosome_bars(x, y):
-    return VGroup(*[RoundedRectangle(width=0.11, height=h, corner_radius=0.05,
-                                     fill_color=TEXT, fill_opacity=1, stroke_width=0)
-                    .move_to(point(x + dx, y)) for dx, h in [(-0.22, 0.43), (0.18, 0.60)]])
-
-
-class S01Hook(SpokenScene):
+# ------------------------------------------------------------------ S00 Hook
+class S00G7Hook(SpokenScene):
     def construct(self):
-        tissue, neurons = adult()
-        self.add(tissue, drift(neurons))
-        self.at("which ones were", lead=0.65)
-        q = question_card("Which ones were born first?", y=3.25, size=37).question
-        self.play(FadeIn(q, shift=0.12 * UP), run_time=0.55)
-        self.at("no date stamps")
-        self.play(FadeOut(q), run_time=0.65)
-        self.at("to learn when")
-        preview = neurons[11]
-        preview.clear_updaters()
-        ring = Circle(radius=0.30, stroke_color=YELLOW, stroke_width=5).move_to(preview[3])
-        self.play(Create(ring), run_time=2.35)
-        self.at("into a clock")
-        self.play(FadeOut(ring), run_time=0.7)
+        # No level badge on hook (per TASK.md)
+        tissue = build_tissue(center=(-0.85, -0.15, 0.0), width=8.2, height=4.8, rows=4, cols=7, seed=42)
+        tag = scope_tag("schematic")
+        base_label = T("dividing base layer", size=24, color=TEXT).next_to(tissue.basement, DOWN, buff=0.22)
+
+        # Show tissue filling >60% height right away with gentle upward growth drift
+        self.play(FadeIn(tissue, shift=UP * 0.15), FadeIn(tag), FadeIn(base_label), run_time=0.7)
+
+        drift = ValueTracker(0.0)
+        base_centers = {k: v.get_center().copy() for k, v in tissue.cells.items()}
+
+        def tissue_drift(mob, dt):
+            t = drift.get_value()
+            for (r, c), cell in tissue.cells.items():
+                amp = 0.055 * (r + 1) / tissue.rows
+                cell.move_to(base_centers[(r, c)] + UP * (amp * np.sin(1.2 * t + c * 0.45)))
+
+        tissue.add_updater(tissue_drift)
+        self.add(drift)
+
+        # Slow upward growth while first sentence plays
+        self.play(drift.animate.set_value(2.6), run_time=max(0.4, self.t_of("no date stamps") - 0.2 - self.elapsed()), rate_func=linear)
+
+        # On 'no date stamps': dotted tag outline sweeps across two cells and vanishes empty
+        target_a = tissue.cells[(1, 3)]
+        target_b = tissue.cells[(2, 2)]
+        outline = DashedRectangle if False else DashedVMobject(
+            RoundedRectangle(corner_radius=0.18, width=1.15, height=0.88, stroke_color=TEXT, stroke_width=3.5),
+            num_dashes=18,
+        ).move_to(target_a.get_center())
+        stamp_txt = T("no date", size=24, color=TEXT).next_to(outline, UP, buff=0.12)
+        sweep = VGroup(outline, stamp_txt)
+        sweep.layout_ok = True
+
+        self.play(FadeIn(sweep), drift.animate.set_value(4.0), run_time=0.45)
+        self.play(sweep.animate.move_to(target_b.get_center() + UP * 0.12), drift.animate.set_value(5.6), run_time=0.9)
+        self.play(FadeOut(sweep), drift.animate.set_value(7.0), run_time=0.4)
+
+        self.at("when each cell")
+        q_chip = chip("?", color=GOLD, size=38, pad=0.28, fill_opacity=0.22)
+        q_chip.move_to([4.85, 0.55, 0])
+        q_label = T("when born?", size=28, color=GOLD, weight=BOLD).next_to(q_chip, DOWN, buff=0.24)
+        self.play(FadeIn(q_chip, shift=LEFT * 0.2), FadeIn(q_label), run_time=0.55)
+        self.play(drift.animate.set_value(9.2), run_time=max(0.3, self.narration_s - self.elapsed() - 0.1), rate_func=linear)
+        tissue.remove_updater(tissue_drift)
         self.finish()
 
 
-class S02Title(TitleCard):
-    TITLE = "Marking When a Cell Was Born"
-    LESSON = "Birthdating with thymidine analogs"
+# ------------------------------------------------------------------ S01 Title
+class S01Title(TitleCard):
+    LESSON = "Methods Library"
+    TITLE = "Thymidine Analog Birthdating"
 
+
+# ------------------------------------------------------------------ S02 Analogy
+class S02G7Analogy(SpokenScene):
     def construct(self):
-        tissue, neurons = adult()
-        self.add(tissue, drift(neurons))
-        title = fit_text(self.TITLE, max_w=11.6, size=47, min_size=39,
-                         font=TITLE_FONT).move_to(point(0, 3.17))
-        self.play(FadeIn(title, shift=UP * 0.08), run_time=0.40)
-        self.wait(1.15)
-        self.play(FadeOut(title), run_time=0.45)
+        badge = level_badge(0)
+        tissue = build_tissue(center=(0.0, -0.25, 0.0), width=8.4, height=4.4, rows=4, cols=6, seed=42)
+        tag = scope_tag("schematic")
+        self.add(badge, tissue, tag)
 
+        # Slide tissue left and shrink slightly, build schematic brick wall at center-right
+        self.play(
+            tissue.animate.scale(0.50).move_to([-4.2, -0.55, 0]),
+            run_time=1.0,
+        )
 
-class S03Sphase(SpokenScene):
-    def construct(self):
-        tissue, adult_cells = adult()
-        self.add(tissue, adult_cells)
-        mature = cell(-3.48, 0.91, 0.64)
-        progenitors = cohort(PARENTS, radius=0.84, kind="progenitor")
-        x, y = PARENTS[0]
-        bars = chromosome_bars(x, y)
-        other_bars = chromosome_bars(*PARENTS[1])
-        other_bars.add(*chromosome_bars(*PARENTS[1]).shift(RIGHT * 0.15))
-        self.at("a dividing cell")
-        self.play(FadeOut(adult_cells), FadeIn(mature), FadeIn(progenitors),
-                  FadeIn(bars), FadeIn(other_bars), run_time=0.75)
-        self.at("copies its dna")
-        paired = bars.copy()
-        self.add(paired)
-        self.play(bars.animate.shift(LEFT * 0.085).stretch(1.16, 1),
-                  paired.animate.shift(RIGHT * 0.085).stretch(1.16, 1),
-                  progenitors[0].animate.scale(1.24), run_time=2.0)
-        self.at("in s phase")
-        s_phase = label("S phase", -3.45, -3.12, BLUE)
-        self.play(FadeIn(s_phase), progenitors[0].animate.scale(1 / 1.24), run_time=0.95)
-        self.at("a neuron that", lead=0.55)
-        mature_tag = label("Mature neuron", -3.48, color=TEXT)
-        outline = Ellipse(width=1.43, height=1.54, stroke_color=BLUE,
-                          stroke_width=3, stroke_opacity=0.75).move_to(point(-3.48, 0.91))
-        focus = Ellipse(width=2.9, height=3.08, stroke_width=0,
-                        fill_color=BLUE, fill_opacity=0.18).move_to(point(-3.48, 0.91))
-        focus.set_z_index(1)
-        mature.set_z_index(2)
-        self.play(GrowFromCenter(focus), run_time=1.10)
-        self.play(Create(outline), FadeIn(mature_tag), run_time=1.75)
-        self.at("not copy its")
-        self.play(FadeOut(outline), FadeOut(focus), run_time=1.38)
-        self.at("biologists give a", lead=0.30)
-        pulse_tag = label("Pulse", color=ORANGE)
-        wash = pulse_wash()
-        self.play(FadeOut(mature_tag), FadeOut(s_phase), FadeIn(wash), run_time=0.50)
-        self.play(FadeIn(pulse_tag), wash.animate.move_to(point(-1.2, 0)), run_time=1.62)
-        self.at("a labeled dna")
-        dots = VGroup(*(Dot(point(a + dx, b + dy), radius=0.064, color=YELLOW)
-                        for a, b in PARENTS
-                        for dx, dy in [(-0.61, 0.62), (0.52, 0.67), (0.53, -0.62)]))
-        end = VGroup(*(Dot(point(a + dx, b + dy), radius=0.064, color=YELLOW)
-                       for a, b in PARENTS
-                       for dx, dy in [(-0.19, 0.13), (0.22, 0.23), (0.16, -0.13)]))
-        self.play(FadeIn(dots), wash.animate.move_to(point(2.18, 0)), run_time=2.54)
-        self.at("because thymidine goes")
-        self.play(Transform(dots, end), wash.animate.move_to(point(5.14, 0)), run_time=2.9)
-        self.at("cell in s phase")
-        glowing = cohort(PARENTS, radius=0.84, signal=YELLOW, kind="progenitor")
-        self.play(Transform(progenitors, glowing), FadeOut(dots), FadeOut(bars),
-                  FadeOut(paired), FadeOut(other_bars), FadeOut(wash), run_time=1.30)
+        rows = build_brick_wall(center=(1.55, -0.30, 0.0), cols=5, rows=6, brick_w=0.92, brick_h=0.50)
+        wall_label = T("brick wall (schematic)", size=24, color=TEXT).move_to([1.55, -2.55, 0])
+        self.play(FadeIn(wall_label), Create(rows[0]), run_time=0.55)
+        self.play(FadeIn(rows[1], shift=DOWN * 0.2), run_time=0.5)
+
+        self.at("gold bricks handed")
+        # Small open crate of AMBER bricks appears beside the wall
+        crate_pos = np.array([5.1, -0.45, 0.0])
+        crate_box = RoundedRectangle(
+            corner_radius=0.08, width=1.65, height=1.25,
+            stroke_color=AMBER, stroke_width=3, fill_color=AMBER, fill_opacity=0.14,
+        ).move_to(crate_pos)
+        crate_bricks = VGroup(*[
+            RoundedRectangle(corner_radius=0.03, width=0.58, height=0.28,
+                             stroke_color=BG, stroke_width=1.8, fill_color=AMBER, fill_opacity=0.95)
+            for _ in range(4)
+        ]).arrange_in_grid(2, 2, buff=0.08).move_to(crate_pos)
+        crate_lab = T("gold bricks", size=24, color=AMBER).next_to(crate_box, UP, buff=0.12)
+        crate = VGroup(crate_box, crate_bricks, crate_lab)
+        self.play(FadeIn(crate, shift=LEFT * 0.2), run_time=0.45)
+
+        # Lay courses 2 and 3 in AMBER while crate empties
+        for b in rows[2]:
+            b.set_fill(AMBER, opacity=0.95)
+        for b in rows[3]:
+            b.set_fill(AMBER, opacity=0.95)
+        self.play(
+            FadeIn(rows[2], shift=DOWN * 0.2),
+            FadeOut(crate_bricks[0]), FadeOut(crate_bricks[1]),
+            run_time=0.75,
+        )
+        self.play(
+            FadeIn(rows[3], shift=DOWN * 0.2),
+            FadeOut(crate_bricks[2]), FadeOut(crate_bricks[3]),
+            run_time=0.75,
+        )
+
+        self.at("only brickwork laid")
+        # Crate empty; courses 4 and 5 stay SLATE
+        band_note = T("only courses laid then", size=26, color=AMBER).move_to([1.55, 2.15, 0])
+        self.play(
+            FadeIn(rows[4], shift=DOWN * 0.2),
+            FadeIn(rows[5], shift=DOWN * 0.2),
+            FadeIn(band_note),
+            crate_box.animate.set_stroke(SLATE),
+            run_time=1.0,
+        )
+
+        self.at("cells copy their dna")
+        wall_all = VGroup(*rows, wall_label, crate_box, crate_lab, band_note)
+        # Cross-fade wall back into carried tissue slice zoomed on two base-layer cells copying DNA
+        zoom_tissue = build_tissue(center=(-3.8, -0.55, 0.0), width=4.6, height=3.2, rows=3, cols=4, seed=42)
+        self.play(
+            FadeOut(wall_all),
+            Transform(tissue, zoom_tissue),
+            run_time=0.85,
+        )
+
+        # Two large zoomed base cells on the right showing DNA bars doubling
+        c1_box = RoundedRectangle(corner_radius=0.28, width=3.2, height=2.45,
+                                  stroke_color=TEAL, stroke_width=3.5, fill_color=SLATE, fill_opacity=0.14).move_to([1.5, 0.55, 0])
+        c2_box = RoundedRectangle(corner_radius=0.28, width=3.2, height=2.45,
+                                  stroke_color=TEAL, stroke_width=3.5, fill_color=SLATE, fill_opacity=0.14).move_to([1.5, -2.05, 0])
+        c_title = T("2 copying base cells", size=26, color=TEAL).move_to([1.5, 2.2, 0])
+
+        def dna_pair(cy, cx=1.5):
+            s1 = Line([cx - 1.15, cy + 0.22, 0], [cx + 1.15, cy + 0.22, 0], color=SLATE, stroke_width=8)
+            s2 = Line([cx - 1.15, cy - 0.22, 0], [cx + 1.15, cy - 0.22, 0], color=SLATE, stroke_width=8)
+            s1.set_cap_style(CapStyleType.ROUND)
+            s2.set_cap_style(CapStyleType.ROUND)
+            return VGroup(s1, s2)
+
+        d1 = dna_pair(0.55)
+        d2 = dna_pair(-2.05)
+        quiet_note = T("non-copying cells\nstay gray", size=24, color=SLATE).move_to([4.85, -0.7, 0])
+        self.play(FadeIn(c1_box), FadeIn(c2_box), FadeIn(c_title), Create(d1), Create(d2), run_time=0.8)
+
+        # Unzip both DNA bars
+        self.play(
+            d1[0].animate.shift(UP * 0.40), d1[1].animate.shift(DOWN * 0.40),
+            d2[0].animate.shift(UP * 0.40), d2[1].animate.shift(DOWN * 0.40),
+            run_time=0.9,
+        )
+
+        self.at("tagged dna building")
+        # Wave of solid, unlit AMBER blocks locks into newly copied DNA strands
+        blocks1 = VGroup(*[
+            RoundedRectangle(corner_radius=0.04, width=0.42, height=0.22,
+                             stroke_color=BG, stroke_width=1.5, fill_color=AMBER, fill_opacity=0.88).move_to([0.55 + i * 0.56, 0.55 + s * 0.22, 0])
+            for s in (1, -1) for i in range(4)
+        ])
+        blocks2 = VGroup(*[
+            RoundedRectangle(corner_radius=0.04, width=0.42, height=0.22,
+                             stroke_color=BG, stroke_width=1.5, fill_color=AMBER, fill_opacity=0.88).move_to([0.55 + i * 0.56, -2.05 + s * 0.22, 0])
+            for s in (1, -1) for i in range(4)
+        ])
+        blocks1.shift(UP * 0.0)
+        wave_lab = T("brief tag wave", size=26, color=AMBER).move_to([4.85, 1.05, 0])
+        self.play(
+            FadeIn(wave_lab, shift=LEFT * 0.3),
+            LaggedStart(*[FadeIn(b, shift=LEFT * 0.35) for b in blocks1], lag_ratio=0.08),
+            LaggedStart(*[FadeIn(b, shift=LEFT * 0.35) for b in blocks2], lag_ratio=0.08),
+            run_time=1.8,
+        )
+        self.at("dna copied then")
+        self.play(FadeIn(quiet_note), run_time=0.6)
         self.finish()
 
 
-class S04Chase(SpokenScene):
+# ------------------------------------------------------------------ S03 High school: analog
+class S03HsAnalog(SpokenScene):
     def construct(self):
-        tissue = wall()
-        mature = cell(-3.48, 0.91, 0.64)
-        parents = cohort(PARENTS, radius=0.84, signal=YELLOW, kind="progenitor")
-        self.add(tissue, mature, *parents)
-        active = ValueTracker(0)
-        time, cursor = time_strip(("Pulse", "Chase"), (ORANGE, TEXT), active, ends=(-3.6, 3.6))
-        self.at("next comes the")
-        wash_end = section_band(2.57, -2.57, ORANGE).set_fill(opacity=0.17)
-        self.play(FadeIn(time), FadeIn(cursor), FadeIn(wash_end), run_time=0.75)
-        self.at("the label is gone")
-        self.play(active.animate.set_value(1), FadeOut(wash_end), run_time=2.9, rate_func=linear)
-        self.at("labeled progenitor that")
-        left_daughters = cohort(((-4.03, -1.53), (-2.87, -1.53)), radius=0.54,
-                                signal=YELLOW, kind="progenitor", strength=0.85)
-        divide(self, [parents[0]], left_daughters, run_time=2.8)
-        self.remove(*left_daughters)
-        self.add(left_daughters)
-        self.at("passes heavy label")
-        left_tag = label("Last division", -3.45, color=YELLOW)
-        birth_focus = Ellipse(width=3.15, height=1.63, stroke_width=0,
-                              fill_color=YELLOW, fill_opacity=0.28).move_to(point(-3.45, -1.53))
-        tissue.set_z_index(-2)
-        birth_focus.set_z_index(-1)
-        self.play(FadeIn(left_tag), GrowFromCenter(birth_focus),
-                  left_daughters.animate.stretch(1.10, 0), run_time=1.38)
-        self.at("those newborn neurons")
-        rising = cohort(((-4.15, -1.02), (-2.75, -0.85)), radius=0.49,
-                        signal=YELLOW, strength=0.85)
-        landed = cohort(((-4.15, -0.52), (-2.75, -0.27)), radius=0.49,
-                        signal=YELLOW, strength=0.85)
-        for daughter, neuron in zip(left_daughters, rising):
-            collapse_branches_at_nucleus(daughter, neuron)
-        self.play(Transform(left_daughters, rising), FadeOut(mature),
-                  FadeOut(birth_focus, shift=UP * 0.63), run_time=2.55)
-        self.at("stay heavily labeled")
-        self.play(Transform(left_daughters, landed), run_time=2.4)
-        self.at("progenitors that keep", lead=0.45)
-        amount = ValueTracker(1)
-        x, y = 3.00, 0.57
-        frame = RoundedRectangle(width=4.24, height=0.40, corner_radius=0.09,
-                                 stroke_width=2.5, stroke_color=YELLOW).move_to(point(x, y))
-        bar = always_redraw(lambda: Rectangle(width=4.03 * amount.get_value(), height=0.21,
-                                               fill_color=YELLOW, fill_opacity=1, stroke_width=0)
-                            .move_to(point(x - 2.015 + 2.015 * amount.get_value(), y)))
-        bar_label = label("Label per daughter", x, color=YELLOW, size=31)
-        self.play(FadeIn(frame), FadeIn(bar), FadeIn(bar_label), run_time=0.60)
-        self.at("split that label")
-        first = cohort(((2.13, -1.47), (3.43, -1.47)), radius=0.51,
-                       kind="progenitor", signal=YELLOW, strength=0.50)
-        second = cohort(((1.55, -1.57), (2.45, -1.57), (3.35, -1.57), (4.25, -1.57)),
-                        radius=0.38, kind="progenitor", signal=YELLOW, strength=0.25)
-        divide(self, [parents[1]], first, amount.animate.set_value(0.5), run_time=1.16)
-        divide(self, first, second, amount.animate.set_value(0.25), run_time=1.20)
+        # Start on Grade 7 so Hex hops up to High school on "cells copy all"
+        badge = level_badge(0)
+        tag = scope_tag("schematic")
+        self.add(badge, tag)
+
+        # Two large cells side by side
+        left_box = RoundedRectangle(
+            corner_radius=0.35, width=5.1, height=4.1,
+            stroke_color=SLATE, stroke_width=3.5, fill_color=SLATE, fill_opacity=0.12,
+        ).move_to([-2.95, -0.55, 0])
+        right_box = RoundedRectangle(
+            corner_radius=0.35, width=4.6, height=4.1,
+            stroke_color=SLATE, stroke_width=3.0, fill_color=SLATE, fill_opacity=0.10,
+        ).move_to([2.95, -0.55, 0])
+
+        left_head = T("base cell", size=28, color=TEXT).next_to(left_box, UP, buff=0.16)
+        right_head = T("quiet cell (not copying)", size=26, color=SLATE).next_to(right_box, UP, buff=0.16)
+
+        # Double strand inside left cell
+        top_old = Line([-4.85, -0.15, 0], [-1.05, -0.15, 0], color=SLATE, stroke_width=9)
+        bot_old = Line([-4.85, -0.95, 0], [-1.05, -0.95, 0], color=SLATE, stroke_width=9)
+        # Double strand inside right cell (stays intact SLATE)
+        r_top = Line([1.35, -0.30, 0], [4.55, -0.30, 0], color=SLATE, stroke_width=9)
+        r_bot = Line([1.35, -0.80, 0], [4.55, -0.80, 0], color=SLATE, stroke_width=9)
+        for ln in (top_old, bot_old, r_top, r_bot):
+            ln.set_cap_style(CapStyleType.ROUND)
+
+        self.add(left_box, right_box, left_head, right_head, top_old, bot_old, r_top, r_bot)
+
+        # Hop cue: "cells copy all"
+        self.at("cells copy all")
+        hop_badge(self, badge, 1)
+
+        # Unzip left strand
+        self.play(
+            top_old.animate.move_to([-2.95, 0.45, 0]),
+            bot_old.animate.move_to([-2.95, -1.55, 0]),
+            run_time=1.2,
+        )
+
+        self.at("s phase")
+        s_tag = chip("S phase", color=TEAL, size=28, pad=0.18, fill_opacity=0.20)
+        s_tag.move_to([-2.95, 1.05, 0])
+        self.play(
+            left_box.animate.set_stroke(TEAL, width=4.5),
+            FadeIn(s_tag),
+            run_time=0.65,
+        )
+
+        # On 'thymidine': SLATE tiles labeled 'thymidine' slot into the new strands paired with the old gray strands
+        self.at("thymidine")
+        top_new_bb = Line([-4.85, 0.05, 0], [-1.05, 0.05, 0], color=SLATE, stroke_width=4)
+        bot_new_bb = Line([-4.85, -1.15, 0], [-1.05, -1.15, 0], color=SLATE, stroke_width=4)
+        top_new_bb.set_cap_style(CapStyleType.ROUND)
+        bot_new_bb.set_cap_style(CapStyleType.ROUND)
+        thy_tiles_top = VGroup(*[
+            RoundedRectangle(corner_radius=0.04, width=0.52, height=0.26,
+                             stroke_color=TEXT, stroke_width=1.5, fill_color=SLATE, fill_opacity=0.92).move_to([-4.25 + i * 0.85, 0.05, 0])
+            for i in range(4)
+        ])
+        thy_tiles_bot = VGroup(*[
+            RoundedRectangle(corner_radius=0.04, width=0.52, height=0.26,
+                             stroke_color=TEXT, stroke_width=1.5, fill_color=SLATE, fill_opacity=0.92).move_to([-4.25 + i * 0.85, -1.15, 0])
+            for i in range(4)
+        ])
+        thy_lab = T("thymidine (DNA only)", size=24, color=SLATE).move_to([-2.95, -2.22, 0])
+        self.play(
+            Create(top_new_bb),
+            Create(bot_new_bb),
+            LaggedStart(*[FadeIn(t, shift=UP * 0.25) for t in thy_tiles_top], lag_ratio=0.12),
+            LaggedStart(*[FadeIn(t, shift=DOWN * 0.25) for t in thy_tiles_bot], lag_ratio=0.12),
+            FadeIn(thy_lab),
+            run_time=1.35,
+        )
+
+        # On 'lookalikes called analogs': side-by-side comparison tile then snap AMBER into new strands
+        self.at("lookalikes called analogs")
+        comp_thy = RoundedRectangle(corner_radius=0.06, width=0.68, height=0.34,
+                                    stroke_color=TEXT, stroke_width=1.8, fill_color=SLATE, fill_opacity=0.95).move_to([-0.55, 2.72, 0])
+        comp_ana = RoundedRectangle(corner_radius=0.06, width=0.68, height=0.34,
+                                    stroke_color=TEXT, stroke_width=1.8, fill_color=AMBER, fill_opacity=0.95).move_to([0.45, 2.72, 0])
+        comp_eq = T("≈", size=28, color=TEXT).move_to([-0.05, 2.72, 0])
+        comp_thy_lab = T("thymidine", size=24, color=SLATE).next_to(comp_thy, LEFT, buff=0.16)
+        comp_ana_lab = T("analog (BrdU / EdU)", size=24, color=AMBER).next_to(comp_ana, RIGHT, buff=0.16)
+        comp_grp = VGroup(comp_thy_lab, comp_thy, comp_eq, comp_ana, comp_ana_lab)
+        self.play(FadeIn(comp_grp, shift=DOWN * 0.15), run_time=0.65)
+
+        self.at("take its place")
+        # Show distinct paired old (gray) and new (amber) strands
+        ana_top_bb = Line([-4.85, 0.05, 0], [-1.05, 0.05, 0], color=AMBER, stroke_width=5)
+        ana_bot_bb = Line([-4.85, -1.15, 0], [-1.05, -1.15, 0], color=AMBER, stroke_width=5)
+        ana_top_bb.set_cap_style(CapStyleType.ROUND)
+        ana_bot_bb.set_cap_style(CapStyleType.ROUND)
+        ana_top = VGroup(*[thy_tiles_top[i].copy().set_fill(AMBER, opacity=0.95).set_stroke(AMBER, width=1.8) for i in range(4)])
+        ana_bot = VGroup(*[thy_tiles_bot[i].copy().set_fill(AMBER, opacity=0.95).set_stroke(AMBER, width=1.8) for i in range(4)])
+        new_lab = T("old gray + new amber strand", size=24, color=AMBER).move_to([-2.95, -2.22, 0])
+        self.play(
+            ReplacementTransform(top_new_bb, ana_top_bb),
+            ReplacementTransform(bot_new_bb, ana_bot_bb),
+            *[ReplacementTransform(thy_tiles_top[i], ana_top[i]) for i in range(4)],
+            *[ReplacementTransform(thy_tiles_bot[i], ana_bot[i]) for i in range(4)],
+            swap(thy_lab, new_lab, run_time=0.6),
+            run_time=1.0,
+        )
+
+        self.at("records dna copying")
+        no_tag_lab = T("no new DNA:\nstays untagged", size=24, color=SLATE).move_to([2.95, -1.95, 0])
+        self.play(
+            FadeIn(no_tag_lab),
+            right_box.animate.set_stroke(SLATE, width=3.5),
+            run_time=0.7,
+        )
         self.finish()
 
 
-class S05Birthday(SpokenScene):
+# ------------------------------------------------------------------ S04 High school: pulse-chase
+class S04HsPulseChase(SpokenScene):
     def construct(self):
-        tissue, others = birthday_wall()
-        arriving = ((-4.15, -0.52), (-2.75, -0.27))
-        early = cohort(arriving, radius=0.49, signal=YELLOW, strength=0.85)
-        self.add(tissue, others, early)
-        self.at("heavy label therefore")
-        self.play(Transform(early, cohort(EARLY, signal=YELLOW)), run_time=1.65)
-        self.at("approximate last s")
-        last = label("Approximate last S phase", -0.3, color=YELLOW)
-        self.play(FadeIn(last), run_time=0.70)
-        drift(early, amp=0.10)
-        drift(others)
-        self.at("in the cortical")
-        late = cohort(((-4.12, -1.55), (-2.61, -1.67), (-1.51, -1.62)), signal=PURPLE)
-        self.play(FadeIn(late), run_time=0.75)
-        self.at("earlier birthdays settle")
-        early_label = label("Earlier pulse", -3.48, -3.16, YELLOW, 30)
-        later_label = label("Later pulse", 2.35, -3.16, PURPLE, 30)
-        self.play(FadeIn(early_label), run_time=0.57)
-        self.play(Transform(late, cohort(LATE, signal=PURPLE)), run_time=2.50)
-        self.play(FadeIn(later_label), run_time=0.55)
-        drift(late, amp=0.10)
-        self.at("early work used")
-        labels = VGroup(
-            boxed_label("Tritiated thymidine", YELLOW, 29),
-            boxed_label("BrdU", ORANGE, 29),
-            boxed_label("EdU", BLUE, 29),
-        ).arrange(RIGHT, buff=0.65).move_to(point(0, -3.22))
-        self.play(FadeOut(last), FadeOut(early_label), FadeOut(later_label), run_time=0.50)
-        self.play(FadeIn(labels[0]), run_time=0.60)
-        self.at("followed later by")
-        self.play(FadeIn(labels[1]), run_time=0.63)
-        self.at("a newer mimic")
-        self.play(FadeIn(labels[2]), run_time=0.63)
-        self.at("clique chemistry")
-        fluoresce = Circle(radius=0.34, stroke_color=BLUE, stroke_width=5).move_to(
-            labels[2].get_right() + RIGHT * 0.62)
-        self.play(Create(fluoresce), run_time=1.25)
-        self.at("attaches a fluorescent")
-        self.play(fluoresce.animate.set_fill(BLUE, 0.78), run_time=1.0)
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        s_cells = [(0, 1), (0, 4)]
+        tissue = build_tissue(center=(-1.15, -0.15, 0.0), width=7.2, height=3.8, rows=4, cols=6,
+                              s_phase_cells=s_cells, seed=42)
+
+        # Timeline along the bottom: Pulse (short) | Chase (long) | Sample tick
+        tl_y = -2.75
+        tl_x0, tl_x1 = -5.6, 3.6
+        tl_line = Line([tl_x0, tl_y, 0], [tl_x1, tl_y, 0], color=SLATE, stroke_width=5)
+        pulse_end = tl_x0 + 2.0
+        pulse_bar = Line([tl_x0, tl_y, 0], [pulse_end, tl_y, 0], color=AMBER, stroke_width=8)
+        t_pulse = T("Pulse", size=24, color=AMBER).next_to(pulse_bar, DOWN, buff=0.14)
+        t_chase = T("Chase", size=24, color=TEXT).move_to([(pulse_end + tl_x1) / 2, tl_y - 0.34, 0])
+        sample_tick = Line([tl_x1, tl_y - 0.18, 0], [tl_x1, tl_y + 0.18, 0], color=TEXT, stroke_width=4)
+        t_sample = T("Sample", size=24, color=TEXT).next_to(sample_tick, RIGHT, buff=0.26)
+
+        marker_x = ValueTracker(tl_x0)
+        marker = always_redraw(lambda: Dot([marker_x.get_value(), tl_y, 0], radius=0.13, color=GOLD, stroke_color=TEXT, stroke_width=2))
+
+        self.add(badge, tag, tissue, tl_line, pulse_bar, t_pulse, t_chase, sample_tick, t_sample, marker)
+
+        # On 'short pulse supplies analog': broad wave of free AMBER analog dots sweeps across
+        rng = np.random.default_rng(7)
+        dots = VGroup(*[
+            Dot(radius=0.075, color=AMBER, fill_opacity=0.85).move_to(
+                [-4.6 + rng.uniform(-1.4, 1.4), -1.6 + rng.uniform(-0.2, 3.0), 0]
+            )
+            for _ in range(18)
+        ])
+        self.at("short pulse")
+        self.play(
+            marker_x.animate.set_value(pulse_end),
+            FadeIn(dots),
+            dots.animate.shift(RIGHT * 3.0),
+            run_time=2.2,
+            rate_func=linear,
+        )
+
+        # Two S-phase base cells take unlit (dim) AMBER blocks into their DNA
+        for key in s_cells:
+            tissue.nuclei[key].set_fill(AMBER, opacity=0.35).set_stroke(AMBER, width=2.0)
+        unlit_note = T("unlit tag in\nS-phase cells", size=24, color=AMBER).move_to([4.55, 1.0, 0])
+        self.play(
+            FadeIn(unlit_note),
+            dots.animate.shift(RIGHT * 1.4),
+            run_time=0.9,
+            rate_func=linear,
+        )
+
+        # On 'The chase is the wait': marker moves into Chase while dots continue drifting right
+        self.at("the chase")
+        self.play(
+            marker_x.animate.set_value(tl_x0 + 5.2),
+            dots.animate.shift(RIGHT * 1.8).set_opacity(0.45),
+            run_time=1.6,
+            rate_func=linear,
+        )
+
+        # On 'leftover analog clears': free dots exit frame completely
+        self.at("leftover analog clears")
+        self.play(
+            dots.animate.shift(RIGHT * 3.6).set_opacity(0.0),
+            FadeOut(tissue.s_outlines[(0, 1)]),
+            FadeOut(tissue.s_outlines[(0, 4)]),
+            marker_x.animate.set_value(tl_x0 + 7.2),
+            run_time=1.2,
+            rate_func=linear,
+        )
+
+        # One tagged cell divides once and a daughter moves cleanly into slot (1, 1)
+        self.at("divide or move")
+        src_cell = tissue.cells[(0, 1)]
+        target_cell = tissue.cells[(1, 1)]
+        daughter = VGroup(src_cell[0].copy(), src_cell[1].copy())
+        daughter.move_to(src_cell.get_center()).scale(0.88)
+        daughter.set_z_index(4)
+        self.add(daughter)
+        self.play(
+            daughter.animate.scale(1.0 / 0.88).shift(UP * 0.55),
+            src_cell[0].animate.set_stroke(AMBER, width=3.0),
+            marker_x.animate.set_value(tl_x0 + 8.1),
+            run_time=0.6,
+        )
+        self.play(
+            daughter.animate.move_to(target_cell.get_center()),
+            FadeOut(target_cell),
+            src_cell[0].animate.set_stroke(SLATE, width=2.6),
+            marker_x.animate.set_value(tl_x1),
+            run_time=0.9,
+        )
+
+        # On 'analog is invisible': nothing glows yet
+        self.at("invisible")
+        invis_note = T("invisible until\nrevealed", size=24, color=TEXT).move_to([4.55, 1.0, 0])
+        self.play(swap(unlit_note, invis_note, run_time=0.6), run_time=0.6)
+
+        # On 'antibodies for brdu': clear invis_note first, then fade in inset showing Y-shaped antibody + fluorescent dot
+        self.at("antibodies for brdu")
+        b_box = RoundedRectangle(corner_radius=0.14, width=3.1, height=1.55,
+                                 stroke_color=TEAL, stroke_width=2.5, fill_color=BG, fill_opacity=0.92).move_to([4.55, 0.95, 0])
+        b_dna = Line([3.4, 0.65, 0], [5.7, 0.65, 0], color=SLATE, stroke_width=6)
+        b_blk = Square(side_length=0.28, fill_color=AMBER, fill_opacity=0.9, stroke_width=0).move_to([4.55, 0.65, 0])
+        # Y-shaped antibody
+        y_stem = Line([4.55, 0.80, 0], [4.55, 1.18, 0], color=TEXT, stroke_width=4)
+        y_l = Line([4.55, 1.18, 0], [4.25, 1.44, 0], color=TEXT, stroke_width=4)
+        y_r = Line([4.55, 1.18, 0], [4.85, 1.44, 0], color=TEXT, stroke_width=4)
+        y_dot = Dot([4.85, 1.44, 0], radius=0.10, color=AMBER)
+        b_lab = T("BrdU: antibody", size=24, color=TEXT).next_to(b_box, UP, buff=0.08)
+        brdu_inset = VGroup(b_box, b_dna, b_blk, y_stem, y_l, y_r, y_dot, b_lab)
+        self.play(FadeOut(invis_note), run_time=0.25)
+        self.play(FadeIn(brdu_inset, shift=LEFT * 0.2), run_time=0.6)
+
+        # On 'chemical reaction for edu': second inset showing fluorescent dot clicking directly
+        self.at("chemical reaction")
+        e_box = RoundedRectangle(corner_radius=0.14, width=3.1, height=1.55,
+                                 stroke_color=AMBER, stroke_width=2.5, fill_color=BG, fill_opacity=0.92).move_to([4.55, -1.25, 0])
+        e_dna = Line([3.4, -1.45, 0], [5.7, -1.45, 0], color=SLATE, stroke_width=6)
+        e_blk = Square(side_length=0.28, fill_color=AMBER, fill_opacity=0.9, stroke_width=0).move_to([4.55, -1.45, 0])
+        e_dot = Dot([4.55, -1.00, 0], radius=0.12, color=AMBER, stroke_color=TEXT, stroke_width=2)
+        e_click = Line([4.55, -1.12, 0], [4.55, -1.30, 0], color=TEXT, stroke_width=3)
+        e_lab = T("EdU: chemical tag", size=24, color=AMBER).next_to(e_box, UP, buff=0.08)
+        edu_inset = VGroup(e_box, e_dna, e_blk, e_click, e_dot, e_lab)
+        self.play(FadeIn(edu_inset, shift=LEFT * 0.2), run_time=0.75)
+
+        # Now tagged nuclei light up brightly in AMBER
+        self.play(
+            tissue.nuclei[(0, 1)].animate.set_fill(AMBER, opacity=0.98).set_stroke(AMBER, width=3.5),
+            tissue.nuclei[(0, 4)].animate.set_fill(AMBER, opacity=0.98).set_stroke(AMBER, width=3.5),
+            daughter[1].animate.set_fill(AMBER, opacity=0.98).set_stroke(AMBER, width=3.5),
+            run_time=0.75,
+        )
         self.finish()
 
 
-class S06PredictQ(SpokenScene):
+# ------------------------------------------------------------------ S05 High school: uses
+class S05HsUses(SpokenScene):
     def construct(self):
-        tissue, others = birthday_wall()
-        marked = VGroup(cohort(EARLY, signal=YELLOW), cohort(LATE, signal=PURPLE))
-        self.add(tissue, drift(others), marked)
-        self.at("a glowing nucleus")
-        dim = []
-        for group in marked:
-            for branches, body, glow, nucleus in group:
-                dim.append(branches.animate.set_stroke(opacity=0.54))
-                dim.extend(part.animate.set_opacity(0.54) for part in (body, glow, nucleus))
-        self.play(*dim, run_time=1.50)
-        self.at("picture an injured", lead=0.55)
-        damaged, neighbours, focal, tag = injury_view()
-        self.play(FadeOut(others), FadeOut(marked), ReplacementTransform(tissue, damaged),
-                  FadeIn(neighbours), FadeIn(focal), run_time=2.2)
-        self.at("after a pulse", lead=0.5)
-        wash = pulse_wash()
-        self.play(FadeIn(wash), run_time=0.3)
-        self.play(wash.animate.move_to(point(4.98, 0)), run_time=1.58)
-        highlighted = cell(*INJURY_CELL, r=0.88, signal=YELLOW)
-        self.play(FadeOut(wash), Transform(focal, highlighted), run_time=0.95)
-        self.at("nucleus appears", lead=0.3)
-        self.play(FadeIn(tag), run_time=0.65)
-        self.at("must that cell", lead=0.45)
-        question = question_card(QUESTION, **QUESTION_POSITION)
-        self.play(FadeIn(question), run_time=0.54)
+        badge = level_badge(1)
+        tag = scope_tag("schematic")
+        tissue = build_tissue(center=(-1.15, -0.15, 0.0), width=7.2, height=3.8, rows=4, cols=6,
+                              tagged_map={(0, 1): 1.0, (0, 4): 1.0, (1, 1): 1.0}, seed=42)
+        self.add(badge, tag, tissue)
+
+        # Shrink tissue smoothly to frame left
+        self.play(tissue.animate.scale(0.50).move_to([-4.35, -0.45, 0]), run_time=0.9)
+
+        # Icon 1: developmental biologist (layered tissue + clock dial)
+        ang = ValueTracker(PI / 2)
+        layers = VGroup(*[
+            RoundedRectangle(corner_radius=0.04, width=1.65, height=0.28,
+                             stroke_color=BG, stroke_width=1.8,
+                             fill_color=AMBER if i == 1 else SLATE, fill_opacity=0.85)
+            for i in range(4)
+        ]).arrange(UP, buff=0.05).move_to([-0.55, 0.25, 0])
+        clk_c = np.array([0.85, 0.25, 0.0])
+        clk = Circle(radius=0.42, stroke_color=TEXT, stroke_width=2.8, fill_color=BG, fill_opacity=0.8).move_to(clk_c)
+        hand = always_redraw(lambda: Line(
+            clk_c, clk_c + 0.30 * np.array([np.cos(ang.get_value()), np.sin(ang.get_value()), 0]),
+            color=AMBER, stroke_width=3.5,
+        ))
+        lab1 = T("developmental\nbiologist", size=24, color=TEXT).move_to([0.05, -0.88, 0])
+        g1 = VGroup(layers, clk, hand, lab1)
+
+        self.play(FadeIn(g1, shift=UP * 0.2), run_time=0.55)
+        self.play(ang.animate.set_value(PI / 2 - 1.5 * PI), run_time=1.4, rate_func=linear)
+
+        # Icon 2: cancer researcher (culture dish with a few AMBER nuclei among gray)
+        self.at("cancer researchers")
+        dish = Circle(radius=0.72, stroke_color=TEXT, stroke_width=3.0, fill_color=SLATE, fill_opacity=0.14).move_to([2.65, 0.25, 0])
+        rng = np.random.default_rng(11)
+        dish_dots = VGroup(*[
+            Dot(radius=0.085, color=AMBER if i in (1, 4, 7) else SLATE).move_to(
+                dish.get_center() + np.array([rng.uniform(-0.46, 0.46), rng.uniform(-0.46, 0.46), 0])
+            )
+            for i in range(11)
+        ])
+        lab2 = T("cancer\nresearcher", size=24, color=TEXT).move_to([2.65, -0.88, 0])
+        self.play(FadeIn(VGroup(dish, dish_dots, lab2), shift=UP * 0.2), run_time=0.65)
+
+        # Icon 3: stem cell biologist (renewing tissue strip with AMBER basal cells pushing upward)
+        self.at("stem cell biologists")
+        strip = VGroup(*[
+            RoundedRectangle(corner_radius=0.05, width=1.15, height=0.30,
+                             stroke_color=BG, stroke_width=1.8,
+                             fill_color=AMBER if i == 0 else SLATE, fill_opacity=0.88)
+            for i in range(4)
+        ]).arrange(UP, buff=0.06).move_to([5.1, 0.25, 0])
+        arrow_up = Arrow([5.90, -0.40, 0], [5.90, 0.90, 0], color=AMBER, stroke_width=4, buff=0)
+        lab3 = T("stem cell\nbiologist", size=24, color=TEXT).move_to([5.1, -0.88, 0])
+        self.play(FadeIn(VGroup(strip, arrow_up, lab3), shift=UP * 0.2), run_time=0.65)
+        self.play(strip[0].animate.shift(UP * 0.10), arrow_up.animate.shift(UP * 0.08), run_time=1.0, rate_func=there_and_back)
         self.finish()
 
 
-class S07PredictWait(PredictPause):
-    QUESTION = QUESTION
-    CARD = QUESTION_POSITION
+# ------------------------------------------------------------------ S06 College: readout
+class S06ColReadout(SpokenScene):
+    def construct(self):
+        # Start on High school so Hex hops to College on "how does glow"
+        badge = level_badge(1)
+        tag = scope_tag("schematic replay")
+        tissue = build_tissue(center=(-1.1, -0.25, 0.0), width=7.2, height=4.0, rows=4, cols=6, seed=42)
+        self.add(badge, tag, tissue)
+
+        self.at("how does glow")
+        hop_badge(self, badge, 2)
+
+        # Vertical meter on the right
+        self.at("brightness tracks")
+        m_left_t = ValueTracker(0.0)
+        m_right_t = ValueTracker(0.0)
+        m_left = vertical_meter(m_left_t, [3.35, -1.65, 0], height=2.6, width=0.55,
+                                label="left", value_fmt=lambda v: f"{v:.2f}")
+        m_right = vertical_meter(m_right_t, [4.55, -1.65, 0], height=2.6, width=0.55,
+                                 label="right", value_fmt=lambda v: f"{v:.2f}")
+        meter_title = T("brightness = remaining tag\n(same staining)", size=22, color=TEXT).move_to([4.42, 1.92, 0])
+        self.play(FadeIn(m_left), FadeIn(m_right), FadeIn(meter_title), run_time=0.7)
+
+        # Two daughters start with equal tags (meters driven to 1.0)
+        self.at("two daughters start")
+        n_l = tissue.nuclei[(0, 1)]
+        n_r = tissue.nuclei[(0, 4)]
+        eq_lab = T("equal starting tags", size=26, color=AMBER).move_to([-1.1, 2.15, 0])
+        self.play(
+            m_left_t.animate.set_value(1.0),
+            m_right_t.animate.set_value(1.0),
+            n_l.animate.set_fill(AMBER, opacity=0.98).set_stroke(AMBER, width=3.5),
+            n_r.animate.set_fill(AMBER, opacity=0.98).set_stroke(AMBER, width=3.5),
+            FadeIn(eq_lab),
+            run_time=1.0,
+        )
+
+        # Left daughter moves up and stops dividing (holds at 1.00, no hole in base row, on top of z-order)
+        self.at("one stops dividing")
+        left_mover = tissue.cells[(0, 1)].copy().set_z_index(6)
+        left_base_stay = RoundedRectangle(
+            corner_radius=tissue.bodies[(0, 1)].corner_radius,
+            width=tissue.bodies[(0, 1)].width,
+            height=tissue.bodies[(0, 1)].height,
+            stroke_color=SLATE, stroke_width=2.6,
+            fill_color=SLATE, fill_opacity=0.18,
+        ).move_to(tissue.bodies[(0, 1)].get_center())
+        left_base_nuc = tissue.nuclei[(0, 1)].copy().set_fill(SLATE, opacity=0.48).set_stroke(SLATE, width=2.2)
+        left_base_cell = VGroup(left_base_stay, left_base_nuc)
+        tissue.cells[(0, 1)].set_opacity(0)
+        self.add(left_base_cell, left_mover)
+        self.play(
+            left_mover.animate.move_to(tissue.cells[(2, 1)].get_center()),
+            FadeOut(tissue.cells[(2, 1)]),
+            run_time=1.2,
+        )
+
+        # Right daughter opens brief DNA unzip inset
+        self.at("copies dna again")
+        inset_bg = RoundedRectangle(corner_radius=0.18, width=4.6, height=2.25,
+                                    stroke_color=TEAL, stroke_width=3.5, fill_color=BG, fill_opacity=1.0).move_to([0.2, 0.35, 0])
+        inset_bg.set_z_index(10)
+        in_lab = T("copies without analog", size=24, color=TEXT).move_to([0.2, 2.15, 0])
+        in_lab.set_z_index(11)
+        s_a = Line([-1.5, 0.65, 0], [1.9, 0.65, 0], color=AMBER, stroke_width=7).set_z_index(11)
+        s_b = Line([-1.5, -0.05, 0], [1.9, -0.05, 0], color=SLATE, stroke_width=7).set_z_index(11)
+        s_a_new = Line([-1.5, 0.41, 0], [1.9, 0.41, 0], color=SLATE, stroke_width=7).set_z_index(11)
+        s_b_new = Line([-1.5, 0.17, 0], [1.9, 0.17, 0], color=SLATE, stroke_width=7).set_z_index(11)
+        inset = VGroup(inset_bg, in_lab, s_a, s_b)
+        self.play(FadeOut(eq_lab), run_time=0.25)
+        self.play(FadeIn(inset), run_time=0.45)
+        self.play(
+            s_a.animate.shift(UP * 0.22),
+            s_b.animate.shift(DOWN * 0.22),
+            FadeIn(s_a_new), FadeIn(s_b_new),
+            run_time=1.2,
+        )
+        self.play(FadeOut(inset), FadeOut(s_a_new), FadeOut(s_b_new), run_time=0.35)
+        self.play(FadeIn(eq_lab), run_time=0.25)
+
+        # Right daughter divides into two distinct 0.50-tagged daughter cells occupying (0, 4) and (0, 5)
+        self.at("each new cell")
+        r_cell = tissue.cells[(0, 4)]
+        r_cell.set_z_index(5)
+        r_neighbor = tissue.cells[(0, 5)]
+        r_target_pos = r_neighbor.get_center()
+        half_col = interpolate_color(ManimColor(SLATE), ManimColor(AMBER), 0.5)
+        r_clone_body = r_cell[0].copy().set_z_index(5)
+        r_clone_nuc = r_cell[1].copy().set_z_index(6)
+        r_cell[1].set_z_index(6)
+        self.add(r_clone_body, r_clone_nuc)
+        half_lab = T("≈ 1/2, on average", size=24, color=AMBER).next_to(m_right, DOWN, buff=0.60)
+        self.play(
+            m_right_t.animate.set_value(0.5),
+            r_cell[1].animate.set_fill(half_col, opacity=0.58).set_stroke(half_col, width=2.4),
+            r_clone_body.animate.move_to(r_target_pos),
+            r_clone_nuc.animate.move_to(r_target_pos).set_fill(half_col, opacity=0.58).set_stroke(half_col, width=2.4),
+            FadeOut(r_neighbor),
+            FadeIn(half_lab),
+            run_time=1.3,
+        )
+        self.finish()
+
+
+# ------------------------------------------------------------------ Shared S07/S08 builder
+def build_s07_world():
+    badge = level_badge(2)
+    tag = scope_tag("schematic")
+    tissue = build_tissue(center=(-0.85, -0.55, 0.0), width=7.0, height=3.8, rows=4, cols=6,
+                          tagged_map={(2, 0): 1.0, (1, 5): 0.25}, seed=42)
+    eq_lab = T("equal starting tags", size=26, color=AMBER).move_to([-0.85, 1.72, 0])
+
+    # Spotlight rings on Cell A (outer-left column) and Cell B (outer-right column) so labels sit clear
+    ring_a = RoundedRectangle(corner_radius=0.18, width=tissue.cell_w * 0.98, height=tissue.cell_h * 0.94,
+                              stroke_color=AMBER, stroke_width=4.0, fill_opacity=0).move_to(tissue.cells[(2, 0)].get_center())
+    ring_b = RoundedRectangle(corner_radius=0.18, width=tissue.cell_w * 0.98, height=tissue.cell_h * 0.94,
+                              stroke_color=AMBER, stroke_width=4.0, fill_opacity=0).move_to(tissue.cells[(1, 5)].get_center())
+    lab_a = T("Cell A", size=26, color=AMBER, weight=BOLD).next_to(ring_a, LEFT, buff=0.22)
+    lab_b = T("Cell B", size=26, color=AMBER, weight=BOLD).next_to(ring_b, RIGHT, buff=0.22)
+
+    # Meters on right
+    ta = ValueTracker(1.0)
+    tb = ValueTracker(0.25)
+    ma = vertical_meter(ta, [4.25, -1.85, 0], height=2.6, width=0.58, label="A")
+    mb = vertical_meter(tb, [5.35, -1.85, 0], height=2.6, width=0.58, label="B")
+    va = M("1", size=28, color=AMBER).next_to(ma.frame, DOWN, buff=0.14)
+    vb = M("1/4", size=28, color=AMBER).next_to(mb.frame, DOWN, buff=0.14)
+
+    q_banner = T("Which likely stopped dividing first?", size=32, color=GOLD, weight=BOLD).move_to([0.2, 2.55, 0])
+    # Keep clear of level badge box (x < -3.55, y > 1.7)
+    if q_banner.get_left()[0] < -3.2:
+        q_banner.scale_to_fit_width(8.8)
+        q_banner.move_to([1.3, 2.55, 0])
+
+    return VGroup(badge, tag, tissue, eq_lab, ring_a, ring_b, lab_a, lab_b, ma, mb, va, vb, q_banner)
+
+
+class S07ColPredict(SpokenScene):
+    def construct(self):
+        w = build_s07_world()
+        badge, tag, tissue, eq_lab, ring_a, ring_b, lab_a, lab_b, ma, mb, va, vb, q_banner = w
+        self.add(badge, tag, tissue, eq_lab)
+
+        self.at("cell a shows")
+        self.play(Create(ring_a), FadeIn(lab_a), FadeIn(ma), FadeIn(va), run_time=0.8)
+
+        self.at("cell b a quarter")
+        self.play(Create(ring_b), FadeIn(lab_b), FadeIn(mb), FadeIn(vb), run_time=0.8)
+
+        self.at("which likely stopped")
+        self.play(FadeIn(q_banner, shift=DOWN * 0.15), run_time=0.7)
+        self.finish()
+
+
+# ------------------------------------------------------------------ S08 Pause
+class S08Pause(PredictPause):
+    QUESTION = ""
+    OPTIONS = ()
     SECONDS = 4.5
+    RING_AT = (3.45, -3.05, 0)
 
+    def backdrop(self):
+        return build_s07_world()
+
+
+# ------------------------------------------------------------------ S09 College: answer
+class S09ColAnswer(SpokenScene):
     def construct(self):
-        tissue, neighbours, focal, tag = injury_view(marked=True)
-        self.add(tissue, neighbours, focal, tag, question_card(self.QUESTION, **self.CARD))
-        pulse(focal[2], base=3.3, amp=0.9, speed=2.4)
-        track = Rectangle(width=11.6, height=0.12, stroke_width=0,
-                          fill_color=GREY, fill_opacity=0.40).move_to(point(0, -3.65))
-        elapsed = ValueTracker(0.001)
-        progress = always_redraw(lambda: Rectangle(width=elapsed.get_value(), height=track.height,
-                                                    stroke_width=0, fill_color=GOLD, fill_opacity=1)
-                                  .align_to(track, LEFT).set_y(track.get_y()))
-        self.add(track, progress)
-        self.play(elapsed.animate.set_value(track.width), run_time=self.SECONDS, rate_func=linear)
+        w = build_s07_world()
+        badge, tag, tissue, eq_lab, ring_a, ring_b, lab_a, lab_b, ma, mb, va, vb, q_banner = w
+        self.add(badge, tag, tissue, eq_lab, ring_a, ring_b, lab_a, lab_b, ma, mb, va, vb, q_banner)
 
+        # On 'cell a': highlight Cell A and label 'last S phase ≈ pulse'
+        self.at("cell a")
+        a_ans = T("Cell A: last S phase ≈ pulse", size=28, color=AMBER, weight=BOLD).move_to([1.15, 2.55, 0])
+        self.play(
+            swap(q_banner, a_ans, run_time=0.6),
+            ring_a.animate.set_stroke(width=7.0),
+            run_time=0.9,
+        )
 
-def microscope_field():
-    """The same two touching cells, resolved at two levels of detail."""
-    nerve = cell(-0.83, -0.13, r=1.07)
-    glia = cell(0.66, -0.50, r=0.82, kind="glia", signal=YELLOW)
-    field = Circle(radius=2.28, stroke_color=BLUE, stroke_width=4,
-                   fill_color=WALL, fill_opacity=1).move_to(point(0, 0))
-    halo = VGroup(*(Ellipse(width=w, height=h, stroke_width=0,
-                            fill_color=YELLOW, fill_opacity=a).move_to(point(0.34, -0.43))
-                    for w, h, a in [(3.18, 1.62, 0.10), (2.65, 1.41, 0.11),
-                                    (1.94, 1.16, 0.14), (1.22, 0.93, 0.20)]))
-    return field, nerve, glia, halo
+        # Intermediate movement on 'last dna copying' and 'born around then' (no 8s freeze)
+        self.at("last dna copying")
+        self.play(ring_a.animate.scale(1.10), rate_func=there_and_back, run_time=0.9)
+        self.at("born around then")
+        born_tag = T("born ≈ pulse", size=24, color=AMBER, weight=BOLD).move_to([-5.52, -0.82, 0])
+        self.play(FadeIn(born_tag, shift=UP * 0.15), FadeOut(ma), FadeOut(va), run_time=0.7)
 
+        # Focus on Cell B; replace Cell B's meter with computed bar (height = 1/2^n)
+        self.at("each extra division")
+        n = ValueTracker(0.0)
+        bx, by = 4.25, -1.75
+        bar_h = 2.75
+        bar_w = 0.72
+        b_frame = RoundedRectangle(
+            corner_radius=0.08, width=bar_w, height=bar_h,
+            stroke_color=TEXT, stroke_width=2.5, fill_color=BG, fill_opacity=0.85,
+        ).move_to([bx, by + bar_h / 2, 0])
 
-class S08ControlsLimits(SpokenScene):
-    def construct(self):
-        tissue, neighbours, focal, tag = injury_view(marked=True)
-        q = question_card(QUESTION, **QUESTION_POSITION)
-        self.add(tissue, neighbours, focal, tag, q)
-        self.at("now")
-        inset = Circle(radius=1.64, stroke_color=BLUE, stroke_width=4,
-                       fill_color=DEEP, fill_opacity=1).move_to(point(0, 0.16))
-        self.play(FadeOut(q), FadeOut(tag), GrowFromPoint(inset, point(*INJURY_CELL)), run_time=1.60)
-        self.at("repair also builds", lead=0.58)
-        # Two blocks stand for the stretches of DNA on either side of a break.
-        left = strip(-1.63, -0.36, 0.18, 18, NUCLEUS)
-        right = strip(0.36, 1.63, 0.18, 18, NUCLEUS)
-        patch = strip(-0.36, 0.36, 0.18, 18, YELLOW)
-        self.play(inset.animate.scale(2.15 / 1.64), Create(left), Create(right), run_time=1.10)
-        self.at("short new dna")
-        repair_focus = Ellipse(width=2.00, height=1.28, stroke_width=0,
-                               fill_color=YELLOW, fill_opacity=0.27).move_to(point(0, 0.18))
-        self.play(GrowFromCenter(repair_focus), Create(patch), run_time=1.95)
-        self.at("that analogs can")
-        repair = label("DNA repair", color=YELLOW)
-        self.play(FadeIn(repair), run_time=0.65)
-        self.at("in injured tissue")
-        ambig = boxed_label("S phase?", RED, 32).move_to(point(4.43, 3.23))
-        glowing_patch = strip(-0.36, 0.36, 0.18, 34, YELLOW, 0.32)
-        self.play(VGroup(inset, left, right, repair_focus, patch).animate.shift(LEFT * 1.62),
-                  glowing_patch.animate.shift(LEFT * 1.62), FadeIn(ambig), run_time=2.35)
-        self.bring_to_front(patch)
-        self.at("separate repair from")
-        strike = Line(ambig.get_corner(DL) + point(-0.12, -0.12),
-                      ambig.get_corner(UR) + point(0.12, 0.12), color=RED, stroke_width=5)
-        strike.layout_ok = {"covered", "straddle"}
-        self.play(Create(strike), run_time=0.9)
-        self.at("cell cycle evidence")
-        evidence = boxed_label("Cell-cycle evidence", GREEN, 31).move_to(point(0, -3.14))
-        self.play(FadeIn(evidence, shift=UP * 0.23), run_time=1.12)
-        self.at("nor is a birth")
-        field, nerve, glia, halo = microscope_field()
-        context = VGroup(inset, left, right, repair_focus, patch, glowing_patch, repair, ambig, strike, evidence, focal)
-        self.play(FadeOut(context), FadeOut(neighbours), run_time=0.60)
-        field_contents = VGroup(field, nerve, glia, halo)
-        field_contents.shift(LEFT * 0.65)
-        self.play(GrowFromPoint(field, point(0.07, -0.15)), run_time=1.36)
-        self.play(FadeIn(nerve), FadeIn(halo), run_time=0.70)
-        self.at("under a light")
-        optical = label("Light microscope", color=BLUE)
-        self.play(FadeIn(optical), run_time=0.50)
-        self.at("label might belong")
-        visible_field = VGroup(field, nerve, halo)
-        glia.shift(RIGHT * 0.65)
-        self.play(visible_field.animate.shift(RIGHT * 0.65), run_time=2.16)
-        self.at("a support cell")
-        self.play(FadeIn(glia), halo.animate.set_opacity(0.21), run_time=1.8)
-        self.at("confirming cell type")
-        cells = VGroup(field, nerve, glia)
-        self.play(FadeOut(halo), cells.animate.scale(1.08, about_point=ORIGIN), run_time=1.8)
-        self.at("like electron microscopy", lead=0.45)
-        self.play(swap(optical, label("Electron microscopy", color=BLUE), run_time=0.80))
-        glia_tag = label("Labelled glial cell", 3.85, -3.19, YELLOW, 31)
-        nerve_tag = label("Unlabelled neuron", -3.85, -3.19, TEXT, 31)
-        self.play(FadeIn(glia_tag), FadeIn(nerve_tag), run_time=0.62)
+        def mk_bar():
+            frac = float(0.5 ** n.get_value())
+            fh = max(0.06, bar_h * frac - 0.08)
+            col = interpolate_color(ManimColor(SLATE), ManimColor(AMBER), frac)
+            return RoundedRectangle(
+                corner_radius=0.05, width=bar_w - 0.10, height=fh,
+                stroke_width=0, fill_color=col, fill_opacity=0.94,
+            ).move_to([bx, by + 0.04 + fh / 2, 0])
+
+        b_fill = always_redraw(mk_bar)
+        b_val = always_redraw(lambda: M(f"{0.5 ** n.get_value():.2f}", size=26, color=AMBER).next_to(b_frame, DOWN, buff=0.14))
+        b_title = T("Cell B tag", size=24, color=TEXT).next_to(b_frame, UP, buff=0.12)
+
+        self.play(
+            FadeOut(mb), FadeOut(vb),
+            FadeIn(b_frame), FadeIn(b_fill), FadeIn(b_val), FadeIn(b_title),
+            run_time=0.7,
+        )
+
+        # Drop 1 -> 1/2 on 'roughly halves'
+        self.at("roughly halves")
+        eq1 = M("1/2", size=30, color=AMBER).move_to([5.55, 0.55, 0])
+        self.play(n.animate.set_value(1.0), FadeIn(eq1), run_time=1.2)
+
+        # Drop 1/2 -> 1/4 on 'times one'
+        self.at("equals a quarter")
+        eq2 = M("× 1/2", size=30, color=AMBER).next_to(eq1, DOWN, buff=0.16)
+        eq3 = M("= 1/4", size=30, color=GOLD).next_to(eq2, DOWN, buff=0.16)
+        self.play(n.animate.set_value(2.0), FadeIn(eq2), FadeIn(eq3), run_time=1.2)
+
+        self.at("about twice more")
+        done_txt = T("≈ 2 more divisions", size=26, color=GOLD, weight=BOLD).move_to([4.65, -2.55, 0])
+        self.play(FadeIn(done_txt, shift=UP * 0.15), run_time=0.7)
         self.finish()
 
 
-def trail(points, color=YELLOW):
-    path = VMobject(stroke_color=color, stroke_width=4, stroke_opacity=0.75)
-    path.set_points_smoothly([point(x, y) for x, y in points])
-    return path
-
-
-class S09UnlockedNeuro(SpokenScene):
+# ------------------------------------------------------------------ S10 Graduate: controls
+class S10GradControls(SpokenScene):
     def construct(self):
-        tissue, other = birthday_wall()
-        other.remove(other[7])
-        self.add(tissue, drift(other))
-        neuron = cell(-2.62, 0.36, 0.70, signal=YELLOW)
-        self.at("that check showed")
-        self.play(GrowFromCenter(neuron), run_time=1.35)
-        trace_time = ValueTracker(0)
-        time, cursor = time_strip(("1960s\nAltman", "1977\nKaplan & Hinds",
-                                  "1983\nGoldman & Nottebohm"), (GOLD, GOLD, GOLD),
-                                 trace_time, ends=(-4.62, 3.94), y=-3.70, label_rise=0.48, label_size=28)
-        self.at("in the 1960s")
-        self.play(FadeIn(time[0]), FadeIn(time[1]), FadeIn(time[2][0]),
-                  FadeIn(cursor), run_time=0.74)
-        self.at("found labeled cells")
-        dentate = cohort(((-4.26, 0.21), (-3.58, 0.46)), radius=0.30, signal=YELLOW,
-                         kind="progenitor")
-        self.play(FadeIn(dentate), run_time=0.74)
-        self.at("rat dentate gyrus")
-        dentate_tag = label("Rat dentate gyrus", -3.66, color=TEXT, size=31)
-        self.play(FadeIn(dentate_tag), run_time=0.65)
-        self.at("moving toward the", lead=0.38)
-        rat_path = trail([(-1.5, -1.67), (-0.1, -1.0), (1.42, -0.38), (3.80, 0.98)])
-        rat_cell = cell(-1.5, -1.67, 0.38, signal=YELLOW, kind="progenitor")
-        bulb = label("Toward the olfactory bulb", 3.36, color=TEXT, size=30)
-        self.add(rat_cell)
-        self.play(Create(rat_path, rate_func=linear), MoveAlongPath(rat_cell, rat_path, rate_func=linear),
-                  FadeIn(bulb, rate_func=squish_rate_func(smooth, 0, 0.53 / 1.85)),
-                  run_time=1.85)
-        self.at("in 1977")
-        self.play(FadeOut(dentate_tag), FadeOut(bulb), FadeIn(time[2][1]), trace_time.animate.set_value(1), run_time=1.47)
-        self.at("used electron microscopy", lead=0.5)
-        lens = Circle(radius=1.12, stroke_color=BLUE, stroke_width=5).move_to(neuron[1])
-        scope = label("Electron microscopy", -2.3, color=BLUE, size=32)
-        self.play(Create(lens), run_time=0.83)
-        self.play(FadeIn(scope), run_time=0.50)
-        self.at("confirm they were")
-        confirmed = label("✓", -1.01, 0.93, GREEN, 52)
-        self.play(FadeIn(confirmed, scale=0.7), run_time=0.78)
-        self.at("in 1983")
-        self.play(FadeOut(lens), FadeOut(neuron), FadeOut(confirmed), FadeOut(scope), FadeOut(dentate),
-                  FadeOut(rat_path), FadeOut(rat_cell), FadeIn(time[2][2]), trace_time.animate.set_value(2), run_time=1.35)
-        self.at("tracked new adult")
-        bird_cells = cohort(((-1.5, -2.05), (-2.04, -2.04)), radius=0.30,
-                            signal=YELLOW, kind="progenitor")
-        start_x, start_y, _ = bird_cells.get_center()
-        bird_path = trail([(start_x, start_y), (-0.45, -1.18), (0.71, 0.11), (3.35, 1.39)])
-        ventricle = label("Canary ventricle", -3.61, color=TEAL, size=30)
-        self.play(FadeIn(bird_cells), run_time=0.57)
-        self.play(FadeIn(ventricle), run_time=0.54)
-        self.at("from ventricle to", lead=0.43)
-        self.play(Create(bird_path), MoveAlongPath(bird_cells, bird_path), run_time=1.53, rate_func=linear)
-        self.at("song nucleus hvc", lead=0.3)
-        song = label("Song nucleus HVC", 2.74, color=TEXT, size=32)
-        self.play(swap(ventricle, song, run_time=0.75))
+        # Start on College so Hex hops to Graduate on "what could fool"
+        badge = level_badge(2)
+        tag = scope_tag("schematic")
+        tp = TwoPanel("no-analog control", "growing-tissue control",
+                      colors=(SLATE, AMBER), top=1.45, bottom=-2.35, gap=0.45, width=12.4, size=28)
+        same_note = T("same detection steps", size=24, color=TEXT).move_to([1.2, 2.35, 0])
+
+        t_left = build_tissue(width=4.6, height=2.55, rows=3, cols=5, seed=42)
+        t_right = build_tissue(width=4.6, height=2.55, rows=3, cols=5,
+                               tagged_map={(0, 1): 0.0, (0, 3): 0.0}, seed=42)
+        tp.put(t_left, "left")
+        tp.put(t_right, "right")
+        self.add(badge, tag, tp, same_note, t_left, t_right)
+
+        # Hop cue: "what could fool"
+        self.at("what could fool")
+        hop_badge(self, badge, 3)
+
+        # Left panel: no analog enters -> stays SLATE (check mark)
+        self.at("no analog")
+        ck_l = check_mark(0.50).next_to(tp.left_head, RIGHT, buff=0.14)
+        self.play(FadeIn(ck_l), run_time=0.55)
+
+        # On 'any glow is background': faint diffuse AMBER background glow + CORAL warning frame
+        self.at("any glow is background")
+        rng = np.random.default_rng(19)
+        bg_wash = RoundedRectangle(
+            corner_radius=0.14, width=4.85, height=2.75,
+            stroke_width=0, fill_color=AMBER, fill_opacity=0.13,
+        ).move_to(t_left.get_center())
+        bg_halos = VGroup(*[
+            Circle(radius=float(rng.uniform(0.32, 0.58)), stroke_width=0,
+                   fill_color=AMBER, fill_opacity=float(rng.uniform(0.08, 0.14))).move_to(
+                t_left.get_center() + np.array([rng.uniform(-1.7, 1.7), rng.uniform(-0.8, 0.8), 0])
+            )
+            for _ in range(7)
+        ])
+        speckles = VGroup(bg_wash, bg_halos)
+        warn_l = RoundedRectangle(corner_radius=0.18, width=tp.left_frame.width + 0.06, height=tp.left_frame.height + 0.06,
+                                  stroke_color=CORAL, stroke_width=5.0, fill_opacity=0).move_to(tp.left_frame.get_center())
+        bg_lab = T("background", size=26, color=CORAL, weight=BOLD).next_to(tp.left_frame, DOWN, buff=0.14)
+        self.play(FadeIn(speckles), Create(warn_l), FadeIn(bg_lab), FadeOut(ck_l), run_time=0.8)
+
+        # Right panel: analog enters growing tissue -> copying base nuclei glow AMBER (check mark)
+        self.at("give analog")
+        r_dots = VGroup(*[
+            Dot(radius=0.10, color=AMBER, fill_opacity=0.95).move_to(
+                t_right.get_center() + np.array([rng.uniform(-2.1, -1.1), rng.uniform(-0.95, 0.95), 0])
+            )
+            for _ in range(14)
+        ])
+        self.play(FadeIn(r_dots), r_dots.animate.shift(RIGHT * 3.1), run_time=1.5, rate_func=linear)
+        self.play(FadeOut(r_dots), run_time=0.4)
+
+        self.at("copying cells should glow")
+        ck_r = check_mark(0.50).next_to(tp.right_head, RIGHT, buff=0.14)
+        self.play(
+            t_right.nuclei[(0, 1)].animate.set_fill(AMBER, opacity=0.98).set_stroke(AMBER, width=3.5),
+            t_right.nuclei[(0, 3)].animate.set_fill(AMBER, opacity=0.98).set_stroke(AMBER, width=3.5),
+            FadeIn(ck_r),
+            run_time=0.9,
+        )
+
+        # On 'no glow points to failed': dims to SLATE with CORAL frame
+        self.at("no glow points")
+        warn_r = RoundedRectangle(corner_radius=0.18, width=tp.right_frame.width + 0.06, height=tp.right_frame.height + 0.06,
+                                  stroke_color=CORAL, stroke_width=5.0, fill_opacity=0).move_to(tp.right_frame.get_center())
+        fail_lab = T("labeling or detection failure", size=24, color=CORAL, weight=BOLD).next_to(tp.right_frame, DOWN, buff=0.14)
+        self.play(
+            t_right.nuclei[(0, 1)].animate.set_fill(SLATE, opacity=0.48).set_stroke(SLATE, width=2.2),
+            t_right.nuclei[(0, 3)].animate.set_fill(SLATE, opacity=0.48).set_stroke(SLATE, width=2.2),
+            Create(warn_r), FadeIn(fail_lab), FadeOut(ck_r),
+            run_time=0.9,
+        )
         self.finish()
 
 
-def clone_panel_data(x, *, expanded=False):
-    basal = [(x - 0.58, -0.65), (x + 0.43, -0.65)]
-    upper = [(x - 0.68, 0.46), (x + 1.38, 0.84)]
-    if expanded:
-        basal = [(x - 1.38, -0.67), (x - 0.46, -0.67),
-                 (x + 0.46, -0.67), (x + 1.38, -0.67)]
-        upper = [(x + 0.67, 0.61)]
-    return basal, upper
-
-
-class S10UnlockedFate(SpokenScene):
+# ------------------------------------------------------------------ S11 Graduate: limits
+class S11GradLimits(SpokenScene):
     def construct(self):
-        tissue = wall(basal=True)
-        self.add(tissue)
-        left, right = -3.22, 3.22
-        phase = ValueTracker(0)
-        timeline, cursor = time_strip(("Short EdU pulse", "Chase"), (ORANGE, TEXT),
-                                     phase, ends=(-3.55, 3.55), y=-3.55)
-        comparator = TwoPanel("Control", "Reduced Notch1", colors=(GREY, TEAL),
-                              top=2.62, bottom=-2.55, width=12.22, size=32)
-        basal_l, upper_l = clone_panel_data(left)
-        basal_r, upper_r = clone_panel_data(right)
-        control = cohort(basal_l + upper_l, radius=0.41, kind="progenitor")
-        test = cohort(basal_r + upper_r, radius=0.41, kind="progenitor")
-        self.at("edu can also")
-        self.play(FadeIn(timeline), FadeIn(cursor), FadeIn(control), FadeIn(test), run_time=1.15)
-        self.at("division speed from")
-        wash = pulse_wash().stretch_to_fit_height(3.65)
-        self.play(FadeIn(wash), run_time=0.30)
-        seeded_l = VGroup(*cohort(basal_l, radius=0.41, signal=YELLOW, kind="progenitor"),
-                          *cohort(upper_l, radius=0.41, kind="progenitor"))
-        seeded_r = VGroup(*cohort(basal_r, radius=0.41, signal=YELLOW, kind="progenitor"),
-                          *cohort(upper_r, radius=0.41, kind="progenitor"))
-        self.play(Transform(control, seeded_l), Transform(test, seeded_r),
-                  wash.animate.move_to(point(5.10, 0)), run_time=2.35)
-        self.at("a short pulse")
-        caveat = fit_text("Also depends on S-phase length and cycling cells",
-                          size=30, min_size=28).move_to(point(0, 3.25))
-        self.play(FadeIn(caveat), FadeOut(wash), run_time=1.05)
-        self.at("a chase shows")
-        focus = VGroup(*(Ellipse(width=1.50, height=1.95, stroke_width=0,
-                                  fill_color=YELLOW, fill_opacity=0.30)
-                         .move_to(point(x + 0.43, -0.58)) for x in (left, right)))
-        tissue.set_z_index(-2)
-        focus.set_z_index(-1)
-        self.play(FadeIn(focus), run_time=0.55)
-        chased_l = cell(left + 0.43, 0.58, 0.41, signal=YELLOW)
-        chased_r = cell(right + 0.43, 0.58, 0.41, signal=YELLOW)
-        collapse_branches_at_nucleus(control[1], chased_l)
-        collapse_branches_at_nucleus(test[1], chased_r)
-        self.play(phase.animate.set_value(1), focus.animate.shift(UP * 1.20),
-                  Transform(control[1], chased_l), Transform(test[1], chased_r),
-                  run_time=2.25)
-        self.at("in 2023")
-        study = label("2023 · Abby & colleagues", color=GOLD)
-        collapse_branches_at_nucleus(seeded_l[1], chased_l)
-        collapse_branches_at_nucleus(seeded_r[1], chased_r)
-        self.play(swap(caveat, study), FadeIn(comparator), FadeOut(focus),
-                  Transform(control, seeded_l), Transform(test, seeded_r), run_time=1.07)
-        self.at("tracked mouse clones")
-        left_wash, right_wash = [
-            pulse_wash().stretch_to_fit_width(1.18).stretch_to_fit_height(3.64)
-            .move_to(point(x - 1.92, 0)) for x in (left, right)
-        ]
-        self.play(FadeIn(left_wash), FadeIn(right_wash), phase.animate.set_value(0), run_time=0.75)
-        match = label("Similar pulse labelling", 0, -2.82, YELLOW, 30)
-        self.play(FadeIn(match), left_wash.animate.shift(RIGHT * 1.92),
-                  right_wash.animate.shift(RIGHT * 1.92), run_time=1.40)
-        self.at("copies of notch1")
-        self.play(left_wash.animate.shift(RIGHT * 1.92),
-                  right_wash.animate.shift(RIGHT * 1.92), run_time=1.38)
-        self.play(FadeOut(left_wash), FadeOut(right_wash), run_time=0.48)
-        self.at("the clones expanded", lead=0.33)
-        new_basal_r, new_upper_r = clone_panel_data(right, expanded=True)
-        expanded_basal = cohort(new_basal_r, radius=0.38, signal=YELLOW, kind="progenitor")
-        expanded_upper = cell(*new_upper_r[0], r=0.44, signal=YELLOW)
-        known = VGroup(*cohort(basal_l, radius=0.38, signal=YELLOW, kind="progenitor"),
-                       *cohort(upper_l, radius=0.44, signal=YELLOW))
-        self.play(FadeOut(match), phase.animate.set_value(1), run_time=1.06)
-        for source, target in zip((*control[2:], test[3]), (*known[2:], expanded_upper)):
-            collapse_branches_at_nucleus(source, target)
-        divide(self, test[:2], expanded_basal, Transform(control, known),
-               FadeOut(test[2]), ReplacementTransform(test[3], expanded_upper), run_time=2.4)
-        self.at("tracking fit more", lead=0.35)
-        fate = label("More basal progenitors", 3.10, -1.81, TEAL, 30)
-        self.play(FadeIn(fate), run_time=0.63)
-        drift(expanded_basal, amp=0.12)
-        self.at("fate not speed")
-        self.play(swap(study, label("Fate, not speed", color=GOLD)), run_time=0.77)
+        badge = level_badge(3)
+        tag = scope_tag("schematic")
+        tissue = build_tissue(center=(-2.65, -0.45, 0.0), width=5.6, height=3.4, rows=4, cols=5, seed=42)
+        self.add(badge, tag, tissue)
+
+        # Inset 1: DNA repair patch
+        in_box = RoundedRectangle(corner_radius=0.18, width=4.6, height=2.6,
+                                  stroke_color=CORAL, stroke_width=3.5, fill_color=BG, fill_opacity=0.94).move_to([3.2, 0.15, 0])
+        strand = Line([1.35, 0.15, 0], [5.05, 0.15, 0], color=SLATE, stroke_width=9)
+        patch = Line([2.9, 0.15, 0], [3.55, 0.15, 0], color=AMBER, stroke_width=9)
+        rep_lab = T("repair", size=28, color=CORAL, weight=BOLD).move_to([3.2, -0.75, 0])
+        self.play(FadeIn(in_box), Create(strand), run_time=0.45)
+        self.play(Create(patch), FadeIn(rep_lab), run_time=0.55)
+
+        # Dying cell that starts copying DNA and fails (clean transition out of repair first)
+        self.at("dying cells")
+        self.play(FadeOut(strand), FadeOut(patch), FadeOut(rep_lab), run_time=0.35)
+        d_cell = RoundedRectangle(corner_radius=0.30, width=2.8, height=1.40,
+                                  stroke_color=CORAL, stroke_width=3.5, fill_color=SLATE, fill_opacity=0.20).move_to([3.2, 0.22, 0])
+        d_nuc = Ellipse(width=1.85, height=0.90, stroke_color=SLATE, stroke_width=2.2,
+                        fill_color=SLATE, fill_opacity=0.35).move_to([3.2, 0.22, 0])
+        d_top = Line([2.45, 0.30, 0], [3.95, 0.30, 0], color=SLATE, stroke_width=4.5)
+        d_bot = Line([2.45, 0.14, 0], [3.95, 0.14, 0], color=SLATE, stroke_width=4.5)
+        d_part = Line([2.75, 0.22, 0], [3.45, 0.22, 0], color=AMBER, stroke_width=5.5)
+        d_fail_x = cross_mark(0.55, color=CORAL).move_to([3.78, 0.22, 0])
+        d_fail_txt = T("failed", size=22, color=CORAL, weight=BOLD).move_to([3.2, 1.16, 0])
+        fail_lab = T("dying cell: failed copying", size=24, color=CORAL, weight=BOLD).move_to([3.2, -0.82, 0])
+        self.play(
+            FadeIn(d_cell), FadeIn(d_nuc), Create(d_top), Create(d_bot),
+            FadeIn(fail_lab),
+            run_time=0.65,
+        )
+        # Brief unzip & partial amber copying attempt, then stalled failure X
+        self.play(
+            d_top.animate.shift(UP * 0.14),
+            d_bot.animate.shift(DOWN * 0.14),
+            Create(d_part),
+            run_time=0.9,
+        )
+        self.play(
+            FadeIn(d_fail_x),
+            FadeIn(d_fail_txt),
+            d_cell.animate.set_fill(CORAL, opacity=0.14),
+            run_time=0.55,
+        )
+
+        # Clear inset cleanly BEFORE showing completed division evidence (neutral WHITE outline)
+        self.at("check for division")
+        d_all = VGroup(in_box, d_cell, d_nuc, d_top, d_bot, d_part, d_fail_x, d_fail_txt, fail_lab)
+        self.play(FadeOut(d_all), run_time=0.35)
+
+        parent_body = RoundedRectangle(corner_radius=0.22, width=1.65, height=1.25,
+                                       stroke_color=TEXT, stroke_width=3.5, fill_color=SLATE, fill_opacity=0.18).move_to([3.2, 0.25, 0])
+        parent_nuc = Ellipse(width=0.72, height=0.56, stroke_color=AMBER, stroke_width=2.5,
+                             fill_color=AMBER, fill_opacity=0.90).move_to([3.2, 0.25, 0])
+        div_a_body = RoundedRectangle(corner_radius=0.22, width=1.45, height=1.18,
+                                      stroke_color=TEXT, stroke_width=3.5, fill_color=SLATE, fill_opacity=0.18).move_to([2.32, 0.25, 0])
+        div_a_nuc = Ellipse(width=0.62, height=0.48, stroke_color=AMBER, stroke_width=2.5,
+                            fill_color=AMBER, fill_opacity=0.88).move_to([2.32, 0.25, 0])
+        div_b_body = div_a_body.copy().move_to([4.08, 0.25, 0])
+        div_b_nuc = div_a_nuc.copy().move_to([4.08, 0.25, 0])
+        div_gap = DashedLine([3.2, -0.36, 0], [3.2, 0.86, 0], color=TEXT, stroke_width=2.2, dash_length=0.12)
+        div_lab = T("division evidence", size=26, color=TEXT, weight=BOLD).move_to([3.2, -0.85, 0])
+        self.play(FadeIn(parent_body), FadeIn(parent_nuc), FadeIn(div_lab), run_time=0.45)
+        self.play(
+            ReplacementTransform(parent_body, VGroup(div_a_body, div_b_body)),
+            ReplacementTransform(parent_nuc, VGroup(div_a_nuc, div_b_nuc)),
+            Create(div_gap),
+            run_time=0.85,
+        )
+        div_a = VGroup(div_a_body, div_a_nuc)
+        div_b = VGroup(div_b_body, div_b_nuc, div_gap)
+
+        # Starting tags vary -> uneven start meters
+        self.at("starting tags vary")
+        t1 = ValueTracker(0.95)
+        t2 = ValueTracker(0.55)
+        m1 = vertical_meter(t1, [2.35, -1.25, 0], height=2.2, width=0.55)
+        m2 = vertical_meter(t2, [3.55, -1.25, 0], height=2.2, width=0.55)
+        unev_lab = T("uneven start", size=26, color=AMBER, weight=BOLD).move_to([3.25, 1.35, 0])
+        self.play(
+            FadeOut(div_a), FadeOut(div_b), FadeOut(div_lab),
+            FadeIn(m1), FadeIn(m2), FadeIn(unev_lab),
+            run_time=0.75,
+        )
+
+        # Identity needs a second marker in the same cell
+        self.at("identity needs")
+        # First: two adjacent cells (AMBER nucleus in one, BLUE cell body in neighbor)
+        adj_l = RoundedRectangle(corner_radius=0.18, width=1.45, height=1.35,
+                                 stroke_color=SLATE, stroke_width=3, fill_color=SLATE, fill_opacity=0.15).move_to([2.4, 0.2, 0])
+        adj_ln = Dot([2.4, 0.2, 0], radius=0.28, color=AMBER)
+        adj_r = RoundedRectangle(corner_radius=0.18, width=1.45, height=1.35,
+                                 stroke_color=BLUE_ID, stroke_width=3, fill_color=BLUE_ID, fill_opacity=0.55).move_to([4.05, 0.2, 0])
+        adj_rn = Dot([4.05, 0.2, 0], radius=0.28, color=SLATE)
+        bad = cross_mark(0.55).move_to([3.22, -0.95, 0])
+        bad_lab = T("neighbors don't count", size=24, color=CORAL, weight=BOLD).next_to(bad, DOWN, buff=0.12)
+        self.play(
+            FadeOut(m1), FadeOut(m2), FadeOut(unev_lab),
+            FadeIn(VGroup(adj_l, adj_ln, adj_r, adj_rn, bad, bad_lab)),
+            run_time=0.75,
+        )
+
+        self.at("same cell")
+        same_b = RoundedRectangle(corner_radius=0.22, width=1.75, height=1.50,
+                                  stroke_color=BLUE_ID, stroke_width=3.5, fill_color=BLUE_ID, fill_opacity=0.60).move_to([3.22, 0.2, 0])
+        same_n = Dot([3.22, 0.2, 0], radius=0.33, color=AMBER)
+        good = check_mark(0.55).move_to([3.22, -0.95, 0])
+        good_lab = T("same cell", size=26, color=CHECK, weight=BOLD).next_to(good, DOWN, buff=0.12)
+        self.play(
+            FadeOut(VGroup(adj_l, adj_ln, adj_r, adj_rn, bad, bad_lab)),
+            FadeIn(VGroup(same_b, same_n, good, good_lab)),
+            run_time=0.75,
+        )
         self.finish()
 
 
-class S11Return(SpokenScene):
+# ------------------------------------------------------------------ S12 Graduate: enabled
+class S12GradEnabled(SpokenScene):
     def construct(self):
-        tissue, others = birthday_wall()
-        early = cohort(EARLY, signal=YELLOW)
-        late = cohort(LATE, signal=PURPLE)
-        self.add(tissue, drift(others))
-        self.at("across tissues")
-        self.play(FadeIn(early, shift=0.28 * UP), FadeIn(late, shift=0.42 * UP), run_time=1.44)
-        drift(early, amp=0.11)
-        drift(late, amp=0.11)
-        active = ValueTracker(0)
-        time, cursor = time_strip(("Timed pulse", "Chase"), (ORANGE, TEXT), active, ends=(-4.66, 0.12))
-        self.at("dna pulse with")
-        self.play(FadeIn(time), FadeIn(cursor), run_time=0.7)
-        self.play(active.animate.set_value(1), run_time=1.6, rate_func=linear)
-        self.at("heavy label records")
-        bracket = VGroup(strip(-5.68, -3.66, -2.76, 3, YELLOW),
-                         Line(point(-5.68, -2.76), point(-5.68, -2.61), stroke_width=3, color=YELLOW),
-                         Line(point(-3.66, -2.76), point(-3.66, -2.61), stroke_width=3, color=YELLOW))
-        last = label("Last division", -4.63, -3.06, YELLOW, 29)
-        self.play(Create(bracket), run_time=0.55)
-        self.play(swap(time[2][0], last, run_time=0.60))
-        self.at("what the cell became")
-        note = boxed_label("✓  Identity check", GREEN, 31).move_to(point(3.75, -3.18))
-        verified = VMobject(stroke_color=GREEN, stroke_width=5)
-        verified.set_points_as_corners([point(-1.62, -0.34), point(-1.46, -0.50), point(-1.15, -0.15)])
-        self.play(Create(verified), run_time=0.70)
-        self.play(FadeIn(note), run_time=0.80)
+        badge = level_badge(3)
+        tag = scope_tag("schematic")
+        tissue = build_tissue(center=(-2.5, -0.45, 0.0), width=5.6, height=3.4, rows=4, cols=5,
+                              tagged_map={(0, 1): 1.0, (1, 2): 0.7, (2, 3): 0.9}, seed=42)
+        self.add(badge, tag, tissue)
+
+        self.play(tissue.animate.scale(0.62).move_to([-4.35, -0.55, 0]), run_time=0.8)
+
+        # Icon 1: inside-out brain layers (early pulse deep, late pulse superficial)
+        self.at("inside out")
+        s_early = VGroup(*[
+            Rectangle(width=0.95, height=0.26, stroke_color=BG, stroke_width=1.5,
+                      fill_color=AMBER if i == 0 else SLATE, fill_opacity=0.9)
+            for i in range(4)
+        ]).arrange(UP, buff=0.04).move_to([-0.95, 0.3, 0])
+        s_late = VGroup(*[
+            Rectangle(width=0.95, height=0.26, stroke_color=BG, stroke_width=1.5,
+                      fill_color=AMBER if i == 3 else SLATE, fill_opacity=0.9)
+            for i in range(4)
+        ]).arrange(UP, buff=0.04).move_to([0.20, 0.3, 0])
+        el_l = T("early", size=22, color=TEXT).next_to(s_early, UP, buff=0.08)
+        el_r = T("late", size=22, color=TEXT).next_to(s_late, UP, buff=0.08)
+        l1 = T("inside-out\nlayers", size=24, color=TEXT).move_to([-0.38, -0.82, 0])
+        t1 = T("radioactive\nthymidine", size=22, color=TEXT).move_to([-0.38, -1.62, 0])
+        self.play(FadeIn(VGroup(s_early, s_late, el_l, el_r, l1, t1), shift=UP * 0.2), run_time=0.7)
+
+        # Icon 2: adult neurogenesis (curved progenitor arc + AMBER & BLUE_ID new cell)
+        self.at("adult neurogenesis")
+        arc = Arc(radius=0.85, start_angle=PI * 0.15, angle=PI * 0.7, stroke_color=SLATE, stroke_width=8).move_to([2.45, 0.28, 0])
+        new_body = Circle(radius=0.24, stroke_color=BLUE_ID, stroke_width=3, fill_color=BLUE_ID, fill_opacity=0.65).move_to([2.45, 0.58, 0])
+        new_nuc = Dot([2.45, 0.58, 0], radius=0.11, color=AMBER)
+        l2 = T("adult\nneurogenesis", size=24, color=TEXT).move_to([2.45, -0.82, 0])
+        t2 = T("radioactive\nthymidine", size=22, color=TEXT).move_to([2.45, -1.62, 0])
+        self.play(FadeIn(VGroup(arc, new_body, new_nuc, l2, t2), shift=UP * 0.2), run_time=0.7)
+
+        # Icon 3: speed vs fate (branching clone diagram)
+        self.at("separate division")
+        root = Dot([5.05, 0.85, 0], radius=0.12, color=AMBER)
+        br_l = Line([5.05, 0.85, 0], [4.55, 0.05, 0], color=TEXT, stroke_width=3)
+        br_r = Line([5.05, 0.85, 0], [5.55, 0.05, 0], color=TEXT, stroke_width=3)
+        d_l = Dot([4.55, 0.05, 0], radius=0.12, color=AMBER)
+        d_r = Dot([5.55, 0.05, 0], radius=0.12, color=BLUE_ID)
+        l3 = T("speed vs.\nfate", size=24, color=TEXT).move_to([5.05, -0.82, 0])
+        t3 = T("EdU", size=22, color=AMBER).move_to([5.05, -1.52, 0])
+        self.play(FadeIn(VGroup(root, br_l, br_r, d_l, d_r, l3, t3), shift=UP * 0.2), run_time=0.7)
         self.finish()
 
 
-class S12End(EndCard):
-    LINE = "A DNA pulse marks when cells stopped dividing, not their identity."
+# ------------------------------------------------------------------ S13 Close
+class S13Close(SpokenScene):
+    def construct(self):
+        badge = level_badge(3)
+        tissue = build_tissue(center=(3.65, -0.35, 0.0), width=4.8, height=3.8, rows=4, cols=5,
+                              tagged_map={(0, 1): 1.0, (1, 2): 0.55, (2, 1): 1.0, (2, 3): 0.28}, seed=42)
+        tag = scope_tag("schematic")
+        lad = HopLadder(
+            [{"level": lv} for lv in LEVEL_NAMES],
+            here=3, x=-5.65, y_bottom=-2.45, spacing=1.32, text_w=5.55, hex_h=0.68,
+            level_size=22, title_size=24, note_size=22,
+        )
+        self.add(badge, tissue, tag)
+        self.play(ReplacementTransform(badge, lad), run_time=0.38)
+
+        # Single-word cues from TASK.md
+        cues = ["a", "tag", "newly", "dna"]
+        for i, cue in enumerate(cues):
+            self.at(cue)
+            row_mob = lad.fill(i, RUNG_TITLES[i])
+            self.play(FadeIn(row_mob, shift=RIGHT * 0.15), run_time=0.34)
+
+        self.finish()
+
+
+# ------------------------------------------------------------------ S14 End
+class S14End(EndCard):
+    LINE = "A brief tag in newly copied DNA estimates when a cell was born."

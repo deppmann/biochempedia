@@ -142,6 +142,17 @@ await test('POST: needs an account, same origin, a known feature, a lesson the h
   assert.equal(calls.length, 0);
 });
 
+await test('explain: a lesson whose short versions were all hidden (catalog screen) still works: no versions block, the lesson level is used', async () => {
+  // The page drops a hidden short version from the helper data (src/lib/short-gates.mjs); a lesson can be left with none.
+  const bare = { ...META, explainLevels: [] };
+  const L = { meta: bare, md: 'Cells grow, then split in two.', lessonLoose: 'cells grow then split in two' };
+  assert.ok(!/<versions>/.test(H.lessonBlock('explain', L)), 'no versions block');
+  assert.ok(/<versions>/.test(H.lessonBlock('explain', { ...L, meta: META })), 'a lesson with a short version keeps its block');
+  const r = H.readInput('explain', { passage: 'Cells grow, then split in two.', level: 'eli5' }, L);
+  assert.ok(!r.error, r.error);
+  assert.ok(String(r.user ?? JSON.stringify(r)).includes(META.level), 'falls back to the lesson level');
+});
+
 await test('explain: a passage that is not in the lesson, or too short, is refused before any call', async () => {
   const db = makeDb(); signIn(db); calls.length = 0;
   const env = baseEnv(db);

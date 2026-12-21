@@ -1,0 +1,465 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, FONT, Illustration, SceneFrame, useScene,
+  clamp, easeInOutCubic, fadeIn, fadeOut, lerp, progress, type SceneMap,
+} from "../../engine/src";
+
+const bg = "#1E2430", surface = "#293241", edge = "#485467", ink = "#F8FAFC";
+const gray = "#94A3B8", teal = "#2DD4BF", coral = "#FB7185";
+const deepTeal = "#0F766E", deepCoral = "#E11D48";
+const box = (left: number, top: number, width: number, height?: number): React.CSSProperties =>
+  ({position: "absolute", left, top, width, height, boxSizing: "border-box"});
+const centered: React.CSSProperties = {display: "flex", alignItems: "center", justifyContent: "center"};
+const glide = (f: number, start: number, duration = 18) => easeInOutCubic(progress(f, start, duration));
+const wave = (f: number, start: number, duration: number) => Math.sin(Math.PI * progress(f, start, duration));
+
+type WithChildren<T = {}> = T & {children?: React.ReactNode};
+const Stage: React.FC<WithChildren> = ({children}) =>
+  <SceneFrame background={bg}><div style={{...box(0,0,1920,1080), color: ink}}>{children}</div></SceneFrame>;
+
+type CopyProps = WithChildren<{
+  x: number; y: number; w: number; size?: number; weight?: number;
+  color?: string; opacity?: number; align?: "left" | "center" | "right";
+}>;
+const Copy: React.FC<CopyProps> = ({x,y,w,size=46,weight=600,opacity=1,align="center",color=ink,children}) =>
+  opacity <= 0 ? null : <div style={{...box(x,y,w), fontSize:size, fontWeight:weight, color,
+    textAlign:align, lineHeight:1.16, whiteSpace:"nowrap", opacity}}>{children}</div>;
+
+const Tag: React.FC<{example?: boolean; opacity?: number}> = ({example,opacity=1}) =>
+  <Copy x={98} y={60} w={370} align="left" size={38} opacity={opacity}>
+    {example ? "Made-up example" : "Schematic"}
+  </Copy>;
+
+// The desk stops above the opening signature. The art's unused slate edge blends
+// into the field, leaving the calendar and the two recap plots outside the desk.
+const Editor: React.FC<{switchAt?: number}> = ({switchAt}) => {
+  const opening = switchAt === undefined;
+  const width = opening ? 1584 : 1696;
+  return <div style={{...box(0,opening ? 46 : 126,width,width*9/16),
+    WebkitMaskImage:"linear-gradient(to right,black 69%,transparent 78%),linear-gradient(to bottom,transparent,black 13%)",
+    WebkitMaskComposite:"source-in"}}>
+    <Illustration fullBleed width={width} height={width*9/16}
+      poses={opening ? [{src:"editor_checking_proof.png"}] : [
+        {src:"editor_spotting_typo.png"}, {src:"editor_turning_off_lamp.png",atFrame:switchAt},
+      ]} crossFadeFrames={9}/>
+  </div>;
+};
+
+const s01_editor_question_topic: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const night = at("six hours"), days = at("Days later");
+  const ask = at("adapt too"), title = at("chronic sleep restriction");
+  const poster = glide(f,title,18);
+  return <Stage>
+    <Editor/><Tag example/>
+    <div style={{...box(1150,277,594,417),opacity:fadeIn(f,at("cuts sleep"),12)*fadeOut(f,ask,9)}}>
+      <svg width="594" height="417">
+        <rect x="4" y="32" width="586" height="380" rx="32" fill={surface} stroke={gray} strokeWidth="4"/>
+        {[110,484].map(x=><path key={x} d={`M${x} 10v51`} stroke={ink} strokeWidth="18" strokeLinecap="round"/>)}
+        <path d="M5 187H589" stroke={edge} strokeWidth="4"/>
+        {Array.from({length:14},(_,i)=>{
+          const x=38+76*(i%7), y=216+90*Math.floor(i/7);
+          return <g key={i} transform={`translate(${x},${y})`}>
+            <rect width="62" height="72" rx="11" stroke={gray} strokeWidth="2" fill={bg}/>
+            <path d="M35 14A22 22 0 1 0 52 47Q20 49 35 14" fill={ink}
+              opacity={fadeIn(f,i===0?night:days+5*(i-1),7)}/>
+          </g>;
+        })}
+      </svg>
+      <Copy x={0} y={72} w={594} size={83} opacity={fadeIn(f,night,5)}>6 hours</Copy>
+    </div>
+    <div style={{...box(754,112,1042),fontSize:132,letterSpacing:-4,lineHeight:1.01,fontWeight:700,
+      textAlign:"center",opacity:fadeIn(f,title,12)}}>Chronic Sleep<br/>Restriction</div>
+    <Copy x={1056} y={lerp(386,475,poster)} w={752} size={62} opacity={fadeIn(f,ask+9,10)}>
+      Adapted to six hours,<br/>or still slipping?
+    </Copy>
+  </Stage>;
+};
+
+const Slider: React.FC<{value?: number}> = ({value}) =>
+  <svg width="596" height="132" viewBox="0 0 596 132">
+    <rect x="34" y="54" width="528" height="24" rx="12" fill={bg} stroke={teal} strokeWidth="5"/>
+    {value!==undefined && <>
+      <path d={`M46 66h${value*504}`} stroke={teal} strokeWidth="24" strokeLinecap="round"/>
+      <circle cx={46+504*value} cy="66" r="36" fill={teal} stroke={bg} strokeWidth="7"/>
+      <circle cx={46+504*value} cy="66" r="14" fill={ink}/>
+    </>}
+  </svg>;
+
+const Device: React.FC<{size?:number; lit?:number; press?:number; elapsed?:number}> =
+  ({size=1,lit=0,press=0,elapsed=0}) =>
+  <svg width={880*size} height={410*size} viewBox="0 0 880 410">
+    <rect x="8" y="8" width="864" height="257" rx="34" fill="#111722" stroke={ink} strokeWidth="8"/>
+    <rect x="20" y="20" width="840" height="233" rx="23" fill={ink} opacity={lit*.14}/>
+    <rect x="64" y="112" height="48" width="752" rx="12" fill={surface}/>
+    {elapsed>0 && <rect x="64" y="112" width={752*elapsed} height="48" rx="12" fill={ink}/>}
+    <rect x="304" y="330" width="272" height="72" rx="36" fill="#111722"/>
+    <rect x="304" y={303+24*press} width="272" height="71" rx="36"
+      fill={press>.3?ink:gray} stroke={ink} strokeWidth="6"/>
+  </svg>;
+
+const Measure: React.FC<{rating?:boolean; active:number; opening?:number; value?:number; subtitle?:number; focus?:number}> =
+  ({rating,active,opening=1,value,subtitle=0,focus=0}) => {
+    const x = rating ? 985-210*focus : 100, w = rating ? 835+210*focus : 835-210*focus;
+    return <div style={{...box(x,245,w,590),opacity:.85+.15*opening}}>
+      <svg width={w} height="590" style={box(0,0,w)}>
+        <rect x="4" y="4" width={w-8} height="582" rx="34" fill={surface} fillOpacity={.72+.28*active}
+          stroke={gray} strokeWidth="4" strokeOpacity={.65+.35*opening} pathLength="1"
+          strokeDasharray="1" strokeDashoffset={.53*(1-opening)}/>
+        <rect x="4" y="4" width={w-8} height="582" rx="34" fill="none" stroke={ink} strokeWidth="5" opacity={active}/>
+      </svg>
+      <Copy x={0} y={73} w={w} size={60} opacity={active}>{rating?"How sleepy they felt":"Reaction test"}</Copy>
+      <div style={{...box(0,159,w,339),...centered,opacity:active}}>
+        {rating?<Slider value={value}/>:<Device size={.68-.12*focus}/>}
+      </div>
+      {rating && <Copy x={0} y={448} w={w} size={48} color={teal} opacity={subtitle}>sleepiness rating</Copy>}
+    </div>;
+  };
+
+const s02_callback_and_two_measures: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const lab=at("In a sleep lab");
+  if (f<lab) return <Stage>
+    <Editor/><Tag example/>
+    <Copy x={1056} y={435} w={752} size={62}>
+      Did his feelings<br/>match his performance?
+    </Copy>
+  </Stage>;
+  const opening=glide(f,lab,18);
+  return <Stage>
+    <Tag/>
+    <Copy x={475} y={112} w={970} size={65} opacity={fadeIn(f,lab,12)}>Sleep lab</Copy>
+    <Measure opening={opening} active={fadeIn(f,at("reaction test"),12)}/>
+    <Measure rating opening={opening} active={fadeIn(f,at("ratings"),16)}/>
+  </Stage>;
+};
+
+const s03_pvt_demo_and_lapse: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const flash = at("flashes"), press = at("presses"), quick = at("quick response");
+  const late = at("A response more"), limit = at("500 milliseconds");
+  const stamp = at("one attentional lapse"), minutes = at("10-minute");
+  // Stretch elapsed time for the demonstration. Only the delayed response
+  // crosses the white threshold. The tally below is separate from the timer.
+  const slow = f>=late, start=slow?late:f>=quick?quick:flash;
+  const down = slow?stamp:f>=quick?quick+10:press;
+  const lit = fadeIn(f,start,3)*fadeOut(f,down,5);
+  const elapsed = slow ? .615*progress(f,start,limit-start+23)+.31*progress(f,limit+23,stamp-limit-23)
+    : .32*progress(f,start,down-start);
+  const mark = fadeIn(f,stamp,5), threshold = fadeIn(f,limit,5);
+  const full = glide(f,at("Psychomotor"),13), acronym=fadeIn(f,at("PVT"),7);
+  return <Stage>
+    <Tag/>
+    <div style={{...box(105,126,1710,86),...centered,fontSize:63,fontWeight:600,whiteSpace:"nowrap"}}>
+      {full>0 && <span style={{opacity:full}}>Psychomotor Vigilance Task</span>}
+      {acronym>0 && <span style={{opacity:acronym}}>&nbsp;(PVT)</span>}
+      {full>0 && <span style={{opacity:full}}>&nbsp;·&nbsp;</span>}
+      <span style={{opacity:fadeIn(f,minutes,5)}}>10 min</span>
+    </div>
+    <div style={box(520,342,880)}>
+      <Device lit={lit} elapsed={elapsed*lit} press={wave(f,down,14)}/>
+      <svg style={box(0,-27,880)} width="880" height="260" opacity={threshold}>
+        <path d="M526 6V226" stroke={ink} strokeWidth="6"/>
+        <path d="M510 7H542L526 25Z" fill={ink}/>
+      </svg>
+    </div>
+    <Copy x={896} y={234} w={300} size={55} opacity={threshold}>500 ms</Copy>
+    <div style={{...box(520,825,880,17),borderRadius:10,background:edge}}/>
+    <div style={{...box(950,791,20,85),borderRadius:10,background:coral,opacity:mark,
+      transform:`scaleY(${mark})`}}/>
+    <Copy x={490} y={896} w={940} size={58} color={coral} opacity={mark}>one lapse</Copy>
+  </Stage>;
+};
+
+const s04_sleepiness_rating_daily_average: React.FC = () => {
+  const {at,frame:f} = useScene();
+  const together=glide(f,at("averaged"),22);
+  return <Stage>
+    <Tag/>
+    <Measure focus={1-together} active={1}/>
+    <Measure rating focus={1-together} active={fadeIn(f,at("also"),13)}
+      value={.12+.51*glide(f,at("rated"),45)} subtitle={fadeIn(f,at("sleepiness rating"))}/>
+    <div style={{...box(100,140,1720,5),background:ink,transform:`scaleX(${together})`}}/>
+    <Copy x={475} y={58} w={970} size={58} opacity={together}>Averaged by day</Copy>
+  </Stage>;
+};
+
+// The plots are qualitative. Each x represents the same instant in both panels.
+// The shapes encode only the narrated trends, without invented y-axis values.
+type Group = 4 | 6 | 8;
+type Traces = Partial<Record<Group,number>>;
+const rise = (late:boolean, group:Group, t:number) => {
+  if (group===8) return 0;
+  if (late) return (group===4?.96:.62)*(.77*t+.23*t*t);
+  return (group===4?.40:.21)*(.94*(1-Math.pow(1-t,12))+.06*t);
+};
+const colorFor = (late:boolean, group:Group) =>
+  group===8 ? gray : late ? (group===6?coral:deepCoral) : (group===6?teal:deepTeal);
+
+const Trace: React.FC<{
+  late:boolean; group:Group; fraction:number; x:number; base:number; width:number; height:number;
+  pulse?:number; small?:boolean;
+}> = ({late,group,fraction,x,base,width,height,pulse=0,small}) => {
+  if (fraction<=0) return null;
+  const color=colorFor(late,group);
+  const point=(t:number)=>[x+width*t,base-height*rise(late,group,t)];
+  const [cx,cy]=point(fraction);
+  const path = Array.from({length:101},(_,i)=>point(fraction*i/100).join(",")).join(" ");
+  const stroke=(small?9:11)+pulse*6;
+  return <g strokeLinecap="round" strokeLinejoin="round">
+    {group===4 && <polyline points={path} fill="none" stroke={ink} strokeOpacity=".63" strokeWidth={stroke+4}/>}
+    <polyline points={path} stroke={color} strokeWidth={stroke} fill="none"/>
+    <circle cx={cx} cy={cy} r={(small?10:12)+pulse*4} fill={color}
+      stroke={group===4?ink:surface} strokeWidth={group===4?2:3}/>
+  </g>;
+};
+
+interface PlotProps {
+  late?:boolean; traces:Traces; h:number; scan?:number; title?:number;
+  question?:number; open?:number; focus?:number;
+}
+const Plot: React.FC<PlotProps> = ({late=false,traces,h,scan=-1,title=1,question=0,open=1,focus=0}) => {
+  const base=h-103, height=base-131, x=44, width=470;
+  const groups:Group[]=[8,6,4];
+  return <div style={{...box(late?1014:174,0,806,h),borderRadius:28,background:surface,opacity:late?Math.max(title,open,question):1,
+    boxShadow:`inset 0 0 0 3px ${edge}`}}>
+    <div style={{...box(24,16,758,85),borderRadius:17,border:"3px solid "+gray,opacity:question*title}}/>
+    <Copy x={10} y={29} w={786} size={50} opacity={title}>
+      {late?"Late responses per test":"How sleepy they felt"}
+    </Copy>
+    <Copy x={0} y={h*.5-92} w={806} size={204} opacity={question}>?</Copy>
+    <svg width="806" height={h} opacity={open}>
+      <path d={`M${x} 115V${base+12}`} stroke={gray} strokeWidth="4"/>
+      {[0,.25,.5,.75,1].map(t=><path key={t} d={`M${x+width*t} 115V${base+9}`} stroke={gray}
+        strokeOpacity=".28" strokeWidth="2" strokeDasharray="6 10"/>)}
+      <path d={`M${x} ${base+37}v10h${width}v-10`} stroke={gray} fill="none" strokeWidth="3"/>
+      {groups.map(group=><Trace key={group} {...{group,late,x,base,width,height}}
+        fraction={traces[group]??0} pulse={group===6?focus:0}/>)}
+      {scan>=0 && scan<=1 && <g opacity={Math.sin(scan*Math.PI)}>
+        <path d={`M${x+width*scan} 110V${base+10}`} stroke={ink} strokeOpacity=".75" strokeWidth="5"/>
+        <circle cx={x+width*scan} cy={base-height*rise(late,6,scan)} r="15" fill={ink}/>
+      </g>}
+    </svg>
+    <Copy x={x} y={base+50} w={width} size={38} opacity={open}>14 days</Copy>
+    {groups.map(group=><Copy key={group} x={536} y={base-height*rise(late,group,1)-21}
+      w={264} align="left" size={36} weight={600} opacity={clamp((traces[group]??0)*9)}
+      color={group===8?gray:group===4?ink:colorFor(late,group)}>
+      {group} hours in bed
+    </Copy>)}
+  </div>;
+};
+
+const Source: React.FC = () =>
+  <div style={{...box(105,972,1715),display:"flex",justifyContent:"flex-end",
+    color:gray,fontSize:FONT.size.label,lineHeight:1.2,fontWeight:500}}>
+    Van Dongen et al., Sleep (2003)
+  </div>;
+
+const rated:Traces={8:1,6:1}, all:Traces={...rated,4:1};
+const authorLine="Van Dongen, Dinges, and colleagues (2003)";
+interface PairProps {
+  heading?:string;
+  ratings?:Traces; lapses?:Traces; title?:number; question?:number; open?:number;
+  scan?:number; focus?:number; expand?:number; compact?:number; ratingTitle?:number; solo?:number;
+}
+const Pair: React.FC<PairProps> = ({
+  heading=authorLine,
+  ratings=rated,lapses={},title=1,question=0,open=1,scan,focus,expand=0,compact=0,ratingTitle=1,solo=0,
+}) => {
+  const h=lerp(622+152*expand,542,compact);
+  return <>
+    <Tag/>
+    <Copy x={372} y={56} w={1340} size={43}>{heading}</Copy>
+    <div style={box(420*solo,140,1920,h)}>
+      <svg width="170" height={h} style={box(0,0,170)}>
+        <text transform={`translate(134 ${h/2+8}) rotate(-90)`} fill={ink} textAnchor="middle"
+          fontSize="39" fontWeight="600">Change from start</text>
+      </svg>
+      <Plot traces={ratings} title={ratingTitle} {...{h,scan,focus}}/>
+      {(open>0 || question>0 || title>0) && <Plot late traces={lapses} {...{h,scan,title,question,open}}/>}
+    </div>
+  </>;
+};
+
+const Badge: React.FC<WithChildren<{
+  x:number; y:number; w:number; alpha:number; border?:string; size?:number;
+}>> = ({x,y,w,alpha,border=ink,size=58,children}) =>
+  <div style={{...box(x,y,w,129),...centered,opacity:alpha,borderRadius:25,background:surface,
+    border:`4px solid ${border}`,fontSize:size,fontWeight:600}}>{children}</div>;
+
+const s05_study_setup_and_ratings: React.FC = () => {
+  const {at,frame:f}=useScene();
+  const year=at("2003"), names=at("Van Dongen"), cohort=at("35"), assignment=at("randomly assigned");
+  const days=at("14 days"), eight=at("8 6"), six=at("6 or"), four=at("4 hours");
+  const compare=at("Compared"), steady=at("8-hour"), short=at("6-hour");
+  const arrange=glide(f,assignment,28), intro=glide(f,names,14);
+  const dinges=fadeIn(f,at("Din")), team=fadeIn(f,at("and colleagues"));
+  return <Stage>
+    {f<year && <div>
+      <Tag/><Measure active={1}/><Measure rating active={1} value={.63} subtitle={1}/>
+      <Copy x={475} y={58} w={970} size={58}>Averaged by day</Copy>
+      <div style={{...box(100,140,1720,5),background:ink}}/>
+    </div>}
+    {f>=year && f<compare && <div>
+      <Copy x={200} y={404} w={1520} size={159} opacity={f<names?1:0}>2003</Copy>
+      {f>=names && <Copy x={105} y={lerp(414,250,glide(f,at("studied"),16))-159*arrange} w={1710} size={64} opacity={.8+.2*intro}>
+        Van Dongen{dinges>0 && <span style={{opacity:dinges}}>, Dinges</span>}
+        {team>0 && <span style={{opacity:team}}>, and colleagues</span>} (2003)
+      </Copy>}
+      <Badge x={583} y={lerp(468,245,arrange)} w={754} size={72} alpha={fadeIn(f,cohort,7)}>35 healthy adults</Badge>
+      <svg width="1920" height="960">
+        <g fill="none" stroke={gray} strokeWidth="5" strokeLinejoin="round">
+          <path d="M960 374V438" opacity={clamp(4*arrange-3)}/>
+          <path d="M960 567V709H356V770M960 709H1564V770M960 709V770" opacity={fadeIn(f,days,12)}/>
+        </g>
+      </svg>
+      <Badge x={768} y={438} w={384} alpha={fadeIn(f,days,6)}>14 days</Badge>
+      <div style={{...box(600,594,720,97),...centered,background:bg,fontSize:54,fontWeight:600,
+        opacity:fadeIn(f,at("hours in bed"),8)}}>Hours in bed each night</div>
+      {[eight,six,four].map((cue,i)=><Badge key={i} x={104+604*i} y={770} w={504}
+        alpha={fadeIn(f,cue,5)} border={i===0?gray:ink}>{8-i*2} hours in bed</Badge>)}
+    </div>}
+    {f>=compare && <div>
+      <Pair ratings={{8:progress(f,steady,98),6:progress(f,short,101)}} open={0} title={0}
+        solo={1-glide(f,at("changed little"),32)} ratingTitle={fadeIn(f,at("sleepiness"),10)}/>
+    </div>}
+    <Source/>
+  </Stage>;
+};
+
+const Choices: React.FC<{left?:number;right?:number;dim?:number;correct?:number}> =
+  ({left=1,right=1,dim=0,correct=0}) =>
+  <>{["Leveled off","Kept rising"].map((label,i)=>
+    <div key={label} style={{...box(i?1052:372,810,496,120),...centered,opacity:i?right:left,
+      borderRadius:70,border:`${4+(i?correct*3:0)}px solid ${!i&&dim>.4?gray:ink}`,
+      background:i?`rgba(248,250,252,${correct*.16})`:bg,
+      color:!i&&dim>.4?gray:ink,fontWeight:i&&correct>.4?700:600,fontSize:55}}>{label}</div>)}</>;
+
+const s06_viewer_prompt: React.FC = () => {
+  const {at,frame:f}=useScene();
+  return <Stage>
+    <Pair title={fadeIn(f,at("late responses"))} question={fadeIn(f,at("did average"))} open={0}/>
+    <Choices left={fadeIn(f,at("level off"))} right={fadeIn(f,at("keep rising"))}/>
+    <Source/>
+  </Stage>;
+};
+
+const s07_silent_hold: React.FC = () => {
+  return <Stage>
+    <Pair question={1} open={0}/><Choices/>
+    <CountdownRing x={901} y={811} size={118} strokeWidth={10} color={ink} opacity={1}/>
+    <Source/>
+  </Stage>;
+};
+
+const s08_six_hour_reveal: React.FC = () => {
+  const {at,frame:f}=useScene();
+  const uncover=at("six hours"), start=at("Those lapses");
+  // The aligner split "eight-hour" into "A Tower". Anchor to the next clear word.
+  const reference=at("group stayed",{offsetSec:-.34});
+  return <Stage>
+    <Pair question={fadeOut(f,uncover,9)} open={fadeIn(f,uncover+8,9)}
+      focus={wave(f,at("their sleepiness"),59)}
+      lapses={{6:progress(f,uncover+9,175),8:progress(f,reference,47)}}
+      scan={progress(f,start,at("little",{end:true})-start)}/>
+    <Choices dim={fadeIn(f,at("leveled off"))} correct={fadeIn(f,at("kept rising"),12)}/>
+    <Source/>
+  </Stage>;
+};
+
+const s09_four_hour_contrast: React.FC = () => {
+  const {at,frame:f}=useScene();
+  return <Stage>
+    <Pair expand={glide(f,0,22)} lapses={{...rated,4:progress(f,at("four hours"),112)}}
+      ratings={{...rated,4:progress(f,at("sleepiness ratings"),99)}}/>
+    <Source/>
+  </Stage>;
+};
+
+const Evidence: React.FC<{rep?:number; finding?:number;
+  limits?:number; lab?:number; averages?:number; vary?:number}> =
+  ({rep=1,finding=1,limits=0,lab=0,averages=0,vary=0}) =>
+  <>
+    <div style={{...box(100,705,1720,111),background:surface,borderLeft:`13px solid ${teal}`,
+      borderRadius:12,opacity:rep}}>
+      <Copy x={36} y={10} w={1630} align="left" size={39} weight={700}>
+        An independent study later confirmed the same divergence in adolescents,
+      </Copy>
+      <Copy x={36} y={56} w={1630} align="left" size={39} weight={400} opacity={finding}>
+        with attention lapses still rising after self-rated sleepiness flattened out.
+      </Copy>
+    </div>
+    <div style={{...box(100,839,1720,111),...centered,justifyContent:"flex-start",paddingLeft:45,border:`4px solid ${gray}`,
+      borderRadius:12,opacity:limits,fontSize:38,whiteSpace:"nowrap"}}>
+      <strong>Limits</strong>
+      <span style={{opacity:lab}}>&emsp;Controlled lab schedules for adults</span>
+      <span style={{opacity:averages}}>&nbsp; · &nbsp;Group averages</span>
+      <span style={{opacity:vary}}>&nbsp; · &nbsp;Individuals vary</span>
+    </div>
+  </>;
+
+const s10_teen_replication: React.FC = () => {
+  const {at,frame:f}=useScene();
+  return <Stage>
+    <Pair heading="Adult study" ratings={all} lapses={all} expand={1} compact={glide(f,0,31)}/>
+    <Evidence rep={fadeIn(f,at("confirmed"),15)} finding={fadeIn(f,at("Attention lapses"))}/>
+  </Stage>;
+};
+
+const s11_study_limits: React.FC = () => {
+  const {at,frame:f}=useScene();
+  return <Stage>
+    <Pair heading="Adult study" ratings={all} lapses={all} compact={1}/>
+    <Evidence limits={fadeIn(f,at("limits"))} lab={fadeIn(f,at("controlled"))}
+      averages={fadeIn(f,at("group averages"))} vary={fadeIn(f,at("individuals"))}/>
+  </Stage>;
+};
+
+const Mini: React.FC<{late?:boolean; amount:number; pulse:number}> = ({late=false,amount,pulse}) =>
+  <div style={{...box(1210,late?592:218,608,346),background:surface,borderRadius:24}}>
+    <Copy x={0} y={23} w={608} size={46}>{late?"Late responses":"How sleepy they felt"}</Copy>
+    <svg width="608" height="346">
+      <path d="M54 105V298H557" fill="none" stroke={gray} strokeWidth="4"/>
+      <Trace late={late} group={6} fraction={amount} x={54} width={496} base={298}
+        height={late?291:243} pulse={pulse} small/>
+    </svg>
+  </div>;
+
+const s12_close_editor: React.FC = () => {
+  const {at,frame:f}=useScene();
+  const start=at("adult study"), compare=at("Across short nights"), end=at("little",{end:true});
+  const sweep=wave(f,compare,end-compare);
+  return <Stage>
+    <Editor switchAt={at("Sleepiness ratings alone")}/><Tag example/>
+    <div style={{opacity:fadeIn(f,start,14)}}>
+      <Copy x={1210} y={135} w={608} size={40}>Adult study · Schematic</Copy>
+      <Mini amount={progress(f,start,55)} pulse={sweep}/>
+      <Mini late amount={progress(f,at("average lapses"),99)} pulse={sweep}/>
+    </div>
+  </Stage>;
+};
+
+const s13_end_card: React.FC = () => {
+  return <SceneFrame background={bg}>
+    <EndCard enterAtFrame={-12} liftBeforeReveal revealStripAtFrame={90} stripFadeFrames={0}
+      headlineFontSize={62} headlineMaxWidth={1580} initialHeadlineY={460} stripTop={262}
+      accentHex={teal} dividerHex={gray} otherLabelMuted
+      hereFontSize={38} otherFontSize={36} rowPadding="15px 26px 15px 34px" rowGap={13}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_editor_question_topic,
+  s02_callback_and_two_measures,
+  s03_pvt_demo_and_lapse,
+  s04_sleepiness_rating_daily_average,
+  s05_study_setup_and_ratings,
+  s06_viewer_prompt,
+  s07_silent_hold,
+  s08_six_hour_reveal,
+  s09_four_hour_contrast,
+  s10_teen_replication,
+  s11_study_limits,
+  s12_close_editor,
+  s13_end_card,
+};

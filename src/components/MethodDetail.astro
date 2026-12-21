@@ -2,11 +2,18 @@
 import { getCollection } from '../lib/content';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import FilmTranscript from './FilmTranscript.astro';
+import { transcriptText } from '../lib/film-transcript';
+import { filmUploadDate } from '../lib/film-dates';
+import { filmIsoDuration } from '../lib/films';
+import { SITE_ORIGIN } from '../lib/site-host.mjs';
 import { COURSES, courseHref } from '../data/courses';
+import { stageOf } from '../data/stages';
+import { METHOD_LEVELS, METHOD_LEVEL_LABEL, levelOfStage, methodLevels } from '../lib/method-levels.mjs';
+import '../styles/film-levels.css';
 import { CATEGORY_LABELS, filmExampleLessons, filmLength, listedMethods, methodHref, type Method } from '../data/methods';
 
 /* One page per method in the library: the film, what the method unlocked, and every
-   lesson that teaches or relies on it, grouped by course. A method whose film is not made
+   lesson that teaches or relies on it, grouped by level and then by course. A method whose film is not made
    yet still gets its page, so every link to it lands somewhere useful. Drafts are linked
    only in `astro dev`, like everywhere else. */
 interface Props {
@@ -28,10 +35,46 @@ const exampleSlugs = filmExampleLessons(m);
 const exampleLessons = exampleSlugs.length
   ? (await getCollection('lessons', ({ data }) => !data.draft && exampleSlugs.includes(data.slug))).sort((a, b) => exampleSlugs.indexOf(a.data.slug) - exampleSlugs.indexOf(b.data.slug))
   : [];
+/* "What to know at your level": a line for each level whose live lessons link this method (the lessons
+   above are already live only), in the order the data gives, simplest first. No atLevel, no block. */
+const courseLevel = new Map(COURSES.map((c) => [c.slug, levelOfStage(stageOf(c))]));
+const levelOfLesson = (slug: string) => { const l = bySlug.get(slug); return l ? courseLevel.get(l.data.course) : undefined; };
+const metLevels = methodLevels(m, levelOfLesson);
+const atLevel = (m.atLevel ?? []).filter((x) => metLevels.includes(x.level));
+/* "Where it is taught", grouped under the same level headings as the block above, simplest first, then by
+   course (heartbeat idea, 2026-12-15): a high school reader finds their own lessons without hunting. Each
+   level name in the block links to its group. A course whose level is unknown falls into a last "Other" group. */
+const levelGroups = [...METHOD_LEVELS, undefined]
+  .map((lv) => ({ lv, courses: byCourse.filter(({ c }) => courseLevel.get(c.slug) === lv) }))
+  .filter((g) => g.courses.length > 0);
+const levelAnchor = (lv: string) => `taught-${lv}`;
+const hasGroup = new Set(levelGroups.map((g) => g.lv));
+const levelName = (lv?: string) => (lv ? (METHOD_LEVEL_LABEL as Record<string, string>)[lv] : 'Other');
+/* The film as a schema.org VideoObject with its whole transcript, and a plain Markdown copy of the page
+   (scripts/agent-markdown.mjs), so search engines and AI agents can find and read the film (Chris, 2026-12-18). */
+const abs = (u: string) => new URL(u, SITE_ORIGIN).href;
+const pageUrl = abs(`/methods/${m.slug}/`);
+const videoLd = film ? {
+  '@context': 'https://schema.org',
+  '@type': 'VideoObject',
+  name: film.title,
+  description: `${m.name}: ${m.summary}`,
+  thumbnailUrl: abs(film.poster),
+  contentUrl: abs(film.src),
+  duration: filmIsoDuration(film.durationSec),
+  inLanguage: 'en',
+  isAccessibleForFree: true,
+  isPartOf: { '@type': 'WebPage', name: `${m.name} — Methods library`, url: pageUrl },
+  uploadDate: filmUploadDate(film),
+  creator: { '@type': 'Person', name: 'Christopher Deppmann', url: abs('/about/') },
+  transcript: transcriptText(film.captions),
+} : undefined;
 const related = listedMethods().filter((o) => o.slug !== m.slug && o.category === m.category).slice(0, 6);
 ---
 
-<BaseLayout title={`${m.name} — Methods — STEMhop`} description={m.summary}>
+<BaseLayout title={`${m.name} — Methods — STEMhop`} description={m.summary} jsonLd={videoLd}
+  ogImage={film?.poster}
+  alternates={film ? [{ type: 'text/markdown', href: `/methods/${m.slug}.md`, title: 'This method page as plain Markdown' }] : []}>
   <section class="wrap method-hero">
     <p class="eyebrow"><a href="/methods/">Methods library</a> · {CATEGORY_LABELS[m.category]}</p>
     <h1>{m.name}</h1>
@@ -55,6 +98,12 @@ const related = listedMethods().filter((o) => o.slug !== m.slug && o.category ==
           </p>
         </figcaption>
       </figure>
+      {film.notes && film.notes.length > 0 && (
+        <div class="film-notes">
+          <p class="film-notes-h">Film notes</p>
+          <ul>{film.notes.map((n) => <li>{n.text} <a href={n.href}>{n.label}</a>.</li>)}</ul>
+        </div>
+      )}
       <FilmTranscript captions={film.captions} title={film.title} id="method" />
       {exampleLessons.length > 0 && (
         <p class="film-src">
@@ -70,6 +119,20 @@ const related = listedMethods().filter((o) => o.slug !== m.slug && o.category ==
   )}
 
   <div class="wrap method-body">
+    {atLevel.length > 0 && (
+      <section aria-labelledby="atlevel-h">
+        <h2 id="atlevel-h">What to know at your level</h2>
+        <dl class="atlevel">
+          {atLevel.map((x) => (
+            <div class={`lv-${x.level}`}>
+              <dt>{hasGroup.has(x.level) ? <a href={`#${levelAnchor(x.level)}`} title="Lessons at this level">{METHOD_LEVEL_LABEL[x.level]}</a> : METHOD_LEVEL_LABEL[x.level]}</dt>
+              <dd>{x.line}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    )}
+
     {m.unlocked && m.unlocked.length > 0 && (
       <section aria-labelledby="unlocked-h">
         <h2 id="unlocked-h">What it unlocked</h2>
@@ -85,12 +148,17 @@ const related = listedMethods().filter((o) => o.slug !== m.slug && o.category ==
     <section aria-labelledby="where-h">
       <h2 id="where-h">Where it is taught</h2>
       <p class="sub">{lessons.length === 1 ? 'One lesson uses' : `${lessons.length} lessons use`} this method.</p>
-      {byCourse.map(({ c, ls }) => (
-        <div class="course-group">
-          <h3 id={c.slug}><a href={courseHref(c.slug)}>{c.title}</a></h3>
-          <ul class="lesson-list">
-            {ls.map((l) => <li><a href={`/lessons/${l.data.slug}/`}>{l.data.title}</a></li>)}
-          </ul>
+      {levelGroups.map(({ lv, courses }) => (
+        <div class={`level-group${lv ? ` lv-${lv}` : ''}`} id={lv ? levelAnchor(lv) : 'taught-other'}>
+          {levelGroups.length > 1 && <h3 class="level-h">{levelName(lv)}</h3>}
+          {courses.map(({ c, ls }) => (
+            <div class="course-group">
+              <h4 id={c.slug}><a href={courseHref(c.slug)}>{c.title}</a></h4>
+              <ul class="lesson-list">
+                {ls.map((l) => <li><a href={`/lessons/${l.data.slug}/`}>{l.data.title}</a></li>)}
+              </ul>
+            </div>
+          ))}
         </div>
       ))}
     </section>
@@ -130,16 +198,32 @@ const related = listedMethods().filter((o) => o.slug !== m.slug && o.category ==
     .soon { margin: var(--ddp-space-4) 0 var(--ddp-space-8); max-width: 62ch; padding: var(--ddp-space-4) var(--ddp-space-5); border: 1px dashed var(--ddp-color-border, #d6d3cc); border-radius: 10px; color: var(--ddp-color-muted); }
     .film-src { margin: calc(-1 * var(--ddp-space-2)) 0 var(--ddp-space-5); max-width: 72ch; font-size: var(--ddp-text-sm); line-height: 1.55; color: var(--ddp-color-ink-soft); }
     .film-src a { color: var(--ddp-color-accent); text-underline-offset: 3px; }
+    .film-notes { margin: 0 0 var(--ddp-space-4); max-width: 72ch; font-size: var(--ddp-text-sm); line-height: 1.55; color: var(--ddp-color-ink-soft); }
+    .film-notes-h { margin: 0; font-weight: 600; color: var(--ddp-color-ink); }
+    .film-notes ul { margin: var(--ddp-space-1) 0 0; padding-left: 1.2em; }
+    .film-notes a { color: var(--ddp-color-accent); text-underline-offset: 3px; }
     .note { margin: 0; max-width: 72ch; font-size: var(--ddp-text-xs); line-height: 1.55; color: var(--ddp-color-muted); }
     .method-body { display: grid; gap: var(--ddp-space-8); padding-bottom: var(--ddp-space-12); max-width: 880px; }
     h2 { font-family: var(--ddp-font-serif); font-weight: 500; color: var(--ddp-color-primary); font-size: var(--ddp-text-xl); margin: 0 0 var(--ddp-space-3); }
     h3 { font-size: var(--ddp-text-base); margin: var(--ddp-space-4) 0 var(--ddp-space-2); }
-    h3 a { color: var(--ddp-color-ink); }
-    #where-h, .course-group h3 { scroll-margin-top: 5.5rem; }
-    .course-group h3:target { background: var(--ddp-color-accent-soft); outline: 2px solid var(--ddp-color-accent); outline-offset: 3px; border-radius: 2px; }
+    h3 a, h4 a { color: var(--ddp-color-ink); }
+    h4 { font-size: var(--ddp-text-base); margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
+    #where-h, .course-group h4, .level-group { scroll-margin-top: 5.5rem; }
+    .level-group { margin-top: var(--ddp-space-4); padding-left: var(--ddp-space-4); border-left: 4px solid var(--lv, var(--ddp-color-border, #d6d3cc)); }
+    .level-group.lv-college { --lv: var(--lv-college-core); }
+    .level-group:target { background: color-mix(in srgb, var(--ddp-color-accent-soft) 60%, transparent); }
+    .level-h { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ddp-color-ink-soft); }
+    .atlevel dt a { color: inherit; text-underline-offset: 3px; }
+    .course-group h4:target { background: var(--ddp-color-accent-soft); outline: 2px solid var(--ddp-color-accent); outline-offset: 3px; border-radius: 2px; }
     .sub { margin: 0; color: var(--ddp-color-muted); font-size: var(--ddp-text-sm); }
     .unlocked, .lesson-list, .sources { margin: 0; padding-left: 1.2rem; display: grid; gap: var(--ddp-space-2); line-height: 1.55; }
     .sources { font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
+    .atlevel { margin: 0; display: grid; gap: var(--ddp-space-3); }
+    .atlevel > div { display: grid; grid-template-columns: 8.5rem 1fr; gap: var(--ddp-space-1) var(--ddp-space-4); align-items: baseline; padding-left: var(--ddp-space-3); border-left: 4px solid var(--lv); }
+    .atlevel .lv-college { --lv: var(--lv-college-core); }
+    .atlevel dt { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ddp-color-ink-soft); }
+    .atlevel dd { margin: 0; line-height: 1.55; max-width: 62ch; }
+    @media (max-width: 34rem) { .atlevel > div { grid-template-columns: 1fr; } }
     .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--ddp-space-2); }
     .chips a { display: inline-block; padding: 0.3rem 0.8rem; border-radius: 999px; border: 1px solid var(--ddp-color-border, #d6d3cc); text-decoration: none; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); }
     .chips a:hover { border-color: var(--ddp-color-accent); }

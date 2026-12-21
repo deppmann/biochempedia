@@ -18,7 +18,7 @@ export function helperAllowed(course) {
 export function levelLabel(course) {
   const subject = course?.subject ?? 'biology';
   switch (course?.tier) {
-    case 'highschool': return `high school ${subject} (grades 9 to 10)`;
+    case 'highschool': return course.ladderStep === 3 ? `AP-level high school ${subject} (grades 11 to 12)` : `high school ${subject} (grades 9 to 10)`;
     case 'foundation': return `first-year college ${subject}`;
     case 'core': return `second-year college ${subject}`;
     case 'elective': return 'upper-level college course';

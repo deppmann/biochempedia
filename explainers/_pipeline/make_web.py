@@ -4,9 +4,10 @@
     <fw-venv>/bin/python make_web.py --dir <video dir> [--master hq]
 
 Captions: each scene's audio/<id>.wav is transcribed with faster-whisper (word timestamps, cached in
-_shared/stt/wav-<sha>.json). Word spellings are taken from script.json's narration wherever the two
-agree word-for-word or nearly so (fixes "km" → "Km", "Lavinthal" → "Levinthal"); where the narration
-text differs from what was said, the transcript wins, so captions always match the audio.
+_shared/stt/wav-<sha>.json). The cue TEXT is the scene's written `caption` (else `narration`), one cue per
+sentence (long sentences split at a comma); the recognized words only time each sentence, aligned to the
+spoken `tts`. A scene whose caption and spoken text do not have the same sentences falls back to the old
+route: the transcript's words, respelled from the narration where they line up.
 Scene offsets come from the rendered segments in .render-<master>/<id>.mp4.
 Writes <dir>/web/explainer.mp4 (1080p30, CRF 27, AAC 96k mono, faststart), poster.jpg, explainer.vtt.
 """
@@ -90,10 +91,12 @@ def sample_corner(master, fps=2, width=320):
     return np.frombuffer(raw, dtype=np.uint8)[: len(raw) // (w * h * 3) * w * h * 3].reshape(-1, h, w, 3)
 
 
-def stamp_plan(master, end_t, fps=2):
+def stamp_plan(master, end_t, fps=2, bg=BG_RGB):
     """None = stamp everywhere until end_t (corner free, or occupied for <= OCCUPIED_AFTER s in total);
-    otherwise the list of clear (start, end) ranges in which to stamp. Prints what is skipped."""
-    occ = corner_occupied(sample_corner(master, fps))
+    otherwise the list of clear (start, end) ranges in which to stamp. Prints what is skipped.
+    bg is the film's backdrop colour: a film drawn on its own slate passes --bg so its empty corner reads as clear
+    (2026-12-12: three methods remakes on #29303C were read as 'corner occupied' for the whole film and shipped unstamped)."""
+    occ = corner_occupied(sample_corner(master, fps), bg=bg)
     occ_s = float(occ[: int(end_t * fps)].sum()) / fps
     if occ_s <= OCCUPIED_AFTER:
         return None
@@ -278,12 +281,92 @@ def keep_narrated(cues, scene):
     return merge_repeats(kept, scene)
 
 
+# --- Captions from the script's own caption text (2026-12-19) ---------------------------------------------
+# Cue TEXT now comes from the scene's written
+# `caption` (else `narration`); the recognizer gives only the TIMING. Respelling the recognizer's words broke
+# wherever the written and spoken forms differ: "one -fourth times one -fourth" for "1/4 × 1/4", "10% %",
+# "4× times", "Big P", a dropped "Is", stray words carried into the next cue. Sentences are matched one to
+# one: the spoken text (tts) and the caption have the same sentences, and each recognized word is assigned to
+# a spoken sentence by alignment. A scene that cannot be matched falls back to the old respelled cues.
+SENT = re.compile(r"(?<=[.!?])[\"\u201d')\]]*\s+(?=[\"\u201c(\[]?[A-Z0-9\u2212\-\u0394\u00b5])")
+IPA = re.compile(r"\[([^\]]+)\]\(/[^)]*/\)")
+
+
+def sentences(text):
+    return [x.strip() for x in SENT.split(text.strip()) if x.strip()]
+
+
+def sentence_times(words, spoken):
+    """Start and end time of each spoken sentence, from recognized words aligned to the spoken text."""
+    sp = [(k, i) for i, s in enumerate(spoken) for k in toks(s)]
+    wt = [(k, w) for w in words for k in (toks(w[2]) or [""])]
+    a, b = [k for k, _ in wt], [k for k, _ in sp]
+    sid = [None] * len(wt)
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op == "equal" or (op == "replace" and i2 - i1 and j2 - j1):
+            for k in range(i2 - i1):
+                sid[i1 + k] = sp[min(j1 + round(k * (j2 - j1) / (i2 - i1)), j2 - 1)][1]
+    last = None                      # unmatched words join the sentence before them, else the one after
+    for k in range(len(sid)):
+        sid[k] = last if sid[k] is None else sid[k]; last = sid[k]
+    nxt = None
+    for k in range(len(sid) - 1, -1, -1):
+        sid[k] = nxt if sid[k] is None else sid[k]; nxt = sid[k]
+    times = [[None, None] for _ in spoken]
+    for (_, w), s in zip(wt, sid):
+        if s is None:
+            continue
+        if times[s][0] is None or w[0] < times[s][0]:
+            times[s][0] = w[0]
+        if times[s][1] is None or w[1] > times[s][1]:
+            times[s][1] = w[1]
+    for i in range(1, len(times)):  # sentences keep their spoken order
+        if None not in times[i] and None not in times[i - 1] and times[i][0] < times[i - 1][1]:
+            times[i][0] = times[i - 1][1]
+    return times
+
+
+def split_long(text, a, b, max_chars=84):
+    """One cue per sentence; a long sentence splits at a comma, semicolon or colon nearest its middle, else at a
+    space, with time shared by length."""
+    if len(text) <= max_chars:
+        return [[a, b, text]]
+    mid, cut = len(text) / 2, None
+    for m in re.finditer(r"[,;:]\s", text):
+        if cut is None or abs(m.end() - mid) < abs(cut - mid):
+            cut = m.end()
+    if cut is None or not (len(text) * 0.25 < cut < len(text) * 0.75):
+        cut = min((m.end() for m in re.finditer(r"\s", text)), key=lambda e: abs(e - mid), default=None)
+    if cut is None:
+        return [[a, b, text]]
+    left, right = text[:cut].strip(), text[cut:].strip()
+    tm = a + (b - a) * len(left) / max(1, len(left) + len(right))
+    return split_long(left, a, tm, max_chars) + split_long(right, tm, b, max_chars)
+
+
+def caption_cues(words, scene, offset):
+    """Cues whose text is the scene's written caption, timed by the speech. None when it cannot be matched."""
+    cap = sentences(scene.get("caption") or scene.get("narration") or "")
+    spoken = sentences(IPA.sub(r"\1", scene.get("tts") or scene.get("narration") or ""))
+    if not cap or not words or len(cap) != len(spoken):
+        return None
+    times = sentence_times(words, spoken)
+    if any(None in t for t in times):
+        return None
+    cues = []
+    for (a, b), text in zip(times, cap):
+        cues += split_long(text, offset + a, offset + b)
+    return cues
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", required=True)
     ap.add_argument("--master", default="hq")
     ap.add_argument("--no-stamp", action="store_true", help="leave the Hex mark off the web film")
+    ap.add_argument("--bg", default=None, help="the film's backdrop colour as #rrggbb, when it is not the house #0f1117")
     a = ap.parse_args()
+    bg = tuple(int(a.bg.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)) if a.bg else BG_RGB
     d = Path(a.dir)
     script = json.loads((d / "script.json").read_text())
     segdir, master = d / f".render-{a.master}", d / f"{a.master}.mp4"
@@ -295,7 +378,12 @@ def main():
         if s.get("narration"):
             if poster_t is None:
                 poster_t = t0 + L * 0.55
-            cues += keep_narrated(cues_from(respell(words_for(d / "audio" / f"{s['id']}.wav"), s["narration"]), t0), s)
+            ws = words_for(d / "audio" / f"{s['id']}.wav")
+            cc = caption_cues(ws, s, t0)
+            if cc is None:
+                print(f"  {s['id']}: caption and speech sentences do not pair up; cues from the recognizer")
+                cc = keep_narrated(cues_from(respell(ws, s["narration"]), t0), s)
+            cues += cc
         end_t = t0          # start of the last scene (the Hex end card), where the mark stops
         t0 += L
     for i in range(len(cues) - 1):   # let each cue linger until the next starts, at most 0.8 s extra
@@ -305,7 +393,7 @@ def main():
            "-ac", "1", "-movflags", "+faststart", str(web / "explainer.mp4")]
     plan = None
     if not (a.no_stamp or not STAMP.exists()):
-        plan = stamp_plan(master, end_t)
+        plan = stamp_plan(master, end_t, bg=bg)
         if plan == []:
             print("  Hex stamp: corner never clear for long enough; no stamp")
     if a.no_stamp or not STAMP.exists() or plan == []:

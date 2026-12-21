@@ -42,6 +42,8 @@ jobs:
       # Scoped CSS must never target elements a component builds at runtime.
       - run: node scripts/check-scoped-styles.mjs
       - run: node scripts/check-flashcards.mjs
+      # American spelling in lessons, flashcards and visible page text (courses held until their clarity pass excepted).
+      - run: node scripts/spelling/american.mjs --check
       # Every crisis-support box must be the canonical text, word for word.
       - run: node scripts/check-crisis-box.mjs
       - run: node scripts/check-listen.mjs
@@ -49,6 +51,8 @@ jobs:
       - run: node scripts/check-side-hops.mjs
       # Films: the end card is silent and short; closing narration gets its own scene before it.
       - run: node scripts/check-film-scripts.mjs
+      # Method pages: the "What to know at your level" lines (levels the lessons link, order, length, banned words).
+      - run: node scripts/check-method-levels.mjs
       # Film timelines for the theater on /watch/: scene matching, hand-checked maps (no figure before
       # the answer it shows), and the lesson anchors the theater links to, against this build.
       - run: node scripts/test-film-timelines.mjs
@@ -70,9 +74,15 @@ jobs:
       - run: node scripts/check-topic-graph.mjs
       # The graph's rules, the merge of readers' answers and the build-time API, against the real lessons.
       - run: node scripts/test-topic-graph.mjs
+      # Cross-subject links (the same idea, or one next door, in biology, neuroscience and psychology): both lessons
+      # live and in different lanes, the heading named in each still on the page, "same" listed on both sides, at most three per lesson.
+      - run: node scripts/check-cross-links.mjs
       # Hopping: the sentence under each lesson's hook over every lesson and idea in the graph (no empty line,
       # no doubled word, the true size of each step), and the idea search's ranking on fixed queries.
       - run: node scripts/test-hop.mjs
+      # The gates on short versions: the catalog screen (hide) and the relative test ("Simpler" or "Short summary"),
+      # against thirty versions read by hand, and that a hidden one is offered nowhere.
+      - run: node scripts/test-short-gates.mjs
       # The mini syllabus and the teacher's syllabus matcher: accuracy on fixed questions and syllabi (two sets
       # held out), the path's minutes, the Word reader, and that nothing typed or pasted is sent anywhere.
       - run: node scripts/test-syllabus.mjs
@@ -95,3 +105,7 @@ jobs:
       - run: node scripts/test-calendar.mjs
       # The front door: old anchors, the three doors, the role choice, and no link to a switched-off feature.
       - run: node scripts/test-home.mjs
+      # Subjects: every course's subject has a page; each page is in the sitemap, llms.txt and catalog.json; the header lists exactly the subjects with a visible course.
+      - run: node scripts/check-subjects.mjs
+      # The map (/ideas/map/): every live course on the ladders exactly once, on its level and subject; no link to a course, lesson or idea that does not exist; listed in the sitemap, llms.txt and catalog.json.
+      - run: node scripts/check-map.mjs

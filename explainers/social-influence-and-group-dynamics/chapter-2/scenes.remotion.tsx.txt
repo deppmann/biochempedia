@@ -1,0 +1,457 @@
+import React from "react";
+import {
+  COLORS, CountdownRing, EndCard, FONT, FRAME, Img, SceneFrame, easeInOutCubic, fadeIn, fadeOut,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const slate = "#1E293B", coal = "#151D2B", white = "#F8FAFC", gray = "#94A3B8";
+const MUTED = COLORS.inkMuted;
+const teal = "#14B8A6", amber = "#F97316", green = "#22C55E", edge = "#435268";
+const open = "pier_open.png", walk = "pier_step_forward.png", calm = "pier_calmer_faces.png";
+const move = (f: number, start: number, length = 18) => easeInOutCubic(progress(f, start, length));
+type WithChildren<P = {}> = P & {children?: React.ReactNode};
+const Stage: React.FC<WithChildren> = ({children}) =>
+  <SceneFrame background={slate}>{children}</SceneFrame>;
+const Layer: React.FC<WithChildren> = ({children}) =>
+  <svg width={1920} height={1080} style={{position:"absolute", left:0, top:0}}>{children}</svg>;
+
+// Coordinates are in the source artwork. Keep each crop proportional, including during a push.
+function Pier({file=open, x=0, y=0, w=1920, h=1080, cx=960, cy=540, zoom=1, alpha=1, r=0}: {
+  file?:string; x?:number; y?:number; w?:number; h?:number; cx?:number; cy?:number;
+  zoom?:number; alpha?:number; r?:number;
+}) {
+  const {mediaSrc} = useScene();
+  if (alpha <= 0) return null;
+  return <div data-background="true" style={{position:"absolute",left:x,top:y,width:w,height:h,
+    borderRadius:r,overflow:"hidden",opacity:alpha}}>
+    <Img src={mediaSrc(file)!} style={{position:"absolute",left:w/2-cx*zoom,top:h/2-cy*zoom,
+      width:1920*zoom,height:1080*zoom}}/>
+  </div>;
+}
+function T({x=960,y,s=54,c=white,a=1,wt=700,align="middle",children}: WithChildren<{
+  x?:number;y:number;s?:number;c?:string;a?:number;wt?:number;align?:"middle"|"start"|"end";
+}>) {
+  return a<=0 ? null : <text x={x} y={y} fontSize={s} fontWeight={wt} textAnchor={align}
+    fill={c} opacity={a}>{children}</text>;
+}
+function box(x:number,y:number,w:number,h:number,fill=coal,border=edge,r=26,sw=2) {
+  return <rect x={x} y={y} width={w} height={h} rx={r} fill={fill} stroke={border} strokeWidth={sw}/>;
+}
+function arrow(x:number,top:number,bottom:number,c:string,size:number,t:number) {
+  const d=Math.sign(bottom-top), y=lerp(top+d*size,bottom,t);
+  return <g opacity={Math.min(1,t*5)}>
+    <path d={`M${x} ${top} V${y-d*size*.82}`} fill="none" stroke={c} strokeWidth={size*.65} strokeLinecap="round"/>
+    <path d={`M${x-size} ${y-d*size} h${2*size} L${x} ${y} Z`} fill={c}/>
+  </g>;
+}
+
+const s01_hook_topic: React.FC = () => {
+  const {frame:f, at} = useScene();
+  const zoom=lerp(.925,1,move(f,at("bystander effect"),66));
+  const q=fadeIn(f,at("Can a bigger"),14), lift=move(f,at("This is about"),17), title=fadeIn(f,at("bystander odds"),11);
+  return <Stage>
+    <Pier x={960*(1-zoom)} w={1920*zoom} h={1080*zoom} zoom={zoom}/>
+    <Layer>
+      <rect width={1920} height={1080} fill={coal} opacity={q*.15}/>
+      <T y={150} s={118} a={title}>Bystander Odds</T>
+      <T y={lerp(136,222,lift)} s={48} wt={600} a={q}>When does a bigger crowd beat one lone person,</T>
+      <T y={lerp(194,278,lift)} s={48} wt={600} a={fadeIn(f,at("fall behind"))}>and when does it fall behind?</T>
+    </Layer>
+  </Stage>;
+};
+
+// Each study starts with its own unit. The ferry crops illustrate what to count.
+function Panel({unit,source,status,citation,children}:WithChildren<{
+  unit:string;source:string;status:string;citation?:string;
+}>) {
+  return <Stage>
+    <Layer>
+      {box(100,60,1720,citation?833:960)}
+      <T y={170} s={86}>{unit}</T>
+      <T y={249} s={48} wt={500}>{source}</T>
+      <path d="M165 288 H1755" stroke={edge} strokeWidth={2}/>
+      {status && (citation
+        ? <g>{box(100,923,980,100,coal,edge,50)}<T x={590} y={991} s={49}>{status}</T></g>
+        : <g>{box(235,893,1450,100,slate,edge,50)}<T y={961} s={49}>{status}</T></g>)}
+    </Layer>
+    {citation && <div data-safe-check="true" style={{position:"absolute",right:FRAME.safeMarginX,
+      top:970,fontSize:FONT.size.label,fontWeight:FONT.weight.medium,color:MUTED,
+      opacity:.78,whiteSpace:"nowrap"}}>{citation}</div>}
+    {children}
+  </Stage>;
+}
+const s02_unit_one_person: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const unit=at("one person"), shift=move(f,at("Extra onlookers"),24);
+  // The aligner spells the surnames phonetically. The display follows the script.
+  const replication=f>=at("That drop");
+  const study=(f>=at("Fisher's")?"Fischer et al.":"")+(f>=at("2011")?" (2011)":"");
+  const source=replication?"105 effects, over 7,700 people":study+
+    (f>=at("105")?"  ·  105 effects":"")+(f>=at("7,700")?", over 7,700 people":"");
+  const status=(replication?"Replicated overall":"")+(f>=at("varies")?" · varies by context":"");
+  const down=move(f,at("lowered"),36);
+  return <Panel unit={f>=unit?"One person":"First, count…"} source={source} status={status}
+    citation={replication?study:undefined}>
+    <Pier x={740-495*shift} y={318} w={440} h={540} cx={1178} cy={457} zoom={1.95} r={30}/>
+    <Layer>
+      <T x={1270} y={428} s={63} a={progress(shift,.49,.51)}>Extra onlookers</T>
+      {arrow(842,448,772,amber,87,down)}
+      <T x={1300} y={610+down*54} s={64} a={fadeIn(f,at("individual"))}>Lower individual</T>
+      <T x={1300} y={688+down*54} s={59} a={fadeIn(f,at("helping"))}>helping on average</T>
+    </Layer>
+  </Panel>;
+};
+const s03_unit_whole_incident: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const caveat=f>=at("That exact");
+  const source=caveat?"219 conflicts · 3 cities":(f>=at("Philpott's")?"Philpot et al.":"")+(f>=at("2020")?" (2020)":"")+
+    (f>=at("219")?"  ·  219 conflicts":"")+(f>=at("three cities")?"  ·  3 cities":"");
+  const shift=move(f,at("In 90"),11), rise=move(f,at("90.9"),40);
+  if(f>=at("Both findings")) return <Stage>
+    <Layer>
+      {box(100,116,840,844)}{box(980,116,840,844)}
+      <T x={520} y={235} s={75}>One person</T><T x={1400} y={235} s={75}>Whole incident</T>
+      <T x={520} y={878} s={49}>Did this person help?</T>
+      <T x={1400} y={878} s={49}>Did anyone help?</T>
+    </Layer>
+    <Pier x={318} y={286} w={404} h={481} cx={1178} cy={457} zoom={1.82} r={24}/>
+    <Pier x={1004} y={309} w={792} h={445.5} zoom={.4125} r={24}/>
+  </Stage>;
+  return <Panel unit={f>=at("whole incident")?"Whole incident":"Now count…"} source={source}
+    status={caveat?"The exact rate still awaits direct replication.":""}>
+    <Pier x={480-334*shift} y={319} w={960} h={540} zoom={.5} r={24}/>
+    <Layer>
+      <g opacity={progress(shift,.9,.1)}>
+        {box(1152,319,174,540,slate,edge,14)}
+        <rect x={1152} y={859-540*.909*rise} width={174} height={540*.909*rise} rx={12} fill={teal}/>
+        <T x={1560} y={532} s={112}>90.9%</T>
+        <T x={1560} y={634} s={49} a={fadeIn(f,at("at least"))}>At least one</T>
+        <T x={1560} y={695} s={49} a={fadeIn(f,at("bystander"))}>bystander</T>
+        <T x={1560} y={756} s={49} a={fadeIn(f,at("intervened"))}>stepped in</T>
+      </g>
+    </Layer>
+  </Panel>;
+};
+
+function Model({children}:WithChildren) {
+  return <Stage>
+    <Layer>
+      <T x={106} y={104} s={43} align="start">Made-up model (not CCTV data)</T>
+      <T x={1760} y={104} s={38} align="end" wt={500} c={gray}>Schematic</T>
+      <path d="M104 139 H1816" stroke={edge} strokeWidth={3}/>
+    </Layer>
+    {children}
+  </Stage>;
+}
+function Witnesses({offset=0,alpha=1,focus=-1}:{offset?:number;alpha?:number;focus?:number}) {
+  return <>{[0,1].map(i=>{
+    const x=685+550*i+offset;
+    return <React.Fragment key={i}>
+      <Layer><g opacity={alpha}>
+        {box(x-228,290,456,526,coal,focus===i?white:edge,28,focus===i?5:2)}
+        <T x={x} y={782} s={74}>{i?"B":"A"}</T>
+      </g></Layer>
+      <Pier x={x-194} y={325} w={388} h={365} zoom={1.95} cx={i?1428:1170} cy={i?377:416} r={18} alpha={alpha}/>
+    </React.Fragment>;
+  })}</>;
+}
+function Outcome({i,alpha,selected}:{i:number;alpha:number;selected:boolean}) {
+  const x=[305,713,1121,1594][i];
+  return <g opacity={alpha}>
+    {box(x-189,347,378,405,selected?"#344359":coal,selected?white:edge,28,selected?5:2)}
+    {[0,1].map(j=>{
+      const help=i===j||i===2, y=433+j*105;
+      return <g key={j}>
+        <T x={x-116} y={y} s={57}>{j?"B":"A"}</T>
+        {box(x-59,y-59,207,78,help?white:slate,help?white:gray,16)}
+        <T x={x+44} y={y-3} s={42} c={help?coal:white}>{help?"Helps":"Stays"}</T>
+      </g>;
+    })}
+    <path d={`M${x-146} 605 h292`} stroke={gray} strokeWidth={2}/>
+    <T x={x} y={693} s={49}>{["A only","B only","Both help","Both stay put"][i]}</T>
+  </g>;
+}
+const s04_two_witnesses_assumptions: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const two=at("two people"), four=at("four outcomes"), none=at("nobody helping");
+  const stay=at("both stay put"), define=at("Let P"), same=at("same chance"), independent=at("independent choices");
+  const explain=at("one person's action"), noChange=at("does not change");
+  const board=f>=four && f<same;
+  return <Model>
+    {f<four && <>
+      {f<two ? <Pier x={236} y={176} w={1448} h={814.5} zoom={1448/1920} r={28}/>
+        : <Layer><T y={236} s={64}>Two people</T></Layer>}
+      {f>=two && <Witnesses/>}
+    </>}
+    {board && <Layer>
+      <T x={713} y={283} s={67} a={1-.48*move(f,none)}>Someone helps</T>
+      <T x={1594} y={283} s={60} a={fadeIn(f,none)}>Nobody helps</T>
+      {[0,1,2,3].map(i=><Outcome key={i} i={i} selected={i===3&&f>=stay}
+        alpha={fadeIn(f,four+2*i-3,8)*(i===3?1:1-.48*move(f,none))}/>)}
+      <T x={630} y={906} s={53} a={fadeIn(f,define)}>p = Each person’s chance of helping</T>
+      <T x={1500} y={906} s={53} a={fadeIn(f,at("N be"))}>n = How many people</T>
+    </Layer>}
+    {f>=same && <>
+      <Layer>
+        <T y={239} s={62}>{f<independent?"Same chance p":"Same chance p   ·   Independent choices"}</T>
+        {box(641,867,638,116,"#344359",gray,24)}
+        <T y={947} s={60}>Both stay put</T>
+      </Layer>
+      <Witnesses focus={f<explain?-1:f<noChange?0:1}/>
+    </>}
+  </Model>;
+};
+
+// Use a full-size SVG exponent instead of a browser superscript small enough to miss.
+function Power({x,y,base,exp,s=72}:{x:number;y:number;base:string;exp:string;s?:number}) {
+  const offset=base.startsWith("(")?1.36:.86;
+  return <g><T x={x-16} y={y} s={s}>{base}</T>
+    <T x={x+s*offset} y={y-s*.57} s={Math.max(39,s*.61)} align="start">{exp}</T></g>;
+}
+const s05_complement_rule: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const chance=at("1 minus p"), times=at("multiply"), many=at("n people");
+  const multiply=at("multiplied"), power=at("n times"), subtract=at("Subtract");
+  const one=at("1 for"), answer=at("someone helps");
+  const join=move(f,times,27), group=move(f,many,24), collapse=move(f,multiply,22);
+  const remove=move(f,one,25), both=f<many;
+  return <Model>
+    <Layer><T y={247} s={73}>{both?"Both stay put":"Nobody helps"}</T></Layer>
+    {both && [0,1].map(i=>{
+      const x=685+i*550;
+      return <React.Fragment key={i}>
+        <Pier x={x-185} y={292} w={370} h={286} zoom={1.77} cx={i?1428:1170} cy={i?361:399} r={24}/>
+        <Layer><T x={x} y={652} s={65}>{i?"B":"A"}</T></Layer>
+      </React.Fragment>;
+    })}
+    <Layer>
+      <g opacity={1-collapse}>
+        {[0,1,2].map(i=>{
+          const x=i===2?1544:lerp(960+(i?1:-1)*lerp(275,236,join),[376,790][i],group);
+          const y=lerp(782,515,group)-collapse*120;
+          return <g key={i} opacity={i===2?progress(group,.55,.45):fadeIn(f,chance)}>
+            {box(x-166,y-78,332,156,"#344359",gray,24,3)}
+            <T x={x} y={y+28} s={76}>(1 − p)</T>
+          </g>;
+        })}
+        <T x={lerp(960,583,group)} y={lerp(806,539,group)-collapse*120} s={73} a={join}>×</T>
+        <T x={1166} y={538-collapse*120} s={66} a={progress(group,.84,.16)}>×  ···  ×</T>
+        <T y={970} s={51} a={fadeIn(f,at("independent"))*(1-group)}>Independent choices</T>
+        <T y={751} s={63} a={progress(group,.65,.35)}>n people</T>
+      </g>
+      {f>=power && <g opacity={fadeIn(f,power,8)}>
+        <Power x={960} y={409} base="(1 − p)" exp="n" s={99}/>
+      </g>}
+      {f>=subtract && <g opacity={fadeIn(f,subtract)}>
+        <rect x={254} y={517} width={1412} height={144} rx={12} fill="none" stroke={white} strokeWidth={4}/>
+        <rect x={264} y={527} width={949} height={124} rx={6} fill={white}/>
+        <rect x={1221} y={527-51*remove} width={435} height={124} rx={6} fill={gray} opacity={1-remove}/>
+        <T y={795} s={64} a={fadeIn(f,answer)}>Someone helps</T>
+        <g opacity={fadeIn(f,one)}>
+          <T x={768} y={946} s={96}>1 −</T>
+          <Power x={1028} y={946} s={96} base="(1 − p)" exp="n"/>
+        </g>
+      </g>}
+    </Layer>
+  </Model>;
+};
+
+// All four chart scenes share a baseline, a probability scale, and fixed column centers.
+// The arithmetic stays off the plot so it cannot hide or imply the second bar's height.
+const baseY=775, height=600, halfY=baseY-height/2;
+const centers=[494,940];
+type PlotProps={
+  lone:number; benchmark:number; count:number; rate:number; tiles:number; combine:number;
+  product:number; subtract:number; one:number; result:number; rise:number;
+  second?:boolean; ask?:number; choices?:number[]; silent?:boolean; feedback?:string; bracket?:number;
+};
+function Factors({second,tiles,combine}:{second:boolean;tiles:number;combine:number}) {
+  const n=second?10:5, value=second?"0.95":"0.65";
+  return <g opacity={1-combine}>{Array.from({length:n},(_,i)=>{
+    const row=i%5;
+    // Fold one row at a time into the power, without crossing adjacent labels.
+    const used=progress(combine,row*.08,.2);
+    const y=second?364+row*81:370+row*92;
+    const x=1494+(second?(i<5?-135:135):0);
+    return <g key={i} opacity={progress(tiles*(n+2),i,2)*(1-used)}
+      transform={`translate(0 ${-used*row*10})`}>
+      {i>0 && <T x={x-135} y={y+14} s={40} a={progress(combine,0,.05)}>×</T>}
+      {box(x-104,y-(second?34:40),208,second?68:79,"#344359",gray,16)}
+      <T x={x} y={y+18} s={52}>{value}</T>
+    </g>;
+  })}</g>;
+}
+function Chart({lone,benchmark,count,rate,tiles,combine,product,subtract,one,result,rise,
+  second=false,ask=0,choices,silent=false,feedback="",bracket=0}:PlotProps) {
+  const col=second?1:0, crowd=second?"10 people":"5 people", pct=second?"5%":"35%";
+  const factor=second?"0.95":"0.65", noHelp=second?"0.599":"0.116", outcome=second?"40.1%":"88.4%";
+  const showProduct=progress(combine,.56,.44);
+  return <Model>
+    <Layer>
+      {box(102,162,1048,707)}
+      <T x={1115} y={104} s={43}>Chance someone helps</T>
+      <path d="M133 775 H1118" stroke={gray} strokeWidth={3}/>
+      {centers.map((x,i)=>{
+        const active=i===col, finished=second&&i===0;
+        const alpha=finished?1:active?count:0, grown=finished?1:active?rise:0;
+        const h=height*(i ? .401 : .884)*grown;
+        return <g key={i} opacity={alpha}>
+          {active && <g opacity={1-Math.min(1,5*grown)}>
+            {box(x-142,baseY-height+10,284,height-10,"#1B2638",edge,12)}
+            <T x={x} y={371} s={107} c={gray}>?</T>
+          </g>}
+          <rect x={x-142} y={baseY-h} width={284} height={h} rx={10} fill={i?amber:teal}/>
+          <T x={x} y={baseY-h-14} s={i?48:54} a={Math.max(0,(grown-.94)/.06)}>{i?"40.1%":"88.4%"}</T>
+          <T x={x} y={837} s={39}>{finished?"5 people · 35% each":crowd+(rate>0?" · "+pct+" each":"")}</T>
+        </g>;
+      })}
+      <g opacity={lone}>
+        <T x={230} y={halfY+65} s={42} wt={600}>{benchmark>0?"(1 person)":"1 person"}</T>
+        <T x={230} y={halfY-25} s={68} a={benchmark}>50%</T>
+        <path d={`M132 ${halfY} H${132+985*benchmark}`} stroke={white} strokeWidth={5} strokeDasharray="18 13" fill="none"/>
+      </g>
+      {bracket>0 && <path d={`M1092 ${halfY} h25 v${height*.099} h-25`} stroke={white}
+        strokeWidth={7} strokeLinejoin="round" fill="none" opacity={bracket}/>}
+      {!second && <g opacity={1-progress(count,0,.32)}>
+        <T x={1490} y={460} s={63}>Chance of</T>
+        <T x={1490} y={543} s={72}>helping</T>
+      </g>}
+      <g opacity={second?1:progress(count,.33,.67)}>
+        {box(1176,162,640,707)}
+        {combine<1 && <g opacity={1-progress(combine,.43,.12)}>
+          <T x={1494} y={244} s={49}>{second?"Independent choices":"5 people"}</T>
+          <T x={1494} y={302} s={41} wt={500} c={gray}>{tiles>0?"Chance of staying put":rate>0?pct+" each":""}</T>
+          <Factors second={second} tiles={tiles} combine={combine}/>
+          {second && tiles>0 && <g opacity={1-combine}>
+            <path d="M1220 745 H1772" stroke={edge} strokeWidth={3}/>
+            <T x={1220} y={828} s={41} align="start">Nobody helps:</T>
+            <T x={1610} y={828} s={48} align="end">{factor}</T>
+            <T x={1614} y={807} s={39} align="start">10</T>
+            <T x={1732} y={828} s={48}>= ?</T>
+          </g>}
+        </g>}
+        <g opacity={showProduct}>
+          <T x={1494} y={300} s={58}>Nobody helps</T>
+          <Power x={1340} y={436} base={factor} exp={second?"10":"5"} s={69}/>
+          <T x={1629} y={436} s={68} a={product}>≈ {noHelp}</T>
+          <g opacity={subtract}>
+            <path d="M1230 508 H1762" stroke={edge} strokeWidth={3}/>
+            <T x={1494} y={605} s={58}>Someone helps</T>
+            <T x={1494} y={704} s={65} a={one}>1 − {noHelp}</T>
+            <g opacity={result}>
+              <path d="M1307 785 H1374 M1349 760 L1374 785 L1349 810" fill="none" stroke={white} strokeWidth={8} strokeLinecap="round" strokeLinejoin="round"/>
+              <T x={1542} y={813} s={78}>{outcome}</T>
+            </g>
+          </g>
+        </g>
+      </g>
+      {choices && <>
+        <T x={293} y={971} s={40} a={ask}>Someone helps?</T>
+        {["Above","Near","Below"].map((name,i)=>{
+          const x=685+i*386;
+          return <g key={name} opacity={choices[i]}>
+            {box(x-175,900,350,109,coal,white,54,4)}
+            <T x={x} y={972} s={48}>{name} 50%</T>
+          </g>;
+        })}
+      </>}
+      {feedback && <T y={979} s={58}>{feedback}</T>}
+    </Layer>
+    {!second && benchmark<.17 &&
+      <Pier x={410} y={220} w={463} h={538} cx={1177} cy={457} zoom={1.9} r={24}
+        alpha={1-progress(benchmark,0,.17)}/>}
+    {silent && <CountdownRing size={118} x={1688} y={897} strokeWidth={10} direction="fill" color={white} opacity={1}/>}
+  </Model>;
+}
+const s06_crowd_advantage: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <Chart lone={fadeIn(f,at("one lone"))} benchmark={move(f,at("50"),22)}
+    count={fadeIn(f,at("five people"))} rate={fadeIn(f,at("35"))}
+    tiles={progress(f,at("0.65"),29)} combine={progress(f,at("multiply"),33)}
+    product={fadeIn(f,at("0.116"))} subtract={fadeIn(f,at("Subtract"))}
+    one={fadeIn(f,at("one to get"))} result={fadeIn(f,at("88.4"))}
+    rise={move(f,at("someone helps"),43)}/>;
+};
+const s07_hold_prompt: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const ten=at("10 independent");
+  // Keep the completed five-person example on screen through “Now set”.
+  if(f<ten) return <Chart lone={1} benchmark={1} count={1} rate={1} tiles={1} combine={1}
+    product={1} subtract={1} one={1} result={1} rise={1}/>;
+  return <Chart second lone={1} benchmark={1} count={fadeIn(f,ten)}
+    rate={fadeIn(f,at("5"))} tiles={progress(f,at("0.95"),34)}
+    combine={0} product={0} subtract={0} one={0} result={0} rise={0}
+    ask={fadeIn(f,at("someone helps"))}
+    choices={[at("above"),at("near"),at("below")].map(t=>fadeIn(f,t))}/>;
+};
+const s08_hold_silent: React.FC = () => {
+  return <Chart second lone={1} benchmark={1} count={1} rate={1} tiles={1}
+    combine={0} product={0} subtract={0} one={0} result={0} rise={0}
+    ask={1} choices={[1,1,1]} silent/>;
+};
+const s09_hold_payoff: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const start=at("reversal case"), pulse=progress(f,start,67);
+  const feedback=f>=at("Ten stay")?"":f>=at("confirms")?"Below · reversal confirmed":
+    f>=at("picked below")?"Below?":f>=at("reversed")?"The crowd edge reversed":
+    f>=at("or near")?"Above or near?":f>=at("picked above")?"Above?":"";
+  return <Chart second lone={1} benchmark={1} count={1} rate={1} tiles={1}
+    combine={progress(f,at("multiply"),33)} product={fadeIn(f,at("0.599"))}
+    subtract={fadeIn(f,at("Subtract"))} one={fadeIn(f,at("one for"))} result={fadeIn(f,at("40.1"))}
+    rise={move(f,at("someone helps"),39)} feedback={feedback}
+    bracket={fadeIn(f,start)*(.73+.27*Math.cos(2*Math.PI*pulse))}/>;
+};
+
+const s10_real_crowds: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const lift=at("lift"), glance=at("Glancing"), down=at("suggest");
+  const left=move(f,at("stepping forward"),12), right=move(f,glance,12);
+  const panels=[{x:99,cx:894,file:walk,turn:left},{x:979,cx:1358,file:calm,turn:right}];
+  return <Stage>
+    {panels.map(({x,cx,file,turn},i)=><React.Fragment key={file}>
+      <Pier x={x} y={208} w={842} h={610} cx={cx} cy={i?565:599} zoom={i ? .75 : .64} r={26}/>
+      <Pier file={file} x={x} y={208} w={842} h={610} cx={cx} cy={i?565:599} zoom={i ? .75 : .64} r={26} alpha={turn}/>
+      <Layer>
+        <rect x={x} y={208} width={842} height={610} fill={coal} rx={26}
+          opacity={i ? .53*left*(1-right) : .35*right}/>
+      </Layer>
+    </React.Fragment>)}
+    <Layer>
+      <T y={139} s={74}>{f<at("influence")?"In real crowds":"People can influence each other"}</T>
+      <T x={520} y={925} s={56} a={fadeIn(f,lift)}>One helper cues another</T>
+      {arrow(585,323,234,green,29,move(f,lift,14))}
+      {arrow(798,311,223,green,29,move(f,at("another passenger's"),17))}
+      <T x={1400} y={887} s={49} a={fadeIn(f,at("calm faces"))*fadeOut(f,down,9)}>Calm faces</T>
+      <T x={1400} y={887} s={45} wt={500} a={fadeIn(f,at("no help"))}>“Looks like no help is needed”</T>
+      {arrow(1452,230,292,gray,28,move(f,down,16))}
+      {arrow(1663,230,299,gray,28,move(f,down+6,16))}
+      <T x={1400} y={989} s={63} a={fadeIn(f,at("pluralistic"))}>Pluralistic ignorance</T>
+    </Layer>
+  </Stage>;
+};
+const s11_close: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const check=at("check which"), shift=at("shift");
+  return <Stage>
+    <Pier file="pier_gather_folders.png" zoom={1+.047*move(f,0,check)} cy={540+25*move(f,0,check)}/>
+    <Layer>
+      <T y={148} s={66} a={fadeOut(f,at("Yet"))}>Under independence</T>
+      <T y={233} s={56} wt={500} a={fadeIn(f,at("beat"))*fadeOut(f,at("If those"))}>A crowd can beat one person</T>
+      <T y={233} s={56} wt={500} a={fadeIn(f,at("fall behind"))*fadeOut(f,at("Yet"))}>A crowd can fall behind</T>
+      <T y={170} s={65} a={fadeIn(f,shift)*fadeOut(f,at("Always"))}>Bystanders can shift each other’s odds</T>
+      <T y={177} s={74} a={fadeIn(f,check)}>{f<at("whether")?"Count the unit":"Count the unit   ·   Check independence"}</T>
+    </Layer>
+  </Stage>;
+};
+const s12_end_card: React.FC = () => {
+  const {frame}=useScene();
+  return <Stage><EndCard accentHex={teal} enterAtFrame={-20} revealStripAtFrame={90}
+    startLiftAtReveal stripFadeFrames={0} initialHeadlineY={frame<90?468:66} headlineFontSize={65}
+    headlineMaxWidth={1340} stripTop={276} otherFontSize={37} hereFontSize={38}
+    rowPadding="21px 26px 21px 32px" rowGap={12}/></Stage>;
+};
+export const scenes: SceneMap = {
+  s01_hook_topic, s02_unit_one_person, s03_unit_whole_incident, s04_two_witnesses_assumptions,
+  s05_complement_rule, s06_crowd_advantage, s07_hold_prompt, s08_hold_silent,
+  s09_hold_payoff, s10_real_crowds, s11_close, s12_end_card,
+};

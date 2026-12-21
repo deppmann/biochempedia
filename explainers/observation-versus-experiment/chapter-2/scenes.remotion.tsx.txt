@@ -1,0 +1,648 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Img, SceneFrame, clamp, easeInOutCubic, fadeIn,
+  lerp, progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const white = "#F8FAFC", teal = "#2EC4B6";
+const blue = "#60A5FA", amber = "#F59E0B", coral = "#F87171";
+const muted = "#C5CEDB", rule = "#596678";
+const sides = [0, 1] as const;
+const names = ["Running", "Seated"];
+const colors = [teal, blue];
+const score = [47.9, 43.0];
+const col = [516, 1404];
+const box = (left:number, top:number, width:number, height:number):React.CSSProperties =>
+  ({position:"absolute", left, top, width, height, boxSizing:"border-box"});
+const move = (f:number, start:number, length=16) => easeInOutCubic(progress(f,start,length));
+const appear = (f:number, start:number, length=10) => fadeIn(f,start,length);
+
+function Label({x=960,y,size=48,color=white,a=1,weight=700,children}:{
+  x?:number;y:number;size?:number;color?:string;a?:number;weight?:number;children:React.ReactNode;
+}) {
+  if(a<=0) return null;
+  return <div style={{position:"absolute",left:x,top:y,transform:"translate(-50%,-50%)",
+    textAlign:"center",whiteSpace:"nowrap",fontWeight:weight,fontSize:size,lineHeight:1.13,
+    color,opacity:a,fontVariantNumeric:"tabular-nums"}}>{children}</div>;
+}
+
+function Line({x,y,w,h=5,c=white,a=1}:{x:number;y:number;w:number;h?:number;c?:string;a?:number}) {
+  return <div style={{...box(x,y-h/2,w,h),opacity:a,background:c,borderRadius:h/2}}/>;
+}
+
+function Outline({x,y,w,h,c,a=1,r=24,stroke=5}:{x:number;y:number;w:number;h:number;c:string;a?:number;r?:number;stroke?:number}) {
+  return <div style={{...box(x-w/2,y-h/2,w,h),border:stroke+"px solid "+c,borderRadius:r,opacity:a}}/>;
+}
+
+// Both panel files contain a blank third. Keep the full vertical extent, including shoes.
+function Place({i,x,y,h,a=1,focus=0}:{i:number;x:number;y:number;h:number;a?:number;focus?:number}) {
+  const {mediaSrc}=useScene();
+  const w=h*1.18;
+  if(a<=0) return null;
+  return <div style={{...box(x-w/2,y,w,h),opacity:a}}>
+    <div style={{...box(0,0,w,h),overflow:"hidden",borderRadius:18}}>
+      <Img src={mediaSrc(i?"indoor_seated_panel.png":"outdoor_running_panel.png")!}
+        style={{...box(i?0:w-h*16/9,0,h*16/9,h)}}/>
+    </div>
+    <Outline x={w/2} y={h/2} w={w+16} h={h+16} c={coral} stroke={7} a={focus}/>
+  </div>;
+}
+
+function Person({file,x,y,h,a=1}:{file:string;x:number;y:number;h:number;a?:number}) {
+  const {mediaSrc}=useScene();
+  const opaque=file.startsWith("runner");
+  return <div style={{...box(x-h*.4,y,h*.8,h),opacity:a,overflow:"hidden",
+    maskImage:opaque?"linear-gradient(to right,transparent,#000 8%,#000 94%,transparent)":undefined}}>
+    <Img src={mediaSrc(file+".png")!} style={{position:"absolute",height:h,left:"50%",transform:"translateX(-50%)"}}/>
+  </div>;
+}
+
+// Match runner_testing's simple wooden-top metal-frame desk & paper test sheet around student_seated.png.
+function SeatedStudentAtDesk({x,y,h,a=1}:{x:number;y:number;h:number;a?:number}) {
+  const {mediaSrc}=useScene();
+  if(a<=0) return null;
+  const w=h*1.12;
+  const imgW=h*(1199/1312);
+  const imgLeft=w-imgW+h*0.03;
+  const src=mediaSrc("student_seated.png")!;
+  return <div style={{...box(x-w/2,y,w,h),opacity:a}}>
+    {/* Back desk legs + cross-bar behind student */}
+    <svg style={box(0,0,w,h)} viewBox="0 0 403 360">
+      <line x1="126" y1="194" x2="126" y2="314" stroke="#454A53" strokeWidth="7.5" strokeLinecap="round"/>
+      <line x1="252" y1="184" x2="252" y2="301" stroke="#454A53" strokeWidth="7.5" strokeLinecap="round"/>
+      <line x1="126" y1="201" x2="252" y2="191" stroke="#393E46" strokeWidth="5"/>
+      <circle cx="126" cy="315" r="4" fill="#2A2E35"/>
+      <circle cx="252" cy="302" r="4" fill="#2A2E35"/>
+    </svg>
+    {/* Student in chair (legs/shoes visible underneath the desk) */}
+    <Img src={src} style={{position:"absolute",left:imgLeft,top:0,width:imgW,height:h}}/>
+    {/* Matching wooden-top desk, off-white test sheet, wooden pencil, and front steel legs */}
+    <svg style={box(0,0,w,h)} viewBox="0 0 403 360">
+      {/* Front metal apron & legs */}
+      <polygon points="48,187 178,203 178,212 48,195" fill="#4C525C" stroke="#2D3239" strokeWidth="1.5"/>
+      <polygon points="178,203 260,181 260,190 178,212" fill="#3D424B" stroke="#2D3239" strokeWidth="1.5"/>
+      <line x1="60" y1="193" x2="60" y2="334" stroke="#575D68" strokeWidth="8.5" strokeLinecap="round"/>
+      <line x1="58" y1="195" x2="58" y2="332" stroke="#767D89" strokeWidth="2" strokeLinecap="round"/>
+      <line x1="170" y1="207" x2="170" y2="345" stroke="#525863" strokeWidth="9" strokeLinecap="round"/>
+      <line x1="168" y1="209" x2="168" y2="343" stroke="#707783" strokeWidth="2" strokeLinecap="round"/>
+      <ellipse cx="60" cy="336" rx="5.5" ry="3" fill="#262A31"/>
+      <ellipse cx="170" cy="347" rx="5.5" ry="3" fill="#262A31"/>
+      {/* Wooden desktop bevel + top plane matching runner_testing */}
+      <polygon points="40,178 180,195 264,173 264,182 180,205 40,188" fill="#A67445" stroke="#5A3D22" strokeWidth="1.6" strokeLinejoin="round"/>
+      <polygon points="40,178 180,195 264,173 128,159" fill="#D5A26B" stroke="#6E4B2B" strokeWidth="1.6" strokeLinejoin="round"/>
+      <line x1="62" y1="176" x2="196" y2="190" stroke="#C59058" strokeWidth="1.2" opacity="0.65"/>
+      <line x1="94" y1="169" x2="228" y2="182" stroke="#E0B482" strokeWidth="1.2" opacity="0.5"/>
+      {/* Plain off-white paper test sheet flat in perspective */}
+      <polygon points="98,174 166,182 204,170 138,163" fill="#F2E9D6" stroke="#B6A88F" strokeWidth="1.4" strokeLinejoin="round"/>
+      {/* Wooden pencil resting on the test sheet near her hands */}
+      <line x1="158" y1="174" x2="189" y2="165" stroke="#D99C45" strokeWidth="3.6" strokeLinecap="round"/>
+      <line x1="155" y1="175" x2="159" y2="174" stroke="#3F362E" strokeWidth="2.4" strokeLinecap="round"/>
+      <line x1="188" y1="165" x2="192" y2="164" stroke="#D1837B" strokeWidth="3.6" strokeLinecap="round"/>
+    </svg>
+    {/* Foreground arms & hands resting cleanly on the tabletop surface */}
+    <div style={{...box(0,0,w,h),clipPath:"polygon(46% 45%, 68% 44%, 63% 52%, 44% 50.5%)"}}>
+      <Img src={src} style={{position:"absolute",left:imgLeft,top:0,width:imgW,height:h}}/>
+    </div>
+  </div>;
+}
+
+function Clock({x,y,d,t=1,day=false}:{x:number;y:number;d:number;t?:number;day?:boolean}) {
+  const angle=(day?240:60)*t, c=day?muted:teal;
+  return <svg style={box(x-d/2,y-d/2,d,d)} viewBox="0 0 120 120">
+    <circle cx="60" cy="60" r="56" fill="#202834" stroke={c} strokeWidth="5"/>
+    <circle cx="60" cy="60" r="26" fill="none" stroke={c} opacity=".65" strokeWidth="52"
+      pathLength="360" strokeDasharray={angle+" 360"} transform="rotate(-90 60 60)"/>
+    {Array.from({length:12},(_,j)=><path key={j} d="M60 10v6" transform={`rotate(${30*j} 60 60)`}
+      stroke={white} strokeWidth="3" strokeLinecap="round"/>)}
+    <path d="M60 60V21" stroke={white} strokeWidth="4" strokeLinecap="round"/>
+    <path d="M60 60V22" stroke={white} strokeWidth="4" strokeLinecap="round" transform={`rotate(${angle} 60 60)`}/>
+    <circle cx="60" cy="60" r="5" fill={white}/>
+  </svg>;
+}
+
+// Follow the actual printed nodes, then continue onto the unfinished half of the page.
+function Paper({x,y,h,trace=0}:{x:number;y:number;h:number;trace?:number}) {
+  const {mediaSrc}=useScene();
+  const w=h*.75;
+  return <div style={box(x-w/2,y-h/2,w,h)}>
+    <Img src={mediaSrc("number_connection_sheet.png")!} style={box(0,0,w,h)}/>
+    {trace>0 && <svg style={box(0,0,w,h)} viewBox="0 0 285 380">
+      <path d="M46 84L75 123 119.5 121.5 150.5 173.5 184 213 238 205 197.5 306 133 278 64 248 105 196 51 171"
+        pathLength="1" strokeDasharray="1" strokeDashoffset={1-trace} fill="none"
+        stroke={amber} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>}
+  </div>;
+}
+
+function Bar({x,base,h,w,i}:{x:number;base:number;h:number;w:number;i:number}) {
+  return h>0?<div style={{...box(x-w/2,base-h,w,h),background:amber,overflow:"hidden",borderRadius:"9px 9px 0 0"}}>
+    <div style={{...box(0,0,w,Math.min(16,w*.06)),background:colors[i]}}/>
+  </div>:null;
+}
+
+function Bracket({x,y,d,left,right,t,c=amber}:{x:number;y:number;d:number;left:number;right:number;t:number;c?:string}) {
+  return <svg style={box(0,0,1920,1080)} opacity={clamp(t*4)}>
+    <path d={`M${left} ${y}H${x}V${y+d}H${right}`} stroke={c} fill="none"
+      pathLength="1" strokeWidth="5" strokeLinejoin="round" strokeDasharray="1" strokeDashoffset={1-t}/>
+    <path d={`M${x-14} ${y}h28 M${x-14} ${y+d}h28`} stroke={c} strokeWidth="5" opacity={clamp(3*t-1)}/>
+  </svg>;
+}
+
+const s01_question_and_topic:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const running=at("running break"), seated=at("seated break");
+  const rise=move(f,at("scored"),46), gap=appear(f,at("on a test"),16);
+  const ask=appear(f,at("Did running"),10), topic=move(f,at("reading"),34);
+  const bracket=move(f,at("gap between"),45);
+  return <SceneFrame>
+    <Label y={174} size={154}>Reading a result</Label>
+    <Line x={430} y={285} w={1060} h={10} c={teal} a={.76+.24*topic}/>
+    <Label y={367} size={74} a={ask}>Running, or something else?</Label>
+    <Line x={260} y={886} w={1400*move(f,0,42)} h={6}/>
+    {sides.map(i=><React.Fragment key={i}>
+      <Label x={i?1290:630} y={957} size={68} color={colors[i]} a={appear(f,i?seated:running)}>{names[i]}</Label>
+      <Bar x={i?1290:630} base={884} w={410} h={score[i]*8.8*rise} i={i}/>
+    </React.Fragment>)}
+    <Label y={482+93*clamp(bracket*3)} size={84} a={gap}>?</Label>
+    <Bracket x={960} left={845} right={1075} y={884-47.9*8.8} d={4.9*8.8} t={bracket} c={white}/>
+  </SceneFrame>;
+};
+
+type StudentStyle={
+  skin:string;shade:string;hair:string;hairHi:string;top:string;topDark:string;
+  shoulders:number;kind:number;strap:string;
+};
+
+// Eight distinct warm-editorial head-and-shoulders silhouettes (never sharing cast top colors).
+const studentStyles:StudentStyle[]=[
+  {skin:"#7E4E34",shade:"#633A24",hair:"#231A16",hairHi:"#3A2C25",top:"#51749A",topDark:"#3D5B7B",shoulders:36,kind:0,strap:"#3A4C63"},
+  {skin:"#EFC4A6",shade:"#D4A281",hair:"#6A4129",hairHi:"#835438",top:"#5A8272",topDark:"#45675A",shoulders:33,kind:1,strap:"#455C54"},
+  {skin:"#C78E66",shade:"#A9714B",hair:"#262426",hairHi:"#3E3B3F",top:"#B05C47",topDark:"#8D4635",shoulders:39,kind:2,strap:"#6F433B"},
+  {skin:"#9B6441",shade:"#7D4D2F",hair:"#2B1F1B",hairHi:"#45342E",top:"#C4B59E",topDark:"#A3947D",shoulders:32,kind:3,strap:"#5C564E"},
+  {skin:"#DFB08D",shade:"#C2916C",hair:"#3A271F",hairHi:"#553B30",top:"#A46476",topDark:"#834C5C",shoulders:34,kind:4,strap:"#5D4550"},
+  {skin:"#8D5838",shade:"#6F4127",hair:"#1E1B1C",hairHi:"#342F31",top:"#445882",topDark:"#334366",shoulders:38,kind:5,strap:"#37445E"},
+  {skin:"#F2CCB3",shade:"#D6AB8E",hair:"#7C452A",hairHi:"#97593A",top:"#427B85",topDark:"#316068",shoulders:34,kind:6,strap:"#38585F"},
+  {skin:"#D49E76",shade:"#B68059",hair:"#35261E",hairHi:"#4F3A2F",top:"#768394",topDark:"#5B6777",shoulders:37,kind:7,strap:"#4B5563"},
+];
+
+// Mixed 51-student assignment with zero horizontal or vertical repeats in 17x3 or split 13x2 grids.
+const crowdMix=[
+  0,3,5,1,6,2,7,4,1,5,0,6,3,7,2,6,5,
+  4,6,2,7,0,5,3,1,7,2,4,0,6,1,5,3,2,
+  7,1,3,4,5,0,6,2,3,6,1,7,2,4,0,5,6,
+];
+
+function StudentAvatar({x,y,h,variant,kid=false,a=1}:{
+  x:number;y:number;h:number;variant:number;kid?:boolean;a?:number;
+}) {
+  if(a<=0) return null;
+  const st=studentStyles[((variant%8)+8)%8];
+  const sw=kid?st.shoulders*0.86:st.shoulders;
+  const topY=kid?68:66;
+  const headR=kid?17.5:17;
+  const headY=kid?39.5:38;
+  const hairBack=()=>{
+    switch(st.kind){
+      case 0: return <path d="M23 42 C18 22 31 9 50 9 C69 9 82 22 77 42 C78 52 72 58 66 56 L34 56 C28 58 22 52 23 42 Z" fill={st.hair}/>;
+      case 1: return <path d="M28 36 C27 18 37 13 50 13 C63 13 73 18 72 36 C74 52 75 63 69 72 L31 72 C25 63 26 52 28 36 Z" fill={st.hair}/>;
+      case 3: return <>
+        <circle cx="50" cy="14" r="10.5" fill={st.hair}/>
+        <ellipse cx="50" cy="34" rx="19" ry="18" fill={st.hair}/>
+      </>;
+      case 4: return <>
+        <path d="M62 40 C75 42 81 55 76 70 C72 72 67 68 65 60 Z" fill={st.hair}/>
+        <ellipse cx="50" cy="34" rx="19" ry="18" fill={st.hair}/>
+      </>;
+      case 6: return <path d="M27 37 C27 18 37 13 50 13 C63 13 73 18 73 37 C74 50 71 58 65 60 L35 60 C29 58 26 50 27 37 Z" fill={st.hair}/>;
+      default: return <ellipse cx="50" cy="33" rx="19" ry="18" fill={st.hair}/>;
+    }
+  };
+  const hairFront=()=>{
+    switch(st.kind){
+      case 0: return <path d="M29 31 C33 17 67 17 71 31 C64 23 36 23 29 31 Z" fill={st.hairHi}/>;
+      case 1: return <path d="M31 35 C33 20 45 18 52 22 C59 18 68 22 69 35 C63 26 56 26 50 28 C43 26 36 27 31 35 Z" fill={st.hair}/>;
+      case 2: return <path d="M31 34 C31 19 42 14 55 15 C66 16 70 23 69 33 C63 26 51 23 39 27 C35 28 33 31 31 34 Z" fill={st.hair}/>;
+      case 3: return <path d="M32 33 C34 20 66 20 68 33 C61 25 39 25 32 33 Z" fill={st.hair}/>;
+      case 4: return <path d="M32 35 C33 20 46 16 55 18 C64 20 68 26 68 34 C61 26 44 25 32 35 Z" fill={st.hair}/>;
+      case 5: return <path d="M33 32 C34 20 42 16 50 16 C58 16 66 20 67 32 C61 26 39 26 33 32 Z" fill={st.hair}/>;
+      case 6: return <path d="M30 35 C32 20 44 17 53 20 C62 18 69 24 70 35 C63 27 56 25 49 27 C41 25 35 28 30 35 Z" fill={st.hair}/>;
+      default: return <path d="M30 34 C29 19 40 13 52 14 C64 15 72 22 70 34 C64 25 56 23 48 26 C42 23 35 26 30 34 Z" fill={st.hair}/>;
+    }
+  };
+  return <svg style={{...box(x-h/2,y-h/2,h,h),opacity:a*(kid?0.84:1),filter:kid?"saturate(0.55) brightness(0.92)":undefined}} viewBox="0 0 100 100">
+    {hairBack()}
+    {/* Shoulders / torso */}
+    <path d={`M${50-sw} 92 C${50-sw} ${topY+6} ${50-sw*0.66} ${topY} 50 ${topY} C${50+sw*0.66} ${topY} ${50+sw} ${topY+6} ${50+sw} 92 Q50 98 ${50-sw} 92 Z`}
+      fill={st.top}/>
+    {/* Subtle collar & shoulder shading */}
+    <path d={`M${50-sw} 92 C${50-sw} ${topY+11} ${50-sw*0.74} ${topY+5} ${50-sw*0.58} ${topY+12} L${50-sw*0.58} 94 Q${50-sw*0.8} 95 ${50-sw} 92 Z`}
+      fill={st.topDark} opacity="0.5"/>
+    <path d={`M${50+sw} 92 C${50+sw} ${topY+11} ${50+sw*0.74} ${topY+5} ${50+sw*0.58} ${topY+12} L${50+sw*0.58} 94 Q${50+sw*0.8} 95 ${50+sw} 92 Z`}
+      fill={st.topDark} opacity="0.5"/>
+    {/* Neck & chin shadow */}
+    <path d={`M43 ${headY+13} H57 V${topY+5} Q50 ${topY+13} 43 ${topY+5} Z`} fill={st.skin}/>
+    <path d={`M43 ${headY+14} Q50 ${headY+22} 57 ${headY+14} V${headY+19} Q50 ${headY+25} 43 ${headY+19} Z`} fill={st.shade} opacity="0.7"/>
+    {/* Crew neckline rim */}
+    <path d={`M40 ${topY+2} Q50 ${topY+14} 60 ${topY+2}`} fill="none" stroke={st.topDark} strokeWidth="3.2" strokeLinecap="round"/>
+    {/* Youth backpack straps for seventh graders */}
+    {kid && <>
+      <path d={`M${50-sw*0.6} ${topY+4} C${50-sw*0.68} ${topY+12} ${50-sw*0.68} 84 ${50-sw*0.62} 94`}
+        fill="none" stroke={st.strap} strokeWidth="6.5" strokeLinecap="round"/>
+      <path d={`M${50+sw*0.6} ${topY+4} C${50+sw*0.68} ${topY+12} ${50+sw*0.68} 84 ${50+sw*0.62} 94`}
+        fill="none" stroke={st.strap} strokeWidth="6.5" strokeLinecap="round"/>
+      <rect x={50-sw*0.69-2} y="80" width="7" height="4.5" rx="1.2" fill="#94A3B8" opacity="0.8"/>
+      <rect x={50+sw*0.61-2} y="80" width="7" height="4.5" rx="1.2" fill="#94A3B8" opacity="0.8"/>
+    </>}
+    {/* Ears */}
+    <ellipse cx={50-headR+0.5} cy={headY+2} rx="3.2" ry="4.6" fill={st.shade}/>
+    <ellipse cx={50+headR-0.5} cy={headY+2} rx="3.2" ry="4.6" fill={st.shade}/>
+    {/* Smooth editorial head contour */}
+    <ellipse cx="50" cy={headY} rx={headR} ry={headR*1.16} fill={st.skin}/>
+    {/* Soft cheek/jaw shading */}
+    <path d={`M${50+headR*0.35} ${headY-headR*0.6} C${50+headR*1.05} ${headY} ${50+headR*0.85} ${headY+headR} 50 ${headY+headR*1.16} C${50+headR*0.55} ${headY+headR*0.95} ${50+headR*0.72} ${headY} ${50+headR*0.35} ${headY-headR*0.6} Z`}
+      fill={st.shade} opacity="0.28"/>
+    {hairFront()}
+  </svg>;
+}
+
+function GroupLabel({i,y}:{i:number;y:number}) {
+  return <Label x={col[i]} y={y} color={colors[i]} size={54}>{names[i]}</Label>;
+}
+
+const s02_study_setup:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  // Match the timing file’s spelling, but display the published author name.
+  const year=at("2020"), author=at("Niedermeer"), tested=at("51");
+  const uni=at("university"), austria=at("Austria"), split=at("split"), chance=at("by chance");
+  const count=[at("26"),at("25")], pose=[at("running break"),at("seated break")];
+  const open=move(f,split,21), finish=move(f,count[0],25);
+  const heading=f<year?"A study":f<author?"Published in 2020":"Niedermeier et al., 2020";
+  return <SceneFrame>
+    <Label y={lerp(480,98,move(f,author,55))} size={lerp(84,50,move(f,author,55))}>{heading}</Label>
+    <Label y={230} size={60} a={appear(f,tested)*(1-open)}>
+      51{f>=uni?" university sport students":""}{f>=austria?" in Austria":""}
+    </Label>
+    <Outline x={960} y={628} w={1676} h={494} c={blue} stroke={4} r={24} a={appear(f,tested)*(1-open)}/>
+    <Label y={225} size={60} a={appear(f,chance)*(1-finish)}>By chance</Label>
+    <svg style={box(0,0,1920,1080)} opacity={open*(1-finish)}>
+      {sides.map(i=><path key={i} d={i?"M776 316 C912 316 1008 542 1144 542":"M1144 316 C1008 316 912 542 776 542"}
+        stroke={i?blue:teal} strokeWidth="9" fill="none" strokeLinecap="round" pathLength="1"
+        strokeDasharray="1" strokeDashoffset={1-move(f,chance,38)}/>)}
+    </svg>
+    {sides.map(i=>{
+      const settle=move(f,count[i],34);
+      return <React.Fragment key={i}>
+        <Place x={col[i]} y={155} h={455} i={i} a={appear(f,pose[i],15)}/>
+        <Outline x={col[i]} y={849} w={768} h={320} c={colors[i]} stroke={4} a={settle}/>
+        <Label x={col[i]} y={746} size={54} a={appear(f,count[i])} color={colors[i]}>
+          {f>=pose[i]?names[i]+" · ":""}{i?"25":"26"}
+        </Label>
+      </React.Fragment>;
+    })}
+    {Array.from({length:51},(_,j)=>{
+      // An alternating assignment keeps each row mixed. Both paths cross the centre.
+      const i=j%2, k=Math.floor(j/2);
+      const t=move(f,split+(j%3)*5,76), s=move(f,count[i]+k%8,28);
+      const row=Math.floor(k/13), n=row&&i?12:13;
+      const x0=960+(j%17-8)*94, y0=472+Math.floor(j/17)*156;
+      const x1=col[i]+(k%13-(n-1)/2)*54;
+      const x=lerp(x0,x1,t)+(i?-1:1)*Math.sin(Math.PI*t)*115;
+      const y=lerp(y0,818+row*80,t)-Math.sin(Math.PI*t)*84+s*25;
+      return <StudentAvatar key={j} x={x} y={y} h={lerp(116,68,t)-Math.sin(Math.PI*t)*24}
+        variant={crowdMix[j]} a={appear(f,tested+j%17,16)}/>;
+    })}
+  </SceneFrame>;
+};
+
+const s03_matched_break:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const time=at("10 minutes"), match=at("matched"), equal=move(f,at("equal"),34);
+  const again=at("groups got"), doubt=at("length alone"), strike=at("cannot");
+  const clear=1-move(f,at("gap"),18);
+  return <SceneFrame>
+    {sides.map(i=><React.Fragment key={i}>
+      <GroupLabel i={i} y={96}/>
+      <Place x={col[i]} y={155} h={455} i={i}/>
+      <Clock x={col[i]} y={772} d={226} t={move(f,time,32)}/>
+      <Label x={col[i]} y={953} size={53} a={appear(f,time)}>10-minute break</Label>
+      <Outline x={col[i]} y={772} w={250} h={250} c={teal} r={125} a={.8*Math.sin(Math.PI*move(f,again,60))}/>
+    </React.Fragment>)}
+    <Line x={628} y={772} w={664*equal} h={9} c={teal}/>
+    <Label y={708} size={54} color={teal} a={appear(f,match)}>Matched break</Label>
+    <Label y={867} size={45} color={muted} a={appear(f,doubt)*clear}>Break length alone?</Label>
+    <Line x={721} y={869} w={478*move(f,strike,21)} h={7} c={coral} a={clear}/>
+  </SceneFrame>;
+};
+
+const s04_test_and_control:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const compact=move(f,0,40), paper=at("same paper test"), show=appear(f,paper,16);
+  const points=at("More points"), faster=at("faster"), returnToBoard=at("seated students");
+  const preview=appear(f,points+8,10)*(1-move(f,returnToBoard,12));
+  const focus=appear(f,returnToBoard,18), clock=at("same 10"), sheet=at("that same test");
+  const control=at("control group");
+  const testTitle=show*(1-move(f,points,8));
+  const poses=show*(1-move(f,points,10));
+  const offset=1-move(f,points+10,17);
+  return <SceneFrame>
+    {sides.map(i=>{
+      const x=col[i], y=lerp(772,541,compact);
+      const trace=move(f,at("connecting numbers"),35);
+      return <React.Fragment key={i}>
+        <GroupLabel i={i} y={96}/>
+        <Place i={i} x={x} y={155} h={lerp(455,315,compact)}/>
+        <Clock x={x-206*compact} y={y} d={lerp(226,100,compact)}/>
+        <Label x={x+60*compact} y={lerp(953,541,compact**2)} size={lerp(53,44,compact)}>10-minute break</Label>
+        {i===1 && <>
+          <Outline x={x} y={532} w={659} h={944} c={blue} a={focus*(1-move(f,control-11,11))}/>
+          <Outline x={x-10} y={541} w={552} h={120} c={teal} a={appear(f,clock)*(1-move(f,sheet))}/>
+        </>}
+        <div style={{opacity:show}}>
+          {poses>0 && (i
+            ? <SeatedStudentAtDesk x={x+164} y={635} h={360} a={poses}/>
+            : <Person file="runner_testing" x={x-153} y={635} h={360} a={poses}/>)}
+          <Paper x={x+(i?-153:153)*offset} y={810+30*(1-show)} h={303} trace={trace}/>
+          {i===1 && <Outline x={x} y={810} w={246} h={338} c={teal} a={appear(f,sheet)*(1-move(f,control))}/>}
+        </div>
+      </React.Fragment>;
+    })}
+    <Label y={282} a={testTitle} size={51} color={teal}>Same paper test</Label>
+    {preview>0 && <div style={{opacity:preview}}>
+      <Label y={177} size={48} color={amber}>Points on the test</Label>
+      <Label y={257-move(f,faster,28)*10} size={54} color={amber}>↑</Label>
+      <Paper x={960} y={480} h={370} trace={progress(f,points+10,faster-points+26)**1.8}/>
+    </div>}
+    <Label x={889+71*move(f,control)} y={245} size={41} color={teal} a={appear(f,returnToBoard+12)}>Same paper test</Label>
+    <Label y={346} size={42} a={appear(f,control)}>Control group</Label>
+    <Outline x={960} y={346} w={330} h={82} r={41} c={teal} a={appear(f,control)}/>
+    <Line x={1125} y={346} w={79*move(f,control)} c={teal}/>
+  </SceneFrame>;
+};
+
+// A single common scale and baseline survive the question, pause, payoff and resize.
+const baseY=946, unit=9.2, barW=310;
+
+function Matches({i,clock=0,sheet=0,checked=0}:{i:number;clock?:number;sheet?:number;checked?:number}) {
+  return <>{sides.map(j=>{
+    const x=col[i]+(j?290:-290);
+    return <React.Fragment key={j}>
+      <Outline x={x} y={275} w={211} h={260} c={teal} a={j?sheet:clock}/>
+      {j?<Paper x={x} y={215} h={108}/>:<Clock x={x} y={215} d={99}/>}
+      <Label x={x} y={330} size={37} weight={600} color={teal}>
+        {j?<>Same<br/>paper test</>:<>Matched<br/>break</>}
+      </Label>
+      <svg style={box(x+51,168,46,46)} opacity={checked} viewBox="0 0 46 46">
+        <path d="M4 23l12 13L41 8" stroke={teal} fill="none" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round"/>
+      </svg>
+    </React.Fragment>;
+  })}</>;
+}
+
+type PlotProps={
+  axis?:number;zero?:number;points?:number;heights?:number[];values?:number[];gap?:number;
+  five?:number;zoom?:number;
+};
+
+function Plot({axis=1,zero=1,points=1,heights=[1,1],values=[1,1],gap=1,five=1,zoom=0}:PlotProps) {
+  const base=lerp(baseY,950,zoom);
+  const scale=lerp(unit,4.25,zoom), w=lerp(barW,262,zoom);
+  const top=base-score[0]*scale, delta=(score[0]-score[1])*scale;
+  return <>
+    <Line x={171} y={base} w={1578*axis} h={6} c={muted}/>
+    <Label x={131} y={base-4} size={49} a={zero}>0</Label>
+    <Label y={lerp(762,base-38,zoom)} size={44} color={amber} a={points*(1-zoom)}>Points on the test</Label>
+    {sides.map(i=>{
+      const x=col[i], h=score[i]*scale*heights[i], y=base-h;
+      return <React.Fragment key={i}>
+        <Bar i={i} x={x} base={base-3} h={Math.max(0,h-3)} w={w}/>
+        <Label x={x+(i?1:-1)*(w/2+121)} y={y+14} size={lerp(68,55,zoom)} a={values[i]}>
+          {score[i].toFixed(1)}
+        </Label>
+        <Label x={x} y={base+48} size={47} color={colors[i]} a={1-zoom}>{i?"Seated control group":"Running"}</Label>
+      </React.Fragment>;
+    })}
+    <Bracket x={960} y={top} d={delta} left={col[0]+w/2+8} right={col[1]-w/2-8} t={gap}/>
+    <Label y={top+delta+63} size={lerp(58,50,zoom)} color={amber} a={five}>About 5 points</Label>
+  </>;
+}
+
+function Comparison({focus=0,clock=0,sheet=0,checked=0,children,...plot}:PlotProps & {
+  focus?:number;clock?:number;sheet?:number;checked?:number;children?:React.ReactNode;
+}) {
+  return <SceneFrame>
+    {sides.map(i=><React.Fragment key={i}>
+      <Place i={i} x={col[i]} y={148} h={252} focus={focus}/>
+      <Matches i={i} clock={clock} sheet={sheet} checked={checked}/>
+    </React.Fragment>)}
+    <Plot {...plot}/>
+    {children}
+  </SceneFrame>;
+}
+
+const s05_group_averages:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const zero=at("zero"), points=at("points on the same test");
+  const start=[at("running groups bar"),at("seated control")];
+  const scores=[at("47.9"),at("43.0")];
+  const eachBar=at("Each bar"), avg=at("the average"), groupAvgs=at("group averages");
+  const gap=at("gap"), five=at("five points");
+  return <Comparison axis={move(f,0,36)} zero={appear(f,zero)} points={appear(f,points)}
+    heights={start.map((v,i)=>move(f,v,scores[i]-v+20))}
+    values={scores.map(v=>appear(f,v,14))}
+    gap={move(f,gap,20)} five={appear(f,five)}>
+    <Label y={88} size={55} color={muted} a={1-move(f,eachBar)}>Niedermeier et al.</Label>
+    <Label y={88} size={57} a={appear(f,avg)}>Group average</Label>
+    <Line x={750} y={128} w={420*move(f,avg,34)} c={amber} a={0.82+0.18*move(f,groupAvgs,20)}/>
+  </Comparison>;
+};
+
+function Question({a=1,hold=false}:{a?:number;hold?:boolean}) {
+  return <>
+    <Label y={91} size={62} a={a}>Besides running, what else was different?</Label>
+    {hold && <CountdownRing x={1680} y={55} size={80} strokeWidth={7} color={white} opacity={1}/>}
+  </>;
+}
+
+const s06a_hold_prompt:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const clear=1-move(f,at("two groups"),20);
+  return <Comparison>
+    <Label y={88} size={57} a={clear}>Group average</Label>
+    <Line x={750} y={128} w={420} c={amber} a={clear}/>
+    <Question a={appear(f,at("Besides running"))}/>
+  </Comparison>;
+};
+
+const s06b_hold_pause:React.FC=()=>{
+  return <Comparison><Question hold/></Comparison>;
+};
+
+const s07_conditional_payoff:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const place=at("outside"), dim=at("something else"), clocks=at("both clocks");
+  const sheets=at("both test sheets"), places=at("two places"), matched=at("matched");
+  const focus=appear(f,place,20)*(1-.8*move(f,dim)+.8*move(f,places));
+  return <Comparison focus={focus} checked={appear(f,matched)}
+    clock={appear(f,clocks)*(1-move(f,sheets,10))} sheet={appear(f,sheets)*(1-move(f,places,10))}>
+    <Label y={89} size={53} color={coral} a={appear(f,at("did not"))}>Different places</Label>
+  </Comparison>;
+};
+
+// A dotted path leaves the measured difference and stops short of the question.
+function Doubt({path,t,x,y,a}:{path:string;t:number;x:number;y:number;a:number}) {
+  return <>
+    <svg style={box(0,0,1920,1080)}>
+      <defs><mask id="revealLink">
+        <path d={path} stroke="white" pathLength="1" strokeWidth="16" fill="none" strokeDasharray="1" strokeDashoffset={1-t}/>
+      </mask></defs>
+      <path d={path} mask="url(#revealLink)" stroke={coral} strokeWidth="8" fill="none" strokeDasharray="1 18" strokeLinecap="round"/>
+    </svg>
+    <Label x={x} y={y} size={86} color={coral} a={a}>?</Label>
+  </>;
+}
+
+const s08_setting_limit:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const zoom=move(f,4,28), year=at("2020"), outside=at("outdoors"), inside=at("inside");
+  const link=at("cannot tell"), alone=at("running alone");
+  const h=lerp(252,484,zoom), y=lerp(148,65,zoom);
+  const tag=y+h+61;
+  const from=950-score[0]*4.25;
+  return <SceneFrame>
+    {sides.map(i=><React.Fragment key={i}>
+      {f<12 && <div style={{opacity:1-move(f,0,11)}}><Matches i={i} checked={1}/></div>}
+      <Place i={i} x={col[i]} y={y} h={h} focus={1}/>
+      <Label x={col[i]} y={tag} size={53} a={appear(f,i?inside:outside)}>
+        <span style={{color:colors[i]}}>{names[i]}</span>{i?" + Indoors":" + Outdoors"}
+      </Label>
+    </React.Fragment>)}
+    <Label y={y+h/2} size={128} color={coral} a={appear(f,inside)}>≠</Label>
+    <Plot zoom={zoom}/>
+    <Label y={995} size={42} color={muted} a={appear(f,year+9)}>Niedermeier et al., 2020</Label>
+    <Doubt path={`M960 ${from-10} Q960 ${tag+18} 882 ${tag+10}`} t={move(f,link,alone-link)}
+      x={840} y={tag} a={appear(f,alone-6,12)}/>
+  </SceneFrame>;
+};
+
+const sampleLeftMix=[0,5,2,7,1,4,6,3,0];
+const sampleRightMix=[2,6,1,5,0,7,3,4,1];
+
+const s09_sample_limit:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const who=at("who took"), when=at("when"), uni=at("university");
+  const sport=at("sports"), soon=at("soon after"), one=at("one break");
+  const limit=at("not prove"), kids=at("seventh graders"), day=at("whole school day");
+  const found=appear(f,uni,16), right=appear(f,kids,15);
+  return <SceneFrame>
+    <Label y={103} size={65}>A second limit</Label>
+    <svg style={box(0,0,1920,1080)}>
+      <path d={`M960 189V${189+814*move(f,0,33)}`} stroke={coral} opacity={.55+.45*move(f,limit)}
+        strokeWidth="8" strokeDasharray="18 17"/>
+    </svg>
+    {sides.map(i=><Outline key={i} x={col[i]} y={592} w={784} h={814}
+      c={i?rule:teal} stroke={5} a={i?right:found}/>)}
+    <Label x={col[0]} y={534} size={59} a={appear(f,who)*(1-move(f,uni-14,13))}>Who took the test?</Label>
+    <Label x={col[1]} y={534} size={59} a={appear(f,when)*(1-move(f,uni-14,13))}>When?</Label>
+    <div style={{opacity:found}}>
+      <Label x={col[0]} y={256} size={47} color={teal}>{f<sport?"University students":"University sport students"}</Label>
+      {sampleLeftMix.map((v,j)=><StudentAvatar key={j} x={col[0]+(j-4)*74} y={349} h={82} variant={v}/>)}
+      <Person x={363} y={421} h={407} file="runner_running"/>
+      <Person x={681} y={421} h={407} file="student_seated"/>
+      <div style={{opacity:appear(f,soon)}}>
+        <Clock x={355} y={908} d={126} t={move(f,one,23)}/>
+        <Label x={578} y={908} size={49} a={appear(f,one)}>One break</Label>
+      </div>
+    </div>
+    <Label x={col[1]} y={565} size={190} color={coral} a={appear(f,limit)}>?</Label>
+    <div style={{opacity:right}}>
+      <Label x={col[1]} y={256} size={47} color={muted}>Seventh graders</Label>
+      {sampleRightMix.map((v,j)=><StudentAvatar key={j} x={col[1]+(j-4)*74} y={349} h={82} variant={v} kid/>)}
+      <div style={{opacity:appear(f,day)}}>
+        <Clock x={col[1]} y={769} d={172} day t={move(f,day,30)}/>
+        <Label x={col[1]} y={920} size={49} color={muted}>Whole day?</Label>
+      </div>
+    </div>
+  </SceneFrame>;
+};
+
+const s10_answer_and_close:React.FC=()=>{
+  const {frame:f,at}=useScene();
+  const rise=move(f,-7,42), five=at("five points"), shift=move(f,at("Still"),32);
+  const outside=at("outdoors"), leaves=at("leaves"), explanation=at("explanation"), open=at("open");
+  const theseWere=at("These were"), uni=at("university"), oneBreak=at("one break");
+  const cannotTell=at("cannot tell"), otherStudents=at("other students"), lastLonger=at("last longer");
+  const close=at("Before"), check=at("check");
+  const left=lerp(546,310,shift), right=lerp(1374,709,shift);
+  const mid=(left+right)/2, w=lerp(352,207,shift), base=lerp(862,805,shift);
+  const scale=lerp(11,6.5,shift)*rise, top=base-score[0]*scale;
+  const frame=move(f,theseWere,40);
+  const scopeHighlight=move(f,cannotTell,22);
+  return <SceneFrame>
+    <Line x={left-w*.9} y={base} w={right-left+w*1.8-shift*57} h={6} c={muted}/>
+    {sides.map(i=>{
+      const x=i?right:left, px=i?1580:1100;
+      const showPlace=appear(f,i?leaves:outside);
+      return <React.Fragment key={i}>
+        <Bar x={x} base={base-3} h={Math.max(0,score[i]*scale-3)} w={w} i={i}/>
+        <Label x={x} y={base+54} size={lerp(65,47,shift)} color={colors[i]}>{names[i]}</Label>
+        <Place i={i} x={px} y={335} h={312} focus={showPlace} a={showPlace}/>
+        <Label x={px} y={718} size={45} a={showPlace}>
+          <span style={{color:colors[i]}}>{names[i]}</span><br/>{i?"+ Indoors":"+ Outdoors"}
+        </Label>
+      </React.Fragment>;
+    })}
+    <Bracket left={left+w/2+7} right={right-w/2-7} x={mid} y={top} d={4.9*scale} t={move(f,five,20)}/>
+    <Label x={mid} y={top-66} size={lerp(60,51,shift)} color={amber} a={appear(f,five)}>About 5 points</Label>
+    <Label x={1340} y={490} size={96} color={coral} a={appear(f,leaves)}>≠</Label>
+    <Doubt x={1100} y={836} a={appear(f,open)}
+      path="M510 481H812Q868 481 868 537V785Q868 836 920 836H1050"
+      t={move(f,leaves,Math.max(18,explanation-leaves+14))}/>
+    <svg style={box(0,0,1920,1080)}>
+      <path d="M960 282H137Q103 282 103 316V977Q103 1011 137 1011H960" pathLength="1"
+        stroke={teal} fill="none" strokeWidth="5" strokeDasharray="1" strokeDashoffset={1-frame}/>
+      <path d="M960 282H1783Q1817 282 1817 316V977Q1817 1011 1783 1011H960" pathLength="1"
+        stroke={coral} fill="none" strokeWidth="5" strokeDasharray="1" strokeDashoffset={1-frame}/>
+    </svg>
+    <Outline x={928} y={955} w={836} h={66} r={33} c={coral} stroke={4} a={scopeHighlight*0.85}/>
+    <Label x={928} y={955} size={45} a={appear(f,uni)}>
+      <span style={{color:f>=otherStudents?white:muted}}>University sport students</span>
+      {f>=oneBreak && <span style={{opacity:appear(f,oneBreak),color:f>=lastLonger?white:muted}}> · one break</span>}
+    </Label>
+    <Label x={1404} y={955} size={64} color={coral} a={appear(f,cannotTell,14)}>?</Label>
+    <Label y={103} size={62} a={appear(f,close)}>Before you credit running,</Label>
+    <Label y={189} size={62} a={appear(f,check)}>check what else changed
+      <span style={{opacity:appear(f,at("and who"))}}> and who took the test.</span>
+    </Label>
+  </SceneFrame>;
+};
+
+const s11_end_card:React.FC=()=>{
+  const {frame:f}=useScene();
+  // Cut between two settled EndCard states for exactly 90 + 180 frames.
+  const expanded=f>=90;
+  return <SceneFrame>
+    <EndCard enterAtFrame={-12} revealStripAtFrame={expanded?70:110} startLiftAtReveal
+      initialHeadlineY={456} headlineFontSize={64} headlineMaxWidth={1460}
+      accentHex={teal} hereBadge hereFontSize={40} otherFontSize={37}
+      stripTop={338} rowPadding="14px 24px 14px 32px" rowGap={12}/>
+    {expanded && <>
+      <Line x={96} y={246} w={1728} h={4} c={teal}/>
+      <Label y={293} size={41} weight={600}>The design rule researchers aim for:</Label>
+    </>}
+  </SceneFrame>;
+};
+
+export const scenes:SceneMap={
+  s01_question_and_topic,
+  s02_study_setup,
+  s03_matched_break,
+  s04_test_and_control,
+  s05_group_averages,
+  s06a_hold_prompt,
+  s06b_hold_pause,
+  s07_conditional_payoff,
+  s08_setting_limit,
+  s09_sample_limit,
+  s10_answer_and_close,
+  s11_end_card,
+};

@@ -1,0 +1,4779 @@
+import React from "react";
+import {
+  COLORS,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  EndCard,
+  fadeIn,
+  fadeOut,
+  FONT,
+  FRAME,
+  Illustration,
+  Img,
+  lerp,
+  progress,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+/** Fixed role color map from input/ce-col/script.json */
+const STAGE_BG = "#29303C";
+const AMBER = "#F59E0B";
+const TEAL = "#2EC4B6";
+const BLUE = "#60A5FA";
+const CORAL = "#F87171";
+const WHITE = "#F8FAFC";
+const MUTED = COLORS.inkMuted;
+const CARD_BG = COLORS.bgDeep;
+const SURFACE = COLORS.surface;
+const TRAIT_IVORY = "#E7E2D8";
+const TRAIT_LAVENDER = "#9499A8";
+const TRAIT_LAVENDER_BG = "#5A6178";
+
+/** 16 varied finished editorial adult portraits (aged 40-60) in input/ce-col/media/ */
+const CROWD_FILES = [
+  "crowd_01.png",
+  "crowd_02.png",
+  "crowd_03.png",
+  "crowd_04.png",
+  "crowd_05.png",
+  "crowd_06.png",
+  "crowd_07.png",
+  "crowd_08.png",
+  "crowd_09.png",
+  "crowd_10.png",
+  "crowd_11.png",
+  "crowd_12.png",
+  "crowd_13.png",
+  "crowd_14.png",
+  "crowd_15.png",
+  "crowd_16.png",
+] as const;
+
+/**
+ * Deterministic non-cloning portrait picker for a grid of (cols x rows):
+ * uses a coprime stride + row/seed offset so no two adjacent neighbors match
+ * and all 16 distinct illustrated adults are distributed evenly.
+ */
+function pickCrowdFile(index: number, cols: number, seed: number): string {
+  const row = Math.floor(index / cols);
+  const col = index % cols;
+  const slot = (col * 3 + row * 5 + seed * 7 + Math.floor((row + seed) / 2)) % CROWD_FILES.length;
+  return CROWD_FILES[(slot + CROWD_FILES.length) % CROWD_FILES.length];
+}
+
+/** Smooth single pulse wave (0 -> 1 -> 0) over `dur` frames. */
+function pulseWave(frame: number, startFrame: number, dur = 32): number {
+  const dist = frame - startFrame;
+  if (dist < 0 || dist > dur) return 0;
+  return Math.sin((dist / dur) * Math.PI);
+}
+
+/**
+ * Deterministic starting-trait assignment for the 90 adults in s06_random_assignment.
+ * Produces natural variation (warm ivory/cream vs muted cool gray-lavender;
+ * ~46/44 overall, split ~24/21 vs ~22/23) rather than an artificial exact 50/50 checkerboard.
+ */
+function isLavenderTrait(index: number, seed: number): boolean {
+  const v = Math.sin((index + 1) * 12.9898 + seed * 78.233) * 43758.5453;
+  return v - Math.floor(v) > 0.51;
+}
+
+/** Crisp pill badge (all text strictly >= 38 px, within 5% safe margins). */
+const BadgePill: React.FC<{
+  text: string;
+  x?: number;
+  right?: number;
+  centerX?: number;
+  y: number;
+  width?: number;
+  color?: string;
+  bgTint?: string;
+  borderColor?: string;
+  fontSize?: number;
+  opacity?: number;
+  pulse?: number;
+  padding?: string;
+}> = ({
+  text,
+  x,
+  right,
+  centerX,
+  y,
+  width,
+  color = WHITE,
+  bgTint = "rgba(31, 37, 48, 0.94)",
+  borderColor = COLORS.border,
+  fontSize = 38,
+  opacity = 1,
+  pulse = 0,
+  padding = "10px 26px",
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: centerX !== undefined ? centerX : x,
+        right,
+        top: y,
+        width,
+        transform: centerX !== undefined ? "translateX(-50%)" : undefined,
+        opacity,
+        backgroundColor: CARD_BG,
+        backgroundImage: `linear-gradient(0deg, ${bgTint}, ${bgTint})`,
+        border: `3px solid ${borderColor}`,
+        borderRadius: 999,
+        padding,
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(28 * pulse)}px ${borderColor}`
+            : "0 6px 20px rgba(0, 0, 0, 0.28)",
+        fontSize,
+        fontWeight: FONT.weight.bold,
+        color,
+        textAlign: "center",
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Small muted 'Schematic' tag (always 38 px >= 36 px min, 5% safe-margin audited). */
+const SchematicTag: React.FC<{
+  x?: number;
+  right?: number;
+  y?: number;
+  opacity?: number;
+}> = ({ x, right = FRAME.safeMarginX, y = 972, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        right: x !== undefined ? undefined : right,
+        top: y,
+        opacity: opacity * 0.76,
+        fontSize: 38,
+        fontWeight: FONT.weight.medium,
+        color: MUTED,
+        lineHeight: 1.12,
+        whiteSpace: "nowrap",
+      }}
+    >
+      Schematic
+    </div>
+  );
+};
+
+/**
+ * Clean grid of varied finished illustrated adult portraits (aged 40-60, crowd_01..16.png).
+ * When mixedTraits is true (s06_random_assignment only), each illustrated adult sits in
+ * a crisp circular badge tinted warm ivory/cream (#E7E2D8) or muted cool gray-lavender (#9499A8)
+ * so AMBER stays strictly Team A and BLUE stays strictly Stretching.
+ */
+const TokenGrid: React.FC<{
+  cols: number;
+  rows: number;
+  tokenSize: number;
+  gapX: number;
+  gapY: number;
+  opacity?: number;
+  mixedTraits?: boolean;
+  seed?: number;
+  revealProgress?: number;
+}> = ({
+  cols,
+  rows,
+  tokenSize,
+  gapX,
+  gapY,
+  opacity = 1,
+  mixedTraits = false,
+  seed = 1,
+  revealProgress = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  const srcs = CROWD_FILES.map((f) => mediaSrc(f));
+  if (!srcs[0] || opacity <= 0.005) return null;
+
+  const total = cols * rows;
+  const visibleCount = Math.ceil(total * Math.max(0, Math.min(1, revealProgress)));
+
+  return (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: `repeat(${cols}, ${tokenSize}px)`,
+        columnGap: gapX,
+        rowGap: gapY,
+        justifyContent: "center",
+        alignContent: "center",
+        opacity,
+      }}
+    >
+      {Array.from({ length: total }).map((_, idx) => {
+        const shown = idx < visibleCount;
+        const file = pickCrowdFile(idx, cols, seed);
+        const src = mediaSrc(file) ?? srcs[0];
+        if (!src) return null;
+
+        if (mixedTraits) {
+          const isLav = isLavenderTrait(idx, seed);
+          return (
+            <div
+              key={idx}
+              style={{
+                width: tokenSize,
+                height: tokenSize,
+                borderRadius: "50%",
+                backgroundColor: isLav ? TRAIT_LAVENDER_BG : TRAIT_IVORY,
+                border: `${tokenSize >= 42 ? 3 : 2.5}px solid ${
+                  isLav ? TRAIT_LAVENDER : TRAIT_IVORY
+                }`,
+                overflow: "hidden",
+                display: "flex",
+                alignItems: "flex-end",
+                justifyContent: "center",
+                boxSizing: "border-box",
+                opacity: shown ? 1 : 0,
+              }}
+            >
+              <Img
+                src={src}
+                style={{
+                  width: "96%",
+                  height: "96%",
+                  objectFit: "contain",
+                  transform: "translateY(2px)",
+                }}
+              />
+            </div>
+          );
+        }
+
+        return (
+          <Img
+            key={idx}
+            src={src}
+            style={{
+              width: tokenSize,
+              height: tokenSize,
+              objectFit: "contain",
+              opacity: shown ? 1 : 0,
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+};
+
+/** Clean SVG padlock icon badge in CORAL for locked rival explanations. */
+const LockBadge: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  opacity?: number;
+  scale?: number;
+  pulse?: number;
+}> = ({ x, y, size = 56, opacity = 1, scale = 1, pulse = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const s = scale * (1 + 0.08 * pulse);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: "rgba(248, 113, 113, 0.22)",
+        border: `3px solid ${CORAL}`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        opacity,
+        transform: `scale(${s})`,
+        boxShadow:
+          pulse > 0.02
+            ? `0 0 ${Math.round(24 * pulse)}px ${CORAL}`
+            : "0 4px 12px rgba(0,0,0,0.35)",
+        boxSizing: "border-box",
+      }}
+    >
+      <svg width={size * 0.56} height={size * 0.56} viewBox="0 0 28 28">
+        <path
+          d="M 8 12 V 8.5 A 6 6 0 0 1 20 8.5 V 12"
+          fill="none"
+          stroke={CORAL}
+          strokeWidth={3}
+          strokeLinecap="round"
+        />
+        <rect x={5.5} y={12} width={17} height={12.5} rx={3} fill={CORAL} />
+        <circle cx={14} cy={18.2} r={2} fill={CARD_BG} />
+      </svg>
+    </div>
+  );
+};
+
+/** Centered unnumbered schematic reaction-time dial icon (zero numerals, crisp white hand). */
+const ReactionDial: React.FC<{
+  cx: number;
+  cy: number;
+  radius?: number;
+  needleAngleDeg?: number;
+  arcStartDeg?: number;
+  arcEndDeg?: number;
+  opacity?: number;
+}> = ({
+  cx,
+  cy,
+  radius = 92,
+  needleAngleDeg = -35,
+  arcStartDeg,
+  arcEndDeg,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const ticks = [0, 45, 90, 135, 180, 225, 270, 315];
+  const scale = radius / 92;
+  const rad = ((needleAngleDeg - 90) * Math.PI) / 180;
+  const nx = cx + Math.cos(rad) * (radius - Math.round(24 * scale));
+  const ny = cy + Math.sin(rad) * (radius - Math.round(24 * scale));
+
+  // Optional crisp-white stimulus-to-response arc indicator inside dial rim
+  let arcPath: string | null = null;
+  if (arcStartDeg !== undefined && arcEndDeg !== undefined && arcEndDeg > arcStartDeg + 2) {
+    const ar = radius - Math.round(11 * scale);
+    const a1 = ((arcStartDeg - 90) * Math.PI) / 180;
+    const a2 = ((arcEndDeg - 90) * Math.PI) / 180;
+    const x1 = cx + Math.cos(a1) * ar;
+    const y1 = cy + Math.sin(a1) * ar;
+    const x2 = cx + Math.cos(a2) * ar;
+    const y2 = cy + Math.sin(a2) * ar;
+    const largeArc = arcEndDeg - arcStartDeg > 180 ? 1 : 0;
+    arcPath = `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${ar.toFixed(1)} ${ar.toFixed(1)} 0 ${largeArc} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+  }
+
+  return (
+    <g opacity={opacity}>
+      {/* Top crown */}
+      <rect
+        x={cx - 16 * scale}
+        y={cy - radius - 22 * scale}
+        width={32 * scale}
+        height={12 * scale}
+        rx={4 * scale}
+        fill={WHITE}
+      />
+      <line
+        x1={cx}
+        y1={cy - radius - 10 * scale}
+        x2={cx}
+        y2={cy - radius}
+        stroke={WHITE}
+        strokeWidth={Math.max(3, 6 * scale)}
+      />
+      {/* Dial body */}
+      <circle
+        cx={cx}
+        cy={cy}
+        r={radius}
+        fill={CARD_BG}
+        stroke={WHITE}
+        strokeWidth={Math.max(2.8, 5 * scale)}
+      />
+      {/* Optional stimulus-to-response arc */}
+      {arcPath ? (
+        <path
+          d={arcPath}
+          fill="none"
+          stroke={WHITE}
+          strokeWidth={Math.max(4, 7 * scale)}
+          strokeLinecap="round"
+          opacity={0.34}
+        />
+      ) : null}
+      {/* 8 unnumbered tick marks */}
+      {ticks.map((deg) => {
+        const a = ((deg - 90) * Math.PI) / 180;
+        const inner = deg % 90 === 0 ? radius - 20 * scale : radius - 13 * scale;
+        return (
+          <line
+            key={deg}
+            x1={cx + Math.cos(a) * inner}
+            y1={cy + Math.sin(a) * inner}
+            x2={cx + Math.cos(a) * (radius - 5 * scale)}
+            y2={cy + Math.sin(a) * (radius - 5 * scale)}
+            stroke={WHITE}
+            strokeWidth={deg % 90 === 0 ? Math.max(2.4, 4 * scale) : Math.max(1.6, 2.5 * scale)}
+            strokeLinecap="round"
+            opacity={deg % 90 === 0 ? 0.95 : 0.55}
+          />
+        );
+      })}
+      {/* Sweeping reaction needle — strictly neutral CRISP WHITE */}
+      <line
+        x1={cx}
+        y1={cy}
+        x2={nx}
+        y2={ny}
+        stroke={WHITE}
+        strokeWidth={Math.max(3, 5.5 * scale)}
+        strokeLinecap="round"
+      />
+      <circle cx={cx} cy={cy} r={Math.max(4, 8 * scale)} fill={WHITE} />
+    </g>
+  );
+};
+
+/** Compact standalone neutral CRISP WHITE reaction-time dial icon for cards & diagrams. */
+const MiniReactionDial: React.FC<{
+  size?: number;
+  needleAngleDeg?: number;
+}> = ({ size = 48, needleAngleDeg = 38 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 100 108"
+    style={{ flexShrink: 0, display: "block" }}
+  >
+    <ReactionDial cx={50} cy={58} radius={38} needleAngleDeg={needleAngleDeg} />
+  </svg>
+);
+
+/** Clean schematic fitness-level gauge icon (zero numerals, zero EKG spike, zero pictogram people). */
+const FitnessGaugeIcon: React.FC<{ size?: number }> = ({ size = 48 }) => (
+  <svg
+    width={size}
+    height={Math.round(size * 0.78)}
+    viewBox="0 0 64 50"
+    style={{ flexShrink: 0, display: "block" }}
+  >
+    {/* Semicircular gauge track */}
+    <path
+      d="M 8 40 A 24 24 0 0 1 56 40"
+      fill="none"
+      stroke="rgba(248, 250, 252, 0.28)"
+      strokeWidth={6}
+      strokeLinecap="round"
+    />
+    {/* Filled upper-fitness arc */}
+    <path
+      d="M 8 40 A 24 24 0 0 1 50 24"
+      fill="none"
+      stroke={CORAL}
+      strokeWidth={6}
+      strokeLinecap="round"
+    />
+    {/* High-level needle */}
+    <line
+      x1={32}
+      y1={40}
+      x2={47}
+      y2={23}
+      stroke={WHITE}
+      strokeWidth={4}
+      strokeLinecap="round"
+    />
+    <circle cx={32} cy={40} r={4.5} fill={WHITE} />
+  </svg>
+);
+
+/** Compact clean athletic running-shoe icon in neutral CRISP WHITE for 'Exercise' nodes. */
+const ExerciseShoeIcon: React.FC<{ size?: number }> = ({ size = 48 }) => (
+  <svg
+    width={size}
+    height={Math.round(size * 0.76)}
+    viewBox="0 0 64 48"
+    style={{ flexShrink: 0, display: "block" }}
+  >
+    {/* Shoe upper silhouette */}
+    <path
+      d="M 10 30 L 14 14 L 22 14 C 24 20 30 22 36 19 L 41 22 C 47 25 56 26 57 32 L 57 35 L 10 35 Z"
+      fill="rgba(248, 250, 252, 0.16)"
+      stroke={WHITE}
+      strokeWidth={3.2}
+      strokeLinejoin="round"
+    />
+    {/* Crisp sole */}
+    <path
+      d="M 8 35 L 58 35 C 58 39 55 41 50 41 L 12 41 C 9 41 8 38 8 35 Z"
+      fill={WHITE}
+    />
+    {/* Two crisp lace ticks */}
+    <line x1={30} y1={21} x2={34} y2={25} stroke={WHITE} strokeWidth={2.6} strokeLinecap="round" />
+    <line x1={37} y1={23} x2={41} y2={27} stroke={WHITE} strokeWidth={2.6} strokeLinecap="round" />
+  </svg>
+);
+
+/**
+ * Reusable Team A watching-study summary graphic used across s04a_hold_prompt,
+ * s04b_hold_pause, and the first half of s05_rivals_and_size (left half of frame).
+ * Zero numerals, zero hints, clearly marked Schematic.
+ */
+const TeamASummaryLeft: React.FC<{
+  xOffset?: number;
+  opacity?: number;
+}> = ({ xOffset = 0, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 96 + xOffset,
+        top: 160,
+        width: 824,
+        height: 760,
+        opacity,
+      }}
+    >
+      {/* Left column: two self-sorted comparison rows */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 56,
+          width: 416,
+          height: 270,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${AMBER}`,
+          borderRadius: 18,
+          padding: "22px 22px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.18,
+          }}
+        >
+          Regular exercisers
+        </div>
+        <TokenGrid cols={6} rows={2} tokenSize={52} gapX={8} gapY={8} seed={2} />
+      </div>
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 376,
+          width: 416,
+          height: 270,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${COLORS.border}`,
+          borderRadius: 18,
+          padding: "22px 22px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: MUTED,
+            lineHeight: 1.18,
+          }}
+        >
+          Sedentary adults
+        </div>
+        <TokenGrid cols={6} rows={2} tokenSize={52} gapX={8} gapY={8} seed={9} opacity={0.82} />
+      </div>
+
+      {/* Right column: schematic reaction-speed marker plot */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 444,
+          top: 56,
+          width: 380,
+          height: 590,
+          backgroundColor: CARD_BG,
+          border: `2.5px solid ${COLORS.border}`,
+          borderRadius: 18,
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: 20,
+            top: 18,
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.15,
+          }}
+        >
+          Faster
+        </div>
+        <div
+          style={{
+            position: "absolute",
+            left: 20,
+            bottom: 18,
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: MUTED,
+            lineHeight: 1.15,
+          }}
+        >
+          Slower
+        </div>
+
+        {/* Vertical axis + two markers (AMBER higher than sedentary) */}
+        <svg
+          width={380}
+          height={590}
+          viewBox="0 0 380 590"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={72}
+            y1={506}
+            x2={72}
+            y2={92}
+            stroke={MUTED}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+          <polygon points="72,76 61,98 83,98" fill={WHITE} />
+
+          {/* Higher AMBER marker: Regular exercisers */}
+          <line
+            x1={72}
+            y1={174}
+            x2={236}
+            y2={174}
+            stroke={AMBER}
+            strokeWidth={5}
+            strokeDasharray="8 6"
+          />
+          <circle cx={236} cy={174} r={20} fill={AMBER} />
+          <circle cx={236} cy={174} r={30} fill="none" stroke={AMBER} strokeWidth={3} opacity={0.45} />
+
+          {/* Lower muted marker: Sedentary adults */}
+          <line
+            x1={72}
+            y1={426}
+            x2={236}
+            y2={426}
+            stroke={MUTED}
+            strokeWidth={4}
+            strokeDasharray="8 6"
+            opacity={0.75}
+          />
+          <circle cx={236} cy={426} r={16} fill={MUTED} />
+
+          {/* Upward speed-gap arrow */}
+          <line
+            x1={314}
+            y1={418}
+            x2={314}
+            y2={194}
+            stroke={AMBER}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <polygon points="314,174 301,200 327,200" fill={AMBER} />
+        </svg>
+      </div>
+
+      {/* Bottom caption pill beneath the two panels */}
+      <BadgePill
+        text="Regular exercisers react faster"
+        x={0}
+        y={672}
+        width={824}
+        color={AMBER}
+        borderColor={AMBER}
+        bgTint="rgba(245, 158, 11, 0.16)"
+        fontSize={38}
+      />
+    </div>
+  );
+};
+
+/**
+ * Helper to place a full-length 16:9 transparent character PNG (col_leader_clipboard,
+ * col_tester_standing, col_tester_focused) with zero clipping and exact positioning.
+ */
+const CastFigure: React.FC<{
+  poses: { src: string; atFrame?: number }[];
+  dx: number;
+  dy: number;
+  scale: number;
+  opacity?: number;
+  crossFadeFrames?: number;
+}> = ({ poses, dx, dy, scale, opacity = 1, crossFadeFrames = 8 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME.width,
+        height: FRAME.height,
+        pointerEvents: "none",
+        opacity,
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME.width,
+          height: FRAME.height,
+          transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
+          transformOrigin: "0 0",
+        }}
+      >
+        <Illustration poses={poses} fullBleed crossFadeFrames={crossFadeFrames} />
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Scene 1: s01_question (13.175s)
+// "Two made-up teams study adults aged forty to sixty. Which can show that
+//  exercise caused faster reactions: a watching study of twenty-four hundred
+//  people, or a fair test of ninety?"
+// Bottom-left clear during 0-3 s for engine STEMhop mark.
+// Every numeral ('40 to 60', '2,400', '90') appears ONLY on its spoken cue.
+// =============================================================================
+const s01_question: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const ageCueF = at("40 to 60");
+  const fasterCueF = at("faster reactions");
+  const watchCueF = at("watching study");
+  const count2400F = at("2,400 people");
+  const fairCueF = at("fair test");
+  const count90F = at("90");
+
+  const ageAlpha = fadeIn(frame, Math.max(0, ageCueF - 1), 5);
+  const fasterAlpha = fadeIn(frame, Math.max(0, fasterCueF - 4), 8);
+
+  const teamAHighlight = fadeIn(frame, Math.max(0, watchCueF - 4), 8);
+  const teamATokens = easeOutCubic(progress(frame, Math.max(0, watchCueF - 2), 24));
+  const label2400Alpha = fadeIn(frame, Math.max(0, count2400F - 1), 4);
+
+  const teamBHighlight = fadeIn(frame, Math.max(0, fairCueF - 4), 8);
+  const teamBTokens = easeOutCubic(progress(frame, Math.max(0, fairCueF - 2), 18));
+  const label90Alpha = fadeIn(frame, Math.max(0, count90F - 1), 4);
+
+  // Subtle calm sweep of dial needle when "faster reactions" is spoken
+  const needleT = easeInOutCubic(progress(frame, Math.max(0, fasterCueF - 6), 24));
+  const needleDeg = lerp(-42, 42, needleT);
+
+  const teamABright = teamAHighlight * (1 - 0.35 * teamBHighlight);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Top context pills: 'Made-up teams' (from f=0) and 'Adults 40 to 60' (ONLY on '40 to 60') */}
+      <BadgePill
+        text="Made-up teams"
+        x={530}
+        y={68}
+        width={390}
+        color={WHITE}
+        borderColor={COLORS.border}
+        bgTint="rgba(57, 67, 84, 0.72)"
+      />
+      <BadgePill
+        text="Adults 40 to 60"
+        x={960}
+        y={68}
+        width={420}
+        color={WHITE}
+        borderColor={COLORS.border}
+        bgTint="rgba(57, 67, 84, 0.72)"
+        opacity={ageAlpha}
+      />
+
+      {/* Connector lines + centered schematic reaction-time dial (zero numerals) */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={734}
+          y1={490}
+          x2={866}
+          y2={490}
+          stroke={WHITE}
+          strokeWidth={4}
+          opacity={0.78}
+        />
+        <line
+          x1={1054}
+          y1={490}
+          x2={1186}
+          y2={490}
+          stroke={WHITE}
+          strokeWidth={4}
+          opacity={0.78}
+        />
+        <ReactionDial cx={960} cy={490} radius={92} needleAngleDeg={needleDeg} />
+      </svg>
+
+      {/* Crisp label beneath reaction-time dial on 'faster reactions' */}
+      {fasterAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 760,
+            top: 608,
+            width: 400,
+            textAlign: "center",
+            opacity: fasterAlpha,
+            fontSize: 40,
+            fontWeight: FONT.weight.bold,
+            color: WHITE,
+            lineHeight: 1.2,
+          }}
+        >
+          Faster reactions?
+        </div>
+      ) : null}
+
+      {/* Left Lab Card: Team A (AMBER trim, kept above y=890 so bottom-left stays clear for STEMhop mark) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 112,
+          top: 210,
+          width: 622,
+          height: 630,
+          backgroundColor: CARD_BG,
+          border: `${teamABright > 0.2 ? 5 : 3}px solid ${AMBER}`,
+          borderRadius: 24,
+          boxShadow:
+            teamABright > 0.2
+              ? `0 0 ${Math.round(32 * teamABright)}px rgba(245, 158, 11, 0.34)`
+              : "0 14px 36px rgba(0, 0, 0, 0.32)",
+          padding: "28px 28px 26px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 54,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.1,
+          }}
+        >
+          Team A
+        </div>
+
+        {/* Dense schematic crowd populates on 'watching study' */}
+        <div
+          style={{
+            flex: 1,
+            width: "100%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px 0",
+          }}
+        >
+          <TokenGrid
+            cols={11}
+            rows={6}
+            tokenSize={42}
+            gapX={6}
+            gapY={6}
+            seed={1}
+            opacity={teamAHighlight}
+            revealProgress={teamATokens}
+          />
+        </div>
+
+        {/* Count pill appears ONLY on '2,400 people' */}
+        <div
+          style={{
+            height: 76,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {label2400Alpha > 0.005 ? (
+            <div
+              style={{
+                opacity: label2400Alpha,
+                backgroundColor: "rgba(245, 158, 11, 0.18)",
+                border: `3px solid ${AMBER}`,
+                borderRadius: 999,
+                padding: "10px 30px",
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: AMBER,
+                lineHeight: 1.15,
+                whiteSpace: "nowrap",
+              }}
+            >
+              2,400 watched
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Right Lab Card: Team B (TEAL trim) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1186,
+          top: 210,
+          width: 622,
+          height: 630,
+          backgroundColor: CARD_BG,
+          border: `${teamBHighlight > 0.2 ? 5 : 3}px solid ${TEAL}`,
+          borderRadius: 24,
+          boxShadow:
+            teamBHighlight > 0.2
+              ? `0 0 ${Math.round(32 * teamBHighlight)}px rgba(46, 196, 182, 0.34)`
+              : "0 14px 36px rgba(0, 0, 0, 0.32)",
+          padding: "28px 28px 26px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 54,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.1,
+          }}
+        >
+          Team B
+        </div>
+
+        {/* Compact schematic cluster populates on 'fair test' (same token size for honest visual scale contrast!) */}
+        <div
+          style={{
+            flex: 1,
+            width: "100%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px 0",
+          }}
+        >
+          <TokenGrid
+            cols={5}
+            rows={2}
+            tokenSize={42}
+            gapX={12}
+            gapY={12}
+            seed={5}
+            opacity={teamBHighlight}
+            revealProgress={teamBTokens}
+          />
+        </div>
+
+        {/* Count pill appears ONLY on '90' */}
+        <div
+          style={{
+            height: 76,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {label90Alpha > 0.005 ? (
+            <div
+              style={{
+                opacity: label90Alpha,
+                backgroundColor: "rgba(46, 196, 182, 0.18)",
+                border: `3px solid ${TEAL}`,
+                borderRadius: 999,
+                padding: "10px 30px",
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                lineHeight: 1.15,
+                whiteSpace: "nowrap",
+              }}
+            >
+              90 tested
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 2: s02_topic (7.45s) — TITLE & POSTER FRAME
+// "This is about internal validity: how much confidence you can have that
+//  the changed factor caused the result."
+// Zero new numerals. Poster/thumbnail frame: large centered CRISP WHITE
+// 'Internal validity' with clean TEAL underline across the center.
+// =============================================================================
+const s02_topic: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const topicF = at("internal validity");
+  const confF = at("confidence");
+  const resultEndF = at("result", { end: true });
+
+  // Move 2: smoothly clear title and Team B after "result." so frame opens toward Team A on left
+  const clearStartF = Math.min(durationInFrames - 22, Math.max(resultEndF - 4, 186));
+  const clearOut = fadeOut(frame, clearStartF, 18);
+
+  const dimT = easeOutCubic(progress(frame, 0, 18));
+  const titleIn = fadeIn(frame, Math.max(0, topicF - 6), 12) * clearOut;
+  const lineDraw = easeOutCubic(progress(frame, Math.max(0, topicF - 2), 16));
+  const subIn = fadeIn(frame, Math.max(0, confF - 4), 12) * clearOut;
+
+  // Team A card stays softly dimmed during title, then brightens slightly on left at the very end
+  const teamAOpacity = lerp(0.42, 0.2, dimT) + (1 - clearOut) * 0.45;
+  const teamBOpacity = lerp(0.42, 0.18, dimT) * clearOut;
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Softly dimmed background silhouettes of Team A (left) and Team B (right), number-free */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 112,
+          top: 210,
+          width: 622,
+          height: 630,
+          opacity: teamAOpacity,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${AMBER}`,
+          borderRadius: 24,
+          padding: "28px 28px 26px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div style={{ fontSize: 54, fontWeight: FONT.weight.bold, color: AMBER }}>
+          Team A
+        </div>
+        <div style={{ flex: 1, display: "flex", alignItems: "center" }}>
+          <TokenGrid cols={11} rows={6} tokenSize={42} gapX={6} gapY={6} seed={1} />
+        </div>
+        <div style={{ height: 76 }} />
+      </div>
+
+      {teamBOpacity > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 1186,
+            top: 210,
+            width: 622,
+            height: 630,
+            opacity: teamBOpacity,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${TEAL}`,
+            borderRadius: 24,
+            padding: "28px 28px 26px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div style={{ fontSize: 54, fontWeight: FONT.weight.bold, color: TEAL }}>
+            Team B
+          </div>
+          <div style={{ flex: 1, display: "flex", alignItems: "center" }}>
+            <TokenGrid cols={5} rows={2} tokenSize={42} gapX={12} gapY={12} seed={5} />
+          </div>
+          <div style={{ height: 76 }} />
+        </div>
+      ) : null}
+
+      {/* Soft dark radial scrim behind centered title for thumbnail-grade contrast */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          opacity: titleIn,
+          background:
+            "radial-gradient(ellipse 68% 54% at 50% 49%, rgba(41, 48, 60, 0.94) 0%, rgba(41, 48, 60, 0.65) 68%, rgba(41, 48, 60, 0) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Centered high-contrast topic title: 'Internal validity' (poster/thumbnail frame) */}
+      {titleIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: FRAME.safeMarginX,
+            width: FRAME.safeWidth,
+            top: 378,
+            opacity: titleIn,
+            transform: `translateY(${lerp(14, 0, easeOutCubic(Math.min(1, titleIn)))}px)`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            textAlign: "center",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 122,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              letterSpacing: -1.5,
+              lineHeight: 1.08,
+            }}
+          >
+            Internal validity
+          </div>
+          <div
+            style={{
+              marginTop: 26,
+              width: Math.round(620 * lineDraw),
+              height: 9,
+              borderRadius: 5,
+              backgroundColor: TEAL,
+              boxShadow: "0 0 24px rgba(46, 196, 182, 0.45)",
+            }}
+          />
+          {subIn > 0.005 ? (
+            <div
+              style={{
+                marginTop: 38,
+                maxWidth: 1260,
+                opacity: subIn,
+                fontSize: 48,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+                lineHeight: 1.28,
+              }}
+            >
+              Confidence that the changed factor caused the result
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 3: s03_team_a (15.05s)
+// "Team A followed 2,400 people for one year. The team compared adults who
+//  exercised five days a week with sedentary adults. Team A found that these
+//  regular exercisers reacted faster."
+// Graphic 1, part 1. Zero millisecond numbers; zero '5 days' label.
+// =============================================================================
+const s03_team_a: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const count2400F = at("2,400");
+  const oneYearF = at("for one year");
+  const exercisedF = at("exercised");
+  const sedentaryF = at("sedentary adults");
+  const foundF = at("Team A found");
+  const regularF = at("regular exercisers");
+  const fasterF = at("reacted faster");
+
+  const show2400 = frame >= count2400F - 1;
+  const yearBarIn = fadeIn(frame, Math.max(0, oneYearF - 1), 6);
+  const yearBarSweep = easeOutCubic(progress(frame, Math.max(0, oneYearF - 1), 28));
+
+  const regRowIn = fadeIn(frame, Math.max(0, exercisedF - 4), 10);
+  const sedRowIn = fadeIn(frame, Math.max(0, sedentaryF - 4), 10);
+
+  const speedPanelIn = fadeIn(frame, Math.max(0, foundF - 4), 10);
+  const markerRiseT = easeOutCubic(progress(frame, Math.max(0, regularF - 6), 22));
+  const fasterTagIn = fadeIn(frame, Math.max(0, fasterF - 4), 8);
+
+  const regMarkerY = lerp(310, 174, markerRiseT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left intact cohort block: Team A · 2,400 (numeral appears ONLY on '2,400') */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 76,
+          width: 472,
+          height: 850,
+          backgroundColor: CARD_BG,
+          border: `3.5px solid ${AMBER}`,
+          borderRadius: 22,
+          padding: "24px 22px 26px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: AMBER,
+            lineHeight: 1.15,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {show2400 ? "Team A · 2,400" : "Team A"}
+        </div>
+
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "12px 0",
+          }}
+        >
+          <TokenGrid cols={9} rows={11} tokenSize={40} gapX={4} gapY={7} seed={1} />
+        </div>
+
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.medium,
+            color: MUTED,
+            lineHeight: 1.15,
+          }}
+        >
+          Watching study
+        </div>
+      </div>
+
+      {/* Top-right AMBER '1 year' timeline bar (ONLY on 'for one year') */}
+      {yearBarIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 616,
+            top: 76,
+            width: 1208,
+            height: 86,
+            opacity: yearBarIn,
+            backgroundColor: CARD_BG,
+            border: `2.5px solid rgba(245, 158, 11, 0.45)`,
+            borderRadius: 18,
+            padding: "0 26px",
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            gap: 24,
+          }}
+        >
+          <div
+            style={{
+              flex: 1,
+              height: 16,
+              borderRadius: 999,
+              backgroundColor: "rgba(245, 158, 11, 0.16)",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                width: `${Math.round(yearBarSweep * 100)}%`,
+                height: "100%",
+                backgroundColor: AMBER,
+                borderRadius: 999,
+              }}
+            />
+          </div>
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              whiteSpace: "nowrap",
+            }}
+          >
+            1 year
+          </div>
+        </div>
+      ) : null}
+
+      {/* Curved dashed connectors from intact cohort to the two self-sorted rows */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {regRowIn > 0.02 ? (
+          <path
+            d="M 568 380 C 590 380, 594 348, 616 348"
+            fill="none"
+            stroke={AMBER}
+            strokeWidth={4}
+            strokeDasharray="8 6"
+            opacity={regRowIn * 0.85}
+          />
+        ) : null}
+        {sedRowIn > 0.02 ? (
+          <path
+            d="M 568 620 C 590 620, 594 668, 616 668"
+            fill="none"
+            stroke={MUTED}
+            strokeWidth={4}
+            strokeDasharray="8 6"
+            opacity={sedRowIn * 0.78}
+          />
+        ) : null}
+      </svg>
+
+      {/* Center: two schematic self-sorted comparison rows */}
+      {regRowIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 616,
+            top: 214,
+            width: 556,
+            height: 274,
+            opacity: regRowIn,
+            transform: `translateX(${lerp(-18, 0, easeOutCubic(regRowIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${AMBER}`,
+            borderRadius: 20,
+            padding: "24px 26px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Regular exercisers
+          </div>
+          <TokenGrid cols={8} rows={2} tokenSize={54} gapX={8} gapY={8} seed={2} />
+        </div>
+      ) : null}
+
+      {sedRowIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 616,
+            top: 530,
+            width: 556,
+            height: 274,
+            opacity: sedRowIn,
+            transform: `translateX(${lerp(-18, 0, easeOutCubic(sedRowIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${COLORS.border}`,
+            borderRadius: 20,
+            padding: "24px 26px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 42,
+              fontWeight: FONT.weight.bold,
+              color: MUTED,
+              lineHeight: 1.15,
+            }}
+          >
+            Sedentary adults
+          </div>
+          <TokenGrid cols={8} rows={2} tokenSize={54} gapX={8} gapY={8} seed={9} opacity={0.82} />
+        </div>
+      ) : null}
+
+      {/* Right: schematic reaction-speed panel (zero numerals, no uncertainty band yet) */}
+      {speedPanelIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1216,
+            top: 214,
+            width: 608,
+            height: 590,
+            opacity: speedPanelIn,
+            transform: `translateY(${lerp(16, 0, easeOutCubic(speedPanelIn))}px)`,
+            backgroundColor: CARD_BG,
+            border: `3px solid ${COLORS.border}`,
+            borderRadius: 20,
+            boxSizing: "border-box",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 24,
+              top: 20,
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+            }}
+          >
+            Faster
+          </div>
+          <div
+            style={{
+              position: "absolute",
+              left: 24,
+              bottom: 20,
+              fontSize: 40,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+            }}
+          >
+            Slower
+          </div>
+
+          <svg
+            width={608}
+            height={590}
+            viewBox="0 0 608 590"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <line
+              x1={84}
+              y1={504}
+              x2={84}
+              y2={94}
+              stroke={MUTED}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            <polygon points="84,74 72,98 96,98" fill={WHITE} />
+
+            {/* AMBER marker: Regular exercisers (higher = faster) */}
+            <line
+              x1={84}
+              y1={regMarkerY}
+              x2={250}
+              y2={regMarkerY}
+              stroke={AMBER}
+              strokeWidth={5}
+              strokeDasharray="9 7"
+            />
+            <circle cx={250} cy={regMarkerY} r={22} fill={AMBER} />
+            <circle
+              cx={250}
+              cy={regMarkerY}
+              r={33}
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={3}
+              opacity={0.45}
+            />
+
+            {/* Lower muted marker: Sedentary adults */}
+            <line
+              x1={84}
+              y1={422}
+              x2={250}
+              y2={422}
+              stroke={MUTED}
+              strokeWidth={4}
+              strokeDasharray="9 7"
+              opacity={0.75}
+            />
+            <circle cx={250} cy={422} r={18} fill={MUTED} />
+
+            {/* Gap arrow */}
+            {markerRiseT > 0.25 ? (
+              <g opacity={Math.min(1, (markerRiseT - 0.25) / 0.5)}>
+                <line
+                  x1={174}
+                  y1={412}
+                  x2={174}
+                  y2={regMarkerY + 28}
+                  stroke={AMBER}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                />
+                <polygon
+                  points={`174,${regMarkerY + 8} 161,${regMarkerY + 34} 187,${regMarkerY + 34}`}
+                  fill={AMBER}
+                />
+              </g>
+            ) : null}
+          </svg>
+
+          {/* Clean non-overlapping labels beside markers */}
+          <div
+            style={{
+              position: "absolute",
+              left: 294,
+              top: Math.round(regMarkerY - 46),
+              width: 290,
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: AMBER,
+              lineHeight: 1.15,
+            }}
+          >
+            Regular exercisers
+          </div>
+          <div
+            style={{
+              position: "absolute",
+              left: 294,
+              top: 396,
+              width: 290,
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+              lineHeight: 1.15,
+            }}
+          >
+            Sedentary adults
+          </div>
+        </div>
+      ) : null}
+
+      {/* Bottom right outcome pill on 'reacted faster' */}
+      <BadgePill
+        text="Regular exercisers react faster"
+        x={1084}
+        y={840}
+        width={740}
+        color={AMBER}
+        borderColor={AMBER}
+        bgTint="rgba(245, 158, 11, 0.16)"
+        fontSize={40}
+        opacity={fasterTagIn}
+      />
+
+      {/* Schematic tag clearly visible once schematic comparison/chart appears */}
+      <SchematicTag x={616} y={966} opacity={regRowIn} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4a: s04a_hold_prompt (7.975s)
+// "Does that show exercise caused faster reactions? What else could make
+//  regular exercisers react faster?"
+// Graphic 1, part 2. Zero numerals, zero hints, zero rival labels, zero arrows.
+// =============================================================================
+const s04a_hold_prompt: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const whatElseF = at("What else");
+
+  // Move 1: smoothly slide the comparison rows + speed panel from right into left half
+  const slideT = easeInOutCubic(progress(frame, 0, 26));
+  const leftOffset = lerp(340, 0, slideT);
+
+  // Move 2: prompt + two completely BLANK CORAL-outlined rival cards + ready countdown ring track
+  const promptIn = fadeIn(frame, Math.max(0, whatElseF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Left half: settled Team A comparison rows + reaction-speed marker */}
+      <TeamASummaryLeft xOffset={leftOffset} />
+
+      {/* Upper-right prompt + quiet empty circular countdown ring track (ready for s04b) */}
+      {promptIn > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 980,
+              top: 72,
+              width: 736,
+              opacity: promptIn,
+              transform: `translateY(${lerp(12, 0, easeOutCubic(promptIn))}px)`,
+              fontSize: 46,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.2,
+            }}
+          >
+            What else could make regular exercisers react faster?
+          </div>
+
+          {/* Empty circular CRISP WHITE countdown ring track at upper right, ready to sweep */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1746,
+              top: 76,
+              width: 76,
+              height: 76,
+              opacity: promptIn * 0.92,
+              pointerEvents: "none",
+            }}
+          >
+            <svg width={76} height={76} viewBox="0 0 76 76">
+              <circle
+                cx={38}
+                cy={38}
+                r={32}
+                fill="none"
+                stroke="rgba(248, 250, 252, 0.28)"
+                strokeWidth={6}
+              />
+            </svg>
+          </div>
+
+          {/* Two completely BLANK CORAL-outlined rival cards (zero hints, zero text, zero arrows) */}
+          {[234, 584].map((cardY) => (
+            <div
+              key={cardY}
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 980,
+                top: cardY,
+                width: 844,
+                height: 318,
+                opacity: promptIn,
+                backgroundColor: CARD_BG,
+                borderRadius: 22,
+                boxSizing: "border-box",
+              }}
+            >
+              <svg
+                width={844}
+                height={318}
+                viewBox="0 0 844 318"
+                style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+              >
+                <rect
+                  x={2}
+                  y={2}
+                  width={840}
+                  height={314}
+                  rx={20}
+                  fill="none"
+                  stroke={CORAL}
+                  strokeWidth={3.5}
+                  strokeDasharray="16 10"
+                  opacity={0.85}
+                />
+              </svg>
+            </div>
+          ))}
+        </>
+      ) : null}
+
+      <SchematicTag x={96} y={966} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 4b: s04b_hold_pause (6.0s silent — WITH visible unnumbered countdown ring)
+// Pixel-identical geometry to settled s04a_hold_prompt. Zero numerals, zero hints.
+// =============================================================================
+const s04b_hold_pause: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <TeamASummaryLeft />
+
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 980,
+          top: 72,
+          width: 736,
+          fontSize: 46,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.2,
+        }}
+      >
+        What else could make regular exercisers react faster?
+      </div>
+
+      {/* Smooth 6.0-second unnumbered CRISP WHITE circular countdown ring */}
+      <CountdownRing
+        durationSec={6.0}
+        startFrame={0}
+        x={1746}
+        y={76}
+        size={76}
+        strokeWidth={6}
+        color={WHITE}
+        trackColor="rgba(248, 250, 252, 0.28)"
+        direction="fill"
+      />
+
+      {/* Two completely blank CORAL-outlined rival cards */}
+      {[234, 584].map((cardY) => (
+        <div
+          key={cardY}
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 980,
+            top: cardY,
+            width: 844,
+            height: 318,
+            backgroundColor: CARD_BG,
+            borderRadius: 22,
+            boxSizing: "border-box",
+          }}
+        >
+          <svg
+            width={844}
+            height={318}
+            viewBox="0 0 844 318"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <rect
+              x={2}
+              y={2}
+              width={840}
+              height={314}
+              rx={20}
+              fill="none"
+              stroke={CORAL}
+              strokeWidth={3.5}
+              strokeDasharray="16 10"
+              opacity={0.85}
+            />
+          </svg>
+        </div>
+      ))}
+
+      <SchematicTag x={96} y={966} />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 5: s05_rivals_and_size (41.2s)
+// Graphic 1, part 3: Rival explanations lock on right; left transitions to
+// Smaller sample -> Larger sample narrowing the schematic AMBER uncertainty
+// band around an unmoving estimate ('More precise'), while locked CORAL rivals
+// remain completely unchanged. Zero numerals, zero 'third variable'/'directionality'.
+// =============================================================================
+const s05_rivals_and_size: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fitterF = at("fitter people");
+  const orMaybeF = at("Or maybe");
+  const affectBothF = at("one thing could affect both");
+  const leadToF = at("faster reactions could lead");
+  const lockRivalsF = at("cannot rule that rival out");
+  const underSameF = at("Under the same conditions");
+  const largerSamplesF = at("larger samples");
+  const morePreciseF = at("more precise");
+  const cannotRemoveF = at("cannot remove rival");
+
+  // Card 1 flips open on 'fitter people'
+  const card1Open = easeOutCubic(progress(frame, Math.max(0, fitterF - 8), 16));
+  // Card 2 flips open on 'Or maybe'
+  const card2Open = easeOutCubic(progress(frame, Math.max(0, orMaybeF - 6), 16));
+
+  // Arrow highlights on Move 3
+  const upperArrowPulse = pulseWave(frame, Math.max(0, affectBothF - 4), 78);
+  const lowerArrowPulse = pulseWave(frame, Math.max(0, leadToF - 4), 72);
+
+  // Lock badges snap onto both cards on 'cannot rule that rival out'
+  const lockIn = easeOutCubic(progress(frame, Math.max(0, lockRivalsF - 4), 12));
+  // Both locked cards pulse gently on 'cannot remove rival explanations'
+  const finalPulse = pulseWave(frame, Math.max(0, cannotRemoveF - 4), 48);
+
+  // Left half transition: Team A summary finishes fading out cleanly BEFORE Smaller->Larger sample panel opens
+  const summaryOut = fadeOut(frame, Math.max(0, underSameF - 16), 10);
+  const precisionIn = fadeIn(frame, Math.max(0, underSameF - 5), 8);
+
+  // Sample expansion + uncertainty band narrowing right on 'larger samples'
+  const expandT = easeInOutCubic(progress(frame, Math.max(0, largerSamplesF - 2), 54));
+  const isLargerLabel = expandT > 0.5;
+  const bandHalfWidth = lerp(268, 66, expandT); // 536px wide -> 132px narrow around unmoving marker!
+
+  // 'More precise' pill appears ONLY on 'more precise'
+  const preciseIn = fadeIn(frame, Math.max(0, morePreciseF - 4), 10);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* LEFT HALF (Moves 1-3): Team A summary held softly steady */}
+      {summaryOut > 0.005 ? <TeamASummaryLeft opacity={summaryOut * 0.78} /> : null}
+
+      {/* LEFT HALF (Moves 4-5): Smaller Sample -> Larger Sample + Narrowing Uncertainty Band */}
+      {precisionIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 90,
+            width: 824,
+            height: 840,
+            opacity: precisionIn,
+          }}
+        >
+          {/* Upper box: Smaller sample -> Larger sample schematic token cluster */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 824,
+              height: 368,
+              backgroundColor: CARD_BG,
+              border: `3.5px solid ${AMBER}`,
+              borderRadius: 22,
+              padding: "22px 26px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                width: "100%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: AMBER,
+                }}
+              >
+                {isLargerLabel ? "Larger sample" : "Smaller sample"}
+              </div>
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.medium,
+                  color: MUTED,
+                  opacity: 0.78,
+                }}
+              >
+                Schematic
+              </div>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                width: "100%",
+                position: "relative",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {/* Small compact cluster fades smoothly into dense large block */}
+              {expandT < 0.99 ? (
+                <div style={{ position: "absolute", opacity: 1 - expandT }}>
+                  <TokenGrid cols={5} rows={2} tokenSize={48} gapX={12} gapY={10} seed={4} />
+                </div>
+              ) : null}
+              {expandT > 0.01 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    opacity: expandT,
+                    transform: `scale(${lerp(0.74, 1, expandT)})`,
+                  }}
+                >
+                  <TokenGrid cols={12} rows={4} tokenSize={46} gapX={8} gapY={8} seed={7} />
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Lower box: Unmoving schematic gap estimate + wide -> narrow AMBER uncertainty band */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 398,
+              width: 824,
+              height: 442,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${COLORS.border}`,
+              borderRadius: 22,
+              padding: "24px 28px",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 40,
+                  fontWeight: FONT.weight.bold,
+                  color: AMBER,
+                }}
+              >
+                Uncertainty in the gap
+              </div>
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.medium,
+                  color: MUTED,
+                  opacity: 0.78,
+                }}
+              >
+                Schematic
+              </div>
+            </div>
+
+            {/* Number-free schematic horizontal scale with wide -> narrow uncertainty band */}
+            <svg
+              width={768}
+              height={240}
+              viewBox="0 0 768 240"
+              style={{ position: "absolute", left: 28, top: 88 }}
+            >
+              {/* Horizontal axis line (zero numerals) */}
+              <line
+                x1={40}
+                y1={132}
+                x2={728}
+                y2={132}
+                stroke={MUTED}
+                strokeWidth={4}
+                strokeLinecap="round"
+              />
+              <polygon points="742,132 718,120 718,144" fill={WHITE} />
+
+              {/* Wide -> narrow translucent AMBER uncertainty band around unmoving center x=412 */}
+              <rect
+                x={412 - bandHalfWidth}
+                y={74}
+                width={bandHalfWidth * 2}
+                height={116}
+                rx={14}
+                fill="rgba(245, 158, 11, 0.24)"
+                stroke={AMBER}
+                strokeWidth={4}
+              />
+              {/* Left & right end caps emphasizing band width */}
+              <line
+                x1={412 - bandHalfWidth}
+                y1={64}
+                x2={412 - bandHalfWidth}
+                y2={200}
+                stroke={AMBER}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+              <line
+                x1={412 + bandHalfWidth}
+                y1={64}
+                x2={412 + bandHalfWidth}
+                y2={200}
+                stroke={AMBER}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+
+              {/* Unmoving solid AMBER estimate marker right at center x=412 */}
+              <line
+                x1={412}
+                y1={56}
+                x2={412}
+                y2={208}
+                stroke={WHITE}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+              <circle cx={412} cy={132} r={16} fill={AMBER} stroke={WHITE} strokeWidth={4} />
+            </svg>
+
+            {/* Scale endpoint word labels (zero numerals) */}
+            <div
+              style={{
+                position: "absolute",
+                left: 36,
+                top: 294,
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+              }}
+            >
+              Smaller gap
+            </div>
+            <div
+              style={{
+                position: "absolute",
+                right: 36,
+                top: 294,
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: MUTED,
+              }}
+            >
+              Larger gap
+            </div>
+
+            {/* 'More precise' badge appears ONLY on 'more precise' */}
+            {preciseIn > 0.005 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 232,
+                  bottom: 20,
+                  width: 360,
+                  opacity: preciseIn,
+                  transform: `translateY(${lerp(10, 0, easeOutCubic(preciseIn))}px)`,
+                  backgroundColor: "rgba(245, 158, 11, 0.2)",
+                  border: `3.5px solid ${AMBER}`,
+                  borderRadius: 999,
+                  padding: "10px 28px",
+                  textAlign: "center",
+                  fontSize: 42,
+                  fontWeight: FONT.weight.bold,
+                  color: AMBER,
+                  boxSizing: "border-box",
+                }}
+              >
+                More precise
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* RIGHT HALF: Upper CORAL Rival Card ('Fitter to begin with' -> Exercise & Faster reactions) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 980,
+          top: 90,
+          width: 844,
+          height: 400,
+          backgroundColor: CARD_BG,
+          backgroundImage:
+            upperArrowPulse > 0.02 || finalPulse > 0.02
+              ? `linear-gradient(0deg, rgba(248, 113, 113, ${(
+                  0.14 * Math.max(upperArrowPulse, finalPulse)
+                ).toFixed(3)}), rgba(248, 113, 113, ${(
+                  0.14 * Math.max(upperArrowPulse, finalPulse)
+                ).toFixed(3)}))`
+              : undefined,
+          border: `${card1Open > 0.5 ? 4 : 3.5}px ${card1Open > 0.5 ? "solid" : "dashed"} ${CORAL}`,
+          borderRadius: 22,
+          boxShadow:
+            upperArrowPulse > 0.02 || finalPulse > 0.02
+              ? `0 0 ${Math.round(32 * Math.max(upperArrowPulse, finalPulse))}px rgba(248, 113, 113, 0.55)`
+              : "0 12px 30px rgba(0,0,0,0.3)",
+          boxSizing: "border-box",
+        }}
+      >
+        {card1Open > 0.02 ? (
+          <div style={{ position: "relative", width: "100%", height: "100%", opacity: card1Open }}>
+            {/* Top cause node with schematic fitness-level gauge icon */}
+            <div
+              style={{
+                position: "absolute",
+                left: 112,
+                top: 32,
+                width: 616,
+                backgroundColor: "rgba(248, 113, 113, 0.16)",
+                border: `3px solid ${CORAL}`,
+                borderRadius: 16,
+                padding: "14px 22px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 16,
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                boxSizing: "border-box",
+              }}
+            >
+              <FitnessGaugeIcon size={46} />
+              <span>Fitter to begin with</span>
+            </div>
+
+            {/* Two branching CORAL arrows */}
+            <svg
+              width={844}
+              height={400}
+              viewBox="0 0 844 400"
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              {/* Left branch -> Exercise */}
+              <line
+                x1={356}
+                y1={120}
+                x2={216}
+                y2={252}
+                stroke={CORAL}
+                strokeWidth={5 + upperArrowPulse * 3.5}
+                strokeLinecap="round"
+              />
+              <polygon points="200,268 208,240 230,260" fill={CORAL} />
+
+              {/* Right branch -> Faster reactions */}
+              <line
+                x1={488}
+                y1={120}
+                x2={600}
+                y2={252}
+                stroke={CORAL}
+                strokeWidth={5 + upperArrowPulse * 3.5}
+                strokeLinecap="round"
+              />
+              <polygon points="616,268 586,260 608,240" fill={CORAL} />
+            </svg>
+
+            {/* Bottom-left node: Exercise + athletic shoe icon */}
+            <div
+              style={{
+                position: "absolute",
+                left: 36,
+                top: 274,
+                width: 324,
+                backgroundColor: SURFACE,
+                border: `2.5px solid ${COLORS.border}`,
+                borderRadius: 14,
+                padding: "14px 16px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 14,
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                boxSizing: "border-box",
+              }}
+            >
+              <ExerciseShoeIcon size={44} />
+              <span>Exercise</span>
+            </div>
+
+            {/* Bottom-right node: Faster reactions + neutral crisp-white reaction-time dial */}
+            <div
+              style={{
+                position: "absolute",
+                left: 388,
+                top: 274,
+                width: 420,
+                backgroundColor: SURFACE,
+                border: `2.5px solid ${COLORS.border}`,
+                borderRadius: 14,
+                padding: "14px 16px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 12,
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                boxSizing: "border-box",
+              }}
+            >
+              <MiniReactionDial size={44} needleAngleDeg={42} />
+              <span>Faster reactions</span>
+            </div>
+          </div>
+        ) : null}
+
+        <LockBadge
+          x={768}
+          y={20}
+          size={58}
+          opacity={lockIn}
+          scale={lerp(0.65, 1, lockIn)}
+          pulse={finalPulse}
+        />
+      </div>
+
+      {/* RIGHT HALF: Lower CORAL Rival Card ('Faster people exercise': Faster reactions -> Exercise) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 980,
+          top: 530,
+          width: 844,
+          height: 400,
+          backgroundColor: CARD_BG,
+          backgroundImage:
+            lowerArrowPulse > 0.02 || finalPulse > 0.02
+              ? `linear-gradient(0deg, rgba(248, 113, 113, ${(
+                  0.14 * Math.max(lowerArrowPulse, finalPulse)
+                ).toFixed(3)}), rgba(248, 113, 113, ${(
+                  0.14 * Math.max(lowerArrowPulse, finalPulse)
+                ).toFixed(3)}))`
+              : undefined,
+          border: `${card2Open > 0.5 ? 4 : 3.5}px ${card2Open > 0.5 ? "solid" : "dashed"} ${CORAL}`,
+          borderRadius: 22,
+          boxShadow:
+            lowerArrowPulse > 0.02 || finalPulse > 0.02
+              ? `0 0 ${Math.round(32 * Math.max(lowerArrowPulse, finalPulse))}px rgba(248, 113, 113, 0.55)`
+              : "0 12px 30px rgba(0,0,0,0.3)",
+          boxSizing: "border-box",
+        }}
+      >
+        {card2Open > 0.02 ? (
+          <div style={{ position: "relative", width: "100%", height: "100%", opacity: card2Open }}>
+            <div
+              style={{
+                position: "absolute",
+                left: 44,
+                top: 40,
+                width: 696,
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: CORAL,
+                lineHeight: 1.15,
+              }}
+            >
+              Faster people exercise
+            </div>
+
+            {/* Left node: Faster reactions + neutral crisp-white reaction-time dial */}
+            <div
+              style={{
+                position: "absolute",
+                left: 34,
+                top: 192,
+                width: 406,
+                backgroundColor: SURFACE,
+                border: `2.5px solid ${COLORS.border}`,
+                borderRadius: 16,
+                padding: "20px 14px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 12,
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                boxSizing: "border-box",
+              }}
+            >
+              <MiniReactionDial size={44} needleAngleDeg={42} />
+              <span>Faster reactions</span>
+            </div>
+
+            {/* Reverse CORAL arrow: Faster reactions -> Exercise */}
+            <svg
+              width={844}
+              height={400}
+              viewBox="0 0 844 400"
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              <line
+                x1={450}
+                y1={238}
+                x2={514}
+                y2={238}
+                stroke={CORAL}
+                strokeWidth={6 + lowerArrowPulse * 3.5}
+                strokeLinecap="round"
+              />
+              <polygon points="532,238 504,222 504,254" fill={CORAL} />
+            </svg>
+
+            {/* Right node: Exercise + athletic shoe icon */}
+            <div
+              style={{
+                position: "absolute",
+                left: 542,
+                top: 192,
+                width: 268,
+                backgroundColor: SURFACE,
+                border: `2.5px solid ${COLORS.border}`,
+                borderRadius: 16,
+                padding: "20px 14px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 12,
+                fontSize: 38,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                boxSizing: "border-box",
+              }}
+            >
+              <ExerciseShoeIcon size={44} />
+              <span>Exercise</span>
+            </div>
+          </div>
+        ) : null}
+
+        <LockBadge
+          x={768}
+          y={20}
+          size={58}
+          opacity={lockIn}
+          scale={lerp(0.65, 1, lockIn)}
+          pulse={finalPulse}
+        />
+      </div>
+
+      {/* Schematic tag while left Team A summary is visible */}
+      {summaryOut > 0.05 ? <SchematicTag x={96} y={966} opacity={summaryOut} /> : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 6: s06_random_assignment (12.025s)
+// "Team B recruits 90 adults who get little exercise and splits them into two
+//  groups by chance. Random assignment helps balance starting traits before
+//  the test begins."
+// Graphic 2. ONLY numeral '90' ('90 sedentary adults', on '90 adults').
+// Strictly NO '45' label anywhere. Natural variation (never artificial 50/50).
+// =============================================================================
+const s06_random_assignment: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const ninetyF = at("90 adults");
+  const splitF = at("splits them");
+  const chanceF = at("by chance");
+  const randAssignF = at("Random assignment");
+  const balanceF = at("balance starting traits");
+
+  const coinSrc = mediaSrc("chance_coin.png");
+
+  const show90 = frame >= ninetyF - 1;
+  const splitT = easeInOutCubic(progress(frame, Math.max(0, splitF - 4), 84));
+  const coinIn = fadeIn(frame, Math.max(0, splitF - 10), 12);
+  const randLabelIn = fadeIn(frame, Math.max(0, randAssignF - 4), 10);
+  const balanceIn = fadeIn(frame, Math.max(0, balanceF - 4), 10);
+
+  // Calm coin flip spin around chance cue
+  const spinT = progress(frame, Math.max(0, chanceF - 14), 60);
+  const coinScaleX = spinT > 0 && spinT < 1 ? Math.max(0.18, Math.abs(Math.cos(spinT * Math.PI * 3))) : 1;
+
+  // Pool gently dims as tokens populate both group boxes
+  const poolOpacity = lerp(1, 0.28, splitT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Clean CRISP WHITE header: 'Before the test' */}
+      <BadgePill
+        text="Before the test"
+        centerX={960}
+        y={56}
+        color={WHITE}
+        borderColor={COLORS.border}
+        bgTint="rgba(57, 67, 84, 0.72)"
+        fontSize={44}
+        padding="7px 26px"
+      />
+
+      {/* Upper cohort pool of 90 mixed-trait illustrated adults (18 x 5 = 90) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 330,
+          top: 140,
+          width: 1260,
+          height: 290,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${COLORS.border}`,
+          borderRadius: 22,
+          padding: "14px 28px 18px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        {/* Header row: count title + compact two-swatch neutral 'Starting traits' legend */}
+        <div
+          style={{
+            width: "100%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            {show90 ? "90 sedentary adults" : "Sedentary adults"}
+          </div>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 14,
+              backgroundColor: "rgba(57, 67, 84, 0.55)",
+              border: `2px solid ${COLORS.border}`,
+              borderRadius: 999,
+              padding: "5px 20px",
+            }}
+          >
+            <div
+              style={{
+                width: 26,
+                height: 26,
+                borderRadius: "50%",
+                backgroundColor: TRAIT_IVORY,
+                border: `2.5px solid ${TRAIT_IVORY}`,
+                boxSizing: "border-box",
+              }}
+            />
+            <div
+              style={{
+                width: 26,
+                height: 26,
+                borderRadius: "50%",
+                backgroundColor: TRAIT_LAVENDER_BG,
+                border: `2.5px solid ${TRAIT_LAVENDER}`,
+                boxSizing: "border-box",
+              }}
+            />
+            <span
+              style={{
+                fontSize: 38,
+                fontWeight: FONT.weight.medium,
+                color: WHITE,
+                lineHeight: 1.1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Starting traits
+            </span>
+          </div>
+        </div>
+
+        <TokenGrid
+          cols={18}
+          rows={5}
+          tokenSize={32}
+          gapX={26}
+          gapY={4}
+          mixedTraits
+          seed={3}
+          opacity={poolOpacity}
+        />
+      </div>
+
+      {/* Funnel flow lines from top cohort through center TEAL coin into two equal group boxes */}
+      <svg
+        data-background="true"
+        width={FRAME.width}
+        height={FRAME.height}
+        viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <line
+          x1={960}
+          y1={430}
+          x2={960}
+          y2={454}
+          stroke={TEAL}
+          strokeWidth={5}
+          opacity={coinIn * 0.85}
+        />
+        <path
+          d="M 910 562 C 760 588, 565 584, 520 624"
+          fill="none"
+          stroke={TEAL}
+          strokeWidth={5}
+          strokeLinecap="round"
+          opacity={coinIn * 0.9}
+        />
+        <polygon
+          points="512,634 512,608 534,622"
+          fill={TEAL}
+          opacity={coinIn * 0.9}
+        />
+        <path
+          d="M 1010 562 C 1160 588, 1355 584, 1400 624"
+          fill="none"
+          stroke={BLUE}
+          strokeWidth={5}
+          strokeLinecap="round"
+          opacity={coinIn * 0.9}
+        />
+        <polygon
+          points="1408,634 1386,622 1408,608"
+          fill={BLUE}
+          opacity={coinIn * 0.9}
+        />
+      </svg>
+
+      {/* Center spinning TEAL-rimmed coin */}
+      {coinSrc && coinIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 892,
+            top: 452,
+            width: 136,
+            height: 136,
+            opacity: coinIn,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Img
+            src={coinSrc}
+            style={{
+              width: 132,
+              height: 132,
+              objectFit: "contain",
+              transform: `scaleX(${coinScaleX})`,
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Crisp TEAL label 'Random assignment' beside coin right on 'Random assignment' */}
+      <BadgePill
+        text="Random assignment"
+        x={1068}
+        y={462}
+        color={TEAL}
+        borderColor={TEAL}
+        bgTint="rgba(46, 196, 182, 0.18)"
+        fontSize={42}
+        padding="9px 26px"
+        opacity={randLabelIn}
+      />
+
+      {/* Left equal-sized TEAL-bordered group box (45 tokens = 9 x 5, NO '45' label!) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 140,
+          top: 636,
+          width: 756,
+          height: 306,
+          backgroundColor: CARD_BG,
+          border: `4px solid ${TEAL}`,
+          borderRadius: 22,
+          padding: "24px 28px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <TokenGrid
+          cols={9}
+          rows={5}
+          tokenSize={46}
+          gapX={24}
+          gapY={8}
+          mixedTraits
+          seed={11}
+          opacity={Math.min(1, splitT * 2)}
+          revealProgress={splitT}
+        />
+      </div>
+
+      {/* Right equal-sized BLUE-bordered group box (45 tokens = 9 x 5, NO '45' label!) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1024,
+          top: 636,
+          width: 756,
+          height: 306,
+          backgroundColor: CARD_BG,
+          border: `4px solid ${BLUE}`,
+          borderRadius: 22,
+          padding: "24px 28px",
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <TokenGrid
+          cols={9}
+          rows={5}
+          tokenSize={46}
+          gapX={24}
+          gapY={8}
+          mixedTraits
+          seed={29}
+          opacity={Math.min(1, splitT * 2)}
+          revealProgress={splitT}
+        />
+      </div>
+
+      {/* Concise balance confirmation on 'balance starting traits' */}
+      {balanceIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 140,
+            width: 1640,
+            top: 966,
+            textAlign: "center",
+            opacity: balanceIn,
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: TEAL,
+            lineHeight: 1.15,
+          }}
+        >
+          Starting traits balanced by chance
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 7: s07_matched_control (17.25s)
+// "Once the test begins, though, one group could still get more attention than
+//  the other. So Team B pairs a supervised 12-week walking program with a
+//  stretching group. Stretching is the matched control, a comparison group set
+//  up to match attention."
+// Graphic 3, part 1 (Unified 'During the test' Diagram — Left Zone).
+// ONLY spoken numeral '12' ('12 weeks', ONLY on walking column on '12').
+// NO hallway, NO 'time and effort', NO shared supervised header, NO '12 weeks'
+// or 'Supervised' on stretching column, NO check-in icons.
+// =============================================================================
+const s07_matched_control: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const oneGroupF = at("one group");
+  const attentionF = at("more attention");
+  const supervisedF = at("supervised");
+  const twelveF = at("12");
+  const stretchingF = at("stretching group");
+  const matchedCtrlF = at("matched control");
+  const matchAttnF = at("match attention");
+
+  const coinSrc = mediaSrc("chance_coin.png");
+  const trackSrc = mediaSrc("walking_track.png");
+  const matSrc = mediaSrc("stretching_mat.png");
+
+  // Move 1 (0..~6.3s): animated lopsided-attention cue (spotlight on left + tilted schematic balance beam)
+  const settleT = easeOutCubic(progress(frame, 0, 18));
+  const cueAppear = easeOutCubic(progress(frame, 14, 24));
+  const tiltRamp = easeInOutCubic(progress(frame, Math.max(20, oneGroupF - 18), 46));
+  const spotlightOut = fadeOut(frame, Math.max(0, supervisedF - 16), 18);
+  const spotlightAlpha = cueAppear * (0.45 + 0.55 * tiltRamp) * spotlightOut;
+
+  // Balance beam tilts heavily toward the lit left column in Move 1, levels smoothly in Move 2/3,
+  // and cross-fades cleanly into the symmetric 'Matched attention' bracket on Move 3.
+  const levelBackT = easeInOutCubic(progress(frame, Math.max(0, stretchingF - 6), 44));
+  const beamTiltDeg = lerp(0, -10.5, cueAppear * (0.45 + 0.55 * tiltRamp)) * (1 - levelBackT);
+  const bracketIn = fadeIn(frame, Math.max(0, matchAttnF - 16), 12);
+  const beamAlpha = cueAppear * (1 - bracketIn);
+
+  // Right pan smoothly grows in size and brightness to match the left pan as the beam levels
+  const rightPanW = lerp(80, 108, levelBackT);
+  const rightPanH = lerp(12, 18, levelBackT);
+  const rightPanX = 1101 - rightPanW / 2;
+  const rightPanY = lerp(880, 870, levelBackT);
+  const rightPanRx = rightPanH / 2;
+  const rightStemY2 = lerp(890, 886, levelBackT);
+  const rightStemW = lerp(3.5, 4, levelBackT);
+
+  // Move 2: Walking column populates on 'supervised'; '12 weeks' ONLY on '12'; Stretching on 'stretching group'
+  const walkIn = fadeIn(frame, Math.max(0, supervisedF - 4), 10);
+  const weeksIn = fadeIn(frame, Math.max(0, twelveF - 1), 5);
+  const stretchIn = fadeIn(frame, Math.max(0, stretchingF - 4), 10);
+
+  // Move 3: 'Matched control' badge on stretching column
+  const matchedBadgeIn = fadeIn(frame, Math.max(0, matchedCtrlF - 4), 10);
+
+  // Right column visibly dimmer & unattended during Move 1's lopsided-attention cue, brightening as Stretching arrives
+  const rightColOpacity = lerp(1, 0.36, spotlightAlpha) * (1 - stretchIn) + stretchIn;
+  const attnPulse = pulseWave(frame, Math.max(0, attentionF - 4), 52);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Compact 'Before the test' badge with mini coin at top-left */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 58,
+          height: 68,
+          padding: "8px 22px 8px 14px",
+          backgroundColor: CARD_BG,
+          border: `2.5px solid ${TEAL}`,
+          borderRadius: 999,
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+          transform: `scale(${lerp(1.12, 1, settleT)})`,
+          transformOrigin: "left top",
+          boxSizing: "border-box",
+        }}
+      >
+        {coinSrc ? (
+          <Img src={coinSrc} style={{ width: 46, height: 46, objectFit: "contain" }} />
+        ) : null}
+        <span
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Before the test
+        </span>
+      </div>
+
+      {/* Centered unified diagram title: 'During the test' */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 660,
+          top: 62,
+          width: 600,
+          textAlign: "center",
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        During the test
+      </div>
+
+      {/* col_leader (Pose 1) standing calmly with blank clipboard beside ONLY the left walking column */}
+      {/* 1920x1080 PNG: figure spans x=20%..38% (384..730), y=2%..97%. Scale 0.72 -> figure height 738px, x_fig = dx + 276..525. With dx = -172, figure sits cleanly at x=104..353, y=184..910! */}
+      <CastFigure
+        poses={[{ src: "col_leader_clipboard.png", atFrame: 0 }]}
+        dx={-172}
+        dy={174}
+        scale={0.72}
+        opacity={walkIn}
+      />
+
+      {/* LEFT ZONE — Walking Column (TEAL) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 382,
+          top: 176,
+          width: 454,
+          height: 628,
+          backgroundColor: CARD_BG,
+          border: `4px solid ${TEAL}`,
+          borderRadius: 22,
+          boxShadow:
+            spotlightAlpha > 0.02
+              ? `0 0 ${Math.round(42 * spotlightAlpha)}px rgba(248, 250, 252, ${(
+                  0.32 * spotlightAlpha
+                ).toFixed(3)})`
+              : "0 12px 30px rgba(0,0,0,0.28)",
+          padding: "26px 24px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+          overflow: "hidden",
+        }}
+      >
+        {/* Soft neutral overhead spotlight wash inside left column during Move 1 */}
+        {spotlightAlpha > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              opacity: spotlightAlpha * (0.85 + 0.15 * attnPulse),
+              background:
+                "radial-gradient(ellipse 88% 72% at 50% 8%, rgba(248, 250, 252, 0.30) 0%, rgba(248, 250, 252, 0.11) 52%, rgba(248, 250, 252, 0) 92%)",
+            }}
+          />
+        ) : null}
+
+        <div
+          style={{
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            textAlign: "center",
+            lineHeight: 1.15,
+            opacity: walkIn,
+          }}
+        >
+          Supervised walking
+        </div>
+
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: walkIn,
+          }}
+        >
+          {trackSrc ? (
+            <Img
+              src={trackSrc}
+              style={{ width: 280, height: 280, objectFit: "contain" }}
+            />
+          ) : null}
+        </div>
+
+        {/* Duration pill '12 weeks' ONLY on walking column, revealed ONLY on '12' */}
+        <div style={{ height: 74, display: "flex", alignItems: "center" }}>
+          {weeksIn > 0.005 ? (
+            <div
+              style={{
+                opacity: weeksIn,
+                backgroundColor: "rgba(46, 196, 182, 0.18)",
+                border: `3px solid ${TEAL}`,
+                borderRadius: 999,
+                padding: "10px 30px",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                whiteSpace: "nowrap",
+              }}
+            >
+              12 weeks
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {/* LEFT ZONE — Stretching Column (BLUE — strictly NO supervision label and NO duration label) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 874,
+          top: 176,
+          width: 454,
+          height: 628,
+          backgroundColor: CARD_BG,
+          border: `4px solid ${BLUE}`,
+          borderRadius: 22,
+          padding: "26px 24px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "space-between",
+          opacity: rightColOpacity,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 42,
+            fontWeight: FONT.weight.bold,
+            color: BLUE,
+            textAlign: "center",
+            lineHeight: 1.15,
+            opacity: stretchIn,
+          }}
+        >
+          Stretching group
+        </div>
+
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: stretchIn,
+          }}
+        >
+          {matSrc ? (
+            <Img
+              src={matSrc}
+              style={{ width: 270, height: 270, objectFit: "contain" }}
+            />
+          ) : null}
+        </div>
+
+        {/* Bold TEAL badge 'Matched control' revealed on 'matched control' */}
+        <div style={{ height: 74, display: "flex", alignItems: "center" }}>
+          {matchedBadgeIn > 0.005 ? (
+            <div
+              style={{
+                opacity: matchedBadgeIn,
+                backgroundColor: "rgba(46, 196, 182, 0.2)",
+                border: `3.5px solid ${TEAL}`,
+                borderRadius: 999,
+                padding: "10px 28px",
+                fontSize: 40,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Matched control
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Move 1 & 2 SVG overlay: bright neutral overhead spotlight beam on left column + visibly tilted schematic balance beam */}
+      {spotlightAlpha > 0.01 || beamAlpha > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <linearGradient id="attnSpotGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={WHITE} stopOpacity="0.46" />
+              <stop offset="55%" stopColor={WHITE} stopOpacity="0.16" />
+              <stop offset="100%" stopColor={WHITE} stopOpacity="0.0" />
+            </linearGradient>
+          </defs>
+
+          {/* Overhead neutral spotlight lamp + beam cone illuminating ONLY the left column */}
+          {spotlightAlpha > 0.01 ? (
+            <g opacity={spotlightAlpha}>
+              <polygon
+                points="574,162 644,162 820,760 398,760"
+                fill="url(#attnSpotGrad)"
+              />
+              {/* Lamp hood */}
+              <path
+                d="M 576 150 Q 609 132 642 150 L 652 164 L 566 164 Z"
+                fill={WHITE}
+                opacity={0.92}
+              />
+              {/* Subtle luminous ring in center of illuminated left column */}
+              <circle
+                cx={609}
+                cy={458}
+                r={58 + Math.round(12 * attnPulse)}
+                fill="rgba(248, 250, 252, 0.14)"
+                stroke={WHITE}
+                strokeWidth={3.5}
+                opacity={0.75}
+              />
+              <circle cx={609} cy={458} r={22} fill={WHITE} opacity={0.85} />
+              {/* Subtle dim empty ring in unattended right column */}
+              <circle
+                cx={1101}
+                cy={458}
+                r={36}
+                fill="none"
+                stroke={MUTED}
+                strokeWidth={3}
+                strokeDasharray="8 8"
+                opacity={0.35}
+              />
+            </g>
+          ) : null}
+
+          {/* Visibly tilted schematic balance beam dipping heavily toward the lit left column */}
+          {beamAlpha > 0.01 ? (
+            <g opacity={beamAlpha}>
+              {/* Fulcrum triangle centered at x=855, y=914 (clean air below y=804 columns) */}
+              <polygon
+                points="855,914 830,962 880,962"
+                fill={SURFACE}
+                stroke={WHITE}
+                strokeWidth={3.5}
+                strokeLinejoin="round"
+              />
+              <line
+                x1={812}
+                y1={964}
+                x2={898}
+                y2={964}
+                stroke={WHITE}
+                strokeWidth={4}
+                strokeLinecap="round"
+              />
+              {/* Rotating balance bar */}
+              <g transform={`rotate(${beamTiltDeg.toFixed(2)} 855 914)`}>
+                <line
+                  x1={609}
+                  y1={914}
+                  x2={1101}
+                  y2={914}
+                  stroke={WHITE}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                />
+                {/* Left weight pan (heavier, lit) */}
+                <line
+                  x1={609}
+                  y1={914}
+                  x2={609}
+                  y2={886}
+                  stroke={WHITE}
+                  strokeWidth={4}
+                />
+                <rect
+                  x={555}
+                  y={870}
+                  width={108}
+                  height={18}
+                  rx={9}
+                  fill={WHITE}
+                  opacity={0.94}
+                />
+                {/* Right pan: starts lighter/dim in Move 1, matches left pan's thickness and brightness as the beam levels */}
+                {levelBackT < 0.995 ? (
+                  <g opacity={1 - levelBackT}>
+                    <line
+                      x1={1101}
+                      y1={914}
+                      x2={1101}
+                      y2={rightStemY2}
+                      stroke={MUTED}
+                      strokeWidth={rightStemW}
+                    />
+                    <rect
+                      x={rightPanX}
+                      y={rightPanY}
+                      width={rightPanW}
+                      height={rightPanH}
+                      rx={rightPanRx}
+                      fill={MUTED}
+                      opacity={0.55}
+                    />
+                  </g>
+                ) : null}
+                {levelBackT > 0.005 ? (
+                  <g opacity={levelBackT}>
+                    <line
+                      x1={1101}
+                      y1={914}
+                      x2={1101}
+                      y2={rightStemY2}
+                      stroke={WHITE}
+                      strokeWidth={rightStemW}
+                    />
+                    <rect
+                      x={rightPanX}
+                      y={rightPanY}
+                      width={rightPanW}
+                      height={rightPanH}
+                      rx={rightPanRx}
+                      fill={WHITE}
+                      opacity={0.94}
+                    />
+                  </g>
+                ) : null}
+                {/* Center pivot cap */}
+                <circle cx={855} cy={914} r={9} fill={WHITE} />
+              </g>
+            </g>
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Schematic attention-match bracket spanning both columns (Move 3) */}
+      {bracketIn > 0.005 ? (
+        <>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: bracketIn }}
+          >
+            <path
+              d="M 609 818 L 609 852 L 1101 852 L 1101 818"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <line
+              x1={855}
+              y1={852}
+              x2={855}
+              y2={876}
+              stroke={TEAL}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+          </svg>
+          <BadgePill
+            text="Matched attention"
+            centerX={855}
+            y={882}
+            color={WHITE}
+            borderColor={TEAL}
+            bgTint="rgba(46, 196, 182, 0.16)"
+            fontSize={40}
+            opacity={bracketIn}
+          />
+          <SchematicTag right={FRAME.safeMarginX} y={968} opacity={bracketIn} />
+        </>
+      ) : null}
+
+      {/* RIGHT ZONE — Waiting softly dimmed (no forward-reference text!) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1368,
+          top: 176,
+          width: 456,
+          height: 628,
+          backgroundColor: "rgba(31, 37, 48, 0.42)",
+          border: `3px dashed rgba(197, 206, 219, 0.24)`,
+          borderRadius: 22,
+          boxSizing: "border-box",
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 8: s08_blinded_testers (7.45s)
+// "Blinded testers do not know who walked or stretched, which helps keep
+//  expectations from influencing timing."
+// Graphic 3, part 2 (Unified 'During the test' Diagram — Right Zone).
+// Keep compact 'Before the test' badge at top-left and softly dimmed Matched
+// control zone on the left. Strictly NO 'double-blind', NO timing desk,
+// NO stopwatch, NO shape-coded scoring sheet, ZERO numerals.
+// =============================================================================
+const s08_blinded_testers: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const blindedF = at("Blinded testers");
+  const walkedStretchedF = at("who walked or stretched");
+  const whichHelpsF = at("which helps");
+  const expectF = at("expectations");
+
+  const coinSrc = mediaSrc("chance_coin.png");
+  const trackSrc = mediaSrc("walking_track.png");
+  const matSrc = mediaSrc("stretching_mat.png");
+
+  // 'Blinded testers' is spoken right at t=0.00s, so display at full opacity from frame 0
+  const titleIn = frame >= blindedF ? 1 : 0;
+  // Group tags ('Walked' / 'Stretched') slide completely behind the opaque '?' sleeve on 'who walked or stretched'
+  const hideT = easeInOutCubic(progress(frame, Math.max(0, walkedStretchedF - 24), 40));
+  const hiddenLabelIn = fadeIn(frame, Math.max(0, walkedStretchedF - 8), 8);
+  const sleeveLockPulse = pulseWave(frame, Math.max(0, expectF - 4), 46);
+
+  // Clean single dial-hand tick on Move 2 ('which helps keep expectations from influencing timing')
+  const dialTickT = easeInOutCubic(progress(frame, Math.max(0, whichHelpsF - 2), 34));
+  const dialNeedleDeg = lerp(-36, 44, dialTickT);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Compact 'Before the test' badge carried at identical top-left position */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 58,
+          height: 68,
+          padding: "8px 22px 8px 14px",
+          backgroundColor: CARD_BG,
+          border: `2.5px solid ${TEAL}`,
+          borderRadius: 999,
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+          opacity: 0.78,
+          boxSizing: "border-box",
+        }}
+      >
+        {coinSrc ? (
+          <Img src={coinSrc} style={{ width: 46, height: 46, objectFit: "contain" }} />
+        ) : null}
+        <span
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.semibold,
+            color: MUTED,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Before the test
+        </span>
+      </div>
+
+      {/* Unified diagram header: 'During the test' */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 660,
+          top: 62,
+          width: 600,
+          textAlign: "center",
+          fontSize: 52,
+          fontWeight: FONT.weight.bold,
+          color: WHITE,
+          lineHeight: 1.15,
+        }}
+      >
+        During the test
+      </div>
+
+      {/* LEFT ZONE: softly dimmed Matched Control zone carried in the same unified diagram */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 96,
+          top: 176,
+          width: 584,
+          height: 756,
+          opacity: 0.34,
+          backgroundColor: "rgba(31, 37, 48, 0.55)",
+          border: `2.5px solid ${COLORS.border}`,
+          borderRadius: 22,
+          padding: "24px 24px",
+          boxSizing: "border-box",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+        }}
+      >
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            textAlign: "center",
+          }}
+        >
+          Matched control
+        </div>
+        <div style={{ display: "flex", gap: 18, flex: 1, alignItems: "center" }}>
+          <div
+            style={{
+              flex: 1,
+              height: 440,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${TEAL}`,
+              borderRadius: 16,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 18,
+              padding: 16,
+            }}
+          >
+            {trackSrc ? (
+              <Img src={trackSrc} style={{ width: 170, height: 170, objectFit: "contain" }} />
+            ) : null}
+          </div>
+          <div
+            style={{
+              flex: 1,
+              height: 440,
+              backgroundColor: CARD_BG,
+              border: `3px solid ${BLUE}`,
+              borderRadius: 16,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 18,
+              padding: 16,
+            }}
+          >
+            {matSrc ? (
+              <Img src={matSrc} style={{ width: 170, height: 170, objectFit: "contain" }} />
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {/* RIGHT ZONE (Active): Blinded Testers */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 720,
+          top: 176,
+          width: 1104,
+          height: 756,
+          backgroundColor: "rgba(31, 37, 48, 0.48)",
+          border: `4px solid ${TEAL}`,
+          borderRadius: 24,
+          boxSizing: "border-box",
+        }}
+      >
+        {/* Bold TEAL header 'Blinded testers' */}
+        <div
+          style={{
+            position: "absolute",
+            left: 36,
+            top: 24,
+            opacity: titleIn,
+            fontSize: 48,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            lineHeight: 1.15,
+          }}
+        >
+          Blinded testers
+        </div>
+      </div>
+
+      {/* col_tester: rock-steady anchored Pose 1 (standing) looking calmly toward the Reaction test dial panel */}
+      {/* 1920x1080 PNG: figure spans x=25%..43% (480..825), y=2%..97%. Scale 0.60 -> eyes align cleanly with Reaction test card */}
+      <CastFigure
+        poses={[{ src: "col_tester_standing.png", atFrame: 0 }]}
+        dx={478}
+        dy={272}
+        scale={0.60}
+      />
+
+      {/* Right side of active zone (x=1144..1780): Neutral crisp-white Reaction test dial + opaque '?' sleeve */}
+      {/* 1) Neutral CRISP WHITE unnumbered reaction-time dial schematic matching s01_question (NO EKG spike, NO numerals) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1144,
+          top: 266,
+          width: 636,
+          height: 280,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${COLORS.border}`,
+          borderRadius: 20,
+          padding: "20px 26px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div style={{ fontSize: 38, fontWeight: FONT.weight.bold, color: WHITE }}>
+            Reaction test
+          </div>
+          <div
+            style={{
+              fontSize: 38,
+              fontWeight: FONT.weight.medium,
+              color: MUTED,
+              opacity: 0.78,
+            }}
+          >
+            Schematic
+          </div>
+        </div>
+
+        {/* Neutral CRISP WHITE reaction-time stopwatch dial with subtle stimulus-to-response arc (zero EKG, zero numerals) */}
+        <svg width={584} height={172} viewBox="0 0 584 172" style={{ marginTop: 8 }}>
+          <rect
+            x={8}
+            y={8}
+            width={568}
+            height={156}
+            rx={14}
+            fill={SURFACE}
+            stroke={COLORS.border}
+            strokeWidth={2}
+          />
+          {/* Left neutral stimulus-ready cue dot + crisp white arrow into dial */}
+          <circle cx={96} cy={86} r={14} fill={WHITE} opacity={0.88} />
+          <circle
+            cx={96}
+            cy={86}
+            r={24}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={2.5}
+            opacity={0.35 + 0.35 * (1 - dialTickT)}
+          />
+          <line
+            x1={134}
+            y1={86}
+            x2={198}
+            y2={86}
+            stroke={WHITE}
+            strokeWidth={3.5}
+            strokeDasharray="6 6"
+            opacity={0.72}
+          />
+          <polygon points="210,86 194,77 194,95" fill={WHITE} opacity={0.85} />
+
+          {/* Centered unnumbered CRISP WHITE reaction-time dial matching Scene 1 */}
+          <ReactionDial
+            cx={292}
+            cy={92}
+            radius={54}
+            needleAngleDeg={dialNeedleDeg}
+            arcStartDeg={-36}
+            arcEndDeg={dialNeedleDeg}
+          />
+
+          {/* Right neutral response-recorded tick arrow */}
+          <line
+            x1={374}
+            y1={86}
+            x2={446}
+            y2={86}
+            stroke={WHITE}
+            strokeWidth={3.5}
+            strokeDasharray="6 6"
+            opacity={0.45 + 0.45 * dialTickT}
+          />
+          <circle
+            cx={482}
+            cy={86}
+            r={16}
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={3.5}
+            opacity={0.45 + 0.55 * dialTickT}
+          />
+          <path
+            d="M 474 86 L 480 92 L 491 80"
+            fill="none"
+            stroke={WHITE}
+            strokeWidth={3.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={0.35 + 0.65 * dialTickT}
+          />
+        </svg>
+      </div>
+
+      {/* 2) Group labels sliding completely hidden behind an opaque dark-slate '?' sleeve */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1144,
+          top: 584,
+          width: 636,
+          height: 306,
+          backgroundColor: CARD_BG,
+          border: `3px solid ${TEAL}`,
+          borderRadius: 20,
+          overflow: "hidden",
+          boxSizing: "border-box",
+          boxShadow:
+            sleeveLockPulse > 0.02
+              ? `0 0 ${Math.round(32 * sleeveLockPulse)}px rgba(46, 196, 182, 0.55)`
+              : "none",
+        }}
+      >
+        {/* Sliding group labels ('Walked' in TEAL and 'Stretched' in BLUE) sliding behind the sleeve */}
+        <div
+          style={{
+            position: "absolute",
+            left: Math.round(lerp(26, 260, hideT)),
+            top: 40,
+            width: 240,
+            opacity: Math.max(0, 1 - hideT * 1.15),
+            backgroundColor: "rgba(46, 196, 182, 0.2)",
+            border: `3px solid ${TEAL}`,
+            borderRadius: 14,
+            padding: "12px 18px",
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: TEAL,
+            boxSizing: "border-box",
+          }}
+        >
+          Walked
+        </div>
+        <div
+          style={{
+            position: "absolute",
+            left: Math.round(lerp(26, 260, hideT)),
+            top: 132,
+            width: 240,
+            opacity: Math.max(0, 1 - hideT * 1.15),
+            backgroundColor: "rgba(96, 165, 250, 0.2)",
+            border: `3px solid ${BLUE}`,
+            borderRadius: 14,
+            padding: "12px 18px",
+            textAlign: "center",
+            fontSize: 38,
+            fontWeight: FONT.weight.bold,
+            color: BLUE,
+            boxSizing: "border-box",
+          }}
+        >
+          Stretched
+        </div>
+
+        {/* Opaque dark-slate '?' sleeve that completely conceals both labels */}
+        <div
+          style={{
+            position: "absolute",
+            left: Math.round(lerp(292, 168, hideT)),
+            top: 26,
+            width: 300,
+            height: 196,
+            backgroundColor: "#1B212C",
+            border: `4px solid ${TEAL}`,
+            borderRadius: 18,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            boxShadow: "0 10px 28px rgba(0, 0, 0, 0.45)",
+            boxSizing: "border-box",
+          }}
+        >
+          <span
+            style={{
+              fontSize: 88,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1,
+            }}
+          >
+            ?
+          </span>
+        </div>
+
+        {/* Clear bottom label inside card — reveals right as labels vanish behind the '?' sleeve */}
+        {hiddenLabelIn > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 20,
+              textAlign: "center",
+              opacity: hiddenLabelIn,
+              fontSize: 38,
+              fontWeight: FONT.weight.bold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Group labels hidden
+          </div>
+        ) : null}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 9: s09_conditional_result (15.7s)
+// "Both teams are a made-up case showing what each design can support. Suppose
+//  reaction times improve more for walkers than for stretchers. That would
+//  support a greater improvement from walking than stretching in the sample."
+// Graphic 4, part 1 (Conditional Between-Group Gap).
+// ZERO millisecond numerals. NO separate baseline-to-posttest bars and NO
+// separate positive gain bar for stretchers — ONLY the single unnumbered TEAL
+// between-group gap indicator.
+// =============================================================================
+const s09_conditional_result: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const madeUpF = at("made-up case");
+  const supposeF = at("Suppose");
+  const improveF = at("improve more");
+  const supportF = at("That would support");
+
+  const coinSrc = mediaSrc("chance_coin.png");
+  const trackSrc = mediaSrc("walking_track.png");
+  const matSrc = mediaSrc("stretching_mat.png");
+
+  // Move 1 (0..5.4s): Both teams under 'Made-up case' pill; hold off Team B gap panel until 'Suppose'
+  const madeUpIn = fadeIn(frame, Math.max(0, madeUpF - 10), 10);
+  const bothCardsOut = fadeOut(frame, Math.max(0, supposeF - 14), 10);
+
+  // Move 2 (5.4s+): Reveal Team B · Fair test + Between-group gap panel with concrete established icons
+  const gapPanelIn = fadeIn(frame, Math.max(0, supposeF - 4), 10);
+  const gapGrow = easeOutCubic(progress(frame, Math.max(0, improveF - 4), 26));
+  const badgeIn = fadeIn(frame, Math.max(0, supportF - 4), 10);
+
+  const barMaxH = 290;
+  const barH = Math.round(barMaxH * gapGrow);
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* Upper-left 'Made-up case' tag (persists cleanly across scene) */}
+      <BadgePill
+        text="Made-up case"
+        x={96}
+        y={64}
+        color={WHITE}
+        borderColor={COLORS.border}
+        bgTint="rgba(57, 67, 84, 0.72)"
+        fontSize={40}
+        opacity={madeUpIn}
+      />
+
+      {/* MOVE 1 (0..5.4s): Compact side-by-side schematic mini-cards for BOTH Team A and Team B (zero numerals) */}
+      {bothCardsOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: bothCardsOut }}>
+          {/* Team A mini-card (AMBER trim) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 164,
+              top: 230,
+              width: 740,
+              height: 540,
+              backgroundColor: CARD_BG,
+              border: `4px solid ${AMBER}`,
+              borderRadius: 24,
+              padding: "30px 36px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+              boxShadow: "0 14px 36px rgba(0, 0, 0, 0.3)",
+            }}
+          >
+            <div
+              style={{
+                width: "100%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <span style={{ fontSize: 52, fontWeight: FONT.weight.bold, color: AMBER }}>
+                Team A
+              </span>
+              <div style={{ position: "relative", width: 112, height: 50 }}>
+                <LockBadge x={0} y={0} size={48} opacity={0.85} />
+                <LockBadge x={60} y={0} size={48} opacity={0.85} />
+              </div>
+            </div>
+
+            <TokenGrid cols={8} rows={3} tokenSize={54} gapX={10} gapY={10} seed={1} />
+
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: MUTED,
+                lineHeight: 1.15,
+              }}
+            >
+              Watching study
+            </div>
+          </div>
+
+          {/* Team B mini-card (TEAL trim) */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1016,
+              top: 230,
+              width: 740,
+              height: 540,
+              backgroundColor: CARD_BG,
+              border: `4px solid ${TEAL}`,
+              borderRadius: 24,
+              padding: "30px 36px",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "space-between",
+              boxShadow: "0 14px 36px rgba(0, 0, 0, 0.3)",
+            }}
+          >
+            <div
+              style={{
+                width: "100%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <span style={{ fontSize: 52, fontWeight: FONT.weight.bold, color: TEAL }}>
+                Team B
+              </span>
+              <MiniReactionDial size={54} needleAngleDeg={38} />
+            </div>
+
+            {/* Established visual motifs for Team B's three checks */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 36,
+              }}
+            >
+              {coinSrc ? (
+                <Img src={coinSrc} style={{ width: 104, height: 104, objectFit: "contain" }} />
+              ) : null}
+              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                {trackSrc ? (
+                  <Img src={trackSrc} style={{ width: 92, height: 92, objectFit: "contain" }} />
+                ) : null}
+                {matSrc ? (
+                  <Img src={matSrc} style={{ width: 92, height: 92, objectFit: "contain" }} />
+                ) : null}
+              </div>
+              <div
+                style={{
+                  width: 96,
+                  height: 80,
+                  backgroundColor: "#1B212C",
+                  border: `3.5px solid ${TEAL}`,
+                  borderRadius: 14,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 48,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                }}
+              >
+                ?
+              </div>
+            </div>
+
+            <div
+              style={{
+                fontSize: 42,
+                fontWeight: FONT.weight.bold,
+                color: TEAL,
+                lineHeight: 1.15,
+              }}
+            >
+              Fair test
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* MOVES 2 & 3 (5.4s+): Team B · Fair test + Between-Group Gap panel */}
+      {gapPanelIn > 0.005 ? (
+        <>
+          <BadgePill
+            text="Team B · Fair test"
+            right={FRAME.safeMarginX}
+            y={64}
+            color={TEAL}
+            borderColor={TEAL}
+            bgTint="rgba(46, 196, 182, 0.16)"
+            fontSize={40}
+            opacity={gapPanelIn}
+          />
+
+          {/* Main unnumbered Between-Group Gap comparison frame */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 120,
+              top: 164,
+              width: 1680,
+              height: 800,
+              opacity: gapPanelIn,
+              backgroundColor: CARD_BG,
+              border: `3.5px solid ${COLORS.border}`,
+              borderRadius: 24,
+              padding: "30px 44px",
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Top row inside frame: 'Between-group gap' + 'Schematic' */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 50,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  lineHeight: 1.15,
+                }}
+              >
+                Between-group gap
+              </div>
+              <div
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.medium,
+                  color: MUTED,
+                  opacity: 0.78,
+                }}
+              >
+                Schematic
+              </div>
+            </div>
+
+            {/* Conditional header revealed right on 'Suppose' */}
+            <div
+              style={{
+                position: "absolute",
+                left: 44,
+                right: 44,
+                top: 108,
+                backgroundColor: "rgba(46, 196, 182, 0.1)",
+                border: `2.5px dashed ${TEAL}`,
+                borderRadius: 16,
+                padding: "16px 28px",
+                textAlign: "center",
+                fontSize: 44,
+                fontWeight: FONT.weight.bold,
+                color: WHITE,
+                lineHeight: 1.2,
+                boxSizing: "border-box",
+              }}
+            >
+              If walkers improve more than stretchers
+            </div>
+
+            {/* Single unnumbered between-group difference plot (NO separate bar for stretchers) */}
+            <svg
+              width={1592}
+              height={520}
+              viewBox="0 0 1592 520"
+              style={{ position: "absolute", left: 44, top: 224 }}
+            >
+              {/* Horizontal reference line: zero difference between groups */}
+              <line
+                x1={470}
+                y1={432}
+                x2={1060}
+                y2={432}
+                stroke={MUTED}
+                strokeWidth={4.5}
+                strokeDasharray="12 10"
+                strokeLinecap="round"
+              />
+
+              {/* Single unnumbered TEAL incremental advantage column + upward gap arrow */}
+              {gapGrow > 0.01 ? (
+                <g>
+                  <rect
+                    x={656}
+                    y={432 - barH}
+                    width={220}
+                    height={barH}
+                    rx={14}
+                    fill="rgba(46, 196, 182, 0.28)"
+                    stroke={TEAL}
+                    strokeWidth={4.5}
+                  />
+                  {/* Crisp upward gap arrow inside the column */}
+                  <line
+                    x1={766}
+                    y1={420}
+                    x2={766}
+                    y2={Math.max(432 - barH + 34, 432 - barH + 14)}
+                    stroke={TEAL}
+                    strokeWidth={7}
+                    strokeLinecap="round"
+                  />
+                  {barH > 48 ? (
+                    <polygon
+                      points={`766,${432 - barH + 16} 748,${432 - barH + 46} 784,${432 - barH + 46}`}
+                      fill={TEAL}
+                    />
+                  ) : null}
+                </g>
+              ) : null}
+            </svg>
+
+            {/* Reference baseline anchored with compact stretching_mat icon + 'Same as stretchers' */}
+            <div
+              style={{
+                position: "absolute",
+                left: 44,
+                top: 616,
+                width: 454,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "flex-end",
+                gap: 16,
+              }}
+            >
+              {matSrc ? (
+                <Img
+                  src={matSrc}
+                  style={{ width: 64, height: 64, objectFit: "contain", flexShrink: 0 }}
+                />
+              ) : null}
+              <span
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.medium,
+                  color: MUTED,
+                  lineHeight: 1.2,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Same as stretchers
+              </span>
+            </div>
+
+            {/* Single gap header paired with compact walking_track icon + neutral crisp-white reaction dial */}
+            {gapGrow > 0.15 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 530,
+                  top: 266,
+                  width: 560,
+                  opacity: Math.min(1, (gapGrow - 0.15) / 0.4),
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 16,
+                }}
+              >
+                {trackSrc ? (
+                  <Img
+                    src={trackSrc}
+                    style={{ width: 64, height: 64, objectFit: "contain", flexShrink: 0 }}
+                  />
+                ) : null}
+                <span
+                  style={{
+                    fontSize: 42,
+                    fontWeight: FONT.weight.bold,
+                    color: TEAL,
+                    lineHeight: 1.15,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Walker advantage
+                </span>
+                <MiniReactionDial size={52} needleAngleDeg={42} />
+              </div>
+            ) : null}
+
+            {/* Bold TEAL badge 'Can support cause' stamped cleanly beside the gap */}
+            {badgeIn > 0.005 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 1126,
+                  top: 426,
+                  width: 496,
+                  opacity: badgeIn,
+                  transform: `scale(${lerp(0.88, 1, easeOutCubic(badgeIn))})`,
+                  backgroundColor: "rgba(46, 196, 182, 0.2)",
+                  border: `4px solid ${TEAL}`,
+                  borderRadius: 20,
+                  padding: "24px 28px",
+                  boxShadow: "0 0 34px rgba(46, 196, 182, 0.34)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 16,
+                  boxSizing: "border-box",
+                }}
+              >
+                <svg width={44} height={44} viewBox="0 0 44 44">
+                  <circle cx={22} cy={22} r={20} fill={TEAL} />
+                  <path
+                    d="M 13 22.5 L 19.5 29 L 32 15.5"
+                    fill="none"
+                    stroke={CARD_BG}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span
+                  style={{
+                    fontSize: 42,
+                    fontWeight: FONT.weight.bold,
+                    color: TEAL,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Can support cause
+                </span>
+              </div>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 10: s10_verdict_and_close (30.975s)
+// Graphic 4, part 2 (Closing Verdict & Reusable Check).
+// Both summary cards start NUMBER-FREE. '90 tested' ONLY on '90',
+// '2,400 watched' ONLY on '2400'. Three TEAL safeguard icons light in sequence
+// and then pulse one by one on the closing check. Zero external-validity labels.
+// =============================================================================
+const s10_verdict_and_close: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const ivF = at("internal validity");
+  const confF = at("confidence");
+  const fair90F = at("fair test of 90");
+  const num90F = at("90");
+  const watchF = at("watching study");
+  const num2400F = at("2400");
+  const chanceF = at("Chance groups");
+  const matchedF = at("matched control");
+  const blindedF = at("blinded testers");
+  const check1F = at("how it formed the groups");
+  const check2F = at("what it kept the same");
+  const check3F = at("who knew each person's group");
+
+  const coinSrc = mediaSrc("chance_coin.png");
+  const trackSrc = mediaSrc("walking_track.png");
+  const matSrc = mediaSrc("stretching_mat.png");
+
+  // Move 1 (0..~12.0s): Centered TEAL 'Internal validity' definition focus card (zero empty boxes, zero numerals)
+  const focusIn = fadeIn(frame, 0, 12);
+  const focusIvGlow = fadeIn(frame, Math.max(0, ivF - 4), 10);
+  const focusConfIn = fadeIn(frame, Math.max(0, confF - 4), 10);
+  const focusOut = fadeOut(frame, Math.max(0, fair90F - 14), 10);
+  const focusAlpha = focusIn * focusOut;
+
+  // Move 2 (~12.0s+): Cross-fade smoothly from focus card into populated comparison verdict cards (zero empty gap)
+  const verdictIn = fadeIn(frame, Math.max(0, fair90F - 10), 10);
+  const teamBIn = fadeIn(frame, Math.max(0, fair90F - 10), 10);
+  const elevateT = easeOutCubic(progress(frame, Math.max(0, fair90F - 4), 18));
+  const label90In = fadeIn(frame, Math.max(0, num90F - 1), 4);
+  const causeStampIn = fadeIn(frame, Math.max(0, fair90F - 2), 10);
+
+  const teamAIn = fadeIn(frame, Math.max(0, watchF - 8), 10);
+  const crowdIn = easeOutCubic(progress(frame, Math.max(0, watchF - 6), 18));
+  const label2400In = fadeIn(frame, Math.max(0, num2400F - 1), 4);
+  const patternStampIn = fadeIn(frame, Math.max(0, num2400F - 2), 10);
+
+  const row1In = fadeIn(frame, Math.max(0, chanceF - 4), 10);
+  const row2In = fadeIn(frame, Math.max(0, matchedF - 4), 10);
+  const row3In = fadeIn(frame, Math.max(0, blindedF - 4), 10);
+
+  const pulse1 = pulseWave(frame, Math.max(0, check1F - 4), 40);
+  const pulse2 = pulseWave(frame, Math.max(0, check2F - 4), 46);
+  const pulse3 = pulseWave(frame, Math.max(0, check3F - 4), 50);
+
+  const teamBY = Math.round(lerp(274, 256, elevateT));
+
+  return (
+    <SceneFrame background={STAGE_BG}>
+      {/* MOVE 1 (0..10.3s): Centered TEAL 'Internal validity' focus card (NO empty Team A / Team B boxes) */}
+      {focusAlpha > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 340,
+            top: 176,
+            width: 1240,
+            height: 700,
+            opacity: focusAlpha,
+            transform: `scale(${lerp(0.96, 1, focusIn)})`,
+            backgroundColor: CARD_BG,
+            border: `4px solid ${TEAL}`,
+            borderRadius: 28,
+            boxShadow: `0 0 ${Math.round(36 * focusIvGlow)}px rgba(46, 196, 182, 0.28), 0 18px 46px rgba(0, 0, 0, 0.36)`,
+            padding: "46px 56px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Large bold TEAL heading */}
+          <div
+            style={{
+              fontSize: 70,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.1,
+              textAlign: "center",
+            }}
+          >
+            Internal validity
+          </div>
+
+          {/* Concrete schematic causal-link graphic: walking_track -> neutral CRISP WHITE reaction dial with confidence check */}
+          <div
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 36,
+            }}
+          >
+            {/* Changed factor node */}
+            <div
+              style={{
+                width: 340,
+                height: 224,
+                backgroundColor: SURFACE,
+                border: `3.5px solid ${TEAL}`,
+                borderRadius: 22,
+                padding: "20px 24px",
+                boxSizing: "border-box",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 14,
+              }}
+            >
+              {trackSrc ? (
+                <Img src={trackSrc} style={{ width: 112, height: 112, objectFit: "contain" }} />
+              ) : null}
+              <span
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Changed factor
+              </span>
+            </div>
+
+            {/* Causal arrow + calm TEAL confidence check badge */}
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 12,
+              }}
+            >
+              <svg width={56} height={56} viewBox="0 0 56 56" style={{ opacity: focusIvGlow }}>
+                <circle cx={28} cy={28} r={25} fill="rgba(46, 196, 182, 0.22)" stroke={TEAL} strokeWidth={3.5} />
+                <path
+                  d="M 17 28.5 L 25 36.5 L 40 20.5"
+                  fill="none"
+                  stroke={TEAL}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <svg width={180} height={44} viewBox="0 0 180 44">
+                <line
+                  x1={10}
+                  y1={22}
+                  x2={146}
+                  y2={22}
+                  stroke={TEAL}
+                  strokeWidth={7}
+                  strokeLinecap="round"
+                />
+                <polygon points="170,22 138,7 138,37" fill={TEAL} />
+              </svg>
+            </div>
+
+            {/* Result node */}
+            <div
+              style={{
+                width: 340,
+                height: 224,
+                backgroundColor: SURFACE,
+                border: `3.5px solid ${COLORS.border}`,
+                borderRadius: 22,
+                padding: "20px 24px",
+                boxSizing: "border-box",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 14,
+              }}
+            >
+              <MiniReactionDial size={108} needleAngleDeg={42} />
+              <span
+                style={{
+                  fontSize: 38,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Result
+              </span>
+            </div>
+          </div>
+
+          {/* Crisp WHITE sub-label revealed right on 'confidence, never proof' */}
+          <div style={{ height: 84, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            {focusConfIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: focusConfIn,
+                  transform: `translateY(${lerp(10, 0, easeOutCubic(focusConfIn))}px)`,
+                  backgroundColor: "rgba(46, 196, 182, 0.14)",
+                  border: `3px solid ${TEAL}`,
+                  borderRadius: 999,
+                  padding: "14px 44px",
+                  fontSize: 46,
+                  fontWeight: FONT.weight.bold,
+                  color: WHITE,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Confidence, not proof
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* MOVES 2-4 (10.5s+): Populated Side-by-Side Comparison Verdict Cards */}
+      {verdictIn > 0.005 ? (
+        <>
+          {/* TEAL bracket over Team B: 'Internal validity' + 'Confidence, not proof' */}
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1020,
+              top: 62,
+              width: 784,
+              textAlign: "center",
+              opacity: verdictIn,
+              fontSize: 52,
+              fontWeight: FONT.weight.bold,
+              color: TEAL,
+              lineHeight: 1.15,
+            }}
+          >
+            Internal validity
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 1020,
+              top: 128,
+              width: 784,
+              textAlign: "center",
+              opacity: verdictIn,
+              fontSize: 40,
+              fontWeight: FONT.weight.semibold,
+              color: WHITE,
+              lineHeight: 1.15,
+            }}
+          >
+            Confidence, not proof
+          </div>
+          <svg
+            data-background="true"
+            width={FRAME.width}
+            height={FRAME.height}
+            viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: verdictIn }}
+          >
+            <path
+              d="M 1036 226 L 1036 196 L 1788 196 L 1788 226"
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </>
+      ) : null}
+
+      {/* LEFT CARD: Team A (AMBER trim, populated right on 'watching study of 2400') */}
+      {teamAIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 116,
+            top: 274,
+            width: 784,
+            height: 706,
+            opacity: teamAIn,
+            backgroundColor: CARD_BG,
+            border: `3.5px solid ${AMBER}`,
+            borderRadius: 24,
+            padding: "28px 34px 32px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Header row: Team A + subtle locked CORAL rival marks */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "baseline", gap: 20 }}>
+              <span
+                style={{
+                  fontSize: 52,
+                  fontWeight: FONT.weight.bold,
+                  color: AMBER,
+                  lineHeight: 1.1,
+                }}
+              >
+                Team A
+              </span>
+              {label2400In > 0.005 ? (
+                <span
+                  style={{
+                    opacity: label2400In,
+                    fontSize: 40,
+                    fontWeight: FONT.weight.bold,
+                    color: MUTED,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  2,400 watched
+                </span>
+              ) : null}
+            </div>
+
+            {/* Two subtle locked CORAL rival padlock icons */}
+            <div style={{ position: "relative", width: 116, height: 52 }}>
+              <LockBadge x={0} y={0} size={50} opacity={0.85} />
+              <LockBadge x={62} y={0} size={50} opacity={0.85} />
+            </div>
+          </div>
+
+          {/* Dense varied illustrated adult crowd */}
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "14px 0",
+            }}
+          >
+            <TokenGrid
+              cols={12}
+              rows={5}
+              tokenSize={46}
+              gapX={7}
+              gapY={8}
+              seed={1}
+              opacity={crowdIn}
+              revealProgress={crowdIn}
+            />
+          </div>
+
+          {/* AMBER 'Pattern' stamp on 'watching study of 2400' */}
+          <div style={{ height: 84, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            {patternStampIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: patternStampIn,
+                  transform: `scale(${lerp(0.88, 1, easeOutCubic(patternStampIn))})`,
+                  backgroundColor: "rgba(245, 158, 11, 0.18)",
+                  border: `4px solid ${AMBER}`,
+                  borderRadius: 16,
+                  padding: "12px 44px",
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: AMBER,
+                  letterSpacing: 0.4,
+                }}
+              >
+                Pattern
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* RIGHT CARD: Team B (TEAL trim, elevated beneath 'Internal validity' bracket) */}
+      {teamBIn > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1020,
+            top: teamBY,
+            width: 784,
+            height: 724,
+            opacity: teamBIn,
+            backgroundColor: CARD_BG,
+            border: `${elevateT > 0.2 ? 5 : 3.5}px solid ${TEAL}`,
+            borderRadius: 24,
+            boxShadow:
+              elevateT > 0.2
+                ? `0 0 ${Math.round(36 * elevateT)}px rgba(46, 196, 182, 0.34)`
+                : "0 12px 32px rgba(0,0,0,0.3)",
+            padding: "28px 34px 30px",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          {/* Header row: Team B + '90 tested' (ONLY on '90') */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "baseline", gap: 20 }}>
+              <span
+                style={{
+                  fontSize: 52,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                  lineHeight: 1.1,
+                }}
+              >
+                Team B
+              </span>
+              {label90In > 0.005 ? (
+                <span
+                  style={{
+                    opacity: label90In,
+                    fontSize: 40,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  90 tested
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Bold TEAL 'Can support cause' badge */}
+          <div style={{ height: 84, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            {causeStampIn > 0.005 ? (
+              <div
+                style={{
+                  opacity: causeStampIn,
+                  transform: `scale(${lerp(0.88, 1, easeOutCubic(causeStampIn))})`,
+                  backgroundColor: "rgba(46, 196, 182, 0.2)",
+                  border: `4px solid ${TEAL}`,
+                  borderRadius: 16,
+                  padding: "12px 36px",
+                  fontSize: 44,
+                  fontWeight: FONT.weight.bold,
+                  color: TEAL,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Can support cause
+              </div>
+            ) : null}
+          </div>
+
+          {/* Three concrete TEAL safeguard rows with established film motifs */}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 18,
+              marginTop: 8,
+            }}
+          >
+            {/* Safeguard 1: Chance coin -> Chance groups */}
+            <div
+              style={{
+                height: 112,
+                opacity: row1In,
+                transform: `scale(${1 + 0.03 * pulse1})`,
+                backgroundColor:
+                  pulse1 > 0.02 ? "rgba(46, 196, 182, 0.24)" : "rgba(46, 196, 182, 0.1)",
+                border: `${pulse1 > 0.02 ? 4 : 2.5}px solid ${TEAL}`,
+                borderRadius: 16,
+                padding: "0 24px",
+                display: "flex",
+                alignItems: "center",
+                gap: 24,
+                boxShadow:
+                  pulse1 > 0.02 ? `0 0 ${Math.round(28 * pulse1)}px ${TEAL}` : "none",
+                boxSizing: "border-box",
+              }}
+            >
+              <div style={{ width: 116, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                {coinSrc ? (
+                  <Img src={coinSrc} style={{ width: 70, height: 70, objectFit: "contain" }} />
+                ) : null}
+              </div>
+              <div style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: WHITE }}>
+                Chance groups
+              </div>
+            </div>
+
+            {/* Safeguard 2: Established walking_track + stretching_mat motifs -> Matched control */}
+            <div
+              style={{
+                height: 112,
+                opacity: row2In,
+                transform: `scale(${1 + 0.03 * pulse2})`,
+                backgroundColor:
+                  pulse2 > 0.02 ? "rgba(46, 196, 182, 0.24)" : "rgba(46, 196, 182, 0.1)",
+                border: `${pulse2 > 0.02 ? 4 : 2.5}px solid ${TEAL}`,
+                borderRadius: 16,
+                padding: "0 24px",
+                display: "flex",
+                alignItems: "center",
+                gap: 24,
+                boxShadow:
+                  pulse2 > 0.02 ? `0 0 ${Math.round(28 * pulse2)}px ${TEAL}` : "none",
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  width: 116,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 10,
+                }}
+              >
+                {trackSrc ? (
+                  <Img src={trackSrc} style={{ width: 52, height: 52, objectFit: "contain" }} />
+                ) : null}
+                {matSrc ? (
+                  <Img src={matSrc} style={{ width: 52, height: 52, objectFit: "contain" }} />
+                ) : null}
+              </div>
+              <div style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: WHITE }}>
+                Matched control
+              </div>
+            </div>
+
+            {/* Safeguard 3: Opaque '?' sleeve over hidden TEAL/BLUE group tags -> Blinded testers */}
+            <div
+              style={{
+                height: 112,
+                opacity: row3In,
+                transform: `scale(${1 + 0.03 * pulse3})`,
+                backgroundColor:
+                  pulse3 > 0.02 ? "rgba(46, 196, 182, 0.24)" : "rgba(46, 196, 182, 0.1)",
+                border: `${pulse3 > 0.02 ? 4 : 2.5}px solid ${TEAL}`,
+                borderRadius: 16,
+                padding: "0 24px",
+                display: "flex",
+                alignItems: "center",
+                gap: 24,
+                boxShadow:
+                  pulse3 > 0.02 ? `0 0 ${Math.round(28 * pulse3)}px ${TEAL}` : "none",
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                style={{
+                  position: "relative",
+                  width: 116,
+                  height: 66,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                {/* Partially tucked TEAL and BLUE hidden group tag edges behind sleeve */}
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 8,
+                    top: 10,
+                    width: 24,
+                    height: 18,
+                    borderRadius: 5,
+                    backgroundColor: "rgba(46, 196, 182, 0.35)",
+                    border: `2px solid ${TEAL}`,
+                  }}
+                />
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 8,
+                    bottom: 10,
+                    width: 24,
+                    height: 18,
+                    borderRadius: 5,
+                    backgroundColor: "rgba(96, 165, 250, 0.35)",
+                    border: `2px solid ${BLUE}`,
+                  }}
+                />
+                <div
+                  style={{
+                    position: "relative",
+                    marginLeft: 14,
+                    width: 74,
+                    height: 56,
+                    backgroundColor: "#1B212C",
+                    border: `3.5px solid ${TEAL}`,
+                    borderRadius: 10,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 40,
+                    fontWeight: FONT.weight.bold,
+                    color: WHITE,
+                    boxSizing: "border-box",
+                  }}
+                >
+                  ?
+                </div>
+              </div>
+              <div style={{ fontSize: 42, fontWeight: FONT.weight.bold, color: WHITE }}>
+                Blinded testers
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// Scene 11: s11_end_card (9.0s silent — NO countdown ring)
+// 0.0..3.0s (frames 0..90): Centered take-home check line alone.
+// 3.0..9.0s (frames 90..270): Four-rung controlled-experiments level strip
+// copied verbatim from ladder.json with College highlighted in TEAL ('this level'),
+// kept cleanly above y=970 so engine's 'STEMhop  stemhop.com' mark sits clear.
+// =============================================================================
+const s11_end_card: React.FC = () => {
+  return (
+    <SceneFrame background={STAGE_BG}>
+      <EndCard
+        accent="teal"
+        dividerAccent="teal"
+        hereBadge={true}
+        colonBeforeBadge={false}
+        revealStripAtFrame={90}
+        liftBeforeReveal={true}
+        initialHeadlineY={420}
+        headlineFontSize={52}
+        headlineMaxWidth={1540}
+        stripTop={224}
+        hereFontSize={38}
+        otherFontSize={36}
+        rowPadding="15px 28px 15px 34px"
+        rowGap={14}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01_question,
+  s02_topic,
+  s03_team_a,
+  s04a_hold_prompt,
+  s04b_hold_pause,
+  s05_rivals_and_size,
+  s06_random_assignment,
+  s07_matched_control,
+  s08_blinded_testers,
+  s09_conditional_result,
+  s10_verdict_and_close,
+  s11_end_card,
+};

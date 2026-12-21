@@ -5,15 +5,16 @@ course: "genetics"
 courseChapter: "Genetics and Molecular Biology · Unit 5: Tools and genomes"
 order: 323
 summary: >-
-  Genome results depend on what each read records and where it fits. This lesson follows Sanger
-  chain termination, short-read sequencing by synthesis and the two main long-read methods, then
-  separates random sampling gaps from repeat ambiguity. Afterwards you can calculate the reads a
-  genome needs, explain how long reads, with a nearly homozygous cell line, closed the last gaps
-  in a human assembly, and interpret structural
-  variants while accounting for the reference used.
+  With independent random sampling, more reads of the same length reduce expected unread DNA. When
+  identical repeats leave alternative flank pairings consistent with the available read spans,
+  resolving them requires evidence that distinguishes those pairings.
+  This lesson follows Sanger chain termination, short-read next-generation sequencing and the two
+  main long-read methods. Afterward you can calculate the reads a genome needs, explain how long
+  reads and a nearly homozygous cell line closed the last gaps in a human assembly, and interpret
+  structural variants while accounting for the reference used.
 hook: "A deeply sequenced genome can have almost no random gaps and still break at one repeat. How can both be true?"
 
-estMinutes: 24
+estMinutes: 28
 objectives:
   - "Explain how dideoxynucleotides turn base order into a ladder of fragment lengths, and how reversible terminators let short-read machines read one base per cycle instead."
   - "Calculate the reads needed for a stated mean coverage, and use the Poisson model to estimate how much of a genome goes unread."
@@ -67,7 +68,7 @@ scientists:
       DNA of bacteriophage phiX174 with a method they called "plus and minus". In December 1977,
       Sanger, Steve Nicklen and Alan Coulson published a simpler idea in the Proceedings of the
       National Academy of Sciences. Copy the DNA with a polymerase, but include a small amount of a
-      nucleotide that lacks the 3' hydroxyl, so that each copy stops where that analogue goes in.
+      nucleotide that lacks the 3' hydroxyl, so that each copy stops where that analog goes in.
       Earlier the same year Allan Maxam and Walter Gilbert had published a different method that
       reads DNA by cutting it chemically. The 1980 Chemistry prize went half to Paul Berg and half
       jointly to Gilbert and Sanger, his second. Chain termination, made fluorescent and run in
@@ -82,8 +83,8 @@ scientists:
     story: >-
       Lander came to genomes from mathematics. In 1988, with Michael Waterman, he worked out how
       many random pieces of DNA you must sample before they overlap into long continuous stretches,
-      and how many gaps to expect at a given depth. Their paper analysed random clones for physical maps; the same Poisson reasoning is used to plan sequencing projects and is the one in this lesson's worked problem. At the Whitehead Institute in
-      Cambridge, Massachusetts, his centre became one of the largest in the publicly funded
+      and how many gaps to expect at a given depth. Their paper analyzed random clones for physical maps; the same Poisson reasoning is used to plan sequencing projects and is the one in this lesson's worked problem. At the Whitehead Institute in
+      Cambridge, Massachusetts, his center became one of the largest in the publicly funded
       International Human Genome Sequencing Consortium, and he was first author of its paper in
       Nature in February 2001. The consortium sequenced mapped clones; in the same month a
       company, Celera Genomics, with J. Craig Venter as first author, published a draft in Science
@@ -94,42 +95,46 @@ scientists:
   - name: "Adam Phillippy"
     contribution: >-
       With Karen Miga, led the Telomere-to-Telomere Consortium, whose 2022 assembly of the CHM13
-      genome was gapless for every chromosome except Y, built from accurate long reads and
+      genome was gapless for the autosomes and X (excluding Y), built from accurate long reads and
       ultra-long nanopore reads.
     profileSourceAnchor: "Nurk et al., Science 376:44 (2022); Rhie et al., Nature 621:344 (2023)."
     quotes: []
     story: >-
       Phillippy, a computational biologist at the US National Human Genome Research Institute,
       works on genome assembly, the step that turns reads into chromosomes. With Karen Miga, whose
-      work at the University of California, Santa Cruz centres on the long repeats at centromeres,
+      work at the University of California, Santa Cruz centers on the long repeats at centromeres,
       he led an open group called the Telomere-to-Telomere (T2T) Consortium. Their aim was a human
       genome with no gaps at all. The material was the CHM13 cell line, derived from a complete
       hydatidiform mole, in which both copies of each chromosome are nearly identical, so the
       assembler did not have to separate two versions of every region. Combining PacBio HiFi reads
       with Oxford Nanopore ultra-long reads, the consortium, with Sergey Nurk as first author,
       published in Science in 2022 a 3.055-billion-base assembly gapless for all chromosomes except
-      Y. Evan Eichler's laboratory led companion analyses of segmental duplications, long
-      near-identical repeats. In 2023 Arang Rhie and colleagues added a complete Y chromosome from
-      a different person, HG002, so every human chromosome had now been read end to end.
+      Y (with some ribosomal DNA arrays represented as model sequences). Evan Eichler's laboratory
+      led companion analyses of segmental duplications, long near-identical repeats. In 2023 Arang
+      Rhie and colleagues added a complete Y chromosome from a different person, HG002, so every
+      human chromosome had now been read end to end.
   - name: "Human Pangenome Reference Consortium"
     contribution: >-
       Published in 2023 a draft human pangenome of 47 phased diploid assemblies from genetically
-      diverse people, and showed that aligning to it reduced errors in the variant calls tested.
+      diverse people, and reported fewer small-variant errors and more structural variants in the
+      workflows tested.
     profileSourceAnchor: "Liao et al., Nature 617:312 (2023)."
     quotes: []
     story: >-
-      A single reference, however complete, is one genome, and no single genome carries all the
-      variation of a species. The Human Pangenome Reference Consortium set out to build a reference
-      from many people. In its first draft, published in Nature in 2023 with Wen-Wei Liao as first
-      author, the consortium assembled 47 people's genomes as phased diploid assemblies, meaning
-      that each person's two copies of every chromosome were kept apart rather than merged. It
-      joined the assemblies into a graph in which shared sequence is drawn once and each person's
-      chromosome copy is a path through it. The graph held 119 million bases of euchromatic
-      sequence that varies between people and is absent from GRCh38, the current standard
-      reference. In the short-read benchmarks the paper reported, workflows built on the
-      pangenome made 34% fewer small-variant errors and found 104% more structural variants per
-      haplotype than workflows built on GRCh38. The draft made it practical to ask whether a
-      variant is unusual or only unusual compared with one reference.
+      A single reference, however complete, is one assembled representation, and no
+      single genome carries all the variation of a species. The Human Pangenome Reference
+      Consortium set out to build a reference from many people. In its first draft, published in
+      Nature in 2023 with Wen-Wei Liao as first author, the consortium assembled 47 people's
+      genomes as phased diploid assemblies, meaning that each person's two copies of every
+      chromosome were kept apart rather than merged. The draft represents alternative chromosome
+      copies as paths through graphs where shared sequence is drawn once. The graph held 119
+      million bases of euchromatic sequence that varies between people and is absent from GRCh38,
+      a widely used standard reference. In the short-read benchmarks the paper reported, workflows
+      built on the pangenome made 34% fewer small-variant discovery errors than workflows built on
+      GRCh38, and graph-based genotyping of an assembly-derived call set reported 104% more
+      structural variants per haplotype than the short-read GRCh38-based 1000 Genomes call set.
+      The draft made it practical to ask whether a variant is unusual or only unusual compared
+      with one reference.
 
 techniques:
   - name: "Sanger chain-termination sequencing"
@@ -147,12 +152,14 @@ techniques:
     blurb: >-
       PacBio instruments watch a single polymerase copy a circular molecule many times; Oxford
       Nanopore instruments read the change in ionic current as one DNA strand passes through a
-      protein pore. Reads run to tens of kilobases or longer, long enough to span most repeats; the largest repeat arrays need ultra-long reads and special assembly methods.
+      protein pore. Reads run to tens of kilobases or longer, long enough to span many repeats
+      when they reach unique sequence on both sides; the largest repeat arrays need ultra-long
+      reads and special assembly methods.
   - name: "Read alignment, depth and de novo assembly"
     blurb: >-
       Reads are either aligned to a reference genome, where depth and read-pair geometry reveal
       variants, or assembled de novo by their overlaps into contigs and scaffolds. Coverage
-      statistics say how evenly and how completely the genome was sampled.
+      statistics describe mean depth and breadth across the genome.
 
 structures:
   - label: "T7 DNA polymerase with a primer-template and a nucleotide in the active site — the enzyme family that makes Sanger copies"
@@ -196,7 +203,7 @@ practiceQuestions:
     answer: 1
     rationale: >-
       The 3' hydroxyl is the nucleophile that attacks the next nucleotide's alpha phosphate, so a
-      chain ending in a sugar without it cannot grow. The analogue does carry a 5' triphosphate;
+      chain ending in a sugar without it cannot grow. The analog does carry a 5' triphosphate;
       that is how the polymerase adds it in the first place. It carries a normal base, which is why
       it is added opposite its complementary template base and names the end of the fragment. A
       missing 2' hydroxyl is what every deoxynucleotide already has, so it cannot be what stops the
@@ -227,7 +234,7 @@ practiceQuestions:
       answer. About 33 percent comes from treating 1/C as the uncovered fraction, which is not how
       random sampling behaves. Saying no base is missed confuses mean coverage with uniform
       coverage: an average of three still leaves some bases with none.
-  - stem: "A genome contains two identical copies of a 6-kilobase repeat. Why can 150-base reads at 30-fold coverage not tell which flanking sequences belong together?"
+  - stem: "Two identical 6-kilobase repeats have competing flank pairings compatible with all available 150-base reads at 30-fold coverage. Why can additional coverage of those same short reads fail to resolve them?"
     choices:
       - "Repeated DNA is copied poorly, so too few reads come from it"
       - "More depth would place it, so 30-fold coverage was too low"
@@ -237,22 +244,25 @@ practiceQuestions:
     rationale: >-
       A read that lies wholly inside the repeat matches both copies, and no read is long enough to
       run from unique sequence on one side through 6 kilobases to unique sequence on the other, so
-      nothing links each copy to its flanks. Extra depth adds more reads of the same ambiguous
-      kind, so it does not help. Repeats are copied and sequenced; the reads exist but cannot be
-      placed. Error rates are not the problem either, since the copies are identical and even
-      perfect reads would be ambiguous.
+      nothing links each copy to its flanks. When alternative arrangements remain consistent with
+      the available reads, extra depth adds more reads of the same ambiguous kind and does not
+      resolve them. Repeats are copied and sequenced; the reads exist but cannot be placed. Error
+      rates are not the problem either, since the copies are identical and even perfect reads would
+      be ambiguous.
   - stem: "A base called as a variant in a patient's genome against GRCh38 turns out to be the allele carried by most haplotypes in the draft human pangenome. What is the best reading?"
     choices:
       - "The patient carries a rare new mutation at this site"
-      - "The reference carries the less common allele at this site"
+      - "The reference carries the less common allele in this panel"
       - "The sequencer misread this base in most of the samples"
       - "The site must be under strong selection in human groups"
     answer: 1
     rationale: >-
-      A variant call is a difference from the reference, and GRCh38 is a mosaic of a few donors'
-      haplotypes, so at some sites it carries the rarer allele. The patient then looks variant only
-      because the reference is unusual there. A rare new mutation would be absent from most
-      haplotypes, not present in most. Independent assemblies of many people are very unlikely to share one random
+      A variant call is a difference from the reference, and GRCh38 is a composite reference made
+      from a few donors' haplotypes, so at some sites it carries an allele that is less common in
+      the pangenome panel. The patient then looks variant relative to GRCh38 because the
+      reference carries that less common allele; this sample frequency does not by itself measure
+      population-wide prevalence. A rare new mutation would be absent from most haplotypes, not
+      present in most. Independent assemblies of many people are very unlikely to share one random
       sequencing error at the same base. Nothing in the observation bears on selection; a common
       allele can be common for many reasons.
 
@@ -268,7 +278,7 @@ mcatQuestions:
       Reading shortest to longest gives the new strand 5' to 3': 5'-GATTC-3'. The template is
       complementary and antiparallel, 3'-CTAAG-5', which written 5' to 3' is 5'-GAATC-3'. The
       sequence GATTC is the new strand, not the template. CTAAG is the complement written in the
-      wrong direction, a 3' to 5' sequence labelled as 5' to 3'. CTTAG reverses the order of the
+      wrong direction, a 3' to 5' sequence labeled as 5' to 3'. CTTAG reverses the order of the
       new strand without complementing it.
   - stem: "A team sequences a hypothetical bacterium whose genome is 4.6 megabases long, obtaining 4-fold mean coverage with reads whose start points are random. They then search the assembly for gaps. Under the Poisson model of coverage, about how much of the genome do they expect no read to cover?"
     choices:
@@ -281,8 +291,9 @@ mcatQuestions:
       The uncovered fraction is e^-4, about 0.0183, and 0.0183 x 4,600,000 is about 84,000 bases.
       The figure of 1.15 megabases divides the genome by the coverage, which is not a probability.
       About 4.5 megabases is the part covered at least once, 1 minus e^-4 of the genome, the
-      opposite of what was asked. Expecting no gaps assumes every base is read four times; random
-      starts make it all but certain that some bases are missed, and real libraries, which are less even, miss more.
+      opposite of what was asked. Expecting no gaps mistakes a mean depth of four for a guarantee
+      that every base is covered; under the random-start model, the expected uncovered length is
+      about 84 kilobases, and real libraries, which are often less even, can miss more.
   - stem: "Short reads from a person's blood DNA are aligned to the reference. Across a diploid autosomal region the mean depth is 30-fold, but across one 50-kilobase segment it is 45-fold. At the segment's two ends, a few dozen read pairs map in an orientation that is expected when a stretch is repeated head to tail. Which interpretation fits best?"
     choices:
       - "A homozygous deletion of the segment"
@@ -291,11 +302,13 @@ mcatQuestions:
       - "A heterozygous duplication of the segment"
     answer: 3
     rationale: >-
-      Depth scales with copy number. Two copies give 30-fold, so 45-fold means three copies: one
-      chromosome carries the segment twice and the other once, a heterozygous tandem duplication,
-      and the read pairs at the edges mark the head-to-tail junction. A homozygous duplication
-      would give four copies and about 60-fold. A heterozygous deletion would halve depth to about
-      15-fold, and a homozygous deletion would leave almost no reads in the segment.
+      With comparable sampling and alignment across a normal diploid region, depth scales with copy
+      number. Two copies give 30-fold, so 45-fold supports three copies: one chromosome carries the
+      segment twice and the other once, a heterozygous tandem duplication, and the read pairs at the
+      edges mark the head-to-tail junction (though variable mappability, library bias or mosaicism
+      can complicate depth alone). A homozygous duplication would give four copies and about
+      60-fold. A heterozygous deletion would halve depth to about 15-fold, and a homozygous
+      deletion would leave almost no reads in the segment.
 
 explainLevels:
   - level: "eli5"
@@ -310,44 +323,50 @@ explainLevels:
     label: "High school"
     text: >-
       Most ways of reading DNA copy it. In Sanger sequencing the copying mix includes a few special
-      nucleotides that stop the copy, so you get copies of every length, each ending at a known
-      letter; sorting them by length spells out the sequence. Modern machines read hundreds of
-      millions of short pieces at once, one letter per cycle. Because every piece is short, a
-      computer must overlap them or line them up against a reference genome, and long repeated
-      stretches confuse it. Newer machines read single molecules tens of thousands of letters
-      long, which is how the first gapless human genome was finished in 2022.
+      nucleotides that stop the copy, so you get copies of many lengths, each ending in an
+      identifiable base; sorting them by length spells out the sequence. Modern machines read
+      hundreds of millions of short pieces at once, one letter per cycle. Because every piece is
+      short, a computer must overlap them or line them up against a reference genome, and long
+      repeated stretches confuse it. Newer machines read single molecules tens of thousands of
+      letters long, which helped finish the first gapless human genome (except for Y) in 2022.
   - level: "college"
     label: "College"
     text: >-
       Sanger sequencing copies one template from a primer in the presence of dNTPs and a small
       amount of ddNTPs, which lack the 3'-OH and terminate the chain. Fragments sorted by length,
-      now by capillary electrophoresis with four dye-labelled terminators, give the new strand 5'
+      now by capillary electrophoresis with four dye-labeled terminators, give the new strand 5'
       to 3'. Short-read sequencing by synthesis amplifies fragments into clusters and adds one
-      fluorescent, reversibly blocked nucleotide per cycle, then removes the block and the dye.
-      Mean coverage is C = N x L / G, and under random sampling the unread fraction is e^-C.
-      Reads are aligned to a reference or assembled de novo into contigs and scaffolds, but a
-      repeat longer than a read, or than a read pair's span, cannot be placed. Long reads from
-      PacBio HiFi and Oxford Nanopore instruments span most such repeats; combined, they gave the
-      T2T-CHM13 assembly in 2022. Variants (SNVs, indels, structural variants of 50 bp or more,
-      copy-number changes) are always called against some reference, so the reference shapes the
-      calls.
+      reversibly blocked nucleotide per cycle, identifies the base from its fluorescence pattern,
+      and removes the block and any dye. Mean coverage is read count (N) times read length (L)
+      divided by genome length (G), and under ideal random sampling with short reads the expected
+      unread fraction is e^-C. Reads are placed on a reference or assembled from scratch (de novo)
+      into continuous sequences (contigs) and ordered scaffolds. Identical repeats that leave
+      several flank pairings consistent with the available read spans require additional evidence
+      to resolve. Long reads from PacBio HiFi and Oxford Nanopore instruments can bridge many such
+      repeats; combined, they gave the T2T-CHM13 assembly (gapless autosomes and X, excluding Y,
+      with some ribosomal DNA arrays modeled) in 2022. Variants (SNVs, indels, structural variants
+      of 50 bp or more by a common convention, and copy-number changes) are always called against
+      some reference, so the reference shapes the calls.
   - level: "grad"
     label: "Graduate"
     text: >-
-      The Lander-Waterman model treats read starts as a Poisson process, giving an uncovered
-      fraction of e^-C and an expected number of gaps, about N x e^-C, that falls roughly exponentially once depth is well above 1-fold; real
-      libraries violate it through GC bias from PCR, mappability and duplicates, so breadth at a
-      stated minimum depth is the honest metric. The deeper limit is information, not depth: an
-      exact repeat longer than the longest read or read-pair span creates an ambiguity in the
-      assembly graph that no amount of short-read sampling removes, which is why GRCh38 kept
-      collapsed segmental duplications and unresolved centromeric arrays. T2T-CHM13 used a nearly
-      homozygous genome to avoid the haplotype problem, accurate HiFi reads to separate
-      near-identical copies, and ultra-long nanopore reads to bridge them.
+      For independent random starts with reads short relative to the genome, the Lander-Waterman
+      model gives an expected uncovered fraction of e^-C and an expected number of gaps, about
+      N x e^-C, once depth is well above 1-fold; real libraries violate it through GC bias from
+      PCR, uneven mappability and duplicates, so breadth at a stated minimum depth is useful
+      alongside mean usable depth. The deeper limit is information, not depth: an exact repeat can
+      leave multiple reconstructions consistent with the available read and linking spans;
+      additional sampling of those same indistinguishable fragments cannot separate those
+      reconstructions, which is why GRCh38 kept collapsed segmental duplications and unresolved
+      centromeric arrays. T2T-CHM13 used a nearly homozygous genome to avoid the haplotype problem,
+      accurate HiFi reads to separate near-identical copies, and ultra-long nanopore reads to
+      bridge them.
 
-      The 2023 draft pangenome shifts the question from completeness to representation:
-      aligning to a graph of 47 phased diploid assemblies reduced small-variant errors and raised
-      structural-variant recall in the benchmarks reported. An open question is how to make
-      graph references standard in clinical pipelines, where coordinates, annotation and
+      The 2023 draft pangenome shifts the question from completeness to representation: in the
+      benchmarks reported, aligning to a graph built from phased diploid assemblies reduced
+      small-variant discovery errors, and graph genotyping of an assembly-derived call set found
+      more structural variants than a short-read GRCh38-based workflow. An open question is how
+      to make graph references standard in clinical pipelines, where coordinates, annotation and
       established truth sets are all still tied to a linear reference.
 
 anecdotes:
@@ -355,13 +374,13 @@ anecdotes:
     source: "Maxam & Gilbert, PNAS 74:560 (1977); Sanger, Nicklen & Coulson, PNAS 74:5463 (1977); Nobel Prize in Chemistry 1980."
     text: >-
       In 1977 two laboratories published two different ways to read DNA. Allan Maxam and Walter
-      Gilbert at Harvard labelled one end of a DNA fragment and broke it with chemicals that attack
+      Gilbert at Harvard labeled one end of a DNA fragment and broke it with chemicals that attack
       particular bases. Months later Sanger, Nicklen and Coulson in Cambridge let a polymerase
       build copies that stop at chosen bases. Both methods produced a ladder of fragments read on a
       gel. The chemical method was widely used for some years, but chain termination proved simpler
       to scale and to automate with fluorescent dyes. In 1980 Gilbert and Sanger shared half of the Chemistry
       prize.
-  - title: "A genome with no second copy"
+  - title: "A genome with nearly identical copies"
     source: "Nurk et al., Science 376:44 (2022); Rhie et al., Nature 621:344 (2023)."
     text: >-
       The first gapless human assembly came from cells of a complete hydatidiform mole, an
@@ -401,17 +420,19 @@ import LessonFigure from '../../../components/LessonFigure.astro';
 import EquationCard from '../../../components/EquationCard.astro';
 import LessonFilm from '../../../components/LessonFilm.astro';
 
-Two drafts of the human genome were published in February 2001. The first assembly in which every chromosome but Y ran end to end without a gap came in 2022. As the first film showed, faster machines alone could not close the gaps: a sequencer reports **reads**, the base sequences of single DNA fragments, and reporting a base is not locating it in a genome.
+Two drafts of the human genome appeared in February 2001. The first assembly with no sequence gaps in chromosomes 1 through 22 and X (leaving out Y) came in 2022. Those 2001 drafts had many gaps, and faster machines alone could not close them. **DNA sequencing** determines the order of bases in DNA. A sequencer reports **reads**, the base sequences of single DNA fragments. Reporting a base is not locating it in a genome.
 
-> **The one idea.** Genome results depend on what each read records and where it fits.
+How can a deeply sequenced genome have almost no random gaps and still break where the same DNA sequence appears twice?
+
+> **The one idea.** When reads land at random, more of them leave less DNA unread. But when the same sequence appears in more than one place, a read or linked pair too short to reach the unique DNA on both sides cannot tell which sides belong together. Settling that takes evidence that spans the repeat or otherwise tells the possibilities apart.
 >
-> *Scope:* sequencing, alignment, assembly and variant calling. Read evidence alone does not say what a variant means for a person.
+> *Scope:* reading DNA, placing reads, rebuilding genomes and finding variants. Read evidence alone does not say what a variant means for a person.
 
 ## Reading DNA one base at a time: Sanger's stopped copies
 
-For the first film's stopped copies, you supply a single-stranded template, a short **primer** (DNA that pairs with the template and gives the polymerase a 3' end to extend), the four ordinary deoxynucleotides, and a small amount of **dideoxynucleotides** (ddNTPs). A ddNTP lacks the 3' hydroxyl that the next nucleotide must bond to, the chemistry you met in [nucleotide metabolism](/lessons/nucleotide-metabolism/).
+In Sanger sequencing, DNA polymerase copies a single-stranded [template](/lessons/dna-replication/) from a short primer (DNA giving the polymerase a 3' end to extend), using four ordinary deoxyribonucleoside triphosphates (dNTPs, [nucleotides](/lessons/dna-the-genetic-material/)) plus a little of each **dideoxynucleoside triphosphate** (ddNTP). A ddNTP lacks the 3' hydroxyl the next nucleotide bonds to ([nucleotide metabolism](/lessons/nucleotide-metabolism/)), so adding one stops that copy.
 
-Frederick Sanger, Steve Nicklen and Alan Coulson published the method in 1977, using DNA from the phage phiX174. In the classical version, four tubes each held one kind of ddNTP, and the radioactive fragments ran in four lanes of a gel that separates pieces differing by a single nucleotide. Later versions give each terminator its own fluorescent dye, so one reaction holds all four, and a capillary sorts fragments by size while a detector reads each colour. Shortest to longest spells the **new** strand 5' to 3'; the template is its reverse complement.
+The classical 1977 gel separated stopped copies by size in four lanes, one per ddNTP (see Going deeper). Later versions give each terminator its own fluorescent dye, so one reaction holds all four, and a capillary sorts fragments by size while a detector reads each color. Shortest to longest spells the **new** strand 5' to 3'. Because strands are antiparallel, pair each base with its complement and reverse their order to write the template 5' to 3'.
 
 **Predict.** A detector reports the shortest fragments in order as A, C and G. What are the new strand and its template, each written 5' to 3'?
 
@@ -422,29 +443,33 @@ The new strand is 5'-ACG-3'. Its antiparallel template is 3'-TGC-5', or 5'-CGT-3
 
 </details>
 
-Sanger reads are accurate, but each reaction reads one region, commonly up to about 800 to 1,000 bases, and the first few dozen bases are often poor. The sequence in the 2001 drafts came mostly from this chemistry, run on many instruments at once.
+Sanger reads are accurate, but each reaction reads one region, commonly up to about 800 to 1,000 bases, and the first few dozen bases are often poor. Most sequence in the 2001 human drafts used this chemistry.
 
 ## Reading millions at once, short and long
 
-Short-read sequencing runs the first film's add, image and reset cycle on hundreds of millions of fragments at once. Genomic DNA is broken into fragments a few hundred bases long and fitted with adapters. In the Illumina method, which David Bentley and colleagues used to sequence a human genome in 2008, each fragment is copied in place on a glass flow cell into a **cluster** of identical copies. The pause comes from a **reversible terminator**, a removable block on the 3' end of each dye-carrying nucleotide; cleaving off the dye and the block regenerates the 3' hydroxyl for the next cycle.
+**Next-generation sequencing** (NGS) reads many fragments in parallel. Genomic DNA is broken into fragments a few hundred bases long and fitted with adapters (short known end tags). In Illumina sequencing by synthesis, each fragment is copied in place on a glass flow cell into a **cluster** of identical copies. In classic four-color sequencing, each nucleotide carries a dye and a **reversible terminator** (a removable 3' block). Clusters add one base and pause; imaging records color, then cleaving the dye and block restores the 3' hydroxyl.
 
-<LessonFigure src="/figures/sequencing-and-genomes/sequencing-by-synthesis-cycle.webp" width={1200} height={631} alt="AI-generated illustration: a cluster of identical DNA copies on a glass flow cell shown in three steps: a nucleotide with a dye and a terminator block is added, the cluster is imaged and its colour read, and the dye and block are cleaved off so the cycle can repeat." caption="A removable dye and block let every cluster report one base, reset and begin the next sequencing cycle." />
+<LessonFigure src="/figures/sequencing-and-genomes/sequencing-by-synthesis-cycle.webp" width={1200} height={631} alt="AI-generated illustration: a cluster of identical DNA copies on a glass flow cell shown in three steps: a nucleotide with a dye and a terminator block is added, the cluster is imaged and its color read, and the dye and block are cleaved off so the cycle can repeat." caption="A removable dye and block let every cluster report one base, reset and begin the next sequencing cycle." />
 
-Reading each fragment from both ends, a **paired-end** read, gives two short sequences and roughly how far apart they lie. Reads are short (35 bases from each end in the 2008 human genome; commonly 100 to 150 now), and the errors in the study of one such instrument were mostly substitutions.
+Short reads usually span 100 to 150 bases. A **paired-end** read gives two short sequences from opposite ends of one fragment, along with roughly how far apart they lie.
 
-In PacBio instruments the polymerase sits at the bottom of a tiny well, with the dye on the nucleotide's terminal phosphate so it is released as the base joins; going round the circular template many times gives **HiFi** reads, in a 2019 study of one human genome averaging 13.5 kilobases at 99.8% accuracy, with leftover errors mostly small insertions or deletions in runs of one base. In Oxford Nanopore instruments the pore is a protein; a 2018 study of human DNA reported ultra-long libraries in which about half the sequence lay in reads of roughly 100 kilobases or longer. The trade-off: short reads give many accurate bases per run but cannot span long repeats; long reads span most of them, though the largest repeat arrays still need ultra-long reads and special assembly methods.
+Long-read methods read single DNA molecules across tens of kilobases (kb). In PacBio sequencing, a single polymerase sits at the bottom of a tiny well and copies a circular DNA template. Each incoming nucleotide carries a dye on its terminal phosphate. The dye is released as that base joins the new strand. The polymerase copies the same DNA fragment (an **insert**) around the circle many times. The repeated passes through the same DNA fragment are combined into one **HiFi** (high-fidelity) consensus read. **Oxford Nanopore** sequencing decodes changing ionic current as a DNA strand passes through a protein pore.
+
+Short reads yield many accurate bases per run but cannot cross long **repeats** (stretches of DNA that appear more than once). Long reads reach unique DNA beyond most repeats, though the largest repeat arrays still need ultra-long reads and special assembly methods.
 
 <LessonFigure src="/figures/sequencing-and-genomes/two-long-read-methods.webp" width={1200} height={658} alt="AI-generated illustration: on the left a single polymerase at the bottom of a tiny well copying a circular template, releasing a dye as each base joins; on the right a single strand threading through a protein pore in a membrane, with software decoding the current." caption="Single-molecule methods preserve longer-range context: PacBio follows one polymerase round a circular template many times, and Oxford Nanopore reads the current as one strand passes through a pore." />
 
-That trade-off sets up the second film: once the reads exist, can their combined evidence determine one genome?
+Once those reads exist, can their combined evidence determine one genome? A **reference genome** is an existing sequence used for comparison.
 
 <LessonFilm film={frontmatter.films[0]} />
 
 ## Coverage and assembly: two different limits
 
-Reads **aligned** to a reference are placed on it; reads assembled **de novo**, without one, are joined by their overlaps, first into an assembly graph or **contigs**, continuous consensus sequences. **Scaffolds** place contigs in order and orientation, with estimated gaps between them.
+In **shotgun sequencing**, randomly fragmented DNA is read. Overlaps between the reads can help reconstruct the genome. Reads aligned to a reference genome are placed on it. In de novo assembly, without a reference, overlapping sequences can be used to build a graph of possible joins. From these joins, the assembler reconstructs **contigs** (continuous consensus sequences). **Scaffolds** order and orient contigs across estimated gaps.
 
-**Coverage** (depth), the second film's mean stack of reads over each base, is all the bases read, spread over the genome:
+After assembly, genome annotation labels genes, regulatory regions and [repeats](/lessons/mobile-dna-and-transposition/). **Genomics** studies whole genomes. **Transcriptomics** measures which RNAs are present and how abundant they are, often using RNA sequencing (RNA-seq) to mark transcribed genes ([transcription](/lessons/transcription/)).
+
+**Coverage** tracks how thoroughly a genome was sampled. **Depth** is the number of reads covering a base, and across a genome it is often reported as a mean in fold (such as 30-fold). In the equation below, coverage (C) means that mean depth. **Breadth** is the fraction of bases covered at or above a stated depth.
 
 <EquationCard
   purpose="How many times, on average, each base of a genome is read."
@@ -466,15 +491,22 @@ Reads **aligned** to a reference are placed on it; reads assembled **de novo**, 
   </Fragment>
 </EquationCard>
 
-**Worked problem.** Assume reads start at random positions, all reads are usable, and the haploid human genome is G = 3.1 x 10^9 bases (an estimate rounded for the calculation).
+**Worked problem.** Assume random starts, all reads usable, and a [haploid](/lessons/mendels-peas/) human genome of G = 3.1 x 10^9 bases (rounded estimate).
 
-**Predict, then calculate.** How many 150-base reads give 30-fold mean coverage? First decide: should it rise or fall if each read were longer? Then multiply both sides by G (C x G = N x L) and divide by L.
+**Predict, then calculate.** How many 150-base reads give 30-fold mean coverage? Should N rise or fall for longer reads?
+
+<details>
+<summary>Check your prediction</summary>
+
+Multiply both sides of C = N x L / G by G (giving C x G = N x L), then divide by L:
 
 > **N = C x G / L = 30 x 3.1 x 10^9 / 150 = 9.3 x 10^10 / 150 = 6.2 x 10^8 reads**
 
-That is 620 million reads, or 310 million read pairs of 2 x 150 bases, and 93 billion bases. Check: 6.2 x 10^8 x 150 = 9.3 x 10^10, and dividing by 3.1 x 10^9 gives 30. Longer reads mean fewer of them: doubling L to 300 bases halves N to 3.1 x 10^8. (Going deeper works the powers of ten step by step; see also [powers](/math-toolkit/#powers).)
+That is 620 million reads, or 310 million read pairs of 2 x 150 bases, and 93 billion bases. Check: 6.2 x 10^8 x 150 / (3.1 x 10^9) = 30. Doubling L to 300 halves N to 3.1 x 10^8. (See [powers](/math-toolkit/#powers) and Going deeper.)
 
-**Predict, then calculate.** At C = 5, what fraction of bases should be unread, and how many bases is that in this genome? The second film's falling curve comes from the Poisson model: with random starts, the number of reads over a base follows a Poisson distribution with mean C. The fraction with zero reads is then:
+</details>
+
+With independent random starts and short reads, counts per base approximately follow a Poisson distribution with mean C, so some bases go unread:
 
 <EquationCard
   purpose="What fraction of the genome gets no read at all at a given mean coverage, if reads start at random."
@@ -485,7 +517,7 @@ That is 620 million reads, or 310 million read pairs of 2 x 150 bases, and 93 bi
     ["C", "C", "the mean coverage (fold)"],
   ]}
   toolkit={["e-and-ln", "powers"]}
-  check="At C = 0, e^0 = 1: with no reads, every base is unread. Each extra fold of coverage multiplies the unread fraction by e^-1, about 0.37, so it falls fast but never reaches exactly zero."
+  check="At C = 0, e^0 = 1: with no reads, every base is unread. Each extra fold multiplies the expected unread fraction by e^-1 (about 0.37); the expectation approaches zero without reaching it."
 >
   <Fragment slot="example">
     <p>At C = 3: e^-3 is about 0.37 × 0.37 × 0.37, about 0.05 (0.0498 on a calculator).</p>
@@ -493,54 +525,77 @@ That is 620 million reads, or 310 million read pairs of 2 x 150 bases, and 93 bi
   </Fragment>
 </EquationCard>
 
-At three depths:
+**Predict, then calculate.** At C = 5, what fraction and count of bases are expected to go unread?
+
+<details>
+<summary>Check your prediction</summary>
 
 > **C = 1: e^-1 = 0.37, so 37% unread**
 >
 > **C = 5: e^-5 = 0.0067, so 0.0067 x 3.1 x 10^9 = about 21 million bases unread**
 >
-> **C = 30: e^-30 is about 9 x 10^-14, far less than one base**
+> **C = 30: e^-30 ≈ 9 x 10^-14 unread; times G = 3.1 x 10^9 gives ~0.00029 expected unread bases**
 
-So 30-fold is a mean, not a guarantee; Going deeper adds real libraries and the model's source.
+</details>
 
-Put numbers on the second film's repeat: two identical 6-kilobase copies. No 150-base read, and no pair from a 400-base fragment, reaches from unique sequence on one side across the repeat to its far edge. The assembler cannot determine which flanking sequences belong together, so it may collapse the copies or break the contig. More reads fill sampling gaps but add no new span; reads that span a repeat place it. A 15-kilobase read can hold one whole copy plus several kilobases of unique sequence on each side, pinning that copy in place.
+So 30-fold is a mean, not a guarantee; real libraries (collections of DNA fragments prepared for sequencing) sample unevenly and miss more.
 
-That is the rule in short: ask what each read records, then where it fits. The exact-repeat model is deliberately simple: differences between copies, linked pairs and other long-range evidence can sometimes place repeats no single read spans. Some human-specific gene duplications described in [the human brain expansion lesson](/lessons/human-brain-expansion/) sit in long near-identical repeats, one reason they were hard to study.
+Now imagine two identical 6-kb repeats, each bordered by different **unique flanks** (sequences beside a repeat that can be placed unambiguously). Each read, or linked pair of reads, covers a **span** of DNA. No 150-base read or 400-base fragment pair reaches from one unique flank across a 6-kb repeat to the other. Short reads identify each edge but cannot tell which flanks belong together, so the assembler may collapse both copies into one or break the contig. If both flank pairings still fit the reads, extra depth cannot distinguish them. A 15-kb read can span one copy into both unique flanks, pinning it in place. The exact-repeat model is deliberately simple: differences between copies, linked pairs and other long-range evidence can sometimes place repeats that no single read spans. Long, highly similar copied blocks at multiple sites are **segmental duplications**.
+
+Use the sampler below to set a read length and a mean depth for a genome with a repeated segment, then draw reads to see which bases go unread and whether any read spans the repeat.
 
 <CoverageAndRepeatsSampler />
 
 ## The human reference: gaps, a finished genome and a pangenome
 
-The 2001 papers, from the public International Human Genome Sequencing Consortium and from Celera Genomics, were drafts. The consortium's "finished" sequence of 2004 covered about 99% of the **euchromatin** (the gene-rich, less tightly packed part of the genome) and still had 341 gaps, many associated with segmental duplications; centromeres and other heterochromatin were not part of its target. The same paper estimated 20,000 to 25,000 protein-coding genes, far fewer than the 2001 estimate. The current standard reference, GRCh38, descends from it: a mosaic of DNA clones from several people, not any one person's genome.
+The 2001 drafts came from the public International Human Genome Sequencing Consortium and Celera Genomics (whole-genome shotgun). The 2004 "finished" sequence targeted [euchromatin](/lessons/eukaryotic-regulation/), open gene-rich chromatin, leaving repeat gaps; centromeres and other heterochromatin were outside its target. The current standard reference, GRCh38, descends from that public sequence: a composite mosaic of DNA clones from several donors, not any one person's genome.
 
-Many remaining gaps were the worked example's repeat problem at chromosome scale, in large centromeric arrays and near-identical segmental duplications. The Telomere-to-Telomere Consortium closed them using the CHM13 cell line, whose two copies of each chromosome are nearly identical, and a combination of PacBio HiFi and Oxford Nanopore ultra-long reads. Their 2022 assembly, T2T-CHM13, is 3.055 billion bases and gapless for every chromosome except Y, which CHM13 lacks. A complete Y from a different person, HG002, followed in 2023.
+Many remaining gaps or unassembled regions involved [centromeric](/lessons/chromosomes-and-meiosis/) arrays and segmental duplications. The Telomere-to-Telomere Consortium (telomeres cap chromosomes) sequenced the CHM13 cell line. Both copies of each chromosome in CHM13 are nearly identical. That simplified assembly because the assembler did not have to separate two versions of every region. The consortium combined PacBio HiFi reads with Oxford Nanopore ultra-long reads. Their 2022 T2T-CHM13 assembly has 3.055 billion nuclear bases and is gapless for autosomes and X (with some ribosomal DNA arrays modeled). CHM13 lacks a Y chromosome. A complete Y from a different person's genome, HG002, followed in 2023.
 
-One complete genome still represents one person. In 2023 the Human Pangenome Reference Consortium released a draft **pangenome**, the second film's branching reference: 47 people's genomes, each with its two chromosome copies assembled separately, joined into a graph in which each person's copy is a path. It added 119 million bases of variable euchromatic sequence missing from GRCh38.
+In 2023 the Human Pangenome Reference Consortium released a draft **pangenome** of 47 phased diploid assemblies (both chromosome copies assembled separately) and graphs built from selected assemblies. In a pangenome graph, shared sequence is represented once, and each included chromosome copy has a path through the graph. The graphs include variable sequences that are missing from a single reference such as GRCh38. Reads from those missing sequences can align to paths in the graph.
 
 ## What varies between two genomes, and why the reference matters
 
-Differences come in sizes. A **single-nucleotide variant** (SNV) changes one base. A small **indel** inserts or deletes a few bases. A **structural variant** is larger, by a common convention 50 bases or more, and includes deletions, duplications, inversions, insertions and translocations; when a deletion or duplication changes the number of copies of a segment, it is a **copy-number variant**. The chromosome-scale versions are in [chromosome changes](/lessons/chromosome-changes/), and how such changes arise is in [mutation](/lessons/mutation/).
+A **single-nucleotide variant** (SNV) differs at one base from a reference; under one common convention, a common SNV in a specified population is a **single-nucleotide polymorphism** (SNP), though common does not mean benign. A small [indel](/lessons/mutation/) inserts or deletes a few bases. A **structural variant** is larger, commonly 50 bases or more (deletions, duplications, inversions, insertions, translocations). One that changes segment copy count is a copy-number variant. See [chromosome changes](/lessons/chromosome-changes/) and [mutation](/lessons/mutation/).
 
-In the 1000 Genomes Project's 2015 analysis of 2,504 people from 26 populations, a typical genome differed from the reference at 4.1 to 5.0 million sites, and structural variants affected more bases than SNVs and small indels together. Each is a comparison with a reference. Where the reference carries a rare allele, most people look "variant" there; where a sequence is missing from the reference, reads from it have no correct place to align, so they go unmapped or land on similar sequence elsewhere. In the Human Pangenome Reference Consortium's benchmarks, short-read workflows using the pangenome made 34% fewer small-variant errors and found 104% more structural variants per haplotype (2.04 times as many) than workflows using GRCh38; those figures describe the workflows tested, not every data set.
+Genetic markers track inheritance using DNA differences such as repeat counts or cut sites. A **microsatellite** repeats a short motif (such as CA) at one locus. A variable number tandem repeat (VNTR) varies in repeat count, often with longer motifs. A **restriction fragment length polymorphism** (RFLP) is a DNA difference producing different fragment lengths after restriction digestion. SNPs became the main markers in genome-wide association studies. Nearby SNPs can help tag a [haplotype](/lessons/complex-traits-and-gwas/) (a set of variants carried together on one chromosome copy). Those studies link variants to traits.
 
-Short reads detect large variants indirectly, from **depth** (copy number changes the number of reads), **discordant pairs** (two ends of a fragment mapping farther apart than the fragment could be, or in an unexpected orientation) and **split reads** (one read aligning in two pieces across a junction).
+Every variant call is a comparison with a reference. If most chromosome copies in a sampled population carry an allele different from the reference, most copies will look variant relative to that reference. Reads from sequence absent from the reference may go unmapped or land elsewhere.
+
+Short NGS reads detect large variants indirectly. With comparable sampling and alignment, depth changes can signal copy-number changes. **Discordant pairs** map unusually far apart, unusually close together, or in unexpected orientations. **Split reads** align in two pieces across a junction.
 
 ### Predict and design
 
-**Predict.** Short paired-end reads from a patient sample are aligned to the reference. The fragments are normally 400 ± 50 bases long. Depth is 30-fold across a chromosome segment but 15-fold across one 10-kilobase stretch within it. Forty read pairs map with their two ends 10.4 kilobases apart across that stretch, and several reads split, aligning partly to each edge. What does this pattern show, and how would you confirm it?
+**Predict.** Short paired-end reads from a patient sample are aligned to the reference. The fragments normally span 400 ± 50 bases from their outer ends. Depth is 30-fold across a chromosome segment but 15-fold across one 10-kilobase stretch within it. Forty read pairs map with their two ends 10.4 kilobases apart across that stretch, and several reads split, aligning partly to each edge. What does this pattern show, and how would you confirm it?
 
 <details>
 <summary>One way to do it</summary>
 
-Half depth means one copy instead of two: one chromosome has lost the stretch and the other has not, a heterozygous deletion. The discordant pairs give its size: ends that should lie about 400 bases apart map 10.4 kilobases apart, so about 10.4 - 0.4 = 10 kilobases are missing from the chromosome they came from. The split reads mark the two breakpoints to the base.
+Assuming a normal diploid region with comparable sampling and alignment, half depth supports a heterozygous deletion (one copy instead of two). The discordant pairs estimate its size: ends that should span about 400 bases map 10.4 kb apart, so about 10.4 minus 0.4 = 10 kb are missing. Split reads mark the deletion edges (**breakpoints**) where flanks anchor uniquely, though repeats or short matching stretches (microhomology) can blur exact coordinates.
 
-Confirm it two ways. Design PCR primers just outside the two breakpoints. On the intact chromosome they lie about 10.4 kilobases apart, too far for a standard short PCR, but on the deleted chromosome they lie a few hundred bases apart, so a short product appears only from the deleted allele; sequence it to read the junction. Long reads across the region would show both alleles directly.
+Confirm with [PCR](/lessons/recombinant-dna-and-pcr/) (polymerase chain reaction, repeated-temperature amplification). Design PCR primers just outside the two breakpoints. On the intact chromosome they lie about 10.4 kb apart, too far for standard short PCR. On the deleted allele they lie a few hundred bases apart, giving a short product only from that allele; sequence it to verify the junction. Long reads spanning the region from both chromosome copies can show both alleles directly.
 
-Then ask whether the deletion is unusual at all. Check population variant collections and the pangenome haplotypes: if many people lack this stretch, the reference may carry a less common insertion, and the "deletion" is common. Finding a variant says nothing on its own about any effect on health.
+Then ask whether the deletion is unusual at all. Check population collections and pangenome haplotypes. Here the deletion call reports a stretch missing from one chromosome copy relative to the reference. If many people also lack that stretch, the reference may carry a less common insertion. Finding a variant says nothing on its own about any effect on health.
 
 </details>
 
 ## Going deeper
+
+David Bentley's 2008 Illumina genome used 35-base reads from both ends of fragments. In the Illumina NovaSeq data compared in the 2019 HiFi study, most read errors were substitutions.
+
+The 2004 "finished" sequence covered about 99% of euchromatin, leaving 341 gaps (many in segmental duplications). It estimated 20,000 to 25,000 protein-coding genes, far fewer than 2001, because better evidence let annotation merge genes previously predicted as separate pieces. The 2023 pangenome graph held 119 million variable euchromatic bases absent from GRCh38. Some human-specific gene duplications described in [the human brain expansion lesson](/lessons/human-brain-expansion/) sit in long near-identical repeats, one reason they were hard to study.
+
+In the 1000 Genomes Project's 2015 analysis (2,504 people, 26 populations), typical genomes differed from the GRCh37 reference at 4.1 to 5.0 million sites, and structural variants affected more bases than SNVs and small indels combined. In 2023 Human Pangenome Reference Consortium (HPRC) benchmarks, pangenome workflows made 34% fewer small-variant errors than GRCh38 workflows. Graph-based genotyping of an assembly-derived call set also reported 104% more structural variants per haplotype (2.04 times) than the GRCh38-based 1000 Genomes call set; those compare tested workflows, not every dataset.
+
+### Classical 1977 Sanger gel method
+
+Sanger, Nicklen and Coulson published chain termination in 1977 using [bacteriophage](/lessons/complementation-and-pathways/) phiX174. Four tubes each held one kind of ddNTP, so DNA copies in each tube stopped at different positions when the polymerase added that analog. Each tube produced a ladder of radioactive fragments ending in that ddNTP's base. The fragments ran in four lanes of a gel ([gel electrophoresis](/lessons/recombinant-dna-and-pcr/)) that separates pieces differing by a single nucleotide.
+
+### Long-read study details and N50
+
+In a 2019 human genome study, HiFi reads averaged 13.5 kb at 99.8% accuracy. The leftover errors were mostly small insertions or deletions in runs of one repeated base.
+
+In a 2018 study of ultra-long human nanopore libraries, roughly half of the sequenced bases were in reads of 100 kb or longer. The length-weighted N50 is the longest read length for which reads of that length or longer hold at least half of all sequenced bases.
 
 ### The powers of ten in the coverage problem
 

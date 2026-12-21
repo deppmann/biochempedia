@@ -12,15 +12,26 @@
    sees. With scripts, the card for today is fetched from /hop-of-the-day/<i>.json (one small file
    per card, written by src/pages/hop-of-the-day/[i].json.ts) when it is not already the one shown.
 
+   Per subject (2026-12-16, Chris: "I think maybe we wanted to even switch the side hops too"): every card
+   carries its subject (its course's), and subjectPools() splits the same fixed order into one list per
+   subject. The homepage shows the chosen subject's day card, d mod N_subject (hop-pick.ts); each subject's
+   cards are also written one per file at /hop-of-the-day/<subject>/<i>.json. The all-subject files stay
+   for pages built before this change.
+
    The compact strip opens with teaserOf(text), the card's first sentence, picked here at build time;
    the picture's caption stays under the picture when the card is opened (2026-12-05). */
 import { getCollection } from '../../lib/content';
-import { courseOf } from '../../data/courses';
+import { courseOf, subjectOf } from '../../data/courses';
+import { lookOf } from '../../data/subjects';
+import { poolFor, dayNumber as dayNo } from './hop-pick';
 import { sideHopsFor, KIND_LOOK, type SideHopKind } from '../../lib/side-hops';
 import { mediaHref } from '../../lib/media-manifest';
 
 export interface DayHop {
+  /** Place in its list: the all-subject list, or its subject's list in a subject pool. */
   i: number;
+  /** The subject of the card's course ('biology', 'psychology'). */
+  subject: string;
   kind: string;
   /** Which of Hex's poses goes with this kind of card. */
   pose: string;
@@ -83,6 +94,7 @@ export function dayHops(): Promise<DayHop[]> {
         if (!STORY_KINDS.includes(h.kind) || !h.image || !h.audio) return;
         out.push({
           key: `${d.slug}#${n + 1}`,
+          subject: subjectOf(c),
           kind: KIND_LOOK[h.kind].label,
           pose: KIND_LOOK[h.kind].pose,
           title: h.title,
@@ -103,5 +115,30 @@ export function dayHops(): Promise<DayHop[]> {
 /** How many cards the homepage carousel holds: today's and the next few in the fixed order. */
 export const CAROUSEL_SIZE = 5;
 
-/** Whole days since 1970 on the reader's calendar (the same sum runs in the page script). */
-export const dayNumber = (t: Date) => Math.floor(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / 864e5);
+/** Whole days since 1970 on the reader's calendar (the same function runs in the page script). */
+export const dayNumber = dayNo;
+
+export interface HopPool { key: string; all: boolean; hops: DayHop[] }
+
+/** A subject with fewer cards than this gets a build warning (it still shows them; it falls back only at zero). */
+export const THIN_POOL = 15;
+
+/** Every subject's own list, in the same fixed order, numbered within the subject. A subject with no cards gets
+    every subject's list (all: true). Pass the live subjects' keys; any key may be asked for. */
+export async function subjectPools(keys: string[]): Promise<HopPool[]> {
+  const every = await dayHops();
+  return keys.map((key) => {
+    // The subject's pool rule is in the subject table: 'all' draws from every subject, 'subject' from its own.
+    if (lookOf(key).sideHops === 'all') return { key, all: true, hops: every };
+    const p = poolFor(key, every);
+    if (p.all) return { key, all: true, hops: every };
+    if (p.hops.length < THIN_POOL) console.warn(`[side-hop-day] subject ${key} has only ${p.hops.length} Side Hops for the homepage (fewer than ${THIN_POOL})`);
+    return { key, all: false, hops: p.hops.map((h, i) => ({ ...h, i })) };
+  });
+}
+
+/** Subjects with cards of their own, and their lists: what /hop-of-the-day/<subject>/<i>.json is written from. */
+export async function poolsWithCards(): Promise<HopPool[]> {
+  const keys = [...new Set((await dayHops()).map((h) => h.subject))];
+  return (await subjectPools(keys)).filter((p) => !p.all);
+}

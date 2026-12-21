@@ -57,6 +57,18 @@ async function fromBucket(request, env) {
   }
 }
 
+/** The subjects that have a front page, from the build's own /subjects.json (src/pages/subjects.json.ts). */
+async function subjectKeys(env, url) {
+  try {
+    const res = await env.ASSETS.fetch(new Request(new URL('/subjects.json', url), { method: 'GET' }));
+    if (res.status !== 200) return [];
+    const list = (await res.json()).subjects;
+    return Array.isArray(list) ? list.filter((k) => typeof k === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 /** The worker for one set of host settings. Production uses the settings in src/lib/site-host.mjs;
  *  scripts/test-host.mjs builds one for each phase. */
 export function createWorker(cfg = HOSTS) {
@@ -85,6 +97,17 @@ export function createWorker(cfg = HOSTS) {
     const sideHopPath = pathname.startsWith('/side-hops/') ? decodeURIComponent(pathname) : '';
     if (/^\/side-hops\/[^/]+\.mp3$/.test(sideHopPath) && !/-card[1-9]\d*\.mp3$/.test(sideHopPath)) {
       return new Response(null, { status: 410 });
+    }
+    // The old shareable address of a homepage subject: /?subject=<key> goes to that subject's own page
+    // (2026-12-16). Only for a subject that has a page (the build's /subjects.json lists them), so any other
+    // value, any other query and /courses/?subject= are served exactly as before. /<key>/ never redirects back.
+    if (pathname === '/' && (request.method === 'GET' || request.method === 'HEAD')) {
+      const url = new URL(request.url);
+      const want = url.searchParams.get('subject');
+      if (want !== null && /^[a-z0-9-]{1,40}$/.test(want) && (await subjectKeys(env, url)).includes(want)) {
+        // 301 only for the bare shape; with other parameters the answer is not kept for good.
+        return redirectResponse(url.search === `?subject=${want}` ? 301 : 302, new URL(`/${want}/`, url).href);
+      }
     }
     // Group pages: every /g/<slug>/ is the one static page /g/, which reads the slug itself.
     if (/^\/g(\/[a-z0-9-]+)?\/?$/.test(pathname)) {

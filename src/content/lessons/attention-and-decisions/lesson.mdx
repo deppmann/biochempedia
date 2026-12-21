@@ -7,18 +7,17 @@ order: 625
 summary: >-
   Adding up noisy signals makes them more reliable, because the signal adds in step while
   independent noise partly cancels, and brains use this to turn weak evidence into choices.
-  How does a brain turn weak, noisy evidence into a choice, pick out what matters, and hold a
-  goal in mind? With this idea you follow
-  monkeys judging the direction of moving dots, from the MT neurons that supply the evidence
-  to parietal activity that ramps toward a decision, and you compute reaction times from a
-  drift-to-bound model. The same arithmetic across neurons shows why two effects of attention
-  in visual area V4, a stronger signal and less shared noise, help a readout; attention also
-  biases competition between stimuli. Prefrontal delay activity and rule coding show what
-  prefrontal neurons carry while a goal is held, and a theory proposes how that could steer
-  other areas. You will finish by learning to tell a neural correlate of a
-  decision from a part of the brain the decision needs, using evidence from behaving monkeys
-  and mice and from human experiments.
-hook: "Pass a weak current into a cluster of motion-tuned MT neurons and a monkey shifts its choice toward their preferred direction. When another area's neurons closely track that same choice, how can you tell whether that area is needed for the decision?"
+  How do monkeys judge which way dots move? Motion-sensitive neurons supply evidence,
+  and average firing in some parietal neurons rises as the monkey decides. You can use a model
+  to calculate reaction times. The same arithmetic explains how attention, by
+  favoring some inputs over others, can help a cell that pools their signals.
+  In macaque visual area V4, attention can strengthen signals, reduce
+  shared noise and bias competition. Recordings in monkeys show how
+  prefrontal neurons can track a location or a rule. Studies in mice and humans
+  also probe how memories persist. One theory proposes how a goal held in mind
+  could guide other areas. Silencing a brain area in monkeys tests whether a
+  decision actually requires the area whose activity tracks the choice.
+hook: "Pass a weak current into a cluster of motion-sensitive neurons in the middle temporal area (MT) and a monkey shifts its choice toward their preferred direction. When another area's neurons closely track that same choice, how can you tell whether that area is needed for the decision?"
 
 estMinutes: 30
 objectives:
@@ -156,7 +155,7 @@ techniques:
   - name: "Electrical microstimulation"
     blurb: >-
       Weak current pulses through an electrode activate neurons and axons near the tip. In MT,
-      nearby neurons share a preferred direction, so a site can be chosen for its tuning. If behaviour shifts in the direction those neurons prefer, as in MT during motion
+      nearby neurons share a preferred direction, so a site can be chosen for its tuning. If behavior shifts in the direction those neurons prefer, as in MT during motion
       judgments, their activity can influence the choice in that task.
   - name: "Reversible pharmacological inactivation"
     blurb: >-
@@ -281,7 +280,7 @@ mcatQuestions:
       sufficiency test cannot make; other areas could carry evidence too. Saying MT cannot alter
       choices contradicts the data, since the choices changed. Random guessing would flatten the
       psychometric curve symmetrically, not shift it toward one direction.
-  - stem: "In made-up data modelled on an inactivation study, a monkey's motion-discrimination threshold is 12% coherence before and 25% after muscimol in MT. After muscimol in LIP, the threshold is 12.5%. In a free-choice task, the monkey picks the target in the LIP-inactivated field on 30% of trials, down from 50%. Which conclusion is best supported?"
+  - stem: "In made-up data modeled on an inactivation study, a monkey's motion-discrimination threshold is 12% coherence before and 25% after muscimol in MT. After muscimol in LIP, the threshold is 12.5%. In a free-choice task, the monkey picks the target in the LIP-inactivated field on 30% of trials, down from 50%. Which conclusion is best supported?"
     choices:
       - "LIP is necessary for every decision that ends in an eye movement"
       - "LIP inactivation failed, since discrimination was barely changed"
@@ -289,7 +288,7 @@ mcatQuestions:
       - "LIP computes the decision while MT only relays the stimulus"
     answer: 2
     rationale: >-
-      The free-choice shift shows the LIP injection silenced enough tissue to change behaviour,
+      The free-choice shift shows the LIP injection silenced enough tissue to change behavior,
       yet the threshold barely moved, so the LIP inactivation did not measurably impair this
       discrimination under these conditions. Calling the inactivation a failure ignores the free-choice control. Saying LIP
       computes the decision while MT only relays goes beyond the data: silencing MT, not LIP, doubled the threshold.
@@ -330,7 +329,7 @@ explainLevels:
       representations bias processing elsewhere. Evidence includes direction-selective delay
       activity in monkey principal sulcus (Funahashi and colleagues, 1989), rule coding in monkey
       prefrontal neurons that generalizes to new pictures (Wallis and colleagues, 2001), and mouse
-      experiments in which mediodorsal thalamus to prefrontal signalling supported maintenance.
+      experiments in which mediodorsal thalamus to prefrontal signaling supported maintenance.
       Yet muscimol in LIP left discrimination intact in that task while muscimol in MT impaired it.
   - level: "grad"
     label: "Graduate"
@@ -392,33 +391,37 @@ import EquationCard from '../../../components/EquationCard.astro';
 
 **In the dot-motion task, a neuron in the monkey's parietal cortex, toward the top and back of the brain, tracks the coming choice closely as the animal watches.**
 
-Is that neuron making the decision? It certainly looks that way. Hold the question; the lesson ends on it. Answering it rests on one piece of arithmetic about deciding under noise. The same arithmetic then helps explain some of what attention does to visual neurons, and the lesson asks where a brain might hold the goal that says what to count.
+> **The one idea to carry through this lesson.** Adding up noisy signals makes them more reliable, because the signal adds in step while independent noise partly cancels.
+
+- How does a monkey decide when it has enough evidence?
+- How does attention help, and where might the brain hold the goal that guides it?
+- Does the monkey need the area whose neurons track its choice?
 
 ## The task and the puzzle
 
-The first film introduced the **random-dot motion task**, where a monkey reports the direction of moving dots with a **saccade** (a fast eye movement) to one of two choice targets whenever it is ready (the reaction-time version). **Coherence** is the percentage of dots moving together in one direction; the rest move randomly. At 51.2% coherence the motion is easy to see, and at 3.2% it is hard to see. At 0% there is no imposed direction: random fluctuations can favour either side on a given trial, but the expected signal is zero.
+In the reaction-time version of the **random-dot motion task**, a monkey reports the direction of motion whenever it is ready. It makes a **saccade** (a fast eye movement) to one of two targets. **Coherence** is the percentage of dots moving together in one direction; the rest move randomly. At 51.2% coherence the motion is easy to see, and at 3.2% it is hard to see. At 0% there is no imposed direction: random fluctuations can favor either side on a given trial, but the expected signal is zero.
 
 <LessonFigure src="/figures/attention-and-decisions/random-dot-task.webp" width={1200} height={800} alt="AI-generated illustration: a monkey faces a screen with a patch of moving dots between two choice targets and reports the direction with an eye movement to one target. An inset shows a few dots moving together to the right among others moving randomly." caption="Only some of the dots move together, and the monkey reports their direction with an eye movement to one of two choice targets." />
 
-The experiments quantify behaviour with two curves plotted against coherence:
+Researchers plot two curves against coherence. Reaction times are in milliseconds (ms). The standard error of the mean (SEM) measures uncertainty in the estimated mean reaction time.
 
 - **Accuracy** (the psychometric curve) rises with coherence, starting from chance at 0%.
 - **Reaction time** (the chronometric curve) falls with coherence, down to a mean of 350 ± 9 ms (SEM) for correct choices at 51.2% in one illustrated experiment by Roitman and Shadlen.
 
 A single decision mechanism has to produce both curves at once across the same coherence axis.
 
-> **The one idea to carry through this lesson.** Adding up noisy signals makes them more reliable, because the signal adds in step while independent noise partly cancels.
->
-> - Add n samples that each carry the same average push, with independent noise of the same size.
-> - The signal grows n-fold.
-> - The noise (its spread) grows only √n-fold, “root n”, the square root of n (see [powers](/math-toolkit/#powers)).
-> - So reliability, signal divided by noise, grows as n / √n = √n.
->
-> In the drift-to-bound model this lesson uses, a decision is this sum taken over time and stopped at a bound. It is a model of behaviour and of trial-averaged firing; it does not say where in the brain any adding happens, and that gap is the puzzle this lesson ends on.
+How much does each glimpse (sample) help?
+
+- Add n samples with the same average signal and independent noise of equal size.
+- The signal grows n-fold.
+- The noise (its standard deviation) grows only √n-fold, “root n” or the square root of n (see [powers](/math-toolkit/#powers)).
+- So reliability, here the signal-to-noise ratio, grows as n / √n = √n. Divide the mean signal by the noise spread to get this ratio.
+
+In this **drift-diffusion model** (also called drift-to-bound), evidence accumulates continuously with an average drift and random fluctuations until it reaches one of two decision levels, or bounds, one per choice. Noise increments over nonoverlapping intervals are independent and Gaussian. The model describes behavior and trial-averaged firing but leaves open where the brain adds up evidence.
 
 ### Why adding up helps
 
-The first film used a running tally of dot glimpses to show why independent jiggles partly cancel while a steady push piles up, and why four times the viewing time only doubles reliability. To see that √n arithmetic directly in numbers, take a made-up case. Suppose each independent sample carries an average signal of 1 unit plus random noise with a spread of 2 units, giving a starting reliability of 1 / 2 = 0.5. After 4 independent samples, the signal grows to 4 units while the noise spread grows to 2 × √4 = 4 units, doubling reliability to 1.0. After 16 samples, the signal is 16 units and the noise spread is 2 × √16 = 8 units, quadrupling reliability to 2.0.
+At a steady rate of independent samples, watching four times as long only doubles reliability. Take a made-up case. Suppose each independent sample carries an average signal of 1 unit plus random noise with a spread of 2 units, giving a starting reliability of 1 / 2 = 0.5. After 4 independent samples, the signal grows to 4 units while the noise spread grows to 2 × √4 = 4 units, doubling reliability to 1.0. After 16 samples, the signal is 16 units and the noise spread is 2 × √16 = 8 units, quadrupling reliability to 2.0.
 
 **Predict.** Using the √n rule, suppose you want a running total to become three times as reliable as a single glimpse. How many times longer must you watch? What if you want ten times the reliability?
 
@@ -434,19 +437,21 @@ Two limits keep the rule honest.
 - **Reliability means signal divided by noise, not percent correct.** Percent correct is a bounded, nonlinear function of reliability whose shape depends on the noise and the decision rule, so doubling reliability does not double percent correct. And there must be a signal to add: at 0% coherence waiting cannot help.
 - **The √n gain needs samples with independent noise.** Over neurons, that means only the part of each neuron's noise that is private to it. Over time, noise that still resembles the last moment's gives fewer effective independent samples than raw ones, so √t growth is an approximation that holds only under the conditions in Going deeper.
 
-The first film noted that waiting longer trades time for accuracy, so an accumulating brain needs a stopping rule. Compare two abstract stopping rules. A system that always stopped after a fixed clock time would answer equally fast at every coherence. Monkeys in the reaction-time task instead answer faster at strong motion and slower at weak motion. Stopping when the running total reaches a set level, rather than when a clock runs out, fits that pattern.
+Waiting can improve accuracy, but it costs time. When should sampling stop? A system that always stopped after a fixed clock time would answer equally fast at every coherence. Monkeys in the reaction-time task instead answer faster at strong motion and slower at weak motion. Stopping when the running total reaches a set level, rather than when a clock runs out, fits that pattern.
 
 ## Adding up evidence: a ramp to a bound
+
+If firing rate tracks accumulated evidence for one target, how should it change over time as motion toward the other target strengthens?
 
 <LessonFilm film={frontmatter.films[0]} />
 
 ### The evidence comes from MT
 
-The film above noted that momentary evidence comes from **MT**, the middle temporal area, a visual area specialized for motion whose neurons are tuned to direction (see [sensory coding](/lessons/sensory-coding/)). Two studies established that role. Newsome, Britten and Movshon (1989) found that most of the MT neurons they studied, on a task matched to the neurons' properties, discriminated motion about as well as, or better than, the monkey. That is a correlation. Salzman, Britten and Newsome (1990) then passed weak current pulses (**microstimulation**) into small MT clusters with a shared preferred direction and biased choices toward that direction. That causal test showed MT activity can sway the choice in this task.
+The middle temporal area (MT) specializes in motion. Its direction-tuned neurons supply evidence for the choice (see [sensory coding](/lessons/sensory-coding/)). Newsome, Britten and Movshon (1989) found that most of the MT neurons they studied, on a task matched to the neurons' properties, discriminated motion about as well as, or better than, the monkey. That is a correlation. Salzman, Britten and Newsome (1990) then passed weak current pulses (**microstimulation**) into small MT clusters with a shared preferred direction and biased choices toward that direction. That causal test showed MT activity can sway the choice in this task.
 
 ### A rule for when to stop
 
-The film above walked through the **drift-to-bound model** (also called bounded accumulation, or drift-diffusion). In it, a **bound** is the set level of the running total at which the model commits to a choice, and **drift** is the average slope set by evidence strength; noise adds trial-to-trial wobble that can push weak-motion trials to the wrong bound. The film stayed visual, whereas two lines compute reaction times from the noiseless average. The first says how long the climb takes: distance divided by speed.
+The drift-diffusion model describes evidence accumulation to a bound. In it, a **bound** is the set level of the running total at which the model commits to a choice, and **drift** is the average slope set by evidence strength; noise adds trial-to-trial wobble that can push weak-motion trials to the wrong bound. Two equations give reaction time without noise. The first says how long the climb takes: distance divided by speed.
 
 <EquationCard
   purpose="How long the noiseless running total takes to reach the bound."
@@ -484,25 +489,27 @@ No. The old reaction time is 200 + 400 + 70 = 670 ms. Doubling the drift halves 
 
 ### The record: LIP
 
-The film above walked through the trial-averaged **lateral intraparietal area (LIP)** recordings from the parietal lobe of rhesus monkeys (Roitman and Shadlen, 2002). The authors read the common final level as an apparent threshold. Here is what sits behind that plot. A **response field** is LIP's version of a receptive field: the place a target must be for the neuron to fire before a saccade to it. Roitman and Shadlen placed one of the two choice targets in the recorded neuron's response field and let the monkeys answer whenever they were ready; trials choosing the other target head toward the other bound, so they need not reach that upper level.
+Roitman and Shadlen (2002) recorded from the **lateral intraparietal area (LIP)** in the parietal cortex of rhesus monkeys. In vision, a neuron's receptive field is where a stimulus can change its firing. Here, an LIP neuron's **response field** is where a remembered target elicited sustained firing as the monkey prepared a saccade.
 
-Two cautions limit what those averages can prove about the mechanism. First, these are averages: whether single trials ramp or step is debated, because a smooth average is compatible with steps of varied timing on single trials, and population recordings are needed to settle it. Second, LIP firing also mixes in sensory and premotor signals and a rise that grows with elapsed time (an urgency signal), so a common level before the saccade need not mark a pure decision bound.
+The monkeys could answer at any time. One target lay in the recorded neuron's response field. On correct trials at nonzero coherence, average firing rose faster with stronger motion toward that target but reached about the same level just before the saccade. The authors read the common final level as an apparent threshold. For correct choices outside the field, average firing tended to fall faster with stronger motion toward the other target. Just before the saccade, it was also lower at stronger motion. In the model, those choices correspond to the other bound.
+
+Whether single trials ramp or step is debated because a smooth average is compatible with steps of varied timing on single trials. Settling that requires population recordings. LIP firing also mixes sensory and premotor signals with a rise over time (an urgency signal), so the common level need not mark a pure decision bound.
 
 ### Worked problem
 
-The numbers are invented for teaching, and one model LIP neuron stands for the accumulator. It fires at 30 spikes/s until 200 ms after motion starts, then climbs. The bound is 70 spikes/s, and the saccade follows 70 ms later. The drift is 400 (spikes/s) per second at 51.2% coherence, 100 at 12.8% and 25 at 3.2%: it scales with coherence.
+The numbers are invented for teaching, and one model LIP neuron represents the accumulated evidence. Its firing rate, in spikes per second, stays at 30 spikes/s until 200 ms after motion starts, then climbs. The bound is 70 spikes/s, and the saccade follows 70 ms later. The drift is 400 (spikes/s) per second at 51.2% coherence, 100 at 12.8% and 25 at 3.2%: it scales with coherence.
 
 *Step 1, without noise.* The distance to the bound is 70 − 30 = 40 spikes/s. The time to bound is 40 / 400 = 0.10 s at 51.2%, 40 / 100 = 0.40 s at 12.8% and 40 / 25 = 1.60 s at 3.2%. Adding the latency and motor delay gives reaction times of 200 + 100 + 70 = 370 ms, 200 + 400 + 70 = 670 ms and 200 + 1,600 + 70 = 1,870 ms. Units: (spikes/s) divided by (spikes/s per s) gives seconds.
 
-*Step 2, add the wobble.* Real reaction times do not stretch out like that. Add noise and a second bound for the other answer, the same 40 units below the start. A firing rate cannot go below zero, so from here read the total as a relative decision variable, not one neuron's rate. Choose the noise so that the model is 90% correct at 12.8%: Gaussian, the same size at every coherence (about 60 units per square-root second), with the same 270 ms of latency plus motor delay. The mean reaction times from this model, over both choices, become about 370, 590 and 700 ms. At 0% coherence the mean drift is zero, so only noise reaches a bound: times are long and variable, about 710 ms on average, and the choices fall to chance.
+*Step 2, add noise.* At weak motion, real reaction times rise less steeply. Add noise and a second bound for the other answer, the same 40 units below the start. A firing rate cannot go below zero, so from here read the total as a relative decision variable, not one neuron's rate. Keep the fixed delays at 270 ms. Set Gaussian noise to give 90% correct at 12.8% coherence, then use that same noise level (about 60 units per square-root second) throughout. The model now gives mean reaction times over both choices of about 370, 590 and 700 ms at 51.2%, 12.8% and 3.2%, respectively. At 0% coherence the mean drift is zero, so only noise reaches a bound: times are long and variable, about 710 ms on average, and the choices fall to chance.
 
-As the film above showed, noise between two bounds shortens mean reaction times at weak motion. In these numbers, drift alone at 3.2% coherence would take 1,600 ms (1,870 ms total), whereas noise drops the mean to 700 ms by pushing most trials to a bound sooner, some to the wrong one; at 51.2% coherence the mean stays at 370 ms because the strong drift does nearly all the work. Turn up the noise in the simulation below to watch this happen (its slider stops at 40, so it shows the effect, not these exact numbers).
+With two bounds, noise can shorten the wait at weak motion. In these numbers, drift alone at 3.2% coherence would take 1,600 ms (1,870 ms total), whereas noise drops the mean to 700 ms by pushing most trials to a bound sooner, some to the wrong one; at 51.2% coherence the mean stays at 370 ms because the strong drift does nearly all the work. Turn up the noise in the simulation below to watch this happen (its slider stops at 40, so it shows the effect, not these exact numbers).
 
 *Step 3, compare.* In one illustrated experiment, Roitman and Shadlen reported a mean of 350 ± 9 ms (SEM) for correct choices at 51.2%. The invented numbers were chosen to land near this, so the match is not a test of the model. The test is the shape: steeper ramps, shorter and less variable reaction times, and higher accuracy as motion strengthens, all from one rule.
 
 ### The speed–accuracy trade
 
-The film above showed how moving both bounds farther from the start trades speed for accuracy, with the biggest delay at weak motion. Put numbers on that trade using the worked problem's model: shifting both bounds 10 units farther from the start (the upper one from 70 to 80) adds about 25 ms at 51.2% coherence, 120 ms at 12.8% and 230 ms at 3.2%, while accuracy at 0% coherence stays at chance because there is no net motion to add.
+In the drift-diffusion model, moving both bounds farther out improves accuracy when there is net motion but costs the most time at weak motion. Put numbers on that trade using the worked problem's model: shifting both bounds 10 units farther from the start (the upper one from 70 to 80) adds about 25 ms at 51.2% coherence, 120 ms at 12.8% and 230 ms at 3.2%, while accuracy at 0% coherence stays at chance because there is no net motion to add.
 
 <DriftToBoundTrials />
 
@@ -510,9 +517,11 @@ How long to keep sampling also depends on what a choice is worth, which links to
 
 ## Attention: a stronger signal, less shared noise
 
-Return to the rule, now across neurons instead of across time. Each neuron is like one glimpse, so a downstream cell that adds up many neurons gains in the same way: their private noise partly cancels, their shared noise does not, and a stronger signal helps either way. Attention acts on both.
+Attention is selecting part of what is available for further processing. **Selective attention** gives some inputs priority over others, as when you [follow one voice in a crowd](/lessons/selective-and-divided-attention/). Shifting visual attention can be covert (eyes still) or overt (gaze shifts). Either shift can be top-down, guided by a goal, or bottom-up, drawn by a striking stimulus.
 
-**Attention** is selecting part of what is available for further processing. Keep it apart from **arousal**, the overall level of alertness, which shifts with [sleep and rhythms](/lessons/sleep-and-rhythms/). A **receptive field** is the region of space in which a stimulus changes a neuron's firing, as in [visual cortex](/lessons/visual-cortex/). **V4** is a mid-level visual area in the macaque.
+What does selective attention change in a group of neurons? Think of each neuron as one glimpse. When a downstream cell adds up similar signals, their private noise partly cancels, their shared noise does not, and a stronger signal helps either way. Attention can affect both signal and noise.
+
+Keep selective attention separate from arousal, the overall level of alertness, which shifts with [sleep and rhythms](/lessons/sleep-and-rhythms/). How can you measure selection in a single neuron? One test uses visual area V4, a mid-level part of macaque [visual cortex](/lessons/visual-cortex/).
 
 ### Attention biases a competition
 
@@ -535,17 +544,17 @@ Stimuli seem to compete for a neuron, and attention biases the competition towar
 
 Picture a **contrast-response curve**: a neuron's response on the vertical axis against stimulus contrast on the horizontal. It rises steeply at low and middle contrasts, then flattens near the top, where responses saturate.
 
-Reynolds, Pasternak and Desimone (2000) varied contrast and found that attention raised V4 responses more at low contrast than at high. On average, attention acted as if it multiplied the stimulus contrast by 1.51. An attended 10% contrast grating drove cells about as well as an unattended grating of 10 × 1.51 ≈ 15%. Draw the attended curve on a contrast axis with a log scale and it is the same curve slid to the left. So the same multiplication raises the response most where the curve rises steeply and hardly at all near saturation. This pattern is called **contrast gain**. **Response gain**, a separate pattern other studies have reported, scales the whole curve up instead; the turning-up-the-volume picture in the Like-I'm-five summary is closer to it. In terms of the rule, contrast gain is a stronger signal for the attended stimulus.
+Reynolds, Pasternak and Desimone (2000) varied contrast and found that attention raised V4 responses more at low contrast than at high. On average, attention acted as if it multiplied the stimulus contrast by 1.51. An attended 10% contrast grating drove cells about as well as an unattended grating of 10 × 1.51 ≈ 15%. Draw the attended curve on a contrast axis with a log scale and it is the same curve slid to the left. So the same multiplication raises the response most where the curve rises steeply and hardly at all near saturation. This pattern is called **contrast gain**. **Response gain** scales the whole curve up, like turning up the volume. Other studies have reported this pattern. In terms of the rule, contrast gain is a stronger signal for the attended stimulus.
 
 ### Attention lowers shared noise
 
-Attention also changes how neurons vary together. Show the same stimulus many times and count two neurons' spikes on each repeat. Plot one count against the other, one dot per repeat. If the two tend to fire more on the same repeats, the cloud of dots tilts; if not, it has no tilt. **Noise correlation** is the correlation of two neurons' spike counts across repeats of the same stimulus:
+Show the same stimulus repeatedly and plot two neurons' spike counts against each other, one dot per repeat. The cloud tilts upward if both counts tend to rise together, downward if one tends to fall as the other rises. With zero correlation there is no linear trend. **Noise correlation** is the correlation of two neurons' spike counts across repeats of the same stimulus:
 
 > **ρ = Cov(n1, n2) / √(Var(n1) × Var(n2))**
 
-Read it as: ρ (“rho”) is how much the two counts move together (their covariance, Cov), scaled by the two counts' own variability (the square root of the product of their variances, Var), so that it runs from −1 to +1. Here n1 and n2 are the two neurons' spike counts; this n is a count, not the number of samples from the one idea above.
+Here n1 and n2 are spike counts, distinct from the sample count n. Covariance (Cov) measures how the counts vary together. Divide it by the square root of the product of their individual variances (Var) to get ρ (“rho”), which ranges from −1 to +1.
 
-How much does that shared noise matter when a downstream cell averages many neurons? The guiding rule gives the answer:
+How much noise survives averaging? Assume N similarly tuned neurons with equal noise variance and the same correlation for each pair.
 
 <EquationCard
   purpose="How noisy the average of many similar neurons is, once their noise is partly shared."
@@ -580,15 +589,15 @@ With ρ = 0.065, the variance of the average is σ² × (1 + 99 × 0.065) / 100 
 
 </details>
 
-Kanashiro and colleagues (2017) reanalyzed V4 recordings from two monkeys detecting orientation changes. Mean noise correlation was 0.065 unattended and 0.045 attended. As an illustration, in an idealized pool of 100 identical, similarly tuned neurons, that drop would cut the pooled noise by about 14%, even though each neuron's own variability rose slightly. That is a calculation from the averages, not a measured pool. So for a readout that adds up similarly tuned neurons, less shared noise makes the pool more reliable. For other readouts, whether a correlation hurts depends on how it lines up with the neurons' tuning; some correlations are harmless, or even helpful, for an optimal decoder.
+Kanashiro and colleagues (2017) reanalyzed V4 recordings from two monkeys detecting orientation changes. Mean noise correlation fell from 0.065 unattended to 0.045 attended, even as mean single-neuron variance rose 1.61%. Less shared noise helps a readout that adds up similarly tuned neurons. For other readouts the effect depends on how correlations align with tuning. Some correlations are harmless or even helpful for an optimal decoder.
 
-Where does the bias come from? Attention also depends on parietal and frontal cortex, as damage in humans shows. After damage there, a patient may fail to notice or respond to things on the side of space opposite the lesion (contralesional **hemispatial neglect**). Neglect is commoner and more severe after right-hemisphere damage.
+How do we know that parietal and frontal cortex also contribute to attention? **Hemispatial neglect** is reduced attention to one side of space beyond what primary sensory or motor loss explains. After damage to these areas, people with hemispatial neglect may miss or fail to respond to events on the side opposite the lesion (contralesional). Neglect is commoner and more severe after right-hemisphere damage. With a right-sided lesion, contralesional hemispatial neglect affects the left side of space.
 
 ## Holding the goal: prefrontal cortex
 
-Attention needs a target, and a decision needs to know which evidence counts. One answer to what sets them points to the front of the brain.
+What sets the goal that tells you which evidence to count?
 
-**Executive control** is the ability to organize thought and action according to internal goals rather than whatever the senses offer next. **Working memory**, holding information that is no longer in front of you so that you can use it, is one of its tools. Both are tied to the **prefrontal cortex**, the front part of the frontal lobe, which never works alone. Working memory is different from the long-term stores in [memory systems](/lessons/memory-systems/).
+**Executive control** is the ability to organize thought and action according to internal goals rather than whatever the senses offer next. Working memory, holding information that is no longer in front of you so that you can use it, is one of its tools. Executive control and working memory both involve the prefrontal cortex, the front of the frontal lobe, working with other areas. Working memory is different from the long-term stores in [memory systems](/lessons/memory-systems/).
 
 ### Holding a place in mind
 
@@ -600,36 +609,40 @@ The recordings came from around the **principal sulcus**, a groove in the latera
 
 ### Holding a rule
 
-Prefrontal neurons also code what to do. Wallis, Anderson and Miller (2001) trained monkeys to judge two pictures under one of two rules, respond if they match or respond if they differ. The most common activity in their prefrontal sample reflected the rule in force, and the monkeys applied the rules to pictures they had never seen. The new pictures matter: a cell that signals the rule for a novel picture cannot be signalling a memorized picture-response pairing.
+Prefrontal neurons also code what to do. Wallis, Anderson and Miller (2001) trained monkeys to judge two pictures under one of two rules, respond if they match or respond if they differ. The most common activity in their prefrontal sample reflected the rule in force, and the monkeys applied the rules to pictures they had never seen. The new pictures matter: a cell that signals the rule for a novel picture cannot be signaling a memorized picture-response pairing.
 
 ### A theory that ties these together
 
-Miller and Cohen (2001) proposed that prefrontal cortex maintains representations of goals, and these bias processing in other structures toward what the goal needs. Think of a coach on the sideline who holds the plan. The players do the running, but the coach's call tips which play the team runs. In this lesson's terms, the goal says which signal to count. That is not a claim that prefrontal cortex does the adding. It is a proposal, and the prefrontal cortex is one partner among several.
+Miller and Cohen (2001) proposed that prefrontal cortex maintains representations of goals, and these bias processing in other structures toward what the goal needs. Think of a coach calling a play from the sideline. The players do the running. In this account of executive control, a goal guides which signal to count. The theory leaves open where the evidence adds up, with prefrontal cortex one partner among several.
 
 ## When the best correlate is not necessary
 
+How would you measure target preference and saccade accuracy separately before and after silencing LIP?
+
 <LessonFilm film={frontmatter.films[1]} />
 
-The film above contrasted MT and LIP in the reversible-inactivation experiment by Katz, Yates, Pillow and Huk (2016), using **muscimol** (a drug that activates inhibitory GABA-A receptors; see [synaptic transmission](/lessons/synaptic-transmission/)) to quiet nearby neurons. Silencing MT impaired motion discrimination, whereas silencing LIP spared it even though, in a free-choice task with no right answer, the same inactivation shifted target selection and saccade landing accuracy. Notice the two distinct causal questions behind these experiments. Microstimulation tests whether changing an area's activity can sway a choice; reversible inactivation tests whether the choice requires that area under those conditions. Because MT passed both tests, MT activity both influences and is needed for this discrimination, whereas Katz and colleagues' null result argues against LIP being the sole, uncompensated accumulator in the tasks tested.
+Katz, Yates, Pillow and Huk (2016) reversibly inactivated MT or LIP in rhesus monkeys, using **muscimol** (a drug that activates inhibitory GABA-A receptors; see [synaptic transmission](/lessons/synaptic-transmission/)) to quiet nearby neurons. Silencing MT impaired motion discrimination, whereas silencing LIP spared it even though, in a free-choice task with no right answer, the same inactivation shifted target selection and saccade landing accuracy. Compare how often the monkey chose each target and how far each saccade landed from the chosen target.
+
+Notice the two distinct causal questions behind these experiments. Microstimulation tests whether changing an area's activity can sway a choice; reversible inactivation tests whether the choice requires that area under those conditions. Because MT passed both tests, MT activity both influences and is needed for this discrimination, whereas Katz and colleagues' null result argues against LIP being the sole, uncompensated accumulator in the tasks tested.
 
 **Predict.** In a made-up experiment on another candidate choice area, researchers inject muscimol and measure no drop in motion discrimination, and also no change in free-choice target selection or saccade landing accuracy. What can they conclude about whether that area is needed for the decision?
 
 <details>
 <summary>Check your prediction</summary>
 
-Nothing yet. Without a measurable shift on a control behaviour such as free choice or saccade landing accuracy, you cannot tell whether muscimol actually silenced the targeted neurons or simply missed or used too small a dose. A null inactivation result is readable only when a positive control shows the drug acted, and even then it cannot rule out compensation by other areas.
+Nothing yet. Without a measurable shift on a control behavior such as free choice or saccade landing accuracy, you cannot tell whether muscimol actually silenced the targeted neurons or simply missed or used too small a dose. A null inactivation result is readable only when a positive control shows the drug acted, and even then it cannot rule out compensation by other areas.
 
 </details>
 
 <LessonFigure src="/figures/attention-and-decisions/mt-lip-silencing.webp" width={1200} height={800} alt="AI-generated illustration: a side view of a macaque brain with MT and LIP marked and an injection needle at each. Insets show that silencing MT impaired motion choices, while silencing LIP left discrimination with no measurable loss even though free choices shifted, showing the drug had acted." caption="Silencing MT impaired motion choices, but silencing LIP, whose activity ramps with the choice, left discrimination with no measurable loss even though free choices shifted to show the drug had acted (Katz and colleagues); other studies disagree." />
 
-**What other studies found.** The film noted that other parietal studies found deficits; three lines of work show why the debate persists.
+**What other studies found.** What did researchers change, where was the stimulus, and when did they measure the effect?
 
 - Microstimulation of LIP has biased choices (Hanks, Ditterich and Shadlen, 2006), showing that changing LIP activity can influence decisions even though silencing LIP caused no measurable deficit in Katz and colleagues' tasks.
 - Zhou and Freedman (2019) found that parietal inactivation impaired motion and category decisions, most when the visual stimuli, rather than the response targets, sat in the inactivated field.
-- Jeurissen and colleagues (2022) reported the fading biases mentioned in the film: LIP inactivation biased decisions, but the biases faded while the area was still silenced, pointing to compensation by other areas.
+- Jeurissen and colleagues (2022) found that LIP inactivation biased decisions, but the biases faded while the area was still silenced, pointing to compensation by other areas.
 
-Back to the opening question. The drift-to-bound model survives: if a decision is built by adding up evidence, the adding is done somewhere, perhaps in several places at once. What the experiments show is that a neuron displaying the running total is not thereby the place the total is needed. Which areas a decision needs, and whether that changes with training and task, is an open question.
+The drift-diffusion model leaves open whether one area or several accumulate evidence. What the experiments show is that a neuron displaying the running total is not thereby the place the total is needed. Which areas a decision needs, and whether that changes with training and task, is an open question.
 
 ### Design problem
 
@@ -656,7 +669,9 @@ The exact √n rule applies to independent samples with the same expected signal
 
 ### The Kanashiro figures
 
-In Kanashiro and colleagues' reanalysis, mean covariance fell 34.0% while mean single-neuron variance rose 1.61%. Dividing one by the other does not reproduce the mean correlations (0.065 × 0.66 / 1.016 ≈ 0.042, not 0.045), presumably because the paper averaged pair by pair, so do not try to recompute one from the other. The 14% illustration in the main text comes out the same to the nearest percent with or without the small rise in variance (13.7% with it, 14.3% without). Their circuit model predicts that attention acts mainly on inhibitory neurons, a prediction still to be tested.
+Mean noise correlation fell from 0.065 to 0.045. As an illustration, in an idealized pool of 100 identical, similarly tuned neurons, that drop would cut the pooled noise by about 14%. This pool is calculated from averages, not measured.
+
+In Kanashiro and colleagues' reanalysis, mean covariance fell 34.0% while mean single-neuron variance rose 1.61%. Dividing one by the other does not reproduce the mean correlations (0.065 × 0.66 / 1.016 ≈ 0.042, not 0.045), presumably because the paper averaged pair by pair, so do not try to recompute one from the other. The 14% drop in pooled noise comes out the same to the nearest percent with or without the small rise in variance (13.7% with it, 14.3% without). Their circuit model predicts that attention acts mainly on inhibitory neurons, a prediction still to be tested.
 
 ### Holding a goal: thalamus and prefrontal cortex in mice
 
@@ -664,4 +679,4 @@ In mice running a delayed non-match-to-sample task in a T-maze, Bolkan and colle
 
 ### Memories that go quiet
 
-In humans, Rose and colleagues (2016) cued people to set one remembered item aside. That item's category could no longer be decoded from the EEG, but a single TMS pulse briefly made it decodable again, and only while it might still be needed. The authors suggest that short-term synaptic changes could hold such latent items. The synapses were not measured, and because decoding was at the category level, reinstated category context is an alternative to reactivation of the item itself.
+Rose and colleagues (2016) combined electroencephalography (EEG) with transcranial magnetic stimulation (TMS) in humans. They cued people to set one remembered item aside. That item's category could no longer be decoded from the EEG, but a single TMS pulse briefly made it decodable again, and only while it might still be needed. The authors suggest that short-term synaptic changes could hold such latent items. The synapses were not measured, and because decoding was at the category level, reinstated category context is an alternative to reactivation of the item itself.

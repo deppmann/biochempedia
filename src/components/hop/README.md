@@ -75,12 +75,18 @@ Load `src/styles/hop.css` on any page that draws a ladder (the Astro components 
   `compactLine()` or `taughtAt()` in `src/lib/hop-words.mjs`.
 - The markup is written as it is drawn, deepest rung first, so the eye, the Tab key and a screen
   reader move the same way. The list's label says the order.
-- Not live yet (`RELABEL_NOT_SIMPLER = false` in `src/lib/hop-words.mjs`, waiting on Chris): a
-  lesson's own short version would be offered under "Simpler" only when it reads at least two
-  grades easier than the lesson (`simplerCheck()` in `src/lib/readability.ts`); otherwise the line
-  would say "Short version: read the high school version here." Today every short version is still
-  offered under "Simpler". `node scripts/list-not-simpler.mjs` lists the lessons that fail the rule
-  (`production/short-versions-not-simpler.json`).
+- Short versions pass three gates (`src/lib/short-gates.mjs`; the old two-grade reading rule is gone):
+  1. Catalog screen: a short version that names a course or a lesson title, or uses a catalog phrase
+     ("Building on", "this lesson", "goes on to"), is not offered anywhere (this line, the ladder, the
+     lightbox, the study helpers) and goes on the rewrite queue.
+  2. Relative test: the version one level down is offered under "Simpler" only if it reads at a grade the
+     rung can manage (cap per level, and at most 3 grades above the lesson) and its term load is light (at
+     most 1.6 syllables a word, at most 3 bold terms the lower rungs lack per 100 words; thresholds fitted to
+     `scripts/fixtures/short-gate-checkset.json`); otherwise the line says
+     "Short summary: read the high school version here." Versions that go up are never called simpler.
+  3. Rewrite queue: `node scripts/list-short-rewrites.mjs` lists every hidden or "summary" version, in the order
+     Psychology, Introductory Psychology, the graduate courses, then the rest (`--write` saves
+     `production/short-versions-rewrite.json`; `--course <slug>` narrows it). An entry leaves the queue when it passes.
 - The words are "Simpler" and "Deeper". Never "easier", "harder", "level up", or a step number.
 - A level with no lesson is one short line with broken rails. Do not stretch it.
 

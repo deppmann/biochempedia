@@ -1,0 +1,630 @@
+{
+ "slug": "quantitative-genetics",
+ "title": "Quantitative Genetics: Heritability and Selection",
+ "generated": {
+  "date": "2026-12-21",
+  "pipeline": "extract → Gemini Helium high draft → Codex accuracy gate and fix (medium effort) → repo validator",
+  "models": {
+   "draft": "gemini-helium-high",
+   "gate": "gpt-6.2-sol",
+   "fix": "gpt-6.2-sol"
+  }
+ },
+ "lessonHash": "683739e6369e",
+ "sectionHashes": {
+  "From discrete alleles to continuous variation": "e42f460126ab",
+  "Partitioning trait variance and heritability": "208af7478137",
+  "Resemblance and the response to selection": "58c20af24614",
+  "Finding the regions: marker crosses and QTL mapping": "29af237e1957",
+  "Design problem": "5a4b70648e20",
+  "Full variance partition and broad-sense heritability": "63d61ac1bb98",
+  "Why complete dominance still produces additive variance": "20ce35647e0b",
+  "Single-parent regression, Falconer's twin derivation, and Polderman et al. (2015)": "b27d1ea6e8c9",
+  "Genotype-environment interaction and covariance": "67629fb0b3e1",
+  "The Illinois Long-Term Selection Experiment across a century": "4109737fc561",
+  "Historical notes and QTL resolution": "844e9d52d2e5"
+ },
+ "cards": [
+  {
+   "id": "quantitative-genetics-c01",
+   "type": "cloze",
+   "level": 1,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "A trait measured numerically along a scale, such as plant height, grain weight, or seed number, is a {{c1::quantitative trait}}.",
+   "back": "",
+   "quote": "A trait measured numerically, such as plant height, grain weight, or number of seeds, is a quantitative trait.",
+   "section": "From discrete alleles to continuous variation"
+  },
+  {
+   "id": "quantitative-genetics-c02",
+   "type": "cloze",
+   "level": 1,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "When two or more genes influence a single trait, the inheritance pattern is called {{c1::polygenic inheritance}}.",
+   "back": "Effects may differ in size or interact, and the trait can be continuous or categorical.",
+   "quote": "When two or more genes influence one trait, the pattern is polygenic inheritance.",
+   "section": "From discrete alleles to continuous variation"
+  },
+  {
+   "id": "quantitative-genetics-c03",
+   "type": "qa",
+   "level": 2,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "How can polygenic inheritance and environmental differences produce continuous variation in traits such as human height?",
+   "back": "Multiple loci combine alleles into many genetic classes, and environmental differences (nutrition, sleep, health) nudge identical genotypes to blur the steps between classes into a smooth spectrum.",
+   "quote": "Everyday differences in nutrition, sleep, and health nudge people with the same genes slightly taller or shorter, blurring the small steps between genetic combinations into a smooth spectrum.",
+   "section": "From discrete alleles to continuous variation"
+  },
+  {
+   "id": "quantitative-genetics-c04",
+   "type": "experiment",
+   "level": 2,
+   "goals": [
+    "course"
+   ],
+   "front": "In Herman Nilsson-Ehle's 1909 cross between red-grained and white-grained Swedish wheat, F1 grains were lighter red, F2 grains were all red, and some F3 families produced white grains. What genetic model did this support?",
+   "back": "A three-gene (polygenic) explanation for grain color.",
+   "quote": "The F1 grains were lighter red, the F2 grains were all red, and some F3 families produced white grains, supporting a three-gene explanation.",
+   "section": "From discrete alleles to continuous variation"
+  },
+  {
+   "id": "quantitative-genetics-c05",
+   "type": "predict",
+   "level": 3,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "In a three-locus additive flower-length teaching model (4 cm baseline; each plus allele adds 2 cm; independently assorting loci; no dominance or environment), AaBbCc × AaBbCc is crossed. How many distinct flower lengths appear, and what is the range?",
+   "back": "7 distinct lengths ranging from 4 cm to 16 cm. Offspring inherit 0 to 6 plus alleles, adding 0 to 12 cm above the 4 cm baseline.",
+   "quote": "A teaching cross tracks flower length from a 4 cm baseline across three independently assorting loci (AaBbCc × AaBbCc).",
+   "section": "From discrete alleles to continuous variation"
+  },
+  {
+   "id": "quantitative-genetics-c06",
+   "type": "calc",
+   "level": 3,
+   "goals": [
+    "course",
+    "mcat"
+   ],
+   "front": "In the equal-effect additive cross AaBbCc × AaBbCc (three independently assorting loci, no dominance or environment), what fraction of offspring fall into the middle class with exactly 3 plus alleles?",
+   "back": "20/64 (5/16, about 31%). Each offspring inherits 6 alleles independently with P(plus) = 1/2, so P(k = 3) = C(6, 3) / 2^6 = 20 / 64.",
+   "why": "C(6, 3) = 6! / (3! × 3!) = 20 ways to place 3 plus alleles across 6 slots.",
+   "quote": "Using the binomial distribution, P(k) = C(6, k) / 64, where C(6, k) counts ways to choose k of the six slots and 64 = 2^6.",
+   "section": "From discrete alleles to continuous variation"
+  },
+  {
+   "id": "quantitative-genetics-c07",
+   "type": "calc",
+   "level": 4,
+   "goals": [
+    "course",
+    "mcat"
+   ],
+   "front": "Extrapolate the equal-effect additive teaching model to four independently assorting loci (AaBbCcDd × AaBbCcDd) with no dominance or environment. What fraction of offspring carry all 8 plus alleles, and how many distinct classes appear?",
+   "back": "1/256 (about 0.39%) and 9 distinct classes. Applying the binomial rule P(k) = C(2n, k) / 2^(2n) with n = 4 loci (8 independent alleles) gives 2^8 = 256, C(8, 8) / 256 = 1/256, and 0 to 8 plus alleles.",
+   "why": "Adding one locus quadruples the number of equally likely allele-slot outcomes (64 to 256), reducing the probability of each extreme class.",
+   "quote": "In real traits, many loci, unequal effects, and environment blur steps into smooth curves.",
+   "section": "From discrete alleles to continuous variation"
+  },
+  {
+   "id": "quantitative-genetics-c08",
+   "type": "cloze",
+   "level": 1,
+   "goals": [
+    "course",
+    "mcat"
+   ],
+   "front": "For a population's numerical trait measurements, {{c1::variance}} is the average squared deviation from the mean.",
+   "back": "Squaring avoids cancellation between positive and negative deviations.",
+   "quote": "Spread starts with the mean (average) and variance (average squared deviation from the mean).",
+   "section": "Partitioning trait variance and heritability"
+  },
+  {
+   "id": "quantitative-genetics-c09",
+   "type": "calc",
+   "level": 3,
+   "goals": [
+    "course",
+    "mcat"
+   ],
+   "front": "In the equal-effect additive flower-length model (4 cm baseline, +2 cm per plus allele, no environment), four plants carry 0, 1, 3, and 4 plus alleles (lengths 4, 6, 10, and 12 cm). What is the additive variance (VA)?",
+   "back": "10 cm^2. Mean = (4 + 6 + 10 + 12) / 4 = 8 cm; deviations are −4, −2, +2, +4 cm; squared deviations are 16, 4, 4, 16 cm^2; VA = 40 / 4 = 10 cm^2.",
+   "quote": "That variance of summed average allele effects is additive variance (VA), the part that predicts offspring averages directly.",
+   "section": "Partitioning trait variance and heritability"
+  },
+  {
+   "id": "quantitative-genetics-c10",
+   "type": "cloze",
+   "level": 1,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "In one population and environment (with uncorrelated components and negligible G × E interaction), narrow-sense heritability is {{c1::h^2 = VA / VP}}.",
+   "back": "The 2 is part of the symbol name, not an exponent to undo with a square root.",
+   "quote": "In one population and environment, narrow-sense heritability (h^2) divides VA by VP. The 2 is part of the name, not an exponent to undo with a square root.",
+   "section": "Partitioning trait variance and heritability"
+  },
+  {
+   "id": "quantitative-genetics-c11",
+   "type": "qa",
+   "level": 2,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "Why does narrow-sense heritability (h^2) put only additive variance (VA) in the numerator rather than all genetic variance?",
+   "back": "VA measures summed average allele effects that predict offspring averages directly. Alleles behind dominance and gene interactions are inherited, but their specific combinations do not predict offspring values as simply.",
+   "quote": "Alleles behind dominance and gene interactions are still inherited, yet their combinations do not predict offspring values as simply.",
+   "section": "Partitioning trait variance and heritability"
+  },
+  {
+   "id": "quantitative-genetics-c12",
+   "type": "cloze",
+   "level": 1,
+   "goals": [
+    "course",
+    "mcat"
+   ],
+   "front": "In the simple variance-partitioning model when VP > 0, narrow-sense heritability is bounded by {{c1::0 <= h^2 <= 1}}.",
+   "back": "Noise can push real empirical estimates outside this range.",
+   "quote": "0 <= h^2 <= 1 in this model; noise can push real estimates outside.",
+   "section": "Partitioning trait variance and heritability"
+  },
+  {
+   "id": "quantitative-genetics-c13",
+   "type": "predict",
+   "level": 3,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "In the simple variance-partitioning model, a greenhouse flower population has VA = 40 cm^2, other genetic variance = 10 cm^2, and environmental variance = 50 cm^2. More uniform watering lowers environmental variance to 20 cm^2 while genetic variances stay fixed. What happens to h^2, and what is its new value?",
+   "back": "It rises from 0.40 to about 0.57. Fixed VA (40 cm^2) is divided by a smaller phenotypic variance: VP falls from 100 to 70 cm^2, so h^2 = 40 / 70 ≈ 0.57.",
+   "quote": "With positive fixed genetic variance, changing environmental variance shifts h^2.",
+   "section": "Partitioning trait variance and heritability"
+  },
+  {
+   "id": "quantitative-genetics-c14",
+   "type": "qa",
+   "level": 2,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "If a trait has narrow-sense heritability h^2 = 0.40 in a population, why is it incorrect to say 40% of one person's trait comes from DNA?",
+   "back": "Heritability is a ratio of variances across a population in one environment, never a percentage breakdown of causes within a single individual.",
+   "quote": "Never one person: h^2 = 0.40 never means 40% of one person's trait comes from DNA.",
+   "section": "Partitioning trait variance and heritability"
+  },
+  {
+   "id": "quantitative-genetics-c15",
+   "type": "qa",
+   "level": 2,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "If adult height is highly heritable in a population, why can improved childhood conditions still raise the population's average height?",
+   "back": "Heritability is not fixed and applies to variation within one environment; changing the environment can shift the trait mean even when within-environment differences track genetics strongly.",
+   "quote": "Not fixed: Height is often highly heritable, yet improved childhood conditions can raise average height.",
+   "section": "Partitioning trait variance and heritability"
+  },
+  {
+   "id": "quantitative-genetics-c16",
+   "type": "experiment",
+   "level": 4,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "In Richard Lewontin's 1970 thought experiment, one varied seed sack is split randomly into two trays with matching genetic distributions and uniform conditions within each: rich nutrients in one, poor nutrients in the other. What explains the mean gap between trays, and what does this show about heritability?",
+   "back": "The gap is purely environmental, showing that heritability within one group says nothing about what causes a mean difference between groups. This rests on the rule that variance-partitioning estimates apply to one population in one environment.",
+   "quote": "The mean gap is environmental; heritability within one tray says nothing about why the two trays differ.",
+   "section": "Partitioning trait variance and heritability"
+  },
+  {
+   "id": "quantitative-genetics-c17",
+   "type": "cloze",
+   "level": 1,
+   "goals": [
+    "lesson",
+    "course"
+   ],
+   "front": "Under simple quantitative-genetics assumptions, the slope of offspring values plotted against {{c1::mid-parent}} values (the mean of both parents) approximates narrow-sense heritability (h^2).",
+   "back": "",
+   "quote": "Start with the mid-parent value, the mean of both parents. Plot offspring values against mid-parent values and fit a line.",
+   "section": "Resemblance and the response to selection"
+  },
+  {
+   "id": "quantitative-genetics-c18",
+   "type": "qa",
+   "level": 2,
+   "goals": [
+    "course"
+   ],
+   "front": "What assumptions must hold for the offspring-on-mid-parent regression slope to approximate narrow-sense heritability (h^2)?",
+   "back": "An approximately linear relationship, random mating among selected parents, comparable environments across generations, and negligible shared parental environmental effects and epistatic covariance.",
+   "quote": "Its slope approximates h^2 when the relationship is approximately linear, selected parents mate randomly, environments are comparable across generations, and shared parental environmental effects and epistatic covariance",
+   "section": "Resemblance and the response to selection"
+  },
+  {
+   "id": "quantitative-genetics-c19",
+   "type": "cloze",
+   "level": 1,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "The selection differential (S) equals the selected-parent mean minus the {{c1::starting population mean}}.",
+   "back": "The response to selection (R) equals the offspring mean minus that same starting mean.",
+   "quote": "The selection differential (S) is selected-parent mean minus starting population mean.",
+   "section": "Resemblance and the response to selection"
+  },
+  {
+   "id": "quantitative-genetics-c20",
+   "type": "calc",
+   "level": 3,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "A crop population has starting mean μ = 100 g and h^2 = 0.40. Under the simple breeder's-equation assumptions, a breeder selects smaller parents averaging 85 g. What are S, R, and the predicted offspring mean?",
+   "back": "S = 85 − 100 = −15 g; R = 0.40 × (−15 g) = −6 g; predicted offspring mean = 100 − 6 = 94 g.",
+   "quote": "Under these assumptions, when h^2 is below 1, the offspring average is less extreme.",
+   "section": "Resemblance and the response to selection"
+  },
+  {
+   "id": "quantitative-genetics-c21",
+   "type": "calc",
+   "level": 3,
+   "goals": [
+    "course",
+    "mcat"
+   ],
+   "front": "In a single-generation seed-weight selection trial with comparable environments and equal parental contribution, the starting mean is 50.0 g, selected parents average 62.0 g, and their offspring average 53.6 g. What is the realized heritability?",
+   "back": "0.30. S = 62.0 − 50.0 = +12.0 g; R = 53.6 − 50.0 = +3.6 g; realized h^2 = R / S = 3.6 / 12.0 = 0.30.",
+   "quote": "Trials estimate realized heritability empirically as R / S, or as the slope of total response against cumulative S (the running sum of selection differentials across generations).",
+   "section": "Resemblance and the response to selection"
+  },
+  {
+   "id": "quantitative-genetics-c22",
+   "type": "qa",
+   "level": 2,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "When h^2 < 1 under the simple breeder's-equation assumptions, why is the offspring mean less extreme than the extreme selected parents' mean (as in the 1886 family height study)?",
+   "back": "Parents transmit alleles, whereas favorable environmental deviations and particular allele combinations need not recur in their offspring.",
+   "quote": "Parents transmit alleles, while favorable environmental deviations and particular combinations of alleles need not recur in their offspring.",
+   "section": "Resemblance and the response to selection"
+  },
+  {
+   "id": "quantitative-genetics-c23",
+   "type": "qa",
+   "level": 2,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "Under Falconer's assumptions (equal environments, additivity, random mating, no G × E interaction or covariance, and independent errors), why does doubling the gap between monozygotic (MZ) and dizygotic (DZ) twin trait correlations estimate h^2?",
+   "back": "In the model, MZ additive genetic values correlate at 1 and DZ values at 0.5 under random mating; with equal shared environments, subtracting cancels shared environment and leaves h^2 / 2.",
+   "quote": "twin studies compare identical (monozygotic) twins, whose additive genetic values correlate perfectly in the model, with fraternal (dizygotic) twins, whose additive genetic values correlate by one-half under random mating",
+   "section": "Resemblance and the response to selection"
+  },
+  {
+   "id": "quantitative-genetics-c24",
+   "type": "cloze",
+   "level": 1,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "A {{c1::quantitative trait locus (QTL)}} is a chromosomal region whose genetic variation is statistically associated with a measured quantitative trait.",
+   "back": "",
+   "quote": "A quantitative trait locus (QTL) is a chromosomal region whose genetic variation is statistically associated with a measured quantitative trait.",
+   "section": "Finding the regions: marker crosses and QTL mapping"
+  },
+  {
+   "id": "quantitative-genetics-c25",
+   "type": "qa",
+   "level": 2,
+   "goals": [
+    "lesson",
+    "course"
+   ],
+   "front": "In a coupling-phase backcross (M Q / m q × m q / m q) with matched environments and survival and no confounding background loci, why does recombination between marker M and causal locus Q shrink the mean trait difference between Mm and mm offspring?",
+   "back": "Recombination creates new allele combinations that mix the marker classes: a fraction RF of Mm offspring inherit qq instead of Qq, and a fraction RF of mm offspring inherit Qq instead of qq.",
+   "quote": "Recombination between the loci produces gametes with new allele combinations, mixing the marker classes.",
+   "section": "Finding the regions: marker crosses and QTL mapping"
+  },
+  {
+   "id": "quantitative-genetics-c26",
+   "type": "calc",
+   "level": 3,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "In a coupling-phase backcross (M Q / m q × m q / m q) with matched environments and survival, Qq averages 120 g and qq averages 100 g (no background confounding). If the recombination frequency (RF) between M and Q is 0.15, what are the expected Mm and mm means and their gap?",
+   "back": "Mm = 117.0 g, mm = 103.0 g, gap = 14.0 g. Mm = 0.85(120) + 0.15(100) = 117.0 g; mm = 0.15(120) + 0.85(100) = 103.0 g; gap = (1 − 2 × 0.15) × 20 g = 14.0 g.",
+   "quote": "Because fraction RF of Mm carry qq and fraction RF of mm carry Qq, recombination shrinks the expected gap to 1 − 2 × RF times the contrast",
+   "section": "Finding the regions: marker crosses and QTL mapping"
+  },
+  {
+   "id": "quantitative-genetics-c27",
+   "type": "predict",
+   "level": 3,
+   "goals": [
+    "course"
+   ],
+   "front": "In a coupling-phase backcross (M Q / m q × m q / m q) where Qq exceeds qq by 10 g, assume matched environments and survival and no confounding background loci. Marker M2 assorts independently from Q (RF = 0.50). What expected mean gap separates Mm from mm offspring, and why?",
+   "back": "0.0 g. At RF = 0.50, both Mm and mm offspring carry Qq half the time and qq half the time, so both classes have the same expected mean and (1 − 2 × 0.50) × 10 g = 0.0 g.",
+   "quote": "For M2, both classes give 0.50(110) + 0.50(100) = 105.0 g, gap 0.0 g.",
+   "section": "Finding the regions: marker crosses and QTL mapping"
+  },
+  {
+   "id": "quantitative-genetics-c28",
+   "type": "predict",
+   "level": 3,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "In a backcross under matched conditions, marker M1 shows a reproducible, statistically supported 8.0 g mean gap between Mm and mm offspring. Does this prove M1 itself causes the weight difference?",
+   "back": "No. M1 may only be linked to a nearby causal locus; a backcross QTL test maps a chromosomal region, not one causal gene.",
+   "quote": "No. M1 may only be linked to a nearby causal locus; a backcross maps a region, not one gene.",
+   "section": "Finding the regions: marker crosses and QTL mapping"
+  },
+  {
+   "id": "quantitative-genetics-c29",
+   "type": "experiment",
+   "level": 4,
+   "goals": [
+    "course"
+   ],
+   "front": "In a one-generation seed-mass selection trial, how should a breeder separate a true genetic response from a weather shift between the parent and offspring generations?",
+   "back": "Propagate an unselected control sample from the same starting population in parallel, grow both offspring groups in matched randomized plots, and measure R = μ_offspring − μ_control. This rests on holding environments comparable across generations when interpreting realized h^2 = R / S.",
+   "quote": "Propagate an unselected sample from the same starting population in parallel, then grow the selected and unselected offspring in matched randomized plots.",
+   "section": "Design problem"
+  },
+  {
+   "id": "quantitative-genetics-c30",
+   "type": "calc",
+   "level": 4,
+   "goals": [
+    "course"
+   ],
+   "front": "In a controlled seed-mass selection trial with otherwise comparable conditions across generations, the starting population averaged 30.0 g and selected parents averaged 40.0 g. Next generation, selected offspring averaged 31.0 g while a parallel unselected control line grown in matched randomized plots averaged 27.0 g. Compute realized h^2.",
+   "back": "0.40. Using the control-line formula for realized heritability: S = 40.0 − 30.0 = +10.0 g; R = 31.0 − 27.0 = +4.0 g (removing the weather effect); realized h^2 = R / S = 4.0 / 10.0 = 0.40.",
+   "why": "Comparing offspring directly to 30.0 g would wrongly give R = +1.0 g and underestimate h^2 as 0.10.",
+   "quote": "Compute S = μ_selected − μ_start and R = μ_offspring − μ_control, where μ_control is the unselected offspring mean in the new generation's weather.",
+   "section": "Design problem"
+  },
+  {
+   "id": "quantitative-genetics-c31",
+   "type": "cloze",
+   "level": 1,
+   "goals": [
+    "lesson",
+    "course",
+    "mcat"
+   ],
+   "front": "In the full simple variance-partitioning model (uncorrelated components, negligible G × E interaction), broad-sense heritability is {{c1::H^2 = VG / VP}}.",
+   "back": "When VP > 0, 0 <= h^2 <= H^2 <= 1 in this model.",
+   "quote": "Broad-sense heritability is H^2 = VG / VP, so when VP > 0, 0 <= h^2 <= H^2 <= 1 in this model.",
+   "section": "Full variance partition and broad-sense heritability"
+  },
+  {
+   "id": "quantitative-genetics-c32",
+   "type": "qa",
+   "level": 2,
+   "goals": [
+    "course"
+   ],
+   "front": "In the uncorrelated genetic variance partition VG = VA + VD + VI, what do VD and VI represent?",
+   "back": "VD is dominance variance (within-locus deviations from summed average allele effects); VI is interaction variance (remaining statistical interactions between loci, unlike classical masking).",
+   "quote": "where VD is dominance variance (variation in within-locus deviations from summed average allele effects) and VI is interaction variance (remaining statistical interactions between loci",
+   "section": "Full variance partition and broad-sense heritability"
+  },
+  {
+   "id": "quantitative-genetics-c33",
+   "type": "calc",
+   "level": 3,
+   "goals": [
+    "course",
+    "mcat"
+   ],
+   "front": "In the full simple variance-partitioning model, a plant population has VA = 18 cm^2, VD = 12 cm^2, VI = 6 cm^2, and VE = 24 cm^2. If uniform watering reduces VE to 12 cm^2 with genetic variances unchanged, what is broad-sense heritability (H^2) before and after?",
+   "back": "Before: 0.60; after: 0.75. VG = 18 + 12 + 6 = 36 cm^2. Before, VP = 36 + 24 = 60 cm^2 so H^2 = 36 / 60 = 0.60. After, VP = 36 + 12 = 48 cm^2 so H^2 = 36 / 48 = 0.75.",
+   "quote": "With uncorrelated genetic components, VG = VA + VD + VI",
+   "section": "Full variance partition and broad-sense heritability"
+  },
+  {
+   "id": "quantitative-genetics-c34",
+   "type": "qa",
+   "level": 2,
+   "goals": [
+    "course"
+   ],
+   "front": "Why does a locus with complete dominance still typically contribute nonzero additive variance (VA)?",
+   "back": "Even under complete dominance, substituting one allele for the other still changes the average trait value across genotypes in the population.",
+   "quote": "Even with complete dominance, VA is typically nonzero because swapping alleles still shifts the population mean (see Going deeper).",
+   "section": "Partitioning trait variance and heritability"
+  },
+  {
+   "id": "quantitative-genetics-c35",
+   "type": "calc",
+   "level": 3,
+   "goals": [
+    "course"
+   ],
+   "front": "In a single-locus complete-dominance model in Hardy-Weinberg equilibrium with p = q = 0.5 and genotypic values AA = 10, Aa = 10, aa = 0 (a = 5, d = 5, α = 5), calculate VA, VD, and the fraction VA / VG.",
+   "back": "VA = 12.5, VD = 6.25, and VA / VG = 2/3. VA = 2pqα^2 = 0.5 × 25 = 12.5; VD = (2pqd)^2 = (0.5 × 5)^2 = 6.25; VG = 12.5 + 6.25 = 18.75, so VA / VG = 12.5 / 18.75 = 2/3.",
+   "quote": "Even with complete dominance, two-thirds of the genetic variance is additive when p = q = 0.5.",
+   "section": "Why complete dominance still produces additive variance"
+  },
+  {
+   "id": "quantitative-genetics-c36",
+   "type": "cloze",
+   "level": 1,
+   "goals": [
+    "course"
+   ],
+   "front": "Under random mating with negligible shared parental environmental effects and epistatic covariance, the regression slope of offspring on a single parent equals {{c1::h^2 / 2}}.",
+   "back": "Half the mid-parent regression slope (h^2).",
+   "quote": "the regression slope of offspring on a single parent equals h^2 / 2, half the mid-parent slope (h^2).",
+   "section": "Single-parent regression, Falconer's twin derivation, and Polderman et al. (2015)"
+  },
+  {
+   "id": "quantitative-genetics-c37",
+   "type": "cloze",
+   "level": 1,
+   "goals": [
+    "course"
+   ],
+   "front": "In the ACE twin model, the E component represents unique environment plus {{c1::measurement error}}.",
+   "back": "",
+   "quote": "The ACE model splits variance into additive genetic (A), shared environment (C), and unique environment plus measurement error (E).",
+   "section": "Single-parent regression, Falconer's twin derivation, and Polderman et al. (2015)"
+  },
+  {
+   "id": "quantitative-genetics-c38",
+   "type": "calc",
+   "level": 3,
+   "goals": [
+    "course",
+    "mcat"
+   ],
+   "front": "In one twin cohort meeting Falconer's assumptions (equal environments, additivity, random mating, no G × E interaction or covariance, and independent errors), rMZ = 0.76 and rDZ = 0.44. Using Falconer's formulas, calculate h^2, c^2, and e^2.",
+   "back": "h^2 = 0.64, c^2 = 0.12, e^2 = 0.24. h^2 = 2(rMZ − rDZ) = 2(0.76 − 0.44) = 0.64; c^2 = 2rDZ − rMZ = 0.88 − 0.76 = 0.12; e^2 = 1 − rMZ = 1 − 0.76 = 0.24 (sum 1.00).",
+   "quote": "Douglas Falconer's formulas give h^2 = 2(rMZ − rDZ), c^2 = rMZ − h^2 = 2rDZ − rMZ, and e^2 = 1 − rMZ.",
+   "section": "Single-parent regression, Falconer's twin derivation, and Polderman et al. (2015)"
+  },
+  {
+   "id": "quantitative-genetics-c39",
+   "type": "predict",
+   "level": 3,
+   "goals": [
+    "course"
+   ],
+   "front": "If trait-relevant environments correlate more strongly in monozygotic (MZ) than dizygotic (DZ) twins, how is Falconer's estimate of h^2 biased, and how is c^2 biased if only rMZ rises?",
+   "back": "h^2 is overestimated, and if only rMZ rises, c^2 is underestimated. Extra MZ environmental resemblance inflates rMZ − rDZ, and Falconer's formula doubles that gap into h^2.",
+   "quote": "h^2, because extra MZ environmental resemblance inflates rMZ − rDZ and gets doubled. If only rMZ rises, c^2 falls too.",
+   "section": "Single-parent regression, Falconer's twin derivation, and Polderman et al. (2015)"
+  },
+  {
+   "id": "quantitative-genetics-c40",
+   "type": "predict",
+   "level": 4,
+   "goals": [
+    "course"
+   ],
+   "front": "In a population where partners resemble each other for a trait (positive assortative mating), a researcher applies Falconer's formula h^2 = 2(rMZ − rDZ) to twin correlations. Predict the direction of bias in estimated h^2 and explain why.",
+   "back": "Estimated h^2 is biased downward. Positive assortative mating increases DZ additive genetic resemblance above the random-mating expectation of one-half, raising rDZ and shrinking the gap rMZ − rDZ in Falconer's formula.",
+   "quote": "Positive assortative mating (partners resembling one another for the trait) raises rDZ above 0.5 h^2, lowering estimated h^2.",
+   "section": "Single-parent regression, Falconer's twin derivation, and Polderman et al. (2015)"
+  },
+  {
+   "id": "quantitative-genetics-c41",
+   "type": "predict",
+   "level": 4,
+   "goals": [
+    "course"
+   ],
+   "front": "A study measures a quantitative trait with a less precise method that adds independent measurement error, without changing the population or true trait. How may the measured trait's heritability compare to the error-free trait's heritability, and why?",
+   "back": "It may be lower. Resting on the ACE definition of E and h^2 = VA / VP: independent measurement error enters E and increases total phenotypic variance without adding genetic variance.",
+   "quote": "E includes independent measurement error. Heritability of the measured trait may be lower than that of the error-free trait.",
+   "section": "Single-parent regression, Falconer's twin derivation, and Polderman et al. (2015)"
+  },
+  {
+   "id": "quantitative-genetics-c42",
+   "type": "qa",
+   "level": 2,
+   "goals": [
+    "course"
+   ],
+   "front": "What weighted mean heritability and fraction of traits compatible with an additive-only model did Polderman et al. (2015) report in their 50-year human twin meta-analysis, and what main caveat applies?",
+   "back": "Weighted mean reported heritability of 49%, with 69% of traits compatible with an additive-only model. These summarize reported estimates under model assumptions, not a universal h^2 fixing individual outcomes.",
+   "quote": "Across the analyzed studies, the aggregate weighted mean reported heritability was 49%, and 69% of traits were compatible with an additive-only parsimonious model.",
+   "section": "Single-parent regression, Falconer's twin derivation, and Polderman et al. (2015)"
+  },
+  {
+   "id": "quantitative-genetics-c43",
+   "type": "qa",
+   "level": 2,
+   "goals": [
+    "course"
+   ],
+   "front": "When genotype-environment interaction (G × E) and covariance are present (with interaction uncorrelated with G and E), what extra terms join VP = VG + VE?",
+   "back": "VG×E and 2Cov(G, E), giving VP = VG + VE + VG×E + 2Cov(G, E), where VG×E captures genotype-by-environment interaction and Cov(G, E) captures genotype-environment covariance.",
+   "quote": "The extra terms represent variance from genotype-environment interaction (VG×E) and covariance between genetic and environmental values (Cov(G, E)).",
+   "section": "Genotype-environment interaction and covariance"
+  },
+  {
+   "id": "quantitative-genetics-c44",
+   "type": "experiment",
+   "level": 2,
+   "goals": [
+    "course"
+   ],
+   "front": "In the Illinois Long-Term Selection Experiment for corn kernel oil (begun 1896), High Oil kept rising past generation 100 while Low Oil plateaued after generation 76. What did reverse-selection lines started after generation 48 show?",
+   "back": "Selectable genetic variation remained accessible in the lines even after 48 generations of directional selection.",
+   "quote": "Reverse-selection lines started after generation 48 demonstrated that genetic variation remained accessible.",
+   "section": "The Illinois Long-Term Selection Experiment across a century"
+  },
+  {
+   "id": "quantitative-genetics-c45",
+   "type": "experiment",
+   "level": 4,
+   "goals": [
+    "course"
+   ],
+   "front": "In the Illinois corn selection experiment, realized heritability fell from 0.50 (generations 0–9) to 0.08 (generations 59–88). Does 0.08 mean zero response, and can that decline alone identify which mechanism reduced VA?",
+   "back": "No to both. Resting on realized h^2 = R / S, 0.08 means slow response per unit of selection, not zero; the decline alone cannot distinguish allele fixation, inbreeding, or the Bulmer effect (selection-induced negative linkage disequilibrium).",
+   "quote": "Over multiple generations, directional selection can lower VA through allele fixation (one allele reaching frequency 1 while the other is lost), inbreeding, or selection-induced negative linkage disequilibrium",
+   "section": "The Illinois Long-Term Selection Experiment across a century"
+  },
+  {
+   "id": "quantitative-genetics-c46",
+   "type": "qa",
+   "level": 2,
+   "goals": [
+    "course"
+   ],
+   "front": "In controlled backcross QTL mapping (such as Paterson et al.'s 1988 tomato study), why is narrowing an association to a single causal gene difficult?",
+   "back": "Controlled-cross QTL intervals can contain hundreds of genes, so pinpointing a candidate causal variant requires higher-resolution mapping strategies.",
+   "quote": "Because controlled-cross QTL intervals can contain hundreds of genes, narrowing an association toward a candidate causal variant requires higher-resolution strategies",
+   "section": "Historical notes and QTL resolution"
+  }
+ ]
+}

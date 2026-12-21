@@ -1,0 +1,413 @@
+import React from "react";
+import {
+  CountdownRing, EndCard, Illustration, SceneFrame, fadeIn, fadeOut, lerp,
+  progress, useScene, type SceneMap,
+} from "../../engine/src";
+
+const sky = "#38BDF8", amber = "#F59E0B", teal = "#2DD4BF", coral = "#F43F5E";
+const white = "#F8FAFC", slate = "#94A3B8", ground = "#29303C";
+const aLow = "col3_tech_a_low.png", aCalm = "col3_tech_a.png";
+const bLow = "col3_tech_b_low.png", bCalm = "col3_tech_b.png", bHigh = "col3_tech_b_high.png";
+
+function move(frame: number, start: number, end: number) {
+  const t = progress(frame, start, end - start);
+  return t*t*(3-2*t);
+}
+
+const Drawing: React.FC<{children?:React.ReactNode}> = ({children}) => (
+  <svg width={1920} height={1080} style={{position:"absolute",left:0,top:0}}
+    strokeLinejoin="round" strokeLinecap="round" fill="none">
+    {children}
+  </svg>
+);
+
+type LabelProps = {children?:React.ReactNode;
+  x: number; y: number; size?: number; color?: string; opacity?: number; weight?: number;
+};
+const Label: React.FC<LabelProps> = ({x,y,size=46,color=white,opacity=1,weight=600,children}) =>
+  opacity <= 0 ? null : (
+    <text x={x} y={y+size*.34} textAnchor="middle" fill={color}
+      fontWeight={weight} fontSize={size} opacity={opacity}>{children}</text>
+  );
+
+// Keep one line of type fixed while each new phrase becomes audible.
+const Phrase: React.FC<LabelProps & {parts:[string, number][]}> = ({parts,...props}) => (
+  <Label {...props}>{parts.map(([text,opacity],i) =>
+    <tspan key={i} opacity={opacity}>{text}</tspan>)}</Label>
+);
+
+const Portrait: React.FC<{
+  first:string; next?:string; change?:number; x?:number; y?:number; size?:number;
+}> = ({first,next,change=0,x=100,y=184,size=640}) => (
+  <Illustration x={x} y={y} width={size} height={size} borderRadius={28}
+    crossFadeFrames={10} poses={next ? [{src:first},{src:next,atFrame:change}] : [{src:first}]} />
+);
+
+const Shop = () => <Illustration poses={[{src:"print_shop_backdrop.png"}]} fullBleed opacity={.21}/>;
+
+type Plot = {
+  left:number; mid:number; peak:number; height:number; width:number;
+  low:number; depth:number; right:number;
+};
+const full: Plot = {left:800,mid:554,peak:1038,height:302,width:174,low:1342,depth:248,right:1798};
+const quiz: Plot = {...full,left:734,mid:389,peak:1000,height:213,depth:188};
+const stacked: Plot = {...full,left:596,mid:278,peak:877,height:174,depth:135};
+
+// The depressed interval reaches the present. Its right end never draws a recovery.
+// On B's full history the two intervals occupy 8 and 21 day-widths, respectively.
+function linePaths(g:Plot) {
+  const {left,mid:y,peak:x,width:w,height:h,low:l,depth:d,right:r} = g;
+  const a = x-w/2, b = x+w/2, bottom = y+d;
+  const high = `M${a} ${y} C${a+.25*w} ${y} ${x-.34*w} ${y-h} ${x} ${y-h}
+    S${b-.25*w} ${y} ${b} ${y}`;
+  const span = r-l;
+  const low = `M${l} ${y} C${l+span*.27} ${y} ${l+span*.2} ${bottom} ${l+span*.58} ${bottom}
+    C${l+span*.74} ${bottom} ${r-span*.16} ${bottom-12} ${r} ${bottom-6}`;
+  return {high,low,a,b,flat:`M${left} ${y} H${l}`,before:`M${left} ${y} H${a}`,after:`M${b} ${y} H${l}`};
+}
+
+const Trace: React.FC<{path:string; color:string; t:number; width?:number}> =
+({path,color,t,width=7}) => t<=0 ? null : (
+  <path d={path} stroke={color} strokeWidth={width} pathLength={1}
+    strokeDasharray={t<1 ? `${t} 1` : undefined}/>
+);
+
+const History: React.FC<{
+  id:string; g:Plot; high?:number; low?:number; open?:number; blue?:number;
+  emphasis?:number; scan?:number; stopAtDip?:boolean; shutter?:number; arrow?:number;
+}> = ({id,g,high,low=1,open=1,blue=1,emphasis=0,scan,stopAtDip=false,shutter=300,arrow=0}) => {
+  const {mid:y,left,low:l,right:r,depth:d} = g;
+  const p = linePaths(g);
+  const edge = lerp(l-56,left-10,open);
+  const scanEnd = stopAtDip ? l : r;
+  const scanX = lerp(left,scanEnd,scan??0);
+  const paths = high===undefined ? [p.flat] : [p.before,p.high,p.after];
+  // Keep unrevealed intervals indistinguishable from the rest of the calm line.
+  const end = low>0 && blue>0 ? l : r;
+  const calm = high ? `${p.before} M${p.b} ${y} H${end}` : `M${left} ${y} H${end}`;
+  return (
+    <g>
+      <defs>
+        {[[amber,"up"],[sky,"down"]].map(([color,k])=>
+          <linearGradient key={k} id={id+k} x1="0%" y1={k==="up"?"0%":"100%"} x2="0%" y2={k==="up"?"100%":"0%"}>
+            <stop offset="0%" stopColor={color} stopOpacity={.40+emphasis*.22}/>
+            <stop offset="100%" stopColor={color} stopOpacity={.025}/>
+          </linearGradient>)}
+      </defs>
+      <clipPath id={id+"view"}><rect x={edge} y={55} width={r-edge+18} height={967}/></clipPath>
+      <g clipPath={`url(#${id}view)`}>
+        <path d={`M${left} ${y}H${r}`} stroke={slate} strokeWidth={3}/>
+        <path d={calm} stroke="#C4D0DE" strokeWidth={7}/>
+        {high!==undefined && <>
+          <path d={p.high+" Z"} fill={`url(#${id}up)`} opacity={progress(high,.8,.2)}/>
+          <Trace path={p.high} color={amber} t={high} width={12+emphasis*3}/>
+        </>}
+        <g opacity={blue}>
+          <path d={p.low+` V${y} Z`} fill={`url(#${id}down)`} opacity={progress(low,.8,.2)}/>
+          <Trace path={p.low} color={sky} t={low} width={12}/>
+          <circle cx={r} cy={y+d-6} r={13} fill={sky} opacity={progress(low,.98,.02)}/>
+        </g>
+        {scan!==undefined && scan>0 && scan<1 && <>
+          <clipPath id={id+"read"}><rect x={scanX-47} y={60} width={Math.min(94,scanEnd-scanX+47)} height={947}/></clipPath>
+          <g clipPath={`url(#${id}read)`} opacity={Math.min(1,scan*12,(1-scan)*12)}>
+            {(stopAtDip ? paths : paths.concat(p.low)).map(path=><path key={path} d={path} stroke={white} strokeWidth={11}/>)}
+          </g>
+        </>}
+      </g>
+      {open<1 && edge>left && <g opacity={Math.min(1,(1-open)*5)}>
+        <rect x={left} y={y-shutter/2} width={edge-left} height={shutter} rx={9} fill="#212732"/>
+        <clipPath id={id+"cover"}><rect x={left} y={y-shutter/2} width={edge-left} height={shutter}/></clipPath>
+        <g clipPath={`url(#${id}cover)`}>
+          <path d={Array.from({length:22},(_,i)=>`M${left-190+i*36} ${y+shutter/2}l184 -${shutter}`).join(" ")}
+            stroke="#303845" strokeWidth={3}/>
+        </g>
+        <path d={`M${edge} ${y-shutter/2}v${shutter}`} stroke="#657589" strokeWidth={4}/>
+        {arrow>0 && <path d={`M${edge-24} ${y}h${-90*arrow}m20 -20l-20 20 20 20`}
+          opacity={arrow} stroke={white} strokeWidth={5}/>}
+      </g>}
+    </g>
+  );
+};
+
+const Bracket: React.FC<{g:Plot; t:number; opacity?:number}> = ({g,t,opacity=1}) => {
+  const {peak:x,mid,height,width}=g, y=mid-height-44, w=width*t/2;
+  return <path d={`M${x-w} ${y+17}v-17h${2*w}v17`} opacity={t*opacity} stroke={white} strokeWidth={5}/>;
+};
+
+const s01_hook_and_topic: React.FC = () => {
+  const {frame:f,at,timeline}=useScene();
+  const made=at("made"), tech=at("technicians"), weeks=at("three weeks");
+  const draw=move(f,at("same low"),at("daily life"));
+  const why=at("Why"), two=at("two different"), ask=at("diagnoses");
+  const title=at("mood disorder histories");
+  const questionOpacity=1-move(f,at("about"),title);
+  const question:[string,number][]=[
+    ["Why could that low",fadeIn(f,why)],["lead to",fadeIn(f,at("lead"))],
+    ["two different",fadeIn(f,two)],["diagnoses?",fadeIn(f,ask)],
+  ];
+  const arrow=move(f,at("highs"),at("lows"));
+  return <SceneFrame>
+    <Shop/>
+    {[aLow,bLow].map((src,i)=><Portrait key={src} first={src} x={113} y={157+i*405} size={384}/>)}
+    <Drawing>
+      {[0,1].map(i=>{
+        const g={...stacked,left:832,mid:305+405*i};
+        return <g key={i}>
+          <Label x={660} y={g.mid} size={42} opacity={fadeIn(f,tech)}>Technician {i?"B":"A"}</Label>
+          <History g={g} id={"open"+i} low={draw} open={0} shutter={286} arrow={arrow}/>
+        </g>;
+      })}
+      <Label x={1560} y={201} size={42} color={slate} opacity={fadeIn(f,weeks)}>Now</Label>
+      <Label x={1612} y={913} size={52} color={sky} opacity={fadeIn(f,at("weeks"))}>3 weeks</Label>
+      <Label x={1055} y={955} size={36} weight={400} color="#BCC9DA" opacity={fadeIn(f,made)}>Fictional sketches</Label>
+      <Label x={960} y={96} size={54} weight={500} opacity={questionOpacity}>
+        {question.map(([text,opacity],i)=>
+          <tspan key={i} dx={i ? 15 : 0} fillOpacity={opacity}>{text}</tspan>)}
+      </Label>
+      <Label x={960} y={104} size={64} weight={700} opacity={fadeIn(f,title)}>{timeline.title}</Label>
+      <path d="M1798 434 V839" stroke={sky} strokeWidth={4} strokeDasharray="9 13"
+        opacity={.8*move(f,why,two)}/>
+    </Drawing>
+  </SceneFrame>;
+};
+
+const s06_major_depressive_disorder: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const widen=at("widen"), middle=at("middle"), never=at("never"), fits=at("fits");
+  const open=move(f,widen,at("mood line")+18);
+  const scan=move(f,never,at("hypomania")+33);
+  const x=lerp(full.left,full.low,scan);
+  return <SceneFrame>
+    <Portrait first={aLow} next={aCalm} change={at("her past")}/>
+    <Drawing>
+      <Label x={420} y={886} opacity={fadeIn(f,at("technician A"))}>Technician A</Label>
+      <History id="a" g={full} open={open} shutter={500}/>
+      <Label x={1575} y={876} color={sky} opacity={fadeOut(f,widen)}>3 weeks</Label>
+      <Label x={1071} y={464} size={46} color="#C4D0DE" opacity={fadeIn(f,middle)*fadeOut(f,fits)}>Calm middle level</Label>
+      <g opacity={fadeIn(f,never)*fadeOut(f,fits)}>
+        <path d={`M800 554 H${x}`} stroke={white} strokeWidth={9}/>
+        <circle cx={x} cy={554} r={15} stroke={ground} strokeWidth={5} fill={white}/>
+      </g>
+      <Label x={1300} y={312} color={teal} size={68} weight={700}
+        opacity={fadeIn(f,at("major depressive disorder"))}>Major depressive disorder</Label>
+    </Drawing>
+  </SceneFrame>;
+};
+
+// One small drawing at a time under the episode, in the order B describes it.
+const Detail: React.FC<{sleep:number; talk:number; bubble:number; spend:number; clear:number}> =
+({sleep,talk,bubble,spend,clear}) => (
+  <g transform="translate(1038 740)" stroke={white} strokeWidth={6} opacity={1-clear}>
+    {sleep>0 && talk<1 && <g opacity={sleep*(1-talk)}>
+      <circle r={86} stroke={slate} strokeWidth={4}/>
+      <path d="M-5 -49 A51 51 0 1 0 48 14 A50 50 0 0 1 -5 -49Z" fill={white} stroke="none"/>
+      <Trace path="M0 -86 A86 86 0 0 1 74.48 -43" t={sleep} color={amber} width={11}/>
+    </g>}
+    {talk>0 && bubble>0 && <g opacity={talk*bubble}>
+      <path d="M-69 -61H69Q90 -61 90 -40V29Q90 50 69 50H-16L-57 81V50H-69Q-90 50 -90 29V-40Q-90 -61 -69 -61Z"/>
+      {[-31,-5,21].map((y,i)=><path key={y} d={`M-54 ${y}h${(i===2?72:108)*progress(talk,i*.24,.5)}`} stroke={amber}/>)}
+    </g>}
+    {spend>0 && <g opacity={spend}>
+      <g transform={`translate(${39*spend} ${-37*spend}) rotate(12)`}>
+        <path d="M-53 -66H53V66L35 53 18 66 0 53 -18 66 -35 53 -53 66Z" fill={ground}/>
+        <path d="M-30 -36H30 M-30 -12H30" stroke={amber}/>
+      </g>
+      <rect x={-106} y={-21} width={158} height={103} rx={13} fill={ground}/>
+      <path d="M-105 6H51M-83 54H-48" stroke={amber} strokeWidth={10}/>
+    </g>}
+  </g>
+);
+
+const s03a_tech_b_history: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const months=at("Six months ago"), rise=at("rose"), eight=at("eight consecutive days");
+  const high=move(f,rise,at("peak")+25);
+  const bracket=move(f,eight,at("days"));
+  const dot=move(f,at("required hospitalization"),at("hospitalization")+12);
+  const energy=move(f,at("unusually high"),at("energy")+14);
+  const sleep=at("two hours"), talk=at("talked"), spend=at("spent"), clear=at("That episode"), episode=at("episode");
+  return <SceneFrame>
+    <Portrait first={bLow} next={bHigh} change={rise}/>
+    <Drawing>
+      <Label x={420} y={886}>Technician B</Label>
+      <History id="b" g={full} high={high} open={move(f,months,rise+7)} shutter={500}
+        emphasis={energy*fadeOut(f,sleep,28)}/>
+      <Label x={1575} y={876} color={sky} opacity={fadeIn(f,at("three"))*fadeOut(f,months)}>3 weeks</Label>
+      <Label x={1038} y={645} opacity={fadeIn(f,rise)*fadeOut(f,eight)}>6 months ago</Label>
+      <Bracket g={full} t={1} opacity={bracket*fadeOut(f,clear,episode-clear)}/>
+      <Label x={1038} y={147} size={56} color={amber}
+        opacity={fadeIn(f,at("days"))*fadeOut(f,clear,episode-clear)}>8 days</Label>
+      <Detail sleep={move(f,sleep,at("sleep"))} talk={move(f,talk,talk+26)}
+        bubble={fadeOut(f,spend-10)} spend={move(f,spend,at("disrupting work")+14)} clear={fadeIn(f,clear)}/>
+      <circle cx={1038} cy={252} r={17*dot} opacity={dot} fill={coral} stroke={ground} strokeWidth={5}/>
+      <Label x={1110} y={153} size={49} opacity={fadeIn(f,episode-1)}>Required hospitalization</Label>
+    </Drawing>
+  </SceneFrame>;
+};
+
+const Prediction: React.FC<{
+  prompting?:boolean; prompt?:number[]; choices?:number; held?:boolean; answer?:number; arc?:number; exit?:number;
+}> = ({prompting=false,prompt=[1,1,1],choices=1,held=false,answer=0,arc=0,exit=0}) => (
+  <>
+    <Portrait first={held||!prompting ? bCalm : bHigh} next={prompting?bCalm:undefined} change={0} y={76} size={570}/>
+    <Drawing>
+      <History id="predict" g={quiz} high={1}/>
+      <Label x={1000} y={103} size={46}>6 months ago</Label>
+      <Label x={1731} y={645} size={46}>Now</Label>
+      <g opacity={1-exit}>
+        <Phrase x={960} y={752} size={51} parts={[
+          ["Does his past high matter ",prompt[0]],["when a clinician ",prompt[1]],["diagnoses him today?",prompt[2]]
+        ]}/>
+        {["Yes","No"].map((word,i)=>{
+          const x=786+348*i;
+          return <g key={word} opacity={choices*(i?1-.68*answer:1)}>
+            <rect x={x-144} y={861} width={288} height={116} rx={58}
+              stroke={!i && answer>.4?teal:white} strokeWidth={5} fill={teal} fillOpacity={i?0:answer}/>
+            <Label x={x} y={919} size={56} weight={700} color={!i && answer>.52?ground:white}>{word}</Label>
+          </g>;
+        })}
+      </g>
+      <Trace path="M1000 176 Q1530 67 1798 571" color={white} t={arc} width={6}/>
+    </Drawing>
+    {held && <CountdownRing x={1356} y={858} size={122} strokeWidth={8} color={white} opacity={1}/>}
+  </>
+);
+
+const s03b_predict_prompt: React.FC = () => {
+  const {frame:f,at}=useScene();
+  return <SceneFrame>
+    <Prediction prompting prompt={[fadeIn(f,at("Does")),fadeIn(f,at("when")),fadeIn(f,at("diagnosis"))]}
+      choices={fadeIn(f,at("no"))}/>
+  </SceneFrame>;
+};
+
+const s03c_predict_hold: React.FC = () => {
+  return <SceneFrame><Prediction held/></SceneFrame>;
+};
+
+const s03_mania: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const focus=at("Clinicians"), mania=at("mania"), duration=at("It lasts"), severe=at("severe");
+  const zoom=move(f,focus,mania+12);
+  const energy=move(f,at("high or irritable"),at("extra energy")+27);
+  const readPeak=move(f,at("lasting spell"),at("other symptoms")+30);
+  const bracket=move(f,at("at least"),at("days")+10);
+  const severity=move(f,severe,at("impairment")+20);
+  const g={...full,peak:lerp(1038,1272,zoom),mid:lerp(554,682,zoom),
+    height:lerp(302,395,zoom),width:lerp(174,410,zoom),low:lerp(1342,1798,zoom)};
+  const arc=move(f,at("past episode"),at("ends")+10);
+  return <SceneFrame>
+    {f<focus ? <Prediction answer={fadeIn(f,at("Yes"),13)}
+      exit={move(f,at("after it ends"),focus)} arc={arc}/> : <>
+      <Portrait first={bCalm} next={bHigh} change={at("technician")}/>
+      <Drawing>
+        <History id="detail" g={g} high={1} low={1-zoom} blue={Math.max(0,1-zoom*2)} emphasis={energy*fadeOut(f,duration)}/>
+        <g opacity={fadeOut(f,duration)}>
+          <Trace path={linePaths(g).high} color="#FFCA69" t={readPeak} width={6}/>
+        </g>
+        <Label x={g.peak} y={169} size={80} weight={700} color={amber}
+          opacity={fadeIn(f,mania)*fadeOut(f,duration)}>Mania</Label>
+        <Label x={1697} y={977} size={36} color={teal} opacity={fadeIn(f,mania)}>DSM-5-TR</Label>
+        <g opacity={fadeOut(f,severe)}>
+          <Bracket g={g} t={bracket}/>
+          <Phrase x={1243} y={157} size={49} parts={[
+            ["7+ days",fadeIn(f,at("seven"))],[", or any length ",fadeIn(f,at("or any length"))],
+            ["if hospitalized",fadeIn(f,at("requires hospitalization"))]]}/>
+        </g>
+        <path d={`M1536 287 h20 v${395*severity}h-20`} strokeWidth={5} stroke={white} opacity={severity}/>
+        <Phrase x={960} y={895} size={51} parts={[
+          ["Marked impairment",fadeIn(f,at("marked"))],[", break from reality",fadeIn(f,at("break"))],
+          [", or hospital needed",fadeIn(f,at("need for hospitalization"))]]}/>
+      </Drawing>
+    </>}
+  </SceneFrame>;
+};
+
+const s04_bipolar_one: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const link=move(f,at("in a lifetime"),at("bipolar"));
+  const dip=move(f,at("major depressive"),at("common"));
+  const optional=move(f,at("not required"),at("required",{end:true})+7);
+  return <SceneFrame>
+    <Portrait first={bHigh} next={bCalm}/>
+    <Drawing>
+      <History id="one" g={full} high={1} blue={1-.6*optional} emphasis={dip*(1-optional)}/>
+      <Label x={1038} y={156} color={amber} size={56} weight={700}>Mania</Label>
+      <Trace path="M1038 252 L1250 365" color={teal} t={link} width={3}/>
+      <Label x={1521} y={365} size={59} weight={700} color={teal}
+        opacity={fadeIn(f,at("bipolar"))}>Bipolar I disorder</Label>
+    </Drawing>
+  </SceneFrame>;
+};
+
+const s05_hypomania: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const name=at("called hypomania"), dip=at("major depressive");
+  const g={...full,left:158,peak:645,height:140,width:232,mid:570,low:1220,right:1762};
+  // A detached, unfilled reference over the same interval, gone before the case begins.
+  const compare=at("It visibly"), picture=at("Picture");
+  const comparison=fadeIn(f,compare)*fadeOut(f,picture-10);
+  const beside=move(f,compare-10,compare)*(1-move(f,picture,picture+10));
+  const reference={...g,mid:g.mid-36,height:full.height-36};
+  return <SceneFrame>
+    <Drawing>
+      <History id="other" g={g} high={move(f,at("milder high"),name)}
+        emphasis={fadeIn(f,at("past hypomania"),25)*fadeOut(f,dip)}
+        low={move(f,dip,at("and no"))}
+        stopAtDip scan={move(f,at("no lifetime"),at("core pattern"))}/>
+      <Label x={960} y={145} size={60} opacity={fadeIn(f,at("different person"))}>A different person</Label>
+      <g opacity={comparison}>
+        <path d={linePaths(reference).high} stroke={slate} strokeWidth={6}
+          strokeDasharray="12 14" opacity={.68}/>
+        <Label x={g.peak} y={reference.mid-reference.height-62} size={46} color={slate}>Mania is higher</Label>
+      </g>
+      <Label x={lerp(g.peak,890,beside)} y={g.mid-g.height-70*(1-beside**4)} size={57} color={amber} weight={700}
+        opacity={fadeIn(f,at("hypomania"))}>Hypomania</Label>
+      <Label x={1420} y={345} size={66} color={teal} weight={700}
+        opacity={fadeIn(f,at("That history fits")-1)}>Bipolar II pattern</Label>
+
+    </Drawing>
+  </SceneFrame>;
+};
+
+const s11_close: React.FC = () => {
+  const {frame:f,at}=useScene();
+  const low=at("low looks"), past=at("histories"), names=at("diagnoses");
+  const focus=move(f,low,past)*fadeOut(f,past,24);
+  const scan=move(f,at("read"),at("whole history",{end:true}));
+  return <SceneFrame>
+    <Shop/>
+    {[aCalm,bCalm].map((src,i)=><Portrait key={src} first={src} x={110} y={55+443*i} size={413}/>)}
+    <Drawing>
+      {[0,1].map(i=>{
+        const g={...stacked,mid:stacked.mid+i*443};
+        return <g key={i}>
+          <History id={"close"+i} g={g} high={i?1:undefined} scan={scan}
+            emphasis={move(f,past,names)*fadeOut(f,names,25)}/>
+          <Label x={1428} y={g.mid-108} size={53} weight={700} color={teal}
+            opacity={fadeIn(f,i?at("diagnoses",{end:true}):names)}>{i?"Bipolar I disorder":"Major depressive disorder"}</Label>
+        </g>;
+      })}
+      <path d="M1798 407V850" stroke={sky} strokeWidth={5} strokeDasharray="9 13" opacity={focus}/>
+      <Phrase x={960} y={978} size={43} weight={500} color="#CBD5E1" opacity={fadeOut(f,at("To understand"),15)}
+        parts={[["For trained clinicians",fadeIn(f,at("trained clinicians"))],
+          [", not self-diagnosis",fadeIn(f,at("not for diagnosing"))]]}/>
+    </Drawing>
+  </SceneFrame>;
+};
+
+const s12_end_card: React.FC = () => {
+  const {timeline:{ladder}}=useScene();
+  return <SceneFrame>
+    <EndCard ladder={ladder} accentHex={teal} enterAtFrame={-12} liftBeforeReveal revealStripAtFrame={90}
+      stripFadeFrames={0} initialHeadlineY={458} headlineFontSize={62} headlineMaxWidth={1510}
+      showLines otherLabelMuted otherFontSize={36} hereFontSize={38} stripTop={253}
+      rowPadding="20px 36px" rowGap={16}/>
+  </SceneFrame>;
+};
+
+export const scenes: SceneMap = {
+  s01_hook_and_topic, s06_major_depressive_disorder, s03a_tech_b_history,
+  s03b_predict_prompt, s03c_predict_hold, s03_mania, s04_bipolar_one,
+  s05_hypomania, s11_close, s12_end_card,
+};
