@@ -1,0 +1,3323 @@
+// ===== geoData.ts =====
+import rawGeo from "./geo.json";
+
+export type Pt = [number, number];
+
+export interface ReturnSpec {
+  where: "proximal" | "loop";
+  tubeIndex: number;
+  tubeS: number;
+  exit: Pt;
+  entry: Pt;
+  route: Pt[];
+}
+
+export interface CrossingSpec {
+  under: number;
+  over: number;
+}
+
+export interface GeoData {
+  plate: { w: number; h: number };
+  tube: Pt[];
+  proxStart: number;
+  proxEnd: number;
+  hairpin: number;
+  duct: Pt[];
+  aff: Pt[];
+  glom: Pt[];
+  eff: Pt[];
+  capProx: Pt[];
+  vr: Pt[];
+  capDist: Pt[];
+  bridge: Pt[];
+  vein: Pt[];
+  art: Pt[][];
+  ven: Pt[][];
+  returns: ReturnSpec[];
+  crossings: CrossingSpec[];
+}
+
+export const GEO = rawGeo as GeoData;
+
+export const PLATE_W = GEO.plate.w; // 1422.2
+export const PLATE_H = GEO.plate.h; // 800
+export const BASE_SCALE = 1920 / PLATE_W; // ~1.35002
+
+export const PROX_RETURNS: ReturnSpec[] = GEO.returns.filter((r) => r.where === "proximal");
+export const LOOP_RETURNS: ReturnSpec[] = GEO.returns.filter((r) => r.where === "loop");
+
+if (PROX_RETURNS.length !== 48) {
+  throw new Error(`Expected exactly 48 proximal returns in geo.json, got ${PROX_RETURNS.length}`);
+}
+if (LOOP_RETURNS.length !== 28) {
+  throw new Error(`Expected exactly 28 loop returns in geo.json, got ${LOOP_RETURNS.length}`);
+}
+if (GEO.returns.length !== 76) {
+  throw new Error(`Expected exactly 76 total returns in geo.json, got ${GEO.returns.length}`);
+}
+
+/** Deterministic PRNG (Mulberry32) — never use Math.random(). */
+export function seededRand(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export interface Polyline {
+  pts: Pt[];
+  cum: number[];
+  total: number;
+}
+
+export function makePolyline(pts: Pt[]): Polyline {
+  const cum: number[] = [0];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    cum.push(total);
+  }
+  return { pts, cum, total };
+}
+
+export function samplePolyline(pl: Polyline, s: number): Pt {
+  if (pl.pts.length === 0) return [0, 0];
+  if (s <= 0 || pl.pts.length === 1) return pl.pts[0];
+  if (s >= pl.total) return pl.pts[pl.pts.length - 1];
+  let lo = 0;
+  let hi = pl.cum.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (pl.cum[mid] <= s) lo = mid;
+    else hi = mid;
+  }
+  const seg = pl.cum[hi] - pl.cum[lo];
+  const t = seg > 1e-6 ? (s - pl.cum[lo]) / seg : 0;
+  const a = pl.pts[lo];
+  const b = pl.pts[hi];
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+}
+
+export function samplePolylineAtIndex(pl: Polyline, idxFloat: number): Pt {
+  const n = pl.pts.length;
+  if (n === 0) return [0, 0];
+  if (idxFloat <= 0) return pl.pts[0];
+  if (idxFloat >= n - 1) return pl.pts[n - 1];
+  const lo = Math.floor(idxFloat);
+  const hi = Math.min(n - 1, lo + 1);
+  const t = idxFloat - lo;
+  return [
+    pl.pts[lo][0] + (pl.pts[hi][0] - pl.pts[lo][0]) * t,
+    pl.pts[lo][1] + (pl.pts[hi][1] - pl.pts[lo][1]) * t,
+  ];
+}
+
+export function polylineIndexToS(pl: Polyline, idx: number): number {
+  const c = Math.max(0, Math.min(pl.cum.length - 1, Math.round(idx)));
+  return pl.cum[c];
+}
+
+export function polylineToPathD(pts: Pt[]): string {
+  if (pts.length === 0) return "";
+  let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    d += ` L ${pts[i][0].toFixed(1)} ${pts[i][1].toFixed(1)}`;
+  }
+  return d;
+}
+
+export function subPathD(pts: Pt[], startIdx: number, endIdx: number): string {
+  const a = Math.max(0, startIdx);
+  const b = Math.min(pts.length - 1, endIdx);
+  if (b <= a) return "";
+  return polylineToPathD(pts.slice(a, b + 1));
+}
+
+export function concatPaths(paths: Pt[][]): Pt[] {
+  const out: Pt[] = [];
+  for (const p of paths) {
+    for (const pt of p) {
+      if (
+        out.length === 0 ||
+        Math.hypot(pt[0] - out[out.length - 1][0], pt[1] - out[out.length - 1][1]) > 0.5
+      ) {
+        out.push(pt);
+      }
+    }
+  }
+  return out;
+}
+
+export const TUBE_PL = makePolyline(GEO.tube);
+export const DUCT_PL = makePolyline(GEO.duct);
+export const AFF_PL = makePolyline(GEO.aff);
+export const GLOM_PL = makePolyline(GEO.glom);
+export const EFF_PL = makePolyline(GEO.eff);
+export const CAP_PROX_PL = makePolyline(GEO.capProx);
+export const VR_PL = makePolyline(GEO.vr);
+export const CAP_DIST_PL = makePolyline(GEO.capDist);
+export const BRIDGE_PL = makePolyline(GEO.bridge);
+export const VEIN_PL = makePolyline(GEO.vein);
+
+export const MAIN_VESSEL_PL = makePolyline(
+  concatPaths([GEO.aff, GEO.glom, GEO.eff, GEO.capProx, GEO.vr, GEO.capDist, GEO.bridge, GEO.vein])
+);
+export const POST_GLOM_VESSEL_PL = makePolyline(
+  concatPaths([GEO.eff, GEO.capProx, GEO.vr, GEO.capDist, GEO.bridge, GEO.vein])
+);
+export const ART_PLS = GEO.art.map((p) => makePolyline(p));
+export const VEN_PLS = GEO.ven.map((p) => makePolyline(p));
+
+export const RETURN_PLS = GEO.returns.map((r) => makePolyline(r.route));
+
+/** Tube junction indices */
+export const PROX_END_IDX = GEO.proxEnd; // 128
+export const MARKER_IDX = PROX_RETURNS[47].tubeIndex; // 124
+export const MARKER_PT: Pt = GEO.tube[MARKER_IDX]; // [571.8, 267.1]
+export const HAIRPIN_IDX = GEO.hairpin; // 195
+export const LOOP_END_IDX = 268; // top of ascending limb entering second coil
+export const MARKER2_IDX = 272; // just past the loop, start of second coil
+export const MARKER2_PT: Pt = GEO.tube[MARKER2_IDX];
+export const DUCT_JOIN_IDX = 365; // where tube meets duct at [992, 225.8]
+
+/** Fast check: is a vessel point (e.g. red blood cell) behind the painted tube? */
+export function isBehindTube(pt: Pt, margin = 16.5): boolean {
+  const m2 = margin * margin;
+  const tube = GEO.tube;
+  for (let i = 2; i < tube.length - 1; i++) {
+    const ax = tube[i][0];
+    const ay = tube[i][1];
+    const bx = tube[i + 1][0];
+    const by = tube[i + 1][1];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    let t = len2 > 1e-6 ? ((pt[0] - ax) * dx + (pt[1] - ay) * dy) / len2 : 0;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const cx = ax + t * dx - pt[0];
+    const cy = ay + t * dy - pt[1];
+    if (cx * cx + cy * cy < m2) return true;
+  }
+  return false;
+}
+
+/** Proximal return indices with short hops (<= 37 plate units) where tube & vessel sit side by side. */
+export const SHORT_PROX_RETURN_INDICES: number[] = GEO.returns
+  .map((r, i) => ({
+    i,
+    where: r.where,
+    d: Math.hypot(r.exit[0] - r.entry[0], r.exit[1] - r.entry[1]),
+  }))
+  .filter((x) => x.where === "proximal" && x.d <= 38)
+  .map((x) => x.i);
+
+/** Check if a tube index lies on the UNDER pass of any self-crossing. */
+export function isUnderCrossing(tubeIdx: number): boolean {
+  for (const c of GEO.crossings) {
+    if (tubeIdx >= c.under - 12 && tubeIdx <= c.under + 12) return true;
+  }
+  return false;
+}
+
+/** SVG path segments for the tube split at UNDER crossing windows so crossings read 3D. */
+export const TUBE_UNDER_PATHS: string[] = GEO.crossings.map((c) =>
+  subPathD(GEO.tube, c.under - 12, c.under + 12)
+);
+
+export const TUBE_OVER_PATHS: string[] = (() => {
+  const ranges: [number, number][] = [];
+  const sorted = [...GEO.crossings].sort((a, b) => a.under - b.under);
+  let cur = 0;
+  for (const c of sorted) {
+    const start = Math.max(0, c.under - 12);
+    if (start > cur) ranges.push([cur, start]);
+    cur = Math.min(GEO.tube.length - 1, c.under + 12);
+  }
+  if (cur < GEO.tube.length - 1) ranges.push([cur, GEO.tube.length - 1]);
+  return ranges.map(([a, b]) => subPathD(GEO.tube, a, b));
+})();
+
+/** Slim dark-red blood vessel branching from ven[1][22] (890.1, 324.7) down beside duct's left wall (x=947). */
+export const DUCT_VESSEL_X = 947;
+export const DUCT_VESSEL_PTS: Pt[] = (() => {
+  const pts: Pt[] = [];
+  // Cubic Bezier from ven[1][22] curving smoothly right and down into vertical line at x=947
+  const p0: Pt = [889.6, 324.5];
+  const p1: Pt = [928, 326];
+  const p2: Pt = [DUCT_VESSEL_X, 344];
+  const p3: Pt = [DUCT_VESSEL_X, 376];
+  const steps = 20;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const u = 1 - t;
+    const x = u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0];
+    const y = u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1];
+    pts.push([x, y]);
+  }
+  for (let y = 390; y <= 822; y += 16) {
+    pts.push([DUCT_VESSEL_X, y]);
+  }
+  return pts;
+})();
+
+/** Same vessel reversed so flow runs UP from bottom of frame into ven[1] -> vein. */
+export const DUCT_VESSEL_UP_PTS: Pt[] = [...DUCT_VESSEL_PTS].reverse();
+export const DUCT_VESSEL_UP_PL = makePolyline(DUCT_VESSEL_UP_PTS);
+export const DUCT_VESSEL_D = polylineToPathD(DUCT_VESSEL_PTS);
+/** Full vessel path for RBCs rising from off-screen bottom beside the duct through ven[1] -> capDist -> bridge -> vein. */
+export const DUCT_VESSEL_TO_VEIN_PL = makePolyline(
+  concatPaths([DUCT_VESSEL_UP_PTS, GEO.ven[1].slice(22), GEO.capDist.slice(39), GEO.bridge, GEO.vein])
+);
+
+/** Build a route from any y along the straight duct-side vessel up to the vein. */
+function makeDuctReturnRoute(entryY: number): Polyline {
+  const seg: Pt[] = [];
+  for (let y = entryY; y >= 376; y -= 12) {
+    seg.push([DUCT_VESSEL_X, y]);
+  }
+  // Curved portion reversed (indices 20 down to 0)
+  const curveUp = DUCT_VESSEL_PTS.slice(0, 21).reverse();
+  return makePolyline(
+    concatPaths([seg, curveUp, GEO.ven[1].slice(22), GEO.capDist.slice(39), GEO.bridge, GEO.vein])
+  );
+}
+
+/** 6 specific horizontal short-hop duct-crossing specs used in s10 ("more goes back"). */
+export const DUCT_CROSSINGS: {
+  exit: Pt;
+  entry: Pt;
+  route: Polyline;
+}[] = [386, 422, 458, 494, 530, 566].map((y) => ({
+  exit: [970, y] as Pt,
+  entry: [DUCT_VESSEL_X, y] as Pt,
+  route: makeDuctReturnRoute(y),
+}));
+
+/** Two short cut-off green-gold side branches entering the right side of the collecting duct. */
+export interface DuctBranchSpec {
+  id: string;
+  /** Centerline points from outer cut-off mouth -> root tucked inside duct wall -> center of duct. */
+  pts: Pt[];
+  /** Path for painted stub (mouth -> root at x=1008). */
+  stubPts: Pt[];
+  /** Full path for pale extra drops entering from mouth down to bottom of duct (y=816). */
+  dropRoute: Polyline;
+  d: string;
+  mouth: Pt;
+  angleDeg: number;
+}
+
+export const DUCT_SIDE_BRANCHES: DuctBranchSpec[] = [
+  { id: "upper", joinY: 162, mouthX: 1052, mouthY: 140 },
+  { id: "lower", joinY: 492, mouthX: 1052, mouthY: 470 },
+].map(({ id, joinY, mouthX, mouthY }) => {
+  const stubPts: Pt[] = [
+    [mouthX, mouthY],
+    [1036, mouthY + 9],
+    [1020, joinY - 4],
+    [1006, joinY],
+  ];
+  const pts: Pt[] = [...stubPts, [992, joinY + 10]];
+  const dropPts: Pt[] = [...pts];
+  for (let y = joinY + 28; y <= 816; y += 18) {
+    dropPts.push([992, y]);
+  }
+  const dx = stubPts[0][0] - stubPts[1][0];
+  const dy = stubPts[0][1] - stubPts[1][1];
+  const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  return {
+    id,
+    pts,
+    stubPts,
+    dropRoute: makePolyline(dropPts),
+    d: polylineToPathD(stubPts),
+    mouth: [mouthX, mouthY] as Pt,
+    angleDeg,
+  };
+});
+
+/** Precomputed path strings for bright highlight overlays */
+export const FULL_TUBE_D = polylineToPathD(GEO.tube);
+export const PROX_TUBE_D = subPathD(GEO.tube, GEO.proxStart, GEO.proxEnd);
+export const LOOP_TUBE_D = subPathD(GEO.tube, GEO.proxEnd, LOOP_END_IDX);
+export const POST_GLOM_VESSEL_D = polylineToPathD(POST_GLOM_VESSEL_PL.pts);
+export const FULL_VESSEL_D = polylineToPathD(MAIN_VESSEL_PL.pts);
+export const ART_D_LIST = GEO.art.map(polylineToPathD);
+export const VEN_D_LIST = GEO.ven.map(polylineToPathD);
+export const DUCT_D = polylineToPathD(GEO.duct);
+
+/** Feature crossing for s03 close-up: returns[12] at index 50, clear tissue gap ~48 units */
+export const S03_CROSS_INDEX = 12;
+export const S03_CROSS = GEO.returns[S03_CROSS_INDEX];
+export const S03_CROSS_PL = RETURN_PLS[S03_CROSS_INDEX];
+
+/** 10 x 10 grid of 100 waiting drops in the clear cream area top-left above incoming artery */
+export interface GridDrop {
+  index: number;
+  row: number;
+  col: number;
+  pos: Pt;
+}
+
+export const GRID_DROPS: GridDrop[] = (() => {
+  const out: GridDrop[] = [];
+  const spacing = 10.2;
+  const startX = 76;
+  const startY = 46;
+  for (let r = 0; r < 10; r++) {
+    for (let c = 0; c < 10; c++) {
+      out.push({
+        index: r * 10 + c,
+        row: r,
+        col: c,
+        pos: [startX + c * spacing, startY + r * spacing],
+      });
+    }
+  }
+  if (out.length !== 100) {
+    throw new Error(`Expected exactly 100 waiting grid drops, got ${out.length}`);
+  }
+  return out;
+})();
+
+/** Exact glomerulus image placement in plate units (registered with map.jpg) */
+export const GLOM_RECT = {
+  x: 54.7,
+  y: 54.7,
+  w: 523.4 - 54.7,
+  h: 367.2 - 54.7,
+} as const;
+
+/** Wall close-up dimensions & layout constants (wall.jpg: 1536 x 1024 -> 1920 x 1080) */
+export const WALL = {
+  w: 1536,
+  h: 1024,
+  scale: 1920 / 1536, // 1.25
+  offsetY: -196, // maps wall y=157..1021 to screen y=0..1080
+  fringeTop: 440,
+  cellsTop: 515,
+  cellsBottom: 805,
+  tissueBottom: 905,
+  vesselWallBottom: 915,
+  vesselBottom: 1005,
+  seams: [327, 655, 982, 1310],
+  cellCenters: [164, 491, 818, 1146, 1423],
+} as const;
+
+export function wallToScreen(wx: number, wy: number): Pt {
+  return [wx * WALL.scale, wy * WALL.scale + WALL.offsetY];
+}
+
+// ===== cues.ts =====
+import { clamp, easeInOutCubic, lerp } from "../../engine/src/motion";
+import { findPhraseTiming } from "../../engine/src/timing";
+import type { FilmTimeline, ResolvedScene } from "../../engine/src/types";
+import { BASE_SCALE, PLATE_H, PLATE_W, S03_CROSS } from "./geoData";
+
+export interface SceneSpan {
+  id: string;
+  start: number;
+  end: number;
+  dur: number;
+  scene: ResolvedScene;
+}
+
+export interface FilmCues {
+  fps: number;
+  spans: Record<string, SceneSpan>;
+  // s01
+  s01_nephrons: number;
+  s01_pushesFluid: number;
+  s01_intoTube: number;
+  s01_reachesEnd: number;
+  s01_urine: number;
+  s01_goesBack: number;
+  s01_whereAlong: number;
+  // s02
+  s02_glomerulus: number;
+  s02_pushesWater: number;
+  s02_intoTube: number;
+  s02_tooBig: number;
+  s02_stayBlood: number;
+  // s03
+  s03_bloodVessels: number;
+  s03_fluidTube: number;
+  s03_neverJoin: number;
+  s03_crossingWall: number;
+  s03_slippingIn: number;
+  s03_called: number;
+  // s04
+  s04_picture100: number;
+  s04_coiledStretch: number;
+  s04_proximal: number;
+  s04_dipsDown: number;
+  s04_loopOf: number;
+  // s05
+  s05_latePoint: number;
+  s05_hardlyAny: number;
+  s05_aboutTen: number;
+  s05_aboutHalf: number;
+  // s06_hold
+  // s07
+  s07_aboutHalf: number;
+  s07_researchers: number;
+  s07_drewSamples: number;
+  s07_lastSpot: number;
+  s07_onAverage: number;
+  s07_48: number;
+  // s08
+  s08_cellsWall: number;
+  s08_carrySalt: number;
+  s08_waterFollows: number;
+  s08_tinyVessels: number;
+  s08_carryBoth: number;
+  // s09
+  s09_aroundLoop: number;
+  s09_justPast: number;
+  s09_76: number;
+  s09_averagesFrom: number;
+  s09_showPattern: number;
+  s09_alreadyOver: number;
+  // s10
+  s10_collectingDuct: number;
+  s10_otherNephrons: number;
+  s10_finalAdj: number;
+  s10_moreGoesBack: number;
+  s10_urine: number;
+  // s11
+  s11_crossesWall: number;
+  s11_mostEarly: number;
+  s11_crossesEarly: number;
+}
+
+function getSpan(timeline: FilmTimeline, id: string): SceneSpan {
+  const s = timeline.scenes.find((sc) => sc.id === id);
+  if (!s) throw new Error(`[pilot-nephron] Missing scene "${id}" in timeline`);
+  return { id, start: s.startFrame, end: s.startFrame + s.durationInFrames, dur: s.durationInFrames, scene: s };
+}
+
+function gAt(span: SceneSpan, phrase: string, fps: number, offsetSec = 0): number {
+  const m = findPhraseTiming(span.scene.words, phrase);
+  if (!m) {
+    throw new Error(`[pilot-nephron] Cue phrase "${phrase}" not found in scene "${span.id}"`);
+  }
+  return span.start + Math.round((m.startSec + offsetSec) * fps);
+}
+
+export function resolveFilmCues(timeline: FilmTimeline): FilmCues {
+  const fps = timeline.fps;
+  const s01 = getSpan(timeline, "s01");
+  const s02 = getSpan(timeline, "s02");
+  const s03 = getSpan(timeline, "s03");
+  const s04 = getSpan(timeline, "s04");
+  const s05 = getSpan(timeline, "s05");
+  const s06 = getSpan(timeline, "s06_hold");
+  const s07 = getSpan(timeline, "s07");
+  const s08 = getSpan(timeline, "s08");
+  const s09 = getSpan(timeline, "s09");
+  const s10 = getSpan(timeline, "s10");
+  const s11 = getSpan(timeline, "s11");
+
+  return {
+    fps,
+    spans: { s01, s02, s03, s04, s05, s06_hold: s06, s07, s08, s09, s10, s11 },
+
+    s01_nephrons: gAt(s01, "nephrons", fps),
+    s01_pushesFluid: gAt(s01, "pushes fluid", fps),
+    s01_intoTube: gAt(s01, "into a long tube", fps),
+    s01_reachesEnd: gAt(s01, "reaches the end", fps),
+    s01_urine: gAt(s01, "urine", fps),
+    s01_goesBack: gAt(s01, "goes back into the blood", fps),
+    s01_whereAlong: gAt(s01, "Where along the tube", fps),
+
+    s02_glomerulus: gAt(s02, "glomerulus", fps),
+    s02_pushesWater: gAt(s02, "pushes water", fps),
+    s02_intoTube: gAt(s02, "into the tube", fps),
+    s02_tooBig: gAt(s02, "Blood cells are too big", fps),
+    s02_stayBlood: gAt(s02, "stay in the blood", fps),
+
+    s03_bloodVessels: gAt(s03, "blood in its vessels", fps),
+    s03_fluidTube: gAt(s03, "fluid in the tube", fps),
+    s03_neverJoin: gAt(s03, "never join up", fps),
+    s03_crossingWall: gAt(s03, "crossing the wall", fps),
+    s03_slippingIn: gAt(s03, "slipping into a vessel", fps),
+    s03_called: gAt(s03, "return is called", fps),
+
+    s04_picture100: gAt(s04, "picture 100", fps),
+    s04_coiledStretch: gAt(s04, "coiled stretch", fps),
+    s04_proximal: gAt(s04, "proximal tubule", fps),
+    s04_dipsDown: gAt(s04, "dips down", fps),
+    s04_loopOf: gAt(s04, "loop of", fps),
+
+    s05_latePoint: gAt(s05, "late point", fps),
+    s05_hardlyAny: gAt(s05, "Hardly any", fps),
+    s05_aboutTen: gAt(s05, "about ten", fps),
+    s05_aboutHalf: gAt(s05, "about half", fps),
+
+    s07_aboutHalf: gAt(s07, "about half", fps),
+    s07_researchers: gAt(s07, "Researchers", fps),
+    s07_drewSamples: gAt(s07, "drew tiny samples", fps),
+    s07_lastSpot: gAt(s07, "last spot", fps),
+    s07_onAverage: gAt(s07, "On average", fps),
+    s07_48: gAt(s07, "48", fps),
+
+    s08_cellsWall: gAt(s08, "Cells in the wall", fps),
+    s08_carrySalt: gAt(s08, "carry salt", fps),
+    s08_waterFollows: gAt(s08, "water follows", fps),
+    s08_tinyVessels: gAt(s08, "Tiny blood vessels", fps),
+    s08_carryBoth: gAt(s08, "carry both away", fps),
+
+    s09_aroundLoop: gAt(s09, "around the loop", fps),
+    s09_justPast: gAt(s09, "just past it", fps),
+    s09_76: gAt(s09, "76", fps),
+    s09_averagesFrom: gAt(s09, "averages from", fps),
+    s09_showPattern: gAt(s09, "show the pattern", fps),
+    s09_alreadyOver: gAt(s09, "already over", fps),
+
+    s10_collectingDuct: gAt(s10, "collecting duct", fps),
+    s10_otherNephrons: gAt(s10, "other nephrons", fps),
+    s10_finalAdj: gAt(s10, "final adjustment", fps),
+    s10_moreGoesBack: gAt(s10, "more goes back", fps),
+    s10_urine: gAt(s10, "urine", fps),
+
+    s11_crossesWall: gAt(s11, "crosses the wall", fps),
+    s11_mostEarly: gAt(s11, "most of it", fps),
+    s11_crossesEarly: gAt(s11, "crosses early", fps),
+  };
+}
+
+export interface CamState {
+  cx: number; // plate x at screen center
+  cy: number; // plate y at screen center
+  zoom: number; // 1.0 = full map fits 1920x1080
+}
+
+const FULL_CAM: CamState = { cx: PLATE_W / 2, cy: PLATE_H / 2, zoom: 1.0 };
+const GLOM_CAM: CamState = { cx: 268, cy: 206, zoom: 2.48 };
+const S03_CROSS_MID_X = (S03_CROSS.exit[0] + S03_CROSS.entry[0]) / 2;
+const S03_CROSS_MID_Y = (S03_CROSS.exit[1] + S03_CROSS.entry[1]) / 2;
+
+function lerpCam(a: CamState, b: CamState, t: number): CamState {
+  const e = easeInOutCubic(clamp(t));
+  // Clamp camera center so plate edges never reveal empty background!
+  const zoom = lerp(a.zoom, b.zoom, e);
+  const halfW = PLATE_W / (2 * zoom);
+  const halfH = PLATE_H / (2 * zoom);
+  const rawCx = lerp(a.cx, b.cx, e);
+  const rawCy = lerp(a.cy, b.cy, e);
+  return {
+    zoom,
+    cx: clamp(rawCx, halfW, PLATE_W - halfW),
+    cy: clamp(rawCy, halfH, PLATE_H - halfH),
+  };
+}
+
+function clampCam(c: CamState): CamState {
+  const zoom = Math.max(1.0, c.zoom);
+  const halfW = PLATE_W / (2 * zoom);
+  const halfH = PLATE_H / (2 * zoom);
+  return {
+    zoom,
+    cx: clamp(c.cx, halfW, PLATE_W - halfW),
+    cy: clamp(c.cy, halfH, PLATE_H - halfH),
+  };
+}
+
+/**
+ * Continuous piecewise-smooth camera across the entire film.
+ * Driven strictly by globalFrame so scene boundaries have zero jump or cut.
+ */
+export function sampleCamera(gf: number, cues: FilmCues): CamState {
+  const { s01, s02, s03, s04, s07, s08, s09, s10, s11 } = cues.spans;
+
+  const s01Start: CamState = { cx: 190, cy: 196, zoom: 2.15 };
+  const s01Glom: CamState = { cx: 280, cy: 204, zoom: 1.82 };
+  const s03CrossCam: CamState = { cx: S03_CROSS_MID_X + 6, cy: S03_CROSS_MID_Y + 4, zoom: 2.15 };
+  const s07WallZoom: CamState = { cx: 485, cy: 255, zoom: 1.78 };
+  const s09IntroCam: CamState = { cx: 615, cy: 380, zoom: 1.15 };
+  const s10DuctCam: CamState = { cx: 905, cy: 335, zoom: 1.24 };
+  const s10UrineCam: CamState = { cx: 880, cy: 430, zoom: 1.06 };
+
+  const keys: { f: number; cam: CamState }[] = [
+    // s01: close on incoming artery -> follow through knot into cup -> ease out to full map
+    { f: s01.start, cam: s01Start },
+    { f: cues.s01_pushesFluid + 28, cam: s01Glom },
+    { f: cues.s01_reachesEnd - 15, cam: FULL_CAM },
+    { f: s01.end - 18, cam: FULL_CAM },
+    // s02: move smoothly in on glomerulus (2.48x, glom.jpg cross-fades in)
+    { f: s02.start + 52, cam: GLOM_CAM },
+    { f: s02.end - 22, cam: { cx: 274, cy: 214, zoom: 2.38 } },
+    // s03: pull back to full map, then zoom gently onto one crossing drop
+    { f: s03.start + 50, cam: FULL_CAM },
+    { f: cues.s03_crossingWall - 42, cam: FULL_CAM },
+    { f: cues.s03_crossingWall + 22, cam: s03CrossCam },
+    { f: s03.end - 20, cam: { cx: S03_CROSS_MID_X - 18, cy: S03_CROSS_MID_Y + 26, zoom: 1.98 } },
+    // s04: ease back to full map for 100 drops + labeled stretches
+    { f: s04.start + 50, cam: FULL_CAM },
+    // s05, s06_hold, s07: hold full map cleanly so counter, choices, and 48 crossings all read
+    { f: s07.end - 6, cam: FULL_CAM },
+    // brief zoom toward proximal coil wall as s08 cross-fades to wall.jpg
+    { f: s08.start + 34, cam: s07WallZoom },
+    { f: s08.end - 14, cam: s09IntroCam },
+    // s09: settle gently to full map so 52->24 flow + counter read clearly
+    { f: s09.start + 48, cam: FULL_CAM },
+    { f: s09.end - 20, cam: FULL_CAM },
+    // s10: gently lean toward collecting duct, then reveal bottom
+    { f: s10.start + 75, cam: s10DuctCam },
+    { f: cues.s10_moreGoesBack + 24, cam: s10DuctCam },
+    { f: cues.s10_urine + 15, cam: s10UrineCam },
+    // s11: pull smoothly back to whole map
+    { f: s11.start + 48, cam: FULL_CAM },
+    { f: s11.end + 10, cam: FULL_CAM },
+  ];
+
+  if (gf <= keys[0].f) return clampCam(keys[0].cam);
+  for (let i = 1; i < keys.length; i++) {
+    if (gf <= keys[i].f) {
+      const a = keys[i - 1];
+      const b = keys[i];
+      const t = b.f > a.f ? (gf - a.f) / (b.f - a.f) : 1;
+      return lerpCam(a.cam, b.cam, t);
+    }
+  }
+  return clampCam(keys[keys.length - 1].cam);
+}
+
+/** Opacity for the high-res glom.jpg overlay when zoomed close to the knot. */
+export function sampleGlomOpacity(gf: number, cues: FilmCues): number {
+  const cam = sampleCamera(gf, cues);
+  const { s01, s02, s03 } = cues.spans;
+  if (gf > s03.start + 60) return 0;
+  // Fade in smoothly whenever camera zoom > 1.55 and centered near the knot
+  const distToKnot = Math.hypot(cam.cx - 268, cam.cy - 206);
+  const zoomGate = clamp((cam.zoom - 1.45) / 0.55);
+  const distGate = clamp(1 - (distToKnot - 80) / 140);
+  // Extra smooth hold in s02
+  if (gf >= s01.start && gf <= s03.start + 60) {
+    const t = zoomGate * distGate;
+    return easeInOutCubic(t);
+  }
+  return 0;
+}
+
+/** Opacity for wall.jpg close-up scene (s08). */
+export function sampleWallOpacity(gf: number, cues: FilmCues): number {
+  const { s08 } = cues.spans;
+  if (gf < s08.start - 4 || gf > s08.end + 18) return 0;
+  const fadeInT = easeInOutCubic(clamp((gf - (s08.start + 16)) / 20));
+  const fadeOutT = 1 - easeInOutCubic(clamp((gf - (s08.end - 18)) / 22));
+  return clamp(fadeInT * fadeOutT);
+}
+
+/** Project a plate coordinate (px, py) to 1920x1080 screen coordinates under cam. */
+export function plateToScreen(px: number, py: number, cam: CamState): [number, number] {
+  const s = BASE_SCALE * cam.zoom;
+  return [960 + (px - cam.cx) * s, 540 + (py - cam.cy) * s];
+}
+
+// ===== sim.ts =====
+import { clamp, easeInOutCubic, easeOutCubic, lerp } from "../../engine/src/motion";
+import type { FilmCues } from "./cues";
+import {
+  AFF_PL,
+  ART_PLS,
+  DUCT_CROSSINGS,
+  DUCT_JOIN_IDX,
+  DUCT_SIDE_BRANCHES,
+  DUCT_VESSEL_UP_PL,
+  GEO,
+  GLOM_PL,
+  GRID_DROPS,
+  isBehindTube,
+  isUnderCrossing,
+  LOOP_RETURNS,
+  MAIN_VESSEL_PL,
+  MARKER_IDX,
+  PROX_RETURNS,
+  RETURN_PLS,
+  samplePolyline,
+  samplePolylineAtIndex,
+  seededRand,
+  SHORT_PROX_RETURN_INDICES,
+  TUBE_PL,
+  VEN_PLS,
+  WALL,
+  type Pt,
+} from "./geoData";
+
+export interface BloodCell {
+  pos: Pt;
+  dark: boolean;
+  highlight?: boolean;
+  key: string;
+}
+
+export interface DropSprite {
+  pos: Pt;
+  opacity: number;
+  scale?: number;
+  pale?: boolean;
+  highlight?: boolean;
+  key: string;
+}
+
+export type DropLayer = "vessel" | "tube_under" | "tube_over" | "crossing";
+
+export interface ActiveDrop {
+  layer: DropLayer;
+  drop: DropSprite;
+}
+
+const RBC_SPACING = 34; // plate units
+const RBC_SPEED = 52; // plate units / sec
+const RETURN_VESSEL_SPEED = 112; // plate units / sec
+const CROSS_FRAMES = 18; // 0.6s at 30fps
+
+/** Continuous red blood cells along main vessel path and all art/ven strands. */
+export function computeBloodCells(gf: number, cues: FilmCues): BloodCell[] {
+  const sec = gf / cues.fps;
+  const cells: BloodCell[] = [];
+  const shift = (sec * RBC_SPEED) % RBC_SPACING;
+
+  // Main vessel path: aff -> glom -> eff -> capProx -> vr -> capDist -> bridge -> vein
+  const nMain = Math.floor(MAIN_VESSEL_PL.total / RBC_SPACING);
+  // Highlight 2 RBCs during s02 "Blood cells are too big" that are winding through glom -> eff
+  const s02 = cues.spans.s02;
+  const showHighlight = gf >= cues.s02_tooBig - 4 && gf <= s02.end + 10;
+  const glomStartS = AFF_PL.total;
+  const effEndS = AFF_PL.total + GLOM_PL.total + 205;
+
+  const pushCell = (pos: Pt, dark: boolean, key: string, highlight?: boolean) => {
+    // Fault 2: completely hide any red cell while its path lies behind the tube
+    if (isBehindTube(pos, 16.5)) return;
+    cells.push({ pos, dark, key, highlight });
+  };
+
+  for (let i = 0; i < nMain; i++) {
+    const s = (i * RBC_SPACING + shift) % MAIN_VESSEL_PL.total;
+    const pos = samplePolyline(MAIN_VESSEL_PL, s);
+    // Dark rim highlight needed in darker lower vessels (vr, bridge, vein)
+    const dark = s > AFF_PL.total + GLOM_PL.total + 220;
+    pushCell(pos, dark, `m-${i}`);
+  }
+
+  // Pick the 2 RBCs winding out of the lower half of glom into eff at s02_tooBig
+  if (showHighlight) {
+    const tSince = (gf - cues.s02_tooBig) / cues.fps;
+    const baseS = glomStartS + 320;
+    for (let h = 0; h < 2; h++) {
+      const targetS = baseS + h * 110 + tSince * RBC_SPEED;
+      if (targetS >= glomStartS - 20 && targetS <= effEndS + 140) {
+        const pos = samplePolyline(MAIN_VESSEL_PL, clamp(targetS, 0, MAIN_VESSEL_PL.total));
+        pushCell(pos, false, `hl-${h}`, true);
+      }
+    }
+  }
+
+  // Extra art strands
+  for (let a = 0; a < ART_PLS.length; a++) {
+    const pl = ART_PLS[a];
+    const localShift = (sec * (RBC_SPEED * 0.88) + a * 11) % RBC_SPACING;
+    for (let s = localShift; s < pl.total; s += RBC_SPACING) {
+      pushCell(samplePolyline(pl, s), false, `a-${a}-${Math.round(s)}`);
+    }
+  }
+
+  // Extra ven strands
+  for (let v = 0; v < VEN_PLS.length; v++) {
+    const pl = VEN_PLS[v];
+    const localShift = (sec * (RBC_SPEED * 0.84) + v * 13) % RBC_SPACING;
+    for (let s = localShift; s < pl.total; s += RBC_SPACING) {
+      pushCell(samplePolyline(pl, s), true, `v-${v}-${Math.round(s)}`);
+    }
+  }
+
+  // Fault 1: slim dark-red blood vessel beside collecting duct, RBCs moving UP toward vein
+  const ductRbcSpacing = 54;
+  const ductShift = (sec * (RBC_SPEED * 0.78)) % ductRbcSpacing;
+  for (let s = ductShift; s < DUCT_VESSEL_UP_PL.total - 6; s += ductRbcSpacing) {
+    pushCell(samplePolyline(DUCT_VESSEL_UP_PL, s), true, `dv-${Math.round(s)}`);
+  }
+
+  return cells;
+}
+
+/** Smooth 2-stage wall crossing: pause a beat at the wall, then glide across to vessel entry. */
+function crossingPos(exit: Pt, entry: Pt, rawT: number): Pt {
+  const t = clamp(rawT);
+  // First 30% = pause a beat right at the tube wall with slight nudge
+  const easeT = t < 0.28 ? (t / 0.28) * 0.08 : 0.08 + easeInOutCubic((t - 0.28) / 0.72) * 0.92;
+  return [lerp(exit[0], entry[0], easeT), lerp(exit[1], entry[1], easeT)];
+}
+
+/** Precomputed deterministic specs for the 100-drop cohort. */
+interface CohortSpec {
+  id: number; // 0..99
+  kind: "proximal" | "loop" | "remaining";
+  returnIdx: number; // 0..75 or -1
+  gridPos: Pt;
+  restIdx: number; // tube index where the 52 gather at end of s07
+  s09EndIdx: number; // tube index where the 24 sit at end of s09
+  s10DelaySec: number; // stagger for entering duct
+}
+
+const COHORT: CohortSpec[] = (() => {
+  const rng = seededRand(20261221);
+  const out: CohortSpec[] = [];
+  // Assign 48 proximal, 28 loop, 24 remaining shuffled visually across the 10x10 grid so
+  // pouring into the cup looks organic rather than top-rows-only.
+  const gridIndices = Array.from({ length: 100 }, (_, i) => i);
+  for (let i = gridIndices.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = gridIndices[i];
+    gridIndices[i] = gridIndices[j];
+    gridIndices[j] = tmp;
+  }
+
+  for (let k = 0; k < 48; k++) {
+    out.push({
+      id: k,
+      kind: "proximal",
+      returnIdx: k,
+      gridPos: GRID_DROPS[gridIndices[k]].pos,
+      restIdx: 0,
+      s09EndIdx: 0,
+      s10DelaySec: 0,
+    });
+  }
+  // Fault 5: spread all 52 remaining drops evenly from tube[6] to MARKER_IDX (124)
+  // so every drop is visibly separate and at or before the sample spot during the 48 hold.
+  const holdStep = (MARKER_IDX - 6) / 51; // ~2.3137 indices (~13.8 plate units apart)
+  for (let k = 0; k < 28; k++) {
+    out.push({
+      id: 48 + k,
+      kind: "loop",
+      returnIdx: 48 + k,
+      gridPos: GRID_DROPS[gridIndices[48 + k]].pos,
+      restIdx: MARKER_IDX - k * holdStep,
+      s09EndIdx: 0,
+      s10DelaySec: 0,
+    });
+  }
+  for (let k = 0; k < 24; k++) {
+    const frac = k / 23;
+    out.push({
+      id: 76 + k,
+      kind: "remaining",
+      returnIdx: -1,
+      gridPos: GRID_DROPS[gridIndices[76 + k]].pos,
+      restIdx: MARKER_IDX - (28 + k) * holdStep,
+      // By end of s09, the 24 sit evenly along ascending limb into second coil (258..334)
+      s09EndIdx: 334 - frac * 76,
+      s10DelaySec: k * 0.36,
+    });
+  }
+
+  // Runtime invariant assertions
+  const proxCount = out.filter((d) => d.kind === "proximal").length;
+  const loopCount = out.filter((d) => d.kind === "loop").length;
+  const remCount = out.filter((d) => d.kind === "remaining").length;
+  if (out.length !== 100 || proxCount !== 48 || loopCount !== 28 || remCount !== 24) {
+    throw new Error(
+      `[pilot-nephron] Invalid cohort counts: total=${out.length}, prox=${proxCount}, loop=${loopCount}, rem=${remCount}`
+    );
+  }
+  return out;
+})();
+
+function proxExitFrame(k: number, cues: FilmCues): number {
+  const s07 = cues.spans.s07;
+  // Last proximal drop finishes crossing (exit + 18 frames) right before s07_48 ("48")!
+  const lastDone = Math.min(cues.s07_48 - 2, s07.end - 30);
+  const lastExit = lastDone - CROSS_FRAMES;
+  const firstExit = s07.start + Math.round(2.5 * cues.fps);
+  return firstExit + (k / 47) * (lastExit - firstExit);
+}
+
+function loopExitFrame(k: number, cues: FilmCues): number {
+  const s09 = cues.spans.s09;
+  const lastDone = Math.min(cues.s09_76 - 2, s09.end - 45);
+  const lastExit = lastDone - CROSS_FRAMES;
+  const firstExit = s09.start + 58; // the counter is on screen (at 48) before the first drop crosses
+  return firstExit + (k / 27) * (lastExit - firstExit);
+}
+
+export interface WorldFrameState {
+  drops: ActiveDrop[];
+  returnedCount: number; // exact live count of cohort drops that have entered a vessel
+  displayReturnedCount: number; // counter/grid value (stays 48 in s09 until "76", steps in 0.2s)
+  waitingCount: number; // exact live count of cohort drops still in the 10x10 cluster
+  tubeActiveDrops: number; // drops of cohort currently inside tube/duct
+  showCounter: boolean;
+  counterMode: "in_tube" | "returned";
+  bloodCells: BloodCell[];
+  bloodBoost: number; // 0..1 warmer/brighter red cell boost during vessel highlight
+  // s01..s03 ambient / featured light cues
+  tubeLightPos: number; // -1 if off, else 0..1 along full tube
+  tubeLightStrength: number;
+  proxLightPos: number; // -1 if off, else 0..1 along proximal stretch
+  proxLightStrength: number;
+  loopLightPos: number; // -1 if off, else 0..1 along loop stretch
+  loopLightStrength: number;
+  vesselGlow: number; // 0..1
+  vesselWavePos: number; // -1 if off, else 0..1 along post-glom vessel
+  vesselWaveStrength: number; // 0..1
+  // s07 pipette withdrawal
+  pipetteOpacity: number;
+  pipetteProgress: number; // 0..1 (withdraw blue fluid)
+  // sample spot markers
+  markerOpacity: number;
+  marker2Opacity: number;
+}
+
+/** Verify exact count invariants at the key narration timestamps. */
+let assertionsVerified = false;
+export function assertCountInvariants(cues: FilmCues): void {
+  if (assertionsVerified) return;
+  assertionsVerified = true;
+  // At s07_48 ("48"), exactly 48 cohort drops have entered a vessel
+  const at48 = computeCohortAt(cues.s07_48, cues).returnedCount;
+  if (at48 !== 48) {
+    throw new Error(`[pilot-nephron] Assertion failed: expected 48 returned at s07_48, got ${at48}`);
+  }
+  // At s09_76 ("76"), exactly 76 cohort drops have entered a vessel
+  const at76 = computeCohortAt(cues.s09_76, cues).returnedCount;
+  if (at76 !== 76) {
+    throw new Error(`[pilot-nephron] Assertion failed: expected 76 returned at s09_76, got ${at76}`);
+  }
+  // At s05 midpoint, all 100 are waiting in the grid
+  const atWait = computeCohortAt(cues.spans.s05.start + 30, cues).waitingCount;
+  if (atWait !== 100) {
+    throw new Error(`[pilot-nephron] Assertion failed: expected 100 waiting in s05, got ${atWait}`);
+  }
+  // Fault 5: verify all 52 remaining cohort drops are at or before MARKER_IDX (124)
+  for (const d of COHORT) {
+    if (d.kind !== "proximal" && d.restIdx > MARKER_IDX + 0.001) {
+      throw new Error(
+        `[pilot-nephron] Assertion failed: cohort drop ${d.id} restIdx=${d.restIdx} exceeds sample spot ${MARKER_IDX}`
+      );
+    }
+  }
+}
+
+function computeCohortAt(
+  gf: number,
+  cues: FilmCues
+): { drops: ActiveDrop[]; returnedCount: number; waitingCount: number; tubeActiveDrops: number } {
+  const { s04, s07, s09, s10, s11 } = cues.spans;
+  const drops: ActiveDrop[] = [];
+  let returnedCount = 0;
+  let waitingCount = 0;
+  let tubeActiveDrops = 0;
+
+  // Cohort visible from s04 "picture 100" through end of s10 (fading into continuous s11 loop)
+  if (gf < cues.s04_picture100 - 10 || gf > s11.start + 24) {
+    return { drops, returnedCount, waitingCount, tubeActiveDrops };
+  }
+  const enterOp = easeOutCubic(clamp((gf - (cues.s04_picture100 - 6)) / 18));
+  const exitOp = gf >= s11.start ? 1 - clamp((gf - s11.start) / 22) : 1;
+  const baseOp = enterOp * exitOp;
+
+  const CUP_ENTRY: Pt = [278, 206];
+  const TUBE_START: Pt = GEO.tube[0];
+
+  for (const d of COHORT) {
+    // Before s07 starts: all 100 wait in their crisp 10x10 cluster!
+    if (gf < s07.start + 6) {
+      waitingCount++;
+      drops.push({
+        layer: "tube_over",
+        drop: {
+          pos: d.gridPos,
+          opacity: baseOp,
+          scale: 0.92,
+          key: `coh-${d.id}`,
+        },
+      });
+      continue;
+    }
+
+    if (d.kind === "proximal") {
+      const k = d.returnIdx;
+      const spec = PROX_RETURNS[k];
+      const pl = RETURN_PLS[k];
+      const exF = proxExitFrame(k, cues);
+      const enF = exF + CROSS_FRAMES;
+      // Pour out of 10x10 grid smoothly so drop reaches cup -> tube -> exit on time
+      const pourStart = s07.start + 6 + (k / 47) * 84;
+      const cupEnd = pourStart + 18;
+
+      if (gf < pourStart) {
+        waitingCount++;
+        drops.push({
+          layer: "tube_over",
+          drop: { pos: d.gridPos, opacity: baseOp, scale: 0.92, key: `coh-${d.id}` },
+        });
+      } else if (gf < cupEnd) {
+        tubeActiveDrops++;
+        const t = easeInOutCubic((gf - pourStart) / (cupEnd - pourStart));
+        // Gentle arc into the cup opening
+        const midX = (d.gridPos[0] + CUP_ENTRY[0]) * 0.5 + 14;
+        const midY = (d.gridPos[1] + CUP_ENTRY[1]) * 0.5 - 24;
+        const x = (1 - t) * (1 - t) * d.gridPos[0] + 2 * (1 - t) * t * midX + t * t * TUBE_START[0];
+        const y = (1 - t) * (1 - t) * d.gridPos[1] + 2 * (1 - t) * t * midY + t * t * TUBE_START[1];
+        drops.push({
+          layer: "tube_over",
+          drop: { pos: [x, y], opacity: baseOp, scale: lerp(0.92, 1.0, t), key: `coh-${d.id}` },
+        });
+      } else if (gf < exF) {
+        tubeActiveDrops++;
+        const u = clamp((gf - cupEnd) / Math.max(1, exF - cupEnd));
+        const idx = u * spec.tubeIndex;
+        const pos = samplePolylineAtIndex(TUBE_PL, idx);
+        drops.push({
+          layer: isUnderCrossing(Math.round(idx)) ? "tube_under" : "tube_over",
+          drop: { pos, opacity: baseOp, scale: 1.0, key: `coh-${d.id}` },
+        });
+      } else if (gf < enF) {
+        const rawT = (gf - exF) / CROSS_FRAMES;
+        drops.push({
+          layer: "crossing",
+          drop: {
+            pos: crossingPos(spec.exit, spec.entry, rawT),
+            opacity: baseOp,
+            scale: 1.02,
+            key: `coh-${d.id}`,
+          },
+        });
+      } else {
+        // Entered the vessel! Count it!
+        returnedCount++;
+        const sRide = ((gf - enF) / cues.fps) * RETURN_VESSEL_SPEED;
+        if (sRide <= pl.total) {
+          drops.push({
+            layer: "vessel",
+            drop: {
+              pos: samplePolyline(pl, sRide),
+              opacity: baseOp,
+              scale: 0.96,
+              key: `coh-${d.id}`,
+            },
+          });
+        }
+      }
+    } else if (d.kind === "loop") {
+      const k = d.returnIdx - 48;
+      const spec = LOOP_RETURNS[k];
+      const pl = RETURN_PLS[d.returnIdx];
+      const pourStart = s07.start + 16 + (k / 27) * 100;
+      const cupEnd = pourStart + 18;
+      const gatherDone = s07.start + 300 + (k / 27) * 90;
+      const exF = loopExitFrame(k, cues);
+      const enF = exF + CROSS_FRAMES;
+
+      if (gf < pourStart) {
+        waitingCount++;
+        drops.push({
+          layer: "tube_over",
+          drop: { pos: d.gridPos, opacity: baseOp, scale: 0.92, key: `coh-${d.id}` },
+        });
+      } else if (gf < cupEnd) {
+        tubeActiveDrops++;
+        const t = easeInOutCubic((gf - pourStart) / (cupEnd - pourStart));
+        const midX = (d.gridPos[0] + CUP_ENTRY[0]) * 0.5 + 14;
+        const midY = (d.gridPos[1] + CUP_ENTRY[1]) * 0.5 - 24;
+        const x = (1 - t) * (1 - t) * d.gridPos[0] + 2 * (1 - t) * t * midX + t * t * TUBE_START[0];
+        const y = (1 - t) * (1 - t) * d.gridPos[1] + 2 * (1 - t) * t * midY + t * t * TUBE_START[1];
+        drops.push({
+          layer: "tube_over",
+          drop: { pos: [x, y], opacity: baseOp, scale: lerp(0.92, 0.88, t), key: `coh-${d.id}` },
+        });
+      } else if (gf < s09.start) {
+        tubeActiveDrops++;
+        const u = easeOutCubic(clamp((gf - cupEnd) / Math.max(1, gatherDone - cupEnd)));
+        const idx = u * d.restIdx;
+        drops.push({
+          layer: isUnderCrossing(Math.round(idx)) ? "tube_under" : "tube_over",
+          drop: { pos: samplePolylineAtIndex(TUBE_PL, idx), opacity: baseOp, scale: 0.88, key: `coh-${d.id}` },
+        });
+      } else if (gf < exF) {
+        tubeActiveDrops++;
+        const u = easeInOutCubic(clamp((gf - s09.start) / Math.max(1, exF - s09.start)));
+        const idx = lerp(d.restIdx, spec.tubeIndex, u);
+        drops.push({
+          layer: isUnderCrossing(Math.round(idx)) ? "tube_under" : "tube_over",
+          drop: { pos: samplePolylineAtIndex(TUBE_PL, idx), opacity: baseOp, scale: 0.9, key: `coh-${d.id}` },
+        });
+      } else if (gf < enF) {
+        const rawT = (gf - exF) / CROSS_FRAMES;
+        drops.push({
+          layer: "crossing",
+          drop: {
+            pos: crossingPos(spec.exit, spec.entry, rawT),
+            opacity: baseOp,
+            scale: 1.02,
+            key: `coh-${d.id}`,
+          },
+        });
+      } else {
+        returnedCount++;
+        const sRide = ((gf - enF) / cues.fps) * RETURN_VESSEL_SPEED;
+        if (sRide <= pl.total) {
+          drops.push({
+            layer: "vessel",
+            drop: {
+              pos: samplePolyline(pl, sRide),
+              opacity: baseOp,
+              scale: 0.96,
+              key: `coh-${d.id}`,
+            },
+          });
+        }
+      }
+    } else {
+      // Remaining 24 drops
+      const k = d.id - 76;
+      const pourStart = s07.start + 30 + (k / 23) * 110;
+      const cupEnd = pourStart + 18;
+      const gatherDone = s07.start + 310 + (k / 23) * 90;
+      const s09Arrive = s09.start + 330 + (k / 23) * 140;
+
+      if (gf < pourStart) {
+        waitingCount++;
+        drops.push({
+          layer: "tube_over",
+          drop: { pos: d.gridPos, opacity: baseOp, scale: 0.92, key: `coh-${d.id}` },
+        });
+      } else if (gf < cupEnd) {
+        tubeActiveDrops++;
+        const t = easeInOutCubic((gf - pourStart) / (cupEnd - pourStart));
+        const midX = (d.gridPos[0] + CUP_ENTRY[0]) * 0.5 + 14;
+        const midY = (d.gridPos[1] + CUP_ENTRY[1]) * 0.5 - 24;
+        const x = (1 - t) * (1 - t) * d.gridPos[0] + 2 * (1 - t) * t * midX + t * t * TUBE_START[0];
+        const y = (1 - t) * (1 - t) * d.gridPos[1] + 2 * (1 - t) * t * midY + t * t * TUBE_START[1];
+        drops.push({
+          layer: "tube_over",
+          drop: { pos: [x, y], opacity: baseOp, scale: lerp(0.92, 0.88, t), key: `coh-${d.id}` },
+        });
+      } else if (gf < s09.start) {
+        tubeActiveDrops++;
+        const u = easeOutCubic(clamp((gf - cupEnd) / Math.max(1, gatherDone - cupEnd)));
+        const idx = u * d.restIdx;
+        drops.push({
+          layer: isUnderCrossing(Math.round(idx)) ? "tube_under" : "tube_over",
+          drop: { pos: samplePolylineAtIndex(TUBE_PL, idx), opacity: baseOp, scale: 0.88, key: `coh-${d.id}` },
+        });
+      } else if (gf < s10.start) {
+        tubeActiveDrops++;
+        const u = easeInOutCubic(clamp((gf - s09.start) / Math.max(1, s09Arrive - s09.start)));
+        const idx = lerp(d.restIdx, d.s09EndIdx, u);
+        drops.push({
+          layer: isUnderCrossing(Math.round(idx)) ? "tube_under" : "tube_over",
+          drop: { pos: samplePolylineAtIndex(TUBE_PL, idx), opacity: baseOp, scale: 0.9, key: `coh-${d.id}` },
+        });
+      } else {
+        // s10: move uniformly from s09EndIdx through second coil -> duct (365) -> bottom (459)
+        const tSec = (gf - s10.start) / cues.fps;
+        const speedIdx = 15.2;
+        const idx = d.s09EndIdx + Math.max(0, tSec - d.s10DelaySec * 0.08) * speedIdx;
+        if (idx <= GEO.tube.length - 1) {
+          tubeActiveDrops++;
+          drops.push({
+            layer: isUnderCrossing(Math.round(idx)) ? "tube_under" : "tube_over",
+            drop: { pos: samplePolylineAtIndex(TUBE_PL, idx), opacity: baseOp, scale: 1.0, key: `coh-${d.id}` },
+          });
+        }
+      }
+    }
+  }
+
+  // Silence unused s04 warning while keeping span reference explicit
+  void s04;
+
+  return { drops, returnedCount, waitingCount, tubeActiveDrops };
+}
+
+/** Generate ambient + scene-specific non-cohort drops (s01, s02, s03, s10, s11). */
+function computeExtraDrops(gf: number, cues: FilmCues): ActiveDrop[] {
+  const { s01, s02, s03, s04, s10, s11 } = cues.spans;
+  const sec = gf / cues.fps;
+  const out: ActiveDrop[] = [];
+
+  // s01: ONE featured blue drop rides aff -> glom -> cup -> tube[0..100]
+  if (gf < s01.end + 15) {
+    const fOp = gf > s01.end - 12 ? 1 - clamp((gf - (s01.end - 12)) / 24) : 1;
+    const affDur = cues.s01_pushesFluid - s01.start; // ~5s
+    const glomMidIdx = 42; // closest glom point to tube[0]
+    const glomSubLen = GLOM_PL.cum[glomMidIdx];
+    const tCupStart = cues.s01_pushesFluid + 12;
+    const tCupEnd = cues.s01_intoTube;
+
+    if (gf < cues.s01_pushesFluid - 20) {
+      const u = clamp((gf - s01.start) / Math.max(1, affDur - 20));
+      const pos = samplePolyline(AFF_PL, u * AFF_PL.total);
+      out.push({
+        layer: "vessel",
+        drop: { pos, opacity: fOp, scale: 1.28, highlight: true, key: "s01-feat" },
+      });
+    } else if (gf < tCupStart) {
+      const u = clamp((gf - (cues.s01_pushesFluid - 20)) / Math.max(1, tCupStart - (cues.s01_pushesFluid - 20)));
+      const pos = samplePolyline(GLOM_PL, u * glomSubLen);
+      out.push({
+        layer: "vessel",
+        drop: { pos, opacity: fOp, scale: 1.28, highlight: true, key: "s01-feat" },
+      });
+    } else if (gf < tCupEnd) {
+      const u = easeInOutCubic((gf - tCupStart) / Math.max(1, tCupEnd - tCupStart));
+      const startPt = GEO.glom[glomMidIdx];
+      const endPt = GEO.tube[0];
+      out.push({
+        layer: "crossing",
+        drop: {
+          pos: [lerp(startPt[0], endPt[0], u), lerp(startPt[1], endPt[1], u)],
+          opacity: fOp,
+          scale: 1.25,
+          highlight: true,
+          key: "s01-feat",
+        },
+      });
+    } else {
+      // Down the whole tube, reaching the duct on "reaches the end" and leaving the frame on "urine"
+      const last = GEO.tube.length - 1;
+      const joinF = cues.s01_reachesEnd + 22;
+      const outF = cues.s01_urine + 14;
+      const idx =
+        gf < joinF
+          ? lerp(0, DUCT_JOIN_IDX, easeInOutCubic(clamp((gf - tCupEnd) / Math.max(1, joinF - tCupEnd))))
+          : lerp(DUCT_JOIN_IDX, last, clamp((gf - joinF) / Math.max(1, outF - joinF)));
+      out.push({
+        layer: isUnderCrossing(Math.round(idx)) ? "tube_under" : "tube_over",
+        drop: {
+          pos: samplePolylineAtIndex(TUBE_PL, idx),
+          opacity: fOp * (1 - clamp((gf - cues.s01_urine - 4) / 12)),
+          scale: 1.2,
+          highlight: true,
+          key: "s01-feat",
+        },
+      });
+    }
+
+    // "It goes back into the blood": one drop crosses at the coil and one at the loop, then both ride the vessels.
+    // Two different places, so the opening does not answer "where along the tube?".
+    [12, 60].forEach((rIdx, k) => {
+      const spec = GEO.returns[rIdx];
+      const pl = RETURN_PLS[rIdx];
+      const crossF = cues.s01_goesBack + k * 12;
+      const approachF = cues.s01_urine + 12 + k * 12;
+      if (gf < approachF) return;
+      const op = fOp * clamp((gf - approachF) / 10);
+      if (gf < crossF) {
+        const u = easeInOutCubic(clamp((gf - approachF) / Math.max(1, crossF - approachF)));
+        const idx = lerp(spec.tubeIndex - 26, spec.tubeIndex, u);
+        out.push({
+          layer: isUnderCrossing(Math.round(idx)) ? "tube_under" : "tube_over",
+          drop: { pos: samplePolylineAtIndex(TUBE_PL, idx), opacity: op, scale: 1.2, highlight: true, key: `s01-back-${k}` },
+        });
+      } else if (gf < crossF + 24) {
+        out.push({
+          layer: "crossing",
+          drop: { pos: crossingPos(spec.exit, spec.entry, (gf - crossF) / 24), opacity: op, scale: 1.24, highlight: true, key: `s01-back-${k}` },
+        });
+      } else {
+        const sRide = ((gf - crossF - 24) / cues.fps) * (RETURN_VESSEL_SPEED * 0.72);
+        if (sRide <= pl.total) {
+          out.push({
+            layer: "vessel",
+            drop: { pos: samplePolyline(pl, sRide), opacity: op, scale: 1.18, highlight: true, key: `s01-back-${k}` },
+          });
+        }
+      }
+    });
+  }
+
+  // s02: Glomerular filtration drops slipping out all around the knot into cup -> tube[0..25]
+  if (gf >= s02.start - 6 && gf <= s03.start + 35) {
+    const fadeInS02 = clamp((gf - cues.s02_pushesWater + 24) / 30);
+    const fadeOutS02 = gf > s02.end - 10 ? 1 - clamp((gf - (s02.end - 10)) / 42) : 1;
+    const gOp = fadeInS02 * fadeOutS02;
+    if (gOp > 0.01) {
+      const exitIndices = [8, 12, 16, 20, 26, 36, 40, 46, 52, 60, 64, 68];
+      const cupCenter: Pt = [254, 206];
+      const tube0 = GEO.tube[0];
+      for (let i = 0; i < exitIndices.length; i++) {
+        const gIdx = exitIndices[i];
+        const orig = GEO.glom[gIdx];
+        const dx = orig[0] - cupCenter[0];
+        const dy = orig[1] - cupCenter[1];
+        const dLen = Math.hypot(dx, dy) || 1;
+        // Slip out radially into Bowman's cup fluid space
+        const cupPt: Pt = [orig[0] + (dx / dLen) * 20, orig[1] + (dy / dLen) * 20];
+        const period = 3.2;
+        const phase = ((sec + i * 0.23) % period) / period;
+        let pos: Pt;
+        let op = gOp;
+        if (phase < 0.25) {
+          const u = easeOutCubic(phase / 0.25);
+          pos = [lerp(orig[0], cupPt[0], u), lerp(orig[1], cupPt[1], u)];
+          op *= clamp(phase / 0.08);
+        } else if (phase < 0.65) {
+          const u = easeInOutCubic((phase - 0.25) / 0.4);
+          // Drift around cup curve toward [294, 206]
+          const midY = cupPt[1] < 206 ? Math.min(cupPt[1], 162) : Math.max(cupPt[1], 248);
+          const midX = lerp(cupPt[0], 292, 0.55);
+          pos = [
+            (1 - u) * (1 - u) * cupPt[0] + 2 * (1 - u) * u * midX + u * u * tube0[0],
+            (1 - u) * (1 - u) * cupPt[1] + 2 * (1 - u) * u * midY + u * u * tube0[1],
+          ];
+        } else {
+          const u = (phase - 0.65) / 0.35;
+          pos = samplePolylineAtIndex(TUBE_PL, u * 18);
+          op *= 1 - clamp((u - 0.7) / 0.3);
+        }
+        out.push({
+          layer: phase < 0.65 ? "crossing" : "tube_over",
+          // Fault 11: clearly smaller blue drops (~half the width of red blood cells)
+          drop: { pos, opacity: op, scale: 0.65, key: `glom-f-${i}` },
+        });
+      }
+    }
+  }
+
+  // s03: One featured crossing drop on "crossing the wall" + gentle ambient tube flow
+  if (gf >= s03.start - 5 && gf <= s04.start + 35) {
+    const ambOp =
+      clamp((gf - s03.start + 4) / 20) * (gf > s04.start ? 1 - clamp((gf - s04.start) / 30) : 1);
+    // Gentle ambient blue drops inside tube (never leaving!)
+    for (let i = 0; i < 16; i++) {
+      const idx = (i * 29 + sec * 6.5) % (GEO.tube.length - 1);
+      out.push({
+        layer: isUnderCrossing(Math.round(idx)) ? "tube_under" : "tube_over",
+        drop: {
+          pos: samplePolylineAtIndex(TUBE_PL, idx),
+          opacity: ambOp * 0.42,
+          scale: 0.85,
+          key: `s03-amb-${i}`,
+        },
+      });
+    }
+    // Featured single crossing drop
+    const spec = GEO.returns[12]; // returns[12], tubeIndex 50
+    const pl = RETURN_PLS[12];
+    const startApproach = cues.s03_crossingWall - 45;
+    const crossStart = cues.s03_crossingWall;
+    const crossEnd = cues.s03_slippingIn;
+    if (gf >= startApproach && gf <= s04.start + 20) {
+      const featOp = gf > s04.start ? 1 - clamp((gf - s04.start) / 20) : 1;
+      if (gf < crossStart) {
+        const u = clamp((gf - startApproach) / Math.max(1, crossStart - startApproach));
+        const idx = lerp(spec.tubeIndex - 16, spec.tubeIndex, easeInOutCubic(u));
+        out.push({
+          layer: isUnderCrossing(Math.round(idx)) ? "tube_under" : "tube_over",
+          drop: {
+            pos: samplePolylineAtIndex(TUBE_PL, idx),
+            opacity: featOp,
+            scale: 1.24,
+            highlight: true,
+            key: "s03-feat",
+          },
+        });
+      } else if (gf < crossEnd) {
+        const u = (gf - crossStart) / Math.max(1, crossEnd - crossStart);
+        out.push({
+          layer: "crossing",
+          drop: {
+            pos: crossingPos(spec.exit, spec.entry, u),
+            opacity: featOp,
+            scale: 1.32,
+            highlight: true,
+            key: "s03-feat",
+          },
+        });
+      } else {
+        const sRide = ((gf - crossEnd) / cues.fps) * (RETURN_VESSEL_SPEED * 0.72);
+        if (sRide <= pl.total) {
+          out.push({
+            layer: "vessel",
+            drop: {
+              pos: samplePolyline(pl, sRide),
+              opacity: featOp,
+              scale: 1.18,
+              highlight: true,
+              key: "s03-feat",
+            },
+          });
+        }
+      }
+    }
+  }
+
+  // s10 & s11: Paler drops entering through BOTH cut-off side branches (Fault 8)
+  // + 6 short horizontal duct-wall crossings straight into the slim duct-side vessel (Fault 1)
+  if (gf >= cues.s10_otherNephrons - 20 && gf <= s11.end + 10) {
+    const enterP = clamp((gf - (cues.s10_otherNephrons - 20)) / 24);
+    for (let b = 0; b < DUCT_SIDE_BRANCHES.length; b++) {
+      const br = DUCT_SIDE_BRANCHES[b];
+      const count = b === 0 ? 10 : 6;
+      const spacing = br.dropRoute.total / count;
+      for (let i = 0; i < count; i++) {
+        const s = (sec * 50 + i * spacing + b * 24) % br.dropRoute.total;
+        const base = samplePolyline(br.dropRoute, s);
+        const jitterX = s > 70 ? Math.sin(i * 2.1 + b * 1.4) * 5.5 : 0;
+        const op = enterP * (s > 10 && s < br.dropRoute.total - 10 ? 0.88 : 0.45);
+        out.push({
+          layer: "tube_over",
+          drop: {
+            pos: [base[0] + jitterX, base[1]],
+            opacity: op,
+            scale: 0.9,
+            pale: true,
+            key: `pale-b${b}-${i}`,
+          },
+        });
+      }
+    }
+
+    // 6 drops cross horizontally out of duct left wall straight into the slim duct-side vessel on "more goes back"
+    for (let k = 0; k < DUCT_CROSSINGS.length; k++) {
+      const dc = DUCT_CROSSINGS[k];
+      const exF = cues.s10_moreGoesBack - 14 + k * 7;
+      const enF = exF + 20;
+      if (gf >= exF - 14 && gf < exF) {
+        const u = clamp((gf - (exF - 14)) / 14);
+        out.push({
+          layer: "tube_over",
+          drop: {
+            pos: [lerp(992, dc.exit[0], u), dc.exit[1]],
+            opacity: 1,
+            scale: 0.98,
+            key: `duct-x-${k}`,
+          },
+        });
+      } else if (gf >= exF && gf < enF) {
+        const u = (gf - exF) / (enF - exF);
+        out.push({
+          layer: "crossing",
+          drop: {
+            pos: crossingPos(dc.exit, dc.entry, u),
+            opacity: 1,
+            scale: 1.02,
+            key: `duct-x-${k}`,
+          },
+        });
+      } else if (gf >= enF && gf < s11.start + 15) {
+        const sRide = ((gf - enF) / cues.fps) * (RETURN_VESSEL_SPEED * 0.78);
+        if (sRide <= dc.route.total) {
+          out.push({
+            layer: "vessel",
+            drop: {
+              pos: samplePolyline(dc.route, sRide),
+              opacity: 1,
+              scale: 0.92,
+              key: `duct-x-${k}`,
+            },
+          });
+        }
+      }
+    }
+  }
+
+  // s11: Continuous steady whole-map summary flow:
+  // Dense crossings along proximal coil, fewer down loop, sparse at duct!
+  if (gf >= s11.start - 4) {
+    const fadeIn11 = clamp((gf - s11.start) / 24);
+    const localSec = (gf - s11.start) / cues.fps;
+
+    // Continuous tube drops
+    for (let i = 0; i < 36; i++) {
+      const idx = (i * (GEO.tube.length / 36) + localSec * 14) % (GEO.tube.length - 1);
+      // Thin out visually after the proximal coil so the story reads immediately!
+      if (idx > GEO.proxEnd && idx < DUCT_JOIN_IDX && i % 2 === 1) continue;
+      out.push({
+        layer: isUnderCrossing(Math.round(idx)) ? "tube_under" : "tube_over",
+        drop: {
+          pos: samplePolylineAtIndex(TUBE_PL, idx),
+          opacity: fadeIn11 * 0.92,
+          scale: 0.94,
+          key: `s11-t-${i}`,
+        },
+      });
+    }
+
+    // DENSE short-hop proximal crossings ONLY where tube & vessel sit side by side (Fault 1)
+    const nShort = SHORT_PROX_RETURN_INDICES.length;
+    for (let j = 0; j < 18; j++) {
+      const rIdx = SHORT_PROX_RETURN_INDICES[j % nShort];
+      const spec = GEO.returns[rIdx];
+      const pl = RETURN_PLS[rIdx];
+      const cycle = 2.6;
+      const p = ((localSec + j * (cycle / 18)) % cycle) / cycle;
+      if (p < 0.34) {
+        out.push({
+          layer: "crossing",
+          drop: {
+            pos: crossingPos(spec.exit, spec.entry, p / 0.34),
+            opacity: fadeIn11,
+            scale: 0.96,
+            key: `s11-px-${j}`,
+          },
+        });
+      } else {
+        const sRide = ((p - 0.34) / 0.66) * Math.min(pl.total, 260);
+        out.push({
+          layer: "vessel",
+          drop: {
+            pos: samplePolyline(pl, sRide),
+            opacity: fadeIn11 * (1 - clamp((p - 0.85) / 0.15)),
+            scale: 0.9,
+            key: `s11-pv-${j}`,
+          },
+        });
+      }
+    }
+
+    // FEWER loop crossings (7 cycling smoothly along descending side)
+    for (let j = 0; j < 7; j++) {
+      const rIdx = 48 + ((j * 4) % 28);
+      const spec = GEO.returns[rIdx];
+      const pl = RETURN_PLS[rIdx];
+      const cycle = 3.4;
+      const p = ((localSec + j * (cycle / 7)) % cycle) / cycle;
+      if (p < 0.3) {
+        out.push({
+          layer: "crossing",
+          drop: {
+            pos: crossingPos(spec.exit, spec.entry, p / 0.3),
+            opacity: fadeIn11,
+            scale: 0.98,
+            key: `s11-lx-${j}`,
+          },
+        });
+      } else {
+        const sRide = ((p - 0.3) / 0.7) * Math.min(pl.total, 240);
+        out.push({
+          layer: "vessel",
+          drop: {
+            pos: samplePolyline(pl, sRide),
+            opacity: fadeIn11 * (1 - clamp((p - 0.85) / 0.15)),
+            scale: 0.9,
+            key: `s11-lv-${j}`,
+          },
+        });
+      }
+    }
+
+    // SPARSE duct crossings (2 slow crossings out left wall toward ven[1])
+    for (let j = 0; j < 2; j++) {
+      const dc = DUCT_CROSSINGS[j * 3];
+      const cycle = 4.2;
+      const p = ((localSec + j * 2.1) % cycle) / cycle;
+      if (p < 0.36) {
+        out.push({
+          layer: "crossing",
+          drop: {
+            pos: crossingPos(dc.exit, dc.entry, p / 0.36),
+            opacity: fadeIn11,
+            scale: 0.96,
+            key: `s11-dx-${j}`,
+          },
+        });
+      } else {
+        const sRide = ((p - 0.36) / 0.64) * Math.min(dc.route.total, 200);
+        out.push({
+          layer: "vessel",
+          drop: {
+            pos: samplePolyline(dc.route, sRide),
+            opacity: fadeIn11 * (1 - clamp((p - 0.85) / 0.15)),
+            scale: 0.9,
+            key: `s11-dv-${j}`,
+          },
+        });
+      }
+    }
+  }
+
+  return out;
+}
+
+function pulseWave(gf: number, startF: number, durF: number): { pos: number; strength: number } {
+  if (gf < startF || gf > startF + durF) return { pos: -1, strength: 0 };
+  const t = (gf - startF) / Math.max(1, durF);
+  const strength = Math.sin(clamp(t) * Math.PI);
+  return { pos: t, strength: Math.pow(strength, 0.55) };
+}
+
+export function computeWorldState(gf: number, cues: FilmCues): WorldFrameState {
+  assertCountInvariants(cues);
+
+  const { s01, s03, s04, s05, s06_hold, s07, s09, s10, s11 } = cues.spans;
+  const cohort = computeCohortAt(gf, cues);
+  const extras = computeExtraDrops(gf, cues);
+  const bloodCells = computeBloodCells(gf, cues);
+
+  // Light waves along full tube (s01), vessels (s01, s03), proximal & loop (s04), subtle reminder (s09)
+  const w1 = pulseWave(gf, cues.s01_reachesEnd, Math.round(2.9 * cues.fps));
+  const w2 = pulseWave(gf, cues.s01_whereAlong, Math.round(2.6 * cues.fps));
+  const w3 = pulseWave(gf, cues.s03_fluidTube, Math.round(1.9 * cues.fps));
+  const tubeLight = w1.strength > 0 ? w1 : w2.strength > 0 ? w2 : w3;
+
+  const proxW = pulseWave(gf, cues.s04_coiledStretch, Math.round(2.5 * cues.fps));
+  const proxW9 = pulseWave(gf, cues.s09_alreadyOver - 12, Math.round(2.6 * cues.fps));
+  const proxLight = proxW.strength > 0 ? proxW : proxW9;
+
+  const loopLight = pulseWave(gf, cues.s04_dipsDown, Math.round(2.8 * cues.fps));
+
+  const s01VesselGlow =
+    gf >= cues.s01_goesBack - 4 && gf <= s01.end + 10
+      ? Math.sin(clamp((gf - (cues.s01_goesBack - 4)) / (s01.end - cues.s01_goesBack + 14)) * Math.PI) * 0.72
+      : 0;
+  const vWave = pulseWave(gf, cues.s03_bloodVessels, Math.round(2.2 * cues.fps));
+  const s03NeverGlow =
+    gf >= cues.s03_neverJoin - 6 && gf <= cues.s03_crossingWall + 12
+      ? Math.sin(clamp((gf - (cues.s03_neverJoin - 6)) / (cues.s03_crossingWall - cues.s03_neverJoin + 18)) * Math.PI) * 0.48
+      : 0;
+  const vesselGlow = Math.max(s01VesselGlow, s03NeverGlow);
+  const bloodBoost = clamp(Math.max(vesselGlow, vWave.strength));
+
+  // Fault 7: NO right-side counter in s04..s06_hold; show only from s07 start through s10 start
+  const showCounter = gf >= s07.start + 4 && gf <= s10.start + 18;
+  const counterMode: "in_tube" | "returned" = "returned";
+
+  // The counter is always the number of drops that have entered a vessel: no held value, no jump.
+  const displayReturnedCount = cohort.returnedCount;
+
+  // First sample spot marker at tube[124]: s05..s07 AND recap payoff (Fault 10)
+  const marker1Main =
+    gf >= cues.s05_latePoint - 6 && gf <= s07.end + 10
+      ? clamp((gf - (cues.s05_latePoint - 6)) / 14) *
+        (gf > s07.end - 18 ? 1 - clamp((gf - (s07.end - 18)) / 24) : 1)
+      : 0;
+  const marker1Recap =
+    gf >= cues.s11_mostEarly - 4 && gf <= s11.end + 10
+      ? clamp((gf - (cues.s11_mostEarly - 4)) / 10)
+      : 0;
+  const markerOpacity = Math.max(marker1Main, marker1Recap);
+
+  // Second sample spot marker at tube[272]: s09 on "just past it" (Fault 6) AND recap payoff (Fault 10)
+  const marker2Main =
+    gf >= cues.s09_justPast - 4 && gf <= s10.start + 10
+      ? clamp((gf - (cues.s09_justPast - 4)) / 12) *
+        (gf > s10.start - 10 ? 1 - clamp((gf - (s10.start - 10)) / 18) : 1)
+      : 0;
+  const marker2Recap =
+    gf >= cues.s11_mostEarly - 4 && gf <= s11.end + 10
+      ? clamp((gf - (cues.s11_mostEarly - 4)) / 10)
+      : 0;
+  const marker2Opacity = Math.max(marker2Main, marker2Recap);
+
+  // Pipette in s07 on "drew tiny samples"
+  const pipEnter = cues.s07_drewSamples - 12;
+  const pipExit = cues.s07_onAverage - 6;
+  const pipetteOpacity =
+    gf >= pipEnter && gf <= pipExit
+      ? clamp((gf - pipEnter) / 14) * (gf > pipExit - 16 ? 1 - clamp((gf - (pipExit - 16)) / 16) : 1)
+      : 0;
+  const pipetteProgress = clamp((gf - cues.s07_drewSamples) / Math.round(2.4 * cues.fps));
+
+  void s03;
+  void s04;
+  void s05;
+  void s06_hold;
+  void s09;
+
+  return {
+    drops: [...cohort.drops, ...extras],
+    returnedCount: cohort.returnedCount,
+    displayReturnedCount,
+    waitingCount: cohort.waitingCount,
+    tubeActiveDrops: cohort.tubeActiveDrops,
+    showCounter,
+    counterMode,
+    bloodCells,
+    bloodBoost,
+    tubeLightPos: tubeLight.pos,
+    tubeLightStrength: tubeLight.strength,
+    proxLightPos: proxLight.pos,
+    proxLightStrength: proxLight.strength,
+    loopLightPos: loopLight.pos,
+    loopLightStrength: loopLight.strength,
+    vesselGlow,
+    vesselWavePos: vWave.pos,
+    vesselWaveStrength: vWave.strength,
+    pipetteOpacity,
+    pipetteProgress,
+    markerOpacity,
+    marker2Opacity,
+  };
+}
+
+/** Deterministic particle list for the s08 wall close-up (wall.jpg coordinates 1536x1024). */
+export interface WallParticle {
+  x: number;
+  y: number;
+  kind: "salt" | "water" | "rbc";
+  opacity: number;
+  key: string;
+}
+
+export function computeWallParticles(gf: number, cues: FilmCues): WallParticle[] {
+  const s08 = cues.spans.s08;
+  const localSec = Math.max(0, (gf - s08.start) / cues.fps);
+  const saltStartSec = (cues.s08_cellsWall - s08.start) / cues.fps - 0.6;
+  const waterStartSec = (cues.s08_waterFollows - s08.start) / cues.fps - 0.9;
+  const out: WallParticle[] = [];
+
+  // 1. Red blood cells streaming steadily left -> right inside bottom vessel (y 915..1005)
+  const rbcCount = 11;
+  const rbcSpan = WALL.w + 220;
+  for (let i = 0; i < rbcCount; i++) {
+    const x = ((i * (rbcSpan / rbcCount) + localSec * 165) % rbcSpan) - 110;
+    const y = 958 + Math.sin(i * 1.7 + localSec * 0.8) * 9;
+    out.push({ x, y, kind: "rbc", opacity: 0.96, key: `w-rbc-${i}` });
+  }
+
+  // Helper: smooth vertical path from lumen (y 260) -> cells -> tissue (805..905) -> vessel wall (905..915) -> blood (960) -> swept right!
+  const sampleWallTrans = (
+    p: number,
+    baseX: number,
+    isSalt: boolean
+  ): { x: number; y: number; op: number } => {
+    const sweepSpeed = 190;
+    if (p < 0.2) {
+      // Drift down inside tube interior toward brush fringe
+      const u = p / 0.2;
+      return { x: baseX + Math.sin(u * Math.PI) * 8, y: lerp(230, 460, u), op: clamp(p / 0.05) };
+    } else if (p < 0.56) {
+      // Carried smoothly through wall cell (or seam for water)
+      const u = (p - 0.2) / 0.36;
+      const sway = isSalt ? Math.sin(u * Math.PI) * 14 : Math.sin(u * Math.PI * 2) * 5;
+      return { x: baseX + sway, y: lerp(460, 815, u), op: 1 };
+    } else if (p < 0.7) {
+      // CLEARLY visible moving across the thin tissue space (y 815..902) before vessel wall!
+      const u = easeInOutCubic((p - 0.56) / 0.14);
+      return { x: baseX + u * 8, y: lerp(815, 902, u), op: 1 };
+    } else if (p < 0.78) {
+      // Cross separate blood vessel wall (y 905..915) into blood (y 958)
+      const u = easeInOutCubic((p - 0.7) / 0.08);
+      return { x: baseX + 8 + u * 16, y: lerp(902, 958, u), op: 1 };
+    } else {
+      // Swept away rightward inside blood vessel!
+      const u = (p - 0.78) / 0.22;
+      const x = baseX + 24 + u * sweepSpeed * 2.2;
+      return { x, y: 958 + Math.sin(u * 4) * 5, op: 1 - clamp((u - 0.75) / 0.25) };
+    }
+  };
+
+  // 2. White salt grains: strictly inside middle 3 cells (wx 435..1170 -> screen x 544..1462),
+  // completely clear of both the left label column and the upper-right Salt/Water key (Fault 4).
+  const saltLanes = [
+    438, 546,
+    760, 876,
+    1088, 1166,
+  ];
+  const saltGate = clamp((localSec - saltStartSec) / 1.4);
+  if (saltGate > 0.01) {
+    for (let i = 0; i < saltLanes.length; i++) {
+      for (let r = 0; r < 3; r++) {
+        const period = 6.2;
+        const t = localSec - saltStartSec + i * 0.42 + r * 2.05;
+        if (t < 0) continue;
+        const p = (t % period) / period;
+        const pos = sampleWallTrans(p, saltLanes[i], true);
+        out.push({ x: pos.x, y: pos.y, kind: "salt", opacity: pos.op * saltGate, key: `w-s-${i}-${r}` });
+      }
+    }
+  }
+
+  // 3. Blue water drops: follow just after salt, through middle 3 cells AND seams 1 & 2!
+  const waterLanes = [
+    438, 546, 655, // cell 1 + seam 1
+    760, 876, 982, // cell 2 + seam 2
+    1088, 1166, // cell 3
+  ];
+  const waterGate = clamp((localSec - waterStartSec) / 1.5);
+  if (waterGate > 0.01) {
+    for (let i = 0; i < waterLanes.length; i++) {
+      for (let r = 0; r < 2; r++) {
+        const period = 6.4;
+        const t = localSec - waterStartSec + i * 0.36 + r * 3.1;
+        if (t < 0) continue;
+        const p = (t % period) / period;
+        const pos = sampleWallTrans(p, waterLanes[i], false);
+        out.push({ x: pos.x, y: pos.y, kind: "water", opacity: pos.op * waterGate * 0.96, key: `w-w-${i}-${r}` });
+      }
+    }
+  }
+
+  return out;
+}
+
+// ===== NephronWorld.tsx =====
+import React, { useMemo } from "react";
+import { Img } from "../../engine/src";
+import { clamp, easeOutCubic } from "../../engine/src/motion";
+import { useScene } from "../../engine/src/sceneContext";
+import { FONT } from "../../engine/src/theme";
+import {
+  plateToScreen,
+  resolveFilmCues,
+  sampleCamera,
+  sampleGlomOpacity,
+  sampleWallOpacity,
+  type CamState,
+  type FilmCues,
+} from "./cues";
+import {
+  ART_D_LIST,
+  BASE_SCALE,
+  DUCT_SIDE_BRANCHES,
+  DUCT_VESSEL_D,
+  FULL_TUBE_D,
+  GEO,
+  GLOM_RECT,
+  LOOP_TUBE_D,
+  MARKER2_PT,
+  MARKER_PT,
+  PLATE_H,
+  PLATE_W,
+  polylineToPathD,
+  POST_GLOM_VESSEL_D,
+  PROX_TUBE_D,
+  TUBE_OVER_PATHS,
+  TUBE_UNDER_PATHS,
+  VEN_D_LIST,
+  WALL,
+  type DuctBranchSpec,
+  type Pt,
+} from "./geoData";
+import {
+  computeWallParticles,
+  computeWorldState,
+  type BloodCell,
+  type DropSprite,
+  type WorldFrameState,
+} from "./sim";
+
+/** Small round water drop (never a teardrop icon). */
+const WaterDropSvg: React.FC<{ d: DropSprite; inVessel?: boolean }> = ({ d, inVessel }) => {
+  const s = d.scale ?? 1;
+  const r = 5.0 * s;
+  const fill = d.pale ? "#8ac2f0" : "#2f8fe0";
+  const rim = d.pale ? "#4a85b8" : "#155492";
+  const strokeW = s < 0.8 ? 0.85 : 1.15;
+  return (
+    <g
+      data-counted={d.key.startsWith("coh-") && !inVessel ? "back-rest" : undefined}
+      transform={`translate(${d.pos[0].toFixed(2)} ${d.pos[1].toFixed(2)})`}
+      opacity={clamp(d.opacity)}
+    >
+      {d.highlight ? (
+        <circle
+          cx={0}
+          cy={0}
+          r={r + 3.2}
+          fill="none"
+          stroke="#fff7e2"
+          strokeWidth={1.6}
+          opacity={0.92}
+        />
+      ) : null}
+      <circle cx={0} cy={0} r={r} fill={fill} stroke={rim} strokeWidth={strokeW} />
+      <circle cx={-r * 0.32} cy={-r * 0.32} r={r * 0.28} fill="#ffffff" opacity={0.86} />
+    </g>
+  );
+};
+
+/** Soft red blood cell disc with paler center and crisp rim (lighter rim inside dark vessels). */
+const BloodCellSvg: React.FC<{ c: BloodCell; boost?: number }> = ({ c, boost = 0 }) => {
+  const r = 6.5 + boost * 0.65;
+  const rim = c.dark
+    ? boost > 0.25 ? "#ffc4c4" : "#f0a2a2"
+    : boost > 0.25 ? "#9c1a1a" : "#741414";
+  const fill = c.dark
+    ? boost > 0.25 ? "#d43333" : "#a82424"
+    : boost > 0.25 ? "#ee4040" : "#cf3131";
+  const center = c.dark
+    ? boost > 0.25 ? "#f08888" : "#d86b6b"
+    : boost > 0.25 ? "#ff9e9e" : "#eb8282";
+  return (
+    <g transform={`translate(${c.pos[0].toFixed(2)} ${c.pos[1].toFixed(2)})`}>
+      {c.highlight ? (
+        <circle
+          cx={0}
+          cy={0}
+          r={r + 4.4}
+          fill="none"
+          stroke="#fff8e7"
+          strokeWidth={1.85}
+          opacity={0.96}
+        />
+      ) : null}
+      <circle cx={0} cy={0} r={r} fill={fill} stroke={rim} strokeWidth={c.dark ? 1.25 : 1.05} />
+      <circle cx={0} cy={0} r={r * 0.45} fill={center} opacity={0.8} />
+    </g>
+  );
+};
+
+/** Slim dark-red blood vessel branching from ven[1][22] down beside collecting duct's left wall. */
+const DuctVesselSvg: React.FC = () => {
+  const jx = GEO.ven[1][22][0];
+  const jy = GEO.ven[1][22][1];
+  return (
+    <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+      {/* Soft warm ground drop shadow */}
+      <path
+        d={DUCT_VESSEL_D}
+        transform="translate(1.8 2.4)"
+        stroke="rgba(74, 42, 22, 0.24)"
+        strokeWidth={16.5}
+      />
+      {/* Dark maroon outer edge */}
+      <path d={DUCT_VESSEL_D} stroke="#4e131d" strokeWidth={13.5} />
+      {/* Dark-red main body matching neighboring ven[1] */}
+      <path d={DUCT_VESSEL_D} stroke="#a02c3f" strokeWidth={10.2} />
+      {/* Seamless body blend cap over ven[1][22] junction so no edge seam cuts across */}
+      <circle cx={jx} cy={jy} r={5.4} fill="#a02c3f" stroke="none" />
+      {/* Soft lower-right internal shading */}
+      <path
+        d={DUCT_VESSEL_D}
+        transform="translate(1.3 0.7)"
+        stroke="#731b2b"
+        strokeWidth={5.6}
+        opacity={0.72}
+      />
+      {/* Soft upper-left specular highlight */}
+      <path
+        d={DUCT_VESSEL_D}
+        transform="translate(-1.9 -0.8)"
+        stroke="#e08492"
+        strokeWidth={2.0}
+        opacity={0.68}
+      />
+    </g>
+  );
+};
+
+/** Short cut-off green-gold side branch entering the collecting duct's right wall (Fault 8). */
+const DuctSideBranchSvg: React.FC<{ br: DuctBranchSpec }> = ({ br }) => {
+  const [mx, my] = br.mouth;
+  const midX = (br.stubPts[1][0] + br.stubPts[2][0]) * 0.5;
+  const midY = (br.stubPts[1][1] + br.stubPts[2][1]) * 0.5;
+  return (
+    <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+      {/* Soft cast shadow */}
+      <path
+        d={br.d}
+        transform="translate(1.4 2.4)"
+        stroke="rgba(76, 56, 26, 0.24)"
+        strokeWidth={21}
+      />
+      {/* Outer olive edge */}
+      <path d={br.d} stroke="#5d693e" strokeWidth={20.5} />
+      {/* Main green-gold body */}
+      <path d={br.d} stroke="#a7b27a" strokeWidth={17.2} />
+      {/* Soft underside shadow */}
+      <path
+        d={br.d}
+        transform="translate(0 3.2)"
+        stroke="#828d58"
+        strokeWidth={8.0}
+        opacity={0.7}
+      />
+      {/* Soft upper specular sheen */}
+      <path
+        d={br.d}
+        transform="translate(0 -3.8)"
+        stroke="#d0d8a8"
+        strokeWidth={3.8}
+        opacity={0.82}
+      />
+      {/* Subtle cell-seam tick perpendicular to branch */}
+      <g transform={`translate(${midX.toFixed(1)} ${midY.toFixed(1)}) rotate(${br.angleDeg.toFixed(1)})`}>
+        <line x1={0} y1={-7.8} x2={0} y2={7.8} stroke="#697546" strokeWidth={1.1} opacity={0.55} />
+      </g>
+      {/* Cut-off open mouth at outer tip so pale drops clearly enter from outside */}
+      <g transform={`translate(${mx.toFixed(1)} ${my.toFixed(1)}) rotate(${br.angleDeg.toFixed(1)})`}>
+        <ellipse cx={0} cy={0} rx={4.2} ry={9.2} fill="#707c4b" stroke="#535e36" strokeWidth={1.6} />
+        <ellipse cx={0.4} cy={0} rx={2.5} ry={6.4} fill="#4b5431" stroke="none" />
+      </g>
+    </g>
+  );
+};
+
+/** Clean translucent glass micropipette touching tube[124] during s07. */
+const PipetteSvg: React.FC<{ opacity: number; withdraw: number }> = ({ opacity, withdraw }) => {
+  if (opacity <= 0.01) return null;
+  const [tx, ty] = MARKER_PT; // [571.8, 267.1]
+  // Slight gentle pull-in along axis on entry
+  const slide = (1 - easeOutCubic(clamp(opacity))) * 18;
+  // Angle pointing from upper-right down-left to marker tip
+  const deg = -52;
+  const fluidH = 14 + withdraw * 46;
+  return (
+    <g
+      transform={`translate(${tx.toFixed(1)} ${ty.toFixed(1)}) rotate(${deg}) translate(${slide.toFixed(1)} 0)`}
+      opacity={opacity}
+    >
+      {/* Drawn blue fluid column inside capillary shaft */}
+      <rect
+        x={5}
+        y={-2.8}
+        width={fluidH}
+        height={5.6}
+        rx={1.8}
+        fill="#2286dc"
+        opacity={0.9 * clamp(withdraw * 2.5)}
+      />
+      {/* Tapered glass body */}
+      <path
+        d="M 0 0 L 22 -4.2 L 138 -9.5 L 138 9.5 L 22 4.2 Z"
+        fill="rgba(240, 248, 255, 0.48)"
+        stroke="#2a3d4f"
+        strokeWidth={1.3}
+        strokeLinejoin="round"
+      />
+      {/* Subtle specular sheen along upper glass edge */}
+      <path
+        d="M 8 -1.2 L 24 -3.2 L 134 -7.6"
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth={1.5}
+        opacity={0.88}
+        strokeLinecap="round"
+      />
+      {/* Tiny meniscus glint at tip */}
+      <circle cx={1.5} cy={0} r={1.8} fill="#7ec4fa" opacity={0.9 * clamp(withdraw * 3)} />
+    </g>
+  );
+};
+
+/** Full-frame wall close-up (wall.jpg, s08) with animated RBCs, salt grains, and water drops. */
+const WallCloseup: React.FC<{ gf: number; cues: FilmCues; opacity: number }> = ({
+  gf,
+  cues,
+  opacity,
+}) => {
+  const { mediaSrc } = useScene();
+  const wallUrl = mediaSrc("wall.jpg");
+  const particles = useMemo(() => computeWallParticles(gf, cues), [gf, cues]);
+
+  if (opacity <= 0.005 || !wallUrl) return null;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        overflow: "hidden",
+        backgroundColor: "#f2e5c9",
+      }}
+    >
+      <Img
+        data-background="true"
+        src={wallUrl}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: WALL.offsetY,
+          width: WALL.w * WALL.scale,
+          height: WALL.h * WALL.scale,
+          maxWidth: "none",
+        }}
+      />
+      <svg
+        data-background="true"
+        width={1920}
+        height={1080}
+        viewBox={`0 0 ${1920} ${1080}`}
+        style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+      >
+        <g transform={`translate(0 ${WALL.offsetY}) scale(${WALL.scale})`}>
+          {particles.map((p) => {
+            if (p.kind === "rbc") {
+              return (
+                <g key={p.key} transform={`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`} opacity={p.opacity}>
+                  <ellipse cx={0} cy={0} rx={30} ry={22} fill="#cb2d2d" stroke="#7c1616" strokeWidth={2.5} />
+                  <ellipse cx={0} cy={0} rx={15} ry={10} fill="#eb8282" opacity={0.78} />
+                </g>
+              );
+            }
+            if (p.kind === "salt") {
+              return (
+                <g key={p.key} transform={`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`} opacity={p.opacity}>
+                  <rect
+                    x={-9}
+                    y={-9}
+                    width={18}
+                    height={18}
+                    rx={4}
+                    fill="#ffffff"
+                    stroke="#6b7a8c"
+                    strokeWidth={1.9}
+                  />
+                  <rect x={-5} y={-5} width={5} height={5} rx={1} fill="#eef5fc" opacity={0.9} />
+                </g>
+              );
+            }
+            return (
+              <g key={p.key} transform={`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`} opacity={p.opacity}>
+                <circle cx={0} cy={0} r={14} fill="#2f8fe0" stroke="#155492" strokeWidth={2.1} />
+                <circle cx={-4.5} cy={-4.5} r={4} fill="#ffffff" opacity={0.88} />
+              </g>
+            );
+          })}
+        </g>
+      </svg>
+    </div>
+  );
+};
+
+export interface NephronWorldProps {
+  children?: React.ReactNode;
+}
+
+/**
+ * Shared continuous world wrapper used by scenes s01..s11.
+ * Every visual element is computed from globalFrame + timeline cues so there is
+ * zero jump, zero fade to black, and exact continuity across scene boundaries.
+ */
+export const NephronWorld: React.FC<NephronWorldProps> = ({ children }) => {
+  const { globalFrame, timeline, mediaSrc } = useScene();
+  const cues = useMemo(() => resolveFilmCues(timeline), [timeline]);
+  const cam = useMemo(() => sampleCamera(globalFrame, cues), [globalFrame, cues]);
+  const glomOp = useMemo(() => sampleGlomOpacity(globalFrame, cues), [globalFrame, cues]);
+  const wallOp = useMemo(() => sampleWallOpacity(globalFrame, cues), [globalFrame, cues]);
+  const state = useMemo(() => computeWorldState(globalFrame, cues), [globalFrame, cues]);
+
+  const mapUrl = mediaSrc("map.jpg");
+  const glomUrl = mediaSrc("glom.jpg");
+  const tubeTopUrl = mediaSrc("tube_top.png");
+  const crossTopUrl = mediaSrc("cross_top.png");
+
+  const s = BASE_SCALE * cam.zoom;
+  const tx = 960 - cam.cx * s;
+  const ty = 540 - cam.cy * s;
+
+  // Bucket drops cleanly by strict anatomical layer order
+  const vesselDrops: DropSprite[] = [];
+  const underDrops: DropSprite[] = [];
+  const overDrops: DropSprite[] = [];
+  const crossingDrops: DropSprite[] = [];
+  for (const ad of state.drops) {
+    if (ad.layer === "vessel") vesselDrops.push(ad.drop);
+    else if (ad.layer === "tube_under") underDrops.push(ad.drop);
+    else if (ad.layer === "tube_over") overDrops.push(ad.drop);
+    else crossingDrops.push(ad.drop);
+  }
+
+  return (
+    <div
+      id="stemhop-stage"
+      style={{
+        position: "absolute",
+        inset: 0,
+        backgroundColor: "#f3e6cc",
+        overflow: "hidden",
+        fontFamily: FONT.family,
+      }}
+    >
+      {/* CAMERA LAYER (plate units 1422.2 x 800, scaled smoothly by cam) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: PLATE_W,
+          height: PLATE_H,
+          transformOrigin: "0 0",
+          transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${s.toFixed(4)})`,
+        }}
+      >
+        {/* 1. Painted base plate */}
+        {mapUrl ? (
+          <Img
+            data-background="true"
+            src={mapUrl}
+            style={{ position: "absolute", left: 0, top: 0, width: PLATE_W, height: PLATE_H }}
+          />
+        ) : null}
+
+        {/* 1b. High-res glomerulus painting cross-faded smoothly when zoomed close to knot */}
+        {glomUrl && glomOp > 0.005 ? (
+          <Img
+            data-background="true"
+            src={glomUrl}
+            style={{
+              position: "absolute",
+              left: GLOM_RECT.x,
+              top: GLOM_RECT.y,
+              width: GLOM_RECT.w,
+              height: GLOM_RECT.h,
+              opacity: glomOp,
+              maskImage:
+                "linear-gradient(to right, transparent 0%, black 12%, black 88%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%)",
+              WebkitMaskImage:
+                "linear-gradient(to right, transparent 0%, black 12%, black 88%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%)",
+              maskComposite: "intersect",
+              WebkitMaskComposite: "source-in",
+            }}
+          />
+        ) : null}
+
+        {/* 2. Slim duct-side blood vessel + outer vessel glow + everything riding inside vessels */}
+        <svg
+          data-background="true"
+          width={PLATE_W}
+          height={PLATE_H}
+          viewBox={`0 0 ${PLATE_W} ${PLATE_H}`}
+          style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+        >
+          <defs>
+            <filter id="vessel-glow-blur" x="-10%" y="-10%" width="120%" height="120%">
+              <feGaussianBlur stdDeviation="3.4" />
+            </filter>
+            {/* Mask OUT the painted vessel interiors so glows appear ONLY outside vessel edges (Fault 3) */}
+            <mask
+              id="vessel-outer-mask"
+              maskUnits="userSpaceOnUse"
+              x={-40}
+              y={-40}
+              width={PLATE_W + 80}
+              height={PLATE_H + 80}
+            >
+              <rect x={-40} y={-40} width={PLATE_W + 80} height={PLATE_H + 80} fill="#ffffff" />
+              <g fill="none" stroke="#000000" strokeLinecap="round" strokeLinejoin="round">
+                <path d={POST_GLOM_VESSEL_D} strokeWidth={13.5} />
+                <path d={polylineToPathD(GEO.vein)} strokeWidth={24} />
+                <path d={DUCT_VESSEL_D} strokeWidth={13.5} />
+                {ART_D_LIST.map((d, i) => (
+                  <path key={`am-${i}`} d={d} strokeWidth={10.5} />
+                ))}
+                {VEN_D_LIST.map((d, i) => (
+                  <path key={`vm-${i}`} d={d} strokeWidth={10.5} />
+                ))}
+              </g>
+            </mask>
+          </defs>
+
+          {/* Soft warm OUTER glow on s01 "goes back into the blood" & s03 "never join up" */}
+          {state.vesselGlow > 0.01 ? (
+            <g
+              mask="url(#vessel-outer-mask)"
+              filter="url(#vessel-glow-blur)"
+              opacity={state.vesselGlow * 0.72}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            >
+              <path d={POST_GLOM_VESSEL_D} stroke="#ff6d38" strokeWidth={26} />
+              <path d={polylineToPathD(GEO.vein)} stroke="#ff6d38" strokeWidth={38} />
+              <path d={DUCT_VESSEL_D} stroke="#e85842" strokeWidth={24} />
+              {ART_D_LIST.map((d, i) => (
+                <path key={`ag-${i}`} d={d} stroke="#ff6d38" strokeWidth={20} />
+              ))}
+              {VEN_D_LIST.map((d, i) => (
+                <path key={`vg-${i}`} d={d} stroke="#e84f67" strokeWidth={20} />
+              ))}
+            </g>
+          ) : null}
+
+          {/* Traveling warm OUTER glow wave on s03 "blood in its vessels" (keeps vessels deep red!) */}
+          {state.vesselWavePos >= 0 ? (
+            <g mask="url(#vessel-outer-mask)" filter="url(#vessel-glow-blur)">
+              <path
+                d={POST_GLOM_VESSEL_D}
+                fill="none"
+                stroke="#ff7338"
+                strokeWidth={34}
+                strokeLinecap="round"
+                pathLength={100}
+                strokeDasharray="18 82"
+                strokeDashoffset={18 - state.vesselWavePos * 118}
+                opacity={0.92 * state.vesselWaveStrength}
+              />
+            </g>
+          ) : null}
+
+          {/* Fault 1: painted slim dark-red blood vessel beside collecting duct (always present!) */}
+          <DuctVesselSvg />
+
+          {/* Fault 8: two short cut-off green-gold side branches entering the duct's right wall */}
+          {DUCT_SIDE_BRANCHES.map((br) => (
+            <DuctSideBranchSvg key={br.id} br={br} />
+          ))}
+
+          {/* Red blood cells (culled behind tube in sim.ts; gently brightened during highlight) */}
+          {state.bloodCells.map((c) => (
+            <BloodCellSvg key={c.key} c={c} boost={state.bloodBoost} />
+          ))}
+
+          {/* Water drops riding inside vessels */}
+          {vesselDrops.map((d) => (
+            <WaterDropSvg key={d.key} d={d} inVessel />
+          ))}
+        </svg>
+
+        {/* 3. tube_top.png cutout (always opacity 1 so vessels never show through the tube — Fault 2) */}
+        {tubeTopUrl ? (
+          <Img
+            data-background="true"
+            src={tubeTopUrl}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: PLATE_W,
+              height: PLATE_H,
+              opacity: 1,
+            }}
+          />
+        ) : null}
+
+        {/* 4. Fluid band (UNDER crossing segments) + drops passing UNDER cross_top.png */}
+        <svg
+          data-background="true"
+          width={PLATE_W}
+          height={PLATE_H}
+          viewBox={`0 0 ${PLATE_W} ${PLATE_H}`}
+          style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+        >
+          {TUBE_UNDER_PATHS.map((d, i) => (
+            <path
+              key={`tu-${i}`}
+              d={d}
+              fill="none"
+              stroke="#68b9f8"
+              strokeWidth={13}
+              strokeLinecap="butt"
+              strokeLinejoin="round"
+              opacity={0.35}
+            />
+          ))}
+          {underDrops.map((d) => (
+            <WaterDropSvg key={d.key} d={d} />
+          ))}
+        </svg>
+
+        {/* 5. cross_top.png cutout for self-crossing arches (always opacity 1) */}
+        {crossTopUrl ? (
+          <Img
+            data-background="true"
+            src={crossTopUrl}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: PLATE_W,
+              height: PLATE_H,
+              opacity: 1,
+            }}
+          />
+        ) : null}
+
+        {/* 6. Fluid band (OVER stretches) + light waves + remaining tube/duct/grid drops */}
+        <svg
+          data-background="true"
+          width={PLATE_W}
+          height={PLATE_H}
+          viewBox={`0 0 ${PLATE_W} ${PLATE_H}`}
+          style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+        >
+          {TUBE_OVER_PATHS.map((d, i) => (
+            <path
+              key={`to-${i}`}
+              d={d}
+              fill="none"
+              stroke="#68b9f8"
+              strokeWidth={13}
+              strokeLinecap="butt"
+              strokeLinejoin="round"
+              opacity={0.35}
+            />
+          ))}
+
+          {/* Full-tube light wave (s01 "reaches the end", "Where along the tube", s03 "fluid in the tube") */}
+          {state.tubeLightPos >= 0 ? (
+            <path
+              d={FULL_TUBE_D}
+              fill="none"
+              stroke="#b8e4ff"
+              strokeWidth={19}
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDasharray="16 84"
+              strokeDashoffset={16 - state.tubeLightPos * 116}
+              opacity={state.tubeLightStrength * 0.88}
+            />
+          ) : null}
+
+          {/* Proximal tubule light wave (s04, s09 reminder) */}
+          {state.proxLightPos >= 0 ? (
+            <path
+              d={PROX_TUBE_D}
+              fill="none"
+              stroke="#fff4be"
+              strokeWidth={20}
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDasharray="34 66"
+              strokeDashoffset={34 - state.proxLightPos * 134}
+              opacity={state.proxLightStrength * 0.86}
+            />
+          ) : null}
+
+          {/* Loop of Henle light wave (s04) */}
+          {state.loopLightPos >= 0 ? (
+            <path
+              d={LOOP_TUBE_D}
+              fill="none"
+              stroke="#fff4be"
+              strokeWidth={20}
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDasharray="28 72"
+              strokeDashoffset={28 - state.loopLightPos * 128}
+              opacity={state.loopLightStrength * 0.86}
+            />
+          ) : null}
+
+          {overDrops.map((d) => (
+            <WaterDropSvg key={d.key} d={d} />
+          ))}
+        </svg>
+
+        {/* 7. Drops in the act of crossing the wall + marker + pipette */}
+        <svg
+          data-background="true"
+          width={PLATE_W}
+          height={PLATE_H}
+          viewBox={`0 0 ${PLATE_W} ${PLATE_H}`}
+          style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+        >
+          {crossingDrops.map((d) => (
+            <WaterDropSvg key={d.key} d={d} />
+          ))}
+
+          {/* Late proximal sample marker ring at tube[124] */}
+          {state.markerOpacity > 0.01 ? (
+            <g transform={`translate(${MARKER_PT[0]} ${MARKER_PT[1]})`} opacity={state.markerOpacity}>
+              <circle cx={0} cy={0} r={14} fill="none" stroke="#1e293b" strokeWidth={4.2} opacity={0.45} />
+              <circle cx={0} cy={0} r={14} fill="none" stroke="#fff8dc" strokeWidth={2.5} />
+              <circle cx={0} cy={0} r={3.5} fill="#1e293b" />
+            </g>
+          ) : null}
+
+          {/* Second sample marker ring just past the loop at tube[272] (Fault 6 & 10) */}
+          {state.marker2Opacity > 0.01 ? (
+            <g transform={`translate(${MARKER2_PT[0]} ${MARKER2_PT[1]})`} opacity={state.marker2Opacity}>
+              <circle cx={0} cy={0} r={14} fill="none" stroke="#1e293b" strokeWidth={4.2} opacity={0.45} />
+              <circle cx={0} cy={0} r={14} fill="none" stroke="#fff8dc" strokeWidth={2.5} />
+              <circle cx={0} cy={0} r={3.5} fill="#1e293b" />
+            </g>
+          ) : null}
+
+          {/* Glass micropipette in s07 */}
+          <PipetteSvg opacity={state.pipetteOpacity} withdraw={state.pipetteProgress} />
+        </svg>
+      </div>
+
+      {/* WALL CLOSE-UP OVERLAY (s08 cross-fade) */}
+      <WallCloseup gf={globalFrame} cues={cues} opacity={wallOp} />
+
+      {/* Persistent live counter (s04..s09, hidden during s08 wall close-up, fading out at start of s10) */}
+      <LiveCounter state={state} globalFrame={globalFrame} cues={cues} wallOp={wallOp} />
+
+      {/* Scene-specific screen-space overlays (titles, labels, choices, countdown ring, source) */}
+      <WorldUIContext.Provider value={{ cam, cues, state }}>
+        {children}
+      </WorldUIContext.Provider>
+    </div>
+  );
+};
+
+interface WorldUIContextValue {
+  cam: CamState;
+  cues: FilmCues;
+  state: WorldFrameState;
+}
+
+const WorldUIContext = React.createContext<WorldUIContextValue | null>(null);
+
+export function useWorldUI(): WorldUIContextValue {
+  const ctx = React.useContext(WorldUIContext);
+  if (!ctx) throw new Error("useWorldUI() must be used inside <NephronWorld>");
+  return ctx;
+}
+
+/** Right-side live counter + 10x10 dot grid (s07 & s09 only; waits for s09 camera to stop — Fault 5, 6, 7, 9). */
+const LiveCounter: React.FC<{
+  state: WorldFrameState;
+  globalFrame: number;
+  cues: FilmCues;
+  wallOp: number;
+}> = ({ state, globalFrame, cues, wallOp }) => {
+  if (!state.showCounter) return null;
+  const enterT = easeOutCubic(clamp((globalFrame - (cues.spans.s07.start + 4)) / 14));
+  // Fault 9: keep hidden in s09 until the camera has finished settling back to FULL_CAM (s09.start + 48)
+  const s09Gate =
+    globalFrame >= cues.spans.s08.start
+      ? easeOutCubic(clamp((globalFrame - (cues.spans.s09.start + 50)) / 10))
+      : 1;
+  const exitT =
+    globalFrame >= cues.spans.s10.start
+      ? 1 - clamp((globalFrame - cues.spans.s10.start) / 16)
+      : 1;
+  // Gone before the camera starts toward the wall at the end of s07 (it may never lie over the moving tube)
+  const s07Exit =
+    globalFrame < cues.spans.s08.start + 60
+      ? 1 - clamp((globalFrame - (cues.spans.s07.end - 18)) / 12)
+      : 1;
+  const op = enterT * s09Gate * s07Exit * exitT * clamp(1 - wallOp * 1.4);
+  if (op <= 0.01) return null;
+
+  const number = state.displayReturnedCount;
+  const dotR = 6.2;
+  const dotStep = 17.5;
+  const gridPad = 9;
+  const gridSize = gridPad * 2 + 9 * dotStep;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 1480,
+        top: 162,
+        width: 340,
+        opacity: op,
+        textAlign: "left",
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        data-safe-check="true"
+        style={{
+          fontSize: 38,
+          fontWeight: FONT.weight.semibold,
+          lineHeight: 1.15,
+          color: "#1e2733",
+          textShadow: "0 1px 6px rgba(255, 248, 232, 0.9)",
+        }}
+      >
+        Back in the blood
+      </div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "baseline",
+          gap: 14,
+          marginTop: 6,
+        }}
+      >
+        <div
+          data-safe-check="true"
+          data-counter="back"
+          data-total="100"
+          style={{
+            fontSize: 96,
+            fontWeight: 800,
+            lineHeight: 0.98,
+            color: "#155492",
+            fontVariantNumeric: "tabular-nums",
+            textShadow: "0 2px 8px rgba(255, 248, 232, 0.9)",
+          }}
+        >
+          {number}
+        </div>
+        <div
+          data-fixed-number="the hundred equal drops of the film" data-safe-check="true"
+          style={{
+            fontSize: 40,
+            fontWeight: FONT.weight.semibold,
+            color: "rgba(30, 39, 51, 0.78)",
+            textShadow: "0 1px 6px rgba(255, 248, 232, 0.9)",
+          }}
+        >
+          of 100
+        </div>
+      </div>
+      {/* Fault 5: matching 10x10 dot grid showing blue (returned) vs pale (still in tube) */}
+      <svg
+        data-background="true"
+        width={gridSize}
+        height={gridSize}
+        viewBox={`0 0 ${gridSize} ${gridSize}`}
+        style={{ marginTop: 18, display: "block" }}
+      >
+        {Array.from({ length: 100 }, (_, i) => {
+          const row = Math.floor(i / 10);
+          const col = i % 10;
+          const cx = gridPad + col * dotStep;
+          const cy = gridPad + row * dotStep;
+          const isBlue = i < number;
+          return (
+            <g key={i} data-counted={isBlue ? "back" : undefined}>
+              <circle
+                cx={cx}
+                cy={cy}
+                r={dotR}
+                fill={isBlue ? "#2f8fe0" : "#e5ebf0"}
+                stroke={isBlue ? "#155492" : "#9db1c4"}
+                strokeWidth={1.25}
+                opacity={isBlue ? 1 : 0.72}
+              />
+              {isBlue ? (
+                <circle
+                  cx={cx - dotR * 0.32}
+                  cy={cy - dotR * 0.32}
+                  r={dotR * 0.25}
+                  fill="#ffffff"
+                  opacity={0.82}
+                />
+              ) : null}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+};
+
+export interface ScreenLabelProps {
+  text: string;
+  /** Fixed screen position (top-left of text box, >= 38px, inside safe margins). */
+  x: number;
+  y: number;
+  /** Optional anatomical target in plate coords (projected through live camera). */
+  targetPlate?: Pt;
+  /** Optional fixed screen target (e.g. for wall close-up). */
+  targetScreen?: Pt;
+  /** Anchor offset relative to label box where leader starts. */
+  leaderFrom?: "left" | "right" | "bottom" | "top";
+  opacity: number;
+  color?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  align?: "left" | "right" | "center";
+  width?: number;
+}
+
+/**
+ * Unboxed screen-space label rendered outside the camera transform (never scales below 38px).
+ * Optionally draws a crisp thin leader line + anchor dot to a live camera-tracked plate point.
+ */
+export const ScreenLabel: React.FC<ScreenLabelProps> = ({
+  text,
+  x,
+  y,
+  targetPlate,
+  targetScreen,
+  leaderFrom = "left",
+  opacity,
+  color = "#1b2430",
+  fontSize = 40,
+  fontWeight = 700,
+  align = "left",
+  width,
+}) => {
+  const { cam } = useWorldUI();
+  if (opacity <= 0.01) return null;
+
+  const target: Pt | null = targetScreen ?? (targetPlate ? plateToScreen(targetPlate[0], targetPlate[1], cam) : null);
+
+  let lx = x;
+  let ly = y + fontSize * 0.6;
+  const estW = width ?? text.length * fontSize * 0.56;
+  if (leaderFrom === "left") {
+    lx = x - 12;
+    ly = y + fontSize * 0.62;
+  } else if (leaderFrom === "right") {
+    lx = x + estW + 10;
+    ly = y + fontSize * 0.62;
+  } else if (leaderFrom === "bottom") {
+    lx = x + estW * 0.5;
+    ly = y + fontSize * 1.25 + 6;
+  } else if (leaderFrom === "top") {
+    lx = x + estW * 0.5;
+    ly = y - 6;
+  }
+
+  return (
+    <>
+      {target ? (
+        <svg
+          data-background="true"
+          width={1920}
+          height={1080}
+          style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", opacity }}
+        >
+          <line
+            x1={lx}
+            y1={ly}
+            x2={target[0]}
+            y2={target[1]}
+            stroke="rgba(255, 250, 238, 0.85)"
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <line
+            x1={lx}
+            y1={ly}
+            x2={target[0]}
+            y2={target[1]}
+            stroke="#1f2937"
+            strokeWidth={2.4}
+            strokeLinecap="round"
+          />
+          <circle cx={target[0]} cy={target[1]} r={6.5} fill="#1f2937" stroke="#fff9eb" strokeWidth={2.2} />
+        </svg>
+      ) : null}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          width,
+          textAlign: align,
+          fontSize: Math.max(38, fontSize),
+          fontWeight,
+          lineHeight: 1.15,
+          color,
+          opacity,
+          whiteSpace: "nowrap",
+          textShadow: "0 1px 8px rgba(255, 250, 236, 0.94), 0 0 3px rgba(255, 250, 236, 0.92)",
+          pointerEvents: "none",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  CountdownRing,
+  BrandEnd,
+  BrandLadder,
+  BrandTitle,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import { GEO, MARKER2_PT, MARKER_PT, wallToScreen } from "./geoData";
+import { NephronWorld, ScreenLabel } from "./NephronWorld";
+
+const CHOICE_ITEMS = ["Hardly any", "About ten", "About half"] as const;
+
+/** Shared equal-styled choice pills stacked vertically in the open tan tissue left of the loop (Fault 7). */
+const ChoiceRow: React.FC<{
+  opacities: [number, number, number];
+  highlightIndex?: number;
+}> = ({ opacities, highlightIndex = -1 }) => {
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 96,
+        top: 684,
+        display: "flex",
+        flexDirection: "column",
+        gap: 14,
+        alignItems: "stretch",
+        pointerEvents: "none",
+      }}
+    >
+      {CHOICE_ITEMS.map((label, idx) => {
+        const op = opacities[idx];
+        const isLit = idx === highlightIndex;
+        return (
+          <div
+            key={label}
+            data-safe-check="true"
+            style={{
+              width: 264,
+              padding: "11px 16px",
+              borderRadius: 12,
+              backgroundColor: isLit
+                ? "rgba(21, 84, 146, 0.94)"
+                : "rgba(34, 42, 54, 0.9)",
+              border: isLit
+                ? "2.5px solid #9dd2ff"
+                : "2px solid rgba(255, 248, 232, 0.55)",
+              color: "#f7f9fc",
+              fontSize: 38,
+              fontWeight: 600,
+              lineHeight: 1.15,
+              textAlign: "center",
+              whiteSpace: "nowrap",
+              opacity: op,
+              boxSizing: "border-box",
+            }}
+          >
+            {label}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+/** Small unboxed label "100 drops" sitting cleanly beside the waiting 10x10 grid (Fault 7). */
+const GridDropsLabel: React.FC<{ opacity: number }> = ({ opacity }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <ScreenLabel
+      text="100 drops"
+      x={248}
+      y={76}
+      opacity={opacity}
+      fontSize={38}
+      fontWeight={700}
+      color="#1e2733"
+    />
+  );
+};
+
+/** Small fixed particle key at upper right of wall close-up, clear of Hex mark (Fault 4). */
+const WallKeyRow: React.FC<{
+  kind: "salt" | "water";
+  label: string;
+  y: number;
+  opacity: number;
+}> = ({ kind, label, y, opacity }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 1582,
+        top: y,
+        display: "flex",
+        alignItems: "center",
+        gap: 16,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg data-background="true" width={36} height={36} viewBox="-18 -18 36 36">
+        {kind === "salt" ? (
+          <g>
+            <rect
+              x={-11.5}
+              y={-11.5}
+              width={23}
+              height={23}
+              rx={5}
+              fill="#ffffff"
+              stroke="#6b7a8c"
+              strokeWidth={2.4}
+            />
+            <rect x={-6.5} y={-6.5} width={6.5} height={6.5} rx={1.2} fill="#eef5fc" opacity={0.9} />
+          </g>
+        ) : (
+          <g>
+            <circle cx={0} cy={0} r={14} fill="#2f8fe0" stroke="#155492" strokeWidth={2.3} />
+            <circle cx={-4.5} cy={-4.5} r={4} fill="#ffffff" opacity={0.88} />
+          </g>
+        )}
+      </svg>
+      <div
+        data-safe-check="true"
+        style={{
+          fontSize: 40,
+          fontWeight: 700,
+          lineHeight: 1.15,
+          color: "#1b2430",
+          whiteSpace: "nowrap",
+          textShadow: "0 1px 8px rgba(255, 250, 236, 0.94), 0 0 3px rgba(255, 250, 236, 0.92)",
+        }}
+      >
+        {label}
+      </div>
+    </div>
+  );
+};
+
+const s01: React.FC = () => {
+  const { at } = useScene();
+  at("nephrons");
+  at("pushes fluid");
+  at("reaches the end");
+  at("goes back into the blood");
+  at("Where along the tube");
+  return <NephronWorld />;
+};
+
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const fGlom = at("glomerulus");
+  const fTooBig = at("Blood cells are too big");
+  at("pushes water");
+  at("stay in the blood");
+  const glomLabelOp = fadeWindow(frame, fGlom, fTooBig - 6, 10, 12);
+
+  return (
+    <NephronWorld>
+      <ScreenLabel
+        text="Glomerulus"
+        x={1060}
+        y={136}
+        targetPlate={[268, 178]}
+        leaderFrom="left"
+        opacity={glomLabelOp}
+        fontSize={44}
+      />
+    </NephronWorld>
+  );
+};
+
+const s03: React.FC = () => {
+  const { at, frame, durationInFrames } = useScene();
+  at("blood in its vessels");
+  at("fluid in the tube");
+  at("crossing the wall");
+  at("slipping into a vessel");
+  const fName = at("return is called") + 8;
+  return (
+    <NephronWorld>
+      <ScreenLabel
+        text="Reabsorption"
+        x={96}
+        y={738}
+        opacity={fadeWindow(frame, fName, durationInFrames - 4, 10, 8)}
+        fontSize={56}
+      />
+    </NephronWorld>
+  );
+};
+
+const s04: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fPic = at("picture 100");
+  const fProx = at("proximal tubule");
+  const fDips = at("dips down");
+  const fLoop = at("loop of");
+
+  const gridLabelOp = fadeIn(frame, Math.max(fPic, 40), 12);
+  const proxOp = fadeWindow(frame, fProx - 4, fDips - 2, 10, 12);
+  const loopOp = fadeWindow(frame, fLoop - 4, durationInFrames - 10, 10, 10);
+
+  return (
+    <NephronWorld>
+      <GridDropsLabel opacity={gridLabelOp} />
+      <ScreenLabel
+        text="Proximal tubule"
+        x={462}
+        y={68}
+        width={304}
+        align="center"
+        targetPlate={GEO.tube[28]}
+        leaderFrom="bottom"
+        opacity={proxOp}
+        fontSize={40}
+      />
+      <ScreenLabel
+        text="Loop of Henle"
+        x={972}
+        y={722}
+        targetPlate={GEO.tube[216]}
+        leaderFrom="left"
+        opacity={loopOp}
+        fontSize={40}
+      />
+    </NephronWorld>
+  );
+};
+
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const fLate = at("late point");
+  const fHardly = at("Hardly any");
+  const fTen = at("about ten");
+  const fHalf = at("about half");
+
+  const op0 = fadeIn(frame, fHardly - 5, 10);
+  const op1 = fadeIn(frame, fTen - 5, 10);
+  const op2 = fadeIn(frame, fHalf - 5, 10);
+
+  return (
+    <NephronWorld>
+      <GridDropsLabel opacity={1} />
+      <ScreenLabel
+        text="Sample spot"
+        x={790}
+        y={114}
+        targetPlate={MARKER_PT}
+        leaderFrom="left"
+        opacity={fadeIn(frame, fLate, 10)}
+        fontSize={38}
+      />
+      <ChoiceRow opacities={[op0, op1, op2]} />
+    </NephronWorld>
+  );
+};
+
+const s06_hold: React.FC = () => {
+  const { durationSec } = useScene();
+  return (
+    <NephronWorld>
+      <GridDropsLabel opacity={1} />
+      <ScreenLabel
+        text="Sample spot"
+        x={790}
+        y={114}
+        targetPlate={MARKER_PT}
+        leaderFrom="left"
+        opacity={1}
+        fontSize={38}
+      />
+      <ChoiceRow opacities={[1, 1, 1]} />
+      <CountdownRing
+        durationSec={durationSec}
+        size={68}
+        strokeWidth={6}
+        x={396}
+        y={766}
+        color="#1d2733"
+        trackColor="rgba(29, 39, 51, 0.2)"
+        outerAccentColor="rgba(47, 143, 224, 0.45)"
+        direction="fill"
+        opacity={0.96}
+      />
+    </NephronWorld>
+  );
+};
+
+const s07: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  at("about half");
+  const fRes = at("Researchers");
+  at("drew tiny samples");
+  at("48");
+  const clearGridLabel = fadeOut(frame, 0, 14);
+  // Other two choices clear immediately; "About half" stays lit briefly then clears
+  const clearOthers = fadeOut(frame, 0, 12);
+  const clearHalf = fadeOut(frame, 48, 16);
+  const showSource = fadeWindow(frame, fRes, durationInFrames - 12, 12, 12);
+
+  return (
+    <NephronWorld>
+      <GridDropsLabel opacity={clearGridLabel} />
+      {clearHalf > 0.01 ? (
+        <ChoiceRow opacities={[clearOthers, clearOthers, clearHalf]} highlightIndex={2} />
+      ) : null}
+      {showSource > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            bottom: 62,
+            fontSize: 38,
+            fontWeight: 500,
+            color: "rgba(30, 39, 51, 0.72)",
+            textShadow: "0 1px 6px rgba(255, 248, 232, 0.85)",
+            opacity: showSource,
+            pointerEvents: "none",
+          }}
+        >
+          Schnermann and colleagues, 1998
+        </div>
+      ) : null}
+    </NephronWorld>
+  );
+};
+
+const s08: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fCells = at("Cells in the wall");
+  const fSalt = at("carry salt");
+  const fWater = at("water follows");
+  const fVessel = at("Tiny blood vessels");
+  at("carry both away");
+
+  const tubeOp = fadeWindow(frame, 36, durationInFrames - 18, 12, 14);
+  const cellsOp = fadeWindow(frame, fCells - 4, durationInFrames - 18, 12, 14);
+  const saltKeyOp = fadeWindow(frame, fSalt - 4, durationInFrames - 18, 10, 14);
+  const waterKeyOp = fadeWindow(frame, fWater - 4, durationInFrames - 18, 10, 14);
+  const vesselOp = fadeWindow(frame, fVessel - 4, durationInFrames - 18, 12, 14);
+
+  // Fault 4: leader ends cleanly on cell corner (clear of lanes) and on vessel's top EDGE (not on a cell)
+  const cellDot = wallToScreen(392, 558);
+  const vesselDot = wallToScreen(396, 910);
+
+  return (
+    <NephronWorld>
+      <ScreenLabel
+        text="Inside the tube"
+        x={96}
+        y={104}
+        opacity={tubeOp}
+        fontSize={42}
+      />
+      <ScreenLabel
+        text="Wall cells"
+        x={96}
+        y={308}
+        width={196}
+        targetScreen={cellDot}
+        leaderFrom="right"
+        opacity={cellsOp}
+        fontSize={42}
+      />
+      <ScreenLabel
+        text="Tiny blood vessel"
+        x={96}
+        y={846}
+        width={334}
+        targetScreen={vesselDot}
+        leaderFrom="right"
+        opacity={vesselOp}
+        fontSize={42}
+      />
+      <WallKeyRow kind="salt" label="Salt" y={148} opacity={saltKeyOp} />
+      <WallKeyRow kind="water" label="Water" y={214} opacity={waterKeyOp} />
+    </NephronWorld>
+  );
+};
+
+const s09: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  at("around the loop");
+  const fJustPast = at("just past it");
+  at("76");
+  const fAvg = at("averages from");
+  at("already over");
+  const secondSpotOp = fadeWindow(frame, fJustPast - 4, durationInFrames - 10, 10, 12);
+  const avgOp = fadeWindow(frame, fAvg - 2, durationInFrames - 8, 12, 12);
+
+  return (
+    <NephronWorld>
+      <ScreenLabel
+        text="Second sample spot"
+        x={760}
+        y={74}
+        width={420}
+        align="center"
+        targetPlate={MARKER2_PT}
+        leaderFrom="bottom"
+        opacity={secondSpotOp}
+        fontSize={38}
+      />
+      {avgOp > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            bottom: 62,
+            fontSize: 38,
+            fontWeight: 600,
+            color: "rgba(30, 39, 51, 0.78)",
+            textShadow: "0 1px 6px rgba(255, 248, 232, 0.9)",
+            opacity: avgOp,
+            pointerEvents: "none",
+          }}
+        >
+          Averages, mice
+        </div>
+      ) : null}
+    </NephronWorld>
+  );
+};
+
+const s10: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fDuct = at("collecting duct");
+  at("other nephrons");
+  at("more goes back");
+  const fUrine = at("urine");
+
+  const ductOp = fadeWindow(frame, fDuct - 4, durationInFrames - 8, 10, 12);
+  const urineOp = fadeIn(frame, fUrine - 8, 10);
+
+  return (
+    <NephronWorld>
+      <ScreenLabel
+        text="Collecting duct"
+        x={1435}
+        y={254}
+        targetPlate={[1014, 240]}
+        leaderFrom="left"
+        opacity={ductOp}
+        fontSize={42}
+      />
+      <ScreenLabel
+        text="Urine"
+        x={1435}
+        y={868}
+        targetPlate={[1014, 710]}
+        leaderFrom="left"
+        opacity={urineOp}
+        fontSize={44}
+      />
+    </NephronWorld>
+  );
+};
+
+const s11: React.FC = () => {
+  const { frame, at } = useScene();
+  at("crosses the wall");
+  const fMost = at("most of it");
+  at("crosses early");
+  const payoffOp = fadeIn(frame, fMost - 4, 10);
+
+  return (
+    <NephronWorld>
+      <ScreenLabel
+        text="48 back by here"
+        x={435}
+        y={74}
+        width={350}
+        align="center"
+        targetPlate={MARKER_PT}
+        leaderFrom="bottom"
+        opacity={payoffOp}
+        fontSize={38}
+      />
+      <ScreenLabel
+        text="76 back by here"
+        x={880}
+        y={74}
+        width={350}
+        align="center"
+        targetPlate={MARKER2_PT}
+        leaderFrom="bottom"
+        opacity={payoffOp}
+        fontSize={38}
+      />
+    </NephronWorld>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+const ladder_card: React.FC = () => <BrandLadder closing={s11} closingScene="s11" clean={NephronWorld} />;
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11,
+  ladder_card,
+  s12_end_card,
+};
