@@ -1,0 +1,2897 @@
+// ===== math.ts =====
+/**
+ * Deterministic data, assertions, and dot-plot geometry for pilot-brothers.
+ * All counts and statistical gaps are computed in code and asserted at module load.
+ */
+
+export const COLORS_FILM = {
+  slate: "#29303C",
+  slateDeep: "#1F2530",
+  slateFloor: "#222833",
+  blue: "#5DA9E9", // brother(s) who stayed
+  gold: "#F2C14E", // brother(s) who were adopted
+  green: "#5E8C4A", // ONLY for the unrelated boy
+  white: "#F5F7FA",
+  muted: "#C5CEDB",
+  subtle: "#94A1B5",
+  line: "rgba(245, 247, 250, 0.34)",
+  lineStrong: "rgba(245, 247, 250, 0.72)",
+  scrim: "rgba(20, 25, 34, 0.74)",
+} as const;
+
+export const FAMILY_COUNT = 436;
+export const DOT_GROUP_SIZE = 100;
+export const BLUE_MEAN = 92.0;
+export const GOLD_MEAN = 96.4;
+export const TARGET_GAP = 4.4;
+export const GROUP_SD = 14.0;
+
+/**
+ * Peter J. Acklam's rational approximation for the inverse standard normal CDF.
+ * Accurate to < 1.15e-9 across (0, 1).
+ */
+export function normInv(p: number): number {
+  if (!(p > 0 && p < 1)) {
+    throw new Error(`normInv probability out of range: ${p}`);
+  }
+  const a = [
+    -3.969683028665376e1,
+    2.209460984245205e2,
+    -2.759285104469687e2,
+    1.38357751867269e2,
+    -3.066479806614716e1,
+    2.506628277459239,
+  ];
+  const b = [
+    -5.447609879822406e1,
+    1.615858368580409e2,
+    -1.556989798598866e2,
+    6.680131188771972e1,
+    -1.328068155288572e1,
+  ];
+  const c = [
+    -7.784894002430293e-3,
+    -3.223964580411365e-1,
+    -2.400758277161838,
+    -2.549732539343734,
+    4.374664141464968,
+    2.938163982698783,
+  ];
+  const d = [
+    7.784695709041462e-3,
+    3.224671290700398e-1,
+    2.445134137142996,
+    3.754408661907416,
+  ];
+  const plow = 0.02425;
+  const phigh = 1 - plow;
+  if (p < plow) {
+    const q = Math.sqrt(-2 * Math.log(p));
+    return (
+      (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
+      ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1)
+    );
+  }
+  if (p <= phigh) {
+    const q = p - 0.5;
+    const r = q * q;
+    return (
+      ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) /
+      (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1)
+    );
+  }
+  const q = Math.sqrt(-2 * Math.log(1 - p));
+  return (
+    -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
+    ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1)
+  );
+}
+
+/** Deterministic Mulberry32 PRNG (no Math.random anywhere). */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export interface HouseMark {
+  index: number;
+  col: number;
+  row: number;
+  x: number;
+  y: number;
+  delayFrac: number;
+}
+
+/**
+ * Generates and asserts an exact field of 436 tiny white house marks.
+ * Grid: 24 columns x 18 full rows (432) + 4 centered marks on row 19 = 436.
+ */
+export function buildFamilyField(): HouseMark[] {
+  const cols = 24;
+  const fullRows = 18;
+  const remainder = FAMILY_COUNT - cols * fullRows; // 4
+  const fieldLeft = 592;
+  const fieldTop = 478;
+  const stepX = 32;
+  const stepY = 25;
+  const marks: HouseMark[] = [];
+  let idx = 0;
+
+  for (let r = 0; r < fullRows; r++) {
+    for (let c = 0; c < cols; c++) {
+      marks.push({
+        index: idx,
+        col: c,
+        row: r,
+        x: fieldLeft + c * stepX,
+        y: fieldTop + r * stepY,
+        delayFrac: (c / cols) * 0.6 + (r / fullRows) * 0.4,
+      });
+      idx++;
+    }
+  }
+  const remOffset = Math.floor((cols - remainder) / 2);
+  for (let i = 0; i < remainder; i++) {
+    const c = remOffset + i;
+    marks.push({
+      index: idx,
+      col: c,
+      row: fullRows,
+      x: fieldLeft + c * stepX,
+      y: fieldTop + fullRows * stepY,
+      delayFrac: (c / cols) * 0.6 + 0.4,
+    });
+    idx++;
+  }
+
+  if (marks.length !== FAMILY_COUNT) {
+    throw new Error(`Expected ${FAMILY_COUNT} house marks, got ${marks.length}`);
+  }
+  return marks;
+}
+
+export const FAMILY_MARKS = buildFamilyField();
+
+function buildNormalQuantiles(n: number, mean: number, sd: number): number[] {
+  const raw = Array.from({ length: n }, (_, i) => normInv((i + 0.5) / n));
+  const rawMean = raw.reduce((s, v) => s + v, 0) / n;
+  const rawVar = raw.reduce((s, v) => s + (v - rawMean) * (v - rawMean), 0) / n;
+  const rawSd = Math.sqrt(rawVar);
+  return raw.map((z) => mean + ((z - rawMean) / rawSd) * sd);
+}
+
+export const BLUE_SCORES = buildNormalQuantiles(DOT_GROUP_SIZE, BLUE_MEAN, GROUP_SD);
+export const GOLD_SCORES = buildNormalQuantiles(DOT_GROUP_SIZE, GOLD_MEAN, GROUP_SD);
+
+// Runtime statistical assertions
+const computedBlueMean = BLUE_SCORES.reduce((s, v) => s + v, 0) / BLUE_SCORES.length;
+const computedGoldMean = GOLD_SCORES.reduce((s, v) => s + v, 0) / GOLD_SCORES.length;
+const computedGap = computedGoldMean - computedBlueMean;
+if (BLUE_SCORES.length !== DOT_GROUP_SIZE || GOLD_SCORES.length !== DOT_GROUP_SIZE) {
+  throw new Error(`Dot count mismatch: blue=${BLUE_SCORES.length}, gold=${GOLD_SCORES.length}`);
+}
+if (Math.abs(computedBlueMean - BLUE_MEAN) > 1e-6) {
+  throw new Error(`Blue mean assertion failed: ${computedBlueMean}`);
+}
+if (Math.abs(computedGoldMean - GOLD_MEAN) > 1e-6) {
+  throw new Error(`Gold mean assertion failed: ${computedGoldMean}`);
+}
+if (Math.abs(computedGap - TARGET_GAP) > 1e-6) {
+  throw new Error(`Gap assertion failed: expected ${TARGET_GAP}, got ${computedGap}`);
+}
+
+export interface StackedDot {
+  index: number;
+  score: number;
+  x: number;
+  /** Non-negative offset in px away from the shared baseline */
+  offsetY: number;
+  y: number;
+  delayFrac: number;
+}
+
+export const DOT_AXIS_LEFT = 320;
+export const DOT_AXIS_RIGHT = 1780;
+export const DOT_VIEW_MIN = 54;
+export const DOT_VIEW_MAX = 142;
+export const DOT_BASELINE_Y = 588;
+export const DOT_TICK_LINE_Y = 668;
+export const DOT_RADIUS = 6.8;
+const DOT_MIN_DIST = DOT_RADIUS * 2 + 1.8;
+
+export function scoreToX(
+  score: number,
+  viewMin: number = DOT_VIEW_MIN,
+  viewMax: number = DOT_VIEW_MAX,
+  left: number = DOT_AXIS_LEFT,
+  right: number = DOT_AXIS_RIGHT
+): number {
+  return left + ((score - viewMin) / (viewMax - viewMin)) * (right - left);
+}
+
+/** Shared pixel positions for s07 and s08 so the 4.4-point gap is provably identical. */
+export const SHARED_BLUE_X = scoreToX(BLUE_MEAN, DOT_VIEW_MIN, DOT_VIEW_MAX, DOT_AXIS_LEFT, DOT_AXIS_RIGHT);
+export const SHARED_GOLD_X = scoreToX(GOLD_MEAN, DOT_VIEW_MIN, DOT_VIEW_MAX, DOT_AXIS_LEFT, DOT_AXIS_RIGHT);
+export const SHARED_GAP_PX = SHARED_GOLD_X - SHARED_BLUE_X;
+
+export function assertSameGapPx(s07GapPx: number, s08GapPx: number): void {
+  if (Math.abs(s07GapPx - s08GapPx) > 1e-6) {
+    throw new Error(
+      `Gap in pixels differs between s07 (${s07GapPx.toFixed(4)}) and s08 (${s08GapPx.toFixed(4)})`
+    );
+  }
+}
+
+/**
+ * Deterministic Wilkinson-style non-overlapping dot stacking.
+ * Blue stacks upward (-1), gold stacks downward (+1) from the shared baseline.
+ */
+function stackDots(scores: number[], direction: -1 | 1, seed: number): StackedDot[] {
+  const rng = mulberry32(seed);
+  // Start from center outward for balanced visual mounds
+  const indexed = scores.map((score, index) => ({
+    index,
+    score,
+    x: scoreToX(score, DOT_VIEW_MIN, DOT_VIEW_MAX),
+    jitter: rng(),
+  }));
+
+  const placed: StackedDot[] = [];
+  const baseOffset = DOT_RADIUS + 4;
+
+  for (const item of indexed) {
+    // Find lowest non-overlapping offsetY using exact circle-circle collision check
+    let yOff = baseOffset;
+    for (let step = 0; step < 30; step++) {
+      const candidate = baseOffset + step * DOT_MIN_DIST;
+      let collides = false;
+      for (const other of placed) {
+        const dx = item.x - other.x;
+        const dy = candidate - other.offsetY;
+        if (dx * dx + dy * dy < DOT_MIN_DIST * DOT_MIN_DIST) {
+          collides = true;
+          break;
+        }
+      }
+      if (!collides) {
+        yOff = candidate;
+        break;
+      }
+    }
+    placed.push({
+      index: item.index,
+      score: item.score,
+      x: item.x,
+      offsetY: yOff,
+      y: DOT_BASELINE_Y + direction * yOff,
+      delayFrac: Math.min(1, item.index / scores.length * 0.75 + item.jitter * 0.25),
+    });
+  }
+
+  // Assert exact count and zero overlap
+  if (placed.length !== DOT_GROUP_SIZE) {
+    throw new Error(`Stacked dot count mismatch: ${placed.length}`);
+  }
+  for (let i = 0; i < placed.length; i++) {
+    for (let j = i + 1; j < placed.length; j++) {
+      const dx = placed[i].x - placed[j].x;
+      const dy = placed[i].y - placed[j].y;
+      if (Math.hypot(dx, dy) < DOT_RADIUS * 2 - 0.1) {
+        throw new Error(`Dot overlap detected at indices ${i} and ${j}`);
+      }
+    }
+  }
+  return placed;
+}
+
+export const BLUE_DOTS = stackDots(BLUE_SCORES, -1, 201501);
+export const GOLD_DOTS = stackDots(GOLD_SCORES, 1, 201502);
+
+// Computed crossover sets for s08: blue dots strictly right of gold average, gold dots strictly left of blue average.
+export const BLUE_ABOVE_GOLD_MEAN_INDICES = new Set(
+  BLUE_DOTS.filter((d) => d.score > GOLD_MEAN).map((d) => d.index)
+);
+export const GOLD_BELOW_BLUE_MEAN_INDICES = new Set(
+  GOLD_DOTS.filter((d) => d.score < BLUE_MEAN).map((d) => d.index)
+);
+
+if (BLUE_ABOVE_GOLD_MEAN_INDICES.size === 0 || GOLD_BELOW_BLUE_MEAN_INDICES.size === 0) {
+  throw new Error(
+    `Expected crossover dots on both sides of opposing average: blueAboveGold=${BLUE_ABOVE_GOLD_MEAN_INDICES.size}, goldBelowBlue=${GOLD_BELOW_BLUE_MEAN_INDICES.size}`
+  );
+}
+for (const d of BLUE_DOTS) {
+  if (BLUE_ABOVE_GOLD_MEAN_INDICES.has(d.index) !== d.score > GOLD_MEAN) {
+    throw new Error(`Blue crossover classification mismatch at index ${d.index}`);
+  }
+}
+for (const d of GOLD_DOTS) {
+  if (GOLD_BELOW_BLUE_MEAN_INDICES.has(d.index) !== d.score < BLUE_MEAN) {
+    throw new Error(`Gold crossover classification mismatch at index ${d.index}`);
+  }
+}
+
+// Keep runtime gap assertion active at module load as well
+assertSameGapPx(SHARED_GOLD_X - SHARED_BLUE_X, SHARED_GAP_PX);
+
+// ===== world.tsx =====
+import React from "react";
+import { Img, useScene, easeInOutCubic, easeOutCubic, lerp, clamp } from "../../engine/src";
+import { COLORS_FILM } from "./math";
+
+/**
+ * Exact cutout pixel dimensions from input/pilot-brothers/media/.
+ * Preserves aspect ratio and natural 58% boy-to-adult height ratio.
+ */
+export const MEDIA_DIM = {
+  boy_adopted: { w: 196, h: 564 },
+  boy_other: { w: 193, h: 578 },
+  boy_stayed: { w: 194, h: 581 },
+  man_adopted: { w: 300, h: 998 },
+  man_stayed: { w: 286, h: 1001 },
+  parents_birth: { w: 423, h: 966 },
+  parents_other: { w: 467, h: 967 },
+  house_red: { w: 694, h: 687 },
+  house_yellow: { w: 682, h: 678 },
+} as const;
+
+export type CutoutName = keyof typeof MEDIA_DIM;
+
+/** Warm, quiet dark slate ground (#29303C) with a soft floor shade so figures stand grounded. */
+export const SlateStage: React.FC<{ floorY?: number; children?: React.ReactNode }> = ({
+  floorY = 780,
+  children,
+}) => {
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        backgroundColor: COLORS_FILM.slate,
+        backgroundImage: `radial-gradient(ellipse 140% 70% at 50% 42%, rgba(62,72,89,0.28) 0%, rgba(41,48,60,0) 70%), linear-gradient(180deg, rgba(41,48,60,0) ${Math.max(0, floorY - 120)}px, rgba(24,29,37,0.44) ${floorY + 180}px, rgba(20,24,31,0.58) 100%)`,
+        overflow: "hidden",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+export interface FigureProps {
+  src: CutoutName;
+  /** Center X of the figure in 1920x1080 space */
+  cx: number;
+  /** Bottom Y (where shoes or foundation meet the ground) */
+  bottomY: number;
+  /** Rendered height in px (width derives strictly from natural aspect ratio) */
+  height: number;
+  opacity?: number;
+  shadowOpacity?: number;
+  shadowScaleX?: number;
+  /** Subtle breathing amplitude in px (0 for completely still) */
+  idleAmp?: number;
+  /** Unique phase offset in radians for deterministic idle motion */
+  idlePhase?: number;
+  /** Optional subtle highlight rim or dimming filter */
+  brightness?: number;
+  zIndex?: number;
+}
+
+/**
+ * Renders a finished cutout painting grounded on a soft elliptical contact shadow.
+ * Never recolors, flips, or crops a figure.
+ */
+export const Figure: React.FC<FigureProps> = ({
+  src,
+  cx,
+  bottomY,
+  height,
+  opacity = 1,
+  shadowOpacity = 0.42,
+  shadowScaleX = 1,
+  idleAmp = 0,
+  idlePhase = 0,
+  brightness = 1,
+  zIndex = 2,
+}) => {
+  const { mediaSrc, globalFrame, fps } = useScene();
+  const dim = MEDIA_DIM[src];
+  const width = (dim.w / dim.h) * height;
+  const url = mediaSrc(`${src}.png`);
+  if (!url || opacity <= 0.004) return null;
+
+  const t = globalFrame / fps;
+  const idleY = idleAmp > 0 ? Math.sin(t * 1.4 + idlePhase) * idleAmp : 0;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: cx - width / 2,
+        top: bottomY - height,
+        width,
+        height,
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Soft contact shadow anchored on floor plane */}
+      {shadowOpacity > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: "50%",
+            bottom: -Math.max(4, height * 0.018),
+            width: Math.max(44, width * 0.92 * shadowScaleX),
+            height: Math.max(10, height * 0.038),
+            transform: "translateX(-50%)",
+            borderRadius: "50%",
+            background: `radial-gradient(ellipse at center, rgba(10, 12, 17, ${shadowOpacity}) 0%, rgba(10, 12, 17, 0) 74%)`,
+          }}
+        />
+      ) : null}
+      <Img
+        src={url}
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "block",
+          objectFit: "contain",
+          transform: idleY !== 0 ? `translateY(${idleY.toFixed(2)}px)` : undefined,
+          filter: brightness !== 1 ? `brightness(${brightness})` : undefined,
+        }}
+      />
+    </div>
+  );
+};
+
+/** Neutral crisp tag pill (no color bias unless explicitly requested). */
+export const TagPill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  scale?: number;
+  borderColor?: string;
+  textColor?: string;
+  bgColor?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  align?: "left" | "center" | "right";
+  padding?: string;
+}> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  scale = 1,
+  borderColor = "rgba(245, 247, 250, 0.55)",
+  textColor = COLORS_FILM.white,
+  bgColor = "rgba(33, 40, 52, 0.88)",
+  fontSize = 38,
+  fontWeight = 700,
+  align = "center",
+  padding = "10px 26px",
+}) => {
+  if (opacity <= 0.005) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, -50%) scale(${scale})`,
+        transformOrigin: "center center",
+        opacity,
+        backgroundColor: bgColor,
+        border: `2.5px solid ${borderColor}`,
+        borderRadius: 999,
+        padding,
+        fontSize,
+        fontWeight,
+        color: textColor,
+        lineHeight: 1.05,
+        whiteSpace: "nowrap",
+        pointerEvents: "none",
+        zIndex: 12,
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Shared split-screen panel showing scene_stay.jpg (left) and scene_adopt.jpg (right),
+ * both halves always present with all three people whole and houses clearly visible.
+ */
+export interface SplitHomesPanelProps {
+  /** 0..1 gentle dim overlay on left half (s02 focus switching) */
+  leftDim?: number;
+  /** 0..1 gentle dim overlay on right half (s02 focus switching) */
+  rightDim?: number;
+  /** 0..1 draw progress of thin light line from birth parents to both boys (s01) */
+  parentLinesT?: number;
+  /** 0..1 opacity of thin light line + "Same birth parents" pill (s01) */
+  parentLinesOpacity?: number;
+  /** 0..1 soft warm glow on both houses (s01 "different homes") */
+  homesGlowOpacity?: number;
+  /** 0..1 gentle camera push inside both halves */
+  pushT?: number;
+  /** Overall opacity */
+  opacity?: number;
+}
+
+export const SplitHomesPanel: React.FC<SplitHomesPanelProps> = ({
+  leftDim = 0,
+  rightDim = 0,
+  parentLinesT = 0,
+  parentLinesOpacity = 0,
+  homesGlowOpacity = 0,
+  pushT = 0,
+  opacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  const stayUrl = mediaSrc("full_stay.jpg");
+  const adoptUrl = mediaSrc("full_adopt.jpg");
+
+  // Full plates are 1920 x 1280; at 0.845 they fill the whole height of each 960 x 1080 half.
+  const baseScale = 0.845;
+  const pScale = lerp(1.0, 1.028, easeInOutCubic(clamp(pushT)));
+  const effScale = baseScale * pScale;
+
+  // Keep source center pinned so people stay whole throughout push
+  const stayCenterX = 912;
+  const adoptCenterX = 1088;
+  const panelTop = 0;
+  const panelH = 1080;
+
+  // Coordinate mappers from 1920x1080 source plate -> 1920x1080 screen
+  const mapStay = (sx: number, sy: number) => ({
+    x: 480 + (sx - stayCenterX) * effScale,
+    y: 540 + (sy - 640) * effScale,
+  });
+  const mapAdopt = (sx: number, sy: number) => ({
+    x: 1440 + (sx - adoptCenterX) * effScale,
+    y: 540 + (sy - 640) * effScale,
+  });
+
+  // Anchors in scene_stay.jpg & scene_adopt.jpg (measured via 10x10 grid)
+  const birthAnchor = mapStay(940, 262); // sky right above blue boy between both birth parents
+  const stayMotherDot = mapStay(838, 330);
+  const stayFatherDot = mapStay(1062, 278);
+  const blueBoyAnchor = mapStay(940, 368);
+  const yellowBoyAnchor = mapAdopt(950, 608);
+  const redHouseGlow = mapStay(490, 320);
+  const yellowHouseGlow = mapAdopt(1310, 300);
+
+  // Clean paths from birth parents to both boys
+  const leftLinePath = `M ${birthAnchor.x.toFixed(1)} ${birthAnchor.y.toFixed(1)} L ${blueBoyAnchor.x.toFixed(1)} ${blueBoyAnchor.y.toFixed(1)}`;
+const rightLinePath = `M ${birthAnchor.x.toFixed(1)} ${birthAnchor.y.toFixed(1)} C ${birthAnchor.x.toFixed(1)} 50, ${yellowBoyAnchor.x.toFixed(1)} 50, ${yellowBoyAnchor.x.toFixed(1)} 330 L ${yellowBoyAnchor.x.toFixed(1)} ${yellowBoyAnchor.y.toFixed(1)}`;
+  const lineDraw = easeInOutCubic(clamp(parentLinesT));
+
+  // Shared style for crisp plate positioned over blurred same-plate backing (no black bars)
+  const stayImgLeft = 480 - stayCenterX * effScale;
+  const stayImgTop = 540 - 640 * effScale;
+  const adoptImgLeft = 480 - adoptCenterX * effScale; // relative to right half
+  const adoptImgTop = 540 - 640 * effScale;
+
+  // Soft calm dimming of non-house region during house glow (Fault 10)
+  const ambientGlowCalm = homesGlowOpacity * 0.24;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        overflow: "hidden",
+      }}
+    >
+      {/* LEFT HALF: scene_stay.jpg */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 960,
+          height: 1080,
+          overflow: "hidden",
+        }}
+      >
+        {stayUrl ? (
+          <>
+            {/* Crisp uncropped family + red house plate */}
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: panelTop,
+                width: 960,
+                height: panelH,
+                overflow: "hidden",
+                boxShadow: "0 0 28px rgba(0,0,0,0.45)",
+              }}
+            >
+              <Img
+                src={stayUrl}
+                style={{
+                  position: "absolute",
+                  left: stayImgLeft,
+                  top: stayImgTop - panelTop,
+                  width: 1920 * effScale,
+                  height: 1280 * effScale,
+                  maxWidth: "none",
+                }}
+              />
+            </div>
+          </>
+        ) : null}
+
+        {/* Gentle calm overlay when highlighting houses or when right half is speaking */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: `rgba(14, 18, 26, ${Math.min(0.68, leftDim * 0.62 + ambientGlowCalm).toFixed(3)})`,
+          }}
+        />
+      </div>
+
+      {/* RIGHT HALF: scene_adopt.jpg */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 960,
+          top: 0,
+          width: 960,
+          height: 1080,
+          overflow: "hidden",
+        }}
+      >
+        {adoptUrl ? (
+          <>
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: panelTop,
+                width: 960,
+                height: panelH,
+                overflow: "hidden",
+                boxShadow: "0 0 28px rgba(0,0,0,0.45)",
+              }}
+            >
+              <Img
+                src={adoptUrl}
+                style={{
+                  position: "absolute",
+                  left: adoptImgLeft,
+                  top: adoptImgTop - panelTop,
+                  width: 1920 * effScale,
+                  height: 1280 * effScale,
+                  maxWidth: "none",
+                }}
+              />
+            </div>
+          </>
+        ) : null}
+
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: `rgba(14, 18, 26, ${Math.min(0.68, rightDim * 0.62 + ambientGlowCalm).toFixed(3)})`,
+          }}
+        />
+      </div>
+
+      {/* Soft house glows on "different homes" (s01) */}
+      {homesGlowOpacity > 0.005 ? (
+        <svg
+          data-background="true"
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <radialGradient id="red-house-glow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#FFF4D6" stopOpacity="0.62" />
+              <stop offset="55%" stopColor="#FFE0A3" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#FFE0A3" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id="yellow-house-glow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#FFF4D6" stopOpacity="0.62" />
+              <stop offset="55%" stopColor="#FFE0A3" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#FFE0A3" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          {/* Red house glow (clipped to left half) */}
+          <clipPath id="clip-left-half">
+            <rect x={0} y={panelTop} width={958} height={panelH} />
+          </clipPath>
+          <clipPath id="clip-right-half">
+            <rect x={962} y={panelTop} width={958} height={panelH} />
+          </clipPath>
+          <g clipPath="url(#clip-left-half)" opacity={homesGlowOpacity}>
+            <ellipse
+              cx={redHouseGlow.x}
+              cy={redHouseGlow.y}
+              rx={340}
+              ry={260}
+              fill="url(#red-house-glow)"
+            />
+            <rect
+              x={Math.max(4, mapStay(50, 14).x)}
+              y={Math.max(panelTop + 4, mapStay(50, 14).y)}
+              width={mapStay(935, 620).x - Math.max(4, mapStay(50, 14).x)}
+              height={mapStay(935, 620).y - Math.max(panelTop + 4, mapStay(50, 14).y)}
+              rx={18}
+              fill="none"
+              stroke="rgba(255, 240, 200, 0.85)"
+              strokeWidth={4}
+            />
+          </g>
+          <g clipPath="url(#clip-right-half)" opacity={homesGlowOpacity}>
+            <ellipse
+              cx={yellowHouseGlow.x}
+              cy={yellowHouseGlow.y}
+              rx={370}
+              ry={270}
+              fill="url(#yellow-house-glow)"
+            />
+            <rect
+              x={Math.max(966, mapAdopt(705, 14).x)}
+              y={Math.max(panelTop + 4, mapAdopt(705, 14).y)}
+              width={Math.min(1914, mapAdopt(1830, 620).x) - Math.max(966, mapAdopt(705, 14).x)}
+              height={mapAdopt(1830, 620).y - Math.max(panelTop + 4, mapAdopt(705, 14).y)}
+              rx={18}
+              fill="none"
+              stroke="rgba(255, 240, 200, 0.85)"
+              strokeWidth={4}
+            />
+          </g>
+        </svg>
+      ) : null}
+
+      {/* Clean center vertical divider */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 958,
+          top: 0,
+          width: 4,
+          height: 1080,
+          backgroundColor: COLORS_FILM.white,
+          opacity: 0.9,
+        }}
+      />
+
+      {/* Thin light line from birth parents to both boys on "same birth parents" */}
+      {parentLinesOpacity > 0.005 && lineDraw > 0.005 ? (
+        <svg
+          data-background="true"
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <g opacity={parentLinesOpacity}>
+            {/* Subtle short ticks connecting mother & father to shared origin */}
+            <line
+              x1={stayMotherDot.x}
+              y1={stayMotherDot.y}
+              x2={birthAnchor.x}
+              y2={birthAnchor.y}
+              stroke={COLORS_FILM.white}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+              opacity={0.78}
+            />
+            <line
+              x1={stayFatherDot.x}
+              y1={stayFatherDot.y}
+              x2={birthAnchor.x}
+              y2={birthAnchor.y}
+              stroke={COLORS_FILM.white}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+              opacity={0.78}
+            />
+            {/* Soft dark outline behind light lines for sky readability */}
+            <path
+              d={leftLinePath}
+              fill="none"
+              stroke="rgba(16, 22, 32, 0.55)"
+              strokeWidth={8}
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDasharray={100}
+              strokeDashoffset={100 * (1 - lineDraw)}
+            />
+            <path
+              d={leftLinePath}
+              fill="none"
+              stroke={COLORS_FILM.white}
+              strokeWidth={4}
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDasharray={100}
+              strokeDashoffset={100 * (1 - lineDraw)}
+            />
+            <path
+              d={rightLinePath}
+              fill="none"
+              stroke="rgba(16, 22, 32, 0.55)"
+              strokeWidth={8}
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDasharray={100}
+              strokeDashoffset={100 * (1 - lineDraw)}
+            />
+            <path
+              d={rightLinePath}
+              fill="none"
+              stroke={COLORS_FILM.white}
+              strokeWidth={4}
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDasharray={100}
+              strokeDashoffset={100 * (1 - lineDraw)}
+            />
+            <circle cx={birthAnchor.x} cy={birthAnchor.y} r={8} fill={COLORS_FILM.white} stroke="rgba(16,22,32,0.65)" strokeWidth={2} />
+            <circle cx={blueBoyAnchor.x} cy={blueBoyAnchor.y} r={7.5} fill={COLORS_FILM.blue} stroke={COLORS_FILM.white} strokeWidth={2.5} opacity={clamp((lineDraw - 0.55) / 0.45)} />
+            <circle cx={yellowBoyAnchor.x} cy={yellowBoyAnchor.y} r={7.5} fill={COLORS_FILM.gold} stroke={COLORS_FILM.white} strokeWidth={2.5} opacity={clamp((lineDraw - 0.72) / 0.28)} />
+          </g>
+        </svg>
+      ) : null}
+
+      {/* Small dark pill label "Same birth parents" in clear top sky spot */}
+      {parentLinesOpacity > 0.005 ? (
+        <TagPill
+          text="Same birth parents"
+          x={960}
+          y={112}
+          opacity={parentLinesOpacity}
+          fontSize={40}
+          fontWeight={700}
+          bgColor="rgba(22, 28, 38, 0.90)"
+          borderColor="rgba(245, 247, 250, 0.78)"
+          padding="10px 26px"
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** Shared coordinate constants for the Comparison Board (s03, s04, s09).
+ * Enlarged using full canvas height & width while keeping true 58% boy-to-adult ratio.
+ */
+export const BOARD = {
+  colLeft: 620,
+  colMid: 960,
+  colRight: 1300,
+  labelX: 96,
+  tagX: 1660,
+  // Row 1: Birth parents (adults) — 1.23x taller, 1.51x area
+  parentsH: 400,
+  parentsBottomY: 442,
+  parentsTopY: 42,
+  parentsCenterY: 242,
+  // Row 2: Boy (exact 58.0% of adult height -> 232 / 400 = 58.0%)
+  boyH: 232,
+  boyBottomY: 706,
+  boyTopY: 474,
+  boyCenterY: 590,
+  // Row 3: Home (houses) — 1.18x taller, 1.40x area
+  houseH: 310,
+  houseBottomY: 1042,
+  houseTopY: 732,
+  houseCenterY: 887,
+} as const;
+
+export interface ComparisonBoardProps {
+  /** 0..1 entrance of the whole board (s03 start) */
+  enterT?: number;
+  /** 0..1 transition from unrelated pair (s03) -> shared birth parents + adopted brother (s04/s09) */
+  adoptionT?: number;
+  /** 0..1 soft highlight band behind Row 1 (Birth parents) */
+  parentsLight?: number;
+  /** 0..1 soft highlight band behind Row 3 (Home) */
+  homesLight?: number;
+  /** 0..1 brightness multiplier for each row (Fault 10 focus) */
+  parentsBrightness?: number;
+  boysBrightness?: number;
+  homesBrightness?: number;
+  /** 0..1 visibility of Row 1 tag */
+  parentsTagOpacity?: number;
+  /** Text of Row 1 tag */
+  parentsTagText?: "Different" | "Same";
+  /** Extra scale pulse for Row 1 tag */
+  parentsTagScale?: number;
+  /** 0..1 visibility of Row 3 tag */
+  homesTagOpacity?: number;
+  /** Extra scale pulse for Row 3 tag */
+  homesTagScale?: number;
+  /** 0..1 row labels ("Birth parents", "Home") opacity */
+  rowLabelsOpacity?: number;
+  /** 0..1 "Adoption study" heading at top-left */
+  titleOpacity?: number;
+  /** 0..1 highlight on gold boy's line to yellow house (s09) */
+  adoptLineHighlight?: number;
+  /** 0..1 "Not an experiment" pill beside gold boy's lit line (s09) */
+  notByChanceOpacity?: number;
+  /** 0..1 single "Different before?" label between the boys (s09) */
+  boyQuestionsOpacity?: number;
+  /** Overall opacity (for cross-dissolves in/out) */
+  opacity?: number;
+}
+
+/**
+ * Single shared Comparison Board used seamlessly across s03, s04, and s09.
+ * Every position matches across scene boundaries with zero jumps.
+ */
+export const ComparisonBoard: React.FC<ComparisonBoardProps> = ({
+  enterT = 1,
+  adoptionT = 0,
+  parentsLight = 0,
+  homesLight = 0,
+  parentsBrightness = 1,
+  boysBrightness = 1,
+  homesBrightness = 1,
+  parentsTagOpacity = 0,
+  parentsTagText = "Different",
+  parentsTagScale = 1,
+  homesTagOpacity = 0,
+  homesTagScale = 1,
+  rowLabelsOpacity = 1,
+  titleOpacity = 0,
+  adoptLineHighlight = 0,
+  notByChanceOpacity = 0,
+  boyQuestionsOpacity = 0,
+  opacity = 1,
+}) => {
+  const { globalFrame, fps } = useScene();
+  const aT = easeInOutCubic(clamp(adoptionT));
+  const eT = easeOutCubic(clamp(enterT));
+  const idleDrift = Math.sin((globalFrame / fps) * 1.1) * 1.2;
+
+  // Positions driven continuously by adoptionT
+  const birthParentsX = lerp(BOARD.colLeft, BOARD.colMid, aT);
+  const otherOutX = BOARD.colRight + aT * 820;
+  const otherOpacity = clamp(1 - aT * 1.35) * eT;
+  const boyAdoptedX = lerp(BOARD.colRight + 820, BOARD.colRight, clamp((aT - 0.16) / 0.84));
+  const boyAdoptedOpacity = clamp((aT - 0.16) / 0.45) * eT;
+
+  // Soft entrance offsets for s03
+  const leftEnterX = lerp(-40, 0, eT);
+  const rightEnterX = lerp(40, 0, eT);
+
+  // Branch bar Y midway between parents feet (442) and boys heads (474)
+  const branchY = 458;
+  const branchOpacity = clamp((aT - 0.35) / 0.5) * 0.92 * eT;
+  const adoptLineHL = clamp(adoptLineHighlight);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Subtle row light bands */}
+      {parentsLight > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 72,
+            right: 72,
+            top: 30,
+            height: 418,
+            borderRadius: 22,
+            background: `linear-gradient(90deg, rgba(245,247,250,0.03) 0%, rgba(245,247,250,${(0.11 * parentsLight).toFixed(3)}) 50%, rgba(245,247,250,0.04) 100%)`,
+            border: `1.5px solid rgba(245,247,250,${(0.24 * parentsLight).toFixed(3)})`,
+          }}
+        />
+      ) : null}
+
+      {homesLight > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 72,
+            right: 72,
+            top: 724,
+            height: 326,
+            borderRadius: 22,
+            background: `linear-gradient(90deg, rgba(245,247,250,0.03) 0%, rgba(245,247,250,${(0.11 * homesLight).toFixed(3)}) 50%, rgba(245,247,250,0.04) 100%)`,
+            border: `1.5px solid rgba(245,247,250,${(0.24 * homesLight).toFixed(3)})`,
+          }}
+        />
+      ) : null}
+
+      {/* Connecting lines SVG layer */}
+      <svg
+        data-background="true"
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        {/* Single vertical line from parents_birth -> boy_stayed (s03, fades out as branch forms) */}
+        <line
+          x1={birthParentsX + leftEnterX}
+          y1={BOARD.parentsBottomY + 2}
+          x2={BOARD.colLeft + leftEnterX}
+          y2={BOARD.boyTopY - 2}
+          stroke={COLORS_FILM.lineStrong}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+          opacity={eT * clamp(1 - aT * 1.4) * 0.85}
+        />
+
+        {/* Shared parent orthogonal tree connector -> both boys (s04, s09) */}
+        {branchOpacity > 0.01 ? (
+          <g opacity={branchOpacity}>
+            <line
+              x1={birthParentsX}
+              y1={BOARD.parentsBottomY + 2}
+              x2={birthParentsX}
+              y2={branchY}
+              stroke={COLORS_FILM.lineStrong}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={BOARD.colLeft}
+              y1={branchY}
+              x2={BOARD.colRight}
+              y2={branchY}
+              stroke={COLORS_FILM.lineStrong}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={BOARD.colLeft}
+              y1={branchY}
+              x2={BOARD.colLeft}
+              y2={BOARD.boyTopY - 2}
+              stroke={COLORS_FILM.lineStrong}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={BOARD.colRight}
+              y1={branchY}
+              x2={BOARD.colRight}
+              y2={BOARD.boyTopY - 2}
+              stroke={COLORS_FILM.lineStrong}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Right vertical line: parents_other -> boy_other (slides out in s04) */}
+        <line
+          x1={otherOutX + rightEnterX}
+          y1={BOARD.parentsBottomY + 2}
+          x2={otherOutX + rightEnterX}
+          y2={BOARD.boyTopY - 2}
+          stroke={COLORS_FILM.lineStrong}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+          opacity={otherOpacity * 0.85}
+        />
+
+        {/* Boy -> Home vertical lines */}
+        <line
+          x1={BOARD.colLeft + leftEnterX}
+          y1={BOARD.boyBottomY + 2}
+          x2={BOARD.colLeft + leftEnterX}
+          y2={BOARD.houseTopY - 2}
+          stroke={COLORS_FILM.lineStrong}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+          opacity={eT * lerp(0.85, 0.45, adoptLineHL)}
+        />
+        <line
+          x1={BOARD.colRight + rightEnterX}
+          y1={BOARD.boyBottomY + 2}
+          x2={BOARD.colRight + rightEnterX}
+          y2={BOARD.houseTopY - 2}
+          stroke={adoptLineHL > 0.05 ? COLORS_FILM.gold : COLORS_FILM.lineStrong}
+          strokeWidth={lerp(3.5, 8, adoptLineHL)}
+          strokeLinecap="round"
+          opacity={eT * lerp(0.85, 1, adoptLineHL)}
+        />
+        {/* Soft highlight halo behind gold boy -> yellow house line in s09 */}
+        {adoptLineHL > 0.01 ? (
+          <line
+            x1={BOARD.colRight}
+            y1={BOARD.boyBottomY}
+            x2={BOARD.colRight}
+            y2={BOARD.houseTopY}
+            stroke={COLORS_FILM.gold}
+            strokeWidth={18}
+            strokeLinecap="round"
+            opacity={adoptLineHL * 0.3}
+          />
+        ) : null}
+
+        {/* Short leader line from "Not an experiment" pill to the lit gold connector (s09) */}
+        {notByChanceOpacity > 0.01 ? (
+          <g opacity={notByChanceOpacity}>
+            <line
+              x1={1314}
+              y1={719}
+              x2={1402}
+              y2={682}
+              stroke={COLORS_FILM.gold}
+              strokeWidth={3}
+              strokeLinecap="round"
+            />
+            <circle cx={1314} cy={719} r={5.5} fill={COLORS_FILM.gold} />
+          </g>
+        ) : null}
+
+        {/* Small color-coded connector dots at boys (only blue/gold/green) */}
+        <circle cx={BOARD.colLeft + leftEnterX} cy={BOARD.boyBottomY + 2} r={5.5} fill={COLORS_FILM.blue} opacity={eT} />
+        <circle cx={otherOutX + rightEnterX} cy={BOARD.boyBottomY + 2} r={5.5} fill={COLORS_FILM.green} opacity={otherOpacity} />
+        <circle
+          cx={boyAdoptedX}
+          cy={BOARD.boyBottomY + 2}
+          r={lerp(5.5, 8, adoptLineHL)}
+          fill={COLORS_FILM.gold}
+          opacity={boyAdoptedOpacity}
+        />
+      </svg>
+
+      {/* Cutout figures & houses */}
+      <Figure
+        src="parents_birth"
+        cx={birthParentsX + leftEnterX}
+        bottomY={BOARD.parentsBottomY}
+        height={BOARD.parentsH}
+        opacity={eT}
+        brightness={parentsBrightness}
+        idleAmp={0.8}
+        idlePhase={0}
+        shadowOpacity={0.34}
+      />
+      <Figure
+        src="parents_other"
+        cx={otherOutX + rightEnterX}
+        bottomY={BOARD.parentsBottomY}
+        height={BOARD.parentsH}
+        opacity={otherOpacity}
+        brightness={parentsBrightness}
+        idleAmp={0.8}
+        idlePhase={1.5}
+        shadowOpacity={0.34}
+      />
+
+      <Figure
+        src="boy_stayed"
+        cx={BOARD.colLeft + leftEnterX}
+        bottomY={BOARD.boyBottomY}
+        height={BOARD.boyH}
+        opacity={eT}
+        brightness={boysBrightness}
+        idleAmp={0.6}
+        idlePhase={0.7}
+        shadowOpacity={0.34}
+      />
+      <Figure
+        src="boy_other"
+        cx={otherOutX + rightEnterX}
+        bottomY={BOARD.boyBottomY}
+        height={BOARD.boyH}
+        opacity={otherOpacity}
+        brightness={boysBrightness}
+        idleAmp={0.6}
+        idlePhase={2.2}
+        shadowOpacity={0.34}
+      />
+      <Figure
+        src="boy_adopted"
+        cx={boyAdoptedX}
+        bottomY={BOARD.boyBottomY}
+        height={BOARD.boyH}
+        opacity={boyAdoptedOpacity}
+        brightness={boysBrightness}
+        idleAmp={0.6}
+        idlePhase={2.4}
+        shadowOpacity={0.34}
+      />
+
+      <Figure
+        src="house_red"
+        cx={BOARD.colLeft + leftEnterX}
+        bottomY={BOARD.houseBottomY}
+        height={BOARD.houseH}
+        opacity={eT}
+        brightness={homesBrightness}
+        idleAmp={idleDrift * 0}
+        shadowOpacity={0.40}
+      />
+      <Figure
+        src="house_yellow"
+        cx={BOARD.colRight + rightEnterX}
+        bottomY={BOARD.houseBottomY}
+        height={BOARD.houseH}
+        opacity={eT}
+        brightness={homesBrightness}
+        shadowOpacity={0.40}
+      />
+
+      {/* Row labels on far left (always crisp neutral white, >= 38px) */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: BOARD.labelX,
+          top: BOARD.parentsCenterY,
+          transform: "translateY(-50%)",
+          fontSize: 42,
+          fontWeight: 600,
+          color: COLORS_FILM.muted,
+          opacity: rowLabelsOpacity * lerp(0.55, 1, parentsBrightness),
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Birth parents
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: BOARD.labelX,
+          top: BOARD.houseCenterY,
+          transform: "translateY(-50%)",
+          fontSize: 42,
+          fontWeight: 600,
+          color: COLORS_FILM.muted,
+          opacity: rowLabelsOpacity * lerp(0.55, 1, homesBrightness),
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}
+      >
+        Home
+      </div>
+
+      {/* Right-side status tags */}
+      <TagPill
+        text={parentsTagText}
+        x={BOARD.tagX}
+        y={BOARD.parentsCenterY}
+        opacity={parentsTagOpacity}
+        scale={parentsTagScale}
+        borderColor={parentsTagText === "Same" ? COLORS_FILM.white : "rgba(245, 247, 250, 0.58)"}
+        bgColor={parentsTagText === "Same" ? "rgba(56, 66, 82, 0.96)" : "rgba(33, 40, 52, 0.90)"}
+      />
+      <TagPill
+        text="Different"
+        x={BOARD.tagX}
+        y={BOARD.houseCenterY}
+        opacity={homesTagOpacity}
+        scale={homesTagScale}
+        borderColor="rgba(245, 247, 250, 0.58)"
+      />
+
+      {/* s04 top-left heading: "Adoption study" (leaves full vertical height for enlarged board) */}
+      {titleOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 60,
+            fontSize: 54,
+            fontWeight: 800,
+            letterSpacing: -0.5,
+            color: COLORS_FILM.white,
+            opacity: titleOpacity,
+            lineHeight: 1.05,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Adoption study
+        </div>
+      ) : null}
+
+      {/* s09 "Not an experiment" pill beside the gold boy's lit line */}
+      {notByChanceOpacity > 0.005 ? (
+        <TagPill
+          text="Not an experiment"
+          x={1402}
+          y={672}
+          align="left"
+          opacity={notByChanceOpacity}
+          fontSize={38}
+          fontWeight={700}
+          textColor={COLORS_FILM.gold}
+          borderColor={COLORS_FILM.gold}
+          bgColor="rgba(28, 34, 44, 0.95)"
+          padding="8px 22px"
+        />
+      ) : null}
+
+      {/* s09 single short label between the boys: "Different before?" */}
+      {boyQuestionsOpacity > 0.005 ? (
+        <TagPill
+          text="Different before?"
+          x={BOARD.colMid}
+          y={BOARD.boyCenterY - 8}
+          align="center"
+          opacity={boyQuestionsOpacity}
+          fontSize={40}
+          fontWeight={700}
+          textColor={COLORS_FILM.white}
+          borderColor={COLORS_FILM.white}
+          bgColor="rgba(33, 40, 52, 0.94)"
+          padding="10px 26px"
+        />
+      ) : null}
+    </div>
+  );
+};
+
+// ===== scoreStage.tsx =====
+import React from "react";
+import { clamp, easeInOutCubic, easeOutCubic, lerp } from "../../engine/src";
+import {
+  BLUE_ABOVE_GOLD_MEAN_INDICES,
+  BLUE_DOTS,
+  BLUE_MEAN,
+  COLORS_FILM,
+  DOT_AXIS_LEFT,
+  DOT_AXIS_RIGHT,
+  DOT_BASELINE_Y,
+  DOT_GROUP_SIZE,
+  DOT_RADIUS,
+  DOT_TICK_LINE_Y,
+  DOT_VIEW_MAX,
+  DOT_VIEW_MIN,
+  FAMILY_COUNT,
+  FAMILY_MARKS,
+  GOLD_BELOW_BLUE_MEAN_INDICES,
+  GOLD_DOTS,
+  GOLD_MEAN,
+  SHARED_GAP_PX,
+  assertSameGapPx,
+  scoreToX,
+} from "./math";
+import { Figure } from "./world";
+
+export interface FamilyPredictionStageProps {
+  /** 0..1 sweep progress of the 436 house marks */
+  housesT: number;
+  /** Opacity of the house field (slightly calmed when choices arrive) */
+  housesOpacity?: number;
+  /** 0..1 visibility of "436 families" heading */
+  labelOpacity?: number;
+  /** Individual choice pill opacities (neutral white, equal) */
+  choiceStayedOpacity: number;
+  choiceAdoptedOpacity: number;
+  choiceNeitherOpacity: number;
+  /** Subtle fade of the whole stage */
+  opacity?: number;
+  /** Idle breathing amplitude for silent hold / calm life */
+  idleAmp?: number;
+}
+
+/** Tiny crisp white house silhouette (18 x 15 px centered at 0,0). */
+const TINY_HOUSE_PATH = "M -9 1 L 0 -8 L 9 1 L 7 1 L 7 8 L -7 8 L -7 1 Z";
+
+export const FamilyPredictionStage: React.FC<FamilyPredictionStageProps> = ({
+  housesT,
+  housesOpacity = 1,
+  labelOpacity = 0,
+  choiceStayedOpacity,
+  choiceAdoptedOpacity,
+  choiceNeitherOpacity,
+  opacity = 1,
+  idleAmp = 1.4,
+}) => {
+  // Assert exact family count at render time
+  if (FAMILY_MARKS.length !== FAMILY_COUNT) {
+    throw new Error(`Family mark assertion failed: ${FAMILY_MARKS.length} !== ${FAMILY_COUNT}`);
+  }
+
+  const choiceStyle: React.CSSProperties = {
+    width: 248,
+    height: 82,
+    borderRadius: 999,
+    border: `2.5px solid rgba(245, 247, 250, 0.72)`,
+    backgroundColor: "rgba(33, 40, 52, 0.88)",
+    color: COLORS_FILM.white,
+    fontSize: 40,
+    fontWeight: 700,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    lineHeight: 1,
+    boxSizing: "border-box",
+  };
+
+  return (
+    <div data-background="true" style={{ position: "absolute", inset: 0, opacity }}>
+      {/* Two equal young men left and right */}
+      <Figure
+        src="man_stayed"
+        cx={316}
+        bottomY={980}
+        height={640}
+        idleAmp={idleAmp}
+        idlePhase={0}
+        shadowOpacity={0.44}
+      />
+      <Figure
+        src="man_adopted"
+        cx={1604}
+        bottomY={980}
+        height={640}
+        idleAmp={idleAmp}
+        idlePhase={1.8}
+        shadowOpacity={0.44}
+      />
+
+      {/* "436 families" neutral white header */}
+      {labelOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 520,
+            right: 520,
+            top: 132,
+            textAlign: "center",
+            fontSize: 54,
+            fontWeight: 800,
+            color: COLORS_FILM.white,
+            opacity: labelOpacity,
+            lineHeight: 1.08,
+            letterSpacing: -0.5,
+          }}
+        >
+          {FAMILY_MARKS.length} families
+        </div>
+      ) : null}
+
+      {/* Three equal neutral white choices in one calm horizontal row */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 560,
+          right: 560,
+          top: 280,
+          display: "flex",
+          justifyContent: "center",
+          gap: 26,
+        }}
+      >
+        <div data-safe-check="true" style={{ ...choiceStyle, opacity: choiceStayedOpacity }}>
+          Stayed
+        </div>
+        <div data-safe-check="true" style={{ ...choiceStyle, opacity: choiceAdoptedOpacity }}>
+          Adopted
+        </div>
+        <div data-safe-check="true" style={{ ...choiceStyle, opacity: choiceNeitherOpacity }}>
+          Neither
+        </div>
+      </div>
+
+      {/* Exact field of 436 tiny white house silhouettes */}
+      <svg
+        data-background="true"
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {FAMILY_MARKS.map((m) => {
+          const local = clamp((housesT - m.delayFrac * 0.68) / 0.32);
+          const e = easeOutCubic(local);
+          if (e <= 0.01) return null;
+          const s = lerp(0.45, 1.0, e);
+          return (
+            <path
+              key={m.index}
+              d={TINY_HOUSE_PATH}
+              transform={`translate(${m.x} ${m.y + lerp(8, 0, e)}) scale(${s})`}
+              fill={COLORS_FILM.white}
+              fillOpacity={e * 0.78 * housesOpacity}
+            />
+          );
+        })}
+      </svg>
+    </div>
+  );
+};
+
+export interface SharedScoreStageProps {
+  /** Which scene is rendering (used for explicit pixel-gap equality assertion) */
+  sceneTag: "s07" | "s08";
+  /** 0..1 overall opacity of the shared axis stage */
+  opacity?: number;
+  /** 0..1 opacity of the two standing brothers + colored leaders (s07 only; fade out before s08 dots) */
+  menOpacity?: number;
+  /** 0..1 focus brightness on blue / gold ticks & men */
+  blueFocus?: number;
+  goldFocus?: number;
+  /** Extra stroke width boost on the real gold tick (s07 brighten on last words) */
+  goldBoost?: number;
+  /** 0..1 opacity of bracket and "About 4 points higher" label */
+  bracketOpacity?: number;
+  /** 0..1 opacity of the two vertical average ticks */
+  markersOpacity?: number;
+  /** 0..1 slide progress of the hollow dashed gold tick toward the blue tick (s07) */
+  ghostShiftT?: number;
+  /** 0..1 opacity of the hollow dashed gold tick (s07) */
+  ghostOpacity?: number;
+  /** 0..1 opacity of "Expected: no gap" label above hollow gold tick (s07) */
+  expectedLabelOpacity?: number;
+  /** 0..1 opacity of "Kendler and colleagues, 2015" citation (s07) */
+  sourceOpacity?: number;
+  /** 0..1 landing progress of the 200 model-score dots (s08) */
+  dotsT?: number;
+  /** 0..1 opacity of s08 "Stayed" / "Adopted" row labels beside the dot plot */
+  rowLabelsOpacity?: number;
+  /** 0..1 opacity of "Model scores, 100 per group" label near the plot (s08) */
+  modelTagOpacity?: number;
+  /** 0..1 highlight of blue dots strictly right of gold average (s08) */
+  blueCrossoverHighlight?: number;
+  /** 0..1 highlight of gold dots strictly left of blue average (s08) */
+  goldCrossoverHighlight?: number;
+  /** 0..1 recovery level for dimmed non-crossover dots when focusing back on group averages */
+  nonCrossoverRecover?: number;
+  /** 0..1 subtle thickness boost on average ticks during "describes the groups" */
+  markersBoldT?: number;
+}
+
+/**
+ * Single continuous numbered axis shared identically by s07 and s08:
+ * - Same x mapping (scoreToX with DOT_VIEW_MIN=54..DOT_VIEW_MAX=142)
+ * - Same ticks 60, 80, 100, 120, 140
+ * - Same pixel positions and width (DOT_AXIS_LEFT=320..DOT_AXIS_RIGHT=1780)
+ * - Exact same 4.4-point pixel gap (asserted in code on every render)
+ */
+export const SharedScoreStage: React.FC<SharedScoreStageProps> = ({
+  sceneTag,
+  opacity = 1,
+  menOpacity = 0,
+  blueFocus = 1,
+  goldFocus = 1,
+  goldBoost = 0,
+  bracketOpacity = 1,
+  markersOpacity = 1,
+  ghostShiftT = 0,
+  ghostOpacity = 0,
+  expectedLabelOpacity = 0,
+  sourceOpacity = 0,
+  dotsT = 0,
+  rowLabelsOpacity = 0,
+  modelTagOpacity = 0,
+  blueCrossoverHighlight = 0,
+  goldCrossoverHighlight = 0,
+  nonCrossoverRecover = 0,
+  markersBoldT = 0,
+}) => {
+  // Runtime dot count assertions
+  if (BLUE_DOTS.length !== DOT_GROUP_SIZE || GOLD_DOTS.length !== DOT_GROUP_SIZE) {
+    throw new Error(`Dot count mismatch: blue=${BLUE_DOTS.length}, gold=${GOLD_DOTS.length}`);
+  }
+
+  const mapX = (score: number) =>
+    scoreToX(score, DOT_VIEW_MIN, DOT_VIEW_MAX, DOT_AXIS_LEFT, DOT_AXIS_RIGHT);
+  const blueX = mapX(BLUE_MEAN);
+  const goldX = mapX(GOLD_MEAN);
+  const gapPx = goldX - blueX;
+
+  // Assert exact identical gap in pixels across both s07 and s08
+  assertSameGapPx(gapPx, SHARED_GAP_PX);
+  if (sceneTag !== "s07" && sceneTag !== "s08") {
+    throw new Error(`Unexpected sceneTag in SharedScoreStage: ${sceneTag}`);
+  }
+
+  const ticks = [60, 80, 100, 120, 140];
+  const axisY = DOT_BASELINE_Y;
+  const tickLineY = DOT_TICK_LINE_Y;
+  const tickTopY = 516;
+  const tickHeight = tickLineY - tickTopY; // 152 px
+  const bracketBarY = 496;
+  const bracketLegBottomY = 512;
+
+  // s07 standing men clearly apart at left and right of the plot area, above the axis
+  const manHeight = 380;
+  const manBottomY = 636;
+  const blueManCx = 248;
+  const goldManCx = 1692;
+
+  // s07 hollow dashed gold tick slides from real gold tick to sit right beside blue tick
+  const ghostTargetX = blueX + 16;
+  const ghostX = lerp(goldX, ghostTargetX, easeInOutCubic(clamp(ghostShiftT)));
+
+  // Dot dimming during crossover highlight
+  const blueHL = clamp(blueCrossoverHighlight);
+  const goldHL = clamp(goldCrossoverHighlight);
+  const recover = clamp(nonCrossoverRecover);
+  const nonCrossoverFloor = lerp(0.2, 0.38, recover);
+
+  const avgTickWidth = lerp(5.5, 8.5, clamp(markersBoldT));
+  const goldTickWidth = avgTickWidth + clamp(goldBoost) * 3.5;
+
+  return (
+    <div data-background="true" style={{ position: "absolute", inset: 0, opacity }}>
+      {/* Main SVG layer: numbered axis, baseline hairline, dots, average ticks, bracket, hollow tick, leaders */}
+      <svg
+        data-background="true"
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        {/* Subtle horizontal midline where blue (up) and gold (down) dot stacks meet */}
+        {dotsT > 0.005 ? (
+          <line
+            x1={DOT_AXIS_LEFT}
+            y1={axisY}
+            x2={DOT_AXIS_RIGHT}
+            y2={axisY}
+            stroke={COLORS_FILM.line}
+            strokeWidth={2}
+            opacity={clamp(dotsT * 4)}
+          />
+        ) : null}
+
+        {/* Numbered axis line — IDENTICAL position, length, and scale across s07 and s08 */}
+        <line
+          x1={DOT_AXIS_LEFT}
+          y1={tickLineY}
+          x2={DOT_AXIS_RIGHT}
+          y2={tickLineY}
+          stroke={COLORS_FILM.lineStrong}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+        {ticks.map((val) => {
+          const x = mapX(val);
+          return (
+            <line
+              key={`t-${val}`}
+              x1={x}
+              y1={tickLineY}
+              x2={x}
+              y2={tickLineY + 13}
+              stroke={COLORS_FILM.lineStrong}
+              strokeWidth={3}
+            />
+          );
+        })}
+
+        {/* 100 Blue dots stacking UPWARD ("Stayed") — start landing only on "These dots" in s08 */}
+        {dotsT > 0.001
+          ? BLUE_DOTS.map((d) => {
+              const local = clamp((dotsT - d.delayFrac * 0.55) / 0.45);
+              const e = easeOutCubic(local);
+              if (e <= 0.01) return null;
+              const cx = mapX(d.score);
+              const targetY = axisY - d.offsetY;
+              const cy = lerp(targetY - 38, targetY, e);
+              const isCrossover = BLUE_ABOVE_GOLD_MEAN_INDICES.has(d.index);
+              const dimMult = blueHL > 0.001 && !isCrossover ? lerp(1, nonCrossoverFloor, blueHL) : 1;
+              const ringAlpha = isCrossover ? blueHL : 0;
+              return (
+                <circle
+                  key={`b-${d.index}`}
+                  cx={cx}
+                  cy={cy}
+                  r={DOT_RADIUS + ringAlpha * 1.1}
+                  fill={COLORS_FILM.blue}
+                  fillOpacity={e * lerp(0.88, 1, ringAlpha) * dimMult}
+                  stroke={ringAlpha > 0.05 ? COLORS_FILM.white : undefined}
+                  strokeWidth={ringAlpha > 0.05 ? 2.1 : undefined}
+                  strokeOpacity={ringAlpha * 0.96}
+                />
+              );
+            })
+          : null}
+
+        {/* 100 Gold dots stacking DOWNWARD ("Adopted") — start landing only on "These dots" in s08 */}
+        {dotsT > 0.001
+          ? GOLD_DOTS.map((d) => {
+              const local = clamp((dotsT - d.delayFrac * 0.55) / 0.45);
+              const e = easeOutCubic(local);
+              if (e <= 0.01) return null;
+              const cx = mapX(d.score);
+              const targetY = axisY + d.offsetY;
+              const cy = lerp(targetY + 38, targetY, e);
+              const isCrossover = GOLD_BELOW_BLUE_MEAN_INDICES.has(d.index);
+              const dimMult = goldHL > 0.001 && !isCrossover ? lerp(1, nonCrossoverFloor, goldHL) : 1;
+              const ringAlpha = isCrossover ? goldHL : 0;
+              return (
+                <circle
+                  key={`g-${d.index}`}
+                  cx={cx}
+                  cy={cy}
+                  r={DOT_RADIUS + ringAlpha * 1.1}
+                  fill={COLORS_FILM.gold}
+                  fillOpacity={e * lerp(0.88, 1, ringAlpha) * dimMult}
+                  stroke={ringAlpha > 0.05 ? COLORS_FILM.white : undefined}
+                  strokeWidth={ringAlpha > 0.05 ? 2.1 : undefined}
+                  strokeOpacity={ringAlpha * 0.96}
+                />
+              );
+            })
+          : null}
+
+
+        {/* Real blue and gold average ticks at 92.0 and 96.4 (never move!) */}
+        {markersOpacity > 0.005 ? (
+          <>
+            <line
+              x1={blueX}
+              y1={tickTopY}
+              x2={blueX}
+              y2={tickLineY}
+              stroke="rgba(16, 20, 28, 0.55)"
+              strokeWidth={avgTickWidth + 4}
+              strokeLinecap="round"
+              opacity={markersOpacity * blueFocus}
+            />
+            <line
+              x1={blueX}
+              y1={tickTopY}
+              x2={blueX}
+              y2={tickLineY}
+              stroke={COLORS_FILM.blue}
+              strokeWidth={avgTickWidth}
+              strokeLinecap="round"
+              opacity={markersOpacity * blueFocus}
+            />
+            <line
+              x1={goldX}
+              y1={tickTopY}
+              x2={goldX}
+              y2={tickLineY}
+              stroke="rgba(16, 20, 28, 0.55)"
+              strokeWidth={goldTickWidth + 4}
+              strokeLinecap="round"
+              opacity={markersOpacity * goldFocus}
+            />
+            <line
+              x1={goldX}
+              y1={tickTopY}
+              x2={goldX}
+              y2={tickLineY}
+              stroke={COLORS_FILM.gold}
+              strokeWidth={goldTickWidth}
+              strokeLinecap="round"
+              opacity={markersOpacity * goldFocus}
+            />
+          </>
+        ) : null}
+
+        {/* Small bracket over the two average ticks */}
+        {bracketOpacity > 0.005 ? (
+          <path
+            d={`M ${blueX} ${bracketLegBottomY} L ${blueX} ${bracketBarY} L ${goldX} ${bracketBarY} L ${goldX} ${bracketLegBottomY}`}
+            fill="none"
+            stroke={COLORS_FILM.white}
+            strokeWidth={3.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={bracketOpacity}
+          />
+        ) : null}
+
+        {/* s07 hollow dashed gold tick sliding right beside the blue tick */}
+        {ghostOpacity > 0.005 ? (
+          <g opacity={ghostOpacity}>
+            <rect
+              x={ghostX - 6}
+              y={tickTopY}
+              width={12}
+              height={tickHeight}
+              rx={6}
+              fill="rgba(41, 48, 60, 0.3)"
+              stroke={COLORS_FILM.gold}
+              strokeWidth={3.5}
+              strokeDasharray="10 7"
+            />
+            {expectedLabelOpacity > 0.005 ? (
+              <line
+                x1={ghostX}
+                y1={490}
+                x2={ghostX}
+                y2={tickTopY - 4}
+                stroke={COLORS_FILM.gold}
+                strokeWidth={2.5}
+                strokeLinecap="round"
+                opacity={expectedLabelOpacity}
+              />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* s07 standing brothers clearly apart at left and right of plot area, above the axis */}
+      {menOpacity > 0.005 ? (
+        <>
+          <Figure
+            src="man_stayed"
+            cx={blueManCx}
+            bottomY={manBottomY}
+            height={manHeight}
+            opacity={menOpacity * lerp(0.55, 1, blueFocus)}
+            shadowOpacity={0.34}
+            idleAmp={0.9}
+            idlePhase={0}
+            zIndex={5}
+          />
+          <Figure
+            src="man_adopted"
+            cx={goldManCx}
+            bottomY={manBottomY}
+            height={manHeight}
+            opacity={menOpacity * lerp(0.55, 1, goldFocus)}
+            shadowOpacity={0.34}
+            idleAmp={0.9}
+            idlePhase={1.7}
+            zIndex={5}
+          />
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: blueManCx,
+              top: 196,
+              transform: "translateX(-50%)",
+              fontSize: 44,
+              fontWeight: 800,
+              color: COLORS_FILM.blue,
+              opacity: menOpacity * lerp(0.55, 1, blueFocus),
+              lineHeight: 1.05,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Stayed
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: goldManCx,
+              top: 196,
+              transform: "translateX(-50%)",
+              fontSize: 44,
+              fontWeight: 800,
+              color: COLORS_FILM.gold,
+              opacity: menOpacity * lerp(0.55, 1, goldFocus),
+              lineHeight: 1.05,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Adopted
+          </div>
+        </>
+      ) : null}
+
+      {/* Bracket label "About 4 points higher" above the bracket */}
+      {bracketOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: (blueX + goldX) / 2,
+            top: 426,
+            transform: "translateX(-50%)",
+            fontSize: 44,
+            fontWeight: 800,
+            color: COLORS_FILM.white,
+            opacity: bracketOpacity,
+            whiteSpace: "nowrap",
+            lineHeight: 1.1,
+          }}
+        >
+          About 4 points higher
+        </div>
+      ) : null}
+
+      {/* s07 "Expected: no gap" short label just above the hollow gold tick (no pill) */}
+      {expectedLabelOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: ghostX,
+            top: 432,
+            transform: "translateX(-50%)",
+            fontSize: 42,
+            fontWeight: 700,
+            color: COLORS_FILM.gold,
+            opacity: expectedLabelOpacity,
+            whiteSpace: "nowrap",
+            lineHeight: 1.1,
+          }}
+        >
+          Expected: no gap
+        </div>
+      ) : null}
+
+      {/* s08 "Model scores, 100 per group" — >= 44 px, bright, near the plot */}
+      {modelTagOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: DOT_AXIS_LEFT,
+            width: DOT_AXIS_RIGHT - DOT_AXIS_LEFT,
+            top: 266,
+            textAlign: "center",
+            fontSize: 46,
+            fontWeight: 700,
+            color: COLORS_FILM.white,
+            opacity: modelTagOpacity,
+            lineHeight: 1.1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Model scores, {DOT_GROUP_SIZE} per group
+        </div>
+      ) : null}
+
+      {/* s08 left row labels in their colors */}
+      {rowLabelsOpacity > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              right: 1920 - (DOT_AXIS_LEFT - 24),
+              top: axisY - 36,
+              transform: "translateY(-50%)",
+              fontSize: 40,
+              fontWeight: 700,
+              color: COLORS_FILM.blue,
+              opacity: rowLabelsOpacity,
+              lineHeight: 1.05,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Stayed
+          </div>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              right: 1920 - (DOT_AXIS_LEFT - 24),
+              top: axisY + 34,
+              transform: "translateY(-50%)",
+              fontSize: 40,
+              fontWeight: 700,
+              color: COLORS_FILM.gold,
+              opacity: rowLabelsOpacity,
+              lineHeight: 1.05,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Adopted
+          </div>
+        </>
+      ) : null}
+
+      {/* Tick numbers sitting directly under the single shared tick line */}
+      {ticks.map((val) => (
+        <div
+          key={`tl-${val}`}
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: mapX(val),
+            top: tickLineY + 18,
+            transform: "translateX(-50%)",
+            fontSize: 38,
+            fontWeight: 600,
+            color: COLORS_FILM.muted,
+            lineHeight: 1.05,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {val}
+        </div>
+      ))}
+
+      {/* Axis label cleanly beneath tick numbers */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: DOT_AXIS_LEFT,
+          width: DOT_AXIS_RIGHT - DOT_AXIS_LEFT,
+          top: tickLineY + 78,
+          textAlign: "center",
+          fontSize: 40,
+          fontWeight: 600,
+          color: COLORS_FILM.white,
+          lineHeight: 1.1,
+        }}
+      >
+        Intelligence test score
+      </div>
+
+      {/* Source citation (s07) */}
+      {sourceOpacity > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: 96,
+            bottom: 58,
+            fontSize: 38,
+            fontWeight: 500,
+            color: COLORS_FILM.muted,
+            opacity: sourceOpacity,
+            lineHeight: 1.05,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Kendler and colleagues, 2015
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  CountdownRing,
+  EndCard,
+  Img,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import { COLORS_FILM } from "./math";
+import { FamilyPredictionStage, SharedScoreStage } from "./scoreStage";
+import { ComparisonBoard, Figure, SlateStage, SplitHomesPanel } from "./world";
+
+/** Shared scene_test title overlay used at the end of s01 and faded out at start of s02. */
+const TitleOverlay: React.FC<{ opacity: number; questionOpacity: number }> = ({
+  opacity,
+  questionOpacity,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 604,
+        top: 10,
+        width: 712,
+        height: 356,
+        opacity,
+        background:
+          "radial-gradient(ellipse 52% 52% at 50% 48%, rgba(16, 22, 22, 0.72) 0%, rgba(16, 22, 22, 0.52) 62%, rgba(16, 22, 22, 0) 100%)",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "18px 20px 10px",
+        boxSizing: "border-box",
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        data-safe-check="true"
+        style={{
+          fontSize: 104,
+          fontWeight: 800,
+          lineHeight: 0.96,
+          letterSpacing: -2.2,
+          color: COLORS_FILM.white,
+          textAlign: "center",
+          textShadow: "0 4px 26px rgba(0,0,0,0.6)",
+        }}
+      >
+        Nature and
+        <br />
+        nurture
+      </div>
+      <div
+        data-safe-check="true"
+        style={{
+          marginTop: 20,
+          fontSize: 44,
+          fontWeight: 600,
+          lineHeight: 1.15,
+          letterSpacing: -0.4,
+          color: "rgba(245, 247, 250, 0.98)",
+          textAlign: "center",
+          opacity: questionOpacity,
+          textShadow: "0 2px 18px rgba(0,0,0,0.65)",
+          whiteSpace: "nowrap",
+        }}
+      >
+        Can a home change a score?
+      </div>
+    </div>
+  );
+};
+
+/**
+ * s01: Opens from frame 0 on split screen (left scene_stay.jpg, right scene_adopt.jpg; all three people whole).
+ * On "same birth parents" thin light line runs from birth parents to both boys with "Same birth parents" pill.
+ * On "different homes" lines fade and each house glows softly.
+ * On "intelligence test" cross-dissolve to scene_test.jpg + Title overlay.
+ */
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const sameParentsAt = at("same birth parents");
+  const diffHomesAt = at("different homes");
+  const testAt = at("intelligence test");
+  const titleAt = at("nature and nurture");
+
+  const parentLinesT = progress(frame, sameParentsAt, 24);
+  const parentLinesOpacity = clamp(
+    fadeIn(frame, sameParentsAt, 10) * (1 - progress(frame, diffHomesAt - 2, 14))
+  );
+
+  const splitPushT = progress(frame, 0, testAt + 18);
+  const testAlpha = easeInOutCubic(progress(frame, testAt, 22));
+  const titleAlpha = fadeIn(frame, titleAt, 16);
+  const questionAlpha = fadeIn(frame, titleAt + 14, 16);
+  const testScale = lerp(1.05, 1.0, easeOutCubic(progress(frame, testAt, durationInFrames - testAt)));
+
+  const testUrl = mediaSrc("scene_test.jpg");
+
+  return (
+    <SceneFrame>
+      <SplitHomesPanel
+        parentLinesT={parentLinesT}
+        parentLinesOpacity={parentLinesOpacity}
+        pushT={splitPushT}
+      />
+
+      {testUrl && testAlpha > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: testAlpha,
+            transform: `scale(${testScale})`,
+            transformOrigin: "50% 35%",
+          }}
+        >
+          <Img src={testUrl} style={{ width: 1920, height: 1080, objectFit: "cover" }} />
+        </div>
+      ) : null}
+
+      <TitleOverlay opacity={titleAlpha} questionOpacity={questionAlpha} />
+    </SceneFrame>
+  );
+};
+
+/**
+ * s02: Both halves (scene_stay.jpg left, scene_adopt.jpg right) are full from the start — no black half-frame.
+ * The half being spoken of is bright while the other is dimmed.
+ * On "both took" full scene_test.jpg with "Stayed" (blue) and "Adopted" (gold) labels.
+ */
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const stayAt = at("One brother stayed");
+  const adoptAt = at("The other was adopted");
+  const bothAt = at("both took");
+
+  const introFadeOut = clamp(1 - progress(frame, stayAt, 14));
+  const focusSwitch = easeInOutCubic(progress(frame, adoptAt, 18));
+  const leftDim = focusSwitch;
+  const rightDim = 1 - focusSwitch;
+
+  const backToTestAlpha = easeInOutCubic(progress(frame, bothAt, 20));
+  const stayedLabelAlpha = fadeIn(frame, bothAt + 12, 12);
+  const adoptedLabelAlpha = fadeIn(frame, bothAt + 18, 12);
+
+  const testUrl = mediaSrc("scene_test.jpg");
+
+  return (
+    <SceneFrame>
+      <SlateStage floorY={860}>
+        <SplitHomesPanel
+          leftDim={leftDim}
+          rightDim={rightDim}
+          pushT={progress(frame, 0, bothAt + 16)}
+        />
+
+        {/* Carry-over intro from end of s01 */}
+        {introFadeOut > 0.005 && testUrl ? (
+          <div data-background="true" style={{ position: "absolute", inset: 0, opacity: introFadeOut }}>
+            <Img src={testUrl} style={{ width: 1920, height: 1080, objectFit: "cover" }} />
+            <TitleOverlay opacity={introFadeOut} questionOpacity={1} />
+          </div>
+        ) : null}
+
+        {/* Full scene_test on "both took" */}
+        {backToTestAlpha > 0.005 && testUrl ? (
+          <div data-background="true" style={{ position: "absolute", inset: 0, opacity: backToTestAlpha }}>
+            <Img src={testUrl} style={{ width: 1920, height: 1080, objectFit: "cover" }} />
+
+            <svg
+              data-background="true"
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{ position: "absolute", inset: 0 }}
+            >
+              {stayedLabelAlpha > 0.01 ? (
+                <g opacity={stayedLabelAlpha}>
+                  <line
+                    x1={632}
+                    y1={182}
+                    x2={552}
+                    y2={182}
+                    stroke={COLORS_FILM.blue}
+                    strokeWidth={3.5}
+                    strokeLinecap="round"
+                  />
+                  <circle cx={552} cy={182} r={7} fill={COLORS_FILM.blue} />
+                </g>
+              ) : null}
+              {adoptedLabelAlpha > 0.01 ? (
+                <g opacity={adoptedLabelAlpha}>
+                  <line
+                    x1={1288}
+                    y1={182}
+                    x2={1368}
+                    y2={182}
+                    stroke={COLORS_FILM.gold}
+                    strokeWidth={3.5}
+                    strokeLinecap="round"
+                  />
+                  <circle cx={1368} cy={182} r={7} fill={COLORS_FILM.gold} />
+                </g>
+              ) : null}
+            </svg>
+
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 646,
+                top: 150,
+                fontSize: 52,
+                fontWeight: 800,
+                color: COLORS_FILM.blue,
+                opacity: stayedLabelAlpha,
+                lineHeight: 1.05,
+                textShadow: "0 2px 14px rgba(0,0,0,0.45)",
+              }}
+            >
+              Stayed
+            </div>
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                right: 646,
+                top: 150,
+                fontSize: 52,
+                fontWeight: 800,
+                color: COLORS_FILM.gold,
+                opacity: adoptedLabelAlpha,
+                lineHeight: 1.05,
+                textAlign: "right",
+                textShadow: "0 2px 14px rgba(0,0,0,0.45)",
+              }}
+            >
+              Adopted
+            </div>
+          </div>
+        ) : null}
+      </SlateStage>
+    </SceneFrame>
+  );
+};
+
+/**
+ * s03: Comparison Board — unrelated boy vs brother in blue.
+ * Both birth parents and homes differ; only the spoken row is bright (Fault 10).
+ */
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const parentsAt = at("different birth parents");
+  const homesAt = at("have different homes");
+  const pulseAt = at("you cannot tell which one");
+
+  const boardEnterT = progress(frame, 0, 26);
+  const carryOverOpacity = clamp(1 - progress(frame, 0, 18));
+  const testUrl = mediaSrc("scene_test.jpg");
+
+  const parentsLight = lerp(
+    fadeIn(frame, parentsAt, 16),
+    lerp(0.32, 1.0, easeInOutCubic(progress(frame, pulseAt - 8, 16))),
+    easeInOutCubic(progress(frame, homesAt, 18))
+  );
+  const homesLight = fadeIn(frame, homesAt, 16);
+  const parentsTagOpacity = fadeIn(frame, parentsAt, 12);
+  const homesTagOpacity = fadeIn(frame, homesAt, 12);
+
+  // Subtle row brightness focus so spoken row stands out (Fault 10)
+  const parentsBright = frame < parentsAt ? 1 : lerp(1, 0.56, clamp(progress(frame, homesAt, 18) - progress(frame, pulseAt - 8, 16)));
+  const homesBright = frame < parentsAt ? 1 : lerp(0.56, 1, clamp(progress(frame, homesAt, 18)));
+
+  // Single clean synchronized pulse on "you cannot tell which one"
+  const pLocal = progress(frame, pulseAt, 26);
+  const pulseWave = pLocal > 0 && pLocal < 1 ? Math.sin(pLocal * Math.PI) : 0;
+  const tagScale = 1 + pulseWave * 0.14;
+
+  return (
+    <SceneFrame>
+      <SlateStage>
+        <ComparisonBoard
+          enterT={boardEnterT}
+          adoptionT={0}
+          parentsLight={parentsLight}
+          homesLight={homesLight}
+          parentsBrightness={parentsBright}
+          homesBrightness={homesBright}
+          parentsTagOpacity={parentsTagOpacity}
+          parentsTagText="Different"
+          parentsTagScale={tagScale}
+          homesTagOpacity={homesTagOpacity}
+          homesTagScale={tagScale}
+          rowLabelsOpacity={fadeIn(frame, 10, 16)}
+        />
+        {carryOverOpacity > 0.005 && testUrl ? (
+          <div data-background="true" style={{ position: "absolute", inset: 0, opacity: carryOverOpacity }}>
+            <Img src={testUrl} style={{ width: 1920, height: 1080, objectFit: "cover" }} />
+          </div>
+        ) : null}
+      </SlateStage>
+    </SceneFrame>
+  );
+};
+
+/**
+ * s04: Starts from exact end frame of s03. "Different" fades out as couples start changing;
+ * "Same" appears once the one couple and both lines are in place.
+ */
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+  const makeBrothersAt = at("Now make them brothers");
+  const sameAt = at("same birth parents");
+  const homeDiffAt = at("What clearly differs is the home");
+  const studyAt = at("adoption study");
+
+  const adoptionStart = makeBrothersAt + 4;
+  const adoptionDur = 42;
+  const adoptionDone = adoptionStart + adoptionDur;
+  const adoptionT = easeInOutCubic(progress(frame, adoptionStart, adoptionDur));
+
+  // Fault 3: Remove "Different" as couples start to change; show "Same" when one couple + both lines are in place
+  const showSameTag = frame >= adoptionDone - 2;
+  const diffOut = clamp(1 - progress(frame, makeBrothersAt, 12));
+  const sameIn = fadeIn(frame, adoptionDone - 2, 12);
+  const parentsTagOpacity = showSameTag ? sameIn : diffOut;
+  const parentsTagText = showSameTag ? "Same" : "Different";
+
+  const parentsLight = lerp(1, 0.22, easeInOutCubic(progress(frame, homeDiffAt, 20)));
+  const homesLight = lerp(0.32, 1.0, easeInOutCubic(progress(frame, homeDiffAt, 20)));
+  const parentsBright = lerp(1, 0.62, easeInOutCubic(progress(frame, homeDiffAt, 20)));
+  const homesBright = lerp(0.62, 1, easeInOutCubic(progress(frame, homeDiffAt, 20)));
+
+  const homePulseLocal = progress(frame, homeDiffAt, 24);
+  const homeTagScale = 1 + (homePulseLocal > 0 && homePulseLocal < 1 ? Math.sin(homePulseLocal * Math.PI) * 0.12 : 0);
+
+  const samePulseLocal = progress(frame, sameAt, 22);
+  const sameTagScale = 1 + (samePulseLocal > 0 && samePulseLocal < 1 ? Math.sin(samePulseLocal * Math.PI) * 0.11 : 0);
+
+  const titleOpacity = fadeIn(frame, studyAt - 4, 16);
+
+  return (
+    <SceneFrame>
+      <SlateStage>
+        <ComparisonBoard
+          enterT={1}
+          adoptionT={adoptionT}
+          parentsLight={parentsLight}
+          homesLight={homesLight}
+          parentsBrightness={parentsBright}
+          homesBrightness={homesBright}
+          parentsTagOpacity={parentsTagOpacity}
+          parentsTagText={parentsTagText}
+          parentsTagScale={sameTagScale}
+          homesTagOpacity={1}
+          homesTagScale={homeTagScale}
+          rowLabelsOpacity={1}
+          titleOpacity={titleOpacity}
+        />
+      </SlateStage>
+    </SceneFrame>
+  );
+};
+
+/**
+ * s05: Two young men left and right, equal. Field of 436 tiny white house marks sweeps in.
+ * Neutral white equal choices "Stayed", "Adopted", "Neither" appear on their words.
+ */
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const familiesAt = at("436");
+  const avgAt = at("on average");
+  const stayedAt = at("stayed");
+  const adoptedAt = at("adopted");
+  const neitherAt = at("neither");
+
+  const carryBoardOut = clamp(1 - progress(frame, 0, 18));
+  const stageIn = fadeIn(frame, 0, 18);
+
+  const housesT = progress(frame, familiesAt, 56);
+  const labelOpacity = fadeIn(frame, familiesAt, 16);
+  const housesOpacity = lerp(1.0, 0.72, easeInOutCubic(progress(frame, avgAt, 22)));
+
+  return (
+    <SceneFrame>
+      <SlateStage floorY={920}>
+        <FamilyPredictionStage
+          housesT={housesT}
+          housesOpacity={housesOpacity}
+          labelOpacity={labelOpacity}
+          choiceStayedOpacity={fadeIn(frame, stayedAt, 10)}
+          choiceAdoptedOpacity={fadeIn(frame, adoptedAt, 10)}
+          choiceNeitherOpacity={fadeIn(frame, neitherAt, 10)}
+          opacity={stageIn}
+        />
+        {carryBoardOut > 0.005 ? (
+          <ComparisonBoard
+            enterT={1}
+            adoptionT={1}
+            parentsLight={0.35}
+            homesLight={1}
+            parentsTagOpacity={1}
+            parentsTagText="Same"
+            homesTagOpacity={1}
+            rowLabelsOpacity={1}
+            titleOpacity={1}
+            opacity={carryBoardOut}
+          />
+        ) : null}
+      </SlateStage>
+    </SceneFrame>
+  );
+};
+
+/**
+ * s06_hold: Exact same picture as end of s05 with CountdownRing and gentle idle only.
+ */
+const s06_hold: React.FC = () => {
+  return (
+    <SceneFrame>
+      <SlateStage floorY={920}>
+        <FamilyPredictionStage
+          housesT={1}
+          housesOpacity={0.72}
+          labelOpacity={1}
+          choiceStayedOpacity={1}
+          choiceAdoptedOpacity={1}
+          choiceNeitherOpacity={1}
+          idleAmp={1.6}
+        />
+        <CountdownRing durationSec={5} />
+      </SlateStage>
+    </SceneFrame>
+  );
+};
+
+/**
+ * s07: Shares the EXACT same numbered axis (60..140) with s08.
+ * Both men stand clearly apart left ("Stayed") and right ("Adopted") of the plot area, above the axis,
+ * each with a thin colored leader to his own tick (neither touches a face nor the bracket).
+ * On "you would expect", a hollow dashed gold tick slides beside the blue tick with "Expected: no gap";
+ * on "close together", it fades and the real gold tick (which never moved) brightens.
+ */
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const compareAt = at("Compared with brothers");
+  const fourAt = at("about four points higher");
+  const expectAt = at("you would expect");
+  const closeAt = at("close together");
+
+  // Sequential transition: fade s06_hold out fully (0..12), then fade shared axis stage in (12..24)
+  const carryPredOut = clamp(1 - progress(frame, 0, 12));
+  const stageIn = fadeIn(frame, 12, 12);
+
+  // Focus highlights on spoken elements
+  const blueFocus = lerp(0.55, 1.0, easeInOutCubic(progress(frame, compareAt, 16)));
+  const goldFocus = 1.0;
+
+  // Bracket + "About 4 points higher" appear on its words, dip smoothly during "Expected: no gap", return for handoff to s08
+  const bracketIn = easeInOutCubic(progress(frame, fourAt, 14));
+  const bracketDipOut = easeInOutCubic(progress(frame, expectAt - 4, 10));
+  const bracketBackIn = easeInOutCubic(progress(frame, closeAt + 4, 12));
+  const bracketOpacity = frame < expectAt - 4 ? bracketIn : lerp(bracketIn * (1 - bracketDipOut), 1.0, bracketBackIn);
+
+  // Hollow dashed gold tick slides from real gold tick to beside blue tick on "you would expect"
+  const ghostShiftT = progress(frame, expectAt, 24);
+  const ghostFadeOut = clamp(1 - progress(frame, closeAt, 14));
+  const ghostOpacity = frame < expectAt ? 0 : fadeIn(frame, expectAt, 8) * ghostFadeOut;
+  const expectedLabelOpacity =
+    frame < expectAt + 12 ? 0 : fadeIn(frame, expectAt + 12, 10) * ghostFadeOut;
+
+  // Real gold tick brightens cleanly on the last words ("close together")
+  const boostWave = progress(frame, closeAt, 22);
+  const goldBoost = boostWave > 0 && boostWave < 1 ? Math.sin(boostWave * Math.PI) : 0;
+
+  return (
+    <SceneFrame>
+      <SlateStage floorY={780}>
+        {carryPredOut > 0.005 ? (
+          <FamilyPredictionStage
+            housesT={1}
+            housesOpacity={0.72}
+            labelOpacity={1}
+            choiceStayedOpacity={1}
+            choiceAdoptedOpacity={1}
+            choiceNeitherOpacity={1}
+            opacity={carryPredOut}
+          />
+        ) : null}
+        {stageIn > 0.005 ? (
+          <SharedScoreStage
+            sceneTag="s07"
+            opacity={stageIn}
+            menOpacity={1}
+            blueFocus={blueFocus}
+            goldFocus={goldFocus}
+            goldBoost={goldBoost}
+            bracketOpacity={bracketOpacity}
+            markersOpacity={1}
+            ghostShiftT={ghostShiftT}
+            ghostOpacity={ghostOpacity}
+            expectedLabelOpacity={expectedLabelOpacity}
+            sourceOpacity={1}
+          />
+        ) : null}
+      </SlateStage>
+    </SceneFrame>
+  );
+};
+
+/**
+ * s08: Exact same numbered axis (60..140) and floor shade as s07 — ZERO jump, ZERO fade on the axis.
+ * Men fade out at start (no men in this scene). Dots begin landing only on "These dots".
+ * "Model scores, 100 per group" appears bright & >= 44px near the plot on "model scores".
+ * Average ticks + bracket stay visible after landing. Crossover dots light up from computed data.
+ */
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+  const theseDotsAt = at("These dots");
+  const modelScoresAt = at("model scores");
+  const manyAt = at("Many who stayed");
+  const adoptedManyAt = at("many who were adopted");
+  const describesAt = at("describes the groups");
+  const anyOneAt = at("any one brother");
+
+  // Men and citation fade out smoothly before s08 dots arrive (no men in s08)
+  const menOpacity = clamp(1 - progress(frame, 0, 18));
+  const sourceOpacity = clamp(1 - progress(frame, 0, 14));
+
+  // Dots begin landing ONLY on "These dots"
+  const dotsT = frame < theseDotsAt ? 0 : progress(frame, theseDotsAt, 56);
+  const rowLabelsOpacity = fadeIn(frame, theseDotsAt, 14);
+  const modelTagOpacity = fadeIn(frame, modelScoresAt, 12);
+
+  // Computed crossover dots: blue > gold mean, gold < blue mean
+  const blueCrossoverHighlight = fadeIn(frame, manyAt, 16);
+  const goldCrossoverHighlight = fadeIn(frame, adoptedManyAt, 16);
+
+  // Keep average ticks & small bracket visible after dots land; brighten on "describes the groups", fade on "any one brother"
+  const describesT = easeInOutCubic(progress(frame, describesAt - 4, 16));
+  const anyOneT = easeInOutCubic(progress(frame, anyOneAt - 12, 18));
+  const markersOpacity = lerp(lerp(0.92, 1.0, describesT), 0.14, anyOneT);
+  const bracketOpacity = lerp(lerp(0.92, 1.0, describesT), 0.14, anyOneT);
+  const nonCrossoverRecover = describesT * (1 - anyOneT);
+
+  return (
+    <SceneFrame>
+      <SlateStage floorY={780}>
+        <SharedScoreStage
+          sceneTag="s08"
+          opacity={1}
+          menOpacity={menOpacity}
+          sourceOpacity={sourceOpacity}
+          markersOpacity={markersOpacity}
+          bracketOpacity={bracketOpacity}
+          markersBoldT={describesT * (1 - anyOneT)}
+          dotsT={dotsT}
+          rowLabelsOpacity={rowLabelsOpacity}
+          modelTagOpacity={modelTagOpacity}
+          blueCrossoverHighlight={blueCrossoverHighlight}
+          goldCrossoverHighlight={goldCrossoverHighlight}
+          nonCrossoverRecover={nonCrossoverRecover}
+        />
+      </SlateStage>
+    </SceneFrame>
+  );
+};
+
+/**
+ * s09 (new voice, new words): Sequential fade from s08 (0..14 out, 14..28 in).
+ * - "not an experiment": gold boy's line to yellow house lights up
+ * - "experiment": "Not an experiment" pill appears
+ * - "may already have differed": single "Different before?" label between the boys
+ * - "a likely reason": home row lights softly
+ */
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const notExperimentAt = at("not an experiment");
+  const experimentAt = at("experiment");
+  const differedAt = at("may already have differed");
+  const likelyAt = at("a likely reason");
+
+  // Sequential transition: s08 goes fully before s09 board enters
+  const carryS08Out = clamp(1 - progress(frame, 0, 14));
+  const boardIn = fadeIn(frame, 14, 14);
+
+  const adoptLineHighlight = clamp(
+    fadeIn(frame, notExperimentAt, 14) * (1 - progress(frame, differedAt - 6, 16) * 0.65)
+  );
+  const notByChanceOpacity = clamp(
+    fadeIn(frame, experimentAt, 12) * (1 - progress(frame, differedAt - 6, 14))
+  );
+  const boyQuestionsOpacity = clamp(
+    fadeIn(frame, differedAt, 14) * (1 - progress(frame, likelyAt - 6, 16) * 0.58)
+  );
+  const homesLight = easeInOutCubic(progress(frame, likelyAt - 4, 22));
+
+  // Focus brightness per spoken beat
+  const parentsBright = lerp(0.58, 0.45, easeInOutCubic(progress(frame, notExperimentAt, 18)));
+  const boysBright = lerp(
+    lerp(0.75, 1.0, fadeIn(frame, notExperimentAt, 14)),
+    0.72,
+    easeInOutCubic(progress(frame, likelyAt - 4, 18))
+  );
+  const homesBright = lerp(
+    0.65,
+    1.0,
+    Math.max(
+      fadeIn(frame, notExperimentAt, 14) * 0.45,
+      easeInOutCubic(progress(frame, likelyAt - 4, 18))
+    )
+  );
+
+  return (
+    <SceneFrame>
+      <SlateStage>
+        {carryS08Out > 0.005 ? (
+          <SharedScoreStage
+            sceneTag="s08"
+            opacity={carryS08Out}
+            dotsT={1}
+            rowLabelsOpacity={1}
+            modelTagOpacity={1}
+            markersOpacity={0.14}
+            bracketOpacity={0.14}
+            blueCrossoverHighlight={1}
+            goldCrossoverHighlight={1}
+          />
+        ) : null}
+        {boardIn > 0.005 ? (
+          <ComparisonBoard
+            enterT={1}
+            adoptionT={1}
+            parentsLight={0}
+            homesLight={homesLight}
+            parentsBrightness={parentsBright}
+            boysBrightness={boysBright}
+            homesBrightness={homesBright}
+            parentsTagOpacity={0.45}
+            parentsTagText="Same"
+            homesTagOpacity={lerp(0.45, 1.0, homesLight)}
+            rowLabelsOpacity={1}
+            titleOpacity={0}
+            adoptLineHighlight={adoptLineHighlight}
+            notByChanceOpacity={notByChanceOpacity}
+            boyQuestionsOpacity={boyQuestionsOpacity}
+            opacity={boardIn}
+          />
+        ) : null}
+      </SlateStage>
+    </SceneFrame>
+  );
+};
+
+/**
+ * s10: Sequential fade from s09 (0..14 out, 14..28 in).
+ * Clean orthogonal family-tree bracket (down, across, down) ending just above each brother's head,
+ * matching the earlier ComparisonBoard diagram.
+ */
+const s10: React.FC = () => {
+  const { frame, durationInFrames } = useScene();
+  // Sequential transition: s09 board goes fully before s10 portrait enters
+  const carryBoardOut = clamp(1 - progress(frame, 0, 14));
+  const portraitIn = fadeIn(frame, 14, 14);
+  const pushScale = lerp(1.0, 1.035, easeInOutCubic(progress(frame, 14, durationInFrames - 14)));
+
+  const leftCx = 470;
+  const rightCx = 1450;
+  const midCx = 960;
+  const parentsBottomY = 508;
+  const branchY = 532;
+  const menBottomY = 994;
+  const menH = 426;
+  const headTipY = menBottomY - menH - 12; // 556 (12 px above each brother's head at 568)
+
+  return (
+    <SceneFrame>
+      <SlateStage floorY={890}>
+        {carryBoardOut > 0.005 ? (
+          <ComparisonBoard
+            enterT={1}
+            adoptionT={1}
+            parentsLight={0}
+            homesLight={1}
+            parentsBrightness={0.45}
+            boysBrightness={0.72}
+            homesBrightness={1}
+            parentsTagOpacity={0.45}
+            parentsTagText="Same"
+            homesTagOpacity={1}
+            rowLabelsOpacity={1}
+            boyQuestionsOpacity={0.42}
+            opacity={carryBoardOut}
+          />
+        ) : null}
+
+        {portraitIn > 0.005 ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              opacity: portraitIn,
+              transform: `scale(${pushScale})`,
+              transformOrigin: "50% 50%",
+            }}
+          >
+            {/* Back layer: houses & birth parents above the branch */}
+            <Figure
+              src="house_red"
+              cx={leftCx}
+              bottomY={928}
+              height={450}
+              shadowOpacity={0.38}
+              brightness={0.94}
+              zIndex={2}
+            />
+            <Figure
+              src="house_yellow"
+              cx={rightCx}
+              bottomY={928}
+              height={450}
+              shadowOpacity={0.38}
+              brightness={0.94}
+              zIndex={2}
+            />
+            <Figure
+              src="parents_birth"
+              cx={midCx}
+              bottomY={parentsBottomY}
+              height={430}
+              shadowOpacity={0.36}
+              idleAmp={0.9}
+              idlePhase={0.8}
+              zIndex={3}
+            />
+
+            {/* Front layer: the two brothers standing proudly before their homes */}
+            <Figure
+              src="man_stayed"
+              cx={leftCx}
+              bottomY={menBottomY}
+              height={menH}
+              shadowOpacity={0.48}
+              idleAmp={1.2}
+              idlePhase={0}
+              zIndex={5}
+            />
+            <Figure
+              src="man_adopted"
+              cx={rightCx}
+              bottomY={menBottomY}
+              height={menH}
+              shadowOpacity={0.48}
+              idleAmp={1.2}
+              idlePhase={1.7}
+              zIndex={5}
+            />
+
+            {/* Clean orthogonal bracket (down, across, down) ending just above each brother's head */}
+            <svg
+              data-background="true"
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{ position: "absolute", inset: 0, zIndex: 6, pointerEvents: "none" }}
+            >
+              <g stroke="rgba(16, 22, 32, 0.55)" strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" fill="none">
+                <line x1={midCx} y1={parentsBottomY + 2} x2={midCx} y2={branchY} />
+                <path d={`M ${leftCx} ${headTipY} L ${leftCx} ${branchY} L ${rightCx} ${branchY} L ${rightCx} ${headTipY}`} />
+              </g>
+              <g stroke={COLORS_FILM.white} strokeWidth={3.8} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity={0.94}>
+                <line x1={midCx} y1={parentsBottomY + 2} x2={midCx} y2={branchY} />
+                <path d={`M ${leftCx} ${headTipY} L ${leftCx} ${branchY} L ${rightCx} ${branchY} L ${rightCx} ${headTipY}`} />
+              </g>
+              <circle cx={leftCx} cy={headTipY} r={6} fill={COLORS_FILM.blue} stroke={COLORS_FILM.white} strokeWidth={2} />
+              <circle cx={rightCx} cy={headTipY} r={6} fill={COLORS_FILM.gold} stroke={COLORS_FILM.white} strokeWidth={2} />
+            </svg>
+          </div>
+        ) : null}
+      </SlateStage>
+    </SceneFrame>
+  );
+};
+
+/**
+ * s11_end_card: Shared EndCard ONLY with liftBeforeReveal, revealStripAtFrame={90}, stripFadeFrames={0}.
+ */
+const s11_end_card: React.FC = () => {
+  return (
+    <SceneFrame>
+      <EndCard
+        liftBeforeReveal
+        revealStripAtFrame={90}
+        stripFadeFrames={0}
+        headlineFontSize={52}
+        headlineMaxWidth={1380}
+        stripTop={252}
+      />
+    </SceneFrame>
+  );
+};
+
+export const scenes: SceneMap = {
+  s01,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};
