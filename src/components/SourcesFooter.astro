@@ -2,6 +2,7 @@
 import type { Lesson } from '../schema';
 import { sideHopsFor } from '../lib/side-hops';
 import { filmCredit, animationWords } from '../lib/film-credit';
+import { figureKind, figureAltText } from '../lib/figure-kind.mjs';
 
 interface Props {
   lesson: Lesson;
@@ -9,6 +10,9 @@ interface Props {
   figures?: { src: string; alt: string }[];
 }
 const { lesson, figures = [] } = Astro.props;
+const coded = figures.filter((f) => figureKind(f.alt) === 'code');
+const painted = figures.filter((f) => figureKind(f.alt) === 'painted');
+const drawn = figures.filter((f) => !coded.includes(f) && !painted.includes(f));
 const hasSideHopsAudio = sideHopsFor(lesson.slug)?.hops.some((hop) => hop.audio);
 
 const rcsb = lesson.structures.filter((s) => s.source === 'rcsb');
@@ -184,16 +188,39 @@ const pubchemNote = idEcho('CID');
       </div>
     )}<div class="src-block">
       <h3>Images &amp; figures</h3>
-      {figures.length > 0 && (
+      {drawn.length > 0 && (
         <>
           <p class="src-meta">
-            {figures.length} illustration{figures.length === 1 ? '' : 's'} in this lesson
-            {figures.length === 1 ? ' is' : ' are'} <span class="ai-flag">AI-generated</span>: drawn by an image
+            {drawn.length} illustration{drawn.length === 1 ? '' : 's'} in this lesson
+            {drawn.length === 1 ? ' is' : ' are'} <span class="ai-flag">AI-generated</span>: drawn by an image
             model from a written spec, then checked by a separate AI judge against the spec and the lesson
             text. None shows a chemical structure or data.
           </p>
           <ul>
-            {figures.map((f) => <li><span class="src-meta">{f.alt.replace(/^AI-generated illustration:\s*/, '')}</span></li>)}
+            {drawn.map((f) => <li><span class="src-meta">{figureAltText(f.alt)}</span></li>)}
+          </ul>
+        </>
+      )}
+      {painted.length > 0 && (
+        <>
+          <p class="src-meta">
+            {painted.length} illustration{painted.length === 1 ? '' : 's'} in this lesson
+            {painted.length === 1 ? ' is' : ' are'} <span class="ai-flag">AI-painted</span> over a layout drawn by code:
+            code set where each part and label goes, then an image model painted over it.
+          </p>
+          <ul>
+            {painted.map((f) => <li><span class="src-meta">{figureAltText(f.alt)}</span></li>)}
+          </ul>
+        </>
+      )}
+      {coded.length > 0 && (
+        <>
+          <p class="src-meta">
+            {coded.length} figure{coded.length === 1 ? '' : 's'} in this lesson
+            {coded.length === 1 ? ' was' : ' were'} drawn by code from the lesson's own numbers or a checked layout, not by an image model.
+          </p>
+          <ul>
+            {coded.map((f) => <li><span class="src-meta">{figureAltText(f.alt)}</span></li>)}
           </ul>
         </>
       )}

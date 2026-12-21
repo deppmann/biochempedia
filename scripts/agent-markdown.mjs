@@ -25,6 +25,7 @@ import { fromHtml } from 'hast-util-from-html';
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { SITE_ORIGIN } from '../src/lib/site-host.mjs';
+import { figureLabel, figureAltText } from '../src/lib/figure-kind.mjs';
 
 const dist = process.argv[2] || 'dist';
 const SITE = SITE_ORIGIN;
@@ -152,9 +153,11 @@ function figure(f) {
   if (has(f, 'lesson-figure')) {
     const img = find(f, (n) => n.tagName === 'img');
     const cap = find(f, (n) => n.tagName === 'figcaption');
-    const alt = squash(String(img?.properties?.alt || '')).replace(/^AI-generated illustration:\s*/i, '');
-    const capText = cap ? para(cap).replace(/\s*AI-generated illustration\.?\s*$/i, '') : '';
-    return `*Figure (AI-generated illustration).* ${capText}${alt ? ` Image: ${alt}` : ''}`.trim() + '\n\n';
+    const rawAlt = squash(String(img?.properties?.alt || ''));
+    const kind = figureLabel(rawAlt).replace(/^Drawn/, 'drawn');
+    const alt = figureAltText(rawAlt);
+    const capText = cap ? para(cap).replace(/\s*(AI-generated illustration|AI-painted over a layout drawn by code|Drawn by code)\.?\s*$/i, '') : '';
+    return `*Figure (${kind}).* ${capText}${alt ? ` Image: ${alt}` : ''}`.trim() + '\n\n';
   }
   if (has(f, 'eqc')) return equationCard(f);
   // Any other figure is an interactive simulation or diagram on the page.

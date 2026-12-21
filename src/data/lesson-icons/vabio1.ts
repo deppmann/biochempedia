@@ -21,6 +21,12 @@ const drop = (x: number, y: number) => `M${x} ${y} C${x + 2.5} ${y + 4} ${x + 3.
 const petal = 'M28 25 C19 22 15.5 12 21 6.5 Q24.5 9 28 7.5 Q31.5 9 35 6.5 C40.5 12 37 22 28 25 Z';
 
 export const ICONS: Record<string, IconArt> = {
+  'nature-of-science': {
+    label: 'A notebook page with a rising line of measured points under a gold magnifying glass',
+    ink: `<rect x="8" y="7" width="30" height="42" rx="2.5" />` + p('M14 13 V41 H33') + dot(18, 36, 1.7) + dot(22, 31, 1.7) + dot(26, 27, 1.7) + dot(30, 21, 1.7)
+      + p('M5 14 H10 M5 24 H10 M5 34 H10'),
+    gold: `<circle cx="36" cy="28" r="10" ${GS} />` + gp('M43.5 35.5 L51 44', 'stroke-width="3"'),
+  },
   'water-and-life': {
     label: 'A beaker of water with measuring marks, its surface drawn as a gold ripple',
     ink: p('M13 9 H43 M16 9 V45 Q16 50 21 50 H35 Q40 50 40 45 V9') + p('M40 31 H35.5 M40 39 H35.5')

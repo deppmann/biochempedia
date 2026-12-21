@@ -30,6 +30,12 @@ export const ICONS: Record<string, IconArt> = {
     ink: p('M22 5 V51', DASH) + p('M10 10 H38') + `<rect x="21" y="7" width="6" height="6" />` + p('M27 21 H47') + `<rect x="34" y="18" width="6" height="6" />` + p('M16 32 H44') + `<rect x="27" y="29" width="6" height="6" />`,
     gold: af('M22 45 L31 40.5 L40 45 L31 49.5 Z'),
   },
+  'neurons-and-neural-communication': {
+    label: 'A neuron with branching dendrites and a long axon, its signal crossing the small gap to the next cell',
+    ink: c(14, 26, 6.5) + p('M10 21 L5 13 M14 19.5 V10 M18.5 21 L23 14 M8 28 L3 32 M11 32 L8 40') + p('M20.5 27 C27 29 30 32 35 34') + c(37.5, 35, 2.6)
+      + p('M50 30 C44 33 43 42 48 48'),
+    gold: ad(42, 34, 1.5) + ad(41.5, 38.5, 1.5) + ad(39.5, 42, 1.5) + ap('M24 23 L28 25.5 L26.5 28 L31 31'),
+  },
   'brain-imaging-and-behavior': {
     label: 'A brain scanner ring seen end-on, a brain inside it with one region lit up, and the patient table below',
     ink: c(28, 25, 21) + c(28, 25, 13) + p('M19 26 C19 17 37 17 37 26 C37 32 19 32 19 26 Z M28 18.5 V31.5') + p('M5 50 H51 M12 50 V46 M44 50 V46'),
@@ -39,6 +45,11 @@ export const ICONS: Record<string, IconArt> = {
     label: 'Two identical twins standing side by side with a strand of DNA between them',
     ink: person(13, 16, 1.5) + person(43, 16, 1.5),
     gold: ap('M24 8 C32 14 32 18 28 22 C24 26 24 30 28 34 C32 38 32 42 24 48') + ap('M32 8 C24 14 24 18 28 22 C32 26 32 30 28 34 C24 38 24 42 32 48') + ap('M25.5 14 H30.5 M25.5 42 H30.5'),
+  },
+  'genes-evolution-and-behavior': {
+    label: 'A branching family tree of people with one inherited line marked from parent to child',
+    ink: person(28, 4, 0.8) + person(13, 32, 0.95) + person(43, 32, 0.95) + p('M28 26 H43 V30'),
+    gold: ap('M28 22 V26 H13 V30') + ad(28, 7.2, 2) + ad(13, 35.8, 2.2),
   },
   'brain-development-sensitive-periods': {
     label: 'A curve of how easily the brain is shaped across life, high early and falling later, with the early sensitive window shaded',

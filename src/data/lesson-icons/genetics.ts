@@ -83,6 +83,11 @@ export const ICONS: Record<string, IconArt> = {
     ink: p('M8 15 H18 M26 15 H48 M8 41 H30 M38 41 H48'),
     gold: gp(`M22 36 V21 ${ah(22, 20, 'u', 2.6)}`) + gp(`M34 20 V35 ${ah(34, 36, 'd', 2.6)}`),
   },
+  'quantitative-genetics': {
+    label: 'Bars of many heights rising to a middle and falling away, with a smooth curve drawn over them',
+    ink: p('M5 48 H51 M9 48 V42 H15 V48 M17 48 V32 H23 V48 M25 48 V22 H31 V48 M33 48 V32 H39 V48 M41 48 V42 H47 V48'),
+    gold: gp('M4 43 C15 41 19 13 28 13 C37 13 41 41 52 43'),
+  },
   'bacterial-and-phage-genetics': {
     label: 'A virus perched on a bacterium, its DNA passing inside',
     ink: `<rect x="6" y="30" width="44" height="19" rx="9.5" />` + p('M28 4 L33.2 7 V13 L28 16 L22.8 13 V7 Z M28 16 V27 M28 27 L22 31 M28 27 L34 31'),
@@ -107,6 +112,11 @@ export const ICONS: Record<string, IconArt> = {
     label: 'A damaged stretch of one strand cut out and filled in again against its partner',
     ink: p('M6 22 H50 M6 33 H19 M37 33 H50 M19 30 V36 M37 30 V36') + p('M16 42 Q28 52 40 42'),
     gold: `<path d="M22 33 H34" ${GS4} />`,
+  },
+  'mobile-dna-and-transposition': {
+    label: 'A piece of DNA lifting out of one place on a strand and landing in another',
+    ink: p('M4 40 H12 M24 40 H34 M46 40 H52 M12 36 V44 M24 36 V44 M34 36 V44 M46 36 V44') + p(`M18 32 C19 13 38 13 40 30 ${ah(40, 31, 'd', 3)}`),
+    gold: `<rect x="35" y="36" width="10" height="8" rx="1" ${GF} />`,
   },
   'transcription': {
     label: 'DNA opened into a bubble, with an RNA copy peeling away from it',

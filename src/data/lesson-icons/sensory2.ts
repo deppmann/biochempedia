@@ -58,6 +58,11 @@ export const ICONS: Record<string, IconArt> = {
     gold: gd(42, 11, 3.4) + gp('M42 3.5 V2 M42 18.5 V20 M34.5 11 H33 M49.5 11 H51 M36.7 5.7 L35.6 4.6 M47.3 5.7 L48.4 4.6')
       + gp('M36.5 16 L32 20', DASH),
   },
+  'central-visual-pathways': {
+    label: 'Two eyes whose paths meet at one spot in the brain, where a gold edge is picked out',
+    ink: c(14, 12, 7) + c(42, 12, 7) + dot(14, 12, 2.2) + dot(42, 12, 2.2) + p('M14 19 C14 30 24 28 25 37 M42 19 C42 30 32 28 31 37') + `<rect x="17" y="37" width="22" height="15" rx="4" />`,
+    gold: gp('M24 49 L32 40'),
+  },
   'photoreceptor-adaptation-and-degeneration': {
     label: 'A rod\'s outer segment of stacked discs, the top ones gold where light has bleached the pigment, beside a neighbour fading away',
     ink: `<rect x="14" y="4" width="16" height="28" rx="3" />` + p('M16.5 21 H27.5 M16.5 25.5 H27.5 M16.5 16.5 H27.5')
@@ -77,6 +82,11 @@ export const ICONS: Record<string, IconArt> = {
       + p('M27 45 V51') + p(`M46 13 V43 ${ah(46, 12, 'u', 3)} ${ah(46, 44, 'd', 3)}`),
     gold: gd(18, 17, 1.6) + gd(18, 23, 1.6) + gd(18, 29, 1.6) + gd(18, 35, 1.6) + gd(18, 41, 1.6)
       + gd(36, 17, 1.6) + gd(36, 23, 1.6) + gd(36, 29, 1.6) + gd(36, 35, 1.6) + gd(36, 41, 1.6),
+  },
+  'central-auditory-pathways': {
+    label: 'A head between two ears with a sound wave nearer one side; two gold paths run from the ears and meet in the middle',
+    ink: c(28, 29, 15) + p('M13 25 C8 23 8 35 13 33 M43 25 C48 23 48 35 43 33') + p('M50 20 A13 13 0 0 1 50 38'),
+    gold: gp('M15 33 C20 36 24 32 28 26 M41 33 C36 36 32 32 28 26 M28 26 V18') + gd(28, 26, 2.6),
   },
   'hearing-loss-and-repair': {
     label: 'A virus shell carrying a gold replacement gene toward a hair cell, the approach behind gene therapy for inherited deafness',

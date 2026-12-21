@@ -156,11 +156,11 @@ const COURSE_DEFINITIONS: Course[] = [
     blurb:
       'A middle school course on how the nervous system handles signals and how attention, memory, learning, habits, stress and groups shape behavior. Lessons use observable evidence, simple data and health-literacy skills without diagnosing disorders or making medical claims.',
     units: [
-      { name: 'Signals From World to Brain', slugs: ['observation-versus-experiment', 'stimulus-receptor-response', 'nervous-system-highway', 'sensors-versus-brains', 'touch-smell-taste-body-position', 'brain-fills-in-blanks'] },
+      { name: 'Signals From World to Brain', slugs: ['observation-versus-experiment', 'stimulus-receptor-response', 'nervous-system-highway', 'brain-regions-and-changing-connections', 'sensors-versus-brains', 'touch-smell-taste-body-position', 'brain-fills-in-blanks'] },
       { name: 'Attention, Memory and Study Science', slugs: ['limited-attention-multitasking', 'memories-built-and-rebuilt', 'forgetting-curves-and-practice', 'sleep-and-daily-clock', 'screens-algorithms-attention'] },
       { name: 'Learning, Habits and Choices', slugs: ['learning-pairing-consequences', 'learning-by-watching', 'habit-loops-and-goals', 'thinking-shortcuts-and-decisions'] },
       { name: 'Stress, Body Systems and Coping', slugs: ['body-alarm-system', 'emotion-signals-and-appraisals', 'everyday-stress-and-coping', 'reliable-health-information'] },
-      { name: 'Peers, Groups and Communication', slugs: ['groups-shape-choices', 'boundaries-and-consent', 'conflict-and-perspectives', 'stereotypes-fairness-speaking-up'] },
+      { name: 'Peers, Groups and Communication', slugs: ['growing-up-teen-body-brain-sleep', 'groups-shape-choices', 'boundaries-and-consent', 'conflict-and-perspectives', 'stereotypes-fairness-speaking-up'] },
       { name: 'Testing Ideas About Behavior', slugs: ['correlation-is-not-cause', 'samples-averages-misleading-graphs', 'checking-brain-claims'] },
     ],
   },
@@ -178,7 +178,7 @@ const COURSE_DEFINITIONS: Course[] = [
     units: [
       {
         name: 'The chemistry of life',
-        slugs: ['water-and-life', 'macromolecules', 'enzymes-at-work', 'photosynthesis-energy-capture', 'respiration-and-atp'],
+        slugs: ['nature-of-science', 'water-and-life', 'macromolecules', 'enzymes-at-work', 'photosynthesis-energy-capture', 'respiration-and-atp'],
       },
       {
         name: 'Cells',
@@ -202,7 +202,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Ecosystems',
-        slugs: ['carrying-capacity', 'energy-in-ecosystems', 'matter-cycles', 'succession-in-virginia', 'chesapeake-under-pressure'],
+        slugs: ['ecology-basics-and-biomes', 'carrying-capacity', 'energy-in-ecosystems', 'matter-cycles', 'succession-in-virginia', 'chesapeake-under-pressure'],
       },
     ],
   },
@@ -280,7 +280,8 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Unit 5 Heredity',
-        slugs: ['ap-chi-square', // AP S-3 (pilot): before AP 5-A
+        slugs: ['ap-meiosis-mendel', // meiosis and Mendel's laws: before AP S-3
+          'ap-chi-square', // AP S-3 (pilot): before AP 5-A
           'ap-linkage-sex-linkage', // AP 5-A
           'ap-environment-phenotype'], // AP 5-B
         reuseSlugs: ['chromosomes-and-meiosis', 'chromosome-changes', 'probability-and-crosses',
@@ -293,12 +294,14 @@ const COURSE_DEFINITIONS: Course[] = [
           'ap-translation', // AP 6-C
           'ap-operons', // AP 6-D
           'ap-eukaryotic-regulation', // AP 6-E
-          'ap-mutations'], // AP 6-F
+          'ap-mutations', // AP 6-F
+          'ap-biotechnology'], // after AP 6-F
         reuseSlugs: ['genetic-engineering', 'recombinant-dna-and-pcr'],
       },
       {
         name: 'Unit 7 Natural Selection',
-        slugs: ['ap-artificial-selection', // AP 7-A
+        slugs: ['ap-natural-selection', // before AP 7-A
+          'ap-artificial-selection', // AP 7-A
           'ap-drift-gene-flow', // AP 7-B
           'ap-hardy-weinberg', // AP 7-C
           'ap-common-ancestry', // AP 7-D
@@ -314,7 +317,8 @@ const COURSE_DEFINITIONS: Course[] = [
           'ap-energy-budgets', // AP 8-B
           'ap-population-growth', // AP 8-C (pilot)
           'ap-communities', // AP 8-D
-          'ap-biodiversity-disruptions'], // AP 8-E
+          'ap-biodiversity-disruptions', // AP 8-E
+          'ap-succession-climate-habitat'], // after AP 8-E
         reuseSlugs: ['matter-cycles', 'chesapeake-under-pressure'],
       },
     ],
@@ -374,7 +378,7 @@ const COURSE_DEFINITIONS: Course[] = [
       'A first college course in psychological science, from research methods and biological bases through sensation, cognition, development, personality, social behavior, disorders and treatment. It covers the psychology portion of the MCAT, Foundational Concepts 6 to 8. Sociology comes in a later Introductory Sociology course.',
     units: [
       { name: 'Psychological Science and Methods', slugs: ['psychological-science-validity', 'quantitative-reasoning-in-psychology'] },
-      { name: 'Biological Bases of Behavior', slugs: ['brain-imaging-and-behavior', 'neurotransmitters-hormones-behavioral-genetics', 'brain-development-sensitive-periods'] },
+      { name: 'Biological Bases of Behavior', slugs: ['neurons-and-neural-communication', 'brain-imaging-and-behavior', 'neurotransmitters-hormones-behavioral-genetics', 'genes-evolution-and-behavior', 'brain-development-sensitive-periods'] },
       { name: 'Sensation and Perception', slugs: ['psychophysics-and-signal-detection', 'senses-behavioral-perspectives', 'perceptual-constancies-and-integration'] },
       { name: 'Consciousness, Sleep and Psychoactive Drugs', slugs: ['consciousness-sleep-circadian-rhythms', 'drugs-reward-and-addiction'] },
       { name: 'Attention, Memory, Cognition and Language', slugs: ['selective-and-divided-attention', 'memory-architecture-and-consolidation', 'retrieval-forgetting-memory-dysfunction', 'problem-solving-and-judgment', 'intelligence-and-its-measurement', 'language-structure-acquisition-pathways'] },
@@ -434,11 +438,11 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Mapping and gene function',
-        slugs: ['linkage-and-mapping', 'three-point-mapping', 'complementation-and-pathways', 'chromosome-changes', 'bacterial-and-phage-genetics'],
+        slugs: ['linkage-and-mapping', 'three-point-mapping', 'complementation-and-pathways', 'quantitative-genetics', 'chromosome-changes', 'bacterial-and-phage-genetics'],
       },
       {
         name: 'DNA: copying, changing, repairing',
-        slugs: ['dna-the-genetic-material', 'dna-replication', 'mutation', 'dna-repair-and-recombination'],
+        slugs: ['dna-the-genetic-material', 'dna-replication', 'mutation', 'dna-repair-and-recombination', 'mobile-dna-and-transposition'],
       },
       {
         name: 'From gene to protein, and its control',
@@ -497,7 +501,7 @@ const COURSE_DEFINITIONS: Course[] = [
     mcat: true,
     tagline: 'The one-semester sequence: molecules, enzymes, membranes, metabolism.',
     blurb:
-      'Thirty lessons that follow a one-semester biochemistry course, from water and weak bonds to the integration of metabolism.',
+      'Thirty-one lessons that follow a one-semester biochemistry course, from water and weak bonds to the integration of metabolism.',
     /* Course units (approved 2026-08-13). */
     units: [
       { name: 'Foundations', slugs: ['vitalism', 'intro-biochemistry-cell-biology', 'water-weak-bonds'] },
@@ -505,7 +509,7 @@ const COURSE_DEFINITIONS: Course[] = [
       { name: 'Enzymes & Binding', slugs: ['protein-binding-allostery', 'enzyme-action-basics', 'enzyme-kinetics'] },
       { name: 'Sugars, Lipids & Membranes', slugs: ['carbohydrates', 'lipids', 'membrane-structure-function'] },
       { name: 'Signaling & Digestion', slugs: ['signal-transduction', 'digestion'] },
-      { name: 'Central Metabolism', slugs: ['metabolism-basic-concepts', 'glycolysis', 'gluconeogenesis', 'pentose-phosphate-pathway', 'pyruvate-dehydrogenase', 'citric-acid-cycle', 'oxidative-phosphorylation', 'proton-motive-force'] },
+      { name: 'Central Metabolism', slugs: ['metabolism-basic-concepts', 'glycolysis', 'gluconeogenesis', 'pentose-phosphate-pathway', 'glycogen-metabolism', 'pyruvate-dehydrogenase', 'citric-acid-cycle', 'oxidative-phosphorylation', 'proton-motive-force'] },
       { name: 'Photosynthesis', slugs: ['light-reactions', 'calvin-cycle'] },
       { name: 'Fuels, Fat & Nitrogen', slugs: ['fatty-acid-degradation', 'fatty-acid-synthesis', 'lipid-synthesis', 'protein-turnover-amino-acid-catabolism'] },
       { name: 'Supplements', slugs: ['nucleotide-metabolism', 'integration-of-metabolism'] },
@@ -566,7 +570,7 @@ const COURSE_DEFINITIONS: Course[] = [
     units: [
       {
         name: 'The internal environment and its control',
-        slugs: ['body-fluid-compartments', 'endocrine-axes-and-testing'],
+        slugs: ['homeostasis-and-feedback', 'body-fluid-compartments', 'endocrine-axes-and-testing'],
       },
       {
         name: 'Muscle',
@@ -574,7 +578,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'The heart and circulation',
-        slugs: ['cardiac-electrophysiology-ecg', 'pressure-volume-loops', 'cardiac-output-venous-return', 'resistance-compliance-local-flow', 'capillary-exchange-and-lymph', 'blood-pressure-regulation', 'blood-cells-and-hemostasis'],
+        slugs: ['cardiac-electrophysiology-ecg', 'pressure-volume-loops', 'cardiac-output-venous-return', 'resistance-compliance-local-flow', 'capillary-exchange-and-lymph', 'blood-pressure-regulation', 'blood-cells-and-hemostasis', 'hemoglobin-and-oxygen-delivery'],
       },
       {
         name: 'Breathing',
@@ -582,7 +586,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Kidney, fluids and acid-base',
-        slugs: ['glomerular-filtration', 'tubular-transport-diuretics', 'water-sodium-potassium', 'acid-base-balance'],
+        slugs: ['nephron-map', 'glomerular-filtration', 'tubular-transport-diuretics', 'water-sodium-potassium', 'acid-base-balance'],
       },
       {
         name: 'Endocrine systems',
@@ -590,11 +594,11 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Digestion and absorption',
-        slugs: ['gut-motility-secretion', 'absorption-and-liver'],
+        slugs: ['digestion-in-outline', 'gut-motility-secretion', 'absorption-and-liver'],
       },
       {
         name: 'Defense, skin and temperature',
-        slugs: ['lymphoid-organs-immune-traffic', 'skin-and-human-heat'],
+        slugs: ['immunity-in-outline', 'lymphoid-organs-immune-traffic', 'skin-and-human-heat'],
       },
       {
         name: 'Reproduction',
@@ -734,11 +738,11 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Vision',
-        slugs: ['photoreceptor-adaptation-and-degeneration', 'retinal-cell-types', 'direction-selectivity', 'iprgcs'],
+        slugs: ['photoreceptor-adaptation-and-degeneration', 'retinal-cell-types', 'direction-selectivity', 'iprgcs', 'central-visual-pathways'],
       },
       {
         name: 'Hearing and balance',
-        slugs: ['hair-cell-transduction-channel', 'cochlear-amplifier', 'hearing-loss-and-repair', 'vestibular-system'],
+        slugs: ['hair-cell-transduction-channel', 'cochlear-amplifier', 'central-auditory-pathways', 'hearing-loss-and-repair', 'vestibular-system'],
       },
       {
         name: 'Smell and taste',

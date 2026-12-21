@@ -51,6 +51,11 @@ export const ICONS: Record<string, IconArt> = {
       + p('M6 8 q3 -3 6 0 t6 0 M6 14 q3 -3 6 0 t6 0'),
     gold: gp(`M46 30 V10 ${ah(46, 9.5, 'u', 3)}`),
   },
+  'nephron-map': {
+    label: 'One kidney tubule from its cup through a wiggle and a deep hairpin loop to a straight collecting duct, with a gold knot of capillaries in the cup',
+    ink: p('M8 10 A7 7 0 1 0 17 17 C21 17 20 10 24 10 C28 10 26 17 28 20 V44 A4 4 0 0 0 36 44 V20 C36 14 40 14 46 14 M46 5 V52'),
+    gold: gd(11, 14.5, 3.4),
+  },
   'glomerular-filtration': {
     label: 'A cup-shaped capsule round a gold tuft of looping capillaries, with a vessel arrow entering at the top and another leaving at the bottom',
     ink: p('M15.7 18 A20 20 0 1 1 15.7 38') + p(`M3 21 H18 ${ah(19, 21, 'r', 3)}`) + p(`M19 36 H3 ${ah(2.5, 36, 'l', 3)}`),
@@ -74,6 +79,11 @@ export const ICONS: Record<string, IconArt> = {
       + rect(4, 38, 48, 11, 3) + p('M12 38 V43 M20 38 V43 M28 38 V43 M36 38 V43 M44 38 V43'),
     gold: `<path d="M24 26 H32 L28 35 Z" ${GF} />`,
   },
+  'digestion-in-outline': {
+    label: 'One tube running from a gullet through a stomach and a folded gut to its end, with gold food particles inside the stomach',
+    ink: p('M20 3 V14 C12 16 9 24 14 30 C20 36 31 32 31 23 C31 19 28 16 25 14 V3') + p('M18 32 V38 H42 Q47 38 47 42 Q47 46 42 46 H14 Q10 46 10 49.5 Q10 53 14 53 H48'),
+    gold: gd(17.5, 24, 2) + gd(23, 27, 2) + gd(24, 21, 2),
+  },
   'gut-motility-secretion': {
     label: 'A length of gut with a ring of contraction squeezing it and a gold arrow showing the wave moving the contents on',
     ink: p('M3 14 H14 C20 14 20 22 26 22 C32 22 32 14 38 14 H53') + p('M3 38 H14 C20 38 20 30 26 30 C32 30 32 38 38 38 H53') + c(44, 26, 5.5),
@@ -84,6 +94,11 @@ export const ICONS: Record<string, IconArt> = {
     ink: p('M3 22 C3 12 13 6 25 6 C39 6 50 10 53 19 C53 23 45 23 37 27 C31 30 29 38 19 38 C9 38 3 32 3 22 Z')
       + p('M4 48 q4 -7 8 0 t8 0 t8 0 t8 0 t8 0 t8 0'),
     gold: gp(`M36 46 C36 42 35 38 33 35 ${ah(32.8, 33.5, 'u', 3.2)}`),
+  },
+  'immunity-in-outline': {
+    label: 'Several round cells with receptors, one of them gold because its receptor fits the target beside it',
+    ink: c(13, 14, 6) + c(43, 14, 6) + c(13, 42, 6) + c(43, 42, 6) + p('M13 20 V24 M10.5 26.5 L13 24 L15.5 26.5 M43 20 V24 M40.5 26.5 L43 24 L45.5 26.5 M13 48 V51 M43 48 V51') + p('M28 5 L31 10 H25 Z') + p('M28 21 V16 M24.5 12.5 L28 16 L31.5 12.5'),
+    gold: gd(28, 28, 7),
   },
   'lymphoid-organs-immune-traffic': {
     label: 'A bean-shaped lymph node with two vessels arriving at the top and one gold vessel leaving at its notch',
