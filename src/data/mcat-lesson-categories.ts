@@ -59,8 +59,10 @@ export const LESSON_CATEGORY: Record<string, string> = {
   // Introductory Psychology
   'psychological-science-validity': '7A',
   'quantitative-reasoning-in-psychology': '7A',
+  'neurons-and-neural-communication': '7A',
   'brain-imaging-and-behavior': '7A',
   'neurotransmitters-hormones-behavioral-genetics': '7A',
+  'genes-evolution-and-behavior': '7A',
   'brain-development-sensitive-periods': '7A',
   'psychophysics-and-signal-detection': '6A',
   'senses-behavioral-perspectives': '6A',

@@ -97,6 +97,12 @@ export const ICONS: Record<string, IconArt> = {
       + `<ellipse cx="47" cy="45" rx="5" ry="3.8" />` + p('M44 44 Q47 42.5 50 44', 'opacity="0.6"'),
     gold: `<path d="M35 18 L50 25 L35 32 Z" ${GF} />`,
   },
+  'ecology-basics-and-biomes': {
+    label: 'A leafy tree and a desert cactus side by side under one gold sun and a line of rain, two climates and two biomes',
+    ink: c(15, 25, 9.5) + p('M15 28 V48 M15 38 L20 33') + p('M4 48 H52') + p('M38 48 V25 a3 3 0 0 1 6 0 V48')
+      + p('M38 40 H34 V33 M44 37 H48.5 V30') + p('M7 5 L5 11 M14 5 L12 11 M21 5 L19 11'),
+    gold: sun(43, 11),
+  },
   'carrying-capacity': {
     label: 'A Chesapeake blue crab under a gold dashed line: the most crabs the Bay can hold',
     ink: `<g transform="translate(0 4)">` + p('M10 33 C14 25 42 25 46 33 C42 39 14 39 10 33 Z') + p('M10 33 L4 29 M46 33 L52 29')

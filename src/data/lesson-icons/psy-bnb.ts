@@ -25,6 +25,11 @@ export const ICONS: Record<string, IconArt> = {
     ink: c(28, 9, 5.5) + p('M28 20 L17 27 L10 36 M28 20 L39 27 L46 36') + p('M28 38 L21 46 L19 53 M28 38 L35 46 L37 53') + dot(10, 36, 2) + dot(46, 36, 2),
     gold: ap('M28 16 V38', 'stroke-width="3"'),
   },
+  'brain-regions-and-changing-connections': {
+    label: 'A head in profile with a brain divided into regions, two of them joined by a marked connection',
+    ink: head(10, 8) + p('M17 27 C14 21 18 14 26 14 C34 14 38 19 36 25 C35 30 28 31 24 30 C21 31 18 30 17 27 Z') + p('M26 14 C24 18 27 21 25 24 M25 24 L36 23'),
+    gold: ad(21, 21.5, 2.4) + ad(31, 19, 2.4) + ap('M21 21.5 Q26 26.5 31 19'),
+  },
   'sensors-versus-brains': {
     label: 'An eye sending what it senses up to a thought bubble, where the brain builds the picture of a ball',
     ink: eye(14, 42, 9) + thought(38, 18, 12),
@@ -104,6 +109,11 @@ export const ICONS: Record<string, IconArt> = {
     label: 'A speech bubble holding a health cross, asking a trusted person for health help',
     ink: speech(5, 7, 46, 33),
     gold: af('M24 13 H32 V20 H39 V28 H32 V35 H24 V28 H17 V20 H24 Z'),
+  },
+  'growing-up-teen-body-brain-sleep': {
+    label: 'A shorter and a taller figure side by side beneath a crescent moon, growing up and sleeping later',
+    ink: person(14, 32, 0.9) + person(34, 21, 1.4) + p('M4 51 H52') + p('M14 27 V21 M11.5 23.5 L14 21 L16.5 23.5'),
+    gold: af('M47 5 A8 8 0 1 0 51.5 17 A7 7 0 0 1 47 5 Z'),
   },
   'groups-shape-choices': {
     label: 'One person standing in front of a small group, picking up cues from the people behind',

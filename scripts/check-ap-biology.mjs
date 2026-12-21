@@ -15,8 +15,8 @@ assert.deepEqual(ap.units.map((u) => u.name), [
   'Unit 4 Cell Communication and Cell Cycle', 'Unit 5 Heredity',
   'Unit 6 Gene Expression and Regulation', 'Unit 7 Natural Selection', 'Unit 8 Ecology',
 ]);
-assert.equal(planned.length, 37);
-assert.equal(new Set(planned).size, 37);
+assert.equal(planned.length, 41);
+assert.equal(new Set(planned).size, 41);
 assert(planned.every((s) => s.startsWith('ap-')));
 // Every AP lesson on disk sits in its exam unit, so no lesson falls into a ninth "New" group.
 const onDisk = readdirSync('src/content/lessons').filter((d) => {
@@ -28,7 +28,7 @@ assert.deepEqual(unplaced, [], `AP lessons with no unit in src/data/courses.ts: 
 assert.equal(ap.units[0].slugs[0], 'ap-experimental-design');
 assert.equal(ap.units[1].slugs[0], 'ap-graphs-error-bars');
 assert.equal(ap.units[3].slugs.at(-1), 'ap-free-response-writing');
-assert.equal(ap.units[4].slugs[0], 'ap-chi-square');
+assert.equal(ap.units[4].slugs[0], 'ap-meiosis-mendel');
 assert.equal(ap.units[2].slugs.at(-1), 'ap-etc-chemiosmosis-fermentation');
 assert.equal(ap.units[6].slugs.at(-1), 'ap-origins-of-life');
 assert.equal(ap.units[7].slugs[2], 'ap-population-growth');
@@ -95,7 +95,7 @@ if (ap.hidden) {
     }
   }
   scan('dist');
-  console.log(`✓ check-ap-biology: 8 units, 37 planned lessons, 21 reuse links; hidden across ${checked} built surfaces. Dev and release flag checks passed.`);
+  console.log(`✓ check-ap-biology: 8 units, 41 planned lessons, 21 reuse links; hidden across ${checked} built surfaces. Dev and release flag checks passed.`);
 } else {
   console.log('✓ check-ap-biology: course structure, dev visibility and release flag checks passed (course is released).');
 }
