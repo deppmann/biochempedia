@@ -438,11 +438,11 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Mapping and gene function',
-        slugs: ['linkage-and-mapping', 'three-point-mapping', 'complementation-and-pathways', 'chromosome-changes', 'bacterial-and-phage-genetics'],
+        slugs: ['linkage-and-mapping', 'three-point-mapping', 'complementation-and-pathways', 'quantitative-genetics', 'chromosome-changes', 'bacterial-and-phage-genetics'],
       },
       {
         name: 'DNA: copying, changing, repairing',
-        slugs: ['dna-the-genetic-material', 'dna-replication', 'mutation', 'dna-repair-and-recombination'],
+        slugs: ['dna-the-genetic-material', 'dna-replication', 'mutation', 'dna-repair-and-recombination', 'mobile-dna-and-transposition'],
       },
       {
         name: 'From gene to protein, and its control',
@@ -501,7 +501,7 @@ const COURSE_DEFINITIONS: Course[] = [
     mcat: true,
     tagline: 'The one-semester sequence: molecules, enzymes, membranes, metabolism.',
     blurb:
-      'Thirty lessons that follow a one-semester biochemistry course, from water and weak bonds to the integration of metabolism.',
+      'Thirty-one lessons that follow a one-semester biochemistry course, from water and weak bonds to the integration of metabolism.',
     /* Course units (approved 2026-08-13). */
     units: [
       { name: 'Foundations', slugs: ['vitalism', 'intro-biochemistry-cell-biology', 'water-weak-bonds'] },
@@ -509,7 +509,7 @@ const COURSE_DEFINITIONS: Course[] = [
       { name: 'Enzymes & Binding', slugs: ['protein-binding-allostery', 'enzyme-action-basics', 'enzyme-kinetics'] },
       { name: 'Sugars, Lipids & Membranes', slugs: ['carbohydrates', 'lipids', 'membrane-structure-function'] },
       { name: 'Signaling & Digestion', slugs: ['signal-transduction', 'digestion'] },
-      { name: 'Central Metabolism', slugs: ['metabolism-basic-concepts', 'glycolysis', 'gluconeogenesis', 'pentose-phosphate-pathway', 'pyruvate-dehydrogenase', 'citric-acid-cycle', 'oxidative-phosphorylation', 'proton-motive-force'] },
+      { name: 'Central Metabolism', slugs: ['metabolism-basic-concepts', 'glycolysis', 'gluconeogenesis', 'pentose-phosphate-pathway', 'glycogen-metabolism', 'pyruvate-dehydrogenase', 'citric-acid-cycle', 'oxidative-phosphorylation', 'proton-motive-force'] },
       { name: 'Photosynthesis', slugs: ['light-reactions', 'calvin-cycle'] },
       { name: 'Fuels, Fat & Nitrogen', slugs: ['fatty-acid-degradation', 'fatty-acid-synthesis', 'lipid-synthesis', 'protein-turnover-amino-acid-catabolism'] },
       { name: 'Supplements', slugs: ['nucleotide-metabolism', 'integration-of-metabolism'] },
@@ -570,7 +570,7 @@ const COURSE_DEFINITIONS: Course[] = [
     units: [
       {
         name: 'The internal environment and its control',
-        slugs: ['body-fluid-compartments', 'endocrine-axes-and-testing'],
+        slugs: ['homeostasis-and-feedback', 'body-fluid-compartments', 'endocrine-axes-and-testing'],
       },
       {
         name: 'Muscle',
@@ -578,7 +578,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'The heart and circulation',
-        slugs: ['cardiac-electrophysiology-ecg', 'pressure-volume-loops', 'cardiac-output-venous-return', 'resistance-compliance-local-flow', 'capillary-exchange-and-lymph', 'blood-pressure-regulation', 'blood-cells-and-hemostasis'],
+        slugs: ['cardiac-electrophysiology-ecg', 'pressure-volume-loops', 'cardiac-output-venous-return', 'resistance-compliance-local-flow', 'capillary-exchange-and-lymph', 'blood-pressure-regulation', 'blood-cells-and-hemostasis', 'hemoglobin-and-oxygen-delivery'],
       },
       {
         name: 'Breathing',
@@ -586,7 +586,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Kidney, fluids and acid-base',
-        slugs: ['glomerular-filtration', 'tubular-transport-diuretics', 'water-sodium-potassium', 'acid-base-balance'],
+        slugs: ['nephron-map', 'glomerular-filtration', 'tubular-transport-diuretics', 'water-sodium-potassium', 'acid-base-balance'],
       },
       {
         name: 'Endocrine systems',
@@ -594,11 +594,11 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Digestion and absorption',
-        slugs: ['gut-motility-secretion', 'absorption-and-liver'],
+        slugs: ['digestion-in-outline', 'gut-motility-secretion', 'absorption-and-liver'],
       },
       {
         name: 'Defense, skin and temperature',
-        slugs: ['lymphoid-organs-immune-traffic', 'skin-and-human-heat'],
+        slugs: ['immunity-in-outline', 'lymphoid-organs-immune-traffic', 'skin-and-human-heat'],
       },
       {
         name: 'Reproduction',
@@ -738,11 +738,11 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Vision',
-        slugs: ['photoreceptor-adaptation-and-degeneration', 'retinal-cell-types', 'direction-selectivity', 'iprgcs'],
+        slugs: ['photoreceptor-adaptation-and-degeneration', 'retinal-cell-types', 'direction-selectivity', 'iprgcs', 'central-visual-pathways'],
       },
       {
         name: 'Hearing and balance',
-        slugs: ['hair-cell-transduction-channel', 'cochlear-amplifier', 'hearing-loss-and-repair', 'vestibular-system'],
+        slugs: ['hair-cell-transduction-channel', 'cochlear-amplifier', 'central-auditory-pathways', 'hearing-loss-and-repair', 'vestibular-system'],
       },
       {
         name: 'Smell and taste',

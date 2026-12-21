@@ -25,7 +25,7 @@ const WORD_RE = new RegExp(`(?<![\\w-])(${Object.keys(WORDS).sort((a, b) => b.le
 const like = (src, dst) => (src.length > 1 && src === src.toUpperCase() ? dst.toUpperCase() : src[0] === src[0].toUpperCase() ? dst[0].toUpperCase() + dst.slice(1) : dst);
 
 /* Proper names that keep the British spelling (journal titles, institutes). Extend when a dry run shows one. */
-const PROPER = /\b(?:Nature Human Behaviour|Animal Behaviour|Behavioural (?:Processes|Brain Research|Ecology|Neuroscience)|Behaviour Research and Therapy|British Journal of Haematology|Journal of Paediatrics|Archives of Disease in Childhood|Ministry of Defence|(?:[A-Z][\w']+ )+(?:Research )?Centre|(?:[A-Z][\w']+ )*Centre for [A-Z][\w ]+?(?=[,.;)]|$)|Cancer Research UK|Royal [A-Z]\w+ (?:of|for) [A-Z][\w ]+?(?=[,.;)]|$)|Tumour Viruses|electrical activity in giant nerve fibres)\b/g;
+const PROPER = /\b(?:Nature Human Behaviour|Animal Behaviour|Behavioural (?:Processes|Brain Research|Ecology|Neuroscience)|Behaviour Research and Therapy|British Journal of Haematology|Thrombosis and Haemostasis|Journal of Paediatrics|Archives of Disease in Childhood|Ministry of Defence|(?:[A-Z][\w']+ )+(?:Research )?Centre|(?:[A-Z][\w']+ )*Centre for [A-Z][\w ]+?(?=[,.;)]|$)|Cancer Research UK|Royal [A-Z]\w+ (?:of|for) [A-Z][\w ]+?(?=[,.;)]|$)|Tumour Viruses|electrical activity in giant nerve fibres)\b/g;
 
 /** Spans of a line that must not change: URLs, paths, link targets, attribute values with no space, comments. */
 function lockedSpans(line) {

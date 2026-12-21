@@ -1,0 +1,599 @@
+---
+title: "Central Visual Processing: Color, Depth and Form"
+slug: "central-visual-pathways"
+course: "sensory-systems"
+courseChapter: "Sensory Systems · Unit 5: Vision"
+order: 821.5
+summary: >-
+  The LGN regulates largely separate retinal signals; visual cortex combines them into
+  representations of edges, color, motion, binocular depth and objects. In the macaque lateral
+  geniculate nucleus, magnocellular and parvocellular layers receive direct excitatory drive
+  predominantly from one eye while still undergoing suppression from the other eye and modulation
+  from cortical feedback and brainstem inputs, alongside a heterogeneous koniocellular population.
+  Primary visual cortex and extrastriate areas then build three core representations traced in
+  detail here: orientation selectivity from aligned inputs, edge color contrast through single-
+  and double-opponent processing and luminance-invariant hue coding, and binocular depth from
+  disparity across the two eyes, including why reversed-brightness dot pairs still drive local
+  cortical tuning without yielding consistent depth under dense, dynamic viewing. Mixed cortical streams and population coding
+  in inferior temporal cortex carry these signals toward object recognition. Going deeper covers
+  thalamic microcircuitry and cat synapse counts, blue-ON retinal recording details, motion
+  integration and the aperture problem in area MT, disparity energy math, stream-mixing history
+  and macaque face-patch counts, species limits in mice, and two optional self-checks.
+hook: "Hold a finger at arm's length and close one eye, then the other: the finger jumps sideways against the background. Open both eyes, and you see one finger sitting at a depth. How does the brain turn two flat, slightly different images into one scene with edges, color, and depth?"
+
+estMinutes: 32
+underReview:
+  - "This lesson is new and is waiting for its final read by the course author."
+objectives:
+  - "Explain how the macaque lateral geniculate nucleus keeps magnocellular (M), parvocellular (P), and heterogeneous koniocellular (K) streams largely sorted before signals reach primary visual cortex (V1) with retinotopy preserved."
+  - "Use an aligned ON-center input model to explain how orientation selectivity arises in V1, note the model's surround limit, and distinguish orientation selectivity from direction selectivity."
+  - "Compute single- and double-opponent outputs in an idealized balanced linear model using normalized cone-input units, explain why real V1 double-opponent cells often also respond to luminance edges, and distinguish luminance-invariant hue tuning from illuminant-invariant color constancy."
+  - "Calculate midline small-angle binocular disparity with a stated sign convention, interpret human random-dot stereograms, cat disparity detectors, and awake macaque V1 responses to anticorrelated dot pairs, and explain why local cortical modulation does not equal conscious depth perception."
+  - "Recognize that M, P, and K signals mix across V1 and V2 so later cortical areas are not pure copies of one retinal stream."
+
+scientists:
+  - name: "David Hubel and Torsten Wiesel"
+    contribution: >-
+      Recorded from single neurons in anesthetized cat primary visual cortex, characterized
+      orientation-selective simple and complex cells, and proposed that aligned thalamic inputs
+      build bar preference.
+    profileSourceAnchor: "Hubel & Wiesel, J. Physiol. 160(1):106-154 (1962), doi 10.1113/jphysiol.1962.sp006837."
+    quotes: []
+    story: >-
+      After Stephen Kuffler mapped center-surround receptive fields in retinal ganglion cells, Hubel
+      and Wiesel asked what visual cortex constructs from those spots of light. Recording from
+      single neurons in anesthetized cat primary visual cortex while projecting spots and bars onto
+      a screen, they found cells that responded weakly to round spots yet fired vigorously to
+      slits or edges held at a specific angle. They grouped those neurons into simple cells with
+      separate regions that respond to brightening (ON) and darkening (OFF) and complex cells that
+      preserved angle preference across positions, and proposed that rows of aligned ON-center thalamic inputs converging on one
+      cortical cell could account for the bar preference. Their paper framed that wiring as a
+      plausible circuit proposal rather than a direct anatomical proof, leaving the full sources of
+      orientation sharpening and binocular depth to later work.
+  - name: "Dennis Dacey and Barry Lee"
+    contribution: >-
+      Used intracellular recording and anatomical labeling in macaque retina to show that the
+      blue-ON opponent channel originates in the small bistratified ganglion cell.
+    profileSourceAnchor: "Dacey & Lee, Nature 367(6465):731-735 (1994), doi 10.1038/367731a0."
+    quotes: []
+    story: >-
+      Color opponency between short-wavelength-sensitive cones and longer-wavelength-sensitive
+      cones had been recorded in primate visual pathways long before its exact retinal cell of
+      origin was tied to a single shape. Dacey and Lee recorded intracellularly in macaque retina
+      while presenting chromatic stimuli and filled each recorded neuron to inspect its dendritic
+      tree. They traced the blue-ON response, where short-wavelength cone signals oppose combined
+      long- and medium-wavelength cone signals, to the small bistratified ganglion cell. That
+      ganglion cell became one well-characterized input to the koniocellular pathway of the
+      primate lateral geniculate nucleus, alongside other koniocellular types carrying distinct
+      visual signals.
+  - name: "Bela Julesz"
+    contribution: >-
+      Invented random-dot stereograms and demonstrated in human observers that binocular disparity
+      alone can evoke vivid stereoscopic depth without monocular form cues.
+    profileSourceAnchor: "Julesz, Bell System Technical Journal 39(5):1125-1162 (1960), doi 10.1002/j.1538-7305.1960.tb03954.x."
+    quotes: []
+    story: >-
+      Before 1960, investigators debated whether the brain had to recognize an object separately in
+      each eye before matching its two images for depth. Julesz answered that question by using a
+      computer to fill two images with matching fields of random dots while shifting one inner
+      region horizontally between the eyes. Viewed with either eye alone, each image looked like
+      featureless noise with no outline or shading cue. Viewed binocularly, the shifted region
+      popped out in depth. His human psychophysical demonstration isolated binocular disparity from
+      monocular object recognition and later gave physiologists a clean stimulus for testing how
+      cortical neurons match local patterns across the eyes.
+  - name: "Bruce Cumming and Andrew Parker"
+    contribution: >-
+      Recorded from V1 neurons in awake fixating macaques viewing anticorrelated random-dot
+      stereograms and showed that disparity-modulated firing persists despite the lack of
+      consistent stereoscopic depth.
+    profileSourceAnchor: "Cumming & Parker, Nature 389(6648):280-283 (1997), doi 10.1038/38487."
+    quotes: []
+    story: >-
+      If primary visual cortex directly carried the brain's finished percept of depth, then a
+      stimulus that fails to yield steady stereoscopic depth should silence disparity tuning in V1.
+      Cumming and Parker tested that prediction by showing two awake fixating macaques dense,
+      dynamic random-dot stereograms in which a patch of dots shifted sideways and every bright dot
+      in one eye was paired with a dark dot in the other. Under these dense, dynamic conditions,
+      reversed-brightness pairs do not produce consistent stereoscopic depth in human observers. Even so, many disparity-sensitive macaque V1 neurons still
+      modulated their firing rate as the sideways offset changed, often inverting their tuning
+      curves with weaker modulation. The finding separated local binocular matching in early cortex
+      from consistent stereoscopic depth perception downstream.
+
+techniques:
+  - name: "Single-unit extracellular recording in awake behaving macaques"
+    blurb: >-
+      A fine microelectrode tracks action potentials from one neuron at a time while a monkey
+      maintains gaze on a fixation target and views controlled stimuli shown to one or both eyes.
+      It reveals how an individual neuron encodes stimulus features, though it measures correlation
+      rather than causal necessity for perception.
+  - name: "fMRI-guided single-unit recording"
+    blurb: >-
+      Functional magnetic resonance imaging first locates small cortical patches that respond more
+      strongly to one stimulus category, such as color or faces, and microelectrodes then target
+      those patches directly. The approach concentrates sampling inside specialized clusters, so
+      percentages measured there do not represent the entire surrounding cortex.
+  - name: "Random-dot stereograms"
+    blurb: >-
+      Pairs of images made of random bright and dark dots with a shifted patch between the two eyes
+      isolate binocular disparity from outlines, shading, and perspective. Reversing dot brightness
+      across eyes (anticorrelation) keeps local edge offsets while removing consistent stereoscopic
+      depth under dense, dynamic viewing.
+  - name: "Cortical microstimulation"
+    blurb: >-
+      Weak electrical current pulses delivered through a recording electrode excite a small cluster
+      of nearby neurons during a perceptual choice task. Systematic shifts in reported choices test
+      whether activity at that site causally biases behavior, though stimulation cannot isolate a
+      single cell type.
+
+structures: []
+
+practiceQuestions:
+  - stem: "In a macaque lateral geniculate nucleus (LGN) magnocellular or parvocellular layer, which eye supplies the direct excitatory retinal drive, and what can stimulation of the other (nondominant) eye still do?"
+    choices:
+      - "Both eyes supply equal direct excitatory retinal drive to each M and P neuron, allowing full stereoscopic depth calculation inside the thalamus."
+      - "Cortical feedback supplies the direct excitatory drive that carries the visual image, while retinal axons only modulate its overall gain."
+      - "Predominantly one eye supplies the direct excitatory retinal drive, yet high-contrast stimulation of the nondominant eye can still suppress the neuron's firing."
+      - "Covering the nondominant eye guarantees zero change in any M, P, or K neuron's firing because thalamic layers have no interocular interaction."
+    answer: 2
+    rationale: >-
+      In macaque M and P layers, direct excitatory retinal input comes predominantly from one eye,
+      yet awake recordings by Dougherty and colleagues (2021) showed that a high-contrast stimulus
+      in the nondominant eye can suppress responses driven by a low-contrast stimulus in the
+      dominant eye. Saying both eyes give equal direct excitatory drive contradicts the segregated
+      anatomical layering of M and P zones. Assigning the primary image signal to cortical
+      feedback reverses the driver and modulator roles described by Sherman and Guillery (2002).
+      Claiming covering the nondominant eye guarantees zero change ignores both interocular
+      suppression and binocular koniocellular neurons.
+  - stem: "In the idealized balanced linear double-opponent model, R = (L_left - M_left) + (M_right - L_right), why does the model respond to opposing cone imbalances yet output 0 at a border between balanced fields?"
+    choices:
+      - "Opposite spatial halves carry opposite cone-difference signs with exactly balanced weights, canceling balanced brightness steps while reinforcing opposing chromatic differences."
+      - "The model draws exclusively on short-wavelength S cones, making it insensitive to changes in long- and medium-wavelength light intensity."
+      - "Every real double-opponent neuron in macaque primary visual cortex is completely blind to luminance edges across all tested spatial frequencies."
+      - "The model sums L and M inputs with identical positive signs across both halves, which preserves overall brightness and eliminates chromatic contrast."
+    answer: 0
+    rationale: >-
+      Because the left half computes L minus M and the right half computes M minus L with equal
+      magnitudes, any balanced region where L equals M yields zero on each side, so a brightness
+      step between balanced fields outputs 0 while opposite cone imbalances reinforce each other.
+      The model uses L and M cone-input units rather than S cones alone. Claiming every real V1
+      double-opponent neuron ignores luminance edges overgeneralizes the balanced teaching weights;
+      Shapley and Hawken (2011) emphasize that real V1 double-opponent cells often respond to both
+      chromatic and luminance edges. Summing L and M with identical positive signs computes total
+      input rather than chromatic opponency.
+  - stem: "Sincich and Horton (2005) and Nassi and Callaway (2009) revised strict stream-isolation diagrams of primate vision. Which statement reflects that revision in macaque visual cortex?"
+    choices:
+      - "Magnocellular, parvocellular, and koniocellular signals remain strictly isolated and never interact anywhere before inferior temporal cortex."
+      - "The magnocellular stream projects exclusively to V4 color patches, whereas the parvocellular stream projects exclusively to motion area MT."
+      - "Every magnocellular axon travels solely to MT and every parvocellular axon travels solely to V4 without any convergence inside V1 or V2."
+      - "Magnocellular, parvocellular, and koniocellular signals mix substantially inside V1 and extrastriate cortex, so dorsal and ventral streams are not pure copies of M and P."
+    answer: 3
+    rationale: >-
+      Anatomical and physiological reviews show substantial mixing of M, P, and K signals inside
+      V1 and V2, so downstream dorsal and ventral routes carry blended information rather than
+      airtight copies of one thalamic stream. Saying the streams never interact before IT ignores
+      extensive cross-talk in V1 and V2. Routing M exclusively to V4 color patches and P exclusively
+      to MT reverses the classic emphasis as well as imposing false purity. Claiming every M axon
+      goes solely to MT and every P axon solely to V4 repeats the strict-segregation picture that
+      Sincich and Horton (2005) overturned.
+  - stem: "Hubel and Wiesel (1962) recorded orientation-selective simple cells in anesthetized cat primary visual cortex and proposed that aligned ON-center LGN inputs feed one cortical cell. What does that proposal establish, and what limit remains?"
+    choices:
+      - "It records from macaque retina and proves that LGN neurons already match cortical cells by firing exclusively to elongated oriented bars."
+      - "It offers a plausible wiring mechanism explaining why an aligned bar beats a small spot, without proving every source of orientation sharpening or direction preference."
+      - "It demonstrates that orientation selectivity and direction selectivity are identical properties because both measure firing rate to a stationary bar."
+      - "It directly shows how binocular competition during a kitten's critical period eliminates deprived-eye synapses from cortical layer 4."
+    answer: 1
+    rationale: >-
+      Hubel and Wiesel worked in anesthetized cat V1 and presented aligned thalamic convergence as
+      a hypothesis explaining elongated bar preference over a spot, without directly proving every
+      contributor to orientation sharpening or directional motion asymmetry. Attributing the data
+      to macaque retina and claiming LGN cells already show cortical bar selectivity gets species,
+      tissue, and physiology wrong. Orientation selectivity prefers an edge angle even when
+      stationary, whereas direction selectivity requires preferring motion one way over the reverse.
+      Binocular competition during development is a separate phenomenon covered in developmental
+      studies, not what aligned ON-center convergence alone establishes.
+  - stem: "Cumming and Parker (1997) recorded from V1 neurons in two awake fixating macaques viewing dense, dynamic anticorrelated random-dot stereograms that do not produce consistent stereoscopic depth under those conditions. What conclusion does this result rule out?"
+    choices:
+      - "It rules out the presence of any binocular disparity information whatsoever inside primary visual cortex of fixating macaques."
+      - "It rules out the classic human finding that random-dot stereograms can produce stereoscopic depth without monocular form outlines."
+      - "It rules out the claim that offset-modulated firing in individual V1 neurons directly equals conscious stereoscopic depth perception."
+      - "It rules out the human perceptual observation that reversed-brightness dot pairs fail to yield steady stereoscopic depth under dense, dynamic viewing."
+    answer: 2
+    rationale: >-
+      Because many macaque V1 neurons still modulated firing with dot offset even when dense,
+      dynamic reversed-brightness pairs fail to produce consistent depth perception, single-cell offset
+      modulation in V1 cannot simply equal conscious stereopsis. Claiming V1 carries no disparity
+      information contradicts the measured firing modulation. Julesz (1960) showed that correlated
+      random-dot stereograms evoke depth without monocular outlines, and Cumming and Parker's
+      experiment does not overturn that finding. Nor does it overturn the absence of steady depth
+      under dense, dynamic anticorrelation; that contrast is precisely why local matching and conscious
+      perception must be separated.
+
+mcatQuestions:
+  - stem: "A made-up balanced linear double-opponent cell follows R = (L_left - M_left) + (M_right - L_right), where L and M are normalized cone-input units and negative values represent predicted suppression below baseline. The left half receives L = 1, M = 5; the right half receives a balanced field L = 10, M = 10. What is R?"
+    choices:
+      - "-4, representing predicted suppression driven by the left chromatic difference while the balanced right half cancels to 0."
+      - "0, because balanced inputs on the right half automatically cancel any opponent imbalance appearing on the left half."
+      - "+4, representing predicted excitation because the larger M input on the left half produces a positive difference."
+      - "+14, obtained by summing the unsigned differences between the right and left cone inputs instead of the opponent terms."
+    answer: 0
+    rationale: >-
+      Substitute directly into the formula: (1 - 5) + (10 - 10) = -4 + 0 = -4, which predicts
+      suppression relative to baseline from the left half's excess M input over L input. Outputting
+      0 incorrectly ignores the left chromatic difference. Getting +4 flips the subtraction sign
+      inside (L_left - M_left). Reaching +14 computes (10 - 1) + (10 - 5), adding unsigned
+      differences between the right and left sides instead of evaluating the opponent terms within
+      each half.
+  - stem: "A model V1 simple cell sums three aligned vertical ON-center inputs, scoring +1 for each center covered by a bright bar and 0 otherwise. Compare stimulus A (a bright vertical bar covering all 3 centers), stimulus B (a bright bar rotated 90 degrees covering only 1 center), and stimulus C (a dim uniform field delivering +0.25 to each center). What are the sums (A, B, C)?"
+    choices:
+      - "(3, 0, 3), assuming the rotated bar misses every center and the uniform field drives all three inputs at full strength."
+      - "(1, 3, 1), reversing the overlap counts between the vertical bar and the rotated horizontal bar across the aligned row."
+      - "(3, 3, 0.75), treating both the vertical bar and the horizontal bar as activating all three aligned centers equally."
+      - "(3, 1, 0.75), because the aligned bar drives 3 centers, the rotated bar crosses 1 center, and three +0.25 inputs sum to 0.75."
+    answer: 3
+    rationale: >-
+      Counting each covered center directly gives 3 x 1 = 3 for the vertical bar (A), 1 x 1 = 1 for
+      the rotated horizontal bar crossing one center (B), and 3 x 0.25 = 0.75 for the dim uniform
+      field (C). Giving (3, 0, 3) drops the single overlapped center in B and counts the dim field
+      as full strength in C. Giving (1, 3, 1) swaps the aligned and rotated bars and rounds C up to
+      1. Giving (3, 3, 0.75) ignores the orientation mismatch of the horizontal bar relative to the
+      vertical row.
+  - stem: "Assuming midline viewing and the small-angle approximation with interpupillary distance IPD = 6.0 cm (0.060 m) and fixation distance D = 2.0 m, an object sits at d = 1.0 m (closer than fixation). Using delta_theta = IPD x (1/d - 1/D) with positive values marking crossed (near) disparity, find the disparity and label."
+    choices:
+      - "-0.030 rad (about -1.72 degrees), uncrossed disparity indicating an object farther than fixation."
+      - "+0.030 rad (about +1.72 degrees), crossed disparity indicating an object closer than fixation."
+      - "+0.060 rad (about +3.44 degrees), crossed disparity obtained by multiplying IPD by 1/d without subtracting 1/D."
+      - "+0.015 rad (about +0.86 degrees), uncrossed disparity pairing an incorrect subtraction result with the far-object label."
+    answer: 1
+    rationale: >-
+      Compute 1/d - 1/D = 1/1.0 - 1/2.0 = 1.0 - 0.5 = 0.5 m^-1. Multiply by IPD = 0.060 m to get
+      +0.030 rad, which equals 0.030 x (180 / pi) = +1.72 degrees. Because the sign is positive and
+      d is smaller than D, this is crossed (near) disparity. The value -0.030 rad uncrossed flips
+      both the sign and label. The value +0.060 rad omits subtracting 1/D = 0.5. The value +0.015
+      rad uncrossed mixes an arithmetic error with the wrong depth label.
+
+explainLevels:
+  - level: "eli5"
+    label: "Like I'm five"
+    text: >-
+      Each eye sends quick messages about spots of light and dark through a sorting room in the
+      middle of the brain. That room helps control how loud the messages are, and mostly keeps
+      each eye's main wire separate. Then the back of the brain combines those clues to spot
+      tilted edges, compare colors across borders, and figure out how close things are by checking
+      the tiny shift between the two eyes.
+  - level: "highschool"
+    label: "High school"
+    text: >-
+      Signals from retinal ganglion cells travel to the lateral geniculate nucleus (LGN) in the
+      thalamus and then to primary visual cortex (V1) and higher visual areas. In monkeys, the LGN
+      groups inputs mainly into magnocellular, parvocellular, and koniocellular streams. Each M or
+      P layer gets its main excitatory drive from one eye, although the other eye can still quiet
+      it. Visual cortex then builds more complex features: aligned inputs let V1 cells prefer edge
+      angles, comparing cone signals across space highlights color borders, and comparing slightly
+      shifted images from both eyes computes depth. Later areas mix those streams so populations of
+      neurons can recognize objects across different positions.
+  - level: "college"
+    label: "College"
+    text: >-
+      In macaques, the lateral geniculate nucleus organizes retinal inputs into magnocellular
+      (mainly parasol), parvocellular (mainly midget), and heterogeneous koniocellular (including
+      small bistratified blue-ON) pathways. Retinal axons act as drivers supplying the principal
+      signal while forming a minority of synapses; cortical feedback, brainstem, and inhibitory
+      inputs act as modulators regulating transmission. M and P layers receive direct excitatory
+      retinal drive predominantly from one eye yet show interocular suppression during competing
+      stimulation. Visual cortex recombines these channels into orientation-selective responses
+      (classically modeled from aligned ON-center inputs), single- and double-opponent color
+      processing (with real V1 double-opponent cells often responding to both color and luminance
+      edges), and local binocular disparity detection. Because V1 neurons still modulate to
+      dense, dynamic anticorrelated dot offsets that do not produce steady depth, consistent stereoscopic depth
+      requires processing beyond local V1 disparity tuning.
+  - level: "grad"
+    label: "Graduate"
+    text: >-
+      Primary retinal streams enter the macaque LGN as largely segregated driver inputs, yet the
+      notion of strictly monocular, airtight parallel channels fails on both thalamic and cortical
+      grounds. Awake macaque single-unit data reveal interocular suppression across M, P, and K
+      layers (Dougherty et al. 2021), some K neurons respond to either eye, and extensive M/P/K mixing in
+      V1 and V2 blurs any one-to-one mapping onto dorsal and ventral streams (Sincich and Horton
+      2005; Nassi and Callaway 2009). Likewise, idealized balanced double-opponent linear models
+      cleanly cancel luminance steps, whereas recorded V1 double-opponent neurons routinely carry
+      mixed chromatic and luminance sensitivity (Shapley and Hawken 2011), and extrastriate
+      luminance-invariant hue tuning (Conway, Moeller and Tsao 2007) does not by itself establish
+      illuminant-invariant color constancy. In stereopsis, V1 disparity modulation to dense, dynamic anticorrelated
+      random-dot stereograms (Cumming and Parker 1997) dissociates local correlation matching from
+      consistent depth perception. Downstream tolerance in IT emerges across an interconnected,
+      largely feedforward hierarchy supporting population readout (DiCarlo, Zoccolan and Rust
+      2012).
+
+anecdotes:
+  - title: "Separate eyes in the LGN, yet competition still happens"
+    source: "Dougherty et al., eNeuro 8(2):ENEURO.0364-20.2020 (2021), doi 10.1523/ENEURO.0364-20.2020."
+    text: >-
+      Anatomical stains of the macaque lateral geniculate nucleus made its six main layers look
+      strictly split by eye, leading many summaries to treat thalamic relays as purely monocular
+      wait stations. Recording from single units in awake macaques, Dougherty and colleagues
+      presented a low-contrast stimulus to a cell's dominant eye together with a high-contrast
+      stimulus to the nondominant eye. Firing dropped across magnocellular, parvocellular, and
+      koniocellular classes. Separate direct retinal inputs do not prevent signals from the two
+      eyes from interacting.
+  - title: "Random dots that hide the shape from each eye"
+    source: "Julesz, Bell System Technical Journal 39(5):1125-1162 (1960), doi 10.1002/j.1538-7305.1960.tb03954.x."
+    text: >-
+      When Bela Julesz generated his random-dot stereograms on a computer in 1960, a central square
+      existed only as a horizontal shift between two dot arrays. Printed side by side, neither
+      image revealed a square boundary to monocular inspection. Only when the brain compared the
+      two patterns together did the shifted square lift off the background in depth, proving that
+      stereopsis does not require recognizing a shape in each eye first.
+  - title: "Why 97% face selectivity still needs a footnote"
+    source: "Tsao et al., Science 311(5761):670-674 (2006), doi 10.1126/science.1119983."
+    text: >-
+      In a macaque middle face patch localized beforehand with functional MRI, Tsao and colleagues
+      reported that 302 of 310 visually responsive units (97%) met their absolute face-selectivity
+      criterion. Reading the full methods matters: that total includes units selectively inhibited
+      by faces, whereas 280 of 310 (90%) were face-excited by that criterion. It also comes from an
+      fMRI-targeted patch tested against a selected set of non-face objects, so it does not by
+      itself measure coding of individual face identities.
+
+corpusTags:
+  - "lateral-geniculate-nucleus"
+  - "visual-cortex"
+  - "orientation-selectivity"
+  - "color-opponency"
+  - "binocular-disparity"
+  - "stereopsis"
+  - "parallel-pathways"
+  - "population-coding"
+---
+
+import LessonFigure from '../../../components/LessonFigure.astro';
+
+Hold a finger at arm's length and close one eye, then the other. The finger jumps sideways against the background (see the [binocular fusion demonstration](https://nba.uth.tmc.edu/neuroscience/m/s2/chapter14.html)). Open both eyes, and the jump disappears: you see one finger, sitting out in front of the wall. Nothing about the finger moved, and each eye still receives only a flat image.
+
+How does the brain turn two flat, slightly different images into one scene with edges, color, and depth?
+
+> **The one idea to carry through this lesson.** A relay station in the middle of the brain, the lateral geniculate nucleus (LGN), keeps each eye's incoming signals largely sorted before sending them on. Visual cortex, the region at the back of the brain that handles sight, then combines those signals into local clues for edges, color, and depth that later areas weave into one scene.
+
+## 1. Separate inputs, sorted flow: the macaque LGN
+
+With both eyes open, light from the finger and the wall forms a flat picture on the back of each eye. Rather than shipping one raw camera picture, retinal ganglion cells send axons that "form the optic nerve and carry many overlapping, differently filtered maps to the brain" (see [retinal cell types](/lessons/retinal-cell-types/)). Because your two eyes sit side by side, their two pictures are slightly different, so signals traveling from each eye must eventually meet somewhere in the brain to be compared. Where do the two eyes' signals first combine?
+
+Most image-forming signals from the eye pass through the **lateral geniculate nucleus (LGN)**, described in [ipRGCs](/lessons/iprgcs/) as "the thalamic relay for image-forming vision." Inside the macaque monkey, the LGN arranges incoming signals in stacked sheets called layers. The main direct excitatory signals in each magnocellular or parvocellular layer come from one eye. The two views remain largely separate here, although signals from the eyes can already interact.
+
+Those layers also keep different kinds of signal apart: the **magnocellular (M)** stream tracks fast change, the **parvocellular (P)** stream carries fine detail and red-green color, and the **koniocellular (K)** stream includes a blue-yellow color signal, a sorting that matters when color is reached below.
+
+From the LGN, signals travel to **primary visual cortex (V1)**, the first cortical area receiving the main thalamic pathway. Neighboring points on your finger and the wall stay mapped next to each other here (a layout called **retinotopy**), and many V1 cells receive signals from both eyes, allowing the two views of your finger to be compared in visual cortex.
+
+<LessonFigure src="/figures/central-visual-pathways/lgn-v1-parallel-streams.webp" width={1200} height={800} alt="AI-generated illustration: left-to-right schematic showing a finger in front of a wall viewed by two schematic eyes. Fibers from the corresponding half of each retina conveying the opposite visual hemifield travel via the optic nerves and chiasm into one macaque lateral geniculate nucleus (LGN). Inside the LGN, stacked magnocellular layers 1 and 2, parvocellular layers 3 through 6, and thin koniocellular bands between layers receive opposite-side eye input in layers 1, 4, and 6 and same-side eye input in layers 2, 3, and 5, keeping direct excitatory retinal drive mainly separated by eye and stream. Outputs ascend with preserved neighbor-to-neighbor layout (retinotopy) into primary visual cortex (V1), where signals from both eyes begin meeting on shared cortical neurons." caption="Figure 1. In macaques, the LGN keeps M, P, and K signals and each eye's main direct drive largely sorted in stacked layers before passing them, with retinotopy preserved, into primary visual cortex." />
+
+Signals leave the LGN mostly sorted by eye and signal type, yet cortical neurons respond to oriented lines, color borders, and depth. How can combining simple spot-like thalamic inputs build a preference for the angle of an edge?
+
+## 2. Orientation: building edge preference in V1
+
+Now tilt that finger slightly against the wall in front of you. Its side forms a slanted edge, and the first cortical job is spotting that edge's angle. In anesthetized cat V1, Hubel and Wiesel (1962) found neurons that responded weakly to round spots of light yet fired strongly to an elongated bar positioned along one preferred angle. They described simple cells with separate regions that respond to brightening (ON) and darkening (OFF), and complex cells that preserve angle preference across different locations within their receptive fields (the parts of the visual field where stimuli affect their firing) (see [visual cortex](/lessons/visual-cortex/) for full simple- and complex-cell derivations, optic-chiasm pathways, and tuning curves).
+
+To see how cortical convergence builds angle preference from circular LGN inputs, picture one simple model V1 neuron that sums three aligned ON-center LGN inputs (inputs that fire to brightening in their centers) arranged in a vertical column. Each input adds +1 when a bright stimulus covers its center and 0 otherwise. A bright vertical bar running down all three centers activates 3 of 3 inputs (sum = 3). Hubel and Wiesel offered aligned thalamic convergence as a plausible circuit proposal for that preference for an edge or bar aligned at a particular angle, called **orientation selectivity**.
+
+**Predict.** Keep a narrow bright bar, like the one in Figure 2, centered on the middle ON input in this vertical three-input model. Which of these bars would drive the neuron most strongly, and which would drive it least: a vertical bar, a bar tilted 45 degrees, or a horizontal bar? Why? Does telling them apart require moving the bar?
+
+<details>
+<summary>Check your prediction</summary>
+
+The vertical bar would drive the neuron most strongly (3 of 3, sum = 3). The tilted (45-degree) and horizontal bars tie for least, because each overlaps only 1 of 3 aligned centers (sum = 1). The neuron prefers the vertical angle even while every bar sits completely still, so orientation selectivity reflects edge angle rather than requiring movement.
+
+</details>
+
+A small bright spot covering only the middle center likewise activates 1 of 3 inputs (sum = 1). Real LGN inputs also have inhibitory surrounds that can weaken responses to a wide bright patch.
+
+Keep orientation selectivity separate from direction selectivity, taught in [direction selectivity](/lessons/direction-selectivity/). A stationary oriented bar tests edge angle; direction selectivity requires a moving stimulus and a stronger response to motion one way than the reverse.
+
+V1 is also a major site where the two eyes' signals converge onto shared neurons. In macaques, the two eyes' main direct inputs remain largely segregated through the LGN and the main V1 input layer (layer 4C), although binocular responses occur there (see [ocular dominance](/lessons/ocular-dominance/) for the introductory overview and developmental competition between the two eyes). Many neurons outside the main input layers in cats and macaques can be driven by either eye, and input-layer responses can also be binocularly modulated. That binocular convergence sets up the depth computation examined next.
+
+<LessonFigure src="/figures/central-visual-pathways/v1-orientation-bridge.webp" width={1200} height={800} alt="AI-generated illustration: three aligned ON-center LGN inputs arranged vertically feeding one V1 neuron. Three stimulus panels compare a bright vertical bar covering all 3 centers (sum 3), a rotated bar crossing 1 center (sum 1), and a small bright spot covering 1 center (sum 1). A small note states that the toy sum omits suppressive surrounds, so a wide bright patch would also score 3." caption="Figure 2. Aligning ON-center thalamic inputs along one axis lets a model V1 neuron fire more strongly to a matching bar than to a rotated bar or a small spot, illustrating orientation selectivity." />
+
+## 3. Color: from cone comparisons to edge contrast
+
+Edges mark your finger's outline; color helps separate the finger from the wall behind it even where brightness is similar. Cortex reshapes retinal color inputs by shifting from comparing light across cone types toward highlighting color borders across space. Color vision compares outputs across cone classes rather than reading a single wavelength directly, because each cone class absorbs light across a wide band of wavelengths, allowing different light mixtures to match the same cone excitation (Conway, 2009). In the red-green channel, comparing long-wavelength (**L**) and medium-wavelength (**M**) cone inputs illustrates how visual cortex emphasizes color (**chromatic**) borders over uniform fields.
+
+Treat `L` and `M` below strictly as normalized cone-input units in an idealized, signed linear model, not perceived hues and not raw wavelengths. Because short-wavelength cone input and light adaptation are omitted, a stimulus with equal `L` and `M` is called a **balanced model field** (never labeled "white" or "yellow"). **Luminance** refers to light intensity weighted for visual brightness sensitivity.
+
+Compare two linear equations:
+
+- A **single-opponent cell** receives opposing cone-class signals; in this simplified model, `R = L_center - M_surround`.
+- A **double-opponent cell** model pairs opposite cone opponency across two neighboring spatial halves: `R = (L_left - M_left) + (M_right - L_right)`.
+
+This table is a deliberately idealized toy model with exactly balanced weights, not a full picture of real V1 cells. To make border arithmetic unambiguous, evaluate the single-opponent model on border rows with its center on the left side and its surround on the right side (`L_center = L_left`, `M_surround = M_right`). Test four stimuli directly:
+
+| Stimulus (`L`, `M` normalized cone-input units) | Single-opponent `L_center - M_surround` | Double-opponent `(L_left - M_left) + (M_right - L_right)` |
+|---|---:|---:|
+| Uniform balanced field (`L=10, M=10` everywhere) | `10 - 10 = 0` | `(10 - 10) + (10 - 10) = 0 + 0 = 0` |
+| Uniform L-dominant field (`L=10, M=2` everywhere) | `10 - 2 = +8` | `(10 - 2) + (2 - 10) = +8 + (-8) = 0` |
+| Chromatic border (`L=10, M=2` left / `L=2, M=10` right) | `10 - 10 = 0` | `(10 - 2) + (10 - 2) = +8 + 8 = +16` |
+| Luminance border (`L=10, M=10` left / `L=2, M=2` right) | `10 - 2 = +8` | `(10 - 10) + (2 - 2) = 0 + 0 = 0` |
+
+A fifth stimulus, a dimmer uniform balanced field (`L = 2, M = 2` everywhere), also gives `0` in both models. As a general rule for the balanced model, uniform cone differences cancel to zero while opposing chromatic differences across the two halves add together.
+
+**Predict.** Using the exact balanced double-opponent equation `R = (L_left - M_left) + (M_right - L_right)`, compute `R` for two new stimuli: (a) a reversed chromatic border with `L = 2, M = 10` on the left and `L = 10, M = 2` on the right, and (b) a uniform balanced model field with `L = 6, M = 6` everywhere. Which stimulus would the model cell report as a color border?
+
+<details>
+<summary>Check your prediction</summary>
+
+For (a), substitute directly: `(2 - 10) + (2 - 10) = -8 + (-8) = -16`. For (b), `(6 - 6) + (6 - 6) = 0`. The model cell reports (a) as a color border (with opposite sign to the table's `+16` chromatic border), whereas (b) produces no response change.
+
+</details>
+
+In this signed model, negative outputs represent predicted suppression relative to a neuron's baseline firing rate within its working range.
+
+Reviewing primate V1 recordings in macaques, Shapley and Hawken (2011) highlighted two essential qualifications to that clean linear table. First, single-opponent neurons do not completely miss chromatic borders; rather, they show weaker relative sensitivity to fine chromatic patterns depending on border location, spatial frequency (how fine or coarse the pattern's stripes are), and receptive-field geometry. Second, canceling luminance borders happens strictly because the teaching model uses exactly balanced weights; real V1 double-opponent cells frequently have unequal cone weights and respond to both chromatic and luminance edges.
+
+<LessonFigure src="/figures/central-visual-pathways/single-vs-double-opponent.webp" width={1200} height={800} alt="Graph: two side-by-side horizontal bar charts comparing model response R (from 0 to +16 normalized cone-input units) beneath schematics of a single-opponent center-surround receptive field (+L center, -M surround) and a double-opponent split receptive field (+L/-M left half, +M/-L right half). Across four stimuli—uniform balanced field (L=10, M=10), uniform L-dominant field (L=10, M=2), chromatic border (L=10, M=2 | L=2, M=10), and luminance border (L=10, M=10 | L=2, M=2)—single-opponent outputs are 0, +8, 0, and +8, while double-opponent outputs are 0, 0, +16 (highlighted in gold), and 0. Footnotes state that negative values predict suppression below baseline and that real V1 double-opponent cells often respond to both color and luminance edges." caption="Figure 3. In this deliberately idealized balanced linear model, single-opponent fields track uniform cone excess and luminance steps, whereas double-opponent fields cancel balanced fields and signal color contrast across a border; real V1 double-opponent cells often respond to both color and luminance edges." />
+
+Beyond V1, later visual areas (also called **extrastriate** cortex) contain specialized color-biased patches, including in area V4 and posterior inferior temporal cortex (IT), mapped with fMRI-guided single-unit recordings in awake macaques (Conway, Moeller and Tsao, 2007).
+
+**Predict.** Why would a neuron inside one of those color-biased patches be a poor color detector if its preferred hue shifted whenever the brightness level changed?
+
+<details>
+<summary>Check your prediction</summary>
+
+Real scenes change brightness constantly, for example when part of your finger falls into shadow. If a neuron's preferred hue changed whenever brightness shifted, its signal alone would be a less reliable clue to whether the surface's color changed.
+
+</details>
+
+Many neurons inside those macaque patches kept a similar preferred hue across tested brightness levels, a property called **luminance-invariant hue tuning** (Conway, Moeller and Tsao, 2007). **Equiluminance** means matching the luminance of two colors so they have no luminance contrast. **Color constancy** means a surface's perceived color stays relatively stable when the color of the lighting changes.
+
+A flat screen shows edges and colors without true distance, yet placing two slightly separated eyes in front of a scene adds a third dimension. How does the geometry of eye separation turn position offsets into a depth cue, and when can local matches mislead an early cortical detector?
+
+## 4. Depth: binocular disparity and false matches
+
+With orientation and color in place, return to your finger held at arm's length. When you close one eye and then the other, the finger jumps sideways against the wall because your two slightly separated eyes view it from slightly different angles. **Binocular disparity** is that slight horizontal (or vertical) offset between an object's retinal images in the two eyes. **Stereopsis** is the perception of depth computed from binocular disparity, working alongside one-eye (**monocular**) depth cues such as shading, occlusion, and perspective.
+
+**Predict.** Keep looking at the same spot on the distant wall. Close one eye, then the other, with your finger at arm's length and then at half that distance. At which distance does the finger jump farther against the wall, and what does that say about how the brain could judge relative depth?
+
+<details>
+<summary>Check your prediction</summary>
+
+The jump looks bigger at half arm's length. For an object nearer than the fixed point you are looking at, the sideways shift grows as the object approaches your eyes. The direction and size of that shift give the brain clues to its depth relative to fixation.
+
+</details>
+
+A simple small-angle geometry captures midline depth (directly ahead of the center between the two eyes) relative to **fixation** (the point where both eyes are aimed). Let **interpupillary distance (IPD)** be the distance between the two pupils, `D` be the fixation distance, and `d` be the distance to a midline object (all in meters). When viewing angles are small enough for the small-angle approximation (with angles measured in radians, where `1 rad` is about `57.3 degrees`, or `180 / pi`), binocular disparity is approximately:
+
+> `delta_theta ≈ IPD × (1/d - 1/D)`
+
+Under this sign convention, positive disparity marks a **crossed** (near) offset: relative to corresponding fixation points in this midline geometry, a nearer object's rays cross in front of fixation and strike the outer (**temporal**) half of each retina. Negative disparity marks an **uncrossed** (far) offset, striking the inner (**nasal**) half of each retina relative to fixation. Off-axis viewing requires a fuller curved zero-disparity surface rather than this flat midline formula (Gibaldi, Benson and Banks, 2021).
+
+**Worked example.** Fixate at `D = 1.0 m` with `IPD = 6.0 cm` (`0.060 m`). Place a midline object closer than fixation at `d = 0.90 m`. First invert the distances (giving inverse meters, written `m^-1`): `1/0.90 = 1.1111 m^-1` and `1/1.0 = 1.0000 m^-1`. Subtract: `1.1111 - 1.0000 = +0.1111 m^-1`. Multiply by `0.060 m`: `delta_theta ≈ +0.00667 rad`. Convert to degrees by multiplying by `180 / pi` (`57.3`): `+0.00667 × 57.3 ≈ +0.38 degrees`. The positive sign labels a crossed, near disparity.
+
+<LessonFigure src="/figures/central-visual-pathways/binocular-disparity-geometry.webp" width={1200} height={800} alt="AI-generated illustration: top-down ray diagram of left and right eyes separated by IPD = 6.0 cm fixating a midline point at D = 1.0 m. A near midline object at d = 0.90 m projects onto temporal retinas relative to corresponding fixation points (crossed disparity), while a qualitative far marker projects onto nasal retinas (uncrossed disparity). Labeled relative to corresponding fixation points for this midline geometry. Small inset contrasts matching correlated dot pairs with reversed-brightness anticorrelated dot pairs." caption="Figure 4. Relative to corresponding fixation points in this midline geometry, nearer objects create crossed disparity on temporal retinas and farther objects create uncrossed disparity on nasal retinas; an inset contrasts matching and reversed-brightness dot pairs." />
+
+**Predict.** Keep fixation at `D = 1.0 m` and `IPD = 6.0 cm`. Now compare two midline objects placed equally far from fixation: one `0.20 m` in front (`d = 0.80 m`) and one `0.20 m` behind (`d = 1.20 m`). Before working out exact decimals, predict which object produces the larger magnitude of binocular disparity and why. Then verify both values with `delta_theta ≈ IPD × (1/d - 1/D)`.
+
+<details>
+<summary>Check your prediction</summary>
+
+The closer object (`d = 0.80 m`) produces the larger disparity magnitude because `1/d` curves more steeply as distance drops toward zero. Checking the formula confirms it: at `d = 0.80 m`, `1/0.80 - 1/1.0 = 1.25 - 1.00 = +0.25 m^-1`, so `0.060 × (+0.25) = +0.015 rad` (`+0.015 × 57.3 ≈ +0.86 degrees`, crossed). At `d = 1.20 m`, `1/1.20 - 1.00 = 0.8333 - 1.0000 = -0.1667 m^-1`, so `0.060 × (-0.1667) = -0.010 rad` (`-0.010 × 57.3 ≈ -0.57 degrees`, uncrossed). Equal metric steps forward and backward from fixation do not produce equal disparity sizes.
+
+</details>
+
+Two experiments connect binocular disparity to depth perception and a possible cortical detector.
+
+1. **Human psychophysics (Julesz, 1960).** Does the brain have to recognize an object separately in each eye before computing depth? Julesz built **random-dot stereograms**, pairs of computer-generated random-dot images containing one horizontally shifted patch between the two eyes. Each eye alone sees uniform noise with no outline or shading cue, yet human observers viewing both images together see the shifted patch stand out in depth. Disparity alone can therefore generate stereopsis without monocular form cues.
+2. **Cat cortical detectors (Ohzawa, DeAngelis and Freeman, 1990).** Recording binocular neurons in cat visual cortex, Ohzawa and colleagues found responses consistent with a detector that aligns a small field in the left eye with one in the right eye at a small offset. In a simple version of the model, the cell sums signed, filtered contrast signals from the two eyes and squares the sum. At the preferred offset, matching patterns tend to reinforce those signals. Reversing contrast in one eye reverses its input sign, reducing reinforcement at that offset and potentially increasing the response at other offsets. Because the neuron checks only local overlap inside its small field, it remains sensitive to false local matches. Different V1 cells prefer different offsets, so together they cover a range of depths.
+
+Now reverse the brightness in one eye: every bright dot in the left image is paired with a dark dot in the right image (an **anticorrelated** pattern). People who view dense, flickering patterns like this see no steady depth. Even so, many disparity-sensitive V1 cells in awake macaques still change their firing as the sideways offset changes, often responding less at offsets that normally drive them most strongly and showing weaker changes in firing overall (Cumming and Parker, 1997). So a disparity-sensitive V1 cell can report a local binocular match, even a false one, giving only a clue to perceived depth.
+
+## 5. Shared streams beyond V1
+
+M, P, and K signals mix extensively inside V1 and V2 (the next visual area past V1), so later areas are not pure copies of a single retinal stream (Sincich and Horton, 2005; Nassi and Callaway, 2009). Those later areas include V4 (involved in color and form), the middle temporal area (MT, involved in motion), and inferior temporal cortex (IT, involved in object recognition). For example, silencing either the M or P layers of the macaque LGN weakens responses in area V4, showing that V4 draws on both streams rather than P alone (Ferrera, Nealey and Maunsell, 1994). Rather than traveling along isolated pipes, local edge, color, and depth signals blend across interconnected visual areas into richer representations of objects. **Microstimulation** delivers weak current through an electrode to see whether nearby cells bias a choice.
+
+## 6. Back to the opening puzzle
+
+To turn two flat, slightly different images into one scene, the LGN keeps each eye's main signals largely sorted by stream before V1 brings them together with neighboring positions lined up. In V1, aligned inputs flag edge angle, opponent cone comparisons highlight color borders (alongside brightness edges), and cells preferring different sideways shifts read the finger's position as nearer or farther than where you are looking. Still, one disparity-sensitive V1 cell's clue is not the finished percept, as reversed-brightness dots show, so mixed, interconnected cortical areas carry those local clues onward to build one coherent scene.
+
+### Design problem
+
+Suppose a research team discovers a new extrastriate visual area in macaques and claims it represents *perceived* surface color and stereoscopic depth rather than raw local stimulus features. Design an experiment to test both claims, naming the stimulus controls, behavioral readouts, causal tests, and species limits required.
+
+<details>
+<summary>One way to do it</summary>
+
+1. **Test color beyond luminance and local contrast.** Present hues at matched luminance (light intensity weighted for visual sensitivity, or **equiluminance**) and across several different luminance levels to test for luminance-invariant hue tuning. Then change the spectral composition of the illuminating light while keeping surface reflectance fixed; only stability across illuminants tests **color constancy** (relatively stable perceived surface color across changing illumination), not brightness variation alone.
+2. **Test depth beyond false local matches.** Present correlated and dense, dynamic anticorrelated random-dot stereograms across a range of horizontal offsets. Neurons tracking only local binocular correlation still modulate to anticorrelated dots (often inverted and weaker), whereas a stage closer to consistent depth should attenuate or discard anticorrelated tuning.
+3. **Add concurrent behavioral readout.** Train the macaques to report perceived color category or near-versus-far depth on each trial while recording simultaneously, so neural firing can be compared against choices on ambiguous or near-threshold trials rather than assuming passive fixation matches perception.
+4. **Move from correlation to causation.** Pair recording with reversible inactivation or targeted weak electrical microstimulation during the choice task to ask whether perturbing the area shifts color or depth choices. Note the limit of microstimulation: it biases a site's local cluster without isolating one neuron class.
+5. **State species limits.** Findings in macaques establish primate cortical mechanisms. Mice lack the sharp central fovea and the LGN arrangement of six main M/P layers with K cells mostly between them, so extending these findings to mice or to human perceptual computations requires separate evidence.
+
+</details>
+
+Next in the course, [the hair cell's transduction channel](/lessons/hair-cell-transduction-channel/) asks how motion of a hair bundle opens channels and produces current.
+
+## Going deeper
+
+Additional primate, cat, and mouse circuit details, thalamic gating and interocular suppression, population readout in IT, motion geometry, historical context, and two optional self-check items follow.
+
+### LGN interocular suppression, gating, firing modes, and cat synapse counts
+
+In the macaque LGN (reviewed by Nassi and Callaway, 2009), the magnocellular (M) pathway occupies layers 1 and 2 and receives input mainly from parasol ganglion cells, which respond briefly to changes in light and track low-contrast changes well (see [retinal cell types](/lessons/retinal-cell-types/)). The parvocellular (P) pathway occupies layers 3 through 6 and receives input mainly from midget ganglion cells, which carry fine spatial detail and red-green color signals, and are densest in the sharp central region of the retina (the fovea). The koniocellular (K) pathway includes varied LGN neurons found mostly in thin bands between layers (though some occur outside those bands), including input from retinal small bistratified ganglion cells that compare short-wavelength cones against longer-wavelength cones.
+
+Although each M and P layer in the macaque LGN receives direct excitatory retinal drive predominantly from one eye (its **dominant eye**), signals from the two eyes still interact inside the thalamus. Recording single neurons in awake macaques across M, P, and K classes, Dougherty and colleagues (2021) drove a neuron's dominant eye with a low-contrast pattern while presenting a high-contrast pattern to the other, **nondominant eye**. Firing dropped across all three classes, showing **interocular suppression** (suppression by the other eye) inside the LGN itself. In addition, some primate K neurons respond to either eye.
+
+Why does the thalamus keep a station between retina and cortex at all? Sherman and Guillery (2002) separated thalamic inputs into two roles. A **driver** input carries the principal visual signal passed forward by a thalamic relay neuron; in macaque LGN, retinal axons act as driver inputs even though they form a minority of all synapses on a relay cell. A **modulator** input does not supply the image message itself, but performs **gating**, regulating how strongly or reliably that driven signal travels on to cortex. Feedback axons descending from visual cortex act as modulators, as do brainstem inputs linked to arousal and local inhibitory interneurons, gating transmission across changing brain states.
+
+In macaque V1, M axons from LGN layers 1 and 2 terminate mainly in layer 4C-alpha, P axons from layers 3 through 6 terminate mainly in layer 4C-beta, and K axons from interlaminar zones (sublayers classically numbered K1 through K6 in macaques, though K cells also sit outside interlaminar bands) project to layer 1 and selected cytochrome-oxidase-rich blobs in layers 2 and 3 (Nassi and Callaway, 2009). Cytochrome oxidase staining highlights metabolically active patches inside V1 and stripes inside V2. Functionally, thalamic relay neurons fire in two voltage-dependent modes: tonic firing during relative depolarization (supporting faithful linear relay) and burst firing following sustained hyperpolarization (Sherman and Guillery, 2002).
+
+For driver synapse counts, Bickford and colleagues (2000) cite earlier **cat** LGN estimates that retinal terminals account for roughly 5% to 10% of synapses. That figure counts synaptic *contacts* in cat tissue, not the fraction of excitatory drive experienced by a relay cell, and should not be quoted as a macaque count. Complement percentages for specific non-retinal modulator inputs (cortical feedback, brainstem, interneurons) depend on the preparation and are omitted here.
+
+### Orientation model limits
+
+Because the three-input vertical toy sum in Section 2 omits the suppressive regions around ON centers, a wide bright patch covering all three centers would also score 3. Real LGN inputs have antagonistic surrounds, and many V1 neurons show additional spatial suppression that helps emphasize local contrast. Hubel and Wiesel (1962) offered aligned thalamic convergence as a plausible circuit proposal explaining why a matching bar outfires a spot, though they did not directly prove every source of orientation sharpening.
+
+### Detailed color anatomy in retina and extrastriate cortex
+
+Dacey and Lee (1994) performed intracellular recordings paired with morphological labeling in isolated **macaque** retina, directly tying the blue-ON (`S - (L + M)`) opponent response to the small bistratified ganglion cell. Other color-opponent pathways, including S-OFF midget routes and neurons with unequal L/M/S cone weights, contribute alongside that channel; exact population shares are not quoted here. Downstream in macaque V4 and posterior IT, Conway, Moeller and Tsao (2007) used fMRI guidance to distinguish color-biased patches ("globs") holding many luminance-invariant hue-tuned neurons from neighboring shape-biased regions ("interglobs"). Two related definitions frame that result. **Equiluminance** matches the luminance of colors or regions to minimize luminance contrast. **Color constancy** is the relative stability of perceived surface color across changes in the spectral composition of the illuminating light (Conway, 2009).
+
+### Motion integration: the aperture problem and area MT
+
+Viewing a single moving oriented bar through a small circular opening hides motion parallel to the bar: only the velocity component perpendicular to the bar (`v_perp`, pointing along the bar's **unit normal** `n`) can be measured. That ambiguity is the **aperture problem**. Let `v = (v_x, v_y)` be a candidate two-dimensional velocity vector and `theta` be the angle between `v` and the unit normal `n`. Every velocity satisfying `v · n = v_perp` (equivalently `|v| cos(theta) = v_perp`) produces identical local motion behind the aperture. Plotting all compatible velocities `(v_x, v_y)` forms a **velocity-space constraint line** drawn **parallel** to the bar.
+
+**Worked projection.** Suppose a bar's unit normal points at `60 degrees` from horizontal and moves at `v_perp = 5.0 deg/s` along that normal. Test a purely horizontal candidate velocity `v = (10, 0) deg/s`. Its angle from the normal is `theta = 60 degrees`, and `cos(60 degrees) = 0.50`, so its projected normal speed is `10 × 0.50 = 5.0 deg/s`, matching the local measurement. A **plaid** superimposes two oriented drifting gratings. When two nonparallel gratings (`+60 degrees` and `-60 degrees` normals, each with `v_perp = 5.0 deg/s`) belong to one rigid translating pattern, their two constraint lines (`v · n = 5`, each parallel to its bar) intersect at one ideal rigid-translation solution: `(10, 0) deg/s`.
+
+In **macaque** visual area MT, early plaid experiments (Movshon, Adelson, Gizzi and Newsome, 1985, as summarized in Rust and colleagues, 2006) distinguished **component cells**, which respond best when either constituent grating moves in the cell's preferred direction, from **pattern cells**, which respond best to the combined motion direction of the plaid. Rather than literally solving geometric line intersections, MT cells sit along a continuum captured by a linear-nonlinear cascade pooling model combining convergent V1 inputs, opponent suppression, and **divisive normalization** (scaling a neuron's drive by pooled neighboring activity; Rust and colleagues, 2006).
+
+To test causal influence on motion perception, Salzman, Britten and Newsome (1990) delivered weak electrical microstimulation to direction-tuned sites in **rhesus monkey** area MT during a direction-choice task. The companion symposium report (Newsome, Britten, Salzman and Movshon, 1990) recorded **30 of 62** stimulation sites with statistically significant choice-curve (psychometric) shifts (`p < 0.05`), **29 of 30** shifted toward the stimulated site's preferred direction (per-monkey counts: **18/38**, **9/16**, and **3/8**). Microstimulation biases perceptual choices causally at those sites, though it stimulates a local cluster of cells rather than one isolated cell type and does not establish that MT alone generates motion perception without V1.
+
+### Disparity geometry and energy-model structure
+
+For any fixed gaze point, the **horopter** is the theoretical locus of points in space whose retinal images fall on corresponding positions with zero binocular disparity. In the disparity energy model inspired by **cat** cortical recordings (Ohzawa, DeAngelis and Freeman, 1990), left- and right-eye linear receptive-field outputs sum and square across quadrature-phase pairs (subfields shifted in phase by 90 degrees). Position-shift fields offset the centers of left and right subfields, whereas phase-shift fields adjust the internal ON/OFF phase relationship inside overlapping locations. Reversing contrast in one eye negates one input product term, flipping tuning curves qualitatively as observed in macaque V1 anticorrelated stereogram recordings (Cumming and Parker, 1997). In that experiment, Cumming and Parker tested whether V1 firing directly equals conscious depth by presenting dense, flickering (**dynamic**) **anticorrelated** random-dot stereograms, in which a patch of dots shifted sideways and every bright dot in one eye was paired with a dark dot in the other. Under these dense, dynamic conditions, human observers do not see consistent stereoscopic depth in the reversed-brightness pairs. Even so, many V1 neurons in two awake fixating macaques still showed offset tuning, often inverted and weaker compared to normally correlated dots. One trained monkey also discriminated depth in correlated dots, but not in anticorrelated dots. Figure 4 of Cumming and Parker (1997) included 72 cells; mean anticorrelated-to-correlated modulation ratio was 0.52 (SD 0.46).
+
+**Optional check.** Imagine recording from a higher extrastriate visual area in fixating macaques using the same dense, dynamic correlated and anticorrelated random-dot stereograms. Unlike V1, neurons in this hypothetical area keep strong offset tuning to correlated dots yet lose offset tuning to anticorrelated dots. Does that result alone prove this area produces conscious stereoscopic depth perception? What additional evidence would be required?
+
+<details>
+<summary>Check your answer</summary>
+
+No. Losing offset tuning to anticorrelated dots fits a cortical stage that filters out false local matches, which is consistent with a step closer to stereopsis, yet passive recording remains correlational. Supporting a direct role in conscious depth would require measuring the monkey's behavioral depth choices alongside neural activity and testing causal perturbation or inactivation in that area, while keeping species limits explicit when generalizing to humans.
+
+</details>
+
+### Stream-mixing history, population readout, linear separability, and face patches
+
+An older picture treated magnocellular and parvocellular channels as isolated rails running from the LGN into a **dorsal** route weighted toward spatial guidance and motion and a **ventral** route weighted toward form and color. Livingstone and Hubel (1988) proposed a classic tripartite scheme linking blob, interblob, and layer 4B pathways separately to color, form, and motion/depth across thin, pale, and thick cytochrome-oxidase stripes in macaque V2. Later tracing and physiology (Sincich and Horton, 2005; Nassi and Callaway, 2009) showed extensive cross-connections across V1 layers and V2 stripes, revising strict isolation.
+
+Think of the pathway as a network of interconnected stages rather than one obligatory serial pipe, linking V1, V2, V4, MT, and IT with forward (feedforward), sideways (lateral), and backward (feedback) connections. Reviewing rapid core object recognition in macaques, DiCarlo, Zoccolan and Rust (2012) described how activity flowing across this largely feedforward hierarchy supports **relative tolerance**: the ability to keep object-category information stable across changes in viewing conditions such as retinal position or size. **Population coding** permits readout across many neurons rather than relying on one single-feature detector. Because V1 maintains tight retinotopy, an individual V1 neuron sees only one small patch of the visual field, so a large shift moves an object out of one cell's receptive field and into another's; higher in macaque IT, receptive fields span wider portions of the visual field, and population coding lets a downstream circuit retain object identity across both positions.
+
+In **macaque** IT, **linear separability** means a simple weighted sum across a population of neurons (a flat boundary in population-response space) can separate one object category from others across changes in viewing position or size (DiCarlo, Zoccolan and Rust, 2012). In an fMRI-targeted middle face patch in macaque cortex, Tsao and colleagues (2006) tested 310 visually responsive units in their selectivity analysis: **302 of 310 (97%)** met their absolute face-selectivity criterion (which included face-inhibited neurons), while **280 of 310 (90%)** were face-excited by that criterion. Category selectivity in a targeted patch tested against selected non-face images does not by itself establish tuning for individual identities, which requires testing across multiple individuals, positions, and sizes.
+
+### Species limits: mouse versus macaque
+
+Macaques have foveas and six principal M/P layers in the LGN. Cats have an area centralis and distinct LGN laminae. Both have orientation and ocular-dominance columns. Mice lack a fovea and show salt-and-pepper cortical orientation layouts without columns. In addition, Zhao and colleagues (2013, *The Journal of Neuroscience*, July 2013, `PMC3728687`) reported orientation-selective neurons in **mouse** dLGN that persisted without cortical feedback, contrasting sharply with primate LGN. Earlier in this course, [direction selectivity](/lessons/direction-selectivity/) described how Hillier and colleagues disrupted mouse retinal direction selectivity and abolished the over-representation of posterior-motion-preferring cells in V1 layer 2/3, and [ipRGCs](/lessons/iprgcs/) noted mouse M5/M6 projections to dLGN; anatomical and functional features should not be transferred automatically between rodents and primates.
+
+### Mechanisms-only clinical context
+
+Damage to ventral extrastriate regions involved in color or object processing can produce selective perceptual deficits such as cerebral achromatopsia (impaired color discrimination from cortical injury) or prosopagnosia (impaired face recognition despite otherwise preserved low-level vision). These syndromes can reflect disruption of specialized cortical processing; these notes describe neural mechanisms only, not diagnosis, screening, or treatment.
+
+### Optional Going deeper self-checks
+
+**Self-check A (MT microstimulation).** Salzman, Britten and Newsome (1990) and Newsome and colleagues (1990) reported that microstimulation in rhesus monkey area MT produced significant choice shifts at 30 of 62 sites (`p < 0.05`), with 29 of 30 shifting toward the site's preferred direction. Which statement best summarizes what this result supports?
+
+- A. It shows MT firing correlates with motion choices while leaving causal influence untested.
+- B. It shows weak stimulation at MT sites causally shifted reported motion choices toward the preferred direction.
+- C. It proves area MT alone creates conscious motion perception without requiring input from V1.
+- D. It proves every neuron in MT shares one preferred motion direction across the entire cortical area.
+
+<details>
+<summary>Check Self-check A</summary>
+
+**B** is supported: because the experimenter injected weak current into MT during the choice task and shifted judgments at 29 of 30 significant sites toward the stimulated preferred direction, the manipulation supports a causal bias from MT site activity. Option A mislabels a perturbation experiment as correlational. Option C overclaims necessity and sufficiency by ignoring V1 inputs and distributed circuits. Option D contradicts the existence of distinct preferred directions across sites.
+
+</details>
+
+**Self-check B (aperture problem).** A drifting bar behind a circular aperture has its unit normal pointing straight rightward (`0 degrees`) and a measured normal speed of `v_perp = 6.0 deg/s`. Which pair of candidate velocities `(magnitude, direction)` are both consistent with `v · n = 6.0 deg/s`?
+
+- A. `6.0 deg/s` upward (`90 degrees`) and `12.0 deg/s` downward (`-90 degrees`).
+- B. `3.0 deg/s` rightward (`0 degrees`) and `6.0 deg/s` leftward (`180 degrees`).
+- C. `6.0 deg/s` rightward (`0 degrees`) and `6.0 deg/s` at `60 degrees` above horizontal.
+- D. `6.0 deg/s` rightward (`0 degrees`) and `12.0 deg/s` at `60 degrees` above horizontal.
+
+<details>
+<summary>Check Self-check B</summary>
+
+**D** is correct: `6.0 × cos(0°) = 6.0 deg/s`, and `12.0 × cos(60°) = 12.0 × 0.50 = 6.0 deg/s`. Both vectors land on the vertical constraint line `v_x = 6.0 deg/s` parallel to the vertical bar. Option A has zero horizontal projection (`cos ±90° = 0`). Option B projects to `3.0` and `-6.0`. Option C gives `6.0 × cos(60°) = 3.0 deg/s`, half the required normal speed.
+
+</details>

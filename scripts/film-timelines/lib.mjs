@@ -476,7 +476,7 @@ export function applyMap(map, times, outline, key, cues = []) {
     if (p.figure !== undefined) {
       const fig = p.figure && figureBySrc.get(p.figure.src);
       if (!fig) bad(`${where}: "${p.figure?.src}" is not a figure in this lesson`);
-      else if (!fig.alt.startsWith('AI-generated illustration:')) bad(`${where}: the lesson's figure "${fig.src}" lacks the "AI-generated illustration:" alt text`);
+      else if (!/^(AI-generated illustration|Graph):/.test(fig.alt)) bad(`${where}: the lesson's figure "${fig.src}" lacks the "AI-generated illustration:" (or "Graph:") alt text`);
       if (!p.figure || !('answers' in p.figure)) bad(`${where}: the figure must say what it gives away: "answers": "<question scene id>" or null`);
       else if (p.figure.answers !== null) {
         const aq = questionAt.get(p.figure.answers);

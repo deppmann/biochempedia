@@ -6,13 +6,16 @@
    lesson text. Disclosed in the alt text ("AI-generated illustration: ..."),
    in a visible tag under the figure, and in the lesson's Sources & Integrity panel. Never a chemical structure,
    never a data graph.
+
+   The exception is a graph drawn by code from the lesson's own numbers: its alt text starts "Graph:", and the
+   tag and the Sources & Integrity panel say it was drawn by code.
    ============================================================================ */
 import FigureZoom from './FigureZoom.astro';
 
 interface Props {
   /** /figures/<lesson slug>/<id>.webp */
   src: string;
-  /** Must start "AI-generated illustration:" (check-figures guards it). */
+  /** Must start "AI-generated illustration:", or "Graph:" for a graph drawn by code (check-figures guards it). */
   alt: string;
   caption: string;
   /** Words for the numbered callouts drawn in the image, in order (1, 2, 3...). Rendered as text so
@@ -30,7 +33,7 @@ const { src, alt, caption, keyItems = [], width = 1200, height = 800 } = Astro.p
       <ol class="figure-key">{keyItems.map((k) => <li>{k}</li>)}</ol>
     )}
     {caption}
-    <span class="fig-ai">AI-generated illustration</span>
+    <span class="fig-ai">{alt.startsWith('Graph:') ? 'Graph drawn by code' : 'AI-generated illustration'}</span>
   </figcaption>
 </figure>
 

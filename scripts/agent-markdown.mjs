@@ -152,9 +152,11 @@ function figure(f) {
   if (has(f, 'lesson-figure')) {
     const img = find(f, (n) => n.tagName === 'img');
     const cap = find(f, (n) => n.tagName === 'figcaption');
-    const alt = squash(String(img?.properties?.alt || '')).replace(/^AI-generated illustration:\s*/i, '');
-    const capText = cap ? para(cap).replace(/\s*AI-generated illustration\.?\s*$/i, '') : '';
-    return `*Figure (AI-generated illustration).* ${capText}${alt ? ` Image: ${alt}` : ''}`.trim() + '\n\n';
+    const rawAlt = squash(String(img?.properties?.alt || ''));
+    const kind = rawAlt.startsWith('Graph:') ? 'graph drawn by code' : 'AI-generated illustration';
+    const alt = rawAlt.replace(/^(AI-generated illustration|Graph):\s*/i, '');
+    const capText = cap ? para(cap).replace(/\s*(AI-generated illustration|Graph drawn by code)\.?\s*$/i, '') : '';
+    return `*Figure (${kind}).* ${capText}${alt ? ` Image: ${alt}` : ''}`.trim() + '\n\n';
   }
   if (has(f, 'eqc')) return equationCard(f);
   // Any other figure is an interactive simulation or diagram on the page.

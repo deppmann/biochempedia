@@ -31,6 +31,11 @@ export const COURSE: Record<string, IconArt> = { 'course:physiology': {
   } };
 
 export const ICONS: Record<string, IconArt> = {
+  'homeostasis-and-feedback': {
+    label: 'A line pushed away from a level and pulled back toward it, with a gold arrow returning to the level',
+    ink: p('M4 32 H52', 'stroke-dasharray="2 4"') + p('M4 32 H12 C17 32 18 10 24 10 C30 10 31 27 38 28 H52'),
+    gold: gp(`M44 49 C32 53 18 50 13 39 ${ah(12.6, 38, 'u', 3)}`),
+  },
   'body-fluid-compartments': {
     label: 'Three boxes nested one inside another for the fluid compartments of the body, with a gold water drop in the innermost',
     ink: rect(4, 8, 48, 44, 4) + rect(10, 14, 36, 32, 3) + rect(16, 20, 24, 20, 2.5),
@@ -127,5 +132,10 @@ export const ICONS: Record<string, IconArt> = {
       const st = 'style="stroke:var(--ddp-color-secondary)" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
       return `<path d="${spokes} ${ring(12.5)} ${ring(17)}" ${st} />`;
     })(),
+  },
+  'hemoglobin-and-oxygen-delivery': {
+    label: 'An S-shaped oxygen curve rising from its axes, with a gold drop marking the half-full point',
+    ink: p('M8 6 V48 H52') + p('M8 48 C20 47 20 14 50 12') + p('M8 30 H21 M21 30 V48', 'stroke-dasharray="2 3.5"'),
+    gold: gd(21.5, 29, 4),
   },
 };
