@@ -869,7 +869,10 @@ export const METHODS: Method[] = [
     aka: ['map-based cloning', 'homozygosity mapping', 'linkage analysis in human families', 'LOD score'],
     category: 'genes',
     summary: 'Tracking which DNA markers travel with a trait through families and crosses, then narrowing the map down to the gene.',
-    film: libFilm('positional-cloning', "Positional Cloning, From Trait to Gene", 189.5, KOKORO),
+    film: {
+      ...libFilm('positional-cloning', "Positional Cloning, From Trait to Gene", 189.5, KOKORO),
+      notes: [{ text: 'A LOD score is a base-10 log, so each step up means the data favor linkage ten times more strongly: 3 is 1,000 to 1. More on log scales:', href: '/math-toolkit/#log-scales', label: 'Math toolkit: log scales' }],
+    },
     atLevel: [
       { level: 'college', line: "A marker inherited with the trait marks a region, not a gene; finding the gene inside is a second step.", card: "A linked marker marks a region; the gene comes later." },
       { level: 'graduate', line: "A LOD of 3 can still be a false hit, so replicate, and let different mutations in unrelated families name the gene.", card: "Replicate a LOD of 3; unrelated families' mutations name the gene." },
@@ -1474,7 +1477,10 @@ export const METHODS: Method[] = [
     aka: ['PVA', 'Leslie matrix'],
     category: 'data',
     summary: 'Projecting a population with stage-structured matrices and chance to estimate extinction risk.',
-    film: openingFilm('conservation', 'A Safe Size Is a Chance', 202.7),
+    film: {
+      ...openingFilm('conservation', 'A Safe Size Is a Chance', 202.7),
+      notes: [{ text: 'The population axis is a log scale, so a straight trend line means the same percent change every year. More on log scales:', href: '/math-toolkit/#log-scales', label: 'Math toolkit: log scales' }],
+    },
     atLevel: [
       { level: 'college', line: "Risk is the share of runs that hit the floor, best used to compare management options, not as an exact forecast.", card: "Risk is the share of runs that hit the floor." },
     ],
@@ -2007,7 +2013,10 @@ export const METHODS: Method[] = [
     aka: ['Scatchard', 'saturation binding', 'competition binding', 'dose-response curves and binding analysis'],
     category: 'molecules',
     summary: 'Counting receptors with labeled ligand and fitting binding and response curves for Kd, EC50, Hill slope and antagonist shifts.',
-    film: libFilm('radioligand-binding', "Radioligand Binding, From Coat Hooks to Controls", 199.2, KOKORO),
+    film: {
+      ...libFilm('radioligand-binding', "Radioligand Binding, From Coat Hooks to Controls", 199.2, KOKORO),
+      notes: [{ text: 'The concentration axis near the end is a log scale, so each labeled step is ten times the one before. More on log scales:', href: '/math-toolkit/#log-scales', label: 'Math toolkit: log scales' }],
+    },
     atLevel: [
       { level: 'college', line: "Specific binding is total minus nonspecific binding; it levels off at the number of sites and is half-maximal at Kd.", card: "Specific binding is total minus nonspecific; it saturates at the site count." },
       { level: 'graduate', line: "Binding is not response: an EC50 below Kd can reflect spare receptors, so measure Kd by binding and compare.", card: "Response is not occupancy; measure Kd by binding and compare." },
@@ -2134,7 +2143,10 @@ export const METHODS: Method[] = [
     summary: 'Comparing DNA or protein sequences to find related genes, conserved motifs and likely functions.',
     lessons: ['animal-body-plans', 'antigen-receptors-and-checkpoints', 'building-a-tree-of-life', 'calcium-signaling', 'classification-changes', 'detecting-a-signal', 'domains-kingdoms-and-dna', 'evidence-for-change', 'evidence-for-evolution', 'gpcrs-and-g-proteins', 'how-signaling-evolved', 'hox-and-hindbrain', 'microcephaly-and-malformations', 'neuronal-polarity', 'partners-layers-self-avoidance', 'phosphorylation-switch', 'radial-migration', 'ras-to-mapk', 'reading-phylogenetic-trees', 'receptor-field-guide', 'semaphorins'],
     terms: ['sequence alignment', 'BLAST', 'hydropathy plot', 'synteny'],
-    film: libFilm('sequence-alignment-and-homology', "Sequence Alignment and Homology Search", 197.7, KOKORO),
+    film: {
+      ...libFilm('sequence-alignment-and-homology', "Sequence Alignment and Homology Search", 197.7, KOKORO),
+      notes: [{ text: 'The E-value line is a log scale: each tick is ten times the one to its left, so 10⁻⁶ means a millionth of a chance hit expected. More on log scales:', href: '/math-toolkit/#log-scales', label: 'Math toolkit: log scales' }],
+    },
     atLevel: [
       { level: 'grade-7', line: "Count matching spots in the same protein; a clearly higher match is a clue, not proof, of a closer relative.", card: "A higher protein match is a clue to kinship, not proof." },
       { level: 'high-school', line: "Fewer DNA differences usually mean a more recent shared ancestor, but one percent alone proves nothing until other evidence agrees.", card: "Fewer differences, closer ancestor; trust it when other evidence agrees." },
