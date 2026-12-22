@@ -1,0 +1,3953 @@
+// ===== BridgeWorld.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, lerp } from "../../engine/src";
+import {
+  BASE_COLORS,
+  GEO,
+  INV_LEFT_BOT,
+  INV_LEFT_TOP,
+  INV_RIGHT_BOT,
+  INV_RIGHT_TOP,
+  MAIZE_BOT,
+  MAIZE_TOP,
+  PALETTE,
+  TARGET_BOT,
+  SECOND_BOT,
+  SECOND_TOP,
+  TARGET_TOP,
+  type Base,
+} from "./dna";
+
+export interface WorldProps {
+  bgSrc: string;
+  transposaseSrc: string;
+  shuttleSrc: string;
+  bacteriumSrc: string;
+  maizeSrc: string;
+
+  // Lighting & atmosphere (rule 7 + look note #2: bright mid blue-gray with 22% cream + soft oval light)
+  lightingMode?: "hook" | "reverse" | "focus" | "warm" | "dusk";
+  /** 0..1 position of cool right->left time-reverse sheen sweep (s02) */
+  reverseSweep?: number;
+  /** Slight camera transform applied ONLY to the world layer (never to text!) */
+  camScale?: number;
+  camX?: number;
+  camY?: number;
+
+  // Dynamic band height profile (look note #1: 222 px close, 150 px both-sides)
+  bandHalfGap?: number;
+  railStroke?: number;
+
+  // Main bridge placement & visibility
+  bridgeOpacity?: number;
+  bridgeY?: number;
+  /** Horizontal offset for left host flank + left bottom 9-bar rail (0 uncut, -415 split) */
+  leftShift?: number;
+  /** Horizontal offset for right host flank + right top 9-bar rail (0 uncut, +415 split) */
+  rightShift?: number;
+  /** True in s01/s02 hook: flanks remain completely closed quiet warm-gray full rungs flush against the piece! */
+  hookSeamless?: boolean;
+  /** Additional vertical offset for the cream host bridge (used in s02/s03 to glide it below frame) */
+  hostOffsetY?: number;
+  /** 0..1 visibility of the colored 9-bar coding (0 in s01 hook so mystery holds, 1 in s04+) */
+  targetColorMix?: number;
+  /** 0..1 soft gold hero ground behind the 9-letter landing site(s) (look note #3) */
+  heroGroundOpacity?: number;
+  /** 0..1 soft blur over both hook joins (s01) */
+  hookJoinBlurOpacity?: number;
+  /** 0..9.99 non-dimming highlight pulse wave along the 9-bar landing spot (s04) */
+  targetPulseIdx?: number;
+  /** 0..9.99 highlight progress along the 9-bar landing spot (s04 left->right) */
+  targetSweepIdx?: number;
+  /** 0..1 extra glow around single unbroken 9-bar bracket (s04) */
+  singleBracketOpacity?: number;
+  /** 0..1 enclosing gold tray/frame drawn around the single 9-bp landing spot (s04) */
+  singleSpotTray?: number;
+  /** Highlight exposed bare bottom 9 bars on left (s05) */
+  leftBareHighlight?: number;
+  /** Highlight exposed bare top 9 bars on right (s05) */
+  rightBareHighlight?: number;
+  /** 0..1 persistent amber empty-strand tray sweeping open above left bare 9 bars (s05) */
+  leftBareTray?: number;
+  /** 0..1 persistent amber empty-strand tray sweeping open below right bare 9 bars (s05) */
+  rightBareTray?: number;
+  /** 0..1 straight-down dotted line that shakes away (s05) */
+  noStraightCutLine?: number;
+  /** 0..1 cut gap opening on top rail left of bar 1 (s05) */
+  topCutOpen?: number;
+  /** 0..1 cut gap opening on bottom rail right of bar 9 (s05) */
+  botCutOpen?: number;
+  /** 0..1 persistent scissor-nick wedge markers at staggered cut sites (s05) */
+  topCutMark?: number;
+  botCutMark?: number;
+  /** 0..1 flash pulse at top cut (s05) */
+  topCutFlash?: number;
+  /** 0..1 flash pulse at bottom cut (s05) */
+  botCutFlash?: number;
+  /** 0..1 stepped diagonal staggered cut highlight (s05, s11) */
+  staggerLineOpacity?: number;
+  /** 0..1 horizontal draw progress of the stepped staggered-cut path (s05, s11) */
+  staggerLineDraw?: number;
+  /** Optional x-endpoints for staggered-cut path (defaults to uncut CENTER_T_LEFT/RIGHT) */
+  staggerLeftX?: number;
+  staggerRightX?: number;
+  /** 0..1 brief diagonal corner seam seal flashes (s06 / s11) */
+  joinSeamFlash?: number;
+
+  // Gap filling state (s06, s07_hold, s08, s08b, s09, s10, s11)
+  splitMode?: boolean;
+  leftFilledCount?: number;
+  rightFilledCount?: number;
+  gapBracketOpacity?: number;
+  leftGapCavity?: number;
+  rightGapCavity?: number;
+  leftGapFocus?: number;
+  rightGapFocus?: number;
+  leftPlaceFlash?: number;
+  rightPlaceFlash?: number;
+  leftPlaceIdx?: number;
+  rightPlaceIdx?: number;
+  /** 0..1 vertical drop-in animation for the newest bar in s08 (look note #4) */
+  dropProgress?: number;
+  /** 0..1 "?" glyph inside each empty gap (s06/s07_hold) */
+  questionOpacity?: number;
+  /** -1 = hidden, 0..1 = gold focus rings on left/right 9-bar twins (s11) */
+  twinRingOpacity?: number;
+  /** 0..1 shimmer sweeping across filled top-left & bottom-right bars (s11) */
+  repairWave?: number;
+  /** 0..1 persistent gold repair-lane highlight sweeping L->R on top-left and R->L on bottom-right (s11) */
+  recapLeftRepair?: number;
+  recapRightRepair?: number;
+  /** 0..1 soft filled gold highlight backing behind both outer 9-bar twins (s11) */
+  twinFillGlow?: number;
+
+  // s08b peak glide-and-overlay: left 9 copy lifts, glides right, lays cleanly on right 9!
+  glideOpacity?: number;
+  glideProgress?: number; // 0..1 lift -> glide -> land
+  glideMatchGlow?: number;
+
+  // Jumping piece (slate blue with darker 4-bar end caps + shortening break mark)
+  pieceOpacity?: number;
+  pieceY?: number;
+  pieceWidth?: number;
+  /** Height of jumping piece rails (defaults to bandHalfGap) */
+  pieceHalfGap?: number;
+  /** Rail stroke for jumping piece */
+  pieceRailStroke?: number;
+  /** 0..1 shows darker end caps, break mark & inner bar detail (0 in s01 hook!) */
+  pieceDetailMix?: number;
+  /** 0..1 coral inward chevron ticks inside darker end caps */
+  chevronOpacity?: number;
+  /** 0..1 s03 signature move: lift, rotate 180 deg, settle above left cap */
+  flipProgress?: number;
+  /** 0..1 match tick flash when flipped cap aligns over left cap */
+  flipMatchFlash?: number;
+  /** 0..1 crisp outer join seam visible or fully hidden (0 in s01 sealed hook!) */
+  pieceSeamOpacity?: number;
+  /** Scale for the main bridge group (used in s10 to shift cleanly up) */
+  bridgeScale?: number;
+  /** 0..1 extra glow separating inner piece from outer repeats (s09) */
+  insideFocus?: number;
+
+  // Transposase painted arch (cut-transposase-body.png, 864x712)
+  // Look note #5: top arch BEHIND DNA, two feet IN FRONT of DNA ends!
+  transposaseOpacity?: number;
+  transposaseX?: number;
+  transposaseTop?: number; // exact top edge in world px (prevents any clipping!)
+  transposaseWidth?: number;
+  /** When true, keep the entire transposase behind the DNA (e.g., faint s03 backdrop) */
+  transposaseAllBehind?: boolean;
+
+  // Repair shuttles (cut-polymerase-shuttle.png, 750x590)
+  leftShuttleOpacity?: number;
+  leftShuttleX?: number;
+  leftShuttleY?: number;
+  rightShuttleOpacity?: number;
+  rightShuttleX?: number;
+  rightShuttleY?: number;
+
+  // Direct repeat gold arrows above outer 9-bar copies (s08..s11)
+  directArrowDraw?: number;
+  directArrowOpacity?: number;
+  tsdBraceOpacity?: number;
+
+  // s10 solo large bacterium (9), solo large maize (8), then side-by-side small (look note #6)
+  soloBactOpacity?: number;
+  soloBactSlide?: number; // 0..1
+  soloMaizeOpacity?: number;
+  soloMaizeSlide?: number; // 0..1
+  pairOpacity?: number;
+  bactPairEnter?: number;
+  maizePairEnter?: number;
+  diffLineOpacity?: number;
+  compSoften?: number;
+  /** 0..1 solid slate-blue jumping-piece copy peeling downward from upper piece (s10, look note #7) */
+  copyPieceProgress?: number;
+  /** s10 second host DNA lying below to receive the copied piece */
+  secondHostOpacity?: number;
+  secondHostOpen?: number;
+  secondHostY?: number;
+  copyPieceTargetY?: number;
+
+  /** Unified smooth bacterium + 9-bar DNA group (s10, s11) */
+  bactGroup?: {
+    opacity: number;
+    bridgeX: number;
+    bridgeY: number;
+    pitch: number;
+    barW: number;
+    halfGap: number;
+    railStroke: number;
+    pieceW: number;
+    flankW: number;
+    imgLeft: number;
+    imgY: number;
+    imgW: number;
+    showCounted: boolean;
+  };
+  /** Unified maize kernel + 8-bar DNA group (s10, s11) */
+  maizeGroup?: {
+    opacity: number;
+    bridgeX: number;
+    bridgeY: number;
+    pitch: number;
+    barW: number;
+    halfGap: number;
+    railStroke: number;
+    pieceW: number;
+    flankW: number;
+    imgLeft: number;
+    imgY: number;
+    imgW: number;
+    showCounted: boolean;
+  };
+  pairBracketOpacity?: number;
+
+  // Counter DOM tagging switches (exact count assertion!)
+  countExampleBars?: boolean;
+  countGapBars?: boolean;
+  countBactBars?: boolean;
+  countMaizeBars?: boolean;
+}
+
+/** Draw one half-rung (base-pair letter block with peg/socket puzzle silhouette). */
+const HalfRung: React.FC<{
+  x: number;
+  y0: number; // seam y (centerline)
+  base: Base | null; // null = quiet warm-gray host bar
+  isTop: boolean;
+  width: number;
+  halfLen: number;
+  opacity?: number;
+  highlight?: number;
+  yOffset?: number;
+}> = ({
+  x,
+  y0,
+  base,
+  isTop,
+  width,
+  halfLen,
+  opacity = 1,
+  highlight = 0,
+  yOffset = 0,
+}) => {
+  const hw = width / 2;
+  const dir = isTop ? -1 : 1;
+  const seam = y0 + yOffset;
+  const railEdge = seam + dir * halfLen;
+
+  if (!base) {
+    const fill = isTop ? PALETTE.hostRungTop : PALETTE.hostRungBot;
+    const topY = Math.min(seam, railEdge);
+    return (
+      <g opacity={opacity}>
+        <rect
+          x={x - hw}
+          y={topY}
+          width={width}
+          height={halfLen}
+          fill={fill}
+          stroke="rgba(86, 78, 66, 0.34)"
+          strokeWidth={1}
+        />
+        <rect
+          x={x - hw + 2.5}
+          y={topY + 1}
+          width={Math.max(2, width * 0.24)}
+          height={Math.max(2, halfLen - 2)}
+          fill="rgba(255, 250, 240, 0.22)"
+        />
+      </g>
+    );
+  }
+
+  const col = BASE_COLORS[base];
+  const tipSign = isTop ? 1 : -1;
+  const pegDepth = Math.max(4.5, Math.min(12, width * 0.25));
+  const isPeg = base === "A" || base === "G";
+  const isRound = base === "A" || base === "T";
+
+  let d = "";
+  if (isRound) {
+    const r = Math.min(hw - 2, width * 0.32);
+    const bulge = isPeg ? tipSign * pegDepth : tipSign * -pegDepth;
+    d = [
+      `M ${x - hw} ${railEdge}`,
+      `L ${x + hw} ${railEdge}`,
+      `L ${x + hw} ${seam}`,
+      `L ${x + r} ${seam}`,
+      `Q ${x} ${seam + bulge * 1.4} ${x - r} ${seam}`,
+      `L ${x - hw} ${seam}`,
+      `Z`,
+    ].join(" ");
+  } else {
+    const bulge = isPeg ? tipSign * (pegDepth + 1.5) : tipSign * -(pegDepth + 1.5);
+    d = [
+      `M ${x - hw} ${railEdge}`,
+      `L ${x + hw} ${railEdge}`,
+      `L ${x + hw} ${seam}`,
+      `L ${x + hw - 2.5} ${seam}`,
+      `L ${x} ${seam + bulge}`,
+      `L ${x - hw + 2.5} ${seam}`,
+      `L ${x - hw} ${seam}`,
+      `Z`,
+    ].join(" ");
+  }
+
+  const topY = Math.min(seam, railEdge);
+  return (
+    <g opacity={opacity}>
+      <path d={d} fill={col.fill} stroke="#1B2836" strokeWidth={1.6} strokeLinejoin="round" />
+      <rect
+        x={x - hw + 3.5}
+        y={topY + 3}
+        width={Math.max(2.5, width * 0.22)}
+        height={Math.max(4, halfLen - 10)}
+        rx={1.5}
+        fill={col.highlight}
+        opacity={0.48}
+      />
+      {highlight > 0.01 ? (
+        <path d={d} fill="#FFF8DD" opacity={clamp(highlight * 0.65)} pointerEvents="none" />
+      ) : null}
+    </g>
+  );
+};
+
+/** One painted rope-bridge horizontal rail segment with warm shadow, cream body, and crisp top highlight. */
+const RailSegment: React.FC<{
+  x1: number;
+  x2: number;
+  y: number;
+  strokeWidth: number;
+  isPiece?: boolean;
+  opacity?: number;
+}> = ({ x1, x2, y, strokeWidth, isPiece = false, opacity = 1 }) => {
+  if (x2 <= x1) return null;
+  const h = strokeWidth;
+  const main = isPiece ? PALETTE.pieceRail : PALETTE.hostRail;
+  const dark = isPiece ? PALETTE.pieceRailDark : PALETTE.hostRailDark;
+  const spec = isPiece ? "#CBE2F8" : PALETTE.hostRailSpec;
+  return (
+    <g opacity={opacity}>
+      <line x1={x1} y1={y + 2} x2={x2} y2={y + 2} stroke={dark} strokeWidth={h + 3.5} strokeLinecap="butt" />
+      <line x1={x1} y1={y} x2={x2} y2={y} stroke={main} strokeWidth={h} strokeLinecap="butt" />
+      <line
+        x1={x1}
+        y1={y - h * 0.24}
+        x2={x2}
+        y2={y - h * 0.24}
+        stroke={spec}
+        strokeWidth={Math.max(2.2, h * 0.22)}
+        opacity={0.85}
+      />
+    </g>
+  );
+};
+
+/** Crisp coral inward-facing chevron tick pointing left (dir=-1) or right (dir=1). */
+const InwardChevron: React.FC<{
+  x: number;
+  y: number;
+  dir: 1 | -1;
+  size?: number;
+  opacity?: number;
+}> = ({ x, y, dir, size = 22, opacity = 1 }) => (
+  <g opacity={opacity}>
+    <path
+      d={`M ${x - dir * size * 0.6} ${y - size} L ${x + dir * size * 0.55} ${y} L ${x - dir * size * 0.6} ${y + size}`}
+      fill="none"
+      stroke="#FFF4ED"
+      strokeWidth={11}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      opacity={0.75}
+    />
+    <path
+      d={`M ${x - dir * size * 0.6} ${y - size} L ${x + dir * size * 0.55} ${y} L ${x - dir * size * 0.6} ${y + size}`}
+      fill="none"
+      stroke={PALETTE.coral}
+      strokeWidth={6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </g>
+);
+
+/** Crisp DNA shortening break mark (// diagonal cutout) in the center of the blue transposon body. */
+const PieceBreakMark: React.FC<{
+  cx: number;
+  cy: number;
+  height: number;
+  gapWidth?: number;
+  slant?: number;
+  opacity?: number;
+}> = ({ cx, cy, height, gapWidth = 18, slant = 16, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const hh = height / 2 + 12;
+  const hw = gapWidth / 2;
+  return (
+    <g opacity={opacity}>
+      {/* Clean sky-tinted angled break channel cutting cleanly through body and rails */}
+      <polygon
+        points={`${cx - hw + slant},${cy - hh} ${cx + hw + slant},${cy - hh} ${cx + hw - slant},${cy + hh} ${cx - hw - slant},${cy + hh}`}
+        fill="rgba(205, 214, 218, 0.92)"
+      />
+      <line
+        x1={cx - hw + slant}
+        y1={cy - hh}
+        x2={cx - hw - slant}
+        y2={cy + hh}
+        stroke={PALETTE.pieceCapEdge}
+        strokeWidth={4}
+        strokeLinecap="round"
+      />
+      <line
+        x1={cx + hw + slant}
+        y1={cy - hh}
+        x2={cx + hw - slant}
+        y2={cy + hh}
+        stroke={PALETTE.pieceCapEdge}
+        strokeWidth={4}
+        strokeLinecap="round"
+      />
+    </g>
+  );
+};
+
+/** Luminous gold horizontal same-direction arrow above one outer repeat. */
+const DirectArrow: React.FC<{
+  x1: number;
+  x2: number;
+  y: number;
+  draw?: number;
+  opacity?: number;
+  strokeWidth?: number;
+}> = ({ x1, x2, y, draw = 1, opacity = 1, strokeWidth = 9 }) => {
+  const c = clamp(draw);
+  if (c <= 0.01 || opacity <= 0.01) return null;
+  const endX = lerp(x1, x2, c);
+  const head = Math.min(26, (endX - x1) * 0.45);
+  return (
+    <g opacity={opacity}>
+      <line
+        x1={x1 + 6}
+        y1={y}
+        x2={Math.max(x1 + 6, endX - head * 0.6)}
+        y2={y}
+        stroke="#5A3908"
+        strokeWidth={strokeWidth + 5}
+        strokeLinecap="round"
+      />
+      <line
+        x1={x1 + 6}
+        y1={y}
+        x2={Math.max(x1 + 6, endX - head * 0.6)}
+        y2={y}
+        stroke={PALETTE.gold}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      {c > 0.25 ? (
+        <polygon
+          points={`${endX - head},${y - head * 0.62} ${endX + 4},${y} ${endX - head},${y + head * 0.62}`}
+          fill={PALETTE.goldBright}
+          stroke="#5A3908"
+          strokeWidth={2.5}
+          strokeLinejoin="round"
+        />
+      ) : null}
+    </g>
+  );
+};
+
+/** Soft gold hero ground panel placed behind the 9-letter (or 8-letter) landing site(s).
+ *  Single consolidated outline (focus intensifies stroke instead of drawing a second box!). */
+const HeroGoldGround: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity: number;
+  rx?: number;
+  strokeWidth?: number;
+  strong?: boolean;
+  focus?: number;
+}> = ({ x, y, w, h, opacity, rx = 18, strokeWidth = 3, strong = false, focus = 0 }) => {
+  if (opacity <= 0.01) return null;
+  const f = clamp(focus);
+  const sw = lerp(strokeWidth, 5.5, f);
+  const stroke = f > 0.15 || strong ? "#B67308" : PALETTE.heroGroundStroke;
+  const fill =
+    strong
+      ? "rgba(250, 206, 98, 0.42)"
+      : f > 0.1
+        ? `rgba(250, 206, 98, ${lerp(0.34, 0.44, f)})`
+        : PALETTE.heroGroundFill;
+  return (
+    <g opacity={opacity}>
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={rx}
+        fill={fill}
+        stroke={stroke}
+        strokeWidth={sw}
+        filter={f > 0.35 ? "url(#softGlow)" : undefined}
+      />
+      <rect
+        x={x + 4}
+        y={y + 4}
+        width={Math.max(0, w - 8)}
+        height={Math.max(0, h * 0.24)}
+        rx={Math.max(4, rx - 4)}
+        fill="rgba(255, 246, 210, 0.28)"
+      />
+    </g>
+  );
+};
+
+/** 4-bar end-cap block (used inside the jumping piece AND lifted/flipped in s03). */
+const EndCapBlock: React.FC<{
+  xLeft: number;
+  cy: number;
+  topSeq: string;
+  botSeq: string;
+  pitch: number;
+  barW: number;
+  halfLen: number;
+  railStroke: number;
+  highlight?: number;
+  frameColor?: string;
+  frameOpacity?: number;
+}> = ({
+  xLeft,
+  cy,
+  topSeq,
+  botSeq,
+  pitch,
+  barW,
+  halfLen,
+  railStroke,
+  highlight = 0,
+  frameColor = PALETTE.gold,
+  frameOpacity = 0,
+}) => {
+  const totalW = topSeq.length * pitch;
+  const boxH = halfLen * 2 + railStroke + 10;
+  return (
+    <g>
+      <rect
+        x={xLeft - 8}
+        y={cy - boxH / 2}
+        width={totalW + 16}
+        height={boxH}
+        rx={12}
+        fill={PALETTE.pieceCap}
+        stroke={frameOpacity > 0.05 ? frameColor : PALETTE.pieceCapEdge}
+        strokeWidth={frameOpacity > 0.05 ? 4.5 : 2.5}
+      />
+      <rect
+        x={xLeft - 4}
+        y={cy - boxH / 2 + 4}
+        width={totalW + 8}
+        height={boxH * 0.22}
+        rx={8}
+        fill={PALETTE.pieceCapHighlight}
+        opacity={0.32}
+      />
+      {[...topSeq].map((b, i) => {
+        const bx = xLeft + i * pitch + pitch / 2;
+        return (
+          <g key={i}>
+            <HalfRung
+              x={bx}
+              y0={cy}
+              base={b as Base}
+              isTop
+              width={barW}
+              halfLen={halfLen}
+              highlight={highlight}
+            />
+            <HalfRung
+              x={bx}
+              y0={cy}
+              base={botSeq[i] as Base}
+              isTop={false}
+              width={barW}
+              halfLen={halfLen}
+              highlight={highlight}
+            />
+          </g>
+        );
+      })}
+      <line
+        x1={xLeft - 6}
+        y1={cy - halfLen - railStroke / 2 + 2}
+        x2={xLeft + totalW + 6}
+        y2={cy - halfLen - railStroke / 2 + 2}
+        stroke={PALETTE.pieceRail}
+        strokeWidth={Math.max(8, railStroke * 0.56)}
+        strokeLinecap="round"
+      />
+      <line
+        x1={xLeft - 6}
+        y1={cy + halfLen + railStroke / 2 - 2}
+        x2={xLeft + totalW + 6}
+        y2={cy + halfLen + railStroke / 2 - 2}
+        stroke={PALETTE.pieceRail}
+        strokeWidth={Math.max(8, railStroke * 0.56)}
+        strokeLinecap="round"
+      />
+    </g>
+  );
+};
+
+/** Comparison bridge for s10 (both solo LARGE 42px-pitch mode AND side-by-side small mode!). */
+const MiniBridge: React.FC<{
+  xStart: number;
+  y: number;
+  topSeq: string;
+  botSeq: string;
+  pitch: number;
+  barW: number;
+  halfGap: number;
+  railStroke: number;
+  pieceW: number;
+  flankW: number;
+  countedName?: string;
+  showCounted: boolean;
+}> = ({
+  xStart,
+  y,
+  topSeq,
+  botSeq,
+  pitch,
+  barW,
+  halfGap,
+  railStroke,
+  pieceW,
+  flankW,
+  countedName,
+  showCounted,
+}) => {
+  const n = topSeq.length;
+  const halfLen = halfGap - railStroke / 2;
+  const repW = n * pitch;
+
+  const leftRepX = xStart + flankW;
+  const pieceX = leftRepX + repW;
+  const rightRepX = pieceX + pieceW;
+  const xEnd = rightRepX + repW + flankW;
+  const boxH = (halfGap + railStroke / 2 + 5) * 2;
+  const arrowStroke = pitch >= 36 ? 8 : 5;
+  const arrowOffset = halfGap + railStroke / 2 + (pitch >= 36 ? 30 : 20);
+  const capW = Math.min(34, pieceW * 0.24);
+
+  return (
+    <g>
+      {/* Hero soft gold ground behind BOTH outer repeats */}
+      <HeroGoldGround
+        x={leftRepX - 6}
+        y={y - halfGap - railStroke / 2 - 12}
+        w={repW + 12}
+        h={(halfGap + railStroke / 2 + 12) * 2}
+        opacity={0.95}
+        rx={12}
+        strokeWidth={2.5}
+      />
+      <HeroGoldGround
+        x={rightRepX - 6}
+        y={y - halfGap - railStroke / 2 - 12}
+        w={repW + 12}
+        h={(halfGap + railStroke / 2 + 12) * 2}
+        opacity={0.95}
+        rx={12}
+        strokeWidth={2.5}
+      />
+      {/* Left flank */}
+      <RailSegment x1={xStart} x2={leftRepX} y={y - halfGap} strokeWidth={railStroke} />
+      <RailSegment x1={xStart} x2={leftRepX} y={y + halfGap} strokeWidth={railStroke} />
+      {/* Left repeat (counted!) */}
+      <RailSegment x1={leftRepX} x2={pieceX} y={y - halfGap} strokeWidth={railStroke} />
+      <RailSegment x1={leftRepX} x2={pieceX} y={y + halfGap} strokeWidth={railStroke} />
+      {[...topSeq].map((b, i) => {
+        const bx = leftRepX + i * pitch + pitch / 2;
+        return (
+          <g key={`l-${i}`} data-counted={showCounted && countedName ? countedName : undefined}>
+            <HalfRung x={bx} y0={y} base={b as Base} isTop width={barW} halfLen={halfLen} />
+            <HalfRung x={bx} y0={y} base={botSeq[i] as Base} isTop={false} width={barW} halfLen={halfLen} />
+          </g>
+        );
+      })}
+      {/* Jumping piece with darker end caps & shortening break mark */}
+      <rect
+        x={pieceX}
+        y={y - boxH / 2}
+        width={pieceW}
+        height={boxH}
+        rx={10}
+        fill={PALETTE.pieceBody}
+        stroke={PALETTE.pieceCapEdge}
+        strokeWidth={2.5}
+      />
+      <rect x={pieceX + 3} y={y - boxH / 2 + 3} width={capW} height={boxH - 6} rx={6} fill={PALETTE.pieceCap} />
+      <rect
+        x={pieceX + pieceW - 3 - capW}
+        y={y - boxH / 2 + 3}
+        width={capW}
+        height={boxH - 6}
+        rx={6}
+        fill={PALETTE.pieceCap}
+      />
+      <RailSegment x1={pieceX} x2={pieceX + pieceW} y={y - halfGap} strokeWidth={railStroke * 0.85} isPiece />
+      <RailSegment x1={pieceX} x2={pieceX + pieceW} y={y + halfGap} strokeWidth={railStroke * 0.85} isPiece />
+      <PieceBreakMark cx={pieceX + pieceW / 2} cy={y} height={boxH} gapWidth={pitch >= 36 ? 14 : 10} slant={pitch >= 36 ? 12 : 8} />
+      {/* Right repeat */}
+      <RailSegment x1={rightRepX} x2={rightRepX + repW} y={y - halfGap} strokeWidth={railStroke} />
+      <RailSegment x1={rightRepX} x2={rightRepX + repW} y={y + halfGap} strokeWidth={railStroke} />
+      {[...topSeq].map((b, i) => {
+        const bx = rightRepX + i * pitch + pitch / 2;
+        return (
+          <g key={`r-${i}`}>
+            <HalfRung x={bx} y0={y} base={b as Base} isTop width={barW} halfLen={halfLen} />
+            <HalfRung x={bx} y0={y} base={botSeq[i] as Base} isTop={false} width={barW} halfLen={halfLen} />
+          </g>
+        );
+      })}
+      {/* Right flank */}
+      <RailSegment x1={rightRepX + repW} x2={xEnd} y={y - halfGap} strokeWidth={railStroke} />
+      <RailSegment x1={rightRepX + repW} x2={xEnd} y={y + halfGap} strokeWidth={railStroke} />
+      {/* Direct arrows above both copies */}
+      <DirectArrow x1={leftRepX + 4} x2={pieceX - 4} y={y - arrowOffset} strokeWidth={arrowStroke} />
+      <DirectArrow x1={rightRepX + 4} x2={rightRepX + repW - 4} y={y - arrowOffset} strokeWidth={arrowStroke} />
+    </g>
+  );
+};
+
+export const BridgeWorld: React.FC<WorldProps> = (p) => {
+  const {
+    lightingMode = "focus",
+    reverseSweep = -1,
+    camScale = 1,
+    camX = 0,
+    camY = 0,
+    bandHalfGap = GEO.BOTH_HALF_GAP,
+    railStroke = GEO.BOTH_RAIL_STROKE,
+    bridgeOpacity = 1,
+    bridgeY = 520,
+    leftShift = 0,
+    rightShift = 0,
+    hookSeamless = false,
+    hostOffsetY = 0,
+    targetColorMix = 1,
+    heroGroundOpacity = 0,
+    hookJoinBlurOpacity = 0,
+    targetPulseIdx = -1,
+    targetSweepIdx = 10,
+    singleBracketOpacity = 0,
+    singleSpotTray = 0,
+    leftBareHighlight = 0,
+    rightBareHighlight = 0,
+    leftBareTray = 0,
+    rightBareTray = 0,
+    noStraightCutLine = 0,
+    topCutOpen = 0,
+    botCutOpen = 0,
+    topCutMark = 0,
+    botCutMark = 0,
+    topCutFlash = 0,
+    botCutFlash = 0,
+    staggerLineOpacity = 0,
+    staggerLineDraw = 1,
+    staggerLeftX = GEO.CENTER_T_LEFT,
+    staggerRightX = GEO.CENTER_T_RIGHT,
+    joinSeamFlash = 0,
+    splitMode = false,
+    leftFilledCount = 0,
+    rightFilledCount = 0,
+    gapBracketOpacity = 0,
+    leftGapCavity = 0,
+    rightGapCavity = 0,
+    leftGapFocus = 0,
+    rightGapFocus = 0,
+    leftPlaceFlash = 0,
+    rightPlaceFlash = 0,
+    leftPlaceIdx = -1,
+    rightPlaceIdx = -1,
+    dropProgress = 1,
+    questionOpacity = 0,
+    twinRingOpacity = 0,
+    repairWave = -1,
+    recapLeftRepair = 0,
+    recapRightRepair = 0,
+    twinFillGlow = 0,
+    glideOpacity = 0,
+    glideProgress = 0,
+    glideMatchGlow = 0,
+    pieceOpacity = 0,
+    pieceY = 520,
+    pieceWidth = GEO.PIECE_W,
+    pieceHalfGap = bandHalfGap,
+    pieceRailStroke = railStroke,
+    pieceDetailMix = 1,
+    chevronOpacity = 0,
+    flipProgress = 0,
+    flipMatchFlash = 0,
+    pieceSeamOpacity = 1,
+    bridgeScale = 1,
+    insideFocus = 0,
+    transposaseOpacity = 0,
+    transposaseX = 960,
+    transposaseTop = 80,
+    transposaseWidth = 720,
+    transposaseAllBehind = false,
+    leftShuttleOpacity = 0,
+    leftShuttleX = 320,
+    leftShuttleY = 454,
+    rightShuttleOpacity = 0,
+    rightShuttleX = 1600,
+    rightShuttleY = 586,
+    directArrowDraw = 0,
+    directArrowOpacity = 0,
+    tsdBraceOpacity = 0,
+    soloBactOpacity = 0,
+    soloBactSlide = 1,
+    soloMaizeOpacity = 0,
+    soloMaizeSlide = 1,
+    pairOpacity = 0,
+    bactPairEnter = 1,
+    maizePairEnter = 1,
+    diffLineOpacity = 0,
+    compSoften = 0,
+    copyPieceProgress = -1,
+    secondHostOpacity = 0,
+    secondHostOpen = 0,
+    secondHostY = 486,
+    copyPieceTargetY = 486,
+    bactGroup,
+    maizeGroup,
+    pairBracketOpacity = 0,
+    countExampleBars = false,
+    countGapBars = false,
+    countBactBars = false,
+    countMaizeBars = false,
+  } = p;
+
+  const rungHalfLen = bandHalfGap - railStroke / 2;
+  const bandOuterHalf = bandHalfGap + railStroke / 2;
+  const topY = bridgeY - bandHalfGap;
+  const botY = bridgeY + bandHalfGap;
+
+  // Mood tint over bright cream-lightened mid blue-gray watercolor background (look note #2)
+  const moodOverlay = (() => {
+    switch (lightingMode) {
+      case "hook":
+        return "radial-gradient(ellipse 74% 50% at 50% 50%, rgba(255, 250, 238, 0.36) 0%, rgba(226, 232, 236, 0.12) 56%, rgba(44, 62, 82, 0.20) 100%)";
+      case "reverse":
+        return "radial-gradient(ellipse 74% 50% at 50% 50%, rgba(242, 250, 255, 0.40) 0%, rgba(212, 228, 240, 0.14) 56%, rgba(38, 60, 84, 0.22) 100%)";
+      case "warm":
+        return "radial-gradient(ellipse 78% 54% at 50% 48%, rgba(255, 245, 214, 0.48) 0%, rgba(248, 232, 198, 0.18) 58%, rgba(62, 54, 44, 0.16) 100%)";
+      case "dusk":
+        return "radial-gradient(ellipse 78% 54% at 50% 52%, rgba(255, 242, 222, 0.44) 0%, rgba(236, 218, 206, 0.16) 58%, rgba(64, 52, 58, 0.20) 100%)";
+      case "focus":
+      default:
+        return "radial-gradient(ellipse 74% 52% at 50% 50%, rgba(255, 252, 242, 0.44) 0%, rgba(238, 238, 232, 0.14) 56%, rgba(46, 62, 80, 0.18) 100%)";
+    }
+  })();
+
+  // Quiet warm-gray host flank rungs extending far beyond viewport edges
+  const leftFlankRungs: number[] = [];
+  for (let x = GEO.CENTER_T_LEFT - GEO.BAR_PITCH / 2; x > -680; x -= GEO.BAR_PITCH) {
+    leftFlankRungs.push(x);
+  }
+  const rightFlankRungs: number[] = [];
+  for (let x = GEO.CENTER_T_RIGHT + GEO.BAR_PITCH / 2; x < 2600; x += GEO.BAR_PITCH) {
+    rightFlankRungs.push(x);
+  }
+
+  // Piece derived positions
+  const pieceLeft = GEO.CX - pieceWidth / 2;
+  const pieceRight = GEO.CX + pieceWidth / 2;
+  const pieceBoxH = (pieceHalfGap + pieceRailStroke / 2 + 6) * 2;
+  const wideMix = clamp((pieceWidth - GEO.PIECE_W) / (960 - GEO.PIECE_W));
+  const capPitch = lerp(28, 56, wideMix);
+  const capBarW = lerp(22, 44, wideMix);
+  const capPadX = lerp(10, 26, wideMix);
+  const capTotalW = GEO.CAP_N * capPitch;
+  const capHalfLen = pieceHalfGap - pieceRailStroke / 2 - 2;
+  const leftCapX = pieceLeft + capPadX;
+  const rightCapX = pieceRight - capPadX - capTotalW;
+
+  // s03 180-degree flip: 12f lift, 30f exact slow half turn about its middle, 24f glide left, 14f settle (NO double-easing!)
+  const fp = clamp(flipProgress);
+  const rightCapCx = rightCapX + capTotalW / 2;
+  const leftCapCx = leftCapX + capTotalW / 2;
+  let flipX = rightCapCx;
+  let flipY = pieceY;
+  let flipRot = 0;
+  let flipOp = 0;
+  if (fp > 0.005) {
+    flipOp = clamp(fp / 0.08);
+    const liftY = pieceY - pieceBoxH - 60;
+    const settleY = pieceY - pieceBoxH - 18;
+    const easeIO = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+    const easeO = (t: number) => 1 - Math.pow(1 - t, 3);
+    if (fp < 0.15) {
+      // Phase 1 (12f / 80f): lift straight up off the right end
+      flipY = lerp(pieceY, liftY, easeO(fp / 0.15));
+    } else if (fp < 0.525) {
+      // Phase 2 (30f / 80f EXACTLY): slow, plain 180-deg half turn about its exact middle
+      const t = (fp - 0.15) / 0.375;
+      flipX = rightCapCx;
+      flipY = liftY;
+      flipRot = lerp(0, 180, easeIO(t));
+    } else if (fp < 0.825) {
+      // Phase 3 (24f / 80f): glide smoothly leftward at 180 deg to above the left end
+      const t = (fp - 0.525) / 0.3;
+      flipX = lerp(rightCapCx, leftCapCx, easeIO(t));
+      flipY = liftY - Math.sin(Math.PI * t) * 18;
+      flipRot = 180;
+    } else {
+      // Phase 4 (14f / 80f): settle squarely onto the left end
+      const t = (fp - 0.825) / 0.175;
+      flipX = leftCapCx;
+      flipY = lerp(liftY, settleY, easeO(t));
+      flipRot = 180;
+    }
+  }
+
+  // Transposase PNG height (864 x 712 native)
+  const tHeight = transposaseWidth * (712 / 864);
+  const transposaseLeft = transposaseX - transposaseWidth / 2;
+
+  // Shuttle PNG size (750 x 590 native, catalytic notch right-side ~ x=72%, y=52%)
+  const sW = 186;
+  const sH = sW * (590 / 750);
+
+  // s08b peak glide math (left 9 replica rises -> glides right 830 px -> lands on right 9!)
+  const gp = clamp(glideProgress);
+  let glideDx = 0;
+  let glideDy = 0;
+  if (gp > 0) {
+    if (gp < 0.24) {
+      const t = gp / 0.24;
+      const e = 1 - Math.pow(1 - t, 3);
+      glideDy = lerp(0, -168, e);
+    } else if (gp < 0.78) {
+      const t = (gp - 0.24) / 0.54;
+      const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      glideDx = lerp(0, GEO.GLIDE_DX, e);
+      glideDy = -168 - Math.sin(Math.PI * t) * 18;
+    } else {
+      const t = (gp - 0.78) / 0.22;
+      const e = 1 - Math.pow(1 - t, 3);
+      glideDx = GEO.GLIDE_DX;
+      glideDy = lerp(-168, 0, e);
+    }
+  }
+
+  // Camera transform applied only to world layer (never to text!)
+  const worldTransform = `translate(${960 + camX}px, ${540 + camY}px) scale(${camScale}) translate(-960px, -540px)`;
+  const bridgeGroupTransform = `translate(960, ${bridgeY}) scale(${bridgeScale}) translate(-960, ${-bridgeY})`;
+
+  // Gap opening offset in s05
+  const cutGapL = topCutOpen * 32;
+  const cutGapR = botCutOpen * 32;
+
+  // Vertical drop-in offset for the newest bar in s08
+  const dropEase = 1 - Math.pow(1 - clamp(dropProgress), 3);
+
+  // When translucent (< 0.99), draw ONE single image (no overlapping 48%/49% clip split!) to avoid any horizontal stripe seam.
+  const transposaseSplit = transposaseOpacity >= 0.99 && !transposaseAllBehind;
+  const transposaseImgStyle = (clipPath?: string, withShadow = true): React.CSSProperties => ({
+    position: "absolute",
+    left: transposaseLeft,
+    top: transposaseTop,
+    width: transposaseWidth,
+    height: tHeight,
+    opacity: transposaseOpacity,
+    clipPath,
+    filter: withShadow ? "drop-shadow(0 16px 24px rgba(24, 36, 52, 0.24))" : undefined,
+    pointerEvents: "none",
+  });
+
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      {/* Layer 1: Lightened watercolor background plate (bg-nucleus.jpg + 22% cream + wide soft oval light) */}
+      <div data-background="true" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+        <Img
+          src={p.bgSrc}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            filter:
+              lightingMode === "reverse"
+                ? "brightness(1.03) saturate(0.95) hue-rotate(-8deg)"
+                : lightingMode === "dusk"
+                  ? "brightness(1.01) saturate(0.96) sepia(0.10)"
+                  : "brightness(1.04) saturate(0.94)",
+          }}
+        />
+        {/* Exact 22% cream lightening layer (look note #2) */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: "rgba(248, 243, 230, 0.22)",
+          }}
+        />
+        {/* Wide soft oval of light around the action */}
+        <div style={{ position: "absolute", inset: 0, background: moodOverlay }} />
+        {/* Cool right->left light sweep for time reversal (s02) */}
+        {reverseSweep >= 0 && reverseSweep <= 1 ? (
+          <div
+            style={{
+              position: "absolute",
+              top: 0,
+              bottom: 0,
+              left: `${lerp(115, -35, reverseSweep)}%`,
+              width: "34%",
+              background:
+                "linear-gradient(90deg, rgba(210,235,252,0) 0%, rgba(235,246,255,0.52) 50%, rgba(210,235,252,0) 100%)",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Camera-transformed world layer (zero text inside this!) */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: worldTransform,
+          transformOrigin: "0 0",
+        }}
+      >
+        {/* Layer 2: Transposase BACK arch (full image when transposaseAllBehind; split half when solid!) */}
+        {transposaseOpacity > 0.01 && (transposaseAllBehind || transposaseSplit) ? (
+          <Img
+            src={p.transposaseSrc}
+            style={transposaseImgStyle(
+              transposaseAllBehind ? undefined : "inset(0 0 49% 0)",
+              transposaseAllBehind
+            )}
+          />
+        ) : null}
+
+        {/* Layer 3: SVG DNA rope bridge, hero gold ground, jumping piece, overlays, s10 comparisons */}
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          <defs>
+            <linearGradient id="pieceBodyGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={PALETTE.pieceBodyLight} />
+              <stop offset="28%" stopColor={PALETTE.pieceBody} />
+              <stop offset="100%" stopColor={PALETTE.pieceBodyDark} />
+            </linearGradient>
+            <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="8" result="b" />
+              <feMerge>
+                <feMergeNode in="b" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            <filter id="glideShadow" x="-20%" y="-25%" width="140%" height="170%">
+              <feDropShadow dx="0" dy="18" stdDeviation="12" floodColor="#233244" floodOpacity="0.34" />
+            </filter>
+          </defs>
+
+          <g transform={bridgeGroupTransform}>
+            {/* -------- Host rope bridge halves -------- */}
+            {bridgeOpacity > 0.01 ? (
+              <g opacity={bridgeOpacity} transform={`translate(0, ${hostOffsetY})`}>
+                {/* LEFT HALF: left host flank + bottom 9-bar rail */}
+                <g transform={`translate(${leftShift}, 0)`}>
+                  {/* Soft gold hero ground for left 9 letters — SINGLE consolidated outline */}
+                  {heroGroundOpacity > 0.01 && !hookSeamless ? (
+                    <HeroGoldGround
+                      x={GEO.CENTER_T_LEFT - 10}
+                      y={bridgeY - bandOuterHalf - 16}
+                      w={GEO.TARGET_W + 20}
+                      h={(bandOuterHalf + 16) * 2}
+                      opacity={heroGroundOpacity}
+                      strong={twinFillGlow > 0.1}
+                      focus={Math.max(leftGapFocus, twinRingOpacity)}
+                    />
+                  ) : null}
+
+                  {/* Left host flank rungs */}
+                  {leftFlankRungs.map((x) => (
+                    <g key={`lf-${x}`}>
+                      <HalfRung x={x} y0={bridgeY} base={null} isTop width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                      <HalfRung x={x} y0={bridgeY} base={null} isTop={false} width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                    </g>
+                  ))}
+                  {/* Left host flank rails */}
+                  <RailSegment x1={-720} x2={GEO.CENTER_T_LEFT - cutGapL} y={topY} strokeWidth={railStroke} />
+                  <RailSegment
+                    x1={-720}
+                    x2={splitMode ? GEO.CENTER_T_RIGHT : GEO.CENTER_T_LEFT + 1}
+                    y={botY}
+                    strokeWidth={railStroke}
+                  />
+
+                  {/* Bottom 9-bar rail carried by LEFT half (splitMode) */}
+                  {splitMode
+                    ? [...TARGET_BOT].map((b, i) => {
+                        const x = GEO.CENTER_T_LEFT + i * GEO.BAR_PITCH + GEO.BAR_PITCH / 2;
+                        const hl =
+                          leftBareHighlight > 0.01
+                            ? clamp(1 - Math.abs(leftBareHighlight * 9 - i) * 0.45) * 0.85
+                            : 0;
+                        return (
+                          <g key={`lb-${i}`}>
+                            <HalfRung
+                              x={x}
+                              y0={bridgeY}
+                              base={b as Base}
+                              isTop={false}
+                              width={GEO.BAR_WIDTH}
+                              halfLen={rungHalfLen}
+                              highlight={hl}
+                            />
+                          </g>
+                        );
+                      })
+                    : null}
+
+                  {/* TOP-LEFT GAP: unfilled slots or filled top bars (s06..s11) */}
+                  {splitMode ? (
+                    <>
+                      {/* Warm amber shaded cavity lane for unfilled portion of top-left gap */}
+                      {leftGapCavity > 0.01 && leftFilledCount < 9 ? (
+                        <g opacity={leftGapCavity}>
+                          {(() => {
+                            const startX = GEO.CENTER_T_LEFT + leftFilledCount * GEO.BAR_PITCH;
+                            const remW = Math.max(0, (9 - leftFilledCount) * GEO.BAR_PITCH);
+                            const drawW = remW * clamp(leftGapCavity);
+                            return (
+                              <rect
+                                x={startX + 1}
+                                y={topY - railStroke / 2 - 2}
+                                width={Math.max(0, drawW - 2)}
+                                height={rungHalfLen + railStroke + 4}
+                                rx={8}
+                                fill="rgba(255, 244, 210, 0.54)"
+                                stroke="none"
+                              />
+                            );
+                          })()}
+                        </g>
+                      ) : null}
+                      {/* s11 gold repair fill wash sweeping L->R (no second outline!) */}
+                      {recapLeftRepair > 0.01 ? (
+                        <rect
+                          x={GEO.CENTER_T_LEFT - 4}
+                          y={topY - railStroke / 2 - 4}
+                          width={(GEO.TARGET_W + 8) * clamp(recapLeftRepair)}
+                          height={rungHalfLen + railStroke + 6}
+                          rx={8}
+                          fill="rgba(255, 216, 110, 0.34)"
+                          opacity={clamp(recapLeftRepair * 1.4)}
+                        />
+                      ) : null}
+                      {/* Filled top rail segment advancing bar-by-bar L->R */}
+                      {leftFilledCount > 0 ? (
+                        <RailSegment
+                          x1={GEO.CENTER_T_LEFT}
+                          x2={
+                            leftFilledCount >= 9
+                              ? GEO.CENTER_T_RIGHT
+                              : GEO.CENTER_T_LEFT + leftFilledCount * GEO.BAR_PITCH
+                          }
+                          y={topY}
+                          strokeWidth={railStroke}
+                        />
+                      ) : null}
+                      {[...TARGET_TOP].map((b, i) => {
+                        const x = GEO.CENTER_T_LEFT + i * GEO.BAR_PITCH + GEO.BAR_PITCH / 2;
+                        const isFilled = i < leftFilledCount;
+                        const waveHl =
+                          repairWave >= 0 ? clamp(1 - Math.abs(repairWave * 10 - i) * 0.65) * 0.85 : 0;
+                        const isNewest = i === leftPlaceIdx;
+                        const placeHl = isNewest ? leftPlaceFlash : 0;
+                        const dropY = isNewest ? lerp(-40, 0, dropEase) : 0;
+                        const barOp = isNewest ? clamp(0.25 + dropEase * 0.75) : 1;
+                        if (isFilled) {
+                          return (
+                            <g key={`lt-${i}`} data-counted={countGapBars ? "leftGap" : undefined}>
+                              <HalfRung
+                                x={x}
+                                y0={bridgeY}
+                                base={b as Base}
+                                isTop
+                                width={GEO.BAR_WIDTH}
+                                halfLen={rungHalfLen}
+                                highlight={Math.max(placeHl, waveHl)}
+                                yOffset={dropY}
+                                opacity={barOp}
+                              />
+                            </g>
+                          );
+                        }
+                        return (
+                          <g key={`lt-rest-${i}`} data-counted={countGapBars ? "leftGap-rest" : undefined}>
+                            <rect
+                              x={x - GEO.BAR_WIDTH / 2}
+                              y={bridgeY - rungHalfLen}
+                              width={GEO.BAR_WIDTH}
+                              height={rungHalfLen - 3}
+                              rx={4}
+                              fill="rgba(255, 250, 232, 0.34)"
+                              stroke={PALETTE.amberBracket}
+                              strokeWidth={2}
+                              strokeDasharray="6 4"
+                            />
+                          </g>
+                        );
+                      })}
+                      {/* Amber bracket above top-left gap */}
+                      {gapBracketOpacity > 0.01 ? (
+                        <g opacity={gapBracketOpacity}>
+                          <path
+                            d={`M ${GEO.CENTER_T_LEFT + 2} ${topY - 16} L ${GEO.CENTER_T_LEFT + 2} ${topY - 34} L ${GEO.CENTER_T_RIGHT - 2} ${topY - 34} L ${GEO.CENTER_T_RIGHT - 2} ${topY - 16}`}
+                            fill="none"
+                            stroke={PALETTE.amberBracket}
+                            strokeWidth={5}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </g>
+                      ) : null}
+                      {/* Consolidated into HeroGoldGround above so only ONE outline stands around each copy */}
+                    </>
+                  ) : null}
+
+                  {/* Uncut/splitting mode (s01, s04, s05) */}
+                  {hookSeamless ? (
+                    <>
+                      <RailSegment x1={GEO.CENTER_T_LEFT - 1} x2={GEO.CENTER_T_RIGHT + 1} y={topY} strokeWidth={railStroke} />
+                      <RailSegment x1={GEO.CENTER_T_LEFT - 1} x2={GEO.CENTER_T_RIGHT + 1} y={botY} strokeWidth={railStroke} />
+                      {Array.from({ length: 9 }).map((_, i) => {
+                        const x = GEO.CENTER_T_LEFT + i * GEO.BAR_PITCH + GEO.BAR_PITCH / 2;
+                        return (
+                          <g key={`hs-l-${i}`}>
+                            <HalfRung x={x} y0={bridgeY} base={null} isTop width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                            <HalfRung x={x} y0={bridgeY} base={null} isTop={false} width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                          </g>
+                        );
+                      })}
+                    </>
+                  ) : !splitMode ? (
+                    <>
+                      {/* s05 bare-strand shaded tray above the 9 exposed bottom letters on LEFT half */}
+                      {leftBareTray > 0.01 ? (
+                        <g opacity={clamp(leftBareTray * 1.2)}>
+                          <rect
+                            x={GEO.CENTER_T_LEFT + 1}
+                            y={topY - railStroke / 2 - 4}
+                            width={(GEO.TARGET_W - 2) * clamp(leftBareTray)}
+                            height={rungHalfLen + railStroke + 6}
+                            rx={10}
+                            fill="rgba(255, 244, 210, 0.52)"
+                            stroke={PALETTE.amberBracket}
+                            strokeWidth={3}
+                            strokeDasharray="10 6"
+                          />
+                          {Array.from({ length: 9 }).map((_, i) => {
+                            const visible = clamp(leftBareTray * 9 - i);
+                            if (visible <= 0.02) return null;
+                            const x = GEO.CENTER_T_LEFT + i * GEO.BAR_PITCH + GEO.BAR_PITCH / 2;
+                            return (
+                              <rect
+                                key={`lbt-${i}`}
+                                x={x - GEO.BAR_WIDTH / 2}
+                                y={bridgeY - rungHalfLen}
+                                width={GEO.BAR_WIDTH}
+                                height={rungHalfLen - 3}
+                                rx={4}
+                                fill="rgba(255, 248, 224, 0.34)"
+                                stroke={PALETTE.amberBracket}
+                                strokeWidth={2}
+                                strokeDasharray="6 4"
+                                opacity={visible}
+                              />
+                            );
+                          })}
+                        </g>
+                      ) : null}
+                      <RailSegment x1={GEO.CENTER_T_LEFT - 1} x2={GEO.CENTER_T_RIGHT + 1} y={botY} strokeWidth={railStroke} />
+                      {[...TARGET_BOT].map((b, i) => {
+                        const x = GEO.CENTER_T_LEFT + i * GEO.BAR_PITCH + GEO.BAR_PITCH / 2;
+                        const swept = i <= targetSweepIdx;
+                        const pulseHl =
+                          targetPulseIdx >= 0 ? clamp(1 - Math.abs(targetPulseIdx - i) * 0.72) * 0.85 : 0;
+                        const hl =
+                          Math.max(
+                            pulseHl,
+                            Math.abs(targetSweepIdx - i) < 0.7
+                              ? 0.75
+                              : leftBareHighlight > 0.01
+                                ? clamp(1 - Math.abs(leftBareHighlight * 9 - i) * 0.45) * 0.85
+                                : 0
+                          );
+                        const useBase = targetColorMix > 0.1 ? (b as Base) : null;
+                        return (
+                          <g key={`cb-${i}`} data-counted={countExampleBars ? "exampleBars" : undefined}>
+                            <HalfRung
+                              x={x}
+                              y0={bridgeY}
+                              base={useBase}
+                              isTop={false}
+                              width={GEO.BAR_WIDTH}
+                              halfLen={rungHalfLen}
+                              opacity={useBase ? (swept ? 1 : 0.45) : 1}
+                              highlight={hl}
+                            />
+                            {Math.abs(leftShift) < 0.5 && Math.abs(rightShift) < 0.5 ? (
+                              <HalfRung
+                                x={x}
+                                y0={bridgeY}
+                                base={targetColorMix > 0.1 ? (TARGET_TOP[i] as Base) : null}
+                                isTop
+                                width={GEO.BAR_WIDTH}
+                                halfLen={rungHalfLen}
+                                opacity={targetColorMix > 0.1 ? (swept ? 1 : 0.45) : 1}
+                                highlight={hl}
+                              />
+                            ) : null}
+                          </g>
+                        );
+                      })}
+                      {Math.abs(leftShift) < 0.5 && Math.abs(rightShift) < 0.5 ? (
+                        <RailSegment x1={GEO.CENTER_T_LEFT + cutGapL} x2={GEO.CENTER_T_RIGHT} y={topY} strokeWidth={railStroke} />
+                      ) : null}
+                    </>
+                  ) : null}
+                </g>
+
+                {/* RIGHT HALF: right host flank + top 9-bar rail */}
+                <g transform={`translate(${rightShift}, 0)`}>
+                  {/* Soft gold hero ground for right 9 letters — SINGLE consolidated outline */}
+                  {heroGroundOpacity > 0.01 && !hookSeamless && (splitMode || Math.abs(rightShift) >= 0.5) ? (
+                    <HeroGoldGround
+                      x={GEO.CENTER_T_LEFT - 10}
+                      y={bridgeY - bandOuterHalf - 16}
+                      w={GEO.TARGET_W + 20}
+                      h={(bandOuterHalf + 16) * 2}
+                      opacity={heroGroundOpacity}
+                      strong={twinFillGlow > 0.1}
+                      focus={Math.max(rightGapFocus, twinRingOpacity)}
+                    />
+                  ) : null}
+
+                  {/* Right host flank rungs */}
+                  {rightFlankRungs.map((x) => (
+                    <g key={`rf-${x}`}>
+                      <HalfRung x={x} y0={bridgeY} base={null} isTop width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                      <HalfRung x={x} y0={bridgeY} base={null} isTop={false} width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                    </g>
+                  ))}
+                  {/* Right host flank rails */}
+                  <RailSegment
+                    x1={splitMode ? GEO.CENTER_T_LEFT : GEO.CENTER_T_RIGHT - 1}
+                    x2={2640}
+                    y={topY}
+                    strokeWidth={railStroke}
+                  />
+                  <RailSegment x1={GEO.CENTER_T_RIGHT + cutGapR} x2={2640} y={botY} strokeWidth={railStroke} />
+
+                  {hookSeamless ? (
+                    <>
+                      <RailSegment x1={GEO.CENTER_T_LEFT - 1} x2={GEO.CENTER_T_RIGHT + 1} y={topY} strokeWidth={railStroke} />
+                      <RailSegment x1={GEO.CENTER_T_LEFT - 1} x2={GEO.CENTER_T_RIGHT + 1} y={botY} strokeWidth={railStroke} />
+                      {Array.from({ length: 9 }).map((_, i) => {
+                        const x = GEO.CENTER_T_LEFT + i * GEO.BAR_PITCH + GEO.BAR_PITCH / 2;
+                        return (
+                          <g key={`hs-r-${i}`}>
+                            <HalfRung x={x} y0={bridgeY} base={null} isTop width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                            <HalfRung x={x} y0={bridgeY} base={null} isTop={false} width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                          </g>
+                        );
+                      })}
+                    </>
+                  ) : !splitMode && (Math.abs(leftShift) >= 0.5 || Math.abs(rightShift) >= 0.5) ? (
+                    <>
+                      {/* s05 bare-strand shaded tray below the 9 exposed top letters on RIGHT half */}
+                      {rightBareTray > 0.01 ? (
+                        <g opacity={clamp(rightBareTray * 1.2)}>
+                          {(() => {
+                            const w = (GEO.TARGET_W - 2) * clamp(rightBareTray);
+                            return (
+                              <rect
+                                x={GEO.CENTER_T_RIGHT - 1 - w}
+                                y={bridgeY + 1}
+                                width={w}
+                                height={rungHalfLen + railStroke + 6}
+                                rx={10}
+                                fill="rgba(255, 244, 210, 0.52)"
+                                stroke={PALETTE.amberBracket}
+                                strokeWidth={3}
+                                strokeDasharray="10 6"
+                              />
+                            );
+                          })()}
+                          {Array.from({ length: 9 }).map((_, i) => {
+                            const revOrder = 8 - i;
+                            const visible = clamp(rightBareTray * 9 - revOrder);
+                            if (visible <= 0.02) return null;
+                            const x = GEO.CENTER_T_LEFT + i * GEO.BAR_PITCH + GEO.BAR_PITCH / 2;
+                            return (
+                              <rect
+                                key={`rbt-${i}`}
+                                x={x - GEO.BAR_WIDTH / 2}
+                                y={bridgeY + 3}
+                                width={GEO.BAR_WIDTH}
+                                height={rungHalfLen - 3}
+                                rx={4}
+                                fill="rgba(255, 248, 224, 0.34)"
+                                stroke={PALETTE.amberBracket}
+                                strokeWidth={2}
+                                strokeDasharray="6 4"
+                                opacity={visible}
+                              />
+                            );
+                          })}
+                        </g>
+                      ) : null}
+                      <RailSegment x1={GEO.CENTER_T_LEFT} x2={GEO.CENTER_T_RIGHT + 1} y={topY} strokeWidth={railStroke} />
+                      {[...TARGET_TOP].map((b, i) => {
+                        const x = GEO.CENTER_T_LEFT + i * GEO.BAR_PITCH + GEO.BAR_PITCH / 2;
+                        const hl =
+                          rightBareHighlight > 0.01
+                            ? clamp(1 - Math.abs(rightBareHighlight * 9 - i) * 0.45) * 0.85
+                            : 0;
+                        return (
+                          <HalfRung
+                            key={`rt-s05-${i}`}
+                            x={x}
+                            y0={bridgeY}
+                            base={b as Base}
+                            isTop
+                            width={GEO.BAR_WIDTH}
+                            halfLen={rungHalfLen}
+                            highlight={hl}
+                          />
+                        );
+                      })}
+                    </>
+                  ) : null}
+
+                  {/* splitMode (s06..s11): Right half intact TOP 9 + BOTTOM-RIGHT GAP filled R->L */}
+                  {splitMode ? (
+                    <>
+                      {rightGapCavity > 0.01 && rightFilledCount < 9 ? (
+                        <g opacity={rightGapCavity}>
+                          {(() => {
+                            const remW = Math.max(0, (9 - rightFilledCount) * GEO.BAR_PITCH);
+                            const drawW = remW * clamp(rightGapCavity);
+                            const endX = GEO.CENTER_T_RIGHT - rightFilledCount * GEO.BAR_PITCH;
+                            return (
+                              <rect
+                                x={endX - drawW + 1}
+                                y={bridgeY + 1}
+                                width={Math.max(0, drawW - 2)}
+                                height={rungHalfLen + railStroke + 4}
+                                rx={8}
+                                fill="rgba(255, 244, 210, 0.54)"
+                                stroke="none"
+                              />
+                            );
+                          })()}
+                        </g>
+                      ) : null}
+                      {recapRightRepair > 0.01 ? (
+                        (() => {
+                          const w = (GEO.TARGET_W + 8) * clamp(recapRightRepair);
+                          return (
+                            <rect
+                              x={GEO.CENTER_T_RIGHT + 4 - w}
+                              y={bridgeY}
+                              width={w}
+                              height={rungHalfLen + railStroke + 6}
+                              rx={8}
+                              fill="rgba(255, 216, 110, 0.34)"
+                              opacity={clamp(recapRightRepair * 1.4)}
+                            />
+                          );
+                        })()
+                      ) : null}
+                      {[...TARGET_TOP].map((b, i) => {
+                        const x = GEO.CENTER_T_LEFT + i * GEO.BAR_PITCH + GEO.BAR_PITCH / 2;
+                        return (
+                          <HalfRung
+                            key={`rt-${i}`}
+                            x={x}
+                            y0={bridgeY}
+                            base={b as Base}
+                            isTop
+                            width={GEO.BAR_WIDTH}
+                            halfLen={rungHalfLen}
+                          />
+                        );
+                      })}
+                      {rightFilledCount > 0 ? (
+                        <RailSegment
+                          x1={
+                            rightFilledCount >= 9
+                              ? GEO.CENTER_T_LEFT
+                              : GEO.CENTER_T_RIGHT - rightFilledCount * GEO.BAR_PITCH
+                          }
+                          x2={GEO.CENTER_T_RIGHT}
+                          y={botY}
+                          strokeWidth={railStroke}
+                        />
+                      ) : null}
+                      {[...TARGET_BOT].map((b, i) => {
+                        const x = GEO.CENTER_T_LEFT + i * GEO.BAR_PITCH + GEO.BAR_PITCH / 2;
+                        const revOrder = 8 - i;
+                        const isFilled = revOrder < rightFilledCount;
+                        const waveHl =
+                          repairWave >= 0
+                            ? clamp(1 - Math.abs(repairWave * 10 - revOrder) * 0.65) * 0.85
+                            : 0;
+                        const isNewest = i === rightPlaceIdx;
+                        const placeHl = isNewest ? rightPlaceFlash : 0;
+                        const dropY = isNewest ? lerp(40, 0, dropEase) : 0;
+                        const barOp = isNewest ? clamp(0.25 + dropEase * 0.75) : 1;
+                        if (isFilled) {
+                          return (
+                            <g key={`rb-${i}`} data-counted={countGapBars ? "rightGap" : undefined}>
+                              <HalfRung
+                                x={x}
+                                y0={bridgeY}
+                                base={b as Base}
+                                isTop={false}
+                                width={GEO.BAR_WIDTH}
+                                halfLen={rungHalfLen}
+                                highlight={Math.max(placeHl, waveHl)}
+                                yOffset={dropY}
+                                opacity={barOp}
+                              />
+                            </g>
+                          );
+                        }
+                        return (
+                          <g key={`rb-rest-${i}`} data-counted={countGapBars ? "rightGap-rest" : undefined}>
+                            <rect
+                              x={x - GEO.BAR_WIDTH / 2}
+                              y={bridgeY + 3}
+                              width={GEO.BAR_WIDTH}
+                              height={rungHalfLen - 3}
+                              rx={4}
+                              fill="rgba(255, 250, 232, 0.34)"
+                              stroke={PALETTE.amberBracket}
+                              strokeWidth={2}
+                              strokeDasharray="6 4"
+                            />
+                          </g>
+                        );
+                      })}
+                      {/* Amber bracket below bottom-right gap */}
+                      {gapBracketOpacity > 0.01 ? (
+                        <g opacity={gapBracketOpacity}>
+                          <path
+                            d={`M ${GEO.CENTER_T_LEFT + 2} ${botY + 16} L ${GEO.CENTER_T_LEFT + 2} ${botY + 34} L ${GEO.CENTER_T_RIGHT - 2} ${botY + 34} L ${GEO.CENTER_T_RIGHT - 2} ${botY + 16}`}
+                            fill="none"
+                            stroke={PALETTE.amberBracket}
+                            strokeWidth={5}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </g>
+                      ) : null}
+                      {/* Consolidated into HeroGoldGround above so only ONE outline stands around each copy */}
+                    </>
+                  ) : null}
+                </g>
+
+                {/* Single landing-spot bracket & highlight tray in s04 */}
+                {singleSpotTray > 0.01 ? (
+                  <g opacity={clamp(singleSpotTray * 1.2)}>
+                    <rect
+                      x={GEO.CENTER_T_LEFT - 14}
+                      y={bridgeY - bandOuterHalf - 20}
+                      width={GEO.TARGET_W + 28}
+                      height={(bandOuterHalf + 20) * 2}
+                      rx={20}
+                      fill="rgba(255, 224, 130, 0.22)"
+                      stroke="#B87408"
+                      strokeWidth={5}
+                      filter="url(#softGlow)"
+                    />
+                  </g>
+                ) : null}
+                {singleBracketOpacity > 0.01 ? (
+                  <g opacity={singleBracketOpacity}>
+                    <path
+                      d={`M ${GEO.CENTER_T_LEFT} ${bridgeY - bandOuterHalf - 22} L ${GEO.CENTER_T_LEFT} ${bridgeY - bandOuterHalf - 42} L ${GEO.CENTER_T_RIGHT} ${bridgeY - bandOuterHalf - 42} L ${GEO.CENTER_T_RIGHT} ${bridgeY - bandOuterHalf - 22}`}
+                      fill="none"
+                      stroke="#9E6206"
+                      strokeWidth={5.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </g>
+                ) : null}
+
+                {/* Cut overlays are rendered on Layer 4b (above enzyme feet) so snips stay clearly visible! */}
+
+                {/* Two diagonal corner join seam flashes (s06 / s11) */}
+                {joinSeamFlash > 0.01 ? (
+                  <g opacity={joinSeamFlash}>
+                    <circle cx={GEO.PIECE_LEFT} cy={botY} r={26} fill="#FFF7D6" stroke={PALETTE.gold} strokeWidth={3} />
+                    <circle cx={GEO.PIECE_LEFT} cy={botY} r={11} fill="#FFFFFF" />
+                    <circle cx={GEO.PIECE_RIGHT} cy={topY} r={26} fill="#FFF7D6" stroke={PALETTE.gold} strokeWidth={3} />
+                    <circle cx={GEO.PIECE_RIGHT} cy={topY} r={11} fill="#FFFFFF" />
+                  </g>
+                ) : null}
+
+                {/* Twin focus rings are consolidated into HeroGoldGround above so only ONE outline stands per copy */}
+              </g>
+            ) : null}
+
+            {/* -------- s10 SECOND HOST DNA lying below + copy WITH its own colored ends peeling down into it -------- */}
+            {secondHostOpacity > 0.01 ? (
+              (() => {
+                // Compute unscaled local Y corresponding to screen secondHostY inside bridgeGroupTransform
+                const localY2 = bridgeY + (secondHostY - bridgeY) / bridgeScale;
+                const openHalf = (GEO.PIECE_W / 2) * clamp(secondHostOpen);
+                const topY2 = localY2 - bandHalfGap;
+                const botY2 = localY2 + bandHalfGap;
+                const lEnd = GEO.CX - openHalf;
+                const rStart = GEO.CX + openHalf;
+                const leftRungs2: number[] = [];
+                for (let x = GEO.CX - GEO.BAR_PITCH / 2; x > -680; x -= GEO.BAR_PITCH) {
+                  if (x + GEO.BAR_WIDTH / 2 <= lEnd + 1) leftRungs2.push(x);
+                }
+                const rightRungs2: number[] = [];
+                for (let x = GEO.CX + GEO.BAR_PITCH / 2; x < 2600; x += GEO.BAR_PITCH) {
+                  if (x - GEO.BAR_WIDTH / 2 >= rStart - 1) rightRungs2.push(x);
+                }
+                return (
+                  <g opacity={secondHostOpacity}>
+                    {leftRungs2.map((x) => (
+                      <g key={`sh2-l-${x}`}>
+                        <HalfRung x={x} y0={localY2} base={null} isTop width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                        <HalfRung x={x} y0={localY2} base={null} isTop={false} width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                      </g>
+                    ))}
+                    {rightRungs2.map((x) => (
+                      <g key={`sh2-r-${x}`}>
+                        <HalfRung x={x} y0={localY2} base={null} isTop width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                        <HalfRung x={x} y0={localY2} base={null} isTop={false} width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                      </g>
+                    ))}
+                    {[leftRungs2.slice(0, 9).map((x, j) => [x, 8 - j] as const), rightRungs2.slice(0, 9).map((x, j) => [x, j] as const)].flat().map(([x, k]) => (
+                      <g key={`sh2-rep-${x}`} opacity={clamp((copyPieceProgress - 0.8) / 0.2)}>
+                        <HalfRung x={x} y0={localY2} base={SECOND_TOP[k] as Base} isTop width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                        <HalfRung x={x} y0={localY2} base={SECOND_BOT[k] as Base} isTop={false} width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                      </g>
+                    ))}
+                    <RailSegment x1={-720} x2={lEnd} y={topY2} strokeWidth={railStroke} />
+                    <RailSegment x1={-720} x2={lEnd} y={botY2} strokeWidth={railStroke} />
+                    <RailSegment x1={rStart} x2={2640} y={topY2} strokeWidth={railStroke} />
+                    <RailSegment x1={rStart} x2={2640} y={botY2} strokeWidth={railStroke} />
+                  </g>
+                );
+              })()
+            ) : null}
+            {copyPieceProgress > 0.01 ? (
+              (() => {
+                const cp = clamp(copyPieceProgress);
+                const localTargetY = bridgeY + (copyPieceTargetY - bridgeY) / bridgeScale;
+                const dy = lerp(0, localTargetY - pieceY, cp);
+                const liftArc = Math.sin(cp * Math.PI) * 10;
+                const cLeft = GEO.PIECE_LEFT;
+                const cRight = GEO.PIECE_RIGHT;
+                const cCapL = cLeft + capPadX;
+                const cCapR = cRight - capPadX - capTotalW;
+                return (
+                  <g
+                    opacity={clamp(cp / 0.14)}
+                    transform={`translate(0, ${dy - liftArc})`}
+                    filter={cp < 0.96 ? "url(#glideShadow)" : undefined}
+                  >
+                    <rect
+                      x={cLeft}
+                      y={pieceY - pieceBoxH / 2}
+                      width={GEO.PIECE_W}
+                      height={pieceBoxH}
+                      rx={10}
+                      fill="url(#pieceBodyGrad)"
+                      stroke={PALETTE.pieceCapEdge}
+                      strokeWidth={3}
+                    />
+                    <RailSegment x1={cLeft} x2={cRight} y={pieceY - pieceHalfGap} strokeWidth={pieceRailStroke} isPiece />
+                    <RailSegment x1={cLeft} x2={cRight} y={pieceY + pieceHalfGap} strokeWidth={pieceRailStroke} isPiece />
+                    <EndCapBlock
+                      xLeft={cCapL}
+                      cy={pieceY}
+                      topSeq={INV_LEFT_TOP}
+                      botSeq={INV_LEFT_BOT}
+                      pitch={capPitch}
+                      barW={capBarW}
+                      halfLen={capHalfLen}
+                      railStroke={pieceRailStroke}
+                    />
+                    <EndCapBlock
+                      xLeft={cCapR}
+                      cy={pieceY}
+                      topSeq={INV_RIGHT_TOP}
+                      botSeq={INV_RIGHT_BOT}
+                      pitch={capPitch}
+                      barW={capBarW}
+                      halfLen={capHalfLen}
+                      railStroke={pieceRailStroke}
+                    />
+                    <PieceBreakMark cx={GEO.CX} cy={pieceY} height={pieceBoxH} gapWidth={16} slant={14} />
+                    <InwardChevron x={cCapL + capTotalW + 24} y={pieceY} dir={1} size={15} opacity={0.85} />
+                    <InwardChevron x={cCapR - 24} y={pieceY} dir={-1} size={15} opacity={0.85} />
+                  </g>
+                );
+              })()
+            ) : null}
+
+            {/* -------- Slate-blue jumping piece (transposon) -------- */}
+            {pieceOpacity > 0.01 ? (
+              <g opacity={pieceOpacity}>
+                {insideFocus > 0.01 ? (
+                  <rect
+                    x={pieceLeft - 10}
+                    y={pieceY - pieceBoxH / 2 - 10}
+                    width={pieceWidth + 20}
+                    height={pieceBoxH + 20}
+                    rx={18}
+                    fill="none"
+                    stroke={PALETTE.coral}
+                    strokeWidth={5}
+                    opacity={insideFocus * 0.9}
+                  />
+                ) : null}
+
+                {/* Main slate-blue coiled body */}
+                <rect
+                  x={pieceLeft}
+                  y={pieceY - pieceBoxH / 2}
+                  width={pieceWidth}
+                  height={pieceBoxH}
+                  rx={pieceSeamOpacity < 0.2 ? 0 : 10}
+                  fill="url(#pieceBodyGrad)"
+                  stroke={PALETTE.pieceCapEdge}
+                  strokeWidth={pieceSeamOpacity < 0.2 ? 0 : 3}
+                />
+                {/* Woven-rope shading bands inside middle body */}
+                {Array.from({ length: Math.max(2, Math.floor((pieceWidth - capTotalW * 2 - 44) / 36)) }).map(
+                  (_, i) => {
+                    const rx = pieceLeft + capPadX + capTotalW + 24 + i * 36;
+                    if (rx > pieceRight - capPadX - capTotalW - 22) return null;
+                    if (Math.abs(rx - GEO.CX) < 34 && pieceDetailMix > 0.2) return null;
+                    return (
+                      <line
+                        key={`coil-${i}`}
+                        x1={rx}
+                        y1={pieceY - pieceBoxH / 2 + 16}
+                        x2={rx + 14}
+                        y2={pieceY + pieceBoxH / 2 - 16}
+                        stroke="rgba(225, 240, 255, 0.22)"
+                        strokeWidth={6}
+                        strokeLinecap="round"
+                      />
+                    );
+                  }
+                )}
+
+                {/* Continuous rails across jumping piece */}
+                <RailSegment x1={pieceLeft} x2={pieceRight} y={pieceY - pieceHalfGap} strokeWidth={pieceRailStroke} isPiece />
+                <RailSegment x1={pieceLeft} x2={pieceRight} y={pieceY + pieceHalfGap} strokeWidth={pieceRailStroke} isPiece />
+
+                {/* Darker slate-blue 4-bar end caps + shortening break mark (hidden in s01 hook!) */}
+                {pieceDetailMix > 0.02 ? (
+                  <g opacity={pieceDetailMix}>
+                    <EndCapBlock
+                      xLeft={leftCapX}
+                      cy={pieceY}
+                      topSeq={INV_LEFT_TOP}
+                      botSeq={INV_LEFT_BOT}
+                      pitch={capPitch}
+                      barW={capBarW}
+                      halfLen={capHalfLen}
+                      railStroke={pieceRailStroke}
+                      highlight={flipMatchFlash * 0.55}
+                      frameOpacity={flipMatchFlash}
+                    />
+                    <EndCapBlock
+                      xLeft={rightCapX}
+                      cy={pieceY}
+                      topSeq={INV_RIGHT_TOP}
+                      botSeq={INV_RIGHT_BOT}
+                      pitch={capPitch}
+                      barW={capBarW}
+                      halfLen={capHalfLen}
+                      railStroke={pieceRailStroke}
+                      highlight={0}
+                      frameOpacity={chevronOpacity * 0.45}
+                      frameColor={PALETTE.coral}
+                    />
+                    {/* DNA break mark showing the long middle stretch is shortened (look note #1) */}
+                    <PieceBreakMark cx={GEO.CX} cy={pieceY} height={pieceBoxH} gapWidth={lerp(16, 22, wideMix)} slant={lerp(14, 20, wideMix)} />
+                  </g>
+                ) : null}
+
+                {/* Coral inward-facing chevron ticks */}
+                {chevronOpacity > 0.01 ? (
+                  <g opacity={chevronOpacity}>
+                    <InwardChevron x={leftCapX + capTotalW + 28} y={pieceY} dir={1} size={lerp(17, 26, wideMix)} />
+                    <InwardChevron x={rightCapX - 28} y={pieceY} dir={-1} size={lerp(17, 26, wideMix)} />
+                  </g>
+                ) : null}
+              </g>
+            ) : null}
+
+            {/* -------- s03 signature move: lifted, 180-deg rotated right end cap locked above left cap -------- */}
+            {flipOp > 0.01 ? (
+              <g opacity={flipOp}>
+                <g transform={`translate(${flipX}, ${flipY}) rotate(${flipRot}) translate(${-rightCapCx}, ${-pieceY})`}>
+                  <EndCapBlock
+                    xLeft={rightCapX}
+                    cy={pieceY}
+                    topSeq={INV_RIGHT_TOP}
+                    botSeq={INV_RIGHT_BOT}
+                    pitch={capPitch}
+                    barW={capBarW}
+                    halfLen={capHalfLen}
+                    railStroke={pieceRailStroke}
+                    highlight={flipMatchFlash * 0.55}
+                    frameOpacity={1}
+                    frameColor={flipMatchFlash > 0.1 ? "#C7830A" : PALETTE.coral}
+                  />
+                </g>
+                {flipMatchFlash > 0.05 ? (
+                  <g opacity={flipMatchFlash}>
+                    {[0, 1, 2, 3].map((i) => {
+                      const bx = leftCapX + i * capPitch + capPitch / 2;
+                      return (
+                        <line
+                          key={`mt-${i}`}
+                          x1={bx}
+                          y1={pieceY - pieceBoxH / 2 - 18}
+                          x2={bx}
+                          y2={pieceY - pieceBoxH / 2 - 4}
+                          stroke="#9E6206"
+                          strokeWidth={4.5}
+                          strokeLinecap="round"
+                        />
+                      );
+                    })}
+                  </g>
+                ) : null}
+              </g>
+            ) : null}
+
+            {/* -------- Direct-repeat gold arrows above BOTH 9-bar outer copies -------- */}
+            {directArrowOpacity > 0.01 ? (
+              <g opacity={directArrowOpacity}>
+                <DirectArrow
+                  x1={GEO.LEFT_T_LEFT + 6}
+                  x2={GEO.LEFT_T_RIGHT - 6}
+                  y={bridgeY - bandOuterHalf - 44}
+                  draw={directArrowDraw}
+                />
+                <DirectArrow
+                  x1={GEO.RIGHT_T_LEFT + 6}
+                  x2={GEO.RIGHT_T_RIGHT - 6}
+                  y={bridgeY - bandOuterHalf - 44}
+                  draw={directArrowDraw}
+                />
+              </g>
+            ) : null}
+
+            {/* -------- Wide gold bracket connecting the MIDDLE of both outer copies (s08/s09/s10/s11, comes & goes with its label!) -------- */}
+            {tsdBraceOpacity > 0.01 ? (
+              (() => {
+                const leftMid = GEO.LEFT_T_LEFT + GEO.TARGET_W / 2; // 545
+                const rightMid = GEO.RIGHT_T_LEFT + GEO.TARGET_W / 2; // 1375
+                const brTop = bridgeY - bandOuterHalf - 110;
+                const brEnd = bridgeY - bandOuterHalf - 72;
+                return (
+                  <g opacity={tsdBraceOpacity}>
+                    <path
+                      d={`M ${leftMid} ${brEnd} L ${leftMid} ${brTop} L ${rightMid} ${brTop} L ${rightMid} ${brEnd}`}
+                      fill="none"
+                      stroke="#9C6509"
+                      strokeWidth={5}
+                      strokeOpacity={0.92}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </g>
+                );
+              })()
+            ) : null}
+
+            {/* -------- s08b PEAK: exact left 9 replica lifts, glides right, lays ON right 9! -------- */}
+            {glideOpacity > 0.01 ? (
+              <g
+                opacity={glideOpacity}
+                transform={`translate(${glideDx}, ${glideDy})`}
+                filter={Math.abs(glideDy) > 4 ? "url(#glideShadow)" : undefined}
+              >
+                <HeroGoldGround
+                  x={GEO.LEFT_T_LEFT - 10}
+                  y={bridgeY - bandOuterHalf - 16}
+                  w={GEO.TARGET_W + 20}
+                  h={(bandOuterHalf + 16) * 2}
+                  opacity={1}
+                  strokeWidth={glideMatchGlow > 0.1 ? 6 : 4}
+                  strong={glideMatchGlow > 0.1}
+                />
+                <RailSegment x1={GEO.LEFT_T_LEFT} x2={GEO.LEFT_T_RIGHT} y={topY} strokeWidth={railStroke} />
+                <RailSegment x1={GEO.LEFT_T_LEFT} x2={GEO.LEFT_T_RIGHT} y={botY} strokeWidth={railStroke} />
+                {[...TARGET_TOP].map((b, i) => {
+                  const x = GEO.LEFT_T_LEFT + i * GEO.BAR_PITCH + GEO.BAR_PITCH / 2;
+                  return (
+                    <g key={`gl-${i}`}>
+                      <HalfRung x={x} y0={bridgeY} base={b as Base} isTop width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                      <HalfRung x={x} y0={bridgeY} base={TARGET_BOT[i] as Base} isTop={false} width={GEO.BAR_WIDTH} halfLen={rungHalfLen} />
+                    </g>
+                  );
+                })}
+                {glideMatchGlow > 0.05 ? (
+                  <rect
+                    x={GEO.LEFT_T_LEFT - 14}
+                    y={bridgeY - bandOuterHalf - 20}
+                    width={GEO.TARGET_W + 28}
+                    height={(bandOuterHalf + 20) * 2}
+                    rx={20}
+                    fill="none"
+                    stroke="#FFE280"
+                    strokeWidth={7}
+                    opacity={glideMatchGlow}
+                    filter="url(#softGlow)"
+                  />
+                ) : null}
+              </g>
+            ) : null}
+          </g>
+
+          {/* -------- Unified smooth bacterium + 9-bar DNA group (s10, s11) -------- */}
+          {bactGroup && bactGroup.opacity > 0.01 ? (
+            <g opacity={bactGroup.opacity}>
+              <MiniBridge
+                xStart={bactGroup.bridgeX}
+                y={bactGroup.bridgeY}
+                topSeq={TARGET_TOP}
+                botSeq={TARGET_BOT}
+                pitch={bactGroup.pitch}
+                barW={bactGroup.barW}
+                halfGap={bactGroup.halfGap}
+                railStroke={bactGroup.railStroke}
+                pieceW={bactGroup.pieceW}
+                flankW={bactGroup.flankW}
+                countedName="bactBars"
+                showCounted={bactGroup.showCounted}
+              />
+            </g>
+          ) : null}
+
+          {/* -------- Unified maize kernel + 8-bar DNA group (s10, s11) -------- */}
+          {maizeGroup && maizeGroup.opacity > 0.01 ? (
+            <g opacity={maizeGroup.opacity}>
+              <MiniBridge
+                xStart={maizeGroup.bridgeX}
+                y={maizeGroup.bridgeY}
+                topSeq={MAIZE_TOP}
+                botSeq={MAIZE_BOT}
+                pitch={maizeGroup.pitch}
+                barW={maizeGroup.barW}
+                halfGap={maizeGroup.halfGap}
+                railStroke={maizeGroup.railStroke}
+                pieceW={maizeGroup.pieceW}
+                flankW={maizeGroup.flankW}
+                countedName="maizeBars"
+                showCounted={maizeGroup.showCounted}
+              />
+            </g>
+          ) : null}
+
+          {/* -------- Diff bracket lines beneath side-by-side 9 vs 8 copies (s10, s11) -------- */}
+          {pairBracketOpacity > 0.01 && bactGroup && maizeGroup ? (
+            <g opacity={pairBracketOpacity}>
+              <line x1={bactGroup.bridgeX + bactGroup.flankW} y1={bactGroup.bridgeY + 56} x2={bactGroup.bridgeX + bactGroup.flankW} y2={bactGroup.bridgeY + 76} stroke="#9E6206" strokeWidth={3} />
+              <line x1={bactGroup.bridgeX + bactGroup.flankW + 9 * bactGroup.pitch} y1={bactGroup.bridgeY + 56} x2={bactGroup.bridgeX + bactGroup.flankW + 9 * bactGroup.pitch} y2={bactGroup.bridgeY + 76} stroke="#9E6206" strokeWidth={3} />
+              <line x1={bactGroup.bridgeX + bactGroup.flankW} y1={bactGroup.bridgeY + 66} x2={bactGroup.bridgeX + bactGroup.flankW + 9 * bactGroup.pitch} y2={bactGroup.bridgeY + 66} stroke="#9E6206" strokeWidth={3} strokeDasharray="6 4" />
+              <line x1={maizeGroup.bridgeX + maizeGroup.flankW} y1={maizeGroup.bridgeY + 56} x2={maizeGroup.bridgeX + maizeGroup.flankW} y2={maizeGroup.bridgeY + 76} stroke={PALETTE.coralDeep} strokeWidth={3} />
+              <line x1={maizeGroup.bridgeX + maizeGroup.flankW + 8 * maizeGroup.pitch} y1={maizeGroup.bridgeY + 56} x2={maizeGroup.bridgeX + maizeGroup.flankW + 8 * maizeGroup.pitch} y2={maizeGroup.bridgeY + 76} stroke={PALETTE.coralDeep} strokeWidth={3} />
+              <line x1={maizeGroup.bridgeX + maizeGroup.flankW} y1={maizeGroup.bridgeY + 66} x2={maizeGroup.bridgeX + maizeGroup.flankW + 8 * maizeGroup.pitch} y2={maizeGroup.bridgeY + 66} stroke={PALETTE.coralDeep} strokeWidth={3} strokeDasharray="6 4" />
+            </g>
+          ) : null}
+
+          {/* -------- s10 SOLO LARGE BACTERIUM (legacy fallback) -------- */}
+          {soloBactOpacity > 0.01 ? (
+            <g opacity={soloBactOpacity} transform={`translate(${lerp(-180, 0, soloBactSlide)}, 0)`}>
+              <MiniBridge
+                xStart={530}
+                y={645}
+                topSeq={TARGET_TOP}
+                botSeq={TARGET_BOT}
+                pitch={42}
+                barW={36}
+                halfGap={52}
+                railStroke={14}
+                pieceW={180}
+                flankW={56}
+                countedName="bactBars"
+                showCounted={countBactBars}
+              />
+            </g>
+          ) : null}
+
+          {/* -------- s10 SOLO LARGE MAIZE (8 bars, pitch 42, bar 36, countable!) -------- */}
+          {soloMaizeOpacity > 0.01 ? (
+            <g opacity={soloMaizeOpacity} transform={`translate(${lerp(180, 0, soloMaizeSlide)}, 0)`}>
+              <MiniBridge
+                xStart={530}
+                y={645}
+                topSeq={MAIZE_TOP}
+                botSeq={MAIZE_BOT}
+                pitch={42}
+                barW={36}
+                halfGap={52}
+                railStroke={14}
+                pieceW={180}
+                flankW={56}
+                countedName="maizeBars"
+                showCounted={countMaizeBars}
+              />
+            </g>
+          ) : null}
+
+          {/* -------- s10 SIDE-BY-SIDE SMALL COMPARISON (9 vs 8!) -------- */}
+          {pairOpacity > 0.01 ? (
+            <g opacity={pairOpacity * lerp(1, 0.72, compSoften)}>
+              {/* Bacterial 9-bar small bridge */}
+              <g transform={`translate(${lerp(-120, 0, bactPairEnter)}, 0)`}>
+                <MiniBridge
+                  xStart={312}
+                  y={712}
+                  topSeq={TARGET_TOP}
+                  botSeq={TARGET_BOT}
+                  pitch={24}
+                  barW={18}
+                  halfGap={32}
+                  railStroke={10}
+                  pieceW={110}
+                  flankW={28}
+                  countedName="bactBars"
+                  showCounted={countBactBars}
+                />
+              </g>
+              {/* Maize 8-bar small bridge */}
+              <g transform={`translate(${lerp(120, 0, maizePairEnter)}, 0)`}>
+                <MiniBridge
+                  xStart={1196}
+                  y={712}
+                  topSeq={MAIZE_TOP}
+                  botSeq={MAIZE_BOT}
+                  pitch={24}
+                  barW={18}
+                  halfGap={32}
+                  railStroke={10}
+                  pieceW={110}
+                  flankW={28}
+                  countedName="maizeBars"
+                  showCounted={countMaizeBars}
+                />
+              </g>
+              {diffLineOpacity > 0.01 ? (
+                <g opacity={diffLineOpacity}>
+                  <line x1={340} y1={768} x2={340} y2={792} stroke="#9E6206" strokeWidth={3} />
+                  <line x1={556} y1={768} x2={556} y2={792} stroke="#9E6206" strokeWidth={3} />
+                  <line x1={340} y1={780} x2={556} y2={780} stroke="#9E6206" strokeWidth={3} strokeDasharray="6 4" />
+                  <line x1={1224} y1={768} x2={1224} y2={792} stroke={PALETTE.coralDeep} strokeWidth={3} />
+                  <line x1={1416} y1={768} x2={1416} y2={792} stroke={PALETTE.coralDeep} strokeWidth={3} />
+                  <line x1={1224} y1={780} x2={1416} y2={780} stroke={PALETTE.coralDeep} strokeWidth={3} strokeDasharray="6 4" />
+                </g>
+              ) : null}
+            </g>
+          ) : null}
+        </svg>
+
+        {/* Layer 4: Transposase FRONT FEET (when solid) OR single seamless translucent image (no horizontal seam!) */}
+        {transposaseOpacity > 0.01 && !transposaseAllBehind ? (
+          <Img
+            src={p.transposaseSrc}
+            style={transposaseImgStyle(transposaseSplit ? "inset(48% 0 0 0)" : undefined, false)}
+          />
+        ) : null}
+
+        {/* Layer 4b: Crisp staggered-cut & straight-cut-reject overlay drawn IN FRONT of enzyme feet so snips are always clear */}
+        {noStraightCutLine > 0.01 || topCutMark > 0.01 || botCutMark > 0.01 || topCutFlash > 0.01 || botCutFlash > 0.01 || staggerLineOpacity > 0.01 ? (
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, overflow: "visible", pointerEvents: "none" }}
+          >
+            <g transform={bridgeGroupTransform}>
+              {noStraightCutLine > 0.01 ? (
+                <g opacity={noStraightCutLine}>
+                  <line
+                    x1={GEO.CX}
+                    y1={bridgeY - bandOuterHalf - 68}
+                    x2={GEO.CX}
+                    y2={bridgeY + bandOuterHalf + 68}
+                    stroke="#A92C1E"
+                    strokeWidth={7}
+                    strokeDasharray="14 10"
+                    strokeLinecap="round"
+                  />
+                  <g transform={`translate(${GEO.CX}, ${bridgeY})`}>
+                    <circle r={42} fill="rgba(255, 240, 236, 0.94)" stroke="#A92C1E" strokeWidth={5.5} />
+                    <line x1={-19} y1={-19} x2={19} y2={19} stroke="#A92C1E" strokeWidth={7.5} strokeLinecap="round" />
+                    <line x1={19} y1={-19} x2={-19} y2={19} stroke="#A92C1E" strokeWidth={7.5} strokeLinecap="round" />
+                  </g>
+                </g>
+              ) : null}
+              {topCutMark > 0.01 ? (
+                <g opacity={topCutMark}>
+                  <line
+                    x1={GEO.CENTER_T_LEFT}
+                    y1={topY - 78}
+                    x2={GEO.CENTER_T_LEFT}
+                    y2={topY + 34}
+                    stroke="#B87408"
+                    strokeWidth={7}
+                    strokeLinecap="round"
+                  />
+                  <polygon
+                    points={`${GEO.CENTER_T_LEFT - 16},${topY - 78} ${GEO.CENTER_T_LEFT + 16},${topY - 78} ${GEO.CENTER_T_LEFT},${topY - 48}`}
+                    fill={PALETTE.goldBright}
+                    stroke="#7D4C05"
+                    strokeWidth={2.5}
+                  />
+                </g>
+              ) : null}
+              {botCutMark > 0.01 ? (
+                <g opacity={botCutMark}>
+                  <line
+                    x1={GEO.CENTER_T_RIGHT}
+                    y1={botY - 34}
+                    x2={GEO.CENTER_T_RIGHT}
+                    y2={botY + 78}
+                    stroke="#B87408"
+                    strokeWidth={7}
+                    strokeLinecap="round"
+                  />
+                  <polygon
+                    points={`${GEO.CENTER_T_RIGHT - 16},${botY + 78} ${GEO.CENTER_T_RIGHT + 16},${botY + 78} ${GEO.CENTER_T_RIGHT},${botY + 48}`}
+                    fill={PALETTE.goldBright}
+                    stroke="#7D4C05"
+                    strokeWidth={2.5}
+                  />
+                </g>
+              ) : null}
+              {topCutFlash > 0.01 ? (
+                <circle
+                  cx={GEO.CENTER_T_LEFT}
+                  cy={topY}
+                  r={lerp(14, 58, 1 - topCutFlash)}
+                  fill="#FFF7DC"
+                  stroke={PALETTE.gold}
+                  strokeWidth={3}
+                  opacity={topCutFlash * 0.92}
+                />
+              ) : null}
+              {botCutFlash > 0.01 ? (
+                <circle
+                  cx={GEO.CENTER_T_RIGHT}
+                  cy={botY}
+                  r={lerp(14, 58, 1 - botCutFlash)}
+                  fill="#FFF7DC"
+                  stroke={PALETTE.gold}
+                  strokeWidth={3}
+                  opacity={botCutFlash * 0.92}
+                />
+              ) : null}
+              {staggerLineOpacity > 0.01 ? (
+                <g opacity={staggerLineOpacity}>
+                  <path
+                    d={`M ${staggerLeftX} ${bridgeY - bandOuterHalf - 26} L ${staggerLeftX} ${bridgeY} L ${staggerRightX} ${bridgeY} L ${staggerRightX} ${bridgeY + bandOuterHalf + 26}`}
+                    fill="none"
+                    stroke="#5C3804"
+                    strokeWidth={14}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    pathLength={1}
+                    strokeDasharray={`${clamp(staggerLineDraw)} 1`}
+                  />
+                  <path
+                    d={`M ${staggerLeftX} ${bridgeY - bandOuterHalf - 26} L ${staggerLeftX} ${bridgeY} L ${staggerRightX} ${bridgeY} L ${staggerRightX} ${bridgeY + bandOuterHalf + 26}`}
+                    fill="none"
+                    stroke={PALETTE.goldBright}
+                    strokeWidth={7}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    pathLength={1}
+                    strokeDasharray={`${clamp(staggerLineDraw)} 1`}
+                  />
+                </g>
+              ) : null}
+            </g>
+          </svg>
+        ) : null}
+
+        {/* Layer 5: Painted amber polymerase shuttles (s06..s08) */}
+        {leftShuttleOpacity > 0.01 ? (
+          <Img
+            src={p.shuttleSrc}
+            style={{
+              position: "absolute",
+              left: leftShuttleX - sW * 0.72,
+              top: leftShuttleY - sH * 0.52,
+              width: sW,
+              height: sH,
+              opacity: leftShuttleOpacity,
+              filter: "drop-shadow(0 12px 18px rgba(24, 34, 48, 0.34))",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+        {rightShuttleOpacity > 0.01 ? (
+          <Img
+            src={p.shuttleSrc}
+            style={{
+              position: "absolute",
+              left: rightShuttleX - sW * 0.28,
+              top: rightShuttleY - sH * 0.52,
+              width: sW,
+              height: sH,
+              transform: "scaleX(-1)",
+              opacity: rightShuttleOpacity,
+              filter: "drop-shadow(0 12px 18px rgba(24, 34, 48, 0.34))",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Layer 6: s10 painted living organisms (unified smooth groups!) */}
+        {bactGroup && bactGroup.opacity > 0.01 ? (
+          <Img
+            src={p.bacteriumSrc}
+            style={{
+              position: "absolute",
+              left: bactGroup.imgLeft,
+              top: bactGroup.imgY - (bactGroup.imgW * (432 / 892)) / 2,
+              width: bactGroup.imgW,
+              height: "auto",
+              opacity: bactGroup.opacity,
+              filter: "drop-shadow(0 12px 20px rgba(24, 34, 48, 0.30))",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+        {maizeGroup && maizeGroup.opacity > 0.01 ? (
+          <Img
+            src={p.maizeSrc}
+            style={{
+              position: "absolute",
+              left: maizeGroup.imgLeft,
+              top: maizeGroup.imgY - (maizeGroup.imgW * (624 / 484)) / 2,
+              width: maizeGroup.imgW,
+              height: "auto",
+              opacity: maizeGroup.opacity,
+              filter: "drop-shadow(0 12px 20px rgba(24, 34, 48, 0.30))",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+        {soloBactOpacity > 0.01 ? (
+          <Img
+            src={p.bacteriumSrc}
+            style={{
+              position: "absolute",
+              left: lerp(-360, 128, soloBactSlide),
+              top: 562,
+              width: 356,
+              height: "auto",
+              opacity: soloBactOpacity,
+              filter: "drop-shadow(0 12px 20px rgba(24, 34, 48, 0.30))",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+        {soloMaizeOpacity > 0.01 ? (
+          <Img
+            src={p.maizeSrc}
+            style={{
+              position: "absolute",
+              left: lerp(-240, 212, soloMaizeSlide),
+              top: 506,
+              width: 224,
+              height: "auto",
+              opacity: soloMaizeOpacity,
+              filter: "drop-shadow(0 12px 20px rgba(24, 34, 48, 0.30))",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+        {pairOpacity > 0.01 ? (
+          <div style={{ opacity: pairOpacity * lerp(1, 0.72, compSoften) }}>
+            <Img
+              src={p.bacteriumSrc}
+              style={{
+                position: "absolute",
+                left: lerp(-220, 96, bactPairEnter),
+                top: 660,
+                width: 200,
+                height: "auto",
+                filter: "drop-shadow(0 10px 16px rgba(24, 34, 48, 0.28))",
+                pointerEvents: "none",
+              }}
+            />
+            <Img
+              src={p.maizeSrc}
+              style={{
+                position: "absolute",
+                left: lerp(2000, 1054, maizePairEnter),
+                top: 626,
+                width: 126,
+                height: "auto",
+                filter: "drop-shadow(0 10px 16px rgba(24, 34, 48, 0.28))",
+                pointerEvents: "none",
+              }}
+            />
+          </div>
+        ) : null}
+
+        {/* Layer 6b: s01 soft 90 px-wide Gaussian blurs over BOTH hook joins */}
+        {hookJoinBlurOpacity > 0.01 ? (
+          <div style={{ opacity: hookJoinBlurOpacity, pointerEvents: "none" }}>
+            {[GEO.PIECE_LEFT, GEO.PIECE_RIGHT].map((jx) => (
+              <div
+                key={`hook-blur-${jx}`}
+                style={{
+                  position: "absolute",
+                  left: jx - 45,
+                  top: bridgeY - 120,
+                  width: 90,
+                  height: 240,
+                  backdropFilter: "blur(14px)",
+                  WebkitBackdropFilter: "blur(14px)",
+                  maskImage: "radial-gradient(ellipse 50% 50% at 50% 50%, #000 56%, transparent 100%)",
+                  WebkitMaskImage: "radial-gradient(ellipse 50% 50% at 50% 50%, #000 56%, transparent 100%)",
+                  background:
+                    "radial-gradient(ellipse 50% 50% at 50% 50%, rgba(226, 232, 238, 0.58) 0%, rgba(226, 232, 238, 0.30) 58%, rgba(226, 232, 238, 0) 100%)",
+                }}
+              />
+            ))}
+          </div>
+        ) : null}
+
+        {/* Layer 7: "?" glyphs inside open empty gaps (s06 / s07_hold) */}
+        {questionOpacity > 0.01 ? (
+          <div style={{ opacity: questionOpacity, pointerEvents: "none" }}>
+            <div
+              style={{
+                position: "absolute",
+                left: GEO.LEFT_T_LEFT,
+                top: bridgeY - bandHalfGap - 8,
+                width: GEO.TARGET_W,
+                textAlign: "center",
+                fontSize: 64,
+                fontWeight: 800,
+                color: "#7A4802",
+                textShadow: "0 2px 10px rgba(255, 250, 232, 0.92)",
+              }}
+            >
+              ?
+            </div>
+            <div
+              style={{
+                position: "absolute",
+                left: GEO.RIGHT_T_LEFT,
+                top: bridgeY - 2,
+                width: GEO.TARGET_W,
+                textAlign: "center",
+                fontSize: 64,
+                fontWeight: 800,
+                color: "#7A4802",
+                textShadow: "0 2px 10px rgba(255, 250, 232, 0.92)",
+              }}
+            >
+              ?
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+// ===== dna.ts =====
+// Single source of truth for DNA sequences, exact colors, bridge geometry, and biological assertions.
+
+export type Base = "A" | "T" | "G" | "C";
+
+export const BASE_COLORS: Record<Base, { fill: string; shade: string; highlight: string }> = {
+  // Sage (A) <-> Plum (T): rounded peg / socket
+  A: { fill: "#5F9B6D", shade: "#3F6E4A", highlight: "#98CCA4" },
+  T: { fill: "#8C5286", shade: "#61335D", highlight: "#BA84B5" },
+  // Coral (G) <-> Ochre (C): angled peg / socket
+  G: { fill: "#D46650", shade: "#9B4231", highlight: "#F09B89" },
+  C: { fill: "#D49B38", shade: "#996B1E", highlight: "#F2C672" },
+};
+
+export function complementBase(b: Base): Base {
+  switch (b) {
+    case "A":
+      return "T";
+    case "T":
+      return "A";
+    case "G":
+      return "C";
+    case "C":
+      return "G";
+  }
+}
+
+export function complement(seq: string): string {
+  return [...seq].map((ch) => complementBase(ch as Base)).join("");
+}
+
+export function revComp(seq: string): string {
+  return [...complement(seq)].reverse().join("");
+}
+
+// 9-bar landing spot (made-up example from script.json)
+export const TARGET_TOP = "GGATACCTT"; // Director: lopsided on purpose, so that a copy and a mirror image look different
+export const TARGET_BOT = complement(TARGET_TOP);
+
+// Landing spot in the second DNA (s10): other letters, and it too stands on both sides after the copy has landed
+export const SECOND_TOP = "TCAAGTCCA";
+export const SECOND_BOT = complement(SECOND_TOP);
+
+// Inverted repeat end caps on the jumping piece (4 bars each)
+export const INV_LEFT_TOP = "CAGT";
+export const INV_LEFT_BOT = complement(INV_LEFT_TOP);
+export const INV_RIGHT_TOP = "ACTG";
+export const INV_RIGHT_BOT = complement(INV_RIGHT_TOP);
+export const INV_RIGHT_BOT_INWARD = [...INV_RIGHT_BOT].reverse().join("");
+
+// Maize 8-bar comparison repeat (s10: visibly 1 bar shorter than 9)
+export const MAIZE_TOP = "GGATACCT";
+export const MAIZE_BOT = complement(MAIZE_TOP);
+
+// Runtime biological & geometric assertions (throw if ever violated)
+if (TARGET_TOP.length !== 9) {
+  throw new Error(`Expected 9-bar TARGET_TOP, got ${TARGET_TOP.length}`);
+}
+if (TARGET_BOT !== "CCTATGGAA") {
+  throw new Error(`Unexpected TARGET_BOT: ${TARGET_BOT}`);
+}
+if (complement(TARGET_TOP) !== TARGET_BOT) {
+  throw new Error("TARGET_TOP and TARGET_BOT are not Watson-Crick complements.");
+}
+if (INV_LEFT_TOP !== "CAGT" || INV_RIGHT_BOT_INWARD !== "CAGT") {
+  throw new Error("Inverted repeat left top and right bottom inward do not match CAGT.");
+}
+if (revComp(INV_RIGHT_TOP) !== INV_LEFT_TOP) {
+  throw new Error("revComp(INV_RIGHT_TOP) !== INV_LEFT_TOP");
+}
+if (MAIZE_TOP.length !== 8 || complement(MAIZE_TOP) !== MAIZE_BOT) {
+  throw new Error("Maize repeat must be an 8-bp complementary sequence.");
+}
+
+// Verify s08 fill reconstruction produces identical left and right copies
+export const S08_LEFT_BUILT_TOP = [...TARGET_TOP].join("");
+export const S08_RIGHT_BUILT_BOT = [...TARGET_BOT]
+  .reverse()
+  .reduce<string[]>((acc, ch, revIdx) => {
+    const idx = TARGET_BOT.length - 1 - revIdx;
+    acc[idx] = ch;
+    return acc;
+  }, [])
+  .join("");
+if (S08_LEFT_BUILT_TOP !== TARGET_TOP || S08_RIGHT_BUILT_BOT !== TARGET_BOT) {
+  throw new Error("s08 gap-fill reconstruction mismatch.");
+}
+
+// Bridge geometry (single source of truth in 1920x1080 coordinates)
+// Note #1:
+// - Close scenes (s04, s05 uncut): 222 px band height (210-240 px target), 44 px bar + 6 px gap (50 px pitch)
+// - Both-sides scenes (s01, s06..s11): 150 px band height, shortened blue piece (380 px w/ break mark), 44 px bar + 6 px gap
+export const GEO = {
+  CX: 960,
+
+  // Letter (bar) dimensions shared cleanly across close & both-sides scenes
+  BAR_PITCH: 50,
+  BAR_WIDTH: 44,
+  BAR_GAP: 6,
+  TARGET_N: 9,
+  TARGET_W: 9 * 50, // 450 px
+
+  // CLOSE band profile (total height = 2*(100 + 11) = 222 px)
+  CLOSE_HALF_GAP: 100,
+  CLOSE_RAIL_STROKE: 22,
+  CLOSE_RUNG_HALF_LEN: 89,
+
+  // BOTH-SIDES band profile (total height = 2*(66 + 9) = 150 px)
+  BOTH_HALF_GAP: 66,
+  BOTH_RAIL_STROKE: 18,
+  BOTH_RUNG_HALF_LEN: 57,
+
+  // Aliases for default both-sides geometry
+  RAIL_HALF_GAP: 66,
+  RAIL_STROKE: 18,
+  RUNG_HALF_LEN: 57,
+
+  // Uncut centered 9-bar landing spot (s04, start of s05)
+  CENTER_T_LEFT: 960 - (9 * 50) / 2, // 735
+  CENTER_T_RIGHT: 960 + (9 * 50) / 2, // 1185
+
+  // Separated finished symmetric bridge (s01, s06..s09, s11)
+  // Left 9: 320..770 (450 px) | Shortened piece: 770..1150 (380 px) | Right 9: 1150..1600 (450 px)
+  LEFT_T_LEFT: 320,
+  LEFT_T_RIGHT: 320 + 9 * 50, // 770
+  PIECE_LEFT: 770,
+  PIECE_RIGHT: 1150,
+  PIECE_W: 1150 - 770, // 380 px
+  RIGHT_T_LEFT: 1150,
+  RIGHT_T_RIGHT: 1150 + 9 * 50, // 1600
+
+  // Exact horizontal shift from center 9-bar strip to separated left/right halves
+  SPLIT_DX: 415, // 735 - 320 === 1150 - 735 === 415
+  // Exact glide distance for s08b peak overlay (left 9 -> right 9)
+  GLIDE_DX: 830, // 1150 - 320 === 830
+
+  // End cap width inside jumping piece (4 bars each side)
+  CAP_N: 4,
+} as const;
+
+if (GEO.BAR_WIDTH + GEO.BAR_GAP !== GEO.BAR_PITCH) {
+  throw new Error("BAR_WIDTH + BAR_GAP must equal BAR_PITCH.");
+}
+if ((GEO.CLOSE_HALF_GAP + GEO.CLOSE_RAIL_STROKE / 2) * 2 !== 222) {
+  throw new Error("CLOSE band height must be in 210..240 px (expected 222).");
+}
+if ((GEO.BOTH_HALF_GAP + GEO.BOTH_RAIL_STROKE / 2) * 2 !== 150) {
+  throw new Error("BOTH band height must be 150 px.");
+}
+if (GEO.CENTER_T_LEFT - GEO.LEFT_T_LEFT !== GEO.SPLIT_DX) {
+  throw new Error("Left split offset geometry mismatch.");
+}
+if (GEO.RIGHT_T_LEFT - GEO.CENTER_T_LEFT !== GEO.SPLIT_DX) {
+  throw new Error("Right split offset geometry mismatch.");
+}
+if (GEO.RIGHT_T_LEFT - GEO.LEFT_T_LEFT !== GEO.GLIDE_DX) {
+  throw new Error("s08b glide distance mismatch.");
+}
+if (GEO.RIGHT_T_RIGHT - GEO.RIGHT_T_LEFT !== GEO.TARGET_W) {
+  throw new Error("Right target width mismatch.");
+}
+if (GEO.LEFT_T_RIGHT - GEO.LEFT_T_LEFT !== GEO.TARGET_W) {
+  throw new Error("Left target width mismatch.");
+}
+
+// Visual palette for lighter warm mid blue-gray look round
+export const PALETTE = {
+  // Host DNA: warm pale gray (not steel!)
+  hostRailDark: "#7C7262",
+  hostRail: "#EFE6D6",
+  hostRailSpec: "#FBF7EF",
+  hostRungTop: "#CCC4B6",
+  hostRungBot: "#B7AEA0",
+
+  // Jumping piece (slate blue with clearly darker end caps & crisp edge sheen)
+  pieceBody: "#4D78A3",
+  pieceBodyDark: "#315071",
+  pieceBodyLight: "#76A0C9",
+  pieceCap: "#233951",
+  pieceCapEdge: "#142334",
+  pieceCapHighlight: "#486B92",
+  pieceRail: "#8AB4DE",
+  pieceRailDark: "#1D3248",
+
+  // Hero 9-letter soft gold ground
+  heroGroundFill: "rgba(244, 198, 92, 0.34)",
+  heroGroundStroke: "rgba(182, 126, 20, 0.72)",
+  heroGroundSoft: "rgba(250, 214, 120, 0.28)",
+
+  // Indicators
+  gold: "#E8AE30",
+  goldBright: "#FFD86E",
+  goldDeep: "#9C6509",
+  goldText: "#5C3503",
+  coral: "#D95D48",
+  coralDeep: "#8E3122",
+  coralText: "#7B2316",
+  amberGap: "#8E5404",
+  amberBracket: "#C97E0A",
+
+  // High-contrast ink over lightened mid blue-gray background
+  ink: "#162332",
+  inkSoft: "#233447",
+  inkMuted: "#364A61",
+  textHalo: "0 2px 10px rgba(250, 246, 236, 0.85), 0 0 2px rgba(250, 246, 236, 0.92)",
+
+  // Choice pills (crisp dark navy slate with cream text for strong contrast on light background)
+  pillBg: "rgba(34, 52, 74, 0.93)",
+  pillBorder: "rgba(235, 228, 212, 0.88)",
+  pillWinBg: "rgba(166, 108, 12, 0.96)",
+  pillWinBorder: "#FFD86E",
+} as const;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import { BridgeWorld, type WorldProps } from "./BridgeWorld";
+import { GEO, PALETTE } from "./dna";
+
+// Shared typography helpers (all labels >= 46 px; 38 px only for made-up example tag; 48 px for gap counters)
+const LABEL_FONT = "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+
+const FloatingLabel: React.FC<{
+  x: number; // horizontal center
+  y: number; // vertical top
+  opacity: number;
+  fontSize?: number;
+  color?: string;
+  weight?: number;
+  children: React.ReactNode;
+}> = ({ x, y, opacity, fontSize = 46, color = PALETTE.ink, weight = 700, children }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translateX(-50%)",
+        fontFamily: LABEL_FONT,
+        fontSize,
+        fontWeight: weight,
+        lineHeight: 1.15,
+        color,
+        whiteSpace: "nowrap",
+        textShadow: PALETTE.textHalo,
+        opacity,
+        pointerEvents: "none",
+        letterSpacing: -0.2,
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+const ChoicePill: React.FC<{
+  x: number; // horizontal center
+  y: number; // vertical top
+  text: string;
+  opacity: number;
+  highlighted?: boolean;
+}> = ({ x, y, text, opacity, highlighted = false }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translateX(-50%)",
+        padding: "13px 34px",
+        borderRadius: 999,
+        fontFamily: LABEL_FONT,
+        fontSize: 46,
+        fontWeight: highlighted ? 700 : 600,
+        lineHeight: 1.1,
+        color: highlighted ? "#FFF9E6" : "#F7F3EA",
+        backgroundColor: highlighted ? PALETTE.pillWinBg : PALETTE.pillBg,
+        border: `3.5px solid ${highlighted ? PALETTE.pillWinBorder : PALETTE.pillBorder}`,
+        boxShadow: highlighted
+          ? "0 0 26px rgba(242, 190, 74, 0.55), 0 8px 20px rgba(18, 28, 42, 0.35)"
+          : "0 8px 20px rgba(18, 28, 42, 0.30)",
+        whiteSpace: "nowrap",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity: number;
+  color?: string;
+}> = ({ x1, y1, x2, y2, opacity, color = "#1C2E42" }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="rgba(252,248,238,0.86)" strokeWidth={7} strokeLinecap="round" />
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={3.5} strokeLinecap="round" />
+      <circle cx={x2} cy={y2} r={6} fill={color} stroke="rgba(252,248,238,0.92)" strokeWidth={2.5} />
+    </svg>
+  );
+};
+
+function useMediaSources() {
+  const { mediaSrc } = useScene();
+  return {
+    bgSrc: mediaSrc("bg-nucleus.jpg")!,
+    transposaseSrc: mediaSrc("cut-transposase-body.png")!,
+    shuttleSrc: mediaSrc("cut-polymerase-shuttle.png")!,
+    bacteriumSrc: mediaSrc("cut-bacterium.png")!,
+    maizeSrc: mediaSrc("cut-maize-kernel.png")!,
+  };
+}
+
+// ------------------------------------------------------------------ s01: Hook (finished bridge, no seam)
+const s01: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const media = useMediaSources();
+
+  const fDrop = at("drops into a chromosome");
+  const fSeal = at("join is sealed");
+  const fLong = at("Long afterward");
+
+  const dropT = easeOutCubic(progress(frame, Math.max(0, fDrop - 14), 56));
+  const splitT = easeInOutCubic(progress(frame, Math.max(0, fDrop - 8), 46));
+  const sealT = easeInOutCubic(progress(frame, fSeal, 28));
+  const liftOutT = easeInOutCubic(progress(frame, fSeal + 12, 48));
+  const driftT = easeInOutCubic(progress(frame, fLong - 12, Math.max(1, durationInFrames - (fLong - 12))));
+
+  const bridgeY = 550;
+  const pieceY = lerp(280, bridgeY, dropT);
+  // Larger transposase (720 px, feet IN FRONT of piece ends, arch BEHIND), enters from above & lifts straight upward
+  const transposaseWidth = 720;
+  const restTop = bridgeY - 492; // top = 58 px (completely inside frame!)
+  const pieceDeltaY = pieceY - bridgeY;
+  const transposaseTop = restTop + pieceDeltaY - lerp(0, 680, liftOutT);
+  const transposaseOpacity = fadeIn(frame, 0, 14) * (1 - liftOutT);
+  // Fix #4: soft 90 px-wide blur over both joins once the piece comes down, staying to the end of s01
+  const hookJoinBlurOpacity = easeOutCubic(progress(frame, fSeal + 34, 20)); // Director: only when the enzyme has gone, so that it does not smear its feet
+
+  const world: WorldProps = {
+    ...media,
+    lightingMode: "hook",
+    camScale: lerp(1.0, 1.07, driftT),
+    bandHalfGap: GEO.BOTH_HALF_GAP,
+    railStroke: GEO.BOTH_RAIL_STROKE,
+    bridgeY,
+    leftShift: lerp(0, -GEO.SPLIT_DX, splitT),
+    rightShift: lerp(0, GEO.SPLIT_DX, splitT),
+    hookSeamless: true,
+    hookJoinBlurOpacity,
+    targetColorMix: 0,
+    heroGroundOpacity: 0,
+    splitMode: false,
+    pieceOpacity: fadeIn(frame, 0, 10),
+    pieceY,
+    pieceWidth: GEO.PIECE_W,
+    pieceDetailMix: 0, // Seamless quiet slate piece in the hook!
+    pieceSeamOpacity: 1 - sealT,
+    transposaseOpacity,
+    transposaseX: 960,
+    transposaseTop,
+    transposaseWidth,
+  };
+
+  return (
+    <SceneFrame>
+      <BridgeWorld {...world} />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ title_card (2.4 s)
+const title_card: React.FC = () => <BrandTitle />;
+
+// ------------------------------------------------------------------ s02: Time runs back to transposase
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const media = useMediaSources();
+
+  const fClue = at("leaves a clue");
+  const fBack = at("go back");
+  const fLands = at("lands");
+  const fEnzyme = at("enzyme");
+  const fTransposase = at("called transposase");
+
+  const sweepP = progress(frame, fClue, 48);
+  const reverseSweep = sweepP > 0 && sweepP < 1 ? sweepP : -1;
+
+  // Unseal & lift piece upward while host bridge closes and glides down out of frame
+  const liftT = easeInOutCubic(progress(frame, fBack, 58));
+  const hostDropT = easeInOutCubic(progress(frame, fBack + 24, 58));
+  const widenT = easeInOutCubic(progress(frame, fLands, 38));
+  const archInT = easeOutCubic(progress(frame, fEnzyme, 42));
+  const labelOp = fadeIn(frame, fTransposase, 12);
+
+  // Piece morphs smoothly from BOTH height (150 px) to CLOSE height (222 px) and widens!
+  const pieceY = lerp(550, 565, widenT) - Math.sin(liftT * Math.PI) * 36;
+  const pieceWidth = lerp(GEO.PIECE_W, 660, widenT);
+  const pieceHalfGap = lerp(GEO.BOTH_HALF_GAP, GEO.CLOSE_HALF_GAP, widenT);
+  const pieceRailStroke = lerp(GEO.BOTH_RAIL_STROKE, GEO.CLOSE_RAIL_STROKE, widenT);
+
+  // Larger transposase (780 px, feet IN FRONT of both ends, arch BEHIND), enters from above, top completely in frame!
+  const transposaseWidth = lerp(720, 800, widenT);
+  const restTop = 40;
+  const transposaseTop = lerp(-620, restTop, archInT);
+
+  const world: WorldProps = {
+    ...media,
+    lightingMode: "reverse",
+    reverseSweep,
+    bandHalfGap: GEO.BOTH_HALF_GAP,
+    railStroke: GEO.BOTH_RAIL_STROKE,
+    bridgeY: 550,
+    leftShift: lerp(-GEO.SPLIT_DX, 0, liftT),
+    rightShift: lerp(GEO.SPLIT_DX, 0, liftT),
+    hookSeamless: true,
+    hostOffsetY: lerp(0, 760, hostDropT),
+    bridgeOpacity: 1 - clamp(hostDropT * 1.25),
+    targetColorMix: 0,
+    heroGroundOpacity: 0,
+    splitMode: false,
+    pieceOpacity: 1,
+    pieceY,
+    pieceWidth,
+    pieceHalfGap,
+    pieceRailStroke,
+    pieceDetailMix: lerp(0, 1, clamp((liftT - 0.15) / 0.65)),
+    pieceSeamOpacity: clamp(liftT * 2),
+    transposaseOpacity: archInT,
+    transposaseX: 960,
+    transposaseTop,
+    transposaseWidth,
+  };
+
+  // Look note #8: leader touches the TEAL ENZYME ARCH on the left, NOT the DNA!
+  // At width 800, left edge of arch at y=280 is ~ x=612.
+  return (
+    <SceneFrame>
+      <BridgeWorld {...world} />
+      <LeaderLine x1={438} y1={284} x2={618} y2={284} opacity={labelOp} />
+      <FloatingLabel x={294} y={258} opacity={labelOp}>
+        Transposase
+      </FloatingLabel>
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s03: Inverted repeats (slow 30f half turn about middle!)
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const media = useMediaSources();
+
+  const fHolds = at("holds the piece");
+  const fInv = at("inverted repeats");
+  const fRead = at("Read inward");
+
+  const widenT = easeInOutCubic(progress(frame, fHolds, 42));
+  const transOutOp = fadeOut(frame, fInv - 6, 12);
+  const invOp = fadeIn(frame, fInv, 12);
+  const chevOp = fadeIn(frame, fInv, 14);
+
+  // Fix #10: 80 frames total (linear — NO double easing!): 12f lift, 30f slow 180-deg half turn about its middle,
+  // 24f glide leftward, 14f settle on left end -> lands at frame 298, holds 42f (1.4 s) through frame 340!
+  const flipStart = fRead - 5; // 218
+  const flipProgress = clamp((frame - flipStart) / 80);
+  const flipMatchFlash = fadeIn(frame, flipStart + 76, 12);
+
+  // Piece widens boldly to 960 px at lower center y=625 so the 180-deg flipped end cap sits INSIDE the arch cavity!
+  const pieceWidth = lerp(660, 960, widenT);
+  const pieceY = lerp(565, 625, widenT);
+  const pieceHalfGap = lerp(GEO.CLOSE_HALF_GAP, 98, widenT);
+  // Fix #5: enzyme dims to 0.35 while speaking of the ends it holds; top never cut by frame (top >= 36 px!)
+  const archW = lerp(800, 880, widenT);
+  const archTop = lerp(40, 36, widenT);
+  const dimForEnds = easeInOutCubic(progress(frame, Math.max(0, fHolds - 6), 22));
+
+  const world: WorldProps = {
+    ...media,
+    lightingMode: "focus",
+    camScale: 1.0,
+    bridgeOpacity: 0,
+    pieceOpacity: 1,
+    pieceY,
+    pieceWidth,
+    pieceHalfGap,
+    pieceRailStroke: GEO.CLOSE_RAIL_STROKE,
+    pieceDetailMix: 1,
+    pieceSeamOpacity: 1,
+    chevronOpacity: chevOp,
+    flipProgress,
+    flipMatchFlash,
+    transposaseOpacity: lerp(1.0, 0.35, dimForEnds),
+    transposaseAllBehind: widenT > 0.25,
+    transposaseX: 960,
+    transposaseTop: archTop,
+    transposaseWidth: archW,
+  };
+
+  return (
+    <SceneFrame>
+      <BridgeWorld {...world} />
+      <LeaderLine x1={438} y1={284} x2={618} y2={284} opacity={transOutOp} />
+      <FloatingLabel x={294} y={258} opacity={transOutOp}>
+        Transposase
+      </FloatingLabel>
+      <FloatingLabel x={960} y={818} opacity={invOp} color={PALETTE.coralText}>
+        Inverted repeats
+      </FloatingLabel>
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s04: Meet the 9-bar landing spot (whole DNA at once, both strands light up in place!)
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+  const media = useMediaSources();
+
+  const fMadeUp = at("made-up example");
+  const fNine = at("nine paired letters");
+  const fRightNow = at("right now");
+  const fOne = at("only one copy");
+
+  const clearT = easeInOutCubic(progress(frame, 0, 24));
+  // Fix #1: whole host DNA stands in the middle at once (leftShift = rightShift = 0),
+  // and both strands of all 9 letters light up in place immediately (frames 12..56)!
+  const bridgeOp = fadeIn(frame, 0, 10);
+  const colorIn = easeInOutCubic(progress(frame, 10, 28));
+  const initialSweep = progress(frame, 12, 46) * 9.5;
+  const targetPulseIdx = frame >= fNine && frame <= fNine + 56 ? progress(frame, fNine, 56) * 9.5 : -1;
+  const bracketOp = fadeIn(frame, fNine, 12);
+  const tagOp = fadeIn(frame, fMadeUp, 12);
+  const oneTrayT = easeInOutCubic(progress(frame, fRightNow - 2, 34));
+  const onePulse = fOne > 0 ? Math.sin(clamp((frame - fOne) / 28) * Math.PI) : 0;
+
+  const world: WorldProps = {
+    ...media,
+    lightingMode: "focus",
+    bandHalfGap: GEO.CLOSE_HALF_GAP, // 222 px band height!
+    railStroke: GEO.CLOSE_RAIL_STROKE,
+    // Exiting s03 piece & arch lift smoothly upward
+    pieceOpacity: 1 - clearT,
+    pieceY: lerp(625, -180, clearT),
+    pieceWidth: 960,
+    pieceHalfGap: 98,
+    pieceRailStroke: GEO.CLOSE_RAIL_STROKE,
+    pieceDetailMix: 1,
+    chevronOpacity: 1 - clearT,
+    flipProgress: 1,
+    flipMatchFlash: 1 - clearT,
+    transposaseOpacity: lerp(0.35, 0, clearT),
+    transposaseAllBehind: true,
+    transposaseX: 960,
+    transposaseTop: lerp(36, -760, clearT),
+    transposaseWidth: 880,
+    // Whole unbroken warm pale-gray host DNA stands centered at once (NO single-strand slide-in!)
+    bridgeOpacity: bridgeOp,
+    bridgeY: 540,
+    leftShift: 0,
+    rightShift: 0,
+    targetColorMix: colorIn,
+    heroGroundOpacity: colorIn,
+    targetSweepIdx: frame < 58 ? initialSweep : 10,
+    targetPulseIdx,
+    singleBracketOpacity: bracketOp * (0.85 + onePulse * 0.15),
+    singleSpotTray: oneTrayT * (0.85 + onePulse * 0.15),
+    countExampleBars: tagOp > 0.05,
+  };
+
+  const invFadeOut = fadeOut(frame, 0, 10);
+
+  return (
+    <SceneFrame>
+      <BridgeWorld {...world} />
+      <FloatingLabel x={960} y={818} opacity={invFadeOut} color={PALETTE.coralText}>
+        Inverted repeats
+      </FloatingLabel>
+      <FloatingLabel x={960} y={732} opacity={tagOp} fontSize={38} color={PALETTE.inkSoft} weight={600}>
+        <span>Made-up </span>
+        <span data-counter="exampleBars" data-total="9">9</span>
+        <span>-letter example</span>
+      </FloatingLabel>
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s05: Slow staggered cut and spread (222 -> 150 px)
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const media = useMediaSources();
+
+  const fNoStraight = at("straight across");
+  const fTopStrand = at("snips the top strand");
+  const fTopCut = at("before those letters");
+  const fBotStrand = at("bottom strand");
+  const fBotCut = at("after them");
+  const fStagger = at("staggered cut");
+  const fSlide = at("halves slide apart");
+  const fLeftBare = at("left half has");
+  const fRightBare = at("right half has");
+
+  const camScale = 1.0;
+
+  // Larger transposase (800 px, feet aligned to exact cut sites 735 & 1185, feet IN FRONT, arch BEHIND!)
+  const tIn = easeOutCubic(progress(frame, 10, 38));
+  const tShiftL = easeInOutCubic(progress(frame, fTopStrand - 4, 24));
+  const tShiftR = easeInOutCubic(progress(frame, fBotStrand - 4, 28));
+  const tBackC = easeInOutCubic(progress(frame, fStagger - 8, 26));
+  const tOut = easeInOutCubic(progress(frame, fSlide, 44));
+  // Fix #5: enzyme solid when arriving & leaving, 35% opaque while speaking of cuts "just before" & "just after"!
+  const dimForCut =
+    easeInOutCubic(progress(frame, fTopStrand - 18, 18)) *
+    (1 - easeInOutCubic(progress(frame, fSlide - 14, 18)));
+  const transposaseOpacity = tIn * (1 - tOut) * lerp(1.0, 0.35, dimForCut);
+  const transposaseX = lerp(
+    lerp(lerp(960, 946, tShiftL), 974, tShiftR),
+    960,
+    tBackC
+  );
+  const dipTop = Math.sin(clamp((frame - fTopCut + 4) / 26) * Math.PI) * 16;
+  const dipBot = Math.sin(clamp((frame - fBotCut + 4) / 26) * Math.PI) * 16;
+  const transposaseTop = lerp(-660, 36, tIn) + dipTop + dipBot - lerp(0, 660, tOut);
+
+  const straightOp = fadeWindow(frame, fNoStraight - 6, fTopStrand + 4, 8, 16);
+
+  const topCutOpen = easeOutCubic(progress(frame, fTopCut, 16));
+  const topCutFlash = frame >= fTopCut && frame <= fTopCut + 22 ? 1 - (frame - fTopCut) / 22 : 0;
+  const botCutOpen = easeOutCubic(progress(frame, fBotCut, 16));
+  const botCutFlash = frame >= fBotCut && frame <= fBotCut + 22 ? 1 - (frame - fBotCut) / 22 : 0;
+
+  const topCutMark = fadeIn(frame, fTopCut - 2, 10) * (1 - easeInOutCubic(progress(frame, fSlide, 22)));
+  const botCutMark = fadeIn(frame, fBotCut - 2, 10) * (1 - easeInOutCubic(progress(frame, fSlide, 22)));
+
+  const staggerDraw = easeInOutCubic(progress(frame, fStagger - 10, 30));
+  const staggerLineOp = fadeWindow(frame, fStagger - 10, fSlide + 22, 10, 20);
+
+  // Slide halves apart to EXACT ±415 px AND smoothly morph band height 222 px -> 150 px!
+  const slideT = easeInOutCubic(progress(frame, fSlide, 68));
+  const leftShift = lerp(0, -GEO.SPLIT_DX, slideT);
+  const rightShift = lerp(0, GEO.SPLIT_DX, slideT);
+  const bandHalfGap = lerp(GEO.CLOSE_HALF_GAP, GEO.BOTH_HALF_GAP, slideT);
+  const railStroke = lerp(GEO.CLOSE_RAIL_STROKE, GEO.BOTH_RAIL_STROKE, slideT);
+
+  const leftBareTray = easeInOutCubic(progress(frame, fLeftBare - 6, 44));
+  const rightBareTray = easeInOutCubic(progress(frame, fRightBare - 6, 44));
+
+  const leftBareHL = frame >= fLeftBare && frame <= fLeftBare + 60 ? (frame - fLeftBare) / 60 : 0;
+  const rightBareHL = frame >= fRightBare && frame <= fRightBare + 60 ? (frame - fRightBare) / 60 : 0;
+
+  const prevTrayFade = fadeOut(frame, 0, 22);
+  const prevTagFade = fadeOut(frame, 0, 10);
+  const labelOp = fadeIn(frame, fStagger, 12);
+
+  const world: WorldProps = {
+    ...media,
+    lightingMode: "focus",
+    camScale,
+    bandHalfGap,
+    railStroke,
+    bridgeY: 540,
+    leftShift,
+    rightShift,
+    targetColorMix: 1,
+    heroGroundOpacity: 1, // Soft gold hero ground splits with the two halves!
+    splitMode: false,
+    singleSpotTray: prevTrayFade * 0.85,
+    noStraightCutLine: straightOp,
+    topCutOpen: topCutOpen * (1 - slideT),
+    botCutOpen: botCutOpen * (1 - slideT),
+    topCutMark,
+    botCutMark,
+    topCutFlash,
+    botCutFlash,
+    staggerLineOpacity: staggerLineOp,
+    staggerLineDraw: staggerDraw,
+    leftBareTray,
+    rightBareTray,
+    leftBareHighlight: leftBareHL,
+    rightBareHighlight: rightBareHL,
+    transposaseOpacity,
+    transposaseX,
+    transposaseTop,
+    transposaseWidth: 800,
+  };
+
+  return (
+    <SceneFrame>
+      <BridgeWorld {...world} />
+      <FloatingLabel x={960} y={732} opacity={prevTagFade} fontSize={38} color={PALETTE.inkSoft} weight={600}>
+        <span>Made-up </span>
+        <span data-fixed-number="example length carried from previous scene">9</span>
+        <span>-letter example</span>
+      </FloatingLabel>
+      <FloatingLabel x={960} y={778} opacity={labelOp} color={PALETTE.goldText}>
+        Staggered cut
+      </FloatingLabel>
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s06: Piece drops in, 2 gaps open, choices
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const media = useMediaSources();
+
+  const fDrop = at("drops in between");
+  const fJoin = at("joins the tip");
+  const fTwoGaps = at("two gaps");
+  const fEither = at("either side");
+  const fRepair = at("Repair enzymes");
+  const fWhenDone = at("When they're done");
+  const fMatch = at("sides match");
+  const fMirror = at("mirror images");
+  const fLost = at("be lost");
+
+  const shiftUpT = easeInOutCubic(progress(frame, 0, 32));
+  const bridgeY = lerp(540, 485, shiftUpT);
+  const topY = bridgeY - GEO.BOTH_HALF_GAP;
+  const botY = bridgeY + GEO.BOTH_HALF_GAP;
+
+  const dropT = easeOutCubic(progress(frame, Math.max(0, fDrop - 16), 44));
+  const liftOutT = easeInOutCubic(progress(frame, fJoin + 8, 42));
+  const pieceY = lerp(220, bridgeY, dropT);
+  const pieceOpacity = fadeIn(frame, Math.max(0, fDrop - 18), 12);
+  const transposaseOpacity = pieceOpacity * (1 - liftOutT);
+  const transposaseTop = (pieceY - bridgeY) + 36 - lerp(0, 620, liftOutT);
+
+  const joinFlash = frame >= fJoin && frame <= fJoin + 26 ? 1 - (frame - fJoin) / 26 : 0;
+  const chevronPulse =
+    frame >= fJoin && frame <= fJoin + 48 ? Math.sin(((frame - fJoin) / 48) * Math.PI) * 0.9 : 0;
+
+  const gapOp = fadeIn(frame, fTwoGaps, 14);
+  const prevFade = fadeOut(frame, 0, 10);
+
+  const leftCavityPulse = easeInOutCubic(progress(frame, fTwoGaps - 4, 24));
+  const rightCavityPulse = easeInOutCubic(progress(frame, fEither - 14, 24));
+  const leftGapCavity = lerp(0.55, 1.0, leftCavityPulse);
+  const rightGapCavity = lerp(0.55, 1.0, rightCavityPulse);
+
+  // Repair shuttles glide in symmetrically from off-screen to poised edges, then dock on "When they're done"
+  const shuttleInT = easeOutCubic(progress(frame, fRepair - 8, 52));
+  const shuttleDockT = easeInOutCubic(progress(frame, fWhenDone, 36));
+  const leftShuttleX = lerp(lerp(-180, GEO.LEFT_T_LEFT - 70, shuttleInT), GEO.LEFT_T_LEFT, shuttleDockT);
+  const rightShuttleX = lerp(lerp(2100, GEO.RIGHT_T_RIGHT + 70, shuttleInT), GEO.RIGHT_T_RIGHT, shuttleDockT);
+
+  const matchOp = fadeIn(frame, fMatch, 10);
+  const mirrorOp = fadeIn(frame, fMirror, 10);
+  const lostOp = fadeIn(frame, fLost, 10);
+
+  const world: WorldProps = {
+    ...media,
+    lightingMode: "focus",
+    bandHalfGap: GEO.BOTH_HALF_GAP, // 150 px band height!
+    railStroke: GEO.BOTH_RAIL_STROKE,
+    bridgeY,
+    leftShift: -GEO.SPLIT_DX,
+    rightShift: GEO.SPLIT_DX,
+    targetColorMix: 1,
+    heroGroundOpacity: 1,
+    splitMode: true,
+    leftFilledCount: 0,
+    rightFilledCount: 0,
+    gapBracketOpacity: gapOp,
+    leftGapCavity,
+    rightGapCavity,
+    leftGapFocus: fadeWindow(frame, fTwoGaps - 4, fRepair - 8, 10, 18) * 0.72,
+    rightGapFocus: fadeWindow(frame, fEither - 14, fRepair - 8, 10, 18) * 0.72,
+    questionOpacity: gapOp,
+    joinSeamFlash: joinFlash,
+    pieceOpacity,
+    pieceY,
+    pieceWidth: GEO.PIECE_W,
+    pieceDetailMix: 1,
+    pieceSeamOpacity: 1,
+    chevronOpacity: chevronPulse,
+    transposaseOpacity,
+    transposaseX: 960,
+    transposaseTop,
+    transposaseWidth: 700,
+    leftShuttleOpacity: clamp(shuttleInT * 2),
+    leftShuttleX,
+    leftShuttleY: topY,
+    rightShuttleOpacity: clamp(shuttleInT * 2),
+    rightShuttleX,
+    rightShuttleY: botY,
+    countGapBars: gapOp > 0.05,
+  };
+
+  // Look note #4: BOTH stationary 48 px counters sit cleanly UNDER each gap!
+  return (
+    <SceneFrame>
+      <BridgeWorld {...world} />
+      <FloatingLabel x={960} y={778} opacity={prevFade} color={PALETTE.goldText}>
+        Staggered cut
+      </FloatingLabel>
+      <FloatingLabel x={GEO.LEFT_T_LEFT + GEO.TARGET_W / 2} y={626} opacity={gapOp} fontSize={48} color={PALETTE.amberGap}>
+        Left gap: <span data-counter="leftGap" data-total="9">0</span>/
+        <span data-fixed-number="total bars in gap">9</span>
+      </FloatingLabel>
+      <FloatingLabel x={GEO.RIGHT_T_LEFT + GEO.TARGET_W / 2} y={626} opacity={gapOp} fontSize={48} color={PALETTE.amberGap}>
+        Right gap: <span data-counter="rightGap" data-total="9">0</span>/
+        <span data-fixed-number="total bars in gap">9</span>
+      </FloatingLabel>
+      <ChoicePill x={545} y={890} text="Match" opacity={matchOp} />
+      <ChoicePill x={960} y={890} text="Mirror images" opacity={mirrorOp} />
+      <ChoicePill x={1375} y={890} text="Lost" opacity={lostOp} />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s07_hold: Silent 5.0 s thinking hold
+const s07_hold: React.FC = () => {
+  const { frame, durationSec } = useScene();
+  const media = useMediaSources();
+
+  const bridgeY = 485;
+  const topY = bridgeY - GEO.BOTH_HALF_GAP;
+  const botY = bridgeY + GEO.BOTH_HALF_GAP;
+  const breathe = Math.sin(frame / 14) * 3.5;
+
+  const world: WorldProps = {
+    ...media,
+    lightingMode: "focus",
+    bandHalfGap: GEO.BOTH_HALF_GAP,
+    railStroke: GEO.BOTH_RAIL_STROKE,
+    bridgeY,
+    leftShift: -GEO.SPLIT_DX,
+    rightShift: GEO.SPLIT_DX,
+    targetColorMix: 1,
+    heroGroundOpacity: 1,
+    splitMode: true,
+    leftFilledCount: 0,
+    rightFilledCount: 0,
+    gapBracketOpacity: 0.85 + Math.sin(frame / 16) * 0.15,
+    leftGapCavity: 1,
+    rightGapCavity: 1,
+    questionOpacity: 1,
+    pieceOpacity: 1,
+    pieceY: bridgeY,
+    pieceWidth: GEO.PIECE_W,
+    pieceDetailMix: 1,
+    pieceSeamOpacity: 1,
+    leftShuttleOpacity: 1,
+    leftShuttleX: GEO.LEFT_T_LEFT + breathe,
+    leftShuttleY: topY,
+    rightShuttleOpacity: 1,
+    rightShuttleX: GEO.RIGHT_T_RIGHT - breathe,
+    rightShuttleY: botY,
+    countGapBars: true,
+  };
+
+  return (
+    <SceneFrame>
+      <BridgeWorld {...world} />
+      <FloatingLabel x={GEO.LEFT_T_LEFT + GEO.TARGET_W / 2} y={626} opacity={1} fontSize={48} color={PALETTE.amberGap}>
+        Left gap: <span data-counter="leftGap" data-total="9">0</span>/
+        <span data-fixed-number="total bars in gap">9</span>
+      </FloatingLabel>
+      <FloatingLabel x={GEO.RIGHT_T_LEFT + GEO.TARGET_W / 2} y={626} opacity={1} fontSize={48} color={PALETTE.amberGap}>
+        Right gap: <span data-counter="rightGap" data-total="9">0</span>/
+        <span data-fixed-number="total bars in gap">9</span>
+      </FloatingLabel>
+      <ChoicePill x={545} y={890} text="Match" opacity={1} />
+      <ChoicePill x={960} y={890} text="Mirror images" opacity={1} />
+      <ChoicePill x={1375} y={890} text="Lost" opacity={1} />
+      <CountdownRing durationSec={durationSec} color={PALETTE.goldDeep} size={64} x={1756} y={954} />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s08: The shot that carries the idea!
+const s08: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const media = useMediaSources();
+
+  const fMatch = at("They match");
+  const fCopy = at("copies the bare strand");
+  const fLeftTalk = at("On the left");
+  const fRightTalk = at("On the right");
+  const fBoth = at("now each side has both");
+  const fDirect = at("direct repeats");
+  const fTSD = at("target site duplication");
+
+  const bridgeY = 485;
+  const topY = bridgeY - GEO.BOTH_HALF_GAP;
+  const botY = bridgeY + GEO.BOTH_HALF_GAP;
+
+  const wrongOut = fadeOut(frame, fMatch, 10);
+  const questionOut = fadeOut(frame, fMatch, 10);
+  const matchPillOp = fadeOut(frame, fBoth + 16, 12);
+
+  // Fill both 9-bar gaps bar by bar simultaneously with vertical drop-in!
+  const fillStart = fCopy;
+  const fillEnd = Math.max(fillStart + 90, fBoth - 28);
+  const stepFrames = (fillEnd - fillStart) / 9;
+  const rawFill = (frame - fillStart) / stepFrames;
+  const filledCount = clamp(Math.floor(rawFill + 0.0001), 0, 9);
+  const stepFrac = rawFill >= 0 && rawFill < 9 ? rawFill - Math.floor(rawFill) : 1;
+  const dropProgress = rawFill >= 0 && rawFill < 9 ? clamp(stepFrac / 0.36) : 1;
+
+  // Shuttles glide steadily along the gap; AFTER the 9th letter, they LIFT UP and fade (NEVER jump back!)
+  const glideSteps = rawFill < 0 ? 0 : rawFill >= 9 ? 9 : Math.floor(rawFill) + easeInOutCubic(clamp(stepFrac * 2.1));
+  const exitLiftT = easeInOutCubic(progress(frame, fillEnd + 8, 38));
+  const leftShuttleX = GEO.LEFT_T_LEFT + glideSteps * GEO.BAR_PITCH;
+  const rightShuttleX = GEO.RIGHT_T_RIGHT - glideSteps * GEO.BAR_PITCH;
+  const leftShuttleY = topY - exitLiftT * 240;
+  const rightShuttleY = botY + exitLiftT * 240;
+
+  const placeFlash = rawFill >= 0 && rawFill < 9.5 ? Math.max(0, 1 - stepFrac * 2.6) : 0;
+  const leftPlaceIdx = filledCount > 0 ? filledCount - 1 : -1;
+  const rightPlaceIdx = filledCount > 0 ? 9 - filledCount : -1;
+
+  const leftFocus = fadeWindow(frame, fLeftTalk - 4, fRightTalk - 8, 12, 16);
+  const rightFocus = fadeWindow(frame, fRightTalk - 4, fBoth - 10, 12, 16);
+
+  const countersOp = fadeOut(frame, fDirect - 24, 12);
+  const gapBracketOp = fadeOut(frame, fillEnd + 10, 14);
+
+  const arrowDraw = easeInOutCubic(progress(frame, fDirect - 4, 28));
+  const arrowOp = fadeIn(frame, fDirect - 4, 10);
+  const directLabelOp = fadeIn(frame, fDirect, 12) * fadeOut(frame, durationInFrames - 14, 12);
+  // Fix #7: wide bracket comes and goes WITH its label, never alone!
+  const tsdLabelOp = fadeIn(frame, fTSD - 4, 12) * fadeOut(frame, durationInFrames - 14, 12);
+  const tsdBraceOp = tsdLabelOp;
+
+  const bothFlash = frame >= fillEnd && frame <= fillEnd + 30 ? Math.sin(((frame - fillEnd) / 30) * Math.PI) * 0.7 : 0;
+
+  const world: WorldProps = {
+    ...media,
+    lightingMode: frame >= fMatch ? "warm" : "focus",
+    bandHalfGap: GEO.BOTH_HALF_GAP,
+    railStroke: GEO.BOTH_RAIL_STROKE,
+    bridgeY,
+    leftShift: -GEO.SPLIT_DX,
+    rightShift: GEO.SPLIT_DX,
+    targetColorMix: 1,
+    heroGroundOpacity: 1,
+    splitMode: true,
+    leftFilledCount: filledCount,
+    rightFilledCount: filledCount,
+    gapBracketOpacity: gapBracketOp,
+    leftGapCavity: 1,
+    rightGapCavity: 1,
+    leftGapFocus: Math.max(leftFocus, bothFlash * 0.7),
+    rightGapFocus: Math.max(rightFocus, bothFlash * 0.7),
+    leftPlaceFlash: placeFlash,
+    rightPlaceFlash: placeFlash,
+    leftPlaceIdx,
+    rightPlaceIdx,
+    dropProgress,
+    questionOpacity: questionOut,
+    pieceOpacity: 1,
+    pieceY: bridgeY,
+    pieceWidth: GEO.PIECE_W,
+    pieceDetailMix: 1,
+    pieceSeamOpacity: 1,
+    leftShuttleOpacity: 1 - exitLiftT,
+    leftShuttleX,
+    leftShuttleY,
+    rightShuttleOpacity: 1 - exitLiftT,
+    rightShuttleX,
+    rightShuttleY,
+    directArrowDraw: arrowDraw,
+    directArrowOpacity: arrowOp,
+    tsdBraceOpacity: tsdBraceOp,
+    countGapBars: countersOp > 0.01,
+  };
+
+  return (
+    <SceneFrame>
+      <BridgeWorld {...world} />
+      {countersOp > 0.01 ? (
+        <>
+          <FloatingLabel x={GEO.LEFT_T_LEFT + GEO.TARGET_W / 2} y={626} opacity={countersOp} fontSize={48} color={PALETTE.amberGap}>
+            Left gap: <span data-counter="leftGap" data-total="9">{filledCount}</span>/
+            <span data-fixed-number="total bars in gap">9</span>
+          </FloatingLabel>
+          <FloatingLabel x={GEO.RIGHT_T_LEFT + GEO.TARGET_W / 2} y={626} opacity={countersOp} fontSize={48} color={PALETTE.amberGap}>
+            Right gap: <span data-counter="rightGap" data-total="9">{filledCount}</span>/
+            <span data-fixed-number="total bars in gap">9</span>
+          </FloatingLabel>
+        </>
+      ) : null}
+      <ChoicePill x={545} y={890} text="Match" opacity={matchPillOp} highlighted={frame >= fMatch} />
+      <ChoicePill x={960} y={890} text="Mirror images" opacity={wrongOut} />
+      <ChoicePill x={1375} y={890} text="Lost" opacity={wrongOut} />
+      <FloatingLabel x={960} y={718} opacity={directLabelOp} color={PALETTE.goldText}>
+        Direct repeats
+      </FloatingLabel>
+      <FloatingLabel x={960} y={224} opacity={tsdLabelOp} color={PALETTE.goldText}>
+        Target-site duplication
+      </FloatingLabel>
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s08b: 2.0 s silent peak (left 9 glides ONTO right 9!)
+const s08b: React.FC = () => {
+  const { frame } = useScene();
+  const media = useMediaSources();
+
+  // Frames 0..28 (0.93s): left 9 replica rises, glides across, lands squarely ON right 9!
+  // Frames 28..60 (1.07s): HOLD steady for a full second with warm gold match glow!
+  const glideProgress = clamp(frame / 28);
+  const glideMatchGlow = fadeIn(frame, 26, 10);
+
+  const world: WorldProps = {
+    ...media,
+    lightingMode: "warm",
+    bandHalfGap: GEO.BOTH_HALF_GAP,
+    railStroke: GEO.BOTH_RAIL_STROKE,
+    bridgeY: 485,
+    leftShift: -GEO.SPLIT_DX,
+    rightShift: GEO.SPLIT_DX,
+    targetColorMix: 1,
+    heroGroundOpacity: 1,
+    splitMode: true,
+    leftFilledCount: 9,
+    rightFilledCount: 9,
+    pieceOpacity: 1,
+    pieceY: 485,
+    pieceWidth: GEO.PIECE_W,
+    pieceDetailMix: 1,
+    pieceSeamOpacity: 1,
+    directArrowDraw: 1,
+    directArrowOpacity: 1,
+    tsdBraceOpacity: 0, // Fix #7: no bracket alone without its label (keeps sky clear for gliding copy!)
+    glideOpacity: 1,
+    glideProgress,
+    glideMatchGlow,
+  };
+
+  return (
+    <SceneFrame>
+      <BridgeWorld {...world} />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s09: Two kinds of repeats (no dark dashed ghost!)
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const media = useMediaSources();
+
+  const fInv = at("inverted repeats");
+  const fTrans = at("transposase");
+  const fHandles = at("uses them as handles");
+  const fDirect = at("direct repeats sit outside");
+  const fCopies = at("copies of the");
+
+  const settleY = easeInOutCubic(progress(frame, 0, 24));
+  const bridgeY = lerp(485, 510, settleY);
+  const glideExit = fadeOut(frame, 0, 14);
+
+  const invFocus = fadeWindow(frame, fInv - 6, fDirect - 6, 12, 16);
+  const invLabelOp = fadeIn(frame, fInv, 12) * fadeOut(frame, fDirect - 12, 12);
+  const handleLabelOp = fadeIn(frame, fHandles - 8, 12) * fadeOut(frame, fDirect - 12, 12);
+
+  // Fix #5: solid when arriving & leaving, 35% opaque while speaking of "uses them as handles"; top never cut by frame!
+  const tIn = easeOutCubic(progress(frame, fTrans - 6, 26));
+  const tOut = easeInOutCubic(progress(frame, fDirect - 10, 28));
+  const dimForHandles =
+    easeInOutCubic(progress(frame, fHandles - 28, 16)) *
+    (1 - easeInOutCubic(progress(frame, fDirect - 24, 14)));
+  const transposaseOpacity = tIn * (1 - tOut) * lerp(1.0, 0.35, dimForHandles);
+  const transposaseTop = lerp(-620, 36, tIn) - lerp(0, 620, tOut);
+
+  const camWiden = easeInOutCubic(progress(frame, fDirect, 32));
+  const arrowOp = lerp(lerp(1, 0.34, invFocus), 1.0, camWiden);
+
+  const directLabelOp = fadeIn(frame, fDirect, 12);
+  const copiedHostOp = fadeIn(frame, fCopies - 6, 12);
+  const tsdOp = fadeIn(frame, fDirect + 8, 12);
+  const copyPulse = fCopies > 0 ? Math.sin(clamp((frame - fCopies) / 40) * Math.PI) * 0.8 : 0;
+
+  const world: WorldProps = {
+    ...media,
+    lightingMode: "warm",
+    camScale: lerp(1.0, 0.98, camWiden),
+    bandHalfGap: GEO.BOTH_HALF_GAP,
+    railStroke: GEO.BOTH_RAIL_STROKE,
+    bridgeY,
+    leftShift: -GEO.SPLIT_DX,
+    rightShift: GEO.SPLIT_DX,
+    targetColorMix: 1,
+    heroGroundOpacity: 1,
+    splitMode: true,
+    leftFilledCount: 9,
+    rightFilledCount: 9,
+    pieceOpacity: 1,
+    pieceY: bridgeY,
+    pieceWidth: GEO.PIECE_W,
+    pieceDetailMix: 1,
+    pieceSeamOpacity: 1,
+    insideFocus: invFocus,
+    chevronOpacity: Math.max(invFocus, fadeIn(frame, fInv, 12) * 0.65),
+    transposaseOpacity,
+    transposaseX: 960,
+    transposaseTop,
+    transposaseWidth: 700,
+    directArrowDraw: 1,
+    directArrowOpacity: arrowOp,
+    tsdBraceOpacity: tsdOp, // Fix #7: wide bracket comes & goes WITH its label!
+    twinFillGlow: copyPulse,
+    // s08b match overlay fades cleanly away at start of s09
+    glideOpacity: glideExit,
+    glideProgress: 1,
+    glideMatchGlow: glideExit,
+  };
+
+  // Fix #3: BOTH "Direct repeats" and "Copied host DNA" point at BOTH copies (two leader lines each, zero crossings!)
+  return (
+    <SceneFrame>
+      <BridgeWorld {...world} />
+      <FloatingLabel x={960} y={249} opacity={tsdOp} color={PALETTE.goldText}>
+        Target-site duplication
+      </FloatingLabel>
+      {/* Direct repeats: two leader lines to BOTH copies */}
+      <LeaderLine x1={800} y1={742} x2={585} y2={606} opacity={directLabelOp} color={PALETTE.goldDeep} />
+      <LeaderLine x1={1120} y1={742} x2={1335} y2={606} opacity={directLabelOp} color={PALETTE.goldDeep} />
+      <FloatingLabel x={960} y={716} opacity={directLabelOp} color={PALETTE.goldText}>
+        Direct repeats
+      </FloatingLabel>
+      {/* Copied host DNA: two outer leader lines to BOTH copies */}
+      <LeaderLine x1={768} y1={845} x2={430} y2={606} opacity={copiedHostOp} color={PALETTE.inkSoft} />
+      <LeaderLine x1={1152} y1={845} x2={1490} y2={606} opacity={copiedHostOp} color={PALETTE.inkSoft} />
+      <FloatingLabel x={960} y={818} opacity={copiedHostOp} color={PALETTE.ink}>
+        Copied host DNA
+      </FloatingLabel>
+      {/* Bottom leaders touching the two darker end caps directly */}
+      <LeaderLine x1={888} y1={722} x2={834} y2={608} opacity={invLabelOp} color={PALETTE.coralDeep} />
+      <LeaderLine x1={1032} y1={722} x2={1086} y2={608} opacity={invLabelOp} color={PALETTE.coralDeep} />
+      <FloatingLabel x={960} y={732} opacity={invLabelOp} color={PALETTE.coralText}>
+        Inverted repeats
+      </FloatingLabel>
+      <FloatingLabel x={960} y={818} opacity={handleLabelOp} color={PALETTE.inkSoft}>
+        Enzyme handles
+      </FloatingLabel>
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s10: Bacterium glides aside & stays when maize comes + copy WITH colored ends settles into second DNA!
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+  const media = useMediaSources();
+
+  const fBact = at("Some bacterial pieces");
+  const fMaize = at("some maize ones");
+  const fNotEvery = at("not every jumping piece");
+  const fCopy = at("copy themselves as DNA");
+
+  // Upper bridge glides smoothly to y=290, scale=0.72 so "Target-site duplication" has clean sky above the wide bracket!
+  const liftT = easeInOutCubic(progress(frame, 0, 32));
+  const bridgeY = lerp(510, 290, liftT);
+  const bridgeScale = lerp(1.0, 0.72, liftT);
+  const prevFade = fadeOut(frame, 0, 12);
+
+  // Fix #8: ONE continuous bacterium + 9-bar DNA group that enters centered & large,
+  // then smoothly GLIDES ASIDE to the left column and STAYS in the picture when maize enters!
+  const bactOp = fadeIn(frame, fBact, 10);
+  const bactEnter = easeOutCubic(progress(frame, fBact, 24));
+  const asideT = easeInOutCubic(progress(frame, fMaize - 6, 28));
+  const compSoften = easeInOutCubic(progress(frame, fNotEvery + 20, 26));
+  const inBactCount = frame >= fBact + 10;
+
+  // Slide in together maintaining constant 70 px gap, then smoothly settle into left slot (64 px gap!)
+  const enterDx = lerp(-560, 0, bactEnter);
+  const bactImgW = lerp(290, 180, asideT);
+  const bactImgLeft = lerp(210, 100, asideT) + enterDx;
+  const bactBridgeX = lerp(570, 344, asideT) + enterDx;
+  const bactY = lerp(636, 716, asideT);
+  const bactPitch = lerp(38, 24, asideT);
+  const bactBarW = lerp(32, 18, asideT);
+  const bactHalfGap = lerp(48, 32, asideT);
+  const bactRail = lerp(13, 10, asideT);
+  const bactPieceW = lerp(160, 90, asideT);
+  const bactFlankW = lerp(44, 24, asideT);
+  const bactLabelX = lerp(1036, 629, asideT);
+  const bactLabelY = lerp(754, 830, asideT);
+
+  // Maize kernel + 8-bar DNA enter cleanly from BELOW maintaining constant 68 px horizontal gap at ALL times!
+  const maizeOp = fadeIn(frame, fMaize, 10);
+  const maizeEnter = easeOutCubic(progress(frame, fMaize, 26));
+  const maizeDy = lerp(420, 0, maizeEnter);
+  const maizeY = 716 + maizeDy;
+  const inMaizeCount = frame >= fMaize + 10;
+
+  const pairBracketOp = fadeIn(frame, fMaize + 20, 14) * lerp(1, 0.72, compSoften);
+
+  // Fix #6: Second host DNA lies below at y=486 (88 px below upper DNA, 100 px above maize kernel!),
+  // opens a clean gap, and a copy WITH its own colored ends peels off from the upper blue piece and settles inside it!
+  const secondHostOp = fadeIn(frame, fCopy - 34, 18);
+  const secondHostOpen = easeInOutCubic(progress(frame, fCopy + 18, 34));
+  const copyPieceProgress = frame >= fCopy - 6 ? easeInOutCubic(progress(frame, fCopy - 6, 76)) : -1;
+
+  const tsdLabelY = lerp(249, 80, liftT);
+
+  const world: WorldProps = {
+    ...media,
+    lightingMode: "dusk",
+    bandHalfGap: GEO.BOTH_HALF_GAP,
+    railStroke: GEO.BOTH_RAIL_STROKE,
+    bridgeY,
+    bridgeScale,
+    leftShift: -GEO.SPLIT_DX,
+    rightShift: GEO.SPLIT_DX,
+    targetColorMix: 1,
+    heroGroundOpacity: 1,
+    splitMode: true,
+    leftFilledCount: 9,
+    rightFilledCount: 9,
+    pieceOpacity: 1,
+    pieceY: bridgeY,
+    pieceWidth: GEO.PIECE_W,
+    pieceDetailMix: 1,
+    pieceSeamOpacity: 1,
+    chevronOpacity: 0.4 * (1 - liftT),
+    directArrowDraw: 1,
+    directArrowOpacity: 1,
+    tsdBraceOpacity: 1, // Fix #7: always matches label opacity 1
+    secondHostOpacity: secondHostOp,
+    secondHostOpen,
+    secondHostY: 486,
+    copyPieceTargetY: 486,
+    copyPieceProgress,
+    bactGroup: {
+      opacity: bactOp * lerp(1, 0.76, compSoften),
+      bridgeX: bactBridgeX,
+      bridgeY: bactY,
+      pitch: bactPitch,
+      barW: bactBarW,
+      halfGap: bactHalfGap,
+      railStroke: bactRail,
+      pieceW: bactPieceW,
+      flankW: bactFlankW,
+      imgLeft: bactImgLeft,
+      imgY: bactY,
+      imgW: bactImgW,
+      showCounted: inBactCount,
+    },
+    maizeGroup: {
+      opacity: maizeOp * lerp(1, 0.76, compSoften),
+      bridgeX: 1172,
+      bridgeY: maizeY,
+      pitch: 24,
+      barW: 18,
+      halfGap: 32,
+      railStroke: 10,
+      pieceW: 90,
+      flankW: 24,
+      imgLeft: 986,
+      imgY: maizeY,
+      imgW: 118,
+      showCounted: inMaizeCount,
+    },
+    pairBracketOpacity: pairBracketOp,
+  };
+
+  return (
+    <SceneFrame>
+      <BridgeWorld {...world} />
+      <FloatingLabel x={960} y={tsdLabelY} opacity={1} color={PALETTE.goldText}>
+        Target-site duplication
+      </FloatingLabel>
+      <FloatingLabel x={960} y={716} opacity={prevFade} color={PALETTE.goldText}>
+        Direct repeats
+      </FloatingLabel>
+      <FloatingLabel x={960} y={818} opacity={prevFade} color={PALETTE.ink}>
+        Copied host DNA
+      </FloatingLabel>
+
+      {/* Continuous bacterium label glides smoothly from centered to left column */}
+      {bactOp > 0.01 ? (
+        <FloatingLabel x={bactLabelX} y={bactLabelY} opacity={bactOp * lerp(1, 0.76, compSoften)} color={PALETTE.goldText}>
+          <span data-fixed-number="element name">Tn5/IS50: </span>
+          {inBactCount ? (
+            <span data-counter="bactBars" data-total="9">9</span>
+          ) : (
+            <span data-fixed-number="bacterium fade in">9</span>
+          )}
+          <span> letters</span>
+        </FloatingLabel>
+      ) : null}
+
+      {/* Maize label enters smoothly with the maize group */}
+      {maizeOp > 0.01 ? (
+        <FloatingLabel x={1433} y={830 + maizeDy} opacity={maizeOp * lerp(1, 0.76, compSoften)} color={PALETTE.ink}>
+          <span>Maize Ac/Ds: </span>
+          {inMaizeCount ? (
+            <span data-counter="maizeBars" data-total="8">8</span>
+          ) : (
+            <span data-fixed-number="maize fade in">8</span>
+          )}
+          <span> letters</span>
+        </FloatingLabel>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s11: Closing summary + exact 5-beat mechanism recap!
+const s11: React.FC = () => {
+  const { frame, at } = useScene();
+  const media = useMediaSources();
+
+  const fLook = at("look on either side");
+  const fStagger = at("staggered cut");
+  const fSplits = at("splits");
+  const fRepair = at("repair fills both gaps");
+  const fSame = at("same short sequence");
+  const fMark = at("telltale mark");
+
+  const returnT = easeInOutCubic(progress(frame, 0, 36));
+  const compOut = fadeOut(frame, 0, 14);
+  const bridgeY = lerp(290, 515, returnT);
+  const bridgeScale = lerp(0.72, 1.0, returnT);
+
+  // Brief opening glance at the twin finished bridge before the 5-beat recap (92..246f)
+  const twinRingOpOpen = fadeWindow(frame, fLook - 4, 92, 10, 14);
+
+  // Fix #2 — exact 5 beats in order, one beat per word group:
+  //   1. Close to host DNA alone with its 9 letters (90..114f)
+  //   2. Staggered line through THOSE 9 host letters (116..140f)
+  //   3. Two halves part (139..168f)
+  //   4. Blue piece glides down between them (166..190f)
+  //   5. Both gaps fill rapidly 0 -> 9 (191..232f)
+  const closeOutT = easeInOutCubic(progress(frame, 90, 18)); // 90..108f: halves close together
+  const pieceLiftOutT = easeInOutCubic(progress(frame, 88, 16)); // 88..104f: blue piece lifts out
+  const partT = easeInOutCubic(progress(frame, fSplits, 28)); // 139..167f: two halves part
+  const pieceReturnT = easeOutCubic(progress(frame, fSplits + 26, 24)); // 165..189f: blue piece drops between them
+
+  const inHostAlone = frame >= 106 && frame < fSplits + 4;
+  const isReplaying = frame >= 88 && frame < fSame - 4;
+
+  const leftShift =
+    frame < 90
+      ? -GEO.SPLIT_DX
+      : frame < fSplits
+        ? lerp(-GEO.SPLIT_DX, 0, closeOutT)
+        : lerp(0, -GEO.SPLIT_DX, partT);
+  const rightShift = -leftShift;
+
+  const pieceOpacity =
+    frame < 88
+      ? 1
+      : frame < 165
+        ? 1 - pieceLiftOutT
+        : fadeIn(frame, 165, 8);
+  const pieceY =
+    frame < 88
+      ? bridgeY
+      : frame < 165
+        ? bridgeY - lerp(0, 180, pieceLiftOutT)
+        : lerp(bridgeY - 180, bridgeY, pieceReturnT);
+
+  // Beat 2: Staggered cut line drawn cleanly through the 9 HOST letters (CENTER_T_LEFT..CENTER_T_RIGHT!)
+  const staggerDraw = easeInOutCubic(progress(frame, fStagger - 4, 24));
+  const staggerOp = fadeWindow(frame, fStagger - 4, fSplits + 14, 8, 12);
+
+  // Beat 4/5: Join flash & rapid gap fill (0 -> 9)
+  const joinFlash = frame >= 182 && frame <= 202 ? Math.sin(((frame - 182) / 20) * Math.PI) : 0;
+  const fillRaw = progress(frame, fRepair, 42);
+  const filledCount =
+    frame < 106
+      ? 9
+      : frame < fRepair
+        ? 0
+        : clamp(Math.floor(fillRaw * 9 + 0.0001), 0, 9);
+  const recapFillActive = frame >= fRepair && frame < fSame;
+  const recapRepair = frame >= fRepair ? easeInOutCubic(progress(frame, fRepair, 42)) : 0;
+  const repairWave = frame >= fRepair && frame <= fRepair + 46 ? (frame - fRepair) / 46 : -1;
+
+  // Closing hold (fSame = 251f .. end): arrows, wide TSD bracket WITH its label, single-outline glow
+  const arrowOp = frame < 88 ? 0.78 : frame < fSame - 4 ? 0 : fadeIn(frame, fSame - 4, 16);
+  const arrowDraw = frame < 88 ? 1 : easeInOutCubic(progress(frame, fSame - 4, 24));
+  const tsdOp =
+    frame < 88
+      ? 1
+      : frame < fSame - 4
+        ? fadeOut(frame, 88, 12)
+        : fadeIn(frame, fSame - 4, 16);
+  const finalGlow = fadeIn(frame, fSame - 4, 18) * (0.9 + (frame >= fMark ? 0.1 : 0));
+  const tsdLabelY = lerp(80, 254, returnT);
+
+  const world: WorldProps = {
+    ...media,
+    lightingMode: "warm",
+    bandHalfGap: GEO.BOTH_HALF_GAP,
+    railStroke: GEO.BOTH_RAIL_STROKE,
+    bridgeY,
+    bridgeScale,
+    leftShift,
+    rightShift,
+    targetColorMix: 1,
+    heroGroundOpacity: 1,
+    splitMode: !inHostAlone,
+    leftFilledCount: filledCount,
+    rightFilledCount: filledCount,
+    leftGapCavity: frame >= fSplits && frame < fSame - 6 && filledCount < 9 ? 0.92 : 0,
+    rightGapCavity: frame >= fSplits && frame < fSame - 6 && filledCount < 9 ? 0.92 : 0,
+    pieceOpacity,
+    pieceY,
+    pieceWidth: GEO.PIECE_W,
+    pieceDetailMix: 1,
+    pieceSeamOpacity: 1,
+    staggerLineOpacity: staggerOp,
+    staggerLineDraw: staggerDraw,
+    staggerLeftX: GEO.CENTER_T_LEFT,
+    staggerRightX: GEO.CENTER_T_RIGHT,
+    recapLeftRepair: recapFillActive ? recapRepair * 0.65 : 0,
+    recapRightRepair: recapFillActive ? recapRepair * 0.65 : 0,
+    directArrowDraw: arrowDraw,
+    directArrowOpacity: arrowOp,
+    tsdBraceOpacity: tsdOp, // Fix #7: always matches label opacity!
+    twinRingOpacity: isReplaying ? 0 : Math.max(twinRingOpOpen, finalGlow),
+    twinFillGlow: isReplaying ? 0 : finalGlow,
+    joinSeamFlash: joinFlash,
+    repairWave,
+    secondHostOpacity: compOut,
+    secondHostOpen: 1,
+    secondHostY: 486,
+    copyPieceTargetY: 486,
+    copyPieceProgress: compOut > 0.01 ? 1 : -1,
+    bactGroup:
+      compOut > 0.01
+        ? {
+            opacity: compOut * 0.76,
+            bridgeX: 344,
+            bridgeY: 716,
+            pitch: 24,
+            barW: 18,
+            halfGap: 32,
+            railStroke: 10,
+            pieceW: 90,
+            flankW: 24,
+            imgLeft: 100,
+            imgY: 716,
+            imgW: 180,
+            showCounted: false,
+          }
+        : undefined,
+    maizeGroup:
+      compOut > 0.01
+        ? {
+            opacity: compOut * 0.76,
+            bridgeX: 1172,
+            bridgeY: 716,
+            pitch: 24,
+            barW: 18,
+            halfGap: 32,
+            railStroke: 10,
+            pieceW: 90,
+            flankW: 24,
+            imgLeft: 986,
+            imgY: 716,
+            imgW: 118,
+            showCounted: false,
+          }
+        : undefined,
+    pairBracketOpacity: compOut * 0.76,
+  };
+
+  return (
+    <SceneFrame>
+      <BridgeWorld {...world} />
+      <FloatingLabel x={960} y={tsdLabelY} opacity={tsdOp} color={PALETTE.goldText}>
+        Target-site duplication
+      </FloatingLabel>
+      <FloatingLabel x={629} y={830} opacity={compOut * 0.76} color={PALETTE.goldText}>
+        <span data-fixed-number="element name">Tn5/IS50: </span>
+        <span data-fixed-number="fading out from previous scene">9</span>
+        <span> letters</span>
+      </FloatingLabel>
+      <FloatingLabel x={1433} y={830} opacity={compOut * 0.76} color={PALETTE.ink}>
+        <span>Maize Ac/Ds: </span>
+        <span data-fixed-number="fading out from previous scene">8</span>
+        <span> letters</span>
+      </FloatingLabel>
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s12_end_card (3.9 s)
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07_hold,
+  s08,
+  s08b,
+  s09,
+  s10,
+  s11,
+  s12_end_card,
+};

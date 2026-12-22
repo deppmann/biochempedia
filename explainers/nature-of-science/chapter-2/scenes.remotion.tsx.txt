@@ -1,0 +1,4094 @@
+// ===== components.tsx =====
+import { SvgImg } from "./svgimg";
+import React from "react";
+import { Img } from "../../engine/src";
+import {
+  BOYLE_READINGS,
+  CHAMBER,
+  jTubeBorePath,
+  PALETTE,
+  sampleBoyleAtLength,
+  TUBE,
+  type BoxSimResult,
+  type SingleParticleSim,
+  type WallHit,
+} from "./physics";
+
+// ---------------------------------------------------------------------------
+// Easing helpers (deterministic, unhurried)
+// ---------------------------------------------------------------------------
+export const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+
+export const easeInOutCubic = (t: number): number => {
+  const x = clamp01(t);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+};
+
+export const easeOutCubic = (t: number): number => 1 - Math.pow(1 - clamp01(t), 3);
+
+export const smoothRange = (frame: number, start: number, end: number): number => {
+  if (end <= start) return frame >= end ? 1 : 0;
+  return easeInOutCubic((frame - start) / (end - start));
+};
+
+/** 10-frame fade in, optional 10-frame fade out. Never pops or cuts in 1 frame. */
+/** Clamps camera translation so the 1920x1080 plate NEVER reveals empty dark border strips. */
+export const clampCamTransform = (camCx: number, camCy: number, camScale: number): { tx: number; ty: number } => {
+  const sc = Math.max(1, camScale);
+  const rawTx = 960 - camCx * sc;
+  const rawTy = 540 - camCy * sc;
+  const minTx = 1920 - 1920 * sc;
+  const minTy = 1080 - 1080 * sc;
+  return {
+    tx: Math.min(0, Math.max(minTx, rawTx)),
+    ty: Math.min(0, Math.max(minTy, rawTy)),
+  };
+};
+
+export const projectPoint = (wx: number, wy: number, camCx: number, camCy: number, camScale: number) => {
+  const { tx, ty } = clampCamTransform(camCx, camCy, camScale);
+  return { x: tx + wx * camScale, y: ty + wy * camScale };
+};
+
+export const fadeWindow = (
+  frame: number,
+  enterFrame: number,
+  exitFrame?: number,
+  fadeFrames = 10
+): number => {
+  const fin = clamp01((frame - enterFrame) / fadeFrames);
+  if (exitFrame === undefined) return fin;
+  const fout = clamp01((exitFrame - frame) / fadeFrames);
+  return Math.min(fin, fout);
+};
+
+// ---------------------------------------------------------------------------
+// Crisp phone-legible label (outside camera transform, >= 46 px, 38 px credits)
+// ---------------------------------------------------------------------------
+export const FONT_SANS = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+
+export interface LabelProps {
+  text: string;
+  x: number;
+  y: number;
+  opacity: number;
+  size?: number; // 46 default; 38 only for source credits; 56 bare "?"
+  color?: string;
+  align?: "left" | "center" | "right";
+  weight?: number;
+  fixedNumber?: string;
+  shadow?: "dark" | "light";
+  letterSpacing?: number;
+}
+
+export const Label: React.FC<LabelProps> = ({
+  text,
+  x,
+  y,
+  opacity,
+  size = 46,
+  color = PALETTE.inkLight,
+  align = "left",
+  weight = 600,
+  fixedNumber,
+  shadow = "dark",
+  letterSpacing = 0.2,
+}) => {
+  if (opacity <= 0.01) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const textShadow =
+    shadow === "dark"
+      ? "0 2px 10px rgba(15, 11, 8, 0.78), 0 1px 3px rgba(15, 11, 8, 0.9)"
+      : "0 1px 6px rgba(242, 248, 250, 0.85)";
+  return (
+    <div
+      data-fixed-number={fixedNumber}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, -50%)`,
+        opacity,
+        fontFamily: FONT_SANS,
+        fontSize: size,
+        fontWeight: weight,
+        lineHeight: 1.08,
+        letterSpacing,
+        color,
+        whiteSpace: "nowrap",
+        textShadow,
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Thin leader line with dot (drawn separately in overlay SVG, clear of letters)
+// ---------------------------------------------------------------------------
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity: number;
+  color?: string;
+  dotR?: number;
+}> = ({ x1, y1, x2, y2, opacity, color = PALETTE.airTint, dotR = 5 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={2.5} strokeLinecap="round" />
+      <circle cx={x2} cy={y2} r={dotR} fill={color} />
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Boyle's paper ink marks (Volume & Pressure columns — NO graph axes!)
+// Used in s04 (large on wall) and s09/s10 (resting on tabletop).
+// ---------------------------------------------------------------------------
+export interface BoylePaperMarksProps {
+  /** Paper top-left & dimensions in SVG coords */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Number of rows revealed (0..6, fractional animates the newest row) */
+  revealedCount: number;
+  /** Opacity of the ideal-gas sea-glass reference ticks beside Pressure (compact/triptych only) */
+  idealOpacity?: number;
+  /** 0..1: draws ONE thin pale line down along the ends of the orange bars (s04 "ideal gas") */
+  idealLineProgress?: number;
+  /** 0..1: rows 0 & 5 step forward large while middle 4 rows soften (s04) */
+  rowFocusPair?: number;
+  /** 0..1: short brown bar (row 5, 6 in.) laid twice into long brown bar (row 0, 12 in.) */
+  brownDoubleProgress?: number;
+  /** 0..1: short orange bar (row 0, 29.1) laid twice into long orange bar (row 5, 58.8) */
+  orangeDoubleProgress?: number;
+  /** 0..1: gentle ring pulse at real row 5 tip past the pale ideal line (s04 "very close") */
+  closeTipPulse?: number;
+  /** Highlight the 12 in. (idx 0) and 6 in. (idx 5) pair */
+  highlightPair?: number;
+  /** Show subtle horizontal slide-in of prediction overlay strip (0..1, s09/s10 triptych) */
+  predictionSlide?: number;
+  /** 0..1: legacy s04 doubling (unused in s04 now) */
+  doublingProgress?: number;
+  /** 0..1: legacy s04 overshoot callout (unused in s04 now) */
+  overshootCallout?: number;
+  /** Subtle extra glow on ink marks (s10 spotlight) */
+  boost?: number;
+  /** Whether to draw compact proportions (triptych) */
+  compact?: boolean;
+}
+
+export const BoylePaperMarks: React.FC<BoylePaperMarksProps> = ({
+  x,
+  y,
+  w,
+  h,
+  revealedCount,
+  idealOpacity = 0,
+  idealLineProgress = 0,
+  rowFocusPair = 0,
+  brownDoubleProgress = 0,
+  orangeDoubleProgress = 0,
+  closeTipPulse = 0,
+  highlightPair = 0,
+  predictionSlide = 0,
+  boost = 0,
+  compact = false,
+}) => {
+  const padX = compact ? 28 : w * 0.1;
+  const colGap = compact ? 24 : w * 0.08;
+  const colW = (w - padX * 2 - colGap) / 2;
+  const volX = x + padX;
+  const presX = volX + colW + colGap;
+  const topY = y + h * (compact ? 0.22 : 0.2);
+  const botY = y + h * (compact ? 0.89 : 0.88);
+  const rowStep = (botY - topY) / (BOYLE_READINGS.length - 1);
+  const maxVol = 12;
+  const maxPres = 62;
+  const barH = compact ? 15 : 28;
+  const paperCx = x + w / 2;
+
+  const focusE = easeInOutCubic(rowFocusPair);
+  const r0 = BOYLE_READINGS[0];
+  const r5 = BOYLE_READINGS[BOYLE_READINGS.length - 1];
+  const longVolW = (r0.lengthIn / maxVol) * colW;
+  const shortVolW = (r5.lengthIn / maxVol) * colW; // exact 1/2 of longVolW
+  const shortPresW = (r0.pressureInHg / maxPres) * colW; // exact 1/2 of ideal row 5 orange bar
+
+  // Compute polyline for the single thin pale ideal-gas line (runs down along ends of orange bars)
+  const idealPts = BOYLE_READINGS.map((r, i) => ({
+    x: presX + (r.idealInHg / maxPres) * colW,
+    y: topY + i * rowStep,
+  }));
+  let idealPathLen = 0;
+  for (let i = 1; i < idealPts.length; i++) {
+    idealPathLen += Math.hypot(idealPts[i].x - idealPts[i - 1].x, idealPts[i].y - idealPts[i - 1].y);
+  }
+  const idealExtLen = idealPathLen + barH * 1.4;
+  const idealTopY = topY - barH * 0.7;
+  const idealBotY = botY + barH * 0.7;
+  const idealFullD = [
+    `M ${idealPts[0].x.toFixed(1)} ${idealTopY.toFixed(1)}`,
+    ...idealPts.map((pt) => `L ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`),
+    `L ${idealPts[idealPts.length - 1].x.toFixed(1)} ${idealBotY.toFixed(1)}`,
+  ].join(" ");
+
+  return (
+    <g>
+      {/* Compact triptych paper keeps its two headings directly on the cream sheet */}
+      {compact && (
+        <g>
+          <text
+            x={volX + colW / 2}
+            y={y + 58}
+            textAnchor="middle"
+            dominantBaseline="middle"
+            fontFamily={FONT_SANS}
+            fontSize={35}
+            fontWeight={600}
+            fill={PALETTE.sepia}
+          >
+            Volume
+          </text>
+          <text
+            x={presX + colW / 2}
+            y={y + 58}
+            textAnchor="middle"
+            dominantBaseline="middle"
+            fontFamily={FONT_SANS}
+            fontSize={35}
+            fontWeight={600}
+            fill={PALETTE.sepia}
+          >
+            Pressure
+          </text>
+        </g>
+      )}
+
+      {/* Subtle laid-paper ruling line between Volume and Pressure columns */}
+      <line
+        x1={volX + colW + colGap / 2}
+        y1={topY - barH * 1.1}
+        x2={volX + colW + colGap / 2}
+        y2={botY + barH * 1.1}
+        stroke={PALETTE.sepia}
+        strokeOpacity={0.22 * (1 - focusE)}
+        strokeWidth={compact ? 1.5 : 2.2}
+      />
+
+      {/* Paired rows: draw middle rows first, then first & last on top so they step forward cleanly */}
+      {[1, 2, 3, 4, 0, 5].map((i) => {
+        const r = BOYLE_READINGS[i];
+        const localP = clamp01(revealedCount - i);
+        if (localP <= 0.01) return null;
+        const isPair = i === 0 || i === BOYLE_READINGS.length - 1;
+        const ry = topY + i * rowStep;
+        const volW = (r.lengthIn / maxVol) * colW * localP;
+        // During s04 1:2 comparison focus, draw row 5 orange bar in the EXACT ideal 2:1 ratio (no thin leftover piece!)
+        const effPresVal =
+          !compact && i === 5 && focusE > 0.001
+            ? r.pressureInHg + (r.idealInHg - r.pressureInHg) * focusE
+            : r.pressureInHg;
+        const presW = (effPresVal / maxPres) * colW * localP;
+        const idealW = (r.idealInHg / maxPres) * colW;
+        const pulse = isPair ? highlightPair : 0;
+
+        // First & last rows step forward (1.075x centered on paper, subtle lift shadow); others fade to 15%
+        const rowOpacity = isPair ? clamp01(localP * 1.2) : clamp01(localP * 1.2) * (1 - focusE * 0.85);
+        const rowScale = isPair ? 1 + 0.075 * focusE : 1;
+        const rowLiftY = isPair ? (i === 0 ? -8 : 8) * focusE : 0;
+        const rowTx = `translate(${paperCx} ${ry + rowLiftY}) scale(${rowScale}) translate(${-paperCx} ${-ry})`;
+
+        return (
+          <g key={r.quarterIn} opacity={rowOpacity} transform={isPair && focusE > 0.005 ? rowTx : undefined}>
+            {/* Subtle lifted highlight band behind stepping-forward rows */}
+            {isPair && focusE > 0.02 && (
+              <rect
+                x={volX - 18}
+                y={ry - barH * 1.12}
+                width={presX + colW - volX + 36}
+                height={barH * 2.24}
+                rx={10}
+                fill="#FFFDF5"
+                fillOpacity={0.94 * focusE}
+                stroke={PALETTE.sepia}
+                strokeOpacity={0.22 * focusE}
+                strokeWidth={2}
+              />
+            )}
+
+            {/* Faint horizontal guide hairline between paired marks (hidden during 1:2 focus so "Half" sits on clean cream) */}
+            {focusE < 0.95 && (
+              <line
+                x1={volX}
+                y1={ry}
+                x2={presX + colW}
+                y2={ry}
+                stroke={PALETTE.sepia}
+                strokeOpacity={(0.12 + pulse * 0.12) * (1 - focusE)}
+                strokeWidth={compact ? 1.2 : 1.5}
+                strokeDasharray="4 6"
+              />
+            )}
+
+            {/* Volume brown ink bar */}
+            <rect
+              x={volX}
+              y={ry - barH / 2}
+              width={volW}
+              height={barH}
+              rx={compact ? 3 : 4}
+              fill={PALETTE.sepia}
+              fillOpacity={0.86 + boost * 0.14}
+            />
+
+            {/* Pressure orange ink bar (exact 2:1 ideal ratio during s04 focus, real Boyle 1662 reading otherwise) */}
+            <rect
+              x={presX}
+              y={ry - barH / 2}
+              width={presW}
+              height={barH}
+              rx={compact ? 3 : 4}
+              fill={PALETTE.copper}
+              fillOpacity={0.9 + boost * 0.1}
+            />
+
+            {/* Compact triptych-only ideal ticks (unused when predictionSlide draws dashed teal marks sequentially) */}
+            {compact && idealOpacity > 0.01 && (
+              <g opacity={idealOpacity}>
+                <line
+                  x1={presX + idealW}
+                  y1={ry - barH * 0.92}
+                  x2={presX + idealW}
+                  y2={ry + barH * 0.92}
+                  stroke={PALETTE.airLine}
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                />
+                <circle cx={presX + idealW} cy={ry - barH * 0.92} r={3.5} fill={PALETTE.airDeep} />
+              </g>
+            )}
+
+            {/* Gentle focus ring on row 5 tip past the thin pale line (s04 "very close") */}
+            {i === 5 && closeTipPulse > 0.01 && (
+              <circle
+                cx={presX + (r.pressureInHg / maxPres) * colW}
+                cy={ry}
+                r={barH * 0.95 + Math.sin(closeTipPulse * Math.PI) * 7}
+                fill="none"
+                stroke={PALETTE.copperGlow}
+                strokeWidth={3.5}
+                strokeOpacity={closeTipPulse * 0.95}
+              />
+            )}
+          </g>
+        );
+      })}
+
+      {/* s04: Short brown bar (row 5, 6 in.) laid twice into long brown bar (row 0, 12 in.) — exact 1:2, zero slivers! */}
+      {!compact && brownDoubleProgress > 0.01 && (() => {
+        const p1 = easeInOutCubic(clamp01(brownDoubleProgress / 0.45));
+        const p2 = easeInOutCubic(clamp01((brownDoubleProgress - 0.45) / 0.45));
+        const r0Y = topY - 8 * focusE;
+        const r5Y = botY + 8 * focusE;
+        const copy1Y = r5Y + (r0Y - r5Y) * p1;
+        const sScale = 1 + 0.075 * focusE;
+        const sVolX = paperCx + (volX - paperCx) * sScale;
+        const sShortVolW = shortVolW * sScale;
+        const sBarH = barH * sScale;
+        return (
+          <g>
+            {/* Copy 1: slides straight up from row 5 onto left exact half of row 0 */}
+            <rect
+              x={sVolX}
+              y={copy1Y - sBarH / 2}
+              width={sShortVolW}
+              height={sBarH}
+              rx={4}
+              fill="#6E4F33"
+              fillOpacity={0.96}
+              stroke="#FFF6E2"
+              strokeWidth={2.5}
+            />
+            {/* Copy 2: unfolds seamlessly beside Copy 1 to fill the exact right half */}
+            {p2 > 0.01 && (
+              <rect
+                x={sVolX + sShortVolW}
+                y={r0Y - sBarH / 2}
+                width={sShortVolW * p2}
+                height={sBarH}
+                rx={4}
+                fill="#8C6743"
+                fillOpacity={0.96}
+                stroke="#FFF6E2"
+                strokeWidth={2.5}
+              />
+            )}
+            {/* Crisp center seam tick showing exact 1:2 fit */}
+            {p1 > 0.85 && (
+              <line
+                x1={sVolX + sShortVolW}
+                y1={r0Y - sBarH * 0.92}
+                x2={sVolX + sShortVolW}
+                y2={r0Y + sBarH * 0.92}
+                stroke={PALETTE.sepia}
+                strokeWidth={3}
+              />
+            )}
+          </g>
+        );
+      })()}
+
+      {/* s04: Short orange bar (row 0, 29.1) laid twice into row 5 — exact 2:1 ideal ratio, zero leftover pieces! */}
+      {!compact && orangeDoubleProgress > 0.01 && (() => {
+        const p1 = easeInOutCubic(clamp01(orangeDoubleProgress / 0.45));
+        const p2 = easeInOutCubic(clamp01((orangeDoubleProgress - 0.45) / 0.45));
+        const r0Y = topY - 8 * focusE;
+        const r5Y = botY + 8 * focusE;
+        const copy1Y = r0Y + (r5Y - r0Y) * p1;
+        const sScale = 1 + 0.075 * focusE;
+        const sPresX = paperCx + (presX - paperCx) * sScale;
+        const sShortPresW = shortPresW * sScale;
+        const sBarH = barH * sScale;
+        return (
+          <g>
+            {/* Copy 1: slides straight down from row 0 onto exact left half of row 5 */}
+            <rect
+              x={sPresX}
+              y={copy1Y - sBarH / 2}
+              width={sShortPresW}
+              height={sBarH}
+              rx={4}
+              fill={PALETTE.copperGlow}
+              fillOpacity={0.96}
+              stroke="#FFF6E2"
+              strokeWidth={2.5}
+            />
+            {/* Copy 2: unfolds seamlessly beside Copy 1 to exact end of row 5 (2 * r0 = exact 2x!) */}
+            {p2 > 0.01 && (
+              <rect
+                x={sPresX + sShortPresW}
+                y={r5Y - sBarH / 2}
+                width={sShortPresW * p2}
+                height={sBarH}
+                rx={4}
+                fill="#F6B26B"
+                fillOpacity={0.96}
+                stroke="#FFF6E2"
+                strokeWidth={2.5}
+              />
+            )}
+            {/* Crisp center seam tick showing exact 2x */}
+            {p1 > 0.85 && (
+              <line
+                x1={sPresX + sShortPresW}
+                y1={r5Y - sBarH * 0.92}
+                x2={sPresX + sShortPresW}
+                y2={r5Y + sBarH * 0.92}
+                stroke={PALETTE.sepia}
+                strokeWidth={3}
+              />
+            )}
+          </g>
+        );
+      })()}
+
+      {/* s04: ONE thin pale line running down along the ideal ends of the orange bars */}
+      {!compact && idealLineProgress > 0.01 && (
+        <g opacity={clamp01(idealLineProgress * 1.6)}>
+          <path
+            d={idealFullD}
+            fill="none"
+            stroke="#3D7A8A"
+            strokeWidth={7}
+            strokeOpacity={0.32}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={idealExtLen}
+            strokeDashoffset={idealExtLen * (1 - easeInOutCubic(idealLineProgress))}
+          />
+          <path
+            d={idealFullD}
+            fill="none"
+            stroke="#D6EFF6"
+            strokeWidth={3.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={idealExtLen}
+            strokeDashoffset={idealExtLen * (1 - easeInOutCubic(idealLineProgress))}
+          />
+        </g>
+      )}
+
+      {/* s09/s10: NO floating blue pane! Dashed teal mark appears at each orange bar's end, top to bottom, directly on paper */}
+      {compact && predictionSlide > 0.01 && (
+        <g>
+          {BOYLE_READINGS.map((r, i) => {
+            const n = BOYLE_READINGS.length;
+            const localP = clamp01((predictionSlide * n - i * 0.85) / 1.15);
+            if (localP <= 0.01) return null;
+            const ry = topY + i * rowStep;
+            const idealW = (r.idealInHg / maxPres) * colW;
+            const mx = presX + idealW;
+            const halfSpan = barH * 0.95 * easeOutCubic(localP);
+            return (
+              <line
+                key={`pred-mark-${r.quarterIn}`}
+                x1={mx}
+                y1={ry - halfSpan}
+                x2={mx}
+                y2={ry + halfSpan}
+                stroke={PALETTE.airLine}
+                strokeWidth={3.6}
+                strokeDasharray="5 3.5"
+                strokeLinecap="round"
+                opacity={clamp01(localP * 1.3)}
+              />
+            );
+          })}
+        </g>
+      )}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Workroom world (s01 - s04): painted J-tube with real physics mercury & air
+// ---------------------------------------------------------------------------
+export type MediaSrcFn = (file: string) => string | null;
+
+const srcOf = (mediaSrc: MediaSrcFn, file: string): string => {
+  const s = mediaSrc(file);
+  if (!s) throw new Error(`Missing required media file: ${file}`);
+  return s;
+};
+
+export interface BoyleWorkroomProps {
+  mediaSrc: MediaSrcFn;
+  airLengthIn: number; // 12 down to 6
+  camScale?: number;
+  camCx?: number;
+  camCy?: number;
+  /** 0..1 pouring stream from above top open rim into right arm */
+  pourStrength?: number;
+  /** Global or local frame for shimmer / splash motion */
+  animFrame?: number;
+  /** 0..1 glow boost on the pale-blue trapped air pocket */
+  airGlow?: number;
+  /** 0..1 quarter-inch scale ticks beside the closed left arm */
+  scaleOpacity?: number;
+  /** 0..1 level reference line between menisci (s03) */
+  levelLineOpacity?: number;
+  /** 0..1 vertical total-pressure column bar beside right arm (s03, NO needle gauge!) */
+  pressureBarOpacity?: number;
+  /** 0..1 upward draw-in reveal for the gauge rail & inch ticks (s03, defaults to 1) */
+  gaugeRevealProgress?: number;
+  /** 0..1 fill progress for baseline 29.125 in. Hg outside-air lower part of gauge (s03) */
+  outsideAirFill?: number;
+  /** 0..1 tall soft pale column of air above the open right end pressing down (s03) */
+  outsideAirColumn?: number;
+  /** 0..1 warm brass-gold highlight lighting BOTH the mercury bracket and silver gauge share together */
+  mercuryHighlight?: number;
+  /** 0..1 fill progress for baseline 29.125 in. Hg pressure column (legacy fallback) */
+  pressureBarFill?: number;
+  /** 0..1 sequential outward push arrows INSIDE the sealed air pocket (s03) */
+  pocketPushProgress?: number;
+  /** 0..1 dome glass glint sweeping across the sealed left cap (s04) */
+  domeGlintProgress?: number;
+  /** 0..1 small stationary thermometer standing beside the tube (s04) */
+  thermometerOpacity?: number;
+  /** 0..1 brass dome seal clasp & steady warmth bar for fixed amount/temperature (s04) */
+  domeSealProgress?: number;
+  /** 0..1 downward atmospheric air press arrow over open right rim (s03) */
+  atmArrowOpacity?: number;
+  /** 0..1 pocket bracket beside left arm */
+  pocketBracketOpacity?: number;
+  /** 0..1 boyle_paper.png resting on calm right plaster wall (s04) */
+  paperOpacity?: number;
+  paperRevealedCount?: number;
+  paperIdealLineProgress?: number;
+  paperRowFocusPair?: number;
+  paperBrownDoubleProgress?: number;
+  paperOrangeDoubleProgress?: number;
+  paperCloseTipPulse?: number;
+  /** World fade/brightness for light shifts */
+  brightness?: number;
+}
+
+export const PAPER_S04 = { x: 910, y: 132, w: 675, h: 882 } as const;
+
+export const GAUGE_S03 = {
+  x: 876,
+  w: 76, // 1.4x wider than 54 px
+  bottomY: 890,
+  pxPerInHg: TUBE.scalePxPerIn, // EXACT 1:1 scale match with mercury column in the tube!
+} as const;
+
+export const BoyleWorkroomWorld: React.FC<BoyleWorkroomProps> = ({
+  mediaSrc,
+  airLengthIn,
+  camScale = 1,
+  camCx = 960,
+  camCy = 540,
+  pourStrength = 0,
+  animFrame = 0,
+  airGlow = 0,
+  scaleOpacity = 0,
+  levelLineOpacity = 0,
+  pressureBarOpacity = 0,
+  gaugeRevealProgress = 1,
+  outsideAirFill,
+  outsideAirColumn = 0,
+  mercuryHighlight = 0,
+  pressureBarFill = 1,
+  pocketPushProgress = 0,
+  domeGlintProgress = 0,
+  thermometerOpacity = 0,
+  domeSealProgress = 0,
+  atmArrowOpacity = 0,
+  pocketBracketOpacity = 0,
+  paperOpacity = 0,
+  paperRevealedCount = 0,
+  paperIdealLineProgress = 0,
+  paperRowFocusPair = 0,
+  paperBrownDoubleProgress = 0,
+  paperOrangeDoubleProgress = 0,
+  paperCloseTipPulse = 0,
+  brightness = 1,
+}) => {
+  const phys = sampleBoyleAtLength(airLengthIn);
+  const borePath = jTubeBorePath();
+  const { leftCx, rightCx, boreHalf, domeApexY, rightRimY, uCenterY, uCenterRadius } = TUBE;
+  const boreW = boreHalf * 2;
+  const meniscusArch = 7;
+
+  // Compute mercury column vertical gauge dimensions for s03 (1.4x wide, EXACT same px/in scale as tube!)
+  const barBaseX = GAUGE_S03.x;
+  const barW = GAUGE_S03.w;
+  const barBottomY = GAUGE_S03.bottomY;
+  const barPxPerInHg = GAUGE_S03.pxPerInHg; // 13.5 px/in: 29.125 -> 393.2 px, 58.8125 -> 794.0 px
+  const atmH = 29.125 * barPxPerInHg;
+  const excessH = phys.deltaHIn * barPxPerInHg;
+  const maxGaugeH = 60 * barPxPerInHg; // 810 px
+  const airFillVal = outsideAirFill !== undefined ? outsideAirFill : pressureBarFill;
+
+  // Transform clamped so plate always covers full 1920x1080 viewport (zero dark borders!)
+  const { tx, ty } = clampCamTransform(camCx, camCy, camScale);
+
+  // Pour stream wobble (subtle deterministic ripple)
+  const streamWobble = Math.sin(animFrame * 0.45) * 1.1;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        backgroundColor: PALETTE.oakDark,
+        filter: brightness === 1 ? undefined : `brightness(${brightness})`,
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: `translate(${tx}px, ${ty}px) scale(${camScale})`,
+        }}
+      >
+        {/* Painted background plate */}
+        <Img
+          src={srcOf(mediaSrc, "boyle_tube_bg.jpg")}
+          style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }}
+        />
+
+        {/* SVG overlay precisely aligned to the painted J-tube bore */}
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", left: 0, top: 0 }}
+        >
+          <defs>
+            <clipPath id="jtube-bore-clip">
+              <path d={borePath} />
+            </clipPath>
+
+            {/* Pale sea-glass trapped air tint */}
+            <linearGradient id="air-pocket-grad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#8EB4BE" stopOpacity={0.78 + airGlow * 0.14} />
+              <stop offset="28%" stopColor="#D8EFF6" stopOpacity={0.72 + airGlow * 0.22} />
+              <stop offset="68%" stopColor="#BFDDE6" stopOpacity={0.62 + airGlow * 0.22} />
+              <stop offset="100%" stopColor="#7EA8B5" stopOpacity={0.8 + airGlow * 0.14} />
+            </linearGradient>
+
+            {/* Opaque gleaming liquid silver mercury — left & right match seamless U-bend! */}
+            <linearGradient id="hg-cyl-grad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#46525B" />
+              <stop offset="18%" stopColor="#B1BCC5" />
+              <stop offset="36%" stopColor="#F2F7FA" />
+              <stop offset="56%" stopColor="#BDC7CF" />
+              <stop offset="82%" stopColor="#7C8892" />
+              <stop offset="100%" stopColor="#46525B" />
+            </linearGradient>
+            <linearGradient id="hg-cyl-grad-r" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#46525B" />
+              <stop offset="18%" stopColor="#7C8892" />
+              <stop offset="44%" stopColor="#BDC7CF" />
+              <stop offset="64%" stopColor="#F2F7FA" />
+              <stop offset="82%" stopColor="#B1BCC5" />
+              <stop offset="100%" stopColor="#46525B" />
+            </linearGradient>
+
+            {/* Convex meniscus top highlight gradient */}
+            <linearGradient id="hg-meniscus-grad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#46525B" />
+              <stop offset="32%" stopColor="#FFFFFF" />
+              <stop offset="60%" stopColor="#CFD7DD" />
+              <stop offset="100%" stopColor="#46525B" />
+            </linearGradient>
+
+            {/* Seamless concentric U-bend radial silver gradient (exact match to hg-cyl-grad at y=788!) */}
+            <radialGradient
+              id="hg-ubend-grad"
+              gradientUnits="userSpaceOnUse"
+              cx={TUBE.uCenterX}
+              cy={TUBE.uCenterY}
+              r={uCenterRadius + boreHalf}
+            >
+              <stop offset="49%" stopColor="#46525B" />
+              <stop offset="58%" stopColor="#7C8892" />
+              <stop offset="72%" stopColor="#BDC7CF" />
+              <stop offset="82%" stopColor="#F2F7FA" />
+              <stop offset="91%" stopColor="#B1BCC5" />
+              <stop offset="100%" stopColor="#46525B" />
+            </radialGradient>
+
+            {/* Vertical highlight bar for glass reflection over mercury */}
+            <linearGradient id="glass-spec-left" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
+              <stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+            </linearGradient>
+
+            {/* Pour stream silver */}
+            <linearGradient id="hg-stream-grad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#6B7780" />
+              <stop offset="35%" stopColor="#FFFFFF" />
+              <stop offset="70%" stopColor="#BAC3CB" />
+              <stop offset="100%" stopColor="#4A555E" />
+            </linearGradient>
+
+            <filter id="paper-shadow" x="-15%" y="-10%" width="130%" height="130%">
+              <feDropShadow dx="0" dy="14" stdDeviation="16" floodColor="#0B0806" floodOpacity="0.58" />
+            </filter>
+
+            {/* Soft pale outside-air column gradient pressing down into open right arm (s03) */}
+            <linearGradient id="outside-air-col-grad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#D6EEF5" stopOpacity="0.06" />
+              <stop offset="22%" stopColor="#D6EEF5" stopOpacity="0.38" />
+              <stop offset="50%" stopColor="#F0FAFD" stopOpacity="0.5" />
+              <stop offset="78%" stopColor="#D6EEF5" stopOpacity="0.38" />
+              <stop offset="100%" stopColor="#D6EEF5" stopOpacity="0.06" />
+            </linearGradient>
+
+            {/* Distinct pale outside-air fill gradient for lower half of gauge (s03) */}
+            <linearGradient id="gauge-air-grad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#9FC5D0" />
+              <stop offset="30%" stopColor="#E1F3F8" />
+              <stop offset="65%" stopColor="#C8E4EC" />
+              <stop offset="100%" stopColor="#91B9C5" />
+            </linearGradient>
+
+            {/* Distinct high-contrast silver mercury fill gradient for upper half of gauge (s03) */}
+            <linearGradient id="gauge-hg-grad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#3D4850" />
+              <stop offset="20%" stopColor="#B8C2CA" />
+              <stop offset="40%" stopColor="#F7FBFC" />
+              <stop offset="62%" stopColor="#AEB9C2" />
+              <stop offset="86%" stopColor="#6B7780" />
+              <stop offset="100%" stopColor="#3D4850" />
+            </linearGradient>
+
+            {/* Clipped glass glint gradient for s04 sealed cap */}
+            <linearGradient id="dome-glint-grad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0" />
+              <stop offset="45%" stopColor="#FFFFFF" stopOpacity="0.82" />
+              <stop offset="55%" stopColor="#FFF7DF" stopOpacity="0.95" />
+              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+            </linearGradient>
+
+            <clipPath id="sealed-dome-clip">
+              <path
+                d={`M ${leftCx - boreHalf - 6} ${TUBE.domeShoulderY + 12}
+                    A ${boreHalf + 6} ${boreHalf + 6} 0 0 1 ${leftCx + boreHalf + 6} ${TUBE.domeShoulderY + 12}
+                    L ${leftCx + boreHalf + 6} ${TUBE.domeShoulderY + 18}
+                    L ${leftCx - boreHalf - 6} ${TUBE.domeShoulderY + 18} Z`}
+              />
+            </clipPath>
+          </defs>
+
+          {/* Clipped J-tube interior: trapped air pocket + opaque liquid silver mercury */}
+          <g clipPath="url(#jtube-bore-clip)">
+            {/* Pale sea-glass trapped air pocket (from dome ceiling down to left convex meniscus) */}
+            <rect
+              x={leftCx - boreHalf}
+              y={domeApexY - 4}
+              width={boreW}
+              height={phys.yLeftMeniscus - domeApexY + 12}
+              fill="url(#air-pocket-grad)"
+            />
+            {airGlow > 0.01 && (
+              <rect
+                x={leftCx - boreHalf + 6}
+                y={domeApexY + 2}
+                width={boreW - 12}
+                height={phys.yLeftMeniscus - domeApexY + 4}
+                fill="#E6F6FA"
+                fillOpacity={airGlow * 0.34}
+              />
+            )}
+
+            {/* Continuous opaque silver mercury U-bend base */}
+            <path
+              d={`M ${leftCx - boreHalf} ${uCenterY - 4}
+                  L ${leftCx + boreHalf} ${uCenterY - 4}
+                  A ${uCenterRadius - boreHalf} ${uCenterRadius - boreHalf} 0 0 0 ${rightCx - boreHalf} ${uCenterY - 4}
+                  L ${rightCx + boreHalf} ${uCenterY - 4}
+                  A ${uCenterRadius + boreHalf} ${uCenterRadius + boreHalf} 0 0 1 ${leftCx - boreHalf} ${uCenterY - 4} Z`}
+              fill="url(#hg-ubend-grad)"
+            />
+
+            {/* Left mercury column up to convex meniscus */}
+            <rect
+              x={leftCx - boreHalf}
+              y={phys.yLeftMeniscus}
+              width={boreW}
+              height={uCenterY - phys.yLeftMeniscus + 1}
+              fill="url(#hg-cyl-grad)"
+            />
+            {/* Left convex mercury meniscus dome (bright top highlight!) */}
+            <path
+              d={`M ${leftCx - boreHalf} ${phys.yLeftMeniscus + 3}
+                  Q ${leftCx} ${phys.yLeftMeniscus - meniscusArch * 2} ${leftCx + boreHalf} ${phys.yLeftMeniscus + 3}
+                  L ${leftCx + boreHalf} ${phys.yLeftMeniscus + 10}
+                  L ${leftCx - boreHalf} ${phys.yLeftMeniscus + 10} Z`}
+              fill="url(#hg-meniscus-grad)"
+            />
+            <path
+              d={`M ${leftCx - boreHalf + 2} ${phys.yLeftMeniscus + 2}
+                  Q ${leftCx} ${phys.yLeftMeniscus - meniscusArch * 2 + 1} ${leftCx + boreHalf - 2} ${phys.yLeftMeniscus + 2}`}
+              fill="none"
+              stroke="#FFFFFF"
+              strokeOpacity="0.88"
+              strokeWidth={2.2}
+            />
+
+            {/* Right mercury column up to convex meniscus */}
+            <rect
+              x={rightCx - boreHalf}
+              y={phys.yRightMeniscus}
+              width={boreW}
+              height={uCenterY - phys.yRightMeniscus + 1}
+              fill="url(#hg-cyl-grad-r)"
+            />
+            {/* Right convex mercury meniscus dome */}
+            <path
+              d={`M ${rightCx - boreHalf} ${phys.yRightMeniscus + 3}
+                  Q ${rightCx} ${phys.yRightMeniscus - meniscusArch * 2} ${rightCx + boreHalf} ${phys.yRightMeniscus + 3}
+                  L ${rightCx + boreHalf} ${phys.yRightMeniscus + 10}
+                  L ${rightCx - boreHalf} ${phys.yRightMeniscus + 10} Z`}
+              fill="url(#hg-meniscus-grad)"
+            />
+            <path
+              d={`M ${rightCx - boreHalf + 2} ${phys.yRightMeniscus + 2}
+                  Q ${rightCx} ${phys.yRightMeniscus - meniscusArch * 2 + 1} ${rightCx + boreHalf - 2} ${phys.yRightMeniscus + 2}`}
+              fill="none"
+              stroke="#FFFFFF"
+              strokeOpacity="0.88"
+              strokeWidth={2.2}
+            />
+
+            {/* Pouring opaque liquid-silver stream (10 px wide) inside right arm with concentric landing ripples */}
+            {pourStrength > 0.02 && (() => {
+              const streamW = 10;
+              const rPhase1 = (animFrame % 18) / 18;
+              const rPhase2 = ((animFrame + 9) % 18) / 18;
+              return (
+                <g opacity={clamp01(pourStrength)}>
+                  <rect
+                    x={rightCx - streamW / 2 + streamWobble * 0.35}
+                    y={rightRimY}
+                    width={streamW}
+                    height={Math.max(0, phys.yRightMeniscus - rightRimY + 2)}
+                    fill="url(#hg-stream-grad)"
+                  />
+                  {/* Small expanding silver ripples where the stream lands on the meniscus */}
+                  <ellipse
+                    cx={rightCx}
+                    cy={phys.yRightMeniscus - 1}
+                    rx={6 + rPhase1 * 18}
+                    ry={2 + rPhase1 * 3.8}
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth={1.8}
+                    strokeOpacity={(1 - rPhase1) * 0.85}
+                  />
+                  <ellipse
+                    cx={rightCx}
+                    cy={phys.yRightMeniscus - 1}
+                    rx={6 + rPhase2 * 18}
+                    ry={2 + rPhase2 * 3.8}
+                    fill="none"
+                    stroke="#EFF4F7"
+                    strokeWidth={1.5}
+                    strokeOpacity={(1 - rPhase2) * 0.72}
+                  />
+                  <ellipse
+                    cx={rightCx}
+                    cy={phys.yRightMeniscus - 2}
+                    rx={7.5}
+                    ry={3}
+                    fill="#F4F8FA"
+                    fillOpacity={0.92}
+                  />
+                </g>
+              );
+            })()}
+
+            {/* Delicate vertical glass specular streaks overlaid so mercury feels inside glass */}
+            <rect x={leftCx - boreHalf + 5} y={domeApexY} width={6} height={340} fill="url(#glass-spec-left)" />
+            <rect x={rightCx - boreHalf + 5} y={rightRimY} width={6} height={660} fill="url(#glass-spec-left)" />
+          </g>
+
+          {/* Opaque 10 px silver stream emerging from the small glass spout at the frame's upper edge */}
+          {pourStrength > 0.02 && (
+            <g opacity={clamp01(pourStrength)}>
+              <rect
+                x={rightCx - 5 + streamWobble * 0.35}
+                y={22}
+                width={10}
+                height={rightRimY - 18}
+                fill="url(#hg-stream-grad)"
+              />
+              {/* Small painted-style glass spout protruding from the upper frame edge */}
+              <path
+                d={`M ${rightCx - 28} -2
+                    L ${rightCx - 12} 28
+                    Q ${rightCx - 12} 36 ${rightCx - 16} 40
+                    L ${rightCx + 16} 40
+                    Q ${rightCx + 12} 36 ${rightCx + 12} 28
+                    L ${rightCx + 28} -2 Z`}
+                fill="#CFE4EC"
+                fillOpacity={0.42}
+                stroke="#7B939D"
+                strokeWidth={2.2}
+                strokeLinejoin="round"
+              />
+              {/* Spout internal silver column visible inside glass funnel */}
+              <path
+                d={`M ${rightCx - 13} -2 L ${rightCx - 5} 28 L ${rightCx + 5} 28 L ${rightCx + 13} -2 Z`}
+                fill="url(#hg-stream-grad)"
+                fillOpacity={0.85}
+              />
+              {/* Crisp glass highlight streak and flared lip rim */}
+              <line x1={rightCx - 16} y1={2} x2={rightCx - 8} y2={30} stroke="#FFFFFF" strokeOpacity={0.62} strokeWidth={3} strokeLinecap="round" />
+              <ellipse cx={rightCx} cy={40} rx={16} ry={3.8} fill="none" stroke="#E5F1F5" strokeOpacity={0.78} strokeWidth={2} />
+            </g>
+          )}
+
+          {/* Subtle dark rim shadow inside open right lip so stream passes cleanly in */}
+          <ellipse
+            cx={rightCx}
+            cy={rightRimY + 2}
+            rx={boreHalf + 4}
+            ry={6}
+            fill="none"
+            stroke="#DAE4E8"
+            strokeOpacity="0.65"
+            strokeWidth={2}
+          />
+
+          {/* Quarter-inch scale ticks beside closed left arm (s02 - s04) */}
+          {scaleOpacity > 0.01 && (
+            <g opacity={scaleOpacity}>
+              <line
+                x1={536}
+                y1={TUBE.yTopEff}
+                x2={536}
+                y2={TUBE.yTopEff + 12 * TUBE.scalePxPerIn}
+                stroke={PALETTE.brassHighlight}
+                strokeWidth={2}
+              />
+              {Array.from({ length: 49 }, (_, q) => {
+                const tickY = TUBE.yTopEff + (q / 4) * TUBE.scalePxPerIn;
+                const isMajor = q % 4 === 0;
+                const isMid = q % 2 === 0;
+                const len = isMajor ? 16 : isMid ? 10 : 6;
+                return (
+                  <line
+                    key={q}
+                    x1={536}
+                    y1={tickY}
+                    x2={536 - len}
+                    y2={tickY}
+                    stroke={isMajor ? PALETTE.brassHighlight : PALETTE.cream}
+                    strokeWidth={isMajor ? 2.2 : 1.1}
+                    strokeOpacity={isMajor ? 0.96 : 0.72}
+                  />
+                );
+              })}
+            </g>
+          )}
+
+          {/* Pocket height bracket beside left arm (s02 highlight, s03 12 in./6 in.) */}
+          {pocketBracketOpacity > 0.01 && (
+            <g opacity={pocketBracketOpacity}>
+              <path
+                d={`M 510 ${TUBE.yTopEff} L 498 ${TUBE.yTopEff} L 498 ${phys.yLeftMeniscus} L 510 ${phys.yLeftMeniscus}`}
+                fill="none"
+                stroke={PALETTE.airTint}
+                strokeWidth={3.2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          )}
+
+          {/* Level reference line & mercury height bracket between left and right menisci (s03) */}
+          {levelLineOpacity > 0.01 && (() => {
+            const hl = clamp01(mercuryHighlight);
+            const bktCol = hl > 0.05 ? PALETTE.brassHighlight : PALETTE.mercuryBright;
+            const bktX = rightCx + boreHalf + 34; // x = 796
+            return (
+              <g opacity={levelLineOpacity}>
+                <line
+                  x1={leftCx + boreHalf + 6}
+                  y1={phys.yLeftMeniscus}
+                  x2={bktX + 10}
+                  y2={phys.yLeftMeniscus}
+                  stroke={PALETTE.airTint}
+                  strokeWidth={2.2}
+                  strokeDasharray="7 6"
+                />
+                {phys.deltaHIn > 0.4 && (
+                  <>
+                    <line
+                      x1={rightCx + boreHalf + 6}
+                      y1={phys.yRightMeniscus}
+                      x2={bktX + 10}
+                      y2={phys.yRightMeniscus}
+                      stroke={bktCol}
+                      strokeWidth={2.2 + hl * 1.4}
+                      strokeDasharray="7 6"
+                    />
+                    {/* Soft glow behind bracket when lit together with silver part of gauge */}
+                    {hl > 0.05 && (
+                      <path
+                        d={`M ${bktX - 10} ${phys.yRightMeniscus} L ${bktX + 6} ${phys.yRightMeniscus} L ${bktX + 6} ${phys.yLeftMeniscus} L ${bktX - 10} ${phys.yLeftMeniscus}`}
+                        fill="none"
+                        stroke={PALETTE.copperGlow}
+                        strokeWidth={11}
+                        strokeOpacity={hl * 0.45}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    )}
+                    {/* Clean square bracket facing the mercury column (exact length = Δh) */}
+                    <path
+                      d={`M ${bktX - 10} ${phys.yRightMeniscus} L ${bktX + 6} ${phys.yRightMeniscus} L ${bktX + 6} ${phys.yLeftMeniscus} L ${bktX - 10} ${phys.yLeftMeniscus}`}
+                      fill="none"
+                      stroke={bktCol}
+                      strokeWidth={3.5 + hl * 2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </>
+                )}
+              </g>
+            );
+          })()}
+
+          {/* Small arrows appearing ONE AFTER ANOTHER along the INSIDE of the pocket, pushing OUTWARD on the glass and DOWN on the mercury (s03) */}
+          {pocketPushProgress > 0.01 && (() => {
+            const p = clamp01(pocketPushProgress);
+            const yTop = TUBE.domeShoulderY + 18;
+            const yBot = phys.yLeftMeniscus - 14;
+            const hSpan = Math.max(40, yBot - yTop);
+            // 11 sequential arrows around the entire inside wall & meniscus, each paired with its lit "bit of area" wall patch
+            const arrows: {
+              x1: number;
+              y1: number;
+              x2: number;
+              y2: number;
+              wx1: number;
+              wy1: number;
+              wx2: number;
+              wy2: number;
+            }[] = [
+              // Top dome (up-left, straight up, up-right)
+              {
+                x1: leftCx - 7, y1: TUBE.domeShoulderY + 10, x2: leftCx - 18, y2: TUBE.domeShoulderY - 7,
+                wx1: leftCx - boreHalf - 2, wy1: TUBE.domeShoulderY + 4, wx2: leftCx - 12, wy2: domeApexY + 2,
+              },
+              {
+                x1: leftCx, y1: TUBE.domeShoulderY + 6, x2: leftCx, y2: domeApexY + 5,
+                wx1: leftCx - 14, wy1: domeApexY + 2, wx2: leftCx + 14, wy2: domeApexY + 2,
+              },
+              {
+                x1: leftCx + 7, y1: TUBE.domeShoulderY + 10, x2: leftCx + 18, y2: TUBE.domeShoulderY - 7,
+                wx1: leftCx + 12, wy1: domeApexY + 2, wx2: leftCx + boreHalf + 2, wy2: TUBE.domeShoulderY + 4,
+              },
+              // Right inner wall (pushing right/outward on glass)
+              {
+                x1: leftCx + 4, y1: yTop + hSpan * 0.16, x2: leftCx + boreHalf - 3, y2: yTop + hSpan * 0.16,
+                wx1: TUBE.leftOuterR + 1, wy1: yTop + hSpan * 0.02, wx2: TUBE.leftOuterR + 1, wy2: yTop + hSpan * 0.30,
+              },
+              {
+                x1: leftCx + 4, y1: yTop + hSpan * 0.48, x2: leftCx + boreHalf - 3, y2: yTop + hSpan * 0.48,
+                wx1: TUBE.leftOuterR + 1, wy1: yTop + hSpan * 0.34, wx2: TUBE.leftOuterR + 1, wy2: yTop + hSpan * 0.62,
+              },
+              {
+                x1: leftCx + 4, y1: yTop + hSpan * 0.80, x2: leftCx + boreHalf - 3, y2: yTop + hSpan * 0.80,
+                wx1: TUBE.leftOuterR + 1, wy1: yTop + hSpan * 0.66, wx2: TUBE.leftOuterR + 1, wy2: yTop + hSpan * 0.94,
+              },
+              // Bottom (pushing straight DOWN on the convex mercury meniscus)
+              {
+                x1: leftCx + 11, y1: phys.yLeftMeniscus - 34, x2: leftCx + 11, y2: phys.yLeftMeniscus - 8,
+                wx1: leftCx + 2, wy1: phys.yLeftMeniscus - 3, wx2: leftCx + boreHalf - 2, wy2: phys.yLeftMeniscus - 3,
+              },
+              {
+                x1: leftCx - 11, y1: phys.yLeftMeniscus - 34, x2: leftCx - 11, y2: phys.yLeftMeniscus - 8,
+                wx1: leftCx - boreHalf + 2, wy1: phys.yLeftMeniscus - 3, wx2: leftCx - 2, wy2: phys.yLeftMeniscus - 3,
+              },
+              // Left inner wall (pushing left/outward on glass)
+              {
+                x1: leftCx - 4, y1: yTop + hSpan * 0.80, x2: leftCx - boreHalf + 3, y2: yTop + hSpan * 0.80,
+                wx1: TUBE.leftOuterL - 1, wy1: yTop + hSpan * 0.66, wx2: TUBE.leftOuterL - 1, wy2: yTop + hSpan * 0.94,
+              },
+              {
+                x1: leftCx - 4, y1: yTop + hSpan * 0.48, x2: leftCx - boreHalf + 3, y2: yTop + hSpan * 0.48,
+                wx1: TUBE.leftOuterL - 1, wy1: yTop + hSpan * 0.34, wx2: TUBE.leftOuterL - 1, wy2: yTop + hSpan * 0.62,
+              },
+              {
+                x1: leftCx - 4, y1: yTop + hSpan * 0.16, x2: leftCx - boreHalf + 3, y2: yTop + hSpan * 0.16,
+                wx1: TUBE.leftOuterL - 1, wy1: yTop + hSpan * 0.02, wx2: TUBE.leftOuterL - 1, wy2: yTop + hSpan * 0.30,
+              },
+            ];
+            return (
+              <g>
+                {arrows.map((ar, idx) => {
+                  const local = clamp01((p * arrows.length - idx * 0.85) / 1.15);
+                  if (local <= 0.02) return null;
+                  const e = easeOutCubic(local);
+                  const tx = ar.x1 + (ar.x2 - ar.x1) * e;
+                  const ty = ar.y1 + (ar.y2 - ar.y1) * e;
+                  const dx = ar.x2 - ar.x1;
+                  const dy = ar.y2 - ar.y1;
+                  const len = Math.hypot(dx, dy) || 1;
+                  const ux = dx / len;
+                  const uy = dy / len;
+                  const px = -uy;
+                  const py = ux;
+                  const hs = 6.8;
+                  // Outer wall patch glows when arrow reaches the wall (local > 0.35)
+                  const patchOn = clamp01((local - 0.3) / 0.7);
+                  // Outward force halo arc just outside each pushed wall segment
+                  const ox = (ar.wx1 + ar.wx2) / 2;
+                  const oy = (ar.wy1 + ar.wy2) / 2;
+                  const pushOutX = ox + ux * (6 + patchOn * 7);
+                  const pushOutY = oy + uy * (6 + patchOn * 7);
+                  return (
+                    <g key={`pa-${idx}`} opacity={local}>
+                      {/* Lit "bit of area" along the outer glass rim / meniscus surface */}
+                      {patchOn > 0.02 && (
+                        <>
+                          <line
+                            x1={ar.wx1}
+                            y1={ar.wy1}
+                            x2={ar.wx2}
+                            y2={ar.wy2}
+                            stroke={PALETTE.brassHighlight}
+                            strokeWidth={11}
+                            strokeLinecap="round"
+                            strokeOpacity={patchOn * 0.36}
+                          />
+                          <line
+                            x1={ar.wx1}
+                            y1={ar.wy1}
+                            x2={ar.wx2}
+                            y2={ar.wy2}
+                            stroke="#F2FAFC"
+                            strokeWidth={4.6}
+                            strokeLinecap="round"
+                            strokeOpacity={patchOn * 0.92}
+                          />
+                          {/* Crisp short outward force stroke off the glass wall patch (skipped on meniscus interior) */}
+                          {idx !== 6 && idx !== 7 && (
+                            <line
+                              x1={ox + ux * 2}
+                              y1={oy + uy * 2}
+                              x2={pushOutX}
+                              y2={pushOutY}
+                              stroke={PALETTE.airTint}
+                              strokeWidth={3}
+                              strokeLinecap="round"
+                              strokeOpacity={patchOn * 0.85}
+                            />
+                          )}
+                        </>
+                      )}
+                      <line
+                        x1={ar.x1}
+                        y1={ar.y1}
+                        x2={tx}
+                        y2={ty}
+                        stroke="#1E4B59"
+                        strokeWidth={5.2}
+                        strokeLinecap="round"
+                        strokeOpacity={0.44}
+                      />
+                      <line
+                        x1={ar.x1}
+                        y1={ar.y1}
+                        x2={tx}
+                        y2={ty}
+                        stroke="#FFFFFF"
+                        strokeWidth={3.1}
+                        strokeLinecap="round"
+                      />
+                      <polyline
+                        points={`${tx - ux * hs + px * (hs * 0.72)},${ty - uy * hs + py * (hs * 0.72)} ${tx + ux * 1},${ty + uy * 1} ${tx - ux * hs - px * (hs * 0.72)},${ty - uy * hs - py * (hs * 0.72)}`}
+                        fill="none"
+                        stroke="#1E4B59"
+                        strokeWidth={4.6}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeOpacity={0.46}
+                      />
+                      <polyline
+                        points={`${tx - ux * hs + px * (hs * 0.72)},${ty - uy * hs + py * (hs * 0.72)} ${tx + ux * 1},${ty + uy * 1} ${tx - ux * hs - px * (hs * 0.72)},${ty - uy * hs - py * (hs * 0.72)}`}
+                        fill="none"
+                        stroke="#FFFFFF"
+                        strokeWidth={2.7}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })()}
+
+          {/* Tall soft pale column of outside air pressing down above open right end (s03 — NO thin line with a corner!) */}
+          {outsideAirColumn > 0.01 && (() => {
+            const p = easeInOutCubic(outsideAirColumn);
+            const colW = boreW + 22;
+            const colH = Math.max(0, phys.yRightMeniscus) * p;
+            const driftY = (animFrame * 1.4) % 44;
+            return (
+              <g opacity={clamp01(outsideAirColumn * 1.25)}>
+                <rect
+                  x={rightCx - colW / 2}
+                  y={0}
+                  width={colW}
+                  height={colH}
+                  fill="url(#outside-air-col-grad)"
+                />
+                {/* Soft downward air chevrons gliding down the pale air column */}
+                {[0, 1, 2, 3, 4, 5].map((k) => {
+                  const cy = k * 84 + driftY + 40;
+                  if (cy > colH - 22) return null;
+                  const fadeEdge = clamp01(Math.min(cy / 60, (colH - cy) / 40));
+                  return (
+                    <g key={`ac-${k}`} opacity={0.62 * fadeEdge}>
+                      <line x1={rightCx} y1={cy - 18} x2={rightCx} y2={cy + 8} stroke="#E8F6FA" strokeWidth={3.2} strokeLinecap="round" />
+                      <polyline
+                        points={`${rightCx - 10},${cy - 2} ${rightCx},${cy + 10} ${rightCx + 10},${cy - 2}`}
+                        fill="none"
+                        stroke="#E8F6FA"
+                        strokeWidth={3.2}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </g>
+                  );
+                })}
+                {/* Soft luminous contact sheen where outside air presses on open mercury surface */}
+                {p > 0.8 && (
+                  <ellipse
+                    cx={rightCx}
+                    cy={phys.yRightMeniscus - 5}
+                    rx={boreHalf + 2}
+                    ry={6}
+                    fill="#EBF8FC"
+                    fillOpacity={0.55}
+                  />
+                )}
+              </g>
+            );
+          })()}
+
+          {/* Glass cap glint across sealed left dome (s04: "amount ... stay fixed") */}
+          {domeGlintProgress > 0.01 && domeGlintProgress < 0.99 && (() => {
+            const p = easeInOutCubic(domeGlintProgress);
+            const gx = leftCx - boreHalf - 28 + p * (boreW + 64);
+            return (
+              <g clipPath="url(#sealed-dome-clip)">
+                <rect
+                  x={gx}
+                  y={domeApexY - 12}
+                  width={26}
+                  height={80}
+                  fill="url(#dome-glint-grad)"
+                  transform={`rotate(-22 ${gx + 13} ${domeApexY + 28})`}
+                />
+              </g>
+            );
+          })()}
+
+          {/* Small stationary thermometer beside the tube (s04: "temperature stay fixed") */}
+          {thermometerOpacity > 0.01 && (
+            <g opacity={thermometerOpacity}>
+              {/* Wooden backing mount */}
+              <rect x={806} y={584} width={44} height={224} rx={18} fill={PALETTE.oakMid} stroke={PALETTE.brass} strokeWidth={2.5} />
+              {/* Small scale tick marks */}
+              {[0, 1, 2, 3, 4, 5, 6].map((t) => {
+                const ty = 612 + t * 22;
+                return (
+                  <line
+                    key={`tt-${t}`}
+                    x1={834}
+                    y1={ty}
+                    x2={t % 2 === 0 ? 844 : 840}
+                    y2={ty}
+                    stroke={PALETTE.cream}
+                    strokeWidth={t % 2 === 0 ? 2 : 1.3}
+                    strokeOpacity={0.85}
+                  />
+                );
+              })}
+              {/* Glass capillary stem */}
+              <rect x={821} y={604} width={12} height={164} rx={6} fill="#DCE8EC" fillOpacity={0.85} stroke="#5F7179" strokeWidth={1.6} />
+              {/* Steady fixed mercury/red column standing STILL */}
+              <rect x={824} y={666} width={6} height={106} rx={3} fill="#C94A32" />
+              {/* Thermometer bulb */}
+              <circle cx={827} cy={778} r={14} fill="#C94A32" stroke="#5F7179" strokeWidth={2} />
+              <circle cx={823} cy={774} r={4.2} fill="#F9C5B8" fillOpacity={0.85} />
+            </g>
+          )}
+
+          {/* Brass dome seal clasp + calm steady warmth bar along stand base (legacy, kept optional) */}
+          {domeSealProgress > 0.01 && (() => {
+            const p = easeInOutCubic(domeSealProgress);
+            const shiftY = (1 - p) * -28;
+            const barWBase = 360 * p;
+            return (
+              <g opacity={clamp01(domeSealProgress * 1.4)}>
+                <g transform={`translate(0 ${shiftY})`}>
+                  <path
+                    d={`M ${leftCx - boreHalf - 10} ${TUBE.domeShoulderY + 8}
+                        A ${boreHalf + 10} ${boreHalf + 10} 0 0 1 ${leftCx + boreHalf + 10} ${TUBE.domeShoulderY + 8}`}
+                    fill="none"
+                    stroke={PALETTE.brassHighlight}
+                    strokeWidth={7}
+                    strokeLinecap="round"
+                  />
+                  <rect
+                    x={leftCx - boreHalf - 14}
+                    y={TUBE.domeShoulderY + 2}
+                    width={boreW + 28}
+                    height={10}
+                    rx={5}
+                    fill={PALETTE.brass}
+                    stroke={PALETTE.brassRim}
+                    strokeWidth={1.8}
+                  />
+                </g>
+                <rect
+                  x={TUBE.uCenterX - barWBase / 2}
+                  y={924}
+                  width={barWBase}
+                  height={10}
+                  rx={5}
+                  fill={PALETTE.copperGlow}
+                  fillOpacity={0.85}
+                  stroke={PALETTE.brassRim}
+                  strokeWidth={1.5}
+                />
+              </g>
+            );
+          })()}
+
+          {/* Atmospheric pressure arrow over open right rim (kept subtle when column is off) */}
+          {atmArrowOpacity > 0.01 && outsideAirColumn <= 0.02 && (
+            <g opacity={atmArrowOpacity} transform={`translate(0 ${Math.sin(animFrame * 0.16) * 5})`}>
+              <line
+                x1={rightCx}
+                y1={56}
+                x2={rightCx}
+                y2={124}
+                stroke={PALETTE.airTint}
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+              <path
+                d={`M ${rightCx - 13} 110 L ${rightCx} 127 L ${rightCx + 13} 110`}
+                fill="none"
+                stroke={PALETTE.airTint}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          )}
+
+          {/* Vertical total-pressure gauge beside right arm (s03 — 1.4x wider, EXACT 1:1 scale with tube!) */}
+          {pressureBarOpacity > 0.01 && (() => {
+            const rev = easeInOutCubic(clamp01(gaugeRevealProgress));
+            const curRailH = maxGaugeH * rev;
+            const curRailTopY = barBottomY - curRailH;
+            const curAtmH = atmH * easeInOutCubic(airFillVal);
+            const curExcessH = excessH;
+            const hl = clamp01(mercuryHighlight);
+            const hgTopY = barBottomY - atmH - curExcessH;
+            const showBaseMarker = curRailH >= atmH - 4;
+            return (
+              <g opacity={pressureBarOpacity}>
+                {/* Oak backing rail draws upward from base */}
+                <rect
+                  x={barBaseX - 10}
+                  y={curRailTopY - 12}
+                  width={barW + 20}
+                  height={curRailH + 22}
+                  rx={8}
+                  fill={PALETTE.oakDark}
+                  fillOpacity={0.86}
+                  stroke={PALETTE.brass}
+                  strokeWidth={2.5}
+                />
+                {/* Faint slot guide inside gauge */}
+                <rect
+                  x={barBaseX}
+                  y={curRailTopY}
+                  width={barW}
+                  height={curRailH}
+                  fill="#1E1712"
+                  fillOpacity={0.5}
+                />
+                {/* Subtle rising scale ticks along inner edges as gauge draws upward (no numbers!) */}
+                {Array.from({ length: 13 }, (_, idx) => {
+                  const inHg = idx * 5;
+                  const tickH = inHg * barPxPerInHg;
+                  if (tickH > curRailH + 1) return null;
+                  const ty = barBottomY - tickH;
+                  const major = idx % 2 === 0;
+                  const tw = major ? 13 : 7;
+                  return (
+                    <g key={`gt-${idx}`} opacity={0.48}>
+                      <line x1={barBaseX} y1={ty} x2={barBaseX + tw} y2={ty} stroke={PALETTE.cream} strokeWidth={major ? 1.8 : 1.1} />
+                      <line x1={barBaseX + barW - tw} y1={ty} x2={barBaseX + barW} y2={ty} stroke={PALETTE.cream} strokeWidth={major ? 1.8 : 1.1} />
+                    </g>
+                  );
+                })}
+                {/* Rising brass hairline cursor while gauge draws in */}
+                {rev > 0.02 && rev < 0.99 && (
+                  <line
+                    x1={barBaseX - 16}
+                    y1={curRailTopY}
+                    x2={barBaseX + barW + 16}
+                    y2={curRailTopY}
+                    stroke={PALETTE.brassHighlight}
+                    strokeWidth={3.5}
+                    strokeLinecap="round"
+                  />
+                )}
+                {/* Lower part: PALE outside air (29.125 in. Hg) */}
+                {curAtmH > 0.5 && (
+                  <rect
+                    x={barBaseX}
+                    y={barBottomY - curAtmH}
+                    width={barW}
+                    height={curAtmH}
+                    fill="url(#gauge-air-grad)"
+                  />
+                )}
+                {/* Upper part: SOLID SILVER mercury column Δh (EXACT same length as bracket in tube!) */}
+                {curExcessH > 0.5 && (
+                  <g>
+                    {hl > 0.05 && (
+                      <rect
+                        x={barBaseX - 6}
+                        y={hgTopY - 4}
+                        width={barW + 12}
+                        height={curExcessH + 8}
+                        rx={5}
+                        fill="none"
+                        stroke={PALETTE.copperGlow}
+                        strokeWidth={9}
+                        strokeOpacity={hl * 0.48}
+                      />
+                    )}
+                    <rect
+                      x={barBaseX}
+                      y={hgTopY}
+                      width={barW}
+                      height={curExcessH}
+                      fill="url(#gauge-hg-grad)"
+                      stroke={hl > 0.05 ? PALETTE.brassHighlight : "#4A555E"}
+                      strokeWidth={hl > 0.05 ? 3.5 : 1.5}
+                    />
+                  </g>
+                )}
+                {/* Small dark tick staying permanently at 29.125 in. Hg so 59 is SEEN as twice as high */}
+                {showBaseMarker && (
+                  <g>
+                    <line
+                      x1={barBaseX - 10}
+                      y1={barBottomY - atmH}
+                      x2={barBaseX + barW + 24}
+                      y2={barBottomY - atmH}
+                      stroke="#EDE2C8"
+                      strokeOpacity={0.55}
+                      strokeWidth={7.5}
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={barBaseX - 10}
+                      y1={barBottomY - atmH}
+                      x2={barBaseX + barW + 24}
+                      y2={barBottomY - atmH}
+                      stroke="#1A140F"
+                      strokeWidth={4.5}
+                      strokeLinecap="round"
+                    />
+                  </g>
+                )}
+                {/* Top brass pointer line */}
+                {curExcessH > 0.5 && (
+                  <line
+                    x1={barBaseX - 14}
+                    y1={hgTopY}
+                    x2={barBaseX + barW + 14}
+                    y2={hgTopY}
+                    stroke={PALETTE.brassHighlight}
+                    strokeWidth={4}
+                  />
+                )}
+              </g>
+            );
+          })()}
+
+          {/* Boyle's cream laid paper pinned on calm right dark plaster wall (s04 — 1.35x larger!) */}
+          {paperOpacity > 0.01 && (
+            <g opacity={paperOpacity} filter="url(#paper-shadow)">
+              <SvgImg
+                href={srcOf(mediaSrc, "boyle_paper.png")}
+                x={PAPER_S04.x}
+                y={PAPER_S04.y}
+                width={PAPER_S04.w}
+                height={PAPER_S04.h}
+                preserveAspectRatio="none"
+              />
+              <BoylePaperMarks
+                x={PAPER_S04.x}
+                y={PAPER_S04.y}
+                w={PAPER_S04.w}
+                h={PAPER_S04.h}
+                revealedCount={paperRevealedCount}
+                idealLineProgress={paperIdealLineProgress}
+                rowFocusPair={paperRowFocusPair}
+                brownDoubleProgress={paperBrownDoubleProgress}
+                orangeDoubleProgress={paperOrangeDoubleProgress}
+                closeTipPulse={paperCloseTipPulse}
+              />
+            </g>
+          )}
+        </svg>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Single chamber box renderer (used in s05-s08c AND miniature in s09-s10)
+// ---------------------------------------------------------------------------
+export interface ChamberBoxSvgProps {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  sim: BoxSimResult;
+  simFrame: number;
+  mediaSrc: MediaSrcFn;
+  beadR?: number;
+  showArrows?: boolean;
+  arrowLen?: number;
+  showFlashes?: boolean;
+  /** When true (s05), each dot hitting a wall leaves a short clear ring there instead of copper arcs */
+  ringFlashes?: boolean;
+  showPatch?: boolean;
+  patchY0?: number;
+  patchY1?: number;
+  useSlidingWall?: boolean;
+  /** Keep hits strictly inside [flashStartFrame, flashEndFrame] so s06/s07_hold show zero hints! */
+  flashMinFrame?: number;
+  flashMaxFrame?: number;
+  opacity?: number;
+  /** Emphasize width bracket below box (s08c "less room") */
+  widthBracketOpacity?: number;
+}
+
+export const ChamberBoxSvg: React.FC<ChamberBoxSvgProps> = ({
+  x,
+  y,
+  width,
+  height,
+  sim,
+  simFrame,
+  mediaSrc: _mediaSrc,
+  beadR = CHAMBER.beadR,
+  showArrows = false,
+  arrowLen = 32,
+  showFlashes = false,
+  ringFlashes = false,
+  showPatch = false,
+  patchY0 = CHAMBER.patchY0,
+  patchY1 = CHAMBER.patchY1,
+  useSlidingWall = false,
+  flashMinFrame = 0,
+  flashMaxFrame = 999999,
+  opacity = 1,
+  widthBracketOpacity = 0,
+}) => {
+  void _mediaSrc;
+  if (opacity <= 0.01) return null;
+  const f = Math.max(0, Math.min(sim.frames.length - 1, Math.floor(simFrame)));
+  const beads = sim.frames[f];
+  const isFull = beadR >= 10;
+  const frameThickness = isFull ? 14 : 4;
+  const wallW = isFull ? 28 : 10;
+
+  // Recent hits within 10 frames (12 frames for rings) for impact flashes
+  const maxAge = ringFlashes ? 12 : 10;
+  const recentHits = showFlashes
+    ? sim.hits.filter((h) => h.frame >= flashMinFrame && h.frame <= Math.min(f, flashMaxFrame) && f - h.frame <= maxAge)
+    : [];
+
+  // Patch flash strength: flashes the ENTIRE orange wall patch whenever a bead hits it!
+  let patchFlash = 0;
+  if (showPatch && showFlashes) {
+    for (const h of recentHits) {
+      if (h.isPatch) {
+        const age = f - h.frame;
+        patchFlash = Math.max(patchFlash, clamp01(1 - age / 9));
+      }
+    }
+  }
+
+  const arrowClipId = `box-clip-${Math.round(x)}-${Math.round(width)}`;
+  return (
+    <g opacity={opacity}>
+      <defs>
+        <clipPath id={arrowClipId}>
+          <rect x={x} y={y} width={width} height={height} />
+        </clipPath>
+      </defs>
+      {/* Very soft pale-blue tint fill inside chamber frame so boundaries feel luminous */}
+      <rect
+        x={x}
+        y={y}
+        width={width}
+        height={height}
+        fill="#FFFFFF"
+        fillOpacity={0.22}
+      />
+
+      {/* Marked equal-length orange patch on INNER LEFT vertical wall (flashes brightly on each hit!) */}
+      {showPatch && (
+        <g>
+          {patchFlash > 0.02 && (
+            <rect
+              x={x - (isFull ? 14 : 5)}
+              y={y + patchY0 - (isFull ? 8 : 3)}
+              width={isFull ? 32 : 11}
+              height={patchY1 - patchY0 + (isFull ? 16 : 6)}
+              rx={isFull ? 9 : 4}
+              fill="#FFE29E"
+              fillOpacity={patchFlash * 0.72}
+            />
+          )}
+          <rect
+            x={x - (isFull ? 8 : 3)}
+            y={y + patchY0}
+            width={isFull ? 16 : 6}
+            height={patchY1 - patchY0}
+            rx={3}
+            fill={patchFlash > 0.05 ? "#FFB354" : PALETTE.copper}
+            stroke={patchFlash > 0.05 ? "#FFF5CC" : PALETTE.brassHighlight}
+            strokeWidth={isFull ? 2.5 : 1}
+          />
+          {isFull && (
+            <>
+              <line x1={x - 18} y1={y + patchY0} x2={x + 14} y2={y + patchY0} stroke={patchFlash > 0.05 ? "#FFF5CC" : PALETTE.copper} strokeWidth={3.5} />
+              <line x1={x - 18} y1={y + patchY1} x2={x + 14} y2={y + patchY1} stroke={patchFlash > 0.05 ? "#FFF5CC" : PALETTE.copper} strokeWidth={3.5} />
+            </>
+          )}
+        </g>
+      )}
+
+      {/* Impact flashes: short CLEAR RINGS in s05, warm copper arcs + patch glow in s08/s08b/s08c */}
+      {recentHits.map((h, idx) => {
+        const age = f - h.frame;
+        if (ringFlashes) {
+          const t = clamp01(age / 12);
+          const a = clamp01(1 - t);
+          const hx =
+            h.wall === "left" ? x + 2 : h.wall === "right" ? x + width - 2 : x + h.x;
+          const hy =
+            h.wall === "top" ? y + 2 : h.wall === "bottom" ? y + height - 2 : y + h.y;
+          const rRing = 8 + easeOutCubic(t) * 34;
+          return (
+            <g key={`ring-${h.frame}-${idx}`} clipPath={`url(#${arrowClipId})`} opacity={a}>
+              <circle cx={hx} cy={hy} r={rRing} fill="none" stroke="#3D7A8A" strokeWidth={4.5} strokeOpacity={0.55} />
+              <circle cx={hx} cy={hy} r={rRing} fill="none" stroke="#FFFFFF" strokeWidth={2.2} strokeOpacity={0.95} />
+            </g>
+          );
+        }
+
+        const a = clamp01(1 - age / 10);
+        const arcSpan = h.isPatch ? (isFull ? 76 : 24) : isFull ? 50 : 16;
+        const strokeW = h.isPatch ? (isFull ? 11 : 4) : isFull ? 6.5 : 2.5;
+        const col = h.isPatch ? "#FFD080" : PALETTE.copper;
+        if (h.wall === "left" || h.wall === "right") {
+          const dir = h.wall === "left" ? 1 : -1;
+          const hx = x + (h.wall === "left" ? 2 : width - 2);
+          const hy = y + h.y;
+          return (
+            <g key={`${h.frame}-${idx}`} opacity={a}>
+              <path
+                d={`M ${hx} ${hy - arcSpan / 2} Q ${hx + dir * (arcSpan * 0.42)} ${hy} ${hx} ${hy + arcSpan / 2}`}
+                fill="none"
+                stroke={col}
+                strokeWidth={strokeW}
+                strokeLinecap="round"
+              />
+              {h.isPatch && (
+                <circle
+                  cx={hx + dir * 6}
+                  cy={hy}
+                  r={(isFull ? 28 : 9) * (0.45 + 0.55 * (1 - a))}
+                  fill="#FFCA6B"
+                  fillOpacity={a * 0.52}
+                />
+              )}
+            </g>
+          );
+        }
+        const dirY = h.wall === "top" ? 1 : -1;
+        const hx = x + h.x;
+        const hy = y + (h.wall === "top" ? 2 : height - 2);
+        return (
+          <path
+            key={`${h.frame}-${idx}`}
+            opacity={a}
+            d={`M ${hx - arcSpan / 2} ${hy} Q ${hx} ${hy + dirY * (arcSpan * 0.42)} ${hx + arcSpan / 2} ${hy}`}
+            fill="none"
+            stroke={col}
+            strokeWidth={strokeW}
+            strokeLinecap="round"
+          />
+        );
+      })}
+
+      {/* Solid dark oak + brass outer frame — ALL FOUR WALLS ALWAYS DRAWN in SVG (never missing!) */}
+      <rect x={x - frameThickness} y={y - frameThickness} width={width + frameThickness * 2} height={frameThickness} fill={PALETTE.oakMid} stroke={PALETTE.oakDark} strokeWidth={1.5} />
+      <rect x={x - frameThickness} y={y + height} width={width + frameThickness * 2} height={frameThickness} fill={PALETTE.oakMid} stroke={PALETTE.oakDark} strokeWidth={1.5} />
+      <rect x={x - frameThickness} y={y} width={frameThickness} height={height} fill={PALETTE.oakMid} stroke={PALETTE.oakDark} strokeWidth={1.5} />
+      {useSlidingWall ? (
+        <g>
+          {/* Guaranteed solid painted-style sliding piston wall with brass edge & handle knob */}
+          <rect
+            x={x + width}
+            y={y - frameThickness}
+            width={wallW}
+            height={height + frameThickness * 2}
+            rx={isFull ? 3 : 1}
+            fill={PALETTE.oakMid}
+            stroke={PALETTE.oakDark}
+            strokeWidth={isFull ? 2 : 1}
+          />
+          <rect
+            x={x + width + (isFull ? 4 : 2)}
+            y={y - frameThickness + 2}
+            width={isFull ? 6 : 2}
+            height={height + frameThickness * 2 - 4}
+            fill={PALETTE.oakLight}
+            fillOpacity={0.65}
+          />
+          <rect
+            x={x + width}
+            y={y}
+            width={isFull ? 4 : 1.5}
+            height={height}
+            fill={PALETTE.brass}
+          />
+          {/* Top brass handle stem + knob */}
+          {isFull && (
+            <>
+              <rect x={x + width + 9} y={y - frameThickness - 16} width={10} height={18} rx={2} fill={PALETTE.brass} stroke={PALETTE.brassRim} strokeWidth={1.5} />
+              <ellipse cx={x + width + 14} cy={y - frameThickness - 22} rx={15} ry={9} fill={PALETTE.brassHighlight} stroke={PALETTE.brassRim} strokeWidth={2} />
+            </>
+          )}
+        </g>
+      ) : (
+        <rect x={x + width} y={y} width={frameThickness} height={height} fill={PALETTE.oakMid} stroke={PALETTE.oakDark} strokeWidth={1.5} />
+      )}
+      {/* Slim brushed brass inner edge */}
+      <rect x={x} y={y} width={width} height={height} fill="none" stroke={PALETTE.brass} strokeWidth={isFull ? 3 : 1.2} />
+
+      {/* Re-draw orange patch over left brass edge so it reads prominently */}
+      {showPatch && (
+        <rect
+          x={x - (isFull ? 8 : 2.5)}
+          y={y + patchY0}
+          width={isFull ? 14 : 4.5}
+          height={patchY1 - patchY0}
+          rx={2.5}
+          fill={patchFlash > 0.05 ? "#FFBB5E" : PALETTE.copper}
+          stroke={patchFlash > 0.05 ? "#FFF5CC" : "none"}
+          strokeWidth={patchFlash > 0.05 ? 2 : 0}
+        />
+      )}
+
+      {/* Ten identical brushed warm brass beads + optional equal-length direction arrows (clipped inside box) */}
+      <g clipPath={`url(#${arrowClipId})`}>
+        {beads.map((b, i) => {
+          const bx = x + b.x;
+          const by = y + b.y;
+          const mag = Math.hypot(b.vx, b.vy) || 1;
+          const ux = b.vx / mag;
+          const uy = b.vy / mag;
+          const ax = bx + ux * (beadR + arrowLen);
+          const ay = by + uy * (beadR + arrowLen);
+          const sx = bx + ux * (beadR + 2);
+          const sy = by + uy * (beadR + 2);
+          const head = isFull ? 9 : 4;
+          const px = -uy;
+          const py = ux;
+
+          return (
+            <g key={`arrow-${i}`}>
+              {showArrows && (
+                <g>
+                  <line
+                    x1={sx}
+                    y1={sy}
+                    x2={ax}
+                    y2={ay}
+                    stroke={PALETTE.arrowTeal}
+                    strokeWidth={isFull ? 4 : 1.6}
+                    strokeLinecap="round"
+                  />
+                  <polygon
+                    points={`${ax + ux * 3},${ay + uy * 3} ${ax - ux * head + px * (head * 0.58)},${ay - uy * head + py * (head * 0.58)} ${ax - ux * head - px * (head * 0.58)},${ay - uy * head - py * (head * 0.58)}`}
+                    fill={PALETTE.arrowTeal}
+                  />
+                </g>
+              )}
+            </g>
+          );
+        })}
+      </g>
+      {beads.map((b, i) => {
+        const bx = x + b.x;
+        const by = y + b.y;
+        return (
+          <g key={i}>
+            <circle
+              cx={bx}
+              cy={by}
+              r={beadR}
+              fill="url(#brass-bead-grad)"
+              stroke={PALETTE.brassRim}
+              strokeWidth={isFull ? 2.2 : 0.9}
+            />
+            <circle
+              cx={bx - beadR * 0.32}
+              cy={by - beadR * 0.32}
+              r={beadR * 0.25}
+              fill="#FFF6D6"
+              fillOpacity={0.85}
+            />
+          </g>
+        );
+      })}
+
+      {/* Slim width comparison bracket under box (s08c "less room") */}
+      {widthBracketOpacity > 0.01 && (
+        <g opacity={widthBracketOpacity}>
+          <line x1={x} y1={y + height + 36} x2={x + width} y2={y + height + 36} stroke={PALETTE.arrowTeal} strokeWidth={4} />
+          <line x1={x} y1={y + height + 24} x2={x} y2={y + height + 48} stroke={PALETTE.arrowTeal} strokeWidth={4} />
+          <line x1={x + width} y1={y + height + 24} x2={x + width} y2={y + height + 48} stroke={PALETTE.arrowTeal} strokeWidth={4} />
+        </g>
+      )}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Shared geometry for TallyPlaque dots so flying orange points land EXACTLY on their slot!
+// ---------------------------------------------------------------------------
+export const TALLY_DOT_LAYOUT = {
+  cols: 16,
+  dotR: 7.5,
+  gapX: 24,
+  gapY: 24,
+  padL: 22,
+  border: 3,
+} as const;
+
+export const getTallyDotAbsPos = (
+  plaqueX: number,
+  plaqueY: number,
+  plaqueH: number,
+  idx: number,
+  expectedTotalRows = 2
+): { x: number; y: number } => {
+  const { cols, gapX, gapY, padL, border } = TALLY_DOT_LAYOUT;
+  const row = Math.floor(idx / cols);
+  const col = idx % cols;
+  const totalRows = Math.max(1, Math.min(3, Math.max(expectedTotalRows, Math.ceil((idx + 1) / cols))));
+  const rowOffset = (row - (totalRows - 1) / 2) * gapY;
+  return {
+    x: plaqueX + border + padL + 10 + col * gapX,
+    y: plaqueY + plaqueH / 2 + rowOffset,
+  };
+};
+
+// ---------------------------------------------------------------------------
+// Dropping orange points from the wall patch straight into the counter plaque below (s08/s08b/s08c)
+// Does NOT carry data-counted until landed in TallyPlaque!
+// ---------------------------------------------------------------------------
+export const DroppingPointsOverlay: React.FC<{
+  boxX: number;
+  boxY: number;
+  plaqueX: number;
+  plaqueY: number;
+  plaqueH: number;
+  sim: BoxSimResult;
+  countStartFrame: number;
+  countEndFrame: number;
+  simFrame: number;
+  opacity: number;
+}> = ({ boxX, boxY, plaqueX, plaqueY, plaqueH, sim, countStartFrame, countEndFrame, simFrame, opacity }) => {
+  if (opacity <= 0.01) return null;
+  const dropF = CHAMBER.dropFrames;
+  const boxBottomY = boxY + CHAMBER.h;
+  // All patch hits scheduled to land before countEnd
+  const allHits = sim.patchHits.filter((h) => h.frame >= countStartFrame && h.frame <= countEndFrame - dropF);
+
+  return (
+    <g opacity={opacity}>
+      {allHits.map((h, idx) => {
+        const age = simFrame - h.frame;
+        if (age < 0 || age >= dropF) return null;
+        const t = easeInOutCubic(clamp01(age / dropF));
+        const sx = boxX + 2;
+        const sy = boxY + h.y;
+        const dest = getTallyDotAbsPos(plaqueX, plaqueY, plaqueH, idx, idx < 16 ? 1 : 2);
+        // Gentle curved drop arcing slightly left/right toward the plaque
+        const midX = (sx + dest.x) / 2 + Math.sin(idx * 1.7) * 18;
+        const midY = (sy + dest.y) / 2 - 20;
+        const px = (1 - t) * (1 - t) * sx + 2 * (1 - t) * t * midX + t * t * dest.x;
+        const py = (1 - t) * (1 - t) * sy + 2 * (1 - t) * t * midY + t * t * dest.y;
+        // Fade cleanly to 0 before the point leaves the bottom of the box
+        const insideFade = clamp01((boxBottomY - py) / 70);
+        if (insideFade <= 0.01) return null;
+        return (
+          <g key={`drop-${h.frame}-${idx}`} opacity={insideFade}>
+            {/* Half-size falling orange point + subtle trailing halo */}
+            <circle cx={px} cy={py} r={7} fill={PALETTE.copperGlow} fillOpacity={0.32} />
+            <circle cx={px} cy={py} r={4.25} fill={PALETTE.copperGlow} stroke="#FFF2C2" strokeWidth={1} />
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Inlaid oak-and-brass tally plaque recessed on the chamber_bg bottom rail
+// Strictly asserts displayedCount === visibleDots.length
+// ---------------------------------------------------------------------------
+export const TallyPlaque: React.FC<{
+  name: "full_hits" | "half_hits";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  hits: WallHit[];
+  opacity: number;
+  highlight?: number;
+}> = ({ name, x, y, width, height, hits, opacity, highlight = 0 }) => {
+  if (opacity <= 0.01) return null;
+  const count = hits.length;
+  // Hard runtime assertion per TASK.md
+  const dots = hits.map((h, i) => ({ key: `${name}-${i}-${h.frame}`, idx: i }));
+  if (dots.length !== count) {
+    throw new Error(`Counter "${name}" mismatch: ${count} !== ${dots.length}`);
+  }
+
+  const { cols, dotR, gapX, gapY, padL, border } = TALLY_DOT_LAYOUT;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        backgroundColor: "rgba(32, 22, 14, 0.9)",
+        border: `${border}px solid ${highlight > 0.2 ? PALETTE.copperGlow : PALETTE.brass}`,
+        borderRadius: 10,
+        boxShadow: "inset 0 2px 10px rgba(0, 0, 0, 0.65)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        padding: `0 26px 0 ${padL}px`,
+        boxSizing: "border-box",
+      }}
+    >
+      {/* Discrete permanent copper tally dots (each dot = one landed patch bounce) */}
+      <svg
+        width={cols * gapX + 14}
+        height={height - 14}
+        viewBox={`0 0 ${cols * gapX + 14} ${height - 14}`}
+        style={{ overflow: "visible" }}
+      >
+        {dots.map((d) => {
+          const row = Math.floor(d.idx / cols);
+          const col = d.idx % cols;
+          const totalRows = Math.min(3, Math.ceil(Math.max(1, count) / cols));
+          const rowOffset = (row - (totalRows - 1) / 2) * gapY;
+          const cx = 10 + col * gapX;
+          const cy = (height - 14) / 2 + rowOffset;
+          return (
+            <circle
+              key={d.key}
+              data-counted={name}
+              cx={cx}
+              cy={cy}
+              r={dotR}
+              fill={PALETTE.copperGlow}
+              stroke={PALETTE.oakDark}
+              strokeWidth={1.3}
+            />
+          );
+        })}
+      </svg>
+
+      {/* Running count number — 60 px, only integer inside data-counter element! */}
+      <div
+        data-counter={name}
+        style={{
+          fontFamily: FONT_SANS,
+          fontSize: 60,
+          fontWeight: 700,
+          lineHeight: 1,
+          color: PALETTE.inkLight,
+          minWidth: 88,
+          textAlign: "right",
+          fontVariantNumeric: "tabular-nums",
+          textShadow: "0 2px 6px rgba(0,0,0,0.8)",
+        }}
+      >
+        {count}
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Shared SVG defs for brass beads (include inside any SVG rendering ChamberBoxSvg)
+// ---------------------------------------------------------------------------
+export const BrassBeadDefs: React.FC = () => (
+  <defs>
+    <radialGradient id="brass-bead-grad" cx="38%" cy="35%" r="65%">
+      <stop offset="0%" stopColor={PALETTE.brassHighlight} />
+      <stop offset="52%" stopColor={PALETTE.brass} />
+      <stop offset="100%" stopColor="#7C5D24" />
+    </radialGradient>
+  </defs>
+);
+
+// ---------------------------------------------------------------------------
+// Shared Triptych tabletop world (s09 & s10)
+// ---------------------------------------------------------------------------
+export interface TriptychWorldProps {
+  mediaSrc: MediaSrcFn;
+  glassSim: SingleParticleSim;
+  miniFullSim: BoxSimResult;
+  miniHalfSim: BoxSimResult;
+  simFrame: number;
+  predictionSlide: number; // 0..1 dashed teal marks drawing top-to-bottom on paper (s09)
+  arrowOpacity: number; // struck-through dashed arrow Theory -> Law (s09/s10)
+  arrowStrikeProgress: number; // 0..1 slash draw
+  arrowBreakProgress?: number; // 0..1 arrow splits cleanly into two halves and stays visible (s10)
+  brightness: number; // daylight dim on "prove a whole theory"
+  spotLeft: number; // 0..1 gentle focus + 1.25x step forward on left Boyle paper
+  spotCenter: number; // 0..1 gentle focus + 1.25x step forward on center glass_end
+  spotRight: number; // 0..1 gentle focus + 1.25x step forward on right miniature twin box
+  camScale?: number;
+  camCx?: number;
+  camCy?: number;
+}
+
+export const TriptychWorld: React.FC<TriptychWorldProps> = ({
+  mediaSrc,
+  glassSim,
+  miniFullSim,
+  miniHalfSim,
+  simFrame,
+  predictionSlide,
+  arrowOpacity,
+  arrowStrikeProgress,
+  arrowBreakProgress = 0,
+  brightness,
+  spotLeft,
+  spotCenter,
+  spotRight,
+  camScale = 1,
+  camCx = 960,
+  camCy = 540,
+}) => {
+  const { tx, ty } = clampCamTransform(camCx, camCy, camScale);
+  const gf = Math.max(0, Math.min(glassSim.frames.length - 1, Math.floor(simFrame)));
+  const singleP = glassSim.frames[gf];
+  const recentGlassHits = glassSim.hits.filter((h) => h.frame <= gf && gf - h.frame <= 18);
+
+  // Glass end tube placement centered at x = 960, resting on tabletop y = 852
+  const geW = 266;
+  const geH = 460;
+  const geX = 960 - geW / 2;
+  const geY = 852 - geH;
+  const geInnerX = geX + (56 / 384) * geW;
+  const geInnerY = geY + (26 / 664) * geH;
+  const geInnerW = (272 / 384) * geW;
+  const geInnerH = (542 / 664) * geH;
+
+  // Paper placement centered at x = 360 (wider so "Volume" and "Pressure" sit cleanly inside at 35 px!)
+  const bpW = 400;
+  const bpH = 495;
+  const bpX = 360 - bpW / 2;
+  const bpY = 840 - bpH;
+
+  // Miniature twin toy box placement centered at x = 1540
+  const miniFullW = 196;
+  const miniHalfW = 98;
+  const miniH = 196;
+  const miniY = 582;
+  const miniFullX = 1365;
+  const miniHalfX = 1595;
+
+  // Smooth dim of waiting bays while one steps forward (1.25x, lit); when none is active, all stand in FULL light!
+  const anySpot = Math.max(spotLeft, spotCenter, spotRight);
+  const leftOp = anySpot > 0.01 ? 1 - anySpot * 0.42 * (1 - spotLeft / Math.max(0.01, anySpot)) : 1;
+  const centerOp = anySpot > 0.01 ? 1 - anySpot * 0.42 * (1 - spotCenter / Math.max(0.01, anySpot)) : 1;
+  const rightOp = anySpot > 0.01 ? 1 - anySpot * 0.42 * (1 - spotRight / Math.max(0.01, anySpot)) : 1;
+
+  const leftScale = 1 + 0.25 * spotLeft;
+  const centerScale = 1 + 0.25 * spotCenter;
+  const rightScale = 1 + 0.25 * spotRight;
+  const leftTx = `translate(360 842) scale(${leftScale}) translate(-360 -842)`;
+  const centerTx = `translate(960 852) scale(${centerScale}) translate(-960 -852)`;
+  const rightTx = `translate(1540 844) scale(${rightScale}) translate(-1540 -844)`;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        backgroundColor: PALETTE.oakDark,
+        filter: `brightness(${brightness})`,
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: `translate(${tx}px, ${ty}px) scale(${camScale})`,
+        }}
+      >
+        <Img
+          src={srcOf(mediaSrc, "triptych_bg.jpg")}
+          style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }}
+        />
+
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          <BrassBeadDefs />
+          <defs>
+            <clipPath id="glass-end-clip">
+              <path
+                d={`M ${geInnerX} ${geInnerY + geInnerW / 2}
+                    A ${geInnerW / 2} ${geInnerW / 2} 0 0 1 ${geInnerX + geInnerW} ${geInnerY + geInnerW / 2}
+                    L ${geInnerX + geInnerW} ${geInnerY + geInnerH}
+                    L ${geInnerX} ${geInnerY + geInnerH} Z`}
+              />
+            </clipPath>
+            <radialGradient id="spot-warm" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#F5E9C8" stopOpacity="0.22" />
+              <stop offset="65%" stopColor="#F5E9C8" stopOpacity="0.08" />
+              <stop offset="100%" stopColor="#F5E9C8" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id="spot-cool" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#D5EDF3" stopOpacity="0.22" />
+              <stop offset="65%" stopColor="#D5EDF3" stopOpacity="0.08" />
+              <stop offset="100%" stopColor="#D5EDF3" stopOpacity="0" />
+            </radialGradient>
+            <filter id="obj-shadow" x="-20%" y="-10%" width="140%" height="140%">
+              <feDropShadow dx="0" dy="12" stdDeviation="12" floodColor="#0A0704" floodOpacity="0.6" />
+            </filter>
+          </defs>
+
+          {/* Soft contact shadows along dark oak tabletop */}
+          <ellipse cx={360} cy={846} rx={212} ry={16} fill="#080604" fillOpacity={0.55} />
+          <ellipse cx={960} cy={852} rx={142} ry={18} fill="#080604" fillOpacity={0.62} />
+          <ellipse cx={1540} cy={846} rx={212} ry={16} fill="#080604" fillOpacity={0.55} />
+
+          {/* Soft feathered window-light spotlight washes in s10 */}
+          {spotLeft > 0.02 && (
+            <ellipse cx={360} cy={560} rx={300} ry={340} fill="url(#spot-warm)" opacity={spotLeft} />
+          )}
+          {spotCenter > 0.02 && (
+            <ellipse cx={960} cy={580} rx={280} ry={340} fill="url(#spot-cool)" opacity={spotCenter} />
+          )}
+          {spotRight > 0.02 && (
+            <ellipse cx={1540} cy={610} rx={320} ry={310} fill="url(#spot-warm)" opacity={spotRight} />
+          )}
+
+          {/* LEFT: Boyle's paper (Law: what happens) — keeps Volume/Pressure headings, dashed teal marks on s09 */}
+          <g opacity={leftOp} transform={spotLeft > 0.004 ? leftTx : undefined} filter="url(#obj-shadow)">
+            <SvgImg
+              href={srcOf(mediaSrc, "boyle_paper.png")}
+              x={bpX}
+              y={bpY}
+              width={bpW}
+              height={bpH}
+              preserveAspectRatio="none"
+            />
+            <BoylePaperMarks
+              x={bpX}
+              y={bpY}
+              w={bpW}
+              h={bpH}
+              revealedCount={6}
+              idealOpacity={0}
+              predictionSlide={predictionSlide}
+              compact
+              boost={spotLeft}
+            />
+          </g>
+
+          {/* CENTER: glass_end.png holding ONE large particle striking the glass with clear rings (Theory: why) */}
+          <g opacity={centerOp} transform={spotCenter > 0.004 ? centerTx : undefined}>
+            <SvgImg
+              href={srcOf(mediaSrc, "glass_end.png")}
+              x={geX}
+              y={geY}
+              width={geW}
+              height={geH}
+              preserveAspectRatio="none"
+            />
+            <g clipPath="url(#glass-end-clip)">
+              <rect
+                x={geInnerX}
+                y={geInnerY}
+                width={geInnerW}
+                height={geInnerH}
+                fill={PALETTE.airTint}
+                fillOpacity={0.48}
+                style={{ mixBlendMode: "multiply" }}
+              />
+              {/* Crisp expanding clear rings where the single particle strikes the glass */}
+              {recentGlassHits.map((h, idx) => {
+                const age = gf - h.frame;
+                const t = clamp01(age / 18);
+                const a = clamp01(1 - t);
+                const rRing = 10 + easeOutCubic(t) * 44;
+                return (
+                  <g key={`gj-ring-${h.frame}-${idx}`} opacity={a}>
+                    <circle cx={geInnerX + h.x} cy={geInnerY + h.y} r={rRing} fill="none" stroke="#3D7A8A" strokeWidth={5.5} strokeOpacity={0.55} />
+                    <circle cx={geInnerX + h.x} cy={geInnerY + h.y} r={rRing} fill="none" stroke="#FFFFFF" strokeWidth={2.6} strokeOpacity={0.96} />
+                  </g>
+                );
+              })}
+              {/* ONE large gleaming brass particle */}
+              <circle
+                cx={geInnerX + singleP.x}
+                cy={geInnerY + singleP.y}
+                r={17}
+                fill="url(#brass-bead-grad)"
+                stroke={PALETTE.brassRim}
+                strokeWidth={2.4}
+              />
+              <circle
+                cx={geInnerX + singleP.x - 5.4}
+                cy={geInnerY + singleP.y - 5.4}
+                r={4.4}
+                fill="#FFF6D6"
+                fillOpacity={0.88}
+              />
+            </g>
+          </g>
+
+          {/* RIGHT: miniature twin toy box (Model: picture and predict) */}
+          <g opacity={rightOp} transform={spotRight > 0.004 ? rightTx : undefined}>
+            {/* Dark oak base plinth grounding the toy boxes cleanly on y=844 */}
+            <rect x={1342} y={778} width={394} height={66} rx={5} fill={PALETTE.oakMid} stroke={PALETTE.oakDark} strokeWidth={2} />
+            <rect x={1342} y={778} width={394} height={8} fill={PALETTE.oakLight} />
+            {/* Pale sea-glass backing behind each miniature box so brass beads read crisply */}
+            <rect x={miniFullX} y={miniY} width={miniFullW} height={miniH} fill={PALETTE.airTint} fillOpacity={0.78} />
+            <rect x={miniHalfX} y={miniY} width={miniHalfW} height={miniH} fill={PALETTE.airTint} fillOpacity={0.78} />
+            <ChamberBoxSvg
+              x={miniFullX}
+              y={miniY}
+              width={miniFullW}
+              height={miniH}
+              sim={miniFullSim}
+              simFrame={simFrame}
+              mediaSrc={mediaSrc}
+              beadR={5}
+              showFlashes
+              showPatch
+              patchY0={56}
+              patchY1={140}
+            />
+            <ChamberBoxSvg
+              x={miniHalfX}
+              y={miniY}
+              width={miniHalfW}
+              height={miniH}
+              sim={miniHalfSim}
+              simFrame={simFrame}
+              mediaSrc={mediaSrc}
+              beadR={5}
+              showFlashes
+              showPatch
+              patchY0={56}
+              patchY1={140}
+              useSlidingWall
+            />
+          </g>
+
+          {/* Struck-through dashed arrow attempting to move from Theory (center) to Law (left); splits cleanly & STAYS broken on s10 */}
+          {arrowOpacity > 0.01 && (() => {
+            const br = easeInOutCubic(clamp01(arrowBreakProgress));
+            const leftDx = -br * 12;
+            const rightDx = br * 12;
+            const dropY = br * 18;
+            const leftRot = -br * 14;
+            const rightRot = br * 12;
+            const slashRot = br * 8;
+            return (
+              <g opacity={arrowOpacity}>
+                {/* Left half of dashed arrow + arrowhead (stays completely inside gap x=560..827) */}
+                <g transform={`translate(${leftDx} ${dropY}) rotate(${leftRot} 650 400)`}>
+                  <path
+                    d="M 684 382 Q 634 382 592 420"
+                    fill="none"
+                    stroke={PALETTE.cream}
+                    strokeWidth={5}
+                    strokeDasharray="12 10"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M 608 400 L 588 422 L 616 428"
+                    fill="none"
+                    stroke={PALETTE.cream}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </g>
+                {/* Right half of dashed arrow */}
+                <g transform={`translate(${rightDx} ${dropY}) rotate(${rightRot} 744 400)`}>
+                  <path
+                    d="M 804 420 Q 760 382 710 382"
+                    fill="none"
+                    stroke={PALETTE.cream}
+                    strokeWidth={5}
+                    strokeDasharray="12 10"
+                    strokeLinecap="round"
+                  />
+                </g>
+                {/* Diagonal copper strike-through across the break — stays standing with the broken arrow */}
+                {arrowStrikeProgress > 0.01 && (
+                  <g transform={`translate(0 ${dropY * 0.5}) rotate(${slashRot} 697 384)`}>
+                    <line
+                      x1={671}
+                      y1={352}
+                      x2={671 + 52 * arrowStrikeProgress}
+                      y2={352 + 64 * arrowStrikeProgress}
+                      stroke={PALETTE.copperGlow}
+                      strokeWidth={7}
+                      strokeLinecap="round"
+                    />
+                  </g>
+                )}
+              </g>
+            );
+          })()}
+        </svg>
+      </div>
+    </div>
+  );
+};
+
+// ===== physics.ts =====
+// Deterministic physics, measured plate geometry, and exact 2D elastic gas simulation
+// for "One Tube of Trapped Air" (pf-nature-of-science-2).
+
+export const PALETTE = {
+  airTint: "#BFDDE6",
+  airEdge: "#8EB4BE",
+  airDeep: "#5B97A8",
+  airStripe: "#A8D0DC",
+  airLine: "#3D7A8A",
+  mercury: "#C5CDD3",
+  mercuryDark: "#4D5962",
+  mercuryMid: "#8D99A2",
+  mercuryBright: "#EFF4F7",
+  brass: "#C9A45C",
+  brassHighlight: "#EAD090",
+  brassRim: "#6E5220",
+  copper: "#D87A32",
+  copperGlow: "#F39A4A",
+  oakDark: "#2B1F16",
+  oakMid: "#3E2C1E",
+  oakLight: "#6E4F33",
+  cream: "#EFE6D0",
+  sepia: "#3B281A",
+  arrowTeal: "#2D5661",
+  inkLight: "#F4EFE2",
+  inkMuted: "#CFC4AF",
+} as const;
+
+// ---------------------------------------------------------------------------
+// Measured J-tube bore geometry in boyle_tube_bg.jpg (1920 x 1080)
+// Scanned directly from RGB luminance edges in the painted plate.
+// ---------------------------------------------------------------------------
+export const TUBE = {
+  leftCx: 577,
+  rightCx: 735,
+  boreHalf: 27, // inner bore width = 54 px (outer glass ~66 px)
+  leftOuterL: 545,
+  leftOuterR: 609,
+  rightOuterL: 703,
+  rightOuterR: 767,
+  domeApexY: 471, // inner glass ceiling peak of sealed left arm
+  domeShoulderY: 498, // where semicircle dome meets straight cylinder
+  rightRimY: 142, // top open rim of right arm
+  uCenterX: 656, // (577 + 735) / 2
+  uCenterY: 788, // center of curvature of U-bend
+  uCenterRadius: 79, // (735 - 577) / 2
+  yTopEff: 482, // effective cylinder ceiling for linear air-length physics
+  scalePxPerIn: 13.5, // 12 in. = 162 px; delta_h 29.6875 in. = 400.8 px
+} as const;
+
+// ---------------------------------------------------------------------------
+// Boyle (1662) published physics (S6/S7 via West 1999 Fig. 1)
+// ---------------------------------------------------------------------------
+export const P_ATM = 29.125; // 29 1/8 in. Hg
+export const L_START = 12; // 48 quarter-inches
+export const L_HALF = 6; // 24 quarter-inches
+
+export interface BoyleReading {
+  quarterIn: number;
+  lengthIn: number;
+  deltaHIn: number;
+  pressureInHg: number;
+  idealInHg: number;
+}
+
+export const BOYLE_READINGS: readonly BoyleReading[] = [
+  { quarterIn: 48, lengthIn: 12, deltaHIn: 0.0, pressureInHg: 29.125, idealInHg: 29.125 },
+  { quarterIn: 40, lengthIn: 10, deltaHIn: 6.1875, pressureInHg: 35.3125, idealInHg: (12 * P_ATM) / 10 },
+  { quarterIn: 36, lengthIn: 9, deltaHIn: 10.1875, pressureInHg: 39.3125, idealInHg: (12 * P_ATM) / 9 },
+  { quarterIn: 32, lengthIn: 8, deltaHIn: 15.0625, pressureInHg: 44.1875, idealInHg: (12 * P_ATM) / 8 },
+  { quarterIn: 28, lengthIn: 7, deltaHIn: 21.1875, pressureInHg: 50.3125, idealInHg: (12 * P_ATM) / 7 },
+  { quarterIn: 24, lengthIn: 6, deltaHIn: 29.6875, pressureInHg: 58.8125, idealInHg: (12 * P_ATM) / 6 },
+];
+
+// Hard physics assertions (fail loudly if constants ever drift)
+(function assertBoylePhysics() {
+  const r12 = BOYLE_READINGS[0];
+  const r6 = BOYLE_READINGS[BOYLE_READINGS.length - 1];
+  if (Math.abs(r12.pressureInHg - 29.125) > 1e-6) {
+    throw new Error(`Expected P(12) === 29.125, got ${r12.pressureInHg}`);
+  }
+  if (Math.abs(P_ATM + r6.deltaHIn - r6.pressureInHg) > 1e-6) {
+    throw new Error(`P_total mismatch at 6 in.`);
+  }
+  if (Math.abs(r6.pressureInHg - 58.8125) > 1e-6) {
+    throw new Error(`Expected P(6) === 58.8125, got ${r6.pressureInHg}`);
+  }
+  if (Math.abs(r6.idealInHg - 58.25) > 1e-6) {
+    throw new Error(`Expected P_ideal(6) === 58.25, got ${r6.idealInHg}`);
+  }
+  if (r6.pressureInHg <= r6.idealInHg) {
+    throw new Error(`Boyle real reading at 6 in. must sit ABOVE ideal doubling.`);
+  }
+  if (Math.abs(r6.pressureInHg - r6.idealInHg - 0.5625) > 1e-6) {
+    throw new Error(`Expected Boyle real offset +0.5625 in. Hg at 6 in.`);
+  }
+  for (const r of BOYLE_READINGS) {
+    if (Math.abs(P_ATM + r.deltaHIn - r.pressureInHg) > 1e-6) {
+      throw new Error(`Mismatch at L=${r.lengthIn}: P_atm + deltaH != P`);
+    }
+  }
+})();
+
+/** Interpolates real Boyle reading smoothly between L = 12 in. and L = 6 in. */
+export function sampleBoyleAtLength(lengthIn: number): {
+  lengthIn: number;
+  deltaHIn: number;
+  pressureInHg: number;
+  idealInHg: number;
+  yLeftMeniscus: number;
+  yRightMeniscus: number;
+} {
+  const L = Math.max(L_HALF, Math.min(L_START, lengthIn));
+  let deltaHIn = 0;
+  // Piecewise linear across the 6 real published readings (exact at every reading)
+  for (let i = 0; i < BOYLE_READINGS.length - 1; i++) {
+    const a = BOYLE_READINGS[i];
+    const b = BOYLE_READINGS[i + 1];
+    if (L <= a.lengthIn && L >= b.lengthIn) {
+      const t = (a.lengthIn - L) / (a.lengthIn - b.lengthIn);
+      deltaHIn = a.deltaHIn + (b.deltaHIn - a.deltaHIn) * t;
+      break;
+    }
+  }
+  const pressureInHg = P_ATM + deltaHIn;
+  const idealInHg = (L_START * P_ATM) / L;
+  const yLeftMeniscus = TUBE.yTopEff + L * TUBE.scalePxPerIn;
+  const yRightMeniscus = yLeftMeniscus - deltaHIn * TUBE.scalePxPerIn;
+  return { lengthIn: L, deltaHIn, pressureInHg, idealInHg, yLeftMeniscus, yRightMeniscus };
+}
+
+/** SVG path covering the entire inner bore of the J-tube (for clipping air & mercury). */
+export function jTubeBorePath(): string {
+  const { leftCx, rightCx, boreHalf, domeShoulderY, rightRimY, uCenterX, uCenterY, uCenterRadius } = TUBE;
+  const lOut = leftCx - boreHalf;
+  const lIn = leftCx + boreHalf;
+  const rIn = rightCx - boreHalf;
+  const rOut = rightCx + boreHalf;
+  const outerR = uCenterRadius + boreHalf; // 106
+  const innerR = uCenterRadius - boreHalf; // 52
+  return [
+    `M ${lOut} ${domeShoulderY}`,
+    `A ${boreHalf} ${boreHalf} 0 0 1 ${lIn} ${domeShoulderY}`,
+    `L ${lIn} ${uCenterY}`,
+    `A ${innerR} ${innerR} 0 0 0 ${rIn} ${uCenterY}`,
+    `L ${rIn} ${rightRimY}`,
+    `L ${rOut} ${rightRimY}`,
+    `L ${rOut} ${uCenterY}`,
+    `A ${outerR} ${outerR} 0 0 1 ${lOut} ${uCenterY}`,
+    `Z`,
+  ].join(" ");
+}
+
+// ---------------------------------------------------------------------------
+// Seeded PRNG (mulberry32)
+// ---------------------------------------------------------------------------
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Chamber box geometry & deterministic 2D elastic gas simulation
+// ---------------------------------------------------------------------------
+export const CHAMBER = {
+  fullW: 864, // 1.35x of 640
+  halfW: 432, // 1.35x of 320
+  h: 576, // fills vertical board cleanly above oak rail (y=920)
+  beadR: 17, // 34 px diameter dots
+  beadCount: 10,
+  speedPxPerSec: 540,
+  fps: 30,
+  patchY0: 170,
+  patchY1: 406, // equal patch length P = 236 px on inner left wall
+  // Twin-box resting placement inside chamber_bg.jpg (1920 x 1080) — fills board symmetrically
+  fullX: 200,
+  halfX: 1230,
+  // Start-of-s06 wide placement so both full-width boxes stay inside frame while squeezing
+  s06StartFullX: 70,
+  s06StartHalfX: 986,
+  topY: 172, // bottom inner at 748, outer frame bottom 762, generous space above y=920 oak rail
+  // Centered single Full box during s05
+  soloX: 528, // 528 + 864/2 = 960
+  soloY: 172,
+  // Inlaid oak rail plaques (chamber_bg wood rail spans y=920..1040)
+  // Centered gap x=740..1180 (440 px wide) holds "Equal time" cleanly between the counters
+  plaqueTopY: 926,
+  plaqueH: 98,
+  fullPlaqueX: 160,
+  fullPlaqueW: 580,
+  halfPlaqueX: 1180,
+  halfPlaqueW: 580,
+  // Frames for a hit orange point to drop from wall patch into counter plaque
+  dropFrames: 14,
+} as const;
+
+export interface BeadState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+}
+
+export interface WallHit {
+  frame: number;
+  wall: "left" | "right" | "top" | "bottom";
+  x: number; // contact point in local box coords
+  y: number;
+  isPatch: boolean;
+}
+
+export interface BoxSimResult {
+  frames: BeadState[][]; // [frameIndex][beadIndex]
+  hits: WallHit[];
+  patchHits: WallHit[]; // subset where isPatch === true, ordered by frame
+  widths: number[]; // box width at each frame
+}
+
+export function simulateBox(opts: {
+  seed: number;
+  totalFrames: number;
+  widthAtFrame: (f: number) => number;
+  height?: number;
+  beadR?: number;
+  speedPxPerSec?: number;
+  beadCount?: number;
+  patchY0?: number;
+  patchY1?: number;
+  frozen?: (f: number) => boolean;
+}): BoxSimResult {
+  const {
+    seed,
+    totalFrames,
+    widthAtFrame,
+    height = CHAMBER.h,
+    beadR = CHAMBER.beadR,
+    speedPxPerSec = CHAMBER.speedPxPerSec,
+    beadCount = CHAMBER.beadCount,
+    patchY0 = CHAMBER.patchY0,
+    patchY1 = CHAMBER.patchY1,
+    frozen,
+  } = opts;
+
+  const rng = mulberry32(seed);
+  const w0 = widthAtFrame(0);
+  const beads: BeadState[] = [];
+  for (let i = 0; i < beadCount; i++) {
+    const x = beadR + 22 + rng() * Math.max(10, w0 - 2 * beadR - 44);
+    const y = beadR + 22 + rng() * Math.max(10, height - 2 * beadR - 44);
+    let ang = rng() * Math.PI * 2;
+    // Keep trajectories diagonal so particles cross both axes briskly
+    if (Math.abs(Math.cos(ang)) < 0.25) ang += 0.42;
+    if (Math.abs(Math.sin(ang)) < 0.25) ang += 0.42;
+    beads.push({
+      x,
+      y,
+      vx: Math.cos(ang) * speedPxPerSec,
+      vy: Math.sin(ang) * speedPxPerSec,
+    });
+  }
+
+  const frames: BeadState[][] = [];
+  const hits: WallHit[] = [];
+  const patchHits: WallHit[] = [];
+  const widths: number[] = [];
+  const SUB = 4;
+  const dt = 1 / (CHAMBER.fps * SUB);
+
+  for (let f = 0; f < totalFrames; f++) {
+    const w = widthAtFrame(f);
+    widths.push(w);
+    const isFrozen = frozen ? frozen(f) : false;
+
+    // Record start-of-frame snapshot
+    frames.push(beads.map((b) => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy })));
+
+    if (!isFrozen) {
+      for (let s = 0; s < SUB; s++) {
+        for (const b of beads) {
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+
+          if (b.x < beadR) {
+            b.x = 2 * beadR - b.x;
+            b.vx = Math.abs(b.vx);
+            const isPatch = b.y >= patchY0 && b.y <= patchY1;
+            const hit: WallHit = { frame: f, wall: "left", x: 0, y: b.y, isPatch };
+            hits.push(hit);
+            if (isPatch) patchHits.push(hit);
+          } else if (b.x > w - beadR) {
+            b.x = Math.max(beadR, 2 * (w - beadR) - b.x);
+            b.vx = -Math.abs(b.vx);
+            hits.push({ frame: f, wall: "right", x: w, y: b.y, isPatch: false });
+          }
+
+          if (b.y < beadR) {
+            b.y = 2 * beadR - b.y;
+            b.vy = Math.abs(b.vy);
+            hits.push({ frame: f, wall: "top", x: b.x, y: 0, isPatch: false });
+          } else if (b.y > height - beadR) {
+            b.y = 2 * (height - beadR) - b.y;
+            b.vy = -Math.abs(b.vy);
+            hits.push({ frame: f, wall: "bottom", x: b.x, y: height, isPatch: false });
+          }
+
+          // Guard against moving wall overtaking a bead
+          if (b.x > w - beadR) {
+            b.x = w - beadR;
+            b.vx = -Math.abs(b.vx);
+          }
+          if (b.x < beadR) {
+            b.x = beadR;
+            b.vx = Math.abs(b.vx);
+          }
+        }
+      }
+    }
+  }
+
+  return { frames, hits, patchHits, widths };
+}
+
+/** Counts how many patch hits occurred in [startFrame, endFrameInclusive]. */
+export function getVisiblePatchHits(
+  sim: BoxSimResult,
+  countStartFrame: number,
+  currentFrame: number,
+  countEndFrame: number
+): WallHit[] {
+  const clamped = Math.min(currentFrame, countEndFrame);
+  if (clamped < countStartFrame) return [];
+  return sim.patchHits.filter((h) => h.frame >= countStartFrame && h.frame <= clamped);
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic seeds for the main chamber twin simulation
+// Verified via Node simulation so the equal counting window (s08 -> s08c)
+// yields 1.8 <= N_half / N_full <= 2.2 with steady, clearly readable tally dots.
+// ---------------------------------------------------------------------------
+export const TWIN_SEEDS = {
+  full: 100,
+  half: 263,
+  glassEnd: 707,
+  miniFull: 303,
+  miniHalf: 310,
+} as const;
+
+// ---------------------------------------------------------------------------
+// Deterministic single-particle simulation inside the curved-dome bell jar
+// (s09/s10 Theory bay: ONE large particle hitting the glass, NOT a second model)
+// ---------------------------------------------------------------------------
+export interface SingleParticleHit {
+  frame: number;
+  x: number;
+  y: number;
+}
+
+export interface SingleParticleSim {
+  frames: { x: number; y: number; vx: number; vy: number }[];
+  hits: SingleParticleHit[];
+}
+
+export function simulateBellJarParticle(opts: {
+  seed: number;
+  totalFrames: number;
+  width: number;
+  height: number;
+  beadR?: number;
+  speedPxPerSec?: number;
+}): SingleParticleSim {
+  const { seed, totalFrames, width, height, beadR = 17, speedPxPerSec = 250 } = opts;
+  const rng = mulberry32(seed);
+  const cx = width / 2;
+  const domeR = width / 2; // dome semicircle meets straight walls at y = domeR
+  const innerDomeR = domeR - beadR;
+
+  let x = cx + (rng() - 0.5) * 40;
+  let y = height * 0.58;
+  const ang = 0.62; // lively diagonal trajectory hitting sides, bottom, and curved dome
+  let vx = Math.cos(ang) * speedPxPerSec;
+  let vy = -Math.sin(ang) * speedPxPerSec;
+
+  const frames: { x: number; y: number; vx: number; vy: number }[] = [];
+  const hits: SingleParticleHit[] = [];
+  const SUB = 4;
+  const dt = 1 / (CHAMBER.fps * SUB);
+
+  for (let f = 0; f < totalFrames; f++) {
+    frames.push({ x, y, vx, vy });
+    for (let s = 0; s < SUB; s++) {
+      x += vx * dt;
+      y += vy * dt;
+
+      // Side walls (below dome shoulder)
+      if (y >= domeR) {
+        if (x < beadR) {
+          x = 2 * beadR - x;
+          vx = Math.abs(vx);
+          hits.push({ frame: f, x: 2, y });
+        } else if (x > width - beadR) {
+          x = 2 * (width - beadR) - x;
+          vx = -Math.abs(vx);
+          hits.push({ frame: f, x: width - 2, y });
+        }
+      } else {
+        // Semicircular glass dome ceiling
+        const dx = x - cx;
+        const dy = y - domeR;
+        const dist = Math.hypot(dx, dy);
+        if (dist > innerDomeR && dist > 1e-4) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          x = cx + nx * innerDomeR;
+          y = domeR + ny * innerDomeR;
+          const dot = vx * nx + vy * ny;
+          if (dot > 0) {
+            vx -= 2 * dot * nx;
+            vy -= 2 * dot * ny;
+          }
+          hits.push({ frame: f, x: cx + nx * (domeR - 2), y: domeR + ny * (domeR - 2) });
+        }
+      }
+
+      // Bottom glass floor
+      if (y > height - beadR) {
+        y = 2 * (height - beadR) - y;
+        vy = -Math.abs(vy);
+        hits.push({ frame: f, x, y: height - 2 });
+      }
+    }
+  }
+
+  return { frames, hits };
+}
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { BrandEnd, BrandTitle, CountdownRing, Img, useScene, type SceneMap } from "../../engine/src";
+import {
+  BoyleWorkroomWorld,
+  BrassBeadDefs,
+  ChamberBoxSvg,
+  clamp01,
+  DroppingPointsOverlay,
+  easeInOutCubic,
+  fadeWindow,
+  GAUGE_S03,
+  Label,
+  LeaderLine,
+  PAPER_S04,
+  projectPoint,
+  smoothRange,
+  TallyPlaque,
+  TriptychWorld,
+} from "./components";
+
+const Stage: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <div
+    id="stemhop-stage"
+    style={{ position: "absolute", inset: 0, overflow: "hidden", backgroundColor: PALETTE.oakDark }}
+  >
+    {children}
+  </div>
+);
+
+const mediaOrThrow = (fn: (f: string) => string | null, file: string): string => {
+  const s = fn(file);
+  if (!s) throw new Error(`Missing required media file: ${file}`);
+  return s;
+};
+import {
+  CHAMBER,
+  getVisiblePatchHits,
+  PALETTE,
+  simulateBellJarParticle,
+  simulateBox,
+  TWIN_SEEDS,
+} from "./physics";
+
+// ---------------------------------------------------------------------------
+// Precomputed deterministic timeline offsets for the continuous chamber sim
+// (s05 -> s06 -> s07_hold -> s08 -> s08b -> s08c)
+// Matches cumulative-rounded 30 fps frame counts from audio/durations.json.
+// ---------------------------------------------------------------------------
+const SIM_TIMELINE = {
+  s05Start: 0,
+  s06Start: 632,
+  s07Start: 982,
+  s08Start: 1132,
+  s08bStart: 1196,
+  s08cStart: 1286,
+  totalFrames: 1845,
+  squeezeStart: 632 + Math.round(0.76 * 30), // s06 "squeeze the box"
+  squeezeEnd: 632 + Math.round(2.18 * 30), // s06 end of "width"
+  freezeStart: 982, // s07_hold start
+  countStart: 1132 + Math.round(0.58 * 30), // s08 "hit the walls" (unfreeze + count start)
+  countEnd: 1286 + Math.round(13.78 * 30), // s08c end of "twice as many hits"
+} as const;
+
+const halfWidthAt = (f: number): number => {
+  if (f < SIM_TIMELINE.squeezeStart) return CHAMBER.fullW;
+  if (f >= SIM_TIMELINE.squeezeEnd) return CHAMBER.halfW;
+  const t = easeInOutCubic((f - SIM_TIMELINE.squeezeStart) / (SIM_TIMELINE.squeezeEnd - SIM_TIMELINE.squeezeStart));
+  return CHAMBER.fullW - (CHAMBER.fullW - CHAMBER.halfW) * t;
+};
+
+const isSimFrozen = (f: number): boolean => f >= SIM_TIMELINE.freezeStart && f < SIM_TIMELINE.countStart;
+
+const FULL_SIM = simulateBox({
+  seed: TWIN_SEEDS.full,
+  totalFrames: SIM_TIMELINE.totalFrames,
+  widthAtFrame: () => CHAMBER.fullW,
+  frozen: isSimFrozen,
+});
+
+const HALF_SIM = simulateBox({
+  seed: TWIN_SEEDS.half,
+  totalFrames: SIM_TIMELINE.totalFrames,
+  widthAtFrame: halfWidthAt,
+  frozen: isSimFrozen,
+});
+
+// Hard ratio assertion on the equal-time counting window (s08 -> s08c, landed hits)
+(function assertChamberRatio() {
+  const nFull = getVisiblePatchHits(FULL_SIM, SIM_TIMELINE.countStart, SIM_TIMELINE.countEnd - CHAMBER.dropFrames, SIM_TIMELINE.countEnd - CHAMBER.dropFrames).length;
+  const nHalf = getVisiblePatchHits(HALF_SIM, SIM_TIMELINE.countStart, SIM_TIMELINE.countEnd - CHAMBER.dropFrames, SIM_TIMELINE.countEnd - CHAMBER.dropFrames).length;
+  const ratio = nHalf / Math.max(1, nFull);
+  if (nFull < 8 || ratio < 1.8 || ratio > 2.2) {
+    throw new Error(`Expected 1.8 <= half/full <= 2.2 (and nFull >= 8), got ${nHalf}/${nFull} = ${ratio.toFixed(2)}`);
+  }
+})();
+
+// Helper for s08/s08b/s08c: counts ONLY hits that have finished dropping into the counter plaque!
+const getLandedHits = (sim: typeof FULL_SIM, simFrame: number) =>
+  getVisiblePatchHits(sim, SIM_TIMELINE.countStart, simFrame - CHAMBER.dropFrames, SIM_TIMELINE.countEnd - CHAMBER.dropFrames);
+
+// Precomputed ambient sims for the tabletop triptych (s09 + s10, ~750 frames)
+const GLASS_END_SIM = simulateBellJarParticle({
+  seed: TWIN_SEEDS.glassEnd,
+  totalFrames: 900,
+  width: 188,
+  height: 375,
+  beadR: 17,
+  speedPxPerSec: 250,
+});
+
+const MINI_FULL_SIM = simulateBox({
+  seed: TWIN_SEEDS.miniFull,
+  totalFrames: 900,
+  widthAtFrame: () => 196,
+  height: 196,
+  beadR: 5,
+  speedPxPerSec: 155,
+  patchY0: 56,
+  patchY1: 140,
+});
+
+const MINI_HALF_SIM = simulateBox({
+  seed: TWIN_SEEDS.miniHalf,
+  totalFrames: 900,
+  widthAtFrame: () => 98,
+  height: 196,
+  beadR: 5,
+  speedPxPerSec: 155,
+  patchY0: 56,
+  patchY1: 140,
+});
+
+// Helper to project world coords through clamped camera (matches BoyleWorkroomWorld exactly!)
+const proj = (wx: number, wy: number, cx: number, cy: number, sc: number) =>
+  projectPoint(wx, wy, cx, cy, sc);
+
+// ===========================================================================
+// s01 — Hook (NO labels, NO flask — gleaming opaque liquid silver stream!)
+// ===========================================================================
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const fRise = at("Mercury rises");
+  const fSqueeze = at("squeezes a pocket");
+  const fTheory = at("there's a theory");
+  const fEndQ = at("not been proven yet");
+
+  // Smooth compression 12 -> 6 in. across the hook
+  const compP = smoothRange(frame, fRise, fTheory + 20);
+  const airLengthIn = 12 - 6 * compP;
+
+  // Pouring stream fades in as mercury rises, cuts off cleanly once settled at 6 in.
+  const pourIn = clamp01((frame - Math.max(0, fRise - 6)) / 10);
+  const pourOut = clamp01((fTheory + 12 - frame) / 14);
+  const pourStrength = Math.min(pourIn, pourOut);
+
+  // Slow continuous camera push into the J-tube and then slightly toward the trapped air pocket
+  const camP = smoothRange(frame, 0, durationInFrames - 1);
+  const camQ = smoothRange(frame, fSqueeze, fEndQ + 18);
+  const camScale = 1.0 + 0.14 * camP + 0.08 * camQ;
+  const camCx = 960 - 300 * camP - 70 * camQ;
+  const camCy = 540 - 15 * camP - 5 * camQ;
+
+  return (
+    <Stage>
+      <BoyleWorkroomWorld
+        mediaSrc={mediaSrc}
+        airLengthIn={airLengthIn}
+        camScale={camScale}
+        camCx={camCx}
+        camCy={camCy}
+        pourStrength={pourStrength}
+        animFrame={frame}
+        airGlow={0.25 * smoothRange(frame, fSqueeze, fSqueeze + 30)}
+      />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// title_card — Silent STEMhop brand title (2.4 s)
+// ===========================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===========================================================================
+// s02 — Robert Boyle's tube & quarter-inch scale
+// ===========================================================================
+const s02: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const fBoyle = at("Robert Boyle");
+  const fTrapped = at("trapped in a glass tube");
+  const fGreater = at("the greater its volume");
+  const fSpace = at("the space the air takes up");
+
+  // Push comfortably onto the closed left arm so pocket + quarter-inch scale fill the frame
+  const introOut = smoothRange(frame, durationInFrames - 36, durationInFrames - 1);
+  const pushIn = smoothRange(frame, 0, fSpace + 20);
+  const baseScale = 1.56 + 0.24 * pushIn;
+  const camScale = baseScale + (1.15 - baseScale) * introOut;
+  const baseCx = 605 - 20 * pushIn;
+  const baseCy = 570 - 12 * pushIn;
+  const camCx = baseCx + (690 - baseCx) * introOut;
+  const camCy = baseCy + (490 - baseCy) * introOut;
+
+  // Quarter-inch scale draws upward smoothly on "trapped in a glass tube"
+  const scaleOpacity = fadeWindow(frame, fTrapped - 4, durationInFrames - 2, 14);
+  // Pocket softly glows warmer sea-glass on "the greater its volume"
+  const airGlow = Math.sin(clamp01((frame - fGreater) / 65) * Math.PI) * 0.75 + 0.2 * smoothRange(frame, fGreater, fGreater + 25);
+  const bracketOp = fadeWindow(frame, fGreater - 4, durationInFrames - 14, 12);
+
+  // Subtle projected leader dot pointing cleanly to the pale-blue air pocket dome (above ticks!)
+  const pocketAnchor = proj(548, 502, camCx, camCy, camScale);
+  const lblTrappedOp = fadeWindow(frame, fTrapped, durationInFrames - 22, 10);
+  const lblBoyleOp = fadeWindow(frame, fBoyle, durationInFrames - 12, 10);
+
+  return (
+    <Stage>
+      <BoyleWorkroomWorld
+        mediaSrc={mediaSrc}
+        airLengthIn={12}
+        camScale={camScale}
+        camCx={camCx}
+        camCy={camCy}
+        scaleOpacity={scaleOpacity}
+        airGlow={airGlow}
+        pocketBracketOpacity={bracketOp}
+        animFrame={frame}
+      />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <LeaderLine x1={pocketAnchor.x - 165} y1={pocketAnchor.y - 32} x2={pocketAnchor.x} y2={pocketAnchor.y} opacity={lblTrappedOp} color={PALETTE.airTint} dotR={6} />
+      </svg>
+
+      <Label text="Trapped air" x={pocketAnchor.x - 185} y={pocketAnchor.y - 32} opacity={lblTrappedOp} align="right" size={46} />
+      <Label
+        text="Robert Boyle, 1662"
+        x={1760}
+        y={230}
+        opacity={lblBoyleOp}
+        align="right"
+        size={38}
+        color={PALETTE.inkMuted}
+        fixedNumber="historical publication year"
+      />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s03 — 12 in. to 6 in. (about 29 to 59 in. Hg, 1.4x wide 1:1 scale gauge!)
+// ===========================================================================
+const s03: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const fStart = at("started out");
+  const fPres29 = at("pressure was about");
+  const fPush = at("Pressure is the push");
+  const fBitArea = at("bit of area");
+  const fCounts = at("counts the outside");
+  const fOutside = at("outside air");
+  const fSqueeze = at("more mercury squeezed");
+  const fHalfVol = at("half the volume");
+  const fPresRose = at("pressure rose");
+  const fDouble = at("about double");
+
+  // Mercury compression 12 -> 6 in. driven directly by narration
+  const compP = smoothRange(frame, fSqueeze, fHalfVol + 16);
+  const airLengthIn = 12 - 6 * compP;
+
+  // Pouring stream from top rim into open right arm
+  const pourIn = clamp01((frame - fSqueeze + 4) / 10);
+  const pourOut = clamp01((fHalfVol + 14 - frame) / 14);
+  const pourStrength = Math.min(pourIn, pourOut);
+
+  // Camera glides out slightly at end of s03 to reveal full dark plaster wall for boyle_paper.png in s04
+  const endPull = smoothRange(frame, durationInFrames - 34, durationInFrames - 1);
+  const camScale = 1.15 + (1.0 - 1.15) * endPull;
+  const camCx = 690 + (960 - 690) * endPull;
+  const camCy = 490 + (540 - 490) * endPull;
+
+  const scaleOp = fadeWindow(frame, 0, durationInFrames - 4, 12);
+  const bracketOp = fadeWindow(frame, fStart, durationInFrames - 14, 12);
+  const levelOp = fadeWindow(frame, fStart, durationInFrames - 24, 12);
+  const barOp = fadeWindow(frame, fPres29 - 4, durationInFrames - 26, 12);
+  // Gauge rail & inch ticks rise smoothly upward across "pressure was about 29 inches of mercury", crossing 29 right on "29"
+  const gaugeRevealProgress = clamp01((frame - (fPres29 - 4)) / 82);
+
+  // Sequential outward push arrows inside pocket ("Pressure is the push on each bit of area")
+  const pushIn = clamp01((frame - (fPush - 2)) / Math.max(18, fBitArea + 26 - (fPush - 2)));
+  const pushOut = 1 - smoothRange(frame, fSqueeze - 6, fSqueeze + 8);
+  const pocketPushProgress = pushIn * pushOut;
+
+  // On "the outside air": tall soft pale air column descends above open right end AND pale lower share of gauge fills in!
+  const colIn = smoothRange(frame, fCounts - 4, fOutside + 20);
+  const colOut = 1 - smoothRange(frame, fSqueeze - 6, fSqueeze + 8);
+  const outsideAirColumn = colIn * colOut;
+  const outsideAirFill = smoothRange(frame, fCounts - 2, fOutside + 26);
+
+  // Bracket at mercury column AND silver share of gauge light together (same 1:1 length!)
+  const mercuryHighlight =
+    smoothRange(frame, fHalfVol, fPresRose + 16) *
+    (1 - smoothRange(frame, durationInFrames - 28, durationInFrames - 12));
+
+  // Labels (<= 5 at once: 12 in./6 in., 29/59, Outside air, Added mercury, credit)
+  const lbl12Op = fadeWindow(frame, fStart, fHalfVol - 4, 10);
+  const lbl6Op = fadeWindow(frame, fHalfVol - 2, durationInFrames - 22, 10);
+  // "About 29 in. Hg" leaves as soon as the silver passes it (dark tick stays at 29!)
+  const lbl29Op = fadeWindow(frame, fPres29 + 28, fSqueeze + 10, 10);
+  const lbl59Op = fadeWindow(frame, fPresRose - 2, durationInFrames - 22, 10);
+  // "Outside air" beside the pale lower part as it fills; "Added mercury" beside the silver part as it fills
+  const lblAirOp = fadeWindow(frame, fCounts - 2, durationInFrames - 22, 10);
+  const lblAddedHgOp = fadeWindow(frame, fSqueeze + 4, durationInFrames - 22, 10);
+  const lblCreditOp = fadeWindow(frame, 0, durationInFrames - 18, 10);
+
+  // Leader anchors projected from EXACT 1:1 GAUGE_S03 coordinates
+  const bkt12 = proj(498, 563, camCx, camCy, camScale);
+  const bkt6 = proj(498, 522, camCx, camCy, camScale);
+  const gaugeRightX = GAUGE_S03.x + GAUGE_S03.w + 10;
+  const gauge29Y = GAUGE_S03.bottomY - 29.125 * GAUGE_S03.pxPerInHg;
+  const gauge59Y = GAUGE_S03.bottomY - 58.8125 * GAUGE_S03.pxPerInHg;
+  const barTop29 = proj(gaugeRightX, gauge29Y, camCx, camCy, camScale);
+  const barTop59 = proj(gaugeRightX, gauge59Y, camCx, camCy, camScale);
+  const barMidAir = proj(gaugeRightX, (gauge29Y + GAUGE_S03.bottomY) / 2, camCx, camCy, camScale);
+  const barMidHg = proj(gaugeRightX, (gauge59Y + gauge29Y) / 2, camCx, camCy, camScale);
+  const lbl59Y = Math.max(92, barTop59.y);
+  void fDouble;
+
+  return (
+    <Stage>
+      <BoyleWorkroomWorld
+        mediaSrc={mediaSrc}
+        airLengthIn={airLengthIn}
+        camScale={camScale}
+        camCx={camCx}
+        camCy={camCy}
+        pourStrength={pourStrength}
+        animFrame={frame}
+        scaleOpacity={scaleOp}
+        pocketBracketOpacity={bracketOp}
+        levelLineOpacity={levelOp}
+        pressureBarOpacity={barOp}
+        gaugeRevealProgress={gaugeRevealProgress}
+        outsideAirFill={outsideAirFill}
+        outsideAirColumn={outsideAirColumn}
+        mercuryHighlight={mercuryHighlight}
+        pocketPushProgress={pocketPushProgress}
+      />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <LeaderLine x1={bkt12.x - 76} y1={bkt12.y} x2={bkt12.x - 10} y2={bkt12.y} opacity={lbl12Op} color={PALETTE.airTint} />
+        <LeaderLine x1={bkt6.x - 76} y1={bkt6.y} x2={bkt6.x - 10} y2={bkt6.y} opacity={lbl6Op} color={PALETTE.airTint} />
+        <LeaderLine x1={barTop29.x + 62} y1={barTop29.y} x2={barTop29.x + 16} y2={barTop29.y} opacity={lbl29Op} color={PALETTE.airTint} />
+        <LeaderLine x1={barTop59.x + 62} y1={lbl59Y} x2={barTop59.x} y2={barTop59.y} opacity={lbl59Op} color={PALETTE.brassHighlight} />
+        <LeaderLine x1={barMidAir.x + 62} y1={barMidAir.y} x2={barMidAir.x} y2={barMidAir.y} opacity={lblAirOp} color={PALETTE.airTint} />
+        <LeaderLine x1={barMidHg.x + 62} y1={barMidHg.y} x2={barMidHg.x} y2={barMidHg.y} opacity={lblAddedHgOp} color={PALETTE.mercuryBright} />
+      </svg>
+
+      <Label text="12 in." x={bkt12.x - 90} y={bkt12.y} opacity={lbl12Op} align="right" size={46} fixedNumber="Boyle 1662 reading" />
+      <Label text="6 in." x={bkt6.x - 90} y={bkt6.y} opacity={lbl6Op} align="right" size={46} fixedNumber="Boyle 1662 reading" />
+      <Label text="About 29 in. Hg" x={barTop29.x + 76} y={barTop29.y} opacity={lbl29Op} align="left" size={46} fixedNumber="Boyle 1662 rounded reading" />
+      <Label text="About 59 in. Hg" x={barTop59.x + 76} y={lbl59Y} opacity={lbl59Op} align="left" size={46} fixedNumber="Boyle 1662 rounded reading" />
+      <Label text="Outside air" x={barMidAir.x + 76} y={barMidAir.y} opacity={lblAirOp} align="left" size={46} color={PALETTE.airTint} />
+      <Label text="Added mercury" x={barMidHg.x + 76} y={barMidHg.y} opacity={lblAddedHgOp} align="left" size={46} color={PALETTE.mercuryBright} />
+      <Label text="Boyle, 1662" x={1780} y={950} opacity={lblCreditOp} align="right" size={38} color={PALETTE.inkMuted} fixedNumber="historical publication year" />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s04 — Whole table on 1.35x larger Boyle paper + clean doubling, glint, thermometer, single thin line
+// ===========================================================================
+const s04: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const fWhole = at("whole table");
+  const fSciLaw = at("scientific law");
+  const fBoyleLaw = at("Boyle's law");
+  const fVolGas = at("volume of a gas");
+  const fDoubles = at("pressure doubles");
+  const fAmount = at("amount and the temperature");
+  const fTemp = at("temperature");
+  const fIdeal = at("ideal gas");
+  const fRealAir = at("Real air");
+  const fVeryClose = at("very close");
+
+  // Mercury sinks smoothly back to 12 in. in 1.0 second (30 frames) while the paper comes in
+  const rewindP = smoothRange(frame, 0, 30);
+  // Step cleanly down through all 6 real Boyle readings (12, 10, 9, 8, 7, 6)
+  const stepEnd = Math.max(fSciLaw + 10, fWhole + 55);
+  const stepIdx = (frame - 30) / Math.max(1, (stepEnd - 30) / 5);
+  const clampedStep = Math.max(0, Math.min(5, stepIdx));
+  const stepLengths = [12, 10, 9, 8, 7, 6];
+  const lowI = Math.min(4, Math.floor(clampedStep));
+  const frac = easeInOutCubic(clampedStep - lowI);
+  const steppedL = stepLengths[lowI] + (stepLengths[lowI + 1] - stepLengths[lowI]) * frac;
+
+  // Fresh halving run on "Boyle's law says... halve the volume of a gas":
+  // Rewind smoothly 6 -> 12 (showing time running back), then compress 12 -> 6!
+  const rerunStart = fBoyleLaw - 6;
+  const rerunRewindEnd = fBoyleLaw + 24;
+  const halveStart = fVolGas - 20;
+  const halveEnd = fVolGas + 34;
+
+  let airLengthIn: number;
+  if (frame < 30) {
+    airLengthIn = 6 + 6 * rewindP;
+  } else if (frame < rerunStart) {
+    airLengthIn = steppedL;
+  } else if (frame < rerunRewindEnd) {
+    airLengthIn = 6 + 6 * smoothRange(frame, rerunStart, rerunRewindEnd);
+  } else if (frame < halveStart) {
+    airLengthIn = 12;
+  } else {
+    airLengthIn = 12 - 6 * smoothRange(frame, halveStart, halveEnd);
+  }
+
+  // Pouring stream while stepping downward and during the fresh halving run
+  const pourStep = frame >= 30 && frame < stepEnd ? 0.55 + 0.35 * Math.sin(clamp01(clampedStep - lowI) * Math.PI) : 0;
+  const pourHalve = Math.min(
+    clamp01((frame - halveStart + 4) / 8),
+    clamp01((halveEnd + 6 - frame) / 10)
+  );
+  const pourStrength = Math.max(pourStep, pourHalve);
+
+  // Paper fades in smoothly over the same 1.0 s rewind, stamps 6 rows permanently in sync with J-tube steps
+  const paperOp = Math.min(smoothRange(frame, 0, 30), clamp01((durationInFrames - 24 - frame) / 12));
+  const paperRevealed = frame < 30 ? 0 : Math.min(6, clampedStep + 1);
+
+  // "Halve the volume, the pressure doubles":
+  // 1. First and last rows step forward, large (quiet middle 4 rows)
+  const rowFocusPair =
+    smoothRange(frame, fVolGas - 22, fVolGas - 6) *
+    (1 - smoothRange(frame, fIdeal - 16, fIdeal - 2));
+  // 2. Short brown bar laid twice into long brown bar (1.0 second = 30 frames)
+  const brownDoubleRaw = clamp01((frame - (fVolGas - 18)) / 30);
+  const brownDoubleProgress = brownDoubleRaw * (1 - smoothRange(frame, fIdeal - 14, fIdeal - 2));
+  // 3. Short orange bar laid twice into long orange bar (1.0 second = 30 frames)
+  const orangeDoubleRaw = clamp01((frame - (fDoubles - 10)) / 30);
+  const orangeDoubleProgress = orangeDoubleRaw * (1 - smoothRange(frame, fIdeal - 14, fIdeal - 2));
+
+  // "As long as the amount and the temperature stay fixed":
+  // Glass cap glints across sealed dome + small stationary thermometer appears beside tube
+  const domeGlintProgress = clamp01((frame - (fAmount - 4)) / 30);
+  const thermometerOpacity = fadeWindow(frame, fTemp - 6, fVeryClose, 12);
+
+  // "Ideal gas": ONE thin pale line runs down along the ends of the orange bars (no ticks, no second bars, no blue panel!)
+  const idealLineProgress = smoothRange(frame, fIdeal - 4, fIdeal + 28);
+  // "Real air isn't ideal, but it came very close": gentle focus ring at bottom tip
+  const closeTipPulse = smoothRange(frame, fRealAir, fRealAir + 16) * (1 - smoothRange(frame, fVeryClose + 10, durationInFrames - 16));
+
+  // Handover zoom STRAIGHT INTO the pale-blue trapped air pocket in the last 1.3 s
+  const diveP = smoothRange(frame, fVeryClose + 4, durationInFrames - 1);
+  const camScale = 1.0 + 1.58 * diveP;
+  const camCx = 960 + (577 - 960) * diveP;
+  const camCy = 540 + (520 - 540) * diveP;
+  const crossToChamber = smoothRange(frame, durationInFrames - 18, durationInFrames - 1);
+
+  // Labels (<= 5 total!)
+  const lblColOp = fadeWindow(frame, 20, fVeryClose + 2, 10);
+  const lblLawOp = fadeWindow(frame, fSciLaw - 4, fBoyleLaw - 2, 10);
+  const lblBoyleLawOp = fadeWindow(frame, fBoyleLaw, fVeryClose + 2, 10);
+  const lblHalfOp = fadeWindow(frame, fVolGas - 14, fIdeal - 6, 10);
+  const lblDoubleOp = fadeWindow(frame, fDoubles - 4, fIdeal - 6, 10);
+  const lblIdealOp = fadeWindow(frame, fIdeal, fVeryClose + 2, 10);
+
+  // Compute ideal line x at bottom row for clean leader line
+  const paperPadX = PAPER_S04.w * 0.1;
+  const paperColGap = PAPER_S04.w * 0.08;
+  const paperColW = (PAPER_S04.w - paperPadX * 2 - paperColGap) / 2;
+  const paperPresX = PAPER_S04.x + paperPadX + paperColW + paperColGap;
+  const idealTipX = paperPresX + (58.25 / 62) * paperColW;
+  const idealMidY = PAPER_S04.y + PAPER_S04.h * 0.65;
+  const row5Y = PAPER_S04.y + PAPER_S04.h * 0.88 + 8;
+  const paperCx = PAPER_S04.x + PAPER_S04.w / 2;
+  const row5OrangeTipX = paperCx + (idealTipX - paperCx) * 1.075;
+  const lblDoubleY = 806;
+
+  return (
+    <Stage>
+      <BoyleWorkroomWorld
+        mediaSrc={mediaSrc}
+        airLengthIn={airLengthIn}
+        camScale={camScale}
+        camCx={camCx}
+        camCy={camCy}
+        pourStrength={pourStrength}
+        animFrame={frame}
+        scaleOpacity={fadeWindow(frame, 0, fVeryClose, 10)}
+        domeGlintProgress={domeGlintProgress}
+        thermometerOpacity={thermometerOpacity}
+        paperOpacity={paperOp}
+        paperRevealedCount={paperRevealed}
+        paperIdealLineProgress={idealLineProgress}
+        paperRowFocusPair={rowFocusPair}
+        paperBrownDoubleProgress={brownDoubleProgress}
+        paperOrangeDoubleProgress={orangeDoubleProgress}
+        paperCloseTipPulse={closeTipPulse}
+        airGlow={0.35 + 0.55 * diveP}
+      />
+
+      {/* Seamless cross-fade out of pocket dive into bright sea-glass chamber_bg.jpg */}
+      {crossToChamber > 0.01 && (
+        <div style={{ position: "absolute", inset: 0, opacity: crossToChamber }}>
+          <Img src={mediaOrThrow(mediaSrc, "chamber_bg.jpg")} style={{ width: 1920, height: 1080 }} />
+        </div>
+      )}
+
+      {/* Column headers on clean cream paper top margin (drawn outside camera!) */}
+      <Label
+        text="Volume"
+        x={PAPER_S04.x + paperPadX + paperColW / 2}
+        y={PAPER_S04.y + 74}
+        opacity={lblColOp}
+        align="center"
+        size={46}
+        color={PALETTE.sepia}
+        shadow="light"
+      />
+      <Label
+        text="Pressure"
+        x={paperPresX + paperColW / 2}
+        y={PAPER_S04.y + 74}
+        opacity={lblColOp}
+        align="center"
+        size={46}
+        color={PALETTE.sepia}
+        shadow="light"
+      />
+
+      <Label text="Law" x={PAPER_S04.x + PAPER_S04.w / 2} y={88} opacity={lblLawOp} align="center" size={46} />
+      <Label text="Boyle's law" x={PAPER_S04.x + PAPER_S04.w / 2} y={88} opacity={lblBoyleLawOp} align="center" size={46} />
+
+      <Label text="Half" x={1112} y={row5Y} opacity={lblHalfOp} align="left" size={46} color={PALETTE.sepia} shadow="light" />
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <LeaderLine x1={1602} y1={lblDoubleY + 12} x2={row5OrangeTipX + 8} y2={row5Y - 8} opacity={lblDoubleOp} color={PALETTE.copperGlow} dotR={6} />
+      </svg>
+      <Label text="Double" x={1612} y={lblDoubleY} opacity={lblDoubleOp} align="left" size={46} color={PALETTE.copperGlow} />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <LeaderLine x1={1610} y1={idealMidY} x2={idealTipX + 10} y2={idealMidY} opacity={lblIdealOp} color={PALETTE.airTint} dotR={6} />
+      </svg>
+      <Label text="Ideal gas" x={1624} y={idealMidY} opacity={lblIdealOp} align="left" size={46} color={PALETTE.airTint} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s05 — Dive into pocket: kinetic theory & ten brass beads (1.35x larger, 34 px dots, clear rings on hit)
+// ===========================================================================
+const s05: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const fTheory = at("need a theory");
+  const fKinetic = at("kinetic theory");
+  const fTiny = at("tiny moving particles");
+  const fWalls = at("hitting the walls");
+  const fModel = at("use a model");
+  const fTen = at("just ten dots");
+
+  // Glide the solo box cleanly from center (soloX=528) to s06 starting left slot (70) at end of s05
+  const glideP = smoothRange(frame, durationInFrames - 40, durationInFrames - 1);
+  const boxX = CHAMBER.soloX + (CHAMBER.s06StartFullX - CHAMBER.soloX) * glideP;
+  const boxOp = smoothRange(frame, 0, 14);
+  const showArrows = frame >= fTiny - 6;
+  const showFlashes = frame >= fWalls - 2;
+
+  const lblTheoryOp = fadeWindow(frame, fTheory, fKinetic - 2, 10);
+  const lblKineticOp = fadeWindow(frame, fKinetic, durationInFrames - 12, 10);
+  const lblModelOp = fadeWindow(frame, fModel, fTen - 2, 10);
+  const lblTenOp = fadeWindow(frame, fTen, durationInFrames - 12, 10);
+
+  return (
+    <Stage>
+      <Img data-background="true" src={mediaOrThrow(mediaSrc, "chamber_bg.jpg")} style={{ position: "absolute", inset: 0, width: 1920, height: 1080 }} />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        <BrassBeadDefs />
+        <ChamberBoxSvg
+          x={boxX}
+          y={CHAMBER.topY}
+          width={CHAMBER.fullW}
+          height={CHAMBER.h}
+          sim={FULL_SIM}
+          simFrame={SIM_TIMELINE.s05Start + frame}
+          mediaSrc={mediaSrc}
+          showArrows={showArrows}
+          showFlashes={showFlashes}
+          ringFlashes
+          flashMinFrame={fWalls}
+          opacity={boxOp}
+        />
+      </svg>
+
+      <Label text="Theory" x={960} y={108} opacity={lblTheoryOp} align="center" size={46} color={PALETTE.oakDark} shadow="light" />
+      <Label text="Kinetic theory" x={960} y={108} opacity={lblKineticOp} align="center" size={46} color={PALETTE.oakDark} shadow="light" />
+      <Label text="Model" x={300} y={460} opacity={lblModelOp} align="center" size={46} color={PALETTE.oakDark} shadow="light" />
+      <Label
+        text="10 dots (model)"
+        x={960}
+        y={842}
+        opacity={lblTenOp}
+        align="center"
+        size={46}
+        color={PALETTE.oakDark}
+        shadow="light"
+        fixedNumber="fixed bead count in model"
+      />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s06 — Halve the second box & pose the question (both boxes stay inside frame & fill the board!)
+// ===========================================================================
+const s06: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const simFrame = SIM_TIMELINE.s06Start + frame;
+  const fSqueeze = at("squeeze the box");
+  const fSqueezeEnd = at("half its width", { end: true });
+  const fSameTemp = at("same temperature");
+  const fWhy = at("Why does the pressure");
+
+  const halfBoxIn = smoothRange(frame, 0, 14);
+  const halfW = HALF_SIM.widths[Math.min(HALF_SIM.widths.length - 1, simFrame)];
+
+  // Smoothly glide pair outward from wide s06 start (70 / 986) to balanced resting twin (200 / 1230) as wall squeezes
+  const glideP = smoothRange(frame, fSqueeze, fSqueezeEnd + 8);
+  const fullX = CHAMBER.s06StartFullX + (CHAMBER.fullX - CHAMBER.s06StartFullX) * glideP;
+  const halfX = CHAMBER.s06StartHalfX + (CHAMBER.halfX - CHAMBER.s06StartHalfX) * glideP;
+
+  const lblFullOp = fadeWindow(frame, 4, undefined, 10);
+  const lblHalfOp = fadeWindow(frame, fSqueezeEnd - 4, undefined, 10);
+  const lblTempOp = fadeWindow(frame, fSameTemp - 2, fWhy - 4, 10);
+  const lblModelOp = fadeWindow(frame, 6, fWhy - 4, 10);
+  const lblQOp = fadeWindow(frame, fWhy, undefined, 10);
+
+  return (
+    <Stage>
+      <Img data-background="true" src={mediaOrThrow(mediaSrc, "chamber_bg.jpg")} style={{ position: "absolute", inset: 0, width: 1920, height: 1080 }} />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        <BrassBeadDefs />
+        <ChamberBoxSvg
+          x={fullX}
+          y={CHAMBER.topY}
+          width={CHAMBER.fullW}
+          height={CHAMBER.h}
+          sim={FULL_SIM}
+          simFrame={simFrame}
+          mediaSrc={mediaSrc}
+          showArrows
+          showFlashes={false}
+        />
+        <ChamberBoxSvg
+          x={halfX}
+          y={CHAMBER.topY}
+          width={halfW}
+          height={CHAMBER.h}
+          sim={HALF_SIM}
+          simFrame={simFrame}
+          mediaSrc={mediaSrc}
+          showArrows
+          showFlashes={false}
+          useSlidingWall
+          opacity={halfBoxIn}
+        />
+      </svg>
+
+      <Label text="Full box" x={fullX + CHAMBER.fullW / 2} y={108} opacity={lblFullOp} align="center" size={46} color={PALETTE.oakDark} shadow="light" />
+      <Label text="Half box" x={halfX + CHAMBER.halfW / 2} y={108} opacity={lblHalfOp} align="center" size={46} color={PALETTE.oakDark} shadow="light" />
+      <Label text="?" x={halfX + CHAMBER.halfW + 96} y={108} opacity={lblQOp} align="center" size={58} weight={700} color={PALETTE.copper} shadow="light" />
+      <Label text="Same temperature" x={fullX + CHAMBER.fullW / 2} y={842} opacity={lblTempOp} align="center" size={46} color={PALETTE.oakDark} shadow="light" />
+      <Label text="Model: 10 dots" x={halfX + CHAMBER.halfW / 2} y={842} opacity={lblModelOp} align="center" size={46} color={PALETTE.oakDark} shadow="light" fixedNumber="fixed bead count in model" />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s07_hold — Silent 5-second hold (completely frozen, NO "?", three 54 px equal choices!)
+// ===========================================================================
+const s07_hold: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+  const frozenFrame = SIM_TIMELINE.freezeStart;
+  const choiceOp = fadeWindow(frame, 4, undefined, 12);
+
+  return (
+    <Stage>
+      <Img data-background="true" src={mediaOrThrow(mediaSrc, "chamber_bg.jpg")} style={{ position: "absolute", inset: 0, width: 1920, height: 1080 }} />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        <BrassBeadDefs />
+        <ChamberBoxSvg
+          x={CHAMBER.fullX}
+          y={CHAMBER.topY}
+          width={CHAMBER.fullW}
+          height={CHAMBER.h}
+          sim={FULL_SIM}
+          simFrame={frozenFrame}
+          mediaSrc={mediaSrc}
+          showArrows
+          showFlashes={false}
+        />
+        <ChamberBoxSvg
+          x={CHAMBER.halfX}
+          y={CHAMBER.topY}
+          width={CHAMBER.halfW}
+          height={CHAMBER.h}
+          sim={HALF_SIM}
+          simFrame={frozenFrame}
+          mediaSrc={mediaSrc}
+          showArrows
+          showFlashes={false}
+          useSlidingWall
+        />
+      </svg>
+
+      {/* Three equal 54 px choices (NO "?") */}
+      <Label text="They move faster" x={330} y={842} opacity={choiceOp} align="center" size={54} weight={600} color={PALETTE.oakDark} shadow="light" />
+      <Label text="They hit walls more often" x={960} y={842} opacity={choiceOp} align="center" size={54} weight={600} color={PALETTE.oakDark} shadow="light" />
+      <Label text="They swell" x={1590} y={842} opacity={choiceOp} align="center" size={54} weight={600} color={PALETTE.oakDark} shadow="light" />
+
+      <CountdownRing durationSec={5} startFrame={0} x={1732} y={928} size={74} color={PALETTE.brassHighlight} trackColor="rgba(239,230,208,0.22)" />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s08 — Answer & START OF THE SHOWPIECE SHOT
+// ===========================================================================
+const s08: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const simFrame = SIM_TIMELINE.s08Start + frame;
+  const fHit = at("hit the walls more often");
+
+  const running = simFrame >= SIM_TIMELINE.countStart;
+  const fullHits = getLandedHits(FULL_SIM, simFrame);
+  const halfHits = getLandedHits(HALF_SIM, simFrame);
+
+  const otherChoicesOp = fadeWindow(frame, 0, fHit + 12, 10);
+  const answerChoiceOp = fadeWindow(frame, 0, durationInFrames - 2, 10);
+  const answerHighlight = smoothRange(frame, fHit, fHit + 10);
+  const plaqueOp = smoothRange(frame, Math.max(0, fHit - 6), fHit + 8);
+  const lblBoxOp = smoothRange(frame, fHit, fHit + 12);
+
+  return (
+    <Stage>
+      <Img data-background="true" src={mediaOrThrow(mediaSrc, "chamber_bg.jpg")} style={{ position: "absolute", inset: 0, width: 1920, height: 1080 }} />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        <BrassBeadDefs />
+        <ChamberBoxSvg
+          x={CHAMBER.fullX}
+          y={CHAMBER.topY}
+          width={CHAMBER.fullW}
+          height={CHAMBER.h}
+          sim={FULL_SIM}
+          simFrame={simFrame}
+          mediaSrc={mediaSrc}
+          showArrows
+          showFlashes={running}
+          showPatch={plaqueOp > 0.05}
+          flashMinFrame={SIM_TIMELINE.countStart}
+        />
+        <ChamberBoxSvg
+          x={CHAMBER.halfX}
+          y={CHAMBER.topY}
+          width={CHAMBER.halfW}
+          height={CHAMBER.h}
+          sim={HALF_SIM}
+          simFrame={simFrame}
+          mediaSrc={mediaSrc}
+          showArrows
+          showFlashes={running}
+          showPatch={plaqueOp > 0.05}
+          flashMinFrame={SIM_TIMELINE.countStart}
+          useSlidingWall
+        />
+      </svg>
+
+      {/* Inlaid oak-and-brass tally plaques recessed on bottom rail (60 px counters!) */}
+      <TallyPlaque name="full_hits" x={CHAMBER.fullPlaqueX} y={CHAMBER.plaqueTopY} width={CHAMBER.fullPlaqueW} height={CHAMBER.plaqueH} hits={fullHits} opacity={plaqueOp} />
+      <TallyPlaque name="half_hits" x={CHAMBER.halfPlaqueX} y={CHAMBER.plaqueTopY} width={CHAMBER.halfPlaqueW} height={CHAMBER.plaqueH} hits={halfHits} opacity={plaqueOp} />
+
+      {/* Orange points (half size, fading before leaving the box) */}
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <DroppingPointsOverlay
+          boxX={CHAMBER.fullX}
+          boxY={CHAMBER.topY}
+          plaqueX={CHAMBER.fullPlaqueX}
+          plaqueY={CHAMBER.plaqueTopY}
+          plaqueH={CHAMBER.plaqueH}
+          sim={FULL_SIM}
+          countStartFrame={SIM_TIMELINE.countStart}
+          countEndFrame={SIM_TIMELINE.countEnd}
+          simFrame={simFrame}
+          opacity={plaqueOp}
+        />
+        <DroppingPointsOverlay
+          boxX={CHAMBER.halfX}
+          boxY={CHAMBER.topY}
+          plaqueX={CHAMBER.halfPlaqueX}
+          plaqueY={CHAMBER.plaqueTopY}
+          plaqueH={CHAMBER.plaqueH}
+          sim={HALF_SIM}
+          countStartFrame={SIM_TIMELINE.countStart}
+          countEndFrame={SIM_TIMELINE.countEnd}
+          simFrame={simFrame}
+          opacity={plaqueOp}
+        />
+        {/* Clean leader down the empty gap to the half box's ORANGE PATCH */}
+        {plaqueOp > 0.01 && (
+          <g opacity={plaqueOp}>
+            <polyline
+              points={`1150,142 1150,${CHAMBER.topY + (CHAMBER.patchY0 + CHAMBER.patchY1) / 2} 1222,${CHAMBER.topY + (CHAMBER.patchY0 + CHAMBER.patchY1) / 2}`}
+              fill="none"
+              stroke={PALETTE.copper}
+              strokeWidth={3}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx={1222} cy={CHAMBER.topY + (CHAMBER.patchY0 + CHAMBER.patchY1) / 2} r={6} fill={PALETTE.copper} />
+          </g>
+        )}
+      </svg>
+
+      <Label text="Full box" x={CHAMBER.fullX + CHAMBER.fullW / 2} y={108} opacity={lblBoxOp} align="center" size={46} color={PALETTE.oakDark} shadow="light" />
+      <Label text="Hits per wall patch" x={1036} y={102} opacity={plaqueOp} align="center" size={46} color={PALETTE.copper} shadow="light" />
+      <Label text="Half box" x={CHAMBER.halfX + CHAMBER.halfW / 2} y={108} opacity={lblBoxOp} align="center" size={46} color={PALETTE.oakDark} shadow="light" />
+      <Label text="They move faster" x={330} y={842} opacity={otherChoicesOp} align="center" size={54} weight={600} color={PALETTE.oakDark} shadow="light" />
+      <Label
+        text="They hit walls more often"
+        x={960}
+        y={842}
+        opacity={answerChoiceOp}
+        align="center"
+        size={54}
+        weight={600}
+        color={answerHighlight > 0.2 ? PALETTE.copper : PALETTE.oakDark}
+        shadow="light"
+      />
+      <Label text="They swell" x={1590} y={842} opacity={otherChoicesOp} align="center" size={54} weight={600} color={PALETTE.oakDark} shadow="light" />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s08b — THE SILENT 3.0-SECOND SHOWPIECE (uninterrupted! orange points drop into 60 px counters)
+// ===========================================================================
+const s08b: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+  const simFrame = SIM_TIMELINE.s08bStart + frame;
+  const fullHits = getLandedHits(FULL_SIM, simFrame);
+  const halfHits = getLandedHits(HALF_SIM, simFrame);
+
+  return (
+    <Stage>
+      <Img data-background="true" src={mediaOrThrow(mediaSrc, "chamber_bg.jpg")} style={{ position: "absolute", inset: 0, width: 1920, height: 1080 }} />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        <BrassBeadDefs />
+        <ChamberBoxSvg
+          x={CHAMBER.fullX}
+          y={CHAMBER.topY}
+          width={CHAMBER.fullW}
+          height={CHAMBER.h}
+          sim={FULL_SIM}
+          simFrame={simFrame}
+          mediaSrc={mediaSrc}
+          showArrows
+          showFlashes
+          showPatch
+          flashMinFrame={SIM_TIMELINE.countStart}
+        />
+        <ChamberBoxSvg
+          x={CHAMBER.halfX}
+          y={CHAMBER.topY}
+          width={CHAMBER.halfW}
+          height={CHAMBER.h}
+          sim={HALF_SIM}
+          simFrame={simFrame}
+          mediaSrc={mediaSrc}
+          showArrows
+          showFlashes
+          showPatch
+          flashMinFrame={SIM_TIMELINE.countStart}
+          useSlidingWall
+        />
+      </svg>
+
+      <TallyPlaque name="full_hits" x={CHAMBER.fullPlaqueX} y={CHAMBER.plaqueTopY} width={CHAMBER.fullPlaqueW} height={CHAMBER.plaqueH} hits={fullHits} opacity={1} />
+      <TallyPlaque name="half_hits" x={CHAMBER.halfPlaqueX} y={CHAMBER.plaqueTopY} width={CHAMBER.halfPlaqueW} height={CHAMBER.plaqueH} hits={halfHits} opacity={1} />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <DroppingPointsOverlay
+          boxX={CHAMBER.fullX}
+          boxY={CHAMBER.topY}
+          plaqueX={CHAMBER.fullPlaqueX}
+          plaqueY={CHAMBER.plaqueTopY}
+          plaqueH={CHAMBER.plaqueH}
+          sim={FULL_SIM}
+          countStartFrame={SIM_TIMELINE.countStart}
+          countEndFrame={SIM_TIMELINE.countEnd}
+          simFrame={simFrame}
+          opacity={1}
+        />
+        <DroppingPointsOverlay
+          boxX={CHAMBER.halfX}
+          boxY={CHAMBER.topY}
+          plaqueX={CHAMBER.halfPlaqueX}
+          plaqueY={CHAMBER.plaqueTopY}
+          plaqueH={CHAMBER.plaqueH}
+          sim={HALF_SIM}
+          countStartFrame={SIM_TIMELINE.countStart}
+          countEndFrame={SIM_TIMELINE.countEnd}
+          simFrame={simFrame}
+          opacity={1}
+        />
+        <polyline
+          points={`1150,142 1150,${CHAMBER.topY + (CHAMBER.patchY0 + CHAMBER.patchY1) / 2} 1222,${CHAMBER.topY + (CHAMBER.patchY0 + CHAMBER.patchY1) / 2}`}
+          fill="none"
+          stroke={PALETTE.copper}
+          strokeWidth={3}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx={1222} cy={CHAMBER.topY + (CHAMBER.patchY0 + CHAMBER.patchY1) / 2} r={6} fill={PALETTE.copper} />
+      </svg>
+
+      <Label text="Full box" x={CHAMBER.fullX + CHAMBER.fullW / 2} y={108} opacity={1} align="center" size={46} color={PALETTE.oakDark} shadow="light" />
+      <Label text="Hits per wall patch" x={1036} y={102} opacity={1} align="center" size={46} color={PALETTE.copper} shadow="light" />
+      <Label text="Half box" x={CHAMBER.halfX + CHAMBER.halfW / 2} y={108} opacity={1} align="center" size={46} color={PALETTE.oakDark} shadow="light" />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s08c — Why it doubles & honest model limit (continuous to 15 vs 30 = 2.00x!)
+// ===========================================================================
+const s08c: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const simFrame = SIM_TIMELINE.s08cStart + frame;
+  const fEqualTime = at("same amount of time");
+  const fTwice = at("twice as many hits");
+  const fMadeUp = at("made-up model");
+
+  const fullHits = getLandedHits(FULL_SIM, simFrame);
+  const halfHits = getLandedHits(HALF_SIM, simFrame);
+
+  // Highlight finished plaques softly on "twice as many hits"
+  const plaqueHighlight = smoothRange(frame, fTwice, fTwice + 18);
+
+  // "Hits per wall patch" stays throughout from s08!
+  // "Equal time" arrives later, ALONE, in the middle between the counters!
+  const lblEqualTimeOp = fadeWindow(frame, fEqualTime - 2, fMadeUp - 4, 10);
+  const lblModelOp = fadeWindow(frame, fMadeUp, durationInFrames - 8, 10);
+
+  // Soft light-shift transition outward to darker workroom table (triptych_bg.jpg)
+  const crossOut = smoothRange(frame, durationInFrames - 20, durationInFrames - 1);
+
+  return (
+    <Stage>
+      <Img data-background="true" src={mediaOrThrow(mediaSrc, "chamber_bg.jpg")} style={{ position: "absolute", inset: 0, width: 1920, height: 1080 }} />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        <BrassBeadDefs />
+        <ChamberBoxSvg
+          x={CHAMBER.fullX}
+          y={CHAMBER.topY}
+          width={CHAMBER.fullW}
+          height={CHAMBER.h}
+          sim={FULL_SIM}
+          simFrame={simFrame}
+          mediaSrc={mediaSrc}
+          showArrows
+          showFlashes={simFrame <= SIM_TIMELINE.countEnd}
+          showPatch
+          flashMinFrame={SIM_TIMELINE.countStart}
+          flashMaxFrame={SIM_TIMELINE.countEnd - CHAMBER.dropFrames}
+        />
+        <ChamberBoxSvg
+          x={CHAMBER.halfX}
+          y={CHAMBER.topY}
+          width={CHAMBER.halfW}
+          height={CHAMBER.h}
+          sim={HALF_SIM}
+          simFrame={simFrame}
+          mediaSrc={mediaSrc}
+          showArrows
+          showFlashes={simFrame <= SIM_TIMELINE.countEnd}
+          showPatch
+          flashMinFrame={SIM_TIMELINE.countStart}
+          flashMaxFrame={SIM_TIMELINE.countEnd - CHAMBER.dropFrames}
+          useSlidingWall
+        />
+      </svg>
+
+      <TallyPlaque name="full_hits" x={CHAMBER.fullPlaqueX} y={CHAMBER.plaqueTopY} width={CHAMBER.fullPlaqueW} height={CHAMBER.plaqueH} hits={fullHits} opacity={1} highlight={plaqueHighlight} />
+      <TallyPlaque name="half_hits" x={CHAMBER.halfPlaqueX} y={CHAMBER.plaqueTopY} width={CHAMBER.halfPlaqueW} height={CHAMBER.plaqueH} hits={halfHits} opacity={1} highlight={plaqueHighlight} />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <DroppingPointsOverlay
+          boxX={CHAMBER.fullX}
+          boxY={CHAMBER.topY}
+          plaqueX={CHAMBER.fullPlaqueX}
+          plaqueY={CHAMBER.plaqueTopY}
+          plaqueH={CHAMBER.plaqueH}
+          sim={FULL_SIM}
+          countStartFrame={SIM_TIMELINE.countStart}
+          countEndFrame={SIM_TIMELINE.countEnd}
+          simFrame={simFrame}
+          opacity={1}
+        />
+        <DroppingPointsOverlay
+          boxX={CHAMBER.halfX}
+          boxY={CHAMBER.topY}
+          plaqueX={CHAMBER.halfPlaqueX}
+          plaqueY={CHAMBER.plaqueTopY}
+          plaqueH={CHAMBER.plaqueH}
+          sim={HALF_SIM}
+          countStartFrame={SIM_TIMELINE.countStart}
+          countEndFrame={SIM_TIMELINE.countEnd}
+          simFrame={simFrame}
+          opacity={1}
+        />
+        <polyline
+          points={`1150,142 1150,${CHAMBER.topY + (CHAMBER.patchY0 + CHAMBER.patchY1) / 2} 1222,${CHAMBER.topY + (CHAMBER.patchY0 + CHAMBER.patchY1) / 2}`}
+          fill="none"
+          stroke={PALETTE.copper}
+          strokeWidth={3}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx={1222} cy={CHAMBER.topY + (CHAMBER.patchY0 + CHAMBER.patchY1) / 2} r={6} fill={PALETTE.copper} />
+      </svg>
+
+      <Label text="Full box" x={CHAMBER.fullX + CHAMBER.fullW / 2} y={108} opacity={1} align="center" size={46} color={PALETTE.oakDark} shadow="light" />
+      <Label text="Hits per wall patch" x={1036} y={102} opacity={1} align="center" size={46} color={PALETTE.copper} shadow="light" />
+      <Label text="Half box" x={CHAMBER.halfX + CHAMBER.halfW / 2} y={108} opacity={1} align="center" size={46} color={PALETTE.oakDark} shadow="light" />
+      <Label text="Equal time" x={960} y={846} opacity={lblEqualTimeOp} align="center" size={46} color={PALETTE.oakDark} shadow="light" />
+      <Label
+        text="Model: 10 dots"
+        x={960}
+        y={846}
+        opacity={lblModelOp}
+        align="center"
+        size={46}
+        color={PALETTE.oakDark}
+        shadow="light"
+        fixedNumber="fixed bead count in model"
+      />
+
+      {crossOut > 0.01 && (
+        <div style={{ position: "absolute", inset: 0, opacity: crossOut }}>
+          <Img src={mediaOrThrow(mediaSrc, "triptych_bg.jpg")} style={{ width: 1920, height: 1080 }} />
+        </div>
+      )}
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s09 — Boyle's ink marks & prediction meet; one table can't prove a whole theory
+// ===========================================================================
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fMatch = at("Boyle's readings match");
+  const fPredicts = at("predicts");
+  const fProve = at("prove a whole theory");
+
+  const predictionSlide = smoothRange(frame, fMatch, fPredicts + 24);
+  const dimP = smoothRange(frame, fProve - 4, fProve + 22);
+  const brightness = 1.0 - 0.24 * dimP;
+  const arrowOp = smoothRange(frame, fProve - 2, fProve + 16);
+  const arrowStrike = smoothRange(frame, fProve + 14, fProve + 30);
+
+  return (
+    <Stage>
+      <TriptychWorld
+        mediaSrc={mediaSrc}
+        glassSim={GLASS_END_SIM}
+        miniFullSim={MINI_FULL_SIM}
+        miniHalfSim={MINI_HALF_SIM}
+        simFrame={frame}
+        predictionSlide={predictionSlide}
+        arrowOpacity={arrowOp}
+        arrowStrikeProgress={arrowStrike}
+        brightness={brightness}
+        spotLeft={0}
+        spotCenter={0}
+        spotRight={0}
+        camScale={1.0}
+        camCx={960}
+        camCy={540}
+      />
+
+      <Label text="Law: what happens" x={360} y={148} opacity={fadeWindow(frame, 4)} align="center" size={46} />
+      <Label text="Theory: why" x={960} y={148} opacity={fadeWindow(frame, 4)} align="center" size={46} />
+      <Label text="Model: picture and predict" x={1515} y={148} opacity={fadeWindow(frame, 4)} align="center" size={46} />
+      <Label text="Moving particles hit walls" x={960} y={222} opacity={fadeWindow(frame, 4)} align="center" size={46} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s10 — Each steps forward 1.25x lit; arrow breaks & STAYS broken >= 3 s with "None turns into another"
+// ===========================================================================
+const s10: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const fLaw = at("says what happens");
+  const fTheory = at("explains why");
+  const fModel = at("lets you picture it");
+  const fOwn = at("own job");
+
+  const simFrame = 317 + frame; // seamless continuation from s09 (10.55s = 317f)
+
+  // Daylight warms gently back up from s09's dim, and stands in full brightness for final 3+ seconds
+  const brightness = 0.76 + 0.24 * smoothRange(frame, 0, 26);
+
+  // Start broken arrow & "None turns into another" early enough to STAND >= 3.0 s (duration ~416f -> start at <= 314f)
+  const noneStart = Math.min(fOwn - 18, durationInFrames - 102); // ~314f (10.47s -> 3.4s visible!)
+  const arrowBreakProgress = clamp01((frame - noneStart) / 16);
+
+  // Sequential 1.25x step-forward spotlights; all ease cleanly back BEFORE the broken-arrow closing hold!
+  const finalAllLitStart = noneStart;
+  const spotLeft = smoothRange(frame, fLaw - 6, fLaw + 10) * (1 - smoothRange(frame, fTheory - 8, fTheory + 6));
+  const spotCenter = smoothRange(frame, fTheory - 6, fTheory + 10) * (1 - smoothRange(frame, fModel - 8, fModel + 6));
+  const spotRight = smoothRange(frame, fModel - 6, fModel + 10) * (1 - smoothRange(frame, finalAllLitStart - 16, finalAllLitStart));
+
+  const lblNoneOp = fadeWindow(frame, noneStart, undefined, 10);
+
+  return (
+    <Stage>
+      <TriptychWorld
+        mediaSrc={mediaSrc}
+        glassSim={GLASS_END_SIM}
+        miniFullSim={MINI_FULL_SIM}
+        miniHalfSim={MINI_HALF_SIM}
+        simFrame={simFrame}
+        predictionSlide={1}
+        arrowOpacity={1}
+        arrowStrikeProgress={1}
+        arrowBreakProgress={arrowBreakProgress}
+        brightness={brightness}
+        spotLeft={spotLeft}
+        spotCenter={spotCenter}
+        spotRight={spotRight}
+        camScale={1.0}
+        camCx={960}
+        camCy={540}
+      />
+
+      <Label text="Law: what happens" x={360} y={148} opacity={1} align="center" size={46} />
+      <Label text="Theory: why" x={960} y={148} opacity={1} align="center" size={46} />
+      <Label text="Model: picture and predict" x={1515} y={148} opacity={1} align="center" size={46} />
+      <Label text="Moving particles hit walls" x={960} y={222} opacity={1} align="center" size={46} />
+      <Label text="None turns into another" x={960} y={298} opacity={lblNoneOp} align="center" size={46} color={PALETTE.inkLight} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s11_end_card — Silent STEMhop end card (3.9 s)
+// ===========================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07_hold,
+  s08,
+  s08b,
+  s08c,
+  s09,
+  s10,
+  s11_end_card,
+};

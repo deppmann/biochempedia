@@ -1,0 +1,4048 @@
+// ===== dnaArt.tsx =====
+import React from "react";
+import { Img, useScene } from "../../engine/src";
+import {
+  PALETTE,
+  PRIMER_LEN,
+  PRIMER_THICK,
+  STAGE_H,
+  STAGE_W,
+  TAQ,
+  X_L,
+  X_R,
+  physEnd,
+  physStart,
+  type StrandSpec,
+} from "./model";
+
+const LABEL_FONT =
+  "'Avenir Next', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+
+// Scale the tube plate up so glass walls sit only at the far left/right edges, with ZERO white corners.
+const TUBE_IMG_SCALE = 1.2;
+
+/** Overhead water-clear borosilicate tube + animated thermal/cool/copying light clock washes. */
+export const TubeBackdrop: React.FC<{
+  /** 0..1: warm orange rising heat wash (bottom -> top) */
+  heat?: number;
+  /** 0..1: cool cerulean sinking wash (top -> bottom) */
+  cool?: number;
+  /** 0..1: soft sage-mint copying breath */
+  copy?: number;
+  /** Optional overall opacity */
+  opacity?: number;
+}> = ({ heat = 0, cool = 0, copy = 0, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  const hEdge = 128 - heat * 155;
+  const heatMask = `linear-gradient(to bottom, rgba(0,0,0,0) ${hEdge}%, rgba(0,0,0,1) ${hEdge + 32}%, rgba(0,0,0,1) 100%)`;
+
+  const cEdge = cool * 135;
+  const coolAlpha = Math.min(1, cool * 1.15);
+
+  const imgStyle: React.CSSProperties = {
+    position: "absolute",
+    width: STAGE_W,
+    height: STAGE_H,
+    objectFit: "cover",
+    transform: `scale(${TUBE_IMG_SCALE})`,
+    transformOrigin: "50% 50%",
+  };
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        overflow: "hidden",
+      }}
+    >
+      <Img src={mediaSrc("tube-interior-cool.jpg") ?? ""} style={imgStyle} />
+      {heat > 0.004 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: Math.min(0.92, heat * 0.94),
+            WebkitMaskImage: heatMask,
+            maskImage: heatMask,
+          }}
+        >
+          <Img src={mediaSrc("tube-interior-heat.jpg") ?? ""} style={imgStyle} />
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "linear-gradient(to top, rgba(235, 138, 62, 0.28) 0%, rgba(235, 152, 78, 0.10) 58%, rgba(235, 152, 78, 0.0) 100%)",
+            }}
+          />
+        </div>
+      ) : null}
+      {cool > 0.004 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: coolAlpha,
+            background: `linear-gradient(to bottom, rgba(44, 128, 206, 0.36) 0%, rgba(56, 144, 218, 0.20) ${Math.max(
+              15,
+              cEdge * 0.65
+            )}%, rgba(56, 144, 218, 0.03) ${Math.min(100, cEdge)}%, rgba(56, 144, 218, 0) 100%)`,
+          }}
+        />
+      ) : null}
+      {copy > 0.004 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: copy,
+            background:
+              "radial-gradient(ellipse 78% 72% at 50% 52%, rgba(58, 166, 120, 0.24) 0%, rgba(58, 166, 120, 0.16) 62%, rgba(58, 166, 120, 0.04) 100%)",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** Thin vertical target-border ruler lines at X_L=460 and X_R=1460 (y=138..892). */
+export const RulerLines: React.FC<{
+  /** 0..1 top-to-bottom draw progress */
+  drawP?: number;
+  opacity?: number;
+  /** Subtle pulse when strand stops flush on left/right border */
+  flashLeft?: number;
+  flashRight?: number;
+  /** Peak radiant highlight on both upright lines (s07 reveal) */
+  peakGlow?: number;
+}> = ({ drawP = 1, opacity = 1, flashLeft = 0, flashRight = 0, peakGlow = 0 }) => {
+  if (opacity <= 0.004 || drawP <= 0.004) return null;
+  const y0 = 138;
+  const yEnd = 892;
+  const y1 = y0 + (yEnd - y0) * Math.min(1, Math.max(0, drawP));
+  const lActive = Math.max(flashLeft, peakGlow);
+  const rActive = Math.max(flashRight, peakGlow);
+  return (
+    <svg
+      width={STAGE_W}
+      height={STAGE_H}
+      viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      {/* Radiant peak halos when both upright lines light up in s07 */}
+      {peakGlow > 0.02 ? (
+        <>
+          <line
+            x1={X_L}
+            y1={y0}
+            x2={X_L}
+            y2={y1}
+            stroke={PALETTE.rimEdge}
+            strokeWidth={14}
+            strokeLinecap="round"
+            opacity={peakGlow * 0.52}
+          />
+          <line
+            x1={X_R}
+            y1={y0}
+            x2={X_R}
+            y2={y1}
+            stroke={PALETTE.rimEdge}
+            strokeWidth={14}
+            strokeLinecap="round"
+            opacity={peakGlow * 0.52}
+          />
+        </>
+      ) : null}
+
+      {/* Left border ruler */}
+      <line
+        x1={X_L}
+        y1={y0}
+        x2={X_L}
+        y2={y1}
+        stroke={lActive > 0.02 ? PALETTE.coral : PALETTE.ruler}
+        strokeWidth={2.2 + lActive * 3.2}
+        strokeOpacity={lActive > 0.02 ? 0.65 + lActive * 0.35 : 1}
+      />
+      <line x1={X_L - 10} y1={y0} x2={X_L + 10} y2={y0} stroke={lActive > 0.02 ? PALETTE.coral : PALETTE.ruler} strokeWidth={2.4} />
+      {drawP > 0.98 ? (
+        <line x1={X_L - 10} y1={yEnd} x2={X_L + 10} y2={yEnd} stroke={lActive > 0.02 ? PALETTE.coral : PALETTE.ruler} strokeWidth={2.4} />
+      ) : null}
+
+      {/* Right border ruler */}
+      <line
+        x1={X_R}
+        y1={y0}
+        x2={X_R}
+        y2={y1}
+        stroke={rActive > 0.02 ? PALETTE.coral : PALETTE.ruler}
+        strokeWidth={2.2 + rActive * 3.2}
+        strokeOpacity={rActive > 0.02 ? 0.65 + rActive * 0.35 : 1}
+      />
+      <line x1={X_R - 10} y1={y0} x2={X_R + 10} y2={y0} stroke={rActive > 0.02 ? PALETTE.coral : PALETTE.ruler} strokeWidth={2.4} />
+      {drawP > 0.98 ? (
+        <line x1={X_R - 10} y1={yEnd} x2={X_R + 10} y2={yEnd} stroke={rActive > 0.02 ? PALETTE.coral : PALETTE.ruler} strokeWidth={2.4} />
+      ) : null}
+    </svg>
+  );
+};
+
+/** Helper to draw one horizontal DNA ribbon with soft painted shading (coral target, gray-blue flanks, colored primer caps). */
+export const DnaRibbonSvg: React.FC<{
+  x0: number;
+  x1: number;
+  y: number;
+  thickness?: number;
+  opacity?: number;
+  /** Optional primer color cap baked into the 5' start of a synthesized strand */
+  primerCap?: "left" | "right" | null;
+  capW?: number;
+  /** Override base color (used for smoky off-target strands in s09) */
+  overrideColor?: string;
+  /** Flush vertical stop markers at X_L / X_R */
+  flushEnds?: boolean;
+}> = ({
+  x0,
+  x1,
+  y,
+  thickness = 12,
+  opacity = 1,
+  primerCap = null,
+  capW = PRIMER_LEN,
+  overrideColor,
+  flushEnds = false,
+}) => {
+  if (x1 <= x0 + 0.5 || opacity <= 0.004) return null;
+  const h = thickness;
+  const r = flushEnds ? 2 : h / 2;
+
+  const segs: { a: number; b: number; fill: string; shade: string; tint: string }[] = [];
+  if (overrideColor) {
+    segs.push({
+      a: x0,
+      b: x1,
+      fill: overrideColor,
+      shade: "rgba(0,0,0,0.28)",
+      tint: "rgba(255,255,255,0.2)",
+    });
+  } else {
+    if (x0 < X_L) {
+      segs.push({
+        a: x0,
+        b: Math.min(x1, X_L),
+        fill: PALETTE.flank,
+        shade: PALETTE.flankDark,
+        tint: "#D6E2EC",
+      });
+    }
+    const ca = Math.max(x0, X_L);
+    const cb = Math.min(x1, X_R);
+    if (cb > ca) {
+      segs.push({
+        a: ca,
+        b: cb,
+        fill: PALETTE.coral,
+        shade: PALETTE.coralDark,
+        tint: "#FFD6CE",
+      });
+    }
+    if (x1 > X_R) {
+      segs.push({
+        a: Math.max(x0, X_R),
+        b: x1,
+        fill: PALETTE.flank,
+        shade: PALETTE.flankDark,
+        tint: "#D6E2EC",
+      });
+    }
+  }
+
+  return (
+    <g opacity={opacity}>
+      {segs.map((s, idx) => {
+        const w = Math.max(0, s.b - s.a);
+        return (
+          <g key={idx}>
+            {/* Base painted strand body */}
+            <rect
+              x={s.a}
+              y={y - h / 2}
+              width={w}
+              height={h}
+              rx={r}
+              fill={s.fill}
+              stroke={s.shade}
+              strokeWidth={1.1}
+              strokeOpacity={0.55}
+            />
+            {/* Soft dark belly shading along lower edge */}
+            <rect
+              x={s.a + 1}
+              y={y + h * 0.14}
+              width={Math.max(0, w - 2)}
+              height={Math.max(1.5, h * 0.34)}
+              rx={Math.max(1, r * 0.45)}
+              fill={s.shade}
+              opacity={0.34}
+            />
+            {/* Soft painted highlight ridge along upper edge */}
+            <rect
+              x={s.a + 1.5}
+              y={y - h / 2 + 1.2}
+              width={Math.max(0, w - 3)}
+              height={Math.max(1.8, h * 0.28)}
+              rx={Math.max(1, r * 0.4)}
+              fill={s.tint}
+              opacity={0.52}
+            />
+          </g>
+        );
+      })}
+
+      {/* Built-in dark-teal (left) primer end — keeps its full color and length! */}
+      {primerCap === "left" && x1 >= X_L + 4 ? (
+        (() => {
+          const cw = Math.min(capW, x1 - X_L);
+          return (
+            <g>
+              <rect
+                x={X_L}
+                y={y - h / 2 - 1}
+                width={cw}
+                height={h + 2}
+                rx={2.5}
+                fill={PALETTE.primerLeft}
+                stroke="#093B40"
+                strokeWidth={1}
+                strokeOpacity={0.65}
+              />
+              <rect
+                x={X_L + 2}
+                y={y - h / 2 + 0.5}
+                width={Math.max(0, cw - 4)}
+                height={Math.max(2, h * 0.28)}
+                rx={1.5}
+                fill="#8FD9E0"
+                opacity={0.42}
+              />
+              <rect
+                x={X_L + 2}
+                y={y + h * 0.14}
+                width={Math.max(0, cw - 4)}
+                height={Math.max(1.5, h * 0.32)}
+                rx={1.5}
+                fill="#072D31"
+                opacity={0.36}
+              />
+              {/* Subtle join seam where newly synthesized strand continues from the primer end */}
+              {x1 > X_L + cw + 4 ? (
+                <line
+                  x1={X_L + cw}
+                  y1={y - h / 2 - 1.5}
+                  x2={X_L + cw}
+                  y2={y + h / 2 + 1.5}
+                  stroke="#FFFFFF"
+                  strokeWidth={1.6}
+                  opacity={0.65}
+                />
+              ) : null}
+            </g>
+          );
+        })()
+      ) : null}
+
+      {/* Built-in plum (right) primer end — keeps its full color and length! */}
+      {primerCap === "right" && x0 <= X_R - 4 ? (
+        (() => {
+          const cw = Math.min(capW, X_R - x0);
+          const px = Math.max(x0, X_R - capW);
+          return (
+            <g>
+              <rect
+                x={px}
+                y={y - h / 2 - 1}
+                width={cw}
+                height={h + 2}
+                rx={2.5}
+                fill={PALETTE.primerRight}
+                stroke="#491B3E"
+                strokeWidth={1}
+                strokeOpacity={0.65}
+              />
+              <rect
+                x={px + 2}
+                y={y - h / 2 + 0.5}
+                width={Math.max(0, cw - 4)}
+                height={Math.max(2, h * 0.28)}
+                rx={1.5}
+                fill="#E3A5D3"
+                opacity={0.4}
+              />
+              <rect
+                x={px + 2}
+                y={y + h * 0.14}
+                width={Math.max(0, cw - 4)}
+                height={Math.max(1.5, h * 0.32)}
+                rx={1.5}
+                fill="#38122E"
+                opacity={0.36}
+              />
+              {x0 < px - 4 ? (
+                <line
+                  x1={px}
+                  y1={y - h / 2 - 1.5}
+                  x2={px}
+                  y2={y + h / 2 + 1.5}
+                  stroke="#FFFFFF"
+                  strokeWidth={1.6}
+                  opacity={0.65}
+                />
+              ) : null}
+            </g>
+          );
+        })()
+      ) : null}
+
+      {/* Crisp flush vertical end caps where a strand terminates at X_L / X_R */}
+      {flushEnds ? (
+        <>
+          {Math.abs(x0 - X_L) < 1.5 ? (
+            <rect x={X_L - 1.5} y={y - h / 2 - 3} width={3.5} height={h + 6} rx={1.2} fill={PALETTE.inkTube} opacity={0.62} />
+          ) : null}
+          {Math.abs(x1 - X_R) < 1.5 ? (
+            <rect x={X_R - 2} y={y - h / 2 - 3} width={3.5} height={h + 6} rx={1.2} fill={PALETTE.inkTube} opacity={0.62} />
+          ) : null}
+        </>
+      ) : null}
+    </g>
+  );
+};
+
+/** Painted vertical rungs (5 px wide default) connecting two parallel DNA ribbons where both overlap. */
+export const DnaRungsSvg: React.FC<{
+  x0: number;
+  x1: number;
+  yTop: number;
+  yBot: number;
+  pitch?: number;
+  width?: number;
+  opacity?: number;
+}> = ({ x0, x1, yTop, yBot, pitch = 24, width = 5, opacity = 0.85 }) => {
+  if (x1 <= x0 + 4 || opacity <= 0.004 || yBot <= yTop + 1) return null;
+  const first = Math.ceil((x0 + 8) / pitch) * pitch;
+  const rungs: React.ReactNode[] = [];
+  for (let x = first; x <= x1 - 8; x += pitch) {
+    const inside = x >= X_L && x <= X_R;
+    const base = inside ? PALETTE.coral : PALETTE.flank;
+    const dark = inside ? PALETTE.coralDark : PALETTE.flankDark;
+    const op = inside ? opacity : opacity * 0.82;
+    rungs.push(
+      <g key={x} opacity={op}>
+        <line
+          x1={x}
+          y1={yTop}
+          x2={x}
+          y2={yBot}
+          stroke={dark}
+          strokeWidth={width}
+          strokeLinecap="butt"
+        />
+        <line
+          x1={x - width * 0.14}
+          y1={yTop}
+          x2={x - width * 0.14}
+          y2={yBot}
+          stroke={base}
+          strokeWidth={Math.max(1.2, width * 0.45)}
+          strokeLinecap="butt"
+          opacity={0.78}
+        />
+      </g>
+    );
+  }
+  return <g>{rungs}</g>;
+};
+
+/** Arrow-shaped DNA primer: 110 px long, 14 px thick, dark-teal pointing -> at X_L, or plum pointing <- at X_R. */
+export const PrimerArrowSvg: React.FC<{
+  side: "left" | "right";
+  x?: number;
+  y: number;
+  length?: number;
+  thickness?: number;
+  opacity?: number;
+  /** Subtle extra highlight outline */
+  highlight?: number;
+}> = ({
+  side,
+  x,
+  y,
+  length = PRIMER_LEN,
+  thickness = PRIMER_THICK,
+  opacity = 1,
+  highlight = 0,
+}) => {
+  if (opacity <= 0.004) return null;
+  const h = thickness / 2;
+  const head = Math.min(28, length * 0.28);
+  const flare = Math.max(6.5, thickness * 0.48);
+  const color = side === "left" ? PALETTE.primerLeft : PALETTE.primerRight;
+  const strokeDark = side === "left" ? "#08363B" : "#441739";
+  const sheen = side === "left" ? "#8FD9E0" : "#E3A5D3";
+  const ax = x ?? (side === "left" ? X_L : X_R);
+
+  const pts =
+    side === "left"
+      ? `${ax},${y - h} ${ax + length - head},${y - h} ${ax + length - head},${y - h - flare} ${ax + length},${y} ${ax + length - head},${y + h + flare} ${ax + length - head},${y + h} ${ax},${y + h}`
+      : `${ax},${y - h} ${ax - length + head},${y - h} ${ax - length + head},${y - h - flare} ${ax - length},${y} ${ax - length + head},${y + h + flare} ${ax - length + head},${y + h} ${ax},${y + h}`;
+
+  const shaftX = side === "left" ? ax + 2 : ax - length + head + 2;
+  const shaftW = Math.max(0, length - head - 4);
+
+  return (
+    <g opacity={opacity}>
+      {highlight > 0.01 ? (
+        <polygon
+          points={pts}
+          fill="none"
+          stroke={PALETTE.rimGlow}
+          strokeWidth={5 + highlight * 3}
+          opacity={highlight * 0.85}
+          strokeLinejoin="round"
+        />
+      ) : null}
+      <polygon
+        points={pts}
+        fill={color}
+        stroke={strokeDark}
+        strokeWidth={1.4}
+        strokeLinejoin="round"
+      />
+      {/* Subtle painted top highlight along shaft */}
+      <rect
+        x={shaftX}
+        y={y - h + 1.5}
+        width={shaftW}
+        height={Math.max(2, thickness * 0.24)}
+        rx={1}
+        fill={sheen}
+        opacity={0.44}
+      />
+    </g>
+  );
+};
+
+/**
+ * Painted Taq DNA polymerase cutout (taq-polymerase.png, 750x590).
+ * Open notch on RIGHT at dir=+1; deepest inner edge at x=0.693*w, y=0.480*h.
+ * Mirror horizontally (dir=-1) for R->L extension.
+ */
+export const TaqEnzyme: React.FC<{
+  /** Active synthesis tip x coordinate seated directly inside the enzyme's open notch */
+  x: number;
+  /** Vertical center of the strand running straight through the notch */
+  y: number;
+  /** +1 moves L->R (notch faces right); -1 moves R->L (mirrored, notch faces left) */
+  dir: 1 | -1;
+  /** Rendered height in px (1.6x larger across all scenes) */
+  height?: number;
+  opacity?: number;
+  /** Optional slight rotation in degrees (e.g. dropping off at border) */
+  rotateDeg?: number;
+}> = ({ x, y, dir, height = 144, opacity = 1, rotateDeg = 0 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.004) return null;
+  const w = height * TAQ.aspect;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: 0,
+        height: 0,
+        opacity,
+        pointerEvents: "none",
+        transform: `rotate(${rotateDeg}deg) scaleX(${dir})`,
+        transformOrigin: "0 0",
+        filter: "drop-shadow(0 4px 8px rgba(28, 42, 50, 0.26))",
+      }}
+    >
+      <Img
+        src={mediaSrc("taq-polymerase.png") ?? ""}
+        style={{
+          position: "absolute",
+          left: -w * TAQ.notchX,
+          top: -height * TAQ.notchY,
+          width: w,
+          height,
+          maxWidth: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+/** Luminous cream-gold rim halo (strictly s07 on the 2 exact-length duplexes). */
+export const RimHaloSvg: React.FC<{
+  y: number;
+  halfGap: number;
+  thickness: number;
+  opacity: number;
+}> = ({ y, halfGap, thickness, opacity }) => {
+  if (opacity <= 0.004) return null;
+  const padX = 10;
+  const padY = 10;
+  const x = X_L - padX;
+  const w = X_R - X_L + padX * 2;
+  const h = halfGap * 2 + thickness + padY * 2;
+  return (
+    <g opacity={opacity}>
+      <rect
+        x={x - 7}
+        y={y - h / 2 - 7}
+        width={w + 14}
+        height={h + 14}
+        rx={h / 2 + 7}
+        fill={PALETTE.rimGlow}
+        opacity={0.44}
+      />
+      <rect
+        x={x}
+        y={y - h / 2}
+        width={w}
+        height={h}
+        rx={h / 2}
+        fill="rgba(255, 242, 194, 0.36)"
+        stroke={PALETTE.rimEdge}
+        strokeWidth={3.6}
+      />
+    </g>
+  );
+};
+
+export interface AnimatedRowProps {
+  template: StrandSpec;
+  product: StrandSpec;
+  /** Row vertical center */
+  y: number;
+  /** Ribbons gap half-height when paired (outer height = 2*halfGap + thickness) */
+  halfGap?: number;
+  /** Ribbon thickness (12 px standard) */
+  thickness?: number;
+  /** Rung stroke width (5 px standard) */
+  rungWidth?: number;
+  /** Rung pitch in px */
+  rungPitch?: number;
+  /** Primer length in px (110 px standard) */
+  primerLen?: number;
+  /** Primer shaft thickness in px (14 px standard) */
+  primerThick?: number;
+  /** 0 = only primer shown, 1 = complete synthesized ribbon extending from primer tip */
+  copyP: number;
+  /** 0..1 primer visibility (stays visible while paired/copying!) */
+  primerOp: number;
+  /** 0 = primer hovering offset, 1 = snapped flush at border */
+  primerSnap?: number;
+  /** Primer start offset dy in px */
+  primerOffsetY?: number;
+  /** 0..1 polymerase visibility */
+  enzOp: number;
+  /** Polymerase drop-off y offset in px */
+  enzDropY?: number;
+  /** Polymerase drop-off rotation in deg */
+  enzRotateDeg?: number;
+  /** Enzyme display height in px */
+  enzHeight?: number;
+  /** 0..1 bright rim halo (s07 Rows 7 & 8) */
+  rimOp?: number;
+  /** Overall row opacity (1 = full, 0.3 = stepped back in s07 peak) */
+  opacity?: number;
+  /** Optional subtle scale pulse around row center */
+  pulse?: number;
+  /** Mark this row's container with data-counted="..." */
+  counted?: string;
+}
+
+/**
+ * Complete DNA template + primer + growing product + Taq enzyme row.
+ * Extension starts right at the TIP of the 110 px primer, and the primer KEEPS its color
+ * as the beginning of the new strand!
+ */
+export const AnimatedDuplexRow: React.FC<AnimatedRowProps> = ({
+  template,
+  product,
+  y,
+  halfGap = 22,
+  thickness = 12,
+  rungWidth = 5,
+  rungPitch = 24,
+  primerLen = PRIMER_LEN,
+  primerThick = PRIMER_THICK,
+  copyP,
+  primerOp,
+  primerSnap = 1,
+  primerOffsetY = 0,
+  enzOp,
+  enzDropY = 0,
+  enzRotateDeg = 0,
+  enzHeight = 144,
+  rimOp = 0,
+  opacity = 1,
+  pulse = 0,
+  counted,
+}) => {
+  const t0 = physStart(template);
+  const t1 = physEnd(template);
+  const p0Final = physStart(product);
+  const p1Final = physEnd(product);
+
+  const isTopTemplate = template.type === "top";
+  const dir: 1 | -1 = isTopTemplate ? -1 : 1;
+  const yTemp = isTopTemplate ? y - halfGap : y + halfGap;
+  const yProd = isTopTemplate ? y + halfGap : y - halfGap;
+
+  // Primer sits at X_L (extending right to X_L + primerLen) or X_R (extending left to X_R - primerLen).
+  // Extension begins directly at the primer's arrow tip!
+  const primerTipX = isTopTemplate ? X_R - primerLen : X_L + primerLen;
+  const pEndX = isTopTemplate ? p0Final : p1Final;
+  const clampedCopy = Math.max(0, Math.min(1, copyP));
+  const curTip = primerTipX + (pEndX - primerTipX) * clampedCopy;
+
+  const curP0 = isTopTemplate ? curTip : X_L;
+  const curP1 = isTopTemplate ? X_R : curTip;
+  const hasExtended = clampedCopy > 0.005;
+
+  // Rungs appear wherever template & product/primer overlap
+  const ov0 = Math.max(t0, hasExtended ? curP0 : isTopTemplate ? X_R - primerLen : X_L);
+  const ov1 = Math.min(t1, hasExtended ? curP1 : isTopTemplate ? X_R : X_L + primerLen);
+  const showRungs = (hasExtended || primerSnap > 0.92) && ov1 > ov0 + 4;
+  const rungsOp = hasExtended ? 0.85 : primerOp * 0.7;
+
+  const primerSide: "left" | "right" = isTopTemplate ? "right" : "left";
+  const primerY = yProd + (1 - primerSnap) * primerOffsetY;
+
+  // Once extension actually starts, the primer arrow transitions seamlessly into the permanent colored end cap
+  const showArrowPrimer = primerOp > 0.004 && !hasExtended;
+
+  const scaleY = 1 + pulse * 0.08;
+  const showFlushEnds = !isTopTemplate ? product.end === X_R : product.start === X_L;
+
+  return (
+    <div
+      data-counted={counted}
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        pointerEvents: "none",
+        transform:
+          pulse > 0.001
+            ? `translate(0, ${y}px) scale(${1 + pulse * 0.01}, ${scaleY}) translate(0, ${-y}px)`
+            : undefined,
+      }}
+    >
+      <svg
+        width={STAGE_W}
+        height={STAGE_H}
+        viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        {rimOp > 0.004 ? (
+          <RimHaloSvg y={y} halfGap={halfGap} thickness={thickness} opacity={rimOp} />
+        ) : null}
+
+        {showRungs ? (
+          <DnaRungsSvg
+            x0={ov0}
+            x1={ov1}
+            yTop={Math.min(yTemp, yProd) + thickness / 2 - 1}
+            yBot={Math.max(yTemp, yProd) - thickness / 2 + 1}
+            pitch={rungPitch}
+            width={rungWidth}
+            opacity={rungsOp}
+          />
+        ) : null}
+
+        {/* Template strand (persists completely, keeping its own colored primer end!) */}
+        <DnaRibbonSvg
+          x0={t0}
+          x1={t1}
+          y={yTemp}
+          thickness={thickness}
+          primerCap={template.bornRound > 0 ? (template.type === "bot" ? "right" : "left") : null}
+          capW={primerLen}
+          flushEnds={template.start === X_L || template.end === X_R}
+        />
+
+        {/* Newly synthesized strand — starts with the full-length colored primer end! */}
+        {hasExtended ? (
+          <DnaRibbonSvg
+            x0={curP0}
+            x1={curP1}
+            y={yProd}
+            thickness={thickness}
+            primerCap={primerSide}
+            capW={primerLen}
+            flushEnds={showFlushEnds && clampedCopy > 0.99}
+          />
+        ) : null}
+
+        {/* Bold arrow primer seated right at the border before extension launches */}
+        {showArrowPrimer ? (
+          <PrimerArrowSvg
+            side={primerSide}
+            x={isTopTemplate ? X_R : X_L}
+            y={primerY}
+            length={primerLen}
+            thickness={primerThick}
+            opacity={primerOp}
+          />
+        ) : null}
+      </svg>
+
+      {/* Painted Taq DNA polymerase — notch sits directly ON the strand at the end of the primer and moves with curTip! */}
+      {enzOp > 0.004 ? (
+        <TaqEnzyme
+          x={curTip}
+          y={yTemp + enzDropY}
+          dir={dir}
+          height={enzHeight}
+          opacity={enzOp}
+          rotateDeg={enzRotateDeg}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** Compact exact-length all-coral duplex showing built-in dark-teal (L) & plum (R) primer caps. */
+export const MiniCoralDuplex: React.FC<{
+  cx: number;
+  cy: number;
+  width?: number;
+  thickness?: number;
+  gap?: number;
+  opacity?: number;
+  scale?: number;
+  /** Separate the two single strands slightly vertically (0..1) */
+  sep?: number;
+  /** Highlight rim softly (optional) */
+  glow?: number;
+  counted?: string;
+}> = ({
+  cx,
+  cy,
+  width = 200,
+  thickness = 9,
+  gap = 18,
+  opacity = 1,
+  scale = 1,
+  sep = 0,
+  glow = 0,
+  counted,
+}) => {
+  if (opacity <= 0.004) return null;
+  const w = width * scale;
+  const th = thickness * scale;
+  const hg = ((gap + sep * 22) / 2) * scale;
+  const capW = Math.min(PRIMER_LEN, Math.max(24, width * 0.24)) * scale;
+  const x0 = -w / 2;
+  const rungs = Math.max(4, Math.floor(width / 22));
+
+  return (
+    <g
+      data-counted={counted}
+      transform={`translate(${cx}, ${cy})`}
+      opacity={opacity}
+    >
+      {glow > 0.01 ? (
+        <rect
+          x={x0 - 8 * scale}
+          y={-hg - th - 6 * scale}
+          width={w + 16 * scale}
+          height={(hg + th + 6 * scale) * 2}
+          rx={(hg + th) * 0.9}
+          fill={PALETTE.rimGlow}
+          opacity={glow * 0.45}
+        />
+      ) : null}
+      {sep < 0.7 ? (
+        <g opacity={1 - sep / 0.7}>
+          {Array.from({ length: rungs }, (_, i) => {
+            const rx = x0 + ((i + 0.5) / rungs) * w;
+            return (
+              <line
+                key={i}
+                x1={rx}
+                y1={-hg + th * 0.35}
+                x2={rx}
+                y2={hg - th * 0.35}
+                stroke={PALETTE.coralDark}
+                strokeWidth={Math.max(2.6, 3.6 * scale)}
+                opacity={0.85}
+              />
+            );
+          })}
+        </g>
+      ) : null}
+      {/* Top strand (coral + right plum primer end) */}
+      <rect x={x0} y={-hg - th / 2} width={w} height={th} rx={th * 0.35} fill={PALETTE.coral} stroke={PALETTE.coralDark} strokeWidth={0.9} strokeOpacity={0.5} />
+      <rect x={x0 + 1} y={-hg - th / 2 + 1} width={Math.max(0, w - 2)} height={Math.max(1.5, th * 0.26)} rx={1} fill="#FFD6CE" opacity={0.48} />
+      <rect x={x0 + w - capW} y={-hg - th / 2 - 0.6} width={capW} height={th + 1.2} rx={th * 0.22} fill={PALETTE.primerRight} />
+      <rect x={x0 + w - capW + 1} y={-hg - th / 2 + 0.6} width={Math.max(0, capW - 2)} height={Math.max(1.5, th * 0.26)} rx={1} fill="#E3A5D3" opacity={0.38} />
+      {/* Bottom strand (coral + left dark-teal primer end) */}
+      <rect x={x0} y={hg - th / 2} width={w} height={th} rx={th * 0.35} fill={PALETTE.coral} stroke={PALETTE.coralDark} strokeWidth={0.9} strokeOpacity={0.5} />
+      <rect x={x0 + 1} y={hg - th / 2 + 1} width={Math.max(0, w - 2)} height={Math.max(1.5, th * 0.26)} rx={1} fill="#FFD6CE" opacity={0.48} />
+      <rect x={x0} y={hg - th / 2 - 0.6} width={capW} height={th + 1.2} rx={th * 0.22} fill={PALETTE.primerLeft} />
+      <rect x={x0 + 1} y={hg - th / 2 + 0.6} width={Math.max(0, capW - 2)} height={Math.max(1.5, th * 0.26)} rx={1} fill="#8FD9E0" opacity={0.4} />
+    </g>
+  );
+};
+
+/**
+ * Truly drawn post-round-1 longer duplex (never long at both ends on both strands!).
+ * Matches PCR structure after Round 1:
+ *  - "orig-plum": long gray-blue original (both flanks) + new strand starting at plum primer (right border), overhanging left
+ *  - "orig-teal": long gray-blue original (both flanks) + new strand starting at teal primer (left border), overhanging right
+ *  - "ov-left-exact": overhang (-, R] with plum cap + exact [L, R] with teal cap
+ *  - "ov-right-exact": overhang [L, +) with teal cap + exact [L, R] with plum cap
+ */
+export const TrueLongDuplex: React.FC<{
+  cx: number;
+  cy: number;
+  totalW?: number;
+  coreW?: number;
+  thickness?: number;
+  gap?: number;
+  opacity?: number;
+  variant?: "orig-plum" | "orig-teal" | "ov-left-exact" | "ov-right-exact";
+}> = ({
+  cx,
+  cy,
+  totalW = 280,
+  coreW = 104,
+  thickness = 7,
+  gap = 12,
+  opacity = 1,
+  variant = "orig-plum",
+}) => {
+  if (opacity <= 0.004) return null;
+  const x0 = -totalW / 2;
+  const x1 = totalW / 2;
+  const cL = -coreW / 2;
+  const cR = coreW / 2;
+  const hg = gap / 2;
+  const capW = Math.max(18, coreW * 0.28);
+
+  // Determine exact left/right bounds and primer caps for top & bottom strands
+  let t0 = x0;
+  let t1 = x1;
+  let tCap: "left" | "right" | null = null;
+  let b0 = x0;
+  let b1 = x1;
+  let bCap: "left" | "right" | null = null;
+
+  if (variant === "orig-plum") {
+    // Original top strand runs both sides; new bottom strand starts at plum primer (cR) and runs past left
+    t0 = x0;
+    t1 = x1;
+    tCap = null;
+    b0 = x0;
+    b1 = cR;
+    bCap = "right";
+  } else if (variant === "orig-teal") {
+    // Original bottom strand runs both sides; new top strand starts at teal primer (cL) and runs past right
+    b0 = x0;
+    b1 = x1;
+    bCap = null;
+    t0 = cL;
+    t1 = x1;
+    tCap = "left";
+  } else if (variant === "ov-left-exact") {
+    // Round-1 overhang (-, R] (plum cap) paired with Round-2 exact [L, R] (teal cap)
+    t0 = x0;
+    t1 = cR;
+    tCap = "right";
+    b0 = cL;
+    b1 = cR;
+    bCap = "left";
+  } else {
+    // Round-1 overhang [L, +) (teal cap) paired with Round-2 exact [L, R] (plum cap)
+    t0 = cL;
+    t1 = cR;
+    tCap = "right";
+    b0 = cL;
+    b1 = x1;
+    bCap = "left";
+  }
+
+  const drawStrand = (sx0: number, sx1: number, y: number, cap: "left" | "right" | null) => {
+    const segs: { a: number; b: number; fill: string; dark: string }[] = [];
+    if (sx0 < cL) segs.push({ a: sx0, b: Math.min(sx1, cL), fill: PALETTE.flank, dark: PALETTE.flankDark });
+    const ca = Math.max(sx0, cL);
+    const cb = Math.min(sx1, cR);
+    if (cb > ca) segs.push({ a: ca, b: cb, fill: PALETTE.coral, dark: PALETTE.coralDark });
+    if (sx1 > cR) segs.push({ a: Math.max(sx0, cR), b: sx1, fill: PALETTE.flank, dark: PALETTE.flankDark });
+    return (
+      <g>
+        {segs.map((s, idx) => (
+          <rect
+            key={idx}
+            x={s.a}
+            y={y - thickness / 2}
+            width={Math.max(0, s.b - s.a)}
+            height={thickness}
+            rx={thickness * 0.35}
+            fill={s.fill}
+            stroke={s.dark}
+            strokeWidth={0.8}
+            strokeOpacity={0.55}
+          />
+        ))}
+        {cap === "left" ? (
+          <rect
+            x={sx0}
+            y={y - thickness / 2 - 0.5}
+            width={Math.min(capW, sx1 - sx0)}
+            height={thickness + 1}
+            rx={2}
+            fill={PALETTE.primerLeft}
+          />
+        ) : null}
+        {cap === "right" ? (
+          <rect
+            x={Math.max(sx0, sx1 - capW)}
+            y={y - thickness / 2 - 0.5}
+            width={Math.min(capW, sx1 - sx0)}
+            height={thickness + 1}
+            rx={2}
+            fill={PALETTE.primerRight}
+          />
+        ) : null}
+      </g>
+    );
+  };
+
+  const ov0 = Math.max(t0, b0);
+  const ov1 = Math.min(t1, b1);
+  const rungPitch = 16;
+  const rungs: number[] = [];
+  for (let rx = ov0 + 8; rx <= ov1 - 8; rx += rungPitch) rungs.push(rx);
+
+  return (
+    <g transform={`translate(${cx}, ${cy})`} opacity={opacity}>
+      {rungs.map((rx, i) => {
+        const inCore = rx >= cL && rx <= cR;
+        return (
+          <line
+            key={i}
+            x1={rx}
+            y1={-hg + thickness * 0.3}
+            x2={rx}
+            y2={hg - thickness * 0.3}
+            stroke={inCore ? PALETTE.coralDark : PALETTE.flankDark}
+            strokeWidth={Math.max(2, thickness * 0.32)}
+            opacity={0.78}
+          />
+        );
+      })}
+      {drawStrand(t0, t1, -hg, tCap)}
+      {drawStrand(b0, b1, hg, bCap)}
+    </g>
+  );
+};
+
+/** Wrong-length unintended DNA molecule drawn in violet like all DNA here (two strands + rungs). */
+export const VioletWrongLengthDuplex: React.FC<{
+  cx: number;
+  cy: number;
+  width?: number;
+  thickness?: number;
+  gap?: number;
+  opacity?: number;
+  scale?: number;
+}> = ({ cx, cy, width = 250, thickness = 8.5, gap = 14, opacity = 1, scale = 1 }) => {
+  if (opacity <= 0.004) return null;
+  const w = width * scale;
+  const th = thickness * scale;
+  const hg = (gap / 2) * scale;
+  const x0 = -w / 2;
+  const rungs = Math.max(4, Math.floor(width / 20));
+
+  return (
+    <g transform={`translate(${cx}, ${cy})`} opacity={opacity}>
+      {Array.from({ length: rungs }, (_, i) => {
+        const rx = x0 + ((i + 0.5) / rungs) * w;
+        return (
+          <line
+            key={i}
+            x1={rx}
+            y1={-hg + th * 0.32}
+            x2={rx}
+            y2={hg - th * 0.32}
+            stroke={PALETTE.violetDark}
+            strokeWidth={Math.max(2.6, 3.6 * scale)}
+            opacity={0.86}
+          />
+        );
+      })}
+      {[-hg, hg].map((ry, idx) => (
+        <g key={idx}>
+          <rect
+            x={x0}
+            y={ry - th / 2}
+            width={w}
+            height={th}
+            rx={th * 0.42}
+            fill={PALETTE.violet}
+            stroke={PALETTE.violetDark}
+            strokeWidth={1.0}
+            strokeOpacity={0.7}
+          />
+          <rect
+            x={x0 + 1.5}
+            y={ry - th / 2 + 1}
+            width={Math.max(0, w - 3)}
+            height={Math.max(1.5, th * 0.28)}
+            rx={1}
+            fill={PALETTE.violetTint}
+            opacity={0.5}
+          />
+        </g>
+      ))}
+    </g>
+  );
+};
+
+/**
+ * Mini exact-length duplex that supports real strand separation (no sideways stretching!):
+ * - sep: 0 = paired duplex, 1 = separated single strands (shifted by sepDist each)
+ * - copyP: 0 = single strand (+ optional primer), 1 = fully synthesized complementary strand
+ *   extending linearly from the primer cap to the opposite end!
+ */
+export const MiniExactStrandOrDuplex: React.FC<{
+  cx: number;
+  cy: number;
+  width?: number;
+  thickness?: number;
+  gap?: number;
+  opacity?: number;
+  scale?: number;
+  /** Which strand is the template: "top" has plum cap right -> new bot grows R->L from L? Wait: matches model.ts! */
+  templateCap: "left" | "right";
+  /** 0..1 primer visibility on the new partner strand */
+  primerOp?: number;
+  /** 0..1 synthesis progress from primer end to opposite border */
+  copyP?: number;
+}> = ({
+  cx,
+  cy,
+  width = 240,
+  thickness = 9,
+  gap = 16,
+  opacity = 1,
+  scale = 1,
+  templateCap,
+  primerOp = 1,
+  copyP = 1,
+}) => {
+  if (opacity <= 0.004) return null;
+  const w = width * scale;
+  const th = thickness * scale;
+  const hg = (gap / 2) * scale;
+  const capW = Math.min(PRIMER_LEN, Math.max(22, width * 0.22)) * scale;
+  const x0 = -w / 2;
+  const x1 = w / 2;
+
+  // In model.ts: templateCap="left" (teal cap at left) -> partner starts at RIGHT with plum cap, grows R->L!
+  // templateCap="right" (plum cap at right) -> partner starts at LEFT with teal cap, grows L->R!
+  const yTemp = templateCap === "left" ? -hg : hg;
+  const yProd = templateCap === "left" ? hg : -hg;
+  const prodCap: "left" | "right" = templateCap === "left" ? "right" : "left";
+
+  const cP = Math.max(0, Math.min(1, copyP));
+  const curLen = cP <= 0.005 ? (primerOp > 0.01 ? capW : 0) : capW + (w - capW) * cP;
+  const p0 = prodCap === "left" ? x0 : x1 - curLen;
+  const p1 = prodCap === "left" ? x0 + curLen : x1;
+  const showProd = curLen > 0.5;
+
+  const rungStep = Math.max(14, 22 * scale);
+  const rungs: number[] = [];
+  if (showProd) {
+    for (let rx = p0 + rungStep * 0.45; rx <= p1 - rungStep * 0.45; rx += rungStep) {
+      rungs.push(rx);
+    }
+  }
+
+  const drawCap = (side: "left" | "right", y: number) => (
+    <>
+      <rect
+        x={side === "left" ? x0 : x1 - capW}
+        y={y - th / 2 - 0.5}
+        width={capW}
+        height={th + 1}
+        rx={th * 0.24}
+        fill={side === "left" ? PALETTE.primerLeft : PALETTE.primerRight}
+      />
+      <rect
+        x={(side === "left" ? x0 : x1 - capW) + 1}
+        y={y - th / 2 + 0.6}
+        width={Math.max(0, capW - 2)}
+        height={Math.max(1.5, th * 0.26)}
+        rx={1}
+        fill={side === "left" ? "#8FD9E0" : "#E3A5D3"}
+        opacity={0.4}
+      />
+    </>
+  );
+
+  return (
+    <g transform={`translate(${cx}, ${cy})`} opacity={opacity}>
+      {/* Rungs strictly where new strand/primer overlaps template */}
+      {showProd
+        ? rungs.map((rx, i) => (
+            <line
+              key={i}
+              x1={rx}
+              y1={-hg + th * 0.32}
+              x2={rx}
+              y2={hg - th * 0.32}
+              stroke={PALETTE.coralDark}
+              strokeWidth={Math.max(2.4, 3.4 * scale)}
+              opacity={0.82}
+            />
+          ))
+        : null}
+
+      {/* Template strand */}
+      <rect x={x0} y={yTemp - th / 2} width={w} height={th} rx={th * 0.35} fill={PALETTE.coral} stroke={PALETTE.coralDark} strokeWidth={0.9} strokeOpacity={0.5} />
+      <rect x={x0 + 1} y={yTemp - th / 2 + 1} width={Math.max(0, w - 2)} height={Math.max(1.5, th * 0.26)} rx={1} fill="#FFD6CE" opacity={0.48} />
+      {drawCap(templateCap, yTemp)}
+
+      {/* New synthesized partner strand (or primer alone before copyP > 0) */}
+      {showProd ? (
+        <g opacity={cP <= 0.005 ? primerOp : 1}>
+          <rect x={p0} y={yProd - th / 2} width={Math.max(0, p1 - p0)} height={th} rx={th * 0.35} fill={PALETTE.coral} stroke={PALETTE.coralDark} strokeWidth={0.9} strokeOpacity={0.5} />
+          <rect x={p0 + 1} y={yProd - th / 2 + 1} width={Math.max(0, p1 - p0 - 2)} height={Math.max(1.5, th * 0.26)} rx={1} fill="#FFD6CE" opacity={0.48} />
+          {drawCap(prodCap, yProd)}
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+/** Compact off-target or long pale-tailed duplex (kept for backwards compatibility if needed). */
+export const LongPaleDuplex: React.FC<{
+  cx: number;
+  cy: number;
+  totalW?: number;
+  coreW?: number;
+  thickness?: number;
+  gap?: number;
+  opacity?: number;
+  overrideColor?: string;
+}> = ({ cx, cy, totalW = 360, coreW = 140, thickness = 8, gap = 14, opacity = 0.85, overrideColor }) => {
+  if (opacity <= 0.004) return null;
+  const x0 = -totalW / 2;
+  const hg = gap / 2;
+  const coreX = -coreW / 2;
+  const rungs = Math.floor(totalW / 22);
+  const fCol = overrideColor ?? PALETTE.flank;
+  const cCol = overrideColor ?? PALETTE.coral;
+
+  return (
+    <g transform={`translate(${cx}, ${cy})`} opacity={opacity}>
+      {Array.from({ length: rungs }, (_, i) => {
+        const rx = x0 + ((i + 0.5) / rungs) * totalW;
+        const inCore = !overrideColor && rx >= coreX && rx <= coreX + coreW;
+        return (
+          <line
+            key={i}
+            x1={rx}
+            y1={-hg + thickness * 0.3}
+            x2={rx}
+            y2={hg - thickness * 0.3}
+            stroke={inCore ? PALETTE.coralDark : PALETTE.flankDark}
+            strokeWidth={2.4}
+            opacity={0.62}
+          />
+        );
+      })}
+      {[-hg, hg].map((ry, idx) => (
+        <g key={idx}>
+          <rect x={x0} y={ry - thickness / 2} width={totalW} height={thickness} rx={thickness / 2} fill={fCol} />
+          {!overrideColor && coreW > 0 ? (
+            <rect x={coreX} y={ry - thickness / 2} width={coreW} height={thickness} rx={thickness / 3} fill={cCol} />
+          ) : null}
+        </g>
+      ))}
+    </g>
+  );
+};
+
+/** Clean label placed strictly on quiet paint outside camera transforms. */
+export const StageLabel: React.FC<{
+  x: number;
+  y: number;
+  opacity: number;
+  color?: string;
+  fontSize?: number;
+  weight?: number;
+  align?: "left" | "center" | "right";
+  fixedReason?: string;
+  children: React.ReactNode;
+}> = ({
+  x,
+  y,
+  opacity,
+  color = PALETTE.inkTube,
+  fontSize = 46,
+  weight = 600,
+  align = "left",
+  fixedReason,
+  children,
+}) => {
+  if (opacity <= 0.004) return null;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0";
+  return (
+    <div
+      data-fixed-number={fixedReason}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translateX(${translateX})`,
+        fontFamily: LABEL_FONT,
+        fontSize,
+        fontWeight: weight,
+        lineHeight: 1.12,
+        letterSpacing: "-0.01em",
+        color,
+        opacity,
+        whiteSpace: "nowrap",
+        pointerEvents: "none",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+/** Thin crisp leader line + dot from a quiet label edge to its target object. */
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color?: string;
+  opacity: number;
+}> = ({ x1, y1, x2, y2, color = PALETTE.inkTube, opacity }) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <svg
+      width={STAGE_W}
+      height={STAGE_H}
+      viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={color}
+        strokeWidth={2.8}
+        strokeLinecap="round"
+      />
+      <circle cx={x2} cy={y2} r={6.5} fill={color} />
+      <circle cx={x2} cy={y2} r={2.5} fill="#FFFFFF" opacity={0.85} />
+    </svg>
+  );
+};
+
+/** Helper to pick the single dominant PCR step word ("Heat" / "Cool" / "Copy") and its smooth opacity. */
+export function activeStepWord(
+  heat: number,
+  cool: number,
+  copy: number,
+  allow: { heat?: boolean; cool?: boolean; copy?: boolean } = { heat: true, cool: true, copy: true }
+): { word: "Heat" | "Cool" | "Copy" | null; opacity: number; color: string } {
+  const h = allow.heat === false ? 0 : heat;
+  const c = allow.cool === false ? 0 : cool;
+  const p = allow.copy === false ? 0 : copy;
+  const best = Math.max(h, c, p);
+  if (best < 0.14) return { word: null, opacity: 0, color: PALETTE.inkTube };
+  const op = Math.min(1, (best - 0.14) / 0.24);
+  if (h >= c && h >= p) return { word: "Heat", opacity: op, color: "#963608" };
+  if (c >= p) return { word: "Cool", opacity: op, color: "#134B88" };
+  return { word: "Copy", opacity: op, color: "#0D5A45" };
+}
+
+/**
+ * Shared single-line 46 px top-left header for s03, s04, s05, s06_hold, s07:
+ * "Round N", optional "Total copies: N", and the active step word ("Heat" / "Cool" / "Copy")
+ * standing cleanly right of the round counter while its color fills the tube.
+ * Optional "Exact-length double-stranded copies: N" stands UNDER the picture at 42 px when spoken.
+ */
+export const RoundHeader: React.FC<{
+  roundNum: 1 | 2 | 3;
+  roundOp?: number;
+  showTotalCounter?: boolean;
+  totalCounterOp?: number;
+  totalCopies?: number;
+  showExactBottom?: boolean;
+  exactBottomOp?: number;
+  exactCopies?: number;
+  stepWord?: "Heat" | "Cool" | "Copy" | null;
+  stepOp?: number;
+  stepColor?: string;
+}> = ({
+  roundNum,
+  roundOp = 1,
+  showTotalCounter = false,
+  totalCounterOp = 1,
+  totalCopies = 0,
+  showExactBottom = false,
+  exactBottomOp = 0,
+  exactCopies = 0,
+  stepWord = null,
+  stepOp = 0,
+  stepColor = PALETTE.inkTube,
+}) => {
+  const stepX = showTotalCounter ? 790 : 368;
+  return (
+    <>
+      {roundOp > 0.004 ? (
+        <div
+          data-fixed-number="round index label"
+          style={{
+            position: "absolute",
+            left: 124,
+            top: 56,
+            fontFamily: LABEL_FONT,
+            fontSize: 46,
+            fontWeight: 700,
+            lineHeight: 1.1,
+            color: PALETTE.inkTube,
+            opacity: roundOp,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {`Round ${roundNum}`}
+        </div>
+      ) : null}
+
+      {showTotalCounter && totalCounterOp > 0.004 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 368,
+            top: 56,
+            fontFamily: LABEL_FONT,
+            fontSize: 46,
+            fontWeight: 600,
+            lineHeight: 1.1,
+            color: PALETTE.inkTube,
+            opacity: totalCounterOp,
+            whiteSpace: "nowrap",
+            display: "flex",
+            alignItems: "baseline",
+            gap: 12,
+          }}
+        >
+          <span>Total copies:</span>
+          <span
+            data-counter="total-copies"
+            style={{
+              fontWeight: 800,
+              fontVariantNumeric: "tabular-nums",
+              color: PALETTE.inkTube,
+            }}
+          >
+            {totalCopies}
+          </span>
+        </div>
+      ) : null}
+
+      {stepWord && stepOp > 0.004 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: stepX,
+            top: 56,
+            fontFamily: LABEL_FONT,
+            fontSize: 46,
+            fontWeight: 700,
+            lineHeight: 1.1,
+            color: stepColor,
+            opacity: stepOp,
+            whiteSpace: "nowrap",
+            pointerEvents: "none",
+          }}
+        >
+          {stepWord}
+        </div>
+      ) : null}
+
+      {showExactBottom && exactBottomOp > 0.004 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 960,
+            top: 944,
+            transform: "translateX(-50%)",
+            fontFamily: LABEL_FONT,
+            fontSize: 42,
+            fontWeight: 600,
+            lineHeight: 1.1,
+            color: PALETTE.inkTube,
+            opacity: exactBottomOp,
+            whiteSpace: "nowrap",
+            display: "flex",
+            alignItems: "baseline",
+            gap: 12,
+          }}
+        >
+          <span>Exact-length double-stranded copies:</span>
+          <span
+            data-counter="exact-copies"
+            style={{
+              fontWeight: 800,
+              fontVariantNumeric: "tabular-nums",
+              color: exactCopies > 0 ? PALETTE.coralDark : PALETTE.inkTube,
+            }}
+          >
+            {exactCopies}
+          </span>
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// ===== model.ts =====
+// Deterministic PCR model, palette, and layout constants for pf-ap-biotechnology-1.
+// Strictly follows STAGING.md and Director's note on taq-polymerase.png.
+
+export const STAGE_W = 1920;
+export const STAGE_H = 1080;
+
+// Target borders (1000 px target span centered on x = 960).
+export const X_L = 460;
+export const X_R = 1460;
+export const TARGET_W = X_R - X_L;
+
+// Primer geometry (bold and unmistakable on phones).
+export const PRIMER_LEN = 110;
+export const PRIMER_THICK = 14;
+
+// Full-length original strands run past both frame edges.
+export const LONG_L = -60;
+export const LONG_R = 1980;
+
+// Binding color rule (one color, one meaning, whole film).
+export const PALETTE = {
+  coral: "#E05A47",
+  coralDark: "#B53E2E",
+  coralSoft: "#E97D6E",
+  flank: "#7D94A8",
+  flankDark: "#5B7286",
+  primerLeft: "#0F5E66", // dark-teal, points right (->)
+  primerRight: "#742E62", // plum, points left (<-)
+  rimGlow: "#FFF2C2",
+  rimEdge: "#FFE07D",
+  ochre: "#C7A048", // unused legacy constant
+  smoky: "#5E6066", // unused legacy constant
+  violet: "#6E52CC", // wrong-length unintended DNA molecules (s09)
+  violetDark: "#46308F",
+  violetTint: "#D3C8FA",
+  probe: "#F4EFE2", // ivory-cream sequence-check probe (s09 only)
+  inkTube: "#1C2A32",
+  inkTubeMuted: "#3B4F5C",
+  inkGel: "#F2F0EA",
+  ruler: "rgba(36, 56, 68, 0.38)",
+  chipBg: "rgba(255, 255, 255, 0.62)",
+  chipBorder: "rgba(28, 42, 50, 0.24)",
+  coolWashTop: "rgba(44, 128, 206, 0.34)",
+  coolWashBot: "rgba(44, 128, 206, 0.04)",
+  greenWash: "rgba(58, 166, 120, 0.22)",
+} as const;
+
+// Measured directly from input/pf-ap-biotechnology-1/media/taq-polymerase.png (750 x 590 RGBA).
+// The enzyme body is orange-amber with its open notch on the RIGHT at scaleX(1).
+// Deepest notch point: x = 520/750 = 0.693, vertical notch center: y = 283/590 = 0.480.
+export const TAQ = {
+  natW: 750,
+  natH: 590,
+  aspect: 750 / 590,
+  notchX: 0.693,
+  notchY: 0.48,
+} as const;
+
+// Measured directly from input/pf-ap-biotechnology-1/media/gel-lane-bg.jpg (1920 x 1080).
+// well1: x=[589..794] center=691.5 w=205, well2: x=[1124..1329] center=1226.5 w=205, y=[126..185].
+export const GEL = {
+  lane1X: 692,
+  lane2X: 1227,
+  wellBottomY: 185,
+  bandW: 200,
+  targetBandY: 465,
+} as const;
+
+// Vertical row layouts (px).
+// Double-strand heights: 56px (1 or 2 duplexes), 40px (4 duplexes), 30px (8 duplexes).
+export const ROW_Y_1 = 540;
+export const ROW_Y_2 = [395, 685] as const;
+export const ROW_Y_4 = [260, 445, 630, 815] as const;
+export const ROW_Y_8 = [176, 268, 360, 452, 544, 636, 728, 820] as const;
+
+// Exact strand representation (null = extends past frame edge).
+export interface StrandSpec {
+  id: string;
+  /** Left physical x coordinate (null = -Infinity / LONG_L) */
+  start: number | null;
+  /** Right physical x coordinate (null = +Infinity / LONG_R) */
+  end: number | null;
+  /** Template type: "top" = 5'->3' L->R (plum primer <- at X_R); "bot" = 3'->5' R->L (dark-teal primer -> at X_L) */
+  type: "top" | "bot";
+  /** Origin round */
+  bornRound: 0 | 1 | 2 | 3;
+}
+
+export interface DuplexSpec {
+  id: string;
+  /** Always the strand that serves as template in this round */
+  template: StrandSpec;
+  /** Newly synthesized complementary strand */
+  product: StrandSpec;
+}
+
+export function isExactStrand(s: StrandSpec): boolean {
+  return s.start === X_L && s.end === X_R;
+}
+
+export function isExactDuplex(d: DuplexSpec): boolean {
+  return isExactStrand(d.template) && isExactStrand(d.product);
+}
+
+/**
+ * Synthesize one complementary strand from a single template strand following
+ * strict PCR primer/polarity rules (zero 5'/3' text shown on screen).
+ */
+export function copyStrand(template: StrandSpec, round: 1 | 2 | 3): DuplexSpec {
+  if (template.type === "top") {
+    // Plum primer (<-) lands at X_R, polymerase moves R->L, stops at template.start (or runs off to -Inf).
+    const product: StrandSpec = {
+      id: `${template.id}-r${round}`,
+      start: template.start,
+      end: X_R,
+      type: "bot",
+      bornRound: round,
+    };
+    return { id: `dup-${product.id}`, template, product };
+  }
+  // Dark-teal primer (->) lands at X_L, polymerase moves L->R, stops at template.end (or runs off to +Inf).
+  const product: StrandSpec = {
+    id: `${template.id}-r${round}`,
+    start: X_L,
+    end: template.end,
+    type: "top",
+    bornRound: round,
+  };
+  return { id: `dup-${product.id}`, template, product };
+}
+
+// Compute rounds 0 -> 1 -> 2 -> 3 deterministically from the starting duplex.
+const ORIG_TOP: StrandSpec = { id: "oT", start: null, end: null, type: "top", bornRound: 0 };
+const ORIG_BOT: StrandSpec = { id: "oB", start: null, end: null, type: "bot", bornRound: 0 };
+
+export const ROUND_1_DUPLEXES: DuplexSpec[] = [
+  copyStrand(ORIG_TOP, 1), // row 0 (y=400): orig top (-Inf,+Inf) + r1 overhang (-Inf,R]
+  copyStrand(ORIG_BOT, 1), // row 1 (y=680): orig bot (-Inf,+Inf) + r1 overhang [L,+Inf)
+];
+
+// Order matches STAGING.md:
+// Row A: orig top; Row B: orig bot; Row C: r1 overhang (-Inf,R]; Row D: r1 overhang [L,+Inf)
+export const ROUND_2_DUPLEXES: DuplexSpec[] = [
+  copyStrand(ROUND_1_DUPLEXES[0].template, 2),
+  copyStrand(ROUND_1_DUPLEXES[1].template, 2),
+  copyStrand(ROUND_1_DUPLEXES[0].product, 2),
+  copyStrand(ROUND_1_DUPLEXES[1].product, 2),
+];
+
+// Order matches STAGING.md 8-row column (rows 1..8 = indices 0..7):
+// 0: orig top (-Inf,+Inf) -> plum at X_R
+// 1: orig bot (-Inf,+Inf) -> teal at X_L
+// 2: overhang (-Inf,R] bot -> teal at X_L
+// 3: overhang [L,+Inf) top -> plum at X_R
+// 4: overhang (-Inf,R] bot -> teal at X_L
+// 5: overhang [L,+Inf) top -> plum at X_R
+// 6: exact [L,R] top -> plum at X_R  (EXACT DS #1!)
+// 7: exact [L,R] bot -> teal at X_L  (EXACT DS #2!)
+export const ROUND_3_DUPLEXES: DuplexSpec[] = [
+  copyStrand(ROUND_2_DUPLEXES[0].template, 3),
+  copyStrand(ROUND_2_DUPLEXES[1].template, 3),
+  copyStrand(ROUND_2_DUPLEXES[0].product, 3),
+  copyStrand(ROUND_2_DUPLEXES[1].product, 3),
+  copyStrand(ROUND_2_DUPLEXES[2].template, 3),
+  copyStrand(ROUND_2_DUPLEXES[3].template, 3),
+  copyStrand(ROUND_2_DUPLEXES[2].product, 3),
+  copyStrand(ROUND_2_DUPLEXES[3].product, 3),
+];
+
+export const HERO_DOUBLING_COUNTS = [1, 2, 4, 8, 16] as const;
+
+// Verify exact PCR lineage math at module load time (throws on mismatch).
+export function assertPcrMath(): void {
+  const r1ExactDs = ROUND_1_DUPLEXES.filter(isExactDuplex).length;
+  const r1ExactSs = ROUND_1_DUPLEXES.flatMap((d) => [d.template, d.product]).filter(isExactStrand).length;
+  if (ROUND_1_DUPLEXES.length !== 2 || r1ExactDs !== 0 || r1ExactSs !== 0) {
+    throw new Error(`PCR math mismatch in Round 1: len=${ROUND_1_DUPLEXES.length}, exactDs=${r1ExactDs}, exactSs=${r1ExactSs}`);
+  }
+
+  const r2ExactDs = ROUND_2_DUPLEXES.filter(isExactDuplex).length;
+  const r2ExactSs = ROUND_2_DUPLEXES.flatMap((d) => [d.template, d.product]).filter(isExactStrand).length;
+  if (ROUND_2_DUPLEXES.length !== 4 || r2ExactDs !== 0 || r2ExactSs !== 2) {
+    throw new Error(`PCR math mismatch in Round 2: len=${ROUND_2_DUPLEXES.length}, exactDs=${r2ExactDs}, exactSs=${r2ExactSs}`);
+  }
+
+  const r3ExactDs = ROUND_3_DUPLEXES.filter(isExactDuplex).length;
+  const r3Long = ROUND_3_DUPLEXES.filter((d) => !isExactDuplex(d)).length;
+  if (ROUND_3_DUPLEXES.length !== 8 || r3ExactDs !== 2 || r3Long !== 6) {
+    throw new Error(`PCR math mismatch in Round 3: len=${ROUND_3_DUPLEXES.length}, exactDs=${r3ExactDs}, long=${r3Long}`);
+  }
+
+  // Verify hero indices 6 & 7 are the exact double-stranded molecules.
+  if (!isExactDuplex(ROUND_3_DUPLEXES[6]) || !isExactDuplex(ROUND_3_DUPLEXES[7])) {
+    throw new Error("Round 3 rows 7 and 8 must be the two all-coral exact-length duplexes");
+  }
+
+  // Verify doubling progression.
+  for (let i = 0; i < HERO_DOUBLING_COUNTS.length; i++) {
+    if (HERO_DOUBLING_COUNTS[i] !== Math.pow(2, i)) {
+      throw new Error(`Hero doubling count mismatch at index ${i}`);
+    }
+  }
+}
+
+assertPcrMath();
+
+/** Deterministic pseudo-random helper in [0, 1). No Math.random anywhere. */
+export function seeded01(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+/** Smooth bell pulse rising from 0 -> peak -> 0 over [start, end]. */
+export function smoothPulse(frame: number, start: number, peakStart: number, peakEnd: number, end: number): number {
+  if (frame <= start || frame >= end) return 0;
+  if (frame < peakStart) {
+    const t = (frame - start) / Math.max(1, peakStart - start);
+    return t * t * (3 - 2 * t);
+  }
+  if (frame <= peakEnd) return 1;
+  const t = 1 - (frame - peakEnd) / Math.max(1, end - peakEnd);
+  return t * t * (3 - 2 * t);
+}
+
+export function physStart(s: StrandSpec): number {
+  return s.start === null ? LONG_L : s.start;
+}
+
+export function physEnd(s: StrandSpec): number {
+  return s.end === null ? LONG_R : s.end;
+}
+
+/** Helper to verify primer orientation rule on every row. */
+export function primerSideForTemplate(template: StrandSpec): {
+  anchorX: number;
+  dir: 1 | -1;
+  color: string;
+} {
+  if (template.type === "top") {
+    return { anchorX: X_R, dir: -1, color: PALETTE.primerRight };
+  }
+  return { anchorX: X_L, dir: 1, color: PALETTE.primerLeft };
+}
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  Img,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  AnimatedDuplexRow,
+  DnaRibbonSvg,
+  DnaRungsSvg,
+  LeaderLine,
+  MiniCoralDuplex,
+  MiniExactStrandOrDuplex,
+  PrimerArrowSvg,
+  RoundHeader,
+  RulerLines,
+  StageLabel,
+  TaqEnzyme,
+  TrueLongDuplex,
+  TubeBackdrop,
+  VioletWrongLengthDuplex,
+  activeStepWord,
+} from "./dnaArt";
+import {
+  GEL,
+  LONG_L,
+  LONG_R,
+  PALETTE,
+  PRIMER_LEN,
+  PRIMER_THICK,
+  ROUND_1_DUPLEXES,
+  ROUND_2_DUPLEXES,
+  ROUND_3_DUPLEXES,
+  ROW_Y_1,
+  ROW_Y_2,
+  ROW_Y_4,
+  ROW_Y_8,
+  STAGE_H,
+  STAGE_W,
+  X_L,
+  X_R,
+  physEnd,
+  physStart,
+  smoothPulse,
+} from "./model";
+
+const LABEL_FONT =
+  "'Avenir Next', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+
+// ---------------------------------------------------------------------------
+// Deterministic non-overlapping layouts for s08 / s08b / s09 / s10
+// Zero overlap, zero frame clipping, generous gaps on every row & column!
+// ---------------------------------------------------------------------------
+
+const COLS_4 = [280, 733, 1187, 1640] as const;
+
+const s08LongCol = [225, 345, 465, 585, 705, 825].map((y, i) => ({
+  x: 234,
+  y,
+  variant: (
+    [
+      "orig-plum",
+      "orig-teal",
+      "ov-left-exact",
+      "ov-right-exact",
+      "ov-left-exact",
+      "ov-right-exact",
+    ] as const
+  )[i],
+}));
+
+// Exact-copy 16-slot layout (2 columns x 8 rows) filling the frame right of the far-left long column.
+const S08_COL2 = [765, 1465] as const;
+const S08_ROW8 = [190, 280, 370, 460, 550, 640, 730, 820] as const;
+const S08_SLOTS_16: { x: number; y: number }[] = S08_ROW8.flatMap((y) => [
+  { x: S08_COL2[0], y },
+  { x: S08_COL2[1], y },
+]);
+
+// Exact-copy 32-slot layout (4 columns x 8 rows) filling the frame right of the far-left long column (s08b).
+const S08B_COL4 = [590, 945, 1300, 1655] as const;
+const S08B_SLOTS_32: { x: number; y: number }[] = S08_ROW8.flatMap((y) =>
+  S08B_COL4.map((x) => ({ x, y }))
+);
+
+const SLOTS_32_ROWS = [202, 294, 386, 478, 570, 662, 754, 846] as const;
+const SLOTS_32: { x: number; y: number }[] = SLOTS_32_ROWS.flatMap((y) =>
+  COLS_4.map((x) => ({ x, y }))
+);
+
+// ---------------------------------------------------------------------------
+// s01 — Opening hunt: camera zooms onto ONE painted double-strand lobe
+// traced pixel-exact onto genome-tangle-bg.jpg (x=766..926, y=332..446).
+// ZERO long flat bars, ZERO text, ZERO title.
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const fStretch = at("one short stretch of DNA");
+  const fTiny = at("tiny part");
+  const fQuestion = at("How do you get enough");
+
+  // Smooth zoom 1.0 -> 2.15 while panning camera target cleanly onto the painted coral lobe (842, 392)
+  const camP = easeInOutCubic(progress(frame, 0, durationInFrames));
+  const camScale = lerp(1.0, 2.15, camP);
+  const panP = easeInOutCubic(progress(frame, Math.max(0, fStretch - 12), Math.max(100, durationInFrames - fStretch)));
+
+  const rawCx = lerp(960, 842, panP);
+  const rawCy = lerp(540, 392, panP);
+  const halfVisW = STAGE_W / (2 * camScale);
+  const halfVisH = STAGE_H / (2 * camScale);
+  const cx = clamp(rawCx, halfVisW, STAGE_W - halfVisW);
+  const cy = clamp(rawCy, halfVisH, STAGE_H - halfVisH);
+  const tx = STAGE_W / 2 - cx * camScale;
+  const ty = STAGE_H / 2 - cy * camScale;
+
+  // Coral highlight paints cleanly onto the traced helix lobe on "one short stretch of DNA"
+  const coralDraw = easeOutCubic(progress(frame, fStretch - 6, 42));
+  const vignette = lerp(0.1, 0.58, easeInOutCubic(progress(frame, fTiny - 12, Math.max(40, fQuestion - fTiny + 48))));
+  const qGlow = easeInOutCubic(progress(frame, fQuestion - 6, 36));
+
+  // Pixel-verified Bézier curves along the foreground upper-left painted double-helix lobe
+  const topPath = "M 766 440 C 780 348, 838 316, 926 344";
+  const botPath = "M 766 442 C 824 456, 878 434, 908 355";
+  const rungs: [[number, number], [number, number]][] = [
+    [[780, 410], [796, 443]],
+    [[796, 383], [824, 438]],
+    [[820, 355], [854, 426]],
+    [[846, 337], [879, 405]],
+    [[876, 336], [897, 376]],
+  ];
+
+  // Focus point in screen space for vignette centering
+  const focusScreenX = (842 * camScale + tx) / STAGE_W * 100;
+  const focusScreenY = (392 * camScale + ty) / STAGE_H * 100;
+
+  return (
+    <SceneFrame background="#1F2B34">
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: STAGE_W,
+          height: STAGE_H,
+          transform: `translate(${tx}px, ${ty}px) scale(${camScale})`,
+          transformOrigin: "0 0",
+        }}
+      >
+        <Img
+          src={mediaSrc("genome-tangle-bg.jpg") ?? ""}
+          style={{
+            position: "absolute",
+            width: STAGE_W,
+            height: STAGE_H,
+            objectFit: "cover",
+          }}
+        />
+
+        {/* Painted coral double-strand target lying directly along the painted helix lobe */}
+        {coralDraw > 0.005 ? (
+          <svg
+            width={STAGE_W}
+            height={STAGE_H}
+            viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+            style={{ position: "absolute", inset: 0, opacity: coralDraw }}
+          >
+            {/* Soft warm separation glow right along the curved painted segment */}
+            <path
+              d={topPath}
+              fill="none"
+              stroke={PALETTE.coral}
+              strokeWidth={24 + qGlow * 6}
+              strokeLinecap="round"
+              opacity={0.2 + qGlow * 0.14}
+            />
+            <path
+              d={botPath}
+              fill="none"
+              stroke={PALETTE.coral}
+              strokeWidth={24 + qGlow * 6}
+              strokeLinecap="round"
+              opacity={0.2 + qGlow * 0.14}
+            />
+
+            {/* Five painted rungs matching the underlying helix rungs */}
+            {rungs.map(([a, b], i) => (
+              <g key={i}>
+                <line
+                  x1={a[0]}
+                  y1={a[1]}
+                  x2={b[0]}
+                  y2={b[1]}
+                  stroke={PALETTE.coralDark}
+                  strokeWidth={7.5}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={a[0] - 0.6}
+                  y1={a[1] - 0.4}
+                  x2={b[0] - 0.6}
+                  y2={b[1] - 0.4}
+                  stroke="#F59B8D"
+                  strokeWidth={3.4}
+                  strokeLinecap="round"
+                  opacity={0.85}
+                />
+              </g>
+            ))}
+
+            {/* Two curved painted coral backbones with soft shaded depth + top sheen */}
+            {[botPath, topPath].map((d, idx) => (
+              <g key={idx}>
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={PALETTE.coralDark}
+                  strokeWidth={13}
+                  strokeLinecap="round"
+                  opacity={0.9}
+                />
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={PALETTE.coral}
+                  strokeWidth={10}
+                  strokeLinecap="round"
+                />
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="#FFD6CE"
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                  opacity={0.55 + qGlow * 0.18}
+                />
+              </g>
+            ))}
+          </svg>
+        ) : null}
+      </div>
+
+      {/* Vignette focused around the painted coral target segment so surrounding slate recedes */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          pointerEvents: "none",
+          background: `radial-gradient(ellipse 30% 28% at ${focusScreenX}% ${focusScreenY}%, rgba(16, 26, 34, 0.0) 0%, rgba(16, 26, 34, ${vignette * 0.68}) 62%, rgba(12, 20, 28, ${vignette}) 100%)`,
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — Shared STEMhop title card ONLY
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Primers mark both borders (middle 1000 px: 460..1460) inside scaled tube
+// DNA height = 56 px (halfGap=22, thickness=12), rungs 5 px, primers 110x14 px.
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const fCopy = at("copy that stretch");
+  const fPcr = at("or PCR");
+  const fTube = at("tube with just");
+  const fMolecule = at("DNA molecule");
+  const fPrimers = at("Two short pieces of DNA");
+  const fCalled = at("called primers");
+  const fPair = at("can pair");
+  const fEach = at("one on each");
+  const fMark = at("mark the two ends");
+  const fInward = at("point inward");
+
+  // First second already moves! Molecule unfolds past both edges (LONG_L..LONG_R)
+  const openP = easeOutCubic(progress(frame, 0, Math.max(24, fCopy + 48)));
+  const spanGrow = easeInOutCubic(progress(frame, fCopy + 40, Math.max(160, fMolecule - fCopy)));
+  const halfLen = lerp(340, 1020, Math.max(openP * 0.25, spanGrow));
+  const x0 = Math.max(LONG_L, 960 - halfLen);
+  const x1 = Math.min(LONG_R, 960 + halfLen);
+
+  // Double-strand opens cleanly to full 56 px outer height (halfGap=22, thickness=12)
+  const dsOpen = easeInOutCubic(progress(frame, fTube + 48, 48));
+  const strandHalfGap = lerp(18, 22, dsOpen);
+  const strandThickness = 12;
+
+  // Brief clear visual echo ribbons on "copy that stretch, over and over"
+  const ghost1P = smoothPulse(frame, fCopy, fCopy + 16, fCopy + 36, fCopy + 62);
+  const ghost1Y = easeOutCubic(progress(frame, fCopy, 44)) * 116;
+  const ghost2P = smoothPulse(frame, fCopy + 16, fCopy + 32, fCopy + 50, fCopy + 76);
+  const ghost2Y = easeOutCubic(progress(frame, fCopy + 16, 44)) * 224;
+
+  // Sinking cool watercolor wash while primers anneal
+  const coolStart = fCopy + 52;
+  const coolEnd = fEach + 48;
+  const coolFront = progress(frame, coolStart, Math.max(220, coolEnd - coolStart));
+  const coolEdgeY = lerp(-8, 118, coolFront);
+  const coolAlpha = lerp(0.0, 0.34, easeOutCubic(progress(frame, coolStart, 18)));
+
+  // Soft translucent coral target column between X_L=460 and X_R=1460
+  const leftZoneP = easeOutCubic(progress(frame, fPair - 4, 38));
+  const rightZoneP = easeOutCubic(progress(frame, fEach - 4, 38));
+  const targetExpandP = easeInOutCubic(progress(frame, fMark - 16, 52));
+  const targetInwardBoost = easeOutCubic(progress(frame, fInward - 6, 30));
+  const targetBandHalfH = lerp(74, 340, targetExpandP);
+  const targetBandOp = Math.min(0.32, 0.16 + targetExpandP * 0.08 + targetInwardBoost * 0.06);
+
+  // Soft slate flank dimming outside X_L / X_R
+  const flankDimP = easeInOutCubic(progress(frame, fMark - 12, Math.max(54, fInward - fMark + 24)));
+
+  // Primers glide in clearly at full bold size (110 px long, 14 px thick!)
+  const pEnterL = easeOutCubic(progress(frame, fPrimers - 2, Math.max(52, fPair - fPrimers)));
+  const pEnterR = easeOutCubic(progress(frame, fPrimers + 6, Math.max(52, fEach - fPrimers)));
+  const pSnapL = easeInOutCubic(progress(frame, fPair - 2, 34));
+  const pSnapR = easeInOutCubic(progress(frame, fEach - 2, 34));
+  const primerNudge = easeInOutCubic(progress(frame, fInward - 6, 26));
+
+  const leftPrimerX = lerp(X_L - 150, X_L - 28, pEnterL) + pSnapL * 28 + primerNudge * 10;
+  const leftPrimerY = lerp(ROW_Y_1 + 310, ROW_Y_1 + 118, pEnterL) - pSnapL * (118 - 38) - primerNudge * 2;
+  const rightPrimerX = lerp(X_R + 150, X_R + 28, pEnterR) - pSnapR * 28 - primerNudge * 10;
+  const rightPrimerY = lerp(ROW_Y_1 - 310, ROW_Y_1 - 118, pEnterR) + pSnapR * (118 - 38) + primerNudge * 2;
+
+  const primerOpL = fadeIn(frame, fPrimers - 2, 8);
+  const primerOpR = fadeIn(frame, fPrimers + 6, 8);
+
+  // Vertical border ruler lines drawing crisp down as primers pair
+  const rulerDrawL = easeOutCubic(progress(frame, fPair + 8, 36));
+  const rulerDrawR = easeOutCubic(progress(frame, fEach + 8, 36));
+  const rulerFlashL = smoothPulse(frame, fMark - 4, fMark + 12, fInward + 8, fInward + 32) * 0.72;
+  const rulerFlashR = smoothPulse(frame, fMark + 2, fMark + 16, fInward + 8, fInward + 32) * 0.72;
+
+  // Labels (max 3): PCR, Made-up model, DNA primer
+  const pcrOp = fadeIn(frame, fPcr - 6, 12);
+  const modelOp = fadeIn(frame, fTube - 4, 12);
+  const primerLabelOp = fadeIn(frame, fCalled - 4, 12);
+
+  return (
+    <SceneFrame background="#DDE6E9">
+      <TubeBackdrop />
+
+      {/* Monotonic sinking cool buffer wash */}
+      {coolAlpha > 0.004 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            opacity: coolAlpha,
+            background: `linear-gradient(to bottom, rgba(36, 118, 198, 0.94) 0%, rgba(44, 130, 208, 0.86) ${Math.max(
+              0,
+              coolEdgeY - 8
+            )}%, rgba(56, 144, 218, 0.0) ${coolEdgeY + 6}%)`,
+          }}
+        />
+      ) : null}
+
+      {/* Feathered slate flank dimming outside X_L / X_R */}
+      {flankDimP > 0.005 ? (
+        <>
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: ROW_Y_1 - targetBandHalfH,
+              width: X_L,
+              height: targetBandHalfH * 2,
+              pointerEvents: "none",
+              opacity: flankDimP * 0.18,
+              background: "linear-gradient(to bottom, rgba(24, 42, 54, 0.0) 0%, rgba(24, 42, 54, 0.75) 18%, rgba(24, 42, 54, 0.82) 50%, rgba(24, 42, 54, 0.75) 82%, rgba(24, 42, 54, 0.0) 100%)",
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              left: X_R,
+              top: ROW_Y_1 - targetBandHalfH,
+              width: STAGE_W - X_R,
+              height: targetBandHalfH * 2,
+              pointerEvents: "none",
+              opacity: flankDimP * 0.18,
+              background: "linear-gradient(to bottom, rgba(24, 42, 54, 0.0) 0%, rgba(24, 42, 54, 0.75) 18%, rgba(24, 42, 54, 0.82) 50%, rgba(24, 42, 54, 0.75) 82%, rgba(24, 42, 54, 0.0) 100%)",
+            }}
+          />
+        </>
+      ) : null}
+
+      {/* Soft translucent coral target column (middle 1000 px: 460..1460) */}
+      {leftZoneP > 0.005 || rightZoneP > 0.005 ? (
+        <>
+          {leftZoneP > 0.005 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: X_L,
+                top: ROW_Y_1 - targetBandHalfH,
+                width: (960 - X_L) * leftZoneP,
+                height: targetBandHalfH * 2,
+                pointerEvents: "none",
+                opacity: targetBandOp,
+                background: "linear-gradient(to bottom, rgba(224, 90, 71, 0.0) 0%, rgba(224, 90, 71, 0.72) 18%, rgba(224, 90, 71, 0.85) 50%, rgba(224, 90, 71, 0.72) 82%, rgba(224, 90, 71, 0.0) 100%)",
+              }}
+            />
+          ) : null}
+          {rightZoneP > 0.005 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 960 + (X_R - 960) * (1 - rightZoneP),
+                top: ROW_Y_1 - targetBandHalfH,
+                width: (X_R - 960) * rightZoneP,
+                height: targetBandHalfH * 2,
+                pointerEvents: "none",
+                opacity: targetBandOp,
+                background: "linear-gradient(to bottom, rgba(224, 90, 71, 0.0) 0%, rgba(224, 90, 71, 0.72) 18%, rgba(224, 90, 71, 0.85) 50%, rgba(224, 90, 71, 0.72) 82%, rgba(224, 90, 71, 0.0) 100%)",
+              }}
+            />
+          ) : null}
+        </>
+      ) : null}
+
+      {/* Independent left & right upright target-border lines */}
+      {rulerDrawL > 0.004 || rulerDrawR > 0.004 ? (
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {rulerDrawL > 0.004 ? (
+            <>
+              <line
+                x1={X_L}
+                y1={138}
+                x2={X_L}
+                y2={138 + (892 - 138) * rulerDrawL}
+                stroke={rulerFlashL > 0.02 ? PALETTE.coral : PALETTE.ruler}
+                strokeWidth={2.2 + rulerFlashL * 2.5}
+              />
+              <line x1={X_L - 10} y1={138} x2={X_L + 10} y2={138} stroke={PALETTE.ruler} strokeWidth={2.2} />
+              {rulerDrawL > 0.98 ? (
+                <line x1={X_L - 10} y1={892} x2={X_L + 10} y2={892} stroke={PALETTE.ruler} strokeWidth={2.2} />
+              ) : null}
+            </>
+          ) : null}
+          {rulerDrawR > 0.004 ? (
+            <>
+              <line
+                x1={X_R}
+                y1={138}
+                x2={X_R}
+                y2={138 + (892 - 138) * rulerDrawR}
+                stroke={rulerFlashR > 0.02 ? PALETTE.coral : PALETTE.ruler}
+                strokeWidth={2.2 + rulerFlashR * 2.5}
+              />
+              <line x1={X_R - 10} y1={138} x2={X_R + 10} y2={138} stroke={PALETTE.ruler} strokeWidth={2.2} />
+              {rulerDrawR > 0.98 ? (
+                <line x1={X_R - 10} y1={892} x2={X_R + 10} y2={892} stroke={PALETTE.ruler} strokeWidth={2.2} />
+              ) : null}
+            </>
+          ) : null}
+        </svg>
+      ) : null}
+
+      <svg
+        width={STAGE_W}
+        height={STAGE_H}
+        viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        {/* Echo ribbons for "copy that stretch, over and over" */}
+        {ghost1P > 0.01 ? (
+          <g opacity={ghost1P * 0.54}>
+            <DnaRungsSvg x0={X_L} x1={X_R} yTop={ROW_Y_1 - ghost1Y - 14} yBot={ROW_Y_1 - ghost1Y + 14} pitch={24} width={4.5} />
+            <DnaRibbonSvg x0={X_L} x1={X_R} y={ROW_Y_1 - ghost1Y - 16} thickness={10} />
+            <DnaRibbonSvg x0={X_L} x1={X_R} y={ROW_Y_1 - ghost1Y + 16} thickness={10} />
+            <DnaRungsSvg x0={X_L} x1={X_R} yTop={ROW_Y_1 + ghost1Y - 14} yBot={ROW_Y_1 + ghost1Y + 14} pitch={24} width={4.5} />
+            <DnaRibbonSvg x0={X_L} x1={X_R} y={ROW_Y_1 + ghost1Y - 16} thickness={10} />
+            <DnaRibbonSvg x0={X_L} x1={X_R} y={ROW_Y_1 + ghost1Y + 16} thickness={10} />
+          </g>
+        ) : null}
+        {ghost2P > 0.01 ? (
+          <g opacity={ghost2P * 0.34}>
+            <DnaRibbonSvg x0={X_L} x1={X_R} y={ROW_Y_1 - ghost2Y} thickness={10} />
+            <DnaRibbonSvg x0={X_L} x1={X_R} y={ROW_Y_1 + ghost2Y} thickness={10} />
+          </g>
+        ) : null}
+
+        {/* Main double-stranded DNA molecule (56 px outer height, 12 px strands, 5 px rungs) */}
+        <DnaRungsSvg
+          x0={x0}
+          x1={x1}
+          yTop={ROW_Y_1 - strandHalfGap + 4}
+          yBot={ROW_Y_1 + strandHalfGap - 4}
+          pitch={24}
+          width={5}
+          opacity={0.86}
+        />
+        <DnaRibbonSvg x0={x0} x1={x1} y={ROW_Y_1 - strandHalfGap} thickness={strandThickness} />
+        <DnaRibbonSvg x0={x0} x1={x1} y={ROW_Y_1 + strandHalfGap} thickness={strandThickness} />
+
+        {/* Two bold 110 x 14 px arrow primers gliding in and snapping inward */}
+        {primerOpL > 0.01 ? (
+          <PrimerArrowSvg
+            side="left"
+            x={leftPrimerX}
+            y={leftPrimerY}
+            length={PRIMER_LEN}
+            thickness={PRIMER_THICK}
+            opacity={primerOpL}
+            highlight={primerNudge * 0.7}
+          />
+        ) : null}
+        {primerOpR > 0.01 ? (
+          <PrimerArrowSvg
+            side="right"
+            x={rightPrimerX}
+            y={rightPrimerY}
+            length={PRIMER_LEN}
+            thickness={PRIMER_THICK}
+            opacity={primerOpR}
+            highlight={primerNudge * 0.7}
+          />
+        ) : null}
+      </svg>
+
+      {/* Top-left quiet labels */}
+      <StageLabel x={124} y={58} opacity={pcrOp} fontSize={46} weight={700}>
+        PCR
+      </StageLabel>
+      <StageLabel x={124} y={126} opacity={modelOp} fontSize={38} weight={500} color={PALETTE.inkTubeMuted}>
+        Simplified model
+      </StageLabel>
+
+      {/* DNA primer label on quiet clear water well below the left flank */}
+      <StageLabel x={148} y={718} opacity={primerLabelOp} fontSize={46} weight={600}>
+        DNA primer
+      </StageLabel>
+      <LeaderLine
+        x1={418}
+        y1={744}
+        x2={leftPrimerX + PRIMER_LEN * 0.45}
+        y2={leftPrimerY + 12}
+        opacity={primerLabelOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — Round 1: 2 duplexes, 56 px tall, 12 px strands, 5 px rungs, 154 px Taq
+// Top-left ONE line: "Round 1   Total copies: 1 -> 2"
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const fHeat = at("Heat pulls");
+  const fApart = at("strands apart");
+  const fCool = at("Cooling lets");
+  const fPair = at("pair with each");
+  const fPoly = at("DNA polymerase");
+  const fBuild = at("builds a new strand");
+  const fPast = at("past the far end");
+  const fNewToo = at("new ones do too");
+  const fTwo = at("Now there are");
+
+  // Seamless handoff from s02's closing washes & primers
+  const s02Carry = 1 - easeOutCubic(progress(frame, 0, 56));
+  const carryPrimerOp = 1 - easeOutCubic(progress(frame, 10, 34));
+  const carryPrimerLift = easeInOutCubic(progress(frame, 10, 34)) * 42;
+
+  // Light clock washes
+  const heat = Math.max(
+    easeOutCubic(progress(frame, 0, 48)) * 0.42 * (1 - easeOutCubic(progress(frame, fHeat - 10, 18))),
+    smoothPulse(frame, fHeat - 14, fHeat + 14, fApart + 12, fCool + 20)
+  );
+  const cool = smoothPulse(frame, fCool - 10, fCool + 16, fPair + 14, fPoly + 14);
+  const copyWash = smoothPulse(frame, fPoly - 8, fBuild, fNewToo + 18, fTwo + 28);
+
+  // Pull apart cleanly from y=540 to y=395 & y=685
+  const sepP = easeInOutCubic(progress(frame, fHeat - 4, Math.max(24, fApart - fHeat + 14)));
+  const yRow0 = lerp(ROW_Y_1 - 22, ROW_Y_2[0], sepP);
+  const yRow1 = lerp(ROW_Y_1 + 22, ROW_Y_2[1], sepP);
+
+  const startRungsOp = 1 - easeOutCubic(progress(frame, fHeat - 4, 14));
+
+  // Primers glide & lock onto opposite borders (110 px x 14 px)
+  const primer0Op = fadeIn(frame, fCool - 2, 12);
+  const primer0Snap = easeOutCubic(progress(frame, fCool, Math.max(20, fPair - fCool + 6)));
+  const primer1Op = fadeIn(frame, fCool + 8, 12);
+  const primer1Snap = easeOutCubic(progress(frame, fCool + 10, Math.max(20, fPair - fCool + 6)));
+
+  // Taq enzymes (1.6x larger -> 154 px!) arrive ON the paired primers' tips
+  const enzEnter0 = fadeIn(frame, fPoly - 6, 16);
+  const enzEnter1 = fadeIn(frame, fPoly + 4, 16);
+
+  // Extension sweeps right from primer tip past far border line!
+  const copy0P = easeInOutCubic(progress(frame, fBuild - 4, Math.max(60, fPast - fBuild + 36)));
+  const copy1P = easeInOutCubic(progress(frame, fBuild + 10, Math.max(60, fNewToo - fBuild + 10)));
+
+  const enzExit0 = copy0P < 0.995 ? 1 - clamp((copy0P - 0.9) / 0.095) : 0;
+  const enzExit1 = copy1P < 0.995 ? 1 - clamp((copy1P - 0.9) / 0.095) : 0;
+  const stepInfo = activeStepWord(heat, cool, copyWash);
+
+  const pulse0 = smoothPulse(frame, fPast + 24, fPast + 30, fPast + 34, fPast + 48);
+  const pulse1 = smoothPulse(frame, fNewToo + 2, fNewToo + 8, fNewToo + 12, fNewToo + 28);
+
+  const row1Done = copy1P >= 0.99;
+  const totalCopies = 1 + (row1Done ? 1 : 0);
+  if (totalCopies < 1 || totalCopies > 2) {
+    throw new Error(`s03 totalCopies out of range: ${totalCopies}`);
+  }
+
+  const flashL = smoothPulse(frame, fBuild + 36, fBuild + 44, fBuild + 50, fBuild + 66);
+  const flashR = smoothPulse(frame, fBuild + 50, fBuild + 58, fBuild + 64, fBuild + 80);
+
+  return (
+    <SceneFrame background="#DDE6E9">
+      <TubeBackdrop heat={heat} cool={cool} copy={copyWash} />
+
+      {/* Seamless carry-over from s02 clearing into Round 1 heat */}
+      {s02Carry > 0.004 ? (
+        <>
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              opacity: 0.34 * s02Carry,
+              background: "linear-gradient(to bottom, rgba(36, 118, 198, 0.94) 0%, rgba(44, 130, 208, 0.86) 100%)",
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: ROW_Y_1 - 340,
+              width: X_L,
+              height: 680,
+              pointerEvents: "none",
+              opacity: 0.18 * s02Carry,
+              background: "linear-gradient(to bottom, rgba(24, 42, 54, 0.0) 0%, rgba(24, 42, 54, 0.75) 18%, rgba(24, 42, 54, 0.82) 50%, rgba(24, 42, 54, 0.75) 82%, rgba(24, 42, 54, 0.0) 100%)",
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              left: X_R,
+              top: ROW_Y_1 - 340,
+              width: STAGE_W - X_R,
+              height: 680,
+              pointerEvents: "none",
+              opacity: 0.18 * s02Carry,
+              background: "linear-gradient(to bottom, rgba(24, 42, 54, 0.0) 0%, rgba(24, 42, 54, 0.75) 18%, rgba(24, 42, 54, 0.82) 50%, rgba(24, 42, 54, 0.75) 82%, rgba(24, 42, 54, 0.0) 100%)",
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              left: X_L,
+              top: ROW_Y_1 - 340,
+              width: X_R - X_L,
+              height: 680,
+              pointerEvents: "none",
+              opacity: 0.3 * s02Carry,
+              background: "linear-gradient(to bottom, rgba(224, 90, 71, 0.0) 0%, rgba(224, 90, 71, 0.72) 18%, rgba(224, 90, 71, 0.85) 50%, rgba(224, 90, 71, 0.72) 82%, rgba(224, 90, 71, 0.0) 100%)",
+            }}
+          />
+        </>
+      ) : null}
+
+      <RulerLines drawP={1} opacity={1} flashLeft={flashL} flashRight={flashR} />
+
+      {startRungsOp > 0.01 || carryPrimerOp > 0.01 ? (
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0 }}
+        >
+          {startRungsOp > 0.01 ? (
+            <g opacity={startRungsOp}>
+              <DnaRungsSvg x0={LONG_L} x1={LONG_R} yTop={ROW_Y_1 - 18} yBot={ROW_Y_1 + 18} pitch={24} width={5} />
+            </g>
+          ) : null}
+          {carryPrimerOp > 0.01 ? (
+            <>
+              <PrimerArrowSvg
+                side="left"
+                x={X_L + 10}
+                y={ROW_Y_1 + 36 + carryPrimerLift}
+                length={PRIMER_LEN}
+                thickness={PRIMER_THICK}
+                opacity={carryPrimerOp}
+                highlight={0.7 * carryPrimerOp}
+              />
+              <PrimerArrowSvg
+                side="right"
+                x={X_R - 10}
+                y={ROW_Y_1 - 36 - carryPrimerLift}
+                length={PRIMER_LEN}
+                thickness={PRIMER_THICK}
+                opacity={carryPrimerOp}
+                highlight={0.7 * carryPrimerOp}
+              />
+            </>
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Row 0 (top template, plum primer <- at X_R, runs R->L past X_L) */}
+      <AnimatedDuplexRow
+        template={ROUND_1_DUPLEXES[0].template}
+        product={ROUND_1_DUPLEXES[0].product}
+        y={yRow0}
+        halfGap={22 * sepP}
+        thickness={12}
+        rungWidth={5}
+        copyP={copy0P}
+        primerOp={primer0Op}
+        primerSnap={primer0Snap}
+        primerOffsetY={-58}
+        enzOp={enzEnter0 * enzExit0}
+        enzHeight={154}
+        pulse={pulse0}
+        counted="total-copies"
+      />
+
+      {/* Row 1 (bottom template, teal primer -> at X_L, runs L->R past X_R) */}
+      <AnimatedDuplexRow
+        template={ROUND_1_DUPLEXES[1].template}
+        product={ROUND_1_DUPLEXES[1].product}
+        y={yRow1}
+        halfGap={22 * sepP}
+        thickness={12}
+        rungWidth={5}
+        copyP={copy1P}
+        primerOp={primer1Op}
+        primerSnap={primer1Snap}
+        primerOffsetY={58}
+        enzOp={enzEnter1 * enzExit1}
+        enzHeight={154}
+        pulse={pulse1}
+        counted={row1Done ? "total-copies" : undefined}
+      />
+
+      <RoundHeader
+        roundNum={1}
+        roundOp={1}
+        showTotalCounter
+        totalCounterOp={1}
+        totalCopies={totalCopies}
+        stepWord={stepInfo.word}
+        stepOp={stepInfo.opacity}
+        stepColor={stepInfo.color}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — Round 2: 4 duplexes, 40 px tall (halfGap=14, thickness=12), 134 px Taq
+// Top-left ONE line: "Round 2   Total copies: 2 -> 4"
+// "Exact-length double-stranded copies: 0" under the picture when spoken!
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+  const fStart = at("In round");
+  const fOrig = at("original strands");
+  const fStillLong = at("still run long");
+  const fR1Strands = at("strands made in round");
+  const fAlreadyEnd = at("already end");
+  const fCopyOne = at("Copy one");
+  const fRunsOut = at("runs out of strand");
+  const fStops = at("so it stops");
+  const fFirstTwo = at("first two strands");
+  const fPairedLonger = at("paired with a longer");
+
+  const heat = smoothPulse(frame, fStart, fStart + 18, fStart + 34, fOrig + 12);
+  const cool = smoothPulse(frame, fOrig - 4, fOrig + 12, fOrig + 28, fStillLong + 16);
+  const copyWash = smoothPulse(frame, fStillLong - 12, fStillLong + 8, fFirstTwo + 16, fPairedLonger + 18);
+
+  // Separate 2 Round-1 duplexes (56 px tall) into 4 Round-2 rows (40 px tall)
+  const sepP = easeInOutCubic(progress(frame, fStart + 2, 34));
+  const yRows = [
+    lerp(ROW_Y_2[0] - 22, ROW_Y_4[0], sepP),
+    lerp(ROW_Y_2[1] + 22, ROW_Y_4[1], sepP),
+    lerp(ROW_Y_2[0] + 22, ROW_Y_4[2], sepP),
+    lerp(ROW_Y_2[1] - 22, ROW_Y_4[3], sepP),
+  ];
+
+  const primOp = (i: number) => fadeIn(frame, fOrig - 4 + i * 5, 10);
+  const primSnap = (i: number) => easeOutCubic(progress(frame, fOrig - 4 + i * 5, 18));
+
+  // Rows A & B: long copies run past far borders (enzyme fades out as copy finishes, never parked on finished duplex)
+  const copyAP = easeInOutCubic(progress(frame, fOrig + 12, Math.max(42, fStillLong - fOrig + 6)));
+  const copyBP = easeInOutCubic(progress(frame, fOrig + 28, Math.max(42, fR1Strands - fOrig - 10)));
+  const enzAOp = fadeIn(frame, fOrig + 6, 10) * (copyAP < 0.995 ? 1 - clamp((copyAP - 0.9) / 0.095) : 0);
+  const enzBOp = fadeIn(frame, fOrig + 22, 10) * (copyBP < 0.995 ? 1 - clamp((copyBP - 0.9) / 0.095) : 0);
+  const stepInfo = activeStepWord(heat, cool, copyWash);
+
+  const endFlashR = smoothPulse(frame, fAlreadyEnd - 12, fAlreadyEnd + 2, fAlreadyEnd + 16, fCopyOne + 8);
+  const endFlashL = smoothPulse(frame, fAlreadyEnd - 4, fAlreadyEnd + 10, fAlreadyEnd + 22, fCopyOne + 12);
+
+  // Row C: polymerase runs L->R, stops FLUSH at X_R=1460, drops off softly!
+  const cStart = fCopyOne - 2;
+  const cEnd = fStops - 4;
+  const copyCP = easeInOutCubic(progress(frame, cStart, Math.max(45, cEnd - cStart)));
+  const cDropP = easeOutCubic(progress(frame, cEnd + 2, 14));
+  const enzCOp = fadeIn(frame, cStart - 10, 12) * fadeOut(frame, cEnd + 30, 14);
+  const cDone = copyCP >= 0.99;
+  const pulseC = smoothPulse(frame, cEnd, cEnd + 6, cEnd + 10, cEnd + 26);
+
+  // Row D: polymerase runs R->L, stops FLUSH at X_L=460, drops off softly!
+  const dStart = fStops + 14;
+  const dEnd = fFirstTwo + 16;
+  const copyDP = easeInOutCubic(progress(frame, dStart, Math.max(45, dEnd - dStart)));
+  const dDropP = easeOutCubic(progress(frame, dEnd + 2, 14));
+  const enzDOp = fadeIn(frame, dStart - 10, 12) * fadeOut(frame, dEnd + 30, 14);
+  const dDone = copyDP >= 0.99;
+  const pulseD = smoothPulse(frame, dEnd, dEnd + 6, dEnd + 10, dEnd + 26);
+
+  const totalCopies = 2 + (cDone ? 1 : 0) + (dDone ? 1 : 0);
+  if (totalCopies < 2 || totalCopies > 4) {
+    throw new Error(`s04 totalCopies out of range: ${totalCopies}`);
+  }
+
+  // Show "Exact-length double-stranded copies: 0" under the picture when narrator talks about it
+  const exactBottomOp = fadeIn(frame, fFirstTwo - 6, 14);
+
+  return (
+    <SceneFrame background="#DDE6E9">
+      <TubeBackdrop heat={heat} cool={cool} copy={copyWash} />
+      <RulerLines
+        drawP={1}
+        opacity={1}
+        flashRight={Math.max(endFlashR * 0.72, smoothPulse(frame, cEnd - 6, cEnd + 2, cEnd + 12, cEnd + 24))}
+        flashLeft={Math.max(endFlashL * 0.72, smoothPulse(frame, dEnd - 6, dEnd + 2, dEnd + 12, dEnd + 24))}
+      />
+
+      <AnimatedDuplexRow
+        template={ROUND_2_DUPLEXES[0].template}
+        product={ROUND_2_DUPLEXES[0].product}
+        y={yRows[0]}
+        halfGap={14}
+        thickness={12}
+        rungWidth={5}
+        copyP={copyAP}
+        primerOp={primOp(0)}
+        primerSnap={primSnap(0)}
+        primerOffsetY={-42}
+        enzOp={enzAOp}
+        enzHeight={134}
+        counted="total-copies"
+      />
+
+      <AnimatedDuplexRow
+        template={ROUND_2_DUPLEXES[1].template}
+        product={ROUND_2_DUPLEXES[1].product}
+        y={yRows[1]}
+        halfGap={14}
+        thickness={12}
+        rungWidth={5}
+        copyP={copyBP}
+        primerOp={primOp(1)}
+        primerSnap={primSnap(1)}
+        primerOffsetY={42}
+        enzOp={enzBOp}
+        enzHeight={134}
+        counted="total-copies"
+      />
+
+      <AnimatedDuplexRow
+        template={ROUND_2_DUPLEXES[2].template}
+        product={ROUND_2_DUPLEXES[2].product}
+        y={yRows[2]}
+        halfGap={14}
+        thickness={12}
+        rungWidth={5}
+        copyP={copyCP}
+        primerOp={primOp(2)}
+        primerSnap={primSnap(2)}
+        primerOffsetY={42}
+        enzOp={enzCOp}
+        enzDropY={cDropP * 54}
+        enzRotateDeg={cDropP * 14}
+        enzHeight={134}
+        pulse={pulseC}
+        counted={cDone ? "total-copies" : undefined}
+      />
+
+      <AnimatedDuplexRow
+        template={ROUND_2_DUPLEXES[3].template}
+        product={ROUND_2_DUPLEXES[3].product}
+        y={yRows[3]}
+        halfGap={14}
+        thickness={12}
+        rungWidth={5}
+        copyP={copyDP}
+        primerOp={primOp(3)}
+        primerSnap={primSnap(3)}
+        primerOffsetY={-42}
+        enzOp={enzDOp}
+        enzDropY={dDropP * 54}
+        enzRotateDeg={-dDropP * 14}
+        enzHeight={134}
+        pulse={pulseD}
+        counted={dDone ? "total-copies" : undefined}
+      />
+
+      {frame >= fRunsOut - 6 && frame <= dEnd + 24 ? (
+        <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+          {cDone ? (
+            <circle cx={X_R} cy={yRows[2] - 14} r={12} fill="none" stroke={PALETTE.coralDark} strokeWidth={3} opacity={smoothPulse(frame, cEnd - 2, cEnd + 4, cEnd + 18, cEnd + 36)} />
+          ) : null}
+          {dDone ? (
+            <circle cx={X_L} cy={yRows[3] + 14} r={12} fill="none" stroke={PALETTE.coralDark} strokeWidth={3} opacity={smoothPulse(frame, dEnd - 2, dEnd + 4, dEnd + 18, dEnd + 36)} />
+          ) : null}
+        </svg>
+      ) : null}
+
+      <RoundHeader
+        roundNum={2}
+        roundOp={1}
+        showTotalCounter
+        totalCounterOp={1}
+        totalCopies={totalCopies}
+        showExactBottom
+        exactBottomOp={exactBottomOp}
+        exactCopies={0}
+        stepWord={stepInfo.word}
+        stepOp={stepInfo.opacity}
+        stepColor={stepInfo.color}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05 — Round 3 setup: 4 duplexes pull into 8 single strands, 110x14 primers land
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const fR3 = at("Round three");
+  const fEight = at("eight single strands");
+  const fCopied = at("Each one gets copied");
+  const fMaking = at("making eight molecules");
+  const fHowMany = at("How many will be");
+
+  const srcY = [
+    ROW_Y_4[0] - 14,
+    ROW_Y_4[1] + 14,
+    ROW_Y_4[0] + 14,
+    ROW_Y_4[1] - 14,
+    ROW_Y_4[2] + 14,
+    ROW_Y_4[2] - 14,
+    ROW_Y_4[3] - 14,
+    ROW_Y_4[3] + 14,
+  ];
+
+  const heat = smoothPulse(frame, fR3, fR3 + 18, fEight - 10, fCopied + 16);
+  const cool = smoothPulse(frame, fCopied - 12, fCopied + 10, fMaking + 12, fHowMany + 10);
+  const sepP = easeInOutCubic(progress(frame, fR3 + 4, Math.max(40, fEight - fR3 + 6)));
+  const stepInfo = activeStepWord(heat, cool, 0, { heat: true, cool: true, copy: false });
+
+  return (
+    <SceneFrame background="#DDE6E9">
+      <TubeBackdrop heat={heat} cool={cool} />
+      <RulerLines drawP={1} opacity={1} />
+
+      <svg
+        width={STAGE_W}
+        height={STAGE_H}
+        viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        {ROUND_3_DUPLEXES.map((d, i) => {
+          const yCur = lerp(srcY[i], ROW_Y_8[i], sepP);
+          const isTop = d.template.type === "top";
+          const yTemp = yCur;
+          const pDelay = fCopied - 10 + i * 8;
+          const pOp = fadeIn(frame, pDelay, 10);
+          const pSnap = easeOutCubic(progress(frame, pDelay, 18));
+          const pOff = (1 - pSnap) * (isTop ? -26 : 26);
+
+          return (
+            <g key={d.id}>
+              <DnaRibbonSvg
+                x0={physStart(d.template)}
+                x1={physEnd(d.template)}
+                y={yTemp}
+                thickness={12}
+                primerCap={d.template.bornRound > 0 ? (d.template.type === "bot" ? "right" : "left") : null}
+                capW={PRIMER_LEN}
+                flushEnds={d.template.start === X_L || d.template.end === X_R}
+              />
+              {pOp > 0.01 ? (
+                <PrimerArrowSvg
+                  side={isTop ? "right" : "left"}
+                  x={isTop ? X_R : X_L}
+                  y={yTemp + (isTop ? 18 : -18) + pOff}
+                  length={PRIMER_LEN}
+                  thickness={PRIMER_THICK}
+                  opacity={pOp}
+                />
+              ) : null}
+            </g>
+          );
+        })}
+      </svg>
+
+      <RoundHeader
+        roundNum={3}
+        roundOp={1}
+        showTotalCounter={false}
+        stepWord={stepInfo.word}
+        stepOp={stepInfo.opacity}
+        stepColor={stepInfo.color}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06_hold — Frozen 8-strand frame + CountdownRing + 3 quiet choice chips
+// ZERO hints at the answer!
+// ---------------------------------------------------------------------------
+const s06_hold: React.FC = () => {
+  const { frame, durationSec } = useScene();
+  const chips = [
+    { label: "None", x: 640, enter: 6 },
+    { label: "Two", x: 960, enter: 18 },
+    { label: "All eight", x: 1280, enter: 30 },
+  ];
+
+  return (
+    <SceneFrame background="#DDE6E9">
+      <TubeBackdrop />
+      <RulerLines drawP={1} opacity={1} />
+
+      <svg
+        width={STAGE_W}
+        height={STAGE_H}
+        viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        {ROUND_3_DUPLEXES.map((d, i) => {
+          const yTemp = ROW_Y_8[i];
+          const isTop = d.template.type === "top";
+          return (
+            <g key={d.id}>
+              <DnaRibbonSvg
+                x0={physStart(d.template)}
+                x1={physEnd(d.template)}
+                y={yTemp}
+                thickness={12}
+                primerCap={d.template.bornRound > 0 ? (d.template.type === "bot" ? "right" : "left") : null}
+                capW={PRIMER_LEN}
+                flushEnds={d.template.start === X_L || d.template.end === X_R}
+              />
+              <PrimerArrowSvg
+                side={isTop ? "right" : "left"}
+                x={isTop ? X_R : X_L}
+                y={yTemp + (isTop ? 18 : -18)}
+                length={PRIMER_LEN}
+                thickness={PRIMER_THICK}
+                opacity={1}
+              />
+            </g>
+          );
+        })}
+      </svg>
+
+      <RoundHeader roundNum={3} roundOp={1} showTotalCounter={false} />
+
+      {chips.map((c) => {
+        const op = fadeIn(frame, c.enter, 10);
+        if (op <= 0.004) return null;
+        return (
+          <div
+            key={c.label}
+            style={{
+              position: "absolute",
+              left: c.x,
+              top: 904,
+              transform: "translateX(-50%)",
+              minWidth: 230,
+              padding: "14px 36px",
+              borderRadius: 999,
+              backgroundColor: PALETTE.chipBg,
+              border: `2px solid ${PALETTE.chipBorder}`,
+              fontFamily: LABEL_FONT,
+              fontSize: 42,
+              fontWeight: 600,
+              color: PALETTE.inkTube,
+              textAlign: "center",
+              opacity: op,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {c.label}
+          </div>
+        );
+      })}
+
+      <CountdownRing
+        durationSec={durationSec}
+        startFrame={0}
+        x={1610}
+        y={898}
+        size={96}
+        strokeWidth={8}
+        color={PALETTE.coral}
+        trackColor="rgba(28, 42, 50, 0.16)"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — THE PEAK: All EIGHT molecules stay in their own rows, evenly spaced.
+// "Total copies" counts smoothly to 8 and rests there, then fades before the
+// 6 longer rows step back to 40% (for counts.mjs). The 2 exact rows light up
+// IN PLACE (gold glow, 1.15x thicker), both upright lines light, "2 of 8" beside!
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const fTwo = at("Two");
+  const fPartner = at("partner");
+  const fLonger = at("longer strand");
+
+  const chipsOut = fadeOut(frame, fTwo + 2, 10);
+
+  // Staggered sweeps so Total copies counts 4 -> 5 -> 6 -> 7 -> 8 smoothly
+  // and RESTS clearly at 8 before fading out prior to dimming the other 6 rows.
+  const copyP = [
+    easeInOutCubic(progress(frame, 4, 22)),   // row 0 (baseline)
+    easeInOutCubic(progress(frame, 8, 22)),   // row 1 (baseline)
+    easeInOutCubic(progress(frame, 12, 22)),  // row 2 (baseline)
+    easeInOutCubic(progress(frame, 16, 22)),  // row 3 (baseline)
+    easeInOutCubic(progress(frame, 24, 22)),  // row 4 -> done f=46 (5)
+    easeInOutCubic(progress(frame, 42, 22)),  // row 5 -> done f=64 (6)
+    easeInOutCubic(progress(frame, 62, 26)),  // row 6 -> done f=88 (7, exact 1)
+    easeInOutCubic(progress(frame, 82, 26)),  // row 7 -> done f=108 (8, exact 2)
+  ];
+  const done = copyP.map((p) => p >= 0.99);
+
+  // Soft sage copying wash active while strands are actively being copied
+  const copyWash = smoothPulse(frame, 2, 16, 98, 124);
+  const stepInfo = activeStepWord(0, 0, copyWash, { heat: false, cool: false, copy: true });
+
+  // Polymerase ONLY while a single strand is actively being copied (never parked on a finished duplex!)
+  const enzOp = (i: number) => {
+    const p = copyP[i];
+    if (p <= 0.005 || p >= 0.995) return 0;
+    const fadeTail = p > 0.88 ? 1 - (p - 0.88) / 0.115 : 1;
+    const fadeHead = p < 0.08 ? p / 0.08 : 1;
+    return clamp(Math.min(fadeHead, fadeTail));
+  };
+
+  // Peak reveal starts at f=144 (after "Total copies: 8" has rested for 36 frames = 1.2 s!).
+  const peakStart = fPartner - 8; // ~144
+  const peakP = easeInOutCubic(progress(frame, peakStart, 22));
+
+  // Total copies fades out BEFORE otherDim leaves 1.0 (counts.mjs stops counting rows < 0.5 opacity).
+  const totalCounterIn = fadeIn(frame, fTwo + 2, 8);
+  const totalCounterOut = fadeOut(frame, peakStart - 10, 8);
+  const totalCounterOp = totalCounterIn * totalCounterOut;
+
+  // Six longer molecules step back to 40% IN PLACE (no gliding, no overlap!).
+  const otherDim = lerp(1.0, 0.4, peakP);
+
+  // Two exact copies stay in their OWN rows (ROW_Y_8[6] & [7]) and grow 1.15x thicker with gold glow!
+  const exactThick = lerp(12, 12 * 1.15, peakP);
+  const exactRungW = lerp(5, 5 * 1.15, peakP);
+  const exactHalfGap = lerp(9, 10.8, peakP);
+
+  const rim6 = done[6] ? fadeIn(frame, 84, 12) : 0;
+  const rim7 = done[7] ? fadeIn(frame, 104, 12) : 0;
+
+  // Both thin upright border lines light warmly at the peak.
+  const rulerPeakGlow = peakP * (0.88 + 0.12 * Math.sin(frame / 10));
+
+  // Live counters computed strictly from rendered objects
+  const totalCopies = 4 + (done[4] ? 1 : 0) + (done[5] ? 1 : 0) + (done[6] ? 1 : 0) + (done[7] ? 1 : 0);
+  const exactCopies = (done[6] ? 1 : 0) + (done[7] ? 1 : 0);
+  if (totalCopies < 4 || totalCopies > 8 || exactCopies > 2) {
+    throw new Error(`s07 counter mismatch: total=${totalCopies}, exact=${exactCopies}`);
+  }
+
+  // "2 of 8" sits cleanly beside the two lit exact copies in place (right of X_R=1460!).
+  const badgeOp = done[7] ? fadeIn(frame, 108, 12) : 0;
+  const badgeY = (ROW_Y_8[6] + ROW_Y_8[7]) / 2 - 34; // vertically centered between rows 6 & 7
+  const exactBottomOp = fadeIn(frame, 82, 12);
+
+  // Gentle emphasis on the 6 longer molecules when spoken ("still carry a longer strand")
+  const tailPop = smoothPulse(frame, fLonger - 10, fLonger + 4, fLonger + 18, fLonger + 36);
+
+  return (
+    <SceneFrame background="#DDE6E9">
+      <TubeBackdrop copy={copyWash} />
+      <RulerLines drawP={1} opacity={1} peakGlow={rulerPeakGlow} />
+
+      {ROUND_3_DUPLEXES.map((d, i) => {
+        const isExact = i === 6 || i === 7;
+        const rimOp = i === 6 ? rim6 : i === 7 ? rim7 : 0;
+        const isBaseline = i < 4;
+        const counted = isBaseline
+          ? "total-copies"
+          : done[i]
+          ? isExact
+            ? "total-copies exact-copies"
+            : "total-copies"
+          : undefined;
+
+        return (
+          <AnimatedDuplexRow
+            key={d.id}
+            template={d.template}
+            product={d.product}
+            y={ROW_Y_8[i]}
+            halfGap={isExact ? exactHalfGap : 9}
+            thickness={isExact ? exactThick : 12}
+            rungWidth={isExact ? exactRungW : 5}
+            copyP={copyP[i]}
+            primerOp={1}
+            enzOp={enzOp(i)}
+            enzHeight={106}
+            rimOp={rimOp}
+            opacity={isExact ? 1 : otherDim}
+            pulse={isExact ? 0 : tailPop * 0.25}
+            counted={counted}
+          />
+        );
+      })}
+
+      {/* Fading choice chips from s06_hold */}
+      {chipsOut > 0.01
+        ? [
+            { label: "None", x: 640 },
+            { label: "Two", x: 960 },
+            { label: "All eight", x: 1280 },
+          ].map((c) => (
+            <div
+              key={c.label}
+              style={{
+                position: "absolute",
+                left: c.x,
+                top: 904,
+                transform: "translateX(-50%)",
+                minWidth: 230,
+                padding: "14px 36px",
+                borderRadius: 999,
+                backgroundColor: PALETTE.chipBg,
+                border: `2px solid ${PALETTE.chipBorder}`,
+                fontFamily: LABEL_FONT,
+                fontSize: 42,
+                fontWeight: 600,
+                color: PALETTE.inkTube,
+                textAlign: "center",
+                opacity: chipsOut,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {c.label}
+            </div>
+          ))
+        : null}
+
+      {/* "2 of 8" right beside the two glowing exact copies in place */}
+      {badgeOp > 0.004 ? (
+        <div
+          data-fixed-number="ratio summary of exact copies"
+          style={{
+            position: "absolute",
+            left: 1500,
+            top: badgeY,
+            fontFamily: LABEL_FONT,
+            fontSize: 46,
+            fontWeight: 800,
+            lineHeight: 1.05,
+            color: "#FFFFFF",
+            backgroundColor: PALETTE.coral,
+            border: `3px solid ${PALETTE.rimEdge}`,
+            borderRadius: 16,
+            padding: "10px 26px",
+            boxShadow: "0 0 22px rgba(255, 224, 125, 0.78)",
+            opacity: badgeOp,
+            whiteSpace: "nowrap",
+          }}
+        >
+          2 of 8
+        </div>
+      ) : null}
+
+      <RoundHeader
+        roundNum={3}
+        roundOp={1}
+        showTotalCounter
+        totalCounterOp={totalCounterOp}
+        totalCopies={totalCopies}
+        showExactBottom
+        exactBottomOp={exactBottomOp}
+        exactCopies={exactCopies}
+        stepWord={stepInfo.word}
+        stepOp={stepInfo.opacity}
+        stepColor={stepInfo.color}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — Hero doubling 1 -> 2 -> 4 -> 8 -> 16 + far-left dimmed column of 6 true
+// long molecules + slow 2-second REAL first copying between the upright border
+// lines + quicker strand-separation doublings + large heat-stable enzyme!
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+  const fCopyOne = at("Copy one");
+  const fBecomes = at("becomes");
+  const fFour = at("then four");
+  const fEight = at("then eight");
+  const fSixteen = at("then 16");
+  const fOneTube = at("runs in one tube");
+  const fPoly = at("DNA polymerase");
+
+  // --- First real doubling (1 -> 2): slow 2.0 s (60 frames) copying step! ---
+  const b1HeatS = Math.max(62, fCopyOne - 14); // ~85
+  const b1HeatE = b1HeatS + 34;                // ~119 (strands pulled apart)
+  const b1CoolS = b1HeatE;                     // ~119
+  const b1CoolE = b1CoolS + 28;                // ~147 (teal + plum primers seated)
+  const b1CopyS = b1CoolE;                     // ~147
+  const b1CopyE = b1CopyS + 60;                // ~207 (EXACT 2.0 s real copy!)
+
+  // --- Quicker subsequent doublings (always strands separating, NEVER stretching sideways!) ---
+  const b2HeatS = Math.max(b1CopyE + 10, fBecomes + 8); // ~220
+  const b2CoolS = b2HeatS + 8;                          // ~228
+  const b2CopyS = b2CoolS + 5;                          // ~233
+  const b2End = b2CopyS + 20;                           // ~253 ("then four")
+
+  const b3HeatS = Math.max(b2End + 2, fFour + 10);      // ~255
+  const b3CoolS = b3HeatS + 6;                          // ~261
+  const b3CopyS = b3CoolS + 4;                          // ~265
+  const b3End = b3CopyS + 13;                           // ~278 ("then eight")
+
+  const b4HeatS = Math.max(b3End + 2, fEight + 14);     // ~280
+  const b4CoolS = b4HeatS + 10;                         // ~290
+  const b4CopyS = b4CoolS + 8;                          // ~298
+  const b4End = Math.max(b4CopyS + 24, fSixteen + 44);  // ~322 ("then 16")
+
+  // --- Heat-stable enzyme beat ("runs in one tube ... DNA polymerase is a heat-stable kind") ---
+  const hHeatS = fOneTube + 6;     // ~425
+  const hHeatFull = fPoly - 4;     // ~477
+  const hSepS = fOneTube + 26;     // ~445
+  const hSepE = fPoly + 44;        // ~525
+
+  // Light clock washes across the whole scene
+  const heat = Math.max(
+    smoothPulse(frame, b1HeatS, b1HeatS + 12, b1HeatE - 4, b1CoolS + 14),
+    smoothPulse(frame, b2HeatS, b2HeatS + 3, b2CoolS, b2CoolS + 5) * 0.85,
+    smoothPulse(frame, b3HeatS, b3HeatS + 2, b3CoolS, b3CoolS + 4) * 0.85,
+    smoothPulse(frame, b4HeatS, b4HeatS + 3, b4CoolS, b4CoolS + 6) * 0.85,
+    easeInOutCubic(progress(frame, hHeatS, Math.max(24, hHeatFull - hHeatS)))
+  );
+  const cool = Math.max(
+    smoothPulse(frame, b1CoolS - 4, b1CoolS + 8, b1CoolE - 2, b1CopyS + 10),
+    smoothPulse(frame, b2CoolS - 2, b2CoolS + 2, b2CopyS, b2CopyS + 4) * 0.78,
+    smoothPulse(frame, b3CoolS - 2, b3CoolS + 2, b3CopyS, b3CopyS + 4) * 0.78,
+    smoothPulse(frame, b4CoolS - 2, b4CoolS + 2, b4CopyS, b4CopyS + 6) * 0.78
+  );
+  const copyWash = Math.max(
+    smoothPulse(frame, b1CopyS - 4, b1CopyS + 10, b1CopyE - 8, b1CopyE + 10),
+    smoothPulse(frame, b2CopyS - 2, b2CopyS + 4, b2End - 2, b2End + 5) * 0.85,
+    smoothPulse(frame, b3CopyS - 2, b3CopyS + 3, b3End - 2, b3End + 4) * 0.85,
+    smoothPulse(frame, b4CopyS - 2, b4CopyS + 4, b4End - 4, b4End + 8) * 0.85
+  );
+  const stepInfo = activeStepWord(heat, cool, copyWash);
+
+  // Upright border lines stay visible through the first doubling (and 2->4->8), fade cleanly on 8->16
+  const rulerOp = frame < b4HeatS ? 1 : 1 - easeOutCubic(progress(frame, b4HeatS, 16));
+  const b1CopyP = easeInOutCubic(progress(frame, b1CopyS, b1CopyE - b1CopyS));
+  const flashL = smoothPulse(frame, b1CopyE - 10, b1CopyE - 2, b1CopyE + 4, b1CopyE + 16);
+  const flashR = smoothPulse(frame, b1CopyE - 10, b1CopyE - 2, b1CopyE + 4, b1CopyE + 16);
+
+  // Round 1 (1 -> 2) geometry inside X_L..X_R
+  const b1Sep = easeInOutCubic(progress(frame, b1HeatS + 4, b1HeatE - b1HeatS - 4));
+  const b1RungsOut = 1 - easeOutCubic(progress(frame, b1HeatS + 2, 14));
+  const b1PrimerOp = fadeIn(frame, b1CoolS + 2, 12);
+  const b1PrimerSnap = easeOutCubic(progress(frame, b1CoolS + 2, 18));
+  const b1EnzOp =
+    b1CopyP > 0.005 && b1CopyP < 0.995
+      ? clamp(Math.min(b1CopyP / 0.08, b1CopyP > 0.9 ? (0.995 - b1CopyP) / 0.095 : 1))
+      : 0;
+
+  // Header "One exact-length copy becomes 16" leaves when the heat-proof enzyme is named (Fix 8!).
+  const titleOp = fadeIn(frame, fCopyOne - 4, 14) * fadeOut(frame, fPoly - 14, 14);
+  // Step word sits right of the header while visible, else cleanly at top-left!
+  const stepLeft = titleOp > 0.25 ? 950 : 124;
+
+  // Large whole heat-stable enzyme stands centered in the orange tube while strands separate around it (Fix 7!).
+  const bigEnzOp = fadeIn(frame, fPoly - 16, 20);
+  const enzLabelOp = fadeIn(frame, fPoly - 4, 14);
+  const heatSep = easeInOutCubic(progress(frame, hSepS, Math.max(24, hSepE - hSepS)));
+
+  // Active generation rendering (exact-length copies only)
+  const renderExactArea = () => {
+    if (frame < b2HeatS) {
+      // === Generation 1 -> 2: FULL REAL COPYING between X_L and X_R! ===
+      const y0 = lerp(520 - 20, 360, b1Sep);
+      const y1 = lerp(520 + 20, 680, b1Sep);
+      return (
+        <>
+          {b1RungsOut > 0.01 ? (
+            <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0 }}>
+              <g opacity={b1RungsOut}>
+                <DnaRungsSvg x0={X_L} x1={X_R} yTop={520 - 16} yBot={520 + 16} pitch={24} width={5} />
+              </g>
+            </svg>
+          ) : null}
+          <AnimatedDuplexRow
+            template={ROUND_3_DUPLEXES[6].template}
+            product={ROUND_3_DUPLEXES[6].product}
+            y={y0}
+            halfGap={20 * b1Sep}
+            thickness={13}
+            rungWidth={5.5}
+            copyP={b1CopyP}
+            primerOp={b1PrimerOp}
+            primerSnap={b1PrimerSnap}
+            primerOffsetY={-48}
+            enzOp={b1EnzOp}
+            enzHeight={148}
+          />
+          <AnimatedDuplexRow
+            template={ROUND_3_DUPLEXES[7].template}
+            product={ROUND_3_DUPLEXES[7].product}
+            y={y1}
+            halfGap={20 * b1Sep}
+            thickness={13}
+            rungWidth={5.5}
+            copyP={b1CopyP}
+            primerOp={b1PrimerOp}
+            primerSnap={b1PrimerSnap}
+            primerOffsetY={48}
+            enzOp={b1EnzOp}
+            enzHeight={148}
+          />
+        </>
+      );
+    }
+
+    if (frame < b3HeatS) {
+      // === Generation 2 -> 4: vertical strand separation in X_L..X_R, copy from primer to border! ===
+      const sepP = easeInOutCubic(progress(frame, b2HeatS, b2CoolS - b2HeatS));
+      const primOp = fadeIn(frame, b2CoolS, 5);
+      const cP = easeInOutCubic(progress(frame, b2CopyS, b2End - b2CopyS));
+      const srcY = [360 - 20, 360 + 20, 680 - 20, 680 + 20];
+      const caps: ("left" | "right")[] = ["left", "right", "right", "left"];
+      return (
+        <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0 }}>
+          {ROW_Y_4.map((ry, i) => (
+            <MiniExactStrandOrDuplex
+              key={i}
+              cx={960}
+              cy={lerp(srcY[i], ry, sepP)}
+              width={X_R - X_L}
+              thickness={12}
+              gap={28}
+              templateCap={caps[i]}
+              primerOp={primOp}
+              copyP={cP}
+            />
+          ))}
+        </svg>
+      );
+    }
+
+    if (frame < b4HeatS) {
+      // === Generation 4 -> 8: vertical strand separation in X_L..X_R, copy from primer to border! ===
+      const sepP = easeInOutCubic(progress(frame, b3HeatS, b3CoolS - b3HeatS));
+      const primOp = fadeIn(frame, b3CoolS, 4);
+      const cP = easeInOutCubic(progress(frame, b3CopyS, b3End - b3CopyS));
+      const srcY = [
+        ROW_Y_4[0] - 14,
+        ROW_Y_4[0] + 14,
+        ROW_Y_4[1] - 14,
+        ROW_Y_4[1] + 14,
+        ROW_Y_4[2] - 14,
+        ROW_Y_4[2] + 14,
+        ROW_Y_4[3] - 14,
+        ROW_Y_4[3] + 14,
+      ];
+      const caps: ("left" | "right")[] = ["left", "right", "right", "left", "left", "right", "right", "left"];
+      return (
+        <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0 }}>
+          {ROW_Y_8.map((ry, i) => (
+            <MiniExactStrandOrDuplex
+              key={i}
+              cx={960}
+              cy={lerp(srcY[i], ry, sepP)}
+              width={X_R - X_L}
+              thickness={11}
+              gap={18}
+              templateCap={caps[i]}
+              primerOp={primOp}
+              copyP={cP}
+            />
+          ))}
+        </svg>
+      );
+    }
+
+    // === Generation 8 -> 16: strands separate into 2 clean columns (8 rows each), primers land, copy! ===
+    const sepP = easeInOutCubic(progress(frame, b4HeatS, b4CoolS - b4HeatS));
+    const primOp = fadeIn(frame, b4CoolS, 6);
+    const cP = easeInOutCubic(progress(frame, b4CopyS, b4End - b4CopyS));
+    const curW = lerp(X_R - X_L, 540, sepP);
+    // In Phase D ("heat-stable"), pull strands gently apart vertically within each 90px row around the large enzyme!
+    const enzDim = lerp(1.0, 0.72, heatSep);
+    const strandGap = 16;
+
+    return (
+      <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0 }}>
+        {S08_SLOTS_16.map((slot, i) => {
+          const row = Math.floor(i / 2);
+          const col = i % 2;
+          const cx = lerp(960, slot.x, sepP);
+          const cy = lerp(ROW_Y_8[row], slot.y, sepP);
+          const cap: "left" | "right" = col === 0 ? "left" : "right";
+          // During heat-stable beat, draw separated single strands strictly inside their 90 px row!
+          if (heatSep > 0.05) {
+            return (
+              <g key={i} opacity={enzDim}>
+                <MiniExactStrandOrDuplex
+                  cx={cx}
+                  cy={cy - heatSep * 13}
+                  width={curW}
+                  thickness={9.5}
+                  gap={strandGap}
+                  templateCap="left"
+                  primerOp={0}
+                  copyP={0}
+                />
+                <MiniExactStrandOrDuplex
+                  cx={cx}
+                  cy={cy + heatSep * 13}
+                  width={curW}
+                  thickness={9.5}
+                  gap={strandGap}
+                  templateCap="right"
+                  primerOp={0}
+                  copyP={0}
+                />
+              </g>
+            );
+          }
+          return (
+            <MiniExactStrandOrDuplex
+              key={i}
+              cx={cx}
+              cy={cy}
+              width={curW}
+              thickness={9.5}
+              gap={16}
+              templateCap={cap}
+              primerOp={primOp}
+              copyP={cP}
+            />
+          );
+        })}
+      </svg>
+    );
+  };
+
+  return (
+    <SceneFrame background="#DDE6E9">
+      <TubeBackdrop heat={heat} cool={cool} copy={copyWash} />
+
+      {/* Far-left dimmed column of 6 true long molecules present the WHOLE scene (Fix 3 & Fix 4!) */}
+      <svg
+        width={STAGE_W}
+        height={STAGE_H}
+        viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {s08LongCol.map((m, i) => (
+          <TrueLongDuplex
+            key={i}
+            cx={m.x}
+            cy={m.y}
+            totalW={252}
+            coreW={94}
+            thickness={7}
+            gap={13}
+            opacity={0.44}
+            variant={m.variant}
+          />
+        ))}
+      </svg>
+
+      {/* Upright target-border lines stay visible during the first doubling (and 2->4->8) */}
+      <RulerLines drawP={1} opacity={rulerOp} flashLeft={flashL} flashRight={flashR} />
+
+      {renderExactArea()}
+
+      {/* Large whole heat-stable enzyme standing in the orange tube while strands come apart around it! */}
+      {bigEnzOp > 0.004 ? (
+        <TaqEnzyme x={1150} y={505} dir={1} height={165} opacity={bigEnzOp} />
+      ) : null}
+
+      <StageLabel
+        x={124}
+        y={58}
+        opacity={titleOp}
+        fontSize={46}
+        weight={700}
+        fixedReason="stated ideal-model doubling endpoint"
+      >
+        One exact-length copy becomes 16
+      </StageLabel>
+
+      {/* Step word ("Heat" / "Cool" / "Copy") */}
+      {stepInfo.word && stepInfo.opacity > 0.004 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: stepLeft,
+            top: 58,
+            fontFamily: LABEL_FONT,
+            fontSize: 46,
+            fontWeight: 700,
+            lineHeight: 1.1,
+            color: stepInfo.color,
+            opacity: stepInfo.opacity,
+            whiteSpace: "nowrap",
+            pointerEvents: "none",
+          }}
+        >
+          {stepInfo.word}
+        </div>
+      ) : null}
+
+      {/* "DNA polymerase" label on quiet tube water below all rows */}
+      <StageLabel x={1115} y={914} opacity={enzLabelOp} fontSize={46} weight={700} align="center">
+        DNA polymerase
+      </StageLabel>
+      <LeaderLine x1={1112} y1={900} x2={1112} y2={592} opacity={enzLabelOp} color="#963608" />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08b — Silent 2.5 s run-on: the 16 separated exact duplexes cool, primers
+// land, and copy into 32 crisp exact-length duplexes! Far-left dimmed column
+// of 6 true long molecules stays in place. No enzymes parked on finished duplexes!
+// ---------------------------------------------------------------------------
+const s08b: React.FC = () => {
+  const { frame, durationInFrames } = useScene();
+
+  const cool = smoothPulse(frame, 0, 12, 24, 38);
+  const copyWash = smoothPulse(frame, 20, 34, 54, durationInFrames - 2);
+  const bigOut = fadeOut(frame, 0, 14);
+
+  const settleP = easeInOutCubic(progress(frame, 4, 24));
+  const primOp = fadeIn(frame, 10, 12);
+  const copyP = easeInOutCubic(progress(frame, 20, 36));
+  const curW = lerp(540, 290, settleP);
+
+  return (
+    <SceneFrame background="#DDE6E9">
+      <TubeBackdrop cool={cool} copy={copyWash} />
+
+      {/* Same far-left dimmed column of 6 true long molecules */}
+      <svg
+        width={STAGE_W}
+        height={STAGE_H}
+        viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {s08LongCol.map((m, i) => (
+          <TrueLongDuplex
+            key={i}
+            cx={m.x}
+            cy={m.y}
+            totalW={252}
+            coreW={94}
+            thickness={7}
+            gap={13}
+            opacity={0.44}
+            variant={m.variant}
+          />
+        ))}
+
+        {/* 16 separated pairs -> 32 exact-length duplexes filling the right 75% of frame */}
+        {S08B_SLOTS_32.map((slot, i) => {
+          const row = Math.floor(i / 4);
+          const col4 = i % 4;
+          const parentIdx = row * 2 + Math.floor(col4 / 2);
+          const parent = S08_SLOTS_16[parentIdx];
+          const isSecond = col4 % 2 === 1;
+          const startY = parent.y + (isSecond ? 14 : -14);
+          const cx = lerp(parent.x, slot.x, settleP);
+          const cy = lerp(startY, slot.y, settleP);
+          const cap: "left" | "right" = isSecond ? "right" : "left";
+
+          return (
+            <MiniExactStrandOrDuplex
+              key={i}
+              cx={cx}
+              cy={cy}
+              width={curW}
+              thickness={8.5}
+              gap={13}
+              templateCap={cap}
+              primerOp={primOp}
+              copyP={copyP}
+            />
+          );
+        })}
+      </svg>
+
+      {bigOut > 0.01 ? (
+        <TaqEnzyme x={1150} y={505} dir={1} height={165} opacity={bigOut} />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 — Saiki et al. (1988), clean 1-s moves to/from gel, 200 px bands,
+// NO dashed line, large centered letter-on-letter sequence check!
+// ---------------------------------------------------------------------------
+// Three wrong-length unintended DNA molecules in violet (two strands + rungs, distinct wrong lengths)
+// placed cleanly in wide open pockets between SLOTS_32 rows & columns!
+const VIOLET_WRONG_LENGTH = [
+  { x: 506, y: 340, w: 286, delay: 0 }, // clearly longer than 194 px coral copies
+  { x: 960, y: 524, w: 122, delay: 7 }, // clearly shorter than 194 px coral copies
+  { x: 1413, y: 708, w: 252, delay: 14 }, // different wrong length
+] as const;
+
+// 9 complementary base tooth shapes (0=flat, 1=pointed, 2=rounded) for "letter on letter" sequence check
+const PROBE_TEETH = [0, 1, 2, 0, 2, 1, 1, 0, 2] as const;
+
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fAfter = at("After");
+  const fMain = at("main product");
+  const fReal = at("Real PCR");
+  const fNobody = at("nobody wanted");
+  const fWrong = at("wrong stretch");
+  const fTested = at("tested for part");
+
+  // Clean opaque 1.0-second vertical moves (NO gray double picture!)
+  const toGel1 = easeInOutCubic(progress(frame, fAfter - 16, 30)); // 30 frames = 1.0 s!
+  const backToTube = easeInOutCubic(progress(frame, fReal - 10, 28));
+  const backToGel2 = easeInOutCubic(progress(frame, fWrong - 38, 28));
+
+  const gelOnStage =
+    frame < fReal - 10
+      ? toGel1
+      : frame < fWrong - 38
+      ? 1 - backToTube
+      : backToGel2;
+
+  const gelTranslateY = (1 - gelOnStage) * STAGE_H;
+  const tubeTranslateY = -gelOnStage * 120;
+
+  // Tube animations
+  const b1Heat = smoothPulse(frame, 18, 45, 90, 140) * 0.55;
+  const b3Heat = smoothPulse(frame, fReal + 8, fReal + 30, fReal + 55, fNobody + 24) * 0.7;
+
+  // Gel ONE LANE ONLY: band lands NEAR the 167 bp target mark (27 px below), NOT exactly on it!
+  const band1Slide = easeOutCubic(progress(frame, fAfter + 4, Math.max(28, fMain - fAfter + 6)));
+  const band1TargetY = GEL.targetBandY; // 465: thin target-length mark
+  const band1FinalY = GEL.targetBandY + 28; // 493: near that length, NOT exactly on it!
+  const band1Y = lerp(GEL.wellBottomY + 12, band1FinalY, band1Slide);
+  const band1Glow = fadeIn(frame, fMain - 6, 16);
+
+  // Beat 4 Sequence check: LARGE centered coral strand + complementary white probe settling letter-on-letter!
+  const seqAreaOp = fadeIn(frame, fTested - 22, 18);
+  const seqFocus = easeInOutCubic(progress(frame, fTested - 22, 24));
+  const seqSep = easeInOutCubic(progress(frame, fTested - 14, 20));
+  const probeDrop = easeOutCubic(progress(frame, fTested - 2, 26));
+
+  // Upper gel band & "167 bp target" mark step cleanly back to quiet 0.22 and drift up slightly during Sequence check
+  const upperGelOp = lerp(1.0, 0.22, seqFocus);
+  const upperGelShiftY = -seqFocus * 58;
+
+  const strandL = 510;
+  const strandR = 1410;
+  const strandMidY = 640;
+  const targetY = strandMidY - seqSep * 22;
+  const partnerY = strandMidY + seqSep * 96;
+  const teethPitch = 42;
+  const probeCount = PROBE_TEETH.length; // 9 teeth
+  const probeSpanW = probeCount * teethPitch; // 378 px
+  const probeW = probeSpanW + 36; // 414 px
+  const probeX = 960 - probeW / 2;
+  const teethStartX = 960 - ((probeCount - 1) * teethPitch) / 2;
+  const probeRestY = targetY - 46;
+  const probeY = lerp(targetY - 190, probeRestY, probeDrop);
+
+  // Labels (max 4 in s09): "Saiki and colleagues, 1988", "30 rounds", "167 bp target", "Sequence check"
+  const citeOp = fadeIn(frame, 14, 14);
+  const roundsOp = fadeIn(frame, fAfter - 2, 14);
+  const targetLabelOp = clamp((gelOnStage - 0.65) / 0.35) * upperGelOp * fadeIn(frame, fAfter + 6, 14);
+  const seqLabelOp = fadeIn(frame, fTested - 2, 14);
+
+  const textOnGel = gelOnStage > 0.55;
+  const topTextColor = textOnGel ? PALETTE.inkGel : PALETTE.inkTube;
+
+  return (
+    <SceneFrame background="#1F2430">
+      {/* Opaque Tube Layer */}
+      {gelOnStage < 0.999 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            transform: `translateY(${tubeTranslateY}px)`,
+            overflow: "hidden",
+          }}
+        >
+          <TubeBackdrop heat={Math.max(b1Heat, b3Heat)} />
+          <svg
+            width={STAGE_W}
+            height={STAGE_H}
+            viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+            style={{ position: "absolute", inset: 0, overflow: "visible" }}
+          >
+            {SLOTS_32.map((slot, i) => (
+              <MiniCoralDuplex
+                key={i}
+                cx={slot.x + Math.sin(frame / 75 + i) * 4}
+                cy={slot.y + Math.cos(frame / 65 + i) * 3}
+                width={194}
+                thickness={8}
+                gap={12}
+                opacity={1}
+              />
+            ))}
+
+            {/* Beat 3: three wrong-length violet DNA molecules (two strands + rungs, NO flat gray bars!) */}
+            {frame >= fReal - 10
+              ? VIOLET_WRONG_LENGTH.map((m, i) => {
+                  const enter = easeOutCubic(progress(frame, fNobody - 24 + m.delay, 18));
+                  if (enter <= 0.01) return null;
+                  return (
+                    <VioletWrongLengthDuplex
+                      key={`vl-${i}`}
+                      cx={m.x}
+                      cy={m.y}
+                      width={m.w}
+                      thickness={9}
+                      gap={14}
+                      scale={lerp(0.84, 1.0, enter)}
+                      opacity={enter}
+                    />
+                  );
+                })
+              : null}
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Opaque Agarose Gel Layer — ONE LANE ONLY (right well seamlessly masked with painted gel surface!) */}
+      {gelOnStage > 0.001 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            transform: `translateY(${gelTranslateY}px)`,
+            overflow: "hidden",
+          }}
+        >
+          <Img
+            src={mediaSrc("gel-lane-bg.jpg") ?? ""}
+            style={{
+              position: "absolute",
+              width: STAGE_W,
+              height: STAGE_H,
+              objectFit: "cover",
+            }}
+          />
+          {/* Seamless painted gel patch covering the second (right) well and its bevel so only ONE lane appears */}
+          <div
+            style={{
+              position: "absolute",
+              left: 1055,
+              top: 88,
+              width: 350,
+              height: 146,
+              overflow: "hidden",
+              pointerEvents: "none",
+              WebkitMaskImage:
+                "radial-gradient(ellipse 50% 50% at 50% 50%, rgba(0,0,0,1) 74%, rgba(0,0,0,0) 100%)",
+              maskImage:
+                "radial-gradient(ellipse 50% 50% at 50% 50%, rgba(0,0,0,1) 74%, rgba(0,0,0,0) 100%)",
+            }}
+          >
+            <Img
+              src={mediaSrc("gel-lane-bg.jpg") ?? ""}
+              style={{
+                position: "absolute",
+                left: -760,
+                top: -300,
+                width: STAGE_W,
+                height: STAGE_H,
+                objectFit: "cover",
+              }}
+            />
+          </div>
+          <svg
+            width={STAGE_W}
+            height={STAGE_H}
+            viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {/* Single gel lane — coral band lies NEAR the thin target mark, NOT exactly on it! */}
+            <g opacity={upperGelOp} transform={`translate(0, ${upperGelShiftY})`}>
+              {/* Thin horizontal target-length mark beside Lane 1 */}
+              <line
+                x1={GEL.lane1X + GEL.bandW / 2 + 16}
+                y1={band1TargetY}
+                x2={GEL.lane1X + GEL.bandW / 2 + 64}
+                y2={band1TargetY}
+                stroke={PALETTE.inkGel}
+                strokeWidth={3.5}
+                strokeLinecap="round"
+                opacity={0.92}
+              />
+
+              {/* Lane 1: BRIGHT CORAL main PCR product band (200 px wide, resting NEAR target mark!) */}
+              <g opacity={clamp(band1Slide * 1.2)}>
+                <rect
+                  x={GEL.lane1X - GEL.bandW / 2 - 8}
+                  y={band1Y - 24}
+                  width={GEL.bandW + 16}
+                  height={48}
+                  rx={16}
+                  fill={PALETTE.coral}
+                  opacity={0.28 + band1Glow * 0.24}
+                />
+                <rect
+                  x={GEL.lane1X - GEL.bandW / 2}
+                  y={band1Y - 14}
+                  width={GEL.bandW}
+                  height={28}
+                  rx={8}
+                  fill={PALETTE.coral}
+                  stroke="#FFD1C9"
+                  strokeWidth={1.6}
+                  strokeOpacity={0.65}
+                />
+              </g>
+            </g>
+
+            {/* Beat 4 Sequence check: LARGE centered coral strand + short white probe matching tooth-on-tooth! */}
+            {seqAreaOp > 0.01 ? (
+              <g opacity={seqAreaOp}>
+                {/* Partner strand eases calmly downward and dims */}
+                <g opacity={lerp(1.0, 0.36, seqSep)}>
+                  <DnaRibbonSvg
+                    x0={strandL}
+                    x1={strandR}
+                    y={partnerY}
+                    thickness={14}
+                    primerCap="left"
+                    capW={PRIMER_LEN}
+                    flushEnds
+                  />
+                </g>
+
+                {/* Bright target coral strand with 9 shaped upward base teeth */}
+                <DnaRibbonSvg
+                  x0={strandL}
+                  x1={strandR}
+                  y={targetY}
+                  thickness={15}
+                  primerCap="right"
+                  capW={PRIMER_LEN}
+                  flushEnds
+                />
+                {PROBE_TEETH.map((kind, i) => {
+                  const tx = teethStartX + i * teethPitch;
+                  const topEdge = targetY - 7;
+                  if (kind === 0) {
+                    return (
+                      <rect
+                        key={i}
+                        x={tx - 11}
+                        y={topEdge - 22}
+                        width={22}
+                        height={24}
+                        rx={3}
+                        fill={PALETTE.coral}
+                        stroke="#FFD6CE"
+                        strokeWidth={1.4}
+                      />
+                    );
+                  }
+                  if (kind === 1) {
+                    return (
+                      <polygon
+                        key={i}
+                        points={`${tx - 12},${topEdge + 1} ${tx - 12},${topEdge - 11} ${tx},${topEdge - 24} ${tx + 12},${topEdge - 11} ${tx + 12},${topEdge + 1}`}
+                        fill={PALETTE.coral}
+                        stroke="#FFD6CE"
+                        strokeWidth={1.4}
+                        strokeLinejoin="round"
+                      />
+                    );
+                  }
+                  return (
+                    <path
+                      key={i}
+                      d={`M ${tx - 12} ${topEdge + 1} L ${tx - 12} ${topEdge - 12} A 12 12 0 0 1 ${tx + 12} ${topEdge - 12} L ${tx + 12} ${topEdge + 1} Z`}
+                      fill={PALETTE.coral}
+                      stroke="#FFD6CE"
+                      strokeWidth={1.4}
+                    />
+                  );
+                })}
+
+                {/* Short white probe bar descending onto coral strand with EXACT complementary sockets! */}
+                <g transform={`translate(0, ${probeY})`}>
+                  {/* Subtle glow as probe locks in */}
+                  {probeDrop > 0.85 ? (
+                    <rect
+                      x={probeX - 10}
+                      y={-10}
+                      width={probeW + 20}
+                      height={48}
+                      rx={14}
+                      fill={PALETTE.probe}
+                      opacity={(probeDrop - 0.85) / 0.15 * 0.25}
+                    />
+                  ) : null}
+                  <rect
+                    x={probeX}
+                    y={0}
+                    width={probeW}
+                    height={16}
+                    rx={6}
+                    fill={PALETTE.probe}
+                    stroke="#CFC8B6"
+                    strokeWidth={1.6}
+                  />
+                  {/* Matching downward complementary base notches (locks tooth-on-tooth into coral strand!) */}
+                  {PROBE_TEETH.map((kind, i) => {
+                    const tx = teethStartX + i * teethPitch;
+                    if (kind === 0) {
+                      return (
+                        <g key={i}>
+                          <rect x={tx - 12} y={13} width={4} height={15} rx={1} fill={PALETTE.probe} />
+                          <rect x={tx + 8} y={13} width={4} height={15} rx={1} fill={PALETTE.probe} />
+                          <rect x={tx - 9} y={15} width={18} height={12} fill="#1E2332" opacity={0.42} />
+                        </g>
+                      );
+                    }
+                    if (kind === 1) {
+                      return (
+                        <polygon
+                          key={i}
+                          points={`${tx - 14},13 ${tx + 14},13 ${tx + 14},30 ${tx},16 ${tx - 14},30`}
+                          fill={PALETTE.probe}
+                        />
+                      );
+                    }
+                    return (
+                      <path
+                        key={i}
+                        d={`M ${tx - 14} 13 L ${tx + 14} 13 L ${tx + 14} 28 A 14 10 0 0 0 ${tx - 14} 28 Z`}
+                        fill={PALETTE.probe}
+                      />
+                    );
+                  })}
+                </g>
+              </g>
+            ) : null}
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Top-left citation & cycle count — x=290 keeps letters clear inside smooth gel slab interior */}
+      <StageLabel
+        x={290}
+        y={58}
+        opacity={citeOp}
+        color={topTextColor}
+        fontSize={38}
+        weight={600}
+        fixedReason="study citation year"
+      >
+        Saiki and colleagues, 1988
+      </StageLabel>
+      <StageLabel
+        x={290}
+        y={114}
+        opacity={roundsOp}
+        color={topTextColor}
+        fontSize={44}
+        weight={700}
+        fixedReason="study cycle count spoken aloud"
+      >
+        30 rounds
+      </StageLabel>
+
+      {/* "167 bp target" right beside the thin target mark on the gel */}
+      <StageLabel
+        x={GEL.lane1X + GEL.bandW / 2 + 80}
+        y={band1TargetY - 26 + gelTranslateY + upperGelShiftY}
+        opacity={targetLabelOp}
+        color={PALETTE.inkGel}
+        fontSize={46}
+        weight={600}
+        fixedReason="known target length from study"
+      >
+        167 bp target
+      </StageLabel>
+
+      {/* Sequence check label cleanly centered in open dark indigo band below the probe */}
+      <StageLabel
+        x={960}
+        y={836}
+        opacity={seqLabelOp}
+        color={PALETTE.inkGel}
+        fontSize={46}
+        weight={600}
+        align="center"
+      >
+        Sequence check
+      </StageLabel>
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10 — Calm closing synthesis: zero overlaps, zero clipping, huge hero duplex!
+// ---------------------------------------------------------------------------
+const CLOSING_COPIES = (() => {
+  const cols = [250, 605, 960, 1315, 1670];
+  const rows = [215, 365, 520, 685, 835];
+  const out: { x: number; y: number }[] = [];
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < cols.length; c++) {
+      // Reserve wide clear center pocket for hero duplex & "DNA primer" label
+      if (r === 2 && c >= 1 && c <= 3) continue;
+      if (r === 1 && c === 1) continue;
+      out.push({ x: cols[c], y: rows[r] });
+    }
+  }
+  return out;
+})();
+
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+  const fShort = at("one short stretch");
+  const fPrimers = at("Two primers mark");
+  const fRepeats = at("copying repeats");
+  const fOutnum = at("soon outnumber");
+
+  const heroP = easeInOutCubic(progress(frame, fPrimers - 8, 30));
+  const heroScale = lerp(1.0, 1.24, heroP);
+  const crowdCalm = lerp(0.95, 0.88, heroP);
+
+  // Story-carrying wave on "copying repeats" -> "soon outnumber": outer exact-length copies arrive & swell while long ones recede!
+  const edgeShift = easeInOutCubic(progress(frame, fRepeats - 12, Math.max(48, fOutnum - fRepeats + 32))) * 46;
+  const longOp = lerp(0.76, 0.38, easeInOutCubic(progress(frame, fRepeats, 52)));
+  const settleIn = easeOutCubic(progress(frame, fShort - 10, 32));
+  const primerLabelOp = fadeIn(frame, fPrimers, 12);
+  const exactLabelOp = fadeIn(frame, fOutnum - 14, 14);
+
+  return (
+    <SceneFrame background="#DDE6E9">
+      <TubeBackdrop />
+
+      <svg
+        width={STAGE_W}
+        height={STAGE_H}
+        viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        {/* Two truly drawn longer molecules (one long original + one strand starting at primer border!) */}
+        <TrueLongDuplex cx={310 - edgeShift * 0.5} cy={108 - edgeShift * 0.25} totalW={340} coreW={110} thickness={7.5} gap={14} opacity={longOp} variant="orig-plum" />
+        <TrueLongDuplex cx={1610 + edgeShift * 0.5} cy={108 - edgeShift * 0.25} totalW={340} coreW={110} thickness={7.5} gap={14} opacity={longOp} variant="orig-teal" />
+
+        {/* Surrounding exact-length coral duplexes: 12 already present, 9 more arrive in a smooth wave during "copying repeats"! */}
+        {CLOSING_COPIES.map((p, i) => {
+          const isWave = i >= 12;
+          const waveEnter = isWave
+            ? easeOutCubic(progress(frame, fRepeats - 16 + (i - 12) * 8, 22))
+            : 1;
+          if (waveEnter <= 0.01) return null;
+          const growBoost = easeInOutCubic(progress(frame, fOutnum - 18, 34)) * 0.08;
+          return (
+            <MiniCoralDuplex
+              key={i}
+              cx={lerp(p.x, p.x * 0.98 + 960 * 0.02, settleIn)}
+              cy={p.y}
+              width={182}
+              thickness={8.5}
+              gap={14}
+              scale={(isWave ? lerp(0.55, 1.0, waveEnter) : 1.0) + growBoost}
+              opacity={crowdCalm * waveEnter}
+            />
+          );
+        })}
+
+        {/* Huge hero exact-length coral duplex centered at (960, 520) */}
+        <MiniCoralDuplex
+          cx={960}
+          cy={520}
+          width={480}
+          thickness={13}
+          gap={28}
+          scale={heroScale}
+          glow={heroP * 0.35}
+          opacity={1}
+        />
+      </svg>
+
+      {/* Labels on clean open quiet water */}
+      <StageLabel x={472} y={334} opacity={primerLabelOp} fontSize={46} weight={600}>
+        DNA primer
+      </StageLabel>
+      <LeaderLine
+        x1={660}
+        y1={392}
+        x2={960 - (480 * heroScale) / 2 + 44 * heroScale}
+        y2={520 + 14 * heroScale}
+        opacity={primerLabelOp}
+      />
+
+      <StageLabel x={960} y={928} opacity={exactLabelOp} fontSize={46} weight={700} align="center">
+        Exact-length copies
+      </StageLabel>
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11_end_card — Shared STEMhop end card ONLY
+// ---------------------------------------------------------------------------
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s08b,
+  s09,
+  s10,
+  s11_end_card,
+};
