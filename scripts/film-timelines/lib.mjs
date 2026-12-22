@@ -245,6 +245,24 @@ export function sceneTimes(script, cues, duration) {
   return { scenes: out, spoken, matched, questions };
 }
 
+/**
+ * Where each level starts in a film that climbs the ladder (a script with `rungs`; each scene names its
+ * `level`): [{ level, start }], simplest first, the first at 0. A level starts with its first scene, which is
+ * the moment the film's own ladder badge moves up. All or nothing: a level that cannot be timed gives [], so a
+ * page never sends a viewer to the wrong second.
+ */
+export function levelStarts(script, cues, duration) {
+  const want = Object.keys(script?.rungs ?? {});
+  if (want.length < 2) return [];
+  const { scenes } = sceneTimes(script, cues, duration);
+  const list = script.scenes.filter((s) => s && typeof s.id === 'string');
+  const out = want.map((level, n) => {
+    const at = scenes[list.findIndex((s) => s.level === level)];
+    return { level, start: n === 0 && at === scenes[0] ? 0 : at?.matched ? at.start : null };
+  });
+  return out.every((o, i) => o.start !== null && (i === 0 || o.start > out[i - 1].start)) ? out : [];
+}
+
 /** How far a film's scenes could be timed: 'timed' (every spoken scene), 'partial' (at least 4 in 5; the
  *  others join the scene before them) or 'untimed'. */
 export function timingStatus(t) {

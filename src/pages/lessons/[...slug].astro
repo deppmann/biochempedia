@@ -176,12 +176,10 @@ const isGuide = course.tier === 'families';
             (chosen 2026-11-22)
    They are open in the Skim and Films stops either way. */
 const TAKE_HOMES_OPEN = false;
-// MCAT practice, linked forward: the practice page links every question back to its lesson; this
-// inverts that at deploy time. The lesson's own MCAT-style questions (college lessons only, as on
-// /mcat/practice/) plus passage-set questions whose lesson link names this lesson.
-const mcatDiscrete = course.tier !== 'highschool' && course.tier !== 'families' ? lesson.mcatQuestions.length : 0;
+// MCAT passage questions, linked forward: those whose lesson link names this lesson, inverted at deploy time.
+// The lesson's own MCAT-style questions are not counted here: they are in the lesson quiz (the finish line says
+// how many), and a second link to the same questions read as a second quiz (heartbeat idea, 2026-12-22).
 const mcatPassage = MCAT_SETS.reduce((n, st) => n + st.questions.filter((q) => q.lesson.slug === lesson.slug).length, 0);
-const mcatCount = mcatDiscrete + mcatPassage;
 const ex = lesson.explainer;
 const exLen = ex ? `${Math.floor(ex.durationSec / 60)}:${String(Math.round(ex.durationSec % 60)).padStart(2, '0')}` : '';
 
@@ -472,8 +470,8 @@ const videosLd = [
         <MethodPopout lesson={entry.data.slug} />
         <AbbrNote />
 
-        {mcatCount > 0 && (
-          <p class="mcat-forward" data-lt-only="lesson"><a href={`/mcat/practice/?lesson=${lesson.slug}`}>Practice questions on this lesson ({mcatCount}) →</a> <span>MCAT-style, original, each with an explanation</span></p>
+        {mcatPassage > 0 && (
+          <p class="mcat-forward" data-lt-only="lesson"><a href={`/mcat/practice/?lesson=${lesson.slug}`}>MCAT-style passage questions on this lesson ({mcatPassage}) →</a> <span>Each starts from a passage with data. They are not in the lesson quiz below.</span></p>
         )}
 
         {/* Before this / After this / Elsewhere: written offline (src/data/lesson-links.json); outside every data-pagefind-body region. */}
@@ -502,7 +500,7 @@ const videosLd = [
           </section>
         )}
 
-        <FinishLine slug={entry.data.slug} qCount={qCount} prev={prevNav} next={nextNav} allHref={courseHref(course.slug)} nextCourse={nextCourse} mcat={lesson.mcatQuestions.length > 0} guide={isGuide} />
+        <FinishLine slug={entry.data.slug} qCount={qCount} prev={prevNav} next={nextNav} allHref={courseHref(course.slug)} nextCourse={nextCourse} mcat={lesson.mcatQuestions.length} guide={isGuide} />
 
 
         <div class="lesson-foot">

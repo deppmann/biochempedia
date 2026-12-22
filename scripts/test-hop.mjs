@@ -291,18 +291,29 @@ check('a short version that fails the relative test is a "Short summary", never 
     assert.ok(/^(Simpler: .+\. )?Short summary: read (it|the [a-z0-9 ]+ version) here\.$/.test(text), `${x.l.slug}: ${text}`);
   }
 });
-check('one idea is named: the lesson\u2019s main idea, the first in the graph\u2019s record, by its short name', () => {
+check('the first idea named is the one the opening film teaches, unless the lesson title names another more fully', () => {
+  const lead = (slug) => api.hops(slug)[0].id;
+  assert.equal(lead('dissociative-eating-personality-disorders'), 'eating-disorders');
+  assert.equal(lead('diffusion-and-osmosis'), 'diffusion');
+  assert.equal(lead('kidney'), 'kidney');
+  assert.equal(lead('ap-common-ancestry'), 'evidence-for-evolution', 'a film on two of the ideas: the one the lesson is named for');
+  assert.equal(lead('adult-neurogenesis'), 'adult-neurogenesis', 'the title wins over the film');
+  assert.equal(lead('memory-consolidation'), 'memory-consolidation', 'the title wins over the film');
   for (const x of sentences) {
-    assert.equal(x.s.ideas[0].id, graph.lessons[x.l.slug].concepts.find((id) => graph.concepts[id].rungs.some((r) => r.lesson === x.l.slug && r.role === 'core')), x.l.slug);
+    assert.equal(x.s.ideas[0].id, lead(x.l.slug), x.l.slug);
     const c = graph.concepts[x.s.ideas[0].id];
     assert.ok(x.lines[0][2].toLowerCase().includes(inSentence(x.s.ideas[0].id, c.short ?? c.name).toLowerCase()), `${x.l.slug}: ${x.lines[0][2]}`);
     assert.ok(!/ and also |more idea/.test(x.lines[0][2]), x.l.slug);
+    // The others, all or none, in a sentence of their own after it.
+    const rest = / It also teaches (.*)\.$/.exec(x.lines[0][2])?.[1];
+    if (rest) for (const i of x.s.ideas.slice(1)) assert.ok(rest.includes(inSentence(i.id, i.label ?? i.name)), `${x.l.slug}: ${rest}`);
   }
+  assert.ok(sentences.filter((x) => / It also teaches /.test(x.lines[0][2])).length > 100);
 });
 check('school lessons name their level; college lessons name their course', () => {
   for (const x of sentences) {
     if (x.l.rank >= 3 && x.s.tight < 3) assert.ok(x.lines[0][2].includes(` in ${x.l.courseTitle}`), x.l.slug);
-    else if (x.l.rank > 0 && x.l.rank <= 2) assert.ok(x.lines[0][2].endsWith(`${levelShort(x.l.rank, subjectOfSlug(x.l.slug))} level${courseBy.get(x.l.course)?.levelNote && x.s.tight < 4 ? ' (AP)' : ''}.`), x.l.slug);
+    else if (x.l.rank > 0 && x.l.rank <= 2) assert.ok(x.lines[0][2].replace(/ It also teaches .*$/, '').endsWith(`${levelShort(x.l.rank, subjectOfSlug(x.l.slug))} level${courseBy.get(x.l.course)?.levelNote && x.s.tight < 4 ? ' (AP)' : ''}.`), x.l.slug);
   }
 });
 check(`the closed sentence fits four phone lines: at most ${SENTENCE_MAX} characters in all`, () => {

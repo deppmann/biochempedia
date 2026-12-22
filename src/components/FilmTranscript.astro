@@ -24,18 +24,23 @@ interface Props {
   title: string;
   /** Unique per film on the page; becomes the link target sx-film-<id>. */
   id: string;
+  /** A film that climbs the ladder: where its levels start. Each gets a heading in the transcript. */
+  levels?: { level: string; start: number }[];
 }
-const { captions, title, id } = Astro.props;
-const paras = transcriptBlocksFor(captions);
+const { captions, title, id, levels } = Astro.props;
+const paras = transcriptBlocksFor(captions, levels);
 ---
 
 {paras && (
   <details class="film-transcript" id={`sx-film-${id}`} data-pagefind-weight="0.7">
     <summary>Read the transcript <span class="ft-of">of “{title}”</span></summary>
     <h3 class="ft-h" id={`sx-film-${id}-h`}>Film transcript: {title}</h3>
-    {paras.map((p) => p.answer
-      ? <details class="ft-answer"><summary>Show the answer</summary><p>{p.text}</p></details>
-      : <p>{p.text}</p>)}
+    {paras.map((p) => <>
+      {p.level && <h4 class="ft-level">{p.level}</h4>}
+      {p.answer
+        ? <details class="ft-answer"><summary>Show the answer</summary><p>{p.text}</p></details>
+        : <p>{p.text}</p>}
+    </>)}
   </details>
 )}
 
@@ -45,6 +50,7 @@ const paras = transcriptBlocksFor(captions);
   .film-transcript > summary:hover { color: var(--ddp-color-accent); }
   .ft-of { font-weight: 400; color: var(--ddp-color-muted); }
   .ft-h { margin: 0; padding: var(--ddp-space-2) var(--ddp-space-4) 0; border-top: 1px solid var(--ddp-color-line); font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; color: var(--ddp-color-muted); }
+  .ft-level { margin: 0; padding: var(--ddp-space-3) var(--ddp-space-4) 0; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); }
   .film-transcript p { margin: 0; padding: var(--ddp-space-2) var(--ddp-space-4); font-size: var(--ddp-text-sm); line-height: 1.65; color: var(--ddp-color-ink-soft); }
   .film-transcript > :last-child { padding-bottom: var(--ddp-space-4); }
   /* The hidden answer: a one-line fold in the transcript's own type, indented like its paragraphs. */

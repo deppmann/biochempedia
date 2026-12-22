@@ -11,5 +11,10 @@ const find = (alt) => KINDS.find((k) => k.start.test(alt ?? ''));
 export const figureKind = (alt) => find(alt)?.kind;
 /** The tag shown under the figure. */
 export const figureLabel = (alt) => (find(alt) ?? KINDS[0]).label;
-/** The alt text without its opening disclosure. */
-export const figureAltText = (alt) => { const k = find(alt); return k ? alt.replace(k.start, '') : alt; };
+/** The alt text a page prints: the author's, without its opening disclosure and with a capital first, so a screen
+ *  reader starts with what the picture shows. Every page that shows a figure prints figureLabel() in its caption,
+ *  where everyone meets it once. (A first word like "mRNA" or "c-Fos" keeps its case.) */
+export const figureAltText = (alt) => {
+  const k = find(alt);
+  return k ? alt.replace(k.start, '').replace(/^(?![a-z]-)[a-z](?=[a-z]*(?![A-Za-z0-9]))/, (c) => c.toUpperCase()) : alt;
+};
