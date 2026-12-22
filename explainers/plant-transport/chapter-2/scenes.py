@@ -249,18 +249,26 @@ class S02Link(LiveScene):
         self.add(vap)
         pulled = T("pulled", 36, RED).move_to([-3.7, 3.25, 0])
         self.play(FadeIn(pulled), run_time=0.5)
-        # Right: a living tube, visibly cellular.
-        cells = VGroup(*[RoundedRectangle(corner_radius=0.18, width=1.7, height=1.45, stroke_color=AMBER, stroke_width=4,
-                                          fill_color=AMBER, fill_opacity=0.12).move_to([0.6 + 1.7 * i, 0.35, 0]) for i in range(3)])
-        cyto = VGroup(*[Circle(radius=0.32, stroke_color=GREEN, stroke_width=3, fill_color=GREEN, fill_opacity=0.18).move_to([0.6 + 1.7 * i, 0.35, 0]) for i in range(3)])
+        # Right: a living sieve tube. Its cells have no nucleus and open end walls (sieve plates, WHITE, as in the
+        # sieve-plate scene); the companion cells beside it keep theirs.
+        cells = VGroup(Rectangle(width=5.1, height=1.15, stroke_width=0, fill_color=AMBER, fill_opacity=0.12).move_to([2.3, 0.5, 0]),
+                       Line([-0.25, 1.075, 0], [4.85, 1.075, 0], color=AMBER, stroke_width=4),
+                       Line([-0.25, -0.075, 0], [4.85, -0.075, 0], color=AMBER, stroke_width=4))
+        for x in (-0.25, 1.45, 3.15, 4.85):
+            for y in (-0.02, 0.24, 0.76, 1.02):
+                cells.add(Line([x, y - (0.055 if abs(y - 0.5) > 0.4 else 0.07), 0], [x, y + (0.055 if abs(y - 0.5) > 0.4 else 0.07), 0], color=WHITE, stroke_width=7))
+        cyto = VGroup(*[VGroup(RoundedRectangle(corner_radius=0.14, width=1.6, height=0.62, stroke_color=AMBER, stroke_width=3,
+                                                fill_color=AMBER, fill_opacity=0.05).move_to([0.6 + 1.7 * i, -0.42, 0]),
+                               Circle(radius=0.19, stroke_color=GREEN, stroke_width=3, fill_color=GREEN, fill_opacity=0.35).move_to([0.6 + 1.7 * i, -0.42, 0])) for i in range(3)])
         self.at("Sugar rides")
         self.play(FadeIn(cells), FadeIn(cyto), run_time=0.8)
-        sf = flow([[0.0, 0.35, 0], [4.6, 0.35, 0]], 8, GOLD, 0.11, 0.13)
+        sf = flow([[-0.1, 0.5, 0], [4.7, 0.5, 0]], 8, GOLD, 0.11, 0.13)
         self.add(sf)
         self.at("living sieve tubes")
         label = T("living sieve tube", 32, AMBER).move_to([2.3, 1.65, 0])
-        self.play(FadeIn(label), run_time=0.5)
-        roots = VGroup(*[Line([4.8, -0.35, 0], [4.8 + d, -2.4, 0], color=GREY, stroke_width=4) for d in (-0.9, -0.35, 0.4, 0.95)])
+        comp = T("companion cells, with nuclei", 26, GREEN).move_to([1.75, -1.1, 0])
+        self.play(FadeIn(label), FadeIn(comp), run_time=0.5)
+        roots = VGroup(*[Line([5.2, 0.1, 0], [5.2 + d, -2.4, 0], color=GREY, stroke_width=4) for d in (-0.45, -0.1, 0.4, 0.95)])
         self.at("nothing evaporates")
         no_vap = cross([5.3, 2.3, 0], 0.75)
         self.play(FadeIn(roots), Create(no_vap), run_time=0.7)

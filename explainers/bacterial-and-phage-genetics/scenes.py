@@ -507,24 +507,29 @@ class S08Hfr(SpokenScene):
         hfr = T("Hfr", 36, ORANGE).move_to(xy(DONOR_X, 2.80))
         self.play(FadeIn(hfr), run_time=0.70)
         self.at("Transfer now pulls")
-        # In the enlarged transfer view the recipient chromosome stays separate from incoming DNA.
-        strip = VMobject(stroke_color=TEXT, stroke_width=15).set_points_smoothly(
-            [xy(-5.50, 0.04), xy(-3.75, -0.39), xy(-2.44, -0.13), xy(-0.75, 0),
+        # One strand peels off at the origin and is copied again behind it: the donor's ring and its markers stay whole.
+        ring_angles = (0.32 + 0.45, 0.32 + 1.15, 0.32 + 1.75)
+        ring_marks = VGroup(*[
+            marker(i, chrom_d.get_center() + 1.19 * np.array([np.cos(a), np.sin(a), 0]), 1.53)
+            for i, a in enumerate(ring_angles)
+        ])
+        strip = VMobject(stroke_color=TEXT, stroke_width=9).set_points_smoothly(
+            [xy(-3.05, 0.0), xy(-2.30, -0.16), xy(-0.75, 0),
              xy(0.75, 0), xy(1.93, 0.52), xy(3.15, 0.69)]
         )
         arrow = Arrow(xy(-0.71, 0.66), xy(0.71, 0.66), buff=0, color=ORANGE,
                       stroke_width=5, tip_length=0.24)
-        origin = strip.get_subcurve(0.96, 1).set_stroke(color=ORANGE, width=17)
-        starting_proportions = tuple(0.49 - 0.014 * (t - ENTRY[0]) for t in ENTRY)
+        origin = strip.get_subcurve(0.955, 1).set_stroke(color=ORANGE, width=13)
+        starting_proportions = tuple(0.47 - 0.0185 * (t - ENTRY[0]) for t in ENTRY)
         marks = VGroup(*[
             marker(i, strip.point_from_proportion(u), 1.53)
             for i, u in enumerate(starting_proportions)
         ])
-        self.play(
-            ReplacementTransform(chrom_d, strip), ReplacementTransform(embedded, origin),
-            chrom_r.animate.shift(DOWN * 0.82), GrowArrow(arrow), run_time=1.32,
-        )
-        self.play(FadeIn(marks), run_time=0.41)
+        self.play(FadeIn(ring_marks), chrom_r.animate.shift(DOWN * 0.82), GrowArrow(arrow), run_time=0.50)
+        self.bring_to_front(embedded)
+        self.play(Create(strip), run_time=0.75, rate_func=linear)
+        self.add(origin)
+        self.play(TransformFromCopy(ring_marks, marks), run_time=0.48)
         self.at("through the same origin")
         self.play(*[
             MoveAlongPath(mark, VMobject().set_points_smoothly(
@@ -533,17 +538,14 @@ class S08Hfr(SpokenScene):
             for mark, start in zip(marks, starting_proportions)
         ], run_time=3.16, rate_func=linear)
         self.at("pairs usually separate")
-        kept = strip.get_subcurve(0.68, 1)
-        rest = strip.get_subcurve(0, 0.47)
+        kept = strip.get_subcurve(0.655, 1)
+        rest = strip.get_subcurve(0, 0.655)
         self.remove(strip)
-        self.add(kept, rest)
+        self.add(rest, kept, marks, origin)
         self.play(
-            FadeOut(bridge), FadeOut(arrow), donor.animate.shift(LEFT * 0.34),
-            recipient.animate.shift(RIGHT * 0.34), rest.animate.shift(LEFT * 0.34),
-            kept.animate.shift(RIGHT * 0.34), marks[0].animate.shift(RIGHT * 0.34),
-            marks[1].animate.shift(RIGHT * 0.34), marks[2].animate.move_to(xy(-2.06, -0.20)),
-            chrom_r.animate.shift(RIGHT * 0.34),
-            origin.animate.shift(RIGHT * 0.34), hfr.animate.shift(LEFT * 0.34),
+            FadeOut(bridge), FadeOut(arrow), FadeOut(rest), FadeOut(marks[2]),
+            VGroup(donor, chrom_d, embedded, ring_marks, hfr).animate.shift(LEFT * 0.34),
+            VGroup(recipient, kept, marks[0], marks[1], chrom_r, origin).animate.shift(RIGHT * 0.34),
             run_time=1.63,
         )
         self.at("recipients receive only part")
@@ -554,23 +556,18 @@ class S08Hfr(SpokenScene):
         ).move_to(kept.get_center() + RIGHT * 0.37)
         self.play(
             FadeIn(piece), FadeIn(received_patch),
-            kept.animate.set_stroke(color=GOLD, width=22).shift(RIGHT * 0.37),
+            kept.animate.set_stroke(color=GOLD, width=16).shift(RIGHT * 0.37),
             marks[0].animate.shift(RIGHT * 0.37), marks[1].animate.shift(RIGHT * 0.37),
             origin.animate.shift(RIGHT * 0.37), run_time=1.29,
         )
         self.bring_to_front(kept, marks[0], marks[1], origin)
         self.at("The remaining F sequence")
-        last = T("F sequence arrives last", 31, ORANGE).move_to(xy(DONOR_X, -3.02))
-        remaining = rest.get_subcurve(0, 0.18).set_stroke(color=ORANGE, width=24)
-        tail_patch = RoundedRectangle(
-            width=2.01, height=1.12, corner_radius=0.28, stroke_width=0,
-            fill_color=ORANGE, fill_opacity=0.53,
-        ).move_to(rest.get_start() + RIGHT * 0.65)
-        self.play(
-            FadeOut(received_patch), FadeIn(tail_patch), Create(remaining),
-            run_time=0.82,
-        )
-        self.play(FadeIn(last), origin.animate.set_stroke(opacity=0.2), run_time=1.13)
+        last = T("rest of F arrives last", 31, ORANGE).move_to(xy(DONOR_X, -3.02))
+        halo = Arc(radius=1.19, start_angle=-0.30, angle=0.62, arc_center=chrom_d.get_center(),
+                   color=ORANGE, stroke_width=52, stroke_opacity=0.45)
+        self.play(FadeOut(received_patch), FadeIn(halo), run_time=0.82)
+        self.bring_to_front(origin)                  # its leading end carries the first part of F
+        self.play(FadeIn(last), run_time=1.13)
         self.finish()
 
 
@@ -584,8 +581,8 @@ class S09Timeline(SpokenScene):
             bridge = Line(donor.get_right(), recipient.get_left(), color=TEAL, stroke_width=6)
             row_dna = VGroup(*[marker(i, xy(-4.78 - 0.37 * i, y), 0.81) for i in range(len(ENTRY))])
             rows.append((donor, recipient, bridge, row_dna))
-            received.append(VGroup(*row_dna[:j]))
-        self.add(*[obj for row in rows for obj in row])
+            received.append(VGroup(*row_dna[:j]).copy())   # copies cross; the donor keeps every marker
+        self.add(*[obj for row in rows for obj in row], *received)
         stop = Line(xy(-4.16, 2.61), xy(-4.16, 1.64), color=RED, stroke_width=8)
         self.at("Break different pairs apart")
         self.play(Create(stop), run_time=0.30)
@@ -596,7 +593,7 @@ class S09Timeline(SpokenScene):
                 m.animate.move_to(xy(-2.55 + 0.30 * i, ys)) for i, m in enumerate(received[j])
             ]
             self.play(Transform(stop, cutoff), *traveling, run_time=0.44)
-            self.play(FadeOut(bridge), donor.animate.shift(LEFT * 0.23),
+            self.play(FadeOut(bridge), donor.animate.shift(LEFT * 0.23), row_dna.animate.shift(LEFT * 0.23),
                       recipient.animate.shift(RIGHT * 0.16), run_time=0.19)
         self.at("then score the recipients")
         scoring_plate = plate(xy(3.61, 0.25), 4.9, 4.35)
@@ -634,7 +631,7 @@ class S09Timeline(SpokenScene):
         self.play(TransformFromCopy(chosen, mark_box), run_time=0.80)
         self.at("still yields it")
         self.play(*[FadeOut(obj) for donor, recipient, _, row_dna in rows
-                    for obj in (donor, recipient, row_dna)],
+                    for obj in (donor, recipient, row_dna)], *[FadeOut(q) for q in received],
                   FadeOut(scoring_plate), FadeOut(score_label), FadeOut(chosen),
                   FadeOut(mark_box), FadeOut(gap_label), *[FadeOut(score) for score in scores[1:]],
                   run_time=0.91)
@@ -806,6 +803,8 @@ class S12Rule(SpokenScene):
                            for i, t in enumerate(ENTRY)])
         self.at("created the readout")
         self.play(Create(strand), FadeIn(ordered), run_time=0.61)
+        stay = ordered.copy()                 # the donor's own copies
+        self.add(stay)
         self.play(ordered.animate.shift(RIGHT * 3.98), run_time=1.60, rate_func=linear)
         self.at("For HFR transfer")
         axis, marks, gaps = entry_map(-0.25, gap_depth=0.39)
@@ -813,7 +812,7 @@ class S12Rule(SpokenScene):
                   *[ReplacementTransform(a, b) for a, b in zip(ordered, marks)],
                   donor.animate.set_fill(opacity=0.18).set_stroke(opacity=0.20),
                   recipient.animate.set_fill(opacity=0.18).set_stroke(opacity=0.20),
-                  FadeOut(bridge), run_time=1.46)
+                  FadeOut(bridge), FadeOut(stay), run_time=1.46)
         self.at("ordered arrival maps")
         title = T("Gene order", 39, TEXT).move_to(xy(0, 2.98))
         self.play(FadeIn(title), run_time=0.51)

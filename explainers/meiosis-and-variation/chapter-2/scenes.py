@@ -137,19 +137,28 @@ def crossover_world(recombined=False):
     return g
 
 
+def sister_pair(color, height, center):
+    """One copied homolog as it lines up in the first division: two sister chromatids side by side, joined at the centromere."""
+    c = np.array(center, dtype=float)
+    a, b = (RoundedRectangle(corner_radius=0.085, width=0.17, height=height, stroke_color=color, stroke_width=3,
+                             fill_color=color, fill_opacity=0.58).move_to(c + RIGHT * dx) for dx in (-0.135, 0.135))
+    return VGroup(a, b, Dot(c, radius=0.085, color=ACTION))
+
+
 def homolog_pair(height, y, left_color=PARENT_A, right_color=PARENT_B, xgap=0.82):
-    left = rod(left_color, height, pt(-xgap, y), width=0.30)
-    right = rod(right_color, height, pt(xgap, y), width=0.30)
+    left = sister_pair(left_color, height, pt(-xgap, y))
+    right = sister_pair(right_color, height, pt(xgap, y))
     g = VGroup(left, right)
     g.left, g.right = left, right
     return g
 
 
-def assortment_world(three=True):
+def assortment_world(three=True, mixed=False):
     """Pairs straddling the fixed central division line."""
     line = DashedLine(pt(0, -2.55), pt(0, 2.55), color=CELL, stroke_width=3)
-    specs = [(2.05, 1.55), (1.50, 0.0), (0.95, -1.55)] if three else [(2.05, 1.05), (0.95, -1.10)]
-    pairs = VGroup(*[homolog_pair(h, y) for h, y in specs])
+    specs = [(2.05, 1.72), (1.50, -0.22), (0.95, -1.75)] if three else [(2.05, 1.05), (0.95, -1.10)]
+    pairs = VGroup(*[homolog_pair(h, y, *((PARENT_B, PARENT_A) if mixed and i == 1 else (PARENT_A, PARENT_B)))
+                     for i, (h, y) in enumerate(specs)])
     g = VGroup(line, pairs)
     g.line, g.pairs = line, pairs
     return g
@@ -193,6 +202,15 @@ def mix_icon(center, colors, scale=1.0):
     a = rod(colors[0], 0.92 * scale, center + LEFT * 0.18 * scale, width=0.18 * scale)
     b = rod(colors[1], 0.58 * scale, center + RIGHT * 0.20 * scale, width=0.18 * scale)
     return VGroup(boundary, a, b)
+
+
+def diploid_icon(center, longs, shorts, scale=1.0, rx=0.86):
+    """A body cell after fertilization: a pair of long and a pair of short chromosomes, one of each from egg and sperm."""
+    c = np.array(center, dtype=float)
+    g = VGroup(cell_outline(c, rx=rx * scale, ry=0.82 * scale, stroke=3))
+    for col, h, x in ((longs[0], 0.92, -0.45), (longs[1], 0.92, -0.17), (shorts[0], 0.58, 0.13), (shorts[1], 0.58, 0.41)):
+        g.add(rod(col, h * scale, c + RIGHT * x * scale, width=0.17 * scale))
+    return g
 
 
 def stage_tag(text="schematic"):
@@ -295,7 +313,7 @@ class S04Assortment(FilmScene):
         self.play(LaggedStart(*[Create(a) for a in arrows], lag_ratio=0.16), run_time=0.9)
         self.at("One pair's direction")
         medium = world.pairs[1]
-        flipped = homolog_pair(1.50, 0.0, PARENT_B, PARENT_A)
+        flipped = homolog_pair(1.50, -0.22, PARENT_B, PARENT_A)
         self.play(ReplacementTransform(medium, flipped), Indicate(VGroup(world.pairs[0], world.pairs[2]), color=TEXT), run_time=1.2)
         self.at("independent assortment")
         heading = T("INDEPENDENT ASSORTMENT", 34, ACTION, weight=BOLD).move_to(pt(0, 3.4))
@@ -308,12 +326,12 @@ class S04Assortment(FilmScene):
 
 class S05Predict(FilmScene):
     def construct(self):
-        world = predict_world(flipped=False)
+        world = predict_world(flipped=True)
         for p in (world.long_pair, world.short_pair):
             bob(p, amp=0.035, speed=1.4, seed=1)
         self.add(world)
         self.at("long green homologue")
-        self.play(Indicate(VGroup(world.long_pair.left, world.short_pair.right), color=ACTION), run_time=0.85)
+        self.play(Indicate(VGroup(world.long_pair.left, world.short_pair.left), color=ACTION), run_time=0.85)
         self.at("short pair flips")
         arrow = flip_arrow(world.short_pair)
         pulse(arrow, base=5.0, amp=1.2, speed=1.5)
@@ -333,7 +351,7 @@ class S06Pause(FilmPause):
     RING_AT = (6.0, -3.22, 0)
 
     def backdrop(self):
-        world = predict_world(flipped=False)
+        world = predict_world(flipped=True)
         arrow = flip_arrow(world.short_pair)
         pulse(arrow, base=5.0, amp=1.2, speed=1.5)
         return VGroup(world, arrow)
@@ -341,19 +359,24 @@ class S06Pause(FilmPause):
 
 class S07Reveal(FilmScene):
     def construct(self):
-        world = predict_world(flipped=False)
+        world = predict_world(flipped=True)
         arrow = flip_arrow(world.short_pair)
         self.add(world, arrow)
         self.at("short pair flips")
-        flipped = homolog_pair(1.15, -1.25, PARENT_B, PARENT_A)
-        self.play(FadeOut(arrow), ReplacementTransform(world.short_pair, flipped), run_time=1.0)
+        orange, green = world.short_pair.left, world.short_pair.right
+        at_left, at_right = orange.get_center(), green.get_center()
+        # the two short homologs trade places
+        self.play(FadeOut(arrow), green.animate(path_arc=1.1).move_to(at_left),
+                  orange.animate(path_arc=1.1).move_to(at_right), run_time=1.0)
+        flipped = VGroup(green, orange)
+        flipped.left, flipped.right = green, orange
         self.at("green from both pairs")
-        self.play(Indicate(VGroup(world.long_pair.left, flipped.right), color=PARENT_A), run_time=0.8)
+        self.play(Indicate(VGroup(world.long_pair.left, flipped.left), color=PARENT_A), run_time=0.8)
         self.at("Separation sends")
         left_long = world.long_pair.left.copy()
-        left_short = flipped.right.copy()
+        left_short = flipped.left.copy()
         right_long = world.long_pair.right.copy()
-        right_short = flipped.left.copy()
+        right_short = flipped.right.copy()
         routes = VGroup(
             Arrow(left_long.get_left(), world.targets[0].get_right(), color=ACTION, buff=0.12),
             Arrow(left_short.get_left(), world.targets[0].get_right() + DOWN * 0.3, color=ACTION, buff=0.12),
@@ -449,7 +472,7 @@ class S10Rule(FilmScene):
         panels = TwoPanel("CROSSING OVER", "ASSORTMENT", colors=(PARENT_A, ACTION), top=2.65, bottom=-2.7, width=10.8)
         left = recombinant_rod(height=3.45)
         panels.put(left, "left")
-        right = assortment_world(three=True).scale(0.72)
+        right = assortment_world(three=True, mixed=True).scale(0.72)
         panels.put(right, "right")
         self.play(FadeIn(panels), FadeIn(left), FadeIn(right), run_time=0.8)
         self.at("crossing over and assortment")
@@ -467,15 +490,18 @@ class S10Rule(FilmScene):
         egg_lab = T("egg", 28, TEXT).next_to(egg, DOWN, buff=0.22)
         sperm_lab = T("sperm", 28, TEXT).next_to(sperm, DOWN, buff=0.22)
         self.play(FadeIn(egg), FadeIn(sperm), FadeIn(egg_lab), FadeIn(sperm_lab), run_time=0.7)
-        joined = cell_outline(pt(0, 0), rx=1.35, ry=1.55)
-        self.play(FadeOut(VGroup(egg_lab, sperm_lab)), ReplacementTransform(VGroup(egg, sperm), joined), run_time=1.1)
+        joined = diploid_icon(pt(0, 0), (PARENT_A, PARENT_B), (PARENT_B, PARENT_A), 1.75)      # egg and sperm sets together
+        self.play(FadeOut(VGroup(egg_lab, sperm_lab)), ReplacementTransform(egg[0], joined[0]), FadeOut(sperm[0], target_position=joined[0]),
+                  *[ReplacementTransform(a, joined[n]) for a, n in ((egg[1], 1), (sperm[1], 2), (egg[2], 3), (sperm[2], 4))], run_time=1.1)
         self.at("siblings different combinations")
         siblings = VGroup(
-            mix_icon(pt(-4.5, -1.45), (PARENT_A, PARENT_B), 0.85),
-            mix_icon(pt(-1.5, -1.45), (PARENT_B, PARENT_B), 0.85),
-            mix_icon(pt(1.5, -1.45), (PARENT_A, PARENT_A), 0.85),
-            mix_icon(pt(4.5, -1.45), (PARENT_B, PARENT_A), 0.85),
+            diploid_icon(pt(-4.5, -1.45), (PARENT_A, PARENT_B), (PARENT_B, PARENT_A), 0.95),
+            diploid_icon(pt(-1.5, -1.45), (PARENT_B, PARENT_B), (PARENT_A, PARENT_B), 0.95),
+            diploid_icon(pt(1.5, -1.45), (PARENT_A, PARENT_B), (PARENT_A, PARENT_A), 0.95),
+            diploid_icon(pt(4.5, -1.45), (PARENT_A, PARENT_A), (PARENT_B, PARENT_B), 0.95),
         )
+        sib_lab = T("siblings", 28, TEXT).move_to(pt(0, -2.65))
+        self.play(FadeIn(sib_lab), run_time=0.3)
         self.play(FadeOut(joined), LaggedStart(*[FadeIn(s, shift=UP * 0.12) for s in siblings], lag_ratio=0.14), run_time=1.1)
         self.finish()
 
@@ -483,12 +509,10 @@ class S10Rule(FilmScene):
 class S11Close(FilmScene):
     def construct(self):
         icons = VGroup()
-        combos = [
-            (PARENT_A, PARENT_A), (PARENT_A, PARENT_B), (PARENT_B, PARENT_A),
-            (PARENT_B, PARENT_B), (PARENT_A, PARENT_B), (PARENT_B, PARENT_A),
-        ]
+        A, B = PARENT_A, PARENT_B
+        combos = [((A, A), (A, A)), ((A, B), (A, B)), ((A, B), (B, B)), ((B, B), (B, B)), ((B, B), (A, B)), ((A, A), (A, B))]
         for (x, y), cols in zip([(-4.5, 1.3), (-1.5, 1.3), (1.5, 1.3), (4.5, 1.3), (-2.7, -1.2), (2.7, -1.2)], combos):
-            icons.add(mix_icon(pt(x, y), cols, 0.90))
+            icons.add(diploid_icon(pt(x, y), *cols, 0.95))
         self.play(LaggedStart(*[FadeIn(i, shift=UP * 0.1) for i in icons], lag_ratio=0.10), run_time=1.0)
         self.at("not a promise")
         not_guarantee = T("CHANCE, NOT GUARANTEE", 34, ACTION, weight=BOLD).move_to(pt(0, 3.4))
@@ -504,9 +528,8 @@ class S11Close(FilmScene):
         self.at("survive and reproduce")
         survivors = VGroup(icons[1], icons[2], icons[5])
         offspring = VGroup(
-            mix_icon(pt(-1.1, -2.30), (PARENT_A, PARENT_B), 0.58),
-            mix_icon(pt(0.0, -2.30), (PARENT_B, PARENT_A), 0.58),
-            mix_icon(pt(1.1, -2.30), (PARENT_B, PARENT_A), 0.58),
+            diploid_icon(pt(-0.75, -2.30), (A, A), (B, B), 0.62),      # new mixes the survivors can make together
+            diploid_icon(pt(0.75, -2.30), (A, B), (A, A), 0.62),
         )
         self.play(Indicate(survivors, color=ACTION), LaggedStart(*[FadeIn(o, scale=0.8) for o in offspring], lag_ratio=0.16), run_time=1.1)
         self.add(stage_tag("schematic"))
