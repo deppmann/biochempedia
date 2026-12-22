@@ -523,6 +523,57 @@ class Ring(Proc):
                 self._key[i] = key
 
 
+class NucDNA(Ring):
+    """The host's DNA. In the old single-celled host it is one ring. In a true nucleus (host.solid, host.sdraw -> 1)
+    it is several separate open strands: linear chromosomes. The beads travel from one arrangement to the other."""
+    #          x      y     tilt  bend   (units of the nucleus radius)
+    STR = [(0.34, 0.45, 0.30, 0.10), (-0.36, 0.40, -0.55, -0.09), (-0.50, -0.14, 1.25, 0.09), (0.02, 0.00, 0.15, -0.11),
+           (-0.08, -0.52, -0.15, 0.09), (0.50, -0.22, 1.20, -0.08)]
+
+    def opened(self):
+        h = self.host
+        return smooth(min(1.0, max(0.0, h.solid * h.sdraw)))
+
+    def spot(self, slot):
+        """where half-step `slot` (0..35) of the old ring lies now"""
+        c, R, _ = self.geom()
+        a = TAU * slot / 36 + TAU * now() / self.period
+        ring = c + R * np.array([math.cos(a), math.sin(a), 0.0])
+        m = self.opened()
+        if m < 0.002:
+            return ring
+        j, u = int(slot) // 6, (slot % 6) / 5 - 0.5
+        x, y, th, bend = self.STR[j]
+        th += 0.10 * math.sin(TAU * now() / 7.0 + 1.7 * j)
+        s = R / 0.62
+        v = rot2(np.array([0.50 * u, bend * math.sin(TAU * u + 0.6) + bend * (1 - 4 * u * u), 0.0]), th)
+        return lerp(ring, c + s * (np.array([x, y, 0.0]) + v), m)
+
+    def slot(self, i):
+        return self.ang[i] / TAU * 36
+
+    def pos(self, i):
+        return self.spot(round(self.slot(i)))
+
+    def draw(self):
+        super().draw()
+        m = self.opened()
+        op = max(0.0, self.a) * max(0.0, getattr(self.host, "a", 1.0))
+        if m > 0.002:
+            fine = lambda j: np.array([self._mid(j, t) for t in np.linspace(0, 5, 26)])
+            self.thread.set_points(poly_pts([fine(j) for j in range(6)]))
+            self.thread.set_stroke(self.cols[0], width=lerp(1.5, 3.2, m), opacity=lerp(0.4, 0.85, m) * op)
+            br = self.geom()[2]
+            for i, b in enumerate(self.beads):
+                if self.live[i] and op * self.ba[i] > 0.01:
+                    b.set_points(circ(self.pos(i)[:2], br * (1 + 0.6 * max(self.hl[i], self.lit))))
+
+    def _mid(self, j, t):
+        k = 6 * j + min(4, int(t))
+        # exact on the slots; a straight mix between two neighbors is enough at this size
+        return lerp(self.spot(k), self.spot(k + 1), t - min(4, int(t)))
+
+
 class Guest(Proc):
     """The guest: a pink rod with a double outline that rounds into a bean and folds its inner line.
     Carries the chain (a row of yellow blocks with a running spark) and, later, 13 pink tiles."""
@@ -1068,7 +1119,7 @@ class World:
         self.nuc = Nucleus()
         half = TAU / 36
         angs = [TAU * i / 18 for i in range(18)] + [TAU * k / 18 + half for k in PINK_SLOTS] + [TAU * k / 18 + half for k in BLUE_X]
-        self.nring = Ring(self.nuc, angs, [BLUE] * 18 + [PINK] * 12 + [BLUE] * 6, Rk=0.62, brk=0.047, dv=0.0, z=-38,
+        self.nring = NucDNA(self.nuc, angs, [BLUE] * 18 + [PINK] * 12 + [BLUE] * 6, Rk=0.62, brk=0.047, dv=0.0, z=-38,
                           groups=[None] * 18 + ["pk"] * 12 + ["bx"] * 6)
         self.nring.pk, self.nring.bx = 0.0, 0.0
         self.g = Guest(n=150)

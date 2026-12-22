@@ -975,15 +975,13 @@ class S09Check(SpokenScene):
 # ---------------------------------------------------------------------------
 class S10Proofread(SpokenScene):
     def construct(self):
-        site, c_xs = build_closeup_active_site(include_third_pair=False, mismatch_left=True)
+        site, c_xs = build_closeup_active_site(include_third_pair=False)   # A pairs with T: the first letters are right
         tmpl_bb, tmpl_bases, new_bb, new_bases, poly = site
 
         ledger = build_tally_ledger()
         self.add(tmpl_bb, tmpl_bases, new_bb, new_bases, poly, ledger)
         ledger.revealed.append(ledger.rows[0])
         self.add(ledger.rows[0])
-
-        leftover_mark = x_mark([c_xs[0], 0.60, 0], color=RED, size=0.18)
 
         self.at("a wrong base slips")
         wrong_a = base_block("A", w=0.82, h=0.68, font_size=30).move_to([c_xs[2], -2.15, 0])
@@ -1004,20 +1002,25 @@ class S10Proofread(SpokenScene):
         self.play(FadeOut(slip_mark), FadeOut(wrong_a, shift=DOWN * 0.7), run_time=0.75)
         self.play(good_g.animate.move_to([c_xs[2], -0.15, 0]), run_time=0.95)
 
+        # one more wrong base slips in at the next letter, and this time polymerase moves on past it
         self.at("called proofreading")
-        self.play(ledger.reveal(1), run_time=0.9)
+        missed_t = base_block("T", w=0.82, h=0.68, font_size=30).move_to([c_xs[3], -2.15, 0])
+        bb_long = strand_with_arrow([[c_xs[0] - 0.55, -0.74, 0], [c_xs[3] + 0.55, -0.74, 0]], color=GOLD, stroke_width=6, direction="right", tip_len=0.32)
+        self.play(ledger.reveal(1), poly.animate.set_x(c_xs[3]), run_time=0.6)
+        self.play(missed_t.animate.move_to([c_xs[3], -0.15, 0]), ReplacementTransform(bb_wrong, bb_long), run_time=0.55)
 
         self.at("Repair enzymes")
-        wrench = repair_wrench([c_xs[0], -1.60, 0], color=TEAL)
-        rep_lab = boxed_label("repair enzyme", color=TEAL, size=24, pad=0.12).move_to([c_xs[0] + 0.3, -2.45, 0])
-        self.play(FadeIn(leftover_mark), FadeIn(wrench), FadeIn(rep_lab), run_time=0.7)
-        self.play(Indicate(leftover_mark, color=RED, scale_factor=1.25), run_time=0.6)
+        missed_mark = x_mark([c_xs[3], 0.60, 0], color=RED, size=0.18)
+        wrench = repair_wrench([c_xs[3], -1.60, 0], color=TEAL)
+        rep_lab = boxed_label("repair enzyme", color=TEAL, size=24, pad=0.12).move_to([c_xs[3], -2.45, 0])
+        self.play(FadeOut(poly), FadeIn(missed_mark), FadeIn(wrench), FadeIn(rep_lab), run_time=0.7)
+        self.play(Indicate(missed_mark, color=RED, scale_factor=1.25), run_time=0.6)
 
-        fixed_a = base_block("A", w=0.82, h=0.68, font_size=30).move_to([c_xs[0] - 1.0, -1.55, 0])
+        fixed_c = base_block("C", w=0.82, h=0.68, font_size=30).move_to([c_xs[3] - 1.2, -1.55, 0])
         self.play(
-            FadeOut(leftover_mark),
-            FadeOut(new_bases[0], shift=DOWN * 0.25),
-            fixed_a.animate.move_to([c_xs[0], -0.15, 0]),
+            FadeOut(missed_mark),
+            FadeOut(missed_t, shift=DOWN * 0.25),
+            fixed_c.animate.move_to([c_xs[3], -0.15, 0]),
             ledger.reveal(2),
             run_time=1.4,
         )

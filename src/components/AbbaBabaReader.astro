@@ -73,8 +73,10 @@
       const defined = n > 0;
       const d = defined ? (a - b) / n : 0;
       const dr = Math.round(d * 100) / 100;
-      const z = defined ? dr / se : 0;
-      const sig = defined && Math.abs(Math.round(z * 10) / 10) > 3;
+      const z = defined ? d / se : 0;
+      const sig = defined && Math.abs(z) > 3 + 1e-9;
+      const zt = (Math.abs(z) > 3 && Math.abs(z) < 3.05) || (Math.abs(z) < 3 && Math.abs(z) >= 2.95) ? Math.abs(z).toFixed(2) : Math.abs(z).toFixed(1);
+      const d3 = Math.abs(d).toFixed(3).replace(/0$/, '');
 
       plot.replaceChildren();
       // bars
@@ -112,7 +114,7 @@
       // readouts
       if (defined) {
         rD.textContent = (d < 0 ? '−' : '') + Math.abs(d).toFixed(2);
-        rZ.textContent = (z < 0 ? '−' : '') + Math.abs(z).toFixed(1);
+        rZ.textContent = (z < 0 ? '−' : '') + zt;
         rSig.textContent = sig ? 'yes' : 'no';
       } else {
         rD.textContent = 'undefined';
@@ -129,13 +131,13 @@
       } else if (d > 0) {
         s = `D = (${a} − ${b}) / (${a} + ${b}) = ${a - b} / ${n} = ${dr.toFixed(2)}. In these counts the Eurasian genome shares derived alleles with the Neanderthal more often than the African genome does. `;
         s += sig
-          ? `Z = ${dr.toFixed(2)} / ${se.toFixed(2)} = ${z.toFixed(1)}, and studies of this kind commonly treat |Z| greater than 3 as significant, so the asymmetry is unlikely to be chance. It is consistent with gene flow, not proof of it.`
-          : `Z = ${dr.toFixed(2)} / ${se.toFixed(2)} = ${z.toFixed(1)}, which does not exceed 3, so by the convention such studies commonly use this asymmetry is not distinguished from chance.`;
+          ? `Z = ${d3} / ${se.toFixed(2)} = ${zt}, and studies of this kind commonly treat |Z| greater than 3 as significant, so the asymmetry is unlikely to be chance. It is consistent with gene flow, not proof of it.`
+          : `Z = ${d3} / ${se.toFixed(2)} = ${zt}, which does not exceed 3, so by the convention such studies commonly use this asymmetry is not distinguished from chance.`;
       } else {
         s = `D = (${a} − ${b}) / (${a} + ${b}) = −${Math.abs(a - b)} / ${n} = −${Math.abs(dr).toFixed(2)}. Here the African genome shares derived alleles with the Neanderthal more often than the Eurasian genome does. `;
         s += sig
-          ? `Z = −${Math.abs(dr).toFixed(2)} / ${se.toFixed(2)} = −${Math.abs(z).toFixed(1)}, and |Z| is greater than 3, so the asymmetry is unlikely to be chance.`
-          : `Z = −${Math.abs(dr).toFixed(2)} / ${se.toFixed(2)} = −${Math.abs(z).toFixed(1)}, so |Z| does not exceed 3 and the asymmetry is not distinguished from chance.`;
+          ? `Z = −${d3} / ${se.toFixed(2)} = −${zt}, and |Z| is greater than 3, so the asymmetry is unlikely to be chance.`
+          : `Z = −${d3} / ${se.toFixed(2)} = −${zt}, so |Z| does not exceed 3 and the asymmetry is not distinguished from chance.`;
       }
       why.textContent = s;
     }

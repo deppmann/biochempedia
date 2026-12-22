@@ -111,22 +111,22 @@
     function say() {
       const { neural, held, between } = counts();
       const spread = Math.max(...d) - Math.min(...d);
-      const settled = lastChange < 0.001 && spread <= prevSpread;
+      const settled = lastChange < 0.001 && (spread >= 0.1 || spread <= prevSpread);
       let v: string;
       if (t === 0) {
         v = 'All cells start equivalent, with the same Delta except for tiny random differences. Choose a feedback strength and step time forward.';
       } else if (spread < 0.1) {
-        v = settled
+        v = settled && spread < 0.003
           ? 'The differences have faded and no cell has been picked: every cell is still equivalent. With a response this shallow, the feedback does not magnify a small difference.'
           : spread > prevSpread
             ? 'The small differences are slowly growing, but no cell has been picked yet. Step on (or press Step ×25).'
             : 'The small differences are shrinking, not growing, so no cell is being picked yet. Step on to see whether they fade (or press Step ×25).';
-      } else if (!settled || between > 0) {
+      } else if (!settled) {
         v = `The feedback is magnifying small differences: ${neural} cell${neural === 1 ? ' is' : 's are'} gaining Delta and ${held} ${held === 1 ? 'is' : 'are'} being held back, with ${between} still undecided. Step on (or press Step ×25).`;
       } else {
         v = neural === 0
           ? 'The pattern has settled but no cell is marked neural. Press New random start.'
-          : `The pattern has settled: ${neural} cell${neural === 1 ? '' : 's'} won (N) and ${held} neighboring cell${held === 1 ? ' is' : 's are'} held back. Which cells win is a matter of chance: press New random start for a different pattern.`;
+          : `The pattern has settled: ${neural} cell${neural === 1 ? '' : 's'} won (N) and ${held} neighboring cell${held === 1 ? ' is' : 's are'} held back${between > 0 ? `, while ${between} stayed in between` : ''}. Which cells win is a matter of chance: press New random start for a different pattern.`;
       }
       verdict.textContent = v;
     }

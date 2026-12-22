@@ -446,8 +446,8 @@ class S02Link(Film):
         self.add(lp)
         rop = tracker_op(self, 0)
         rays(self, -5.1, -1.4, [0.4, 1.4, 2.4], rop)
-        Mv, G, dop = ValueTracker(0), ValueTracker(0), tracker_op(self, 0)
-        self.add(Mv, G)
+        Mv, dop = ValueTracker(0), tracker_op(self, 0)
+        self.add(Mv)
         rng = np.random.RandomState(7)
         spec = [(rng.uniform(0.2, 0.9), rng.uniform(0.08, 0.42)) for _ in range(12)]
 
@@ -455,7 +455,7 @@ class S02Link(Film):
             s0, u0 = spec[i]
             m = smooth(Mv.get_value())
             u = -u0 * (1 - 2 * m) if i < 6 else u0
-            s = s0 * (1 - 0.8 * smooth(G.get_value()))
+            s = s0
             return sh.point(s, u) + jig(i, c, 1.2) * 1.5, 1.0
         gdots(self, 12, pf, dop)
         self.play(FadeIn(lp), rop.animate.set_value(1), dop.animate.set_value(1), run_time=1.0)
@@ -467,13 +467,16 @@ class S02Link(Film):
         self.at("which grew faster")
         self.play(sh.bend.animate.set_value(0.55), run_time=2.0, rate_func=smooth)
         self.at("gravity moves")
-        A = Arrow([-5.3, 1.4, 0], [-3.3, 1.4, 0], buff=0, color=BLUE, stroke_width=9, tip_length=0.35)
-        self.play(rop.animate.set_value(0), FadeOut(sl), sh.bend.animate.set_value(0), FadeIn(A), run_time=1.6)
+        flat = Organ(self, "shoot", (-2.7, 0.6), 5.4, 1.4, op=0)
+        P, fop = ValueTracker(0), tracker_op(self, 0)
+        self.add(P)
+        flank_dots(self, flat, 12, P, fop, seed=3)
+        self.play(rop.animate.set_value(0), dop.animate.set_value(0), sh.op.animate.set_value(0), FadeOut(sl), FadeOut(lp), run_time=0.7)
+        A = garrow(0, -0.7, -2.5)
+        gl = lab("gravity", 1.55, -1.6, 28, GRAV)
+        self.play(flat.op.animate.set_value(1), fop.animate.set_value(1), FadeIn(A), FadeIn(gl), run_time=0.9)
         self.at("same gold dots")
-        gl = lab("gravity", -4.3, -0.6, 28, GRAV)
-        self.play(Rotate(A, angle=-PI / 2, about_point=A.get_center()), A.animate.set_color(GRAV), FadeIn(gl),
-                  run_time=1.4)
-        self.play(G.animate.set_value(1), run_time=2.2, rate_func=smooth)
+        self.play(P.animate.set_value(1), flat.band.animate.set_value(1), run_time=2.4, rate_func=smooth)
         self.at("this time though")
         up = Arrow([5.4, 0.2, 0], [5.4, 1.6, 0], buff=0, color=TEXT, stroke_width=8, tip_length=0.3)
         dn = Arrow([5.4, -0.2, 0], [5.4, -1.6, 0], buff=0, color=TEXT, stroke_width=8, tip_length=0.3)

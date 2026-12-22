@@ -242,10 +242,22 @@ def phospholipid():
     return VGroup(head,bar,a,b)
 
 
-def bilayer():
+GAP=.3                      # room opened for one cholesterol
+STEP=(6.8-2*GAP)/12
+CHOL_AT=(2,8)               # a cholesterol follows these lipids, in each layer
+
+
+def lipid_x(row, chol=False):
+    """Lipid positions in one layer. The lower layer is the upper one turned by half a turn about x = 2.1."""
+    if not chol: return list(np.linspace(-1.3,5.5,13))
+    xs=[-1.3+i*STEP+GAP*sum(i>c for c in CHOL_AT) for i in range(13)]
+    return xs if row == 1 else [4.2-x for x in xs][::-1]
+
+
+def bilayer(chol=False):
     g=VGroup()
     for row in (1,-1):
-        for x in np.linspace(-1.3,5.5,13):
+        for x in lipid_x(row,chol):
             ph=phospholipid().scale(.9)
             if row == -1: ph.rotate(PI)
             ph.move_to([x,row*.7,0])
@@ -255,7 +267,7 @@ def bilayer():
 
 def membrane_world(chol=False):
     water=water_chamber()
-    membrane=bilayer()
+    membrane=bilayer(chol)
     g=VGroup(water,membrane,label("water",2.1,2.08,26,BLUE),
              label("lipid bilayer · schematic",2.1,-2.58,26),
              label("water",2.1,-1.94,26,BLUE))
@@ -264,9 +276,16 @@ def membrane_world(chol=False):
 
 
 def cholesterol():
-    return VGroup(*[RoundedRectangle(width=.19,height=.54,corner_radius=.04,
-                                    color=ROSE,fill_opacity=1).move_to([x,0,0])
-                    for x in (-.5,1.15,2.8,4.45)])
+    """Each lies in ONE layer: its OH end (PURPLE dot, polar like the heads) beside the heads, rings and tail among the tails."""
+    out=VGroup()
+    for row in (1,-1):
+        for c in CHOL_AT:
+            x=lipid_x(1,True)[c]+STEP-.02
+            if row == -1: x=4.2-x
+            out.add(VGroup(Line([x,row*.5,0],[x,row*.12,0],color=ROSE,stroke_width=6),
+                           RoundedRectangle(width=.2,height=.46,corner_radius=.04,color=ROSE,fill_opacity=1).move_to([x,row*.7,0]),
+                           Dot([x,row*1.01,0],.085,color=PURPLE)))
+    return out
 
 
 def job_title(i, s):
@@ -606,7 +625,8 @@ class S12Cholesterol(SpokenScene):
         title=label("cholesterol: stabilises animal membranes",1.9,2.75,25,ROSE)
         self.play(FadeIn(title),run_time=.6)
         self.at("Wedged among")
-        c=cholesterol(); self.play(FadeIn(c,shift=DOWN*.6),run_time=.7)
+        c=cholesterol(); goal=bilayer(True)
+        self.play(*[ph.animate.move_to(q.get_center()) for ph,q in zip(mw[1],goal)],FadeIn(c),run_time=.7)
         self.at("both ways")
         state=label("warm: limits excess fluidity",1.9,-3.3,27)
         self.at("It prevents excess fluidity")

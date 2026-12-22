@@ -95,10 +95,13 @@ def splice_world(lariat=False, joined=False):
     if not lariat:
         intron = wave(-3.55, 3.55, y=0.65, amp=0.32, width=9)
     else:
-        loop = Circle(radius=1.2, color=RED, stroke_width=9).move_to([0.65, 0.72, 0])
+        # the intron's 5' end is bonded to the branch A: the loop starts and ends on it, and the tail runs on to the 3' site
+        at = np.arctan2(1.27 - 0.72, 1.72 - 0.65)
+        loop = Arc(radius=1.2, start_angle=at, angle=TAU, arc_center=[0.65, 0.72, 0], color=RED, stroke_width=9)
+        branch = Dot([1.72, 1.27, 0], radius=0.18, color=TEAL).set_z_index(3)
         tail = CubicBezier([1.72, 1.27, 0], [2.4, 1.72, 0], [2.7, 0.76, 0], [3.55, 0.65, 0])
         tail.set_stroke(RED, 9)
-        intron = VGroup(loop, tail)
+        intron = VGroup(loop, tail, branch)
     g = VGroup(intron, left, right)
     g.intron, g.left, g.right = intron, left, right
     g.exons, g.introns = VGroup(left, right), VGroup(intron)
@@ -238,28 +241,34 @@ class S04Tail(LivingScene, SpokenScene):
         dna_back = BackgroundRectangle(dna_text, color=BG, fill_opacity=0.96, buff=0.12, stroke_width=0)
         dna_lab = VGroup(dna_back, dna_text)
         self.add(dna, dna_lab)
+        # make room at the 3' end: the transcript runs on past its last exon
+        self.play(world.animate.scale(0.78, about_point=[-5.62, Y_RNA, 0]), run_time=0.7)
+        end = world.exons[3].get_right()[0]
+        beyond = wave(end, end + 1.6, amp=0.14, color=GREY, width=7)
+        self.play(Create(beyond), run_time=0.35)
         self.at("RNA signal guides a cut")
-        flag = VGroup(Line([3.15, 1.25, 0], [3.15, 2.25, 0], color=TEAL, stroke_width=4),
-                      T("RNA signal", 28, TEAL).move_to([4.25, 2.25, 0]))
-        cut = DashedLine([4.0, -0.35, 0], [4.0, 1.3, 0], color=TEAL, stroke_width=4)
+        # the signal is in the last exon, just before the cut; the last exon stays
+        spot = Rectangle(width=0.2, height=0.88, stroke_width=0, fill_color=TEAL, fill_opacity=0.95).move_to([end - 0.42, Y_RNA, 0])
+        flag = VGroup(spot, Line([end - 0.42, 0.98, 0], [end - 0.42, 1.95, 0], color=TEAL, stroke_width=4),
+                      T("RNA signal", 28, TEAL).move_to([end - 0.75, 2.25, 0]))
+        cut = DashedLine([end + 0.05, -0.35, 0], [end + 0.05, 1.3, 0], color=TEAL, stroke_width=4)
         self.play(FadeIn(flag, shift=UP * 0.15), Create(cut), run_time=0.8)
-        scrap = world.exons[3]
-        self.play(scrap.animate.shift(RIGHT * 1.0 + DOWN * 1.0).set_opacity(0.25), run_time=0.75)
+        self.play(beyond.animate.shift(RIGHT * 1.0 + DOWN * 1.0).set_stroke(opacity=0.35), run_time=0.75)
         self.at("Polya polymerase")
-        pol = boxed_label("poly(A) polymerase", GREY, size=26).move_to([3.6, 3.0, 0])
-        self.play(FadeIn(pol, shift=DOWN * 0.2), run_time=0.55)
+        pol = boxed_label("poly(A) polymerase", GREY, size=26).move_to([4.6, 3.0, 0])
+        self.play(FadeOut(cut), FadeIn(pol, shift=DOWN * 0.2), run_time=0.55)
         tail = VGroup(*[RoundedRectangle(width=0.38, height=0.58, corner_radius=0.08,
                                         stroke_color=GOLD, stroke_width=2.5, fill_color=GOLD,
-                                        fill_opacity=0.34).move_to([4.18 + 0.42 * i, Y_RNA, 0]) for i in range(5)])
+                                        fill_opacity=0.34).move_to([end + 0.24 + 0.42 * i, Y_RNA, 0]) for i in range(5)])
         self.play(LaggedStart(*[GrowFromCenter(a) for a in tail], lag_ratio=0.15), run_time=1.2)
-        tail_lab = T("poly(A) tail", 30, GOLD).move_to([5.0, 1.58, 0])
+        tail_lab = T("poly(A) tail", 30, GOLD).move_to([4.6, 1.58, 0])
         self.play(FadeIn(tail_lab), run_time=0.4)
         self.at("rather than copied")
-        gap = T("no DNA template beneath tail", 28, GOLD).move_to([3.7, -2.45, 0])
+        gap = T("tail not copied from DNA", 28, GOLD).move_to([3.7, -2.45, 0])
         self.play(FadeIn(gap), Indicate(dna, color=GREY, scale_factor=1.0), run_time=0.75)
         self.at("binding proteins")
         binders = VGroup(*[RoundedRectangle(width=0.34, height=0.28, corner_radius=0.06,
-                                           color=GOLD, fill_color=GOLD, fill_opacity=0.55).move_to([4.18 + 0.84 * i, 0.95, 0]) for i in range(3)])
+                                           color=GOLD, fill_color=GOLD, fill_opacity=0.55).move_to([end + 0.24 + 0.84 * i, 0.95, 0]) for i in range(3)])
         self.play(LaggedStart(*[FadeIn(b, shift=DOWN * 0.2) for b in binders], lag_ratio=0.2), run_time=0.8)
         self.finish()
 
@@ -319,17 +328,27 @@ class S06Guides(LivingScene, SpokenScene):
 class S07Predict(LivingScene, SpokenScene):
     def construct(self):
         before = splice_world()
-        branch = Dot([1.25, 0.65, 0], radius=0.18, color=TEAL)
-        self.add(before, branch, scope_tag("schematic"))
+        xb, yb = 1.25, 0.65 + 0.32 * np.sin(2 * PI * (1.25 + 3.55) / 7.1)          # on the intron itself
+        whole = before.intron
+        n = 60
+        pts = [np.array([x, 0.65 + 0.32 * np.sin(2 * PI * (x + 3.55) / 7.1), 0]) for x in np.linspace(-3.55, 3.55, n)]
+        first = VMobject(stroke_color=RED, stroke_width=9).set_points_as_corners([p for p in pts if p[0] < xb] + [np.array([xb, yb, 0])])
+        rest = VMobject(stroke_color=RED, stroke_width=9).set_points_as_corners([np.array([xb, yb, 0])] + [p for p in pts if p[0] > xb])
+        before.remove(whole)
+        branch = Dot([xb, yb, 0], radius=0.18, color=TEAL).set_z_index(3)
+        self.add(first, rest, before, branch, scope_tag("schematic"))
         self.at("branch adenosine attacks")
-        attack = CurvedArrow([1.25, 0.85, 0], [-3.5, 1.0, 0], angle=PI / 3, color=TEAL, stroke_width=5)
-        self.play(Create(attack), branch.animate.move_to([-3.35, 1.05, 0]), run_time=1.1)
+        attack = CurvedArrow([xb, yb + 0.25, 0], [-3.45, 0.95, 0], angle=PI / 3, color=TEAL, stroke_width=5)
+        self.play(Create(attack), run_time=1.1)
         self.at("upstream exon comes free")
-        self.play(before.left.animate.shift(LEFT * 0.45), FadeOut(attack), run_time=0.7)
-        self.at("intron bends into a lariat")
+        # one reaction: the exon is cut free as the intron's 5' end bonds to the branch A
         after = splice_world(lariat=True)
         after.left.shift(LEFT * 0.45)
-        self.play(ReplacementTransform(before.intron, after.intron), run_time=1.1)
+        loop, tail, joint = after.intron
+        self.play(FadeOut(attack, run_time=0.5), before.left.animate.shift(LEFT * 0.45),
+                  ReplacementTransform(first, loop), ReplacementTransform(rest, tail), ReplacementTransform(branch, joint), run_time=1.6)
+        self.at("intron bends into a lariat")
+        self.play(Indicate(VGroup(loop, tail), color=RED, scale_factor=1.03), run_time=0.6)
         edge = Line(after.left.get_right() + UP * 0.55, after.left.get_right() + DOWN * 0.55,
                     color=GOLD, stroke_width=9)
         pulse(edge, base=8, amp=3, speed=2.2)
@@ -376,7 +395,7 @@ class S09Join(LivingScene, SpokenScene):
         self.at("Both exons join")
         joined = splice_world(joined=True)
         self.play(FadeOut(attack), Transform(world.left, joined.left), Transform(world.right, joined.right),
-                  world.intron.animate.shift(DOWN * 2.2 + RIGHT * 2.8).set_opacity(0.2), run_time=1.2)
+                  world.intron.animate.shift(DOWN * 2.2 + RIGHT * 2.8).set_stroke(opacity=0.35).set_fill(opacity=0), run_time=1.2)
         ledger = Ledger([("step 1", "bond swapped", TEAL), ("step 2", "bond swapped", GOLD)],
                         top_left=(-5.6, -1.45), title="two attacks", key_w=1.7, width=5.1, size=26)
         self.at("Two attacks")

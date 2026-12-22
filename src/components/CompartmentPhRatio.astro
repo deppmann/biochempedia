@@ -28,7 +28,7 @@
   <p class="cph-verdict" data-verdict role="status"></p>
   <ol class="cph-steps" data-steps></ol>
 
-  <p class="cph-foot">Each pH unit is a tenfold change in free protons, so the ratio is 10 raised to the pH difference. It compares free proton activity only; it says nothing about the total protons held by buffers or how fast they move. This is a sketch of the logic, and the values come from different systems.</p>
+  <p class="cph-foot">Each pH unit is a tenfold change in free protons, so the ratio is 10 raised to the pH difference. It compares free proton activity only; it says nothing about the total protons held by buffers or how fast they move. This is a sketch of the logic, and the lesson’s full list of values comes from more than one kind of source.</p>
 </figure>
 
 <script>
@@ -63,7 +63,8 @@
       const e = Math.floor(Math.log10(x));
       return (x / Math.pow(10, e)).toPrecision(sf) + " × 10" + sup(e);
     }
-    return x.toPrecision(sf);
+    const p = x.toPrecision(sf);
+    return p.includes("e") ? String(Number(p)) : p; // 500, not 5.0e+2
   }
   const phText = (p: number) => (Math.abs(p * 10 - Math.round(p * 10)) < 1e-9 ? p.toFixed(1) : p.toFixed(2));
   const label = (it: Item) => `${it.name}, ${it.desc.split(";")[0]}`;
@@ -96,7 +97,7 @@
       rows.forEach((it, i) => {
         const y = ys[i];
         const isBaf = bafOn && !!it.golgi;
-        stage.appendChild(el("text", { x: X0, y: y - 6, "font-size": 10, "font-weight": 700, fill: INK }, `${it.name} · pH ${phText(it.ph)}`));
+        stage.appendChild(el("text", { x: X0, y: y - 6, "font-size": 10.5, "font-weight": 700, fill: INK }, `${it.name} · pH ${phText(it.ph)}`));
         stage.appendChild(el("rect", { x: X0, y, width: Math.max(2, xOf(it.ph) - X0), height: 18, rx: 3, fill: i === 0 ? "#0e7c86" : "#e57200" }));
         if (isBaf) {
           const ex = xOf(it.ph);
@@ -119,11 +120,11 @@
         const anchor = p === 4 ? "end" : "middle";
         stage.appendChild(el("line", { x1: x, y1: 130, x2: x, y2: 135, stroke: INK, "stroke-width": 1 }));
         const tx = p === 4 ? x + 4 : x;
-        stage.appendChild(el("text", { x: tx, y: 147, "font-size": 10, "text-anchor": anchor, fill: INK }, `pH ${p}`));
-        stage.appendChild(el("text", { x: tx, y: 159, "font-size": 9, "text-anchor": anchor, fill: FAINT }, `10${sup(-p)} M`));
+        stage.appendChild(el("text", { x: tx, y: 147, "font-size": 10.5, "text-anchor": anchor, fill: INK }, `pH ${p}`));
+        stage.appendChild(el("text", { x: tx, y: 159, "font-size": 10.5, "text-anchor": anchor, fill: FAINT }, `10${sup(-p)} M`));
       });
-      stage.appendChild(el("text", { x: 180, y: 178, "font-size": 9, "text-anchor": "middle", fill: INK }, "free proton activity, log scale; bars start at pH 8.5 (arbitrary)"));
-      stage.appendChild(el("text", { x: 180, y: 190, "font-size": 9, "text-anchor": "middle", fill: INK }, "M assumes activity = concentration; longer bar = more acid"));
+      stage.appendChild(el("text", { x: 180, y: 178, "font-size": 10.5, "text-anchor": "middle", fill: INK }, "free proton activity, log scale; bars start at pH 8.5 (arbitrary)"));
+      stage.appendChild(el("text", { x: 180, y: 190, "font-size": 10.5, "text-anchor": "middle", fill: INK }, "M assumes activity = concentration; longer bar = more acid"));
     }
 
     function render() {
@@ -144,7 +145,7 @@
       // arrow label, drawn as part of the stage but at a fixed row (y 120 line, text just under none): in the status instead
       const sf = (a.id === "golgi" && b.id === "mx") || (a.id === "mx" && b.id === "golgi") ? 3 : 2;
       let text: string;
-      if (a.group && a.group === b.group) {
+      if (a.id !== b.id && a.group && a.group === b.group) {
         text = `These are the two ends of one reported range, not two compartments (${a.name}: ${a.desc.split("; ")[0].replace(/^pH \d\.\d, the (low|high) end of /, "pH ")}). The ends differ by ${d.toFixed(2)} pH units, which is a free-proton ratio of ${fmt(ratio, sf)}.`;
       } else if (d === 0) {
         text = `Both entries read pH ${phText(a.ph)}, so their free proton activities are equal (ratio 1).`;
@@ -156,7 +157,9 @@
       }
       if (a.id !== b.id && !(a.group && a.group === b.group)) {
         const src = a.kind === "plant" || b.kind === "plant" ? "different organisms" : "different sources";
-        text += ` The two values come from ${src} (${a.sys}; ${b.sys}); the map combines single-cell measurements with review ranges.`;
+        text += a.sys === b.sys
+          ? ` Both values come from the same kind of source (${a.sys}), but they are separate values, not one cell read twice.`
+          : ` The two values come from ${src} (${a.sys}; ${b.sys}); the map combines single-cell measurements with review ranges.`;
       }
       verdict.textContent = text;
 
@@ -175,7 +178,7 @@
         const xa = xOf(a.ph), xb = xOf(b.ph);
         const lx = Math.max(xa, xb), mn = Math.min(xa, xb);
         const right = 352 - lx >= mn - 8;
-        stage.appendChild(el("text", { x: right ? Math.min(lx + 8, 300) : Math.max(mn - 8, 60), y: 116, "font-size": 10, "font-weight": 700, "text-anchor": right ? "start" : "end", fill: INK }, `${fmt(ratio, sf)}×`));
+        stage.appendChild(el("text", { x: right ? Math.min(lx + 8, 300) : Math.max(mn - 8, 60), y: 116, "font-size": 10.5, "font-weight": 700, "text-anchor": right ? "start" : "end", fill: INK }, `${fmt(ratio, sf)}×`));
       }
     }
     selA.addEventListener("change", render);

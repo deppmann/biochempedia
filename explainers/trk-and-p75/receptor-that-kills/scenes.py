@@ -110,22 +110,25 @@ def stalk(x, y=MY, ecd=ECD, icd=ICD, color=VIOLET, op=0.55, w=0.8):
     return g
 
 
-# ---- p75 + sortilin + ligand geometry: p75 under the left lobe, sortilin touching p75 under the right lobe,
-#      sortilin's arm climbing outside the right lobe to grip the right pro-domain.
+# ---- p75 + sortilin + ligand geometry: p75 under the left lobe holds the mature part; sortilin stands beside p75, a little
+#      shorter, and its arm climbs outside the right lobe to clasp the right PRO-DOMAIN.
 def sort_parts(px, ym, s, ecd=ECD, icd=ICD, arm=True):
     sx = px + 0.8
-    bar = RoundedRectangle(corner_radius=0.2, width=0.8, height=ecd + icd, stroke_color=YELLOW, stroke_width=3,
-                           fill_color=YELLOW, fill_opacity=0.5).move_to([sx, ym + (ecd - icd) / 2, 0])
+    top = ecd - 0.3
+    bar = RoundedRectangle(corner_radius=0.2, width=0.8, height=top + icd, stroke_color=YELLOW, stroke_width=3,
+                           fill_color=YELLOW, fill_opacity=0.5).move_to([sx, ym + (top - icd) / 2, 0])
     g = VGroup(bar)
     g.bar = bar
     g.arm = VGroup()
     g.cup = VGroup()
     if arm:
         yt = ym + ecd
-        r = 0.12 * s + 0.3
-        cx = px + s
-        path = Line([sx + 0.3, yt - 0.02, 0], [cx, yt + 0.3 - r + 0.02, 0], color=YELLOW, stroke_width=9)
-        cup = Arc(radius=r, start_angle=PI, angle=PI, stroke_color=YELLOW, stroke_width=9, arc_center=[cx, yt + 0.3, 0])
+        cx, ty = px + s, yt + 1.1 * s      # the middle of the right pro-domain
+        r = 0.13 * s + 0.1
+        out = cx + 0.475 * s + 0.2
+        path = VMobject(color=YELLOW, stroke_width=9).set_points_smoothly(
+            [np.array(q, dtype=float) for q in ([sx + 0.22, yt - 0.34, 0], [out - 0.12, yt - 0.08, 0], [out, yt + 0.42 * s, 0], [cx + r + 0.22, ty - 0.1, 0], [cx + r, ty, 0])])
+        cup = Arc(radius=r, start_angle=-0.62 * PI, angle=1.24 * PI, stroke_color=YELLOW, stroke_width=9, arc_center=[cx, ty, 0])
         g.arm, g.cup = path, cup
         g.add(path, cup)
     return g
@@ -633,7 +636,7 @@ class S06(SS):
         pn = lab("proNGF", BLUE, px - 3.4, cy, 34)
         self.play(*[GrowFromEdge(t, DOWN) for t in tails], FadeIn(pdl), Create(ln), Transform(mn, pn), run_time=0.7)
         self.play(*[Indicate(t, color=ORANGE, scale_factor=1.25) for t in tails], run_time=0.4)
-        self.at("sorta")
+        self.at("sordalin")
         so = sort_parts(px, ym, s)
         so.shift(RIGHT * 1.1)
         sl = lab("sortilin", YELLOW, px + 0.8, -2.7, 32)

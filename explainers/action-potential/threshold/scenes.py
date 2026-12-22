@@ -103,8 +103,8 @@ def experiment(T=20., pulses=(), jump=None, gk_max=36., dt=.01, jumps=()):
 SMALL = experiment(T=8,jump=-60)
 LARGE = experiment(T=8,jump=-53)
 NORMAL = experiment(T=12,pulses=((0,.3,80),))
-# Partial K block; no model-specific percentage is asserted on screen.
-BLOCKED = experiment(T=12,pulses=((0,.3,80),),gk_max=24.)
+# Most of the K conductance is gone (5 of 36 left): the spike lasts about twice as long and the dip below rest is shallow.
+BLOCKED = experiment(T=12,pulses=((0,.3,80),),gk_max=5.)
 COUNTER = experiment(T=8,jump=-58.6)
 SECOND = 120.
 ABSOLUTE = experiment(T=20,pulses=((1,.5,24),(5,.5,SECOND)))
@@ -244,7 +244,7 @@ def tea_question():
 
 def tea_stage():
     return VGroup(axes(TEA_AX),DashedVMobject(trace(NORMAL,TEA_AX,color=GREY,w=3),num_dashes=85),
-                  lab('normal: dashed',-2.5,3.28,26,GREY),lab('K+ blocked: solid',2.5,3.28,26,K))
+                  lab('normal: dashed',-2.5,3.28,26,GREY),lab('most K+ channels blocked: solid',2.3,3.28,26,K))
 
 
 def ramp_data():
@@ -642,7 +642,7 @@ class S18Tea(SpokenScene):
         self.play(FadeIn(lab('inactivation + leak',2.5,.7,28,INACT)),run_time=1.1)
         self.at('so the spike')
         self.play(FadeIn(lab('broader spike',-.3,1.5,30,K)),
-                  Create(Line([-1.9,1.5,0],TEA_AX.P(1.8,np.interp(1.8,BLOCKED[:,0],BLOCKED[:,1])),color=K)),run_time=1.0)
+                  Create(Line([-1.9,1.5,0],TEA_AX.P(2.6,np.interp(2.6,BLOCKED[:,0],BLOCKED[:,1])),color=K)),run_time=1.0)
         self.finish()
 
 
@@ -652,10 +652,10 @@ class S19Tea2(SpokenScene):
         self.at('The undershoot is')
         self.play(Create(trace(BLOCKED,TEA_AX,color=K,lo=9)),run_time=1.0)
         # Bracket each actual computed minimum, with a magnified tail inset.
-        inset=Ax(.2,5.4,-.6,1.8,3,12,-77,-74.5)
+        inset=Ax(.2,5.4,-.6,1.8,3,12,-77,-69)
         self.add(lab('Undershoot: enlarged',2.8,2.25,28),
-                 Line(inset.P(3,-77),inset.P(3,-74.5),color=GREY),
-                 lab('−75',-.4,inset.Y(-75),26,GREY),lab('−77',-.4,inset.Y(-77),26,GREY),
+                 Line(inset.P(3,-77),inset.P(3,-69),color=GREY),
+                 lab('−71',-.4,inset.Y(-71),26,GREY),lab('−77',-.4,inset.Y(-77),26,GREY),
                  DashedVMobject(trace(NORMAL,inset,color=GREY,lo=3),num_dashes=50),trace(BLOCKED,inset,color=K,lo=3))
         a=NORMAL[NORMAL[:,1].argmin()];b=BLOCKED[BLOCKED[:,1].argmin()]
         x=inset.X(7)
@@ -665,7 +665,7 @@ class S19Tea2(SpokenScene):
                   Dot(inset.P(a[0],a[1]),radius=.06,color=GREY),
                   Dot(inset.P(b[0],b[1]),radius=.06,color=K))),
                   FadeIn(lab('shallower undershoot',2.8,-1.25,28,K)),run_time=.65)
-        self.add(Line([2.8,-1,0],[x,inset.Y(b[1]),0],color=K))
+        self.add(Line([2.75,-1,0],[x+.04,(inset.Y(a[1])*.7+inset.Y(b[1])*.3),0],color=K))
         self.at('raised potassium conductance')
         self.play(Indicate(trace(BLOCKED,inset,color=K,lo=3),color=K),run_time=1.3)
         self.finish()

@@ -76,6 +76,7 @@
     },
     phages: {
       bact: { end: 160, delay: 0, dur: 4 },
+      ocean: { end: 60, delay: 0, dur: 1 },
     },
   };
   const OFF_TILES: Record<Group, string[]> = {
@@ -183,7 +184,7 @@
       case 'pathogens':
         return 'Disease from pathogens stops.';
       case 'phages':
-        return 'Viruses cut back bacteria, so bacteria may rise in this sketch.';
+        return 'Viruses cut back bacteria, so without them bacteria may rise in this sketch. Fewer cells burst, so fewer nutrients are released into the water.';
     }
   }
   function noteFor(g: Group, t: number): string {
@@ -215,6 +216,7 @@
       const g = group();
       const t = Number(slider!.value);
       out!.textContent = String(t);
+      slider!.setAttribute('aria-valuetext', `step ${t} of 4`);
       draw(svg!, g, t);
       status!.textContent = statusFor(g, t);
       const n = noteFor(g, t);

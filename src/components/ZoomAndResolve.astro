@@ -25,13 +25,13 @@
   <svg class="zr-svg" viewBox="0 0 360 330" role="img" aria-label="Size ruler and five objects on a slide: frog egg, cheek cell, bacterium, virus, ribosome" data-plot></svg>
 
   <dl class="zr-readout">
-    <div><dt>Smallest detail this tool separates</dt><dd data-r-limit>about 0.1 mm</dd></div>
+    <div><dt>Smallest detail this tool separates</dt><dd data-r-limit>about 10 µm (assumed)</dd></div>
     <div><dt>Smallest detail the eye separates</dt><dd>about 0.1 mm</dd></div>
   </dl>
   <p class="zr-why" data-why role="status"></p>
   <button type="button" class="zr-reset" data-reset>Reset</button>
 
-  <p class="zr-assume">In this sketch: an object is seen only when (1) the tool separates details finer than the object and (2) the enlarged image is at least 0.1 mm, the eye’s limit (this rule is the sketch’s own; the lesson does not state it). Sizes use the small end of the lesson’s ranges (cheek cell 50 µm, bacterium 1 µm, ribosome 0.02 µm; frog egg is the African clawed frog, 1 mm). The lesson gives no limit for a hand lens, so it gets the eye’s 0.1 mm here. The lesson gives no virus size, so the virus is placed at an assumed 0.1 µm, between the two microscope limits. Electron limit: 0.002 µm (the coarse end of 1 to 2 nm). The limits are typical values; real ones vary with the instrument and the sample. The electron microscope needs a very thin, specially prepared sample. The 1 to 10,000 times range is part of the sketch; real hand lenses and light microscopes do not reach the top of it. The shapes are labeled sketches, not to scale.</p>
+  <p class="zr-assume">In this sketch: an object is seen only when (1) the tool separates details finer than the object and (2) the enlarged image is at least 0.1 mm, the eye’s limit (this rule is the sketch’s own; the lesson does not state it). Sizes use the small end of the lesson’s ranges (cheek cell 50 µm, bacterium 1 µm, ribosome 0.02 µm; frog egg is the African clawed frog, 1 mm). The lesson gives no limit for a hand lens, so this sketch assumes 10 µm, the eye’s 0.1 mm made ten times finer by a 10 times lens. The lesson gives no virus size, so the virus is placed at an assumed 0.1 µm, between the two microscope limits. Electron limit: 0.002 µm (the coarse end of 1 to 2 nm). The limits are typical values; real ones vary with the instrument and the sample. The electron microscope needs a very thin, specially prepared sample. The 1 to 10,000 times range is part of the sketch; real hand lenses and light microscopes do not reach the top of it. The shapes are labeled sketches, not to scale.</p>
   <p class="zr-foot">Making the image bigger does not change what a tool can resolve: a tool shows a structure only if its resolution is finer than the structure.</p>
 </figure>
 
@@ -56,7 +56,7 @@
   const EYE = 100; // micrometres: about 0.1 mm
   type ToolKey = 'hand' | 'light' | 'electron';
   const TOOLS: Record<ToolKey, { name: string; limit: number }> = {
-    hand: { name: 'hand lens', limit: EYE },
+    hand: { name: 'hand lens', limit: EYE / 10 }, // assumed: a 10 times lens
     light: { name: 'light microscope', limit: 0.2 },
     electron: { name: 'electron microscope', limit: 0.002 },
   };
@@ -89,7 +89,8 @@
       const M = Math.round(Math.pow(10, parseFloat(magIn.value)));
       const T = TOOLS[tool];
       magOut.textContent = M.toLocaleString('en-US');
-      rLimit.textContent = tool === 'hand' ? 'about 0.1 mm (eye’s limit, assumed)' : tool === 'light' ? 'about 0.2 µm' : 'about 0.002 µm (2 nm)';
+      magIn.setAttribute('aria-valuetext', M.toLocaleString('en-US') + ' times');
+      rLimit.textContent = tool === 'hand' ? 'about 10 µm (assumed)' : tool === 'light' ? 'about 0.2 µm' : 'about 0.002 µm (2 nm)';
       toolBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === tool)));
 
       plot.replaceChildren();
@@ -145,7 +146,7 @@
         plot.appendChild(txt(352, y + 25, state === 'seen' ? 'seen' : state === 'small' ? 'too small' : 'blurred', 12, state === 'seen' ? ACCENT : WARN, 'end', 700));
       });
 
-      const parts = [tool === 'hand' ? 'In this sketch, with the eye’s limit assumed for a hand lens, it separates details about 100 µm apart.' : 'In this sketch the ' + T.name + ' separates details about ' + len(T.limit) + ' apart.'];
+      const parts = [tool === 'hand' ? 'In this sketch a hand lens separates details about 10 µm apart (assumed for a 10 times lens).' : 'In this sketch the ' + T.name + ' separates details about ' + len(T.limit) + ' apart.'];
       parts.push(seen.length ? 'Seen: ' + seen.join(', ') + '.' : 'Nothing is seen yet.');
       if (blurred.length) parts.push('Blurred at any magnification: ' + blurred.join(', ') + '. A bigger image only makes the blur bigger.');
       if (small.length) parts.push('Too small to see yet: ' + small.join(', ') + '. Turn the magnification up.');

@@ -659,8 +659,9 @@ const EyeToBrainDiagram: React.FC<{
   // Eye cutaway key points (magnification inset on left)
   const corneaX = 330;
   const pupilY = 346;
-  const retinaX = 648;
-  const retinaY = 338;
+  // Light from straight ahead meets at the fovea, beside the place where the optic nerve leaves (the blind spot).
+  const retinaX = 652;
+  const retinaY = 306;
 
   // Eye-socket anchor inside head_profile.png (just behind the glasses lens at x=1152..1174)
   const eyeSocketX = 1184;
@@ -675,10 +676,10 @@ const EyeToBrainDiagram: React.FC<{
   const dialEntryY = dialCy + 20; // 292
 
   // 1) Short internal optic-nerve segment inside the magnified eye inset (retina -> short optic stub exit)
-  const stubP0 = { x: retinaX + 4, y: retinaY + 6 };
-  const stubP1 = { x: 676, y: 356 };
-  const stubP2 = { x: 704, y: 372 };
-  const stubPath = `M ${stubP0.x},${stubP0.y} Q ${stubP1.x},${stubP1.y} ${stubP2.x},${stubP2.y}`;
+  const stubP0 = { x: 652, y: 312 };
+  const stubP1 = { x: 652, y: 366 };
+  const stubP2 = { x: 704, y: 373 };
+  const stubPath = `M ${stubP0.x},${stubP0.y} Q ${stubP1.x},${stubP1.y} ${stubP2.x},${stubP2.y} M 641,410 Q 650,384 ${stubP2.x},${stubP2.y}`;
   const evalStub = (t: number) => {
     const mt = 1 - t;
     return {
@@ -710,7 +711,7 @@ const EyeToBrainDiagram: React.FC<{
     };
   };
 
-  const stubLen = 72;
+  const stubLen = 96;
   const internalNerveLen = 116;
   const handRad = ((handAngleDeg - 90) * Math.PI) / 180;
   const handEndX = dialCx + Math.cos(handRad) * (dialR - 17);
@@ -871,15 +872,15 @@ const EyeToBrainDiagram: React.FC<{
               // Outer segment: left edge -> cornea/pupil
               const seg1T = clamp(rayProgress * 1.45);
               const startX = 122;
-              const startY = pupilY + dy;
+              const startY = pupilY + 35 + dy * 0.4;
               const midX = corneaX + 46;
-              const midY = pupilY + dy * 0.25;
+              const midY = pupilY + dy * 0.4;
               const x1End = lerp(startX, midX, seg1T);
               const y1End = lerp(startY, midY, seg1T);
 
               // Inner refracted segment: pupil -> rear retina patch
               const seg2T = clamp((rayProgress - 0.52) / 0.48);
-              const retTargetY = retinaY + dy * 0.42;
+              const retTargetY = retinaY + dy * 0.05;
               const x2End = lerp(midX, retinaX - 10, seg2T);
               const y2End = lerp(midY, retTargetY, seg2T);
 
@@ -897,7 +898,7 @@ const EyeToBrainDiagram: React.FC<{
                   {/* Small arrowhead near cornea once segment 1 completes */}
                   {seg1T > 0.65 && i === 1 ? (
                     <polygon
-                      points={`${corneaX - 8},${pupilY} ${corneaX - 28},${pupilY - 11} ${corneaX - 28},${pupilY + 11}`}
+                      points={`${corneaX - 8},${pupilY + 7} ${corneaX - 30},${pupilY - 1} ${corneaX - 26},${pupilY + 20}`}
                       fill={GOLD}
                     />
                   ) : null}
@@ -923,15 +924,15 @@ const EyeToBrainDiagram: React.FC<{
         {retinaGlow > 0.01 ? (
           <g opacity={retinaGlow}>
             <ellipse
-              cx={retinaX - 4}
+              cx={retinaX - 5}
               cy={retinaY}
-              rx={38}
-              ry={68}
+              rx={36}
+              ry={42}
               fill="url(#cr-retina-glow)"
             />
             {/* Crisp illuminated cell arc echoing the gold retinal dots */}
             <path
-              d={`M ${retinaX - 14},${retinaY - 46} Q ${retinaX + 10},${retinaY} ${retinaX - 12},${retinaY + 46}`}
+              d="M 623,256 Q 651,291 654,330 M 648,394 Q 640,418 615,442"
               fill="none"
               stroke={GOLD}
               strokeWidth={6}
@@ -945,14 +946,14 @@ const EyeToBrainDiagram: React.FC<{
         {cellsLabelAlpha > 0.01 ? (
           <g opacity={cellsLabelAlpha}>
             <path
-              d={`M ${646},${576} L ${646},${412}`}
+              d={`M ${642},${576} L ${642},${414}`}
               fill="none"
               stroke={GOLD}
               strokeWidth={3.5}
               strokeDasharray="7 6"
               strokeLinecap="round"
             />
-            <circle cx={646} cy={404} r={7} fill={GOLD} />
+            <circle cx={642} cy={406} r={7} fill={GOLD} />
           </g>
         ) : null}
 
@@ -2896,7 +2897,7 @@ const s08_daily_light_alignment: React.FC = () => {
         pulseT={activePulseT}
         dialGlow={dialGlow}
         clockLabelAlpha={1}
-        handAngleDeg={handAngleDeg}
+        handAngleDeg={-handAngleDeg}
         showSunMarker={true}
         sunMarkerGlow={dialGlow}
         sunriseLits={[sun1Lit, sun2Lit, sun3Lit]}

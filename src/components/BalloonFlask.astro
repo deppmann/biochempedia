@@ -312,6 +312,8 @@
       let main: string;
       if (state.sealed && state.o2 <= 0.05) {
         return 'The sealed flask has no oxygen left, so the rate is about zero in this sketch.';
+      } else if (state.sealed && state.o2 < 20.4 && t >= 50) {
+        main = 'At this heat respiration has stopped in this sketch, so the oxygen no longer falls.';
       } else if (state.sealed && state.o2 < 20.4) {
         main = 'The flask is sealed. Oxygen is being used up, so the rate falls.';
       } else if (state.sealed) {
@@ -332,10 +334,11 @@
         if (state.amt.yeast <= 1) extra = ' With little sugar, respiration slows.';
         else if (state.amt.yeast >= 5) extra = ' More sugar helps only up to a point.';
       } else {
-        if (state.amt.seeds <= 2) extra = ' In this sketch, fewer seeds give off less carbon dioxide in total.';
-        else if (state.amt.seeds >= 9) extra = ' In this sketch, more seeds give off more carbon dioxide in total.';
+        if (state.amt.seeds <= 2) extra = state.sealed ? ' In this sketch, fewer seeds use up the sealed oxygen more slowly.' : ' In this sketch, fewer seeds give off less carbon dioxide in the same time.';
+        else if (state.amt.seeds >= 9) extra = state.sealed ? ' In this sketch, more seeds use up the sealed oxygen faster.' : ' In this sketch, more seeds give off more carbon dioxide in the same time.';
       }
       void rate;
+      if (t >= 50) extra = ''; // nothing respires, so the amount changes nothing
       return main + extra;
     }
 

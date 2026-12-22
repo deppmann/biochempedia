@@ -2,7 +2,7 @@
 /**
  * ReafferenceCancelMeter — one head turn, three conditions. A canal afferent's modulation is
  * drawn the same in all three; a central vestibular-only neuron's modulation is
- * sensitivity x peak head velocity, with the lesson's made-up sensitivities (passive 2.0,
+ * sensitivity x peak head velocity, with this sketch's made-up sensitivities (passive 2.0,
  * matched active 0.2, mismatched: moving back toward 2.0, drawn as a range). Original.
  */
 ---
@@ -33,7 +33,7 @@
   <p class="rcm-arith" data-arith></p>
   <p class="rcm-why" data-why role="status"></p>
 
-  <p class="rcm-assume">In this sketch: linear sensitivity (modulation = sensitivity × peak head velocity), relative timing, other velocities scaled by this sketch, and the afferent drawn in relative units because the lesson gives it no value. The numbers are the lesson’s made-up illustration, not data. The cancellation rule is from Roy and Cullen (2004), vestibular-only neurons in four alert macaques.</p>
+  <p class="rcm-assume">In this sketch: linear sensitivity (modulation = sensitivity × peak head velocity), relative timing, other velocities scaled by this sketch, and the afferent drawn in relative units because the lesson gives it no value. The numbers are this sketch’s own made-up example, separate from the lesson’s 15 and 45 degrees per second problem, and not data. The cancellation rule is from Roy and Cullen (2004), vestibular-only neurons in four alert macaques.</p>
   <p class="rcm-foot">Rule to keep: in the neurons tested, cancellation needed neck feedback that matched the motor-command prediction. It is not the periphery switching off, it does not locate the comparator, it is not shown for every vestibular neuron, and it is not unconditional.</p>
 </figure>
 
@@ -92,6 +92,7 @@
     function render() {
       const V = parseInt(vIn!.value, 10);
       const cond = (radios.find((r) => r.checked)?.value ?? 'passive') as Cond;
+      vIn!.setAttribute('aria-valuetext', V + ' degrees per second');
       vOut!.textContent = String(V);
       plot!.replaceChildren();
 
@@ -149,7 +150,7 @@
         rMod!.textContent = String(sPassive);
         rPct!.textContent = '0 (reference)';
         arith!.textContent = `${S_PASSIVE.toFixed(1)} × ${V} deg/s = ${sPassive} spikes/s`;
-        why!.textContent = `Passive turn: the head is moved for the animal. In the lesson’s made-up numbers, sensitivity 2.0 spikes/s per deg/s at ${V} deg/s gives ${sPassive} spikes/s of modulation in the central neuron${V === 20 ? ', the 40 spikes/s of its illustration' : ''}. The canal afferents respond to an active turn as they do to a passive one (Cullen and Minor, 2002), so the sketch draws their trace the same in the other two conditions.`;
+        why!.textContent = `Passive turn: the head is moved for the animal. In this sketch’s made-up numbers, sensitivity 2.0 spikes/s per deg/s at ${V} deg/s gives ${sPassive} spikes/s of modulation in the central neuron. The canal afferents respond to an active turn as they do to a passive one (Cullen and Minor, 2002), so the sketch draws their trace the same in the other two conditions.`;
       } else if (cond === 'matched') {
         rS!.textContent = S_MATCHED.toFixed(1);
         rMod!.textContent = String(sMatched.toFixed(1)).replace(/\.0$/, '');

@@ -22,6 +22,8 @@ CARD_Y = (1.15, -1.25)
 def marker_block(letter, color, x, y, middle=False, fill=None, scale=1.0):
     """A large allele block; GREEN is reserved for the middle-marker outline."""
     edge = GREEN if middle else color
+    if (color if fill is None else fill) == GOLD:      # the gold chromosome carries the recessive alleles, as the tester does
+        letter = letter.lower()
     fc = color if fill is None else fill
     box = RoundedRectangle(
         corner_radius=0.12,
@@ -41,25 +43,27 @@ def ribbon_row(y, color, alleles=("A", "C", "B"), fills=None, show_middle=True, 
     """One carried chromosome ribbon with three fixed marker slots."""
     # Leave real gaps behind the marker blocks.  This keeps the ribbon from
     # crossing letters while reading as one continuous chromosome.
-    edges = (-5.7, -5.5, -4.1, -0.7, 0.7, 4.1, 5.5, 5.7)
-    line = VGroup(*[
-        Line([edges[i] + xshift, y, 0], [edges[i + 1] + xshift, y, 0], color=color, stroke_width=44)
-        for i in (0, 2, 4, 6)
-    ]).set_opacity(0.55)
     fills = fills or (color, color, color)
+    # A crossover swaps everything beyond it, so the ribbon changes color at the crossover point with its markers.
+    spans = ((-5.7, -5.5, 0), (-4.1, -2.35, 0), (-2.35, -0.7, 1), (0.7, 2.35, 1), (2.35, 4.1, 2), (5.5, 5.7, 2))
+    line = VGroup(*[
+        Line([a + xshift, y, 0], [b + xshift, y, 0], color=fills[k], stroke_width=44) for a, b, k in spans
+    ]).set_opacity(0.55)
     blocks = VGroup()
     for i, (x, a, fc) in enumerate(zip(RIBBON_X, alleles, fills)):
-        b = marker_block(a, color, x + xshift, y, middle=(i == 1), fill=fc)
+        b = marker_block(a, fc, x + xshift, y, middle=(i == 1), fill=fc)
         if i == 1 and not show_middle:
             b.set_opacity(0)
         blocks.add(b)
     return VGroup(line, blocks)
 
 
-def chromosome_world(show_middle=True, product=False, labels=False, drift=False):
-    """The film's two-ribbon world, rebuilt identically throughout."""
+def chromosome_world(show_middle=True, product=False, labels=False, drift=False, single=False):
+    """The film's two-ribbon world, rebuilt identically throughout. single: after one crossover, between A and C."""
     top_fills = (BLUE, GOLD if product else BLUE, BLUE)
     bot_fills = (GOLD, BLUE if product else GOLD, GOLD)
+    if single:
+        top_fills, bot_fills = (BLUE, GOLD, GOLD), (GOLD, BLUE, BLUE)
     top = ribbon_row(RIBBON_Y[0], BLUE, fills=top_fills, show_middle=show_middle)
     bot = ribbon_row(RIBBON_Y[1], GOLD, fills=bot_fills, show_middle=show_middle)
     g = VGroup(top, bot)
@@ -173,12 +177,12 @@ def class_bars():
     return bars
 
 
-def mini_gamete(color, middle_color, at):
+def mini_gamete(color, middle_color, at, right=None):
     line = Line(LEFT * 1.25, RIGHT * 1.25, color=color, stroke_width=12).move_to(at).set_opacity(0.6)
     blocks = VGroup(*[
         RoundedRectangle(corner_radius=0.06, width=0.52, height=0.48, stroke_color=(GREEN if i == 1 else c),
                          stroke_width=3, fill_color=c, fill_opacity=0.75).move_to([at[0] + (i - 1) * 0.85, at[1], 0])
-        for i, c in enumerate((color, middle_color, color))
+        for i, c in enumerate((color, middle_color, right or color))
     ])
     return VGroup(line, blocks)
 
@@ -196,7 +200,7 @@ class S00Hook(SpokenScene):
         self.play(ReplacementTransform(world, product), FadeOut(a1), FadeOut(a2), run_time=0.9)
         bob(product, amp=0.10, speed=1.0)
         outer = VGroup(product[0][1][0], product[0][1][2])
-        self.play(Indicate(outer, color=TEXT, scale_factor=1.08), run_time=0.7)
+        self.play(*[Indicate(q, color=TEXT, scale_factor=1.08) for q in outer], run_time=0.7)
         self.at("How can offspring reveal")
         q = T("What reveals two switches?", 38, TEXT).move_to([0, 3.15, 0])
         self.play(FadeIn(q, shift=DOWN * 0.12), run_time=0.6)
@@ -237,9 +241,7 @@ class S02Switches(SpokenScene):
         x1, arc1 = crossover_mark(-2.35), switch_arc(-2.35)
         self.play(Create(x1), Create(arc1), n.animate.set_value(1), run_time=1.0)
         self.at("One crossover changes")
-        one = chromosome_world(show_middle=True, labels=True)
-        one[0][1][2][0].set_fill(GOLD)
-        one[1][1][2][0].set_fill(BLUE)
+        one = chromosome_world(show_middle=True, labels=True, single=True)     # C and B move together
         bob(one, amp=0.09, speed=0.9)
         breathe_ribbons(one)
         self.play(ReplacementTransform(world, one), FadeOut(arc1), run_time=1.0)
@@ -250,7 +252,7 @@ class S02Switches(SpokenScene):
         bob(restored, amp=0.09, speed=0.9)
         breathe_ribbons(restored)
         self.play(ReplacementTransform(one, restored), FadeOut(arc2), run_time=1.0)
-        self.play(Indicate(VGroup(restored[0][1][0], restored[0][1][2]), color=BLUE), run_time=0.7)
+        self.play(*[Indicate(restored[0][1][q], color=BLUE) for q in (0, 2)], run_time=0.7)
         self.finish()
 
 
@@ -270,7 +272,7 @@ class S03Middle(SpokenScene):
         bob(product, amp=0.09, speed=0.9)
         self.play(ReplacementTransform(base, product), run_time=1.0)
         self.at("outer colors again match")
-        self.play(Indicate(VGroup(product[0][1][0], product[0][1][2]), color=BLUE), run_time=0.7)
+        self.play(*[Indicate(product[0][1][q], color=BLUE) for q in (0, 2)], run_time=0.7)
         self.at("green middle marker does not")
         self.play(Indicate(product[0][1][1], color=GREEN, scale_factor=1.22), run_time=0.9)
         bracket = BraceBetweenPoints([-2.35, -2.35, 0], [2.35, -2.35, 0], direction=DOWN, color=RED)
@@ -286,7 +288,8 @@ class S04TwoViews(SpokenScene):
         template = ribbon_row(2.45, BLUE, show_middle=False).set_opacity(0.45)
         bob(product, amp=0.10, speed=1.0)
         bob(template, amp=0.07, speed=1.0, seed=2)
-        self.add(product, template)
+        ref = T("parental, to compare", 26, BLUE).move_to([-3.9, 3.35, 0])
+        self.add(product, template, ref)
         shutter = RoundedRectangle(corner_radius=0.12, width=1.05, height=3.0, stroke_opacity=0,
                                    fill_color=BG, fill_opacity=0.98).move_to([0, 0, 0])
         shutter.layout_ok = "covered"  # deliberate occluder over the middle marker
@@ -295,7 +298,7 @@ class S04TwoViews(SpokenScene):
         self.at("Cover the middle marker")
         self.play(FadeIn(shutter_group, shift=DOWN * 0.2), run_time=0.9)
         self.at("looks parental")
-        self.play(Indicate(VGroup(product[0][1][0], product[0][1][2], template), color=BLUE), run_time=0.9)
+        self.play(*[Indicate(product[0][1][q], color=BLUE) for q in (0, 2)], run_time=0.9)
         self.at("Uncover it")
         self.play(FadeOut(shutter_group, shift=UP * 0.2), run_time=0.8)
         self.play(Indicate(product[0][1][1], color=GREEN, scale_factor=1.2), run_time=0.8)
@@ -310,14 +313,14 @@ class S04TwoViews(SpokenScene):
 
 class S05TestCross(SpokenScene):
     def construct(self):
-        world = chromosome_world(show_middle=True, product=True).scale(0.47).move_to([-3.75, 1.35, 0])
+        world = chromosome_world(show_middle=True).scale(0.47).move_to([-3.75, 1.35, 0])
         for row in world:
             for block in row[1]:
                 block[1].set_opacity(0)
         bob(world, amp=0.09, speed=1.0)
         self.play(FadeIn(world), run_time=0.7)
         self.at("turns these chromosome patterns")
-        arrow = Arrow([-2.15, 1.8, 0], [-0.7, 1.8, 0], color=TEXT, stroke_width=5, buff=0.05)
+        arrow = Arrow([-3.3, 0.5, 0], [-2.2, -0.95, 0], color=TEXT, stroke_width=5, buff=0.05)      # parent to offspring
         self.play(GrowArrow(arrow), run_time=0.6)
         tester = VGroup(
             RoundedRectangle(corner_radius=0.16, width=4.2, height=1.35, stroke_color=GREY, stroke_width=3,
@@ -335,15 +338,16 @@ class S05TestCross(SpokenScene):
         ]).arrange(RIGHT, buff=0.45).move_to([0.8, -1.65, 0])
         self.play(LaggedStart(*[Create(b) for b in boxes], lag_ratio=0.22), run_time=0.8)
         greys = VGroup(*[mini_gamete(GREY, GREY, b.get_center() + UP * 0.18).scale(0.62) for b in boxes])
-        gametes = VGroup(mini_gamete(BLUE, GOLD, boxes[0].get_center() + DOWN * 0.2).scale(0.62),
-                         mini_gamete(GOLD, BLUE, boxes[1].get_center() + DOWN * 0.2).scale(0.62),
-                         mini_gamete(BLUE, BLUE, boxes[2].get_center() + DOWN * 0.2).scale(0.62))
+        gametes = VGroup(mini_gamete(BLUE, BLUE, boxes[0].get_center() + DOWN * 0.2).scale(0.62),
+                         mini_gamete(GOLD, GOLD, boxes[1].get_center() + DOWN * 0.2).scale(0.62),
+                         mini_gamete(BLUE, GOLD, boxes[2].get_center() + DOWN * 0.2, right=GOLD).scale(0.62))
         self.at("same alleles every time")
         self.play(LaggedStart(*[FadeIn(g) for g in greys], lag_ratio=0.2), run_time=0.8)
         self.at("each offspring phenotype reports")
         self.play(LaggedStart(*[FadeIn(g, shift=DOWN * 0.15) for g in gametes], lag_ratio=0.2), run_time=0.9)
         cards = VGroup(*[pattern_card(p, c, b.get_center(), scale=0.48) for p, c, b in
-                         ((R_BLUE, BLUE, boxes[0]), (R_GOLD, GOLD, boxes[1]), (P_BLUE, BLUE, boxes[2]))])
+                         ((P_BLUE, BLUE, boxes[0]), (P_GOLD, GOLD, boxes[1]),
+                          ((("A", BLUE), ("B", GOLD), ("C", GOLD)), TEXT, boxes[2]))])
         self.play(ReplacementTransform(VGroup(boxes, greys, gametes), cards), run_time=0.9)
         for i, c in enumerate(cards):
             bob(c, amp=0.07, speed=0.9, seed=i)
@@ -471,16 +475,19 @@ class S10Reorder(SpokenScene):
         pulse(m.line[1], base=12, amp=2.5, speed=1.5)
         pulse(m.line[2], base=12, amp=2.5, speed=1.7)
         self.at("single crossover pattern")
-        left_beads = VGroup(*[Dot(radius=0.11, color=RED).move_to(mapped[i].get_bottom()) for i in (4, 5)])
-        self.add(left_beads)
-        self.play(*[b.animate.move_to([-2.4, -2.15, 0]) for b in left_beads], run_time=0.9)
+        # cards 7 and 8 changed color between A and C, cards 5 and 6 between C and B; cards 3 and 4 changed in both
+        singles = [(6, -2.4), (7, -2.4), (4, 2.4), (5, 2.4)]
+        beads = VGroup(*[Dot(radius=0.11, color=RED).move_to(mapped[i].get_bottom()) for i, _ in singles])
+        self.add(beads)
+        self.play(*[b.animate.move_to([x, -2.15, 0]) for b, (_, x) in zip(beads, singles)], run_time=0.9)
         self.at("one interval")
-        self.play(Indicate(m[2], color=BLUE), run_time=0.6)
+        self.play(Indicate(m[2], color=BLUE), Indicate(m[3], color=GOLD), run_time=0.6)
         self.at("Each double changes")
-        doubles = VGroup(*[Dot(radius=0.12, color=RED).move_to(mapped[i].get_bottom()) for i in (6, 7)])
+        both = [(i, x) for i in (2, 3) for x in (-2.4, 2.4)]
+        doubles = VGroup(*[Dot(radius=0.12, color=RED).move_to(mapped[i].get_bottom()) for i, _ in both])
         self.add(doubles)
-        self.play(doubles[0].animate.move_to([-2.4, -2.15, 0]),
-                  doubles[1].animate.move_to([2.4, -2.15, 0]), run_time=0.9)
+        self.play(FadeOut(beads), Indicate(VGroup(mapped[2], mapped[3]), color=RED, scale_factor=1.05), run_time=0.4)
+        self.play(*[b.animate.move_to([x, -2.15, 0]) for b, (_, x) in zip(doubles, both)], run_time=0.9)
         self.at("class list has become")
         self.play(Indicate(m, color=GREEN, scale_factor=1.03), run_time=0.8)
         self.finish()

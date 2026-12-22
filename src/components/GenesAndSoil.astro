@@ -3,7 +3,7 @@
  * GenesAndSoil — a garden sketch of genes plus environment. Choose the parent plant's allele
  * (a color allele, or a white allele that blocks color), slide the soil from acidic to less
  * acidic, then change the parent (cut its stem, dye its petals) and grow its seeds. Flower color
- * follows the lesson's soil table for the color allele and stays white for the white allele; the
+ * follows the lesson's soil pH ranges for the color allele and stays white for the white allele; the
  * young carry the parent's allele and never the cut or the dye. Original. Self-contained.
  */
 ---
@@ -45,7 +45,7 @@
     <div><dt>In this sketch, passed on from the parent’s change</dt><dd data-r-change>not grown yet</dd></div>
   </dl>
   <p class="gs-why" data-why role="status">Pick an allele and slide the soil. Then change the parent and press Grow seeds.</p>
-  <p class="gs-assume">Made up for this sketch: the soil moves in steps of 0.1 pH from 5.0 to 6.5. Blue is shown at 5.5 or lower, in between from 5.6 to 5.9, and pink from 6.0 up; the lesson’s table says “about”, so the edges here are our choice. Six young plants are drawn. Both parents have the same pair, so each young plant gets one allele from each. Nothing here is measured, and the picture is a sketch of the logic, not to scale.</p>
+  <p class="gs-assume">Made up for this sketch: the soil moves in steps of 0.1 pH from 5.0 to 6.5. Blue is shown at 5.5 or lower, in between from 5.6 to 5.9, and pink from 6.0 up; the lesson gives these ranges as approximate, so the sharp edges here are our choice. Six young plants are drawn. Both parents have the same pair, so each young plant gets one allele from each. Nothing here is measured, and the picture is a sketch of the logic, not to scale.</p>
   <p class="gs-foot">The genes set which colors are possible, and the soil helps decide which one appears. A cut or a dye changes the parent’s body, not the genes in its sex cells, so the young do not get it.</p>
 </figure>
 
@@ -111,6 +111,7 @@
     function render() {
       const ph10 = Math.round(parseFloat(phIn.value) * 10);
       phOut.textContent = (ph10 / 10).toFixed(1);
+      phIn.setAttribute('aria-valuetext', `pH ${(ph10 / 10).toFixed(1)}`);
       const key = colorKey(allele, ph10);
       const parentFill = dye ? DYE : COLORS[key].fill;
       const parentName = dye ? 'dyed yellow' : COLORS[key].name;
@@ -167,7 +168,7 @@
         }
       }
 
-      // pH to color bar (from the lesson's table), marker at the current soil
+      // pH to color bar (from the lesson's ranges), marker at the current soil
       const bx0 = 20, bx1 = 320, by = 244, bh = 24;
       const px = (p10: number) => bx0 + ((p10 - 50) / 15) * (bx1 - bx0);
       const bands: [number, number, string, string][] = [[50, 55.5, '#c3d0f7', 'blue'], [55.5, 59.5, '#d9c9ee', 'in between'], [59.5, 65, '#f9cfe2', 'pink']];

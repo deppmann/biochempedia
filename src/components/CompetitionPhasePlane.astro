@@ -177,6 +177,10 @@
         ? (bothHold ? 'isoclines cross here' : 'isoclines cross here')
         : 'isoclines do not cross where both numbers are positive';
 
+      // boundary cases: a limit exactly equal to a carrying capacity
+      const tie1 = Math.abs(lim1 - K1) < 1e-9, tie2 = Math.abs(lim2 - K2) < 1e-9;
+      if (tie1 && tie2) eqKey.textContent = 'the two isoclines are the same line';
+
       // ---- readouts with the lesson's arithmetic
       const t1 = `${R1} × ${s1} × [1 − (${s1} + ${f4(a12)} × ${s2}) / ${K1}] = ${f4(g1)}`;
       const t2 = `${R2} × ${s2} × [1 − (${s2} + ${f4(a21)} × ${s1}) / ${K2}] = ${f4(g2)}`;
@@ -190,6 +194,9 @@
       if (bothHold) exp = eq ? `N1 = ${f4(eq[0])}, N2 = ${f4(eq[1])}` : 'coexistence';
       else if (cond1 && !cond2) exp = `N1 = ${K1}, N2 = 0`;
       else if (!cond1 && cond2) exp = `N1 = 0, N2 = ${K2}`;
+      else if (tie1 && tie2) exp = 'any point on the shared line, set by the start';
+      else if (tie1) exp = `N1 = ${K1}, N2 = 0`;
+      else if (tie2) exp = `N1 = 0, N2 = ${K2}`;
       else exp = `either N1 = ${K1}, N2 = 0 or N1 = 0, N2 = ${K2}, by the start`;
       rExp.textContent = exp;
       rObs.textContent = obs;
@@ -204,6 +211,10 @@
         msg = `Only the first condition holds: ${cs1}, but ${cs2}. Species 2 cannot increase when rare (${rate(inv2)} per day) while species 1 can (${rate(inv1)} per day), so in this sketch the model predicts that species 1 excludes species 2.`;
       } else if (!cond1 && cond2) {
         msg = `Only the second condition holds: ${cs2}, but ${cs1}. Species 1 cannot increase when rare (${rate(inv1)} per day) while species 2 can (${rate(inv2)} per day), so in this sketch the model predicts that species 2 excludes species 1.`;
+      } else if (tie1 && tie2) {
+        msg = `Both limits exactly equal the carrying capacities: ${cs1}, and ${cs2}. The two isoclines are one line, so every point on it is a balance point and both species stay, in amounts set by the start. Any small change in α ends this balance.`;
+      } else if (tie1 || tie2) {
+        msg = `Both conditions fail, one of them by an exact tie: ${cs1}, and ${cs2}. In this sketch species ${tie1 ? 1 : 2} wins from any start with both present, because its rival has a negative rate when rare and it does not. At day 400 in this run: N1 = ${last[0].toFixed(1)}, N2 = ${last[1].toFixed(1)}.`;
       } else {
         msg = `Both conditions fail: ${cs1}, and ${cs2}. Neither rare-growth rate (see the readouts) is positive, so in this sketch the winner depends on the starting numbers. At day 400 in this run: N1 = ${last[0].toFixed(1)}, N2 = ${last[1].toFixed(1)}. Move the start point to see the other outcome.`;
       }

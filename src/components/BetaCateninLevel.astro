@@ -83,15 +83,15 @@
 
       // destruction complex
       stage.appendChild(el('rect', { x: 6, y: 50, width: 348, height: 56, rx: 6, fill: 'none', stroke: complexPulled ? '#8a8a96' : '#0e7c86', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }));
-      stage.appendChild(el('text', { x: 12, y: 61, 'font-size': 9, fill: INK }, complexPulled ? 'destruction complex: pulled to receptor, not delivering (how: argued)' : (lesion === 'apc' ? 'destruction complex: cannot work without APC' : 'destruction complex')));
+      stage.appendChild(el('text', { x: 12, y: 61, 'font-size': 9, fill: INK }, complexPulled ? 'destruction complex: pulled to receptor, not delivering (how: argued)' : (lesion === 'apc' ? 'destruction complex: cannot finish without APC' : 'destruction complex')));
       block(14, 70, 74, 26, 'Axin', axin, '#0e7c86');
       block(96, 70, 74, 26, 'APC', apc, '#0e7c86');
       block(178, 70, 74, 26, 'CK1', ck1, '#e57200');
       block(260, 70, 86, 26, 'GSK3', gsk3, '#e57200');
 
       // marking and destruction
-      stage.appendChild(el('text', { x: 8, y: 123, 'font-size': 9, fill: INK }, marking ? 'β-catenin is marked and destroyed' : 'β-catenin is not marked'));
-      block(8, 128, 150, 24, 'phosphates on S33, S37', marking, '#e57200');
+      stage.appendChild(el('text', { x: 8, y: 123, 'font-size': 9, fill: INK }, marking ? 'β-catenin is marked and destroyed' : !wnt && lesion === 'apc' ? 'β-catenin gets phosphates but is not destroyed well' : 'β-catenin is not marked'));
+      block(8, 128, 150, 24, 'phosphates on S33, S37', marking || (!wnt && lesion === 'apc'), '#e57200');
       block(176, 128, 92, 24, 'β-TrCP / SCF', marking, '#b8860b');
       block(286, 128, 68, 24, 'proteasome', marking, '#4b4b55');
       arrow(158, 140, 174, 140, marking); arrow(268, 140, 284, 140, marking);
@@ -116,7 +116,7 @@
       } else if (lesion === 'none') {
         v = 'No Wnt, and every part works. CK1 puts a phosphate on serine 45 that primes GSK3, which adds three more; β-TrCP reads the phosphates on serines 33 and 37, SCF adds ubiquitin and the proteasome destroys β-catenin. In this sketch the level is 1 relative unit, and TCF keeps the target genes off with Groucho. Now switch Wnt on, or break a part.';
       } else if (lesion === 'apc') {
-        v = 'No Wnt, but APC is lost. Without APC the complex cannot mark β-catenin, so the drain is plugged and the level is 10 relative units in this sketch. TCF is on with no Wnt: a broken destruction complex gives the Wnt answer with no Wnt. APC is mutated in about four in five colon cancers in people with no family history.';
+        v = 'No Wnt, but APC is lost. Without APC the complex can still add phosphates, but β-catenin is no longer tagged and destroyed efficiently, so the drain is plugged and the level is 10 relative units in this sketch. TCF is on with no Wnt: a broken destruction complex gives the Wnt answer with no Wnt. APC is mutated in about four in five colon cancers in people with no family history.';
       } else {
         v = 'No Wnt, and the destruction complex is intact, but β-catenin has lost the serines and the threonine that CK1 and GSK3 phosphorylate. Without the phosphorylation sites β-catenin cannot be marked, so the drain is plugged and the level is 10 relative units in this sketch. TCF is on with no Wnt: the Wnt answer with no Wnt. Some colon tumors with normal APC carry such mutations in β-catenin.';
       }

@@ -33,7 +33,7 @@
 
   <p class="lcs-why" data-why role="status">In this sketch, the status appears here.</p>
 
-  <p class="lcs-assume" id="lcs-assume">In this sketch: each alveolus is one free spherical air-liquid surface, static, so P = 2T/r (the lesson’s relation for one surface), with 1 cmH₂O = 98.07 Pa. The values 70 and 20 mN per m are the lesson’s illustrative tensions. The rule T = 20 mN per m × (r / 100 µm)², is made up for the sketch; it gives the lesson’s made-up 5 mN per m at 50 µm. The 5 cmH₂O is the lesson’s transpulmonary pressure for a whole healthy lung at FRC; comparing it with one sphere’s surface term is only a crude sense of scale. The radius ranges are chosen for the sketch, and the small alveolus is never set larger than the large one (the other slider moves along).</p>
+  <p class="lcs-assume" id="lcs-assume">In this sketch: each alveolus is one free spherical air-liquid surface, static, so P = 2T/r (the lesson’s relation for one surface), with 1 cmH₂O = 98.07 Pa. The values 70 and 20 mN per m are the lesson’s illustrative tensions. The rule T = 20 mN per m × (r / 100 µm)², is made up for the sketch; it gives 5 mN per m at 50 µm. The 5 cmH₂O is the lesson’s transpulmonary pressure for a whole healthy lung at FRC; comparing it with one sphere’s surface term is only a crude sense of scale. The radius ranges are chosen for the sketch, and the small alveolus is never set larger than the large one (the other slider moves along).</p>
   <p class="lcs-tether">Real alveoli are tethered polyhedra: neighbors share walls, so one alveolus cannot shrink alone like a free bubble. The spheres are a simplification. Drawing: circle size is to scale with radius, and a thicker outline means higher tension.</p>
   <p class="lcs-foot">Keep this: at equal tension the smaller alveolus has the higher pressure and would empty into the larger one; whether a film prevents that depends on how steeply tension changes with area.</p>
 </figure>
@@ -96,6 +96,8 @@
       const mode = lining();
       const rs = parseInt(rsIn.value, 10);
       const rl = parseInt(rlIn.value, 10);
+      rsIn.setAttribute('aria-valuetext', rs + ' micrometers');
+      rlIn.setAttribute('aria-valuetext', rl + ' micrometers');
       rsOut.textContent = rs + ' µm';
       rlOut.textContent = rl + ' µm';
       const ts = tension(mode, rs), tl = tension(mode, rl);
@@ -152,8 +154,7 @@
       if (equal) {
         s = `In this sketch, the two alveoli have the same radius and the same tension (${fmtT(ts)} mN per m), so the same pressure, ${sp}, and gas would not move between them.`;
       } else if (mode === 'area') {
-        const worked = rs === 50 && rl === 100;
-        s = `In this sketch, tension is lower in the small alveolus (${fmtT(ts)} against ${fmtT(tl)} mN per m), so its pressure, ${sp}, is below the large alveolus’s ${lp}.${worked ? ' These are the values of the lesson’s made-up worked-problem case.' : ''} The small alveolus does not empty into the large one. In this made-up rule the large alveolus has the higher pressure, so the arrow points the other way; that comes from how steeply the rule lets tension change with area, not from a measurement, and the lesson does not say what gas does next. Tethered real alveoli are not free bubbles.`;
+        s = `In this sketch, tension is lower in the small alveolus (${fmtT(ts)} against ${fmtT(tl)} mN per m), so its pressure, ${sp}, is below the large alveolus’s ${lp}. The small alveolus does not empty into the large one. In this made-up rule the large alveolus has the higher pressure, so the arrow points the other way; that comes from how steeply the rule lets tension change with area, not from a measurement, and the lesson does not say what gas does next. Tethered real alveoli are not free bubbles.`;
       } else {
         s = `In this sketch, both surfaces have the same tension (${fmtT(ts)} mN per m), so P = 2T/r is higher in the small alveolus (${sp}) than in the large one (${lp}), and gas would move from the small alveolus into the large one: at equal tension the small alveolus would empty into the large one.${mode === 'fixed' ? ' Lower tension lowers both pressures, but the small alveolus stays the higher.' : ''}`;
       }
