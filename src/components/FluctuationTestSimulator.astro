@@ -159,7 +159,9 @@
 
       const ri = si.mean > 0 ? si.variance / si.mean : NaN;
       const rm = sm.mean > 0 ? sm.variance / sm.mean : NaN;
-      let v = `Induced: variance is ${isNaN(ri) ? 'undefined' : fmt(ri) + ' times'} the mean, the scatter that sampling alone gives. `;
+      let v = isNaN(ri)
+        ? 'Induced: no culture had a resistant colony in this run. '
+        : `Induced: variance is ${fmt(ri)} times the mean; sampling alone gives about 1 on average${ri > 2 ? ', and this draw happens to scatter more. Resample to see the usual value' : ''}. `;
       if (isNaN(rm)) {
         v += 'Mutation first: no culture had a resistant mutant in this run, so there is nothing to compare. Resample.';
       } else {

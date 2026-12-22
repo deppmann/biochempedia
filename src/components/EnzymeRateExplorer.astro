@@ -163,7 +163,11 @@
       if (Math.abs(ph - 7) >= 2) {
         parts.push('Away from this sketch enzyme’s best pH (7), the charges on the active site and substrate change, so they may no longer attract each other.');
       }
-      if (busy(s) >= 0.85) {
+      // the rate with the most substrate the slider allows, at this heat history and pH
+      const ceiling = (warm(t) * foldNow * phMatch(ph) * busy(128) / top) * 100;
+      if (ceiling < 1) {
+        parts.push('The rate here is close to zero, so adding substrate makes almost no difference.');
+      } else if (busy(s) >= 0.85) {
         parts.push('Nearly every active site is busy, so more substrate barely raises the rate. This is saturation.');
       } else if (sIdx <= 3) {
         parts.push('Substrate meets active sites more often as you add it, so the rate rises.');

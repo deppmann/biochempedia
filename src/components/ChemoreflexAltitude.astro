@@ -210,11 +210,13 @@
         } else if (pos === 'inside') {
           s += ' In this sketch, the calculated alveolar PO₂ is inside the shaded band of about 50 to 60 mmHg, where the response to alveolar PO₂ steepened in Weil and colleagues’ normal subjects, studied under isocapnia.';
         } else {
-          s += ' In this sketch, the calculated alveolar PO₂ is below the shaded band of about 50 to 60 mmHg; the lesson does not describe the response curve at values that low.';
+          s += ' In this sketch, the calculated alveolar PO₂ is below the shaded band of about 50 to 60 mmHg; ' + (Math.round(pao2 * 10) / 10 > 32
+            ? 'on the lesson’s fitted curve, where ventilation rises as 1/(PO₂ ' + MINUS + ' 32), the response is steeper here than in the band.'
+            : 'the lesson’s fitted curve, 1/(PO₂ ' + MINUS + ' 32), does not work at 32 mmHg or below.');
         }
         s += ' The band is from one group of subjects and is not a threshold.';
         if (pco2 !== PCO2_REF) {
-          s += ' Here arterial PCO₂ is not the lesson’s resting 40 mmHg, and the lesson says the curve’s shape depends on the prevailing PCO₂, so the band should not be read across to this state.';
+          s += ' Here arterial PCO₂ is not the lesson’s resting 40 mmHg, and the lesson says the curve’s shape depends on the prevailing PCO₂, so neither the band nor the fitted curve should be read across to this state.';
         }
       }
       if (pco2 < PCO2_REF) {

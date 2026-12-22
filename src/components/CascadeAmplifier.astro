@@ -58,12 +58,12 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
         <div class="casc-bar-track"><div class="casc-bar-fill" data-bar></div></div>
         <div class="casc-bar-ticks"><span>10⁹</span><span>10⁶</span><span>10³</span><span>1</span></div>
       </div>
-      <p class="casc-bar-note">log scale: each tick is 1,000× the one below</p>
-      <p class="casc-caption" data-caption>One molecule in, millions out: output is the product of the gains.</p>
+      <p class="casc-bar-note" data-bar-note>log scale: each tick is 1,000× the one below</p>
+      <p class="casc-caption" data-caption>Output is the product of the gains, scaled by the number of hormone molecules bound.</p>
     </section>
   </div>
 
-  <p class="casc-foot">The same final number can come from a real hormone (Normal), from a switch that has lost its OFF arm (Cholera), or from one that no longer needs its ON signal (Cushing's). That is the molecular logic of disease.</p>
+  <p class="casc-foot">The same final number can come from a real hormone (Normal), from a switch that has lost its OFF arm (Cholera), or from one that no longer needs its ON signal (some cases of Cushing's). That is the molecular logic of disease.</p>
 </figure>
 
 <script>
@@ -100,6 +100,7 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
     const koSelect = root.querySelector<HTMLSelectElement>('[data-knockout]')!;
     const bignum = root.querySelector<HTMLElement>('[data-bignum]')!;
     const bar = root.querySelector<HTMLElement>('[data-bar]')!;
+    const barNote = root.querySelector<HTMLElement>('[data-bar-note]')!;
     const caption = root.querySelector<HTMLElement>('[data-caption]')!;
     const GD = readArr(root.dataset.gains, GAIN_DEFAULTS);
     const GMIN = readArr(root.dataset.gainMin, GAIN_DEFAULTS.map(() => 1));
@@ -206,6 +207,7 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
       const logv = glucose > 0 ? Math.log10(glucose) : 0;
       bar.style.height = Math.max(0, Math.min(100, (logv / 9) * 100)) + '%';
       bar.style.background = glucose > 0 ? ACCENT : MUTED;
+      barNote.textContent = 'log scale: each tick is 1,000× the one below' + (logv > 9 ? '. This output is above the top tick, so the bar is simply full.' : '');
       gainRows.forEach((r, i) => {
         const ko = state.knockout === i;
         sliders[i].setAttribute('aria-valuetext', `times ${state.gains[i]}`);
@@ -232,7 +234,7 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
         ? "Cholera: Gs-alpha can't hydrolyze its GTP, so it never switches OFF. With no OFF arm, the ON time sits at its maximum here, and the cyclase gain is limited only by how long the cell lives with it. Output appears with zero hormone bound."
         : "Cholera: Gs can't hydrolyze its GTP, so it stays ON — the same glucose output as a real hormone signal, with zero hormone bound." },
       caffeine: { epi: 1, sw: { receptorBlocked: false, gsOn: false, pkaOn: false, pdeBlocked: true }, caption: `Caffeine (high dose): phosphodiesterase, cAMP's OFF arm, is slowed, so cAMP builds up (×${PDE_FACTOR} here) and every step below it is multiplied up too. It is bigger, not much longer: the G protein's GTPase is the slower OFF step.` },
-      cushings: { epi: 0, sw: { receptorBlocked: false, gsOn: false, pkaOn: true, pdeBlocked: false }, caption: "Cushing's: PKA's catalytic subunit no longer binds its regulatory subunit, so it is ON without cAMP — full output while every step above PKA sits silent. No hormone, no cAMP." },
+      cushings: { epi: 0, sw: { receptorBlocked: false, gsOn: false, pkaOn: true, pdeBlocked: false }, caption: "Some cases of Cushing's: a mutation leaves PKA's catalytic subunit unable to bind its regulatory subunit, so it is ON without cAMP — full output while every step above PKA sits silent. No hormone, no cAMP." },
       blocker: { epi: 1, sw: { receptorBlocked: true, gsOn: false, pkaOn: false, pdeBlocked: false }, caption: 'β-blocker: the receptor is blocked, so the ligand cannot act and output falls to zero.' },
     };
 
