@@ -1,0 +1,4387 @@
+// ===== CellParts.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { SvgImg } from "./svgimg";
+import { H, W } from "./constants";
+
+// Copied directly from films/pf-ap-meiosis-mendel-1/constants.ts so both films share the exact painted chromosomes.
+export type ChromKind = "terracotta" | "cobalt" | "ochre" | "sage";
+
+export const CHROM_META: Record<
+  ChromKind,
+  {
+    src: string;
+    aspect: number; // width / height
+    waistY: number; // fraction of height where pinch sits
+    isLong: boolean;
+    isWarm: boolean;
+    ringColor: string;
+  }
+> = {
+  terracotta: {
+    src: "chrom-terracotta-rod.png",
+    aspect: 120 / 612,
+    waistY: 0.487,
+    isLong: true,
+    isWarm: true,
+    ringColor: "#e8a586",
+  },
+  cobalt: {
+    src: "chrom-cobalt-rod.png",
+    aspect: 120 / 612,
+    waistY: 0.493,
+    isLong: true,
+    isWarm: false,
+    ringColor: "#93b5e8",
+  },
+  ochre: {
+    src: "chrom-ochre-rod.png",
+    aspect: 116 / 376,
+    waistY: 0.479,
+    isLong: false,
+    isWarm: true,
+    ringColor: "#e6c982",
+  },
+  sage: {
+    src: "chrom-sage-rod.png",
+    aspect: 114 / 376,
+    waistY: 0.479,
+    isLong: false,
+    isWarm: false,
+    ringColor: "#9fc2ad",
+  },
+};
+
+export type MediaFn = (name: string) => string;
+
+/** Single velvet chromosome rod cutout anchored at its pinch waist center (x, y). Copied from pf-ap-meiosis-mendel-1. */
+export const ChromosomeRod: React.FC<{
+  mediaSrc: MediaFn;
+  kind: ChromKind;
+  x: number;
+  y: number;
+  height: number;
+  rotationDeg?: number;
+  scale?: number;
+  opacity?: number;
+  brightness?: number;
+  highlight?: number;
+  highlightColor?: string;
+  zIndex?: number;
+  filterOverride?: string;
+  /** Optional overlays anchored in rod local coordinates (e.g. allele beads mounted on the rod). */
+  children?: React.ReactNode;
+}> = ({
+  mediaSrc,
+  kind,
+  x,
+  y,
+  height,
+  rotationDeg = 0,
+  scale = 1,
+  opacity = 1,
+  brightness = 1,
+  highlight = 0,
+  highlightColor,
+  zIndex = 6,
+  filterOverride,
+  children,
+}) => {
+  if (opacity <= 0.002) return null;
+  const meta = CHROM_META[kind];
+  const w = height * meta.aspect;
+  const pivotY = height * meta.waistY;
+  const ringCol = highlightColor ?? meta.ringColor;
+  const rodSrc = mediaSrc(meta.src);
+  if (!rodSrc) return null;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y - pivotY,
+        width: w,
+        height,
+        transformOrigin: `${w / 2}px ${pivotY}px`,
+        transform: `rotate(${rotationDeg}deg) scale(${scale})`,
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+      }}
+    >
+      {highlight > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            left: -8,
+            top: -8,
+            right: -8,
+            bottom: -8,
+            borderRadius: w,
+            border: `3.5px solid ${ringCol}`,
+            boxShadow: `0 0 18px ${ringCol}88`,
+            opacity: highlight,
+            pointerEvents: "none",
+          }}
+        />
+      )}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          filter: filterOverride
+            ? filterOverride
+            : Math.abs(brightness - 1) > 0.01
+              ? `brightness(${brightness})`
+              : undefined,
+        }}
+      >
+        <Img
+          src={rodSrc}
+          style={{
+            width: w,
+            height,
+            display: "block",
+          }}
+        />
+      </div>
+      {children}
+    </div>
+  );
+};
+
+/**
+ * Joined sister-chromatid X chromosome anchored at its pearl waist center (x, y).
+ * Copied from pf-ap-meiosis-mendel-1 with optional bead overlays mounted on each sister rod.
+ */
+export const ChromosomeX: React.FC<{
+  mediaSrc: MediaFn;
+  kind: ChromKind;
+  x: number;
+  y: number;
+  height: number;
+  splayDeg?: number;
+  splitPx?: number;
+  claspOpacity?: number;
+  claspSize?: number;
+  scale?: number;
+  opacity?: number;
+  brightness?: number;
+  zIndex?: number;
+  /** Optional node rendered inside each sister rod (e.g. a 54 px allele bead on both sisters). */
+  leftBead?: React.ReactNode;
+  rightBead?: React.ReactNode;
+}> = ({
+  mediaSrc,
+  kind,
+  x,
+  y,
+  height,
+  splayDeg = 16,
+  splitPx = 12,
+  claspOpacity = 1,
+  claspSize,
+  scale = 1,
+  opacity = 1,
+  brightness = 1,
+  zIndex = 6,
+  leftBead,
+  rightBead,
+}) => {
+  if (opacity <= 0.002) return null;
+  const meta = CHROM_META[kind];
+  const rodW = height * meta.aspect;
+  const effectiveClasp = claspSize ?? Math.max(12, height * 0.165);
+  const claspSrc = mediaSrc("centromere-pearl.png");
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: 0,
+        height: 0,
+        transform: `scale(${scale})`,
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Left sister chromatid */}
+      <ChromosomeRod
+        mediaSrc={mediaSrc}
+        kind={kind}
+        x={-splitPx / 2}
+        y={0}
+        height={height}
+        rotationDeg={-splayDeg}
+        brightness={brightness}
+        zIndex={2}
+      >
+        {leftBead}
+      </ChromosomeRod>
+
+      {/* Right sister chromatid */}
+      <ChromosomeRod
+        mediaSrc={mediaSrc}
+        kind={kind}
+        x={splitPx / 2 + rodW * 0.05}
+        y={0}
+        height={height}
+        rotationDeg={splayDeg}
+        brightness={brightness}
+        zIndex={1}
+      >
+        {rightBead}
+      </ChromosomeRod>
+
+      {/* Pearl waist clasp at exact crossing midpoint */}
+      {claspSrc && claspOpacity > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            left: -effectiveClasp / 2,
+            top: -effectiveClasp / 2,
+            width: effectiveClasp,
+            height: effectiveClasp,
+            opacity: claspOpacity,
+            zIndex: 4,
+            pointerEvents: "none",
+            filter: "drop-shadow(0 1px 4px rgba(46,33,48,0.45))",
+          }}
+        >
+          <Img
+            src={claspSrc}
+            style={{ width: effectiveClasp, height: effectiveClasp, display: "block" }}
+          />
+        </div>
+      )}
+    </div>
+  );
+};
+
+/**
+ * Continuous single-rim cell contour morphing seamlessly from circle -> oval ->
+ * hourglass -> two separate circular cells via exact smooth-union SDF contour.
+ * Copied directly from pf-ap-meiosis-mendel-1/CellGraphics.tsx.
+ */
+export const PinchingCell: React.FC<{
+  id: string;
+  cx: number;
+  cy: number;
+  halfSep: number;
+  radius: number;
+  smoothK: number;
+  vertical?: boolean;
+  paint?: string | null;
+  paintScale?: number;
+  filter?: string;
+  opacity?: number;
+  zIndex?: number;
+}> = ({ id, cx, cy, halfSep, radius, smoothK, vertical = false, paint, paintScale = 1.36, filter, opacity = 1, zIndex = 2 }) => {
+  if (opacity <= 0.005 || radius <= 2) return null;
+
+  const k = Math.max(0, smoothK);
+  const d = Math.max(0, halfSep);
+
+  const sdf = (x: number, y: number): number => {
+    const d1 = Math.hypot(x + d, y) - radius;
+    const d2 = Math.hypot(x - d, y) - radius;
+    if (k <= 0.5) return Math.min(d1, d2);
+    const h = Math.max(k - Math.abs(d1 - d2), 0) / k;
+    return Math.min(d1, d2) - h * h * k * 0.25;
+  };
+
+  const connected = d < radius * 1.0 + (k > 0.5 ? k * 0.24 : 0) - 0.5;
+
+  let shapePath = "";
+  if (connected) {
+    const xMax = d + radius + k * 0.25;
+    const steps = 96;
+    const upper: Array<[number, number]> = [];
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      const x = -xMax * Math.cos(u * Math.PI);
+      if (sdf(x, 0) > 0) continue;
+      let lo = 0;
+      let hi = radius + k * 0.35 + 8;
+      for (let it = 0; it < 14; it++) {
+        const mid = (lo + hi) * 0.5;
+        if (sdf(x, mid) <= 0) lo = mid;
+        else hi = mid;
+      }
+      if (vertical) {
+        upper.push([cx - lo, cy + x]);
+      } else {
+        upper.push([cx + x, cy - lo]);
+      }
+    }
+    if (upper.length >= 4) {
+      const topPts = upper.map(([px, py], i) => `${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`).join(" ");
+      const botPts = upper
+        .slice()
+        .reverse()
+        .map(([px, py]) =>
+          vertical
+            ? `L ${(2 * cx - px).toFixed(1)} ${py.toFixed(1)}`
+            : `L ${px.toFixed(1)} ${(2 * cy - py).toFixed(1)}`,
+        )
+        .join(" ");
+      shapePath = `${topPts} ${botPts} Z`;
+    }
+  }
+
+  const gradId = `pinchFill-${id}`;
+  const highlightGradId = `pinchHL-${id}`;
+  const spanW = Math.max(radius * 2, (d + radius) * 2);
+
+  const renderShape = (fill: string, stroke: string, sw: number, op = 1) =>
+    connected ? (
+      <path d={shapePath} fill={fill} stroke={stroke} strokeWidth={sw} strokeLinejoin="round" strokeLinecap="round" opacity={op} />
+    ) : vertical ? (
+      <g opacity={op}>
+        <circle cx={cx} cy={cy - d} r={radius} fill={fill} stroke={stroke} strokeWidth={sw} />
+        <circle cx={cx} cy={cy + d} r={radius} fill={fill} stroke={stroke} strokeWidth={sw} />
+      </g>
+    ) : (
+      <g opacity={op}>
+        <circle cx={cx - d} cy={cy} r={radius} fill={fill} stroke={stroke} strokeWidth={sw} />
+        <circle cx={cx + d} cy={cy} r={radius} fill={fill} stroke={stroke} strokeWidth={sw} />
+      </g>
+    );
+
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{
+        position: "absolute",
+        inset: 0,
+        zIndex,
+        opacity,
+        filter,
+        pointerEvents: "none",
+      }}
+    >
+      <defs>
+        <radialGradient id={gradId} cx="46%" cy="44%" r="58%" fx="42%" fy="40%">
+          <stop offset="0%" stopColor="#fdf9f1" />
+          <stop offset="56%" stopColor="#f3e8d4" />
+          <stop offset="86%" stopColor="#e3d3b9" />
+          <stop offset="100%" stopColor="#d2be9f" />
+        </radialGradient>
+        <linearGradient id={highlightGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="rgba(255, 252, 245, 0.58)" />
+          <stop offset="45%" stopColor="rgba(255, 252, 245, 0.08)" />
+          <stop offset="100%" stopColor="rgba(190, 168, 136, 0.14)" />
+        </linearGradient>
+      </defs>
+
+      {renderShape("none", "rgba(222, 200, 164, 0.24)", 30, 1)}
+      {renderShape(`url(#${gradId})`, "#9c876c", 18, 1)}
+      {paint ? (
+        <>
+          <defs>
+            <clipPath id={`pinchClip-${id}`}>
+              {connected ? (
+                <path d={shapePath} />
+              ) : vertical ? (
+                <>
+                  <circle cx={cx} cy={cy - d} r={radius} />
+                  <circle cx={cx} cy={cy + d} r={radius} />
+                </>
+              ) : (
+                <>
+                  <circle cx={cx - d} cy={cy} r={radius} />
+                  <circle cx={cx + d} cy={cy} r={radius} />
+                </>
+              )}
+            </clipPath>
+          </defs>
+          <g clipPath={`url(#pinchClip-${id})`}>
+            <SvgImg
+              href={paint}
+              x={cx - (W * paintScale) / 2}
+              y={cy - (H * paintScale) / 2}
+              width={W * paintScale}
+              height={H * paintScale}
+              preserveAspectRatio="xMidYMid slice"
+            />
+          </g>
+        </>
+      ) : null}
+      {renderShape("none", "#efe1c8", 12, 1)}
+      {renderShape("none", "#c8b393", 3.5, 0.72)}
+      {spanW > 20 && renderShape(`url(#${highlightGradId})`, "none", 0, 0.55)}
+    </svg>
+  );
+};
+
+/** Seamless dark plum watercolor backdrop derived from the painted left/right margins of cell-single.jpg. */
+export const PlumGroundBackdrop: React.FC<{
+  mediaSrc: MediaFn;
+  opacity?: number;
+}> = ({ mediaSrc, opacity = 1 }) => {
+  const src = mediaSrc("cell-single.jpg");
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        backgroundColor: "#4a434a",
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Left painted plum margin stretched softly across left half */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: W / 2 + 120,
+          height: H,
+          overflow: "hidden",
+          maskImage: "linear-gradient(to right, black 75%, transparent 100%)",
+          WebkitMaskImage: "linear-gradient(to right, black 75%, transparent 100%)",
+        }}
+      >
+        <Img
+          src={src}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: W * 2.2,
+            height: H,
+            objectFit: "cover",
+            objectPosition: "0% 50%",
+            transformOrigin: "left center",
+          }}
+        />
+      </div>
+      {/* Right painted plum margin across right half */}
+      <div
+        style={{
+          position: "absolute",
+          right: 0,
+          top: 0,
+          width: W / 2 + 120,
+          height: H,
+          overflow: "hidden",
+          maskImage: "linear-gradient(to left, black 75%, transparent 100%)",
+          WebkitMaskImage: "linear-gradient(to left, black 75%, transparent 100%)",
+        }}
+      >
+        <Img
+          src={src}
+          style={{
+            position: "absolute",
+            right: 0,
+            top: 0,
+            width: W * 2.2,
+            height: H,
+            objectFit: "cover",
+            objectPosition: "100% 50%",
+            transformOrigin: "right center",
+          }}
+        />
+      </div>
+    </div>
+  );
+};
+
+// ===== components.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  ALL_PEAS,
+  EXPECTED_AVG,
+  FONT_SERIF,
+  H,
+  HEAP_BOTTOM_CENTER_Y,
+  HEAP_COLS,
+  HEAP_PEA_SIZE,
+  HEAP_ROW_STEP,
+  LABEL_SIZE,
+  PALETTE,
+  REF_LINE_Y,
+  TRAYS,
+  TRAY_INNER_BOTTOM,
+  TRAY_INNER_TOP,
+  W,
+  clamp01,
+  easeInOutCubic,
+  easeOutBounceSoft,
+  easeOutCubic,
+  lerp,
+  type PeaSlot,
+} from "./constants";
+
+// ============================================================================
+// Background plates (never plain <img>; always Remotion <Img>)
+// ============================================================================
+
+/** Full-bleed painted plate with optional scale/offset and blur. */
+export const Plate: React.FC<{
+  src: string;
+  scale?: number;
+  tx?: number;
+  ty?: number;
+  blurPx?: number;
+  opacity?: number;
+  origin?: string;
+}> = ({ src, scale = 1, tx = 0, ty = 0, blurPx = 0, opacity = 1, origin = "50% 50%" }) => (
+  <div
+    style={{
+      position: "absolute",
+      inset: 0,
+      overflow: "hidden",
+      opacity,
+      pointerEvents: "none",
+    }}
+  >
+    <Img
+      src={src}
+      style={{
+        position: "absolute",
+        width: W,
+        height: H,
+        left: 0,
+        top: 0,
+        objectFit: "cover",
+        transformOrigin: origin,
+        transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
+        filter: blurPx > 0 ? `blur(${blurPx}px)` : undefined,
+      }}
+    />
+  </div>
+);
+
+/** Helper wrapper that passes mediaSrc cleanly. */
+export const OpeningTable: React.FC<{
+  mediaSrc: (name: string) => string;
+  scale?: number;
+  tx?: number;
+  ty?: number;
+  blurPx?: number;
+  opacity?: number;
+}> = ({ mediaSrc, scale = 1, tx = 0, ty = 0, blurPx = 0, opacity = 1 }) => (
+  <Plate
+    src={mediaSrc("opening_table.jpg")}
+    scale={1.08 * scale}
+    tx={tx}
+    ty={ty}
+    blurPx={blurPx}
+    opacity={opacity}
+  />
+);
+
+/** Frosted glass dish over softly blurred opening_table.jpg (used in s07). */
+export const FrostedDishBackdrop: React.FC<{
+  mediaSrc: (name: string) => string;
+  dishOpacity?: number;
+  dishX?: number;
+  dishY?: number;
+  dishW?: number;
+  dishH?: number;
+}> = ({
+  mediaSrc,
+  dishOpacity = 1,
+  dishX = 180,
+  dishY = 126,
+  dishW = 1560,
+  dishH = 858,
+}) => (
+  <>
+    <OpeningTable mediaSrc={mediaSrc} scale={1.04} blurPx={9} />
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        backgroundColor: "rgba(248, 240, 224, 0.28)",
+        pointerEvents: "none",
+      }}
+    />
+    <div
+      style={{
+        position: "absolute",
+        left: dishX,
+        top: dishY,
+        width: dishW,
+        height: dishH,
+        borderRadius: 56,
+        opacity: dishOpacity,
+        background:
+          "radial-gradient(ellipse at 42% 30%, rgba(255, 252, 244, 0.90), rgba(244, 236, 218, 0.84) 68%, rgba(232, 220, 196, 0.88) 100%)",
+        border: "3px solid rgba(255, 250, 240, 0.92)",
+        boxShadow:
+          "0 20px 55px rgba(58, 36, 18, 0.28), inset 0 2px 10px rgba(255, 255, 255, 0.85), inset 0 -10px 26px rgba(180, 148, 108, 0.16)",
+        pointerEvents: "none",
+      }}
+    />
+  </>
+);
+
+// ============================================================================
+// Pea cutout with grounded warm-umber contact shadow
+// ============================================================================
+
+export const PeaCutout: React.FC<{
+  src: string;
+  x: number; // center x
+  y: number; // center y
+  size: number;
+  rot?: number;
+  opacity?: number;
+  shadowOpacity?: number;
+  shadowOffsetX?: number;
+  shadowOffsetY?: number;
+  shadowScale?: number;
+  ringColor?: string;
+  ringOpacity?: number;
+  zIndex?: number;
+  style?: React.CSSProperties;
+}> = ({
+  src,
+  x,
+  y,
+  size,
+  rot = 0,
+  opacity = 1,
+  shadowOpacity = 0.34,
+  shadowOffsetX = 4,
+  shadowOffsetY = 6,
+  shadowScale = 1,
+  ringColor,
+  ringOpacity = 0,
+  zIndex,
+  style,
+}) => (
+  <div
+    style={{
+      position: "absolute",
+      left: x - size / 2,
+      top: y - size / 2,
+      width: size,
+      height: size,
+      opacity,
+      zIndex,
+      pointerEvents: "none",
+      ...style,
+    }}
+  >
+    {shadowOpacity > 0.01 ? (
+      <div
+        style={{
+          position: "absolute",
+          left: shadowOffsetX + size * 0.06,
+          top: shadowOffsetY + size * 0.12,
+          width: size * 0.88,
+          height: size * 0.82,
+          borderRadius: "50%",
+          background: PALETTE.shadowUmber,
+          opacity: shadowOpacity,
+          filter: "blur(3px)",
+          transform: `scale(${shadowScale})`,
+        }}
+      />
+    ) : null}
+    {ringColor && ringOpacity > 0.01 ? (
+      <div
+        style={{
+          position: "absolute",
+          left: -5,
+          top: -5,
+          width: size + 10,
+          height: size + 10,
+          borderRadius: "50%",
+          border: `3.5px solid ${ringColor}`,
+          boxShadow: `0 0 8px ${ringColor}`,
+          opacity: ringOpacity,
+        }}
+      />
+    ) : null}
+    <Img
+      src={src}
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: size,
+        height: size,
+        objectFit: "contain",
+        transform: `rotate(${rot}deg)`,
+      }}
+    />
+  </div>
+);
+
+// ============================================================================
+// Allele bead (NO letters — shape & color code ONLY!)
+// ============================================================================
+
+export type BeadKind = "round" | "dented" | "yellow" | "green";
+
+/**
+ * Draws one allele bead cleanly in SVG — identical everywhere in the film:
+ * - "round": smooth terracotta disc (dominant shape — NO red target ring!)
+ * - "dented": crinkled cobalt disc (recessive shape — solid cobalt, NO white cloud!)
+ * - "yellow": bright yellow disc (dominant color)
+ * - "green": rich botanical green disc (recessive color)
+ * - glass=true: translucent clear-glass hollow bead with specular highlight (for the partner in s08/s10)
+ */
+export const AlleleBeadSvg: React.FC<{
+  kind: BeadKind;
+  cx: number;
+  cy: number;
+  r: number;
+  glass?: boolean;
+  muted?: boolean;
+  opacity?: number;
+  strokeWidth?: number;
+  strokeColor?: string;
+  highlight?: boolean;
+}> = ({
+  kind,
+  cx,
+  cy,
+  r,
+  glass = false,
+  muted = false,
+  opacity = 1,
+  strokeWidth,
+  strokeColor,
+  highlight = false,
+}) => {
+  const sw = strokeWidth ?? Math.max(2.2, r * 0.11);
+
+  // Uneven, irregular crinkled outline (mixed 3/5/7/9 harmonics — organic wrinkled pea, NOT a hexagon!)
+  const crinkledPath = React.useMemo(() => {
+    const pts = 84;
+    const parts: string[] = [];
+    for (let i = 0; i < pts; i++) {
+      const a = (i / pts) * Math.PI * 2 - Math.PI / 2;
+      const crinkle =
+        0.08 * Math.sin(5 * a + 0.35) +
+        0.065 * Math.sin(7 * a + 1.85) +
+        0.045 * Math.sin(3 * a - 0.7) +
+        0.03 * Math.sin(9 * a + 2.6);
+      const rad = r * (0.96 + crinkle);
+      const px = Math.cos(a) * rad;
+      const py = Math.sin(a) * rad;
+      parts.push(`${i === 0 ? "M" : "L"}${px.toFixed(2)},${py.toFixed(2)}`);
+    }
+    return parts.join(" ") + " Z";
+  }, [r]);
+
+  const isDented = kind === "dented";
+  let fill = "";
+  let stroke = "";
+  let shineOpacity = glass ? 0.88 : muted ? 0.2 : 0.42;
+
+  if (muted) {
+    // Solid muted cobalt & muted green with a crisp pale rim (used for the testcross partner in s08)
+    if (kind === "dented") {
+      fill = "#6E89A6";
+      stroke = strokeColor ?? "#EFE8D8";
+    } else if (kind === "green") {
+      fill = "#7F9C72";
+      stroke = strokeColor ?? "#EFE8D8";
+    } else if (kind === "round") {
+      fill = "#BE7E6B";
+      stroke = strokeColor ?? "#EFE8D8";
+    } else {
+      fill = "#CCB068";
+      stroke = strokeColor ?? "#EFE8D8";
+    }
+  } else if (glass) {
+    if (kind === "dented") {
+      fill = "rgba(186, 210, 236, 0.24)";
+      stroke = strokeColor ?? "rgba(165, 195, 224, 0.92)";
+    } else if (kind === "green") {
+      fill = PALETTE.glassGreenFill;
+      stroke = strokeColor ?? PALETTE.glassGreenStroke;
+    } else {
+      fill = PALETTE.glassFill;
+      stroke = strokeColor ?? PALETTE.glassStroke;
+    }
+  } else {
+    if (kind === "round") {
+      fill = PALETTE.terracotta;
+      stroke = strokeColor ?? "#7B331F";
+    } else if (kind === "dented") {
+      fill = PALETTE.cobalt;
+      stroke = strokeColor ?? "#223A58";
+    } else if (kind === "yellow") {
+      fill = PALETTE.goldBright;
+      stroke = strokeColor ?? "#9C6E19";
+    } else {
+      fill = PALETTE.sage;
+      stroke = strokeColor ?? "#354F27";
+    }
+  }
+
+  return (
+    <g transform={`translate(${cx} ${cy})`} opacity={opacity}>
+      {highlight && !glass ? (
+        <circle
+          cx={0}
+          cy={0}
+          r={r + sw * 0.85}
+          fill="none"
+          stroke={PALETTE.ivory}
+          strokeWidth={2.4}
+          opacity={0.72}
+        />
+      ) : null}
+      {isDented ? (
+        <path d={crinkledPath} fill={fill} stroke={stroke} strokeWidth={sw} strokeLinejoin="round" />
+      ) : (
+        <circle cx={0} cy={0} r={r} fill={fill} stroke={stroke} strokeWidth={sw} />
+      )}
+      {glass ? (
+        <>
+          {isDented ? (
+            <path
+              d={crinkledPath}
+              fill="none"
+              stroke="rgba(255,255,255,0.72)"
+              strokeWidth={1.6}
+              transform="scale(0.82)"
+            />
+          ) : (
+            <circle cx={0} cy={0} r={r * 0.78} fill="none" stroke="rgba(255,255,255,0.68)" strokeWidth={1.5} />
+          )}
+          <ellipse
+            cx={-r * 0.34}
+            cy={-r * 0.34}
+            rx={r * 0.28}
+            ry={r * 0.16}
+            fill="rgba(255,255,255,0.92)"
+            transform={`rotate(-35 ${-r * 0.34} ${-r * 0.34})`}
+          />
+        </>
+      ) : (
+        <>
+          {/* Subtle darker crinkle dimple lines on cobalt bead so crinkled texture reads even small */}
+          {isDented ? (
+            <g
+              fill="none"
+              stroke={muted ? "rgba(38, 56, 74, 0.38)" : "rgba(20, 38, 60, 0.42)"}
+              strokeWidth={Math.max(1.5, r * 0.085)}
+              strokeLinecap="round"
+            >
+              <path d={`M ${-r * 0.42} ${-r * 0.16} Q ${-r * 0.06} ${r * 0.18} ${r * 0.36} ${-r * 0.18}`} />
+              <path d={`M ${-r * 0.24} ${r * 0.36} Q ${r * 0.08} ${r * 0.16} ${r * 0.34} ${r * 0.32}`} />
+            </g>
+          ) : null}
+          <ellipse
+            cx={-r * 0.28}
+            cy={-r * 0.32}
+            rx={r * 0.28}
+            ry={r * 0.16}
+            fill="#FFFFFF"
+            opacity={shineOpacity}
+            transform={`rotate(-32 ${-r * 0.28} ${-r * 0.32})`}
+          />
+        </>
+      )}
+    </g>
+  );
+};
+
+/** HTML wrapper for AlleleBeadSvg so beads can mount directly inside ChromosomeRod / HTML overlays. */
+export const AlleleBead: React.FC<{
+  kind: BeadKind;
+  size: number;
+  glass?: boolean;
+  muted?: boolean;
+  opacity?: number;
+  strokeWidth?: number;
+  strokeColor?: string;
+  highlight?: boolean;
+  style?: React.CSSProperties;
+}> = ({
+  kind,
+  size,
+  glass = false,
+  muted = false,
+  opacity = 1,
+  strokeWidth,
+  strokeColor,
+  highlight = false,
+  style,
+}) => {
+  const pad = 8;
+  const vb = size + pad * 2;
+  const c = vb / 2;
+  return (
+    <svg
+      width={vb}
+      height={vb}
+      viewBox={`0 0 ${vb} ${vb}`}
+      style={{
+        overflow: "visible",
+        pointerEvents: "none",
+        ...style,
+      }}
+    >
+      <AlleleBeadSvg
+        kind={kind}
+        cx={c}
+        cy={c}
+        r={size / 2}
+        glass={glass}
+        muted={muted}
+        opacity={opacity}
+        strokeWidth={strokeWidth}
+        strokeColor={strokeColor}
+        highlight={highlight}
+      />
+    </svg>
+  );
+};
+
+// ============================================================================
+// Chromosome rod (clean rounded baton with slight waist pinch + beads)
+// ============================================================================
+
+export const ChromosomeSvg: React.FC<{
+  cx: number;
+  cy: number;
+  height: number; // full length of baton rod
+  width?: number;
+  color: string;
+  highlightColor: string;
+  /** When true, draws a duplicated X-shaped sister chromatid pair crossing at waist. */
+  duplicated?: boolean;
+  /** Rotation in degrees around (cx, cy). */
+  rot?: number;
+  opacity?: number;
+  /** Beads mounted along the rod (offsetY in -0.5..+0.5 fraction of height). */
+  beads?: { kind: BeadKind; offsetY: number; r?: number }[];
+  beadOpacity?: number;
+}> = ({
+  cx,
+  cy,
+  height,
+  width = 24,
+  color,
+  highlightColor,
+  duplicated = false,
+  rot = 0,
+  opacity = 1,
+  beads = [],
+  beadOpacity = 1,
+}) => {
+  const hw = width / 2;
+  const hh = height / 2;
+  const waist = hw * 0.56;
+
+  // One smooth pinched chromatid rod centered at (0,0)
+  const rodPath = [
+    `M 0 ${-hh}`,
+    `C ${hw * 1.15} ${-hh}, ${hw * 1.05} ${-hh * 0.42}, ${waist} 0`,
+    `C ${hw * 1.05} ${hh * 0.42}, ${hw * 1.15} ${hh}, 0 ${hh}`,
+    `C ${-hw * 1.15} ${hh}, ${-hw * 1.05} ${hh * 0.42}, ${-waist} 0`,
+    `C ${-hw * 1.05} ${-hh * 0.42}, ${-hw * 1.15} ${-hh}, 0 ${-hh}`,
+    "Z",
+  ].join(" ");
+
+  const renderRod = (angle: number, showBeads: boolean) => (
+    <g transform={`rotate(${angle})`}>
+      <path d={rodPath} fill={color} stroke="rgba(42,31,20,0.28)" strokeWidth={2.2} />
+      <path
+        d={`M ${-hw * 0.28} ${-hh * 0.72} Q ${-waist * 0.35} 0 ${-hw * 0.28} ${hh * 0.72}`}
+        fill="none"
+        stroke={highlightColor}
+        strokeWidth={width * 0.2}
+        strokeLinecap="round"
+        opacity={0.55}
+      />
+      {showBeads
+        ? beads.map((b, i) => (
+            <AlleleBeadSvg
+              key={i}
+              kind={b.kind}
+              cx={0}
+              cy={b.offsetY * height}
+              r={b.r ?? width * 0.62}
+              opacity={beadOpacity}
+            />
+          ))
+        : null}
+    </g>
+  );
+
+  return (
+    <g transform={`translate(${cx} ${cy}) rotate(${rot})`} opacity={opacity}>
+      {duplicated ? (
+        <>
+          {renderRod(-14, false)}
+          {renderRod(14, false)}
+          <circle cx={0} cy={0} r={Math.max(4, hw * 0.42)} fill={PALETTE.ivory} stroke={color} strokeWidth={2.2} />
+          {/* Draw ONE crisp shared locus bead per allele on the X-pair arms (no overlapping duplicate beads!) */}
+          {beads.map((b, i) => (
+            <AlleleBeadSvg
+              key={i}
+              kind={b.kind}
+              cx={0}
+              cy={b.offsetY * height}
+              r={(b.r ?? width * 0.62) * 1.08}
+              opacity={beadOpacity}
+              highlight
+            />
+          ))}
+        </>
+      ) : (
+        renderRod(0, true)
+      )}
+    </g>
+  );
+};
+
+// ============================================================================
+// Quiet-paint label (46 px, no card/box, outside camera transform!)
+// ============================================================================
+
+export const WarmLabel: React.FC<{
+  x: number;
+  y: number;
+  children: React.ReactNode;
+  opacity?: number;
+  size?: number;
+  align?: "left" | "center" | "right";
+  weight?: number;
+  color?: string;
+  halo?: boolean;
+  /** Subtle feathered depth-of-field blur wash behind text over textured wood grain (no box/card). */
+  softBackdrop?: boolean;
+  font?: "serif" | "sans";
+  width?: number;
+  lineHeight?: number;
+  style?: React.CSSProperties;
+}> = ({
+  x,
+  y,
+  children,
+  opacity = 1,
+  size = LABEL_SIZE,
+  align = "center",
+  weight = 600,
+  color = PALETTE.ink,
+  halo = true,
+  softBackdrop = false,
+  font = "serif",
+  width,
+  lineHeight = 1.12,
+  style,
+}) => {
+  if (opacity <= 0.005) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        transform: `translate(${tx}, 0)`,
+        textAlign: align,
+        fontFamily: font === "serif" ? FONT_SERIF : undefined,
+        fontSize: size,
+        fontWeight: weight,
+        lineHeight,
+        color,
+        opacity,
+        whiteSpace: width ? "normal" : "nowrap",
+        textShadow: halo
+          ? "0 0 12px rgba(251, 246, 236, 0.96), 0 0 24px rgba(251, 246, 236, 0.85), 0 1px 2px rgba(251, 246, 236, 0.9)"
+          : undefined,
+        pointerEvents: "none",
+        isolation: softBackdrop ? "isolate" : undefined,
+        ...style,
+      }}
+    >
+      {softBackdrop ? (
+        <div
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            inset: "-18px -34px",
+            borderRadius: 999,
+            backgroundColor: "rgba(251, 245, 232, 0.42)",
+            backdropFilter: "blur(9px)",
+            WebkitBackdropFilter: "blur(9px)",
+            maskImage: "radial-gradient(ellipse 64% 66% at 50% 50%, black 48%, transparent 100%)",
+            WebkitMaskImage: "radial-gradient(ellipse 64% 66% at 50% 50%, black 48%, transparent 100%)",
+            zIndex: -1,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+      {children}
+    </div>
+  );
+};
+
+// ============================================================================
+// Shared 110-pea tray heaps (s06b roll, s06c counting + 27.5 line, s08, s09, s10)
+// ============================================================================
+
+export const TrayPeaHeaps: React.FC<{
+  mediaSrc: (name: string) => string;
+  /** Roll progress frame inside s06b (0..89). If omitted, all 110 peas sit neatly in trays. */
+  rollFrame?: number;
+  /** Per-tray counted cutoff (for s06c live counting & data-counted verification). */
+  countedByTray?: Record<"ry" | "rg" | "wy" | "wg", number>;
+  /** Frame within s06c used for gentle tally hop & ring pulse as each pea is counted. */
+  tallyFrame?: number;
+  /** When true, wraps each pea in nested data-counted elements for total + tray verification. */
+  emitDataCounted?: boolean;
+  /** Optional subtle highlight rim opacity per tray [0..3]. */
+  trayRimHighlights?: [number, number, number, number];
+  /** Optional dashed 27.5 reference line progress (0 = hidden, 0..1 = drawn left->right). */
+  refLineProgress?: number;
+  /** Optional deviation tick opacity between each heap top and the 27.5 line. */
+  deviationOpacity?: number;
+}> = ({
+  mediaSrc,
+  rollFrame,
+  countedByTray,
+  tallyFrame,
+  emitDataCounted = false,
+  trayRimHighlights,
+  refLineProgress = 0,
+  deviationOpacity = 0,
+}) => {
+  // Compute exact position of each pea
+  const renderPea = (p: PeaSlot) => {
+    let x = p.targetX;
+    let y = p.targetY;
+    let rot = p.targetRot;
+    let shadowOp = 0.34;
+    let ringColor: string | undefined;
+    let ringOp = 0;
+    let z = 10 + Math.floor(p.idxInTray / HEAP_COLS);
+
+    if (rollFrame !== undefined) {
+      const local = rollFrame - p.launchFrame;
+      if (local <= 0) {
+        // Still nestled inside the opened pod before release
+        x = p.startX;
+        y = p.startY;
+        rot = p.startRot;
+        shadowOp = 0.25;
+        z = 4;
+      } else if (local < p.rollDur) {
+        const u = clamp01(local / p.rollDur);
+        const e = easeInOutCubic(u);
+        // Quadratic Bezier curve from pod across wood roll zone into target tray slot
+        const inv = 1 - e;
+        x = inv * inv * p.startX + 2 * inv * e * p.midX + e * e * p.targetX;
+        // Slight bounce right at landing
+        const by = inv * inv * p.startY + 2 * inv * e * p.midY + e * e * p.targetY;
+        const arcLift = Math.sin(u * Math.PI) * 18;
+        y = u > 0.72 ? lerp(by, p.targetY, easeOutBounceSoft((u - 0.72) / 0.28)) : by - arcLift;
+        rot = p.startRot + p.spinDeg * e;
+        shadowOp = 0.22 + 0.14 * e;
+        z = 50 + Math.round(u * 20);
+      } else {
+        // Soft settle immediately after landing (first 6 frames)
+        const settleU = clamp01((local - p.rollDur) / 6);
+        y = p.targetY - Math.sin(settleU * Math.PI) * 5 * (1 - settleU);
+      }
+    }
+
+    const countedCutoff = countedByTray ? countedByTray[p.trayKey] : undefined;
+    const isCounted = countedCutoff !== undefined ? p.idxInTray < countedCutoff : true;
+
+    // Gentle tally pop when a pea flips from uncounted -> counted in s06c
+    if (countedCutoff !== undefined && tallyFrame !== undefined && isCounted) {
+      // Visual ring on counted peas (crisp gold highlight ring underneath, never fading uncounted ones!)
+      ringColor = PALETTE.goldBright;
+      ringOp = 0.36;
+      // Subtle lift right as it's being counted (frontmost counted pea)
+      if (p.idxInTray === countedCutoff - 1) {
+        y -= 7;
+        ringOp = 0.98;
+        z = 90;
+      }
+    }
+
+    const peaEl = (
+      <PeaCutout
+        key={p.globalIdx}
+        src={mediaSrc(p.img)}
+        x={x}
+        y={y}
+        size={p.size}
+        rot={rot}
+        shadowOpacity={shadowOp}
+        ringColor={ringColor}
+        ringOpacity={ringOp}
+        zIndex={z}
+      />
+    );
+
+    if (!emitDataCounted || countedCutoff === undefined) {
+      return peaEl;
+    }
+
+    return (
+      <div
+        key={p.globalIdx}
+        data-counted={isCounted ? "total" : "total-rest"}
+        style={{ position: "absolute", left: 0, top: 0, width: 0, height: 0, pointerEvents: "none" }}
+      >
+        <div
+          data-counted={isCounted ? p.trayKey : `${p.trayKey}-rest`}
+          style={{ position: "absolute", left: 0, top: 0, width: 0, height: 0, pointerEvents: "none" }}
+        >
+          {peaEl}
+        </div>
+      </div>
+    );
+  };
+
+  // Compute top Y of each tray's physical heap for deviation ticks
+  const heapTopY = (count: number) =>
+    HEAP_BOTTOM_CENTER_Y + HEAP_PEA_SIZE / 2 - (count / HEAP_COLS) * HEAP_ROW_STEP;
+
+  return (
+    <>
+      {/* Optional soft warm rim highlight around each tray (s06c active count / s08 testcross reveal) */}
+      {trayRimHighlights
+        ? TRAYS.map((t, i) => {
+            const op = trayRimHighlights[i];
+            if (op <= 0.005) return null;
+            return (
+              <div
+                key={t.key}
+                style={{
+                  position: "absolute",
+                  left: t.outerLeft - 6,
+                  top: TRAY_INNER_TOP - 44,
+                  width: t.outerRight - t.outerLeft + 12,
+                  height: TRAY_INNER_BOTTOM - TRAY_INNER_TOP + 92,
+                  borderRadius: 20,
+                  border: `4.5px solid ${PALETTE.goldBright}`,
+                  boxShadow: `0 0 22px rgba(224, 176, 70, ${0.48 * op}), inset 0 0 18px rgba(224, 176, 70, ${0.18 * op})`,
+                  opacity: op,
+                  pointerEvents: "none",
+                }}
+              />
+            );
+          })
+        : null}
+
+      {/* All 110 peas */}
+      {ALL_PEAS.map(renderPea)}
+
+      {/* Horizontal dashed 27.5 reference line drawn left -> right across all 4 tray heaps */}
+      {refLineProgress > 0.005 ? (
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 120 }}
+        >
+          <defs>
+            <clipPath id="ref-line-clip">
+              <rect x={160} y={REF_LINE_Y - 12} width={(1760 - 160) * easeOutCubic(refLineProgress)} height={24} />
+            </clipPath>
+          </defs>
+          <g clipPath="url(#ref-line-clip)">
+            {/* Subtle ivory back-stroke so the dashed line reads clearly over both yellow and green peas */}
+            <line
+              x1={170}
+              x2={1750}
+              y1={REF_LINE_Y}
+              y2={REF_LINE_Y}
+              stroke={PALETTE.ivory}
+              strokeWidth={8}
+              strokeDasharray="18 12"
+              strokeLinecap="round"
+              opacity={0.85}
+            />
+            <line
+              x1={170}
+              x2={1750}
+              y1={REF_LINE_Y}
+              y2={REF_LINE_Y}
+              stroke={PALETTE.dashRef}
+              strokeWidth={4}
+              strokeDasharray="18 12"
+              strokeLinecap="round"
+            />
+          </g>
+          {/* Visual deviation ticks showing real counts drifting slightly above/below 27.5 */}
+          {deviationOpacity > 0.005
+            ? TRAYS.map((t) => {
+                const topY = heapTopY(t.count);
+                const above = t.count > EXPECTED_AVG;
+                const bracketX = t.outerRight - 14;
+                return (
+                  <g key={t.key} opacity={deviationOpacity}>
+                    <line
+                      x1={bracketX}
+                      x2={bracketX}
+                      y1={REF_LINE_Y}
+                      y2={topY}
+                      stroke={above ? PALETTE.goldLine : PALETTE.cobalt}
+                      strokeWidth={4.5}
+                      strokeLinecap="round"
+                    />
+                    <circle
+                      cx={bracketX}
+                      cy={topY}
+                      r={6}
+                      fill={above ? PALETTE.goldBright : PALETTE.cobaltLight}
+                      stroke={PALETTE.ivory}
+                      strokeWidth={2}
+                    />
+                  </g>
+                );
+              })
+            : null}
+        </svg>
+      ) : null}
+    </>
+  );
+};
+
+// ===== constants.ts =====
+// Shared visual constants, measured plate coordinates, palette, and deterministic helpers
+// for pf-ap-meiosis-mendel-2 ("Mendel's Pea Cross").
+
+export const W = 1920;
+export const H = 1080;
+
+// Typography — serif classic matching the 1860s monastery garden watercolor world.
+export const FONT_SERIF = "Georgia, 'Times New Roman', serif";
+export const FONT_SANS = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+export const LABEL_SIZE = 46; // Mobile-readable minimum per TASK.md
+
+// One color, one meaning, across the entire film (NO letters on beads or chromosomes!).
+export const PALETTE = {
+  ink: "#2A1F14", // Warm espresso ink for text on light parchment/wood
+  inkSoft: "#4A3929",
+  ivory: "#FBF6EC", // Soft halo / frosted glass tint
+  ivoryGlass: "#F8F2E4",
+  linenHighlight: "#F5EAD4",
+  goldAccent: "#D8A63E", // Round yellow / golden highlight
+  goldBright: "#E0B046", // Yellow color allele bead
+  goldLine: "#B88424", // Active highlight rim
+  amberBar: "#C8932E", // s05_hold progress bar
+  terracotta: "#B85D43", // Long chromosome (shape pair) + smooth round bead rim
+  terracottaLight: "#D27B60",
+  cobalt: "#3D6089", // Long chromosome (shape pair) + dented bead rim
+  cobaltLight: "#6084B0",
+  ochre: "#D8A63E", // Short chromosome (color pair) + yellow allele
+  ochreLight: "#EBC368",
+  sage: "#5C7F49", // Short chromosome (color pair) + green allele
+  sageLight: "#7DA268",
+  shadowUmber: "rgba(58, 36, 18, 0.34)",
+  shadowSoft: "rgba(58, 36, 18, 0.22)",
+  thread: "#E9D9B8", // Thin cream-ochre thread loop tying parental pairs in s04
+  threadStroke: "#8C6F47",
+  glassFill: "rgba(255, 255, 255, 0.20)",
+  glassGreenFill: "rgba(92, 127, 73, 0.22)",
+  glassStroke: "rgba(195, 210, 224, 0.90)",
+  glassGreenStroke: "rgba(116, 152, 98, 0.85)",
+  dashRef: "#6B3E26", // Warm-ink dashed 27.5 reference line
+};
+
+// Measured inner & outer tray geometry from sorting_trays.jpg (1920 x 1080).
+export interface TraySpec {
+  key: "ry" | "rg" | "wy" | "wg";
+  label: string;
+  img: string;
+  count: number;
+  cx: number;
+  innerLeft: number;
+  innerRight: number;
+  outerLeft: number;
+  outerRight: number;
+}
+
+export const TRAYS: TraySpec[] = [
+  {
+    key: "ry",
+    label: "Round yellow",
+    img: "pea_round_yellow.png",
+    count: 31,
+    cx: 378,
+    innerLeft: 244,
+    innerRight: 511,
+    outerLeft: 198,
+    outerRight: 553,
+  },
+  {
+    key: "rg",
+    label: "Round green",
+    img: "pea_round_green.png",
+    count: 26,
+    cx: 765,
+    innerLeft: 632,
+    innerRight: 899,
+    outerLeft: 589,
+    outerRight: 939,
+  },
+  {
+    key: "wy",
+    label: "Wrinkled yellow",
+    img: "pea_wrinkled_yellow.png",
+    count: 27,
+    cx: 1152,
+    innerLeft: 1018,
+    innerRight: 1286,
+    outerLeft: 979,
+    outerRight: 1329,
+  },
+  {
+    key: "wg",
+    label: "Wrinkled green",
+    img: "pea_wrinkled_green.png",
+    count: 26,
+    cx: 1541,
+    innerLeft: 1408,
+    innerRight: 1674,
+    outerLeft: 1366,
+    outerRight: 1721,
+  },
+];
+
+// Tray vertical geometry in sorting_trays.jpg
+export const TRAY_TOP_OUTER = 590;
+export const TRAY_INNER_TOP = 632;
+export const TRAY_INNER_BOTTOM = 955;
+export const TRAY_BOTTOM_OUTER = 1004;
+
+// Pea heap packing parameters: 5 peas per row bottom-up inside each 266 x 323 inner tray.
+export const HEAP_COLS = 5;
+export const HEAP_PEA_SIZE = 50;
+export const HEAP_ROW_STEP = 44;
+export const HEAP_COL_STEP = 48;
+export const HEAP_BOTTOM_CENTER_Y = 925; // Bottom edge of bottom row rests at 950 (inside wall 955).
+
+// Exact height of the dashed 27.5 reference line across all 4 trays:
+// Heap height scales strictly as (count / 5) * HEAP_ROW_STEP measured up from the tray bottom floor (950).
+export const EXPECTED_AVG = 27.5;
+export const REF_LINE_Y = HEAP_BOTTOM_CENTER_Y + HEAP_PEA_SIZE / 2 - (EXPECTED_AVG / HEAP_COLS) * HEAP_ROW_STEP;
+
+export const TOTAL_PEAS = TRAYS.reduce((acc, t) => acc + t.count, 0);
+if (TOTAL_PEAS !== 110) {
+  throw new Error(`Expected 110 total peas, got ${TOTAL_PEAS}`);
+}
+
+// Seeded PRNG (mulberry32) — strictly deterministic, zero Math.random().
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Smooth easing helpers (clamped to [0,1]).
+export const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+
+export const easeInOutCubic = (t: number): number => {
+  const x = clamp01(t);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+};
+
+export const easeOutCubic = (t: number): number => {
+  const x = clamp01(t);
+  return 1 - Math.pow(1 - x, 3);
+};
+
+export const easeInCubic = (t: number): number => {
+  const x = clamp01(t);
+  return x * x * x;
+};
+
+export const easeOutBack = (t: number, s = 1.15): number => {
+  const x = clamp01(t) - 1;
+  return 1 + (s + 1) * x * x * x + s * x * x;
+};
+
+export const easeOutBounceSoft = (t: number): number => {
+  const x = clamp01(t);
+  if (x < 0.72) {
+    return (x / 0.72) * (x / 0.72);
+  }
+  const u = (x - 0.72) / 0.28;
+  return 1 - Math.sin(u * Math.PI) * 0.085 * (1 - u * 0.4);
+};
+
+export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+export const fadeIn = (frame: number, start: number, dur = 10): number =>
+  easeOutCubic((frame - start) / Math.max(1, dur));
+
+export const fadeOut = (frame: number, start: number, dur = 10): number =>
+  1 - easeInCubic((frame - start) / Math.max(1, dur));
+
+export const windowOpacity = (
+  frame: number,
+  enter: number,
+  exit: number,
+  fadeInDur = 10,
+  fadeOutDur = 10,
+): number => {
+  if (frame <= enter) return 0;
+  if (frame >= exit + fadeOutDur) return 0;
+  const a = fadeIn(frame, enter, fadeInDur);
+  const b = frame > exit ? fadeOut(frame, exit, fadeOutDur) : 1;
+  return Math.min(a, b);
+};
+
+// Precomputed deterministic placement for all 110 peas (both in their 4 trays and their pod origin in s06/s06b).
+export interface PeaSlot {
+  globalIdx: number;
+  trayIdx: number;
+  trayKey: "ry" | "rg" | "wy" | "wg";
+  img: string;
+  idxInTray: number;
+  targetX: number;
+  targetY: number;
+  targetRot: number;
+  // Rolling source from one of the 4 mixed opened pods above
+  podIdx: number;
+  startX: number;
+  startY: number;
+  midX: number;
+  midY: number;
+  startRot: number;
+  spinDeg: number;
+  // Launch timing inside s06b (frames 0..89)
+  launchFrame: number;
+  rollDur: number;
+  // Soft tally hop offset inside s06c
+  size: number;
+}
+
+export const POD_ANCHORS = [
+  { x: 380, y: 175, rot: -4 },
+  { x: 765, y: 162, rot: 3 },
+  { x: 1152, y: 176, rot: -3 },
+  { x: 1540, y: 164, rot: 4 },
+];
+
+export const ALL_PEAS: PeaSlot[] = (() => {
+  const rng = mulberry32(18650208); // Mendel's 1865 lecture date seed
+  const list: PeaSlot[] = [];
+  let g = 0;
+
+  // Build ordered slots per tray first (bottom-up rows of 5).
+  const raw: Omit<PeaSlot, "podIdx" | "startX" | "startY" | "midX" | "midY" | "startRot" | "spinDeg" | "launchFrame" | "rollDur">[] = [];
+  TRAYS.forEach((tray, tIdx) => {
+    for (let i = 0; i < tray.count; i++) {
+      const row = Math.floor(i / HEAP_COLS);
+      const col = i % HEAP_COLS;
+      // Gently center any partial top row or keep left-to-right fill so row height reads cleanly
+      const xBase = tray.cx - ((HEAP_COLS - 1) / 2) * HEAP_COL_STEP + col * HEAP_COL_STEP;
+      const stagger = row % 2 === 1 ? 4 : -4;
+      const jx = (rng() - 0.5) * 6;
+      const jy = (rng() - 0.5) * 5;
+      raw.push({
+        globalIdx: g++,
+        trayIdx: tIdx,
+        trayKey: tray.key,
+        img: tray.img,
+        idxInTray: i,
+        targetX: xBase + stagger + jx,
+        targetY: HEAP_BOTTOM_CENTER_Y - row * HEAP_ROW_STEP + jy,
+        targetRot: (rng() - 0.5) * 340,
+        size: HEAP_PEA_SIZE + (rng() - 0.5) * 3,
+      });
+    }
+  });
+
+  // Shuffle assignment of launch order so mixed kinds burst out of every pod together!
+  const indices = raw.map((_, i) => i);
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
+
+  const orderMap = new Map<number, number>();
+  indices.forEach((origIdx, launchRank) => orderMap.set(origIdx, launchRank));
+
+  // Assign podIdx so every pod holds a genuine mix of ALL 4 pea kinds (never sorted by pod!).
+  return raw.map((item, idx) => {
+    const rank = orderMap.get(idx) ?? 0;
+    const podIdx = rank % POD_ANCHORS.length;
+    const pod = POD_ANCHORS[podIdx];
+    const startX = pod.x + (rng() - 0.5) * 145;
+    const startY = pod.y + (rng() - 0.5) * 28;
+    // Slight arc curve on the cedar roll zone between pod and target tray
+    const midX = lerp(startX, item.targetX, 0.52) + (rng() - 0.5) * 90;
+    const midY = lerp(startY, Math.min(item.targetY, 540), 0.45) + (rng() - 0.5) * 45;
+    // Spread 110 launches across frames 0..56; each pea rolls 24..32 frames so all 110 land cleanly by frame 88!
+    const launchFrame = (rank / 109) * 54 + (rng() - 0.5) * 2;
+    const rollDur = 24 + rng() * 8;
+    const dirSign = item.targetX >= startX ? 1 : -1;
+    return {
+      ...item,
+      podIdx,
+      startX,
+      startY,
+      midX,
+      midY,
+      startRot: (rng() - 0.5) * 360,
+      spinDeg: dirSign * (240 + rng() * 320),
+      launchFrame: Math.max(0, launchFrame),
+      rollDur,
+    };
+  });
+})();
+
+// 10 stamens fanned naturally around the pistil inside pea_flower_open.png (1024 x 1024 source space).
+// Pistil ovary base sits near (385, 625) and curves up-right toward stigma near (662, 505).
+export const STAMEN_SLOTS_SOURCE: { x: number; y: number; rot: number; scale: number }[] = [
+  { x: 432, y: 636, rot: 20, scale: 0.28 },
+  { x: 468, y: 626, rot: 26, scale: 0.27 },
+  { x: 504, y: 616, rot: 33, scale: 0.26 },
+  { x: 538, y: 604, rot: 40, scale: 0.26 },
+  { x: 570, y: 590, rot: 48, scale: 0.25 },
+  { x: 448, y: 586, rot: 14, scale: 0.27 },
+  { x: 488, y: 574, rot: 22, scale: 0.27 },
+  { x: 526, y: 562, rot: 30, scale: 0.26 },
+  { x: 562, y: 550, rot: 38, scale: 0.25 },
+  { x: 596, y: 538, rot: 46, scale: 0.24 },
+];
+
+// Mixed seeds resting inside each of the 4 opened pods before they spill in s06b.
+export const POD_PREVIEW_SEEDS: { podIdx: number; dx: number; dy: number; img: string; rot: number }[] = [
+  // Pod 0 (mixed all 4 kinds)
+  { podIdx: 0, dx: -76, dy: 4, img: "pea_round_yellow.png", rot: 12 },
+  { podIdx: 0, dx: -36, dy: -6, img: "pea_wrinkled_green.png", rot: -18 },
+  { podIdx: 0, dx: 4, dy: 5, img: "pea_round_green.png", rot: 25 },
+  { podIdx: 0, dx: 44, dy: -4, img: "pea_wrinkled_yellow.png", rot: -8 },
+  { podIdx: 0, dx: 80, dy: 3, img: "pea_round_yellow.png", rot: 40 },
+  // Pod 1
+  { podIdx: 1, dx: -76, dy: 3, img: "pea_wrinkled_yellow.png", rot: -22 },
+  { podIdx: 1, dx: -36, dy: -5, img: "pea_round_green.png", rot: 15 },
+  { podIdx: 1, dx: 4, dy: 4, img: "pea_round_yellow.png", rot: -35 },
+  { podIdx: 1, dx: 44, dy: -5, img: "pea_wrinkled_green.png", rot: 19 },
+  { podIdx: 1, dx: 80, dy: 4, img: "pea_round_green.png", rot: -10 },
+  // Pod 2
+  { podIdx: 2, dx: -76, dy: 4, img: "pea_round_green.png", rot: 31 },
+  { podIdx: 2, dx: -36, dy: -4, img: "pea_round_yellow.png", rot: -14 },
+  { podIdx: 2, dx: 4, dy: 5, img: "pea_wrinkled_green.png", rot: 28 },
+  { podIdx: 2, dx: 44, dy: -4, img: "pea_wrinkled_yellow.png", rot: -30 },
+  { podIdx: 2, dx: 80, dy: 3, img: "pea_wrinkled_green.png", rot: 10 },
+  // Pod 3
+  { podIdx: 3, dx: -76, dy: 3, img: "pea_wrinkled_green.png", rot: -15 },
+  { podIdx: 3, dx: -36, dy: -6, img: "pea_wrinkled_yellow.png", rot: 22 },
+  { podIdx: 3, dx: 4, dy: 5, img: "pea_round_yellow.png", rot: -42 },
+  { podIdx: 3, dx: 44, dy: -3, img: "pea_round_green.png", rot: 14 },
+  { podIdx: 3, dx: 80, dy: 4, img: "pea_wrinkled_yellow.png", rot: -20 },
+];
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { BrandEnd, BrandTitle, CountdownRing, useScene, type SceneMap } from "../../engine/src";
+import {
+  EXPECTED_AVG,
+  FONT_SERIF,
+  H,
+  PALETTE,
+  POD_ANCHORS,
+  POD_PREVIEW_SEEDS,
+  STAMEN_SLOTS_SOURCE,
+  TOTAL_PEAS,
+  TRAYS,
+  TRAY_INNER_BOTTOM,
+  TRAY_INNER_TOP,
+  TRAY_TOP_OUTER,
+  W,
+  clamp01,
+  easeInCubic,
+  easeInOutCubic,
+  easeOutBack,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  windowOpacity,
+} from "./constants";
+import {
+  AlleleBead,
+  AlleleBeadSvg,
+  FrostedDishBackdrop,
+  OpeningTable,
+  PeaCutout,
+  Plate,
+  TrayPeaHeaps,
+  WarmLabel,
+} from "./components";
+import {
+  CHROM_META,
+  ChromosomeRod,
+  ChromosomeX,
+  PinchingCell,
+  PlumGroundBackdrop,
+} from "./CellParts";
+
+// ============================================================================
+// Shared scene helpers
+// ============================================================================
+
+/** Full-frame stage wrapper (warm paper fallback, zero black flashes). */
+const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    data-background="true"
+    style={{
+      backgroundColor: PALETTE.ivoryGlass,
+      overflow: "hidden",
+      width: W,
+      height: H,
+    }}
+  >
+    {children}
+  </AbsoluteFill>
+);
+
+/** Soft translucent clear drop holding two allele beads (NO tags on strings!). */
+const GameteDropSvg: React.FC<{
+  cx: number;
+  cy: number;
+  beads: ["round" | "dented", "yellow" | "green"];
+  r?: number;
+  rx?: number;
+  ry?: number;
+  opacity?: number;
+}> = ({ cx, cy, beads, r = 28, rx, ry, opacity = 1 }) => {
+  const gap = r * 2.28;
+  const x1 = cx - gap / 2;
+  const x2 = cx + gap / 2;
+  const dropRx = rx ?? r * 2.75;
+  const dropRy = ry ?? r * 1.68;
+  return (
+    <g opacity={opacity}>
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={dropRx}
+        ry={dropRy}
+        fill="rgba(255, 252, 244, 0.56)"
+        stroke="rgba(255, 255, 255, 0.86)"
+        strokeWidth={3}
+      />
+      <ellipse
+        cx={cx - dropRx * 0.24}
+        cy={cy - dropRy * 0.34}
+        rx={dropRx * 0.32}
+        ry={dropRy * 0.16}
+        fill="rgba(255, 255, 255, 0.52)"
+      />
+      <AlleleBeadSvg kind={beads[0]} cx={x1} cy={cy} r={r} />
+      <AlleleBeadSvg kind={beads[1]} cx={x2} cy={cy} r={r} />
+    </g>
+  );
+};
+
+/**
+ * Shared visual layout for the three equal-weight choices in s04, s05_hold, and s06.
+ * Always keeps all three equal weight during s04 and s05_hold (no hints!).
+ */
+const ThreeChoicesView: React.FC<{
+  mediaSrc: (name: string) => string;
+  opacities: [number, number, number];
+  labelOpacities: [number, number, number];
+  highlightThird?: number; // 0..1 crisp warm-gold outline in s06 only
+  showBar?: number; // 0..1 sweep progress bar in s05_hold
+  offsetY?: number; // vertical shift (190 on opening_table without trays)
+  choice3SeedRings?: [number, number, number, number];
+}> = ({
+  mediaSrc,
+  opacities,
+  labelOpacities,
+  highlightThird = 0,
+  showBar,
+  offsetY = 190,
+  choice3SeedRings,
+}) => {
+  const c1X = 380;
+  const c2X = 960;
+  const c3X = 1540;
+  const picY = 230 + offsetY;
+  const labelY = 354 + offsetY;
+
+  return (
+    <>
+      {/* Choice 3 highlight wash (only used in s06 after hold!) */}
+      {highlightThird > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: c3X - 246,
+            top: 132 + offsetY,
+            width: 492,
+            height: 344,
+            borderRadius: 34,
+            border: `4.5px solid ${PALETTE.goldBright}`,
+            backgroundColor: `rgba(255, 246, 214, ${0.42 * highlightThird})`,
+            boxShadow: `0 0 28px rgba(224, 176, 70, ${0.45 * highlightThird})`,
+            opacity: highlightThird,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Choice 1 picture: 4 round yellow seeds */}
+      {opacities[0] > 0.005 ? (
+        <div style={{ opacity: opacities[0], pointerEvents: "none" }}>
+          {[
+            { dx: -44, dy: -26, rot: 12 },
+            { dx: 36, dy: -20, rot: -24 },
+            { dx: -24, dy: 34, rot: 36 },
+            { dx: 48, dy: 32, rot: -10 },
+          ].map((s, i) => (
+            <PeaCutout
+              key={i}
+              src={mediaSrc("pea_round_yellow.png")}
+              x={c1X + s.dx}
+              y={picY + s.dy}
+              size={60}
+              rot={s.rot}
+              shadowOpacity={0.28}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      {/* Choice 2 picture: the two original parental kinds with beads in soft clear drops (NO strings!) */}
+      {opacities[1] > 0.005 ? (
+        <div style={{ opacity: opacities[1], pointerEvents: "none" }}>
+          <PeaCutout
+            src={mediaSrc("pea_round_yellow.png")}
+            x={c2X - 108}
+            y={picY - 30}
+            size={62}
+            rot={-8}
+            shadowOpacity={0.28}
+          />
+          <PeaCutout
+            src={mediaSrc("pea_wrinkled_green.png")}
+            x={c2X + 108}
+            y={picY - 30}
+            size={62}
+            rot={10}
+            shadowOpacity={0.28}
+          />
+          <svg
+            width={W}
+            height={H}
+            viewBox={`0 0 ${W} ${H}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <GameteDropSvg cx={c2X - 108} cy={picY + 46} beads={["round", "yellow"]} r={18} />
+            <GameteDropSvg cx={c2X + 108} cy={picY + 46} beads={["dented", "green"]} r={18} />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Choice 3 picture: all four seed kinds equally spaced */}
+      {opacities[2] > 0.005 ? (
+        <div style={{ opacity: opacities[2], pointerEvents: "none" }}>
+          {TRAYS.map((t, i) => (
+            <PeaCutout
+              key={t.key}
+              src={mediaSrc(t.img)}
+              x={c3X + (i - 1.5) * 92}
+              y={picY + (i % 2 === 0 ? -8 : 14)}
+              size={66}
+              rot={(i - 1.5) * 14}
+              shadowOpacity={0.28}
+              ringColor={choice3SeedRings && choice3SeedRings[i] > 0.01 ? PALETTE.goldBright : undefined}
+              ringOpacity={choice3SeedRings ? choice3SeedRings[i] : 0}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      {/* Equal-weight labels (46 px, generous horizontal separation) */}
+      <WarmLabel x={c1X} y={labelY} opacity={labelOpacities[0]} width={360} softBackdrop>
+        Mostly round yellow
+      </WarmLabel>
+      <WarmLabel x={c2X} y={labelY} opacity={labelOpacities[1]} width={440} softBackdrop>
+        Only the two original kinds
+      </WarmLabel>
+      <WarmLabel x={c3X} y={labelY} opacity={labelOpacities[2]} width={400} softBackdrop>
+        All four about equally
+      </WarmLabel>
+
+      {/* Steady 5 s warm-amber progress bar beneath choices during silent hold */}
+      {showBar !== undefined ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 260,
+            top: 522 + offsetY,
+            width: 1400,
+            height: 8,
+            borderRadius: 4,
+            backgroundColor: "rgba(42, 31, 20, 0.16)",
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              width: `${clamp01(showBar) * 100}%`,
+              height: "100%",
+              borderRadius: 4,
+              backgroundColor: PALETTE.amberBar,
+            }}
+          />
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// ============================================================================
+// s01 — Opening & question (hook, ~11.7 s, NO labels except "?")
+// ============================================================================
+
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+
+  const fHybrid = at("every hybrid seed", { offsetSec: -0.2 });
+  const fRollStart = at("came out round and yellow", { offsetSec: -0.5 });
+  const fQuestion = at("What came out", { offsetSec: -0.1 });
+  const fCrossed = at("crossed those hybrids", { offsetSec: 0 });
+
+  // Gentle morning camera settle from frame 1 (1.06x -> 1.0x)
+  const camScale = lerp(1.06, 1.0, easeOutCubic(frame / 90)) + lerp(0, 0.03, easeInOutCubic((frame - fQuestion) / 90));
+
+  // Hand holding the split green pod from the left edge (cuff anchored off-screen!)
+  const podEnter = easeOutCubic((frame - (fHybrid - 14)) / 24);
+  const podExit = easeInCubic((frame - (fQuestion + 12)) / 22);
+  const podW = 500;
+  const podH = 226;
+  const podRotDeg = -10;
+  const podX = lerp(890, 680, podEnter) - podExit * 40;
+  const podY = lerp(260, 305, podEnter) - podExit * 18;
+  const podOpacity = fadeIn(frame, fHybrid - 14, 14) * fadeOut(frame, fQuestion + 22, 18);
+
+  // Hand fingertips literally grip the left stem tip of the opened pod!
+  const handLeave = easeInCubic((frame - (fQuestion - 6)) / 22);
+  const handW = 590;
+  const handH = 491;
+  // Left tip of rotated pod sits ~235 px left, ~30 px down from pod center
+  const handLeft = podX - 222 - handW * 0.85 - handLeave * 420;
+  const handTop = podY + 26 - handH * 0.28 + handLeave * 60;
+  const handOpacity = fadeIn(frame, fHybrid - 14, 14) * (1 - clamp01(handLeave));
+
+  // Hero round yellow pea & wrinkled green pea positions
+  const qT = easeInOutCubic((frame - fQuestion) / 28);
+  const startRyX = 760;
+  const startRyY = 600;
+  const startWgX = 1160;
+  const startWgY = 600;
+
+  // On frame 1, peas already glide smoothly onto center focus (motion from frame 1!)
+  const introGlide = easeOutCubic(frame / 26);
+  const ryX = lerp(startRyX - 24, startRyX, introGlide) + qT * -20;
+  const ryY = lerp(startRyY + 18, startRyY, introGlide) + qT * 20;
+  const wgX = lerp(startWgX + 24, startWgX, introGlide) + qT * 20;
+  const wgY = lerp(startWgY + 18, startWgY, introGlide) + qT * 20;
+
+  // 6 hybrid round yellow seeds nestled INSIDE the opened pod's hollows (local fractions of podW x podH)
+  // then rolling smoothly OUT of those hollows onto the sunlit cedar table!
+  const podRad = (podRotDeg * Math.PI) / 180;
+  const rollSeeds = [
+    { hx: -0.14, hy: -0.22, tx: 525, ty: 745, rot: -180, delay: 0 },
+    { hx: 0.01, hy: -0.21, tx: 635, ty: 815, rot: 210, delay: 4 },
+    { hx: 0.14, hy: -0.18, tx: 755, ty: 765, rot: -145, delay: 8 },
+    { hx: -0.15, hy: 0.14, tx: 865, ty: 830, rot: 175, delay: 12 },
+    { hx: -0.02, hy: 0.19, tx: 965, ty: 735, rot: 240, delay: 15 },
+    { hx: 0.11, hy: 0.21, tx: 695, ty: 905, rot: -200, delay: 18 },
+  ];
+
+  // Question mark appears calmly between hero pea and wrinkled green pea
+  const qMarkOp = fadeIn(frame, fCrossed - 6, 14);
+  const qMarkLift = lerp(18, 0, easeOutCubic((frame - (fCrossed - 6)) / 18));
+
+  return (
+    <Stage>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "50% 54%",
+          transform: `scale(${camScale})`,
+        }}
+      >
+        <OpeningTable mediaSrc={mediaSrc} />
+
+        {/* Split green pea pod held by the hand */}
+        {podOpacity > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: podX - podW / 2,
+              top: podY - podH / 2,
+              width: podW,
+              height: podH,
+              opacity: podOpacity,
+              transform: `rotate(${podRotDeg}deg)`,
+              zIndex: 18,
+              pointerEvents: "none",
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                left: 20,
+                top: 40,
+                width: podW - 36,
+                height: podH - 52,
+                borderRadius: "50%",
+                background: PALETTE.shadowUmber,
+                opacity: 0.34,
+                filter: "blur(9px)",
+              }}
+            />
+            <Img src={mediaSrc("pea_pod_open.png")} style={{ width: podW, height: podH, objectFit: "contain" }} />
+          </div>
+        ) : null}
+
+        {/* Six hybrid round yellow seeds start INSIDE the pod hollows, then roll OUT onto the table */}
+        {rollSeeds.map((s, i) => {
+          const lx = s.hx * podW;
+          const ly = s.hy * podH;
+          const hollowX = podX + lx * Math.cos(podRad) - ly * Math.sin(podRad);
+          const hollowY = podY + lx * Math.sin(podRad) + ly * Math.cos(podRad);
+          const t = clamp01((frame - (fRollStart + s.delay)) / 36);
+          const e = easeOutCubic(t);
+          const depart = easeInOutCubic((frame - (fQuestion + i * 2)) / 32);
+          const x = lerp(hollowX, s.tx, e) + depart * (s.tx < 740 ? -220 : 230);
+          const y = lerp(hollowY, s.ty, e) + Math.sin(t * Math.PI) * -22 + depart * 110;
+          const size = lerp(56, 76, e);
+          const op = podOpacity * (t <= 0 ? 1 : 1) + (t > 0 ? (1 - podOpacity) : 0);
+          const finalOp = Math.min(op, fadeIn(frame, fHybrid - 14, 14)) * (1 - clamp01(depart * 1.15));
+          if (finalOp <= 0.01) return null;
+          return (
+            <PeaCutout
+              key={i}
+              src={mediaSrc("pea_round_yellow.png")}
+              x={x}
+              y={y}
+              size={size}
+              rot={s.rot * e}
+              opacity={finalOp}
+              shadowOpacity={lerp(0.24, 0.35, e)}
+              zIndex={t > 0.08 ? 26 : 20}
+            />
+          );
+        })}
+
+        {/* Hero round-yellow pea (protagonist) */}
+        <PeaCutout
+          src={mediaSrc("pea_round_yellow.png")}
+          x={ryX}
+          y={ryY}
+          size={156}
+          rot={lerp(-14, 4, introGlide) + qT * 10}
+          shadowOpacity={0.38}
+          shadowOffsetX={7}
+          shadowOffsetY={10}
+          zIndex={30}
+        />
+
+        {/* Wrinkled green parent/partner pea */}
+        <PeaCutout
+          src={mediaSrc("pea_wrinkled_green.png")}
+          x={wgX}
+          y={wgY}
+          size={156}
+          rot={lerp(18, -5, introGlide) + qT * -8}
+          shadowOpacity={0.38}
+          shadowOffsetX={7}
+          shadowOffsetY={10}
+          zIndex={30}
+        />
+
+        {/* Anonymous hand gripping the left tip of the opened pod (cuff anchored off left edge) */}
+        {handOpacity > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: handLeft,
+              top: handTop,
+              width: handW,
+              height: handH,
+              opacity: handOpacity,
+              transform: "rotate(-10deg)",
+              transformOrigin: "20% 80%",
+              zIndex: 40,
+              pointerEvents: "none",
+            }}
+          >
+            <Img src={mediaSrc("hand_open.png")} style={{ width: handW, height: handH, objectFit: "contain" }} />
+          </div>
+        ) : null}
+      </div>
+
+      {/* Single warm-ink "?" over the gap (no card, no box, no words!) */}
+      {qMarkOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 960,
+            top: 382 + qMarkLift,
+            transform: "translateX(-50%)",
+            fontFamily: FONT_SERIF,
+            fontSize: 122,
+            fontWeight: 700,
+            color: PALETTE.ink,
+            opacity: qMarkOp * (frame < durationInFrames ? 1 : 0),
+            textShadow: "0 0 18px rgba(251, 246, 236, 0.96), 0 0 32px rgba(251, 246, 236, 0.85)",
+            pointerEvents: "none",
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+    </Stage>
+  );
+};
+
+// ============================================================================
+// title_card — shared STEMhop opening card (2.4 s silent)
+// ============================================================================
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ============================================================================
+// s02 — Controlled cross (tweezers remove 10 stamens, brush dusts pollen,
+//       1-frame swap open -> closed flower, green pod swells)
+// ============================================================================
+
+const s02: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+
+  const fTakeOut = at("took the parts", { offsetSec: -0.2 }); // ~1.7 s (f51)
+  const fDusted = at("dusted those flowers", { offsetSec: -0.25 }); // ~6.3 s (f189)
+  const fWrinkledEnd = at("wrinkled green plants", { end: true }); // ~9.5 s (f285)
+
+  // Gentle camera focus settle from frame 1 (already moving after title_card!)
+  const camScale = lerp(1.05, 1.0, easeOutCubic(frame / 48)) + lerp(0, 0.03, easeInOutCubic((frame - fDusted) / 80));
+
+  // Measured registration:
+  // pea_flower_bg.jpg stem tip is at (591, 442). Render bg scaled 1.35x, left=-90, top=0
+  // -> stem tip lands at (708, 597).
+  const bgScale = 1.35;
+  const bgTx = -90;
+  const bgTy = 0;
+  const stemTipX = 591 * bgScale + bgTx; // 708
+  const stemTipY = 442 * bgScale + bgTy; // 597
+
+  // Flower registered frame size = 680 x 680 (source 1024 x 1024).
+  // Both open & closed PNGs have exact stem end at (171, 891)!
+  // Nudge +14px down so stem end seats cleanly inside the painted green stem tip of pea_flower_bg.jpg.
+  const flowerSize = 680;
+  const fScale = flowerSize / 1024;
+  const flowerLeft = stemTipX - 171 * fScale + 1;
+  const flowerTop = stemTipY - 891 * fScale + 14;
+
+  // Map a source pixel in 1024x1024 flower space to screen coordinates
+  const fx = (sx: number) => flowerLeft + sx * fScale;
+  const fy = (sy: number) => flowerTop + sy * fScale;
+
+  // Pistil stigma screen point (dusting target)
+  const stigmaX = fx(664);
+  const stigmaY = fy(502);
+
+  // Calyx base screen point (where pod grows from after flower closes)
+  const calyxX = fx(340);
+  const calyxY = fy(662);
+
+  // 10 stamen removal schedule: fast tactile pluck by tweezers, 13 frames (~0.43 s) each!
+  const pluckStart = Math.max(24, fTakeOut - 18); // start smoothly at ~1.1 s
+  const pluckStep = 13;
+  const totalPluckEnd = pluckStart + STAMEN_SLOTS_SOURCE.length * pluckStep; // ~163 f (~5.4 s)
+
+  // Determine which stamen the tweezers are currently grabbing/lifting
+  let twX = 1650;
+  let twY = 260;
+  let twRot = 0;
+  let twOp = fadeIn(frame, pluckStart - 16, 14) * fadeOut(frame, totalPluckEnd + 4, 14);
+
+  if (frame >= pluckStart - 16 && frame <= totalPluckEnd + 18) {
+    if (frame < pluckStart) {
+      const first = STAMEN_SLOTS_SOURCE[0];
+      const u = easeOutCubic((frame - (pluckStart - 16)) / 16);
+      twX = lerp(1640, fx(first.x) + 18, u);
+      twY = lerp(210, fy(first.y) - 24, u);
+    } else if (frame < totalPluckEnd) {
+      const activePluckIdx = Math.floor((frame - pluckStart) / pluckStep);
+      const local = (frame - pluckStart) % pluckStep;
+      const st = STAMEN_SLOTS_SOURCE[Math.min(activePluckIdx, STAMEN_SLOTS_SOURCE.length - 1)];
+      const sx = fx(st.x) + 18;
+      const sy = fy(st.y) - 22;
+      if (local < 5) {
+        // Approach stamen
+        const prev = STAMEN_SLOTS_SOURCE[Math.max(0, activePluckIdx - 1)];
+        const u = easeInOutCubic(local / 5);
+        twX = activePluckIdx === 0 ? sx : lerp(fx(prev.x) + 210, sx, u);
+        twY = activePluckIdx === 0 ? sy : lerp(fy(prev.y) - 120, sy, u);
+        twRot = lerp(-8, 0, u);
+      } else {
+        // Pinch & lift stamen cleanly up-right
+        const u = easeInCubic((local - 5) / 8);
+        twX = lerp(sx, sx + 230, u);
+        twY = lerp(sy, sy - 135, u);
+        twRot = lerp(0, -10, u);
+      }
+    } else {
+      const last = STAMEN_SLOTS_SOURCE[STAMEN_SLOTS_SOURCE.length - 1];
+      const u = easeInCubic((frame - totalPluckEnd) / 16);
+      twX = lerp(fx(last.x) + 240, 1780, u);
+      twY = lerp(fy(last.y) - 140, 180, u);
+    }
+  }
+
+  // Pollen brush enters from right after tweezers leave, dips twice on stigma
+  const brushEnter = fDusted - 18;
+  const brushExit = fWrinkledEnd - 22;
+  const brushOp = fadeIn(frame, brushEnter, 12) * fadeOut(frame, brushExit, 12);
+  let brX = 1650;
+  let brY = 180;
+  let brRot = 0;
+  if (frame >= brushEnter && frame <= brushExit + 14) {
+    if (frame < fDusted) {
+      const u = easeOutCubic((frame - brushEnter) / 18);
+      brX = lerp(1640, stigmaX - 42, u);
+      brY = lerp(180, stigmaY + 34, u);
+    } else if (frame < brushExit) {
+      const t = (frame - fDusted) / Math.max(1, brushExit - fDusted);
+      // Two gentle dusting dips directly over the stigma tip
+      const dip = Math.sin(t * Math.PI * 4) * 14;
+      brX = stigmaX - 46 + Math.cos(t * Math.PI * 2) * 10;
+      brY = stigmaY + 38 + dip;
+      brRot = Math.sin(t * Math.PI * 4) * 5;
+    } else {
+      const u = easeInCubic((frame - brushExit) / 12);
+      brX = lerp(stigmaX - 42, 1780, u);
+      brY = lerp(stigmaY + 34, 160, u);
+    }
+  }
+
+  // Golden pollen grains dusted onto stigma (subtle realistic grains, no sparkles!)
+  const pollenOffsets = [
+    { dx: -16, dy: -4 },
+    { dx: -6, dy: -12 },
+    { dx: 4, dy: -6 },
+    { dx: 12, dy: -14 },
+    { dx: 18, dy: -2 },
+    { dx: -8, dy: 4 },
+    { dx: 2, dy: 6 },
+    { dx: 10, dy: 2 },
+    { dx: -18, dy: -12 },
+    { dx: 0, dy: -18 },
+    { dx: 14, dy: -8 },
+    { dx: -4, dy: -2 },
+  ];
+
+  // Single-frame registered pose swap open -> closed (NEVER cross-fade two poses!)
+  const fCloseSwap = Math.min(durationInFrames - 36, Math.round(fWrinkledEnd - 4));
+  const isClosed = frame >= fCloseSwap;
+
+  // Developing green pod swells smoothly rightward from calyx cup (Rule 4: only grows, never shrinks!)
+  const fPodStart = fCloseSwap + 8;
+  const podGrow = easeOutCubic((frame - fPodStart) / Math.max(14, durationInFrames - fPodStart - 6));
+  const podScale = lerp(0.32, 1.0, podGrow);
+  const podOp = fadeIn(frame, fPodStart, 8);
+
+  return (
+    <Stage>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "48% 48%",
+          transform: `scale(${camScale})`,
+        }}
+      >
+        <Plate
+          src={mediaSrc("pea_flower_bg.jpg")}
+          scale={bgScale}
+          tx={bgTx}
+          ty={bgTy}
+          origin="0% 0%"
+        />
+
+        {/* Registered flower pose — single-frame swap open -> closed */}
+        <Img
+          src={mediaSrc(isClosed ? "pea_flower_closed.png" : "pea_flower_open.png")}
+          style={{
+            position: "absolute",
+            left: flowerLeft,
+            top: flowerTop,
+            width: flowerSize,
+            height: flowerSize,
+            objectFit: "contain",
+            pointerEvents: "none",
+          }}
+        />
+
+        {/* 10 small stamens fanned around the pistil when flower is open */}
+        {!isClosed
+          ? STAMEN_SLOTS_SOURCE.map((st, idx) => {
+              const stStart = pluckStart + idx * pluckStep;
+              const liftU = clamp01((frame - (stStart + 5)) / 8);
+              if (frame >= stStart + pluckStep) return null;
+              const sx = fx(st.x) + lerp(0, 230, easeInCubic(liftU));
+              const sy = fy(st.y) + lerp(0, -135, easeInCubic(liftU));
+              const sw = 114 * st.scale * fScale * 2.15;
+              const sh = 362 * st.scale * fScale * 2.15;
+              return (
+                <Img
+                  key={idx}
+                  src={mediaSrc("pea_stamen.png")}
+                  style={{
+                    position: "absolute",
+                    left: sx - sw / 2,
+                    top: sy - sh * 0.78,
+                    width: sw,
+                    height: sh,
+                    objectFit: "contain",
+                    transformOrigin: "50% 78%",
+                    transform: `rotate(${st.rot + liftU * 14}deg)`,
+                    opacity: 1 - clamp01((liftU - 0.6) / 0.4),
+                    pointerEvents: "none",
+                  }}
+                />
+              );
+            })
+          : null}
+
+        {/* Subtle golden-ochre pollen grains settling on stigma */}
+        {!isClosed && frame >= fDusted + 4 ? (
+          <svg
+            width={W}
+            height={H}
+            viewBox={`0 0 ${W} ${H}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {pollenOffsets.map((p, i) => {
+              const u = clamp01((frame - (fDusted + 4 + i * 3)) / 14);
+              if (u <= 0) return null;
+              return (
+                <circle
+                  key={i}
+                  cx={stigmaX + p.dx}
+                  cy={stigmaY + p.dy - (1 - u) * 24}
+                  r={3.8}
+                  fill={PALETTE.goldBright}
+                  stroke="#9C6E19"
+                  strokeWidth={0.8}
+                  opacity={0.9 * u}
+                />
+              );
+            })}
+          </svg>
+        ) : null}
+
+        {/* Tweezers entering from right edge (tips naturally point bottom-left!) */}
+        {twOp > 0.01 ? (
+          <Img
+            src={mediaSrc("tweezers.png")}
+            style={{
+              position: "absolute",
+              left: twX - 18,
+              top: twY - 340,
+              width: 340,
+              height: 356,
+              objectFit: "contain",
+              transformOrigin: "6% 96%",
+              transform: `rotate(${twRot}deg)`,
+              opacity: twOp,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Pollen brush mirrored so bristles point down-left toward stigma! */}
+        {brushOp > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: brX,
+              top: brY - 320,
+              width: 340,
+              height: 344,
+              opacity: brushOp,
+              transformOrigin: "4% 94%",
+              transform: `rotate(${brRot}deg)`,
+              pointerEvents: "none",
+            }}
+          >
+            {/* Flip vertically+horizontally so handle runs up-right & bristles tip sits at bottom-left */}
+            <Img
+              src={mediaSrc("pollen_brush.png")}
+              style={{
+                width: 340,
+                height: 344,
+                objectFit: "contain",
+                transform: "rotate(180deg)",
+              }}
+            />
+          </div>
+        ) : null}
+
+        {/* Swelling closed green pod emerging rightward from the calyx cup */}
+        {podOp > 0.01 ? (
+          <Img
+            src={mediaSrc("pea_pod_closed.png")}
+            style={{
+              position: "absolute",
+              left: calyxX - 18,
+              top: calyxY - 40,
+              width: 320,
+              height: 158,
+              objectFit: "contain",
+              transformOrigin: "10% 24%",
+              transform: `rotate(14deg) scale(${podScale})`,
+              opacity: podOp,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Single quiet-wash label (max 1 in s02) */}
+      <WarmLabel
+        x={150}
+        y={104}
+        align="left"
+        opacity={fadeIn(frame, 8, 12)}
+        halo={false}
+      >
+        Mendel&apos;s cross
+      </WarmLabel>
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s03 — The hybrid held to morning window light (dominant vs hidden recessive)
+// ============================================================================
+
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fAllele = at("called an allele", { offsetSec: -0.2 }); // ~5.34 s
+  const fDom = at("Round and yellow", { offsetSec: -0.05 }); // ~7.47 s
+  const fOneCopy = at("one copy is enough", { offsetSec: -0.1 }); // ~9.02 s
+  const fRec = at("Wrinkled and green", { offsetSec: -0.05 }); // ~11.47 s
+  const fCarries = at("hybrid carries them too", { offsetSec: -0.15 }); // ~14.35 s
+  const fHidden = at("stay hidden", { offsetSec: -0.15 }); // ~16.37 s
+
+  // Individual bead arrival cues (one by one, locked to spoken word!)
+  const fRoundBead = fDom;
+  const fYellowBead = fDom + 14;
+  const fWrinkledBead = fRec;
+  const fGreenBead = fRec + 18;
+
+  // Hand enters gently from bottom-right; pea (~45% of original size) sits directly
+  // BETWEEN the tip of the thumb and the tip of the forefinger, BEHIND the hand picture,
+  // so both fingertips cover a little of its lower edge.
+  const enterT = easeOutCubic(frame / 44);
+  const handOp = fadeIn(frame, 0, 14);
+  const handSlide = (1 - enterT) * 160;
+  const handLift = lerp(95, 0, enterT);
+
+  const heroSize = lerp(132, 154, enterT); // ~45% of original 290..340 px
+  const handLeft = 1140 + handSlide;
+  const handTop = 620 + handLift;
+  // Hand (920x765, scaleX(-1) rotate(-35deg), origin 30% 40%) raises thumb & forefinger tips
+  // to open cleanly toward the left: forefinger tip ~ (974, 465), thumb tip ~ (1027, 517).
+  // Pea sits directly between both fingertips, BEHIND the hand, so both tips cover a little of its edge.
+  const heroX = 944 + handSlide;
+  const heroY = 508 + handLift;
+
+  // Backlit inner translucent halo inside the hero pea
+  const backlightOp = fadeIn(frame, fAllele - 18, 22);
+
+  // Dominant beads (scaled neatly to fit inside the exposed pea): smooth terracotta & yellow
+  const beadR = 20;
+  const roundOp = fadeIn(frame, fRoundBead, 12);
+  const yellowOp = fadeIn(frame, fYellowBead, 12);
+  const roundScale = lerp(0.55, 1.0, easeOutBack((frame - fRoundBead) / 16));
+  const yellowScale = lerp(0.55, 1.0, easeOutBack((frame - fYellowBead) / 16));
+
+  // Recessive beads: crinkled cobalt & green enter one by one, then dim on "stay hidden"
+  const hiddenDim = easeInOutCubic((frame - fHidden) / 20);
+  const recPale = lerp(0.84, 0.36, hiddenDim);
+  const wrinkledOp = fadeIn(frame, fWrinkledBead, 12) * recPale;
+  const greenOp = fadeIn(frame, fGreenBead, 12) * recPale;
+  const wrinkledScale = lerp(0.55, 1.0, easeOutBack((frame - fWrinkledBead) / 16));
+  const greenScale = lerp(0.55, 1.0, easeOutBack((frame - fGreenBead) / 16));
+  const domAdvance = easeInOutCubic((frame - fCarries) / 48);
+  const veilSlide = easeInOutCubic((frame - fCarries) / 46);
+  const veilOp = fadeIn(frame, fCarries, 14);
+
+  // Key labels (44 px, short leader line + dot, on clear window ground beside the pea, standing to end!)
+  const roundLabelOp = fadeIn(frame, fRoundBead, 10);
+  const yellowLabelOp = fadeIn(frame, fYellowBead, 10);
+  const wrinkledLabelOp = fadeIn(frame, fWrinkledBead, 10);
+  const greenLabelOp = fadeIn(frame, fGreenBead, 10);
+
+  // Bead live center positions (inside the exposed left-center area of the pinched pea)
+  const roundEnter = easeOutCubic((frame - fRoundBead) / 18);
+  const yellowEnter = easeOutCubic((frame - fYellowBead) / 18);
+  const roundBeadX = heroX - 30 - (1 - roundEnter) * 58 + domAdvance * 10;
+  const roundBeadY = heroY - 22;
+  const yellowBeadX = heroX - 30 - (1 - yellowEnter) * 58 + domAdvance * 10;
+  const yellowBeadY = heroY + 24;
+  const recShiftX = lerp(68, 14, easeOutCubic((frame - fWrinkledBead) / 20)) - domAdvance * 6;
+  const greenShiftX = lerp(68, 14, easeOutCubic((frame - fGreenBead) / 20)) - domAdvance * 6;
+  const wrinkledBeadX = heroX + recShiftX;
+  const wrinkledBeadY = heroY - 22;
+  const greenBeadX = heroX + greenShiftX;
+  const greenBeadY = heroY + 24;
+
+  // Sample painted peas in the quiet window light (no extra text, constant size — never shrinks):
+  // 1) Round-yellow pea glides into lower-left pane on "one copy is enough to show"
+  // 2) Wrinkled-green pea glides into right pane on "Wrinkled and green are recessive",
+  //    then tucks quietly behind the hero round-yellow hybrid on "carries them too, but they stay hidden"
+  const domSampleEnter = easeOutCubic((frame - fOneCopy) / 24);
+  const domSampleOp = fadeIn(frame, fOneCopy, 12);
+  const domSampleX = lerp(520, 625, domSampleEnter);
+  const domSampleY = lerp(745, 705, domSampleEnter);
+
+  const recSampleEnter = easeOutCubic((frame - fRec) / 26);
+  const recSampleHide = easeInOutCubic((frame - fCarries) / 56);
+  const recSampleOp = fadeIn(frame, fRec, 12) * lerp(1, 0.44, recSampleHide);
+  const recSampleStartX = lerp(1560, 1390, recSampleEnter);
+  const recSampleX = lerp(recSampleStartX, heroX + 86, recSampleHide);
+  const recSampleY = lerp(505, heroY - 56, recSampleHide);
+
+  return (
+    <Stage>
+      {/* Window light layer — shifted left so the wide clear bright pane fills x: 400..1920 */}
+      <Plate
+        src={mediaSrc("window_light.jpg")}
+        scale={1.32}
+        tx={-480}
+        ty={-40}
+        origin="0% 0%"
+      />
+
+      {/* Soft natural morning rim backlight glow behind hero pea */}
+      {backlightOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: heroX - 135,
+            top: heroY - 135,
+            width: 270,
+            height: 270,
+            borderRadius: "50%",
+            background:
+              "radial-gradient(circle, rgba(255, 240, 178, 0.72) 0%, rgba(255, 224, 132, 0.34) 48%, rgba(255, 224, 132, 0) 74%)",
+            opacity: backlightOp,
+            pointerEvents: "none",
+            zIndex: 18,
+          }}
+        />
+      ) : null}
+
+      {/* Sample round-yellow pea (dominant: one copy is enough to show) */}
+      {domSampleOp > 0.01 ? (
+        <PeaCutout
+          src={mediaSrc("pea_round_yellow.png")}
+          x={domSampleX}
+          y={domSampleY}
+          size={128}
+          rot={-8}
+          opacity={domSampleOp}
+          shadowOpacity={0.18}
+          zIndex={19}
+        />
+      ) : null}
+
+      {/* Sample wrinkled-green pea (recessive: enters on right, then tucks behind the dominant hybrid) */}
+      {recSampleOp > 0.01 ? (
+        <PeaCutout
+          src={mediaSrc("pea_wrinkled_green.png")}
+          x={recSampleX}
+          y={recSampleY}
+          size={128}
+          rot={12}
+          opacity={recSampleOp}
+          shadowOpacity={0.18 * lerp(1, 0.3, recSampleHide)}
+          zIndex={19}
+        />
+      ) : null}
+
+      {/* Hero round-yellow hybrid pea — drawn BEHIND the hand so both fingertips cover a little of its edge */}
+      <PeaCutout
+        src={mediaSrc("pea_round_yellow.png")}
+        x={heroX}
+        y={heroY}
+        size={heroSize}
+        rot={lerp(-6, 4, enterT)}
+        opacity={1}
+        shadowOpacity={0.14}
+        zIndex={20}
+      />
+
+      {/* Translucent backlit allele beads INSIDE the hero pea (still behind the fingertips!) */}
+      {(roundOp > 0.01 || yellowOp > 0.01 || wrinkledOp > 0.01 || greenOp > 0.01) && (
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 21 }}
+        >
+          {/* Soft warm interior glow so all 4 beads read cleanly inside the backlit seed */}
+          <circle
+            cx={heroX}
+            cy={heroY - 4}
+            r={heroSize * 0.42}
+            fill="rgba(255, 248, 224, 0.62)"
+            opacity={Math.max(roundOp, yellowOp, wrinkledOp, greenOp)}
+          />
+
+          {/* Recessive beads enter one by one on right and dim on "stay hidden" */}
+          {wrinkledOp > 0.01 ? (
+            <g transform={`translate(${wrinkledBeadX} ${wrinkledBeadY}) scale(${wrinkledScale * lerp(1.0, 0.9, domAdvance)})`}>
+              <AlleleBeadSvg kind="dented" cx={0} cy={0} r={beadR} opacity={wrinkledOp} />
+            </g>
+          ) : null}
+          {greenOp > 0.01 ? (
+            <g transform={`translate(${greenBeadX} ${greenBeadY}) scale(${greenScale * lerp(1.0, 0.9, domAdvance)})`}>
+              <AlleleBeadSvg kind="green" cx={0} cy={0} r={beadR} opacity={greenOp} />
+            </g>
+          ) : null}
+
+          {/* Soft translucent golden pea veil gliding across to tuck the pale recessive alleles behind */}
+          {veilOp > 0.01 ? (
+            <circle
+              cx={heroX + lerp(58, 16, veilSlide)}
+              cy={heroY - 4}
+              r={heroSize * 0.34}
+              fill="rgba(255, 240, 178, 0.44)"
+              opacity={veilOp * 0.85}
+            />
+          ) : null}
+
+          {/* Dominant beads enter one by one on left, bright and crisp */}
+          {roundOp > 0.01 ? (
+            <g transform={`translate(${roundBeadX} ${roundBeadY}) scale(${roundScale * (1 + domAdvance * 0.08)})`}>
+              <AlleleBeadSvg kind="round" cx={0} cy={0} r={beadR} opacity={roundOp} highlight />
+            </g>
+          ) : null}
+          {yellowOp > 0.01 ? (
+            <g transform={`translate(${yellowBeadX} ${yellowBeadY}) scale(${yellowScale * (1 + domAdvance * 0.08)})`}>
+              <AlleleBeadSvg kind="yellow" cx={0} cy={0} r={beadR} opacity={yellowOp} highlight />
+            </g>
+          ) : null}
+        </svg>
+      )}
+
+      {/* Anonymous hand pinching the pea between thumb tip and forefinger tip (IN FRONT of pea!) */}
+      {handOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: handLeft,
+            top: handTop,
+            width: 920,
+            height: 765,
+            opacity: handOp,
+            transform: "scaleX(-1) rotate(-35deg)",
+            transformOrigin: "30% 40%",
+            zIndex: 24,
+            pointerEvents: "none",
+          }}
+        >
+          <Img src={mediaSrc("hand_open.png")} style={{ width: 920, height: 765, objectFit: "contain" }} />
+        </div>
+      ) : null}
+
+      {/* Short thin leader lines + dots from clear window labels to each bead (clear of letters!) */}
+      {(roundOp > 0.01 || yellowOp > 0.01 || wrinkledOp > 0.01 || greenOp > 0.01) && (
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 40 }}
+        >
+          {roundLabelOp > 0.01 ? (
+            <g opacity={roundLabelOp} stroke={PALETTE.inkSoft} strokeWidth={2.5} fill={PALETTE.inkSoft}>
+              <line x1={748} y1={436} x2={roundBeadX - 24} y2={roundBeadY} strokeLinecap="round" />
+              <circle cx={roundBeadX - 24} cy={roundBeadY} r={4.5} stroke="none" />
+            </g>
+          ) : null}
+          {yellowLabelOp > 0.01 ? (
+            <g opacity={yellowLabelOp} stroke={PALETTE.inkSoft} strokeWidth={2.5} fill={PALETTE.inkSoft}>
+              <line x1={748} y1={562} x2={yellowBeadX - 24} y2={yellowBeadY} strokeLinecap="round" />
+              <circle cx={yellowBeadX - 24} cy={yellowBeadY} r={4.5} stroke="none" />
+            </g>
+          ) : null}
+          {wrinkledLabelOp > 0.01 ? (
+            <g opacity={wrinkledLabelOp} stroke={PALETTE.inkSoft} strokeWidth={2.5} fill={PALETTE.inkSoft}>
+              <line x1={1156} y1={288} x2={wrinkledBeadX + 18} y2={wrinkledBeadY - 16} strokeLinecap="round" />
+              <circle cx={wrinkledBeadX + 18} cy={wrinkledBeadY - 16} r={4.5} stroke="none" />
+            </g>
+          ) : null}
+          {greenLabelOp > 0.01 ? (
+            <g opacity={greenLabelOp} stroke={PALETTE.inkSoft} strokeWidth={2.5} fill={PALETTE.inkSoft}>
+              <line x1={1156} y1={374} x2={greenBeadX + 20} y2={greenBeadY - 8} strokeLinecap="round" />
+              <circle cx={greenBeadX + 20} cy={greenBeadY - 8} r={4.5} stroke="none" />
+            </g>
+          ) : null}
+        </svg>
+      )}
+
+      {/* Key labels beside the pea on the clear window ground (44 px, standing until end of scene!) */}
+      <WarmLabel x={728} y={408} size={44} align="right" opacity={roundLabelOp}>
+        Round
+      </WarmLabel>
+      <WarmLabel x={728} y={534} size={44} align="right" opacity={yellowLabelOp}>
+        Yellow
+      </WarmLabel>
+      <WarmLabel x={1176} y={260} size={44} align="left" opacity={wrinkledLabelOp}>
+        Wrinkled
+      </WarmLabel>
+      <WarmLabel x={1176} y={346} size={44} align="left" opacity={greenLabelOp}>
+        Green
+      </WarmLabel>
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s04 — Two gametes come together into the hybrid pea with 4 beads (NO trays,
+//       NO tags on strings!), then three equal-weight choices
+// ============================================================================
+
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fSecondPair = at("Wrinkled and green came", { offsetSec: -0.1 }); // ~4.38 s
+  const fMergeStart = at("came together from the other", { offsetSec: -0.15 }); // ~5.6 s
+  const fQuestion = at("what will the new seeds be", { offsetSec: -0.25 }); // ~7.7 s
+  const fChoice1 = at("Mostly round yellow", { offsetSec: -0.2 }); // ~9.68 s
+  const fChoice2 = at("Only the two original kinds", { offsetSec: -0.2 }); // ~11.62 s
+  const fChoice3 = at("Or all four kinds", { offsetSec: -0.15 }); // ~13.97 s
+  const fRoundGreen = at("round green", { offsetSec: -0.05 }); // ~15.65 s
+  const fWrinkledYellow = at("wrinkled yellow", { offsetSec: -0.05 }); // ~16.51 s
+
+  // Intro: left & right gametes (soft clear drops with 56 px beads -> r=28) glide together & become the hybrid pea!
+  const introExit = easeInCubic((frame - fQuestion) / 16);
+  const introOp = 1 - introExit;
+  const leftEnter = easeOutCubic((frame - 4) / 22);
+  const rightEnter = easeOutCubic((frame - fSecondPair) / 22);
+  const mergeT = easeInOutCubic((frame - fMergeStart) / 34);
+
+  const gameteY = 470;
+  const leftGameteX = lerp(lerp(280, 580, leftEnter), 960, mergeT);
+  const rightGameteX = lerp(lerp(1640, 1340, rightEnter), 960, mergeT);
+
+  const leftOp = fadeIn(frame, 4, 14) * introOp * (1 - clamp01((mergeT - 0.58) / 0.42));
+  const rightOp = fadeIn(frame, fSecondPair, 14) * introOp * (1 - clamp01((mergeT - 0.58) / 0.42));
+
+  // Hybrid pea forms smoothly as the two drops meet at center, showing all four 56 px beads inside!
+  const hybridT = clamp01((mergeT - 0.35) / 0.55);
+  const hybridOp = easeOutCubic(hybridT) * introOp;
+  const hybridScale = lerp(0.55, 1.0, easeOutBack(hybridT));
+
+  // Equal-weight 3 choices appear on spoken words over the sunlit cedar table (NO trays!)
+  const c1Op = fadeIn(frame, fChoice1, 14);
+  const c2Op = fadeIn(frame, fChoice2, 14);
+  const c3Op = fadeIn(frame, fChoice3, 14);
+
+  // Subtle cue ring pulses on Choice 3's round green & wrinkled yellow seeds when named
+  const pulseAt = (start: number) => {
+    const u = (frame - start) / 24;
+    return u > 0 && u < 1 ? Math.sin(u * Math.PI) * 0.9 : 0;
+  };
+  const c3Rings: [number, number, number, number] = [
+    0,
+    pulseAt(fRoundGreen),
+    pulseAt(fWrinkledYellow),
+    0,
+  ];
+
+  return (
+    <Stage>
+      <OpeningTable mediaSrc={mediaSrc} />
+
+      {/* Two gametes coming together -> hybrid pea with four 56 px beads */}
+      {introOp > 0.01 ? (
+        <>
+          {hybridOp > 0.01 ? (
+            <div style={{ opacity: hybridOp, pointerEvents: "none" }}>
+              <PeaCutout
+                src={mediaSrc("pea_round_yellow.png")}
+                x={960}
+                y={gameteY}
+                size={256 * hybridScale}
+                rot={4}
+                shadowOpacity={0.34}
+                zIndex={18}
+              />
+            </div>
+          ) : null}
+
+          <svg
+            width={W}
+            height={H}
+            viewBox={`0 0 ${W} ${H}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 24 }}
+          >
+            {leftOp > 0.01 ? (
+              <GameteDropSvg cx={leftGameteX} cy={gameteY} beads={["round", "yellow"]} r={28} opacity={leftOp} />
+            ) : null}
+            {rightOp > 0.01 ? (
+              <GameteDropSvg cx={rightGameteX} cy={gameteY} beads={["dented", "green"]} r={28} opacity={rightOp} />
+            ) : null}
+
+            {/* Four 56 px beads inside the newly formed hybrid pea */}
+            {hybridOp > 0.01 ? (
+              <g transform={`translate(960 ${gameteY}) scale(${hybridScale})`} opacity={hybridOp}>
+                <circle cx={0} cy={0} r={108} fill="rgba(255, 248, 224, 0.52)" />
+                <AlleleBeadSvg kind="dented" cx={40} cy={-38} r={28} opacity={0.78} />
+                <AlleleBeadSvg kind="green" cx={40} cy={38} r={28} opacity={0.78} />
+                <AlleleBeadSvg kind="round" cx={-40} cy={-38} r={28} highlight />
+                <AlleleBeadSvg kind="yellow" cx={-40} cy={38} r={28} highlight />
+              </g>
+            ) : null}
+          </svg>
+        </>
+      ) : null}
+
+      {/* Equal-weight choices (NO highlight, NO counters, NO trays!) */}
+      <ThreeChoicesView
+        mediaSrc={mediaSrc}
+        opacities={[c1Op, c2Op, c3Op]}
+        labelOpacities={[c1Op, c2Op, c3Op]}
+        offsetY={190}
+        choice3SeedRings={c3Rings}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s05_hold — 5 s silent thinking hold (frozen end state of s04 + progress bar)
+// ============================================================================
+
+const s05_hold: React.FC = () => {
+  const { p, mediaSrc } = useScene();
+  return (
+    <Stage>
+      <OpeningTable mediaSrc={mediaSrc} />
+      <ThreeChoicesView
+        mediaSrc={mediaSrc}
+        opacities={[1, 1, 1]}
+        labelOpacities={[1, 1, 1]}
+        showBar={p}
+        offsetY={190}
+      />
+      <CountdownRing
+        x={930}
+        y={744}
+        size={60}
+        strokeWidth={5}
+        color={PALETTE.amberBar}
+        trackColor="rgba(42, 31, 20, 0.22)"
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s06 — "All four, about equally." (highlight choice 3 -> trays appear -> pods arrive)
+// ============================================================================
+
+const s06: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc } = useScene();
+
+  const highlightThird = fadeIn(frame, 0, 10) * fadeOut(frame, durationInFrames - 22, 10);
+  const fadeOthers = fadeOut(frame, 10, 10);
+  const fadeThird = fadeOut(frame, durationInFrames - 20, 10);
+
+  // Trays reveal right on the answer!
+  const traysIn = easeInOutCubic((frame - 12) / 22);
+
+  // 4 opened green pods holding mixed seeds glide down from top edge right before s06b roll!
+  const podEnter = easeOutCubic((frame - (durationInFrames - 26)) / 22);
+  const podOp = fadeIn(frame, durationInFrames - 26, 12);
+
+  return (
+    <Stage>
+      <OpeningTable mediaSrc={mediaSrc} opacity={1 - traysIn} />
+      {traysIn > 0.005 ? <Plate src={mediaSrc("sorting_trays.jpg")} opacity={traysIn} /> : null}
+
+      <ThreeChoicesView
+        mediaSrc={mediaSrc}
+        opacities={[fadeOthers, fadeOthers, fadeThird]}
+        labelOpacities={[fadeOthers, fadeOthers, fadeThird]}
+        highlightThird={highlightThird}
+        offsetY={lerp(190, 30, traysIn)} /* Director: clear of the trays */
+      />
+
+      {podOp > 0.01
+        ? POD_ANCHORS.map((pod, idx) => {
+            const py = lerp(-120, pod.y, podEnter);
+            return (
+              <div
+                key={idx}
+                style={{
+                  position: "absolute",
+                  left: pod.x - 145,
+                  top: py - 66,
+                  width: 290,
+                  height: 132,
+                  opacity: podOp,
+                  transform: `rotate(${pod.rot}deg)`,
+                  pointerEvents: "none",
+                }}
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 16,
+                    top: 22,
+                    width: 260,
+                    height: 98,
+                    borderRadius: "50%",
+                    background: PALETTE.shadowUmber,
+                    opacity: 0.3,
+                    filter: "blur(6px)",
+                  }}
+                />
+                <Img
+                  src={mediaSrc("pea_pod_open.png")}
+                  style={{ width: 290, height: 132, objectFit: "contain" }}
+                />
+                {/* Mixed seed kinds nestled visibly inside each opened pod */}
+                {POD_PREVIEW_SEEDS.filter((s) => s.podIdx === idx).map((s, si) => (
+                  <PeaCutout
+                    key={si}
+                    src={mediaSrc(s.img)}
+                    x={145 + s.dx}
+                    y={66 + s.dy}
+                    size={44}
+                    rot={s.rot}
+                    shadowOpacity={0.22}
+                  />
+                ))}
+              </div>
+            );
+          })
+        : null}
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s06b — SILENT PEAK SHOT (3.0 s): 110 painted peas roll from the 4 mixed pods
+//        and sort themselves into the 4 cedar trays! Zero text!
+// ============================================================================
+
+const s06b: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+
+  // Gentle dynamic camera breath following the cascade down toward the 4 trays
+  const camScale = lerp(1.0, 1.035, easeInOutCubic(frame / 89));
+
+  return (
+    <Stage>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "50% 62%",
+          transform: `scale(${camScale})`,
+        }}
+      >
+        <Plate src={mediaSrc("sorting_trays.jpg")} />
+
+        {/* 4 opened green pods gently rocking as the 110 peas spill out */}
+        {POD_ANCHORS.map((pod, idx) => {
+          const rock = Math.sin(frame * 0.24 + idx * 1.4) * 2.2 * (1 - clamp01((frame - 58) / 24));
+          return (
+            <div
+              key={idx}
+              style={{
+                position: "absolute",
+                left: pod.x - 145,
+                top: pod.y - 66,
+                width: 290,
+                height: 132,
+                transform: `rotate(${pod.rot + rock}deg)`,
+                zIndex: 3,
+                pointerEvents: "none",
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  left: 16,
+                  top: 22,
+                  width: 260,
+                  height: 98,
+                  borderRadius: "50%",
+                  background: PALETTE.shadowUmber,
+                  opacity: 0.3,
+                  filter: "blur(6px)",
+                }}
+              />
+              <Img
+                src={mediaSrc("pea_pod_open.png")}
+                style={{ width: 290, height: 132, objectFit: "contain" }}
+              />
+            </div>
+          );
+        })}
+
+        {/* ALL 110 peas rolling and sorting into the four nearly level heaps */}
+        <TrayPeaHeaps mediaSrc={mediaSrc} rollFrame={frame} />
+      </div>
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s06c — Full tray labels appear at once with end values (31, 26, 27, 26)
+//        as each number is spoken; then "Total: 110", then "Expected average: 27.5"
+//        alone above. NO climbing numbers, NO dashed line, NO rim dots!
+// ============================================================================
+
+const s06c: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+
+  const fRY = at("round yellow", { offsetSec: -0.5 }); // ~2.76 s ("31")
+  const fRG = at("round green", { offsetSec: -0.26 }); // ~4.44 s ("26")
+  const fWY = at("wrinkled yellow", { offsetSec: -0.5 }); // ~5.98 s ("27")
+  const fWG = at("wrinkled green", { offsetSec: -0.54 }); // ~7.72 s ("26")
+  const fTotal = at("wrinkled green", { end: true, offsetSec: -0.1 }); // ~9.02 s
+  const fAvg = at("would average", { offsetSec: -0.05 }); // ~11.2 s
+  const fDrift = at("Real counts drift", { offsetSec: -0.1 }); // ~14.1 s
+
+  // Empty pods retract smoothly off top edge during "Out of 110 seeds"
+  const podExit = easeInCubic((frame - 4) / 34);
+  const podOp = 1 - clamp01(podExit);
+
+  // Full tray counts permanently match all 110 drawn peas (verified by counts.mjs!)
+  const countedByTray = {
+    ry: TRAYS[0].count,
+    rg: TRAYS[1].count,
+    wy: TRAYS[2].count,
+    wg: TRAYS[3].count,
+  };
+  const totalCount = countedByTray.ry + countedByTray.rg + countedByTray.wy + countedByTray.wg;
+  if (totalCount !== TOTAL_PEAS) {
+    throw new Error(`Invalid totalCount ${totalCount}`);
+  }
+
+  // Each tray lights up cleanly when its number is spoken (gentle closing wave on "Real counts drift")
+  const activeRim = (start: number, holdEnd: number) =>
+    frame >= start - 3 && frame <= holdEnd + 10
+      ? fadeIn(frame, start - 3, 6) * fadeOut(frame, holdEnd, 10)
+      : 0;
+  const driftRim = (idx: number) => {
+    const t = (frame - (fDrift + idx * 9)) / 24;
+    return t > 0 && t < 1 ? Math.sin(t * Math.PI) * 0.72 : 0;
+  };
+  const trayRims: [number, number, number, number] = [
+    Math.max(activeRim(fRY, fRG - 4), driftRim(0)),
+    Math.max(activeRim(fRG, fWY - 4), driftRim(1)),
+    Math.max(activeRim(fWY, fWG - 4), driftRim(2)),
+    Math.max(activeRim(fWG, fTotal + 8), driftRim(3)),
+  ];
+
+  // Each tray label appears AT ONCE with its full end value when its number is spoken
+  const trayLabelOps = [
+    fadeIn(frame, fRY, 8),
+    fadeIn(frame, fRG, 8),
+    fadeIn(frame, fWY, 8),
+    fadeIn(frame, fWG, 8),
+  ];
+
+  // "Total: 110" appears once, then cleanly swaps to "Expected average: 27.5" alone above
+  const totalOp = fadeIn(frame, fTotal, 10) * fadeOut(frame, fAvg - 8, 10);
+  const avgOp = fadeIn(frame, fAvg + 2, 12);
+
+  // Subtle calm camera push-in onto the four nearly level heaps for the closing breathing room
+  const camScale =
+    lerp(1.035, 1.0, easeOutCubic(frame / 45)) +
+    lerp(0, 0.045, easeInOutCubic((frame - fDrift) / Math.max(1, durationInFrames - fDrift)));
+
+  return (
+    <Stage>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "50% 72%",
+          transform: `scale(${camScale})`,
+        }}
+      >
+        <Plate src={mediaSrc("sorting_trays.jpg")} />
+
+        {/* Empty opened pods gliding smoothly away upward */}
+        {podOp > 0.01
+          ? POD_ANCHORS.map((pod, idx) => (
+              <Img
+                key={idx}
+                src={mediaSrc("pea_pod_open.png")}
+                style={{
+                  position: "absolute",
+                  left: pod.x - 145,
+                  top: lerp(pod.y, -150, podExit) - 66,
+                  width: 290,
+                  height: 132,
+                  objectFit: "contain",
+                  transform: `rotate(${pod.rot}deg)`,
+                  opacity: podOp,
+                  pointerEvents: "none",
+                }}
+              />
+            ))
+          : null}
+
+        {/* All 110 peas in the 4 nearly level heaps with nested data-counted wrappers (NO tally rings, NO dashed line, NO rim dots!) */}
+        <TrayPeaHeaps
+          mediaSrc={mediaSrc}
+          countedByTray={countedByTray}
+          emitDataCounted
+          trayRimHighlights={trayRims}
+        />
+      </div>
+
+      {/* Text layer outside camera transform — NEVER more than 5 text items at once! */}
+      {totalOp > 0.01 ? (
+        <WarmLabel x={960} y={132} opacity={totalOp} softBackdrop>
+          Total: <span data-counter="total" data-total={String(TOTAL_PEAS)}>{totalCount}</span>
+        </WarmLabel>
+      ) : null}
+
+      {avgOp > 0.01 ? (
+        <WarmLabel x={960} y={132} opacity={avgOp} softBackdrop>
+          <span data-fixed-number="derived average 110 divided by 4, not counted objects">
+            Expected average: {EXPECTED_AVG}
+          </span>
+        </WarmLabel>
+      ) : null}
+
+      {/* 4 tray labels — 2 compact short lines for >= 155 px horizontal gap! */}
+      {TRAYS.map((t, i) => {
+        const op = trayLabelOps[i];
+        if (op <= 0.005) return null;
+        const val = countedByTray[t.key];
+        const [w1, w2] = t.label.split(" ");
+        return (
+          <WarmLabel key={t.key} x={t.cx} y={386} width={280} opacity={op} lineHeight={1.08} softBackdrop>
+            <div>{w1}</div>
+            <div>
+              {w2}: <span data-counter={t.key}>{val}</span>
+            </div>
+          </WarmLabel>
+        );
+      })}
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s07 — Two copies of the same painted cell (620 px each), side by side:
+//       long pair above, short pair below; in the RIGHT cell the short pair
+//       turns round once slowly while the LEFT cell stays still. Then BOTH
+//       pinch at the same time into 4 cells, and 4 mixes + seeds drop directly
+//       underneath their own cells. NO rewind, NO melting together!
+//       Beads on chromosomes: 1.25x (68 px) with 3 px dark outline!
+// ============================================================================
+
+/** Helper placing one centered AlleleBead at fraction yFrac along a ChromosomeRod. */
+const RodBead: React.FC<{
+  kind: "round" | "dented" | "yellow" | "green";
+  rodHeight: number;
+  rodAspect: number;
+  yFrac: number;
+  size: number;
+  opacity?: number;
+  highlight?: boolean;
+  strokeWidth?: number;
+  strokeColor?: string;
+}> = ({ kind, rodHeight, rodAspect, yFrac, size, opacity = 1, highlight = false, strokeWidth, strokeColor }) => {
+  const w = rodHeight * rodAspect;
+  const pad = 8;
+  const vb = size + pad * 2;
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: w / 2 - vb / 2,
+        top: rodHeight * yFrac - vb / 2,
+        width: vb,
+        height: vb,
+        pointerEvents: "none",
+      }}
+    >
+      <AlleleBead
+        kind={kind}
+        size={size}
+        opacity={opacity}
+        highlight={highlight}
+        strokeWidth={strokeWidth}
+        strokeColor={strokeColor}
+      />
+    </div>
+  );
+};
+
+const s07: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fPicture = at("made", { offsetSec: -0.2 }); // ~3.7 s
+  const fPairs = at("One pair carries", { offsetSec: -0.1 }); // ~5.9 s
+  const fColorTalk = at("other carries color", { offsetSec: -0.1 }); // ~8.1 s
+  const fEitherWay = at("can face either way", { offsetSec: -0.15 }); // ~11.5 s
+  const fAssort = at("independent assortment", { offsetSec: -0.1 }); // ~17.2 s
+  const fYellow = at("yellow", { offsetSec: -0.1 }); // ~20.2 s
+  const fGreen = at("green", { offsetSec: -0.1 }); // ~20.9 s
+  const fWrinkled = at("wrinkled", { offsetSec: -0.3 }); // ~21.9 s
+  const fAcross = at("Across many divisions", { offsetSec: -0.1 }); // ~23.3 s
+
+  // 2 parent cell centers -> 4 cells after Meiosis I -> 8 cells (4 columns x 2 rows) after Meiosis II!
+  const cxL = 500;
+  const cxR = 1420;
+  const colXs = [270, 730, 1190, 1650];
+
+  // Phase 1: Right cell's short pair turns round once slowly while left cell stays still.
+  const turnT = easeInOutCubic((frame - fEitherWay) / 56);
+  const rightAngle = turnT * Math.PI; // 0 -> PI (stays flipped!)
+  const cosR = Math.cos(rightAngle);
+  const sinR = Math.sin(rightAngle);
+
+  // Phase 2: Meiosis I — both parent cells pinch horizontally into 4 round cells (each: 1 long X + 1 short X).
+  const pinch1Start = fAssort - 42; // ~15.8 s (global ~103.5 s)
+  const pinch1Dur = 36; // finishes ~17.0 s (global ~104.7 s)
+  const pinch1T = easeInOutCubic((frame - pinch1Start) / pinch1Dur);
+
+  // Phase 3: Meiosis II — each of the 4 cells pinches vertically into 2 smaller round cells (one above the other),
+  // and each X rotates to the horizontal equator, releases its pearl clasp, and separates into 2 single rods!
+  const pinch2Start = fAssort + 6; // ~17.4 s (global ~105.1 s)
+  const prep2T = easeInOutCubic((frame - pinch2Start) / 22); // slide Xs side-by-side & rotate to equator
+  const split2Start = pinch2Start + 18; // ~18.0 s (global ~105.7 s)
+  const split2T = easeInOutCubic((frame - split2Start) / 42); // cell pinches vertically & rods separate into top/bottom cells (finishes ~19.4 s, global ~107.1 s)
+  const upright2T = easeInOutCubic((frame - (split2Start + 14)) / 30); // single rods straighten upright inside each final cell
+
+  // Cell geometries across all 3 stages
+  const cellR1 = lerp(300, 190, pinch1T);
+  const cellCy1 = lerp(458, 448, pinch1T);
+  const halfSep1 = lerp(0, 230, pinch1T);
+  const smoothK1 = lerp(210, 0, Math.pow(pinch1T, 0.72));
+
+  // Meiosis II cell geometry (per column)
+  const cellR2 = lerp(190, 114, split2T); // 380 px -> 228 px diameter final cells
+  const cellCy2 = lerp(448, 417, split2T); // topCy = 417 - 139 = 278, botCy = 417 + 139 = 556 (50 px plum gap!)
+  const halfSep2 = lerp(0, 139, split2T);
+  const smoothK2 = lerp(135, 0, Math.pow(split2T, 0.72));
+
+  // Cells open immediately with the long shape pair arriving smoothly;
+  // short color pair enters cleanly on "Picture a made-up cell with two pairs".
+  const introCellOp = fadeIn(frame, 0, 14);
+  const longEnterT = easeOutCubic((frame - 4) / 38);
+  const shortEnterT = easeOutCubic((frame - fPicture) / 32);
+  const shortEnterOp = fadeIn(frame, fPicture, 12);
+  const shapeBeadsIn = easeOutCubic((frame - fPairs) / 24);
+  const colorBeadsIn = easeOutCubic((frame - fColorTalk) / 24);
+
+  // Brief midline dashed guides inside both parent cells before Meiosis I pinch
+  const midline1Op = fadeIn(frame, fPicture, 14) * (1 - clamp01(pinch1T * 1.4)) * 0.42;
+  // Brief horizontal equator dashed guide inside the 4 cells right before Meiosis II pinch
+  const midline2Op = fadeIn(frame, pinch2Start, 10) * (1 - clamp01(split2T * 1.4)) * 0.42;
+
+  // Curved turn indicator arrows ONLY around the right cell's short pair during its turn
+  const turnArrowOp =
+    frame >= fEitherWay - 4 && frame <= fEitherWay + 60
+      ? Math.sin(clamp01((frame - (fEitherWay - 4)) / 64) * Math.PI) * 0.88
+      : 0;
+
+  // Allele pairs emerge underneath each column ONLY AFTER Meiosis II completes (NO finished seeds here!).
+  const pairsGate = fYellow - 8; // ~19.9 s (global ~107.6 s), after split2 completes at ~19.4 s
+  const slotY = 858;
+  const outcomes: {
+    x: number;
+    prog: number;
+    beads: ["round" | "dented", "yellow" | "green"];
+  }[] = [
+    { x: colXs[0], prog: easeInOutCubic((frame - Math.max(pairsGate, fYellow - 4)) / 26), beads: ["round", "yellow"] },
+    { x: colXs[1], prog: easeInOutCubic((frame - (fWrinkled + 10)) / 26), beads: ["dented", "green"] },
+    { x: colXs[2], prog: easeInOutCubic((frame - fGreen) / 26), beads: ["round", "green"] },
+    { x: colXs[3], prog: easeInOutCubic((frame - fWrinkled) / 26), beads: ["dented", "yellow"] },
+  ];
+
+  const probOp = fadeIn(frame, fAcross, 16);
+  const DARK_BEAD_STROKE = "#1A1109";
+
+  // Helper: render one pair of sister rods that starts as an X (two splayed rods + pearl clasp),
+  // rotates sideways across the horizontal equator during prep2T, loses its clasp, and pulls straight
+  // apart into the top cell (-1) and bottom cell (+1) as two single upright painted rods!
+  const renderSeparatingX = (
+    kind: "terracotta" | "cobalt" | "ochre" | "sage",
+    beadKind: "round" | "dented" | "yellow" | "green",
+    yFrac: number,
+    baseX: number,
+    baseY: number,
+    baseHeight: number,
+    baseSplay: number,
+    baseSplit: number,
+    beadSize: number,
+    beadOpacity: number,
+    inMeiosis2: boolean,
+    targetColX: number,
+    targetSideOffsetX: number, // -42 for long rod, +42 for short rod
+    targetHeight: number,
+    targetBeadSize: number,
+    zIndex: number,
+    chromOpacity = 1,
+  ) => {
+    const meta = CHROM_META[kind];
+    if (!inMeiosis2) {
+      // Stages 1 & 2 (2 cells -> 4 cells): painted X with clear gap between long & short pairs
+      return (
+        <ChromosomeX
+          mediaSrc={mediaSrc}
+          kind={kind}
+          x={baseX}
+          y={baseY}
+          height={baseHeight}
+          splayDeg={baseSplay}
+          splitPx={baseSplit}
+          opacity={chromOpacity}
+          zIndex={zIndex}
+          leftBead={
+            <RodBead
+              kind={beadKind}
+              rodHeight={baseHeight}
+              rodAspect={meta.aspect}
+              yFrac={yFrac}
+              size={beadSize}
+              opacity={beadOpacity}
+              strokeWidth={3}
+              strokeColor={DARK_BEAD_STROKE}
+            />
+          }
+          rightBead={
+            <RodBead
+              kind={beadKind}
+              rodHeight={baseHeight}
+              rodAspect={meta.aspect}
+              yFrac={yFrac}
+              size={beadSize}
+              opacity={beadOpacity}
+              strokeWidth={3}
+              strokeColor={DARK_BEAD_STROKE}
+            />
+          }
+        />
+      );
+    }
+
+    // Stage 3 (Meiosis II): horizontal equator alignment -> clasp releases -> two SINGLE rods separate vertically!
+    const topCy = cellCy2 - halfSep2;
+    const botCy = cellCy2 + halfSep2;
+    const xAtPrep = lerp(baseX, targetColX + targetSideOffsetX, prep2T);
+    const yAtPrep = lerp(baseY, 448, prep2T);
+
+    // Sideways splay spacing along vertical axis right as X turns 90° onto horizontal equator
+    const rodHeightNow = lerp(baseHeight, targetHeight, split2T);
+    const rodW = rodHeightNow * meta.aspect;
+    const curBeadSize = lerp(beadSize, targetBeadSize, split2T);
+    const splayNow = lerp(baseSplay, 0, split2T);
+    const splitHalfNow = lerp(baseSplit / 2 + rodW * 0.025, 0, split2T);
+
+    // As the X rotates 90° -> horizontal, the two sister rods sit just above/below y=448;
+    // then they pull straight up to topCy and down to botCy, straightening back upright (0°)!
+    const groupRot = lerp(0, 90, prep2T) * (1 - upright2T);
+    const claspOp = (1 - clamp01(split2T * 3.0)) * (1 - clamp01((frame - (split2Start + 10)) / 8));
+    const claspSrc = mediaSrc("centromere-pearl.png");
+    const effectiveClasp = Math.max(12, rodHeightNow * 0.165);
+
+    const topRodX = xAtPrep;
+    const botRodX = xAtPrep;
+    const sepLift = splitHalfNow * prep2T;
+    const topRodY = lerp(yAtPrep - sepLift, topCy, split2T);
+    const botRodY = lerp(yAtPrep + sepLift, botCy, split2T);
+    const topRot = groupRot - splayNow;
+    const botRot = groupRot + splayNow;
+
+    return (
+      <>
+        <ChromosomeRod
+          mediaSrc={mediaSrc}
+          kind={kind}
+          x={topRodX}
+          y={topRodY}
+          height={rodHeightNow}
+          rotationDeg={topRot}
+          zIndex={zIndex + 1}
+        >
+          <RodBead
+            kind={beadKind}
+            rodHeight={rodHeightNow}
+            rodAspect={meta.aspect}
+            yFrac={yFrac}
+            size={curBeadSize}
+            opacity={1}
+            strokeWidth={2.6}
+            strokeColor={DARK_BEAD_STROKE}
+          />
+        </ChromosomeRod>
+        <ChromosomeRod
+          mediaSrc={mediaSrc}
+          kind={kind}
+          x={botRodX}
+          y={botRodY}
+          height={rodHeightNow}
+          rotationDeg={botRot}
+          zIndex={zIndex}
+        >
+          <RodBead
+            kind={beadKind}
+            rodHeight={rodHeightNow}
+            rodAspect={meta.aspect}
+            yFrac={yFrac}
+            size={curBeadSize}
+            opacity={1}
+            strokeWidth={2.6}
+            strokeColor={DARK_BEAD_STROKE}
+          />
+        </ChromosomeRod>
+        {claspSrc && claspOp > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: xAtPrep - effectiveClasp / 2,
+              top: yAtPrep - effectiveClasp / 2,
+              width: effectiveClasp,
+              height: effectiveClasp,
+              opacity: claspOp,
+              zIndex: zIndex + 2,
+              pointerEvents: "none",
+              filter: "drop-shadow(0 1px 4px rgba(46,33,48,0.45))",
+            }}
+          >
+            <Img src={claspSrc} style={{ width: effectiveClasp, height: effectiveClasp, display: "block" }} />
+          </div>
+        ) : null}
+      </>
+    );
+  };
+
+  const inMeiosis2 = frame >= pinch2Start;
+
+  // Parent-to-4-cell chromosome sizes & positions (generous vertical gap: 67 px in 2-cell, 61 px in 4-cell!)
+  const longH = lerp(200, 140, pinch1T);
+  const shortH = lerp(126, 90, pinch1T);
+  const longY = cellCy1 - lerp(122 + (1 - longEnterT) * 72, 86, pinch1T);
+  const shortY = cellCy1 + lerp(108 + (1 - shortEnterT) * 126, 90, pinch1T);
+  const longBeadSize = lerp(52, 46, pinch1T);
+  const shortBeadSize = lerp(52, 46, pinch1T);
+  const longPartnerOff = lerp(98 + (1 - longEnterT) * 58, 0, pinch1T);
+  const shortPartnerOff = lerp(98 + (1 - shortEnterT) * 28, 0, pinch1T);
+
+  // Build the 4 column specs matching s07 daughter order:
+  // Col 0 (270): Terracotta + Ochre (RY)
+  // Col 1 (730): Cobalt + Sage (WG)
+  // Col 2 (1190): Terracotta + Sage (RG)
+  // Col 3 (1650): Cobalt + Ochre (WY)
+  const columns = [
+    {
+      colX: colXs[0],
+      longKind: "terracotta" as const,
+      longBead: "round" as const,
+      shortKind: "ochre" as const,
+      shortBead: "yellow" as const,
+      longBaseX: cxL - halfSep1 - longPartnerOff,
+      shortBaseX: cxL - shortPartnerOff - halfSep1,
+      shortBaseY: shortY,
+      shortZ: 8,
+    },
+    {
+      colX: colXs[1],
+      longKind: "cobalt" as const,
+      longBead: "dented" as const,
+      shortKind: "sage" as const,
+      shortBead: "green" as const,
+      longBaseX: cxL + halfSep1 + longPartnerOff,
+      shortBaseX: cxL + shortPartnerOff + halfSep1,
+      shortBaseY: shortY,
+      shortZ: 8,
+    },
+    {
+      colX: colXs[2],
+      longKind: "terracotta" as const,
+      longBead: "round" as const,
+      shortKind: "sage" as const,
+      shortBead: "green" as const,
+      longBaseX: cxR - halfSep1 - longPartnerOff,
+      shortBaseX: cxR + shortPartnerOff * cosR - halfSep1,
+      shortBaseY: shortY + sinR * 30,
+      shortZ: sinR < 0 ? 10 : 7,
+    },
+    {
+      colX: colXs[3],
+      longKind: "cobalt" as const,
+      longBead: "dented" as const,
+      shortKind: "ochre" as const,
+      shortBead: "yellow" as const,
+      longBaseX: cxR + halfSep1 + longPartnerOff,
+      shortBaseX: cxR - shortPartnerOff * cosR + halfSep1,
+      shortBaseY: shortY - sinR * 30,
+      shortZ: sinR >= 0 ? 10 : 7,
+    },
+  ];
+
+  // After Meiosis II finishes, show 4 pairs of allele beads directly below each column (NO seeds!)
+  // During the 2-cell -> 4-cell stage, render the 2 parent cells pinching horizontally.
+  // Once Meiosis I completes, swap cleanly to 4 individual cells that each pinch vertically into 2 smaller cells!
+  return (
+    <Stage>
+      {/* Seamless dark plum watercolor backdrop derived from cell-single.jpg */}
+      <PlumGroundBackdrop mediaSrc={mediaSrc} />
+
+      {/* Cells: Meiosis I (2 -> 4 horizontal) then Meiosis II (4 -> 8 vertical) */}
+      {!inMeiosis2 ? (
+        <>
+          <PinchingCell
+            id="s07-cell-left"
+            cx={cxL}
+            cy={cellCy1}
+            halfSep={halfSep1}
+            radius={cellR1}
+            smoothK={smoothK1}
+            paint={mediaSrc("cell-single.jpg")}
+            paintScale={1.15}
+            opacity={introCellOp}
+            zIndex={2}
+          />
+          <PinchingCell
+            id="s07-cell-right"
+            cx={cxR}
+            cy={cellCy1}
+            halfSep={halfSep1}
+            radius={cellR1}
+            smoothK={smoothK1}
+            paint={mediaSrc("cell-single.jpg")}
+            paintScale={1.15}
+            opacity={introCellOp}
+            zIndex={2}
+          />
+        </>
+      ) : (
+        colXs.map((cx, i) => (
+          <PinchingCell
+            key={cx}
+            id={`s07-col-${i}`}
+            cx={cx}
+            cy={cellCy2}
+            halfSep={halfSep2}
+            radius={cellR2}
+            smoothK={smoothK2}
+            vertical
+            paint={mediaSrc("cell-single.jpg")}
+            paintScale={1.15}
+            opacity={1}
+            zIndex={2}
+          />
+        ))
+      )}
+
+      {/* Midline guides & right-cell turn arrows */}
+      <svg
+        width={W}
+        height={H}
+        viewBox={`0 0 ${W} ${H}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 3 }}
+      >
+        {midline1Op > 0.01 ? (
+          <>
+            <line
+              x1={cxL}
+              x2={cxL}
+              y1={cellCy1 - cellR1 + 32}
+              y2={cellCy1 + cellR1 - 32}
+              stroke="rgba(110, 86, 62, 0.52)"
+              strokeWidth={3}
+              strokeDasharray="12 12"
+              opacity={midline1Op}
+            />
+            <line
+              x1={cxR}
+              x2={cxR}
+              y1={cellCy1 - cellR1 + 32}
+              y2={cellCy1 + cellR1 - 32}
+              stroke="rgba(110, 86, 62, 0.52)"
+              strokeWidth={3}
+              strokeDasharray="12 12"
+              opacity={midline1Op}
+            />
+          </>
+        ) : null}
+        {midline2Op > 0.01
+          ? colXs.map((cx) => (
+              <line
+                key={cx}
+                x1={cx - 150}
+                x2={cx + 150}
+                y1={448}
+                y2={448}
+                stroke="rgba(110, 86, 62, 0.52)"
+                strokeWidth={3}
+                strokeDasharray="10 10"
+                opacity={midline2Op}
+              />
+            ))
+          : null}
+        {turnArrowOp > 0.01 ? (
+          <g fill="none" stroke="#5A422B" strokeWidth={4.5} strokeLinecap="round" opacity={turnArrowOp}>
+            <path d={`M ${cxR - 120} ${shortY - 82} Q ${cxR} ${shortY - 124} ${cxR + 120} ${shortY - 82}`} />
+            <path d={`M ${cxR + 104} ${shortY - 98} L ${cxR + 122} ${shortY - 80} L ${cxR + 100} ${shortY - 68}`} />
+            <path d={`M ${cxR + 120} ${shortY + 82} Q ${cxR} ${shortY + 124} ${cxR - 120} ${shortY + 82}`} />
+            <path d={`M ${cxR - 104} ${shortY + 98} L ${cxR - 122} ${shortY + 80} L ${cxR - 100} ${shortY + 68}`} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Chromosomes across all 3 stages: 2 cells -> 4 cells (Xs) -> 8 cells (single rods ONLY!) */}
+      {columns.map((col, idx) => (
+        <React.Fragment key={idx}>
+          {renderSeparatingX(
+            col.longKind,
+            col.longBead,
+            0.14,
+            col.longBaseX,
+            longY,
+            longH,
+            20,
+            16,
+            longBeadSize,
+            shapeBeadsIn,
+            inMeiosis2,
+            col.colX,
+            -42,
+            148,
+            44,
+            8,
+          )}
+          {renderSeparatingX(
+            col.shortKind,
+            col.shortBead,
+            0.15,
+            col.shortBaseX,
+            col.shortBaseY,
+            shortH,
+            26,
+            22,
+            shortBeadSize,
+            colorBeadsIn,
+            inMeiosis2,
+            col.colX,
+            42,
+            92,
+            44,
+            col.shortZ,
+            inMeiosis2 ? 1 : shortEnterOp,
+          )}
+        </React.Fragment>
+      ))}
+
+      {/* Bottom row of 4 allele pairs ONLY (NO finished seeds here; seeds come only in s08!) */}
+      <svg
+        width={W}
+        height={H}
+        viewBox={`0 0 ${W} ${H}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 14 }}
+      >
+        {outcomes.map((o, i) => {
+          if (o.prog <= 0.005) return null;
+          const waveT = (frame - (fAcross + 10 + i * 20)) / 26;
+          const lift = frame >= fAcross + 10 && waveT > 0 && waveT < 1 ? -Math.sin(waveT * Math.PI) * 14 : 0;
+          const by = lerp(556 + 118, slotY, o.prog) + lift;
+          const pulse = frame >= fAcross + 10 && waveT > 0 && waveT < 1 ? 1 + Math.sin(waveT * Math.PI) * 0.1 : 1;
+          return (
+            <g key={i} opacity={clamp01(o.prog * 1.4)} transform={`translate(${o.x} ${by}) scale(${pulse})`}>
+              <AlleleBeadSvg kind={o.beads[0]} cx={-40} cy={0} r={32} strokeWidth={3} strokeColor={DARK_BEAD_STROKE} />
+              <AlleleBeadSvg kind={o.beads[1]} cx={40} cy={0} r={32} strokeWidth={3} strokeColor={DARK_BEAD_STROKE} />
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Labels on clear dark plum ground */}
+      <WarmLabel
+        x={960}
+        y={58}
+        align="center"
+        color="#F5EFE6"
+        halo={false}
+        opacity={fadeIn(frame, 8, 12)}
+        style={{ textShadow: "0 2px 8px rgba(24, 16, 26, 0.55)" }}
+      >
+        <span data-fixed-number="model label describing two chromosome pairs, not counted objects">
+          Made-up 2-pair model
+        </span>
+      </WarmLabel>
+      <WarmLabel
+        x={960}
+        y={706}
+        color="#F5EFE6"
+        halo={false}
+        opacity={probOp}
+        style={{ textShadow: "0 2px 8px rgba(24, 16, 26, 0.55)" }}
+      >
+        <span data-fixed-number="model probability fraction, not counted objects">
+          1/4 each across many divisions
+        </span>
+      </WarmLabel>
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s08 — The wrinkled-green partner (testcross): solid muted cobalt & muted
+//       green beads, 0.7x size of hybrid beads, pale rim, traveling BELOW the
+//       hybrid row and rising straight UP from underneath (never across another!)
+// ============================================================================
+
+const s08: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fEachMix = at("Each mix from the hybrid", { offsetSec: -0.15 }); // ~9.27 s
+  const fTestCross = at("test", { offsetSec: -0.1 }); // ~13.68 s
+
+  // Four solid colored hybrid bead mixes carried down from s07 above their matching trays
+  const hybridMixes: ["round" | "dented", "yellow" | "green"][] = [
+    ["round", "yellow"],
+    ["round", "green"],
+    ["dented", "yellow"],
+    ["dented", "green"],
+  ];
+
+  // Reorder smoothly from s07 daughter-cell columns [RY:270, RG:1190, WY:1650, WG:730] -> tray order [378, 765, 1152, 1541]
+  const alignT = easeOutCubic(frame / 30);
+  const s07Xs = [270, 1190, 1650, 730];
+
+  // Hybrid row sits at y = 212 while partner beads travel BELOW in lane y = 448,
+  // then each paired mix descends cleanly to stand right above its cedar tray!
+  const hybridBaseY = 212;
+  const partnerLaneY = 448;
+  const partnerSeedX = lerp(-120, 148, easeOutCubic(frame / 36));
+  const partnerSeedY = partnerLaneY;
+  const partnerSeedOp = fadeIn(frame, 0, 14);
+
+  // Staggered travel along the lower lane (frames 36..258): right underneath, straight up!
+  // Each pair begins after the previous one finishes horizontally and is rising above the lane.
+  const emitSchedules = [
+    { start: 36, horizDur: 32, riseDur: 22 },
+    { start: 82, horizDur: 38, riseDur: 22 },
+    { start: 134, horizDur: 44, riseDur: 22 },
+    { start: 186, horizDur: 50, riseDur: 22 },
+  ];
+  const emitPulse =
+    frame >= 36 && frame < 258
+      ? Math.sin(clamp01((frame - 36) / (258 - 36)) * Math.PI) * 0.72
+      : 0;
+
+  // Sequential soft warm rim highlight around Trays 1 -> 2 -> 3 -> 4
+  const trayRims: [number, number, number, number] = [0, 1, 2, 3].map((i) => {
+    const start = fEachMix + 18 + i * 24;
+    return fadeIn(frame, start, 10) * (frame > fTestCross ? 0.65 : fadeOut(frame, start + 34, 14));
+  }) as [number, number, number, number];
+
+  const hybridR = lerp(30, 40, alignT); // smoothly scales from s07's 60 px to 80 px diameter
+  const partnerR = 28; // 56 px diameter = exact 0.70x of final 40 px hybrid bead radius
+
+  return (
+    <Stage>
+      <Plate src={mediaSrc("sorting_trays.jpg")} />
+
+      {/* All 4 filled cedar trays (31, 26, 27, 26) untouched below */}
+      <TrayPeaHeaps mediaSrc={mediaSrc} trayRimHighlights={trayRims} />
+
+      {/* Wrinkled green partner seed (152 px) standing below the hybrid row at the left */}
+      <PeaCutout
+        src={mediaSrc("pea_wrinkled_green.png")}
+        x={partnerSeedX}
+        y={partnerSeedY}
+        size={152}
+        rot={-8}
+        opacity={partnerSeedOp}
+        shadowOpacity={0.38}
+        shadowOffsetX={6}
+        shadowOffsetY={9}
+        ringColor={PALETTE.sageLight}
+        ringOpacity={emitPulse}
+        zIndex={138}
+      />
+
+      <svg
+        width={W}
+        height={H}
+        viewBox={`0 0 ${W} ${H}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 140 }}
+      >
+        {hybridMixes.map((mix, i) => {
+          const arcLiftX = i === 3 ? -Math.sin(alignT * Math.PI) * 44 : 0; // WG clears RG & WY while reordering
+          const x = lerp(s07Xs[i], TRAYS[i].cx, alignT);
+          const dropLocal = easeInOutCubic((frame - (fEachMix - 8 + i * 12)) / 34);
+          const y = lerp(hybridBaseY, 434, dropLocal) + arcLiftX;
+
+          // Partner pair travels horizontally BELOW the hybrid row at partnerLaneY, then turns straight UP underneath!
+          const { start: gStart, horizDur, riseDur } = emitSchedules[i];
+          const hRaw = clamp01((frame - gStart) / horizDur);
+          const hE = easeInOutCubic(hRaw);
+          const vRaw = clamp01((frame - (gStart + horizDur)) / riseDur);
+          const vE = easeOutCubic(vRaw);
+          const pVisible = frame >= gStart;
+
+          const startX = 148;
+          const targetPartnerY = y + 84;
+          const px = lerp(startX, x, hE);
+          const py = lerp(partnerLaneY, targetPartnerY, vE);
+          const trailOp = hRaw > 0.02 ? fadeOut(frame, gStart + horizDur + riseDur + 4, 20) * 0.6 : 0;
+
+          return (
+            <g key={i}>
+              {/* Thin orthogonal travel guide below the row -> straight up underneath this mix */}
+              {trailOp > 0.01 ? (
+                <path
+                  d={`M ${startX} ${partnerLaneY} L ${px} ${partnerLaneY} L ${px} ${py}`}
+                  fill="none"
+                  stroke="#364F29"
+                  strokeWidth={3.6}
+                  strokeDasharray="10 8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  opacity={trailOp}
+                />
+              ) : null}
+
+              {/* Partner beads: SOLID muted cobalt & muted green, 0.7x size (r=28 vs r=40), pale rim (#EFE8D8) */}
+              {pVisible ? (
+                <g opacity={clamp01(hRaw * 2.5)}>
+                  <AlleleBeadSvg kind="dented" cx={px - 34} cy={py} r={partnerR} muted strokeWidth={3.6} strokeColor="#EFE8D8" />
+                  <AlleleBeadSvg kind="green" cx={px + 34} cy={py} r={partnerR} muted strokeWidth={3.6} strokeColor="#EFE8D8" />
+                </g>
+              ) : null}
+
+              {/* Solid vivid colored hybrid bead mix above */}
+              <AlleleBeadSvg kind={mix[0]} cx={x - 48} cy={y} r={hybridR} highlight />
+              <AlleleBeadSvg kind={mix[1]} cx={x + 48} cy={y} r={hybridR} highlight />
+            </g>
+          );
+        })}
+      </svg>
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s09 — Three short limit beats (indirect evidence, failed seeds, linkage)
+// ============================================================================
+
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fInferred = at("inferred the alleles", { offsetSec: -0.2 }); // ~4.22 s
+  const fShift = at("counts can be shifted", { offsetSec: -0.15 }); // ~6.65 s
+  const fFail = at("fail to develop", { offsetSec: -0.2 }); // ~9.04 s
+  const fGenes = at("Genes near each other", { offsetSec: -0.15 }); // ~10.89 s
+
+  // Beat 1: Indirect evidence (hero pea lifted up with faint beads behind it)
+  const b1In = easeOutCubic(frame / 22);
+  const b1Out = easeInCubic((frame - fShift) / 16);
+  const b1Op = fadeIn(frame, 0, 12) * (1 - b1Out);
+  const liftedX = lerp(TRAYS[0].cx, 540, b1In - b1Out);
+  const liftedY = lerp(TRAY_INNER_TOP + 34, 305, b1In - b1Out);
+  const liftedSize = lerp(52, 168, b1In - b1Out);
+  const beadsOp = fadeIn(frame, fInferred - 12, 16) * (1 - b1Out);
+
+  // Beat 2: Open green pea pod with 6 places: 4 good seeds and 2 small shriveled ones (NO fifth tray!)
+  const b2In = easeOutCubic((frame - (fShift + 4)) / 22);
+  const b2Out = easeInCubic((frame - (fGenes - 6)) / 18);
+  const b2Op = fadeIn(frame, fShift + 4, 12) * (1 - b2Out);
+  const podX = lerp(2250, 1260, b2In) + b2Out * 920;
+  const podY = 278;
+  const podW = 580;
+  const podH = 264;
+  const isShriveled = frame >= fFail + 8; // Single-frame swap to deflated shriveled seed!
+  const settleSink = easeOutCubic((frame - (fFail + 8)) / 18) * 8;
+
+  const podSeeds = [
+    { dx: -176, dy: 24, img: "pea_round_yellow.png", fail: false },
+    { dx: -105, dy: 30, img: "pea_round_yellow.png", fail: true },
+    { dx: -34, dy: 36, img: "pea_round_green.png", fail: false },
+    { dx: 36, dy: 38, img: "pea_wrinkled_yellow.png", fail: false },
+    { dx: 106, dy: 34, img: "pea_round_green.png", fail: true },
+    { dx: 175, dy: 26, img: "pea_round_yellow.png", fail: false },
+  ];
+
+  // Beat 3: Frosted oval linkage lens — ONE long chromosome pair with two beads CLOSE together
+  // traveling together twice cleanly (Split 1 -> Rewind -> Split 2!)
+  const b3Op = fadeIn(frame, fGenes + 4, 16);
+  const lT = frame - (fGenes + 12);
+  let linkSep = 0;
+  if (lT >= 0 && lT < 54) {
+    linkSep = easeInOutCubic(lT / 38);
+  } else if (lT >= 54 && lT < 82) {
+    linkSep = 1 - easeInOutCubic((lT - 54) / 28);
+  } else if (lT >= 82) {
+    linkSep = easeInOutCubic((lT - 82) / 38);
+  }
+
+  return (
+    <Stage>
+      <Plate src={mediaSrc("sorting_trays.jpg")} />
+
+      {/* Four main cedar trays stay completely untouched (no counts changed!) */}
+      <TrayPeaHeaps mediaSrc={mediaSrc} />
+
+      {/* Beat 1: Hand lifts hero pea + faint inferred alleles behind */}
+      {b1Op > 0.01 ? (
+        <>
+          <svg
+            width={W}
+            height={H}
+            viewBox={`0 0 ${W} ${H}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 130 }}
+          >
+            {beadsOp > 0.01 ? (
+              <g opacity={beadsOp}>
+                {/* Subtle dashed link from seed to inferred beads */}
+                <line
+                  x1={liftedX + 86}
+                  y1={liftedY}
+                  x2={790}
+                  y2={300}
+                  stroke={PALETTE.inkSoft}
+                  strokeWidth={2.5}
+                  strokeDasharray="6 6"
+                  opacity={0.55}
+                />
+                <AlleleBeadSvg kind="round" cx={830} cy={272} r={28} opacity={0.82} />
+                <AlleleBeadSvg kind="yellow" cx={902} cy={272} r={28} opacity={0.82} />
+                <AlleleBeadSvg kind="dented" cx={830} cy={340} r={26} opacity={0.44} />
+                <AlleleBeadSvg kind="green" cx={902} cy={340} r={26} opacity={0.44} />
+              </g>
+            ) : null}
+          </svg>
+
+          <PeaCutout
+            src={mediaSrc("pea_round_yellow.png")}
+            x={liftedX}
+            y={liftedY}
+            size={liftedSize}
+            rot={-6}
+            opacity={b1Op}
+            shadowOpacity={0.34}
+            zIndex={135}
+          />
+
+          <div
+            style={{
+              position: "absolute",
+              left: -65 - (1 - b1In + b1Out) * 440,
+              top: 232,
+              width: 560,
+              height: 465,
+              opacity: b1Op,
+              transform: "rotate(-10deg)",
+              transformOrigin: "20% 80%",
+              zIndex: 132,
+              pointerEvents: "none",
+            }}
+          >
+            <Img src={mediaSrc("hand_open.png")} style={{ width: 560, height: 465, objectFit: "contain" }} />
+          </div>
+
+          <WarmLabel x={615} y={426} opacity={b1Op} softBackdrop>
+            Seen: traits
+          </WarmLabel>
+          <WarmLabel x={866} y={152} opacity={beadsOp} softBackdrop>
+            Inferred: alleles
+          </WarmLabel>
+        </>
+      ) : null}
+
+      {/* Beat 2: Open green pea pod with 6 places (4 good seeds, 2 small shriveled ones — NOT a fifth tray!) */}
+      {b2Op > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: podX - podW / 2,
+            top: podY - podH / 2,
+            width: podW,
+            height: podH,
+            opacity: b2Op,
+            zIndex: 140,
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 24,
+              top: 48,
+              width: podW - 44,
+              height: podH - 64,
+              borderRadius: "50%",
+              background: PALETTE.shadowUmber,
+              opacity: 0.34,
+              filter: "blur(10px)",
+            }}
+          />
+          <Img src={mediaSrc("pea_pod_open.png")} style={{ width: podW, height: podH, objectFit: "contain" }} />
+          {podSeeds.map((s, i) => {
+            const failNow = s.fail && isShriveled;
+            return (
+              <PeaCutout
+                key={i}
+                src={mediaSrc(failNow ? "pea_shriveled.png" : s.img)}
+                x={podW / 2 + s.dx}
+                y={podH / 2 + s.dy + (failNow ? settleSink : 0)}
+                size={failNow ? 38 : 62}
+                rot={(i - 2.5) * 14}
+                shadowOpacity={failNow ? 0.24 : 0.3}
+              />
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* Beat 3: Soft oval of light on the table (NO white pill!) — single terracotta & cobalt 240 px rods with close beads traveling together */}
+      {b3Op > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: b3Op, zIndex: 145, pointerEvents: "none" }}>
+          {/* Pure feathered radial oval of warm sunlight on the cedar table (zero border, zero card/pill!) */}
+          <div
+            style={{
+              position: "absolute",
+              left: 960 - 410,
+              top: 285 - 185,
+              width: 820,
+              height: 370,
+              borderRadius: "50%",
+              background:
+                "radial-gradient(ellipse at 50% 50%, rgba(255, 248, 224, 0.72) 0%, rgba(255, 244, 212, 0.42) 48%, rgba(255, 244, 212, 0) 74%)",
+            }}
+          />
+
+          {/* Subtle center parting guide when rods are together */}
+          <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute", inset: 0 }}>
+            <line
+              x1={960}
+              x2={960}
+              y1={170}
+              y2={400}
+              stroke="rgba(120, 96, 70, 0.34)"
+              strokeWidth={2.5}
+              strokeDasharray="8 8"
+              opacity={1 - linkSep}
+            />
+          </svg>
+
+          {/* Single terracotta rod (240 px) with round + yellow beads CLOSE together riding along */}
+          <ChromosomeRod
+            mediaSrc={mediaSrc}
+            kind="terracotta"
+            x={960 - lerp(62, 210, linkSep)}
+            y={285}
+            height={240}
+            zIndex={6}
+          >
+            <RodBead kind="round" rodHeight={240} rodAspect={CHROM_META.terracotta.aspect} yFrac={0.32} size={42} />
+            <RodBead kind="yellow" rodHeight={240} rodAspect={CHROM_META.terracotta.aspect} yFrac={0.51} size={42} />
+          </ChromosomeRod>
+
+          {/* Single cobalt rod (240 px) with crinkled + green beads CLOSE together riding along */}
+          <ChromosomeRod
+            mediaSrc={mediaSrc}
+            kind="cobalt"
+            x={960 + lerp(62, 210, linkSep)}
+            y={285}
+            height={240}
+            zIndex={6}
+          >
+            <RodBead kind="dented" rodHeight={240} rodAspect={CHROM_META.cobalt.aspect} yFrac={0.32} size={42} />
+            <RodBead kind="green" rodHeight={240} rodAspect={CHROM_META.cobalt.aspect} yFrac={0.51} size={42} />
+          </ChromosomeRod>
+        </div>
+      ) : null}
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s10 — Closing synthesis (echo double-exposure -> clear calm 4 level heaps)
+// ============================================================================
+
+const s10: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+
+  const fPredict = at("predict four", { offsetSec: -0.15 }); // ~2.55 s
+  const fPartner = at("wrinkled green partner", { offsetSec: -0.2 }); // ~5.5 s
+  const fVisible = at("makes them visible", { offsetSec: -0.15 }); // ~6.75 s
+  const fCounts = at("Mendel's four counts", { offsetSec: -0.2 }); // ~8.8 s
+
+  // Beat 1: small painted chromosome pairs flipping freely — exits completely BEFORE the 4 pairs arrive!
+  const chromOp = fadeIn(frame, 4, 12) * fadeOut(frame, fPredict - 18, 12);
+  const flipU = easeInOutCubic((frame - 16) / 36);
+  const flipAngle = flipU * Math.PI;
+
+  // Beat 1b: four crisp hybrid bead mixes fan out above the 4 matching trays (after chromosomes are gone!)
+  const fanT = easeOutCubic((frame - fPredict) / 42);
+  const mixFade = fadeIn(frame, fPredict - 4, 12) * fadeOut(frame, fCounts + 8, 22);
+  const hybridMixes: ["round" | "dented", "yellow" | "green"][] = [
+    ["round", "yellow"],
+    ["round", "green"],
+    ["dented", "yellow"],
+    ["dented", "green"],
+  ];
+
+  // Beat 2: clear-glass wrinkled-green partner bead pair glides in from left & clones behind all 4 mixes!
+  const partnerEnter = easeOutCubic((frame - fPartner) / 30);
+  const cloneT = easeInOutCubic((frame - (fVisible - 18)) / 36);
+  const partnerOp = fadeIn(frame, fPartner, 12) * fadeOut(frame, fCounts + 8, 22);
+
+  // Beat 3: sequential warm rim highlights across the 4 filled cedar trays (NO dashed line, NO rim dots!)
+  const trayRims: [number, number, number, number] = [0, 1, 2, 3].map((i) => {
+    const start = fVisible - 10 + i * 16;
+    return fadeIn(frame, start, 10) * fadeOut(frame, fCounts + 22, 18);
+  }) as [number, number, number, number];
+
+  // Subtle closing settle
+  const camScale = lerp(1.0, 1.03, easeInOutCubic((frame - fCounts) / Math.max(1, durationInFrames - fCounts)));
+
+  // Exact verified counts matching all 110 drawn peas!
+  const finalCounts = {
+    ry: TRAYS[0].count,
+    rg: TRAYS[1].count,
+    wy: TRAYS[2].count,
+    wg: TRAYS[3].count,
+  };
+
+  return (
+    <Stage>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "50% 72%",
+          transform: `scale(${camScale})`,
+        }}
+      >
+        <Plate src={mediaSrc("sorting_trays.jpg")} />
+
+        {/* All 110 peas resting in the 4 nearly level heaps (verified with data-counted; NO dashed line, NO rim dots!) */}
+        <TrayPeaHeaps
+          mediaSrc={mediaSrc}
+          countedByTray={finalCounts}
+          emitDataCounted
+          trayRimHighlights={trayRims}
+        />
+      </div>
+
+      {/* Soft painted chromosome pair echo matching s07 (higher & smaller, leaves before the 4 pairs arrive) */}
+      {chromOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: chromOp, pointerEvents: "none", zIndex: 132 }}>
+          <div
+            style={{
+              position: "absolute",
+              left: 960 - 210,
+              top: 170 - 110,
+              width: 420,
+              height: 220,
+              borderRadius: "50%",
+              background:
+                "radial-gradient(ellipse at 50% 50%, rgba(255, 250, 236, 0.80) 0%, rgba(255, 248, 228, 0.45) 58%, rgba(255, 248, 228, 0) 78%)",
+            }}
+          />
+          <ChromosomeX
+            mediaSrc={mediaSrc}
+            kind="terracotta"
+            x={914}
+            y={122}
+            height={96}
+            splayDeg={16}
+            splitPx={4}
+            leftBead={<RodBead kind="round" rodHeight={96} rodAspect={CHROM_META.terracotta.aspect} yFrac={0.18} size={18} />}
+            rightBead={<RodBead kind="round" rodHeight={96} rodAspect={CHROM_META.terracotta.aspect} yFrac={0.18} size={18} />}
+          />
+          <ChromosomeX
+            mediaSrc={mediaSrc}
+            kind="cobalt"
+            x={1006}
+            y={122}
+            height={96}
+            splayDeg={16}
+            splitPx={4}
+            leftBead={<RodBead kind="dented" rodHeight={96} rodAspect={CHROM_META.cobalt.aspect} yFrac={0.18} size={18} />}
+            rightBead={<RodBead kind="dented" rodHeight={96} rodAspect={CHROM_META.cobalt.aspect} yFrac={0.18} size={18} />}
+          />
+          <ChromosomeX
+            mediaSrc={mediaSrc}
+            kind="ochre"
+            x={960 - 42 * Math.cos(flipAngle)}
+            y={222 - Math.sin(flipAngle) * 14}
+            height={64}
+            splayDeg={18}
+            splitPx={5}
+            leftBead={<RodBead kind="yellow" rodHeight={64} rodAspect={CHROM_META.ochre.aspect} yFrac={0.82} size={18} />}
+            rightBead={<RodBead kind="yellow" rodHeight={64} rodAspect={CHROM_META.ochre.aspect} yFrac={0.82} size={18} />}
+          />
+          <ChromosomeX
+            mediaSrc={mediaSrc}
+            kind="sage"
+            x={960 + 42 * Math.cos(flipAngle)}
+            y={222 + Math.sin(flipAngle) * 14}
+            height={64}
+            splayDeg={18}
+            splitPx={5}
+            leftBead={<RodBead kind="green" rodHeight={64} rodAspect={CHROM_META.sage.aspect} yFrac={0.82} size={18} />}
+            rightBead={<RodBead kind="green" rodHeight={64} rodAspect={CHROM_META.sage.aspect} yFrac={0.82} size={18} />}
+          />
+        </div>
+      ) : null}
+
+      {/* Crisp fanned mixes + clear-glass partner synthesis above the 4 trays */}
+      {(mixFade > 0.01 || partnerOp > 0.01) && (
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 130 }}
+        >
+
+          {/* Four hybrid mixes fanning out directly above their matching cedar trays */}
+          {mixFade > 0.01
+            ? hybridMixes.map((mix, i) => {
+                const mx = lerp(960, TRAYS[i].cx, fanT);
+                const my = lerp(218, 224, fanT);
+                const gX = lerp(190, mx, cloneT);
+                const gY = lerp(282, my + 48, cloneT);
+                return (
+                  <g key={i} opacity={mixFade}>
+                    {/* Soft sunlit dish pad under each paired mix */}
+                    <ellipse
+                      cx={mx}
+                      cy={my + 20 * cloneT}
+                      rx={82}
+                      ry={48 + 18 * cloneT}
+                      fill="rgba(255, 251, 242, 0.80)"
+                      stroke="rgba(160, 134, 98, 0.34)"
+                      strokeWidth={2.2}
+                    />
+                    {partnerOp > 0.01 && cloneT > 0.01 ? (
+                      <g opacity={partnerOp}>
+                        <AlleleBeadSvg kind="dented" cx={gX - 28} cy={gY} r={24} glass />
+                        <AlleleBeadSvg kind="green" cx={gX + 28} cy={gY} r={24} glass />
+                      </g>
+                    ) : null}
+                    <AlleleBeadSvg kind={mix[0]} cx={mx - 30} cy={my} r={26} highlight />
+                    <AlleleBeadSvg kind={mix[1]} cx={mx + 30} cy={my} r={26} highlight />
+                  </g>
+                );
+              })
+            : null}
+
+          {/* Incoming clear-glass wrinkled-green partner bead pair on left edge */}
+          {partnerOp > 0.01 && cloneT < 0.98 ? (
+            <g
+              transform={`translate(${lerp(-140, 190, partnerEnter)} 282)`}
+              opacity={partnerOp * (1 - cloneT)}
+            >
+              <ellipse
+                cx={0}
+                cy={0}
+                rx={86}
+                ry={52}
+                fill="rgba(255, 252, 244, 0.72)"
+                stroke="rgba(195, 210, 224, 0.78)"
+                strokeWidth={2.5}
+              />
+              <AlleleBeadSvg kind="dented" cx={-28} cy={0} r={25} glass />
+              <AlleleBeadSvg kind="green" cx={28} cy={0} r={25} glass />
+            </g>
+          ) : null}
+        </svg>
+      )}
+
+      {/* 4 tray labels with verified live counters matching the 110 drawn peas */}
+      {TRAYS.map((t) => {
+        const [w1, w2] = t.label.split(" ");
+        return (
+          <WarmLabel key={t.key} x={t.cx} y={386} width={280} opacity={1} lineHeight={1.08} softBackdrop>
+            <div>{w1}</div>
+            <div>
+              {w2}: <span data-counter={t.key}>{finalCounts[t.key]}</span>
+            </div>
+          </WarmLabel>
+        );
+      })}
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s11_end_card — shared STEMhop end card (3.9 s silent)
+// ============================================================================
+
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s06b,
+  s06c,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};

@@ -1,0 +1,4500 @@
+// ===== math.ts =====
+/**
+ * Deterministic seeded PRNG, 24×24 random-dot stereogram math,
+ * and local binocular detector model (no Math.random anywhere).
+ */
+
+export const GRID_SIZE = 24;
+export const PATCH_MIN = 6;
+export const PATCH_MAX = 17; // 12×12 centered patch: rows [6..17], cols [6..17]
+export const REAL_SHIFT = -2; // Right eye patch shifts 2 cells leftward: cols [4..15]
+
+/** Safety limits: dots change at most twice a second (15 frames at 30 fps) with soft crossing. */
+export const MIN_DOT_CHANGE_FRAMES = 15;
+export const DOT_CROSSFADE_FRAMES = 8;
+export const SILENT_HOLD_DOT_FRAMES = 30; // 1 Hz in silent holds
+
+export function assertDotInterval(intervalFrames: number): void {
+  if (!Number.isFinite(intervalFrames) || intervalFrames < MIN_DOT_CHANGE_FRAMES) {
+    throw new Error(
+      `Flicker safety violation: dot change interval ${intervalFrames} frames < minimum ${MIN_DOT_CHANGE_FRAMES} frames (2 Hz max at 30 fps)`
+    );
+  }
+}
+
+export function getCrossfadedDotTick(
+  localFrame: number,
+  intervalFrames: number,
+  baseTick = 0
+): { currTick: number; prevTick: number; blend: number } {
+  assertDotInterval(intervalFrames);
+  const f = Math.max(0, localFrame);
+  const step = Math.floor(f / intervalFrames);
+  const pos = f % intervalFrames;
+  const raw = step === 0 ? 1 : Math.min(1, pos / DOT_CROSSFADE_FRAMES);
+  // Cubic ease-in-out for soft crossing over 8 frames
+  const blend = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
+  return {
+    currTick: baseTick + step,
+    prevTick: baseTick + Math.max(0, step - 1),
+    blend,
+  };
+}
+
+/** Deterministic RGB blend between dark (#2b2b2f) and light (#cdc6b6) square colors. */
+export function dotHex(level01: number): string {
+  const t = Math.max(0, Math.min(1, level01));
+  const r = Math.round(0x2b + (0xcd - 0x2b) * t);
+  const g = Math.round(0x2b + (0xc6 - 0x2b) * t);
+  const b = Math.round(0x2f + (0xb6 - 0x2f) * t);
+  return `rgb(${r},${g},${b})`;
+}
+
+export type DotGrid = number[][]; // values in {0, 1}
+
+/** Mulberry32 deterministic PRNG returning floats in [0, 1). */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export interface StereogramPair {
+  L: DotGrid;
+  R: DotGrid;
+  R_anti: DotGrid;
+  /** The unshifted copy of R_patch (same dots as L[6..17][6..17]) for animation. */
+  patch: DotGrid;
+  /** Newly exposed 12×2 gap strip filling R[6..17][16..17]. */
+  gapDots: DotGrid;
+  /** Original background dots behind L[6..17][4..5] (occluded by shift). */
+  coveredDots: DotGrid;
+}
+
+export function makeRandomGrid(seed: number, rows = GRID_SIZE, cols = GRID_SIZE): DotGrid {
+  const rng = mulberry32(seed);
+  const grid: DotGrid = [];
+  for (let r = 0; r < rows; r++) {
+    const row: number[] = [];
+    for (let c = 0; c < cols; c++) {
+      row.push(rng() < 0.5 ? 0 : 1);
+    }
+    grid.push(row);
+  }
+  return grid;
+}
+
+export function invertGrid(src: DotGrid): DotGrid {
+  return src.map((row) => row.map((v) => 1 - v));
+}
+
+/**
+ * Generates a real Julesz random-dot stereogram pair with central 12×12 patch
+ * shifted leftward by 2 cells in the right eye, plus fresh gap dots and
+ * anticorrelated (reversed-polarity) right-eye counterpart.
+ */
+export function makeStereogram(seed: number): StereogramPair {
+  const L = makeRandomGrid(seed, GRID_SIZE, GRID_SIZE);
+  const gapRng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
+  const R: DotGrid = L.map((row) => row.slice());
+  const patch: DotGrid = [];
+  const gapDots: DotGrid = [];
+  const coveredDots: DotGrid = [];
+
+  for (let r = PATCH_MIN; r <= PATCH_MAX; r++) {
+    const pRow: number[] = [];
+    const gRow: number[] = [];
+    const cRow: number[] = [L[r][PATCH_MIN + REAL_SHIFT], L[r][PATCH_MIN + REAL_SHIFT + 1]];
+    coveredDots.push(cRow);
+
+    for (let c = PATCH_MIN; c <= PATCH_MAX; c++) {
+      pRow.push(L[r][c]);
+    }
+    patch.push(pRow);
+
+    // Shift patch 2 cells leftward into cols [4..15]
+    for (let c = PATCH_MIN + REAL_SHIFT; c <= PATCH_MAX + REAL_SHIFT; c++) {
+      R[r][c] = L[r][c - REAL_SHIFT];
+    }
+
+    // Fill exposed gap strip cols [16..17] with fresh seeded random dots
+    for (let c = PATCH_MAX + REAL_SHIFT + 1; c <= PATCH_MAX; c++) {
+      const bit = gapRng() < 0.5 ? 0 : 1;
+      R[r][c] = bit;
+      gRow.push(bit);
+    }
+    gapDots.push(gRow);
+  }
+
+  const R_anti = invertGrid(R);
+  return { L, R, R_anti, patch, gapDots, coveredDots };
+}
+
+/**
+ * Energy-model-inspired local cell response for a 3×3 window (or any patch):
+ * Map {0,1} -> {-1,+1}, return mean((dL + dR_shifted)^2) / 4 in [0, 1].
+ * Light+light -> 1.0, dark+dark -> 1.0, light+dark -> 0.0.
+ */
+export function localResponse(
+  L: DotGrid,
+  R: DotGrid,
+  rowStart: number,
+  colStart: number,
+  delta: number,
+  winSize = 3
+): number {
+  let sum = 0;
+  let count = 0;
+  for (let dr = 0; dr < winSize; dr++) {
+    const r = rowStart + dr;
+    if (r < 0 || r >= L.length || r >= R.length) continue;
+    for (let dc = 0; dc < winSize; dc++) {
+      const cl = colStart + dc;
+      const cr = cl + delta;
+      if (cl < 0 || cl >= L[r].length || cr < 0 || cr >= R[r].length) continue;
+      const dL = L[r][cl] === 1 ? 1 : -1;
+      const dR = R[r][cr] === 1 ? 1 : -1;
+      const s = dL + dR;
+      sum += (s * s) / 4;
+      count++;
+    }
+  }
+  return count > 0 ? sum / count : 0.5;
+}
+
+/** Simple 1-D patch-level detector response from two equal-sized 3×3 patches. */
+export function patchPairResponse(left3x3: DotGrid, right3x3: DotGrid): number {
+  let sum = 0;
+  let n = 0;
+  for (let r = 0; r < left3x3.length; r++) {
+    for (let c = 0; c < left3x3[r].length; c++) {
+      const dL = left3x3[r][c] === 1 ? 1 : -1;
+      const dR = right3x3[r][c] === 1 ? 1 : -1;
+      sum += ((dL + dR) * (dL + dR)) / 4;
+      n++;
+    }
+  }
+  return n > 0 ? sum / n : 0.5;
+}
+
+/** Extract a 3×3 patch from a grid with safe wrapping. */
+export function extractPatch(grid: DotGrid, r0: number, c0: number, size = 3): DotGrid {
+  const out: DotGrid = [];
+  for (let dr = 0; dr < size; dr++) {
+    const row: number[] = [];
+    const r = Math.max(0, Math.min(grid.length - 1, r0 + dr));
+    for (let dc = 0; dc < size; dc++) {
+      const c = Math.max(0, Math.min(grid[0].length - 1, c0 + dc));
+      row.push(grid[r][c]);
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+/**
+ * Hero stereogram cached deterministically and verified at module load.
+ * Throws immediately if any stereogram or detector invariant fails.
+ */
+export const HERO_PAIR = makeStereogram(20261221);
+
+/**
+ * Dynamic flickering stereogram frames generated deterministically from frame seed.
+ */
+export function getDynamicPair(tick: number): StereogramPair {
+  return makeStereogram(100003 + Math.imul(tick + 1, 7919));
+}
+
+/** Clean cut interval: update exactly one third of dots every 15 frames (no cross-fade). */
+export const PARTIAL_CUT_INTERVAL = 15;
+
+/**
+ * Generates a 2D dot grid that evolves from `baseSeed` by flipping EXACTLY one third
+ * of its squares on every `intervalFrames`-frame step. Instant clean cuts, no gray blend.
+ */
+export function makePartialCutGrid(
+  baseSeed: number,
+  step: number,
+  rows: number,
+  cols: number
+): DotGrid {
+  const sMax = Math.max(0, Math.floor(step));
+  const grid = makeRandomGrid(baseSeed, rows, cols);
+  const total = rows * cols;
+  const third = Math.round(total / 3);
+  for (let s = 1; s <= sMax; s++) {
+    const rng = mulberry32((baseSeed ^ Math.imul(s, 0x9e3779b1)) >>> 0);
+    const indices = new Uint16Array(total);
+    for (let i = 0; i < total; i++) indices[i] = i;
+    for (let i = 0; i < third; i++) {
+      const j = i + Math.floor(rng() * (total - i));
+      const idx = indices[j];
+      indices[j] = indices[i];
+      const r = Math.floor(idx / cols);
+      const c = idx % cols;
+      grid[r][c] = 1 - grid[r][c];
+    }
+  }
+  return grid;
+}
+
+/**
+ * Builds a real stereogram pair from a base pair by flipping EXACTLY one third of L's
+ * dots (and one third of gapDots) at every step, preserving the exact 2-cell disparity
+ * invariant between L and R on every single frame.
+ */
+export function makePartialCutPair(baseSeed: number, step: number): StereogramPair {
+  const L = makePartialCutGrid(baseSeed, step, GRID_SIZE, GRID_SIZE);
+  const gapDots = makePartialCutGrid((baseSeed ^ 0x9e3779b9) >>> 0, step, 12, 2);
+  const R: DotGrid = L.map((row) => row.slice());
+  const patch: DotGrid = [];
+  const coveredDots: DotGrid = [];
+
+  for (let r = PATCH_MIN; r <= PATCH_MAX; r++) {
+    const pRow: number[] = [];
+    coveredDots.push([L[r][PATCH_MIN + REAL_SHIFT], L[r][PATCH_MIN + REAL_SHIFT + 1]]);
+    for (let c = PATCH_MIN; c <= PATCH_MAX; c++) pRow.push(L[r][c]);
+    patch.push(pRow);
+
+    for (let c = PATCH_MIN + REAL_SHIFT; c <= PATCH_MAX + REAL_SHIFT; c++) {
+      R[r][c] = L[r][c - REAL_SHIFT];
+    }
+    for (let g = 0; g < 2; g++) {
+      R[r][PATCH_MAX + REAL_SHIFT + 1 + g] = gapDots[r - PATCH_MIN][g];
+    }
+  }
+
+  return { L, R, R_anti: invertGrid(R), patch, gapDots, coveredDots };
+}
+
+/** Deterministic reveal order for the 24 (12×2) newly exposed gap squares in s02. */
+export const GAP_FILL_ORDER: number[] = (() => {
+  const out = Array.from({ length: 24 }, (_, i) => i);
+  const rng = mulberry32(20261222);
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = out[i];
+    out[i] = out[j];
+    out[j] = tmp;
+  }
+  return out;
+})();
+
+/**
+ * Curated 9-square 1D contrast strips for s06 (+1 = light, -1 = dark).
+ * Left strip:  + - - + + + - + -
+ * Left window on squares 4 to 6 (0-based indices 3..5): + + + (signal = 3).
+ * Right strip = left strip shifted 2 squares left: R[k] = L[k+2] for k=0..6, last two free:
+ *              - + + + - + - - +
+ */
+export const S06_LEFT_STRIP: readonly number[] = [1, -1, -1, 1, 1, 1, -1, 1, -1];
+export const S06_RIGHT_STRIP: readonly number[] = [-1, 1, 1, 1, -1, 1, -1, -1, 1];
+export const S06_LEFT_WIN = 3; // 0-based start: squares 4..6
+export const S06_RIGHT_WIN_START = 3; // initial 0-based start: squares 4..6
+export const S06_WIN_LEN = 3;
+
+export function eyeWindowSignal(
+  strip: readonly number[],
+  winStart: number,
+  winLen = S06_WIN_LEN
+): { lightCount: number; darkCount: number; signal: number; values: number[] } {
+  let lightCount = 0;
+  let darkCount = 0;
+  const values: number[] = [];
+  for (let i = 0; i < winLen; i++) {
+    const v = strip[winStart + i];
+    if (v !== 1 && v !== -1) {
+      throw new Error(`Invalid strip sign ${v} at index ${winStart + i}`);
+    }
+    values.push(v);
+    if (v === 1) lightCount++;
+    else darkCount++;
+  }
+  return { lightCount, darkCount, signal: lightCount - darkCount, values };
+}
+
+export function computeStripDetector(
+  rightWinStart: number,
+  inverted = false
+): {
+  leftValues: number[];
+  rightValues: number[];
+  leftSignal: number;
+  rightSignal: number;
+  sum: number;
+  squared: number;
+  maxSquared: number;
+} {
+  const sgn = inverted ? -1 : 1;
+  const leftStrip = S06_LEFT_STRIP.map((v) => v * sgn);
+  const rightStrip = S06_RIGHT_STRIP.map((v) => v * sgn);
+  const rw = Math.max(0, Math.min(rightStrip.length - S06_WIN_LEN, Math.round(rightWinStart)));
+  const l = eyeWindowSignal(leftStrip, S06_LEFT_WIN, S06_WIN_LEN);
+  const r = eyeWindowSignal(rightStrip, rw, S06_WIN_LEN);
+  const sum = l.signal + r.signal;
+  const squared = sum * sum;
+  const maxSquared = (S06_WIN_LEN * 2) * (S06_WIN_LEN * 2);
+  return {
+    leftValues: l.values,
+    rightValues: r.values,
+    leftSignal: l.signal,
+    rightSignal: r.signal,
+    sum,
+    squared,
+    maxSquared,
+  };
+}
+
+/** Curated 3×3 patch for s06 close-up (balanced light & dark, unmistakable match/mismatch). */
+export const HERO_3X3: DotGrid = [
+  [1, 0, 1],
+  [0, 1, 1],
+  [1, 1, 0],
+];
+
+/** Neighboring 3×3 strip so sliding left/right stays well-defined and deterministic. */
+export const HERO_STRIP_ROWS: DotGrid = [
+  [0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1],
+  [1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0],
+  [0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 0],
+];
+
+/**
+ * Smooth lamp tuning value for a preferred offset `pref` ∈ [-3..+3] when
+ * stimulus offset is `stimOffset` (continuous float).
+ * Computed from real correlation curves so peaks become dips cleanly on reversed dots,
+ * scaled to `0.52` modulation amplitude on reversed dots (Cumming & Parker, 1997).
+ */
+export function lampTuningResponse(
+  pref: number,
+  stimOffset: number,
+  reversed: boolean,
+  antiScale = 0.52
+): number {
+  const diff = stimOffset - pref;
+  // Gabor-like calm tuning profile in [-1, 1] centered around 0
+  const env = Math.exp(-(diff * diff) / 2.2);
+  const mod = Math.cos(diff * 1.15) * env;
+  const baseline = 0.34;
+  const amp = reversed ? -0.58 * antiScale : 0.62;
+  const val = baseline + mod * amp;
+  return Math.max(0.03, Math.min(1, val));
+}
+
+// ---------------------------------------------------------------------------
+// Load-time invariant assertions (throw if wrong)
+// ---------------------------------------------------------------------------
+(function assertInvariants() {
+  for (let r = PATCH_MIN; r <= PATCH_MAX; r++) {
+    for (let c = PATCH_MIN + REAL_SHIFT; c <= PATCH_MAX + REAL_SHIFT; c++) {
+      if (HERO_PAIR.R[r][c] !== HERO_PAIR.L[r][c - REAL_SHIFT]) {
+        throw new Error(`Stereogram shift invariant failed at r=${r}, c=${c}`);
+      }
+    }
+  }
+  for (let r = 0; r < GRID_SIZE; r++) {
+    for (let c = 0; c < GRID_SIZE; c++) {
+      if (HERO_PAIR.R_anti[r][c] !== 1 - HERO_PAIR.R[r][c]) {
+        throw new Error(`Anticorrelation invariant failed at r=${r}, c=${c}`);
+      }
+    }
+  }
+  const matchResp = patchPairResponse([[1]], [[1]]);
+  const matchDarkResp = patchPairResponse([[0]], [[0]]);
+  const oppResp = patchPairResponse([[1]], [[0]]);
+  if (matchResp !== 1.0 || matchDarkResp !== 1.0 || oppResp !== 0.0) {
+    throw new Error(
+      `Detector math invariant failed: (+,+)=${matchResp}, (-,-)=${matchDarkResp}, (+,-)=${oppResp}`
+    );
+  }
+  if (S06_LEFT_STRIP.length !== 9 || S06_RIGHT_STRIP.length !== 9) {
+    throw new Error(
+      `s06 strip length invariant failed: L=${S06_LEFT_STRIP.length}, R=${S06_RIGHT_STRIP.length}`
+    );
+  }
+  for (let k = 0; k < 7; k++) {
+    if (S06_RIGHT_STRIP[k] !== S06_LEFT_STRIP[k + 2]) {
+      throw new Error(
+        `s06 strip shift invariant failed at k=${k}: R[${k}]=${S06_RIGHT_STRIP[k]} !== L[${k + 2}]=${S06_LEFT_STRIP[k + 2]}`
+      );
+    }
+  }
+  const dPos1 = computeStripDetector(3, false); // squares 4..6: + - + => 3 + 1 = 4, 16
+  const dPos2 = computeStripDetector(2, false); // squares 3..5: + + - => 3 + 1 = 4, 16
+  const dPos3 = computeStripDetector(1, false); // squares 2..4: + + + => 3 + 3 = 6, 36
+  const dInv = computeStripDetector(1, true); // inverted: -3 - 3 = -6, 36
+  if (
+    dPos1.leftSignal !== 3 || dPos1.rightSignal !== 1 || dPos1.sum !== 4 || dPos1.squared !== 16 ||
+    dPos2.leftSignal !== 3 || dPos2.rightSignal !== 1 || dPos2.sum !== 4 || dPos2.squared !== 16 ||
+    dPos3.leftSignal !== 3 || dPos3.rightSignal !== 3 || dPos3.sum !== 6 || dPos3.squared !== 36 ||
+    dInv.leftSignal !== -3 || dInv.rightSignal !== -3 || dInv.sum !== -6 || dInv.squared !== 36
+  ) {
+    throw new Error(
+      `s06 strip detector invariant failed: p1=${dPos1.squared}, p2=${dPos2.squared}, p3=${dPos3.squared}, inv=${dInv.squared}`
+    );
+  }
+  if (GAP_FILL_ORDER.length !== 24 || new Set(GAP_FILL_ORDER).size !== 24) {
+    throw new Error(`GAP_FILL_ORDER invariant failed: expected 24 unique indices`);
+  }
+})();
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== visuals.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, lerp } from "../../engine/src";
+import {
+  dotHex,
+  GAP_FILL_ORDER,
+  GRID_SIZE,
+  PATCH_MAX,
+  PATCH_MIN,
+  REAL_SHIFT,
+  type DotGrid,
+  type StereogramPair,
+} from "./math";
+
+// ---------------------------------------------------------------------------
+// Fixed film palette (one color, one meaning)
+// ---------------------------------------------------------------------------
+export const PAL = {
+  ground: "#16171a",
+  chalk: "#f0ece1",
+  charcoal: "#262528",
+  dotLight: "#cdc6b6",
+  dotDark: "#2b2b2f",
+  dotBorder: "#5b5c61",
+  teal: "#4fb0b8",
+  tealBright: "#bce9ec",
+  tealSoft: "rgba(79, 176, 184, 0.24)",
+  ochre: "#e3b25a",
+  ochreBright: "#f8e2b2",
+  coral: "#d46a52",
+  coralBright: "#f2b29f",
+  brassLight: "#cbb07d",
+  brassDark: "#5e4c2e",
+  brassRim: "#9a7e4f",
+  text: "#f0ece1",
+  textQuiet: "#c7c3b8",
+} as const;
+
+export const FONT_SANS =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+
+// ---------------------------------------------------------------------------
+// Stage background (full-bleed painted plate with optional lighting shift)
+// ---------------------------------------------------------------------------
+export const StageBg: React.FC<{
+  src: string;
+  opacity?: number;
+  tint?: string;
+  scale?: number;
+  tx?: number;
+  ty?: number;
+  style?: React.CSSProperties;
+}> = ({ src, opacity = 1, tint, scale = 1, tx = 0, ty = 0, style }) => (
+  <div
+    style={{
+      position: "absolute",
+      inset: 0,
+      overflow: "hidden",
+      opacity,
+      pointerEvents: "none",
+      ...style,
+    }}
+  >
+    <Img
+      src={src}
+      style={{
+        width: "100%",
+        height: "100%",
+        objectFit: "cover",
+        transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
+        transformOrigin: "center center",
+      }}
+    />
+    {tint ? (
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: tint,
+          pointerEvents: "none",
+        }}
+      />
+    ) : null}
+  </div>
+);
+
+// ---------------------------------------------------------------------------
+// Screen-space label (no boxes/cards, >= 46 px; 38 px for source citations)
+// ---------------------------------------------------------------------------
+export const Label: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  size?: number;
+  color?: string;
+  opacity?: number;
+  weight?: number;
+  align?: "left" | "center" | "right";
+  maxWidth?: number;
+  fixedNumber?: string;
+  fontStyle?: "normal" | "italic";
+  letterSpacing?: string;
+}> = ({
+  text,
+  x,
+  y,
+  size = 46,
+  color = PAL.text,
+  opacity = 1,
+  weight = 500,
+  align = "left",
+  maxWidth,
+  fixedNumber,
+  fontStyle = "normal",
+  letterSpacing = "-0.01em",
+}) => {
+  if (opacity <= 0.004) return null;
+  const transform =
+    align === "center"
+      ? "translateX(-50%)"
+      : align === "right"
+        ? "translateX(-100%)"
+        : "none";
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumber}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform,
+        fontFamily: FONT_SANS,
+        fontSize: size,
+        fontWeight: weight,
+        fontStyle,
+        lineHeight: 1.15,
+        letterSpacing,
+        color,
+        opacity,
+        maxWidth,
+        textAlign: align,
+        whiteSpace: maxWidth ? "normal" : "nowrap",
+        textShadow: "0 2px 10px rgba(0,0,0,0.68)",
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Code-drawn round brass viewing glass (replaces eye_left/eye_right per DIRECTOR)
+// ---------------------------------------------------------------------------
+export const ViewingGlass: React.FC<{
+  cx: number;
+  cy: number;
+  diameter?: number;
+  opacity?: number;
+  accent?: string;
+  ringPulse?: number;
+  idSuffix: string;
+}> = ({ cx, cy, diameter = 104, opacity = 1, accent, ringPulse = 0, idSuffix }) => {
+  if (opacity <= 0.004) return null;
+  const r = diameter / 2;
+  const pad = 18;
+  const box = diameter + pad * 2;
+  const mid = box / 2;
+  const innerR = r * 0.78;
+  return (
+    <svg
+      width={box}
+      height={box}
+      viewBox={`0 0 ${box} ${box}`}
+      style={{
+        position: "absolute",
+        left: cx - mid,
+        top: cy - mid,
+        opacity,
+        overflow: "visible",
+        pointerEvents: "none",
+      }}
+    >
+      <defs>
+        <linearGradient id={`brass-${idSuffix}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#d8c08f" />
+          <stop offset="42%" stopColor="#9d814f" />
+          <stop offset="78%" stopColor="#65502e" />
+          <stop offset="100%" stopColor="#b99c67" />
+        </linearGradient>
+        <radialGradient id={`glass-${idSuffix}`} cx="38%" cy="34%" r="68%">
+          <stop offset="0%" stopColor="rgba(244,240,230,0.92)" />
+          <stop offset="56%" stopColor="rgba(205,212,216,0.58)" />
+          <stop offset="100%" stopColor="rgba(128,136,142,0.44)" />
+        </radialGradient>
+      </defs>
+      {ringPulse > 0.01 && (
+        <circle
+          cx={mid}
+          cy={mid}
+          r={r + 5 + ringPulse * 12}
+          fill="none"
+          stroke={accent ?? PAL.chalk}
+          strokeWidth={2.5}
+          strokeOpacity={(1 - ringPulse) * 0.72}
+        />
+      )}
+      <circle cx={mid} cy={mid} r={r + 2} fill="rgba(0,0,0,0.38)" />
+      <circle
+        cx={mid}
+        cy={mid}
+        r={r}
+        fill={`url(#brass-${idSuffix})`}
+        stroke="#463720"
+        strokeWidth={2}
+      />
+      <circle cx={mid} cy={mid} r={innerR + 4} fill="#3f311c" />
+      <circle
+        cx={mid}
+        cy={mid}
+        r={innerR}
+        fill={`url(#glass-${idSuffix})`}
+        stroke={accent ?? "rgba(240,236,225,0.42)"}
+        strokeWidth={accent ? 2.5 : 1}
+      />
+      {/* Subtle curved lens reflection */}
+      <path
+        d={`M ${mid - innerR * 0.56} ${mid - innerR * 0.16} A ${innerR * 0.62} ${innerR * 0.62} 0 0 1 ${mid - innerR * 0.08} ${mid - innerR * 0.62}`}
+        fill="none"
+        stroke="rgba(255,252,244,0.68)"
+        strokeWidth={4}
+        strokeLinecap="round"
+      />
+      <circle
+        cx={mid + innerR * 0.32}
+        cy={mid + innerR * 0.34}
+        r={innerR * 0.1}
+        fill="rgba(255,252,244,0.22)"
+      />
+    </svg>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Crisp SVG vector glyph for ?, +, − (zero unapproved text nodes!)
+// ---------------------------------------------------------------------------
+export const QuestionMarkSvg: React.FC<{
+  cx: number;
+  cy: number;
+  size?: number;
+  color?: string;
+  opacity?: number;
+  strokeWidth?: number;
+}> = ({ cx, cy, size = 56, color = PAL.ochreBright, opacity = 1, strokeWidth = 5 }) => {
+  if (opacity <= 0.004) return null;
+  const s = size;
+  return (
+    <svg
+      width={s}
+      height={s * 1.25}
+      viewBox="0 0 60 75"
+      style={{
+        position: "absolute",
+        left: cx - s / 2,
+        top: cy - s * 0.625,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <path
+        d="M 16 23 C 16 11, 44 10, 44 24 C 44 33, 30 35, 30 47"
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      <circle cx={30} cy={62} r={strokeWidth * 0.72} fill={color} />
+    </svg>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Random-dot stereogram square (real 24×24 grid, shift, polarity flip, lift)
+// ---------------------------------------------------------------------------
+export interface DotSquareProps {
+  /** Center X, Y in stage px */
+  cx: number;
+  cy: number;
+  /** Square width & height in px (e.g. 480 side-by-side, 672 merged) */
+  size: number;
+  pair: StereogramPair;
+  /** Optional previous pair for soft 8-frame crossfade */
+  prevPair?: StereogramPair;
+  /** 0..1 blend from prevPair -> pair */
+  dotBlend?: number;
+  side: "left" | "right" | "merged";
+  opacity?: number;
+  /** 0 = unshifted (exact copy of L), 1 = shifted 2 cells leftward (real R) */
+  shiftProgress?: number;
+  /** 0..1 reveal/fade of the newly filled gap dots (defaults to 1 = visible as exposed) */
+  gapFill?: number;
+  /** Optional discrete count [0..24] of gap squares revealed square-by-square (no fade to gray) */
+  gapFillSquares?: number;
+  /** 0..1 wave flipping right-eye dots from matched -> anticorrelated */
+  antiProgress?: number;
+  /** 0..1 single borrowed teal outline around the central 12×12 patch (ONLY s02!) */
+  outlineOpacity?: number;
+  /** 0..1 brief highlight over the newly exposed 2×12 gap strip */
+  gapHighlight?: number;
+  /** 0..1 hover-lift percept for merged square (s05b, s05c, s10) */
+  lift?: number;
+  /** Extra horizontal parallax offset applied to floating patch relative to base */
+  patchParallaxX?: number;
+  /** Subtle frame border color */
+  borderColor?: string;
+  /** Optional 3×3 local detector window highlight in grid coordinates */
+  windowHighlight?: { r: number; c: number; color: string; opacity: number };
+  /** Show subtle outer rim around the square */
+  showFrame?: boolean;
+  /** Brief sheen sweep (0..1 across x, or <0 for none) */
+  sheen?: number;
+}
+
+export const DotSquare: React.FC<DotSquareProps> = ({
+  cx,
+  cy,
+  size,
+  pair,
+  prevPair,
+  dotBlend = 1,
+  side,
+  opacity = 1,
+  shiftProgress = 1,
+  gapFill = 1,
+  gapFillSquares,
+  antiProgress = 0,
+  outlineOpacity = 0,
+  gapHighlight = 0,
+  lift = 0,
+  patchParallaxX = 0,
+  borderColor = PAL.dotBorder,
+  windowHighlight,
+  showFrame = true,
+  sheen = -1,
+}) => {
+  if (opacity <= 0.004) return null;
+  const cell = size / GRID_SIZE;
+  const patchCount = PATCH_MAX - PATCH_MIN + 1;
+  const patchW = patchCount * cell;
+  const basePatchX = PATCH_MIN * cell;
+  const basePatchY = PATCH_MIN * cell;
+  const shiftDx = REAL_SHIFT * cell * clamp(shiftProgress);
+  const blend = clamp(dotBlend);
+
+  const dotColor = (bit: number, anti: boolean, prevBit?: number) => {
+    const curr = anti ? 1 - bit : bit;
+    if (prevBit === undefined || blend >= 0.999) {
+      return curr === 1 ? PAL.dotLight : PAL.dotDark;
+    }
+    const prev = anti ? 1 - prevBit : prevBit;
+    if (prev === curr) {
+      return curr === 1 ? PAL.dotLight : PAL.dotDark;
+    }
+    return dotHex(lerp(prev, curr, blend));
+  };
+
+  // For right-eye anticorrelated flip wave (left-to-right across columns)
+  const isAnti = (c: number) => {
+    if (antiProgress <= 0) return false;
+    if (antiProgress >= 1) return true;
+    return c / (GRID_SIZE - 1) <= antiProgress;
+  };
+
+  const renderGridRects = (
+    grid: DotGrid,
+    prevGrid: DotGrid | undefined,
+    skipPatch: boolean,
+    allowAnti: boolean
+  ) => {
+    const rects: React.ReactNode[] = [];
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        if (
+          skipPatch &&
+          r >= PATCH_MIN &&
+          r <= PATCH_MAX &&
+          c >= PATCH_MIN &&
+          c <= PATCH_MAX
+        ) {
+          continue;
+        }
+        rects.push(
+          <rect
+            key={`${r}-${c}`}
+            x={c * cell}
+            y={r * cell}
+            width={cell + 1.0}
+            height={cell + 1.0}
+            fill={dotColor(grid[r][c], allowAnti && isAnti(c), prevGrid?.[r][c])}
+          />
+        );
+      }
+    }
+    return rects;
+  };
+
+  // Gap dots visible only as the right-eye patch glides leftward (and gated by gapFill)
+  const gapStripRects = () => {
+    if (side !== "right" || shiftProgress <= 0.02) return null;
+    const exposedCols = Math.min(2, Math.max(0, Math.abs(REAL_SHIFT) * shiftProgress));
+    const rects: React.ReactNode[] = [];
+    for (let r = PATCH_MIN; r <= PATCH_MAX; r++) {
+      for (let g = 0; g < 2; g++) {
+        const col = PATCH_MAX + REAL_SHIFT + 1 + g;
+        const revCol = 2 - g; // reveals rightmost gap col first as patch moves left
+        if (exposedCols < revCol - 0.85) continue;
+        // Empty dark ground while sliding before gapFill turns on
+        const baseColor = PAL.ground;
+        const targetColor = dotColor(
+          pair.gapDots[r - PATCH_MIN][g],
+          isAnti(col),
+          prevPair?.gapDots[r - PATCH_MIN][g]
+        );
+        if (gapFillSquares !== undefined) {
+          const idx = (r - PATCH_MIN) * 2 + g;
+          const rank = GAP_FILL_ORDER.indexOf(idx);
+          const filled = rank >= 0 && rank < gapFillSquares;
+          rects.push(
+            <rect
+              key={`gap-${r}-${g}`}
+              x={col * cell}
+              y={r * cell}
+              width={cell + 1.0}
+              height={cell + 1.0}
+              fill={filled ? targetColor : baseColor}
+            />
+          );
+        } else if (gapFill <= 0.01) {
+          rects.push(
+            <rect
+              key={`gap-${r}-${g}`}
+              x={col * cell}
+              y={r * cell}
+              width={cell + 1.0}
+              height={cell + 1.0}
+              fill={baseColor}
+            />
+          );
+        } else {
+          rects.push(
+            <g key={`gap-${r}-${g}`}>
+              <rect
+                x={col * cell}
+                y={r * cell}
+                width={cell + 1.0}
+                height={cell + 1.0}
+                fill={baseColor}
+              />
+              <rect
+                x={col * cell}
+                y={r * cell}
+                width={cell + 1.0}
+                height={cell + 1.0}
+                fill={targetColor}
+                opacity={clamp(gapFill)}
+              />
+            </g>
+          );
+        }
+      }
+    }
+    return rects;
+  };
+
+  // Moving / floating patch rects
+  const patchRects = (allowAnti: boolean) => {
+    const rects: React.ReactNode[] = [];
+    for (let r = 0; r < patchCount; r++) {
+      for (let c = 0; c < patchCount; c++) {
+        const worldCol = PATCH_MIN + c;
+        rects.push(
+          <rect
+            key={`p-${r}-${c}`}
+            x={c * cell}
+            y={r * cell}
+            width={cell + 1.0}
+            height={cell + 1.0}
+            fill={dotColor(
+              pair.patch[r][c],
+              allowAnti && isAnti(worldCol),
+              prevPair?.patch[r][c]
+            )}
+          />
+        );
+      }
+    }
+    return rects;
+  };
+
+  // Director Note 3: larger by 6 percent, soft shadow directly below it
+  const liftScale = lerp(1, 1.06, lift);
+  const liftDy = lerp(0, -18, lift);
+  const shadowDx = 0;
+  const shadowDy = lerp(0, 32, lift);
+  const shadowBlur = lerp(0, 20, lift);
+  const centerPx = size / 2;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - size / 2,
+        top: cy - size / 2,
+        width: size,
+        height: size,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        style={{ overflow: "visible" }}
+      >
+        <defs>
+          <clipPath id={`sq-clip-${side}-${size}`}>
+            <rect x={0} y={0} width={size} height={size} />
+          </clipPath>
+          <linearGradient id={`sheen-${side}-${size}`} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="rgba(240,236,225,0)" />
+            <stop offset="50%" stopColor="rgba(240,236,225,0.22)" />
+            <stop offset="100%" stopColor="rgba(240,236,225,0)" />
+          </linearGradient>
+          <filter id={`lift-shadow-${side}-${size}`} x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation={shadowBlur} />
+          </filter>
+        </defs>
+
+        {/* Base flat dot field */}
+        <g clipPath={`url(#sq-clip-${side}-${size})`}>
+          {side === "left" && renderGridRects(pair.L, prevPair?.L, false, false)}
+          {side === "right" && (
+            <>
+              {renderGridRects(pair.L, prevPair?.L, true, true)}
+              {gapStripRects()}
+              <g transform={`translate(${basePatchX + shiftDx}, ${basePatchY})`}>
+                {patchRects(true)}
+              </g>
+              {gapHighlight > 0.01 && (
+                <rect
+                  x={(PATCH_MAX + REAL_SHIFT + 1) * cell}
+                  y={basePatchY}
+                  width={2 * cell}
+                  height={patchW}
+                  fill={`rgba(79, 176, 184, ${0.28 * gapHighlight})`}
+                  stroke={PAL.teal}
+                  strokeWidth={2.5}
+                  strokeOpacity={gapHighlight}
+                />
+              )}
+            </>
+          )}
+          {side === "merged" && renderGridRects(pair.L, prevPair?.L, false, false)}
+
+          {/* Subtle sheen sweep when demonstrating flat noise */}
+          {sheen >= 0 && sheen <= 1 && (
+            <rect
+              x={lerp(-size * 0.35, size * 1.15, sheen)}
+              y={0}
+              width={size * 0.3}
+              height={size}
+              fill={`url(#sheen-${side}-${size})`}
+            />
+          )}
+        </g>
+
+        {/* Outer square frame */}
+        {showFrame && (
+          <rect
+            x={-1}
+            y={-1}
+            width={size + 2}
+            height={size + 2}
+            fill="none"
+            stroke={borderColor}
+            strokeWidth={2.5}
+          />
+        )}
+
+        {/* Brief borrowed teal outline around the central 12×12 patch (ONLY s02) */}
+        {outlineOpacity > 0.01 && side !== "merged" && (
+          <rect
+            x={basePatchX + (side === "right" ? shiftDx : 0)}
+            y={basePatchY}
+            width={patchW}
+            height={patchW}
+            fill="none"
+            stroke={PAL.teal}
+            strokeWidth={3.5}
+            strokeOpacity={outlineOpacity}
+          />
+        )}
+
+        {/* Floating / lifted central 12×12 square patch (s05, s05b, s05c, s10) */}
+        {side === "merged" && lift > 0.005 && (
+          <g>
+            {/* Soft cast shadow directly below the lifted square */}
+            <rect
+              x={basePatchX + shadowDx + patchParallaxX * 0.4}
+              y={basePatchY + shadowDy}
+              width={patchW}
+              height={patchW}
+              fill="rgba(8, 9, 12, 0.78)"
+              opacity={clamp(lift * 1.15)}
+              filter={`url(#lift-shadow-${side}-${size})`}
+              transform={`translate(${centerPx}, ${centerPx}) scale(${lerp(1, 1.03, lift)}) translate(${-centerPx}, ${-centerPx})`}
+            />
+            {/* Crisp edge recess shadow immediately beneath lower edge */}
+            <rect
+              x={basePatchX + patchParallaxX}
+              y={basePatchY + liftDy + lerp(0, 10, lift)}
+              width={patchW}
+              height={patchW}
+              fill="rgba(6, 7, 10, 0.58)"
+              opacity={clamp(lift)}
+              transform={`translate(${centerPx}, ${centerPx}) scale(${liftScale}) translate(${-centerPx}, ${-centerPx})`}
+            />
+            {/* Elevated patch itself */}
+            <g
+              transform={`translate(${centerPx + patchParallaxX}, ${centerPx + liftDy}) scale(${liftScale}) translate(${-centerPx}, ${-centerPx})`}
+            >
+              <g transform={`translate(${basePatchX}, ${basePatchY})`}>
+                {patchRects(false)}
+                <rect
+                  x={0}
+                  y={0}
+                  width={patchW}
+                  height={patchW}
+                  fill="none"
+                  stroke={PAL.teal}
+                  strokeWidth={lerp(0, 3, lift)}
+                  strokeOpacity={0.85 * clamp(lift)}
+                />
+                {/* Crisp top highlight bevel kissing the floating edge */}
+                <path
+                  d={`M 0 ${patchW} L 0 0 L ${patchW} 0`}
+                  fill="none"
+                  stroke={PAL.tealBright}
+                  strokeWidth={1.6}
+                  strokeOpacity={0.55 * clamp(lift)}
+                />
+              </g>
+            </g>
+          </g>
+        )}
+
+        {/* Optional 3×3 sliding local window indicator */}
+        {windowHighlight && windowHighlight.opacity > 0.01 && (
+          <rect
+            x={windowHighlight.c * cell}
+            y={windowHighlight.r * cell}
+            width={3 * cell}
+            height={3 * cell}
+            fill="none"
+            stroke={windowHighlight.color}
+            strokeWidth={3.5}
+            strokeOpacity={windowHighlight.opacity}
+          />
+        )}
+      </svg>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Magnified 3×3 chalk-on-slate dot window (s06) with SVG + / − polarity marks
+// ---------------------------------------------------------------------------
+export const PatchWindow3x3: React.FC<{
+  cx: number;
+  cy: number;
+  size: number;
+  grid: DotGrid;
+  borderColor: string;
+  showSigns?: number;
+  opacity?: number;
+}> = ({ cx, cy, size, grid, borderColor, showSigns = 0, opacity = 1 }) => {
+  if (opacity <= 0.004) return null;
+  const cell = size / 3;
+  const s = cell * 0.2;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - size / 2,
+        top: cy - size / 2,
+        width: size,
+        height: size,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        {grid.map((row, r) =>
+          row.map((bit, c) => {
+            const x = c * cell;
+            const y = r * cell;
+            const mx = x + cell / 2;
+            const my = y + cell / 2;
+            return (
+              <g key={`${r}-${c}`}>
+                <rect
+                  x={x}
+                  y={y}
+                  width={cell + 1.0}
+                  height={cell + 1.0}
+                  fill={bit === 1 ? PAL.dotLight : PAL.dotDark}
+                />
+                {showSigns > 0.02 && (
+                  <g opacity={showSigns}>
+                    <line
+                      x1={mx - s}
+                      y1={my}
+                      x2={mx + s}
+                      y2={my}
+                      stroke={bit === 1 ? PAL.dotDark : PAL.dotLight}
+                      strokeWidth={Math.max(3, cell * 0.08)}
+                      strokeLinecap="round"
+                    />
+                    {bit === 1 && (
+                      <line
+                        x1={mx}
+                        y1={my - s}
+                        x2={mx}
+                        y2={my + s}
+                        stroke={PAL.dotDark}
+                        strokeWidth={Math.max(3, cell * 0.08)}
+                        strokeLinecap="round"
+                      />
+                    )}
+                  </g>
+                )}
+              </g>
+            );
+          })
+        )}
+        <rect
+          x={-2}
+          y={-2}
+          width={size + 4}
+          height={size + 4}
+          fill="none"
+          stroke={borderColor}
+          strokeWidth={4}
+        />
+      </svg>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// V1 Glass Globe Lamp (lamp_unlit.png + clipped smoky/teal/coral inner glow)
+// Globe measured from PNG (256×378): cx=127.5, cy=113, r=104
+// ---------------------------------------------------------------------------
+export const V1Lamp: React.FC<{
+  src: string;
+  cx: number;
+  cy: number;
+  height: number;
+  level: number; // 0 = dim smoky glass, 1 = bright flare
+  tone: "matched" | "reversed";
+  opacity?: number;
+  counted?: string;
+  ringColor?: string;
+  ringOpacity?: number;
+}> = ({
+  src,
+  cx,
+  cy,
+  height,
+  level,
+  tone,
+  opacity = 1,
+  counted,
+  ringColor,
+  ringOpacity = 0,
+}) => {
+  const aspect = 256 / 378;
+  const w = height * aspect;
+  const globeCx = (127.5 / 256) * w;
+  const globeCy = (113 / 378) * height;
+  const globeR = (103 / 256) * w;
+  const lv = clamp(level);
+
+  const glowBg =
+    tone === "matched"
+      ? `radial-gradient(circle at 46% 42%, rgba(242,251,252,${0.98 * lv}) 0%, rgba(124,218,224,${0.94 * lv}) 34%, rgba(56,158,166,${0.9 * lv}) 70%, rgba(22,68,74,${0.86 * lv}) 100%)`
+      : `radial-gradient(circle at 46% 42%, rgba(255,232,220,${0.96 * lv}) 0%, rgba(235,142,116,${0.92 * lv}) 36%, rgba(196,86,62,${0.88 * lv}) 72%, rgba(74,28,20,${0.86 * lv}) 100%)`;
+
+  return (
+    <div
+      data-counted={counted}
+      style={{
+        position: "absolute",
+        left: cx - w / 2,
+        top: cy - height / 2,
+        width: w,
+        height,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {ringOpacity > 0.01 && ringColor && (
+        <div
+          style={{
+            position: "absolute",
+            left: globeCx - globeR - 8,
+            top: globeCy - globeR - 8,
+            width: (globeR + 8) * 2,
+            height: (globeR + 8) * 2,
+            borderRadius: "50%",
+            border: `3.5px solid ${ringColor}`,
+            opacity: ringOpacity,
+          }}
+        />
+      )}
+      {/* Base painted lamp */}
+      <Img
+        src={src}
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "block",
+          filter: `brightness(${lerp(0.55, 1.0, lv)})`,
+        }}
+      />
+      {/* Smoky dark interior when unlit */}
+      <div
+        style={{
+          position: "absolute",
+          left: globeCx - globeR,
+          top: globeCy - globeR,
+          width: globeR * 2,
+          height: globeR * 2,
+          borderRadius: "50%",
+          background:
+            "radial-gradient(circle at 40% 35%, rgba(44,46,52,0.55) 0%, rgba(20,21,24,0.82) 100%)",
+          opacity: clamp(1 - lv * 1.15),
+          pointerEvents: "none",
+        }}
+      />
+      {/* Clipped inner glow (rich color, zero white wash-out, no floating outer halo!) */}
+      <div
+        style={{
+          position: "absolute",
+          left: globeCx - globeR,
+          top: globeCy - globeR,
+          width: globeR * 2,
+          height: globeR * 2,
+          borderRadius: "50%",
+          background: glowBg,
+          opacity: clamp(lv * 1.05),
+          pointerEvents: "none",
+        }}
+      />
+      {/* Crisp subtle specular highlight keeping glass look physical */}
+      <div
+        style={{
+          position: "absolute",
+          left: globeCx - globeR * 0.52,
+          top: globeCy - globeR * 0.62,
+          width: globeR * 0.42,
+          height: globeR * 0.24,
+          borderRadius: "50%",
+          background: "rgba(255,252,245,0.42)",
+          transform: "rotate(-32deg)",
+          opacity: lerp(0.18, 0.72, lv),
+          pointerEvents: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Choice Light Bezel (choice_light.png + clipped ochre / teal inner lens)
+// Lens measured from PNG (322×322): cx=162.5, cy=163.5, r=101
+// ---------------------------------------------------------------------------
+export const ChoiceLight: React.FC<{
+  src: string;
+  cx: number;
+  cy: number;
+  size: number;
+  lit: number; // 0 = off, 1 = on
+  color: "ochre" | "teal";
+  opacity?: number;
+}> = ({ src, cx, cy, size, lit, color, opacity = 1 }) => {
+  if (opacity <= 0.004) return null;
+  const lv = clamp(lit);
+  const lensCx = (162.5 / 322) * size;
+  const lensCy = (163.5 / 322) * size;
+  const lensR = (101 / 322) * size;
+  const glow =
+    color === "ochre"
+      ? `radial-gradient(circle at 44% 40%, rgba(255,248,220,${0.98 * lv}) 0%, rgba(235,184,84,${0.95 * lv}) 48%, rgba(168,112,34,${0.9 * lv}) 84%, rgba(88,56,16,${0.86 * lv}) 100%)`
+      : `radial-gradient(circle at 44% 40%, rgba(238,252,253,${0.98 * lv}) 0%, rgba(104,206,214,${0.95 * lv}) 50%, rgba(44,132,140,${0.9 * lv}) 84%, rgba(18,62,68,${0.86 * lv}) 100%)`;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - size / 2,
+        top: cy - size / 2,
+        width: size,
+        height: size,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "block",
+          filter: `brightness(${lerp(0.66, 1.0, lv)})`,
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: lensCx - lensR,
+          top: lensCy - lensR,
+          width: lensR * 2,
+          height: lensR * 2,
+          borderRadius: "50%",
+          background:
+            "radial-gradient(circle at 42% 38%, rgba(44,44,48,0.55) 0%, rgba(18,18,22,0.8) 100%)",
+          opacity: clamp(1 - lv * 1.1),
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: lensCx - lensR,
+          top: lensCy - lensR,
+          width: lensR * 2,
+          height: lensR * 2,
+          borderRadius: "50%",
+          background: glow,
+          opacity: lv,
+        }}
+      />
+      {/* Crisp glass specular curve over lit or unlit lens */}
+      <div
+        style={{
+          position: "absolute",
+          left: lensCx - lensR * 0.56,
+          top: lensCy - lensR * 0.62,
+          width: lensR * 0.44,
+          height: lensR * 0.24,
+          borderRadius: "50%",
+          background: "rgba(255,252,245,0.45)",
+          transform: "rotate(-34deg)",
+          opacity: lerp(0.18, 0.72, lv),
+          pointerEvents: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Tactile Near / Far button pair (shared by s08 & s09)
+// Uses painted choice_light.png bezels + subtle pill outline + 46 px label
+// ---------------------------------------------------------------------------
+export const ChoiceButton: React.FC<{
+  src: string;
+  x: number; // left edge of pill button
+  y: number; // top edge of pill button
+  width?: number;
+  height?: number;
+  label: "Near" | "Far";
+  lit: number; // 0 = off, 1 = pressed/lit
+  color: "ochre" | "teal";
+  opacity?: number;
+}> = ({
+  src,
+  x,
+  y,
+  width = 300,
+  height = 128,
+  label,
+  lit,
+  color,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.004) return null;
+  const lv = clamp(lit);
+  const accent = color === "ochre" ? PAL.ochre : PAL.teal;
+  const accentBright = color === "ochre" ? PAL.ochreBright : PAL.tealBright;
+  const pressedBg =
+    color === "ochre"
+      ? `rgba(227, 178, 90, ${0.06 + 0.16 * lv})`
+      : `rgba(79, 176, 184, ${0.06 + 0.16 * lv})`;
+  const strokeCol = lv > 0.35 ? accentBright : "rgba(240, 236, 225, 0.28)";
+  const lensSize = height - 18;
+  const scale = lerp(1, 0.975, lv > 0.7 ? (lv - 0.7) / 0.3 : 0);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        borderRadius: height / 2,
+        backgroundColor: pressedBg,
+        border: `${lv > 0.35 ? 3.5 : 2}px solid ${strokeCol}`,
+        boxShadow:
+          lv > 0.35
+            ? `0 0 0 1px ${accent}55, inset 0 2px 14px rgba(0,0,0,0.42)`
+            : "inset 0 2px 12px rgba(0,0,0,0.45), 0 4px 14px rgba(0,0,0,0.35)",
+        opacity,
+        transform: `scale(${scale})`,
+        transformOrigin: "center center",
+        pointerEvents: "none",
+      }}
+    >
+      <ChoiceLight
+        src={src}
+        cx={height / 2 + 4}
+        cy={height / 2}
+        size={lensSize}
+        lit={lv}
+        color={color}
+      />
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: height + 10,
+          top: 0,
+          height,
+          display: "flex",
+          alignItems: "center",
+          fontFamily: FONT_SANS,
+          fontSize: 48,
+          fontWeight: lv > 0.35 ? 600 : 500,
+          letterSpacing: "-0.01em",
+          color: lv > 0.35 ? accentBright : PAL.text,
+          textShadow: "0 2px 8px rgba(0,0,0,0.6)",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {label}
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// 9-square 1D contrast strip for s06 (+ / − crisp SVG signs, no text nodes)
+// ---------------------------------------------------------------------------
+export const ContrastStrip: React.FC<{
+  /** Left edge of the visible 9-square viewport */
+  x: number;
+  /** Top edge of the visible 9-square viewport */
+  y: number;
+  /** Side length of each square (84 px in Part 1) */
+  sq: number;
+  /** Signs (+1 light, -1 dark). Can be 9 (left) or 12+ (right scrolling). */
+  signs: readonly number[];
+  /** Number of visible squares (default 9) */
+  visibleCols?: number;
+  /** Continuous shift in squares leftward (0..3) */
+  shiftSquares?: number;
+  /** 0..1 visibility of + and − glyphs */
+  showSigns: number;
+  /** Active 3-square frame start index in visible viewport coords */
+  frameStart: number;
+  frameLen?: number;
+  frameColor: string;
+  /** Optional faint dashed reference frame (e.g. unshifted [3..5] on right strip) */
+  dashedRefStart?: number;
+  /** Highlight individual pair columns when adding (0..2, or -1 for none) */
+  activePair?: number;
+  /** Optional sign highlight mode: 1 pulses light (+), -1 pulses dark (−), 0 none */
+  pulseSign?: 1 | -1 | 0;
+  /** 0..1 dim outer non-framed squares slightly so the 3-square frame reads clearly */
+  dimOutside?: number;
+  /** 0..1 visibility of the active 3-square frame border */
+  frameOpacity?: number;
+  clipId: string;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  sq,
+  signs,
+  visibleCols = 9,
+  shiftSquares = 0,
+  showSigns,
+  frameStart,
+  frameLen = 3,
+  frameColor,
+  dashedRefStart,
+  activePair = -1,
+  pulseSign = 0,
+  dimOutside = 0,
+  frameOpacity = 1,
+  clipId,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.004) return null;
+  const totalW = visibleCols * sq;
+  const sHalf = sq * 0.2;
+  const sw = Math.max(3, sq * 0.068);
+  const dx = -shiftSquares * sq;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: totalW,
+        height: sq,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        width={totalW}
+        height={sq}
+        viewBox={`0 0 ${totalW} ${sq}`}
+        style={{ overflow: "visible" }}
+      >
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={0} y={0} width={totalW} height={sq} />
+          </clipPath>
+        </defs>
+
+        {/* Subtle dark trough behind strip */}
+        <rect
+          x={-2}
+          y={-2}
+          width={totalW + 4}
+          height={sq + 4}
+          fill="#1b1c20"
+          stroke={PAL.dotBorder}
+          strokeWidth={2}
+        />
+
+        {/* Sliding squares clipped cleanly to 9-square window */}
+        <g clipPath={`url(#${clipId})`}>
+          <g transform={`translate(${dx}, 0)`}>
+            {signs.map((sgn, i) => {
+              const sx = i * sq;
+              const light = sgn > 0;
+              const mx = sx + sq / 2;
+              const my = sq / 2;
+              return (
+                <g key={`sq-${i}`}>
+                  <rect
+                    x={sx}
+                    y={0}
+                    width={sq + 0.8}
+                    height={sq}
+                    fill={light ? PAL.dotLight : PAL.dotDark}
+                  />
+                  <line
+                    x1={sx}
+                    y1={0}
+                    x2={sx}
+                    y2={sq}
+                    stroke="rgba(0,0,0,0.28)"
+                    strokeWidth={1.5}
+                  />
+                  {showSigns > 0.02 && (
+                    <g opacity={showSigns}>
+                      <line
+                        x1={mx - sHalf}
+                        y1={my}
+                        x2={mx + sHalf}
+                        y2={my}
+                        stroke={light ? PAL.dotDark : PAL.dotLight}
+                        strokeWidth={sw}
+                        strokeLinecap="round"
+                      />
+                      {light && (
+                        <line
+                          x1={mx}
+                          y1={my - sHalf}
+                          x2={mx}
+                          y2={my + sHalf}
+                          stroke={PAL.dotDark}
+                          strokeWidth={sw}
+                          strokeLinecap="round"
+                        />
+                      )}
+                    </g>
+                  )}
+                  {pulseSign !== 0 && ((pulseSign > 0 && light) || (pulseSign < 0 && !light)) && (
+                    <rect
+                      x={sx + 2}
+                      y={2}
+                      width={sq - 4}
+                      height={sq - 4}
+                      fill={
+                        pulseSign > 0
+                          ? "rgba(79,176,184,0.34)"
+                          : "rgba(227,178,90,0.30)"
+                      }
+                      stroke={pulseSign > 0 ? PAL.tealBright : PAL.ochreBright}
+                      strokeWidth={4.5}
+                    />
+                  )}
+                </g>
+              );
+            })}
+          </g>
+
+          {/* Subtle dim mask over squares outside the cell's 3-square frame */}
+          {dimOutside > 0.01 && (
+            <>
+              {frameStart > 0 && (
+                <rect
+                  x={0}
+                  y={0}
+                  width={frameStart * sq}
+                  height={sq}
+                  fill="rgba(16,17,20,0.52)"
+                  opacity={dimOutside}
+                />
+              )}
+              {frameStart + frameLen < visibleCols && (
+                <rect
+                  x={(frameStart + frameLen) * sq}
+                  y={0}
+                  width={(visibleCols - (frameStart + frameLen)) * sq}
+                  height={sq}
+                  fill="rgba(16,17,20,0.52)"
+                  opacity={dimOutside}
+                />
+              )}
+            </>
+          )}
+        </g>
+
+        {/* Optional dashed reference frame marking unshifted position */}
+        {dashedRefStart !== undefined && frameOpacity > 0.01 && (
+          <rect
+            x={dashedRefStart * sq}
+            y={-5}
+            width={frameLen * sq}
+            height={sq + 10}
+            fill="none"
+            stroke="rgba(240,236,225,0.48)"
+            strokeWidth={2.5}
+            strokeDasharray="8 6"
+            opacity={frameOpacity}
+          />
+        )}
+
+        {/* Active 3-square cell receptive-field frame */}
+        {frameOpacity > 0.01 && (
+          <rect
+            x={frameStart * sq}
+            y={-5}
+            width={frameLen * sq}
+            height={sq + 10}
+            fill="none"
+            stroke={frameColor}
+            strokeWidth={4.5}
+            opacity={frameOpacity}
+          />
+        )}
+
+        {/* Highlighted single square when stepping through pairs 0, 1, 2 */}
+        {activePair >= 0 && activePair < frameLen && (
+          <rect
+            x={(frameStart + activePair) * sq + 1}
+            y={1}
+            width={sq - 2}
+            height={sq - 2}
+            fill="rgba(240,236,225,0.24)"
+            stroke={PAL.chalk}
+            strokeWidth={5}
+          />
+        )}
+      </svg>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Miniature two-frame offset diagram above each of the 7 lamps in s06
+// Visually encodes preferred offset d in [-3 .. +3]
+// ---------------------------------------------------------------------------
+export const MiniOffsetFrames: React.FC<{
+  cx: number;
+  cy: number;
+  offset: number; // -3 .. +3
+  active: boolean;
+  opacity?: number;
+}> = ({ cx, cy, offset, active, opacity = 1 }) => {
+  if (opacity <= 0.004) return null;
+  const w = 180;
+  const h = 44;
+  const boxW = 54;
+  const boxH = 14;
+  const step = 11; // horizontal px per offset step (-3..+3 => -33..+33 px)
+  const topX = w / 2 - boxW / 2;
+  const botX = topX + offset * step;
+  const strokeCol = active ? PAL.ochreBright : "rgba(240,236,225,0.45)";
+  const topFill = active ? "rgba(79,176,184,0.45)" : "rgba(79,176,184,0.18)";
+  const botFill = active ? "rgba(227,178,90,0.52)" : "rgba(227,178,90,0.18)";
+
+  return (
+    <svg
+      width={w}
+      height={h}
+      viewBox={`0 0 ${w} ${h}`}
+      style={{
+        position: "absolute",
+        left: cx - w / 2,
+        top: cy - h / 2,
+        opacity,
+        overflow: "visible",
+        pointerEvents: "none",
+      }}
+    >
+      {/* Subtle vertical zero-center tick */}
+      <line
+        x1={w / 2}
+        y1={2}
+        x2={w / 2}
+        y2={h - 2}
+        stroke="rgba(240,236,225,0.22)"
+        strokeWidth={1.5}
+        strokeDasharray="3 3"
+      />
+      {/* Left-eye reference frame (top) */}
+      <rect
+        x={topX}
+        y={4}
+        width={boxW}
+        height={boxH}
+        rx={2}
+        fill={topFill}
+        stroke={active ? PAL.tealBright : PAL.teal}
+        strokeWidth={active ? 2.5 : 1.8}
+      />
+      {/* Right-eye shifted frame (bottom) */}
+      <rect
+        x={botX}
+        y={26}
+        width={boxW}
+        height={boxH}
+        rx={2}
+        fill={botFill}
+        stroke={strokeCol}
+        strokeWidth={active ? 2.5 : 1.8}
+      />
+      {/* Small connecting step vector */}
+      <line
+        x1={w / 2}
+        y1={19}
+        x2={w / 2 + offset * step}
+        y2={25}
+        stroke={strokeCol}
+        strokeWidth={2}
+      />
+    </svg>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Soft full-frame cross-fade veil for gentle background transitions
+// ---------------------------------------------------------------------------
+export const SoftBand: React.FC<{
+  top: number;
+  height: number;
+  src: string;
+  opacity: number;
+}> = ({ top, height, src, opacity }) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top,
+        width: 1920,
+        height,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: -top,
+          width: 1920,
+          height: 1080,
+          objectFit: "cover",
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "linear-gradient(to bottom, rgba(22,23,26,0.92) 0%, rgba(22,23,26,0.28) 38%, rgba(22,23,26,0) 72%)",
+        }}
+      />
+    </div>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  computeStripDetector,
+  HERO_PAIR,
+  lampTuningResponse,
+  makePartialCutGrid,
+  makePartialCutPair,
+  PARTIAL_CUT_INTERVAL,
+  S06_LEFT_STRIP,
+  S06_LEFT_WIN,
+  S06_RIGHT_STRIP,
+  S06_RIGHT_WIN_START,
+  type DotGrid,
+} from "./math";
+import {
+  ChoiceButton,
+  ContrastStrip,
+  DotSquare,
+  FONT_SANS,
+  Label,
+  MiniOffsetFrames,
+  PAL,
+  QuestionMarkSvg,
+  SoftBand,
+  StageBg,
+  V1Lamp,
+  ViewingGlass,
+} from "./visuals";
+
+const OFFSETS = [-3, -2, -1, 0, 1, 2, 3];
+
+// Helper: deterministic 2D random noise field for hook & small background previews
+const WideNoiseField: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cols: number;
+  rows: number;
+  grid: DotGrid;
+  opacity?: number;
+  sheen?: number;
+}> = ({ x, y, w, h, cols, rows, grid, opacity = 1, sheen = -1 }) => {
+  const cw = w / cols;
+  const ch = h / rows;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity,
+        overflow: "hidden",
+        border: `2px solid ${PAL.dotBorder}`,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+        <defs>
+          <linearGradient id="hook-sheen" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="rgba(240,236,225,0)" />
+            <stop offset="50%" stopColor="rgba(240,236,225,0.22)" />
+            <stop offset="100%" stopColor="rgba(240,236,225,0)" />
+          </linearGradient>
+        </defs>
+        {grid.map((row, r) =>
+          row.map((bit, c) => (
+            <rect
+              key={`${r}-${c}`}
+              x={c * cw}
+              y={r * ch}
+              width={cw + 0.6}
+              height={ch + 0.6}
+              fill={bit === 1 ? PAL.dotLight : PAL.dotDark}
+            />
+          ))
+        )}
+        {sheen >= 0 && sheen <= 1 && (
+          <rect
+            x={lerp(-w * 0.25, w * 1.1, sheen)}
+            y={0}
+            width={w * 0.22}
+            height={h}
+            fill="url(#hook-sheen)"
+          />
+        )}
+      </svg>
+    </div>
+  );
+};
+
+// ===========================================================================
+// s01 — Hook: Dim room, observer from behind (1.35x), clean 1/3 dot cut / 15 f
+// ===========================================================================
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const stageSrc = mediaSrc("stereo_stage.jpg")!;
+  const obsSrc = mediaSrc("observer_back.png")!;
+
+  const tOutline = at("no outline");
+  const tDepth = at("How can you see depth");
+
+  // Rule 1: clean cut of ONE THIRD of dots every 15 frames, NO cross-fade to gray
+  const cutStep = Math.floor(Math.max(0, frame) / PARTIAL_CUT_INTERVAL);
+  const grid = React.useMemo(
+    () => makePartialCutGrid(901, cutStep, 17, 36),
+    [cutStep]
+  );
+  const sheen =
+    frame >= tOutline && frame <= tOutline + 55
+      ? progress(frame, tOutline, 55)
+      : -1;
+  const zoom = lerp(1.0, 1.06, easeInOutCubic(progress(frame, tDepth, durationInFrames - tDepth)));
+
+  // Note 8: observer 1.35 times as large (282 * 1.35 = 381)
+  const obsHeight = Math.round(282 * 1.35);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.ground }}>
+      <StageBg src={stageSrc} scale={lerp(1.0, 1.03, zoom - 1)} />
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: `scale(${zoom})`,
+          transformOrigin: "50% 42%",
+        }}
+      >
+        <WideNoiseField
+          x={240}
+          y={112}
+          w={1440}
+          h={680}
+          cols={36}
+          rows={17}
+          grid={grid}
+          sheen={sheen}
+        />
+      </div>
+      {/* Observer from behind, seated calm and flush into bottom frame edge */}
+      <Img
+        src={obsSrc}
+        style={{
+          position: "absolute",
+          left: 960 - (obsHeight * (598 / 680)) / 2,
+          bottom: -14,
+          height: obsHeight,
+          filter: "brightness(0.76) contrast(1.05)",
+          pointerEvents: "none",
+        }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// title_card — Shared STEMhop brand card
+// ===========================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===========================================================================
+// s02 — Still dots: split -> dashed old outline -> patch slides 2 squares left
+//       (30 frames) with short teal 5px arrow -> empty dark strip fills square
+//       by square -> reference line from left patch edge across to right + 2-sq gap
+// ===========================================================================
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const stageSrc = mediaSrc("stereo_stage.jpg")!;
+
+  const tEachEye = at("one for each eye");
+  const tSame = at("same random dots");
+  const tRightEye = at("right eye's picture");
+  const tPatch = at("one square patch");
+  const tShift = at("shifted sideways");
+  const tGap = at("gap is filled");
+  const tOffset = at("sideways offset");
+  const tDisparity = at("binocular disparity");
+  const tAlone = at("either eye alone");
+
+  // 1) One still picture splits cleanly into both eye pictures (left & right)
+  const enterOp = fadeIn(frame, 0, 12);
+  const splitP = easeInOutCubic(progress(frame, tEachEye - 6, 72));
+  const leftSquareCx = lerp(960, 620, splitP);
+  const rightSquareCx = lerp(960, 1300, splitP);
+
+  // Brass viewing glasses descend smoothly into place one for each eye
+  const glassLStart = tSame;
+  const glassRStart = tRightEye - 12;
+  const glassLP = easeOutCubic(progress(frame, glassLStart, 30));
+  const glassRP = easeOutCubic(progress(frame, glassRStart, 30));
+  const glassLOp = fadeIn(frame, glassLStart, 12);
+  const glassROp = fadeIn(frame, glassRStart, 12);
+  const glassLCy = lerp(122, 194, glassLP);
+  const glassRCy = lerp(122, 194, glassRP);
+  const pulseL = frame >= glassLStart + 18 ? clamp((frame - (glassLStart + 18)) / 22) : 0;
+  const pulseR = frame >= glassRStart + 18 ? clamp((frame - (glassRStart + 18)) / 22) : 0;
+
+  // 2) Fine teal outline on the same patch in both pictures (clears on "either eye alone")
+  const guidesFadeOut = 1 - easeInOutCubic(progress(frame, tAlone, 28));
+  const outlineOp = fadeIn(frame, tPatch - 4, 14) * guidesFadeOut;
+
+  // 3) Patch in the right picture leaves a dashed pale outline at its old place
+  //    and slides TWO squares leftward in 30 frames
+  const shiftP = easeInOutCubic(progress(frame, tShift, 30));
+  const oldDashOp = fadeIn(frame, tShift, 8) * guidesFadeOut;
+  const shiftArrowP = easeOutCubic(progress(frame, tShift + 2, 26));
+  const shiftArrowOp = fadeIn(frame, tShift + 2, 8) * guidesFadeOut;
+
+  // 4) Empty strip starts plain dark, then fills square by square (24 squares over 36 frames)
+  const gapFillSquares =
+    frame < tGap
+      ? 0
+      : Math.min(24, Math.floor(progress(frame, tGap, 36) * 24 + 0.001));
+
+  // 5) One line runs from left picture's patch edge across to the right picture at
+  //    the same position; the 2-square gap (x=1380..1420) is marked clearly.
+  const refLineP = easeInOutCubic(progress(frame, tOffset, 56));
+  const refLineOp = fadeIn(frame, tOffset - 2, 10) * guidesFadeOut;
+  const gapMarkOp = fadeIn(frame, tOffset + 48, 16) * guidesFadeOut;
+  const leaderDrawP = easeOutCubic(progress(frame, tDisparity - 28, 36));
+  const scrimIn = easeInOutCubic(progress(frame, tOffset - 8, 36));
+  const scrimDeep = easeInOutCubic(progress(frame, tDisparity - 12, 42));
+  const surroundScrim = (0.36 + 0.30 * scrimDeep) * scrimIn * guidesFadeOut;
+
+  // Dots stay completely STILL throughout s02 (Julesz's pictures were still)
+  const pair = HERO_PAIR;
+
+  // Labels (all from script.json, all on quiet dark paint)
+  const stereogramOp = fadeWindow(frame, 10, tDisparity - 12, 12, 12);
+  const leftLabelOp = fadeIn(frame, glassLStart + 6, 12);
+  const rightLabelOp = fadeIn(frame, glassRStart + 6, 12);
+  const juleszOp = fadeIn(frame, 12, 12);
+  const dispOp = fadeIn(frame, tDisparity, 12);
+
+  // Subtle camera ease
+  const camScale =
+    1 +
+    0.025 * easeInOutCubic(progress(frame, tPatch - 6, 48)) -
+    0.025 * easeInOutCubic(progress(frame, tAlone, 35));
+
+  // Exact horizontal reference path from left patch right edge (740, 380)
+  // across to right picture's same unshifted right edge (1420, 380) and down to (1420, 620)
+  const refTotalLen = (1420 - 740) + (620 - 380); // 680 + 240 = 920 px
+  const refDraw = refTotalLen * refLineP;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.ground }}>
+      <StageBg src={stageSrc} />
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: `scale(${camScale})`,
+          transformOrigin: "50% 47%",
+          opacity: enterOp,
+        }}
+      >
+        <DotSquare
+          cx={rightSquareCx}
+          cy={500}
+          size={480}
+          pair={pair}
+          side="right"
+          shiftProgress={shiftP}
+          gapFillSquares={gapFillSquares}
+          outlineOpacity={0}
+        />
+        <DotSquare
+          cx={leftSquareCx}
+          cy={500}
+          size={480}
+          pair={pair}
+          side="left"
+          shiftProgress={0}
+          outlineOpacity={0}
+        />
+
+        {/* Quiet matte scrim over outer dots while showing disparity */}
+        {surroundScrim > 0.004 && (
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <path
+              fillRule="evenodd"
+              fill={PAL.ground}
+              fillOpacity={surroundScrim}
+              d={`M ${leftSquareCx - 240} 260 h 480 v 480 h -480 z M ${leftSquareCx - 120} 380 h 240 v 240 h -240 z`}
+            />
+            <path
+              fillRule="evenodd"
+              fill={PAL.ground}
+              fillOpacity={surroundScrim}
+              d={`M ${rightSquareCx - 240} 260 h 480 v 480 h -480 z M ${rightSquareCx - 120 - 40 * shiftP} 380 h 240 v 240 h -240 z`}
+            />
+          </svg>
+        )}
+
+        {/* Dashed pale outline left at the old unshifted place in the right picture */}
+        {oldDashOp > 0.01 && (
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <rect
+              x={1180}
+              y={380}
+              width={240}
+              height={240}
+              fill="none"
+              stroke={PAL.chalk}
+              strokeWidth={3}
+              strokeDasharray="10 8"
+              strokeOpacity={0.82 * oldDashOp}
+            />
+          </svg>
+        )}
+
+        {/* Fine teal outlines around both patches + short teal 5px shift arrow */}
+        {(outlineOp > 0.01 || shiftArrowOp > 0.01) && (
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {outlineOp > 0.01 && (
+              <>
+                <rect
+                  x={leftSquareCx - 120}
+                  y={380}
+                  width={240}
+                  height={240}
+                  fill="none"
+                  stroke={PAL.teal}
+                  strokeWidth={3.5}
+                  strokeOpacity={outlineOp}
+                />
+                <rect
+                  x={rightSquareCx - 120 - 40 * shiftP}
+                  y={380}
+                  width={240}
+                  height={240}
+                  fill="none"
+                  stroke={PAL.teal}
+                  strokeWidth={3.5}
+                  strokeOpacity={outlineOp}
+                />
+              </>
+            )}
+
+            {/* Short teal arrow (5 px) from old position to new shifted position */}
+            {shiftArrowOp > 0.01 && (
+              <g opacity={shiftArrowOp}>
+                <line
+                  x1={1420}
+                  y1={352}
+                  x2={lerp(1420, 1384, shiftArrowP)}
+                  y2={352}
+                  stroke={PAL.tealBright}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                />
+                {shiftArrowP > 0.45 && (
+                  <polyline
+                    points="1394,342 1381,352 1394,362"
+                    fill="none"
+                    stroke={PAL.tealBright}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                )}
+              </g>
+            )}
+          </svg>
+        )}
+
+        {/* One reference line from left patch edge across to same position on right,
+            plus clear highlight of the 2-square gap ("binocular disparity") */}
+        {refLineOp > 0.01 && (
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Reference line along top edge (y=380) from left patch right edge (x=740) to x=1420, then down */}
+            <path
+              d="M 740 380 L 1420 380 L 1420 620"
+              fill="none"
+              stroke={PAL.chalk}
+              strokeWidth={3.5}
+              strokeDasharray={`${refTotalLen}`}
+              strokeDashoffset={`${Math.max(0, refTotalLen - refDraw)}`}
+              strokeOpacity={0.92 * refLineOp}
+            />
+            <circle cx={740} cy={380} r={6} fill={PAL.chalk} opacity={refLineOp} />
+            {refLineP > 0.72 && (
+              <circle
+                cx={1420}
+                cy={380}
+                r={6}
+                fill={PAL.chalk}
+                opacity={refLineOp}
+              />
+            )}
+
+            {/* Marked 2-square gap between shifted patch edge (x=1380) and reference line (x=1420) */}
+            {gapMarkOp > 0.01 && (
+              <g opacity={gapMarkOp}>
+                <rect
+                  x={1380}
+                  y={380}
+                  width={40}
+                  height={240}
+                  fill="rgba(79, 176, 184, 0.34)"
+                  stroke={PAL.tealBright}
+                  strokeWidth={3}
+                />
+                {/* Crisp bottom bracket highlighting the 2-square horizontal disparity */}
+                <line x1={1380} y1={630} x2={1380} y2={662} stroke={PAL.tealBright} strokeWidth={3.5} />
+                <line x1={1420} y1={630} x2={1420} y2={662} stroke={PAL.tealBright} strokeWidth={3.5} />
+                <line x1={1380} y1={652} x2={1420} y2={652} stroke={PAL.tealBright} strokeWidth={5} />
+                {/* Subtle leader down from the 2-square gap toward "Binocular disparity" */}
+                <line
+                  x1={1400}
+                  y1={662}
+                  x2={1400}
+                  y2={lerp(662, 792, leaderDrawP)}
+                  stroke={PAL.teal}
+                  strokeWidth={3}
+                  strokeDasharray="6 6"
+                  strokeOpacity={0.85}
+                />
+                {leaderDrawP > 0.7 && (
+                  <circle cx={1400} cy={792} r={6} fill={PAL.tealBright} opacity={clamp((leaderDrawP - 0.7) / 0.3)} />
+                )}
+              </g>
+            )}
+          </svg>
+        )}
+
+        {/* Brass viewing glasses */}
+        <ViewingGlass
+          cx={620}
+          cy={glassLCy}
+          diameter={104}
+          opacity={glassLOp}
+          ringPulse={pulseL < 1 ? pulseL : 0}
+          idSuffix="s02l"
+        />
+        <ViewingGlass
+          cx={1300}
+          cy={glassRCy}
+          diameter={104}
+          opacity={glassROp}
+          ringPulse={pulseR < 1 ? pulseR : 0}
+          idSuffix="s02r"
+        />
+      </div>
+
+      {/* Screen-space labels (all on quiet dark paint) */}
+      <Label
+        text="Random-dot stereogram"
+        x={960}
+        y={64}
+        size={46}
+        align="center"
+        opacity={stereogramOp}
+      />
+      <Label
+        text="Left eye"
+        x={534}
+        y={168}
+        size={46}
+        align="right"
+        opacity={leftLabelOp}
+      />
+      <Label
+        text="Right eye"
+        x={1386}
+        y={168}
+        size={46}
+        align="left"
+        opacity={rightLabelOp}
+      />
+      <Label
+        text="Binocular disparity"
+        x={1400}
+        y={816}
+        size={48}
+        color={PAL.tealBright}
+        align="center"
+        opacity={dispOp}
+      />
+      <Label
+        text="Bela Julesz, 1960"
+        x={120}
+        y={946}
+        size={38}
+        color={PAL.textQuiet}
+        fixedNumber="publication year"
+        opacity={juleszOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s03 — Still dots; both eyes look; three neutral choices appear (zero hint!)
+// ===========================================================================
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const stageSrc = mediaSrc("stereo_stage.jpg")!;
+
+  const tBoth = at("both eyes");
+  const tEach = at("one picture to each");
+  const tNothing = at("Nothing");
+  const tFlat = at("flat outline");
+  const tDepth = at("square at another depth");
+
+  // Rule 1: STILL dots (Julesz's pictures were still)
+  const pair = HERO_PAIR;
+
+  const pulseL = frame >= tBoth && frame <= tBoth + 28 ? progress(frame, tBoth, 28) : 0;
+  const pulseR = frame >= tBoth + 4 && frame <= tBoth + 32 ? progress(frame, tBoth + 4, 28) : 0;
+
+  // Soft gaze cone beams from each viewing glass onto its still square (purely neutral!)
+  const coneL = fadeWindow(frame, tBoth - 4, tDepth + 18, 16, 20);
+  const coneR = fadeWindow(frame, tEach - 4, tDepth + 18, 16, 20);
+  const sheenL = frame >= tBoth && frame <= tBoth + 48 ? progress(frame, tBoth, 48) : -1;
+  const sheenR = frame >= tEach && frame <= tEach + 48 ? progress(frame, tEach, 48) : -1;
+
+  const opNothing = fadeIn(frame, tNothing, 10);
+  const opFlat = fadeIn(frame, tFlat, 10);
+  const opDepth = fadeIn(frame, tDepth, 10);
+  const askDim = easeInOutCubic(progress(frame, tEach + 12, 48)) * 0.36;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.ground }}>
+      <StageBg src={stageSrc} tint={`rgba(10,12,16,${askDim.toFixed(3)})`} />
+      <DotSquare
+        cx={620}
+        cy={500}
+        size={480}
+        pair={pair}
+        side="left"
+        shiftProgress={0}
+        sheen={sheenL}
+      />
+      <DotSquare
+        cx={1300}
+        cy={500}
+        size={480}
+        pair={pair}
+        side="right"
+        shiftProgress={1}
+        sheen={sheenR}
+      />
+      {/* Gentle neutral viewing cones + identical quiet pill frames behind choices (no hint!) */}
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <linearGradient id="gaze-cone" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="rgba(240,236,225,0.22)" />
+            <stop offset="100%" stopColor="rgba(240,236,225,0.0)" />
+          </linearGradient>
+        </defs>
+        {coneL > 0.01 && (
+          <polygon
+            points="580,224 660,224 860,260 380,260"
+            fill="url(#gaze-cone)"
+            opacity={coneL}
+          />
+        )}
+        {coneR > 0.01 && (
+          <polygon
+            points="1260,224 1340,224 1540,260 1060,260"
+            fill="url(#gaze-cone)"
+            opacity={coneR}
+          />
+        )}
+        {/* Equal subtle neutral option trays — zero hint of which is right! */}
+        {opNothing > 0.02 && (
+          <rect
+            x={210}
+            y={868}
+            width={300}
+            height={90}
+            rx={45}
+            fill="#2b2e36"
+            stroke="rgba(240,236,225,0.44)"
+            strokeWidth={3}
+            opacity={opNothing}
+          />
+        )}
+        {opFlat > 0.02 && (
+          <rect
+            x={600}
+            y={868}
+            width={400}
+            height={90}
+            rx={45}
+            fill="#2b2e36"
+            stroke="rgba(240,236,225,0.44)"
+            strokeWidth={3}
+            opacity={opFlat}
+          />
+        )}
+        {opDepth > 0.02 && (
+          <rect
+            x={1090}
+            y={868}
+            width={640}
+            height={90}
+            rx={45}
+            fill="#2b2e36"
+            stroke="rgba(240,236,225,0.44)"
+            strokeWidth={3}
+            opacity={opDepth}
+          />
+        )}
+      </svg>
+      <ViewingGlass
+        cx={620}
+        cy={194}
+        diameter={104}
+        ringPulse={pulseL}
+        idSuffix="s03l"
+      />
+      <ViewingGlass
+        cx={1300}
+        cy={194}
+        diameter={104}
+        ringPulse={pulseR}
+        idSuffix="s03r"
+      />
+
+      <Label text="Left eye" x={534} y={168} size={46} align="right" />
+      <Label text="Right eye" x={1386} y={168} size={46} align="left" />
+
+      {/* Three evenly balanced neutral choices (zero hint!) */}
+      <Label text="Nothing" x={360} y={886} size={46} align="center" opacity={opNothing} />
+      <Label text="A flat outline" x={800} y={886} size={46} align="center" opacity={opFlat} />
+      <Label
+        text="A square at another depth"
+        x={1410}
+        y={886}
+        size={46}
+        align="center"
+        opacity={opDepth}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s04_hold — Silent 5 s hold (STILL dots, quiet CountdownRing, NO hint!)
+// ===========================================================================
+const s04_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+  const stageSrc = mediaSrc("stereo_stage.jpg")!;
+  const pair = HERO_PAIR;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.ground }}>
+      <StageBg src={stageSrc} tint="rgba(10,12,16,0.36)" />
+      <DotSquare
+        cx={620}
+        cy={500}
+        size={480}
+        pair={pair}
+        side="left"
+        shiftProgress={0}
+      />
+      <DotSquare
+        cx={1300}
+        cy={500}
+        size={480}
+        pair={pair}
+        side="right"
+        shiftProgress={1}
+      />
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <rect x={210} y={868} width={300} height={90} rx={45} fill="#2b2e36" stroke="rgba(240,236,225,0.44)" strokeWidth={3} />
+        <rect x={600} y={868} width={400} height={90} rx={45} fill="#2b2e36" stroke="rgba(240,236,225,0.44)" strokeWidth={3} />
+        <rect x={1090} y={868} width={640} height={90} rx={45} fill="#2b2e36" stroke="rgba(240,236,225,0.44)" strokeWidth={3} />
+      </svg>
+      <ViewingGlass cx={620} cy={194} diameter={104} idSuffix="s04l" />
+      <ViewingGlass cx={1300} cy={194} diameter={104} idSuffix="s04r" />
+
+      <Label text="Left eye" x={534} y={168} size={46} align="right" />
+      <Label text="Right eye" x={1386} y={168} size={46} align="left" />
+
+      <Label text="Nothing" x={360} y={886} size={46} align="center" />
+      <Label text="A flat outline" x={800} y={886} size={46} align="center" />
+      <Label text="A square at another depth" x={1410} y={886} size={46} align="center" />
+
+      <CountdownRing
+        x={960 - 34}
+        y={776}
+        size={68}
+        strokeWidth={5}
+        color={PAL.chalk}
+        trackColor="rgba(240,236,225,0.18)"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s05 — Answer reveal; two still squares glide inward, merge & begin lifting
+// ===========================================================================
+const s05: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc } = useScene();
+  const stageSrc = mediaSrc("stereo_stage.jpg")!;
+  const pair = HERO_PAIR;
+
+  const mergeP = easeInOutCubic(progress(frame, 4, 40));
+  const hideOthers = fadeOut(frame, 0, 12);
+  const glassUp = fadeOut(frame, 0, 14);
+  const glassDy = lerp(0, -34, easeInOutCubic(progress(frame, 0, 14)));
+
+  const lift = easeOutCubic(progress(frame, 36, 36));
+  const swingAmp = easeInOutCubic(progress(frame, 34, 26));
+  const swing = Math.sin(((frame - 34) / 150) * Math.PI * 2) * 24 * swingAmp;
+  const bgTx = swing * 0.4;
+  const patchParallaxX = swing * 0.55;
+
+  const sqSize = lerp(480, 672, mergeP);
+  const sqY = lerp(500, 470, mergeP);
+  const leftCx = lerp(620, 960, mergeP);
+  const rightCx = lerp(1300, 960, mergeP);
+
+  const ansX = lerp(1410, 960, easeInOutCubic(progress(frame, 4, 24)));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.ground }}>
+      <StageBg src={stageSrc} tx={bgTx} scale={1.06} tint={`rgba(10,12,16,${(0.36 * hideOthers).toFixed(3)})`} />
+      <DotSquare
+        cx={leftCx}
+        cy={sqY}
+        size={sqSize}
+        pair={pair}
+        side="left"
+        shiftProgress={0}
+        opacity={mergeP < 0.99 ? 1 : 0}
+      />
+      <DotSquare
+        cx={rightCx}
+        cy={sqY}
+        size={sqSize}
+        pair={pair}
+        side="right"
+        shiftProgress={1}
+        opacity={lerp(1, 0, clamp((mergeP - 0.55) / 0.45))}
+      />
+      <DotSquare
+        cx={960 + swing * 0.65}
+        cy={470}
+        size={672}
+        pair={pair}
+        side="merged"
+        lift={lift}
+        patchParallaxX={patchParallaxX}
+        opacity={mergeP >= 0.95 ? 1 : 0}
+      />
+      {hideOthers > 0.02 && (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: hideOthers }}
+        >
+          <rect x={210} y={868} width={300} height={90} rx={45} fill="#2b2e36" stroke="rgba(240,236,225,0.44)" strokeWidth={3} />
+          <rect x={600} y={868} width={400} height={90} rx={45} fill="#2b2e36" stroke="rgba(240,236,225,0.44)" strokeWidth={3} />
+          <rect x={1090} y={868} width={640} height={90} rx={45} fill="#2b2e36" stroke="rgba(240,236,225,0.44)" strokeWidth={3} />
+        </svg>
+      )}
+
+      <ViewingGlass
+        cx={620}
+        cy={194 + glassDy}
+        diameter={104}
+        opacity={glassUp}
+        idSuffix="s05l"
+      />
+      <ViewingGlass
+        cx={1300}
+        cy={194 + glassDy}
+        diameter={104}
+        opacity={glassUp}
+        idSuffix="s05r"
+      />
+
+      <Label text="Left eye" x={534} y={168} size={46} align="right" opacity={hideOthers} />
+      <Label text="Right eye" x={1386} y={168} size={46} align="left" opacity={hideOthers} />
+      <Label text="Nothing" x={360} y={886} size={46} align="center" opacity={hideOthers} />
+      <Label text="A flat outline" x={800} y={886} size={46} align="center" opacity={hideOthers} />
+      <Label
+        text="A square at another depth"
+        x={ansX}
+        y={886}
+        size={48}
+        color={PAL.tealBright}
+        align="center"
+        opacity={fadeOut(frame, durationInFrames - 10, 10)}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s05b — HERO SHOT (2.5 s silent): still square hangs 6% larger, soft shadow,
+//        slow 24 px parallax swing (1 swing in 5 s) for the whole silent time
+// ===========================================================================
+const s05b: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+  const stageSrc = mediaSrc("stereo_stage.jpg")!;
+  const pair = HERO_PAIR;
+
+  const lift = easeOutCubic(progress(24 + frame, 0, 36));
+  const swingFrame = 26 + frame;
+  const swing = Math.sin((swingFrame / 150) * Math.PI * 2) * 24;
+  const bgTx = swing * 0.4;
+  const patchParallaxX = swing * 0.55;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.ground }}>
+      <StageBg src={stageSrc} tx={bgTx} scale={1.06} />
+      <DotSquare
+        cx={960 + swing * 0.65}
+        cy={470}
+        size={672}
+        pair={pair}
+        side="merged"
+        lift={lift}
+        patchParallaxX={patchParallaxX}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s05c — Why Julesz's test matters (STILL dots + hovering square + mini eyes)
+// ===========================================================================
+const s05c: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const stageSrc = mediaSrc("stereo_stage.jpg")!;
+
+  const tEach = at("each eye got");
+  const tStand = at("stand out in depth");
+  const tNeither = at("neither eye alone");
+  const tSideways = at("sideways shift alone");
+
+  // Seamless return from s05b parallax swing (s05b ended at swingFrame = 26 + 75 = 101)
+  const endSwing = Math.sin((101 / 150) * Math.PI * 2) * 24;
+  const returnP = easeInOutCubic(progress(frame, 0, 36));
+  const depthShow =
+    frame >= tEach + 24 && frame <= tNeither + 8
+      ? Math.sin(progress(frame, tEach + 24, Math.max(40, tNeither + 8 - (tEach + 24))) * Math.PI) *
+        28
+      : 0;
+  const swing = lerp(endSwing, 0, returnP) + depthShow;
+  const bgTx = swing * 0.4;
+
+  // Rule 1: STILL dots throughout s05c
+  const pair = HERO_PAIR;
+
+  // Mini left/right flat noise reference squares slide in & out cleanly
+  const miniIn = easeOutCubic(progress(frame, tEach, 22));
+  const miniOut = easeInOutCubic(progress(frame, tSideways - 10, 22));
+  const miniP = clamp(miniIn - miniOut);
+  const miniSheen =
+    frame >= tNeither - 8 && frame <= tNeither + 52 ? progress(frame, tNeither - 8, 52) : -1;
+  const miniFocusL = fadeWindow(frame, tNeither - 6, tNeither + 26, 8, 12);
+  const miniFocusR = fadeWindow(frame, tNeither + 22, tNeither + 56, 8, 12);
+
+  // Gentle celebratory lift breath on "stand out in depth"
+  const pulse =
+    frame >= tStand && frame <= tStand + 48
+      ? Math.sin(progress(frame, tStand, 48) * Math.PI) * 0.16
+      : 0;
+
+  const ansOp = fadeOut(frame, 0, 24);
+  const dispOp = fadeIn(frame, tStand - 6, 14);
+  const juleszOp = fadeIn(frame, tEach, 14);
+
+  const outFade = fadeOut(frame, durationInFrames - 14, 14);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.ground }}>
+      <StageBg src={stageSrc} tx={bgTx} scale={1.06} />
+      <div style={{ position: "absolute", inset: 0, opacity: outFade }}>
+        <DotSquare
+          cx={960 + swing * 0.65}
+          cy={470}
+          size={672}
+          pair={pair}
+          side="merged"
+          lift={1 + pulse}
+          patchParallaxX={swing * 0.55}
+        />
+
+        {/* Mini Left & Right flat noise cards reminding each eye sees no outline */}
+        {miniP > 0.01 && (
+          <>
+            <DotSquare
+              cx={lerp(-140, 276, miniP)}
+              cy={470}
+              size={224}
+              pair={pair}
+              side="left"
+              shiftProgress={0}
+              sheen={miniSheen}
+              borderColor={miniFocusL > 0.2 ? PAL.tealBright : PAL.dotBorder}
+              opacity={miniP * lerp(1, 0.42, miniFocusR)}
+            />
+            <DotSquare
+              cx={lerp(2060, 1644, miniP)}
+              cy={470}
+              size={224}
+              pair={pair}
+              side="right"
+              shiftProgress={1}
+              sheen={miniSheen}
+              borderColor={miniFocusR > 0.2 ? PAL.ochreBright : PAL.dotBorder}
+              opacity={miniP * lerp(1, 0.42, miniFocusL)}
+            />
+          </>
+        )}
+      </div>
+
+      <Label
+        text="A square at another depth"
+        x={960}
+        y={886}
+        size={46}
+        color={PAL.tealBright}
+        align="center"
+        opacity={ansOp}
+      />
+      <Label
+        text="Binocular disparity"
+        x={960}
+        y={60}
+        size={46}
+        color={PAL.tealBright}
+        align="center"
+        opacity={dispOp}
+      />
+      <Label
+        text="Julesz, 1960"
+        x={120}
+        y={946}
+        size={38}
+        color={PAL.textQuiet}
+        fixedNumber="publication year"
+        opacity={juleszOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s06 — Two 9-square 1D contrast strips (84 px squares), still strips with
+//       moving 3-sq right window (squares 4..6 -> 3..5 -> 2..4), crisp + / −
+//       signs, live code-computed 56 px arithmetic line (3+1=4, 4²=16 dim ->
+//       3+3=6, 6²=36 bright -> invert: -3-3=-6, (-6)²=36 bright).
+//       Part 2: 7 lamps (-3..+3); right window moves -3..+3 over still strip,
+//       lighting the matching lamp; "Preferred offset" follows the lit lamp.
+// ===========================================================================
+const s06: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const slabSrc = mediaSrc("v1_terracotta_slab.jpg")!;
+  const lampSrc = mediaSrc("lamp_unlit.png")!;
+
+  const tModel = at("visual cortex of cats");
+  const tPlus = at("light as plus");
+  const tAdds = at("adds the left");
+  const tSquares = at("squares the sum");
+  const tFiresMost = at("fires most");
+  const tLightWithLight = at("light with light");
+  const tDarkWithDark = at("dark with dark");
+  const tPref = at("preferred offset");
+  const tOther = at("Other cells");
+  const tV1 = at("primary visual cortex");
+
+  // Opening choreography (keeps every 2-3s alive before window moves begin!)
+  const stripEnterP = easeOutCubic(progress(frame, 8, 62));
+  const frameInOp = fadeIn(frame, 74, 24);
+  const dimOuterP = easeInOutCubic(progress(frame, 160, 46));
+  const pulseSign: 1 | -1 | 0 =
+    frame >= tPlus && frame < tPlus + 40
+      ? 1
+      : frame >= tPlus + 40 && frame < tAdds
+        ? -1
+        : 0;
+
+  // Part 1 -> Part 2 transition on "Other cells"
+  const rowP = easeInOutCubic(progress(frame, tOther, 28));
+  const part1Op = 1 - rowP;
+  const showSigns = fadeIn(frame, tPlus - 8, 18);
+  const arithOp = fadeIn(frame, tAdds, 12) * part1Op;
+  const sqEmph = frame >= tSquares ? easeOutCubic(progress(frame, tSquares, 16)) : 0;
+
+  // Move schedule for right window over STILL right strip:
+  //   start: squares 4..6 (0-based 3, offset 0)  -> + - +, signal 1 -> 3+1=4, 4²=16 (dim)
+  //   s1:    squares 3..5 (0-based 2, offset -1) -> + + -, signal 1 -> 3+1=4, 4²=16 (dim)
+  //   s2:    squares 2..4 (0-based 1, offset -2) -> + + +, signal 3 -> 3+3=6, 6²=36 (BRIGHT)
+  //   on "dark with dark": invert both strips    -> - - -, -3-3=-6, (-6)²=36 (BRIGHT)
+  const s1Start = tFiresMost - 20; // ~14.5 s
+  const s2Start = tLightWithLight - 24; // ~16.6 s
+  const step1P = easeInOutCubic(progress(frame, s1Start, 18));
+  const step2P = easeInOutCubic(progress(frame, s2Start, 18));
+  const rightWinStart = S06_RIGHT_WIN_START - step1P - step2P;
+  const rightWinInt = Math.max(1, Math.min(3, Math.round(rightWinStart)));
+
+  // Invert ALL dots of both strips on "dark with dark" (stays inverted afterward)
+  const isInverted = frame >= tDarkWithDark;
+  const leftSigns = React.useMemo(
+    () => (isInverted ? S06_LEFT_STRIP.map((v) => -v) : S06_LEFT_STRIP),
+    [isInverted]
+  );
+  const rightSigns = React.useMemo(
+    () => (isInverted ? S06_RIGHT_STRIP.map((v) => -v) : S06_RIGHT_STRIP),
+    [isInverted]
+  );
+
+  // Real detector arithmetic computed directly from the drawn strips (never typed!)
+  const det = computeStripDetector(rightWinInt, isInverted);
+  const isMatch = det.squared === det.maxSquared;
+
+  // Format arithmetic line from computed signals:
+  //   "3 + 1 = 4"  "4² = 16"
+  //   "3 + 3 = 6"  "6² = 36"
+  //   "−3 − 3 = −6"  "(−6)² = 36"
+  const fmtSigned = (n: number) => (n < 0 ? `−${Math.abs(n)}` : `${n}`);
+  const leftStr = fmtSigned(det.leftSignal);
+  const rightOpStr = det.rightSignal < 0 ? "−" : "+";
+  const rightMagStr = `${Math.abs(det.rightSignal)}`;
+  const sumStr = fmtSigned(det.sum);
+  const sqBaseStr = det.sum < 0 ? `(${sumStr})²` : `${sumStr}²`;
+
+  // Hero lamp brightness driven strictly by computed squared sum:
+  //   16/36 -> clearly dim (0.18), 36/36 -> full bright (1.0)
+  const lampFromDet = (sqVal: number, maxSq: number) =>
+    sqVal >= maxSq ? 1.0 : lerp(0.05, 0.22, clamp(sqVal / maxSq));
+  const detPos1 = computeStripDetector(3, false);
+  const detPos3 = computeStripDetector(1, false);
+  const heroResp =
+    frame < s2Start
+      ? lampFromDet(detPos1.squared, detPos1.maxSquared)
+      : lerp(
+          lampFromDet(detPos1.squared, detPos1.maxSquared),
+          lampFromDet(detPos3.squared, detPos3.maxSquared),
+          step2P
+        );
+
+  // Traveling beads during "adds the left eye's signal to the right eye's"
+  const addSpan = Math.max(30, tSquares - tAdds);
+  const pairLocalP =
+    frame >= tAdds && frame < tSquares
+      ? ((frame - tAdds) % (addSpan / 3)) / Math.max(1, addSpan / 3)
+      : -1;
+
+  // Part 2: row of 7 lamps (-3..+3). Right window STEPS across still strip from
+  //   offset -3 (0-based 0) to offset +3 (0-based 6), one step per lamp.
+  const sweepStart = tOther + 24;
+  const sweepEnd = durationInFrames - 18;
+  const sweepDur = Math.max(140, sweepEnd - sweepStart);
+  let stimOffset = -3;
+  if (frame >= sweepStart && frame < sweepEnd) {
+    const beat = sweepDur / 7;
+    const rel = frame - sweepStart;
+    const idx = Math.min(6, Math.floor(rel / beat));
+    const local = rel - idx * beat;
+    const hold = beat * 0.58;
+    if (idx < 6 && local > hold) {
+      const slideP = easeInOutCubic(clamp((local - hold) / (beat - hold)));
+      stimOffset = -3 + idx + slideP;
+    } else {
+      stimOffset = -3 + idx;
+    }
+  } else if (frame >= sweepEnd) {
+    stimOffset = 3;
+  }
+  const activeD = Math.max(-3, Math.min(3, Math.round(stimOffset)));
+  const activeLampX = 210 + (activeD + 3) * 250;
+  // The right eye's picture is the left one shifted by the offset of the moment: pattern and window go together,
+  // so the window of the lit lamp always sees the same three squares as the left eye.
+  const p2RightSigns = [1, -1, 1].map((v) => (isInverted ? -v : v)).concat(leftSigns as number[], [1, -1, -1].map((v) => (isInverted ? -v : v)));
+  if (Number.isInteger(stimOffset)) { const o = 3 - stimOffset + S06_LEFT_WIN + stimOffset; for (let k = 0; k < 3; k++) if (p2RightSigns[o + k] !== leftSigns[S06_LEFT_WIN + k]) throw new Error("s06: lit lamp without a match"); }
+  const p2WinStart = S06_LEFT_WIN + stimOffset; // 0 .. 6 across 9-square still strip
+
+  // Crisp single-lamp brightness: the lamp matching the window's offset is bright (1.0)
+  const p2LampLevel = (d: number) => {
+    const diff = stimOffset - d;
+    return 0.1 + 0.9 * Math.exp(-(diff * diff) / 0.36);
+  };
+
+  // Smoothly moving "Preferred offset" label tracking the lit lamp in Part 2
+  const prefTrackX = clamp(210 + (stimOffset + 3) * 250, 260, 1660);
+
+  // Labels (all from script.json, all on quiet dark charcoal sky)
+  const catLabelOp = fadeIn(frame, tModel, 12) * fadeOut(frame, tOther - 8, 12);
+  const v1LabelOp = fadeIn(frame, tV1 - 4, 12);
+  const prefPart1Op = fadeIn(frame, tPref - 6, 12) * part1Op;
+  const prefPart2Op = rowP;
+  const ohzawaOp = fadeIn(frame, tModel, 12);
+  const ohzawaY = lerp(632, 114, rowP);
+
+  // Terracotta edge at y=700; hero lamp base stands IN band
+  const heroX = lerp(960, 460, rowP);
+  const heroCy = lerp(627, 651, rowP);
+  const heroH = lerp(230, 170, rowP);
+
+  // Part 1 strip layout: 9 squares * 84 px = 756 px each
+  const sq = 84;
+  const stripY = 266;
+  const leftStripX = 162; // [162..918], frame [3..5] = [414..666]
+  const rightStripX = 1002; // [1002..1758], dashed ref [3..5] = [1254..1506]
+  const rightWinCx = rightStripX + (rightWinStart + 1.5) * sq;
+
+  // Part 2 smaller still strips: 9 * 58 = 522 px; window moves across 0..6
+  const sq2 = 58;
+  const strip2Y = 236;
+  const left2X = 396;
+  const right2X = 1002;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.ground }}>
+      <StageBg
+        src={slabSrc}
+        scale={1.06}
+        ty={-31}
+        opacity={fadeIn(frame, 0, 14)}
+        tint="linear-gradient(to bottom, rgba(20,21,25,0.20) 0%, rgba(185,95,66,0.06) 64%, rgba(185,95,66,0.12) 100%)"
+      />
+
+      {/* Part 1: Two 9-square 84 px still strips + moving right window + 56 px live arithmetic */}
+      {part1Op > 0.01 && (
+        <div style={{ position: "absolute", inset: 0, opacity: part1Op }}>
+          {/* Feed lines routed WIDE CLEAR of the arithmetic line (x=670..1250, y=414..486) */}
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Outer left feed line: clear left of arithmetic */}
+            <path
+              d="M 540 356 C 455 415, 440 568, 932 572"
+              fill="none"
+              stroke={PAL.teal}
+              strokeWidth={3.5}
+              strokeOpacity={0.52 * frameInOp}
+            />
+            {/* Outer right feed line: follows moving right window, clear right of arithmetic */}
+            <path
+              d={`M ${rightWinCx} 356 C ${Math.max(rightWinCx + 120, 1480)} 415, 1490 568, 988 572`}
+              fill="none"
+              stroke={PAL.ochre}
+              strokeWidth={3.5}
+              strokeOpacity={0.52 * frameInOp}
+            />
+
+            {/* Traveling signal beads during "adds the left eye's signal to the right eye's" */}
+            {pairLocalP >= 0 &&
+              (() => {
+                const t = pairLocalP;
+                const u = 1 - t;
+                const rC1x = Math.max(rightWinCx + 120, 1480);
+                const lx =
+                  u * u * u * 540 +
+                  3 * u * u * t * 455 +
+                  3 * u * t * t * 440 +
+                  t * t * t * 932;
+                const ly =
+                  u * u * u * 356 +
+                  3 * u * u * t * 415 +
+                  3 * u * t * t * 568 +
+                  t * t * t * 572;
+                const rx =
+                  u * u * u * rightWinCx +
+                  3 * u * u * t * rC1x +
+                  3 * u * t * t * 1490 +
+                  t * t * t * 988;
+                const ry =
+                  u * u * u * 356 +
+                  3 * u * u * t * 415 +
+                  3 * u * t * t * 568 +
+                  t * t * t * 572;
+                return (
+                  <>
+                    <circle cx={lx} cy={ly} r={11} fill={PAL.tealBright} />
+                    <circle cx={rx} cy={ry} r={11} fill={PAL.ochreBright} />
+                  </>
+                );
+              })()}
+
+            {/* Two-step arc arrow drawn as the right window moves 3 -> 2 -> 1 */}
+            {step1P > 0.02 && (
+              <path
+                d="M 1254 256 Q 1212 228 1170 256"
+                fill="none"
+                stroke={PAL.ochreBright}
+                strokeWidth={3.5}
+                strokeLinecap="round"
+                opacity={clamp(step1P * 1.4)}
+              />
+            )}
+            {step2P > 0.02 && (
+              <>
+                <path
+                  d="M 1170 256 Q 1128 228 1090 254"
+                  fill="none"
+                  stroke={PAL.ochreBright}
+                  strokeWidth={3.5}
+                  strokeLinecap="round"
+                  opacity={clamp(step2P * 1.4)}
+                />
+                <polyline
+                  points="1102,243 1088,255 1104,260"
+                  fill="none"
+                  stroke={PAL.ochreBright}
+                  strokeWidth={3.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  opacity={clamp((step2P - 0.35) * 2)}
+                />
+              </>
+            )}
+          </svg>
+
+          <ContrastStrip
+            x={leftStripX - lerp(110, 0, stripEnterP)}
+            y={stripY}
+            sq={sq}
+            signs={leftSigns}
+            visibleCols={9}
+            shiftSquares={0}
+            showSigns={showSigns}
+            frameStart={S06_LEFT_WIN}
+            frameColor={PAL.teal}
+            frameOpacity={frameInOp}
+            pulseSign={pulseSign}
+            dimOutside={0.55 * dimOuterP}
+            clipId="s06-strip-left"
+          />
+          <ContrastStrip
+            x={rightStripX + lerp(110, 0, stripEnterP)}
+            y={stripY}
+            sq={sq}
+            signs={rightSigns}
+            visibleCols={9}
+            shiftSquares={0}
+            showSigns={showSigns}
+            frameStart={rightWinStart}
+            frameColor={PAL.ochre}
+            frameOpacity={frameInOp}
+            dashedRefStart={S06_LEFT_WIN}
+            pulseSign={pulseSign}
+            dimOutside={0.55 * dimOuterP}
+            clipId="s06-strip-right"
+          />
+
+          {/* Live 56 px arithmetic line computed in code from the drawn strips */}
+          {arithOp > 0.01 && (
+            <div
+              data-fixed-number="computed eye signal sum and square"
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: 416,
+                display: "flex",
+                justifyContent: "center",
+                alignItems: "baseline",
+                gap: 18,
+                fontFamily: FONT_SANS,
+                fontSize: 56,
+                fontWeight: 600,
+                color: PAL.text,
+                opacity: arithOp,
+                textShadow: "0 2px 12px rgba(0,0,0,0.75)",
+                pointerEvents: "none",
+              }}
+            >
+              <span style={{ color: PAL.tealBright }}>{leftStr}</span>
+              <span style={{ color: PAL.textQuiet }}>{rightOpStr}</span>
+              <span style={{ color: PAL.ochreBright }}>{rightMagStr}</span>
+              <span style={{ color: PAL.textQuiet }}>=</span>
+              <span style={{ color: isMatch ? PAL.tealBright : PAL.text }}>
+                {sumStr}
+              </span>
+              <span style={{ width: 16, display: "inline-block" }} />
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "baseline",
+                  gap: 18,
+                  padding: "6px 20px",
+                  borderRadius: 16,
+                  opacity: sqEmph,
+                  backgroundColor:
+                    sqEmph > 0.05
+                      ? isMatch
+                        ? `rgba(79,176,184,${(0.24 * sqEmph).toFixed(3)})`
+                        : `rgba(227,178,90,${(0.22 * sqEmph).toFixed(3)})`
+                      : "transparent",
+                }}
+              >
+                <span
+                  style={{
+                    color: isMatch
+                      ? PAL.tealBright
+                      : sqEmph > 0.2
+                        ? PAL.ochreBright
+                        : PAL.textQuiet,
+                  }}
+                >
+                  {sqBaseStr}
+                </span>
+                <span style={{ color: PAL.textQuiet }}>=</span>
+                <span
+                  style={{
+                    color: isMatch ? PAL.tealBright : PAL.textQuiet,
+                  }}
+                >
+                  {det.squared}
+                </span>
+              </span>
+            </div>
+          )}
+
+          <Label
+            text="Left eye"
+            x={leftStripX + (9 * sq) / 2}
+            y={170}
+            size={46}
+            color={PAL.tealBright}
+            align="center"
+          />
+          <Label
+            text="Right eye"
+            x={rightStripX + (9 * sq) / 2}
+            y={170}
+            size={46}
+            color={PAL.ochreBright}
+            align="center"
+          />
+        </div>
+      )}
+
+      {/* Part 2: Still strips with moving right window (-3..+3) above 7 lamps */}
+      {rowP > 0.01 && (
+        <div style={{ position: "absolute", inset: 0, opacity: rowP }}>
+          <ContrastStrip
+            x={left2X}
+            y={strip2Y}
+            sq={sq2}
+            signs={leftSigns}
+            visibleCols={9}
+            shiftSquares={0}
+            showSigns={0.9}
+            frameStart={S06_LEFT_WIN}
+            frameColor={PAL.teal}
+            dimOutside={0.5}
+            clipId="s06-p2-left"
+          />
+          <ContrastStrip
+            x={right2X}
+            y={strip2Y}
+            sq={sq2}
+            signs={p2RightSigns}
+            visibleCols={9}
+            shiftSquares={3 - stimOffset}
+            showSigns={0.9}
+            frameStart={p2WinStart}
+            frameColor={PAL.ochre}
+            dashedRefStart={S06_LEFT_WIN}
+            dimOutside={0.5}
+            clipId="s06-p2-right"
+          />
+
+          {/* Mini two-frame offset diagrams & offset numbers (-3 .. +3) above all 7 lamps */}
+          {[-3, -2, -1, 0, 1, 2, 3].map((d) => {
+            const lx = 210 + (d + 3) * 250;
+            const isAct = d === activeD;
+            const labelStr = d > 0 ? `+${d}` : `${d}`;
+            return (
+              <React.Fragment key={`mini-${d}`}>
+                <Label
+                  text={labelStr}
+                  x={lx}
+                  y={452}
+                  size={36}
+                  color={isAct ? PAL.ochreBright : PAL.textQuiet}
+                  align="center"
+                  fixedNumber="cell preferred offset step"
+                />
+                <MiniOffsetFrames
+                  cx={lx}
+                  cy={526}
+                  offset={d}
+                  active={isAct}
+                  opacity={rowP}
+                />
+              </React.Fragment>
+            );
+          })}
+
+          {/* Small leader tick linking moving "Preferred offset" to the active lamp's icon */}
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <line
+              x1={activeLampX}
+              y1={428}
+              x2={activeLampX}
+              y2={446}
+              stroke={PAL.ochreBright}
+              strokeWidth={3}
+            />
+          </svg>
+        </div>
+      )}
+
+      {/* Hero lamp (d = -2) planted firmly with feet IN terracotta band */}
+      <V1Lamp
+        src={lampSrc}
+        cx={heroX}
+        cy={heroCy}
+        height={heroH}
+        level={rowP < 0.5 ? heroResp : p2LampLevel(-2)}
+        tone="matched"
+        ringColor={PAL.ochre}
+        ringOpacity={rowP > 0.5 ? (activeD === -2 ? 0.85 : 0) : prefPart1Op * 0.85}
+      />
+
+      {/* 6 sibling lamps spread over the whole width (170 px high, feet IN terracotta band) */}
+      {rowP > 0.02 &&
+        OFFSETS.filter((d) => d !== -2).map((d, idx) => {
+          const targetX = 210 + (d + 3) * 250;
+          const x = lerp(960, targetX, rowP);
+          const lv = p2LampLevel(d);
+          return (
+            <V1Lamp
+              key={`s06-lamp-${idx}`}
+              src={lampSrc}
+              cx={x}
+              cy={651}
+              height={170}
+              level={lv}
+              tone="matched"
+              ringColor={PAL.ochre}
+              ringOpacity={d === activeD ? 0.85 * rowP : 0}
+              opacity={rowP}
+            />
+          );
+        })}
+
+      {/* Labels — all strictly in quiet dark charcoal sky */}
+      <Label
+        text="Cat V1 model (schematic)"
+        x={120}
+        y={58}
+        size={46}
+        fixedNumber="region name V1"
+        opacity={catLabelOp}
+      />
+      <Label
+        text="Primary visual cortex (V1)"
+        x={120}
+        y={58}
+        size={46}
+        fixedNumber="region name V1"
+        opacity={v1LabelOp}
+      />
+      <Label
+        text="Ohzawa and colleagues, 1990"
+        x={120}
+        y={ohzawaY}
+        size={38}
+        color={PAL.textQuiet}
+        fixedNumber="publication year"
+        opacity={ohzawaOp}
+      />
+      <Label
+        text="Preferred offset"
+        x={1140}
+        y={574}
+        size={46}
+        color={PAL.ochreBright}
+        align="left"
+        opacity={prefPart1Op}
+      />
+      <Label
+        text="Preferred offset"
+        x={prefTrackX}
+        y={368}
+        size={46}
+        color={PAL.ochreBright}
+        align="center"
+        opacity={prefPart2Op}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s07 — Flip light & dark (clean 1/3 dot cut / 15f); monkey & two dot pictures
+//       at left; ONE large simple graph at right: "Sideways offset", "Firing
+//       rate", middle line; tall teal matched peak, then half-height upside-down
+//       coral reversed dip on the same axes. NO lamps.
+// ===========================================================================
+const s07: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const stageSrc = mediaSrc("stereo_stage.jpg")!;
+  const cortexSrc = mediaSrc("cortex_field.jpg")!;
+  const macaqueSrc = mediaSrc("macaque_profile.png")!;
+
+  const tSwap = at("swap the dots");
+  const tDense = at("dense flickering dots");
+  const tNoDepth = at("no steady depth");
+  const tCumming = at("Cumming and Parker");
+  const tMacaques = at("two awake macaques");
+  const tChanged = at("still changed their firing");
+  const tSmaller = at("changes were smaller");
+
+  // Part 1 -> Part 2 dissolve on "Cumming and Parker"
+  const part2P = easeInOutCubic(progress(frame, tCumming - 8, 22));
+
+  // Right-eye polarity flip wave across dots
+  const antiP = easeInOutCubic(progress(frame, tSwap, 34));
+
+  // Merged square tries to lift and collapses FLAT back into noise
+  const mergeIn = easeInOutCubic(progress(frame, tDense - 8, 26));
+  const failLift =
+    frame >= tDense + 14 && frame <= tNoDepth + 24
+      ? Math.sin(progress(frame, tDense + 14, Math.max(10, tNoDepth + 10 - tDense)) * Math.PI) *
+        0.2
+      : 0;
+
+  // Rule 1: clean cut of ONE THIRD of the dots every 15 frames, NO cross-fade to gray
+  const stepP1 = Math.floor(Math.max(0, frame) / PARTIAL_CUT_INTERVAL);
+  const pairP1 = React.useMemo(() => makePartialCutPair(320, stepP1), [stepP1]);
+
+  const stepP2 = Math.floor(Math.max(0, frame - tCumming) / PARTIAL_CUT_INTERVAL);
+  const pairP2 = React.useMemo(() => makePartialCutPair(420, stepP2), [stepP2]);
+
+  // Part 2: Large macaque at left, looking right at its two dot pictures
+  const macaqueX = lerp(-260, 250, easeOutCubic(progress(frame, tMacaques - 16, 28)));
+
+  // Simple large tuning curve graph geometry
+  const gx0 = 880;
+  const gx1 = 1730;
+  const gyTop = 224;
+  const gyBase = 532; // common middle baseline (positive firing rate)
+  const gyZero = 740; // horizontal axis line
+  const peakAmp = 266; // matched peak rises to y = 266
+  const dipAmp = peakAmp * 0.52; // reversed dip drops ~138 px to y = 670 (half height!)
+  const gMidX = (gx0 + gx1) / 2;
+
+  const buildCurve = (amp: number, sign: 1 | -1, frac: number): string => {
+    const f = clamp(frac);
+    const n = 90;
+    const end = Math.max(1, Math.round(n * f));
+    const pts: string[] = [];
+    for (let i = 0; i <= end; i++) {
+      const u = i / n; // 0..1
+      const x = lerp(gx0 + 28, gx1 - 28, u);
+      const t = (u - 0.5) * 6; // -3..+3
+      // Smooth clean single-peak (or inverted dip) tuning profile
+      const y = gyBase - sign * amp * Math.exp(-(t * t) / 0.85);
+      pts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`);
+    }
+    return pts.join(" ");
+  };
+
+  const axesOp = fadeIn(frame, tCumming + 4, 18);
+  const tealDraw = easeInOutCubic(progress(frame, tChanged - 28, 52));
+  const coralDraw = easeInOutCubic(progress(frame, tSmaller - 18, 54));
+  const tealLabelOp = fadeIn(frame, tChanged + 8, 14);
+  const coralLabelOp = fadeIn(frame, tSmaller + 12, 14);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.ground }}>
+      {/* Part 1: cool shadowed coral-tinted stereo stage */}
+      <StageBg
+        src={stageSrc}
+        opacity={1 - part2P}
+        tint="rgba(130, 52, 38, 0.16)"
+      />
+
+      {part2P < 0.99 && (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - part2P }}>
+          <DotSquare
+            cx={lerp(620, 960, mergeIn)}
+            cy={470}
+            size={lerp(480, 620, mergeIn)}
+            pair={pairP1}
+            side="left"
+            shiftProgress={0}
+            opacity={mergeIn < 0.96 ? 1 : 0}
+          />
+          <DotSquare
+            cx={lerp(1300, 960, mergeIn)}
+            cy={470}
+            size={lerp(480, 620, mergeIn)}
+            pair={pairP1}
+            side="right"
+            shiftProgress={1}
+            antiProgress={antiP}
+            opacity={lerp(1, 0, clamp((mergeIn - 0.5) / 0.5))}
+          />
+          <DotSquare
+            cx={960}
+            cy={470}
+            size={620}
+            pair={pairP1}
+            side="merged"
+            lift={failLift}
+            borderColor={PAL.coral}
+            opacity={mergeIn >= 0.95 ? 1 : 0}
+          />
+
+          <Label
+            text="Matched dots"
+            x={960}
+            y={78}
+            size={46}
+            color={PAL.tealBright}
+            align="center"
+            opacity={fadeOut(frame, tSwap + 8, 12)}
+          />
+          <Label
+            text="Reversed dots"
+            x={960}
+            y={78}
+            size={46}
+            color={PAL.coralBright}
+            align="center"
+            opacity={fadeIn(frame, tSwap + 12, 12)}
+          />
+          <Label
+            text="Dense, flickering dots"
+            x={960}
+            y={848}
+            size={46}
+            color={PAL.text}
+            align="center"
+            opacity={fadeIn(frame, tDense, 12)}
+          />
+        </div>
+      )}
+
+      {/* Part 2: Macaque + two dot pictures at left; ONE large simple graph at right */}
+      {part2P > 0.01 && (
+        <div style={{ position: "absolute", inset: 0, opacity: part2P }}>
+          <StageBg src={cortexSrc} />
+
+          {/* Large calm macaque profile facing right, looking directly at its two dot pictures */}
+          <Img
+            src={macaqueSrc}
+            style={{
+              position: "absolute",
+              left: macaqueX - (460 * (758 / 788)) / 2,
+              top: 505 - 230,
+              height: 460,
+              pointerEvents: "none",
+            }}
+          />
+
+          {/* Two dot pictures in the frame in front of the monkey */}
+          <DotSquare
+            cx={600}
+            cy={360}
+            size={156}
+            pair={pairP2}
+            side="right"
+            shiftProgress={1}
+            antiProgress={0}
+            borderColor={PAL.teal}
+          />
+          <DotSquare
+            cx={600}
+            cy={620}
+            size={156}
+            pair={pairP2}
+            side="right"
+            shiftProgress={1}
+            antiProgress={1}
+            borderColor={PAL.coral}
+          />
+
+          {/* Large simple axes + baseline + teal matched peak + upside-down coral dip */}
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <g opacity={axesOp}>
+              {/* Vertical axis ("Firing rate" up) */}
+              <line
+                x1={gx0}
+                y1={gyZero}
+                x2={gx0}
+                y2={gyTop}
+                stroke={PAL.chalk}
+                strokeWidth={4}
+                strokeLinecap="round"
+              />
+              <polyline
+                points={`${gx0 - 11},${gyTop + 16} ${gx0},${gyTop} ${gx0 + 11},${gyTop + 16}`}
+                fill="none"
+                stroke={PAL.chalk}
+                strokeWidth={4}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+
+              {/* Horizontal axis ("Sideways offset" right) */}
+              <line
+                x1={gx0}
+                y1={gyZero}
+                x2={gx1}
+                y2={gyZero}
+                stroke={PAL.chalk}
+                strokeWidth={4}
+                strokeLinecap="round"
+              />
+              <polyline
+                points={`${gx1 - 16},${gyZero - 11} ${gx1},${gyZero} ${gx1 - 16},${gyZero + 11}`}
+                fill="none"
+                stroke={PAL.chalk}
+                strokeWidth={4}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+
+              {/* Middle positive baseline */}
+              <line
+                x1={gx0 + 8}
+                y1={gyBase}
+                x2={gx1 - 18}
+                y2={gyBase}
+                stroke="rgba(240,236,225,0.42)"
+                strokeWidth={2.5}
+                strokeDasharray="10 8"
+              />
+
+              {/* Quiet vertical guide at preferred offset linking peak and dip */}
+              {coralDraw > 0.35 && (
+                <line
+                  x1={gMidX}
+                  y1={gyBase - peakAmp}
+                  x2={gMidX}
+                  y2={gyBase + dipAmp}
+                  stroke="rgba(240,236,225,0.28)"
+                  strokeWidth={2}
+                  strokeDasharray="6 6"
+                  opacity={clamp((coralDraw - 0.35) / 0.35)}
+                />
+              )}
+            </g>
+
+            {/* Teal matched curve (tall peak) */}
+            {tealDraw > 0.01 && (
+              <path
+                d={buildCurve(peakAmp, 1, tealDraw)}
+                fill="none"
+                stroke={PAL.teal}
+                strokeWidth={8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )}
+            {tealDraw > 0.55 && (
+              <circle
+                cx={gMidX}
+                cy={gyBase - peakAmp}
+                r={8}
+                fill={PAL.tealBright}
+                opacity={clamp((tealDraw - 0.55) / 0.25)}
+              />
+            )}
+
+            {/* Coral reversed curve (upside down, half as high) */}
+            {coralDraw > 0.01 && (
+              <path
+                d={buildCurve(dipAmp, -1, coralDraw)}
+                fill="none"
+                stroke={PAL.coral}
+                strokeWidth={8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )}
+            {coralDraw > 0.55 && (
+              <circle
+                cx={gMidX}
+                cy={gyBase + dipAmp}
+                r={8}
+                fill={PAL.coralBright}
+                opacity={clamp((coralDraw - 0.55) / 0.25)}
+              />
+            )}
+          </svg>
+
+          <Label
+            text="Macaque V1"
+            x={1310}
+            y={58}
+            size={48}
+            align="center"
+            fixedNumber="region name V1"
+          />
+          <Label
+            text="Firing rate"
+            x={860}
+            y={144}
+            size={46}
+            align="left"
+            opacity={axesOp}
+          />
+          <Label
+            text="Sideways offset"
+            x={1305}
+            y={776}
+            size={46}
+            align="center"
+            opacity={axesOp}
+          />
+          <Label
+            text="Matched dots"
+            x={1402}
+            y={254}
+            size={46}
+            color={PAL.tealBright}
+            align="left"
+            opacity={tealLabelOp}
+          />
+          <Label
+            text="Reversed dots"
+            x={1402}
+            y={624}
+            size={46}
+            color={PAL.coralBright}
+            align="left"
+            opacity={coralLabelOp}
+          />
+          <Label
+            text="Cumming and Parker, 1997"
+            x={120}
+            y={946}
+            size={38}
+            color={PAL.textQuiet}
+            fixedNumber="publication year"
+          />
+        </div>
+      )}
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s08 — 72 V1 cells (real DOM count!) + TWO standing bars (1.00 teal, 0.52
+//       coral, grow once & stand still) + monkey with Near/Far buttons:
+//       6 matched turns (all ticks ✓) and 6 reversed turns (3 ✓, 3 ✕, "Guessing")
+//       with EQUAL duration for both. Clean 1/3 dot cut every 15 frames.
+// ===========================================================================
+const s08: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const cortexSrc = mediaSrc("cortex_field.jpg")!;
+  const lampSrc = mediaSrc("lamp_unlit.png")!;
+  const macaqueSrc = mediaSrc("macaque_profile.png")!;
+  const choiceSrc = mediaSrc("choice_light.png")!;
+
+  const tRev = at("reversing the dots");
+  const tHalf = at("about half");
+  const tMonkey = at("One trained monkey");
+
+  // Part 1 -> Part 2 smooth fade
+  const part1Op = fadeOut(frame, tMonkey - 12, 12);
+  const part2Op = fadeIn(frame, tMonkey - 4, 12);
+
+  // 72 lamps arrive smoothly row by row over 96 frames (real counted!)
+  const arriveCount = Math.min(72, Math.max(0, Math.floor((frame / 96) * 72) + 1));
+
+  // Lamps switch cleanly from matched teal to reversed coral on tRev
+  const isRev = frame >= tRev;
+  const revMix = easeInOutCubic(progress(frame, tRev, 18));
+  const wavePhase = (frame / 90) * Math.PI * 2;
+
+  // Standing bars grow ONCE and STAND STILL (common baseline y=750, max height=460 px)
+  const barBaseY = 750;
+  const barMaxH = 460;
+  const barW = 104;
+  const tealBarCx = 1280;
+  const coralBarCx = 1640;
+  const tealGrow = easeOutCubic(progress(frame, 16, 36));
+  const coralGrow = easeOutCubic(progress(frame, tRev - 2, 34));
+  const tealH = barMaxH * 1.0 * tealGrow;
+  const coralH = barMaxH * 0.52 * coralGrow;
+  const halfGuideOp = fadeIn(frame, tHalf - 10, 14);
+
+  // Part 2: EQUAL duration for matched & reversed (exact 50/50 split from tMonkey to end!)
+  const p2Start = tMonkey - 3;
+  const p2Total = Math.max(120, durationInFrames - p2Start);
+  const halfDur = p2Total / 2;
+  const p2Elapsed = Math.max(0, frame - p2Start);
+  const isRevPhase = p2Elapsed >= halfDur;
+  const phaseElapsed = isRevPhase ? p2Elapsed - halfDur : p2Elapsed;
+
+  // Rule 1: clean cut of ONE THIRD of dots every 15 frames in Part 2
+  const stepP2 = Math.floor(Math.max(0, frame - tMonkey) / PARTIAL_CUT_INTERVAL);
+  const pairP2 = React.useMemo(() => makePartialCutPair(710, stepP2), [stepP2]);
+
+  // 6 turns per condition (equal turn length!)
+  const turnDur = halfDur / 6;
+  const turnsDone =
+    frame < p2Start
+      ? 0
+      : Math.min(6, Math.floor(phaseElapsed / turnDur) + 1);
+  const currTurnIdx = Math.max(0, Math.min(5, turnsDone - 1));
+  const turnLocal = (phaseElapsed % turnDur) / Math.max(1, turnDur);
+  const pressPulse = turnLocal < 0.72 ? 1 : 0.2;
+
+  // Matched: 6 turns, square is near (true) or far (false); monkey gets ALL 6 right!
+  const matchedStim: boolean[] = [true, false, true, true, false, false];
+  const matchedChoice: boolean[] = matchedStim;
+  const matchedCorrect: boolean[] = [true, true, true, true, true, true];
+
+  // Reversed: 6 turns, NO pattern; 3 ticks, 3 crosses, in no order!
+  const revChoice: boolean[] = [true, false, true, false, false, true];
+  const revCorrect: boolean[] = [true, false, false, true, false, true];
+
+  const activeChoiceIsNear = isRevPhase
+    ? revChoice[currTurnIdx]
+    : matchedChoice[currTurnIdx];
+  const nearLit = frame >= p2Start && activeChoiceIsNear ? 0.94 * pressPulse : 0.06;
+  const farLit = frame >= p2Start && !activeChoiceIsNear ? 0.94 * pressPulse : 0.06;
+
+  // Dot square subtly lifts forward on "Near" matched turns; flat on reversed turns
+  const sqLift = !isRevPhase && frame >= p2Start ? (matchedStim[currTurnIdx] ? 0.85 : 0) : 0;
+
+  const macaqueX = lerp(-240, 265, easeOutCubic(progress(frame, tMonkey - 12, 22)));
+  const outcomeList = isRevPhase ? revCorrect : matchedCorrect;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.ground }}>
+      <StageBg src={cortexSrc} />
+
+      {/* Part 1: Real-counted 9×8 = 72 V1 lamp array + TWO standing comparison bars */}
+      {part1Op > 0.01 && (
+        <div style={{ position: "absolute", inset: 0, opacity: part1Op }}>
+          {/* Live counter locked strictly to arrived lamps */}
+          <div
+            data-safe-check="true"
+            data-counter="v1_cells"
+            data-total="72"
+            style={{
+              position: "absolute",
+              left: 96,
+              top: 392,
+              width: 152,
+              fontFamily: FONT_SANS,
+              fontSize: 72,
+              fontWeight: 600,
+              color: isRev ? PAL.coralBright : PAL.tealBright,
+              textAlign: "center",
+              textShadow: "0 2px 10px rgba(0,0,0,0.65)",
+            }}
+          >
+            {arriveCount}
+          </div>
+
+          {Array.from({ length: 72 }, (_, i) => {
+            const row = Math.floor(i / 9);
+            const col = i % 9;
+            const cx = 296 + col * 92;
+            const cy = 224 + row * 66;
+            const arrived = i < arriveCount;
+            const phase = wavePhase + col * 0.45 + row * 0.25;
+            const matchedLv = 0.46 + 0.48 * Math.sin(phase);
+            const revLv = 0.46 - 0.48 * 0.52 * Math.sin(phase);
+            const lv = lerp(matchedLv, revLv, revMix);
+
+            if (!arrived) {
+              return (
+                <div
+                  key={`slot-${i}`}
+                  data-counted="v1_cells-rest"
+                  style={{
+                    position: "absolute",
+                    left: cx - 10,
+                    top: cy - 10,
+                    width: 20,
+                    height: 20,
+                    borderRadius: "50%",
+                    border: "1.5px solid rgba(240,236,225,0.18)",
+                  }}
+                />
+              );
+            }
+            return (
+              <V1Lamp
+                key={`cell-${i}`}
+                src={lampSrc}
+                cx={cx}
+                cy={cy}
+                height={56}
+                level={lv}
+                tone={isRev ? "reversed" : "matched"}
+                counted="v1_cells"
+              />
+            );
+          })}
+
+          {/* Two standing bars side by side: grow once & stand still (1.00 vs 0.52) */}
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* Common baseline */}
+            <line
+              x1={tealBarCx - 110}
+              y1={barBaseY}
+              x2={coralBarCx + 110}
+              y2={barBaseY}
+              stroke={PAL.chalk}
+              strokeWidth={3}
+              strokeOpacity={0.72}
+            />
+
+            {/* Teal matched standing bar (1.00) */}
+            <rect
+              x={tealBarCx - barW / 2}
+              y={barBaseY - tealH}
+              width={barW}
+              height={Math.max(2, tealH)}
+              rx={8}
+              fill={PAL.teal}
+              fillOpacity={0.92}
+            />
+
+            {/* Coral reversed standing bar (0.52) */}
+            <rect
+              x={coralBarCx - barW / 2}
+              y={barBaseY - coralH}
+              width={barW}
+              height={Math.max(2, coralH)}
+              rx={8}
+              fill={PAL.coral}
+              fillOpacity={0.92 * fadeIn(frame, tRev - 4, 10)}
+            />
+
+            {/* Horizontal dashed reference line showing half-height cut */}
+            {halfGuideOp > 0.01 && (
+              <line
+                x1={tealBarCx - barW / 2}
+                y1={barBaseY - barMaxH * 0.52}
+                x2={coralBarCx + barW / 2}
+                y2={barBaseY - barMaxH * 0.52}
+                stroke={PAL.ochreBright}
+                strokeWidth={2.5}
+                strokeDasharray="8 6"
+                opacity={halfGuideOp}
+              />
+            )}
+          </svg>
+
+          <Label
+            text="1.00"
+            x={tealBarCx}
+            y={barBaseY - barMaxH - 64}
+            size={46}
+            color={PAL.tealBright}
+            align="center"
+            fixedNumber="normalized matched tuning amplitude"
+            opacity={fadeIn(frame, 42, 12)}
+          />
+          <Label
+            text="0.52"
+            x={coralBarCx}
+            y={barBaseY - barMaxH * 0.52 - 64}
+            size={46}
+            color={PAL.coralBright}
+            align="center"
+            fixedNumber="reported mean modulation ratio"
+            opacity={fadeIn(frame, tRev + 24, 12)}
+          />
+          <Label
+            text="Matched dots"
+            x={tealBarCx}
+            y={barBaseY + 24}
+            size={42}
+            color={PAL.tealBright}
+            align="center"
+            opacity={fadeIn(frame, 18, 12)}
+          />
+          <Label
+            text="Reversed dots"
+            x={coralBarCx}
+            y={barBaseY + 24}
+            size={42}
+            color={PAL.coralBright}
+            align="center"
+            opacity={fadeIn(frame, tRev - 2, 12)}
+          />
+
+          <Label
+            text="72 V1 cells, 2 macaques"
+            x={664}
+            y={74}
+            size={46}
+            align="center"
+            fixedNumber="reported sample size"
+            opacity={fadeIn(frame, 88, 14)}
+          />
+          <Label
+            text="Average swing: about half (0.52)"
+            x={1780}
+            y={916}
+            size={46}
+            color={PAL.ochreBright}
+            align="right"
+            fixedNumber="reported mean modulation ratio"
+            opacity={fadeIn(frame, tHalf - 8, 14)}
+          />
+        </div>
+      )}
+
+      {/* Part 2: One trained monkey + changing dot square + Near/Far buttons + 6 turns each */}
+      {part2Op > 0.01 && (
+        <div style={{ position: "absolute", inset: 0, opacity: part2Op }}>
+          <Img
+            src={macaqueSrc}
+            style={{
+              position: "absolute",
+              left: macaqueX - (350 * (758 / 788)) / 2,
+              top: 500 - 175,
+              height: 350,
+              pointerEvents: "none",
+            }}
+          />
+
+          <DotSquare
+            cx={740}
+            cy={490}
+            size={360}
+            pair={pairP2}
+            side={isRevPhase ? "right" : "merged"}
+            lift={sqLift}
+            shiftProgress={1}
+            antiProgress={isRevPhase ? 1 : 0}
+            borderColor={isRevPhase ? PAL.coral : PAL.teal}
+          />
+
+          <ChoiceButton
+            src={choiceSrc}
+            x={1130}
+            y={292}
+            width={320}
+            height={128}
+            label="Near"
+            lit={nearLit}
+            color="ochre"
+          />
+          <ChoiceButton
+            src={choiceSrc}
+            x={1130}
+            y={466}
+            width={320}
+            height={128}
+            label="Far"
+            lit={farLit}
+            color="teal"
+          />
+
+          {/* Row of 6 crisp outcome marks (ticks ✓ / crosses ✕) */}
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {outcomeList.map((ok, i) => {
+              const mx = 1132 + i * 63;
+              const my = 678;
+              const shown = i < turnsDone;
+              return (
+                <g key={`mark-${i}`}>
+                  <circle
+                    cx={mx}
+                    cy={my}
+                    r={22}
+                    fill={
+                      shown
+                        ? ok
+                          ? "rgba(79,176,184,0.22)"
+                          : "rgba(212,106,82,0.24)"
+                        : "rgba(240,236,225,0.06)"
+                    }
+                    stroke={
+                      shown
+                        ? ok
+                          ? PAL.tealBright
+                          : PAL.coralBright
+                        : "rgba(240,236,225,0.24)"
+                    }
+                    strokeWidth={2.5}
+                  />
+                  {shown && ok && (
+                    <polyline
+                      points={`${mx - 9},${my + 1} ${mx - 2},${my + 8} ${mx + 10},${my - 8}`}
+                      fill="none"
+                      stroke={PAL.tealBright}
+                      strokeWidth={4.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+                  {shown && !ok && (
+                    <>
+                      <line
+                        x1={mx - 8}
+                        y1={my - 8}
+                        x2={mx + 8}
+                        y2={my + 8}
+                        stroke={PAL.coralBright}
+                        strokeWidth={4.5}
+                        strokeLinecap="round"
+                      />
+                      <line
+                        x1={mx + 8}
+                        y1={my - 8}
+                        x2={mx - 8}
+                        y2={my + 8}
+                        stroke={PAL.coralBright}
+                        strokeWidth={4.5}
+                        strokeLinecap="round"
+                      />
+                    </>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+
+          <Label
+            text="1 monkey tested for depth"
+            x={960}
+            y={74}
+            size={46}
+            align="center"
+            fixedNumber="reported behavioral sample"
+          />
+          <Label
+            text="Matched dots"
+            x={740}
+            y={728}
+            size={46}
+            color={PAL.tealBright}
+            align="center"
+            opacity={!isRevPhase ? 1 : 0}
+          />
+          <Label
+            text="Reversed dots"
+            x={740}
+            y={728}
+            size={46}
+            color={PAL.coralBright}
+            align="center"
+            opacity={isRevPhase ? 1 : 0}
+          />
+          <Label
+            text="Guessing"
+            x={1290}
+            y={728}
+            size={46}
+            color={PAL.coralBright}
+            align="center"
+            opacity={isRevPhase ? fadeIn(frame, p2Start + halfDur + 12, 10) : 0}
+          />
+        </div>
+      )}
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s09 — First lamp & choice lights go together a few times; then a fine glass
+//       tip touches the lamp, its light changes, and choice stands open with "?"
+//       (no small colored dot rows, no thin time lines!)
+// ===========================================================================
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const cortexSrc = mediaSrc("cortex_field.jpg")!;
+  const lampSrc = mediaSrc("lamp_unlit.png")!;
+  const choiceSrc = mediaSrc("choice_light.png")!;
+
+  const tCompare = at("compare their firing");
+  const tChange = at("change their activity");
+
+  // Phase 1: 3 slow, clear paired events before the glass tip arrives
+  const probeStart = tChange - 10;
+  const probeIn = easeOutCubic(progress(frame, probeStart, 26));
+  const probing = frame >= probeStart + 26;
+
+  // Lamp brightness & choice lights across phases (never flashing faster than 2 Hz!)
+  let lampLv = 0.22;
+  let nearLit = 0.06;
+  let farLit = 0.06;
+
+  if (!probing && frame >= 12) {
+    // 3 paired slow cycles across [12 .. probeStart]
+    const span = Math.max(1, probeStart - 12);
+    const cycDur = span / 3;
+    const localF = frame - 12;
+    const cycIdx = Math.min(2, Math.floor(localF / cycDur));
+    const u = clamp((localF - cycIdx * cycDur) / cycDur);
+    // Smooth bell envelope: rises slowly, holds gently, lowers slowly
+    const env = Math.sin(u * Math.PI);
+    const isNear = cycIdx !== 1; // near, far, near
+    lampLv = isNear ? 0.16 + 0.8 * env : 0.18 + 0.1 * env;
+    nearLit = isNear ? 0.06 + 0.88 * env : 0.06;
+    farLit = !isNear ? 0.06 + 0.88 * env : 0.06;
+  } else if (probing) {
+    // Fine glass tip touches lamp -> lamp light visibly changed (bright ochre-ringed steady glow with calm breath)
+    const breathe = 0.5 + 0.5 * Math.sin((frame - (probeStart + 26)) * ((Math.PI * 2) / 60));
+    lampLv = 0.72 + 0.24 * breathe;
+    // Choice stands open (both unlit waiting) with "?"
+    nearLit = 0.06;
+    farLit = 0.06;
+  }
+
+  const qOpenOp = fadeIn(frame, probeStart + 22, 16);
+
+  // Hero lamp (cx=600, cy=485, height=210) -> globe rim upper-left point is ~(556, 406)
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.ground }}>
+      <StageBg src={cortexSrc} />
+
+      {/* Fine tapered glass pipette gliding smoothly to touch the lamp globe rim */}
+      {probeIn > 0.01 && (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <linearGradient id="pipette-glass" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="rgba(232,244,246,0.72)" />
+              <stop offset="50%" stopColor="rgba(165,196,204,0.36)" />
+              <stop offset="100%" stopColor="rgba(240,236,225,0.82)" />
+            </linearGradient>
+          </defs>
+          <g
+            transform={`translate(${lerp(-240, 0, probeIn)}, ${lerp(-150, 0, probeIn)})`}
+          >
+            {/* Glass barrel tapering cleanly to a fine tip resting at (556, 406) */}
+            <polygon
+              points="318,136 334,122 557,405 554,408"
+              fill="url(#pipette-glass)"
+              stroke={PAL.chalk}
+              strokeWidth={1.8}
+              strokeOpacity={0.82}
+            />
+            <line
+              x1={328}
+              y1={129}
+              x2={556}
+              y2={406}
+              stroke="rgba(255,255,255,0.62)"
+              strokeWidth={1.4}
+            />
+            {/* Calm steady contact glow at tip while touching the glass lamp */}
+            {probing && (
+              <circle
+                cx={556}
+                cy={406}
+                r={7 + 3 * Math.sin((frame - (probeStart + 26)) * ((Math.PI * 2) / 60))}
+                fill={PAL.ochreBright}
+                fillOpacity={0.9}
+              />
+            )}
+          </g>
+        </svg>
+      )}
+
+      {/* Isolated hero V1 glass lamp */}
+      <V1Lamp
+        src={lampSrc}
+        cx={600}
+        cy={485}
+        height={210}
+        level={lampLv}
+        tone={probing ? "reversed" : "matched"}
+        ringColor={probing ? PAL.ochre : undefined}
+        ringOpacity={probing ? 0.65 + 0.2 * Math.sin((frame - (probeStart + 26)) * ((Math.PI * 2) / 60)) : 0}
+      />
+
+      {/* Two tactile Near / Far choice buttons (matching s08) */}
+      <ChoiceButton
+        src={choiceSrc}
+        x={1130}
+        y={288}
+        width={320}
+        height={128}
+        label="Near"
+        lit={nearLit}
+        color="ochre"
+      />
+      <ChoiceButton
+        src={choiceSrc}
+        x={1130}
+        y={544}
+        width={320}
+        height={128}
+        label="Far"
+        lit={farLit}
+        color="teal"
+      />
+
+      {/* Choice stands open with clear "?" once the lamp is touched */}
+      <QuestionMarkSvg
+        cx={1290}
+        cy={480}
+        size={72}
+        color={PAL.ochreBright}
+        opacity={qOpenOp}
+        strokeWidth={6}
+      />
+
+      <Label
+        text="Depth choice"
+        x={1290}
+        y={200}
+        size={46}
+        align="center"
+        opacity={fadeIn(frame, tCompare, 12)}
+      />
+      <Label
+        text="Behavior and causal tests"
+        x={960}
+        y={74}
+        size={48}
+        color={PAL.ochreBright}
+        align="center"
+        opacity={fadeIn(frame, tChange - 4, 12)}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s10 — Close: square rises once more, tiny V1 lamps glow, sinks to noise
+// ===========================================================================
+const s10: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const stageSrc = mediaSrc("stereo_stage.jpg")!;
+  const slabSrc = mediaSrc("v1_terracotta_slab.jpg")!;
+  const lampSrc = mediaSrc("lamp_unlit.png")!;
+
+  const tRise = at("shifting one patch");
+  const tStand = at("stand out in depth");
+  const tCells = at("early in the cortex");
+  const tNoSteady = at("even when no steady depth is seen");
+  const tClue = at("clue to depth");
+  const tSeeing = at("isn't the seeing");
+
+  // One final smooth lift, then settles flat into noise on "even when no steady depth is seen"
+  const liftUp = easeOutCubic(progress(frame, tRise, 34));
+  const liftDown = easeInOutCubic(progress(frame, tNoSteady, 24));
+  const lift = clamp(liftUp - liftDown);
+
+  // Rule 1: STILL dots in s10 (Julesz's pictures were still)
+  const pair = HERO_PAIR;
+
+  const edgeSlideP = easeOutCubic(progress(frame, tCells - 18, 42));
+  const edgeTop = lerp(1080, 810, edgeSlideP);
+  const edgeOp = fadeIn(frame, tCells - 18, 20);
+  const lampsOp = fadeOut(frame, tSeeing + 18, 22);
+
+  // Subtle slow parallax return keeping the closing shot alive with still dots
+  const closeSwing =
+    frame >= tCells - 10 && frame <= tClue + 28
+      ? Math.sin(progress(frame, tCells - 10, Math.max(40, tClue + 28 - (tCells - 10))) * Math.PI) *
+        22
+      : 0;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.ground }}>
+      <StageBg src={stageSrc} tx={closeSwing * 0.35} scale={1.04} />
+      {/* Subtle terracotta V1 edge rises smoothly across the bottom band */}
+      <SoftBand top={edgeTop} height={270} src={slabSrc} opacity={edgeOp * 0.94} />
+
+      <DotSquare
+        cx={960 + closeSwing * 0.5}
+        cy={434}
+        size={600}
+        pair={pair}
+        side="merged"
+        lift={lift}
+        patchParallaxX={closeSwing * 0.5}
+      />
+
+      {/* Tiny quiet row of 7 coral lamps arriving one-by-one along the terracotta V1 edge */}
+      {frame >= tCells - 4 &&
+        OFFSETS.map((d, i) => {
+          const cx = 420 + i * 180;
+          const lampEnter = fadeIn(frame, tCells - 2 + i * 14, 14);
+          if (lampEnter <= 0.01) return null;
+          const lv = lampTuningResponse(d, Math.sin(frame / 42) * 2.5, true, 0.52);
+          const visLv = clamp(((lv - 0.03) / 0.45) * 0.75);
+          return (
+            <V1Lamp
+              key={`s10-lamp-${i}`}
+              src={lampSrc}
+              cx={cx}
+              cy={lerp(1030, 952, edgeSlideP)}
+              height={76}
+              level={visLv}
+              tone="reversed"
+              opacity={lampEnter * lampsOp}
+            />
+          );
+        })}
+
+      <Label
+        text="Binocular disparity"
+        x={960}
+        y={56}
+        size={46}
+        color={PAL.tealBright}
+        align="center"
+        opacity={fadeWindow(frame, tStand - 6, tClue + 18, 12, 16)}
+      />
+      <Label
+        text="Cumming and Parker, 1997"
+        x={120}
+        y={758}
+        size={38}
+        color={PAL.textQuiet}
+        fixedNumber="publication year"
+        opacity={fadeIn(frame, tCells, 14)}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s11_end_card — Shared STEMhop brand end card
+// ===========================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04_hold,
+  s05,
+  s05b,
+  s05c,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};
