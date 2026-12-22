@@ -16,12 +16,12 @@ interface Props {
   allHref?: string;
   /** After the last lesson: the course that follows this one in the suggested order, if any. */
   nextCourse?: { title: string; tagline: string; href: string };
-  /** True when some of the questions are MCAT-style (college lessons). */
-  mcat?: boolean;
+  /** How many of the questions are MCAT-style (college lessons). */
+  mcat?: number;
   /** An ages 5 to 10 guide: the questions are for a grown-up and a child to talk over. */
   guide?: boolean;
 }
-const { slug, qCount, prev, next, allHref = '/courses/', nextCourse, mcat = false, guide = false } = Astro.props;
+const { slug, qCount, prev, next, allHref = '/courses/', nextCourse, mcat = 0, guide = false } = Astro.props;
 const games = LESSON_GAMES[slug] ?? [];
 const main = games[0];
 const more = games.slice(1);
@@ -43,8 +43,8 @@ const review = unitReviewFor(slug);
     {qCount > 0 && (
       <div class="fl-card fl-test">
         <p class="fl-kicker">Test yourself</p>
-        <p class="fl-title">{qCount} {qCount === 1 ? 'question' : 'questions'}</p>
-        <p class="fl-blurb">{guide ? 'Questions to talk over together.' : mcat ? 'Practice and MCAT-style, with explained answers.' : 'Practice, with explained answers.'}</p>
+        <p class="fl-title">Lesson quiz: {qCount} {qCount === 1 ? 'question' : 'questions'}</p>
+        <p class="fl-blurb">{guide ? 'Questions to talk over together.' : mcat ? `${qCount - mcat} practice and ${mcat} MCAT-style, with explained answers.` : 'Practice, with explained answers.'}</p>
         <button type="button" class="fl-go" data-open="lb-quiz">Start the quiz →</button>
       </div>
     )}
