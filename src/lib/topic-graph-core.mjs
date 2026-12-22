@@ -141,6 +141,29 @@ export function makeTopicGraph(graph, site) {
   const concept = (id) => (all[id] ? { id, ...all[id] } : undefined);
   const concepts = Object.keys(all).map((id) => ({ id, ...all[id] }));
 
+  /* A lesson's opening film: the first one the catalog lists for it. */
+  const opening = new Map();
+  for (const [key, f] of films) if (!opening.has(f.lesson)) opening.set(f.lesson, key);
+  const stems = (t) => new Set((String(t).toLowerCase().match(/[a-z]{3,}/g) ?? []).filter((w) => !/^(and|the|for|with|from|how|its)$/.test(w)).map((w) => w.slice(0, 4)));
+
+  /**
+   * The idea the lesson's opening film teaches leads (heartbeat idea, 2026-12-21): a page that opens on eating
+   * disorders must not say "This lesson teaches personality disorders". One exception: when more of
+   * the words in the lesson's title and address belong to the idea that leads now, the title wins ("Two Places
+   * the Adult Brain Still Makes Neurons" stays with adult neurogenesis, though its film is about dating cells).
+   */
+  function filmIdeaFirst(slug, ideas) {
+    const key = opening.get(slug);
+    const taught = key ? ideas.filter((c) => all[c.id].films?.includes(key)) : [];
+    if (!taught.length || taught.includes(ideas[0])) return ideas;
+    const words = (t) => { const w = stems(t); return (c) => [...stems(`${c.name} ${c.label}`)].filter((x) => w.has(x)).length; };
+    const inTitle = words(`${lessons.get(slug)?.title ?? ''} ${slug.replace(/-/g, ' ')}`);
+    const inFilm = words(films.get(key).title);
+    // A film that teaches two of the ideas: the one its title names, else the one the lesson's title names.
+    const shown = taught.reduce((a, b) => (inFilm(b) - inFilm(a) || inTitle(b) - inTitle(a)) > 0 ? b : a);
+    return inTitle(ideas[0]) > inTitle(shown) ? ideas : [shown, ...ideas.filter((c) => c !== shown)];
+  }
+
   /** The concepts a lesson belongs to, core first. Empty for a lesson with no record. */
   function conceptsOf(slug) {
     const out = [];
@@ -149,8 +172,8 @@ export function makeTopicGraph(graph, site) {
       const r = c?.rungs.find((x) => x.lesson === slug);
       if (c && r) out.push({ id, name: c.name, label: c.short ?? c.name, area: c.area, role: r.role, ...(r.anchor ? { anchor: r.anchor } : {}), ...(r.adds ? { adds: r.adds } : {}) });
     }
-    // the record's own order is kept: the lesson's main idea first, then its other ideas, then what it uses
-    return out.sort((a, b) => (a.role === b.role ? 0 : a.role === 'core' ? -1 : 1));
+    // the film's idea first (filmIdeaFirst), then the lesson's other ideas in the record's order, then what it uses
+    return [...filmIdeaFirst(slug, out.filter((c) => c.role === 'core')), ...out.filter((c) => c.role !== 'core')];
   }
 
   /** A concept's films joined with the catalog, lowest level first. Unknown keys are skipped. */

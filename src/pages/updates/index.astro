@@ -31,13 +31,21 @@ for (const r of REWRITTEN as { slug: string; date: string }[]) {
 /* "Recently rewritten" (moved here from the homepage, 2026-12-01): the newest live lessons through the
    level-up pass, newest first, from the same file. */
 const NEW_WORD: Record<string, string> = { text: 'new text', figures: 'new figures', flashcards: 'new flashcards', film: 'new film' };
-const recentRewrites = (REWRITTEN as { slug: string; date: string; new: string[] }[])
+const rewrites = (REWRITTEN as { slug: string; date: string; new: string[] }[])
   .filter((r) => liveLessons.has(r.slug))
-  .slice(0, 12)
   .map((r) => {
     const l = liveBySlug.get(r.slug)!;
     return { href: `/lessons/${r.slug}/`, title: l.title, course: bySlug.get(l.course)!.c.title, date: r.date, what: r.new.map((x) => NEW_WORD[x] ?? x).join(' · ') };
   });
+const recentRewrites = rewrites.slice(0, 12);
+/* Every one of them, for a fold grouped by course, so a returning student can check the lessons they studied
+   (heartbeat idea, 2026-12-21). The course with the most lessons comes first. */
+const byCourse = <T extends { course: string }>(rows: T[]) => {
+  const groups = new Map<string, T[]>();
+  for (const r of rows) groups.set(r.course, [...(groups.get(r.course) ?? []), r]);
+  return [...groups].sort((a, b) => b[1].length - a[1].length);
+};
+const rewritesByCourse = byCourse(rewrites);
 /* "Made plainer" (heartbeat idea, 2026-12-16): lessons a clarity pass reworded, with their course and date,
    from src/data/made-plainer.json (scripts/made-plainer.mjs). Live lessons only, newest first; the first few
    show, the rest sit in a fold grouped by course. */
@@ -48,9 +56,7 @@ const plainer = (PLAINER as { slug: string; date: string; moved: boolean }[])
     return { href: `/lessons/${r.slug}/`, title: l.title, course: bySlug.get(l.course)!.c.title, date: r.date, moved: r.moved };
   });
 const plainerShown = plainer.slice(0, 6);
-const plainerGroups = new Map<string, typeof plainer>();
-for (const r of plainer.slice(6)) plainerGroups.set(r.course, [...(plainerGroups.get(r.course) ?? []), r]);
-const plainerByCourse = [...plainerGroups].sort((a, b) => b[1].length - a[1].length);
+const plainerByCourse = byCourse(plainer.slice(6));
 const plainerCourses = new Set(plainer.map((r) => r.course)).size;
 const note = (n: number) => (NOTES as Record<string, string>)[String(n)] ?? prByN.get(n)?.t ?? '';
 
@@ -216,6 +222,19 @@ const busiest = [...weeks].sort((a, b) => b.prs - a.prs)[0];
             <li><a href={r.href}>{r.title}</a> <span>{r.course} · <time datetime={r.date}>{fmtDay(r.date)}</time> · {r.what}</span></li>
           ))}
         </ul>
+        {rewrites.length > recentRewrites.length && (
+          <details class="upd-plain-more">
+            <summary>See all {fmt(rewrites.length)}, by course</summary>
+            {rewritesByCourse.map(([course, rs]) => (
+              <>
+                <h3 class="upd-plain-h">{course} <span>· {rs.length}</span></h3>
+                <ul class="upd-rw">
+                  {rs.map((r) => <li><a href={r.href}>{r.title}</a> <span><time datetime={r.date}>{fmtDay(r.date)}</time> · {r.what}</span></li>)}
+                </ul>
+              </>
+            ))}
+          </details>
+        )}
       </>
     )}
 
@@ -345,7 +364,7 @@ const busiest = [...weeks].sort((a, b) => b.prs - a.prs)[0];
   .upd-rw a { font-weight: 600; }
   .upd-rw span { display: block; color: var(--ddp-color-muted); font-size: .85rem; }
   .upd-plain-more { margin-top: var(--ddp-space-3); }
-  .upd-plain-more summary { cursor: pointer; font-size: .9rem; color: var(--ddp-color-accent); }
+  .upd-plain-more summary { cursor: pointer; font-size: .9rem; padding-block: .7rem; color: var(--ddp-color-accent); }
   .upd-plain-h { margin: var(--ddp-space-4) 0 0; font-size: .95rem; }
   .upd-plain-h span { font-weight: 400; color: var(--ddp-color-muted); }
 
