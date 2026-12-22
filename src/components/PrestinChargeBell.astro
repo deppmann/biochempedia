@@ -3,8 +3,8 @@
  * PrestinChargeBell — the two-state reading of a nonlinear-capacitance (NLC) curve from the
  * Cochlear Amplifier lesson. Two stacked plots against membrane voltage: occupancy of the
  * contracted state f(V) = 1 / (1 + exp(-z (V - Vh) / (kT/e))) and normalized NLC = 4 f (1 - f),
- * with Vh = -112 mV, z = 0.70 and kT/e = 25.42 mV (295 K), the values of the lesson's worked
- * problem (gerbil prestin, induced HEK cell line, room temperature, Butan and colleagues, 2022).
+ * with Vh = -112 mV, z = 0.70 and kT/e = 25.42 mV (295 K), the values of the lesson's film and
+ * worked problem (gerbil prestin, induced HEK cell line, room temperature, Butan and colleagues, 2022).
  * Self-contained vanilla-TS Astro island. Original.
  */
 ---
@@ -24,7 +24,7 @@
     <div class="pcb-btnrow">
       <button type="button" class="pcb-btn" data-mirror>Mirror point</button>
       <span class="pcb-note">(available up to +26 mV)</span>
-      <button type="button" class="pcb-btn pcb-btn-quiet" data-reset>Reset to the worked problem</button>
+      <button type="button" class="pcb-btn pcb-btn-quiet" data-reset>Reset to the film’s example</button>
     </div>
   </div>
 
@@ -124,6 +124,7 @@
       const mv = 2 * VH - v;                       // same distance on the other side of Vh
       const mirrorOk = mv >= VMIN && mv <= VMAX;
 
+      vIn!.setAttribute('aria-valuetext', M(v) + ' millivolts');
       vOut!.textContent = M(v);
       zOut!.textContent = z.toFixed(2);
       zFlag!.textContent = isFit ? '(the fit)' : '(not the fit)';
