@@ -63,7 +63,7 @@ def purkinje(x,y,k=1,op=1,panel=True):
     return g.set_stroke(opacity=op) if op<1 else g
 
 def climbing(x,y,k=1,start=None):
-    """A climbing fibre: comes up from below, passes the cell body and winds up that one cell's main branches."""
+    """A climbing fiber: comes up from below, passes the cell body and winds up that one cell's main branches."""
     stem=[] if start is None else list(start)
     trunk=[(x+.32*k,y-.3*k),(x+.3*k,y+.05*k),(x+.06*k,y+.34*k),(x-.1*k,y+.52*k)]
     left=[(x-.1*k,y+.52*k),(x-.2*k,y+.82*k),(x-.42*k,y+.7*k),(x-.6*k,y+.98*k),(x-.82*k,y+.9*k),(x-.96*k,y+1.3*k)]
@@ -98,7 +98,7 @@ def mossy():
     return g
 
 def circuit():
-    """cells, parallel fibres (pieces ordered from back to front), granule cells. z-order carries the depth."""
+    """cells, parallel fibers (pieces ordered from back to front), granule cells. z-order carries the depth."""
     cells,pf,gran=VGroup(),VGroup(),VGroup()
     for k in range(3):
         c=purkinje(*at_depth(k,0,0)[:2],k=.95); c.set_z_index(10-4*k); cells.add(c)
@@ -149,7 +149,7 @@ def rules(n):
     return VGroup(box,*[rule_row(i) for i in range(n)])
 SYN=((2.52,1.2),(3.3+.189,1.62),(4.06,1.2))
 def synapse_stage(weak=False):
-    """One flat Purkinje fan, face-on. Three separate parallel fibres cross it, coming out of the screen; each meets it once."""
+    """One flat Purkinje fan, face-on. Three separate parallel fibers cross it, coming out of the screen; each meets it once."""
     d=np.array([.52,.27,0.])
     pf=VGroup(*[VGroup(Line(P(*q),P(*q)+d,color=CTX,stroke_width=3,stroke_opacity=.4),Line(P(*q)-d,P(*q),color=CTX,stroke_width=6).set_z_index(3)) for q in SYN])
     cell=purkinje(3.3,-.7,1.05)
@@ -157,7 +157,7 @@ def synapse_stage(weak=False):
     return VGroup(VGroup(*[f[0] for f in pf],*[f[1] for f in pf]),cell,dots,label('parallel fibres cross the fan',3.3,2.55,CTX,28),label('Purkinje cell',5,-.7,PUR,28))
 
 def error_fibre():
-    """The climbing fibre of this one cell, entering from below right and winding up its branches."""
+    """The climbing fiber of this one cell, entering from below right and winding up its branches."""
     return climbing(3.3,-.7,1.05,start=[(5.95,-1.02),(4.7,-1.05),(3.85,-1.1)])
 
 def rule_title(): return heading('The learning rule',PUR)

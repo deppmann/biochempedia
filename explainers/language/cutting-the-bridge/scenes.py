@@ -147,7 +147,7 @@ def brain_above():
 
 
 def callosum(side,shift=0):
-    """One half of the callosum: fibres that run from LEFT to RIGHT, stacked from front (genu) to back (splenium)."""
+    """One half of the callosum: fibers that run from LEFT to RIGHT, stacked from front (genu) to back (splenium)."""
     k=-1 if side=='left' else 1; g=VGroup()
     for i,y in enumerate(np.linspace(1.3,-1.25,18)):
         bend=.55*(i/8.5-1)**3   # the first fibres curve forward and the last ones backward inside each hemisphere
