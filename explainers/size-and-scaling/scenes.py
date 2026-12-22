@@ -164,7 +164,7 @@ def gauge(center, r, tr, color=BLUE, wrap=False, ring_color=TEXT):
 def planarian(w=5.5, color=TEXT):
     body = Ellipse(width=w, height=w * 0.24, stroke_color=color, stroke_width=4, fill_color=color, fill_opacity=0.1)
     ears = VGroup(*[Circle(radius=w * 0.04, stroke_color=color, stroke_width=3, fill_color=color, fill_opacity=0.1)
-                    .move_to([-w * 0.43, s * w * 0.12, 0]) for s in (1, -1)])
+                    .move_to([-w * 0.43, s * w * 0.08, 0]) for s in (1, -1)])
     eyes = VGroup(*[Dot(radius=w * 0.015, color=color).move_to([-w * 0.36, s * w * 0.04, 0]) for s in (1, -1)])
     g = VGroup(body, ears, eyes)
     g.body = body
@@ -198,26 +198,39 @@ def mouse(center=ORIGIN, s=1.0, color=TEXT):
 
 
 def lungs(mp, s):
+    """Both lungs in the chest, one on each side of the heart (the far one a little higher and to the right);
+    the windpipe forks at (-2.0, 0.62) into two bronchi, one to each lung, and each branches inside its lung."""
     lg = VGroup()
-    for x in (-2.75, -0.8):
-        lg.add(Ellipse(width=1.5 * s, height=1.8 * s, stroke_color=PALE, stroke_width=3, fill_color=PALE, fill_opacity=0.15).move_to(mp(x, 0.5)))
+    for x, y in ((-1.15, 0.5), (-1.7, 0.2)):
+        lg.add(Ellipse(width=1.6 * s, height=1.75 * s, stroke_color=PALE, stroke_width=3, fill_color=PALE, fill_opacity=0.13).move_to(mp(x, y)))
     br = VGroup()
-    for x in (-2.75, -0.8):
-        for dy in (0.6, 0.2, -0.2):
-            br.add(Line(mp(-1.77, 0.9), mp(x + (0.3 if x < -2 else -0.3), 0.5 + dy), stroke_width=2, color=PALE))
+    for (x, y), tips in (((-1.15, 0.8), ((0.3, 0.25), (0.5, -0.05), (0.35, -0.4))), ((-1.95, 0.4), ((-0.38, 0.05), (-0.34, -0.12), (0.3, -0.08)))):
+        br.add(Line(mp(-2.0, 0.62), mp(x, y), stroke_width=5, color=PALE))
+        for dx, dy in tips:
+            br.add(Line(mp(x, y), mp(x + dx, y + dy), stroke_width=2, color=PALE))
     return VGroup(lg, br)
 
 
 def channels(mp, src, seed=3):
+    """Closed blood vessels: each leaves the heart, turns at its far end and comes back; the last two are the wide
+    loops to the two lungs.
+    `outs` holds the paths that carry oxygen: from the lungs to the heart and from the heart to the body."""
     rng = np.random.default_rng(seed)
-    targets = [(-4.2, 0.7), (-3.6, -0.9), (-0.5, 1.5), (2.2, 1.1), (0.5, -1.5), (2.6, -1.75), (-1.5, -1.75), (4.1, -0.1), (3.3, 0.5), (1.0, 0.2)]
-    paths = VGroup()
-    for tx, ty in targets:
-        a = np.array(src, float)
+    targets = [(-3.6, 0.8), (-3.6, -0.8), (0.4, 1.45), (2.2, 1.1), (0.5, -1.5), (2.5, -1.7), (-1.5, -1.75), (3.6, -0.2), (3.1, 0.5), (1.0, 0.2), (-0.75, 0.75), (-1.95, 0.6)]
+    paths, outs = VGroup(), []
+    a = np.array(src, float)
+    k = abs((mp(1, 0) - mp(0, 0))[0])
+    for j, (tx, ty) in enumerate(targets):
         b = mp(tx, ty)
-        c1 = a + (b - a) * 0.35 + np.array([rng.normal(0, 0.25), rng.normal(0, 0.25), 0])
-        c2 = a + (b - a) * 0.7 + np.array([rng.normal(0, 0.25), rng.normal(0, 0.25), 0])
-        paths.add(CubicBezier(a, c1, c2, b).set_stroke(RED, 4))
+        u = (b - a) / np.linalg.norm(b - a)
+        w = np.array([-u[1], u[0], 0]) * (0.42 if j >= 10 else 0.15) * k
+        n1, n2 = (np.array([rng.normal(0, 0.16), rng.normal(0, 0.16), 0]) * k * (j < 10) for _ in range(2))
+        go = CubicBezier(a, a + (b - a) * 0.35 + n1 + w, a + (b - a) * 0.8 + n2 + w, b)
+        back = CubicBezier(b, a + (b - a) * 0.8 + n2 - w, a + (b - a) * 0.35 + n1 - w, a)
+        loop = VMobject().set_points(np.vstack([go.points, back.points])).set_stroke(RED, 7 if j >= 10 else 3)
+        paths.add(loop)
+        outs.append(back if j >= 10 else go)
+    paths.outs = outs[10:] + outs[:5] + outs[10:] + outs[5:10]
     return paths
 
 
@@ -268,14 +281,14 @@ class S01Hook(SpokenScene):
         self.play(FadeIn(lab1, shift=UP * 0.15), run_time=0.6)
         self.at("A mouse", lead=0.1)
         m, mp = mouse([3.7, 0.0, 0], 0.5)
-        lg = lungs(mp, 0.5)
+        lg = VGroup(lungs(mp, 0.5), CubicBezier(mp(-5.0, 0.0), mp(-3.9, 0.05), mp(-2.9, 0.1), mp(-2.0, 0.62)).set_stroke(PALE, 3))
         ht = heart_shape(0.5, mp(-1.75, -0.35))
         beat(ht, 0.9)
         self.play(FadeIn(m), FadeIn(lg), FadeIn(ht), run_time=0.7)
         lab2 = T("lungs and heart", 32, TEXT).move_to([3.7, -1.6, 0])
         self.at("both")
         self.play(FadeIn(lab2, shift=UP * 0.15), run_time=0.6)
-        q = T("?", 110, YELLOW, font=TITLE_FONT).move_to([0.0, 0.3, 0])
+        q = T("?", 84, YELLOW, font=TITLE_FONT).move_to([0.2, 0.55, 0])
         pulse(q, 1.0, 0.18)
         self.at("what changed")
         self.play(FadeIn(q, scale=1.4), run_time=0.5)
@@ -793,19 +806,19 @@ class S15Mouse(SpokenScene):
         self.at("moves fluid", lead=0.0)
         self.play(LaggedStart(*[Create(c) for c in chs], lag_ratio=0.1), run_time=1.8)
         lg = lungs(mp, 1.12)
-        trach = CubicBezier(mp(-4.8, 0.0), mp(-4.0, 0.9), mp(-3.0, 1.0), mp(-1.77, 0.9)).set_stroke(RED, 4)
+        trach = CubicBezier(mp(-5.0, 0.0), mp(-3.9, 0.05), mp(-2.9, 0.1), mp(-2.0, 0.62)).set_stroke(PALE, 5)
         self.at("pumped air", lead=0.0)
-        self.play(FadeIn(lg), Create(trach), run_time=1.0)
-        air = dots(4, RED, 0.08)
+        self.play(FadeIn(lg), chs[10:].animate.set_z_index(5), Create(trach), run_time=1.0)
+        air = dots(4, PALE, 0.08)
         for i, a in enumerate(air):
             on_path(a, trach, 1.6, off=i / 4)
         self.add(air)
         blue = dots(14, BLUE, 0.1)
         for i, d in enumerate(blue):
-            on_path(d, chs[i % len(chs)], 2.6 + 0.2 * (i % 3), off=(i * 0.31) % 1)
+            on_path(d, chs.outs[i % len(chs.outs)], 2.6 + 0.2 * (i % 3), off=(i * 0.31) % 1)
         self.at("pumped blood", lead=0.0)
         self.play(FadeIn(blue), run_time=0.6)
-        al = T("air", 32, RED).move_to(mp(-4.4, 1.9))
+        al = T("air", 32, PALE).move_to(mp(-4.95, 1.15))
         bl = T("blood", 32, RED).move_to([4.8, -3.1, 0])
         self.add(al, bl)
         self.at("carry")
@@ -917,11 +930,11 @@ class S17Rule(SpokenScene):
             c.set_stroke(RED, 2)
         l3 = T("pump fluid", 30, TEXT).move_to([4.5, -3.1, 0])
         self.at("pump fluid", lead=0.3)
-        self.play(FadeIn(mm), FadeIn(ht), FadeIn(l3), run_time=0.6)
+        self.play(FadeIn(mm), FadeIn(ht), FadeIn(lungs(mmp, 0.36)), FadeIn(CubicBezier(mmp(-5.0, 0.0), mmp(-3.9, 0.05), mmp(-2.9, 0.1), mmp(-2.0, 0.62)).set_stroke(PALE, 2.5)), FadeIn(l3), run_time=0.6)
         self.play(LaggedStart(*[Create(c) for c in chs], lag_ratio=0.1), run_time=1.0)
         bd = dots(8, BLUE, 0.05)
         for i, d in enumerate(bd):
-            on_path(d, chs[i % len(chs)], 2.2, off=(i * 0.3) % 1)
+            on_path(d, chs.outs[i % len(chs.outs)], 2.2, off=(i * 0.3) % 1)
         self.add(bd)
         self.at("bulk flow", lead=0.1)
         sr = SurroundingRectangle(VGroup(mm, l3), color=RED, buff=0.15, stroke_width=4)

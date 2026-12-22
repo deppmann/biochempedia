@@ -157,7 +157,7 @@ def bounce_stream(kind, n, gate, seed=0):
         m = shape(kind)
         y = -0.6 + rng.uniform(-0.3, 0.3)
         x0 = -6.0 + rng.uniform(0, 0.4)
-        r = Route([(x0, y), (-4.85, y), (x0 + 0.5, y + rng.uniform(-0.2, 0.2)), (x0, y)])
+        r = Route([(x0, y), (-5.16, y), (x0 + 0.5, y + rng.uniform(-0.2, 0.2)), (x0, y)])
         m.route0 = m.route = r
         m.route_hop, m.s_hop, m.trig, m.policy = r, None, None, "chance"
         m.gate, m.speed, m.fade, m.started, m.decided = gate, 0.8, False, False, False
@@ -169,10 +169,10 @@ def bounce_stream(kind, n, gate, seed=0):
 
 
 def blood_stream(gate, n=14):
-    pts = [(-6.5, 2.9), (-6.1, 0.15)]
-    for a in np.linspace(115, 425, 16):
+    pts = [(-6.5, 2.9), (KNOT[0] + 0.66 * np.cos(np.radians(116)), KNOT[1] + 0.66 * np.sin(np.radians(116)))]
+    for a in np.linspace(116, 422, 16):
         pts.append((KNOT[0] + 0.42 * np.cos(np.radians(a)), KNOT[1] + 0.42 * np.sin(np.radians(a))))
-    pts += [(-5.3, 0.2), (-5.2, CAP_Y), (6.15, CAP_Y)]
+    pts += [(KNOT[0] + 0.66 * np.cos(np.radians(62)), KNOT[1] + 0.66 * np.sin(np.radians(62))), (-5.2, CAP_Y), (6.15, CAP_Y)]
     r = Route(pts)
     out = VGroup()
     rng = random.Random(3)
@@ -202,8 +202,8 @@ def world_parts():
     cw = 6.2 - (-5.2)
     cfill = Rectangle(width=cw, height=CAP_H, stroke_width=0, fill_color=RED, fill_opacity=0.16).move_to([(6.2 - 5.2) / 2, CAP_Y, 0])
     cl = VGroup(*[Line([-5.2, CAP_Y + s * CAP_H / 2, 0], [6.2, CAP_Y + s * CAP_H / 2, 0], color=RED, stroke_width=3) for s in (1, -1)])
-    aff = Line([-6.5, 2.9, 0], [-6.1, 0.15, 0], color=RED, stroke_width=16).set_opacity(0.45)
-    eff = Line([-5.3, 0.2, 0], [-5.2, CAP_Y, 0], color=RED, stroke_width=16).set_opacity(0.45)
+    aff = Line([-6.5, 2.9, 0], [KNOT[0] + 0.66 * np.cos(np.radians(116)), KNOT[1] + 0.66 * np.sin(np.radians(116)), 0], color=RED, stroke_width=16).set_opacity(0.45)
+    eff = Line([KNOT[0] + 0.66 * np.cos(np.radians(62)), KNOT[1] + 0.66 * np.sin(np.radians(62)), 0], [-5.2, CAP_Y, 0], color=RED, stroke_width=16).set_opacity(0.45)
     return dict(cap=cap, patch=patch, tfill=tfill, tl=tl, knot=knot, cfill=cfill, cl=cl, aff=aff, eff=eff)
 
 
@@ -372,12 +372,12 @@ class S03Filter(Base):
         gb = ValueTracker(0)
         bounce = VGroup(bounce_stream("cell", 3, gb, 1), bounce_stream("protein", 2, gb, 2))
         self.add(mix, bounce)
-        barrier = DashedVMobject(Circle(radius=0.98, color=TEXT, stroke_width=4), num_dashes=24).move_to(KNOT)
+        barrier = DashedVMobject(Circle(radius=0.75, color=TEXT, stroke_width=4), num_dashes=24).move_to(KNOT)
         self.play(Create(barrier), run_time=0.8)
         g.set_value(1)
         gb.set_value(1)
         blab = T("barrier", 30, TEXT).move_to([-5.4, -2.7, 0])
-        barr = Arrow([-5.4, -2.4, 0], [-5.4, -1.62, 0], color=TEXT, buff=0, stroke_width=5)
+        barr = Arrow([-5.4, -2.4, 0], [-5.4, -1.36, 0], color=TEXT, buff=0, stroke_width=5)
         self.at("a barrier")
         self.play(FadeIn(blab, shift=UP * 0.1), GrowArrow(barr), run_time=0.6)
         cl = T("Bowman's capsule", 30, TEXT).move_to([-2.3, 1.3, 0])
@@ -488,8 +488,9 @@ class S06Sodium(Base):
         t1 = ValueTracker(0)
         t2 = ValueTracker(0)
         s1 = make_stream("salt", 9, g, hop=(-3.2, -2.3), trig=t1, policy="wait", speed=0.9, seed=11, spacing=0.4, follow="water", lag=0.45)
-        s2 = make_stream("salt", 3, g, hop=(0.4, 2.6), trig=t2, policy="wait", speed=0.9, seed=12, spacing=0.4, nohop=1, lag=0.5)
-        self.add(s1, s2)
+        s2 = make_stream("salt", 3, g, hop=(0.4, 2.6), trig=t2, policy="wait", speed=0.9, seed=12, spacing=0.4, nohop=1, lag=0.5, follow="water")
+        s3 = make_stream("water", 3, g, speed=0.9, seed=13, spacing=0.7)
+        self.add(s1, s2, s3)
         r_lab = T("sodium:", 28, ORANGE).move_to([-6.4, ROW_Y["sodium"], 0], aligned_edge=LEFT)
         self.at("next sodium")
         g.set_value(1)
@@ -533,7 +534,6 @@ class S07Drug(Base):
         seg = self.seg(-3.5, -0.7, "proximal tubule", TEXT)
         self.play(FadeIn(seg, shift=UP * 0.1), run_time=0.6)
         sarr = Arrow([-1.7, 1.75, 0], [-1.7, -0.1, 0], color=PURPLE, buff=0, stroke_width=8)
-        sarr.rotate(PI, about_point=sarr.get_center())
         sl = T("secreted", 30, PURPLE).move_to([-0.9, 0.85, 0], aligned_edge=LEFT)
         self.at("also secretes")
         ts.set_value(1)
