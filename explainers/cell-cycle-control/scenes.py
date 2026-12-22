@@ -392,13 +392,24 @@ class S10Idea(World):
 
 
 class Spindle(World):
+    YS=(.86,-.14)
+    def chromosomes(self):
+        self.chrom=VGroup(*[VGroup(Line([-3.41,y+.38,0],[-3.09,y-.38,0],color=GREY,stroke_width=9),
+                                   Line([-3.09,y+.38,0],[-3.41,y-.38,0],color=GREY,stroke_width=9)) for y in self.YS])
+        return self.chrom
+    def fibers(self,y,apart=0):
+        return VGroup(Line([-5.35,.35,0],[-3.31-apart,y,0],color=TEXT,stroke_width=3,stroke_opacity=.75),
+                      Line([-1.15,.35,0],[-3.19+apart,y,0],color=TEXT,stroke_width=3,stroke_opacity=.75))
+
     def setup_spindle(self):
         self.world(paired=True,active=True,phase="M")
         self.pos.set_value(.82);self.remove(self.nuc)
         self.add(self.chromosomes())
-        self.spindle=VGroup(*[Line([x,.35,0],[cx,.35,0],color=GREY,stroke_width=2)
-            for x,cx in [(-5.2,-3.9),(-1.3,-2.6)]])
-        self.coh=VGroup(*[Circle(radius=.22,color=GREY,stroke_width=4).move_to([x,.35,0]) for x in [-3.9,-2.6]])
+        # both chromosomes sit midway between two poles; each one's two sisters are tied to opposite poles
+        self.poles=VGroup(*[Dot([x,.35,0],radius=.11,color=GREY) for x in (-5.35,-1.15)])
+        self.spindle=VGroup(*[self.fibers(y) for y in self.YS])
+        self.coh=VGroup(*[Circle(radius=.17,color=GREY,stroke_width=4).move_to([-3.25,y,0]) for y in self.YS])
+        self.add(self.poles)
         self.sec=chip("securin",PINK).move_to([-4.0,1.55,0])
         self.apc=chip("APC",RED).move_to([-2.5,1.55,0])
         self.tether=Line([-2.5,1.88,0],[-2.5,2.2,0],color=TEXT,stroke_width=3)
@@ -407,12 +418,12 @@ class Spindle(World):
 
 class S11SpindleHold(Spindle):
     def construct(self):
-        self.setup_spindle();self.spindle[1].set_opacity(0)
+        self.setup_spindle();self.spindle[1][1].set_stroke(opacity=0)      # one sister still has no fiber, so the checkpoint holds
         self.cue("now the fall",self.heading("Wait before anaphase"))
         self.cue("one enzyme",Indicate(self.apc,color=RED))
         self.cue("until every chromosome",Indicate(self.chrom[1],color=TEXT),self.caption("cohesin holds sisters"))
         self.cue("a checkpoint holds",Indicate(self.tether),self.caption("APC held back",RED))
-        self.cue("the cell waits",self.spindle[1].animate.set_opacity(1),self.tether.animate.set_opacity(.4))
+        self.cue("the cell waits",Indicate(self.chrom[1],color=TEXT),Indicate(self.tether))
         self.finish()
 
 
@@ -424,11 +435,11 @@ class S12ApcTags(Spindle):
                      for p in [self.sec.get_right(),self.pairs[1].get_center()+UP*.45]])
         self.cue("tags two proteins",TransformFromCopy(self.apc,tags[0]),TransformFromCopy(self.apc,tags[1]))
         self.at("securin goes");self.destroy(VGroup(self.sec,tags[0]))
-        self.play(*[Transform(r,Arc(radius=.22,angle=PI,color=GREY).move_to(r)) for r in self.coh],
-            *[ch[0].animate.shift(LEFT*.6) for ch in self.chrom],*[ch[1].animate.shift(RIGHT*.6) for ch in self.chrom],run_time=.8)
+        self.play(*[FadeOut(r) for r in self.coh],*[Transform(s,self.fibers(y,.7)) for s,y in zip(self.spindle,self.YS)],
+            *[ch[0].animate.shift(LEFT*.7) for ch in self.chrom],*[ch[1].animate.shift(RIGHT*.7) for ch in self.chrom],run_time=.8)
         self.at("cyclin b goes");self.destroy(VGroup(*[m[2] for m in self.pairs],tags[1]))
         self.play(*[m[0].animate.set_stroke(BLUE) for m in self.pairs],self.pos.animate.set_value(.96),Transform(self.g,trace(GREEN_CYCLE,GREEN)),run_time=.8)
-        self.cue("the cell leaves",FadeOut(self.chrom),FadeOut(self.coh),FadeOut(self.spindle),FadeOut(self.apc),FadeIn(self.nuc),self.phase_to("G1"))
+        self.cue("the cell leaves",FadeOut(self.chrom),FadeOut(self.poles),FadeOut(self.spindle),FadeOut(self.apc),FadeIn(self.nuc),self.phase_to("G1"))
         self.divide();self.finish()
 
 

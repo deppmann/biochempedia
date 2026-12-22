@@ -36,7 +36,7 @@
     class="pgb-svg"
     viewBox="0 0 540 508"
     role="img"
-    aria-label="Side-view cross-section of the inner mitochondrial membrane: Complexes I to IV pump protons from the matrix into the intermembrane space, ATP synthase lets them flow back to make ATP. Below, a redox ladder places each electron carrier at its reduction potential."
+    aria-label="Side-view cross-section of the inner mitochondrial membrane: Complexes I, III and IV pump protons from the matrix into the intermembrane space (Complex II pumps none), ATP synthase lets them flow back to make ATP. Below, a redox ladder places each electron carrier at its reduction potential."
     data-stage
   ></svg>
 
@@ -103,7 +103,7 @@
   <p class="pgb-log" data-log aria-live="polite"></p>
   <p class="pgb-takeaway" data-takeaway role="status"></p>
 
-  <p class="pgb-foot">Here is the whole chapter in one sentence: the respiratory chain and ATP synthase are <em>two different machines that never touch</em>. The chain is a pump that charges a battery (the H⁺ gradient); ATP synthase is a motor that spends it. Cut the wire between them — add an uncoupler like 2,4-dinitrophenol — and electrons still flow, O₂ is still burned, but the protons leak back as heat and almost no ATP gets made. That is how brown fat keeps a newborn warm, through a regulated proton channel, UCP1. It is also why DNP, sold as a 1930s diet pill, melted fat by turning the battery into a heater, and killed people through uncontrolled overheating. Same physics, two destinies, decided entirely by whether the protons go through the motor.</p>
+  <p class="pgb-foot">Here is the whole chapter in one sentence: the respiratory chain and ATP synthase are <em>two different machines that never touch</em>. The chain is a pump that charges a battery (the H⁺ gradient); ATP synthase is a motor that spends it. Cut the wire between them — add an uncoupler like 2,4-dinitrophenol — and electrons still flow, O₂ is still burned, but the protons leak back as heat and almost no ATP gets made. That is how brown fat keeps a newborn warm, through a regulated proton channel, UCP1. It is also why DNP, sold as a 1930s diet pill, melted fat by turning the battery into a heater, and killed people through uncontrolled overheating. Same physics, two destinies, decided by whether the leak is regulated.</p>
 </figure>
 
 <script>
@@ -352,7 +352,7 @@
       const my = (MEM_TOP + MEM_BOT) / 2;
       g.appendChild(el('path', { d: `M${SYN_X - 14},${my - 14} L${SYN_X + 14},${my + 14} M${SYN_X + 14},${my - 14} L${SYN_X - 14},${my + 14}`, stroke: NAVY, 'stroke-width': 4.5, 'stroke-linecap': 'round' }));
     }
-    const synLabel = v.uncouple ? 'bypassed: no ATP' : v.oligo ? 'oligomycin: no ATP' : 'ADP + Pᵢ → ATP';
+    const synLabel = v.uncouple ? 'bypassed: no ATP' : v.oligo ? 'oligomycin: no ATP' : block ? 'pumps off: no ATP' : 'ADP + Pᵢ → ATP';
     g.appendChild(el('text', { x: SYN_X, y: 288, 'text-anchor': 'middle', fill: v.uncouple ? ORANGE : v.oligo ? NAVY : GOLD_INK, 'font-size': 10.5 * FS, 'font-weight': 700 }, synLabel));
 
     // ---- protons in the IMS (and in flight)
@@ -388,10 +388,10 @@
     for (let i = 0; i < LADDER.length; i++) {
       const r = LADDER[i];
       const y = ly(r.volts);
-      const live = i >= startRung && (!block || i <= endRung);
+      const live = i >= startRung && (!block || i <= endRung) && !(i === 1 && v.entry === 'NADH');
       const op = live ? 1 : 0.35;
       if (i < LADDER.length - 1) {
-        const n = LADDER[i + 1];
+        const n = LADDER[i === 0 ? 2 : i + 1];
         L.appendChild(el('path', { d: `M${r.x + 22},${y} L${n.x - 22},${ly(n.volts)}`, stroke: FAINT, 'stroke-width': 1.5, 'stroke-dasharray': '3 3', fill: 'none', opacity: op }));
       }
       L.appendChild(el('line', { x1: r.x - 22, y1: y, x2: r.x + 22, y2: y, stroke: live ? NAVY : SLATE, 'stroke-width': 3, 'stroke-linecap': 'round', opacity: op }));
@@ -407,9 +407,10 @@
       L.appendChild(el('path', { d: `M${x - 6},${y - 6} L${x + 6},${y + 6} M${x + 6},${y - 6} L${x - 6},${y + 6}`, stroke: RED, 'stroke-width': 3, 'stroke-linecap': 'round' }));
     }
     if (v.ladderPos !== null) {
-      const i = Math.min(LADDER.length - 1, Math.floor(v.ladderPos));
-      const j = Math.min(LADDER.length - 1, i + 1);
-      const f = v.ladderPos - i;
+      const skip = v.entry === 'NADH' && v.ladderPos < 2;
+      const i = skip ? 0 : Math.min(LADDER.length - 1, Math.floor(v.ladderPos));
+      const j = skip ? 2 : Math.min(LADDER.length - 1, i + 1);
+      const f = skip ? v.ladderPos / 2 : v.ladderPos - i;
       const x = LADDER[i].x + (LADDER[j].x - LADDER[i].x) * f;
       const y = ly(LADDER[i].volts) + (ly(LADDER[j].volts) - ly(LADDER[i].volts)) * f;
       L.appendChild(el('circle', { cx: x, cy: y, r: 5.5, fill: ORANGE, stroke: '#fff', 'stroke-width': 1.5 }));
@@ -491,21 +492,21 @@
         return `Uncoupler engaged${s.oligo ? ' (oligomycin is still blocking the synthase, but the leak lets protons back in, so electrons race again)' : ''}: the pumps still work, but the protons skip ATP synthase and leak straight back across the membrane. Electrons still flow and O₂ is still consumed — the energy comes out as HEAT, not ATP. Brown fat does this on purpose through UCP1; DNP does it with no control.`;
       }
       if (s.oligo) {
-        return s.stalled
+        return s.hPlus + pumpedPerPair() > STALL
           ? 'Oligomycin blocks ATP synthase: the gradient fills and the pumps stall, so oxygen use nearly stops. Now switch on DNP: the leak lets protons back in and electrons race again, with all the energy lost as heat.'
-          : `Oligomycin blocks ATP synthase, so protons have no way back in. Each pair still pumps ${pumpedPerPair()} H⁺, but no ATP is made and the gradient keeps filling. Keep sending pairs and watch what back-pressure does to electron flow.`;
+          : `Oligomycin blocks ATP synthase, so protons cannot return through it. Each pair still pumps ${pumpedPerPair()} H⁺, but no ATP is made and the gradient keeps filling. Keep sending pairs and watch what back-pressure does to electron flow.`;
       }
       const lead = s.inhib === 'I' && s.entry === 'FADH2'
         ? 'Rotenone blocks Complex I — but FADH₂ enters at Complex II, downstream of the block, so its electrons flow on untouched. Where flow stops tells you where the block is. '
         : '';
-      if (s.pairs === 0) {
+      if (s.pairs === 0 || (s.atp === 0 && s.hPlus === 0)) {
         return `${lead}Idle. The chain is loaded but no electrons are moving. Send an electron pair and watch the pumps charge the battery.`;
       }
       if (s.atp === 0) {
         return `${lead}Charging: the pumps have stored ${s.hPlus} H⁺, but ATP synthase only turns once the gradient is above the threshold. Send another pair.`;
       }
       const n = pumpedPerPair();
-      return `${lead}Coupled and running. Each ${s.entry === 'NADH' ? 'NADH' : 'FADH₂'} pair pumps ${n} H⁺${s.entry === 'FADH2' ? ' (it skips Complex I, and Complex II pumps none)' : ''}; at ~4 H⁺ per ATP that buys ~${(n / H_PER_ATP).toFixed(1)} ATP. The first dozen H⁺ only charged the battery, so the running total lags — keep sending pairs and ATP ÷ pairs climbs toward ${(n / H_PER_ATP).toFixed(1)}.`;
+      return `${lead}Coupled and running. Each ${s.entry === 'NADH' ? 'NADH' : 'FADH₂'} pair pumps ${n} H⁺${s.entry === 'FADH2' ? ' (it skips Complex I, and Complex II pumps none)' : ''}; at ~4 H⁺ per ATP that buys ~${(n / H_PER_ATP).toFixed(1)} ATP. The first dozen H⁺ only charged the battery, so the running total lags — over many pairs, each new one of this kind adds about ${(n / H_PER_ATP).toFixed(1)} ATP.`;
     }
 
     function statusClass(): void {

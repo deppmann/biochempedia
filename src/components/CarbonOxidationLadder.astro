@@ -49,14 +49,14 @@
   // (0 vs +0.67), because the pyruvate→acetyl-CoA step exports the oxidized carbon as CO₂.
   const RUNGS: Rung[] = [
     { name: 'Methane (CH₄)', sub: 'reference — not a cellular fuel', ox: -4, oxLabel: '−4', kcal: 13.3, kcalLabel: '≈ 13 kcal/g', ref: true,
-      note: 'The most reduced carbon possible — every bond is to hydrogen. Shown only as the floor of the scale; cells do not burn methane, but it marks where "fully reduced" lives.' },
+      note: 'The most reduced carbon possible — every bond is to hydrogen. Shown only as the reduced end of the scale; our cells do not burn methane, but it marks where "fully reduced" lives.' },
     { name: 'Palmitate (fatty acid)', sub: 'fat — the body’s energy store', ox: -1.75, oxLabel: '−1.75', kcal: 9, kcalLabel: '9 kcal/g', ref: false,
       note: 'Fifteen of its sixteen carbons are −CH₂− or −CH₃ carbons at −2 or −3; only the carboxyl carbon (+3) is oxidized, which pulls the average to −1.75. This deep reduction is exactly why fat is the densest fuel the body keeps — about 9 kcal/g, more than double sugar.' },
     { name: 'Glucose (carbohydrate)', sub: 'blood sugar — the fast fuel', ox: 0, oxLabel: '0', kcal: 4, kcalLabel: '4 kcal/g', ref: false,
-      note: 'Each carbon already carries an oxygen, so the average oxidation state is right at zero — halfway between fully reduced fat and fully oxidized CO₂. Fewer electrons to give up than fat, hence ~4 kcal/g.' },
+      note: 'Each carbon already carries an oxygen, so the average oxidation state is right at zero — halfway between fully reduced methane (−4) and fully oxidized CO₂ (+4). Fewer electrons to give up than fat, hence ~4 kcal/g.' },
     { name: 'Acetate / Acetyl-CoA', sub: 'the carbon that enters the TCA cycle', ox: 0, oxLabel: '0', kcal: 3.5, kcalLabel: '≈ 3.5 kcal/g', ref: false,
-      note: 'Two carbons whose oxidation states average to zero (one methyl near −3, one carboxyl near +3). This is the universal hand-off point: whatever the fuel, its carbons funnel through here on their way to CO₂. Why does it sit above pyruvate, even though pyruvate is converted into it? Pyruvate dehydrogenase removes pyruvate’s most oxidized carbon as CO₂ (and the electrons as NADH), so the two carbons left behind average 0.' },
-    { name: 'Pyruvate', sub: 'glycolysis product', ox: 0.67, oxLabel: '≈ +0.7', kcal: 2.9, kcalLabel: '≈ 2.9 kcal/g', ref: false,
+      note: 'Two carbons whose oxidation states average to zero (one methyl near −3, one carboxyl near +3). This is the universal hand-off point: most fuel carbon funnels through here on its way to CO₂. Why does it sit above pyruvate, even though pyruvate is converted into it? Pyruvate dehydrogenase removes pyruvate’s most oxidized carbon as CO₂ (and the electrons as NADH), so the two carbons left behind average 0.' },
+    { name: 'Pyruvate', sub: 'glycolysis product', ox: 0.67, oxLabel: '≈ +0.7', kcal: 3.2, kcalLabel: '≈ 3.2 kcal/g', ref: false,
       note: 'Three carbons, already partly oxidized on the way down from glucose. Closer to CO₂ than glucose is, so less energy remains to extract.' },
     { name: 'Carbon dioxide (CO₂)', sub: 'fully oxidized — metabolic ash', ox: 4, oxLabel: '+4', kcal: 0, kcalLabel: '0 kcal/g', ref: false,
       note: 'The most oxidized carbon there is — every bond is to oxygen, no electrons left to surrender. This is where all fuel carbons end up, and the reason it cannot be burned for energy: there is nothing left to take.' },
@@ -105,11 +105,11 @@
       barEl.style.background = colorFor(r);
       noteEl.textContent = r.note;
       whyEl.textContent = r.ref
-        ? 'Methane marks the floor of the scale: carbon cannot be more reduced than −4. Cells do not burn it, but it shows that the more hydrogen a carbon carries, the more electrons (and energy) it can give up.'
+        ? 'Methane marks the reduced end of the scale: carbon cannot be more reduced than −4. Our cells do not burn it, but it shows that the more hydrogen a carbon carries, the more electrons (and energy) it can give up.'
         : r.ox >= OX_MAX
-        ? 'CO₂ is the end of the line: its carbon is maxed out at +4, so there are no electrons left to feed the chain and no ATP left to make. Every fuel below is just a carbon that has not yet fallen this far.'
+        ? 'CO₂ is the end of the line: its carbon is maxed out at +4, so there are no electrons left to feed the chain and no ATP left to make. Every fuel above is just a carbon that has not yet fallen this far.'
         : r.ox <= -1.5
-          ? 'This fuel’s carbons sit far above CO₂ — a deep reservoir of electrons. The cell oxidizes them step by step, banking ATP at each handoff. Maximum distance from CO₂ means maximum energy, the main reason fat yields about 9 kcal/g. It is also the store because it is kept nearly water-free, while glycogen carries about twice its weight in water.'
+          ? 'This fuel’s carbons sit far above CO₂ — a deep reservoir of electrons. The cell oxidizes them step by step, banking ATP at each handoff. A greater distance from CO₂ means more energy, the main reason fat yields about 9 kcal/g. It is also the store because it is kept nearly water-free, while glycogen carries about twice its weight in water.'
           : 'A middle rung: partly oxidized already, so some electrons have been spent but more remain. Its energy density tracks how far its carbons still sit above CO₂.';
     }
 

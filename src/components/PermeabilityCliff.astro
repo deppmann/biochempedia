@@ -158,7 +158,7 @@
       cancelAnimationFrame(animId);
       drawStage();
       const lp = effectiveLogP(mol);
-      const crosses = lp > -7.5; // ions / blocked species below this bounce off the core
+      const crosses = lp > -6.75; // ions / blocked species below this bounce off the core
       const puck = el('g', {}) as SVGGElement;
       const r = mol.label.length > 4 ? 15 : 12;
       const dot = el('circle', { cx: 0, cy: 0, r, fill: KLASS_COLOR[mol.klass], stroke: '#fff', 'stroke-width': 2 });
@@ -246,7 +246,7 @@
       let maxLp = lp, fastest = selected.label;
       tested.forEach(({ mol, effLogP }) => { if (effLogP > maxLp) { maxLp = effLogP; fastest = mol.label; } });
       rateOut.textContent = maxLp === lp
-        ? `crossing rate: the fastest you have tested so far`
+        ? `crossing rate: ${[...tested.values()].some((t) => t.mol.id !== selected!.id && t.effLogP === lp) ? 'tied for ' : ''}the fastest you have tested so far`
         : `crossing rate: ${fmtRel(Math.pow(10, lp - maxLp))} times as fast as ${fastest}`;
     }
 
@@ -260,7 +260,7 @@
       desolvNote.textContent = charged ? '(drag to change this ion’s toll)' : '(select a charged species)';
       if (charged) { desolv.value = String(mol.dGdesolv); }
       desolvOut.textContent = charged ? desolv.value : '—';
-      info.textContent = mol.rule + (mol.id === 'h2o' && aqp.checked ? ' With an aquaporin open, water now races through — ions still cannot.' : '')
+      info.textContent = mol.rule + (mol.id === 'h2o' && aqp.checked ? ' With an aquaporin open, water now races through — ions cannot use this water channel.' : '')
         + (mol.id === 'k' && kch.checked ? ' With a K⁺ channel, polar groups stand in for K⁺’s water, so the toll is repaid and K⁺ crosses fast. The channel changes how fast, not which way. Na⁺ is still blocked.' : '');
       const eff = effectiveLogP(mol);
       tested.set(mol.id, { mol, effLogP: eff });
@@ -274,7 +274,7 @@
       desolvOut.textContent = desolv.value;
       const eff = effectiveLogP(selected);
       tested.set(selected.id, { mol: selected, effLogP: eff });
-      info.textContent = `${selected.label}: toll ${desolv.value} kJ/mol → log P ${eff.toFixed(1)}. ${selected.id === 'k' && kch.checked ? 'With the channel open, its filter repays this toll, so moving it changes nothing here.' : 'About 6 kJ/mol moves permeability tenfold.'}`;
+      info.textContent = `${selected.label}: toll ${desolv.value} kJ/mol → log P ${eff.toFixed(1)}${eff < LOGP_MIN ? ' (below the plot; the point stays at the bottom edge)' : ''}. ${selected.id === 'k' && kch.checked ? 'With the channel open, its filter repays this toll, so moving it changes nothing here.' : 'About 6 kJ/mol moves permeability tenfold.'}`;
       animateCrossing(selected);
       drawPlot();
       updateRate();

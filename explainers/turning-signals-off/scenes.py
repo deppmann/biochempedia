@@ -498,21 +498,29 @@ class S04Rebuild(FilmScene):
         self.play(Create(vesicle), FadeIn(ves_lbl), run_time=1.8)
 
         self.at("The receptor sat")
-        rec = make_receptor(center=[-4.0, 0.15, 0], scale=0.68, n_phosphates=0, show_agonist=True, show_dock=True, p_letters=False)
-        rec_lbl = T("receptor", size=26, color=AG_COL).next_to(rec.body, UP, buff=0.18)
+        # the receptor crosses the vesicle's membrane; as in the test, the face that meets the G protein looks outward
+        rec = make_receptor(center=ORIGIN, scale=0.68, n_phosphates=0, show_agonist=True, show_dock=True, p_letters=False)
+        slots = VGroup(*[Dot(s, radius=0.01).set_opacity(0) for s in rec.tail_slots])
+        VGroup(rec, slots).rotate(PI / 2, about_point=ORIGIN).shift(np.array([-1.90, 0.1, 0]))
+        rec.tail_slots = [d.get_center() for d in slots]
+        rec_lbl = T("receptor", size=26, color=AG_COL).move_to([-3.75, 0.1, 0])
         self.play(FadeIn(rec, rec_lbl), run_time=1.1)
 
         # Purified G protein added beside it -> coupling readout rises
         self.at("beside purified")
-        gp = make_g_protein(pos=[-0.4, 2.0, 0], on=False, label="G protein", scale=0.95)
+        gp = make_g_protein(pos=[-0.12, -2.0, 0], on=False, label="G protein", scale=0.8)
         self.play(FadeIn(gp), run_time=0.4)
-        self.play(gp.animate.move_to([-0.5, 0.85, 0]), coup_t.animate.set_value(0.95), run_time=1.4)
+        self.play(gp.animate.move_to([-0.14, 0.02, 0]), coup_t.animate.set_value(0.95), run_time=1.1)
+        # docked: part of it fills the receptor's slot, and its lipid anchor is in the vesicle's membrane
+        plug = RoundedRectangle(corner_radius=0.06, width=0.40, height=0.50, stroke_color=GP_COL, stroke_width=3, fill_color=GP_COL, fill_opacity=0.6).move_to([-1.20, 0.02, 0])
+        anchor = VMobject(color=GP_COL, stroke_width=5).set_points_smoothly([np.array(p) for p in ([-0.75, -0.30, 0.], [-0.95, -0.72, 0.], [-1.5, -0.80, 0.], [-2.02, -0.70, 0.])])
+        self.play(FadeIn(plug), FadeIn(anchor), run_time=0.3)
 
         # Candidate proteins added one at a time -> kinase adds phosphate
         self.at("added candidate proteins")
-        grk = make_grk(pos=[-0.4, -2.0, 0], label="kinase")
+        grk = make_grk(pos=[0.45, 2.2, 0], label="kinase")
         self.play(FadeIn(grk), run_time=0.4)
-        self.play(grk.animate.move_to([-0.6, -1.05, 0]), run_time=1.2)
+        self.play(grk.animate.move_to([0.45, 1.25, 0]), run_time=1.2)
         p_marks = VGroup(*[make_p_badge(s, radius=0.14, with_letter=False) for s in rec.tail_slots])
         self.play(FadeIn(p_marks), phos_t.animate.set_value(0.90), run_time=1.2)
 
@@ -531,8 +539,11 @@ class S05Purify(FilmScene):
         tag = scope_tag("schematic")
 
         def panel_contents(cx, p_init=0.05, c_init=0.95):
-            ves = Circle(radius=1.08, stroke_color=MEM_COL, stroke_width=3, fill_color=MEM_COL, fill_opacity=0.10).move_to([cx - 1.78, 0.35, 0])
-            rec = make_receptor(center=[cx - 2.16, 0.45, 0], scale=0.40, n_phosphates=0, show_agonist=True, show_dock=False, p_letters=False)
+            ves = Circle(radius=0.80, stroke_color=MEM_COL, stroke_width=4, fill_color=MEM_COL, fill_opacity=0.10).move_to([cx - 2.08, 0.10, 0])
+            rec = make_receptor(center=ORIGIN, scale=0.40, n_phosphates=0, show_agonist=True, show_dock=False, p_letters=False)
+            slots = VGroup(*[Dot(s, radius=0.01).set_opacity(0) for s in rec.tail_slots])
+            VGroup(rec, slots).rotate(PI / 2, about_point=ORIGIN).shift(np.array([cx - 1.30, 0.10, 0]))      # through the vesicle's wall, cytosolic face out
+            rec.tail_slots = [d.get_center() for d in slots]
             p_tr = ValueTracker(p_init)
             c_tr = ValueTracker(c_init)
             mp = make_meter("phosphate", p_tr, center=[cx + 0.12, 0.20, 0], width=0.48, height=1.90, color=PHOS_COL,
@@ -544,6 +555,7 @@ class S05Purify(FilmScene):
             ph.add_updater(lambda m, dt, ct=c_tr: m.increment_value((0.12 + 0.68 * ct.get_value()) * dt))
             gp = make_g_protein(pos=[cx - 2.1, -1.65, 0], on=True, label="G", scale=0.72)
             gp.add_updater(lambda m, p=ph, c=cx: m.move_to([c - 2.1 + 3.2 * (p.get_value() % 1.0), -1.65, 0]))
+            gp.badge.add_updater(lambda m, ct=c_tr: m.set_opacity(min(1.0, 0.06 + 1.05 * max(0.0, ct.get_value() - 0.12))))
             return ves, rec, p_tr, c_tr, mp, mc, ph, gp
 
         l_ves, l_rec, lp_tr, lc_tr, l_mp, l_mc, l_ph, l_gp = panel_contents(-3.3)

@@ -55,6 +55,13 @@ def ak_concentrations(atp_pct):
 
 
 # ------------------------------------------------------------------ shared world builders
+def blunt(a, b, color, width=3.0):
+    """An inhibition bar: a line that ends in a short crossbar."""
+    a, b = np.array(a, dtype=float), np.array(b, dtype=float)
+    d = (b - a) / np.linalg.norm(b - a); n = np.array([-d[1], d[0], 0]) * 0.18
+    return VGroup(Line(a, b, color=color, stroke_width=width), Line(b - n, b + n, color=color, stroke_width=width + 1.5))
+
+
 def build_cell_right(
     x_center=2.85,
     tsc2_missing=False,
@@ -68,14 +75,14 @@ def build_cell_right(
     """Build the right-hand mTORC1 / lysosome half of the cell world with clear clearances."""
     g = VGroup()
 
-    # Lysosome compartment: y in [-2.10, +1.00] (top=1.00, bottom=-2.10)
+    # Lysosome: top face at y = -0.58. Rheb and mTORC1 sit ON that face, in the cytosol; nothing of them is inside.
     lyso = RoundedRectangle(
-        corner_radius=0.5, width=5.65, height=3.1,
+        corner_radius=0.45, width=4.7, height=1.55,
         stroke_color=TEAL, stroke_width=4.0,
         fill_color=TEAL, fill_opacity=0.14,
-    ).move_to([x_center, -0.55, 0])
+    ).move_to([x_center - 0.45, -1.355, 0])
     # Place Lysosome label in bottom-left of lysosome so protein arrow on the right stays clear
-    lyso_lbl = T("Lysosome", size=26, color=TEAL).move_to([x_center - 1.65, -1.78, 0])
+    lyso_lbl = T("Lysosome", size=26, color=TEAL).move_to([x_center - 1.45, -1.40, 0])
     g.add(lyso, lyso_lbl)
 
     # Top inputs cleanly above TSC2 / Rags
@@ -99,11 +106,7 @@ def build_cell_right(
         tsc_group = boxed_label("TSC2", color=RED, size=24, pad=0.14).move_to([x_center - 1.55, 1.48, 0])
     g.add(tsc_group)
 
-    gf_arrow = Arrow(
-        gf.get_bottom() + DOWN * 0.06,
-        tsc_group[0].get_top() + UP * 0.06,
-        color=GREEN, stroke_width=3.2, buff=0.0, max_tip_length_to_length_ratio=0.22,
-    )
+    gf_arrow = blunt(gf.get_bottom() + DOWN * 0.06, tsc_group[0].get_top() + UP * 0.08, GREEN, 3.6)
     g.add(gf_arrow)
 
     # Rags sits cleanly ABOVE the lysosome top rim on the right (y = 1.48 > 1.00)
@@ -118,7 +121,7 @@ def build_cell_right(
     # Rheb docked inside upper-left of lysosome (y = -0.10)
     rheb_col = GREY if rheb_gdp else GREEN
     rheb_txt = "Rheb-GDP" if rheb_gdp else "Rheb-GTP"
-    rheb = boxed_label(rheb_txt, color=rheb_col, size=24, pad=0.14).move_to([x_center - 1.72, -0.10, 0])
+    rheb = boxed_label(rheb_txt, color=rheb_col, size=24, pad=0.14).move_to([x_center - 1.72, -0.29, 0])
     g.add(rheb)
 
     # mTORC1 complex docked on the right inside lysosome (sized wide enough for 'mTORC1 VETOED' / 'mTORC1 dimmed')
@@ -137,7 +140,7 @@ def build_cell_right(
 
     raptor_group = VGroup()
     if show_raptor_tag:
-        rap = T("Raptor\n(mTORC1 subunit)", size=24, color=GOLD, line_spacing=0.85).move_to([x_center - 0.15, -1.15, 0])
+        rap = T("Raptor\n(mTORC1 subunit)", size=24, color=GOLD, line_spacing=0.85).move_to([x_center + 2.1, 0.80, 0])
         raptor_group.add(rap)
         g.add(rap)
     if raptor_p:
@@ -146,7 +149,7 @@ def build_cell_right(
             T("P", size=24, color=YELLOW, weight=BOLD),
         )
         p_badge[1].move_to(p_badge[0])
-        p_badge.move_to(mtor_box.get_top() + UP * 0.31 + LEFT * 0.5)
+        p_badge.move_to(mtor_box.get_corner(UL) + np.array([0.42, 0.31, 0]))
         raptor_group.add(p_badge)
         g.add(p_badge)
 
@@ -158,19 +161,20 @@ def build_cell_right(
         stroke_width=2.2 if (rheb_gdp or mtor_dim) else 3.8,
         buff=0.0, max_tip_length_to_length_ratio=0.28,
     )
+    if rheb_gdp: rheb_link = VGroup()
     g.add(rheb_link)
 
     # Protein building output arrow straight down at x_center + 1.15 (clear of Lysosome, Raptor, & countdown ring!)
     out_w = 2.2 if protein_thin else 5.2
     out_col = GREY if protein_thin else GREEN
-    prot_lbl = T("Protein building", size=24, color=out_col).move_to([x_center + 1.15, -2.65, 0])
-    prot_start = np.array([x_center + 1.60, mtor_box.get_bottom()[1] - 0.12, 0])
-    prot_end = np.array([x_center + 1.60, prot_lbl.get_top()[1] + 0.12, 0])
+    prot_lbl = T("Protein building", size=24, color=out_col).move_to([x_center + 1.45, -2.65, 0])
+    prot_start = np.array([x_center + 2.22, mtor_box.get_bottom()[1] - 0.12, 0])
+    prot_end = np.array([x_center + 2.22, prot_lbl.get_top()[1] + 0.12, 0])
     prot_arr = Arrow(
         prot_start, prot_end,
         color=out_col, stroke_width=out_w, buff=0.0, max_tip_length_to_length_ratio=0.18,
     )
-    prot_lbl.move_to([x_center + 1.15, -2.65, 0])
+    prot_lbl.move_to([x_center + 1.45, -2.65, 0])
     g.add(prot_arr, prot_lbl)
 
     g.lyso = lyso
@@ -690,7 +694,7 @@ class S05PredictSetup(SpokenScene):
 
         # Tentative veto route arrow toward TSC2 (cleanly from AMPK right to TSC2 left)
         veto_arr = Arrow(
-            ampk_on_blk.get_right() + RIGHT * 0.12,
+            ampk_on_blk.alpha_box.get_corner(UR) + UP * 0.08,
             cell_right.tsc2.get_left() + LEFT * 0.14,
             color=ORANGE, stroke_width=3.5, buff=0.0, max_tip_length_to_length_ratio=0.16,
         )
@@ -753,7 +757,7 @@ class S07VetoReveal(SpokenScene):
         in_rheb_gtp = boxed_label("Rheb-GTP", color=GREEN, size=24, pad=0.12).move_to([-1.6, 1.75, 0])
         in_rheb_gdp = boxed_label("Rheb-GDP", color=GREY, size=24, pad=0.12).move_to([-1.6, 1.75, 0])
         in_arr1 = Arrow(in_ampk.get_right() + RIGHT * 0.08, in_tsc.get_left() + LEFT * 0.08, color=ORANGE, stroke_width=3, buff=0, max_tip_length_to_length_ratio=0.25)
-        in_arr2 = Arrow(in_tsc.get_right() + RIGHT * 0.08, in_rheb_gtp.get_left() + LEFT * 0.08, color=RED, stroke_width=3, buff=0, max_tip_length_to_length_ratio=0.25)
+        in_arr2 = blunt(in_tsc.get_right() + RIGHT * 0.08, in_rheb_gtp.get_left() + LEFT * 0.10, RED)
         in_p = VGroup(
             Circle(radius=0.25, color=YELLOW, fill_color=YELLOW, fill_opacity=0.28, stroke_width=2.5),
             T("P", size=24, color=YELLOW, weight=BOLD),
@@ -772,15 +776,15 @@ class S07VetoReveal(SpokenScene):
         self.play(ReplacementTransform(in_rheb_gtp, in_rheb_gdp), run_time=2.0)
 
         # Main frame: Raptor label neatly inside lysosome bottom-center, clear of Lysosome & prot_arr
-        raptor_tag = T("Raptor\n(mTORC1 subunit)", size=24, color=GOLD, line_spacing=0.85).move_to([cell_right.lyso.get_center()[0] - 0.15, -1.15, 0])
+        raptor_tag = T("Raptor\n(mTORC1 subunit)", size=24, color=GOLD, line_spacing=0.85).move_to([2.85 + 2.1, 0.80, 0])
         self.at("Raptor")
         self.play(FadeIn(raptor_tag), run_time=1.2)
 
         # Bright amber arc from AMPK directly to mTORC1 left edge (clear of Raptor text)
         arc = CurvedArrow(
-            ampk_blk.get_right() + RIGHT * 0.12,
-            cell_right.mtor_box.get_left() + LEFT * 0.12 + DOWN * 0.25,
-            angle=0.18, color=ORANGE, stroke_width=4.5,
+            ampk_blk.alpha_box.get_corner(UR) + UP * 0.08,
+            cell_right.mtor_box.get_corner(UL) + np.array([0.06, 0.20, 0]),
+            angle=-0.18, color=ORANGE, stroke_width=4.5,
         )
         arc_dots = make_flow_dots(
             lambda u: arc.point_from_proportion(u),
@@ -791,7 +795,7 @@ class S07VetoReveal(SpokenScene):
             T("P", size=24, color=YELLOW, weight=BOLD),
         )
         rap_p[1].move_to(rap_p[0])
-        rap_p.move_to(cell_right.mtor_box.get_top() + UP * 0.31 + LEFT * 0.5)
+        rap_p.move_to(cell_right.mtor_box.get_corner(UL) + np.array([0.42, 0.31, 0]))
 
         self.at("complex directly")
         self.play(Create(arc), run_time=1.4)
@@ -949,14 +953,14 @@ class S09ScopeClose(SpokenScene):
 
         # Route veto arrows cleanly ABOVE and BELOW Rheb-GDP so neither crosses Rheb-GDP!
         veto_tsc = CurvedArrow(
-            ampk_blk.get_right() + RIGHT * 0.14,
+            ampk_blk.alpha_box.get_corner(UR) + np.array([-0.15, 0.10, 0]),
             cell_right.tsc2.get_left() + LEFT * 0.14,
             angle=-0.18, color=RED, stroke_width=3.5,
         )
         veto_rap = CurvedArrow(
-            ampk_blk.beta_box.get_right() + RIGHT * 0.12,
-            cell_right.mtor_box.get_bottom() + LEFT * 0.35 + DOWN * 0.12,
-            angle=0.28, color=ORANGE, stroke_width=3.5,
+            ampk_blk.alpha_box.get_corner(UR) + np.array([0.05, 0.08, 0]),
+            cell_right.mtor_box.get_corner(UL) + np.array([0.06, 0.20, 0]),
+            angle=-0.22, color=ORANGE, stroke_width=3.5,
         )
         tag = scope_tag("schematic")
 

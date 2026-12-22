@@ -1106,7 +1106,7 @@ class S11Close(SpokenScene):
         ch_coords = [[-1.2, 1.1, 0], [-1.2, 0.0, 0], [-1.2, -1.1, 0]]
         ch_ops = [ValueTracker(0.0) for _ in ch_coords]
         channels = VGroup(*[make_channel(c, open_tracker=op, scale=0.85) for c, op in zip(ch_coords, ch_ops)])
-        pump = make_pump([-3.2, -2.0, 0], scale=0.9, direction=DOWN)
+        pump = make_pump([-3.2, -2.0, 0], scale=0.9, direction=UP)   # calcium goes back INTO the ER
 
         buf_coords = [[1.95, 1.55, 0], [1.6, -1.2, 0], [2.7, 0.3, 0]]
         buffers = VGroup(*[make_buffer(c, scale=0.85) for c in buf_coords])
@@ -1125,7 +1125,11 @@ class S11Close(SpokenScene):
 
         head = T("same ion, different patterns", 30, TEXT, weight=BOLD).move_to([0.0, 3.15, 0])
 
-        self.add(cell, er, er_lbl, channels, pump, buffers, s_a, s_b, s_a_lbl, s_b_lbl, swarm, head)
+        rng_ = np.random.default_rng(5)         # the store: calcium is always high inside the ER
+        store = VGroup(*[Dot([x, y, 0], radius=0.07, color=TEAL) for x, y in zip(rng_.uniform(-4.9, -1.75, 60), rng_.uniform(-1.6, 1.45, 60)) if not (x < -3.7 and y > .85)])
+        for q, d in enumerate(store):
+            d.add_updater(lambda m, dt, q=q, s=[q * .7]: (s.__setitem__(0, s[0] + dt), m.shift([.16 * np.cos(1.3 * s[0] + q) * dt, .16 * np.sin(1.1 * s[0]) * dt, 0])))
+        self.add(cell, er, store, er_lbl, channels, pump, buffers, s_a, s_b, s_a_lbl, s_b_lbl, swarm, head)
 
         self.at("the cell therefore")
         self.play(ch_ops[0].animate.set_value(1.0), run_time=0.8)
