@@ -372,26 +372,36 @@ class S15Reveal(SpokenScene):
 
 class S16Vertigo(SpokenScene):
     def construct(self):
-        # Large close-up makes pupil excursions plainly visible at draft resolution.
-        eyes=VGroup(*[VGroup(Ellipse(width=3.3,height=1.7,color=TEXT),Dot([0,0,0],color=TEAL,radius=.38)).move_to([x,.65,0]) for x in (-2.05,2.05)])
-        pupils=VGroup(*[e[1] for e in eyes])
-        window=VGroup(Rectangle(width=1.4,height=1.8,color=BLUE),Line([-.7,0,0],[.7,0,0],color=BLUE),Line([0,-.9,0],[0,.9,0],color=BLUE)).move_to([-5.35,.5,0])
-        door=VGroup(Rectangle(width=1.35,height=2.7,color=GREY),Dot([.45,0,0],color=GOLD)).move_to([5.3,.1,0])
-        pic=VGroup(Rectangle(width=1.5,height=.8,color=GOLD),Line([-.6,-.25,0],[.1,.25,0],color=GOLD)).move_to([0,2.7,0])
-        room=VGroup(window,door,pic,Line([-6.3,-1.65,0],[6.3,-1.65,0],color=GREY))
-        head=Ellipse(width=8.3,height=4.7,color=GREY,fill_color=BG,fill_opacity=1).move_to([0,.25,0])
-        eyes.stretch_to_fit_height(2.15)
-        self.add(room,head,eyes,label('Head still',5.05,-2.1,size=28))
-        slow=label('slow drift left ←',-2.8,3.4,TEAL,30); fast=label('quick jerk right →',2.8,3.4,YELLOW,30)
-        self.at('The eyes drift slowly left'); self.play(FadeIn(slow),pupils.animate.shift(LEFT*.65),run_time=1.25,rate_func=linear)
-        self.at('with quick jerks'); self.play(FadeIn(fast),pupils.animate.shift(RIGHT*.65),run_time=.3)
-        self.play(pupils.animate.shift(LEFT*.65),run_time=1.2,rate_func=linear); self.play(pupils.animate.shift(RIGHT*.65),run_time=.3)
+        # Same view as every other head in this film: from above, nose up, the person's left on our left.
+        look=ValueTracker(0.)   # + = eyes turned to the person's left
+        def eyes_now():
+            g=VGroup(); d=np.array([-np.sin(look.get_value()),np.cos(look.get_value()),0])
+            for x in (-1.02,1.02):
+                c=np.array([x,.35,0])
+                g.add(DashedLine(c+.78*d,c+1.62*d,color=TEAL,stroke_width=3,dash_length=.12),
+                      Circle(.78,color=TEXT,fill_color=BG,fill_opacity=1).move_to(c),
+                      Circle(.78,color=TEXT,fill_color=TEXT,fill_opacity=.09).move_to(c),
+                      Dot(c+.5*d,radius=.25,color=TEAL))
+            return g
+        window=VGroup(Rectangle(width=1.4,height=1.8,color=BLUE),Line([-.7,0,0],[.7,0,0],color=BLUE),Line([0,-.9,0],[0,.9,0],color=BLUE)).move_to([-5.15,.1,0])
+        door=VGroup(Rectangle(width=1.35,height=2.7,color=GREY),Dot([.45,0,0],color=GOLD)).move_to([5.1,.1,0])
+        pic=VGroup(Rectangle(width=1.5,height=.6,color=GOLD),Line([-.5,-.18,0],[.1,.18,0],color=GOLD)).move_to([0,3.0,0])
+        room=VGroup(window,door,pic)
+        head=Circle(2.35,color=GREY,stroke_width=4,fill_color=BG,fill_opacity=1).move_to([0,-.3,0])
+        nose=Polygon([-.25,1.98,0],[0,2.42,0],[.25,1.98,0],color=GREY,fill_opacity=.3)
+        self.add(room,head,nose,always_redraw(eyes_now),label('Head still',0,-1.55,size=28))
+        slow=label('slow drift left ←',-3.6,3.4,TEAL,30); fast=label('quick jerk right →',3.6,3.4,YELLOW,30)
+        drift=lambda t:look.animate(run_time=t,rate_func=linear).set_value(.62)
+        jerk=lambda:look.animate(run_time=.3).set_value(0)
+        self.at('The eyes drift slowly left'); self.play(FadeIn(slow,run_time=1.25),drift(1.25))
+        self.at('with quick jerks'); self.play(FadeIn(fast,run_time=.3),jerk())
+        self.play(drift(1.2)); self.play(jerk())
         self.at('The room seems to spin')
-        self.play(Rotate(room,.13),Create(turn_arrow(-5.35,.5,1.1)),FadeIn(label('room seems to spin',0,-2.65,YELLOW,28)),run_time=.45)
-        self.play(Rotate(room,-.26),run_time=.6)
-        self.play(Rotate(room,.26),run_time=.6)
-        self.play(pupils.animate.shift(LEFT*.65),run_time=1.2,rate_func=linear); self.play(pupils.animate.shift(RIGHT*.65),run_time=.3)
-        self.at('one mechanism of vertigo'); self.play(FadeIn(label('One mechanism of vertigo',0,-3.35,size=32)),run_time=.4)
+        # while the eyes drift left the room seems to slide the other way, to the right; each quick jerk resets it
+        turn=lambda a,t:Rotate(room,a,about_point=ORIGIN,run_time=t,rate_func=linear)
+        self.play(FadeIn(label('room seems to spin',0,-3.0,YELLOW,28),run_time=.4),drift(1.2),turn(-.24,1.2)); self.play(jerk(),turn(.24,.3))
+        self.play(drift(1.2),turn(-.24,1.2)); self.play(jerk(),turn(.24,.3))
+        self.at('one mechanism of vertigo'); self.play(FadeIn(label('One mechanism of vertigo',0,-3.5,size=32)),run_time=.4)
         self.finish()
 
 
