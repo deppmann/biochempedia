@@ -86,14 +86,11 @@ def _outer_membrane_y(x, base_y=-0.35, curve=0.22):
     return base_y + curve * (1.0 - (x / 6.3) ** 2)
 
 
-def _inner_cristae_pts(y_base=-2.55, amp=0.55, x0=-6.15, x1=6.15, n=180):
+def _inner_cristae_pts(y_base=-2.55, amp=0.55, x0=-6.15, x1=6.15, n=420):
+    """The inner membrane runs close under the outer one; its folds (cristae) dip DOWN, into the matrix."""
     xs = np.linspace(x0, x1, n)
-    folds = (
-        np.exp(-((xs + 3.4) / 0.55) ** 2)
-        + np.exp(-((xs - 0.0) / 0.55) ** 2)
-        + np.exp(-((xs - 3.4) / 0.55) ** 2)
-    )
-    ys = y_base + amp * folds
+    folds = sum(np.exp(-((xs - c) / 0.42) ** 4) for c in (-3.4, 0.0, 3.4))
+    ys = y_base + 0.65 * amp - 1.6 * amp * folds
     return np.column_stack([xs, ys, np.zeros(n)])
 
 
@@ -124,10 +121,13 @@ def make_membrane_wall(base_y=-0.35, curve=0.22, pore_xs=(), pore_half_w=0.52, x
 
 def make_inner_membrane(y_base=-2.55, amp=0.55, floor_y=-3.35):
     pts = _inner_cristae_pts(y_base=y_base, amp=amp)
+    floor_y = min(floor_y, y_base - 0.95 * amp - 0.2)
     curve = VMobject(stroke_color=MITO_TEAL, stroke_width=4.0, stroke_opacity=0.90).set_points_as_corners(pts)
     poly_pts = list(pts) + [np.array([6.15, floor_y, 0.0]), np.array([-6.15, floor_y, 0.0])]
     fill = Polygon(*poly_pts, stroke_width=0, fill_color=MITO_TEAL, fill_opacity=0.22)
-    return VGroup(fill, curve), pts
+    path = pts.copy()
+    path[:, 1] = y_base + 0.65 * amp - 1.35 * amp * sum(np.exp(-((pts[:, 0] - c) / 0.17) ** 4) for c in (-3.4, 0.0, 3.4))
+    return VGroup(fill, curve), path
 
 
 def make_cyt_c(radius=0.20):
@@ -282,12 +282,14 @@ def make_cell_diagram():
     # inner membrane cristae has crisp fill inside the matrix)
     mito_outer = Ellipse(width=6.6, height=3.8, stroke_color=MITO_TEAL, stroke_width=5.5,
                          fill_opacity=0.0).move_to([1.5, -0.5, 0])
-    inner_pts = []
-    for i in range(72):
-        th = i * TAU / 72
-        rx = 2.35 + 0.36 * np.cos(6 * th)
-        ry = 1.15 + 0.24 * np.cos(6 * th)
-        inner_pts.append(np.array([1.5 + rx * np.cos(th), -0.5 + ry * np.sin(th), 0.0]))
+    # inner membrane: follows the outer one, with folds that reach INTO the matrix from above and below
+    rx, ry = 2.75, 1.42
+    finger = lambda x, cs: sum(np.exp(-((x - c) / 0.17) ** 4) for c in cs)
+    xs = rx * np.cos(np.linspace(0, PI, 420))
+    ell = ry * np.sqrt(np.maximum(1 - (xs / rx) ** 2, 0))
+    top = [np.array([1.5 + x, -0.5 + e - (e + 0.35) * k, 0.0]) for x, e, k in zip(xs, ell, finger(xs, (-1.75, -0.35, 1.05)))]
+    bot = [np.array([1.5 + x, -0.5 - e + (e + 0.35) * k, 0.0]) for x, e, k in zip(xs[::-1], ell[::-1], finger(xs[::-1], (-1.05, 0.35, 1.75)))]
+    inner_pts = top + bot
     inner_pts.append(inner_pts[0].copy())
     mito_inner = VMobject(stroke_color=MITO_TEAL, stroke_width=3.5, stroke_opacity=0.90,
                           fill_color=MITO_TEAL, fill_opacity=0.16).set_points_as_corners(inner_pts)
@@ -330,8 +332,8 @@ class S01LinkHook(SpokenScene):
             def orb0(m, dt, c=cell.mito_outer):
                 m._ang += dt * 0.55
                 ctr = c.get_center()
-                rx = c.width * 0.41
-                ry = c.height * 0.40
+                rx = c.width * 0.459   # between the two membranes
+                ry = c.height * 0.437
                 m.move_to(ctr + np.array([rx * np.cos(m._ang), ry * np.sin(m._ang), 0]))
             d.add_updater(orb0)
 
@@ -385,7 +387,7 @@ class S01LinkHook(SpokenScene):
         mito_c = cell.mito_outer.get_center()
         cyto_lab = T("Cytosol", 30, TEXT).move_to([-4.6, 2.75, 0])
         ims_lab = T("Intermembrane space", 28, MITO_TEAL).move_to([-2.8, -2.95, 0])
-        ims_arr = Arrow(ims_lab.get_top() + UP * 0.08, mito_c + np.array([-2.2, -1.65, 0]),
+        ims_arr = Arrow(ims_lab.get_top() + UP * 0.08, mito_c + np.array([-2.2, -2.02, 0]),
                         color=MITO_TEAL, stroke_width=3.5, buff=0.05)
 
         self.play(FadeIn(cyto_lab), FadeIn(ims_lab), GrowArrow(ims_arr), run_time=1.2)
@@ -510,7 +512,8 @@ class S03ThreeClasses(SpokenScene):
             run_time=1.2,
         )
         guard2 = make_guard(scale=1.20).move_to([0.3, 0.32, 0])
-        groove_lab = T("Surface groove", 28, GUARD_BLUE).move_to([0.3, -1.05, 0])
+        groove_lab = T("Surface groove", 28, GUARD_BLUE).move_to([-1.95, 1.30, 0])
+        groove_lab.add(Line([-1.0, 1.12, 0], [0.12, 0.62, 0], color=GUARD_BLUE, stroke_width=3))
         self.play(
             FadeIn(guard2),
             guard_lab.animate.move_to([0.3, 2.55, 0]),
@@ -840,17 +843,17 @@ class S08Crosstalk(SpokenScene):
     def construct(self):
         cell = make_cell_diagram()
         mito_c = cell.mito_outer.get_center()
-        guard = make_guard(scale=0.88).move_to(mito_c + np.array([-2.2, 1.45, 0])).rotate(0.45)
+        guard = make_guard(scale=0.88).move_to(mito_c + np.array([-2.42, 1.82, 0])).rotate(0.45)
         eff = make_effector(scale=0.88).move_to(mito_c + np.array([-1.30, 1.65, 0])).rotate(0.15)
         cytcs = VGroup(*[
-            make_cyt_c(0.15).move_to(mito_c + np.array([1.8 * np.cos(k * 1.4), 0.9 * np.sin(k * 1.4), 0]))
+            make_cyt_c(0.15).move_to(mito_c + np.array([3.03 * np.cos(k * 1.4), 1.66 * np.sin(k * 1.4), 0]))
             for k in range(5)
         ])
         for k, c in enumerate(cytcs):
             c._ang = k * 1.4
             def orb(m, dt, ctr=mito_c):
                 m._ang += dt * 0.50
-                m.move_to(ctr + np.array([2.0 * np.cos(m._ang), 1.0 * np.sin(m._ang), 0]))
+                m.move_to(ctr + np.array([3.03 * np.cos(m._ang), 1.66 * np.sin(m._ang), 0]))
             c.add_updater(orb)
 
         disc_lab = T("Surface DISC", 28, FAS_VIOLET).move_to([-4.2, 2.35, 0])
@@ -882,7 +885,7 @@ class S08Crosstalk(SpokenScene):
             [-2.2, 0.25, 0],
             [-1.6, 1.35, 0],
             [-0.9, 1.65, 0],
-            mito_c + np.array([-2.34, 1.74, 0]),
+            mito_c + np.array([-2.56, 2.11, 0]),
         )
         start_wedge = bid_wedge.copy()
 

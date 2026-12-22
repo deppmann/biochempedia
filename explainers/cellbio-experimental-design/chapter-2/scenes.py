@@ -411,7 +411,10 @@ class S07DrugObserver(SpokenScene):
     def construct(self):
         self.add(bench_mat())
         qs = qmarks()
-        P, g = twin_world(2)
+        # the drug is the one difference here, so BOTH dishes are stretched
+        P = dish_pair(control_label="stretched")
+        P["arrows2"] = P["arrows"].copy().shift(LEFT * 2 * DX)
+        g = VGroup(P["ctrl"], P["str"], P["arrows"], P["arrows2"], rows(2))
         self.add(qs, g)
         self.at("a drug control")
         pr = VGroup(

@@ -125,10 +125,9 @@ def gene_world(factors=True, pol=True):
     return g, f, fl, p, pl
 
 
-def mrna(x=4.8,y=.65):
-    return VGroup(Line([x-1,y,0],[x,y,0],color=ORANGE,stroke_width=5),
-                  label('mRNA',x-.3,y+.8,28,ORANGE))
-
+def mrna(x=3.5,y=-.12):
+    return VGroup(Line([x-.85,y+1.0,0],[x,y,0],color=ORANGE,stroke_width=5),
+                  label('mRNA',x-1.0,y+1.4,28,ORANGE))
 
 def construct_row(y, mode, active=True):
     track=Line([-2.45,y,0],[5.95,y,0],color=WHITE,stroke_width=3)
@@ -349,17 +348,19 @@ class S05EnhancerLoop(SpokenScene):
         el=label('enhancer',-1.7,-1.48,28,GREEN)
         self.play(FadeIn(el),run_time=.45)
         self.at('Flexible DNA can loop')
-        # Schematic mechanical deformation, not a data curve.
+        # The stretch between enhancer and promoter hangs out as the loop, so the two sites meet. Schematic.
         loop=VMobject(color=WHITE,stroke_width=4).set_points_smoothly(
-            [[-2.55,-.65,0],[-2.4,1.9,0],[-1.1,2.45,0],[0,2.1,0],[.3,1.1,0],[.42,-.2,0],[.75,-.65,0]])
+            [[-2.55,-.65,0],[-1.3,-.65,0],[-.1,-.65,0],[.4,-.67,0],[.42,-.98,0],[0,-1.2,0],[-.9,-1.32,0],[-1.9,-1.85,0],
+             [-1.8,-2.6,0],[-.9,-2.95,0],[0,-2.6,0],[.25,-1.9,0],[.44,-1.25,0],[.63,-.8,0],[.85,-.65,0]])
         loop.add_line_to(np.array([6,-.65,0]))
         self.play(FadeOut(al),FadeOut(el),FadeOut(fl),run_time=.2)
-        self.play(Transform(g[0],loop),enh.animate.rotate(PI/2).move_to([.3,1.1,0]),
-                  act.animate.move_to([.95,.62,0]),run_time=1.3)
+        self.play(Transform(g[0],loop),g[4][0].animate.shift(RIGHT*.35),enh.animate.move_to([-.1,-.65,0]),
+                  act.animate.move_to([.28,.1,0]),run_time=1.3)
         self.at('bringing activators')
         self.play(Indicate(VGroup(act,f),color=GREEN,scale_factor=1.04),run_time=.7)
         self.at('That helps RNA polymerase')
-        self.play(p.animate.move_to([4.4,.65,0]),FadeOut(pl),Create(mrna(5.8,.65)),run_time=1.25)
+        self.play(p.animate.move_to([2.5,-.42,0]),FadeOut(pl),run_time=.5)
+        self.play(p.animate.move_to([4.25,-.42,0]),FadeIn(mrna(),shift=RIGHT*.5),run_time=.95)
         self.finish()
 
 
@@ -434,8 +435,8 @@ class S09Repressors(SpokenScene):
     def construct(self):
         g,f,fl,p,pl=gene_world()
         g.remove(fl,pl)
-        p.move_to([4.4,.65,0])
-        stream=mrna(5.8,.65)
+        p.move_to([4.25,-.42,0])
+        stream=mrna()
         self.add(window(),heading('Cells also use brakes'),g,stream)
         self.at('Negative regulators')
         self.play(FadeOut(f),run_time=.2)
@@ -449,13 +450,13 @@ class S09Repressors(SpokenScene):
         sl=label('silencer',-.6,-1.48,30,RED)
         self.play(FadeIn(sl),run_time=.3)
         self.at('block transcription')
-        self.play(FadeOut(stream),p.animate.set_opacity(.45),run_time=.5)
+        self.play(FadeOut(stream),p.animate.move_to([3.9,1.15,0]).set_opacity(.45),run_time=.5)
         self.at("Deleting a repressor's site")
         self.play(FadeOut(site,shift=DOWN*.5),FadeOut(repressor,shift=UP*.5),FadeOut(rl),FadeOut(sl),run_time=.75)
         self.at('lifts the break')
         # Remove the old site wording when the site is deleted.
         old=[m for m in self.mobjects if isinstance(m,Text) and m.text=='silencer']
-        self.play(*[FadeOut(m) for m in old],p.animate.set_opacity(1),Create(stream),run_time=.8)
+        self.play(*[FadeOut(m) for m in old],p.animate.move_to([4.25,-.42,0]).set_stroke(opacity=1).set_fill(TEAL,opacity=.22),Create(stream),run_time=.8)
         self.finish()
 
 
@@ -588,10 +589,10 @@ class S14Idea(SpokenScene):
         self.play(FadeIn(rep),lower[3].animate.set_color(WHITE).set_fill(opacity=0),run_time=.5)
         self.at('reading promoters and enhancers')
         loop=VMobject(color=WHITE,stroke_width=3).set_points_smoothly(
-            [[-2.45,1.3,0],[-2.35,2.2,0],[-1.3,2.65,0],[-.1,2.45,0],[.35,1.95,0],[.5,1.5,0],[.8,1.3,0]])
+            [[-2.45,1.3,0],[-1.2,1.3,0],[.35,1.3,0],[.78,1.29,0],[.82,1.1,0],[.4,.85,0],[-.5,.75,0],[-1.4,.4,0],[-1.3,-.2,0],[-.4,-.4,0],[.4,-.2,0],[.75,.4,0],[.9,1.0,0],[1.0,1.22,0],[1.1,1.3,0]])
         loop.add_line_to(np.array([5.95,1.3,0]))
-        self.play(Transform(upper[0],loop),VGroup(upper[4],upper[5]).animate.rotate(PI/2).move_to([.42,1.8,0]),
-                  act.animate.move_to([.88,1.78,0]),run_time=.8)
+        self.play(Transform(upper[0],loop),VGroup(upper[4],upper[5]).animate.move_to([.35,1.3,0]),
+                  act.animate.move_to([.78,1.8,0]),run_time=.8)
         self.at('helps build each cell type')
         self.play(FadeIn(label('factor mix + switches → cell type',1.65,-2.6,32)),run_time=.5)
         self.finish()

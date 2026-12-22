@@ -144,7 +144,7 @@ class Seg(VGroup):
         self.cx, self.cy, self.sc = cx, cy, sc
         self.r = ValueTracker(r)
         for n, v in dict(pinch=0, fl=0, wall=0, hoop=0, lng=0, sept=0, gut=0, ext=0, nb=0, setae=0, glow=0,
-                         osc=0, gutw=1, wallw=1).items():
+                         osc=0, gutw=1, wallw=1, fib=0, lglow=0).items():
             setattr(self, n, ValueTracker(v))
         self.dr, self.guty, self.t, self.auto_setae, self.reach = 0.0, 0.0, 0.0, 0.0, 0.0
         if live:
@@ -206,6 +206,15 @@ class Seg(VGroup):
             ti, bi = Pt(cx + xi, cy + hi), Pt(cx + xi[::-1], cy - hi[::-1])
             parts.append(VMobject().set_points_as_corners(np.vstack([ti, bi, ti[:1]]))
                          .set_stroke(hot, width=5 * ws * self.wallw.get_value(), opacity=wl).set_fill(opacity=0))
+        fb, lgl = self.fib.get_value(), self.lglow.get_value()
+        if fb > 0.01:   # longitudinal fibers: head to tail, on the inside of the rings
+            warm = interpolate_color(ManimColor(ORANGE), ManimColor(WHITE_), 0.55 * lgl)
+            x3 = np.linspace(-L / 2 + 0.12, L / 2 - 0.12, 50)
+            h3 = self.hx(x3, R, L, p)
+            m3 = max(2, int(fb * 50))
+            for fr in (-0.78, -0.47, -0.16, 0.16, 0.47, 0.78):
+                parts.append(VMobject().set_points_as_corners(Pt(cx + x3[:m3], cy + fr * h3[:m3]))
+                             .set_stroke(warm, width=5 * ws * (1 + 0.8 * lgl), opacity=0.55 + 0.45 * lgl))
         nh = self.hoop.get_value()
         for i in range(6):
             a = float(np.clip(nh - i, 0, 1))
@@ -215,7 +224,7 @@ class Seg(VGroup):
             hh = max(float(self.hx(np.array([x]), R, L, p)[0]) - 0.12, 0.05)
             th = np.linspace(0, TAU, 24)
             parts.append(VMobject().set_points_as_corners(Pt(cx + x + 0.07 * np.cos(th), cy + hh * np.sin(th)))
-                         .set_stroke(hot, width=4 * ws * (1 + gl), opacity=a))
+                         .set_stroke(hot, width=4 * ws * (1 + gl), opacity=a * (1 - 0.6 * lgl)))
         lg = self.lng.get_value()
         if lg > 0.01:
             e = 0.9 * self.ext.get_value()
@@ -234,11 +243,10 @@ class Seg(VGroup):
         se = max(self.setae.get_value(), self.auto_setae)
         if se > 0.02:
             ln = 0.42 * se * (0.6 + 0.4 * sc)
-            for i in range(5):
-                x = -0.3 * L + 0.6 * L * i / 4
-                y0 = float(self.hx(np.array([x]), R, L, p)[0])
-                for sg in (-1, 1):
-                    parts.append(Line([cx + x, cy + sg * y0, 0], [cx + x + 0.07, cy + sg * (y0 + ln), 0]).set_stroke(BRISTLE, width=4))
+            # setae: in pairs, in one ring round the middle of the segment, seen here on the belly; none on the back
+            y0 = float(self.hx(np.array([0.0]), R, L, p)[0])
+            for x in (-0.09 * sc, 0.09 * sc):
+                parts.append(Line([cx + x, cy - y0, 0], [cx + x, cy - y0 - ln, 0]).set_stroke(BRISTLE, width=5))
         if self.reach > 0.02:
             op = float(np.clip((1.22 - self.rr()) / 0.25, 0, 1)) * self.reach
             if op > 0.03:
@@ -306,7 +314,7 @@ class Row(VGroup):
     def __init__(self, n=5, sc=0.45, x0=-3.0, rs=None, cy=CY):
         super().__init__()
         self.sc, self.x0, self.cy, self.t = sc, x0, cy, 0.0
-        self.vx = 0.0
+        self.vx, self.anchor, self.T, self._pc = 0.0, False, 5.5, None
         self.amp = ValueTracker(0.0)
         self.flex = ValueTracker(0.0)
         self.setae_on = ValueTracker(0.0)
@@ -321,9 +329,20 @@ class Row(VGroup):
         x = self.x0
         amp, fx, so = self.amp.get_value(), self.flex.get_value(), self.setae_on.get_value()
         for i, s in enumerate(self.segs):
-            dr = amp * 0.33 * np.sin(2 * np.pi * i / 3.2 - 2 * np.pi * self.t / 5.5)
+            dr = amp * 0.33 * np.sin(2 * np.pi * i / 3.2 - 2 * np.pi * self.t / self.T)
             dr += fx * 0.1 * np.sin(0.9 * self.t + 2.1 * i + 0.4 * i * i)
             s.dr = dr
+        if self.anchor:
+            Ls = [s.dims()[1] for s in self.segs]
+            c = self.x0 + np.cumsum(Ls) - np.array(Ls) / 2
+            if self._pc is not None:
+                w = np.exp(14 * np.array([s.rr() for s in self.segs]))
+                back = float(np.sum(w * (c - self._pc)) / np.sum(w))
+                self.x0 -= back
+                c = c - back
+            self._pc = c
+            x = self.x0
+        for i, s in enumerate(self.segs):
             R, L = s.dims()
             s.cx = x + L / 2
             x += L
@@ -541,10 +560,9 @@ class S03Muscles(Sc):
         self.play(seg.glow.animate.set_value(0), FadeOut(c1), run_time=0.6)
         self.at("longitudinal")
         c2 = lab("longitudinal muscle", 0, -2.7, ORANGE, 34, BOLD)
-        seg.ext.set_value(1)
-        self.play(FadeIn(c2, shift=UP * 0.1), seg.lng.animate.set_value(1), run_time=2.2, rate_func=linear)
-        self.play(seg.glow.animate.set_value(1), run_time=0.4)
-        self.play(seg.glow.animate.set_value(0), run_time=0.5)
+        self.play(FadeIn(c2, shift=UP * 0.1), seg.lng.animate.set_value(1), seg.fib.animate.set_value(1), run_time=2.2, rate_func=linear)
+        self.play(seg.lglow.animate.set_value(1), run_time=0.4)
+        self.play(seg.lglow.animate.set_value(0), run_time=0.5)
         self.finish()
 
 
@@ -722,14 +740,14 @@ class S09Fat(Sc):
         self.wait(0.3)
         self.at("longitudinal muscles contract")
         l1 = lab("longitudinal muscles", 0, 2.9, ORANGE, 32, BOLD)
-        self.play(FadeIn(l1, shift=DOWN * 0.1), seg.glow.animate.set_value(1), run_time=1.0)
+        self.play(FadeIn(l1, shift=DOWN * 0.1), seg.fib.animate.set_value(1), seg.lglow.animate.set_value(1), run_time=1.0)
         self.at("shorter")
         self.play(FadeOut(l1), seg.r.animate.set_value(1.55), run_time=3.2)
         self.at("fatter")
         self.at("tiny bristles")
-        gr = grains(-2.4, 2.4, -3.1, -2.5, 10, 7)
+        gr = grains(-2.4, 2.4, -2.75, -2.1, 14, 7)
         gr2 = grains(-2.4, 2.4, 2.8, 3.3, 10, 8)
-        self.play(FadeIn(gr), FadeIn(gr2), seg.setae.animate.set_value(1), seg.glow.animate.set_value(0), run_time=1.3)
+        self.play(FadeIn(gr), FadeIn(gr2), seg.setae.animate.set_value(1), seg.lglow.animate.set_value(0), run_time=1.3)
         self.at("seedy")
         sl = lab("setae", 3.6, -2.0, BRISTLE, 32, BOLD)
         self.play(FadeIn(sl, shift=UP * 0.1), run_time=0.6)
@@ -778,7 +796,7 @@ class S11Wave(Sc):
     def construct(self):
         row = Row(5, 0.55, -4.6, PAT)
         row.show(wall=1, fl=1, sept=1)
-        row.vx = -0.09
+        row.anchor, row.T = True, 7.0
         gr = grains(-6.3, 6.3, -2.4, -1.5, 30, 11)
         peb = Ellipse(width=0.7, height=0.45, color=GREY, fill_color=GREY, fill_opacity=0.9, stroke_width=0).move_to([-5.2, -2.2, 0])
         self.add(gr, peb, row)

@@ -348,7 +348,7 @@
         + 'replacement electron from water, a downhill step that needs no light. The electron now waits at plastocyanin: fire PSI to lift it again.';
       netEl.textContent =
         st.psii % 4 === 0
-          ? `Net so far: ${st.psii} PSII photons have split ${st.o2 * 2} H₂O → ${st.o2} O₂; ${st.protons} H⁺ banked in the lumen; ${waiting()} (8 photons per O₂ once PSI lifts these 4 electrons).`
+          ? `Net so far: ${st.psii} PSII photons have split ${st.o2 * 2} H₂O → ${st.o2} O₂; ${st.protons} H⁺ banked in the lumen; ${waiting()} (8 photons per O₂ in all: 4 at PSII and 4 at PSI).`
           : `Net so far: ${st.psii} PSII photon(s), ${st.protons} H⁺ in the lumen, ${waiting()}. ${4 - (st.psii % 4)} more PSII photon(s) until the next O₂ (water gives up 4 e⁻ per O₂).`;
     }
 
@@ -365,7 +365,7 @@
         place(NODES[IDX['p700']].x, ey(NODES[IDX['p700']].E));
         stageEl.textContent =
           'PSI absorbs the photon — but P700⁺ has no electron coming to refill it. With PSII broken, nothing pulls '
-          + 'electrons off water, so plastocyanin stays empty and the chain has starved: no new O₂, no new H⁺, no new NADPH. '
+          + 'electrons off water, so plastocyanin stays empty and the chain has starved: no new O₂ and no new NADPH. '
           + 'PSI working alone cannot run linear flow. (Press "Repair PSII" to restart the supply.)';
         netEl.textContent = `Net so far: ${st.photons} photons absorbed, but the last one did no chemistry. O₂ stuck at ${st.o2}, NADPH stuck at ${st.nadph}.`;
         return;
@@ -378,7 +378,7 @@
       run(PSI_PATH);
       stageEl.textContent =
         'PSI fires: the 700-nm photon lifts P700 to P700* (the second, even higher upstroke). '
-        + 'From P700* the electron passes A₀ → A₁ → ferredoxin → FNR and finally reduces NADP⁺. '
+        + 'From P700* the electron passes A₀ → A₁ → iron-sulfur clusters → ferredoxin → FNR and finally reduces NADP⁺. '
         + 'P700⁺ is refilled by the electron plastocyanin was holding — closing the gap between the two photosystems. '
         + 'NADP⁺ takes two electrons, so two PSI firings make one NADPH.';
       const next = st.psi % 2 === 1 ? ' One more PSI electron completes the next NADPH.' : '';
@@ -389,6 +389,7 @@
 
     function toggleBreak(): void {
       st.broken = !st.broken;
+      if (st.photons) netEl.textContent = `Net so far: ${st.photons} photons absorbed, ${st.protons} H⁺ in the lumen, ${st.o2} O₂ released, ${st.nadph} NADPH made.`;
       renderCounters();
       stageEl.textContent = st.broken
         ? 'PSII is broken (red ✕): no photon can lift P680, so no electrons are pulled off water. '
