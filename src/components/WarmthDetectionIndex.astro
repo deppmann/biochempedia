@@ -9,7 +9,7 @@
 <figure class="wdi card" data-wdi>
   <figcaption class="wdi-head">Detection sensitivity d′ from hits and false alarms<span class="wdi-chip">⚙ original · interactive</span></figcaption>
 
-  <svg class="wdi-svg" viewBox="0 0 340 262" role="img" aria-label="Two bars show licks out of 100 on warming trials and on catch trials; below them an axis of z-scores marks z of the false-alarm rate and z of the hit rate, and the distance between them is d prime" data-plot></svg>
+  <svg class="wdi-svg" viewBox="0 0 340 262" role="img" aria-label="Two bars show licks out of 100 on warming trials and on catch trials; below them an axis of z-scores marks z of the false-alarm rate and z of the hit rate, and z of the hit rate minus z of the false-alarm rate is d prime" data-plot></svg>
 
   <div class="wdi-controls">
     <label class="wdi-slabel"><span>Licks on warming trials <em data-out="h">80</em> of 100</span>
@@ -176,7 +176,7 @@
         text(zx(z), AY + 12, String(z), { 'text-anchor': 'middle' });
       }
       text((ZX0 + ZX1) / 2, AY + 24, 'z-score (standard-normal units)', { 'text-anchor': 'middle' });
-      text(30, 150, 'd′ = ' + f2(e.d) + '  (dimensionless; the distance from z(F) to z(H))', { 'font-weight': 700, fill: INK });
+      text(30, 150, 'd′ = ' + f2(e.d) + '  (dimensionless; z(H) minus z(F))', { 'font-weight': 700, fill: INK });
       // bracket between z(F) and z(H)
       const xf = zx(e.zf), xh = zx(e.zh);
       plot!.appendChild(el('line', { x1: xf, y1: AY - 8, x2: xh, y2: AY - 8, stroke: INK, 'stroke-width': 2.4 }));
@@ -199,7 +199,7 @@
         s = 'In this sketch H = ' + fr(e.H) + ' and F = ' + fr(e.F) + ' give z(H) = ' + f4(e.zh) + ', z(F) = ' + f4(e.zf) + ' and d′ = ' + f2(e.d) + '. This is a sensitivity index, not a temperature: ' + f2(e.d) + ' is not ' + f2(e.d) + ' °C, and nothing about step size enters the formula.';
       }
       if (e.ch || e.cf) s += ' A rate of ' + (e.ch ? '0 or 100 on warming trials' : '') + (e.ch && e.cf ? ' and ' : '') + (e.cf ? '0 or 100 on catch trials' : '') + ' is moved inward by half a lick in 100 (to ' + fr(e.ch ? e.H : e.F) + (e.ch && e.cf ? ' and ' + fr(e.F) : '') + ') so that z is finite; the formula itself is undefined there, and this clamp is the sketch’s convention.';
-      if (o) s += ' The drawn session (' + o.kh + ' and ' + o.kf + ' licks) gives d′ = ' + f2(o.d) + ' against ' + f2(e.d) + ' expected; a simulated session differs from the expected value by chance.';
+      if (o) s += ' The drawn session (' + o.kh + ' and ' + o.kf + ' licks) gives d′ = ' + f2(o.d) + ' against ' + f2(e.d) + ' expected; a simulated session can differ from the expected value by chance.';
       s += ' Constructed session, not published data.';
       why!.textContent = s;
     }

@@ -27,7 +27,7 @@
 
   <p class="bcl-verdict" data-verdict role="status"></p>
 
-  <p class="bcl-foot">Rule to keep: the level is the rate of synthesis divided by the rate constant of destruction, so anything that stops the destruction raises it, and a broken destruction complex does so with no Wnt. The numbers 1 and 10 are relative units in this sketch, taken from the lesson's example of slowing destruction ten-fold; they are not measurements, and synthesis is held the same throughout. The picture is a sketch of the logic, and the junction pool of β-catenin is left out. The same 10 is used for Wnt and for each lesion; the lesson does not say they are equally strong.</p>
+  <p class="bcl-foot">Rule to keep: the level is the rate of synthesis divided by the rate constant of destruction, so anything that slows the destruction raises it, and a broken destruction complex does so with no Wnt. The numbers 1 and 10 are relative units in this sketch, taken from the lesson's example of slowing destruction ten-fold; they are not measurements, and synthesis is held the same throughout. The picture is a sketch of the logic, and the junction pool of β-catenin is left out. The same 10 is used for Wnt and for each lesion; the lesson does not say they are equally strong.</p>
 </figure>
 
 <script>
@@ -83,14 +83,14 @@
 
       // destruction complex
       stage.appendChild(el('rect', { x: 6, y: 50, width: 348, height: 56, rx: 6, fill: 'none', stroke: complexPulled ? '#8a8a96' : '#0e7c86', 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }));
-      stage.appendChild(el('text', { x: 12, y: 61, 'font-size': 9, fill: INK }, complexPulled ? 'destruction complex: pulled to receptor, not delivering (how: argued)' : (lesion === 'apc' ? 'destruction complex: cannot finish without APC' : 'destruction complex')));
+      stage.appendChild(el('text', { x: 12, y: 61, 'font-size': 9, fill: INK }, complexPulled ? 'destruction complex: pulled to receptor, not delivering (how: argued)' : (lesion === 'apc' ? 'destruction complex: works poorly without APC' : 'destruction complex')));
       block(14, 70, 74, 26, 'Axin', axin, '#0e7c86');
       block(96, 70, 74, 26, 'APC', apc, '#0e7c86');
       block(178, 70, 74, 26, 'CK1', ck1, '#e57200');
       block(260, 70, 86, 26, 'GSK3', gsk3, '#e57200');
 
       // marking and destruction
-      stage.appendChild(el('text', { x: 8, y: 123, 'font-size': 9, fill: INK }, marking ? 'β-catenin is marked and destroyed' : !wnt && lesion === 'apc' ? 'β-catenin gets phosphates but is not destroyed well' : 'β-catenin is not marked'));
+      stage.appendChild(el('text', { x: 8, y: 123, 'font-size': 9, fill: INK }, marking ? 'β-catenin is marked and destroyed' : !wnt && lesion === 'apc' ? 'β-catenin gets phosphates but is not destroyed well' : wnt ? 'β-catenin is not sent for destruction' : 'β-catenin is not marked'));
       block(8, 128, 150, 24, 'phosphates on S33, S37', marking || (!wnt && lesion === 'apc'), '#e57200');
       block(176, 128, 92, 24, 'β-TrCP / SCF', marking, '#b8860b');
       block(286, 128, 68, 24, 'proteasome', marking, '#4b4b55');
@@ -105,12 +105,12 @@
       // target genes
       stage.appendChild(el('rect', { x: 8, y: 202, width: 344, height: 24, rx: 5, fill: genesOn ? '#d9534f' : '#e6e6ec', stroke: genesOn ? '#d9534f' : '#8a8a96', 'stroke-width': 1 }));
       stage.appendChild(el('text', { x: 180, y: 218, 'font-size': 10, 'font-weight': 700, 'text-anchor': 'middle', fill: genesOn ? '#fff' : INK },
-        genesOn ? 'TCF target genes ON: β-catenin has displaced Groucho' : 'TCF target genes OFF: TCF holds Groucho'));
+        genesOn ? 'TCF target genes ON: Groucho has left TCF' : 'TCF target genes OFF: TCF holds Groucho'));
 
       // status line
       let v: string;
       if (wnt) {
-        v = 'Wnt is present, so Frizzled, LRP5/6 and Dishevelled pull the destruction complex to the receptor, and it stops delivering β-catenin to the ligase (how it is stopped is still argued). Newly made β-catenin survives, builds up and enters the nucleus, where it displaces Groucho on TCF and the target genes come on. In this sketch the level is 10 relative units against 1, the lesson\'s ten-fold example, with synthesis unchanged.';
+        v = 'Wnt is present, so Frizzled, LRP5/6 and Dishevelled pull the destruction complex to the receptor, and it stops delivering β-catenin to the ligase (how it is stopped is still argued). Newly made β-catenin survives, builds up and enters the nucleus, where Groucho leaves TCF and the target genes come on. In this sketch the level is 10 relative units against 1, the lesson\'s ten-fold example, with synthesis unchanged.';
         if (lesion === 'apc') v += ' APC is also lost, but the drain is already plugged by Wnt, so the broken part changes nothing here: switch Wnt off to see what the loss does on its own.';
         else if (lesion === 'sites') v += ' The phosphorylation sites are also mutated, but the drain is already plugged by Wnt, so the broken part changes nothing here: switch Wnt off to see what the mutation does on its own.';
       } else if (lesion === 'none') {
