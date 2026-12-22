@@ -111,8 +111,9 @@ def cell_base(euk=False):
 
 
 def er(x=-.6,y=-.9):
-    sheets=VGroup(*[Line([x-.65,y+i*.32,0],[x+.65,y+i*.32,0],color=WHITE,stroke_width=4) for i in range(3)])
-    return VGroup(sheets,ribosome(x-.35,y+.75),ribosome(x+.4,y+.42))
+    sacs=VGroup(*[RoundedRectangle(width=1.7,height=ht,corner_radius=.1,color=WHITE,stroke_width=4,fill_color=WHITE,fill_opacity=.06)
+                  .move_to([x+.05,y+h,0]) for h,ht in ((-.12,.2),(.33,.48))])
+    return VGroup(sacs,*[ribosome(x+dx,y+.95).rotate(PI,about_point=[x+dx,y+.95,0]) for dx in (-.4,.38)])
 
 
 def species():
@@ -153,14 +154,14 @@ def comparison():
 
 def coupled():
     base=cell_base()
-    dna=Line([-5.5,1.25,0],[1.35,1.25,0],color=BLUE,stroke_width=7)
+    dna=Line([-5.5,1.25,0],[1.7,1.25,0],color=BLUE,stroke_width=7)
     pol=Circle(radius=.38,color=WHITE,fill_color=BG,fill_opacity=1).move_to([.7,1.25,0])
     rna=ribbon(-2,.1,5.4)
-    conn=Line([.7,1.1,0],[.7,.1,0],color=TEAL,stroke_width=6)
-    ribs=VGroup(*[ribosome(x,.1) for x in [-4.2,-2.85,-1.5,-.15]])
-    chains=VGroup(*[protein(x,-.3,n,True) for x,n in zip([-4.2,-2.85,-1.5,-.15],[6,5,4,2])])
-    labels=VGroup(label('DNA',-4.8,1.85,26,BLUE),label('RNA polymerase',-1.3,2.0,26),
-                  label("5'",-5.15,.1,28,TEAL),label("3'",1.45,-.35,28,TEAL))
+    conn=Line([.7,1.1,0],[.7,-.02,0],color=TEAL,stroke_width=6)
+    ribs=VGroup(*[ribosome(x,.1).rotate(PI,about_point=[x,.1,0]) for x in [-4.2,-2.85,-1.5,-.15]])
+    chains=VGroup(*[protein(x,-.3,n,True) for x,n in zip([-4.2,-2.85,-1.5,-.15],[2,4,5,6])])
+    labels=VGroup(label('DNA',-4.8,1.85,26,BLUE),label('RNA polymerase',-.35,1.93,26),
+                  label("5'",-5.15,.1,28,TEAL),label("3'",1.42,.62,28,TEAL))
     return base,dna,pol,VGroup(rna,conn),ribs,chains,labels
 
 
@@ -342,9 +343,9 @@ class S05RibosomeSites(SpokenScene):
         self.at('Others sit on the rough ER')
         self.play(FadeIn(rough),run_time=.6)
         self.at('routing proteins')
-        chain=protein(1.1,-.5,4,True)
+        chain=protein(.45,-.72,4)   # inside the sac
         self.play(FadeIn(chain),run_time=.5)
-        self.play(chain.animate.shift(RIGHT*.4),FadeIn(label('rough ER:\nmembranes or export',4.55,-1.3,26)),run_time=.7)
+        self.play(chain.animate.shift(RIGHT*.3),FadeIn(label('rough ER:\nmembranes or export',4.55,-1.3,26)),run_time=.7)
         self.finish()
 
 
@@ -358,12 +359,14 @@ class S06Coupled(SpokenScene):
         self.at('Without a nuclear envelope')
         self.play(FadeIn(pol),FadeIn(labs[0]),run_time=.5)
         self.at('share the cytoplasm')
-        self.play(Create(rna),run_time=.8)
+        rna[0].reverse_points()
+        self.play(Create(rna[1]),run_time=.2)
+        self.play(Create(rna[0]),run_time=.6)
         self.at('Ribosomes translate the emerging')
         self.play(FadeIn(chains),FadeIn(labs[2]),run_time=.7)
         self.at('while RNA polymerase')
         self.play(pol.animate.shift(RIGHT*.35),rna[1].animate.shift(RIGHT*.35),
-                  Transform(rna[0],ribbon(-1.825,.1,5.75)),
+                  Transform(rna[0],ribbon(-1.825,.1,5.75).reverse_points()),
                   FadeIn(labs[1]),FadeIn(labs[3]),run_time=1.1)
         self.at('Transcription and translation are coupled')
         self.play(FadeIn(label('prokaryotes: coupled\ntranscription and translation',-2,-3.13,26)),run_time=.5)

@@ -311,11 +311,11 @@ def chain_mobs(cx, cy, w, zh, c, shr=0.17):
 
 # ---------------------------------------------------------------------------------------------
 class Thorax:
-    """The one world of the second half: a springy CREAM box, set A (front to back) and set B
-    (top to bottom), hinged wings, calcium dots. The tracker u in -1..1 is set A shortened (+1) or set B shortened (-1)."""
+    """The one world of the second half: a springy CREAM box, set A (head to tail,
+    seen end on) and set B (floor to roof), hinged wings, calcium dots. The tracker u in -1..1 is set A shortened (+1) or set B shortened (-1)."""
     CX = 0.0
 
-    def __init__(self, cy=-0.9, u0=0.0, fa=0.45, fb=0.45, ca=0.0, jit=0.04):
+    def __init__(self, cy=-0.7, u0=0.0, fa=0.45, fb=0.45, ca=0.0, jit=0.04):
         self.cy = cy
         self.u, self.fa, self.fb, self.ca = ValueTracker(u0), ValueTracker(fa), ValueTracker(fb), ValueTracker(ca)
         self.dr, self.amp, self.ck = ValueTracker(0.0), ValueTracker(1.0), ValueTracker(0.0)
@@ -333,52 +333,76 @@ class Thorax:
         self.dots = always_redraw(self._dots)
         self.clock = always_redraw(self._clock)
 
+    # Cut across, seen from the front. The side walls are fixed; each wing rests on the top of a side wall and its
+    # inner end is fixed to the roof. Set B (floor to roof) shortens: roof down, wings up. Set A runs head to tail, so
+    # it is seen end on; it shortens: the roof bows up, wings down.
+    HW = 3.5            # half width of the box
+    IN = 0.6            # roof edge to wing pivot
+
     def ue(self):
         return self.u.get_value() + self.jit * math.sin(self.tm.get_value() * 2.6)
 
-    def W(self): return 7.4 - 1.0 * self.ue()
-    def H(self): return 3.6 + 0.5 * self.ue()
-    def L(self): return self.CX - self.W() / 2
-    def R(self): return self.CX + self.W() / 2
-    def roof(self): return self.cy + self.H() / 2
-    def floor(self): return self.cy - self.H() / 2
+    def L(self): return self.CX - self.HW
+    def R(self): return self.CX + self.HW
+    def floor(self): return self.cy - 2.25
+    def piv(self): return self.cy + 1.35
+    def edge(self): return self.piv() - 0.15 + 0.35 * clamp(self.ue(), -1.2, 1.2)
+    def bow(self): return 0.42 + 0.22 * clamp(self.ue(), -1.2, 1.2)
+    def roof(self, x=0.0):
+        """height of the roof at x (measured from the middle)"""
+        return self.edge() + self.bow() * (1 - (x / (self.HW - self.IN)) ** 2)
 
     def _box(self):
-        L, R, rf, fl = self.L(), self.R(), self.roof(), self.floor()
-        g = VGroup(spring([L, rf, 0], [R, rf, 0], 22), spring([L, fl, 0], [R, fl, 0], 22),
-                   spring([L, fl, 0], [L, rf, 0], 14), spring([R, fl, 0], [R, rf, 0], 14))
+        L, R, fl, pv = self.L(), self.R(), self.floor(), self.piv()
+        n, w = 26, self.HW - self.IN
+        top = VMobject(stroke_color=CREAM, stroke_width=5, fill_opacity=0)
+        top.set_points_as_corners([[self.CX - w + 2 * w * k / n, self.roof(-w + 2 * w * k / n) + (0 if k in (0, n) else 0.1 * (1 if k % 2 else -1)), 0]
+                                   for k in range(n + 1)])
+        g = VGroup(top, spring([L, fl, 0], [R, fl, 0], 22), spring([L, fl, 0], [L, pv, 0], 14), spring([R, fl, 0], [R, pv, 0], 14))
         g.set_stroke(opacity=self.v['box'].get_value())
         return g
 
     def _band_style(self, f, v):
         return dict(stroke_color=ORANGE, stroke_width=3, fill_color=ORANGE, fill_opacity=clamp(f, 0.15, 1.0) * v, stroke_opacity=v)
 
+    AX = [(-0.48, 0.55), (0.48, 0.55), (-0.48, 0.05), (0.48, 0.05), (-0.48, -0.45), (0.48, -0.45)]
+    BX = 1.62
+
     def _bandA(self):
-        x0, x1, y = self.L() + 0.15, self.R() - 0.15, self.cy + 0.3
-        g = VGroup(RoundedRectangle(corner_radius=0.17, width=x1 - x0, height=0.58, **self._band_style(self.fa.get_value(), self.v['A'].get_value())).move_to([(x0 + x1) / 2, y, 0]))
-        n = int((x1 - x0) / 0.32)
-        for k in range(1, n):
-            x = x0 + (x1 - x0) * k / n
-            g.add(Line([x, y - 0.2, 0], [x, y + 0.2, 0], color="#5a3510", stroke_width=3).set_opacity(0.55 * self.v['A'].get_value()))
+        """set A, end on: six cut ends in the middle, thicker when shortened"""
+        s = 1 + 0.12 * clamp(self.ue(), -1.2, 1.2)
+        st = self._band_style(self.fa.get_value(), self.v['A'].get_value())
+        g = VGroup()
+        for dx, dy in self.AX:
+            c = [self.CX + dx, self.cy + dy, 0]
+            g.add(Ellipse(width=0.8 * s, height=0.42 * s, **st).move_to(c))
         return g
 
     def _bandB(self):
-        y0, y1, x = self.floor() + 0.15, self.roof() - 0.15, self.CX
-        g = VGroup(RoundedRectangle(corner_radius=0.17, width=0.58, height=y1 - y0, **self._band_style(self.fb.get_value(), self.v['B'].get_value())).move_to([x, (y0 + y1) / 2, 0]))
-        n = int((y1 - y0) / 0.32)
-        for k in range(1, n):
-            y = y0 + (y1 - y0) * k / n
-            g.add(Line([x - 0.2, y, 0], [x + 0.2, y, 0], color="#5a3510", stroke_width=3).set_opacity(0.55 * self.v['B'].get_value()))
+        """set B: one block on each side, from the floor to the roof"""
+        g = VGroup()
+        for sd in (-1, 1):
+            x = self.CX + sd * self.BX
+            y0, y1 = self.floor() + 0.12, self.roof(self.BX) - 0.14
+            g.add(RoundedRectangle(corner_radius=0.17, width=0.56, height=y1 - y0,
+                                   **self._band_style(self.fb.get_value(), self.v['B'].get_value())).move_to([x, (y0 + y1) / 2, 0]))
+            n = 9
+            for k in range(1, n):
+                y = y0 + (y1 - y0) * k / n
+                g.add(Line([x - 0.19, y, 0], [x + 0.19, y, 0], color="#5a3510", stroke_width=3).set_opacity(0.55 * self.v['B'].get_value()))
         return g
 
     def _wing(self, side):
-        th = math.radians(8 + 34 * (clamp(self.ue(), -1.2, 1.2) + 1) / 2)
-        root = np.array([self.L() if side < 0 else self.R(), self.roof(), 0.0])
+        inner = np.array([self.CX + side * (self.HW - self.IN), self.edge(), 0.0])
+        root = np.array([self.CX + side * self.HW, self.piv(), 0.0])
+        d = root - inner
+        th = math.atan2(d[1], abs(d[0]))
         wv = self.v['wing'].get_value()
         e = Ellipse(width=2.3, height=0.62, stroke_color=TEXT, stroke_width=2, fill_color=WHITE, fill_opacity=0.3 * wv, stroke_opacity=wv)
         e.move_to(root + np.array([1.15 * side * math.cos(th), 1.15 * math.sin(th), 0]))
         e.rotate(side * th)
-        return VGroup(e, Dot(root, radius=0.1, color=CREAM).set_opacity(wv))
+        arm = Line(inner, root, color=TEXT, stroke_width=6).set_opacity(wv)
+        return VGroup(e, arm, Dot(root, radius=0.1, color=CREAM).set_opacity(wv))
 
     def _dots(self):
         a = self.ca.get_value()
@@ -387,18 +411,17 @@ class Thorax:
         g = VGroup()
         if a * (1 - dr) < 0.02:
             return g
-        x0, x1, ya = self.L() + 0.5, self.R() - 0.5, self.cy + 0.3
-        yb0, yb1 = self.floor() + 0.5, self.roof() - 0.5
-        for k in range(8):
-            s = 0.04 + 0.92 * k / 7
-            x = x0 + (x1 - x0) * s + 0.08 * math.sin(1.7 * t + k)
-            y = ya + 0.1 * math.sin(2.1 * t + 2 * k) - dr * (1.0 + 0.3 * k)
-            g.add(Dot([x, y, 0], radius=0.12, color=YELLOW))
-        for k in range(6):
-            s = 0.05 + 0.9 * k / 5
-            y = yb0 + (yb1 - yb0) * s + 0.08 * math.sin(1.9 * t + 3 * k)
-            x = self.CX + 0.1 * math.sin(2.3 * t + k) - dr * (0.2 * (k % 3 - 1))
-            g.add(Dot([x, y - dr * (1.2 + 0.25 * k), 0], radius=0.12, color=YELLOW))
+        for k, (dx, dy) in enumerate(self.AX):
+            for q in (-1, 1):
+                x = self.CX + dx + 0.17 * q + 0.03 * math.sin(1.7 * t + k + q)
+                y = self.cy + dy + 0.05 * math.sin(2.1 * t + 2 * k + q)
+                g.add(Dot([x, y, 0], radius=0.09, color=YELLOW))
+        yb0, yb1 = self.floor() + 0.45, self.roof(self.BX) - 0.45
+        for sd in (-1, 1):
+            for k in range(5):
+                y = yb0 + (yb1 - yb0) * (0.05 + 0.9 * k / 4) + 0.08 * math.sin(1.9 * t + 3 * k + sd)
+                x = self.CX + sd * self.BX + 0.09 * math.sin(2.3 * t + k)
+                g.add(Dot([x, y, 0], radius=0.11, color=YELLOW))
         g.set_opacity(a * (1 - dr))
         return g
 
@@ -407,12 +430,12 @@ class Thorax:
         if on < 0.02:
             return VGroup()
         if self.ckpos.get_value() < 0.5:
-            c = np.array([self.CX + 0.95, self.cy - 0.55, 0.0])
+            c = np.array([self.CX + 2.65, self.cy - 0.95, 0.0])
         else:
-            c = np.array([self.CX - 1.0, self.cy - 0.45, 0.0])
+            c = np.array([self.CX, self.cy - 1.76, 0.0])
         a = -2 * math.pi * self.ck.get_value()
-        ring = Circle(0.34, stroke_color=TEXT, stroke_width=4, fill_color="#0f1117", fill_opacity=1).move_to(c)
-        hand = Line(c, c + 0.26 * np.array([math.sin(a), math.cos(a), 0]), color=TEXT, stroke_width=4)
+        ring = Circle(0.25, stroke_color=TEXT, stroke_width=4, fill_color="#0f1117", fill_opacity=1).move_to(c)
+        hand = Line(c, c + 0.19 * np.array([math.sin(a), math.cos(a), 0]), color=TEXT, stroke_width=4)
         g = VGroup(ring, hand, Dot(c, radius=0.04, color=TEXT))
         g.set_opacity(on)
         return g
@@ -440,21 +463,31 @@ class Thorax:
         self.runner = d
 
     def labels_ab(self):
-        la = T("set A", 30, ORANGE).move_to([self.CX - 2.0, self.cy + 0.95, 0])
-        lb = T("set B", 30, ORANGE).move_to([self.CX + 1.15, self.cy + 1.2, 0])
+        la = T("set A, end on", 26, ORANGE).move_to([self.CX, self.cy - 0.92, 0])
+        lb = T("set B", 30, ORANGE).move_to([self.CX - 2.62, self.cy - 0.1, 0])
         return la, lb
 
 
+NY = -1.4       # height of the nerves, from the middle of the box
+
+
 def nerve_cable(world, cut, vis=None):
-    """The nerve running into the left wall of the thorax; `cut` in 0..1 opens a gap."""
+    """The flight nerves: from the nerve cells on the floor of the thorax to both blocks of set B and both halves of set A,
+    a small ending on each; `cut` in 0..1 opens a gap in both."""
     def mk():
-        y = world.cy
-        c = cut.get_value()
+        y, yA = world.cy + NY, world.cy + 0.05
+        c = 0.17 * cut.get_value()
         o = 1.0 if vis is None else vis.get_value()
-        if c < 0.01:
-            return Line([-6.5, y, 0], [world.L(), y, 0], color=NERVE, stroke_width=14, stroke_opacity=o)
-        g = VGroup(Line([-6.5, y, 0], [-5.3 - 0.3 * c, y, 0], color=NERVE, stroke_width=14),
-                   Line([-5.0 + 0.3 * c, y, 0], [world.L(), y, 0], color=NERVE, stroke_width=14))
+        bx, k = world.BX - 0.28, dict(color=NERVE, stroke_opacity=o)
+        g = VGroup()
+        for sd in (-1, 1):
+            if c < 0.002:
+                g.add(Line([0, y, 0], [sd * bx, y, 0], stroke_width=9, **k))
+            else:
+                g.add(Line([0, y, 0], [sd * (0.72 - c), y, 0], stroke_width=9, **k), Line([sd * (0.72 + c), y, 0], [sd * bx, y, 0], stroke_width=9, **k))
+            g.add(VMobject(**k).set_stroke(NERVE, 6, o).set_points_as_corners([[sd * 1.14, y, 0], [sd * 1.14, yA, 0], [sd * 0.9, yA, 0]]))
+            g.add(*[Dot([sd * x, yy, 0], radius=0.11, color=NERVE).set_opacity(o) for x, yy in ((bx, y), (0.9, yA))])
+        g.add(Ellipse(width=0.75, height=0.4, stroke_width=0, fill_color=NERVE, fill_opacity=o).move_to([0, y, 0]))
         return g
     return always_redraw(mk)
 
@@ -741,7 +774,7 @@ class S08Thorax(SpokenScene):
         self.play(w.v['box'].animate.set_value(1.0), w.v['wing'].animate.set_value(1.0), run_time=1.2)
         la, lb = w.labels_ab()
         self.at("springy box", lead=0.0)
-        tl = lab("thorax: a springy box", 34, CREAM, (0, 3.3))
+        tl = lab("thorax: a springy box, seen from the front", 34, CREAM, (0, 3.3))
         self.play(FadeIn(tl, shift=DOWN * 0.1), run_time=0.7)
         self.at("two sets", lead=0.3)
         self.play(w.v['A'].animate.set_value(1.0), run_time=0.8)
@@ -761,7 +794,7 @@ class S09Stretch(SpokenScene):
         self.at("shortens", lead=0.6)
         self.play(w.u.animate.set_value(1.0), w.fa.animate.set_value(0.85), run_time=1.7)
         self.at("is stretched", lead=0.4)
-        ls = lab("stretched", 30, TEXT, (w.CX + 1.6, w.cy - 1.3))
+        ls = lab("stretched", 22, TEXT, (w.CX + 2.68, w.cy - 0.3))
         self.play(FadeIn(ls), run_time=0.5)
         self.at("these muscles", lead=0.2)
         sw = lab("already switched on", 34, YELLOW, (0, 3.35))
@@ -784,12 +817,12 @@ class S10Cycle(SpokenScene):
         la, lb = w.labels_ab()
         self.add(la, lb)
         self.at("shortens", lead=0.5)
-        lsB = lab("stretched", 30, TEXT, (w.CX + 1.6, w.cy - 1.3))
+        lsB = lab("stretched", 22, TEXT, (w.CX + 2.68, w.cy - 0.3))
         self.add(lsB)
         self.play(FadeOut(lsB), run_time=0.25)
         self.play(w.u.animate.set_value(-1.0), w.fb.animate.set_value(0.95), w.fa.animate.set_value(0.45), w.ckon.animate.set_value(0.0), run_time=1.35)
         self.at("stretches the first set", lead=0.4)
-        lsA = lab("stretched", 30, TEXT, (w.CX - 2.6, w.cy - 0.45))
+        lsA = lab("stretched", 22, TEXT, (w.CX, w.cy - 1.3))
         w.ckpos.set_value(1.0)
         w.ck.set_value(0.0)
         self.play(FadeIn(lsA), w.ckon.animate.set_value(1.0), run_time=0.6)
@@ -798,7 +831,7 @@ class S10Cycle(SpokenScene):
         self.at("the muscles and the springy", lead=0.1)
         w.run(self, 1.7)
         lp = lab("muscle + thorax set the beat", 32, TEXT, (0.6, -3.45))
-        arr = Arc(radius=0.34, angle=4.6, stroke_color=TEXT, stroke_width=6).add_tip(tip_length=0.2).move_to([-3.2, -3.45, 0])
+        arr = Arc(radius=0.34, angle=4.6, stroke_color=TEXT, stroke_width=6).add_tip(tip_length=0.2).scale(0.75).move_to([-3.2, -3.5, 0])
         self.play(FadeIn(lp, shift=UP * 0.1), FadeIn(arr), run_time=0.7)
         self.play(Rotate(arr, angle=-2 * PI, run_time=4.0, rate_func=linear))
         self.finish()
@@ -846,12 +879,12 @@ class S12Nerve(SpokenScene):
         self.add(cut, cv)
         cab = nerve_cable(w, cut, cv)
         self.add(cab)
-        nl = lab("nerve", 30, NERVE, (-5.3, w.cy - 0.5))
-        pul = Pulser(lambda: (-6.5, w.cy, 0), lambda: (w.L(), w.cy, 0), dur=0.9)
+        nl = lab("nerve", 30, NERVE, (0, w.cy + NY - 0.45))
+        pul, pul2 = [Pulser(lambda: (0, w.cy + NY, 0), lambda sd=sd: (sd * (w.BX - 0.28), w.cy + NY, 0), dur=0.7, r=0.13) for sd in (-1, 1)]
         tm = w.tm
         stop = {"cut": False}
-        schedule(self, tm, [3.4, 5.6, 8.0], lambda t, i: None if stop["cut"] else pul.fire())
-        self.add(pul)
+        schedule(self, tm, [3.4, 5.6, 8.0], lambda t, i: None if stop["cut"] else (pul.fire(), pul2.fire()))
+        self.add(pul2, pul)
         self.at("that make the nerve", lead=0.2)
         self.play(cv.animate.set_value(1.0), FadeIn(nl), run_time=0.8)
         self.at("calcium raised", lead=0.6)
@@ -862,12 +895,16 @@ class S12Nerve(SpokenScene):
         sc2 = Line([-0.5, 0.0, 0], [0.5, 0.0, 0], color=ZOUT, stroke_width=6)
         sc = VGroup(sc1, sc2)
         sc1.rotate(0.45); sc2.rotate(-0.45)
-        sc.move_to([-5.15, w.cy + 2.4, 0])
+        sc.rotate(PI / 2).scale(0.6)
+        sc.move_to([-0.9, w.floor() - 0.75, 0])
+        sr = always_redraw(lambda: sc.copy().flip(UP, about_point=ORIGIN))   # both sides are cut
+        self.add(sr)
         self.play(FadeIn(sc), run_time=0.3)
-        self.play(sc.animate.move_to([-5.15, w.cy + 0.45, 0]), run_time=0.6)
+        self.play(sc.animate.move_to([-0.82, w.cy + NY - 0.3, 0]), run_time=0.6)
         stop["cut"] = True
         self.play(Rotate(sc1, angle=-0.45, about_point=sc.get_center()), Rotate(sc2, angle=0.45, about_point=sc.get_center()), cut.animate.set_value(1.0), run_time=0.4)
         self.play(FadeOut(sc), FadeOut(cl), w.dr.animate.set_value(1.0), w.amp.animate.set_value(0.0), run_time=1.5)
+        self.remove(sr)
         self.finish()
 
 
@@ -956,7 +993,7 @@ class S14Open(SpokenScene):
 
 class S15Rule(SpokenScene):
     def construct(self):
-        w = Thorax(cy=-0.4, u0=1.0, fa=0.85, fb=0.45, ca=1.0, jit=0.04)
+        w = Thorax(cy=-0.2, u0=1.0, fa=0.85, fb=0.45, ca=1.0, jit=0.04)
         w.start(self)
         la, lb = w.labels_ab()
         self.add(la, lb)
@@ -964,10 +1001,10 @@ class S15Rule(SpokenScene):
         cut = ValueTracker(0.0)
         self.add(cut)
         cab = nerve_cable(w, cut)
-        nl = lab("nerve", 30, NERVE, (-5.3, w.cy + 0.5))
-        pul = Pulser(lambda: (-6.5, w.cy, 0), lambda: (w.L(), w.cy, 0), dur=0.9)
-        schedule(self, w.tm, [1.0, 3.8, 6.4], lambda t, i: pul.fire())
-        self.add(pul, cab, nl)
+        nl = lab("nerve", 30, NERVE, (0, w.cy + NY - 0.45))
+        pul, pul2 = [Pulser(lambda: (0, w.cy + NY, 0), lambda sd=sd: (sd * (w.BX - 0.28), w.cy + NY, 0), dur=0.7, r=0.13) for sd in (-1, 1)]
+        schedule(self, w.tm, [1.0, 3.8, 6.4], lambda t, i: (pul.fire(), pul2.fire()))
+        self.add(pul2, pul, cab, nl)
         self.at("rule for these insects", lead=1.0)
         l1 = T("In asynchronous muscle, stretch times each beat;", 34, TEXT).move_to([0, -3.0, 0])
         l2 = T("the nerve keeps it on.", 34, TEXT).move_to([0, -3.55, 0])
