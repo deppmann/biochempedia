@@ -145,7 +145,7 @@
       soil: [
         { to: 'plant', label: 'assimilation', text: 'Assimilation: a plant takes up nitrate or ammonium from the soil and builds it into proteins and DNA.' },
         { to: 'ocean', label: 'runoff', text: 'Water carries dissolved nitrogen off the land into rivers and the sea, so the water cycle moves nitrogen.' },
-        { to: 'air', label: 'denitrification', text: 'Denitrification: bacteria in wet soil with little oxygen turn nitrate back into nitrogen gas.' },
+        { to: 'air', label: 'denitrification', text: 'Denitrification: bacteria in wet soil with little oxygen turn nitrate back into nitrogen gas. Ammonium must first be nitrified into nitrate.' },
         { to: 'soil', label: 'nitrification', text: 'Nitrification: soil microbes change ammonia into nitrite and then nitrate. The atom stays in the soil.' },
       ],
       plant: [
@@ -306,6 +306,7 @@
       at = m.to; lastMove = { from, to: m.to };
       path.push(`${NAMES[m.to]} (${m.label})`);
       let s = `${m.text} Now in the ${NAMES[m.to]}.`;
+      if (from === 'fossil' && sw && !sw.checked) s += ' The burn switch is off, so only your atom moved; the amounts do not count this burning.';
       render();
       if (spent()) s += ' Burning on, but the fossil fuels in this sketch are used up.';
       setStatus(s);

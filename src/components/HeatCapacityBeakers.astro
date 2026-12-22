@@ -211,7 +211,7 @@
       heatIn!.setAttribute('aria-valuetext', heatOut!.textContent ?? '');
       coolIn!.setAttribute('aria-valuetext', coolOut!.textContent ?? '');
       const heatJ = POWER * H;
-      const coolJ = POWER * tc;
+      const coolMin = Math.min(tc, H), coolJ = POWER * coolMin;
       const riseW = heatJ / (MASS * C_W), riseS = heatJ / (MASS * C_S);
       const fallWraw = coolJ / (MASS * C_W), fallSraw = coolJ / (MASS * C_S);
       const fallW = Math.min(fallWraw, riseW), fallS = Math.min(fallSraw, riseS);
@@ -235,11 +235,11 @@
       // arithmetic beside the readings
       heatLine!.textContent = H === 0
         ? 'Heat added so far: 0 J.'
-        : `Heat added: 836.8 J × ${fm(H)} min = ${fj(heatJ)} J, the same for both beakers.` + (cooling ? ` Heat lost: 836.8 J × ${fm(tc)} min = ${fj(coolJ)} J, the same for both.` : '');
+        : `Heat added: 836.8 J × ${fm(H)} min = ${fj(heatJ)} J, the same for both beakers.` + (cooling ? ` Heat lost: 836.8 J × ${fm(coolMin)} min = ${fj(coolJ)} J, the same for both.` : '');
       aWu!.textContent = H === 0 ? 'rise = heat added ÷ (mass × specific heat)' : `rise: ${fj(heatJ)} ÷ (100 × 4.184) = ${f1(riseW)} °C`;
       aSu!.textContent = H === 0 ? 'rise = heat added ÷ (mass × specific heat)' : `rise: ${fj(heatJ)} ÷ (100 × about 0.8) = about ${f1(riseS)} °C`;
-      aWd!.textContent = cooling ? `fall: ${fj(coolJ)} ÷ (100 × 4.184) = ${f1(fallWraw)} °C` + (fallWraw > riseW ? ', so it stops at 20 °C' : '') : '';
-      aSd!.textContent = cooling ? `fall: ${fj(coolJ)} ÷ (100 × about 0.8) = about ${f1(fallSraw)} °C` + (fallSraw > riseS ? ', so it stops at 20 °C' : '') : '';
+      aWd!.textContent = cooling ? `fall: ${fj(coolJ)} ÷ (100 × 4.184) = ${f1(fallWraw)} °C` + (tc > H ? ', so it is back at 20 °C' : '') : '';
+      aSd!.textContent = cooling ? `fall: ${fj(coolJ)} ÷ (100 × about 0.8) = about ${f1(fallSraw)} °C` + (tc > H ? ', so it is back at 20 °C' : '') : '';
 
       drawPlot(H, tc);
 
