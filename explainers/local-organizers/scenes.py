@@ -178,7 +178,7 @@ class S00Title(TitleCard):
 
 
 # ---------------------------------------------------------------------------------------------
-BEAD_X = X_FM - .4
+BEAD_X = -4.03        # back part of the forebrain; the new midbrain's BACK end is the end beside the bead
 
 
 def opening(complete=False):
@@ -188,21 +188,21 @@ def opening(complete=False):
     # The ectopic lobe is the same silhouette as the normal midbrain,
     # reflected and compressed to remain wholly inside the forebrain.
     normal = poly(X_FM + .12, XI - .12, ty, OTX, .25, stroke=3, sc=OTX)
-    ectopic = normal.copy().stretch_to_fit_width(2.3).flip(UP).move_to([-3.65, 0, 0])
-    bead = Circle(.29, color=FGF, fill_opacity=1).move_to([BEAD_X, .2, 0])
-    beadlabel = lab("bead", -3.45, 1.05, FGF)
-    fgf = lab("FGF8", -3.45, 1.05, FGF)
-    fb = lab("forebrain", -4.3, 3.15)
+    ectopic = normal.copy().stretch_to_fit_width(1.5).flip(UP).move_to([-3.28, 0, 0])
+    bead = Circle(.29, color=FGF, fill_opacity=1).move_to([BEAD_X, .2, 0]).set_z_index(3)
+    beadlabel = lab("bead", -4.85, .2, FGF)
+    fgf = lab("FGF8", -4.9, .2, FGF)
+    fb = VGroup(lab("forebrain", -4.3, 3.15), lab("back part", -3.75, -.6, GREY), Line([-2.4, -hh(-2.4), 0], [-2.4, hh(-2.4), 0], color=GREY, stroke_width=2, stroke_opacity=.6), lab("midbrain", -.9, 3.15, GREY))
     realname = lab("midbrain", -1.0, 3.15, OTX)
-    newname = lab("second midbrain", -4.35, 3.15, OTX)
+    newname = lab("second midbrain", -3.85, 3.15, OTX)
     tag = lab("chick", 5.6, 3.2)
     # Same front-to-back axis in opposite directions, directly on each lobe.
-    reverse = VGroup(arr([-2.8, -.8, 0], [-4.5, -.8, 0], OTX),
-                     lab("front", -2.95, -1.35), lab("back", -4.5, -1.35))
+    reverse = VGroup(arr([-2.65, -.8, 0], [-3.9, -.8, 0], OTX),
+                     lab("front", -2.98, -1.25), lab("back", -3.6, -1.7))
     forward = VGroup(arr([-2.05, -.8, 0], [0, -.8, 0], OTX),
                      lab("front", -1.95, -1.35), lab("back", -.05, -1.35))
     question = lab("Who tells cells what to build?", 0, -3.2, TEXT, 38)
-    qs = VGroup(lab("?", -4.25, .9, FGF, 48), lab("?", -1.3, .9, FGF, 48))
+    qs = VGroup(lab("?", -3.15, .9, FGF, 48), lab("?", -1.3, .9, FGF, 48))
     return out, normal, ectopic, bead, beadlabel, fgf, fb, realname, newname, tag, reverse, forward, question, qs
 
 
@@ -214,7 +214,7 @@ class S01Q(SpokenScene):
         bead.move_to([BEAD_X, 3.1, 0]); bl.move_to([-1.9, 3.1, 0])
         self.play(FadeIn(bead), FadeIn(bl), run_time=.25)
         self.at("into the back")
-        self.play(bead.animate.move_to([BEAD_X, .2, 0]), bl.animate.move_to([-3.45, 1.05, 0]), run_time=.65)
+        self.play(bead.animate.move_to([BEAD_X, .2, 0]), bl.animate.move_to([-4.85, .2, 0]), run_time=.65)
         self.at("forebrain")
         self.play(FadeIn(fb), run_time=.25)
         self.at("soaked in one")

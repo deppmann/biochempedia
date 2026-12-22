@@ -379,20 +379,25 @@ class S09Caution(SpokenScene):
 XS=(-4.3,0,4.3)
 
 def territory_panel(cx,label,kind=None,cy=-.3,h=5.5,w=4):
+    """The mouse dLGN cut across: most of it takes the opposite eye, with a small patch for the eye on the same side."""
     box=RoundedRectangle(width=w,height=h,corner_radius=.25,color=GREY,fill_color=GREY,fill_opacity=.05).move_to(P(cx,cy))
     title=T(label,26,RED if 'knockout' in label else TEXT).move_to(P(cx,cy+h/2-.45))
     g=VGroup(box,title)
-    outline=RoundedRectangle(width=w-.5,height=h-1.7,corner_radius=.5,color=GREY).move_to(P(cx,cy-.05))
-    g.add(outline)
-    if kind:
-        a,b=((0,.52),(.48,1)) if kind=='normal' else ((0,.68),(.32,1))
-        for (lo,hi),col in ((a,EYE_A),(b,EYE_B)):
-            g.add(Rectangle(width=(hi-lo)*(w-.6),height=h-1.9,color=col,fill_color=col,fill_opacity=.4).move_to(P(cx-(w-.6)/2+(lo+hi)/2*(w-.6),cy-.05)))
-        overlap=(.04 if kind=='normal' else .36)*(w-.6)
-        zone=Rectangle(width=overlap,height=h-1.9,color=TEXT,stroke_width=2,fill_color=TEXT,fill_opacity=.25).move_to(P(cx,cy-.05))
-        g.add(zone,T("overlap",26,TEXT).move_to(P(cx,cy-h/2+.35)),Line(P(cx,cy-h/2+.65),P(cx,cy-(h-1.9)/2),color=TEXT))
-    else:
-        g.add(T("dLGN",30,GREY).move_to(P(cx,cy)))
+    if not kind:
+        g.add(RoundedRectangle(width=w-.5,height=h-1.7,corner_radius=.5,color=GREY).move_to(P(cx,cy-.05)),T("dLGN",30,GREY).move_to(P(cx,cy)))
+        return g
+    H=h-1.95; W_=H*.74; c=P(cx,cy-.02)
+    egg=lambda:Polygon(*[c+P((.5*np.cos(t)-.05*np.cos(2*t)*np.sin(t))*W_,(.5*np.sin(t)-.02*np.cos(t))*H) for t in np.linspace(0,TAU,90,endpoint=False)])
+    g.add(egg().set_stroke(GREY,4).set_fill(opacity=0))
+    p=c+P(.19*W_,.12*H); k=H/3.5
+    patch=lambda s:Ellipse(width=.72*s*k,height=1.02*s*k).rotate(-.35).move_to(p)
+    inner,outer=(.9,1.12) if kind=='normal' else (.62,2.0)
+    g.add(Difference(egg(),patch(inner),stroke_width=0,fill_color=EYE_A,fill_opacity=.5))
+    g.add(Intersection(patch(outer),egg(),stroke_width=0,fill_color=EYE_B,fill_opacity=.5))
+    zone=Difference(Intersection(patch(outer),egg()),patch(inner),stroke_color=TEXT,stroke_width=1.5,fill_color=TEXT,fill_opacity=.45)
+    g.add(zone)
+    edge=p+P(-.30*outer*k,-.32*outer*k)
+    g.add(T("overlap",26,TEXT).move_to(P(cx,cy-h/2+.32)),Line(P(cx-.1,cy-h/2+.55),edge,color=TEXT,stroke_width=3))
     return g
 
 
@@ -404,7 +409,7 @@ def comparison(two=False):
 
 
 def eye_legend():
-    return VGroup(T("left eye",28,EYE_A),T("right eye",28,EYE_B),T("schematic",26,GREY)).arrange(RIGHT,buff=.7).move_to(P(0,3.25))
+    return VGroup(T("opposite eye",28,EYE_A),T("same-side eye",28,EYE_B),T("mouse dLGN, cut across · schematic",26,GREY)).arrange(RIGHT,buff=.7).move_to(P(0,3.25))
 
 
 def predict_stage():
@@ -446,23 +451,24 @@ class S12Overlap(SpokenScene):
         self.finish()
 
 
-def relay_inputs(c,angs,r=1.1):
-    return VGroup(*[VGroup(Line(c+_unit(a)*r,c+_unit(a)*(r+.55),color=EYE_A if i%2==0 else EYE_B,stroke_width=6),
-                     bulb(c+_unit(a)*(r+.75),EYE_A if i%2==0 else EYE_B,.33)) for i,a in enumerate(angs)])
+def relay_inputs(c,angs,r=1.1,eyes=None):
+    eyes=eyes or [EYE_A if i%2==0 else EYE_B for i in range(len(angs))]
+    return VGroup(*[VGroup(Line(c+_unit(a)*r,c+_unit(a)*(r+.55),color=e,stroke_width=6),
+                     bulb(c+_unit(a)*(r+.75),e,.33)) for a,e in zip(angs,eyes)])
 
 
 class S13Cells(SpokenScene):
     def construct(self):
         nc,kc=P(-3.2,-.25),P(3.2,-.25)
-        n=neuron(nc,1.55); k=neuron(kc,1.55); few=relay_inputs(nc,(50,130),1.55)
+        n=neuron(nc,1.55); k=neuron(kc,1.55); few=relay_inputs(nc,(50,130),1.55,[EYE_A]*2)
         self.add(T("Single relay neurons · schematic",32,GREY).move_to(P(0,3.3)),
                  T("normal",30,TEXT).move_to(P(-3.2,2.6)),T("C1q knockout",30,RED).move_to(P(3.2,2.6)),n,few,
-                 T("two inputs",28,TEXT).move_to(P(-3.2,-2.5)),k)
+                 T("few inputs, one eye",28,TEXT).move_to(P(-3.2,-2.5)),k)
         self.at("Most knockout cells")
         many=relay_inputs(kc,(0,36,72,108,144,180),1.55)
         self.play(LaggedStart(*[FadeIn(m) for m in many],lag_ratio=.15),run_time=.8)
         self.at("still received")
-        self.play(FadeIn(T("several inputs",28,TEXT).move_to(P(3.2,-2.5))),run_time=.3)
+        self.play(FadeIn(T("several inputs",28,TEXT).move_to(P(3.2,-2.5))),FadeIn(VGroup(T("one eye",26,EYE_A),T("other eye",26,EYE_B)).arrange(RIGHT,buff=.7).move_to(P(0,-3.3))),run_time=.3)
         self.at("normal cells")
         self.play(Indicate(few,color=TEXT,scale_factor=1.05),run_time=.5)
         self.finish()

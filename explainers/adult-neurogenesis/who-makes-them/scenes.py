@@ -121,36 +121,54 @@ def virus(r=0.42):
 
 
 # ----------------------------------------------------------------- brain (s01-s04)
-VENT = np.array([-1.6, 0.35, 0])
-DGC = np.array([2.0, -0.55, 0])
-BULB = np.array([-5.15, -0.55, 0])
+VENT = np.array([-1.0, 0.95, 0])
+DGC = np.array([1.75, 0.62, 0])
+BULB = np.array([-5.3, -0.55, 0])
 
 
 def brain():
-    # Stylized sagittal mouse brain, anterior at left. Smooth silhouette,
-    # cortical mantle, posterior cerebellum and ventral brainstem.
+    # Mouse brain cut lengthwise beside the midline, front at the left: olfactory bulb, forebrain with cortex,
+    # hippocampus under the back of the cortex, cerebellum, brainstem running back into the spinal cord.
+    P = lambda q: [[x, y, 0] for x, y in q]
     outline = VMobject(color=GREY, stroke_width=4, fill_color=GREY, fill_opacity=0.12)
-    outline.set_points_smoothly([[-5.8,-0.7,0],[-5.9,0.3,0],[-4.8,1.0,0],[-3.8,1.1,0],
-        [-2.6,2.5,0],[0,2.95,0],[2.8,2.3,0],[4.0,0.8,0],[5.5,0.3,0],
-        [5.8,-1.1,0],[4.7,-1.8,0],[3.2,-1.5,0],[2.7,-2.7,0],[1.6,-2.9,0],
-        [1.8,-1.6,0],[-0.2,-1.8,0],[-2.6,-1.25,0],[-4.2,-0.65,0],[-5.8,-0.7,0]])
-    cortex = VMobject(color=GREY, stroke_width=2).set_points_smoothly(
-        [[-3.5,1.1,0],[-2.0,1.95,0],[0,2.15,0],[2.3,1.6,0],[3.2,0.65,0]])
-    bulb = Ellipse(width=1.6,height=1.25,color=BLUE,stroke_width=3).move_to(BULB)
-    folds=VGroup(*[Arc(radius=.55,start_angle=-PI/2,angle=PI,color=GREY,stroke_width=2).move_to([4.2+.35*i,-.55,0]) for i in range(3)])
-    hip=VMobject(color=PURPLE,stroke_width=5).set_points_smoothly([[.4,-.6,0],[.7,.45,0],[2.1,.65,0],[2.8,-.1,0],[2,-1.0,0]])
-    return VGroup(outline,cortex,bulb,folds,hip).stretch(1.13, 1, about_point=ORIGIN)
+    outline.set_points_smoothly(P([(7.6,-1.75),(5.3,-1.8),(3.9,-1.85),(2.9,-2.2),(1.9,-2.15),(1.1,-1.7),(-.2,-1.95),(-1.3,-1.65),
+        (-2.9,-1.55),(-4.4,-1.25),(-5.5,-1.3),(-6.15,-.65),(-5.75,.05),(-5.0,.2),(-4.5,.05),(-4.05,.8),(-2.7,1.95),(-.6,2.5),(1.5,2.3),(2.75,1.55),
+        (3.3,.75),(4.6,-.35),(5.9,-.85),(7.6,-1.0)]))
+    cortex = VMobject(color=GREY, stroke_width=2).set_points_smoothly(P([(-3.75,.45),(-2.5,1.4),(-.6,1.87),(1.3,1.84),(2.45,1.45),(2.92,.85)]))
+    bulb = Ellipse(width=1.45, height=1.15, color=BLUE, stroke_width=3).move_to(BULB)
+    cb = VMobject(color=GREY, stroke_width=4, fill_color=BG, fill_opacity=1).set_points_smoothly(P([(3.1,.75),(3.2,1.45),(3.9,1.75),(4.8,1.55),(5.4,.9),(5.45,.1),(4.9,-.45),(4.1,-.35),(3.4,.1),(3.1,.75)]))
+    cb2 = cb.copy().set_stroke(opacity=0).set_fill(GREY, .12)
+    leaf = VGroup(*[VMobject(color=GREY, stroke_width=2).set_points_smoothly(P([(4.1,.05), ((4.1+x)/2, (.05+y)/2+.05), (x, y)])) for x, y in [(3.45,1.2),(4.05,1.55),(4.75,1.4),(5.2,.85),(5.25,.2)]])
+    hip = VMobject(color=PURPLE, stroke_width=5).set_points_smoothly(P([(2.6,.62),(2.42,1.15),(1.75,1.4),(1.08,1.08),(.98,.6),(1.25,.38),(1.6,.43)]))
+    return VGroup(outline, cortex, bulb, VGroup(cb, cb2, leaf), hip)
+
+
+_LV = [(-2.95,.12),(-2.72,.72),(-1.85,1.28),(-.6,1.5),(.35,1.38),(.72,1.12),(.45,1.06),(-.5,1.08),(-1.5,.85),(-2.3,.42),(-2.7,.08),(-2.95,.12)]
 
 
 def lumen():
-    return Ellipse(width=2.4, height=1.243, color=GREY, stroke_width=4).move_to(VENT)
+    """The lateral ventricle from the side: a long curved space whose front horn points at the olfactory bulb."""
+    return VMobject(color=GREY, stroke_width=3, fill_color="#05070B", fill_opacity=1).set_points_smoothly([[x, y, 0] for x, y in _LV])
 
 
 def svz_ring():
-    return Ellipse(width=3.1, height=1.9775, color=TEXT, stroke_width=12).set_stroke(opacity=0.55).move_to(VENT)
+    # the zone lines the outer wall: drawn along the roof and the front horn, where the stream sets out
+    # and tinted over the face of the ventricle, which is that wall seen from the side.
+    return VGroup(VMobject(stroke_width=0, fill_color=TEXT, fill_opacity=0.42).set_points_smoothly([[x, y, 0] for x, y in _LV]),
+                  VMobject(color=TEXT, stroke_width=13).set_points_smoothly([[x, y + .03, 0] for x, y in _LV[:5]]).set_stroke(opacity=0.7))
 
 
-STREAM = CubicBezier(VENT + [0, .95, 0], [-3.2, 2.25, 0], [-4.1, 1.25, 0], BULB + [0, -.07, 0])
+def dentate():
+    """The dentate gyrus is a second C that faces the other way and clasps the end of the hippocampus proper. New cells lie on
+    its inner face."""
+    c = np.array([1.76, .42, 0])
+    a0, a1 = -128 * DEGREES, 256 * DEGREES     # open toward the front, where the end of CA3 enters
+    band = Arc(radius=.46, start_angle=a0, angle=a1, arc_center=c, stroke_color=PURPLE, stroke_width=14).set_stroke(opacity=.55)
+    dots = VGroup(*[Dot(c + .37 * np.array([np.cos(a), np.sin(a), 0]), radius=.05, color=BLUE) for a in np.linspace(a0 + .15, a0 + a1 - .15, 9)])
+    return VGroup(band, dots)
+
+
+STREAM = VMobject().set_points_smoothly([[-2.95, .15, 0], [-3.12, -.28, 0], [-3.7, -.62, 0], [-4.5, -.66, 0], BULB + [.1, -.02, 0]])
 
 
 def stream_dots(n=6):
@@ -234,16 +252,16 @@ class S01Q(SpokenScene):
         br = brain()
         self.add(br, T("Which cell makes them?", 34, STEM).move_to([0, 2.85, 0]))
         self.at("adult rodents")
-        nr = neuron(0.5).move_to([1.5, 0.45, 0])
+        nr = neuron(0.5).move_to([1.5, 0.95, 0])
         self.at("new neurons")
-        self.play(FadeIn(nr, scale=0.5), run_time=0.7)
+        self.play(FadeIn(nr, scale=0.5), FadeOut(br), run_time=0.7)   # icons from here on, not places in the brain
         box = VGroup(RoundedRectangle(corner_radius=0.15, width=1.2, height=1.2, color=STEM, stroke_width=4),
-                     qmark(64).move_to([0, 0, 0])).move_to([-1.6, 0.45, 0])
-        ar = arrow([-0.9, 0.45, 0], [0.7, 0.45, 0], STEM)
+                     qmark(64).move_to([0, 0, 0])).move_to([-1.6, 1.15, 0])
+        ar = arrow([-0.9, 1.15, 0], [0.75, 1.15, 0], STEM)
         top = T("Which cell makes them?", 34, STEM).move_to([0, 3.3, 0])
         self.at("which cell makes them")
         self.play(FadeIn(box), GrowArrow(ar), run_time=0.6)
-        row = VGroup(*[neuron(0.28).scale(0.8).move_to([-2.3 + 1.0 * i, -1.35, 0]) for i in range(5)])
+        row = VGroup(*[neuron(0.28).scale(0.8).move_to([-2.9 + 1.45 * i, -1.55, 0]) for i in range(5)])
         bot = T("How many are kept?", 34, YELLOW).move_to([-2, -2.85, 0])
         self.at("how many are kept")
         self.play(FadeIn(row, lag_ratio=0.2), FadeIn(bot), run_time=0.9)
@@ -260,12 +278,12 @@ class S02P1(SpokenScene):
         self.play(*[FadeIn(s, scale=1.4) for s in sites], run_time=0.5)
         self.play(*[FadeOut(s) for s in sites], run_time=0.6)
         ring = svz_ring()
-        sl = T("subventricular zone", 26, TEXT).move_to([-0.8, 1.9, 0])
-        l1 = Line([-1.5, 1.62, 0], [-1.6, 1.12, 0], color=TEXT, stroke_width=3)
+        sl = T("subventricular zone", 26, TEXT).move_to([-3.6, 2.75, 0])
+        l1 = Line([-3.1, 2.5, 0], [-2.3, 1.12, 0], color=TEXT, stroke_width=3)
         self.at("subventricular zone")
         self.play(Create(ring), FadeIn(sl), Create(l1), run_time=0.9)
-        vl = T("lateral ventricle", 26, GREY).move_to([-1.6, -1.25, 0])
-        l2 = Line([-1.6, -0.95, 0], [-1.6, -0.2, 0], color=GREY, stroke_width=3)
+        vl = T("lateral ventricle", 26, GREY).move_to([-0.9, -0.55, 0])
+        l2 = Line([-0.9, -0.28, 0], [-0.9, 1.15, 0], color=GREY, stroke_width=3)
         self.at("wall of the lateral")
         self.play(FadeIn(vl), Create(l2), Indicate(ring, color=TEXT, scale_factor=1.05), run_time=0.9)
         self.finish()
@@ -274,10 +292,10 @@ class S02P1(SpokenScene):
 class S03P2(SpokenScene):
     def construct(self):
         br, lu, ring = brain(), lumen(), svz_ring()
-        sl = T("subventricular zone", 26, TEXT).move_to([-0.8, 1.9, 0])
-        l1 = Line([-1.5, 1.62, 0], [-1.6, 1.12, 0], color=TEXT, stroke_width=3)
+        sl = T("subventricular zone", 26, TEXT).move_to([-3.6, 2.75, 0])
+        l1 = Line([-3.1, 2.5, 0], [-2.3, 1.12, 0], color=TEXT, stroke_width=3)
         self.add(br, lu, ring, sl, l1, STREAM.copy().set_stroke(BLUE, 6),
-                 T("rostral migratory stream", 26, BLUE).move_to([-3.2, -2.65, 0]))
+                 T("rostral migratory stream", 26, BLUE).move_to([-3.4, -2.35, 0]), Line([-3.6, -2.08, 0], [-3.72, -.62, 0], color=BLUE, stroke_width=3))
         dots = stream_dots(6)
         for d in dots:
             d.move_to(STREAM.get_start())
@@ -287,7 +305,7 @@ class S03P2(SpokenScene):
         self.add(*dots)
         anims = [MoveAlongPath(d, STREAM.get_subcurve(0, 1 - 0.075 * k), rate_func=linear) for k, d in enumerate(dots)]
         self.play(LaggedStart(*anims, lag_ratio=0.22), run_time=2.2)
-        bl = T("olfactory bulb", 26, BLUE).move_to([-5.0, -1.75, 0])
+        bl = T("olfactory bulb", 26, BLUE).move_to([-5.75, 0.55, 0])
         self.at("olfactory bulb")
         self.play(FadeIn(bl), Indicate(br[2], color=BLUE, scale_factor=1.12), run_time=0.8)
         self.finish()
@@ -295,14 +313,14 @@ class S03P2(SpokenScene):
 
 class S04P3(SpokenScene):
     def construct(self):
-        br=brain(); dg=dg_arc(.65,n=8,dot_r=.08).move_to([1.8,-.25,0])
-        title=T("dentate gyrus",30,PURPLE).move_to([2,1.35,0])
-        hip=T("hippocampus",28,PURPLE).move_to([4,-2.65,0])
+        br=brain(); dg=dentate()
+        title=VGroup(T("dentate gyrus",30,PURPLE).move_to([.6,-1.05,0]),Line([1.15,-.75,0],[1.62,-.06,0],color=PURPLE,stroke_width=3))
+        hip=T("hippocampus",28,PURPLE).move_to([3.4,3.0,0])
         self.add(br)
         self.at("dentate gyrus")
         self.play(FadeIn(dg),FadeIn(title),run_time=.45)
         self.at("hippocampus")
-        self.play(FadeIn(hip),Create(Line([3.5,-2.3,0],[2.7,-.8,0],color=PURPLE)),run_time=.35)
+        self.play(FadeIn(hip),Create(Line([3.0,2.7,0],[2.1,1.3,0],color=PURPLE,stroke_width=3)),run_time=.35)
         self.at("there the rate")
         self.play(*[FadeOut(m) for m in list(self.mobjects)],run_time=.25)
         self.clear()

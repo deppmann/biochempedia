@@ -288,22 +288,41 @@ class S04Scatter(SpokenScene):
 
 
 # ------------------------------------------------------------------------------------------------
+# One side of the head from above, nose to the left. Each cell has one axon, and it ends in one of the two glomeruli of the
+# bulb on its own side: the medial one (nearer the midline) or the lateral one.
+GM, GL_ = (3.6, 2.2), (3.2, -2.25)
+TO_M, TO_L = ['B1', 'C2', 'A2'], ['A3', 'B3', 'C4']
+
+def smell_axons():
+    out = {'A2': [(-4.93, .22), (-4.5, .1), (-3.95, -.12), (-3.2, -.32), (-2.5, -.02), (-1.6, .6)], 'B1': [(-3.9, .66), (-3.3, .76), (-2.6, .88), (-1.6, 1.1)],
+           'C2': [(-2.9, .24), (-2.5, .45), (-1.6, .86)], 'A3': [(-4.92, -.86), (-4.55, -1.02), (-3.2, -1.3), (-1.6, -1.42)],
+           'B3': [(-3.9, -1.55), (-3.0, -1.6), (-1.6, -1.57)], 'C4': [(-2.92, -1.98), (-2.4, -1.84), (-1.6, -1.72)]}
+    ax = VGroup()
+    # the axons run over the outside of the bulb and dip into its glomeruli, which lie just under the surface
+    for grp, way in ((TO_M, [(.2, 1.62), (1.05, 2.1), (1.85, 2.68), (2.65, 2.9), (3.3, 2.5)]), (TO_L, [(.1, -1.7), (.85, -2.1), (1.65, -2.72), (2.4, -2.98), (2.92, -2.6)])):
+        for j, k in enumerate(grp):
+            d = .1 * (1 - j)
+            ax.add(path(out[k] + [(x, y + d * (.7 if i < 4 else .4)) for i, (x, y) in enumerate(way)], BLUE, 5))
+    return ax
+
+def smell_stage():
+    neus = nose_neurons()
+    for n in neus.values(): n.set_z_index(3)
+    return neus, [strip(), *neus.values(), bulb(cy=-.05, h=5.8), tag("nose", 28, TEXT).move_to(P(-4.5, 3.4)), tag("olfactory bulb", 28, TEXT).move_to(P(3.4, 3.4))]
+
+
 class S05Converge(SpokenScene):
     def construct(self):
-        neus = nose_neurons()
-        for n in neus.values(): n.set_z_index(3)
-        ax = VGroup(*[path([(NEU[k][0]+.3, NEU[k][1]), (-1, (NEU[k][1]+1.5)/2), (.6,1.5), (2.1,1.5)], BLUE, 5) for k in BLUES])
-        g = glom(*G_TOP, r=.45)
-        self.add(strip(), *neus.values(), bulb(cy=.2,h=5.8),
-                 tag("nose", 28, TEXT).move_to(P(-4.5, 3.35)),
-                 tag("olfactory bulb", 28, TEXT).move_to(P(3.4, 3.35)))
+        neus, stage = smell_stage()
+        self.add(*stage)
         self.at("axons")
-        self.play(Create(ax), run_time=1)
+        self.play(*[Create(a) for a in smell_axons()], run_time=1)
         self.at("glomeruli")
-        self.play(GrowFromCenter(g), FadeIn(tag("glomerulus", 28, BLUE).move_to(P(4.3,1.5))), run_time=.5)
+        self.play(GrowFromCenter(glom(*GM, r=.45)), GrowFromCenter(glom(*GL_, r=.45)), FadeIn(tag("glomeruli", 28, BLUE).move_to(P(3.45, 0))), run_time=.5)
         self.at("olfactory bulb")
-        self.play(FadeIn(T("one receptor, one channel", 30, BLUE).move_to(P(1.5,-3.2))), run_time=.5)
+        self.play(FadeIn(T("one receptor, one channel", 30, BLUE).move_to(P(-.2, -3.4))), run_time=.5)
         self.finish()
+
 
 # ------------------------------------------------------------------------------------------------
 class S06Glom(SpokenScene):
@@ -375,27 +394,23 @@ class S07P2(SpokenScene):
 # ------------------------------------------------------------------------------------------------
 class S08Pair(SpokenScene):
     def construct(self):
-        neus = nose_neurons()
-        for n in neus.values(): n.set_z_index(3)
-        ax = VGroup(*[path([(NEU[k][0]+.3,NEU[k][1]), (-1,(NEU[k][1]+1.5)/2),(.6,1.5),(2.1,1.5)], BLUE,5) for k in BLUES])
-        ax2 = VGroup(*[path([(NEU[k][0]+.3,NEU[k][1]),(-1,-1.6),(2,-1.5),(4.5,-1.5)],BLUE,5) for k in BLUES[3:]])
-        g1,g2 = glom(*G_TOP,r=.45),glom(4.8,-1.5,r=.45)
-        midline = DashedLine(P(.6,-2.8),P(.6,2.8),color=TEXT,stroke_width=2)
-        cue = tag("midline",26,TEXT).move_to(P(.35,3.35))
-        self.add(strip(),*neus.values(),bulb(cy=.2,h=5.8),ax,g1,
-                 tag("nose",28,TEXT).move_to(P(-4.5,3.35)),
-                 tag("olfactory bulb",28,TEXT).move_to(P(3.4,3.35)))
+        neus, stage = smell_stage()
+        g1, g2 = glom(*GM, r=.45), glom(*GL_, r=.45)
+        self.add(*stage, smell_axons(), g1, g2)
+        midline = DashedLine(P(-6.6, 3.78), P(6.9, 3.78), color=TEXT, stroke_width=3)
+        cue = T("midline: the other side mirrors this", 21, TEXT).move_to(P(-.95, 3.4))
         self.at("two glomeruli")
-        self.play(Create(ax2),GrowFromCenter(g2),run_time=.6)
+        self.play(Indicate(g1, color=BLUE, scale_factor=1.25), Indicate(g2, color=BLUE, scale_factor=1.25), run_time=.6)
         self.at("one medial")
-        self.play(Create(midline),FadeIn(cue),FadeIn(tag("medial",28,BLUE).move_to(P(3.9,1.5))),run_time=.5)
+        self.play(Create(midline), FadeIn(cue), FadeIn(tag("medial", 28, BLUE).move_to(P(3.6, 1.45))), run_time=.5)
         self.at("one lateral")
-        self.play(FadeIn(tag("lateral",28,BLUE).move_to(P(4.8,-.65))),run_time=.5)
+        self.play(FadeIn(tag("lateral", 28, BLUE).move_to(P(3.2, -1.5))), run_time=.5)
         self.at("one receptor")
-        self.play(FadeIn(T("one receptor, one channel",30,BLUE).move_to(P(-3.7,-3.2))),run_time=.4)
+        self.play(FadeIn(T("one receptor, one channel", 30, BLUE).move_to(P(-3.7, -3.4))), run_time=.4)
         self.at("about two glomeruli")
-        self.play(FadeIn(T("about two glomeruli per bulb",28,TEXT).move_to(P(3.3,-3.2))),run_time=.5)
+        self.play(FadeIn(T("about two glomeruli per bulb", 28, TEXT).move_to(P(3.3, -3.4))), run_time=.5)
         self.finish()
+
 
 # ------------------------------------------------------------------------------------------------
 def surface_cups(center, r, angles, s, color=BLUE):

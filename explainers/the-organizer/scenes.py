@@ -94,63 +94,70 @@ def sheet(n, y, spacing, r, color=BLUE):
 
 
 
-RT = 0.95   # radius of the neural cells once the plate has rolled into a tube (columnar cells are taller)
+RT = 0.34   # radius of the neural cells once the plate has rolled into a tube (they lie UNDER the sheet, which closes over them)
 
 
 def tube_geom(r, rt):
-    """R: radius of the ring of five tube cells; up: height of the tube centre above the sheet row (the tube's
-    bottom edge sits level with the sheet's bottom edge); xf: x offset of the first flat cell that touches the tube."""
-    R = rt / np.sin(PI / 5)
-    up = (rt - r) + R
-    h = up - R * np.sin(np.radians(18))
-    xf = R * np.cos(np.radians(18)) + np.sqrt(max((r + rt + 0.08) ** 2 - h * h, 0))
-    return R, up, xf
+    """R: radius of the ring of seven tube cells; down: how far the tube's center lies below the closed sheet."""
+    R = 1.02 * rt / np.sin(PI / TN)
+    return R, r + R + rt + 0.16, 0
 
 
-def neurulate(cells, cx, row_y, r, rt, flats=()):
-    """five sheet cells left to right: thicken into a plate, raise their edges, close into a tube that sits IN the
-    sheet's row, while `flats` (list of (cell, new_x)) slide in to touch it. returns three functions; each returns
-    the animations of one step (build them just before playing, because Manim's .animate shares one target per
-    mobject)."""
-    w, h = 1.6 * r, 3.0 * r
+TN = 7                       # cells drawn round the tube
+CLOSED_Y = 1.5               # the sheet once it has closed over the tube (the sheet starts at ROW_Y)
+
+
+def ring_spot(cx, cy, R, j):
+    a = -PI / 2 + TAU * (j - (TN - 1) / 2) / TN
+    return cx + R * np.cos(a), cy + R * np.sin(a)
+
+
+def neurulate(cells, cx, row_y, r, rt, flats=(), top=None, extra=()):
+    """the middle cells of the sheet thicken into a plate, their edges rise and curl, and they pinch off as a tube BELOW the
+    sheet, while `flats` (list of (cell, new_x)) slide in and close over it. top = height of the closed sheet. Returns three
+    functions; each returns the animations of one step."""
+    n = len(cells)
+    w, h = (1.85 if r > 0.5 else 2.08) * r, 3.0 * r      # neighbours touch: one sheet of cells
     k = r / 0.58
-    dy = [0.95 * k, 0.5 * k, 0.3 * k, 0.5 * k, 0.95 * k]
-    sp = 1.64 * r
-    R, up, xf = tube_geom(r, rt)
-    ang = {2: -90, 3: -18, 4: 54, 0: 126, 1: 198}
+    R, down, _ = tube_geom(r, rt)
+    top = row_y if top is None else top
+    mid = (n - 1) / 2
 
     def a1():
-        return [c.animate.set_stroke(PURPLE).set_fill(PURPLE, 0.5).stretch_to_fit_width(w).stretch_to_fit_height(h)
-                .shift(UP * (h / 2 - r)) for c in cells]
+        return [c.animate.set_stroke(PURPLE).set_fill(PURPLE, 0.5).stretch_to_fit_width(w).stretch_to_fit_height(h) for c in cells]
 
     def a2():
-        return [c.animate.move_to([cx + (j - 2) * sp, row_y + dy[j] + r * 0.6, 0]) for j, c in enumerate(cells)]
+        out = []
+        for j, c in enumerate(cells):
+            th = (j - mid) / mid * 1.75
+            rad = 1.55 * r * (n - 1) / (2 * 1.75)
+            x, y = cx + rad * np.sin(th), top - 0.15 * k - rad * (1 - np.cos(1.75)) + rad * (1 - np.cos(th))
+            new = Ellipse(width=1.62 * r, height=h * 0.72, stroke_color=PURPLE, stroke_width=3, fill_color=PURPLE, fill_opacity=0.5).rotate(th).move_to([x, y, 0])
+            out.append(Transform(c, new))
+        for i, (c, nx) in enumerate(flats):
+            sg = np.sign(nx - cx)
+            out.append(c.animate.move_to([cx + sg * (rad * 1.0 + 1.25 * r + 0.2 + 2.0 * r * (i % (len(flats) // 2))), top, 0]))
+        return out
 
     def a3():
         out = []
         for j, c in enumerate(cells):
-            a = np.radians(ang[j])
-            out.append(Transform(c, cell(cx + R * np.cos(a), row_y + up + R * np.sin(a), PURPLE, rt)))
+            x, y = ring_spot(cx, top - down, R, j)
+            out.append(Transform(c, cell(x, y, PURPLE, rt)))
         for c, nx in flats:
-            out.append(c.animate.move_to([nx, row_y, 0]))
+            out.append(c.animate.move_to([nx, top, 0]))
         return out
 
     return a1, a2, a3
 
-
 def tube_cells(cx, row_y, r, rt):
-    R, up, xf = tube_geom(r, rt)
-    out = []
-    for j in range(5):
-        a = np.radians([126, 198, -90, -18, 54][j])
-        out.append(cell(cx + R * np.cos(a), row_y + up + R * np.sin(a), PURPLE, rt))
-    return out
-
+    """the finished tube, under a sheet that lies at row_y"""
+    R, down, _ = tube_geom(r, rt)
+    return [cell(*ring_spot(cx, row_y - down, R, j), PURPLE, rt) for j in range(TN)]
 
 def flat_xs(cx, r, rt, sp, n_each):
-    """x positions of the flat sheet cells on each side of a rolled-up tube: (left list outward, right list outward)."""
-    R, up, xf = tube_geom(r, rt)
-    return [cx - xf - i * sp for i in range(n_each)], [cx + xf + i * sp for i in range(n_each)]
+    """x positions of the closed sheet: (left list outward, right list outward), no gap in the middle."""
+    return [cx - sp * (i + 0.5) for i in range(n_each)], [cx + sp * (i + 0.5) for i in range(n_each)]
 
 
 
@@ -541,38 +548,57 @@ class S09Plate(SpokenScene):
         band = sheet_band()
         l_one = lab("one sheet", BLUE, 38, weight=BOLD).move_to([0, -3.4, 0])
         self.add(band, l_one, *cells)
-        plate = cells[3:8]
+        plate = cells[2:9]
         br = Brace(VGroup(*plate), UP, color=GREY, buff=0.15)
         l_back = lab("back", GREY, 36)
         l_back.next_to(br, UP, buff=0.12)
         self.at("Along the back")
         self.play(FadeIn(br), FadeIn(l_back), FadeOut(l_one), run_time=0.5)
-        lx, rx = flat_xs(0, RR, RT, RS, 3)
-        flats = [(cells[2 - i], lx[i]) for i in range(3)] + [(cells[8 + i], rx[i]) for i in range(3)]
-        a1, a2, a3 = neurulate(plate, 0, ROW_Y, RR, RT, flats)
+        # two more sheet cells on each side come into view as the sheet draws together
+        more = [cell(x, CLOSED_Y, BLUE, RR) for x in (-3.5 * RS, 3.5 * RS, -4.5 * RS, 4.5 * RS)]
+        for m, x in zip(more, (-6.6 * RS, 6.6 * RS, -7.6 * RS, 7.6 * RS)):
+            m.move_to([x, ROW_Y, 0])
+        self.add(*more)
+        lx, rx = flat_xs(0, RR, RT, RS, 5)
+        fl = [cells[1], cells[0], more[0], more[2]], [cells[9], cells[10], more[1], more[3]]
+        flats = list(zip(fl[0], lx)) + list(zip(fl[1], rx))
+        a1, a2, a3 = neurulate(plate, 0, ROW_Y, RR, RT, flats, CLOSED_Y)
         self.at("strip becomes")
         self.play(*a1(), FadeOut(br), run_time=0.6)
         l_np = lab("neural plate", PURPLE, 38, weight=BOLD).move_to([0, 0.4, 0])
         self.at("neural plate")
         self.play(ReplacementTransform(l_back, l_np), run_time=0.4)
         self.at("rolls up")
-        self.play(*a2(), FadeOut(l_np), FadeOut(band), run_time=0.65)
-        self.play(*a3(), run_time=0.85)
-        l_nt = lab("neural tube", PURPLE, 38, weight=BOLD).move_to([5.0, 1.1, 0])
-        a_nt = arr([3.6, 0.85, 0], [2.55, 0.5, 0], PURPLE)
+        self.play(*a2(), FadeOut(l_np), FadeOut(band), run_time=0.75)
+        ends = [cell(x, CLOSED_Y, BLUE, RR) for x in (lx[4], rx[4])]
+        self.play(*a3(), *[FadeIn(c) for c in ends], run_time=0.85)
+        l_nt = lab("neural tube", PURPLE, 38, weight=BOLD).move_to([4.0, -0.4, 0])
+        a_nt = arr([2.55, -0.4, 0], [1.1, -0.4, 0], PURPLE)
         self.at("neural tube")
         self.play(FadeIn(l_nt), GrowArrow(a_nt), run_time=0.4)
-        l_fb = lab("future brain and spinal cord", PURPLE, 32).move_to([0, -3.3, 0])
+        l_fb = lab("future brain and spinal cord", PURPLE, 32).move_to([0, -2.9, 0])
         self.at("future brain")
         self.play(FadeIn(l_fb), run_time=0.5)
         self.finish()
 
 
+BELLY_Y = -3.3
+
 def tube_state():
-    tube = tube_cells(0, ROW_Y, RR, RT)
-    lx, rx = flat_xs(0, RR, RT, RS, 3)
-    flat = [cell(x, ROW_Y, BLUE, RR) for x in lx + rx]
-    return tube, flat
+    """Section through the whole embryo: back at the top (skin closed over the neural tube), belly at the bottom (the same
+    sheet, still flat). Returns the tube, the belly cells, and the rest (back skin and flanks)."""
+    tube = tube_cells(0, CLOSED_Y, RR, RT)
+    lx, rx = flat_xs(0, RR, RT, RS, 5)
+    top = [cell(x, CLOSED_Y, BLUE, RR) for x in lx + rx]
+    belly = [cell((i - 4.5) * 0.98, BELLY_Y, BLUE, 0.5) for i in range(10)]
+    flank = [(6.02, 0.72), (6.34, -0.12), (6.36, -1.02), (6.08, -1.88), (5.42, -2.62)]
+    sides = VGroup(*[VGroup(*[cell(s * x, y, BLUE, 0.45) for x, y in flank]) for s in (-1, 1)])
+    noto = VGroup(cell(0, -1.78, CREAM, 0.2), lab("notochord", CREAM, 22).move_to([1.15, -1.78, 0]))
+    gut = VGroup(Ellipse(width=2.6, height=0.62, stroke_color=GREY, stroke_width=4, fill_color=GREY, fill_opacity=0.15).move_to([0, -2.38, 0]), lab("gut", GREY, 22).move_to([0, -2.38, 0]))
+    return tube, belly, VGroup(*top, noto, gut), sides
+
+def section_words():
+    return VGroup(lab("back", GREY, 30).move_to([-4.6, 0.45, 0]))
 
 
 SIDE_X = 3.4   # x of the side labels (belly side / skin)
@@ -580,18 +606,16 @@ SIDE_X = 3.4   # x of the side labels (belly side / skin)
 
 class S10Belly(SpokenScene):
     def construct(self):
-        tube, flat = tube_state()
-        self.add(*tube, *flat)
-        l_bl = lab("belly side", GREY, 34).move_to([-SIDE_X, -3.35, 0])
-        l_br = lab("belly side", GREY, 34).move_to([SIDE_X, -3.35, 0])
+        tube, belly, top, sides = tube_state()
+        self.add(*tube, top, section_words())
+        l_b = lab("belly", GREY, 34).move_to([-3.4, -2.4, 0])
         self.at("On the belly")
-        self.play(FadeIn(l_bl), FadeIn(l_br), run_time=0.5)
+        self.play(FadeIn(l_b), FadeIn(sides), FadeIn(VGroup(*belly)), run_time=0.5)
         self.at("stays flat")
-        self.play(Indicate(VGroup(*flat), color=BLUE, scale_factor=1.08), run_time=0.7)
-        s_l = lab("skin", BLUE, 42, weight=BOLD).move_to([-SIDE_X, -3.35, 0])
-        s_r = lab("skin", BLUE, 42, weight=BOLD).move_to([SIDE_X, -3.35, 0])
+        self.play(Indicate(VGroup(*belly), color=BLUE, scale_factor=1.08), run_time=0.7)
+        s_b = lab("skin", BLUE, 42, weight=BOLD).move_to([3.1, -2.4, 0])
         self.at("becomes skin")
-        self.play(ReplacementTransform(l_bl, s_l), ReplacementTransform(l_br, s_r), run_time=0.5)
+        self.play(FadeIn(s_b), run_time=0.5)
         self.finish()
 
 
@@ -604,36 +628,34 @@ def question_group():
 
 
 def side_skin():
-    return (lab("skin", BLUE, 42, weight=BOLD).move_to([-SIDE_X, -3.35, 0]),
-            lab("skin", BLUE, 42, weight=BOLD).move_to([SIDE_X, -3.35, 0]))
+    return (lab("belly", GREY, 34).move_to([-3.4, -2.4, 0]), lab("skin", BLUE, 42, weight=BOLD).move_to([3.1, -2.4, 0]))
 
 
 class S11Q(SpokenScene):
     def construct(self):
-        tube, flat = tube_state()
+        tube, belly, top, sides = tube_state()
         s_l, s_r = side_skin()
-        self.add(*tube, *flat, s_l, s_r)
+        self.add(*tube, top, sides, *belly, s_l, s_r, section_words())
         q1, q2 = question_group()
         self.at("why does the back")
         self.play(FadeIn(q1, shift=UP * 0.1), run_time=0.8)
         self.at("back strip")
         self.play(Indicate(VGroup(*tube), color=PURPLE, scale_factor=1.08), run_time=0.7)
         self.at("while the belly")
-        self.play(FadeIn(q2, shift=UP * 0.1), Indicate(VGroup(*flat), color=BLUE, scale_factor=1.08), run_time=0.8)
+        self.play(FadeIn(q2, shift=UP * 0.1), Indicate(VGroup(*belly), color=BLUE, scale_factor=1.08), run_time=0.8)
         self.finish()
 
 
 class S12Pause(NarratedScene):
     def construct(self):
-        tube, flat = tube_state()
+        tube, belly, top, sides = tube_state()
         s_l, s_r = side_skin()
         q1, q2 = question_group()
-        self.add(*tube, *flat, s_l, s_r, q1, q2)
-        R, up, xf = tube_geom(RR, RT)
-        qm = T("?", 64, RED, weight=BOLD).move_to([0, ROW_Y + up, 0])
-        qa = T("?", 80, RED, weight=BOLD).move_to([-(xf + RS), ROW_Y + 1.2, 0])
-        qb = T("?", 80, RED, weight=BOLD).move_to([(xf + RS), ROW_Y + 1.2, 0])
-        self.play(FadeIn(qm, scale=0.6), FadeIn(qa, scale=0.6), FadeIn(qb, scale=0.6), run_time=0.6)
+        self.add(*tube, top, sides, *belly, s_l, s_r, q1, q2, section_words())
+        R, down, _ = tube_geom(RR, RT)
+        qm = T("?", 60, RED, weight=BOLD).move_to([0, CLOSED_Y - down, 0])
+        qb = T("?", 72, RED, weight=BOLD).move_to([4.35, -2.4, 0])
+        self.play(FadeIn(qm, scale=0.6), FadeIn(qb, scale=0.6), run_time=0.6)
         self.finish()
 
 
@@ -716,7 +738,7 @@ class S14A2(SpokenScene):
 T_Y = 0.2
 TR, TS = 0.38, 0.8    # cell radius and spacing in the 7-cell belly sheet
 TCX = 2.7             # centre of the belly sheet
-TRT = 0.55            # neural cell radius once the tube has formed
+TRT = 0.27            # neural cell radius once the tube has formed under the sheet
 MG = (-4.3, 0.2, 0.75)  # the gastrula the graft is cut from (about 60% of the frame height)
 BAR_W, BAR_H = 4.3, 0.5
 BAR_Y = T_Y - TR - BAR_H / 2
@@ -786,18 +808,25 @@ class S15bResult(SpokenScene):
         l_org = lab("organizer graft: becomes notochord", CREAM, 28).move_to([TCX, BAR_Y - 0.65, 0])
         self.at("graft worked")
         self.play(Indicate(piece, color=YELLOW, scale_factor=1.04), ReplacementTransform(l_dl, l_org), run_time=0.7)
-        plate = row[2:7]
-        lx, rx = flat_xs(TCX, TR, TRT, TS, 2)
-        a1, a2, a3 = neurulate(plate, TCX, T_Y, TR, TRT, [(row[1], lx[0]), (row[0], lx[1]), (row[7], rx[0]), (row[8], rx[1])])
+        plate = row[1:8]
+        top = T_Y + 2.0
+        lx, rx = flat_xs(TCX, TR, TRT, TS, 4)
+        more = [cell(TCX + s * TS * (5.0 + i), T_Y, BLUE, TR).set_opacity(0) for s in (-1, 1) for i in (0, 1)]
+        flats = [(row[0], lx[0]), (more[0], lx[1]), (more[1], lx[2]), (row[8], rx[0]), (more[2], rx[1]), (more[3], rx[2])]
+        a1, a2, a3 = neurulate(plate, TCX, T_Y, TR, TRT, flats, top)
         self.play(FadeOut(q), *a1(), run_time=0.5)
         self.at("belly cells built")
-        self.play(*a2(), FadeOut(a_be), run_time=0.4)
-        self.play(*a3(), run_time=0.5)
-        l_nt = lab("second\nneural tube", PURPLE, 32, weight=BOLD, line_spacing=0.8).move_to([-0.55, 2.45, 0])
-        a_nt = arr([0.75, 2.4, 0], [TCX - 1.2, 2.3, 0], PURPLE)
+        self.play(*a2(), FadeOut(a_be), FadeOut(allc), FadeOut(lip), run_time=0.4)      # the donor has done its part
+        for m in more:
+            m.set_stroke(opacity=1).set_fill(opacity=0.5)
+        # the graft rounds up into a second notochord, under the tube
+        noto = Circle(radius=0.3, stroke_color=YELLOW, stroke_width=3, fill_color=CREAM, fill_opacity=0.9).move_to([TCX, BAR_Y - 0.1, 0])
+        self.play(*a3(), Transform(piece, noto), run_time=0.5)
+        l_nt = lab("second\nneural tube", PURPLE, 32, weight=BOLD, line_spacing=0.8).move_to([0.35, 0.75, 0])
+        a_nt = arr([1.35, 0.72, 0], [TCX - 0.84, 0.72, 0], PURPLE)
         self.at("second neural tube")
         host = lab("Host cells build much of the second back", TEXT, 30).move_to([0.8, 3.35, 0])
-        self.play(FadeIn(l_nt), GrowArrow(a_nt), FadeIn(host), run_time=0.5)
+        self.play(FadeIn(l_nt), GrowArrow(a_nt), FadeIn(host), l_be.animate.move_to([5.75, 1.05, 0]), run_time=0.5)
         l_w = lab("Whose cells?", RED, 44, font=TITLE_FONT).move_to([0, -2.75, 0])
         l_c2 = lab("Chapter 2", GREY, 28).move_to([0, -3.45, 0])
         self.at("Chapter two")

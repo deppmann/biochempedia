@@ -49,21 +49,42 @@ def cue_dots(points):
 
 
 def spinal():
-    # Centred, six-unit-high section. Ventral shading follows the real ellipse.
+    """Spinal cord cut across, back (dorsal) at the top. Both sensory axons enter on the left by the dorsal root and stay on
+    the left: pain ends in the dorsal horn, stretch runs on to motor neurons of the same side."""
     cx,cy,rx,ry=0,.15,2.8,3.0
+    V=lambda q:[np.array([x,y+cy,0.]) for x,y in q]
     outline=Ellipse(width=2*rx,height=2*ry,color=GREY,fill_opacity=.08).move_to([cx,cy,0])
-    horns=Polygon(*[[x,y+cy,0] for x,y in [(-1.55,2),(-.55,.6),(.55,.6),(1.55,2),(1.1,.1),(1.65,-1.8),(.55,-1),(-.55,-1),(-1.65,-1.8),(-1.1,.1)]],color=GREY,fill_opacity=.18)
+    half=[(-.0,.42),(-.45,.55),(-.72,1.2),(-1.0,2.0),(-1.3,2.42),(-1.62,2.2),(-1.55,1.4),(-1.3,.55),(-1.5,-.2),(-1.85,-.95),(-1.75,-1.65),(-1.15,-1.9),(-.65,-1.4),(-.4,-.5),(0,-.3)]
+    pts=half+[(-x,y) for x,y in half[::-1]][1:]
+    horns=VMobject(color=GREY,stroke_width=3,fill_color=GREY,fill_opacity=.2).set_points_smoothly(V(pts))
+    canal=Circle(radius=.09,color=GREY,stroke_width=2).move_to([0,cy+.06,0])
+    fissure=VGroup(Line([0,cy-3.0,0],[0,cy-1.2,0],color=GREY,stroke_width=3),Line([0,cy+3.0,0],[0,cy+.95,0],color=GREY,stroke_width=1.5))
+    # the root is a sleeve that opens into the cord: two edges, no line across its end
+    edge=lambda q:VMobject(color=GREY,stroke_width=2).set_points_smoothly([np.array([x,y,0.]) for x,y in q])
+    up,low=edge([(-7.4,2.35),(-6.0,2.42),(-4.9,2.95),(-3.8,2.78),(-2.6,2.88),(-1.42,2.74)]),edge([(-7.4,1.7),(-6.0,1.72),(-4.8,1.65),(-3.8,2.02),(-2.9,2.22),(-1.98,2.28)])
+    root=VGroup(Polygon(*[up.point_from_proportion(a) for a in np.linspace(0,1,40)],*[low.point_from_proportion(a) for a in np.linspace(1,0,40)],stroke_width=0,fill_color=GREY,fill_opacity=.1),up,low)
     dorsal=label('dorsal horn',4.65,2.1,size=36,color=TEXT)
-    ventral=label('ventral horn',4.65,-2.35,size=36,color=TEXT)
-    leaders=VGroup(Line([3.15,2.1,0],[1.55,2.1,0],color=GREY),Line([3.1,-2.35,0],[1.65,-1.65,0],color=GREY))
-    anatomy=VGroup(outline,horns,dorsal,ventral,leaders)
-    motor=VGroup(Dot([1,-1.4,0],radius=.16,color=TEXT),Line([1.2,-1.4,0],[3.2,-.95,0],color=TEXT),label('motor neurons',4.65,-.95,size=34,color=TEXT))
-    red=VMobject(color=RED,stroke_width=5).set_points_as_corners([[-4.3,1.55,0],[-2.15,1.55,0],[-1.5,1.55,0],[-1.25,1.3,0]])
-    red=VGroup(red,Dot([-1.25,1.3,0],radius=.14,color=RED))
-    blue=VMobject(color=BLUE,stroke_width=10).set_points_smoothly([[-4.3,1.1,0],[-2,1.1,0],[-.45,.7,0],[.15,-.4,0],[1,-1.4,0]])
+    ventral=label('ventral horn',4.65,-2.2,size=36,color=TEXT)
+    drg=VGroup(label('dorsal root ganglion (one side shown)',-4.25,3.45,size=22,color=GREY))
+    leaders=VGroup(Line([3.15,2.1,0],[1.45,2.15,0],color=GREY),Line([3.1,-2.2,0],[1.65,-1.5,0],color=GREY))
+    anatomy=VGroup(root,outline,horns,canal,fissure,dorsal,ventral,leaders,drg)
+    motor=VGroup(Dot([-1.3,-1.2,0],radius=.16,color=TEXT),Line([-1.5,-1.18,0],[-3.2,-.72,0],color=TEXT),label('motor neurons',-4.85,-.6,size=34,color=TEXT))
+    W=lambda q:[np.array([x,y,0.]) for x,y in q]
+    red=VMobject(color=RED,stroke_width=5).set_points_smoothly(W([(-7.4,2.18),(-6.0,2.2),(-4.9,2.35),(-3.6,2.45),(-2.4,2.4),(-1.75,2.36),(-1.32,2.2)]))
+    red=VGroup(red,Dot([-1.32,2.2,0],radius=.14,color=RED),Line([-5.05,2.33,0],[-5.05,2.56,0],color=RED,stroke_width=5),Circle(.17,color=RED,fill_color=RED,fill_opacity=.6).move_to([-5.05,2.68,0]))
+    blue=VMobject(color=BLUE,stroke_width=10).set_points_smoothly(W([(-7.4,1.92),(-6.0,1.95),(-4.8,2.0),(-3.7,2.22),(-2.5,2.62),(-1.5,2.62),(-.88,2.35),(-.62,1.75),(-.78,.75),(-1.05,-.3),(-1.28,-1.05)]))
+    blue=VGroup(blue,Line([-4.35,2.24,0],[-4.35,2.08,0],color=BLUE,stroke_width=8),Circle(.24,color=BLUE,fill_color=BLUE,fill_opacity=.6).move_to([-4.35,2.42,0]))
     lower=[np.array([cx+rx*np.cos(t),cy+ry*np.sin(t),0]) for t in np.linspace(np.pi,2*np.pi,65)]
     wall=Polygon(*lower,color=YELLOW,fill_color=YELLOW,fill_opacity=.19,stroke_width=2)
     return anatomy,motor,red,blue,wall
+
+
+def incoming():
+    """the two axons as they stand before they are followed into the cord"""
+    _,_,red,blue,_=spinal()
+    r=VGroup(red[0].copy().pointwise_become_partial(red[0],0,.72),red[2].copy(),red[3].copy())
+    b=VGroup(blue[0].copy().pointwise_become_partial(blue[0],0,.5),blue[1].copy(),blue[2].copy())
+    return r,b
 
 
 POSITIONS=[(-2.25,1.05),(2.45,1.05),(-2.25,-1.25),(2.45,-1.25)]
@@ -132,14 +153,14 @@ class S01Question(SpokenScene):
     def construct(self):
         anatomy,motor,red,blue,wall=spinal()
         self.add(anatomy)
-        r=Line([-4.3,1.55,0],[-2.2,1.55,0],color=RED,stroke_width=5)
-        b=Line([-4.3,1.1,0],[-2.2,1.1,0],color=BLUE,stroke_width=10)
+        r,b=incoming()
+        rest=lambda full,a:full.copy().pointwise_become_partial(full,a,1)
         self.at('Two kinds of sensory')
         self.play(Create(r),Create(b),run_time=1.5)
         self.at('One kind stops')
-        self.play(ReplacementTransform(r,red),run_time=.7)
+        self.play(Create(rest(red[0],.71)),run_time=.5);self.play(FadeIn(red[1],scale=.5),run_time=.2)
         self.at('The other runs')
-        self.play(ReplacementTransform(b,blue),FadeIn(motor),run_time=.8)
+        self.play(Create(rest(blue[0],.49)),FadeIn(motor),run_time=.8)
         self.at('What sorts them')
         self.play(FadeIn(label('What sorts them?',y=-3.3,size=40)),run_time=.3)
         self.finish()
@@ -169,12 +190,12 @@ class S02Classes(SpokenScene):
 class S03Wall(SpokenScene):
     def construct(self):
         anatomy,motor,r,b,wall=spinal()
-        self.add(anatomy,motor)
+        self.add(anatomy,r.set_stroke(opacity=.4),b.set_stroke(opacity=.4),motor);r[1].set_fill(opacity=.5);r[3].set_fill(opacity=.25);b[2].set_fill(opacity=.25)
         self.at('The ventral cord')
         self.play(FadeIn(wall),run_time=.6)
         self.at('inhibits sensory axon growth')
-        words=label('ventral cord:\nreleases an inhibitor\nof sensory axon growth',-4.5,-1.25,27,YELLOW)
-        self.play(FadeIn(words),Create(VMobject(color=YELLOW).set_points_as_corners([[-4.4,-2.05,0],[-4.4,-2.3,0],[-1.7,-2.3,0]])),run_time=.5)
+        words=label('ventral cord:\nreleases an inhibitor\nof sensory axon growth',-4.8,-2.35,27,YELLOW)
+        self.play(FadeIn(words),Create(VMobject(color=YELLOW).set_points_as_corners([[-2.95,-2.0,0],[-2.05,-1.75,0]])),run_time=.5)
         self.at('walls as well as roads')
         self.play(Indicate(wall,color=YELLOW,scale_factor=1),run_time=1)
         self.finish()
@@ -418,12 +439,14 @@ class S17Takeaway(SpokenScene):
         self.at('Back to the two axons')
         self.play(Create(red),Create(blue),run_time=1)
         self.at('One wall')
-        cue=label('ventral cord cue\n(Sema3A)',-4.45,-1.5,29,YELLOW)
-        self.play(FadeIn(wall),FadeIn(cue),Create(Line([-2.8,-1.5,0],[-1.65,-1.5,0],color=YELLOW)),run_time=.5)
+        cue=label('ventral cord cue\n(Sema3A)',-4.75,-2.2,29,YELLOW)
+        self.play(FadeIn(wall),FadeIn(cue),Create(Line([-3.2,-2.05,0],[-2.05,-1.75,0],color=YELLOW)),run_time=.5)
         self.at('the same cue stops')
-        turn=VMobject(color=RED,stroke_width=5).set_points_as_corners([[-4.3,1.55,0],[-2.1,1.55,0],[-1.25,.75,0],[-.7,.15,0]])
-        stopped=VGroup(turn,Line([-.92,.15,0],[-.48,.15,0],color=RED,stroke_width=9))
-        self.play(Transform(red,stopped),run_time=.7)
+        # the pain axon ends in the dorsal horn: the way into the ventral cord is closed to it
+        tip=np.array([-1.32,.2,0]);way=VMobject(color=RED,stroke_width=5).set_points_smoothly([np.array(p,float) for p in ([-1.32,2.2,0],[-1.2,1.3,0],[-1.28,.62,0],[-1.32,.24,0])])
+        way=DashedVMobject(way,num_dashes=11).set_stroke(opacity=.75)      # the way it does not go
+        stop=VGroup(Line(tip+[-.17,-.17,0],tip+[.17,.17,0],color=RED,stroke_width=8),Line(tip+[-.17,.17,0],tip+[.17,-.17,0],color=RED,stroke_width=8))
+        self.play(Create(way),run_time=.55);self.play(FadeIn(stop),run_time=.15)
         self.at('barely affects the other')
         self.play(Indicate(blue,color=BLUE,scale_factor=1.02),FadeIn(label('Same cue, two answers.',y=-3.35,size=40)),run_time=.5)
         self.finish()

@@ -210,14 +210,23 @@ def r4_neurons(color):
     return VGroup(*[cell(color, LX[3] + dx, LSY + dy) for dx, dy in NO])
 
 
+# s03: where the facial motor neurons sit across the hindbrain. Top edge of the strip = midline, bottom edge = outer side.
+NO_BORN = [(-0.28, 1.35), (0.22, 1.5), (-0.05, 0.85), (0.3, 0.6), (-0.3, 0.4)]     # born beside the midline
+NO_NUC = [(-0.22, -0.55), (0.2, -0.75), (-0.05, -1.1), (0.24, -1.4), (-0.2, -1.55)]   # settled toward the outer side of r6
+
+
 class S03Normal(SpokenScene):
     def construct(self):
         bs, labs = lstrip()
         fb = front_back()
-        self.play(FadeIn(bs), FadeIn(labs), FadeIn(fb), run_time=0.3)
+        top, bot = LSY + LSH / 2, LSY - LSH / 2
+        side = VGroup(T("midline", 24, GREY).move_to([LX[6] + 1.35, top - 0.05, 0]), T("outer side", 24, GREY).move_to([LX[6] + 1.5, bot + 0.05, 0]),
+                      T("one half of the\nhindbrain, from above", 24, GREY, line_spacing=0.8).move_to([5.0, 0.9, 0]),
+                      DashedLine([LX[0] - 0.55, top + 0.06, 0], [LX[6] + 0.6, top + 0.06, 0], color=GREY, stroke_width=3, dash_length=0.12))
+        self.play(FadeIn(bs), FadeIn(labs), FadeIn(fb), FadeIn(side), run_time=0.3)
         self.at("normal mouse")
         self.play(FadeIn(header("Normal mouse", TEXT, 32, x=LCX)), run_time=0.4)
-        neurons = r4_neurons(YELLOW)
+        neurons = VGroup(*[cell(YELLOW, LX[3] + dx, LSY + dy) for dx, dy in NO_BORN])
         lab = T("facial motor neurons", 24, YELLOW).move_to([LX[3], -2.55, 0])
         self.at("facial motor neurons")
         self.play(FadeIn(lab), run_time=0.5)
@@ -225,23 +234,32 @@ class S03Normal(SpokenScene):
         self.play(bs[3].animate.set_stroke(YELLOW, 5).set_fill(YELLOW, 0.14),
                   LaggedStart(*[GrowFromCenter(n) for n in neurons], lag_ratio=0.12), run_time=0.9)
         self.at("migrate back")
-        arrow = Arrow([LX[3] + 0.7, LSY - 1.75, 0], [LX[5] - 0.55, LSY - 1.75, 0], color=YELLOW, stroke_width=4,
-                      buff=0, max_tip_length_to_length_ratio=0.2)
-        self.play(FadeOut(lab), FadeIn(arrow),
-                  bs[3].animate.set_stroke(GREY, 3).set_fill(GREY, 0.12),            # the highlight leaves with the cells
-                  LaggedStart(*[n.animate.move_to([LX[5] + dx * 0.6, LSY + dy * 0.75 - 0.1, 0]) for n, (dx, dy) in zip(neurons, NO)],
-                              lag_ratio=0.12), run_time=1.7)
+        # the cells move back along the midline, then outward in r6; each leaves its axon behind it, still leaving through r4
+        ways, axons = [], VGroup()
+        for i, ((x0, y0), (x1, y1)) in enumerate(zip(NO_BORN, NO_NUC)):
+            ym = LSY + 1.62 - 0.2 * i
+            pts = [[LX[3] + x0, LSY + y0, 0], [LX[4] - 0.2, ym, 0], [LX[5] - 0.35, ym, 0], [LX[5] + x1 + 0.1, LSY + 0.35 - 0.1 * i, 0], [LX[5] + x1, LSY + y1, 0]]
+            ways.append(VMobject().set_points_smoothly([np.array(p, float) for p in pts]))
+            ex = LX[3] - 0.2 + 0.1 * i
+            exitp = VMobject(stroke_color=YELLOW, stroke_width=3.5).set_points_smoothly([np.array(p, float) for p in
+                    [[LX[3], bot - 0.05, 0], [ex, bot + 0.9, 0], [ex + 0.05, LSY + 0.6, 0], [LX[4] - 0.35, ym, 0], [LX[5] - 0.35, ym, 0], [LX[5] + x1 + 0.1, LSY + 0.35 - 0.1 * i, 0], [LX[5] + x1, LSY + y1, 0]]])
+            axons.add(exitp)
+        axons.set_z_index(1)
+        neurons.set_z_index(2)
+        self.play(FadeOut(lab), bs[3].animate.set_stroke(GREY, 3).set_fill(GREY, 0.12),
+                  LaggedStart(*[MoveAlongPath(n, w) for n, w in zip(neurons, ways)], lag_ratio=0.12), run_time=1.7)
         self.at("form the")
-        ell = Ellipse(width=1.0, height=2.7, color=YELLOW, stroke_width=4).move_to([LX[5], LSY - 0.02, 0])
-        self.play(Create(ell), FadeOut(arrow), run_time=0.5)
-        nlab = T("facial motor nucleus", 24, YELLOW).move_to([LX[5] - 0.3, -2.55, 0], aligned_edge=RIGHT)
-        nerve = VMobject(stroke_color=YELLOW, stroke_width=5)
-        nerve.set_points_as_corners([[LX[5], LSY - 1.4, 0], [LX[5], -3.1, 0], [4.55, -3.1, 0]])
-        fc = face(5.3, -3.1, r=0.65)
-        nv = T("nerve VII", 24, YELLOW).move_to([LX[5] + 0.3, -2.6, 0], aligned_edge=LEFT)
+        ell = Ellipse(width=0.98, height=1.75, color=YELLOW, stroke_width=4).move_to([LX[5], LSY - 1.07, 0])
+        self.play(Create(ell), run_time=0.5)
+        nlab = T("facial motor nucleus", 24, YELLOW).move_to([LX[5] + 0.35, -2.5, 0])
+        nerve = VMobject(stroke_color=YELLOW, stroke_width=8)
+        nerve.set_points_as_corners([[LX[3], bot, 0], [LX[3], -3.1, 0], [-5.35, -3.1, 0]])
+        fc = face(-6.0, -3.1, r=0.65)       # the nerve runs outward and forward, to the muscles of the face
+        nv = VGroup(T("nerve VII leaves at r4", 24, YELLOW).move_to([LX[3] - 1.75, -2.6, 0]), T("to the muscles on its own side of the face", 22, YELLOW).move_to([-2.3, -3.5, 0]))
         self.at("facial motor nucleus")
         self.play(FadeIn(nlab), bs[5].animate.set_stroke(YELLOW, 4).set_fill(YELLOW, 0.1), run_time=0.4)
-        self.play(Create(nerve), FadeIn(nv), run_time=0.7)
+        self.play(LaggedStart(*[Create(a_.reverse_points()) for a_ in axons], lag_ratio=0.05), run_time=0.7)
+        self.play(Create(nerve), FadeIn(nv), run_time=0.5)
         self.play(FadeIn(fc), run_time=0.3)
         self.finish()
 
