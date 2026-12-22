@@ -13,7 +13,7 @@
 <figure class="ctu card" data-ctu>
   <figcaption class="ctu-head">Classify the unknown: walk a dichotomous key<span class="ctu-chip">⚙ original · interactive</span></figcaption>
 
-  <svg class="ctu-svg" viewBox="0 0 360 280" role="img" aria-label="Flowchart of the five-step key from the lesson. Step 1 asks about a nucleus. No nucleus goes to step 2, evidence, and ends in archaebacteria, eubacteria or stop. A nucleus goes to step 3, the plant test, step 4, the fungus test, and step 5, animal or protist. The steps you have walked are highlighted.">
+  <svg class="ctu-svg" viewBox="0 0 360 232" role="img" aria-label="Flowchart of the five-step key from the lesson. Step 1 asks about a nucleus. No nucleus goes to step 2, evidence, and ends in archaebacteria, eubacteria or stop. A nucleus goes to step 3, the plant test, step 4, the fungus test, and step 5, animal or protist. The steps you have walked are highlighted.">
     <g fill="none" stroke="#8a8a96" stroke-width="1.5">
       <path d="M110 21 H56 V62" />
       <path d="M250 21 H286 V62" />
@@ -27,7 +27,6 @@
       <path d="M214 210 H196" />
       <path d="M286 92 V114" />
       <path d="M286 144 V160" />
-      <path d="M286 224 V244" />
     </g>
     <text x="62" y="50" font-size="12" fill="#4b4b55">no</text>
     <text x="292" y="50" font-size="12" fill="#4b4b55">yes</text>
@@ -47,7 +46,6 @@
     <g class="ctu-n ctu-res" data-node="r_fungi"><rect x="124" y="114" width="72" height="30" rx="6" /><text x="160" y="134" text-anchor="middle">fungi</text></g>
     <g class="ctu-n ctu-res" data-node="r_animals"><rect x="124" y="160" width="72" height="28" rx="6" /><text x="160" y="179" text-anchor="middle">animals</text></g>
     <g class="ctu-n ctu-res" data-node="r_protists"><rect x="124" y="196" width="72" height="28" rx="6" /><text x="160" y="215" text-anchor="middle">protists</text></g>
-    <g class="ctu-n ctu-res" data-node="r_nofit"><rect x="214" y="244" width="144" height="28" rx="6" /><text x="286" y="263" text-anchor="middle">no branch fits</text></g>
   </svg>
 
   <fieldset class="ctu-set">
@@ -78,7 +76,7 @@
 <script>
   type YN = 'yes' | 'no';
   type Ev = 'none' | 'archaea' | 'bacteria';
-  type Ans = { nuc: YN; many: YN; wall: YN; own: YN; abs: YN; ev: Ev };
+  type Ans = { nuc: YN; many: YN; wall: YN; own: YN; emb: YN; abs: YN; ev: Ev };
   type Result = { node: string; domain: string; kingdom: string };
   type Item = { node: string; q: string; a: string; text: string; result?: Result };
 
@@ -88,18 +86,19 @@
     many: 'Is it made of many cells?',
     wall: 'Does it have a cell wall?',
     own: 'Does it make its own food?',
+    emb: 'Does its embryo grow inside the parent plant?',
     abs: 'Does it absorb food it digested outside its cells?',
     animal: 'Many cells, no wall, and food taken inside its body?',
     single: 'Is it a single eukaryotic cell?',
   };
   const ORGS: { name: string; obs: string; ans: Ans }[] = [
-    { name: 'Mystery 1', obs: 'Green. Many cells with nuclei and cell walls. Makes its own food from light.', ans: { nuc: 'yes', many: 'yes', wall: 'yes', own: 'yes', abs: 'no', ev: 'none' } },
-    { name: 'Mystery 2', obs: 'Grows on dead wood. Many cells with nuclei and cell walls. Digests the wood outside its cells and absorbs the food.', ans: { nuc: 'yes', many: 'yes', wall: 'yes', own: 'no', abs: 'yes', ev: 'none' } },
-    { name: 'Mystery 3', obs: 'Lives in pond water. One cell with a nucleus and no cell wall. Takes in bacteria as food.', ans: { nuc: 'yes', many: 'no', wall: 'no', own: 'no', abs: 'no', ev: 'none' } },
-    { name: 'Mystery 4', obs: 'Many cells with nuclei and no cell walls. Takes food inside its body to digest it.', ans: { nuc: 'yes', many: 'yes', wall: 'no', own: 'no', abs: 'no', ev: 'none' } },
-    { name: 'Mystery 5', obs: 'One cell with no nucleus and a cell wall. Takes in small food molecules from around it.', ans: { nuc: 'no', many: 'no', wall: 'yes', own: 'no', abs: 'yes', ev: 'none' } },
-    { name: 'Mystery 6', obs: 'One cell with no nucleus and a cell wall. Can build food from carbon dioxide.', ans: { nuc: 'no', many: 'no', wall: 'yes', own: 'yes', abs: 'no', ev: 'none' } },
-    { name: 'Mystery 7', obs: 'Green, from a stream. One cell with a nucleus and no cell wall. Makes food from light and can also take in food particles.', ans: { nuc: 'yes', many: 'no', wall: 'no', own: 'yes', abs: 'no', ev: 'none' } },
+    { name: 'Mystery 1', obs: 'Green. Many cells with nuclei and cell walls. Makes its own food from light. Its embryo grows inside the parent.', ans: { nuc: 'yes', many: 'yes', wall: 'yes', own: 'yes', emb: 'yes', abs: 'no', ev: 'none' } },
+    { name: 'Mystery 2', obs: 'Grows on dead wood. Many cells with nuclei and cell walls. Digests the wood outside its cells and absorbs the food.', ans: { nuc: 'yes', many: 'yes', wall: 'yes', own: 'no', emb: 'no', abs: 'yes', ev: 'none' } },
+    { name: 'Mystery 3', obs: 'Lives in pond water. One cell with a nucleus and no cell wall. Takes in bacteria as food.', ans: { nuc: 'yes', many: 'no', wall: 'no', own: 'no', emb: 'no', abs: 'no', ev: 'none' } },
+    { name: 'Mystery 4', obs: 'Many cells with nuclei and no cell walls. Takes food inside its body to digest it.', ans: { nuc: 'yes', many: 'yes', wall: 'no', own: 'no', emb: 'no', abs: 'no', ev: 'none' } },
+    { name: 'Mystery 5', obs: 'One cell with no nucleus and a cell wall. Takes in small food molecules from around it.', ans: { nuc: 'no', many: 'no', wall: 'yes', own: 'no', emb: 'no', abs: 'yes', ev: 'none' } },
+    { name: 'Mystery 6', obs: 'One cell with no nucleus and a cell wall. Can build food from carbon dioxide.', ans: { nuc: 'no', many: 'no', wall: 'yes', own: 'yes', emb: 'no', abs: 'no', ev: 'none' } },
+    { name: 'Mystery 7', obs: 'Green, from a stream. One cell with a nucleus and no cell wall. Makes food from light and can also take in food particles.', ans: { nuc: 'yes', many: 'no', wall: 'no', own: 'yes', emb: 'no', abs: 'no', ev: 'none' } },
   ];
   const YN_LABEL: Record<YN, string> = { yes: 'Yes', no: 'No' };
   const EV_LABEL: Record<Ev, string> = { none: 'Nothing yet', archaea: 'Like Archaea', bacteria: 'Like Bacteria' };
@@ -128,10 +127,15 @@
       push('s3', Q.wall, yn(a.wall), a.wall === 'yes' ? 'A cell wall (plants have cellulose walls). Next: does it make its own food?' : 'No cell wall, so it is not a plant. The key goes to step 4.');
       if (a.wall === 'yes') {
         if (a.own === 'yes') {
-          push('s3', Q.own, 'Yes', 'Many cells, a cell wall, and it makes its own food: kingdom plants.', { node: 'r_plants', domain: 'Eukarya', kingdom: 'plants' });
-          return out;
+          push('s3', Q.own, 'Yes', 'It makes its own food, so it could be a plant. Next: does its embryo grow inside the parent plant?');
+          if (a.emb === 'yes') {
+            push('s3', Q.emb, 'Yes', 'Many cells, a cell wall, it makes its own food, and its embryo grows inside the parent: kingdom plants.', { node: 'r_plants', domain: 'Eukarya', kingdom: 'plants' });
+            return out;
+          }
+          push('s3', Q.emb, 'No', 'Its embryo does not grow inside a parent, so it is not a plant. Seaweeds and pond algae fail here. The key goes to step 4.');
+        } else {
+          push('s3', Q.own, 'No', 'It does not make its own food, so it is not a plant. The key goes to step 4.');
         }
-        push('s3', Q.own, 'No', 'It does not make its own food, so it is not a plant. The key goes to step 4.');
       }
     }
     // Step 4: fungus test
@@ -153,7 +157,7 @@
     if (a.many === 'no') {
       push('s5', Q.single, 'Yes', 'A single eukaryotic cell that fits none of the other tests: kingdom protists.', { node: 'r_protists', domain: 'Eukarya', kingdom: 'protists' });
     } else {
-      push('s5', Q.single, 'No', 'It has a nucleus and many cells but fits no branch. A key works only for the organisms and traits built into it.', { node: 'r_nofit', domain: 'Eukarya', kingdom: 'no branch of this key' });
+      push('s5', Q.single, 'No', 'Many cells, but it fits none of the other tests. The key puts any other eukaryote, such as the many-celled alga kelp, in kingdom protists.', { node: 'r_protists', domain: 'Eukarya', kingdom: 'protists' });
     }
     return out;
   }
@@ -229,6 +233,7 @@
       answersEl.appendChild(row(Q.many, 'many', yesno));
       answersEl.appendChild(row(Q.wall, 'wall', yesno));
       answersEl.appendChild(row(Q.own, 'own', yesno));
+      answersEl.appendChild(row('Does its embryo grow inside the parent plant (used only in the plant test)?', 'emb', yesno));
       answersEl.appendChild(row('Does it absorb its food (digests it outside, then absorbs it)?', 'abs', yesno));
       answersEl.appendChild(row('Evidence beyond looks (used only if there is no nucleus)', 'ev', [['none', 'Nothing yet'], ['archaea', 'Like Archaea'], ['bacteria', 'Like Bacteria']]));
     }

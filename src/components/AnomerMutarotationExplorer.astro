@@ -150,7 +150,8 @@
       mOut.textContent = m.toFixed(1);
       const v = a1cAt(m);
       a1c.textContent = v.toFixed(1) + '%';
-      a1cBand.textContent = v >= 6.5 ? '(diabetes range, ≥ 6.5%)' : v >= 5.7 ? '(prediabetes range, 5.7–6.4%)' : '(normal, < 5.7%)';
+      const shown = Math.round(v * 10) / 10; // the band follows the number on screen
+      a1cBand.textContent = shown >= 6.5 ? '(diabetes range, ≥ 6.5%)' : shown >= 5.7 ? '(prediabetes range, 5.7–6.4%)' : '(normal, < 5.7%)';
       months.setAttribute('aria-valuetext', `${m.toFixed(1)} months, HbA1c ${v.toFixed(1)} percent`);
       // mini plot: A1c (4–11%) vs months (0–6)
       a1cPlot.replaceChildren();
@@ -222,7 +223,7 @@
         const hb = el('text', { x: 100, y: 98, 'text-anchor': 'middle', 'font-size': 8, fill: TEAL }); hb.textContent = '┆ hydrogen bonds between chains'; poly.appendChild(hb);
       }
       const ends = state.bond === 'alpha' ? 1 + state.branches : 1;
-      counts.innerHTML = `<span>glucose units: <b>${state.units}</b></span><span>non-reducing ends: <b>${ends}</b></span><span>release rate: <b class="anomer-rate">${'▮'.repeat(ends)}${'▯'.repeat(5 - ends)}</b></span>`;
+      counts.innerHTML = `<span>glucose units in the main chain: <b>${state.units}</b></span><span>non-reducing ends: <b>${ends}</b></span><span>release rate: <b class="anomer-rate">${state.bond === 'alpha' ? '▮'.repeat(ends) + '▯'.repeat(5 - ends) : 'none (you cannot digest it)'}</b></span>`;
       badge.textContent = state.bond === 'alpha'
         ? 'STARCH / GLYCOGEN · storage. Amylases cut α-1,4 bonds mid-chain; in your cells phosphorylase takes glucose from non-reducing ends (dashed rings), so more branches = more ends = faster release.'
         : 'CELLULOSE · structure · indigestible. Straight β-1,4 chains hydrogen-bond into fibers, and humans make no cellulase to cut them.';

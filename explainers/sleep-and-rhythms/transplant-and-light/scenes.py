@@ -244,9 +244,14 @@ class S01Q1(SpokenScene):
     def construct(self):
         p=actogram(center=[0,-.05,0]); after=actogram(lesion=6,center=[0,-.05,0])
         title=heading('Rat · daily drinking and running')
-        brain=VGroup(Ellipse(width=2.2,height=1.05,color=GREY),Arc(radius=.42,start_angle=-PI/2,angle=PI,color=GREY).stretch(.75,0)).move_to([4.9,2.9,0])
-        pair=VGroup(*[Dot([4.65+i*.45,2.72,0],radius=.16,color=TEAL) for i in range(2)])
-        lab=T('SCN pair',26,TEAL).move_to([2.8,2.9,0])
+        # A front-to-back slice of the brain: the optic chiasm is the bar at its base; the SCN pair sits right on top of it.
+        bx,by=5.0,2.98
+        dome=VMobject(color=GREY,stroke_width=3,fill_color=GREY,fill_opacity=.08).set_points_smoothly([np.array([bx+a,by+b,0]) for a,b in [(0,.55),(.75,.52),(1.15,.0),(.8,-.42),(.25,-.48),(-.25,-.48),(-.8,-.42),(-1.15,.0),(-.75,.52),(0,.55)]])
+        brain=VGroup(dome,Line([bx,by+.54,0],[bx,by+.2,0],color=GREY,stroke_width=2),Line([bx,by-.08,0],[bx,by-.38,0],color=GREY,stroke_width=2),
+            Ellipse(width=.85,height=.15,color=GREY,fill_color=GREY,fill_opacity=.9).move_to([bx,by-.49,0]))
+        pair=VGroup(*[Dot([bx+i*.17,by-.3,0],radius=.105,color=TEAL) for i in (-1,1)])
+        lab=VGroup(T('SCN pair',26,TEAL).move_to([2.75,3.05,0]),Line([3.5,3.0,0],[bx-.29,by-.29,0],color=TEAL,stroke_width=2),
+            T('optic chiasm',22,GREY).move_to([2.75,2.55,0]),Line([3.6,2.52,0],[bx-.44,by-.5,0],color=GREY,stroke_width=2))
         title.move_to([-1.7,3.35,0])
         before=T('before\nlesion',26,GREY).move_to([6.1,1.4,0])
         self.add(p,brain,pair,lab,title,before)
@@ -411,29 +416,49 @@ class S14Light1(SpokenScene):
 
 class S15Light2(SpokenScene):
     def construct(self):
-        # Enlarged cross-section: incident light meets inner ganglion layer first.
-        eye=Ellipse(width=6.1,height=5.6,color=GREY,fill_opacity=.035).move_to([-3.05,0,0])
-        lens=Ellipse(width=.55,height=2.1,color=GREY).move_to([-5.4,0,0])
-        cells=VGroup(*[Circle(.16,color=TEAL,fill_opacity=.3).move_to([-2.25,y,0]) for y in (-1,0,1)])
-        rc=VGroup(*[RoundedRectangle(width=.18,height=.4,corner_radius=.05,color=PINK,fill_opacity=.2).move_to([-1.5,y,0]) for y in (-1.4,-.7,0,.7,1.4)])
-        gang=T('ganglion cells',28,TEAL).move_to([-3.7,1.9,0]); lead=Line([-2.9,1.7,0],[-2.25,1.2,0],color=TEAL)
-        halos=VGroup(*[Circle(.32,color=TEAL,stroke_width=0,fill_opacity=.18).move_to(c) for c in cells])
-        rodhalos=VGroup(*[Ellipse(width=.44,height=.68,color=PINK,stroke_width=0,fill_opacity=.12).move_to(c) for c in rc])
-        rodlabel=T('rods and cones',26,PINK).move_to([-3.6,-2.3,0]); rodline=Line([-2.2,-2.1,0],[-1.5,-1.65,0],color=PINK)
-        scn=bchip('SCN',TEAL,38).move_to([4.7,0,0])
-        route=DashedLine([-.8,0,0],[3.8,0,0],color=GREY)
+        # Enlarged cross-section. The retina lines the back of the eye: ganglion cells on the inner side, rods and cones on
+        # the outer side. Axons run along the INNER surface to one exit, the optic disc, where there are no rods or cones.
+        c=np.array([-3.35,0,0]); on=lambda k,d:c+np.array([2.95*k*np.cos(d*DEGREES),2.75*k*np.sin(d*DEGREES),0]); DISC=-24
+        eye=Ellipse(width=5.9,height=5.5,color=GREY,fill_opacity=.035).move_to(c)
+        lens=Ellipse(width=.55,height=2.1,color=GREY).move_to([-5.65,0,0])
+        def arc(k,a,b,**kw): return VMobject(**kw).set_points_smoothly([on(k,d) for d in np.linspace(a,b,24)])
+        layers=VGroup(*[arc(k,a,b,color=GREY,stroke_width=1.6,stroke_opacity=.55) for k in (.7,.95) for a,b in ((-72,DISC-7),(DISC+7,76))])
+        spots=(56,30,0,-54)
+        cells=VGroup(*[Circle(.15,color=TEAL,fill_opacity=.3).move_to(on(.755,d)) for d in spots])
+        rc=VGroup(*[RoundedRectangle(width=.16,height=.36,corner_radius=.05,color=PINK,fill_opacity=.2).rotate(np.arctan2(*(on(1,d)-on(.8,d))[1::-1])-PI/2).move_to(on(.885,d)) for d in list(range(-70,DISC-9,9))+list(range(DISC+12,77,9))])
+        gang=T('ganglion cells',28,TEAL).move_to([-4.15,1.75,0]); lead=Line([-2.85,1.74,0],cells[0].get_center()+[-.17,0,0],color=TEAL,stroke_width=2)
+        halos=VGroup(*[Circle(.29,color=TEAL,stroke_width=0,fill_opacity=.18).move_to(m) for m in cells])
+        rodhalos=VGroup(*[Circle(radius=.24,color=PINK,stroke_width=0,fill_opacity=.12).move_to(m) for m in rc])
+        rodlabel=T('rods and cones',26,PINK).move_to([-4.1,-1.72,0]); rodline=Line([-2.95,-1.85,0],on(.84,-61),color=PINK,stroke_width=2)
+        # Seen from above, front of the head to the left. BOTH optic nerves meet at the chiasm and two optic tracts leave it;
+        # the SCN, one on each side of the midline, sit right on top of it. Only this eye's own fibres are colored.
+        def cord(p): return VMobject(stroke_color=GREY,stroke_width=34,stroke_opacity=.28).set_points_smoothly([np.array([x,y,0]) for x,y in p])
+        chiasm=VGroup(cord([(3.15,-1.5),(3.9,-1.78),(4.75,-2.42),(5.6,-2.78),(6.75,-3.0)]),cord([(2.2,-3.75),(3.15,-2.7),(3.9,-2.42),(4.75,-1.78),(5.6,-1.42),(6.75,-1.2)]),
+            T('optic chiasm',22,TEXT).move_to([2.86,-2.12,0]),Line([3.8,-2.1,0],[4.3,-2.1,0],color=TEXT,stroke_width=2),
+            T('optic tracts, to the\nrest of the brain',18,GREY).move_to([5.82,-2.1,0]),T('nerve of the\nother eye',22,GREY).move_to([1.35,-3.3,0]),T('seen from above',26,GREY).move_to([3.4,3.35,0]))
+        scn=VGroup(*[Circle(.2,color=TEAL,fill_color='#1E5257',fill_opacity=1).move_to([4.45,y,0]) for y in (-1.74,-2.46)],T('SCN pair, on\ntop of the chiasm',26,TEAL).move_to([5.35,-.35,0]),Line([4.75,-.72,0],[4.5,-1.5,0],color=TEAL,stroke_width=2))
+        out=on(1.0,DISC); route=DashedLine(out+RIGHT*.1,[3.15,-1.5,0],color=GREY); self.add(chiasm)
+        self.add(layers)
         self.add(eye,lens,cells,rc,gang,lead,rodlabel,rodline,scn,route)
         self.at('retinal ganglion cells'); self.play(FadeIn(halos),cells.animate.set_fill(TEAL,.9),run_time=.55)
-        self.at('sense light themselves'); self.play(GrowArrow(arr([-6,0,0],[-2.55,0,0],YELLOW)),run_time=.6)
+        self.at('sense light themselves'); self.play(GrowArrow(arr([-6.7,0,0],cells[2].get_center()+LEFT*.2,YELLOW)),run_time=.6)
         self.at('pigment called')
-        mel=T('melanopsin',30,TEAL).move_to([.5,2.5,0]); ml=VMobject(color=TEAL).set_points_as_corners([np.array(v) for v in [(-.5,2.4,0),(-2.25,2.4,0),(-2.25,1.2,0)]])
+        mel=T('melanopsin, inside\nthese ganglion cells',28,TEAL).move_to([2.3,2.45,0]); ml=Line([.38,2.3,0],cells[0].get_center()+[.16,.06,0],color=TEAL,stroke_width=2)
         self.play(FadeIn(mel),Create(ml),run_time=.55)
         self.at('Their axons')
-        ax=VGroup(*[VMobject(color=TEAL,stroke_width=4).set_points_as_corners([np.array([-2.1,y,0]),np.array([-.5,y*.4,0]),np.array([1.2,y*.14,0]),np.array([3.85,y*.14,0])]) for y in (-1,0,1)])
-        nerve=RoundedRectangle(width=1,height=.65,corner_radius=.25,color=TEAL).move_to([1.2,0,0])
+        T_=(-1.74,-2.46,-1.74,-2.46)   # each eye reaches BOTH nuclei
+        def axon(j,d):
+            o=(j-1.5)*.075; way=np.linspace(d+(-9 if d>DISC else 9),DISC+(9 if d>DISC else -9),max(2,int(abs(d-DISC)//11)))
+            hop=lambda k:np.array([0,o,0])+on(k,DISC)
+            return VMobject(color=TEAL,stroke_width=3.5).set_points_smoothly([cells[j].get_center()]+[on(.665-.012*j,q) for q in way]+[hop(.8),hop(.97),np.array([.6,-1.38+o,0]),np.array([1.8,-1.4+o,0]),np.array([3.05,-1.48+o,0]),np.array([3.75,-1.74+o*.5,0]),np.array([4.26,T_[j]+o*.3+(.08 if j%2 else 0),0])])
+        ax=VGroup(*[axon(j,d) for j,d in enumerate(spots)])
+        # the other eye does the same, paler
+        ax.add(*[VMobject(color=TEAL,stroke_width=3.5,stroke_opacity=.45).set_points_smoothly([np.array([2.2+q,-3.75-q,0]),np.array([3.13,-2.72-q,0]),np.array([3.75,-2.47-q*.6,0]),np.array([4.24,y,0])]) for q,y in ((.05,-2.5),(-.05,-1.82))])
+        nerve=VGroup(*[VMobject(color=GREY,stroke_width=3).set_points_smoothly([out+np.array([.02,q,0]),np.array([.6,-1.38+q,0]),np.array([1.8,-1.4+q,0]),np.array([3.05,-1.48+q,0])]) for q in (-.27,.27)],
+            T('optic nerve',24,GREY).move_to([1.05,-2.0,0]),T('optic disc:\none exit',22,GREY).move_to([.5,-.4,0]),Line([-.2,-.6,0],on(.93,DISC)+[.02,.12,0],color=GREY,stroke_width=2))
         self.play(Create(ax),FadeIn(nerve),FadeOut(route),run_time=.8)
         self.at('reach the clock')
-        self.play(FadeIn(T('retinohypothalamic tract',28,TEAL).move_to([2.2,-1.2,0])),FadeIn(rodhalos),rc.animate.set_fill(PINK,.6),Transform(rodlabel,T('rods and cones help too',26,PINK).move_to([-3,-2.3,0])),run_time=.6); self.finish()
+        self.play(FadeIn(VGroup(T('retinohypothalamic\ntract',26,TEAL).move_to([2.6,.62,0]),Line([3.0,.2,0],[3.2,-1.42,0],color=TEAL,stroke_width=2))),FadeIn(rodhalos),rc.animate.set_fill(PINK,.6),Transform(rodlabel,T('rods and cones\nhelp too',26,PINK).move_to([-4.0,-1.6,0])),run_time=.6); self.finish()
 
 class S16Phase1(SpokenScene):
     def construct(self):

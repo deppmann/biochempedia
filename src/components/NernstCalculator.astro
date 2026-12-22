@@ -182,7 +182,7 @@ const { kOut, naIn, showDeltaG = false } = Astro.props;
       const fold = o >= i ? o / i : i / o;
       const foldStr = fold >= 1000 ? fmtRatio(fold) : (+fold.toPrecision(2)).toString();
       let gradient: string;
-      if (Math.abs(Math.log10(o / i)) < 0.01) gradient = `Same ${d.label} concentration on both sides: no gradient, so E = 0 mV.`;
+      if (Math.abs(Math.log10(o / i)) < 0.0015) gradient = `Same ${d.label} concentration on both sides: no gradient, so E = 0 mV.`;
       else {
         const moreOut = o > i;
         const dir = moreOut ? 'in' : 'out';
@@ -196,7 +196,7 @@ const { kOut, naIn, showDeltaG = false } = Astro.props;
       if (Math.abs(df) < 3) flow.textContent = `${at} ${d.label} is already close to equilibrium, so opening its channels would barely change the membrane potential.`;
       else {
         const out = d.z > 0 ? df > 0 : df < 0;
-        flow.textContent = `${at}, opening ${d.label} channels lets ${d.label} flow ${out ? 'out' : 'in'}, pulling the membrane ${e > vm ? 'up' : 'down'} toward ${mv(e)} (orange arrow).`;
+        flow.textContent = `${at}, opening ${d.label} channels lets ${d.label} flow ${out ? 'out' : 'in'}, pulling the membrane ${e > vm ? 'up' : 'down'} toward ${mv(e)}${Math.abs(Math.max(EMIN, Math.min(EMAX, e)) - vm) > 4 ? ' (orange arrow)' : ''}.`;
       }
     }
 

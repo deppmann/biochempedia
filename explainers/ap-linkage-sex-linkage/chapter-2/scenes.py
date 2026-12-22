@@ -529,10 +529,13 @@ class S11Reveal(SpokenScene):
         self.play(FadeIn(fatherline),run_time=.4)
         self.at("An affected mother typically")
         self.play(FadeOut(fatherline),FadeOut(resolved),run_time=.3)
-        newmom = egg(PX,1.35,ORANGE,6)
+        # Heteroplasmic mother: the children's unequal shares can only come from a mix in her.
+        newmom = egg(PX,1.35,TEAL,7)
+        for m in newmom[1][:5]:
+            m.set_color(ORANGE)
         newdad = organelles(TEAL,4,PX,DADY,.85)
         self.play(ReplacementTransform(mom[0],newmom),ReplacementTransform(dad[1],newdad),
-                  Transform(mom[2],label("variant",PX,.24,28,ORANGE)),run_time=.45)
+                  Transform(mom[2],label("both kinds",PX,.24,28,ORANGE)),run_time=.45)
         rowlabel = label("affected mother × unaffected father",CX,-.8,28)
         second = VGroup(*[child(x,-2.05,variant=ORANGE,count=n,sex="♀" if i<2 else "♂",mixed=True)
                          for i,(x,n) in enumerate(zip((-1.35,.8,2.95,5.1),(2,5,3,6)))])

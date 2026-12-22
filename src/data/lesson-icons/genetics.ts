@@ -163,6 +163,11 @@ export const ICONS: Record<string, IconArt> = {
     ink: p('M6 38 H25 M31 38 H50 M6 45 H25 M31 45 H50'),
     gold: `<circle cx="20" cy="9" r="4.5" ${GS} />` + `<circle cx="36" cy="9" r="4.5" ${GS} />` + gp('M22.5 13 L31 32 M33.5 13 L25 32'),
   },
+  'genetic-testing-and-ethics': {
+    label: 'A field of small dots, one for each person tested, with a magnifying glass over one gold dot',
+    ink: [10, 19, 28, 37, 46].map((x) => [10, 19, 28].map((y) => (x > 24 && x < 42 && y > 14 ? '' : dot(x, y, 1.7))).join('')).join('') + c(33, 26, 9) + p('M39.5 32.5 L49 43') + dot(10, 37, 1.7) + dot(19, 37, 1.7) + dot(10, 46, 1.7) + dot(19, 46, 1.7) + dot(28, 46, 1.7),
+    gold: gd(33, 26, 3.4),
+  },
   'population-genetics': {
     label: 'Allele frequencies drifting over generations, one reaching fixation and one lost',
     ink: p('M8 47 V9 M8 47 H50') + p('M9 28 L15 26 L21 32 L27 29 L33 37 L39 41 L45 46', 'stroke-dasharray="1.5 3.5"') + p('M8 10 H50', 'stroke-dasharray="1.5 4" stroke-width="1"'),

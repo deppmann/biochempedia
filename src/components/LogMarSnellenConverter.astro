@@ -30,7 +30,7 @@
   </dl>
   <p class="lms-why" data-why role="status"></p>
 
-  <p class="lms-assume">In this sketch: the standard logMAR-to-Snellen conversion only, with no zoom or image-processing arithmetic. The 1.32 and the 0.2 endpoint come from adults with geographic atrophy (mean age 78.9) in an open-label, single-arm study (Holz and colleagues); the band is from five adults in the first clinical report (Palanker and colleagues).</p>
+  <p class="lms-assume">In this sketch: the standard logMAR-to-Snellen conversion only, with no zoom or image-processing arithmetic. The 1.32 and the 0.2 endpoint come from adults with geographic atrophy (mean age 78.9) in an open-label, single-arm study (Holz and colleagues); the band is from the three participants with the best-placed implants, of five implanted, in the first clinical report (Palanker and colleagues).</p>
   <p class="lms-foot">Rule to keep: convert with 20 × 10<sup>logMAR</sup>, keep native implant resolution apart from zoom-assisted scores, and quote responders with both denominators.</p>
 </figure>
 
@@ -81,6 +81,8 @@
       const after = Math.round((a - d) * 100) / 100;
       const off = after < 0;
       const meets = d >= 0.2 - 1e-9;
+      aIn!.setAttribute('aria-valuetext', `${a.toFixed(2)} logMAR`);
+      dIn!.setAttribute('aria-valuetext', `${d.toFixed(2)} logMAR`);
       aOut!.textContent = a.toFixed(2);
       dOut!.textContent = d.toFixed(2);
       endpoint!.textContent = meets
@@ -123,7 +125,7 @@
       // ---- status ----
       const parts: string[] = [];
       let first = `In this sketch, 20 × 10^${a.toFixed(2)} = ${s.toFixed(1)}, shown as 20/${Math.round(s)}.`;
-      if (Math.abs(a - 1.32) < 0.005) first += ' This is the mean implant-resolution acuity the lesson gives (no zoom, no image processing); the lesson rounds it to about 20/417.';
+      if (Math.abs(a - 1.32) < 0.005) first += ' This is the mean implant-resolution acuity the lesson gives, 1.32 logMAR or about 20/418 (no zoom, no image processing).';
       else if (a === 0) first += ' LogMAR 0 is 20/20.';
       else if (s >= 460 && s <= 550) first += ' That falls within the 20/460 to 20/550 range of the three best-placed participants in the first clinical report (five adults).';
       parts.push(first);

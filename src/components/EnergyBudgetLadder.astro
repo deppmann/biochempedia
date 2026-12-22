@@ -92,6 +92,7 @@
     function render() {
       const ce = parseInt(ceIn.value, 10) / 100, ae = parseInt(aeIn.value, 10) / 100, npe = parseInt(npeIn.value, 10) / 100;
       ceOut.textContent = String(Math.round(ce * 100)); aeOut.textContent = String(Math.round(ae * 100)); npeOut.textContent = String(Math.round(npe * 100));
+      [ceIn, aeIn, npeIn].forEach((s) => s.setAttribute('aria-valuetext', `${s.value} percent`));
       const B = budget(ce, ae, npe);
 
       plot.replaceChildren();
@@ -112,7 +113,7 @@
       plot.appendChild(el('rect', { x: BX + wR, y: y + 3, width: wD, height: 14, fill: BROWN }));
       plot.appendChild(el('rect', { x: BX + wR + wD, y: y + 3, width: Math.max(1.5, wP), height: 14, fill: PURPLE }));
       const ut = el('text', { x: BX + BW + 5, y: y + 14, 'font-size': 10, 'font-weight': 700, fill: INK }); ut.textContent = '12,000'; plot.appendChild(ut);
-      const ax = el('text', { x: LX, y: Y0 + 9 * RH + 8, 'font-size': 9, fill: INK }); ax.textContent = 'bar length ∝ kJ m⁻² yr⁻¹; dashed tick = lesson’s value'; plot.appendChild(ax);
+      const ax = el('text', { x: LX, y: Y0 + 9 * RH + 8, 'font-size': 10, fill: INK }); ax.textContent = 'bar length ∝ kJ m⁻² yr⁻¹; dashed tick = lesson’s value'; plot.appendChild(ax);
 
       const tte = B.Ph / NPP, ptte = B.Pp / B.Ph;
       rAP.textContent = `${f(B.Ah)} | ${f(B.Ph)}`;
@@ -135,9 +136,9 @@
         parts.push('The predator transfer stays 11.1% only because the predator ratios are held at the lesson’s values.');
       }
       parts.push(`Net ecosystem production is ${f(B.nep)}, which is the ${f(B.detLeft)} of detritus left plus ${f(B.Pp)} of predator production.`);
-      if (half && DECOMP_R > B.Rh + B.Rp) parts.push(`Herbivores ingest ${f(B.Ih)} of the ${f(NPP)} of NPP, so in this sketch most NPP never passes through an animal, and the decomposers’ 3,240 of respiration exceeds that of all the animals combined (${f(B.Rh + B.Rp)}).`);
-      else if (!half) parts.push(`Herbivores now ingest ${f(B.Ih)}, at least half of the ${f(NPP)} of NPP, so at this setting the lesson’s remark that most NPP never passes through an animal no longer holds in the sketch.`);
-      else parts.push(`Animal respiration (${f(B.Rh + B.Rp)}) is not smaller than the decomposers’ 3,240 at this setting.`);
+      if (half && DECOMP_R > B.Rh + B.Rp) parts.push(`Herbivores ingest ${f(B.Ih)} of the ${f(NPP)} of NPP, so in this sketch most NPP never passes through a grazer, and the 3,240 respired by decomposers (detritus feeders included) exceeds that of the herbivores and predators combined (${f(B.Rh + B.Rp)}).`);
+      else if (!half) parts.push(`Herbivores now ingest ${f(B.Ih)}, at least half of the ${f(NPP)} of NPP, so at this setting the lesson’s remark that most NPP never passed through a grazer no longer holds in the sketch.`);
+      else parts.push(`The respiration of herbivores and predators combined (${f(B.Rh + B.Rp)}) is not smaller than the decomposers’ 3,240 at this setting.`);
       why.textContent = parts.join(' ');
     }
     [ceIn, aeIn, npeIn].forEach((s) => s.addEventListener('input', render));

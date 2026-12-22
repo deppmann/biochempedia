@@ -136,37 +136,56 @@ def fly_in(scene, mob, shift, angle=0.0, run_time=1.5):
 
 
 # ----- the crowd (scenes 5 and 6) ------------------------------------------------------------
+# Where 30 molecules sit and how they are turned (radians), worked out so that most hydrogens point at the oxygen of the molecule
+# next to them. CROWD_B: some molecules have turned to other partners.
+CROWD_P = [(-4.545, -2.11), (-1.257, -2.323), (0.655, -1.786), (0.398, 0.202), (3.985, -2.096), (5.736, -1.922), (-2.963, -2.034), (-2.356, -0.459), (1.689, -0.476), (3.415, -0.493), (2.305, -2.07), (5.782, 1.186), (-6.092, -1.903), (-5.436, -0.623), (-3.931, 0.011), (-1.307, 0.8), (1.715, 1.322), (5.024, -0.438), (-5.482, 0.986), (-3.974, 1.739), (-0.679, -0.811), (2.99, 2.172), (0.923, 2.689), (6.068, 2.689), (-5.352, 2.658), (-2.244, 2.112), (-3.637, 3.206), (-0.795, 2.498), (4.601, 2.565), (4.155, 0.965)]
+CROWD_A = [299.26, 369.604, 217.087, 287.057, 363.868, 708.294, 235.929, 367.985, 271.361, 239.403, 388.82, 485.508, 325.756, 293.405, 300.755, 342.632, 339.016, 354.473, 337.047, 307.647, 394.48, 354.69, 344.776, 511.25, 448.021, 324.903, 310.811, 424.732, 208.116, 275.012]
+CROWD_B = [299.26, 369.604, 218.945, 287.057, 362.007, 708.294, 235.929, 367.985, 271.361, 241.591, 388.82, 486.374, 325.756, 293.405, 302.613, 342.632, 339.016, 354.473, 335.103, 307.647, 394.48, 354.69, 344.776, 511.25, 450.541, 324.903, 310.811, 426.673, 208.899, 273.316]
+
+
 def build_crowd(scene, G):
-    rng = np.random.RandomState(7)
-    mols, base = VGroup(), []
-    for r in range(5):
-        for c in range(6):
-            p = np.array([-5.3 + 2.1 * c + (0.5 if r % 2 else 0) + rng.uniform(-.15, .15), -2.0 + 1.2 * r + rng.uniform(-.1, .1), 0])
-            m = mol(0.38, charged=True).move_to(p).rotate(rng.uniform(0, TAU))
-            wobble(m, amp=0.1, rot=0.14, speed=0.8, seed=r * 6 + c)
-            mols.add(m)
-            base.append(p)
-    cands = []
-    for i, p in enumerate(base):
-        cands.append([j for j, q in enumerate(base) if j != i and 1.0 < np.linalg.norm(p - q) < 2.5])
+    """Jostling molecules. A gold line is drawn only where a hydrogen really points at the oxygen of the molecule next to it, so
+    lines break and form by themselves as molecules turn."""
+    mols = VGroup()
     clock = clock_of(scene)
+    for i, (p, a) in enumerate(zip(CROWD_P, CROWD_A)):
+        m = mol(0.38, charged=True).move_to(ORIGIN).rotate(a, about_point=ORIGIN).shift([p[0], p[1], 0])
+        m._c, m._a, m._i = np.array([p[0], p[1], 0.0]), a, i
+
+        def jostle(mob, dt):
+            k, t = mob._i, clock.get_value()
+            turn = 0.5 - 0.5 * np.cos(np.pi * np.clip(abs((t + 0.9 * k) % 13.0 - 6.5) - 2.3, 0, 1.6) / 1.6)   # there, and later back
+            a = CROWD_B[k] + (CROWD_A[k] - CROWD_B[k]) * turn if CROWD_B[k] != CROWD_A[k] else CROWD_A[k]
+            a += 0.07 * np.sin(0.9 * t + 1.7 * k)
+            c = np.array([CROWD_P[k][0] + 0.05 * np.sin(1.0 * t + k), CROWD_P[k][1] + 0.05 * np.cos(1.3 * t + 2 * k), 0.0])
+            mob.rotate(a - mob._a, about_point=mob._c).shift(c - mob._c)
+            mob._a, mob._c = a, c
+        m.add_updater(jostle)
+        mols.add(m)
 
     def lines():
         g = VGroup()
-        t = clock.get_value()
         gv = G.get_value()
         if gv < 0.02:
             return g
+        O = np.array([m.O[0].get_center() for m in mols])
         for i, m in enumerate(mols):
-            u = t * 0.55 + i * 0.37
-            k = int(u)
-            f = u - k
-            al = np.sin(np.pi * f) ** 0.6 * gv
-            if al < 0.06 or not cands[i]:
-                continue
-            j = cands[i][(k + i) % len(cands[i])]
-            tip = (m.Hl if i % 2 else m.Hr).get_center()
-            g.add(gline(tip, mols[j].O.get_center(), trim=0.3, w=4, op=al))
+            for h in (m.Hl, m.Hr):
+                tip = h[0].get_center()
+                d = O - tip
+                r = np.linalg.norm(d, axis=1)
+                r[i] = 99
+                j = int(r.argmin())
+                arm = tip - O[i]
+                cos = float(np.dot(d[j], arm) / (r[j] * np.linalg.norm(arm)))
+                own = mols[j]._c - O[j]                 # toward that oxygen's own hydrogens: no bond is accepted there
+                side = float(np.dot(-d[j], own) / (r[j] * np.linalg.norm(own)))
+                al = np.clip((1.22 - r[j]) / 0.12, 0, 1) * np.clip((cos - 0.72) / 0.12, 0, 1) * np.clip((0.4 - side) / 0.15, 0, 1) * gv
+                if al < 0.05 or r[j] < 0.55:
+                    continue
+                u = d[j] / r[j]
+                ln = DashedLine(tip + 0.19 * u, O[j] - 0.27 * u, color=GOLD, stroke_width=6, dash_length=0.09, dashed_ratio=0.6)
+                g.add(ln.set_opacity(al))
         return g
     return mols, always_redraw(lines)
 
@@ -367,9 +386,12 @@ class S05Crowd(SpokenScene):
         self.at("break")
         self.play(FadeIn(gl), run_time=0.5)
         self.at("gray bonds inside each molecule")
-        gr = lbl("grey bars stay", [4.0, -3.5, 0], LG, 32, BOLD)
-        self.play(FadeIn(gr), *[Indicate(mols[i].bl, color=TEXT, scale_factor=1.5) for i in (3, 8, 13, 17, 22, 26)],
-                  *[Indicate(mols[i].br, color=TEXT, scale_factor=1.5) for i in (3, 8, 13, 17, 22, 26)], run_time=1.6)
+        gr = lbl("gray bars stay", [4.0, -3.5, 0], LG, 32, BOLD)
+        def glow(bar):                          # only the bar's width and color change, so it stays on its two atoms while they jostle
+            w0 = bar.get_stroke_width()
+            return UpdateFromAlphaFunc(bar, lambda b, a: b.set_stroke(color=interpolate_color(ManimColor(LG), ManimColor(TEXT), np.sin(np.pi * a)),
+                                                                      width=w0 * (1 + 2.2 * np.sin(np.pi * a))))
+        self.play(FadeIn(gr), *[glow(b) for i in (3, 8, 13, 17, 22, 26) for b in (mols[i].bl, mols[i].br)], run_time=1.6)
         self.finish()
 
 

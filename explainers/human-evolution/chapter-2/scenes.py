@@ -10,26 +10,51 @@ from bp_style import *  # noqa: F401,F403
 ORANGE = "#F28C38"
 LBL = "#C9D1DE"
 
-AFR = [(-4.6, 2.0), (-3.4, 3.0), (-1.2, 3.2), (0.6, 3.0), (1.4, 2.4), (1.8, 1.2), (2.4, 0.2), (3.2, -0.4),
-       (2.2, -0.9), (1.6, -2.0), (0.6, -3.4), (-0.4, -3.5), (-1.0, -2.2), (-1.4, -0.6), (-2.6, -0.6),
-       (-3.8, 0.2), (-4.8, 0.8)]
-ASIA = [(1.9, 2.8), (3.0, 3.4), (5.5, 3.3), (6.5, 2.0), (5.4, 0.6), (4.3, -0.5), (3.6, 0.3), (2.9, 1.4), (2.3, 2.1)]
-EUR = [(-0.2, 3.0), (0.2, 3.8), (1.4, 4.2), (2.6, 4.0), (3.0, 3.4), (1.9, 2.8), (0.6, 3.0)]
-PIN_SIB, PIN_BUL = (3.4, 2.7), (2.0, 3.5)
+# Coast outlines as (longitude, latitude), coarse; the east side is cut at 110 E.
+AFR = [(-17, 14.7), (-17, 21), (-13, 27.5), (-9.8, 31.5), (-6, 35.8), (-2, 35.1), (3, 36.8), (10, 37.3), (11, 33.5), (15.2, 32.3),
+       (20, 30.5), (20.5, 32.6), (23, 32.5), (29, 31), (32.3, 31.2), (32.6, 29.9), (34, 26.5), (37.2, 21), (38.5, 18), (43.2, 12.5),
+       (43.3, 11.5), (51.2, 11.8), (48, 5), (42, -1.5), (39.3, -6), (40.5, -11), (40.6, -15), (35, -20), (35.3, -24), (32.8, -27),
+       (30.5, -31), (26, -34), (20, -34.8), (18.3, -33.5), (16.5, -28.6), (14.4, -22.5), (12, -17), (13.7, -11), (12.2, -5.5),
+       (9, -1), (9.7, 3.8), (6, 4.3), (3.5, 6.4), (-2, 4.8), (-7.6, 4.4), (-12.5, 7.5), (-15, 11)]
+EURASIA = [(32.6, 29.9), (34.2, 27.8), (35, 29.5), (38.5, 24), (39.1, 21.3), (42.7, 16.5), (43.4, 12.7), (45, 12.8), (52.2, 15.7),
+           (55.2, 17.6), (59.8, 22.5), (56.4, 24.5), (56.3, 26.3), (54, 24.2), (51.5, 24.3), (51.2, 26.1), (50.1, 26.6), (48, 30),
+           (50.5, 30), (54.5, 26.6), (57, 27), (61.5, 25.1), (66.6, 25), (68, 23.5), (70.3, 20.9), (72.7, 21.5), (72.8, 19),
+           (74.5, 14.5), (77.5, 8.1), (80, 10.5), (80.2, 13.5), (82.3, 16.6), (87, 21), (91.5, 22.5), (94.3, 16), (97.6, 16.5),
+           (98.7, 10), (103.5, 1.5), (103.4, 4.5), (100.2, 13.3), (105, 8.7), (109.3, 12), (106.6, 20), (110, 21.5),
+           (110, 73.9), (104, 77.6), (98, 76.3), (87, 75), (80.5, 72.5), (72.7, 72.8), (72.8, 68), (69, 68.8), (66.5, 70.8),
+           (68.5, 68.3), (60, 69), (54, 68.3), (46, 68.2), (44, 66.2), (40, 64.6), (37.8, 64), (34.8, 64.5), (33, 66.6), (41, 66.7),
+           (40, 67.8), (33, 69.4), (28, 71), (20, 70), (14, 67.3), (10.5, 64), (5, 61.5), (5.5, 59), (8, 58), (10.6, 59.3),
+           (12.5, 56.3), (14.2, 55.5), (16.5, 56.5), (18.8, 60), (17.3, 61.5), (21.5, 64.5), (24, 65.8), (25.3, 65), (21.3, 61),
+           (23, 59.9), (29.8, 60), (23.6, 59.2), (24.3, 57.5), (21.2, 57), (21, 55.3), (18.7, 54.6), (14, 54), (11, 54), (10, 57.5),
+           (8.2, 57), (8.6, 54), (4.5, 52.5), (1.6, 50.8), (-1.5, 49.6), (-4.7, 48.4), (-1.2, 46), (-1.6, 43.4), (-9, 43.2),
+           (-9, 38.7), (-8.8, 37), (-5.6, 36), (-0.5, 38.3), (0.5, 40.6), (3.2, 42), (4.8, 43.4), (8.8, 44.4), (10.5, 42.7),
+           (15.6, 40), (16, 38), (17, 39), (18.4, 40), (14, 42.5), (12.4, 44.5), (13.7, 45.6), (19.4, 41.8), (21.5, 37), (23, 37.8),
+           (24, 40.5), (26.2, 40.8), (28.9, 41.1), (28, 43.3), (30.5, 46.2), (33.5, 46), (33.5, 44.6), (36.5, 45.2), (39, 47.2),
+           (38, 44.4), (41.5, 42), (38, 41), (35, 42), (31, 41.2), (29.2, 41), (27, 39.5), (27.3, 37), (30.5, 36.6), (36, 36.6),
+           (35.5, 33.5), (34.2, 31.3), (32.3, 31.2)]
+CUT = 43   # index of the last point before the cut edge at 110 E
+CASPIAN = [(47, 45), (51.5, 46.5), (53, 45), (51, 44.5), (50.3, 43), (53.5, 40), (54, 37), (50, 37.5), (48.5, 41), (47, 43.5)]
+BRITAIN = [(-5, 50), (1, 51.3), (1.6, 52.8), (-1.8, 55.8), (-2, 57.6), (-5, 58.6), (-5.5, 56), (-3, 54), (-4.5, 53), (-5.2, 51.8)]
+MADAGASCAR = [(44, -25), (47, -25), (50.3, -15.5), (49, -12), (44.3, -17)]
+PIN_SIB, PIN_BUL = (71.2, 57.7), (25.4, 42.9)
 
 
 class Atlas:
     def __init__(self, s=0.8, cx=0.0, cy=-0.5):
-        self.s, self.cx, self.cy = s, cx, cy
+        self.s, self.cx, self.cy = s * 0.075, cx, cy
 
-    def P(self, x, y):
-        return np.array([self.cx + (x - 0.85) * self.s, self.cy + (y + 0.05) * self.s, 0.0])
+    def P(self, lon, lat):
+        return np.array([self.cx + (lon - 45) * 0.8 * self.s, self.cy + (lat - 21) * self.s, 0.0])
 
     def land(self):
         g = VGroup()
-        for pts in (AFR, ASIA, EUR):
-            g.add(Polygon(*[self.P(*p) for p in pts], stroke_color=GREY, stroke_width=3, fill_color=GREY,
-                          fill_opacity=0.3))
+        kw = dict(stroke_color=GREY, stroke_width=3, fill_color=GREY, fill_opacity=0.3)
+        g.add(Polygon(*[self.P(*p) for p in EURASIA], stroke_width=0, fill_color=GREY, fill_opacity=0.3))
+        coast = [self.P(*p) for p in EURASIA[CUT + 1:] + EURASIA[:CUT + 1]]
+        g.add(VMobject(stroke_color=GREY, stroke_width=3).set_points_as_corners(coast))
+        for pts in (AFR, BRITAIN, MADAGASCAR):
+            g.add(Polygon(*[self.P(*p) for p in pts], **kw))
+        g.add(Polygon(*[self.P(*p) for p in CASPIAN], stroke_color=GREY, stroke_width=2, fill_color=BG, fill_opacity=1))
         return g
 
 
@@ -565,7 +590,7 @@ def predict_frame(sc, reveal=False):
     at = Atlas(0.3, 4.9, 2.5)
     land = at.land()
     pn = pin_at(at.P(*PIN_SIB), TEXT, h=0.3)
-    fig = person(0.8, TEAL).move_to(at.P(*PIN_SIB) + LEFT * 0.0 + DOWN * 0.0).shift(DOWN * 0.0)
+    fig = person(0.5, TEAL).move_to(at.P(*PIN_SIB) + RIGHT * 1.05 + DOWN * 0.05)
     his = bar(YH, HIS if reveal else [], h=0.9, x0=HX0, L=HL, minw=0.1)
     pres = bar(YP, PRES, h=0.9, x0=HX0, L=HL, minw=0.06)
     hl = T("Ust'-Ishim, ~45,000 years ago", 30, TEAL).move_to([HX0, 1.95, 0], aligned_edge=LEFT)
@@ -590,12 +615,12 @@ class S09Predict(SpokenScene):
         p.shift(UP * 1.0).set_opacity(0)
         self.at("a man who lived")
         self.play(p.animate.move_to(pos).set_opacity(1), run_time=0.7)
-        fig = person(1.4, TEAL).move_to(at.P(*PIN_SIB) + DOWN * 1.1 + RIGHT * 0.9)
+        fig = person(1.4, TEAL).move_to(at.P(*PIN_SIB) + RIGHT * 3.4)
         lab = T("Ust'-Ishim", 36, TEAL, weight=BOLD).next_to(fig, DOWN, buff=0.15)
         lab.set_stroke(BG, width=12, background=True)
         self.play(FadeIn(fig, shift=UP * 0.2), FadeIn(lab), run_time=0.8)
         self.at("western Siberia")
-        ag = T("~45,000 years ago", 32, GOLD).move_to([-3.4, 2.7, 0])
+        ag = T("~45,000 years ago", 32, GOLD).move_to([-4.3, 2.7, 0])
         self.play(FadeIn(ag, shift=RIGHT * 0.2), Indicate(p, color=TEXT), run_time=0.7)
         self.at("long before us")
         self.play(Indicate(ag, color=GOLD), run_time=1.0)
@@ -679,7 +704,7 @@ class S12Bacho(SpokenScene):
         pos = p.get_center().copy()
         p.shift(UP * 1.0).set_opacity(0)
         self.play(p.animate.move_to(pos).set_opacity(1), run_time=0.7)
-        cl = T("Bacho Kiro Cave", 36, TEXT, weight=BOLD).move_to(at.P(*PIN_BUL) + LEFT * 2.8 + UP * 0.4)
+        cl = T("Bacho Kiro Cave", 36, TEXT, weight=BOLD).move_to(at.P(*PIN_BUL) + LEFT * 3.9 + UP * 0.4)
         self.play(FadeIn(cl, shift=RIGHT * 0.2), run_time=0.7)
         self.at("three early Homo sapiens")
         at2 = Atlas(0.25, 5.3, 2.4)

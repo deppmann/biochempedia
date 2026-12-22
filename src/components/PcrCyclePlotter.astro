@@ -166,7 +166,7 @@
       }
       // legend
       plot.appendChild(el('line', { x1: L + 6, y1: T + 9, x2: L + 22, y2: T + 9, stroke: TEAL, 'stroke-width': 2.4 }));
-      plot.appendChild(el('text', { x: L + 26, y: T + 12, 'font-size': 9, fill: INK }, plat ? 'this reaction' : 'ideal doubling model'));
+      plot.appendChild(el('text', { x: L + 26, y: T + 12, 'font-size': 9, fill: INK }, plat ? 'this reaction' : 'no-plateau model'));
       plot.appendChild(el('line', { x1: L + 118, y1: T + 9, x2: L + 134, y2: T + 9, stroke: FAINT, 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }));
       plot.appendChild(el('text', { x: L + 138, y: T + 12, 'font-size': 9, fill: INK }, 'half / twice the template'));
       if (plat) {
@@ -190,7 +190,7 @@
       if (ctObs < 0) v += ' The curve never reaches the threshold in 40 cycles, so no Ct can be read.';
       else if (ctObs > cyc) v += ` The run stops before the curve reaches the threshold; it would cross at cycle ${ctObs}.`;
       else v += ` The curve crosses the threshold at Ct = ${ctObs}; half as much template would, by the formula, cross about ${E === 1 ? 'one cycle' : (Math.log(2) / Math.log(1 + E)).toFixed(1) + ' cycles'} later, and twice as much about that many cycles earlier.`;
-      if (plat && ctObs >= 0 && real[cyc] >= CAP * 0.9 && cyc >= 38) v += ' In the model system the lesson cites, different starting amounts converged on the same final level, as they do in this sketch, so a bright endpoint band does not tell you the starting amount; the Ct does.';
+      if (plat && ctObs >= 0 && real[cyc] >= CAP * 0.9 && cyc >= 38) v += ' In the model system the lesson cites, different starting amounts converged on the same final level, as they do in this sketch once each run reaches the plateau, so a bright endpoint band does not tell you the starting amount; the Ct does.';
       verdict.textContent = v;
     }
     ['n0', 'cyc', 'eff', 'plat'].forEach((k) => {

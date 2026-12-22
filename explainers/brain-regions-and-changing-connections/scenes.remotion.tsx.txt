@@ -1,0 +1,2595 @@
+// ===== world.tsx =====
+import React from "react";
+import { Img, staticFile } from "remotion";
+import { clamp, easeInOutCubic, lerp } from "../../engine/src/motion";
+import { FONT } from "../../engine/src/theme";
+
+// ------------------------------------------------------------------ Stage & Palette
+export const STAGE_W = 1920;
+export const STAGE_H = 1080;
+
+// One color, one meaning, for the whole film.
+export const PALETTE = {
+  paperBg: "#edf2f5", // matches pale blue paper background of brain.jpg
+  ink: "#1c2430", // crisp dark slate ink for labels on light paper
+  inkSoft: "#3a4556", // quiet secondary / source line ink
+  cortexAmber: "#e09a2f", // cortex touch & movement spot
+  cortexAmberRgb: "224, 154, 47",
+  cerebellumTeal: "#2f9a92", // upper cerebellum spot
+  cerebellumTealRgb: "47, 154, 146",
+  extraRose: "#c46e7d", // faint other active areas (~45%, pale rose)
+  extraRoseRgb: "196, 110, 125",
+  oxygenRed: "#c76864", // dusty rose-red blood-oxygen tint (s09)
+  oxygenRedRgb: "199, 104, 100",
+  beadGold: "#f2d282", // pale-gold signal beads
+  beadWarm: "#f0b85e", // warm touch beads
+  hemiWashLeft: "rgba(224, 154, 47, 0.14)",
+  hemiWashRight: "rgba(47, 154, 146, 0.14)",
+  choiceNeutral: "rgba(255, 255, 255, 0.72)",
+  choiceBorder: "rgba(28, 36, 48, 0.24)",
+  choiceActiveBg: "rgba(255, 252, 244, 0.94)",
+  choiceActiveBorder: "#2f9a92",
+} as const;
+
+export const UI_FONT = `'Avenir Next', ${FONT.family}`;
+
+// ------------------------------------------------------------------ Exact Brain Coordinates (1920x1080 plate)
+export type Pt = [number, number];
+
+export const BRAIN_GEO = {
+  midX: 960,
+  cortexLeft: [737, 250] as Pt,
+  cortexRight: [1183, 250] as Pt,
+  extras: [
+    [868, 258] as Pt, // upper middle left cortex
+    [1058, 305] as Pt, // upper middle right cortex
+    [642, 505] as Pt, // mid lateral left cortex
+    [1282, 510] as Pt, // mid lateral right cortex
+    [1068, 638] as Pt, // lower right cortex
+  ],
+  // Upper brain bounds: x 515..1405, y 95..835; cerebellum y 755..962
+  brainCenter: [960, 520] as Pt,
+  cerebellumLeft: [800, 864] as Pt,
+  cerebellumRight: [1120, 864] as Pt,
+  // Bridge arch in brain_bridge.jpg (from x=745,y=575 over arch y=520 to x=1180,y=575)
+  bridgeP0: [745, 575] as Pt,
+  bridgeCtrl: [962, 468] as Pt, // quadratic midpoint y = 0.5*575 + 0.5*468 = 521.5
+  bridgeP2: [1180, 575] as Pt,
+} as const;
+
+// Quadratic Bezier point helper
+export function quadPoint(p0: Pt, ctrl: Pt, p2: Pt, t: number): Pt {
+  const u = 1 - t;
+  return [
+    u * u * p0[0] + 2 * u * t * ctrl[0] + t * t * p2[0],
+    u * u * p0[1] + 2 * u * t * ctrl[1] + t * t * p2[1],
+  ];
+}
+
+// Vertical path strictly inside the painted brainstem (y=1048 up into y=875 beneath cerebellum)
+export const BRAINSTEM_PATH_PTS: Pt[] = [
+  [960, 1048],
+  [959, 1005],
+  [958, 960],
+  [957, 918],
+  [956, 875],
+];
+
+// Exact painted contours of the two cerebral hemispheres traced from brain.jpg (no drawn stroke)
+const LEFT_HEMI_D =
+  "M 664 745 L 637 727 L 615 709 L 598 691 L 583 673 L 571 655 L 560 637 L 550 619 L 542 601 L 536 583 L 531 565 L 525 547 L 521 529 L 518 511 L 516 493 L 515 475 L 517 457 L 521 439 L 527 421 L 533 403 L 539 385 L 547 367 L 554 349 L 562 331 L 570 313 L 581 295 L 593 277 L 605 259 L 617 241 L 630 223 L 646 205 L 663 187 L 675 178 L 693 164 L 711 152 L 729 140 L 747 128 L 765 119 L 783 112 L 801 106 L 819 101 L 837 98 L 855 96 L 873 96 L 891 98 L 909 101 L 927 110 L 936 132 L 939 154 L 941 176 L 943 198 L 944 220 L 945 242 L 946 264 L 946 286 L 947 308 L 947 330 L 948 352 L 947 374 L 947 396 L 949 418 L 949 440 L 948 462 L 950 484 L 950 506 L 948 528 L 948 550 L 949 572 L 949 594 L 951 616 L 948 638 L 949 660 L 949 682 L 948 704 L 948 726 L 946 748 L 943 770 L 936 792 L 920 816 L 902 826 L 884 832 L 866 833 L 848 831 L 830 826 L 812 819 L 794 811 L 776 803 L 758 797 L 740 789 L 722 779 L 704 766 L 686 755 Z";
+
+const RIGHT_HEMI_D =
+  "M 1255 745 L 1282 727 L 1303 709 L 1321 691 L 1336 673 L 1348 655 L 1359 637 L 1369 619 L 1377 601 L 1383 583 L 1388 565 L 1393 547 L 1397 529 L 1401 511 L 1402 493 L 1403 475 L 1401 457 L 1397 439 L 1392 421 L 1386 403 L 1379 385 L 1372 367 L 1365 349 L 1357 331 L 1348 313 L 1338 295 L 1326 277 L 1313 259 L 1302 241 L 1289 223 L 1273 205 L 1255 187 L 1245 179 L 1227 165 L 1209 153 L 1191 141 L 1173 129 L 1155 120 L 1137 112 L 1119 106 L 1101 102 L 1083 99 L 1065 96 L 1047 96 L 1029 98 L 1011 101 L 993 109 L 982 132 L 979 154 L 976 176 L 976 198 L 974 220 L 973 242 L 973 264 L 971 286 L 971 308 L 971 330 L 970 352 L 971 374 L 973 396 L 969 418 L 969 440 L 970 462 L 969 484 L 968 506 L 971 528 L 970 550 L 972 572 L 969 594 L 969 616 L 970 638 L 970 660 L 970 682 L 971 704 L 971 726 L 973 748 L 976 770 L 981 792 L 1000 816 L 1018 826 L 1036 832 L 1054 832 L 1072 830 L 1090 825 L 1108 818 L 1126 810 L 1144 803 L 1162 796 L 1180 788 L 1198 778 L 1216 766 L 1234 753 Z";
+
+// Exact painted contour of the cerebellum traced from brain.jpg (upper edge matches cerebrum seam +2px)
+const CEREBELLUM_D =
+  "M 632 828 L 645 790 L 665 764 L 685 758 L 705 771 L 725 784 L 745 796 L 765 803 L 785 811 L 805 820 L 825 828 L 845 834 L 865 837 L 885 836 L 905 829 L 925 816 L 945 789 L 965 786 L 985 806 L 1005 823 L 1025 833 L 1045 837 L 1065 836 L 1085 831 L 1105 823 L 1125 815 L 1145 807 L 1165 799 L 1185 790 L 1205 777 L 1225 764 L 1245 757 L 1265 776 L 1288 828 L 1285 855 L 1265 895 L 1240 919 L 1215 935 L 1190 946 L 1165 954 L 1140 959 L 1115 961 L 1090 962 L 1065 960 L 1040 955 L 1015 948 L 990 944 L 960 944 L 930 944 L 905 948 L 890 952 L 865 959 L 840 962 L 815 962 L 790 960 L 765 956 L 740 950 L 715 940 L 690 927 L 665 909 L 640 872 Z";
+
+// Exact violet bridge arch measured from brain_bridge.jpg (x 736..1183, y 488..603)
+const BRIDGE_CUTOUT_D =
+  "M 736 570 L 761 540 L 786 526 L 811 516 L 836 504 L 861 500 L 886 494 L 911 490 L 936 496 L 961 512 L 986 500 L 1011 492 L 1036 494 L 1061 500 L 1086 506 L 1111 516 L 1136 528 L 1161 544 L 1183 565 L 1183 585 L 1161 595 L 1136 587 L 1111 581 L 1086 579 L 1061 581 L 1036 587 L 1011 595 L 986 597 L 961 593 L 936 597 L 911 595 L 886 587 L 861 581 L 836 579 L 811 581 L 786 585 L 761 593 L 736 583 Z";
+
+export function samplePolyline(pts: Pt[], frac: number): Pt {
+  const f = clamp(frac);
+  const segs: number[] = [];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    segs.push(d);
+    total += d;
+  }
+  const target = f * total;
+  let acc = 0;
+  for (let i = 0; i < segs.length; i++) {
+    if (acc + segs[i] >= target || i === segs.length - 1) {
+      const local = segs[i] > 1e-6 ? clamp((target - acc) / segs[i]) : 0;
+      return [lerp(pts[i][0], pts[i + 1][0], local), lerp(pts[i][1], pts[i + 1][1], local)];
+    }
+    acc += segs[i];
+  }
+  return pts[pts.length - 1];
+}
+
+// ------------------------------------------------------------------ Seeded RNG & Tap Schedule
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Deterministic list of tap start times (seconds) averaging ~1.5 taps/s with subtle irregularity. */
+export function buildTapSchedule(durationSec: number, seed = 2026, avgGapSec = 0.66): number[] {
+  const rng = mulberry32(seed);
+  const times: number[] = [];
+  let t = 0.14;
+  while (t < durationSec) {
+    times.push(t);
+    // vary +/- ~12% around avgGapSec
+    t += avgGapSec * (0.88 + rng() * 0.24);
+  }
+  return times;
+}
+
+export type HandPose = "open" | "index" | "middle" | "ring";
+
+const TAP_SEQUENCE: readonly ("index" | "middle" | "ring")[] = [
+  "index",
+  "middle",
+  "ring",
+  "middle",
+];
+
+/**
+ * Deterministic single-frame hand pose swapper.
+ * Cycles index -> open -> middle -> open -> ring -> open -> middle -> open -> ...
+ * Each tap holds tapFrames (default 8) and each open holds openFrames (default 8).
+ */
+export function getHandPoseAtFrame(
+  frame: number,
+  activeStartFrame = 0,
+  activeEndFrame = 1e9,
+  tapFrames = 8,
+  openFrames = 8
+): HandPose {
+  if (frame < activeStartFrame || frame > activeEndFrame) return "open";
+  const elapsed = Math.floor(frame - activeStartFrame);
+  if (elapsed < 0) return "open";
+  const stepLen = tapFrames + openFrames;
+  const stepIdx = Math.floor(elapsed / stepLen);
+  const inStep = elapsed % stepLen;
+  if (inStep < tapFrames) {
+    return TAP_SEQUENCE[stepIdx % TAP_SEQUENCE.length];
+  }
+  return "open";
+}
+
+/** Smooth 0..1 pulse synced to the exact 8-tap/8-open frame cycle (for cerebellum rhythm in s03). */
+export function getTapBeatPulseFromFrame(
+  frame: number,
+  activeStartFrame = 0,
+  activeEndFrame = 1e9,
+  tapFrames = 8,
+  openFrames = 8
+): number {
+  if (frame < activeStartFrame || frame > activeEndFrame) return 0;
+  const elapsed = frame - activeStartFrame;
+  const stepLen = tapFrames + openFrames;
+  const inStep = ((elapsed % stepLen) + stepLen) % stepLen;
+  if (inStep >= tapFrames + 4) return 0;
+  return Math.sin(clamp(inStep / (tapFrames + 4)) * Math.PI);
+}
+
+// ------------------------------------------------------------------ Camera Math
+export interface CamState {
+  cx: number;
+  cy: number;
+  scale: number;
+  sx?: number;
+  sy?: number;
+}
+
+export const CAM_FULL: CamState = { cx: 960, cy: 540, scale: 1.0, sx: 960, sy: 540 };
+
+export function lerpCam(a: CamState, b: CamState, t: number): CamState {
+  const e = easeInOutCubic(clamp(t));
+  return {
+    cx: lerp(a.cx, b.cx, e),
+    cy: lerp(a.cy, b.cy, e),
+    scale: lerp(a.scale, b.scale, e),
+    sx: lerp(a.sx ?? 960, b.sx ?? 960, e),
+    sy: lerp(a.sy ?? 540, b.sy ?? 540, e),
+  };
+}
+
+export function camTransform(cam: CamState): string {
+  const sx = cam.sx ?? 960;
+  const sy = cam.sy ?? 540;
+  const tx = sx - cam.cx * cam.scale;
+  const ty = sy - cam.cy * cam.scale;
+  return `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${cam.scale.toFixed(4)})`;
+}
+
+export function worldToScreen(wx: number, wy: number, cam: CamState): Pt {
+  const sx = cam.sx ?? 960;
+  const sy = cam.sy ?? 540;
+  return [sx + (wx - cam.cx) * cam.scale, sy + (wy - cam.cy) * cam.scale];
+}
+
+// ------------------------------------------------------------------ Color Blend Helper
+export function mixRgb(a: [number, number, number], b: [number, number, number], t: number): string {
+  const c = clamp(t);
+  const r = Math.round(lerp(a[0], b[0], c));
+  const g = Math.round(lerp(a[1], b[1], c));
+  const bl = Math.round(lerp(a[2], b[2], c));
+  return `${r}, ${g}, ${bl}`;
+}
+
+export const AMBER_RGB: [number, number, number] = [224, 154, 47];
+export const TEAL_RGB: [number, number, number] = [47, 154, 146];
+export const ROSE_RGB: [number, number, number] = [212, 138, 134];
+export const OXYGEN_RGB: [number, number, number] = [199, 104, 100];
+
+// ------------------------------------------------------------------ Soft Subsurface Glow Spot
+export const GlowSpot: React.FC<{
+  x: number;
+  y: number;
+  size: number;
+  rgb: string;
+  opacity: number;
+  breathe?: number;
+  variant?: "primary" | "extra";
+}> = ({ x, y, size, rgb, opacity, breathe = 1, variant = "primary" }) => {
+  if (opacity <= 0.005) return null;
+  const d = size * breathe;
+  const grad =
+    variant === "extra"
+      ? `radial-gradient(circle, rgba(${rgb}, 0.90) 0%, rgba(${rgb}, 0.64) 30%, rgba(${rgb}, 0.28) 58%, rgba(${rgb}, 0.06) 80%, rgba(${rgb}, 0) 100%)`
+      : `radial-gradient(circle, rgba(${rgb}, 0.92) 0%, rgba(${rgb}, 0.72) 24%, rgba(${rgb}, 0.36) 52%, rgba(${rgb}, 0.11) 76%, rgba(${rgb}, 0) 100%)`;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - d / 2,
+        top: y - d / 2,
+        width: d,
+        height: d,
+        borderRadius: "50%",
+        pointerEvents: "none",
+        opacity: clamp(opacity),
+        background: grad,
+      }}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ Hemisphere Light Overlay (light only, no color tint, no stroke)
+export const HemisphereLight: React.FC<{
+  side: "left" | "right";
+  /** -1 = gentle 12% dimming, 0 = neutral, +1 = soft brightening inside exact painted silhouette */
+  level: number;
+  idPrefix?: string;
+}> = ({ side, level, idPrefix = "main" }) => {
+  if (Math.abs(level) <= 0.005) return null;
+  const isLeft = side === "left";
+  const lobeD = isLeft ? LEFT_HEMI_D : RIGHT_HEMI_D;
+  const bright = clamp(level);
+  const dim = clamp(-level);
+  const clipId = `${idPrefix}-hemi-clip-${side}`;
+  const gradId = `${idPrefix}-hemi-white-glow-${side}`;
+  const blurId = `${idPrefix}-hemi-blur-${side}`;
+  const cx = isLeft ? 745 : 1175;
+  const cy = 445;
+
+  return (
+    <svg
+      width={STAGE_W}
+      height={STAGE_H}
+      viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <path d={lobeD} />
+        </clipPath>
+        <radialGradient
+          id={gradId}
+          cx={cx}
+          cy={cy}
+          r={340}
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0%" stopColor="#ffffff" stopOpacity={0.56} />
+          <stop offset="58%" stopColor="#ffffff" stopOpacity={0.34} />
+          <stop offset="88%" stopColor="#ffffff" stopOpacity={0.14} />
+          <stop offset="100%" stopColor="#ffffff" stopOpacity={0.05} />
+        </radialGradient>
+        <filter id={blurId} x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur stdDeviation="14" />
+        </filter>
+      </defs>
+      {bright > 0.005 ? (
+        <g clipPath={`url(#${clipId})`} opacity={bright}>
+          <rect
+            x={isLeft ? 500 : 960}
+            y={80}
+            width={460}
+            height={770}
+            fill={`url(#${gradId})`}
+            filter={`url(#${blurId})`}
+          />
+          <path d={lobeD} fill="#ffffff" opacity={0.10} />
+        </g>
+      ) : null}
+      {dim > 0.005 ? (
+        <g clipPath={`url(#${clipId})`} opacity={dim}>
+          {/* Light 12% dimming only (never dark gray/black) */}
+          <path d={lobeD} fill="rgba(42, 52, 68, 0.12)" />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+// ------------------------------------------------------------------ Shared Brain World Layer
+export interface BrainWorldProps {
+  cam: CamState;
+  bridgeOpacity?: number;
+  /** Cream wash over the whole brain EXCEPT the bridge (0..1, s04) */
+  bridgeWashOpacity?: number;
+  /** Light-only hemisphere highlight/dim (-1 dim .. 0 neutral .. +1 bright white glow) */
+  leftLight?: number;
+  rightLight?: number;
+  extrasOpacity?: number;
+  cortexLeft?: { opacity: number; rgb?: string; breathe?: number };
+  cortexRight?: { opacity: number; rgb?: string; breathe?: number };
+  cerebellumLeft?: { opacity: number; rgb?: string; breathe?: number };
+  cerebellumRight?: { opacity: number; rgb?: string; breathe?: number };
+  /** Optional SVG children inside the brain camera layer (beads, dashed lines, etc.) */
+  children?: React.ReactNode;
+  /** Soft edge vignette mask when shrunk so no rectangle border appears */
+  featherEdge?: boolean;
+  /** Global world opacity (for cross-fading in from s01) */
+  opacity?: number;
+  /** Gentle breathing time seed (globalFrame / fps) */
+  tSec: number;
+  /** Unique ID prefix when rendering two BrainWorld instances side by side */
+  idPrefix?: string;
+}
+
+export const BrainWorld: React.FC<BrainWorldProps> = ({
+  cam,
+  bridgeOpacity = 0,
+  bridgeWashOpacity = 0,
+  leftLight = 0,
+  rightLight = 0,
+  extrasOpacity = 0,
+  cortexLeft,
+  cortexRight,
+  cerebellumLeft,
+  cerebellumRight,
+  children,
+  featherEdge = false,
+  opacity = 1,
+  tSec,
+  idPrefix = "main",
+}) => {
+  const bSlow = 1 + 0.055 * Math.sin(tSec * 2.1);
+  const bAlt = 1 + 0.055 * Math.sin(tSec * 2.1 + 1.4);
+
+  const cerebClipId = `${idPrefix}-cereb-clip`;
+  const brainClipId = `${idPrefix}-brain-clip`;
+  const bridgeMaskId = `${idPrefix}-bridge-mask`;
+  const bridgeBlurId = `${idPrefix}-bridge-blur`;
+  const bridgeGlowId = `${idPrefix}-bridge-glow`;
+
+  // Always feather the plate border slightly whenever camera shifts/scales so zero flat seam ever shows
+  const edgeMaskStyle: React.CSSProperties = featherEdge
+    ? {
+        maskImage:
+          "radial-gradient(ellipse 46% 52% at 50% 50%, black 66%, transparent 98%)",
+        WebkitMaskImage:
+          "radial-gradient(ellipse 46% 52% at 50% 50%, black 66%, transparent 98%)",
+      }
+    : {
+        maskImage:
+          "linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 6%, black 94%, transparent 100%)",
+        maskComposite: "intersect",
+        WebkitMaskImage:
+          "linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%), linear-gradient(to bottom, transparent 0%, black 6%, black 94%, transparent 100%)",
+        WebkitMaskComposite: "source-in",
+      };
+
+  const hasCerebSpot =
+    (cerebellumLeft && cerebellumLeft.opacity > 0.005) ||
+    (cerebellumRight && cerebellumRight.opacity > 0.005);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity: clamp(opacity),
+        overflow: "hidden",
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: STAGE_W,
+          height: STAGE_H,
+          transformOrigin: "0 0",
+          transform: camTransform(cam),
+          ...edgeMaskStyle,
+        }}
+      >
+        {/* Base brain plate (back view; person's left on screen left) */}
+        <Img
+          src={staticFile("brain.jpg")}
+          style={{ position: "absolute", inset: 0, width: STAGE_W, height: STAGE_H }}
+        />
+
+        {/* Bridge plate cross-fade (s04 only, registered pixel-for-pixel) */}
+        {bridgeOpacity > 0.005 ? (
+          <Img
+            src={staticFile("brain_bridge.jpg")}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: STAGE_W,
+              height: STAGE_H,
+              opacity: clamp(bridgeOpacity),
+            }}
+          />
+        ) : null}
+
+        {/* s04: translucent ~65% cream wash over the whole brain EXCEPT the bridge, soft edges */}
+        {bridgeWashOpacity > 0.005 ? (
+          <svg
+            width={STAGE_W}
+            height={STAGE_H}
+            viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              opacity: clamp(bridgeWashOpacity),
+            }}
+          >
+            <defs>
+              <clipPath id={brainClipId}>
+                <path d={LEFT_HEMI_D} />
+                <path d={RIGHT_HEMI_D} />
+                <path d={CEREBELLUM_D} />
+                <rect x={936} y={96} width={48} height={745} rx={12} />
+              </clipPath>
+              <filter id={bridgeBlurId} x="-25%" y="-60%" width="150%" height="220%">
+                <feGaussianBlur stdDeviation="20" />
+              </filter>
+              <filter id={bridgeGlowId} x="-25%" y="-60%" width="150%" height="220%">
+                <feGaussianBlur stdDeviation="12" />
+              </filter>
+              <mask id={bridgeMaskId}>
+                <rect x={0} y={0} width={STAGE_W} height={STAGE_H} fill="white" />
+                <path
+                  d={BRIDGE_CUTOUT_D}
+                  fill="black"
+                  filter={`url(#${bridgeBlurId})`}
+                />
+              </mask>
+            </defs>
+            {/* Cream wash over the whole brain except the soft-edged bridge arch */}
+            <g clipPath={`url(#${brainClipId})`} mask={`url(#${bridgeMaskId})`}>
+              <rect
+                x={480}
+                y={60}
+                width={960}
+                height={940}
+                fill="#f8f4ec"
+                opacity={0.66}
+              />
+            </g>
+            {/* Subtle soft inner glow right behind/around the bridge arch so it glows from within */}
+            <path
+              d={BRIDGE_CUTOUT_D}
+              fill="rgba(220, 198, 240, 0.24)"
+              filter={`url(#${bridgeGlowId})`}
+            />
+          </svg>
+        ) : null}
+
+        {/* Hemisphere light-only highlight / dim (s02) */}
+        <HemisphereLight side="left" level={leftLight} idPrefix={idPrefix} />
+        <HemisphereLight side="right" level={rightLight} idPrefix={idPrefix} />
+
+        {/* Faint extra areas (90 px, pale rose, ~45%, visible beside amber & teal) */}
+        {extrasOpacity > 0.005
+          ? BRAIN_GEO.extras.map(([ex, ey], i) => (
+              <GlowSpot
+                key={i}
+                x={ex}
+                y={ey}
+                size={90}
+                rgb={PALETTE.extraRoseRgb}
+                opacity={0.5 * extrasOpacity}
+                breathe={1 + 0.05 * Math.sin(tSec * 2.0 + i * 1.3)}
+                variant="extra"
+              />
+            ))
+          : null}
+
+        {/* Primary cortex spots (~130 px soft subsurface glow) */}
+        {cortexLeft && cortexLeft.opacity > 0.005 ? (
+          <GlowSpot
+            x={BRAIN_GEO.cortexLeft[0]}
+            y={BRAIN_GEO.cortexLeft[1]}
+            size={130}
+            rgb={cortexLeft.rgb ?? PALETTE.cortexAmberRgb}
+            opacity={cortexLeft.opacity}
+            breathe={cortexLeft.breathe ?? bSlow}
+          />
+        ) : null}
+        {cortexRight && cortexRight.opacity > 0.005 ? (
+          <GlowSpot
+            x={BRAIN_GEO.cortexRight[0]}
+            y={BRAIN_GEO.cortexRight[1]}
+            size={130}
+            rgb={cortexRight.rgb ?? PALETTE.cortexAmberRgb}
+            opacity={cortexRight.opacity}
+            breathe={cortexRight.breathe ?? bSlow}
+          />
+        ) : null}
+
+        {/* Primary cerebellum spots strictly clipped INSIDE the cerebellum via SVG clipPath */}
+        {hasCerebSpot ? (
+          <svg
+            width={STAGE_W}
+            height={STAGE_H}
+            viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <clipPath id={cerebClipId}>
+                <path d={CEREBELLUM_D} />
+              </clipPath>
+              {cerebellumLeft && cerebellumLeft.opacity > 0.005 ? (
+                <radialGradient id={`${cerebClipId}-gL`} cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor={`rgb(${cerebellumLeft.rgb ?? PALETTE.cerebellumTealRgb})`} stopOpacity={0.94} />
+                  <stop offset="28%" stopColor={`rgb(${cerebellumLeft.rgb ?? PALETTE.cerebellumTealRgb})`} stopOpacity={0.74} />
+                  <stop offset="56%" stopColor={`rgb(${cerebellumLeft.rgb ?? PALETTE.cerebellumTealRgb})`} stopOpacity={0.36} />
+                  <stop offset="80%" stopColor={`rgb(${cerebellumLeft.rgb ?? PALETTE.cerebellumTealRgb})`} stopOpacity={0.11} />
+                  <stop offset="100%" stopColor={`rgb(${cerebellumLeft.rgb ?? PALETTE.cerebellumTealRgb})`} stopOpacity={0} />
+                </radialGradient>
+              ) : null}
+              {cerebellumRight && cerebellumRight.opacity > 0.005 ? (
+                <radialGradient id={`${cerebClipId}-gR`} cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor={`rgb(${cerebellumRight.rgb ?? PALETTE.cerebellumTealRgb})`} stopOpacity={0.94} />
+                  <stop offset="28%" stopColor={`rgb(${cerebellumRight.rgb ?? PALETTE.cerebellumTealRgb})`} stopOpacity={0.74} />
+                  <stop offset="56%" stopColor={`rgb(${cerebellumRight.rgb ?? PALETTE.cerebellumTealRgb})`} stopOpacity={0.36} />
+                  <stop offset="80%" stopColor={`rgb(${cerebellumRight.rgb ?? PALETTE.cerebellumTealRgb})`} stopOpacity={0.11} />
+                  <stop offset="100%" stopColor={`rgb(${cerebellumRight.rgb ?? PALETTE.cerebellumTealRgb})`} stopOpacity={0} />
+                </radialGradient>
+              ) : null}
+            </defs>
+            <g clipPath={`url(#${cerebClipId})`}>
+              {cerebellumLeft && cerebellumLeft.opacity > 0.005 ? (
+                <circle
+                  cx={BRAIN_GEO.cerebellumLeft[0]}
+                  cy={BRAIN_GEO.cerebellumLeft[1]}
+                  r={63 * (cerebellumLeft.breathe ?? bAlt)}
+                  fill={`url(#${cerebClipId}-gL)`}
+                  opacity={clamp(cerebellumLeft.opacity)}
+                />
+              ) : null}
+              {cerebellumRight && cerebellumRight.opacity > 0.005 ? (
+                <circle
+                  cx={BRAIN_GEO.cerebellumRight[0]}
+                  cy={BRAIN_GEO.cerebellumRight[1]}
+                  r={63 * (cerebellumRight.breathe ?? bAlt)}
+                  fill={`url(#${cerebClipId}-gR)`}
+                  opacity={clamp(cerebellumRight.opacity)}
+                />
+              ) : null}
+            </g>
+          </svg>
+        ) : null}
+
+        {children}
+      </div>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Soft Arrival Pulse (s03 touch arriving at amber spot)
+export const ArrivalPulse: React.FC<{
+  x: number;
+  y: number;
+  rgb: string;
+  /** 0..1 progress of each expanding soft pulse */
+  phases: number[];
+  opacity: number;
+}> = ({ x, y, rgb, phases, opacity }) => {
+  if (opacity <= 0.01 || phases.length === 0) return null;
+  return (
+    <svg
+      width={STAGE_W}
+      height={STAGE_H}
+      viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: clamp(opacity) }}
+    >
+      <defs>
+        <filter id="arrival-blur" x="-60%" y="-60%" width="220%" height="220%">
+          <feGaussianBlur stdDeviation="4" />
+        </filter>
+      </defs>
+      {phases.map((p, i) => {
+        if (p <= 0.01 || p >= 0.99) return null;
+        const r = lerp(28, 92, p);
+        const a = Math.sin(p * Math.PI) * 0.65;
+        return (
+          <g key={i} opacity={a}>
+            <circle
+              cx={x}
+              cy={y}
+              r={r}
+              fill="none"
+              stroke={`rgb(${rgb})`}
+              strokeWidth={lerp(12, 3, p)}
+              filter="url(#arrival-blur)"
+            />
+            <circle
+              cx={x}
+              cy={y}
+              r={lerp(30, 56, p)}
+              fill={`rgb(${rgb})`}
+              opacity={0.28 * (1 - p)}
+            />
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+// ------------------------------------------------------------------ Soft Traveling Beads (no drawn wire)
+export interface SoftBead {
+  x: number;
+  y: number;
+  radius: number;
+  color: string;
+  opacity: number;
+}
+
+export const SoftBeadLayer: React.FC<{ beads: SoftBead[] }> = ({ beads }) => {
+  if (beads.length === 0) return null;
+  return (
+    <svg
+      width={STAGE_W}
+      height={STAGE_H}
+      viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <filter id="bead-soft" x="-80%" y="-80%" width="260%" height="260%">
+          <feGaussianBlur stdDeviation="3.5" />
+        </filter>
+      </defs>
+      {beads.map((b, i) =>
+        b.opacity <= 0.01 ? null : (
+          <g key={i} opacity={clamp(b.opacity)}>
+            <circle
+              cx={b.x}
+              cy={b.y}
+              r={b.radius * 1.9}
+              fill={b.color}
+              opacity={0.34}
+              filter="url(#bead-soft)"
+            />
+            <circle cx={b.x} cy={b.y} r={b.radius} fill={b.color} />
+            <circle
+              cx={b.x - b.radius * 0.25}
+              cy={b.y - b.radius * 0.25}
+              r={b.radius * 0.38}
+              fill="#fff9e8"
+              opacity={0.85}
+            />
+          </g>
+        )
+      )}
+    </svg>
+  );
+};
+
+// ------------------------------------------------------------------ Soft Glance Arc (s07: hand -> cortex/cerebellum)
+export const GlanceTrail: React.FC<{
+  from: Pt;
+  to: Pt;
+  ctrl: Pt;
+  rgb: string;
+  /** 0..1 progress along the arc */
+  headFrac: number;
+  opacity: number;
+}> = ({ from, to, ctrl, rgb, headFrac, opacity }) => {
+  if (opacity <= 0.01) return null;
+  const count = 9;
+  const trailLen = 0.34;
+  return (
+    <svg
+      width={STAGE_W}
+      height={STAGE_H}
+      viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: clamp(opacity) }}
+    >
+      <defs>
+        <filter id="glance-blur" x="-60%" y="-60%" width="220%" height="220%">
+          <feGaussianBlur stdDeviation="5" />
+        </filter>
+      </defs>
+      {Array.from({ length: count }, (_, i) => {
+        const f = headFrac - (i / (count - 1)) * trailLen;
+        if (f < 0 || f > 1) return null;
+        const [bx, by] = quadPoint(from, ctrl, to, f);
+        const fade = (1 - i / count) * Math.sin(clamp(f) * Math.PI);
+        const r = lerp(18, 9, i / (count - 1));
+        return (
+          <g key={i} opacity={fade * 0.78}>
+            <circle cx={bx} cy={by} r={r * 1.65} fill={`rgb(${rgb})`} opacity={0.42} filter="url(#glance-blur)" />
+            <circle cx={bx} cy={by} r={r * 0.55} fill="#fff7e6" opacity={0.92} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+// ------------------------------------------------------------------ Hand Sprite (EXACTLY ONE whole hand pose per frame, single-frame swap)
+export const HandSprite: React.FC<{
+  side: "right" | "left";
+  cx: number;
+  cy: number;
+  /** Visual height in px; right (1024x1024) and left (864x1152) scaled so palms match */
+  scale?: number;
+  pose: HandPose;
+  opacity?: number;
+  fadeBottom?: boolean;
+}> = ({ side, cx, cy, scale = 1, pose, opacity = 1, fadeBottom = true }) => {
+  if (opacity <= 0.005) return null;
+  // Base dimensions tuned so both palms match visually (~220 px wide at scale=1)
+  // hand_right: 1024x1024 -> 455x455; hand_left: 864x1152 -> 327x436
+  const baseW = side === "right" ? 455 : 327;
+  const baseH = side === "right" ? 455 : 436;
+  const w = baseW * scale;
+  const h = baseH * scale;
+  const src =
+    pose === "open"
+      ? `hand_${side}_open.png`
+      : pose === "index"
+        ? `hand_${side}_tap_index.png`
+        : pose === "middle"
+          ? `hand_${side}_tap.png`
+          : `hand_${side}_tap_ring.png`;
+
+  const mask: React.CSSProperties = fadeBottom
+    ? {
+        maskImage: "linear-gradient(to bottom, black 0%, black 85%, transparent 100%)",
+        WebkitMaskImage: "linear-gradient(to bottom, black 0%, black 85%, transparent 100%)",
+      }
+    : {};
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: cx - w / 2,
+        top: cy - h / 2,
+        width: w,
+        height: h,
+        opacity: clamp(opacity),
+        pointerEvents: "none",
+        ...mask,
+      }}
+    >
+      <Img
+        src={staticFile(src)}
+        style={{ position: "absolute", inset: 0, width: w, height: h }}
+      />
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Screen-Space Label with Optional Leader Line
+export const LeaderLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  /** Target point in screen coordinates; leader line starts clear of letters */
+  target?: Pt;
+  /** Anchor offset from (x, y) where the leader line begins */
+  anchor?: "left" | "right" | "center";
+  fontSize?: number;
+  color?: string;
+  accentDotColor?: string;
+  opacity: number;
+  textAlign?: "left" | "right" | "center";
+  /** Optional subtle color dot directly beside the text (serves as color key) */
+  swatchColor?: string;
+  fixedNumberReason?: string;
+  maxWidth?: number;
+}> = ({
+  text,
+  x,
+  y,
+  target,
+  anchor = "center",
+  fontSize = 46,
+  color = PALETTE.ink,
+  accentDotColor = PALETTE.ink,
+  opacity,
+  textAlign = "center",
+  swatchColor,
+  fixedNumberReason,
+  maxWidth,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  // Compute leader line endpoints clear of text box
+  let lx1 = x;
+  let ly1 = y;
+  if (target) {
+    if (anchor === "left") {
+      lx1 = x - 14;
+      ly1 = y + (maxWidth ? fontSize * 1.1 : fontSize * 0.56);
+    } else if (anchor === "right") {
+      lx1 = x + 14;
+      ly1 = y + (maxWidth ? fontSize * 1.1 : fontSize * 0.56);
+    } else {
+      lx1 = x;
+      ly1 = target[1] < y ? y - 10 : y + fontSize * 1.18;
+    }
+  }
+
+  const translateX =
+    textAlign === "center" ? "-50%" : textAlign === "right" ? "-100%" : "0%";
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+        opacity: clamp(opacity),
+      }}
+    >
+      {target ? (
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={lx1}
+            y1={ly1}
+            x2={target[0]}
+            y2={target[1]}
+            stroke="rgba(28, 36, 48, 0.58)"
+            strokeWidth={2.5}
+            strokeLinecap="round"
+          />
+          <circle
+            cx={target[0]}
+            cy={target[1]}
+            r={6}
+            fill={accentDotColor}
+            stroke="#f7f9fc"
+            strokeWidth={2}
+          />
+        </svg>
+      ) : null}
+
+      <div
+        data-fixed-number={fixedNumberReason}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translateX(${translateX})`,
+          fontFamily: UI_FONT,
+          fontSize,
+          fontWeight: 600,
+          lineHeight: 1.12,
+          color,
+          textAlign,
+          maxWidth,
+          whiteSpace: maxWidth ? "pre-line" : "nowrap",
+          textShadow:
+            "0 0 12px rgba(238, 242, 246, 0.96), 0 0 6px rgba(238, 242, 246, 0.95)",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 12,
+        }}
+      >
+        {swatchColor ? (
+          <span
+            style={{
+              display: "inline-block",
+              width: 18,
+              height: 18,
+              borderRadius: "50%",
+              backgroundColor: swatchColor,
+              flexShrink: 0,
+            }}
+          />
+        ) : null}
+        <span>{text}</span>
+      </div>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Volunteer Stand-in Row (s08, s09)
+export const VOL_FILES = [
+  "vol_01.png",
+  "vol_02.png",
+  "vol_03.png",
+  "vol_04.png",
+  "vol_05.png",
+  "vol_06.png",
+  "vol_07.png",
+  "vol_08.png",
+  "vol_09.png",
+  "vol_10.png",
+] as const;
+
+export const VolunteerFigure: React.FC<{
+  file: string;
+  cx: number;
+  feetY: number;
+  height: number;
+  opacity: number;
+  liftPx?: number;
+  showMiniGlows?: number; // 0..1
+  miniGlowPulse?: number; // 0..1 optional subtle scale/glow ripple
+  countedName?: string;
+}> = ({
+  file,
+  cx,
+  feetY,
+  height,
+  opacity,
+  liftPx = 0,
+  showMiniGlows = 0,
+  miniGlowPulse = 0,
+  countedName,
+}) => {
+  if (opacity <= 0.005) return null;
+  const w = height * 0.36; // natural width ~340x1030; objectFit contain keeps exact ratio
+  return (
+    <div
+      data-counted={countedName}
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: cx - w / 2,
+        top: feetY - height - liftPx,
+        width: w,
+        height,
+        opacity: clamp(opacity),
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={staticFile(file)}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          objectPosition: "bottom center",
+        }}
+      />
+      {showMiniGlows > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: w / 2 - 44,
+            top: -30,
+            width: 88,
+            height: 24,
+            opacity: clamp(showMiniGlows),
+            transform: `scale(${(1 + miniGlowPulse * 0.24).toFixed(3)})`,
+            transformOrigin: "center center",
+            pointerEvents: "none",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 14,
+          }}
+        >
+          {/* Left pair = Right hand (amber left, teal right — matches left brain) */}
+          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <div
+              style={{
+                width: 15,
+                height: 15,
+                borderRadius: "50%",
+                backgroundColor: PALETTE.cortexAmber,
+                boxShadow: `0 0 6px rgba(${PALETTE.cortexAmberRgb}, 0.55)`,
+              }}
+            />
+            <div
+              style={{
+                width: 15,
+                height: 15,
+                borderRadius: "50%",
+                backgroundColor: PALETTE.cerebellumTeal,
+                boxShadow: `0 0 6px rgba(${PALETTE.cerebellumTealRgb}, 0.55)`,
+                marginTop: 5,
+              }}
+            />
+          </div>
+          {/* Right pair = Left hand (teal left, amber right — matches right brain) */}
+          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <div
+              style={{
+                width: 15,
+                height: 15,
+                borderRadius: "50%",
+                backgroundColor: PALETTE.cerebellumTeal,
+                boxShadow: `0 0 6px rgba(${PALETTE.cerebellumTealRgb}, 0.55)`,
+                marginTop: 5,
+              }}
+            />
+            <div
+              style={{
+                width: 15,
+                height: 15,
+                borderRadius: "50%",
+                backgroundColor: PALETTE.cortexAmber,
+                boxShadow: `0 0 6px rgba(${PALETTE.cortexAmberRgb}, 0.55)`,
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img, staticFile } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  AMBER_RGB,
+  BRAIN_GEO,
+  BrainWorld,
+  CAM_FULL,
+  HandSprite,
+  LeaderLabel,
+  OXYGEN_RGB,
+  PALETTE,
+  STAGE_H,
+  STAGE_W,
+  TEAL_RGB,
+  UI_FONT,
+  VOL_FILES,
+  VolunteerFigure,
+  camTransform,
+  getHandPoseAtFrame,
+  getTapBeatPulseFromFrame,
+  lerpCam,
+  mixRgb,
+  quadPoint,
+  worldToScreen,
+  type CamState,
+} from "./world";
+
+// ------------------------------------------------------------------ Shared Camera States & Layout Constants
+const CAM_CORTEX_LEFT: CamState = { cx: 860, cy: 465, scale: 1.14, sx: 960, sy: 510 };
+const CAM_TOUCH_VIEW: CamState = { cx: 955, cy: 540, scale: 1.0, sx: 960, sy: 540 };
+const CAM_CEREB_RIGHT: CamState = { cx: 1005, cy: 590, scale: 1.12, sx: 960, sy: 515 };
+const CAM_BRIDGE: CamState = { cx: 960, cy: 525, scale: 1.44, sx: 960, sy: 520 };
+const CAM_BRIDGE_DRIFT: CamState = { cx: 960, cy: 530, scale: 1.56, sx: 960, sy: 520 };
+const CAM_S09_END: CamState = { cx: 960, cy: 520, scale: 0.84, sx: 960, sy: 440 };
+const CAM_S05_SHIFT: CamState = { cx: 1042, cy: 540, scale: 1.0, sx: 960, sy: 540 };
+
+// Standard hand positions (clear of brain x:515..1405 and labels)
+const RIGHT_HAND_POS = { cx: 1640, cy: 810, scale: 1.0 };
+const LEFT_HAND_POS = { cx: 228, cy: 810, scale: 1.0 };
+
+// Side-by-side comparison pair layout (s07 end — big, balanced, same scale)
+const PAIR_S07 = {
+  rBrain: { cx: 960, cy: 520, scale: 0.54, sx: 485, sy: 418 } as CamState,
+  rHand: { cx: 768, cy: 580, scale: 0.48 },
+  rLabel: { x: 555, y: 742 },
+  lBrain: { cx: 960, cy: 520, scale: 0.54, sx: 1435, sy: 418 } as CamState,
+  lHand: { cx: 1152, cy: 580, scale: 0.48 },
+  lLabel: { x: 1365, y: 742 },
+};
+
+// Side-by-side comparison pair layout (s08 top — both small brains stay at top above 10 people)
+const PAIR_S08 = {
+  rBrain: { cx: 960, cy: 520, scale: 0.35, sx: 640, sy: 235 } as CamState,
+  rHand: { cx: 830, cy: 332, scale: 0.25 },
+  rLabel: { x: 682, y: 404 },
+  lBrain: { cx: 960, cy: 520, scale: 0.35, sx: 1280, sy: 235 } as CamState,
+  lHand: { cx: 1090, cy: 332, scale: 0.25 },
+  lLabel: { x: 1238, y: 404 },
+};
+
+// S05 / S06 / S07 equal prediction choices (plain text, NO boxes, 54 px, single column right of shifted brain)
+const CHOICE_X = 1368;
+const CHOICE_W = 456;
+const CHOICE_YS = [385, 505, 625];
+const CHOICES = ["Both stay", "Both swap sides", "Both move right"] as const;
+
+// S08 volunteer row layout (10 distinct stand-ins, feet on one line, 150 px apart, room for mirrored double dot pairs above heads)
+const VOL_FEET_Y = 930;
+const VOL_HEIGHT = 276;
+const VOL_SPACING = 150;
+const VOL_X0 = 960 - 4.5 * VOL_SPACING; // 285..1635
+
+// Subtle paper backdrop
+const PaperBackdrop: React.FC = () => (
+  <div
+    data-background="true"
+    style={{ position: "absolute", inset: 0, backgroundColor: PALETTE.paperBg }}
+  />
+);
+
+// Choice item for s05 / s06_hold / s07 (plain text without boxes, 54 px; bold only on s07 reveal)
+const ChoiceRow: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  opacity: number;
+  highlighted?: number;
+}> = ({ text, x, y, width, opacity, highlighted = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const h = clamp(highlighted);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        padding: "10px 0",
+        boxSizing: "border-box",
+        opacity: clamp(opacity),
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "flex-start",
+        fontFamily: UI_FONT,
+        fontSize: 54,
+        fontWeight: h > 0.35 ? 700 : 500,
+        lineHeight: 1.12,
+        color: h > 0.35 ? "#101824" : PALETTE.ink,
+        textAlign: "left",
+        whiteSpace: "nowrap",
+        textShadow: "0 0 12px rgba(238, 242, 246, 0.96), 0 0 6px rgba(238, 242, 246, 0.95)",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// Soft "?" glyph for s09 uncertainty markers (never counted)
+const QuestionMark: React.FC<{
+  x: number;
+  y: number;
+  opacity: number;
+  size?: number;
+}> = ({ x, y, opacity, size = 66 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translate(-50%, -50%)",
+        fontFamily: UI_FONT,
+        fontSize: size,
+        fontWeight: 700,
+        lineHeight: 1,
+        color: PALETTE.ink,
+        opacity: clamp(opacity),
+        pointerEvents: "none",
+        textShadow:
+          "0 0 14px rgba(248, 246, 240, 0.98), 0 0 8px rgba(248, 246, 240, 0.98), 0 0 4px rgba(248, 246, 240, 0.98)",
+      }}
+    >
+      ?
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ s01: Hook (hand close-up -> straight cut -> person from behind -> brain)
+const s01: React.FC = () => {
+  const { frame, globalFrame, fps, durationSec, at } = useScene();
+
+  const cutFrame = at("When you tap"); // straight cut from hand close-up to seated person from behind
+  const whichBrain = at("which part of your brain");
+  const endFrame = Math.round(durationSec * fps);
+
+  const isHandShot = frame < cutFrame;
+
+  // Shot A: close-up right hand tapping index -> open -> middle -> open -> ring -> open -> middle ...
+  const handPose = getHandPoseAtFrame(frame, 8, cutFrame, 8, 8);
+  const handShotScale = lerp(1.0, 1.045, clamp(frame / Math.max(1, cutFrame)));
+
+  // Shot B: seated person seen from behind (their own right side is on screen right)
+  const personElapsed = Math.max(0, frame - cutFrame);
+  const personDur = Math.max(1, endFrame - cutFrame);
+  const zoomToBrainT = progress(frame, whichBrain, Math.max(15, endFrame - whichBrain - 6));
+  const zoomE = easeInOutCubic(zoomToBrainT);
+
+  const brainFade = easeInOutCubic(
+    progress(frame, whichBrain + Math.round(0.45 * fps), Math.round(0.95 * fps))
+  );
+
+  // Subtle calm push-in during person shot, then smooth zoom into back of head
+  const roomScale =
+    lerp(1.0, 1.06, easeInOutCubic(clamp(personElapsed / personDur))) *
+    lerp(1.0, 2.28, zoomE);
+  const roomCy = lerp(540, 398, zoomE);
+
+  const personH = 770;
+  const personCx = 960;
+  const personTop = 368;
+
+  // Brain enters scaled slightly smaller around the head position and settles seamlessly into CAM_FULL
+  const brainScale = lerp(0.86, 1.0, brainFade);
+  const brainCam: CamState = { cx: 960, cy: 540, scale: brainScale, sx: 960, sy: 540 };
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.paperBg, overflow: "hidden" }}>
+      {isHandShot ? (
+        /* Shot A: Close-up right hand alone in sunlit room (no person, no sliding over person) */
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: 0, overflow: "hidden" }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: STAGE_W,
+              height: STAGE_H,
+              transformOrigin: "960px 540px",
+              transform: `scale(${(1.12 * handShotScale).toFixed(4)})`,
+              filter: "blur(3px)",
+            }}
+          >
+            <Img
+              src={staticFile("room.jpg")}
+              style={{ position: "absolute", inset: 0, width: STAGE_W, height: STAGE_H }}
+            />
+          </div>
+          <HandSprite
+            side="right"
+            cx={960}
+            cy={698}
+            scale={1.72 * lerp(1.0, 1.03, clamp(frame / Math.max(1, cutFrame)))}
+            pose={handPose}
+            opacity={1}
+            fadeBottom={false}
+          />
+        </div>
+      ) : (
+        /* Shot B: Straight cut to seated person seen from behind (own right side on screen right) */
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: 1 - brainFade,
+            overflow: "hidden",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: STAGE_W,
+              height: STAGE_H,
+              transformOrigin: "0 0",
+              transform: camTransform({ cx: 960, cy: roomCy, scale: roomScale }),
+            }}
+          >
+            <Img
+              src={staticFile("room.jpg")}
+              style={{ position: "absolute", inset: 0, width: STAGE_W, height: STAGE_H }}
+            />
+            <Img
+              src={staticFile("person.png")}
+              style={{
+                position: "absolute",
+                left: personCx - (personH * 476) / 752 / 2,
+                top: personTop,
+                width: (personH * 476) / 752,
+                height: personH,
+                opacity: clamp(1 - zoomE * 0.55),
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Back-view brain cross-fade (no spot yet) */}
+      <BrainWorld cam={brainCam} opacity={brainFade} tSec={globalFrame / fps} />
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ title_card (2.4 s)
+const title_card: React.FC = () => <BrandTitle />;
+
+// ------------------------------------------------------------------ s02: Two hemispheres + first spots (light 12% dim on unnamed half)
+const s02: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+  const gSec = globalFrame / fps;
+
+  const twoHalves = at("two halves");
+  const calledHemi = at("called hemispheres");
+  const personLeft = at("The person's left");
+  const expectOne = at("You might expect");
+  const volunteersTap = at("when volunteers tapped");
+  const severalAreas = at("several areas");
+  const bothSides = at("on both sides");
+
+  // Light-only hemispheres: named half soft brightening, unnamed half light 12% dimming
+  const phase1 = fadeIn(frame, twoHalves, 16);
+  const phase2 = fadeIn(frame, calledHemi, 16);
+  const phase3 = fadeIn(frame, personLeft, 14);
+  const lightOut = fadeOut(frame, volunteersTap - 6, 20);
+
+  const leftLevel =
+    lightOut *
+    clamp(lerp(0, 1.0, phase1) * lerp(1.0, 0.85, phase2) + phase3 * 0.15, -1, 1);
+  const rightLevel =
+    lightOut * clamp(lerp(0, -1.0, phase1) + phase2 * 1.85 + phase3 * -1.85, -1, 1);
+
+  const lblLeftOp = fadeIn(frame, twoHalves + 4, 12) * fadeOut(frame, expectOne + 12, 16);
+  const lblRightOp = fadeIn(frame, calledHemi, 12) * fadeOut(frame, expectOne + 12, 16);
+
+  const extrasOp = fadeIn(frame, severalAreas, 14);
+  const primaryOp = fadeIn(frame, bothSides, 14);
+
+  const handPose = getHandPoseAtFrame(globalFrame, 0, 1e9, 8, 8);
+  const handEnter = fadeIn(frame, 0, 12);
+
+  const pushInT = easeInOutCubic(progress(frame, personLeft, Math.round(3.8 * fps)));
+  const settleT = easeInOutCubic(progress(frame, volunteersTap, Math.round(2.8 * fps)));
+  const camScale = lerp(lerp(1.0, 1.07, pushInT), 1.0, settleT);
+  const camCx = lerp(lerp(960, 935, pushInT), 960, settleT);
+  const cam: CamState = { cx: camCx, cy: 535, scale: camScale };
+
+  const leftEdge = worldToScreen(526, 390, cam);
+  const rightEdge = worldToScreen(1394, 390, cam);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.paperBg, overflow: "hidden" }}>
+      <PaperBackdrop />
+      <BrainWorld
+        cam={cam}
+        leftLight={leftLevel}
+        rightLight={rightLevel}
+        extrasOpacity={extrasOp}
+        cortexLeft={{ opacity: primaryOp }}
+        cerebellumRight={{ opacity: primaryOp }}
+        tSec={gSec}
+      />
+
+      <HandSprite
+        side="right"
+        cx={RIGHT_HAND_POS.cx}
+        cy={RIGHT_HAND_POS.cy}
+        scale={RIGHT_HAND_POS.scale}
+        pose={handPose}
+        opacity={handEnter}
+      />
+
+      <LeaderLabel
+        text="Left hemisphere"
+        x={448}
+        y={340}
+        maxWidth={280}
+        textAlign="right"
+        anchor="right"
+        target={[leftEdge[0], leftEdge[1]]}
+        accentDotColor={PALETTE.ink}
+        opacity={lblLeftOp}
+      />
+      <LeaderLabel
+        text="Right hemisphere"
+        x={1472}
+        y={340}
+        maxWidth={280}
+        textAlign="left"
+        anchor="left"
+        target={[rightEdge[0], rightEdge[1]]}
+        accentDotColor={PALETTE.ink}
+        opacity={lblRightOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s03: Cortex left + Cerebellum right (NO dot trails; Cerebellum label below left)
+const s03: React.FC = () => {
+  const { frame, globalFrame, fps, durationSec, at } = useScene();
+  const gSec = globalFrame / fps;
+
+  const cortexCue = at("called the cortex");
+  const touchCue = at("feel each touch");
+  const cerebCue = at("upper part of the cerebellum");
+  const cerebLabelCue = at("cerebellum");
+  const rightHandCue = at("Start with");
+
+  // Camera glides: CAM_FULL -> CAM_CORTEX_LEFT -> CAM_TOUCH_VIEW -> CAM_CEREB_RIGHT (high enough for clear paper below left!)
+  const toCortex = easeInOutCubic(progress(frame, Math.round(1.6 * fps), Math.round(1.8 * fps)));
+  const toTouch = easeInOutCubic(progress(frame, touchCue - 30, Math.round(1.0 * fps)));
+  const toCereb = easeInOutCubic(progress(frame, cerebCue - 16, Math.round(1.9 * fps)));
+  const cam = lerpCam(
+    lerpCam(lerpCam(CAM_FULL, CAM_CORTEX_LEFT, toCortex), CAM_TOUCH_VIEW, toTouch),
+    CAM_CEREB_RIGHT,
+    toCereb
+  );
+
+  const handPose = getHandPoseAtFrame(globalFrame, 0, 1e9, 8, 8);
+  const beatPulse = getTapBeatPulseFromFrame(globalFrame, 0, 1e9, 8, 8);
+
+  // Subtle in-place warmth swell on the amber cortex spot during "feel each touch" (no dot trails!)
+  const touchWindow = fadeIn(frame, touchCue - 6, 12) * fadeOut(frame, cerebCue - 6, 16);
+  const cortexTouchPulse = touchWindow * (0.14 + 0.16 * beatPulse);
+
+  const cortexScreen = worldToScreen(BRAIN_GEO.cortexLeft[0], BRAIN_GEO.cortexLeft[1], cam);
+  const cerebRScreen = worldToScreen(
+    BRAIN_GEO.cerebellumRight[0],
+    BRAIN_GEO.cerebellumRight[1],
+    cam
+  );
+  const cerebLeftEdge = worldToScreen(638, 860, cam);
+
+  const handZoomHide = clamp(1 - toCortex + toTouch);
+  const cortexLblOp = fadeIn(frame, cortexCue, 10) * fadeOut(frame, cerebCue - 10, 14);
+  const cerebLblOp = fadeIn(frame, cerebLabelCue, 10);
+  const handLblOp =
+    fadeIn(frame, rightHandCue + 6, 12) *
+    handZoomHide *
+    fadeOut(frame, Math.round(durationSec * fps) - 18, 14);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.paperBg, overflow: "hidden" }}>
+      <PaperBackdrop />
+      <BrainWorld
+        cam={cam}
+        extrasOpacity={1}
+        cortexLeft={{
+          opacity: 1,
+          breathe: 1 + 0.06 * Math.sin(gSec * 2.1) + cortexTouchPulse,
+        }}
+        cerebellumRight={{
+          opacity: 1,
+          breathe: 1 + 0.15 * beatPulse,
+        }}
+        tSec={gSec}
+      />
+
+      <HandSprite
+        side="right"
+        cx={RIGHT_HAND_POS.cx}
+        cy={RIGHT_HAND_POS.cy}
+        scale={RIGHT_HAND_POS.scale}
+        pose={handPose}
+        opacity={handZoomHide}
+      />
+
+      <LeaderLabel
+        text="Cortex"
+        x={Math.max(250, cortexScreen[0] - 275)}
+        y={Math.max(120, cortexScreen[1] - 28)}
+        textAlign="right"
+        anchor="right"
+        target={[cortexScreen[0] - 46, cortexScreen[1]]}
+        accentDotColor={PALETTE.cortexAmber}
+        swatchColor={PALETTE.cortexAmber}
+        opacity={cortexLblOp}
+      />
+
+      {/* Below left of the cerebellum on clear paper (never on the fingers!) */}
+      <LeaderLabel
+        text="Cerebellum"
+        x={Math.min(655, cerebLeftEdge[0] - 18)}
+        y={948}
+        textAlign="right"
+        anchor="right"
+        target={[cerebRScreen[0] - 26, cerebRScreen[1] + 58]}
+        accentDotColor={PALETTE.cerebellumTeal}
+        swatchColor={PALETTE.cerebellumTeal}
+        opacity={cerebLblOp}
+      />
+
+      <LeaderLabel
+        text="Right hand"
+        x={RIGHT_HAND_POS.cx}
+        y={525}
+        textAlign="center"
+        opacity={handLblOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s04: Deep translucent bridge (66% cream wash, NO spots during bridge; Cerebellum label below left)
+const s04: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+  const gSec = globalFrame / fps;
+
+  const bridgeCue = at("thick bridge");
+  const rememberCue = at("Now remember");
+  const leftCortexCue = at("left cortex");
+  const rightCerebCue = at("right cerebellum");
+
+  // Seamless entry from s03 -> CAM_BRIDGE -> slow continuous drift through entire bridge -> back to CAM_FULL
+  const toBridge = easeInOutCubic(progress(frame, 0, Math.round(1.5 * fps)));
+  const bridgeDriftT = easeInOutCubic(
+    progress(frame, Math.round(1.5 * fps), Math.max(20, rememberCue - Math.round(1.5 * fps)))
+  );
+  const backFull = easeInOutCubic(progress(frame, rememberCue, Math.round(1.4 * fps)));
+  const camBridgeSeq = lerpCam(
+    lerpCam(CAM_CEREB_RIGHT, CAM_BRIDGE, toBridge),
+    CAM_BRIDGE_DRIFT,
+    bridgeDriftT
+  );
+  const cam = lerpCam(camBridgeSeq, CAM_FULL, backFull);
+
+  // Cross-fade brain_bridge.jpg + cream wash over whole brain EXCEPT the bridge
+  const bridgeOp = fadeIn(frame, bridgeCue - 8, 18) * fadeOut(frame, rememberCue - 4, 16);
+
+  // NO spots while the bridge is shown!
+  const spotsBeforeOut = fadeOut(frame, Math.max(0, bridgeCue - 20), 16);
+  const spotsAfterIn = fadeIn(frame, rememberCue + 6, 16);
+  const spotOp = clamp(spotsBeforeOut + spotsAfterIn);
+
+  // Pale-gold beads crossing both ways inside the glowing violet bridge arch
+  const beads: Array<{ x: number; y: number; r: number; op: number }> = [];
+  if (bridgeOp > 0.02) {
+    const tLocal = frame / fps;
+    const perDir = 3;
+    for (let i = 0; i < perDir; i++) {
+      const fLR = (((tLocal * 0.44 + i / perDir) % 1) + 1) % 1;
+      const [lx, ly] = quadPoint(BRAIN_GEO.bridgeP0, BRAIN_GEO.bridgeCtrl, BRAIN_GEO.bridgeP2, fLR);
+      beads.push({
+        x: lx,
+        y: ly - 7,
+        r: 7.5,
+        op: bridgeOp * Math.sin(fLR * Math.PI) * 0.96,
+      });
+      const fRL = 1 - ((((tLocal * 0.44 + (i + 0.5) / perDir) % 1) + 1) % 1);
+      const [rx, ry] = quadPoint(BRAIN_GEO.bridgeP0, BRAIN_GEO.bridgeCtrl, BRAIN_GEO.bridgeP2, fRL);
+      beads.push({
+        x: rx,
+        y: ry + 7,
+        r: 7.5,
+        op: bridgeOp * Math.sin(fRL * Math.PI) * 0.96,
+      });
+    }
+  }
+
+  const handPose = getHandPoseAtFrame(globalFrame, 0, 1e9, 8, 8);
+
+  const cortexScreen = worldToScreen(BRAIN_GEO.cortexLeft[0], BRAIN_GEO.cortexLeft[1], cam);
+  const cerebRScreen = worldToScreen(
+    BRAIN_GEO.cerebellumRight[0],
+    BRAIN_GEO.cerebellumRight[1],
+    cam
+  );
+
+  const cortexLblOp = fadeIn(frame, leftCortexCue, 10);
+  const cerebLblOp = fadeIn(frame, rightCerebCue, 10);
+  const handLblOp = fadeIn(frame, rememberCue + 10, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.paperBg, overflow: "hidden" }}>
+      <PaperBackdrop />
+      <BrainWorld
+        cam={cam}
+        bridgeOpacity={bridgeOp}
+        bridgeWashOpacity={bridgeOp}
+        extrasOpacity={spotOp}
+        cortexLeft={{ opacity: spotOp }}
+        cerebellumRight={{ opacity: spotOp }}
+        tSec={gSec}
+      >
+        {beads.length > 0 ? (
+          <svg
+            width={STAGE_W}
+            height={STAGE_H}
+            viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <filter id="s04-bead-soft" x="-80%" y="-80%" width="260%" height="260%">
+                <feGaussianBlur stdDeviation="3.5" />
+              </filter>
+            </defs>
+            {beads.map((b, i) =>
+              b.op <= 0.01 ? null : (
+                <g key={i} opacity={clamp(b.op)}>
+                  <circle
+                    cx={b.x}
+                    cy={b.y}
+                    r={b.r * 1.95}
+                    fill={PALETTE.beadGold}
+                    opacity={0.4}
+                    filter="url(#s04-bead-soft)"
+                  />
+                  <circle cx={b.x} cy={b.y} r={b.r} fill={PALETTE.beadGold} />
+                  <circle
+                    cx={b.x - b.r * 0.25}
+                    cy={b.y - b.r * 0.25}
+                    r={b.r * 0.38}
+                    fill="#fff9e8"
+                    opacity={0.9}
+                  />
+                </g>
+              )
+            )}
+          </svg>
+        ) : null}
+      </BrainWorld>
+
+      <HandSprite
+        side="right"
+        cx={RIGHT_HAND_POS.cx}
+        cy={RIGHT_HAND_POS.cy}
+        scale={RIGHT_HAND_POS.scale}
+        pose={handPose}
+        opacity={backFull}
+      />
+
+      <LeaderLabel
+        text="Cortex"
+        x={448}
+        y={220}
+        textAlign="right"
+        anchor="right"
+        target={[cortexScreen[0] - 42, cortexScreen[1]]}
+        accentDotColor={PALETTE.cortexAmber}
+        swatchColor={PALETTE.cortexAmber}
+        opacity={cortexLblOp}
+      />
+      {/* Below left of the cerebellum on clear paper (same as s07, never on the fingers!) */}
+      <LeaderLabel
+        text="Cerebellum"
+        x={655}
+        y={952}
+        textAlign="right"
+        anchor="right"
+        target={[cerebRScreen[0] - 24, cerebRScreen[1] + 54]}
+        accentDotColor={PALETTE.cerebellumTeal}
+        swatchColor={PALETTE.cerebellumTeal}
+        opacity={cerebLblOp}
+      />
+      <LeaderLabel
+        text="Right hand"
+        x={RIGHT_HAND_POS.cx}
+        y={525}
+        textAlign="center"
+        opacity={handLblOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s05: Switch to left hand (stays on screen through s07!) + prediction choices
+const s05: React.FC = () => {
+  const { frame, globalFrame, fps, durationSec, at } = useScene();
+  const gSec = globalFrame / fps;
+
+  const leftHandCue = at("left hand instead");
+  const whatHappensCue = at("What happens");
+  const stayCue = at("Do both stay");
+  const swapCue = at("do both swap sides");
+  const moveCue = at("do both move");
+
+  // Right hand sinks out, spots fade out completely
+  const rightSink = easeInOutCubic(progress(frame, 4, Math.round(1.1 * fps)));
+  const spotsOut = fadeOut(frame, 6, Math.round(0.95 * fps));
+  const rightPose = getHandPoseAtFrame(globalFrame, 0, globalFrame - frame + 8, 8, 8);
+
+  // Left hand rises slowly & smoothly over 2.2 s, plus gentle continuous drift so nothing sits still
+  const leftRise = easeInOutCubic(progress(frame, Math.max(0, leftHandCue - 18), Math.round(2.2 * fps)));
+  const idleY = Math.sin((frame / fps) * 1.45) * 7 * leftRise;
+
+  // Shift brain smoothly left on "What happens" with subtle continuous drift through the end of s05
+  const shiftT = easeInOutCubic(progress(frame, whatHappensCue, Math.round(1.8 * fps)));
+  const gentleDriftT = Math.sin(clamp(frame / Math.max(1, durationSec * fps)) * Math.PI);
+  const camBase = lerpCam(CAM_FULL, CAM_S05_SHIFT, shiftT);
+  const cam: CamState = {
+    ...camBase,
+    scale: camBase.scale + gentleDriftT * 0.02,
+    cy: camBase.cy - gentleDriftT * 6,
+  };
+
+  // "Left hand" appears on cue and STAYS visible through the end of s07 without a break!
+  const leftHandLblOp = fadeIn(frame, leftHandCue, 12);
+  const sideLabelsOp = fadeIn(frame, leftHandCue - 6, 12);
+
+  const choiceOps = [
+    fadeIn(frame, stayCue, 12),
+    fadeIn(frame, swapCue, 12),
+    fadeIn(frame, moveCue, 12),
+  ];
+
+  const leftSideX = worldToScreen(680, 960, cam)[0];
+  const rightSideX = worldToScreen(1240, 960, cam)[0];
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.paperBg, overflow: "hidden" }}>
+      <PaperBackdrop />
+      <BrainWorld
+        cam={cam}
+        extrasOpacity={spotsOut}
+        cortexLeft={{ opacity: spotsOut }}
+        cerebellumRight={{ opacity: spotsOut }}
+        tSec={gSec}
+      />
+
+      <HandSprite
+        side="right"
+        cx={RIGHT_HAND_POS.cx}
+        cy={RIGHT_HAND_POS.cy + rightSink * 240}
+        scale={RIGHT_HAND_POS.scale}
+        pose={rightPose}
+        opacity={1 - rightSink}
+      />
+
+      <HandSprite
+        side="left"
+        cx={LEFT_HAND_POS.cx}
+        cy={LEFT_HAND_POS.cy + (1 - leftRise) * 260 + idleY}
+        scale={LEFT_HAND_POS.scale}
+        pose="open"
+        opacity={leftRise}
+      />
+
+      <LeaderLabel
+        text="Person's left"
+        x={Math.max(545, leftSideX)}
+        y={962}
+        textAlign="center"
+        opacity={sideLabelsOp}
+      />
+      <LeaderLabel
+        text="Person's right"
+        x={Math.min(1300, rightSideX)}
+        y={962}
+        textAlign="center"
+        opacity={sideLabelsOp}
+      />
+      <LeaderLabel
+        text="Left hand"
+        x={LEFT_HAND_POS.cx}
+        y={525}
+        textAlign="center"
+        opacity={leftHandLblOp}
+      />
+
+      {CHOICES.map((label, i) => (
+        <ChoiceRow
+          key={label}
+          text={label}
+          x={CHOICE_X}
+          y={CHOICE_YS[i]}
+          width={CHOICE_W}
+          opacity={choiceOps[i]}
+        />
+      ))}
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s06_hold: Silent 5 s hold (no hints! "Left hand" stays visible)
+const s06_hold: React.FC = () => {
+  const { frame, globalFrame, fps, durationSec } = useScene();
+  const gSec = globalFrame / fps;
+
+  const cam: CamState = CAM_S05_SHIFT;
+  const idleY = Math.sin((frame / fps) * 1.45) * 7;
+
+  const leftSideX = worldToScreen(680, 960, cam)[0];
+  const rightSideX = worldToScreen(1240, 960, cam)[0];
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.paperBg, overflow: "hidden" }}>
+      <PaperBackdrop />
+      <BrainWorld cam={cam} tSec={gSec} />
+
+      <HandSprite
+        side="left"
+        cx={LEFT_HAND_POS.cx}
+        cy={LEFT_HAND_POS.cy + idleY}
+        scale={LEFT_HAND_POS.scale}
+        pose="open"
+        opacity={1}
+      />
+
+      <LeaderLabel
+        text="Person's left"
+        x={Math.max(545, leftSideX)}
+        y={962}
+        textAlign="center"
+        opacity={1}
+      />
+      <LeaderLabel
+        text="Person's right"
+        x={Math.min(1300, rightSideX)}
+        y={962}
+        textAlign="center"
+        opacity={1}
+      />
+      <LeaderLabel
+        text="Left hand"
+        x={LEFT_HAND_POS.cx}
+        y={525}
+        textAlign="center"
+        opacity={1}
+      />
+
+      {CHOICES.map((label, i) => (
+        <ChoiceRow
+          key={label}
+          text={label}
+          x={CHOICE_X}
+          y={CHOICE_YS[i]}
+          width={CHOICE_W}
+          opacity={1}
+        />
+      ))}
+
+      <CountdownRing
+        durationSec={durationSec}
+        color={PALETTE.ink}
+        trackColor="rgba(28, 36, 48, 0.18)"
+        size={72}
+        strokeWidth={6}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s07: Reveal (two spots + hand alone, NO dot trails) -> side-by-side pair (last 3+ s!)
+const s07: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+  const gSec = globalFrame / fps;
+
+  const swapCue = at("Both swap sides");
+  const cortexRightCue = at("cortex spot is on the right");
+  const cerebLeftCue = at("upper cerebellum spot is on the left");
+  const oppCue = at("opposite the tapping hand");
+  const pairStartCue = at("The upper cerebellum spot was"); // ~12.96 s -> 3.89 s left in s07!
+  const sameCue = at("on the same side as the hand"); // ~14.80 s
+
+  const othersOut = fadeOut(frame, swapCue + 4, 14);
+  const swapHighlight = fadeIn(frame, swapCue, 12);
+  const swapFadeOut = fadeOut(frame, cortexRightCue + Math.round(1.6 * fps), 16);
+
+  const unshiftT = easeInOutCubic(progress(frame, cerebLeftCue + 10, Math.round(1.6 * fps)));
+  const driftCortex = easeInOutCubic(progress(frame, oppCue - 30, Math.round(1.4 * fps)));
+  const pairT = easeInOutCubic(progress(frame, pairStartCue, 20)); // settled by ~13.63 s -> >3.2 s side by side!
+
+  // Main left-hand brain smoothly glides from center -> PAIR_S07.lBrain
+  const singleCam = lerpCam(
+    lerpCam(CAM_S05_SHIFT, CAM_FULL, unshiftT),
+    { cx: 985, cy: 520, scale: 1.045, sx: 960, sy: 540 },
+    driftCortex * (1 - pairT)
+  );
+  const leftBrainCam = lerpCam(singleCam, PAIR_S07.lBrain, pairT);
+
+  // Side labels leave cleanly before cortex/cerebellum labels arrive
+  const sideLabelsOut = fadeOut(frame, cortexRightCue - 12, 12);
+
+  // Both hands use crisp single-frame pose swaps
+  const leftPose = getHandPoseAtFrame(globalFrame, 0, 1e9, 8, 8);
+  const rightPose = getHandPoseAtFrame(globalFrame + 8, 0, 1e9, 8, 8);
+
+  // Spots ONLY (no dot trails, no extras!)
+  const cortexRightOp = fadeIn(frame, cortexRightCue, 14);
+  const cerebLeftOp = fadeIn(frame, cerebLeftCue, 14);
+
+  // Each spot pulses ONCE, bigger, in turn!
+  const oppPulseT = progress(frame, oppCue, Math.round(1.15 * fps));
+  const oppPulse = oppPulseT > 0 && oppPulseT < 1 ? Math.sin(oppPulseT * Math.PI) * 0.44 : 0;
+
+  const samePulseT = progress(frame, sameCue, Math.round(1.15 * fps));
+  const samePulse = samePulseT > 0 && samePulseT < 1 ? Math.sin(samePulseT * Math.PI) * 0.44 : 0;
+
+  // Main left hand smoothly glides to its spot beside the right-side brain in the pair
+  const leftHandCx = lerp(LEFT_HAND_POS.cx, PAIR_S07.lHand.cx, pairT);
+  const leftHandCy = lerp(LEFT_HAND_POS.cy, PAIR_S07.lHand.cy, pairT);
+  const leftHandScale = lerp(LEFT_HAND_POS.scale, PAIR_S07.lHand.scale, pairT);
+
+  // "Left hand" label glides seamlessly from (228, 525) to under the left-hand brain — NEVER disappears!
+  const leftLblX = lerp(LEFT_HAND_POS.cx, PAIR_S07.lLabel.x, pairT);
+  const leftLblY = lerp(525, PAIR_S07.lLabel.y, pairT);
+
+  // Right-hand comparison picture fades in smoothly on pairStartCue
+  const rPairOp = fadeIn(frame, pairStartCue, 20);
+
+  // Cortex / Cerebellum leader labels leave cleanly as the side-by-side pair forms
+  const detailLblOut = fadeOut(frame, pairStartCue - 6, 12);
+  const cortexLblOp = fadeIn(frame, cortexRightCue, 10) * detailLblOut;
+  const cerebLblOp = fadeIn(frame, cerebLeftCue, 10) * detailLblOut;
+
+  const cortexRScreen = worldToScreen(
+    BRAIN_GEO.cortexRight[0],
+    BRAIN_GEO.cortexRight[1],
+    leftBrainCam
+  );
+  const cerebLScreen = worldToScreen(
+    BRAIN_GEO.cerebellumLeft[0],
+    BRAIN_GEO.cerebellumLeft[1],
+    leftBrainCam
+  );
+  const leftSideX = worldToScreen(680, 960, leftBrainCam)[0];
+  const rightSideX = worldToScreen(1240, 960, leftBrainCam)[0];
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.paperBg, overflow: "hidden" }}>
+      <PaperBackdrop />
+
+      {/* Left picture in side-by-side pair: Right hand brain (amber LEFT, teal RIGHT) */}
+      {rPairOp > 0.005 ? (
+        <BrainWorld
+          idPrefix="s07-r"
+          cam={PAIR_S07.rBrain}
+          featherEdge
+          opacity={rPairOp}
+          cortexLeft={{ opacity: 1 }}
+          cerebellumRight={{ opacity: 1 }}
+          tSec={gSec}
+        />
+      ) : null}
+
+      {/* Main / Right picture: Left hand brain (amber RIGHT, teal LEFT) */}
+      <BrainWorld
+        idPrefix="s07-l"
+        cam={leftBrainCam}
+        featherEdge={pairT > 0.15}
+        cortexRight={{
+          opacity: cortexRightOp,
+          breathe: 1 + 0.055 * Math.sin(gSec * 2.1) + oppPulse,
+        }}
+        cerebellumLeft={{
+          opacity: cerebLeftOp,
+          breathe: 1 + 0.055 * Math.sin(gSec * 2.1 + 1.4) + samePulse,
+        }}
+        tSec={gSec}
+      />
+
+      {/* Right hand beside the left-side brain (pair) */}
+      <HandSprite
+        side="right"
+        cx={PAIR_S07.rHand.cx}
+        cy={PAIR_S07.rHand.cy}
+        scale={PAIR_S07.rHand.scale}
+        pose={rightPose}
+        opacity={rPairOp}
+        fadeBottom
+      />
+
+      {/* Left hand glides seamlessly from s06 position into pair */}
+      <HandSprite
+        side="left"
+        cx={leftHandCx}
+        cy={leftHandCy}
+        scale={leftHandScale}
+        pose={leftPose}
+        opacity={1}
+        fadeBottom
+      />
+
+      {/* Prediction choices fading out except "Both swap sides" */}
+      <ChoiceRow text={CHOICES[0]} x={CHOICE_X} y={CHOICE_YS[0]} width={CHOICE_W} opacity={othersOut} />
+      <ChoiceRow
+        text={CHOICES[1]}
+        x={CHOICE_X}
+        y={CHOICE_YS[1]}
+        width={CHOICE_W}
+        opacity={swapFadeOut}
+        highlighted={swapHighlight}
+      />
+      <ChoiceRow text={CHOICES[2]} x={CHOICE_X} y={CHOICE_YS[2]} width={CHOICE_W} opacity={othersOut} />
+
+      <LeaderLabel
+        text="Person's left"
+        x={Math.max(545, leftSideX)}
+        y={962}
+        textAlign="center"
+        opacity={sideLabelsOut}
+      />
+      <LeaderLabel
+        text="Person's right"
+        x={Math.min(1300, rightSideX)}
+        y={962}
+        textAlign="center"
+        opacity={sideLabelsOut}
+      />
+
+      <LeaderLabel
+        text="Cortex"
+        x={1472}
+        y={220}
+        textAlign="left"
+        anchor="left"
+        target={[cortexRScreen[0] + 42, cortexRScreen[1]]}
+        accentDotColor={PALETTE.cortexAmber}
+        swatchColor={PALETTE.cortexAmber}
+        opacity={cortexLblOp}
+      />
+      <LeaderLabel
+        text="Cerebellum"
+        x={665}
+        y={962}
+        textAlign="right"
+        anchor="right"
+        target={[cerebLScreen[0] - 28, cerebLScreen[1] + 22]}
+        accentDotColor={PALETTE.cerebellumTeal}
+        swatchColor={PALETTE.cerebellumTeal}
+        opacity={cerebLblOp}
+      />
+
+      {/* Pair labels: "Right hand" enters with right-hand brain; "Left hand" stays continuously from s05! */}
+      <LeaderLabel
+        text="Right hand"
+        x={PAIR_S07.rLabel.x}
+        y={PAIR_S07.rLabel.y}
+        textAlign="center"
+        opacity={rPairOp}
+      />
+      <LeaderLabel
+        text="Left hand"
+        x={leftLblX}
+        y={leftLblY}
+        textAlign="center"
+        opacity={1}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s08: Opens from the s07 pair! Both brains stay at top; 10 people below with mirrored double dot pairs
+const s08: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+  const gSec = globalFrame / fps;
+
+  const testedCue = at("tested");
+  const everyOneCue = at("Every one of the");
+
+  // Seamless glide from s07 side-by-side pair up into top row (both brains stay at top for entire scene!)
+  const topT = easeInOutCubic(progress(frame, 0, Math.round(1.25 * fps)));
+
+  const rBrainCam = lerpCam(PAIR_S07.rBrain, PAIR_S08.rBrain, topT);
+  const lBrainCam = lerpCam(PAIR_S07.lBrain, PAIR_S08.lBrain, topT);
+
+  const rHandCx = lerp(PAIR_S07.rHand.cx, PAIR_S08.rHand.cx, topT);
+  const rHandCy = lerp(PAIR_S07.rHand.cy, PAIR_S08.rHand.cy, topT);
+  const rHandScale = lerp(PAIR_S07.rHand.scale, PAIR_S08.rHand.scale, topT);
+
+  const lHandCx = lerp(PAIR_S07.lHand.cx, PAIR_S08.lHand.cx, topT);
+  const lHandCy = lerp(PAIR_S07.lHand.cy, PAIR_S08.lHand.cy, topT);
+  const lHandScale = lerp(PAIR_S07.lHand.scale, PAIR_S08.lHand.scale, topT);
+
+  const rLblX = lerp(PAIR_S07.rLabel.x, PAIR_S08.rLabel.x, topT);
+  const rLblY = lerp(PAIR_S07.rLabel.y, PAIR_S08.rLabel.y, topT);
+  const lLblX = lerp(PAIR_S07.lLabel.x, PAIR_S08.lLabel.x, topT);
+  const lLblY = lerp(PAIR_S07.lLabel.y, PAIR_S08.lLabel.y, topT);
+
+  const rightPose = getHandPoseAtFrame(globalFrame + 8, 0, 1e9, 8, 8);
+  const leftPose = getHandPoseAtFrame(globalFrame, 0, 1e9, 8, 8);
+
+  const firstVolFrame = testedCue + 4;
+  const lastVolFrame = everyOneCue - 6;
+  const stepFrames = Math.max(10, (lastVolFrame - firstVolFrame) / 9);
+  const waveElapsed = (frame - everyOneCue) / fps;
+
+  // Compute volunteer states & assert counter matches drawn objects strictly
+  const volStates = VOL_FILES.map((file, i) => {
+    const enterF = Math.round(firstVolFrame + i * stepFrames);
+    const op = fadeIn(frame, enterF, 10);
+    const isCounted = op >= 0.55;
+    const liftPx = (1 - op) * 18;
+    const waveT = waveElapsed - i * 0.14;
+    const miniGlowPulse =
+      waveT >= 0 && waveT <= 0.65 ? Math.sin((waveT / 0.65) * Math.PI) : 0;
+    return { file, i, enterF, op, isCounted, liftPx, miniGlowPulse };
+  });
+
+  const drawnCount = volStates.filter((v) => v.isCounted).length;
+  const countedTagCount = volStates.reduce((acc, v) => acc + (v.isCounted ? 1 : 0), 0);
+  if (drawnCount !== countedTagCount) {
+    throw new Error(`Counter mismatch in s08: ${drawnCount} !== ${countedTagCount}`);
+  }
+
+  const standInLblOp = fadeIn(frame, firstVolFrame, 12);
+  const counterLblOp = fadeIn(frame, firstVolFrame, 12);
+  const sourceLblOp = fadeIn(frame, firstVolFrame + 8, 14);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.paperBg, overflow: "hidden" }}>
+      <PaperBackdrop />
+
+      {/* Left brain at top: Right hand (amber LEFT, teal RIGHT) */}
+      <BrainWorld
+        idPrefix="s08-r"
+        cam={rBrainCam}
+        featherEdge
+        cortexLeft={{ opacity: 1 }}
+        cerebellumRight={{ opacity: 1 }}
+        tSec={gSec}
+      />
+
+      {/* Right brain at top: Left hand (amber RIGHT, teal LEFT) */}
+      <BrainWorld
+        idPrefix="s08-l"
+        cam={lBrainCam}
+        featherEdge
+        cortexRight={{ opacity: 1 }}
+        cerebellumLeft={{ opacity: 1 }}
+        tSec={gSec}
+      />
+
+      <HandSprite
+        side="right"
+        cx={rHandCx}
+        cy={rHandCy}
+        scale={rHandScale}
+        pose={rightPose}
+        opacity={1}
+        fadeBottom
+      />
+      <HandSprite
+        side="left"
+        cx={lHandCx}
+        cy={lHandCy}
+        scale={lHandScale}
+        pose={leftPose}
+        opacity={1}
+        fadeBottom
+      />
+
+      <LeaderLabel
+        text="Right hand"
+        x={rLblX}
+        y={rLblY}
+        textAlign="center"
+        opacity={1}
+      />
+      <LeaderLabel
+        text="Left hand"
+        x={lLblX}
+        y={lLblY}
+        textAlign="center"
+        opacity={1}
+      />
+
+      {/* Subtle floor baseline grounding the ten stand-ins */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 190,
+          right: 190,
+          top: VOL_FEET_Y + 2,
+          height: 2,
+          backgroundColor: "rgba(28, 36, 48, 0.14)",
+          opacity: standInLblOp,
+        }}
+      />
+
+      {/* 10 distinct stand-ins with mirrored double pairs of dots above each head */}
+      {volStates.map((v) => (
+        <VolunteerFigure
+          key={v.file}
+          file={v.file}
+          cx={VOL_X0 + v.i * VOL_SPACING}
+          feetY={VOL_FEET_Y}
+          height={VOL_HEIGHT}
+          opacity={v.op}
+          liftPx={v.liftPx}
+          showMiniGlows={v.op}
+          miniGlowPulse={v.miniGlowPulse}
+          countedName={v.isCounted ? "vols" : undefined}
+        />
+      ))}
+
+      {/* Clear open band between top brains and bottom volunteer dot pairs */}
+      <LeaderLabel
+        text="Drawn stand-ins"
+        x={96}
+        y={490}
+        textAlign="left"
+        opacity={standInLblOp}
+      />
+
+      <div
+        style={{
+          position: "absolute",
+          right: 96,
+          top: 490,
+          fontFamily: UI_FONT,
+          fontSize: 46,
+          fontWeight: 600,
+          lineHeight: 1.12,
+          color: PALETTE.ink,
+          whiteSpace: "nowrap",
+          opacity: counterLblOp,
+          textShadow: "0 0 12px rgba(238, 242, 246, 0.96)",
+        }}
+      >
+        <span data-counter="vols">{drawnCount}</span>
+        <span> of </span>
+        <span data-fixed-number="study size, Moritz 2000">10</span>
+        <span> volunteers</span>
+      </div>
+
+      <LeaderLabel
+        text="Moritz and colleagues, 2000"
+        x={960}
+        y={958}
+        fontSize={46}
+        color={PALETTE.inkSoft}
+        textAlign="center"
+        opacity={sourceLblOp}
+        fixedNumberReason="publication year, Moritz 2000"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s09: Delayed blood oxygen + tap line + "?" markers + honest limits
+const s09: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+  const gSec = globalFrame / fps;
+
+  const tapStartCue = at("Those changes"); // ~4.70 s: first tap + thin line under hand starts!
+  const notThoughtsCue = at("cannot read thoughts"); // ~10.84 s
+  const stopCue = at("It cannot tell"); // ~14.68 s: tapping stops
+  const neededCue = at("needed"); // ~16.38 s: "?" on amber/oxygen cortex spot
+  const connectedCue = at("two areas"); // ~18.06 s: faint dashed line + "?" between the two spots
+  const peopleCue = at("people"); // ~21.08 s
+
+  // Seamless return from s08 top pair to one big central right-hand brain
+  const mergeT = easeInOutCubic(progress(frame, 0, Math.round(1.15 * fps)));
+  const oldRowOut = fadeOut(frame, 0, 22);
+  const oldBrainOut = fadeOut(frame, 0, 24);
+  const liftForRowT = easeInOutCubic(progress(frame, peopleCue - 20, Math.round(1.2 * fps)));
+
+  const camWait = lerpCam(
+    CAM_FULL,
+    { cx: 960, cy: 525, scale: 1.045, sx: 960, sy: 540 },
+    Math.sin(clamp(frame / Math.max(1, stopCue)) * Math.PI) * 0.55
+  );
+  const cam = lerpCam(
+    lerpCam(PAIR_S08.rBrain, camWait, mergeT),
+    CAM_S09_END,
+    liftForRowT
+  );
+
+  // Right hand enters open & still, taps cleanly starting at tapStartCue (single-frame swaps), stops at stopCue
+  const rightHandIn = easeOutCubic(progress(frame, Math.round(0.8 * fps), Math.round(0.9 * fps)));
+  const tapEndFrame = stopCue;
+  const handPose = getHandPoseAtFrame(frame, tapStartCue, tapEndFrame, 8, 8);
+
+  // Thin timeline line under the hand starting at the EXACT first tap frame
+  const tapLineProg = clamp((frame - tapStartCue) / Math.max(1, tapEndFrame - tapStartCue));
+  const tapLineOp =
+    fadeIn(frame, tapStartCue, 6) * fadeOut(frame, peopleCue - 12, 16);
+  const lineW = 280;
+  const lineX = RIGHT_HAND_POS.cx - lineW / 2;
+  const lineY = 1016;
+
+  // DELAYED blood-oxygen glow: ZERO beside each spot for ~2.5 s after tapping begins, then grows SLOWLY!
+  const delayStart = tapStartCue + Math.round(2.5 * fps); // ~7.2 s
+  const riseDur = Math.round(4.0 * fps); // slow grow 7.2 s -> 11.2 s
+  const oxyRise = easeInOutCubic(progress(frame, delayStart, riseDur));
+  // Keep spots gently visible during "?" beats (needed / directly connected), then slowly subside
+  const oxyFall = easeInOutCubic(progress(frame, connectedCue + Math.round(1.9 * fps), Math.round(2.2 * fps)));
+  const oxyOp = clamp(oxyRise * (1 - oxyFall));
+
+  // Wait: old spots from s08 fade out cleanly in first 0.7 s so spots are completely clear when tapping begins
+  const oldSpotsOut = fadeOut(frame, 0, 20);
+  const extrasOp = clamp(oxyOp * 0.85);
+
+  // "?" on the amber/oxygen cortex spot during "whether an area is needed"
+  const qNeededOp =
+    fadeIn(frame, neededCue - 10, 10) * fadeOut(frame, connectedCue - 12, 12);
+
+  // Faint dashed line between the two spots with a "?" (NO beads!) on "directly connected", then both fade
+  const dashConnOp =
+    fadeIn(frame, connectedCue, 12) * fadeOut(frame, peopleCue - 18, 16);
+
+  const cortexLScreen = worldToScreen(BRAIN_GEO.cortexLeft[0], BRAIN_GEO.cortexLeft[1], cam);
+  const cerebRScreen = worldToScreen(
+    BRAIN_GEO.cerebellumRight[0],
+    BRAIN_GEO.cerebellumRight[1],
+    cam
+  );
+  const midDashX = (cortexLScreen[0] + cerebRScreen[0]) / 2;
+  const midDashY = (cortexLScreen[1] + cerebRScreen[1]) / 2;
+
+  const limitLblOp =
+    fadeIn(frame, notThoughtsCue, 12) * fadeOut(frame, peopleCue - 30, 12);
+  const quietRowOp = fadeIn(frame, peopleCue - 6, 18);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.paperBg, overflow: "hidden" }}>
+      <PaperBackdrop />
+
+      {/* Outgoing left-hand brain from s08 top fades cleanly */}
+      {oldBrainOut > 0.005 ? (
+        <BrainWorld
+          idPrefix="s09-old-l"
+          cam={PAIR_S08.lBrain}
+          featherEdge
+          opacity={oldBrainOut}
+          cortexRight={{ opacity: oldSpotsOut }}
+          cerebellumLeft={{ opacity: oldSpotsOut }}
+          tSec={gSec}
+        />
+      ) : null}
+
+      {/* Main brain (delayed blood-oxygen glow in dusty rose-red) */}
+      <BrainWorld
+        idPrefix="s09-main"
+        cam={cam}
+        featherEdge={mergeT < 0.75 || liftForRowT > 0.2}
+        extrasOpacity={extrasOp}
+        cortexLeft={{ opacity: clamp(oldSpotsOut * (1 - mergeT) + oxyOp), rgb: mixRgb(OXYGEN_RGB, OXYGEN_RGB, 0) }}
+        cerebellumRight={{ opacity: clamp(oldSpotsOut * (1 - mergeT) + oxyOp), rgb: mixRgb(OXYGEN_RGB, OXYGEN_RGB, 0) }}
+        tSec={gSec}
+      />
+
+      {/* Outgoing volunteer row from s08 */}
+      {oldRowOut > 0.01
+        ? VOL_FILES.map((file, i) => (
+            <VolunteerFigure
+              key={`out-${file}`}
+              file={file}
+              cx={VOL_X0 + i * VOL_SPACING}
+              feetY={VOL_FEET_Y}
+              height={VOL_HEIGHT}
+              opacity={oldRowOut}
+              showMiniGlows={oldRowOut}
+            />
+          ))
+        : null}
+
+      {/* Outgoing small hands from s08 top */}
+      {oldBrainOut > 0.005 ? (
+        <>
+          <HandSprite
+            side="right"
+            cx={PAIR_S08.rHand.cx}
+            cy={PAIR_S08.rHand.cy}
+            scale={PAIR_S08.rHand.scale}
+            pose="open"
+            opacity={oldBrainOut}
+            fadeBottom
+          />
+          <HandSprite
+            side="left"
+            cx={PAIR_S08.lHand.cx}
+            cy={PAIR_S08.lHand.cy}
+            scale={PAIR_S08.lHand.scale}
+            pose="open"
+            opacity={oldBrainOut}
+            fadeBottom
+          />
+        </>
+      ) : null}
+
+      {/* Right hand rests open, taps starting at tapStartCue, stops at stopCue */}
+      <HandSprite
+        side="right"
+        cx={RIGHT_HAND_POS.cx}
+        cy={RIGHT_HAND_POS.cy + (1 - rightHandIn) * 180}
+        scale={RIGHT_HAND_POS.scale}
+        pose={handPose}
+        opacity={rightHandIn}
+      />
+
+      {/* Thin line under the hand that starts right at the first tap */}
+      {false && tapLineOp > 0.005 ? (
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: clamp(tapLineOp) }}
+        >
+          {/* Quiet start tick */}
+          <line
+            x1={lineX}
+            y1={lineY - 9}
+            x2={lineX}
+            y2={lineY + 9}
+            stroke="rgba(28, 36, 48, 0.55)"
+            strokeWidth={3}
+            strokeLinecap="round"
+          />
+          {/* Thin baseline track */}
+          <line
+            x1={lineX}
+            y1={lineY}
+            x2={lineX + lineW}
+            y2={lineY}
+            stroke="rgba(28, 36, 48, 0.16)"
+            strokeWidth={3}
+            strokeLinecap="round"
+          />
+          {/* Growing tapping-duration stroke */}
+          <line
+            x1={lineX}
+            y1={lineY}
+            x2={lineX + lineW * tapLineProg}
+            y2={lineY}
+            stroke="rgba(28, 36, 48, 0.72)"
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+        </svg>
+      ) : null}
+
+      {/* Faint dashed line between the two spots (NO beads!) on "directly connected" */}
+      {dashConnOp > 0.005 ? (
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: clamp(dashConnOp) }}
+        >
+          <line
+            x1={cortexLScreen[0] + 22}
+            y1={cortexLScreen[1] + 34}
+            x2={cerebRScreen[0] - 20}
+            y2={cerebRScreen[1] - 32}
+            stroke="rgba(28, 36, 48, 0.52)"
+            strokeWidth={3.5}
+            strokeDasharray="10 12"
+            strokeLinecap="round"
+          />
+        </svg>
+      ) : null}
+
+      {/* "?" on the amber/oxygen cortex spot for "needed" */}
+      <QuestionMark x={cortexLScreen[0]} y={cortexLScreen[1]} opacity={qNeededOp} size={70} />
+
+      {/* "?" at midpoint of the faint dashed line for "directly connected" */}
+      <QuestionMark x={midDashX} y={midDashY} opacity={dashConnOp} size={64} />
+
+      {/* Single honest limit label on clear paper left of brain */}
+      <LeaderLabel
+        text={"Blood oxygen,\nnot thoughts"}
+        x={96}
+        y={442}
+        maxWidth={380}
+        textAlign="left"
+        opacity={limitLblOp}
+      />
+
+      {/* Quiet row of 10 small stand-ins returning on "ten people" */}
+      {quietRowOp > 0.01
+        ? VOL_FILES.map((file, i) => (
+            <VolunteerFigure
+              key={`q-${file}`}
+              file={file}
+              cx={960 - 4.5 * 82 + i * 82}
+              feetY={1024}
+              height={140}
+              opacity={quietRowOp * 0.9}
+            />
+          ))
+        : null}
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s10: Closing picture (NO words on screen)
+const s10: React.FC = () => {
+  const { frame, globalFrame, fps, durationSec } = useScene();
+  const gSec = globalFrame / fps;
+
+  const rowOut = fadeOut(frame, 0, 22);
+  const camReturnT = easeInOutCubic(progress(frame, 0, 26));
+  const alive = Math.sin(clamp(frame / Math.max(1, durationSec * fps)) * Math.PI);
+  const camFullBreath: CamState = { cx: 960, cy: 535, scale: 1.0 + 0.035 * alive, sx: 960, sy: 540 };
+  const cam = lerpCam(CAM_S09_END, camFullBreath, camReturnT);
+  const spotsIn = easeInOutCubic(progress(frame, 4, 26));
+  const handPose = getHandPoseAtFrame(globalFrame, 0, 1e9, 8, 8);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.paperBg, overflow: "hidden" }}>
+      <PaperBackdrop />
+      <BrainWorld
+        cam={cam}
+        featherEdge={camReturnT < 0.8}
+        extrasOpacity={clamp(0.45 + 0.55 * spotsIn)}
+        cortexLeft={{ opacity: spotsIn, rgb: mixRgb(AMBER_RGB, AMBER_RGB, 0) }}
+        cerebellumRight={{ opacity: spotsIn, rgb: mixRgb(TEAL_RGB, TEAL_RGB, 0) }}
+        tSec={gSec}
+      />
+
+      {rowOut > 0.01
+        ? VOL_FILES.map((file, i) => (
+            <VolunteerFigure
+              key={`s10-out-${file}`}
+              file={file}
+              cx={960 - 4.5 * 82 + i * 82}
+              feetY={1024}
+              height={140}
+              opacity={rowOut * 0.9}
+            />
+          ))
+        : null}
+
+      <HandSprite
+        side="right"
+        cx={RIGHT_HAND_POS.cx}
+        cy={RIGHT_HAND_POS.cy}
+        scale={RIGHT_HAND_POS.scale}
+        pose={handPose}
+        opacity={1}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ STEMhop Closing Cards
+
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};

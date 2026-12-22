@@ -45,7 +45,7 @@ def cherry_bud(scale=1.0, open_amount=0.0):
 
 
 def year_dial(center=ORIGIN, radius=2.55, phase=None, warmth_shift=0.0,
-              cold_fraction=1.0, bloom_shift=0.0, bud_open=0.0, opacity=1.0):
+              cold_fraction=1.0, bloom_shift=0.0, bud_open=0.0, opacity=1.0, opens=None):
     """One consistent schematic year dial; cue sectors are angular data, not sketched curves."""
     center = np.array(center, dtype=float)
     phase = phase or ValueTracker(0.08)
@@ -73,7 +73,11 @@ def year_dial(center=ORIGIN, radius=2.55, phase=None, warmth_shift=0.0,
     bloom_angle = -0.03 * PI + warmth_shift + bloom_shift
     bloom = Dot(center + (radius - 0.12) * np.array([np.cos(bloom_angle), np.sin(bloom_angle), 0]),
                 radius=0.14, color=GREEN)
-    bud = cherry_bud(0.72, bud_open).move_to(center)
+    if opens is None:
+        bud = cherry_bud(0.72, bud_open).move_to(center)
+    else:
+        mark = 0.25 - bloom_angle / TAU
+        bud = always_redraw(lambda: cherry_bud(0.72, opens * float(np.clip((phase.get_value() - mark) / 0.022, 0, 1))).move_to(center))
     needle = always_redraw(lambda: Arrow(
         center, center + (radius - 0.98) * np.array([
             np.cos(PI / 2 - TAU * phase.get_value()),
@@ -259,11 +263,11 @@ class S03Changes(SpokenScene):
 
 class S04Warmth(SpokenScene):
     def construct(self):
-        shifts = [0.0, -0.20, -0.40]
+        shifts = [0.0, 0.20, 0.40]  # the hand turns clockwise, so earlier in the year is back, against the clock
         centers = [-4.2, 0.0, 4.2]
-        phases = [ValueTracker(0.05 + i * 0.1) for i in range(3)]
+        phases = [ValueTracker(0.05) for i in range(3)]  # the same date on every dial
         dials = VGroup(*[year_dial([x, 0.2, 0], 1.75, phases[i], warmth_shift=shifts[i],
-                                  bud_open=0.15 + 0.35 * i) for i, x in enumerate(centers)])
+                                  opens=1.0) for i, x in enumerate(centers)])
         add_clock_motion(self, phases, 0.014)
         tag = scope_tag("SCHEMATIC", size=26)
         self.at("Suppose winter")
@@ -283,17 +287,17 @@ class S04Warmth(SpokenScene):
 class S05Cold(SpokenScene):
     def construct(self):
         panels = TwoPanel("ENOUGH COLD", "TOO LITTLE COLD", colors=(BLUE, BLUE), top=3.0)
-        p1, p2 = ValueTracker(0.05), ValueTracker(0.22)
-        left = year_dial([-3.2, 0.0, 0], 2.0, p1, cold_fraction=1.0, bud_open=1.0)
-        right = year_dial([3.2, 0.0, 0], 2.0, p2, cold_fraction=0.42,
-                          bloom_shift=0.45, bud_open=0.25)
+        p1, p2 = ValueTracker(0.09), ValueTracker(0.09)
+        left = year_dial([-3.2, 0.3, 0], 1.75, p1, cold_fraction=1.0, opens=1.0)
+        right = year_dial([3.2, 0.3, 0], 1.75, p2, cold_fraction=0.42,
+                          bloom_shift=-0.45, opens=0.6)
         add_clock_motion(self, [p1, p2], 0.015)
         self.at("But warmth")
         self.play(FadeIn(panels), FadeIn(left), FadeIn(right), run_time=1.0)
         self.at("Many buds need")
         self.play(Indicate(left.cold, color=BLUE), Indicate(right.cold, color=BLUE), run_time=1.2)
         self.at("If winter becomes")
-        late_blooms = VGroup(*[cherry_bud(0.42, a).move_to([2.4 + i * 0.75, -1.65 + 0.18 * (i % 2), 0])
+        late_blooms = VGroup(*[cherry_bud(0.42, a).move_to([2.2 + i * 1.0, -1.98, 0])
                                for i, a in enumerate((0.2, 0.7, 1.0))])
         self.play(LaggedStart(*[FadeIn(b) for b in late_blooms], lag_ratio=0.35), run_time=1.8)
         self.at("Warming does not")

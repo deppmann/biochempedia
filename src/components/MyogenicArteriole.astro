@@ -2,7 +2,7 @@
 /**
  * MyogenicArteriole — holding flow with the fourth power. An idealized rigid tube with
  * Poiseuille flow: Q / Q1 = (ΔP / 60) × (r / 100)^4 and R / R1 = (100 / r)^4, baseline
- * ΔP = 60 mmHg and r = 100 micrometres (the lesson's made-up but convenient numbers).
+ * ΔP = 60 mmHg and r = 100 micrometres (the made-up overshoot case in the lesson's Going deeper).
  * Two sliders (pressure difference, radius) and a toggle that overrides the radius with the
  * value that holds baseline flow, r = 100 × (60 / ΔP)^(1/4). A cross-section of the lumen is
  * drawn to scale against the baseline circle. Self-contained vanilla-TS Astro island. Original.
@@ -62,7 +62,7 @@ const { showBalance = false } = Astro.props;
   </dl>
   <p class="ma-why" data-why role="status"></p>
 
-  <p class="ma-assume">In this sketch: idealized rigid tube with Poiseuille flow. The tube has fixed length and viscosity, steady laminar flow of a Newtonian fluid, and downstream and outside pressures held fixed, so the pressure difference is the only driver; blood and arterioles both violate these assumptions, so the numbers are a sketch of the logic, not a prediction for a real vessel. The baselines (60 mmHg, 100 micrometers) are the lesson’s made-up but convenient numbers; the slider ranges are made up for the sketch; the toggle simply sets whatever radius keeps flow at baseline.</p>
+  <p class="ma-assume">In this sketch: idealized rigid tube with Poiseuille flow. The tube has fixed length and viscosity, steady laminar flow of a Newtonian fluid, and downstream and outside pressures held fixed, so the pressure difference is the only driver; blood and arterioles both violate these assumptions, so the numbers are a sketch of the logic, not a prediction for a real vessel. The baselines (60 mmHg, 100 micrometers) are the made-up numbers of the overshoot case in the lesson’s Going deeper; the lesson’s main worked example starts from 100 mmHg instead; the slider ranges are made up for the sketch; the toggle simply sets whatever radius keeps flow at baseline.</p>
   <p class="ma-foot">Rule to keep: flow scales with the fourth power of radius, so a small change in radius can cancel a large change in pressure. Holding flow while the difference rises from 60 to 120 mmHg takes only a 16 percent fall in radius. The muscle reaches a narrower radius by moving calcium and the phosphatase, not by measuring flow.</p>
 </figure>
 
@@ -129,6 +129,8 @@ const { showBalance = false } = Astro.props;
       const flat = Math.abs(chg) < 0.05;
 
       dpOut!.textContent = String(dp);
+      dpIn!.setAttribute('aria-valuetext', dp + ' mmHg');
+      rIn!.setAttribute('aria-valuetext', fmtR(r) + ' micrometers');
       rOut!.textContent = fmtR(r);
       rNote!.textContent = myo ? '(set by the toggle, shown rounded)' : '(baseline 100)';
 
@@ -195,8 +197,8 @@ const { showBalance = false } = Astro.props;
           if (Math.abs(r - holdR) < 0.05) msg += ' This radius is the one that holds flow at baseline.';
           else msg += ` ${fmtR(holdR)} micrometers would hold flow at baseline; this radius is ${r > holdR ? 'wider' : 'narrower'} than that, so flow is ${r > holdR ? 'above' : 'below'} baseline.`;
         }
-        if (dp === 80 && r === 105) msg += ' This is the lesson’s passive-vessel case, distended by 5 percent.';
-        if (dp === 80 && r === 90) msg += ' This is the lesson’s overshoot case.';
+        if (dp === 80 && r === 105) msg += ' This is the sketch’s own passive-vessel case, distended by 5 percent.';
+        if (dp === 80 && r === 90) msg += ' This is the overshoot case in the lesson’s Going deeper.';
       }
       why!.textContent = msg;
     }
@@ -231,6 +233,8 @@ const { showBalance = false } = Astro.props;
       const p = kk / (kk + kp);
       kkOut!.textContent = kk.toFixed(1);
       kpOut!.textContent = kp.toFixed(1);
+      kkIn!.setAttribute('aria-valuetext', kk.toFixed(1) + ' (illustrative units)');
+      kpIn!.setAttribute('aria-valuetext', kp.toFixed(1) + ' (illustrative units)');
       balEq!.textContent = `p = k_MLCK / (k_MLCK + k_MLCP) = ${kk.toFixed(1)} / (${kk.toFixed(1)} + ${kp.toFixed(1)}) = ${p.toFixed(2)}`;
       balFill!.style.width = `${(p * 100).toFixed(1)}%`;
       let msg = '';
@@ -239,7 +243,7 @@ const { showBalance = false } = Astro.props;
       else if (near(kk, 3) && near(kp, 1)) msg = 'This is the lesson’s worked example: three light chains in four carry a phosphate. ';
       else if ((near(kk, 1) && near(kp, 0.5)) || (near(kk, 2) && near(kp, 1))) msg = 'This is the lesson’s Predict: halving the drain does what doubling the tap does, p = 0.67 either way. ';
       else msg = `In this sketch, ${p.toFixed(2)} of the light chains carry a phosphate (${p > 0.505 ? 'above' : p < 0.495 ? 'below' : 'at'} the 0.50 of equal activities). `;
-      msg += 'Higher p means more force pulling the wall in, so a smaller radius; the Poiseuille panel below shows what that radius does to flow.';
+      msg += 'Higher p means more force pulling the wall in, so a smaller radius; this strip does not set the radius below. Move the radius slider in the lower panel to see what a radius does to flow.';
       balWhy!.textContent = msg;
     }
     root.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((b) => {

@@ -66,40 +66,58 @@ def leg():
     labels=VGroup(T('tendon',28,YELLOW).move_to([1.3,-.2,0]),Line([.55,-.2,0],[-.4,.2,0],color=YELLOW))
     return VGroup(thigh,shin,patella,hammer,seat,tendon,labels)
 
-def muscle(x,label):
-    outline=Ellipse(width=1.45,height=3.8,color=GREY,fill_opacity=.15).move_to([x,-.1,0])
-    fibres=VGroup(*[path([[x+d,1.5,0],[x+d*.8,0,0],[x+d,-1.7,0]],GREY,2) for d in [-.4,-.2,0,.2,.4]])
-    return VGroup(outline,fibres,T(label,28).move_to([x,-2.45,0]))
+def muscle(x,y,h,label,ly):
+    outline=Ellipse(width=1.3,height=h,color=GREY,fill_opacity=.15).move_to([x,y,0])
+    fibres=VGroup(*[path([[x+d,y+h*.4,0],[x+d*.8,y,0],[x+d,y-h*.42,0]],GREY,2) for d in [-.34,-.17,0,.17,.34]])
+    return VGroup(outline,fibres,T(label,26).move_to([x,ly,0]))
 
 def sign(s,p,color):
     return VGroup(Circle(radius=.35,color=color,stroke_opacity=.5,fill_opacity=.13).move_to(p),T(s,46,color).move_to(p))
 
 def circuit(inhib=False):
-    quad=muscle(-5,'quadriceps'); cord=VGroup(RoundedRectangle(width=5.1,height=5.3,corner_radius=.5,color=GREY,fill_opacity=.07).move_to([.8,-.1,0]),T('spinal cord',28,GREY).move_to([.8,-3.05,0]))
-    spindle=VGroup(Ellipse(width=.43,height=.9,color=BLUE,fill_opacity=.3).move_to([-5,1,0]),path([[-5.12,1.3,0],[-4.9,1.15,0],[-5.12,.95,0],[-4.9,.75,0]],BLUE,3))
-    # Distinct horizontal sensory and low motor routes; boutons touch soma.
-    sensory=VGroup(spindle,path([[-4.8,1.1,0],[-3,1.1,0],[-1.5,1.1,0],[-.35,1.1,0]],BLUE,5),Dot([-.35,1.1,0],radius=.11,color=BLUE),T('sensory neuron (Ia)',28,BLUE).move_to([-2.8,1.85,0]),T('muscle spindle',26,BLUE).move_to([-4.7,2.6,0]))
-    motor=VGroup(cell(.35).move_to([0,1.1,0]),path([[0,.75,0],[-.5,-1.15,0],[-3,-1.15,0],[-4.65,-1.15,0]],YELLOW,4),Dot([-4.65,-1.15,0],radius=.1,color=YELLOW),T('motor neuron',28,YELLOW).move_to([1.3,1.85,0]))
-    plus=sign('+',[-.85,.45,0],GREEN)
+    # ONE HALF of a slice of the cord, midline on the right. Everything stays on this side: the sensory axon comes in at
+    # the back (top), and both motor axons leave at the front (bottom) for two muscles of the same thigh.
+    quad=muscle(-5.3,1.2,2.3,'quadriceps',-.27)
+    half=VGroup(Rectangle(width=5.6,height=5.3,stroke_width=0,fill_color=GREY,fill_opacity=.07).move_to([2.5,-.1,0]),
+        VMobject(color=GREY,stroke_width=4).set_points_as_corners([[5.3,2.55,0],[-.3,2.55,0],[-.3,-2.75,0],[5.3,-2.75,0]]),
+        DashedLine([5.3,2.55,0],[5.3,-2.75,0],color=GREY,stroke_width=3))
+    cord=VGroup(half,T('spinal cord, one half',26,GREY).move_to([2.3,-3.12,0]),T('midline',22,GREY).move_to([5.95,-.1,0]),
+        T('back',22,GREY).move_to([5.8,2.3,0]),T('front',22,GREY).move_to([5.8,-2.5,0]))
+    spindle=VGroup(Ellipse(width=.4,height=.85,color=BLUE,fill_opacity=.3).move_to([-5.3,1.5,0]),path([[-5.42,1.78,0],[-5.2,1.63,0],[-5.42,1.45,0],[-5.2,1.25,0]],BLUE,3))
+    sensory=VGroup(spindle,path([[-5.1,1.6,0],[-3,1.6,0],[-.6,1.6,0],[.6,1.3,0],[1.3,.5,0],[1.52,-.1,0]],BLUE,5),Dot([1.53,-.13,0],radius=.11,color=BLUE),
+        T('sensory neuron (Ia)',26,BLUE).move_to([-2.35,2.1,0]),T('muscle spindle',26,BLUE).move_to([-5.2,2.72,0]),
+        # The cell body sits off to the side of its axon, in the dorsal root ganglion, just outside the cord.
+        Ellipse(width=.95,height=.8,color=GREY,stroke_width=2,fill_opacity=.12).move_to([-1.7,1.33,0]),
+        Line([-1.7,1.6,0],[-1.7,1.22,0],color=BLUE,stroke_width=4),Dot([-1.7,1.18,0],radius=.17,color=BLUE),
+        T('cell body in dorsal\nroot ganglion',22,GREY).move_to([-1.95,.55,0]))
+    motor=VGroup(cell(.35).move_to([1.7,-.45,0]),path([[1.45,-.7,0],[.4,-1.12,0],[-.6,-1.18,0],[-2.8,-.82,0],[-4.85,.45,0]],YELLOW,4),Dot([-4.88,.47,0],radius=.1,color=YELLOW),T('motor neuron',26,YELLOW).move_to([3.22,-.45,0]))
+    plus=sign('+',[.75,-.35,0],GREEN)
     labels=VGroup()
     g=VGroup(quad,cord,sensory,motor,plus,labels)
     if inhib:
-        inter=cell(.23,GREY).move_to([1.25,-.1,0]); motor2=cell(.35).move_to([2.5,-1.25,0]); ham=muscle(5.25,'hamstring')
-        route=VGroup(path([[-.7,1.1,0],[-.6,1.55,0],[.65,1.2,0],[1.02,-.1,0]],BLUE,4),Dot([1.02,-.1,0],radius=.1,color=BLUE),inter,path([[1.48,-.1,0],[2,-.4,0],[2.5,-.9,0]],GREY,4),Dot([2.5,-.9,0],radius=.11,color=GREY),motor2,path([[2.85,-1.25,0],[3.8,-1.25,0],[4.9,-1.25,0]],YELLOW,4),Dot([4.9,-1.25,0],radius=.1,color=YELLOW),ham,T('inhibitory interneuron',26,GREY).move_to([.2,-2.3,0]),Line([.8,-1.98,0],[1.23,-.38,0],color=GREY),sign('−',[2.9,-.35,0],RED))
+        inter=cell(.23,GREY).move_to([4.4,.35,0]); motor2=cell(.35).move_to([1.9,-1.9,0]); ham=muscle(-5.3,-1.95,1.9,'hamstring',-3.2)
+        route=VGroup(path([[.6,1.3,0],[1.6,1.55,0],[3.2,1.5,0],[4.15,1.15,0],[4.4,.6,0]],BLUE,4),Dot([4.4,.58,0],radius=.1,color=BLUE),inter,path([[4.4,.12,0],[4.35,-.8,0],[3.5,-1.55,0],[2.27,-1.8,0]],GREY,4),Dot([2.26,-1.8,0],radius=.11,color=GREY),motor2,path([[1.55,-1.95,0],[-.3,-2.1,0],[-2.8,-2.05,0],[-4.85,-1.95,0]],YELLOW,4),Dot([-4.85,-1.95,0],radius=.1,color=YELLOW),ham,T('inhibitory\ninterneuron',24,GREY).move_to([3.1,.42,0]),T('both muscles are in the same thigh',22,GREY).move_to([-3.6,-3.62,0]),sign('−',[2.75,-2.3,0],RED))
         g.add(route)
     return g
 
+REFLEX=np.array([-2.72,-2.75,0.])   # where the reflex circuit sits: in the spinal cord, not in the brain
 def brain():
-    # Schematic lateral silhouette with frontal bulge, cerebellum, and stem.
-    pts=[[-5.9,-.4,0],[-6,1.1,0],[-5.4,2.4,0],[-3.9,2.8,0],[-2,2.6,0],[-1,1.7,0],[-.9,.1,0],[-1.15,-.45,0],[-1.05,-1.15,0],[-1.55,-1.65,0],[-2.4,-1.55,0],[-2.65,-1.1,0],[-2.4,-2.4,0],[-3,-2.5,0],[-3.4,-1,0],[-4.5,-1.3,0],[-5.9,-.4,0]]
-    outline=path(pts,YELLOW,4).set_fill(YELLOW,.08)
+    # Side view, front to the left: cerebrum, cerebellum under its back end, and the brainstem running into the cord.
+    def closed(p): return path(p+[p[0]],YELLOW,4).set_fill(YELLOW,.08)
+    cerebrum=closed([[-5.95,-.1,0],[-6.05,1.0,0],[-5.4,2.3,0],[-3.9,2.8,0],[-2.1,2.6,0],[-1.0,1.7,0],[-.85,.55,0],[-1.25,-.08,0],[-2.3,-.25,0],[-3.2,-.75,0],[-4.2,-1.0,0],[-5.0,-.75,0],[-5.4,-.35,0]])
+    small=closed([[-2.25,-.38,0],[-1.6,-.3,0],[-1.05,-.62,0],[-1.05,-1.15,0],[-1.6,-1.5,0],[-2.2,-1.35,0],[-2.45,-.85,0]])
+    stem=path([[-3.2,-.8,0],[-3.25,-1.25,0],[-2.98,-1.65,0],[-2.92,-2.3,0],[-2.92,-3.1,0]],YELLOW,4)
+    stem2=path([[-2.42,-1.15,0],[-2.55,-1.6,0],[-2.52,-2.3,0],[-2.52,-3.1,0]],YELLOW,4)
+    outline=VGroup(cerebrum,small,stem,stem2)
     folds=VGroup(*[path([[-5.5+i*.7,.1,0],[-5.6+i*.7,1.1,0],[-5.1+i*.7,1.8,0]],GREY,2) for i in range(5)])
-    folds.add(path([[-2.7,-.4,0],[-1.9,-.6,0],[-1.15,-.45,0]],GREY,2))
-    for y in [-.85,-1.05,-1.25]:folds.add(path([[-2.4,y,0],[-1.8,y-.15,0],[-1.15,y,0]],GREY,2))
+    for y in [-.68,-.92,-1.16]:folds.add(path([[-2.3,y,0],[-1.75,y-.08,0],[-1.12,y+.02,0]],GREY,2))
+    # Most of the brain's neurons are in the cerebellum, so it is drawn the more crowded of the two.
     rng=np.random.default_rng(7); dots=VGroup()
-    for x,y in rng.uniform([-5.7,-.6],[-1.5,2.4],(320,2)):
-        if ((x+3.7)/2.3)**2+((y-.9)/1.6)**2<1:dots.add(Dot([x,y,0],radius=.022,color=YELLOW))
-    return VGroup(outline,folds,dots,Dot([-3.8,-.55,0],radius=.07,color=TEAL),T('human brain',28,YELLOW).move_to([-3.7,-3.12,0]))
+    for x,y in rng.uniform([-5.7,-.6],[-1.5,2.4],(230,2)):
+        if ((x+3.7)/2.3)**2+((y-.9)/1.6)**2<1 and (x<-3.3 or y>.05):dots.add(Dot([x,y,0],radius=.022,color=YELLOW))
+    for x,y in rng.uniform([-2.4,-1.45],[-1.05,-.35],(620,2)):
+        if ((x+1.72)/.62)**2+((y+.9)/.52)**2<1:dots.add(Dot([x,y,0],radius=.02,color=YELLOW))
+    return VGroup(outline,folds,dots,Dot(REFLEX,radius=.09,color=TEAL),T('human brain',28,YELLOW).move_to([-4.7,-1.75,0]))
 
 def counters(n):
     data=[('86 billion\nneurons',YELLOW),('≈ 100 trillion synapses\n10¹⁴',GREY),('≈ 20,000\nprotein-coding genes',BLUE)]
@@ -168,10 +186,26 @@ def branches(tight=False):
 def fish():
     body=path([[-3.7,.2,0],[-2.3,2.1,0],[.5,2.3,0],[3.9,1.4,0],[5.8,.4,0],[5.1,-.6,0],[3.7,-1.4,0],[.4,-1.6,0],[-2.5,-1,0],[-3.7,.2,0]],ORANGE,4).set_fill(ORANGE,.17)
     tail=Polygon([-3.7,.2,0],[-6,1.9,0],[-5.5,.1,0],[-6,-1.7,0],color=ORANGE,fill_opacity=.3)
-    fin=VGroup(Polygon([-.8,2.05,0],[.6,2.9,0],[2.5,2.03,0],color=ORANGE,fill_opacity=.2),path([[.7,.1,0],[-.5,-.6,0],[1.8,-.5,0]],ORANGE,3),Arc(radius=1.05,start_angle=-1.1,angle=2.2,color=ORANGE).move_to([3.5,.3,0]))
-    eye=VGroup(Circle(radius=.48,color=ORANGE,fill_color=BG,fill_opacity=1),Dot(radius=.17,color=TEXT)).move_to([4.5,.7,0])
-    br=chip('brain',GREY,26).move_to([.2,.7,0]); nerve=Line([4,.7,0],[1,.7,0],color=YELLOW,stroke_width=6)
-    return VGroup(body,tail,eye,br,nerve,fin)
+    # dorsal fin, pectoral fin just behind the gill cover, and the edge of the gill cover
+    fin=VGroup(Polygon([-.8,2.05,0],[.6,2.68,0],[2.0,2.12,0],color=ORANGE,fill_opacity=.2),path([[2.1,-.35,0],[.9,-1.0,0],[2.0,-.85,0]],ORANGE,3),path([[3.05,.75,0],[2.55,.2,0],[2.6,-.55,0],[3.2,-1.2,0]],ORANGE,3))
+    eye=VGroup(Circle(radius=.42,color=ORANGE,fill_color=BG,fill_opacity=1),Dot(radius=.16,color=TEXT)).move_to([4.6,.42,0])
+    # The brain is IN THE HEAD, above and just behind the eye: forebrain, optic tectum, cerebellum, medulla, then
+    # the spinal cord running back along the upper body. The optic nerve is short and ends on the tectum.
+    def lobe(x,y,w,h,rot=0): return Ellipse(width=w,height=h,color=GREY,stroke_width=3,fill_color='#3A4150',fill_opacity=1).rotate(rot).move_to([x,y,0])
+    cord=path([[2.25,1.2,0],[1.2,1.3,0],[-1,1.05,0],[-3.2,.3,0]],GREY,5)
+    br=VGroup(cord,lobe(2.25,1.2,.75,.3,.08),lobe(3.78,1.14,.56,.36,-.25),lobe(3.2,1.3,.86,.58,-.05),lobe(2.63,1.36,.44,.46))
+    tag=VGroup(T('brain',28,TEXT).move_to([4.3,2.25,0]),Line([3.95,2.02,0],[3.35,1.42,0],color=TEXT,stroke_width=2))
+    nerve=nerve_part(0,1)
+    return VGroup(body,tail,eye,VGroup(br,tag),nerve,fin)
+
+def nerve_part(a,b,color=YELLOW,width=6):
+    """The near eye's optic nerve, from the back of the eye (0) to the crossing under the brain (1), or a stretch of it."""
+    whole=path([[4.2,.5,0],[3.9,.56,0],[3.6,.68,0],[3.36,.88,0]],color,width)
+    return whole if (a,b)==(0,1) else VMobject(color=color,stroke_width=width).pointwise_become_partial(whole,a,b)
+
+def far_side():
+    """Past the crossing the nerve runs up to the tectum of the FAR side of the brain: hidden from here, so dashed."""
+    return DashedVMobject(path([[3.36,.88,0],[3.22,1.05,0],[3.16,1.42,0]],YELLOW,4),num_dashes=6)
 
 def test_question():
     return VGroup(heading('Which part of the map survives?',RED),chip('rough order?',TEXT,40,pad=.5).move_to([-3.3,0,0]),chip('fine precision?',TEXT,40,pad=.5).move_to([3.3,0,0]),T('cut optic nerve + tetrodotoxin in the eye',28,GREY).move_to([0,1.8,0]))
@@ -345,7 +379,7 @@ class S05(SpokenScene):
 
 class S06(SpokenScene):
     def construct(self):
-        c=circuit(True);self.add(c);self.at('Now scale up');self.play(c.animate.scale(.006).move_to([-3.8,-.55,0]),run_time=1.2)
+        c=circuit(True);self.add(c);self.at('Now scale up');self.play(c.animate.scale(.006).move_to(REFLEX),run_time=1.2)
         self.at('A human brain');b=brain();self.play(FadeOut(c),FadeIn(b[0],b[1],b[3],b[4]),run_time=.5)
         self.at('has about');self.play(FadeIn(b[2]),FadeIn(counters(1)),run_time=.6);self.finish()
 
@@ -554,21 +588,26 @@ class S30(SpokenScene):
 
 class S31(SpokenScene):
     def construct(self):
-        f=fish();self.add(f,heading('Goldfish · optic nerve regeneration',ORANGE));self.at('regrow a cut')
-        gap=VGroup(Line([4,.7,0],[3,.7,0],color=YELLOW,stroke_width=6),Line([2,.7,0],[1,.7,0],color=YELLOW,stroke_width=6));cut=VGroup(Line([2.2,.35,0],[2.8,1.05,0],color=RED,stroke_width=4),Line([2.2,1.05,0],[2.8,.35,0],color=RED,stroke_width=4),T('cut',28,RED).move_to([2.5,1.6,0]));self.remove(f[4]);self.add(gap,cut);self.wait(.45)
-        self.play(Create(Line([3,.7,0],[2,.7,0],color=YELLOW,stroke_width=6)),FadeOut(cut),run_time=.9);self.finish()
+        f=fish();d=far_side();self.add(f,d,heading('Goldfish · optic nerve regeneration',ORANGE),T('dashed: each optic nerve crosses under the brain to the far side',24,GREY).move_to([0,-2.6,0]));self.at('regrow a cut')
+        # Cut near the middle: the stump joined to the eye lives, the far stump (its cell bodies are in the eye) fades.
+        near=nerve_part(0,.36);far=nerve_part(.56,1);mid=nerve_part(0,1).point_from_proportion(.46)
+        cut=VGroup(Line(mid+[-.1,-.2,0],mid+[.1,.2,0],color=RED,stroke_width=5),T('cut',28,RED).move_to(mid+[-.4,-.6,0]),Line(mid+[-.27,-.4,0],mid+[-.12,-.24,0],color=RED,stroke_width=2))
+        self.remove(f[4]);self.add(near,far,cut);self.wait(.45)
+        self.play(far.animate.set_color(GREY).set_stroke(opacity=.35),d.animate.set_stroke(opacity=0),run_time=.4)
+        self.play(Create(nerve_part(.36,1)),FadeOut(cut),run_time=.7);self.play(Create(far_side()),run_time=.3);self.finish()
 
 class S32(SpokenScene):
     def construct(self):
-        f=fish().scale(.85).shift(UP*.55);self.add(f,heading('Block spikes during regrowth',RED));box=RoundedRectangle(width=8.9,height=1.3,corner_radius=.1,color=GREY).move_to([0,-2.25,0]);base=Line([-4,-2.45,0],[4,-2.45,0],color=GREEN,stroke_width=3)
+        f=fish();near,far,d=nerve_part(0,.45),nerve_part(.45,1),far_side();VGroup(f,near,far,d).scale(.85).shift(UP*.35)
+        self.add(f[0],f[1],f[2],f[3],f[5],near,T('dashed: the nerve crosses under the brain to the far side',22,GREY).move_to([-1.2,-1.27,0]),heading('Block spikes during regrowth',RED));box=RoundedRectangle(width=8.9,height=1.3,corner_radius=.1,color=GREY).move_to([0,-2.25,0]);base=Line([-4,-2.45,0],[4,-2.45,0],color=GREEN,stroke_width=3)
         # Schematic event trace: Gaussian spike kernels at five firing times.
         tx=np.linspace(-4,4,1000);voltage=-2.45+.55*sum(np.exp(-((tx-event)/.045)**2) for event in [-3,-1.5,0,1.5,3])
         spikes=VMobject(color=GREEN,stroke_width=3).set_points_as_corners([np.array([x,v,0]) for x,v in zip(tx,voltage)])
         self.add(box,base,spikes,T('optic nerve recording (schematic)',28,GREY).move_to([0,-3.25,0]));self.at('Block every spike')
-        eye=f[2].get_center();needle=VGroup(Line(eye+UP*.35,eye+UP*1.0+LEFT*.5,color=TEXT,stroke_width=3),Rectangle(width=.3,height=.65,color=RED,fill_opacity=.3).rotate(.6).move_to(eye+UP*1.3+LEFT*.65))
-        self.play(FadeIn(needle),FadeOut(spikes),FadeIn(VGroup(Circle(radius=.47,color=RED,stroke_width=4).move_to(eye),chip('no spikes',RED,26).move_to([3.8,-.2,0]),Line(eye+DOWN*.45,[3.8,.12,0],color=RED))),run_time=.5)
-        self.at('with tetrodotoxin');self.play(FadeIn(T('tetrodotoxin',28,RED).move_to([4.95,2.4,0])),run_time=.4)
-        self.at('while the axons');self.play(f[4].animate.set_stroke(width=9),rate_func=there_and_back,run_time=.8);self.finish()
+        eye=f[2].get_center();needle=VGroup(Line(eye+[.12,.12,0],eye+[.8,.8,0],color=TEXT,stroke_width=3),Rectangle(width=.3,height=.65,color=RED,fill_opacity=.3).rotate(-PI/4).move_to(eye+[1.03,1.03,0]))
+        self.play(FadeIn(needle),FadeOut(spikes),FadeIn(VGroup(Circle(radius=.42,color=RED,stroke_width=4).move_to(eye),chip('no spikes',RED,26).move_to([5.25,-.95,0]),Line(eye+DOWN*.42,[4.85,-.6,0],color=RED))),run_time=.5)
+        self.at('with tetrodotoxin');self.play(FadeIn(T('tetrodotoxin',28,RED).move_to([5.15,3.0,0])),run_time=.4)
+        self.at('while the axons');self.play(Create(far),run_time=.5);self.play(Create(d),run_time=.3);self.finish()
 
 class S33(SpokenScene):
     def construct(self):

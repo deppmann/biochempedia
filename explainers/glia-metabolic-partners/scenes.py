@@ -628,9 +628,12 @@ class S15Oligo(SpokenScene):
         # CNS panel: round body on the left, three axons to the right edge of the panel
         body1 = Circle(radius=1.0, stroke_color=TEAL, stroke_width=4, fill_color=TEAL, fill_opacity=0.25).move_to([-5.6, 0, 0])
         ys = (2.0, 0.0, -2.0)
-        axons = VGroup(*[Arrow([-3.6, y, 0], [-0.45, y, 0], buff=0, color=BLUE, stroke_width=14, tip_length=0.3) for y in ys])
+        axons = VGroup(*[Arrow([-4.1, y, 0], [-0.45, y, 0], buff=0, color=BLUE, stroke_width=14, tip_length=0.3) for y in ys])
         segs = VGroup(*[myelin_block(1.7, 1.15, 0.3, True).move_to([-2.4, y, 0]) for y in ys])
-        arms = VGroup(*[Line(body1.get_center() + 0.95 * np.array([0.8, 0.6 * np.sign(y), 0]) * (1 if y else 1.0), [-3.25, y, 0], color=TEAL, stroke_width=9) for y in ys])
+        q = lambda *v: [np.array([x, y, 0.0]) for x, y in v]
+        arms = VGroup(CubicBezier(*q((-4.86, 0.70), (-4.2, 1.15), (-2.9, 0.85), (-2.6, 1.42))),
+                      CubicBezier(*q((-4.63, 0.30), (-4.1, 0.55), (-3.0, 1.15), (-2.6, 0.58))),
+                      CubicBezier(*q((-4.86, -0.70), (-4.2, -1.15), (-2.9, -0.85), (-2.6, -1.42)))).set_stroke(TEAL, 9).set_fill(opacity=0)
         self.play(FadeIn(div), FadeIn(h1), FadeIn(body1), FadeIn(axons), run_time=0.5)
         self.at("segments on")
         self.play(LaggedStart(*[AnimationGroup(Create(a), GrowFromCenter(s)) for a, s in zip(arms, segs)], lag_ratio=0.25), run_time=0.8)
@@ -639,13 +642,20 @@ class S15Oligo(SpokenScene):
         self.play(Indicate(axons, color=BLUE, scale_factor=1.04), FadeIn(many), run_time=0.7)
         self.at("a myelinating schwann")
         h2 = T("PNS: one Schwann cell", 34, TEAL, weight=BOLD).move_to([3.4, 3.45, 0])
-        body2 = Ellipse(width=1.3, height=2.8, stroke_color=TEAL, stroke_width=4, fill_color=TEAL, fill_opacity=0.25).move_to([1.3, 0, 0])
-        ax2 = Arrow([3.3, 0, 0], [6.5, 0, 0], buff=0, color=BLUE, stroke_width=14, tip_length=0.3)
-        self.play(FadeIn(h2), FadeIn(body2), FadeIn(ax2), run_time=0.6)
+        # The whole cell is wrapped round one stretch of one axon: myelin inside, and outside it a thin rim of the cell
+        # that bulges over the nucleus. There is no arm.
+        ax2 = Arrow([0.6, 0, 0], [6.5, 0, 0], buff=0, color=BLUE, stroke_width=14, tip_length=0.3)
+        self.play(FadeIn(h2), FadeIn(ax2), run_time=0.6)
         self.at("makes just")
-        seg2 = myelin_block(1.7, 1.15, 0.3, True).move_to([4.5, 0, 0])
-        arm2 = Line([1.95, 0, 0], [3.65, 0, 0], color=TEAL, stroke_width=9)
-        self.play(Create(arm2), GrowFromCenter(seg2), run_time=0.7)
+        rim = Union(RoundedRectangle(corner_radius=0.45, width=3.3, height=2.05),
+                    Ellipse(width=1.7, height=1.35).move_to([0, 1.0, 0]))
+        rim.set_stroke(TEAL, 4).set_fill(TEAL, 0.25).move_to([3.4, 0, 0], aligned_edge=DOWN).shift([0, -1.025, 0])
+        rim_bg = rim.copy().set_fill(BG, 1).set_stroke(width=0)
+        nucleus = Ellipse(width=0.95, height=0.5, stroke_color=TEAL, stroke_width=3, fill_color=TEAL, fill_opacity=0.55).move_to([3.4, 1.17, 0])
+        seg2 = myelin_block(2.75, 1.5, 0.3, True).move_to([3.4, 0, 0])
+        turns = VGroup(*[Line([2.2, s * y, 0], [4.6, s * y, 0], color=TEAL, stroke_width=2.5) for y in (0.3, 0.45, 0.6) for s in (1, -1)])
+        core = Rectangle(width=3.4, height=0.17, stroke_width=0, fill_color=BLUE, fill_opacity=1).move_to([3.4, 0, 0])
+        self.play(FadeIn(rim_bg, scale=0.9), FadeIn(rim, scale=0.9), GrowFromCenter(seg2), FadeIn(turns), FadeIn(core), FadeIn(nucleus), run_time=0.7)
         one = T("one segment", 40, TEAL, weight=BOLD).move_to([3.4, -3.45, 0])
         self.play(FadeIn(one), run_time=0.4)
         self.finish()

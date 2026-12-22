@@ -38,7 +38,7 @@ const uid = Math.random().toString(36).slice(2, 8);
       <span class="fsc-marks">Marks:
         <button type="button" class="fsc-mark" data-osm="0">water, 0</button>
         <button type="button" class="fsc-mark" data-osm="154" data-mode="nacl">half-normal saline, 154</button>
-        <button type="button" class="fsc-mark" data-osm="300">isotonic, 300</button>
+        <button type="button" class="fsc-mark" data-osm="300">300, as in plasma</button>
         <button type="button" class="fsc-mark" data-osm="900">900 (model value)</button>
       </span>
     </div>
@@ -69,7 +69,7 @@ const uid = Math.random().toString(36).slice(2, 8);
   <p class="fsc-why" data-why role="status"></p>
 
   <p class="fsc-assume">In this sketch (all of this is made up for the sketch unless the lesson gives it): start at 300 mOsm per kg, the lesson’s rounded value (measured adult values are about 275 to 295), with plasma sodium 140 mmol per L; a 70-kg body, so total body water is the water fraction × 70 kg (60 percent gives the textbook 42 L; the 0.45 and 0.75 figures are the lesson’s textbook estimates for old age and infants); cells hold about two-thirds of body water; the ECF is about three-quarters ISF and one-quarter plasma (3:1), an added assumption that is also used to split any ECF change; urea is treated as equilibrating across all water (the lesson works no urea load); 154 mOsm per L is the half-normal saline of the lesson’s question and 900 mOsm per L is a model value; ideal behavior, 1 kg of water = 1 L; plasma sodium after a sodium chloride gain is found by sodium balance, (140 × ECF before + sodium added) / ECF after, with sodium added = osmoles added / 2 (sodium chloride gives two osmoles per mole); fluid lost is taken to carry sodium at 140 × its osmolarity / 300 mmol per L, like the ECF it leaves; with urea plasma sodium is a sketch estimate, 140 × effective osmolality / 300.</p>
-  <p class="fsc-closed">Closed model at equilibrium: no excretion, and cells gain or lose no solute (no cell solute adaptation).</p>
+  <p class="fsc-closed">Closed model at equilibrium: no excretion, and apart from urea, cells gain or lose no solute (no cell solute adaptation).</p>
 
   <p class="fsc-foot">Rule to keep: split any load into an isotonic part, which stays where its solute stays (outside cells for sodium salts), and a free-water part, which all body water shares in proportion to its volumes.</p>
 </figure>
@@ -134,7 +134,8 @@ const uid = Math.random().toString(36).slice(2, 8);
 
       // closed model: effective-osmole conservation (V < 0 is a loss)
       const osmAdded = osm * V;
-      const C = (300 * tbw + osmAdded) / (tbw + V);            // final osmolality, all solutes
+      // the body starts with no urea in this sketch, so there is none to lose: a urea loss counts as water
+      const C = (300 * tbw + (urea && V < 0 ? 0 : osmAdded)) / (tbw + V); // final osmolality, all solutes
       let icf1: number, ecf1: number, Ceff: number;
       if (urea && osm > 0) {
         icf1 = icf * (tbw + V) / tbw;                            // proportional to share of body water
@@ -239,12 +240,12 @@ const uid = Math.random().toString(36).slice(2, 8);
       const total = `Cells plus ECF now hold ${f2(icf1 + ecf1)} L.`;
       const split = `Split: ${fs(isoL)} L isotonic, ${fs(freeL)} L free water.`;
       let s: string;
-      const none = '(the solute choice matters only when solute is added)';
+      const none = '(the solute choice matters only when the fluid carries solute)';
       const tiny = Math.abs(dI) < 0.005;
       if (Math.abs(V) < 0.005) {
         s = `In this sketch, nothing is retained or lost, so every compartment stays at its starting volume, osmolality stays at 300 mOsm per kg and plasma sodium at 140 mmol per L ${none}.`;
       } else if (V < 0 && urea && osm > 0) {
-        s = `In this sketch, losing ${f2(-V)} L of fluid whose solute is treated as urea: urea is not an effective solute, so the loss is shared by all body water in proportion to its volumes, like pure water (ICF: ${dtxt(dI)}, ECF: ${dtxt(dE)}). Osmolality ends at ${f1(C)} and tonicity at ${f1(Ceff)} mOsm per kg, and the plasma sodium estimate is ${f1(na)} mmol per L. ${total}`;
+        s = `In this sketch, losing ${f2(-V)} L of fluid whose solute is treated as urea: urea is not an effective solute, so the loss is shared by all body water in proportion to its volumes, like pure water, and the sketch gives the body no urea to lose (ICF: ${dtxt(dI)}, ECF: ${dtxt(dE)}). Osmolality ends at ${f1(C)} and tonicity at ${f1(Ceff)} mOsm per kg, and the plasma sodium estimate is ${f1(na)} mmol per L. ${total}`;
       } else if (V < 0) {
         const bleed = osm === 300 ? ' Acute bleeding also removes red cells with their own water; the model treats the loss as ECF.' : '';
         s = `In this sketch, losing ${f2(-V)} L at ${osm} mOsm per L: the isotonic part (${fs(isoL)} L) comes only from the ECF; the free-water part (${fs(freeL)} L) is shared by all body water, cells taking ${Math.round(cellShare * 100)} percent. ICF: ${dtxt(dI)}, ECF: ${dtxt(dE)}. Final osmolality is ${f1(C)} mOsm per kg and the plasma sodium estimate ${naWord} ${f1(na)} mmol per L.${bleed} ${total}`;
@@ -255,7 +256,7 @@ const uid = Math.random().toString(36).slice(2, 8);
       } else if (osm === 300) {
         s = `In this sketch, a load at the body’s own 300 mOsm per kg adds osmoles in proportion to its water, so osmolality stays at 300.0 mOsm per kg, ICF does not change and all ${f2(V)} L stays outside cells (ECF: ${dtxt(dE)}, split 3:1 ISF to plasma by assumption). By sodium balance the plasma sodium estimate ${naWord} ${f1(na)} mmol per L, because the load adds ${f1(osm / 2)} mmol of sodium per liter. ${split} ${total}`;
       } else if (tiny) {
-        s = `In this sketch, this sodium chloride load is so close to 300 mOsm per kg that the change in ICF is under 0.005 L (ICF: no change, ECF: ${dtxt(dE)}); final osmolality is ${f1(C)} mOsm per kg and the plasma sodium estimate by sodium balance ${f1(na)} mmol per L. ${split} ${total}`;
+        s = `In this sketch, this sodium chloride load is so small, or so close to 300 mOsm per kg, that the change in ICF is under 0.005 L (ICF: no change, ECF: ${dtxt(dE)}); final osmolality is ${f1(C)} mOsm per kg and the plasma sodium estimate by sodium balance ${f1(na)} mmol per L. ${split} ${total}`;
       } else if (osm < 300) {
         s = `In this sketch, the sodium chloride load is less concentrated than the body’s 300 mOsm per kg, so final osmolality falls to ${f1(C)} mOsm per kg and water enters cells until osmolality is equal again: ICF: ${dtxt(dI)}, ECF: ${dtxt(dE)} (less than the ${f2(V)} L retained). By sodium balance the plasma sodium estimate ${naWord} ${f1(na)} mmol per L. ${split} ${total}`;
       } else {

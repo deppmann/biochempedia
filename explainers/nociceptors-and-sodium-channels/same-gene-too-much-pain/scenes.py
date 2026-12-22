@@ -9,11 +9,9 @@ import importlib.util
 from pathlib import Path
 import numpy as np
 from bp_style import *
-_spec=importlib.util.spec_from_file_location('reference',Path(__file__).resolve().parent.parent/'scenes.old.py')
-ref=importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(ref)
-ORANGE=ref.ORANGE
-arr=ref.arr
+ORANGE='#F29E4C'
+def arr(a,b,color=GREY):
+    return Arrow(a,b,buff=.15,color=color,stroke_width=5,tip_length=.22)
 
 
 def lines(ss,color=TEXT,size=28,buff=.16):
@@ -59,10 +57,12 @@ def person(color=GREY):
     return VGroup(head,torso,arms,legs,ends)
 
 
-def family(x,color):
+def family(x,color,affected=(True,False,True,False)):
+    # affected = father, mother, daughter, son. Burning pain is dominant: one affected parent is enough.
+    # Pain loss is recessive: both parents carry one changed copy and feel pain, so they stay unfilled.
     nodes=VGroup(Square(.65),Circle(.325),Circle(.325),Square(.65))
-    for n,p in zip(nodes,[[-.95,1.6,0],[.95,1.6,0],[-.95,-1.6,0],[.95,-1.6,0]]):
-        n.move_to(p).set_color(color).set_fill(color,.7)
+    for n,p,on in zip(nodes,[[-.95,1.6,0],[.95,1.6,0],[-.95,-1.6,0],[.95,-1.6,0]],affected):
+        n.move_to(p).set_color(color if on else TEXT).set_fill(color,.7 if on else 0)
     joins=VGroup(Line([-.62,1.6,0],[.62,1.6,0]),Line([0,1.6,0],[0,-.6,0]),Line([-.95,-.6,0],[.95,-.6,0]),*[Line([s*.95,-.6,0],[s*.95,-1.27,0]) for s in [-1,1]])
     joins.set_color(GREY)
     return VGroup(joins,nodes).move_to([x,-.15,0])
@@ -268,7 +268,7 @@ class S09Yang(SpokenScene):
         fam=family(-3.1,ORANGE).scale(1.18)
         lone=person(ORANGE).scale(1.03).move_to([3.3,-.3,0])
         self.add(fam,lone,heading('SCN9A missense variants'),T('family • schematic pedigree',28).move_to([-3.1,-2.98,0]),T('sporadic patient',30).move_to([3.3,-2.98,0]),T('Yang and colleagues, 2004',26,GREY).move_to([0,-3.5,0]))
-        self.at('in a family'); self.play(Indicate(fam,color=ORANGE),run_time=.5)
+        self.at('in a family'); self.play(Indicate(VGroup(fam[1][0],fam[1][2]),color=ORANGE),run_time=.5)
         self.at('and in a sporadic'); self.play(Indicate(lone,color=ORANGE),run_time=.5); self.finish()
 
 
@@ -384,10 +384,10 @@ class S19Onegene(SpokenScene):
         gene=chip('SCN9A',YELLOW,38).move_to([0,3,0]); self.add(gene)
         families=[]
         for x,color,label in [(-3.4,RED,'pain loss'),(3.4,ORANGE,'burning pain')]:
-            fam=family(x,color).scale(1.15); families.append(fam)
+            fam=family(x,color,(False,False,True,False) if color==RED else (True,False,True,False)).scale(1.15); families.append(fam)
             self.add(fam,VGroup(Line(gene.get_bottom(),[x,2.45,0],color=YELLOW,stroke_width=5),arr([x,2.45,0],[x,1.69,0],YELLOW)),T(label,36,color).move_to([x,-2.85,0]))
-        self.at('remove pain'); self.play(Indicate(families[0],color=RED,scale_factor=1.015),run_time=.4)
-        self.at('and cause it'); self.play(Indicate(families[1],color=ORANGE,scale_factor=1.015),run_time=.4); self.finish()
+        self.at('remove pain'); self.play(Indicate(families[0][1][2],color=RED,scale_factor=1.15),run_time=.4)
+        self.at('and cause it'); self.play(Indicate(VGroup(families[1][1][0],families[1][1][2]),color=ORANGE,scale_factor=1.08),run_time=.4); self.finish()
 
 
 class S20Cellline(SpokenScene):

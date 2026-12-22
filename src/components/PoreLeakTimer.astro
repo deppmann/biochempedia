@@ -66,7 +66,7 @@
       return d.trim();
     };
     const txt = (x: number, y: number, s: string, extra: Record<string, string | number> = {}) => {
-      const t = el('text', Object.assign({ x, y, 'font-size': 9, fill: INK }, extra));
+      const t = el('text', Object.assign({ x, y, 'font-size': 10, fill: INK }, extra));
       t.textContent = s;
       plot.appendChild(t);
     };
@@ -113,6 +113,7 @@
       plot.appendChild(el('line', { x1: px(t), y1: Y0, x2: px(t), y2: Y1, stroke: INK, 'stroke-width': 1.2 }));
       plot.appendChild(el('circle', { cx: px(t), cy: py(f), r: 4.5, fill: '#fff', stroke: INK, 'stroke-width': 2 }));
 
+      tIn.setAttribute('aria-valuetext', `${t} seconds`);
       rRatio.textContent = (t / tau).toFixed(3);
       rFrac.textContent = pct(f) + ' (' + f.toFixed(3) + ')';
       rHalf.textContent = tau + ' × 0.693 = ' + half.toFixed(tau > 100 ? 0 : 1) + ' s';
@@ -121,7 +122,9 @@
       let s = `At t = ${t} s the ${label} has ${pct(f)} of its excess nuclear signal left (t/τ = ${(t / tau).toFixed(3)}, exp(−${(t / tau).toFixed(3)}) = ${f.toFixed(3)}). The other reporter, ${REP[other].label}, would have ${pct(fo)}.`;
       if (t === 0) s = `At t = 0 all of the excess is still there (x/x(0) = 1) for either reporter. Drag the cursor to see how fast each one falls.`;
       else if (sel === 'big' && t >= 286) s += ` By then it has crossed in part, slowly. The lesson reads this as a soft barrier, not a sharp 40 kDa cutoff.`;
-      else if (sel === 'gfp' && f < 0.05) s += ` GFP has mostly equilibrated; the 67 kDa reporter has not.`;
+      else if (sel === 'gfp' && f < 0.05) s += fo > 0.5
+        ? ` GFP has mostly equilibrated; the 67 kDa reporter is not yet halfway.`
+        : ` GFP has all but equilibrated; the 67 kDa reporter is past halfway but still behind.`;
       why.textContent = s;
     }
     reps.forEach((r) => r.addEventListener('change', render));

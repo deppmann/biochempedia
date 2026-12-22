@@ -401,7 +401,7 @@ const COURSE_DEFINITIONS: Course[] = [
     units: [
       {
         name: 'Seeing and testing cells',
-        slugs: ['measured-eukaryotic-cell', 'microscopy-and-images', 'experiments-that-distinguish'],
+        slugs: ['cell-map', 'measured-eukaryotic-cell', 'microscopy-and-images', 'experiments-that-distinguish'],
       },
       {
         name: 'Membranes and compartments',
@@ -409,7 +409,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Traffic and movement',
-        slugs: ['vesicle-traffic', 'secretory-pathway', 'endocytosis', 'cytoskeleton-dynamics', 'molecular-motors', 'migration-and-cilia'],
+        slugs: ['vesicle-traffic', 'secretory-pathway', 'endocytosis', 'cell-communication', 'cytoskeleton-dynamics', 'molecular-motors', 'migration-and-cilia'],
       },
       {
         name: 'Division and cell loss',
@@ -450,7 +450,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Tools and genomes',
-        slugs: ['recombinant-dna-and-pcr', 'sequencing-and-genomes', 'crispr-and-functional-genomics'],
+        slugs: ['recombinant-dna-and-pcr', 'sequencing-and-genomes', 'crispr-and-functional-genomics', 'genetic-testing-and-ethics'],
       },
       {
         name: 'Populations and complex traits',
@@ -501,7 +501,7 @@ const COURSE_DEFINITIONS: Course[] = [
     mcat: true,
     tagline: 'The one-semester sequence: molecules, enzymes, membranes, metabolism.',
     blurb:
-      'Thirty-one lessons that follow a one-semester biochemistry course, from water and weak bonds to the integration of metabolism.',
+      'Thirty-two lessons that follow a one-semester biochemistry course, from water and weak bonds to the integration of metabolism.',
     /* Course units (approved 2026-08-13). */
     units: [
       { name: 'Foundations', slugs: ['vitalism', 'intro-biochemistry-cell-biology', 'water-weak-bonds'] },
@@ -511,7 +511,7 @@ const COURSE_DEFINITIONS: Course[] = [
       { name: 'Signaling & Digestion', slugs: ['signal-transduction', 'digestion'] },
       { name: 'Central Metabolism', slugs: ['metabolism-basic-concepts', 'glycolysis', 'gluconeogenesis', 'pentose-phosphate-pathway', 'glycogen-metabolism', 'pyruvate-dehydrogenase', 'citric-acid-cycle', 'oxidative-phosphorylation', 'proton-motive-force'] },
       { name: 'Photosynthesis', slugs: ['light-reactions', 'calvin-cycle'] },
-      { name: 'Fuels, Fat & Nitrogen', slugs: ['fatty-acid-degradation', 'fatty-acid-synthesis', 'lipid-synthesis', 'protein-turnover-amino-acid-catabolism'] },
+      { name: 'Fuels, Fat & Nitrogen', slugs: ['fatty-acid-degradation', 'fatty-acid-synthesis', 'lipid-synthesis', 'protein-turnover-amino-acid-catabolism', 'amino-acid-biosynthesis'] },
       { name: 'Supplements', slugs: ['nucleotide-metabolism', 'integration-of-metabolism'] },
     ],
   },
@@ -697,7 +697,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Experience refines the wiring',
-        slugs: ['spontaneous-activity', 'ocular-dominance', 'critical-period-control', 'microglia-complement-pruning', 'sensitive-periods-behavior'],
+        slugs: ['spontaneous-activity', 'ocular-dominance', 'critical-period-control', 'microglia-complement-pruning', 'sensitive-periods-behavior', 'behavioral-development'],
       },
       {
         name: 'Glia',

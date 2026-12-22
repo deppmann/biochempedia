@@ -189,8 +189,8 @@ def make_gold_pointer(x, y, point_up=True):
     )
 
 
-def moving_ribbon_ticks(x0, x1, y, color, tracker, n_ticks=14, stroke_w=7):
-    """A ribbon bar plus bold moving chevron ticks driven by a phase ValueTracker."""
+def moving_ribbon_ticks(x0, x1, y, color, tracker, n_ticks=14, stroke_w=7, way=1):
+    """A ribbon bar plus bold moving chevron ticks driven by a phase ValueTracker; way=-1 points and runs left."""
     bar = Line([x0, y, 0], [x1, y, 0], color=color, stroke_width=stroke_w)
     span = x1 - x0
 
@@ -199,13 +199,13 @@ def moving_ribbon_ticks(x0, x1, y, color, tracker, n_ticks=14, stroke_w=7):
         ph = tracker.get_value()
         step = span / n_ticks
         for k in range(n_ticks):
-            tx = x0 + ((k * step + ph) % span)
+            tx = x0 + ((k * step + way * ph) % span)
             vis = 0.95 if (x0 + 0.16 < tx < x1 - 0.16) else 0.0
             tk = VMobject(color=TEXT, stroke_width=3.5, stroke_opacity=vis)
             tk.set_points_as_corners([
-                [tx - 0.13, y - 0.10, 0],
-                [tx + 0.07, y, 0],
-                [tx - 0.13, y + 0.10, 0],
+                [tx - way * 0.13, y - 0.10, 0],
+                [tx + way * 0.07, y, 0],
+                [tx - way * 0.13, y + 0.10, 0],
             ])
             g.add(tk)
         return g
@@ -1182,7 +1182,7 @@ class S08Reveal(SpokenScene):
 
         # Beat 3 (8.28): "During replication" — gold ribbon 'template' along lower row
         self.at("During replication")
-        tmpl_bar, tmpl_ticks = moving_ribbon_ticks(x_l, x_r, Y_RAIL_DN - 0.14, GOLD, rib_phase, n_ticks=14)
+        tmpl_bar, tmpl_ticks = moving_ribbon_ticks(x_l, x_r, Y_RAIL_DN - 0.14, GOLD, rib_phase, n_ticks=14, way=-1)   # the two strands run opposite ways
         tmpl_lbl = T("template", size=30, color=GOLD, weight=BOLD).move_to([-4.2, -2.48, 0])
         patch = [4, 5, 6, 7]
         self.add(tmpl_ticks)
@@ -1206,7 +1206,12 @@ class S08Reveal(SpokenScene):
             *[dup.upper[i].animate.set_stroke(TEAL, width=4.5).set_fill(TEAL, opacity=0.30) for i in patch],
             run_time=1.0,
         )
-        self.play(peel_grp.animate.shift(UP * 1.15 + RIGHT * 0.25), run_time=1.4)
+        # the new strand's backbone goes with its bases: a real gap, until the patch is filled
+        x0, x1 = col_x(patch[0]) - BW / 2 - 0.06, col_x(patch[-1]) + BW / 2 + 0.06
+        gap = Rectangle(width=x1 - x0, height=0.42, stroke_width=0, fill_color=BG, fill_opacity=1).move_to(
+            [(x0 + x1) / 2, Y_RAIL_UP + 0.07, 0]).set_z_index(5)
+        peel_grp.set_z_index(6)
+        self.play(FadeIn(gap, run_time=0.4), peel_grp.animate.shift(UP * 1.15 + RIGHT * 0.25), run_time=1.4)
         self.play(FadeOut(peel_grp, shift=UP * 0.3), run_time=0.7)
 
         # Beat 5 (18.44): "The template then guides" — green blocks copy upward from gold template
@@ -1232,6 +1237,7 @@ class S08Reveal(SpokenScene):
             ),
             run_time=1.9,
         )
+        self.play(FadeOut(gap), run_time=0.3)
 
         # Beat 6 (22.80): "trustworthy information includes" — turn corrected patch blue sequentially & verify pairing
         self.at("trustworthy information includes")

@@ -1058,13 +1058,16 @@ class S12Rule(SpokenScene):
         self.play(Create(arr_r), FadeIn(s_blue), run_time=1.0)
 
         self.at("The inherited sequence")
-        self.play(FadeOut(b_bot, shift=UP * 0.20), run_time=0.4)
+        # each old strand is a template: the good strand gives back the original sequence, only the damaged one can give a changed one
+        d_same = dna_strip(MINI_PAIRS, block_w=0.50, block_h=0.40, gap_x=0.07, gap_y=0.07, size=24).move_to([4.35, -0.35, 0])
         d_y1 = dna_strip(CHANGED_MINI, block_w=0.50, block_h=0.40, gap_x=0.07, gap_y=0.07,
                          top_colors=[BLUE, BLUE, YELLOW, BLUE, BLUE],
-                         bot_colors=[BLUE, BLUE, YELLOW, BLUE, BLUE], size=24).move_to([4.35, -0.25, 0])
-        d_y2 = d_y1.copy().move_to([4.35, -2.05, 0])
-        arr_y1 = Arrow([1.65, -0.95, 0], d_y1.get_left() + LEFT * 0.12, color=YELLOW, stroke_width=4.5, buff=0.0)
-        arr_y2 = Arrow([1.65, -1.05, 0], d_y2.get_left() + LEFT * 0.12, color=YELLOW, stroke_width=4.5, buff=0.0)
+                         bot_colors=[BLUE, BLUE, YELLOW, BLUE, BLUE], size=24).move_to([4.35, -2.05, 0])
+        l_same = T("original sequence", size=24, color=BLUE).next_to(d_same, DOWN, buff=0.12)
+        l_new = T("changed sequence, after copy 2", size=24, color=YELLOW).next_to(d_y1, DOWN, buff=0.12)
+        d_y2 = VGroup(d_same, l_same, l_new)
+        arr_y1 = Arrow([1.65, -0.95, 0], d_same.get_left() + LEFT * 0.12, color=BLUE, stroke_width=4.5, buff=0.0)
+        arr_y2 = Arrow([1.65, -1.05, 0], d_y1.get_left() + LEFT * 0.12, color=YELLOW, stroke_width=4.5, buff=0.0)
         self.play(Create(arr_y1), Create(arr_y2), FadeIn(d_y1), FadeIn(d_y2), run_time=2.2)
 
         self.at("A red mark alone")
@@ -1077,7 +1080,7 @@ class S12Rule(SpokenScene):
         self.play(
             FadeOut(world), FadeOut(strip), FadeOut(s_rep_in), FadeOut(s_copy_in),
             FadeOut(arr_r), FadeOut(arr_y1), FadeOut(arr_y2),
-            FadeOut(s_blue), FadeOut(d_y2),
+            FadeOut(s_blue), FadeOut(d_y2), FadeOut(b_bot),
             run_time=0.6,
         )
         self.play(ReplacementTransform(d_y1.cols, hero.cols), run_time=1.4)
