@@ -96,14 +96,14 @@ def XS(L, phi, thick=14, sep=0.0, seal=0.0, cx=0.0, cy=0.0, half=6.2, nz=1.0, sk
             pts_ = [[half, 0], [xe + 0.3 * (half - xe), 0], [xe, (yh + H) * (1 - seal)]]
         else:
             ramp = min(1.0, (phi - 0.1) / 0.5)
-            off = (thick / 200.0 + skin_w / 200.0 - 0.01) * ramp
+            off = (thick / 200.0 + skin_w / 200.0 - 0.035) * ramp
             R_ = [np.array([X[i] + off * np.sin(ang[i]), yh + Y[i] - off * np.cos(ang[i])]) for i in range(n // 2, n)]   # outer face, right side
             lev = next(i for i in range(len(R_)) if yh + Y[n // 2 + i] >= 0)
             w = 1 - 0.72 * min(1.0, max(0.0, (phi - 1.0) / (PI - 1.0)))
             st = lev + (len(R_) - 1 - lev) * w
             idx = np.linspace(len(R_) - 1, st, 26)
             tipc, th1 = np.array([X[-1], yh + Y[-1]]), ang[-1]
-            out_, nrm = np.array([np.cos(th1), np.sin(th1)]) * (thick + skin_w) / 200.0, np.array([np.sin(th1), -np.cos(th1)])
+            out_, nrm = np.array([np.cos(th1), np.sin(th1)]) * ((thick + skin_w) / 200.0 - 0.035), np.array([np.sin(th1), -np.cos(th1)])
             # each open fold is a rounded turn: the plate passes over its crest into the skin
             crest = [tipc + out_ * F * np.cos(u) + nrm * off * ((1 - F) + F * np.sin(u)) for u in np.linspace(0, PI / 2, 14)]
             arc_ = [np.array([np.interp(j, range(len(R_)), [q[c] for q in R_]) for c in (0, 1)]) for j in idx]
@@ -115,6 +115,7 @@ def XS(L, phi, thick=14, sep=0.0, seal=0.0, cx=0.0, cy=0.0, half=6.2, nz=1.0, sk
             B = np.array([min(half - 0.05, A[0] + 0.75 + 0.35 * drop), 0.0])
             c1, c2 = A + d * 0.55 * drop, B - np.array([0.6, 0.0])
             bez = [(1 - u) ** 3 * A + 3 * u * (1 - u) ** 2 * c1 + 3 * u * u * (1 - u) * c2 + u ** 3 * B for u in np.linspace(0, 1, 26)[1:]]
+            crest = [tipc + (crest[0] - tipc) * q - nrm * 0.10 * (1 - q) for q in (0.35, 0.7)] + crest      # it turns down into the plate: one sheet
             hug = crest + arc_ + bez + [np.array([half, 0.0])]
             flat_ = [np.array([half * q / (len(hug) - 1), 0.0]) for q in range(len(hug))]
             pts_ = [(1 - seal) * h_ + seal * f_ for h_, f_ in zip(hug, flat_)]
@@ -204,9 +205,10 @@ class TV:
     def edges(s, opens):
         out = []
         for y0, y1, a in opens:
-            ys = np.linspace(y1, y0, 50)
+            # the whole rim: both fold edges, joined at the midline where the closed tube begins
+            ys = [y for y in np.linspace(YT, YB, 400) if y0 - 0.45 <= y <= y1 + 0.45 and 0.78 * wprof(y) * zf(y, 10, opens) > 0.004]
             for sg in (-1, 1):
-                pts = [s.P(sg * 0.78 * wprof(y) * zf(y, 10, opens), y) for y in ys]
+                pts = [s.P(0, ys[0])] + [s.P(sg * 0.78 * wprof(y) * zf(y, 10, opens), y) for y in ys] + [s.P(0, ys[-1])]
                 out.append(VMobject(stroke_color=RED, stroke_width=5, stroke_opacity=min(1, a)).set_points_as_corners(np.array(pts)))
         return VGroup(*out)
 
