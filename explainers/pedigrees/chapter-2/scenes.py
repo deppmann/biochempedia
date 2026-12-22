@@ -35,12 +35,13 @@ def person(kind="female", affected=False, side=0.66):
 
 
 def small_pedigree(at=(-3.55, -0.1, 0), scale=1.0):
-    """The same compact family picture used throughout this chapter."""
+    """The same compact family picture used throughout this chapter: a recessive trait, two unaffected parents and an affected
+    son, so both parents are carriers (Aa x Aa) and each child starts at AA : Aa : aa = 1 : 2 : 1."""
     stage = RoundedRectangle(corner_radius=0.24, width=5.5, height=5.35,
                              stroke_color=GREY, stroke_width=2.5,
                              fill_color="#273247", fill_opacity=0.72)
     p1 = person("male").move_to([-0.9, 1.45, 0])
-    p2 = person("female", True).move_to([0.9, 1.45, 0])
+    p2 = person("female").move_to([0.9, 1.45, 0])
     c1 = person("female").move_to([-1.25, -1.05, 0])
     c2 = person("male", True).move_to([0.25, -1.05, 0])
     c3 = person("female").move_to([1.55, -1.05, 0])
@@ -75,7 +76,9 @@ def probability_bar(labels=("AA", "Aa", "aa"), widths=None, colors=None,
     """A fixed-coordinate bar; widths encode schematic probability weights."""
     n = len(labels)
     total = x1 - x0
-    widths = widths or [(total - gap * (n - 1)) / n] * n
+    share = {3: (1, 2, 1), 2: (1, 2)}.get(n) if labels[0] in ("AA", "") else None     # AA : Aa : aa
+    share = share or (1,) * n
+    widths = widths or [(total - gap * (n - 1)) * s / sum(share) for s in share]
     colors = colors or [TEAL] * n
     tiles = VGroup(*[genotype_tile(l, w, c, height, breathe=breathe and c == TEAL)
                      for l, w, c in zip(labels, widths, colors)])
@@ -133,14 +136,13 @@ def lock_icon(at, scale=1.0):
 
 
 def chromosomes(at=(-3.55, -0.15, 0)):
-    bars = VGroup(gold_allele(LEFT * 0.42, "A"), gold_allele(RIGHT * 0.42, "a"))
+    bars = VGroup(gold_allele(LEFT * 0.42, "A"), gold_allele(RIGHT * 0.42, "?"))          # an unaffected person has one A; the other copy is not known
     bars.scale(1.5).move_to(at)
     return bars
 
 
 def predict_backdrop():
-    bar = probability_bar(labels=("AA", "Aa", "aa", "A?"),
-                          colors=(TEAL, TEAL, VIOLET, TEAL), breathe=True)
+    bar = probability_bar(labels=("AA", "Aa", "aa"), colors=(TEAL, TEAL, VIOLET), breathe=True)
     obs = observation_card("new evidence", at=(3.2, 2.25, 0), color=VIOLET)
     arrow = Arrow(obs.get_bottom(), bar.tiles[2].get_top() + UP * 0.08, color=VIOLET,
                   stroke_width=5, buff=0.08, max_tip_length_to_length_ratio=0.12)
@@ -197,7 +199,7 @@ class S02Possibilities(SpokenScene):
         self.play(LaggedStart(*[FadeIn(t, shift=UP * 0.12) for t in bar.tiles], lag_ratio=0.2), run_time=1.5)
         for t in bar.tiles: breathe_fill(t[0], speed=1.9, dark="#3A3112", light="#6B5A1E", opacity=0.6)
         self.at("starting weight")
-        weights = VGroup(*[M("1/3", 28, GOLD).next_to(t, DOWN, buff=0.22) for t in bar.tiles])
+        weights = VGroup(*[M(w, 28, GOLD).next_to(t, DOWN, buff=0.22) for w, t in zip(("1/4", "1/2", "1/4"), bar.tiles)])
         self.play(LaggedStart(*[FadeIn(w) for w in weights], lag_ratio=0.2), run_time=1.2)
         self.at("transmission rules")
         alleles = VGroup(allele_marker(ped.parents[0].get_top() + UP * 0.32),
@@ -235,7 +237,7 @@ class S03Condition(SpokenScene):
         self.at("not a change")
         self.play(Indicate(world.pedigree.people, color=WHITE, scale_factor=1.03), run_time=1.0)
         self.at("original proportions")
-        ratio = M("1 : 1", 34, TEAL).move_to([3.2, -2.0, 0])
+        ratio = M("1 : 2", 34, TEAL).move_to([VGroup(*world.bar.tiles[:2]).get_x(), -2.0, 0])
         self.play(FadeIn(ratio), run_time=0.8)
         self.finish()
 
@@ -271,16 +273,14 @@ class S05Pause(PredictPause):
 
 class S06Renormalize(SpokenScene):
     def construct(self):
-        bar = probability_bar(labels=("AA", "Aa", "aa", "A?"),
-                              colors=(TEAL, TEAL, VIOLET, TEAL), breathe=True)
+        bar = probability_bar(labels=("AA", "Aa", "aa"), colors=(TEAL, TEAL, VIOLET), breathe=True)
         self.add(bar)
         bad = bar.tiles[2]
         self.at("Remove the incompatible")
         self.play(bad.animate.rotate(PI / 2).scale(0.01), FadeOut(bad), run_time=1.4)
         self.at("stretch the survivors")
-        target = probability_bar(labels=("AA", "Aa", "A?"), widths=(1.85, 2.45, 1.40), breathe=True)
-        self.play(Transform(bar.tiles[0], target.tiles[0]), Transform(bar.tiles[1], target.tiles[1]),
-                  Transform(bar.tiles[3], target.tiles[2]), run_time=2.2)
+        target = probability_bar(labels=("AA", "Aa"), breathe=True)       # both grow by 4/3: 1/4 -> 1/3, 1/2 -> 2/3
+        self.play(Transform(bar.tiles[0], target.tiles[0]), Transform(bar.tiles[1], target.tiles[1]), run_time=2.2)
         self.at("renormalizing")
         lab = caption("renormalize: total probability stays whole", color=GOLD)
         self.play(FadeIn(lab, shift=UP * 0.1), run_time=0.8)
@@ -311,12 +311,12 @@ class S07Rise(SpokenScene):
         den_text = T("remaining total", 26, GOLD).move_to([4.75, 0.92, 0])
         den_bar = Line([3.55, 0.56, 0], [5.95, 0.56, 0], color=GOLD, stroke_width=4)
 
-        num_block = genotype_tile("Aa", 1.15, TEAL, height=0.64).move_to([2.75, -0.82, 0])
+        num_block = genotype_tile("Aa", 1.60, TEAL, height=0.64).move_to([2.75, -0.82, 0])
         block_line = Line([0.75, -1.35, 0], [4.75, -1.35, 0], color=WHITE, stroke_width=3)
         denom_blocks = VGroup(
-            genotype_tile("AA", 1.15, TEAL, height=0.64),
-            genotype_tile("Aa", 1.15, TEAL, height=0.64),
-            genotype_tile("aa", 1.15, RED, height=0.64),
+            genotype_tile("AA", 0.80, TEAL, height=0.64),
+            genotype_tile("Aa", 1.60, TEAL, height=0.64),
+            genotype_tile("aa", 0.80, RED, height=0.64),
         ).arrange(RIGHT, buff=0.12).move_to([2.75, -1.88, 0])
 
         self.play(FadeIn(divider), FadeIn(before_group), FadeIn(after_head),
@@ -348,8 +348,8 @@ class S07Rise(SpokenScene):
         self.at("denominator shrinks")
         shrunk_line = Line([1.35, -1.35, 0], [4.15, -1.35, 0], color=WHITE, stroke_width=3)
         shrunk_den_bar = Line([3.95, 0.56, 0], [5.55, 0.56, 0], color=GOLD, stroke_width=4)
-        self.play(denom_blocks[0].animate.move_to([2.115, -1.88, 0]),
-                  denom_blocks[1].animate.move_to([3.385, -1.88, 0]),
+        self.play(denom_blocks[0].animate.move_to([1.89, -1.88, 0]),
+                  denom_blocks[1].animate.move_to([3.21, -1.88, 0]),
                   Transform(block_line, shrunk_line),
                   Transform(den_bar, shrunk_den_bar),
                   run_time=1.3)
@@ -376,13 +376,13 @@ class S08NotChange(SpokenScene):
     def construct(self):
         chrom = chromosomes()
         lock = lock_icon([-3.55, 1.35, 0])
-        bar1 = probability_bar(labels=("", "", ""), widths=(1.75, 1.75, 2.20), breathe=True)
+        bar1 = probability_bar(labels=("", "", ""), breathe=True)
         self.play(FadeIn(chrom), FadeIn(lock), run_time=0.9)
         self.at("person's DNA")
         self.play(Indicate(chrom, color=GOLD, scale_factor=1.03), run_time=0.9)
         self.at("Evidence changes")
         self.play(FadeIn(bar1), run_time=0.7)
-        bar2 = probability_bar(labels=("", ""), widths=(2.15, 3.65), breathe=True)
+        bar2 = probability_bar(labels=("", ""), breathe=True)
         self.play(Transform(bar1, bar2), run_time=1.8)
         self.at("not genotypes")
         self.play(Indicate(lock, color=GOLD, scale_factor=1.08), run_time=0.8)
@@ -533,9 +533,9 @@ class S14Apply(SpokenScene):
         self.play(FadeIn(world), run_time=0.8)
         self.at("calculate exact")
         mini_ped = small_pedigree(at=(-4.55, 1.55, 0), scale=0.38)
-        mini_tiles = VGroup(*[RoundedRectangle(corner_radius=0.06, width=0.62, height=0.48,
+        mini_tiles = VGroup(*[RoundedRectangle(corner_radius=0.06, width=w, height=0.48,
                                               stroke_color=TEAL, stroke_width=2.5,
-                                              fill_color=TEAL, fill_opacity=0.25) for _ in range(3)])
+                                              fill_color=TEAL, fill_opacity=0.25) for w in (0.45, 0.90, 0.45)])
         mini_tiles.arrange(RIGHT, buff=0.08).move_to([-4.55, -0.15, 0])
         mini = VGroup(mini_ped, mini_tiles)
         self.play(FadeIn(worksheet), FadeOut(world), FadeIn(mini), run_time=1.4)

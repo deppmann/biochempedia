@@ -431,29 +431,31 @@ class S05Substitution(SpokenScene):
         shimmer_ribbon(world)
         blocks = amino_blocks(y=-0.75)
         self.add(world, blocks)
-        changed = 8
-        replacement = VGroup(world.tiles[changed][0].copy().set_stroke(GOLD).set_fill(BLUE, 0.2),
-                             M("C", 28, TEXT).move_to(world.tiles[changed])).move_to(world.tiles[changed])
+        # One codon, AAA (Lys), changed by one letter in three ways: AAG = Lys, AAC = Asn, UAA = stop.
+        def letter(i, base, color=GOLD):
+            t = world.tiles[i]
+            return Transform(t, VGroup(t[0].copy().set_stroke(color).set_fill(BLUE, 0.2), M(base, 28, TEXT).move_to(t[0])))
+
+        def result(text, color, note):
+            box = boxed_label(text, color, size=28, box=(1.55, 0.68)).move_to(blocks[3])
+            return VGroup(box, T(note, 28, color).next_to(box, DOWN, buff=0.25))
         self.at("replace a base")
-        self.play(Transform(world.tiles[changed], replacement), run_time=0.75)
+        self.play(letter(12, "G"), run_time=0.75)
         self.at("boundaries do not move")
         self.play(Indicate(world.brackets, color=TEAL, scale_factor=1.02), run_time=1.0)
-        outcome = boxed_label("same", GREEN, size=28, box=(1.55, 0.68)).move_to(blocks[2])
         self.at("keep the same")
-        self.play(swap(blocks[2], outcome), run_time=0.65)
-        current = outcome
-        outcome2 = boxed_label("different", GOLD, size=28, box=(1.55, 0.68)).move_to(blocks[2])
+        current = result("Lys", GREEN, "AAA → AAG: same")
+        self.play(swap(blocks[3], current), run_time=0.65)
         self.at("another amino acid")
-        self.play(swap(current, outcome2), run_time=0.65)
-        current = outcome2
-        stop = boxed_label("stop", RED, size=28, box=(1.55, 0.68)).move_to(blocks[2])
+        nxt = result("Asn", GOLD, "AAA → AAC: different")
+        self.play(letter(12, "C"), swap(current, nxt), run_time=0.65)
+        current = nxt
         self.at("become a stop")
-        self.play(swap(current, stop), run_time=0.65)
+        nxt = result("stop", RED, "AAA → UAA: stop")
+        self.play(letter(12, "A", BLUE), letter(10, "U"), swap(current, nxt),
+                  blocks[4].animate.set_opacity(0.15), blocks[5].animate.set_opacity(0.15), run_time=0.65)   # nothing is added after a stop
         self.at("Later codons")
-        bob(blocks[3], amp=0.05, seed=1)
-        bob(blocks[4], amp=0.05, seed=2)
-        bob(blocks[5], amp=0.05, seed=3)
-        self.play(Indicate(VGroup(*world.brackets[3:]), color=TEAL, scale_factor=1.03), run_time=1.0)
+        self.play(Indicate(VGroup(*world.brackets[4:]), color=TEAL, scale_factor=1.03), run_time=1.0)
         self.finish()
 
 
