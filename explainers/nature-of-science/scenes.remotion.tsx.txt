@@ -1,0 +1,4040 @@
+// ===== World.tsx =====
+import React from "react";
+import { Img, useScene } from "../../engine/src";
+import {
+  BASE_UPRIGHT_LEAN_DEG,
+  CANVAS_H,
+  CANVAS_W,
+  clampCam,
+  type CameraState,
+  PALETTE,
+  SHOOT_IMG,
+  type ShootPose,
+  TRAY_POS,
+  TUBE_SPEC,
+  type TubeKind,
+} from "./model";
+
+export interface ShootRenderItem {
+  id: string;
+  x: number;
+  baseY: number;
+  scale: number;
+  /** Independent shoot & tube magnification relative to pot (1.0 = sprite default, 2.0 = group rows) */
+  shootMag?: number;
+  /** Optional subtle extra lean angle (deg, negative leans left toward window) pivoting around stem base */
+  leanDeg?: number;
+  pose: ShootPose;
+  tube: TubeKind;
+  /** 0 = fully lifted above tip, 1 = seated tightly over upper half */
+  tubeDrop?: number;
+  /** Extra vertical offset for tube when carried/dropped (in local shoot 1024 px units) */
+  tubeLiftPx?: number;
+  /** Optional brush-paint progress 0..1 revealing matte black paint over a clear tube (s03 close-up) */
+  paintBlackFrac?: number;
+  /** Optional pot ring highlight (0..1) — NEVER dims other shoots */
+  ringOpacity?: number;
+  ringColor?: string;
+  /** Crack amber glint intensity (0..1) for cracked black tubes */
+  crackGlint?: number;
+  /** Crisp jagged sunlit fissure intensity (0..1) for cracked black tubes */
+  crackLines?: number;
+  /** Diagonal golden light sliver peeking outward/through cracked black tube (s04) */
+  crackRay?: number;
+  /** Optional subtle upper-tip warm edge highlight (s01) */
+  tipHighlight?: number;
+  /** Optional lower rim highlight (s08) */
+  rimHighlight?: number;
+  /** Optional hypothesis amber glow inside/along stem (0..1) */
+  glowOpacity?: number;
+  /** 0 = upper tip (y=235), 1 = lower stem (y=445) in local 1024 px shoot space */
+  glowFrac?: number;
+  /** Radius multiplier for hypothesis glow */
+  glowScale?: number;
+  /** Optional animated downward arrow drawn inside the stem (s02 left shoot only) */
+  stemArrowFrac?: number;
+  /** Optional opacity multiplier for stem arrow */
+  stemArrowOpacity?: number;
+  /** Optional warm glow rendered softly over the black cap tip zone (s09 "the top senses light") */
+  capTipGlow?: number;
+  /** Optional warm glow rendered at the bend zone below the tube (s09 "affects the bend below") */
+  bendZoneGlow?: number;
+  /** Faint warm glow just inside open bottom of black tube (s08) */
+  innerRimGlow?: number;
+  /** Optional opacity (default 1) */
+  opacity?: number;
+  /** DOM attribute for automated counter verification */
+  counted?: string;
+  /** Optional secondary DOM marker wrapper rendered alongside shoot (e.g. tray arrival badge) */
+  extraCounted?: string;
+  /** Render layer order hint (default auto by baseY) */
+  zLayer?: number;
+  /** Soft drop shadow on wood/shelf (default true) */
+  castShadow?: boolean;
+}
+
+export interface LeaderSpec {
+  targetX: number;
+  targetY: number;
+  /** Explicit start of leader line clear of text letters */
+  startX: number;
+  startY: number;
+  /** Optional intermediate elbow point(s) for clean gap-routed leaders */
+  via?: Array<{ x: number; y: number }>;
+  color?: string;
+}
+
+export interface LabelSpec {
+  id: string;
+  /** Screen coordinates (outside camera transform) */
+  x: number;
+  y: number;
+  /** Anchor alignment relative to x, y */
+  align?: "left" | "center" | "right";
+  opacity: number;
+  /** Text parts, supporting counter spans and fixed-number annotations */
+  content: React.ReactNode;
+  color?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  /** Render subtle dark backing shadow for cream text on dark wood apron */
+  onDarkWood?: boolean;
+  /** Plain choice pill styling (ONLY for s04 / s05_hold choices) */
+  pill?: boolean;
+  pillHighlight?: number;
+  /** Optional thin leader line(s) with dot endpoint (NO arrowheads!) */
+  leaders?: LeaderSpec[];
+  /** Explicit fixed-number reason when content is a simple fixed digit string */
+  fixedReason?: string;
+  /** Width hint for pill consistency */
+  minWidth?: number;
+  /** Optional maxWidth to wrap a long label cleanly onto 2 lines */
+  maxWidth?: number;
+}
+
+export interface HandSpec {
+  /** World coordinates of fingertip grip point (thumb/index pinch) */
+  tipX: number;
+  tipY: number;
+  width?: number;
+  opacity: number;
+  rotateDeg?: number;
+  /** Optional tube carried underneath fingertips */
+  carryingTube?: "clear" | "black";
+  /** World scale of carried tube relative to 1024 px shoot space */
+  carryingTubeScale?: number;
+}
+
+export interface BrushSpec {
+  /** World coordinates of black-painted bristle tip */
+  tipX: number;
+  tipY: number;
+  width?: number;
+  opacity: number;
+  rotateDeg?: number;
+}
+
+export interface ReflectedRaysSpec {
+  /** Anchor shoot pos (Hero B0) */
+  x: number;
+  baseY: number;
+  scale: number;
+  shootMag?: number;
+  /** 0..1 overall opacity */
+  opacity: number;
+  /** 0..1 progressive reveal per ray from left window onto pale soil */
+  inReveal: number;
+  /** 0..1 progressive bounce reveal from soil up into open rim */
+  bounceReveal: number;
+  /** 0..1 progressive warm-light fill rising inside bottom rim of black tube */
+  interiorWarmth: number;
+}
+
+export interface LightShaftSpec {
+  /** 0..1 opacity */
+  opacity: number;
+  /** 0..1 sweep progress from left window toward target */
+  prog: number;
+  /** Center y of shaft end at target (world px) */
+  y: number;
+  /** Soft vertical spread (world px) */
+  height: number;
+  xStart?: number;
+  xEnd?: number;
+}
+
+export interface BracketSpec {
+  id: string;
+  xLeft: number;
+  xRight: number;
+  y: number;
+  /** Positive ticks point downward, negative upward */
+  tickDir?: 1 | -1;
+  tickHeight?: number;
+  color?: string;
+  opacity: number;
+  strokeWidth?: number;
+}
+
+export interface ScreenBarSpec {
+  id: string;
+  xStart: number;
+  xEnd: number;
+  y: number;
+  height?: number;
+  color: string;
+  opacity: number;
+  prog: number;
+}
+
+export interface RowWashSpec {
+  id: string;
+  xStart: number;
+  xEnd: number;
+  yTop: number;
+  yBottom: number;
+  color: string;
+  opacity: number;
+  prog: number;
+}
+
+export interface WorldProps {
+  camera: CameraState;
+  globalFrame: number;
+  /** 0 = cool-pale early morning, 0.45 = bright mid-morning, 1.0 = low deep golden afternoon */
+  sunTime: number;
+  /** 0 = original sill_bg.jpg depth, 1 = extended sill wood bench supporting raised back row & lowered front row */
+  deepSill?: number;
+  /** Optional soft blurred warm-white wash sweeping over exposed lower stems */
+  lowerStemLightBand?: number;
+  /** Optional horizontal sweep progress (0..1) for lowerStemLightBand */
+  lowerStemLightProg?: number;
+  /** Optional extra soft blurred warm-white shafts angling from window down to sill */
+  extraShafts?: LightShaftSpec[];
+  /** Optional soft borderless glass-blue wash beneath s03 control group */
+  s03ControlBand?: { opacity: number; prog: number };
+  /** Optional subtle dashed vertical midpoint line for s07 equal-length share comparison */
+  s07MidLine?: { x: number; yTop: number; yBottom: number; opacity: number; prog: number };
+  /** Optional flat watercolor measure strips along the wooden sill (world-space) */
+  sillRibbons?: Array<{
+    xStart: number;
+    xEnd: number;
+    y: number;
+    height?: number;
+    color: string;
+    opacity: number;
+    prog: number;
+  }>;
+  /** Optional crisp screen-space horizontal share bars (guaranteed unobstructed) */
+  screenBars?: ScreenBarSpec[];
+  /** Optional subtle translucent group-share washes (s07 100% vs 50% comparison) */
+  rowWashes?: RowWashSpec[];
+  /** Optional crisp screen-space horizontal brackets spanning a whole row */
+  brackets?: BracketSpec[];
+  /** Optional drifting sash-window light-pane projection across the wall/sill (0..1 opacity, 0..1 sweep) */
+  windowPaneSweep?: { opacity: number; prog: number; bright?: number };
+  /** Exclusion tray visibility & position */
+  tray?: {
+    opacity: number;
+    offsetX?: number;
+    offsetY?: number;
+  };
+  /** All shoots to render (sorted back-to-front by baseY / zLayer) */
+  shoots: ShootRenderItem[];
+  /** Optional subtle empty-slot ovals on back sill showing where 5 cracked trials left */
+  emptySlots?: Array<{ x: number; baseY: number; scale: number; opacity: number }>;
+  /** Optional reflected light rays for s08 (three thin soft rays, no hard wedge) */
+  reflectedRays?: ReflectedRaysSpec | null;
+  /** Optional hand prop (always rendered above every plant) */
+  hand?: HandSpec | null;
+  /** Optional paint brush prop */
+  brush?: BrushSpec | null;
+  /** Optional quiet '?' mark (outside camera) for unknown outcome during question/hold */
+  questionMark?: { x: number; y: number; opacity: number } | null;
+  /** Optional screen-space labels (outside camera transform) */
+  labels?: LabelSpec[];
+  /** Optional extra overlay node outside camera (e.g. CountdownRing) */
+  overlay?: React.ReactNode;
+  /** Subtle morning reset wash */
+  resetFlash?: number;
+}
+
+/**
+ * Tight CSS polygon clip paths around the green stem ONLY in 1024x1024 shoot_*.png space,
+ * leaving the terracotta back rim cleanly behind on the unscaled pot layer (zero sliver!).
+ */
+const STEM_CLIP_PATH: Record<ShootPose, string> = {
+  upright:
+    "polygon(46.0% 15.0%, 56.5% 15.0%, 54.0% 40.0%, 50.4% 43.0%, 50.4% 50.5%, 48.2% 50.5%, 48.2% 43.0%, 46.5% 40.0%)",
+  slight:
+    "polygon(39.0% 16.0%, 53.5% 16.0%, 51.2% 40.5%, 50.8% 43.0%, 50.6% 50.5%, 48.8% 50.5%, 48.5% 43.0%, 45.0% 38.0%)",
+  strong:
+    "polygon(22.0% 18.0%, 48.5% 18.0%, 49.4% 42.5%, 50.4% 49.0%, 50.4% 50.5%, 48.8% 50.5%, 47.4% 43.0%, 22.0% 36.0%)",
+};
+
+const ShootActor: React.FC<{
+  item: ShootRenderItem;
+  sunTime: number;
+  mediaSrc: (f: string) => string;
+}> = ({ item, sunTime, mediaSrc }) => {
+  const s = item.scale;
+  const imgSize = SHOOT_IMG.size * s;
+  const left = item.x - SHOOT_IMG.potBottomCx * s;
+  const top = item.baseY - SHOOT_IMG.potBottomY * s;
+  const shootMag = item.shootMag ?? 1.0;
+  // Straighten upright shoots to be truly vertical across every scene.
+  const baseLean = item.pose === "upright" ? BASE_UPRIGHT_LEAN_DEG : 0;
+  const leanDeg = baseLean + (item.leanDeg ?? 0);
+
+  // Pose-swap rule: 1-frame hard swap, NEVER cross-faded or ghosted!
+  const poseFile =
+    item.pose === "strong"
+      ? "shoot_strong.png"
+      : item.pose === "slight"
+      ? "shoot_slight.png"
+      : "shoot_upright.png";
+
+  const tubeSpec = TUBE_SPEC.poses[item.pose];
+  const tubeW = TUBE_SPEC.width * s;
+  const tubeH = TUBE_SPEC.height * s;
+  const drop = item.tubeDrop ?? 1;
+  const liftPx = (item.tubeLiftPx ?? 0) + (1 - drop) * 260;
+  const tubeCx = tubeSpec.cx * s;
+  const tubeBotY = (tubeSpec.bottomY - liftPx) * s;
+
+  const tubeFile =
+    item.tube === "clear"
+      ? "tube_clear.png"
+      : item.tube === "black_cracked"
+      ? "tube_black_cracked.png"
+      : item.tube === "black"
+      ? "tube_black.png"
+      : null;
+
+  // Stem pivot point (where stem emerges from sandy soil) in actor px
+  const bx = SHOOT_IMG.stemBaseX[item.pose] * s;
+  const by = SHOOT_IMG.stemBaseY * s;
+
+  // Dynamic cast shadow rightward on the wood sill (rotates/lengthens as afternoon sun drops!)
+  const shadowLen = (0.95 + sunTime * 1.45) * SHOOT_IMG.potWidth * s;
+  const shadowH = (0.20 + sunTime * 0.04) * SHOOT_IMG.potWidth * s;
+  const shadowOpacity = 0.22 + sunTime * 0.14;
+
+  // Hypothesis amber glow position follows actual stem curve in 1024 px shoot space
+  const glowFrac = Math.max(0, Math.min(1, item.glowFrac ?? 0));
+  const glowLocalX =
+    item.pose === "strong"
+      ? 295 + glowFrac * 212
+      : item.pose === "slight"
+      ? 448 + glowFrac * 66
+      : 526 - glowFrac * 14;
+  const glowLocalY =
+    item.pose === "strong"
+      ? 238 + glowFrac * 212
+      : item.pose === "slight"
+      ? 212 + glowFrac * 224
+      : 235 + glowFrac * 215;
+
+  const ringOp = item.ringOpacity ?? 0;
+  const ringCol = item.ringColor ?? PALETTE.amber;
+  const op = item.opacity ?? 1;
+  const crackGlint = item.crackGlint ?? 0;
+  const crackLines = item.crackLines ?? 0;
+  const crackRay = item.crackRay ?? 0;
+  const paintBlackFrac = item.paintBlackFrac;
+  const glowScale = item.glowScale ?? 1.0;
+  const stemArrowFrac = item.stemArrowFrac ?? 0;
+  const stemArrowOp = item.stemArrowOpacity ?? 1;
+  const capTipGlow = item.capTipGlow ?? 0;
+  const bendZoneGlow = item.bendZoneGlow ?? 0;
+
+  const isScaledShoot = Math.abs(shootMag - 1.0) > 0.01 || Math.abs(leanDeg) > 0.01;
+
+  // Arrow path running down inside the stem (for s02 left hypothesis shoot)
+  const arrowTopX = item.pose === "strong" ? 316 : item.pose === "slight" ? 458 : 532;
+  const arrowTopY = item.pose === "strong" ? 236 : item.pose === "slight" ? 222 : 216;
+  const arrowMidX = item.pose === "strong" ? 428 : item.pose === "slight" ? 488 : 518;
+  const arrowMidY = item.pose === "strong" ? 338 : item.pose === "slight" ? 336 : 332;
+  const arrowBotX = item.pose === "strong" ? 488 : item.pose === "slight" ? 506 : 510;
+  const arrowBotY = item.pose === "strong" ? 428 : item.pose === "slight" ? 430 : 428;
+  const tArr = Math.max(0, Math.min(1, stemArrowFrac));
+  const curTipX =
+    (1 - tArr) * (1 - tArr) * arrowTopX + 2 * (1 - tArr) * tArr * arrowMidX + tArr * tArr * arrowBotX;
+  const curTipY =
+    (1 - tArr) * (1 - tArr) * arrowTopY + 2 * (1 - tArr) * tArr * arrowMidY + tArr * tArr * arrowBotY;
+  const tanX = 2 * (1 - tArr) * (arrowMidX - arrowTopX) + 2 * tArr * (arrowBotX - arrowMidX);
+  const tanY = 2 * (1 - tArr) * (arrowMidY - arrowTopY) + 2 * tArr * (arrowBotY - arrowMidY);
+  const arrowAngleDeg = (Math.atan2(tanY, tanX) * 180) / Math.PI;
+
+  // Bend zone glow coordinates (lower stem region below tube cap)
+  const bendLocalX = item.pose === "strong" ? 464 : item.pose === "slight" ? 496 : 510;
+  const bendLocalY = item.pose === "strong" ? 388 : item.pose === "slight" ? 396 : 410;
+
+  // Reusable stem overlays + tube block rendered inside the stem transform group!
+  const stemOverlaysAndTube = (
+    <>
+      {/* Optional upper-tip warm sunlit edge glow (s01 bending start cue) */}
+      {(item.tipHighlight ?? 0) > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: (item.pose === "strong" ? 310 : item.pose === "slight" ? 425 : 495) * s,
+            top: (item.pose === "strong" ? 210 : item.pose === "slight" ? 195 : 185) * s,
+            width: 110 * s,
+            height: 140 * s,
+            borderRadius: "50%",
+            background: "radial-gradient(ellipse, rgba(255,228,162,0.58) 0%, rgba(255,214,120,0) 70%)",
+            opacity: item.tipHighlight,
+            mixBlendMode: "screen",
+          }}
+        />
+      ) : null}
+
+      {/* Optional soft amber hypothesis glow (s02, s09 — NO chemical labels) */}
+      {(item.glowOpacity ?? 0) > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: (glowLocalX - 128 * glowScale) * s,
+            top: (glowLocalY - 110 * glowScale) * s,
+            width: 256 * glowScale * s,
+            height: 220 * glowScale * s,
+            borderRadius: "50%",
+            background:
+              "radial-gradient(ellipse, rgba(255,244,192,0.98) 0%, rgba(242,188,78,0.78) 42%, rgba(229,162,60,0) 76%)",
+            opacity: item.glowOpacity,
+            mixBlendMode: "screen",
+          }}
+        />
+      ) : null}
+
+      {/* Optional warm bend-zone glow below tube (s09 "affects the bend below") */}
+      {bendZoneGlow > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: (bendLocalX - 88) * s,
+            top: (bendLocalY - 72) * s,
+            width: 176 * s,
+            height: 144 * s,
+            borderRadius: "50%",
+            background:
+              "radial-gradient(ellipse, rgba(255,246,196,0.98) 0%, rgba(243,190,74,0.82) 40%, rgba(229,162,60,0) 78%)",
+            opacity: bendZoneGlow,
+            mixBlendMode: "screen",
+          }}
+        />
+      ) : null}
+
+      {/* Optional animated downward arrow running INSIDE the green stem (s02 left shoot) */}
+      {tArr > 0.02 && stemArrowOp > 0.02 ? (
+        <svg
+          width={imgSize}
+          height={imgSize}
+          viewBox="0 0 1024 1024"
+          style={{
+            position: "absolute",
+            inset: 0,
+            overflow: "visible",
+            pointerEvents: "none",
+            opacity: stemArrowOp,
+          }}
+        >
+          <path
+            d={`M ${arrowTopX} ${arrowTopY} Q ${arrowMidX} ${arrowMidY} ${arrowBotX} ${arrowBotY}`}
+            fill="none"
+            stroke="rgba(42,37,32,0.72)"
+            strokeWidth={18}
+            strokeLinecap="round"
+            pathLength={100}
+            strokeDasharray="100 100"
+            strokeDashoffset={100 * (1 - tArr)}
+          />
+          <path
+            d={`M ${arrowTopX} ${arrowTopY} Q ${arrowMidX} ${arrowMidY} ${arrowBotX} ${arrowBotY}`}
+            fill="none"
+            stroke="#FFF2B2"
+            strokeWidth={10}
+            strokeLinecap="round"
+            pathLength={100}
+            strokeDasharray="100 100"
+            strokeDashoffset={100 * (1 - tArr)}
+          />
+          <g transform={`translate(${curTipX.toFixed(1)} ${curTipY.toFixed(1)}) rotate(${arrowAngleDeg.toFixed(1)})`}>
+            <path
+              d="M -22 -18 L 12 0 L -22 18 L -14 0 Z"
+              fill="#FFF2B2"
+              stroke="rgba(42,37,32,0.82)"
+              strokeWidth={4}
+              strokeLinejoin="round"
+            />
+          </g>
+        </svg>
+      ) : null}
+
+      {/* Optional faint warm glow tucked right inside open bottom rim of black tube (s08) */}
+      {(item.innerRimGlow ?? 0) > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: (tubeSpec.cx - 46) * s,
+            top: (tubeSpec.bottomY - 38) * s,
+            width: 92 * s,
+            height: 54 * s,
+            borderRadius: "50%",
+            background: "radial-gradient(ellipse, rgba(255,236,182,0.82) 0%, rgba(255,218,125,0) 74%)",
+            opacity: item.innerRimGlow,
+            mixBlendMode: "screen",
+          }}
+        />
+      ) : null}
+
+      {/* Glass / black-painted tube cap hugging upper ~50% */}
+      {tubeFile ? (
+        <div
+          style={{
+            position: "absolute",
+            left: tubeCx - tubeW / 2,
+            top: tubeBotY - tubeH,
+            width: tubeW,
+            height: tubeH,
+            transformOrigin: "50% 100%",
+            transform: `rotate(${tubeSpec.rotateDeg}deg)`,
+          }}
+        >
+          <Img
+            src={mediaSrc(tubeFile)}
+            style={{
+              width: "100%",
+              height: "100%",
+              display: "block",
+              opacity: item.tube === "clear" ? 0.88 : 1,
+            }}
+          />
+          {/* Optional close-up brush painting clear tube -> matte black (s03) */}
+          {item.tube === "clear" && paintBlackFrac !== undefined && paintBlackFrac > 0.01 ? (
+            <Img
+              src={mediaSrc("tube_black.png")}
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                display: "block",
+                clipPath: `inset(0 0 ${Math.max(0, 100 - paintBlackFrac * 100).toFixed(2)}% 0)`,
+              }}
+            />
+          ) : null}
+          {/* Narrow amber light glint peeking through fissure on cracked black tubes */}
+          {item.tube === "black_cracked" && crackGlint > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: "6%",
+                top: "18%",
+                width: "68%",
+                height: "62%",
+                background:
+                  "radial-gradient(ellipse at 36% 44%, rgba(255,248,208,0.98) 0%, rgba(246,198,86,0.82) 44%, rgba(229,162,60,0) 80%)",
+                opacity: crackGlint,
+                mixBlendMode: "screen",
+              }}
+            />
+          ) : null}
+          {/* High-contrast bright jagged SVG cracks with sunlight shining through (s04-s06 + tray) */}
+          {item.tube === "black_cracked" && crackLines > 0.01 ? (
+            <svg
+              viewBox="0 0 79 222"
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                overflow: "visible",
+                pointerEvents: "none",
+                opacity: crackLines,
+              }}
+            >
+              <path
+                d="M 10 56 L 31 74 L 18 102 L 42 126 L 26 154 L 46 184 M 31 74 L 54 66 M 18 102 L 46 96 M 42 126 L 62 118 M 26 154 L 56 146"
+                fill="none"
+                stroke="rgba(255, 224, 128, 0.90)"
+                strokeWidth={9}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M 10 56 L 31 74 L 18 102 L 42 126 L 26 154 L 46 184 M 31 74 L 54 66 M 18 102 L 46 96 M 42 126 L 62 118 M 26 154 L 56 146"
+                fill="none"
+                stroke="#FFFBEA"
+                strokeWidth={4.2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          ) : null}
+          {/* Visible diagonal sunlight sliver hitting the cracked fissure (s04) */}
+          {item.tube === "black_cracked" && crackRay > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                right: "60%",
+                top: "38%",
+                width: 340 * s,
+                height: 36 * s,
+                borderRadius: 999,
+                transformOrigin: "100% 50%",
+                transform: "rotate(-18deg)",
+                background:
+                  "linear-gradient(90deg, rgba(255,244,196,0) 0%, rgba(255,238,164,0.78) 58%, rgba(255,250,224,0.98) 100%)",
+                opacity: crackRay,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+          {/* Warm glow over the tip under a black tube (s09 "the top senses light") */}
+          {capTipGlow > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: "-55%",
+                top: "-18%",
+                width: "210%",
+                height: "88%",
+                borderRadius: "50%",
+                background:
+                  "radial-gradient(ellipse, rgba(255,248,204,0.96) 0%, rgba(246,196,76,0.78) 42%, rgba(229,162,60,0) 76%)",
+                opacity: capTipGlow,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+          {/* Subtle open-rim emphasis highlight in s08 */}
+          {(item.rimHighlight ?? 0) > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: "6%",
+                bottom: "-3px",
+                width: "88%",
+                height: Math.max(4, 10 * s),
+                borderRadius: "50%",
+                borderBottom: `${Math.max(2.5, 6 * s)}px solid rgba(255,236,184,${(
+                  item.rimHighlight ?? 0
+                ).toFixed(3)})`,
+                boxSizing: "border-box",
+              }}
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </>
+  );
+
+  return (
+    <div
+      data-counted={item.counted}
+      style={{
+        position: "absolute",
+        left,
+        top,
+        width: imgSize,
+        height: imgSize,
+        opacity: op,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Dynamic cast shadow stretching rightward away from the left sash window */}
+      {item.castShadow !== false ? (
+        <div
+          style={{
+            position: "absolute",
+            left: SHOOT_IMG.potBottomCx * s - SHOOT_IMG.potWidth * 0.15 * s,
+            top: SHOOT_IMG.potBottomY * s - shadowH * 0.62,
+            width: shadowLen,
+            height: shadowH,
+            borderRadius: "50%",
+            background: `linear-gradient(90deg, rgba(42,27,14,${shadowOpacity.toFixed(3)}) 0%, rgba(42,27,14,${(
+              shadowOpacity * 0.45
+            ).toFixed(3)}) 55%, rgba(42,27,14,0) 100%)`,
+            filter: "blur(3px)",
+            transform: "skewX(-22deg)",
+          }}
+        />
+      ) : null}
+
+      {/* Visible watercolor ground ring + soft inner tint under active category pot (never dims others) */}
+      {ringOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: (SHOOT_IMG.potBottomCx - SHOOT_IMG.potWidth * 0.60) * s,
+            top: (SHOOT_IMG.potBottomY - 88) * s,
+            width: SHOOT_IMG.potWidth * 1.20 * s,
+            height: 124 * s,
+            borderRadius: "50%",
+            border: `${Math.max(4, 15 * s)}px solid ${ringCol}`,
+            background: `radial-gradient(ellipse, ${ringCol}38 0%, ${ringCol}18 65%, transparent 100%)`,
+            opacity: ringOp * 0.94,
+            boxSizing: "border-box",
+          }}
+        />
+      ) : null}
+
+      {isScaledShoot ? (
+        <>
+          {/* Layer A: Terracotta pot & sandy soil only (everything below rim y=444) */}
+          <Img
+            src={mediaSrc(poseFile)}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: imgSize,
+              height: imgSize,
+              display: "block",
+              clipPath: "inset(43.36% 0 0 0)",
+            }}
+          />
+          {/* Layer B: Magnified green shoot + tube pivoting cleanly around stem base in soil */}
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              transformOrigin: `${bx}px ${by}px`,
+              transform: `rotate(${leanDeg.toFixed(2)}deg) scale(${shootMag.toFixed(4)})`,
+            }}
+          >
+            <Img
+              src={mediaSrc(poseFile)}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: imgSize,
+                height: imgSize,
+                display: "block",
+                clipPath: STEM_CLIP_PATH[item.pose],
+              }}
+            />
+            {stemOverlaysAndTube}
+          </div>
+        </>
+      ) : (
+        <>
+          <Img
+            src={mediaSrc(poseFile)}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: imgSize,
+              height: imgSize,
+              display: "block",
+            }}
+          />
+          {stemOverlaysAndTube}
+        </>
+      )}
+    </div>
+  );
+};
+
+export const World: React.FC<WorldProps> = ({
+  camera,
+  globalFrame,
+  sunTime,
+  deepSill = 0,
+  lowerStemLightBand = 0,
+  lowerStemLightProg = 1,
+  extraShafts,
+  s03ControlBand,
+  s07MidLine,
+  sillRibbons,
+  screenBars,
+  rowWashes,
+  brackets,
+  windowPaneSweep,
+  tray,
+  shoots,
+  emptySlots,
+  reflectedRays,
+  hand,
+  brush,
+  questionMark,
+  labels = [],
+  overlay,
+  resetFlash = 0,
+}) => {
+  const { mediaSrc } = useScene();
+
+  // Continuous camera transform clamped inside sill_bg bounds (never shows blank edge!)
+  const cam = clampCam(camera);
+  const worldTx = CANVAS_W / 2 - cam.cx * cam.scale;
+  const worldTy = CANVAS_H / 2 - cam.cy * cam.scale;
+
+  // Dynamic time-of-day window light geometry (ALWAYS from left sash window, dropping lower & warming!)
+  const tSun = Math.max(0, Math.min(1, sunTime));
+  const beamAngleDeg = 18 + tSun * 18; // morning higher -> afternoon lower sweeping slant
+  const beamAlpha = 0.085 + tSun * 0.11;
+  const beamWarmColor = `rgba(255, ${Math.round(246 - tSun * 18)}, ${Math.round(
+    224 - tSun * 38
+  )}, ${beamAlpha.toFixed(3)})`;
+  const beamTailColor = `rgba(255, ${Math.round(240 - tSun * 22)}, ${Math.round(
+    208 - tSun * 46
+  )}, 0)`;
+  const warmWashOp = 0.03 + tSun * 0.21;
+
+  // Subtle organic optical breathing on sunlight (gentle, no distractions)
+  const beamBreath = 1 + 0.02 * Math.sin(globalFrame * 0.04);
+
+  // Sort shoots back-to-front by zLayer then baseY
+  const sortedShoots = [...shoots].sort((a, b) => {
+    const za = a.zLayer ?? a.baseY;
+    const zb = b.zLayer ?? b.baseY;
+    return za - zb;
+  });
+
+  const trayOp = tray?.opacity ?? 0;
+  const trayOx = tray?.offsetX ?? 0;
+  const trayOy = tray?.offsetY ?? 0;
+
+  return (
+    <div
+      id="stemhop-stage"
+      style={{
+        position: "relative",
+        width: CANVAS_W,
+        height: CANVAS_H,
+        overflow: "hidden",
+        backgroundColor: PALETTE.plaster,
+        fontFamily: "'Avenir Next', 'Helvetica Neue', system-ui, sans-serif",
+      }}
+    >
+      {/* ==================== WORLD LAYER (inside camera) ==================== */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: CANVAS_W,
+          height: CANVAS_H,
+          transformOrigin: "0 0",
+          transform: `translate(${worldTx}px, ${worldTy}px) scale(${cam.scale})`,
+        }}
+      >
+        {/* Layer 0: Painted watercolor sill background */}
+        <Img
+          src={mediaSrc("sill_bg.jpg")}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: CANVAS_W,
+            height: CANVAS_H,
+            display: "block",
+          }}
+        />
+
+        {/* Extended sunlit wooden sill surface when back row is raised (keeps all pots firmly on wood!) */}
+        {deepSill > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 416,
+              top: 644,
+              width: CANVAS_W - 416,
+              height: 364,
+              overflow: "hidden",
+              opacity: deepSill,
+              WebkitMaskImage: "linear-gradient(to right, transparent 0%, black 46px)",
+              maskImage: "linear-gradient(to right, transparent 0%, black 46px)",
+              pointerEvents: "none",
+            }}
+          >
+            {/* Resampled wood top surface from sill_bg.jpg (y=735..960 mapped onto 644..1008) */}
+            <div
+              style={{
+                position: "absolute",
+                left: -416,
+                top: 0,
+                width: CANVAS_W,
+                height: 1080,
+                transformOrigin: "0 0",
+                transform: `translateY(${(-735 * (364 / 225)).toFixed(2)}px) scaleY(${(
+                  364 / 225
+                ).toFixed(4)})`,
+              }}
+            >
+              <Img
+                src={mediaSrc("sill_bg.jpg")}
+                style={{ width: CANVAS_W, height: 1080, display: "block" }}
+              />
+            </div>
+            {/* Subtle soft seam shadow along the back wall/sill joint */}
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                right: 0,
+                height: 18,
+                background:
+                  "linear-gradient(180deg, rgba(84,54,28,0.44) 0%, rgba(128,88,48,0.16) 45%, rgba(128,88,48,0) 100%)",
+              }}
+            />
+            {/* Crisp dark wooden front edge lip below lowered front row */}
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                bottom: 0,
+                right: 0,
+                height: 16,
+                background:
+                  "linear-gradient(180deg, rgba(140,98,58,0.22) 0%, rgba(92,58,32,0.58) 65%, rgba(56,34,18,0.72) 100%)",
+              }}
+            />
+          </div>
+        ) : null}
+
+        {/* Layer 1: Dynamic time-of-day ambient warm wash (always from left window) */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `linear-gradient(108deg, rgba(255,226,162,${(
+              warmWashOp * 1.1
+            ).toFixed(3)}) 0%, rgba(235,180,92,${(warmWashOp * 0.85).toFixed(
+              3
+            )}) 48%, rgba(168,122,72,${(warmWashOp * 0.35).toFixed(3)}) 100%)`,
+            mixBlendMode: "multiply",
+            pointerEvents: "none",
+          }}
+        />
+
+        {/* Soft blurred warm-white shafts angling from left window down to the sill (NO hard edges!) */}
+        <svg
+          width={CANVAS_W}
+          height={CANVAS_H}
+          viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "visible" }}
+        >
+          <defs>
+            <linearGradient id="nos-soft-shaft" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor={beamWarmColor} />
+              <stop offset="45%" stopColor={`rgba(255,242,212,${(beamAlpha * 0.55).toFixed(3)})`} />
+              <stop offset="100%" stopColor={beamTailColor} />
+            </linearGradient>
+            <radialGradient id="nos-extra-soft" cx="22%" cy="50%" r="65%">
+              <stop offset="0%" stopColor="rgba(255,247,226,0.34)" />
+              <stop offset="48%" stopColor="rgba(255,238,200,0.16)" />
+              <stop offset="100%" stopColor="rgba(255,238,200,0)" />
+            </radialGradient>
+            <filter id="nos-blur-40" x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="40" />
+            </filter>
+          </defs>
+
+          {/* Main soft window shafts drifting gently rightward as sun drops */}
+          <g
+            transform={`rotate(${beamAngleDeg} 180 260)`}
+            opacity={beamBreath}
+            filter="url(#nos-blur-40)"
+          >
+            <ellipse cx="780" cy="210" rx="920" ry="118" fill="url(#nos-soft-shaft)" />
+            <ellipse cx="860" cy="480" rx="980" ry="140" fill="url(#nos-soft-shaft)" />
+            <ellipse cx="740" cy="760" rx="860" ry="115" fill="url(#nos-soft-shaft)" />
+          </g>
+
+          {/* Soft lower-stem side-light wash sweeping left-to-right (zero rectangle edges!) */}
+          {lowerStemLightBand > 0.01 ? (
+            <g
+              opacity={lowerStemLightBand * 0.72}
+              filter="url(#nos-blur-40)"
+            >
+              <ellipse
+                cx={180 + 760 * Math.max(0, Math.min(1, lowerStemLightProg))}
+                cy={715}
+                rx={Math.max(120, 820 * Math.max(0, Math.min(1, lowerStemLightProg)))}
+                ry={96}
+                fill="url(#nos-extra-soft)"
+              />
+              <ellipse
+                cx={180 + 680 * Math.max(0, Math.min(1, lowerStemLightProg))}
+                cy={875}
+                rx={Math.max(120, 760 * Math.max(0, Math.min(1, lowerStemLightProg)))}
+                ry={96}
+                fill="url(#nos-extra-soft)"
+              />
+            </g>
+          ) : null}
+
+          {/* Extra purposeful soft warm-white shafts angling from window down to target */}
+          {extraShafts?.map((sh, i) => {
+            if (sh.opacity <= 0.01 || sh.prog <= 0.01) return null;
+            const x0 = sh.xStart ?? 160;
+            const x1 = sh.xEnd ?? 1500;
+            const span = (x1 - x0) * Math.max(0, Math.min(1, sh.prog));
+            const cx = x0 + span * 0.5;
+            const angle = Math.atan2(Math.max(60, sh.y - 260), Math.max(300, span)) * (180 / Math.PI) * 0.35;
+            return (
+              <ellipse
+                key={`shaft-${i}`}
+                cx={cx}
+                cy={sh.y}
+                rx={Math.max(80, span * 0.62)}
+                ry={Math.max(48, sh.height * 0.9)}
+                transform={`rotate(${angle.toFixed(1)} ${cx.toFixed(0)} ${sh.y.toFixed(0)})`}
+                fill="url(#nos-extra-soft)"
+                opacity={sh.opacity * 0.78}
+                filter="url(#nos-blur-40)"
+              />
+            );
+          })}
+        </svg>
+
+        {/* Subtle moving sash-window shadow band across cream plaster wall (light tells time!) */}
+        <div
+          style={{
+            position: "absolute",
+            left: 440 + tSun * 900,
+            top: 0,
+            width: 380,
+            height: 735,
+            background:
+              "linear-gradient(90deg, rgba(168,128,72,0) 0%, rgba(168,128,72,0.12) 50%, rgba(168,128,72,0) 100%)",
+            transform: "skewX(-14deg)",
+            pointerEvents: "none",
+          }}
+        />
+
+        {/* Warm sweeping sash-window sunlit pane projection across plaster & wooden sill */}
+        {windowPaneSweep && windowPaneSweep.opacity > 0.01 ? (() => {
+          const wp = Math.max(0, Math.min(1, windowPaneSweep.prog));
+          const bright = windowPaneSweep.bright ?? 0.24;
+          const baseX = 430 + wp * 690;
+          return (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                pointerEvents: "none",
+                opacity: windowPaneSweep.opacity,
+              }}
+            >
+              {[0, 1, 2].map((col) => (
+                <div
+                  key={`wp-${col}`}
+                  style={{
+                    position: "absolute",
+                    left: baseX + col * 240,
+                    top: 120 + col * 26,
+                    width: 196,
+                    height: 615 - col * 24,
+                    borderRadius: 18,
+                    background: `linear-gradient(155deg, rgba(255,248,220,${(
+                      bright * 1.15
+                    ).toFixed(3)}) 0%, rgba(255,234,176,${bright.toFixed(
+                      3
+                    )}) 65%, rgba(255,222,144,${(bright * 0.45).toFixed(3)}) 100%)`,
+                    transform: "skewX(-15deg)",
+                    filter: "blur(8px)",
+                    mixBlendMode: "screen",
+                  }}
+                />
+              ))}
+              {/* Matching sunlit patch sliding across the wooden sill top */}
+              <div
+                style={{
+                  position: "absolute",
+                  left: Math.max(410, baseX - 90),
+                  top: 735,
+                  width: 720,
+                  height: 224,
+                  borderRadius: 16,
+                  background: `linear-gradient(100deg, rgba(255,242,196,${(
+                    bright * 0.9
+                  ).toFixed(3)}) 0%, rgba(255,226,152,${(bright * 1.25).toFixed(
+                    3
+                  )}) 50%, rgba(255,216,130,0) 100%)`,
+                  transform: "skewX(-24deg)",
+                  filter: "blur(10px)",
+                  mixBlendMode: "screen",
+                }}
+              />
+            </div>
+          );
+        })() : null}
+
+        {/* Flat watercolor measure ribbons directly on the wooden sill (s07 equal-length share comparison) */}
+        {sillRibbons?.map((rb, i) => {
+          if (rb.opacity <= 0.01 || rb.prog <= 0.01) return null;
+          const fullW = rb.xEnd - rb.xStart;
+          const curW = fullW * Math.max(0, Math.min(1, rb.prog));
+          const h = rb.height ?? 16;
+          return (
+            <div
+              key={`rb-${i}`}
+              style={{
+                position: "absolute",
+                left: rb.xStart,
+                top: rb.y - h / 2,
+                width: curW,
+                height: h,
+                borderRadius: 999,
+                background: rb.color,
+                opacity: rb.opacity,
+                boxShadow: "0 1px 3px rgba(42,27,14,0.28)",
+                pointerEvents: "none",
+              }}
+            />
+          );
+        })}
+
+        {/* Soft borderless glass-blue wash beneath s03 control group (no rectangle border!) */}
+        {s03ControlBand && s03ControlBand.opacity > 0.01 && s03ControlBand.prog > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 330,
+              top: 868,
+              width: 1120 * Math.max(0, Math.min(1, s03ControlBand.prog)),
+              height: 46,
+              borderRadius: "50%",
+              background:
+                "linear-gradient(90deg, rgba(110,162,184,0.28) 0%, rgba(185,216,229,0.22) 80%, rgba(185,216,229,0) 100%)",
+              filter: "blur(10px)",
+              opacity: s03ControlBand.opacity,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Subtle empty-slot ovals on back sill showing where 5 cracked tubes left */}
+        {emptySlots?.map((es, i) => (
+          <div
+            key={`gap-${i}`}
+            style={{
+              position: "absolute",
+              left: es.x - 125 * es.scale,
+              top: es.baseY - 26 * es.scale,
+              width: 250 * es.scale,
+              height: 44 * es.scale,
+              borderRadius: "50%",
+              border: `2px dashed rgba(62, 42, 22, ${(0.34 * es.opacity).toFixed(3)})`,
+              background: `rgba(250, 240, 220, ${(0.10 * es.opacity).toFixed(3)})`,
+              boxSizing: "border-box",
+            }}
+          />
+        ))}
+
+        {/* Soft translucent group-share washes BEHIND shoots (s07 100% blue vs 50% amber) */}
+        {rowWashes?.map((rw) => {
+          if (rw.opacity <= 0.01 || rw.prog <= 0.01) return null;
+          const x0 = (rw.xStart - worldTx) / cam.scale;
+          const y0 = (rw.yTop - worldTy) / cam.scale;
+          const fullW = (rw.xEnd - rw.xStart) / cam.scale;
+          const h = (rw.yBottom - rw.yTop) / cam.scale;
+          const curW = fullW * Math.max(0, Math.min(1, rw.prog));
+          return (
+            <div
+              key={rw.id}
+              style={{
+                position: "absolute",
+                left: x0,
+                top: y0,
+                width: curW,
+                height: h,
+                borderRadius: 18,
+                background: rw.color,
+                opacity: rw.opacity,
+                pointerEvents: "none",
+              }}
+            />
+          );
+        })}
+
+        {/* Layer 2: Walnut exclusion tray (s04-s09) */}
+        {trayOp > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: TRAY_POS.centerX - TRAY_POS.width / 2 + trayOx,
+              top: TRAY_POS.baseY - TRAY_POS.height + trayOy,
+              width: TRAY_POS.width,
+              height: TRAY_POS.height,
+              opacity: trayOp,
+            }}
+          >
+            {/* Soft contact shadow beneath walnut tray */}
+            <div
+              style={{
+                position: "absolute",
+                left: 6,
+                bottom: -6,
+                width: TRAY_POS.width + 18,
+                height: 18,
+                borderRadius: "50%",
+                background: "rgba(38,24,12,0.34)",
+                filter: "blur(5px)",
+              }}
+            />
+            <Img
+              src={mediaSrc("exclusion_tray.png")}
+              style={{ width: "100%", height: "100%", display: "block" }}
+            />
+          </div>
+        ) : null}
+
+        {/* Layer 3 & 4: All shoots (back row, tray excluded shoots, front row) */}
+        {sortedShoots.map((item) => (
+          <React.Fragment key={item.id}>
+            <ShootActor item={item} sunTime={tSun} mediaSrc={mediaSrc} />
+            {item.extraCounted ? (
+              <div
+                data-counted={item.extraCounted}
+                style={{
+                  position: "absolute",
+                  left: item.x - 1,
+                  top: item.baseY - 1,
+                  width: 2,
+                  height: 2,
+                  pointerEvents: "none",
+                }}
+              />
+            ) : null}
+          </React.Fragment>
+        ))}
+
+        {/* Layer 5: Three thin soft reflected light rays off pale sandy soil in s08 (NO polygon wedge!) */}
+        {reflectedRays && reflectedRays.opacity > 0.01 ? (() => {
+          const { x, baseY, scale: sc, shootMag = 1.0, opacity: rop, inReveal, bounceReveal, interiorWarmth } =
+            reflectedRays;
+          const bx = SHOOT_IMG.stemBaseX.upright;
+          const by = SHOOT_IMG.stemBaseY;
+          const toW = (lx: number, ly: number, isStemPart = false) => {
+            const mx = isStemPart ? bx + (lx - bx) * shootMag : lx;
+            const my = isStemPart ? by + (ly - by) * shootMag : ly;
+            return {
+              x: x + (mx - SHOOT_IMG.potBottomCx) * sc,
+              y: baseY + (my - SHOOT_IMG.potBottomY) * sc,
+            };
+          };
+          const rimPt = (lx: number, ly: number) => toW(lx, ly, true);
+          const soilPts = [
+            { sx: 392, sy: 516, mx: 462, my: 428, ex: 508, ey: 328 },
+            { sx: 416, sy: 522, mx: 478, my: 434, ex: 518, ey: 324 },
+            { sx: 438, sy: 526, mx: 494, my: 440, ex: 526, ey: 322 },
+            { sx: 462, sy: 530, mx: 512, my: 448, ex: 536, ey: 328 },
+            { sx: 484, sy: 528, mx: 528, my: 454, ex: 544, ey: 334 },
+          ];
+          const sp = toW(446, 520, false);
+          const rimCenter = rimPt(522, 344);
+          return (
+            <svg
+              width={CANVAS_W}
+              height={CANVAS_H}
+              viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "visible" }}
+            >
+              <defs>
+                <radialGradient id="nos-s08-soil-glow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="rgba(255,248,214,0.92)" />
+                  <stop offset="55%" stopColor="rgba(255,232,162,0.56)" />
+                  <stop offset="100%" stopColor="rgba(255,222,140,0)" />
+                </radialGradient>
+                <radialGradient id="nos-s08-inner" cx="50%" cy="88%" r="88%">
+                  <stop offset="0%" stopColor="rgba(255,246,202,0.96)" />
+                  <stop offset="52%" stopColor="rgba(255,224,142,0.58)" />
+                  <stop offset="100%" stopColor="rgba(255,214,120,0)" />
+                </radialGradient>
+                <filter id="nos-s08-ray-blur" x="-40%" y="-40%" width="180%" height="180%">
+                  <feGaussianBlur stdDeviation="2.4" />
+                </filter>
+                <filter id="nos-s08-soft-glow" x="-60%" y="-60%" width="220%" height="220%">
+                  <feGaussianBlur stdDeviation="7" />
+                </filter>
+              </defs>
+
+              {/* Soft warm sunlight patch on sandy soil */}
+              {inReveal > 0.05 ? (
+                <ellipse
+                  cx={sp.x}
+                  cy={sp.y}
+                  rx={172 * sc * Math.min(1, 0.25 + inReveal * 0.95)}
+                  ry={58 * sc}
+                  fill="url(#nos-s08-soil-glow)"
+                  opacity={Math.min(1, 0.4 + inReveal * 0.8) * rop}
+                  filter="url(#nos-s08-soft-glow)"
+                />
+              ) : null}
+
+              {/* Five crisp-yet-soft warm rays: window -> pale soil -> bounce up into open rim */}
+              {soilPts.map((pt, i) => {
+                const p0 = toW(pt.sx, pt.sy, false);
+                const pm = toW(pt.mx, pt.my, true);
+                const p1 = rimPt(pt.ex, pt.ey);
+                const pIn = toW(pt.sx - 350, pt.sy - 190, false);
+                const inLen = Math.max(0, Math.min(1, (inReveal - i * 0.09) / 0.52));
+                const bLen = Math.max(0, Math.min(1, (bounceReveal - i * 0.11) / 0.52));
+                const inEndX = pIn.x + (p0.x - pIn.x) * inLen;
+                const inEndY = pIn.y + (p0.y - pIn.y) * inLen;
+                return (
+                  <g key={i} opacity={rop} filter="url(#nos-s08-ray-blur)">
+                    {inLen > 0.01 ? (
+                      <line
+                        x1={pIn.x}
+                        y1={pIn.y}
+                        x2={inEndX}
+                        y2={inEndY}
+                        stroke="rgba(255,244,198,0.92)"
+                        strokeWidth={14 * sc}
+                        strokeLinecap="round"
+                      />
+                    ) : null}
+                    {bLen > 0.01 ? (
+                      <path
+                        d={`M ${p0.x} ${p0.y} Q ${pm.x} ${pm.y} ${p1.x} ${p1.y}`}
+                        fill="none"
+                        stroke="rgba(255,246,208,0.98)"
+                        strokeWidth={15.5 * sc}
+                        strokeLinecap="round"
+                        pathLength={100}
+                        strokeDasharray="100 100"
+                        strokeDashoffset={100 * (1 - bLen)}
+                      />
+                    ) : null}
+                  </g>
+                );
+              })}
+
+              {/* Soft warm glow rising gently inside open bottom rim of black cap */}
+              {interiorWarmth > 0.01 ? (
+                <ellipse
+                  cx={rimCenter.x}
+                  cy={rimCenter.y - 78 * sc * shootMag * interiorWarmth}
+                  rx={68 * sc * shootMag}
+                  ry={(54 + 106 * interiorWarmth) * sc * shootMag}
+                  fill="url(#nos-s08-inner)"
+                  opacity={rop * Math.min(1, interiorWarmth * 1.25)}
+                  filter="url(#nos-s08-soft-glow)"
+                />
+              ) : null}
+            </svg>
+          );
+        })() : null}
+
+        {/* Layer 6: Paint brush prop (s03) */}
+        {brush && brush.opacity > 0.01 ? (() => {
+          const bw = brush.width ?? 220;
+          const bh = (bw * 194) / 654;
+          const left = brush.tipX - bw * 0.03;
+          const top = brush.tipY - bh * 0.90;
+          return (
+            <div
+              style={{
+                position: "absolute",
+                left,
+                top,
+                width: bw,
+                height: bh,
+                opacity: brush.opacity,
+                transformOrigin: `${bw * 0.03}px ${bh * 0.90}px`,
+                transform: `rotate(${brush.rotateDeg ?? 0}deg)`,
+                pointerEvents: "none",
+              }}
+            >
+              <Img
+                src={mediaSrc("paint_brush.png")}
+                style={{ width: "100%", height: "100%", display: "block" }}
+              />
+            </div>
+          );
+        })() : null}
+
+        {/* Layer 7: Generic hand with oatmeal-linen cuff (ALWAYS in front of every plant, sleeve exits right edge!) */}
+        {hand && hand.opacity > 0.01 ? (() => {
+          const hw = hand.width ?? 440;
+          const hh = (hw * 494) / 950;
+          const left = hand.tipX - hw * 0.11;
+          const top = hand.tipY - hh * 0.54;
+          const ctScale = hand.carryingTubeScale ?? 0.25;
+          const tw = TUBE_SPEC.width * ctScale;
+          const th = TUBE_SPEC.height * ctScale;
+          return (
+            <div
+              style={{
+                position: "absolute",
+                left,
+                top,
+                width: hw,
+                height: hh,
+                opacity: hand.opacity,
+                transformOrigin: `${hw * 0.11}px ${hh * 0.54}px`,
+                transform: `rotate(${hand.rotateDeg ?? 0}deg)`,
+                zIndex: 2000,
+                pointerEvents: "none",
+              }}
+            >
+              {hand.carryingTube ? (
+                <Img
+                  src={mediaSrc(
+                    hand.carryingTube === "clear" ? "tube_clear.png" : "tube_black.png"
+                  )}
+                  style={{
+                    position: "absolute",
+                    left: hw * 0.11 - tw / 2,
+                    top: hh * 0.50 - th * 0.18,
+                    width: tw,
+                    height: th,
+                    display: "block",
+                    opacity: hand.carryingTube === "clear" ? 0.88 : 1,
+                  }}
+                />
+              ) : null}
+              {/* Director, 01:30: no hand and no sleeve, the clear tube comes down by itself (a painted sleeve that ends in a flat block looks pasted) */}
+            </div>
+          );
+        })() : null}
+
+        {/* Subtle morning-reset light lift wash (s01->s02 handover) */}
+        {resetFlash > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `rgba(255, 248, 232, ${(resetFlash * 0.30).toFixed(3)})`,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* ==================== SCREEN-SPACE UI / TEXT LAYER (outside camera) ==================== */}
+      <svg
+        width={CANVAS_W}
+        height={CANVAS_H}
+        viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Crisp screen-space share bars (guaranteed unobstructed by shoots or tubes) */}
+        {screenBars?.map((bar) => {
+          if (bar.opacity <= 0.01 || bar.prog <= 0.01) return null;
+          const fullW = bar.xEnd - bar.xStart;
+          const curW = fullW * Math.max(0, Math.min(1, bar.prog));
+          const h = bar.height ?? 14;
+          return (
+            <g key={bar.id} opacity={bar.opacity}>
+              <rect
+                x={bar.xStart}
+                y={bar.y - h / 2 + 2}
+                width={curW}
+                height={h}
+                rx={h / 2}
+                fill="rgba(32,20,10,0.28)"
+              />
+              <rect
+                x={bar.xStart}
+                y={bar.y - h / 2}
+                width={curW}
+                height={h}
+                rx={h / 2}
+                fill={bar.color}
+              />
+            </g>
+          );
+        })}
+
+        {/* Crisp horizontal row brackets (spanning a whole group) */}
+        {brackets?.map((br) => {
+          if (br.opacity <= 0.01) return null;
+          const dir = br.tickDir ?? 1;
+          const th = br.tickHeight ?? 14;
+          const sw = br.strokeWidth ?? 3;
+          const col = br.color ?? PALETTE.ink;
+          return (
+            <path
+              key={br.id}
+              d={`M ${br.xLeft} ${br.y + dir * th} L ${br.xLeft} ${br.y} L ${br.xRight} ${br.y} L ${br.xRight} ${br.y + dir * th}`}
+              fill="none"
+              stroke={col}
+              strokeWidth={sw}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={br.opacity}
+            />
+          );
+        })}
+
+        {/* Dashed vertical midpoint line for s07 equal-length share comparison (screen-space, crisp) */}
+        {s07MidLine && s07MidLine.opacity > 0.01 && s07MidLine.prog > 0.01 ? (
+          <line
+            x1={s07MidLine.x}
+            y1={s07MidLine.yTop}
+            x2={s07MidLine.x}
+            y2={
+              s07MidLine.yTop +
+              (s07MidLine.yBottom - s07MidLine.yTop) *
+                Math.max(0, Math.min(1, s07MidLine.prog))
+            }
+            stroke={PALETTE.ink}
+            strokeWidth={3}
+            strokeDasharray="11 8"
+            opacity={0.72 * s07MidLine.opacity}
+          />
+        ) : null}
+
+        {labels.flatMap((lbl) =>
+          (lbl.leaders ?? []).map((ld, i) => {
+            if (lbl.opacity <= 0.02) return null;
+            const pts = [
+              { x: ld.startX, y: ld.startY },
+              ...(ld.via ?? []),
+              { x: ld.targetX, y: ld.targetY },
+            ];
+            const polyStr = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+            return (
+              <g key={`${lbl.id}-ld-${i}`} opacity={lbl.opacity * 0.92}>
+                <polyline
+                  points={polyStr}
+                  fill="none"
+                  stroke={ld.color ?? PALETTE.ink}
+                  strokeWidth={2.6}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <circle
+                  cx={ld.targetX}
+                  cy={ld.targetY}
+                  r={5.8}
+                  fill={ld.color ?? PALETTE.ink}
+                />
+              </g>
+            );
+          })
+        )}
+      </svg>
+
+      {questionMark && questionMark.opacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: questionMark.x - 42,
+            top: questionMark.y - 68,
+            width: 84,
+            height: 112,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 96,
+            fontWeight: 700,
+            color: PALETTE.ink,
+            opacity: questionMark.opacity * 0.85,
+            lineHeight: 1,
+            pointerEvents: "none",
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+
+      {labels.map((lbl) => {
+        if (lbl.opacity <= 0.01) return null;
+        const align = lbl.align ?? "center";
+        const tx = align === "left" ? "0%" : align === "right" ? "-100%" : "-50%";
+        const ph = lbl.pillHighlight ?? 0;
+        const isDark = lbl.onDarkWood ?? false;
+        return (
+          <div
+            key={lbl.id}
+            data-safe-check="true"
+            data-fixed-number={lbl.fixedReason}
+            style={{
+              position: "absolute",
+              left: lbl.x,
+              top: lbl.y,
+              transform: `translate(${tx}, -50%)`,
+              opacity: lbl.opacity,
+              fontSize: lbl.fontSize ?? 46,
+              fontWeight: lbl.fontWeight ?? 600,
+              lineHeight: 1.15,
+              letterSpacing: "-0.01em",
+              color: isDark ? PALETTE.creamText : lbl.color ?? PALETTE.ink,
+              textShadow: isDark ? "0 2px 6px rgba(24,14,6,0.78)" : "none",
+              whiteSpace: lbl.maxWidth ? "normal" : "nowrap",
+              maxWidth: lbl.maxWidth,
+              pointerEvents: "none",
+              ...(isDark && !lbl.pill
+                ? {
+                    padding: "8px 20px",
+                    borderRadius: 14,
+                    background: "rgba(68, 45, 28, 0.86)",
+                    boxShadow: "0 2px 10px rgba(24, 14, 6, 0.24)",
+                  }
+                : {}),
+              ...(lbl.pill
+                ? {
+                    padding: "12px 30px",
+                    minWidth: lbl.minWidth,
+                    textAlign: "center" as const,
+                    borderRadius: 999,
+                    background:
+                      ph > 0.02
+                        ? `rgba(243, 199, 118, ${(0.88 + 0.1 * ph).toFixed(3)})`
+                        : PALETTE.pillBg,
+                    border: `${ph > 0.02 ? 3.5 : 2.5}px solid ${
+                      ph > 0.02 ? PALETTE.ink : PALETTE.pillBorder
+                    }`,
+                    boxShadow: "0 4px 12px rgba(42,37,32,0.12)",
+                  }
+                : {}),
+            }}
+          >
+            {lbl.content}
+          </div>
+        );
+      })}
+
+      {overlay}
+    </div>
+  );
+};
+
+// ===== model.ts =====
+export const PALETTE = {
+  sillWood: "#8A6240",
+  plaster: "#EFE6D5",
+  amber: "#E5A23C",
+  amberSoft: "#F3C776",
+  amberDeep: "#D97F22",
+  sproutGreen: "#5F8D4E",
+  terracotta: "#B86B4B",
+  glassBlue: "#B9D8E5",
+  glassEdge: "#6EA2B8",
+  blackPaint: "#2C2E33",
+  walnut: "#6E4B32",
+  ink: "#2A2520",
+  inkMuted: "#5B5146",
+  creamText: "#FAF3E6",
+  pillBg: "rgba(248, 241, 227, 0.94)",
+  pillBorder: "rgba(42, 37, 32, 0.34)",
+} as const;
+
+export const CANVAS_W = 1920;
+export const CANVAS_H = 1080;
+
+export const SAFE = {
+  left: 96,
+  right: 1824,
+  top: 54,
+  bottom: 1026,
+} as const;
+
+export type ShootPose = "upright" | "slight" | "strong";
+export type TubeKind = "none" | "clear" | "black" | "black_cracked";
+
+/** Measured coordinates in 1024x1024 shoot_*.png space. */
+export const SHOOT_IMG = {
+  size: 1024,
+  potBottomCx: 512.5,
+  potBottomY: 883,
+  potRimY: 444,
+  potWidth: 421,
+  stemBaseY: 524,
+  stemBaseX: {
+    upright: 508,
+    slight: 510,
+    strong: 502,
+  } as Record<ShootPose, number>,
+  stemTipUprightY: 184,
+} as const;
+
+/**
+ * shoot_upright.png is painted leaning +6.26 deg right from vertical.
+ * Applying this base counter-rotation keeps every upright shoot truly vertical.
+ */
+export const BASE_UPRIGHT_LEAN_DEG = -6.25;
+
+/**
+ * Tube placement in 1024x1024 shoot space (identical tube size across all 3 poses).
+ * Caps enclose the upper ~50% of the green sheath, leaving the lower green half clearly visible & sunlit.
+ */
+export const TUBE_SPEC = {
+  width: 79,
+  height: 222,
+  poses: {
+    upright: { cx: 522, bottomY: 356, rotateDeg: 6.5 },
+    slight: { cx: 494, bottomY: 352, rotateDeg: -22 },
+    strong: { cx: 422, bottomY: 342, rotateDeg: -53.5 },
+  } as Record<ShootPose, { cx: number; bottomY: number; rotateDeg: number }>,
+} as const;
+
+/** 1.25x larger than previous 1.6 so shoots & tubes read clearly on a phone. */
+export const GROUP_SHOOT_MAG = 2.0;
+
+export interface CameraState {
+  scale: number;
+  cx: number;
+  cy: number;
+}
+
+export const CAM_FULL: CameraState = { scale: 1.0, cx: 960, cy: 540 };
+
+/**
+ * Close sill camera used across all group scenes (s03 end, s04, s05_hold, s05b, s06, s07, s09).
+ * Left edge wx = 1140 - 960/1.24 = 365.8 -> sunlit sash window sliver spans screen x = 0..100 px.
+ */
+export const CAM_GROUP: CameraState = { scale: 1.24, cx: 1140, cy: 610 };
+
+export function clampCam(cam: CameraState): CameraState {
+  const s = Math.max(1, cam.scale);
+  const halfW = CANVAS_W / (2 * s);
+  const halfH = CANVAS_H / (2 * s);
+  return {
+    scale: s,
+    cx: Math.max(halfW, Math.min(CANVAS_W - halfW, cam.cx)),
+    cy: Math.max(halfH, Math.min(CANVAS_H - halfH, cam.cy)),
+  };
+}
+
+export function lerpCam(a: CameraState, b: CameraState, t: number): CameraState {
+  const c = Math.max(0, Math.min(1, t));
+  return clampCam({
+    scale: a.scale + (b.scale - a.scale) * c,
+    cx: a.cx + (b.cx - a.cx) * c,
+    cy: a.cy + (b.cy - a.cy) * c,
+  });
+}
+
+export function worldToScreen(wx: number, wy: number, cam: CameraState): { x: number; y: number } {
+  return {
+    x: CANVAS_W / 2 + (wx - cam.cx) * cam.scale,
+    y: CANVAS_H / 2 + (wy - cam.cy) * cam.scale,
+  };
+}
+
+export function screenToWorld(sx: number, sy: number, cam: CameraState): { x: number; y: number } {
+  return {
+    x: cam.cx + (sx - CANVAS_W / 2) / cam.scale,
+    y: cam.cy + (sy - CANVAS_H / 2) / cam.scale,
+  };
+}
+
+export interface SlotPos {
+  x: number;
+  baseY: number;
+  scale: number;
+}
+
+export function groupPosFromScreen(sx: number, sy: number, screenScale: number): SlotPos {
+  const w = screenToWorld(sx, sy, CAM_GROUP);
+  return {
+    x: w.x,
+    baseY: w.y,
+    scale: screenScale / CAM_GROUP.scale,
+  };
+}
+
+/** Deterministic seeded PRNG (no Math.random). */
+export function seeded(seed: number): number {
+  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+
+/**
+ * Roster constants matching Darwin & Darwin (1880), ch. IX, pp. 468-473.
+ * Placing the single strongly-bent black shoot at index 0 (far left) guarantees it never
+ * overlaps an upright neighbor when bending in place in s05b or before sorting in s06.
+ */
+export const CLEAR_COUNT = 9;
+export const BLACK_TOTAL_COUNT = 19;
+export const CRACKED_INDICES = [3, 7, 10, 14, 17] as const;
+export const BLACK_STRONG_INDICES = [0] as const;
+export const BLACK_SLIGHT_INDICES = [2, 6, 9, 12, 15, 18] as const;
+export const BLACK_UPRIGHT_INDICES = [1, 4, 5, 8, 11, 13, 16] as const;
+export const HERO_BLACK_INDEX = 1;
+
+export const CRACKED_SET = new Set<number>(CRACKED_INDICES);
+export const BLACK_STRONG_SET = new Set<number>(BLACK_STRONG_INDICES);
+export const BLACK_SLIGHT_SET = new Set<number>(BLACK_SLIGHT_INDICES);
+export const BLACK_UPRIGHT_SET = new Set<number>(BLACK_UPRIGHT_INDICES);
+export const INTACT_BLACK_INDICES = Array.from({ length: BLACK_TOTAL_COUNT }, (_, i) => i).filter(
+  (i) => !CRACKED_SET.has(i)
+);
+
+// Runtime sanity checks on module load so counts can never drift from source facts.
+if (CRACKED_INDICES.length !== 5) throw new Error("Expected exactly 5 cracked tubes");
+if (BLACK_STRONG_INDICES.length !== 1) throw new Error("Expected exactly 1 strong black shoot");
+if (BLACK_SLIGHT_INDICES.length !== 6) throw new Error("Expected exactly 6 slight black shoots");
+if (BLACK_UPRIGHT_INDICES.length !== 7) throw new Error("Expected exactly 7 upright black shoots");
+if (INTACT_BLACK_INDICES.length !== 14) throw new Error("Expected exactly 14 intact black shoots");
+if (
+  CRACKED_INDICES.length +
+    BLACK_STRONG_INDICES.length +
+    BLACK_SLIGHT_INDICES.length +
+    BLACK_UPRIGHT_INDICES.length !==
+  BLACK_TOTAL_COUNT
+) {
+  throw new Error("Black shoot category counts do not sum to 19");
+}
+if (!BLACK_UPRIGHT_SET.has(HERO_BLACK_INDEX)) {
+  throw new Error("Hero black shoot must remain upright");
+}
+
+export function blackOutcomePose(idx: number): ShootPose {
+  if (BLACK_STRONG_SET.has(idx)) return "strong";
+  if (BLACK_SLIGHT_SET.has(idx)) return "slight";
+  return "upright";
+}
+
+/**
+ * Permanent wooden sill coordinates calibrated to sill_bg.jpg.
+ * During group views, World smoothly extends the sill wood surface from wy=658..1005
+ * so the raised back row (sy=620) and lowered front row (sy=986) both rest solidly on wood.
+ */
+export const SILL = {
+  wallSeamY: 735,
+  frontLipY: 960,
+  windowRightX: 465,
+} as const;
+
+// Back row raised 90 px (710 -> 620), front row lowered 40 px (946 -> 986).
+export const GROUP_FRONT_SCREEN_Y = 986;
+export const GROUP_BACK_SCREEN_Y = 620;
+
+export const CLEAR_ROW_SCREEN_SCALE = 0.22;
+export const BLACK19_ROW_SCREEN_SCALE = 0.20;
+export const BLACK14_ROW_SCREEN_SCALE = 0.215;
+/** Cracked shoots keep 70% of their back-row size inside the walnut exclusion tray. */
+export const TRAY_SHOOT_SCREEN_SCALE = BLACK14_ROW_SCREEN_SCALE * 0.7;
+
+export const CLEAR_ROW_START_SX = 220;
+export const CLEAR_ROW_PITCH_SX = 146;
+
+/**
+ * 9 clear-tube shoots across the front sill.
+ * Spans screen x = 220..1388 (left bent tube edge x=94, right pot edge x=1434).
+ */
+export function clearSlotPos(idx: number): SlotPos {
+  return groupPosFromScreen(
+    CLEAR_ROW_START_SX + idx * CLEAR_ROW_PITCH_SX,
+    GROUP_FRONT_SCREEN_Y,
+    CLEAR_ROW_SCREEN_SCALE
+  );
+}
+
+/**
+ * 19 black-tube shoots across the back sill (before 5 cracked tubes leave).
+ * Spans screen x = 152..1772 (pitch 90 px; pot width 84 px, upright tube width 32 px).
+ */
+export function blackSlotPos(idx: number): SlotPos {
+  return groupPosFromScreen(152 + idx * 90, GROUP_BACK_SCREEN_Y, BLACK19_ROW_SCREEN_SCALE);
+}
+
+/**
+ * 14 intact black-tube shoots spread evenly across the back sill after the 5 cracked ones leave.
+ * Pitch = 116 px, screen x = 225..1733 (strong left-most shoot reaches x=101 when bent).
+ */
+export function intactBlack14Pos(idx: number): SlotPos {
+  const rank = INTACT_BLACK_INDICES.indexOf(idx);
+  const safeRank = rank >= 0 ? rank : 0;
+  return groupPosFromScreen(
+    225 + safeRank * 116,
+    GROUP_BACK_SCREEN_Y,
+    BLACK14_ROW_SCREEN_SCALE
+  );
+}
+
+/** Walnut exclusion tray sits cleanly right of the front row in CAM_GROUP, sized for 5 shoots at 70%. */
+export const TRAY_SCREEN = {
+  centerX: 1696,
+  baseY: 988,
+  width: 368,
+  height: Math.round((368 * 230) / 712),
+} as const;
+
+export const TRAY_POS = (() => {
+  const w = screenToWorld(TRAY_SCREEN.centerX, TRAY_SCREEN.baseY, CAM_GROUP);
+  return {
+    centerX: w.x,
+    baseY: w.y,
+    width: TRAY_SCREEN.width / CAM_GROUP.scale,
+    height: TRAY_SCREEN.height / CAM_GROUP.scale,
+  };
+})();
+
+export function traySlotPos(crackedOrderIdx: number): SlotPos {
+  const spacing = 64;
+  const startSx = TRAY_SCREEN.centerX - spacing * 2;
+  return groupPosFromScreen(
+    startSx + crackedOrderIdx * spacing,
+    TRAY_SCREEN.baseY - 30,
+    TRAY_SHOOT_SCREEN_SCALE
+  );
+}
+
+/**
+ * Sorted back-row positions: [1 strong | 6 slight | clear gap | 7 upright].
+ * Retained from s06 through s07 and s09 so no unsorted row ever returns.
+ */
+export const SORTED_LAYOUT = {
+  strongX: 225,
+  slightStart: 395,
+  pitch: 102,
+  uprightStart: 1107,
+} as const;
+
+export function sortedBlackBackPos(idx: number): SlotPos {
+  const strongPos = BLACK_STRONG_INDICES.indexOf(idx as (typeof BLACK_STRONG_INDICES)[number]);
+  if (strongPos >= 0) {
+    return groupPosFromScreen(SORTED_LAYOUT.strongX, GROUP_BACK_SCREEN_Y, BLACK14_ROW_SCREEN_SCALE);
+  }
+  const slightPos = BLACK_SLIGHT_INDICES.indexOf(idx as (typeof BLACK_SLIGHT_INDICES)[number]);
+  if (slightPos >= 0) {
+    return groupPosFromScreen(
+      SORTED_LAYOUT.slightStart + slightPos * SORTED_LAYOUT.pitch,
+      GROUP_BACK_SCREEN_Y,
+      BLACK14_ROW_SCREEN_SCALE
+    );
+  }
+  const upPos = BLACK_UPRIGHT_INDICES.indexOf(idx as (typeof BLACK_UPRIGHT_INDICES)[number]);
+  if (upPos >= 0) {
+    return groupPosFromScreen(
+      SORTED_LAYOUT.uprightStart + upPos * SORTED_LAYOUT.pitch,
+      GROUP_BACK_SCREEN_Y,
+      BLACK14_ROW_SCREEN_SCALE
+    );
+  }
+  return intactBlack14Pos(idx);
+}
+
+export const S06_GROUP_CENTERS_SCREEN_X = {
+  strong: SORTED_LAYOUT.strongX,
+  slight: SORTED_LAYOUT.slightStart + 2.5 * SORTED_LAYOUT.pitch, // 650
+  upright: SORTED_LAYOUT.uprightStart + 3 * SORTED_LAYOUT.pitch, // 1413
+} as const;
+
+/** Exact midpoint line between the 7 bent back-row shoots and the 7 upright back-row shoots. */
+export const SORTED_MID_DIVIDER_SX = 1006;
+
+/** Horizontal span (screen px) of the 7 bent back-row shoots (for orange bar & "7 of 14 (50%)"). */
+export const BENT_BLACK_BAR_SCREEN = {
+  leftX: SORTED_LAYOUT.strongX - 48, // 177
+  rightX: SORTED_LAYOUT.slightStart + 5 * SORTED_LAYOUT.pitch + 48, // 953
+  centerX: Math.round((SORTED_LAYOUT.strongX - 48 + SORTED_LAYOUT.slightStart + 5 * SORTED_LAYOUT.pitch + 48) / 2), // 565
+} as const;
+
+/** Horizontal span (screen px) of the 9 bent clear front-row shoots (for blue bar & bracket). */
+export const CLEAR_ROW_BAR_SCREEN = {
+  leftX: CLEAR_ROW_START_SX - 48, // 172
+  rightX: CLEAR_ROW_START_SX + 8 * CLEAR_ROW_PITCH_SX + 48, // 1436
+  centerX: CLEAR_ROW_START_SX + 4 * CLEAR_ROW_PITCH_SX, // 804
+} as const;
+
+/**
+ * Compute world coordinates of a shoot's tip / bend / tube center / pot center for leader lines & hand grips.
+ * Correctly accounts for shootMag scaling and leanDeg (including upright vertical straightening!).
+ */
+export function shootAnchorWorld(
+  pos: SlotPos,
+  kind: "potBottom" | "potCenter" | "stemLower" | "tubeMid" | "tubeRim" | "tip" | "bend",
+  pose: ShootPose = "upright",
+  shootMag = 1.0,
+  extraLeanDeg = 0
+): { x: number; y: number } {
+  const s = pos.scale;
+  const bx = SHOOT_IMG.stemBaseX[pose];
+  const by = SHOOT_IMG.stemBaseY;
+  const baseLean = pose === "upright" ? BASE_UPRIGHT_LEAN_DEG : 0;
+  const lrad = ((baseLean + extraLeanDeg) * Math.PI) / 180;
+  const cosL = Math.cos(lrad);
+  const sinL = Math.sin(lrad);
+
+  const toW = (lx: number, ly: number, isStemPart = false) => {
+    let mx = lx;
+    let my = ly;
+    if (isStemPart) {
+      const dx = (lx - bx) * shootMag;
+      const dy = (ly - by) * shootMag;
+      mx = bx + dx * cosL - dy * sinL;
+      my = by + dx * sinL + dy * cosL;
+    }
+    return {
+      x: pos.x + (mx - SHOOT_IMG.potBottomCx) * s,
+      y: pos.baseY + (my - SHOOT_IMG.potBottomY) * s,
+    };
+  };
+
+  switch (kind) {
+    case "potBottom":
+      return { x: pos.x, y: pos.baseY };
+    case "potCenter":
+      return toW(512.5, 700, false);
+    case "stemLower":
+      return toW(bx, 425, true);
+    case "bend":
+      if (pose === "strong") return toW(462, 385, true);
+      if (pose === "slight") return toW(496, 395, true);
+      return toW(510, 410, true);
+    case "tubeMid": {
+      const ts = TUBE_SPEC.poses[pose];
+      const rad = (ts.rotateDeg * Math.PI) / 180;
+      const midDist = TUBE_SPEC.height * 0.5;
+      return toW(ts.cx + Math.sin(rad) * midDist, ts.bottomY - Math.cos(rad) * midDist, true);
+    }
+    case "tubeRim": {
+      const ts = TUBE_SPEC.poses[pose];
+      return toW(ts.cx, ts.bottomY, true);
+    }
+    case "tip":
+      if (pose === "strong") return toW(298, 232, true);
+      if (pose === "slight") return toW(448, 212, true);
+      return toW(534, 200, true);
+  }
+}
+
+export function assertCount(name: string, expected: number, actual: number): void {
+  if (expected !== actual) {
+    throw new Error(`Counter assertion failed for "${name}": displayed=${expected} drawn=${actual}`);
+  }
+}
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  assertCount,
+  BENT_BLACK_BAR_SCREEN,
+  BLACK_SLIGHT_INDICES,
+  BLACK_STRONG_INDICES,
+  BLACK_TOTAL_COUNT,
+  BLACK_UPRIGHT_INDICES,
+  blackOutcomePose,
+  blackSlotPos,
+  CAM_FULL,
+  CAM_GROUP,
+  type CameraState,
+  CLEAR_COUNT,
+  CLEAR_ROW_BAR_SCREEN,
+  clearSlotPos,
+  CRACKED_INDICES,
+  CRACKED_SET,
+  GROUP_SHOOT_MAG,
+  HERO_BLACK_INDEX,
+  intactBlack14Pos,
+  lerpCam,
+  PALETTE,
+  S06_GROUP_CENTERS_SCREEN_X,
+  shootAnchorWorld,
+  type ShootPose,
+  SORTED_MID_DIVIDER_SX,
+  sortedBlackBackPos,
+  traySlotPos,
+  worldToScreen,
+} from "./model";
+import {
+  type BracketSpec,
+  type LabelSpec,
+  type RowWashSpec,
+  type ScreenBarSpec,
+  type ShootRenderItem,
+  World,
+} from "./World";
+
+// Shared camera targets across seamless scene handovers
+const CAM_S01_CLOSE: CameraState = { scale: 1.88, cx: 880, cy: 615 };
+const CAM_S01_MID: CameraState = { scale: 1.62, cx: 905, cy: 625 };
+const CAM_S02_STAGE: CameraState = { scale: 1.0, cx: 960, cy: 540 };
+const CAM_S03_CLOSE_PAIR: CameraState = { scale: 2.05, cx: 815, cy: 685 };
+const CAM_S08_CLOSE: CameraState = { scale: 1.95, cx: 790, cy: 615 };
+
+// Helper: standard smooth cubic arc interpolation for pots gliding into tray
+function arcLerp(a: number, b: number, t: number, lift = 0): number {
+  const e = easeInOutCubic(t);
+  return a + (b - a) * e - Math.sin(Math.PI * Math.max(0, Math.min(1, t))) * lift;
+}
+
+// Helper: smooth bending angle + exact 1-frame pose swap for the slow 2.5 s peak in s05b & s02
+function slowBendState(
+  frame: number,
+  target: ShootPose,
+  startF: number,
+  swapSlightF: number,
+  swapStrongF: number,
+  endF: number
+): { pose: ShootPose; leanDeg: number } {
+  if (target === "upright" || frame <= startF) {
+    return { pose: "upright", leanDeg: 0 };
+  }
+  if (target === "slight") {
+    if (frame < swapSlightF) {
+      const t = easeInOutCubic(progress(frame, startF, swapSlightF - startF));
+      return { pose: "upright", leanDeg: lerp(0, -10, t) };
+    }
+    const settleT = easeOutCubic(progress(frame, swapSlightF, Math.max(12, endF - swapSlightF)));
+    return { pose: "slight", leanDeg: lerp(6, 0, settleT) };
+  }
+  // target === "strong"
+  if (frame < swapSlightF) {
+    const t = easeInOutCubic(progress(frame, startF, swapSlightF - startF));
+    return { pose: "upright", leanDeg: lerp(0, -11, t) };
+  }
+  if (frame < swapStrongF) {
+    const t = easeInOutCubic(progress(frame, swapSlightF, swapStrongF - swapSlightF));
+    return { pose: "slight", leanDeg: lerp(6, -13, t) };
+  }
+  const settleT = easeOutCubic(progress(frame, swapStrongF, Math.max(14, endF - swapStrongF)));
+  return { pose: "strong", leanDeg: lerp(8, 0, settleT) };
+}
+
+/**
+ * Helper: non-crossing 20-frame dissolve between two positions (fade out 10f -> snap at midpoint -> fade in 10f).
+ * Ensures ZERO pots pass through pots and ZERO tubes cross tubes while keeping exact DOM count = 1.
+ */
+function dissolveMove(
+  frame: number,
+  startF: number,
+  from: { x: number; baseY: number; scale: number },
+  to: { x: number; baseY: number; scale: number },
+  dur = 20
+): { x: number; baseY: number; scale: number; opacity: number; arrived: boolean } {
+  const same = Math.abs(from.x - to.x) < 2 && Math.abs(from.baseY - to.baseY) < 2;
+  if (same) {
+    return { ...to, opacity: 1, arrived: true };
+  }
+  if (frame < startF) {
+    return { ...from, opacity: 1, arrived: false };
+  }
+  const half = dur / 2;
+  if (frame < startF + half) {
+    const t = easeInOutCubic(progress(frame, startF, half));
+    return {
+      x: from.x,
+      baseY: from.baseY - t * 22,
+      scale: from.scale,
+      opacity: 1 - t,
+      arrived: false,
+    };
+  }
+  if (frame < startF + dur) {
+    const t = easeOutCubic(progress(frame, startF + half, half));
+    return {
+      x: to.x,
+      baseY: to.baseY - (1 - t) * 22,
+      scale: to.scale,
+      opacity: t,
+      arrived: false,
+    };
+  }
+  return { ...to, opacity: 1, arrived: true };
+}
+
+// ------------------------------------------------------------------ s01 (Hook — zero labels)
+const s01: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const fLean = at("leans toward the light");
+  const fTop = at("bend starts near the top");
+  const fAsk = at("which part senses");
+  const fUpper = at("upper tip");
+  const fLower = at("lower part");
+
+  const heroPos = { x: 910, baseY: 915, scale: 0.66 };
+
+  let pose: ShootPose = "upright";
+  if (frame >= fTop + 18) {
+    pose = "strong";
+  } else if (frame >= fLean + 4) {
+    pose = "slight";
+  }
+
+  const sunProg = easeInOutCubic(progress(frame, 8, Math.max(40, fTop + 42 - 8)));
+  const rewindStart = durationInFrames - 18;
+  const rewindT = easeInOutCubic(progress(frame, rewindStart, 18));
+  const sunTime = lerp(0.05 + sunProg * 0.62, 0.14, rewindT);
+
+  const tipHighlight =
+    frame >= fTop - 4 && frame < fLower + 12
+      ? Math.max(
+          0,
+          Math.min(1, fadeIn(frame, fTop - 4, 10) * fadeOut(frame, fAsk + 10, 18))
+        )
+      : 0;
+
+  const camPullQ = easeInOutCubic(progress(frame, fAsk - 6, 48));
+  const baseCam = lerpCam(CAM_S01_CLOSE, CAM_S01_MID, camPullQ);
+  const camera = lerpCam(baseCam, CAM_S02_STAGE, rewindT);
+
+  const neighborOp = fadeIn(frame, fUpper - 12, 24) * (1 - rewindT * 0.6);
+  const shownPose: ShootPose = frame >= durationInFrames - 6 ? "upright" : pose;
+  const resetFlash =
+    rewindT > 0 ? Math.sin(Math.PI * Math.min(1, rewindT * 1.15)) * 0.85 : 0;
+
+  const shoots: ShootRenderItem[] = [
+    {
+      id: "s01-hero",
+      x: heroPos.x,
+      baseY: heroPos.baseY,
+      scale: heroPos.scale,
+      pose: shownPose,
+      tube: "none",
+      tipHighlight: shownPose === "upright" ? 0 : tipHighlight,
+    },
+  ];
+  if (neighborOp > 0.02) {
+    shoots.push({
+      id: "s01-neighbor",
+      x: 1525,
+      baseY: 885,
+      scale: 0.45,
+      pose: "upright",
+      tube: "none",
+      opacity: neighborOp * 0.9,
+    });
+  }
+
+  return (
+    <World
+      camera={camera}
+      globalFrame={globalFrame}
+      sunTime={sunTime}
+      shoots={shoots}
+      resetFlash={resetFlash}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ title_card
+const title_card: React.FC = () => <BrandTitle />;
+
+// ------------------------------------------------------------------ s02 (Fix #6: Two large shoots, tip glow + downward arrow vs lower glow only; each bends once!)
+const s02: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const fUpper = at("upper part senses light");
+  const fAffects = at("affects the part below");
+  const fLower = at("lower part senses light");
+  const fChange = at("change one thing");
+  const fFair = at("fair test");
+  const fControlled = at("controlled experiment");
+
+  // Two LARGE upright shoots (scale 0.72 -> pots ~300 px wide, unmistakable on a phone!)
+  const rightEnter = easeOutCubic(progress(frame, 6, 26));
+  const leftStartX = lerp(910, 640, easeInOutCubic(progress(frame, 0, 24)));
+  const rightStartX = lerp(1960, 1300, rightEnter);
+
+  // Smooth zoom into s03 close-up pair near the end of s02
+  const outStart = Math.max(fFair + 16, durationInFrames - 36);
+  const outT = easeInOutCubic(progress(frame, outStart, durationInFrames - outStart));
+  const camera = lerpCam(CAM_S02_STAGE, CAM_S03_CLOSE_PAIR, outT);
+
+  // LEFT shoot:
+  // 1) Glow strictly at TIP (glowFrac = 0) on "upper part senses light"
+  // 2) Arrow runs DOWN inside the stem on "affects the part below"
+  // 3) Bends ONCE toward the light (upright -> slight), never snaps back!
+  const leftGlowOp = fadeIn(frame, fUpper - 4, 10) * fadeOut(frame, fChange - 4, 14);
+  const stemArrowFrac = easeInOutCubic(progress(frame, fAffects - 6, 36));
+  const stemArrowOp = fadeIn(frame, fAffects - 6, 6) * fadeOut(frame, fChange - 4, 14);
+  const leftBend = slowBendState(frame, "slight", fAffects + 18, fAffects + 34, fAffects + 50, fAffects + 58);
+
+  // RIGHT shoot:
+  // 1) Glow strictly at LOWER BEND (glowFrac = 0.88), NO arrow!
+  // 2) Bends ONCE toward the light (upright -> slight), never snaps back!
+  const rightGlowOp = fadeIn(frame, fLower - 4, 10) * fadeOut(frame, fChange - 4, 14);
+  const rightBend = slowBendState(frame, "slight", fLower + 16, fLower + 32, fLower + 48, fLower + 56);
+
+  // Keep each shoot cleanly upright only as handover completes into s03's fresh upright test pair
+  const leftPose: ShootPose = outT > 0.72 ? "upright" : leftBend.pose;
+  const rightPose: ShootPose = outT > 0.72 ? "upright" : rightBend.pose;
+  const leftLean = outT > 0.72 ? 0 : leftBend.leanDeg * (1 - outT);
+  const rightLean = outT > 0.72 ? 0 : rightBend.leanDeg * (1 - outT);
+
+  // Handover: smoothly glide both shoots into the two close-up pots of s03
+  const leftPos = {
+    x: lerp(leftStartX, 710, outT),
+    baseY: lerp(930, 865, outT),
+    scale: lerp(0.72, 0.36, outT),
+  };
+  const rightPos = {
+    x: lerp(rightStartX, 920, outT),
+    baseY: lerp(930, 865, outT),
+    scale: lerp(0.72, 0.36, outT),
+  };
+
+  const leftRing = fadeIn(frame, fUpper - 2, 10) * fadeOut(frame, fChange - 8, 12) * 0.78;
+  const rightRing = fadeIn(frame, fLower - 2, 10) * fadeOut(frame, fChange - 8, 12) * 0.78;
+
+  const extraShafts = [
+    {
+      xStart: 160,
+      xEnd: 740,
+      y: 440,
+      height: 120,
+      prog: easeInOutCubic(progress(frame, fUpper - 10, 32)),
+      opacity: fadeIn(frame, fUpper - 10, 8) * fadeOut(frame, fChange - 8, 12) * 0.75,
+    },
+    {
+      xStart: 200,
+      xEnd: 1380,
+      y: 660,
+      height: 108,
+      prog: easeInOutCubic(progress(frame, fLower - 10, 32)),
+      opacity: fadeIn(frame, fLower - 10, 8) * fadeOut(frame, fChange - 8, 12) * 0.72,
+    },
+    {
+      xStart: 160,
+      xEnd: 1660,
+      y: 580,
+      height: 120,
+      prog: easeInOutCubic(progress(frame, fChange + 4, 42)),
+      opacity: fadeIn(frame, fChange + 4, 10) * fadeOut(frame, durationInFrames - 20, 14) * 0.58,
+    },
+  ];
+
+  const sunTime = lerp(0.14, 0.54, easeInOutCubic(progress(frame, 0, durationInFrames)));
+  const labelExit = fadeOut(frame, durationInFrames - 18, 10);
+
+  const labels: LabelSpec[] = [
+    {
+      id: "s02-fair",
+      x: 960,
+      y: 135,
+      opacity: fadeIn(frame, fFair - 4, 10) * labelExit,
+      content: "Fair test",
+      fontWeight: 600,
+    },
+    {
+      id: "s02-controlled",
+      x: 960,
+      y: 222,
+      opacity: fadeIn(frame, fControlled - 4, 10) * labelExit,
+      content: "Controlled experiment",
+      fontWeight: 700,
+    },
+  ];
+
+  const shoots: ShootRenderItem[] = [
+    {
+      id: "s02-left",
+      x: leftPos.x,
+      baseY: leftPos.baseY,
+      scale: leftPos.scale,
+      shootMag: lerp(1.05, 1.45, outT),
+      leanDeg: leftLean,
+      pose: leftPose,
+      tube: "none",
+      ringOpacity: leftRing * (1 - outT),
+      ringColor: PALETTE.amber,
+      glowOpacity: leftGlowOp * (1 - outT),
+      glowFrac: 0.0,
+      glowScale: 1.05,
+      stemArrowFrac,
+      stemArrowOpacity: stemArrowOp * (1 - outT),
+    },
+    {
+      id: "s02-right",
+      x: rightPos.x,
+      baseY: rightPos.baseY,
+      scale: rightPos.scale,
+      shootMag: lerp(1.05, 1.45, outT),
+      leanDeg: rightLean,
+      pose: rightPose,
+      tube: "none",
+      ringOpacity: rightRing * (1 - outT),
+      ringColor: PALETTE.amber,
+      glowOpacity: rightGlowOp * (1 - outT),
+      glowFrac: 0.88,
+      glowScale: 0.96,
+    },
+  ];
+
+  return (
+    <World
+      camera={camera}
+      globalFrame={globalFrame}
+      sunTime={sunTime}
+      extraShafts={extraShafts}
+      shoots={shoots}
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s03 (Fix #4, #5, #7: exact counter sync on landing, hand in front w/ edge-running sleeve, forked IV line, row bracket!)
+const s03: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const fClear = at("clear glass tubes");
+  const fBlack = at("tubes were painted black");
+  const fSide = at("reached every lower stem");
+  const fClearWord = at("clear or black");
+  const fIndep = at("independent variable");
+  const fCtrl = at("control group");
+
+  const pullOutStart = 228;
+  const pullOutT = easeInOutCubic(progress(frame, pullOutStart, 46));
+  const camera = lerpCam(CAM_S03_CLOSE_PAIR, CAM_GROUP, pullOutT);
+  const deepSill = pullOutT;
+
+  const c0DropStart = 72;
+  const c0DropEnd = 116;
+
+  // B0 receives a clear tube briefly (f=126..142), brush paints it matte black across f=148..216
+  const b0TubeDropEnd = 142;
+  const paintStart = 148;
+  const paintEnd = 216;
+  const b0PaintFrac = easeInOutCubic(progress(frame, paintStart, paintEnd - paintStart));
+  const b0IsPainted = frame >= paintEnd;
+
+  // Staggered waves AFTER pullback starts. Each tube drops over exactly 8 frames; counter flips ON EXACT landing frame!
+  const clearWaveStart = 252;
+  const blackWaveStart = 286;
+  const clearTubeLandFrame = (i: number) => (i === 0 ? c0DropEnd : clearWaveStart + (i - 1) * 8 + 8);
+  const blackTubeLandFrame = (i: number) => (i === 0 ? paintEnd : blackWaveStart + (i - 1) * 6.5 + 8);
+
+  const clearTubeLanded = (i: number) => frame >= clearTubeLandFrame(i);
+  const blackTubeLanded = (i: number) => frame >= blackTubeLandFrame(i);
+
+  // Close-up pair planted solidly on wooden sill wood
+  const c0Close = { x: 710, baseY: 865, scale: 0.36 };
+  const b0Close = { x: 920, baseY: 865, scale: 0.36 };
+  const closeMag = lerp(1.45, GROUP_SHOOT_MAG, pullOutT);
+
+  const sideRing = (idx: number) =>
+    frame >= fSide - 12 + idx * 3
+      ? fadeIn(frame, fSide - 12 + idx * 3, 8) * fadeOut(frame, fIndep - 28, 12)
+      : 0;
+  const indepRing = (idx: number) =>
+    frame >= fIndep - 56 + idx * 3
+      ? fadeIn(frame, fIndep - 56 + idx * 3, 8) * fadeOut(frame, fCtrl - 20, 12)
+      : 0;
+  const ctrlRingFor = (idx: number) =>
+    frame >= fCtrl - 24 + idx * 6
+      ? fadeIn(frame, fCtrl - 24 + idx * 6, 10) * fadeOut(frame, durationInFrames - 18, 10)
+      : 0;
+
+  const shoots: ShootRenderItem[] = [];
+  let countedClear = 0;
+  let countedBlack = 0;
+
+  // Back row: 19 black shoots
+  for (let i = 0; i < BLACK_TOTAL_COUNT; i++) {
+    const slot = blackSlotPos(i);
+    const ringOp = Math.max(sideRing(i) * 0.72, indepRing(i) * 0.85);
+    const ringCol = indepRing(i) > 0.05 ? PALETTE.amberDeep : PALETTE.sproutGreen;
+    if (i === 0) {
+      const px = lerp(b0Close.x, slot.x, pullOutT);
+      const py = lerp(b0Close.baseY, slot.baseY, pullOutT);
+      const sc = lerp(b0Close.scale, slot.scale, pullOutT);
+      const showTube = frame >= 126;
+      const drop = frame < 126 ? 0 : easeOutCubic(progress(frame, 126, b0TubeDropEnd - 126));
+      if (b0IsPainted) countedBlack++;
+      shoots.push({
+        id: "B0",
+        x: px,
+        baseY: py,
+        scale: sc,
+        shootMag: closeMag,
+        pose: "upright",
+        tube: showTube ? (b0IsPainted ? "black" : "clear") : "none",
+        tubeDrop: showTube ? drop : 1,
+        paintBlackFrac: b0IsPainted ? 1 : b0PaintFrac,
+        ringOpacity: ringOp,
+        ringColor: ringCol,
+        counted: b0IsPainted ? "black_start" : "black_start-rest",
+        zLayer: pullOutT < 0.7 ? 990 : slot.baseY,
+      });
+      continue;
+    }
+    const arrive = easeOutCubic(progress(frame, blackWaveStart - 16 + (i - 1) * 6, 16));
+    const tx = arrive <= 0.01 ? 2080 + i * 24 : lerp(1980 + i * 24, slot.x, arrive);
+    const tubeStartF = blackWaveStart + (i - 1) * 6.5;
+    const landed = blackTubeLanded(i);
+    const drop = frame < tubeStartF ? 0 : easeOutCubic(progress(frame, tubeStartF, 8));
+    if (landed) countedBlack++;
+    shoots.push({
+      id: `B${i}`,
+      x: tx,
+      baseY: slot.baseY,
+      scale: slot.scale,
+      shootMag: GROUP_SHOOT_MAG,
+      pose: "upright",
+      tube: arrive > 0.01 && frame >= tubeStartF ? "black" : "none",
+      tubeDrop: frame >= tubeStartF ? drop : 1,
+      ringOpacity: ringOp,
+      ringColor: ringCol,
+      counted: landed ? "black_start" : "black_start-rest",
+    });
+  }
+
+  // Front row: 9 clear shoots
+  for (let i = 0; i < CLEAR_COUNT; i++) {
+    const slot = clearSlotPos(i);
+    const cRing = Math.max(sideRing(i) * 0.72, ctrlRingFor(i));
+    const cRingCol = ctrlRingFor(i) > 0.05 ? PALETTE.glassEdge : PALETTE.sproutGreen;
+    if (i === 0) {
+      const px = lerp(c0Close.x, slot.x, pullOutT);
+      const py = lerp(c0Close.baseY, slot.baseY, pullOutT);
+      const sc = lerp(c0Close.scale, slot.scale, pullOutT);
+      const landed = clearTubeLanded(0);
+      const drop =
+        frame < c0DropStart ? 0 : easeOutCubic(progress(frame, c0DropStart, c0DropEnd - c0DropStart));
+      if (landed) countedClear++;
+      shoots.push({
+        id: "C0",
+        x: px,
+        baseY: py,
+        scale: sc,
+        shootMag: closeMag,
+        pose: "upright",
+        tube: frame >= c0DropStart ? "clear" : "none",
+        tubeDrop: drop,
+        ringOpacity: cRing,
+        ringColor: cRingCol,
+        counted: landed ? "clear" : "clear-rest",
+        zLayer: pullOutT < 0.7 ? 985 : slot.baseY,
+      });
+      continue;
+    }
+
+    const arrive = easeOutCubic(progress(frame, clearWaveStart - 16 + (i - 1) * 7, 16));
+    const tx = arrive <= 0.01 ? 2020 + i * 28 : lerp(1960 + i * 28, slot.x, arrive);
+    const tubeStartF = clearWaveStart + (i - 1) * 8;
+    const landed = clearTubeLanded(i);
+    const drop = frame < tubeStartF ? 0 : easeOutCubic(progress(frame, tubeStartF, 8));
+    if (landed) countedClear++;
+    shoots.push({
+      id: `C${i}`,
+      x: tx,
+      baseY: slot.baseY,
+      scale: slot.scale,
+      shootMag: GROUP_SHOOT_MAG,
+      pose: "upright",
+      tube: arrive > 0.01 && frame >= tubeStartF ? "clear" : "none",
+      tubeDrop: frame >= tubeStartF ? drop : 1,
+      ringOpacity: cRing,
+      ringColor: cRingCol,
+      counted: landed ? "clear" : "clear-rest",
+    });
+  }
+
+  assertCount("clear", countedClear, shoots.filter((s) => s.counted === "clear").length);
+  assertCount(
+    "black_start",
+    countedBlack,
+    shoots.filter((s) => s.counted === "black_start").length
+  );
+
+  // Hand animation: lowers first clear tube LARGE & CLOSE onto C0, ALWAYS in front of every plant,
+  // sleeve extends seamlessly past right edge!
+  const c0CloseAnchor = shootAnchorWorld(c0Close, "tubeMid", "upright", 1.45);
+  let hand = null;
+  if (frame >= 44 && frame <= 138) {
+    const inT = easeOutCubic(progress(frame, 44, 24));
+    const downT = easeInOutCubic(progress(frame, c0DropStart, c0DropEnd - c0DropStart));
+    const outT = easeInOutCubic(progress(frame, c0DropEnd + 4, 18));
+    const carrying = frame < c0DropStart;
+    hand = {
+      tipX: lerp(c0CloseAnchor.x + 280, c0CloseAnchor.x, inT) + outT * 360,
+      tipY: lerp(c0CloseAnchor.y - 108, c0CloseAnchor.y - 24, downT) - outT * 58,
+      width: 390,
+      opacity: fadeIn(frame, 44, 10) * fadeOut(frame, 126, 12),
+      carryingTube: carrying ? ("clear" as const) : undefined,
+      carryingTubeScale: c0Close.scale * 1.45,
+    };
+  }
+
+  // Paint brush animation: sweeps cleanly top-to-bottom on close-up tube B0
+  const b0TubeTop = shootAnchorWorld(b0Close, "tubeMid", "upright", 1.45);
+  let brush = null;
+  if (frame >= 134 && frame <= 232) {
+    const inT = easeOutCubic(progress(frame, 134, 16));
+    const strokeT = easeInOutCubic(progress(frame, paintStart, paintEnd - paintStart));
+    const outT = easeInOutCubic(progress(frame, paintEnd + 4, 16));
+    const wiggle = Math.sin(strokeT * Math.PI * 5) * 14 * (strokeT > 0.02 && strokeT < 0.98 ? 1 : 0);
+    brush = {
+      tipX: lerp(b0TubeTop.x + 250, b0TubeTop.x + 12 + wiggle, inT) + outT * 280,
+      tipY: lerp(b0TubeTop.y - 44, b0TubeTop.y + 44, strokeT) + outT * 28,
+      width: 240,
+      opacity: fadeIn(frame, 134, 10) * fadeOut(frame, 220, 12),
+      rotateDeg: lerp(-18, -6, strokeT),
+    };
+  }
+
+  const stemBand = fadeIn(frame, fSide - 10, 12) * fadeOut(frame, fIndep - 18, 16);
+  const stemBandProg = easeInOutCubic(progress(frame, fSide - 12, 46));
+
+  const s03ControlBand = {
+    opacity: fadeIn(frame, fCtrl - 20, 12) * fadeOut(frame, durationInFrames - 18, 10),
+    prog: easeInOutCubic(progress(frame, fCtrl - 20, 48)),
+  };
+
+  // Label coordinates (all labels strictly belong to their row!)
+  const labelExit = fadeOut(frame, durationInFrames - 18, 10);
+  const darwinOp = fadeIn(frame, 12, 12) * fadeOut(frame, fIndep - 24, 10);
+  const clearCountOp =
+    (countedClear > 0 ? fadeIn(frame, c0DropEnd, 8) : 0) * labelExit;
+  const blackCountOp =
+    (countedBlack > 0 ? fadeIn(frame, paintEnd, 8) : 0) * labelExit;
+  const indepOp = fadeIn(frame, fIndep - 6, 10) * labelExit;
+  const ctrlOp = fadeIn(frame, fCtrl - 6, 10) * labelExit;
+
+  // Forked "Independent variable" pointer:
+  // Right tine hits a BLACK tube (B10); left tine drops cleanly BETWEEN B4 & B5 onto CLEAR tube C3!
+  const b10TubeScreen = worldToScreen(
+    shootAnchorWorld(blackSlotPos(10), "tubeMid", "upright", GROUP_SHOOT_MAG).x,
+    shootAnchorWorld(blackSlotPos(10), "tubeMid", "upright", GROUP_SHOOT_MAG).y,
+    camera
+  );
+  const c3TubeScreen = worldToScreen(
+    shootAnchorWorld(clearSlotPos(3), "tubeMid", "upright", GROUP_SHOOT_MAG).x,
+    shootAnchorWorld(clearSlotPos(3), "tubeMid", "upright", GROUP_SHOOT_MAG).y,
+    camera
+  );
+
+  // Horizontal bracket over the ENTIRE front row (y = 708, cleanly below back-row pots at y = 620!)
+  const frontRowBracketOp = Math.max(
+    pullOutT > 0.85 ? fadeIn(frame, clearWaveStart + 40, 12) : 0,
+    ctrlOp
+  ) * labelExit;
+  const brackets: BracketSpec[] = [
+    {
+      id: "s03-clear-bracket",
+      xLeft: CLEAR_ROW_BAR_SCREEN.leftX,
+      xRight: CLEAR_ROW_BAR_SCREEN.rightX,
+      y: 706,
+      tickDir: 1,
+      tickHeight: 16,
+      color: PALETTE.glassEdge,
+      strokeWidth: 4,
+      opacity: frontRowBracketOp,
+    },
+  ];
+
+  // Clear-row labels ("9 clear tubes", "Control group") sit BESIDE the front row on the right!
+  // Before pullback completes, "1 clear tube" sits beside C0 in the close-up view, then shifts to the front-row side.
+  const clearLabelX = lerp(420, 1812, pullOutT);
+  const clearLabelY = lerp(520, 816, pullOutT);
+  const clearLabelAlign: "center" | "right" = pullOutT > 0.5 ? "right" : "center";
+
+  const labels: LabelSpec[] = [
+    {
+      id: "s03-darwin",
+      x: 205,
+      y: 146,
+      align: "left",
+      maxWidth: 360,
+      opacity: darwinOp,
+      fontSize: 44,
+      content: "Charles and Francis Darwin",
+      fontWeight: 600,
+    },
+    {
+      id: "s03-clear-count",
+      x: clearLabelX,
+      y: clearLabelY,
+      align: clearLabelAlign,
+      onDarkWood: pullOutT > 0.5,
+      opacity: clearCountOp,
+      fontSize: 44,
+      content: (
+        <>
+          <span data-counter="clear" data-total="9">
+            {countedClear}
+          </span>{" "}
+          {countedClear === 1 ? "clear tube" : "clear tubes"}
+        </>
+      ),
+    },
+    {
+      id: "s03-black-count",
+      x: 1560,
+      y: 280,
+      opacity: blackCountOp,
+      fontSize: 46,
+      content: (
+        <>
+          <span data-counter="black_start" data-total="19">
+            {countedBlack}
+          </span>{" "}
+          {countedBlack === 1 ? "black tube" : "black tubes"}
+        </>
+      ),
+    },
+    {
+      id: "s03-indep",
+      x: 920,
+      y: 152,
+      opacity: indepOp,
+      fontWeight: 700,
+      content: "Independent variable",
+      leaders: [
+        {
+          startX: 790,
+          startY: 190,
+          via: [
+            { x: 647, y: 315 },
+            { x: 647, y: 690 },
+          ],
+          targetX: c3TubeScreen.x,
+          targetY: c3TubeScreen.y - 38,
+          color: PALETTE.glassEdge,
+        },
+        {
+          startX: 980,
+          startY: 190,
+          targetX: b10TubeScreen.x,
+          targetY: b10TubeScreen.y - 42,
+          color: PALETTE.ink,
+        },
+      ],
+    },
+    {
+      id: "s03-ctrl",
+      x: 1812,
+      y: 904,
+      align: "right",
+      onDarkWood: true,
+      opacity: ctrlOp,
+      fontSize: 44,
+      fontWeight: 600,
+      content: "Control group",
+    },
+  ];
+
+  void fClear;
+  void fBlack;
+  void fClearWord;
+
+  const sunTime = lerp(0.24, 0.48, easeInOutCubic(progress(frame, fSide - 20, durationInFrames - (fSide - 20))));
+  const windowPaneSweep = {
+    opacity: fadeIn(frame, fSide - 24, 16) * fadeOut(frame, durationInFrames - 10, 10),
+    prog: easeInOutCubic(progress(frame, fSide - 24, durationInFrames - (fSide - 24))),
+    bright: 0.3,
+  };
+
+  return (
+    <World
+      camera={camera}
+      globalFrame={globalFrame}
+      sunTime={sunTime}
+      deepSill={deepSill}
+      lowerStemLightBand={stemBand}
+      lowerStemLightProg={stemBandProg}
+      s03ControlBand={s03ControlBand}
+      brackets={brackets}
+      windowPaneSweep={windowPaneSweep}
+      shoots={shoots}
+      hand={hand}
+      brush={brush}
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s04 (Fix #8, #9: NO hand, bright jagged cracks, 70% tray size, choices over 14, NO '?'!)
+const s04: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const fCrack = at("cracked the paint");
+  const fOut = at("left those five out");
+  const fIntact = at("intact shoots");
+  const fNearly = at("nearly all");
+  const fHalf = at("about half");
+  const fOne = at("only one");
+
+  const camera = CAM_GROUP;
+
+  // Walnut exclusion tray slides smoothly onto right foreground sill
+  const trayEnter = easeOutCubic(progress(frame, fCrack - 4, 34));
+  const trayOx = lerp(420, 0, trayEnter);
+
+  const crackFrame = (orderIdx: number) => fCrack + orderIdx * 10;
+  const moveStart = (orderIdx: number) => fCrack + 56 + orderIdx * 22;
+  const moveDur = 28;
+
+  const spreadStart = Math.max(fIntact - 10, fCrack + 168);
+  const spreadT = easeInOutCubic(progress(frame, spreadStart, 54));
+
+  const shoots: ShootRenderItem[] = [];
+  const emptySlots: Array<{ x: number; baseY: number; scale: number; opacity: number }> = [];
+  let intactCount = 0;
+  let excludedCount = 0;
+  let intactRank = 0;
+
+  for (let i = 0; i < BLACK_TOTAL_COUNT; i++) {
+    const slot19 = blackSlotPos(i);
+    const crackedIdx = CRACKED_INDICES.indexOf(i as (typeof CRACKED_INDICES)[number]);
+    if (crackedIdx >= 0) {
+      const isCracked = frame >= crackFrame(crackedIdx);
+      const mt = progress(frame, moveStart(crackedIdx), moveDur);
+      const landed = mt >= 1;
+      const trayPos = traySlotPos(crackedIdx);
+      // Rise cleanly up over the back row in a high smooth arc and glide one after another into tray!
+      const sx = mt > 0 ? arcLerp(slot19.x, trayPos.x, mt, 18) : slot19.x;
+      const sy = mt > 0 ? arcLerp(slot19.baseY, trayPos.baseY, mt, 108) : slot19.baseY;
+      const sc = mt > 0 ? lerp(slot19.scale, trayPos.scale, easeInOutCubic(mt)) : slot19.scale;
+      const crackAmt = isCracked ? fadeIn(frame, crackFrame(crackedIdx), 6) : 0;
+      const glint = isCracked ? Math.max(0.75, 1 - progress(frame, crackFrame(crackedIdx), 50) * 0.2) : 0;
+      const crackRayOp = isCracked ? crackAmt * (landed ? 0.18 : 1) : 0;
+
+      if (mt > 0.08 && spreadT < 0.85) {
+        emptySlots.push({
+          x: slot19.x,
+          baseY: slot19.baseY,
+          scale: slot19.scale,
+          opacity: fadeIn(frame, moveStart(crackedIdx) + 4, 12) * (1 - spreadT),
+        });
+      }
+      if (landed) excludedCount++;
+      else intactCount++;
+
+      shoots.push({
+        id: `B${i}`,
+        x: sx,
+        baseY: sy,
+        scale: sc,
+        shootMag: GROUP_SHOOT_MAG,
+        pose: "upright",
+        tube: isCracked ? "black_cracked" : "black",
+        crackGlint: glint,
+        crackLines: isCracked ? crackAmt : 0,
+        crackRay: crackRayOp,
+        ringOpacity: crackAmt * 0.94 * (landed ? 0.4 : 1),
+        ringColor: PALETTE.amberDeep,
+        zLayer: mt > 0 ? 1100 + crackedIdx : slot19.baseY,
+        castShadow: !landed,
+        counted: landed ? "intact-rest" : "intact",
+        extraCounted: landed ? "excluded" : "excluded-rest",
+      });
+    } else {
+      const myRank = intactRank++;
+      intactCount++;
+      const slot14 = intactBlack14Pos(i);
+      const sx = lerp(slot19.x, slot14.x, spreadT);
+      const sy = lerp(slot19.baseY, slot14.baseY, spreadT);
+      const sc = lerp(slot19.scale, slot14.scale, spreadT);
+      const waveStart = spreadStart + 36;
+      const intactRing =
+        frame >= waveStart + myRank * 5.5
+          ? fadeIn(frame, waveStart + myRank * 5.5, 8)
+          : 0;
+      shoots.push({
+        id: `B${i}`,
+        x: sx,
+        baseY: sy,
+        scale: sc,
+        shootMag: GROUP_SHOOT_MAG,
+        pose: "upright",
+        tube: "black",
+        ringOpacity: intactRing * 0.78,
+        ringColor: PALETTE.sproutGreen,
+        counted: "intact",
+      });
+    }
+  }
+
+  assertCount("intact", intactCount, shoots.filter((s) => s.counted === "intact").length);
+  assertCount(
+    "excluded",
+    excludedCount,
+    shoots.filter((s) => s.extraCounted === "excluded").length
+  );
+
+  for (let i = 0; i < CLEAR_COUNT; i++) {
+    const slot = clearSlotPos(i);
+    shoots.push({
+      id: `C${i}`,
+      x: slot.x,
+      baseY: slot.baseY,
+      scale: slot.scale,
+      shootMag: GROUP_SHOOT_MAG,
+      pose: "upright",
+      tube: "clear",
+    });
+  }
+
+  const extraShafts = [
+    {
+      xStart: 180,
+      xEnd: 1620,
+      y: 440,
+      height: 118,
+      prog: easeInOutCubic(progress(frame, fCrack - 12, 56)),
+      opacity: fadeIn(frame, fCrack - 12, 8) * fadeOut(frame, fOut + 6, 18) * 0.68,
+    },
+    {
+      xStart: 180,
+      xEnd: 1600,
+      y: 540,
+      height: 92,
+      prog: easeInOutCubic(progress(frame, spreadStart + 10, 66)),
+      opacity: fadeIn(frame, spreadStart + 10, 12) * fadeOut(frame, durationInFrames - 16, 16) * 0.52,
+    },
+  ];
+
+  // Choices centered cleanly over the 14 intact shoots (center x = 979); NO '?' beside the tray!
+  const labels: LabelSpec[] = [
+    {
+      id: "s04-cracked",
+      x: 1812,
+      y: 708,
+      align: "right",
+      opacity: excludedCount > 0 ? fadeIn(frame, moveStart(0) + 18, 10) : 0,
+      fontSize: 40,
+      onDarkWood: true,
+      content: (
+        <>
+          <span data-counter="excluded" data-total="5">
+            {excludedCount}
+          </span>{" "}
+          cracked, unreported
+        </>
+      ),
+    },
+    {
+      id: "s04-intact",
+      x: 979,
+      y: 288,
+      opacity: fadeIn(frame, fIntact - 16, 12),
+      content: (
+        <>
+          <span data-counter="intact" data-total="19">
+            {intactCount}
+          </span>{" "}
+          intact shoots
+        </>
+      ),
+      fontWeight: 600,
+    },
+    {
+      id: "s04-pill-1",
+      x: 615,
+      y: 168,
+      opacity: fadeIn(frame, fNearly - 4, 10),
+      pill: true,
+      minWidth: 270,
+      content: "Nearly all",
+    },
+    {
+      id: "s04-pill-2",
+      x: 979,
+      y: 168,
+      opacity: fadeIn(frame, fHalf - 4, 10),
+      pill: true,
+      minWidth: 280,
+      content: "About half",
+    },
+    {
+      id: "s04-pill-3",
+      x: 1343,
+      y: 168,
+      opacity: fadeIn(frame, fOne - 4, 10),
+      pill: true,
+      minWidth: 260,
+      content: "Only one",
+    },
+  ];
+
+  const windowPaneSweep = {
+    opacity: fadeIn(frame, 0, 14) * fadeOut(frame, durationInFrames - 18, 18),
+    prog: easeInOutCubic(progress(frame, 0, durationInFrames)),
+    bright: 0.26,
+  };
+
+  return (
+    <World
+      camera={camera}
+      globalFrame={globalFrame}
+      sunTime={lerp(0.48, 0.58, easeInOutCubic(progress(frame, 0, durationInFrames)))}
+      deepSill={1}
+      extraShafts={extraShafts}
+      windowPaneSweep={windowPaneSweep}
+      tray={{ opacity: trayEnter, offsetX: trayOx }}
+      shoots={shoots}
+      emptySlots={emptySlots}
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s05_hold (5 s silent hold — NO '?' beside tray, choices over 14!)
+const s05_hold: React.FC = () => {
+  const { frame, globalFrame, durationSec } = useScene();
+
+  const shoots: ShootRenderItem[] = [];
+  let intactCount = 0;
+  let excludedCount = 0;
+
+  for (let i = 0; i < BLACK_TOTAL_COUNT; i++) {
+    const crackedIdx = CRACKED_INDICES.indexOf(i as (typeof CRACKED_INDICES)[number]);
+    if (crackedIdx >= 0) {
+      const trayPos = traySlotPos(crackedIdx);
+      excludedCount++;
+      shoots.push({
+        id: `B${i}`,
+        x: trayPos.x,
+        baseY: trayPos.baseY,
+        scale: trayPos.scale,
+        shootMag: GROUP_SHOOT_MAG,
+        pose: "upright",
+        tube: "black_cracked",
+        crackGlint: 0.72,
+        crackLines: 0.95,
+        zLayer: 1100 + crackedIdx,
+        castShadow: false,
+        counted: "intact-rest",
+        extraCounted: "excluded",
+      });
+    } else {
+      const slot14 = intactBlack14Pos(i);
+      intactCount++;
+      shoots.push({
+        id: `B${i}`,
+        x: slot14.x,
+        baseY: slot14.baseY,
+        scale: slot14.scale,
+        shootMag: GROUP_SHOOT_MAG,
+        pose: "upright",
+        tube: "black",
+        counted: "intact",
+      });
+    }
+  }
+  for (let i = 0; i < CLEAR_COUNT; i++) {
+    const slot = clearSlotPos(i);
+    shoots.push({
+      id: `C${i}`,
+      x: slot.x,
+      baseY: slot.baseY,
+      scale: slot.scale,
+      shootMag: GROUP_SHOOT_MAG,
+      pose: "upright",
+      tube: "clear",
+    });
+  }
+
+  assertCount("intact", intactCount, 14);
+  assertCount("excluded", excludedCount, 5);
+
+  const labels: LabelSpec[] = [
+    {
+      id: "s05-excluded",
+      x: 1812,
+      y: 708,
+      align: "right",
+      opacity: 1,
+      fontSize: 42,
+      onDarkWood: true,
+      content: (
+        <>
+          <span data-counter="excluded" data-total="5">
+            {excludedCount}
+          </span>{" "}
+          excluded
+        </>
+      ),
+    },
+    {
+      id: "s05-intact",
+      x: 979,
+      y: 288,
+      opacity: 1,
+      content: (
+        <>
+          <span data-counter="intact" data-total="19">
+            {intactCount}
+          </span>{" "}
+          intact shoots
+        </>
+      ),
+      fontWeight: 600,
+    },
+    {
+      id: "s05-pill-1",
+      x: 615,
+      y: 168,
+      opacity: 1,
+      pill: true,
+      minWidth: 270,
+      content: "Nearly all",
+    },
+    {
+      id: "s05-pill-2",
+      x: 979,
+      y: 168,
+      opacity: 1,
+      pill: true,
+      minWidth: 280,
+      content: "About half",
+    },
+    {
+      id: "s05-pill-3",
+      x: 1343,
+      y: 168,
+      opacity: 1,
+      pill: true,
+      minWidth: 260,
+      content: "Only one",
+    },
+  ];
+
+  const ring = (
+    <CountdownRing
+      durationSec={durationSec}
+      x={116}
+      y={936}
+      size={74}
+      strokeWidth={6}
+      color={PALETTE.creamText}
+      trackColor="rgba(250,243,230,0.32)"
+    />
+  );
+
+  void frame;
+
+  return (
+    <World
+      camera={CAM_GROUP}
+      globalFrame={globalFrame}
+      sunTime={0.58}
+      deepSill={1}
+      tray={{ opacity: 1 }}
+      shoots={shoots}
+      labels={labels}
+      overlay={ring}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s05b (PEAK SILENT BEAT: 2.5 s — all bend where they stand, ZERO collisions!)
+const s05b: React.FC = () => {
+  const { frame, globalFrame, durationInFrames } = useScene();
+
+  const sunSweep = easeInOutCubic(progress(frame, 0, durationInFrames - 6));
+  const sunTime = lerp(0.58, 0.96, sunSweep);
+
+  const shoots: ShootRenderItem[] = [];
+
+  for (let i = 0; i < BLACK_TOTAL_COUNT; i++) {
+    const crackedIdx = CRACKED_INDICES.indexOf(i as (typeof CRACKED_INDICES)[number]);
+    if (crackedIdx >= 0) {
+      const trayPos = traySlotPos(crackedIdx);
+      shoots.push({
+        id: `B${i}`,
+        x: trayPos.x,
+        baseY: trayPos.baseY,
+        scale: trayPos.scale,
+        shootMag: GROUP_SHOOT_MAG,
+        pose: "upright",
+        tube: "black_cracked",
+        crackGlint: 0.72,
+        crackLines: 0.95,
+        zLayer: 1100 + crackedIdx,
+        castShadow: false,
+      });
+    } else {
+      const slot14 = intactBlack14Pos(i);
+      const outcome = blackOutcomePose(i);
+      const st = slowBendState(frame, outcome, 8, 28, 48, 68);
+      shoots.push({
+        id: `B${i}`,
+        x: slot14.x,
+        baseY: slot14.baseY,
+        scale: slot14.scale,
+        shootMag: GROUP_SHOOT_MAG,
+        pose: st.pose,
+        leanDeg: st.leanDeg,
+        tube: "black",
+      });
+    }
+  }
+
+  for (let i = 0; i < CLEAR_COUNT; i++) {
+    const slot = clearSlotPos(i);
+    const st = slowBendState(frame, "strong", 8, 28, 48, 68);
+    shoots.push({
+      id: `C${i}`,
+      x: slot.x,
+      baseY: slot.baseY,
+      scale: slot.scale,
+      shootMag: GROUP_SHOOT_MAG,
+      pose: st.pose,
+      leanDeg: st.leanDeg,
+      tube: "clear",
+    });
+  }
+
+  const outOp = fadeOut(frame, 64, 10); // Director: the choices stay up while the shoots bend, the answer word comes after
+  const labels: LabelSpec[] =
+    outOp > 0.02
+      ? [
+          {
+            id: "s05b-fade-pill-1",
+            x: 615,
+            y: 168,
+            opacity: outOp,
+            pill: true,
+            minWidth: 270,
+            content: "Nearly all",
+          },
+          {
+            id: "s05b-fade-pill-2",
+            x: 979,
+            y: 168,
+            opacity: outOp,
+            pill: true,
+            minWidth: 280,
+            content: "About half",
+          },
+          {
+            id: "s05b-fade-pill-3",
+            x: 1343,
+            y: 168,
+            opacity: outOp,
+            pill: true,
+            minWidth: 260,
+            content: "Only one",
+          },
+        ]
+      : [];
+
+  return (
+    <World
+      camera={CAM_GROUP}
+      globalFrame={globalFrame}
+      sunTime={sunTime}
+      deepSill={1}
+      tray={{ opacity: 1 }}
+      shoots={shoots}
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s06 (Fix #3, #5: 20-frame non-crossing dissolve group by group; label when group stands; front-row bracket & side label!)
+const s06: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const fOne = at("Only one");
+  const fSix = at("more curved slightly");
+  const fSeven = at("stayed upright");
+  const fAllNine = at("all nine bent strongly");
+  const fSort = at("sorted each shoot");
+  const fDep = at("dependent variable");
+
+  const strongDissolveStart = Math.max(4, fOne + 2);
+  const slightDissolveStart = fSix + 2;
+  const uprightDissolveStart = slightDissolveStart; // the whole row dissolves at once: no pot stands in another pot
+  const dissolveDur = 20;
+
+  const depStepT = easeInOutCubic(progress(frame, fDep - 10, 26));
+
+  const shoots: ShootRenderItem[] = [];
+  let strongCount = 0;
+  let slightCount = 0;
+  let uprightCount = 0;
+  let clearBentCount = 0;
+  let slightRank = 0;
+  let uprightRank = 0;
+
+  for (let i = 0; i < BLACK_TOTAL_COUNT; i++) {
+    const crackedIdx = CRACKED_INDICES.indexOf(i as (typeof CRACKED_INDICES)[number]);
+    if (crackedIdx >= 0) {
+      const trayPos = traySlotPos(crackedIdx);
+      shoots.push({
+        id: `B${i}`,
+        x: trayPos.x,
+        baseY: trayPos.baseY,
+        scale: trayPos.scale,
+        shootMag: GROUP_SHOOT_MAG,
+        pose: "upright",
+        tube: "black_cracked",
+        crackGlint: 0.72,
+        crackLines: 0.95,
+        zLayer: 1100 + crackedIdx,
+        castShadow: false,
+      });
+    } else {
+      const outcome = blackOutcomePose(i);
+      const fromPos = intactBlack14Pos(i);
+      const toPos = sortedBlackBackPos(i);
+      const stStart =
+        outcome === "strong"
+          ? strongDissolveStart
+          : outcome === "slight"
+          ? slightDissolveStart
+          : uprightDissolveStart;
+
+      const mv = dissolveMove(frame, stStart, fromPos, toPos, dissolveDur);
+
+      let ringOp = 0;
+      let ringColor: string = PALETTE.amber;
+      let countedTag = "";
+      if (outcome === "strong") {
+        strongCount++;
+        countedTag = "black_strong";
+        ringOp = fadeIn(frame, fOne + 6, 8) * fadeOut(frame, fDep + 45, 16);
+        ringColor = PALETTE.amberDeep;
+      } else if (outcome === "slight") {
+        const myRank = slightRank++;
+        slightCount++;
+        countedTag = "black_slight";
+        ringOp =
+          mv.arrived
+            ? fadeIn(frame, slightDissolveStart + dissolveDur + myRank * 3, 8) *
+              fadeOut(frame, fDep + 45, 16)
+            : 0;
+        ringColor = PALETTE.amber;
+      } else {
+        const myRank = uprightRank++;
+        uprightCount++;
+        countedTag = "black_upright";
+        ringOp =
+          mv.arrived
+            ? fadeIn(frame, uprightDissolveStart + dissolveDur + myRank * 3, 8) *
+              fadeOut(frame, fDep + 45, 16)
+            : 0;
+        ringColor = PALETTE.inkMuted;
+      }
+
+      shoots.push({
+        id: `B${i}`,
+        x: mv.x,
+        baseY: mv.baseY,
+        scale: mv.scale,
+        shootMag: GROUP_SHOOT_MAG,
+        pose: outcome,
+        tube: "black",
+        opacity: mv.opacity,
+        ringOpacity: ringOp,
+        ringColor,
+        counted: countedTag,
+      });
+    }
+  }
+
+  for (let i = 0; i < CLEAR_COUNT; i++) {
+    const slot = clearSlotPos(i);
+    clearBentCount++;
+    const ringOp = fadeIn(frame, fAllNine - 16 + i * 7, 10) * fadeOut(frame, fDep + 45, 16);
+    shoots.push({
+      id: `C${i}`,
+      x: slot.x,
+      baseY: slot.baseY + depStepT * 2,
+      scale: slot.scale,
+      shootMag: GROUP_SHOOT_MAG,
+      pose: "strong",
+      tube: "clear",
+      ringOpacity: ringOp * 0.94,
+      ringColor: PALETTE.glassEdge,
+      counted: "clear_bent",
+    });
+  }
+
+  assertCount("black_strong", strongCount, 1);
+  assertCount("black_slight", slightCount, 6);
+  assertCount("black_upright", uprightCount, 7);
+  assertCount("clear_bent", clearBentCount, 9);
+
+  // Labels appear ONLY ONCE their group stands settled!
+  const labelExit = fadeOut(frame, durationInFrames - 18, 10);
+  const strongLblOp = fadeIn(frame, strongDissolveStart + 12, 10) * labelExit;
+  const slightLblOp = fadeIn(frame, slightDissolveStart + dissolveDur, 10) * labelExit;
+  const uprightLblOp = fadeIn(frame, fSeven + 2, 10) * labelExit;
+  const clearLblOp = fadeIn(frame, fAllNine - 4, 10) * labelExit;
+  const depOp = fadeIn(frame, fDep - 4, 10) * labelExit;
+
+  // Front-row bracket spanning all 9 clear tubes (y = 736, cleanly below back-row pots at 620!)
+  const brackets: BracketSpec[] = [
+    {
+      id: "s06-clear-bracket",
+      xLeft: CLEAR_ROW_BAR_SCREEN.leftX,
+      xRight: CLEAR_ROW_BAR_SCREEN.rightX,
+      y: 726,
+      tickDir: 1,
+      tickHeight: 16,
+      color: PALETTE.glassEdge,
+      strokeWidth: 4,
+      opacity: clearLblOp,
+    },
+  ];
+
+  // Subtle motion pulse on "sorted each shoot" across the sorted bins so there's zero still stretch
+  const sortPulse =
+    frame >= fSort - 12 && frame < fDep
+      ? fadeIn(frame, fSort - 12, 12) * fadeOut(frame, fDep - 6, 12) * 0.9
+      : 0;
+  const screenBars: ScreenBarSpec[] =
+    sortPulse > 0.01
+      ? [
+          {
+            id: "s06-sort-bar-black",
+            xStart: BENT_BLACK_BAR_SCREEN.leftX,
+            xEnd: BENT_BLACK_BAR_SCREEN.rightX,
+            y: 638,
+            height: 10,
+            color: PALETTE.amberDeep,
+            opacity: sortPulse * 0.75,
+            prog: easeInOutCubic(progress(frame, fSort - 12, 34)),
+          },
+          {
+            id: "s06-sort-bar-clear",
+            xStart: CLEAR_ROW_BAR_SCREEN.leftX,
+            xEnd: CLEAR_ROW_BAR_SCREEN.rightX,
+            y: 1008,
+            height: 10,
+            color: PALETTE.glassEdge,
+            opacity: sortPulse * 0.75,
+            prog: easeInOutCubic(progress(frame, fSort + 12, 34)),
+          },
+        ]
+      : [];
+
+  const labels: LabelSpec[] = [
+    {
+      id: "s06-strong",
+      x: 312,
+      y: 268,
+      opacity: strongLblOp,
+      fontSize: 44,
+      fontWeight: 600,
+      content: (
+        <>
+          <span data-counter="black_strong">{strongCount}</span> considerably
+        </>
+      ),
+    },
+    {
+      id: "s06-slight",
+      x: S06_GROUP_CENTERS_SCREEN_X.slight,
+      y: 268,
+      opacity: slightLblOp,
+      fontSize: 44,
+      fontWeight: 600,
+      content: (
+        <>
+          <span data-counter="black_slight">{slightCount}</span> slightly
+        </>
+      ),
+    },
+    {
+      id: "s06-upright",
+      x: S06_GROUP_CENTERS_SCREEN_X.upright,
+      y: 268,
+      opacity: uprightLblOp,
+      fontSize: 44,
+      fontWeight: 600,
+      content: (
+        <>
+          <span data-counter="black_upright">{uprightCount}</span> upright
+        </>
+      ),
+    },
+    {
+      id: "s06-clear",
+      x: 1812,
+      y: 682,
+      align: "right",
+      onDarkWood: true,
+      fontSize: 38,
+      fontWeight: 600,
+      opacity: clearLblOp,
+      content: (
+        <>
+          <span data-counter="clear_bent">{clearBentCount}</span>{" "}
+          <span data-fixed-number="total clear-tube shoots">
+            of {CLEAR_COUNT} bent strongly
+          </span>
+        </>
+      ),
+    },
+    {
+      id: "s06-dep",
+      x: 960,
+      y: 148,
+      opacity: depOp,
+      fontWeight: 700,
+      content: "Dependent variable",
+    },
+  ];
+
+  const sunTime = lerp(0.96, 0.72, easeInOutCubic(progress(frame, fSort - 16, 72)));
+  const windowPaneSweep = {
+    opacity: fadeIn(frame, fAllNine - 32, 16) * fadeOut(frame, durationInFrames - 18, 16),
+    prog: easeInOutCubic(progress(frame, fAllNine - 32, durationInFrames - (fAllNine - 32))),
+    bright: 0.28,
+  };
+
+  return (
+    <World
+      camera={CAM_GROUP}
+      globalFrame={globalFrame}
+      sunTime={sunTime}
+      deepSill={1}
+      brackets={brackets}
+      screenBars={screenBars}
+      windowPaneSweep={windowPaneSweep}
+      tray={{ opacity: 1 }}
+      shoots={shoots}
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s07 (Fix #1, #2: Camera STANDS STILL on both sorted rows through "half the share"; "7 of 14 (50%)" over the 7 bent ones + orange bar; "9 of 9 (100%)" beside front row + blue bar!)
+const s07: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const fShares = at("compare shares");
+  const fClear = at("With clear tubes");
+  const fNineOfNine = at("9 of 9 bent");
+  const fBlack = at("With intact black tubes");
+  const fSevenOf14 = at("7 of 14");
+  const fHalf = at("half the share");
+
+  // Fade walnut tray smoothly out in the first 24 frames so right side beside front row is wide open
+  const trayOutT = easeInOutCubic(progress(frame, 0, 24));
+
+  const shoots: ShootRenderItem[] = [];
+  let clearBentCount = 0;
+  let blackBentCount = 0;
+  let bentRank = 0;
+
+  // Front row: exact same sorted 9 bent clear shoots (NEVER un-sorts!)
+  for (let i = 0; i < CLEAR_COUNT; i++) {
+    const slot = clearSlotPos(i);
+    clearBentCount++;
+    shoots.push({
+      id: `s7-C${i}`,
+      x: slot.x,
+      baseY: slot.baseY,
+      scale: slot.scale,
+      shootMag: GROUP_SHOOT_MAG,
+      pose: "strong",
+      tube: "clear",
+      ringOpacity:
+        fadeIn(frame, fClear + 6 + i * 8, 10) * fadeOut(frame, durationInFrames - 10, 10) * 0.94,
+      ringColor: PALETTE.glassEdge,
+      zLayer: 940 + i,
+      counted: "s7_clear_bent",
+    });
+  }
+
+  // Back row: exact same sorted 14 intact shoots (1 strong | 6 slight | gap | 7 upright)
+  for (let i = 0; i < BLACK_TOTAL_COUNT; i++) {
+    if (CRACKED_SET.has(i)) continue;
+    const outcome = blackOutcomePose(i);
+    const isBent = outcome !== "upright";
+    const myBentRank = isBent ? bentRank++ : 0;
+    if (isBent) blackBentCount++;
+
+    const slot = sortedBlackBackPos(i);
+    const ringStart = fBlack + 8 + myBentRank * 20;
+    // Warm amber bend-zone highlight stepping across the 7 bent shoots on "1 plus 6"
+    const countGlow =
+      isBent && frame >= ringStart
+        ? fadeIn(frame, ringStart, 10) * fadeOut(frame, fHalf + 24, 16) * 0.85
+        : 0;
+    shoots.push({
+      id: `s7-B${i}`,
+      x: slot.x,
+      baseY: slot.baseY,
+      scale: slot.scale,
+      shootMag: GROUP_SHOOT_MAG,
+      pose: outcome,
+      tube: "black",
+      bendZoneGlow: countGlow,
+      ringOpacity:
+        isBent && frame >= ringStart
+          ? fadeIn(frame, ringStart, 8) * fadeOut(frame, durationInFrames - 10, 10) * 0.94
+          : 0,
+      ringColor: outcome === "strong" ? PALETTE.amberDeep : PALETTE.amber,
+      zLayer: isBent ? 760 + i : 710 + i,
+      counted: isBent ? "s7_black_bent" : undefined,
+    });
+  }
+
+  assertCount("s7_clear_bent", clearBentCount, 9);
+  assertCount("s7_black_bent", blackBentCount, 7);
+
+  // Dashed vertical midpoint line right in the clear gap between the 7 bent and 7 upright shoots
+  const midLine = {
+    x: SORTED_MID_DIVIDER_SX,
+    yTop: 318,
+    yBottom: 654,
+    opacity: fadeIn(frame, fBlack + 28, 12) * fadeOut(frame, durationInFrames - 8, 8),
+    prog: easeInOutCubic(progress(frame, fBlack + 28, 36)),
+  };
+
+  // Soft translucent share washes BEHIND each row so every second shows the share building (camera locked!)
+  const rowWashes: RowWashSpec[] = [
+    {
+      id: "s07-clear-wash",
+      xStart: CLEAR_ROW_BAR_SCREEN.leftX - 8,
+      xEnd: CLEAR_ROW_BAR_SCREEN.rightX + 8,
+      yTop: 742,
+      yBottom: 996,
+      color: "rgba(92, 158, 190, 0.30)",
+      opacity: fadeIn(frame, fClear + 4, 14) * fadeOut(frame, durationInFrames - 8, 8),
+      prog: easeInOutCubic(progress(frame, fClear + 4, Math.max(96, fBlack - fClear - 8))),
+    },
+    {
+      id: "s07-black-wash",
+      xStart: BENT_BLACK_BAR_SCREEN.leftX - 8,
+      xEnd: SORTED_MID_DIVIDER_SX - 6,
+      yTop: 342,
+      yBottom: 628,
+      color: "rgba(229, 152, 48, 0.30)",
+      opacity: fadeIn(frame, fBlack + 4, 14) * fadeOut(frame, durationInFrames - 8, 8),
+      prog: easeInOutCubic(progress(frame, fBlack + 4, Math.max(120, fHalf - fBlack + 22))),
+    },
+  ];
+
+  // Both bars completely unobstructed in screen-space directly below their rows!
+  const screenBars: ScreenBarSpec[] = [
+    {
+      id: "s07-clear-bar",
+      xStart: CLEAR_ROW_BAR_SCREEN.leftX,
+      xEnd: CLEAR_ROW_BAR_SCREEN.rightX,
+      y: 1006,
+      height: 15,
+      color: PALETTE.glassEdge,
+      opacity: fadeIn(frame, fClear + 6, 10) * fadeOut(frame, durationInFrames - 8, 8),
+      prog: easeInOutCubic(progress(frame, fClear + 6, Math.max(90, fBlack - fClear - 8))),
+    },
+    {
+      id: "s07-black-bar",
+      xStart: BENT_BLACK_BAR_SCREEN.leftX,
+      xEnd: BENT_BLACK_BAR_SCREEN.rightX,
+      y: 638,
+      height: 15,
+      color: PALETTE.amberDeep,
+      opacity: fadeIn(frame, fBlack + 8, 10) * fadeOut(frame, durationInFrames - 8, 8),
+      prog: easeInOutCubic(progress(frame, fBlack + 8, Math.max(120, fHalf - fBlack + 18))),
+    },
+  ];
+
+  // Clear horizontal bracket above the front row
+  const brackets: BracketSpec[] = [
+    {
+      id: "s07-clear-bracket",
+      xLeft: CLEAR_ROW_BAR_SCREEN.leftX,
+      xRight: CLEAR_ROW_BAR_SCREEN.rightX,
+      y: 726,
+      tickDir: 1,
+      tickHeight: 14,
+      color: PALETTE.glassEdge,
+      strokeWidth: 3.5,
+      opacity: fadeIn(frame, fClear + 8, 10) * fadeOut(frame, durationInFrames - 8, 8),
+    },
+  ];
+
+  const pctClear = Math.round((clearBentCount / CLEAR_COUNT) * 100);
+  const pctBlack = Math.round((blackBentCount / (BLACK_TOTAL_COUNT - CRACKED_INDICES.length)) * 100);
+  if (pctClear !== 100 || pctBlack !== 50) {
+    throw new Error(`Expected 100% and 50%, got ${pctClear}% and ${pctBlack}%`);
+  }
+
+  // BOTH share labels appear on their spoken numbers and STAY TO THE END OF THE SCENE!
+  const rawOp = fadeIn(frame, fShares - 4, 10) * fadeOut(frame, fClear - 10, 10);
+  const clearShareOp = fadeIn(frame, fNineOfNine - 4, 10);
+  const blackShareOp = fadeIn(frame, fSevenOf14 - 4, 10);
+
+  const labels: LabelSpec[] = [
+    {
+      id: "s07-raw",
+      x: 960,
+      y: 165,
+      opacity: rawOp,
+      fontWeight: 700,
+      content: (
+        <span data-fixed-number="intact black-tube shoots and clear-tube shoots">
+          {BLACK_TOTAL_COUNT - CRACKED_INDICES.length} and {CLEAR_COUNT} shoots
+        </span>
+      ),
+    },
+    {
+      id: "s07-black-pct",
+      x: BENT_BLACK_BAR_SCREEN.centerX,
+      y: 266,
+      opacity: blackShareOp,
+      fontSize: 48,
+      fontWeight: 700,
+      content: (
+        <>
+          <span data-counter="s7_black_bent">{blackBentCount}</span> of{" "}
+          <span data-fixed-number="total intact black-tube shoots">
+            {BLACK_TOTAL_COUNT - CRACKED_INDICES.length}
+          </span>{" "}
+          (<span data-fixed-number="computed share 7/14=50%">{pctBlack}%</span>)
+        </>
+      ),
+    },
+    {
+      id: "s07-clear-pct",
+      x: 1812,
+      y: 904,
+      align: "right",
+      onDarkWood: true,
+      opacity: clearShareOp,
+      fontSize: 44,
+      fontWeight: 700,
+      content: (
+        <>
+          <span data-counter="s7_clear_bent">{clearBentCount}</span> of{" "}
+          <span data-fixed-number="total clear-tube shoots">{CLEAR_COUNT}</span> (
+          <span data-fixed-number="computed share 9/9=100%">{pctClear}%</span>)
+        </>
+      ),
+    },
+  ];
+
+  void fHalf;
+
+  // Camera STANDS COMPLETELY STILL on CAM_GROUP from "compare shares" through the final word!
+  return (
+    <World
+      camera={CAM_GROUP}
+      globalFrame={globalFrame}
+      sunTime={lerp(0.72, 0.9, easeInOutCubic(progress(frame, fClear, durationInFrames - fClear)))}
+      deepSill={1}
+      tray={{ opacity: 1 - trayOutT, offsetX: trayOutT * 380 }}
+      s07MidLine={midLine}
+      rowWashes={rowWashes}
+      screenBars={screenBars}
+      brackets={brackets}
+      shoots={shoots}
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s08 (One-tube close-up: reflected light from soil)
+const s08: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const fOpen = at("open at the bottom");
+  const fBounce = at("bounced up from the soil");
+  const fNotDark = at("completely in the dark");
+
+  const heroPos = { x: 700, baseY: 855, scale: 0.45 };
+  const inT = easeInOutCubic(progress(frame, 0, 26));
+  const outT = easeInOutCubic(progress(frame, durationInFrames - 22, 22));
+  const baseCam = lerpCam({ scale: 1.35, cx: 740, cy: 640 }, CAM_S08_CLOSE, inT);
+  const camera = lerpCam(baseCam, CAM_GROUP, outT);
+
+  const rimHighlight =
+    fadeIn(frame, fOpen - 12, 12) * fadeOut(frame, fNotDark + 18, 16);
+  const raysOp =
+    fadeIn(frame, 18, 12) * fadeOut(frame, durationInFrames - 18, 12);
+
+  const inReveal = easeInOutCubic(progress(frame, 18, Math.max(80, fBounce - 18)));
+  const bounceReveal = easeInOutCubic(progress(frame, fOpen - 12, 118));
+  const interiorWarmth = easeInOutCubic(
+    progress(frame, fBounce + 12, Math.max(60, durationInFrames - (fBounce + 12) - 18))
+  );
+  const innerRimGlow =
+    fadeIn(frame, fBounce + 6, 16) *
+    fadeOut(frame, durationInFrames - 18, 12) *
+    (0.38 + 0.62 * interiorWarmth);
+
+  const labelOp = fadeIn(frame, fBounce + 8, 12) * fadeOut(frame, durationInFrames - 18, 10);
+  const tubeRimScreen = worldToScreen(
+    shootAnchorWorld(heroPos, "tubeRim", "upright", 1.0).x,
+    shootAnchorWorld(heroPos, "tubeRim", "upright", 1.0).y,
+    camera
+  );
+
+  const shoots: ShootRenderItem[] = [
+    {
+      id: "s08-hero-b0",
+      x: heroPos.x,
+      baseY: heroPos.baseY,
+      scale: heroPos.scale,
+      pose: "upright",
+      tube: "black",
+      rimHighlight,
+      innerRimGlow,
+    },
+  ];
+
+  const labels: LabelSpec[] = [
+    {
+      id: "s08-reflected",
+      x: 1320,
+      y: 410,
+      opacity: labelOp,
+      fontWeight: 700,
+      content: "Reflected light?",
+      leaders: [
+        {
+          startX: 1138,
+          startY: 418,
+          targetX: tubeRimScreen.x + 24,
+          targetY: tubeRimScreen.y + 8,
+        },
+      ],
+    },
+  ];
+
+  const sunTime = lerp(0.58, 0.98, easeInOutCubic(progress(frame, 0, durationInFrames)));
+  const windowPaneSweep = {
+    opacity: fadeIn(frame, 0, 16) * fadeOut(frame, durationInFrames - 20, 16),
+    prog: easeInOutCubic(progress(frame, 0, durationInFrames)),
+    bright: 0.28,
+  };
+
+  return (
+    <World
+      camera={camera}
+      globalFrame={globalFrame}
+      sunTime={sunTime}
+      deepSill={outT}
+      windowPaneSweep={windowPaneSweep}
+      shoots={shoots}
+      reflectedRays={
+        raysOp > 0.01
+          ? {
+              x: heroPos.x,
+              baseY: heroPos.baseY,
+              scale: heroPos.scale,
+              opacity: raysOp,
+              inReveal,
+              bounceReveal,
+              interiorWarmth,
+            }
+          : null
+      }
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s09 (Fix #1, #10: NO pair of pots! Two sorted rows; tips under black tubes glow once on "the top senses light", bends below on "affects the bend below"; ends on sorted rows w/ "9 of 9 (100%)" & "7 of 14 (50%)"!)
+const s09: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const fLower = at("Light reached the lower part");
+  const fCovered = at("with the top covered");
+  const fSmaller = at("smaller share");
+  const fTopSenses = at("the top senses light");
+  const fBendBelow = at("affects the bend below");
+  const fFair = at("fair test");
+
+  // Single pulse on ALL 14 black tube tips on "the top senses light" (completes cleanly before bend glow!)
+  const capTipPulse =
+    frame >= fTopSenses - 6 && frame <= fBendBelow + 4
+      ? Math.sin(Math.PI * progress(frame, fTopSenses - 6, Math.max(20, fBendBelow - fTopSenses + 10)))
+      : 0;
+
+  // Single pulse at the bends BELOW the black tubes on "affects the bend below"
+  const bendPulse =
+    frame >= fBendBelow - 4 && frame <= fFair + 20
+      ? Math.sin(Math.PI * progress(frame, fBendBelow - 4, fFair - fBendBelow + 24))
+      : 0;
+
+  const shoots: ShootRenderItem[] = [];
+  let clearBentCount = 0;
+  let blackBentCount = 0;
+
+  // Front row: 9 clear bent shoots (ALWAYS sorted!)
+  for (let i = 0; i < CLEAR_COUNT; i++) {
+    const slot = clearSlotPos(i);
+    clearBentCount++;
+    const clearRing =
+      Math.max(
+        fadeIn(frame, fLower + i * 3, 8) * fadeOut(frame, fTopSenses - 12, 14) * 0.65,
+        fadeIn(frame, fFair + i * 6, 10) * 0.92
+      );
+    shoots.push({
+      id: `s9-C${i}`,
+      x: slot.x,
+      baseY: slot.baseY,
+      scale: slot.scale,
+      shootMag: GROUP_SHOOT_MAG,
+      pose: "strong",
+      tube: "clear",
+      ringOpacity: clearRing,
+      ringColor: PALETTE.glassEdge,
+      zLayer: 940 + i,
+      counted: "s9_clear_bent",
+    });
+  }
+
+  // Back row: 14 intact black shoots (ALWAYS sorted: 1 strong | 6 slight | gap | 7 upright!)
+  for (let i = 0; i < BLACK_TOTAL_COUNT; i++) {
+    if (CRACKED_SET.has(i)) continue;
+    const outcome = blackOutcomePose(i);
+    const isBent = outcome !== "upright";
+    if (isBent) blackBentCount++;
+
+    const slot = sortedBlackBackPos(i);
+    const ringOp = isBent
+      ? fadeIn(frame, fSmaller - 6, 10) * 0.90
+      : 0;
+    shoots.push({
+      id: `s9-B${i}`,
+      x: slot.x,
+      baseY: slot.baseY,
+      scale: slot.scale,
+      shootMag: GROUP_SHOOT_MAG,
+      pose: outcome,
+      tube: "black",
+      // Tips under ALL 14 black tubes glow once on "the top senses light"
+      capTipGlow: capTipPulse * 0.95,
+      // Bends below glow warmly on "affects the bend below" (strongest on the 7 bent ones)
+      bendZoneGlow: bendPulse * (isBent ? 0.98 : 0.42),
+      ringOpacity: ringOp,
+      ringColor: outcome === "strong" ? PALETTE.amberDeep : PALETTE.amber,
+      zLayer: isBent ? 760 + i : 710 + i,
+      counted: isBent ? "s9_black_bent" : undefined,
+    });
+  }
+
+  assertCount("s9_clear_bent", clearBentCount, 9);
+  assertCount("s9_black_bent", blackBentCount, 7);
+
+  // Soft warm lower-stem side-light band sweeping across every lower stem on "Light reached the lower part"
+  const lowerBand = fadeIn(frame, fLower - 6, 12) * fadeOut(frame, fCovered + 22, 16);
+  const lowerBandProg = easeInOutCubic(progress(frame, fLower - 6, 48));
+
+  // Unobstructed bars & midpoint divider appear cleanly on "smaller share" and hold to the end of the film!
+  const midLine = {
+    x: SORTED_MID_DIVIDER_SX,
+    yTop: 318,
+    yBottom: 654,
+    opacity: fadeIn(frame, fCovered + 4, 12),
+    prog: easeInOutCubic(progress(frame, fCovered + 4, 34)),
+  };
+
+  const screenBars: ScreenBarSpec[] = [
+    {
+      id: "s09-clear-bar",
+      xStart: CLEAR_ROW_BAR_SCREEN.leftX,
+      xEnd: CLEAR_ROW_BAR_SCREEN.rightX,
+      y: 1006,
+      height: 15,
+      color: PALETTE.glassEdge,
+      opacity: fadeIn(frame, fCovered + 6, 12),
+      prog: easeInOutCubic(progress(frame, fCovered + 6, 52)),
+    },
+    {
+      id: "s09-black-bar",
+      xStart: BENT_BLACK_BAR_SCREEN.leftX,
+      xEnd: BENT_BLACK_BAR_SCREEN.rightX,
+      y: 638,
+      height: 15,
+      color: PALETTE.amberDeep,
+      opacity: fadeIn(frame, fSmaller - 6, 12),
+      prog: easeInOutCubic(progress(frame, fSmaller - 6, 56)),
+    },
+  ];
+
+  const brackets: BracketSpec[] = [
+    {
+      id: "s09-clear-bracket",
+      xLeft: CLEAR_ROW_BAR_SCREEN.leftX,
+      xRight: CLEAR_ROW_BAR_SCREEN.rightX,
+      y: 726,
+      tickDir: 1,
+      tickHeight: 14,
+      color: PALETTE.glassEdge,
+      strokeWidth: 3.5,
+      opacity: fadeIn(frame, fCovered + 6, 12),
+    },
+  ];
+
+  const pctClear = Math.round((clearBentCount / CLEAR_COUNT) * 100);
+  const pctBlack = Math.round((blackBentCount / (BLACK_TOTAL_COUNT - CRACKED_INDICES.length)) * 100);
+
+  // Final picture of the film: BOTH sorted rows with "9 of 9 (100%)" and "7 of 14 (50%)"!
+  const labels: LabelSpec[] = [
+    {
+      id: "s09-black-pct",
+      x: BENT_BLACK_BAR_SCREEN.centerX,
+      y: 266,
+      opacity: fadeIn(frame, fSmaller - 4, 12),
+      fontSize: 48,
+      fontWeight: 700,
+      content: (
+        <>
+          <span data-counter="s9_black_bent">{blackBentCount}</span> of{" "}
+          <span data-fixed-number="total intact black-tube shoots">
+            {BLACK_TOTAL_COUNT - CRACKED_INDICES.length}
+          </span>{" "}
+          (<span data-fixed-number="computed share 7/14=50%">{pctBlack}%</span>)
+        </>
+      ),
+    },
+    {
+      id: "s09-clear-pct",
+      x: 1812,
+      y: 904,
+      align: "right",
+      onDarkWood: true,
+      opacity: fadeIn(frame, fCovered + 8, 12),
+      fontSize: 44,
+      fontWeight: 700,
+      content: (
+        <>
+          <span data-counter="s9_clear_bent">{clearBentCount}</span> of{" "}
+          <span data-fixed-number="total clear-tube shoots">{CLEAR_COUNT}</span> (
+          <span data-fixed-number="computed share 9/9=100%">{pctClear}%</span>)
+        </>
+      ),
+    },
+  ];
+
+  const sunTime = lerp(0.32, 0.92, easeInOutCubic(progress(frame, 0, durationInFrames)));
+  const windowPaneSweep = {
+    opacity: fadeIn(frame, fLower - 10, 16) * fadeOut(frame, fFair + 40, 24),
+    prog: easeInOutCubic(progress(frame, fLower - 10, Math.max(80, fFair - fLower + 40))),
+    bright: 0.28,
+  };
+
+  void CAM_FULL;
+  void HERO_BLACK_INDEX;
+
+  return (
+    <World
+      camera={CAM_GROUP}
+      globalFrame={globalFrame}
+      sunTime={sunTime}
+      deepSill={1}
+      lowerStemLightBand={lowerBand}
+      lowerStemLightProg={lowerBandProg}
+      s07MidLine={midLine}
+      screenBars={screenBars}
+      brackets={brackets}
+      windowPaneSweep={windowPaneSweep}
+      shoots={shoots}
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s10_end_card
+const s10_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s05b,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10_end_card,
+};
