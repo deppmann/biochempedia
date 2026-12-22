@@ -1,0 +1,4648 @@
+// ===== Dial.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  angleDeg,
+  arcPath,
+  DIAL_D,
+  DIAL_NEEDLE_BASE_HALF,
+  DIAL_NEEDLE_LEN,
+  DIAL_NEEDLE_TAIL,
+  DIAL_R_FACE,
+  DIAL_R_OUTER,
+  DIAL_TICK_MAJ_IN,
+  DIAL_TICK_MIN_IN,
+  DIAL_TICK_OUT,
+  DIAL_X,
+  DIAL_Y,
+  MV_FROG_HIGH,
+  MV_FROG_LOW,
+  MV_HALFWAY,
+  MV_K,
+  MV_MAX,
+  MV_MIN,
+  MV_NA,
+  MV_REST,
+  PAL,
+  polar,
+  wedgePath,
+} from "./constants";
+
+export interface DialProps {
+  dialSrc: string | null;
+  needleMv: number;
+  naMarkAlpha?: number; // quiet +61 terracotta mark
+  naMarkGlow?: number; // active glow on +61 mark
+  kMarkAlpha?: number; // quiet -103 sage mark
+  kMarkGlow?: number; // active glow on -103 mark
+  naDottedAlpha?: number; // dotted arc from needle -> +61 (s04)
+  kDottedAlpha?: number; // dotted arc from needle -> -103 (s05)
+  choiceBracketAlpha?: number; // wide neutral span bracket (s06-s08)
+  choiceHighlight?: "none" | "middle";
+  naTugAlpha?: number; // opposing upward tug arc (s08c)
+  kTugAlpha?: number; // opposing downward tug arc (s08c)
+  halfwayTickAlpha?: number; // faint unmarked -21 mV tick (s08c)
+  frogBandAlpha?: number; // -10 to -20 mV band (s08c only!)
+  frogBandSweep?: number; // 0..1 sweep reveal of frog band
+  needleGlow?: number; // soft ochre/terracotta glow on needle (s11)
+  restGlow?: number; // subtle ring pulse on rest notch
+  neutralSweepAlpha?: number; // subtle ink-wash sweep wedge from rest to needle (s01)
+  restRingAlpha?: number; // subtle rest-mark halo ring (s03)
+}
+
+export const BrassDial: React.FC<DialProps> = ({
+  dialSrc,
+  needleMv,
+  naMarkAlpha = 0,
+  naMarkGlow = 0,
+  kMarkAlpha = 0,
+  kMarkGlow = 0,
+  naDottedAlpha = 0,
+  kDottedAlpha = 0,
+  choiceBracketAlpha = 0,
+  choiceHighlight = "none",
+  naTugAlpha = 0,
+  kTugAlpha = 0,
+  halfwayTickAlpha = 0,
+  frogBandAlpha = 0,
+  frogBandSweep = 1,
+  needleGlow = 0,
+  restGlow = 0,
+  neutralSweepAlpha = 0,
+  restRingAlpha = 0,
+}) => {
+  const ticks: number[] = [];
+  for (let mv = MV_MIN; mv <= MV_MAX; mv += 10) {
+    ticks.push(mv);
+  }
+
+  const nDeg = angleDeg(needleMv);
+  const naDeg = angleDeg(MV_NA);
+  const kDeg = angleDeg(MV_K);
+  const zeroDeg = angleDeg(0);
+  const restDeg = angleDeg(MV_REST);
+  const halfDeg = angleDeg(MV_HALFWAY);
+  const frogLowDeg = angleDeg(MV_FROG_LOW);
+  const frogHighDeg = angleDeg(MV_FROG_HIGH);
+  const frogSweepDeg = frogLowDeg + (frogHighDeg - frogLowDeg) * frogBandSweep;
+
+  // Engraved dark brown for dial's permanent scale symbols (SVG paths, zero DOM text)
+  const engravedBrown = "#44301A";
+  const [zeroTickOutX, zeroTickOutY] = polar(DIAL_TICK_OUT + 5, zeroDeg);
+  const [zeroTickInX, zeroTickInY] = polar(DIAL_TICK_MAJ_IN - 14, zeroDeg);
+  // Placed cleanly inside the tug/dotted arc rings (r = 156..166) and well outside the pivot (r = 16)
+  const [zeroX, zeroY] = polar(114, zeroDeg);
+  const [plusX, plusY] = polar(134, angleDeg(MV_MAX));
+  const [minusX, minusY] = polar(134, angleDeg(MV_MIN));
+
+  const [nx, ny] = polar(DIAL_NEEDLE_LEN, nDeg);
+  const [tx, ty] = polar(DIAL_NEEDLE_TAIL, nDeg + 180);
+  const [rx, ry] = polar(DIAL_TICK_OUT + 4, restDeg);
+  const [rxi, ryi] = polar(DIAL_TICK_MAJ_IN - 12, restDeg);
+
+  // Perpendicular width vectors for needle polygon (14 px wide at its foot!)
+  const nRad = (nDeg * Math.PI) / 180;
+  const px = -Math.sin(nRad);
+  const py = Math.cos(nRad);
+  const needlePoly = [
+    `${nx.toFixed(2)},${ny.toFixed(2)}`,
+    `${(DIAL_X + px * DIAL_NEEDLE_BASE_HALF).toFixed(2)},${(DIAL_Y + py * DIAL_NEEDLE_BASE_HALF).toFixed(2)}`,
+    `${(tx + px * 5.0).toFixed(2)},${(ty + py * 5.0).toFixed(2)}`,
+    `${(tx - px * 5.0).toFixed(2)},${(ty - py * 5.0).toFixed(2)}`,
+    `${(DIAL_X - px * DIAL_NEEDLE_BASE_HALF).toFixed(2)},${(DIAL_Y - py * DIAL_NEEDLE_BASE_HALF).toFixed(2)}`,
+  ].join(" ");
+
+  const [naDotX, naDotY] = polar(DIAL_TICK_OUT + 6, naDeg);
+  const [kDotX, kDotY] = polar(DIAL_TICK_OUT + 6, kDeg);
+
+  // Subtle light arc between -103 and +61 across the tick track
+  const lightArcAlpha = Math.max(0.28, Math.min(naMarkAlpha, kMarkAlpha) * 0.45);
+
+  // Soft tinted arc INSIDE the dial's scale between K+ and Na+ marks (nothing on the brass rim!)
+  const inBetweenStart = kDeg + 4;
+  const inBetweenEnd = naDeg - 4;
+  const inBetweenRIn = 152;
+  const inBetweenROut = 180;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Brass dial painted bezel image — 620 px across, centered (1560, 560) */}
+      {dialSrc ? (
+        <Img
+          src={dialSrc}
+          alt=""
+          style={{
+            position: "absolute",
+            left: DIAL_X - DIAL_R_OUTER,
+            top: DIAL_Y - DIAL_R_OUTER,
+            width: DIAL_D,
+            height: DIAL_D,
+            display: "block",
+            filter: "drop-shadow(0 12px 22px rgba(46, 38, 28, 0.25))",
+          }}
+        />
+      ) : (
+        <div
+          style={{
+            position: "absolute",
+            left: DIAL_X - DIAL_R_OUTER,
+            top: DIAL_Y - DIAL_R_OUTER,
+            width: DIAL_D,
+            height: DIAL_D,
+            borderRadius: "50%",
+            border: "70px solid #A98643",
+            backgroundColor: PAL.ivory,
+          }}
+        />
+      )}
+
+      {/* Code-drawn light arc, ticks, thick 24 px wedges, bands, dotted arcs, and 14 px needle */}
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        <defs>
+          <filter id="dial-soft-glow" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="7" result="b" />
+            <feMerge>
+              <feMergeNode in="b" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+          <radialGradient id="dial-pivot-grad" cx="35%" cy="32%" r="65%">
+            <stop offset="0%" stopColor="#F6E3AB" />
+            <stop offset="45%" stopColor="#CEA552" />
+            <stop offset="100%" stopColor="#856124" />
+          </radialGradient>
+        </defs>
+
+        {/* Quiet light luminous arc between -103 and +61 */}
+        <path
+          d={wedgePath(DIAL_TICK_MAJ_IN - 4, DIAL_TICK_OUT + 4, kDeg, naDeg)}
+          fill="rgba(255, 251, 238, 0.62)"
+          stroke="rgba(182, 160, 118, 0.32)"
+          strokeWidth={2}
+          opacity={lightArcAlpha > 0 ? 1 : 0}
+        />
+
+        {/* Subtle inner scale baseline arc */}
+        <path
+          d={arcPath(DIAL_TICK_OUT, angleDeg(MV_MIN), angleDeg(MV_MAX))}
+          fill="none"
+          stroke={PAL.ink}
+          strokeOpacity={0.34}
+          strokeWidth={2.5}
+        />
+
+        {/* Subtle inner face rim ring */}
+        <circle
+          cx={DIAL_X}
+          cy={DIAL_Y}
+          r={DIAL_R_FACE}
+          fill="none"
+          stroke="rgba(72, 54, 28, 0.18)"
+          strokeWidth={2}
+        />
+
+        {/* Unnumbered ticks every 10 mV (major every 20 mV; longer engraved tick at 0 mV) */}
+        {ticks.map((mv) => {
+          if (mv === 0) return null; // rendered below as longer engraved 0 mV tick
+          const isMajor = mv % 20 === 0;
+          const deg = angleDeg(mv);
+          const [x0, y0] = polar(DIAL_TICK_OUT, deg);
+          const [x1, y1] = polar(isMajor ? DIAL_TICK_MAJ_IN : DIAL_TICK_MIN_IN, deg);
+          return (
+            <line
+              key={mv}
+              x1={x0}
+              y1={y0}
+              x2={x1}
+              y2={y1}
+              stroke={PAL.ink}
+              strokeWidth={isMajor ? 3.8 : 2.3}
+              strokeOpacity={isMajor ? 0.78 : 0.48}
+              strokeLinecap="round"
+            />
+          );
+        })}
+
+        {/* Engraved permanent dial markings (SVG paths only, no text labels, always visible): longer 0 mV tick, 0, +, − */}
+        <g>
+          <line
+            x1={zeroTickOutX}
+            y1={zeroTickOutY}
+            x2={zeroTickInX}
+            y2={zeroTickInY}
+            stroke={engravedBrown}
+            strokeWidth={4.5}
+            strokeOpacity={0.92}
+            strokeLinecap="round"
+          />
+          {/* Engraved "0" shape — 40 px tall, 24 px wide */}
+          <path
+            d={`M ${zeroX.toFixed(2)} ${(zeroY - 19).toFixed(2)} C ${(zeroX + 13).toFixed(2)} ${(zeroY - 19).toFixed(2)}, ${(zeroX + 13).toFixed(2)} ${(zeroY + 19).toFixed(2)}, ${zeroX.toFixed(2)} ${(zeroY + 19).toFixed(2)} C ${(zeroX - 13).toFixed(2)} ${(zeroY + 19).toFixed(2)}, ${(zeroX - 13).toFixed(2)} ${(zeroY - 19).toFixed(2)}, ${zeroX.toFixed(2)} ${(zeroY - 19).toFixed(2)} Z`}
+            fill="none"
+            stroke={engravedBrown}
+            strokeWidth={4.2}
+            strokeOpacity={0.9}
+          />
+          {/* Engraved "+" shape at upper end of scale — 36 px span */}
+          <path
+            d={`M ${(plusX - 17).toFixed(2)} ${plusY.toFixed(2)} L ${(plusX + 17).toFixed(2)} ${plusY.toFixed(2)} M ${plusX.toFixed(2)} ${(plusY - 17).toFixed(2)} L ${plusX.toFixed(2)} ${(plusY + 17).toFixed(2)}`}
+            fill="none"
+            stroke={engravedBrown}
+            strokeWidth={4.5}
+            strokeOpacity={0.9}
+            strokeLinecap="round"
+          />
+          {/* Engraved "−" shape at lower end of scale — 36 px span */}
+          <path
+            d={`M ${(minusX - 17).toFixed(2)} ${minusY.toFixed(2)} L ${(minusX + 17).toFixed(2)} ${minusY.toFixed(2)}`}
+            fill="none"
+            stroke={engravedBrown}
+            strokeWidth={4.5}
+            strokeOpacity={0.9}
+            strokeLinecap="round"
+          />
+        </g>
+
+        {/* Frog muscle shaded band (-10 to -20 mV, s08c only) */}
+        {frogBandAlpha > 0.01 && frogBandSweep > 0.01 ? (
+          <g opacity={frogBandAlpha}>
+            <path
+              d={wedgePath(DIAL_TICK_MAJ_IN - 22, DIAL_TICK_OUT + 6, frogLowDeg, frogSweepDeg)}
+              fill={PAL.frogBand}
+              stroke={PAL.frogEdge}
+              strokeWidth={2.8}
+            />
+          </g>
+        ) : null}
+
+        {/* Faint unmarked halfway tick at -21 mV (s08c) */}
+        {halfwayTickAlpha > 0.01 ? (
+          <g opacity={halfwayTickAlpha}>
+            {(() => {
+              const [hx0, hy0] = polar(DIAL_TICK_OUT + 10, halfDeg);
+              const [hx1, hy1] = polar(DIAL_TICK_MAJ_IN - 28, halfDeg);
+              return (
+                <line
+                  x1={hx0}
+                  y1={hy0}
+                  x2={hx1}
+                  y2={hy1}
+                  stroke={PAL.inkSoft}
+                  strokeWidth={3.8}
+                  strokeDasharray="7 6"
+                  strokeLinecap="round"
+                />
+              );
+            })()}
+          </g>
+        ) : null}
+
+        {/* Dotted "heading for" arc: needle -> +61 (s04) */}
+        {naDottedAlpha > 0.01 && nDeg < naDeg - 2 ? (
+          <path
+            d={arcPath(DIAL_TICK_MAJ_IN - 20, nDeg, naDeg)}
+            fill="none"
+            stroke={PAL.naFill}
+            strokeWidth={6}
+            strokeDasharray="8 13"
+            strokeLinecap="round"
+            opacity={naDottedAlpha}
+          />
+        ) : null}
+
+        {/* Dotted "heading for" arc: needle -> -103 (s05) */}
+        {kDottedAlpha > 0.01 && nDeg > kDeg + 2 ? (
+          <path
+            d={arcPath(DIAL_TICK_MAJ_IN - 20, kDeg, nDeg)}
+            fill="none"
+            stroke={PAL.kFill}
+            strokeWidth={6}
+            strokeDasharray="8 13"
+            strokeLinecap="round"
+            opacity={kDottedAlpha}
+          />
+        ) : null}
+
+        {/* Opposing tug arcs flanking settled needle (s08c) */}
+        {naTugAlpha > 0.01 ? (
+          <g opacity={naTugAlpha}>
+            <path
+              d={arcPath(DIAL_TICK_MAJ_IN - 30, nDeg + 3, naDeg - 4)}
+              fill="none"
+              stroke={PAL.naFill}
+              strokeWidth={6.5}
+              strokeLinecap="round"
+              strokeOpacity={0.88}
+            />
+            {(() => {
+              const [ax, ay] = polar(DIAL_TICK_MAJ_IN - 30, naDeg - 3);
+              const tRad = ((naDeg - 3) * Math.PI) / 180;
+              const tx1 = -Math.sin(tRad);
+              const ty1 = Math.cos(tRad);
+              const rx1 = Math.cos(tRad);
+              const ry1 = Math.sin(tRad);
+              return (
+                <path
+                  d={`M ${ax - tx1 * 18 + rx1 * 10} ${ay - ty1 * 18 + ry1 * 10} L ${ax} ${ay} L ${ax - tx1 * 18 - rx1 * 10} ${ay - ty1 * 18 - ry1 * 10}`}
+                  fill="none"
+                  stroke={PAL.naFill}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              );
+            })()}
+          </g>
+        ) : null}
+
+        {kTugAlpha > 0.01 ? (
+          <g opacity={kTugAlpha}>
+            <path
+              d={arcPath(DIAL_TICK_MAJ_IN - 30, kDeg + 4, nDeg - 3)}
+              fill="none"
+              stroke={PAL.kFill}
+              strokeWidth={6.5}
+              strokeLinecap="round"
+              strokeOpacity={0.88}
+            />
+            {(() => {
+              const [ax, ay] = polar(DIAL_TICK_MAJ_IN - 30, kDeg + 3);
+              const tRad = ((kDeg + 3) * Math.PI) / 180;
+              const tx1 = Math.sin(tRad);
+              const ty1 = -Math.cos(tRad);
+              const rx1 = Math.cos(tRad);
+              const ry1 = Math.sin(tRad);
+              return (
+                <path
+                  d={`M ${ax - tx1 * 18 + rx1 * 10} ${ay - ty1 * 18 + ry1 * 10} L ${ax} ${ay} L ${ax - tx1 * 18 - rx1 * 10} ${ay - ty1 * 18 - ry1 * 10}`}
+                  fill="none"
+                  stroke={PAL.kFill}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              );
+            })()}
+          </g>
+        ) : null}
+
+        {/* Rest tick notch (-70 mV, always visible) */}
+        <g>
+          {restRingAlpha > 0.01 ? (
+            <circle
+              cx={polar(DIAL_TICK_OUT + 4, restDeg)[0]}
+              cy={polar(DIAL_TICK_OUT + 4, restDeg)[1]}
+              r={22 + restRingAlpha * 14}
+              fill="none"
+              stroke={PAL.inkSoft}
+              strokeWidth={4}
+              strokeOpacity={0.55 * restRingAlpha}
+            />
+          ) : null}
+          {restGlow > 0.01 ? (
+            <line
+              x1={rx}
+              y1={ry}
+              x2={rxi}
+              y2={ryi}
+              stroke={PAL.ochre}
+              strokeWidth={14}
+              strokeOpacity={0.48 * restGlow}
+              strokeLinecap="round"
+            />
+          ) : null}
+          <line
+            x1={rx}
+            y1={ry}
+            x2={rxi}
+            y2={ryi}
+            stroke={PAL.ink}
+            strokeWidth={6.5}
+            strokeLinecap="round"
+          />
+          {(() => {
+            const [rdx, rdy] = polar(DIAL_TICK_OUT + 4, restDeg);
+            return <circle cx={rdx} cy={rdy} r={6.5} fill={PAL.ink} />;
+          })()}
+        </g>
+
+        {/* Thick 24 px terracotta +61 mV balance point wedge */}
+        {naMarkAlpha > 0.01 ? (
+          <g opacity={naMarkAlpha}>
+            {naMarkGlow > 0.01 ? (
+              <circle
+                cx={naDotX}
+                cy={naDotY}
+                r={22 + naMarkGlow * 10}
+                fill={PAL.naGlow}
+                opacity={naMarkGlow}
+              />
+            ) : null}
+            <path
+              d={wedgePath(DIAL_TICK_OUT - 18, DIAL_TICK_OUT + 6, naDeg - 3.6, naDeg + 3.6)}
+              fill={PAL.naFill}
+              stroke={PAL.naStroke}
+              strokeWidth={2.4}
+            />
+            <circle
+              cx={naDotX}
+              cy={naDotY}
+              r={8}
+              fill={PAL.naFill}
+              stroke={PAL.naStroke}
+              strokeWidth={2.4}
+            />
+          </g>
+        ) : null}
+
+        {/* Thick 24 px sage -103 mV balance point wedge */}
+        {kMarkAlpha > 0.01 ? (
+          <g opacity={kMarkAlpha}>
+            {kMarkGlow > 0.01 ? (
+              <circle
+                cx={kDotX}
+                cy={kDotY}
+                r={22 + kMarkGlow * 10}
+                fill={PAL.kGlow}
+                opacity={kMarkGlow}
+              />
+            ) : null}
+            <path
+              d={wedgePath(DIAL_TICK_OUT - 18, DIAL_TICK_OUT + 6, kDeg - 3.6, kDeg + 3.6)}
+              fill={PAL.kFill}
+              stroke={PAL.kStroke}
+              strokeWidth={2.4}
+            />
+            <circle
+              cx={kDotX}
+              cy={kDotY}
+              r={8}
+              fill={PAL.kFill}
+              stroke={PAL.kStroke}
+              strokeWidth={2.4}
+            />
+          </g>
+        ) : null}
+
+        {/* Soft tinted arc INSIDE the dial's scale for "Somewhere in between" (nothing on the brass rim) */}
+        {choiceBracketAlpha > 0.01 ? (
+          <g opacity={choiceBracketAlpha}>
+            <path
+              d={wedgePath(inBetweenRIn, inBetweenROut, inBetweenStart, inBetweenEnd)}
+              fill={choiceHighlight === "middle" ? "rgba(186, 150, 88, 0.28)" : "rgba(168, 146, 108, 0.18)"}
+              stroke={choiceHighlight === "middle" ? "rgba(104, 80, 40, 0.44)" : "rgba(92, 78, 56, 0.28)"}
+              strokeWidth={choiceHighlight === "middle" ? 2.4 : 1.8}
+              strokeLinejoin="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Bold neutral sweep wedge from rest to needle (s01 readability from across a room) */}
+        {neutralSweepAlpha > 0.01 && Math.abs(nDeg - restDeg) > 1.5 ? (
+          <path
+            d={wedgePath(48, DIAL_TICK_OUT - 4, restDeg, nDeg)}
+            fill="rgba(74, 62, 46, 0.24)"
+            stroke="rgba(74, 62, 46, 0.36)"
+            strokeWidth={2.2}
+            opacity={neutralSweepAlpha}
+          />
+        ) : null}
+
+        {/* Clean thin outline highlight on needle (s11) */}
+        {needleGlow > 0.01 ? (
+          <polygon
+            points={needlePoly}
+            fill="none"
+            stroke={PAL.ochreDark}
+            strokeWidth={10}
+            strokeLinejoin="round"
+            opacity={0.72 * needleGlow}
+          />
+        ) : null}
+
+        {/* Needle soft shadow */}
+        <g transform="translate(3 5)" opacity={0.22}>
+          <polygon points={needlePoly} fill="#1E1812" />
+          <circle cx={DIAL_X} cy={DIAL_Y} r={16} fill="#1E1812" />
+        </g>
+
+        {/* Terracotta dial needle — 14 px wide at its foot */}
+        <polygon
+          points={needlePoly}
+          fill={PAL.naFill}
+          stroke={PAL.ink}
+          strokeWidth={2.8}
+          strokeLinejoin="round"
+        />
+
+        {/* Center antique brass pivot cap */}
+        <circle
+          cx={DIAL_X}
+          cy={DIAL_Y}
+          r={16}
+          fill="url(#dial-pivot-grad)"
+          stroke={PAL.ink}
+          strokeWidth={3}
+        />
+        <circle cx={DIAL_X - 4} cy={DIAL_Y - 4} r={4.5} fill="#F8E7B4" opacity={0.85} />
+      </svg>
+    </div>
+  );
+};
+
+// ===== Labels.tsx =====
+import React from "react";
+import { FONT_SANS, FONT_SERIF, PAL } from "./constants";
+
+export interface LabelItemProps {
+  text: string;
+  x: number; // center x (or left/right per align)
+  y: number; // vertical center
+  opacity: number;
+  size?: number; // default 50 px; 38 px only for source citation
+  color?: string;
+  align?: "left" | "center" | "right";
+  weight?: number;
+  serif?: boolean;
+  fixedNumberReason?: string; // sets data-fixed-number="..." when text has digits
+  /** Optional crisp leader lines + dots ending ON the target */
+  leaders?: Array<{ x1: number; y1: number; x2: number; y2: number; dot?: boolean }>;
+  /** Optional pill outline (used for the 3 choices in s06-s08c) */
+  pill?: boolean;
+  pillActive?: boolean;
+  pillAccent?: string;
+}
+
+const PARCHMENT_HALO =
+  "0 0 12px rgba(244, 237, 224, 0.96), 0 0 5px rgba(244, 237, 224, 0.98)";
+
+export const LabelOverlay: React.FC<{
+  items: LabelItemProps[];
+  extraSvg?: React.ReactNode;
+}> = ({ items, extraSvg }) => {
+  const visible = items.filter((it) => it.opacity > 0.01);
+  if (visible.length === 0 && !extraSvg) return null;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      {/* Leader lines SVG layer (behind text) */}
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {extraSvg}
+        {visible.map((it, idx) =>
+          (it.leaders ?? []).map((ld, j) => (
+            <g key={`ld-${idx}-${j}`} opacity={it.opacity}>
+              <line
+                x1={ld.x1}
+                y1={ld.y1}
+                x2={ld.x2}
+                y2={ld.y2}
+                stroke={PAL.ink}
+                strokeWidth={3}
+                strokeOpacity={0.78}
+                strokeLinecap="round"
+              />
+              {ld.dot !== false ? (
+                <circle
+                  cx={ld.x2}
+                  cy={ld.y2}
+                  r={6}
+                  fill={PAL.ink}
+                  fillOpacity={0.9}
+                />
+              ) : null}
+            </g>
+          ))
+        )}
+      </svg>
+
+      {/* HTML text labels (outside camera transform, crisp 50 px type & DOM audit friendly) */}
+      {visible.map((it, idx) => {
+        const size = it.size ?? 50;
+        const align = it.align ?? "center";
+        const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+        const lines = it.text.split("\n");
+        const hasDigit = /\d/.test(it.text);
+
+        return (
+          <div
+            key={`lbl-${idx}-${it.text}`}
+            data-fixed-number={hasDigit ? it.fixedNumberReason ?? "scientific value" : undefined}
+            style={{
+              position: "absolute",
+              left: it.x,
+              top: it.y,
+              transform: `translate(${translateX}, -50%)`,
+              opacity: it.opacity,
+              textAlign: align,
+              fontFamily: it.serif === false ? FONT_SANS : FONT_SERIF,
+              fontSize: size,
+              fontWeight: it.weight ?? 600,
+              lineHeight: 1.1,
+              color: it.color ?? PAL.ink,
+              whiteSpace: "nowrap",
+              textShadow: it.pill ? "none" : PARCHMENT_HALO,
+              ...(it.pill
+                ? {
+                    padding: "10px 24px",
+                    borderRadius: 999,
+                    backgroundColor: it.pillActive
+                      ? "rgba(250, 244, 229, 0.97)"
+                      : "rgba(248, 242, 230, 0.90)",
+                    border: it.pillActive
+                      ? `4px solid ${it.pillAccent ?? PAL.ink}`
+                      : `2.5px solid rgba(46, 41, 36, 0.48)`,
+                    boxShadow: it.pillActive
+                      ? "0 4px 14px rgba(46, 38, 28, 0.18)"
+                      : "0 1px 5px rgba(46, 38, 28, 0.10)",
+                  }
+                : {}),
+            }}
+          >
+            {lines.map((line, li) => (
+              <div key={li}>{line}</div>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+// ===== MembraneWorld.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  CH1_X,
+  CH2_X,
+  CH3_X,
+  CH4_WORLD_X,
+  CH5_WORLD_X,
+  clamp,
+  GATE_LEN,
+  GATE_OPEN_DEG,
+  GATE_PIVOT_DX,
+  GATE_PIVOT_Y,
+  GATE_THICK,
+  gatePoint,
+  ION_R,
+  MAIN_ION_DOTS,
+  MEM_BOT,
+  MEM_HALF_THICK,
+  MEM_TOP,
+  MEM_Y,
+  mulberry32,
+  PAL,
+  PORE_CAP_R,
+  PORE_COLOR_DEPTH,
+  PORE_END_OFFSET,
+  PORE_HALF_GAP,
+  type IonDot,
+} from "./constants";
+
+export type PoreKind = "neutral" | "na" | "k" | "dual";
+
+export interface ChannelState {
+  cx: number;
+  gateDeg: number; // 0 closed, -18 ajar, -46 half open, -92 open
+  poreKind: PoreKind;
+  poreColorAlpha?: number; // 0..1 wash intensity
+  poreGlow?: number; // 0..1 clean thin outline pulse on pore rims
+  gateHighlight?: number; // 0..1 clean thin outline pulse on hinged bar
+  voltageBandAlpha?: number; // clean thin outline pulse along membrane/gate edge
+  voltageBandPos?: number; // unused legacy prop (kept for compatibility)
+  gapLightAlpha?: number; // clean thin outline pulse around the pore opening
+  poreArrowAlpha?: number; // 0..1 big terracotta-down / green-up arrow through pore (only drawn while gate is open!)
+  poreArrowPulse?: number; // 0..1 subtle scale emphasis when dial answers this pore
+  warmthGlowAlpha?: number; // legacy unused prop (kept for compatibility)
+  gateWarmLightAlpha?: number; // 0..1 soft warm light touching the open gate bar (s09 multi-trigger)
+  gateCoolLightAlpha?: number; // 0..1 soft cool light touching the open gate bar (s09 multi-trigger)
+}
+
+export interface StreamIon {
+  key: string;
+  x: number;
+  y: number;
+  kind: "na" | "k";
+  opacity: number;
+  showPlus: boolean;
+}
+
+export interface WorldProps {
+  /** Camera transform on the membrane world */
+  camScale?: number;
+  camFocusX?: number;
+  camFocusY?: number;
+  screenTargetX?: number;
+  screenTargetY?: number;
+
+  channels: ChannelState[];
+
+  /** Ambient ion crowds */
+  mainOutNaAlpha?: number;
+  mainOutKAlpha?: number;
+  mainInKAlpha?: number;
+  mainInNaAlpha?: number;
+  plusAlpha?: number; // 0..1 visibility of centered ivory + sign
+  crowdDriftPhase?: number; // smooth ambient mill in seconds
+  crowdFadeS09?: number; // 0 = main bank visible, 1 = leak segment visible
+
+  /** Extra custom / stream ions drawn in world coordinates */
+  extraIons?: StreamIon[];
+
+  /** Ochre bead (Acetylcholine) perched on Ch3 gate tip, or approaching Ch4 */
+  beadSrc: string | null;
+  bead?: { x: number; y: number; size?: number; opacity: number } | null;
+
+  /** Ochre thread pulling Ch4 gate bar in s09 (26 px thick!) */
+  threadSrc: string | null;
+  thread?: {
+    anchorX: number; // world coords
+    anchorY: number;
+    tipX: number; // world coords
+    tipY: number;
+    opacity: number;
+    thickness?: number;
+  } | null;
+
+  /** Big pore arrows through Ch1 (down Na+) and Ch2 (up K+) replace ghost mini-dials */
+
+  /** Optional clean thin outline around the gray membrane bar (s02) */
+  membraneHighlightAlpha?: number;
+  membraneHighlightPos?: number; // legacy prop kept for compatibility
+
+  /** Optional subtle deeper watercolor wash inside the cell below membrane (s03) */
+  insideWashAlpha?: number;
+  insideWashPos?: number; // 0..1 left-to-right sweep
+}
+
+// Precompute deterministic watercolor blotches along the membrane (seeded once)
+interface Blotch {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  color: string;
+  opacity: number;
+}
+
+const MEM_BLOTCHES: Blotch[] = (() => {
+  const rng = mulberry32(7711);
+  const out: Blotch[] = [];
+  for (let x = -400; x <= 6800; x += 68) {
+    out.push({
+      x: x + (rng() - 0.5) * 40,
+      y: MEM_TOP + 12 + rng() * (MEM_HALF_THICK * 2 - 24),
+      rx: 38 + rng() * 58,
+      ry: 16 + rng() * 24,
+      color: rng() > 0.45 ? "#6E6278" : "#D6CEE0",
+      opacity: 0.14 + rng() * 0.16,
+    });
+    if (rng() > 0.35) {
+      out.push({
+        x: x + (rng() - 0.5) * 50,
+        y: MEM_Y + (rng() - 0.5) * 54,
+        rx: 26 + rng() * 44,
+        ry: 10 + rng() * 16,
+        color: rng() > 0.5 ? "#5F5669" : "#E6DFE9",
+        opacity: 0.12 + rng() * 0.13,
+      });
+    }
+  }
+  return out;
+})();
+
+/** Painted 46 px ion disc with watercolor shading and crisp vector '+' */
+const IonDisc: React.FC<{
+  x: number;
+  y: number;
+  kind: "na" | "k";
+  opacity: number;
+  showPlus: number;
+  r?: number;
+}> = ({ x, y, kind, opacity, showPlus, r = ION_R }) => {
+  if (opacity <= 0.01) return null;
+  const fillId = kind === "na" ? "url(#ion-na-grad)" : "url(#ion-k-grad)";
+  const stroke = kind === "na" ? PAL.naStroke : PAL.kStroke;
+  return (
+    <g transform={`translate(${x.toFixed(2)} ${y.toFixed(2)})`} opacity={opacity}>
+      <circle cy={2.5} r={r} fill="rgba(46, 38, 28, 0.16)" />
+      <circle r={r} fill={fillId} stroke={stroke} strokeWidth={2.8} />
+      {showPlus > 0.01 ? (
+        <g opacity={showPlus} stroke={PAL.ivory} strokeWidth={3.6} strokeLinecap="round">
+          <line x1={-8.8} y1={0} x2={8.8} y2={0} />
+          <line x1={0} y1={-8.8} x2={0} y2={8.8} />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+/** Bold big arrow right through a channel's pore: down into cell (terracotta Na+) or up out of cell (green K+) */
+const PoreArrow: React.FC<{
+  cx: number;
+  kind: "na" | "k";
+  alpha: number;
+  pulse?: number;
+}> = ({ cx, kind, alpha, pulse = 0 }) => {
+  if (alpha <= 0.01) return null;
+  const isDown = kind === "na";
+  const fill = isDown ? PAL.naFill : PAL.kFill;
+  const stroke = isDown ? PAL.naStroke : PAL.kStroke;
+  const s = 1 + pulse * 0.06;
+
+  // Big bold geometry in world coords (scales cleanly to ~235 px tall on screen at 0.6x!)
+  const shaftHalfW = 20;
+  const headHalfW = 58;
+  const pathD = isDown
+    ? [
+        `M ${cx - shaftHalfW} ${MEM_Y - 195}`,
+        `L ${cx + shaftHalfW} ${MEM_Y - 195}`,
+        `L ${cx + shaftHalfW} ${MEM_Y + 92}`,
+        `L ${cx + headHalfW} ${MEM_Y + 92}`,
+        `L ${cx} ${MEM_Y + 205}`,
+        `L ${cx - headHalfW} ${MEM_Y + 92}`,
+        `L ${cx - shaftHalfW} ${MEM_Y + 92}`,
+        "Z",
+      ].join(" ")
+    : [
+        `M ${cx - shaftHalfW} ${MEM_Y + 195}`,
+        `L ${cx + shaftHalfW} ${MEM_Y + 195}`,
+        `L ${cx + shaftHalfW} ${MEM_Y - 92}`,
+        `L ${cx + headHalfW} ${MEM_Y - 92}`,
+        `L ${cx} ${MEM_Y - 205}`,
+        `L ${cx - headHalfW} ${MEM_Y - 92}`,
+        `L ${cx - shaftHalfW} ${MEM_Y - 92}`,
+        "Z",
+      ].join(" ");
+
+  return (
+    <g
+      opacity={alpha}
+      transform={`translate(${cx} ${MEM_Y}) scale(${s.toFixed(3)}) translate(${-cx} ${-MEM_Y})`}
+    >
+      <path d={pathD} transform="translate(0 5)" fill="rgba(46, 36, 28, 0.22)" />
+      <path
+        d={pathD}
+        fill={fill}
+        stroke={stroke}
+        strokeWidth={6}
+        strokeLinejoin="round"
+      />
+      {/* Subtle inner ridge so arrow feels painted and crisp over both water and gap */}
+      <line
+        x1={cx}
+        y1={isDown ? MEM_Y - 170 : MEM_Y + 170}
+        x2={cx}
+        y2={isDown ? MEM_Y + 95 : MEM_Y - 95}
+        stroke={PAL.ivory}
+        strokeOpacity={0.32}
+        strokeWidth={5}
+        strokeLinecap="round"
+      />
+    </g>
+  );
+};
+
+/** Helper to draw a left or right semicircular cap slab with 40 px deep colored pore rim */
+function leftCapOuterPath(cx: number): string {
+  const capCx = cx - PORE_END_OFFSET;
+  return [
+    `M ${capCx} ${MEM_TOP}`,
+    `A ${PORE_CAP_R} ${PORE_CAP_R} 0 0 1 ${capCx} ${MEM_BOT}`,
+  ].join(" ");
+}
+
+function rightCapOuterPath(cx: number): string {
+  const capCx = cx + PORE_END_OFFSET;
+  return [
+    `M ${capCx} ${MEM_TOP}`,
+    `A ${PORE_CAP_R} ${PORE_CAP_R} 0 0 0 ${capCx} ${MEM_BOT}`,
+  ].join(" ");
+}
+
+export const MembraneWorld: React.FC<WorldProps> = ({
+  camScale = 1,
+  camFocusX = CH1_X,
+  camFocusY = MEM_Y,
+  screenTargetX = 620,
+  screenTargetY = MEM_Y,
+  channels,
+  mainOutNaAlpha = 0,
+  mainOutKAlpha = 0,
+  mainInKAlpha = 0,
+  mainInNaAlpha = 0,
+  plusAlpha = 0,
+  crowdDriftPhase = 0,
+  crowdFadeS09 = 0,
+  extraIons = [],
+  beadSrc,
+  bead = null,
+  threadSrc,
+  thread = null,
+  membraneHighlightAlpha = 0,
+  insideWashAlpha = 0,
+  insideWashPos = 1,
+}) => {
+  const sorted = [...channels].sort((a, b) => a.cx - b.cx);
+
+  // Build solid membrane slab intervals from x = -1200 to x = 7000
+  const slabs: Array<[number, number]> = [];
+  let cursor = -1200;
+  for (const ch of sorted) {
+    slabs.push([cursor, ch.cx - PORE_HALF_GAP]);
+    cursor = ch.cx + PORE_HALF_GAP;
+  }
+  slabs.push([cursor, 7000]);
+
+  const tx = screenTargetX - camFocusX * camScale;
+  const ty = screenTargetY - camFocusY * camScale;
+
+  // Screen-space Y of the membrane midline so the two water washes stay anchored across the whole stage
+  const waterSplitY = clamp(MEM_Y * camScale + ty, 320, 800);
+
+  const toScreen = (wx: number, wy: number): [number, number] => [
+    wx * camScale + tx,
+    wy * camScale + ty,
+  ];
+
+  // Viewport world culling so off-screen ions skip DOM nodes (fast, crisp)
+  const viewLeftW = -tx / camScale - 120;
+  const viewRightW = (1300 - tx) / camScale + 120;
+
+  const mainDotAlpha = (dot: IonDot): number => {
+    if (dot.x < viewLeftW || dot.x > viewRightW) return 0;
+    const base =
+      dot.side === "out"
+        ? dot.kind === "na"
+          ? mainOutNaAlpha
+          : mainOutKAlpha
+        : dot.kind === "k"
+          ? mainInKAlpha
+          : mainInNaAlpha;
+    return base * (1 - crowdFadeS09);
+  };
+
+  const beadScreen = bead && bead.opacity > 0.01 ? toScreen(bead.x, bead.y) : null;
+  const beadPxSize = (bead?.size ?? 38) * camScale;
+
+  const threadScreen =
+    thread && thread.opacity > 0.01
+      ? (() => {
+          const [ax, ay] = toScreen(thread.anchorX, thread.anchorY);
+          const [bx, by] = toScreen(thread.tipX, thread.tipY);
+          const dx = bx - ax;
+          const dy = by - ay;
+          const len = Math.hypot(dx, dy);
+          const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+          const thick = (thread.thickness ?? 26) * camScale;
+          return { ax, ay, len, deg, opacity: thread.opacity, thick };
+        })()
+      : null;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+        overflow: "hidden",
+      }}
+    >
+      {/* Layer A: Two quiet painted watercolor waters over the parchment (full stage, first scene to last!) */}
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          <linearGradient id="water-out-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={PAL.waterOutTop} stopOpacity={0.34} />
+            <stop offset="65%" stopColor={PAL.waterOutBot} stopOpacity={0.28} />
+            <stop offset="100%" stopColor="#9DBFBC" stopOpacity={0.40} />
+          </linearGradient>
+          <linearGradient id="water-in-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#C4A8A6" stopOpacity={0.42} />
+            <stop offset="40%" stopColor={PAL.waterInTop} stopOpacity={0.30} />
+            <stop offset="100%" stopColor={PAL.waterInBot} stopOpacity={0.36} />
+          </linearGradient>
+          <radialGradient id="water-out-bloom1" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#9EC2BF" stopOpacity={0.20} />
+            <stop offset="100%" stopColor="#9EC2BF" stopOpacity={0} />
+          </radialGradient>
+          <radialGradient id="water-in-bloom1" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#C5A3A2" stopOpacity={0.22} />
+            <stop offset="100%" stopColor="#C5A3A2" stopOpacity={0} />
+          </radialGradient>
+        </defs>
+
+        {/* Outside water: pale blue-green wash */}
+        <rect x={0} y={0} width={1920} height={waterSplitY} fill="url(#water-out-grad)" />
+        <ellipse cx={360} cy={waterSplitY * 0.36} rx={480} ry={220} fill="url(#water-out-bloom1)" />
+        <ellipse cx={1080} cy={waterSplitY * 0.62} rx={420} ry={180} fill="url(#water-out-bloom1)" />
+        <ellipse cx={1560} cy={waterSplitY * 0.25} rx={380} ry={180} fill="url(#water-out-bloom1)" />
+
+        {/* Inside water: pale warm rose-gray wash */}
+        <rect
+          x={0}
+          y={waterSplitY}
+          width={1920}
+          height={1080 - waterSplitY}
+          fill="url(#water-in-grad)"
+        />
+        <ellipse cx={420} cy={waterSplitY + 260} rx={520} ry={220} fill="url(#water-in-bloom1)" />
+        <ellipse cx={1120} cy={waterSplitY + 190} rx={440} ry={200} fill="url(#water-in-bloom1)" />
+        <ellipse cx={1580} cy={waterSplitY + 340} rx={400} ry={200} fill="url(#water-in-bloom1)" />
+      </svg>
+
+      {/* Layer B: Feathered horizontal container keeping membrane, ions & props clean left of 620px dial */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          WebkitMaskImage:
+            "linear-gradient(to right, #000 0px, #000 1192px, rgba(0,0,0,0) 1246px)",
+          maskImage:
+            "linear-gradient(to right, #000 0px, #000 1192px, rgba(0,0,0,0) 1246px)",
+        }}
+      >
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0 }}
+        >
+          <defs>
+            {/* Light watercolor turbulence for subtle painted grain inside membrane */}
+            <filter id="mem-wc-grain" x="0%" y="0%" width="100%" height="100%">
+              <feTurbulence
+                type="fractalNoise"
+                baseFrequency="0.018 0.065"
+                numOctaves={2}
+                seed={19}
+                result="noise"
+              />
+              <feColorMatrix
+                type="matrix"
+                values="0 0 0 0 0.25  0 0 0 0 0.21  0 0 0 0 0.29  0 0 0 0.14 0"
+                in="noise"
+                result="tint"
+              />
+              <feComposite in="tint" in2="SourceGraphic" operator="atop" />
+            </filter>
+
+            <filter id="mem-wc-soft" x="-20%" y="-40%" width="140%" height="180%">
+              <feGaussianBlur stdDeviation="14" />
+            </filter>
+
+            <filter id="mem-glow-ochre" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="8" result="b" />
+              <feMerge>
+                <feMergeNode in="b" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+
+            <filter id="mem-glow-soft" x="-60%" y="-60%" width="220%" height="220%">
+              <feGaussianBlur stdDeviation="11" result="b" />
+              <feMerge>
+                <feMergeNode in="b" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+
+            {/* Double-band warm gray-violet membrane with lighter core */}
+            <linearGradient id="mem-fill-grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#776D80" stopOpacity={0.96} />
+              <stop offset="16%" stopColor="#9C92A4" stopOpacity={0.95} />
+              <stop offset="38%" stopColor="#C8C0CE" stopOpacity={0.94} />
+              <stop offset="50%" stopColor="#DBD4DF" stopOpacity={0.95} />
+              <stop offset="62%" stopColor="#C8C0CE" stopOpacity={0.94} />
+              <stop offset="84%" stopColor="#988EA1" stopOpacity={0.95} />
+              <stop offset="100%" stopColor="#6D6376" stopOpacity={0.97} />
+            </linearGradient>
+
+            {/* Matching stout gate bar vertical watercolor shading */}
+            <linearGradient id="gate-fill-grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#B8B0C0" />
+              <stop offset="30%" stopColor="#9D93A6" />
+              <stop offset="75%" stopColor="#7D7386" />
+              <stop offset="100%" stopColor="#62586A" />
+            </linearGradient>
+
+            <radialGradient id="brass-hinge-grad" cx="35%" cy="32%" r="65%">
+              <stop offset="0%" stopColor="#F5E1A6" />
+              <stop offset="45%" stopColor="#CFA653" />
+              <stop offset="100%" stopColor="#866224" />
+            </radialGradient>
+
+            {/* Painted pore lining gradients (40 px deep!) */}
+            <linearGradient id="pore-na-left" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#9E4226" />
+              <stop offset="55%" stopColor="#C25A3B" />
+              <stop offset="100%" stopColor="#D77656" />
+            </linearGradient>
+            <linearGradient id="pore-na-right" x1="1" y1="0" x2="0" y2="0">
+              <stop offset="0%" stopColor="#9E4226" />
+              <stop offset="55%" stopColor="#C25A3B" />
+              <stop offset="100%" stopColor="#D77656" />
+            </linearGradient>
+            <linearGradient id="pore-k-left" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#436148" />
+              <stop offset="55%" stopColor="#5E8264" />
+              <stop offset="100%" stopColor="#79A080" />
+            </linearGradient>
+            <linearGradient id="pore-k-right" x1="1" y1="0" x2="0" y2="0">
+              <stop offset="0%" stopColor="#436148" />
+              <stop offset="55%" stopColor="#5E8264" />
+              <stop offset="100%" stopColor="#79A080" />
+            </linearGradient>
+
+            {/* Painted ion disc radial gradients */}
+            <radialGradient id="ion-na-grad" cx="34%" cy="30%" r="68%">
+              <stop offset="0%" stopColor={PAL.naLight} />
+              <stop offset="62%" stopColor={PAL.naFill} />
+              <stop offset="100%" stopColor="#9D4227" />
+            </radialGradient>
+            <radialGradient id="ion-k-grad" cx="34%" cy="30%" r="68%">
+              <stop offset="0%" stopColor={PAL.kLight} />
+              <stop offset="62%" stopColor={PAL.kFill} />
+              <stop offset="100%" stopColor="#446249" />
+            </radialGradient>
+
+            <radialGradient id="membrane-warmth-grad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#E68A3E" stopOpacity={0.62} />
+              <stop offset="48%" stopColor="#DE9E54" stopOpacity={0.34} />
+              <stop offset="100%" stopColor="#E8C27A" stopOpacity={0} />
+            </radialGradient>
+
+            {/* Soft warm & cool lights that touch the standing open gate bar in s09 (strictly above membrane!) */}
+            <radialGradient id="gate-warm-light-grad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#F5C068" stopOpacity={0.72} />
+              <stop offset="48%" stopColor="#ECA849" stopOpacity={0.36} />
+              <stop offset="100%" stopColor="#ECA849" stopOpacity={0} />
+            </radialGradient>
+            <radialGradient id="gate-cool-light-grad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#8CC7E8" stopOpacity={0.72} />
+              <stop offset="48%" stopColor="#63A3CC" stopOpacity={0.36} />
+              <stop offset="100%" stopColor="#63A3CC" stopOpacity={0} />
+            </radialGradient>
+
+            <linearGradient id="inside-wash-grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#4F3D40" stopOpacity={0.20} />
+              <stop offset="72%" stopColor="#4F3D40" stopOpacity={0.14} />
+              <stop offset="100%" stopColor="#4F3D40" stopOpacity={0} />
+            </linearGradient>
+
+            <linearGradient id="inside-wash-fade-edge" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity={1} />
+              <stop offset="100%" stopColor="#FFFFFF" stopOpacity={0} />
+            </linearGradient>
+
+            <mask
+              id="inside-wash-mask"
+              maskUnits="userSpaceOnUse"
+              x={-1200}
+              y={MEM_BOT}
+              width={8200}
+              height={520}
+            >
+              {(() => {
+                const startX = -100 + Math.max(0, viewLeftW);
+                const spanW = 1480;
+                const edgeX = startX + spanW * clamp(insideWashPos);
+                return (
+                  <>
+                    <rect
+                      x={-1200}
+                      y={MEM_BOT}
+                      width={Math.max(0, edgeX + 1200)}
+                      height={520}
+                      fill="#FFFFFF"
+                    />
+                    <rect
+                      x={edgeX - 180}
+                      y={MEM_BOT}
+                      width={180}
+                      height={520}
+                      fill="url(#inside-wash-fade-edge)"
+                    />
+                  </>
+                );
+              })()}
+            </mask>
+
+            {/* Clip paths for each membrane slab so watercolor blotches stay strictly inside */}
+            {slabs.map(([x0, x1], idx) => {
+              const hasLeftCap = idx > 0;
+              const hasRightCap = idx < slabs.length - 1;
+              const leftEnd = hasLeftCap ? x0 - PORE_CAP_R : x0;
+              const rightEnd = hasRightCap ? x1 + PORE_CAP_R : x1;
+              // Wait: x0 is ch_prev.cx + PORE_HALF_GAP -> inner pore wall.
+              // Its semicircular cap extends RIGHT into the slab body by PORE_CAP_R!
+              const lCapEdge = hasLeftCap ? x0 + PORE_CAP_R : x0;
+              const rCapEdge = hasRightCap ? x1 - PORE_CAP_R : x1;
+              // Re-verify: at left side of slab, pore opens to the LEFT of x0.
+              // So the rounded nose bulges LEFT, meeting MEM_TOP/MEM_BOT at x0 + PORE_CAP_R!
+              const pathD = [
+                `M ${lCapEdge} ${MEM_TOP}`,
+                `L ${rCapEdge} ${MEM_TOP}`,
+                hasRightCap
+                  ? `A ${PORE_CAP_R} ${PORE_CAP_R} 0 0 1 ${rCapEdge} ${MEM_BOT}`
+                  : `L ${rCapEdge} ${MEM_BOT}`,
+                `L ${lCapEdge} ${MEM_BOT}`,
+                hasLeftCap
+                  ? `A ${PORE_CAP_R} ${PORE_CAP_R} 0 0 1 ${lCapEdge} ${MEM_TOP}`
+                  : `Z`,
+                "Z",
+              ].join(" ");
+              void leftEnd;
+              void rightEnd;
+              return (
+                <clipPath key={`clip-slab-${idx}`} id={`slab-clip-${idx}`}>
+                  <path d={pathD} />
+                </clipPath>
+              );
+            })}
+          </defs>
+
+          <g
+            transform={`translate(${tx.toFixed(2)} ${ty.toFixed(2)}) scale(${camScale.toFixed(4)})`}
+          >
+            {/* 0. Optional intracellular deeper watercolor wash sweep (s03 "its inside is negative") */}
+            {insideWashAlpha > 0.005 ? (
+              <rect
+                x={-1200}
+                y={MEM_BOT}
+                width={8200}
+                height={520}
+                fill="url(#inside-wash-grad)"
+                mask="url(#inside-wash-mask)"
+                opacity={insideWashAlpha}
+              />
+            ) : null}
+
+            {/* 1. Ambient 46 px ion crowds (unique keys per bay+id, strictly left of brass dial rim at 1250!) */}
+            {MAIN_ION_DOTS.map((dot) => {
+              const a = mainDotAlpha(dot);
+              if (a <= 0.01) return null;
+              const dx = Math.sin(crowdDriftPhase * dot.speed + dot.phase) * dot.ampX;
+              const dy =
+                Math.cos(crowdDriftPhase * dot.speed * 0.8 + dot.phase * 1.3) * dot.ampY;
+              const wx = dot.x + dx;
+              const sx = wx * camScale + tx;
+              const sr = ION_R * camScale;
+              // Never draw any ion passing behind or over the brass dial or sliced by left edge
+              if (sx + sr > 1218 || sx - sr < -24) return null;
+              return (
+                <IonDisc
+                  key={`m-${dot.bay}-${dot.id}`}
+                  x={wx}
+                  y={dot.y + dy}
+                  kind={dot.kind}
+                  opacity={a}
+                  showPlus={plusAlpha}
+                />
+              );
+            })}
+
+            {/* Leak bay crowd removed: standard crowds keep sodium outside & potassium inside across all bays (s09 Fix #6) */}
+
+            {/* 2. Painted 96 px double-band membrane slabs with watercolor blotches & 5 px ink edge */}
+            {slabs.map(([x0, x1], idx) => {
+              const hasLeftCap = idx > 0;
+              const hasRightCap = idx < slabs.length - 1;
+              const lCapEdge = hasLeftCap ? x0 + PORE_CAP_R : x0;
+              const rCapEdge = hasRightCap ? x1 - PORE_CAP_R : x1;
+              const pathD = [
+                `M ${lCapEdge} ${MEM_TOP}`,
+                `L ${rCapEdge} ${MEM_TOP}`,
+                hasRightCap
+                  ? `A ${PORE_CAP_R} ${PORE_CAP_R} 0 0 1 ${rCapEdge} ${MEM_BOT}`
+                  : `L ${rCapEdge} ${MEM_BOT}`,
+                `L ${lCapEdge} ${MEM_BOT}`,
+                hasLeftCap
+                  ? `A ${PORE_CAP_R} ${PORE_CAP_R} 0 0 1 ${lCapEdge} ${MEM_TOP}`
+                  : `Z`,
+                "Z",
+              ].join(" ");
+
+              // Soft drop shadow beneath membrane for painterly depth
+              const slabBlotches = MEM_BLOTCHES.filter((b) => b.x + b.rx >= x0 && b.x - b.rx <= x1);
+              return (
+                <g key={`slab-${idx}`}>
+                  <path
+                    d={pathD}
+                    transform="translate(0 7)"
+                    fill="rgba(46, 36, 48, 0.14)"
+                  />
+                  <g clipPath={`url(#slab-clip-${idx})`}>
+                    <path d={pathD} fill="url(#mem-fill-grad)" />
+                    {/* Soft blended watercolor pigment washes */}
+                    <g filter="url(#mem-wc-soft)">
+                      {slabBlotches.map((b, bi) => (
+                        <ellipse
+                          key={bi}
+                          cx={b.x}
+                          cy={b.y}
+                          rx={b.rx * 1.15}
+                          ry={b.ry * 1.1}
+                          fill={b.color}
+                          opacity={b.opacity * 1.25}
+                        />
+                      ))}
+                    </g>
+                    {/* Subtle double-band inner core line */}
+                    <line
+                      x1={x0}
+                      y1={MEM_Y - 17}
+                      x2={x1}
+                      y2={MEM_Y - 17}
+                      stroke="#6E6478"
+                      strokeOpacity={0.22}
+                      strokeWidth={2}
+                      strokeDasharray="18 14"
+                    />
+                    <line
+                      x1={x0}
+                      y1={MEM_Y + 17}
+                      x2={x1}
+                      y2={MEM_Y + 17}
+                      stroke="#6E6478"
+                      strokeOpacity={0.22}
+                      strokeWidth={2}
+                      strokeDasharray="18 14"
+                    />
+                    {/* Fine procedural watercolor paper grain tint */}
+                    <path d={pathD} fill="rgba(120, 108, 130, 0.04)" filter="url(#mem-wc-grain)" />
+                  </g>
+                  {/* 5 px darker ink border */}
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke={PAL.ink}
+                    strokeWidth={5}
+                    strokeLinejoin="round"
+                  />
+                </g>
+              );
+            })}
+
+            {/* 2b. Optional clean thin outline round the gray membrane bar (s02, replaces yellow stain rect) */}
+            {membraneHighlightAlpha > 2 ? ( /* Director: off */
+              <g opacity={membraneHighlightAlpha}>
+                <rect
+                  x={CH1_X - 580}
+                  y={MEM_TOP - 8}
+                  width={442}
+                  height={MEM_HALF_THICK * 2 + 16}
+                  rx={18}
+                  fill="none"
+                  stroke={PAL.ochreDark}
+                  strokeWidth={4.5}
+                />
+                <rect
+                  x={CH1_X + 138}
+                  y={MEM_TOP - 8}
+                  width={442}
+                  height={MEM_HALF_THICK * 2 + 16}
+                  rx={18}
+                  fill="none"
+                  stroke={PAL.ochreDark}
+                  strokeWidth={4.5}
+                />
+              </g>
+            ) : null}
+
+            {/* 3. Per-channel warmth glow (s09 leak only), clean thin outlines, and 40 px deep colored pore rims */}
+            {sorted.map((ch) => {
+              const colorA = ch.poreColorAlpha ?? 1;
+              const leftFill =
+                ch.poreKind === "na" || ch.poreKind === "dual"
+                  ? "url(#pore-na-left)"
+                  : ch.poreKind === "k"
+                    ? "url(#pore-k-left)"
+                    : null;
+              const rightFill =
+                ch.poreKind === "na"
+                  ? "url(#pore-na-right)"
+                  : ch.poreKind === "k" || ch.poreKind === "dual"
+                    ? "url(#pore-k-right)"
+                    : null;
+              const leftGlowColor =
+                ch.poreKind === "na" || ch.poreKind === "dual"
+                  ? PAL.naStroke
+                  : ch.poreKind === "k"
+                    ? PAL.kStroke
+                    : PAL.ochreDark;
+              const rightGlowColor =
+                ch.poreKind === "na"
+                  ? PAL.naStroke
+                  : ch.poreKind === "k" || ch.poreKind === "dual"
+                    ? PAL.kStroke
+                    : PAL.ochreDark;
+              const leftStroke =
+                ch.poreKind === "na" || ch.poreKind === "dual"
+                  ? PAL.naStroke
+                  : ch.poreKind === "k"
+                    ? PAL.kStroke
+                    : PAL.ink;
+              const rightStroke =
+                ch.poreKind === "na"
+                  ? PAL.naStroke
+                  : ch.poreKind === "k" || ch.poreKind === "dual"
+                    ? PAL.kStroke
+                    : PAL.ink;
+
+              // Smooth thick 40 px deep colored pore lining embedded into the rounded membrane end cap
+              const leftCapCx = ch.cx - PORE_END_OFFSET;
+              const leftBackX = ch.cx - PORE_HALF_GAP - PORE_COLOR_DEPTH - 11;
+
+              const rightCapCx = ch.cx + PORE_END_OFFSET;
+              const rightBackX = ch.cx + PORE_HALF_GAP + PORE_COLOR_DEPTH + 11;
+
+              const leftRimPath = [
+                `M ${leftCapCx} ${MEM_TOP}`,
+                `L ${leftBackX} ${MEM_TOP}`,
+                `Q ${leftBackX + 20} ${MEM_Y} ${leftBackX} ${MEM_BOT}`,
+                `L ${leftCapCx} ${MEM_BOT}`,
+                `A ${PORE_CAP_R} ${PORE_CAP_R} 0 0 0 ${leftCapCx} ${MEM_TOP}`,
+                "Z",
+              ].join(" ");
+
+              const rightRimPath = [
+                `M ${rightCapCx} ${MEM_TOP}`,
+                `L ${rightBackX} ${MEM_TOP}`,
+                `Q ${rightBackX - 20} ${MEM_Y} ${rightBackX} ${MEM_BOT}`,
+                `L ${rightCapCx} ${MEM_BOT}`,
+                `A ${PORE_CAP_R} ${PORE_CAP_R} 0 0 1 ${rightCapCx} ${MEM_TOP}`,
+                "Z",
+              ].join(" ");
+
+              return (
+                <g key={`ch-base-${ch.cx}`}>
+                  {/* Soft warm / cool lights touching the open gate bar (s09 multi-trigger, never washing over membrane!) */}
+                  {ch.gateWarmLightAlpha && ch.gateWarmLightAlpha > 0.01 ? (() => {
+                    const [gx, gy] = gatePoint(ch.cx, ch.gateDeg, GATE_LEN * 0.54, 0);
+                    return (
+                      <ellipse
+                        cx={gx}
+                        cy={Math.min(gy, MEM_TOP - 140)}
+                        rx={110}
+                        ry={132}
+                        fill="url(#gate-warm-light-grad)"
+                        opacity={ch.gateWarmLightAlpha}
+                      />
+                    );
+                  })() : null}
+                  {ch.gateCoolLightAlpha && ch.gateCoolLightAlpha > 0.01 ? (() => {
+                    const [gx, gy] = gatePoint(ch.cx, ch.gateDeg, GATE_LEN * 0.54, 0);
+                    return (
+                      <ellipse
+                        cx={gx}
+                        cy={Math.min(gy, MEM_TOP - 140)}
+                        rx={110}
+                        ry={132}
+                        fill="url(#gate-cool-light-grad)"
+                        opacity={ch.gateCoolLightAlpha}
+                      />
+                    );
+                  })() : null}
+
+                  {/* Clean thin outline pulse along membrane shoulder (voltage nudge, replaces yellow stain rect) */}
+                  {ch.voltageBandAlpha && ch.voltageBandAlpha > 2 ? ( /* Director: off, an empty box says nothing */
+                    <rect
+                      x={ch.cx - 320}
+                      y={MEM_TOP - 8}
+                      width={194}
+                      height={MEM_HALF_THICK * 2 + 16}
+                      rx={18}
+                      fill="none"
+                      stroke={PAL.ochreDark}
+                      strokeWidth={4.5}
+                      opacity={ch.voltageBandAlpha}
+                    />
+                  ) : null}
+
+                  {/* Clean thin outline pulse around the pore opening (replaces yellow radial stain) */}
+                  {ch.gapLightAlpha && ch.gapLightAlpha > 2 ? ( /* Director: off */
+                    <rect
+                      x={ch.cx - PORE_HALF_GAP + 6}
+                      y={MEM_TOP - 6}
+                      width={PORE_HALF_GAP * 2 - 12}
+                      height={MEM_HALF_THICK * 2 + 12}
+                      rx={24}
+                      fill="none"
+                      stroke={PAL.ochreDark}
+                      strokeWidth={4.5}
+                      opacity={ch.gapLightAlpha}
+                    />
+                  ) : null}
+
+                  {/* 40 px deep colored pore linings */}
+                  {leftFill && colorA > 0.01 ? (
+                    <g opacity={colorA}>
+                      <path d={leftRimPath} fill={leftFill} stroke={leftStroke} strokeWidth={2.5} />
+                      <path
+                        d={leftCapOuterPath(ch.cx)}
+                        fill="none"
+                        stroke={PAL.ink}
+                        strokeWidth={5}
+                      />
+                    </g>
+                  ) : null}
+                  {rightFill && colorA > 0.01 ? (
+                    <g opacity={colorA}>
+                      <path d={rightRimPath} fill={rightFill} stroke={rightStroke} strokeWidth={2.5} />
+                      <path
+                        d={rightCapOuterPath(ch.cx)}
+                        fill="none"
+                        stroke={PAL.ink}
+                        strokeWidth={5}
+                      />
+                    </g>
+                  ) : null}
+
+                  {/* Clean thin outline pulse around pore rims (replaces blurry thick glow) */}
+                  {ch.poreGlow && ch.poreGlow > 0.01 ? (
+                    <g opacity={ch.poreGlow}>
+                      <path
+                        d={leftCapOuterPath(ch.cx)}
+                        transform="translate(-4 0)"
+                        fill="none"
+                        stroke={leftGlowColor}
+                        strokeWidth={5.5}
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d={rightCapOuterPath(ch.cx)}
+                        transform="translate(4 0)"
+                        fill="none"
+                        stroke={rightGlowColor}
+                        strokeWidth={5.5}
+                        strokeLinecap="round"
+                      />
+                      <rect
+                        x={ch.cx - PORE_HALF_GAP + 6}
+                        y={MEM_TOP - 6}
+                        width={PORE_HALF_GAP * 2 - 12}
+                        height={MEM_HALF_THICK * 2 + 12}
+                        rx={24}
+                        fill="none"
+                        stroke={PAL.ochreDark}
+                        strokeWidth={4}
+                        opacity={0.78}
+                      />
+                    </g>
+                  ) : null}
+                </g>
+              );
+            })}
+
+            {/* 4. Flowing / custom 46 px ions passing cleanly through the 190 px pores */}
+            {extraIons.map((ion) => (
+              <IonDisc
+                key={ion.key}
+                x={ion.x}
+                y={ion.y}
+                kind={ion.kind}
+                opacity={ion.opacity}
+                showPlus={ion.showPlus ? 1 : 0}
+              />
+            ))}
+
+            {/* 5. Stout painted 190 x 30 px hinged gate bars with brass hinge */}
+            {sorted.map((ch) => {
+              const px = ch.cx + GATE_PIVOT_DX;
+              const py = GATE_PIVOT_Y;
+              const gGlow = ch.gateHighlight ?? 0;
+              return (
+                <g
+                  key={`gate-${ch.cx}`}
+                  transform={`translate(${px} ${py}) rotate(${ch.gateDeg.toFixed(2)})`}
+                >
+                  {gGlow > 0.01 ? (
+                    <rect
+                      x={-8}
+                      y={-GATE_THICK / 2 - 8}
+                      width={GATE_LEN + 16}
+                      height={GATE_THICK + 16}
+                      rx={14}
+                      fill="none"
+                      stroke={PAL.ochreDark}
+                      strokeWidth={4.5}
+                      opacity={0.9 * gGlow}
+                    />
+                  ) : null}
+                  {ch.gateWarmLightAlpha && ch.gateWarmLightAlpha > 0.01 ? (
+                    <rect
+                      x={-6}
+                      y={-GATE_THICK / 2 - 6}
+                      width={GATE_LEN + 12}
+                      height={GATE_THICK + 12}
+                      rx={13}
+                      fill="none"
+                      stroke="#E99E3D"
+                      strokeWidth={6}
+                      opacity={0.78 * ch.gateWarmLightAlpha}
+                    />
+                  ) : null}
+                  {ch.gateCoolLightAlpha && ch.gateCoolLightAlpha > 0.01 ? (
+                    <rect
+                      x={-6}
+                      y={-GATE_THICK / 2 - 6}
+                      width={GATE_LEN + 12}
+                      height={GATE_THICK + 12}
+                      rx={13}
+                      fill="none"
+                      stroke="#4E93BF"
+                      strokeWidth={6}
+                      opacity={0.78 * ch.gateCoolLightAlpha}
+                    />
+                  ) : null}
+
+                  {/* Soft painted shadow */}
+                  <rect
+                    x={0}
+                    y={-GATE_THICK / 2 + 5}
+                    width={GATE_LEN}
+                    height={GATE_THICK}
+                    rx={10}
+                    fill="rgba(46, 36, 48, 0.22)"
+                  />
+
+                  {/* Painted stout bar (190 x 30 px, warm gray-violet matching membrane) */}
+                  <rect
+                    x={0}
+                    y={-GATE_THICK / 2}
+                    width={GATE_LEN}
+                    height={GATE_THICK}
+                    rx={10}
+                    fill="url(#gate-fill-grad)"
+                    stroke={gGlow > 0.2 ? PAL.ochreDark : PAL.ink}
+                    strokeWidth={4.5}
+                  />
+
+                  {/* Subtle top sheen & inner painted line */}
+                  <line
+                    x1={18}
+                    y1={-6}
+                    x2={GATE_LEN - 18}
+                    y2={-6}
+                    stroke="rgba(250, 246, 236, 0.34)"
+                    strokeWidth={3}
+                    strokeLinecap="round"
+                  />
+
+                  {/* Painted brass hinge */}
+                  <circle
+                    cx={0}
+                    cy={0}
+                    r={18}
+                    fill="url(#brass-hinge-grad)"
+                    stroke={PAL.ink}
+                    strokeWidth={3.5}
+                  />
+                  <circle cx={-5} cy={-5} r={4} fill="#FBF0C9" opacity={0.85} />
+                  <circle cx={0} cy={0} r={5.5} fill="#5C4422" stroke={PAL.ink} strokeWidth={1.6} />
+                </g>
+              );
+            })}
+
+            {/* 6. Big directional pore arrows through Ch1 (down Na+) and Ch2 (up K+) — ONLY while gate stands OPEN! */}
+            {sorted.map((ch) => {
+              const gateOpenFactor = clamp((-ch.gateDeg - 28) / 48);
+              const effAlpha = (ch.poreArrowAlpha ?? 0) * gateOpenFactor;
+              return effAlpha > 0.01 && (ch.poreKind === "na" || ch.poreKind === "k") ? (
+                <PoreArrow
+                  key={`arrow-${ch.cx}`}
+                  cx={ch.cx}
+                  kind={ch.poreKind}
+                  alpha={effAlpha}
+                  pulse={ch.poreArrowPulse}
+                />
+              ) : null;
+            })}
+          </g>
+        </svg>
+
+        {/* Ochre thread pulling gate bar in s09 — vertical edge inset cleans stray pixels, anchor placed off upper-left edge so no floating knot shows */}
+        {threadScreen && threadSrc ? (
+          <Img
+            src={threadSrc}
+            alt=""
+            style={{
+              position: "absolute",
+              left: threadScreen.ax,
+              top: threadScreen.ay - threadScreen.thick / 2,
+              width: threadScreen.len,
+              height: threadScreen.thick,
+              transformOrigin: `0px ${threadScreen.thick / 2}px`,
+              transform: `rotate(${threadScreen.deg.toFixed(2)}deg)`,
+              objectFit: "fill",
+              opacity: threadScreen.opacity,
+              clipPath: "inset(16% 0% 16% 0%)",
+              filter: "drop-shadow(0 3px 5px rgba(46, 38, 28, 0.22))",
+            }}
+          />
+        ) : null}
+
+        {/* Ochre bead (Acetylcholine) perched on Ch3 gate tip, or approaching Ch4 */}
+        {beadScreen && beadSrc ? (
+          <div
+            style={{
+              position: "absolute",
+              left: beadScreen[0] - beadPxSize / 2,
+              top: beadScreen[1] - beadPxSize / 2,
+              width: beadPxSize,
+              height: beadPxSize,
+              borderRadius: "50%",
+              overflow: "hidden",
+              opacity: bead?.opacity ?? 1,
+              boxShadow: "0 3px 7px rgba(46, 38, 28, 0.28)",
+              border: `2px solid ${PAL.ochreDark}`,
+            }}
+          >
+            <Img
+              src={beadSrc}
+              alt=""
+              style={{
+                width: "114%",
+                height: "114%",
+                marginLeft: "-7%",
+                marginTop: "-7%",
+                display: "block",
+              }}
+            />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+export { CH1_X, CH2_X, CH3_X, CH4_WORLD_X, CH5_WORLD_X, GATE_OPEN_DEG, gatePoint };
+
+// ===== constants.ts =====
+import { clamp, easeInOutCubic, easeOutCubic, lerp, progress } from "../../engine/src";
+export { clamp };
+
+// ---------------------------------------------------------------------------
+// Palette (one color, one meaning, fixed for the entire film)
+// ---------------------------------------------------------------------------
+export const PAL = {
+  parchment: "#F4EDE0",
+  parchmentDark: "#E8DEC9",
+  waterOutTop: "#C6DDDB", // quiet pale blue-green wash outside (above membrane)
+  waterOutBot: "#B4D0CD",
+  waterInTop: "#D9C6C5", // quiet pale warm rose-gray wash inside (below membrane)
+  waterInBot: "#CFB9B7",
+  memEdge: "#7F7586", // warm gray-violet bilayer outer bands
+  memMid: "#A399AA",
+  memCore: "#CBC3D0", // lighter core band
+  ink: "#2E2924",
+  inkSoft: "#4B433B",
+  inkFaint: "rgba(46, 41, 36, 0.28)",
+  ivory: "#FAF6EC",
+  naFill: "#C25A3B", // Terracotta — Sodium (Na+) and dial needle
+  naLight: "#DC7A59",
+  naStroke: "#8E3A21",
+  naGlow: "rgba(194, 90, 59, 0.34)",
+  kFill: "#5E8264", // Sage — Potassium (K+)
+  kLight: "#80A686",
+  kStroke: "#3F5B44",
+  kGlow: "rgba(94, 130, 100, 0.34)",
+  ochre: "#C48B2E", // Gate triggers (chemical, force, voltage nudge)
+  ochreDark: "#8E5F1A",
+  ochreBand: "rgba(196, 139, 46, 0.28)",
+  ochreGlow: "rgba(196, 139, 46, 0.48)",
+  frogBand: "rgba(92, 78, 56, 0.32)",
+  frogEdge: "#5C4E38",
+  warmGlow: "rgba(218, 179, 98, 0.42)",
+} as const;
+
+export const FONT_SERIF = "Georgia, 'Times New Roman', serif";
+export const FONT_SANS = "'Avenir Next', 'Helvetica Neue', system-ui, sans-serif";
+
+// ---------------------------------------------------------------------------
+// Fixed Brass Dial Geometry — 620 px diameter, center (1560, 560)
+// Measured from media/brass_dial.png (692x692, inner face edge frac ≈ 0.775)
+// ---------------------------------------------------------------------------
+export const DIAL_X = 1560;
+export const DIAL_Y = 560;
+export const DIAL_R_OUTER = 310; // diameter = 620 px
+export const DIAL_D = DIAL_R_OUTER * 2;
+export const DIAL_R_FACE = 236;
+export const DIAL_TICK_OUT = 218;
+export const DIAL_TICK_MIN_IN = 200;
+export const DIAL_TICK_MAJ_IN = 186;
+export const DIAL_NEEDLE_LEN = 202;
+export const DIAL_NEEDLE_TAIL = 42;
+export const DIAL_NEEDLE_BASE_HALF = 7; // 14 px wide at its foot
+
+// Fixed linear scale: 1 deg per mV, left-facing 180 deg semicircle
+export const MV_MIN = -110;
+export const MV_MAX = 70;
+export const MV_REST = -70;
+export const MV_NA = 61;
+export const MV_K = -103;
+export const MV_HALFWAY = -21; // exact midpoint of +61 and -103
+export const MV_FROG_LOW = -20;
+export const MV_FROG_HIGH = -10;
+export const MV_FROG_SETTLE = -15;
+
+export function angleDeg(mV: number): number {
+  return 200 + mV;
+}
+
+export function polar(r: number, deg: number, cx = DIAL_X, cy = DIAL_Y): [number, number] {
+  const rad = (deg * Math.PI) / 180;
+  return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+}
+
+export function arcPath(
+  r: number,
+  degStart: number,
+  degEnd: number,
+  cx = DIAL_X,
+  cy = DIAL_Y
+): string {
+  const a0 = Math.min(degStart, degEnd);
+  const a1 = Math.max(degStart, degEnd);
+  const [x0, y0] = polar(r, a0, cx, cy);
+  const [x1, y1] = polar(r, a1, cx, cy);
+  const largeArc = a1 - a0 > 180 ? 1 : 0;
+  return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+
+export function wedgePath(
+  rIn: number,
+  rOut: number,
+  degStart: number,
+  degEnd: number,
+  cx = DIAL_X,
+  cy = DIAL_Y
+): string {
+  const a0 = Math.min(degStart, degEnd);
+  const a1 = Math.max(degStart, degEnd);
+  const [x0o, y0o] = polar(rOut, a0, cx, cy);
+  const [x1o, y1o] = polar(rOut, a1, cx, cy);
+  const [x1i, y1i] = polar(rIn, a1, cx, cy);
+  const [x0i, y0i] = polar(rIn, a0, cx, cy);
+  const largeArc = a1 - a0 > 180 ? 1 : 0;
+  return [
+    `M ${x0o.toFixed(2)} ${y0o.toFixed(2)}`,
+    `A ${rOut} ${rOut} 0 ${largeArc} 1 ${x1o.toFixed(2)} ${y1o.toFixed(2)}`,
+    `L ${x1i.toFixed(2)} ${y1i.toFixed(2)}`,
+    `A ${rIn} ${rIn} 0 ${largeArc} 0 ${x0i.toFixed(2)} ${y0i.toFixed(2)}`,
+    "Z",
+  ].join(" ");
+}
+
+// ---------------------------------------------------------------------------
+// Membrane World Geometry — One large channel in left 1240 px (x = 620)
+// ---------------------------------------------------------------------------
+export const MEM_Y = 580;
+export const MEM_HALF_THICK = 48; // 96 px thick!
+export const MEM_TOP = MEM_Y - MEM_HALF_THICK; // 532
+export const MEM_BOT = MEM_Y + MEM_HALF_THICK; // 628
+
+export const PORE_WIDTH = 190;
+export const PORE_HALF_GAP = PORE_WIDTH / 2; // 95 px
+export const PORE_CAP_R = 48; // matches MEM_HALF_THICK for smooth semicircular ends
+export const PORE_END_OFFSET = PORE_HALF_GAP + PORE_CAP_R; // 143 px
+export const PORE_COLOR_DEPTH = 40; // colored rims carry their color 40 px deep
+
+// Gate bar geometry: stout painted bar resting flush across BOTH rounded membrane lips when shut (zero gap!)
+// Left flat lip ends at cx - 143; right flat lip begins at cx + 143.
+export const GATE_LEN = 290;
+export const GATE_THICK = 30;
+export const GATE_PIVOT_DX = -140; // anchored solidly on left lip shoulder
+export const GATE_PIVOT_Y = MEM_TOP - 13; // 519 -> bottom edge sits at 534, overlapping MEM_TOP (532) with zero gap
+export const GATE_OPEN_DEG = -92; // swings cleanly straight up (clear of labels & inside frame at 1.14x)
+export const GATE_AJAR_DEG = -18;
+export const GATE_HALF_OPEN_DEG = -46; // leak channel resting half-open angle (s09)
+
+export const ION_D = 46;
+export const ION_R = ION_D / 2; // 23 px
+
+export const VIEW_CENTER_X = 620;
+export const CHANNEL_SPACING = 1240; // neighbors never visible two-at-once at 1.0x!
+
+// All five channels sit on ONE continuous membrane, 1240 px apart
+export const CH1_X = 620;
+export const CH2_X = CH1_X + CHANNEL_SPACING; // 1860
+export const CH3_X = CH2_X + CHANNEL_SPACING; // 3100
+export const CH4_WORLD_X = CH3_X + CHANNEL_SPACING; // 4340 (force gate)
+export const CH5_WORLD_X = CH4_WORLD_X + CHANNEL_SPACING; // 5580 (leak channel)
+
+// Step-back side-by-side view for Ch1 & Ch2 (s05 payoff, s10, s11)
+// Scaled so EVERY ion of ch1 & ch2 stays strictly inside [0, 1215] (clear of left edge & brass dial at 1250!)
+export const PAIR_MID_X = (CH1_X + CH2_X) / 2; // 1240
+export const PAIR_SCALE = 0.54;
+export const PAIR_SCREEN_TARGET_X = 615;
+
+export function gatePoint(
+  cx: number,
+  deg: number,
+  along = GATE_LEN - 12,
+  perp = 0
+): [number, number] {
+  const px = cx + GATE_PIVOT_DX;
+  const py = GATE_PIVOT_Y;
+  const rad = (deg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return [px + along * cos - perp * sin, py + along * sin + perp * cos];
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic Seeded PRNG & Poisson-like Ion Disc Layout (46 px discs)
+// ---------------------------------------------------------------------------
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export interface IonDot {
+  id: number;
+  x: number; // world x
+  y: number; // world y
+  kind: "na" | "k";
+  side: "out" | "in";
+  bay: "ch1" | "ch2" | "ch3" | "ch4" | "ch5";
+  phase: number;
+  speed: number;
+  ampX: number;
+  ampY: number;
+}
+
+// Shared quiet label pockets in local coordinates relative to bay center (screen x = 620)
+// Keeps ALL 46 px ions strictly clear of every label box, gate swing, pore stream, & dial edge.
+type Box = [number, number, number, number];
+
+function localBoxes(cx: number, boxes: Box[]): Box[] {
+  return boxes.map(([x0, y0, x1, y1]) => [cx + x0, y0, cx + x1, y1]);
+}
+
+export const BAY_OUT_NA_COUNT = 12;
+export const BAY_OUT_K_COUNT = 1;
+export const BAY_IN_K_COUNT = 14;
+export const BAY_IN_NA_COUNT = 2;
+export const MIN_ION_CENTER_DIST = 58;
+const RELAX_TARGET_DIST = 66;
+
+type Segment = [number, number, number, number];
+
+function distToSegment(px: number, py: number, [x1, y1, x2, y2]: Segment): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+  const t = clamp(((px - x1) * dx + (py - y1) * dy) / lenSq);
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+function hitsBox(x: number, y: number, boxes: Box[], pad = 34): boolean {
+  for (const [x0, y0, x1, y1] of boxes) {
+    if (x >= x0 - pad && x <= x1 + pad && y >= y0 - pad && y <= y1 + pad) return true;
+  }
+  return false;
+}
+
+function hitsSegment(x: number, y: number, segs: Segment[], pad = 42): boolean {
+  for (const seg of segs) {
+    if (distToSegment(x, y, seg) < pad) return true;
+  }
+  return false;
+}
+
+function generateBayCrowd(
+  seed: number,
+  count: number,
+  kind: "na" | "k",
+  side: "out" | "in",
+  bay: IonDot["bay"],
+  xMin: number,
+  xMax: number,
+  yMin: number,
+  yMax: number,
+  existing: IonDot[],
+  avoid: Box[],
+  minDist = 92,
+  avoidSegs: Segment[] = [],
+  nextId: () => number
+): IonDot[] {
+  const rng = mulberry32(seed);
+  const out: IonDot[] = [];
+  let attempts = 0;
+
+  // Try Poisson-like generous spacing first, then step down cleanly if needed (never below 58 px)
+  const thresholds = [minDist, minDist - 8, minDist - 16, minDist - 24, 68, RELAX_TARGET_DIST, MIN_ION_CENTER_DIST + 4];
+  for (const dist of thresholds) {
+    attempts = 0;
+    while (out.length < count && attempts < 4500) {
+      attempts++;
+      const x = xMin + rng() * (xMax - xMin);
+      const y = yMin + rng() * (yMax - yMin);
+      if (hitsBox(x, y, avoid, ION_R + 8)) continue;
+      if (hitsSegment(x, y, avoidSegs, ION_R + 24)) continue;
+      let close = false;
+      for (const d of existing) {
+        if (Math.hypot(x - d.x, y - d.y) < dist) {
+          close = true;
+          break;
+        }
+      }
+      if (!close) {
+        for (const d of out) {
+          if (Math.hypot(x - d.x, y - d.y) < dist) {
+            close = true;
+            break;
+          }
+        }
+      }
+      if (close) continue;
+      out.push({
+        id: nextId(),
+        x,
+        y,
+        kind,
+        side,
+        bay,
+        // Coherent slow drift across neighbors so neighboring ions drift together
+        phase: 0.0022 * x + 0.0014 * y,
+        speed: 0.72,
+        ampX: 3.6,
+        ampY: 2.8,
+      });
+    }
+    if (out.length >= count) break;
+  }
+  return out;
+}
+
+/** Deterministic one-time relaxation keeping every pair in a side >= targetDist apart */
+function relaxCrowd(
+  dots: IonDot[],
+  side: "out" | "in",
+  xMin: number,
+  xMax: number,
+  yMin: number,
+  yMax: number,
+  avoid: Box[],
+  avoidSegs: Segment[],
+  targetDist = RELAX_TARGET_DIST
+): void {
+  const subset = dots.filter((d) => d.side === side);
+  for (let iter = 0; iter < 80; iter++) {
+    let moved = false;
+    for (let i = 0; i < subset.length; i++) {
+      for (let j = i + 1; j < subset.length; j++) {
+        const a = subset[i];
+        const b = subset[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d = Math.hypot(dx, dy) || 0.001;
+        if (d < targetDist) {
+          moved = true;
+          const push = (targetDist - d) * 0.52;
+          const nx = dx / d;
+          const ny = dy / d;
+          const ax = clamp(a.x - nx * push, xMin, xMax);
+          const ay = clamp(a.y - ny * push, yMin, yMax);
+          const bx = clamp(b.x + nx * push, xMin, xMax);
+          const by = clamp(b.y + ny * push, yMin, yMax);
+          if (!hitsBox(ax, ay, avoid, ION_R + 6) && !hitsSegment(ax, ay, avoidSegs, ION_R + 20)) {
+            a.x = ax;
+            a.y = ay;
+          }
+          if (!hitsBox(bx, by, avoid, ION_R + 6) && !hitsSegment(bx, by, avoidSegs, ION_R + 20)) {
+            b.x = bx;
+            b.y = by;
+          }
+        }
+      }
+    }
+    if (!moved) break;
+  }
+}
+
+let globalIonId = 0;
+const nextIonId = () => globalIonId++;
+
+function buildStandardBay(
+  bay: "ch1" | "ch2" | "ch3" | "ch4" | "ch5",
+  cx: number,
+  baseSeed: number
+): IonDot[] {
+  let outAvoid: Box[];
+  let inAvoid: Box[] = localBoxes(cx, [
+    [-130, 640, 130, 880], // Pore stream mouth & "Pore" label
+  ]);
+  const outSegs: Segment[] = [];
+
+  if (bay === "ch1") {
+    outAvoid = localBoxes(cx, [
+      [-450, 48, 30, 175], // "Example nerve cell" (s03) — generous right clearance
+      [-450, 170, -235, 270], // "Outside" (s03)
+      [205, 170, 450, 270], // "Sodium" (s03/s04), "Gate" (s02)
+      [-205, 205, 140, 525], // Gate swing & pore mouth
+    ]);
+    inAvoid = localBoxes(cx, [
+      [-450, 895, -260, 995], // "Inside" (s03)
+      [185, 895, 450, 995], // "Potassium" (s03)
+      [-130, 640, 130, 895], // Pore stream mouth & "Pore" label (s02)
+    ]);
+    outSegs.push([cx + 285, 258, cx, MEM_Y]);
+  } else if (bay === "ch2") {
+    outAvoid = localBoxes(cx, [
+      [205, 170, 450, 270], // "Potassium" (s05)
+      [-205, 205, 140, 525], // Gate swing & pore mouth
+    ]);
+    outSegs.push([cx + 285, 258, cx, MEM_Y]);
+  } else if (bay === "ch3") {
+    outAvoid = localBoxes(cx, [
+      [-450, 170, -195, 270], // "Acetylcholine" (s06)
+      [215, 325, 480, 458], // "Somewhere in between" / "Frog muscle"
+      [-185, 205, 175, 525], // Closed lid, floating Acetylcholine & waiting ions
+    ]);
+    outSegs.push([cx - 180, 246, cx - 52, 446]);
+  } else if (bay === "ch4") {
+    outAvoid = localBoxes(cx, [
+      [-450, 385, -265, 495], // "Force" label
+      [-205, 205, 140, 525], // Gate swing & pore mouth
+    ]);
+    outSegs.push([cx - 660, -50, cx - 140, 229]); // Force rope when open
+    outSegs.push([cx - 660, -50, cx + 140, 519]); // Force rope when shut
+    outSegs.push([cx - 350, 398, cx - 284, 242]); // "Force" leader
+  } else {
+    // ch5 leak channel: no rope, no force label — only "Leak channel" upper-right
+    outAvoid = localBoxes(cx, [
+      [205, 170, 450, 270], // "Leak channel"
+      [-205, 205, 140, 525], // Standing open gate & pore mouth
+    ]);
+    outSegs.push([cx + 290, 260, cx + 106, MEM_Y]);
+  }
+
+  const list: IonDot[] = [];
+  // Keep strictly within [cx - 440, cx + 440] so PAIR_SCALE = 0.54 keeps ALL ch1 & ch2 ions inside [24, 1206]
+  const xMin = cx - 440;
+  const xMax = cx + 440;
+  const outYMin = 84;
+  const outYMax = 474;
+  const inYMin = 684;
+  const inYMax = 975;
+
+  // Outside: ALWAYS 12 sodium, 1 potassium
+  list.push(
+    ...generateBayCrowd(baseSeed + 1, BAY_OUT_NA_COUNT, "na", "out", bay, xMin, xMax, outYMin, outYMax, list, outAvoid, 92, outSegs, nextIonId)
+  );
+  list.push(
+    ...generateBayCrowd(baseSeed + 2, BAY_OUT_K_COUNT, "k", "out", bay, xMin, xMax, outYMin + 8, outYMax - 6, list, outAvoid, 92, outSegs, nextIonId)
+  );
+  // Inside: ALWAYS 14 potassium, 2 sodium
+  list.push(
+    ...generateBayCrowd(baseSeed + 3, BAY_IN_K_COUNT, "k", "in", bay, xMin, xMax, inYMin, inYMax, list, inAvoid, 92, [], nextIonId)
+  );
+  list.push(
+    ...generateBayCrowd(baseSeed + 4, BAY_IN_NA_COUNT, "na", "in", bay, xMin, xMax, inYMin + 6, inYMax - 10, list, inAvoid, 92, [], nextIonId)
+  );
+
+  // Relax once deterministically in code
+  relaxCrowd(list, "out", xMin, xMax, outYMin, outYMax, outAvoid, outSegs, RELAX_TARGET_DIST);
+  relaxCrowd(list, "in", xMin, xMax, inYMin, inYMax, inAvoid, [], RELAX_TARGET_DIST);
+
+  // Assert exact counts per bay
+  const outNa = list.filter((d) => d.side === "out" && d.kind === "na").length;
+  const outK = list.filter((d) => d.side === "out" && d.kind === "k").length;
+  const inK = list.filter((d) => d.side === "in" && d.kind === "k").length;
+  const inNa = list.filter((d) => d.side === "in" && d.kind === "na").length;
+  if (
+    outNa !== BAY_OUT_NA_COUNT ||
+    outK !== BAY_OUT_K_COUNT ||
+    inK !== BAY_IN_K_COUNT ||
+    inNa !== BAY_IN_NA_COUNT
+  ) {
+    throw new Error(
+      `Ion count mismatch in ${bay}: got out(${outNa} Na, ${outK} K), in(${inK} K, ${inNa} Na)`
+    );
+  }
+
+  return list;
+}
+
+export const MAIN_ION_DOTS: IonDot[] = [
+  ...buildStandardBay("ch1", CH1_X, 100),
+  ...buildStandardBay("ch2", CH2_X, 200),
+  ...buildStandardBay("ch3", CH3_X, 300),
+  ...buildStandardBay("ch4", CH4_WORLD_X, 400),
+  ...buildStandardBay("ch5", CH5_WORLD_X, 500),
+];
+
+// Assert all waiting ambient ions keep at least 58 px center-to-center distance at every frame
+// (check worst-case drift across a full period)
+(function assertIonSeparation() {
+  const uniqueIds = new Set(MAIN_ION_DOTS.map((d) => d.id));
+  if (uniqueIds.size !== MAIN_ION_DOTS.length) {
+    throw new Error(`Duplicate ion ids: ${uniqueIds.size} vs ${MAIN_ION_DOTS.length}`);
+  }
+  const times = [0, 1.1, 2.2, 3.3, 4.4, 5.5, 6.6, 7.7];
+  for (let i = 0; i < MAIN_ION_DOTS.length; i++) {
+    for (let j = i + 1; j < MAIN_ION_DOTS.length; j++) {
+      const a = MAIN_ION_DOTS[i];
+      const b = MAIN_ION_DOTS[j];
+      if (Math.abs(a.x - b.x) > 120 || Math.abs(a.y - b.y) > 120) continue;
+      for (const t of times) {
+        const ax = a.x + Math.sin(t * a.speed + a.phase) * a.ampX;
+        const ay = a.y + Math.cos(t * a.speed * 0.8 + a.phase * 1.3) * a.ampY;
+        const bx = b.x + Math.sin(t * b.speed + b.phase) * b.ampX;
+        const by = b.y + Math.cos(t * b.speed * 0.8 + b.phase * 1.3) * b.ampY;
+        const dist = Math.hypot(ax - bx, ay - by);
+        if (dist < MIN_ION_CENTER_DIST) {
+          throw new Error(
+            `Ions ${a.bay}:${a.id} and ${b.bay}:${b.id} too close (${dist.toFixed(1)} px < ${MIN_ION_CENTER_DIST}) at t=${t}`
+          );
+        }
+      }
+    }
+  }
+})();
+
+// Waiting ions hovering near Ch3 in s06 & s07_hold — strictly clear of the closed lid (top=504),
+// floating Acetylcholine (CH3_X - 10, 446), and every ch3 ambient ion (>= 58 px)!
+export interface WaitingCh3Base {
+  id: string;
+  x: number;
+  y: number;
+  kind: "na" | "k";
+  phase: number;
+}
+export const CH3_ACH_FLOAT_X = CH3_X - 10;
+export const CH3_ACH_FLOAT_Y = MEM_TOP - 86; // 446 -> bottom at 467, 37 px air gap above closed lid (504)!
+
+export const CH3_WAITING_IONS: WaitingCh3Base[] = [
+  // Outside Na+ floating cleanly above the closed lid & clear of Acetylcholine
+  { id: "na1", x: CH3_X + 76, y: 400, kind: "na", phase: 0.0 },
+  { id: "na2", x: CH3_X + 148, y: 368, kind: "na", phase: 0.1 },
+  { id: "na3", x: CH3_X + 46, y: 322, kind: "na", phase: 0.05 },
+  { id: "na4", x: CH3_X - 110, y: 392, kind: "na", phase: 0.15 },
+  // Inside K+ waiting below Ch3 pore
+  { id: "k1", x: CH3_X - 66, y: 702, kind: "k", phase: 0.0 },
+  { id: "k2", x: CH3_X + 4, y: 690, kind: "k", phase: 0.08 },
+  { id: "k3", x: CH3_X + 76, y: 714, kind: "k", phase: 0.14 },
+  { id: "k4", x: CH3_X - 12, y: 766, kind: "k", phase: 0.05 },
+];
+
+(function assertCh3WaitingClear() {
+  const ch3 = MAIN_ION_DOTS.filter((d) => d.bay === "ch3");
+  for (let i = 0; i < CH3_WAITING_IONS.length; i++) {
+    const w = CH3_WAITING_IONS[i];
+    // Clear of closed lid top (504) if outside
+    if (w.y < MEM_Y && w.y + ION_R > 480) {
+      throw new Error(`Waiting ion ${w.id} too close to closed Ch3 lid (y=${w.y})`);
+    }
+    // Clear of floating Acetylcholine (r=21 -> need >= 58 px center-to-center)
+    const achD = Math.hypot(w.x - CH3_ACH_FLOAT_X, w.y - CH3_ACH_FLOAT_Y);
+    if (achD < 64) {
+      throw new Error(`Waiting ion ${w.id} too close to floating Acetylcholine (${achD.toFixed(1)} px)`);
+    }
+    for (let j = i + 1; j < CH3_WAITING_IONS.length; j++) {
+      const o = CH3_WAITING_IONS[j];
+      const d = Math.hypot(w.x - o.x, w.y - o.y);
+      if (d < MIN_ION_CENTER_DIST + 4) {
+        throw new Error(`Waiting ions ${w.id} and ${o.id} too close (${d.toFixed(1)} px)`);
+      }
+    }
+    for (const a of ch3) {
+      const d = Math.hypot(w.x - a.x, w.y - a.y);
+      if (d < MIN_ION_CENTER_DIST + 6) {
+        throw new Error(`Waiting ion ${w.id} too close to ambient ${a.id} (${d.toFixed(1)} px)`);
+      }
+    }
+  }
+})();
+
+export const LEAK_ION_DOTS: IonDot[] = MAIN_ION_DOTS.filter((d) => d.bay === "ch5");
+
+// ---------------------------------------------------------------------------
+// Animation Helpers
+// ---------------------------------------------------------------------------
+export function smoothRange(frame: number, start: number, end: number): number {
+  return easeInOutCubic(progress(frame, start, Math.max(1, end - start)));
+}
+
+export function outRange(frame: number, start: number, end: number): number {
+  return easeOutCubic(progress(frame, start, Math.max(1, end - start)));
+}
+
+export function ramp(frame: number, start: number, dur = 10): number {
+  return clamp(progress(frame, start, dur));
+}
+
+export function holdFade(
+  frame: number,
+  enter: number,
+  exit: number,
+  enterDur = 10,
+  exitDur = 10
+): number {
+  const a = easeOutCubic(progress(frame, enter, enterDur));
+  const b = 1 - easeInOutCubic(progress(frame, exit, exitDur));
+  return clamp(a * b);
+}
+
+export function tween(
+  frame: number,
+  start: number,
+  end: number,
+  from: number,
+  to: number,
+  ease: (t: number) => number = easeInOutCubic
+): number {
+  if (frame <= start) return from;
+  if (frame >= end) return to;
+  return lerp(from, to, ease(progress(frame, start, Math.max(1, end - start))));
+}
+
+/**
+ * Piecewise smooth interpolation through keyframes [frame, value].
+ */
+export function keyframes(
+  frame: number,
+  pts: Array<[number, number]>,
+  ease: (t: number) => number = easeInOutCubic
+): number {
+  if (pts.length === 0) return 0;
+  if (frame <= pts[0][0]) return pts[0][1];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [f0, v0] = pts[i];
+    const [f1, v1] = pts[i + 1];
+    if (frame <= f1) {
+      if (f1 === f0) return v1;
+      return lerp(v0, v1, ease((frame - f0) / (f1 - f0)));
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  clamp,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  lerp,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  angleDeg,
+  CH1_X,
+  CH2_X,
+  CH3_ACH_FLOAT_X,
+  CH3_ACH_FLOAT_Y,
+  CH3_WAITING_IONS,
+  CH3_X,
+  CH4_WORLD_X,
+  CH5_WORLD_X,
+  DIAL_TICK_OUT,
+  GATE_OPEN_DEG,
+  gatePoint,
+  holdFade,
+  keyframes,
+  MEM_Y,
+  MV_FROG_SETTLE,
+  MV_K,
+  MV_NA,
+  MV_REST,
+  PAIR_MID_X,
+  PAIR_SCALE,
+  PAIR_SCREEN_TARGET_X,
+  PAL,
+  polar,
+  ramp,
+  smoothRange,
+  tween,
+  VIEW_CENTER_X,
+} from "./constants";
+import { BrassDial, type DialProps } from "./Dial";
+import { LabelOverlay, type LabelItemProps } from "./Labels";
+import { MembraneWorld, type StreamIon, type WorldProps } from "./MembraneWorld";
+
+// ---------------------------------------------------------------------------
+// Stream generators (deterministic, smooth continuous flow of 46 px discs)
+// ---------------------------------------------------------------------------
+function makeVerticalStream(opts: {
+  prefix: string;
+  cx: number;
+  kind: "na" | "k";
+  direction: "down" | "up";
+  timeSec: number;
+  rate: number; // discs per second
+  speedPxPerSec: number;
+  yStart: number;
+  yEnd: number;
+  count: number;
+  gateAlpha: number;
+  showPlus?: boolean;
+  wiggle?: number;
+}): StreamIon[] {
+  const {
+    prefix,
+    cx,
+    kind,
+    direction,
+    timeSec,
+    rate,
+    speedPxPerSec,
+    yStart,
+    yEnd,
+    count,
+    gateAlpha,
+    showPlus = true,
+    wiggle = 6,
+  } = opts;
+  if (gateAlpha <= 0.01) return [];
+  const dist = Math.abs(yEnd - yStart);
+  const travelDur = dist / speedPxPerSec;
+  const period = Math.max(1 / rate, (travelDur + 0.35) / count);
+  const cycle = count * period;
+  const out: StreamIon[] = [];
+  for (let i = 0; i < count; i++) {
+    const raw = (timeSec + i * period) % cycle;
+    const phase = raw / travelDur;
+    if (phase < 0 || phase > 1) continue;
+    const t = phase;
+    const y = direction === "down" ? lerp(yStart, yEnd, t) : lerp(yEnd, yStart, t);
+    const poreDist = Math.abs(y - MEM_Y);
+    const wiggleAmp = clamp((poreDist - 85) / 100) * wiggle;
+    const x = cx + Math.sin(t * Math.PI * 2 + i * 1.9) * wiggleAmp;
+    const edgeFade = Math.min(clamp(t / 0.14), clamp((1 - t) / 0.16));
+    out.push({
+      key: `${prefix}-${i}`,
+      x,
+      y,
+      kind,
+      opacity: edgeFade * gateAlpha,
+      showPlus,
+    });
+  }
+  return out;
+}
+
+// Deterministic event-scheduled ion stream (zero discontinuities when ratios change!)
+interface IonEvent {
+  t: number; // spawn time (sec)
+  dur?: number; // travel duration (sec)
+}
+
+function makeScheduledStream(opts: {
+  prefix: string;
+  cx: number;
+  kind: "na" | "k";
+  direction: "down" | "up";
+  timeSec: number;
+  events: IonEvent[];
+  yStart: number;
+  yEnd: number;
+  gateAlpha: number;
+  defaultDur?: number;
+  showPlus?: boolean;
+}): StreamIon[] {
+  const {
+    prefix,
+    cx,
+    kind,
+    direction,
+    timeSec,
+    events,
+    yStart,
+    yEnd,
+    gateAlpha,
+    defaultDur = 2.0,
+    showPlus = true,
+  } = opts;
+  if (gateAlpha <= 0.01) return [];
+  const out: StreamIon[] = [];
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    const dur = ev.dur ?? defaultDur;
+    const t = (timeSec - ev.t) / dur;
+    if (t < 0 || t > 1) continue;
+    const y = direction === "down" ? lerp(yStart, yEnd, t) : lerp(yEnd, yStart, t);
+    const edgeFade = Math.min(clamp(t / 0.14), clamp((1 - t) / 0.16));
+    out.push({
+      key: `${prefix}-${i}`,
+      x: cx,
+      y,
+      kind,
+      opacity: edgeFade * gateAlpha,
+      showPlus,
+    });
+  }
+  return out;
+}
+
+// Single hero ion that glides into the pore, waits completely still for a second+, then exits cleanly
+function makeHeroWaitingIon(opts: {
+  key: string;
+  cx: number;
+  kind: "na" | "k";
+  direction: "down" | "up";
+  frame: number;
+  fEnter: number;
+  fArrive: number;
+  fResume: number;
+  fExit: number;
+  yStart: number;
+  yEnd: number;
+}): { ion: StreamIon; screenY: number; waiting: boolean } {
+  const { key, cx, kind, direction, frame, fEnter, fArrive, fResume, fExit, yStart, yEnd } = opts;
+  const y = keyframes(
+    frame,
+    [
+      [fEnter, direction === "down" ? yStart : yEnd],
+      [fArrive, MEM_Y],
+      [fResume, MEM_Y],
+      [fExit, direction === "down" ? yEnd : yStart],
+    ],
+    easeInOutCubic
+  );
+  const opacity = holdFade(frame, fEnter, fExit - 8, 8, 8);
+  const waiting = frame >= fArrive - 2 && frame <= fResume + 2;
+  return {
+    ion: { key, x: cx, y, kind, opacity, showPlus: true },
+    screenY: y,
+    waiting,
+  };
+}
+
+// Fixed schedules for countable ratio streams (exact 4:1 -> 1:1 in s04/s05, exact 3:1 -> 1:1 in s08..s08c)
+const S04_IN_EVENTS: IonEvent[] = [
+  // Phase 1 (4 IN : 1 OUT)
+  { t: 6.7 }, { t: 7.35 }, { t: 8.0 }, { t: 8.65 },
+  { t: 9.3 }, { t: 9.95 }, { t: 10.6 }, { t: 11.25 },
+  // Phase 2 (2 IN : 1 OUT)
+  { t: 11.95 }, { t: 12.65 }, { t: 13.35 }, { t: 14.05 },
+  // Phase 3 (1 IN : 1 OUT — balance point approached)
+  { t: 14.8 }, { t: 15.6 }, { t: 16.4 }, { t: 17.2 }, { t: 18.0 },
+];
+const S04_OUT_EVENTS: IonEvent[] = [
+  // Phase 1 (1 OUT per 4 IN)
+  { t: 7.65 }, { t: 10.25 },
+  // Phase 2 (1 OUT per 2 IN)
+  { t: 12.3 }, { t: 13.7 },
+  // Phase 3 (1 OUT per 1 IN — needle comes to rest)
+  { t: 14.8 }, { t: 15.6 }, { t: 16.4 }, { t: 17.2 }, { t: 18.0 },
+];
+
+const S05_OUT_EVENTS: IonEvent[] = [
+  // Phase 1 (4 OUT : 1 IN)
+  { t: 9.1 }, { t: 9.7 }, { t: 10.3 }, { t: 10.9 },
+  { t: 11.5 }, { t: 12.1 }, { t: 12.7 }, { t: 13.3 },
+  // Phase 2 (2 OUT : 1 IN)
+  { t: 13.95 }, { t: 14.65 },
+  // Phase 3 (1 OUT : 1 IN — balance point approached)
+  { t: 15.35 }, { t: 16.1 }, { t: 16.85 }, { t: 17.6 },
+];
+const S05_IN_EVENTS: IonEvent[] = [
+  // Phase 1 (1 IN per 4 OUT)
+  { t: 10.0 }, { t: 12.4 },
+  // Phase 2 (1 IN per 2 OUT)
+  { t: 14.3 },
+  // Phase 3 (1 IN per 1 OUT — needle comes to rest)
+  { t: 15.35 }, { t: 16.1 }, { t: 16.85 }, { t: 17.6 },
+];
+
+// Continuous global clock for s08 (0..1.85) -> s08b (1.85..4.35) -> s08c (4.35..22.20)
+const DUAL_NA_EVENTS: IonEvent[] = [
+  // Phase 1 (~3 Na+ IN : 1 K+ OUT, needle climbs fast)
+  { t: 0.15 }, { t: 0.7 }, { t: 1.25 }, { t: 1.8 }, { t: 2.35 },
+  { t: 2.9 }, { t: 3.45 }, { t: 4.0 }, { t: 4.55 }, { t: 5.1 },
+  // Phase 2 (2 Na+ IN : 1 K+ OUT, slowing)
+  { t: 5.7 }, { t: 6.3 }, { t: 6.9 }, { t: 7.5 }, { t: 8.1 }, { t: 8.7 },
+  // Phase 3 (1:1 equal from ~9.3s onward — "where the two pulls cancel")
+  ...Array.from({ length: 18 }, (_, i) => ({ t: 9.35 + i * 0.78 })),
+];
+const DUAL_K_EVENTS: IonEvent[] = [
+  // Phase 1 (1 K+ OUT per 3 Na+ IN)
+  { t: 0.55 }, { t: 2.2 }, { t: 3.85 }, { t: 5.5 },
+  // Phase 2 (1 K+ OUT per 2 Na+ IN)
+  { t: 6.1 }, { t: 7.3 }, { t: 8.5 },
+  // Phase 3 (1:1 equal from ~9.3s onward — "where the two pulls cancel")
+  ...Array.from({ length: 18 }, (_, i) => ({ t: 9.35 + i * 0.78 })),
+];
+
+// Helper to convert world coords -> screen coords for exact leader endpoints
+function worldToScreen(
+  wx: number,
+  wy: number,
+  camFocusX: number,
+  camFocusY: number,
+  camScale: number,
+  screenTargetX = VIEW_CENTER_X,
+  screenTargetY = MEM_Y
+): [number, number] {
+  const tx = screenTargetX - camFocusX * camScale;
+  const ty = screenTargetY - camFocusY * camScale;
+  return [wx * camScale + tx, wy * camScale + ty];
+}
+
+// ---------------------------------------------------------------------------
+// Shared Painted Stage Wrapper (Parchment + Two Waters + World + 620px Dial + 50px Labels)
+// ---------------------------------------------------------------------------
+interface StageProps {
+  world: Omit<WorldProps, "beadSrc" | "threadSrc">;
+  dial: Omit<DialProps, "dialSrc">;
+  labels?: LabelItemProps[];
+  extraSvg?: React.ReactNode;
+  sepiaWash?: number;
+  children?: React.ReactNode;
+}
+
+const PaintedStage: React.FC<StageProps> = ({
+  world,
+  dial,
+  labels = [],
+  extraSvg,
+  sepiaWash = 0,
+  children,
+}) => {
+  const { mediaSrc } = useScene();
+  const parchmentSrc = mediaSrc("parchment.jpg");
+  const dialSrc = mediaSrc("brass_dial.png");
+  const beadSrc = mediaSrc("ochre_bead.png");
+  const threadSrc = mediaSrc("ochre_thread.png");
+
+  return (
+    <AbsoluteFill
+      id="stemhop-stage"
+      style={{ backgroundColor: PAL.parchment, overflow: "hidden" }}
+    >
+      {/* Layer 0: Warm cream naturalist's parchment */}
+      {parchmentSrc ? (
+        <Img
+          data-background="true"
+          src={parchmentSrc}
+          alt=""
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: 1920,
+            height: 1080,
+            objectFit: "cover",
+          }}
+        />
+      ) : null}
+
+      {/* Layer 1 & 2: Two quiet waters + painted membrane + 46px ions + 190x30 gates + props */}
+      <MembraneWorld {...world} beadSrc={beadSrc} threadSrc={threadSrc} />
+
+      {/* Optional light-change reset sepia dim wash (Rules 4 & 7) */}
+      {sepiaWash > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: "#6B563A",
+            opacity: sepiaWash,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Layer 3: Fixed 620 px Brass Dial at (1560, 560) */}
+      <BrassDial {...dial} dialSrc={dialSrc} />
+
+      {/* Layer 4: 50 px labels, leaders ending ON the thing, brackets, choice pills */}
+      <LabelOverlay items={labels} extraSvg={extraSvg} />
+
+      {children}
+    </AbsoluteFill>
+  );
+};
+
+// Shared exact dial leader anchor coordinates (ending ON the wedge marks / ticks / band!)
+const [NA_MARK_X, NA_MARK_Y] = polar(DIAL_TICK_OUT + 6, angleDeg(MV_NA));
+const [K_MARK_X, K_MARK_Y] = polar(DIAL_TICK_OUT + 6, angleDeg(MV_K));
+const [REST_MARK_X, REST_MARK_Y] = polar(DIAL_TICK_OUT + 4, angleDeg(MV_REST));
+const [FROG_MARK_X, FROG_MARK_Y] = polar(DIAL_TICK_OUT + 4, angleDeg(MV_FROG_SETTLE));
+// Points to the soft tinted arc INSIDE the dial's scale (r = 152..180), never the brass rim!
+const [MID_BRACKET_X, MID_BRACKET_Y] = polar(168, angleDeg(-12));
+
+/** Helper for clean whole-layer 18-frame opacity dissolve between two finished pictures (no sliding, no scaling!) */
+const WholeLayerDissolve: React.FC<{
+  t: number; // 0 = show only A, 1 = show only B
+  from: React.ReactNode;
+  to: React.ReactNode;
+}> = ({ t, from, to }) => {
+  const k = clamp(t);
+  if (k <= 0.001) return <>{from}</>;
+  if (k >= 0.999) return <>{to}</>;
+  return (
+    <AbsoluteFill>
+      {from}
+      <AbsoluteFill style={{ opacity: k }}>{to}</AbsoluteFill>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s01: Hook — one large channel at a time, bold needle swings (+25, -98), NO ions
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, at, sec } = useScene();
+
+  const fOpen1 = at("Open one kind of channel");
+  const fClimb = at("and the voltage climbs");
+  const fOpen2 = at("Open another");
+  const fFall = at("and the voltage falls");
+  const fWhen = at("when a channel opens");
+  const fWhich = at("which way it pulls");
+
+  // Slow 0.8 s (24 frame) pan along the membrane from Ch1 -> Ch2 right as Ch1 closes
+  const panStart = fOpen2 - 26;
+  const panEnd = panStart + 24;
+  const camFocusX = tween(frame, panStart, panEnd, CH1_X, CH2_X, easeInOutCubic);
+
+  // Ch1 gate opens wide, then shuts cleanly before pan completes
+  const ch1Deg = keyframes(frame, [
+    [0, 0],
+    [fOpen1 + 6, 0],
+    [fOpen1 + 24, GATE_OPEN_DEG],
+    [fClimb + 22, GATE_OPEN_DEG],
+    [panStart + 10, 0],
+  ]);
+
+  // Ch2 gate opens wide as soon as Ch2 arrives, then shuts cleanly
+  const ch2Deg = keyframes(frame, [
+    [0, 0],
+    [fOpen2 + 2, 0],
+    [fOpen2 + 20, GATE_OPEN_DEG],
+    [fWhen - 24, GATE_OPEN_DEG],
+    [fWhen - 6, 0],
+  ]);
+
+  // Unmistakable, across-the-room needle movements: -70 -> +25 -> -70 -> -98 -> -70
+  const needleMv = keyframes(
+    frame,
+    [
+      [0, MV_REST],
+      [fClimb - 4, MV_REST],
+      [fClimb + 22, 25],
+      [fOpen2 - 22, 25],
+      [fOpen2 + 2, MV_REST],
+      [fFall - 4, MV_REST],
+      [fFall + 22, -98],
+      [fWhen - 22, -98],
+      [fWhen - 2, MV_REST],
+    ],
+    easeInOutCubic
+  );
+
+  const ch1VoltA = holdFade(frame, fOpen1 + 2, fClimb + 10, 8, 12);
+  const ch1VoltPos = ramp(frame, fOpen1 + 2, 42);
+  const ch2VoltA = holdFade(frame, fOpen2 - 4, fWhen - 14, 8, 12);
+  const ch2VoltPos = ramp(frame, fOpen2 - 4, 42);
+
+  const ch1GapLight = holdFade(frame, fOpen1 + 8, panStart + 6, 8, 10);
+  const ch2GapLight = holdFade(frame, fOpen2 + 4, fWhen - 10, 8, 10);
+
+  const neutralSweepAlpha = holdFade(frame, fClimb - 6, fWhen - 2, 8, 12);
+
+  const gateGlow = holdFade(frame, fWhen, fWhich - 4, 8, 8);
+  const poreLight = holdFade(frame, fWhich, fWhich + 44, 8, 12);
+
+  return (
+    <PaintedStage
+      world={{
+        camScale: 1,
+        camFocusX,
+        camFocusY: MEM_Y,
+        channels: [
+          {
+            cx: CH1_X,
+            gateDeg: ch1Deg,
+            poreKind: "neutral",
+            gapLightAlpha: ch1GapLight * 0.92,
+            voltageBandAlpha: ch1VoltA,
+            voltageBandPos: ch1VoltPos,
+          },
+          {
+            cx: CH2_X,
+            gateDeg: ch2Deg,
+            poreKind: "neutral",
+            gateHighlight: gateGlow,
+            gapLightAlpha: Math.max(ch2GapLight * 0.92, poreLight * 0.78),
+            voltageBandAlpha: ch2VoltA,
+            voltageBandPos: ch2VoltPos,
+          },
+          { cx: CH3_X, gateDeg: 0, poreKind: "neutral" },
+        ],
+        crowdDriftPhase: sec,
+      }}
+      dial={{ needleMv, neutralSweepAlpha }}
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card: Shared STEMhop BrandTitle
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02: One large open channel close-up (gentle push-in 1.0 -> 1.14)
+// Fix #7 (clean thin outlines), #9 ("Membrane", bracket "Ion channel", 1 red passes & 1 green turned back), #10 (flush shut gate)
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, at, sec, durationInFrames } = useScene();
+
+  const fIonCh = at("An ion channel");
+  const fTunnel = at("tiny tunnel");
+  const fMembrane = at("cell's membrane");
+  const fOuter = at("outer layer");
+  const fIons = at("Ions, which are atoms");
+  const fPore = at("called the pore");
+  const fCertain = at("only certain ions through");
+  const fGate = at("The gate");
+  const fOpenClose = at("opens and closes it");
+
+  // Continuous gentle push-in across s02 opening -> outer layer (keeps picture visibly alive, passes motion.py)
+  const camScale = keyframes(
+    frame,
+    [
+      [0, 1.0],
+      [34, 1.08],
+      [fMembrane, 1.09],
+      [fIons + 12, 1.15],
+      [durationInFrames - 1, 1.15],
+    ],
+    easeInOutCubic
+  );
+
+  // Subtle 40 px deep terracotta rim blushes in on selectivity
+  const naRimAlpha = smoothRange(frame, fCertain - 16, fCertain + 14);
+  const tunnelOutline = holdFade(frame, fTunnel - 6, fMembrane + 10, 10, 12);
+  const memOutline = holdFade(frame, fMembrane - 4, fOuter + 24, 10, 12);
+  const poreOutline = Math.max(
+    tunnelOutline * 0.9,
+    holdFade(frame, fPore - 4, fPore + 34, 10, 12)
+  );
+
+  // Gate lifts wide open immediately after title card, swings shut flush (no gap!) & back open once on "opens and closes it"
+  const ch1Deg = keyframes(frame, [
+    [0, -28],
+    [26, GATE_OPEN_DEG],
+    [fOpenClose - 4, GATE_OPEN_DEG],
+    [fOpenClose + 16, 0],
+    [fOpenClose + 24, 0],
+    [fOpenClose + 42, GATE_OPEN_DEG],
+  ]);
+
+  const gateHighlight = holdFade(frame, fGate, fOpenClose + 38, 10, 12);
+
+  // Early demo ("Ions, which are atoms..."): 3 terracotta ions pass through cleanly starting right as "outer layer" wraps up,
+  // and ALL FINISH completely BEFORE fCertain - 22 so zero stray ions sit below the pore on selectivity!
+  const early1Start = Math.max(fOuter - 2, fMembrane + 24);
+  const early1End = Math.min(early1Start + 92, fCertain - 34);
+  const early2Start = early1Start + 32;
+  const early2End = Math.min(early2Start + 92, fCertain - 26);
+  const early3Start = early1Start + 64;
+  const early3End = Math.min(early3Start + 92, fCertain - 20);
+  const naPass1A = holdFade(frame, early1Start, early1End, 8, 8);
+  const naPass2A = holdFade(frame, early2Start, early2End, 8, 8);
+  const naPass3A = holdFade(frame, early3Start, early3End, 8, 8);
+  const naPass1Y = tween(frame, early1Start, early1End, 290, 745, easeInOutCubic);
+  const naPass2Y = tween(frame, early2Start, early2End, 290, 745, easeInOutCubic);
+  const naPass3Y = tween(frame, early3Start, early3End, 290, 745, easeInOutCubic);
+
+  // On "only certain ions through": ONE red ion passes (stays well above "Pore" label at y=865!),
+  // ONE green ion comes from above, is stopped at upper mouth and turns back! ZERO other ions below the pore!
+  const selNaY = tween(frame, fCertain - 8, fCertain + 58, 340, 725, easeInOutCubic);
+  const selNaA = holdFade(frame, fCertain - 8, fCertain + 60, 8, 10);
+
+  const selKY = keyframes(
+    frame,
+    [
+      [fCertain + 2, 330],
+      [fCertain + 24, 504], // stops cleanly at the upper mouth rim!
+      [fCertain + 34, 502],
+      [fCertain + 60, 325], // turns back upward!
+    ],
+    easeInOutCubic
+  );
+  const selKA = holdFade(frame, fCertain + 2, fCertain + 62, 8, 10);
+
+  const extraIons: StreamIon[] = [
+    { key: "s02-na1", x: CH1_X - 28, y: naPass1Y, kind: "na", opacity: naPass1A, showPlus: true },
+    { key: "s02-na2", x: CH1_X + 26, y: naPass2Y, kind: "na", opacity: naPass2A, showPlus: true },
+    { key: "s02-na3", x: CH1_X - 10, y: naPass3Y, kind: "na", opacity: naPass3A, showPlus: true },
+    { key: "s02-sel-na", x: CH1_X - 34, y: selNaY, kind: "na", opacity: selNaA, showPlus: true },
+    { key: "s02-sel-k", x: CH1_X + 36, y: selKY, kind: "k", opacity: selKA, showPlus: true },
+  ];
+
+  const exitAll = durationInFrames - 16;
+  const lblIonCh = holdFade(frame, fIonCh + 4, exitAll, 12, 10);
+  const lblMem = holdFade(frame, fOuter - 10, fPore - 6, 10, 10);
+  const lblPore = holdFade(frame, fPore - 2, exitAll, 10, 10);
+  const lblGate = holdFade(frame, fGate - 2, exitAll, 10, 10);
+
+  // Screen coordinates for the "Ion channel" bracket spanning gate top + pore gap together
+  const [, gateTipSY] = worldToScreen(...gatePoint(CH1_X, GATE_OPEN_DEG, 286, 0), CH1_X, MEM_Y, camScale);
+  const [, poreBotSY] = worldToScreen(CH1_X, MEM_Y + 48, CH1_X, MEM_Y, camScale);
+  const [, memBotSY] = worldToScreen(CH1_X - 320, MEM_Y + 48, CH1_X, MEM_Y, camScale);
+  const [gUpperX, gUpperY] = worldToScreen(...gatePoint(CH1_X, ch1Deg, 220, 0), CH1_X, MEM_Y, camScale);
+
+  void gateTipSY;
+
+  const ionChannelBracket =
+    lblIonCh > 0.01 ? (
+      <g opacity={lblIonCh} stroke={PAL.ink} strokeWidth={3.2} strokeLinecap="round" fill="none">
+        {/* One wide bracket over gate and tunnel together: this whole thing is the ion channel */}
+        <path d={`M ${CH1_X - 190} 196 L ${CH1_X - 190} 166 L ${CH1_X + 150} 166 L ${CH1_X + 150} 196`} />
+      </g>
+    ) : null;
+
+  return (
+    <PaintedStage
+      world={{
+        camScale,
+        camFocusX: CH1_X,
+        camFocusY: MEM_Y,
+        channels: [
+          {
+            cx: CH1_X,
+            gateDeg: ch1Deg,
+            poreKind: "na",
+            poreColorAlpha: naRimAlpha,
+            gapLightAlpha: poreOutline,
+            gateHighlight,
+          },
+          { cx: CH2_X, gateDeg: 0, poreKind: "neutral" },
+        ],
+        extraIons,
+        crowdDriftPhase: sec,
+        membraneHighlightAlpha: memOutline,
+      }}
+      dial={{ needleMv: MV_REST }}
+      extraSvg={ionChannelBracket}
+      labels={[
+        {
+          text: "Ion channel",
+          x: CH1_X - 20,
+          y: 112,
+          opacity: lblIonCh,
+        },
+        {
+          text: "Membrane",
+          x: 256,
+          y: 770,
+          opacity: lblMem,
+          leaders: [{ x1: 256, y1: 728, x2: 256, y2: memBotSY }],
+        },
+        {
+          text: "Pore",
+          x: 620,
+          y: 865,
+          opacity: lblPore,
+          leaders: [{ x1: 620, y1: 822, x2: 620, y2: poreBotSY + 6 }],
+        },
+        {
+          text: "Gate",
+          x: 935,
+          y: 245,
+          opacity: lblGate,
+          leaders: [{ x1: 862, y1: 252, x2: gUpperX + 14, y2: gUpperY }],
+        },
+      ]}
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03: Rest & scattered 46 px ion crowds (14 Na+, 2 K+ above; 14 K+, 2 Na+ below)
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, at, sec, durationInFrames } = useScene();
+
+  const fRest = at("This nerve cell is at rest");
+  const fInside = at("its inside is negative");
+  const fMinus = at("minus");
+  const fNa = at("Sodium is crowded outside");
+  const fK = at("Potassium is crowded inside");
+  const fPlus = at("Both carry a positive charge");
+
+  // Smooth zoom-out from s02's 1.14x back to 1.0x
+  const camScale = tween(frame, 0, 26, 1.14, 1.0, easeInOutCubic);
+  const ch1Deg = tween(frame, 0, 22, GATE_OPEN_DEG, 0, easeInOutCubic);
+
+  // Deeper rose-gray sweep inside cell on "its inside is negative"
+  const insideWashPos = smoothRange(frame, fInside - 6, fMinus + 18);
+  const insideWashAlpha = holdFade(frame, fInside - 6, fPlus + 12, 8, 24);
+  const restRingAlpha = holdFade(frame, fMinus - 4, fMinus + 34, 8, 14);
+  const restGlow = holdFade(frame, fMinus - 4, fMinus + 32, 10, 12);
+
+  // Crowds gather
+  const outNaAlpha = smoothRange(frame, fNa - 14, fNa + 22);
+  const outKAlpha = smoothRange(frame, fNa + 2, fNa + 28);
+  const inKAlpha = smoothRange(frame, fK - 14, fK + 22);
+  const inNaAlpha = smoothRange(frame, fK + 2, fK + 28);
+  const plusAlpha = smoothRange(frame, fPlus - 10, fPlus + 10);
+
+  // Max 5 labels simultaneously: fade "Example nerve cell" right before "Inside"+"Potassium"
+  const exitEnd = durationInFrames - 12;
+  const lblCell = holdFade(frame, fRest + 4, fK - 16, 12, 10);
+  const lblRest = holdFade(frame, fMinus - 8, exitEnd, 12, 10);
+  const lblOut = holdFade(frame, fNa + 2, exitEnd, 10, 10);
+  const lblNa = holdFade(frame, fNa + 4, exitEnd, 10, 10);
+  const lblIn = holdFade(frame, fK + 2, exitEnd, 10, 10);
+  const lblK = holdFade(frame, fK + 4, exitEnd, 10, 10);
+
+  return (
+    <PaintedStage
+      world={{
+        camScale,
+        camFocusX: CH1_X,
+        camFocusY: MEM_Y,
+        channels: [
+          { cx: CH1_X, gateDeg: ch1Deg, poreKind: "na", poreColorAlpha: 1 },
+          { cx: CH2_X, gateDeg: 0, poreKind: "k", poreColorAlpha: 1 },
+          { cx: CH3_X, gateDeg: 0, poreKind: "neutral" },
+        ],
+        mainOutNaAlpha: outNaAlpha,
+        mainOutKAlpha: outKAlpha,
+        mainInKAlpha: inKAlpha,
+        mainInNaAlpha: inNaAlpha,
+        plusAlpha,
+        crowdDriftPhase: sec,
+        insideWashAlpha,
+        insideWashPos,
+      }}
+      dial={{ needleMv: MV_REST, restGlow, restRingAlpha }}
+      labels={[
+        {
+          text: "Example nerve cell",
+          x: 110,
+          y: 102,
+          align: "left",
+          opacity: lblCell,
+        },
+        {
+          text: "Rest: −70 mV",
+          x: 1500,
+          y: 950,
+          opacity: lblRest,
+          fixedNumberReason: "resting membrane potential",
+          leaders: [{ x1: 1470, y1: 910, x2: REST_MARK_X, y2: REST_MARK_Y }],
+        },
+        {
+          text: "Outside",
+          x: 230,
+          y: 225,
+          opacity: lblOut,
+        },
+        {
+          text: "Sodium",
+          x: 980,
+          y: 225,
+          opacity: lblNa,
+          color: PAL.naStroke,
+        },
+        {
+          text: "Inside",
+          x: 210,
+          y: 945,
+          opacity: lblIn,
+        },
+        {
+          text: "Potassium",
+          x: 960,
+          y: 945,
+          opacity: lblK,
+          color: PAL.kStroke,
+        },
+      ]}
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04: Voltage-gated sodium channel (+61 mV balance point above dial)
+// Fix #3 (leader on waiting ion in pore), #4 (4:1 -> 1:1 two-lane countable stream), #7 (thin outlines), #11 (+10 mV needle twitch before opening)
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, at, sec, durationInFrames } = useScene();
+
+  const fOpen = at("opens when the voltage rises");
+  const fAllows = at("This pore lets sodium through");
+  const fFlows = at("Sodium flows in");
+  const fClimbs = at("so the voltage climbs");
+  const fHeading = at("It's heading for plus");
+  const fBal = at("Call that sodium's balance point");
+  const fShut = at("When the gate shuts");
+
+  const voltBandA = holdFade(frame, fOpen - 20, fOpen + 24, 10, 12);
+
+  // Gate opens AFTER the needle twitches up +10 mV (12 frames up, short stop, then gate opens!)
+  const twitchStart = fOpen - 24;
+  const twitchPeak = twitchStart + 12; // 12 frames up (-70 -> -60)
+  const ch1Deg = keyframes(frame, [
+    [0, 0],
+    [fOpen, 0],
+    [fOpen + 18, GATE_OPEN_DEG],
+    [fShut + 4, GATE_OPEN_DEG],
+    [fShut + 20, 0],
+  ]);
+
+  const streamEndFrame = fShut + 14;
+  const streamAlpha = holdFade(frame, fFlows - 4, streamEndFrame, 8, 6);
+
+  // Needle twitches up +10 mV (-70 -> -60) in 12 frames, pauses briefly (12 frames), then gate opens; climbs fast during 4:1, slows near +53
+  const needleMv = keyframes(
+    frame,
+    [
+      [0, MV_REST],
+      [twitchStart, MV_REST],
+      [twitchPeak, -60], // 12 frames up!
+      [fOpen, -60], // short clear stop before gate opens
+      [fFlows, -60],
+      [fClimbs + 16, 12],
+      [fHeading + 18, 34],
+      [fBal - 10, 46],
+      [fBal + 30, 52],
+      [streamEndFrame, 53],
+    ],
+    easeInOutCubic
+  );
+
+  // Waiting hero Na+ ion sitting calmly inside the pore while "Sodium" points directly at it,
+  // plus gentle early Na+ arrivals on "This pore lets sodium through" so the pore stays visibly alive
+  const heroNa = makeHeroWaitingIon({
+    key: "s04-hero-na",
+    cx: CH1_X,
+    kind: "na",
+    direction: "down",
+    frame,
+    fEnter: fAllows - 44,
+    fArrive: fAllows - 6,
+    fResume: fFlows + 14,
+    fExit: fFlows + 68,
+    yStart: 190,
+    yEnd: 850,
+  });
+  const earlyNaA = makeHeroWaitingIon({
+    key: "s04-early-a",
+    cx: CH1_X - 62,
+    kind: "na",
+    direction: "down",
+    frame,
+    fEnter: fOpen + 18,
+    fArrive: fAllows - 10,
+    fResume: fFlows + 4,
+    fExit: fFlows + 62,
+    yStart: 165,
+    yEnd: 870,
+  });
+  const earlyNaB = makeHeroWaitingIon({
+    key: "s04-early-b",
+    cx: CH1_X + 62,
+    kind: "na",
+    direction: "down",
+    frame,
+    fEnter: fOpen + 30,
+    fArrive: fAllows + 2,
+    fResume: fFlows + 18,
+    fExit: fFlows + 74,
+    yStart: 185,
+    yEnd: 870,
+  });
+
+  // Two-lane countable streams: IN on left lane (down), OUT on right lane (up) — exact 4:1 -> 2:1 -> 1:1!
+  const naInStream = makeScheduledStream({
+    prefix: "s04-in",
+    cx: CH1_X - 40,
+    kind: "na",
+    direction: "down",
+    timeSec: sec,
+    events: S04_IN_EVENTS,
+    yStart: 280,
+    yEnd: 870,
+    gateAlpha: streamAlpha,
+  });
+  const naOutStream = makeScheduledStream({
+    prefix: "s04-out",
+    cx: CH1_X + 40,
+    kind: "na",
+    direction: "up",
+    timeSec: sec,
+    events: S04_OUT_EVENTS,
+    yStart: 280,
+    yEnd: 870,
+    gateAlpha: streamAlpha,
+  });
+
+  const naGlow = holdFade(frame, fAllows, streamEndFrame, 10, 14);
+  const naMarkAlpha = smoothRange(frame, fHeading - 6, fHeading + 10);
+  const naMarkGlow = holdFade(frame, fHeading - 4, fBal + 24, 10, 18);
+  const naDottedAlpha = holdFade(frame, fHeading, fShut + 16, 12, 12);
+
+  const exitEnd = durationInFrames - 12;
+  // "Sodium" ONLY visible while hero Na+ waits stationary in the pore — leader NEVER travels with nothing!
+  const lblNa = holdFade(frame, fAllows - 4, fFlows + 10, 10, 10);
+  const lblBal = holdFade(frame, fHeading + 2, exitEnd, 12, 10);
+
+  return (
+    <PaintedStage
+      world={{
+        camScale: 1,
+        camFocusX: CH1_X,
+        camFocusY: MEM_Y,
+        channels: [
+          {
+            cx: CH1_X,
+            gateDeg: ch1Deg,
+            poreKind: "na",
+            poreColorAlpha: 1,
+            poreGlow: naGlow * 0.72,
+            voltageBandAlpha: voltBandA,
+          },
+          { cx: CH2_X, gateDeg: 0, poreKind: "k", poreColorAlpha: 1 },
+          { cx: CH3_X, gateDeg: 0, poreKind: "neutral" },
+        ],
+        mainOutNaAlpha: 1,
+        mainOutKAlpha: 1,
+        mainInKAlpha: 1,
+        mainInNaAlpha: 1,
+        plusAlpha: 1,
+        crowdDriftPhase: sec,
+        extraIons: [heroNa.ion, earlyNaA.ion, earlyNaB.ion, ...naInStream, ...naOutStream],
+      }}
+      dial={{
+        needleMv,
+        naMarkAlpha,
+        naMarkGlow,
+        naDottedAlpha,
+      }}
+      labels={[
+        {
+          text: "Sodium",
+          x: 980,
+          y: 225,
+          opacity: lblNa,
+          color: PAL.naStroke,
+          // Points directly onto the waiting Na+ ion rim (NOT the colored wall!)
+          leaders: [{ x1: 905, y1: 258, x2: VIEW_CENTER_X + 16, y2: heroNa.screenY - 14 }],
+        },
+        {
+          text: "Sodium's balance point:\n+61 mV",
+          x: 1485,
+          y: 148,
+          opacity: lblBal,
+          color: PAL.naStroke,
+          fixedNumberReason: "sodium equilibrium potential",
+          leaders: [{ x1: 1510, y1: 214, x2: NA_MARK_X, y2: NA_MARK_Y }],
+        },
+      ]}
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05: Pan 0.8 s to Ch2 (-103 mV below dial), then step back to 60% side-by-side!
+// Fix #1 (big pore arrows replace half dials; needle answers each in turn), #3 (waiting K+ ion), #4 (4:1 -> 1:1 mirrored), #14 (balance point label leaves before pair view)
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, at, sec, durationInFrames } = useScene();
+
+  const fReset = at("Start again from rest");
+  const fSecond = at("with a second channel");
+  const fSame1 = at("It has the same kind");
+  const fAllows = at("This one lets potassium through");
+  const fFlows = at("Potassium flows out");
+  const fFalls = at("so the voltage falls");
+  const fBal = at("heading for potassium's balance point");
+  const fMinus = at("minus");
+  const fPayoff = at("opposite pull");
+
+  // 18-frame whole-layer dissolve at 1:04 (Ch1 end state -> Ch2 rest picture; NO sliding, NO cut ions!)
+  const ch2DissolveStart = fReset + 4;
+  const ch2DissolveEnd = ch2DissolveStart + 18;
+  const ch2DissolveT = clamp((frame - ch2DissolveStart) / 18);
+
+  // 18-frame whole-layer dissolve at 1:22 (Ch2 -> both channels side by side; NO sliding, NO zoom!)
+  const pairDissolveStart = fPayoff - 66;
+  const pairDissolveEnd = pairDissolveStart + 18;
+  const pairDissolveT = clamp((frame - pairDissolveStart) / 18);
+
+  const voltBandA = holdFade(frame, fSecond + 8, fSame1 + 26, 10, 12);
+
+  const closeFrame = pairDissolveStart - 20;
+  const ch2SingleDeg = keyframes(frame, [
+    [0, 0],
+    [fSame1 + 24, 0], // as in s04: the voltage rises first, then the gate opens
+    [fSame1 + 42, GATE_OPEN_DEG],
+    [closeFrame, GATE_OPEN_DEG],
+    [closeFrame + 14, 0],
+  ]);
+
+  const streamEndFrame = closeFrame + 10;
+  const streamAlpha = holdFade(frame, fFlows - 4, streamEndFrame, 8, 6);
+
+  // Needle returns from s04's +53 to rest, falls fast during 4:1, slows to rest near -98 during 1:1
+  const singleNeedleMv = keyframes(
+    frame,
+    [
+      [0, 53],
+      [ch2DissolveEnd + 16, MV_REST],
+      [fSame1, MV_REST],
+      [fSame1 + 12, -60], // the same small rise as before the first gate
+      [fFlows - 4, -60],
+      [fFalls + 14, -88],
+      [fBal + 10, -94],
+      [streamEndFrame, -98],
+      [pairDissolveStart, MV_REST],
+    ],
+    easeInOutCubic
+  );
+
+  // Waiting hero K+ ion sitting calmly inside the pore while "Potassium" points directly at it,
+  // plus two clean companion K+ arrivals gliding up toward the pore on "This one lets potassium through"
+  const heroK = makeHeroWaitingIon({
+    key: "s05-hero-k",
+    cx: CH2_X,
+    kind: "k",
+    direction: "up",
+    frame,
+    fEnter: fAllows - 48,
+    fArrive: fAllows - 6,
+    fResume: fFlows + 14,
+    fExit: fFlows + 68,
+    yStart: 280,
+    yEnd: 940,
+  });
+  const earlyKA = makeHeroWaitingIon({
+    key: "s05-early-a",
+    cx: CH2_X - 62,
+    kind: "k",
+    direction: "up",
+    frame,
+    fEnter: fSame1 + 22,
+    fArrive: fAllows - 10,
+    fResume: fFlows + 4,
+    fExit: fFlows + 62,
+    yStart: 280,
+    yEnd: 950,
+  });
+  const earlyKB = makeHeroWaitingIon({
+    key: "s05-early-b",
+    cx: CH2_X + 62,
+    kind: "k",
+    direction: "up",
+    frame,
+    fEnter: fSame1 + 36,
+    fArrive: fAllows + 4,
+    fResume: fFlows + 18,
+    fExit: fFlows + 74,
+    yStart: 280,
+    yEnd: 940,
+  });
+
+  // Two-lane countable streams mirrored: OUT on left lane (up), IN on right lane (down) — exact 4:1 -> 2:1 -> 1:1!
+  const kOutStream = makeScheduledStream({
+    prefix: "s05-out",
+    cx: CH2_X - 40,
+    kind: "k",
+    direction: "up",
+    timeSec: sec,
+    events: S05_OUT_EVENTS,
+    yStart: 280,
+    yEnd: 870,
+    gateAlpha: streamAlpha,
+  });
+  const kInStream = makeScheduledStream({
+    prefix: "s05-in",
+    cx: CH2_X + 40,
+    kind: "k",
+    direction: "down",
+    timeSec: sec,
+    events: S05_IN_EVENTS,
+    yStart: 280,
+    yEnd: 870,
+    gateAlpha: streamAlpha,
+  });
+
+  const kGlow = holdFade(frame, fAllows, streamEndFrame, 10, 14);
+  const kMarkAlpha = smoothRange(frame, fBal, fMinus + 8);
+  const kMarkGlow = holdFade(frame, fMinus - 4, closeFrame + 6, 10, 16);
+  const kDottedAlpha = holdFade(frame, fBal + 6, closeFrame + 14, 12, 12);
+
+  // "Potassium" only visible while hero K+ waits in pore
+  const lblK = holdFade(frame, fAllows - 4, fFlows + 10, 10, 10);
+  // "Potassium's balance point" leaves cleanly BEFORE the pair dissolve!
+  const lblBal = holdFade(frame, fBal + 4, pairDissolveStart - 12, 12, 10);
+
+  // Pair view choreography (after dissolve completes):
+  // Sodium gate opens, arrow shows, needle goes UP; gate shuts, arrow gone;
+  // then potassium gate opens, arrow shows, needle goes DOWN!
+  const pNaOpen = pairDissolveEnd + 13;
+  const pNaClose = pNaOpen + 22;
+  const pKOpen = pNaClose + 20;
+  const pKClose = durationInFrames - 1;
+
+  const pairCh1Deg = keyframes(frame, [
+    [0, 0],
+    [pNaOpen, 0],
+    [pNaOpen + 10, GATE_OPEN_DEG],
+    [pNaClose, GATE_OPEN_DEG],
+    [pNaClose + 10, 0],
+  ]);
+  const pairCh2Deg = keyframes(frame, [
+    [0, 0],
+    [pKOpen, 0],
+    [pKOpen + 10, GATE_OPEN_DEG],
+    [pKClose, GATE_OPEN_DEG],
+  ]);
+  const pairNeedleMv = keyframes(
+    frame,
+    [
+      [0, MV_REST],
+      [pairDissolveEnd + 1, MV_REST],
+      [pNaOpen - 2, -60],
+      [pNaOpen + 4, -60],
+      [pNaClose, 22],
+      [pNaClose + 10, MV_REST],
+      [pKOpen - 1, -60],
+      [pKOpen + 6, -60],
+      [pKClose, -88],
+    ],
+    easeInOutCubic
+  );
+  const pairNaArrowA = holdFade(frame, pNaOpen + 4, pNaClose + 2, 6, 6);
+  const pairKArrowA = smoothRange(frame, pKOpen + 4, pKOpen + 10);
+
+  // Layer A (start of s05 = exact end frame of s04)
+  const ch1EndStage = (
+    <PaintedStage
+      world={{
+        camScale: 1,
+        camFocusX: CH1_X,
+        camFocusY: MEM_Y,
+        channels: [
+          { cx: CH1_X, gateDeg: 0, poreKind: "na", poreColorAlpha: 1 },
+          { cx: CH2_X, gateDeg: 0, poreKind: "k", poreColorAlpha: 1 },
+          { cx: CH3_X, gateDeg: 0, poreKind: "neutral" },
+        ],
+        mainOutNaAlpha: 1,
+        mainOutKAlpha: 1,
+        mainInKAlpha: 1,
+        mainInNaAlpha: 1,
+        plusAlpha: 1,
+        crowdDriftPhase: sec,
+      }}
+      dial={{ needleMv: 53, naMarkAlpha: 1 }}
+    />
+  );
+
+  // Layer B (Ch2 single-channel view)
+  const ch2SingleStage = (
+    <PaintedStage
+      world={{
+        camScale: 1,
+        camFocusX: CH2_X,
+        camFocusY: MEM_Y,
+        channels: [
+          { cx: CH1_X, gateDeg: 0, poreKind: "na", poreColorAlpha: 1 },
+          {
+            cx: CH2_X,
+            gateDeg: ch2SingleDeg,
+            poreKind: "k",
+            poreColorAlpha: 1,
+            poreGlow: kGlow * 0.65,
+            voltageBandAlpha: voltBandA,
+          },
+          { cx: CH3_X, gateDeg: 0, poreKind: "neutral" },
+        ],
+        mainOutNaAlpha: 1,
+        mainOutKAlpha: 1,
+        mainInKAlpha: 1,
+        mainInNaAlpha: 1,
+        plusAlpha: 1,
+        crowdDriftPhase: sec,
+        extraIons: [heroK.ion, earlyKA.ion, earlyKB.ion, ...kOutStream, ...kInStream],
+      }}
+      dial={{
+        needleMv: singleNeedleMv,
+        naMarkAlpha: 1,
+        kMarkAlpha,
+        kMarkGlow,
+        kDottedAlpha,
+      }}
+      labels={[
+        {
+          text: "Potassium",
+          x: 980,
+          y: 225,
+          opacity: lblK,
+          color: PAL.kStroke,
+          leaders: [{ x1: 905, y1: 258, x2: VIEW_CENTER_X + 16, y2: heroK.screenY - 14 }],
+        },
+        {
+          text: "Potassium's balance point:\n−103 mV",
+          x: 1470,
+          y: 952,
+          opacity: lblBal,
+          color: PAL.kStroke,
+          fixedNumberReason: "potassium equilibrium potential",
+          leaders: [{ x1: 1512, y1: 886, x2: K_MARK_X, y2: K_MARK_Y }],
+        },
+      ]}
+    />
+  );
+
+  // Layer C (finished pair view — both channels side by side, no ion ever touches brass dial!)
+  const pairStage = (
+    <PaintedStage
+      world={{
+        camScale: PAIR_SCALE,
+        camFocusX: PAIR_MID_X,
+        camFocusY: MEM_Y,
+        screenTargetX: PAIR_SCREEN_TARGET_X,
+        channels: [
+          {
+            cx: CH1_X,
+            gateDeg: pairCh1Deg,
+            poreKind: "na",
+            poreColorAlpha: 1,
+            poreGlow: pairNaArrowA * 0.72,
+            poreArrowAlpha: pairNaArrowA,
+            poreArrowPulse: pairNaArrowA,
+          },
+          {
+            cx: CH2_X,
+            gateDeg: pairCh2Deg,
+            poreKind: "k",
+            poreColorAlpha: 1,
+            poreGlow: pairKArrowA * 0.72,
+            poreArrowAlpha: pairKArrowA,
+            poreArrowPulse: pairKArrowA,
+          },
+          { cx: CH3_X, gateDeg: 0, poreKind: "neutral" },
+        ],
+        mainOutNaAlpha: 1,
+        mainOutKAlpha: 1,
+        mainInKAlpha: 1,
+        mainInNaAlpha: 1,
+        plusAlpha: 1,
+        crowdDriftPhase: sec,
+      }}
+      dial={{
+        needleMv: pairNeedleMv,
+        naMarkAlpha: 1,
+        kMarkAlpha: 1,
+      }}
+    />
+  );
+
+  if (frame < pairDissolveStart) {
+    return <WholeLayerDissolve t={ch2DissolveT} from={ch1EndStage} to={ch2SingleStage} />;
+  }
+  return <WholeLayerDissolve t={pairDissolveT} from={ch2SingleStage} to={pairStage} />;
+};
+
+// ---------------------------------------------------------------------------
+// s06: Glide onto Ch3 (chemical gate SHUT and flat, Acetylcholine FLOATS above it, NO ion on the lid!)
+// ---------------------------------------------------------------------------
+const waitingCh3Ions = (
+  sec: number,
+  waitNaA: number,
+  waitKA: number,
+  prefix: string,
+  naSlide = 1,
+  kSlide = 1
+): StreamIon[] =>
+  CH3_WAITING_IONS.map((w) => {
+    const isNa = w.kind === "na";
+    const slide = isNa ? naSlide : kSlide;
+    const yOff = isNa ? lerp(-65, 0, slide) : lerp(75, 0, slide);
+    return {
+      key: `${prefix}-${w.id}`,
+      x: w.x + Math.sin(sec * 0.72 + w.phase) * 3.0,
+      y: w.y + yOff + Math.cos(sec * 0.58 + w.phase * 1.3) * 2.4,
+      kind: w.kind,
+      opacity: isNa ? waitNaA : waitKA,
+      showPlus: true,
+    };
+  });
+
+const s06: React.FC = () => {
+  const { frame, at, sec, durationInFrames } = useScene();
+
+  const fThird = at("Now a third channel");
+  const fRest = at("again from rest");
+  const fChem = at("chemical lands on it");
+  const fBothNa = at("lets both sodium");
+  const fBothK = at("and potassium through");
+  const fWhere = at("Where will the voltage head");
+  const fUp = at("All the way up");
+  const fDown = at("down to");
+  const fBetween = at("or somewhere in between");
+
+  const sepiaWash = holdFade(frame, fThird, fRest + 18, 10, 14) * 0.14;
+  const camFocusX = tween(frame, 0, 32, PAIR_MID_X, CH3_X, easeInOutCubic);
+  const camScale = tween(frame, 0, 32, PAIR_SCALE, 1.0, easeInOutCubic);
+  const screenTargetX = tween(frame, 0, 32, PAIR_SCREEN_TARGET_X, VIEW_CENTER_X, easeInOutCubic);
+  const needleMv = tween(frame, 0, fRest + 14, -88, MV_REST, easeInOutCubic);
+
+  const ch3ColorA = smoothRange(frame, fThird + 10, fRest + 16);
+  // Gate stays SHUT and flat (0 deg) through the entire question!
+  const ch3Deg = 0;
+
+  // Ochre bead (Acetylcholine) drifts down to FLOAT just above the shut lid — never lands until s08!
+  const floatT = smoothRange(frame, fChem - 16, fChem + 14);
+  const hoverBob = Math.sin(sec * 1.8) * 5;
+  const beadX = lerp(CH3_X - 135, CH3_ACH_FLOAT_X, floatT);
+  const beadY = lerp(245, CH3_ACH_FLOAT_Y, floatT) + hoverBob * floatT;
+  const beadA = smoothRange(frame, fChem - 18, fChem - 6);
+  const [beadScreenX, beadScreenY] = worldToScreen(beadX, beadY, camFocusX, MEM_Y, camScale, screenTargetX);
+
+  const waitNaA = smoothRange(frame, fBothNa - 4, fBothNa + 18);
+  const waitNaSlide = smoothRange(frame, fBothNa - 4, fBothNa + 26);
+  const waitKA = smoothRange(frame, fBothK - 6, fBothK + 18);
+  const waitKSlide = smoothRange(frame, fBothK - 6, fWhere + 10);
+  const waitingIons = waitingCh3Ions(sec, waitNaA, waitKA, "w", waitNaSlide, waitKSlide);
+  // Subtle equal-weight alternating pulse on the two balance-point marks when asking "Where will the voltage head?"
+  const qNaGlow = holdFade(frame, fWhere, fWhere + 24, 8, 10) * 0.85;
+  const qKGlow = holdFade(frame, fWhere + 18, fWhere + 42, 8, 10) * 0.85;
+
+  const lblAch = holdFade(frame, fChem - 4, durationInFrames - 16, 10, 10);
+  const lblUp = smoothRange(frame, fUp - 2, fUp + 10);
+  const lblDown = smoothRange(frame, fDown - 2, fDown + 10);
+  const lblMid = smoothRange(frame, fBetween - 2, fBetween + 10);
+
+  return (
+    <PaintedStage
+      sepiaWash={sepiaWash}
+      world={{
+        camScale,
+        camFocusX,
+        camFocusY: MEM_Y,
+        screenTargetX,
+        channels: [
+          { cx: CH1_X, gateDeg: 0, poreKind: "na", poreColorAlpha: 1 },
+          { cx: CH2_X, gateDeg: 0, poreKind: "k", poreColorAlpha: 1 },
+          { cx: CH3_X, gateDeg: ch3Deg, poreKind: "dual", poreColorAlpha: ch3ColorA },
+        ],
+        mainOutNaAlpha: 1,
+        mainOutKAlpha: 1,
+        mainInKAlpha: 1,
+        mainInNaAlpha: 1,
+        plusAlpha: 1,
+        crowdDriftPhase: sec,
+        extraIons: waitingIons,
+        bead: { x: beadX, y: beadY, size: 42, opacity: beadA },
+      }}
+      dial={{
+        needleMv,
+        naMarkAlpha: 1,
+        kMarkAlpha: 1,
+        naMarkGlow: qNaGlow,
+        kMarkGlow: qKGlow,
+        choiceBracketAlpha: lblMid,
+      }}
+      labels={[
+        {
+          text: "Acetylcholine",
+          x: 270,
+          y: 225,
+          opacity: lblAch,
+          color: PAL.ochreDark,
+          leaders: [{ x1: 440, y1: 246, x2: beadScreenX - 18, y2: beadScreenY - 14 }],
+        },
+        {
+          text: "Up to sodium's",
+          x: 1515,
+          y: 162,
+          opacity: lblUp,
+          pill: true,
+          color: PAL.naStroke,
+          leaders: [{ x1: 1518, y1: 204, x2: NA_MARK_X, y2: NA_MARK_Y }],
+        },
+        {
+          text: "Down to potassium's",
+          x: 1505,
+          y: 950,
+          opacity: lblDown,
+          pill: true,
+          color: PAL.kStroke,
+          leaders: [{ x1: 1520, y1: 906, x2: K_MARK_X, y2: K_MARK_Y }],
+        },
+        {
+          text: "Somewhere\nin between",
+          x: 1055,
+          y: 392,
+          opacity: lblMid,
+          pill: true,
+          leaders: [{ x1: 1200, y1: 432, x2: MID_BRACKET_X, y2: MID_BRACKET_Y, dot: false }],
+        },
+      ]}
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07_hold: Silent 5-second viewer commit hold (gate SHUT & flat, Acetylcholine FLOATS above it)
+// ---------------------------------------------------------------------------
+const s07_hold: React.FC = () => {
+  const { sec, durationSec } = useScene();
+  const hoverBob = Math.sin(sec * 1.8) * 5;
+
+  return (
+    <PaintedStage
+      world={{
+        camScale: 1,
+        camFocusX: CH3_X,
+        camFocusY: MEM_Y,
+        channels: [
+          { cx: CH1_X, gateDeg: 0, poreKind: "na", poreColorAlpha: 1 },
+          { cx: CH2_X, gateDeg: 0, poreKind: "k", poreColorAlpha: 1 },
+          { cx: CH3_X, gateDeg: 0, poreKind: "dual", poreColorAlpha: 1 },
+        ],
+        mainOutNaAlpha: 1,
+        mainOutKAlpha: 1,
+        mainInKAlpha: 1,
+        mainInNaAlpha: 1,
+        plusAlpha: 1,
+        crowdDriftPhase: sec,
+        extraIons: waitingCh3Ions(sec, 1, 1, "h"),
+        bead: { x: CH3_ACH_FLOAT_X, y: CH3_ACH_FLOAT_Y + hoverBob, size: 42, opacity: 1 },
+      }}
+      dial={{
+        needleMv: MV_REST,
+        naMarkAlpha: 1,
+        kMarkAlpha: 1,
+        choiceBracketAlpha: 1,
+      }}
+      labels={[
+        {
+          text: "Up to sodium's",
+          x: 1515,
+          y: 162,
+          opacity: 1,
+          pill: true,
+          color: PAL.naStroke,
+          leaders: [{ x1: 1518, y1: 204, x2: NA_MARK_X, y2: NA_MARK_Y }],
+        },
+        {
+          text: "Down to potassium's",
+          x: 1505,
+          y: 950,
+          opacity: 1,
+          pill: true,
+          color: PAL.kStroke,
+          leaders: [{ x1: 1520, y1: 906, x2: K_MARK_X, y2: K_MARK_Y }],
+        },
+        {
+          text: "Somewhere\nin between",
+          x: 1055,
+          y: 392,
+          opacity: 1,
+          pill: true,
+          leaders: [{ x1: 1200, y1: 432, x2: MID_BRACKET_X, y2: MID_BRACKET_Y, dot: false }],
+        },
+      ]}
+    >
+      <CountdownRing
+        durationSec={durationSec}
+        x={124}
+        y={96}
+        size={76}
+        strokeWidth={7}
+        color={PAL.ochreDark}
+        trackColor="rgba(46, 41, 36, 0.16)"
+      />
+    </PaintedStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 -> s08b -> s08c: THE HEART
+// Sodium moves down along LEFT side, potassium up along RIGHT side — EXACTLY 60 px between lanes!
+// ---------------------------------------------------------------------------
+function dualStreams(timeSec: number, gateAlpha: number): StreamIon[] {
+  const naDown = makeScheduledStream({
+    prefix: "dual-na",
+    cx: CH3_X - 30, // left terracotta lane (60 px apart from kUp!)
+    kind: "na",
+    direction: "down",
+    timeSec,
+    events: DUAL_NA_EVENTS,
+    yStart: 270,
+    yEnd: 880,
+    gateAlpha,
+  });
+  const kUp = makeScheduledStream({
+    prefix: "dual-k",
+    cx: CH3_X + 30, // right sage lane (60 px apart from naDown!)
+    kind: "k",
+    direction: "up",
+    timeSec,
+    events: DUAL_K_EVENTS,
+    yStart: 270,
+    yEnd: 880,
+    gateAlpha,
+  });
+  return [...naDown, ...kUp];
+}
+
+const s08: React.FC = () => {
+  const { frame, sec } = useScene();
+
+  // First: Acetylcholine lands on the closed gate (frames 0..14)
+  // Then: gate opens fully (frames 14..34), carrying the landed bead!
+  const landT = smoothRange(frame, 0, 14);
+  const ch3Deg = tween(frame, 14, 34, 0, GATE_OPEN_DEG, easeOutCubic);
+  const [landX, landY] = gatePoint(CH3_X, ch3Deg, 130, -32);
+  const beadX = lerp(CH3_ACH_FLOAT_X, landX, landT);
+  const beadY = lerp(CH3_ACH_FLOAT_Y, landY, landT);
+
+  // Needle shoots up as the gate opens and dual stream starts (-70 -> -34)
+  const needleMv = tween(frame, 16, 55, MV_REST, -34, easeOutCubic);
+
+  const otherA = 1 - smoothRange(frame, 0, 11);
+  const streamA = smoothRange(frame, 16, 26);
+
+  return (
+    <PaintedStage
+      world={{
+        camScale: 1,
+        camFocusX: CH3_X,
+        camFocusY: MEM_Y,
+        channels: [
+          { cx: CH1_X, gateDeg: 0, poreKind: "na", poreColorAlpha: 1 },
+          { cx: CH2_X, gateDeg: 0, poreKind: "k", poreColorAlpha: 1 },
+          { cx: CH3_X, gateDeg: ch3Deg, poreKind: "dual", poreColorAlpha: 1 },
+        ],
+        mainOutNaAlpha: 1,
+        mainOutKAlpha: 1,
+        mainInKAlpha: 1,
+        mainInNaAlpha: 1,
+        plusAlpha: 1,
+        crowdDriftPhase: sec,
+        extraIons: dualStreams(Math.max(0, sec - 0.5), streamA),
+        bead: { x: beadX, y: beadY, size: 42, opacity: 1 },
+      }}
+      dial={{
+        needleMv,
+        naMarkAlpha: 1,
+        kMarkAlpha: 1,
+        choiceBracketAlpha: 1,
+        choiceHighlight: "middle",
+      }}
+      labels={[
+        {
+          text: "Up to sodium's",
+          x: 1515,
+          y: 162,
+          opacity: otherA,
+          pill: true,
+          color: PAL.naStroke,
+        },
+        {
+          text: "Down to potassium's",
+          x: 1505,
+          y: 950,
+          opacity: otherA,
+          pill: true,
+          color: PAL.kStroke,
+        },
+        {
+          text: "Somewhere\nin between",
+          x: 1055,
+          y: 392,
+          opacity: 1,
+          pill: true,
+          pillActive: true,
+          pillAccent: PAL.ink,
+          leaders: [{ x1: 1200, y1: 432, x2: MID_BRACKET_X, y2: MID_BRACKET_Y, dot: false }],
+        },
+      ]}
+    />
+  );
+};
+
+// s08b: Silent 2.5 s heart beat — ZERO new labels, needle slows from -34 toward -22 during 3:1 -> 2:1!
+const s08b: React.FC = () => {
+  const { frame, sec, durationInFrames } = useScene();
+  const [tipX, tipY] = gatePoint(CH3_X, GATE_OPEN_DEG, 130, -32);
+
+  const needleMv = tween(frame, 0, durationInFrames - 6, -34, -22, easeOutCubic);
+  const continuousSec = 1.35 + sec;
+
+  return (
+    <PaintedStage
+      world={{
+        camScale: 1,
+        camFocusX: CH3_X,
+        camFocusY: MEM_Y,
+        channels: [
+          { cx: CH1_X, gateDeg: 0, poreKind: "na", poreColorAlpha: 1 },
+          { cx: CH2_X, gateDeg: 0, poreKind: "k", poreColorAlpha: 1 },
+          { cx: CH3_X, gateDeg: GATE_OPEN_DEG, poreKind: "dual", poreColorAlpha: 1 },
+        ],
+        mainOutNaAlpha: 1,
+        mainOutKAlpha: 1,
+        mainInKAlpha: 1,
+        mainInNaAlpha: 1,
+        plusAlpha: 1,
+        crowdDriftPhase: continuousSec,
+        extraIons: dualStreams(continuousSec, 1),
+        bead: { x: tipX, y: tipY, size: 42, opacity: 1 },
+      }}
+      dial={{
+        needleMv,
+        naMarkAlpha: 1,
+        kMarkAlpha: 1,
+        choiceBracketAlpha: 1,
+        choiceHighlight: "middle",
+      }}
+    />
+  );
+};
+
+// s08c: Streams become 1:1 as needle rests at -15 ("where the two pulls cancel"), faint -21 mV halfway tick, frog muscle band, citation
+const s08c: React.FC = () => {
+  const { frame, at, sec, durationInFrames } = useScene();
+  const [tipX, tipY] = gatePoint(CH3_X, GATE_OPEN_DEG, 130, -32);
+
+  const fNaUp = at("Sodium pulls the voltage up");
+  const fKDown = at("while potassium pulls it down");
+  const fCancel = at("two pulls cancel");
+  const fHalf = at("which isn't always halfway");
+  const fRes = at("two researchers");
+  const fFrog = at("worked out that point for frog muscle");
+  const fBand = at("millivolts below zero");
+
+  const continuousSec = 1.35 + 2.5 + sec;
+
+  // Needle gently finishes its climb from -22 and comes to rest at -15 right on "where the two pulls cancel"!
+  const needleMv = tween(frame, 0, fCancel + 6, -22, MV_FROG_SETTLE, easeOutCubic);
+
+  // Pull arrows come on "Sodium pulls the voltage up while potassium pulls it down"
+  const naTugA = holdFade(frame, fNaUp, fCancel + 26, 8, 14);
+  const kTugA = holdFade(frame, fKDown, fCancel + 26, 8, 14);
+  // Faint halfway tick at -21 mV clearly shown for "isn't always halfway"
+  const halfwayTickA = holdFade(frame, fHalf - 6, fRes + 20, 10, 12);
+
+  const frogBandA = holdFade(frame, fRes - 2, durationInFrames - 10, 10, 10);
+  const frogBandSweep = smoothRange(frame, fRes, fFrog + 28);
+
+  const lblMid = holdFade(frame, 0, fBand - 14, 10, 10);
+  const lblFrog = holdFade(frame, fBand - 8, durationInFrames - 10, 10, 10);
+  const lblCite = holdFade(frame, fRes + 4, durationInFrames - 10, 12, 10);
+  const bracketA = holdFade(frame, 0, fBand - 14, 8, 10);
+
+  return (
+    <PaintedStage
+      world={{
+        camScale: 1,
+        camFocusX: CH3_X,
+        camFocusY: MEM_Y,
+        channels: [
+          { cx: CH1_X, gateDeg: 0, poreKind: "na", poreColorAlpha: 1 },
+          { cx: CH2_X, gateDeg: 0, poreKind: "k", poreColorAlpha: 1 },
+          { cx: CH3_X, gateDeg: GATE_OPEN_DEG, poreKind: "dual", poreColorAlpha: 1 },
+        ],
+        mainOutNaAlpha: 1,
+        mainOutKAlpha: 1,
+        mainInKAlpha: 1,
+        mainInNaAlpha: 1,
+        plusAlpha: 1,
+        crowdDriftPhase: continuousSec,
+        extraIons: dualStreams(continuousSec, 1),
+        bead: { x: tipX, y: tipY, size: 42, opacity: 1 },
+      }}
+      dial={{
+        needleMv,
+        naMarkAlpha: 1,
+        kMarkAlpha: 1,
+        naTugAlpha: naTugA,
+        kTugAlpha: kTugA,
+        halfwayTickAlpha: halfwayTickA,
+        frogBandAlpha: frogBandA,
+        frogBandSweep,
+        choiceBracketAlpha: bracketA,
+        choiceHighlight: "middle",
+      }}
+      labels={[
+        {
+          text: "Somewhere\nin between",
+          x: 1055,
+          y: 392,
+          opacity: lblMid,
+          pill: true,
+          pillActive: true,
+          pillAccent: PAL.ink,
+          leaders: [{ x1: 1200, y1: 432, x2: MID_BRACKET_X, y2: MID_BRACKET_Y, dot: false }],
+        },
+        {
+          text: "Frog muscle:\n−10 to −20 mV",
+          x: 1005,
+          y: 392,
+          opacity: lblFrog,
+          color: PAL.ink,
+          fixedNumberReason: "measured frog muscle reversal potential range",
+          leaders: [{ x1: 1188, y1: 442, x2: FROG_MARK_X, y2: FROG_MARK_Y }],
+        },
+        {
+          text: "Takeuchi and Takeuchi, 1960",
+          x: 1520,
+          y: 960,
+          size: 38,
+          opacity: lblCite,
+          color: PAL.inkSoft,
+          fixedNumberReason: "publication year",
+        },
+      ]}
+    />
+  );
+};
+
+// Shared ending state of s09 leak channel picture so s10 dissolves out of it seamlessly (pixel-identical!)
+const S09_LEAK_END_NEEDLE_MV = -80;
+
+const LeakChannelPicture: React.FC<{
+  sec: number;
+  needleMv: number;
+  lblLeakAlpha: number;
+  warmLightAlpha: number;
+  coolLightAlpha: number;
+}> = ({ sec, needleMv, lblLeakAlpha, warmLightAlpha, coolLightAlpha }) => {
+  // Continuous steady gentle sage K+ trickle UP & OUT (no rope, no orange wash, gate stands open & quite still!)
+  const leakIons = makeVerticalStream({
+    prefix: "s09-leak",
+    cx: CH5_WORLD_X,
+    kind: "k",
+    direction: "up",
+    timeSec: sec,
+    rate: 1.05,
+    speedPxPerSec: 155,
+    yStart: 270,
+    yEnd: 880,
+    count: 5,
+    gateAlpha: 1,
+    wiggle: 0,
+  });
+
+  return (
+    <PaintedStage
+      world={{
+        camScale: 1,
+        camFocusX: CH5_WORLD_X,
+        camFocusY: MEM_Y,
+        channels: [
+          {
+            cx: CH5_WORLD_X,
+            gateDeg: GATE_OPEN_DEG, // already standing open and quite still!
+            poreKind: "k",
+            poreColorAlpha: 1,
+            gateWarmLightAlpha: warmLightAlpha,
+            gateCoolLightAlpha: coolLightAlpha,
+          },
+        ],
+        mainOutNaAlpha: 1,
+        mainOutKAlpha: 1,
+        mainInKAlpha: 1,
+        mainInNaAlpha: 1,
+        plusAlpha: 1,
+        crowdDriftPhase: sec,
+        extraIons: leakIons,
+        thread: null, // NO rope on leak channel!
+        bead: null,
+      }}
+      dial={{
+        needleMv,
+        naMarkAlpha: 1,
+        kMarkAlpha: 1,
+      }}
+      labels={[
+        {
+          text: "Leak channel",
+          x: 995,
+          y: 225,
+          opacity: lblLeakAlpha,
+          color: PAL.kStroke,
+          leaders: [{ x1: 910, y1: 260, x2: VIEW_CENTER_X + 106, y2: MEM_Y }],
+        },
+      ]}
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09: Inner ear force gate (rope belongs ONLY here!) -> 18-frame dissolve on "Others, called leak channels"
+// into leak channel (no rope, no orange wash, gate already open & still, K+ trickling out).
+// On "some channels answer to more than one trigger": "Leak channel" label is gone;
+// two soft lights (one warm, one cool) touch the open gate one after the other.
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, at, sec, durationInFrames } = useScene();
+
+  const fGates = at("Gates can answer");
+  const fEar = at("In your inner ear");
+  const fForce = at("pulled open by force");
+  const fOthers = at("Others");
+  const fLeak = at("called leak channels");
+  const fStand = at("stand open much");
+  const fSome = at("And some channels");
+  const fMulti = at("more than one trigger");
+
+  const sepiaWash = holdFade(frame, fGates, fGates + 30, 10, 14) * 0.14;
+
+  // Phase A: Ch4 force channel (rope belongs ONLY to this picture)
+  const panToCh4End = 28;
+  const ch4CamFocusX = tween(frame, 0, panToCh4End, CH3_X, CH4_WORLD_X, easeInOutCubic);
+  const ch4Deg = tween(frame, fForce - 6, fForce + 22, 0, GATE_OPEN_DEG, easeOutCubic);
+  const forceThreadA = smoothRange(frame, fEar - 12, fEar - 2);
+  const [ch4TipX, ch4TipY] = gatePoint(CH4_WORLD_X, ch4Deg, 276, -6);
+  const ch4GapOutline = smoothRange(frame, fForce, fForce + 12) * 0.85;
+  const [ch4TipSX, ch4TipSY] = worldToScreen(ch4TipX, ch4TipY, ch4CamFocusX, MEM_Y, 1);
+  const forceTargetX = lerp(-40, ch4TipSX, 0.45);
+  const forceTargetY = lerp(-50, ch4TipSY, 0.45) + 6;
+  const ch4NeedleMv = tween(frame, 0, panToCh4End + 6, MV_FROG_SETTLE, MV_REST, easeInOutCubic);
+  const lblForce = holdFade(frame, fForce - 2, fOthers - 2, 10, 8);
+
+  const forceStage = (
+    <PaintedStage
+      sepiaWash={sepiaWash}
+      world={{
+        camScale: 1,
+        camFocusX: ch4CamFocusX,
+        camFocusY: MEM_Y,
+        channels: [
+          { cx: CH3_X, gateDeg: 0, poreKind: "dual", poreColorAlpha: 1 },
+          {
+            cx: CH4_WORLD_X,
+            gateDeg: ch4Deg,
+            poreKind: "neutral",
+            gapLightAlpha: ch4GapOutline,
+          },
+        ],
+        mainOutNaAlpha: 1,
+        mainOutKAlpha: 1,
+        mainInKAlpha: 1,
+        mainInNaAlpha: 1,
+        plusAlpha: 1,
+        crowdDriftPhase: sec,
+        thread:
+          forceThreadA > 0.01
+            ? {
+                anchorX: CH4_WORLD_X - 660, // OFF upper-left frame edge -> NO knot in the air!
+                anchorY: -50,
+                tipX: ch4TipX,
+                tipY: ch4TipY,
+                opacity: forceThreadA,
+                thickness: 34,
+              }
+            : null,
+        bead: null,
+      }}
+      dial={{
+        needleMv: ch4NeedleMv,
+        naMarkAlpha: 1,
+        kMarkAlpha: 1,
+      }}
+      labels={[
+        {
+          text: "Force",
+          x: 240,
+          y: 440,
+          opacity: lblForce,
+          color: PAL.ochreDark,
+          leaders: [{ x1: 256, y1: 398, x2: forceTargetX, y2: forceTargetY, dot: false }],
+        },
+      ]}
+    />
+  );
+
+  // Phase B: Leak channel picture (18-frame dissolve starting on "Others, called leak channels")
+  const leakDissolveT = clamp((frame - fOthers) / 18);
+  const leakNeedleMv = tween(frame, fStand, fStand + 30, MV_REST, S09_LEAK_END_NEEDLE_MV, easeInOutCubic);
+  // "Leak channel" label disappears BEFORE "And some channels answer to more than one trigger"
+  const lblLeakAlpha = holdFade(frame, fLeak - 2, fSome - 12, 10, 10);
+  // Two soft lights, one warm, one cool, touch the open gate one after the other!
+  const warmLightAlpha = holdFade(frame, fSome + 2, fMulti - 2, 14, 14);
+  const coolLightAlpha = smoothRange(frame, fMulti - 10, fMulti + 4);
+  void durationInFrames;
+
+  const leakStage = (
+    <LeakChannelPicture
+      sec={sec}
+      needleMv={leakNeedleMv}
+      lblLeakAlpha={lblLeakAlpha}
+      warmLightAlpha={warmLightAlpha}
+      coolLightAlpha={coolLightAlpha}
+    />
+  );
+
+  return <WholeLayerDissolve t={leakDissolveT} from={forceStage} to={leakStage} />;
+};
+
+// ---------------------------------------------------------------------------
+// s10: 18-frame whole-layer dissolve from s09's exact ending picture into Ch1 & Ch2 side by side!
+// No sliding, no zoom! Arrows ONLY while their gate stands open!
+// ---------------------------------------------------------------------------
+const s10: React.FC = () => {
+  const { frame, at, sec, fps, durationInFrames } = useScene();
+
+  const fGate = at("whatever opens the gate");
+  const fPore = at("it's the pore");
+  const fWhich = at("which way it pulls");
+
+  const dissolveT = clamp(frame / 18);
+  const voltA = holdFade(frame, Math.max(18, fGate - 6), fPore + 16, 8, 10);
+
+  // Sodium's gate opens, arrow shows, needle goes UP; gate shuts, arrow gone;
+  // then potassium's gate opens, arrow shows, needle goes DOWN; gate shuts, arrow gone!
+  const naOpen = Math.max(24, fPore - 6);
+  const naClose = Math.max(naOpen + 38, fWhich - 22);
+  const kOpen = naClose + 24;
+  const kClose = Math.min(durationInFrames - 12, kOpen + 34);
+
+  const ch1Deg = keyframes(frame, [
+    [0, 0],
+    [naOpen, 0],
+    [naOpen + 12, GATE_OPEN_DEG],
+    [naClose, GATE_OPEN_DEG],
+    [naClose + 12, 0],
+  ]);
+  const ch2Deg = keyframes(frame, [
+    [0, 0],
+    [kOpen, 0],
+    [kOpen + 12, GATE_OPEN_DEG],
+    [kClose, GATE_OPEN_DEG],
+    [kClose + 10, 0],
+  ]);
+
+  const naA = holdFade(frame, naOpen + 4, naClose + 4, 6, 6);
+  const kA = holdFade(frame, kOpen + 4, kClose + 4, 6, 6);
+
+  const needleMv = keyframes(
+    frame,
+    [
+      [0, S09_LEAK_END_NEEDLE_MV],
+      [20, MV_REST],
+      [naOpen - 14, MV_REST],
+      [naOpen - 2, -60], // small rise, then the gate opens
+      [naOpen + 4, -60],
+      [naClose - 2, 24], // answers Ch1 Na+!
+      [naClose + 11, MV_REST],
+      [kOpen - 1, -60],
+      [kOpen + 4, -60],
+      [kClose - 2, -92], // answers Ch2 K+!
+      [kClose + 10, MV_REST],
+    ],
+    easeInOutCubic
+  );
+
+  const ions: StreamIon[] = [
+    ...makeVerticalStream({
+      prefix: "s10-na",
+      cx: CH1_X,
+      kind: "na",
+      direction: "down",
+      timeSec: Math.max(0, sec - (naOpen + 4) / fps),
+      rate: 1.8,
+      speedPxPerSec: 230,
+      yStart: 270,
+      yEnd: 880,
+      count: 6,
+      gateAlpha: naA * 0.72,
+    }),
+    ...makeVerticalStream({
+      prefix: "s10-k",
+      cx: CH2_X,
+      kind: "k",
+      direction: "up",
+      timeSec: Math.max(0, sec - (kOpen + 4) / fps),
+      rate: 1.8,
+      speedPxPerSec: 230,
+      yStart: 270,
+      yEnd: 880,
+      count: 6,
+      gateAlpha: kA * 0.72,
+    }),
+  ];
+
+  // Pixel-identical end of s09 for seamless 18-frame opacity dissolve (s09 duration = 12.925 s)
+  const fromS09Stage = (
+    <LeakChannelPicture
+      sec={12.925 + sec}
+      needleMv={S09_LEAK_END_NEEDLE_MV}
+      lblLeakAlpha={0}
+      warmLightAlpha={0}
+      coolLightAlpha={1}
+    />
+  );
+
+  const pairStage = (
+    <PaintedStage
+      world={{
+        camScale: PAIR_SCALE,
+        camFocusX: PAIR_MID_X,
+        camFocusY: MEM_Y,
+        screenTargetX: PAIR_SCREEN_TARGET_X,
+        channels: [
+          {
+            cx: CH1_X,
+            gateDeg: ch1Deg,
+            poreKind: "na",
+            poreColorAlpha: 1,
+            poreGlow: naA * 0.85,
+            voltageBandAlpha: voltA,
+            poreArrowAlpha: naA,
+            poreArrowPulse: naA,
+          },
+          {
+            cx: CH2_X,
+            gateDeg: ch2Deg,
+            poreKind: "k",
+            poreColorAlpha: 1,
+            poreGlow: kA * 0.85,
+            voltageBandAlpha: voltA,
+            poreArrowAlpha: kA,
+            poreArrowPulse: kA,
+          },
+          { cx: CH3_X, gateDeg: 0, poreKind: "neutral" },
+        ],
+        mainOutNaAlpha: 1,
+        mainOutKAlpha: 1,
+        mainInKAlpha: 1,
+        mainInNaAlpha: 1,
+        plusAlpha: 1,
+        crowdDriftPhase: sec,
+        extraIons: ions,
+      }}
+      dial={{
+        needleMv,
+        naMarkAlpha: 1,
+        kMarkAlpha: 1,
+      }}
+    />
+  );
+
+  return <WholeLayerDissolve t={dissolveT} from={fromS09Stage} to={pairStage} />;
+};
+
+// ---------------------------------------------------------------------------
+// s11: Side-by-side payoff — "Gate: when", "Pore: which way" (50 px)
+// - Sodium's gate opens, arrow shows, needle goes up; shuts, arrow gone.
+// - Potassium's gate opens, arrow shows, needle goes down; shuts, arrow gone.
+// - "Gate: when": Ch1 gate opens/shuts with NO arrow; leader points to the gate bar!
+// - "The pore decides which way": BOTH gates stand open & BOTH arrows show to the last frame; needle rests at -70!
+// ---------------------------------------------------------------------------
+const s11: React.FC = () => {
+  const { frame, at, sec, fps, durationInFrames } = useScene();
+
+  const fPores = at("because their pores");
+  const fWhen = at("The gate decides when");
+  const fWhich = at("The pore decides which way");
+
+  const ch1Deg = keyframes(frame, [
+    [0, 0],
+    [10, 0],
+    [22, GATE_OPEN_DEG],
+    [52, GATE_OPEN_DEG],
+    [66, 0],
+    [fWhen - 2, 0],
+    [fWhen + 12, GATE_OPEN_DEG],
+    [fWhen + 24, GATE_OPEN_DEG],
+    [fWhen + 38, 0],
+    [fWhich - 4, 0],
+    [fWhich + 10, GATE_OPEN_DEG],
+    [durationInFrames - 1, GATE_OPEN_DEG],
+  ]);
+  const ch2Deg = keyframes(frame, [
+    [0, 0],
+    [76, 0],
+    [90, GATE_OPEN_DEG],
+    [fPores + 26, GATE_OPEN_DEG],
+    [fPores + 40, 0],
+    [fWhich - 4, 0],
+    [fWhich + 10, GATE_OPEN_DEG],
+    [durationInFrames - 1, GATE_OPEN_DEG],
+  ]);
+
+  // Arrows ONLY while their own gate stands open! NONE during "Gate: when"! BOTH on during "The pore decides which way" to last frame!
+  const naFlowA = holdFade(frame, 18, 56, 6, 6);
+  const kFlowA = holdFade(frame, 80, fPores + 32, 6, 6);
+  const bothArrowA = smoothRange(frame, fWhich, fWhich + 12);
+
+  const ch1ArrowA = Math.max(naFlowA, bothArrowA);
+  const ch2ArrowA = Math.max(kFlowA, bothArrowA);
+
+  const needleMv = keyframes(
+    frame,
+    [
+      [0, MV_REST],
+      [9, -60], // small rise, then the gate opens
+      [14, -60],
+      [48, 25],
+      [54, 25],
+      [65, MV_REST],
+      [75, -60],
+      [82, -60],
+      [fPores + 24, -92],
+      [fPores + 44, MV_REST],
+      // each time a voltage gate opens, the small rise comes first
+      [fWhen - 16, MV_REST],
+      [fWhen - 4, -60],
+      [fWhen + 26, -60],
+      [fWhen + 40, MV_REST],
+      [fWhich - 17, MV_REST],
+      [fWhich - 5, -60],
+      [durationInFrames - 1, -60],
+    ],
+    easeInOutCubic
+  );
+
+  const gateOutline = holdFade(frame, fWhen - 6, fWhich - 4, 8, 8);
+  const poreOutline = smoothRange(frame, fWhich - 6, fWhich + 10);
+  const needleOutline = smoothRange(frame, fWhich - 6, fWhich + 14);
+
+  const lblWhen = smoothRange(frame, fWhen - 6, fWhen + 8);
+  const lblWhich = smoothRange(frame, fWhich - 6, fWhich + 8);
+
+  const ions: StreamIon[] = [
+    ...makeVerticalStream({
+      prefix: "s11-na",
+      cx: CH1_X,
+      kind: "na",
+      direction: "down",
+      timeSec: Math.max(0, sec - 18 / fps),
+      rate: 1.8,
+      speedPxPerSec: 230,
+      yStart: 270,
+      yEnd: 880,
+      count: 6,
+      gateAlpha: naFlowA,
+    }),
+    ...makeVerticalStream({
+      prefix: "s11-k",
+      cx: CH2_X,
+      kind: "k",
+      direction: "up",
+      timeSec: Math.max(0, sec - 76 / fps),
+      rate: 1.8,
+      speedPxPerSec: 230,
+      yStart: 270,
+      yEnd: 880,
+      count: 6,
+      gateAlpha: kFlowA,
+    }),
+  ];
+
+  // Exact screen coordinates for leaders in PAIR_SCALE view — "Gate: when" points straight to the gate bar!
+  const [g1x, g1y] = worldToScreen(
+    ...gatePoint(CH1_X, ch1Deg, 145, 0),
+    PAIR_MID_X,
+    MEM_Y,
+    PAIR_SCALE,
+    PAIR_SCREEN_TARGET_X
+  );
+  const [p1x, p1y] = worldToScreen(
+    CH1_X + 106,
+    MEM_Y + 24,
+    PAIR_MID_X,
+    MEM_Y,
+    PAIR_SCALE,
+    PAIR_SCREEN_TARGET_X
+  );
+  const [p2x, p2y] = worldToScreen(
+    CH2_X - 106,
+    MEM_Y + 24,
+    PAIR_MID_X,
+    MEM_Y,
+    PAIR_SCALE,
+    PAIR_SCREEN_TARGET_X
+  );
+
+  return (
+    <PaintedStage
+      world={{
+        camScale: PAIR_SCALE,
+        camFocusX: PAIR_MID_X,
+        camFocusY: MEM_Y,
+        screenTargetX: PAIR_SCREEN_TARGET_X,
+        channels: [
+          {
+            cx: CH1_X,
+            gateDeg: ch1Deg,
+            poreKind: "na",
+            poreColorAlpha: 1,
+            gateHighlight: gateOutline,
+            poreGlow: Math.max(naFlowA * 0.45, poreOutline * 0.92),
+            poreArrowAlpha: ch1ArrowA,
+          },
+          {
+            cx: CH2_X,
+            gateDeg: ch2Deg,
+            poreKind: "k",
+            poreColorAlpha: 1,
+            poreGlow: Math.max(kFlowA * 0.45, poreOutline * 0.92),
+            poreArrowAlpha: ch2ArrowA,
+          },
+          { cx: CH3_X, gateDeg: 0, poreKind: "neutral" },
+        ],
+        mainOutNaAlpha: 1,
+        mainOutKAlpha: 1,
+        mainInKAlpha: 1,
+        mainInNaAlpha: 1,
+        plusAlpha: 1,
+        crowdDriftPhase: sec,
+        extraIons: ions,
+      }}
+      dial={{
+        needleMv,
+        naMarkAlpha: 1,
+        kMarkAlpha: 1,
+        needleGlow: needleOutline,
+      }}
+      labels={[
+        {
+          text: "Gate: when",
+          x: 620,
+          y: 212,
+          opacity: lblWhen,
+          color: PAL.ochreDark,
+          // Points directly to Ch1's gate bar, NOT to an arrow!
+          leaders: [{ x1: 500, y1: 248, x2: g1x + 12, y2: g1y }],
+        },
+        {
+          text: "Pore: which way",
+          x: 620,
+          y: 900,
+          opacity: lblWhich,
+          color: PAL.ink,
+          leaders: [
+            { x1: 470, y1: 860, x2: p1x, y2: p1y },
+            { x1: 770, y1: 860, x2: p2x, y2: p2y },
+          ],
+        },
+      ]}
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s12_end_card: Shared STEMhop BrandEnd
+// ---------------------------------------------------------------------------
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07_hold,
+  s08,
+  s08b,
+  s08c,
+  s09,
+  s10,
+  s11,
+  s12_end_card,
+};

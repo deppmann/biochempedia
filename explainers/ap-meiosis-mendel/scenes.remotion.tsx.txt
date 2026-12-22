@@ -1,0 +1,4201 @@
+// ===== CellGraphics.tsx =====
+import { SvgImg } from "./svgimg";
+import React from "react";
+import { Img } from "../../engine/src";
+import {
+  CELL_PAIR,
+  CHROM_META,
+  FONT_STACK,
+  PALETTE,
+  STAGE_H,
+  STAGE_W,
+  type ChromKind,
+} from "./constants";
+
+export type MediaFn = (name: string) => string | null;
+
+/** Full-frame painted background plate with subtle lighting grade. */
+export const PlateBackground: React.FC<{
+  src: string | null;
+  opacity?: number;
+  filter?: string;
+  zIndex?: number;
+}> = ({ src, opacity = 1, filter, zIndex = 0 }) => {
+  if (!src || opacity <= 0.002) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        filter,
+        zIndex,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          width: STAGE_W,
+          height: STAGE_H,
+          objectFit: "cover",
+          display: "block",
+        }}
+      />
+    </div>
+  );
+};
+
+/**
+ * Soft, feathered out-of-focus duplicate of a plate confined strictly to outer
+ * dark-plum margin bands (top / bottom), calming speckled watercolor grain behind
+ * phone-legible labels without drawing boxes, bars, or cards.
+ */
+export const QuietMarginWash: React.FC<{
+  src: string | null;
+  filter?: string;
+  topHeight?: number;
+  topFade?: number;
+  bottomStart?: number;
+  bottomFade?: number;
+  leftWidth?: number;
+  leftFade?: number;
+  blurPx?: number;
+  opacity?: number;
+  zIndex?: number;
+}> = ({
+  src,
+  filter,
+  topHeight,
+  topFade = 56,
+  bottomStart,
+  bottomFade = 68,
+  leftWidth,
+  leftFade = 96,
+  blurPx = 6,
+  opacity = 1,
+  zIndex = 1,
+}) => {
+  if (!src || opacity <= 0.004) return null;
+  const baseFilter = filter ? `${filter} blur(${blurPx}px)` : `blur(${blurPx}px)`;
+  return (
+    <>
+      {topHeight !== undefined && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity,
+            zIndex,
+            pointerEvents: "none",
+            overflow: "hidden",
+            maskImage: `linear-gradient(to bottom, black 0px, black ${Math.max(0, topHeight - topFade)}px, transparent ${topHeight}px)`,
+            WebkitMaskImage: `linear-gradient(to bottom, black 0px, black ${Math.max(0, topHeight - topFade)}px, transparent ${topHeight}px)`,
+          }}
+        >
+          <div style={{ position: "absolute", inset: -16, filter: baseFilter }}>
+            <Img
+              src={src}
+              style={{
+                width: STAGE_W + 32,
+                height: STAGE_H + 32,
+                objectFit: "cover",
+                display: "block",
+              }}
+            />
+          </div>
+        </div>
+      )}
+      {bottomStart !== undefined && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity,
+            zIndex,
+            pointerEvents: "none",
+            overflow: "hidden",
+            maskImage: `linear-gradient(to bottom, transparent ${bottomStart}px, black ${bottomStart + bottomFade}px, black ${STAGE_H}px)`,
+            WebkitMaskImage: `linear-gradient(to bottom, transparent ${bottomStart}px, black ${bottomStart + bottomFade}px, black ${STAGE_H}px)`,
+          }}
+        >
+          <div style={{ position: "absolute", inset: -16, filter: baseFilter }}>
+            <Img
+              src={src}
+              style={{
+                width: STAGE_W + 32,
+                height: STAGE_H + 32,
+                objectFit: "cover",
+                display: "block",
+              }}
+            />
+          </div>
+        </div>
+      )}
+      {leftWidth !== undefined && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity,
+            zIndex,
+            pointerEvents: "none",
+            overflow: "hidden",
+            maskImage: `linear-gradient(to right, black 0px, black ${Math.max(0, leftWidth - leftFade)}px, transparent ${leftWidth}px)`,
+            WebkitMaskImage: `linear-gradient(to right, black 0px, black ${Math.max(0, leftWidth - leftFade)}px, transparent ${leftWidth}px)`,
+          }}
+        >
+          <div style={{ position: "absolute", inset: -16, filter: baseFilter }}>
+            <Img
+              src={src}
+              style={{
+                width: STAGE_W + 32,
+                height: STAGE_H + 32,
+                objectFit: "cover",
+                display: "block",
+              }}
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
+
+/** Optional horizontal gene-band ticks (used strictly on long pair in s02). */
+export interface GeneBand {
+  yFrac: number; // 0..1 along rod height
+  color: string;
+  opacity: number;
+}
+
+/** Single velvet chromosome rod cutout anchored at its pinch waist center (x, y). */
+export const ChromosomeRod: React.FC<{
+  mediaSrc: MediaFn;
+  kind: ChromKind;
+  x: number;
+  y: number;
+  height: number;
+  rotationDeg?: number;
+  scale?: number;
+  opacity?: number;
+  brightness?: number;
+  /** 0..1 top-to-bottom end-to-end wipe reveal (for DNA copying). */
+  reveal?: number;
+  /** Optional glowing halo behind the rod (0..1). */
+  highlight?: number;
+  /** Optional subtle ring color around highlight. */
+  highlightColor?: string;
+  /** Optional crisp gene-band ticks across the rod (s02 long pair only). */
+  bands?: GeneBand[];
+  /** Optional bottom segment swapped from partner chromosome (s09 DNA swap). */
+  swapBottomKind?: ChromKind;
+  /** Fraction from bottom swapped (e.g. 0.23). */
+  swapFrac?: number;
+  /** Extra slight X/Y offset for the rod sprite inside an X pair. */
+  zIndex?: number;
+  ghostOutline?: boolean;
+  /** Optional explicit CSS filter (e.g. stepping back one chromatid without turning brown). */
+  filterOverride?: string;
+}> = ({
+  mediaSrc,
+  kind,
+  x,
+  y,
+  height,
+  rotationDeg = 0,
+  scale = 1,
+  opacity = 1,
+  brightness = 1,
+  reveal = 1,
+  highlight = 0,
+  highlightColor,
+  bands,
+  swapBottomKind,
+  swapFrac = 0.23,
+  zIndex = 6,
+  ghostOutline = false,
+  filterOverride,
+}) => {
+  if (opacity <= 0.002 || reveal <= 0.002) return null;
+  const meta = CHROM_META[kind];
+  const w = height * meta.aspect;
+  const pivotY = height * meta.waistY;
+  const clipBottomPct = (1 - Math.max(0, Math.min(1, reveal))) * 100;
+  const ringCol = highlightColor ?? meta.ringColor;
+  const rodSrc = mediaSrc(meta.src);
+  if (!rodSrc) return null;
+  const swapSrc = swapBottomKind ? mediaSrc(CHROM_META[swapBottomKind].src) : null;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y - pivotY,
+        width: w,
+        height,
+        transformOrigin: `${w / 2}px ${pivotY}px`,
+        transform: `rotate(${rotationDeg}deg) scale(${scale})`,
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Subtle rounded highlight halo around rod */}
+      {highlight > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            left: -8,
+            top: -8,
+            right: -8,
+            bottom: -8,
+            borderRadius: w,
+            border: `3.5px solid ${ringCol}`,
+            boxShadow: `0 0 18px ${ringCol}88`,
+            opacity: highlight,
+            pointerEvents: "none",
+          }}
+        />
+      )}
+
+      {/* Main rod (with optional top-to-bottom clip reveal) */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          clipPath: clipBottomPct > 0.1 ? `inset(0% 0% ${clipBottomPct}% 0%)` : undefined,
+          filter: ghostOutline
+            ? "grayscale(0.25) brightness(1.15) opacity(0.36)"
+            : filterOverride
+              ? filterOverride
+              : Math.abs(brightness - 1) > 0.01
+                ? `brightness(${brightness})`
+                : undefined,
+        }}
+      >
+        <Img
+          src={rodSrc}
+          style={{
+            width: w,
+            height,
+            display: "block",
+            // When swapping DNA tip, hide bottom fraction of main rod
+            clipPath: swapSrc ? `inset(0% 0% ${swapFrac * 100}% 0%)` : undefined,
+          }}
+        />
+        {/* Swapped tip from partner chromosome */}
+        {swapSrc && (
+          <Img
+            src={swapSrc}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: w,
+              height,
+              display: "block",
+              clipPath: `inset(${(1 - swapFrac) * 100}% 0% 0% 0%)`,
+            }}
+          />
+        )}
+      </div>
+
+      {/* Gene-band ticks (s02 worked example on long pair only) */}
+      {bands &&
+        bands.map((b, i) => {
+          const bandH = height > 320 ? 18 : 12;
+          return b.opacity > 0.01 ? (
+            <div
+              key={i}
+              style={{
+                position: "absolute",
+                left: w * 0.04,
+                right: w * 0.04,
+                top: height * b.yFrac - bandH / 2,
+                height: bandH,
+                borderRadius: bandH / 2,
+                backgroundColor: b.color,
+                border: "2.5px solid rgba(46, 33, 48, 0.68)",
+                boxShadow: "0 1px 5px rgba(0,0,0,0.38)",
+                opacity: b.opacity,
+              }}
+            />
+          ) : null;
+        })}
+    </div>
+  );
+};
+
+/**
+ * Joined sister-chromatid X chromosome anchored at its pearl waist center (x, y).
+ * Supports smooth end-to-end copying of the second rod (twinReveal 0→1),
+ * fanning tilt into an X, pearl clasp click/release, per-arm highlight (s03),
+ * and full single-unit oval ring.
+ */
+export const ChromosomeX: React.FC<{
+  mediaSrc: MediaFn;
+  kind: ChromKind;
+  x: number;
+  y: number;
+  height: number;
+  /** 0 = single rod, 1 = twin fully grown alongside parent. */
+  twinReveal?: number;
+  /** Half-angle of X splay in degrees (e.g. 14). */
+  splayDeg?: number;
+  /** Horizontal separation between left/right sister rod centers (0 when crossed). */
+  splitPx?: number;
+  /** 0..1 visibility of pearl clasp. */
+  claspOpacity?: number;
+  /** Clasp diameter px. */
+  claspSize?: number;
+  /** Scale of clasp (for click-on pop / open release). */
+  claspScale?: number;
+  /** Overall scale & opacity. */
+  scale?: number;
+  opacity?: number;
+  brightness?: number;
+  /** Per-arm brightness override (for s03 chromatid highlight). */
+  leftBrightness?: number;
+  rightBrightness?: number;
+  leftOpacity?: number;
+  rightOpacity?: number;
+  leftFilter?: string;
+  rightFilter?: string;
+  leftHighlight?: number;
+  rightHighlight?: number;
+  highlightColor?: string;
+  /** Soft oval ring wrapping the entire doubled X as one chromosome unit. */
+  unitRing?: number;
+  unitRingColor?: string;
+  /** Optional gene-band ticks placed on the left (original) rod. */
+  bands?: GeneBand[];
+  /** Optional swapped bottom tip on RIGHT (inner) chromatid (s09). */
+  rightSwapKind?: ChromKind;
+  /** Optional swapped bottom tip on LEFT (inner) chromatid (s09). */
+  leftSwapKind?: ChromKind;
+  /** Optional extra angle tweak for inner arm leaning in s09. */
+  rightExtraDeg?: number;
+  leftExtraDeg?: number;
+  /** Ghost outline look (s08 half-DNA comparison). */
+  ghostOutline?: boolean;
+  zIndex?: number;
+}> = ({
+  mediaSrc,
+  kind,
+  x,
+  y,
+  height,
+  twinReveal = 1,
+  splayDeg = 14,
+  splitPx = 0,
+  claspOpacity = 1,
+  claspSize,
+  claspScale = 1,
+  scale = 1,
+  opacity = 1,
+  brightness = 1,
+  leftBrightness,
+  rightBrightness,
+  leftOpacity = 1,
+  rightOpacity = 1,
+  leftFilter,
+  rightFilter,
+  leftHighlight = 0,
+  rightHighlight = 0,
+  highlightColor,
+  unitRing = 0,
+  unitRingColor,
+  bands,
+  rightSwapKind,
+  leftSwapKind,
+  rightExtraDeg = 0,
+  leftExtraDeg = 0,
+  ghostOutline = false,
+  zIndex = 6,
+}) => {
+  if (opacity <= 0.002) return null;
+  const meta = CHROM_META[kind];
+  const rodW = height * meta.aspect;
+  const effectiveClasp = claspSize ?? Math.max(10, height * 0.17);
+  const spreadAngle = splayDeg * Math.max(0, Math.min(1, twinReveal));
+  const ringCol = unitRingColor ?? meta.ringColor;
+  const hlCol = highlightColor ?? ringCol;
+  const claspSrc = mediaSrc("centromere-pearl.png");
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: 0,
+        height: 0,
+        transform: `scale(${scale})`,
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Unit ring wrapping entire chromosome as ONE */}
+      {unitRing > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            left: -(height * 0.27),
+            top: -(height * 0.54),
+            width: height * 0.54,
+            height: height * 1.08,
+            borderRadius: "50%",
+            border: `${Math.max(3, height * 0.014)}px solid ${ringCol}`,
+            boxShadow: `0 0 18px ${ringCol}55`,
+            opacity: unitRing,
+            pointerEvents: "none",
+          }}
+        />
+      )}
+
+      {/* Left (original) sister chromatid — sits in front so copy slides out from behind */}
+      <ChromosomeRod
+        mediaSrc={mediaSrc}
+        kind={kind}
+        x={-splitPx / 2}
+        y={0}
+        height={height}
+        rotationDeg={-spreadAngle + leftExtraDeg}
+        opacity={leftOpacity}
+        brightness={leftBrightness ?? brightness}
+        filterOverride={leftFilter}
+        highlight={leftHighlight}
+        highlightColor={hlCol}
+        bands={bands}
+        swapBottomKind={leftSwapKind}
+        ghostOutline={ghostOutline}
+        zIndex={2}
+      />
+
+      {/* Right (copied) sister chromatid — full rounded rod sliding cleanly out from behind left rod */}
+      {twinReveal > 0.005 && (
+        <ChromosomeRod
+          mediaSrc={mediaSrc}
+          kind={kind}
+          x={splitPx / 2 + Math.min(1, twinReveal) * rodW * 0.06}
+          y={0}
+          height={height}
+          rotationDeg={spreadAngle + rightExtraDeg}
+          reveal={1}
+          opacity={rightOpacity * Math.min(1, twinReveal / 0.14)}
+          brightness={rightBrightness ?? brightness}
+          filterOverride={rightFilter}
+          highlight={rightHighlight}
+          highlightColor={hlCol}
+          swapBottomKind={rightSwapKind}
+          ghostOutline={ghostOutline}
+          zIndex={1}
+        />
+      )}
+
+      {/* Pearl waist clasp at exact crossing midpoint */}
+      {claspSrc && claspOpacity > 0.01 && twinReveal > 0.25 && (
+        <div
+          style={{
+            position: "absolute",
+            left: -effectiveClasp / 2,
+            top: -effectiveClasp / 2,
+            width: effectiveClasp,
+            height: effectiveClasp,
+            transform: `scale(${claspScale})`,
+            opacity: claspOpacity * Math.min(1, (twinReveal - 0.25) / 0.45),
+            zIndex: 4,
+            pointerEvents: "none",
+            filter: ghostOutline
+              ? "opacity(0.32)"
+              : "drop-shadow(0 1px 4px rgba(46,33,48,0.45))",
+          }}
+        >
+          <Img
+            src={claspSrc}
+            style={{ width: effectiveClasp, height: effectiveClasp, display: "block" }}
+          />
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** Dark-gold pulling protein fiber spec (3 clear 5 px threads per waist). */
+export interface FiberSpec {
+  pole: { x: number; y: number };
+  target: { x: number; y: number };
+  /** 0..1 progressive draw-in from pole toward target. */
+  progress: number;
+  /** Slight curve bow perpendicular to chord (0 = taut straight). */
+  bow?: number;
+  /** 0..1 tightening: threads pull straighter and brighten slightly. */
+  tighten?: number;
+  /** 0..1 ripple pulse at waist attachment point. */
+  latchRipple?: number;
+  /** Optional persistent glowing collar ring at waist once latched (0..1). */
+  waistGlow?: number;
+  /** Multi-strand 3-thread bundle (all 5 px dark gold). */
+  bundle?: boolean;
+  opacity?: number;
+  strokeWidth?: number;
+}
+
+const lerpHex = (a: string, b: string, t: number): string => {
+  const p = Math.max(0, Math.min(1, t));
+  const pa = parseInt(a.slice(1), 16);
+  const pb = parseInt(b.slice(1), 16);
+  const r = Math.round(((pa >> 16) & 255) + (((pb >> 16) & 255) - ((pa >> 16) & 255)) * p);
+  const g = Math.round(((pa >> 8) & 255) + (((pb >> 8) & 255) - ((pa >> 8) & 255)) * p);
+  const bl = Math.round((pa & 255) + ((pb & 255) - (pa & 255)) * p);
+  return `rgb(${r}, ${g}, ${bl})`;
+};
+
+/** Code-drawn protein pulling fibers + pole anchor dots (dark gold on pale cell). */
+export const PullingFibers: React.FC<{
+  poles: ReadonlyArray<{ x: number; y: number; opacity?: number; r?: number }>;
+  fibers: ReadonlyArray<FiberSpec>;
+  zIndex?: number;
+}> = ({ poles, fibers, zIndex = 4 }) => {
+  if (poles.length === 0 && fibers.length === 0) return null;
+
+  const subCurve = (
+    x0: number,
+    y0: number,
+    cx: number,
+    cy: number,
+    x1: number,
+    y1: number,
+    p: number
+  ) => {
+    const tipX = (1 - p) * (1 - p) * x0 + 2 * (1 - p) * p * cx + p * p * x1;
+    const tipY = (1 - p) * (1 - p) * y0 + 2 * (1 - p) * p * cy + p * p * y1;
+    const qx = x0 + (cx - x0) * p;
+    const qy = y0 + (cy - y0) * p;
+    return {
+      tipX,
+      tipY,
+      d: `M ${x0.toFixed(1)} ${y0.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)} ${tipX.toFixed(1)} ${tipY.toFixed(1)}`,
+    };
+  };
+
+  return (
+    <svg
+      width={STAGE_W}
+      height={STAGE_H}
+      viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+      style={{ position: "absolute", inset: 0, zIndex, pointerEvents: "none" }}
+    >
+      {fibers.map((f, i) => {
+        const p = Math.max(0, Math.min(1, f.progress));
+        const op = f.opacity ?? 1;
+        if (p <= 0.005 || op <= 0.005) return null;
+        const tight = Math.max(0, Math.min(1, f.tighten ?? 0));
+        const dx = f.target.x - f.pole.x;
+        const dy = f.target.y - f.pole.y;
+        const chordLen = Math.hypot(dx, dy);
+        // Unit perpendicular vector so 3 threads fan symmetrically regardless of angle
+        const nx = chordLen > 1 ? -dy / chordLen : 0;
+        const ny = chordLen > 1 ? dx / chordLen : 1;
+        const bow = (f.bow ?? 0) * (1 - tight * 0.92);
+        const spreadMid = (f.bundle ? 20 : 0) * (1 - tight * 0.56);
+        const spreadTip = 0;
+        const cx = (f.pole.x + f.target.x) / 2 + nx * bow;
+        const cy = (f.pole.y + f.target.y) / 2 + ny * bow;
+        const main = subCurve(f.pole.x, f.pole.y, cx, cy, f.target.x, f.target.y, p);
+        const sw = f.strokeWidth ?? 5;
+        const rip = f.latchRipple ?? 0;
+        const wg = f.waistGlow ?? 0;
+        const coreCol = lerpHex(PALETTE.goldFiberDark, PALETTE.goldFiberBright, tight);
+        const edgeCol = PALETTE.goldFiberEdge;
+        const sideA = f.bundle
+          ? subCurve(
+              f.pole.x,
+              f.pole.y,
+              cx - nx * spreadMid,
+              cy - ny * spreadMid,
+              f.target.x - nx * spreadTip,
+              f.target.y - ny * spreadTip,
+              p
+            )
+          : null;
+        const sideB = f.bundle
+          ? subCurve(
+              f.pole.x,
+              f.pole.y,
+              cx + nx * spreadMid,
+              cy + ny * spreadMid,
+              f.target.x + nx * spreadTip,
+              f.target.y + ny * spreadTip,
+              p
+            )
+          : null;
+
+        return (
+          <g key={i} opacity={op}>
+            {chordLen > 4 && (
+              <>
+                {sideA && sideB && (
+                  <>
+                    <path d={sideA.d} fill="none" stroke={edgeCol} strokeWidth={sw + 1.4} strokeLinecap="round" opacity={0.34} />
+                    <path d={sideA.d} fill="none" stroke={coreCol} strokeWidth={sw} strokeLinecap="round" opacity={0.86 + tight * 0.14} />
+                    <path d={sideB.d} fill="none" stroke={edgeCol} strokeWidth={sw + 1.4} strokeLinecap="round" opacity={0.34} />
+                    <path d={sideB.d} fill="none" stroke={coreCol} strokeWidth={sw} strokeLinecap="round" opacity={0.86 + tight * 0.14} />
+                  </>
+                )}
+                <path
+                  d={main.d}
+                  fill="none"
+                  stroke={edgeCol}
+                  strokeWidth={sw + 1.6}
+                  strokeLinecap="round"
+                  opacity={0.42}
+                />
+                <path
+                  d={main.d}
+                  fill="none"
+                  stroke={coreCol}
+                  strokeWidth={sw}
+                  strokeLinecap="round"
+                />
+              </>
+            )}
+            {/* Subtle glowing tip bead while extending */}
+            {p > 0.04 && p < 0.99 && (
+              <circle cx={main.tipX} cy={main.tipY} r={sw * 1.15} fill={PALETTE.goldFiberBright} stroke={edgeCol} strokeWidth={1.2} opacity={0.95} />
+            )}
+            {/* Persistent golden attachment collar once latched */}
+            {wg > 0.01 && (
+              <circle
+                cx={f.target.x}
+                cy={f.target.y}
+                r={16 + wg * 8}
+                fill="rgba(184, 134, 34, 0.22)"
+                stroke={coreCol}
+                strokeWidth={3}
+                opacity={wg}
+              />
+            )}
+            {/* Crisp latch ripple at waist when fiber attaches */}
+            {rip > 0.01 && rip < 1 && (
+              <circle
+                cx={f.target.x}
+                cy={f.target.y}
+                r={12 + rip * 30}
+                fill="none"
+                stroke={coreCol}
+                strokeWidth={3.5 * (1 - rip)}
+                opacity={1 - rip}
+              />
+            )}
+          </g>
+        );
+      })}
+
+      {/* Pole anchor dots */}
+      {poles.map((pole, i) => {
+        const op = pole.opacity ?? 1;
+        if (op <= 0.01) return null;
+        const r = pole.r ?? 9;
+        return (
+          <g key={i} opacity={op}>
+            <circle
+              cx={pole.x}
+              cy={pole.y}
+              r={r + 4}
+              fill={PALETTE.goldFiberEdge}
+              opacity={0.35}
+            />
+            <circle
+              cx={pole.x}
+              cy={pole.y}
+              r={r}
+              fill={PALETTE.goldFiberBright}
+              stroke={PALETTE.goldFiberEdge}
+              strokeWidth={2.5}
+            />
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+/**
+ * Soft feathered plum-gray fog shutter covering the two daughter cells in s05–s06_hold.
+ * Supports independent left/right closing for crisp sequential visual staging.
+ */
+export const FogShutter: React.FC<{
+  /** 0 = completely open/gone, 1 = fully veiling both daughters. */
+  cover: number;
+  coverL?: number;
+  coverR?: number;
+  /** Subtle horizontal mist drift px (keeps picture gently breathing during hold). */
+  driftPx?: number;
+  /** Optional subtle glow pulse on left/right side. */
+  questionOpacity?: number;
+  qOpL?: number;
+  qOpR?: number;
+  /** Progressive shutter curtain close 0..1 (sweeps soft plum-mist veil cleanly inward). */
+  shutterClose?: number;
+  /** Progressive ivory rim trace around left/right cell outline (0..1). */
+  rimTraceL?: number;
+  rimTraceR?: number;
+  /** 0..1 gentle warm slate-lavender haze shift on both fogged discs (non-hinting). */
+  fogShade?: number;
+}> = ({
+  cover,
+  coverL,
+  coverR,
+  driftPx = 0,
+  questionOpacity = 1,
+  qOpL,
+  qOpR,
+  shutterClose = 1,
+  rimTraceL = 0,
+  rimTraceR = 0,
+  fogShade = 0,
+}) => {
+  const cL = coverL ?? cover;
+  const cR = coverR ?? cover;
+  if (cL <= 0.004 && cR <= 0.004 && rimTraceL <= 0.01 && rimTraceR <= 0.01) return null;
+  const rOut = 240;
+  const circ = 2 * Math.PI * rOut;
+  const mistShift = (1 - Math.max(0, Math.min(1, shutterClose))) * 180;
+  const qL = qOpL ?? questionOpacity;
+  const qR = qOpR ?? questionOpacity;
+  const fs = Math.max(0, Math.min(1, fogShade));
+  const discInner = lerpHex("#564c58", "#7d7085", fs);
+  const discMid = lerpHex("#534955", "#726579", fs);
+  const discOuter = lerpHex("#4f4650", "#685c6f", fs);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        zIndex: 9,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}>
+        <defs>
+          <radialGradient id="fogDiscL" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={discInner} stopOpacity="0.99" />
+            <stop offset="76%" stopColor={discMid} stopOpacity="0.97" />
+            <stop offset="93%" stopColor={discOuter} stopOpacity="0.86" />
+            <stop offset="100%" stopColor="#4a424c" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id="fogBand" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={lerpHex("#726675", "#9c8da3", fs)} stopOpacity="0.62" />
+            <stop offset="100%" stopColor="#4f4650" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        {/* Two feathered fog discs masking cell interiors cleanly */}
+        {cL > 0.004 && (
+          <g opacity={cL}>
+            <circle cx={CELL_PAIR.left.cx} cy={CELL_PAIR.left.cy} r={256} fill="url(#fogDiscL)" />
+            <ellipse
+              cx={CELL_PAIR.left.cx + driftPx - mistShift}
+              cy={CELL_PAIR.left.cy - 22}
+              rx={210}
+              ry={98}
+              fill="url(#fogBand)"
+            />
+            <circle
+              cx={CELL_PAIR.left.cx}
+              cy={CELL_PAIR.left.cy}
+              r={rOut}
+              fill="none"
+              stroke={PALETTE.ivorySoft}
+              strokeWidth={3.2}
+              opacity={0.34}
+            />
+          </g>
+        )}
+        {cR > 0.004 && (
+          <g opacity={cR}>
+            <circle cx={CELL_PAIR.right.cx} cy={CELL_PAIR.right.cy} r={256} fill="url(#fogDiscL)" />
+            <ellipse
+              cx={CELL_PAIR.right.cx - driftPx + mistShift}
+              cy={CELL_PAIR.right.cy + 22}
+              rx={210}
+              ry={98}
+              fill="url(#fogBand)"
+            />
+            <circle
+              cx={CELL_PAIR.right.cx}
+              cy={CELL_PAIR.right.cy}
+              r={rOut}
+              fill="none"
+              stroke={PALETTE.ivorySoft}
+              strokeWidth={3.2}
+              opacity={0.34}
+            />
+          </g>
+        )}
+
+        {/* Progressive warm ivory-gold rim trace (never hints at contents) */}
+        {rimTraceL > 0.01 && (
+          <g opacity={Math.min(1, rimTraceL * 1.15)}>
+            <circle
+              cx={CELL_PAIR.left.cx}
+              cy={CELL_PAIR.left.cy}
+              r={rOut + 4}
+              fill="none"
+              stroke={PALETTE.goldFiber}
+              strokeWidth={18}
+              strokeLinecap="round"
+              strokeDasharray={`${circ}`}
+              strokeDashoffset={circ * (1 - Math.max(0, Math.min(1, rimTraceL)))}
+              transform={`rotate(-90 ${CELL_PAIR.left.cx} ${CELL_PAIR.left.cy})`}
+              opacity={0.44 * rimTraceL}
+            />
+            <circle
+              cx={CELL_PAIR.left.cx}
+              cy={CELL_PAIR.left.cy}
+              r={rOut + 4}
+              fill="none"
+              stroke={PALETTE.ivory}
+              strokeWidth={8}
+              strokeLinecap="round"
+              strokeDasharray={`${circ}`}
+              strokeDashoffset={circ * (1 - Math.max(0, Math.min(1, rimTraceL)))}
+              transform={`rotate(-90 ${CELL_PAIR.left.cx} ${CELL_PAIR.left.cy})`}
+              opacity={0.86 * rimTraceL}
+            />
+          </g>
+        )}
+        {rimTraceR > 0.01 && (
+          <g opacity={Math.min(1, rimTraceR * 1.15)}>
+            <circle
+              cx={CELL_PAIR.right.cx}
+              cy={CELL_PAIR.right.cy}
+              r={rOut + 4}
+              fill="none"
+              stroke={PALETTE.goldFiber}
+              strokeWidth={18}
+              strokeLinecap="round"
+              strokeDasharray={`${circ}`}
+              strokeDashoffset={circ * (1 - Math.max(0, Math.min(1, rimTraceR)))}
+              transform={`rotate(-90 ${CELL_PAIR.right.cx} ${CELL_PAIR.right.cy})`}
+              opacity={0.44 * rimTraceR}
+            />
+            <circle
+              cx={CELL_PAIR.right.cx}
+              cy={CELL_PAIR.right.cy}
+              r={rOut + 4}
+              fill="none"
+              stroke={PALETTE.ivory}
+              strokeWidth={8}
+              strokeLinecap="round"
+              strokeDasharray={`${circ}`}
+              strokeDashoffset={circ * (1 - Math.max(0, Math.min(1, rimTraceR)))}
+              transform={`rotate(-90 ${CELL_PAIR.right.cx} ${CELL_PAIR.right.cy})`}
+              opacity={0.86 * rimTraceR}
+            />
+          </g>
+        )}
+
+        {/* Quiet "?" centered inside each unknown fogged daughter */}
+        {qL > 0.01 && (
+          <text
+            x={CELL_PAIR.left.cx}
+            y={CELL_PAIR.left.cy + 30}
+            textAnchor="middle"
+            fontFamily={FONT_STACK}
+            fontSize={96}
+            fontWeight={600}
+            fill={PALETTE.ivory}
+            opacity={0.82 * qL}
+          >
+            ?
+          </text>
+        )}
+        {qR > 0.01 && (
+          <text
+            x={CELL_PAIR.right.cx}
+            y={CELL_PAIR.right.cy + 30}
+            textAnchor="middle"
+            fontFamily={FONT_STACK}
+            fontSize={96}
+            fontWeight={600}
+            fill={PALETTE.ivory}
+            opacity={0.82 * qR}
+          >
+            ?
+          </text>
+        )}
+      </svg>
+    </div>
+  );
+};
+
+/**
+ * Cream-rimmed hourglass pinching waist drawn cleanly over a circular cell
+ * (s08 simultaneous meiosis II cytokinesis — NO gray bars!).
+ */
+export const PinchWaistOverlay: React.FC<{
+  cx: number;
+  cy: number;
+  radius: number;
+  /** 0 = circular cell, 1 = pinched deeply into hourglass waist. */
+  pinch: number;
+  opacity?: number;
+}> = ({ cx, cy, radius, pinch, opacity = 1 }) => {
+  const p = Math.max(0, Math.min(1, pinch));
+  if (p <= 0.01 || opacity <= 0.005) return null;
+  const depth = p * (radius * 0.90);
+  const wTop = radius * (0.58 - p * 0.14);
+  const topEdge = cy - radius - 22;
+  const botEdge = cy + radius + 22;
+  const topTip = cy - radius + depth;
+  const botTip = cy + radius - depth;
+
+  const topDentFill = `M ${cx - wTop} ${topEdge} Q ${cx - wTop * 0.55} ${topTip - 8} ${cx} ${topTip} Q ${cx + wTop * 0.55} ${topTip - 8} ${cx + wTop} ${topEdge} Z`;
+  const topRim = `M ${cx - wTop} ${topEdge + 20} Q ${cx - wTop * 0.52} ${topTip - 4} ${cx} ${topTip} Q ${cx + wTop * 0.52} ${topTip - 4} ${cx + wTop} ${topEdge + 20}`;
+  const botDentFill = `M ${cx - wTop} ${botEdge} Q ${cx - wTop * 0.55} ${botTip + 8} ${cx} ${botTip} Q ${cx + wTop * 0.55} ${botTip + 8} ${cx + wTop} ${botEdge} Z`;
+  const botRim = `M ${cx - wTop} ${botEdge - 20} Q ${cx - wTop * 0.52} ${botTip + 4} ${cx} ${botTip} Q ${cx + wTop * 0.52} ${botTip + 4} ${cx + wTop} ${botEdge - 20}`;
+
+  return (
+    <svg
+      width={STAGE_W}
+      height={STAGE_H}
+      viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+      style={{ position: "absolute", inset: 0, zIndex: 5, pointerEvents: "none", opacity }}
+    >
+      {/* Matching dark plum watercolor notches cutting inward top and bottom */}
+      <path d={topDentFill} fill="#4d444e" />
+      <path d={botDentFill} fill="#4d444e" />
+      {/* Soft cream-gold rim shadowing to blend seamlessly with the painted cell edge */}
+      <path d={topRim} fill="none" stroke="#c5b496" strokeWidth={24} strokeLinecap="round" strokeLinejoin="round" opacity={0.55} />
+      <path d={botRim} fill="none" stroke="#c5b496" strokeWidth={24} strokeLinecap="round" strokeLinejoin="round" opacity={0.55} />
+      <path d={topRim} fill="none" stroke="#f2e6cf" strokeWidth={13} strokeLinecap="round" strokeLinejoin="round" opacity={0.92} />
+      <path d={botRim} fill="none" stroke="#f2e6cf" strokeWidth={13} strokeLinecap="round" strokeLinejoin="round" opacity={0.92} />
+      <path d={topRim} fill="none" stroke="#a89476" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" opacity={0.58} />
+      <path d={botRim} fill="none" stroke="#a89476" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" opacity={0.58} />
+    </svg>
+  );
+};
+
+/** Muted gray curved copy-arrow icon with a crisp diagonal slash through it (s08 "No DNA copying"). */
+export const NoCopyIcon: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  opacity?: number;
+}> = ({ x, y, size = 94, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 100 100"
+      style={{
+        position: "absolute",
+        left: x - size / 2,
+        top: y - size / 2,
+        opacity,
+        zIndex: 8,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Subtle dark plum circular backing disc for clean contrast */}
+      <circle
+        cx="50"
+        cy="50"
+        r="43"
+        fill="rgba(56, 48, 58, 0.72)"
+        stroke="#8d8690"
+        strokeWidth="2.5"
+      />
+      {/* Curved copy arrow */}
+      <path
+        d="M 32 58 A 20 20 0 1 1 68 42"
+        fill="none"
+        stroke={PALETTE.mutedGray}
+        strokeWidth="5.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M 62 32 L 70 43 L 57 47"
+        fill="none"
+        stroke={PALETTE.mutedGray}
+        strokeWidth="5.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Crisp diagonal slash showing copying is skipped/blocked */}
+      <line
+        x1="23"
+        y1="77"
+        x2="77"
+        y2="23"
+        stroke="#e5ddd1"
+        strokeWidth="5.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+};
+
+/** Clean on-screen label outside camera transform. Strictly 42–46 px, high contrast. */
+export const PlateLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  align?: "left" | "center" | "right";
+  fontSize?: number;
+  fontWeight?: number;
+  color?: string;
+  opacity?: number;
+  fixedNumberReason?: string;
+  underline?: number;
+  onLight?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  align = "left",
+  fontSize = 46,
+  fontWeight = 600,
+  color,
+  opacity = 1,
+  fixedNumberReason,
+  underline = 0,
+  onLight = false,
+}) => {
+  if (opacity <= 0.005) return null;
+  const fg = color ?? (onLight ? PALETTE.inkOnLight : PALETTE.ivory);
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const extraProps = fixedNumberReason ? { "data-fixed-number": fixedNumberReason } : {};
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${translateX}, -50%)`,
+        fontFamily: FONT_STACK,
+        fontSize,
+        fontWeight,
+        lineHeight: 1.15,
+        letterSpacing: "-0.01em",
+        color: fg,
+        whiteSpace: "nowrap",
+        textShadow: onLight
+          ? "0 1px 0 rgba(255,250,242,0.45)"
+          : "0 2px 6px rgba(24, 16, 26, 0.45)",
+        opacity,
+        zIndex: 20,
+        pointerEvents: "none",
+      }}
+      {...extraProps}
+    >
+      {text}
+      {underline > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            bottom: -14,
+            height: 4,
+            borderRadius: 2,
+            backgroundColor: PALETTE.goldFiber,
+            transformOrigin: "left center",
+            transform: `scaleX(${underline})`,
+            opacity: underline,
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+/** Thin crisp SVG leader line + dot pointing from quiet label paint to an object. */
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity?: number;
+  color?: string;
+}> = ({ x1, y1, x2, y2, opacity = 1, color = PALETTE.ivorySoft }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <svg
+      width={STAGE_W}
+      height={STAGE_H}
+      viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+      style={{ position: "absolute", inset: 0, zIndex: 18, pointerEvents: "none", opacity }}
+    >
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={color}
+        strokeWidth={2.5}
+        strokeLinecap="round"
+      />
+      <circle cx={x2} cy={y2} r={5.5} fill={color} />
+    </svg>
+  );
+};
+
+/** Soft translucent rounded outline wrapping a chromosome pair or single haploid set. */
+export const GroupOutline: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rx?: number;
+  stroke?: string;
+  fill?: string;
+  opacity?: number;
+  strokeWidth?: number;
+  dashed?: boolean;
+  zIndex?: number;
+}> = ({
+  x,
+  y,
+  w,
+  h,
+  rx = 48,
+  stroke = "rgba(245, 239, 230, 0.72)",
+  fill = "transparent",
+  opacity = 1,
+  strokeWidth = 3,
+  dashed = false,
+  zIndex = 3,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y - h / 2,
+        width: w,
+        height: h,
+        borderRadius: rx,
+        border: `${strokeWidth}px ${dashed ? "dashed" : "solid"} ${stroke}`,
+        backgroundColor: fill,
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+/** Small living cell-orb cutout with optional miniature chromosomes inside. */
+export const LivingOrb: React.FC<{
+  mediaSrc: MediaFn;
+  cx: number;
+  cy: number;
+  diameter: number;
+  scale?: number;
+  haloColor?: string;
+  haloOpacity?: number;
+  opacity?: number;
+  brightness?: number;
+  filter?: string;
+  zIndex?: number;
+  children?: React.ReactNode;
+}> = ({
+  mediaSrc,
+  cx,
+  cy,
+  diameter,
+  scale = 1,
+  haloColor,
+  haloOpacity = 0,
+  opacity = 1,
+  brightness = 1,
+  filter,
+  zIndex = 3,
+  children,
+}) => {
+  const orbSrc = mediaSrc("cell-orb.png");
+  if (!orbSrc || opacity <= 0.005) return null;
+  const f = filter ?? (Math.abs(brightness - 1) > 0.01 ? `brightness(${brightness})` : undefined);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - diameter / 2,
+        top: cy - diameter / 2,
+        width: diameter,
+        height: diameter,
+        transformOrigin: "center center",
+        transform: Math.abs(scale - 1) > 0.001 ? `scale(${scale})` : undefined,
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+      }}
+    >
+      {haloOpacity > 0.01 && haloColor && (
+        <div
+          style={{
+            position: "absolute",
+            left: -14,
+            top: -14,
+            right: -14,
+            bottom: -14,
+            borderRadius: "50%",
+            border: `4px solid ${haloColor}`,
+            backgroundColor: `${haloColor}22`,
+            boxShadow: `0 0 26px ${haloColor}66`,
+            opacity: haloOpacity,
+            pointerEvents: "none",
+          }}
+        />
+      )}
+      <Img
+        src={orbSrc}
+        style={{
+          width: diameter,
+          height: diameter,
+          display: "block",
+          filter: f,
+        }}
+      />
+      {children}
+    </div>
+  );
+};
+
+/**
+ * Continuous single-rim cell contour morphing seamlessly from circle -> oval ->
+ * hourglass -> two separate circular cells via exact smooth-union SDF contour.
+ * Guarantees ONE outline at every frame (never two overlapping painted cell rims).
+ */
+export const PinchingCell: React.FC<{
+  id: string;
+  /** Center of the dividing cell (both lobes move symmetrically around cx). */
+  cx: number;
+  cy: number;
+  /** Half-distance between left and right lobe centers (0 = single circle). */
+  halfSep: number;
+  /** Radius of each lobe circle (at halfSep = 0, circle radius = r). */
+  radius: number;
+  /** Smooth-union neck rounding parameter k (larger = softer oval; 0 = sharp split). */
+  smoothK: number;
+  /** painted cell picture shown inside the outline, so that the paper does not change while it pinches */
+  paint?: string | null;
+  /** Optional subtle SVG CSS filter matching scene lighting grade. */
+  filter?: string;
+  opacity?: number;
+  zIndex?: number;
+}> = ({ id, cx, cy, halfSep, radius, smoothK, paint, filter, opacity = 1, zIndex = 2 }) => {
+  if (opacity <= 0.005 || radius <= 2) return null;
+
+  const k = Math.max(0, smoothK);
+  const d = Math.max(0, halfSep);
+
+  // Compute exact SDF of smooth union of two circles at (-d, 0) and (+d, 0) of radius r
+  const sdf = (x: number, y: number): number => {
+    const d1 = Math.hypot(x + d, y) - radius;
+    const d2 = Math.hypot(x - d, y) - radius;
+    if (k <= 0.5) return Math.min(d1, d2);
+    const h = Math.max(k - Math.abs(d1 - d2), 0) / k;
+    return Math.min(d1, d2) - h * h * k * 0.25;
+  };
+
+  // Determine whether the two lobes are still connected across x = 0
+  const connected = d < radius * 1.0 + (k > 0.5 ? k * 0.24 : 0) - 0.5;
+
+  // Build single closed contour path (when connected) using exact vertical bisection on symmetric upper half
+  let shapePath = "";
+  if (connected) {
+    const xMax = d + radius + k * 0.25; // the soft union reaches k/4 further out: without it the cell gets flat sides
+    const steps = 96;
+    const upper: Array<[number, number]> = [];
+    for (let i = 0; i <= steps; i++) {
+      // Cosine spacing concentrates samples cleanly at rounded left & right outer caps
+      const u = i / steps;
+      const x = -xMax * Math.cos(u * Math.PI);
+      if (sdf(x, 0) > 0) continue;
+      let lo = 0;
+      let hi = radius + k * 0.35 + 8;
+      for (let it = 0; it < 14; it++) {
+        const mid = (lo + hi) * 0.5;
+        if (sdf(x, mid) <= 0) lo = mid;
+        else hi = mid;
+      }
+      upper.push([cx + x, cy - lo]);
+    }
+    if (upper.length >= 4) {
+      const topPts = upper.map(([px, py], i) => `${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`).join(" ");
+      const botPts = upper
+        .slice()
+        .reverse()
+        .map(([px, py]) => `L ${px.toFixed(1)} ${(2 * cy - py).toFixed(1)}`)
+        .join(" ");
+      shapePath = `${topPts} ${botPts} Z`;
+    }
+  }
+
+  const gradId = `pinchFill-${id}`;
+  const highlightGradId = `pinchHL-${id}`;
+  const spanW = Math.max(radius * 2, (d + radius) * 2);
+
+  // Subtle upper-left specular highlight crescent(s)
+  const renderShape = (fill: string, stroke: string, sw: number, op = 1) =>
+    connected ? (
+      <path d={shapePath} fill={fill} stroke={stroke} strokeWidth={sw} strokeLinejoin="round" strokeLinecap="round" opacity={op} />
+    ) : (
+      <g opacity={op}>
+        <circle cx={cx - d} cy={cy} r={radius} fill={fill} stroke={stroke} strokeWidth={sw} />
+        <circle cx={cx + d} cy={cy} r={radius} fill={fill} stroke={stroke} strokeWidth={sw} />
+      </g>
+    );
+
+  return (
+    <svg
+      width={STAGE_W}
+      height={STAGE_H}
+      viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+      style={{
+        position: "absolute",
+        inset: 0,
+        zIndex,
+        opacity,
+        filter,
+        pointerEvents: "none",
+      }}
+    >
+      <defs>
+        <radialGradient
+          id={gradId}
+          cx="46%"
+          cy="44%"
+          r="58%"
+          fx="42%"
+          fy="40%"
+        >
+          <stop offset="0%" stopColor="#fdf9f1" />
+          <stop offset="56%" stopColor="#f3e8d4" />
+          <stop offset="86%" stopColor="#e3d3b9" />
+          <stop offset="100%" stopColor="#d2be9f" />
+        </radialGradient>
+        <linearGradient id={highlightGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="rgba(255, 252, 245, 0.58)" />
+          <stop offset="45%" stopColor="rgba(255, 252, 245, 0.08)" />
+          <stop offset="100%" stopColor="rgba(190, 168, 136, 0.14)" />
+        </linearGradient>
+      </defs>
+
+      {/* Soft painted outer glow */}
+      {renderShape("none", "rgba(222, 200, 164, 0.24)", 30, 1)}
+      {/* Base outer umber border */}
+      {renderShape(`url(#${gradId})`, "#9c876c", 18, 1)}
+      {paint ? (
+        <>
+          <defs>
+            <clipPath id={`pinchClip-${id}`}>
+              {connected ? <path d={shapePath} /> : (<><circle cx={cx - d} cy={cy} r={radius} /><circle cx={cx + d} cy={cy} r={radius} /></>)}
+            </clipPath>
+          </defs>
+          <g clipPath={`url(#pinchClip-${id})`}>
+            <SvgImg href={paint} x={cx - (STAGE_W * 1.36) / 2} y={cy - (STAGE_H * 1.36) / 2} width={STAGE_W * 1.36} height={STAGE_H * 1.36} preserveAspectRatio="xMidYMid slice" />
+          </g>
+        </>
+      ) : null}
+      {/* Thick cream-ivory painted membrane rim (matches cell-orb.png / cell-single.jpg) */}
+      {renderShape("none", "#efe1c8", 12, 1)}
+      {/* Delicate inner warm shadow ring */}
+      {renderShape("none", "#c8b393", 3.5, 0.72)}
+      {/* Soft top-left sheen */}
+      {spanW > 20 && renderShape(`url(#${highlightGradId})`, "none", 0, 0.55)}
+    </svg>
+  );
+};
+
+// ===== constants.ts =====
+export const STAGE_W = 1920;
+export const STAGE_H = 1080;
+
+// Measured directly from painted plates in input/pf-ap-meiosis-mendel-1/media/
+export const CELL_SINGLE = {
+  cx: 960,
+  cy: 541,
+  rx: 445,
+  ry: 444,
+  poleL: { x: 540, y: 541 },
+  poleR: { x: 1380, y: 541 },
+} as const;
+
+export const CELL_DIVIDING = {
+  lobeL: { cx: 654, cy: 541, r: 245 },
+  lobeR: { cx: 1258, cy: 540, r: 245 },
+  waistX: 960,
+} as const;
+
+export const CELL_PAIR = {
+  left: { cx: 670, cy: 446, r: 230, orbD: 513, poleL: { x: 448, y: 446 }, poleR: { x: 892, y: 446 } },
+  right: { cx: 1251, cy: 446, r: 230, orbD: 513, poleL: { x: 1029, y: 446 }, poleR: { x: 1473, y: 446 } },
+  gapX: 960,
+} as const;
+
+export const CELL_FOUR = [
+  { cx: 322, cy: 540, r: 158, orbD: 372 },
+  { cx: 747, cy: 540, r: 158, orbD: 372 },
+  { cx: 1171, cy: 540, r: 158, orbD: 372 },
+  { cx: 1596, cy: 540, r: 158, orbD: 372 },
+] as const;
+
+// Chromosome rod definitions (exact measured PNG aspect ratios & pinch waist Y fraction)
+export type ChromKind = "terracotta" | "cobalt" | "ochre" | "sage";
+
+export const CHROM_META: Record<
+  ChromKind,
+  {
+    src: string;
+    aspect: number; // width / height
+    waistY: number; // fraction of height where pinch sits
+    isLong: boolean;
+    isWarm: boolean;
+    ringColor: string;
+  }
+> = {
+  terracotta: {
+    src: "chrom-terracotta-rod.png",
+    aspect: 120 / 612,
+    waistY: 0.487,
+    isLong: true,
+    isWarm: true,
+    ringColor: "#e8a586",
+  },
+  cobalt: {
+    src: "chrom-cobalt-rod.png",
+    aspect: 120 / 612,
+    waistY: 0.493,
+    isLong: true,
+    isWarm: false,
+    ringColor: "#93b5e8",
+  },
+  ochre: {
+    src: "chrom-ochre-rod.png",
+    aspect: 116 / 376,
+    waistY: 0.479,
+    isLong: false,
+    isWarm: true,
+    ringColor: "#e6c982",
+  },
+  sage: {
+    src: "chrom-sage-rod.png",
+    aspect: 114 / 376,
+    waistY: 0.479,
+    isLong: false,
+    isWarm: false,
+    ringColor: "#9fc2ad",
+  },
+};
+
+export const PALETTE = {
+  plumBg: "#4a434a",
+  plumDark: "#2d2230",
+  ivory: "#f5efe6",
+  ivorySoft: "#e6dccd",
+  goldFiber: "#dfd2a6",
+  goldEdge: "#7c6d4f",
+  goldFiberDark: "#9c701b",
+  goldFiberBright: "#cf9d2d",
+  goldFiberEdge: "#52380c",
+  creamFrame: "rgba(176, 156, 128, 0.86)",
+  creamFill: "rgba(236, 226, 208, 0.22)",
+  warmGlow: "rgba(232, 165, 134, 0.42)",
+  warmBorder: "rgba(232, 165, 134, 0.85)",
+  coolGlow: "rgba(147, 181, 232, 0.40)",
+  coolBorder: "rgba(147, 181, 232, 0.85)",
+  pearlRing: "#f4ebd7",
+  inkOnLight: "#2e2130",
+  mutedGray: "#a8a2ab",
+  fogTint: "#4a424c",
+} as const;
+
+export const FONT_STACK = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+
+// Consistent chromosome heights across cell views (1.6x enlarged per look round)
+export const CHROM_H = {
+  singleLong: 460,
+  singleShort: 270,
+  singleClasp: 58,
+
+  closeupLong: 680,
+  closeupClasp: 92,
+
+  dividingLong: 300,
+  dividingShort: 180,
+  dividingClasp: 42,
+
+  pairLong: 300,
+  pairShort: 180,
+  pairClasp: 42,
+
+  fourLong: 248,
+  fourShort: 158,
+
+  clueLong: 116,
+  clueShort: 70,
+  clueClasp: 18,
+
+  treeSingleLong: 76,
+  treeSingleShort: 46,
+  treeCopyLong: 74,
+  treeCopyShort: 45,
+  treeCopyClasp: 13,
+  treeMidLong: 96,
+  treeMidShort: 58,
+  treeMidClasp: 15,
+  treeBotLong: 104,
+  treeBotShort: 64,
+} as const;
+
+// Deterministic 4-row family-tree geometry for s10 (1 single -> 1 copied -> 2 -> 4)
+export const TREE = {
+  row1: { cx: 1080, cy: 148, d: 176 },
+  row2: { cx: 1080, cy: 384, d: 184 },
+  row3: [
+    { cx: 760, cy: 652, d: 184 },
+    { cx: 1400, cy: 652, d: 184 },
+  ],
+  row4: [
+    { cx: 600, cy: 918, d: 176 },
+    { cx: 920, cy: 918, d: 176 },
+    { cx: 1240, cy: 918, d: 176 },
+    { cx: 1560, cy: 918, d: 176 },
+  ],
+  labelX: 108,
+  step1Y: 264,
+  step2Y: 518,
+  step3Y: 787,
+} as const;
+
+// Helper for smooth deterministic cubic ease without overshoot
+export const smooth01 = (v: number): number => {
+  const t = Math.max(0, Math.min(1, v));
+  return t * t * (3 - 2 * t);
+};
+export const easeInOut01 = (v: number): number => {
+  const t = Math.max(0, Math.min(1, v));
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+};
+export const easeOut01 = (v: number): number => {
+  const t = Math.max(0, Math.min(1, v));
+  return 1 - Math.pow(1 - t, 3);
+};
+export const ramp = (t: number, start: number, dur: number): number =>
+  dur <= 0 ? (t >= start ? 1 : 0) : Math.max(0, Math.min(1, (t - start) / dur));
+export const mix = (a: number, b: number, p: number): number => a + (b - a) * p;
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  Img,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  ChromosomeRod,
+  ChromosomeX,
+  FogShutter,
+  GroupOutline,
+  LeaderLine,
+  LivingOrb,
+  PinchingCell,
+  PlateBackground,
+  PlateLabel,
+  PullingFibers,
+  QuietMarginWash,
+  type FiberSpec,
+  type GeneBand,
+} from "./CellGraphics";
+import {
+  CELL_DIVIDING,
+  CELL_FOUR,
+  CELL_PAIR,
+  CELL_SINGLE,
+  CHROM_H,
+  PALETTE,
+  STAGE_H,
+  STAGE_W,
+  TREE,
+  easeInOut01,
+  easeOut01,
+  mix,
+  ramp,
+  smooth01,
+} from "./constants";
+
+// Subtle CSS lighting grades per Staging Rule 7
+const GRADE = {
+  warm: "brightness(1.0) saturate(1.02)",
+  copying: "brightness(1.04) saturate(1.04) sepia(0.05)",
+  tension: "brightness(0.95) saturate(0.94) hue-rotate(-4deg)",
+  fogged: "brightness(0.86) saturate(0.84)",
+  reveal: "brightness(1.03) saturate(1.03)",
+  work: "brightness(0.96) saturate(0.94) hue-rotate(-4deg)",
+  flashback: "sepia(0.28) brightness(0.95) saturate(0.92)",
+  egg: "brightness(1.0) saturate(1.01) sepia(0.04)",
+  tree: "brightness(1.02) saturate(1.03) sepia(0.07)",
+} as const;
+
+/** Safe root stage wrapper (dark plum watercolor base) with id="stemhop-stage" for DOM audits. */
+const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <SceneFrame background={PALETTE.plumBg}>{children}</SceneFrame>
+);
+
+// Helper: pulse peak 0 -> 1 -> 0 over [start, start + dur]
+const pulse = (t: number, start: number, dur: number): number => {
+  if (t < start || t > start + dur) return 0;
+  return Math.sin(((t - start) / dur) * Math.PI);
+};
+
+// Soft step-back filter keeping terracotta clearly terracotta (never brown!)
+const STEP_BACK_FILTER = "saturate(0.76) brightness(1.08)";
+
+// Shared positions for cell-single (sized cleanly for 460 px long & 270 px short)
+const S1_POS = {
+  terra: { x: 836, y: 396 },
+  cobalt: { x: 1084, y: 396 },
+  ochre: { x: 836, y: 774 },
+  sage: { x: 1084, y: 774 },
+} as const;
+
+// Paired horizontal positions (warm set LEFT: terra+ochre, cool set RIGHT: cobalt+sage)
+const S2_PAIR_POS = {
+  terra: { x: 862, y: 396 },
+  cobalt: { x: 1058, y: 396 },
+  ochre: { x: 862, y: 774 },
+  sage: { x: 1058, y: 774 },
+} as const;
+
+// Meiosis I equator positions (mixed: LEFT = terra+sage, RIGHT = cobalt+ochre)
+const S4_EQ = {
+  terra: { x: 862, y: 396 },
+  cobalt: { x: 1058, y: 396 },
+  sage: { x: 862, y: 774 },
+  ochre: { x: 1058, y: 774 },
+} as const;
+
+// Gentle tension tug right before silent hero beat s04b
+const S4_TUG_DX = 22;
+
+// Final pulled positions at end of silent 2 s beat s04b — all the way to the two sides
+// fanning naturally into side-by-side layout inside the left and right cell halves
+const S4B_END = {
+  terra: { x: 676, y: 524 },
+  cobalt: { x: 1244, y: 524 },
+  sage: { x: 842, y: 576 },
+  ochre: { x: 1078, y: 576 },
+} as const;
+
+// Hourglass lobe positions during cell-dividing.jpg (300/180 px inside lobes)
+const S4C_DIV = {
+  terra: { x: CELL_DIVIDING.lobeL.cx - 56, y: 536 },
+  sage: { x: CELL_DIVIDING.lobeL.cx + 62, y: 558 },
+  cobalt: { x: CELL_DIVIDING.lobeR.cx + 56, y: 536 },
+  ochre: { x: CELL_DIVIDING.lobeR.cx - 62, y: 558 },
+} as const;
+
+// Daughter pair positions inside cell-pair.jpg (300/180 px side-by-side)
+const S7_PAIR = {
+  terra: { x: CELL_PAIR.left.cx - 58, y: CELL_PAIR.left.cy - 2 },
+  sage: { x: CELL_PAIR.left.cx + 62, y: CELL_PAIR.left.cy + 18 },
+  cobalt: { x: CELL_PAIR.right.cx + 58, y: CELL_PAIR.right.cy - 2 },
+  ochre: { x: CELL_PAIR.right.cx - 62, y: CELL_PAIR.right.cy + 18 },
+} as const;
+
+// Meiosis II midline positions inside slightly enlarged cell-pair (300 + 180 stacked cleanly)
+const S8_EQ = {
+  terra: { x: CELL_PAIR.left.cx, y: CELL_PAIR.left.cy - 92 },
+  sage: { x: CELL_PAIR.left.cx, y: CELL_PAIR.left.cy + 148 },
+  cobalt: { x: CELL_PAIR.right.cx, y: CELL_PAIR.right.cy - 92 },
+  ochre: { x: CELL_PAIR.right.cx, y: CELL_PAIR.right.cy + 148 },
+} as const;
+
+// Poles matching enlarged cell-pair rim (scale 1.16 around (960, 446))
+const S8_PAIR_SCALE = 1.16;
+const scaleFromPair = (x: number, y: number, s = S8_PAIR_SCALE) => ({
+  x: 960 + (x - 960) * s,
+  y: CELL_PAIR.left.cy + (y - CELL_PAIR.left.cy) * s,
+});
+const S8_CELL_L_CX = scaleFromPair(CELL_PAIR.left.cx, CELL_PAIR.left.cy).x;
+const S8_CELL_R_CX = scaleFromPair(CELL_PAIR.right.cx, CELL_PAIR.right.cy).x;
+const S8_POLES = {
+  lL: scaleFromPair(CELL_PAIR.left.poleL.x + 12, CELL_PAIR.left.cy),
+  lR: scaleFromPair(CELL_PAIR.left.poleR.x - 12, CELL_PAIR.left.cy),
+  rL: scaleFromPair(CELL_PAIR.right.poleL.x + 12, CELL_PAIR.right.cy),
+  rR: scaleFromPair(CELL_PAIR.right.poleR.x - 12, CELL_PAIR.right.cy),
+} as const;
+
+// Four completed cells final positions (248/158 px inside 372 px cell orbs)
+const S8_FOUR = [
+  { xL: CELL_FOUR[0].cx - 38, yL: CELL_FOUR[0].cy, xS: CELL_FOUR[0].cx + 44, yS: CELL_FOUR[0].cy + 8, longK: "terracotta" as const, shortK: "sage" as const },
+  { xL: CELL_FOUR[1].cx + 38, yL: CELL_FOUR[1].cy, xS: CELL_FOUR[1].cx - 44, yS: CELL_FOUR[1].cy + 8, longK: "terracotta" as const, shortK: "sage" as const },
+  { xL: CELL_FOUR[2].cx - 38, yL: CELL_FOUR[2].cy, xS: CELL_FOUR[2].cx + 44, yS: CELL_FOUR[2].cy + 8, longK: "cobalt" as const, shortK: "ochre" as const },
+  { xL: CELL_FOUR[3].cx + 38, yL: CELL_FOUR[3].cy, xS: CELL_FOUR[3].cx - 44, yS: CELL_FOUR[3].cy + 8, longK: "cobalt" as const, shortK: "ochre" as const },
+] as const;
+
+// Vertical layout for s05 / s06_hold (300 px clue cell above scaled-down cell-pair + 56 px choices)
+const S5_PAIR_SCALE = 0.78;
+const S5_PAIR_TY = 132;
+const CHOICE_Y = [830, 902, 974] as const;
+
+// ---------------------------------------------------------------------------
+// s01 — Opening & question (no labels)
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { sec, at, fps, mediaSrc } = useScene();
+  const tLong = at("long") / fps;
+  const tShort = at("short") / fps;
+  const tTwoSets = at("two full sets") / fps;
+  const tEachParent = at("each parent") / fps;
+  const tHow = at("How does") / fps;
+  const tOneSet = at("one set") / fps;
+
+  const arrive = easeOut01(ramp(sec, 0, 1.4));
+  const spread = easeInOut01(ramp(sec, tHow, 1.4));
+
+  const dIn = (1 - arrive) * 28;
+  const dOut = spread * 14;
+
+  const hTerra = Math.max(pulse(sec, tLong - 0.1, 0.72), pulse(sec, tOneSet - 0.15, 1.0) * 0.65);
+  const hCobalt = pulse(sec, tLong + 0.28, 0.72);
+  const hOchre = pulse(sec, tShort - 0.08, 0.72);
+  const hSage = pulse(sec, tShort + 0.28, 0.72);
+
+  const warmSet = smooth01(ramp(sec, tTwoSets, 0.5)) * (1 - smooth01(ramp(sec, tHow, 0.55)));
+  const coolSet = smooth01(ramp(sec, tEachParent - 0.25, 0.5)) * (1 - smooth01(ramp(sec, tHow, 0.55)));
+
+  const scTerra = 1 + hTerra * 0.05 + warmSet * 0.02;
+  const scCobalt = 1 + hCobalt * 0.05 + coolSet * 0.02;
+  const scOchre = 1 + hOchre * 0.05 + warmSet * 0.02;
+  const scSage = 1 + hSage * 0.05 + coolSet * 0.02;
+
+  const warmDy = -warmSet * 10;
+  const coolDy = -coolSet * 10;
+
+  return (
+    <Stage>
+      <PlateBackground src={mediaSrc("cell-single.jpg")} filter={GRADE.warm} />
+
+      <GroupOutline
+        x={S1_POS.terra.x - dOut}
+        y={548 + warmDy}
+        w={136}
+        h={748}
+        rx={68}
+        stroke="rgba(186, 102, 74, 0.72)"
+        fill="rgba(222, 146, 114, 0.16)"
+        strokeWidth={3.5}
+        opacity={0 /* Director: no box round a column; a set is told by the two warm or the two cool ones lifting together */}
+      />
+      <GroupOutline
+        x={S1_POS.cobalt.x + dOut}
+        y={548 + coolDy}
+        w={136}
+        h={748}
+        rx={68}
+        stroke="rgba(76, 114, 178, 0.72)"
+        fill="rgba(128, 162, 218, 0.16)"
+        strokeWidth={3.5}
+        opacity={0 /* Director: no box round a column; a set is told by the two warm or the two cool ones lifting together */}
+      />
+
+      <ChromosomeRod
+        mediaSrc={mediaSrc}
+        kind="terracotta"
+        x={S1_POS.terra.x - dIn - dOut}
+        y={S1_POS.terra.y + warmDy}
+        height={CHROM_H.singleLong}
+        scale={scTerra}
+        highlight={hTerra}
+        highlightColor={PALETTE.pearlRing}
+      />
+      <ChromosomeRod
+        mediaSrc={mediaSrc}
+        kind="cobalt"
+        x={S1_POS.cobalt.x + dIn + dOut}
+        y={S1_POS.cobalt.y + coolDy}
+        height={CHROM_H.singleLong}
+        scale={scCobalt}
+        highlight={hCobalt}
+        highlightColor={PALETTE.pearlRing}
+      />
+      <ChromosomeRod
+        mediaSrc={mediaSrc}
+        kind="sage"
+        x={S1_POS.ochre.x - dIn - dOut}
+        y={S1_POS.ochre.y + coolDy}
+        height={CHROM_H.singleShort}
+        scale={scSage}
+        highlight={hSage}
+        highlightColor={PALETTE.pearlRing}
+      />
+      <ChromosomeRod
+        mediaSrc={mediaSrc}
+        kind="ochre"
+        x={S1_POS.sage.x + dIn + dOut}
+        y={S1_POS.sage.y + warmDy}
+        height={CHROM_H.singleShort}
+        scale={scOchre}
+        highlight={hOchre}
+        highlightColor={PALETTE.pearlRing}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — Shared STEMhop title card (2.4 s)
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Matched pairs (neutral cream frames!), warm/cool set lift
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { sec, at, fps, mediaSrc } = useScene();
+  const tLong = at("two long") / fps;
+  const tMatched = at("matched pair") / fps;
+  const tShort = at("two short") / fps;
+  const tGenes = at("same genes") / fps;
+  const tDiffer = at("versions can differ") / fps;
+  const tHomolog = at("homologous") / fps;
+  const tTwoSets = at("two sets") / fps;
+  const tDiploid = at("diploid") / fps;
+
+  const settle = easeOut01(ramp(sec, 0, 1.3));
+  const pairLong = easeInOut01(ramp(sec, tLong - 0.15, 1.3));
+  const pairShort = easeInOut01(ramp(sec, tShort - 0.15, 1.2));
+
+  // Gene bands strictly on LONG pair only
+  const geneSpread = easeInOut01(ramp(sec, tGenes - 0.45, 1.0));
+  const differP = easeInOut01(ramp(sec, tDiffer - 0.35, 0.9));
+  const homDone = easeInOut01(ramp(sec, tHomolog - 0.25, 0.9));
+  const bandFadeOut = 1 - smooth01(ramp(sec, tTwoSets - 0.45, 0.55));
+  const bandY = [0.22, 0.38, 0.72];
+
+  const terraBands: GeneBand[] = bandY.map((yf, idx) => ({
+    yFrac: yf,
+    color: idx === 1 ? (differP > 0.35 ? "#f8f4ec" : "#f6f0e6") : "#f6f0e6",
+    opacity: smooth01(ramp(sec, tGenes - 0.3 + idx * 0.32, 0.32)) * bandFadeOut,
+  }));
+  const cobaltBands: GeneBand[] = bandY.map((yf, idx) => ({
+    yFrac: yf,
+    color: idx === 1 ? (differP > 0.35 ? "#26202a" : "#f6f0e6") : "#f6f0e6",
+    opacity: smooth01(ramp(sec, tGenes + 0.1 + idx * 0.32, 0.32)) * bandFadeOut,
+  }));
+
+  // Neutral cream frames around matched pairs (NEVER coral or blue!)
+  const longBoxOp =
+    smooth01(ramp(sec, tMatched - 0.2, 0.45)) *
+    (1 - smooth01(ramp(sec, tTwoSets - 0.25, 0.45)));
+  const shortBoxOp =
+    smooth01(ramp(sec, tShort + 0.45, 0.45)) *
+    (1 - smooth01(ramp(sec, tTwoSets - 0.25, 0.45)));
+
+  // Diploid lift: WARM two (terracotta, ochre) rise together FIRST, then COOL two (cobalt, sage)
+  const warmLiftP = pulse(sec, tTwoSets - 0.12, 1.15);
+  const coolLiftP = pulse(sec, tDiploid - 0.35, 1.15);
+  const warmDy = -warmLiftP * 40;
+  const coolDy = -coolLiftP * 40;
+
+  const geneDx = geneSpread * 20 - homDone * 10;
+  const longX_L = mix(S1_POS.terra.x - 14 * (1 - settle), S2_PAIR_POS.terra.x, pairLong) - geneDx;
+  const longX_R = mix(S1_POS.cobalt.x + 14 * (1 - settle), S2_PAIR_POS.cobalt.x, pairLong) + geneDx;
+  const shortX_L = mix(S1_POS.ochre.x - 14 * (1 - settle), S2_PAIR_POS.ochre.x, pairShort);
+  const shortX_R = mix(S1_POS.sage.x + 14 * (1 - settle), S2_PAIR_POS.sage.x, pairShort);
+
+  const modelOp = smooth01(ramp(sec, 0.4, 0.35));
+  const homologOp =
+    smooth01(ramp(sec, tHomolog - 0.15, 0.32)) *
+    (1 - smooth01(ramp(sec, tTwoSets - 0.25, 0.45)));
+  const diploidOp = smooth01(ramp(sec, tDiploid - 0.15, 0.32));
+
+  const longTop = S2_PAIR_POS.terra.y - CHROM_H.singleLong * 0.487;
+  const longH = CHROM_H.singleLong;
+
+  return (
+    <Stage>
+      <PlateBackground src={mediaSrc("cell-single.jpg")} filter={GRADE.warm} />
+
+      {/* Neutral cream matched-pair frames (never coral or blue) */}
+      <GroupOutline
+        x={CELL_SINGLE.cx}
+        y={S2_PAIR_POS.terra.y + 4}
+        w={334 + geneDx * 2 + homDone * 18}
+        h={490 + homDone * 10}
+        rx={58}
+        stroke={PALETTE.creamFrame}
+        strokeWidth={4 + homDone * 1.5}
+        opacity={longBoxOp}
+        fill={PALETTE.creamFill}
+      />
+      <GroupOutline
+        x={CELL_SINGLE.cx}
+        y={S2_PAIR_POS.ochre.y + 4}
+        w={328 + homDone * 14}
+        h={296 + homDone * 8}
+        rx={52}
+        stroke={PALETTE.creamFrame}
+        strokeWidth={4 + homDone * 1.5}
+        opacity={shortBoxOp}
+        fill={PALETTE.creamFill}
+      />
+
+      {/* Matching dashed locus connectors across long pair */}
+      {geneSpread > 0.05 && bandFadeOut > 0.02 && (
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, zIndex: 5, pointerEvents: "none", opacity: bandFadeOut }}
+        >
+          {bandY.map((yf, idx) => {
+            const p = smooth01(ramp(sec, tGenes - 0.1 + idx * 0.34, 0.35));
+            if (p <= 0.01) return null;
+            const ly = longTop + longH * yf;
+            const isDiff = idx === 1 && differP > 0.2;
+            const x1 = longX_L + 42;
+            const x2 = mix(x1, longX_R - 42, p);
+            return (
+              <g key={idx}>
+                {isDiff && (
+                  <rect
+                    x={longX_L - 56}
+                    y={ly - 24}
+                    width={longX_R - longX_L + 112}
+                    height={48}
+                    rx={24}
+                    fill="rgba(245, 239, 230, 0.18)"
+                    stroke="#6e5c72"
+                    strokeWidth={3.5}
+                    opacity={differP}
+                  />
+                )}
+                <line
+                  x1={x1}
+                  y1={ly}
+                  x2={x2}
+                  y2={ly}
+                  stroke="#5a4859"
+                  strokeWidth={isDiff ? 4.2 : 3.2}
+                  strokeDasharray={isDiff ? "none" : "8 7"}
+                  strokeLinecap="round"
+                />
+              </g>
+            );
+          })}
+        </svg>
+      )}
+
+      {/* Diploid lift halos: warm set (LEFT: terracotta + ochre), cool set (RIGHT: cobalt + sage) */}
+      <GroupOutline
+        x={S2_PAIR_POS.terra.x - geneDx}
+        y={548 + warmDy}
+        w={136}
+        h={748}
+        rx={68}
+        stroke="rgba(186, 102, 74, 0.78)"
+        fill="rgba(222, 146, 114, 0.18)"
+        strokeWidth={4}
+        opacity={0 /* Director: no box round a column; a set is told by the two warm or the two cool ones lifting together */}
+      />
+      <GroupOutline
+        x={S2_PAIR_POS.cobalt.x + geneDx}
+        y={548 + coolDy}
+        w={136}
+        h={748}
+        rx={68}
+        stroke="rgba(76, 114, 178, 0.78)"
+        fill="rgba(128, 162, 218, 0.18)"
+        strokeWidth={4}
+        opacity={0 /* Director: no box round a column; a set is told by the two warm or the two cool ones lifting together */}
+      />
+
+      <ChromosomeRod
+        mediaSrc={mediaSrc}
+        kind="terracotta"
+        x={longX_L}
+        y={S2_PAIR_POS.terra.y + warmDy}
+        height={CHROM_H.singleLong}
+        bands={terraBands}
+        highlight={warmLiftP * 0.72}
+      />
+      <ChromosomeRod
+        mediaSrc={mediaSrc}
+        kind="cobalt"
+        x={longX_R}
+        y={S2_PAIR_POS.cobalt.y + coolDy}
+        height={CHROM_H.singleLong}
+        bands={cobaltBands}
+        highlight={coolLiftP * 0.72}
+      />
+      <ChromosomeRod
+        mediaSrc={mediaSrc}
+        kind="sage"
+        x={shortX_L}
+        y={S2_PAIR_POS.ochre.y + coolDy}
+        height={CHROM_H.singleShort}
+        highlight={coolLiftP * 0.72}
+      />
+      <ChromosomeRod
+        mediaSrc={mediaSrc}
+        kind="ochre"
+        x={shortX_R}
+        y={S2_PAIR_POS.sage.y + warmDy}
+        height={CHROM_H.singleShort}
+        highlight={warmLiftP * 0.72}
+      />
+
+      {/* Leader line pointing clearly to the neutral cream homologous-pair frame */}
+      {homologOp > 0.01 && (
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, zIndex: 18, pointerEvents: "none", opacity: homologOp * 0.92 }}
+        >
+          <line x1={1442} y1={396} x2={1376} y2={396} stroke={PALETTE.ivorySoft} strokeWidth={3} strokeLinecap="round" />
+          <line x1={1376} y1={396} x2={1142 + geneDx} y2={396} stroke="#5a4859" strokeWidth={3} strokeLinecap="round" />
+          <circle cx={1142 + geneDx} cy={396} r={6.5} fill="#5a4859" />
+        </svg>
+      )}
+
+      <PlateLabel
+        text="Made-up 2-pair model"
+        x={108}
+        y={132}
+        fontSize={42}
+        opacity={modelOp}
+        fixedNumberReason="name of simplified teaching model"
+      />
+      <PlateLabel
+        text="Homologous pair"
+        x={1460}
+        y={396}
+        fontSize={46}
+        opacity={homologOp}
+      />
+      <PlateLabel
+        text="Diploid: two sets"
+        x={1808}
+        y={360}
+        align="right"
+        fontSize={44}
+        opacity={diploidOp}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — DNA copies once, 1 s camera zoom into terracotta X (NO picture overlay!)
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { sec, at, fps, mediaSrc } = useScene();
+  const tCopies = at("copies its DNA") / fps;
+  const tWaist = at("pinched waist") / fps;
+  const tChromatid = at("is a chromatid") / fps;
+  const tSister = at("sister chromatids") / fps;
+  const tStillOne = at("still count") / fps;
+  const tHasFour = at("still has four") / fps;
+
+  const oldLabelFade = 1 - smooth01(ramp(sec, 0, 0.35));
+
+  // Slide finished identical twin out from behind first rod (20 frames each, rounded ends at every frame)
+  const copyDur = 20 / fps;
+  const repTerra = easeInOut01(ramp(sec, tCopies - 0.55, copyDur));
+  const repCobalt = easeInOut01(ramp(sec, tCopies + 0.65, copyDur));
+  const repOchre = easeInOut01(ramp(sec, tCopies + 1.75, copyDur));
+  const repSage = easeInOut01(ramp(sec, tCopies + 2.75, copyDur));
+
+  // 1.0-second smooth camera move into the terracotta X chromosome (and 1.0 s back!)
+  const zoomIn = easeInOut01(ramp(sec, tWaist - 0.65, 1.0));
+  const zoomOut = easeInOut01(ramp(sec, tHasFour - 0.95, 1.0));
+  const camMix = zoomIn * (1 - zoomOut);
+
+  // Keep ochre under terracotta and sage under cobalt through s03 (short pair turns visibly in s04!)
+  const cX_terra = S2_PAIR_POS.terra.x;
+  const cX_cobalt = S2_PAIR_POS.cobalt.x;
+  const cX_ochre = S2_PAIR_POS.ochre.x;
+  const cX_sage = S2_PAIR_POS.sage.x;
+
+  // Camera zooms cleanly onto terracotta waist so it fills the frame centered at (960, 505)
+  const targetScale = 1.72;
+  const camScale = mix(1.0, targetScale, camMix);
+  const tx = mix(0, 960 - cX_terra * targetScale, camMix);
+  const ty = mix(0, 505 - S2_PAIR_POS.terra.y * targetScale, camMix);
+
+  // Fade sibling chromosomes cleanly away during close-up (no faint ghosts beside hero!)
+  const otherFade = Math.max(0, 1 - smooth01(ramp(camMix, 0.15, 0.55)));
+
+  // Highlight each chromatid in turn during "Chromatid" (other half steps back a shade, stays terracotta!)
+  const leftFocus =
+    smooth01(ramp(sec, tChromatid - 0.15, 0.35)) *
+    (1 - smooth01(ramp(sec, tChromatid + 0.65, 0.28)));
+  const rightFocus =
+    smooth01(ramp(sec, tChromatid + 0.55, 0.35)) *
+    (1 - smooth01(ramp(sec, tSister - 0.15, 0.3)));
+  const waistPulse = pulse(sec, tWaist + 0.15, 0.75) + pulse(sec, tStillOne + 0.15, 0.85);
+  const unitRing =
+    smooth01(ramp(sec, tStillOne - 0.15, 0.45)) *
+    (1 - smooth01(ramp(sec, tHasFour - 0.55, 0.45)));
+
+  // Soft step-back WITHOUT turning brown
+  const leftFilter = rightFocus > 0.2 ? STEP_BACK_FILTER : undefined;
+  const rightFilter = leftFocus > 0.2 ? STEP_BACK_FILTER : undefined;
+  const leftOpacity = rightFocus > 0.05 ? mix(1.0, 0.76, rightFocus) : 1.0;
+  const rightOpacity = leftFocus > 0.05 ? mix(1.0, 0.76, leftFocus) : 1.0;
+
+  // Widen splay gently during zoom-in so both chromatids read clearly
+  const terraSplay = mix(10, 15, camMix);
+
+  const chromatidOp =
+    smooth01(ramp(sec, tChromatid - 0.2, 0.28)) *
+    (1 - smooth01(ramp(sec, tSister - 0.32, 0.25)));
+  const sisterOp =
+    smooth01(ramp(sec, tSister - 0.08, 0.28)) *
+    (1 - smooth01(ramp(sec, tHasFour - 0.85, 0.35)));
+
+  const chromLeaderX = rightFocus > 0.5 ? 1122 : 798;
+  const chromLabelX = rightFocus > 0.5 ? 1232 : 688;
+  const chromAlign = rightFocus > 0.5 ? "left" : "right";
+  const chromLineX1 = rightFocus > 0.5 ? 1216 : 704;
+
+  return (
+    <Stage>
+      {/* Single continuous painted world transformed by camera (no second plate overlay!) */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "0 0",
+          transform: `translate(${tx}px, ${ty}px) scale(${camScale})`,
+          pointerEvents: "none",
+        }}
+      >
+        <PlateBackground src={mediaSrc("cell-single.jpg")} filter={GRADE.copying} />
+
+        {/* Subtle waist pulse ring in world space during "pinched waist" / "still count as one" */}
+        {waistPulse > 0.01 && (
+          <div
+            style={{
+              position: "absolute",
+              left: cX_terra - (58 + waistPulse * 34),
+              top: S2_PAIR_POS.terra.y - (58 + waistPulse * 34),
+              width: (58 + waistPulse * 34) * 2,
+              height: (58 + waistPulse * 34) * 2,
+              borderRadius: "50%",
+              border: `3px solid ${PALETTE.inkOnLight}`,
+              opacity: waistPulse * 0.38,
+              zIndex: 5,
+            }}
+          />
+        )}
+
+        {/* Hero terracotta chromosome (always full opacity, zoomed cleanly by camera!) */}
+        <ChromosomeX
+          mediaSrc={mediaSrc}
+          kind="terracotta"
+          x={cX_terra}
+          y={S2_PAIR_POS.terra.y}
+          height={CHROM_H.singleLong}
+          twinReveal={repTerra}
+          splayDeg={terraSplay}
+          claspSize={CHROM_H.singleClasp}
+          claspScale={1 + pulse(sec, tCopies + 0.55, 0.45) * 0.18 + waistPulse * 0.14}
+          leftOpacity={leftOpacity}
+          rightOpacity={rightOpacity}
+          leftFilter={leftFilter}
+          rightFilter={rightFilter}
+          leftHighlight={leftFocus * 0.75}
+          rightHighlight={rightFocus * 0.75}
+          highlightColor={PALETTE.inkOnLight}
+          unitRing={Math.max(unitRing, pulse(sec, tHasFour - 0.05, 0.85) * 0.65)}
+          unitRingColor={PALETTE.inkOnLight}
+          zIndex={8}
+        />
+
+        {/* Sibling chromosomes fade quietly back only during close-up */}
+        <ChromosomeX
+          mediaSrc={mediaSrc}
+          kind="cobalt"
+          x={cX_cobalt}
+          y={S2_PAIR_POS.cobalt.y}
+          height={CHROM_H.singleLong}
+          twinReveal={repCobalt}
+          splayDeg={10}
+          claspSize={CHROM_H.singleClasp}
+          claspScale={1 + pulse(sec, tCopies + 1.7, 0.45) * 0.18}
+          opacity={otherFade}
+        />
+        <ChromosomeX
+          mediaSrc={mediaSrc}
+          kind="sage"
+          x={cX_ochre}
+          y={S2_PAIR_POS.ochre.y}
+          height={CHROM_H.singleShort}
+          twinReveal={repOchre}
+          splayDeg={10}
+          claspSize={CHROM_H.singleClasp * 0.88}
+          claspScale={1 + pulse(sec, tCopies + 2.68, 0.45) * 0.18}
+          opacity={otherFade}
+        />
+        <ChromosomeX
+          mediaSrc={mediaSrc}
+          kind="ochre"
+          x={cX_sage}
+          y={S2_PAIR_POS.sage.y}
+          height={CHROM_H.singleShort}
+          twinReveal={repSage}
+          splayDeg={10}
+          claspSize={CHROM_H.singleClasp * 0.88}
+          claspScale={1 + pulse(sec, tCopies + 3.68, 0.45) * 0.18}
+          opacity={otherFade}
+        />
+      </div>
+
+      {/* Double bracket under both arms for "Sister chromatids" (outside camera) */}
+      {sisterOp > 0.02 && (
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, zIndex: 14, opacity: sisterOp * 0.88, pointerEvents: "none" }}
+        >
+          <path
+            d="M 760 882 L 760 904 L 1160 904 L 1160 882"
+            fill="none"
+            stroke={PALETTE.inkOnLight}
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      )}
+
+      <LeaderLine
+        x1={chromLineX1}
+        y1={420}
+        x2={chromLeaderX}
+        y2={420}
+        opacity={chromatidOp * 0.88}
+        color={PALETTE.inkOnLight}
+      />
+
+      <PlateLabel
+        text="Made-up 2-pair model"
+        x={108}
+        y={132}
+        fontSize={42}
+        opacity={oldLabelFade}
+        fixedNumberReason="name of simplified teaching model"
+      />
+      <PlateLabel
+        text="Diploid: two sets"
+        x={1808}
+        y={360}
+        align="right"
+        fontSize={44}
+        opacity={oldLabelFade}
+      />
+      <PlateLabel
+        text="Chromatid"
+        x={chromLabelX}
+        y={420}
+        align={chromAlign}
+        fontSize={46}
+        opacity={chromatidOp}
+        onLight
+      />
+      <PlateLabel
+        text="Sister chromatids"
+        x={960}
+        y={962}
+        align="center"
+        fontSize={46}
+        opacity={sisterOp}
+        onLight
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — Meiosis I PEAK: dark-gold 3-thread 5 px fibers, NO gray ovals, tighten!
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { sec, at, fps, mediaSrc } = useScene();
+  const tFirst = at("first division") / fps;
+  const tFibers = at("Protein fibers") / fps;
+  const tOneEnd = at("one end takes hold") / fps;
+  const tOtherEnd = at("other end takes") / fps;
+  const tLineUp = at("The pairs line up") / fps;
+  const tPull = at("pull the two partners") / fps;
+
+  // Smooth lighting shift from s03 GRADE.copying -> GRADE.tension over 0..2.2s
+  const moodP = easeInOut01(ramp(sec, 0, 2.2));
+  const bgFilter = `brightness(${mix(1.04, 0.95, moodP).toFixed(3)}) saturate(${mix(1.04, 0.94, moodP).toFixed(3)}) sepia(${mix(0.05, 0, moodP).toFixed(3)}) hue-rotate(${mix(0, -4, moodP).toFixed(2)}deg)`;
+
+  // Poles appear as division begins
+  const poleOp = smooth01(ramp(sec, 0.35, 0.85));
+
+  // Homologous pairs smoothly settle into division-ready spacing (zero jump from s03)
+  const s4Prep = easeInOut01(ramp(sec, 0.25, 2.35));
+  const prepLongDx = s4Prep * 8;
+  const prepShortDx = s4Prep * 16;
+
+  // Curved interpolar spindle scaffold arcs reach in steadily from BOTH poles across 0.55..6.85s
+  // (staggered so new structure visibly grows across the cell during "Protein fibers reach in")
+  const arcReach = (delay: number, dur = 1.65) => easeOut01(ramp(sec, delay, dur));
+  const arcProgs = [
+    arcReach(0.65, 2.2),
+    arcReach(1.85, 2.0),
+    arcReach(2.85, 1.85),
+    arcReach(3.85, 1.85),
+    arcReach(4.80, 1.80),
+    arcReach(5.50, 1.75),
+  ];
+
+  // Clear monotonic tug when each pole takes hold of its long partner ("one end" / "other end")
+  const grabL = easeInOut01(ramp(sec, tOneEnd - 0.35, 1.05));
+  const grabR = easeInOut01(ramp(sec, tOtherEnd - 0.35, 1.05));
+  const eqP = easeInOut01(ramp(sec, tLineUp - 0.35, 1.1));
+  // Short pair visibly turns 180 deg round its middle (24 frames) BEFORE fibers catch it!
+  const turnDur = 24 / fps;
+  const turnP = 1; // Director, 02:05: sage stands under terracotta and ochre under cobalt from the first frame, so nothing has to change sides
+  const turnAngle = turnP * Math.PI;
+  const shortRx = (S2_PAIR_POS.sage.x - S2_PAIR_POS.ochre.x) / 2 + prepShortDx * (1 - eqP);
+  const shortRy = 42;
+
+  // Fibers visibly tighten (straighter + slightly brighter) on "pull the two partners"
+  const tighten = easeInOut01(ramp(sec, tPull - 0.25, 1.55));
+  const tugP = easeInOut01(ramp(sec, tPull + 0.1, 1.7));
+
+  const terraPos = {
+    x: mix(mix(S2_PAIR_POS.terra.x - prepLongDx, S4_EQ.terra.x - 54, grabL), S4_EQ.terra.x, eqP) - tugP * S4_TUG_DX,
+    y: S4_EQ.terra.y,
+  };
+  const cobaltPos = {
+    x: mix(mix(S2_PAIR_POS.cobalt.x + prepLongDx, S4_EQ.cobalt.x + 54, grabR), S4_EQ.cobalt.x, eqP) + tugP * S4_TUG_DX,
+    y: S4_EQ.cobalt.y,
+  };
+  // Until the turn on "The pairs line up", ochre stands under terracotta (left) and sage under cobalt (right).
+  const ochreTurnX = CELL_SINGLE.cx - Math.cos(turnAngle) * shortRx;
+  const ochreTurnY = S2_PAIR_POS.ochre.y - Math.sin(turnAngle) * shortRy;
+  const sageTurnX = CELL_SINGLE.cx + Math.cos(turnAngle) * shortRx;
+  const sageTurnY = S2_PAIR_POS.sage.y + Math.sin(turnAngle) * shortRy;
+
+  const sagePos = {
+    x: sageTurnX - tugP * S4_TUG_DX,
+    y: sageTurnY,
+  };
+  const ochrePos = {
+    x: ochreTurnX + tugP * S4_TUG_DX,
+    y: ochreTurnY,
+  };
+
+  // Long pair fibers extend and latch during "one end" / "other end".
+  const extendLongL = easeOut01(ramp(sec, tFibers - 0.2, 2.2)) * 0.65 + easeOut01(ramp(sec, tOneEnd - 0.35, 1.1)) * 0.35;
+  const extendLongR = easeOut01(ramp(sec, tFibers + 0.05, 2.2)) * 0.65 + easeOut01(ramp(sec, tOtherEnd - 0.4, 1.1)) * 0.35;
+  // Short pair fibers stay retracted until the half-turn completes, then extend & latch cleanly onto sage (L) and ochre (R).
+  const tTurnEnd = tLineUp + turnDur;
+  const extendShortL = easeOut01(ramp(sec, tTurnEnd + 0.02, 0.85));
+  const extendShortR = easeOut01(ramp(sec, tTurnEnd + 0.08, 0.85));
+
+  const latchLongL = ramp(sec, tOneEnd + 0.5, 0.7);
+  const latchLongR = ramp(sec, tOtherEnd + 0.45, 0.7);
+  const glowLongL = smooth01(ramp(sec, tOneEnd + 0.2, 0.6));
+  const glowLongR = smooth01(ramp(sec, tOtherEnd + 0.15, 0.6));
+  const latchShortL = ramp(sec, tTurnEnd + 0.82, 0.65);
+  const latchShortR = ramp(sec, tTurnEnd + 0.88, 0.65);
+  const glowShortL = smooth01(ramp(sec, tTurnEnd + 0.75, 0.45));
+  const glowShortR = smooth01(ramp(sec, tTurnEnd + 0.80, 0.45));
+
+  const bow = 22 * (1 - eqP * 0.45);
+  const fibers: FiberSpec[] = [
+    { pole: CELL_SINGLE.poleL, target: terraPos, progress: extendLongL, bow: -bow, tighten, latchRipple: latchLongL, waistGlow: glowLongL, bundle: true, strokeWidth: 5 },
+    { pole: CELL_SINGLE.poleL, target: sagePos, progress: extendShortL, bow, tighten, latchRipple: latchShortL, waistGlow: glowShortL, bundle: true, strokeWidth: 5 },
+    { pole: CELL_SINGLE.poleR, target: cobaltPos, progress: extendLongR, bow, tighten, latchRipple: latchLongR, waistGlow: glowLongR, bundle: true, strokeWidth: 5 },
+    { pole: CELL_SINGLE.poleR, target: ochrePos, progress: extendShortR, bow: -bow, tighten, latchRipple: latchShortR, waistGlow: glowShortR, bundle: true, strokeWidth: 5 },
+  ];
+
+  // Curved interpolar spindle scaffold geometry (symmetric upper/lower arcs from each pole to equator)
+  const spindleArcs = [
+    { dy: -330, idx: 0 },
+    { dy: -225, idx: 1 },
+    { dy: -120, idx: 2 },
+    { dy: 120, idx: 3 },
+    { dy: 225, idx: 4 },
+    { dy: 330, idx: 5 },
+  ];
+  const halfLen = CELL_SINGLE.cx - CELL_SINGLE.poleL.x;
+  const subHalfArc = (x0: number, y0: number, cx: number, cy: number, x1: number, y1: number, p: number) => {
+    const tipX = (1 - p) * (1 - p) * x0 + 2 * (1 - p) * p * cx + p * p * x1;
+    const tipY = (1 - p) * (1 - p) * y0 + 2 * (1 - p) * p * cy + p * p * y1;
+    const qx = x0 + (cx - x0) * p;
+    const qy = y0 + (cy - y0) * p;
+    return {
+      tipX,
+      tipY,
+      d: `M ${x0.toFixed(1)} ${y0.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)} ${tipX.toFixed(1)} ${tipY.toFixed(1)}`,
+    };
+  };
+
+  const eqDraw = easeOut01(ramp(sec, tLineUp - 0.55, 1.1));
+  const eqGuide = eqDraw * (1 - smooth01(ramp(sec, tPull - 0.4, 0.55)));
+
+  const grabRingLongL = smooth01(ramp(sec, tOneEnd - 0.05, 0.45)) * (1 - smooth01(ramp(sec, tLineUp + 0.2, 0.55)));
+  const grabRingLongR = smooth01(ramp(sec, tOtherEnd - 0.05, 0.45)) * (1 - smooth01(ramp(sec, tLineUp + 0.2, 0.55)));
+  const grabRingShort = smooth01(ramp(sec, tTurnEnd + 0.65, 0.35)) * (1 - smooth01(ramp(sec, tPull - 0.1, 0.45)));
+
+  void turnDur;
+  // Keep "Meiosis I" steady right into silent hero beat s04b!
+  const labelOp = smooth01(ramp(sec, 0.25, 0.4));
+  void tFirst;
+
+  return (
+    <Stage>
+      <PlateBackground src={mediaSrc("cell-single.jpg")} filter={bgFilter} />
+
+      {/* Curved polar spindle scaffold fibers reaching in from both opposite ends */}
+      <svg
+        width={STAGE_W}
+        height={STAGE_H}
+        viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+        style={{ position: "absolute", inset: 0, zIndex: 2, pointerEvents: "none" }}
+      >
+        {spindleArcs.map(({ dy, idx }) => {
+          const p = arcProgs[idx];
+          if (p <= 0.01) return null;
+          const cpXOffset = halfLen * 0.42;
+          const arcL = subHalfArc(CELL_SINGLE.poleL.x, CELL_SINGLE.poleL.y, CELL_SINGLE.poleL.x + cpXOffset, CELL_SINGLE.poleL.y + dy, CELL_SINGLE.cx, CELL_SINGLE.poleL.y + dy * 0.88, p);
+          const arcR = subHalfArc(CELL_SINGLE.poleR.x, CELL_SINGLE.poleR.y, CELL_SINGLE.poleR.x - cpXOffset, CELL_SINGLE.poleR.y + dy, CELL_SINGLE.cx, CELL_SINGLE.poleR.y + dy * 0.88, p);
+          const strokeOp = 0.55 * (1 - 0.86 * smooth01(ramp(sec, tOneEnd - 0.9, 1.1))); // Director: seen while they reach in, quiet once the real fibers hold on
+          return (
+            <g key={idx} opacity={strokeOp}>
+              <path d={arcL.d} fill="none" stroke={PALETTE.goldFiberEdge} strokeWidth={7.6} strokeLinecap="round" opacity={0.34} />
+              <path d={arcL.d} fill="none" stroke={PALETTE.goldFiberDark} strokeWidth={5.6} strokeLinecap="round" />
+              <path d={arcR.d} fill="none" stroke={PALETTE.goldFiberEdge} strokeWidth={7.6} strokeLinecap="round" opacity={0.34} />
+              <path d={arcR.d} fill="none" stroke={PALETTE.goldFiberDark} strokeWidth={5.6} strokeLinecap="round" />
+              {p > 0.03 && p < 0.99 && (
+                <>
+                  <circle cx={arcL.tipX} cy={arcL.tipY} r={7} fill={PALETTE.goldFiberBright} stroke={PALETTE.goldFiberEdge} strokeWidth={1.5} />
+                  <circle cx={arcR.tipX} cy={arcR.tipY} r={7} fill={PALETTE.goldFiberBright} stroke={PALETTE.goldFiberEdge} strokeWidth={1.5} />
+                </>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Subtle equator midline guide inside cell during alignment */}
+      {eqGuide > 0.01 && (
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, zIndex: 2, opacity: eqGuide * 0.45, pointerEvents: "none" }}
+        >
+          <line
+            x1={CELL_SINGLE.cx}
+            y1={165}
+            x2={CELL_SINGLE.cx}
+            y2={mix(165, 920, eqDraw)}
+            stroke={PALETTE.inkOnLight}
+            strokeWidth={3}
+            strokeDasharray="10 12"
+          />
+        </svg>
+      )}
+
+      {/* Clear 3-thread 5 px dark-gold fibers — NO gray ovals outside the cell */}
+      <PullingFibers
+        poles={[
+          { ...CELL_SINGLE.poleL, opacity: poleOp, r: 7 + poleOp * 4 },
+          { ...CELL_SINGLE.poleR, opacity: poleOp, r: 7 + poleOp * 4 },
+        ]}
+        fibers={fibers}
+      />
+
+      <ChromosomeX mediaSrc={mediaSrc} kind="terracotta" x={terraPos.x} y={terraPos.y} height={CHROM_H.singleLong} splayDeg={10} claspSize={CHROM_H.singleClasp} unitRing={grabRingLongL * 0.72} />
+      <ChromosomeX mediaSrc={mediaSrc} kind="cobalt" x={cobaltPos.x} y={cobaltPos.y} height={CHROM_H.singleLong} splayDeg={10} claspSize={CHROM_H.singleClasp} unitRing={grabRingLongR * 0.72} />
+      <ChromosomeX mediaSrc={mediaSrc} kind="sage" x={sagePos.x} y={sagePos.y} height={CHROM_H.singleShort} splayDeg={10} claspSize={CHROM_H.singleClasp * 0.88} unitRing={grabRingShort * 0.72} zIndex={6} />
+      <ChromosomeX mediaSrc={mediaSrc} kind="ochre" x={ochrePos.x} y={ochrePos.y} height={CHROM_H.singleShort} splayDeg={10} claspSize={CHROM_H.singleClasp * 0.88} unitRing={grabRingShort * 0.72} zIndex={7} />
+
+      <PlateLabel text="Meiosis I" x={115} y={96} fontSize={46} opacity={labelOp} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04b — SILENT HERO BEAT (2.0 s): Partners part whole & doubled, camera still!
+// ---------------------------------------------------------------------------
+const s04b: React.FC = () => {
+  const { p, mediaSrc } = useScene();
+  const move = easeInOut01(p);
+  // Stagger x/y curves slightly so long and short swing cleanly apart with zero mid-flight overlap
+  const longXMove = easeOut01(p);
+  const longYMove = Math.pow(move, 1.15);
+  const shortXMove = Math.pow(move, 1.45);
+  const shortYMove = smooth01(ramp(p, 0.15, 0.85));
+
+  const terraPos = {
+    x: mix(S4_EQ.terra.x - S4_TUG_DX, S4B_END.terra.x, longXMove),
+    y: mix(S4_EQ.terra.y, S4B_END.terra.y, longYMove),
+  };
+  const cobaltPos = {
+    x: mix(S4_EQ.cobalt.x + S4_TUG_DX, S4B_END.cobalt.x, longXMove),
+    y: mix(S4_EQ.cobalt.y, S4B_END.cobalt.y, longYMove),
+  };
+  const sagePos = {
+    x: mix(S4_EQ.sage.x - S4_TUG_DX, S4B_END.sage.x, shortXMove),
+    y: mix(S4_EQ.sage.y, S4B_END.sage.y, shortYMove),
+  };
+  const ochrePos = {
+    x: mix(S4_EQ.ochre.x + S4_TUG_DX, S4B_END.ochre.x, shortXMove),
+    y: mix(S4_EQ.ochre.y, S4B_END.ochre.y, shortYMove),
+  };
+
+  const fibers: FiberSpec[] = [
+    { pole: CELL_SINGLE.poleL, target: terraPos, progress: 1, tighten: 1, waistGlow: 1, bundle: true, strokeWidth: 5 },
+    { pole: CELL_SINGLE.poleL, target: sagePos, progress: 1, tighten: 1, waistGlow: 1, bundle: true, strokeWidth: 5 },
+    { pole: CELL_SINGLE.poleR, target: cobaltPos, progress: 1, tighten: 1, waistGlow: 1, bundle: true, strokeWidth: 5 },
+    { pole: CELL_SINGLE.poleR, target: ochrePos, progress: 1, tighten: 1, waistGlow: 1, bundle: true, strokeWidth: 5 },
+  ];
+
+  const halfLen = CELL_SINGLE.cx - CELL_SINGLE.poleL.x;
+  const spindleArcs = [-330, -225, -120, 120, 225, 330];
+
+  return (
+    <Stage>
+      <PlateBackground src={mediaSrc("cell-single.jpg")} filter={GRADE.tension} />
+      <svg
+        width={STAGE_W}
+        height={STAGE_H}
+        viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+        style={{ position: "absolute", inset: 0, zIndex: 2, pointerEvents: "none" }}
+      >
+        {spindleArcs.map((dy, idx) => {
+          const cpXOffset = halfLen * 0.42;
+          const strokeOp = 0.077;
+          const dL = `M ${CELL_SINGLE.poleL.x} ${CELL_SINGLE.poleL.y} Q ${CELL_SINGLE.poleL.x + cpXOffset} ${CELL_SINGLE.poleL.y + dy} ${CELL_SINGLE.cx} ${CELL_SINGLE.poleL.y + dy * 0.88}`;
+          const dR = `M ${CELL_SINGLE.poleR.x} ${CELL_SINGLE.poleR.y} Q ${CELL_SINGLE.poleR.x - cpXOffset} ${CELL_SINGLE.poleR.y + dy} ${CELL_SINGLE.cx} ${CELL_SINGLE.poleR.y + dy * 0.88}`;
+          return (
+            <g key={idx} opacity={strokeOp}>
+              <path d={dL} fill="none" stroke={PALETTE.goldFiberEdge} strokeWidth={7.6} strokeLinecap="round" opacity={0.34} />
+              <path d={dL} fill="none" stroke={PALETTE.goldFiberDark} strokeWidth={5.6} strokeLinecap="round" />
+              <path d={dR} fill="none" stroke={PALETTE.goldFiberEdge} strokeWidth={7.6} strokeLinecap="round" opacity={0.34} />
+              <path d={dR} fill="none" stroke={PALETTE.goldFiberDark} strokeWidth={5.6} strokeLinecap="round" />
+            </g>
+          );
+        })}
+      </svg>
+      <PullingFibers
+        poles={[
+          { ...CELL_SINGLE.poleL, r: 11 },
+          { ...CELL_SINGLE.poleR, r: 11 },
+        ]}
+        fibers={fibers}
+      />
+      <ChromosomeX mediaSrc={mediaSrc} kind="terracotta" x={terraPos.x} y={terraPos.y} height={CHROM_H.singleLong} splayDeg={10} claspSize={CHROM_H.singleClasp} />
+      <ChromosomeX mediaSrc={mediaSrc} kind="cobalt" x={cobaltPos.x} y={cobaltPos.y} height={CHROM_H.singleLong} splayDeg={10} claspSize={CHROM_H.singleClasp} />
+      <ChromosomeX mediaSrc={mediaSrc} kind="sage" x={sagePos.x} y={sagePos.y} height={CHROM_H.singleShort} splayDeg={10} claspSize={CHROM_H.singleClasp * 0.88} />
+      <ChromosomeX mediaSrc={mediaSrc} kind="ochre" x={ochrePos.x} y={ochrePos.y} height={CHROM_H.singleShort} splayDeg={10} claspSize={CHROM_H.singleClasp * 0.88} />
+      <PlateLabel text="Meiosis I" x={115} y={96} fontSize={46} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04c — Continuous single-rim pinch: circle -> oval -> hourglass -> 2 cells
+// ---------------------------------------------------------------------------
+const s04c: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc } = useScene();
+
+  // Continuous pinch progress 0 -> 1 over the whole scene (no overlapping painted rims!)
+  const splitFrac = 0.76;
+  const p = easeInOut01(ramp(frame, 0, Math.max(1, durationInFrames - 6)));
+  const preSplit = Math.min(1, p / splitFrac);
+  const postSplit = p > splitFrac ? (p - splitFrac) / (1 - splitFrac) : 0;
+
+  // One smooth-union contour: circle (0, r=444) -> hourglass -> tangent split (256, r=256) -> cell-pair (290.5, r=256)
+  const pinchRadius = mix(444, 248, easeInOut01(preSplit));
+  const lobeSep = p <= splitFrac
+    ? mix(0, 248, easeInOut01(preSplit))
+    : mix(248, 290.5, easeInOut01(postSplit));
+  const finalRadius = p <= splitFrac ? pinchRadius : mix(248, 247, postSplit);
+  // Soft neck k fades smoothly to 0 right as lobes touch at splitFrac so split happens cleanly with zero jump
+  const smoothK = p <= splitFrac ? mix(220, 0, Math.pow(preSplit, 1.35)) * Math.min(1, preSplit * 4) : 0; // starts at 0: same size as the cell before
+  const cellCy = mix(CELL_SINGLE.cy, CELL_PAIR.left.cy, easeInOut01(ramp(p, 0.35, 0.65)));
+
+  const retract = 1 - easeOut01(ramp(frame, 0, 14));
+  const hide = 1 - smooth01(ramp(p, 0.12, 0.3)); // the chromosomes sink into mist while the cell pinches: the question comes next
+  const labelOut = 1 - smooth01(ramp(frame, 0, 12));
+
+  // Smooth chromosome glide locked strictly inside the pinching cell lobes
+  const gDiv = easeInOut01(ramp(frame, 6, 26));
+  const gPair = easeInOut01(ramp(p, 0.35, 0.65)); // moves with its cell, so nothing touches the rim
+
+  const pos = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }) => ({
+    x: mix(mix(a.x, b.x, gDiv), c.x, gPair),
+    y: mix(mix(a.y, b.y, gDiv), c.y, gPair),
+  });
+
+  const terraPos = pos(S4B_END.terra, S4C_DIV.terra, S7_PAIR.terra);
+  const sagePos = pos(S4B_END.sage, S4C_DIV.sage, S7_PAIR.sage);
+  const cobaltPos = pos(S4B_END.cobalt, S4C_DIV.cobalt, S7_PAIR.cobalt);
+  const ochrePos = pos(S4B_END.ochre, S4C_DIV.ochre, S7_PAIR.ochre);
+
+  const longH = mix(mix(CHROM_H.singleLong, CHROM_H.dividingLong, gDiv), CHROM_H.pairLong, gPair);
+  const shortH = mix(mix(CHROM_H.singleShort, CHROM_H.dividingShort, gDiv), CHROM_H.pairShort, gPair);
+  const claspSz = mix(mix(CHROM_H.singleClasp, CHROM_H.dividingClasp, gDiv), CHROM_H.pairClasp, gPair);
+
+  const fibers: FiberSpec[] = [
+    { pole: CELL_SINGLE.poleL, target: terraPos, progress: retract, opacity: retract, tighten: 1, waistGlow: retract, bundle: true, strokeWidth: 5 },
+    { pole: CELL_SINGLE.poleL, target: sagePos, progress: retract, opacity: retract, tighten: 1, waistGlow: retract, bundle: true, strokeWidth: 5 },
+    { pole: CELL_SINGLE.poleR, target: cobaltPos, progress: retract, opacity: retract, tighten: 1, waistGlow: retract, bundle: true, strokeWidth: 5 },
+    { pole: CELL_SINGLE.poleR, target: ochrePos, progress: retract, opacity: retract, tighten: 1, waistGlow: retract, bundle: true, strokeWidth: 5 },
+  ];
+
+  return (
+    <Stage>
+      <PlateBackground src={mediaSrc("plum-ground.jpg")} filter={GRADE.tension} />
+
+      <PinchingCell
+        paint={mediaSrc("cell-single.jpg")}
+        id="meiosis1"
+        cx={960}
+        cy={cellCy}
+        halfSep={lobeSep}
+        radius={finalRadius}
+        smoothK={smoothK}
+        filter={GRADE.tension}
+        zIndex={2}
+      />
+
+      <PullingFibers
+        poles={[
+          { ...CELL_SINGLE.poleL, opacity: retract, r: 11 },
+          { ...CELL_SINGLE.poleR, opacity: retract, r: 11 },
+        ]}
+        fibers={fibers}
+        zIndex={4}
+      />
+
+      <div style={{ position: "absolute", inset: 0, zIndex: 6, opacity: (0.45 + 0.55 * hide) * (1 - smooth01(ramp(frame, durationInFrames - 9, 8))), filter: hide < 0.995 ? `blur(${((1 - hide) * 20).toFixed(1)}px)` : undefined }}>
+      <ChromosomeX mediaSrc={mediaSrc} kind="terracotta" x={terraPos.x} y={terraPos.y} height={longH} splayDeg={10} claspSize={claspSz} />
+      <ChromosomeX mediaSrc={mediaSrc} kind="cobalt" x={cobaltPos.x} y={cobaltPos.y} height={longH} splayDeg={10} claspSize={claspSz} />
+      <ChromosomeX mediaSrc={mediaSrc} kind="sage" x={sagePos.x} y={sagePos.y} height={shortH} splayDeg={10} claspSize={claspSz * 0.88} />
+      <ChromosomeX mediaSrc={mediaSrc} kind="ochre" x={ochrePos.x} y={ochrePos.y} height={shortH} splayDeg={10} claspSize={claspSz * 0.88} />
+      </div>
+
+      <PlateLabel text="Meiosis I" x={115} y={96} fontSize={46} opacity={labelOut} />
+    </Stage>
+  );
+};
+
+// Shared 300 px clue cell above the fogged daughter cells (s05, s06_hold, s07 start)
+const ClueCell: React.FC<{
+  mediaSrc: (n: string) => string | null;
+  opacity: number;
+  offsetY?: number;
+  forkL?: number;
+  forkR?: number;
+  halo?: number;
+  ringProgress?: number;
+}> = ({ mediaSrc, opacity, offsetY = 0, forkL = 1, forkR = 1, halo = 0, ringProgress = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const d = 300;
+  const cx = 960;
+  const cy = 192 + offsetY;
+  const pL = Math.max(0, Math.min(1, forkL));
+  const pR = Math.max(0, Math.min(1, forkR));
+  const hOp = Math.max(0, Math.min(1, halo));
+  const rP = (idx: number) => smooth01(ramp(ringProgress, idx * 0.22, 0.34));
+  return (
+    <>
+      {(pL > 0.01 || pR > 0.01) && (
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, zIndex: 8, opacity: opacity * 0.88, pointerEvents: "none" }}
+        >
+          {pL > 0.01 && (
+            <>
+              <path
+                d={`M ${cx - 102} ${cy + d / 2 - 26} Q ${cx - 180} ${cy + 165} ${734} ${396}`}
+                fill="none"
+                stroke={PALETTE.goldFiber}
+                strokeWidth={18}
+                strokeLinecap="round"
+                strokeDasharray="240"
+                strokeDashoffset={240 * (1 - pL)}
+                opacity={0.46}
+              />
+              <path
+                d={`M ${cx - 102} ${cy + d / 2 - 26} Q ${cx - 180} ${cy + 165} ${734} ${396}`}
+                fill="none"
+                stroke={PALETTE.ivory}
+                strokeWidth={6}
+                strokeLinecap="round"
+                strokeDasharray="240"
+                strokeDashoffset={240 * (1 - pL)}
+                opacity={0.86}
+              />
+            </>
+          )}
+          {pR > 0.01 && (
+            <>
+              <path
+                d={`M ${cx + 102} ${cy + d / 2 - 26} Q ${cx + 180} ${cy + 165} ${1186} ${396}`}
+                fill="none"
+                stroke={PALETTE.goldFiber}
+                strokeWidth={18}
+                strokeLinecap="round"
+                strokeDasharray="240"
+                strokeDashoffset={240 * (1 - pR)}
+                opacity={0.46}
+              />
+              <path
+                d={`M ${cx + 102} ${cy + d / 2 - 26} Q ${cx + 180} ${cy + 165} ${1186} ${396}`}
+                fill="none"
+                stroke={PALETTE.ivory}
+                strokeWidth={6}
+                strokeLinecap="round"
+                strokeDasharray="240"
+                strokeDashoffset={240 * (1 - pR)}
+                opacity={0.86}
+              />
+            </>
+          )}
+        </svg>
+      )}
+
+      {/* Warm cream-gold parent bloom around the known clue cell */}
+      {hOp > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            left: cx - (d / 2 + 22 + hOp * 28),
+            top: cy - (d / 2 + 22 + hOp * 28),
+            width: (d / 2 + 22 + hOp * 28) * 2,
+            height: (d / 2 + 22 + hOp * 28) * 2,
+            borderRadius: "50%",
+            background: "radial-gradient(circle, rgba(235, 214, 162, 0.42) 56%, rgba(235, 214, 162, 0.16) 80%, rgba(235, 214, 162, 0) 100%)",
+            border: `4px solid rgba(235, 214, 162, ${0.72 * hOp})`,
+            opacity: opacity * hOp,
+            zIndex: 9,
+            pointerEvents: "none",
+          }}
+        />
+      )}
+
+      <LivingOrb
+        mediaSrc={mediaSrc}
+        cx={cx}
+        cy={cy}
+        diameter={d}
+        opacity={opacity}
+        brightness={0.96}
+        haloColor={PALETTE.goldFiber}
+        haloOpacity={hOp * 0.9}
+        zIndex={10}
+      >
+        {/* 4 large countable doubled chromosomes inside the 300 px clue cell */}
+        <ChromosomeX mediaSrc={mediaSrc} kind="terracotta" x={d * 0.37} y={d * 0.34} height={CHROM_H.clueLong} splayDeg={11} claspSize={CHROM_H.clueClasp} unitRing={rP(0) * 0.92} />
+        <ChromosomeX mediaSrc={mediaSrc} kind="cobalt" x={d * 0.63} y={d * 0.34} height={CHROM_H.clueLong} splayDeg={11} claspSize={CHROM_H.clueClasp} unitRing={rP(1) * 0.92} />
+        <ChromosomeX mediaSrc={mediaSrc} kind="sage" x={d * 0.37} y={d * 0.72} height={CHROM_H.clueShort} splayDeg={11} claspSize={CHROM_H.clueClasp * 0.88} unitRing={rP(2) * 0.92} />
+        <ChromosomeX mediaSrc={mediaSrc} kind="ochre" x={d * 0.63} y={d * 0.72} height={CHROM_H.clueShort} splayDeg={11} claspSize={CHROM_H.clueClasp * 0.88} unitRing={rP(3) * 0.92} />
+      </LivingOrb>
+    </>
+  );
+};
+
+// Two painted daughter cell orbs directly over the single plum-ground background (zero rectangle seam!)
+const PairOrbs: React.FC<{
+  mediaSrc: (n: string) => string | null;
+  filter: string;
+  scale?: number;
+  ty?: number;
+  opacity?: number;
+}> = ({ mediaSrc, filter, scale = 1, ty = 0, opacity = 1 }) => (
+  <div
+    style={{
+      position: "absolute",
+      inset: 0,
+      opacity,
+      transformOrigin: "960px 446px",
+      transform: `translateY(${ty}px) scale(${scale})`,
+      pointerEvents: "none",
+      zIndex: 2,
+    }}
+  >
+    <LivingOrb
+      mediaSrc={mediaSrc}
+      cx={CELL_PAIR.left.cx}
+      cy={CELL_PAIR.left.cy}
+      diameter={CELL_PAIR.left.orbD}
+      filter={filter}
+      zIndex={2}
+    />
+    <LivingOrb
+      mediaSrc={mediaSrc}
+      cx={CELL_PAIR.right.cx}
+      cy={CELL_PAIR.right.cy}
+      diameter={CELL_PAIR.right.orbD}
+      filter={filter}
+      zIndex={2}
+    />
+  </div>
+);
+
+// ---------------------------------------------------------------------------
+// s05 — Question behind the fog: 300 px clue cell, choices 56 px equal weight
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { sec, at, fps, mediaSrc } = useScene();
+  const tOpt1 = at("one chromatid") / fps - 1.3;
+  const tOpt2 = at("two chromatids") / fps - 1.5;
+  const tOpt3 = at("Or four") / fps;
+
+  // Slide cell-pair smoothly down to make room for the 300 px clue cell above
+  const pairShift = easeInOut01(ramp(sec, 0, 1.4));
+  const pairScale = mix(1.0, S5_PAIR_SCALE, pairShift);
+  const pairTy = mix(0, S5_PAIR_TY, pairShift);
+
+  // Staggered non-text persistent arrivals every ~1.8 s (no dead stretch, zero answer hint!)
+  const fogL = smooth01(ramp(sec, 0.25, 1.0));
+  const fogR = smooth01(ramp(sec, 0.55, 1.0));
+  const clueIn = easeOut01(ramp(sec, 0.65, 1.0));
+  const forkL = easeOut01(ramp(sec, 1.6, 1.6));
+  const rimTraceL = easeInOut01(ramp(sec, 1.8, 1.8));
+  const forkR = easeOut01(ramp(sec, 3.6, 1.6));
+  const rimTraceR = easeInOut01(ramp(sec, 3.8, 1.8));
+  const clueHalo = easeOut01(ramp(sec, 5.5, 2.0));
+  const clueRings = ramp(sec, 5.5, 2.2);
+  const fogShade = easeInOut01(ramp(sec, 7.6, 2.3));
+  const qL = smooth01(ramp(sec, 1.8, 0.6));
+  const qR = smooth01(ramp(sec, 3.8, 0.6));
+
+  const c1 = smooth01(ramp(sec, Math.max(0.2, tOpt1), 0.35));
+  const c2 = smooth01(ramp(sec, Math.max(0.2, tOpt2), 0.35));
+  const c3 = smooth01(ramp(sec, Math.max(0.2, tOpt3), 0.35));
+  const drift = Math.sin(sec * 0.9) * 12;
+
+  return (
+    <Stage>
+      <PlateBackground src={mediaSrc("plum-ground.jpg")} filter={GRADE.fogged} />
+
+      <PairOrbs
+        mediaSrc={mediaSrc}
+        filter={GRADE.fogged}
+        scale={pairScale}
+        ty={pairTy}
+      />
+
+      {/* Fog shutter inside matching transform so discs lock tightly onto the daughters */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "960px 446px",
+          transform: `translateY(${pairTy}px) scale(${pairScale})`,
+          pointerEvents: "none",
+          zIndex: 9,
+        }}
+      >
+        <FogShutter
+          cover={1}
+          coverL={fogL}
+          coverR={fogR}
+          driftPx={drift}
+          shutterClose={1}
+          rimTraceL={rimTraceL}
+          rimTraceR={rimTraceR}
+          qOpL={qL}
+          qOpR={qR}
+          fogShade={fogShade}
+        />
+      </div>
+
+      {/* 300 px clue cell above showing the 4 doubled chromosomes cleanly */}
+      <ClueCell
+        mediaSrc={mediaSrc}
+        opacity={clueIn}
+        offsetY={mix(-20, 0, clueIn)}
+        forkL={forkL}
+        forkR={forkR}
+        halo={clueHalo}
+        ringProgress={clueRings}
+      />
+
+      {/* Three choices: 56 px, ALL equal weight (600), NO underline */}
+      <PlateLabel
+        text="2 chromosomes, 1 chromatid each"
+        x={960}
+        y={CHOICE_Y[0]}
+        align="center"
+        fontSize={56}
+        fontWeight={600}
+        opacity={c1}
+        fixedNumberReason="multiple-choice option text"
+      />
+      <PlateLabel
+        text="2 chromosomes, 2 chromatids each"
+        x={960}
+        y={CHOICE_Y[1]}
+        align="center"
+        fontSize={56}
+        fontWeight={600}
+        opacity={c2}
+        fixedNumberReason="multiple-choice option text"
+      />
+      <PlateLabel
+        text="4 chromosomes"
+        x={960}
+        y={CHOICE_Y[2]}
+        align="center"
+        fontSize={56}
+        fontWeight={600}
+        opacity={c3}
+        fixedNumberReason="multiple-choice option text"
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06_hold — Silent 5 s hold (300 px clue cell, 56 px equal-weight choices)
+// ---------------------------------------------------------------------------
+const s06_hold: React.FC = () => {
+  const { sec, p, mediaSrc } = useScene();
+  const drift = Math.sin((sec + 10.25) * 0.9) * 12;
+  const barW = 780;
+  const barX = 960 - barW / 2;
+  const barY = 1020;
+
+  return (
+    <Stage>
+      <PlateBackground src={mediaSrc("plum-ground.jpg")} filter={GRADE.fogged} />
+      <PairOrbs
+        mediaSrc={mediaSrc}
+        filter={GRADE.fogged}
+        scale={S5_PAIR_SCALE}
+        ty={S5_PAIR_TY}
+      />
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "960px 446px",
+          transform: `translateY(${S5_PAIR_TY}px) scale(${S5_PAIR_SCALE})`,
+          pointerEvents: "none",
+          zIndex: 9,
+        }}
+      >
+        <FogShutter cover={1} driftPx={drift} shutterClose={1} rimTraceL={1} rimTraceR={1} fogShade={1} />
+      </div>
+
+      <ClueCell mediaSrc={mediaSrc} opacity={1} forkL={1} forkR={1} halo={1} ringProgress={1} />
+
+      <PlateLabel
+        text="2 chromosomes, 1 chromatid each"
+        x={960}
+        y={CHOICE_Y[0]}
+        align="center"
+        fontSize={56}
+        fontWeight={600}
+        fixedNumberReason="multiple-choice option text"
+      />
+      <PlateLabel
+        text="2 chromosomes, 2 chromatids each"
+        x={960}
+        y={CHOICE_Y[1]}
+        align="center"
+        fontSize={56}
+        fontWeight={600}
+        fixedNumberReason="multiple-choice option text"
+      />
+      <PlateLabel
+        text="4 chromosomes"
+        x={960}
+        y={CHOICE_Y[2]}
+        align="center"
+        fontSize={56}
+        fontWeight={600}
+        fixedNumberReason="multiple-choice option text"
+      />
+
+      {/* Quiet thin 5-second progress bar beneath the choices */}
+      <div
+        style={{
+          position: "absolute",
+          left: barX,
+          top: barY,
+          width: barW,
+          height: 5,
+          borderRadius: 3,
+          backgroundColor: "rgba(245, 239, 230, 0.18)",
+          overflow: "hidden",
+          zIndex: 20,
+        }}
+      >
+        <div
+          style={{
+            width: `${Math.max(0, Math.min(100, p * 100))}%`,
+            height: "100%",
+            backgroundColor: PALETTE.goldFiber,
+            borderRadius: 3,
+          }}
+        />
+      </div>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — Answer reveal, big 300/180 chromosomes, active left-cell demonstration
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { sec, at, fps, mediaSrc } = useScene();
+  const tPartner = at("one partner") / fps;
+  const tFourToTwo = at("four to two") / fps;
+  const tSister = at("sister chromatids") / fps;
+  const tStillTwo = at("still has two") / fps;
+  const tTwoSets = at("two sets down") / fps;
+  const tHaploid = at("is haploid") / fps;
+
+  // Lift fog shutter and smoothly expand cell-pair back up to 1.0x full stage!
+  const fogCover = 1 - easeInOut01(ramp(sec, 0.1, 1.0));
+  const revealLight = smooth01(ramp(sec, 0.1, 1.0));
+  const settleUp = easeInOut01(ramp(sec, 0.25, 1.35));
+  const pairScale = mix(S5_PAIR_SCALE, 1.0, settleUp);
+  const pairTy = mix(S5_PAIR_TY, 0, settleUp);
+
+  // Wrong choices fade away; winning choice holds cleanly with no underline
+  const wrongFade = 1 - smooth01(ramp(sec, 0.15, 0.45));
+  const winLift = easeInOut01(ramp(sec, 0.25, 0.65));
+  const winFadeOut = 1 - smooth01(ramp(sec, tHaploid - 0.55, 0.4));
+  const winY = mix(CHOICE_Y[1], 840, winLift);
+
+  const clueOut = 1 - easeInOut01(ramp(sec, 0.4, 1.45));
+  const countLabelOp =
+    smooth01(ramp(sec, tFourToTwo - 0.15, 0.4)) *
+    (1 - smooth01(ramp(sec, tHaploid - 0.55, 0.4)));
+
+  // Persistent color-matched watercolor backing ovals + unit rings latching sequentially (eliminates 1:29-1:36 dead stretch!)
+  const ringTerra = smooth01(ramp(sec, 1.85, 0.95));
+  const ringCobalt = smooth01(ramp(sec, 3.15, 0.95));
+  const ringSage = smooth01(ramp(sec, 4.55, 0.95));
+  const ringOchre = smooth01(ramp(sec, 5.95, 0.95));
+
+  // Gentle permanent scale lift as each chromosome is counted (never shrinks back)
+  const scTerra = mix(1.0, 1.05, easeOut01(ringTerra));
+  const scCobalt = mix(1.0, 1.05, easeOut01(ringCobalt));
+  const scSage = mix(1.0, 1.05, easeOut01(ringSage));
+  const scOchre = mix(1.0, 1.05, easeOut01(ringOchre));
+
+  // Focus gently on left daughter cell starting cleanly on "four to two" -> "sister chromatids"
+  const focusLeft =
+    easeInOut01(ramp(sec, 7.25, 1.15)) *
+    (1 - easeInOut01(ramp(sec, tTwoSets - 0.35, 0.85)));
+  const rightDim = mix(1.0, 0.78, focusLeft);
+
+  // Clear choreographed chromatid demonstrations on the big 300/180 px chromosomes (no dead stretch!)
+  const terraOpen = easeInOut01(ramp(sec, tSister + 0.1, 1.15));
+  const sageOpen = easeInOut01(ramp(sec, tStillTwo - 0.75, 1.05));
+  const splayTerra = mix(10, 17, terraOpen);
+  const splaySage = mix(10, 17, sageOpen);
+  const leftArmHL = smooth01(ramp(sec, tSister + 0.35, 0.45)) * (1 - smooth01(ramp(sec, tTwoSets + 0.1, 0.4)));
+  const rightArmHL = smooth01(ramp(sec, tStillTwo - 0.55, 0.45)) * (1 - smooth01(ramp(sec, tTwoSets + 0.1, 0.4)));
+  // Highlight ring slides from long terracotta -> short sage during "still has two chromatids"
+  const twinRingTerra = smooth01(ramp(sec, tSister + 0.2, 0.55)) * (1 - smooth01(ramp(sec, tStillTwo + 0.2, 0.4)));
+  const twinRingSage = smooth01(ramp(sec, tStillTwo - 0.35, 0.55)) * (1 - smooth01(ramp(sec, tTwoSets + 0.1, 0.4)));
+
+  // Haploid single-set enclosure rings (1 long + 1 short together = 1 set)
+  const setRingL = easeOut01(ramp(sec, tTwoSets - 0.55, 0.8));
+  const setRingR = easeOut01(ramp(sec, tTwoSets + 0.15, 0.8));
+
+  const haploidOp = smooth01(ramp(sec, tHaploid - 0.25, 0.28));
+  const pairFilter = revealLight > 0.5 ? GRADE.reveal : GRADE.fogged;
+  const ovalFadeL = 1 - setRingL * 0.72;
+  const ovalFadeR = 1 - setRingR * 0.72;
+
+  return (
+    <Stage>
+      <PlateBackground src={mediaSrc("plum-ground.jpg")} filter={pairFilter} />
+
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "960px 446px",
+          transform: `translateY(${pairTy}px) scale(${pairScale})`,
+          pointerEvents: "none",
+        }}
+      >
+        <PairOrbs
+          mediaSrc={mediaSrc}
+          filter={pairFilter}
+          scale={1}
+          ty={0}
+        />
+
+        {/* Right-cell soft veil during left-cell close look */}
+        {focusLeft > 0.01 && (
+          <div
+            style={{
+              position: "absolute",
+              left: CELL_PAIR.right.cx - 252,
+              top: CELL_PAIR.right.cy - 252,
+              width: 504,
+              height: 504,
+              borderRadius: "50%",
+              backgroundColor: "rgba(56, 44, 58, 0.42)",
+              opacity: focusLeft,
+              zIndex: 8,
+              pointerEvents: "none",
+            }}
+          />
+        )}
+
+        {/* Persistent color-matched watercolor backing ovals (make "4 to 2" unmistakably readable!) */}
+        <GroupOutline
+          x={S7_PAIR.terra.x}
+          y={S7_PAIR.terra.y}
+          w={150}
+          h={326}
+          rx={75}
+          stroke="rgba(196, 107, 80, 0.88)"
+          fill="rgba(232, 165, 134, 0.30)"
+          strokeWidth={4.5}
+          opacity={ringTerra * ovalFadeL}
+          zIndex={4}
+        />
+        <GroupOutline
+          x={S7_PAIR.cobalt.x}
+          y={S7_PAIR.cobalt.y}
+          w={150}
+          h={326}
+          rx={75}
+          stroke="rgba(76, 114, 178, 0.88)"
+          fill="rgba(147, 181, 232, 0.30)"
+          strokeWidth={4.5}
+          opacity={ringCobalt * ovalFadeR}
+          zIndex={4}
+        />
+        <GroupOutline
+          x={S7_PAIR.sage.x}
+          y={S7_PAIR.sage.y}
+          w={96}
+          h={206}
+          rx={48}
+          stroke="rgba(86, 128, 104, 0.88)"
+          fill="rgba(159, 194, 173, 0.32)"
+          strokeWidth={4.5}
+          opacity={ringSage * ovalFadeL}
+          zIndex={4}
+        />
+        <GroupOutline
+          x={S7_PAIR.ochre.x}
+          y={S7_PAIR.ochre.y}
+          w={96}
+          h={206}
+          rx={48}
+          stroke="rgba(176, 136, 48, 0.88)"
+          fill="rgba(230, 201, 130, 0.32)"
+          strokeWidth={4.5}
+          opacity={ringOchre * ovalFadeR}
+          zIndex={4}
+        />
+
+        {/* Single-set enclosure rings */}
+        <GroupOutline
+          x={CELL_PAIR.left.cx}
+          y={CELL_PAIR.left.cy}
+          w={370 + setRingL * 14}
+          h={370 + setRingL * 14}
+          rx={190}
+          stroke="rgba(168, 122, 62, 0.84)"
+          fill="rgba(223, 210, 166, 0.22)"
+          strokeWidth={4.5}
+          opacity={setRingL * 0.95}
+        />
+        <GroupOutline
+          x={CELL_PAIR.right.cx}
+          y={CELL_PAIR.right.cy}
+          w={370 + setRingR * 14}
+          h={370 + setRingR * 14}
+          rx={190}
+          stroke="rgba(168, 122, 62, 0.84)"
+          fill="rgba(223, 210, 166, 0.22)"
+          strokeWidth={4.5}
+          opacity={setRingR * 0.92}
+        />
+
+        {/* Left daughter cell: terracotta (300 px) + sage (180 px) */}
+        <ChromosomeX
+          mediaSrc={mediaSrc}
+          kind="terracotta"
+          x={S7_PAIR.terra.x}
+          y={S7_PAIR.terra.y}
+          height={CHROM_H.pairLong}
+          scale={scTerra}
+          splayDeg={splayTerra}
+          claspSize={CHROM_H.pairClasp}
+          unitRing={leftArmHL > 0.1 ? 0 : Math.max(ringTerra * (1 - setRingL * 0.55) * 0.85, twinRingTerra * 0.9)}
+          leftHighlight={leftArmHL * 0.85}
+          rightHighlight={leftArmHL * 0.85}
+        />
+        <ChromosomeX
+          mediaSrc={mediaSrc}
+          kind="sage"
+          x={S7_PAIR.sage.x}
+          y={S7_PAIR.sage.y}
+          height={CHROM_H.pairShort}
+          scale={scSage}
+          splayDeg={splaySage}
+          claspSize={CHROM_H.pairClasp * 0.88}
+          unitRing={rightArmHL > 0.1 ? 0 : Math.max(ringSage * (1 - setRingL * 0.55) * 0.85, twinRingSage * 0.9)}
+          leftHighlight={rightArmHL * 0.85}
+          rightHighlight={rightArmHL * 0.85}
+        />
+
+        {/* Right daughter cell: cobalt (300 px) + ochre (180 px) */}
+        <ChromosomeX
+          mediaSrc={mediaSrc}
+          kind="cobalt"
+          x={S7_PAIR.cobalt.x}
+          y={S7_PAIR.cobalt.y}
+          height={CHROM_H.pairLong}
+          scale={scCobalt}
+          splayDeg={10}
+          claspSize={CHROM_H.pairClasp}
+          unitRing={ringCobalt * (1 - setRingR * 0.55) * 0.82}
+          brightness={rightDim}
+        />
+        <ChromosomeX
+          mediaSrc={mediaSrc}
+          kind="ochre"
+          x={S7_PAIR.ochre.x}
+          y={S7_PAIR.ochre.y}
+          height={CHROM_H.pairShort}
+          scale={scOchre}
+          splayDeg={10}
+          claspSize={CHROM_H.pairClasp * 0.88}
+          unitRing={ringOchre * (1 - setRingR * 0.55) * 0.82}
+          brightness={rightDim}
+        />
+
+        <FogShutter cover={fogCover} questionOpacity={fogCover} shutterClose={1} rimTraceL={1} rimTraceR={1} fogShade={1} />
+      </div>
+
+      {/* Clue cell fading gently upward away */}
+      <ClueCell
+        mediaSrc={mediaSrc}
+        opacity={clueOut}
+        offsetY={mix(0, -140, 1 - clueOut)}
+        forkL={clueOut}
+        forkR={clueOut}
+        halo={clueOut}
+        ringProgress={1}
+      />
+
+      {/* Labels — strictly from script.json s07.labels */}
+      <PlateLabel
+        text="2 chromosomes, 1 chromatid each"
+        x={960}
+        y={CHOICE_Y[0]}
+        align="center"
+        fontSize={56}
+        fontWeight={600}
+        opacity={wrongFade}
+        fixedNumberReason="multiple-choice option text"
+      />
+      <PlateLabel
+        text="4 chromosomes"
+        x={960}
+        y={CHOICE_Y[2]}
+        align="center"
+        fontSize={56}
+        fontWeight={600}
+        opacity={wrongFade}
+        fixedNumberReason="multiple-choice option text"
+      />
+      <PlateLabel
+        text="2 chromosomes, 2 chromatids each"
+        x={960}
+        y={winY}
+        align="center"
+        fontSize={56}
+        fontWeight={600}
+        opacity={winFadeOut}
+        fixedNumberReason="multiple-choice option text"
+      />
+      <PlateLabel
+        text="Chromosomes in cell: 4 to 2"
+        x={108}
+        y={96}
+        fontSize={42}
+        opacity={countLabelOp}
+        fixedNumberReason="describes meiosis I drop from four to two chromosomes"
+      />
+      <PlateLabel
+        text="Haploid"
+        x={960}
+        y={848}
+        align="center"
+        fontSize={52}
+        fontWeight={700}
+        opacity={haploidOp}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — Meiosis II: NO gray ovals, NO no-copy icons, NO gray bars (real waist pinch!)
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { sec, at, fps, mediaSrc } = useScene();
+  const tNoCopy = at("No DNA") / fps;
+  const tBoth = at("In both cells") / fps;
+  const tPullBoth = at("pull on both sides") / fps;
+  const tJoins = at("joins let go") / fps;
+  const tApart = at("Once apart") / fps;
+  const tSplit = at("Both cells split") / fps;
+  const tHalf = at("half the DNA") / fps;
+
+  // Carry-over haploid rings from s07 fade away smoothly
+  const prevRingFade = 1 - smooth01(ramp(sec, 0, 1.35));
+
+  // Scale the two cells smoothly larger (1.0 -> 1.16) so 300+180 vertical stack fits cleanly!
+  const zoomUp = easeInOut01(ramp(sec, 0.2, 2.2));
+  const pairBgScale = mix(1.0, S8_PAIR_SCALE, zoomUp);
+
+  // Subtle choreographed anticipation so first 5 s stay alive (no dead stretch!)
+  const prepSplay = easeInOut01(ramp(sec, 1.0, 2.2));
+  const polesIn = smooth01(ramp(sec, tNoCopy + 0.15, 1.25));
+  const eqP = easeInOut01(ramp(sec, tBoth - 0.55, 1.95));
+
+  const oldHaploidOut = 1 - smooth01(ramp(sec, 0, 0.45));
+  const meiosisIIOp = smooth01(ramp(sec, 0.2, 0.4));
+  const noCopyLabelOp =
+    smooth01(ramp(sec, tNoCopy - 0.1, 0.35)) * (1 - smooth01(ramp(sec, tSplit - 0.35, 0.4)));
+  const haploidEndOp = smooth01(ramp(sec, tSplit + 2.8, 0.45));
+
+  // Equator dashed midline guides inside BOTH cells
+  const midGuideDraw = easeOut01(ramp(sec, tBoth + 0.35, 1.15));
+  const midGuideOp = midGuideDraw * (1 - smooth01(ramp(sec, tJoins - 0.35, 0.55)));
+
+  // Fibers from BOTH poles inside BOTH cells onto BOTH sides of every waist (dark gold 3-thread)
+  const fibExt = easeOut01(ramp(sec, tPullBoth - 0.85, 1.45));
+  const fibTight = easeInOut01(ramp(sec, tPullBoth + 0.65, 1.1));
+  const fibRetract = 1 - easeOut01(ramp(sec, tSplit - 1.35, 0.45));
+  const poleOp = polesIn * fibRetract;
+  // Turn off latch ripples & waist collars right as joins let go (no loose half rings or stubs!)
+  const beforeRelease = 1 - smooth01(ramp(sec, tJoins - 0.15, 0.22));
+  const latch = ramp(sec, tPullBoth + 0.35, 0.65) * beforeRelease;
+  const waistGlow = smooth01(ramp(sec, tPullBoth + 0.05, 0.55)) * beforeRelease;
+
+  // Clasps visibly split open & dissolve on "joins let go"
+  const claspRel = easeOut01(ramp(sec, tJoins - 0.2, 0.65));
+  const pullApart = easeInOut01(ramp(sec, tJoins + 0.05, 2.5));
+
+  // Continuous single-rim pinch cytokinesis (zero double outlines!)
+  const pinchStart = tSplit - 1.3;
+  const pinchDur = 2.3;
+  const pinchP = easeInOut01(ramp(sec, pinchStart, pinchDur));
+  const inPinch = sec >= pinchStart;
+  const splitFrac = 0.72;
+  const prePinch = Math.min(1, pinchP / splitFrac);
+  const postPinch = pinchP > splitFrac ? (pinchP - splitFrac) / (1 - splitFrac) : 0;
+
+  // Move chromosomes smoothly into final 248/158 side-by-side layout inside the four lobes
+  const lobeArrange = easeInOut01(ramp(sec, tSplit - 1.3, 2.2));
+  const fourSettled = pinchP >= 0.999;
+
+  // Persistent unit rings on separated single rods on "Once apart"
+  const rApart = [
+    smooth01(ramp(sec, tApart - 0.15, 0.45)),
+    smooth01(ramp(sec, tApart + 0.45, 0.45)),
+    smooth01(ramp(sec, tApart + 1.05, 0.45)),
+    smooth01(ramp(sec, tApart + 1.65, 0.45)),
+  ];
+
+  // Clean final cells: sequential completion bloom + ghost absent sister chromatids on "half the DNA"
+  const fourHalos = [0, 1, 2, 3].map((i) => easeOut01(ramp(sec, tSplit + 1.2 + i * 0.68, 0.8)));
+  const fourOrbGrow = [0, 1, 2, 3].map((i) => mix(1.0, 1.055, easeOut01(ramp(sec, tSplit + 1.35 + i * 0.68, 0.95))));
+  const fourRodCheck = [0, 1, 2, 3].map((i) => smooth01(ramp(sec, tSplit + 1.9 + i * 0.65, 0.55)));
+  const halfDnaReveal = easeOut01(ramp(sec, tHalf - 1.75, 1.85));
+  const rodSettle = easeOut01(ramp(sec, tHalf - 1.8, 1.8));
+  const warmShift = easeInOut01(ramp(sec, tHalf - 1.6, 2.5));
+  const fourFilter = `brightness(${mix(1.02, 0.96, warmShift).toFixed(3)}) saturate(${mix(1.02, 0.95, warmShift).toFixed(3)}) sepia(${mix(0.0, 0.22, warmShift).toFixed(3)})`;
+
+  // Map start -> stacked midline locked to exact cell scale (pairBgScale, NOT zoomUp!)
+  const curCellLCx = scaleFromPair(CELL_PAIR.left.cx, CELL_PAIR.left.cy, pairBgScale).x;
+  const curCellRCx = scaleFromPair(CELL_PAIR.right.cx, CELL_PAIR.right.cy, pairBgScale).x;
+  const curPoleLL = scaleFromPair(CELL_PAIR.left.poleL.x + 12, CELL_PAIR.left.cy, pairBgScale);
+  const curPoleLR = scaleFromPair(CELL_PAIR.left.poleR.x - 12, CELL_PAIR.left.cy, pairBgScale);
+  const curPoleRL = scaleFromPair(CELL_PAIR.right.poleL.x + 12, CELL_PAIR.right.cy, pairBgScale);
+  const curPoleRR = scaleFromPair(CELL_PAIR.right.poleR.x - 12, CELL_PAIR.right.cy, pairBgScale);
+
+  const startScaled = {
+    terra: scaleFromPair(S7_PAIR.terra.x, S7_PAIR.terra.y, pairBgScale),
+    sage: scaleFromPair(S7_PAIR.sage.x, S7_PAIR.sage.y, pairBgScale),
+    cobalt: scaleFromPair(S7_PAIR.cobalt.x, S7_PAIR.cobalt.y, pairBgScale),
+    ochre: scaleFromPair(S7_PAIR.ochre.x, S7_PAIR.ochre.y, pairBgScale),
+  };
+  const eqScaled = {
+    terra: { x: curCellLCx, y: S8_EQ.terra.y },
+    sage: { x: curCellLCx, y: S8_EQ.sage.y },
+    cobalt: { x: curCellRCx, y: S8_EQ.cobalt.y },
+    ochre: { x: curCellRCx, y: S8_EQ.ochre.y },
+  };
+
+  const tCenter = { x: mix(startScaled.terra.x, eqScaled.terra.x, eqP), y: mix(startScaled.terra.y, eqScaled.terra.y, eqP) };
+  const sCenter = { x: mix(startScaled.sage.x, eqScaled.sage.x, eqP), y: mix(startScaled.sage.y, eqScaled.sage.y, eqP) };
+  const cCenter = { x: mix(startScaled.cobalt.x, eqScaled.cobalt.x, eqP), y: mix(startScaled.cobalt.y, eqScaled.cobalt.y, eqP) };
+  const oCenter = { x: mix(startScaled.ochre.x, eqScaled.ochre.x, eqP), y: mix(startScaled.ochre.y, eqScaled.ochre.y, eqP) };
+
+  // Rods pull MUCH nearer to the poles (long ±158, short ±90), curving smoothly so zero rim clip or fiber crossing!
+  const pullLongDx = pullApart * 158;
+  const pullShortDx = pullApart * 90;
+  const pullLongDy = pullApart * 62;
+  const pullShortDy = pullApart * -46;
+
+  const longH = mix(CHROM_H.pairLong, CHROM_H.fourLong, lobeArrange) * (1 + rodSettle * 0.03);
+  const shortH = mix(CHROM_H.pairShort, CHROM_H.fourShort, lobeArrange) * (1 + rodSettle * 0.03);
+  const armDeg = mix(mix(10, 16, prepSplay), 0, easeOut01(pullApart));
+
+  const rods = [
+    { kind: "terracotta" as const, x: mix(tCenter.x - pullLongDx, S8_FOUR[0].xL, lobeArrange), y: mix(tCenter.y + pullLongDy, S8_FOUR[0].yL, lobeArrange), h: longH, deg: -armDeg, r: rApart[0] * (1 - lobeArrange) },
+    { kind: "sage" as const, x: mix(sCenter.x - pullShortDx, S8_FOUR[0].xS, lobeArrange), y: mix(sCenter.y + pullShortDy, S8_FOUR[0].yS, lobeArrange), h: shortH, deg: -armDeg, r: rApart[0] * (1 - lobeArrange) },
+    { kind: "terracotta" as const, x: mix(tCenter.x + pullLongDx, S8_FOUR[1].xL, lobeArrange), y: mix(tCenter.y + pullLongDy, S8_FOUR[1].yL, lobeArrange), h: longH, deg: armDeg, r: rApart[1] * (1 - lobeArrange) },
+    { kind: "sage" as const, x: mix(sCenter.x + pullShortDx, S8_FOUR[1].xS, lobeArrange), y: mix(sCenter.y + pullShortDy, S8_FOUR[1].yS, lobeArrange), h: shortH, deg: armDeg, r: rApart[1] * (1 - lobeArrange) },
+    { kind: "cobalt" as const, x: mix(cCenter.x - pullLongDx, S8_FOUR[2].xL, lobeArrange), y: mix(cCenter.y + pullLongDy, S8_FOUR[2].yL, lobeArrange), h: longH, deg: -armDeg, r: rApart[2] * (1 - lobeArrange) },
+    { kind: "ochre" as const, x: mix(oCenter.x - pullShortDx, S8_FOUR[2].xS, lobeArrange), y: mix(oCenter.y + pullShortDy, S8_FOUR[2].yS, lobeArrange), h: shortH, deg: -armDeg, r: rApart[2] * (1 - lobeArrange) },
+    { kind: "cobalt" as const, x: mix(cCenter.x + pullLongDx, S8_FOUR[3].xL, lobeArrange), y: mix(cCenter.y + pullLongDy, S8_FOUR[3].yL, lobeArrange), h: longH, deg: armDeg, r: rApart[3] * (1 - lobeArrange) },
+    { kind: "ochre" as const, x: mix(oCenter.x + pullShortDx, S8_FOUR[3].xS, lobeArrange), y: mix(oCenter.y + pullShortDy, S8_FOUR[3].yS, lobeArrange), h: shortH, deg: armDeg, r: rApart[3] * (1 - lobeArrange) },
+  ];
+
+  // Each fiber ends cleanly AT the exact waist center of its rod, drawn IN FRONT of the rod!
+  const fibOp = fibRetract;
+  const fibers: FiberSpec[] = [
+    { pole: curPoleLL, target: { x: rods[0].x, y: rods[0].y }, progress: fibExt, opacity: fibOp, tighten: fibTight, latchRipple: latch, waistGlow, bundle: true, strokeWidth: 4.5 },
+    { pole: curPoleLR, target: { x: rods[2].x, y: rods[2].y }, progress: fibExt, opacity: fibOp, tighten: fibTight, latchRipple: latch, waistGlow, bundle: true, strokeWidth: 4.5 },
+    { pole: curPoleLL, target: { x: rods[1].x, y: rods[1].y }, progress: fibExt, opacity: fibOp, tighten: fibTight, latchRipple: latch, waistGlow, bundle: true, strokeWidth: 4.5 },
+    { pole: curPoleLR, target: { x: rods[3].x, y: rods[3].y }, progress: fibExt, opacity: fibOp, tighten: fibTight, latchRipple: latch, waistGlow, bundle: true, strokeWidth: 4.5 },
+    { pole: curPoleRL, target: { x: rods[4].x, y: rods[4].y }, progress: fibExt, opacity: fibOp, tighten: fibTight, latchRipple: latch, waistGlow, bundle: true, strokeWidth: 4.5 },
+    { pole: curPoleRR, target: { x: rods[6].x, y: rods[6].y }, progress: fibExt, opacity: fibOp, tighten: fibTight, latchRipple: latch, waistGlow, bundle: true, strokeWidth: 4.5 },
+    { pole: curPoleRL, target: { x: rods[5].x, y: rods[5].y }, progress: fibExt, opacity: fibOp, tighten: fibTight, latchRipple: latch, waistGlow, bundle: true, strokeWidth: 4.5 },
+    { pole: curPoleRR, target: { x: rods[7].x, y: rods[7].y }, progress: fibExt, opacity: fibOp, tighten: fibTight, latchRipple: latch, waistGlow, bundle: true, strokeWidth: 4.5 },
+  ];
+
+  const claspOp = 1 - claspRel;
+  const claspScale = 1 + claspRel * 0.35;
+  const claspSplit = claspRel * 22;
+
+  // PinchingCell coordinates transitioning cleanly from enlarged cell-pair -> cell-four (0..1)
+  const pinchCxL = mix(S8_CELL_L_CX, (CELL_FOUR[0].cx + CELL_FOUR[1].cx) / 2, pinchP);
+  const pinchCxR = mix(S8_CELL_R_CX, (CELL_FOUR[2].cx + CELL_FOUR[3].cx) / 2, pinchP);
+  const pinchCy = mix(CELL_PAIR.left.cy, CELL_FOUR[0].cy, pinchP);
+  const pinchR = pinchP <= splitFrac
+    ? mix(285, 182, easeInOut01(prePinch))
+    : mix(182, 180, postPinch);
+  const pinchSep = pinchP <= splitFrac
+    ? mix(0, 182, easeInOut01(prePinch))
+    : mix(182, 212.5, easeInOut01(postPinch));
+  const pinchK = pinchP <= splitFrac ? mix(165, 0, Math.pow(prePinch, 1.35)) * Math.min(1, prePinch * 4) : 0;
+
+  return (
+    <Stage>
+      <PlateBackground src={mediaSrc("plum-ground.jpg")} filter={inPinch ? fourFilter : GRADE.work} />
+
+      {/* Two daughter cell orbs on the single plain plum-ground background */}
+      {!inPinch && (
+        <PairOrbs
+          mediaSrc={mediaSrc}
+          filter={GRADE.work}
+          scale={pairBgScale}
+          ty={0}
+        />
+      )}
+
+      {/* Two simultaneous single-rim continuous pinch paths (never doubled outlines!) */}
+      {inPinch && !fourSettled && (
+        <>
+          <PinchingCell
+        paint={mediaSrc("cell-single.jpg")}
+            id="meiosis2L"
+            cx={pinchCxL}
+            cy={pinchCy}
+            halfSep={pinchSep}
+            radius={pinchR}
+            smoothK={pinchK}
+            filter={fourFilter}
+            zIndex={2}
+          />
+          <PinchingCell
+        paint={mediaSrc("cell-single.jpg")}
+            id="meiosis2R"
+            cx={pinchCxR}
+            cy={pinchCy}
+            halfSep={pinchSep}
+            radius={pinchR}
+            smoothK={pinchK}
+            filter={fourFilter}
+            zIndex={2}
+          />
+        </>
+      )}
+
+      {/* Four clean finished cells once cytokinesis completes */}
+      {fourSettled &&
+        CELL_FOUR.map((c, i) => (
+          <LivingOrb
+            key={`four-orb-${i}`}
+            mediaSrc={mediaSrc}
+            cx={c.cx}
+            cy={c.cy}
+            diameter={c.orbD}
+            scale={fourOrbGrow[i]}
+            filter={fourFilter}
+            haloColor="rgba(240, 218, 160, 0.92)"
+            haloOpacity={fourHalos[i] * 0.68}
+            zIndex={2}
+          />
+        ))}
+
+      {/* Absent sister-chromatid silhouettes inside all four cells on "half the DNA" */}
+      {fourSettled && halfDnaReveal > 0.01 &&
+        S8_FOUR.map((c, idx) => (
+          <React.Fragment key={`ghost-${idx}`}>
+            <ChromosomeRod
+              mediaSrc={mediaSrc}
+              kind={c.longK}
+              x={c.xL + halfDnaReveal * 10}
+              y={c.yL}
+              height={CHROM_H.fourLong * (1 + rodSettle * 0.03)}
+              rotationDeg={halfDnaReveal * 14}
+              opacity={halfDnaReveal}
+              ghostOutline
+              zIndex={4}
+            />
+            <ChromosomeRod
+              mediaSrc={mediaSrc}
+              kind={c.shortK}
+              x={c.xS + halfDnaReveal * 8}
+              y={c.yS}
+              height={CHROM_H.fourShort * (1 + rodSettle * 0.03)}
+              rotationDeg={halfDnaReveal * 12}
+              opacity={halfDnaReveal}
+              ghostOutline
+              zIndex={4}
+            />
+          </React.Fragment>
+        ))}
+
+      {/* Carry-over haploid rings from s07 fading out smoothly */}
+      <GroupOutline
+        x={CELL_PAIR.left.cx}
+        y={CELL_PAIR.left.cy}
+        w={384}
+        h={384}
+        rx={192}
+        stroke="rgba(168, 122, 62, 0.84)"
+        fill="rgba(223, 210, 166, 0.22)"
+        strokeWidth={4.5}
+        opacity={prevRingFade * 0.95}
+      />
+      <GroupOutline
+        x={CELL_PAIR.right.cx}
+        y={CELL_PAIR.right.cy}
+        w={384}
+        h={384}
+        rx={192}
+        stroke="rgba(168, 122, 62, 0.84)"
+        fill="rgba(223, 210, 166, 0.22)"
+        strokeWidth={4.5}
+        opacity={prevRingFade * 0.92}
+      />
+
+      {/* Vertical equator dashed guides inside both cells */}
+      {midGuideOp > 0.01 && (
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, zIndex: 3, pointerEvents: "none", opacity: midGuideOp * 0.5 }}
+        >
+          <line x1={curCellLCx} y1={CELL_PAIR.left.cy - 250} x2={curCellLCx} y2={mix(CELL_PAIR.left.cy - 250, CELL_PAIR.left.cy + 250, midGuideDraw)} stroke={PALETTE.inkOnLight} strokeWidth={3} strokeDasharray="10 10" />
+          <line x1={curCellRCx} y1={CELL_PAIR.right.cy - 250} x2={curCellRCx} y2={mix(CELL_PAIR.right.cy - 250, CELL_PAIR.right.cy + 250, midGuideDraw)} stroke={PALETTE.inkOnLight} strokeWidth={3} strokeDasharray="10 10" />
+        </svg>
+      )}
+
+      {/* 8 chromatids -> 8 large clean single rods */}
+      {rods.map((rod, idx) => (
+        <ChromosomeRod
+          key={idx}
+          mediaSrc={mediaSrc}
+          kind={rod.kind}
+          x={rod.x}
+          y={rod.y}
+          height={rod.h}
+          rotationDeg={rod.deg}
+          highlight={Math.max(rod.r, fourSettled ? fourRodCheck[Math.floor(idx / 2)] * 0.58 : 0)}
+          highlightColor={PALETTE.pearlRing}
+          zIndex={6}
+        />
+      ))}
+
+      {/* Fibers drawn IN FRONT of rods (zIndex 7), ending cleanly at each waist with zero stubs */}
+      <PullingFibers
+        poles={[
+          { ...curPoleLL, opacity: poleOp, r: 6 + poleOp * 4 },
+          { ...curPoleLR, opacity: poleOp, r: 6 + poleOp * 4 },
+          { ...curPoleRL, opacity: poleOp, r: 6 + poleOp * 4 },
+          { ...curPoleRR, opacity: poleOp, r: 6 + poleOp * 4 },
+        ]}
+        fibers={fibers}
+        zIndex={3}
+      />
+
+      {/* 4 pearl waist clasps splitting apart cleanly on "joins let go" */}
+      {claspOp > 0.01 &&
+        [
+          { p: tCenter, sz: CHROM_H.pairClasp },
+          { p: sCenter, sz: CHROM_H.pairClasp * 0.88 },
+          { p: cCenter, sz: CHROM_H.pairClasp },
+          { p: oCenter, sz: CHROM_H.pairClasp * 0.88 },
+        ].map((c, idx) => (
+          <React.Fragment key={idx}>
+            <div
+              style={{
+                position: "absolute",
+                left: c.p.x - c.sz / 2 - claspSplit,
+                top: c.p.y - c.sz / 2,
+                width: c.sz,
+                height: c.sz,
+                transform: `scale(${claspScale})`,
+                opacity: claspOp,
+                zIndex: 8,
+                pointerEvents: "none",
+                clipPath: "inset(0 50% 0 0)",
+                filter: "drop-shadow(0 1px 4px rgba(46,33,48,0.45))",
+              }}
+            >
+              <Img src={mediaSrc("centromere-pearl.png") ?? ""} style={{ width: c.sz, height: c.sz, display: "block" }} />
+            </div>
+            <div
+              style={{
+                position: "absolute",
+                left: c.p.x - c.sz / 2 + claspSplit,
+                top: c.p.y - c.sz / 2,
+                width: c.sz,
+                height: c.sz,
+                transform: `scale(${claspScale})`,
+                opacity: claspOp,
+                zIndex: 8,
+                pointerEvents: "none",
+                clipPath: "inset(0 0 0 50%)",
+                filter: "drop-shadow(0 1px 4px rgba(46,33,48,0.45))",
+              }}
+            >
+              <Img src={mediaSrc("centromere-pearl.png") ?? ""} style={{ width: c.sz, height: c.sz, display: "block" }} />
+            </div>
+          </React.Fragment>
+        ))}
+
+      {/* Labels — strictly from script.json s08.labels */}
+      <PlateLabel
+        text="Haploid"
+        x={960}
+        y={848}
+        align="center"
+        fontSize={52}
+        fontWeight={700}
+        opacity={oldHaploidOut}
+      />
+      <PlateLabel text="Meiosis II" x={115} y={96} fontSize={46} opacity={meiosisIIOp} />
+      <PlateLabel
+        text="No DNA copying"
+        x={960}
+        y={846}
+        align="center"
+        fontSize={46}
+        opacity={noCopyLabelOp}
+      />
+      <PlateLabel
+        text="Haploid"
+        x={960}
+        y={836}
+        align="center"
+        fontSize={52}
+        fontWeight={700}
+        opacity={haploidEndOp}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 — Two short glimpses: (1) DNA swap (460 px!), (2) Unequal egg divisions
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { sec, at, fps, durationSec, mediaSrc } = useScene();
+  const tBefore = at("Before partners") / fps;
+  const tSwap = at("swap some DNA") / fps;
+  const tEggs = at("animals make eggs") / fps;
+  const tUnequal = at("divisions are unequal") / fps;
+  const tOneEgg = at("gives just one egg") / fps;
+
+  const g1In = easeInOut01(ramp(sec, 0, 0.85));
+  const g2In = easeInOut01(ramp(sec, tEggs - 0.55, 0.85));
+
+  const leanIn = easeInOut01(ramp(sec, tBefore, 1.0));
+  const swapDone = sec >= tSwap + 0.14;
+  const gleam = pulse(sec, tSwap + 0.04, 0.65);
+
+  const terraX = mix(812, 868, leanIn);
+  const cobaltX = mix(1108, 1052, leanIn);
+
+  const eggCx = 820;
+  const eggCy = 528;
+  const eggD = 512;
+
+  const bud1 = easeOut01(ramp(sec, tUnequal - 0.4, 1.0));
+  const bud2 = easeOut01(ramp(sec, tOneEgg - 0.9, 1.0));
+  // Small cells fade slowly over ~2.4 s (stay visible with their own small chromosomes!)
+  const tinyFade = mix(1.0, 0.14, smooth01(ramp(sec, tOneEgg - 0.3, Math.max(1.2, durationSec - (tOneEgg - 0.3)))));
+
+  const pb1X = mix(1062, 1148, bud1);
+  const pb1Y = mix(412, 342, bud1);
+  const pb2X = mix(1062, 1148, bud2);
+  const pb2Y = mix(644, 714, bud2);
+
+  const eggLabelOp = smooth01(ramp(sec, tEggs - 0.15, 0.35));
+
+  return (
+    <Stage>
+      {/* Opening carry-over from s08 four clean cells */}
+      {g1In < 0.995 && (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - g1In }}>
+          <PlateBackground src={mediaSrc("plum-ground.jpg")} filter="brightness(0.96) saturate(0.95) sepia(0.22)" />
+          {CELL_FOUR.map((c, i) => (
+            <LivingOrb
+              key={i}
+              mediaSrc={mediaSrc}
+              cx={c.cx}
+              cy={c.cy}
+              diameter={c.orbD}
+              scale={1.055}
+              filter="brightness(0.96) saturate(0.95) sepia(0.22)"
+              haloColor="rgba(240, 218, 160, 0.92)"
+              haloOpacity={0.68}
+              zIndex={2}
+            />
+          ))}
+          {S8_FOUR.map((c, idx) => (
+            <React.Fragment key={idx}>
+              <ChromosomeRod mediaSrc={mediaSrc} kind={c.longK} x={c.xL + 10} y={c.yL} height={CHROM_H.fourLong * 1.03} rotationDeg={14} ghostOutline zIndex={4} />
+              <ChromosomeRod mediaSrc={mediaSrc} kind={c.shortK} x={c.xS + 8} y={c.yS} height={CHROM_H.fourShort * 1.03} rotationDeg={12} ghostOutline zIndex={4} />
+              <ChromosomeRod mediaSrc={mediaSrc} kind={c.longK} x={c.xL} y={c.yL} height={CHROM_H.fourLong * 1.03} highlight={0.58} highlightColor={PALETTE.pearlRing} zIndex={6} />
+              <ChromosomeRod mediaSrc={mediaSrc} kind={c.shortK} x={c.xS} y={c.yS} height={CHROM_H.fourShort * 1.03} highlight={0.58} highlightColor={PALETTE.pearlRing} zIndex={6} />
+            </React.Fragment>
+          ))}
+        </div>
+      )}
+
+      {/* Glimpse 1: DNA swap flashback on cell-single (460 px chromosomes, INNER lower arms swapped!) */}
+      {g1In > 0.01 && g2In < 0.995 && (
+        <div style={{ position: "absolute", inset: 0, opacity: g1In * (1 - g2In) }}>
+          <PlateBackground src={mediaSrc("cell-single.jpg")} filter={GRADE.flashback} />
+
+          {/* Terracotta (left): left rod tilts -13 deg so its LOWER arm swings RIGHT (inner gap!) */}
+          <ChromosomeX
+            mediaSrc={mediaSrc}
+            kind="terracotta"
+            x={terraX}
+            y={CELL_SINGLE.cy}
+            height={CHROM_H.singleLong}
+            splayDeg={13}
+            leftExtraDeg={leanIn * -8}
+            claspSize={CHROM_H.singleClasp}
+            leftSwapKind={swapDone ? "cobalt" : undefined}
+          />
+          {/* Cobalt (right): right rod tilts +13 deg so its LOWER arm swings LEFT (inner gap!) */}
+          <ChromosomeX
+            mediaSrc={mediaSrc}
+            kind="cobalt"
+            x={cobaltX}
+            y={CELL_SINGLE.cy}
+            height={CHROM_H.singleLong}
+            splayDeg={13}
+            rightExtraDeg={leanIn * 8}
+            claspSize={CHROM_H.singleClasp}
+            rightSwapKind={swapDone ? "terracotta" : undefined}
+          />
+
+          {gleam > 0.01 && (
+            <div
+              style={{
+                position: "absolute",
+                left: 960 - 62,
+                top: 724 - 62,
+                width: 124,
+                height: 124,
+                borderRadius: "50%",
+                background:
+                  "radial-gradient(circle, rgba(255,250,235,0.92) 0%, rgba(255,244,210,0.45) 45%, rgba(255,244,210,0) 75%)",
+                opacity: gleam,
+                zIndex: 12,
+                pointerEvents: "none",
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Glimpse 2: Unequal egg divisions on seamless plum-ground.jpg */}
+      {g2In > 0.01 && (
+        <div style={{ position: "absolute", inset: 0, opacity: g2In }}>
+          <PlateBackground src={mediaSrc("plum-ground.jpg")} filter={GRADE.egg} />
+
+          {/* Tiny cell 1 keeps its own small chromosomes (cobalt + ochre) and fades slowly */}
+          {bud1 > 0.01 && (
+            <div
+              style={{
+                position: "absolute",
+                left: pb1X - 56,
+                top: pb1Y - 56,
+                width: 112,
+                height: 112,
+                opacity: bud1 * tinyFade,
+                zIndex: 5,
+              }}
+            >
+              <Img src={mediaSrc("tiny-cell.png") ?? ""} style={{ width: 112, height: 112, display: "block" }} />
+              <ChromosomeX mediaSrc={mediaSrc} kind="cobalt" x={44} y={56} height={44} splayDeg={13} claspSize={9} />
+              <ChromosomeX mediaSrc={mediaSrc} kind="ochre" x={70} y={60} height={30} splayDeg={13} claspSize={8} />
+            </div>
+          )}
+
+          {/* Tiny cell 2 keeps its own small chromosomes (terracotta + sage) and fades slowly */}
+          {bud2 > 0.01 && (
+            <div
+              style={{
+                position: "absolute",
+                left: pb2X - 54,
+                top: pb2Y - 54,
+                width: 108,
+                height: 108,
+                opacity: bud2 * tinyFade,
+                zIndex: 5,
+              }}
+            >
+              <Img src={mediaSrc("tiny-cell.png") ?? ""} style={{ width: 108, height: 108, display: "block" }} />
+              <ChromosomeRod mediaSrc={mediaSrc} kind="terracotta" x={46} y={54} height={36} zIndex={6} />
+              <ChromosomeRod mediaSrc={mediaSrc} kind="sage" x={64} y={58} height={24} zIndex={6} />
+            </div>
+          )}
+
+          {/* Large egg cell: clean (NO scattered granules), chromosomes 90 px high */}
+          <LivingOrb mediaSrc={mediaSrc} cx={eggCx} cy={eggCy} diameter={eggD} zIndex={6}>
+            <ChromosomeRod mediaSrc={mediaSrc} kind="terracotta" x={eggD / 2 - 34} y={eggD / 2} height={90} zIndex={7} />
+            <ChromosomeRod mediaSrc={mediaSrc} kind="sage" x={eggD / 2 + 34} y={eggD / 2 + 8} height={60} zIndex={7} />
+          </LivingOrb>
+
+          <PlateLabel
+            text="Egg"
+            x={eggCx}
+            y={eggCy + eggD / 2 + 54}
+            align="center"
+            fontSize={48}
+            fontWeight={700}
+            opacity={eggLabelOp}
+          />
+        </div>
+      )}
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10 — Full 4-row family tree: 1 single -> 1 copied -> 2 -> 4
+// ---------------------------------------------------------------------------
+const s10: React.FC = () => {
+  const { sec, at, fps, mediaSrc } = useScene();
+  const tCopyOnce = at("copies its DNA once") / fps;
+  const tDividesTwice = at("divides twice") / fps;
+  const tPairs = at("matched pairs part") / fps;
+  const tCopies = at("Then the copies") / fps;
+
+  // Step 1 ("Copy once"): row 1 -> row 2
+  const branch01Draw = easeOut01(ramp(sec, tCopyOnce - 0.35, 0.9));
+  const row2Bloom = easeOut01(ramp(sec, tCopyOnce - 0.1, 0.85));
+
+  // "divides twice" briefly pulses both division steps
+  const step1Pulse = pulse(sec, tDividesTwice - 0.1, 0.85);
+  const step2Pulse = pulse(sec, tDividesTwice + 0.32, 0.85);
+
+  // Step 2 ("Pairs part first"): row 2 -> row 3
+  const branch23Draw = Math.max(step1Pulse * 0.65, easeOut01(ramp(sec, tPairs - 0.55, 1.0)));
+  const row3Bloom = Math.max(step1Pulse * 0.6, easeOut01(ramp(sec, tPairs - 0.1, 0.85)));
+
+  // Step 3 ("Copies part second"): row 3 -> row 4
+  const branch34Draw = Math.max(step2Pulse * 0.65, easeOut01(ramp(sec, tCopies - 0.55, 1.0)));
+  const row4Bloom = Math.max(step2Pulse * 0.6, easeOut01(ramp(sec, tCopies - 0.1, 0.85)));
+
+  // Three labels stay softly readable from the start and LIGHT UP when each is said!
+  const lit1 = smooth01(ramp(sec, tCopyOnce - 0.2, 0.32));
+  const lit2 = smooth01(ramp(sec, tPairs - 0.2, 0.32));
+  const lit3 = smooth01(ramp(sec, tCopies - 0.2, 0.32));
+
+  const r1 = TREE.row1;
+  const r2 = TREE.row2;
+  const r3L = TREE.row3[0];
+  const r3R = TREE.row3[1];
+
+  const colDim = "rgba(245, 239, 230, 0.42)";
+  const colLit = PALETTE.ivory;
+
+  return (
+    <Stage>
+      <PlateBackground src={mediaSrc("plum-ground.jpg")} filter={GRADE.tree} />
+      <QuietMarginWash
+        src={mediaSrc("plum-ground.jpg")}
+        filter={GRADE.tree}
+        leftWidth={540}
+        leftFade={110}
+        blurPx={10}
+        zIndex={1}
+      />
+
+      <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        {/* Connecting paths across all 4 rows */}
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, zIndex: 2 }}
+        >
+          {/* Base quiet guide lines */}
+          <line x1={r1.cx} y1={r1.cy + r1.d / 2 - 4} x2={r2.cx} y2={r2.cy - r2.d / 2 + 4} stroke={PALETTE.ivorySoft} strokeWidth={3} opacity={0.38} />
+          <path d={`M ${r2.cx} ${r2.cy + r2.d / 2 - 4} C ${r2.cx} 540, ${r3L.cx} 500, ${r3L.cx} ${r3L.cy - r3L.d / 2 + 4}`} fill="none" stroke={PALETTE.ivorySoft} strokeWidth={3} opacity={0.38} />
+          <path d={`M ${r2.cx} ${r2.cy + r2.d / 2 - 4} C ${r2.cx} 540, ${r3R.cx} 500, ${r3R.cx} ${r3R.cy - r3R.d / 2 + 4}`} fill="none" stroke={PALETTE.ivorySoft} strokeWidth={3} opacity={0.38} />
+          <path d={`M ${r3L.cx} ${r3L.cy + r3L.d / 2 - 4} C ${r3L.cx} 800, ${TREE.row4[0].cx} 775, ${TREE.row4[0].cx} ${TREE.row4[0].cy - TREE.row4[0].d / 2 + 4}`} fill="none" stroke={PALETTE.ivorySoft} strokeWidth={2.8} opacity={0.38} />
+          <path d={`M ${r3L.cx} ${r3L.cy + r3L.d / 2 - 4} C ${r3L.cx} 800, ${TREE.row4[1].cx} 775, ${TREE.row4[1].cx} ${TREE.row4[1].cy - TREE.row4[1].d / 2 + 4}`} fill="none" stroke={PALETTE.ivorySoft} strokeWidth={2.8} opacity={0.38} />
+          <path d={`M ${r3R.cx} ${r3R.cy + r3R.d / 2 - 4} C ${r3R.cx} 800, ${TREE.row4[2].cx} 775, ${TREE.row4[2].cx} ${TREE.row4[2].cy - TREE.row4[2].d / 2 + 4}`} fill="none" stroke={PALETTE.ivorySoft} strokeWidth={2.8} opacity={0.38} />
+          <path d={`M ${r3R.cx} ${r3R.cy + r3R.d / 2 - 4} C ${r3R.cx} 800, ${TREE.row4[3].cx} 775, ${TREE.row4[3].cx} ${TREE.row4[3].cy - TREE.row4[3].d / 2 + 4}`} fill="none" stroke={PALETTE.ivorySoft} strokeWidth={2.8} opacity={0.38} />
+
+          {/* Lit step 1 line: row 1 -> row 2 */}
+          {branch01Draw > 0.01 && (
+            <line
+              x1={r1.cx}
+              y1={r1.cy + r1.d / 2 - 4}
+              x2={r2.cx}
+              y2={mix(r1.cy + r1.d / 2 - 4, r2.cy - r2.d / 2 + 4, branch01Draw)}
+              stroke={PALETTE.goldFiber}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+            />
+          )}
+
+          {/* Lit step 2 lines: row 2 -> row 3 */}
+          {branch23Draw > 0.01 && (
+            <>
+              <path d={`M ${r2.cx} ${r2.cy + r2.d / 2 - 4} C ${r2.cx} 540, ${r3L.cx} 500, ${r3L.cx} ${r3L.cy - r3L.d / 2 + 4}`} fill="none" stroke="#e8a586" strokeWidth={5.5} strokeLinecap="round" strokeDasharray="460" strokeDashoffset={460 * (1 - branch23Draw)} opacity={0.94} />
+              <path d={`M ${r2.cx} ${r2.cy + r2.d / 2 - 4} C ${r2.cx} 540, ${r3R.cx} 500, ${r3R.cx} ${r3R.cy - r3R.d / 2 + 4}`} fill="none" stroke="#93b5e8" strokeWidth={5.5} strokeLinecap="round" strokeDasharray="460" strokeDashoffset={460 * (1 - branch23Draw)} opacity={0.94} />
+            </>
+          )}
+
+          {/* Lit step 3 lines: row 3 -> row 4 */}
+          {branch34Draw > 0.01 && (
+            <>
+              <path d={`M ${r3L.cx} ${r3L.cy + r3L.d / 2 - 4} C ${r3L.cx} 800, ${TREE.row4[0].cx} 775, ${TREE.row4[0].cx} ${TREE.row4[0].cy - TREE.row4[0].d / 2 + 4}`} fill="none" stroke="#e8a586" strokeWidth={5} strokeLinecap="round" strokeDasharray="360" strokeDashoffset={360 * (1 - branch34Draw)} opacity={0.94} />
+              <path d={`M ${r3L.cx} ${r3L.cy + r3L.d / 2 - 4} C ${r3L.cx} 800, ${TREE.row4[1].cx} 775, ${TREE.row4[1].cx} ${TREE.row4[1].cy - TREE.row4[1].d / 2 + 4}`} fill="none" stroke="#e8a586" strokeWidth={5} strokeLinecap="round" strokeDasharray="360" strokeDashoffset={360 * (1 - branch34Draw)} opacity={0.94} />
+              <path d={`M ${r3R.cx} ${r3R.cy + r3R.d / 2 - 4} C ${r3R.cx} 800, ${TREE.row4[2].cx} 775, ${TREE.row4[2].cx} ${TREE.row4[2].cy - TREE.row4[2].d / 2 + 4}`} fill="none" stroke="#93b5e8" strokeWidth={5} strokeLinecap="round" strokeDasharray="360" strokeDashoffset={360 * (1 - branch34Draw)} opacity={0.94} />
+              <path d={`M ${r3R.cx} ${r3R.cy + r3R.d / 2 - 4} C ${r3R.cx} 800, ${TREE.row4[3].cx} 775, ${TREE.row4[3].cx} ${TREE.row4[3].cy - TREE.row4[3].d / 2 + 4}`} fill="none" stroke="#93b5e8" strokeWidth={5} strokeLinecap="round" strokeDasharray="360" strokeDashoffset={360 * (1 - branch34Draw)} opacity={0.94} />
+            </>
+          )}
+        </svg>
+
+        {/* ROW 1: 1 cell with 4 SINGLE rods (ochre under terracotta, sage under cobalt) */}
+        <LivingOrb
+          mediaSrc={mediaSrc}
+          cx={r1.cx}
+          cy={r1.cy}
+          diameter={r1.d}
+          haloColor={PALETTE.goldFiber}
+          haloOpacity={0.32 + row2Bloom * 0.35}
+          zIndex={4}
+        >
+          <ChromosomeRod mediaSrc={mediaSrc} kind="terracotta" x={r1.d * 0.37} y={r1.d * 0.35} height={CHROM_H.treeSingleLong} />
+          <ChromosomeRod mediaSrc={mediaSrc} kind="cobalt" x={r1.d * 0.63} y={r1.d * 0.35} height={CHROM_H.treeSingleLong} />
+          <ChromosomeRod mediaSrc={mediaSrc} kind="sage" x={r1.d * 0.37} y={r1.d * 0.72} height={CHROM_H.treeSingleShort} />
+          <ChromosomeRod mediaSrc={mediaSrc} kind="ochre" x={r1.d * 0.63} y={r1.d * 0.72} height={CHROM_H.treeSingleShort} />
+        </LivingOrb>
+
+        {/* ROW 2: 1 cell with 4 DOUBLED chromosomes */}
+        <LivingOrb
+          mediaSrc={mediaSrc}
+          cx={r2.cx}
+          cy={r2.cy}
+          diameter={r2.d}
+          scale={1 + row2Bloom * 0.04}
+          haloColor={PALETTE.goldFiber}
+          haloOpacity={row2Bloom * 0.85}
+          zIndex={4}
+        >
+          <ChromosomeX mediaSrc={mediaSrc} kind="terracotta" x={r2.d * 0.36} y={r2.d * 0.34} height={CHROM_H.treeCopyLong} splayDeg={12} claspSize={CHROM_H.treeCopyClasp} />
+          <ChromosomeX mediaSrc={mediaSrc} kind="cobalt" x={r2.d * 0.64} y={r2.d * 0.34} height={CHROM_H.treeCopyLong} splayDeg={12} claspSize={CHROM_H.treeCopyClasp} />
+          <ChromosomeX mediaSrc={mediaSrc} kind="sage" x={r2.d * 0.36} y={r2.d * 0.72} height={CHROM_H.treeCopyShort} splayDeg={12} claspSize={CHROM_H.treeCopyClasp * 0.85} />
+          <ChromosomeX mediaSrc={mediaSrc} kind="ochre" x={r2.d * 0.64} y={r2.d * 0.72} height={CHROM_H.treeCopyShort} splayDeg={12} claspSize={CHROM_H.treeCopyClasp * 0.85} />
+        </LivingOrb>
+
+        {/* ROW 3: 2 haploid cells, still doubled */}
+        <LivingOrb
+          mediaSrc={mediaSrc}
+          cx={r3L.cx}
+          cy={r3L.cy}
+          diameter={r3L.d}
+          scale={1 + row3Bloom * 0.04}
+          haloColor="#e8a586"
+          haloOpacity={row3Bloom * 0.85}
+          zIndex={4}
+        >
+          <ChromosomeX mediaSrc={mediaSrc} kind="terracotta" x={r3L.d * 0.36} y={r3L.d * 0.49} height={CHROM_H.treeMidLong} splayDeg={12} claspSize={CHROM_H.treeMidClasp} />
+          <ChromosomeX mediaSrc={mediaSrc} kind="sage" x={r3L.d * 0.67} y={r3L.d * 0.55} height={CHROM_H.treeMidShort} splayDeg={12} claspSize={CHROM_H.treeMidClasp * 0.85} />
+        </LivingOrb>
+        <LivingOrb
+          mediaSrc={mediaSrc}
+          cx={r3R.cx}
+          cy={r3R.cy}
+          diameter={r3R.d}
+          scale={1 + row3Bloom * 0.04}
+          haloColor="#93b5e8"
+          haloOpacity={row3Bloom * 0.85}
+          zIndex={4}
+        >
+          <ChromosomeX mediaSrc={mediaSrc} kind="cobalt" x={r3R.d * 0.36} y={r3R.d * 0.49} height={CHROM_H.treeMidLong} splayDeg={12} claspSize={CHROM_H.treeMidClasp} />
+          <ChromosomeX mediaSrc={mediaSrc} kind="ochre" x={r3R.d * 0.67} y={r3R.d * 0.55} height={CHROM_H.treeMidShort} splayDeg={12} claspSize={CHROM_H.treeMidClasp * 0.85} />
+        </LivingOrb>
+
+        {/* ROW 4: 4 haploid cells, single rods */}
+        {TREE.row4.map((b, idx) => {
+          const isLeft = idx < 2;
+          return (
+            <LivingOrb
+              key={idx}
+              mediaSrc={mediaSrc}
+              cx={b.cx}
+              cy={b.cy}
+              diameter={b.d}
+              scale={1 + row4Bloom * 0.04}
+              haloColor={isLeft ? "#e8a586" : "#93b5e8"}
+              haloOpacity={row4Bloom * 0.85}
+              zIndex={4}
+            >
+              <ChromosomeRod
+                mediaSrc={mediaSrc}
+                kind={isLeft ? "terracotta" : "cobalt"}
+                x={b.d * 0.37}
+                y={b.d * 0.49}
+                height={CHROM_H.treeBotLong}
+              />
+              <ChromosomeRod
+                mediaSrc={mediaSrc}
+                kind={isLeft ? "sage" : "ochre"}
+                x={b.d * 0.65}
+                y={b.d * 0.55}
+                height={CHROM_H.treeBotShort}
+              />
+            </LivingOrb>
+          );
+        })}
+      </div>
+
+      {/* Three labels at the left, each level with its step, lighting up when spoken */}
+      <PlateLabel
+        text="Copy once"
+        x={TREE.labelX}
+        y={TREE.step1Y}
+        align="left"
+        fontSize={46}
+        fontWeight={lit1 > 0.5 ? 700 : 600}
+        color={lit1 > 0.5 ? colLit : colDim}
+        underline={lit1}
+      />
+      <PlateLabel
+        text="Pairs part first"
+        x={TREE.labelX}
+        y={TREE.step2Y}
+        align="left"
+        fontSize={46}
+        fontWeight={lit2 > 0.5 ? 700 : 600}
+        color={lit2 > 0.5 ? colLit : colDim}
+        underline={lit2}
+      />
+      <PlateLabel
+        text="Copies part second"
+        x={TREE.labelX}
+        y={TREE.step3Y}
+        align="left"
+        fontSize={46}
+        fontWeight={lit3 > 0.5 ? 700 : 600}
+        color={lit3 > 0.5 ? colLit : colDim}
+        underline={lit3}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11_end_card — Shared STEMhop end card (3.9 s)
+// ---------------------------------------------------------------------------
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s04b,
+  s04c,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};
