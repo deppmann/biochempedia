@@ -529,7 +529,7 @@ const COURSE_DEFINITIONS: Course[] = [
     units: [
       {
         name: 'Neurons and their signals',
-        slugs: ['nervous-system-map', 'neurons-and-glia-at-work', 'resting-membrane-passive', 'action-potential'],
+        slugs: ['nervous-system-map', 'neurons-and-glia-at-work', 'ion-channels-and-gradients', 'resting-membrane-passive', 'action-potential'],
       },
       {
         name: 'Synapses and plasticity',

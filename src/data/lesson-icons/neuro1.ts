@@ -28,6 +28,11 @@ export const ICONS: Record<string, IconArt> = {
       + `<rect x="24" y="24" width="10" height="8" rx="3" /><rect x="37" y="24" width="10" height="8" rx="3" />`,
     gold: `<rect x="16" y="25.5" width="6.5" height="5" rx="2.5" ${GF} />`,
   },
+  'ion-channels-and-gradients': {
+    label: 'A gated opening in a membrane, crowded dots on one side and few on the other, one gold ion passing through',
+    ink: p('M5 24 H21 M5 32 H21 M35 24 H51 M35 32 H51') + p('M21 20 V36 M35 20 V36') + [8, 16, 24, 33, 41, 49].map((x) => dot(x, 9, 1.9)).join('') + [12, 21, 37, 46].map((x) => dot(x, 15, 1.9)).join('') + dot(14, 44, 1.9) + dot(43, 44, 1.9),
+    gold: gd(28, 25, 3) + gp(`M28 31 V45 ${ah(28, 46, 'd', 3)}`),
+  },
   'resting-membrane-passive': {
     label: 'The membrane drawn as a circuit: a resistor and a battery in one branch, a capacitor in the other',
     ink: p('M10 10 H46 M10 46 H46') + p('M18 10 V14 L14 16.5 L22 20 L14 23.5 L22 27 L18 29.5 V33 M18 38 V46')
