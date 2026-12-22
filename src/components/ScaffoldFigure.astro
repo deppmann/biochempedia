@@ -13,7 +13,7 @@
    drawn by code:" or "Drawn by code:" (scripts/check-figures.mjs).
    ============================================================================ */
 import FigureZoom from './FigureZoom.astro';
-import { figureLabel } from '../lib/figure-kind.mjs';
+import { figureLabel, figureAltText } from '../lib/figure-kind.mjs';
 
 interface Props {
   /** /figures/<lesson slug>/<id>.webp */
@@ -33,7 +33,7 @@ const shown = new Set(given);
 const missing = keyItems.filter((_, i) => !shown.has(i)).slice().sort((a, b) => a.localeCompare(b));
 ---
 <figure class="scaffold-figure">
-  <FigureZoom src={src} alt={alt} width={width} height={height} />
+  <FigureZoom src={src} alt={figureAltText(alt)} width={width} height={height} />
   <figcaption>
     {/* Most help: the full key. */}
     <ol class="sfig-key sup-min-2" aria-label="Labels">
@@ -73,7 +73,7 @@ const missing = keyItems.filter((_, i) => !shown.has(i)).slice().sort((a, b) => 
     line-height: 1.45;
     color: var(--ddp-color-ink-soft);
   }
-  /* Visible disclosure, so a sighted reader sees what the alt text already says. */
+  /* Visible disclosure, for every reader: the alt text itself is printed without it. */
   .fig-ai {
     display: inline-block;
     margin-left: 0.5rem;

@@ -19,7 +19,7 @@ import LessonLinks from '../../../components/LessonLinks.astro';
 import HopSentence from '../../../components/hop/HopSentence.astro';
 import PredictAgain from '../../../components/PredictAgain.astro';
 import { predictsOf } from '../../../lib/predicts';
-import { figureLabel } from '../../../lib/figure-kind.mjs';
+import { figureLabel, figureAltText } from '../../../lib/figure-kind.mjs';
 
 export async function getStaticPaths() {
   // Same rule as the lesson route: drafts only in `astro dev`.
@@ -80,7 +80,7 @@ const courseSkim = COURSES.some((c) => c.slug === course.slug) ? courseSkimHref(
           {s.figures.map((f) => (
             <figure>
               <a href={s.slug ? `${full}#${s.slug}` : full}>
-                <img src={f.src} alt={f.alt} width={f.width} height={f.height} loading="lazy" decoding="async" />
+                <img src={f.src} alt={figureAltText(f.alt)} width={f.width} height={f.height} loading="lazy" decoding="async" />
               </a>
               <figcaption>
                 {f.keyItems.length > 0 && <ol class="skim-key">{f.keyItems.map((k) => <li>{k}</li>)}</ol>}

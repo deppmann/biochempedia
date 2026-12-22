@@ -25,7 +25,6 @@ import { fromHtml } from 'hast-util-from-html';
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { SITE_ORIGIN } from '../src/lib/site-host.mjs';
-import { figureLabel, figureAltText } from '../src/lib/figure-kind.mjs';
 
 const dist = process.argv[2] || 'dist';
 const SITE = SITE_ORIGIN;
@@ -153,9 +152,11 @@ function figure(f) {
   if (has(f, 'lesson-figure')) {
     const img = find(f, (n) => n.tagName === 'img');
     const cap = find(f, (n) => n.tagName === 'figcaption');
-    const rawAlt = squash(String(img?.properties?.alt || ''));
-    const kind = figureLabel(rawAlt).replace(/^Drawn/, 'drawn');
-    const alt = figureAltText(rawAlt);
+    const alt = squash(String(img?.properties?.alt || ''));
+    // How it was made is the tag in the caption; the page's alt text starts with what the picture shows.
+    const tag = cap && find(cap, (n) => has(n, 'fig-ai'));
+    if (!tag) throw new Error(`agent-markdown: a lesson figure has no visible label saying how it was made (${img?.properties?.src})`);
+    const kind = squash(text(tag)).replace(/^Drawn/, 'drawn');
     const capText = cap ? para(cap).replace(/\s*(AI-generated illustration|AI-painted over a layout drawn by code|Drawn by code)\.?\s*$/i, '') : '';
     return `*Figure (${kind}).* ${capText}${alt ? ` Image: ${alt}` : ''}`.trim() + '\n\n';
   }
