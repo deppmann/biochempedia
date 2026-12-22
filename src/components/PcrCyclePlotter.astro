@@ -43,7 +43,7 @@
 
   <p class="pcp-verdict" data-verdict role="status"></p>
 
-  <p class="pcp-foot">Keep the rule: a lower Ct means more starting template, and at 100% efficiency one cycle earlier means twice as much; a plateau hides the starting amount at the end but not at the threshold. The plateau level and threshold height are relative units, a sketch of the logic.</p>
+  <p class="pcp-foot">Keep the rule: with matched efficiency and the same threshold, a lower Ct means more starting template, and at 100% efficiency one cycle earlier means twice as much; a plateau hides the starting amount at the end but not at the threshold. The plateau level and threshold height are relative units, a sketch of the logic.</p>
 </figure>
 
 <script>
@@ -154,7 +154,7 @@
       g.appendChild(el('path', { d: path(real, cyc), fill: 'none', stroke: TEAL, 'stroke-width': 2.4 }));
       plot.appendChild(g);
       // end marker
-      plot.appendChild(el('circle', { cx: X(cyc), cy: Math.min(H - B, Math.max(T, Y(real[cyc]))), r: 3.5, fill: TEAL }));
+      if (Y(real[cyc]) >= T) plot.appendChild(el('circle', { cx: X(cyc), cy: Math.min(H - B, Y(real[cyc])), r: 3.5, fill: TEAL }));
 
       // Ct marker
       const ctObs = firstAt(real, THRESH);
@@ -185,12 +185,12 @@
       const eTxt = E === 1 ? 'perfect doubling (each cycle multiplies the copies by 2)' : `an efficiency of ${Math.round(E * 100)}% (each cycle multiplies the copies by ${(1 + E).toFixed(2)})`;
       let v = `With ${n0.toLocaleString('en-US')} starting cop${n0 === 1 ? 'y' : 'ies'} and ${eTxt}, ${cyc} cycles give ${fmt(ideal[cyc])} copies in the ideal model.`;
       if (cyc === 0) v = `Before any cycle there are only the ${n0.toLocaleString('en-US')} starting cop${n0 === 1 ? 'y' : 'ies'}.`;
-      if (plat && real[cyc] < ideal[cyc] * 0.98) v += ` The plotted reaction has stopped short, at ${fmt(real[cyc])}: amplification is exponential only in the early cycles, then it slows and levels off (sketch level).`;
+      if (plat && real[cyc] < ideal[cyc] * 0.98) v += ` The plotted reaction has fallen behind the ideal curve, at ${fmt(real[cyc])}: amplification is exponential only in the early cycles, then it slows and levels off (sketch level).`;
       else if (plat) v += ' So far the reaction is still in the exponential phase, and tracks the ideal curve.';
       if (ctObs < 0) v += ' The curve never reaches the threshold in 40 cycles, so no Ct can be read.';
       else if (ctObs > cyc) v += ` The run stops before the curve reaches the threshold; it would cross at cycle ${ctObs}.`;
       else v += ` The curve crosses the threshold at Ct = ${ctObs}; half as much template would, by the formula, cross about ${E === 1 ? 'one cycle' : (Math.log(2) / Math.log(1 + E)).toFixed(1) + ' cycles'} later, and twice as much about that many cycles earlier.`;
-      if (plat && ctObs >= 0 && real[cyc] >= CAP * 0.9 && cyc >= 38) v += ' In the model system the lesson cites, different starting amounts converged on the same final level, as they do in this sketch once each run reaches the plateau, so a bright endpoint band does not tell you the starting amount; the Ct does.';
+      if (plat && ctObs >= 0 && real[cyc] >= CAP * 0.9 && cyc >= 38) v += ' In the model system the lesson cites, different starting amounts converged on the same final level, as they do in this sketch once each run reaches the plateau, so a bright endpoint band does not tell you the starting amount; with matched efficiency and the same threshold, a lower Ct means more starting template.';
       verdict.textContent = v;
     }
     ['n0', 'cyc', 'eff', 'plat'].forEach((k) => {

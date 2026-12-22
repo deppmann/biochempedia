@@ -38,7 +38,7 @@
   <p class="wnb-why" data-why role="status"></p>
 
   <p class="wnb-assume"><strong>In this sketch:</strong> an invented watershed, boundary from canopy to bedrock; rates hold steady through the year; water, with its dissolved nitrogen, leaves only by the stream; denitrification is held at 2, the soil organic N pool at 4,500 and gross mineralisation at 90; all fluxes are kg N ha⁻¹ yr⁻¹. The 45 and 180 in the check are halved and doubled values, in this sketch. The sketch shows the logic of a budget, and the invented rise in export shows the direction of the Hubbard Brook result, not its size.</p>
-  <p class="wnb-foot">Keep the rule: change in stock = inputs − outputs for a stated boundary and interval. Mineralisation is an output of the soil pool and an input of the plant pool, so it cancels in the whole-watershed sum, even when it is the largest flux.</p>
+  <p class="wnb-foot">Keep the rule: change in stock = inputs − outputs for a stated boundary and interval. Mineralisation turns soil organic nitrogen into ammonium, and both are inside the watershed, so it cancels in the whole-watershed sum, even when it is the largest flux.</p>
 </figure>
 
 <script>
@@ -123,7 +123,7 @@
       plot.appendChild(el('polygon', { points: `205,126 214,132 205,138`, fill: mc }));
       text(170, 110, 'mineralisation');
       text(170, 121, `${MIN} (internal)`, { 'font-weight': 700, fill: GREEN });
-      text(170, 180, 'internal loop: stays inside the boundary');
+      text(170, 180, isCut ? 'loop broken: some of its N leaves in the stream' : 'internal loop: stays inside the boundary');
 
       // readouts
       rIo.textContent = `${inputs} | ${outputs}`;
@@ -141,7 +141,7 @@
       if (isCut) parts.push('With the forest cut and regrowth suppressed, plant uptake stops but mineralisation and nitrification continue, and nitrate, a mobile anion that soil holds weakly, washes into the stream. The 40 is an invented export: at Hubbard Brook export rose after the cut, but the sketch does not give the measured size.');
       if (isCut) parts.push(`Mineralisation, ${MIN}, continues, yet it is absent from the sum: the sum counts only what crosses the boundary.`);
       else parts.push(inputs > 0
-        ? `Mineralisation, ${MIN}, is about ${(MIN / inputs).toFixed(1)} times the external inputs, yet it is absent from the sum: it leaves the soil pool and enters the plant pool.`
+        ? `Mineralisation, ${MIN}, is about ${(MIN / inputs).toFixed(1)} times the external inputs, yet it is absent from the sum: it only turns soil organic nitrogen into ammonium inside the boundary.`
         : `Mineralisation, ${MIN}, is the largest flux here, yet it is absent from the sum: the sum counts only what crosses the boundary.`);
       why.textContent = parts.join(' ');
     }

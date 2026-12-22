@@ -237,7 +237,7 @@ const SensitivityHumps: React.FC<{
     8,
     width - 8,
     baseY,
-    width * 0.72,
+    width * 0.63,   // the red cone peaks near 560 nm: yellow-green on this strip, not orange
     width * 0.165,
     maxH * 0.92 * clamp(coralProgress)
   );
@@ -1581,42 +1581,30 @@ const s05_retina_and_cones: React.FC = () => {
                   );
                 })}
 
-                {/* Brain-bound AMBER pulses exiting from the neighboring cells (back of the eye) */}
-                <path
-                  d="M 726,248 L 726,154 L 1460,154"
-                  fill="none"
-                  stroke={AMBER}
-                  strokeWidth={6}
-                  strokeDasharray="14 12"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M 900,244 L 900,154"
-                  fill="none"
-                  stroke={AMBER}
-                  strokeWidth={6}
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M 1074,250 L 1074,154"
-                  fill="none"
-                  stroke={AMBER}
-                  strokeWidth={6}
-                  strokeLinecap="round"
-                />
-                <polygon points="1484,154 1456,140 1456,168" fill={AMBER} />
-                {[0, 1, 2].map((j) => {
-                  const flowP = (pulseT * 1.4 + j * 0.33) % 1;
-                  return (
+                {/* Each cone's message keeps its own line on the way to the brain: they are compared, not pooled */}
+                {[
+                  { cx: 726, y0: 248, y: 124 },
+                  { cx: 900, y0: 244, y: 156 },
+                  { cx: 1074, y0: 250, y: 188 },
+                ].map((w, i) => (
+                  <g key={`line-${i}`}>
+                    <path
+                      d={`M ${w.cx},${w.y0} L ${w.cx},${w.y} L 1460,${w.y}`}
+                      fill="none"
+                      stroke={AMBER}
+                      strokeWidth={5}
+                      strokeDasharray="14 12"
+                      strokeLinecap="round"
+                    />
+                    <polygon points={`1482,${w.y} 1458,${w.y - 11} 1458,${w.y + 11}`} fill={AMBER} />
                     <circle
-                      key={`out-${j}`}
-                      cx={lerp(1080, 1448, flowP)}
-                      cy={154}
-                      r={12}
+                      cx={lerp(w.cx, 1448, (pulseT * 1.1 + i * 0.29) % 1)}
+                      cy={w.y}
+                      r={11}
                       fill={AMBER_BRIGHT}
                     />
-                  );
-                })}
+                  </g>
+                ))}
               </g>
             ) : null}
 
@@ -1722,7 +1710,7 @@ const s05_retina_and_cones: React.FC = () => {
           <Illustration
             poses={[{ src: "cone_coral.png", atFrame: 0 }]}
             fullBleed
-            x={1170}
+            x={1035}
             y={576}
             width={240}
             height={360}
@@ -2340,6 +2328,9 @@ const ThreeConePanel: React.FC<{
   labelPulse,
 }) => {
   const slideOffset = lerp(54, 0, othersIn);
+  // As the curves come in, each cone moves over its own curve's peak on the strip.
+  const toPeak = (peak: number, slot: number) =>
+    clamp(humpsAlpha) * (44 + (width - 88) * peak - (70 + (width - 140) * slot));
 
   return (
     <div
@@ -2395,7 +2386,7 @@ const ThreeConePanel: React.FC<{
             width: 126,
             height: 186,
             opacity: othersIn,
-            transform: `translateX(${-slideOffset}px)`,
+            transform: `translateX(${-slideOffset + toPeak(0.24, 1 / 6)}px)`,
           }}
         >
           <Illustration
@@ -2407,7 +2398,14 @@ const ThreeConePanel: React.FC<{
             height={186}
           />
         </div>
-        <div style={{ position: "relative", width: 126, height: 186 }}>
+        <div
+          style={{
+            position: "relative",
+            width: 126,
+            height: 186,
+            transform: `translateX(${toPeak(0.54, 0.5)}px)`,
+          }}
+        >
           <Illustration
             poses={[{ src: "cone_emerald.png", atFrame: 0 }]}
             fullBleed
@@ -2423,7 +2421,7 @@ const ThreeConePanel: React.FC<{
             width: 126,
             height: 186,
             opacity: othersIn,
-            transform: `translateX(${slideOffset}px)`,
+            transform: `translateX(${slideOffset + toPeak(0.63, 5 / 6)}px)`,
           }}
         >
           <Illustration
@@ -2504,11 +2502,11 @@ const s10_three_cones_break_tie: React.FC = () => {
   const labelPulse = pulseWave(frame, exampleBarsF, 36);
   const humpsIn = fadeIn(frame, realEyesF - 4, 20);
 
-  // Green marker: low blue (0.18), half emerald (0.50), low coral (0.22)
+  // Green marker: low blue (0.18), half emerald (0.50), coral 0.30: read off the sensitivity curves where blue is 0.18
   const greenLevels: [number, number, number] = [
     lerp(0, 0.18, patternT),
     0.5,
-    lerp(0, 0.22, patternT),
+    lerp(0, 0.3, patternT),
   ];
 
   // Yellow marker: very low blue (0.08), SAME half emerald (0.50), tall coral (0.88)
@@ -2646,7 +2644,7 @@ const s11_three_markers_compare: React.FC = () => {
   const insideBarsT = easeOutCubic(progress(frame, brainF + 14, 22));
   const swatchesIn = fadeIn(frame, Math.max(0, buildColorF - 6), 16);
 
-  const greenBars: [number, number, number] = [0.18, 0.5, 0.22];
+  const greenBars: [number, number, number] = [0.18, 0.5, 0.3];
   const blueBars: [number, number, number] = [
     0.86 * blueBarsT,
     0.2 * blueBarsT,
@@ -2872,7 +2870,7 @@ const s12_close_answer: React.FC = () => {
   const eyeX = 1282;
   const eyeY = 478;
 
-  const greenPattern = [0.22, 0.62, 0.26];
+  const greenPattern = [0.22, 0.62, 0.37];
   const barColors = [CONE_BLUE, CONE_EMERALD, CONE_CORAL];
 
   return (
@@ -2967,20 +2965,29 @@ const s12_close_answer: React.FC = () => {
 
         {signalFlowT > 0.01 ? (
           <g>
+            {/* along the optic nerve, then through the brain to its back, where sight is worked out */}
             <path
-              d="M 1338,476 C 1358,472 1368,448 1382,414"
+              d="M 1345,478 L 1400,474 C 1490,472 1600,480 1662,424"
               fill="none"
               stroke={AMBER}
               strokeWidth={6}
               strokeDasharray="12 10"
               strokeDashoffset={lerp(110, 0, signalFlowT)}
               strokeLinecap="round"
+              opacity={clamp(signalFlowT * 3)}
             />
             {[0, 1, 2].map((i) => {
               const p = clamp(signalFlowT * 1.4 - i * 0.22);
               if (p <= 0.01) return null;
-              const cx = lerp(1340, 1382, p);
-              const cy = lerp(475, 416, p);
+              const u = clamp((p - 0.18) / 0.82);
+              const v = 1 - u;
+              const onNerve = p < 0.18;
+              const cx = onNerve
+                ? lerp(1345, 1400, p / 0.18)
+                : v * v * v * 1400 + 3 * v * v * u * 1490 + 3 * v * u * u * 1600 + u * u * u * 1662;
+              const cy = onNerve
+                ? lerp(478, 474, p / 0.18)
+                : v * v * v * 474 + 3 * v * v * u * 472 + 3 * v * u * u * 480 + u * u * u * 424;
               return <circle key={i} cx={cx} cy={cy} r={8} fill={AMBER_BRIGHT} />;
             })}
           </g>
@@ -3099,14 +3106,14 @@ const s12_close_answer: React.FC = () => {
         </div>
       ) : null}
 
-      {/* Clean 'example bars' tag tucked right beneath the bar box inside the head silhouette */}
+      {/* Clean 'example bars' tag right above the bar box, clear of the optic nerve inside the head silhouette */}
       {barsIn > 0.005 ? (
         <div
           data-safe-check="true"
           style={{
             position: "absolute",
             left: 1363,
-            top: 448,
+            top: 236,
             width: 280,
             display: "flex",
             justifyContent: "center",

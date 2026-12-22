@@ -44,9 +44,9 @@
   const CYCLE = N + WAVE + 3; // wave crossing plus a stretch of silence
   // anti-clustered firing for the knockout: never two adjacent cells on, shifting each moment
   function scatter(t: number, i: number): boolean {
-    if ((i + t) % 2 !== 0) return false;
+    
     const h = Math.sin((t + 1) * 12.9898 + (i + 1) * 78.233) * 43758.5453;
-    return h - Math.floor(h) > 0.2;
+    return h - Math.floor(h) > 0.6;
   }
   document.querySelectorAll<HTMLElement>('[data-retwave]').forEach((root) => {
     const stage = root.querySelector<SVGSVGElement>('[data-stage]')!;
@@ -102,11 +102,11 @@
       if (!ko) {
         v = n === 0
           ? 'A quiet stretch between waves: no ganglion cell is firing. Waves are separated by silence.'
-          : `A wave is crossing the retina: ${n} neighboring cell${n === 1 ? ' fires' : 's fire'} together while cells farther away do not fire with them. `;
-        if (n > 0) v += followOn === 0 ? 'The wave has not reached the three followed cells yet.' : followOn === 3 ? 'All three followed cells are in this burst.' : 'Some of the three followed cells are in this burst.';
+          : n === 1 ? 'A wave is at the edge of the row: 1 cell is firing and the others are silent. ' : `A wave is crossing the retina: ${n} neighboring cells fire together while cells farther away do not fire with them. `;
+        if (n > 0) v += followOn === 0 ? (t % CYCLE < FOLLOW[0] ? 'The wave has not reached the three followed cells yet.' : 'The wave has already passed the three followed cells.') : followOn === 3 ? 'All three followed cells are in this burst.' : 'Some of the three followed cells are in this burst.';
         v += ' Neighbors firing together keep their axons together, so by about day 8 the termination zone in the superior colliculus is small.';
       } else {
-        v = `In the lesson's recordings, the cells fire at high rates (${n} of ${N} in this moment) but without correlation: neighbors do not fire together and no wave crosses the retina. Without normal waves in this window the termination zone stays broad (a knockout removes the subunit everywhere, not only in the retina); later glutamatergic waves and then vision did not remodel it. Later laboratories recorded correlated but altered waves in beta2 knockouts under some conditions, so the mutants lack normal waves rather than all waves.`;
+        v = `In the lesson's recordings, the cells fire at high rates (${n} of ${N} in this moment) but without correlation: neighbors fire together only by chance and no wave crosses the retina. Without normal waves in this window the termination zone stays broad (a knockout removes the subunit everywhere, not only in the retina); later glutamatergic waves and then vision did not remodel it. Later laboratories recorded correlated but altered waves in beta2 knockouts under some conditions, so the mutants lack normal waves rather than all waves.`;
       }
       verdict.textContent = v;
     }

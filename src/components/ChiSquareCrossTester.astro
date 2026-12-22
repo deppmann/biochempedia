@@ -97,7 +97,7 @@
     return Math.min(1, a + Math.sqrt((2 * chi) / Math.PI) * Math.exp(-chi / 2));
   }
   const fmt = (x: number) => (Math.round(x * 100) / 100).toFixed(2);
-  const fmtP = (p: number) => (p < 0.001 ? 'below 0.001' : p.toFixed(p >= 0.04 && p <= 0.06 ? 3 : 2));
+  const fmtP = (p: number) => (p < 0.001 ? 'below 0.001' : p.toFixed(p < 0.01 || (p >= 0.04 && p <= 0.06) ? 3 : 2));
 
   document.querySelectorAll<HTMLElement>('[data-chitester]').forEach((root) => {
     const plot = root.querySelector<SVGSVGElement>('[data-plot]')!;
@@ -190,6 +190,7 @@
       plot.appendChild(el('text', { x: gx(crit), y: gy + 21, 'font-size': 9, 'text-anchor': 'middle', fill: '#a85400' }, `critical value ${crit.toFixed(2)}`));
       plot.appendChild(el('text', { x: gx0, y: gy + 21, 'font-size': 9, fill: INK }, '0'));
       const off = s.chi > gmax;
+      if (s.total === 0) return;
       plot.appendChild(el('polygon', { points: `${gx(s.chi) - 5},${gy - 14} ${gx(s.chi) + 5},${gy - 14} ${gx(s.chi)},${gy - 6}`, fill: ACCENT }));
       plot.appendChild(el('text', { x: off ? 350 : Math.min(gx(s.chi), 318), y: gy - 17, 'font-size': 9, 'text-anchor': off ? 'end' : 'middle', fill: ACCENT, 'font-weight': 700 }, (off ? 'off scale: ' : 'yours: ') + fmt(s.chi)));
     }
@@ -221,7 +222,7 @@
       const smallE = s.exp.some((e) => e < 5);
       let v = `${s.total} offspring, ${s.r.parts.length} classes against ${ratioSel.value}: chi-square ${fmt(s.chi)} with ${s.df} df, p ${s.p < 0.001 ? 'below 0.001' : 'about ' + fmtP(s.p)}. `;
       if (rej) {
-        v += `That is past the critical value ${s.r.crit!.toFixed(2)}, so ${ratioSel.value} is rejected at the 0.05 level: a deviation this large would be unusual if the ratio and the rest of the model held. The test does not say which assumption failed (linkage, a lethal genotype and misscored plants can all inflate chi-square).`;
+        v += `That is past the critical value ${s.r.crit!.toFixed(2)}, so ${ratioSel.value} is rejected at the 0.05 level: a deviation this large would be unusual if the ratio and the rest of the model held.${runs > 0 ? ' These counts were drawn from the ratio, so no assumption failed: chance alone did this.' : ' The test does not say which assumption failed (linkage, a lethal genotype and misscored plants can all inflate chi-square).'}`;
       } else {
         v += `That is below the critical value ${s.r.crit!.toFixed(2)}, so you fail to reject ${ratioSel.value}: ${s.p >= 0.25 ? 'a deviation this size is well within chance if the ratio holds' : 'a deviation this size is not past the critical value'}. This does not prove the ratio; other ratios or models may fit these counts as well.`;
       }

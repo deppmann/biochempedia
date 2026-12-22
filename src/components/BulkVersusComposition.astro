@@ -115,7 +115,7 @@
       [l1, l2, l3].forEach((s) => { const p = document.createElement('div'); p.textContent = s; math.appendChild(p); });
 
       const compChanged = Math.round(f * 100) !== Math.round(B_F * 100);
-      const regChanged = t !== B_T || o !== B_O;
+      const regChanged = (f > 0 && t !== B_T) || (f < 1 && o !== B_O);
       const dir = fold > 1 ? 'up' : 'down';
       const canceled = Math.abs(fold - 1) < 0.005;
       let v: string;
@@ -133,7 +133,7 @@
           (canceled ? 'In this sketch, together they cancel, so the bulk average shows no change.' : `Together they take the bulk from ${fmt(b0)} to ${fmt(b1)}, ${fold.toFixed(2)} times its starting value. Single-cell data would show the per-cell levels and the cluster proportions separately.`);
       }
       if (sc) {
-        v += ` Single-cell view: per-cell level in T is ${B_T} before and ${t} after; in other cells ${B_O} before and ${o} after.`;
+        v += ` Single-cell view: per-cell level in T is ${B_T} before and ${f > 0 ? `${t} after` : 'none after (no T cells)'}; in other cells ${B_O} before and ${f < 1 ? `${o} after` : 'none after (no other cells)'}.`;
       }
       verdict.textContent = v;
     }

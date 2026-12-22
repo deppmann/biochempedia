@@ -12,7 +12,7 @@
 <figure class="aar card" data-aar>
   <figcaption class="aar-head">Adhesion assay: read the wells<span class="aar-chip">⚙ original · interactive</span></figcaption>
 
-  <svg class="aar-svg" viewBox="0 0 360 214" role="img" aria-label="Bar chart of cells retained in four wells after a 30-minute wash, out of 20,000 seeded" data-stage></svg>
+  <svg class="aar-svg" viewBox="0 0 360 214" role="img" aria-label="Bar chart of cells retained in four wells after 30 minutes and a standard wash, out of 20,000 seeded" data-stage></svg>
 
   <fieldset class="aar-wells">
     <legend>Choose a well</legend>
@@ -28,7 +28,7 @@
 
   <p class="aar-verdict" data-verdict role="status"></p>
 
-  <p class="aar-foot">Subtract the BSA background from both wells, then compare the blocking well with the isotype-control well, not with the well that has no antibody. Lower attachment shows the integrin is needed, not that it touches fibronectin. The counts are made-up data.</p>
+  <p class="aar-foot">Subtract the BSA background from both wells, then compare the blocking well with the isotype-control well, not with the well that has no antibody. Lower attachment implicates the integrin in attachment; it does not show that it touches fibronectin. The counts are made-up data.</p>
 </figure>
 
 <script>
@@ -104,9 +104,9 @@
       const spec = w.n - BG;
       const r: [string, string][] = [
         ['Retained', `${fmt(w.n)} of ${fmt(SEEDED)}`],
-        ['Step 1: percent attached', `${fmt(w.n)} / ${fmt(SEEDED)} = ${pct % 1 === 0 ? pct : pct.toFixed(1)}%`],
-        ['Step 2: specific attachment', isBsa ? 'this well is the background' : `${fmt(w.n)} − ${fmt(BG)} = ${fmt(spec)}`],
-        ['Step 3: inhibition', sel === 2 ? `1 − ${fmt(specBlk)}/${fmt(specIso)} = ${(inhib).toFixed(3)}, about ${Math.round(inhib * 100)}%` : 'only the blocking well is scored'],
+        ['Percent attached', `${fmt(w.n)} / ${fmt(SEEDED)} = ${pct % 1 === 0 ? pct : pct.toFixed(1)}%`],
+        ['Step 1: subtract the background', isBsa ? 'this well is the background' : `${fmt(w.n)} − ${fmt(BG)} = ${fmt(spec)}`],
+        ['Step 2: inhibition', sel === 2 ? `1 − ${fmt(specBlk)}/${fmt(specIso)} = ${(inhib).toFixed(3)}, about ${Math.round(inhib * 100)}%` : 'only the blocking well is scored'],
       ];
       rows.replaceChildren();
       r.forEach(([k, v]) => {
@@ -118,7 +118,7 @@
       let v: string;
       if (sel === 0) v = '14,000 of 20,000 cells, 70%, hold on fibronectin. This well has no antibody, so it is the reference for any drop caused by adding antibody protein at all. Scoring the blocking antibody against this well would credit the 2-point antibody-protein drop to the integrin.';
       else if (sel === 1) v = 'Isotype control: an antibody of the same class with an irrelevant target. Attachment falls from 70% to 68%, so adding the antibody protein lowered it by 2 points here. This is the well to compare the blocking antibody with. Its specific attachment, 12,600, is the 100% for the inhibition.';
-      else if (sel === 2) v = `Blocking antibody: 16% attached, 2,200 specific cells after the background is removed, against 12,600 in the isotype well. Inhibition is about 83%. Comparing with the no-antibody well would credit the 2-point drop to the integrin. This shows the integrin is needed for attachment, not that it touches fibronectin.`;
+      else if (sel === 2) v = `Blocking antibody: 16% attached, 2,200 specific cells after the background is removed, against 12,600 in the isotype well. Inhibition is about 83%. Comparing with the no-antibody well would credit the 2-point drop to the integrin. This implicates the integrin in attachment; it does not show that it touches fibronectin.`;
       else v = 'BSA only: 5% of cells stay on a protein they do not grip. These 1,000 cells stick to plastic or protein nonspecifically, so this well is the background subtracted from every other well. Viability is above 95% in every well, so lost cells were not dead cells.';
       verdict.textContent = v;
     }

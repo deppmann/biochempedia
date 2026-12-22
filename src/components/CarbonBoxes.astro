@@ -414,8 +414,8 @@
       }
       if (last === 'forest') {
         if (forest === 'cut') parts.push('In this sketch, cut trees become dead wood in the soil box. Decomposers return its carbon to the air and soil. Fewer leaves also means less photosynthesis. Extra dead wood also raises decomposition for a few years.');
-        else if (forest === 'plant') parts.push('In this sketch, new trees take in carbon as they grow, so there is more photosynthesis.');
-        else if (prevForest === 'plant') parts.push('The forest is back to normal size.');
+        else if (forest === 'plant') parts.push('In this sketch, new trees take in carbon as they grow, so there is more photosynthesis while leaves are out.');
+        else if (prevForest === 'plant' && main.B >= NORMAL_B * 0.9) parts.push('The forest is back to normal size.');
         else parts.push('The forest is set to its normal size. Cut trees regrow slowly.');
       }
       if (e.length >= 24) {
@@ -509,6 +509,7 @@
       main.target = NORMAL_B; ref.target = NORMAL_B;
       forest = 'normal';
       burnIn.value = '0';
+      const probe = newSim(INIT.A, INIT.B, INIT.S, INIT.O, 0); probe.target = NORMAL_B; advance(probe, NORMAL_B); main.f = probe.f;
       last = 'start';
       render();
     }
@@ -517,8 +518,8 @@
     stepBtn.addEventListener('click', () => { stop(); if (last === 'start') last = 'run'; for (let i = 0; i < STEPS_PER_MONTH; i++) stepOnce(); render(); });
     fastBtn.addEventListener('click', () => { if (last === 'start') last = 'run'; start(true); });
     resetBtn.addEventListener('click', reset);
-    burnIn.addEventListener('input', () => { last = 'burn'; main.burn = BURN_RATE[parseInt(burnIn.value, 10) || 0]; render(); });
-    forestBtns.forEach((b) => b.addEventListener('click', () => { last = 'forest'; setForest(b.dataset.forest ?? 'normal'); render(); }));
+    burnIn.addEventListener('input', () => { last = 'burn'; main.burn = BURN_RATE[parseInt(burnIn.value, 10) || 0]; main.f.burn = main.burn; render(); });
+    forestBtns.forEach((b) => b.addEventListener('click', () => { last = 'forest'; setForest(b.dataset.forest ?? 'normal'); const probe = newSim(main.A, main.B, main.S, main.O, main.n); probe.burn = main.burn; probe.target = main.target; advance(probe, NORMAL_B); main.f = probe.f; render(); }));
 
     buildBoxes();
     // first frame: fluxes for January at time 0
