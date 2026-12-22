@@ -59,20 +59,26 @@ def occupancy(log_dose, dr=1.0):
     return r / (dr + r)
 
 
+def _bend(z):
+    """0 -> 0, large z -> 1, with a rounded shoulder near z = 1."""
+    return z / (1.0 + z ** 4) ** 0.25
+
+
 def response_pct(log_dose, dr=1.0, surviving=1.0):
-    """Sharp 5% reserve response (%): proportional up to 5% of original pool occupied, capped at 100%."""
+    """Response (%) with a 95% receptor reserve: in proportion to occupancy at first, then bending smoothly into 100%."""
     occ = occupancy(log_dose, dr=dr)
-    return 100.0 * min(1.0, surviving * occ / RESERVE)
+    return 100.0 * _bend(surviving * occ / RESERVE)
 
 
 def noncomp_schematic(log_dose, cap=45.0):
     """Schematic insurmountable non-competitive response clamped at `cap` %."""
-    return min(cap, response_pct(log_dose, dr=1.0, surviving=1.0))
+    return cap * _bend(occupancy(log_dose) / RESERVE)      # lowered at every dose, not cut off
 
 
 def log_dose_for_response(pct, dr=1.0, surviving=1.0):
     """Inverse of response_pct for 0 < pct < 100 * min(1, surviving/RESERVE)."""
-    occ = (pct / 100.0) * RESERVE / surviving
+    y = pct / 100.0
+    occ = y / (1.0 - y ** 4) ** 0.25 * RESERVE / surviving
     r = dr * occ / max(1e-9, 1.0 - occ)
     return float(np.log10(max(1e-9, r)))
 
@@ -92,7 +98,9 @@ def make_receptor(center, width=0.44, height=0.40, has_side=False, stroke_w=4.2)
     ]
     cup = VMobject(color=BLUE, stroke_width=stroke_w, fill_color=BLUE, fill_opacity=0.28)
     cup.set_points_as_corners(pts)
-    g = VGroup(cup)
+    foot = RoundedRectangle(width=min(.36, width * 0.55), height=0.35, corner_radius=0.05, color=BLUE, stroke_width=stroke_w * 0.7, fill_color=interpolate_color(ManimColor(BG), ManimColor(BLUE), .45), fill_opacity=1)
+    foot.move_to([cx, cy - hh - 0.165, 0]).set_z_index(1)
+    g = VGroup(cup, foot)
     g.cup = cup
     g.pocket_pt = np.array([cx, cy + 0.02, 0.0])
     if has_side:
@@ -372,18 +380,18 @@ class S00LinkAndQuestion(SpokenScene):
         schem = T("schematic", 24, GREY).move_to([5.65, 1.38, 0])
 
         bound_ag = make_token("agonist", 0.13).move_to(row.cups[9].pocket_pt)
-        reserve_tag = T("1 / 20 occupied (5% reserve)", 28, GREEN).move_to([-2.0, 3.40, 0])
+        reserve_tag = T("1 / 20 occupied (95% reserve)", 28, GREEN).move_to([-2.0, 3.40, 0])
 
         # Non-colliding morphine (GREEN) & naloxone (GOLD) tokens strictly below labels (y in 2.52..2.94)
         sol_bounds = (-5.5, 5.5, 2.52, 2.94)
         sim_t = ValueTracker(0.0)
-        traj, dt = make_solution_trajectories(4, 7, sol_bounds, seed=7, min_sep=0.55)
+        traj, dt = make_solution_trajectories(4, 20, sol_bounds, seed=7, min_sep=0.42)
         morph_free = [make_token("agonist", 0.13) for _ in range(4)]
-        nalox_free = [make_token("competitive", 0.13) for _ in range(7)]
+        nalox_free = [make_token("competitive", 0.115) for _ in range(20)]
 
         block_p = ValueTracker(0.0)
-        target_idxs = [2, 5, 7, 9, 12, 14, 17]
-        bind_state = {"t0": None, "starts": None, "order": list(range(7))}
+        target_idxs = list(range(20))
+        bind_state = {"t0": None, "starts": None, "order": list(range(20))}
 
         def _update_tokens():
             t = sim_t.get_value()
@@ -417,7 +425,7 @@ class S00LinkAndQuestion(SpokenScene):
             for i in range(4):
                 g.add(morph_free[i].copy().move_to(free_pts[i]))
             g.add(bound_ag.copy().move_to(ag_pos))
-            for k in range(7):
+            for k in range(20):
                 tok_i = bind_state["order"][k] if (bp > 0.01 and bind_state["starts"] is not None) else k
                 g.add(nalox_free[tok_i].copy().move_to(gold_pts[k]))
             return g
@@ -434,7 +442,7 @@ class S00LinkAndQuestion(SpokenScene):
         t0 = sim_t.get_value()
         pts0 = sample_traj(traj, dt, t0)
         bind_state["t0"] = t0
-        bind_state["starts"] = [pts0[4 + k].copy() for k in range(7)]
+        bind_state["starts"] = [pts0[4 + k].copy() for k in range(20)]
         bind_state["order"] = list(np.argsort(pts0[4:, 0]))
         self.play(
             sim_t.animate(run_time=3.2, rate_func=linear).set_value(sim_t.get_value() + 3.2),
@@ -866,7 +874,7 @@ class S07Reveal(SpokenScene):
         )
 
         self.at("To name the")
-        locks_98 = VGroup(*[make_token("irreversible", 0.12).move_to(row.cups[i].pocket_pt) for i in (17, 19)])
+        locks_98 = VGroup(*[make_token("irreversible", 0.12).move_to(row.cups[i].pocket_pt) for i in (17,)])
         rem_lbl_98 = T(">95% receptors locked", 26, RED).move_to([-4.2, 2.65, 0])
         dx_r3 = ValueTracker(-2.0)
         red_98 = P.live_curve(lambda x: response_pct(x, dr=1.0, surviving=0.02), dx_r3, color=RED, width=6.8)
@@ -1113,14 +1121,14 @@ class S10NaloxoneScope(SpokenScene):
         # Non-colliding morphine/naloxone tokens strictly below mu_lbl (y in 2.52..2.94)
         sol_bounds = (-5.5, 5.5, 2.52, 2.94)
         sim_t = ValueTracker(0.0)
-        traj, dt = make_solution_trajectories(6, 7, sol_bounds, seed=19, min_sep=0.55)
+        traj, dt = make_solution_trajectories(6, 18, sol_bounds, seed=19, min_sep=0.42)
         morph_tk = [make_token("agonist", 0.13) for _ in range(6)]
         bound_morph = make_token("agonist", 0.13)
-        nalox_tk = [make_token("competitive", 0.13) for _ in range(7)]
+        nalox_tk = [make_token("competitive", 0.115) for _ in range(18)]
         comp_p = ValueTracker(0.0)
         bound_slots = [9]  # 1/20 occupied = 5% reserve = 100% response
-        nalox_slots = [2, 4, 6, 9, 11, 15, 17]
-        bind_state = {"t0": None, "starts": None, "order": list(range(7))}
+        nalox_slots = [i for i in range(20) if i not in (5, 14)]
+        bind_state = {"t0": None, "starts": None, "order": list(range(18))}
 
         def _draw_tokens():
             t = sim_t.get_value()
@@ -1153,7 +1161,7 @@ class S10NaloxoneScope(SpokenScene):
             g.add(bound_morph.copy().move_to(ag_pos))
             for i in range(6):
                 g.add(morph_tk[i].copy().move_to(free_pts[i]))
-            for j in range(7):
+            for j in range(18):
                 tok_j = bind_state["order"][j] if (cp > 0.02 and bind_state["starts"] is not None) else j
                 g.add(nalox_tk[tok_j].copy().move_to(gold_pts[j]))
             return g
@@ -1165,7 +1173,7 @@ class S10NaloxoneScope(SpokenScene):
         t0 = sim_t.get_value()
         pts0 = sample_traj(traj, dt, t0)
         bind_state["t0"] = t0
-        bind_state["starts"] = [pts0[6 + j].copy() for j in range(7)]
+        bind_state["starts"] = [pts0[6 + j].copy() for j in range(18)]
         bind_state["order"] = list(np.argsort(pts0[6:, 0]))
         d_act = min(9.5, time_left_before(self, "Yet clinical reversal") - 1.5)
         self.play(
