@@ -284,7 +284,7 @@ for (const slug of existsSync(mdir) ? readdirSync(mdir) : []) {
     ...(aka ? [squash(text(aka)) + '.', ''] : []),
     `Methods library page (link this one when citing): ${url}`, '',
     `## Film: ${filmTitle}`, '',
-    'A narrated film on the page above, with captions.', '',
+    'A narrated film with captions, on the methods page linked above.', '',
     ...(notes ? ['**Film notes**', '', ...all(notes, (x) => x.tagName === 'li').map((li) => `- ${para(li).trim()}`), ''] : []),
     ...(transcript ? [details(transcript).trim(), ''] : []),
     ...(src ? [para(src), ''] : []),
