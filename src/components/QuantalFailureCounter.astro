@@ -100,7 +100,7 @@
       ks.forEach((k) => { if (k <= KMAX) counts[k]++; else beyond++; });
       const mExp = counts.map((_, k) => n * pk(m, k));
       const top = Math.max(...counts, ...mExp);
-      const ymax = top <= 20 ? 20 : top <= 40 ? 40 : top <= 60 ? 60 : top <= 80 ? 80 : 100;
+      const ymax = top <= 20 ? 20 : top <= 40 ? 40 : top <= 60 ? 60 : top <= 80 ? 80 : top <= 100 ? 100 : 200;
       const py = (c: number) => Y1 - (c / ymax) * (Y1 - Y0);
       plot.replaceChildren();
       plot.appendChild(el('line', { x1: X0, y1: Y0, x2: X0, y2: Y1, stroke: INK, 'stroke-width': 1 }));
@@ -159,7 +159,7 @@
         parts.push(`In this sketch, 200 stimuli at m = ${m.toFixed(1)}: ${f} gave no response (expected about ${mExp[0].toFixed(0)}), direct estimate ${direct.toFixed(2)}.`);
         if (f === 0) parts.push(`There were no failures in 200 trials, so the failure method cannot estimate m from this sample; −ln of a zero count is undefined.`);
         else if (f === n) parts.push(`Every stimulus failed, so both estimates are 0 for this sample.`);
-        else parts.push(`Failure method ${fail}. The two estimates differ by chance, and each is an estimate of the m you set.`);
+        else parts.push(`Failure method ${fail}. ${fail === direct.toFixed(2) ? 'The two estimates match here' : 'The two estimates differ by chance'}, and each is an estimate of the m you set.`);
         if (m >= 2.5) parts.push(`At high m failures are rare, which is why the lesson uses the failure method only when release is low.`);
         else if (m <= 0.15) parts.push(`At low m most stimuli fail and the few responses are mostly one quantum.`);
       }
