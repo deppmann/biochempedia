@@ -1,0 +1,558 @@
+---
+/**
+ * WhichBarrier — lets students test one or more clinic changes for a month across
+ * three made-up kitchens where a fridge note keeps moving to next Friday. Shows
+ * that single changes expose a single barrier, while two barriers hide each other.
+ * Self-contained vanilla-TS Astro island. Original.
+ */
+import AnswerFirst from './AnswerFirst.astro';
+
+const uid = Math.random().toString(36).slice(2, 8);
+const radioKitchen = `whb-k-${uid}`;
+const checkNoteId = `whb-cn-${uid}`;
+---
+
+<figure class="whb card" data-whb>
+  <figcaption class="whb-head">
+    What is moving the note?<span class="whb-chip">⚙ original · interactive</span>
+  </figcaption>
+
+  <AnswerFirst
+    name={`whb-af-${uid}`}
+    question="A note about a doctor's visit keeps moving to next Friday. For one month the clinic makes visits free, and changes nothing else. The note still moves. What have you learned?"
+    choices={[
+      {
+        text: 'Money was not what stood in the way.',
+        why: 'It may have been, together with something else. If two things block the door, taking one away leaves it shut.',
+      },
+      {
+        text: 'Money was not the only thing in the way.',
+        why: 'That is all it shows. Something else is still in the way, and money may be too.',
+        ok: true,
+      },
+      {
+        text: "They don't really want the visit.",
+        why: "The month can't show that. The offers may all fall during work, or there may be no openings at all.",
+      },
+    ]}
+  >
+    <fieldset class="whb-group">
+      <legend>Pick a kitchen</legend>
+      <div class="whb-radios">
+        <label class="whb-pill">
+          <input type="radio" name={radioKitchen} value="0" checked data-kitchen />
+          <span data-kitchen-label="0">Kitchen 1</span>
+        </label>
+        <label class="whb-pill">
+          <input type="radio" name={radioKitchen} value="1" data-kitchen />
+          <span data-kitchen-label="1">Kitchen 2</span>
+        </label>
+        <label class="whb-pill">
+          <input type="radio" name={radioKitchen} value="2" data-kitchen />
+          <span data-kitchen-label="2">Kitchen 3</span>
+        </label>
+      </div>
+    </fieldset>
+
+    <svg
+      class="whb-svg"
+      viewBox="0 0 340 124"
+      role="img"
+      aria-label="Fridge note reading Call about the visit in Kitchen 1"
+      data-svg
+    ></svg>
+
+    <fieldset class="whb-group">
+      <legend>Change for a month</legend>
+      <div class="whb-checks">
+        <label class="whb-check">
+          <input type="checkbox" value="1" data-change />
+          <span>Visits are free</span>
+        </label>
+        <label class="whb-check">
+          <input type="checkbox" value="2" data-change />
+          <span>The clinic is open in the evening</span>
+        </label>
+        <label class="whb-check">
+          <input type="checkbox" value="4" data-change />
+          <span>The clinic adds openings</span>
+        </label>
+      </div>
+      <div class="whb-action-row">
+        <button type="button" class="whb-btn whb-btn-primary" data-run>Run the month</button>
+      </div>
+    </fieldset>
+
+    <div class="whb-log-box">
+      <p class="whb-log-title">Months tried in <span data-log-place>Kitchen 1</span></p>
+      <ul class="whb-log" data-log></ul>
+    </div>
+
+    <fieldset class="whb-group" data-guess-set disabled>
+      <legend>What was in the way?</legend>
+      <div class="whb-checks whb-checks-inline">
+        <label class="whb-check">
+          <input type="checkbox" value="1" data-guess />
+          <span>Money</span>
+        </label>
+        <label class="whb-check">
+          <input type="checkbox" value="2" data-guess />
+          <span>Time</span>
+        </label>
+        <label class="whb-check">
+          <input type="checkbox" value="4" data-guess />
+          <span>Openings</span>
+        </label>
+      </div>
+      <div class="whb-action-row">
+        <button type="button" class="whb-btn whb-btn-primary" data-check aria-describedby={checkNoteId} disabled>
+          Check
+        </button>
+        <span class="whb-note" id={checkNoteId} data-check-note>Run at least two months to check.</span>
+      </div>
+    </fieldset>
+
+    <p class="whb-status" role="status" data-status></p>
+    <p class="whb-assume">In this sketch: the kitchens are made up, and a barrier is either there or gone. In life a price or a wait can be half a barrier.</p>
+  </AnswerFirst>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const TEAL_SOFT = '#e6f4f5';
+  const ORANGE = '#c25400';
+  const ORANGE_SOFT = '#fbf0e6';
+  const GRAY = '#6a6a76';
+  const PAPER = '#fff7e6';
+  const PAPER_LINE = '#d4a359';
+  const GRID = '#e4e4ea';
+
+  // Bit flags: 1 = money (free visits), 2 = time (evening hours), 4 = supply (added openings)
+  const M = 1;
+  const T = 2;
+  const S = 4;
+
+  interface KitchenDef {
+    name: string;
+    truth: number; // bitmask of required barriers
+    truthWords: string;
+  }
+
+  const KITCHENS: KitchenDef[] = [
+    { name: 'Kitchen 1', truth: S, truthWords: 'openings' },
+    { name: 'Kitchen 2', truth: T, truthWords: 'time' },
+    { name: 'Kitchen 3', truth: M | T, truthWords: 'money and time' },
+  ];
+
+  interface LogEntry {
+    mask: number;
+    gone: boolean;
+  }
+
+  interface KitchenState {
+    selectedChange: number;
+    selectedGuess: number;
+    log: LogEntry[];
+    lastRun: LogEntry | null;
+    named: boolean;
+    message: string;
+  }
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+
+  function svgText(parent: SVGElement, text: string, attrs: Record<string, string | number>): void {
+    const t = el('text', { 'font-size': 12.5, fill: INK, ...attrs });
+    t.textContent = text;
+    parent.appendChild(t);
+  }
+
+  function isSingleBit(mask: number): boolean {
+    return mask !== 0 && (mask & (mask - 1)) === 0;
+  }
+
+  function describeChanges(mask: number): string {
+    if (mask === 0) return 'nothing changed';
+    const parts: string[] = [];
+    if (mask & M) parts.push('free visits');
+    if (mask & T) parts.push('evening hours');
+    if (mask & S) parts.push('added openings');
+    return parts.join(', ');
+  }
+
+  function consistentHypotheses(log: LogEntry[]): number[] {
+    const out: number[] = [];
+    for (let h = 1; h <= 7; h++) {
+      const ok = log.every((entry) => entry.gone === ((entry.mask & h) === h));
+      if (ok) out.push(h);
+    }
+    return out;
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-whb]').forEach((root) => {
+    const svg = root.querySelector<SVGSVGElement>('[data-svg]');
+    const kitchenInputs = Array.from(root.querySelectorAll<HTMLInputElement>('[data-kitchen]'));
+    const changeInputs = Array.from(root.querySelectorAll<HTMLInputElement>('[data-change]'));
+    const runBtn = root.querySelector<HTMLButtonElement>('[data-run]');
+    const logPlace = root.querySelector<HTMLElement>('[data-log-place]');
+    const logList = root.querySelector<HTMLUListElement>('[data-log]');
+    const guessSet = root.querySelector<HTMLFieldSetElement>('[data-guess-set]');
+    const guessInputs = Array.from(root.querySelectorAll<HTMLInputElement>('[data-guess]'));
+    const checkBtn = root.querySelector<HTMLButtonElement>('[data-check]');
+    const checkNote = root.querySelector<HTMLElement>('[data-check-note]');
+    const statusEl = root.querySelector<HTMLElement>('[data-status]');
+    if (!svg || !runBtn || !logPlace || !logList || !guessSet || !checkBtn || !checkNote || !statusEl) return;
+
+    const states: KitchenState[] = KITCHENS.map(() => ({
+      selectedChange: 0,
+      selectedGuess: 0,
+      log: [],
+      lastRun: null,
+      named: false,
+      message: '',
+    }));
+
+    let current = 0;
+
+    function renderSvg(): void {
+      const p = svg!;
+      p.replaceChildren();
+      const k = KITCHENS[current];
+      const st = states[current];
+
+      const showCalendar = st.log.length > 0 && st.named;
+      const svgH = showCalendar ? 248 : 124;
+      p.setAttribute('viewBox', `0 0 340 ${svgH}`);
+      p.appendChild(el('rect', { x: 0, y: 0, width: 340, height: svgH, fill: '#ffffff' }));
+
+      // Kitchen title
+      svgText(p, k.name, { x: 14, y: 20, fill: INK, 'font-weight': 700 });
+      svgText(p, `Months run: ${st.log.length}`, { x: 326, y: 20, 'text-anchor': 'end', fill: GRAY });
+
+      // Fridge note card
+      const last = st.lastRun;
+      if (last && last.gone) {
+        p.appendChild(el('rect', {
+          x: 14,
+          y: 34,
+          width: 312,
+          height: 72,
+          rx: 6,
+          fill: TEAL_SOFT,
+          stroke: TEAL,
+          'stroke-width': 1.6,
+        }));
+        svgText(p, 'The visit happened', { x: 170, y: 64, 'text-anchor': 'middle', fill: TEAL, 'font-weight': 700 });
+        svgText(p, `With: ${describeChanges(last.mask)}`, { x: 170, y: 86, 'text-anchor': 'middle', fill: INK });
+      } else {
+        p.appendChild(el('rect', {
+          x: 14,
+          y: 34,
+          width: 312,
+          height: 72,
+          rx: 6,
+          fill: PAPER,
+          stroke: PAPER_LINE,
+          'stroke-width': 1.5,
+        }));
+        p.appendChild(el('circle', { cx: 170, cy: 40, r: 4, fill: ORANGE }));
+        svgText(p, 'Call about the visit', { x: 170, y: 64, 'text-anchor': 'middle', fill: INK, 'font-weight': 700 });
+        const sub = last ? 'Moved to next Friday again' : 'Still on the fridge (next Friday)';
+        svgText(p, sub, { x: 170, y: 86, 'text-anchor': 'middle', fill: ORANGE });
+      }
+
+      const ariaParts: string[] = [
+        `${k.name}.`,
+        last
+          ? last.gone
+            ? `After ${describeChanges(last.mask)}, the note is gone and the visit happened.`
+            : `After ${describeChanges(last.mask)}, the note moved to next Friday again.`
+          : 'Note on the fridge reads Call about the visit. No month has been run yet.',
+      ];
+
+      // Calendar strip shown only after at least one month run AND barrier named
+      if (showCalendar) {
+        p.appendChild(el('line', { x1: 14, y1: 122, x2: 326, y2: 122, stroke: GRID, 'stroke-width': 1 }));
+        svgText(p, 'A month with nothing changed', { x: 14, y: 142, fill: INK, 'font-weight': 700 });
+
+        if (current === 0) {
+          // Supply only: 0 offers
+          for (let i = 0; i < 5; i++) {
+            const x = 14 + i * 63;
+            p.appendChild(el('rect', {
+              x,
+              y: 156,
+              width: 56,
+              height: 44,
+              rx: 5,
+              fill: '#f7f7fa',
+              stroke: '#b4b4c0',
+              'stroke-width': 1.2,
+              'stroke-dasharray': '4 3',
+            }));
+          }
+          svgText(p, '0 offers: the clinic is full', { x: 170, y: 218, 'text-anchor': 'middle', fill: ORANGE, 'font-weight': 700 });
+          svgText(p, 'Adding openings creates slots.', { x: 170, y: 236, 'text-anchor': 'middle', fill: GRAY });
+          ariaParts.push('A month with nothing changed: 0 offers, the clinic is full. Adding openings creates slots.');
+        } else {
+          // Five offers drawn as slots during work, none in evening
+          const labels = ['Offer 1', 'Offer 2', 'Offer 3', 'Offer 4', 'Offer 5'];
+          for (let i = 0; i < 5; i++) {
+            const x = 14 + i * 63;
+            p.appendChild(el('rect', {
+              x,
+              y: 156,
+              width: 56,
+              height: 44,
+              rx: 5,
+              fill: ORANGE_SOFT,
+              stroke: ORANGE,
+              'stroke-width': 1.3,
+            }));
+            svgText(p, labels[i], { x: x + 28, y: 174, 'text-anchor': 'middle', fill: INK });
+            svgText(p, 'Work', { x: x + 28, y: 192, 'text-anchor': 'middle', fill: ORANGE, 'font-weight': 700 });
+          }
+          const bottomText = current === 1
+            ? '5 offers during work, 0 in the evening.'
+            : '5 offers during work, 0 in the evening. Fee required.';
+          svgText(p, bottomText, { x: 170, y: 222, 'text-anchor': 'middle', fill: INK });
+          ariaParts.push(`A month with nothing changed: ${bottomText}`);
+        }
+      }
+
+      p.setAttribute('aria-label', ariaParts.join(' '));
+    }
+
+    function renderLog(): void {
+      const k = KITCHENS[current];
+      const st = states[current];
+      logPlace!.textContent = k.name;
+      logList!.replaceChildren();
+      if (st.log.length === 0) {
+        const li = document.createElement('li');
+        li.className = 'whb-log-empty';
+        li.textContent = 'No months run yet.';
+        logList!.appendChild(li);
+        return;
+      }
+      st.log.forEach((entry) => {
+        const li = document.createElement('li');
+        li.className = entry.gone ? 'whb-log-gone' : 'whb-log-stay';
+        const outcome = entry.gone ? 'the visit happened' : 'note stays';
+        li.textContent = `${describeChanges(entry.mask)}: ${outcome}`;
+        logList!.appendChild(li);
+      });
+    }
+
+    function renderControls(): void {
+      const st = states[current];
+
+      KITCHENS.forEach((k, idx) => {
+        const lbl = root.querySelector<HTMLElement>(`[data-kitchen-label="${idx}"]`);
+        if (lbl) lbl.textContent = states[idx].named ? `${k.name} (done)` : k.name;
+      });
+
+      changeInputs.forEach((inp) => {
+        inp.checked = (st.selectedChange & Number(inp.value)) !== 0;
+      });
+
+      const canGuess = st.log.length >= 2;
+      guessSet!.disabled = !canGuess;
+      guessInputs.forEach((inp) => {
+        inp.checked = (st.selectedGuess & Number(inp.value)) !== 0;
+      });
+
+      checkBtn!.disabled = !canGuess || st.selectedGuess === 0;
+      if (!canGuess) {
+        const left = 2 - st.log.length;
+        checkNote!.textContent = left === 2 ? 'Run at least two months to check.' : 'Run one more month to check.';
+      } else if (st.selectedGuess === 0) {
+        checkNote!.textContent = 'Pick at least one barrier to check.';
+      } else {
+        checkNote!.textContent = '';
+      }
+
+      statusEl!.textContent = st.message;
+    }
+
+    function allNamedSuffix(): string {
+      return states.every((s) => s.named)
+        ? ' Changing one thing at a time finds a single barrier. With two at once, each one hides the other.'
+        : '';
+    }
+
+    function runMonth(): void {
+      const k = KITCHENS[current];
+      const st = states[current];
+      const mask = st.selectedChange;
+      const gone = (mask & k.truth) === k.truth;
+      const entry: LogEntry = { mask, gone };
+      st.lastRun = entry;
+
+      const exists = st.log.some((e) => e.mask === mask);
+      if (!exists) st.log.push(entry);
+
+      if (mask === 0) {
+        st.message = 'Nothing changed, and the note moved again.';
+      } else if (gone && isSingleBit(mask)) {
+        st.message = `${describeChanges(mask)}: the visit happened. One change was enough, so it was the only thing in the way.`;
+      } else if (gone && mask === (M | T | S) && !st.log.some((e) => e.gone && e.mask !== (M | T | S))) {
+        st.message = "It worked, and you can't say which change did it.";
+      } else if (current === 2 && !gone) {
+        const triedM = st.log.some((e) => e.mask === M && !e.gone);
+        const triedT = st.log.some((e) => e.mask === T && !e.gone);
+        const triedMT = st.log.some((e) => (e.mask & (M | T)) === (M | T) && e.gone);
+        if (triedM && triedT && !triedMT) {
+          st.message = "Free visits alone did nothing. Evening hours alone did nothing. That doesn't clear either of them. Try them together.";
+        } else {
+          st.message = `${describeChanges(mask)}: the note moved again.`;
+        }
+      } else {
+        const outcome = gone ? 'the visit happened.' : 'the note moved again.';
+        st.message = `${describeChanges(mask)}: ${outcome}`;
+      }
+
+      if (exists) {
+        st.message = `You have tried that month already. ${st.message.charAt(0).toUpperCase()}${st.message.slice(1)}`;
+      }
+
+      renderSvg();
+      renderLog();
+      renderControls();
+    }
+
+    function checkGuess(): void {
+      const k = KITCHENS[current];
+      const st = states[current];
+      if (st.log.length < 2 || st.selectedGuess === 0) return;
+
+      const consistent = consistentHypotheses(st.log);
+      const proved = consistent.length === 1 && consistent[0] === k.truth;
+      const singleWin = st.log.find((e) => e.gone && isSingleBit(e.mask));
+      const allThreeOnly =
+        st.log.some((e) => e.mask === (M | T | S) && e.gone) &&
+        !st.log.some((e) => e.gone && e.mask !== (M | T | S));
+      const k3BothSinglesFailed =
+        current === 2 &&
+        st.log.some((e) => e.mask === M && !e.gone) &&
+        st.log.some((e) => e.mask === T && !e.gone) &&
+        !st.log.some((e) => e.gone);
+
+      if (st.selectedGuess === k.truth) {
+        if (proved) {
+          st.named = true;
+          const extra = singleWin
+            ? ' One change was enough, so it was the only thing in the way.'
+            : current === 2 ? ' With either one still in the way, the note stays.' : '';
+          st.message = `Yes, ${k.truthWords}.${extra}${allNamedSuffix()}`;
+        } else if (k3BothSinglesFailed) {
+          st.message = "Free visits alone did nothing. Evening hours alone did nothing. That doesn't clear either of them. Try them together.";
+        } else if (allThreeOnly) {
+          st.message = "It worked, and you can't say which change did it. Yes, that matches, but your months don't show it yet. What else would you run?";
+        } else {
+          st.message = "Yes, but your months don't show it yet. What else would you run?";
+        }
+      } else {
+        // Guess does not match hidden truth
+        if (!consistent.includes(st.selectedGuess)) {
+          if (singleWin) {
+            st.message = `Not this one. With ${describeChanges(singleWin.mask)}, the visit happened. One change was enough, so it was the only thing in the way.`;
+          } else {
+            st.message = 'Not this one. Look back at your months: one of them already rules that choice out.';
+          }
+        } else if (k3BothSinglesFailed) {
+          st.message = "Free visits alone did nothing. Evening hours alone did nothing. That doesn't clear either of them. Try them together.";
+        } else if (allThreeOnly) {
+          st.message = "It worked, and you can't say which change did it. Try changing one or two things.";
+        } else {
+          st.message = "Your months don't settle that yet. Run a month that tests it.";
+        }
+      }
+
+      renderSvg();
+      renderControls();
+    }
+
+    kitchenInputs.forEach((inp) => {
+      inp.addEventListener('change', () => {
+        if (!inp.checked) return;
+        current = Number(inp.value);
+        renderSvg();
+        renderLog();
+        renderControls();
+      });
+    });
+
+    changeInputs.forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const bit = Number(inp.value);
+        const st = states[current];
+        if (inp.checked) st.selectedChange |= bit;
+        else st.selectedChange &= ~bit;
+      });
+    });
+
+    guessInputs.forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const bit = Number(inp.value);
+        const st = states[current];
+        if (inp.checked) st.selectedGuess |= bit;
+        else st.selectedGuess &= ~bit;
+        st.message = '';
+        renderControls();
+      });
+    });
+
+    runBtn.addEventListener('click', runMonth);
+    checkBtn.addEventListener('click', checkGuess);
+
+    renderSvg();
+    renderLog();
+    renderControls();
+  });
+</script>
+
+<style is:global>
+  .whb { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .whb-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-3); }
+  .whb-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .whb-group { border: 1px solid var(--ddp-color-line); border-radius: 8px; padding: var(--ddp-space-2) var(--ddp-space-3) var(--ddp-space-3); margin: var(--ddp-space-3) 0; min-width: 0; }
+  .whb-group legend { font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); padding: 0 0.25rem; }
+  .whb-group:disabled { opacity: 0.65; }
+  .whb-radios { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.25rem; }
+  .whb-pill { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 44px; padding: 0.45rem 0.75rem; border: 1px solid var(--ddp-color-line); border-radius: 8px; background: var(--ddp-color-surface); color: var(--ddp-color-ink); font-size: var(--ddp-text-sm); cursor: pointer; }
+  .whb-pill input { accent-color: var(--ddp-color-accent); width: 1.05rem; height: 1.05rem; margin: 0; }
+  .whb-pill:has(input:checked) { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); }
+  .whb-pill:has(input:focus-visible) { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .whb-svg { display: block; width: 100%; max-width: 520px; margin: var(--ddp-space-2) auto; height: auto; background: #ffffff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .whb-checks { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.25rem; }
+  .whb-checks-inline { flex-direction: row; flex-wrap: wrap; }
+  .whb-check { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0.45rem 0.75rem; border: 1px solid var(--ddp-color-line); border-radius: 8px; background: var(--ddp-color-surface); color: var(--ddp-color-ink); font-size: var(--ddp-text-sm); line-height: 1.3; cursor: pointer; }
+  .whb-check input { accent-color: var(--ddp-color-accent); width: 1.1rem; height: 1.1rem; flex: none; margin: 0; }
+  .whb-check:has(input:checked) { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); }
+  .whb-check:has(input:focus-visible) { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .whb-action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: var(--ddp-space-2); }
+  .whb-btn { min-height: 44px; padding: 0.5rem 0.9rem; font: inherit; font-size: var(--ddp-text-sm); line-height: 1.25; color: var(--ddp-color-ink); background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); border-radius: 8px; cursor: pointer; }
+  .whb-btn-primary { background: var(--ddp-color-accent-soft); border-color: var(--ddp-color-accent); font-weight: 600; }
+  .whb-btn:hover:not(:disabled) { border-color: var(--ddp-color-accent); }
+  .whb-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .whb-btn:disabled { cursor: not-allowed; opacity: 0.65; }
+  .whb-log-box { margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: var(--ddp-color-accent-soft); border-radius: 6px; }
+  .whb-log-title { margin: 0 0 0.25rem; font-size: var(--ddp-text-xs); font-weight: 600; color: var(--ddp-color-muted); }
+  .whb-log { margin: 0; padding-left: 1.15rem; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.45; }
+  .whb-log-empty { list-style: none; margin-left: -1.15rem; color: var(--ddp-color-muted); }
+  .whb-log-gone { font-weight: 600; }
+  .whb-note { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.4; }
+  .whb-note:empty { display: none; }
+  .whb-status { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.5; min-height: 1.4em; }
+  .whb-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.45; }
+  @media (max-width: 560px) {
+    .whb-radios { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .whb-pill { justify-content: center; padding: 0.45rem 0.35rem; }
+  }
+</style>

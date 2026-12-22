@@ -1,0 +1,617 @@
+---
+/**
+ * FindTheGate — lets students open intermediate steps one by one across made-up
+ * workplaces that share the same end result, showing that the final count cannot
+ * tell you where the gap opened. One engine, two settings via `level`:
+ * "college" (4 offices, 2 closed lists) or "highschool" (3 restaurants, 3 closed doors).
+ * Self-contained vanilla-TS Astro island. Original.
+ */
+import AnswerFirst from './AnswerFirst.astro';
+
+interface Props {
+  level?: 'college' | 'highschool';
+}
+
+const { level = 'college' } = Astro.props;
+const uid = Math.random().toString(36).slice(2, 8);
+const radioPlace = `ftg-place-${uid}`;
+const radioGuess = `ftg-guess-${uid}`;
+const guessNoteId = `ftg-gnote-${uid}`;
+---
+
+{level === 'college' ? (
+  <figure class="ftg card" data-ftg data-level="college">
+    <figcaption class="ftg-head">
+      Where did the gap open?<span class="ftg-chip">⚙ original · interactive</span>
+    </figcaption>
+
+    <AnswerFirst
+      name={`ftg-af-${uid}`}
+      question="In an office of 100 women and 100 men, 6 women and 12 men were promoted. You may open one more list. Which one tells you whether applications from women and men did equally well?"
+      choices={[
+        {
+          text: 'The list of people who were chosen.',
+          why: "You have it already: 6 and 12. It can't tell you out of how many.",
+        },
+        {
+          text: 'The list of people who applied.',
+          why: 'Now you can divide: 6 out of the women who applied, 12 out of the men who applied.',
+          ok: true,
+        },
+        {
+          text: 'The list of people who were eligible.',
+          why: "That tells you whether the gap began earlier. It leaves out who applied, so it can't tell you how the applications did.",
+        },
+      ]}
+    >
+      <fieldset class="ftg-group">
+        <legend>Pick an office (100 women and 100 men; 6 women and 12 men promoted)</legend>
+        <div class="ftg-radios ftg-places">
+          <label class="ftg-pill">
+            <input type="radio" name={radioPlace} value="0" checked data-place />
+            <span data-place-label="0">Office 1</span>
+          </label>
+          <label class="ftg-pill">
+            <input type="radio" name={radioPlace} value="1" data-place />
+            <span data-place-label="1">Office 2</span>
+          </label>
+          <label class="ftg-pill">
+            <input type="radio" name={radioPlace} value="2" data-place />
+            <span data-place-label="2">Office 3</span>
+          </label>
+          <label class="ftg-pill">
+            <input type="radio" name={radioPlace} value="3" data-place />
+            <span data-place-label="3">Office 4</span>
+          </label>
+        </div>
+      </fieldset>
+
+      <div class="ftg-openers ftg-openers-2">
+        <button type="button" class="ftg-btn" data-open="0">Open: who was eligible</button>
+        <button type="button" class="ftg-btn" data-open="1">Open: who applied</button>
+      </div>
+
+      <svg
+        class="ftg-svg"
+        viewBox="0 0 340 294"
+        role="img"
+        aria-label="Bar chart of women and men at each step in Office 1"
+        data-svg
+      ></svg>
+
+      <fieldset class="ftg-group" data-guess-set>
+        <legend>Where did the gap open?</legend>
+        <div class="ftg-radios ftg-guess-list">
+          <label class="ftg-pill ftg-pill-wide">
+            <input type="radio" name={radioGuess} value="eligible" data-guess />
+            <span>Before anyone could apply (eligible)</span>
+          </label>
+          <label class="ftg-pill ftg-pill-wide">
+            <input type="radio" name={radioGuess} value="applied" data-guess />
+            <span>At applying</span>
+          </label>
+          <label class="ftg-pill ftg-pill-wide">
+            <input type="radio" name={radioGuess} value="chosen" data-guess />
+            <span>At choosing</span>
+          </label>
+          <label class="ftg-pill ftg-pill-wide">
+            <input type="radio" name={radioGuess} value="all" data-guess />
+            <span>A little at each step</span>
+          </label>
+        </div>
+        <div class="ftg-check-row">
+          <button type="button" class="ftg-btn ftg-btn-primary" data-check aria-describedby={guessNoteId} disabled>
+            Check answer
+          </button>
+          <span class="ftg-note" id={guessNoteId} data-guess-note>Open a list first.</span>
+        </div>
+      </fieldset>
+
+      <p class="ftg-status" role="status" data-status></p>
+      <p class="ftg-assume">In this sketch: the offices and numbers are made up, and everyone who applied is treated as equally ready.</p>
+    </AnswerFirst>
+  </figure>
+) : (
+  <figure class="ftg card" data-ftg data-level="highschool">
+    <figcaption class="ftg-head">
+      Four doors<span class="ftg-chip">⚙ original · interactive</span>
+    </figcaption>
+
+    <AnswerFirst
+      name={`ftg-af-${uid}`}
+      question="At a restaurant, 40 women and 40 men wait tables. Then ten of them become cooks: 2 women and 8 men. At which of the four doors did the women drop out?"
+      choices={[
+        {
+          text: 'The last one. The manager picked 8 men.',
+          why: "Maybe. You can't tell yet. If only 4 women and 16 men had asked for the job, the manager would have picked half of each.",
+        },
+        {
+          text: 'The third. Fewer women wanted to cook.',
+          why: "Maybe. You can't tell yet. Someone who never heard about the job, or couldn't work the hours, is missing from the list too.",
+        },
+        {
+          text: 'Nobody can tell from the ten cooks.',
+          why: 'Any of the doors could leave you with the same ten cooks. You have to look behind them.',
+          ok: true,
+        },
+      ]}
+    >
+      <fieldset class="ftg-group">
+        <legend>Pick a restaurant (40 women and 40 men wait tables; 2 women and 8 men cook)</legend>
+        <div class="ftg-radios ftg-places">
+          <label class="ftg-pill">
+            <input type="radio" name={radioPlace} value="0" checked data-place />
+            <span data-place-label="0">Restaurant 1</span>
+          </label>
+          <label class="ftg-pill">
+            <input type="radio" name={radioPlace} value="1" data-place />
+            <span data-place-label="1">Restaurant 2</span>
+          </label>
+          <label class="ftg-pill">
+            <input type="radio" name={radioPlace} value="2" data-place />
+            <span data-place-label="2">Restaurant 3</span>
+          </label>
+        </div>
+      </fieldset>
+
+      <div class="ftg-openers ftg-openers-4">
+        <button type="button" class="ftg-btn" data-open="0">Open door 1: heard</button>
+        <button type="button" class="ftg-btn" data-open="1">Open door 2: could take it</button>
+        <button type="button" class="ftg-btn" data-open="2">Open door 3: wanted it</button>
+        <button type="button" class="ftg-btn" disabled>Door 4: chosen (2 and 8, open)</button>
+      </div>
+
+      <svg
+        class="ftg-svg"
+        viewBox="0 0 340 362"
+        role="img"
+        aria-label="Bar chart of women and men at each door in Restaurant 1"
+        data-svg
+      ></svg>
+
+      <fieldset class="ftg-group" data-guess-set>
+        <legend>At which door did the gap open?</legend>
+        <div class="ftg-radios ftg-guess-list">
+          <label class="ftg-pill ftg-pill-wide">
+            <input type="radio" name={radioGuess} value="door1" data-guess />
+            <span>Door 1: heard about the job</span>
+          </label>
+          <label class="ftg-pill ftg-pill-wide">
+            <input type="radio" name={radioGuess} value="door2" data-guess />
+            <span>Door 2: could take it</span>
+          </label>
+          <label class="ftg-pill ftg-pill-wide">
+            <input type="radio" name={radioGuess} value="door3" data-guess />
+            <span>Door 3: wanted it</span>
+          </label>
+          <label class="ftg-pill ftg-pill-wide">
+            <input type="radio" name={radioGuess} value="door4" data-guess />
+            <span>Door 4: was chosen</span>
+          </label>
+          <label class="ftg-pill ftg-pill-wide">
+            <input type="radio" name={radioGuess} value="all" data-guess />
+            <span>A little at every door</span>
+          </label>
+        </div>
+        <div class="ftg-check-row">
+          <button type="button" class="ftg-btn ftg-btn-primary" data-check aria-describedby={guessNoteId} disabled>
+            Check answer
+          </button>
+          <span class="ftg-note" id={guessNoteId} data-guess-note>Open a door first.</span>
+        </div>
+      </fieldset>
+
+      <p class="ftg-status" role="status" data-status></p>
+      <p class="ftg-assume">In this sketch: the restaurants and numbers are made up. The same doors could be counted for any two groups.</p>
+    </AnswerFirst>
+  </figure>
+)}
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const ORANGE = '#c25400';
+  const GRAY = '#6a6a76';
+  const TRACK = '#efeff4';
+  const CLOSED_BG = '#f6f6f9';
+  const CLOSED_LINE = '#b4b4c0';
+
+  type Pair = [number, number];
+
+  interface PlaceData {
+    name: string;
+    counts: Pair[]; // includes start and end
+    answer: string;
+  }
+
+  interface LevelConfig {
+    steps: string[]; // labels for every row including start and end
+    openLabels: string[]; // labels for toggleable intermediate buttons
+    openedLabels: string[]; // labels once opened
+    shortNames: string[]; // short step names for status messages
+    maxCount: number;
+    places: PlaceData[];
+    allNamedMsg: string;
+  }
+
+  const COLLEGE: LevelConfig = {
+    steps: ['In the office', 'Eligible', 'Applied', 'Chosen'],
+    openLabels: ['Open: who was eligible', 'Open: who applied'],
+    openedLabels: ['Who was eligible (open)', 'Who applied (open)'],
+    shortNames: ['eligible', 'applied', 'chosen'],
+    maxCount: 100,
+    places: [
+      { name: 'Office 1', counts: [[100, 100], [20, 40], [10, 20], [6, 12]], answer: 'eligible' },
+      { name: 'Office 2', counts: [[100, 100], [40, 40], [10, 20], [6, 12]], answer: 'applied' },
+      { name: 'Office 3', counts: [[100, 100], [40, 40], [20, 20], [6, 12]], answer: 'chosen' },
+      { name: 'Office 4', counts: [[100, 100], [32, 40], [12, 20], [6, 12]], answer: 'all' },
+    ],
+    allNamedMsg: 'Four offices, one end result, four different places to look.',
+  };
+
+  const HIGHSCHOOL: LevelConfig = {
+    steps: ['Wait tables', 'Door 1: heard about the job', 'Door 2: could take it', 'Door 3: wanted it', 'Door 4: was chosen'],
+    openLabels: ['Open door 1: heard', 'Open door 2: could take it', 'Open door 3: wanted it'],
+    openedLabels: ['Door 1: heard (open)', 'Door 2: could take it (open)', 'Door 3: wanted it (open)'],
+    shortNames: ['door 1', 'door 2', 'door 3', 'door 4'],
+    maxCount: 40,
+    places: [
+      { name: 'Restaurant 1', counts: [[40, 40], [8, 32], [6, 24], [4, 16], [2, 8]], answer: 'door1' },
+      { name: 'Restaurant 2', counts: [[40, 40], [40, 40], [30, 30], [16, 16], [2, 8]], answer: 'door4' },
+      { name: 'Restaurant 3', counts: [[40, 40], [30, 36], [18, 27], [8, 18], [2, 8]], answer: 'all' },
+    ],
+    allNamedMsg: 'The same ten cooks each time. To mend it you would do something different in each one.',
+  };
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+
+  function svgText(parent: SVGElement, text: string, attrs: Record<string, string | number>): void {
+    const t = el('text', { 'font-size': 12.5, fill: INK, ...attrs });
+    t.textContent = text;
+    parent.appendChild(t);
+  }
+
+  function pct(part: number, whole: number): number {
+    return whole === 0 ? 0 : Math.round((part / whole) * 100);
+  }
+
+  function joinList(items: string[]): string {
+    if (items.length <= 1) return items[0] ?? '';
+    if (items.length === 2) return `${items[0]} and ${items[1]}`;
+    return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+  }
+
+  interface PlaceState {
+    opened: boolean[]; // length = number of intermediate steps
+    guess: string;
+    named: boolean;
+    message: string;
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-ftg]').forEach((root) => {
+    // a button that redraws, disables or hides itself passes the keyboard to the control in the same place, or the next one
+    root.addEventListener('click', (ev) => {
+      const list = () => Array.from(root.querySelectorAll<HTMLElement | SVGElement>('button, input, a[href], [role="button"]'));
+      const hit = (ev.target as Element).closest<HTMLElement>('button, [role="button"]');
+      const at = hit ? list().indexOf(hit) : -1;
+      if (at < 0) return;
+      requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (now && now !== document.body && !(now as HTMLButtonElement).disabled) return;
+        const all = list(), free = (e: HTMLElement | SVGElement) => !(e as HTMLButtonElement).disabled && e.getAttribute('aria-disabled') !== 'true' && e.getClientRects().length > 0;
+        const next = all.slice(at).find(free) ?? all.slice(0, at).reverse().find(free);
+        next?.focus({ preventScroll: true });
+      });
+    }, true);
+    const isCollege = root.dataset.level === 'college';
+    const cfg = isCollege ? COLLEGE : HIGHSCHOOL;
+    const midCount = cfg.openLabels.length; // 2 for college, 3 for highschool
+
+    const svg = root.querySelector<SVGSVGElement>('[data-svg]');
+    const placeInputs = Array.from(root.querySelectorAll<HTMLInputElement>('[data-place]'));
+    const openBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-open]'));
+    const guessSet = root.querySelector<HTMLFieldSetElement>('[data-guess-set]');
+    const guessInputs = Array.from(root.querySelectorAll<HTMLInputElement>('[data-guess]'));
+    const checkBtn = root.querySelector<HTMLButtonElement>('[data-check]');
+    const guessNote = root.querySelector<HTMLElement>('[data-guess-note]');
+    const statusEl = root.querySelector<HTMLElement>('[data-status]');
+    if (!svg || !guessSet || !checkBtn || !guessNote || !statusEl) return;
+
+    const states: PlaceState[] = cfg.places.map(() => ({
+      opened: Array.from({ length: midCount }, () => false),
+      guess: '',
+      named: false,
+      message: '',
+    }));
+
+    let current = 0;
+
+    function isStepOpen(state: PlaceState, stepIdx: number): boolean {
+      if (stepIdx === 0 || stepIdx === cfg.steps.length - 1) return true;
+      return state.opened[stepIdx - 1];
+    }
+
+    function openedCount(state: PlaceState): number {
+      return state.opened.filter(Boolean).length;
+    }
+
+    function shareSummary(place: PlaceData): string {
+      const parts: string[] = [];
+      let anyEven = false;
+      for (let i = 0; i < place.counts.length - 1; i++) {
+        const wP = pct(place.counts[i + 1][0], place.counts[i][0]);
+        const mP = pct(place.counts[i + 1][1], place.counts[i][1]);
+        if (wP === mP) anyEven = true;
+        const label = cfg.shortNames[i];
+        parts.push(`${label[0].toUpperCase()}${label.slice(1)}: ${wP}% and ${mP}%`);
+      }
+      const tail = anyEven
+        ? 'Where shares are even, that does not prove a fair choice. It says the gap was not made at that step.'
+        : 'No step is even. At every one, a smaller share of the women than of the men went on.';
+      return `${parts.join('. ')}. ${tail}`;
+    }
+
+    function renderSvg(): void {
+      const p = svg!;
+      p.replaceChildren();
+      const place = cfg.places[current];
+      const state = states[current];
+
+      const rowH = 48;
+      const gapH = 20;
+      const topY = 28;
+      const svgH = topY + cfg.steps.length * rowH + (cfg.steps.length - 1) * gapH + 14;
+      p.setAttribute('viewBox', `0 0 340 ${svgH}`);
+
+      p.appendChild(el('rect', { x: 0, y: 0, width: 340, height: svgH, fill: '#ffffff' }));
+
+      // Legend
+      p.appendChild(el('rect', { x: 12, y: 8, width: 12, height: 12, rx: 2, fill: TEAL }));
+      svgText(p, 'Women', { x: 29, y: 18.5, fill: TEAL, 'font-weight': 700 });
+      p.appendChild(el('rect', { x: 96, y: 8, width: 12, height: 12, rx: 2, fill: ORANGE }));
+      svgText(p, 'Men', { x: 113, y: 18.5, fill: ORANGE, 'font-weight': 700 });
+
+      const barX = 12;
+      const barMaxW = 248;
+      const numX = 268;
+      const ariaParts: string[] = [`${place.name}.`];
+
+      for (let i = 0; i < cfg.steps.length; i++) {
+        const y = topY + i * (rowH + gapH);
+        const open = isStepOpen(state, i);
+        const [w, m] = place.counts[i];
+
+        svgText(p, cfg.steps[i], { x: 12, y: y + 14, fill: INK, 'font-weight': 700 });
+
+        if (open) {
+          const wW = Math.max(w > 0 ? 3 : 0, (w / cfg.maxCount) * barMaxW);
+          const mW = Math.max(m > 0 ? 3 : 0, (m / cfg.maxCount) * barMaxW);
+
+          p.appendChild(el('rect', { x: barX, y: y + 20, width: barMaxW, height: 11, rx: 2, fill: TRACK }));
+          p.appendChild(el('rect', { x: barX, y: y + 20, width: wW.toFixed(1), height: 11, rx: 2, fill: TEAL }));
+          svgText(p, `${w} W`, { x: numX, y: y + 29.5, fill: TEAL, 'font-weight': 700 });
+
+          p.appendChild(el('rect', { x: barX, y: y + 34, width: barMaxW, height: 11, rx: 2, fill: TRACK }));
+          p.appendChild(el('rect', { x: barX, y: y + 34, width: mW.toFixed(1), height: 11, rx: 2, fill: ORANGE }));
+          svgText(p, `${m} M`, { x: numX, y: y + 43.5, fill: ORANGE, 'font-weight': 700 });
+
+          ariaParts.push(`${cfg.steps[i]}: ${w} women, ${m} men.`);
+        } else {
+          p.appendChild(el('rect', {
+            x: barX,
+            y: y + 20,
+            width: 316,
+            height: 25,
+            rx: 4,
+            fill: CLOSED_BG,
+            stroke: CLOSED_LINE,
+            'stroke-width': 1.2,
+            'stroke-dasharray': '5 3',
+          }));
+          svgText(p, 'Closed', { x: 170, y: y + 37, 'text-anchor': 'middle', fill: GRAY });
+          ariaParts.push(`${cfg.steps[i]}: closed.`);
+        }
+
+        // Transition share text between step i and step i+1
+        if (i < cfg.steps.length - 1) {
+          const ty = y + rowH + 14;
+          const nextOpen = isStepOpen(state, i + 1);
+          if (open && nextOpen) {
+            const wP = pct(place.counts[i + 1][0], w);
+            const mP = pct(place.counts[i + 1][1], m);
+            const shareText = `Share reaching next step: ${wP}% W, ${mP}% M`;
+            svgText(p, shareText, { x: 16, y: ty, fill: wP === mP ? GRAY : INK, 'font-weight': wP === mP ? 400 : 700 });
+            ariaParts.push(`Share from ${cfg.steps[i]} to ${cfg.steps[i + 1]}: ${wP} percent of women, ${mP} percent of men.`);
+          } else {
+            svgText(p, 'Share: ?', { x: 16, y: ty, fill: GRAY });
+          }
+        }
+      }
+
+      p.setAttribute('aria-label', ariaParts.join(' '));
+    }
+
+    function renderControls(): void {
+      const state = states[current];
+
+      cfg.places.forEach((pl, idx) => {
+        const lbl = root.querySelector<HTMLElement>(`[data-place-label="${idx}"]`);
+        if (lbl) lbl.textContent = states[idx].named ? `${pl.name} (done)` : pl.name;
+      });
+
+      openBtns.forEach((btn) => {
+        const idx = Number(btn.dataset.open);
+        const isOpen = state.opened[idx];
+        btn.disabled = isOpen;
+        btn.textContent = isOpen ? cfg.openedLabels[idx] : cfg.openLabels[idx];
+        btn.classList.toggle('ftg-btn-opened', isOpen);
+      });
+
+      const anyOpen = openedCount(state) > 0;
+      guessSet!.disabled = !anyOpen;
+      guessInputs.forEach((inp) => {
+        inp.checked = inp.value === state.guess;
+      });
+
+      const canCheck = anyOpen && state.guess !== '';
+      checkBtn!.disabled = !canCheck;
+      if (!anyOpen) {
+        guessNote!.textContent = isCollege
+          ? 'Open a list first.'
+          : 'Open a door first.';
+      } else if (!state.guess) {
+        guessNote!.textContent = 'Pick one choice to check.';
+      } else {
+        guessNote!.textContent = '';
+      }
+
+      statusEl!.textContent = state.message;
+    }
+
+    function updateStatusAfterCheck(): void {
+      const place = cfg.places[current];
+      const state = states[current];
+
+      if (isCollege) {
+        const eOpen = state.opened[0];
+        const aOpen = state.opened[1];
+        const [wE, mE] = place.counts[1];
+        const [wA, mA] = place.counts[2];
+        const [wC, mC] = place.counts[3];
+
+        if (!eOpen && aOpen) {
+          const wP = pct(wC, wA);
+          const mP = pct(mC, mA);
+          if (state.guess === 'chosen' && wP === mP) {
+            state.message = `Of those who applied, ${wP}% of women and ${mP}% of men were chosen. Where shares are even, that does not prove a fair choice. It says the gap was not made at that step. Open who was eligible to see where the gap began.`;
+          } else {
+            state.message = `You have seen who applied, ${wA} and ${mA}. Open the other list to see ${wA === mA ? 'what happened before that' : 'whether that gap was there before'}.`;
+          }
+          return;
+        }
+        if (eOpen && !aOpen) {
+          if (state.guess === 'eligible' && wE === mE) {
+            state.message = `You have seen who was eligible, ${wE} and ${mE}, so the gap was not there yet. Open who applied to see where it opened.`;
+          } else {
+            state.message = `You have seen who was eligible, ${wE} and ${mE}. Open who applied to see ${wE === mE ? 'whether the gap opened at applying or at choosing' : 'what happened after that'}.`;
+          }
+          return;
+        }
+
+        // Both lists open
+        if (state.guess === place.answer) {
+          state.named = true;
+          const allDone = states.every((s) => s.named);
+          state.message = `Yes. ${shareSummary(place)}${allDone ? ` ${cfg.allNamedMsg}` : ''}`;
+        } else {
+          state.message = `Not this one. Compare the shares in ${place.name}: ${shareSummary(place)}`;
+        }
+        return;
+      }
+
+      // Highschool mode
+      const closedNames: string[] = [];
+      for (let i = 0; i < midCount; i++) {
+        if (!state.opened[i]) closedNames.push(`door ${i + 1}`);
+      }
+      if (closedNames.length > 0) {
+        state.message = `You still have ${joinList(closedNames)} closed. Open ${closedNames.length === 1 ? 'it' : 'them'} to see the share at every door before naming where the gap opened.`;
+        return;
+      }
+
+      if (state.guess === place.answer) {
+        state.named = true;
+        const allDone = states.every((s) => s.named);
+        state.message = `Yes. ${shareSummary(place)}${allDone ? ` ${cfg.allNamedMsg}` : ''}`;
+      } else {
+        state.message = `Not this one. Compare the shares in ${place.name}: ${shareSummary(place)}`;
+      }
+    }
+
+    placeInputs.forEach((inp) => {
+      inp.addEventListener('change', () => {
+        if (!inp.checked) return;
+        current = Number(inp.value);
+        renderSvg();
+        renderControls();
+      });
+    });
+
+    openBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.open);
+        const state = states[current];
+        if (state.opened[idx]) return;
+        state.opened[idx] = true;
+        const place = cfg.places[current];
+        const [w, m] = place.counts[idx + 1];
+        const stepTitle = cfg.steps[idx + 1];
+        state.message = `Opened ${stepTitle.toLowerCase()}: ${w} women and ${m} men.`;
+        renderSvg();
+        renderControls();
+      });
+    });
+
+    guessInputs.forEach((inp) => {
+      inp.addEventListener('change', () => {
+        if (!inp.checked) return;
+        states[current].guess = inp.value;
+        states[current].message = '';
+        renderControls();
+      });
+    });
+
+    checkBtn.addEventListener('click', () => {
+      const state = states[current];
+      if (openedCount(state) === 0 || !state.guess) return;
+      updateStatusAfterCheck();
+      renderSvg();
+      renderControls();
+    });
+
+    renderSvg();
+    renderControls();
+  });
+</script>
+
+<style is:global>
+  .ftg { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .ftg-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-3); }
+  .ftg-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .ftg-group { border: 1px solid var(--ddp-color-line); border-radius: 8px; padding: var(--ddp-space-2) var(--ddp-space-3) var(--ddp-space-3); margin: var(--ddp-space-3) 0; min-width: 0; }
+  .ftg-group legend + * { clear: both; }
+  .ftg-group legend { float: left; width: 100%; margin-bottom: 0.4rem; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); padding: 0 0.25rem; }
+  .ftg-group:disabled { opacity: 0.65; }
+  .ftg-radios { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.25rem; }
+  .ftg-guess-list { flex-direction: column; }
+  .ftg-pill { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 44px; padding: 0.45rem 0.75rem; border: 1px solid var(--ddp-color-line); border-radius: 8px; background: var(--ddp-color-surface); color: var(--ddp-color-ink); font-size: var(--ddp-text-sm); line-height: 1.3; cursor: pointer; }
+  .ftg-pill-wide { width: 100%; }
+  .ftg-pill input { accent-color: var(--ddp-color-accent); width: 1.05rem; height: 1.05rem; flex: none; margin: 0; }
+  .ftg-pill:has(input:checked) { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); }
+  .ftg-pill:has(input:focus-visible) { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .ftg-openers { display: grid; gap: 0.45rem; margin: var(--ddp-space-3) 0; }
+  .ftg-openers-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ftg-openers-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ftg-btn { min-height: 44px; padding: 0.5rem 0.7rem; font: inherit; font-size: var(--ddp-text-sm); line-height: 1.25; color: var(--ddp-color-ink); background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); border-radius: 8px; cursor: pointer; }
+  .ftg-btn:hover:not(:disabled) { background: var(--ddp-color-accent-soft); border-color: var(--ddp-color-accent); }
+  .ftg-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .ftg-btn:disabled { cursor: not-allowed; opacity: 0.72; }
+  .ftg-btn-opened { background: var(--ddp-color-accent-soft); border-color: var(--ddp-color-accent); }
+  .ftg-btn-primary { background: var(--ddp-color-accent-soft); border-color: var(--ddp-color-accent); font-weight: 600; }
+  .ftg-svg { display: block; width: 100%; max-width: 520px; margin: 0 auto; height: auto; background: #ffffff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .ftg-check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: var(--ddp-space-2); }
+  .ftg-note { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.4; }
+  .ftg-note:empty { display: none; }
+  .ftg-status { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.5; min-height: 1.4em; }
+  .ftg-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.45; }
+  @media (max-width: 560px) {
+    .ftg-openers-2 { grid-template-columns: 1fr; }
+    .ftg-openers-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ftg-places { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>

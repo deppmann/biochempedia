@@ -1,0 +1,789 @@
+---
+/**
+ * KinRules: interactive 14-person family diagram (kinship-marriage-and-care).
+ * Students tap everyone who belongs with Dee under four rules: through mothers,
+ * through fathers, both sides, and who sleeps in Dee's house. Checks marks, draws
+ * the thick line to the first mistake, and summarizes all four sets once checked.
+ * Self-contained vanilla-TS Astro island. Original.
+ */
+const uid = Math.random().toString(36).slice(2, 8);
+const ruleName = `krl-rule-${uid}`;
+---
+
+<figure class="krl card" data-krl>
+  <figcaption class="krl-head">Who belongs?<span class="krl-chip">⚙ original · interactive</span></figcaption>
+
+  <fieldset class="krl-rules">
+    <legend>Rule</legend>
+    <div class="krl-radios">
+      <label class="krl-radio">
+        <input type="radio" name={ruleName} value="mothers" data-rule checked />
+        <span>Through mothers</span>
+      </label>
+      <label class="krl-radio">
+        <input type="radio" name={ruleName} value="fathers" data-rule />
+        <span>Through fathers</span>
+      </label>
+      <label class="krl-radio">
+        <input type="radio" name={ruleName} value="both" data-rule />
+        <span>Both sides</span>
+      </label>
+      <label class="krl-radio">
+        <input type="radio" name={ruleName} value="house" data-rule />
+        <span>Who sleeps in Dee's house</span>
+      </label>
+    </div>
+  </fieldset>
+
+  <p class="krl-task" data-task></p>
+
+  <div class="krl-key" aria-hidden="true">
+    <span><i class="krl-shp krl-shp-f"></i>Woman</span>
+    <span><i class="krl-shp krl-shp-m"></i>Man</span>
+    <span><i class="krl-shp-eq">=</i>Married</span>
+    <span data-house-key hidden><i class="krl-shp krl-shp-h"></i>Dee's house</span>
+  </div>
+
+  <div class="krl-stage">
+    <svg
+      class="krl-svg"
+      viewBox="0 0 340 296"
+      role="img"
+      aria-label="Family tree of fourteen people in three rows. Dee is marked."
+      data-svg
+    ></svg>
+    <div class="krl-layer" data-layer></div>
+  </div>
+
+  <div class="krl-legend-check" data-check-key hidden aria-hidden="true">
+    <span><i class="krl-ck krl-ck-ok"></i>Right</span>
+    <span><i class="krl-ck krl-ck-bad"></i>Not in rule (×)</span>
+    <span><i class="krl-ck krl-ck-miss"></i>Missed (dotted)</span>
+  </div>
+
+  <div class="krl-actions">
+    <button type="button" class="krl-btn krl-btn-primary" data-check>Check</button>
+    <button type="button" class="krl-btn" data-clear disabled>Clear my marks</button>
+  </div>
+  <p class="krl-hint" data-hint></p>
+
+  <p class="krl-status" data-status role="status"></p>
+
+  <div class="krl-summary" data-summary hidden>
+    <p class="krl-sum-title" data-sum-title></p>
+    <table class="krl-table">
+      <thead>
+        <tr>
+          <th scope="col">Rule</th>
+          <th scope="col">Count</th>
+          <th scope="col">People</th>
+        </tr>
+      </thead>
+      <tbody data-sum-body></tbody>
+    </table>
+  </div>
+
+  <p class="krl-assume">In this sketch: one made-up family and four simple rules. Real families bend them, and some people become kin by choice.</p>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const TEAL_SOFT = '#e0f2f3';
+  const ORANGE = '#c25400';
+  const ORANGE_SOFT = '#fff0e4';
+  const GRAY = '#6a6a76';
+  const HOUSE_BG = '#eef1f6';
+  const HOUSE_LINE = '#8c96a8';
+  const MARK_FILL = '#e8e8ef';
+
+  type RuleId = 'mothers' | 'fathers' | 'both' | 'house';
+  type PersonId =
+    | 'Ada' | 'Ben'
+    | 'Finn' | 'Cora' | 'Dee' | 'Gus' | 'Eli' | 'Hana'
+    | 'Ida' | 'Jon' | 'Kit' | 'Leo' | 'Mia' | 'Ned';
+
+  interface Person {
+    id: PersonId;
+    sex: 'f' | 'm';
+    x: number;
+    y: number;
+  }
+
+  const PEOPLE: readonly Person[] = [
+    { id: 'Ada', sex: 'f', x: 144, y: 42 },
+    { id: 'Ben', sex: 'm', x: 194, y: 42 },
+
+    { id: 'Finn', sex: 'm', x: 30, y: 142 },
+    { id: 'Cora', sex: 'f', x: 80, y: 142 },
+    { id: 'Dee', sex: 'f', x: 144, y: 142 },
+    { id: 'Gus', sex: 'm', x: 194, y: 142 },
+    { id: 'Eli', sex: 'm', x: 258, y: 142 },
+    { id: 'Hana', sex: 'f', x: 308, y: 142 },
+
+    { id: 'Ida', sex: 'f', x: 30, y: 242 },
+    { id: 'Jon', sex: 'm', x: 80, y: 242 },
+    { id: 'Kit', sex: 'f', x: 144, y: 242 },
+    { id: 'Leo', sex: 'm', x: 194, y: 242 },
+    { id: 'Mia', sex: 'f', x: 258, y: 242 },
+    { id: 'Ned', sex: 'm', x: 308, y: 242 },
+  ];
+
+  const BY_ID: Record<PersonId, Person> = Object.fromEntries(PEOPLE.map((p) => [p.id, p])) as Record<PersonId, Person>;
+
+  const PARENTS: Partial<Record<PersonId, readonly [PersonId, PersonId]>> = {
+    Cora: ['Ada', 'Ben'],
+    Dee: ['Ada', 'Ben'],
+    Eli: ['Ada', 'Ben'],
+    Ida: ['Cora', 'Finn'],
+    Jon: ['Cora', 'Finn'],
+    Kit: ['Dee', 'Gus'],
+    Leo: ['Dee', 'Gus'],
+    Mia: ['Hana', 'Eli'],
+    Ned: ['Hana', 'Eli'],
+  };
+
+  function matRoot(p: PersonId): PersonId {
+    const par = PARENTS[p];
+    return par ? matRoot(par[0]) : p;
+  }
+
+  function patRoot(p: PersonId): PersonId {
+    const par = PARENTS[p];
+    return par ? patRoot(par[1]) : p;
+  }
+
+  function getAncestors(p: PersonId, acc: Set<PersonId> = new Set()): Set<PersonId> {
+    acc.add(p);
+    const par = PARENTS[p];
+    if (par) {
+      getAncestors(par[0], acc);
+      getAncestors(par[1], acc);
+    }
+    return acc;
+  }
+
+  const HOUSE_SET: readonly PersonId[] = ['Ada', 'Dee', 'Gus', 'Kit', 'Leo', 'Ned'];
+
+  const RULE_SETS: Record<RuleId, PersonId[]> = {
+    mothers: PEOPLE.map((p) => p.id).filter((id) => matRoot(id) === matRoot('Dee')),
+    fathers: PEOPLE.map((p) => p.id).filter((id) => patRoot(id) === patRoot('Dee')),
+    both: (() => {
+      const deeAnc = getAncestors('Dee');
+      return PEOPLE.map((p) => p.id).filter((id) => {
+        for (const a of getAncestors(id)) {
+          if (deeAnc.has(a)) return true;
+        }
+        return false;
+      });
+    })(),
+    house: [...HOUSE_SET],
+  };
+
+  const RULE_LABELS: Record<RuleId, string> = {
+    mothers: 'Through mothers',
+    fathers: 'Through fathers',
+    both: 'Both sides',
+    house: "Dee's house",
+  };
+
+  const RULE_TASKS: Record<RuleId, string> = {
+    mothers: "Dee is marked. The rule is: children belong to their mother's line. Tap everyone who belongs to the same line as Dee. Then check.",
+    fathers: "Dee is marked. The rule is: children belong to their father's line. Tap everyone who belongs to the same line as Dee. Then check.",
+    both: 'Dee is marked. The rule is: everyone who shares an ancestor in this drawing with Dee, or is one. Tap everyone who belongs. Then check.',
+    house: "Dee is marked. The rule is: everyone who sleeps in Dee's house (marked with a house shape). Tap everyone who belongs. Then check.",
+  };
+
+  const CHECK_ORDER: readonly PersonId[] = [
+    'Mia', 'Ned', 'Leo', 'Eli', 'Jon', 'Ben', 'Gus', 'Finn', 'Hana',
+    'Ada', 'Cora', 'Ida', 'Kit',
+  ];
+
+  function countWord(n: number): string {
+    if (n === 6) return 'Six';
+    if (n === 8) return 'Eight';
+    if (n === 11) return 'Eleven';
+    return String(n);
+  }
+
+  function svgEl(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+
+  function svgText(parent: SVGElement, text: string, attrs: Record<string, string | number>): void {
+    const t = svgEl('text', { 'font-size': 12.5, fill: INK, ...attrs });
+    t.textContent = text;
+    parent.appendChild(t);
+  }
+
+  function lineSeg(x1: number, y1: number, x2: number, y2: number): string {
+    return `M${x1} ${y1} L${x2} ${y2}`;
+  }
+
+  // Build thick explanatory path for one mistake
+  function explainMistake(rule: RuleId, p: PersonId, wasWrong: boolean): { text: string; pathD: string; stopAt?: [number, number] } {
+    const pt = BY_ID[p];
+    const ada = BY_ID.Ada;
+    const ben = BY_ID.Ben;
+    const cora = BY_ID.Cora;
+    const dee = BY_ID.Dee;
+    const eli = BY_ID.Eli;
+    const finn = BY_ID.Finn;
+    const gus = BY_ID.Gus;
+
+    if (rule === 'mothers') {
+      if (p === 'Mia' || p === 'Ned') {
+        return {
+          text: "Their father, Eli, is in the line, because his mother is Ada. But he can't pass it on. Mia and Ned belong to Hana's line.",
+          pathD: `M${ada.x} ${ada.y + 15} L${ada.x} 94 L${eli.x} 94 L${eli.x} ${eli.y - 15} M${eli.x + 15} ${eli.y} L${eli.x + 25} ${eli.y} L${eli.x + 25} 188`,
+          stopAt: [eli.x + 25, 188],
+        };
+      }
+      if (p === 'Ben') {
+        return {
+          text: "Ben belongs to his own mother's line, and she isn't in this drawing.",
+          pathD: lineSeg(ben.x, ben.y - 15, ben.x, 12),
+          stopAt: [ben.x, 12],
+        };
+      }
+      if (p === 'Leo' || p === 'Eli' || p === 'Jon') {
+        let pathD = '';
+        if (p === 'Eli') {
+          pathD = `M${ada.x} ${ada.y + 15} L${ada.x} 94 L${eli.x} 94 L${eli.x} ${eli.y - 15}`;
+        } else if (p === 'Leo') {
+          pathD = `M${ada.x} ${ada.y + 15} L${ada.x} ${dee.y - 15} M${dee.x + 15} ${dee.y} L${dee.x + 25} ${dee.y} L${dee.x + 25} 194 L${pt.x} 194 L${pt.x} ${pt.y - 15}`;
+        } else {
+          pathD = `M${ada.x} ${ada.y + 15} L${ada.x} 94 L${cora.x} 94 L${cora.x} ${cora.y - 15} M${cora.x - 15} ${cora.y} L${cora.x - 25} ${cora.y} L${cora.x - 25} 194 L${pt.x} 194 L${pt.x} ${pt.y - 15}`;
+        }
+        return {
+          text: "A man belongs to his mother's line as much as his sister does. He only can't pass it on.",
+          pathD,
+        };
+      }
+      if (p === 'Gus' || p === 'Finn' || p === 'Hana') {
+        return {
+          text: `${p} married in and belongs to another line.`,
+          pathD: lineSeg(pt.x, pt.y - 15, pt.x, pt.y - 30),
+          stopAt: [pt.x, pt.y - 30],
+        };
+      }
+      // Missed Ada, Cora, Ida, Kit
+      let pathD = '';
+      if (p === 'Ada') pathD = lineSeg(ada.x, ada.y + 15, dee.x, dee.y - 15);
+      else if (p === 'Cora') pathD = `M${ada.x} ${ada.y + 15} L${ada.x} 94 L${cora.x} 94 L${cora.x} ${cora.y - 15}`;
+      else if (p === 'Ida') pathD = `M${ada.x} ${ada.y + 15} L${ada.x} 94 L${cora.x} 94 L${cora.x} ${cora.y - 15} M${cora.x - 15} ${cora.y} L${cora.x - 25} ${cora.y} L${cora.x - 25} 194 L${pt.x} 194 L${pt.x} ${pt.y - 15}`;
+      else pathD = `M${ada.x} ${ada.y + 15} L${ada.x} ${dee.y - 15} M${dee.x + 15} ${dee.y} L${dee.x + 25} ${dee.y} L${dee.x + 25} 194 L${pt.x} 194 L${pt.x} ${pt.y - 15}`;
+      return {
+        text: `${p} connects to Dee through mothers only, so ${p} belongs in this line.`,
+        pathD,
+      };
+    }
+
+    if (rule === 'fathers') {
+      if (p === 'Kit' || p === 'Leo') {
+        return {
+          text: "They belong to the line of their father, Gus. Under this rule even Dee's own children are not in her line.",
+          pathD: `M${ben.x} ${ben.y + 15} L${ben.x} 94 L${dee.x} 94 L${dee.x} ${dee.y - 15} M${dee.x + 15} ${dee.y} L${dee.x + 25} ${dee.y} L${dee.x + 25} 188`,
+          stopAt: [dee.x + 25, 188],
+        };
+      }
+      if (p === 'Ida' || p === 'Jon') {
+        return {
+          text: "They belong to the line of their father, Finn, not Cora's line.",
+          pathD: `M${ben.x} ${ben.y + 15} L${ben.x} 94 L${cora.x} 94 L${cora.x} ${cora.y - 15} M${cora.x - 15} ${cora.y} L${cora.x - 25} ${cora.y} L${cora.x - 25} 188`,
+          stopAt: [cora.x - 25, 188],
+        };
+      }
+      if (p === 'Ada') {
+        return {
+          text: "Ada belongs to her own father's line, and he isn't in this drawing.",
+          pathD: lineSeg(ada.x, ada.y - 15, ada.x, 12),
+          stopAt: [ada.x, 12],
+        };
+      }
+      if (p === 'Mia' || p === 'Ned') {
+        return {
+          text: 'Their father, Eli, is in the line, so they are too.',
+          pathD: `M${ben.x} ${ben.y + 15} L${ben.x} 94 L${eli.x} 94 L${eli.x} ${eli.y - 15} M${eli.x + 15} ${eli.y} L${eli.x + 25} ${eli.y} L${eli.x + 25} 194 L${pt.x} 194 L${pt.x} ${pt.y - 15}`,
+        };
+      }
+      if (p === 'Cora') {
+        return {
+          text: "A woman belongs to her father's line as much as her brother does. She only can't pass it on.",
+          pathD: `M${ben.x} ${ben.y + 15} L${ben.x} 94 L${cora.x} 94 L${cora.x} ${cora.y - 15}`,
+        };
+      }
+      if (p === 'Gus' || p === 'Finn' || p === 'Hana') {
+        return {
+          text: `${p} married in and belongs to another line.`,
+          pathD: lineSeg(pt.x, pt.y - 15, pt.x, pt.y - 30),
+          stopAt: [pt.x, pt.y - 30],
+        };
+      }
+      if (p === 'Ben') {
+        return {
+          text: "Ben is Dee's father, so under this rule Ben is in Dee's line.",
+          pathD: `M${ben.x} ${ben.y + 15} L${ben.x} 94 L${dee.x} 94 L${dee.x} ${dee.y - 15}`,
+        };
+      }
+      // Missed Eli
+      return {
+        text: `Eli shares Ben as a father with Dee, so Eli belongs in this line.`,
+        pathD: `M${ben.x} ${ben.y + 15} L${ben.x} 94 L${eli.x} 94 L${eli.x} ${eli.y - 15}`,
+      };
+    }
+
+    if (rule === 'both') {
+      if (wasWrong) {
+        return {
+          text: `${p} married in and shares no ancestor in this drawing with Dee.`,
+          pathD: lineSeg(pt.x, pt.y - 15, pt.x, pt.y - 30),
+          stopAt: [pt.x, pt.y - 30],
+        };
+      }
+      let pathD = '';
+      if (p === 'Ada' || p === 'Ben') {
+        pathD = `M${pt.x} ${pt.y + 15} L${pt.x} 94 L${dee.x} 94 L${dee.x} ${dee.y - 15}`;
+      } else if (p === 'Cora' || p === 'Eli') {
+        pathD = `M${dee.x} ${dee.y - 15} L${dee.x} 94 L${pt.x} 94 L${pt.x} ${pt.y - 15}`;
+      } else if (p === 'Ida' || p === 'Jon') {
+        pathD = `M${dee.x} ${dee.y - 15} L${dee.x} 94 L${cora.x} 94 L${cora.x} ${cora.y - 15} M${cora.x - 15} ${cora.y} L${(cora.x + finn.x) / 2} ${cora.y} L${(cora.x + finn.x) / 2} 194 L${pt.x} 194 L${pt.x} ${pt.y - 15}`;
+      } else if (p === 'Kit' || p === 'Leo') {
+        pathD = `M${(dee.x + gus.x) / 2} ${dee.y} L${(dee.x + gus.x) / 2} 194 L${pt.x} 194 L${pt.x} ${pt.y - 15}`;
+      } else {
+        pathD = `M${dee.x} ${dee.y - 15} L${dee.x} 94 L${eli.x} 94 L${eli.x} ${eli.y - 15} M${eli.x + 15} ${eli.y} L${eli.x + 25} ${eli.y} L${eli.x + 25} 194 L${pt.x} 194 L${pt.x} ${pt.y - 15}`;
+      }
+      return {
+        text: `${p} shares an ancestor with Dee in this drawing (or is one), so ${p} belongs under both sides.`,
+        pathD,
+      };
+    }
+
+    // Rule 4: house
+    if (wasWrong) {
+      return {
+        text: `${p} does not sleep in Dee's house. Only the six marked with a house shape do.`,
+        pathD: '',
+      };
+    }
+    return {
+      text: `${p} sleeps in Dee's house (marked with a house shape), so ${p} belongs here.`,
+      pathD: '',
+    };
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-krl]').forEach((root) => {
+    // a button that redraws, disables or hides itself passes the keyboard to the control in the same place, or the next one
+    root.addEventListener('click', (ev) => {
+      const list = () => Array.from(root.querySelectorAll<HTMLElement | SVGElement>('button, input, a[href], [role="button"]'));
+      const hit = (ev.target as Element).closest<HTMLElement>('button, [role="button"]');
+      const at = hit ? list().indexOf(hit) : -1;
+      if (at < 0) return;
+      requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (now && now !== document.body && !(now as HTMLButtonElement).disabled) return;
+        const all = list(), free = (e: HTMLElement | SVGElement) => !(e as HTMLButtonElement).disabled && e.getAttribute('aria-disabled') !== 'true' && e.getClientRects().length > 0;
+        const next = all.slice(at).find(free) ?? all.slice(0, at).reverse().find(free);
+        next?.focus({ preventScroll: true });
+      });
+    }, true);
+    const svg = root.querySelector<SVGSVGElement>('[data-svg]');
+    const layer = root.querySelector<HTMLElement>('[data-layer]');
+    const taskEl = root.querySelector<HTMLElement>('[data-task]');
+    const houseKey = root.querySelector<HTMLElement>('[data-house-key]');
+    const checkKey = root.querySelector<HTMLElement>('[data-check-key]');
+    const checkBtn = root.querySelector<HTMLButtonElement>('[data-check]');
+    const clearBtn = root.querySelector<HTMLButtonElement>('[data-clear]');
+    const hintEl = root.querySelector<HTMLElement>('[data-hint]');
+    const statusEl = root.querySelector<HTMLElement>('[data-status]');
+    const summaryEl = root.querySelector<HTMLElement>('[data-summary]');
+    const sumTitleEl = root.querySelector<HTMLElement>('[data-sum-title]');
+    const sumBodyEl = root.querySelector<HTMLElement>('[data-sum-body]');
+    const ruleInputs = Array.from(root.querySelectorAll<HTMLInputElement>('[data-rule]'));
+    if (!svg || !layer || !taskEl || !houseKey || !checkKey || !checkBtn || !clearBtn || !hintEl || !statusEl || !summaryEl || !sumTitleEl || !sumBodyEl) return;
+
+    const W = 340;
+    const H = 296;
+
+    let currentRule: RuleId = 'mothers';
+    const marked = new Set<PersonId>(['Dee']);
+    let checked = false;
+    const checkedRules = new Set<RuleId>();
+
+    // Create button overlay once
+    const btns = new Map<PersonId, HTMLButtonElement>();
+    for (const p of PEOPLE) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'krl-person-btn';
+      b.style.left = `${(p.x / W) * 100}%`;
+      b.style.top = `${(p.y / H) * 100}%`;
+      if (p.id === 'Dee') {
+        b.disabled = true;
+      } else {
+        b.addEventListener('click', () => {
+          if (marked.has(p.id)) marked.delete(p.id);
+          else marked.add(p.id);
+          checked = false;
+          render();
+        });
+      }
+      layer.appendChild(b);
+      btns.set(p.id, b);
+    }
+
+    function drawMarriage(x1: number, x2: number, y: number): void {
+      svg!.appendChild(svgEl('line', { x1: x1 + 15, y1: y - 2.5, x2: x2 - 15, y2: y - 2.5, stroke: INK, 'stroke-width': 1.5 }));
+      svg!.appendChild(svgEl('line', { x1: x1 + 15, y1: y + 2.5, x2: x2 - 15, y2: y + 2.5, stroke: INK, 'stroke-width': 1.5 }));
+    }
+
+    function drawHouseBadge(x: number, y: number): void {
+      const d = `M${x - 22} ${y - 10} L${x} ${y - 26} L${x + 22} ${y - 10} L${x + 22} ${y + 34} L${x - 22} ${y + 34} Z`;
+      svg!.appendChild(svgEl('path', {
+        d,
+        fill: HOUSE_BG,
+        stroke: HOUSE_LINE,
+        'stroke-width': 1.4,
+        'stroke-linejoin': 'round',
+      }));
+    }
+
+    function renderSummary(): void {
+      if (checkedRules.size < 4) {
+        summaryEl!.hidden = true;
+        return;
+      }
+      summaryEl!.hidden = false;
+      const order: RuleId[] = ['mothers', 'fathers', 'both', 'house'];
+      const inAll = PEOPLE.map((p) => p.id).filter((id) => order.every((r) => RULE_SETS[r].includes(id)));
+
+      if (inAll.length === 1) {
+        sumTitleEl!.textContent = `Same fourteen people, four families. Only ${inAll[0]} is in all of them.`;
+      } else {
+        sumTitleEl!.textContent = `Same fourteen people, four families. In all of them: ${inAll.join(', ')}.`;
+      }
+
+      sumBodyEl!.replaceChildren();
+      for (const r of order) {
+        const tr = document.createElement('tr');
+        const tdRule = document.createElement('td');
+        tdRule.textContent = RULE_LABELS[r];
+        const tdCount = document.createElement('td');
+        tdCount.textContent = String(RULE_SETS[r].length);
+        const tdPeople = document.createElement('td');
+        tdPeople.textContent = RULE_SETS[r].join(', ');
+        tr.append(tdRule, tdCount, tdPeople);
+        sumBodyEl!.appendChild(tr);
+      }
+    }
+
+    function render(): void {
+      taskEl!.textContent = RULE_TASKS[currentRule];
+      houseKey!.hidden = currentRule !== 'house';
+      checkKey!.hidden = !checked;
+
+      const truth = new Set<PersonId>(RULE_SETS[currentRule]);
+      const extraMarked = marked.size > 1;
+      clearBtn!.disabled = !extraMarked && !checked;
+      checkBtn!.disabled = checked;
+
+      // Determine mistake (if checked)
+      let mistake: { id: PersonId; wasWrong: boolean; text: string; pathD: string; stopAt?: [number, number] } | null = null;
+      if (checked) {
+        for (const id of CHECK_ORDER) {
+          const isMarked = marked.has(id);
+          const isRight = truth.has(id);
+          if (isMarked !== isRight) {
+            const info = explainMistake(currentRule, id, isMarked && !isRight);
+            mistake = { id, wasWrong: isMarked && !isRight, ...info };
+            break;
+          }
+        }
+      }
+
+      // Draw SVG
+      svg!.replaceChildren();
+      svg!.appendChild(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: '#ffffff' }));
+
+      // Rule 4 house outlines behind people
+      if (currentRule === 'house') {
+        for (const id of HOUSE_SET) {
+          drawHouseBadge(BY_ID[id].x, BY_ID[id].y);
+        }
+      }
+
+      // Marriage double lines
+      drawMarriage(BY_ID.Ada.x, BY_ID.Ben.x, BY_ID.Ada.y);
+      drawMarriage(BY_ID.Finn.x, BY_ID.Cora.x, BY_ID.Cora.y);
+      drawMarriage(BY_ID.Dee.x, BY_ID.Gus.x, BY_ID.Dee.y);
+      drawMarriage(BY_ID.Eli.x, BY_ID.Hana.x, BY_ID.Eli.y);
+
+      // Children lines: Ada=Ben -> Cora, Dee, Eli
+      const abMid = (BY_ID.Ada.x + BY_ID.Ben.x) / 2;
+      svg!.appendChild(svgEl('path', {
+        d: `M${abMid} 42 L${abMid} 94 M${BY_ID.Cora.x} 94 L${BY_ID.Eli.x} 94 M${BY_ID.Cora.x} 94 L${BY_ID.Cora.x} 127 M${BY_ID.Dee.x} 94 L${BY_ID.Dee.x} 127 M${BY_ID.Eli.x} 94 L${BY_ID.Eli.x} 127`,
+        fill: 'none', stroke: INK, 'stroke-width': 1.5,
+      }));
+
+      // Finn=Cora -> Ida, Jon
+      const fcMid = (BY_ID.Finn.x + BY_ID.Cora.x) / 2;
+      svg!.appendChild(svgEl('path', {
+        d: `M${fcMid} 142 L${fcMid} 194 M${BY_ID.Ida.x} 194 L${BY_ID.Jon.x} 194 M${BY_ID.Ida.x} 194 L${BY_ID.Ida.x} 227 M${BY_ID.Jon.x} 194 L${BY_ID.Jon.x} 227`,
+        fill: 'none', stroke: INK, 'stroke-width': 1.5,
+      }));
+
+      // Dee=Gus -> Kit, Leo
+      const dgMid = (BY_ID.Dee.x + BY_ID.Gus.x) / 2;
+      svg!.appendChild(svgEl('path', {
+        d: `M${dgMid} 142 L${dgMid} 194 M${BY_ID.Kit.x} 194 L${BY_ID.Leo.x} 194 M${BY_ID.Kit.x} 194 L${BY_ID.Kit.x} 227 M${BY_ID.Leo.x} 194 L${BY_ID.Leo.x} 227`,
+        fill: 'none', stroke: INK, 'stroke-width': 1.5,
+      }));
+
+      // Eli=Hana -> Mia, Ned
+      const ehMid = (BY_ID.Eli.x + BY_ID.Hana.x) / 2;
+      svg!.appendChild(svgEl('path', {
+        d: `M${ehMid} 142 L${ehMid} 194 M${BY_ID.Mia.x} 194 L${BY_ID.Ned.x} 194 M${BY_ID.Mia.x} 194 L${BY_ID.Mia.x} 227 M${BY_ID.Ned.x} 194 L${BY_ID.Ned.x} 227`,
+        fill: 'none', stroke: INK, 'stroke-width': 1.5,
+      }));
+
+      // Thick explanatory path for the single mistake
+      if (mistake && mistake.pathD) {
+        svg!.appendChild(svgEl('path', {
+          d: mistake.pathD,
+          fill: 'none',
+          stroke: ORANGE,
+          'stroke-width': 4.5,
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+        }));
+        if (mistake.stopAt) {
+          const [sx, sy] = mistake.stopAt;
+          svg!.appendChild(svgEl('line', {
+            x1: sx - 8, y1: sy, x2: sx + 8, y2: sy,
+            stroke: ORANGE, 'stroke-width': 4, 'stroke-linecap': 'round',
+          }));
+        }
+      }
+
+      // Draw people
+      for (const p of PEOPLE) {
+        const isDee = p.id === 'Dee';
+        const isMarked = marked.has(p.id);
+        const inRule = truth.has(p.id);
+
+        let fill = '#ffffff';
+        let stroke = INK;
+        let strokeW = 1.8;
+        let dash = 'none';
+        let drawCross = false;
+
+        if (!checked) {
+          if (isDee) {
+            fill = MARK_FILL;
+            stroke = INK;
+            strokeW = 3;
+          } else if (isMarked) {
+            fill = TEAL_SOFT;
+            stroke = TEAL;
+            strokeW = 2.8;
+          }
+        } else {
+          if (isMarked && inRule) {
+            fill = TEAL;
+            stroke = isDee ? INK : TEAL;
+            strokeW = isDee ? 3 : 2.2;
+          } else if (isMarked && !inRule) {
+            fill = ORANGE_SOFT;
+            stroke = ORANGE;
+            strokeW = 2.6;
+            drawCross = true;
+          } else if (!isMarked && inRule) {
+            fill = '#ffffff';
+            stroke = ORANGE;
+            strokeW = 2.8;
+            dash = '4 3';
+          } else {
+            fill = '#ffffff';
+            stroke = GRAY;
+            strokeW = 1.4;
+          }
+        }
+
+        if (p.sex === 'f') {
+          svg!.appendChild(svgEl('circle', {
+            cx: p.x, cy: p.y, r: 15,
+            fill, stroke, 'stroke-width': strokeW, 'stroke-dasharray': dash,
+          }));
+        } else {
+          svg!.appendChild(svgEl('rect', {
+            x: p.x - 14.5, y: p.y - 14.5, width: 29, height: 29, rx: 2,
+            fill, stroke, 'stroke-width': strokeW, 'stroke-dasharray': dash,
+          }));
+        }
+
+        // Extra check mark inside marked-but-unchecked dot or right dot
+        if (isDee) {
+          svg!.appendChild(svgEl('circle', { cx: p.x, cy: p.y, r: 4, fill: checked ? '#ffffff' : INK }));
+        } else if (!checked && isMarked) {
+          svg!.appendChild(svgEl('circle', { cx: p.x, cy: p.y, r: 4, fill: TEAL }));
+        } else if (checked && isMarked && inRule) {
+          svg!.appendChild(svgEl('path', {
+            d: `M${p.x - 5.5} ${p.y + 0.5} L${p.x - 1.5} ${p.y + 4.5} L${p.x + 6} ${p.y - 4}`,
+            fill: 'none', stroke: '#ffffff', 'stroke-width': 2.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+          }));
+        } else if (drawCross) {
+          svg!.appendChild(svgEl('path', {
+            d: `M${p.x - 5} ${p.y - 5} L${p.x + 5} ${p.y + 5} M${p.x + 5} ${p.y - 5} L${p.x - 5} ${p.y + 5}`,
+            fill: 'none', stroke: ORANGE, 'stroke-width': 2.5, 'stroke-linecap': 'round',
+          }));
+        }
+
+        // Name label
+        svgText(svg!, p.id, {
+          x: p.x,
+          y: p.y + 29,
+          'text-anchor': 'middle',
+          fill: INK,
+          'font-weight': isDee ? 700 : 500,
+          'font-size': 12.5,
+          stroke: '#ffffff',
+          'stroke-width': 3,
+          'paint-order': 'stroke',
+        });
+
+        // Update button spoken label
+        const b = btns.get(p.id)!;
+        const sexWord = p.sex === 'f' ? 'woman' : 'man';
+        if (isDee) {
+          b.setAttribute('aria-label', 'Dee, woman, marked, belongs');
+        } else {
+          let stateWord = isMarked ? 'marked as belongs' : 'not marked';
+          if (checked) {
+            if (isMarked && inRule) stateWord = 'right, belongs';
+            else if (isMarked && !inRule) stateWord = 'wrong, does not belong';
+            else if (!isMarked && inRule) stateWord = 'missed, belongs';
+            else stateWord = 'not in rule';
+          }
+          const houseWord = currentRule === 'house' && HOUSE_SET.includes(p.id) ? ", sleeps in Dee's house" : '';
+          b.setAttribute('aria-label', `${p.id}, ${sexWord}${houseWord}, ${stateWord}`);
+          b.setAttribute('aria-pressed', isMarked ? 'true' : 'false');
+        }
+      }
+
+      // Hint for disabled buttons
+      const hints: string[] = [];
+      if (checked) hints.push('Check is off until you change a mark or pick another rule.');
+      else if (!extraMarked) hints.push('Clear my marks is off because only Dee is marked.');
+      hintEl!.textContent = hints.join(' ');
+
+      // Status text
+      if (!checked) {
+        statusEl!.textContent = `${marked.size} of 14 marked (including Dee).`;
+      } else if (!mistake) {
+        const count = truth.size;
+        const nextHint = checkedRules.size < 4 ? ' Try the next rule.' : '';
+        statusEl!.textContent = `${countWord(count)} people by this rule.${nextHint}`;
+      } else {
+        statusEl!.textContent = `${mistake.id}: ${mistake.text}`;
+      }
+
+      const stateDesc = checked
+        ? mistake
+          ? `Checked. First mistake shown: ${mistake.id}.`
+          : `Checked. All ${truth.size} people matched.`
+        : `${marked.size} of 14 marked, including Dee.`;
+      svg!.setAttribute(
+        'aria-label',
+        `Family tree of fourteen people in three rows. Rule: ${RULE_LABELS[currentRule]}. ${stateDesc}`
+      );
+
+      renderSummary();
+    }
+
+    checkBtn.addEventListener('click', () => {
+      checked = true;
+      checkedRules.add(currentRule);
+      render();
+    });
+
+    clearBtn.addEventListener('click', () => {
+      marked.clear();
+      marked.add('Dee');
+      checked = false;
+      render();
+    });
+
+    ruleInputs.forEach((inp) => {
+      inp.addEventListener('change', () => {
+        if (inp.checked) {
+          currentRule = inp.value as RuleId;
+          marked.clear();
+          marked.add('Dee');
+          checked = false;
+          render();
+        }
+      });
+    });
+
+    render();
+  });
+</script>
+
+<style is:global>
+  .krl { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .krl-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-3); }
+  .krl-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .krl-rules { margin: 0 0 var(--ddp-space-2); padding: var(--ddp-space-2) var(--ddp-space-3); border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .krl-rules legend { padding: 0 0.3rem; font-size: var(--ddp-text-xs); font-weight: 600; color: var(--ddp-color-ink-soft); }
+  .krl-radios { display: grid; grid-template-columns: 1fr 1fr; gap: 0.2rem 0.8rem; }
+  .krl-radio { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 44px; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); cursor: pointer; }
+  .krl-radio input { accent-color: var(--ddp-color-accent); width: 18px; height: 18px; flex-shrink: 0; }
+  .krl-radio input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .krl-task { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink); }
+  .krl-key, .krl-legend-check { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem 0.9rem; margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .krl-legend-check { margin: var(--ddp-space-2) 0 0; }
+  .krl-legend-check[hidden] { display: none; }
+  .krl-key span, .krl-legend-check span { display: inline-flex; align-items: center; gap: 0.3rem; }
+  .krl-key span[hidden] { display: none; }
+  .krl-shp { display: inline-block; width: 12px; height: 12px; border: 1.8px solid var(--ddp-color-ink); }
+  .krl-shp-f { border-radius: 50%; }
+  .krl-shp-m { border-radius: 2px; }
+  .krl-shp-h { background: var(--ddp-color-accent-soft); border-style: dashed; border-color: var(--ddp-color-muted); }
+  .krl-shp-eq { font-weight: 700; font-family: var(--ddp-font-mono); }
+  .krl-ck { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
+  .krl-ck-ok { background: var(--ddp-color-verified); }
+  .krl-ck-bad { border: 2px solid var(--ddp-color-caution); background: var(--ddp-color-caution-soft); }
+  .krl-ck-miss { border: 2px dashed var(--ddp-color-caution); background: transparent; }
+  .krl-stage { position: relative; width: 100%; max-width: 520px; margin: 0 auto; }
+  .krl-svg { display: block; width: 100%; height: auto; background: #ffffff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .krl-layer { position: absolute; inset: 0; pointer-events: none; }
+  .krl-person-btn { position: absolute; width: 44px; height: 44px; transform: translate(-50%, -50%); padding: 0; background: transparent; border: none; border-radius: 8px; cursor: pointer; pointer-events: auto; }
+  .krl-person-btn:disabled { cursor: default; }
+  .krl-person-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .krl-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: var(--ddp-space-3) 0 0; }
+  .krl-btn { min-height: 44px; padding: 0.55rem 0.9rem; font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); border-radius: 8px; cursor: pointer; }
+  .krl-btn:hover:not(:disabled) { background: var(--ddp-color-accent-soft); }
+  .krl-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .krl-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .krl-btn-primary { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); }
+  .krl-hint { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); line-height: 1.4; color: var(--ddp-color-muted); }
+  .krl-hint:empty { display: none; }
+  .krl-status { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink); }
+  .krl-summary { margin-top: var(--ddp-space-3); padding: var(--ddp-space-2) var(--ddp-space-3); background: var(--ddp-color-accent-soft); border-radius: 6px; }
+  .krl-sum-title { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-sm); font-weight: 700; color: var(--ddp-color-ink); line-height: 1.45; }
+  .krl-table { width: 100%; border-collapse: collapse; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink); }
+  .krl-table th, .krl-table td { text-align: left; vertical-align: top; padding: 0.35rem 0.3rem; border-top: 1px solid var(--ddp-color-line); line-height: 1.35; }
+  .krl-table thead th { border-top: none; color: var(--ddp-color-muted); font-weight: 600; }
+  .krl-table td:nth-child(2) { font-family: var(--ddp-font-mono); font-weight: 700; white-space: nowrap; }
+  .krl-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); line-height: 1.45; color: var(--ddp-color-muted); }
+  @media (max-width: 560px) {
+    .krl-actions { flex-direction: column; }
+    .krl-btn { width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .krl-person-btn, .krl-btn { transition: none; }
+  }
+</style>

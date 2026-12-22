@@ -1,0 +1,690 @@
+---
+/**
+ * AgeBench — two-level teaching interactive on age structure and crude rates.
+ * level="college": Orange and Green towns (US 2024 age-specific death rates, Green at half),
+ *   showing how an older mix can raise a safer town's crude rate, and how age adjustment reverses it.
+ * level="highschool": Bangladesh 1977 age pyramid stepped forward in 5-year bands to 2022,
+ *   showing why children under 15 can grow while their share falls.
+ * Self-contained vanilla-TS Astro island. Original.
+ */
+import AnswerFirst from './AnswerFirst.astro';
+
+interface Props {
+  level?: 'college' | 'highschool';
+}
+
+const { level = 'college' } = Astro.props;
+const uid = Math.random().toString(36).slice(2, 8);
+const swapId = `agb-swap-${uid}`;
+const adjId = `agb-adj-${uid}`;
+const birthsId = `agb-births-${uid}`;
+const radioName = `agb-age-${uid}`;
+const stepNoteId = `agb-snote-${uid}`;
+---
+
+{level === 'college' ? (
+  <figure class="agb card" data-agb-col>
+    <figcaption class="agb-head">
+      Make the safer town lose
+      <span class="agb-chip">⚙ original · interactive</span>
+    </figcaption>
+
+    <AnswerFirst
+      name={`agb-c-${uid}`}
+      question="Two towns, 1,000 people each, with the same mix of ages. In Green, the risk of dying is half of Orange's at every age. You may make Green older, one person at a time, by swapping people from its youngest row for people in its oldest. Can Green end up with the HIGHER death rate?"
+      choices={[
+        {
+          text: 'No. Safer at every age means a lower rate.',
+          why: 'That holds only while the two towns have the same mix of ages. The overall rate counts how old people are as well as how safe they are.',
+        },
+        {
+          text: 'Yes, but more than half the town would have to change.',
+          why: 'Far fewer. The oldest row carries so much more risk that a few people there weigh as much as hundreds of younger ones.',
+        },
+        {
+          text: 'Yes. About 12 in every 100 people are enough.',
+          why: "At 85 and older even the safer town's risk is about 36 times that of its youngest row, so each swap counts for a lot.",
+          ok: true,
+        },
+      ]}
+    >
+      <div class="agb-readout" aria-live="polite">
+        <div class="agb-stat agb-orange">
+          <span class="agb-stat-label">Orange</span>
+          <strong data-c-orange>15.3 per 1,000</strong>
+        </div>
+        <div class="agb-stat agb-green">
+          <span class="agb-stat-label">Green</span>
+          <strong data-c-green>7.7 per 1,000</strong>
+        </div>
+      </div>
+
+      <svg
+        class="agb-svg"
+        viewBox="0 0 340 292"
+        role="img"
+        aria-label="Bars comparing people by age in Orange and Green towns, with fixed death risks per 1,000"
+        data-c-svg
+      ></svg>
+
+      <div class="agb-controls">
+        <label class="agb-slabel" for={swapId}>
+          <span>People swapped in Green: <em data-c-swap-out>0</em></span>
+          <input
+            id={swapId}
+            type="range"
+            data-c-swap
+            min="0"
+            max="400"
+            step="10"
+            value="0"
+            aria-valuetext="0 people swapped in Green"
+          />
+        </label>
+
+        <fieldset class="agb-fieldset">
+          <legend>They are now aged</legend>
+          <div class="agb-radios">
+            <label class="agb-radio">
+              <input type="radio" name={radioName} value="2" data-c-target />
+              <span>65 to 74</span>
+            </label>
+            <label class="agb-radio">
+              <input type="radio" name={radioName} value="3" data-c-target />
+              <span>75 to 84</span>
+            </label>
+            <label class="agb-radio">
+              <input type="radio" name={radioName} value="4" checked data-c-target />
+              <span>85 and older</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <label class="agb-check" for={adjId}>
+          <input id={adjId} type="checkbox" data-c-adj />
+          <span>Count both towns on the same ages</span>
+        </label>
+      </div>
+
+      <p class="agb-status" data-c-status role="status"></p>
+
+      <p class="agb-assume">In this sketch: the towns are made up, the US rates for each age are real, and Green's are those rates cut in half.</p>
+    </AnswerFirst>
+  </figure>
+) : (
+  <figure class="agb card" data-agb-hs>
+    <figcaption class="agb-head">
+      Stop births from growing. What happens?
+      <span class="agb-chip">⚙ original · interactive</span>
+    </figcaption>
+
+    <AnswerFirst
+      name={`agb-h-${uid}`}
+      question="Take Bangladesh in 1977. Suppose the number of babies stops growing: from now on, every five years bring as many young children as the last five did, about 15 million. Ten years later, are there more children under 15, fewer, or as many as before?"
+      choices={[
+        {
+          text: 'As many as before. The same number arrives each time.',
+          why: 'The number arriving is the same, but look at who is leaving the group. The rows above are smaller, mostly because fewer children were born in earlier years.',
+        },
+        {
+          text: 'Fewer. Growth has stopped.',
+          why: 'Growth in babies has stopped. The rows above them are still small, and bigger rows move up into them.',
+        },
+        {
+          text: 'More, by about 5 million.',
+          why: 'Each new row of 15 million replaces a smaller one that turns 15. It takes ten years before all three rows are full size.',
+          ok: true,
+        },
+      ]}
+    >
+      <div class="agb-counters">
+        <div class="agb-counter">
+          <span class="agb-counter-label">Children under 15</span>
+          <strong data-h-child>37 million</strong>
+          <small>1977: 37 million</small>
+        </div>
+        <div class="agb-counter">
+          <span class="agb-counter-label">Everyone</span>
+          <strong data-h-total>82 million</strong>
+          <small>1977: 82 million</small>
+        </div>
+        <div class="agb-counter">
+          <span class="agb-counter-label">Children's share</span>
+          <strong data-h-share>45%</strong>
+          <small>1977: 45%</small>
+        </div>
+      </div>
+
+      <svg
+        class="agb-svg"
+        viewBox="0 0 340 314"
+        role="img"
+        aria-label="Age pyramid of Bangladesh starting in 1977 with children under 15 in teal and older rows in gray"
+        data-h-svg
+      ></svg>
+
+      <div class="agb-controls">
+        <label class="agb-slabel" for={birthsId}>
+          <span>Young children added in the next five years: <em data-h-births-out>about 15 million, as in 1977</em></span>
+          <input
+            id={birthsId}
+            type="range"
+            data-h-births
+            min="8"
+            max="20"
+            step="1"
+            value="15"
+            aria-valuetext="about 15 million young children, as in 1977"
+          />
+        </label>
+
+        <div class="agb-btns">
+          <button type="button" class="agb-btn agb-btn-primary" data-h-step aria-describedby={stepNoteId}>
+            Step five years
+          </button>
+          <button type="button" class="agb-btn" data-h-reset>
+            Back to 1977
+          </button>
+        </div>
+        <p class="agb-note" id={stepNoteId} data-h-note></p>
+      </div>
+
+      <p class="agb-status" data-h-status role="status"></p>
+      <p class="agb-end" data-h-end hidden>Bangladesh itself had about 49 million children in 2023, 28% of everyone.</p>
+
+      <ul class="agb-finds" aria-label="Things to find">
+        <li data-h-find-a>
+          <span class="agb-mark" aria-hidden="true">○</span>
+          <span>More children than in 1977, and a smaller share</span>
+        </li>
+        <li data-h-find-b>
+          <span class="agb-mark" aria-hidden="true">○</span>
+          <span>Fewer children than in 1977, while the whole population is still larger than in 1977</span>
+        </li>
+      </ul>
+
+      <table class="agb-hist">
+        <thead>
+          <tr>
+            <th>Year</th>
+            <th>Children (M)</th>
+            <th>Share (%)</th>
+          </tr>
+        </thead>
+        <tbody data-h-hist></tbody>
+      </table>
+
+      <p class="agb-assume">In this sketch: the 1977 numbers are rounded from World Bank estimates. The chance of living to the next row is made up and never changes, and nobody moves in or out.</p>
+    </AnswerFirst>
+  </figure>
+)}
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const ORANGE = '#c25400';
+  const GRAY = '#6a6a76';
+  const GRID = '#e4e4ea';
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+
+  function svgText(parent: SVGElement, text: string, attrs: Record<string, string | number>): void {
+    const t = el('text', { 'font-size': 12.5, fill: INK, ...attrs });
+    t.textContent = text;
+    parent.appendChild(t);
+  }
+
+  function initCollege(root: HTMLElement): void {
+    const svg = root.querySelector<SVGSVGElement>('[data-c-svg]');
+    const swapIn = root.querySelector<HTMLInputElement>('[data-c-swap]');
+    const swapOut = root.querySelector<HTMLElement>('[data-c-swap-out]');
+    const adjIn = root.querySelector<HTMLInputElement>('[data-c-adj]');
+    const orangeOut = root.querySelector<HTMLElement>('[data-c-orange]');
+    const greenOut = root.querySelector<HTMLElement>('[data-c-green]');
+    const statusEl = root.querySelector<HTMLElement>('[data-c-status]');
+    const targetRadios = Array.from(root.querySelectorAll<HTMLInputElement>('[data-c-target]'));
+    if (!svg || !swapIn || !swapOut || !adjIn || !orangeOut || !greenOut || !statusEl || targetRadios.length === 0) return;
+
+    const AGE_LABELS = ['45-54', '55-64', '65-74', '75-84', '85+'];
+    const AGE_WORDS = ['45 to 54', '55 to 64', '65 to 74', '75 to 84', '85 and older'];
+    const BASE_POP = [400, 300, 180, 90, 30];
+    // US 2024 deaths per 100,000
+    const ORANGE_RATES = [386.9, 859.8, 1772.9, 4264.0, 13834.0];
+    const GREEN_RATES = ORANGE_RATES.map((r) => r / 2);
+
+    const calcRate = (pop: number[], rates100k: number[]): number => {
+      const deaths = pop.reduce((s, p, i) => s + (p * rates100k[i]) / 100000, 0);
+      const total = pop.reduce((s, p) => s + p, 0);
+      return (deaths / total) * 1000;
+    };
+
+    const orangeOverall = calcRate(BASE_POP, ORANGE_RATES);
+    const greenBaseOverall = calcRate(BASE_POP, GREEN_RATES);
+
+    function selectedTarget(): number {
+      const checked = targetRadios.find((r) => r.checked);
+      return checked ? Number(checked.value) : 4;
+    }
+
+    function render(): void {
+      const s = svg!;
+      s.replaceChildren();
+
+      const swapped = Number(swapIn!.value);
+      const targetIdx = selectedTarget();
+      const adjusted = adjIn!.checked;
+
+      const greenPop = [...BASE_POP];
+      greenPop[0] -= swapped;
+      greenPop[targetIdx] += swapped;
+
+      const greenOverall = adjusted ? greenBaseOverall : calcRate(greenPop, GREEN_RATES);
+      const orangeStr = orangeOverall.toFixed(1);
+      const greenStr = greenOverall.toFixed(1);
+
+      swapOut!.textContent = String(swapped);
+      swapIn!.setAttribute('aria-valuetext', `${swapped} people swapped in Green from ages 45 to 54 to ages ${AGE_WORDS[targetIdx]}`);
+      orangeOut!.textContent = `${orangeStr} per 1,000`;
+      greenOut!.textContent = `${greenStr} per 1,000`;
+
+      // White background
+      s.appendChild(el('rect', { x: 0, y: 0, width: 340, height: 292, fill: '#ffffff' }));
+
+      // Legend
+      s.appendChild(el('rect', { x: 10, y: 9, width: 11, height: 11, rx: 2, fill: ORANGE }));
+      svgText(s, 'Orange', { x: 25, y: 19, fill: ORANGE, 'font-weight': 700 });
+
+      s.appendChild(el('rect', { x: 82, y: 9, width: 11, height: 11, rx: 2, fill: TEAL }));
+      svgText(s, 'Green', { x: 97, y: 19, fill: TEAL, 'font-weight': 700 });
+
+      svgText(s, 'Risk per 1,000', { x: 332, y: 19, 'text-anchor': 'end', fill: INK });
+
+      // Subheaders
+      svgText(s, 'Age', { x: 46, y: 39, 'text-anchor': 'end', fill: GRAY });
+      svgText(s, 'Orange', { x: 280, y: 39, 'text-anchor': 'end', fill: ORANGE });
+      svgText(s, 'Green', { x: 332, y: 39, 'text-anchor': 'end', fill: TEAL });
+
+      const X0 = 52;
+      const BAR_MAX_W = 132; // x=52..184 for 600 people
+      const MAX_POP = 600;
+      const sx = (n: number): number => (n / MAX_POP) * BAR_MAX_W;
+
+      // Subtle vertical grid lines
+      for (const tick of [200, 400, 600]) {
+        const xx = X0 + sx(tick);
+        s.appendChild(el('line', { x1: xx, y1: 46, x2: xx, y2: 248, stroke: GRID, 'stroke-width': 1 }));
+      }
+
+      for (let i = 0; i < 5; i++) {
+        const rowY = 50 + i * 40;
+        const oPop = BASE_POP[i];
+        const gPop = greenPop[i];
+        const oW = sx(oPop);
+        const gW = sx(gPop);
+
+        svgText(s, AGE_LABELS[i], { x: 46, y: rowY + 19, 'text-anchor': 'end', fill: INK });
+
+        // Orange bar
+        s.appendChild(el('rect', { x: X0, y: rowY + 2, width: oW, height: 12, rx: 1.5, fill: ORANGE }));
+        svgText(s, String(oPop), { x: X0 + oW + 4, y: rowY + 12.5, fill: ORANGE });
+
+        // Green bar (when age-adjusted, draw actual lightly + dashed target outline at Orange's count)
+        if (adjusted) {
+          s.appendChild(el('rect', { x: X0, y: rowY + 17, width: gW, height: 12, rx: 1.5, fill: TEAL, opacity: 0.28 }));
+          s.appendChild(el('rect', {
+            x: X0,
+            y: rowY + 17,
+            width: oW,
+            height: 12,
+            rx: 1.5,
+            fill: 'none',
+            stroke: TEAL,
+            'stroke-width': 1.8,
+            'stroke-dasharray': '4 2',
+          }));
+          svgText(s, String(oPop), { x: X0 + Math.max(oW, gW) + 4, y: rowY + 27.5, fill: TEAL });
+        } else {
+          s.appendChild(el('rect', { x: X0, y: rowY + 17, width: gW, height: 12, rx: 1.5, fill: TEAL }));
+          svgText(s, String(gPop), { x: X0 + gW + 4, y: rowY + 27.5, fill: TEAL });
+        }
+
+        // Fixed risks per 1,000
+        svgText(s, (ORANGE_RATES[i] / 100).toFixed(1), { x: 280, y: rowY + 19, 'text-anchor': 'end', fill: ORANGE });
+        svgText(s, (GREEN_RATES[i] / 100).toFixed(1), { x: 332, y: rowY + 19, 'text-anchor': 'end', fill: TEAL });
+      }
+
+      // Axis
+      s.appendChild(el('line', { x1: X0, y1: 46, x2: X0, y2: 248, stroke: INK, 'stroke-width': 1.2 }));
+      s.appendChild(el('line', { x1: X0, y1: 248, x2: X0 + BAR_MAX_W, y2: 248, stroke: INK, 'stroke-width': 1.2 }));
+      for (const tick of [0, 300, 600]) {
+        const xx = X0 + sx(tick);
+        s.appendChild(el('line', { x1: xx, y1: 248, x2: xx, y2: 253, stroke: INK, 'stroke-width': 1.2 }));
+        svgText(s, String(tick), { x: xx, y: 267, 'text-anchor': 'middle', fill: INK });
+      }
+      svgText(s, adjusted ? 'Dashed: Orange ages used' : 'People in each row', {
+        x: adjusted ? 128 : X0 + BAR_MAX_W / 2,
+        y: 285,
+        'text-anchor': 'middle',
+        fill: GRAY,
+      });
+
+      // Status sentence chosen from full state
+      const oRound = Number(orangeStr);
+      const gRound = Number(greenStr);
+      let msg = '';
+      if (adjusted) {
+        msg = 'On the same ages Green is back at half. This is age adjustment.';
+      } else if (swapped === 0) {
+        msg = 'Orange has the higher rate. Both towns have the same mix of ages, and Green has half the risk at every age.';
+      } else if (Math.abs(gRound - oRound) < 0.05) {
+        msg = "The two rates are about the same. Nobody in Green is in more danger than before. There are more old people.";
+      } else if (gRound > oRound) {
+        msg = `Green now has the higher rate (${greenStr} to ${orangeStr} per 1,000). Nobody in Green is in more danger than before. There are more old people.`;
+      } else {
+        msg = `Orange still has the higher rate (${orangeStr} to ${greenStr} per 1,000). Nobody in Green is in more danger than before. There are more old people.`;
+      }
+      statusEl!.textContent = msg;
+
+      s.setAttribute(
+        'aria-label',
+        `Age distribution bars for Orange and Green towns, 1,000 people each. Orange stays at ${orangeStr} deaths per 1,000. Green has ${swapped} people swapped from ages 45 to 54 to ages ${AGE_WORDS[targetIdx]}. ${adjusted ? 'Age adjustment is on, counting Green on Orange ages, giving' : 'Green overall rate is'} ${greenStr} deaths per 1,000.`
+      );
+    }
+
+    swapIn.addEventListener('input', render);
+    adjIn.addEventListener('change', render);
+    targetRadios.forEach((r) => r.addEventListener('change', render));
+    render();
+  }
+
+  function initHighschool(root: HTMLElement): void {
+    const svg = root.querySelector<SVGSVGElement>('[data-h-svg]');
+    const birthsIn = root.querySelector<HTMLInputElement>('[data-h-births]');
+    const birthsOut = root.querySelector<HTMLElement>('[data-h-births-out]');
+    const stepBtn = root.querySelector<HTMLButtonElement>('[data-h-step]');
+    const resetBtn = root.querySelector<HTMLButtonElement>('[data-h-reset]');
+    const noteEl = root.querySelector<HTMLElement>('[data-h-note]');
+    const childEl = root.querySelector<HTMLElement>('[data-h-child]');
+    const totalEl = root.querySelector<HTMLElement>('[data-h-total]');
+    const shareEl = root.querySelector<HTMLElement>('[data-h-share]');
+    const statusEl = root.querySelector<HTMLElement>('[data-h-status]');
+    const endEl = root.querySelector<HTMLElement>('[data-h-end]');
+    const histBody = root.querySelector<HTMLElement>('[data-h-hist]');
+    const findA = root.querySelector<HTMLElement>('[data-h-find-a]');
+    const findB = root.querySelector<HTMLElement>('[data-h-find-b]');
+    if (!svg || !birthsIn || !birthsOut || !stepBtn || !resetBtn || !noteEl || !childEl || !totalEl || !shareEl || !statusEl || !endEl || !histBody || !findA || !findB) return;
+
+    const P0 = [14.9, 11.8, 10.0, 8.4, 6.8, 5.4, 4.8, 4.2, 3.6, 3.0, 2.5, 2.1, 1.7, 1.2, 0.8, 0.4, 0.2];
+    const S = [0.93, 0.96, 0.96, 0.96, 0.97, 0.97, 0.96, 0.95, 0.94, 0.92, 0.91, 0.89, 0.85, 0.79, 0.68, 0.55];
+    const BAND_LABELS = [
+      '0-4', '5-9', '10-14', '15-19', '20-24', '25-29', '30-34', '35-39',
+      '40-44', '45-49', '50-54', '55-59', '60-64', '65-69', '70-74', '75-79', '80+',
+    ];
+    const MAX_STEPS = 9;
+    const BASE_CHILD = Math.round(P0[0] + P0[1] + P0[2]); // 37
+    const BASE_TOTAL = Math.round(P0.reduce((a, b) => a + b, 0)); // 82
+    const BASE_SHARE = Math.round(((P0[0] + P0[1] + P0[2]) / P0.reduce((a, b) => a + b, 0)) * 100); // 45
+
+    interface Snapshot {
+      year: number;
+      pop: number[];
+      childR: number;
+      totalR: number;
+      shareR: number;
+      birthsUsed: number;
+    }
+
+    const stats = (pop: number[]): { childR: number; totalR: number; shareR: number } => {
+      const c = pop[0] + pop[1] + pop[2];
+      const t = pop.reduce((a, b) => a + b, 0);
+      return {
+        childR: Math.round(c),
+        totalR: Math.round(t),
+        shareR: Math.round((c / t) * 100),
+      };
+    };
+
+    let history: Snapshot[] = [{ year: 1977, pop: [...P0], childR: BASE_CHILD, totalR: BASE_TOTAL, shareR: BASE_SHARE, birthsUsed: 14.9 }];
+    let foundA = false;
+    let foundB = false;
+
+    function birthsLabel(v: number): string {
+      return v === 15 ? 'about 15 million, as in 1977' : `${v} million`;
+    }
+
+    function updateBirthsLabel(): void {
+      const v = Number(birthsIn!.value);
+      const txt = birthsLabel(v);
+      birthsOut!.textContent = txt;
+      birthsIn!.setAttribute('aria-valuetext', `${txt} young children added in the next five years`);
+    }
+
+    function markFind(node: HTMLElement, done: boolean): void {
+      node.classList.toggle('agb-done', done);
+      const m = node.querySelector('.agb-mark');
+      if (m) m.textContent = done ? '✓' : '○';
+    }
+
+    function render(): void {
+      const cur = history[history.length - 1];
+      const stepIdx = history.length - 1;
+      const atStart = stepIdx === 0;
+      const atEnd = stepIdx === MAX_STEPS;
+
+      if (cur.childR > BASE_CHILD && cur.shareR < BASE_SHARE) foundA = true;
+      if (cur.childR < BASE_CHILD && cur.totalR > BASE_TOTAL) foundB = true;
+      markFind(findA!, foundA);
+      markFind(findB!, foundB);
+
+      childEl!.textContent = `${cur.childR} million`;
+      totalEl!.textContent = `${cur.totalR} million`;
+      shareEl!.textContent = `${cur.shareR}%`;
+
+      stepBtn!.disabled = atEnd;
+      resetBtn!.disabled = atStart;
+      if (atEnd) {
+        noteEl!.textContent = 'Reached 2022 (nine steps). Press Back to 1977 to try another path.';
+      } else if (atStart) {
+        noteEl!.textContent = 'At 1977. Back to 1977 turns on after your first step.';
+      } else {
+        noteEl!.textContent = `${MAX_STEPS - stepIdx} ${MAX_STEPS - stepIdx === 1 ? 'step' : 'steps'} left to 2022.`;
+      }
+
+      endEl!.hidden = !atEnd;
+
+      // Draw SVG pyramid
+      const s = svg!;
+      s.replaceChildren();
+      s.appendChild(el('rect', { x: 0, y: 0, width: 340, height: 314, fill: '#ffffff' }));
+
+      // Legend
+      s.appendChild(el('rect', { x: 10, y: 8, width: 11, height: 11, rx: 2, fill: TEAL }));
+      svgText(s, 'Under 15', { x: 25, y: 18, fill: TEAL, 'font-weight': 700 });
+      s.appendChild(el('rect', { x: 96, y: 8, width: 11, height: 11, rx: 2, fill: GRAY }));
+      svgText(s, '15 and older', { x: 111, y: 18, fill: GRAY });
+      svgText(s, String(cur.year), { x: 326, y: 18, 'text-anchor': 'end', fill: INK, 'font-weight': 700 });
+
+      const X0 = 56;
+      const MAX_M = 20;
+      const BAR_MAX_W = 264; // x=56..320
+      const sx = (m: number): number => (Math.min(MAX_M, m) / MAX_M) * BAR_MAX_W;
+      const ROW_H = 12;
+      const ROW_GAP = 2;
+      const PITCH = ROW_H + ROW_GAP;
+      const BOTTOM_Y = 268; // row 0 top = 268 - 12 = 256
+
+      // Subtle vertical grid lines
+      for (const tick of [5, 10, 15, 20]) {
+        const xx = X0 + sx(tick);
+        s.appendChild(el('line', { x1: xx, y1: 28, x2: xx, y2: 271, stroke: GRID, 'stroke-width': 1 }));
+      }
+
+      for (let i = 0; i < cur.pop.length; i++) {
+        const y = BOTTOM_Y - (i + 1) * PITCH + ROW_GAP;
+        const w = sx(cur.pop[i]);
+        const isChild = i < 3;
+        s.appendChild(el('rect', { x: X0, y, width: w, height: ROW_H, rx: 1, fill: isChild ? TEAL : GRAY }));
+
+        // Ghost outline of 1977 once stepped past 1977
+        if (!atStart) {
+          const w0 = sx(P0[i]);
+          s.appendChild(el('rect', {
+            x: X0,
+            y,
+            width: w0,
+            height: ROW_H,
+            fill: 'none',
+            stroke: INK,
+            'stroke-width': 0.9,
+            'stroke-dasharray': '2 2',
+            opacity: 0.45,
+          }));
+        }
+
+        // Label every other row so 12.5px text has ample vertical space
+        if (i % 2 === 0) {
+          svgText(s, BAND_LABELS[i], { x: X0 - 6, y: y + 10.5, 'text-anchor': 'end', fill: INK });
+        }
+      }
+
+      // Dashed divider above 10-14 (children boundary)
+      const divY = BOTTOM_Y - 3 * PITCH + 1;
+      s.appendChild(el('line', { x1: X0, y1: divY, x2: X0 + BAR_MAX_W, y2: divY, stroke: TEAL, 'stroke-width': 1, 'stroke-dasharray': '3 3', opacity: 0.7 }));
+
+      // Axes
+      s.appendChild(el('line', { x1: X0, y1: 28, x2: X0, y2: 271, stroke: INK, 'stroke-width': 1.2 }));
+      s.appendChild(el('line', { x1: X0, y1: 271, x2: X0 + BAR_MAX_W, y2: 271, stroke: INK, 'stroke-width': 1.2 }));
+      for (const tick of [0, 5, 10, 15, 20]) {
+        const xx = X0 + sx(tick);
+        s.appendChild(el('line', { x1: xx, y1: 271, x2: xx, y2: 276, stroke: INK, 'stroke-width': 1.2 }));
+        svgText(s, String(tick), { x: xx, y: 290, 'text-anchor': 'middle', fill: INK });
+      }
+      svgText(s, atStart ? 'Millions of people' : 'Millions of people (dashed: 1977)', { x: X0 + BAR_MAX_W / 2, y: 308, 'text-anchor': 'middle', fill: GRAY });
+
+      // History table
+      histBody!.replaceChildren();
+      for (const snap of history) {
+        const tr = document.createElement('tr');
+        const tdY = document.createElement('td');
+        tdY.textContent = String(snap.year);
+        const tdC = document.createElement('td');
+        tdC.textContent = String(snap.childR);
+        const tdS = document.createElement('td');
+        tdS.textContent = `${snap.shareR}%`;
+        tr.append(tdY, tdC, tdS);
+        histBody!.appendChild(tr);
+      }
+
+      // Status sentence chosen from full state
+      const prev = history.length >= 2 ? history[history.length - 2] : null;
+      const allConstant15 = history.slice(1).every((h) => h.birthsUsed === 14.9);
+      let msg = '';
+      if (atStart) {
+        msg = '1977: 37 million children under 15, 45% of 82 million people. Step five years to see the rows move up.';
+      } else if (atEnd && allConstant15) {
+        msg = `Children: ${cur.childR} million, no change since 1987. Everyone: ${cur.totalR} million, up from ${BASE_TOTAL}. The bigger rows are still climbing.`;
+      } else if (cur.year === 1987 && allConstant15) {
+        msg = `${cur.childR} million children, and ${cur.shareR}%. All three child rows are now about as long as the bottom row was in 1977.`;
+      } else if (cur.childR > BASE_CHILD && cur.shareR < BASE_SHARE) {
+        msg = `${cur.year}: ${cur.childR} million children, up from ${BASE_CHILD}, yet ${cur.shareR}%, down from ${BASE_SHARE}%. Older rows grew faster.`;
+      } else if (cur.childR < BASE_CHILD && cur.totalR > BASE_TOTAL) {
+        msg = `${cur.year}: ${cur.childR} million children, down from ${BASE_CHILD}, while everyone is ${cur.totalR} million, up from ${BASE_TOTAL}.`;
+      } else if (prev && cur.childR === prev.childR) {
+        msg = `${cur.year}: ${cur.childR} million children, unchanged since ${prev.year}, and ${cur.shareR}% of ${cur.totalR} million people.`;
+      } else {
+        msg = `${cur.year}: ${cur.childR} million children (${cur.shareR}%) out of ${cur.totalR} million people.`;
+      }
+      statusEl!.textContent = msg;
+
+      s.setAttribute(
+        'aria-label',
+        `Age pyramid in ${cur.year}. ${cur.childR} million children under 15 (${cur.shareR} percent) out of ${cur.totalR} million people total. Bottom row (0 to 4) is ${cur.pop[0].toFixed(1)} million.`
+      );
+    }
+
+    stepBtn.addEventListener('click', () => {
+      if (history.length - 1 >= MAX_STEPS) return;
+      const cur = history[history.length - 1];
+      const rawBirths = Number(birthsIn.value);
+      const births = rawBirths === 15 ? 14.9 : rawBirths;
+      const nextPop = new Array<number>(cur.pop.length).fill(0);
+      nextPop[0] = births;
+      for (let i = 1; i < cur.pop.length - 1; i++) {
+        nextPop[i] = cur.pop[i - 1] * S[i - 1];
+      }
+      nextPop[cur.pop.length - 1] = cur.pop[cur.pop.length - 2] * S[cur.pop.length - 2] + 0.4 * cur.pop[cur.pop.length - 1];
+      const st = stats(nextPop);
+      history.push({ year: cur.year + 5, pop: nextPop, ...st, birthsUsed: births });
+      render();
+    });
+
+    resetBtn.addEventListener('click', () => {
+      history = [{ year: 1977, pop: [...P0], childR: BASE_CHILD, totalR: BASE_TOTAL, shareR: BASE_SHARE, birthsUsed: 14.9 }];
+      birthsIn.value = '15';
+      updateBirthsLabel();
+      render();
+    });
+
+    birthsIn.addEventListener('input', updateBirthsLabel);
+    updateBirthsLabel();
+    render();
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-agb-col]').forEach(initCollege);
+  document.querySelectorAll<HTMLElement>('[data-agb-hs]').forEach(initHighschool);
+</script>
+
+<style is:global>
+  .agb { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .agb-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-3); }
+  .agb-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .agb-svg { display: block; width: 100%; max-width: 520px; margin: 0 auto; height: auto; background: #ffffff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .agb-readout { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2); margin-bottom: var(--ddp-space-2); }
+  .agb-stat { display: flex; flex-direction: column; padding: var(--ddp-space-2) var(--ddp-space-3); border-radius: 6px; border: 1px solid var(--ddp-color-line); background: var(--ddp-color-surface); }
+  .agb-stat-label { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .agb-stat strong { font-family: var(--ddp-font-mono); font-size: 1.05rem; color: var(--ddp-color-ink); }
+  .agb-counters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ddp-space-2); margin-bottom: var(--ddp-space-2); }
+  .agb-counter { display: flex; flex-direction: column; padding: var(--ddp-space-2); border-radius: 6px; border: 1px solid var(--ddp-color-line); background: var(--ddp-color-surface); }
+  .agb-counter-label { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.25; }
+  .agb-counter strong { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-top: 0.15rem; }
+  .agb-counter small { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .agb-controls { display: flex; flex-direction: column; gap: var(--ddp-space-2); margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
+  .agb-slabel { display: flex; flex-direction: column; gap: 0.25rem; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
+  .agb-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .agb-slabel input { width: 100%; min-height: 36px; accent-color: var(--ddp-color-accent); }
+  .agb-slabel input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .agb-fieldset { border: 1px solid var(--ddp-color-line); border-radius: 6px; padding: var(--ddp-space-2) var(--ddp-space-3); margin: 0; }
+  .agb-fieldset legend { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); padding: 0 0.25rem; }
+  .agb-radios { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin-top: 0.25rem; }
+  .agb-radio { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 36px; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); cursor: pointer; }
+  .agb-radio input { accent-color: var(--ddp-color-accent); width: 18px; height: 18px; }
+  .agb-radio input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .agb-check { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); cursor: pointer; }
+  .agb-check input { accent-color: var(--ddp-color-accent); width: 18px; height: 18px; }
+  .agb-check input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .agb-btns { display: flex; flex-wrap: wrap; gap: var(--ddp-space-2); }
+  .agb-btn { flex: 1 1 140px; min-height: 44px; padding: 0.5rem 0.9rem; font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); border-radius: 8px; cursor: pointer; }
+  .agb-btn-primary { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); }
+  .agb-btn:hover:not(:disabled) { border-color: var(--ddp-color-accent); }
+  .agb-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .agb-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .agb-note { margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.4; }
+  .agb-status { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.5; }
+  .agb-end { margin: var(--ddp-space-2) 0 0; padding: var(--ddp-space-2) var(--ddp-space-3); border-radius: 6px; background: var(--ddp-color-accent-soft); font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.45; }
+  .agb-finds { list-style: none; padding: 0; margin: var(--ddp-space-2) 0 0; display: flex; flex-direction: column; gap: 0.35rem; }
+  .agb-finds li { display: flex; align-items: baseline; gap: 0.45rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); padding: 0.35rem 0.5rem; border-radius: 6px; border: 1px solid var(--ddp-color-line); background: var(--ddp-color-surface); }
+  .agb-finds li.agb-done { border-color: var(--ddp-color-verified); background: var(--ddp-color-verified-soft); color: var(--ddp-color-ink); }
+  .agb-mark { font-weight: 700; flex: 0 0 auto; }
+  .agb-hist { width: 100%; border-collapse: collapse; margin-top: var(--ddp-space-2); font-size: var(--ddp-text-xs); font-family: var(--ddp-font-mono); color: var(--ddp-color-ink-soft); }
+  .agb-hist th, .agb-hist td { padding: 0.25rem 0.4rem; border-bottom: 1px solid var(--ddp-color-line); text-align: right; }
+  .agb-hist th:first-child, .agb-hist td:first-child { text-align: left; }
+  .agb-hist th { color: var(--ddp-color-muted); font-family: inherit; font-weight: 600; }
+  .agb-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.45; }
+  @media (max-width: 440px) {
+  }
+</style>

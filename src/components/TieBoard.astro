@@ -1,0 +1,928 @@
+---
+/**
+ * TieBoard: interactive network board with two settings controlled by `level`.
+ * - level="college": 12-person three-circle network (networks-and-support). Pick one new
+ *   tie to see how news reaches You within 2, 3, or 4 steps (computed with BFS).
+ * - level="highschool": 8-student ring (circles-of-support). Draw friendships to compare
+ *   average degree with friends' average degree (sum d² / sum d) and try to reach 6 gold.
+ * Self-contained vanilla-TS Astro island. Original.
+ */
+import AnswerFirst from './AnswerFirst.astro';
+
+interface Props {
+  level?: 'college' | 'highschool';
+}
+
+const { level = 'college' } = Astro.props;
+const uid = Math.random().toString(36).slice(2, 8);
+const stepsName = `tbd-steps-${uid}`;
+---
+
+{level === 'college' ? (
+  <figure class="tbd card" data-tbd-college>
+    <figcaption class="tbd-head">One new friend<span class="tbd-chip">⚙ original · interactive</span></figcaption>
+
+    <p class="tbd-intro">
+      You are one of twelve people. A line means that two of them talk. Sooner or later one of the others hears something you would want to know. You can't tell who. You may add ONE tie. Whom would you get to know?
+    </p>
+
+    <div class="tbd-stage" data-stage>
+      <svg
+        class="tbd-svg"
+        viewBox="0 0 340 390"
+        role="img"
+        aria-label="Network of twelve people in three circles: You, A, B, C, D in circle one; E, F, G, H in circle two; I, J, K in circle three. You already know B and C."
+        data-svg
+      ></svg>
+      <div class="tbd-layer" data-layer></div>
+    </div>
+
+    <div class="tbd-actions">
+      <button type="button" class="tbd-btn tbd-btn-primary" data-add disabled>Add this tie and start the news</button>
+      <button type="button" class="tbd-btn" data-reset hidden>Try someone else</button>
+    </div>
+    <p class="tbd-hint" data-hint>Pick a person to add one tie.</p>
+
+    <div class="tbd-after" data-after hidden>
+      <p class="tbd-big" data-big></p>
+      <p class="tbd-status" data-status role="status"></p>
+
+      <fieldset class="tbd-steps">
+        <legend>News travels</legend>
+        <div class="tbd-radios">
+          <label class="tbd-radio">
+            <input type="radio" name={stepsName} value="2" data-step />
+            <span>2 steps</span>
+          </label>
+          <label class="tbd-radio">
+            <input type="radio" name={stepsName} value="3" data-step checked />
+            <span>3 steps</span>
+          </label>
+          <label class="tbd-radio">
+            <input type="radio" name={stepsName} value="4" data-step />
+            <span>4 steps</span>
+          </label>
+        </div>
+      </fieldset>
+
+      <p class="tbd-tried" data-tried></p>
+
+      <div class="tbd-close">
+        <p class="tbd-close-text">Which tie helps most depends on where a person stands, more than on how many people they know.</p>
+        <dl class="tbd-compare">
+          <div>
+            <dt>A's ties</dt>
+            <dd>4 ties</dd>
+          </div>
+          <div>
+            <dt>H's ties</dt>
+            <dd>3 ties</dd>
+          </div>
+        </dl>
+      </div>
+
+      <p class="tbd-assume">In this sketch: news passes along every tie, every time. Real people forget, or keep it to themselves.</p>
+    </div>
+  </figure>
+) : (
+  <figure class="tbd card" data-tbd-highschool>
+    <figcaption class="tbd-head">Try to break the rule<span class="tbd-chip">⚙ original · interactive</span></figcaption>
+
+    <AnswerFirst
+      name={`tbd-hs-${uid}`}
+      question="Kai was the only one of five who had more friends than their friends have. Take eight students and draw any friendships you like. How many of the eight could have more friends than their friends have, on average, all at once?"
+      choices={[
+        {
+          text: 'One. There is room for one Kai.',
+          why: 'In a star, yes. Other drawings do better.',
+        },
+        {
+          text: 'Four, half of them. Each one above needs one below.',
+          why: "It sounds fair, but it doesn't work like that. A single student with few friends can put several others above their friends' average.",
+        },
+        {
+          text: 'Six of the eight.',
+          why: 'Six is the most that any drawing of eight can reach. It takes a strange class. Try to find it.',
+          ok: true,
+        },
+      ]}
+    >
+      <p class="tbd-intro">Tap one dot, then another, to add or remove a line between them. Gold means more friends than that dot's own friends have on average.</p>
+
+      <div class="tbd-stage" data-stage>
+        <svg
+          class="tbd-svg"
+          viewBox="0 0 340 310"
+          role="img"
+          aria-label="Ring of eight students labeled A through H with no friendships drawn yet"
+          data-svg
+        ></svg>
+        <div class="tbd-layer" data-layer></div>
+      </div>
+
+      <div class="tbd-key" aria-hidden="true">
+        <span><i class="tbd-swatch tbd-sw-gold"></i>Gold: above friends' avg</span>
+        <span><i class="tbd-swatch tbd-sw-gray"></i>Gray: at or below</span>
+        <span><i class="tbd-swatch tbd-sw-white"></i>White: no friends</span>
+      </div>
+
+      <div class="tbd-actions">
+        <button type="button" class="tbd-btn" data-clear>Clear</button>
+        <button type="button" class="tbd-btn" data-star>Start from a star</button>
+        <button type="button" class="tbd-btn" data-six disabled>Show me one with six</button>
+      </div>
+      <p class="tbd-hint" data-hint></p>
+
+      <dl class="tbd-readout">
+        <div>
+          <dt>Gold</dt>
+          <dd data-gold>0 of 8</dd>
+        </div>
+        <div>
+          <dt>Average number of friends</dt>
+          <dd data-avg-f>0.0</dd>
+        </div>
+        <div>
+          <dt>Average number of friends that friends have</dt>
+          <dd data-avg-ff>none</dd>
+        </div>
+      </dl>
+
+      <p class="tbd-rule">The second average is never below the first, whatever you draw. That is the rule you can't break. How many dots are gold is up to the drawing.</p>
+      <p class="tbd-status" data-status role="status"></p>
+      <p class="tbd-assume">In this sketch: the students are dots, and a friendship always counts for both.</p>
+    </AnswerFirst>
+  </figure>
+)}
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const ORANGE = '#c25400';
+  const GRAY = '#6a6a76';
+  const GRAY_FILL = '#e1e1e8';
+  const GOLD_FILL = '#e6a919';
+  const GOLD_STROKE = '#8a5f00';
+  const LINE_COL = '#9a9aa6';
+  const CLUSTER_BG = '#f4f4f7';
+  const CLUSTER_LINE = '#dcdce4';
+
+  function svgEl(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+
+  function svgText(parent: SVGElement, text: string, attrs: Record<string, string | number>): void {
+    const t = svgEl('text', { 'font-size': 12.5, fill: INK, ...attrs });
+    t.textContent = text;
+    parent.appendChild(t);
+  }
+
+  // ---------- College: One new friend ----------
+  function initCollege(root: HTMLElement): void {
+    // a button that redraws, disables or hides itself passes the keyboard to the control in the same place, or the next one
+    root.addEventListener('click', (ev) => {
+      const list = () => Array.from(root.querySelectorAll<HTMLElement | SVGElement>('button, input, a[href], [role="button"]'));
+      const hit = (ev.target as Element).closest<HTMLElement>('button, [role="button"]');
+      const at = hit ? list().indexOf(hit) : -1;
+      if (at < 0) return;
+      requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (now && now !== document.body && !(now as HTMLButtonElement).disabled) return;
+        const all = list(), free = (e: HTMLElement | SVGElement) => !(e as HTMLButtonElement).disabled && e.getAttribute('aria-disabled') !== 'true' && e.getClientRects().length > 0;
+        const next = all.slice(at).find(free) ?? all.slice(0, at).reverse().find(free);
+        next?.focus({ preventScroll: true });
+      });
+    }, true);
+    const svg = root.querySelector<SVGSVGElement>('[data-svg]');
+    const layer = root.querySelector<HTMLElement>('[data-layer]');
+    const addBtn = root.querySelector<HTMLButtonElement>('[data-add]');
+    const resetBtn = root.querySelector<HTMLButtonElement>('[data-reset]');
+    const hintEl = root.querySelector<HTMLElement>('[data-hint]');
+    const afterEl = root.querySelector<HTMLElement>('[data-after]');
+    const bigEl = root.querySelector<HTMLElement>('[data-big]');
+    const statusEl = root.querySelector<HTMLElement>('[data-status]');
+    const triedEl = root.querySelector<HTMLElement>('[data-tried]');
+    const stepInputs = Array.from(root.querySelectorAll<HTMLInputElement>('[data-step]'));
+    if (!svg || !layer || !addBtn || !resetBtn || !hintEl || !afterEl || !bigEl || !statusEl || !triedEl) return;
+
+    const W = 340;
+    const H = 390;
+
+    const nodes = ['You', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'] as const;
+    type NodeId = (typeof nodes)[number];
+
+    const pos: Record<NodeId, [number, number]> = {
+      You: [56, 94],
+      B: [128, 66],
+      C: [128, 122],
+      A: [206, 94],
+      D: [284, 94],
+      E: [254, 194],
+      F: [164, 182],
+      G: [164, 248],
+      H: [74, 214],
+      I: [112, 314],
+      J: [212, 306],
+      K: [182, 360],
+    };
+
+    const labelOffset: Record<NodeId, [number, number, string]> = {
+      You: [0, 26, 'middle'],
+      B: [0, -20, 'middle'],
+      C: [22, 16, 'start'],
+      A: [0, 27, 'middle'],
+      D: [0, 27, 'middle'],
+      E: [0, 27, 'middle'],
+      F: [20, -10, 'start'],
+      G: [0, 27, 'middle'],
+      H: [0, -20, 'middle'],
+      I: [0, 27, 'middle'],
+      J: [0, -20, 'middle'],
+      K: [22, 5, 'start'],
+    };
+
+    const baseEdges: ReadonlyArray<readonly [NodeId, NodeId]> = [
+      ['You', 'B'], ['You', 'C'], ['B', 'C'],
+      ['A', 'B'], ['A', 'C'], ['A', 'D'], ['A', 'E'],
+      ['E', 'F'], ['E', 'G'], ['F', 'G'], ['F', 'H'], ['G', 'H'],
+      ['H', 'I'], ['I', 'J'], ['I', 'K'], ['J', 'K'],
+    ];
+
+    const routes: Partial<Record<NodeId, ReadonlyArray<readonly [number, number]>>> = {
+      A: [[56, 26], [206, 26]],
+      D: [[56, 20], [284, 20]],
+      E: [[56, 20], [322, 20], [322, 194]],
+      F: [[56, 152], [164, 152]],
+      G: [[22, 94], [22, 248]],
+      H: [[28, 94], [28, 214]],
+      I: [[20, 94], [20, 314]],
+      J: [[56, 20], [322, 20], [322, 306]],
+      K: [[20, 94], [20, 360]],
+    };
+
+    const baseAdj: Record<NodeId, NodeId[]> = Object.fromEntries(nodes.map((n) => [n, [] as NodeId[]])) as unknown as Record<NodeId, NodeId[]>;
+    for (const [u, v] of baseEdges) {
+      baseAdj[u].push(v);
+      baseAdj[v].push(u);
+    }
+
+    function computeDist(extra: NodeId | null): Record<NodeId, number> {
+      const adj: Record<NodeId, NodeId[]> = Object.fromEntries(
+        nodes.map((n) => [n, [...baseAdj[n]]])
+      ) as Record<NodeId, NodeId[]>;
+      if (extra) {
+        adj.You.push(extra);
+        adj[extra].push('You');
+      }
+      const dist = { You: 0 } as Record<NodeId, number>;
+      const q: NodeId[] = ['You'];
+      while (q.length > 0) {
+        const u = q.shift()!;
+        for (const v of adj[u]) {
+          if (dist[v] === undefined) {
+            dist[v] = dist[u] + 1;
+            q.push(v);
+          }
+        }
+      }
+      return dist;
+    }
+
+    function pathFromPoints(pts: ReadonlyArray<readonly [number, number]>): string {
+      if (pts.length < 2) return '';
+      const r = 10;
+      let d = `M${pts[0][0]} ${pts[0][1]}`;
+      for (let i = 1; i < pts.length - 1; i++) {
+        const [px, py] = pts[i - 1];
+        const [cx, cy] = pts[i];
+        const [nx, ny] = pts[i + 1];
+        const dx1 = cx - px;
+        const dy1 = cy - py;
+        const l1 = Math.hypot(dx1, dy1) || 1;
+        const dx2 = nx - cx;
+        const dy2 = ny - cy;
+        const l2 = Math.hypot(dx2, dy2) || 1;
+        const rad = Math.min(r, l1 / 2, l2 / 2);
+        const ax = cx - (dx1 / l1) * rad;
+        const ay = cy - (dy1 / l1) * rad;
+        const bx = cx + (dx2 / l2) * rad;
+        const by = cy + (dy2 / l2) * rad;
+        d += ` L${ax.toFixed(1)} ${ay.toFixed(1)} Q${cx} ${cy} ${bx.toFixed(1)} ${by.toFixed(1)}`;
+      }
+      const last = pts[pts.length - 1];
+      d += ` L${last[0]} ${last[1]}`;
+      return d;
+    }
+
+    function stepWord(n: number): string {
+      if (n === 2) return 'two';
+      if (n === 3) return 'three';
+      return 'four';
+    }
+
+    function formatList(items: string[]): string {
+      if (items.length === 0) return '';
+      if (items.length === 1) return items[0];
+      if (items.length === 2) return `${items[0]} and ${items[1]}`;
+      return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
+    }
+
+    function describeChoice(target: NodeId, maxSteps: number, count: number, baseCount: number, missed: NodeId[]): string {
+      if (maxSteps === 3) {
+        if (target === 'D') return "D is in your own circle. You would have heard D's news from A anyway.";
+        if (target === 'A') return 'A knows more people than anybody else in your circle, and you gain two. Most of what A hears already came to you through B and C.';
+        if (target === 'E') return 'You get into the second circle and gain three. News from I, J, and K in the third circle is still too far off.';
+        if (target === 'F' || target === 'G') return 'You get into the second circle and gain four, reaching I too. News from J and K in the third circle is still too far off.';
+        if (target === 'H' || target === 'I') return `${target} stands between two circles. One tie, and news from everyone reaches you in time.`;
+        if (target === 'J' || target === 'K') return 'You get into the third circle and gain four, reaching H too. News from F and G in the second circle is still too far off.';
+      }
+      const sw = stepWord(maxSteps);
+      if (count === 11) {
+        return `With ${target}, news from all 11 others reaches you within ${sw} steps.`;
+      }
+      if (count === baseCount) {
+        return `Adding ${target} keeps the count at ${count} of 11 within ${sw} steps. News from ${formatList(missed)} is still too far off.`;
+      }
+      const gain = count - baseCount;
+      return `Adding ${target} raises the count from ${baseCount} to ${count} of 11 (a gain of ${gain}) within ${sw} steps. News from ${formatList(missed)} is still too far off.`;
+    }
+
+    let selected: NodeId | null = null;
+    let activeTie: NodeId | null = null;
+    let maxSteps = 3;
+    const tried: NodeId[] = [];
+
+    // Create button overlay once
+    const btns = new Map<NodeId, HTMLButtonElement>();
+    for (const id of nodes) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tbd-dot-btn';
+      b.style.left = `${(pos[id][0] / W) * 100}%`;
+      b.style.top = `${(pos[id][1] / H) * 100}%`;
+      const deg = baseAdj[id].length;
+      const tieWord = deg === 1 ? '1 tie' : `${deg} ties`;
+      if (id === 'You') {
+        b.disabled = true;
+        b.setAttribute('aria-label', `You, ${tieWord}`);
+      } else if (id === 'B' || id === 'C') {
+        b.disabled = true;
+        b.setAttribute('aria-label', `${id}, ${tieWord}, you know them already`);
+      } else {
+        b.setAttribute('aria-label', `${id}, ${tieWord}`);
+        b.addEventListener('click', () => {
+          if (activeTie !== null) return;
+          selected = selected === id ? null : id;
+          render();
+        });
+      }
+      layer.appendChild(b);
+      btns.set(id, b);
+    }
+
+    function render(): void {
+      svg!.replaceChildren();
+      svg!.appendChild(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: '#ffffff' }));
+
+      // Three cluster enclosures
+      svg!.appendChild(svgEl('rect', { x: 34, y: 42, width: 274, height: 102, rx: 14, fill: CLUSTER_BG, stroke: CLUSTER_LINE, 'stroke-width': 1.2 }));
+      svg!.appendChild(svgEl('rect', { x: 48, y: 158, width: 238, height: 112, rx: 14, fill: CLUSTER_BG, stroke: CLUSTER_LINE, 'stroke-width': 1.2 }));
+      svg!.appendChild(svgEl('rect', { x: 78, y: 282, width: 174, height: 96, rx: 14, fill: CLUSTER_BG, stroke: CLUSTER_LINE, 'stroke-width': 1.2 }));
+
+      // Base edges
+      for (const [u, v] of baseEdges) {
+        svg!.appendChild(svgEl('line', {
+          x1: pos[u][0], y1: pos[u][1], x2: pos[v][0], y2: pos[v][1],
+          stroke: LINE_COL, 'stroke-width': 2,
+        }));
+      }
+
+      // Highlighted candidate or active new tie (routed cleanly outside dots)
+      const shownTie = activeTie ?? selected;
+      if (shownTie && routes[shownTie]) {
+        const pts = [pos.You, ...routes[shownTie]!, pos[shownTie]];
+        svg!.appendChild(svgEl('path', {
+          d: pathFromPoints(pts),
+          fill: 'none',
+          stroke: activeTie ? TEAL : ORANGE,
+          'stroke-width': 3,
+          'stroke-dasharray': activeTie ? 'none' : '6 4',
+          'stroke-linejoin': 'round',
+          'stroke-linecap': 'round',
+        }));
+      }
+
+      const dist = activeTie ? computeDist(activeTie) : null;
+      const baseDist = activeTie ? computeDist(null) : null;
+      const others = nodes.filter((n) => n !== 'You');
+
+      // Nodes
+      for (const id of nodes) {
+        const [x, y] = pos[id];
+        const isYou = id === 'You';
+        const isKnown = id === 'B' || id === 'C';
+        const isSelected = activeTie === null && selected === id;
+        const isActiveTarget = activeTie === id;
+        const d = dist ? dist[id] : null;
+        const reached = d !== null && !isYou && d <= maxSteps;
+
+        let fill = '#ffffff';
+        let stroke = INK;
+        let strokeW = 2;
+        let textColor = INK;
+        let inner: string = id;
+
+        if (activeTie === null) {
+          if (isYou) {
+            fill = INK;
+            stroke = INK;
+            textColor = '#ffffff';
+          } else if (isKnown) {
+            fill = GRAY_FILL;
+            stroke = GRAY;
+          } else if (isSelected) {
+            fill = '#fff3e8';
+            stroke = ORANGE;
+            strokeW = 3;
+          }
+        } else {
+          if (isYou) {
+            fill = TEAL;
+            stroke = TEAL;
+            textColor = '#ffffff';
+            inner = 'You';
+          } else if (reached && d !== null) {
+            fill = TEAL;
+            stroke = isActiveTarget ? ORANGE : TEAL;
+            strokeW = isActiveTarget ? 3 : 2;
+            textColor = '#ffffff';
+            inner = String(d);
+          } else {
+            fill = GRAY_FILL;
+            stroke = isActiveTarget ? ORANGE : GRAY;
+            strokeW = isActiveTarget ? 3 : 2;
+            textColor = INK;
+            inner = id;
+          }
+        }
+
+        if (isSelected) {
+          svg!.appendChild(svgEl('circle', { cx: x, cy: y, r: 20, fill: 'none', stroke: ORANGE, 'stroke-width': 2 }));
+        }
+        if (isActiveTarget) {
+          svg!.appendChild(svgEl('circle', { cx: x, cy: y, r: 20, fill: 'none', stroke: ORANGE, 'stroke-width': 2 }));
+        }
+
+        svg!.appendChild(svgEl('circle', {
+          cx: x, cy: y, r: isYou ? 16 : 14.5,
+          fill, stroke, 'stroke-width': strokeW,
+        }));
+
+        svgText(svg!, inner, {
+          x, y: y + 4.5,
+          'text-anchor': 'middle',
+          fill: textColor,
+          'font-weight': 700,
+          'font-size': isYou ? 12.5 : 13,
+        });
+
+        // Show letter label outside dot after starting so step number stays clear inside
+        if (activeTie !== null && !isYou && reached) {
+          const [ox, oy, anchor] = labelOffset[id];
+          svgText(svg!, id, {
+            x: x + ox, y: y + oy,
+            'text-anchor': anchor,
+            fill: INK,
+            'font-weight': 700,
+            'font-size': 12.5,
+            stroke: '#ffffff',
+            'stroke-width': 3.5,
+            'paint-order': 'stroke',
+          });
+        }
+
+        // Update button state and aria-label
+        const b = btns.get(id)!;
+        const deg = baseAdj[id].length + (activeTie !== null && (id === 'You' || id === activeTie) ? 1 : 0);
+        const tieWord = deg === 1 ? '1 tie' : `${deg} ties`;
+        if (isYou) {
+          b.disabled = true;
+          b.setAttribute('aria-label', `You, ${tieWord}`);
+        } else if (isKnown) {
+          b.disabled = true;
+          const stepInfo = reached && d !== null ? `, reached in ${d} ${d === 1 ? 'step' : 'steps'}` : '';
+          b.setAttribute('aria-label', `${id}, ${tieWord}, you know them already${stepInfo}`);
+        } else {
+          b.disabled = activeTie !== null;
+          b.setAttribute('aria-pressed', isSelected || isActiveTarget ? 'true' : 'false');
+          if (activeTie !== null && d !== null) {
+            const reachInfo = d <= maxSteps ? `reached in ${d} ${d === 1 ? 'step' : 'steps'}` : `not reached within ${maxSteps} steps`;
+            b.setAttribute('aria-label', `${id}, ${tieWord}, ${reachInfo}`);
+          } else {
+            b.setAttribute('aria-label', `${id}, ${tieWord}`);
+          }
+        }
+      }
+
+      // Controls & copy
+      if (activeTie === null) {
+        addBtn!.hidden = false;
+        addBtn!.disabled = selected === null;
+        resetBtn!.hidden = true;
+        afterEl!.hidden = true;
+        hintEl!.hidden = false;
+        hintEl!.textContent = selected === null
+          ? 'Pick a person (B and C are disabled because you know them already).'
+          : `Selected ${selected}. Press the button to add the tie and start the news.`;
+        svg!.setAttribute(
+          'aria-label',
+          selected === null
+            ? 'Network of twelve people in three circles. You already know B and C. No new tie chosen yet.'
+            : `Network of twelve people in three circles. You already know B and C. ${selected} is selected as a possible new tie.`
+        );
+      } else {
+        const count = others.filter((n) => dist![n] <= maxSteps).length;
+        const baseCount = others.filter((n) => baseDist![n] <= maxSteps).length;
+        const missed = others.filter((n) => dist![n] > maxSteps);
+        const sw = stepWord(maxSteps);
+
+        addBtn!.hidden = true;
+        resetBtn!.hidden = false;
+        hintEl!.hidden = true;
+        afterEl!.hidden = false;
+
+        bigEl!.textContent = `News from ${count} of the 11 reaches you within ${sw} steps. Without the new tie it was ${baseCount}.`;
+        statusEl!.textContent = describeChoice(activeTie, maxSteps, count, baseCount, missed);
+
+        const triedParts = tried.map((t) => {
+          const td = computeDist(t);
+          const tc = others.filter((n) => td[n] <= maxSteps).length;
+          return `${t} ${tc}`;
+        });
+        triedEl!.textContent = `Tried (at ${maxSteps} steps): ${triedParts.join(', ')}`;
+
+        const reachedNames = others.filter((n) => dist![n] <= maxSteps).join(', ');
+        svg!.setAttribute(
+          'aria-label',
+          `Network with a new tie between You and ${activeTie}. Within ${sw} steps, news from ${count} of 11 reaches you: ${reachedNames}. Without the new tie it was ${baseCount}.`
+        );
+      }
+    }
+
+    addBtn.addEventListener('click', () => {
+      if (!selected) return;
+      activeTie = selected;
+      if (!tried.includes(activeTie)) tried.push(activeTie);
+      render();
+    });
+
+    resetBtn.addEventListener('click', () => {
+      activeTie = null;
+      selected = null;
+      render();
+      const firstEnabled = btns.get('A');
+      if (firstEnabled) firstEnabled.focus();
+    });
+
+    stepInputs.forEach((inp) => {
+      inp.addEventListener('change', () => {
+        if (inp.checked) {
+          maxSteps = Number(inp.value);
+          render();
+        }
+      });
+    });
+
+    render();
+  }
+
+  // ---------- High school: Try to break the rule ----------
+  function initHighschool(root: HTMLElement): void {
+    // a button that redraws, disables or hides itself passes the keyboard to the control in the same place, or the next one
+    root.addEventListener('click', (ev) => {
+      const list = () => Array.from(root.querySelectorAll<HTMLElement | SVGElement>('button, input, a[href], [role="button"]'));
+      const hit = (ev.target as Element).closest<HTMLElement>('button, [role="button"]');
+      const at = hit ? list().indexOf(hit) : -1;
+      if (at < 0) return;
+      requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (now && now !== document.body && !(now as HTMLButtonElement).disabled) return;
+        const all = list(), free = (e: HTMLElement | SVGElement) => !(e as HTMLButtonElement).disabled && e.getAttribute('aria-disabled') !== 'true' && e.getClientRects().length > 0;
+        const next = all.slice(at).find(free) ?? all.slice(0, at).reverse().find(free);
+        next?.focus({ preventScroll: true });
+      });
+    }, true);
+    const svg = root.querySelector<SVGSVGElement>('[data-svg]');
+    const layer = root.querySelector<HTMLElement>('[data-layer]');
+    const clearBtn = root.querySelector<HTMLButtonElement>('[data-clear]');
+    const starBtn = root.querySelector<HTMLButtonElement>('[data-star]');
+    const sixBtn = root.querySelector<HTMLButtonElement>('[data-six]');
+    const hintEl = root.querySelector<HTMLElement>('[data-hint]');
+    const goldEl = root.querySelector<HTMLElement>('[data-gold]');
+    const avgFEl = root.querySelector<HTMLElement>('[data-avg-f]');
+    const avgFFEl = root.querySelector<HTMLElement>('[data-avg-ff]');
+    const statusEl = root.querySelector<HTMLElement>('[data-status]');
+    if (!svg || !layer || !clearBtn || !starBtn || !sixBtn || !hintEl || !goldEl || !avgFEl || !avgFFEl || !statusEl) return;
+
+    const W = 340;
+    const H = 310;
+    const CX = 170;
+    const CY = 155;
+    const R = 104;
+
+    const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] as const;
+    const N = names.length;
+
+    const pos: Array<[number, number]> = names.map((_, i) => {
+      const a = -Math.PI / 2 + (i * 2 * Math.PI) / N;
+      return [CX + R * Math.cos(a), CY + R * Math.sin(a)];
+    });
+
+    const labelPos: Array<[number, number]> = names.map((_, i) => {
+      const a = -Math.PI / 2 + (i * 2 * Math.PI) / N;
+      return [CX + (R + 30) * Math.cos(a), CY + (R + 30) * Math.sin(a)];
+    });
+
+    const edgeKey = (i: number, j: number): string => (i < j ? `${i}-${j}` : `${j}-${i}`);
+    const edges = new Set<string>();
+    let selected: number | null = null;
+    let toggles = 0;
+    let everFiveGold = false;
+
+    function isStar(): boolean {
+      if (edges.size !== 7) return false;
+      for (let j = 1; j < N; j++) {
+        if (!edges.has(edgeKey(0, j))) return false;
+      }
+      return true;
+    }
+
+    function isSixExample(): boolean {
+      if (edges.size !== 27) return false;
+      return !edges.has(edgeKey(0, 1));
+    }
+
+    const btns: HTMLButtonElement[] = [];
+    for (let i = 0; i < N; i++) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tbd-dot-btn';
+      b.style.left = `${(pos[i][0] / W) * 100}%`;
+      b.style.top = `${(pos[i][1] / H) * 100}%`;
+      b.addEventListener('click', () => {
+        if (selected === null) {
+          selected = i;
+        } else if (selected === i) {
+          selected = null;
+        } else {
+          const k = edgeKey(selected, i);
+          if (edges.has(k)) edges.delete(k);
+          else edges.add(k);
+          toggles++;
+          selected = null;
+        }
+        render();
+      });
+      layer.appendChild(b);
+      btns.push(b);
+    }
+
+    function formatPair(a: number, b: number): [string, string] {
+      const oneA = a.toFixed(1);
+      const oneB = b.toFixed(1);
+      if (Math.abs(a - b) > 1e-9 && oneA === oneB) {
+        return [a.toFixed(2), b.toFixed(2)];
+      }
+      return [oneA, oneB];
+    }
+
+    function render(): void {
+      svg!.replaceChildren();
+      svg!.appendChild(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: '#ffffff' }));
+
+      // Adjacency
+      const adj: number[][] = Array.from({ length: N }, () => []);
+      for (const k of edges) {
+        const [si, sj] = k.split('-');
+        const i = Number(si);
+        const j = Number(sj);
+        adj[i].push(j);
+        adj[j].push(i);
+        svg!.appendChild(svgEl('line', {
+          x1: pos[i][0], y1: pos[i][1], x2: pos[j][0], y2: pos[j][1],
+          stroke: '#8a8a98', 'stroke-width': 1.8,
+        }));
+      }
+
+      const deg = adj.map((list) => list.length);
+      const sumD = deg.reduce((s, d) => s + d, 0);
+      const sumD2 = deg.reduce((s, d) => s + d * d, 0);
+      const minD = Math.min(...deg);
+      const maxD = Math.max(...deg);
+
+      const isGold: boolean[] = names.map((_, i) => {
+        if (deg[i] === 0) return false;
+        const fSum = adj[i].reduce((s, f) => s + deg[f], 0);
+        return deg[i] * deg[i] > fSum;
+      });
+      const goldCount = isGold.filter(Boolean).length;
+      if (goldCount >= 5) everFiveGold = true;
+
+      // Draw nodes
+      for (let i = 0; i < N; i++) {
+        const [x, y] = pos[i];
+        const [lx, ly] = labelPos[i];
+        const d = deg[i];
+        const gold = isGold[i];
+        const isSel = selected === i;
+
+        if (isSel) {
+          svg!.appendChild(svgEl('circle', { cx: x, cy: y, r: 22, fill: 'none', stroke: TEAL, 'stroke-width': 2.5 }));
+        }
+
+        const fill = d === 0 ? '#ffffff' : gold ? GOLD_FILL : GRAY_FILL;
+        const stroke = d === 0 ? GRAY : gold ? GOLD_STROKE : GRAY;
+        svg!.appendChild(svgEl('circle', {
+          cx: x, cy: y, r: 16.5,
+          fill, stroke, 'stroke-width': gold ? 2.4 : 2,
+          'stroke-dasharray': d === 0 ? '4 3' : 'none',
+        }));
+
+        svgText(svg!, String(d), {
+          x, y: y + 4.5,
+          'text-anchor': 'middle',
+          fill: INK,
+          'font-weight': 700,
+          'font-size': 13.5,
+        });
+
+        svgText(svg!, names[i], {
+          x: lx, y: ly + 4.5,
+          'text-anchor': 'middle',
+          fill: INK,
+          'font-weight': 700,
+          'font-size': 12.5,
+        });
+
+        // Update button
+        const fNames = adj[i].slice().sort((a, b) => a - b).map((f) => names[f]);
+        const friendWord = d === 1 ? '1 friend' : `${d} friends`;
+        const statusDesc = d === 0
+          ? 'has no friends to compare with'
+          : gold
+            ? `friends with ${fNames.join(', ')}, gold`
+            : `friends with ${fNames.join(', ')}, not gold`;
+        btns[i].setAttribute('aria-label', `${names[i]}, ${friendWord}, ${statusDesc}`);
+        btns[i].setAttribute('aria-pressed', isSel ? 'true' : 'false');
+      }
+
+      // Averages
+      goldEl!.textContent = `${goldCount} of 8`;
+      const avgF = sumD / N;
+      if (sumD === 0) {
+        avgFEl!.textContent = '0.0';
+        avgFFEl!.textContent = 'none';
+      } else {
+        const avgFF = sumD2 / sumD;
+        const [fTxt, ffTxt] = formatPair(avgF, avgFF);
+        avgFEl!.textContent = fTxt;
+        avgFFEl!.textContent = ffTxt;
+      }
+
+      // Buttons and reason text
+      const empty = edges.size === 0;
+      const starNow = isStar();
+      const sixNow = isSixExample();
+      const unlockedSix = toggles >= 12 || everFiveGold;
+
+      clearBtn!.disabled = empty;
+      starBtn!.disabled = starNow;
+      sixBtn!.disabled = !unlockedSix || sixNow;
+
+      const reasons: string[] = [];
+      if (selected !== null) {
+        reasons.push(`Selected ${names[selected]}. Tap another dot to toggle a line, or tap ${names[selected]} again to cancel.`);
+      }
+      if (empty) reasons.push('Clear is off because no lines are drawn.');
+      if (starNow) reasons.push("Start from a star is off because A's star is already on the board.");
+      if (!unlockedSix) {
+        reasons.push(`Show me one with six: try for a while first (${12 - toggles} more line changes, or reach 5 gold).`);
+      } else if (sixNow) {
+        reasons.push('Showing the six-gold drawing (all lines except A to B).');
+      }
+      hintEl!.textContent = reasons.join(' ');
+
+      // Status sentence from whole state
+      if (sumD === 0) {
+        statusEl!.textContent = 'No friendships drawn yet. Every dot has no friends to compare with.';
+      } else if (minD === maxD) {
+        statusEl!.textContent = 'Everyone has the same number of friends, so nobody is above and nobody is below.';
+      } else if (goldCount === 0) {
+        statusEl!.textContent = 'Zero gold. Inside each separate group, everyone has the same number of friends.';
+      } else if (goldCount <= 4) {
+        statusEl!.textContent = `${goldCount} of 8 gold. Keep trying: a student with fewer friends can put several friends above their friends' average.`;
+      } else if (goldCount === 5) {
+        statusEl!.textContent = 'Five of 8 gold. One more is possible.';
+      } else {
+        statusEl!.textContent = 'Six. No drawing of eight students can do better.';
+      }
+
+      const avgDesc = sumD === 0
+        ? 'no lines yet, average friends 0.0'
+        : `average friends ${avgFEl!.textContent}, average friends that friends have ${avgFFEl!.textContent}`;
+      svg!.setAttribute(
+        'aria-label',
+        `Ring of eight students A through H with ${edges.size} ${edges.size === 1 ? 'line' : 'lines'}. ${goldCount} of 8 are gold. ${avgDesc}.`
+      );
+    }
+
+    clearBtn.addEventListener('click', () => {
+      edges.clear();
+      selected = null;
+      render();
+    });
+
+    starBtn.addEventListener('click', () => {
+      edges.clear();
+      for (let j = 1; j < N; j++) edges.add(edgeKey(0, j));
+      selected = null;
+      render();
+    });
+
+    sixBtn.addEventListener('click', () => {
+      edges.clear();
+      for (let i = 0; i < N; i++) {
+        for (let j = i + 1; j < N; j++) {
+          if (!(i === 0 && j === 1)) edges.add(edgeKey(i, j));
+        }
+      }
+      selected = null;
+      render();
+    });
+
+    render();
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-tbd-college]').forEach(initCollege);
+  document.querySelectorAll<HTMLElement>('[data-tbd-highschool]').forEach(initHighschool);
+</script>
+
+<style is:global>
+  .tbd { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .tbd-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-3); }
+  .tbd-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .tbd-intro { margin: 0 0 var(--ddp-space-3); font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink); }
+  .tbd-stage { position: relative; width: 100%; max-width: 520px; margin: 0 auto; }
+  .tbd-svg { display: block; width: 100%; height: auto; background: #ffffff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .tbd-layer { position: absolute; inset: 0; pointer-events: none; }
+  .tbd-dot-btn { position: absolute; width: 44px; height: 44px; transform: translate(-50%, -50%); padding: 0; background: transparent; border: none; border-radius: 50%; cursor: pointer; pointer-events: auto; }
+  .tbd-dot-btn:disabled { cursor: default; }
+  .tbd-dot-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .tbd-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem 1rem; margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .tbd-key span { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .tbd-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--ddp-color-line); }
+  .tbd-sw-gold { background: var(--ddp-color-caution); border-color: var(--ddp-color-ink); }
+  .tbd-sw-gray { background: var(--ddp-color-surface); border-color: var(--ddp-color-muted); }
+  .tbd-sw-white { background: transparent; border: 1.5px dashed var(--ddp-color-muted); }
+  .tbd-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: var(--ddp-space-3) 0 0; }
+  .tbd-btn { min-height: 44px; padding: 0.55rem 0.9rem; font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); border-radius: 8px; cursor: pointer; }
+  .tbd-btn:hover:not(:disabled) { background: var(--ddp-color-accent-soft); }
+  .tbd-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .tbd-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .tbd-btn-primary { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); }
+  .tbd-hint { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); line-height: 1.45; color: var(--ddp-color-muted); }
+  .tbd-hint:empty { display: none; }
+  .tbd-after { margin-top: var(--ddp-space-3); padding-top: var(--ddp-space-3); border-top: 1px solid var(--ddp-color-line); }
+  .tbd-big { margin: 0; font-size: var(--ddp-text-sm); font-weight: 700; line-height: 1.5; color: var(--ddp-color-ink); }
+  .tbd-status { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink); }
+  .tbd-steps { margin: var(--ddp-space-3) 0 0; padding: var(--ddp-space-2) var(--ddp-space-3); border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .tbd-steps legend { padding: 0 0.3rem; font-size: var(--ddp-text-xs); font-weight: 600; color: var(--ddp-color-ink-soft); }
+  .tbd-radios { display: flex; flex-wrap: wrap; gap: 0.5rem 1.2rem; }
+  .tbd-radio { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 44px; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); cursor: pointer; }
+  .tbd-radio input { accent-color: var(--ddp-color-accent); width: 18px; height: 18px; }
+  .tbd-radio input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .tbd-tried { margin: var(--ddp-space-2) 0 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.45; }
+  .tbd-close { margin-top: var(--ddp-space-3); padding: var(--ddp-space-2) var(--ddp-space-3); background: var(--ddp-color-accent-soft); border-radius: 6px; }
+  .tbd-close-text { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink); }
+  .tbd-compare { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2); margin: 0; }
+  .tbd-compare div { display: flex; flex-direction: column; gap: 0.1rem; }
+  .tbd-compare dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .tbd-compare dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); font-weight: 700; color: var(--ddp-color-ink); }
+  .tbd-readout { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--ddp-space-2); margin: var(--ddp-space-3) 0 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: var(--ddp-color-accent-soft); border-radius: 6px; }
+  .tbd-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .tbd-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.3; }
+  .tbd-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); font-weight: 700; color: var(--ddp-color-ink); }
+  .tbd-rule { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink-soft); }
+  .tbd-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); line-height: 1.45; color: var(--ddp-color-muted); }
+  @media (max-width: 560px) {
+    .tbd-actions { flex-direction: column; }
+    .tbd-btn { width: 100%; }
+    .tbd-readout { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tbd-dot-btn, .tbd-btn { transition: none; }
+  }
+</style>

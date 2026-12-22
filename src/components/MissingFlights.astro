@@ -1,0 +1,311 @@
+---
+/**
+ * MissingFlights: dot plot of the 24 shuttle seal temperatures from the commission's
+ * Figure 2 (bureaucracy-and-dissent). Toggle the 17 flights without trouble on or off
+ * and slide the temperature cut from 52°F to 80°F to compare trouble counts and shares.
+ * Self-contained vanilla-TS Astro island. Original.
+ */
+import AnswerFirst from './AnswerFirst.astro';
+
+const uid = Math.random().toString(36).slice(2, 8);
+const cutId = `mfl-cut-${uid}`;
+const showId = `mfl-show-${uid}`;
+---
+
+<figure class="mfl card" data-mfl>
+  <figcaption class="mfl-head">Put the missing flights back<span class="mfl-chip">⚙ original · interactive</span></figcaption>
+
+  <AnswerFirst
+    name={`mfl-${uid}`}
+    question="Seven flights had trouble where the sections join, at seal temperatures from 53°F to 75°F. Seventeen flights had none. At what temperatures did the seventeen fly?"
+    choices={[
+      {
+        text: 'Spread over the same range, some cold and some warm.',
+        why: 'Then cold would make no difference. That is how it looked to people who had only the seven in front of them.',
+      },
+      {
+        text: 'All at 66°F or warmer.',
+        why: 'Not one of the seventeen was colder than 66°F.',
+        ok: true,
+      },
+      {
+        text: 'Mostly at the cold end.',
+        why: 'That would mean cold was good for the seals. The seventeen say the reverse.',
+      },
+    ]}
+  >
+    <svg
+      class="mfl-svg"
+      viewBox="0 0 340 210"
+      role="img"
+      aria-label="Dot plot from 50 to 85 degrees Fahrenheit showing 7 flights with seal trouble and 17 without"
+      data-svg
+    ></svg>
+
+    <div class="mfl-controls">
+      <label class="mfl-check" for={showId}>
+        <input id={showId} type="checkbox" data-show checked />
+        <span>Show the flights without trouble</span>
+      </label>
+
+      <label class="mfl-slabel" for={cutId}>
+        <span>Draw the line at <em data-cut-out>65°F</em></span>
+        <input
+          id={cutId}
+          type="range"
+          min="52"
+          max="80"
+          step="1"
+          value="65"
+          data-cut
+          aria-valuetext="65 degrees Fahrenheit"
+        />
+      </label>
+    </div>
+
+    <dl class="mfl-readout">
+      <div>
+        <dt data-cold-dt>Colder than 65°F</dt>
+        <dd data-cold-dd>4 of 4 had trouble</dd>
+      </div>
+      <div>
+        <dt data-warm-dt>65°F or warmer</dt>
+        <dd data-warm-dd>3 of 20 had trouble (15%)</dd>
+      </div>
+    </dl>
+
+    <p class="mfl-status" data-status role="status"></p>
+
+    <p class="mfl-lost">One ring at 80°F was never examined, because its boosters were lost at sea. The commission counted it with the warm flights.</p>
+
+    <p class="mfl-assume">Temperatures are from the commission's own list of 24 flights. Four cold flights is a small number.</p>
+  </AnswerFirst>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const ORANGE = '#c25400';
+  const GRAY = '#6a6a76';
+  const GRID = '#e4e4ea';
+
+  const TROUBLE: readonly number[] = [53, 57, 58, 63, 70, 70, 75];
+  const NO_TROUBLE: readonly number[] = [
+    66, 67, 67, 67, 67, 68, 70, 70, 72, 73, 75, 76, 76, 79, 80, 80, 81,
+  ];
+  const MIN_T = 50;
+  const MAX_T = 85;
+
+  function svgEl(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+
+  function svgText(parent: SVGElement, text: string, attrs: Record<string, string | number>): void {
+    const t = svgEl('text', { 'font-size': 12.5, fill: INK, ...attrs });
+    t.textContent = text;
+    parent.appendChild(t);
+  }
+
+  function buildStacks(values: readonly number[]): Array<{ temp: number; stack: number; lost?: boolean }> {
+    const seen = new Map<number, number>();
+    const out: Array<{ temp: number; stack: number; lost?: boolean }> = [];
+    for (const v of values) {
+      const s = seen.get(v) ?? 0;
+      seen.set(v, s + 1);
+      out.push({ temp: v, stack: s });
+    }
+    // Mark the second dot at 80°F as never examined (lost at sea)
+    const at80 = out.filter((d) => d.temp === 80);
+    if (at80.length > 0) at80[at80.length - 1].lost = true;
+    return out;
+  }
+
+  const TROUBLE_DOTS = buildStacks(TROUBLE).map(({ temp, stack }) => ({ temp, stack }));
+  const OK_DOTS = buildStacks(NO_TROUBLE);
+
+  document.querySelectorAll<HTMLElement>('[data-mfl]').forEach((root) => {
+    const svg = root.querySelector<SVGSVGElement>('[data-svg]');
+    const showIn = root.querySelector<HTMLInputElement>('[data-show]');
+    const cutIn = root.querySelector<HTMLInputElement>('[data-cut]');
+    const cutOut = root.querySelector<HTMLElement>('[data-cut-out]');
+    const coldDt = root.querySelector<HTMLElement>('[data-cold-dt]');
+    const coldDd = root.querySelector<HTMLElement>('[data-cold-dd]');
+    const warmDt = root.querySelector<HTMLElement>('[data-warm-dt]');
+    const warmDd = root.querySelector<HTMLElement>('[data-warm-dd]');
+    const statusEl = root.querySelector<HTMLElement>('[data-status]');
+    if (!svg || !showIn || !cutIn || !cutOut || !coldDt || !coldDd || !warmDt || !warmDd || !statusEl) return;
+
+    const W = 340;
+    const H = 210;
+    const X0 = 20;
+    const X1 = 320;
+    const Y_TOP_BASE = 84;
+    const Y_BOT_BASE = 160;
+    const Y_AXIS = 172;
+    const STEP_Y = 11.5;
+
+    const sx = (t: number): number => X0 + ((t - MIN_T) / (MAX_T - MIN_T)) * (X1 - X0);
+
+    function render(): void {
+      const showOk = showIn!.checked;
+      const cut = Number(cutIn!.value);
+
+      cutOut!.textContent = `${cut}°F`;
+      cutIn!.setAttribute('aria-valuetext', `${cut} degrees Fahrenheit`);
+
+      svg!.replaceChildren();
+      svg!.appendChild(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: '#ffffff' }));
+
+      // Key row at top
+      svg!.appendChild(svgEl('circle', { cx: 18, cy: 15, r: 4.5, fill: ORANGE }));
+      svgText(svg!, 'Trouble', { x: 28, y: 19, fill: INK, 'font-weight': 600 });
+
+      svg!.appendChild(svgEl('circle', { cx: 98, cy: 15, r: 4.3, fill: '#ffffff', stroke: TEAL, 'stroke-width': 1.8 }));
+      svgText(svg!, 'No trouble', { x: 108, y: 19, fill: showOk ? INK : GRAY });
+
+      svg!.appendChild(svgEl('circle', { cx: 196, cy: 15, r: 4.3, fill: '#ffffff', stroke: TEAL, 'stroke-width': 1.8, 'stroke-dasharray': '2.2 2' }));
+      svgText(svg!, 'Lost at sea', { x: 206, y: 19, fill: showOk ? INK : GRAY });
+
+      // Row labels
+      svgText(svg!, 'Trouble (7)', { x: X0, y: 54, fill: ORANGE, 'font-weight': 600 });
+      svgText(svg!, showOk ? 'No trouble (17)' : 'No trouble (hidden)', { x: X0, y: 112, fill: showOk ? TEAL : GRAY, 'font-weight': 600 });
+
+      // Subtle guide lines at 5°F intervals
+      for (let t = 50; t <= 85; t += 5) {
+        const xx = sx(t);
+        svg!.appendChild(svgEl('line', { x1: xx, y1: 36, x2: xx, y2: Y_AXIS, stroke: GRID, 'stroke-width': 1 }));
+        svg!.appendChild(svgEl('line', { x1: xx, y1: Y_AXIS, x2: xx, y2: Y_AXIS + 5, stroke: INK, 'stroke-width': 1.3 }));
+        svgText(svg!, String(t), { x: xx, y: Y_AXIS + 18, 'text-anchor': 'middle', fill: INK });
+      }
+
+      // Row dividers and axis
+      svg!.appendChild(svgEl('line', { x1: X0, y1: Y_TOP_BASE + 8, x2: X1, y2: Y_TOP_BASE + 8, stroke: GRID, 'stroke-width': 1 }));
+      svg!.appendChild(svgEl('line', { x1: X0, y1: Y_AXIS, x2: X1, y2: Y_AXIS, stroke: INK, 'stroke-width': 1.4 }));
+      svgText(svg!, 'Seal temperature (°F)', { x: (X0 + X1) / 2, y: 204, 'text-anchor': 'middle', fill: INK });
+
+      // Cut line
+      const cutX = sx(cut);
+      svg!.appendChild(svgEl('line', {
+        x1: cutX, y1: 36, x2: cutX, y2: Y_AXIS,
+        stroke: INK, 'stroke-width': 2, 'stroke-dasharray': '5 3',
+      }));
+      const cutAnchor = cut <= 54 ? 'start' : cut >= 78 ? 'end' : 'middle';
+      svgText(svg!, `${cut}°F`, {
+        x: cutX, y: 34,
+        'text-anchor': cutAnchor,
+        fill: INK,
+        'font-weight': 700,
+        stroke: '#ffffff',
+        'stroke-width': 3,
+        'paint-order': 'stroke',
+      });
+
+      // Upper row: flights with trouble (always shown)
+      for (const d of TROUBLE_DOTS) {
+        svg!.appendChild(svgEl('circle', {
+          cx: sx(d.temp),
+          cy: Y_TOP_BASE - d.stack * STEP_Y,
+          r: 3.9,
+          fill: ORANGE,
+        }));
+      }
+
+      // Lower row: flights without trouble (only when checkbox is on)
+      if (showOk) {
+        for (const d of OK_DOTS) {
+          svg!.appendChild(svgEl('circle', {
+            cx: sx(d.temp),
+            cy: Y_BOT_BASE - d.stack * STEP_Y,
+            r: 3.9,
+            fill: '#ffffff',
+            stroke: TEAL,
+            'stroke-width': 1.8,
+            'stroke-dasharray': d.lost ? '2.2 2' : 'none',
+          }));
+        }
+      }
+
+      // Counts
+      const coldT = TROUBLE.filter((x) => x < cut).length;
+      const warmT = TROUBLE.filter((x) => x >= cut).length;
+      const coldN = NO_TROUBLE.filter((x) => x < cut).length;
+      const warmN = NO_TROUBLE.filter((x) => x >= cut).length;
+      const coldTot = coldT + coldN;
+      const warmTot = warmT + warmN;
+      const coldPct = coldTot >= 5 ? Math.round((coldT / coldTot) * 100) : null;
+      const warmPct = warmTot >= 5 ? Math.round((warmT / warmTot) * 100) : null;
+
+      coldDt!.textContent = `Colder than ${cut}°F`;
+      warmDt!.textContent = `${cut}°F or warmer`;
+
+      if (!showOk) {
+        coldDd!.textContent = `${coldT} of ?`;
+        warmDd!.textContent = `${warmT} of ?`;
+        statusEl!.textContent = "Seven dots, spread from 53 to 75. Cold doesn't stand out. You can count the trouble. You can't say how often it happened.";
+      } else {
+        coldDd!.textContent = coldTot === 0
+          ? 'No flight was that cold.'
+          : `${coldT} of ${coldTot} had trouble${coldPct !== null ? ` (${coldPct}%)` : ''}`;
+        warmDd!.textContent = warmTot === 0
+          ? 'No flight was that warm.'
+          : `${warmT} of ${warmTot} had trouble${warmPct !== null ? ` (${warmPct}%)` : ''}`;
+
+        if (cut === 65) {
+          statusEl!.textContent = 'Same seven dots as before. The other seventeen changed what they mean.';
+        } else if (coldTot === 0) {
+          statusEl!.textContent = `No flight was colder than ${cut}°F. All ${warmTot} flights (${warmT} with trouble${warmPct !== null ? `, ${warmPct}%` : ''}) were at ${cut}°F or warmer.`;
+        } else if (warmTot === 0) {
+          statusEl!.textContent = `No flight was ${cut}°F or warmer. All ${coldTot} flights (${coldT} with trouble${coldPct !== null ? `, ${coldPct}%` : ''}) were colder than ${cut}°F.`;
+        } else {
+          const coldRate = coldT / coldTot;
+          const warmRate = warmT / warmTot;
+          const cmp = coldRate > warmRate
+            ? 'A higher share of the colder flights had trouble.'
+            : coldRate < warmRate
+              ? 'A higher share of the warmer flights had trouble.'
+              : 'Both sides had the same share of trouble.';
+          const coldPart = `Colder: ${coldT} of ${coldTot}${coldPct !== null ? ` (${coldPct}%)` : ''}.`;
+          const warmPart = `Warmer: ${warmT} of ${warmTot}${warmPct !== null ? ` (${warmPct}%)` : ''}.`;
+          statusEl!.textContent = `${coldPart} ${warmPart} ${cmp}`;
+        }
+      }
+
+      const visDesc = showOk
+        ? `7 flights with trouble (53 to 75) and 17 without (66 to 81, including one dotted ring at 80 never examined). Colder than ${cut}: ${coldDd!.textContent}. ${cut} or warmer: ${warmDd!.textContent}.`
+        : `7 flights with trouble (53 to 75). Flights without trouble are hidden. Colder than ${cut}: ${coldT} of unknown. ${cut} or warmer: ${warmT} of unknown.`;
+      svg!.setAttribute('aria-label', `Dot plot from 50 to 85 degrees Fahrenheit with a line at ${cut} degrees. ${visDesc}`);
+    }
+
+    showIn.addEventListener('change', render);
+    cutIn.addEventListener('input', render);
+    render();
+  });
+</script>
+
+<style is:global>
+  .mfl { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .mfl-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-3); }
+  .mfl-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .mfl-svg { display: block; width: 100%; max-width: 520px; margin: 0 auto; height: auto; background: #ffffff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .mfl-controls { display: flex; flex-direction: column; gap: var(--ddp-space-2); margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
+  .mfl-check { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); cursor: pointer; }
+  .mfl-check input { width: 18px; height: 18px; accent-color: var(--ddp-color-accent); flex-shrink: 0; }
+  .mfl-check input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .mfl-slabel { display: flex; flex-direction: column; gap: 0.25rem; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
+  .mfl-slabel em { font-style: normal; font-weight: 700; font-family: var(--ddp-font-mono); color: var(--ddp-color-accent); }
+  .mfl-slabel input { width: 100%; min-height: 36px; accent-color: var(--ddp-color-accent); }
+  .mfl-slabel input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .mfl-readout { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: var(--ddp-color-accent-soft); border-radius: 6px; }
+  .mfl-readout div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .mfl-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .mfl-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); font-weight: 700; color: var(--ddp-color-ink); }
+  .mfl-status { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink); }
+  .mfl-lost { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); line-height: 1.45; color: var(--ddp-color-ink-soft); }
+  .mfl-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); line-height: 1.45; color: var(--ddp-color-muted); }
+  @media (max-width: 560px) {
+    .mfl-readout { grid-template-columns: 1fr; }
+  }
+</style>
