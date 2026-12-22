@@ -135,8 +135,11 @@ const badge = (s: Step) => {
     const rule = root.querySelector<HTMLElement>('[data-rule]')!;
     const steps = Array.from(root.querySelectorAll<HTMLElement>('.pw-step'));
     const visited = new Set<string>();
+    const revealBtn = root.querySelector<HTMLButtonElement>('[data-revealall]')!;
 
     function recompute() {
+      // Once every step is open this button has nothing left to do.
+      revealBtn.disabled = steps.every((s) => !s.querySelector('.pw-body')!.hasAttribute('hidden'));
       let invested = 0, produced = 0, nadh = 0, pi = 0;
       steps.forEach((step) => {
         const n = step.getAttribute('data-step')!;
@@ -178,7 +181,7 @@ const badge = (s: Step) => {
       });
     });
 
-    root.querySelector<HTMLButtonElement>('[data-revealall]')!.addEventListener('click', () => {
+    revealBtn.addEventListener('click', () => {
       steps.forEach((s) => setOpen(s, true));
       recompute();
     });
@@ -256,6 +259,7 @@ const badge = (s: Step) => {
   .pw-controls { display: flex; gap: var(--ddp-space-3); margin-top: var(--ddp-space-3); }
   .pw-btn { font-size: var(--ddp-text-sm); font-weight: 600; padding: 0.4rem 0.9rem; border-radius: var(--ddp-radius-sm); border: 1px solid var(--ddp-color-accent); background: var(--ddp-color-accent); color: #fff; cursor: pointer; }
   .pw-btn:hover { opacity: 0.9; }
+  .pw-btn:disabled { opacity: 0.45; cursor: default; }
   .pw-btn-quiet { background: var(--ddp-color-surface); color: var(--ddp-color-ink-soft); border-color: var(--ddp-color-line); }
   .pw-btn-quiet:hover { border-color: var(--ddp-color-accent); color: var(--ddp-color-accent); }
 

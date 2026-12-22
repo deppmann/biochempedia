@@ -34,7 +34,7 @@
     <label class="rn-slabel"><span>Resistance of the other beds <em data-out="k">×1.00</em> <small>(×1.00 = 24; constriction raises it)</small></span>
       <input type="range" data-in="k" min="1" max="2" step="0.05" value="1" />
     </label>
-    <label class="rn-check"><input type="checkbox" data-in="hold" /> <span>Hold MAP at the worked problem’s 93 mmHg (stands in for the reflexes, by raising cardiac output)</span></label>
+    <label class="rn-check"><input type="checkbox" data-in="hold" /> <span>Hold MAP at the worked problem’s 93 mmHg (stands in for the reflexes, by resetting cardiac output)</span></label>
   </div>
   <div class="rn-presets" role="group" aria-label="Set the sketch to a case from the lesson">
     <button type="button" class="rn-btn" data-preset="rest">Rest</button>
@@ -52,7 +52,7 @@
   </dl>
   <div class="rn-why" data-why role="status"></div>
 
-  <p class="rn-assume">In this sketch: steady state, lumped resistances, starting values from the lesson’s worked problem (adult human at rest), right atrial pressure 3 mmHg, and no reflexes, so nothing changes cardiac output or the other beds when pressure changes; ticking “Hold MAP” stands in for the reflexes by setting cardiac output to 90 / TPR (real reflexes also constrict other beds). Resistances are in mmHg min per L. The worked problem’s made-up round numbers: the muscle bed has arteries 4, arterioles 24, capillaries 6 and venules and veins 6 (total 40), all other beds together are 24, and cardiac output is 6.0 L per min. Poiseuille scaling (R proportional to 1/r⁴) is applied to the muscle arterioles only; the lesson says it holds only approximately in vivo. At the starting setting this sketch gives MAP 93.0 mmHg, where the lesson’s 93.3 comes from the one-third rule with the driving pressure rounded to 90. Made up for the sketch: the slider ranges (radius 0.7 to 1.6 times resting, feeding arteries, capillaries and veins 0.25 to 1 times 16, cardiac output 4 to 15 L per min unless MAP is held, other beds 1 to 2 times 24), and that “constricting the other beds” simply multiplies their 24. The lesson’s exercise step lowers the muscle bed to 8 by dilating arterioles and feeding arteries and recruiting capillaries. Here the second slider scales the arteries, capillaries and veins together, an even split made up for the sketch; the exercise-step button sets it to 0.25 and the arteriole radius to 1.57, giving 4 + 24 / 1.57⁴ = 4 + 3.95 = 7.95, about 8. Arteriole block height follows radius; all drawings are schematic, not to scale.</p>
+  <p class="rn-assume">In this sketch: steady state, lumped resistances, starting values from the lesson’s worked problem (adult human at rest), right atrial pressure 3 mmHg, and no reflexes, so nothing changes cardiac output or the other beds when pressure changes; ticking “Hold MAP” stands in for the reflexes by setting cardiac output to 90 / TPR (real reflexes also constrict other beds). Resistances are in mmHg min per L. The worked problem’s made-up round numbers: the muscle bed has arteries 4, arterioles 24, capillaries 6 and venules and veins 6 (total 40), all other beds together are 24, and cardiac output is 6.0 L per min. Poiseuille scaling (R proportional to 1/r⁴) is applied to the muscle arterioles only; the lesson says it holds only approximately in vivo. At the starting setting this sketch gives MAP 93.0 mmHg, where the lesson’s 93.3 comes from the one-third rule with the driving pressure rounded to 90. Made up for the sketch: the slider ranges (radius 0.7 to 1.6 times resting, feeding arteries, capillaries and veins 0.25 to 1 times 16, cardiac output 4 to 15 L per min unless MAP is held, other beds 1 to 2 times 24), and that “constricting the other beds” simply multiplies their 24. The lesson’s exercise step lowers the muscle bed to 8 by dilating arterioles and feeding arteries. Here the second slider scales the arteries, capillaries and veins together, an even split made up for the sketch; the exercise-step button sets it to 0.25 and the arteriole radius to 1.57, giving 4 + 24 / 1.57⁴ = 4 + 3.95 = 7.95, about 8. Arteriole block height follows radius; all drawings are schematic, not to scale.</p>
   <p class="rn-foot">Rule to keep: parallel beds share one driving pressure, MAP − 3 mmHg, so every widened parallel path lowers TPR; within the muscle bed the segments are in series with the same flow, so each segment’s share of the pressure drop equals its share of the resistance.</p>
 </figure>
 
@@ -120,6 +120,9 @@
       const feed = parseFloat(feedIn!.value);
       const k = parseFloat(kIn!.value);
       const hold = holdIn!.checked;
+      rIn!.setAttribute('aria-valuetext', f2(r) + ' times resting radius');
+      feedIn!.setAttribute('aria-valuetext', f2(feed) + ' times resting resistance');
+      kIn!.setAttribute('aria-valuetext', f2(k) + ' times resting resistance');
       rOut!.textContent = '×' + f2(r);
       feedOut!.textContent = '×' + f2(feed);
       kOut!.textContent = '×' + f2(k);
@@ -134,6 +137,7 @@
       const co = hold ? (MAP_WORKED - PRA) / tpr : parseFloat(coIn!.value);
       coIn!.disabled = hold;
       coOut!.textContent = f1(co);
+      coIn!.setAttribute('aria-valuetext', f1(co) + ' liters per minute');
       const map = co * tpr + PRA;
       const drive = map - PRA; // = co x tpr
       const qMuscle = drive / rMuscle;
@@ -256,12 +260,12 @@
       lines.push(`In this sketch, the arterioles take ${f0(segPct[1])} percent of the muscle bed’s pressure drop and the capillaries ${f0(segPct[2])} percent${atRest ? ' (the lesson’s worked problem gives 60 and 15 percent)' : ''}, because the segments are in series and each one’s share of the drop equals its share of the resistance.`);
       if (hold) {
         lines.push(k === 1
-          ? `In this sketch, holding MAP at 93 mmHg needs cardiac output of ${f1(co)} L per min; the other beds keep ${f2(qOther)} L per min, so the muscle takes its larger share without starving them.`
+          ? `In this sketch, holding MAP at 93 mmHg needs cardiac output of ${f1(co)} L per min; the other beds keep ${f2(qOther)} L per min, ${Math.abs(rMuscle - 40) < 0.05 ? 'and the split is the resting one' : rMuscle < 40 ? 'so the muscle takes its larger share without starving them' : 'and the muscle takes a smaller share than at rest'}.`
           : `In this sketch, holding MAP at 93 mmHg needs cardiac output of ${f1(co)} L per min; the other beds get ${f2(qOther)} L per min, set by their own constriction, not by the muscle.`);
         lines.push(`In this sketch, MAP = CO × TPR + 3 = ${f1(co)} × ${f1(tpr)} + 3 = ${f1(map)} mmHg, held by the box, which stands in for the reflexes by setting output; real reflexes also constrict other beds.`);
       } else {
         const cmp = Math.abs(map - MAP_WORKED) <= 5 ? 'close to' : map < MAP_WORKED ? 'below' : 'above';
-        let mapLine = `In this sketch, MAP = CO × TPR + 3 = ${f1(co)} × ${f1(tpr)} + 3 = ${f1(map)} mmHg, ${cmp} the worked problem’s 93 mmHg; no reflex acts here, so it is not held (tick Hold MAP to let output rise).`;
+        let mapLine = `In this sketch, MAP = CO × TPR + 3 = ${f1(co)} × ${f1(tpr)} + 3 = ${f1(map)} mmHg, ${cmp} the worked problem’s 93 mmHg; no reflex acts here, so it is not held (tick Hold MAP to let output adjust).`;
         if (map > 200 || map < 50) mapLine += ` A value this far from 93 mmHg is only the arithmetic of the sketch, which has no reflexes and no limits.`;
         lines.push(mapLine);
       }

@@ -200,10 +200,13 @@ const YEARS = Array.from({ length: 10 }, (_, i) => i + 1);
           for (const y of harshYears) { if (pops[y] < prev(y) - 1) { dip = y; break; } }
         }
         if (dip >= 0) {
-          const rose = pops.slice(dip + 1).some((v, j) => v > pops[dip + j] + 1);
+          const roseAfter = (y: number) => pops.slice(y + 1).some((v, j) => v > pops[y + j] + 1);
+          const lastHarsh = harshYears[harshYears.length - 1];
           const when = yearList(harshYears);
-          parts.push(rose
+          parts.push(roseAfter(lastHarsh)
             ? `In this sketch, ${winterWord(harshYears)}${when} cut the crabs, then they rose again.`
+            : roseAfter(dip)
+            ? `In this sketch, ${winterWord(harshYears)}${when} cut the crabs. They rose in some years between, but not after year ${lastHarsh + 1}.`
             : `In this sketch, ${winterWord(harshYears)}${when} cut the crabs.`);
         } else {
           let up = 0, down = 0;

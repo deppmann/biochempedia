@@ -177,6 +177,10 @@
       out('iv').textContent = iv ? `${iv} ms` : 'off';
       out('ttx').textContent = String(Math.round(fna * 100));
       out('tea').textContent = String(Math.round(fk * 100));
+      ampIn.setAttribute('aria-valuetext', `${amp.toFixed(1)} microamperes per square centimeter`);
+      ivIn.setAttribute('aria-valuetext', iv ? `${iv} milliseconds` : 'off');
+      ttxIn.setAttribute('aria-valuetext', `${Math.round(fna * 100)}%`);
+      teaIn.setAttribute('aria-valuetext', `${Math.round(fk * 100)}%`);
 
       const r = run(fna, fk, amp, iv, amp);
       const ctrl = drug ? run(1, 1, amp, iv, amp) : r;
@@ -282,7 +286,9 @@
           parts.push(`The second pulse fires a second spike: enough sodium channels have recovered from inactivation (h has recovered). ${
             thr2 !== null && thrVal !== null && thr2 > thrVal * 1.1
               ? `At this interval the smallest pulse that fires is ${thr2.toFixed(1)} µA/cm², more than the ${thrVal.toFixed(1)} from rest: the relative refractory period, when a spike needs a stronger stimulus because some channels are still inactivated and g_K is still raised.`
-              : "At this interval it needs no more current than from rest."}`);
+              : thr2 !== null && thrVal !== null && thr2 > thrVal
+                ? `At this interval it needs only slightly more current than from rest: ${thr2.toFixed(1)} against ${thrVal.toFixed(1)} µA/cm².`
+                : "At this interval it needs no more current than from rest."}`);
         } else if (thr2 === null) {
           parts.push("The second pulse fails: in this sketch it comes during what is the absolute refractory period (too few sodium channels are available): no pulse up to the slider’s maximum of 30 µA/cm² fires a second spike.");
         } else {

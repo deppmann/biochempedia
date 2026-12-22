@@ -47,7 +47,7 @@
   <p class="obf-arith" data-arith></p>
   <p class="obf-why" data-why role="status"></p>
 
-  <p class="obf-assume">In this sketch: one made-up compartment of human plasma at 37 C with no hemoglobin, protein, phosphate, cell or bone buffering and no renal response, so it shows direction and rough size and no more. pH = 6.1 + log10(HCO₃⁻ / (0.03 × pCO₂)) with the lesson’s pK of 6.1 and CO₂ solubility of 0.03 mmol/L per mmHg, and [H⁺] = 10^(9 − pH) nmol/L. The acid load takes bicarbonate away mmol for mmol. Open: the gas phase holds pCO₂, so dissolved CO₂ stays where it was. Closed: total CO₂ in the sample (bicarbonate plus dissolved CO₂) stays constant, so dissolved CO₂ rises by the amount of bicarbonate lost. Compensated: pCO₂ is set to Winter’s fit for metabolic acidosis, 1.5 × bicarbonate + 8 mmHg, never above the starting pCO₂; a fit with real scatter, not a law. Made up for the sketch: the slider ranges, the starting values you choose, and a floor of 1 mmol/L of bicarbonate (the logarithm fails at zero), so a load is capped at 1 mmol/L below the starting bicarbonate. The equation is applied across the whole slider range without checking that plasma could sit there, and the sketch gives no interpretation, classification or reference range.</p>
+  <p class="obf-assume">In this sketch: one made-up compartment of human plasma at 37 C with no hemoglobin, protein, phosphate, cell or bone buffering and no renal response, so it shows direction and rough size and no more. pH = 6.1 + log10(HCO₃⁻ / (0.03 × pCO₂)) with the lesson’s pK of 6.1 and CO₂ solubility of 0.03 mmol/L per mmHg, and [H⁺] = 10^(9 − pH) nmol/L. The acid load takes bicarbonate away mmol for mmol. Open: the gas phase holds pCO₂, so dissolved CO₂ stays where it was. Closed: total CO₂ in the sample (bicarbonate plus dissolved CO₂) stays constant, so dissolved CO₂ rises by the amount of bicarbonate lost. Compensated: pCO₂ is set to Winter’s fit for metabolic acidosis, 1.5 × bicarbonate + 8 mmHg, never above the starting pCO₂, and only once acid is added (with no load, pCO₂ stays where you set it); a fit with real scatter, not a law. Made up for the sketch: the slider ranges, the starting values you choose, and a floor of 1 mmol/L of bicarbonate (the logarithm fails at zero), so a load is capped at 1 mmol/L below the starting bicarbonate. The equation is applied across the whole slider range without checking that plasma could sit there, and the sketch gives no interpretation, classification or reference range.</p>
   <p class="obf-foot">Rule to keep: pH follows the ratio of bicarbonate to dissolved CO₂, not either number alone; added acid lowers the numerator either way, but only a system open to CO₂ keeps the denominator from climbing, and lungs that lower it move the ratio back toward 20, partway.</p>
 </figure>
 
@@ -140,6 +140,9 @@
       const L = parseInt(loadIn.value, 10);
       const closed = modeIns.some((m) => m.checked && m.value === 'closed');
       const comp = modeIns.some((m) => m.checked && m.value === 'comp');
+      pcoIn.setAttribute('aria-valuetext', p0 + ' mmHg');
+      hcoIn.setAttribute('aria-valuetext', b0 + ' mmol per liter');
+      loadIn.setAttribute('aria-valuetext', L + ' mmol per liter');
       pcoOut.textContent = String(p0);
       hcoOut.textContent = String(b0);
       loadOut.textContent = String(L);
@@ -237,16 +240,23 @@
       const phB = f2(before.ph), phN = f2(now.ph);
       let s: string;
       if (applied === 0) {
-        s = 'In this sketch, with no acid added the open and the closed sample are the same: bicarbonate ' + num(b0) + ' mmol/L over dissolved CO₂ ' + f2(d0)
-          + ' mmol/L (0.03 × ' + p0 + ' mmHg) is a ratio of ' + rfmt(before.ratio) + ', so pH = ' + phB + '. Add acid to see them part.';
+        s = 'In this sketch, with no acid added ' + (comp ? 'the lungs have no load to answer, so pCO₂ stays where you set it: bicarbonate ' : 'the open and the closed sample are the same: bicarbonate ')
+           + num(b0) + ' mmol/L over dissolved CO₂ ' + f2(d0)
+          + ' mmol/L (0.03 × ' + p0 + ' mmHg) is a ratio of ' + rfmt(before.ratio) + ', so pH = ' + phB + (comp ? '. Add acid to see the lungs respond.' : '. Add acid to see them part.');
         
       } else {
         const gap = r2(open.ph) - r2(sealed.ph);
         const gapTxt = gap < 0.005 ? 'about the same' : f2(gap) + ' units ' + (closed ? 'higher' : 'lower');
         if (comp) {
-          s = 'In this sketch the lungs compensate: bicarbonate fell from ' + num(b0) + ' to ' + num(bA) + ', and pCO₂ falls from ' + p0 + ' to ' + f0(pComp)
-            + ' mmHg, the same direction, so the ratio climbs back from ' + rfmt(open.ratio) + ' to ' + rfmt(compensated.ratio) + ' and pH from ' + f2(open.ph) + ' to ' + phN
-            + ', partway toward ' + phB + '. Restoring 20:1 would need pCO₂ ' + f0(pFull) + ' mmHg; Winter’s fit is a population regression with scatter and describes a steady state reached over about 12 to 24 hours.'
+          // the fit ignores the starting pCO2, so from a high start the pH can end at or above where it began
+          const dPh = r2(now.ph) - r2(before.ph);
+          const reach = dPh < -0.005 ? ', partway toward the starting ' + phB
+            : (dPh < 0.005 ? ', about level with the starting ' : ', above the starting ') + phB + ', because the fit depends only on bicarbonate, not on the pCO₂ you started from';
+          s = (pComp < p0
+            ? 'In this sketch the lungs compensate: bicarbonate fell from ' + num(b0) + ' to ' + num(bA) + ', and pCO₂ falls from ' + p0 + ' to ' + f0(pComp)
+              + ' mmHg, the same direction, so the ratio climbs back from ' + rfmt(open.ratio) + ' to ' + rfmt(compensated.ratio) + ' and pH from ' + f2(open.ph) + ' to ' + phN + reach
+            : 'In this sketch bicarbonate fell from ' + num(b0) + ' to ' + num(bA) + ' and pCO₂ stays at ' + p0 + ' mmHg, so the ratio stays at ' + rfmt(open.ratio) + ' and pH at ' + phN)
+            + '. Restoring 20:1 would need pCO₂ ' + f0(pFull) + ' mmHg; Winter’s fit is a population regression with scatter and describes a steady state reached over about 12 to 24 hours.'
             + (pComp >= p0 ? ' Here the fit (' + f0(winter) + ' mmHg) is not below the starting pCO₂, so the sketch leaves pCO₂ where it was.' : '');
         } else if (!closed) {
           s = 'In this sketch the sample is open: ' + num(applied) + ' mmol/L of acid turns that much bicarbonate into CO₂, the gas phase takes the CO₂ formed and holds pCO₂ at ' + p0

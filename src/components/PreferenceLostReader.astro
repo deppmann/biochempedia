@@ -89,6 +89,7 @@
 
     function render() {
       const C = parseFloat(cIn.value), M = parseFloat(mIn.value);
+      cIn.setAttribute('aria-valuetext', f1(C) + ' percent sucrose'); mIn.setAttribute('aria-valuetext', f1(M) + ' percent sucrose');
       cOut.textContent = f1(C); mOut.textContent = f1(M);
       const cs = CASES[cur];
       const aC = C - 50, aM = M - 50, lost = C - M;
@@ -105,7 +106,7 @@
         plot.appendChild(el('line', { x1: sx(p), y1: 24, x2: sx(p), y2: 160, stroke: p === 50 ? INK : FAINT, 'stroke-width': p === 50 ? 1.4 : 0.6, 'stroke-dasharray': p === 50 ? '' : '2 3' }));
         plot.appendChild(txt(sx(p), 172, String(p), 'middle'));
       }
-      plot.appendChild(txt((X0 + X1) / 2, 184, '% of choices for sucrose', 'middle'));
+      plot.appendChild(txt((X0 + X1) / 2, 184, 'sucrose, % of total intake', 'middle'));
       plot.appendChild(txt(CH + 3, 24 + 8, 'chance', 'start', { fill: INK, 'font-weight': 700 }));
 
       bar(52, `Control, C = ${f1(C)} (${sg(aC)} points)`, C, ACCENT);
@@ -127,7 +128,7 @@
       // readouts
       rAc.textContent = `${f1(C)} − 50 = ${f1(aC)} points`;
       rAm.textContent = `${f1(M)} − 50 = ${f1(aM)} points`;
-      rLost.textContent = isGlu ? 'not computed' : `${f1(C)} − ${f1(M)} = ${f1(lost)} points`;
+      rLost.textContent = `${f1(C)} − ${f1(M)} = ${f1(lost)} points`;
       rFrac.textContent = isGlu ? 'not computed' : defined ? `${f1(lost)} / ${f1(aC)} = ${f2(frac)} (about ${pct(frac)} percent)` : 'undefined';
 
       // status
@@ -144,7 +145,7 @@
         parts.push(`In this sketch C = ${f1(C)} and M = ${f1(M)} percent sucrose are values set here, not the lesson’s ${f1(cs.c)} and ${f1(cs.m)} for “${cs.name}” (N = ${cs.n}).`);
       }
       if (isGlu) {
-        parts.push('Its matching vehicle control was 82.4 percent in a separate cohort, so the cohorts differ; the lesson does not compare it with 90.8 and gives no fraction lost for this group, so none is computed here.');
+        parts.push('Its matching control is the 82.4 percent the same four mice showed under vehicle, not the 90.8 percent light control, which came from a separate cohort. The lesson gives the drop in points but no fraction lost for this group, so no fraction is computed here.');
         if (!same(C, 82.4)) parts.push('In this sketch C no longer equals this group’s vehicle (82.4).');
       } else if (!defined) {
         parts.push('C is 50 or below, so the control shows no above-chance advantage to lose: the fraction lost is undefined.');

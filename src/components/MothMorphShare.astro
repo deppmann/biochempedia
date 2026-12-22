@@ -71,6 +71,8 @@
       const share = e2 / (e1 + e2); // = (1-s)^t / (1 + (1-s)^t)
       out('s').textContent = s.toFixed(3);
       out('t').textContent = String(t);
+      sIn.setAttribute('aria-valuetext', `${s.toFixed(3)} per day`);
+      tIn.setAttribute('aria-valuetext', `day ${t}`);
       v('p1').textContent = P1.toFixed(4);
       v('p2').textContent = p2.toFixed(4);
       v('e1').textContent = e1.toFixed(1);
@@ -91,7 +93,7 @@
       plot.appendChild(el('line', { x1: X0, y1: Y1, x2: X1, y2: Y1, stroke: INK, 'stroke-width': 1 }));
       for (const n of [0, 500, 1000]) {
         plot.appendChild(el('line', { x1: X0, y1: py(n), x2: X1, y2: py(n), stroke: FAINT, 'stroke-width': 0.7, 'stroke-dasharray': '2 3' }));
-        const tx = el('text', { x: X0 - 4, y: py(n) + 3, 'text-anchor': 'end', 'font-size': 9, fill: INK }); tx.textContent = n.toLocaleString('en-US'); plot.appendChild(tx);
+        const tx = el('text', { x: X0 - 4, y: py(n) + 3, 'text-anchor': 'end', 'font-size': 10, fill: INK }); tx.textContent = n.toLocaleString('en-US'); plot.appendChild(tx);
       }
       const yl = el('text', { x: X0, y: 12, 'font-size': 10, fill: INK }); yl.textContent = 'moths surviving to the chosen day'; plot.appendChild(yl);
       const bars: [number, number, string, string, number, number | undefined][] = [
@@ -107,15 +109,15 @@
           plot.appendChild(el('circle', { cx: x + BW / 2, cy: py(o), r: 4, fill: ORANGE }));
         }
         const nm = el('text', { x: x + BW / 2, y: Y1 + 14, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 700, fill: INK }); nm.textContent = name; plot.appendChild(nm);
-        const ev = el('text', { x: x + BW / 2, y: Y1 + 27, 'text-anchor': 'middle', 'font-size': 9, fill: INK }); ev.textContent = 'expected ' + e.toFixed(1); plot.appendChild(ev);
+        const ev = el('text', { x: x + BW / 2, y: Y1 + 27, 'text-anchor': 'middle', 'font-size': 10, fill: INK }); ev.textContent = 'expected ' + e.toFixed(1); plot.appendChild(ev);
       }
       // legend, right of the title row, clear of bars
       plot.appendChild(el('rect', { x: 150, y: 22, width: 10, height: 8, fill: C1, 'fill-opacity': 0.85 }));
-      const l1 = el('text', { x: 164, y: 30, 'font-size': 9, fill: INK }); l1.textContent = 'expected'; plot.appendChild(l1);
+      const l1 = el('text', { x: 164, y: 30, 'font-size': 10, fill: INK }); l1.textContent = 'expected'; plot.appendChild(l1);
       plot.appendChild(el('line', { x1: 214, y1: 26, x2: 228, y2: 26, stroke: ORANGE, 'stroke-width': 2.4 }));
-      const l2 = el('text', { x: 232, y: 30, 'font-size': 9, fill: INK }); l2.textContent = 'random draw'; plot.appendChild(l2);
+      const l2 = el('text', { x: 232, y: 30, 'font-size': 10, fill: INK }); l2.textContent = 'random draw'; plot.appendChild(l2);
       plot.appendChild(el('rect', { x: 290, y: 22, width: 10, height: 8, fill: 'none', stroke: FAINT, 'stroke-dasharray': '3 2' }));
-      const l3 = el('text', { x: 304, y: 30, 'font-size': 9, fill: INK }); l3.textContent = 'day 0'; plot.appendChild(l3);
+      const l3 = el('text', { x: 304, y: 30, 'font-size': 10, fill: INK }); l3.textContent = 'day 0'; plot.appendChild(l3);
 
       const sh = (share * 100).toFixed(1);
       let msg: string;
@@ -125,8 +127,8 @@
         msg = `In this sketch, with s = 0 the two forms survive at the same rate, 0.8000 a day, so after ${t} day${t > 1 ? 's' : ''} both bars stand at ${e1.toFixed(1)} and carbonaria stays at 50.0%. Both forms still die; the share does not change.`;
       } else {
         msg = `In this sketch, carbonaria survives at ${p2.toFixed(4)} a day against 0.8000 for typica, so after ${t} day${t > 1 ? 's' : ''} the expected survivors are ${e1.toFixed(1)} and ${e2.toFixed(1)}, and carbonaria is ${sh}% of the survivors, ${sh === '50.0' ? 'slightly below 50%' : 'down from 50%'}. Both bars shrink; the share falls because carbonaria shrinks faster.`;
-        if (Math.abs(s - 0.091) < 0.0005 && (t === 1 || t === 5)) msg += ' This matches the lesson’s worked problem for s = 0.091.';
-        else if (Math.abs(s - 0.091) < 0.0005) msg += ' Here s = 0.091 is the Cook and colleagues estimate for one site; the lesson works day 1 and day 5 (and day 2 in a practice question).';
+        if (Math.abs(s - 0.091) < 0.0005 && (t === 1 || t === 5)) msg += t === 1 ? ' This matches the lesson’s worked problem for s = 0.091.' : ' This is the lesson’s five-day question for s = 0.091.';
+        else if (Math.abs(s - 0.091) < 0.0005) msg += ' Here s = 0.091 is the Cook and colleagues estimate for one site; the lesson works day 1 and day 5.';
       }
       if (s !== 0.091 && t > 0) {
         msg += ` s = ${s.toFixed(3)} is hypothetical here; the lesson’s estimate is 0.091 (interval 0.028 to 0.157).`;
