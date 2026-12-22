@@ -11,13 +11,13 @@
  * Built at deploy time by src/lib/rehype-words.mjs from the lesson's own text. Without scripts it is a
  * plain <details>. It sits outside the prose column, so search, Listen and highlights do not see it twice.
  */
-export interface Word { terms: { term: string; id: string }[]; html: string }
+import { countWords, type WordRow } from '../lib/words-rows';
+
 interface Props {
-  words: Word[];
+  words: WordRow[];
   /** Address of the full lesson, for the Skim page. Empty on the lesson itself. */
   lessonHref?: string;
 }
-export const countWords = (words: Word[]) => words.reduce((n, w) => n + w.terms.length, 0);
 const { words, lessonHref = '' } = Astro.props;
 // "habitat" and "Biodiversity" stand in the text as their sentences need; in a list they all start alike.
 // pH, cAMP and p53 keep their first letter.

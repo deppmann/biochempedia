@@ -56,7 +56,8 @@ import { skimOf, mainIdeaOf, filmTakeawaysOf, wordsIn } from '../../lib/skim';
 import { rewrittenFor, madePlainerFor } from '../../lib/rewritten';
 import LessonChanged from '../../components/LessonChanged.astro';
 import { sideHopsFor } from '../../lib/side-hops';
-import WordsOnPage, { countWords, type Word } from '../../components/WordsOnPage.astro';
+import WordsOnPage from '../../components/WordsOnPage.astro';
+import { countWords, type WordRow } from '../../lib/words-rows';
 import PredictAgain from '../../components/PredictAgain.astro';
 import { predictsOf } from '../../lib/predicts';
 
@@ -109,7 +110,7 @@ const games = LESSON_GAMES[entry.data.slug] ?? [];
 const unitReview = unitReviewFor(entry.data.slug);
 const GAME_CODES: Record<string, string> = { ledger: 'LR', autopsy: 'MA', wire: 'WC', foundry: 'FF', mixing: 'MB', gauntlet: 'MG' };
 const { Content, headings, remarkPluginFrontmatter } = await render(entry);
-const words: Word[] = remarkPluginFrontmatter.words ?? [];
+const words: WordRow[] = remarkPluginFrontmatter.words ?? [];
 const lesson = entry.data;
 // Flashcards: a static deck per lesson, written ahead of time by scripts/flashcards/ (no model at runtime).
 const DECKS = import.meta.glob<{ default: Deck }>('../../data/flashcards/*.json', { eager: true });

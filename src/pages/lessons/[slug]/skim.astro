@@ -17,7 +17,8 @@ import { skimOf, guidingIdeaOf, filmTakeawaysOf, wordsIn } from '../../../lib/sk
 import { rewrittenFor, madePlainerFor } from '../../../lib/rewritten';
 import LessonLinks from '../../../components/LessonLinks.astro';
 import HopSentence from '../../../components/hop/HopSentence.astro';
-import WordsOnPage, { type Word } from '../../../components/WordsOnPage.astro';
+import WordsOnPage from '../../../components/WordsOnPage.astro';
+import type { WordRow } from '../../../lib/words-rows';
 import PredictAgain from '../../../components/PredictAgain.astro';
 import { predictsOf } from '../../../lib/predicts';
 import { figureLabel } from '../../../lib/figure-kind.mjs';
@@ -32,7 +33,7 @@ const { entry } = Astro.props;
 const lesson = entry.data;
 const course = courseOf(lesson.course);
 const { headings, remarkPluginFrontmatter } = await render(entry);
-const words: Word[] = remarkPluginFrontmatter.words ?? [];
+const words: WordRow[] = remarkPluginFrontmatter.words ?? [];
 const skim = skimOf(entry.body ?? '', headings);
 // The lesson's Predict questions, answers folded (2026-11-23); see src/lib/predicts.ts.
 const predicts = course.tier === 'families' ? [] : await predictsOf(entry.body ?? '', headings);
