@@ -1,0 +1,3967 @@
+// ===== geometry.ts =====
+// Exact pixel geometry measured directly from the painted plates in media/
+// Revised to satisfy all 8 director notes (2026-12-22).
+
+export const PALETTE = {
+  bgDeep: "#0c2329",
+  bgMid: "#14363e",
+  ivory: "#ece2cc",
+  ivorySoft: "#d8cbb0",
+  ivoryDim: "#c8b99d",
+  // ONLY new spines use green!
+  greenGlow: "#8ce89a",
+  greenSoft: "#a6f0b2",
+  ringStroke: "#ece2cc", // warm ivory ring for lost spines
+  goldPulse: "#f6dc96",
+  brass: "#c9a255",
+  brassHi: "#e2c17b",
+  brassDark: "#8f6f32",
+  labelText: "#f2ece0",
+  labelMuted: "#b6c2c4",
+  fogDark: "#0a1f25",
+  fogEdge: "#0d272e",
+} as const;
+
+export const FONT_UI = "'Avenir Next', system-ui, -apple-system, sans-serif";
+
+// --- wood-bench-bg.jpg (1920x1080) ---
+// Measured directly via ffmpeg rawvideo scans:
+// Left inner glass wall: x ~ 401; right inner glass wall: x ~ 1064; floor inner surface: y ~ 812..846;
+// Slot opening: x ~ 1044..1075, y ~ 585..735; outer wooden ledge: x ~ 1076..1272, y ~ 704..724.
+// Mouse cutouts (1152x864): tail left x=118, nose right x=963 (a>140), reach raised paw tip x=941 y=538,
+// planted feet bottom y=676, poised mouth ~(918, 456).
+export const BENCH_GEO = {
+  boxLeftX: 401,
+  boxRightX: 1064,
+  boxTopY: 311,
+  boxFloorY: 814,
+  slotX: 1055,
+  slotTopY: 585,
+  slotBotY: 742,
+  ledgeInnerX: 1076,
+  ledgeOuterX: 1272,
+  ledgeSurfaceY: 747,
+  // Scaled to 0.92 of prior size (820x615 -> 754x566)
+  mouseW: 754,
+  mouseH: 566,
+  mouseSrcW: 1152,
+  mouseSrcH: 864,
+  // Measured directly from mouse-reach.png & mouse-poised.png contours
+  mouseSrcPawTipX: 930,
+  mouseSrcPawTipY: 540,
+  mouseSrcMouthX: 910,
+  mouseSrcMouthY: 462,
+  mouseSrcFootY: 673,
+  // Poised inside glass box: feet at 398 + 673*0.6545 = 838 (center of glass floor 814..890)
+  // Raised paw at 398 + 540*0.6545 = 751 (right at wooden tray inner floor 735..760!)
+  mousePoisedX: 360,
+  mousePoisedY: 398,
+  // Shift forward so reaching paw enters the slot and meets the seed lying on the tray floor
+  mouseReachShiftX: 96,
+  // Seed lies flat IN the wooden tray on its inner floor (y=735..760), near the slot edge
+  seedRestingX: 1094,
+  seedRestingY: 747,
+  seedRestingRotDeg: 68,
+  seedW: 36,
+  seedH: 46,
+} as const;
+
+// --- branch-hero.jpg (1920x1080) ---
+// Branch bright band runs y=492..588 (height 96 px)
+export const HERO_GEO = {
+  srcTopY: 492,
+  srcBotY: 588,
+  srcH: 96,
+  topY: 492,
+  botY: 587,
+  midY: 540,
+  // Brass measure pushed lower to clear 1.9x larger bottom spines cleanly
+  measureX0: 200,
+  measureX1: 1720,
+  measureY: 806,
+} as const;
+
+// --- Dual close-up hero branches (s07b + s07c first half: day 2 to 16) ---
+// Upper = practice (seed), midY 300; Lower = no practice (empty dish), midY 770.
+export const HERO_DUAL_GEO = {
+  x0: 200,
+  x1: 1720,
+  length: 1520,
+  thickness: 52,
+  topMidY: 300,
+  topEdgeY: 274, // 300 - 26
+  topBotY: 326,  // 300 + 26
+  botMidY: 770,
+  botEdgeY: 744, // 770 - 26
+  botBotY: 796,  // 770 + 26
+  topMeasureY: 488,
+  botMeasureY: 958,
+  iconX: 106,
+  iconSize: 84,
+} as const;
+
+// --- Stacked counted branches (cut from branch-hero.jpg, 1560 px long x 34 px thick) ---
+// Practice (seed) on TOP (midY 330); No practice (empty dish) on BOTTOM (midY 730)
+export const PAIR_GEO = {
+  x0: 180,
+  x1: 1740,
+  length: 1560,
+  thickness: 34,
+  topMidY: 330,
+  topEdgeY: 313, // 330 - 17
+  topBotY: 347,  // 330 + 17
+  botMidY: 730,
+  botEdgeY: 713, // 730 - 17
+  botBotY: 747,  // 730 + 17
+  // Brass measures 96 px beneath each branch centerline
+  topMeasureY: 426, // 330 + 96
+  botMeasureY: 826, // 730 + 96
+  // Seed / empty dish at left (x=96 center) at each branch height, 84 px
+  iconX: 96,
+  iconSize: 84,
+  // Labels above left end of each branch; counters above right end
+  labelX: 180,
+  topLabelY: 132,
+  botLabelY: 588,
+  counterX: 1698,
+  topCounterY: 140,
+  botCounterY: 580,
+} as const;
+
+// --- junction-closeup.jpg (1920x1080) ---
+export const JUNCTION_GEO = {
+  centerX: 960,
+  tipBotY: 358,
+  spineCapTopY: 466,
+  spineCapMidY: 545,
+  spineBaseY: 810,
+  trunkCenterY: 890,
+} as const;
+
+// Spine shapes from props-sheet cutouts
+export type SpineKind = "mushroom" | "bud" | "stubby" | "tall";
+
+export const SPINE_ASSETS: Record<SpineKind, { file: string; w: number; h: number }> = {
+  mushroom: { file: "spine-mushroom.png", w: 188, h: 266 },
+  bud: { file: "spine-bud.png", w: 146, h: 276 },
+  stubby: { file: "spine-stubby.png", w: 256, h: 172 },
+  tall: { file: "spine-tall.png", w: 148, h: 284 },
+};
+
+const SPINE_KINDS: SpineKind[] = ["mushroom", "bud", "stubby", "tall"];
+
+// Deterministic seeded PRNG (mulberry32)
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export interface SpineSpec {
+  id: string;
+  x: number;
+  side: "top" | "bottom";
+  kind: SpineKind;
+  /** Rendered height in px. */
+  height: number;
+  /** Optional explicit rendered width in px (otherwise preserves natural aspect ratio). */
+  width?: number;
+  /** Rotation around base in degrees (small natural tilt). */
+  angle: number;
+  /** Slight horizontal mirror for visual variety. */
+  flipX: boolean;
+  /** Whether this spine belongs to the original starting cohort or is newly grown. */
+  cohort: "orig" | "new";
+}
+
+export function spineRenderDims(spec: SpineSpec): { w: number; h: number } {
+  const asset = SPINE_ASSETS[spec.kind];
+  const h = spec.height;
+  const w = spec.width ?? (asset.w / asset.h) * h;
+  return { w, h };
+}
+
+/**
+ * Hero branch (branch-hero.jpg):
+ * Director note #6: spines are 1.9x larger than before; 14 starting spines (7 top + 7 bottom)
+ * plus 7 replacement slots (3 in s07b, 3 in s07c, 1 in s09).
+ */
+function buildHeroSpines(): { orig: SpineSpec[]; replacements: SpineSpec[] } {
+  const rng = mulberry32(41729);
+  const orig: SpineSpec[] = [];
+  const topXs = [210, 455, 705, 960, 1210, 1460, 1700];
+  const botXs = [325, 575, 825, 1085, 1335, 1585, 1735];
+  const topKinds: SpineKind[] = ["bud", "mushroom", "tall", "stubby", "mushroom", "bud", "tall"];
+  const botKinds: SpineKind[] = ["mushroom", "stubby", "bud", "tall", "stubby", "mushroom", "bud"];
+
+  const scale = 1.9;
+  topXs.forEach((x, i) => {
+    const kind = topKinds[i];
+    const baseH = kind === "stubby" ? 48 : kind === "tall" ? 78 : kind === "bud" ? 66 : 64;
+    orig.push({
+      id: `hero-t-${i}`,
+      x: x + (rng() - 0.5) * 18,
+      side: "top",
+      kind,
+      height: Math.round(baseH * scale * (0.94 + rng() * 0.1)),
+      angle: (rng() - 0.5) * 9,
+      flipX: rng() > 0.5,
+      cohort: "orig",
+    });
+  });
+  botXs.forEach((x, i) => {
+    const kind = botKinds[i];
+    const baseH = kind === "stubby" ? 48 : kind === "tall" ? 78 : kind === "bud" ? 66 : 64;
+    orig.push({
+      id: `hero-b-${i}`,
+      x: x + (rng() - 0.5) * 18,
+      side: "bottom",
+      kind,
+      height: Math.round(baseH * scale * (0.94 + rng() * 0.1)),
+      angle: (rng() - 0.5) * 9,
+      flipX: rng() > 0.5,
+      cohort: "orig",
+    });
+  });
+
+  // 7 staggered open gaps where new green spines grow out (1.9x larger!)
+  const newSpots: Array<{ x: number; side: "top" | "bottom"; kind: SpineKind; h: number }> = [
+    { x: 332, side: "top", kind: "mushroom", h: 126 },     // s07b #1
+    { x: 960, side: "bottom", kind: "bud", h: 132 },       // s07b #2
+    { x: 1335, side: "top", kind: "tall", h: 148 },        // s07b #3
+    { x: 455, side: "bottom", kind: "tall", h: 142 },      // s07c #4
+    { x: 830, side: "top", kind: "bud", h: 128 },          // s07c #5
+    { x: 1460, side: "bottom", kind: "mushroom", h: 130 }, // s07c #6
+    { x: 1580, side: "top", kind: "bud", h: 126 },         // s09 #7 (final live swap)
+  ];
+  const replacements: SpineSpec[] = newSpots.map((s, i) => ({
+    id: `hero-new-${i}`,
+    x: s.x,
+    side: s.side,
+    kind: s.kind,
+    height: s.h,
+    angle: (rng() - 0.5) * 8,
+    flipX: rng() > 0.5,
+    cohort: "new",
+  }));
+
+  return { orig, replacements };
+}
+
+export const HERO_SPINES = buildHeroSpines();
+
+// Indices into HERO_SPINES.orig (14 spines: 0..6 top, 7..13 bottom) that retract in s07b, s07c, and s09
+export const HERO_LOST_ORDER = [
+  1,  // top x~455 (s07b #1)
+  10, // bot x~1085 (s07b #2)
+  5,  // top x~1460 (s07b #3)
+  8,  // bot x~575 (s07c #4)
+  3,  // top x~960 (s07c #5)
+  12, // bot x~1585 (s07c #6)
+  4,  // top x~1210 (s09 #7)
+] as const;
+
+/**
+ * Helper to generate an organic non-overlapping slot sequence per branch edge.
+ * Guarantees at least `minStayBetween` stay slots separating any "new" slot from any "lost" slot,
+ * while mixing new and lost sites organically along the entire branch.
+ */
+function buildEdgeSlots(
+  stayCount: number,
+  newCount: number,
+  lostCount: number,
+  rng: () => number
+): Array<"stay" | "new" | "lost"> {
+  const total = stayCount + newCount + lostCount;
+  // Build deterministic block order alternating N and L clusters with S buffers
+  // Strategy: place special tokens separated by at least 1 'stay' slot whenever token kind switches.
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const seq: Array<"stay" | "new" | "lost"> = [];
+    let remS = stayCount;
+    let remN = newCount;
+    let remL = lostCount;
+
+    // Pick slight natural grouping so N and L appear mixed along the whole edge
+    const tokens: Array<"new" | "lost"> = [];
+    let turn: "new" | "lost" = rng() > 0.5 ? "new" : "lost";
+    while (remN > 0 || remL > 0) {
+      if (turn === "new" && remN > 0) {
+        tokens.push("new");
+        remN--;
+        if (remL > 0) turn = "lost";
+      } else if (turn === "lost" && remL > 0) {
+        tokens.push("lost");
+        remL--;
+        if (remN > 0) turn = "new";
+      } else if (remN > 0) {
+        tokens.push("new");
+        remN--;
+      } else {
+        tokens.push("lost");
+        remL--;
+      }
+    }
+
+    // Count required minimum stays between adjacent N and L tokens
+    let needed = 0;
+    for (let i = 0; i < tokens.length - 1; i++) {
+      if (tokens[i] !== tokens[i + 1]) needed++;
+    }
+    if (needed > remS) continue;
+
+    // Distribute remaining stay slots organically into the gaps (including ends)
+    const gaps = new Array<number>(tokens.length + 1).fill(0);
+    for (let i = 0; i < tokens.length - 1; i++) {
+      if (tokens[i] !== tokens[i + 1]) {
+        gaps[i + 1] = 1;
+        remS--;
+      }
+    }
+    // Distribute leftover stays evenly + seeded randomness across all gaps
+    while (remS > 0) {
+      const idx = Math.floor(rng() * gaps.length);
+      gaps[idx]++;
+      remS--;
+    }
+
+    for (let i = 0; i < tokens.length; i++) {
+      for (let s = 0; s < gaps[i]; s++) seq.push("stay");
+      seq.push(tokens[i]);
+    }
+    for (let s = 0; s < gaps[tokens.length]; s++) seq.push("stay");
+
+    if (seq.length === total) {
+      // Verify no N and L are adjacent
+      let ok = true;
+      for (let i = 0; i < seq.length - 1; i++) {
+        if ((seq[i] === "new" && seq[i + 1] === "lost") || (seq[i] === "lost" && seq[i + 1] === "new")) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return seq;
+    }
+  }
+  throw new Error("Could not construct valid non-overlapping edge slot sequence.");
+}
+
+/** Verify no spines overlap on the same edge AND no lost ring sits closer than `minRingGreenPx` to any green spine. */
+function assertBranchClearance(
+  label: string,
+  orig: SpineSpec[],
+  newSpines: SpineSpec[],
+  lostIdx: number[],
+  branchThickness: number,
+  minRingGreenPx = 24
+): void {
+  const lostSet = new Set(lostIdx);
+  // 1. Check same-edge pairwise clearance for ALL spines (orig + new)
+  for (const side of ["top", "bottom"] as const) {
+    const allSide = [...orig, ...newSpines].filter((s) => s.side === side).sort((a, b) => a.x - b.x);
+    for (let i = 0; i < allSide.length - 1; i++) {
+      const a = allSide[i];
+      const b = allSide[i + 1];
+      const wa = spineRenderDims(a).w;
+      const wb = spineRenderDims(b).w;
+      const gap = b.x - a.x - (wa + wb) / 2;
+      if (gap < 1.5) {
+        throw new Error(
+          `[${label}] Spines overlap/touch on ${side}: ${a.id} (x=${a.x.toFixed(1)}, w=${wa.toFixed(1)}) and ${b.id} (x=${b.x.toFixed(1)}, w=${wb.toFixed(1)}), gap=${gap.toFixed(1)}px`
+        );
+      }
+    }
+  }
+
+  // 2. Check EVERY lost ring against EVERY green spine (edge-to-edge distance >= minRingGreenPx!)
+  for (const li of lostIdx) {
+    const r = orig[li];
+    const rd = spineRenderDims(r);
+    const rx = Math.max(7, rd.w * 0.44);
+    for (const g of newSpines) {
+      const gd = spineRenderDims(g);
+      const dx = Math.abs(r.x - g.x);
+      let edgeDist: number;
+      if (r.side === g.side) {
+        edgeDist = dx - rx - gd.w * 0.5;
+      } else {
+        // Separated vertically by the branch trunk thickness
+        const hGap = Math.max(0, dx - rx - gd.w * 0.5);
+        edgeDist = Math.hypot(hGap, branchThickness);
+      }
+      if (edgeDist < minRingGreenPx) {
+        throw new Error(
+          `[${label}] Lost ring ${r.id} (${r.side}, x=${r.x.toFixed(1)}) too close to green spine ${g.id} (${g.side}, x=${g.x.toFixed(1)}): edgeDist=${edgeDist.toFixed(1)}px < ${minRingGreenPx}px`
+        );
+      }
+    }
+  }
+
+  // Also ensure lostSet matches lostIdx uniqueness
+  if (lostSet.size !== lostIdx.length) {
+    throw new Error(`[${label}] Duplicate lost index detected.`);
+  }
+}
+
+/**
+ * Dual close-up hero branches (s07b + s07c first half, Day 2 to 16):
+ * Each has 14 starting ivory spines (7 top + 7 bottom), large (~1.9x).
+ * Upper (practice): 5 go, 5 come (ending at 14).
+ * Lower (no practice): 2 go, 2 come (ending at 14).
+ */
+function buildHeroDualBranch(
+  prefix: string,
+  seed: number,
+  newTop: number,
+  newBot: number,
+  lostTop: number,
+  lostBot: number
+): { orig: SpineSpec[]; newSpines: SpineSpec[]; lostIdx: number[] } {
+  const rng = mulberry32(seed);
+  const pad = 42;
+  const span = HERO_DUAL_GEO.length - pad * 2; // 1436 px
+
+  const dimsFor = (kind: SpineKind, r: number): { h: number } => {
+    const baseH = kind === "stubby" ? 74 : kind === "tall" ? 132 : kind === "bud" ? 120 : 114;
+    return { h: Math.round(baseH * (0.94 + r * 0.1)) };
+  };
+
+  const orig: SpineSpec[] = [];
+  const newSpines: SpineSpec[] = [];
+  const lostIdx: number[] = [];
+
+  for (const side of ["top", "bottom"] as const) {
+    const nNew = side === "top" ? newTop : newBot;
+    const nLost = side === "top" ? lostTop : lostBot;
+    const nStay = 7 - nLost;
+    const slots = buildEdgeSlots(nStay, nNew, nLost, rng);
+    const denom = Math.max(1, slots.length - 1);
+
+    slots.forEach((role, i) => {
+      const frac = i / denom;
+      const x = HERO_DUAL_GEO.x0 + pad + frac * span;
+      const kind = SPINE_KINDS[(i + (side === "bottom" ? 2 : 0) + Math.floor(rng() * 4)) % 4];
+      const { h } = dimsFor(kind, rng());
+      const angle = (rng() - 0.5) * 5;
+      const flipX = rng() > 0.5;
+
+      if (role === "new") {
+        newSpines.push({
+          id: `${prefix}-new-${side[0]}-${i}`,
+          x,
+          side,
+          kind,
+          height: h,
+          angle,
+          flipX,
+          cohort: "new",
+        });
+      } else {
+        const idx = orig.length;
+        orig.push({
+          id: `${prefix}-${side[0]}-${i}`,
+          x,
+          side,
+          kind,
+          height: h,
+          angle,
+          flipX,
+          cohort: "orig",
+        });
+        if (role === "lost") {
+          lostIdx.push(idx);
+        }
+      }
+    });
+  }
+
+  // Spread lost indices interleaved across top & bottom for natural staggered motion
+  const sortedLost = [...lostIdx].sort((a, b) => orig[a].x - orig[b].x);
+  return { orig, newSpines, lostIdx: sortedLost };
+}
+
+export const HERO_DUAL_TOP = buildHeroDualBranch("HDT", 73109, 3, 2, 2, 3); // practice: 5 come, 5 go
+export const HERO_DUAL_BOT = buildHeroDualBranch("HDB", 84211, 1, 1, 1, 1); // no practice: 2 come, 2 go
+
+/**
+ * Stacked pair branches (1560 px long, x = 180..1740):
+ * EXACTLY 100 starting spines on each branch (50 upper edge + 50 lower edge).
+ * Starting 100 LEAVE OPEN GAPS wherever Day-16 green spines will grow:
+ * NO green spine ever touches or covers an ivory spine!
+ * New ones and lost ones are mixed above AND below each branch.
+ * Every lost ring is strictly >= 24 px from every green spine.
+ */
+function buildPairBranch(
+  prefix: string,
+  seed: number,
+  newCount: number,
+  day1Count: number
+): { orig: SpineSpec[]; newDay1: SpineSpec[]; newDay16: SpineSpec[]; lostDay16Idx: number[] } {
+  const rng = mulberry32(seed);
+  const pad = 16;
+  const span = PAIR_GEO.length - pad * 2; // 1528 px
+
+  const dimsFor = (kind: SpineKind, r: number): { w: number; h: number } => {
+    if (kind === "stubby") return { w: 20, h: Math.round(40 + r * 3) };
+    if (kind === "mushroom") return { w: 19, h: Math.round(44 + r * 4) };
+    if (kind === "bud") return { w: 17, h: Math.round(46 + r * 4) };
+    return { w: 18, h: Math.round(50 + r * 4) }; // tall: 50..54 px
+  };
+
+  const halfNew = Math.floor(newCount / 2);
+  const orig: SpineSpec[] = [];
+  const newDay16: SpineSpec[] = [];
+  const lostDay16Idx: number[] = [];
+
+  for (const side of ["top", "bottom"] as const) {
+    const nNew = halfNew;
+    const nLost = halfNew;
+    const nStay = 50 - nLost; // 38 for TOP, 45 for BOT
+    const slots = buildEdgeSlots(nStay, nNew, nLost, rng);
+    const denom = Math.max(1, slots.length - 1);
+
+    slots.forEach((role, i) => {
+      const frac = i / denom;
+      const x = PAIR_GEO.x0 + pad + frac * span;
+      const kind = SPINE_KINDS[(i + (side === "bottom" ? 2 : 0) + Math.floor(rng() * 4)) % 4];
+      const d = dimsFor(kind, rng());
+      // Keep pair-branch tilt subtle so adjacent spines never touch at tips
+      const angle = (rng() - 0.5) * 3.2;
+      const flipX = rng() > 0.5;
+
+      if (role === "new") {
+        newDay16.push({
+          id: `${prefix}-new-${side[0]}-${i}`,
+          x,
+          side,
+          kind,
+          width: d.w,
+          height: d.h + 1,
+          angle,
+          flipX,
+          cohort: "new",
+        });
+      } else {
+        const idx = orig.length;
+        orig.push({
+          id: `${prefix}-${side[0]}-${i}`,
+          x,
+          side,
+          kind,
+          width: d.w,
+          height: d.h,
+          angle,
+          flipX,
+          cohort: "orig",
+        });
+        if (role === "lost") {
+          lostDay16Idx.push(idx);
+        }
+      }
+    });
+  }
+
+  // Sort newDay16 left-to-right (naturally mixes top and bottom!)
+  newDay16.sort((a, b) => a.x - b.x);
+  // Sort lostDay16Idx left-to-right
+  lostDay16Idx.sort((a, b) => orig[a].x - orig[b].x);
+
+  // Day-1 subset: mixed top & bottom evenly across the full branch length
+  const newDay1: SpineSpec[] = [];
+  for (let i = 0; i < day1Count; i++) {
+    const idx = Math.floor(((i + 0.5) / day1Count) * newDay16.length);
+    const src = newDay16[Math.min(idx, newDay16.length - 1)];
+    newDay1.push({ ...src, id: `${prefix}-d1-${i}` });
+  }
+
+  return { orig, newDay1, newDay16, lostDay16Idx };
+}
+
+export const PAIR_TOP = buildPairBranch("L", 10203, 24, 11); // practice (seed)
+export const PAIR_BOT = buildPairBranch("R", 50911, 10, 5);  // no practice (empty dish)
+
+// Keep aliases for minimal diff if referenced
+export const PAIR_LEFT = PAIR_TOP;
+export const PAIR_RIGHT = PAIR_BOT;
+
+// Sanity assertions at module load: always 100 starting spines per branch, balanced Day-16 counts,
+// zero overlapping spines, and NO lost ring closer than 24 px to a green spine!
+if (PAIR_TOP.orig.length !== 100 || PAIR_BOT.orig.length !== 100) {
+  throw new Error("Pair branches must have exactly 100 starting spines each.");
+}
+if (PAIR_TOP.newDay1.length !== 11 || PAIR_BOT.newDay1.length !== 5) {
+  throw new Error("Day 1 new spine counts must be 11 (practice) and 5 (no practice).");
+}
+if (PAIR_TOP.newDay16.length !== 24 || PAIR_TOP.lostDay16Idx.length !== 24) {
+  throw new Error("Day 16 practice branch must balance 24 gained and 24 lost spines.");
+}
+if (PAIR_BOT.newDay16.length !== 10 || PAIR_BOT.lostDay16Idx.length !== 10) {
+  throw new Error("Day 16 no-practice branch must balance 10 gained and 10 lost spines.");
+}
+if (HERO_DUAL_TOP.orig.length !== 14 || HERO_DUAL_TOP.newSpines.length !== 5 || HERO_DUAL_TOP.lostIdx.length !== 5) {
+  throw new Error("Hero dual practice branch must be 14 orig, 5 come, 5 go.");
+}
+if (HERO_DUAL_BOT.orig.length !== 14 || HERO_DUAL_BOT.newSpines.length !== 2 || HERO_DUAL_BOT.lostIdx.length !== 2) {
+  throw new Error("Hero dual no-practice branch must be 14 orig, 2 come, 2 go.");
+}
+
+assertBranchClearance("PAIR_TOP", PAIR_TOP.orig, PAIR_TOP.newDay16, PAIR_TOP.lostDay16Idx, PAIR_GEO.thickness, 24);
+assertBranchClearance("PAIR_BOT", PAIR_BOT.orig, PAIR_BOT.newDay16, PAIR_BOT.lostDay16Idx, PAIR_GEO.thickness, 24);
+assertBranchClearance("HERO_DUAL_TOP", HERO_DUAL_TOP.orig, HERO_DUAL_TOP.newSpines, HERO_DUAL_TOP.lostIdx, HERO_DUAL_GEO.thickness, 24);
+assertBranchClearance("HERO_DUAL_BOT", HERO_DUAL_BOT.orig, HERO_DUAL_BOT.newSpines, HERO_DUAL_BOT.lostIdx, HERO_DUAL_GEO.thickness, 24);
+
+// Smooth cubic easing
+export const easeInOut = (t: number): number => {
+  const c = Math.max(0, Math.min(1, t));
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+};
+
+export const easeOut = (t: number): number => {
+  const c = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - c, 3);
+};
+
+// 24-frame organic growth curve with a soft swell (peaks ~1.10 then settles smoothly to 1.0)
+export const growWithSwell = (t: number): number => {
+  const c = Math.max(0, Math.min(1, t));
+  if (c <= 0) return 0;
+  if (c >= 1) return 1;
+  return (1 - Math.pow(1 - c, 3)) + 0.14 * Math.sin(c * Math.PI) * c;
+};
+
+export const seg = (frame: number, start: number, end: number): number => {
+  if (end <= start) return frame >= start ? 1 : 0;
+  return Math.max(0, Math.min(1, (frame - start) / (end - start)));
+};
+
+export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== world.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { useScene } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+import {
+  BENCH_GEO,
+  FONT_UI,
+  HERO_DUAL_GEO,
+  HERO_GEO,
+  JUNCTION_GEO,
+  PAIR_GEO,
+  PALETTE,
+  spineRenderDims,
+  type SpineSpec,
+} from "./geometry";
+
+// Green tint applied ONLY to newly grown painted spine cutouts (new spines are the ONLY green thing)
+const GREEN_SPINE_FILTER =
+  "sepia(0.55) hue-rotate(68deg) saturate(1.9) brightness(1.08)";
+
+/** Shared brass measure bar: flat brushed brass hairline with vertical end ticks, NO numbers. */
+export const BrassMeasure: React.FC<{
+  x0: number;
+  x1: number;
+  y: number;
+  opacity?: number;
+  pulse?: number; // 0..1 gentle glow pulse
+  tickH?: number;
+}> = ({ x0, x1, y, opacity = 1, pulse = 0, tickH = 16 }) => {
+  const sw = 4 + pulse * 1.5;
+  const col = pulse > 0.05 ? PALETTE.brassHi : PALETTE.brass;
+  return (
+    <g opacity={opacity}>
+      {pulse > 0.05 ? (
+        <line
+          x1={x0}
+          y1={y}
+          x2={x1}
+          y2={y}
+          stroke={PALETTE.brassHi}
+          strokeWidth={12}
+          strokeLinecap="round"
+          opacity={pulse * 0.28}
+        />
+      ) : null}
+      <line x1={x0} y1={y} x2={x1} y2={y} stroke={PALETTE.brassDark} strokeWidth={sw + 2} opacity={0.4} />
+      <line x1={x0} y1={y} x2={x1} y2={y} stroke={col} strokeWidth={sw} strokeLinecap="round" />
+      <line x1={x0} y1={y - tickH / 2} x2={x0} y2={y + tickH / 2} stroke={col} strokeWidth={sw} strokeLinecap="round" />
+      <line x1={x1} y1={y - tickH / 2} x2={x1} y2={y + tickH / 2} stroke={col} strokeWidth={sw} strokeLinecap="round" />
+    </g>
+  );
+};
+
+/** Thin ivory hollow ring of the spine's OWN size marking its exact former spot. NEVER data-counted. */
+export const LostRing: React.FC<{
+  spec: SpineSpec;
+  baseY: number;
+  opacity: number;
+  /** Optional sequential highlight pulse 0..1 (Day 16 "come and gone"). */
+  highlight?: number;
+}> = ({ spec, baseY, opacity, highlight = 0 }) => {
+  if (opacity <= 0.01) return null;
+  const { w, h } = spineRenderDims(spec);
+  const sinkY = spec.side === "top" ? baseY + 2 : baseY - 2;
+  const cyLocal = spec.side === "top" ? -h * 0.5 : h * 0.5;
+  const swell = 1 + highlight * 0.2;
+  const rx = Math.max(7, w * 0.44) * swell;
+  const ry = Math.max(10, h * 0.43) * swell;
+
+  return (
+    <g
+      opacity={opacity}
+      transform={`translate(${spec.x.toFixed(1)}, ${sinkY.toFixed(1)}) rotate(${spec.angle.toFixed(2)})`}
+    >
+      {highlight > 0.05 ? (
+        <ellipse
+          cx={0}
+          cy={cyLocal}
+          rx={rx * 1.4}
+          ry={ry * 1.25}
+          fill="url(#ivoryRingHighlightGrad)"
+          opacity={highlight * 0.85}
+        />
+      ) : null}
+      <ellipse
+        cx={0}
+        cy={cyLocal}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke={highlight > 0.25 ? "#fff9eb" : PALETTE.ivory}
+        strokeWidth={2.2 + highlight * 1.5}
+        opacity={0.95}
+      />
+    </g>
+  );
+};
+
+/** Single painted spine cutout anchored flush at its flat base to the dendrite trunk edge. */
+export const SpineNode: React.FC<{
+  spec: SpineSpec;
+  baseY: number;
+  /** Growth factor 0..1+ (0 = retracted inside trunk, 1 = full grown, >1 = gentle swell). */
+  grow: number;
+  /** Whether to render with green light (ONLY new spines). */
+  isNew?: boolean;
+  /** Opacity multiplier (always 1.0 for old spines so they stay full ivory!). */
+  opacity?: number;
+  /** Subtle extra glow warmth (0..1) for closing shot. */
+  warmGlow?: number;
+  /** Optional sequential highlight pulse 0..1 (Day 16 "come and gone"). */
+  highlight?: number;
+  /** Optional data-counted tag when counted on screen. */
+  countedName?: string;
+  /** Optional tiny gentle idle sway in degrees. */
+  swayDeg?: number;
+}> = ({
+  spec,
+  baseY,
+  grow,
+  isNew = spec.cohort === "new",
+  opacity = 1,
+  warmGlow = 0,
+  highlight = 0,
+  countedName,
+  swayDeg = 0,
+}) => {
+  const { mediaSrc } = useScene();
+  if (grow <= 0.01 || opacity <= 0.01) return null;
+  const asset = spec.kind === "mushroom" ? "spine-mushroom.png"
+    : spec.kind === "bud" ? "spine-bud.png"
+    : spec.kind === "stubby" ? "spine-stubby.png"
+    : "spine-tall.png";
+  const src = mediaSrc(asset);
+  if (!src) return null;
+
+  const { w, h } = spineRenderDims(spec);
+  const swellScale = 1 + highlight * 0.22;
+  const sy = (spec.side === "top" ? grow : -grow) * swellScale;
+  const sx = (spec.flipX ? -1 : 1) * (0.68 + 0.32 * Math.min(1.15, grow)) * swellScale;
+  // Slight 2-3 px sink into trunk edge so flat base never floats
+  const sinkY = spec.side === "top" ? baseY + 3 : baseY - 3;
+  const angle = spec.angle + swayDeg;
+  const haloCy = spec.side === "top" ? -h * 0.56 : h * 0.56;
+
+  return (
+    <g
+      data-counted={countedName}
+      opacity={opacity}
+      transform={`translate(${spec.x.toFixed(1)}, ${sinkY.toFixed(1)}) rotate(${angle.toFixed(2)})`}
+    >
+      {isNew && grow > 0.12 ? (
+        <ellipse
+          cx={0}
+          cy={haloCy * Math.min(1.1, grow)}
+          rx={w * (1.05 + highlight * 0.75) * Math.min(1.1, grow)}
+          ry={h * (0.7 + highlight * 0.38) * Math.min(1.1, grow)}
+          fill="url(#newSpineHaloGrad)"
+          opacity={Math.min(1, 0.65 * Math.min(1, grow) + warmGlow * 0.22 + highlight * 0.55)}
+        />
+      ) : null}
+      {!isNew && warmGlow > 0.05 ? (
+        <ellipse
+          cx={0}
+          cy={haloCy * grow}
+          rx={w * 0.85}
+          ry={h * 0.6}
+          fill="url(#warmSpineHaloGrad)"
+          opacity={warmGlow * 0.48}
+        />
+      ) : null}
+      <g transform={`scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`}>
+        <SvgImg
+          href={src}
+          x={-w / 2}
+          y={-h}
+          width={w}
+          height={h}
+          preserveAspectRatio="none"
+          style={
+            isNew
+              ? {
+                  filter:
+                    highlight > 0.15
+                      ? `sepia(0.55) hue-rotate(68deg) saturate(2.15) brightness(${(1.08 + highlight * 0.28).toFixed(2)})`
+                      : GREEN_SPINE_FILTER,
+                }
+              : undefined
+          }
+        />
+      </g>
+    </g>
+  );
+};
+
+/** Clean painted-film label on quiet dark paint (always >= 46 px, never boxed cards). */
+export const PaintedLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  color?: string;
+  fontSize?: number;
+  align?: "left" | "center" | "right";
+  weight?: number;
+  maxWidth?: number;
+  fixedNumberReason?: string;
+  underlineColor?: string;
+  underlineProgress?: number;
+  shadow?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  color = PALETTE.labelText,
+  fontSize = 46,
+  align = "left",
+  weight = 600,
+  maxWidth,
+  fixedNumberReason,
+  underlineColor,
+  underlineProgress = 0,
+  shadow = true,
+}) => {
+  if (opacity <= 0.02) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumberReason}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translateX(${tx})`,
+        opacity,
+        maxWidth,
+        textAlign: align,
+        fontFamily: FONT_UI,
+        fontSize,
+        fontWeight: weight,
+        lineHeight: 1.15,
+        color,
+        letterSpacing: 0.2,
+        textShadow: shadow ? "0 2px 10px rgba(6, 18, 22, 0.85)" : undefined,
+        whiteSpace: maxWidth ? "normal" : "nowrap",
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+      {underlineColor && underlineProgress > 0.01 ? (
+        <div
+          style={{
+            marginTop: 6,
+            height: 4,
+            width: `${Math.round(underlineProgress * 100)}%`,
+            backgroundColor: underlineColor,
+            borderRadius: 2,
+            marginLeft: align === "center" ? "auto" : align === "right" ? "auto" : 0,
+            marginRight: align === "center" ? "auto" : 0,
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** Thin SVG leader line with a small dot at the target object (starts clear of label text). */
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity?: number;
+  color?: string;
+}> = ({ x1, y1, x2, y2, opacity = 1, color = PALETTE.ivorySoft }) => {
+  if (opacity <= 0.02) return null;
+  return (
+    <g opacity={opacity}>
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={2.5} strokeLinecap="round" opacity={0.85} />
+      <circle cx={x2} cy={y2} r={5.5} fill={color} />
+    </g>
+  );
+};
+
+/** Live counter numeral positioned cleanly on quiet paint at the right end above its branch. */
+export const BranchCounter: React.FC<{
+  name: string;
+  value: number;
+  total?: number;
+  x: number;
+  y: number;
+  opacity?: number;
+  color?: string;
+  fontSize?: number;
+  align?: "left" | "center" | "right";
+}> = ({
+  name,
+  value,
+  total,
+  x,
+  y,
+  opacity = 1,
+  color = PALETTE.ivory,
+  fontSize = 60,
+  align = "right",
+}) => {
+  if (opacity <= 0.02) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      data-safe-check="true"
+      data-counter={name}
+      data-total={total !== undefined ? String(total) : undefined}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translateX(${tx})`,
+        opacity,
+        fontFamily: FONT_UI,
+        fontSize,
+        fontWeight: 700,
+        lineHeight: 1,
+        color,
+        fontVariantNumeric: "tabular-nums",
+        textShadow: "0 2px 12px rgba(6, 18, 22, 0.9)",
+        pointerEvents: "none",
+      }}
+    >
+      {value}
+    </div>
+  );
+};
+
+/** Wood bench world (s01, s09): crisp 1-frame pose swap between mouse-poised and mouse-reach. */
+export const BenchWorld: React.FC<{
+  pose: "poised" | "reach";
+  /** Horizontal offset of mouse in px from poised resting position (0 = poised inside box). */
+  mouseShiftX?: number;
+  /** Tiny vertical breathing offset (px, <= 2 px). */
+  breatheY?: number;
+  /** Seed absolute position (center x, y). */
+  seedX: number;
+  seedY: number;
+  seedRotDeg?: number;
+  seedOpacity?: number;
+  /** Camera transform around center or custom origin. */
+  camScale?: number;
+  camOriginX?: number;
+  camOriginY?: number;
+  opacity?: number;
+}> = ({
+  pose,
+  mouseShiftX = 0,
+  breatheY = 0,
+  seedX,
+  seedY,
+  seedRotDeg = 18,
+  seedOpacity = 1,
+  camScale = 1,
+  camOriginX = 960,
+  camOriginY = 540,
+  opacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  const bg = mediaSrc("wood-bench-bg.jpg");
+  const poisedSrc = mediaSrc("mouse-poised.png");
+  const reachSrc = mediaSrc("mouse-reach.png");
+  const seedSrc = mediaSrc("golden-seed.png");
+  if (!bg || !poisedSrc || !reachSrc || !seedSrc) return null;
+
+  const mx = BENCH_GEO.mousePoisedX + mouseShiftX;
+  const my = BENCH_GEO.mousePoisedY + breatheY;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: `${camOriginX}px ${camOriginY}px`,
+          transform: `scale(${camScale.toFixed(4)})`,
+        }}
+      >
+        <Img
+          src={bg}
+          data-background="true"
+          style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }}
+        />
+
+        {/* Exactly ONE mouse pose mounted at a time (never cross-faded or overlapped!) */}
+        <Img
+          src={pose === "reach" ? reachSrc : poisedSrc}
+          style={{
+            position: "absolute",
+            left: mx,
+            top: my,
+            width: BENCH_GEO.mouseW,
+            height: BENCH_GEO.mouseH,
+          }}
+        />
+
+        {/* Golden seed drawn IN FRONT of paw/mouth so it reads cleanly gripped, never loose on floor */}
+        {seedOpacity > 0.01 ? (
+          <Img
+            src={seedSrc}
+            style={{
+              position: "absolute",
+              left: seedX - BENCH_GEO.seedW / 2,
+              top: seedY - BENCH_GEO.seedH / 2,
+              width: BENCH_GEO.seedW,
+              height: BENCH_GEO.seedH,
+              opacity: seedOpacity,
+              transform: `rotate(${seedRotDeg.toFixed(1)}deg)`,
+            }}
+          />
+        ) : null}
+
+        {/* Subtle translucent acrylic-wall right-edge strips above & below the slot opening
+            so the reaching paw visually passes THROUGH the narrow vertical slot */}
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <rect x={1064} y={322} width={11} height={BENCH_GEO.slotTopY - 322} fill="rgba(235, 240, 244, 0.22)" />
+          <line x1={1064} y1={322} x2={1064} y2={BENCH_GEO.slotTopY} stroke="rgba(255,255,255,0.45)" strokeWidth={1.6} />
+          <line x1={1075} y1={322} x2={1075} y2={BENCH_GEO.slotTopY} stroke="rgba(160,155,148,0.4)" strokeWidth={1.2} />
+          <rect x={1064} y={BENCH_GEO.slotBotY} width={11} height={890 - BENCH_GEO.slotBotY} fill="rgba(235, 240, 244, 0.22)" />
+          <line x1={1064} y1={BENCH_GEO.slotBotY} x2={1064} y2={890} stroke="rgba(255,255,255,0.45)" strokeWidth={1.6} />
+          <line x1={1044} y1={BENCH_GEO.slotTopY} x2={1075} y2={BENCH_GEO.slotTopY} stroke="rgba(255,255,255,0.55)" strokeWidth={2} />
+        </svg>
+      </div>
+    </div>
+  );
+};
+
+/** Single-branch close-up world (s02, s07b, s07c first half, s08, s09 close). */
+export const SingleBranchWorld: React.FC<{
+  origSpines: SpineSpec[];
+  newSpines: SpineSpec[];
+  origGrow: (spec: SpineSpec, idx: number) => number;
+  origRingOpacity?: (spec: SpineSpec, idx: number) => number;
+  newGrow: (spec: SpineSpec, idx: number) => number;
+  /** Day/night lighting tint over the WHOLE frame: -1 = deep cool night, 0 = neutral, +1 = warm daylight. */
+  lightPhase?: number;
+  /** Soft oval warm sheen progress across branch (0..1, -1 = off). */
+  sheenProgress?: number;
+  /** Optional progressive warm-ivory backdrop glow (0..1, 0 = off). NO green! */
+  backdropWarmth?: number;
+  /** Optional traveling pale-gold signal ovals along the living trunk (array of 0..1 progress values). */
+  trunkSignals?: number[];
+  /** Gentle overall warm glow for closing shot (0..1). */
+  warmGlow?: number;
+  /** Soft full-frame dark vignette opacity (0..1, e.g. s08 selected-branch limit). */
+  vignetteOpacity?: number;
+  camScale?: number;
+  camOriginX?: number;
+  camOriginY?: number;
+  opacity?: number;
+  swayTime?: number;
+}> = ({
+  origSpines,
+  newSpines,
+  origGrow,
+  origRingOpacity = () => 0,
+  newGrow,
+  lightPhase = 0,
+  sheenProgress = -1,
+  backdropWarmth = 0,
+  trunkSignals = [],
+  warmGlow = 0,
+  vignetteOpacity = 0,
+  camScale = 1,
+  camOriginX = 960,
+  camOriginY = 540,
+  opacity = 1,
+  swayTime = 0,
+}) => {
+  const { mediaSrc } = useScene();
+  const bg = mediaSrc("branch-hero.jpg");
+  if (!bg) return null;
+
+  const dayOp = Math.max(0, lightPhase) * 0.34;
+  const nightOp = Math.max(0, -lightPhase) * 0.46;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, overflow: "hidden" }}>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: `${camOriginX}px ${camOriginY}px`,
+          transform: `scale(${camScale.toFixed(4)})`,
+        }}
+      >
+        <Img
+          src={bg}
+          data-background="true"
+          style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }}
+        />
+
+        {/* Soft full-frame warm-ivory backdrop glow (no hard edge, no green!) */}
+        {backdropWarmth > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "radial-gradient(ellipse 68% 26% at 50% 50%, rgba(236, 222, 188, 0.22), rgba(188, 170, 132, 0.09) 48%, transparent 82%)",
+              opacity: backdropWarmth,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Full-frame slow day / night light washes (no hard edges!) */}
+        {dayOp > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "radial-gradient(ellipse 100% 95% at 50% 25%, rgba(252, 226, 168, 0.85), rgba(218, 186, 128, 0.38) 58%, rgba(210, 176, 118, 0.14) 100%)",
+              opacity: dayOp,
+              mixBlendMode: "screen",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+        {nightOp > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: "rgba(3, 12, 24, 1)",
+              opacity: nightOp,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Closing warm glow behind branch (soft full-frame oval, NO green!) */}
+        {warmGlow > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "radial-gradient(ellipse 72% 24% at 50% 50%, rgba(236, 226, 204, 0.28), rgba(226, 202, 152, 0.1) 48%, transparent 82%)",
+              opacity: warmGlow,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          {/* Thin warm-ivory rings of the spine's OWN size marking vanished spots */}
+          {origSpines.map((sp, i) => (
+            <LostRing
+              key={`ring-${sp.id}`}
+              spec={sp}
+              baseY={sp.side === "top" ? HERO_GEO.topY : HERO_GEO.botY}
+              opacity={origRingOpacity(sp, i)}
+            />
+          ))}
+
+          {/* Original warm-ivory spines (always full ivory opacity 1.0!) */}
+          {origSpines.map((sp, i) => (
+            <SpineNode
+              key={sp.id}
+              spec={sp}
+              baseY={sp.side === "top" ? HERO_GEO.topY : HERO_GEO.botY}
+              grow={origGrow(sp, i)}
+              isNew={false}
+              opacity={1}
+              warmGlow={warmGlow}
+              swayDeg={Math.sin(swayTime * 1.1 + i * 0.9) * 0.8}
+            />
+          ))}
+
+          {/* New green spines */}
+          {newSpines.map((sp, i) => (
+            <SpineNode
+              key={sp.id}
+              spec={sp}
+              baseY={sp.side === "top" ? HERO_GEO.topY : HERO_GEO.botY}
+              grow={newGrow(sp, i)}
+              isNew={true}
+              warmGlow={warmGlow}
+              swayDeg={Math.sin(swayTime * 1.2 + i * 1.3 + 1.1) * 0.9}
+            />
+          ))}
+
+          {/* Soft oval warm-ivory sheen sweeping along trunk (never a box!) */}
+          {sheenProgress >= 0 && sheenProgress <= 1 ? (
+            <ellipse
+              cx={sheenProgress * 2220 - 150}
+              cy={HERO_GEO.midY}
+              rx={240}
+              ry={68}
+              fill="url(#heroSheenOvalGrad)"
+              opacity={Math.sin(sheenProgress * Math.PI) * 0.65}
+            />
+          ) : null}
+
+          {/* Traveling pale-gold signal ovals along living branch (no box, no green!) */}
+          {trunkSignals.map((p, idx) => {
+            if (p < 0 || p > 1) return null;
+            const cx = -180 + p * 2280;
+            const fade = p < 0.08 ? p / 0.08 : p > 0.92 ? (1 - p) / 0.08 : 1;
+            return (
+              <g key={`sig-${idx}`} opacity={fade}>
+                <ellipse
+                  cx={cx}
+                  cy={HERO_GEO.midY}
+                  rx={250}
+                  ry={96}
+                  fill="url(#trunkSignalHaloGrad)"
+                  opacity={0.78}
+                />
+                <circle cx={cx + 28} cy={HERO_GEO.midY} r={18} fill="#fff6d4" opacity={0.92} />
+                <circle cx={cx + 28} cy={HERO_GEO.midY} r={42} fill={PALETTE.goldPulse} opacity={0.34} />
+              </g>
+            );
+          })}
+
+          <defs>
+            <radialGradient id="heroSheenOvalGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#fff8e3" stopOpacity={0.75} />
+              <stop offset="55%" stopColor={PALETTE.ivory} stopOpacity={0.28} />
+              <stop offset="100%" stopColor={PALETTE.ivory} stopOpacity={0} />
+            </radialGradient>
+            <radialGradient id="trunkSignalHaloGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#fff5cf" stopOpacity={0.78} />
+              <stop offset="45%" stopColor={PALETTE.goldPulse} stopOpacity={0.34} />
+              <stop offset="100%" stopColor={PALETTE.goldPulse} stopOpacity={0} />
+            </radialGradient>
+            <radialGradient id="newSpineHaloGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor={PALETTE.greenGlow} stopOpacity={0.62} />
+              <stop offset="48%" stopColor={PALETTE.greenGlow} stopOpacity={0.24} />
+              <stop offset="100%" stopColor={PALETTE.greenGlow} stopOpacity={0} />
+            </radialGradient>
+            <radialGradient id="warmSpineHaloGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor={PALETTE.ivory} stopOpacity={0.38} />
+              <stop offset="55%" stopColor={PALETTE.ivory} stopOpacity={0.14} />
+              <stop offset="100%" stopColor={PALETTE.ivory} stopOpacity={0} />
+            </radialGradient>
+            <radialGradient id="ivoryRingHighlightGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#fff8e4" stopOpacity={0.68} />
+              <stop offset="55%" stopColor={PALETTE.ivory} stopOpacity={0.22} />
+              <stop offset="100%" stopColor={PALETTE.ivory} stopOpacity={0} />
+            </radialGradient>
+          </defs>
+
+          {/* Small brass measure fixed beneath the exact same stretch of branch */}
+          <BrassMeasure x0={HERO_GEO.measureX0} x1={HERO_GEO.measureX1} y={HERO_GEO.measureY} />
+        </svg>
+
+        {/* Soft dark vignette for s08 ("selected young-mouse branches") */}
+        {vignetteOpacity > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "radial-gradient(ellipse 46% 36% at 50% 50%, transparent 38%, rgba(5, 14, 18, 0.94) 92%)",
+              opacity: vignetteOpacity,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Stacked counted branches world (s03, s04, s05, s06_hold, s07, s07c second half):
+ * TOP = practice (seed, midY 330); BOTTOM = no practice (empty dish, midY 730).
+ * Both branches are 1560 px long (x 180..1740), 34 px thick, cut directly from branch-hero.jpg!
+ */
+export const PairBranchWorld: React.FC<{
+  topOrig: SpineSpec[];
+  botOrig: SpineSpec[];
+  topNew: SpineSpec[];
+  botNew: SpineSpec[];
+  topOrigGrow: (spec: SpineSpec, idx: number) => number;
+  botOrigGrow: (spec: SpineSpec, idx: number) => number;
+  topNewGrow: (spec: SpineSpec, idx: number) => number;
+  botNewGrow: (spec: SpineSpec, idx: number) => number;
+  topRingOpacity?: (spec: SpineSpec, idx: number) => number;
+  botRingOpacity?: (spec: SpineSpec, idx: number) => number;
+  topOrigHighlight?: (spec: SpineSpec, idx: number) => number;
+  botOrigHighlight?: (spec: SpineSpec, idx: number) => number;
+  topNewHighlight?: (spec: SpineSpec, idx: number) => number;
+  botNewHighlight?: (spec: SpineSpec, idx: number) => number;
+  topOrigCountedName?: string;
+  botOrigCountedName?: string;
+  topNewCountedName?: string;
+  botNewCountedName?: string;
+  topSignOpacity?: number;
+  botSignOpacity?: number;
+  topSignShiftY?: number;
+  botSignShiftY?: number;
+  measurePulse?: number;
+  measureDrawProgress?: number;
+  /** Optional soft full-frame oval focus glow behind top/bottom branch (NO hard edges, NO green!). */
+  topFocusWash?: number;
+  botFocusWash?: number;
+  /** Optional subtle full-frame focus dimming: -1 = highlight top / quiet bottom, +1 = highlight bottom / quiet top. */
+  focusBalance?: number;
+  /** Optional synchronized left-to-right warm-ivory lamplight sweep (0..1) behind both equal-length stretches. */
+  equalLengthSweep?: number;
+  /** Opacity multiplier (0..1) for the equal-length lamplight sweep (fades out instead of rewinding). */
+  equalLengthSweepOpacity?: number;
+  /** Optional soft feathered oval shutter sweep progress 0..1 (-1 off). */
+  shutterProgress?: number;
+  /** Optional "day before" translucent frame over top branch (s03). */
+  dayBeforeOverlayOpacity?: number;
+  dayBeforeOverlayShiftX?: number;
+  /** Optional continuous soft dark veil covering ENTIRE branches including BOTH ends (s05-s06_hold). */
+  fogOpacity?: number;
+  fogDriftX?: number;
+  /** Optional crisp '?' centered over each veiled branch. */
+  questionOpacity?: number;
+  /** Optional thin brass vertical alignment hairlines comparing exact equal lengths (s07c). */
+  equalLengthGuides?: number;
+  /** Optional cool-twilight full-frame tint (s05-s07). */
+  twilightOpacity?: number;
+  camScale?: number;
+  camOriginX?: number;
+  camOriginY?: number;
+  opacity?: number;
+}> = ({
+  topOrig,
+  botOrig,
+  topNew,
+  botNew,
+  topOrigGrow,
+  botOrigGrow,
+  topNewGrow,
+  botNewGrow,
+  topRingOpacity = () => 0,
+  botRingOpacity = () => 0,
+  topOrigHighlight = () => 0,
+  botOrigHighlight = () => 0,
+  topNewHighlight = () => 0,
+  botNewHighlight = () => 0,
+  topOrigCountedName,
+  botOrigCountedName,
+  topNewCountedName,
+  botNewCountedName,
+  topSignOpacity = 0,
+  botSignOpacity = 0,
+  topSignShiftY = 0,
+  botSignShiftY = 0,
+  measurePulse = 0,
+  measureDrawProgress = 1,
+  topFocusWash = 0,
+  botFocusWash = 0,
+  focusBalance = 0,
+  equalLengthSweep = 0,
+  equalLengthSweepOpacity = 1,
+  shutterProgress = -1,
+  dayBeforeOverlayOpacity = 0,
+  dayBeforeOverlayShiftX = 0,
+  fogOpacity = 0,
+  fogDriftX = 0,
+  questionOpacity = 0,
+  equalLengthGuides = 0,
+  twilightOpacity = 0,
+  camScale = 1,
+  camOriginX = 960,
+  camOriginY = 540,
+  opacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  const heroBg = mediaSrc("branch-hero.jpg");
+  const seedSrc = mediaSrc("golden-seed.png");
+  const dishSrc = mediaSrc("empty-dish.png");
+  if (!heroBg || !seedSrc || !dishSrc) return null;
+
+  // Map branch-hero.jpg vertical band y=492..588 (height 96 px) cleanly into 34 px thick branch strips
+  const scaleY = PAIR_GEO.thickness / HERO_GEO.srcH;
+  const imgH = 1080 * scaleY;
+  const topImgY = PAIR_GEO.topEdgeY - HERO_GEO.srcTopY * scaleY;
+  const botImgY = PAIR_GEO.botEdgeY - HERO_GEO.srcTopY * scaleY;
+
+  const midX = (PAIR_GEO.x0 + PAIR_GEO.x1) / 2;
+  const halfLen = (PAIR_GEO.length / 2) * Math.max(0, Math.min(1, measureDrawProgress));
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        overflow: "hidden",
+        // Matching dark painted slate-teal ground (no side-by-side branch plate!)
+        background:
+          "radial-gradient(ellipse 90% 80% at 50% 50%, #15343c 0%, #0d252c 58%, #091a1f 100%)",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: `${camOriginX}px ${camOriginY}px`,
+          transform: `scale(${camScale.toFixed(4)})`,
+        }}
+      >
+        {/* Optional cool-twilight darkening wash (full frame, no hard edges) */}
+        {twilightOpacity > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: "rgba(3, 12, 18, 1)",
+              opacity: twilightOpacity * 0.5,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Soft FULL-FRAME oval light washes (zero hard edges, warm ivory — NOT green!) */}
+        {topFocusWash > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "radial-gradient(ellipse 68% 18% at 50% 30.5%, rgba(236, 224, 196, 0.22), rgba(210, 196, 168, 0.07) 48%, transparent 82%)",
+              opacity: topFocusWash,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+        {botFocusWash > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "radial-gradient(ellipse 68% 18% at 50% 67.5%, rgba(236, 224, 196, 0.22), rgba(210, 196, 168, 0.07) 48%, transparent 82%)",
+              opacity: botFocusWash,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Subtle half-frame studio lighting balance (behind branches, smooth feathered gradient) */}
+        {Math.abs(focusBalance) > 0.005 ? (
+          <>
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                background:
+                  focusBalance < 0
+                    ? "linear-gradient(180deg, rgba(230, 212, 184, 0.16) 0%, rgba(224, 206, 178, 0.20) 31%, rgba(20, 42, 48, 0) 50%, rgba(3, 10, 14, 0.56) 68%, rgba(3, 10, 14, 0.62) 100%)"
+                    : "linear-gradient(180deg, rgba(3, 10, 14, 0.62) 0%, rgba(3, 10, 14, 0.56) 32%, rgba(20, 42, 48, 0) 50%, rgba(224, 206, 178, 0.20) 69%, rgba(230, 212, 184, 0.16) 100%)",
+                opacity: Math.min(1, Math.abs(focusBalance)),
+                pointerEvents: "none",
+              }}
+            />
+          </>
+        ) : null}
+
+        {/* Synchronized left-to-right warm ivory-brass lamplight sweep behind both equal-length stretches */}
+        {equalLengthSweep > 0.005 && equalLengthSweepOpacity > 0.005 ? (
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: equalLengthSweepOpacity }}
+          >
+            <defs>
+              <linearGradient id="eqSweepVertGradTop" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#d8bfa0" stopOpacity={0} />
+                <stop offset="28%" stopColor="#d8bfa0" stopOpacity={0.22} />
+                <stop offset="52%" stopColor="#ead6b8" stopOpacity={0.28} />
+                <stop offset="76%" stopColor="#d8bfa0" stopOpacity={0.18} />
+                <stop offset="100%" stopColor="#d8bfa0" stopOpacity={0} />
+              </linearGradient>
+              <linearGradient id="eqSweepVertGradBot" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#d8bfa0" stopOpacity={0} />
+                <stop offset="28%" stopColor="#d8bfa0" stopOpacity={0.22} />
+                <stop offset="52%" stopColor="#ead6b8" stopOpacity={0.28} />
+                <stop offset="76%" stopColor="#d8bfa0" stopOpacity={0.18} />
+                <stop offset="100%" stopColor="#d8bfa0" stopOpacity={0} />
+              </linearGradient>
+              <linearGradient id="eqSweepLeadGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#f6e6c8" stopOpacity={0} />
+                <stop offset="72%" stopColor="#f6e6c8" stopOpacity={0.24} />
+                <stop offset="100%" stopColor="#f6e6c8" stopOpacity={0} />
+              </linearGradient>
+              <clipPath id="eqSweepClip">
+                <rect
+                  x={PAIR_GEO.x0 - 24}
+                  y={0}
+                  width={Math.max(0, (PAIR_GEO.length + 48) * Math.min(1, equalLengthSweep))}
+                  height={1080}
+                />
+              </clipPath>
+            </defs>
+            <g clipPath="url(#eqSweepClip)">
+              <rect
+                x={PAIR_GEO.x0 - 24}
+                y={PAIR_GEO.topMidY - 118}
+                width={PAIR_GEO.length + 48}
+                height={236}
+                rx={118}
+                fill="url(#eqSweepVertGradTop)"
+              />
+              <rect
+                x={PAIR_GEO.x0 - 24}
+                y={PAIR_GEO.botMidY - 118}
+                width={PAIR_GEO.length + 48}
+                height={236}
+                rx={118}
+                fill="url(#eqSweepVertGradBot)"
+              />
+            </g>
+            {equalLengthSweep > 0.02 && equalLengthSweep < 0.99 ? (
+              <g>
+                <rect
+                  x={PAIR_GEO.x0 + PAIR_GEO.length * equalLengthSweep - 110}
+                  y={PAIR_GEO.topMidY - 110}
+                  width={150}
+                  height={220}
+                  fill="url(#eqSweepLeadGrad)"
+                />
+                <rect
+                  x={PAIR_GEO.x0 + PAIR_GEO.length * equalLengthSweep - 110}
+                  y={PAIR_GEO.botMidY - 110}
+                  width={150}
+                  height={220}
+                  fill="url(#eqSweepLeadGrad)"
+                />
+              </g>
+            ) : null}
+          </svg>
+        ) : null}
+
+        {/* Seed (top = practice) and empty dish (bottom = no practice) at x=96 center, 84 px */}
+        {topSignOpacity > 0.01 ? (
+          <Img
+            src={seedSrc}
+            style={{
+              position: "absolute",
+              left: PAIR_GEO.iconX - 33,
+              top: PAIR_GEO.topMidY - 42 + topSignShiftY,
+              width: 66,
+              height: PAIR_GEO.iconSize,
+              opacity: topSignOpacity,
+            }}
+          />
+        ) : null}
+        {botSignOpacity > 0.01 ? (
+          <Img
+            src={dishSrc}
+            style={{
+              position: "absolute",
+              left: PAIR_GEO.iconX - PAIR_GEO.iconSize / 2,
+              top: PAIR_GEO.botMidY - 25 + botSignShiftY,
+              width: PAIR_GEO.iconSize,
+              height: 49,
+              opacity: botSignOpacity,
+            }}
+          />
+        ) : null}
+
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          <defs>
+            <clipPath id="pairTopBranchClip">
+              <rect
+                x={PAIR_GEO.x0}
+                y={PAIR_GEO.topEdgeY}
+                width={PAIR_GEO.length}
+                height={PAIR_GEO.thickness}
+                rx={12}
+              />
+            </clipPath>
+            <clipPath id="pairBotBranchClip">
+              <rect
+                x={PAIR_GEO.x0}
+                y={PAIR_GEO.botEdgeY}
+                width={PAIR_GEO.length}
+                height={PAIR_GEO.thickness}
+                rx={12}
+              />
+            </clipPath>
+            <radialGradient id="pairShutterOvalGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#fff8e8" stopOpacity={0.78} />
+              <stop offset="50%" stopColor="#f2ecdc" stopOpacity={0.28} />
+              <stop offset="100%" stopColor="#f2ecdc" stopOpacity={0} />
+            </radialGradient>
+            <filter id="softVeilBlur" x="-15%" y="-60%" width="130%" height="220%">
+              <feGaussianBlur stdDeviation="24" />
+            </filter>
+            <radialGradient id="newSpineHaloGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor={PALETTE.greenGlow} stopOpacity={0.65} />
+              <stop offset="48%" stopColor={PALETTE.greenGlow} stopOpacity={0.25} />
+              <stop offset="100%" stopColor={PALETTE.greenGlow} stopOpacity={0} />
+            </radialGradient>
+            <radialGradient id="warmSpineHaloGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor={PALETTE.ivory} stopOpacity={0.38} />
+              <stop offset="55%" stopColor={PALETTE.ivory} stopOpacity={0.14} />
+              <stop offset="100%" stopColor={PALETTE.ivory} stopOpacity={0} />
+            </radialGradient>
+            <radialGradient id="ivoryRingHighlightGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#fff8e4" stopOpacity={0.82} />
+              <stop offset="55%" stopColor={PALETTE.ivory} stopOpacity={0.28} />
+              <stop offset="100%" stopColor={PALETTE.ivory} stopOpacity={0} />
+            </radialGradient>
+          </defs>
+
+          {/* Top & bottom painted branches cut straight from branch-hero.jpg (1560 x 34 px) */}
+          <g clipPath="url(#pairTopBranchClip)">
+            <SvgImg
+              href={heroBg}
+              x={PAIR_GEO.x0}
+              y={topImgY}
+              width={PAIR_GEO.length}
+              height={imgH}
+              preserveAspectRatio="none"
+            />
+          </g>
+          <g clipPath="url(#pairBotBranchClip)">
+            <SvgImg
+              href={heroBg}
+              x={PAIR_GEO.x0}
+              y={botImgY}
+              width={PAIR_GEO.length}
+              height={imgH}
+              preserveAspectRatio="none"
+            />
+          </g>
+
+          {/* Optional vertical brass alignment calipers showing identical equal length (s07c) */}
+          {equalLengthGuides > 0.01 ? (
+            <g opacity={equalLengthGuides * 0.92}>
+              {/* Soft brass glow behind each vertical caliper */}
+              <line
+                x1={PAIR_GEO.x0}
+                y1={PAIR_GEO.topMeasureY}
+                x2={PAIR_GEO.x0}
+                y2={PAIR_GEO.topMeasureY + (PAIR_GEO.botMeasureY - PAIR_GEO.topMeasureY) * equalLengthGuides}
+                stroke={PALETTE.brassHi}
+                strokeWidth={14}
+                opacity={0.22}
+              />
+              <line
+                x1={PAIR_GEO.x1}
+                y1={PAIR_GEO.topMeasureY}
+                x2={PAIR_GEO.x1}
+                y2={PAIR_GEO.topMeasureY + (PAIR_GEO.botMeasureY - PAIR_GEO.topMeasureY) * equalLengthGuides}
+                stroke={PALETTE.brassHi}
+                strokeWidth={14}
+                opacity={0.22}
+              />
+              {/* Crisp brushed-brass vertical lines */}
+              <line
+                x1={PAIR_GEO.x0}
+                y1={PAIR_GEO.topMeasureY}
+                x2={PAIR_GEO.x0}
+                y2={PAIR_GEO.topMeasureY + (PAIR_GEO.botMeasureY - PAIR_GEO.topMeasureY) * equalLengthGuides}
+                stroke={PALETTE.brassHi}
+                strokeWidth={3.8}
+                strokeDasharray="12 8"
+              />
+              <line
+                x1={PAIR_GEO.x1}
+                y1={PAIR_GEO.topMeasureY}
+                x2={PAIR_GEO.x1}
+                y2={PAIR_GEO.topMeasureY + (PAIR_GEO.botMeasureY - PAIR_GEO.topMeasureY) * equalLengthGuides}
+                stroke={PALETTE.brassHi}
+                strokeWidth={3.8}
+                strokeDasharray="12 8"
+              />
+              {/* Traveling brass caliper caps at the leading edge */}
+              <circle
+                cx={PAIR_GEO.x0}
+                cy={PAIR_GEO.topMeasureY + (PAIR_GEO.botMeasureY - PAIR_GEO.topMeasureY) * equalLengthGuides}
+                r={7}
+                fill={PALETTE.brassHi}
+              />
+              <circle
+                cx={PAIR_GEO.x1}
+                cy={PAIR_GEO.topMeasureY + (PAIR_GEO.botMeasureY - PAIR_GEO.topMeasureY) * equalLengthGuides}
+                r={7}
+                fill={PALETTE.brassHi}
+              />
+            </g>
+          ) : null}
+
+          {/* Thin ivory rings of the spine's OWN size for lost spines (NEVER data-counted) */}
+          {topOrig.map((sp, i) => (
+            <LostRing
+              key={`tr-${sp.id}`}
+              spec={sp}
+              baseY={sp.side === "top" ? PAIR_GEO.topEdgeY : PAIR_GEO.topBotY}
+              opacity={topRingOpacity(sp, i)}
+              highlight={topOrigHighlight(sp, i)}
+            />
+          ))}
+          {botOrig.map((sp, i) => (
+            <LostRing
+              key={`br-${sp.id}`}
+              spec={sp}
+              baseY={sp.side === "top" ? PAIR_GEO.botEdgeY : PAIR_GEO.botBotY}
+              opacity={botRingOpacity(sp, i)}
+              highlight={botOrigHighlight(sp, i)}
+            />
+          ))}
+
+          {/* Starting warm-ivory spines (100 top, 100 bottom; ALWAYS full ivory opacity 1.0!) */}
+          {topOrig.map((sp, i) => {
+            const g = topOrigGrow(sp, i);
+            return (
+              <SpineNode
+                key={sp.id}
+                spec={sp}
+                baseY={sp.side === "top" ? PAIR_GEO.topEdgeY : PAIR_GEO.topBotY}
+                grow={g}
+                isNew={false}
+                opacity={1}
+                countedName={g > 0.05 ? topOrigCountedName : undefined}
+              />
+            );
+          })}
+          {botOrig.map((sp, i) => {
+            const g = botOrigGrow(sp, i);
+            return (
+              <SpineNode
+                key={sp.id}
+                spec={sp}
+                baseY={sp.side === "top" ? PAIR_GEO.botEdgeY : PAIR_GEO.botBotY}
+                grow={g}
+                isNew={false}
+                opacity={1}
+                countedName={g > 0.05 ? botOrigCountedName : undefined}
+              />
+            );
+          })}
+
+          {/* New green spines (the ONLY green thing in the film!) */}
+          {topNew.map((sp, i) => {
+            const g = topNewGrow(sp, i);
+            return (
+              <SpineNode
+                key={sp.id}
+                spec={sp}
+                baseY={sp.side === "top" ? PAIR_GEO.topEdgeY : PAIR_GEO.topBotY}
+                grow={g}
+                isNew={true}
+                highlight={topNewHighlight(sp, i)}
+                countedName={g > 0.01 ? topNewCountedName : undefined}
+              />
+            );
+          })}
+          {botNew.map((sp, i) => {
+            const g = botNewGrow(sp, i);
+            return (
+              <SpineNode
+                key={sp.id}
+                spec={sp}
+                baseY={sp.side === "top" ? PAIR_GEO.botEdgeY : PAIR_GEO.botBotY}
+                grow={g}
+                isNew={true}
+                highlight={botNewHighlight(sp, i)}
+                countedName={g > 0.01 ? botNewCountedName : undefined}
+              />
+            );
+          })}
+
+          {/* Identical brass measure bars 96 px beneath BOTH equal-length branches */}
+          {measureDrawProgress > 0.01 ? (
+            <>
+              <BrassMeasure
+                x0={midX - halfLen}
+                x1={midX + halfLen}
+                y={PAIR_GEO.topMeasureY}
+                pulse={measurePulse}
+              />
+              <BrassMeasure
+                x0={midX - halfLen}
+                x1={midX + halfLen}
+                y={PAIR_GEO.botMeasureY}
+                pulse={measurePulse}
+              />
+            </>
+          ) : null}
+
+          {/* "Day before" translucent registration brackets over top branch (s03) */}
+          {dayBeforeOverlayOpacity > 0.01 ? (
+            <g opacity={dayBeforeOverlayOpacity} transform={`translate(${dayBeforeOverlayShiftX.toFixed(1)}, 0)`}>
+              <rect
+                x={PAIR_GEO.x0 - 12}
+                y={PAIR_GEO.topEdgeY - 62}
+                width={PAIR_GEO.length + 24}
+                height={PAIR_GEO.thickness + 124}
+                rx={14}
+                fill="rgba(220, 232, 238, 0.08)"
+                stroke={PALETTE.ivorySoft}
+                strokeWidth={2.5}
+                strokeDasharray="10 8"
+              />
+            </g>
+          ) : null}
+
+          {/* Soft feathered oval shutter sweep across both stacked branches (s03, never a box!) */}
+          {shutterProgress >= 0 && shutterProgress <= 1 ? (
+            <g opacity={Math.sin(shutterProgress * Math.PI) * 0.62}>
+              <ellipse
+                cx={shutterProgress * 2120 - 100}
+                cy={PAIR_GEO.topMidY}
+                rx={180}
+                ry={84}
+                fill="url(#pairShutterOvalGrad)"
+              />
+              <ellipse
+                cx={shutterProgress * 2120 - 100}
+                cy={PAIR_GEO.botMidY}
+                rx={180}
+                ry={84}
+                fill="url(#pairShutterOvalGrad)"
+              />
+            </g>
+          ) : null}
+
+          {/* Soft dark veil covering ENTIRE branches INCLUDING BOTH ENDS under "?" (zero peek-out!) */}
+          {fogOpacity > 0.01 ? (
+            <g opacity={fogOpacity}>
+              <g filter="url(#softVeilBlur)">
+                {/* Top branch full-length opaque veil (extends well past x=180..1740 and y=257..403) */}
+                <rect
+                  x={110}
+                  y={PAIR_GEO.topMidY - 86}
+                  width={1700}
+                  height={172}
+                  rx={86}
+                  fill="#081a20"
+                />
+                {/* Slight gentle drift highlight inside veil */}
+                <ellipse
+                  cx={960 + fogDriftX * 1.4}
+                  cy={PAIR_GEO.topMidY}
+                  rx={760}
+                  ry={70}
+                  fill="#0c252d"
+                  opacity={0.9}
+                />
+                {/* Bottom branch full-length opaque veil (extends well past x=180..1740 and y=657..803) */}
+                <rect
+                  x={110}
+                  y={PAIR_GEO.botMidY - 86}
+                  width={1700}
+                  height={172}
+                  rx={86}
+                  fill="#081a20"
+                />
+                <ellipse
+                  cx={960 - fogDriftX * 1.4}
+                  cy={PAIR_GEO.botMidY}
+                  rx={760}
+                  ry={70}
+                  fill="#0c252d"
+                  opacity={0.9}
+                />
+              </g>
+              {/* Solid soft-edged inner mask guaranteeing zero spine or branch-end pixel peeks through */}
+              <rect
+                x={145}
+                y={PAIR_GEO.topMidY - 76}
+                width={1630}
+                height={152}
+                rx={76}
+                fill="#091d24"
+              />
+              <rect
+                x={145}
+                y={PAIR_GEO.botMidY - 76}
+                width={1630}
+                height={152}
+                rx={76}
+                fill="#091d24"
+              />
+            </g>
+          ) : null}
+        </svg>
+
+        {/* Crisp "?" centered over both veiled branches (HTML text outside SVG so font audit reads exact px) */}
+        {questionOpacity > 0.02 ? (
+          <>
+            <PaintedLabel
+              text="?"
+              x={960}
+              y={PAIR_GEO.topMidY - 46}
+              align="center"
+              fontSize={78}
+              weight={700}
+              color={PALETTE.ivory}
+              opacity={questionOpacity}
+            />
+            <PaintedLabel
+              text="?"
+              x={960}
+              y={PAIR_GEO.botMidY - 46}
+              align="center"
+              fontSize={78}
+              weight={700}
+              color={PALETTE.ivory}
+              opacity={questionOpacity}
+            />
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Dual close-up hero branches world (s07b + s07c first half: Day 2 to 16).
+ * Shows BOTH stretches side by side stacked:
+ * Upper (practice, seed sign) at midY 300; Lower (no practice, empty dish sign) at midY 770.
+ * Each stretch has 14 large spines (~1.9x). Continuous slow day/night cycle over whole frame.
+ */
+export const HeroDualBranchWorld: React.FC<{
+  topOrig: SpineSpec[];
+  topNew: SpineSpec[];
+  botOrig: SpineSpec[];
+  botNew: SpineSpec[];
+  topOrigGrow: (spec: SpineSpec, idx: number) => number;
+  topOrigRingOpacity?: (spec: SpineSpec, idx: number) => number;
+  topNewGrow: (spec: SpineSpec, idx: number) => number;
+  botOrigGrow: (spec: SpineSpec, idx: number) => number;
+  botOrigRingOpacity?: (spec: SpineSpec, idx: number) => number;
+  botNewGrow: (spec: SpineSpec, idx: number) => number;
+  lightPhase?: number;
+  opacity?: number;
+  swayTime?: number;
+}> = ({
+  topOrig,
+  topNew,
+  botOrig,
+  botNew,
+  topOrigGrow,
+  topOrigRingOpacity = () => 0,
+  topNewGrow,
+  botOrigGrow,
+  botOrigRingOpacity = () => 0,
+  botNewGrow,
+  lightPhase = 0,
+  opacity = 1,
+  swayTime = 0,
+}) => {
+  const { mediaSrc } = useScene();
+  const heroBg = mediaSrc("branch-hero.jpg");
+  const seedSrc = mediaSrc("golden-seed.png");
+  const dishSrc = mediaSrc("empty-dish.png");
+  if (!heroBg || !seedSrc || !dishSrc) return null;
+
+  const scaleY = HERO_DUAL_GEO.thickness / HERO_GEO.srcH;
+  const imgH = 1080 * scaleY;
+  const topImgY = HERO_DUAL_GEO.topEdgeY - HERO_GEO.srcTopY * scaleY;
+  const botImgY = HERO_DUAL_GEO.botEdgeY - HERO_GEO.srcTopY * scaleY;
+
+  const dayOp = Math.max(0, lightPhase) * 0.34;
+  const nightOp = Math.max(0, -lightPhase) * 0.44;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        overflow: "hidden",
+        background:
+          "radial-gradient(ellipse 90% 80% at 50% 50%, #15343c 0%, #0d252c 58%, #091a1f 100%)",
+      }}
+    >
+      {/* Full-frame slow day / night light washes */}
+      {dayOp > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "radial-gradient(ellipse 100% 95% at 50% 25%, rgba(252, 226, 168, 0.85), rgba(218, 186, 128, 0.38) 58%, rgba(210, 176, 118, 0.14) 100%)",
+            opacity: dayOp,
+            mixBlendMode: "screen",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+      {nightOp > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: "rgba(3, 12, 24, 1)",
+            opacity: nightOp,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Seed sign (upper = practice) and empty dish sign (lower = no practice) at left */}
+      <Img
+        src={seedSrc}
+        style={{
+          position: "absolute",
+          left: HERO_DUAL_GEO.iconX - 33,
+          top: HERO_DUAL_GEO.topMidY - 42,
+          width: 66,
+          height: HERO_DUAL_GEO.iconSize,
+        }}
+      />
+      <Img
+        src={dishSrc}
+        style={{
+          position: "absolute",
+          left: HERO_DUAL_GEO.iconX - HERO_DUAL_GEO.iconSize / 2,
+          top: HERO_DUAL_GEO.botMidY - 25,
+          width: HERO_DUAL_GEO.iconSize,
+          height: 49,
+        }}
+      />
+
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        <defs>
+          <clipPath id="heroDualTopClip">
+            <rect
+              x={HERO_DUAL_GEO.x0}
+              y={HERO_DUAL_GEO.topEdgeY}
+              width={HERO_DUAL_GEO.length}
+              height={HERO_DUAL_GEO.thickness}
+              rx={16}
+            />
+          </clipPath>
+          <clipPath id="heroDualBotClip">
+            <rect
+              x={HERO_DUAL_GEO.x0}
+              y={HERO_DUAL_GEO.botEdgeY}
+              width={HERO_DUAL_GEO.length}
+              height={HERO_DUAL_GEO.thickness}
+              rx={16}
+            />
+          </clipPath>
+          <radialGradient id="newSpineHaloGrad" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={PALETTE.greenGlow} stopOpacity={0.65} />
+            <stop offset="48%" stopColor={PALETTE.greenGlow} stopOpacity={0.25} />
+            <stop offset="100%" stopColor={PALETTE.greenGlow} stopOpacity={0} />
+          </radialGradient>
+          <radialGradient id="warmSpineHaloGrad" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={PALETTE.ivory} stopOpacity={0.38} />
+            <stop offset="55%" stopColor={PALETTE.ivory} stopOpacity={0.14} />
+            <stop offset="100%" stopColor={PALETTE.ivory} stopOpacity={0} />
+          </radialGradient>
+          <radialGradient id="ivoryRingHighlightGrad" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#fff8e4" stopOpacity={0.82} />
+            <stop offset="55%" stopColor={PALETTE.ivory} stopOpacity={0.28} />
+            <stop offset="100%" stopColor={PALETTE.ivory} stopOpacity={0} />
+          </radialGradient>
+        </defs>
+
+        {/* Upper & lower painted close-up branches cut from branch-hero.jpg */}
+        <g clipPath="url(#heroDualTopClip)">
+          <SvgImg
+            href={heroBg}
+            x={HERO_DUAL_GEO.x0}
+            y={topImgY}
+            width={HERO_DUAL_GEO.length}
+            height={imgH}
+            preserveAspectRatio="none"
+          />
+        </g>
+        <g clipPath="url(#heroDualBotClip)">
+          <SvgImg
+            href={heroBg}
+            x={HERO_DUAL_GEO.x0}
+            y={botImgY}
+            width={HERO_DUAL_GEO.length}
+            height={imgH}
+            preserveAspectRatio="none"
+          />
+        </g>
+
+        {/* Upper branch: lost rings, original ivory spines, new green spines */}
+        {topOrig.map((sp, i) => (
+          <LostRing
+            key={`hdt-ring-${sp.id}`}
+            spec={sp}
+            baseY={sp.side === "top" ? HERO_DUAL_GEO.topEdgeY : HERO_DUAL_GEO.topBotY}
+            opacity={topOrigRingOpacity(sp, i)}
+          />
+        ))}
+        {topOrig.map((sp, i) => (
+          <SpineNode
+            key={sp.id}
+            spec={sp}
+            baseY={sp.side === "top" ? HERO_DUAL_GEO.topEdgeY : HERO_DUAL_GEO.topBotY}
+            grow={topOrigGrow(sp, i)}
+            isNew={false}
+            opacity={1}
+            swayDeg={Math.sin(swayTime * 1.1 + i * 0.9) * 0.7}
+          />
+        ))}
+        {topNew.map((sp, i) => (
+          <SpineNode
+            key={sp.id}
+            spec={sp}
+            baseY={sp.side === "top" ? HERO_DUAL_GEO.topEdgeY : HERO_DUAL_GEO.topBotY}
+            grow={topNewGrow(sp, i)}
+            isNew={true}
+            swayDeg={Math.sin(swayTime * 1.2 + i * 1.3 + 0.7) * 0.8}
+          />
+        ))}
+
+        {/* Lower branch: lost rings, original ivory spines, new green spines */}
+        {botOrig.map((sp, i) => (
+          <LostRing
+            key={`hdb-ring-${sp.id}`}
+            spec={sp}
+            baseY={sp.side === "top" ? HERO_DUAL_GEO.botEdgeY : HERO_DUAL_GEO.botBotY}
+            opacity={botOrigRingOpacity(sp, i)}
+          />
+        ))}
+        {botOrig.map((sp, i) => (
+          <SpineNode
+            key={sp.id}
+            spec={sp}
+            baseY={sp.side === "top" ? HERO_DUAL_GEO.botEdgeY : HERO_DUAL_GEO.botBotY}
+            grow={botOrigGrow(sp, i)}
+            isNew={false}
+            opacity={1}
+            swayDeg={Math.sin(swayTime * 1.1 + i * 0.85 + 2.0) * 0.7}
+          />
+        ))}
+        {botNew.map((sp, i) => (
+          <SpineNode
+            key={sp.id}
+            spec={sp}
+            baseY={sp.side === "top" ? HERO_DUAL_GEO.botEdgeY : HERO_DUAL_GEO.botBotY}
+            grow={botNewGrow(sp, i)}
+            isNew={true}
+            swayDeg={Math.sin(swayTime * 1.2 + i * 1.4 + 2.4) * 0.8}
+          />
+        ))}
+
+        {/* Equal-length brass measures beneath both close-up stretches */}
+        <BrassMeasure x0={HERO_DUAL_GEO.x0} x1={HERO_DUAL_GEO.x1} y={HERO_DUAL_GEO.topMeasureY} />
+        <BrassMeasure x0={HERO_DUAL_GEO.x0} x1={HERO_DUAL_GEO.x1} y={HERO_DUAL_GEO.botMeasureY} />
+      </svg>
+    </div>
+  );
+};
+
+/** Junction close-up world (s02 signal crossing + glow, s08 honest-limit signal + dark branch "?" inside). */
+export const JunctionWorld: React.FC<{
+  signalDots: Array<{ t: number; dx: number; opacity?: number }>;
+  spineGlow?: number;
+  /** s08: soft dark inside the receiving branch with a single "?" inside it (no capsule!). */
+  showUnknownBranch?: boolean;
+  unknownBranchOpacity?: number;
+  panX?: number;
+  opacity?: number;
+}> = ({
+  signalDots,
+  spineGlow = 0,
+  showUnknownBranch = false,
+  unknownBranchOpacity = 0,
+  panX = 0,
+  opacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  const bg = mediaSrc("junction-closeup.jpg");
+  if (!bg) return null;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, overflow: "hidden" }}>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: `translateX(${panX.toFixed(1)}px)`,
+        }}
+      >
+        <Img
+          src={bg}
+          data-background="true"
+          style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }}
+        />
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {spineGlow > 0.01 ? (
+            <>
+              <ellipse
+                cx={JUNCTION_GEO.centerX}
+                cy={JUNCTION_GEO.spineCapMidY}
+                rx={195}
+                ry={110}
+                fill="url(#junctionGlowGrad)"
+                opacity={spineGlow * 0.72}
+              />
+              <ellipse
+                cx={JUNCTION_GEO.centerX}
+                cy={JUNCTION_GEO.spineCapTopY + 12}
+                rx={118}
+                ry={26}
+                fill={PALETTE.goldPulse}
+                opacity={spineGlow * 0.45}
+              />
+            </>
+          ) : null}
+
+          {/* Soft dark shadow lying INSIDE the receiving branch below the spine (s08 limit — no capsule!) */}
+          {false && showUnknownBranch && unknownBranchOpacity > 0.02 ? (
+            <g opacity={unknownBranchOpacity}>
+              <g filter="url(#unknownBranchBlur)">
+                {/* Follows the curved receiving trunk (y=815..966 around x=600..1320) */}
+                <path
+                  d="M 500 886 Q 960 962 1420 886 Q 960 850 500 886 Z"
+                  fill="rgba(5, 16, 22, 0.86)"
+                />
+                <ellipse
+                  cx={960}
+                  cy={904}
+                  rx={360}
+                  ry={56}
+                  fill="rgba(5, 16, 22, 0.84)"
+                />
+              </g>
+            </g>
+          ) : null}
+
+          {signalDots.map((dot, idx) => {
+            if (dot.t < 0 || dot.t > 1) return null;
+            const cy =
+              JUNCTION_GEO.tipBotY + 10 + dot.t * (JUNCTION_GEO.spineCapTopY - JUNCTION_GEO.tipBotY - 14);
+            const cx = JUNCTION_GEO.centerX + dot.dx;
+            const op = (dot.opacity ?? 1) * (dot.t > 0.92 ? (1 - dot.t) / 0.08 : dot.t < 0.08 ? dot.t / 0.08 : 1);
+            return (
+              <g key={idx} opacity={op}>
+                <circle cx={cx} cy={cy} r={14} fill={PALETTE.goldPulse} opacity={0.28} />
+                <circle cx={cx} cy={cy} r={7.5} fill="#fff4c8" />
+              </g>
+            );
+          })}
+
+          <defs>
+            <radialGradient id="junctionGlowGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#fff0be" stopOpacity={0.9} />
+              <stop offset="55%" stopColor={PALETTE.goldPulse} stopOpacity={0.35} />
+              <stop offset="100%" stopColor={PALETTE.goldPulse} stopOpacity={0} />
+            </radialGradient>
+            <filter id="unknownBranchBlur" x="-20%" y="-60%" width="140%" height="220%">
+              <feGaussianBlur stdDeviation="28" />
+            </filter>
+          </defs>
+        </svg>
+
+        {/* Director: one plain "?" on the head of the spine, where the signal arrives; no dark patch */}
+        {showUnknownBranch && unknownBranchOpacity > 0.02 ? (
+          <PaintedLabel
+            text="?"
+            x={960}
+            y={JUNCTION_GEO.spineCapTopY + 52}
+            align="center"
+            fontSize={84}
+            weight={700}
+            color="#2A3B42"
+            opacity={unknownBranchOpacity}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+/** Clean empty warm-ivory outline of a human head facing left (s08 "what happens in people"). */
+export const HumanHeadOutline: React.FC<{
+  x: number;
+  y: number;
+  scale?: number;
+  opacity?: number;
+}> = ({ x, y, scale = 1, opacity = 1 }) => {
+  if (opacity <= 0.02) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: 340 * scale,
+        height: 410 * scale,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={340 * scale} height={410 * scale} viewBox="0 0 340 410">
+        <path
+          d="M 190 365
+             C 190 330, 198 315, 228 296
+             C 278 265, 304 206, 294 134
+             C 284 62, 226 18, 152 24
+             C 96 29, 64 68, 60 116
+             C 58 140, 50 156, 36 178
+             C 28 190, 32 200, 48 205
+             C 56 208, 56 218, 54 226
+             C 51 236, 56 244, 64 248
+             C 62 256, 62 262, 68 270
+             C 76 280, 96 284, 118 286
+             C 122 308, 122 332, 116 365"
+          fill="rgba(12, 35, 41, 0.35)"
+          stroke={PALETTE.ivory}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <PaintedLabel
+        text="?"
+        x={178 * scale}
+        y={128 * scale}
+        align="center"
+        fontSize={Math.round(92 * scale)}
+        weight={700}
+        color={PALETTE.ivory}
+        opacity={1}
+      />
+    </div>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { BrandEnd, BrandTitle, CountdownRing, Img, SceneFrame, useScene, type SceneMap } from "../../engine/src";
+import {
+  BENCH_GEO,
+  easeInOut,
+  easeOut,
+  FONT_UI,
+  growWithSwell,
+  HERO_DUAL_BOT,
+  HERO_DUAL_TOP,
+  HERO_LOST_ORDER,
+  HERO_SPINES,
+  lerp,
+  PAIR_BOT,
+  PAIR_GEO,
+  PAIR_TOP,
+  PALETTE,
+  seg,
+  type SpineSpec,
+} from "./geometry";
+import {
+  BenchWorld,
+  BranchCounter,
+  HeroDualBranchWorld,
+  HumanHeadOutline,
+  JunctionWorld,
+  LeaderLine,
+  PaintedLabel,
+  PairBranchWorld,
+  SingleBranchWorld,
+} from "./world";
+
+// Helper: mouse paw tip in stage pixels given current shiftX
+function pawTipScreen(shiftX: number, breatheY: number): { x: number; y: number } {
+  const scaleX = BENCH_GEO.mouseW / BENCH_GEO.mouseSrcW;
+  const scaleY = BENCH_GEO.mouseH / BENCH_GEO.mouseSrcH;
+  return {
+    x: BENCH_GEO.mousePoisedX + shiftX + BENCH_GEO.mouseSrcPawTipX * scaleX,
+    y: BENCH_GEO.mousePoisedY + breatheY + BENCH_GEO.mouseSrcPawTipY * scaleY,
+  };
+}
+
+// Helper: mouse mouth in stage pixels given current shiftX
+function mouthScreen(shiftX: number, breatheY: number): { x: number; y: number } {
+  const scaleX = BENCH_GEO.mouseW / BENCH_GEO.mouseSrcW;
+  const scaleY = BENCH_GEO.mouseH / BENCH_GEO.mouseSrcH;
+  return {
+    x: BENCH_GEO.mousePoisedX + shiftX + BENCH_GEO.mouseSrcMouthX * scaleX,
+    y: BENCH_GEO.mousePoisedY + breatheY + BENCH_GEO.mouseSrcMouthY * scaleY,
+  };
+}
+
+// Fade helper: fade in over `inDur` frames starting at `start`, optionally out over `outDur` ending at `end`
+function fadeInOut(frame: number, start: number, inDur: number, end?: number, outDur = 10): number {
+  const fIn = seg(frame, start, start + inDur);
+  if (end === undefined) return easeOut(fIn);
+  const fOut = 1 - seg(frame, end - outDur, end);
+  return easeOut(fIn) * easeInOut(fOut);
+}
+
+// Compute a smooth 0..1 highlight pulse when a left-to-right wave passes `spec.x`
+function waveHighlightForX(x: number, progress: number, halfWidth = 0.085): number {
+  if (progress <= 0 || progress >= 1.15) return 0;
+  const frac = (x - PAIR_GEO.x0) / PAIR_GEO.length;
+  const d = Math.abs(frac - progress);
+  if (d >= halfWidth) return 0;
+  return Math.cos((d / halfWidth) * (Math.PI / 2)) ** 2;
+}
+
+// Sort changed events (new green spines + lost ivory rings) strictly left-to-right
+function buildChangeOrder(branch: { orig: SpineSpec[]; newDay16: SpineSpec[]; lostDay16Idx: number[] }): {
+  newOrder: Map<number, number>;
+  lostOrder: Map<number, number>;
+  total: number;
+} {
+  const items: Array<{ kind: "new" | "lost"; idx: number; x: number }> = [];
+  branch.newDay16.forEach((sp, i) => items.push({ kind: "new", idx: i, x: sp.x }));
+  branch.lostDay16Idx.forEach((origIdx) => items.push({ kind: "lost", idx: origIdx, x: branch.orig[origIdx].x }));
+  items.sort((a, b) => a.x - b.x);
+  const newOrder = new Map<number, number>();
+  const lostOrder = new Map<number, number>();
+  items.forEach((it, rank) => {
+    if (it.kind === "new") newOrder.set(it.idx, rank);
+    else lostOrder.set(it.idx, rank);
+  });
+  return { newOrder, lostOrder, total: items.length };
+}
+
+const TOP_CHANGE_ORDER = buildChangeOrder(PAIR_TOP);
+const BOT_CHANGE_ORDER = buildChangeOrder(PAIR_BOT);
+
+// ---------------------------------------------------------------------------
+// s01 — Hook: mouse wholly inside glass box; seed in paw, then at mouth (never on floor!)
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const fReach = at("reaches a front paw");
+  const fGrab = at("grabs a seed");
+  const fPull = at("and pulls it back");
+  const fQ = at("What changes inside the brain");
+
+  // First second already moving: subtle alert lean forward inside box
+  const leanIn = easeInOut(seg(frame, 0, Math.max(12, fReach - 2))) * 16;
+  // Reach all the way to the seed lying on the tray floor, then carry it all the way back in the paw
+  const reachMove = easeInOut(seg(frame, fReach, fGrab));
+  const pullBack = easeInOut(seg(frame, fPull, fPull + 24));
+  const shiftX = leanIn + (BENCH_GEO.mouseReachShiftX - 16) * (reachMove - pullBack);
+
+  // Crisp 1-frame pose swap — mouse-reach.png stays held while moving back with the seed in paw;
+  // swaps to mouse-poised.png ONLY when pulled back under the mouth!
+  const swapBackFrame = fPull + 24;
+  const pose: "poised" | "reach" = frame >= fReach && frame < swapBackFrame ? "reach" : "poised";
+  const breatheY = Math.sin(frame * 0.09) * 1.4;
+
+  // Seed is ALWAYS held by something (never floating in mid-air!):
+  // 1) Lies flat IN the wooden tray on its inner floor until the paw reaches it at fGrab
+  // 2) Locks directly IN the paw tip and moves with the paw the entire way back
+  // 3) On the exact 1-frame swap to mouse-poised.png, sits directly at the teeth touching the mouth
+  const tip = pawTipScreen(shiftX, breatheY);
+  const mouth = mouthScreen(shiftX, breatheY);
+
+  let seedX: number = BENCH_GEO.seedRestingX;
+  let seedY: number = BENCH_GEO.seedRestingY;
+  let seedRot: number = BENCH_GEO.seedRestingRotDeg;
+  if (frame >= fGrab && frame < swapBackFrame) {
+    // Smoothly nestle into palm over the first 3 frames after contact, then locked strictly to paw tip
+    const seatT = easeOut(seg(frame, fGrab, fGrab + 3));
+    seedX = lerp(BENCH_GEO.seedRestingX, tip.x + 2, seatT);
+    seedY = lerp(BENCH_GEO.seedRestingY, tip.y - 2, seatT);
+    seedRot = lerp(BENCH_GEO.seedRestingRotDeg, -28, seatT);
+  } else if (frame >= swapBackFrame) {
+    // Directly at the mouse's teeth/mouth, touching the lip (zero mid-air float!)
+    seedX = mouth.x;
+    seedY = mouth.y;
+    seedRot = -24;
+  }
+
+  // Slow camera push toward mouse's bright eye & head during the opening question
+  const camT = easeInOut(seg(frame, fQ, durationInFrames - 1));
+  const camScale = lerp(1.0, 1.24, camT);
+
+  return (
+    <SceneFrame background="#1b1814">
+      <BenchWorld
+        pose={pose}
+        mouseShiftX={shiftX}
+        breatheY={breatheY}
+        seedX={seedX}
+        seedY={seedY}
+        seedRotDeg={seedRot}
+        camScale={camScale}
+        camOriginX={920}
+        camOriginY={540}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — shared STEMhop Title Card (2.4 s silent)
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Neuroplasticity, neuron branch, 1.9x spines & signal crossing gap
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const fChange = at("change with experience");
+  const fNeuro = at("called neuroplasticity");
+  const fConn = at("connections between nerve cells");
+  const fPass = at("pass signals");
+  const fBranches = at("Some of their branches");
+  const fSpines = at("tiny bumps called spines");
+  const fCross = at("A signal can cross");
+  const fReachSpine = at("reach a spine");
+
+  const settleT = easeInOut(seg(frame, 0, Math.max(24, fChange + 12)));
+  const heroCamScale = lerp(1.2, 1.0, settleT);
+
+  const sheenP = frame >= fNeuro && frame <= fNeuro + 42 ? (frame - fNeuro) / 42 : -1;
+  const backdropWarmth = easeInOut(seg(frame, fNeuro, fCross - 4));
+
+  const trunkSignals = [
+    seg(frame, fConn - 14, fPass - 2),
+    seg(frame, fPass - 12, fSpines - 4),
+    seg(frame, fSpines - 14, fCross + 8),
+  ].filter((p) => p > 0 && p < 1);
+
+  // 14 large (1.9x) spines emerge smoothly in 24 frames with soft swell
+  const origGrow = (_sp: unknown, idx: number): number => {
+    if (idx < 3) {
+      return growWithSwell(seg(frame, fNeuro + idx * 7, fNeuro + idx * 7 + 24));
+    }
+    if (idx < 7) {
+      const k = idx - 3;
+      return growWithSwell(seg(frame, fPass - 10 + k * 6, fPass - 10 + k * 6 + 24));
+    }
+    const k = idx - 7;
+    const base = fBranches + Math.min(k * 5, Math.max(12, fSpines - fBranches));
+    return growWithSwell(seg(frame, base, base + 24));
+  };
+
+  // Labels clear of the 1.9x spines (top spines reach y ~ 340..375)
+  const lblBranchOp = fadeInOut(frame, fConn, 10, fCross - 2, 10);
+  const lblSpineOp = fadeInOut(frame, fSpines, 10, fCross - 2, 10);
+
+  const juncT = easeInOut(seg(frame, fCross - 8, fCross + 14));
+  const dotSpan = Math.max(26, fReachSpine - fCross + 12);
+  const dots = [0, 1, 2].map((i) => ({
+    t: seg(frame, fCross + i * 9, fCross + i * 9 + dotSpan),
+    dx: (i - 1) * 26,
+  }));
+  const arriveGlow =
+    easeOut(seg(frame, fReachSpine - 6, fReachSpine + 12)) *
+    (1 - 0.18 * easeInOut(seg(frame, fReachSpine + 18, durationInFrames - 1)));
+
+  // Target the 5th top spine (index 4, mushroom around x=1210, top around y=370)
+  const spineTarget = HERO_SPINES.orig[4];
+
+  return (
+    <SceneFrame background={PALETTE.bgDeep}>
+      <SingleBranchWorld
+        origSpines={HERO_SPINES.orig}
+        newSpines={[]}
+        origGrow={origGrow}
+        newGrow={() => 0}
+        sheenProgress={sheenP}
+        backdropWarmth={backdropWarmth}
+        trunkSignals={trunkSignals}
+        camScale={heroCamScale}
+        opacity={1 - juncT}
+        swayTime={frame / 30}
+      />
+
+      {lblBranchOp > 0.02 || lblSpineOp > 0.02 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <LeaderLine x1={345} y1={288} x2={345} y2={502} opacity={lblBranchOp} />
+          <LeaderLine
+            x1={1245}
+            y1={288}
+            x2={spineTarget.x}
+            y2={492 - spineTarget.height + 16}
+            opacity={lblSpineOp}
+          />
+        </svg>
+      ) : null}
+
+      <PaintedLabel text="Neuron branch" x={180} y={214} opacity={lblBranchOp} />
+      <PaintedLabel text="Spine" x={1180} y={214} opacity={lblSpineOp} />
+
+      {juncT > 0.01 ? (
+        <JunctionWorld
+          signalDots={dots}
+          spineGlow={arriveGlow}
+          opacity={juncT}
+        />
+      ) : null}
+
+      {/* Same approved "Spine" label + leader in the close-up of the gap */}
+      {juncT > 0.01 ? (
+        <>
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <LeaderLine
+              x1={1302}
+              y1={556}
+              x2={1142}
+              y2={556}
+              opacity={fadeInOut(frame, fCross + 10, 10)}
+            />
+          </svg>
+          <PaintedLabel
+            text="Spine"
+            x={1320}
+            y={526}
+            align="left"
+            opacity={fadeInOut(frame, fCross + 10, 10)}
+          />
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — Two poised mice (seed IN dish vs empty dish) → stacked equal branches (100 + 100)
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fPracticed = at("practiced reaching for seeds");
+  const fOthers = at("Others");
+  const fDidnt = at("didn't practice");
+  const fPhoto = at("photographed");
+  const fMoveArea = at("movement area");
+  const fDayBefore = at("day before training");
+  const fAfter = at("shortly after the first session");
+
+  const poisedSrc = mediaSrc("mouse-poised.png");
+  const seedSrc = mediaSrc("golden-seed.png");
+  const dishSrc = mediaSrc("empty-dish.png");
+
+  // Brass measures draw outward from center at opening
+  const measureDraw = easeInOut(seg(frame, 4, Math.max(38, fPracticed - 6)));
+
+  // During fPracticed..fPhoto show the two POISED mice cleanly side by side
+  // Left mouse: seed sits INSIDE the dish; Right mouse: dish is EMPTY. NO open paw / NO floating seed!
+  const miceIn = easeOut(seg(frame, fPracticed - 12, fPracticed + 10));
+  const miceOut = 1 - easeInOut(seg(frame, fPhoto - 16, fPhoto + 4));
+  const miceOp = miceIn * miceOut;
+  const pairOp = 1 - miceOp;
+
+  const leftSlideX = lerp(-48, 0, easeOut(seg(frame, fPracticed - 12, fPracticed + 18)));
+  const rightSlideX = lerp(48, 0, easeOut(seg(frame, fOthers - 8, fDidnt - 4)));
+  const rightMouseOp = miceOp * easeOut(seg(frame, fOthers - 10, fOthers + 12));
+
+  // Signs glide in when stacked branches appear on "photographed"
+  const signT = easeOut(seg(frame, fPhoto - 6, fPhoto + 18));
+
+  // 100 starting full-ivory spines bloom left-to-right across both stacked branches simultaneously
+  const waveDur = Math.max(40, fMoveArea - fPhoto + 24);
+  const topOrigGrow = (sp: { x: number }): number => {
+    const frac = (sp.x - PAIR_GEO.x0) / PAIR_GEO.length;
+    return easeOut(seg(frame, fPhoto + frac * waveDur * 0.72, fPhoto + frac * waveDur * 0.72 + 14));
+  };
+  const botOrigGrow = (sp: { x: number }): number => {
+    const frac = (sp.x - PAIR_GEO.x0) / PAIR_GEO.length;
+    return easeOut(seg(frame, fPhoto + frac * waveDur * 0.72, fPhoto + frac * waveDur * 0.72 + 14));
+  };
+
+  // Two soft feathered oval shutter sweeps (never a sliding box!)
+  const sh1 = frame >= fDayBefore && frame <= fDayBefore + 32 ? (frame - fDayBefore) / 32 : -1;
+  const sh2 = frame >= fAfter && frame <= fAfter + 32 ? (frame - fAfter) / 32 : -1;
+  const shutterP = sh1 >= 0 ? sh1 : sh2;
+
+  // Subtle translucent day-before frame over top branch
+  const ovIn = easeOut(seg(frame, fDayBefore + 14, fDayBefore + 32));
+  const ovOut = 1 - easeInOut(seg(frame, fAfter + 12, fAfter + 32));
+  const ovOp = ovIn * ovOut;
+  const ovShiftX = lerp(-40, 0, easeInOut(seg(frame, fDayBefore + 14, fDayBefore + 42)));
+
+  // Labels during the two-mice beat (above each mouse)
+  const miceLblTopOp = fadeInOut(frame, fPracticed, 10, fPhoto - 6, 10);
+  const miceLblBotOp = fadeInOut(frame, fDidnt, 10, fPhoto - 6, 10);
+
+  // Labels above left end of each stacked branch once photographed
+  const branchLblTopOp = fadeInOut(frame, fPhoto + 4, 12);
+  const branchLblBotOp = fadeInOut(frame, fPhoto + 4, 12);
+
+  return (
+    <SceneFrame background={PALETTE.bgDeep}>
+      {/* Stacked equal-length branches (practice TOP y=330, no practice BOTTOM y=730) */}
+      <PairBranchWorld
+        topOrig={PAIR_TOP.orig}
+        botOrig={PAIR_BOT.orig}
+        topNew={[]}
+        botNew={[]}
+        topOrigGrow={topOrigGrow}
+        botOrigGrow={botOrigGrow}
+        topNewGrow={() => 0}
+        botNewGrow={() => 0}
+        topSignOpacity={signT}
+        botSignOpacity={signT}
+        topSignShiftY={(1 - signT) * -18}
+        botSignShiftY={(1 - signT) * -18}
+        measureDrawProgress={measureDraw}
+        shutterProgress={shutterP}
+        dayBeforeOverlayOpacity={ovOp}
+        dayBeforeOverlayShiftX={ovShiftX}
+        opacity={pairOp}
+      />
+
+      {/* Two POISED mice beat: left has seed IN dish, right has EMPTY dish (no open paw, no floating seed!) */}
+      {miceOp > 0.01 && poisedSrc && seedSrc && dishSrc ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "radial-gradient(ellipse 90% 80% at 50% 50%, #15343c 0%, #0d252c 58%, #091a1f 100%)",
+            opacity: miceOp,
+            pointerEvents: "none",
+          }}
+        >
+          {/* LEFT mouse: poised, seed nestled inside its dish */}
+          <div style={{ position: "absolute", left: 120 + leftSlideX, top: 340, width: 780, height: 420 }}>
+            <Img
+              src={poisedSrc}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 560,
+                height: 420,
+              }}
+            />
+            {/* Dish on floor right in front of poised mouse */}
+            <Img
+              src={dishSrc}
+              style={{
+                position: "absolute",
+                left: 520,
+                top: 256,
+                width: 144,
+                height: 84,
+              }}
+            />
+            {/* Golden seed resting cleanly INSIDE the bowl of the dish */}
+            <Img
+              src={seedSrc}
+              style={{
+                position: "absolute",
+                left: 572,
+                top: 250,
+                width: 42,
+                height: 54,
+                transform: "rotate(22deg)",
+              }}
+            />
+          </div>
+
+          {/* RIGHT mouse: poised, empty dish */}
+          <div
+            style={{
+              position: "absolute",
+              left: 1020 + rightSlideX,
+              top: 340,
+              width: 780,
+              height: 420,
+              opacity: miceOp > 0 ? rightMouseOp / miceOp : 0,
+            }}
+          >
+            <Img
+              src={poisedSrc}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 560,
+                height: 420,
+              }}
+            />
+            <Img
+              src={dishSrc}
+              style={{
+                position: "absolute",
+                left: 520,
+                top: 256,
+                width: 144,
+                height: 84,
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Labels during two-mice beat */}
+      <PaintedLabel
+        text="Seed-reaching practice"
+        x={490}
+        y={270}
+        align="center"
+        opacity={miceLblTopOp}
+      />
+      <PaintedLabel
+        text="No reaching practice"
+        x={1390}
+        y={270}
+        align="center"
+        opacity={miceLblBotOp}
+      />
+
+      {/* Labels above left end of each stacked branch */}
+      <PaintedLabel
+        text="Seed-reaching practice"
+        x={PAIR_GEO.labelX}
+        y={PAIR_GEO.topLabelY}
+        align="left"
+        opacity={branchLblTopOp}
+      />
+      <PaintedLabel
+        text="No reaching practice"
+        x={PAIR_GEO.labelX}
+        y={PAIR_GEO.botLabelY}
+        align="left"
+        opacity={branchLblBotOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — Day 1 count: TOP = practice (~11 new), BOTTOM = no practice (~5 new)
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const fStart = at("every hundred spines at the start");
+  const fBotStart = at("grew about");
+  const fBotEnd = at("new ones");
+  const fQuick = at("caught on quickly");
+  const fTopStart = at("first day grew");
+  const fDouble = at("more than double");
+  const fVaried = at("individual mice varied");
+
+  // Bottom branch (no practice): 5 new green spines growing one by one
+  const botSpacing = Math.max(6, Math.round((fBotEnd - fBotStart + 26) / 5));
+  const botNewGrow = (_sp: unknown, idx: number): number => {
+    const t0 = fBotStart + idx * botSpacing;
+    return easeOut(seg(frame, t0, t0 + 12));
+  };
+  const botVisibleCount = PAIR_BOT.newDay1.reduce(
+    (acc, sp, i) => acc + (botNewGrow(sp, i) > 0.01 ? 1 : 0),
+    0
+  );
+  const botArriveFrame = fBotStart + 4 * botSpacing + 12;
+
+  // Top branch (practice): 11 new green spines growing one by one (all 11 arrive right at fDouble)
+  const topSpan = Math.max(30, fDouble - fTopStart - 12);
+  const topNewGrow = (_sp: unknown, idx: number): number => {
+    const t0 = fTopStart + Math.round((idx / 11) * topSpan);
+    return easeOut(seg(frame, t0, t0 + 11));
+  };
+  const topVisibleCount = PAIR_TOP.newDay1.reduce(
+    (acc, sp, i) => acc + (topNewGrow(sp, i) > 0.01 ? 1 : 0),
+    0
+  );
+  const topArriveFrame = fTopStart + Math.round((10 / 11) * topSpan) + 11;
+
+  // Subtle brass measure highlight sweep at start
+  const sweepPulse = Math.sin(seg(frame, fStart, fStart + 42) * Math.PI);
+
+  // Soft full-frame lighting balance shifts focus cleanly to bottom (+1), then top (-1), then equal (0)
+  const botPhase =
+    easeInOut(seg(frame, fBotStart - 12, fBotStart + 10)) *
+    (1 - easeInOut(seg(frame, fQuick - 10, fQuick + 14)));
+  const topPhase =
+    easeInOut(seg(frame, fQuick - 10, fQuick + 14)) *
+    (1 - easeInOut(seg(frame, fDouble - 6, fDouble + 18)));
+  const bothGlow = easeOut(seg(frame, fDouble - 6, fDouble + 18));
+
+  const topFocusWash = Math.min(1, topPhase * 0.95 + bothGlow * 0.55);
+  const botFocusWash = Math.min(1, botPhase * 0.95 + bothGlow * 0.45);
+  // Subtle spotlight dimming across unmentioned half: +1 highlights bottom, -1 highlights top
+  const focusBalance = botPhase * 0.92 - topPhase * 0.92;
+
+  const endFade = durationInFrames - 1;
+  const lblPer100Op = fadeInOut(frame, fStart, 10, endFade, 10);
+  const lblBotOp = fadeInOut(frame, fBotStart - 8, 10, endFade, 10);
+  const lblTopOp = fadeInOut(frame, fQuick - 6, 10, endFade, 10);
+  const lblOver10Op = fadeInOut(frame, fQuick + 8, 10, endFade, 10);
+  // "(about 5 new on average)" and "(about 11 new on average)" appear ONLY after each counter has arrived!
+  const avg5Op = fadeInOut(frame, botArriveFrame, 10, endFade, 10);
+  const avg11Op = fadeInOut(frame, topArriveFrame, 10, endFade, 10);
+
+  const counterFade = 1 - easeInOut(seg(frame, endFade - 10, endFade));
+  const showBotCounter = frame >= fBotStart - 12 ? counterFade : 0;
+  const showTopCounter = frame >= fTopStart - 12 ? counterFade : 0;
+
+  // Gentle continuous visual sweep across both equal-length branches on fDouble..end
+  const variedSweep = easeInOut(seg(frame, fVaried - 6, endFade - 4));
+
+  return (
+    <SceneFrame background={PALETTE.bgDeep}>
+      <PairBranchWorld
+        topOrig={PAIR_TOP.orig}
+        botOrig={PAIR_BOT.orig}
+        topNew={PAIR_TOP.newDay1}
+        botNew={PAIR_BOT.newDay1}
+        topOrigGrow={() => 1}
+        botOrigGrow={() => 1}
+        topNewGrow={topNewGrow}
+        botNewGrow={botNewGrow}
+        topNewCountedName={showTopCounter >= 0.5 ? "trained-new" : undefined}
+        botNewCountedName={showBotCounter >= 0.5 ? "control-new" : undefined}
+        topSignOpacity={1}
+        botSignOpacity={1}
+        measurePulse={sweepPulse * 0.7}
+        topFocusWash={topFocusWash}
+        botFocusWash={botFocusWash}
+        focusBalance={focusBalance}
+        equalLengthSweep={bothGlow * 0.42 + variedSweep * 0.58}
+      />
+
+      {/* Counters at right end above each branch (ivory — green spines + right number are the count!) */}
+      <BranchCounter
+        name="trained-new"
+        value={topVisibleCount}
+        x={PAIR_GEO.counterX}
+        y={PAIR_GEO.topCounterY}
+        opacity={showTopCounter}
+        color={PALETTE.ivory}
+        align="right"
+      />
+      <BranchCounter
+        name="control-new"
+        value={botVisibleCount}
+        x={PAIR_GEO.counterX}
+        y={PAIR_GEO.botCounterY}
+        opacity={showBotCounter}
+        color={PALETTE.ivory}
+        align="right"
+      />
+
+      {/* Fact-checked labels (strictly from script.json) */}
+      <PaintedLabel
+        text="Per 100 starting spines"
+        x={960}
+        y={58}
+        fontSize={42}
+        align="center"
+        opacity={lblPer100Op}
+        fixedNumberReason="Approved study denominator from script.json"
+      />
+
+      {/* Upper branch: "Quick learners" + "(about 11 new on average)" ONLY after counter arrives at 11 */}
+      {lblTopOp > 0.02 ? (
+        <div
+          data-safe-check="true"
+          data-fixed-number="Approved study average from script.json"
+          style={{
+            position: "absolute",
+            left: PAIR_GEO.labelX,
+            top: PAIR_GEO.topLabelY,
+            opacity: lblTopOp,
+            display: "flex",
+            alignItems: "baseline",
+            fontFamily: FONT_UI,
+            fontSize: 44,
+            fontWeight: 600,
+            lineHeight: 1.12,
+            color: PALETTE.labelText,
+            letterSpacing: 0.2,
+            textShadow: "0 2px 10px rgba(6, 18, 22, 0.85)",
+            whiteSpace: "nowrap",
+            pointerEvents: "none",
+          }}
+        >
+          <span>Quick learners</span>
+          {avg11Op > 0.02 ? (
+            <span style={{ opacity: avg11Op, marginLeft: 14 }}>
+              (about 11 new on average)
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* "Over 10 successes in 30 tries" directly under "Quick learners" at the UPPER branch, smaller */}
+      <PaintedLabel
+        text="Over 10 successes in 30 tries"
+        x={PAIR_GEO.labelX}
+        y={198}
+        fontSize={36}
+        align="left"
+        color={PALETTE.ivorySoft}
+        opacity={lblOver10Op}
+        fixedNumberReason="Approved study criterion from script.json"
+      />
+
+      {/* Lower branch: "No reaching" + "(about 5 new on average)" ONLY after counter arrives at 5 */}
+      {lblBotOp > 0.02 ? (
+        <div
+          data-safe-check="true"
+          data-fixed-number="Approved study average from script.json"
+          style={{
+            position: "absolute",
+            left: PAIR_GEO.labelX,
+            top: PAIR_GEO.botLabelY,
+            opacity: lblBotOp,
+            display: "flex",
+            alignItems: "baseline",
+            fontFamily: FONT_UI,
+            fontSize: 44,
+            fontWeight: 600,
+            lineHeight: 1.12,
+            color: PALETTE.labelText,
+            letterSpacing: 0.2,
+            textShadow: "0 2px 10px rgba(6, 18, 22, 0.85)",
+            whiteSpace: "nowrap",
+            pointerEvents: "none",
+          }}
+        >
+          <span>No reaching</span>
+          {avg5Op > 0.02 ? (
+            <span style={{ opacity: avg5Op, marginLeft: 14 }}>
+              (about 5 new on average)
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05 — Older spines vanish (ivory rings!), 2–16 days Model, full-width dark veil & "?"
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const fHalf = at("only half of it");
+  const fVanish = at("Older spines can also vanish");
+  const fLonger = at("followed the training for longer");
+  const fJump = at("jump ahead");
+  const fEqual = at("compare equal lengths");
+  const fMany = at("many more spines");
+  const fSame = at("about the same");
+  const fFewer = at("or fewer");
+
+  // Push smoothly closer onto the vanishing spines while keeping bottom-left "Model" on clear dark paint
+  const zoomIn = easeInOut(seg(frame, 0, Math.max(24, fHalf + 18)));
+  const zoomOut = easeInOut(seg(frame, fLonger - 8, fLonger + 32));
+  const camScale = 1 + 0.28 * (zoomIn - zoomOut);
+  const camOriginX = 960;
+  const camOriginY = 490;
+  // Soft focus spotlight shifts gently onto top branch right from frame 0, then opens evenly for 2–16 days
+  const s05FocusBalance = -(easeOut(seg(frame, 0, Math.max(24, fHalf + 10))) * (1 - zoomOut)) * 0.92;
+
+  const modelSpan = Math.max(30, fJump - fLonger);
+  const topOrigLostAt: Record<number, number> = {
+    24: fVanish,
+    52: fVanish + 14,
+    74: fVanish + 26,
+    12: fLonger + Math.round(modelSpan * 0.2),
+    38: fLonger + Math.round(modelSpan * 0.42),
+    66: fLonger + Math.round(modelSpan * 0.64),
+    88: fLonger + Math.round(modelSpan * 0.82),
+  };
+  const botOrigLostAt: Record<number, number> = {
+    30: fLonger + Math.round(modelSpan * 0.35),
+    72: fLonger + Math.round(modelSpan * 0.72),
+  };
+
+  const topOrigGrow = (_sp: unknown, idx: number): number => {
+    const t0 = topOrigLostAt[idx];
+    if (t0 === undefined) return 1;
+    return 1 - easeInOut(seg(frame, t0, t0 + 20));
+  };
+  const topRingOp = (_sp: unknown, idx: number): number => {
+    const t0 = topOrigLostAt[idx];
+    if (t0 === undefined) return 0;
+    return easeOut(seg(frame, t0 + 8, t0 + 22));
+  };
+
+  const botOrigGrow = (_sp: unknown, idx: number): number => {
+    const t0 = botOrigLostAt[idx];
+    if (t0 === undefined) return 1;
+    return 1 - easeInOut(seg(frame, t0, t0 + 20));
+  };
+  const botRingOp = (_sp: unknown, idx: number): number => {
+    const t0 = botOrigLostAt[idx];
+    if (t0 === undefined) return 0;
+    return easeOut(seg(frame, t0 + 8, t0 + 22));
+  };
+
+  // Some Day-1 green spines retract during 2–16 day model to show turnover
+  const topNewGrow = (_sp: unknown, idx: number): number => {
+    if (idx === 2 || idx === 7) {
+      const tRet = fLonger + Math.round(modelSpan * (idx === 2 ? 0.52 : 0.78));
+      return 1 - easeInOut(seg(frame, tRet, tRet + 20));
+    }
+    return 1;
+  };
+  const botNewGrow = (): number => 1;
+
+  // Timeline ribbon ("2 to 16 days", "Model") sits cleanly in the bottom quiet band
+  const ribbonOp = fadeInOut(frame, fLonger + 6, 12, fMany - 12, 10);
+  const markerP = easeInOut(seg(frame, fLonger + 10, fJump)) * 0.76; // stops BEFORE day 16!
+
+  const measurePulse = Math.sin(seg(frame, fEqual - 4, fEqual + 38) * Math.PI);
+
+  // Full-width soft dark veil covers BOTH branches INCLUDING both ends before Day 16!
+  const fogT = easeInOut(seg(frame, fJump - 6, fJump + 28));
+  const fogDriftX = Math.sin(frame * 0.025) * 14;
+  const qOp = easeOut(seg(frame, fEqual + 16, fEqual + 32));
+  const twilightOp = easeInOut(seg(frame, fEqual - 4, durationInFrames - 1)) * 0.55;
+
+  // Three plain choice labels along quiet bottom band (equal neutral styling, zero hinting!)
+  const c1Op = fadeInOut(frame, fMany - 4, 10);
+  const c2Op = fadeInOut(frame, fSame - 4, 10);
+  const c3Op = fadeInOut(frame, fFewer - 4, 10);
+  const u1P = easeOut(seg(frame, fMany - 4, fMany + 16));
+  const u2P = easeOut(seg(frame, fSame - 4, fSame + 16));
+  const u3P = easeOut(seg(frame, fFewer - 4, fFewer + 16));
+
+  return (
+    <SceneFrame background={PALETTE.bgDeep}>
+      <PairBranchWorld
+        topOrig={PAIR_TOP.orig}
+        botOrig={PAIR_BOT.orig}
+        topNew={PAIR_TOP.newDay1}
+        botNew={PAIR_BOT.newDay1}
+        topOrigGrow={topOrigGrow}
+        botOrigGrow={botOrigGrow}
+        topNewGrow={topNewGrow}
+        botNewGrow={botNewGrow}
+        topRingOpacity={topRingOp}
+        botRingOpacity={botRingOp}
+        topSignOpacity={1}
+        botSignOpacity={1}
+        measurePulse={measurePulse}
+        focusBalance={s05FocusBalance}
+        fogOpacity={fogT}
+        fogDriftX={fogDriftX}
+        twilightOpacity={twilightOp}
+        questionOpacity={qOp}
+        camScale={camScale}
+        camOriginX={camOriginX}
+        camOriginY={camOriginY}
+      />
+
+      {/* Timeline ribbon in clean bottom quiet band (stops BEFORE day 16; ivory dot, NO green!) */}
+      {ribbonOp > 0.02 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: ribbonOp }}
+        >
+          <line x1={440} y1={972} x2={1480} y2={972} stroke={PALETTE.labelMuted} strokeWidth={4} opacity={0.45} />
+          <line
+            x1={440}
+            y1={972}
+            x2={440 + markerP * 1040}
+            y2={972}
+            stroke={PALETTE.ivory}
+            strokeWidth={5}
+            strokeLinecap="round"
+          />
+          <circle cx={440} cy={972} r={8} fill={PALETTE.ivory} />
+          <circle cx={1480} cy={972} r={8} fill="none" stroke={PALETTE.labelMuted} strokeWidth={3} />
+          <circle cx={440 + markerP * 1040} cy={972} r={11} fill={PALETTE.ivory} />
+        </svg>
+      ) : null}
+
+      <PaintedLabel
+        text="2 to 16 days"
+        x={960}
+        y={890}
+        align="center"
+        opacity={ribbonOp}
+        fixedNumberReason="Approved study duration range from script.json"
+      />
+
+      {/* "Model" stands alone at bottom left, small, for the whole scene, NOT on the timeline */}
+      <PaintedLabel
+        text="Model"
+        x={108}
+        y={968}
+        fontSize={36}
+        align="left"
+        color={PALETTE.labelMuted}
+        opacity={1}
+      />
+
+      {/* Three plain choice labels along quiet bottom band */}
+      <PaintedLabel
+        text="Many more spines"
+        x={420}
+        y={886}
+        align="center"
+        opacity={c1Op}
+        underlineColor={PALETTE.labelMuted}
+        underlineProgress={u1P}
+      />
+      <PaintedLabel
+        text="About the same"
+        x={960}
+        y={886}
+        align="center"
+        opacity={c2Op}
+        underlineColor={PALETTE.labelMuted}
+        underlineProgress={u2P}
+      />
+      <PaintedLabel
+        text="Fewer spines"
+        x={1500}
+        y={886}
+        align="center"
+        opacity={c3Op}
+        underlineColor={PALETTE.labelMuted}
+        underlineProgress={u3P}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06_hold — Silent 5-second hold (entire branches veiled, ends included, NO hints!)
+// ---------------------------------------------------------------------------
+const s06_hold: React.FC = () => {
+  const { frame, durationSec } = useScene();
+  const fogDriftX = Math.sin((frame + 600) * 0.025) * 10;
+
+  return (
+    <SceneFrame background={PALETTE.bgDeep}>
+      <PairBranchWorld
+        topOrig={PAIR_TOP.orig}
+        botOrig={PAIR_BOT.orig}
+        topNew={PAIR_TOP.newDay1}
+        botNew={PAIR_BOT.newDay1}
+        topOrigGrow={() => 1}
+        botOrigGrow={() => 1}
+        topNewGrow={() => 1}
+        botNewGrow={() => 1}
+        topSignOpacity={1}
+        botSignOpacity={1}
+        fogOpacity={1}
+        fogDriftX={fogDriftX}
+        twilightOpacity={0.55}
+        questionOpacity={1}
+      />
+
+      <CountdownRing
+        durationSec={durationSec}
+        startFrame={0}
+        x={960 - 44}
+        y={86}
+        size={88}
+        strokeWidth={6}
+        color={PALETTE.ivory}
+        trackColor="rgba(236, 226, 204, 0.2)"
+      />
+
+      <PaintedLabel
+        text="Many more spines"
+        x={420}
+        y={904}
+        align="center"
+        opacity={1}
+        underlineColor={PALETTE.labelMuted}
+        underlineProgress={1}
+      />
+      <PaintedLabel
+        text="About the same"
+        x={960}
+        y={904}
+        align="center"
+        opacity={1}
+        underlineColor={PALETTE.labelMuted}
+        underlineProgress={1}
+      />
+      <PaintedLabel
+        text="Fewer spines"
+        x={1500}
+        y={904}
+        align="center"
+        opacity={1}
+        underlineColor={PALETTE.labelMuted}
+        underlineProgress={1}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — "About the same." (answer reveal → smooth push into 1.9x hero close-up)
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fAns = at("About the same");
+
+  const hiT = easeOut(seg(frame, fAns, fAns + 10));
+  const otherOp = 1 - easeInOut(seg(frame, fAns, fAns + 14));
+  const fogOp = 1 - easeInOut(seg(frame, fAns, fAns + 22));
+
+  const pushT = easeInOut(seg(frame, Math.max(8, durationInFrames - 28), durationInFrames - 1));
+  const heroOp = easeInOut(seg(frame, Math.max(12, durationInFrames - 20), durationInFrames - 1));
+
+  return (
+    <SceneFrame background={PALETTE.bgDeep}>
+      <PairBranchWorld
+        topOrig={PAIR_TOP.orig}
+        botOrig={PAIR_BOT.orig}
+        topNew={PAIR_TOP.newDay16}
+        botNew={PAIR_BOT.newDay16}
+        topOrigGrow={(_sp, i) => (PAIR_TOP.lostDay16Idx.includes(i) ? 0 : 1)}
+        botOrigGrow={(_sp, i) => (PAIR_BOT.lostDay16Idx.includes(i) ? 0 : 1)}
+        topNewGrow={() => 1}
+        botNewGrow={() => 1}
+        topRingOpacity={(_sp, i) => (PAIR_TOP.lostDay16Idx.includes(i) ? 1 : 0)}
+        botRingOpacity={(_sp, i) => (PAIR_BOT.lostDay16Idx.includes(i) ? 1 : 0)}
+        topSignOpacity={1 - heroOp}
+        botSignOpacity={1 - heroOp}
+        fogOpacity={fogOp}
+        twilightOpacity={fogOp * 0.55}
+        questionOpacity={otherOp}
+        camScale={lerp(1, 1.38, pushT)}
+        camOriginX={960}
+        camOriginY={PAIR_GEO.topMidY}
+        opacity={1 - heroOp}
+      />
+
+      <PaintedLabel text="Many more spines" x={420} y={904} align="center" opacity={otherOp * 0.6} />
+      <PaintedLabel
+        text="About the same"
+        x={960}
+        y={904}
+        align="center"
+        opacity={1 - heroOp}
+        color={PALETTE.ivory}
+        underlineColor={PALETTE.brassHi}
+        underlineProgress={hiT}
+      />
+      <PaintedLabel text="Fewer spines" x={1500} y={904} align="center" opacity={otherOp * 0.6} />
+
+      {heroOp > 0.01 ? (
+        <HeroDualBranchWorld
+          topOrig={HERO_DUAL_TOP.orig}
+          topNew={HERO_DUAL_TOP.newSpines}
+          botOrig={HERO_DUAL_BOT.orig}
+          botNew={HERO_DUAL_BOT.newSpines}
+          topOrigGrow={() => 1}
+          topNewGrow={() => 0}
+          botOrigGrow={() => 1}
+          botNewGrow={() => 0}
+          opacity={heroOp}
+          swayTime={frame / 30}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07b — HERO SHOT first half (2.5 s silent): BOTH close-up stretches (14 + 14 spines, midY 300 & 770)
+// Upper (practice, seed): 2 of 5 go, 2 of 5 come. Lower (no practice, empty dish): 1 of 2 go, 1 of 2 come.
+// ---------------------------------------------------------------------------
+const s07b: React.FC = () => {
+  const { frame } = useScene();
+
+  // Slow continuous day-and-night pass across the whole frame (~7.3 s full cycle continuing into s07c)
+  const lightPhase = Math.sin((frame / 220) * Math.PI * 2);
+
+  // Upper practice branch: first 2 of 5 retract, first 2 of 5 grow (24 frames each with swell)
+  const topRetrStarts = [4, 32];
+  const topGrowStarts = [12, 40];
+  const topOrigGrow = (_sp: unknown, idx: number): number => {
+    const order = HERO_DUAL_TOP.lostIdx.slice(0, 2).indexOf(idx);
+    if (order < 0) return 1;
+    return 1 - easeInOut(seg(frame, topRetrStarts[order], topRetrStarts[order] + 24));
+  };
+  const topOrigRingOp = (_sp: unknown, idx: number): number => {
+    const order = HERO_DUAL_TOP.lostIdx.slice(0, 2).indexOf(idx);
+    if (order < 0) return 0;
+    return easeOut(seg(frame, topRetrStarts[order] + 10, topRetrStarts[order] + 24));
+  };
+  const topNewGrow = (_sp: unknown, idx: number): number => {
+    if (idx >= 2) return 0;
+    return growWithSwell(seg(frame, topGrowStarts[idx], topGrowStarts[idx] + 24));
+  };
+
+  // Lower no-practice branch: first 1 of 2 retracts, first 1 of 2 grows (24 frames each)
+  const botOrigGrow = (_sp: unknown, idx: number): number => {
+    if (idx !== HERO_DUAL_BOT.lostIdx[0]) return 1;
+    return 1 - easeInOut(seg(frame, 18, 42));
+  };
+  const botOrigRingOp = (_sp: unknown, idx: number): number => {
+    if (idx !== HERO_DUAL_BOT.lostIdx[0]) return 0;
+    return easeOut(seg(frame, 28, 42));
+  };
+  const botNewGrow = (_sp: unknown, idx: number): number => {
+    if (idx !== 0) return 0;
+    return growWithSwell(seg(frame, 26, 50));
+  };
+
+  return (
+    <SceneFrame background={PALETTE.bgDeep}>
+      <HeroDualBranchWorld
+        topOrig={HERO_DUAL_TOP.orig}
+        topNew={HERO_DUAL_TOP.newSpines}
+        botOrig={HERO_DUAL_BOT.orig}
+        botNew={HERO_DUAL_BOT.newSpines}
+        topOrigGrow={topOrigGrow}
+        topOrigRingOpacity={topOrigRingOp}
+        topNewGrow={topNewGrow}
+        botOrigGrow={botOrigGrow}
+        botOrigRingOpacity={botOrigRingOp}
+        botNewGrow={botNewGrow}
+        lightPhase={lightPhase}
+        swayTime={frame / 30}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07c — HERO SHOT second half (Upper finishes 5 gone + 5 come = 14; Lower finishes 2 gone + 2 come = 14)
+//        → Day 16 stacked balanced proof (100 and 100) + sequential light-up
+// ---------------------------------------------------------------------------
+const s07c: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const fGained = at("gained more spines");
+  const fLost = at("lost more");
+  const fDay16 = at("By day");
+  const fBalanced = at("roughly balanced");
+  const fEqual = at("equal lengths");
+  const fDiff = at("The difference is");
+  const fComeGone = at("come and gone");
+
+  // Continue the SAME slow day/night cycle until Day 16 pull-back
+  const lightFade = 1 - easeInOut(seg(frame, fDay16 - 22, fDay16 + 4));
+  const lightPhase = Math.sin(((frame + 75) / 220) * Math.PI * 2) * lightFade;
+
+  // Remaining 3 swaps on upper practice branch (all complete before fDay16)
+  const topRetrStarts = [fLost - 44, fLost - 16, Math.min(fDay16 - 30, fLost + 12)];
+  const topGrowStarts = [fGained - 16, fGained + 16, Math.min(fDay16 - 34, fGained + 48)];
+
+  const hdTopOrigGrow = (_sp: unknown, idx: number): number => {
+    const earlyOrder = HERO_DUAL_TOP.lostIdx.slice(0, 2).indexOf(idx);
+    if (earlyOrder >= 0) return 0;
+    const lateOrder = HERO_DUAL_TOP.lostIdx.slice(2, 5).indexOf(idx);
+    if (lateOrder >= 0) {
+      return 1 - easeInOut(seg(frame, topRetrStarts[lateOrder], topRetrStarts[lateOrder] + 24));
+    }
+    return 1;
+  };
+  const hdTopRingOp = (_sp: unknown, idx: number): number => {
+    const earlyOrder = HERO_DUAL_TOP.lostIdx.slice(0, 2).indexOf(idx);
+    if (earlyOrder >= 0) return 1;
+    const lateOrder = HERO_DUAL_TOP.lostIdx.slice(2, 5).indexOf(idx);
+    if (lateOrder >= 0) {
+      return easeOut(seg(frame, topRetrStarts[lateOrder] + 10, topRetrStarts[lateOrder] + 24));
+    }
+    return 0;
+  };
+  const hdTopNewGrow = (_sp: unknown, idx: number): number => {
+    if (idx < 2) return 1;
+    if (idx < 5) {
+      const k = idx - 2;
+      return growWithSwell(seg(frame, topGrowStarts[k], topGrowStarts[k] + 24));
+    }
+    return 0;
+  };
+
+  // Remaining 1 swap on lower no-practice branch (completes before fDay16)
+  const botRetrStart = Math.min(fDay16 - 32, fLost - 6);
+  const botGrowStart = Math.min(fDay16 - 36, fGained + 22);
+  const hdBotOrigGrow = (_sp: unknown, idx: number): number => {
+    if (idx === HERO_DUAL_BOT.lostIdx[0]) return 0;
+    if (idx === HERO_DUAL_BOT.lostIdx[1]) {
+      return 1 - easeInOut(seg(frame, botRetrStart, botRetrStart + 24));
+    }
+    return 1;
+  };
+  const hdBotRingOp = (_sp: unknown, idx: number): number => {
+    if (idx === HERO_DUAL_BOT.lostIdx[0]) return 1;
+    if (idx === HERO_DUAL_BOT.lostIdx[1]) {
+      return easeOut(seg(frame, botRetrStart + 10, botRetrStart + 24));
+    }
+    return 0;
+  };
+  const hdBotNewGrow = (_sp: unknown, idx: number): number => {
+    if (idx === 0) return 1;
+    if (idx === 1) return growWithSwell(seg(frame, botGrowStart, botGrowStart + 24));
+    return 0;
+  };
+
+  // Assert exact final 14 and 14 counts on the dual close-up hero branches
+  const hdTopLiving =
+    HERO_DUAL_TOP.orig.length - HERO_DUAL_TOP.lostIdx.length + HERO_DUAL_TOP.newSpines.length;
+  const hdBotLiving =
+    HERO_DUAL_BOT.orig.length - HERO_DUAL_BOT.lostIdx.length + HERO_DUAL_BOT.newSpines.length;
+  if (hdTopLiving !== 14 || hdBotLiving !== 14) {
+    throw new Error(`Hero dual end counts must be 14 and 14 (got ${hdTopLiving} and ${hdBotLiving}).`);
+  }
+
+  // Cross-dissolve back to stacked branches on "By day" (Day 16 balanced averages: 100 and 100!)
+  const pairT = easeInOut(seg(frame, fDay16 - 10, fDay16 + 22));
+
+  // Verify exact balanced Day-16 counts in code!
+  const topOrigLiving = PAIR_TOP.orig.filter((_, i) => !PAIR_TOP.lostDay16Idx.includes(i)).length;
+  const botOrigLiving = PAIR_BOT.orig.filter((_, i) => !PAIR_BOT.lostDay16Idx.includes(i)).length;
+  const topTotal = topOrigLiving + PAIR_TOP.newDay16.length;
+  const botTotal = botOrigLiving + PAIR_BOT.newDay16.length;
+  if (topTotal !== 100 || botTotal !== 100) {
+    throw new Error(`Day 16 living spine counts must equal 100 (got TOP=${topTotal}, BOT=${botTotal}).`);
+  }
+
+  // Brass measure equality pulse, vertical alignment calipers, and synchronized left-to-right warm lamplight sweep
+  const measurePulse = Math.sin(seg(frame, fBalanced - 6, fBalanced + 40) * Math.PI) * 0.72;
+  const equalGuides = easeInOut(seg(frame, fEqual - 6, fEqual + 38)) * (1 - easeInOut(seg(frame, fDiff - 8, fDiff + 16)));
+  // Sweep smoothly left-to-right across BOTH equal lengths during "So equal lengths of branch held about as many spines..."
+  // and fade softly out on "The difference is" (never rewinding backward!)
+  const equalLengthSweep = easeInOut(seg(frame, fEqual - 10, fDiff - 8));
+  const equalLengthSweepOpacity = 1 - easeInOut(seg(frame, fDiff - 4, fDiff + 20));
+
+  // Director note #5: on "come and gone" (starting softly on "The difference is"),
+  // EVERY change lights up one after another from left to right:
+  // many above (24 new green + 24 empty ivory rings = 48), few below (10 new green + 10 empty ivory rings = 20)!
+  // No sliding box, no new label, no new number!
+  const waveStart = fDiff + 6;
+  const waveEnd = durationInFrames - 8;
+  const waveP = seg(frame, waveStart, waveEnd);
+  const topOrigHi = (_sp: SpineSpec, idx: number): number => {
+    const rank = TOP_CHANGE_ORDER.lostOrder.get(idx);
+    if (rank === undefined) return 0;
+    const target = (rank + 0.5) / TOP_CHANGE_ORDER.total;
+    return waveHighlightForX(PAIR_GEO.x0 + target * PAIR_GEO.length, waveP * 1.12, 0.08);
+  };
+  const topNewHi = (_sp: SpineSpec, idx: number): number => {
+    const rank = TOP_CHANGE_ORDER.newOrder.get(idx);
+    if (rank === undefined) return 0;
+    const target = (rank + 0.5) / TOP_CHANGE_ORDER.total;
+    return waveHighlightForX(PAIR_GEO.x0 + target * PAIR_GEO.length, waveP * 1.12, 0.08);
+  };
+  const botOrigHi = (_sp: SpineSpec, idx: number): number => {
+    const rank = BOT_CHANGE_ORDER.lostOrder.get(idx);
+    if (rank === undefined) return 0;
+    const target = (rank + 0.5) / BOT_CHANGE_ORDER.total;
+    return waveHighlightForX(PAIR_GEO.x0 + target * PAIR_GEO.length, waveP * 1.12, 0.08);
+  };
+  const botNewHi = (_sp: SpineSpec, idx: number): number => {
+    const rank = BOT_CHANGE_ORDER.newOrder.get(idx);
+    if (rank === undefined) return 0;
+    const target = (rank + 0.5) / BOT_CHANGE_ORDER.total;
+    return waveHighlightForX(PAIR_GEO.x0 + target * PAIR_GEO.length, waveP * 1.12, 0.08);
+  };
+
+  // Gentle full-frame oval focus shifts softly to upper branch on "trained branches ... come and gone"
+  const topFocusWash = easeInOut(seg(frame, fDiff, fComeGone + 16)) * 0.55;
+
+  const endFade = durationInFrames - 1;
+  const showPairUI = pairT >= 0.6;
+  const uiOp = showPairUI ? fadeInOut(frame, fDay16 + 8, 12, endFade, 10) : 0;
+
+  return (
+    <SceneFrame background={PALETTE.bgDeep}>
+      <HeroDualBranchWorld
+        topOrig={HERO_DUAL_TOP.orig}
+        topNew={HERO_DUAL_TOP.newSpines}
+        botOrig={HERO_DUAL_BOT.orig}
+        botNew={HERO_DUAL_BOT.newSpines}
+        topOrigGrow={hdTopOrigGrow}
+        topOrigRingOpacity={hdTopRingOp}
+        topNewGrow={hdTopNewGrow}
+        botOrigGrow={hdBotOrigGrow}
+        botOrigRingOpacity={hdBotRingOp}
+        botNewGrow={hdBotNewGrow}
+        lightPhase={lightPhase}
+        opacity={1 - pairT}
+        swayTime={(frame + 75) / 30}
+      />
+
+      {pairT > 0.01 ? (
+        <PairBranchWorld
+          topOrig={PAIR_TOP.orig}
+          botOrig={PAIR_BOT.orig}
+          topNew={PAIR_TOP.newDay16}
+          botNew={PAIR_BOT.newDay16}
+          topOrigGrow={(_sp, i) => (PAIR_TOP.lostDay16Idx.includes(i) ? 0 : 1)}
+          botOrigGrow={(_sp, i) => (PAIR_BOT.lostDay16Idx.includes(i) ? 0 : 1)}
+          topNewGrow={() => 1}
+          botNewGrow={() => 1}
+          topRingOpacity={(_sp, i) => (PAIR_TOP.lostDay16Idx.includes(i) ? 1 : 0)}
+          botRingOpacity={(_sp, i) => (PAIR_BOT.lostDay16Idx.includes(i) ? 1 : 0)}
+          topOrigHighlight={topOrigHi}
+          botOrigHighlight={botOrigHi}
+          topNewHighlight={topNewHi}
+          botNewHighlight={botNewHi}
+          topOrigCountedName={uiOp >= 0.5 ? "trained-d16" : undefined}
+          topNewCountedName={uiOp >= 0.5 ? "trained-d16" : undefined}
+          botOrigCountedName={uiOp >= 0.5 ? "control-d16" : undefined}
+          botNewCountedName={uiOp >= 0.5 ? "control-d16" : undefined}
+          topSignOpacity={1}
+          botSignOpacity={1}
+          measurePulse={measurePulse}
+          equalLengthGuides={equalGuides * 0 /* Director: the two lines ran through the numbers */}
+          equalLengthSweep={equalLengthSweep}
+          equalLengthSweepOpacity={equalLengthSweepOpacity}
+          topFocusWash={topFocusWash}
+          opacity={pairT}
+        />
+      ) : null}
+
+      {/* Counters at right end above each equal-length branch (100 and 100, ivory!) */}
+      {uiOp > 0.02 ? (
+        <>
+          <BranchCounter
+            name="trained-d16"
+            value={topTotal}
+            total={100}
+            x={PAIR_GEO.counterX}
+            y={PAIR_GEO.topCounterY}
+            opacity={uiOp}
+            color={PALETTE.ivory}
+            align="right"
+          />
+          <BranchCounter
+            name="control-d16"
+            value={botTotal}
+            total={100}
+            x={PAIR_GEO.counterX}
+            y={PAIR_GEO.botCounterY}
+            opacity={uiOp}
+            color={PALETTE.ivory}
+            align="right"
+          />
+
+          <PaintedLabel
+            text="Day 16"
+            x={960}
+            y={74}
+            align="center"
+            opacity={uiOp}
+            fixedNumberReason="Approved timeline day from script.json"
+          />
+          <PaintedLabel
+            text="About the same"
+            x={960}
+            y={490}
+            align="center"
+            color={PALETTE.ivory}
+            opacity={uiOp}
+          />
+          <PaintedLabel
+            text="Model of roughly equal averages"
+            x={960}
+            y={904}
+            align="center"
+            color={PALETTE.ivorySoft}
+            opacity={uiOp}
+          />
+        </>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — Honest limits: vignette; signal strength stays DARK; mouse & human head 2x larger (NO bottom scale!)
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+
+  const fSelected = at("selected young mouse branches");
+  const fSignal = at("how strongly signals affect");
+  const fNextCell = at("the next cell");
+  const fPeople = at("what happens in people");
+
+  const vigOp = easeInOut(seg(frame, 4, fSelected + 22));
+  const lblSelectedOp = fadeInOut(frame, fSelected - 4, 10, fSignal + 6, 10);
+
+  const juncIn = easeInOut(seg(frame, fSignal - 10, fSignal + 10));
+  const juncOut = 1 - easeInOut(seg(frame, fPeople - 18, fPeople - 6));
+  const juncOp = juncIn * juncOut;
+  const dot1 = seg(frame, fSignal + 6, Math.max(fSignal + 34, fNextCell + 6));
+  const dot2 = seg(frame, fNextCell + 8, fPeople + 2);
+  const signalDots = [{ t: dot1, dx: 0 }, { t: dot2, dx: 0 }];
+
+  // Phase 3: mouse and human head TWICE as large; question mark stays; small scale at bottom GONE!
+  const peopleOp = fadeInOut(frame, fPeople - 5, 12, durationInFrames - 1, 10);
+  const headShiftX = lerp(48, 0, easeOut(seg(frame, fPeople - 4, fPeople + 26)));
+  const mouseSrc = mediaSrc("mouse-poised.png");
+
+  const heroOrigGrow = (_sp: unknown, idx: number) =>
+    HERO_LOST_ORDER.slice(0, 6).includes(idx as (typeof HERO_LOST_ORDER)[number]) ? 0 : 1;
+  const heroRingOp = (_sp: unknown, idx: number) =>
+    HERO_LOST_ORDER.slice(0, 6).includes(idx as (typeof HERO_LOST_ORDER)[number]) ? 1 : 0;
+  const heroNewGrow = (_sp: unknown, idx: number) => (idx < 6 ? 1 : 0);
+
+  return (
+    <SceneFrame background={PALETTE.bgDeep}>
+      {/* Phase 1 */}
+      <SingleBranchWorld
+        origSpines={HERO_SPINES.orig}
+        newSpines={HERO_SPINES.replacements}
+        origGrow={heroOrigGrow}
+        origRingOpacity={heroRingOp}
+        newGrow={heroNewGrow}
+        vignetteOpacity={vigOp}
+        opacity={1 - juncIn}
+        swayTime={frame / 30}
+      />
+      <PaintedLabel
+        text="Young mice, selected branches"
+        x={148}
+        y={132}
+        opacity={lblSelectedOp}
+      />
+
+      {/* Phase 2: light drops cross gap; inside of receiving branch lies in soft dark with one "?" (NO capsule!) */}
+      {juncOp > 0.01 ? (
+        <JunctionWorld
+          signalDots={signalDots}
+          spineGlow={0}
+          showUnknownBranch={true}
+          unknownBranchOpacity={1}
+          opacity={juncOp}
+        />
+      ) : null}
+
+      {/* Phase 3: Mouse and human head ~2x larger, NO bottom scale, "?" stays (solid slate-teal ground so junction never bleeds through!) */}
+      {peopleOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: peopleOp,
+            background:
+              "radial-gradient(ellipse 90% 80% at 50% 50%, #15343c 0%, #0d252c 58%, #091a1f 100%)",
+          }}
+        >
+          {mouseSrc ? (
+            <Img
+              src={mouseSrc}
+              style={{
+                position: "absolute",
+                left: 44,
+                top: 190,
+                width: 1020,
+                height: 765,
+              }}
+            />
+          ) : null}
+          <HumanHeadOutline x={1126 + headShiftX} y={146} scale={1.92} opacity={1} />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 — Closing: 0.92x mouse inside box (seed in paw, then mouth!) → glowing 1.9x branch + 1 final 24-frame swap
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const fReach = at("mouse learns a new reach");
+  const fPile = at("pile up");
+  const fNewForm = at("New ones can form");
+  const fOldGo = at("old ones go");
+  const fDiff = at("some of the connections are different");
+
+  const benchReach = easeInOut(seg(frame, fReach - 6, fReach + 12));
+  const benchPull = easeInOut(seg(frame, fPile - 8, fPile + 16));
+  const shiftX = BENCH_GEO.mouseReachShiftX * (benchReach - benchPull);
+  const swapBackFrame = fPile + 16;
+  const pose: "poised" | "reach" = frame >= fReach && frame < swapBackFrame ? "reach" : "poised";
+  const tip = pawTipScreen(shiftX, 0);
+  const mouth = mouthScreen(shiftX, 0);
+  const grabFrame = fReach + 12;
+
+  // Same exact seed discipline as s01:
+  // Lies flat IN the wooden tray on its floor -> locked in paw the whole way back -> directly at teeth on 1-frame swap!
+  let seedX: number = BENCH_GEO.seedRestingX;
+  let seedY: number = BENCH_GEO.seedRestingY;
+  let seedRot: number = BENCH_GEO.seedRestingRotDeg;
+  if (frame >= grabFrame && frame < swapBackFrame) {
+    const seatT = easeOut(seg(frame, grabFrame, grabFrame + 3));
+    seedX = lerp(BENCH_GEO.seedRestingX, tip.x + 2, seatT);
+    seedY = lerp(BENCH_GEO.seedRestingY, tip.y - 2, seatT);
+    seedRot = lerp(BENCH_GEO.seedRestingRotDeg, -28, seatT);
+  } else if (frame >= swapBackFrame) {
+    seedX = mouth.x;
+    seedY = mouth.y;
+    seedRot = -24;
+  }
+
+  const heroT = easeInOut(seg(frame, fNewForm - 14, fNewForm + 14));
+  const warmGlow = easeOut(seg(frame, fNewForm, fDiff + 24));
+
+  const heroOrigGrow = (_sp: unknown, idx: number): number => {
+    if (HERO_LOST_ORDER.slice(0, 6).includes(idx as (typeof HERO_LOST_ORDER)[number])) return 0;
+    if (idx === HERO_LOST_ORDER[6]) {
+      return 1 - easeInOut(seg(frame, fOldGo - 4, fOldGo + 20));
+    }
+    return 1;
+  };
+  const heroRingOp = (_sp: unknown, idx: number): number => {
+    if (HERO_LOST_ORDER.slice(0, 6).includes(idx as (typeof HERO_LOST_ORDER)[number])) return 1;
+    if (idx === HERO_LOST_ORDER[6]) {
+      return easeOut(seg(frame, fOldGo + 8, fOldGo + 22));
+    }
+    return 0;
+  };
+  const heroNewGrow = (_sp: unknown, idx: number): number => {
+    if (idx < 6) return 1;
+    return growWithSwell(seg(frame, fNewForm, fNewForm + 24));
+  };
+
+  const camScale = lerp(1.06, 1.0, easeInOut(seg(frame, fNewForm - 14, durationInFrames - 1)));
+
+  return (
+    <SceneFrame background={PALETTE.bgDeep}>
+      <BenchWorld
+        pose={pose}
+        mouseShiftX={shiftX}
+        seedX={seedX}
+        seedY={seedY}
+        seedRotDeg={seedRot}
+        opacity={1 - heroT}
+      />
+
+      {heroT > 0.01 ? (
+        <SingleBranchWorld
+          origSpines={HERO_SPINES.orig}
+          newSpines={HERO_SPINES.replacements}
+          origGrow={heroOrigGrow}
+          origRingOpacity={heroRingOp}
+          newGrow={heroNewGrow}
+          warmGlow={warmGlow}
+          camScale={camScale}
+          opacity={heroT}
+          swayTime={(frame + 300) / 30}
+        />
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10_end_card — shared STEMhop End Card (3.9 s silent, no ladder card)
+// ---------------------------------------------------------------------------
+const s10_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s07b,
+  s07c,
+  s08,
+  s09,
+  s10_end_card,
+};
