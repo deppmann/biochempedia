@@ -1,227 +1,452 @@
 ---
 /**
- * GiTractEnzymeBar — the pH/location companion to the DigestionLanes island. DigestionLanes
- * traces the macronutrient breakdown sequence (carb/protein/fat → monomers); this island
- * answers a different question: where, and at what pH, does each digestive enzyme actually
- * work? Drag the location slider down the GI tract (Mouth → Stomach → Small intestine), watch
- * the local pH swing from ~6.8 to ~1.8 to ~6.6 rising to ~7.5, and see each enzyme light up or dim against its
- * own pH optimum. The teaching point: every enzyme's optimum is matched to its compartment,
- * but pH is the on-switch only for pepsin; the pancreatic proteases are switched on by a cut,
- * and amylase and lipase are secreted already on. A top row shows the other job of acid:
- * unfolding dietary protein so its peptide bonds are exposed.
- * Stomach acid both ACTIVATES pepsin and irreversibly DENATURES salivary amylase; pancreatic
- * bicarbonate then resets the pH so the intestinal enzymes can run. Self-contained vanilla-TS
- * Astro island. Original.
+ * GiTractEnzymeBar — a stateful test tube holding salivary amylase, pepsinogen and trypsinogen.
+ * Tracks pH history (lowest pH reached, highest pH since pepsin formed), whether enteropeptidase
+ * was added, and whether trypsin has formed. Shows why pH sets activity while pepsin uses acid
+ * as its switch and trypsinogen waits for a cut by enteropeptidase.
+ * Self-contained vanilla-TS Astro island. Original.
  */
+import AnswerFirst from './AnswerFirst.astro';
+const uid = Math.random().toString(36).slice(2, 8);
+const phSliderId = `get-ph-${uid}`;
+const epNoteId = `get-epn-${uid}`;
+const freshNoteId = `get-frn-${uid}`;
 ---
 
 <figure class="get card" data-gitract>
-  <figcaption class="get-head">Where (and at what pH) does each digestive enzyme work?<span class="get-chip">⚙ original · interactive</span></figcaption>
+  <figcaption class="get-head">Test pH and the switch in a tube<span class="get-chip">⚙ original · interactive</span></figcaption>
 
-  <div class="get-stage">
-    <span class="get-loc" data-locname>Stomach</span>
-    <span class="get-ph">local pH <strong data-ph>1.8</strong></span>
-  </div>
+  <AnswerFirst
+    name={`get-${uid}`}
+    question="A tube holds salivary amylase, pepsinogen and trypsinogen. You keep it at pH 2 for an hour, bring it up to pH 7.5 and test at once. Which of the three is working now?"
+    choices={[
+      {
+        text: 'Trypsin: the pH suits it now.',
+        why: 'The pH suits trypsin, but there is hardly any trypsin yet. In the gut trypsinogen waits for a cut by enteropeptidase, and this tube has none. A good pH is not its switch.',
+      },
+      {
+        text: 'Salivary amylase: it is back near its best pH.',
+        why: 'An hour at pH 2 unfolded it for good. A good pH does not bring it back.',
+      },
+      {
+        text: 'Pepsin: the acid switched it on.',
+        why: 'It was switched on and working at pH 2. At pH 7.5 it no longer works.',
+      },
+      {
+        text: 'None of them.',
+        why: 'Acid destroyed the amylase, pepsin works only in acid, and trypsinogen has not been cut.',
+        ok: true,
+      },
+    ]}
+  >
+    <svg
+      class="get-svg"
+      viewBox="0 0 340 232"
+      role="img"
+      aria-label="Test tube at pH 7.5 after earlier pH 2.0, with activity bars for salivary amylase, pepsin and trypsin"
+      data-svg
+    ></svg>
 
-  <div class="get-phscale" aria-hidden="true">
-    <div class="get-phtrack">
-      <span class="get-phmark" data-phmark></span>
+    <div class="get-controls">
+      <label class="get-slabel" for={phSliderId}>
+        <span>pH in the tube <em data-out-ph>7.5</em></span>
+        <input
+          id={phSliderId}
+          type="range"
+          data-in-ph
+          min="1.0"
+          max="8.5"
+          step="0.1"
+          value="7.5"
+          aria-valuetext="pH 7.5"
+        />
+      </label>
+
+      <div class="get-btns">
+        <div class="get-btn-wrap">
+          <button type="button" class="get-btn" data-btn-ep aria-describedby={epNoteId}>Add enteropeptidase</button>
+          <span class="get-btn-note" id={epNoteId} data-note-ep></span>
+        </div>
+        <div class="get-btn-wrap">
+          <button type="button" class="get-btn get-btn-sec" data-btn-fresh aria-describedby={freshNoteId}>Fresh tube</button>
+          <span class="get-btn-note" id={freshNoteId} data-note-fresh></span>
+        </div>
+      </div>
     </div>
-    <div class="get-phlabels"><span style="left: 0%">pH 1</span><span style="left: 25%">3</span><span style="left: 50%">5</span><span style="left: 75%">7</span><span style="left: 100%">9</span></div>
-    <div class="get-phwords"><span>← more acidic</span><span>neutral ≈ 7 · more basic →</span></div>
-  </div>
 
-  <label class="get-slabel">Drag to move the food along the GI tract <em data-out="loc">Stomach</em>
-    <input type="range" data-in="loc" min="0" max="2" step="1" value="1" aria-valuetext="Stomach" />
-    <span class="get-ticks"><span>Mouth</span><span>Stomach</span><span>Small intestine</span></span>
-  </label>
+    <p class="get-status" data-status role="status"></p>
 
-  <ul class="get-bars" data-bars></ul>
+    <p class="get-tasks">Get trypsin working. Then, in a fresh tube, find a pH where both salivary amylase and pepsin work at once, if there is one.</p>
 
-  <p class="get-why" data-why role="status"></p>
-
-  <p class="get-foot">There is no single "best" pH for digestion — each enzyme is tuned to the compartment it works in. Salivary amylase starts on starch at the near-neutral pH of the mouth, then the stomach's acid bath denatures it for good while switching pepsin on. Once the chyme reaches the duodenum, pancreatic bicarbonate raises the pH again: capsules swallowed by healthy volunteers read about 6.6 on average in the first part of the small intestine and about 7.5 at its far end. Pancreatic amylase, trypsin, chymotrypsin, and lipase all work well in that range. Match the enzyme to its pH, and you have matched it to its place. pH sets how well each enzyme works; only pepsin uses pH as its on-switch. The pancreatic proteases are switched on by a cut, and amylase and lipase arrive already on.</p>
+    <p class="get-assume">In this sketch: the curves are made up, acid damage is an instant cutoff at pH 3, and trypsinogen's slow self-cutting is left out.</p>
+  </AnswerFirst>
 </figure>
 
 <script>
-  const ACCENT = '#0e7c86', NAVY = '#232d4b', ORANGE = '#e57200', GOLD = '#D4A843', FAINT = '#b9b9c2', INK = '#4b4b55';
-  const GREEN = '#2e8b57';
+  const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const ORANGE = '#c25400';
+  const GRAY = '#6a6a76';
+  const TRACK_BG = '#ececf0';
+  const TRACK_LINE = '#c8c8d2';
 
-  type Loc = { name: string; ph: number; phText?: string; why: string };
-  const LOCS: Loc[] = [
-    { name: 'Mouth', ph: 6.8, why: 'Mouth, pH ~6.8: salivary amylase begins breaking down starch at near-neutral pH. Nothing acid-loving works here yet: pepsinogen is not secreted until the stomach, where acid switches it on to pepsin.' },
-    { name: 'Stomach', ph: 1.8, why: 'Stomach, pH ~1.8: the acid does two jobs. It unfolds dietary protein, exposing its peptide bonds, and it switches pepsinogen on to pepsin (its optimum is ~1.5–2, alone among these enzymes). It also irreversibly DENATURES the salivary amylase that arrived from the mouth. The pancreatic enzymes cannot tolerate this pH.' },
-    { name: 'Small intestine', ph: 7.05, phText: '6.6 to 7.5', why: 'Small intestine, pH about 6.6 at the start and 7.5 at the far end (averages measured in healthy volunteers): pancreatic bicarbonate has neutralized the stomach acid, so pancreatic amylase, trypsin, chymotrypsin, and lipase can all work. Pepsin, the acid-lover, is now switched off.' },
+  type Point = readonly [number, number];
+  const AMYLASE_PTS: readonly Point[] = [
+    [3.5, 5], [4.0, 20], [5.0, 50], [6.0, 85], [6.8, 100], [7.5, 85], [8.5, 55],
+  ];
+  const PEPSIN_PTS: readonly Point[] = [
+    [1.0, 60], [1.5, 80], [2.0, 100], [3.0, 80], [4.0, 55], [5.0, 40], [6.0, 10], [6.5, 0],
+  ];
+  const TRYPSIN_PTS: readonly Point[] = [
+    [4.0, 0], [5.0, 25], [6.0, 65], [7.0, 90], [8.0, 100], [8.5, 95],
   ];
 
-  /** switch: how the enzyme is turned on, shown as a second line under the name. */
-  type Enzyme = { name: string; switch?: string; opt: string; color: string; active: boolean[]; denatured: boolean[]; tag: (i: number) => string };
-  // active/denatured indexed by location: [Mouth, Stomach, Small intestine]
-  const ENZYMES: Enzyme[] = [
-    {
-      // Not an enzyme: the substrate. Acid's other job is to unfold it and expose its bonds.
-      name: 'Dietary protein', opt: '', color: NAVY,
-      active: [false, true, true], denatured: [false, false, false],
-      tag: (i) => ['folded', 'unfolded by acid: bonds exposed', 'unfolded, being cut'][i],
-    },
-    {
-      name: 'Salivary amylase', switch: 'secreted active', opt: 'optimum ~6.8', color: ORANGE,
-      active: [true, false, false], denatured: [false, true, true],
-      tag: (i) => i === 0 ? 'active — digesting starch' : 'irreversibly denatured by acid',
-    },
-    {
-      name: 'Pepsin', switch: 'switch: acid (pepsinogen → pepsin)', opt: 'optimum ~1.5–2', color: GOLD,
-      active: [false, true, false], denatured: [false, false, false],
-      tag: (i) => i === 0 ? 'not secreted here' : i === 2 ? 'switched off by the rising pH' : 'active: acid switched pepsinogen on',
-    },
-    {
-      name: 'Pancreatic amylase', switch: 'secreted active', opt: 'optimum ~7', color: ACCENT,
-      active: [false, false, true], denatured: [false, false, false],
-      tag: (i) => i === 2 ? 'active — cutting starch into short chains' : 'not secreted here yet',
-    },
-    {
-      name: 'Trypsin', switch: 'switch: enteropeptidase cut', opt: 'optimum ~7–8', color: ACCENT,
-      active: [false, false, true], denatured: [false, false, false],
-      tag: (i) => i === 2 ? 'active: switched on by enteropeptidase, not by pH' : 'not secreted here yet',
-    },
-    {
-      name: 'Chymotrypsin', switch: 'switch: trypsin cut', opt: 'optimum ~7–8', color: ACCENT,
-      active: [false, false, true], denatured: [false, false, false],
-      tag: (i) => i === 2 ? 'active — cleaving proteins' : 'not secreted here yet',
-    },
-    {
-      name: 'Pancreatic lipase', switch: 'secreted active; needs a droplet surface', opt: 'optimum ~7–8', color: ACCENT,
-      active: [false, false, true], denatured: [false, false, false],
-      tag: (i) => i === 2 ? 'active — splitting fats' : 'not secreted here yet',
-    },
-  ];
-
-  function buildBars(list: HTMLElement) {
-    for (const enz of ENZYMES) {
-      const li = document.createElement('li');
-      li.className = 'get-bar';
-      const head = document.createElement('div');
-      head.className = 'get-bar-head';
-      const nm = document.createElement('span');
-      nm.className = 'get-bar-name';
-      nm.textContent = enz.name;
-      if (enz.switch) {
-        const sw = document.createElement('span');
-        sw.className = 'get-bar-switch';
-        sw.textContent = enz.switch;
-        nm.appendChild(sw);
+  function interp(pts: readonly Point[], ph: number): number {
+    if (ph < pts[0][0] || ph > pts[pts.length - 1][0]) return 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i];
+      const [x1, y1] = pts[i + 1];
+      if (ph >= x0 && ph <= x1) {
+        return y0 + ((ph - x0) / (x1 - x0)) * (y1 - y0);
       }
-      const opt = document.createElement('span');
-      opt.className = 'get-bar-opt';
-      opt.textContent = enz.opt;
-      head.appendChild(nm);
-      if (enz.opt) head.appendChild(opt);
-      const track = document.createElement('div');
-      track.className = 'get-bar-track';
-      const fill = document.createElement('div');
-      fill.className = 'get-bar-fill';
-      track.appendChild(fill);
-      const tag = document.createElement('span');
-      tag.className = 'get-bar-tag';
-      li.appendChild(head);
-      li.appendChild(track);
-      li.appendChild(tag);
-      list.appendChild(li);
     }
+    return 0;
   }
 
-  function paint(list: HTMLElement, i: number) {
-    const bars = list.querySelectorAll<HTMLElement>('.get-bar');
-    bars.forEach((bar, b) => {
-      const enz = ENZYMES[b];
-      const fill = bar.querySelector<HTMLElement>('.get-bar-fill')!;
-      const tag = bar.querySelector<HTMLElement>('.get-bar-tag')!;
-      const denatured = enz.denatured[i];
-      const active = enz.active[i];
-      if (active) {
-        fill.style.width = '100%';
-        fill.style.background = enz.color;
-        fill.style.opacity = '1';
-        tag.style.color = GREEN;
-      } else if (denatured) {
-        fill.style.width = '18%';
-        fill.style.background = '#c0392b';
-        fill.style.opacity = '0.45';
-        tag.style.color = '#c0392b';
-      } else {
-        fill.style.width = '18%';
-        fill.style.background = FAINT;
-        fill.style.opacity = '0.5';
-        tag.style.color = INK;
+  type Word =
+    | 'working'
+    | 'slow'
+    | 'wrong pH'
+    | 'destroyed by acid'
+    | 'destroyed by high pH'
+    | 'still pepsinogen'
+    | 'still trypsinogen (not cut)';
+
+  type RowResult = {
+    name: string;
+    pct: number;
+    word: Word;
+    barColor: string;
+    textColor: string;
+  };
+
+  type TubeState = {
+    ph: number;
+    minPh: number;
+    pepsinFormed: boolean;
+    maxPhSincePepsin: number | null;
+    epAdded: boolean;
+    trypsinFormed: boolean;
+  };
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+
+  function svgText(parent: SVGElement, text: string, attrs: Record<string, string | number>): void {
+    const t = el('text', { 'font-size': 12.5, fill: INK, ...attrs });
+    t.textContent = text;
+    parent.appendChild(t);
+  }
+
+  function liquidTint(ph: number): string {
+    if (ph <= 3.5) return '#f6d6bf';
+    if (ph < 6.0) return '#efe3cf';
+    if (ph <= 7.2) return '#e6eef0';
+    return '#cbe4e7';
+  }
+
+  function round1(v: number): number {
+    return Math.round(v * 10) / 10;
+  }
+
+  function evaluate(s: TubeState): [RowResult, RowResult, RowResult] {
+    // Salivary amylase
+    let amylase: RowResult;
+    if (s.minPh <= 3.0) {
+      amylase = { name: 'Salivary amylase', pct: 0, word: 'destroyed by acid', barColor: GRAY, textColor: ORANGE };
+    } else {
+      const pct = Math.round(interp(AMYLASE_PTS, s.ph));
+      const word: Word = pct > 20 ? 'working' : pct > 0 ? 'slow' : 'wrong pH';
+      amylase = {
+        name: 'Salivary amylase',
+        pct,
+        word,
+        barColor: word === 'working' ? TEAL : ORANGE,
+        textColor: word === 'working' ? TEAL : word === 'slow' ? ORANGE : GRAY,
+      };
+    }
+
+    // Pepsin
+    let pepsin: RowResult;
+    if (!s.pepsinFormed) {
+      pepsin = { name: 'Pepsin', pct: 0, word: 'still pepsinogen', barColor: GRAY, textColor: GRAY };
+    } else if (s.maxPhSincePepsin !== null && s.maxPhSincePepsin >= 8.0) {
+      pepsin = { name: 'Pepsin', pct: 0, word: 'destroyed by high pH', barColor: GRAY, textColor: ORANGE };
+    } else {
+      const pct = Math.round(interp(PEPSIN_PTS, s.ph));
+      const word: Word = pct > 20 ? 'working' : pct > 0 ? 'slow' : 'wrong pH';
+      pepsin = {
+        name: 'Pepsin',
+        pct,
+        word,
+        barColor: word === 'working' ? TEAL : ORANGE,
+        textColor: word === 'working' ? TEAL : word === 'slow' ? ORANGE : GRAY,
+      };
+    }
+
+    // Trypsin
+    let trypsin: RowResult;
+    if (!s.trypsinFormed) {
+      trypsin = { name: 'Trypsin', pct: 0, word: 'still trypsinogen (not cut)', barColor: GRAY, textColor: GRAY };
+    } else {
+      const pct = Math.round(interp(TRYPSIN_PTS, s.ph));
+      const word: Word = pct > 20 ? 'working' : pct > 0 ? 'slow' : 'wrong pH';
+      trypsin = {
+        name: 'Trypsin',
+        pct,
+        word,
+        barColor: word === 'working' ? TEAL : ORANGE,
+        textColor: word === 'working' ? TEAL : word === 'slow' ? ORANGE : GRAY,
+      };
+    }
+
+    return [amylase, pepsin, trypsin];
+  }
+
+  function stoppedReason(row: RowResult, s: TubeState): string {
+    if (row.word === 'destroyed by acid') return 'amylase was destroyed by earlier acid';
+    if (row.word === 'destroyed by high pH') return 'pepsin was destroyed by earlier high pH';
+    if (row.word === 'still pepsinogen') return 'pepsinogen needs acid (pH 3.8 or lower)';
+    if (row.word === 'still trypsinogen (not cut)') {
+      return s.epAdded
+        ? 'trypsinogen awaits pH 5.0 or higher'
+        : 'trypsinogen lacks the enteropeptidase cut';
+    }
+    const shortName = row.name === 'Salivary amylase' ? 'amylase' : row.name.toLowerCase();
+    return `${shortName} is at the wrong pH now`;
+  }
+
+  function buildStatus(rows: [RowResult, RowResult, RowResult], s: TubeState): string {
+    const [amylase, pepsin, trypsin] = rows;
+
+    // Special overlap discovery message
+    if (amylase.pct > 20 && pepsin.pct > 20) {
+      const base = 'Both salivary amylase and pepsin are working: earlier acid formed pepsin without destroying the amylase, and the current pH allows both to work.';
+      if (trypsin.pct > 20) return `${base} Trypsin works too.`;
+      if (trypsin.pct > 0) return `${base} Trypsin is slow.`;
+      if (!s.trypsinFormed) {
+        return `${base} ${s.epAdded ? 'Trypsinogen awaits pH 5.0 or higher.' : 'Trypsinogen is not cut.'}`;
       }
-      bar.style.opacity = active ? '1' : '0.62';
-      tag.textContent = enz.tag(i);
-    });
+      return `${base} Trypsin is at the wrong pH now.`;
+    }
+
+    const working = rows.filter((r) => r.word === 'working').map((r) => r.name.toLowerCase());
+    const slow = rows.filter((r) => r.word === 'slow').map((r) => `${r.name.toLowerCase()} is slow`);
+    const stopped = rows.filter((r) => r.pct === 0).map((r) => stoppedReason(r, s));
+
+    const parts: string[] = [];
+    if (working.length === 3) {
+      parts.push('All three work now.');
+    } else if (working.length === 2) {
+      parts.push(`${cap(working[0])} and ${working[1]} work now.`);
+    } else if (working.length === 1) {
+      parts.push(`${cap(working[0])} works now.`);
+    } else if (slow.length === 0) {
+      parts.push('None works now.');
+    }
+
+    if (slow.length > 0) {
+      parts.push(`${cap(slow.join(', '))}.`);
+    }
+    if (stopped.length > 0) {
+      parts.push(`Not working: ${stopped.join('; ')}.`);
+    }
+    return parts.join(' ');
+  }
+
+  function cap(str: string): string {
+    return str.charAt(0).toUpperCase() + str.slice(1);
+  }
+
+  function isFresh(s: TubeState): boolean {
+    return (
+      s.ph === 6.8 &&
+      s.minPh === 6.8 &&
+      !s.pepsinFormed &&
+      s.maxPhSincePepsin === null &&
+      !s.epAdded &&
+      !s.trypsinFormed
+    );
+  }
+
+  function openingState(): TubeState {
+    return {
+      ph: 7.5,
+      minPh: 2.0,
+      pepsinFormed: true,
+      maxPhSincePepsin: 7.5,
+      epAdded: false,
+      trypsinFormed: false,
+    };
+  }
+
+  function freshState(): TubeState {
+    return {
+      ph: 6.8,
+      minPh: 6.8,
+      pepsinFormed: false,
+      maxPhSincePepsin: null,
+      epAdded: false,
+      trypsinFormed: false,
+    };
   }
 
   document.querySelectorAll<HTMLElement>('[data-gitract]').forEach((root) => {
-    const locIn = root.querySelector<HTMLInputElement>('[data-in="loc"]')!;
-    const locOut = root.querySelector<HTMLElement>('[data-out="loc"]')!;
-    const locName = root.querySelector<HTMLElement>('[data-locname]')!;
-    const phEl = root.querySelector<HTMLElement>('[data-ph]')!;
-    const barsEl = root.querySelector<HTMLElement>('[data-bars]')!;
-    const whyEl = root.querySelector<HTMLElement>('[data-why]')!;
-    const phMark = root.querySelector<HTMLElement>('[data-phmark]')!;
+    // A button that locks or hides itself would drop a keyboard user at the top of the page: hand the focus to the sentence that changed.
+    root.addEventListener('click', (ev) => {
+      if (ev.detail !== 0) return;
+      window.setTimeout(() => {
+        const s = root.querySelector<HTMLElement>('[role="status"]:not([data-af-out])');
+        if (document.activeElement !== document.body || !s) return;
+        s.tabIndex = -1;
+        s.focus({ preventScroll: true });
+      }, 60);
+    });
+    const svg = root.querySelector<SVGSVGElement>('[data-svg]');
+    const phIn = root.querySelector<HTMLInputElement>('[data-in-ph]');
+    const phOut = root.querySelector<HTMLElement>('[data-out-ph]');
+    const epBtn = root.querySelector<HTMLButtonElement>('[data-btn-ep]');
+    const freshBtn = root.querySelector<HTMLButtonElement>('[data-btn-fresh]');
+    const epNote = root.querySelector<HTMLElement>('[data-note-ep]');
+    const freshNote = root.querySelector<HTMLElement>('[data-note-fresh]');
+    const statusEl = root.querySelector<HTMLElement>('[data-status]');
+    if (!svg || !phIn || !phOut || !epBtn || !freshBtn || !epNote || !freshNote || !statusEl) return;
 
-    buildBars(barsEl);
+    let state: TubeState = openingState();
 
-    function render() {
-      const i = parseInt(locIn.value, 10);
-      const loc = LOCS[i];
-      locOut.textContent = loc.name;
-      locIn.setAttribute('aria-valuetext', loc.name + ', pH ' + (loc.phText ?? loc.ph.toFixed(1)));
-      locName.textContent = loc.name;
-      const phText = loc.phText ?? loc.ph.toFixed(1);
-      phEl.textContent = phText;
-      phEl.style.color = loc.ph < 4 ? '#c0392b' : loc.ph > 7 ? ACCENT : NAVY;
-      phMark.style.left = ((loc.ph - 1) / 8) * 100 + '%';
-      phMark.style.background = loc.ph < 4 ? '#c0392b' : loc.ph > 7 ? ACCENT : NAVY;
-      phMark.dataset.label = loc.name + ' · pH ' + phText;
-      phMark.style.setProperty('--lx', i === 0 ? '-50%' : i === 1 ? '-12%' : '-88%'); // keep the label inside the card at the scale's ends
-      paint(barsEl, i);
-      whyEl.textContent = loc.why;
+    function applyPh(nextPh: number): void {
+      const ph = round1(nextPh);
+      state.ph = ph;
+      state.minPh = Math.min(state.minPh, ph);
+      if (!state.pepsinFormed && ph <= 3.8) {
+        state.pepsinFormed = true;
+        state.maxPhSincePepsin = ph;
+      } else if (state.pepsinFormed) {
+        state.maxPhSincePepsin = state.maxPhSincePepsin === null ? ph : Math.max(state.maxPhSincePepsin, ph);
+      }
+      if (state.epAdded && ph >= 5.0) {
+        state.trypsinFormed = true;
+      }
     }
-    locIn.addEventListener('input', render);
+
+    function render(): void {
+      const p = svg!;
+      p.replaceChildren();
+
+      const phText = state.ph.toFixed(1);
+      const minText = state.minPh.toFixed(1);
+      phIn!.value = phText;
+      phOut!.textContent = phText;
+      phIn!.setAttribute('aria-valuetext', `pH ${phText}`);
+
+      epBtn!.disabled = state.epAdded;
+      epNote!.textContent = state.epAdded ? 'Already added in this tube.' : '';
+
+      const fresh = isFresh(state);
+      freshBtn!.disabled = fresh;
+      freshNote!.textContent = fresh ? 'Already a fresh tube.' : '';
+
+      const rows = evaluate(state);
+
+      // White SVG background
+      p.appendChild(el('rect', { x: 0, y: 0, width: 340, height: 232, fill: '#ffffff' }));
+
+      // Tube (left column)
+      svgText(p, 'Tube', { x: 50, y: 20, 'text-anchor': 'middle', 'font-weight': 700, 'font-size': 13 });
+      const tubePath = 'M24 32 L24 148 A26 26 0 0 0 76 148 L76 32';
+      const liquidPath = 'M25.5 64 L25.5 148 A24.5 24.5 0 0 0 74.5 148 L74.5 64 Z';
+      p.appendChild(el('path', { d: liquidPath, fill: liquidTint(state.ph) }));
+      p.appendChild(el('line', { x1: 25.5, y1: 64, x2: 74.5, y2: 64, stroke: GRAY, 'stroke-width': 1 }));
+      p.appendChild(el('path', { d: tubePath, fill: 'none', stroke: INK, 'stroke-width': 2.4, 'stroke-linecap': 'round' }));
+      p.appendChild(el('line', { x1: 19, y1: 32, x2: 81, y2: 32, stroke: INK, 'stroke-width': 2.4, 'stroke-linecap': 'round' }));
+
+      svgText(p, `pH ${phText}`, { x: 50, y: 197, 'text-anchor': 'middle', 'font-weight': 700, 'font-size': 13.5, fill: INK });
+      svgText(p, `Low: ${minText}`, { x: 50, y: 217, 'text-anchor': 'middle', 'font-size': 12.5, fill: GRAY });
+
+      // Three enzyme rows (right column)
+      const RX = 104;
+      const RW = 222;
+      rows.forEach((row, i) => {
+        const yBase = 24 + i * 72;
+        svgText(p, row.name, { x: RX, y: yBase + 10, 'font-weight': 700, 'font-size': 13, fill: INK });
+        svgText(p, `${row.pct}%`, { x: RX + RW, y: yBase + 10, 'text-anchor': 'end', 'font-weight': 700, 'font-size': 13, fill: row.pct > 0 ? row.barColor : GRAY });
+
+        // Bar track
+        p.appendChild(el('rect', { x: RX, y: yBase + 18, width: RW, height: 15, rx: 4, fill: TRACK_BG, stroke: TRACK_LINE, 'stroke-width': 1 }));
+        if (row.pct > 0) {
+          const fillW = Math.max(4, (row.pct / 100) * RW);
+          p.appendChild(el('rect', { x: RX, y: yBase + 18, width: fillW, height: 15, rx: 4, fill: row.barColor }));
+        }
+
+        // Status word
+        svgText(p, row.word, { x: RX, y: yBase + 50, 'font-size': 12.5, fill: row.textColor });
+      });
+
+      const statusText = buildStatus(rows, state);
+      statusEl!.textContent = statusText;
+
+      const rowSummary = rows.map((r) => `${r.name} ${r.pct} percent (${r.word})`).join('; ');
+      p.setAttribute('aria-label', `Test tube at pH ${phText}, lowest pH reached ${minText}. ${rowSummary}.`);
+    }
+
+    phIn.addEventListener('input', () => {
+      applyPh(parseFloat(phIn.value));
+      render();
+    });
+
+    epBtn.addEventListener('click', () => {
+      if (state.epAdded) return;
+      state.epAdded = true;
+      if (state.ph >= 5.0) state.trypsinFormed = true;
+      render();
+    });
+
+    freshBtn.addEventListener('click', () => {
+      if (isFresh(state)) return;
+      state = freshState();
+      render();
+    });
+
     render();
   });
 </script>
 
 <style is:global>
   .get { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
-  .get-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-2); }
+  .get-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-3); }
   .get-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
-  .get-stage { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: var(--ddp-space-2); }
-  .get-loc { font-size: var(--ddp-text-lg); font-weight: 700; color: var(--ddp-color-primary); }
-  .get-ph { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
-  .get-ph strong { font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); }
-  .get-phscale { margin: 1.3rem 0.6rem var(--ddp-space-3); }
-  .get-phtrack { position: relative; height: 10px; border-radius: 999px; background: linear-gradient(90deg, #c0392b 0%, color-mix(in srgb, #c0392b 35%, #fff) 35%, #f2f0ea 75%, color-mix(in srgb, var(--ddp-color-accent) 70%, #fff) 100%); border: 1px solid var(--ddp-color-line); }
-  .get-phmark { position: absolute; top: 50%; left: 10%; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--ddp-color-primary); transform: translate(-50%, -50%); transition: left 0.35s ease, background 0.35s; }
-  .get-phmark::before { content: attr(data-label); position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(var(--lx, -50%)); font-family: var(--ddp-font-mono); font-size: 0.68rem; font-weight: 700; color: var(--ddp-color-primary); white-space: nowrap; }
-  .get-phwords { display: flex; justify-content: space-between; font-size: 0.66rem; color: var(--ddp-color-muted); }
-  @media (prefers-reduced-motion: reduce) { .get-phmark { transition: none; } }
-  .get-phlabels { position: relative; height: 1.1rem; margin-top: 0.25rem; }
-  .get-phlabels span { position: absolute; top: 0; font-family: var(--ddp-font-mono); font-size: 0.66rem; color: var(--ddp-color-muted); white-space: nowrap; transform: translateX(-50%); }
-  .get-phlabels span:first-child { transform: none; }
-  .get-phlabels span:last-child { transform: translateX(-100%); }
-  .get-slabel { display: flex; flex-direction: column; gap: 0.15rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); margin-bottom: var(--ddp-space-3); }
+  .get-svg { display: block; width: 100%; max-width: 520px; margin: 0 auto; height: auto; background: #ffffff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .get-controls { display: flex; flex-direction: column; gap: var(--ddp-space-3); margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
+  .get-slabel { display: flex; flex-direction: column; gap: 0.25rem; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
   .get-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
-  .get-slabel input { accent-color: var(--ddp-color-accent); }
-  .get-ticks { display: flex; justify-content: space-between; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
-  .get-bars { list-style: none; margin: 0 0 var(--ddp-space-3); padding: 0; display: grid; grid-template-columns: 1fr; gap: var(--ddp-space-2); }
-  .get-bar { border: 1px solid var(--ddp-color-line); border-radius: var(--ddp-radius-sm); padding: var(--ddp-space-2) var(--ddp-space-3); transition: opacity 0.15s; }
-  .get-bar-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.3rem; }
-  .get-bar-name { font-size: var(--ddp-text-sm); font-weight: 700; color: var(--ddp-color-primary); }
-  .get-bar-switch { display: block; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-ink-soft); }
-  .get-bar-opt { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
-  .get-bar-track { height: 9px; border-radius: 999px; background: color-mix(in srgb, var(--ddp-color-line) 60%, #fff); overflow: hidden; }
-  .get-bar-fill { height: 100%; width: 18%; border-radius: 999px; transition: width 0.18s ease, background 0.18s, opacity 0.18s; }
-  .get-bar-tag { display: block; margin-top: 0.28rem; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
-  .get .get-why { margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 3.4em; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
-  .get .get-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  .get-slabel input { width: 100%; min-height: 36px; accent-color: var(--ddp-color-accent); }
+  .get-slabel input:focus-visible, .get-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .get-btns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2) var(--ddp-space-3); align-items: start; }
+  .get-btn-wrap { display: flex; flex-direction: column; gap: 0.2rem; }
+  .get-btn { width: 100%; min-height: 44px; padding: 0.55rem 0.9rem; font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); background: var(--ddp-color-accent-soft); border: 1px solid var(--ddp-color-accent); border-radius: 8px; cursor: pointer; }
+  .get-btn-sec { background: var(--ddp-color-surface); border-color: var(--ddp-color-line); }
+  .get-btn:hover:not(:disabled) { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); }
+  .get-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .get-btn-note { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.35; }
+  .get-btn-note:empty { display: none; }
+  .get-status { margin: var(--ddp-space-2) 0 0; padding: var(--ddp-space-2) var(--ddp-space-3); font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.5; background: var(--ddp-color-accent-soft); border-radius: 6px; }
+  .get-tasks { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); line-height: 1.45; }
+  .get-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.45; }
+  @media (max-width: 520px) {
+    .get-btns { grid-template-columns: 1fr; }
+  }
 </style>

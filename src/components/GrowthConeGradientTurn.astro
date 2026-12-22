@@ -1,151 +1,468 @@
 ---
 /**
- * GrowthConeGradientTurn — a growth cone sits in a gradient of an attractive cue. Two
- * sliders set the steepness of the gradient and its level. Following the lesson, a cue
- * shifts actin assembly, flow or adhesion on the side nearer the source, and turning is
- * the difference in that balance between the two sides. In this sketch each side's
- * response is simply proportional to the cue it meets, so the turn follows the
- * difference across the width of the cone and an equal rise on both sides cancels.
- * Schematic relative units throughout. Self-contained vanilla-TS Astro island. Original.
+ * GrowthConeGradientTurn: compares two steering rules in a 1/distance pipette gradient.
+ * Student predicts which cone changes its turn when distance doubles to 200 micrometers and cue rises 4x,
+ * then tests distance (30 to 300 micrometers, step 5) and cue level (0.25x to 4x, 5 steps).
+ * Model: near = s * 100 / (d - 5), far = s * 100 / (d + 5), diff = near - far,
+ * pct = (near / far - 1) * 100. Displayed near and far use 3 decimals, displayed diff is
+ * their difference (3 decimals), and pct uses 1 decimal. Turn angles scale linearly from
+ * 15 deg at d = 100, s = 1, capped at 70 deg. Self-contained vanilla-TS Astro component. Original.
  */
+import AnswerFirst from './AnswerFirst.astro';
 ---
 
 <figure class="gct card" data-gct>
-  <figcaption class="gct-head">Reading a gradient across the width of a growth cone<span class="gct-chip">⚙ original · interactive</span></figcaption>
+  <figcaption class="gct-head">
+    <span>Compare distance and cue on growth cones</span>
+    <span class="gct-chip">⚙ original · interactive</span>
+  </figcaption>
 
-  <svg class="gct-svg" viewBox="0 0 340 250" role="img" aria-label="A growth cone in a gradient of an attractive cue (as in the NGF pipette assay) that is higher on its right side, with the path the sketch predicts" data-plot></svg>
+  <AnswerFirst
+    name="gct"
+    question="Start with the pipette 100 µm away. Move it out to 200 µm and make the cue in it 4 times as strong. One growth cone steers by the difference in amount between its two sides, another by the percentage difference. Which one clearly changes its turn?"
+    choices={[
+      {
+        text: 'The one that steers by the amount.',
+        why: 'Twice as far makes the difference in amount about four times smaller, and four times the cue almost restores it: the two sides still differ by about 0.10. The percentage drops from about 10% to about 5%, and no amount of cue can bring it back.',
+      },
+      {
+        text: 'The one that steers by the percentage: it turns about half as hard.',
+        why: 'The percentage depends only on distance, and it drops from about 10% to about 5%. The difference in amount shrinks about four times with distance and grows four times with the cue, so it ends almost where it began.',
+        ok: true,
+      },
+      {
+        text: 'Neither: four times the cue makes up for the distance.',
+        why: 'For the difference in amount it does. For the percentage it cannot: both sides get four times as much, so the ratio between them stays at the new, smaller value.',
+      },
+      {
+        text: 'Both turn harder: there is more cue.',
+        why: 'Both sides meet more cue, but steering is about how the sides differ. The difference in amount is still about 0.10, and the percentage has roughly halved.',
+      },
+    ]}
+  >
+    <svg
+      class="gct-svg"
+      viewBox="0 0 340 278"
+      role="img"
+      aria-label="Two growth cones side by side, each with a pipette to its right. Left cone reads the amount and right cone reads the percentage."
+      data-plot
+    ></svg>
 
-  <div class="gct-controls">
-    <label class="gct-slabel"><span>Steepness: attractive cue change across the cone <em data-out="steep">2.0</em> <small>(relative units)</small></span>
-      <input type="range" data-in="steep" min="0" max="4" step="0.25" value="2" />
-    </label>
-    <label class="gct-slabel"><span>Level: attractive cue at the cone’s center <em data-out="level">6.0</em> <small>(relative units)</small></span>
-      <input type="range" data-in="level" min="2" max="10" step="0.5" value="6" />
-    </label>
-  </div>
+    <div class="gct-controls">
+      <label class="gct-slabel">
+        <span class="gct-label-row">
+          <span>Distance to the pipette</span>
+          <em data-out="dist">200 µm</em>
+        </span>
+        <input type="range" data-in="dist" min="30" max="300" step="5" value="200" />
+        <span class="gct-ticks" aria-hidden="true">
+          <span>30 µm</span>
+          <span>165 µm</span>
+          <span>300 µm</span>
+        </span>
+      </label>
 
-  <dl class="gct-readout">
-    <div><dt>Attractive cue, side away from source</dt><dd data-r-far>5.0</dd></div>
-    <div><dt>Attractive cue, side nearer source</dt><dd data-r-near>7.0</dd></div>
-    <div><dt>Difference across the cone</dt><dd data-r-diff>2.0</dd></div>
-  </dl>
-  <p class="gct-why" data-why role="status"></p>
+      <label class="gct-slabel">
+        <span class="gct-label-row">
+          <span>Cue in the pipette</span>
+          <em data-out="cue">4×</em>
+        </span>
+        <input type="range" data-in="cue" min="0" max="4" step="1" value="4" />
+        <span class="gct-ticks" aria-hidden="true">
+          <span>0.25×</span>
+          <span>0.5×</span>
+          <span>1×</span>
+          <span>2×</span>
+          <span>4×</span>
+        </span>
+      </label>
+    </div>
 
-  <p class="gct-foot">In this sketch, each side’s response is assumed proportional to the cue it meets, so only the difference across the cone matters. The lesson says turning is a difference in balance between the two sides, not how that balance depends on cue; these numbers and the path are invented.</p>
+    <dl class="gct-readout">
+      <div><dt>Near side</dt><dd data-r-near>2.051</dd></div>
+      <div><dt>Far side</dt><dd data-r-far>1.951</dd></div>
+      <div><dt>Difference in amount</dt><dd data-r-diff>0.100</dd></div>
+      <div><dt>Percentage more (near)</dt><dd data-r-pct>5.1%</dd></div>
+    </dl>
+
+    <p class="gct-task">You want an experiment that tells these two growth cones apart. Which change does it, moving the pipette or changing the cue?</p>
+
+    <p class="gct-status" data-status role="status"></p>
+
+    <p class="gct-sketch">In this sketch: the turn angles are made up. Real growth cones may do neither exactly.</p>
+  </AnswerFirst>
 </figure>
 
 <script>
   const NS = 'http://www.w3.org/2000/svg';
-  const ACCENT = '#0e7c86', ORANGE = '#e57200', INK = '#4b4b55', FAINT = '#b9b9c2';
-  function el(name: string, attrs: Record<string, string | number>): SVGElement {
-    const e = document.createElementNS(NS, name);
-    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
-    return e;
+  const TEXT = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const ORANGE = '#c25400';
+  const GRAY = '#6a6a76';
+  const WHITE = '#ffffff';
+  const PANEL_LINE = '#d2d2da';
+
+  const S_STEPS = [0.25, 0.5, 1, 2, 4] as const;
+  const S_LABELS = ['0.25×', '0.5×', '1×', '2×', '4×'] as const;
+  const DIFF0 = 100 / 95 - 100 / 105;
+  const PCT0 = (105 / 95 - 1) * 100;
+  const CAP_DEG = 70;
+
+  let seq = 0;
+
+  function el(name: string, attrs: Record<string, string | number>, text?: string): SVGElement {
+    const node = document.createElementNS(NS, name);
+    for (const [k, v] of Object.entries(attrs)) {
+      node.setAttribute(k, String(v));
+    }
+    if (text !== undefined) node.textContent = text;
+    return node;
   }
-  function txt(x: number, y: number, s: string, size: number, fill: string, anchor = 'start', weight = 400): SVGElement {
-    const t = el('text', { x, y, 'font-size': size, fill, 'text-anchor': anchor, 'font-weight': weight });
-    t.textContent = s;
-    return t;
+
+  function drawConePanel(
+    svg: SVGElement,
+    clipId: string,
+    panelX: number,
+    caption: string,
+    color: string,
+    turnDeg: number,
+    d: number,
+    sIdx: number,
+  ): void {
+    const panelY = 8;
+    const panelW = 160;
+    const panelH = 240;
+    const cx = panelX + panelW / 2;
+    const ax = panelX + 38;
+    const ay = 172;
+    const shaftLen = 58;
+    const thRad = (turnDeg * Math.PI) / 180;
+    const tipX = ax + shaftLen * Math.sin(thRad);
+    const tipY = ay - shaftLen * Math.cos(thRad);
+
+    // Panel border
+    svg.appendChild(el('rect', { x: panelX, y: panelY, width: panelW, height: panelH, rx: 10, fill: WHITE, stroke: PANEL_LINE, 'stroke-width': 1.2 }));
+
+    // Clip group for cue plume so it never leaves its panel
+    const clipped = el('g', { 'clip-path': `url(#${clipId})` });
+    const pipOffset = 72 + ((d - 30) / 270) * 28;
+    const pipX = ax + pipOffset;
+    const pipY = 84;
+    const plumeR = 13 + sIdx * 6;
+    const plumeOpacity = 0.1 + sIdx * 0.11;
+    clipped.appendChild(el('circle', { cx: pipX, cy: pipY, r: plumeR, fill: ORANGE, 'fill-opacity': plumeOpacity.toFixed(2) }));
+    clipped.appendChild(el('circle', { cx: pipX, cy: pipY, r: (plumeR * 0.52).toFixed(1), fill: ORANGE, 'fill-opacity': (plumeOpacity * 0.9).toFixed(2) }));
+    svg.appendChild(clipped);
+
+    // Top caption (above plume/pipette area)
+    svg.appendChild(el('text', { x: cx, y: 28, 'font-size': 12.5, 'font-weight': 700, 'text-anchor': 'middle', fill: TEXT }, caption));
+
+    // Straight-ahead dashed reference line
+    svg.appendChild(el('line', { x1: ax, y1: ay, x2: ax, y2: 76, stroke: GRAY, 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }));
+
+    // Pipette angled down-left toward the cone
+    const pipPath = `M ${pipX.toFixed(1)} ${pipY} L ${(pipX + 9).toFixed(1)} ${pipY - 26} L ${(pipX + 16).toFixed(1)} ${pipY - 22} L ${(pipX + 2.5).toFixed(1)} ${pipY + 2} Z`;
+    svg.appendChild(el('path', { d: pipPath, fill: WHITE, stroke: TEXT, 'stroke-width': 1.4, 'stroke-linejoin': 'round' }));
+    svg.appendChild(el('circle', { cx: pipX.toFixed(1), cy: pipY + 1, r: 2.2, fill: ORANGE }));
+
+    // Angle arc between straight-ahead and bent axon
+    if (turnDeg >= 1) {
+      const arcR = 28;
+      const arcEndX = ax + arcR * Math.sin(thRad);
+      const arcEndY = ay - arcR * Math.cos(thRad);
+      const arcD = `M ${ax} ${ay - arcR} A ${arcR} ${arcR} 0 0 1 ${arcEndX.toFixed(1)} ${arcEndY.toFixed(1)}`;
+      svg.appendChild(el('path', { d: arcD, fill: 'none', stroke: color, 'stroke-width': 1.6 }));
+    }
+
+    // Axon shaft: short straight base, then bent segment at exact turnDeg
+    svg.appendChild(el('line', { x1: ax, y1: 194, x2: ax, y2: ay, stroke: color, 'stroke-width': 5, 'stroke-linecap': 'round' }));
+    svg.appendChild(el('line', { x1: ax, y1: ay, x2: tipX.toFixed(1), y2: tipY.toFixed(1), stroke: color, 'stroke-width': 5, 'stroke-linecap': 'round' }));
+
+    // Growth cone fan rotated along heading turnDeg
+    const cone = el('g', { transform: `translate(${tipX.toFixed(1)} ${tipY.toFixed(1)}) rotate(${turnDeg.toFixed(1)})` });
+    cone.appendChild(
+      el('path', {
+        d: 'M -3 3 L -11 -7 Q -5 -13 0 -10 Q 5 -13 11 -7 L 3 3 Z',
+        fill: color,
+        'fill-opacity': '0.3',
+        stroke: color,
+        'stroke-width': 1.5,
+        'stroke-linejoin': 'round',
+      }),
+    );
+    cone.appendChild(el('line', { x1: -8, y1: -8, x2: -11, y2: -14, stroke: color, 'stroke-width': 1.3, 'stroke-linecap': 'round' }));
+    cone.appendChild(el('line', { x1: 0, y1: -10, x2: 0, y2: -16, stroke: color, 'stroke-width': 1.3, 'stroke-linecap': 'round' }));
+    cone.appendChild(el('line', { x1: 8, y1: -8, x2: 11, y2: -14, stroke: color, 'stroke-width': 1.3, 'stroke-linecap': 'round' }));
+    svg.appendChild(cone);
+
+    // Printed turn angle below the axon base
+    const degInt = Math.round(turnDeg);
+    svg.appendChild(el('text', { x: cx, y: 217, 'font-size': 13, 'font-weight': 700, 'text-anchor': 'middle', fill: color }, `turns ${degInt}°`));
+
+    if (turnDeg >= CAP_DEG) {
+      svg.appendChild(el('text', { x: cx, y: 237, 'font-size': 12.5, 'text-anchor': 'middle', fill: color }, 'sharpest turn drawn'));
+    }
   }
+
   document.querySelectorAll<HTMLElement>('[data-gct]').forEach((root) => {
-    const plot = root.querySelector<SVGSVGElement>('[data-plot]')!;
-    const q = (s: string) => root.querySelector<HTMLInputElement>(s)!;
-    const o = (s: string) => root.querySelector<HTMLElement>(s)!;
-    const steepIn = q('[data-in="steep"]'), levelIn = q('[data-in="level"]');
-    const steepOut = o('[data-out="steep"]'), levelOut = o('[data-out="level"]');
-    const rFar = o('[data-r-far]'), rNear = o('[data-r-near]'), rDiff = o('[data-r-diff]'), why = o('[data-why]');
+    const plot = root.querySelector<SVGSVGElement>('[data-plot]');
+    const dIn = root.querySelector<HTMLInputElement>('[data-in="dist"]');
+    const cIn = root.querySelector<HTMLInputElement>('[data-in="cue"]');
+    const dOut = root.querySelector<HTMLElement>('[data-out="dist"]');
+    const cOut = root.querySelector<HTMLElement>('[data-out="cue"]');
+    const rNear = root.querySelector<HTMLElement>('[data-r-near]');
+    const rFar = root.querySelector<HTMLElement>('[data-r-far]');
+    const rDiff = root.querySelector<HTMLElement>('[data-r-diff]');
+    const rPct = root.querySelector<HTMLElement>('[data-r-pct]');
+    const statusEl = root.querySelector<HTMLElement>('[data-status]');
 
-    const CX = 170, HALF = 55, CMAX = 12; // cone centre x, half-width in px (full width = one "cone width"), top of scale
-    const FIELD_TOP = 70, FIELD_BOT = 246;
+    if (!plot || !dIn || !cIn || !dOut || !cOut || !rNear || !rFar || !rDiff || !rPct || !statusEl) {
+      return;
+    }
 
-    function render() {
-      const steep = parseFloat(steepIn.value);
-      const level = parseFloat(levelIn.value);
-      const cNear = level + steep / 2, cFar = level - steep / 2;
-      const diff = cNear - cFar;
-      steepOut.textContent = steep.toFixed(1);
-      levelOut.textContent = level.toFixed(1);
-      rFar.textContent = cFar.toFixed(1);
-      rNear.textContent = cNear.toFixed(1);
-      rDiff.textContent = diff.toFixed(1);
+    seq += 1;
+    const clipLeft = `gct-clip-l-${seq}`;
+    const clipRight = `gct-clip-r-${seq}`;
+
+    function buildStatus(d: number, s: number, turnA: number, turnB: number): string {
+      if (Math.abs(turnA - turnB) < 2) {
+        return 'The two turns are less than 2° apart, too close to tell these growth cones apart.';
+      }
+
+      const tA = Math.round(turnA);
+      const tB = Math.round(turnB);
+      const head = `At this setting they turn differently (${tA}° and ${tB}°), so it could tell them apart.`;
+      if (d === 100 && s !== 1) {
+        return `${head} Only the amount changed. This is the clean test.`;
+      }
+      if (d === 200 && s === 4) {
+        return `${head} Compared with 100 µm and 1×, the difference in amount is nearly unchanged, while the percentage roughly halved.`;
+      }
+      if (d !== 100 && s === 1) {
+        const dirWord = d < 100 ? 'closer' : 'farther';
+        const changeWord = d < 100 ? 'grew' : 'fell';
+        return `${head} Moving the pipette ${dirWord} changed both, and the amount ${changeWord} faster than the percentage, so it separates them less cleanly.`;
+      }
+      const winner = turnA > turnB ? 'amount' : 'percentage';
+      return `${head} Both distance and cue changed, so both measures shifted, with the ${winner} cone turning harder.`;
+    }
+
+    function render(): void {
+      if (!plot || !dIn || !cIn || !dOut || !cOut || !rNear || !rFar || !rDiff || !rPct || !statusEl) {
+        return;
+      }
+
+      const d = Number(dIn.value);
+      const sIdx = Number(cIn.value);
+      const s = S_STEPS[sIdx];
+      const sLabel = S_LABELS[sIdx];
+
+      const near = (s * 100) / (d - 5);
+      const far = (s * 100) / (d + 5);
+      const diff = near - far;
+      const pct = (near / far - 1) * 100;
+      const turnA = Math.min(CAP_DEG, (15 * diff) / DIFF0);
+      const turnB = Math.min(CAP_DEG, (15 * pct) / PCT0);
+
+      dOut.textContent = `${d} µm`;
+      cOut.textContent = sLabel;
+      dIn.setAttribute('aria-valuetext', `${d} micrometers from growth cone center to pipette`);
+      cIn.setAttribute('aria-valuetext', s === 1 ? 'the starting cue in the pipette' : `${s} times the starting cue in the pipette`);
+
+      const nearStr = near.toFixed(3);
+      const farStr = far.toFixed(3);
+      const diffStr = (Number(nearStr) - Number(farStr)).toFixed(3);
+      const pctStr = `${pct.toFixed(1)}%`;
+
+      rNear.textContent = nearStr;
+      rFar.textContent = farStr;
+      rDiff.textContent = diffStr;
+      rPct.textContent = pctStr;
 
       plot.replaceChildren();
-      // cue field: darker orange where the cue is higher; rises to the right
-      for (let x = 10; x < 330; x += 8) {
-        const c = Math.max(0, level + steep * ((x + 4 - CX) / (2 * HALF)));
-        plot.appendChild(el('rect', { x, y: FIELD_TOP, width: 8.5, height: FIELD_BOT - FIELD_TOP, fill: ORANGE, 'fill-opacity': (Math.min(c, 14) / 14 * 0.55).toFixed(3) }));
-      }
-      plot.appendChild(el('rect', { x: 10, y: FIELD_TOP, width: 320, height: FIELD_BOT - FIELD_TOP, fill: 'none', stroke: FAINT, 'stroke-width': 1 }));
-      plot.appendChild(txt(14, FIELD_TOP + 12, 'cue (darker = more)', 9, INK));
-      plot.appendChild(txt(326, FIELD_TOP + 12, 'source this way →', 9, INK, 'end', 700));
+      const defs = el('defs', {});
+      const cl = el('clipPath', { id: clipLeft });
+      cl.appendChild(el('rect', { x: 6, y: 8, width: 160, height: 240, rx: 10 }));
+      const cr = el('clipPath', { id: clipRight });
+      cr.appendChild(el('rect', { x: 174, y: 8, width: 160, height: 240, rx: 10 }));
+      defs.appendChild(cl);
+      defs.appendChild(cr);
+      plot.appendChild(defs);
 
-      // header: the cue met by each side, as bars
-      plot.appendChild(txt(14, 14, 'Attractive cue met by each side (relative units)', 10, INK, 'start', 700));
-      const bar = (y: number, label: string, c: number, fill: string) => {
-        plot.appendChild(txt(14, y + 9, label, 9, INK));
-        plot.appendChild(el('rect', { x: 130, y, width: 190 * Math.min(c, CMAX) / CMAX, height: 11, fill, rx: 2 }));
-        plot.appendChild(txt(Math.min(134 + 190 * Math.min(c, CMAX) / CMAX, 308), y + 9, c.toFixed(1), 9, INK, 'start'));
-      };
-      bar(22, 'side nearer the source', cNear, ORANGE);
-      bar(38, 'side away from source', cFar, '#f3b27a');
+      drawConePanel(plot, clipLeft, 6, 'reads the amount', ORANGE, turnA, d, sIdx);
+      drawConePanel(plot, clipRight, 174, 'reads the percentage', TEAL, turnB, d, sIdx);
 
-      // growth cone: central axon shaft, fan split into two halves shaded by the cue each meets
-      plot.appendChild(el('line', { x1: CX, y1: 246, x2: CX, y2: 168, stroke: ACCENT, 'stroke-width': 8, 'stroke-linecap': 'butt' }));
-      const shade = (c: number) => (0.25 + 0.5 * Math.min(c, CMAX) / CMAX).toFixed(3);
-      plot.appendChild(el('path', { d: `M${CX} 170 L${CX - 12} 170 L${CX - HALF} 130 Q${CX - HALF / 2} 112 ${CX} 116 Z`, fill: ACCENT, 'fill-opacity': shade(cFar), stroke: ACCENT, 'stroke-width': 1.2 }));
-      plot.appendChild(el('path', { d: `M${CX} 170 L${CX + 12} 170 L${CX + HALF} 130 Q${CX + HALF / 2} 112 ${CX} 116 Z`, fill: ACCENT, 'fill-opacity': shade(cNear), stroke: ACCENT, 'stroke-width': 1.2 }));
-      for (let i = -3; i <= 3; i++) {
-        const fx = CX + i * 15, fy = 118 + Math.abs(i) * 4.2;
-        plot.appendChild(el('line', { x1: fx, y1: fy, x2: fx + i * 2.2, y2: fy - 13, stroke: ACCENT, 'stroke-width': 1.3, 'stroke-linecap': 'round' }));
-      }
-      // width marker
-      plot.appendChild(el('line', { x1: CX - HALF, y1: 187, x2: CX + HALF, y2: 187, stroke: INK, 'stroke-width': 1 }));
-      plot.appendChild(el('line', { x1: CX - HALF, y1: 183, x2: CX - HALF, y2: 191, stroke: INK, 'stroke-width': 1 }));
-      plot.appendChild(el('line', { x1: CX + HALF, y1: 183, x2: CX + HALF, y2: 191, stroke: INK, 'stroke-width': 1 }));
-      plot.appendChild(txt(CX, 202, 'width of the growth cone', 9, INK, 'middle'));
-      plot.appendChild(txt(CX - HALF - 4, 160, 'away', 9, INK, 'end'));
-      plot.appendChild(txt(CX + HALF + 4, 160, 'near', 9, INK, 'start'));
+      plot.appendChild(
+        el(
+          'text',
+          { x: 170, y: 268, 'font-size': 12.5, 'text-anchor': 'middle', fill: GRAY },
+          `Pipette at right (${d} µm, cue ${sLabel})`,
+        ),
+      );
 
-      // predicted path: heading bends toward the source in proportion to the difference
-      let x = CX, y = 108, th = 0, d = `M${x} ${y}`;
-      for (let i = 0; i < 12; i++) {
-        th += 0.02 * diff;
-        x += Math.sin(th) * 4.5;
-        y -= Math.cos(th) * 4.5;
-        d += ` L${x.toFixed(1)} ${y.toFixed(1)}`;
-      }
-      plot.appendChild(el('path', { d, fill: 'none', stroke: INK, 'stroke-width': 2, 'stroke-dasharray': '5 3' }));
-      plot.appendChild(el('circle', { cx: x, cy: y, r: 3.5, fill: INK }));
-      plot.appendChild(txt(Math.min(x + 8, 190), Math.max(y - 2, FIELD_TOP + 26), diff === 0 ? 'keeps its heading (sketch)' : 'path (sketch, not to scale)', 9, INK, 'start', 700));
+      const statusText = buildStatus(d, s, turnA, turnB);
+      statusEl.textContent = statusText;
+      statusEl.classList.toggle('is-split', Math.abs(turnA - turnB) >= 2);
 
-      const sentence = diff === 0
-        ? `The cue is ${level.toFixed(1)} on both sides, so nothing differs between them. Turning is a difference in the balance between the two sides, so in this sketch the growth cone keeps its heading, even though the cue is present.`
-        : `The cue is ${cNear.toFixed(1)} on the side nearer the source and ${cFar.toFixed(1)} on the other, a difference of ${diff.toFixed(1)} across the cone. The cue shifts actin assembly, flow or adhesion on the nearer side, and microtubules follow the side that is gaining, so the growth cone turns toward the source. Raising the level lifts both sides together and does not change the difference in this sketch.`;
-      why.textContent = sentence;
+      const tA = Math.round(turnA);
+      const tB = Math.round(turnB);
+      const capA = turnA >= CAP_DEG ? ' (sharpest turn drawn)' : '';
+      const capB = turnB >= CAP_DEG ? ' (sharpest turn drawn)' : '';
+      plot.setAttribute(
+        'aria-label',
+        `Two growth cones with a pipette at right, ${d} micrometers away, cue ${sLabel}. Cone that reads the amount turns ${tA} degrees${capA}. Cone that reads the percentage turns ${tB} degrees${capB}.`,
+      );
     }
-    [steepIn, levelIn].forEach((s) => s.addEventListener('input', render));
+
+    dIn.addEventListener('input', render);
+    cIn.addEventListener('input', render);
     render();
   });
 </script>
 
-<style>
-  .gct { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
-  .gct-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
-  .gct-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
-  .gct-svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
-  .gct-controls { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2) var(--ddp-space-4); margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
-  .gct-slabel { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
-  .gct-slabel small { font-size: inherit; color: var(--ddp-color-muted); }
-  .gct-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
-  .gct-slabel input { accent-color: var(--ddp-color-accent); }
-  .gct-readout { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
-  .gct-readout div { display: flex; flex-direction: column; gap: 0.1rem; }
-  .gct-readout dt { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
-  .gct-readout dd { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); font-weight: 700; }
-  .gct-why { margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 6em; }
-  .gct-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
-  @media (max-width: 480px) {
-    .gct-controls { grid-template-columns: 1fr; }
-    .gct-readout { grid-template-columns: 1fr; }
+<style is:global>
+  .gct {
+    padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4);
+    margin: var(--ddp-space-5) 0;
+    box-sizing: border-box;
+  }
+  .gct-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.3rem;
+    font-weight: 600;
+    font-size: var(--ddp-text-sm);
+    color: var(--ddp-color-ink);
+    margin-bottom: var(--ddp-space-3);
+  }
+  .gct-chip {
+    font-family: var(--ddp-font-mono);
+    font-size: var(--ddp-text-xs);
+    font-weight: 400;
+    color: var(--ddp-color-muted);
+  }
+  .gct-svg {
+    display: block;
+    width: 100%;
+    max-width: 520px;
+    margin: 0 auto var(--ddp-space-3);
+    height: auto;
+    background: #fff;
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 6px;
+  }
+  .gct-controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--ddp-space-3) var(--ddp-space-4);
+    margin: var(--ddp-space-2) 0 var(--ddp-space-3);
+  }
+  .gct-slabel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-ink-soft);
+    min-width: 0;
+  }
+  .gct-label-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+  .gct-slabel em {
+    font-style: normal;
+    font-weight: 700;
+    font-family: var(--ddp-font-mono);
+    color: var(--ddp-color-accent);
+  }
+  .gct-slabel input[type='range'] {
+    width: 100%;
+    min-width: 0;
+    margin: 0.2rem 0;
+    accent-color: var(--ddp-color-accent);
+    min-height: 28px;
+  }
+  .gct-slabel input[type='range']:focus-visible {
+    outline: 2px solid var(--ddp-color-secondary);
+    outline-offset: 2px;
+  }
+  .gct-ticks {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.2rem;
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-muted);
+  }
+  .gct-readout {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--ddp-space-2);
+    margin: var(--ddp-space-2) 0 var(--ddp-space-3);
+    padding: var(--ddp-space-2) var(--ddp-space-3);
+    background: var(--ddp-color-surface);
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 6px;
+  }
+  .gct-readout div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+  .gct-readout dt {
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-muted);
+  }
+  .gct-readout dd {
+    margin: 0;
+    font-family: var(--ddp-font-mono);
+    font-size: var(--ddp-text-sm);
+    font-weight: 700;
+    color: var(--ddp-color-ink);
+    overflow-wrap: anywhere;
+  }
+  .gct-task {
+    margin: 0 0 var(--ddp-space-2);
+    font-size: var(--ddp-text-sm);
+    line-height: 1.45;
+    color: var(--ddp-color-ink);
+    font-weight: 600;
+  }
+  .gct-status {
+    margin: 0 0 var(--ddp-space-2);
+    padding: var(--ddp-space-2) var(--ddp-space-3);
+    border-radius: 6px;
+    background: var(--ddp-color-accent-soft);
+    border-left: 3px solid var(--ddp-color-accent);
+    font-size: var(--ddp-text-sm);
+    line-height: 1.45;
+    color: var(--ddp-color-ink);
+  }
+  .gct-status.is-split {
+    background: var(--ddp-color-verified-soft);
+    border-left-color: var(--ddp-color-verified);
+  }
+  .gct-sketch {
+    margin: var(--ddp-space-2) 0 0;
+    font-size: var(--ddp-text-xs);
+    line-height: 1.45;
+    color: var(--ddp-color-muted);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .gct-status {
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+  }
+  @media (max-width: 560px) {
+    .gct-controls {
+      grid-template-columns: 1fr;
+    }
+    .gct-readout {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 </style>

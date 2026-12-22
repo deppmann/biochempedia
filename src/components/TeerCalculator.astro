@@ -1,199 +1,502 @@
 ---
 /**
- * TeerCalculator — the worked TEER problem from the epithelia lesson. Readings for the
- * monolayer and the blank insert plus the insert area go through the lesson's three steps
- * (subtract the blank, multiply by area, compare), beside a sketch of the sheet as resistors:
- * through cells and between cells, with a filter-and-fluid resistor in series. A toggle swaps the
- * control monolayer for the claudin-2 monolayer. Original; self-contained vanilla-TS island.
+ * TeerCalculator: compare transepithelial electrical resistance (TEER) with and
+ * without subtracting the blank insert reading. Uses AnswerFirst before showing
+ * two full-width stacked share bars, TEER values, fold drops, and sliders.
+ * Self-contained vanilla-TS Astro island. Original.
  */
+import AnswerFirst from './AnswerFirst.astro';
+const uid = crypto.randomUUID().slice(0, 8);
+const choices = [
+  {
+    text: 'About 9-fold',
+    why: "2,000 / 220 = 9.1 compares the raw readings. Each includes 120 ohm from the filter and fluid, and that is more than half of the leaky sheet's reading. Subtract it first: 1,880 / 100.",
+  },
+  {
+    text: 'About 19-fold',
+    why: '(2,000 − 120) / (220 − 120) = 1,880 / 100 = 18.8. The area is the same in both, so it cancels in the comparison.',
+    ok: true,
+  },
+  {
+    text: 'About 21-fold',
+    why: '18.8 × 1.12 = 21.1 multiplies the ratio by the area. The area changes both TEER values by the same factor, so it cancels when you compare them.',
+  },
+];
 ---
 
 <figure class="tc card" data-teer>
-  <figcaption class="tc-head">TEER calculator — blank, area, fold change<span class="tc-chip">⚙ original · interactive</span></figcaption>
+  <figcaption class="tc-head">
+    <span>See how a forgotten blank spoils TEER</span>
+    <span class="tc-chip">⚙ original · interactive</span>
+  </figcaption>
 
-  <svg class="tc-svg" viewBox="0 0 340 250" role="img" aria-label="A sketch of an epithelial sheet as resistors, through cells and between cells, in series with the filter, above bars splitting each raw reading into blank and cell resistance" data-plot></svg>
+  <AnswerFirst
+    name={`tc-${uid}`}
+    question="A new made-up pair on the same inserts (1.12 cm², blank 120 ohm). The control sheet reads 2,000 ohm and the claudin-2 sheet reads 220 ohm. How big is the drop in TEER?"
+    choices={choices}
+  >
+    <p class="tc-sub">Which reading does a forgotten blank spoil?</p>
 
-  <div class="tc-controls">
-    <label class="tc-check"><input type="checkbox" data-in="claudin" /> <span>Edit the claudin-2 monolayer (off: control)</span></label>
-    <label class="tc-slabel"><span data-lab-reading>Control monolayer reading (ohm)</span>
-      <input type="number" data-in="reading" min="0" max="5000" step="1" value="3000" inputmode="decimal" />
-    </label>
-    <label class="tc-slabel"><span>Blank insert reading (ohm)</span>
-      <input type="number" data-in="blank" min="0" max="1000" step="1" value="120" inputmode="decimal" />
-    </label>
-    <label class="tc-slabel"><span>Insert area (cm²)</span>
-      <input type="number" data-in="area" min="0.05" max="5" step="0.01" value="1.12" inputmode="decimal" />
-    </label>
-  </div>
+    <svg
+      class="tc-svg"
+      viewBox="0 0 340 202"
+      role="img"
+      aria-label="Two stacked horizontal bars showing the blank share of the control and claudin-2 readings"
+      data-plot
+    ></svg>
 
-  <ol class="tc-steps">
-    <li><strong>Subtract the blank.</strong>
-      <span data-s1c></span><span data-s1x></span></li>
-    <li><strong>Multiply by area.</strong>
-      <span data-s2c></span><span data-s2x></span></li>
-    <li><strong>Compare.</strong>
-      <span data-s3></span></li>
-  </ol>
+    <dl class="tc-readout" aria-label="TEER values and fold drops">
+      <div class="tc-cell">
+        <dt>Control TEER</dt>
+        <dd data-r-ctrl>2,106 ohm·cm²</dd>
+      </div>
+      <div class="tc-cell">
+        <dt>Claudin-2 TEER</dt>
+        <dd data-r-claud>112 ohm·cm²</dd>
+      </div>
+      <div class="tc-cell">
+        <dt>Fold drop (blank subtracted)</dt>
+        <dd data-r-sub>18.8-fold</dd>
+      </div>
+      <div class="tc-cell">
+        <dt data-r-raw-label>Fold drop (blank forgotten)</dt>
+        <dd data-r-raw>9.1-fold</dd>
+      </div>
+    </dl>
 
-  <p class="tc-why" data-why role="status"></p>
+    <p class="tc-status" role="status" data-status></p>
 
-  <p class="tc-foot">TEER (ohm·cm²) = (R monolayer − R blank) × area of insert. Never divide by area. The numbers are made up, and TEER says how easily ions carry current, not which ion, or whether sugars or proteins leak too. The resistor picture is a sketch of the logic, not to scale.</p>
+    <div class="tc-controls">
+      <div class="tc-ctrl">
+        <div class="tc-ctrl-top">
+          <label for={`tc-blank-${uid}`}>Blank insert</label>
+          <span class="tc-val" data-out="blank">120 ohm</span>
+        </div>
+        <input id={`tc-blank-${uid}`} class="tc-range" type="range" min="0" max="240" step="5" value="120" data-in="blank" />
+      </div>
+
+      <div class="tc-ctrl">
+        <div class="tc-ctrl-top">
+          <label for={`tc-ctrl-${uid}`}>Control sheet</label>
+          <span class="tc-val" data-out="ctrl">2,000 ohm</span>
+        </div>
+        <input id={`tc-ctrl-${uid}`} class="tc-range" type="range" min="300" max="5000" step="50" value="2000" data-in="ctrl" />
+      </div>
+
+      <div class="tc-ctrl">
+        <div class="tc-ctrl-top">
+          <label for={`tc-claud-${uid}`}>Claudin-2 sheet</label>
+          <span class="tc-val" data-out="claud">220 ohm</span>
+        </div>
+        <input id={`tc-claud-${uid}`} class="tc-range" type="range" min="220" max="3000" step="10" value="220" data-in="claud" />
+      </div>
+
+      <div class="tc-ctrl">
+        <div class="tc-ctrl-top">
+          <label for={`tc-area-${uid}`}>Insert area</label>
+          <span class="tc-val" data-out="area">1.12 cm²</span>
+        </div>
+        <input id={`tc-area-${uid}`} class="tc-range" type="range" min="0.33" max="4.67" step="0.01" value="1.12" data-in="area" />
+      </div>
+    </div>
+
+    <p class="tc-foot">In this sketch: all readings are made up. TEER says how easily ions carry current, not which ions or by which route.</p>
+  </AnswerFirst>
 </figure>
 
 <script>
+  type SliderKey = 'blank' | 'ctrl' | 'claud' | 'area';
   const NS = 'http://www.w3.org/2000/svg';
-  const ACCENT = '#0e7c86', ORANGE = '#e57200', INK = '#4b4b55', FAINT = '#b9b9c2', GREY = '#8d8d99';
-  const CTRL_DEFAULT = 3000, CLAUD_DEFAULT = 250;
-  function el(name: string, attrs: Record<string, string | number>): SVGElement {
-    const e = document.createElementNS(NS, name);
-    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
-    return e;
+  const INK = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const ORANGE = '#c25400';
+  const GRAY = '#6a6a76';
+
+  const fmtInt = (n: number): string => Math.round(n).toLocaleString('en-US');
+
+  function svgEl(tag: string, attrs: Record<string, string | number>, text?: string): SVGElement {
+    const node = document.createElementNS(NS, tag);
+    for (const k in attrs) node.setAttribute(k, String(attrs[k]));
+    if (text !== undefined) node.textContent = text;
+    return node;
   }
-  const fmt = (n: number) => String(Number(n.toFixed(2)));
-  // vertical zigzag resistor from y0 to y1 with n teeth, with lead wires top and bottom
-  function zig(x: number, y0: number, y1: number, amp: number, n: number): string {
-    const lead = 6, a = y0 + lead, b = y1 - lead;
-    let d = 'M' + x + ' ' + y0 + ' L' + x + ' ' + a;
-    const step = (b - a) / (n * 2);
-    for (let i = 0; i < n * 2; i++) {
-      const dx = i % 2 === 0 ? amp : -amp;
-      d += ' L' + (x + dx) + ' ' + (a + step * (i + 0.5));
-    }
-    d += ' L' + x + ' ' + b + ' L' + x + ' ' + y1;
-    return d;
+
+  function sharePhrase(blank: number, reading: number): string {
+    if (blank === 0) return '0%';
+    if (blank === reading) return '100%';
+    const frac = blank / reading;
+    const rounded = Math.round(frac * 100);
+    if (rounded === 0) return 'under 1%';
+    if (frac < 1 && rounded === 100) return 'over 99%';
+    return `${rounded}%`;
   }
+
+  function foldText(ratio: number): string {
+    const rounded = ratio.toFixed(1);
+    if (ratio > 1 && rounded === '1.0') return 'just over 1-fold';
+    return `${rounded}-fold`;
+  }
+
+  function barCaption(blank: number, reading: number): string {
+    if (blank > reading) return `blank (${fmtInt(blank)} ohm) is above this reading`;
+    if (blank === reading) return 'blank is 100% of this reading';
+    return `blank is ${sharePhrase(blank, reading)} of this reading`;
+  }
+
   document.querySelectorAll<HTMLElement>('[data-teer]').forEach((root) => {
-    const plot = root.querySelector<SVGSVGElement>('[data-plot]')!;
-    const inp = (s: string) => root.querySelector<HTMLInputElement>(s)!;
-    const claudIn = inp('[data-in="claudin"]'), readIn = inp('[data-in="reading"]');
-    const blankIn = inp('[data-in="blank"]'), areaIn = inp('[data-in="area"]');
-    const o = (s: string) => root.querySelector<HTMLElement>(s)!;
-    const lab = o('[data-lab-reading]'), why = o('[data-why]');
-    const s1c = o('[data-s1c]'), s1x = o('[data-s1x]'), s2c = o('[data-s2c]'), s2x = o('[data-s2x]'), s3 = o('[data-s3]');
+    const plot = root.querySelector<SVGSVGElement>('[data-plot]');
+    const blankIn = root.querySelector<HTMLInputElement>('[data-in="blank"]');
+    const ctrlIn = root.querySelector<HTMLInputElement>('[data-in="ctrl"]');
+    const claudIn = root.querySelector<HTMLInputElement>('[data-in="claud"]');
+    const areaIn = root.querySelector<HTMLInputElement>('[data-in="area"]');
+    const blankOut = root.querySelector<HTMLElement>('[data-out="blank"]');
+    const ctrlOut = root.querySelector<HTMLElement>('[data-out="ctrl"]');
+    const claudOut = root.querySelector<HTMLElement>('[data-out="claud"]');
+    const areaOut = root.querySelector<HTMLElement>('[data-out="area"]');
+    const rCtrl = root.querySelector<HTMLElement>('[data-r-ctrl]');
+    const rClaud = root.querySelector<HTMLElement>('[data-r-claud]');
+    const rSub = root.querySelector<HTMLElement>('[data-r-sub]');
+    const rRawLabel = root.querySelector<HTMLElement>('[data-r-raw-label]');
+    const rRaw = root.querySelector<HTMLElement>('[data-r-raw]');
+    const status = root.querySelector<HTMLElement>('[data-status]');
+    if (
+      !plot || !blankIn || !ctrlIn || !claudIn || !areaIn ||
+      !blankOut || !ctrlOut || !claudOut || !areaOut ||
+      !rCtrl || !rClaud || !rSub || !rRawLabel || !rRaw || !status
+    ) return;
 
-    let ctrl = CTRL_DEFAULT, claud = CLAUD_DEFAULT;
-    let blank = 120, area = 1.12;
+    let lastChanged: SliderKey | 'init' = 'init';
 
-    function num(i: HTMLInputElement, fallback: number, lo: number, hi: number): number {
-      const v = parseFloat(i.value);
-      if (!isFinite(v)) return fallback;
-      return Math.min(hi, Math.max(lo, v));
-    }
-    function txt(x: number, y: number, s: string, extra: Record<string, string | number> = {}) {
-      const t = el('text', Object.assign({ x, y, 'font-size': 9, fill: INK }, extra));
-      t.textContent = s;
-      plot.appendChild(t);
-    }
-    function render() {
-      const useClaud = claudIn.checked;
-      const cOhm = ctrl - blank, kOhm = claud - blank;     // step 1
-      const cT = cOhm * area, kT = kOhm * area;              // step 2
-      const fold = cT > 0 && kT > 0 ? cT / kT : NaN;        // step 3
-
-      lab.textContent = (useClaud ? 'Claudin-2 monolayer' : 'Control monolayer') + ' reading (ohm)';
-
-      s1c.textContent = 'Control: ' + fmt(ctrl) + ' − ' + fmt(blank) + ' = ' + fmt(cOhm) + ' ohm';
-      s1x.textContent = 'Claudin-2: ' + fmt(claud) + ' − ' + fmt(blank) + ' = ' + fmt(kOhm) + ' ohm';
-      s2c.textContent = cOhm > 0 ? 'Control: ' + fmt(cOhm) + ' × ' + fmt(area) + ' = ' + fmt(cT) + ' ohm·cm²' : 'Control: nothing left to multiply by area';
-      s2x.textContent = kOhm > 0 ? 'Claudin-2: ' + fmt(kOhm) + ' × ' + fmt(area) + ' = ' + fmt(kT) + ' ohm·cm²' : 'Claudin-2: nothing left to multiply by area';
-      s3.textContent = isNaN(fold)
-        ? 'No fold change can be formed: one monolayer reads at or below the blank, so nothing is left after subtraction.'
-        : fold > 1
-          ? fmt(cT) + ' / ' + fmt(kT) + ' = ' + fold.toFixed(1) + '-fold drop'
-          : fmt(cT) + ' / ' + fmt(kT) + ' = ' + fold.toFixed(1) + ': the claudin-2 sheet is not lower than the control, so there is no drop to report.';
-
+    function drawPlot(blank: number, ctrl: number, claud: number): void {
+      if (!plot) return;
       plot.replaceChildren();
-      // ---- resistor sketch ----
-      const TOP = 30, BOT = 112;
-      txt(8, TOP - 3, 'top'); txt(8, BOT + 11, 'bottom');
-      txt(100, 14, 'through cell', { 'text-anchor': 'middle' });
-      txt(170, 14, 'between cells', { 'text-anchor': 'middle' });
-      txt(240, 14, 'through cell', { 'text-anchor': 'middle' });
-      [[50, 100], [190, 100]].forEach(([x, w]) => {
-        plot.appendChild(el('rect', { x, y: TOP + 6, width: w, height: BOT - TOP - 12, rx: 8, fill: '#f3f7f8', stroke: FAINT, 'stroke-width': 1 }));
-      });
-      plot.appendChild(el('line', { x1: 40, y1: TOP, x2: 300, y2: TOP, stroke: INK, 'stroke-width': 1.4 }));
-      plot.appendChild(el('line', { x1: 40, y1: BOT, x2: 300, y2: BOT, stroke: INK, 'stroke-width': 1.4 }));
-      plot.appendChild(el('path', { d: zig(100, TOP, BOT, 8, 4), fill: 'none', stroke: INK, 'stroke-width': 1.6 }));
-      plot.appendChild(el('path', { d: zig(240, TOP, BOT, 8, 4), fill: 'none', stroke: INK, 'stroke-width': 1.6 }));
-      if (useClaud) {
-        plot.appendChild(el('path', { d: zig(170, TOP, BOT, 8, 1), fill: 'none', stroke: ORANGE, 'stroke-width': 3 }));
-        txt(180, 72, 'claudin-2', { fill: ORANGE, 'font-weight': 700 });
-      } else {
-        plot.appendChild(el('path', { d: zig(170, TOP, BOT, 8, 6), fill: 'none', stroke: ACCENT, 'stroke-width': 1.6 }));
-        txt(180, 72, 'tight', { fill: ACCENT, 'font-weight': 700 });
-      }
-      // blank in series
-      plot.appendChild(el('path', { d: 'M170 ' + BOT + ' L170 118 ' + zig(170, 118, 146, 7, 2).replace(/^M\d+ 118 /, ''), fill: 'none', stroke: GREY, 'stroke-width': 1.6 }));
-      txt(184, 136, 'filter + fluid (the blank)', { fill: GREY });
 
-      // ---- stacked bars: blank part + cells part ----
-      const rows: Array<[string, number, boolean]> = [['control', ctrl, !useClaud], ['claudin-2', claud, useClaud]];
-      const mx = Math.max(ctrl, claud, blank, 1);
-      const BX = 84, BW = 190, sc = BW / mx;
-      rows.forEach(([name, r, active], i) => {
-        const y = 164 + i * 28;
-        const bl = Math.min(r, blank) * sc;
-        const cell = Math.max(0, r - blank) * sc;
-        txt(8, y + 12, name, { 'font-weight': active ? 700 : 400, fill: active ? ACCENT : INK });
-        plot.appendChild(el('rect', { x: BX, y, width: Math.max(bl, 0), height: 18, fill: FAINT }));
-        plot.appendChild(el('rect', { x: BX + bl, y, width: cell, height: 18, fill: active ? ORANGE : '#f2b27a' }));
-        plot.appendChild(el('rect', { x: BX - 0.5, y: y - 0.5, width: Math.max(r * sc, 0) + 1, height: 19, fill: 'none', stroke: active ? ACCENT : 'none', 'stroke-width': 1.5 }));
-        txt(280, y + 12, Number(r.toFixed(1)) + ' ohm');
-      });
-      plot.appendChild(el('rect', { x: BX, y: 224, width: 10, height: 9, fill: FAINT }));
-      txt(98, 232, 'blank');
-      plot.appendChild(el('rect', { x: 140, y: 224, width: 10, height: 9, fill: ORANGE }));
-      txt(154, 232, 'cells’ own resistance');
+      const X0 = 10;
+      const W = 320;
+      const H = 24;
 
-      // ---- status ----
-      const aOhm = useClaud ? kOhm : cOhm, aT = useClaud ? kT : cT, aR = useClaud ? claud : ctrl;
-      const who = useClaud ? 'claudin-2' : 'control';
-      let msg: string;
-      if (aOhm <= 0) {
-        msg = 'The ' + who + ' monolayer reads ' + fmt(aR) + ' ohm, at or below the blank of ' + fmt(blank) + ' ohm. Subtracting the filter and fluid leaves no resistance to attribute to the cells, so the area step and the comparison have nothing to work with.';
-      } else if (!useClaud) {
-        msg = 'Control: ' + fmt(aR) + ' − ' + fmt(blank) + ' = ' + fmt(aOhm) + ' ohm, then × ' + fmt(area) + ' cm² = ' + fmt(aT) + ' ohm·cm². The filter and fluid add resistance of their own, so the blank comes off first; a larger sheet has more paths side by side, so multiplying by area corrects for that.';
-      } else if (isNaN(fold)) {
-        msg = 'Claudin-2: ' + fmt(aR) + ' − ' + fmt(blank) + ' = ' + fmt(aOhm) + ' ohm, then × ' + fmt(area) + ' cm² = ' + fmt(aT) + ' ohm·cm². The control reading is at or below the blank, so there is no fold change to form.';
-      } else {
-        msg = 'Claudin-2: ' + fmt(aR) + ' − ' + fmt(blank) + ' = ' + fmt(aOhm) + ' ohm, then × ' + fmt(area) + ' cm² = ' + fmt(aT) + ' ohm·cm². ' + (fold > 1
-          ? 'Against the control that is a ' + fold.toFixed(1) + '-fold drop' + (fold > 20 ? ', in line with the fall of more than twentyfold that Furuse and colleagues reported for dog claudin-2 in MDCK I cells (these readings are made up). ' : '. ')
-          : 'The claudin-2 sheet is not lower than the control, so there is no drop to report. ') +
-          (fold > 1 ? 'The sketch shows the junction path as the one claudin-2 makes leakier; this measurement alone does not test the pore idea.' : 'The sketch still draws the claudin-2 junction path as leakier, but these readings do not show that.');
-      }
-      why.textContent = msg;
+      plot.appendChild(
+        svgEl('text', { x: X0, y: 18, 'font-size': 12.5, 'font-weight': 700, fill: INK }, 'Each bar is 100% of its own reading')
+      );
+
+      // Legend
+      plot.appendChild(svgEl('rect', { x: X0, y: 27, width: 11, height: 11, fill: GRAY }));
+      plot.appendChild(svgEl('text', { x: X0 + 16, y: 37, 'font-size': 12.5, fill: INK }, 'blank'));
+      plot.appendChild(svgEl('rect', { x: 86, y: 27, width: 11, height: 11, fill: TEAL }));
+      plot.appendChild(svgEl('text', { x: 102, y: 37, 'font-size': 12.5, fill: INK }, 'cells'));
+
+      const rows: Array<{ label: string; reading: number; yLabel: number; yBar: number; yCap: number }> = [
+        { label: 'Control', reading: ctrl, yLabel: 64, yBar: 71, yCap: 112 },
+        { label: 'Claudin-2', reading: claud, yLabel: 140, yBar: 147, yCap: 188 },
+      ];
+
+      rows.forEach((row) => {
+        const blankFrac = Math.min(1, Math.max(0, blank / row.reading));
+        const blankW = blankFrac * W;
+        const cellsW = W - blankW;
+        const over = blank >= row.reading;
+
+        plot.appendChild(
+          svgEl('text', { x: X0, y: row.yLabel, 'font-size': 12.5, 'font-weight': 700, fill: INK }, row.label)
+        );
+        plot.appendChild(
+          svgEl(
+            'text',
+            { x: X0 + W, y: row.yLabel, 'font-size': 12.5, 'text-anchor': 'end', fill: INK },
+            `${fmtInt(row.reading)} ohm`
+          )
+        );
+
+        if (blankW > 0) {
+          plot.appendChild(svgEl('rect', { x: X0, y: row.yBar, width: blankW, height: H, fill: GRAY }));
+        }
+        if (cellsW > 0) {
+          plot.appendChild(svgEl('rect', { x: X0 + blankW, y: row.yBar, width: cellsW, height: H, fill: TEAL }));
+        }
+        plot.appendChild(
+          svgEl('rect', {
+            x: X0,
+            y: row.yBar,
+            width: W,
+            height: H,
+            fill: 'none',
+            stroke: over ? ORANGE : INK,
+            'stroke-width': over ? 2 : 1,
+          })
+        );
+
+        plot.appendChild(
+          svgEl(
+            'text',
+            { x: X0, y: row.yCap, 'font-size': 12.5, fill: over ? ORANGE : INK, 'font-weight': over ? 700 : 400 },
+            barCaption(blank, row.reading)
+          )
+        );
+      });
+
+      const ctrlCap = barCaption(blank, ctrl);
+      const claudCap = barCaption(blank, claud);
+      plot.setAttribute(
+        'aria-label',
+        `Two stacked bars, each drawn at 100 percent of its reading. Control ${fmtInt(ctrl)} ohm: ${ctrlCap}. Claudin-2 ${fmtInt(claud)} ohm: ${claudCap}.`
+      );
     }
 
-    claudIn.addEventListener('change', () => {
-      readIn.value = String(claudIn.checked ? claud : ctrl);
-      render();
+    function render(): void {
+      if (
+        !blankIn || !ctrlIn || !claudIn || !areaIn ||
+        !blankOut || !ctrlOut || !claudOut || !areaOut ||
+        !rCtrl || !rClaud || !rSub || !rRawLabel || !rRaw || !status
+      ) return;
+
+      const blank = Number(blankIn.value);
+      const ctrl = Number(ctrlIn.value);
+      const claud = Number(claudIn.value);
+      const area = Number(areaIn.value);
+      const areaStr = area.toFixed(2);
+
+      blankOut.textContent = `${fmtInt(blank)} ohm`;
+      ctrlOut.textContent = `${fmtInt(ctrl)} ohm`;
+      claudOut.textContent = `${fmtInt(claud)} ohm`;
+      areaOut.textContent = `${areaStr} cm²`;
+
+      blankIn.setAttribute('aria-valuetext', `${fmtInt(blank)} ohm`);
+      ctrlIn.setAttribute('aria-valuetext', `${fmtInt(ctrl)} ohm`);
+      claudIn.setAttribute('aria-valuetext', `${fmtInt(claud)} ohm`);
+      areaIn.setAttribute('aria-valuetext', `${areaStr} square centimeters`);
+
+      drawPlot(blank, ctrl, claud);
+
+      const cOhm = ctrl - blank;
+      const kOhm = claud - blank;
+      const cTeer = cOhm * area;
+      const kTeer = kOhm * area;
+
+      rCtrl.textContent = `${fmtInt(cTeer)} ohm·cm²`;
+      rClaud.textContent = kOhm > 0 ? `${fmtInt(kTeer)} ohm·cm²` : 'none';
+
+      const foldSub = kOhm > 0 ? cOhm / kOhm : null;
+      const foldRaw = ctrl / claud;
+      const foldSubStr = foldSub !== null ? foldSub.toFixed(1) : '';
+      const foldRawStr = foldRaw.toFixed(1);
+      const foldSubLabel = foldSub !== null ? foldText(foldSub) : '';
+      const foldRawLabel = foldText(foldRaw);
+
+      if (kOhm <= 0) {
+        rSub.textContent = 'cannot score';
+        rRawLabel.textContent = 'Fold drop (raw readings only)';
+      } else {
+        rRawLabel.textContent = 'Fold drop (blank forgotten)';
+        if (claud >= ctrl) {
+          rSub.textContent = 'no drop';
+        } else {
+          rSub.textContent = foldSubLabel;
+        }
+      }
+
+      if (claud >= ctrl) {
+        rRaw.textContent = 'no drop';
+      } else {
+        rRaw.textContent = foldRawLabel;
+      }
+
+      const ctrlShare = sharePhrase(blank, ctrl);
+      const claudShare = sharePhrase(blank, claud);
+
+      let msg = '';
+      if (lastChanged === 'area') {
+        if (kOhm <= 0) {
+          msg = 'Area changes the control TEER, but the claudin-2 sheet reads no more than the blank. That cannot give a TEER or a fold drop: something is wrong with the blank or the sheet.';
+        } else if (claud >= ctrl) {
+          msg = 'Area changes both TEER values by the same factor. Claudin-2 is not lower than control, so there is still no drop.';
+        } else if (blank === 0) {
+          msg = `Area changes both TEER values by the same factor. The fold drop stays put at ${foldSubLabel}.`;
+        } else {
+          msg = `Area changes both TEER values by the same factor. The fold drop stays put at ${foldSubLabel} (${foldRawLabel} if you forget the blank).`;
+        }
+      } else if (kOhm <= 0) {
+        msg = 'The claudin-2 sheet reads no more than the blank. That cannot give a TEER or a fold drop: something is wrong with the blank or the sheet.';
+      } else if (claud === ctrl) {
+        msg = `Control and claudin-2 both read ${fmtInt(ctrl)} ohm, so there is no drop either way.`;
+      } else if (claud > ctrl) {
+        msg =
+          blank === 0
+            ? `Claudin-2 reads higher than control (${fmtInt(claud)} vs ${fmtInt(ctrl)} ohm), so there is no drop.`
+            : `Claudin-2 reads higher than control (${fmtInt(claud)} vs ${fmtInt(ctrl)} ohm), so there is no drop. Here the blank is ${ctrlShare} of control and ${claudShare} of claudin-2.`;
+      } else if (blank === 0) {
+        msg = `With blank at 0 ohm, both folds agree at ${foldSubLabel}.`;
+      } else {
+        const subR = Number(foldSubStr);
+        const rawR = Number(foldRawStr);
+        const diff = Number((subR - rawR).toFixed(1));
+        if (diff <= 0) {
+          msg =
+            foldSubLabel === 'just over 1-fold'
+              ? `Forgetting the blank barely changes the fold here (both are ${foldSubLabel}), because the blank is ${claudShare} of claudin-2 and ${ctrlShare} of control.`
+              : `Forgetting the blank barely changes the fold here (both round to ${foldSubLabel}), because the blank is ${claudShare} of claudin-2 and ${ctrlShare} of control.`;
+        } else if (foldRawLabel === 'just over 1-fold') {
+          msg = `Forgetting the blank shrinks the drop from ${foldSubLabel} to ${foldRawLabel}, because the blank is ${claudShare} of claudin-2 versus ${ctrlShare} of control.`;
+        } else {
+          msg = `Forgetting the blank shrinks the drop from ${foldSubLabel} to ${foldRawLabel} (too low by ${diff.toFixed(1)}), because the blank is ${claudShare} of claudin-2 versus ${ctrlShare} of control.`;
+        }
+      }
+
+      status.textContent = msg;
+    }
+
+    (
+      [
+        ['blank', blankIn],
+        ['ctrl', ctrlIn],
+        ['claud', claudIn],
+        ['area', areaIn],
+      ] as Array<[SliderKey, HTMLInputElement]>
+    ).forEach(([key, input]) => {
+      input.addEventListener('input', () => {
+        lastChanged = key;
+        render();
+      });
     });
-    readIn.addEventListener('input', () => {
-      const v = num(readIn, claudIn.checked ? claud : ctrl, 0, 5000);
-      if (claudIn.checked) claud = v; else ctrl = v;
-      render();
-    });
-    blankIn.addEventListener('input', () => { blank = num(blankIn, blank, 0, 1000); render(); });
-    areaIn.addEventListener('input', () => { area = num(areaIn, area, 0.05, 5); render(); });
+
     render();
   });
 </script>
 
-<style>
-  .tc { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
-  .tc-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
-  .tc-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
-  .tc-svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
-  .tc-controls { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2) var(--ddp-space-4); margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
-  .tc-check { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.4rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
-  .tc-check input { accent-color: var(--ddp-color-accent); }
-  .tc-slabel { display: flex; flex-direction: column; gap: 0.15rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
-  .tc-slabel:first-of-type { grid-column: 1 / -1; }
-  .tc-slabel input { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); padding: 0.25rem 0.4rem; border: 1px solid var(--ddp-color-line); border-radius: 4px; width: 100%; max-width: 12rem; box-sizing: border-box; }
-  .tc-steps { margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3) var(--ddp-space-2) 1.6rem; background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
-  .tc-steps li { margin: 0.2rem 0; }
-  .tc-steps li span { display: block; font-size: 0.85em; font-family: var(--ddp-font-mono); color: var(--ddp-color-primary); overflow-wrap: anywhere; }
-  .tc-why { margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 4.5em; }
-  .tc-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+<style is:global>
+  .tc {
+    padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4);
+    margin: var(--ddp-space-5) 0;
+    box-sizing: border-box;
+    max-width: 100%;
+    color: var(--ddp-color-ink);
+  }
+  .tc * {
+    box-sizing: border-box;
+  }
+  .tc-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.3rem 0.6rem;
+    font-weight: 600;
+    font-size: var(--ddp-text-sm);
+    color: var(--ddp-color-ink);
+    margin-bottom: var(--ddp-space-3);
+  }
+  .tc-chip {
+    font-family: var(--ddp-font-mono);
+    font-size: var(--ddp-text-xs);
+    font-weight: 400;
+    color: var(--ddp-color-muted);
+  }
+  .tc-sub {
+    margin: 0 0 var(--ddp-space-2);
+    font-size: var(--ddp-text-sm);
+    font-weight: 600;
+    color: var(--ddp-color-ink);
+  }
+  .tc-svg {
+    display: block;
+    width: 100%;
+    max-width: 520px;
+    margin: 0 auto var(--ddp-space-3);
+    height: auto;
+    background: #fff;
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 6px;
+  }
+  .tc-readout {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ddp-space-2);
+    margin: 0 0 var(--ddp-space-3);
+    padding: var(--ddp-space-2) var(--ddp-space-3);
+    background: var(--ddp-color-accent-soft);
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 6px;
+  }
+  .tc-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+  .tc-cell dt {
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-muted);
+  }
+  .tc-cell dd {
+    margin: 0;
+    font-family: var(--ddp-font-mono);
+    font-size: var(--ddp-text-sm);
+    font-weight: 700;
+    color: var(--ddp-color-ink);
+    overflow-wrap: anywhere;
+  }
+  .tc-status {
+    margin: 0 0 var(--ddp-space-3);
+    font-size: var(--ddp-text-sm);
+    line-height: 1.5;
+    color: var(--ddp-color-ink);
+  }
+  .tc-controls {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--ddp-space-2);
+    margin-bottom: var(--ddp-space-3);
+  }
+  @media (min-width: 560px) {
+    .tc-controls {
+      grid-template-columns: 1fr 1fr;
+      gap: var(--ddp-space-2) var(--ddp-space-4);
+    }
+  }
+  .tc-ctrl {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+  .tc-ctrl-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.5rem;
+    font-size: var(--ddp-text-xs);
+  }
+  .tc-ctrl-top label {
+    font-weight: 600;
+    color: var(--ddp-color-ink);
+  }
+  .tc-val {
+    font-family: var(--ddp-font-mono);
+    font-weight: 700;
+    color: var(--ddp-color-accent);
+    white-space: nowrap;
+  }
+  .tc-range {
+    width: 100%;
+    min-height: 44px;
+    margin: 0;
+    accent-color: var(--ddp-color-accent);
+    cursor: pointer;
+  }
+  .tc-range:focus-visible {
+    outline: 2px solid var(--ddp-color-secondary);
+    outline-offset: 2px;
+  }
+  .tc-foot {
+    margin: var(--ddp-space-2) 0 0;
+    font-size: var(--ddp-text-xs);
+    line-height: 1.45;
+    color: var(--ddp-color-muted);
+    border-left: 3px solid var(--ddp-color-secondary);
+    padding-left: 0.55rem;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tc-range {
+      transition: none;
+    }
+  }
 </style>
