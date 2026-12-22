@@ -202,7 +202,9 @@
       const lost = losses(cut);
       const defs = el('defs', {});
       const clip = el('clipPath', { id: uid + '-clip' });
-      [[32, 28, 36, 72], [17, 30, 13, 72], [70, 30, 13, 72], [33, 100, 16, 80], [51, 100, 16, 80]].forEach(([x, y, w, h]) => clip.appendChild(el('rect', { x, y, width: w, height: h, rx: 3 })));
+      // Trunk, arms, legs. The arms are supplied above T10, so a T10 cut never shades them.
+      const arms = lv === 'C5' ? [[17, 30, 13, 72], [70, 30, 13, 72]] : [];
+      [[32, 28, 36, 72], ...arms, [33, 100, 16, 80], [51, 100, 16, 80]].forEach(([x, y, w, h]) => clip.appendChild(el('rect', { x, y, width: w, height: h, rx: 3 })));
       defs.appendChild(clip);
       body.appendChild(defs);
       const SC = 0.85, TOP = 40;

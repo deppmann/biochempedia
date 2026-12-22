@@ -18,7 +18,7 @@
       <input type="range" data-in="share" min="0" max="100" step="1" value="50" />
     </label>
     <div class="lbr-presets" role="group" aria-label="Presets for the share of strong left-handers">
-      <button type="button" class="lbr-btn" data-preset="50">50% (100 plus 100)</button>
+      <button type="button" class="lbr-btn" data-preset="50">50%</button>
       <button type="button" class="lbr-btn" data-preset="10">10%</button>
     </div>
     <fieldset class="lbr-q">
@@ -97,6 +97,7 @@
       const L = Math.round(N * p), R = N - L;
       const dR = Math.round(R * P_RH), dL = Math.round(L * P_LH); // rounded icons
       shareOut.textContent = String(k);
+      slider.setAttribute('aria-valuetext', `${k}% strong left-handers`);
 
       plot.replaceChildren();
       for (let i = 0; i < N; i++) {
@@ -156,8 +157,8 @@
       } else {
         s = `In this sketch ${num(N * m.lh)} of ${num(N * p)} strong left-handers are right-language-dominant, 27% at every base rate, so most left-handers are still left-language-dominant (${num(N * p - N * m.lh)} of ${num(N * p)}). Move the slider: this conditional does not move, while the other one does.`;
       }
-      if (k === 50 && q === 'A') s += ' This is the lesson’s 100 plus 100: 4 + 27 = 31 of 200, 27 / 31.';
-      if (k === 10 && q === 'A') s += ' This is the lesson’s part (b): 0.036 + 0.027 = 0.063, and 0.027 / 0.063.';
+      if (k === 50 && q === 'A') s += ' This is the lesson’s 50/50 split. With 100 of each, 4 + 27 = 31 of 200 are right-language-dominant, and 27 / 31 = 87.1%.';
+      if (k === 10 && q === 'A') s += ' This is the lesson’s 90/10 split: 0.036 + 0.027 = 0.063, and 0.027 / 0.063 = 42.9%.';
       why.textContent = s;
     }
     slider.addEventListener('input', render);

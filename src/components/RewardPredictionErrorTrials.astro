@@ -166,6 +166,8 @@ const { borrowed = false } = Astro.props;
     function update(): void {
       const a = parseFloat(aIn.value), n = parseInt(nIn.value, 10), p = probe();
       aOut.textContent = a.toFixed(2); nOut.textContent = String(n);
+      aIn.setAttribute('aria-valuetext', a.toFixed(2));
+      nIn.setAttribute('aria-valuetext', `${n} trial${n === 1 ? '' : 's'}`);
       const v = vAfter(a, n);
       const d = deltaFor(p, v);
       const r = p === 'omit' ? 0 : 1;
@@ -184,28 +186,30 @@ const { borrowed = false } = Astro.props;
       first.textContent = `First three training trials at α = ${a.toFixed(2)} (r = 1, V starts at 0): ${rows.join('; ')}. The error left after n trials is ${(1 - a).toFixed(2)}^n.`;
 
       const parts: string[] = [];
+      const full = v >= 0.9995; // V shows as 1.000 and no bar is drawn at the reward
+      const trials = `${n} training trial${n === 1 ? '' : 's'}`;
       if (bor) {
         if (p === 'given') {
           if (n === 0) parts.push(`In this sketch, with no training V = 0, so the reward is unpredicted and δ = 1 − 0 = +1.00, a large positive error. There is no response at the cue, because the cue has no value yet.`);
-          else parts.push(`In this sketch, after ${n} training trial${n === 1 ? '' : 's'} V = ${v.toFixed(3)}, so the reward is partly predicted and δ = 1 − ${v.toFixed(3)} = ${sgn3(d)}. The bar at the reward has shrunk and the bar at the cue has grown to V: the response moves from the reward to the cue.`);
+          else parts.push(`In this sketch, after ${trials} V = ${v.toFixed(3)}, so the reward is ${full ? 'almost fully' : 'partly'} predicted and δ = 1 − ${v.toFixed(3)} = ${sgn3(d)}. The bar at the reward has ${full ? 'gone' : 'shrunk'} and the bar at the cue has grown to V: the response moves from the reward to the cue.`);
         } else if (p === 'omit') {
           if (n === 0) parts.push(`In this sketch, with no training V = 0, so nothing was predicted and an omitted reward gives δ = 0 − 0 = 0: no negative error, because there was no expectation to violate.`);
-          else if (v < 0.9) parts.push(`In this sketch, the reward is omitted before long training: V = ${v.toFixed(3)}, so δ = 0 − ${v.toFixed(3)} = ${sgn3(d)}, a negative error at the expected time that is smaller than after long training, because less was expected.`);
-          else parts.push(`In this sketch, the reward is omitted after long training: V = ${v.toFixed(3)}, so δ = 0 − ${v.toFixed(3)} = ${sgn3(d)}, a large negative error at the expected time, and the update V + α × δ lowers the cue’s value.`);
+          else if (v < 0.9) parts.push(`In this sketch, the reward is omitted after ${trials}: V = ${v.toFixed(3)}, so δ = 0 − ${v.toFixed(3)} = ${sgn3(d)}, a negative error at the expected time that is smaller than after long training, because less was expected.`);
+          else parts.push(`In this sketch, the reward is omitted after ${trials}: V = ${v.toFixed(3)}, so δ = 0 − ${v.toFixed(3)} = ${sgn3(d)}, a large negative error at the expected time, and the update V + α × δ lowers the cue’s value.`);
         } else {
           parts.push(`In this sketch, a reward with no cue is unpredicted whatever the training: V = 0 for this trial, so δ = 1 − 0 = +1.00, a large positive error. The cue-onset bar is empty because no cue was shown.`);
         }
       } else if (p === 'given') {
         if (n === 0) parts.push(`In this sketch, with no training V = 0, so the reward is unpredicted and δ = 1 − 0 = +1.00; in Schultz’s monkey recordings an unwarned reward evoked a burst. There is no response at the cue, because the cue has no value yet.`);
-        else parts.push(`In this sketch, after ${n} training trial${n === 1 ? '' : 's'} V = ${v.toFixed(3)}, so the reward is partly predicted and δ = 1 − ${v.toFixed(3)} = ${sgn3(d)}. The bar at the reward has shrunk and the bar at the cue has grown to V: in the temporal-difference reading the burst moves from reward to cue, as in the monkeys.`);
+        else parts.push(`In this sketch, after ${trials} V = ${v.toFixed(3)}, so the reward is ${full ? 'almost fully' : 'partly'} predicted and δ = 1 − ${v.toFixed(3)} = ${sgn3(d)}. The bar at the reward has ${full ? 'gone' : 'shrunk'} and the bar at the cue has grown to V: in the temporal-difference reading the burst moves from reward to cue, as in the monkeys.`);
       } else if (p === 'omit') {
         if (n === 0) parts.push(`In this sketch, with no training V = 0, so nothing was predicted and an omitted reward gives δ = 0 − 0 = 0: no dip, because there was no expectation to violate.`);
-        else if (v < 0.9) parts.push(`In this sketch, the reward is omitted before long training: V = ${v.toFixed(3)}, so δ = 0 − ${v.toFixed(3)} = ${sgn3(d)}, a dip at the expected time that is smaller than after long training, because less was expected.`);
-        else if (v >= 0.9) parts.push(`In this sketch, the reward is omitted after long training: V = ${v.toFixed(3)}, so δ = 0 − ${v.toFixed(3)} = ${sgn3(d)}, a large dip at the expected time${v >= 0.93 && v <= 0.97 ? ' (the lesson’s case: V about 0.95 gives −0.95)' : ''}. In the monkeys, firing dipped below baseline when an expected reward was left out.`);
+        else if (v < 0.9) parts.push(`In this sketch, the reward is omitted after ${trials}: V = ${v.toFixed(3)}, so δ = 0 − ${v.toFixed(3)} = ${sgn3(d)}, a dip at the expected time that is smaller than after long training, because less was expected.`);
+        else if (v >= 0.9) parts.push(`In this sketch, the reward is omitted after ${trials}: V = ${v.toFixed(3)}, so δ = 0 − ${v.toFixed(3)} = ${sgn3(d)}, a large dip at the expected time${v >= 0.93 && v <= 0.97 ? ' (the lesson’s case: V about 0.95 gives −0.95)' : ''}. In the monkeys, firing dipped below baseline when an expected reward was left out.`);
               } else {
         parts.push(`In this sketch, a reward with no cue is unpredicted whatever the training: V = 0 for this trial, so δ = 1 − 0 = +1.00, a burst, as for an unpredicted reward in the monkeys. The cue-onset bar is empty because no cue was shown.`);
       }
-      if (a >= 0.8) parts.push(`With α = ${a.toFixed(2)} the value moves most of the way to the reward in a single trial.`);
+      if (a >= 0.8) parts.push(`${p === 'omit' && n > 0 ? `With α = ${a.toFixed(2)} this one omission takes V most of the way back to 0.` : `With α = ${a.toFixed(2)} each training trial moves V most of the way to the reward.`}`);
       else if (a <= 0.1 && n > 0 && v < 0.9) parts.push(`With α = ${a.toFixed(2)} learning is slow: V is only ${v.toFixed(2)} after ${n} trials.`);
       parts.push(bor ? `These are model units, not a recording from any brain.` : `These are model units, not spikes per second. Not every dopamine neuron codes this error, and the model says nothing about pleasure.`);
       why.textContent = parts.join(' ');
