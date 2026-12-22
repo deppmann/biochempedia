@@ -1,222 +1,438 @@
 ---
 /**
- * GametogenesisYieldTree — Animal Reproduction companion. The division tree for one
- * human primary spermatocyte (four spermatids, then sperm by spermiogenesis) or one
- * human primary oocyte (one egg and two or three polar bodies), with the chromosome
- * number in each cell, beside the totals for a batch of primary cells. Every number
- * follows from the lesson's worked problem (120 x 4 = 480; 480 x 0.75 = 360). Original.
+ * GametogenesisYieldTree: reverse yield problem for human meiosis.
+ * Round 1 asks how many primary spermatocytes and primary oocytes must start meiosis to give
+ * 240 sperm and 240 eggs (100% spermatid survival). Round 2 lowers spermatid survival to an
+ * invented 75% while keeping oocytes locked at 240. Original.
  */
-const uid = Math.random().toString(36).slice(2, 8);
+const uid = crypto.randomUUID().slice(0, 8);
 ---
 
 <figure class="gyt card" data-gyt>
-  <figcaption class="gyt-head">Gamete yield: one meiosis, two sexes<span class="gyt-chip">⚙ original · interactive</span></figcaption>
+  <figcaption class="gyt-head">Choose starting cells for 240 gametes each<span class="gyt-chip">⚙ original · interactive</span></figcaption>
 
-  <svg class="gyt-svg" viewBox="0 0 360 262" role="img" aria-label="Division tree of one human primary spermatocyte or primary oocyte drawn as labeled circles and arrows, with the chromosome number in each cell" data-svg></svg>
+  <p class="gyt-lead">Work backward. You need 240 sperm and 240 eggs. How many primary cells of each kind must start meiosis?</p>
+  <p class="gyt-round" data-round-note>Round 1: every spermatid becomes a sperm.</p>
 
   <div class="gyt-controls">
-    <fieldset class="gyt-fs">
-      <legend>Process</legend>
-      <label><input type="radio" name={`gyt-p-${uid}`} value="sperm" checked /> spermatogenesis</label>
-      <label><input type="radio" name={`gyt-p-${uid}`} value="egg" /> oogenesis</label>
-    </fieldset>
-    <fieldset class="gyt-fs" data-pb-fs>
-      <legend>First polar body divides again (oogenesis only)</legend>
-      <label><input type="radio" name={`gyt-b-${uid}`} value="yes" checked disabled data-pb /> yes</label>
-      <label><input type="radio" name={`gyt-b-${uid}`} value="no" disabled data-pb /> no</label>
-    </fieldset>
-    <label class="gyt-slabel"><span>Primary cells in the batch <em data-out="n">120</em></span>
-      <input type="range" data-in="n" min="1" max="200" step="1" value="120" />
-    </label>
-    <label class="gyt-slabel"><span>Hypothetical survival, spermatid to sperm <em data-out="s">75%</em> <small>(spermatogenesis only)</small></span>
-      <input type="range" data-in="s" min="0" max="100" step="1" value="75" />
-    </label>
+    <div class="gyt-slabel">
+      <label for={`gyt-sp-${uid}`}>Primary spermatocytes <em data-out="sp">0</em></label>
+      <input id={`gyt-sp-${uid}`} type="range" data-in="sp" min="0" max="320" step="1" value="0" aria-valuetext="0 primary spermatocytes" />
+    </div>
+    <div class="gyt-slabel" data-oo-wrap>
+      <label for={`gyt-oo-${uid}`}>Primary oocytes <em data-out="oo">0</em> <span class="gyt-lock" data-oo-lock hidden>(still 240)</span></label>
+      <input id={`gyt-oo-${uid}`} type="range" data-in="oo" min="0" max="320" step="1" value="0" aria-valuetext="0 primary oocytes" />
+    </div>
   </div>
 
-  <dl class="gyt-readout" data-readout></dl>
+  <div class="gyt-actions">
+    <button type="button" class="gyt-btn gyt-btn-primary" data-run disabled aria-describedby={`gyt-hint-${uid}`}>Run both divisions</button>
+    <button type="button" class="gyt-btn gyt-btn-primary" data-next hidden>Go to round 2</button>
+    <button type="button" class="gyt-btn" data-reset disabled aria-describedby={`gyt-hint-${uid}`}>Start over</button>
+  </div>
+  <p class="gyt-hint" id={`gyt-hint-${uid}`} data-hint>Set both sliders above 0 to run. Nothing to reset yet.</p>
+
+  <div class="gyt-result" data-result hidden>
+    <svg class="gyt-svg" viewBox="0 0 340 486" role="img" aria-label="Division trees for one primary spermatocyte and one primary oocyte" data-svg></svg>
+  </div>
 
   <p class="gyt-why" data-why role="status"></p>
 
-  <p class="gyt-assume">In this sketch: invented inputs; adult human; schematic cells, not to scale. The sperm count is of cells in the testis, not a semen sample. The oocyte count is idealized, because in humans meiosis II finishes only on fertilization.</p>
-  <p class="gyt-foot">Rule to keep: the halving from 46 to 23 is the same in both sexes; the yield per meiosis is four against one.</p>
+  <p class="gyt-assume">In this sketch: the 75% is invented. In people an egg finishes its second division only if it is fertilized, so the egg count is idealized.</p>
 </figure>
 
 <script>
   const NS = 'http://www.w3.org/2000/svg';
-  const ACCENT = '#0e7c86', ORANGE = '#e57200', INK = '#4b4b55', FAINT = '#b9b9c2';
-  const DIP = '#d6eef0', HAP = '#fdebd6', PB = '#ececf0';
+  const TEXT = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const ORANGE = '#c25400';
+  const GRAY = '#6a6a76';
 
   function el(name: string, attrs: Record<string, string | number>): SVGElement {
-    const e = document.createElementNS(NS, name);
-    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
-    return e;
+    const node = document.createElementNS(NS, name);
+    for (const k in attrs) node.setAttribute(k, String(attrs[k]));
+    return node;
   }
 
-  document.querySelectorAll<HTMLElement>('[data-gyt]').forEach((root) => {
+  function txt(parent: SVGElement, x: number, y: number, value: string, opts: Record<string, string | number> = {}): void {
+    const t = el('text', { x, y, 'font-size': 12.5, fill: TEXT, ...opts });
+    t.textContent = value;
+    parent.appendChild(t);
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-gyt]').forEach((root, idx) => {
+    // A button that locks or hides itself would drop a keyboard user at the top of the page: hand the focus to the sentence that changed.
+    root.addEventListener('click', (ev) => {
+      if (ev.detail !== 0) return;
+      window.setTimeout(() => {
+        const s = root.querySelector<HTMLElement>('[role="status"]:not([data-af-out])');
+        if (document.activeElement !== document.body || !s) return;
+        s.tabIndex = -1;
+        s.focus({ preventScroll: true });
+      }, 60);
+    });
+    const spIn = root.querySelector<HTMLInputElement>('[data-in="sp"]');
+    const ooIn = root.querySelector<HTMLInputElement>('[data-in="oo"]');
+    const spOut = root.querySelector<HTMLElement>('[data-out="sp"]');
+    const ooOut = root.querySelector<HTMLElement>('[data-out="oo"]');
+    const ooWrap = root.querySelector<HTMLElement>('[data-oo-wrap]');
+    const ooLock = root.querySelector<HTMLElement>('[data-oo-lock]');
+    const roundNote = root.querySelector<HTMLElement>('[data-round-note]');
+    const runBtn = root.querySelector<HTMLButtonElement>('[data-run]');
+    const nextBtn = root.querySelector<HTMLButtonElement>('[data-next]');
+    const resetBtn = root.querySelector<HTMLButtonElement>('[data-reset]');
+    const hint = root.querySelector<HTMLElement>('[data-hint]');
+    const resultWrap = root.querySelector<HTMLElement>('[data-result]');
     const svg = root.querySelector<SVGSVGElement>('[data-svg]');
-    const readout = root.querySelector<HTMLElement>('[data-readout]');
     const why = root.querySelector<HTMLElement>('[data-why]');
-    const nIn = root.querySelector<HTMLInputElement>('[data-in="n"]');
-    const sIn = root.querySelector<HTMLInputElement>('[data-in="s"]');
-    const nOut = root.querySelector<HTMLElement>('[data-out="n"]');
-    const sOut = root.querySelector<HTMLElement>('[data-out="s"]');
-    const pFs = root.querySelector<HTMLFieldSetElement>('[data-pb-fs]');
-    if (!svg || !readout || !why || !nIn || !sIn || !nOut || !sOut || !pFs) return;
-    const readoutEl: HTMLElement = readout;
-    const whyEl: HTMLElement = why;
-    const processRadios = Array.from(root.querySelectorAll<HTMLInputElement>('input[type=radio]:not([data-pb])'));
-    const pbRadios = Array.from(root.querySelectorAll<HTMLInputElement>('input[data-pb]'));
-    const markerId = 'gyt-arrow-' + Math.random().toString(36).slice(2, 8);
 
-    function txt(x: number, y: number, s: string, opts: Record<string, string | number> = {}) {
-      const t = el('text', Object.assign({ x, y, 'text-anchor': 'middle', 'font-size': 9, fill: INK }, opts));
-      t.textContent = s;
-      svg!.appendChild(t);
-    }
-    function cell(x: number, y: number, r: number, num: string, fill: string, dashed = false) {
-      svg!.appendChild(el('circle', { cx: x, cy: y, r, fill, stroke: ACCENT, 'stroke-width': 1.6, 'stroke-dasharray': dashed ? '3 2' : 'none' }));
-      if (num) txt(x, y + 3.5, num, { 'font-size': 10, 'font-weight': 700, fill: '#1f2937' });
-    }
-    function arrow(x1: number, y1: number, x2: number, y2: number, dashed = false) {
-      svg!.appendChild(el('line', { x1, y1, x2, y2, stroke: dashed ? FAINT : INK, 'stroke-width': 1.3, 'stroke-dasharray': dashed ? '3 2' : 'none', 'marker-end': `url(#${markerId})` }));
-    }
-    function step(y: number, lines: string[]) {
-      lines.forEach((l, i) => txt(4, y + i * 11, l, { 'text-anchor': 'start', fill: ORANGE, 'font-weight': 700 }));
-    }
-    function frame(h: number) {
-      svg!.setAttribute('viewBox', `0 0 360 ${h}`);
-      svg!.replaceChildren();
-      const defs = el('defs', {});
-      const m = el('marker', { id: markerId, viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
-      m.appendChild(el('path', { d: 'M0 0 L8 4 L0 8 z', fill: INK }));
-      defs.appendChild(m);
-      svg!.appendChild(defs);
+    if (!spIn || !ooIn || !spOut || !ooOut || !ooWrap || !ooLock || !roundNote || !runBtn || !nextBtn || !resetBtn || !hint || !resultWrap || !svg || !why) return;
+
+    const arrowId = `gyt-arr-${idx}`;
+    const arrowGrayId = `gyt-arr-g-${idx}`;
+
+    let round: 1 | 2 = 1;
+    let shown = false;
+    let r1Solved = false;
+    let r2Ready = false; // true right after Round 2 opens, so Run stays active to test Round 2
+
+    function makeArrow(parent: SVGElement, x1: number, y1: number, x2: number, y2: number, dashed = false): void {
+      parent.appendChild(el('line', {
+        x1, y1, x2, y2,
+        stroke: dashed ? GRAY : TEXT,
+        'stroke-width': 1.4,
+        'stroke-dasharray': dashed ? '3 3' : 'none',
+        'marker-end': `url(#${dashed ? arrowGrayId : arrowId})`,
+      }));
     }
 
-    function drawSperm() {
-      frame(300);
-      const xs = [105, 165, 235, 295];
-      cell(200, 24, 15, '46', DIP);
-      txt(200, 50, 'primary spermatocyte', { 'font-weight': 600 });
-      step(80, ['meiosis I']);
-      arrow(192, 56, 143, 80); arrow(208, 56, 257, 80);
-      cell(135, 96, 15, '23', HAP); cell(265, 96, 15, '23', HAP);
-      txt(200, 122, '2 secondary spermatocytes', { 'font-weight': 600 });
-      step(152, ['meiosis II']);
-      arrow(128, 128, 108, 152); arrow(142, 128, 162, 152); arrow(258, 128, 238, 152); arrow(272, 128, 292, 152);
-      xs.forEach((x) => cell(x, 168, 13, '23', HAP));
-      txt(200, 192, '4 spermatids', { 'font-weight': 600 });
-      step(226, ['spermiogenesis']);
-      xs.forEach((x) => arrow(x, 198, x, 226));
-      xs.forEach((x) => cell(x, 240, 11, '', '#ffffff'));
-      txt(200, 262, '4 sperm if all survive', { 'font-weight': 600 });
-      txt(200, 274, '(each surviving spermatid remodeled)');
-      txt(200, 292, 'one primary spermatocyte: 4 spermatids', { fill: ACCENT, 'font-weight': 700 });
-    }
-
-    function drawEgg(pbDivides: boolean) {
-      frame(244);
-      cell(150, 24, 15, '46', DIP);
-      txt(172, 21, 'primary oocyte', { 'font-weight': 600, 'text-anchor': 'start' });
-      txt(172, 32, 'arrested in prophase I', { 'text-anchor': 'start' });
-      step(84, ['meiosis I']);
-      arrow(147, 40, 142, 76);
-      arrow(163, 36, 288, 93);
-      cell(140, 100, 22, '23', HAP);
-      txt(140, 131, 'secondary oocyte', { 'font-weight': 600 });
-      txt(140, 142, 'released arrested in metaphase II');
-      cell(295, 100, 9, '', PB);
-      txt(295, 121, 'first polar body', { 'font-weight': 600 });
-      step(176, ['meiosis II', 'only if', 'fertilized']);
-      arrow(128, 148, 108, 168, true); arrow(150, 148, 182, 168, true);
-      cell(100, 190, 20, '23', HAP, true);
-      txt(100, 218, 'egg', { 'font-weight': 600 });
-      cell(190, 186, 9, '', PB, true);
-      txt(190, 207, 'second polar body', { 'font-weight': 600 });
-      if (pbDivides) {
-        arrow(295, 127, 268, 174, true); arrow(295, 127, 325, 174, true);
-        cell(265, 186, 9, '', PB, true); cell(325, 186, 9, '', PB, true);
-        txt(265, 207, 'polar body', { 'font-weight': 600 }); txt(325, 207, 'polar body', { 'font-weight': 600 });
-        txt(295, 219, 'from the first polar body', { 'font-style': 'italic' });
+    function makeCell(
+      parent: SVGElement,
+      cx: number,
+      cy: number,
+      r: number,
+      label: string,
+      stroke: string,
+      fill: string,
+      dashed = false,
+    ): void {
+      parent.appendChild(el('circle', {
+        cx, cy, r,
+        fill,
+        stroke,
+        'stroke-width': 1.8,
+        'stroke-dasharray': dashed ? '3 2' : 'none',
+      }));
+      if (label) {
+        txt(parent, cx, cy + 4.5, label, { 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 700, fill: TEXT });
       }
-      txt(180, 240, 'one primary oocyte: 1 egg + ' + (pbDivides ? '3' : '2') + ' polar bodies', { fill: ACCENT, 'font-weight': 700 });
     }
 
-    function row(label: string, value: string) {
-      const d = document.createElement('div');
-      const dt = document.createElement('dt'); dt.textContent = label;
-      const dd = document.createElement('dd'); dd.textContent = value;
-      d.appendChild(dt); d.appendChild(dd); readoutEl.appendChild(d);
-    }
+    function syncControls(): void {
+      const sp = Number(spIn!.value);
+      const oo = Number(ooIn!.value);
+      spOut!.textContent = String(sp);
+      ooOut!.textContent = String(oo);
+      spIn!.setAttribute('aria-valuetext', `${sp} primary ${sp === 1 ? 'spermatocyte' : 'spermatocytes'}`);
+      ooIn!.setAttribute('aria-valuetext', round === 2 ? '240 primary oocytes, locked at 240' : `${oo} primary ${oo === 1 ? 'oocyte' : 'oocytes'}`);
+      ooIn!.disabled = round === 2;
+      ooLock!.hidden = round !== 2;
+      ooWrap!.classList.toggle('gyt-off', round === 2);
 
-    function render() {
-      const isSperm = (processRadios.find((r) => r.checked)?.value ?? 'sperm') === 'sperm';
-      const pbDivides = (pbRadios.find((r) => r.checked)?.value ?? 'yes') === 'yes';
-      const n = parseInt(nIn!.value, 10);
-      const s = parseInt(sIn!.value, 10);
-      nOut!.textContent = String(n);
-      sOut!.textContent = s + '%';
-      sIn!.disabled = !isSperm;
-      pbRadios.forEach((r) => { r.disabled = isSperm; });
-      pFs!.classList.toggle('gyt-off', isSperm);
-      sIn!.closest('label')?.classList.toggle('gyt-off', !isSperm);
-      readoutEl.replaceChildren();
-
-      if (isSperm) {
-        drawSperm();
-        const sec = n * 2, sd = n * 4;
-        const sperm = Math.round(sd * s / 100);
-        const lost = sd - sperm;
-        row('Primary spermatocytes (46 each)', String(n));
-        row('Secondary spermatocytes (23 each)', `${n} x 2 = ${sec}`);
-        row('Spermatids (23 each)', `${n} x 4 = ${sd}`);
-        const exactNow = (sd * s) % 100 === 0;
-        row(`Sperm (${s}% of spermatids survive)`, exactNow ? `${sd} x ${(s / 100).toFixed(2)} = ${sperm}` : `${sd} x ${(s / 100).toFixed(2)} = ${(sd * s / 100).toFixed(1)}, about ${sperm} whole cell${sperm === 1 ? '' : 's'}`);
-        row('Spermatids lost', `${sd} - ${sperm} = ${lost}`);
-        row('Check: sperm + lost = spermatids', `${sperm} + ${lost} = ${sperm + lost}`);
-        const exact = (sd * s) % 100 === 0;
-        whyEl.textContent = `Spermatogenesis: ${n} human primary spermatocyte${n === 1 ? '' : 's'} (46 chromosomes${n === 1 ? '' : ' each'}) ${n === 1 ? 'completes' : 'complete'} meiosis I and meiosis II and ${n === 1 ? 'gives' : 'give'} ${sec} secondary spermatocytes (23 each), then ${sd} spermatids (23 each), four per primary cell. Spermiogenesis remodels each spermatid into a sperm. With a hypothetical ${s}% surviving, ${sperm} sperm form and ${lost} spermatids are lost${exact ? '' : ' (rounded to whole cells)'}. This counts cells in the testis, not a semen sample.`;
+      if (round === 1) {
+        roundNote!.textContent = 'Round 1: every spermatid becomes a sperm.';
       } else {
-        drawEgg(pbDivides);
-        const per = pbDivides ? 3 : 2;
-        row('Primary oocytes (46 each)', String(n));
-        row('Eggs (23 each)', `${n} x 1 = ${n}`);
-        row('Polar bodies per egg', `${per}`);
-        row('Polar bodies in all', `${n} x ${per} = ${n * per}`);
-        row('Yield per meiosis', 'oogenesis 1 egg; spermatogenesis 4 spermatids');
-        row('Chromosomes: primary oocyte to egg', '46 to 23');
-        whyEl.textContent = `Oogenesis: ${n} human primary oocyte${n === 1 ? '' : 's'} (46 chromosomes${n === 1 ? '' : ' each'}, arrested in prophase I) ${n === 1 ? 'gives' : 'give'} ${n} egg${n === 1 ? '' : 's'} (23${n === 1 ? '' : ' each'}), with ${per} polar bodies${n === 1 ? '' : ' per egg'}, because here the first polar body ${pbDivides ? 'divides again' : 'does not divide again'} (it may or may not). The division is unequal: nearly all the cytoplasm goes to the secondary oocyte. The count is idealized: in humans the secondary oocyte is released arrested in metaphase II and finishes meiosis II only if fertilized.`;
+        roundNote!.textContent = 'Round 2: Now only 75% of spermatids survive to become sperm. Same goal: 240 sperm.';
       }
+
+      nextBtn!.hidden = !r1Solved;
+
+      const atCleanStart = round === 1 && sp === 0 && oo === 0 && !shown;
+      resetBtn!.disabled = atCleanStart;
+
+      let runDisabled = false;
+      let msg = '';
+      if (round === 1) {
+        if (sp === 0 || oo === 0) {
+          runDisabled = true;
+          if (sp === 0 && oo === 0) msg = 'Set both sliders above 0 to run.';
+          else if (sp === 0) msg = 'Set primary spermatocytes above 0 to run.';
+          else msg = 'Set primary oocytes above 0 to run.';
+        } else if (shown) {
+          runDisabled = true;
+          msg = r1Solved ? 'Press Go to round 2, or move a slider to test new numbers.' : 'Move a slider to test new numbers.';
+        } else {
+          msg = 'Press Run both divisions to check your guess.';
+        }
+      } else {
+        if (r2Ready) {
+          runDisabled = false;
+          msg = 'Test 60 or move primary spermatocytes, then run.';
+        } else if (sp === 0) {
+          runDisabled = true;
+          msg = 'Set primary spermatocytes above 0 to run.';
+        } else if (shown) {
+          runDisabled = true;
+          msg = 'Move primary spermatocytes to test another number.';
+        } else {
+          msg = 'Press Run both divisions to check Round 2.';
+        }
+      }
+
+      if (atCleanStart) msg += ' Nothing to reset yet.';
+      runBtn!.disabled = runDisabled;
+      hint!.textContent = msg;
     }
 
-    root.querySelectorAll<HTMLInputElement>('input').forEach((i) => i.addEventListener('input', render));
-    root.querySelectorAll<HTMLInputElement>('input[type=radio]').forEach((i) => i.addEventListener('change', render));
-    render();
+    function drawTrees(sp: number, oo: number, showSurvival: boolean): void {
+      const oy = showSurvival ? 256 : 228;
+      const totalH = oy + 258;
+      svg!.setAttribute('viewBox', `0 0 340 ${totalH}`);
+      svg!.replaceChildren();
+
+      const defs = el('defs', {});
+      const m1 = el('marker', { id: arrowId, viewBox: '0 0 8 8', refX: 6.5, refY: 4, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' });
+      m1.appendChild(el('path', { d: 'M0 0 L8 4 L0 8 z', fill: TEXT }));
+      const m2 = el('marker', { id: arrowGrayId, viewBox: '0 0 8 8', refX: 6.5, refY: 4, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' });
+      m2.appendChild(el('path', { d: 'M0 0 L8 4 L0 8 z', fill: GRAY }));
+      defs.appendChild(m1);
+      defs.appendChild(m2);
+      svg!.appendChild(defs);
+
+      svg!.appendChild(el('rect', { x: 0, y: 0, width: 340, height: totalH, fill: '#fff' }));
+
+      // Panel 1: Spermatocyte tree
+      const sd = sp * 4;
+      const rawSurv = (sd * 3) / 4;
+      const surv = Math.floor(rawSurv);
+      const exactSurv = (sd * 3) % 4 === 0;
+      const spermOk = showSurvival ? surv === 240 : sd === 240;
+
+      txt(svg!, 10, 22, 'One spermatocyte', { 'font-size': 13, 'font-weight': 700, fill: TEXT });
+      txt(svg!, 330, 22, `× ${sp}`, { 'text-anchor': 'end', 'font-size': 14, 'font-weight': 700, fill: TEAL });
+
+      txt(svg!, 10, 56, 'start', { 'font-size': 12.5, fill: GRAY });
+      makeCell(svg!, 215, 52, 16, '46', TEAL, '#edf7f8');
+
+      txt(svg!, 10, 84, 'meiosis I', { 'font-size': 12.5, 'font-weight': 700, fill: ORANGE });
+      makeArrow(svg!, 202, 65, 169, 93);
+      makeArrow(svg!, 228, 65, 261, 93);
+
+      txt(svg!, 10, 113, '2 cells', { 'font-size': 12.5, fill: GRAY });
+      makeCell(svg!, 158, 109, 15, '23', TEAL, '#fdf4ec');
+      makeCell(svg!, 272, 109, 15, '23', TEAL, '#fdf4ec');
+
+      txt(svg!, 10, 141, 'meiosis II', { 'font-size': 12.5, 'font-weight': 700, fill: ORANGE });
+      makeArrow(svg!, 150, 123, 133, 149);
+      makeArrow(svg!, 166, 123, 181, 149);
+      makeArrow(svg!, 264, 123, 249, 149);
+      makeArrow(svg!, 280, 123, 297, 149);
+
+      txt(svg!, 10, 169, '4 cells', { 'font-size': 12.5, fill: GRAY });
+      const sx = [126, 186, 244, 304];
+      sx.forEach((cx, i) => {
+        const lost = showSurvival && i === 3;
+        makeCell(svg!, cx, 165, 15, '23', lost ? GRAY : TEAL, lost ? '#f4f4f6' : '#fdf4ec', lost);
+      });
+
+      if (showSurvival) {
+        txt(svg!, 304, 195, 'lost', { 'text-anchor': 'middle', 'font-size': 12.5, fill: GRAY });
+        txt(svg!, 170, 217, `${sp} × 4 = ${sd} spermatids`, { 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, fill: TEXT });
+        txt(svg!, 170, 236, exactSurv ? `${sd} × 0.75 = ${surv} sperm` : `${sd} × 0.75 = about ${surv} sperm`, {
+          'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, fill: spermOk ? TEAL : ORANGE,
+        });
+      } else {
+        txt(svg!, 170, 206, `${sp} × 4 = ${sd} sperm`, {
+          'text-anchor': 'middle', 'font-size': 13.5, 'font-weight': 700, fill: spermOk ? TEAL : ORANGE,
+        });
+      }
+
+      // Divider
+      svg!.appendChild(el('line', { x1: 12, y1: oy - 4, x2: 328, y2: oy - 4, stroke: GRAY, 'stroke-width': 0.8, 'stroke-opacity': 0.45 }));
+
+      // Panel 2: Oocyte tree
+      const eggOk = oo === 240;
+      txt(svg!, 10, oy + 22, 'One oocyte', { 'font-size': 13, 'font-weight': 700, fill: TEXT });
+      txt(svg!, 330, oy + 22, `× ${oo}`, { 'text-anchor': 'end', 'font-size': 14, 'font-weight': 700, fill: TEAL });
+
+      txt(svg!, 10, oy + 56, 'start', { 'font-size': 12.5, fill: GRAY });
+      makeCell(svg!, 122, oy + 52, 16, '46', TEAL, '#edf7f8');
+
+      txt(svg!, 10, oy + 84, 'meiosis I', { 'font-size': 12.5, 'font-weight': 700, fill: ORANGE });
+      makeArrow(svg!, 122, oy + 69, 122, oy + 87);
+      makeArrow(svg!, 137, oy + 59, 231, oy + 104);
+
+      txt(svg!, 10, oy + 113, 'large', { 'font-size': 12.5, fill: GRAY });
+      makeCell(svg!, 122, oy + 110, 20, '23', TEAL, '#fdf4ec');
+
+      makeCell(svg!, 242, oy + 109, 9, '', GRAY, '#f0f0f3');
+      txt(svg!, 256, oy + 104, 'polar body', { 'font-size': 12.5, fill: GRAY });
+      txt(svg!, 256, oy + 119, '23', { 'font-size': 12.5, 'font-weight': 700, fill: TEXT });
+
+      txt(svg!, 10, oy + 150, 'meiosis II', { 'font-size': 12.5, 'font-weight': 700, fill: ORANGE });
+      makeArrow(svg!, 114, oy + 131, 108, oy + 154);
+      makeArrow(svg!, 134, oy + 128, 173, oy + 168);
+
+      makeArrow(svg!, 242, oy + 124, 248, oy + 166, true);
+      makeArrow(svg!, 246, oy + 124, 286, oy + 166, true);
+
+      makeCell(svg!, 106, oy + 178, 20, '23', TEAL, '#fdf4ec');
+      txt(svg!, 106, oy + 216, 'egg', { 'text-anchor': 'middle', 'font-size': 12.5, 'font-weight': 700, fill: TEXT });
+
+      makeCell(svg!, 180, oy + 178, 9, '', GRAY, '#f0f0f3');
+      txt(svg!, 180, oy + 202, 'polar', { 'text-anchor': 'middle', 'font-size': 12.5, fill: GRAY });
+      txt(svg!, 180, oy + 216, 'body 23', { 'text-anchor': 'middle', 'font-size': 12.5, fill: GRAY });
+
+      makeCell(svg!, 250, oy + 178, 9, '', GRAY, '#f0f0f3', true);
+      makeCell(svg!, 290, oy + 178, 9, '', GRAY, '#f0f0f3', true);
+      txt(svg!, 270, oy + 202, 'may divide', { 'text-anchor': 'middle', 'font-size': 12.5, fill: GRAY });
+      txt(svg!, 270, oy + 216, 'again', { 'text-anchor': 'middle', 'font-size': 12.5, fill: GRAY });
+
+      txt(svg!, 170, oy + 242, `${oo} × 1 = ${oo} egg${oo === 1 ? '' : 's'}`, {
+        'text-anchor': 'middle', 'font-size': 13.5, 'font-weight': 700, fill: eggOk ? TEAL : ORANGE,
+      });
+
+      const spDesc = showSurvival
+        ? `${sp} primary spermatocytes times 4 gives ${sd} spermatids, and with 75 percent surviving gives ${exactSurv ? '' : 'about '}${surv} sperm.`
+        : `${sp} primary spermatocytes times 4 gives ${sd} sperm.`;
+      svg!.setAttribute(
+        'aria-label',
+        `Division trees: one spermatocyte goes 46 to two of 23 to four of 23; ${spDesc} One oocyte goes 46 to a large 23 and a small polar body 23, then an egg 23 and a second small polar body while the first polar body may divide again (dashed); ${oo} primary ${oo === 1 ? 'oocyte gives' : 'oocytes give'} ${oo} ${oo === 1 ? 'egg' : 'eggs'}.`,
+      );
+    }
+
+    function run(): void {
+      const sp = Number(spIn!.value);
+      const oo = Number(ooIn!.value);
+
+      if (round === 1 && (sp === 0 || oo === 0)) return;
+      if (round === 2 && sp === 0) return;
+
+      if (round === 1) {
+        drawTrees(sp, oo, false);
+        resultWrap!.hidden = false;
+        shown = true;
+
+        const sd = sp * 4;
+        let spMsg: string;
+        if (sp === 60) spMsg = 'Yes.';
+        else if (sp === 240) spMsg = '240 spermatocytes give 960 sperm. Each one makes four.';
+        else if (sp < 60) spMsg = `${sp} × 4 = ${sd} sperm: too few.`;
+        else spMsg = `${sp} × 4 = ${sd} sperm: too many.`;
+
+        let ooMsg: string;
+        if (oo === 240) ooMsg = 'Yes.';
+        else if (oo === 60) ooMsg = '60 oocytes give only 60 eggs. You counted four from each, but three of the four chromosome sets leave in small polar bodies.';
+        else if (oo < 240) ooMsg = `${oo} ${oo === 1 ? 'oocyte gives' : 'oocytes give'} ${oo} ${oo === 1 ? 'egg' : 'eggs'}: too few.`;
+        else ooMsg = `${oo} oocytes give ${oo} eggs: too many.`;
+
+        if (sp === 60 && oo === 240) {
+          r1Solved = true;
+          why!.textContent = 'Sperm: Yes. Eggs: Yes. Press Go to round 2 when ready.';
+        } else {
+          why!.textContent = `Sperm: ${spMsg} Eggs: ${ooMsg}`;
+        }
+      } else {
+        r2Ready = false;
+        drawTrees(sp, 240, true);
+        resultWrap!.hidden = false;
+        shown = true;
+
+        const sd = sp * 4;
+        const surv = Math.floor((sd * 3) / 4);
+        const exactSurv = (sd * 3) % 4 === 0;
+        const survTxt = exactSurv ? `${surv}` : `about ${surv}`;
+
+        if (sp === 80) {
+          why!.textContent = 'Sperm: Yes. 80 × 4 = 320 spermatids, and 320 × 0.75 = 240 sperm. Eggs: still 240.';
+        } else if (sp === 60) {
+          why!.textContent = 'Sperm: 60 × 4 = 240 spermatids, but only 180 survive. Eggs: still 240.';
+        } else if (sp < 80) {
+          why!.textContent = `Sperm: ${sp} × 4 = ${sd} spermatids, and ${sd} × 0.75 = ${survTxt} sperm: too few. Eggs: still 240.`;
+        } else {
+          why!.textContent = `Sperm: ${sp} × 4 = ${sd} spermatids, and ${sd} × 0.75 = ${survTxt} sperm: too many. Eggs: still 240.`;
+        }
+      }
+
+      syncControls();
+      if (r1Solved) nextBtn!.focus();
+    }
+
+    function goRound2(): void {
+      if (!r1Solved) return;
+      round = 2;
+      r1Solved = false;
+      r2Ready = true;
+      shown = false;
+      ooIn!.value = '240';
+      resultWrap!.hidden = true;
+      why!.textContent = '';
+      syncControls();
+      roundNote!.tabIndex = -1;
+      roundNote!.focus({ preventScroll: true });
+    }
+
+    function onSlide(): void {
+      shown = false;
+      r1Solved = false;
+      if (round === 2) r2Ready = false;
+      resultWrap!.hidden = true;
+      why!.textContent = '';
+      syncControls();
+    }
+
+    function reset(): void {
+      round = 1;
+      shown = false;
+      r1Solved = false;
+      r2Ready = false;
+      spIn!.value = '0';
+      ooIn!.value = '0';
+      resultWrap!.hidden = true;
+      why!.textContent = '';
+      syncControls();
+    }
+
+    spIn.addEventListener('input', onSlide);
+    ooIn.addEventListener('input', onSlide);
+    runBtn.addEventListener('click', run);
+    nextBtn.addEventListener('click', goRound2);
+    resetBtn.addEventListener('click', reset);
+
+    syncControls();
   });
 </script>
 
-<style>
-  .gyt { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
-  .gyt-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+<style is:global>
+  .gyt { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; background: var(--ddp-color-surface); color: var(--ddp-color-ink); border: 1px solid var(--ddp-color-line); border-radius: 10px; }
+  .gyt-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-2); }
   .gyt-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
-  .gyt-svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
-  .gyt-controls { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2) var(--ddp-space-4); margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
-  .gyt-fs { border: 1px solid var(--ddp-color-line); border-radius: 6px; margin: 0; padding: 0.3rem 0.6rem 0.4rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
-  .gyt-fs legend { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); padding: 0 0.3rem; }
-  .gyt-fs input { accent-color: var(--ddp-color-accent); }
-  .gyt-slabel { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); min-width: 0; }
-  .gyt-slabel small { font-size: inherit; color: var(--ddp-color-muted); }
-  .gyt-slabel :global(em) { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
-  .gyt-slabel input { accent-color: var(--ddp-color-accent); }
-  .gyt-off { opacity: 0.55; }
-  .gyt-readout { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
-  .gyt-readout :global(div) { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
-  .gyt-readout :global(dt) { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
-  .gyt-readout :global(dd) { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-primary); font-weight: 700; overflow-wrap: anywhere; }
-  .gyt-why { margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 6em; }
-  .gyt-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
-  .gyt-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  .gyt-lead { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink); }
+  .gyt-round { margin: 0 0 var(--ddp-space-3); padding: var(--ddp-space-2) var(--ddp-space-3); font-size: var(--ddp-text-sm); font-weight: 600; line-height: 1.45; color: var(--ddp-color-ink); background: var(--ddp-color-accent-soft); border-radius: 6px; }
+  .gyt-controls { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-3) var(--ddp-space-4); margin: 0 0 var(--ddp-space-3); }
+  .gyt-slabel { display: flex; flex-direction: column; gap: 0.3rem; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); min-width: 0; }
+  .gyt-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .gyt-lock { font-weight: 600; color: var(--ddp-color-muted); }
+  .gyt-slabel input[type="range"] { width: 100%; min-height: 36px; accent-color: var(--ddp-color-accent); }
+  .gyt-slabel input:focus-visible, .gyt-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .gyt-off { opacity: 0.7; }
+  .gyt-actions { display: flex; flex-wrap: wrap; gap: var(--ddp-space-2); margin: 0 0 var(--ddp-space-2); }
+  .gyt-btn { min-height: 44px; padding: 0.5rem 1rem; font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); border-radius: 8px; cursor: pointer; }
+  .gyt-btn-primary { color: var(--ddp-color-accent); border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); }
+  .gyt-btn:hover:not(:disabled) { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); }
+  .gyt-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .gyt-hint { margin: 0 0 var(--ddp-space-3); font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.4; }
+  .gyt-result { margin: 0 0 var(--ddp-space-3); }
+  .gyt-svg { display: block; width: 100%; max-width: 520px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .gyt-why { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.5; }
+  .gyt-why:empty { display: none; }
+  .gyt-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.45; }
   @media (max-width: 560px) {
-    .gyt-controls, .gyt-readout { grid-template-columns: 1fr; }
+    .gyt-controls { grid-template-columns: 1fr; }
+    .gyt-actions { flex-direction: column; }
+    .gyt-btn { width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .gyt * { transition: none !important; animation: none !important; }
   }
 </style>

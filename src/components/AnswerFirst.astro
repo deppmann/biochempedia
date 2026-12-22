@@ -1,0 +1,68 @@
+---
+/**
+ * AnswerFirst — the question a student answers before a teaching piece shows anything.
+ * Put it inside the piece's <figure>. The answer choices are buttons; the part of the piece
+ * passed as the slot stays hidden until the first answer, so the picture cannot give the
+ * answer away. A wrong choice is told which idea lies behind it, then the student tests it
+ * below and may choose again. The piece can listen for the bubbling event "af:answer"
+ * ({ index, ok, first }). `lead` replaces "Answer first." where the question comes last. Self-contained vanilla-TS. Original.
+ */
+interface Choice { text: string; why: string; ok?: boolean }
+interface Props { question: string; choices: Choice[]; name?: string; lead?: string }
+const { question, choices, name = 'q', lead = 'Answer first.' } = Astro.props;
+const uid = Math.random().toString(36).slice(2, 8);
+---
+
+<div class="af" data-af data-af-name={name}>
+  <p class="af-q" id={`af-${uid}`}><strong>{lead}</strong> <span set:html={question} /></p>
+  <div class="af-choices" role="group" aria-labelledby={`af-${uid}`}>
+    {choices.map((c, i) => (
+      <button type="button" class="af-btn" aria-pressed="false" data-af-i={i} data-af-ok={c.ok ? '1' : '0'} data-af-why={c.why}>
+        <span class="af-mark" aria-hidden="true"></span><span set:html={c.text} />
+      </button>
+    ))}
+  </div>
+  <p class="af-why" role="status" data-af-out></p>
+  <div class="af-after" data-af-after hidden><slot /></div>
+</div>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-af]').forEach((root) => {
+    const out = root.querySelector<HTMLElement>(':scope > [data-af-out]')!;
+    const after = root.querySelector<HTMLElement>(':scope > [data-af-after]')!;
+    let answered = false;
+    const btns = Array.from(root.querySelectorAll<HTMLButtonElement>(':scope > .af-choices > button'));
+    btns.forEach((b) => b.addEventListener('click', () => {
+      const ok = b.dataset.afOk === '1';
+      const first = !answered;
+      answered = true;
+      btns.forEach((o) => {
+        const on = o === b;
+        o.setAttribute('aria-pressed', on ? 'true' : 'false');
+        o.classList.toggle('af-right', on && ok);
+        o.classList.toggle('af-wrong', on && !ok);
+        o.querySelector('.af-mark')!.textContent = on ? (ok ? '✓' : '✗') : '';
+      });
+      after.hidden = !after.firstElementChild;
+      out.classList.toggle('af-good', ok);
+      out.innerHTML = `<strong>${ok ? 'Yes.' : 'Not this one.'}</strong> `;
+      out.append(b.dataset.afWhy ?? '');
+      root.dispatchEvent(new CustomEvent('af:answer', { bubbles: true, detail: { index: Number(b.dataset.afI), ok, first } }));
+    }));
+  });
+</script>
+
+<style is:global>
+  .af-q { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink); }
+  .af-choices { display: flex; flex-direction: column; gap: 0.4rem; }
+  .af-btn { display: flex; align-items: baseline; gap: 0.5rem; width: 100%; min-height: 44px; padding: 0.6rem 0.8rem; text-align: left; font: inherit; font-size: var(--ddp-text-sm); line-height: 1.4; color: var(--ddp-color-ink); background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); border-radius: 8px; cursor: pointer; }
+  .af-btn:hover { background: var(--ddp-color-accent-soft); }
+  .af-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .af-btn.af-right { border-color: var(--ddp-color-verified); background: var(--ddp-color-verified-soft); }
+  .af-btn.af-wrong { border-color: var(--ddp-color-caution); background: var(--ddp-color-caution-soft); }
+  .af-mark:empty { display: none; }
+  .af-mark { font-weight: 700; }
+  .af-why { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink); }
+  .af-why:empty { display: none; }
+  .af-after { margin-top: var(--ddp-space-3); padding-top: var(--ddp-space-3); border-top: 1px solid var(--ddp-color-line); }
+</style>

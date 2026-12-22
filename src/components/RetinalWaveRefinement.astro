@@ -1,133 +1,484 @@
 ---
 /**
- * RetinalWaveRefinement — switch a young mouse retina between normal retinal waves and
- * the beta2 knockout (no waves in the first postnatal week, but plenty of uncorrelated
- * firing), step through moments of activity, and see whether neighbouring ganglion
- * cells fire together and whether their axons end in a small or a broad termination
- * zone in the superior colliculus by about day 8. Every rule is a statement of the
- * spontaneous-activity lesson (McLaughlin, Torborg, Feller and O'Leary result, with its
- * hedges). Nothing is drawn as a molecule. Self-contained vanilla-TS Astro island. Original.
+ * RetinalWaveRefinement: explore whether firing rate or the share of spikes in local waves
+ * sharpens retinotopic axon endings in the superior colliculus. After an answer-first
+ * prediction, the student adjusts the share of spikes that come in local waves (0 to 100%, in sixths)
+ * and how often each cell fires (low, medium, high). Every other wave shifts its four-cell
+ * groups by two cells so adjacent cells across group boundaries can share bursts. The raster
+ * uses a small seeded generator (no Math.random); printed share and target zone width (100%
+ * at 0% down to 25% at 100%) both follow the share actually drawn. Self-contained vanilla-TS
+ * Astro island.
  */
+import AnswerFirst from './AnswerFirst.astro';
+
+const uid = Math.random().toString(36).slice(2, 8);
+const choices = [
+  {
+    text: 'It tightens: more spikes strengthen more connections.',
+    why: 'More spikes come, but they carry no news about who is a neighbor. Any two cells still fire together only by chance, so nothing tells the target which axons belong side by side.',
+  },
+  {
+    text: 'It stays broad.',
+    why: 'Independent random spikes, however many, do not tell the target who sits next to whom. Neighbors firing together more often than distant cells can.',
+    ok: true,
+  },
+  {
+    text: 'It gets broader: more noise.',
+    why: 'The map is already as unsorted as this activity leaves it. More random spikes add no information about neighbors in either direction.',
+  },
+];
 ---
 
 <figure class="rw card" data-retwave>
-  <figcaption class="rw-head">Retinal waves and map refinement<span class="rw-chip">⚙ original · interactive</span></figcaption>
+  <figcaption class="rw-head">
+    <span>Test what sharpens a young retinal map</span>
+    <span class="rw-chip">⚙ original · interactive</span>
+  </figcaption>
 
-  <svg class="rw-svg" viewBox="0 0 360 250" role="img" aria-label="A row of retinal ganglion cells, some firing, above the superior colliculus where the axons of three neighboring cells end in a small or a broad zone" data-stage></svg>
+  <AnswerFirst
+    name={`rw-q-${uid}`}
+    question="In a young retina every ganglion cell fires at random. You double how often each one fires, still at random. What happens to the zone where neighboring axons end?"
+    choices={choices}
+  >
+    <svg
+      class="rw-svg"
+      viewBox="0 0 340 438"
+      role="img"
+      aria-label="Raster of 12 retinal ganglion cells across 14 moments downward above the superior colliculus showing the axon endings of three neighboring cells"
+      data-stage
+    ></svg>
 
-  <fieldset class="rw-cond">
-    <legend>The mouse, first postnatal week</legend>
-    <label><input type="radio" name="rw-cond" value="normal" checked data-cond /> normal retinal waves</label>
-    <label><input type="radio" name="rw-cond" value="ko" data-cond /> beta2 knockout (no normal waves, uncorrelated firing)</label>
-  </fieldset>
-  <div class="rw-row">
-    <button type="button" class="rw-btn" data-step>Next moment</button>
-    <span class="rw-count" data-count></span>
-  </div>
+    <p class="rw-prompt">Try to sharpen the map with the firing slider alone. Then use the other one.</p>
 
-  <p class="rw-verdict" data-verdict role="status"></p>
+    <div class="rw-controls">
+      <label class="rw-slabel" for={`rw-corr-${uid}`}>
+        <span>Share of spikes that come in local waves <em data-corr-out>0%</em></span>
+        <input
+          id={`rw-corr-${uid}`}
+          type="range"
+          min="0"
+          max="6"
+          step="1"
+          value="0"
+          data-corr
+        />
+        <span class="rw-ends" aria-hidden="true"><span>0% (all random)</span><span>100% (all in waves)</span></span>
+      </label>
 
-  <p class="rw-foot">Neighbors that fire together keep their axons together; where firing is not correlated, the termination zone stays broad. Times and sizes are in relative units and patch size is arbitrary, and the picture is a sketch of the logic, not a measurement.</p>
+      <label class="rw-slabel" for={`rw-rate-${uid}`}>
+        <span>How often each cell fires <em data-rate-out>medium</em></span>
+        <input
+          id={`rw-rate-${uid}`}
+          type="range"
+          min="0"
+          max="2"
+          step="1"
+          value="1"
+          data-rate
+        />
+        <span class="rw-ends" aria-hidden="true"><span>low</span><span>medium</span><span>high</span></span>
+      </label>
+    </div>
+
+    <p class="rw-verdict" role="status" data-verdict></p>
+
+    <p class="rw-foot">In this sketch: the row is a small piece of retina, so waves at its ends are cut off. The zone's width and its straight-line fall are made up.</p>
+  </AnswerFirst>
 </figure>
 
 <script>
   const NS = 'http://www.w3.org/2000/svg';
+  const N = 12;
+  const T = 14;
+  const FOLLOW = [4, 5, 6] as const;
+  const FOLLOW_COLORS = ['#c25400', '#0e7c86', '#2b2b33'] as const;
+  const INK = '#2b2b33';
+  const GRAY = '#6a6a76';
+  const SILENT = '#c8c8d2';
+  const BAND_FILL = '#eeeef3';
+  const RATE_WORDS = ['low', 'medium', 'high'] as const;
+  const RATE_SPIKES_PER_CELL = [2, 4, 6] as const;
+
+  interface Burst {
+    t: number;
+    cells: number[];
+    rank: number;
+  }
+
+  function mulberry32(seed: number): () => number {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let x = Math.imul(a ^ (a >>> 15), 1 | a);
+      x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+      return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function makeBurstList(rows: Array<[number, number[]]>): Burst[] {
+    const rng = mulberry32(0x2a71f3);
+    const list = rows.map(([t, cells]) => ({ t, cells, rank: rng() }));
+    list.sort((a, b) => a.rank - b.rank);
+    return list;
+  }
+
+  const G0 = [0, 1, 2, 3];
+  const G1 = [4, 5, 6, 7];
+  const G2 = [8, 9, 10, 11];
+  const S0 = [2, 3, 4, 5];
+  const S1 = [6, 7, 8, 9];
+  const S2 = [10, 11, 0, 1];
+
+  // Each rate's moving waves give every cell exactly 2, 4, or 6 spikes across 14 moments.
+  // Every wave burst has 4 neighboring cells firing together, shifting groups by two cells
+  // (wrapping mod 12) every other wave so cells 4/5 and 8/9 (1-based) also share bursts.
+  const WAVE_BURSTS: readonly Burst[][] = [
+    // low: 2 waves (24 spikes total, 2.0/cell)
+    makeBurstList([
+      [1, G0], [2, G1], [3, G2],
+      [8, S2], [9, S1], [10, S0],
+    ]),
+    // medium: 4 waves (48 spikes total, 4.0/cell)
+    makeBurstList([
+      [0, G0], [1, G1], [2, G2],
+      [4, S2], [5, S1], [6, S0],
+      [8, G0], [9, G1], [10, G2],
+      [11, S2], [12, S1], [13, S0],
+    ]),
+    // high: 6 waves (72 spikes total, 6.0/cell)
+    makeBurstList([
+      [0, G0], [1, G1], [2, G2],
+      [2, S0], [3, S1], [4, S2],
+      [5, G0], [6, G1], [7, G2],
+      [7, S0], [8, S1], [9, S2],
+      [8, G0], [9, G1], [10, G2],
+      [11, S0], [12, S1], [13, S2],
+    ]),
+  ];
+
+  // Fixed shuffled order of all (t, i) slots for deterministic independent draws.
+  const INDEP_ORDERS: readonly number[][] = [0x91c4, 0x55d2, 0x3b8e].map((seed) => {
+    const rng = mulberry32(seed);
+    const ids = Array.from({ length: N * T }, (_, k) => k);
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = ids[i];
+      ids[i] = ids[j];
+      ids[j] = tmp;
+    }
+    return ids;
+  });
+
+  interface GridResult {
+    grid: boolean[][];
+    nWave: number;
+    totalBursts: number;
+    actualPct: number;
+  }
+
+  function buildGrid(rateIdx: number, corrPct: number): GridResult {
+    const grid: boolean[][] = Array.from({ length: T }, () => Array<boolean>(N).fill(false));
+    const bursts = WAVE_BURSTS[rateIdx];
+    const targetTotal = RATE_SPIKES_PER_CELL[rateIdx] * N;
+    const nWave = Math.round((corrPct / 100) * bursts.length);
+
+    let count = 0;
+    for (let b = 0; b < nWave; b++) {
+      const burst = bursts[b];
+      for (const cell of burst.cells) {
+        if (!grid[burst.t][cell]) {
+          grid[burst.t][cell] = true;
+          count++;
+        }
+      }
+    }
+
+    const order = INDEP_ORDERS[rateIdx];
+    for (let k = 0; k < order.length && count < targetTotal; k++) {
+      const slot = order[k];
+      const t = Math.floor(slot / N);
+      const i = slot % N;
+      if (!grid[t][i]) {
+        grid[t][i] = true;
+        count++;
+      }
+    }
+    return {
+      grid,
+      nWave,
+      totalBursts: bursts.length,
+      actualPct: (100 * nWave) / bursts.length,
+    };
+  }
+
+  function followIndex(cell: number): number {
+    return cell === FOLLOW[0] ? 0 : cell === FOLLOW[1] ? 1 : cell === FOLLOW[2] ? 2 : -1;
+  }
+
   function el(name: string, attrs: Record<string, string | number>, text?: string): SVGElement {
-    const e = document.createElementNS(NS, name);
-    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
-    if (text !== undefined) e.textContent = text;
-    return e;
+    const node = document.createElementNS(NS, name);
+    for (const k in attrs) node.setAttribute(k, String(attrs[k]));
+    if (text !== undefined) node.textContent = text;
+    return node;
   }
-  const N = 12;          // ganglion cells drawn in a row
-  const WAVE = 4;        // cells in one patch of the wave
-  const FOLLOW = [5, 6, 7]; // three neighbouring cells whose axons are followed
-  const CYCLE = N + WAVE + 3; // wave crossing plus a stretch of silence
-  // anti-clustered firing for the knockout: never two adjacent cells on, shifting each moment
-  function scatter(t: number, i: number): boolean {
-    
-    const h = Math.sin((t + 1) * 12.9898 + (i + 1) * 78.233) * 43758.5453;
-    return h - Math.floor(h) > 0.6;
+
+  function fmtPct(val: number): string {
+    return Number.isInteger(val) ? `${val}%` : `${val.toFixed(1)}%`;
   }
+
   document.querySelectorAll<HTMLElement>('[data-retwave]').forEach((root) => {
     const stage = root.querySelector<SVGSVGElement>('[data-stage]')!;
+    const corrIn = root.querySelector<HTMLInputElement>('[data-corr]')!;
+    const rateIn = root.querySelector<HTMLInputElement>('[data-rate]')!;
+    const corrOut = root.querySelector<HTMLElement>('[data-corr-out]')!;
+    const rateOut = root.querySelector<HTMLElement>('[data-rate-out]')!;
     const verdict = root.querySelector<HTMLElement>('[data-verdict]')!;
-    const count = root.querySelector<HTMLElement>('[data-count]')!;
-    const conds = root.querySelectorAll<HTMLInputElement>('[data-cond]');
-    let t = 3;
 
-    const isKo = () => Array.from(conds).some((c) => c.checked && c.value === 'ko');
-    function firing(ko: boolean): boolean[] {
-      const f: boolean[] = [];
-      if (ko) { for (let i = 0; i < N; i++) f.push(scatter(t, i)); return f; }
-      const p = t % CYCLE; // front of the wave sits at cell p
-      for (let i = 0; i < N; i++) f.push(i <= p && i > p - WAVE);
-      return f;
-    }
-    function draw(ko: boolean, f: boolean[]) {
-      stage.replaceChildren();
-      const INK = '#4b4b55', FAINT = '#8a8a96', ACC = '#e57200', TEAL = '#0e7c86';
-      const cx = (i: number) => 34 + i * 26.5;
-      stage.appendChild(el('text', { x: 8, y: 14, 'font-size': 10, 'font-weight': 700, fill: INK }, 'Retina (one eye): ganglion cells in a row'));
-      f.forEach((on, i) => {
-        stage.appendChild(el('circle', { cx: cx(i), cy: 44, r: 9, fill: on ? ACC : '#fff', stroke: on ? ACC : FAINT, 'stroke-width': 1.5 }));
-      });
-      // rings on the three followed cells
-      FOLLOW.forEach((i) => {
-        stage.appendChild(el('circle', { cx: cx(i), cy: 44, r: 12.5, fill: 'none', stroke: TEAL, 'stroke-width': 1.5, 'stroke-dasharray': '3 2' }));
-      });
-      // axons to the target
-      const zoneW = ko ? 150 : 30, zc = cx(6), zy = 178;
-      FOLLOW.forEach((i, k) => {
-        const ex = zc + (k - 1) * (zoneW / 2 - 4);
-        stage.appendChild(el('line', { x1: cx(i), y1: 56, x2: ex, y2: zy, stroke: TEAL, 'stroke-width': 1.6 }));
-        stage.appendChild(el('circle', { cx: ex, cy: zy, r: 3.2, fill: TEAL }));
-      });
-      stage.appendChild(el('rect', { x: 12, y: zy + 8, width: 336, height: 14, fill: '#d9d9e0' }));
-      stage.appendChild(el('rect', { x: zc - zoneW / 2, y: zy + 4, width: zoneW, height: 22, rx: 4, fill: 'none', stroke: ko ? '#b03a2e' : TEAL, 'stroke-width': 2 }));
-      stage.appendChild(el('text', { x: zc, y: zy + 42, 'font-size': 10, 'text-anchor': 'middle', 'font-weight': 700, fill: ko ? '#b03a2e' : TEAL }, ko ? 'termination zone stays broad' : 'termination zone: small and focal'));
-      const H = { stroke: '#fff', 'stroke-width': 3, 'stroke-linejoin': 'round', 'paint-order': 'stroke' };
-      stage.appendChild(el('text', { x: cx(6), y: 72, 'font-size': 9, 'text-anchor': 'middle', fill: TEAL, ...H }, 'three neighboring cells followed'));
-      stage.appendChild(el('text', { x: 8, y: 92, 'font-size': 9, fill: INK, ...H }, 'orange = firing in this moment, white = silent'));
-      stage.appendChild(el('text', { x: 8, y: 152, 'font-size': 10, 'font-weight': 700, fill: INK, ...H }, 'Superior colliculus (midbrain visual target), by about day 8'));
-      stage.appendChild(el('text', { x: 348, y: 240, 'font-size': 9, 'text-anchor': 'end', fill: FAINT }, 'sizes in relative units, not to scale'));
-    }
-    function render() {
-      const ko = isKo();
-      const f = firing(ko);
-      draw(ko, f);
-      const n = f.filter(Boolean).length;
-      const followOn = FOLLOW.filter((i) => f[i]).length;
-      count.textContent = `moment ${t - 2}`;
-      let v: string;
-      if (!ko) {
-        v = n === 0
-          ? 'A quiet stretch between waves: no ganglion cell is firing. Waves are separated by silence.'
-          : n === 1 ? 'A wave is at the edge of the row: 1 cell is firing and the others are silent. ' : `A wave is crossing the retina: ${n} neighboring cells fire together while cells farther away do not fire with them. `;
-        if (n > 0) v += followOn === 0 ? (t % CYCLE < FOLLOW[0] ? 'The wave has not reached the three followed cells yet.' : 'The wave has already passed the three followed cells.') : followOn === 3 ? 'All three followed cells are in this burst.' : 'Some of the three followed cells are in this burst.';
-        v += ' Neighbors firing together keep their axons together, so by about day 8 the termination zone in the superior colliculus is small.';
-      } else {
-        v = `In the lesson's recordings, the cells fire at high rates (${n} of ${N} in this moment) but without correlation: neighbors fire together only by chance and no wave crosses the retina. Without normal waves in this window the termination zone stays broad (a knockout removes the subunit everywhere, not only in the retina); later glutamatergic waves and then vision did not remodel it. Later laboratories recorded correlated but altered waves in beta2 knockouts under some conditions, so the mutants lack normal waves rather than all waves.`;
+    function draw(built: GridResult): number {
+      const { grid, actualPct } = built;
+      const c = actualPct / 100;
+      let totalSpikes = 0;
+      for (let t = 0; t < T; t++) {
+        for (let i = 0; i < N; i++) {
+          if (grid[t][i]) totalSpikes++;
+        }
       }
-      verdict.textContent = v;
+      const avg = totalSpikes / N;
+
+      stage.replaceChildren();
+
+      // White background inside the SVG
+      stage.appendChild(el('rect', { x: 0, y: 0, width: 340, height: 438, fill: '#fff' }));
+
+      // Top title
+      stage.appendChild(el('text', { x: 10, y: 19, 'font-size': 13, 'font-weight': 700, fill: INK }, 'Retina: 12 cells (time runs down)'));
+
+      const xCell = (i: number) => 48 + i * 24;
+      const yRow = (t: number) => 50 + t * 14;
+
+      // Time arrow on the left
+      stage.appendChild(el('line', { x1: 30, y1: 48, x2: 30, y2: 226, stroke: GRAY, 'stroke-width': 1.4 }));
+      stage.appendChild(el('path', { d: 'M26 221 L30 229 L34 221', fill: 'none', stroke: GRAY, 'stroke-width': 1.4 }));
+      stage.appendChild(el('text', {
+        x: 16,
+        y: 138,
+        'font-size': 12.5,
+        fill: GRAY,
+        'text-anchor': 'middle',
+        transform: 'rotate(-90 16 138)',
+      }, 'time'));
+
+      // Highlight vertical lanes for the three followed neighboring cells
+      FOLLOW.forEach((cell, k) => {
+        const cx = xCell(cell);
+        stage.appendChild(el('rect', {
+          x: cx - 10,
+          y: 38,
+          width: 20,
+          height: 203,
+          rx: 4,
+          fill: FOLLOW_COLORS[k],
+          'fill-opacity': 0.08,
+        }));
+        stage.appendChild(el('rect', {
+          x: cx - 8,
+          y: 30,
+          width: 16,
+          height: 6,
+          rx: 2,
+          fill: FOLLOW_COLORS[k],
+        }));
+      });
+
+      // Raster dots
+      for (let t = 0; t < T; t++) {
+        const cy = yRow(t);
+        for (let i = 0; i < N; i++) {
+          const cx = xCell(i);
+          const on = grid[t][i];
+          const fIdx = followIndex(i);
+          const onColor = fIdx >= 0 ? FOLLOW_COLORS[fIdx] : GRAY;
+          stage.appendChild(el('circle', {
+            cx,
+            cy,
+            r: on ? 5.1 : 4.2,
+            fill: on ? onColor : '#fff',
+            stroke: on ? onColor : SILENT,
+            'stroke-width': on ? 1 : 0.9,
+          }));
+        }
+      }
+
+      // Average spikes per cell cleanly in its own band under the raster
+      stage.appendChild(el('text', {
+        x: 170,
+        y: 261,
+        'font-size': 13,
+        'font-weight': 700,
+        'text-anchor': 'middle',
+        fill: INK,
+      }, `Avg spikes per cell: ${avg.toFixed(1)}`));
+
+      // Superior colliculus geometry
+      const center = 170;
+      const maxZone = 264;
+      const zoneW = maxZone * (1 - 0.75 * c);
+      const zoneL = center - zoneW / 2;
+      const zoneR = center + zoneW / 2;
+      const patchW = zoneW * (0.86 - 0.53 * c);
+      const patches: Array<[number, number]> = [
+        [zoneL, zoneL + patchW],
+        [center - patchW / 2, center + patchW / 2],
+        [zoneR - patchW, zoneR],
+      ];
+
+      // Axon trunks and arbors start cleanly below the avg text
+      FOLLOW.forEach((cell, k) => {
+        const sx = xCell(cell);
+        const [pL, pR] = patches[k];
+        const pMid = (pL + pR) / 2;
+        const pLeft = pL + (pR - pL) * 0.16;
+        const pRight = pR - (pR - pL) * 0.16;
+        const color = FOLLOW_COLORS[k];
+        const forkY = 294;
+        const bandTop = 322;
+
+        // Trunk from under raster lane down to fork point
+        stage.appendChild(el('path', {
+          d: `M${sx} 274 Q${sx} 285 ${((sx + pMid) / 2).toFixed(1)} ${forkY}`,
+          fill: 'none',
+          stroke: color,
+          'stroke-width': 2,
+          'stroke-linecap': 'round',
+        }));
+        const fx = (sx + pMid) / 2;
+        [pLeft, pMid, pRight].forEach((tx) => {
+          stage.appendChild(el('line', {
+            x1: fx,
+            y1: forkY,
+            x2: tx,
+            y2: bandTop,
+            stroke: color,
+            'stroke-width': 1.5,
+            'stroke-linecap': 'round',
+          }));
+        });
+      });
+
+      // Superior colliculus band
+      stage.appendChild(el('rect', {
+        x: 24,
+        y: 322,
+        width: 292,
+        height: 54,
+        rx: 6,
+        fill: BAND_FILL,
+        stroke: GRAY,
+        'stroke-width': 1.3,
+      }));
+
+      // Three staggered axon ending patches so overlap stays visible
+      patches.forEach(([pL, pR], k) => {
+        const py = 328 + k * 15;
+        stage.appendChild(el('rect', {
+          x: pL,
+          y: py,
+          width: Math.max(4, pR - pL),
+          height: 12,
+          rx: 4,
+          fill: FOLLOW_COLORS[k],
+          'fill-opacity': 0.85,
+        }));
+      });
+
+      // Bracket showing width of the termination zone
+      stage.appendChild(el('line', { x1: zoneL, y1: 382, x2: zoneL, y2: 392, stroke: INK, 'stroke-width': 1.6 }));
+      stage.appendChild(el('line', { x1: zoneR, y1: 382, x2: zoneR, y2: 392, stroke: INK, 'stroke-width': 1.6 }));
+      stage.appendChild(el('line', { x1: zoneL, y1: 387, x2: zoneR, y2: 387, stroke: INK, 'stroke-width': 1.6 }));
+
+      const wPct = 100 - 0.75 * actualPct;
+      stage.appendChild(el('text', {
+        x: 170,
+        y: 410,
+        'font-size': 13,
+        'font-weight': 700,
+        'text-anchor': 'middle',
+        fill: INK,
+      }, `Zone width: ${fmtPct(wPct)}`));
+
+      stage.appendChild(el('text', {
+        x: 170,
+        y: 429,
+        'font-size': 12.5,
+        'text-anchor': 'middle',
+        fill: GRAY,
+      }, 'Superior colliculus (3 marked axons)'));
+
+      return avg;
     }
-    conds.forEach((c) => c.addEventListener('change', render));
-    root.querySelector<HTMLButtonElement>('[data-step]')!.addEventListener('click', () => { t += 1; render(); });
+
+    function render(): void {
+      const corrPct = (100 * Number(corrIn.value)) / 6; // sixths: 6, 12 or 18 bursts all divide by them, so the share is the same at every rate
+      const rateIdx = Number(rateIn.value);
+      const rateWord = RATE_WORDS[rateIdx];
+      const built = buildGrid(rateIdx, corrPct);
+      const { nWave, totalBursts, actualPct } = built;
+      const c = actualPct / 100;
+      const wPct = 100 - 0.75 * actualPct;
+      const wStr = fmtPct(wPct);
+      const shareStr = `${Math.round(actualPct)}%`;
+      const shareSpoken = shareStr.replace('%', ' percent');
+
+      corrOut.textContent = shareStr;
+      corrIn.setAttribute(
+        'aria-valuetext',
+        `${shareSpoken} of spikes in local waves${actualPct === 0 ? ', all random' : actualPct === 100 ? ', all in waves' : ''}`
+      );
+      rateOut.textContent = rateWord;
+      rateIn.setAttribute('aria-valuetext', `${rateWord} firing rate`);
+
+      const avg = draw(built);
+
+      const zoneWord = actualPct === 0 ? 'broad' : actualPct >= 80 ? 'sharp' : 'partly sharpened';
+      stage.setAttribute(
+        'aria-label',
+        `Raster of 12 cells across 14 moments with ${shareSpoken} of spikes in local waves and ${rateWord} firing rate, averaging ${avg.toFixed(1)} spikes per cell. In the superior colliculus below, the three marked neighboring axons form a ${zoneWord} zone ${wStr} wide.`
+      );
+
+      const sameAcrossRates = WAVE_BURSTS.every(
+        (b) => Math.abs(Math.round((corrPct / 100) * b.length) / b.length - c) < 1e-9
+      );
+      let msg = sameAcrossRates
+        ? `The zone is ${zoneWord} (${wStr} wide) with ${shareStr} of spikes in local waves; the firing rate (${rateWord}) did not change it.`
+        : `The zone is ${zoneWord} (${wStr} wide) with ${shareStr} of spikes in local waves (${nWave} of ${totalBursts} bursts, ${rateWord} firing).`;
+      if (actualPct === 0) {
+        msg += ' The cells fire, but neighbors fire together only by chance.';
+      }
+      verdict.textContent = msg;
+    }
+
+    corrIn.addEventListener('input', render);
+    rateIn.addEventListener('input', render);
     render();
   });
 </script>
 
 <style is:global>
-  .rw { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
-  .rw-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .rw { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; box-sizing: border-box; }
+  .rw *, .rw *::before, .rw *::after { box-sizing: border-box; }
+  .rw-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 0.6rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-3); }
   .rw-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
-  .rw-svg { display: block; width: 100%; max-width: 600px; margin: 0 auto var(--ddp-space-3); height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
-  .rw-cond { border: 1px solid var(--ddp-color-line); border-radius: 6px; margin: var(--ddp-space-3) 0 var(--ddp-space-2); padding: 0.4rem 0.7rem; display: grid; gap: 0.25rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
-  .rw-cond legend { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); padding: 0 0.3rem; }
-  .rw-cond input { accent-color: var(--ddp-color-accent); }
-  .rw-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin: 0.35rem 0; }
-  .rw-btn { border: 1px solid var(--ddp-color-line); border-radius: 5px; background: transparent; color: var(--ddp-color-ink-soft); font-size: var(--ddp-text-xs); padding: 0.3rem 0.65rem; cursor: pointer; }
-  .rw-btn:focus-visible, .rw-cond input:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
-  .rw-count { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
-  .rw-verdict { margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); min-height: 3em; }
-  .rw-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  .rw-svg { display: block; width: 100%; max-width: 520px; margin: 0 auto; height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .rw-prompt { margin: var(--ddp-space-3) 0 var(--ddp-space-2); font-size: var(--ddp-text-sm); line-height: 1.45; color: var(--ddp-color-ink); font-weight: 600; }
+  .rw-controls { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-3) var(--ddp-space-4); margin: var(--ddp-space-2) 0 var(--ddp-space-3); }
+  .rw-slabel { display: flex; flex-direction: column; gap: 0.25rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .rw-slabel > span:first-child { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+  .rw-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); white-space: nowrap; flex-shrink: 0; }
+  .rw-slabel input[type='range'] { width: 100%; min-height: 36px; margin: 0; accent-color: var(--ddp-color-accent); cursor: pointer; }
+  .rw-slabel input[type='range']:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; border-radius: 4px; }
+  .rw-ends { display: flex; justify-content: space-between; gap: 0.5rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .rw-verdict { margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: var(--ddp-color-accent-soft); border-radius: 6px; font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink); min-height: 3.2em; }
+  .rw-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); line-height: 1.5; color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  @media (max-width: 560px) { .rw-controls { grid-template-columns: 1fr; } }
+  @media (prefers-reduced-motion: reduce) { .rw * { transition: none !important; animation: none !important; } }
 </style>
